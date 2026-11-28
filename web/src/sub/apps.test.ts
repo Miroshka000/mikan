@@ -27,6 +27,11 @@ describe("appLink", () => {
     expect(appLink(app("myapp://add/{url_enc}"), { url: "https://x.example/{name}", brand: "b" })).toBe(`myapp://add/${enc("https://x.example/{name}")}`);
   });
 
+  it("opens no raw quote or angle bracket", () => {
+    expect(appLink(app("myapp://add/{url}"), { url: `https://x.example/a'b"<c>`, brand: "b" })).toBe("myapp://add/https://x.example/a%27b%22%3Cc%3E");
+    expect(appLink(app("happ://add/{url}", true), { ...values, happ: "happ://crypt5/a'b" })).toBe("happ://crypt5/a%27b");
+  });
+
   it("opens Happ's crypt link when the panel gives one, and only an app of the same scheme", () => {
     const crypt = "happ://crypt5/" + "A".repeat(700);
     expect(appLink(app("happ://add/{url}", true), { ...values, happ: crypt })).toBe(crypt);

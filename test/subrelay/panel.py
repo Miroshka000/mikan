@@ -23,6 +23,8 @@ class Panel(http.server.BaseHTTPRequestHandler):
         if not NONCE.fullmatch(nonce):
             self.send_error(400)
             return
+        # The pattern allows no line break already; CodeQL takes only this as a header guard.
+        nonce = nonce.replace("\n", "")
         if not self.authorized():
             if self.headers.get("Authorization") == "Bearer ci-subscription-token" and self.headers.get("X-Mikan-Relay-Proof") == "ci-issued-proof":
                 self.send_response(204)

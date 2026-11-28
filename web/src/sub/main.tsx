@@ -41,7 +41,8 @@ const page = readPage();
 // The subscription path, as the server's <base> gives it: the images and instructions are
 // under it, whether the page is opened by its token or as the Mini App (/tg).
 const pageRoot = new URL(".", document.baseURI).href.replace(/\/$/, "");
-const asset = (path?: string) => (path ? pageRoot + "/" + path : undefined);
+// encodeURI keeps the path and its ?v= as they are and leaves no raw quote or bracket in them.
+const asset = (path?: string) => (path ? pageRoot + "/" + encodeURI(path) : undefined);
 const appIconSrc: IconSource = (app) => asset(app.icon.path);
 applyLook(page, asset);
 

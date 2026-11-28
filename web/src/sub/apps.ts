@@ -51,6 +51,11 @@ function templateScheme(link: string): string | null {
   return linkProblem(link) ? null : appScheme(link);
 }
 
+/** link with quotes and angle brackets percent-encoded: the page opens it as an address, and no app needs them raw. */
+function escaped(link: string): string {
+  return link.replace(/["'<>]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+}
+
 /** What an app's link is filled with: the subscription's address, the brand and Happ's crypt link when the panel gives one. */
 export type LinkValues = { url: string; brand: string; happ?: string };
 
@@ -65,8 +70,8 @@ export function appLink(app: Pick<CatalogApp, "link" | "crypt">, v: LinkValues):
   if (!scheme) return null;
   // The crypt link is the same app's, or none is opened: the plain one would show the
   // address the admin chose to hide.
-  if (app.crypt && v.happ) return appScheme(v.happ) === scheme ? v.happ : null;
-  const link = app.link.replace(PLACEHOLDER, (_, name: string) => (name === "url" ? v.url : encodeURIComponent(name === "url_enc" ? v.url : v.brand)));
+  if (app.crypt && v.happ) return appScheme(v.happ) === scheme ? escaped(v.happ) : null;
+  const link = escaped(app.link.replace(PLACEHOLDER, (_, name: string) => (name === "url" ? v.url : encodeURIComponent(name === "url_enc" ? v.url : v.brand))));
   return appScheme(link) === scheme ? link : null;
 }
 
