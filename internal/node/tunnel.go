@@ -19,6 +19,7 @@ type Tunnel struct {
 	inner        C.Tunnel
 	reg          *Registry
 	paymentHosts atomic.Pointer[paymentTargets]
+	udpSubjects  atomic.Pointer[subjects]
 }
 
 func (t *Tunnel) HandleTCPConn(conn net.Conn, m *C.Metadata) {
@@ -112,7 +113,26 @@ func (t *Tunnel) HandleUDPPacket(p C.UDPPacket, m *C.Metadata) {
 	}
 	// The core holds the session to the user's speed, both ways, and counts it to its site
 	// as it ends, like a TCP connection.
+	t.forwardUDP(p, m)
+}
+
+func (t *Tunnel) forwardUDP(p C.UDPPacket, m *C.Metadata) {
+	if t.udpSubjects.Load().has(m) {
+		source := p.LocalAddr()
+		key := source.String() + "\x00" + m.RemoteAddress()
+		p = destinationPacket{p, N.NewCustomAddr(source.Network(), key, source)}
+	}
 	t.inner.HandleUDPPacket(p, m)
 }
+
+// The core normally reuses one UDP route for a client socket. A scoped filter's verdict
+// applies to a single destination on that socket, so the clients the rules decide for
+// get a session per destination; everyone else keeps one per socket (full-cone NAT).
+type destinationPacket struct {
+	C.UDPPacket
+	source net.Addr
+}
+
+func (p destinationPacket) LocalAddr() net.Addr { return p.source }
 
 func (t *Tunnel) NatTable() C.NatTable { return t.inner.NatTable() }
