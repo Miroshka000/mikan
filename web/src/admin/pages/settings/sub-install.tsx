@@ -10,7 +10,7 @@ import { useSaveSettings } from "./shared";
 
 const release = /^v?(\d+(?:\.\d+){2,3}(?:-[a-z][a-z\d.-]*)?)$/;
 const label = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
-const dnsName = new RegExp(`^(?:${label}\\.)+${label}$`);
+const dnsName = new RegExp(`^(?:${label}\\.)+(?=[a-z0-9-]*[a-z])${label}$`);
 
 function httpsURL(value: string): URL | undefined {
   try {

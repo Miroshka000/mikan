@@ -65,7 +65,12 @@ pub fn install(opts: &Options) -> Result<()> {
     crate::out("The panel accepted the subscription key.");
 
     let cert = format!("/etc/letsencrypt/live/{domain}");
-    let email = if Path::new(&format!("{cert}/fullchain.pem")).is_file() && Path::new(&format!("{cert}/privkey.pem")).is_file() {
+    let chain = format!("{cert}/fullchain.pem");
+    let key_file = format!("{cert}/privkey.pem");
+    let usable_cert = Path::new(&chain).is_file()
+        && Path::new(&key_file).is_file()
+        && system::succeeds("openssl", &["x509", "-checkend", "0", "-noout", "-in", &chain]);
+    let email = if usable_cert {
         None
     } else {
         run_quiet("certbot", &["--version"]).context("Certbot is required to issue a certificate")?;
@@ -96,6 +101,11 @@ pub fn install(opts: &Options) -> Result<()> {
             "unless-stopped",
             "--network",
             "host",
+            "--read-only",
+            "--cap-drop",
+            "ALL",
+            "--security-opt",
+            "no-new-privileges:true",
             "--env-file",
             "/etc/mikan-sub/relay.env",
             "--entrypoint",
@@ -150,8 +160,8 @@ pub fn install(opts: &Options) -> Result<()> {
         "server {{
     listen 443 ssl;
     server_name {domain};
-    ssl_certificate {cert}/fullchain.pem;
-    ssl_certificate_key {cert}/privkey.pem;
+    ssl_certificate {chain};
+    ssl_certificate_key {key_file};
     access_log off;
     location / {{
         proxy_pass http://127.0.0.1:{PORT};
