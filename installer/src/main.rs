@@ -24,6 +24,7 @@ mod relocate;
 mod setup;
 mod signals;
 mod sites;
+mod sub;
 mod support;
 mod system;
 mod terminal;
@@ -59,7 +60,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Install the panel, or with --join a node of another panel
+    /// Install the panel, a node (--join) or an external subscription relay (--sub)
     Install(setup::Options),
     /// Containers, version, health and whether an update is out
     Status,

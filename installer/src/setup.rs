@@ -60,6 +60,19 @@ pub struct Options {
     /// A node: open its API port in ufw for this address only, the panel's (all by default)
     #[arg(long, value_name = "IP", requires = "join")]
     pub panel_ip: Option<IpAddr>,
+    /// Serve the panel's subscriptions on this server. Enter the key at the prompt,
+    /// or provide it in MIKAN_SUB_TOKEN for an unattended install.
+    #[arg(long, requires_all = ["domain", "sub_upstream", "sub_path"], conflicts_with_all = ["join", "image", "image_tar"])]
+    pub sub: bool,
+    /// HTTPS origin of the panel for --sub, with its port when needed
+    #[arg(long, requires = "sub")]
+    pub sub_upstream: Option<String>,
+    /// First segment of subscription links for --sub
+    #[arg(long, requires = "sub")]
+    pub sub_path: Option<String>,
+    /// Panel release whose installer and image to use for --sub
+    #[arg(long, require_equals = true, requires = "sub")]
+    pub sub_release: Option<String>,
     /// An image instead of the latest release, for tests
     #[arg(long, value_name = "IMAGE", conflicts_with = "image_tar")]
     pub image: Option<String>,
@@ -787,6 +800,9 @@ pub fn unfinished_install() -> bool {
 /// is also how a server of 0.3.8 and before moves to this installer. An install that
 /// stopped half way is continued, in the plain mode, from what its settings say.
 pub fn install(opts: Options) -> Result<()> {
+    if opts.sub {
+        return crate::sub::install(&opts);
+    }
     let root = Path::new(DIR);
     if unfinished(root) {
         crate::out("An earlier install did not finish: continuing it.");

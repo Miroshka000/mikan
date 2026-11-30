@@ -477,6 +477,18 @@ fn nginx_dir(conf: &NginxConf, name: &str, exists: &dyn Fn(&Path) -> bool) -> Op
     found.into_iter().next()
 }
 
+/// Find a place for the relay's site without taking over an existing server block.
+pub fn new_nginx_site(domain: &str) -> anyhow::Result<PathBuf> {
+    let dump = Host.run("nginx", &["-T"]).map_err(|err| anyhow::anyhow!("cannot read the nginx configuration: {}", short(&err)))?;
+    let conf = parse_nginx(&dump);
+    if conf.servers.iter().any(|s| s.names.iter().any(|n| n == domain)) {
+        anyhow::bail!("nginx already serves {domain}");
+    }
+    let name = format!("mikan-sub-{domain}.conf");
+    let dir = nginx_dir(&conf, &name, &Path::is_dir).ok_or_else(|| anyhow::anyhow!("nginx includes no directory for a new site"))?;
+    Ok(dir.join(name))
+}
+
 fn nginx(run: &mut dyn Run, domain: &str, port: u16, consent: bool) -> Report {
     let report = |manual: Manual| Report { front: "nginx".into(), added: None, manual: Some(manual) };
     // Reading the config changes nothing, and tells what to add even without consent.

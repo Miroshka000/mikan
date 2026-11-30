@@ -43,8 +43,8 @@ export function SubInstall({ s, initialDomain, close, onInstalled }: {
   const path = httpsURL(s.sub_base_url)?.pathname.match(/^\/([a-zA-Z\d_-]{8,64})\/$/)?.[1];
   const command = version && validDomain && upstream && path && [
     "( installer=$(mktemp) && trap 'rm -f -- \"$installer\"' EXIT &&",
-    `curl -fsSL --retry 3 ${quote(`https://github.com/Miroshka000/mikan/releases/download/v${version}/install-sub.sh`)} -o "$installer" &&`,
-    `sudo bash "$installer" ${[version, domain, upstream, path].map(quote).join(" ")} )`,
+    `curl -fsSL --retry 3 ${quote(`https://github.com/Miroshka000/mikan/releases/download/v${version}/install.sh`)} -o "$installer" &&`,
+    `sudo bash "$installer" --sub --sub-release=${quote(version)} --domain ${quote(domain)} --sub-upstream ${quote(upstream)} --sub-path ${quote(path)} )`,
   ].join(" ");
 
   const sampleURL = httpsURL(sample.trim());

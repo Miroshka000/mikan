@@ -85,6 +85,21 @@ pub fn latest() -> Result<Manifest> {
     Ok(find(None, crate::update::channel_here())?.manifest)
 }
 
+/// A new subscription relay uses the exact release of the existing panel.
+pub fn at_version(version: &str) -> Result<Manifest> {
+    if !valid_version(version) {
+        bail!("use a published Mikan release for --sub-release");
+    }
+    let url = format!("https://github.com/{REPO}/releases/download/v{version}/manifest.json");
+    let data = crate::net::get(&url, 1 << 20)?;
+    let sig = crate::net::get(&format!("{url}.sig"), 4096)?;
+    let manifest = parse(&data, &String::from_utf8_lossy(&sig), &keys()?)?;
+    if manifest.version != version {
+        bail!("the manifest is for mikan {}, expected {version}", manifest.version);
+    }
+    Ok(manifest)
+}
+
 /// GitHub's latest release, verified: what every updater read before the index, and what
 /// it falls back to.
 fn latest_with(keys: &[VerifyingKey], fetch: Fetch<'_>) -> Result<Manifest> {
