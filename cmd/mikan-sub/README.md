@@ -24,6 +24,21 @@ The equivalent session-authenticated settings patch is:
 {"sub_domain":"sub.example.com","sub_external":true}
 ```
 
+## Install from the panel
+
+Open **Settings → Subscription → Main → A domain of its own for subscriptions →
+Serve subscriptions from another server**. The wizard builds an SSH command for
+the panel's release and gives you the DNS and key setup steps. Use a Linux host
+with Docker, Certbot, systemd and a running nginx that reads `sites-enabled`.
+nginx serves TCP 80 and 443, and the relay listens on `127.0.0.1:18080`.
+
+The installer checks the subscription key before configuring nginx. It can also
+verify a test subscription on the new server without changing DNS. For a new
+domain, point its A record at nginx before certificate issuance. To move a live
+domain, provision a matching Certbot certificate on the new host first, verify
+the new relay locally and switch DNS. Enable the external address in the wizard
+after checking a test subscription.
+
 ## Run on another server
 
 Build with Go 1.27 (or use `/usr/local/bin/mikan-sub` from the project's Docker image):

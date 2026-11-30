@@ -3323,6 +3323,20 @@
     "routesSearchEmpty": "Nothing found",
     "routesSearchEmptyText": "Try another name.",
     "routesListsEmpty": "No own lists yet.",
+    "subInstall": {
+      "title": "Serve subscriptions from another server",
+      "dns": "Add an A record pointing this domain to the new server’s IPv4 address. Use DNS only in Cloudflare. When moving a live domain, install its certificate on the new server first and switch DNS after verifying it.",
+      "requirements": "The server needs Docker, a running nginx with sites-enabled, and Certbot. Open TCP ports 80 and 443 for nginx.",
+      "key": "Open API and create a key with the Subscriptions scope.",
+      "run": "Paste the command into SSH on the new server. Enter the key at the hidden prompt. If a new certificate is needed, the installer asks for an email address. You can then test a subscription on the new server, even before switching DNS.",
+      "unavailable": "A published panel version and a configured HTTPS address are required to generate the command.",
+      "sample": "Test subscription link",
+      "sampleHint": "Copy a link from your own test client. The wizard will substitute the new domain.",
+      "sampleInvalid": "Enter a regular HTTPS subscription link from this panel.",
+      "openSample": "Open the test subscription on the new domain",
+      "verified": "I verified that the new server serves the test subscription",
+      "enable": "Enable external mikan-sub"
+    },
     "subDomain": {
       "title": "A domain of its own for subscriptions",
       "sub": "Subscription links on a domain or subdomain of their own, not on the panel's address",
