@@ -61,7 +61,7 @@ struct Cli {
 #[derive(Subcommand)]
 enum Cmd {
     /// Install the panel, a node (--join) or an external subscription relay (--sub)
-    Install(setup::Options),
+    Install(Box<setup::Options>),
     /// Containers, version, health and whether an update is out
     Status,
     /// Check this server: Docker, containers, ports, firewall, clock, DNS, access to GitHub and GHCR, disk and memory
@@ -260,7 +260,7 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match cli.cmd {
         None => tui::start(),
-        Some(Cmd::Install(o)) => setup::install(o),
+        Some(Cmd::Install(o)) => setup::install(*o),
         Some(Cmd::Status) => ops::status(),
         Some(Cmd::Doctor { json: true, .. }) => doctor::json(),
         Some(Cmd::Doctor { requested: true, .. }) => doctor::requested(),
