@@ -75,7 +75,7 @@ func (h *handlers) applyPosture(ctx context.Context, in *postureApplyInput) (*po
 	nodePatches := map[int64]*domain.NodePatch{}
 	nodeRows := map[int64][]int{}
 	for i, c := range changes {
-		if c.Manual || c.InboundID != 0 || c.Code == "panel_page" {
+		if c.Manual || c.InboundID != 0 || c.Code == "panel_page" || c.Code == "fragment" {
 			continue
 		}
 		p := nodePatches[c.Node]
@@ -118,18 +118,32 @@ func (h *handlers) applyPosture(ctx context.Context, in *postureApplyInput) (*po
 		applied++
 	}
 
-	// The panel's own page.
+	// The panel's own: its page, the clients' way of splitting the TLS hello.
 	for i, c := range changes {
-		if c.Manual || c.Code != "panel_page" {
+		if c.Manual {
 			continue
 		}
-		page := c.Params["page"]
-		if frontpage.Page(page) == nil {
-			changes[i].Error = "bad_front_page"
+		switch c.Code {
+		case "panel_page":
+			page := c.Params["page"]
+			if frontpage.Page(page) == nil {
+				changes[i].Error = "bad_front_page"
+				continue
+			}
+			if err := settings.Set(ctx, h.d.Settings, settings.KeySiteTemplate, page); err != nil {
+				return nil, err
+			}
+		case "fragment":
+			mode := domain.TLSFragment(c.Params["mode"])
+			if mode == "" {
+				changes[i].Error = "bad_fragment"
+				continue
+			}
+			if err := settings.Set(ctx, h.d.Settings, settings.KeyTLSFragment, mode); err != nil {
+				return nil, err
+			}
+		default:
 			continue
-		}
-		if err := settings.Set(ctx, h.d.Settings, settings.KeySiteTemplate, page); err != nil {
-			return nil, err
 		}
 		applied++
 	}

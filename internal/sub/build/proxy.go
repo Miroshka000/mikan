@@ -53,8 +53,20 @@ type Options struct {
 	// one is not pinned.
 	CDN bool
 	// Fragment is how the apps split the TLS ClientHello: model.FragmentRecord or
-	// model.FragmentTCP; "": not at all.
+	// model.FragmentTCP; "" or model.FragmentOff: not at all.
 	Fragment string
+}
+
+// withFragment is o with the panel's way of splitting the TLS hello, def, where the address
+// has none of its own; its own "never" (model.FragmentOff) stays never.
+func (o Options) withFragment(def string) Options {
+	switch o.Fragment {
+	case "":
+		o.Fragment = def
+	case model.FragmentOff:
+		o.Fragment = ""
+	}
+	return o
 }
 
 // Proxy is the client side of the template t for in: what the apps of the user dial.
@@ -104,9 +116,10 @@ func options(p *model.Proxy, o Options) {
 			p.Smux = &model.Smux{Protocol: o.MuxProtocol, Padding: o.MuxPadding}
 		}
 	}
-	// The hello split is of TLS on the node's certificate (or a CDN's) over TCP: REALITY's
-	// carries the target site's name, and the QUIC protocols send theirs over UDP.
-	if (o.Fragment == model.FragmentRecord || o.Fragment == model.FragmentTCP) && p.TLS != nil && p.TLS.Reality == nil {
+	// The hello split is of TLS over TCP, on the node's certificate (or a CDN's) or REALITY's:
+	// a Citrus node takes a REALITY hello in pieces too, and the cores that cannot split it
+	// leave it whole (model.Proxy.Fragment). The QUIC protocols send theirs over UDP.
+	if (o.Fragment == model.FragmentRecord || o.Fragment == model.FragmentTCP) && p.TLS != nil {
 		switch p.Type {
 		case "vless", "trojan", "anytls":
 			p.Fragment = o.Fragment

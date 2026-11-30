@@ -96,15 +96,15 @@ func LoadConfig(ctx context.Context, d ConfigDeps) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	var domainName, subDomain, publicHost, mode, fingerprint, rules string
+	var domainName, subDomain, publicHost, mode, fingerprint, rules, fragment string
 	var groups submodel.GroupNames
 	for key, dst := range map[string]*string{settings.KeyDomain: &domainName, settings.KeySubDomain: &subDomain, settings.KeyPublicHost: &publicHost, settings.KeyGroupMain: &groups.Main, settings.KeyGroupAuto: &groups.Auto,
-		settings.KeyRouting: &mode, settings.KeyFingerprint: &fingerprint, settings.KeyRules: &rules} {
+		settings.KeyRouting: &mode, settings.KeyFingerprint: &fingerprint, settings.KeyRules: &rules, settings.KeyTLSFragment: &fragment} {
 		if *dst, err = set.String(ctx, key); err != nil {
 			return Config{}, err
 		}
 	}
-	cfg := Config{Config: serve.Config{Brand: brand, SupportURL: support, Groups: groups, Mode: routing.ParseMode(mode), Fingerprint: fingerprint,
+	cfg := Config{Config: serve.Config{Brand: brand, SupportURL: support, Groups: groups, Mode: routing.ParseMode(mode), Fingerprint: fingerprint, Fragment: domain.TLSFragment(fragment),
 		Direct: []string{publicHost, domainName, subDomain}, Lang: lang, Rules: routing.ServedRules(rules, groups.WithDefaults(lang))}}
 	if cfg.Routes, _, err = settings.Get[routing.Routes](ctx, set, settings.KeyRoutes); err != nil {
 		return Config{}, err

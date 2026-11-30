@@ -85,3 +85,32 @@ func TestHostFragment(t *testing.T) {
 		})
 	}
 }
+
+// sing-box's REALITY client has no fragmentation: a REALITY server's hello goes whole, the
+// others' of the same address split. sing-box checks the config.
+func TestHostFragmentRealityWhole(t *testing.T) {
+	lists(t)
+	raw, err := Render(context.Background(), profileOf(subtest.WithHostFragment(subtest.Defaults(""), model.FragmentTCP)), model.GroupNames{}, routing.All, model.Template{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c sbConfig
+	if err := json.Unmarshal(raw, &c); err != nil {
+		t.Fatal(err)
+	}
+	reality := 0
+	for _, o := range c.Outbounds {
+		tls, _ := o["tls"].(map[string]any)
+		if tls["reality"] == nil {
+			continue
+		}
+		reality++
+		if tls["record_fragment"] != nil || tls["fragment"] != nil {
+			t.Errorf("%v: a split REALITY hello", o["tag"])
+		}
+	}
+	if reality == 0 {
+		t.Fatalf("no REALITY outbound:\n%s", raw)
+	}
+	corecheck.SingBox(t, raw)
+}

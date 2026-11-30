@@ -73,6 +73,7 @@ type SettingsView struct {
 	SubRouting      string         `json:"sub_routing" enum:"ru_direct,all,blocked" doc:"Маршруты в Clash-приложениях: ru_direct — российские сайты и IP напрямую по геобазам mihomo, all — всё через VPN, blocked — через VPN только заблокированное (списки privWL-clash), остальное напрямую"`
 	SubRoutes       routing.Routes `json:"sub_routes" doc:"Куда идут сервисы (services: id → vpn, direct, block или node:<id>), какие приложения и сайты идут мимо VPN (direct) и свои DNS (dns). Каталог — GET /api/v1/settings/routes/catalog"`
 	Fingerprint     string         `json:"client_fingerprint" doc:"Отпечаток TLS (uTLS) у клиентов, если у подключения не задан свой: chrome, firefox, safari, ios, android, edge, 360, qq, random, randomized или своё значение"`
+	TLSFragment     string         `json:"tls_fragment" enum:"off,record,tcp" doc:"Дробить TLS ClientHello клиентов по умолчанию, у всех подходящих адресов, где не задано своё: off — не дробить, record — на TLS-записи одним пакетом, tcp — каждую запись отдельным TCP-пакетом с паузой"`
 	AutoPort        bool           `json:"auto_port" doc:"Переносить подключение на другой порт, если клиенты перестали до него доходить"`
 	AutoAddress     bool           `json:"auto_public_host" doc:"Панель сама сохраняет новый «Адрес сервера» (IP), когда сохранённый перестал вести на неё, а новый проверен: хостер сменил IP, панель переехала"`
 	AutoNodeAddress bool           `json:"auto_node_address" doc:"Панель сама переносит удалённую ноду на новый IP, когда не может достучаться до неё по старому, а нода прислала hello с нового и ответила там"`
@@ -147,6 +148,7 @@ type patchSettingsBody = struct {
 	SubRoutes       *routing.Routes      `json:"sub_routes,omitempty"`
 	SubRules        *string              `json:"sub_rules,omitempty" maxLength:"65536" doc:"Свои правила Clash, до 500 строк; ошибка указывает номер строки"`
 	Fingerprint     *string              `json:"client_fingerprint,omitempty" pattern:"^[a-z0-9_]{1,32}$" doc:"Из списка или своё: латиница в нижнем регистре, цифры и _, до 32 символов"`
+	TLSFragment     *string              `json:"tls_fragment,omitempty" enum:"off,record,tcp"`
 	AutoPort        *bool                `json:"auto_port,omitempty"`
 	AutoAddress     *bool                `json:"auto_public_host,omitempty"`
 	AutoNodeAddress *bool                `json:"auto_node_address,omitempty"`
@@ -258,6 +260,8 @@ func (h *handlers) readSettings(ctx context.Context) (SettingsView, error) {
 	if !proto.ValidFingerprint(v.Fingerprint) {
 		v.Fingerprint = proto.DefaultFingerprint
 	}
+	get(settings.KeyTLSFragment, &v.TLSFragment)
+	v.TLSFragment = cmp.Or(domain.TLSFragment(v.TLSFragment), "off")
 	if err != nil {
 		return v, err
 	}

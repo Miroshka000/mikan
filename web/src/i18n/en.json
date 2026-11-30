@@ -832,8 +832,8 @@
       "host_mux_type": "Only VLESS, Trojan and Shadowsocks multiplex, and not over XHTTP",
       "host_choices_long": "At most 16 values in the list",
       "host_mux_flow": "Multiplexing does not work with Vision (xtls-rprx-vision)",
-      "host_fragment": "Splitting: record or tcp",
-      "host_fragment_tls": "Only TLS on the node's certificate is split: of VLESS, Trojan and AnyTLS. REALITY's ClientHello carries another site's name, there is nothing to hide",
+      "host_fragment": "Splitting: record, tcp or off",
+      "host_fragment_tls": "Only a TLS handshake over TCP is split: VLESS, Trojan and AnyTLS on the node's certificate or with REALITY. The QUIC protocols send theirs over UDP",
       "cdn_header": "A header name: Latin letters, digits and hyphens",
       "cdn_trusted_needed": "Enter the CDN's networks: without them the node must not believe the header",
       "cdn_trusted": "A CDN network: a CIDR, an address or cloudflare",
@@ -871,6 +871,7 @@
       "servers_empty": "Choose at least one server or protocol",
       "node_not_found": "No such node",
       "bad_front_page": "No such front page",
+      "bad_fragment": "No such way of splitting the TLS handshake",
       "bad_change": "The preset has no such change",
       "page_bad_doc": "The builder's document is damaged",
       "page_bad_path": "A site cannot have such a file",
@@ -2313,12 +2314,13 @@
       "cdn": "Through a CDN with its own certificate",
       "cdnSub": "The apps see the CDN's certificate, so the node's self-signed one is not pinned for them",
       "fragment": "Split the TLS handshake",
-      "fragmentOff": "don't split",
+      "fragmentDefault": "as in the settings",
       "fragments": {
         "record": "into TLS records (fast)",
-        "tcp": "into TCP packets (sturdier)"
+        "tcp": "into TCP packets (sturdier)",
+        "off": "don't split"
       },
-      "fragmentHint": "The app cuts its ClientHello so that a DPI cannot read the server name in it. TCP packets go with a pause: sturdier, but the connection takes longer to start. sing-box apps and Xray configs (Happ and INCY) get it; Clash apps and links do not.",
+      "fragmentHint": "The app cuts its ClientHello so that a DPI cannot read the server name in it. TCP packets go with a pause: sturdier, but the connection takes longer to start. \"As in the settings\" takes the default from Settings → Security. Xray configs (Happ, INCY), sing-box apps (but for REALITY) and Clash apps whose core has fragment-opts (ClashFest, SlothClash) get it; other Clash apps and links do not.",
       "states": "Shown by status",
       "statesHint": "None or all: to everyone. An expiring subscription counts as active. Expired and other inactive ones get the address only when the notice in place of servers is off in the subscription settings.",
       "trial": "Trial",
@@ -2689,7 +2691,7 @@
       },
       "secure": {
         "name": "Secure",
-        "text": "One port 443 a node is left outside: the protocols behind it are told apart by the name a client asks for. Every REALITY protocol gets one of your own names (the panel's domain, the subscriptions' domain); the preset takes no stranger's site by itself. The automatic changes of ports and sites are turned off, the nodes' API answers only the panel, a front page stands everywhere."
+        "text": "One port 443 a node is left outside: the protocols behind it are told apart by the name a client asks for. Every REALITY protocol gets one of your own names (the panel's domain, the subscriptions' domain); the preset takes no stranger's site by itself. The automatic changes of ports and sites are turned off, the nodes' API answers only the panel, a front page stands everywhere, clients split the TLS handshake."
       },
       "show": "Show the changes",
       "neighbors": "Find sites next to the server",
@@ -2707,6 +2709,7 @@
       "offersHint": "The preset only offers these: tick what you want applied.",
       "change": {
         "panel_page": "Front page at the panel's address: {page}",
+        "fragment": "Clients split the TLS handshake into TLS records, where an address sets nothing of its own",
         "front_page": "Front page on the node: {page}",
         "site": "{inbound}: camouflage site {sni} in place of {from}",
         "site_plain": "{inbound}: camouflage site {sni}",
@@ -2728,6 +2731,14 @@
         "no_port": "No free port was found to move the protocol off 443.",
         "ssh_open": "Port 22 (SSH) is open to everyone in \"Open ports of the server\". The preset leaves it, so as not to cut your own way in: close it yourself when it is not needed, or limit it by IP at the hosting."
       }
+    },
+    "tlsFragment": {
+      "title": "Split the TLS handshake",
+      "sub": "The default of every address for clients that can, where it sets nothing of its own",
+      "off": "Off",
+      "record": "Into TLS records",
+      "tcp": "Into TCP packets",
+      "note": "The app cuts its ClientHello so that a DPI cannot read the server name in it. TLS records go in one packet and cost nothing; TCP packets go with a pause, sturdier, but the connection takes longer to start. VLESS, Trojan and AnyTLS on the node's certificate and REALITY are split. Xray configs (Happ, INCY), sing-box apps (but for REALITY) and Clash apps whose core has fragment-opts (ClashFest, SlothClash) get it. An address can set its own in Protocols."
     },
     "adminLink": "Panel link",
     "adminLinkSub": "The panel opens only through this link. Keep it like a password.",

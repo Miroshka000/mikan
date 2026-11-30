@@ -71,7 +71,7 @@ const emptyForm: HostForm = {
 const IP_VERSIONS = ["ipv4", "ipv6", "ipv4-prefer", "ipv6-prefer"] as const;
 const MUX_PROTOCOLS = ["smux", "yamux", "h2mux"];
 /** How clients split the TLS ClientHello: into records at once, or each record in a TCP packet of its own. */
-const FRAGMENTS = ["record", "tcp"] as const;
+const FRAGMENTS = ["record", "tcp", "off"] as const;
 /** The states of the subscriptions a host may be shown to; an expiring one is active. */
 const HOST_STATES = ["active", "limited", "expired", "disabled"] as const;
 const HOST_TRIALS = ["only", "never"] as const;
@@ -303,7 +303,7 @@ function OwnFields({ uid, f, set, can, errors, inbound }: { uid: string; f: OwnF
       {can.fragment ? (
         <Field label={t("inbounds.hosts.fragment")} htmlFor={`${uid}-fragment`} hint={t("inbounds.hosts.fragmentHint")} error={errors.fragment}>
           <Select id={`${uid}-fragment`} className="input max-w-[320px]" value={f.fragment} onChange={(e) => set({ fragment: e.target.value })}>
-            <option value="">{t("inbounds.hosts.fragmentOff")}</option>
+            <option value="">{t("inbounds.hosts.fragmentDefault")}</option>
             {FRAGMENTS.map((v) => (
               <option key={v} value={v}>
                 {t(`inbounds.hosts.fragments.${v}`)}

@@ -98,7 +98,8 @@ type Host struct {
 	MuxPadding  bool
 	// CDN: a CDN in front shows its own certificate, so the node's is not pinned.
 	CDN bool
-	// Fragment is how the apps split the TLS ClientHello (Proxy.Fragment); "": not at all.
+	// Fragment is how the apps split the TLS ClientHello (Proxy.Fragment); FragmentOff: not
+	// at all; "": as the panel's default (build.Profile.Fragment).
 	Fragment string
 	// Name is the proxy's name, the variables of the profile title in it ({days}, {left}…)
 	// filled for the user (build.Profile.Vars); "": the inbound's.

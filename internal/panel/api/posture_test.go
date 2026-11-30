@@ -31,6 +31,8 @@ func postureLines(changes []PostureChange) []string {
 			line += " " + c.Params["to"]
 		case "front_page", "panel_page":
 			line += " " + c.Params["page"]
+		case "fragment":
+			line += " " + c.Params["mode"]
 		}
 		if c.Manual {
 			line += " (manual)"
@@ -90,6 +92,7 @@ func TestSecurePresetOfThePanelsNode(t *testing.T) {
 	got := postureLines(p.secure())
 	want := []string{
 		"panel_page cats",
+		"fragment record",
 		"xhttp site my.example.com@127.0.0.1:21355",
 		"xhttp port 20000",
 		"xhttp through_443",
@@ -106,7 +109,8 @@ func TestSecurePresetOfThePanelsNode(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("the secure preset:\n got  %s\n want %s", strings.Join(got, "\n      "), strings.Join(want, "\n      "))
 	}
-	if name, secure, standard := p.current(); name != postureStandard || secure != 9 || standard != 0 {
+	// The split hello counts among the changes, as the rest of the preset does.
+	if name, secure, standard := p.current(); name != postureStandard || secure != 10 || standard != 0 {
 		t.Fatalf("a fresh node is on the standard preset: %s, %d to secure, %d to standard", name, secure, standard)
 	}
 
@@ -184,6 +188,7 @@ func TestSecurePresetSharesThePanelsNames(t *testing.T) {
 	got := postureLines(p.secure())
 	want := []string{
 		"panel_page cats",
+		"fragment record",
 		"xhttp site my.example.com@127.0.0.1:21355",
 		"xhttp port 20000",
 		"xhttp through_443",
@@ -206,7 +211,7 @@ func TestSecurePresetSharesThePanelsNames(t *testing.T) {
 	site := func(id int64, name, preset, port, sni string) db.Inbound {
 		return behind(t, panelSite(t, postureInbound(t, id, name, preset, port, presets.DefaultDest), 21355, sni))
 	}
-	done := posture{own: p.own, panelPort: 21355, page: "cats", pagePick: "cats", nodes: []postureNode{{
+	done := posture{own: p.own, panelPort: 21355, page: "cats", pagePick: "cats", fragment: "record", nodes: []postureNode{{
 		node: db.Node{ID: 1, Name: "main", Enabled: 1, OwnPorts: []int64{22}, SniRouter: 1, SniByKey: 1, FrontPage: "cats"},
 		inbounds: []db.Inbound{
 			site(1, "xhttp", "vless_reality_xhttp", "20000", "my.example.com"),
@@ -237,7 +242,8 @@ func TestPresetsOnASecureNode(t *testing.T) {
 	site := func(id int64, name, preset, port, dest string) db.Inbound {
 		return behind(t, postureInbound(t, id, name, preset, port, dest))
 	}
-	p := posture{page: "maintenance", pagePick: "cats", nodes: []postureNode{{
+	// The clients split their hello already: into packets, which the preset leaves as it is.
+	p := posture{page: "maintenance", pagePick: "cats", fragment: "tcp", nodes: []postureNode{{
 		node: db.Node{ID: 2, Name: "far", Address: "203.0.113.7:25305", Enabled: 1, SniRouter: 1, ApiLockdown: 1, FrontPage: "maintenance"},
 		inbounds: []db.Inbound{
 			site(1, "xhttp", "vless_reality_xhttp", "20000", "shop.example.net:443"),
@@ -277,7 +283,7 @@ func TestPresetsOnASecureNode(t *testing.T) {
 // ports as they are.
 func TestSecurePresetWithPort443Held(t *testing.T) {
 	ss := postureInbound(t, 1, "ss", "shadowsocks_2022", "443", "")
-	p := posture{page: "cats", nodes: []postureNode{{
+	p := posture{page: "cats", fragment: "record", nodes: []postureNode{{
 		node:     db.Node{ID: 1, Name: "main", Enabled: 1, FrontPage: "cats"},
 		inbounds: []db.Inbound{ss, postureInbound(t, 2, "vision", "vless_reality_vision", "8443", "news.example.org:443")},
 		spare:    []string{"20000"},
@@ -332,6 +338,7 @@ func TestSecurityPresetApply(t *testing.T) {
 		{Node: 1, Code: "front_page", Params: map[string]string{"page": "cats"}},
 		{Node: 2, Code: "front_page", Params: map[string]string{"page": "nope"}},
 		{Code: "panel_page", Params: map[string]string{"page": "cats"}},
+		{Code: "fragment", Params: map[string]string{"mode": "record"}},
 		{Node: 1, Code: "ssh_open", Manual: true},
 	}})
 	code, body = f.send(http.MethodPost, "/api/v1/security/presets/secure/apply", string(req))
@@ -357,6 +364,9 @@ func TestSecurityPresetApply(t *testing.T) {
 	}
 	tpl, _ := proto.Parse(row.Config)
 	page, _ := f.deps.Settings.String(ctx, settings.KeySiteTemplate)
+	if fragment, _ := f.deps.Settings.String(ctx, settings.KeyTLSFragment); fragment != "record" {
+		t.Fatalf("the clients' split hello: %q", fragment)
+	}
 	if row.AutoPort != 0 || row.AutoSni != 0 {
 		t.Fatalf("the automatic moves stayed on: port %d, site %d", row.AutoPort, row.AutoSni)
 	}

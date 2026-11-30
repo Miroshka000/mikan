@@ -30,8 +30,14 @@ var Families = []Family{FamilyMihomo, FamilyXray, FamilySingBox, FamilyStash, Fa
 // App is a subscription client as its User-Agent describes it.
 type App struct {
 	Family Family
-	Core   Version // the mihomo or sing-box core, when the app tells it or its version implies it
-	Legacy bool    // Hiddify before 4: sing-box of 2024, before AnyTLS
+	// Core is the app's mihomo, sing-box or xray core, when the app tells it or its version
+	// implies it (Happ's xray: happCore).
+	Core Version
+	// Fragment: the app's mihomo core takes fragment-opts on a proxy, which stock mihomo
+	// has none of: SlothClash from 0.10.1, and an app that lists it among its core's
+	// features in the User-Agent (ClashFest: "(xdrive; ...; fragment; ...)").
+	Fragment bool
+	Legacy   bool // Hiddify before 4: sing-box of 2024, before AnyTLS
 	// Whole: the app runs a whole sing-box config, route and DNS too (the official SFA,
 	// SFI, SFM, SFT); the others take its outbounds and route by their own settings.
 	Whole bool
@@ -66,7 +72,43 @@ var (
 	koalaVersion   = regexp.MustCompile(`koala-clash/v?(\d+)\.(\d+)\.(\d+)`)
 	// singboxVersion: the core the official sing-box apps, Karing and Husi name.
 	singboxVersion = regexp.MustCompile(`sing-box v?(\d+)\.(\d+)\.(\d+)`)
+	// happVersion: "Happ/4.7.0/Android/…", the platform after the version where it says it.
+	// INCY says "INCY/2.1 Happ": only a User-Agent that begins with Happ's is Happ's.
+	happVersion       = regexp.MustCompile(`^happ/v?(\d+)\.(\d+)\.(\d+)(?:/([^/\s]+))?`)
+	slothclashVersion = regexp.MustCompile(`slothclash/v?(\d+)\.(\d+)\.(\d+)`)
+	// features are the comments of a User-Agent, "(xdrive; chain; fragment)".
+	features = regexp.MustCompile(`\(([^()]*)\)`)
 )
+
+// happCore is the xray release Happ bundles, by its version on a platform (os, lowercase):
+// the release notes of happ-android and happ-desktop. Unknown where they do not say, or the
+// version does not tell the build: on iOS, and on macOS, whose desktop and App Store builds
+// share version numbers.
+func happCore(app Version, os string) Version {
+	switch os {
+	case "android":
+		if app.AtLeast(Version{4, 7, 0}) {
+			return Version{26, 9, 9}
+		}
+	case "windows", "linux":
+		if app.AtLeast(Version{4, 5, 2}) {
+			return Version{26, 9, 9}
+		}
+	}
+	return Version{}
+}
+
+// listsFeature says whether ua names the core feature f in one of its comments.
+func listsFeature(ua, f string) bool {
+	for _, m := range features.FindAllStringSubmatch(ua, -1) {
+		for _, t := range strings.Split(m[1], ";") {
+			if strings.TrimSpace(t) == f {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 func versionOf(m []string) Version {
 	var v Version
@@ -95,6 +137,12 @@ func koalaCore(app Version) Version {
 // time: Stash, sing-box, mihomo, xray. sing-box apps come before mihomo: Hiddify says "like
 // ClashMeta" to get Clash profiles from other panels.
 func DetectApp(userAgent string) App {
+	return Detect(userAgent, "")
+}
+
+// Detect is DetectApp with the device's system the app tells apart (X-Device-Os), for an
+// app whose User-Agent may leave it out: Happ's core differs by platform.
+func Detect(userAgent, deviceOS string) App {
 	ua := strings.ToLower(userAgent)
 	switch {
 	case names(FamilyStash, ua):
@@ -116,15 +164,26 @@ func DetectApp(userAgent string) App {
 		}
 		return a
 	case names(FamilyMihomo, ua):
-		a := App{Family: FamilyMihomo}
+		a := App{Family: FamilyMihomo, Fragment: listsFeature(ua, "fragment")}
 		if m := mihomoVersion.FindStringSubmatch(ua); m != nil {
 			a.Core = versionOf(m)
 		} else if m := koalaVersion.FindStringSubmatch(ua); m != nil {
 			a.Core = koalaCore(versionOf(m))
 		}
+		if m := slothclashVersion.FindStringSubmatch(ua); m != nil && versionOf(m).AtLeast(Version{0, 10, 1}) {
+			a.Fragment = true
+		}
 		return a
 	case names(FamilyXray, ua):
-		return App{Family: FamilyXray}
+		a := App{Family: FamilyXray}
+		if m := happVersion.FindStringSubmatch(ua); m != nil {
+			os := m[4]
+			if os == "" {
+				os = deviceOS
+			}
+			a.Core = happCore(versionOf(m), strings.ToLower(strings.TrimSpace(os)))
+		}
+		return a
 	}
 	return App{Family: FamilyOther}
 }

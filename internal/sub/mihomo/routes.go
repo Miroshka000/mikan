@@ -3,13 +3,16 @@ package mihomo
 import (
 	"strings"
 
+	"mikan/internal/sub/apps"
 	"mikan/internal/sub/profile"
 	"mikan/internal/sub/routing"
 )
 
-// takes says whether the app's core reads a list.
+// takes says whether the app's core reads a list: a mihomo core known to (App.Core of
+// another family is that core's version, Happ's xray).
 func takes(p profile.Profile, pr routing.Provider) bool {
-	return !pr.Since.Known() || p.App.Core.Known() && p.App.Core.AtLeast(pr.Since)
+	mihomo := p.App.Family == "" || p.App.Family == apps.FamilyMihomo
+	return !pr.Since.Known() || mihomo && p.App.Core.Known() && p.App.Core.AtLeast(pr.Since)
 }
 
 // routed is what the routes add to a profile.

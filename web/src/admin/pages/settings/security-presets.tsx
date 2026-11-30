@@ -6,8 +6,9 @@ import { qk } from "../../../api/hooks";
 import { CardHead } from "../../../components/layout";
 import { Drawer } from "../../../components/overlay";
 import { useToast } from "../../../components/toast";
-import { Button, ErrorState, Pill, Skeleton } from "../../../components/ui";
+import { Button, ErrorState, Pill, Segmented, Skeleton } from "../../../components/ui";
 import { t, tMaybe } from "../../../i18n";
+import { useSaveSettings } from "./shared";
 
 type Change = Schemas["PostureChange"];
 type Preset = "standard" | "secure";
@@ -249,4 +250,32 @@ function changeText(c: Change): string {
   }
   if (c.code === "site" && !c.params?.from) return t("settings.presets.change.site_plain", p);
   return t(`settings.presets.change.${c.code}`, p);
+}
+
+type TLSFragment = Schemas["SettingsView"]["tls_fragment"];
+
+/**
+ * How the clients split their TLS hello where an address for clients says nothing of its own.
+ * The secure preset turns it on: a change here moves its count too.
+ */
+export function TLSFragmentCard({ s }: { s: Schemas["SettingsView"] }) {
+  const qc = useQueryClient();
+  const save = useSaveSettings();
+  return (
+    <section className="card glass reveal" style={{ "--i": 1 } as React.CSSProperties}>
+      <CardHead title={t("settings.tlsFragment.title")} sub={t("settings.tlsFragment.sub")} />
+      <Segmented<TLSFragment>
+        value={s.tls_fragment}
+        label={t("settings.tlsFragment.title")}
+        disabled={save.isPending}
+        onChange={(v) => v !== s.tls_fragment && save.mutate({ tls_fragment: v }, { onSuccess: () => void qc.invalidateQueries({ queryKey: presetKey }) })}
+        options={[
+          { value: "off", label: t("settings.tlsFragment.off") },
+          { value: "record", label: t("settings.tlsFragment.record") },
+          { value: "tcp", label: t("settings.tlsFragment.tcp") },
+        ]}
+      />
+      <p className="mt-3 text-xs text-[var(--ink-500)]">{t("settings.tlsFragment.note")}</p>
+    </section>
+  );
 }

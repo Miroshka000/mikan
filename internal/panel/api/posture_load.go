@@ -52,6 +52,11 @@ func (h *handlers) posture(ctx context.Context, probe bool) (posture, error) {
 		return p, err
 	}
 	p.pagePick = frontpage.Pick(seed)
+	fragment, err := h.d.Settings.String(ctx, settings.KeyTLSFragment)
+	if err != nil {
+		return p, err
+	}
+	p.fragment = domain.TLSFragment(fragment)
 	p.panelPort = targets.PanelPort(ctx, h.d.Settings)
 	deps := h.targetDeps(0)
 	for _, key := range []string{settings.KeyDomain, settings.KeySubDomain} {

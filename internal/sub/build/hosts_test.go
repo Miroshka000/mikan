@@ -140,8 +140,8 @@ func TestHostPortStopsHopping(t *testing.T) {
 
 // An address's own fields go on its proxy where the protocol carries them, and one the
 // template no longer takes is left out rather than breaking the proxy. A CDN in front
-// leaves the node's self-signed certificate unpinned. The TLS hello is split of TLS on the
-// node's certificate alone: not REALITY's, not over QUIC.
+// leaves the node's self-signed certificate unpinned. The TLS hello is split of TLS over
+// TCP, on the node's certificate or REALITY's: not over QUIC.
 func TestHostOptionsOnProxies(t *testing.T) {
 	pinned := model.Node{ID: 1, Name: "n", Endpoint: model.Endpoint{Host: "198.51.100.1", PinSHA256: strings.Repeat("ab", 32)}}
 	ws := "type: vless\nws-path: /w\nmikan: {tls: node}\n"
@@ -166,7 +166,7 @@ func TestHostOptionsOnProxies(t *testing.T) {
 		{"vision", vision, all, "http/1.1,h2", false, true, model.FragmentTCP},
 		{"ws behind a CDN", ws, Options{CDN: true, Fragment: model.FragmentRecord}, "", false, false, model.FragmentRecord},
 		{"anytls", anytls, Options{Fragment: model.FragmentRecord}, "", false, true, model.FragmentRecord},
-		{"reality", reality, Options{Fragment: model.FragmentRecord}, "", false, false, ""},
+		{"reality", reality, Options{Fragment: model.FragmentRecord}, "", false, false, model.FragmentRecord},
 		{"an unknown way", ws, Options{Fragment: "fast"}, "", false, true, ""},
 	} {
 		tpl, err := proto.Parse(c.src)
@@ -338,5 +338,30 @@ func TestHiddenHosts(t *testing.T) {
 	}
 	if got := HostNames(ins); len(got) != 0 {
 		t.Fatalf("names of hidden hosts asked for: %q", got)
+	}
+}
+
+// The panel's way of splitting the TLS hello reaches the addresses that say nothing of
+// their own, the default one of an inbound without hosts too; an address's own way goes
+// over it, and its "off" keeps the hello whole.
+func TestHostFragmentDefault(t *testing.T) {
+	ws := "type: vless\nws-path: /w\nmikan: {tls: node}\n"
+	bare := model.Inbound{ID: 1, Node: 1, Name: "Bare", Port: 443, PortSpec: "443", Config: ws}
+	hosted := model.Inbound{ID: 2, Node: 1, Name: "Hosted", Port: 443, PortSpec: "443", Config: ws, Hosts: []model.Host{
+		{}, {Address: "own.example.com", Fragment: model.FragmentTCP}, {Address: "off.example.com", Fragment: model.FragmentOff}}}
+	for _, c := range []struct {
+		def  string
+		want []string
+	}{
+		{"", []string{"", "", "tcp", ""}},
+		{model.FragmentRecord, []string{"record", "record", "tcp", ""}},
+	} {
+		var got []string
+		for _, p := range Proxies(Profile{Keys: testKeys, Inbounds: []model.Inbound{bare, hosted}, Nodes: []model.Node{hostsNode}, Fragment: c.def}) {
+			got = append(got, p.Fragment)
+		}
+		if !reflect.DeepEqual(got, c.want) {
+			t.Errorf("default %q: %q, want %q", c.def, got, c.want)
+		}
 	}
 }

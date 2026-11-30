@@ -11,6 +11,7 @@ import (
 	"mikan/internal/panel/store/db"
 	"mikan/internal/proto"
 	"mikan/internal/scan"
+	submodel "mikan/internal/sub/model"
 )
 
 // The security presets of Settings → Security: two ways the whole installation is set up,
@@ -24,8 +25,10 @@ import (
 // front page everywhere. The names are the
 // panel's own (its domain, the subscriptions' domain): the server then shows its own
 // certificate and nobody else's. A stranger's site next to the server is taken only when the
-// admin asks for it in the plan (neighbors). What a preset cannot do for the admin (no name
-// left, a port another program holds) is a line of its own, never a silent skip.
+// admin asks for it in the plan (neighbors). The clients split their TLS hello (fragment):
+// a REALITY protocol on the panel's own name shows that name to whoever reads the hello. What
+// a preset cannot do for the admin (no name left, a port another program holds) is a line of
+// its own, never a silent skip.
 
 const (
 	postureStandard = "standard"
@@ -39,7 +42,7 @@ type PostureChange struct {
 	NodeName  string            `json:"node_name,omitempty"`
 	InboundID int64             `json:"inbound_id,omitempty"`
 	Inbound   string            `json:"inbound,omitempty"`
-	Code      string            `json:"code" enum:"panel_page,front_page,site,port,through_443,direct,router_on,router_by_key,router_off,api_lockdown,auto_off,disable,port_443_busy,port_443_panel,same_name,no_site,stranger_site,no_port,udp_ports,ssh_open" doc:"Что меняется; у строки manual: что остаётся сделать самому"`
+	Code      string            `json:"code" enum:"panel_page,fragment,front_page,site,port,through_443,direct,router_on,router_by_key,router_off,api_lockdown,auto_off,disable,port_443_busy,port_443_panel,same_name,no_site,stranger_site,no_port,udp_ports,ssh_open" doc:"Что меняется; у строки manual: что остаётся сделать самому"`
 	Params    map[string]string `json:"params,omitempty"`
 	Manual    bool              `json:"manual" doc:"Пресет этого сделать не может: строка для админа"`
 	Optional  bool              `json:"optional,omitempty" doc:"Изменение по желанию: применяется, только если админ его отметил"`
@@ -65,6 +68,7 @@ type posture struct {
 	panelPort int
 	page      string // the panel's front page, "" none
 	pagePick  string // the page for where there is none
+	fragment  string // how the clients split the TLS hello by default (settings.KeyTLSFragment)
 	// neighbors: a protocol the panel's own names do not cover may take a stranger's site
 	// next to the server. Off, it stays as it is and the admin is told.
 	neighbors bool
@@ -99,6 +103,11 @@ func (p posture) secure() []PostureChange {
 	if page == "" {
 		page = p.pagePick
 		out = append(out, PostureChange{Code: "panel_page", Params: map[string]string{"page": page}})
+	}
+	// Into TLS records, sent at once: the way that costs the clients no time. One that splits
+	// already, either way, is left as it is.
+	if p.fragment == "" {
+		out = append(out, PostureChange{Code: "fragment", Params: map[string]string{"mode": submodel.FragmentRecord}})
 	}
 	for _, pn := range p.nodes {
 		n := pn.node

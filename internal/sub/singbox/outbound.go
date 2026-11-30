@@ -282,11 +282,13 @@ func singboxTLS(p model.Proxy) (map[string]any, bool) {
 	// The hello is split into records at the labels of the name in it, and each record goes
 	// in a packet of its own after the one before is acknowledged (fragment). sing-box 1.12
 	// and 1.13 split packets only of a hello split into records, so the records go with it:
-	// what Xray sends for the same (fragmentOutbound).
-	switch p.Fragment {
-	case model.FragmentRecord:
+	// what Xray sends for the same (fragmentOutbound). Its REALITY client has no
+	// fragmentation (common/tls/reality_client.go, 1.12 to 1.14): that hello goes whole.
+	switch fragment := p.Fragment; {
+	case tls.Reality != nil:
+	case fragment == model.FragmentRecord:
 		t["record_fragment"] = true
-	case model.FragmentTCP:
+	case fragment == model.FragmentTCP:
 		t["record_fragment"], t["fragment"] = true, true
 	}
 	return t, true

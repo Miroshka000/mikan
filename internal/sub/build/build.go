@@ -21,6 +21,9 @@ type Profile struct {
 	Nodes []model.Node
 	// Fingerprint is the panel's default uTLS profile (Input.Fingerprint).
 	Fingerprint string
+	// Fragment is how the apps split the TLS hello where an address says nothing of its own
+	// (model.Host.Fragment ""): model.FragmentRecord, model.FragmentTCP; "": they do not.
+	Fragment string
 	// Vars are the user's values of the variables a host's name may have (serve.Values);
 	// nil leaves them as written.
 	Vars map[string]string
@@ -76,7 +79,7 @@ func Proxies(p Profile) []model.Proxy {
 		}
 		c, err := Proxy(s.tpl.take(), Input{Name: name, Host: s.n.Endpoint.Host, Port: s.port, PortSpec: s.spec,
 			SNI: s.n.Endpoint.SNI, PinSHA256: s.n.Endpoint.PinSHA256, Fingerprint: p.Fingerprint, Keys: p.Keys, SSOneKey: s.n.SSOneKey,
-			Client: s.h.client, OwnClient: s.h.own, Options: s.h.options})
+			Client: s.h.client, OwnClient: s.h.own, Options: s.h.options.withFragment(p.Fragment)})
 		if err != nil {
 			p.skip(s.in, err)
 			continue
