@@ -48,16 +48,18 @@ pub fn install(opts: Options) -> Result<()> {
 
     let _lock = lock::acquire(lock::Wait::Block, &mut crate::out)?;
     check_host()?;
+    let interactive = std::io::stdin().is_terminal();
+    let prompt = "Mikan API key (Subscriptions): ";
     let token = match std::env::var("MIKAN_SUB_TOKEN") {
         Ok(token) => token,
-        Err(_) => ops::read_install_input("Mikan API key (Subscriptions): ")?,
+        Err(_) if interactive => rpassword::prompt_password(prompt).context("read the subscription key from the terminal")?,
+        Err(_) => ops::read_install_input(prompt)?,
     };
     let token = token.trim();
     ensure!(valid_key(token), "paste a Subscriptions API key or set MIKAN_SUB_TOKEN");
     check_key(upstream, &opts.path, token)?;
     crate::out("The panel accepted the subscription key.");
 
-    let interactive = std::io::stdin().is_terminal();
     let email = match opts.email {
         Some(email) => email,
         None if interactive => ops::read_install_input("Email for Let's Encrypt (optional): ")?,
@@ -116,6 +118,7 @@ fn test_path(sample: &str, path: &str) -> Option<String> {
 }
 
 fn check_host() -> Result<()> {
+    run_quiet("curl", &["--version"]).context("install curl to verify the relay over HTTPS")?;
     run_quiet("docker", &["info"]).context("a running Docker installation is required")?;
     ensure!(
         Path::new(STATE).symlink_metadata().is_err() && !system::succeeds("docker", &["container", "inspect", CONTAINER]),
@@ -161,6 +164,12 @@ fn relay_args<'a>(image: &'a str, domain: &'a str, email: &'a str, upstream: &'a
         CONTAINER,
         "--restart",
         "unless-stopped",
+        "--log-driver",
+        "json-file",
+        "--log-opt",
+        "max-size=10m",
+        "--log-opt",
+        "max-file=3",
         "--network",
         "bridge",
         "--publish",
@@ -315,6 +324,9 @@ mod tests {
             ["--publish", "443:443"],
             ["--pids-limit", "64"],
             ["--memory", "128m"],
+            ["--log-driver", "json-file"],
+            ["--log-opt", "max-size=10m"],
+            ["--log-opt", "max-file=3"],
             ["--cap-drop", "ALL"],
             ["--security-opt", "no-new-privileges:true"],
             ["--env-file", ENV_FILE],

@@ -29,11 +29,11 @@ The equivalent session-authenticated settings patch is:
 Open **Settings → Subscription → Main → A domain of its own for subscriptions →
 Serve subscriptions from another server**. The wizard builds an SSH command for
 the panel's release and gives you the DNS and key setup steps. The regular
-`install.sh --sub` uses the stable host installer to run `mikan sub`, which
-verifies the chosen panel release in Rust. If the subcommand is only available
-in a prerelease, use that release's host installer directly.
+`install.sh --sub --release VERSION` verifies and runs the host installer from
+that release. This also works for a beta. The `mikan sub` command verifies the
+release image and reads the subscription key without echoing it to the terminal.
 
-Use a Linux host with Docker and free, reachable TCP ports 80 and 443. Point
+Use a Linux host with Docker, curl, and free, reachable TCP ports 80 and 443. Point
 the domain at the new host so the relay can obtain a certificate. The installer
 checks the subscription key with the panel, then starts the relay with a
 persistent ACME directory. Enable the external address in the wizard after
