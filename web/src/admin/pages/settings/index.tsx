@@ -19,7 +19,7 @@ import { ImportCard, LegacyLinksCard } from "./import";
 import { ROUTING_PARTS, RoutingSection, type RoutingPart } from "./routing";
 import { AccessCard, ApiCard, CertificateCard, LoginCard, SessionsCard } from "./security";
 import { SalesCard } from "./sales";
-import { SecurityPresetsCard } from "./security-presets";
+import { SecurityPresetsCard, TLSFragmentCard } from "./security-presets";
 import { SupportCard } from "./support";
 import { AppsCard, DevicesCard, InactiveCard, PaymentAccessCard, SubPortCard, SubscriptionCard, XrayJSONCard } from "./subscription";
 import { SubDomainCard } from "./sub-domain";
@@ -139,6 +139,7 @@ export function SettingsPage() {
                 ) : (
                   <>
                     <SecurityPresetsCard />
+                    <TLSFragmentCard s={s} />
                     <SiteCard s={s} />
                     <CertificateCard s={s} />
                     <AccessCard s={s} />

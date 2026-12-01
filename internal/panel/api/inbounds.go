@@ -61,7 +61,7 @@ type InboundView struct {
 	SNI443         bool `json:"sni443" doc:"Подключение делит порт 443 ноды с другими по имени TLS (SNI-роутер ноды); клиенты подключаются на 443"`
 	SNI443Possible bool `json:"sni443_possible" doc:"Можно ли поставить за SNI-роутер: VLESS, Trojan или AnyTLS по TCP с TLS или REALITY"`
 	// HostFragment: a host's clients may split their TLS hello (HostView.fragment).
-	HostFragment bool `json:"host_fragment" doc:"Можно ли адресам для клиентов дробить TLS ClientHello: VLESS, Trojan и AnyTLS на сертификате ноды, не REALITY"`
+	HostFragment bool `json:"host_fragment" doc:"Можно ли адресам для клиентов дробить TLS ClientHello: VLESS, Trojan и AnyTLS на сертификате ноды или REALITY"`
 	// SNIClash: others of the node ask for its name behind the shared 443 and the router
 	// cannot tell them apart; absent when it has the name to itself.
 	SNIClash *SNIClashView `json:"sni_clash,omitempty" doc:"То же имя за общим 443 у других подключений ноды, и роутер их не различает: подключения дойдут только до одного из них"`
@@ -212,7 +212,7 @@ type HostView struct {
 	IPVersion string   `json:"ip_version" doc:"Как клиенты доходят до адреса: ipv4, ipv6, ipv4-prefer, ipv6-prefer; пусто — как в приложении"`
 	Mux       HostMux  `json:"mux" doc:"Мультиплексирование соединений (sing-mux)"`
 	CDN       bool     `json:"cdn" doc:"Перед адресом CDN со своим сертификатом: самоподписанный сертификат ноды клиентам не закрепляется"`
-	Fragment  string   `json:"fragment" doc:"Как клиенты дробят TLS ClientHello: record — на TLS-записи одним пакетом, tcp — каждую запись отдельным TCP-пакетом с паузой; пусто — не дробят"`
+	Fragment  string   `json:"fragment" doc:"Как клиенты дробят TLS ClientHello: record — на TLS-записи одним пакетом, tcp — каждую запись отдельным TCP-пакетом с паузой, off — не дробят; пусто — как в настройках (tls_fragment)"`
 	Name      string   `json:"name" doc:"Имя в подписке, с переменными заголовка ({days}, {left}…) для каждого пользователя; пусто — имя подключения"`
 	Addresses []string `json:"addresses" doc:"Ещё адреса: каждый клиент получает один из address и этих, всегда один и тот же"`
 	SNIs      []string `json:"snis" doc:"Ещё SNI: каждый клиент получает одно из sni и этих, всегда одно и то же"`
@@ -242,7 +242,7 @@ type HostInput struct {
 	IPVersion   string   `json:"ip_version,omitempty" maxLength:"16" doc:"Как клиенты доходят до адреса: ipv4, ipv6, ipv4-prefer, ipv6-prefer; пусто — как в приложении"`
 	Mux         HostMux  `json:"mux,omitempty" doc:"Мультиплексирование соединений (sing-mux): VLESS, Trojan и Shadowsocks, не XHTTP и не Vision; выключенное не хранит протокол и padding"`
 	CDN         bool     `json:"cdn,omitempty" doc:"Перед адресом CDN со своим сертификатом: VLESS и Trojan на сертификате ноды по XHTTP, WebSocket или gRPC"`
-	Fragment    string   `json:"fragment,omitempty" maxLength:"8" doc:"Дробить TLS ClientHello клиентов: record — на TLS-записи одним пакетом, tcp — каждую запись отдельным TCP-пакетом с паузой (надёжнее против DPI, медленнее). VLESS, Trojan и AnyTLS на сертификате ноды, не REALITY; получают приложения на Xray (JSON-конфиги) и sing-box; пусто — не дробить"`
+	Fragment    string   `json:"fragment,omitempty" maxLength:"8" doc:"Дробить TLS ClientHello клиентов: record — на TLS-записи одним пакетом, tcp — каждую запись отдельным TCP-пакетом с паузой (надёжнее против DPI, медленнее), off — не дробить; пусто — как в настройках (tls_fragment). VLESS, Trojan и AnyTLS на сертификате ноды или REALITY; получают конфиги Xray (Happ, INCY), sing-box (кроме REALITY) и Clash-приложения, чьё ядро понимает fragment-opts (ClashFest, SlothClash)"`
 	Name        string   `json:"name,omitempty" maxLength:"48" doc:"Имя в подписке; можно с переменными заголовка: «🇳🇱 NL · осталось {left}». Пусто — имя подключения, у доп. адресов с номером"`
 	Addresses   []string `json:"addresses,omitempty" maxItems:"16" doc:"Ещё адреса для клиентов: каждый получает один из address и этих, всегда один и тот же (по токену подписки); пустой address среди них — адрес ноды"`
 	SNIs        []string `json:"snis,omitempty" maxItems:"16" doc:"Ещё SNI: каждый клиент получает одно из sni и этих, всегда одно и то же; только где можно задать sni"`

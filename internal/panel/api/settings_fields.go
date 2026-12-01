@@ -117,6 +117,9 @@ var settingFields = []settingField{
 	text("sub_group_main", settings.KeyGroupMain, false, func(b *patchSettingsBody) *string { return b.SubGroupMain }),
 	text("sub_group_auto", settings.KeyGroupAuto, false, func(b *patchSettingsBody) *string { return b.SubGroupAuto }),
 	text("client_fingerprint", settings.KeyFingerprint, false, func(b *patchSettingsBody) *string { return b.Fingerprint }),
+	custom("tls_fragment", false, func(b *patchSettingsBody) *string { return b.TLSFragment }, func(ctx context.Context, set *settings.Settings, v string) error {
+		return settings.Set(ctx, set, settings.KeyTLSFragment, domain.TLSFragment(v))
+	}),
 	text("default_lang", settings.KeyDefaultLang, false, func(b *patchSettingsBody) *string { return b.DefaultLang }),
 	value("quiet_hour_utc", settings.KeyQuietHour, false, func(b *patchSettingsBody) *int { return b.QuietHourUTC }),
 	value("auto_port", settings.KeyAutoPort, false, func(b *patchSettingsBody) *bool { return b.AutoPort }),

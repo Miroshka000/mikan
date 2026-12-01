@@ -50,7 +50,8 @@ type Host struct {
 	// self-signed one is not to be pinned for them.
 	CDN bool
 	// Fragment is how clients split the TLS ClientHello they send, of HostFragments: into
-	// TLS records at once (record), or each record in a TCP packet of its own (tcp).
+	// TLS records at once (record), or each record in a TCP packet of its own (tcp); off:
+	// they never do; "": as the panel's default (settings.KeyTLSFragment).
 	Fragment string
 	// Name is the host's proxy name in subscriptions, with the variables of the profile
 	// title filled for each user; "": the inbound's, numbered after the default host's.
@@ -79,9 +80,11 @@ var (
 	HostALPN         = []string{"h3", "h2", "http/1.1"}
 	HostIPVersions   = []string{"ipv4", "ipv6", "ipv4-prefer", "ipv6-prefer"}
 	HostMuxProtocols = []string{"smux", "yamux", "h2mux"}
-	HostFragments    = []string{submodel.FragmentRecord, submodel.FragmentTCP}
-	HostStates       = []string{StateActive, StateLimited, StateExpired, StateDisabled}
-	HostTrials       = []string{"only", "never"}
+	HostFragments    = []string{submodel.FragmentRecord, submodel.FragmentTCP, submodel.FragmentOff}
+	// TLSFragments are the panel's default ways of splitting the TLS hello (TLSFragment).
+	TLSFragments = []string{submodel.FragmentRecord, submodel.FragmentTCP}
+	HostStates   = []string{StateActive, StateLimited, StateExpired, StateDisabled}
+	HostTrials   = []string{"only", "never"}
 )
 
 // HostShows says whether a host of states and trial goes to a user in state (State's; an
@@ -499,7 +502,9 @@ func hostOptions(t proto.Template, h Host) error {
 		if !slices.Contains(HostFragments, h.Fragment) {
 			return refuse("fragment", "host_fragment")
 		}
-		if !HostFragmentOf(t) {
+		// Never splitting is a host's to say of any protocol: the panel's default may
+		// reach it later.
+		if h.Fragment != submodel.FragmentOff && !HostFragmentOf(t) {
 			return refuse("fragment", "host_fragment_tls")
 		}
 	}
@@ -507,15 +512,25 @@ func hostOptions(t proto.Template, h Host) error {
 }
 
 // HostFragmentOf says whether the clients of a host of t may split their TLS ClientHello:
-// the Xray and sing-box apps split the one they send over TCP to the node's certificate (or
-// to a CDN's in front), of VLESS, Trojan and AnyTLS. A REALITY client sends the target
-// site's name, which sing-box never splits; the QUIC protocols send no hello over TCP.
+// the one they send over TCP, of VLESS, Trojan and AnyTLS, to the node's certificate (or to
+// a CDN's in front) or REALITY's. Citrus nodes take a REALITY hello in pieces; of the apps,
+// the Xray ones split it and the sing-box ones send it whole (their REALITY client has no
+// fragmentation). The QUIC protocols send no hello over TCP.
 func HostFragmentOf(t proto.Template) bool {
 	switch t.Type() {
 	case "vless", "trojan", "anytls":
-		return t.NodeCert()
+		return t.NodeCert() || proto.Reality(t)
 	}
 	return false
+}
+
+// TLSFragment is the panel's default way of splitting the TLS hello as stored, v: one of
+// TLSFragments, "" for anything else (none).
+func TLSFragment(v string) string {
+	if slices.Contains(TLSFragments, v) {
+		return v
+	}
+	return ""
 }
 
 // hostRefusal refuses a host's own field as an *EditError named by the field.

@@ -80,7 +80,7 @@ func Dropped(p profile.Profile, g model.GroupNames, m routing.Mode, t model.Temp
 	}
 	var out []model.Note
 	for _, x := range p.Proxies {
-		if _, ok := outbound(x, ""); !ok {
+		if _, ok := outbound(x, "", false); !ok {
 			out = append(out, note(x.Name, "proxy_unsupported"))
 		}
 	}
@@ -168,7 +168,7 @@ type rule struct {
 // none (or of another core's).
 func planOf(p profile.Profile, g model.GroupNames, m routing.Mode, t model.Template) (plan, error) {
 	g = g.WithDefaults(p.Lang)
-	outs, carried := outboundsOf(p.Proxies)
+	outs, carried := outboundsOf(p.Proxies, p.App)
 	if len(outs) == 0 {
 		return plan{}, model.ErrNoProxies
 	}
@@ -187,12 +187,14 @@ func planOf(p profile.Profile, g model.GroupNames, m routing.Mode, t model.Templ
 	return clashPlan(parts, g, outs, p.Routes.Servers), nil
 }
 
-// outboundsOf are the outbounds of the proxies xray carries, tagged, and those proxies.
-func outboundsOf(ps []model.Proxy) (outs []tagged, carried []model.Proxy) {
+// outboundsOf are the outbounds of the proxies xray carries, tagged, and those proxies,
+// for the app a (masks).
+func outboundsOf(ps []model.Proxy, a apps.App) (outs []tagged, carried []model.Proxy) {
 	width := len(strconv.Itoa(len(ps)))
+	mask := masks(a)
 	for _, x := range ps {
 		tag := fmt.Sprintf("proxy-%0*d", width, len(outs)+1)
-		if o, ok := outbound(x, tag); ok {
+		if o, ok := outbound(x, tag, mask); ok {
 			outs = append(outs, tagged{name: x.Name, tag: tag, out: o})
 			carried = append(carried, x)
 		}
@@ -522,6 +524,21 @@ func dialing(o map[string]any, dialer string) map[string]any {
 	}
 	sock["dialerProxy"] = dialer
 	ss["sockopt"] = sock
+	// Its hello goes inside the dialer's tunnel, past any DPI: it is not split, as the
+	// dialerProxy of a freedom outbound that splits is replaced the same way (outbound).
+	if fm, ok := ss["finalmask"].(map[string]any); ok && fm["tcp"] != nil {
+		rest := map[string]any{}
+		for k, v := range fm {
+			if k != "tcp" {
+				rest[k] = v
+			}
+		}
+		if len(rest) > 0 {
+			ss["finalmask"] = rest
+		} else {
+			delete(ss, "finalmask")
+		}
+	}
 	out["streamSettings"] = ss
 	return out
 }

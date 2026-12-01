@@ -98,4 +98,6 @@ The line "How the server looks from outside" is in the check of every node.
 
 The check reads the panel's settings alone and does not connect to the node for it, so the line is there for a node that does not answer too.
 
+The name a client asks for in its ClientHello is seen by every network on the way, REALITY's too. If it is blocked by SNI, turn on **Settings → Security → Split the TLS handshake**: the apps cut the ClientHello, and the name in it is not read whole. Who gets it: see [Protocols behind a proxy](/mikan/en/protocols/behind-proxy/).
+
 What the panel cannot check, but is worth keeping in mind: a CDN knows the address of the server it hides from its own settings; one subscription, a trial one too, names the addresses of all the servers in it.

@@ -274,8 +274,7 @@ func TestHostOwnFields(t *testing.T) {
 		{ws, Host{States: []string{StateActive, StateExpiring}}, "states", "host_state"}, // an expiring one is active
 		{ws, Host{Trial: "maybe"}, "trial", "host_trial"},
 		{ws, Host{Fragment: "fast"}, "fragment", "host_fragment"},
-		{reality, Host{Fragment: "record"}, "fragment", "host_fragment_tls"}, // the target's name
-		{hy2, Host{Fragment: "record"}, "fragment", "host_fragment_tls"},     // no hello over TCP
+		{hy2, Host{Fragment: "record"}, "fragment", "host_fragment_tls"}, // no hello over TCP
 	} {
 		if _, err := s.AddHost(ctx, c.in.ID, c.h); !errors.As(err, &edit) || edit.Field != c.field || edit.Err.Code != c.code {
 			t.Errorf("%s %+v: %v, want %s %s", c.in.Preset, c.h, err, c.field, c.code)
@@ -287,6 +286,13 @@ func TestHostOwnFields(t *testing.T) {
 	}
 	if _, err := s.AddHost(ctx, reality.ID, Host{Mux: true, MuxProtocol: "h2mux"}); err != nil {
 		t.Fatalf("REALITY's multiplexing: %v", err)
+	}
+	// A Citrus node takes a REALITY hello in pieces; "off" is any address's own "never".
+	if _, err := s.AddHost(ctx, reality.ID, Host{Fragment: "record"}); err != nil {
+		t.Fatalf("REALITY's split hello: %v", err)
+	}
+	if h, err := s.AddHost(ctx, hy2.ID, Host{Fragment: "off"}); err != nil || h.Fragment != "off" {
+		t.Fatalf("Hysteria2's off: %+v %v", h, err)
 	}
 	if _, err := s.AddHost(ctx, vision.ID, Host{Fragment: "record"}); err != nil {
 		t.Fatalf("a split hello of Vision on the node's certificate: %v", err)
@@ -361,14 +367,14 @@ func TestHostOwnFields(t *testing.T) {
 	}
 }
 
-// The hello a host's clients may split is of TLS on the node's certificate, sent over TCP
-// by an Xray or sing-box app: VLESS, Trojan and AnyTLS, never REALITY.
+// The hello a host's clients may split is of TLS on the node's certificate or REALITY's,
+// sent over TCP: VLESS, Trojan and AnyTLS.
 func TestHostFragmentOf(t *testing.T) {
 	for src, want := range map[string]bool{
 		"type: vless\nws-path: /w\nmikan: {tls: node}\n":           true,
 		"type: trojan\ngrpc-service-name: g\nmikan: {tls: node}\n": true,
 		"type: anytls\n": true,
-		"type: vless\nreality-config: {dest: www.example.com:443}\n": false,
+		"type: vless\nreality-config: {dest: www.example.com:443}\n": true,
 		"type: hysteria2\n":   false,
 		"type: trusttunnel\n": false,
 		"type: shadowsocks\n": false,

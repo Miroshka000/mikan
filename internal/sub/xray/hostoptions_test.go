@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"mikan/internal/sub/apps"
 	"mikan/internal/sub/model"
 	"mikan/internal/sub/routing"
 	"mikan/internal/sub/subtest"
@@ -23,9 +24,9 @@ func TestHostOptions(t *testing.T) {
 	render(t, p, routing.All, model.Template{})
 }
 
-// A split TLS hello: the servers on the node's certificate dial through a freedom outbound
-// of xray's fragment, which a config carries once and only when a server of it dials
-// through it; the records go at once, or each in a write of its own. REALITY, Hysteria2 and
+// A split TLS hello: the servers on the node's certificate and REALITY's dial through a
+// freedom outbound of xray's fragment, which a config carries once and only when a server of
+// it dials through it; the records go at once, or each in a write of its own. Hysteria2 and
 // Shadowsocks dial as they did. xray checks the configs.
 func TestHostFragment(t *testing.T) {
 	for _, tc := range []struct{ fragment, interval string }{{model.FragmentRecord, "0"}, {model.FragmentTCP, "10-20"}} {
@@ -38,8 +39,8 @@ func TestHostFragment(t *testing.T) {
 				for _, o := range c.Outbounds {
 					if get(o, "streamSettings", "sockopt", "dialerProxy") == tag {
 						dialed = true
-						if get(o, "streamSettings", "security") != "tls" {
-							t.Errorf("%s: %v splits a hello of no TLS of the node's", c.Remarks, o["tag"])
+						if s := get(o, "streamSettings", "security"); s != "tls" && s != "reality" {
+							t.Errorf("%s: %v splits a hello of no TLS: %v", c.Remarks, o["tag"], s)
 						}
 					}
 					if o["tag"] == tag {
@@ -90,5 +91,62 @@ func TestHostFragmentOwnTemplate(t *testing.T) {
 	}
 	if split == 0 {
 		t.Fatal("no server splits the hello")
+	}
+}
+
+// An app whose xray has the fragment mask (Happ on Android from 4.7.0) gets the hello split
+// by a mask of the connection itself: no freedom outbound, no dialerProxy. Of TLS on the
+// node's certificate and of REALITY alike; xray checks the configs.
+func TestHostFragmentMask(t *testing.T) {
+	for _, tc := range []struct{ fragment, delay string }{{model.FragmentRecord, "0"}, {model.FragmentTCP, "10-20"}} {
+		t.Run(tc.fragment, func(t *testing.T) {
+			masked := map[string]bool{}
+			for _, u := range []subtest.User{subtest.EveryType(), subtest.Defaults("")} { // the second has REALITY
+				p := profileOf(subtest.WithHostFragment(u, tc.fragment))
+				p.App = apps.Detect("Happ/4.7.0/Android/1", "")
+				for _, c := range render(t, p, routing.All, model.Template{}) {
+					for _, o := range c.Outbounds {
+						if get(o, "streamSettings", "sockopt", "dialerProxy") != nil || o["protocol"] == "freedom" && get(o, "settings", "fragment") != nil {
+							t.Fatalf("%s: %v splits through a freedom outbound", c.Remarks, o["tag"])
+						}
+						tcp, _ := get(o, "streamSettings", "finalmask", "tcp").([]any)
+						if len(tcp) == 0 {
+							continue
+						}
+						m, _ := tcp[0].(map[string]any)
+						if len(tcp) != 1 || m["type"] != "fragment" || get(m, "settings", "packets") != "tlshello" || get(m, "settings", "length") != "100-200" ||
+							get(m, "settings", "delay") != tc.delay {
+							t.Errorf("%s: the mask %v", c.Remarks, tcp)
+						}
+						masked[get(o, "streamSettings", "security").(string)] = true
+					}
+				}
+			}
+			if !masked["tls"] || !masked["reality"] {
+				t.Fatalf("masked: %v, want TLS on the node's certificate and REALITY", masked)
+			}
+		})
+	}
+	// An app that does not tell its xray gets the freedom outbound (TestHostFragment).
+	for _, ua := range []string{"Happ/4.7.0/iOS/1", "Happ/4.6.0/Android/1", "INCY/2.1 Happ", "v2RayTun/5.0"} {
+		if masks(apps.Detect(ua, "")) {
+			t.Errorf("%q: masked", ua)
+		}
+	}
+}
+
+// A REALITY server of an app that does not tell its xray dials through the freedom outbound
+// as one on the node's certificate does; xray checks the configs.
+func TestHostFragmentReality(t *testing.T) {
+	split := false
+	for _, c := range render(t, profileOf(subtest.WithHostFragment(subtest.Defaults(""), model.FragmentTCP)), routing.All, model.Template{}) {
+		for _, o := range c.Outbounds {
+			if get(o, "streamSettings", "security") == "reality" && get(o, "streamSettings", "sockopt", "dialerProxy") == fragments[model.FragmentTCP].tag {
+				split = true
+			}
+		}
+	}
+	if !split {
+		t.Fatal("no REALITY server splits the hello")
 	}
 }

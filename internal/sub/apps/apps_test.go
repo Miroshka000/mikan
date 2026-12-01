@@ -380,3 +380,38 @@ func TestDetectionIsPinned(t *testing.T) {
 		}
 	}
 }
+
+// Happ's xray is known by its version on Android, Windows and Linux, the platform from the
+// User-Agent or else from X-Device-Os; on iOS and macOS, and for INCY, it is not. A Clash
+// app's core takes fragment-opts when the app lists it among its core's features, and in
+// SlothClash from 0.10.1.
+func TestDetectCoreFeatures(t *testing.T) {
+	xray := Version{26, 9, 9}
+	for _, c := range []struct {
+		ua, os string
+		want   App
+	}{
+		{"Happ/4.7.0/Android/1752345", "", App{Family: FamilyXray, Core: xray}},
+		{"Happ/4.6.9/Android/1752345", "", App{Family: FamilyXray}},
+		{"Happ/4.5.2/Windows/1", "", App{Family: FamilyXray, Core: xray}},
+		{"Happ/4.5.2/Linux/1", "", App{Family: FamilyXray, Core: xray}},
+		{"Happ/4.5.1/Windows/1", "", App{Family: FamilyXray}},
+		{"Happ/5.2.0/iOS/1", "", App{Family: FamilyXray}},
+		{"Happ/5.2.0/macOS/1", "", App{Family: FamilyXray}},
+		{"Happ/4.7.0", "Android", App{Family: FamilyXray, Core: xray}},
+		{"Happ/4.7.0", "iOS", App{Family: FamilyXray}},
+		{"Happ/4.7.0", "", App{Family: FamilyXray}},
+		{"INCY/2.1 Happ/4.7.0/Android/1", "Android", App{Family: FamilyXray}},
+		{"v2rayNG/1.10.20", "Android", App{Family: FamilyXray}},
+		{"mihomo/1.19.34 ClashFest/1.4.2 (xdrive; chain; fragment; finalmask)", "", App{Family: FamilyMihomo, Core: Version{1, 19, 34}, Fragment: true}},
+		{"mihomo/1.19.32 ClashFest/1.2.0 (xdrive; chain)", "", App{Family: FamilyMihomo, Core: Version{1, 19, 32}}},
+		{"mihomo/1.19.32 ClashFest/1.2.0 (xdrive; fragments)", "", App{Family: FamilyMihomo, Core: Version{1, 19, 32}}},
+		{"clash.meta/v1.19.33 citrus/v1.0.0-beta.2 SlothClash/0.10.1", "", App{Family: FamilyMihomo, Core: Version{1, 19, 33}, Fragment: true}},
+		{"clash.meta/v1.19.32 SlothClash/0.9.4", "", App{Family: FamilyMihomo, Core: Version{1, 19, 32}}},
+		{"clash.meta/v1.19.34", "", App{Family: FamilyMihomo, Core: Version{1, 19, 34}}},
+	} {
+		if got := Detect(c.ua, c.os); got != c.want {
+			t.Errorf("%q on %q: %+v, want %+v", c.ua, c.os, got, c.want)
+		}
+	}
+}

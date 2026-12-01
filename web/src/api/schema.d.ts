@@ -5940,7 +5940,7 @@ export interface components {
             cdn?: boolean;
             /** @description Отпечаток TLS у клиентов, как fingerprint подключения; пусто — общий из настроек */
             fingerprint: string;
-            /** @description Дробить TLS ClientHello клиентов: record — на TLS-записи одним пакетом, tcp — каждую запись отдельным TCP-пакетом с паузой (надёжнее против DPI, медленнее). VLESS, Trojan и AnyTLS на сертификате ноды, не REALITY; получают приложения на Xray (JSON-конфиги) и sing-box; пусто — не дробить */
+            /** @description Дробить TLS ClientHello клиентов: record — на TLS-записи одним пакетом, tcp — каждую запись отдельным TCP-пакетом с паузой (надёжнее против DPI, медленнее), off — не дробить; пусто — как в настройках (tls_fragment). VLESS, Trojan и AnyTLS на сертификате ноды или REALITY; получают конфиги Xray (Happ, INCY), sing-box (кроме REALITY) и Clash-приложения, чьё ядро понимает fragment-opts (ClashFest, SlothClash) */
             fragment?: string;
             /** @description only — только клиентам групп groups, never — всем, кроме них; пусто — всем. Группа клиента — своя или его тарифа */
             group_mode?: string;
@@ -6020,7 +6020,7 @@ export interface components {
             default: boolean;
             /** @description Отпечаток TLS (uTLS); пусто — общий из настроек */
             fingerprint: string;
-            /** @description Как клиенты дробят TLS ClientHello: record — на TLS-записи одним пакетом, tcp — каждую запись отдельным TCP-пакетом с паузой; пусто — не дробят */
+            /** @description Как клиенты дробят TLS ClientHello: record — на TLS-записи одним пакетом, tcp — каждую запись отдельным TCP-пакетом с паузой, off — не дробят; пусто — как в настройках (tls_fragment) */
             fragment: string;
             /** @description Кому адрес выдаётся по группе клиента: only — только клиентам групп groups, never — всем, кроме них; пусто — всем */
             group_mode: string;
@@ -6204,7 +6204,7 @@ export interface components {
             fingerprint?: string;
             /** @description ALPN, которые можно задать адресам для клиентов: у QUIC — из ALPN самого подключения, у TLS по TCP — h2 и http/1.1, без TLS ноды — ничего */
             host_alpn: string[];
-            /** @description Можно ли адресам для клиентов дробить TLS ClientHello: VLESS, Trojan и AnyTLS на сертификате ноды, не REALITY */
+            /** @description Можно ли адресам для клиентов дробить TLS ClientHello: VLESS, Trojan и AnyTLS на сертификате ноды или REALITY */
             host_fragment: boolean;
             /** Format: int64 */
             id: number;
@@ -7601,6 +7601,8 @@ export interface components {
             support_access?: boolean;
             /** @description https://… или tg://… */
             support_url?: string;
+            /** @enum {string} */
+            tls_fragment?: "off" | "record" | "tcp";
             wide_sni_scan?: boolean;
         };
         PatchSubTemplateInputBody: {
@@ -7888,7 +7890,7 @@ export interface components {
              * @description Что меняется; у строки manual: что остаётся сделать самому
              * @enum {string}
              */
-            code: "panel_page" | "front_page" | "site" | "port" | "through_443" | "direct" | "router_on" | "router_by_key" | "router_off" | "api_lockdown" | "auto_off" | "disable" | "port_443_busy" | "port_443_panel" | "same_name" | "no_site" | "stranger_site" | "no_port" | "udp_ports" | "ssh_open";
+            code: "panel_page" | "fragment" | "front_page" | "site" | "port" | "through_443" | "direct" | "router_on" | "router_by_key" | "router_off" | "api_lockdown" | "auto_off" | "disable" | "port_443_busy" | "port_443_panel" | "same_name" | "no_site" | "stranger_site" | "no_port" | "udp_ports" | "ssh_open";
             /** @description После применения: почему не получилось */
             error?: string;
             inbound?: string;
@@ -8712,6 +8714,11 @@ export interface components {
             /** @description Разрешить доступ для поддержки (Настройки → Безопасность). Выключено: новый доступ не выдать, действующий закрывается. MIKAN_SUPPORT_ACCESS=off в .env сервера выключает его независимо от этой настройки */
             support_access: boolean;
             support_url: string;
+            /**
+             * @description Дробить TLS ClientHello клиентов по умолчанию, у всех подходящих адресов, где не задано своё: off — не дробить, record — на TLS-записи одним пакетом, tcp — каждую запись отдельным TCP-пакетом с паузой
+             * @enum {string}
+             */
+            tls_fragment: "off" | "record" | "tcp";
             /** @description Искать сайты маскировки REALITY не только в /24 ноды, но и в соседних /24 её /16, до 20 найденных сайтов или 2 минут. Много подключений: хостер может принять это за сканирование сети */
             wide_sni_scan: boolean;
         };

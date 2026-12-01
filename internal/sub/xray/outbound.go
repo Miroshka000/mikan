@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"mikan/internal/proto"
+	"mikan/internal/sub/apps"
 	"mikan/internal/sub/model"
 )
 
@@ -14,7 +15,11 @@ import (
 // certificate pinned by anything but its SHA-256, for which xray refuses the whole config.
 // No outbound multiplexes (mux): it breaks XTLS Vision, and gRPC and XHTTP multiplex on
 // their own; an address for clients' sing-mux is not xray's mux and stays out too.
-func outbound(p model.Proxy, tag string) (map[string]any, bool) {
+//
+// The TLS hello is split by a mask of the connection (finalmask) where the app's xray is
+// known to have it, mask; otherwise the connection is dialed through a freedom outbound that
+// splits it (withFragments), which xray declares deprecated.
+func outbound(p model.Proxy, tag string, mask bool) (map[string]any, bool) {
 	o, ok := outboundOf(p, tag)
 	if !ok {
 		return nil, false
@@ -22,12 +27,34 @@ func outbound(p model.Proxy, tag string) (map[string]any, bool) {
 	if p.IPVersion != "" {
 		sockopt(o)["domainStrategy"] = ipStrategy[p.IPVersion]
 	}
-	// The connection is dialed through the outbound that splits the TLS hello; a config
-	// carries the ones its servers name (withFragments).
 	if f, ok := fragments[p.Fragment]; ok {
-		sockopt(o)["dialerProxy"] = f.tag
+		if mask {
+			o["streamSettings"].(map[string]any)["finalmask"] = map[string]any{"tcp": []map[string]any{fragmentMask(f.interval)}}
+		} else {
+			// A config carries the outbounds its servers dial through (withFragments).
+			sockopt(o)["dialerProxy"] = f.tag
+		}
 	}
 	return o, true
+}
+
+// finalmaskSince is the first xray with the fragment mask of a TCP connection
+// (streamSettings.finalmask.tcp). The releases from 26.1 know finalmask but not this mask,
+// and refuse the whole config that has it, as they refuse an unknown key nowhere else.
+var finalmaskSince = apps.Version{26, 7, 11}
+
+// masks says whether the app's xray is known to take the fragment mask (finalmaskSince).
+// An app that does not tell its core gets the freedom outbound, which every xray from 1.8
+// takes until it is removed.
+func masks(a apps.App) bool {
+	return a.Family == apps.FamilyXray && a.Core.Known() && a.Core.AtLeast(finalmaskSince)
+}
+
+// fragmentMask is the mask that splits the TLS hello of a connection into records of 100
+// to 200 bytes, delay ms apart: what the freedom outbound (fragmentOutbound) does, as
+// xray names it in finalmask; 0, the records go in one write.
+func fragmentMask(delay string) map[string]any {
+	return map[string]any{"type": "fragment", "settings": map[string]any{"packets": "tlshello", "length": "100-200", "delay": delay}}
 }
 
 // sockopt is the socket options of the outbound o, put in when it has none.

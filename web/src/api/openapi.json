@@ -5230,7 +5230,7 @@
             "type": "string"
           },
           "fragment": {
-            "description": "Дробить TLS ClientHello клиентов: record — на TLS-записи одним пакетом, tcp — каждую запись отдельным TCP-пакетом с паузой (надёжнее против DPI, медленнее). VLESS, Trojan и AnyTLS на сертификате ноды, не REALITY; получают приложения на Xray (JSON-конфиги) и sing-box; пусто — не дробить",
+            "description": "Дробить TLS ClientHello клиентов: record — на TLS-записи одним пакетом, tcp — каждую запись отдельным TCP-пакетом с паузой (надёжнее против DPI, медленнее), off — не дробить; пусто — как в настройках (tls_fragment). VLESS, Trojan и AnyTLS на сертификате ноды или REALITY; получают конфиги Xray (Happ, INCY), sing-box (кроме REALITY) и Clash-приложения, чьё ядро понимает fragment-opts (ClashFest, SlothClash)",
             "maxLength": 8,
             "type": "string"
           },
@@ -5484,7 +5484,7 @@
             "type": "string"
           },
           "fragment": {
-            "description": "Как клиенты дробят TLS ClientHello: record — на TLS-записи одним пакетом, tcp — каждую запись отдельным TCP-пакетом с паузой; пусто — не дробят",
+            "description": "Как клиенты дробят TLS ClientHello: record — на TLS-записи одним пакетом, tcp — каждую запись отдельным TCP-пакетом с паузой, off — не дробят; пусто — как в настройках (tls_fragment)",
             "type": "string"
           },
           "group_mode": {
@@ -5971,7 +5971,7 @@
             "type": "array"
           },
           "host_fragment": {
-            "description": "Можно ли адресам для клиентов дробить TLS ClientHello: VLESS, Trojan и AnyTLS на сертификате ноды, не REALITY",
+            "description": "Можно ли адресам для клиентов дробить TLS ClientHello: VLESS, Trojan и AnyTLS на сертификате ноды или REALITY",
             "type": "boolean"
           },
           "id": {
@@ -9723,6 +9723,14 @@
             "maxLength": 200,
             "type": "string"
           },
+          "tls_fragment": {
+            "enum": [
+              "off",
+              "record",
+              "tcp"
+            ],
+            "type": "string"
+          },
           "wide_sni_scan": {
             "type": "boolean"
           }
@@ -10441,6 +10449,7 @@
             "description": "Что меняется; у строки manual: что остаётся сделать самому",
             "enum": [
               "panel_page",
+              "fragment",
               "front_page",
               "site",
               "port",
@@ -12768,6 +12777,15 @@
           "support_url": {
             "type": "string"
           },
+          "tls_fragment": {
+            "description": "Дробить TLS ClientHello клиентов по умолчанию, у всех подходящих адресов, где не задано своё: off — не дробить, record — на TLS-записи одним пакетом, tcp — каждую запись отдельным TCP-пакетом с паузой",
+            "enum": [
+              "off",
+              "record",
+              "tcp"
+            ],
+            "type": "string"
+          },
           "wide_sni_scan": {
             "description": "Искать сайты маскировки REALITY не только в /24 ноды, но и в соседних /24 её /16, до 20 найденных сайтов или 2 минут. Много подключений: хостер может принять это за сканирование сети",
             "type": "boolean"
@@ -12808,6 +12826,7 @@
           "sub_routing",
           "sub_routes",
           "client_fingerprint",
+          "tls_fragment",
           "auto_port",
           "auto_public_host",
           "auto_node_address",

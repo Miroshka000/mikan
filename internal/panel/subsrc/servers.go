@@ -27,7 +27,7 @@ func (h *Handler) sampleProxies(ctx context.Context, groups *submodel.GroupNames
 		return nil, cfg, err
 	}
 	keys := proto.Slot{Name: "preview", UUID: "00000000-0000-0000-0000-000000000000", Secret: "preview"}
-	ps := build.Proxies(build.Profile{Keys: keys, Inbounds: inbounds(r.inbounds, hosts), Nodes: cfg.Nodes, Fingerprint: cfg.Fingerprint,
+	ps := build.Proxies(build.Profile{Keys: keys, Inbounds: inbounds(r.inbounds, hosts), Nodes: cfg.Nodes, Fingerprint: cfg.Fingerprint, Fragment: cfg.Fragment,
 		Groups: groupsOf(cfg, groups)})
 	return ps, cfg, nil
 }

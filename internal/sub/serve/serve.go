@@ -99,6 +99,9 @@ type Config struct {
 	Routings  map[int64]Routing
 	// Fingerprint is the default uTLS profile for inbounds that set none.
 	Fingerprint string
+	// Fragment is how the apps split the TLS hello where an address says nothing of its own
+	// (build.Profile.Fragment): model.FragmentRecord, model.FragmentTCP; "": they do not.
+	Fragment string
 	// Binding gives every device that sends its id keys of its own; RequireHWID refuses
 	// apps that send none instead of seating them together.
 	Binding     bool
@@ -423,7 +426,7 @@ func (h *Handler) answer(w http.ResponseWriter, r *http.Request, sub Subscriptio
 		return ""
 	}
 	ex.trace.gave(ins)
-	app := apps.DetectApp(ua)
+	app := apps.Detect(ua, r.Header.Get("X-Device-Os"))
 	ins = build.ForApp(ins, app, u.State.CanConnect())
 	ex.trace.keep(ins)
 	// The names of hosts may have the variables too.
@@ -431,7 +434,7 @@ func (h *Handler) answer(w http.ResponseWriter, r *http.Request, sub Subscriptio
 	if texts := build.HostNames(ins); len(texts) > 0 {
 		names = Values(u, bound(cfg, count, texts...), cfg, h.now())
 	}
-	proxies := build.Proxies(build.Profile{Keys: keys, Inbounds: ins, Nodes: cfg.Nodes, Fingerprint: cfg.Fingerprint, Vars: names, Seed: u.Token, Groups: cfg.Groups.WithDefaults(cfg.Lang),
+	proxies := build.Proxies(build.Profile{Keys: keys, Inbounds: ins, Nodes: cfg.Nodes, Fingerprint: cfg.Fingerprint, Fragment: cfg.Fragment, Vars: names, Seed: u.Token, Groups: cfg.Groups.WithDefaults(cfg.Lang),
 		Skip: func(in model.Inbound, err error) {
 			ex.trace.skip(in, err)
 			h.Warn("skip/"+strconv.FormatInt(in.ID, 10)+"/"+err.Error(), "subscription: an inbound is left out of the profiles", "inbound", in.Label, "err", err)
@@ -462,6 +465,7 @@ func (h *Handler) answer(w http.ResponseWriter, r *http.Request, sub Subscriptio
 		profileHeaders(hd, format, profileTitle(cfg, vars))
 		_, _ = w.Write(body)
 	case FormatXray:
+		prof.App = app // whether its xray splits the TLS hello by a mask (finalmask)
 		body, err := h.render(ex, tpl, func(t model.Template) ([]byte, error) { return xray.Render(prof, cfg.Groups, cfg.Mode, t) })
 		if err != nil {
 			return h.profileFailed(w, cfg, ex, err)

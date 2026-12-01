@@ -81,7 +81,7 @@ func readFrame(p profile.Profile, src string) (frame, error) {
 	if err != nil {
 		return frame{}, err
 	}
-	outs, carried := outboundsOf(p.Proxies)
+	outs, carried := outboundsOf(p.Proxies, p.App)
 	f := frame{cfg: cfg, outs: outs, servers: map[string][]tagged{}}
 	if len(f.outs) == 0 {
 		return frame{}, model.ErrNoProxies

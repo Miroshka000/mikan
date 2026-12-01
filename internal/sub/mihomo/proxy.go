@@ -231,11 +231,20 @@ func wsHeaders(tr *model.Transport) map[string]any {
 	return h
 }
 
-// proxy is x as the app of p takes it: Proxy, without the gRPC ping interval for Stash.
+// proxy is x as the app of p takes it: Proxy, without the gRPC ping interval for Stash,
+// with the TLS hello split for a core that takes fragment-opts (apps.App.Fragment).
 func proxy(p profile.Profile, x model.Proxy) map[string]any {
 	y := Proxy(x)
 	if o, ok := y["grpc-opts"].(map[string]any); ok && p.App.Family == apps.FamilyStash {
 		delete(o, "ping-interval")
 	}
+	if d, ok := fragmentDelay[x.Fragment]; ok && p.App.Fragment {
+		y["fragment-opts"] = map[string]any{"packets": "tlshello", "length": "100-200", "delay": d}
+	}
 	return y
 }
+
+// fragmentDelay is the pause between the records of a split TLS hello in fragment-opts, in
+// ms, by the way of splitting: none, they go in one write, or each record in a write of its
+// own. The records are of 100 to 200 bytes, as in xray's configs (internal/sub/xray).
+var fragmentDelay = map[string]any{model.FragmentRecord: 0, model.FragmentTCP: "10-20"}

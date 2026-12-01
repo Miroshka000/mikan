@@ -48,6 +48,9 @@ const (
 	// KeyFingerprint is the uTLS profile clients get where an inbound sets none
 	// (proto.Fingerprints); unset means proto.DefaultFingerprint.
 	KeyFingerprint = "client_fingerprint"
+	// KeyTLSFragment is how clients split the TLS ClientHello where an address for clients
+	// says nothing of its own (domain.TLSFragments): record, tcp; unset or "": they do not.
+	KeyTLSFragment = "tls_fragment"
 	// Automatic moves (internal/panel/autotune), on unless switched off.
 	KeyAutoPort = "auto_port" // move an inbound whose port is blocked on the way to clients
 	KeyAutoSNI  = "auto_sni"  // replace a REALITY target that stopped working

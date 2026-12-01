@@ -51,8 +51,9 @@ type Proxy struct {
 	IPVersion string
 	// Fragment is how the app splits the TLS ClientHello it sends over TCP, so that a DPI
 	// that reads the name in it finds it cut: FragmentRecord or FragmentTCP; "": whole.
-	// Only TLS of the node's certificate (or of a CDN in front) is split, never REALITY's:
-	// xray and sing-box take it, mihomo has no such setting.
+	// TLS of the node's certificate (or of a CDN in front) and REALITY's: xray splits both,
+	// sing-box the first alone (its REALITY client has no fragmentation), mihomo only in
+	// the apps whose core takes fragment-opts (apps.App.Fragment).
 	Fragment   string
 	Obfs       *Obfs  // Hysteria2's obfuscation; nil: none
 	Congestion string // TUIC's congestion control
@@ -81,6 +82,9 @@ const (
 	// FragmentTCP: those records each in a TCP packet of its own, with a pause between. A
 	// few round trips slower to connect; beats a DPI that reads the first packet alone.
 	FragmentTCP = "tcp"
+	// FragmentOff is an address's own "never", over the panel's default (Host.Fragment);
+	// a proxy never has it.
+	FragmentOff = "off"
 )
 
 // TLS is a connection's TLS as the app sends it.
