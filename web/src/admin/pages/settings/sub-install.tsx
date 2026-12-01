@@ -44,7 +44,7 @@ export function SubInstall({ s, initialDomain, close, onInstalled }: {
   const command = version && validDomain && upstream && path && [
     "( installer=$(mktemp) && trap 'rm -f -- \"$installer\"' EXIT &&",
     `curl -fsSL --retry 3 ${quote(`https://github.com/Miroshka000/mikan/releases/download/v${version}/install.sh`)} -o "$installer" &&`,
-    `sudo bash "$installer" --sub --sub-release=${quote(version)} --domain ${quote(domain)} --sub-upstream ${quote(upstream)} --sub-path ${quote(path)} )`,
+    `sudo bash "$installer" --sub --release ${quote(version)} --domain ${quote(domain)} --upstream ${quote(upstream)} --path ${quote(path)} )`,
   ].join(" ");
 
   const sampleURL = httpsURL(sample.trim());

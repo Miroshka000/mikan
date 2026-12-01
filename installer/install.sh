@@ -11,7 +11,7 @@
 # architecture from the address the manifest names and checks its sha256 against the
 # manifest, and starts it with the arguments given after "-s --":
 # "... | sudo bash -s -- --join KEY" installs a node of an existing panel.
-# "... | sudo bash -s -- --sub ..." installs a subscription relay on this server.
+# "... | sudo bash -s -- --sub ..." installs an external subscription relay.
 #
 # What the check proves: the manifest and the binary come from whoever holds the release
 # key, even if they were served by a mirror, a cache or a stolen GitHub account. What it
@@ -24,16 +24,6 @@ REPO="Miroshka000/mikan"
 BASE="https://github.com/$REPO/releases/latest/download"
 INDEX="https://github.com/$REPO/releases/download/updates/index.json"
 
-sub_mode=0
-sub_release=""
-for arg in "$@"; do
-  case "$arg" in
-    --sub) sub_mode=1 ;;
-    --sub-release=*) sub_release=${arg#*=} ;;
-    --) break ;;
-  esac
-done
-
 # The public halves of the release keys, which sign every release's manifest.json and the
 # release index: the same keys as internal/release.ReleaseKeys (installer/src/release.rs
 # checks that these lines match them). A signature of any of them is the release's.
@@ -44,12 +34,6 @@ fail() {
   echo "mikan: $*" >&2
   exit 1
 }
-
-if [ -n "$sub_release" ]; then
-  [ "$sub_mode" = 1 ] || fail "--sub-release requires --sub"
-  case "$sub_release" in *[!a-z0-9.-]*) fail "invalid --sub-release" ;; esac
-  printf '%s\n' "$sub_release" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?(-[a-z][a-z0-9.-]*)?' || fail "invalid --sub-release"
-fi
 
 [ "$(id -u)" = 0 ] || fail "run as root: curl -fsSL $BASE/install.sh | sudo bash"
 case "$(uname -m)" in
@@ -142,28 +126,21 @@ newest_stable() {
 
 # The index first; whatever goes wrong with it, the latest release.
 release=""
-if [ -n "$sub_release" ]; then
-  at="https://github.com/$REPO/releases/download/v$sub_release/manifest.json"
-  get "$at" "$tmp/manifest.json" "the release manifest"
-  get "$at.sig" "$tmp/manifest.json.sig" "the manifest's signature"
-  release=$sub_release
-else
-  echo "mikan: reading the release index: $INDEX" >&2
-  if try "$INDEX" "$tmp/index.json" && try "$INDEX.sig" "$tmp/index.json.sig" && signed "$tmp/index.json" "$tmp/index.json.sig"; then
-    newest=$(newest_stable "$tmp/index.json")
-    at="https://github.com/$REPO/releases/download/v$newest/manifest.json"
-    if [ -z "$newest" ]; then
-      echo "mikan: the release index lists no stable release: using the latest release" >&2
-    elif try "$at" "$tmp/manifest.json" && try "$at.sig" "$tmp/manifest.json.sig" && signed "$tmp/manifest.json" "$tmp/manifest.json.sig" &&
-      tr -d '\n ' <"$tmp/manifest.json" | grep -qF "\"version\":\"$newest\""; then
-      release=$newest
-      echo "mikan: mikan $newest, the newest stable release" >&2
-    else
-      echo "mikan: the manifest of mikan $newest is unavailable: using the latest release" >&2
-    fi
+echo "mikan: reading the release index: $INDEX" >&2
+if try "$INDEX" "$tmp/index.json" && try "$INDEX.sig" "$tmp/index.json.sig" && signed "$tmp/index.json" "$tmp/index.json.sig"; then
+  newest=$(newest_stable "$tmp/index.json")
+  at="https://github.com/$REPO/releases/download/v$newest/manifest.json"
+  if [ -z "$newest" ]; then
+    echo "mikan: the release index lists no stable release: using the latest release" >&2
+  elif try "$at" "$tmp/manifest.json" && try "$at.sig" "$tmp/manifest.json.sig" && signed "$tmp/manifest.json" "$tmp/manifest.json.sig" &&
+    tr -d '\n ' <"$tmp/manifest.json" | grep -qF "\"version\":\"$newest\""; then
+    release=$newest
+    echo "mikan: mikan $newest, the newest stable release" >&2
   else
-    echo "mikan: the release index is unavailable: using the latest release" >&2
+    echo "mikan: the manifest of mikan $newest is unavailable: using the latest release" >&2
   fi
+else
+  echo "mikan: the release index is unavailable: using the latest release" >&2
 fi
 if [ -z "$release" ]; then
   get "$BASE/manifest.json" "$tmp/manifest.json" "the release manifest"
@@ -175,9 +152,6 @@ tr -d ' \n\r' <"$tmp/manifest.json.sig" | base64 -d >"$tmp/sig.bin" 2>/dev/null 
 [ "$(wc -c <"$tmp/sig.bin" | tr -d ' ')" = 64 ] || fail "the manifest's signature has the wrong length"
 signed "$tmp/manifest.json" "$tmp/manifest.json.sig" ||
   fail "the release manifest's signature does not match the release keys: nothing is installed"
-if [ -n "$sub_release" ]; then
-  tr -d '\n ' <"$tmp/manifest.json" | grep -qF "\"version\":\"$sub_release\"" || fail "the manifest is for another release"
-fi
 
 # The manifest lists "<arch>": { "url": …, "sha256": "…" } (no jq on a fresh server): the
 # arch's object, then its two fields, in whatever order and with whatever else it holds.
@@ -194,16 +168,15 @@ get "$url" "$tmp/mikan" "the installer for $arch" bar
 got=$(sha256sum "$tmp/mikan" | cut -d' ' -f1)
 [ "$want" = "$got" ] || fail "the installer does not match the signed release manifest"
 
-# A relay can live on an installed node. Run the verified installer without replacing
-# that node's host command or changing the panel/node installation.
-if [ "$sub_mode" = 1 ]; then
-  # /tmp can be mounted noexec. Keep the verified copy next to the host command.
+if [ "${1:-}" = --sub ]; then
+  shift
+  # /tmp can be mounted noexec. Preserve any installed host command.
   sub_exec=$(mktemp -d /usr/local/bin/.mikan-sub.XXXXXX)
   install -m 700 "$tmp/mikan" "$sub_exec/mikan"
   if [ -t 0 ] || ! (exec </dev/tty) 2>/dev/null; then
-    "$sub_exec/mikan" install "$@"
+    "$sub_exec/mikan" sub "$@"
   else
-    "$sub_exec/mikan" install "$@" </dev/tty
+    "$sub_exec/mikan" sub "$@" </dev/tty
   fi
   exit 0
 fi

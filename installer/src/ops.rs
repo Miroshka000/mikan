@@ -367,21 +367,23 @@ pub fn confirm(question: &str) -> bool {
 pub fn join_key(arg: Option<String>) -> Result<String> {
     let key = match arg.or_else(|| std::env::var("MIKAN_JOIN_KEY").ok()) {
         Some(k) => k,
-        None => {
-            if std::io::stdin().is_terminal() {
-                eprint!("Join key (from the panel's Nodes page): ");
-                let _ = std::io::stderr().flush();
-            }
-            let mut line = String::new();
-            std::io::stdin().lock().read_line(&mut line).context("read the join key")?;
-            line
-        }
+        None => read_install_input("Join key (from the panel's Nodes page): ").context("read the join key")?,
     };
     let key = key.trim().to_owned();
     if key.is_empty() {
         bail!("no join key: pass it, set MIKAN_JOIN_KEY, or paste it when asked");
     }
     Ok(key)
+}
+
+pub fn read_install_input(prompt: &str) -> Result<String> {
+    if std::io::stdin().is_terminal() {
+        eprint!("{prompt}");
+        let _ = std::io::stderr().flush();
+    }
+    let mut line = String::new();
+    std::io::stdin().lock().read_line(&mut line)?;
+    Ok(line)
 }
 
 /// A node takes a new join key from its panel. The firewall opens the node's API port for

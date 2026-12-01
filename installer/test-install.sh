@@ -86,13 +86,13 @@ index "{\"schema\":1,\"x\":{\"y\":1},\"releases\":[$(entry 0.4.5 stable),$(entry
 run 0.5.0.1
 grep -q 'the newest stable release' "$tmp/output"
 if grep -q 'latest/download' "$tmp/urls"; then echo 'the latest release was read' >&2; exit 1; fi
-# Explicit --sub selects the panel's signed beta and leaves the installed host command alone.
+# --sub dispatches the verified installer to `mikan sub` and preserves the host command.
 before=$(sha256sum /usr/local/bin/mikan)
 : >"$tmp/urls"
-sh "$tmp/install.sh" --sub --sub-release=0.5.0.2-rc.1 --domain sub.example.com >"$tmp/output" 2>&1 || { cat "$tmp/output" >&2; exit 1; }
-[ "$(cat "$tmp/ran")" = 'mikan 0.5.0.2-rc.1 install --sub --sub-release=0.5.0.2-rc.1 --domain sub.example.com' ]
+sh "$tmp/install.sh" --sub --release 0.5.0.2-rc.1 --domain sub.example.com >"$tmp/output" 2>&1 || { cat "$tmp/output" >&2; exit 1; }
+[ "$(cat "$tmp/ran")" = 'mikan 0.5.0.1 sub --release 0.5.0.2-rc.1 --domain sub.example.com' ]
 [ "$(sha256sum /usr/local/bin/mikan)" = "$before" ]
-if grep -Eq 'updates/index|latest/download' "$tmp/urls"; then echo '--sub used the default release' >&2; exit 1; fi
+if grep -q 'download/v0.5.0.2-rc.1/' "$tmp/urls"; then echo 'the bootstrap tried to select the relay version' >&2; exit 1; fi
 
 # Versions are numbers, part by part.
 index "{\"releases\":[$(entry 0.4.9 stable),$(entry 0.4.10 stable)]}"

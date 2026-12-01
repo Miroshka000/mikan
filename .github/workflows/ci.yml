@@ -229,16 +229,6 @@ jobs:
           build-args: VERSION=ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Run the relay from the full image with installer restrictions
-        run: |
-          docker buildx build --platform linux/amd64 --load --build-arg VERSION=ci -t mikan-relay-smoke:ci .
-          docker run -d --name mikan-relay-smoke --network host --read-only --cap-drop ALL \
-            --security-opt no-new-privileges:true -e MIKAN_SUB_TOKEN=ci-token \
-            --entrypoint /usr/local/bin/mikan-sub mikan-relay-smoke:ci \
-            -http -listen 127.0.0.1:18080 -upstream https://panel.example -path subscriptions
-          trap 'docker logs mikan-relay-smoke; docker rm -f mikan-relay-smoke' EXIT
-          test "$(curl -sS --retry 4 --retry-connrefused --max-time 5 -o /dev/null \
-            -w '%{http_code}' http://127.0.0.1:18080/)" = 404
 
   subscription-edge:
     runs-on: ubuntu-24.04

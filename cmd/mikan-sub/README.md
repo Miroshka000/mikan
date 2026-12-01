@@ -28,17 +28,16 @@ The equivalent session-authenticated settings patch is:
 
 Open **Settings → Subscription → Main → A domain of its own for subscriptions →
 Serve subscriptions from another server**. The wizard builds an SSH command for
-the panel's release and gives you the DNS and key setup steps. The command uses
-the regular Mikan `install.sh` with `--sub`. Use a Linux host with Docker and a
-running nginx. Certbot is needed to issue a new certificate. nginx serves TCP
-80 and 443, and the relay listens on `127.0.0.1:18080`.
+the panel's release and gives you the DNS and key setup steps. The regular
+`install.sh --sub` uses the stable host installer to run `mikan sub`, which
+verifies the chosen panel release in Rust. If the subcommand is only available
+in a prerelease, use that release's host installer directly.
 
-The installer checks the subscription key before configuring nginx. It can also
-verify a test subscription on the new server without changing DNS. For a new
-domain, point its A record at nginx before certificate issuance. To move a live
-domain, provision a matching Certbot certificate on the new host first, verify
-the new relay locally and switch DNS. Enable the external address in the wizard
-after checking a test subscription.
+Use a Linux host with Docker and free, reachable TCP ports 80 and 443. Point
+the domain at the new host so the relay can obtain a certificate. The installer
+checks the subscription key with the panel, then starts the relay with a
+persistent ACME directory. Enable the external address in the wizard after
+checking a test subscription.
 
 ## Run on another server
 
