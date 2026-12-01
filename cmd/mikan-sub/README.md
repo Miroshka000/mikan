@@ -39,6 +39,13 @@ checks the subscription key with the panel, then starts the relay with a
 persistent ACME directory. Enable the external address in the wizard after
 checking a test subscription.
 
+If the initial HTTPS check fails, the relay stays running so it can issue a
+certificate once DNS and the ports are ready. Check `docker logs mikan-sub`
+and retry a subscription URL after fixing connectivity. To reinstall, remove
+the relay container with `docker rm -f mikan-sub`, move `/etc/mikan-sub` to an
+unused backup path, and rerun the install command. The backup holds the API
+key and ACME files and should remain private.
+
 ## Run on another server
 
 Build with Go 1.27 (or use `/usr/local/bin/mikan-sub` from the project's Docker image):

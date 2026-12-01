@@ -16,6 +16,7 @@ const CONTAINER: &str = "mikan-sub";
 const STATE: &str = "/etc/mikan-sub";
 const ACME_DIR: &str = "/etc/mikan-sub/acme";
 const ENV_FILE: &str = "/etc/mikan-sub/relay.env";
+const REINSTALL: &str = "To reinstall, run 'docker rm -f mikan-sub' if the container exists, move /etc/mikan-sub to an unused backup path, then rerun the installer.";
 
 #[derive(clap::Args)]
 pub struct Options {
@@ -69,8 +70,9 @@ pub fn install(opts: Options) -> Result<()> {
     docker::pull(&image, |_| {})?;
     start_relay(&image, &domain, email, upstream, &opts.path, token)?;
 
-    verify(&domain, &format!("/{}/tg", opts.path))
-        .context("mikan-sub is running; check the domain's DNS, TCP ports 80 and 443, and docker logs mikan-sub for certificate errors")?;
+    verify(&domain, &format!("/{}/tg", opts.path)).with_context(|| {
+        format!("mikan-sub remains running. Check DNS, TCP ports 80 and 443, and 'docker logs mikan-sub', then retry the subscription URL.\n{REINSTALL}")
+    })?;
     crate::out(&format!("HTTPS and the relay are working locally on {domain}."));
     if interactive {
         let sample = ops::read_install_input("Test subscription URL from this panel (Enter to skip): ")?;
@@ -117,7 +119,7 @@ fn check_host() -> Result<()> {
     run_quiet("docker", &["info"]).context("a running Docker installation is required")?;
     ensure!(
         Path::new(STATE).symlink_metadata().is_err() && !system::succeeds("docker", &["container", "inspect", CONTAINER]),
-        "mikan-sub is already present; inspect its configuration before trying a new install"
+        "mikan-sub is already present. Check 'docker logs mikan-sub' and try the subscription URL.\n{REINSTALL}"
     );
     for port in [80, 443] {
         if let Some(owner) = system::port_owner(port, Proto::Tcp) {
@@ -220,7 +222,7 @@ fn verify(domain: &str, path: &str) -> Result<()> {
     let mut child = Command::new("curl")
         .args([
             "-q",
-            "-s",
+            "-sS",
             "--noproxy",
             "*",
             "--resolve",

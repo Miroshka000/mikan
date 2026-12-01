@@ -173,6 +173,9 @@ if [ "${1:-}" = --sub ]; then
   # /tmp can be mounted noexec. Preserve any installed host command.
   sub_exec=$(mktemp -d /usr/local/bin/.mikan-sub.XXXXXX)
   install -m 700 "$tmp/mikan" "$sub_exec/mikan"
+  if ! "$sub_exec/mikan" sub --help >/dev/null 2>&1; then
+    fail "the verified stable installer does not support 'mikan sub' yet. Use a verified host installer from a release with that command and pass these options to 'sudo mikan sub' directly."
+  fi
   if [ -t 0 ] || ! (exec </dev/tty) 2>/dev/null; then
     "$sub_exec/mikan" sub "$@"
   else

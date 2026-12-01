@@ -50,7 +50,7 @@ sign() { openssl pkeyutl -sign -inkey "$tmp/key.pem" -rawin -in "$1" | base64 | 
 release() {
   d="$releases/download/v$1"
   mkdir -p "$d"
-  printf '#!/bin/sh\necho "mikan %s $*" >"$TEST_STATE/ran"\n' "$1" >"$d/mikan-$arch"
+  printf '#!/bin/sh\nif [ "${1:-}" = sub ] && [ "${2:-}" = --help ]; then exit %s; fi\necho "mikan %s $*" >"$TEST_STATE/ran"\n' "${3:-0}" "$1" >"$d/mikan-$arch"
   sum=$(sha256sum "$d/mikan-$arch" | cut -d' ' -f1)
   printf '{\n  "version": "%s",\n  "installer": {\n    "%s": {\n      "url": "https://github.com/Miroshka000/mikan/releases/download/v%s/mikan-%s",\n      "sha256": "%s"\n    }\n  }\n}\n' \
     "${2:-$1}" "$arch" "$1" "$arch" "$sum" >"$d/manifest.json"
@@ -93,6 +93,18 @@ sh "$tmp/install.sh" --sub --release 0.5.0.2-rc.1 --domain sub.example.com >"$tm
 [ "$(cat "$tmp/ran")" = 'mikan 0.5.0.1 sub --release 0.5.0.2-rc.1 --domain sub.example.com' ]
 [ "$(sha256sum /usr/local/bin/mikan)" = "$before" ]
 if grep -q 'download/v0.5.0.2-rc.1/' "$tmp/urls"; then echo 'the bootstrap tried to select the relay version' >&2; exit 1; fi
+
+# A stable installer from before `mikan sub` stops with a specific recovery message.
+release 0.5.0.1 0.5.0.1 2
+rm -f "$tmp/ran"
+if sh "$tmp/install.sh" --sub --release 0.5.0.2-rc.1 --domain sub.example.com >"$tmp/output" 2>&1; then
+  echo 'an installer without mikan sub must be rejected' >&2
+  exit 1
+fi
+grep -q "does not support 'mikan sub' yet" "$tmp/output"
+[ ! -e "$tmp/ran" ]
+[ "$(sha256sum /usr/local/bin/mikan)" = "$before" ]
+release 0.5.0.1
 
 # Versions are numbers, part by part.
 index "{\"releases\":[$(entry 0.4.9 stable),$(entry 0.4.10 stable)]}"
