@@ -50,6 +50,27 @@ func TestDetectApp(t *testing.T) {
 	}
 }
 
+// Citrus names its own version after "clash.meta/" too. An app that names Citrus runs a
+// core no older than the mihomo every Citrus release is built on, and gets what that has.
+func TestCitrusCore(t *testing.T) {
+	for ua, want := range map[string]Version{
+		"clash.meta/v1.0.0-beta.3 citrus/v1.0.0-beta.3": {1, 19, 32}, // the core's own requests
+		"clash.meta/dev citrus/dev":                     {1, 19, 32}, // no mihomo version at all
+		"clash.meta citrus":                             {1, 19, 32}, // the token without a version
+		"clash.meta/v1.19.34 citrus/v1.0.0-beta.3":      {1, 19, 34}, // the mihomo the app names is newer
+		"clash.meta/v1.19.12 CitrusVPN/2.0":             {1, 19, 12}, // other apps' names, not Citrus
+		"clash.meta/v1.19.12 citrus-vpn/2.0":            {1, 19, 12},
+	} {
+		if got := DetectApp(ua); got != (App{Family: FamilyMihomo, Core: want}) {
+			t.Errorf("%q: %+v, want core %v", ua, got, want)
+		}
+	}
+	getXHTTP := proto.Needs{Type: "vless", Transport: "xhttp", GetUplink: true}
+	if !DetectApp("clash.meta/v1.0.0-beta.3 citrus/v1.0.0-beta.3").Supports(getXHTTP) {
+		t.Error("Citrus must get XHTTP uploading with GET")
+	}
+}
+
 func TestSupports(t *testing.T) {
 	xhttp := proto.Needs{Type: "vless", Transport: "xhttp"}
 	pq := proto.Needs{Type: "vless", Transport: "xhttp", Encryption: true}

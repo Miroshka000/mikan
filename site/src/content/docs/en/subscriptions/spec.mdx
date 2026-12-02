@@ -42,7 +42,7 @@ The panel gives an app only the protocols it can run, and tells it by `User-Agen
 | Apps on Xray | contains `happ`, `v2raytun`, `incy`, `v2rayng`, `v2rayn`, `onexray`, `v2box`, `simplexray` or `renoarx` | links; Happ and INCY get the Xray format, see [The Xray format](#the-xray-format) |
 | Others | everything else | links or the subscription page, see [Answer format](#answer-format); `streisand`, `shadowrocket` and `foxray` always get links |
 
-The panel reads the core's version from `User-Agent` when the app names it: `mihomo/1.19.31` or `clash.meta/1.19.31`, `sing-box 1.14.2` (for example `SFA (sing-box 1.14.2; language en_US)`), `HiddifyNext/4.1.1`. For `Koala-Clash/1.4.0` the core is known from the app's version. The version decides which protocols and parameters are sent: a core that does not know one yet would get a profile it rejects whole. What each app gets is in [the presets table](/mikan/en/protocols/presets/#who-gets-what).
+The panel reads the core's version from `User-Agent` when the app names it: `mihomo/1.19.31` or `clash.meta/1.19.31`, `sing-box 1.14.2` (for example `SFA (sing-box 1.14.2; language en_US)`), `HiddifyNext/4.1.1`. For `Koala-Clash/1.4.0` the core is known from the app's version. The Citrus core puts its own version after `clash.meta/` (`clash.meta/v1.0.0-beta.3 citrus/v1.0.0-beta.3`), so the panel takes an app whose `User-Agent` has `citrus` or `citrus/<version>` as a separate word for mihomo 1.19.32 or newer, the base of every Citrus release. The version decides which protocols and parameters are sent: a core that does not know one yet would get a profile it rejects whole. What each app gets is in [the presets table](/mikan/en/protocols/presets/#who-gets-what).
 
 ### Answer format
 

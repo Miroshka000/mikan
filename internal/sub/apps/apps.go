@@ -76,9 +76,17 @@ var (
 	// INCY says "INCY/2.1 Happ": only a User-Agent that begins with Happ's is Happ's.
 	happVersion       = regexp.MustCompile(`^happ/v?(\d+)\.(\d+)\.(\d+)(?:/([^/\s]+))?`)
 	slothclashVersion = regexp.MustCompile(`slothclash/v?(\d+)\.(\d+)\.(\d+)`)
+	// citrusToken is the product token of Citrus, mikan's mihomo fork: "citrus/v1.0.0-beta.3",
+	// or "citrus" alone from an app whose core has not run yet.
+	citrusToken = regexp.MustCompile(`(?:^|\s)citrus(?:/|\s|$)`)
 	// features are the comments of a User-Agent, "(xdrive; chain; fragment)".
 	features = regexp.MustCompile(`\(([^()]*)\)`)
 )
+
+// citrusBase is the oldest mihomo a Citrus release is built on: v0.0.0 and v1.0.0-beta.1
+// came off 1.19.32. Citrus puts its own version after "clash.meta/" too, which reads as a
+// mihomo older than every gate.
+var citrusBase = Version{1, 19, 32}
 
 // happCore is the xray release Happ bundles, by its version on a platform (os, lowercase):
 // the release notes of happ-android and happ-desktop. Unknown where they do not say, or the
@@ -164,16 +172,7 @@ func Detect(userAgent, deviceOS string) App {
 		}
 		return a
 	case names(FamilyMihomo, ua):
-		a := App{Family: FamilyMihomo, Fragment: listsFeature(ua, "fragment")}
-		if m := mihomoVersion.FindStringSubmatch(ua); m != nil {
-			a.Core = versionOf(m)
-		} else if m := koalaVersion.FindStringSubmatch(ua); m != nil {
-			a.Core = koalaCore(versionOf(m))
-		}
-		if m := slothclashVersion.FindStringSubmatch(ua); m != nil && versionOf(m).AtLeast(Version{0, 10, 1}) {
-			a.Fragment = true
-		}
-		return a
+		return mihomoApp(ua)
 	case names(FamilyXray, ua):
 		a := App{Family: FamilyXray}
 		if m := happVersion.FindStringSubmatch(ua); m != nil {
@@ -186,6 +185,23 @@ func Detect(userAgent, deviceOS string) App {
 		return a
 	}
 	return App{Family: FamilyOther}
+}
+
+// mihomoApp reads a mihomo app's core and features from its User-Agent (lowercase).
+func mihomoApp(ua string) App {
+	a := App{Family: FamilyMihomo, Fragment: listsFeature(ua, "fragment")}
+	if m := mihomoVersion.FindStringSubmatch(ua); m != nil {
+		a.Core = versionOf(m)
+	} else if m := koalaVersion.FindStringSubmatch(ua); m != nil {
+		a.Core = koalaCore(versionOf(m))
+	}
+	if citrusToken.MatchString(ua) && !a.Core.AtLeast(citrusBase) {
+		a.Core = citrusBase
+	}
+	if m := slothclashVersion.FindStringSubmatch(ua); m != nil && versionOf(m).AtLeast(Version{0, 10, 1}) {
+		a.Fragment = true
+	}
+	return a
 }
 
 // mihomoSince is the first mihomo release with a proxy type. The ones not in the core
