@@ -425,7 +425,10 @@ mod tests {
     fn key_prompt_restores_terminal_on_entry_and_cancellation() {
         const CHILD: &str = "MIKAN_TEST_KEY_PROMPT";
         const KEY: &str = "mk_1234567890123456789012345678901234567890";
+        let signals = crate::signals::cancellation_set();
         if let Some(mode) = std::env::var_os(CHILD) {
+            // SAFETY: only the prompt's thread needs the CLI's unblocked starting mask.
+            assert_eq!(unsafe { libc::pthread_sigmask(libc::SIG_UNBLOCK, &signals, std::ptr::null_mut()) }, 0);
             let result = read_key(true);
             if mode == "entry" {
                 assert!(result.unwrap().trim() == KEY);
@@ -451,12 +454,14 @@ mod tests {
                 .stderr(Stdio::from(slave.try_clone().unwrap()))
                 .stdout(Stdio::null());
             // SAFETY: the child creates its own session and uses its PTY as the controlling terminal.
+            // Keep the process's signals away from the test harness threads after exec.
             unsafe {
-                command.pre_exec(|| {
+                command.pre_exec(move || {
                     if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0 {
                         return Err(std::io::Error::last_os_error());
                     }
-                    Ok(())
+                    let result = libc::pthread_sigmask(libc::SIG_BLOCK, &signals, std::ptr::null_mut());
+                    if result == 0 { Ok(()) } else { Err(std::io::Error::from_raw_os_error(result)) }
                 });
             }
             let mut child = command.spawn().unwrap();

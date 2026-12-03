@@ -48,17 +48,25 @@ impl Drop for Critical {
     }
 }
 
-/// Let the single-threaded CLI wait for input and cancellation together. The
-/// callback can restore its terminal settings before the signal mask is restored.
-pub fn with_cancellation<T>(work: impl FnOnce(&OwnedFd) -> Result<T>) -> Result<T> {
-    // SAFETY: libc initializes the signal sets, and a successful signalfd returns
-    // a new descriptor owned by this function.
-    let (fd, _restore) = unsafe {
+pub fn cancellation_set() -> libc::sigset_t {
+    // SAFETY: libc initializes the set before the known signals are added to it.
+    unsafe {
         let mut mask: libc::sigset_t = std::mem::zeroed();
         libc::sigemptyset(&mut mask);
         for signal in SIGNALS {
             libc::sigaddset(&mut mask, signal);
         }
+        mask
+    }
+}
+
+/// Let the single-threaded CLI wait for input and cancellation together. The
+/// callback can restore its terminal settings before the signal mask is restored.
+pub fn with_cancellation<T>(work: impl FnOnce(&OwnedFd) -> Result<T>) -> Result<T> {
+    let mask = cancellation_set();
+    // SAFETY: the signal sets are valid, and a successful signalfd returns a new
+    // descriptor owned by this function.
+    let (fd, _restore) = unsafe {
         let fd = libc::signalfd(-1, &mask, libc::SFD_CLOEXEC);
         if fd == -1 {
             return Err(io::Error::last_os_error()).context("watch for cancellation");
