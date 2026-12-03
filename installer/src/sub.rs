@@ -42,6 +42,26 @@ pub struct Options {
     /// Optional ACME contact email
     #[arg(long)]
     email: Option<String>,
+    /// Ask for a new Subscriptions key instead of the saved one, as after revoking it
+    #[arg(long)]
+    new_key: bool,
+}
+
+/// Where the relay's key comes from. A rerun keeps the saved key; MIKAN_SUB_TOKEN, or the
+/// prompt with --new-key, replaces it, which is how a revoked key is replaced.
+#[derive(Debug, PartialEq)]
+enum Key {
+    Saved(String),
+    /// A new key: the one given, or None to ask for it.
+    New(Option<String>),
+}
+
+fn key_source(saved: Option<String>, given: Option<String>, ask: bool) -> Key {
+    match (given.filter(|key| !key.trim().is_empty()), saved) {
+        (Some(key), _) => Key::New(Some(key)),
+        (None, Some(saved)) if !ask => Key::Saved(saved),
+        (None, _) => Key::New(None),
+    }
 }
 
 pub fn install(opts: Options) -> Result<()> {
@@ -72,16 +92,20 @@ pub fn install(opts: Options) -> Result<()> {
 
     let interactive = std::io::stdin().is_terminal();
     let fresh = saved_token.is_none();
-    let token = match saved_token {
-        Some(token) => token,
-        None => match std::env::var(TOKEN_VAR) {
-            Ok(token) => token,
-            Err(_) => read_key(interactive)?,
-        },
+    let (token, new_key) = match key_source(saved_token, std::env::var(TOKEN_VAR).ok(), opts.new_key) {
+        Key::Saved(token) => (token, false),
+        Key::New(Some(token)) => (token, true),
+        Key::New(None) => (read_key(interactive)?, true),
     };
     let token = token.trim();
     ensure!(valid_key(token), "paste a Subscriptions API key or set MIKAN_SUB_TOKEN");
-    check_key(upstream, &opts.path, token)?;
+    check_key(upstream, &opts.path, token).map_err(|e| {
+        if new_key {
+            e
+        } else {
+            e.context("checking the saved key failed; if it was revoked, add --new-key to the command to enter a new one")
+        }
+    })?;
     crate::out("The panel accepted the subscription key.");
 
     let email = match opts.email.or(existing_email) {
@@ -97,6 +121,11 @@ pub fn install(opts: Options) -> Result<()> {
     let acme_mount = format!("type=bind,src={ACME_DIR},dst={ACME_MOUNT}");
     let args = relay_args(&image, &domain, email, upstream, &opts.path, &acme_mount);
     let check = || verify(&domain, &format!("/{}/tg", opts.path));
+    if new_key && !fresh {
+        // The key the panel just accepted replaces the saved one before the new container
+        // reads it. A rollback restores the old container with the key it was made with.
+        config::write_private(Path::new(ENV_FILE), format!("{TOKEN_VAR}={token}\n").as_bytes())?;
+    }
     if has_container {
         update_relay(&args, check)?;
     } else {
@@ -520,6 +549,20 @@ mod tests {
         ] {
             assert!(upstream_origin(input).is_err(), "{input}");
         }
+    }
+
+    #[test]
+    fn rerun_keeps_the_saved_key_unless_a_new_one_is_given() {
+        let saved = || Some("mk_saved".to_owned());
+        let given = || Some("mk_given".to_owned());
+        assert_eq!(key_source(saved(), None, false), Key::Saved("mk_saved".to_owned()));
+        // A revoked key is replaced by the environment or, with --new-key, at the prompt.
+        assert_eq!(key_source(saved(), given(), false), Key::New(given()));
+        assert_eq!(key_source(saved(), None, true), Key::New(None));
+        assert_eq!(key_source(saved(), Some("  ".to_owned()), false), Key::Saved("mk_saved".to_owned()));
+        // A first install has no key of its own.
+        assert_eq!(key_source(None, given(), false), Key::New(given()));
+        assert_eq!(key_source(None, None, false), Key::New(None));
     }
 
     #[test]

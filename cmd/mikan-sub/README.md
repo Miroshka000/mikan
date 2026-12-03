@@ -50,6 +50,11 @@ command replaces the managed container and reuses the saved API key in
 new container fails to start or pass the local HTTPS check, the installer
 restores the previous container.
 
+To replace the saved key, for example after revoking it, add `--new-key` to the
+command: the installer asks for a new Subscriptions key, checks it with the panel
+and saves it before it replaces the container. `MIKAN_SUB_TOKEN` in the
+installer's environment replaces it the same way.
+
 ## Run on another server
 
 Build with Go 1.27 (or use `/usr/local/bin/mikan-sub` from the project's Docker image):

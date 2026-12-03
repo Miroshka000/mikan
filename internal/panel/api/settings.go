@@ -77,7 +77,8 @@ type SettingsView struct {
 	AutoPort        bool           `json:"auto_port" doc:"Переносить подключение на другой порт, если клиенты перестали до него доходить"`
 	AutoAddress     bool           `json:"auto_public_host" doc:"Панель сама сохраняет новый «Адрес сервера» (IP), когда сохранённый перестал вести на неё, а новый проверен: хостер сменил IP, панель переехала"`
 	AutoNodeAddress bool           `json:"auto_node_address" doc:"Панель сама переносит удалённую ноду на новый IP, когда не может достучаться до неё по старому, а нода прислала hello с нового и ответила там"`
-	// SubInstallCommand is hidden for callers that cannot read the subscription path.
+	// SubInstallCommand installs or updates an external mikan-sub of this panel's release; empty
+	// for a development build or without the panel's HTTPS address.
 	SubInstallCommand string `json:"sub_install_command,omitempty" doc:"Установка или обновление внешнего mikan-sub. Добавьте --domain с доменом подписок"`
 	// AddressCheck is the panel's last look at its address; absent where it does not look.
 	AddressCheck  *selfaddr.AddressStatus `json:"address_check,omitempty" doc:"Последняя проверка адреса сервера: ведёт ли он на эту панель"`
