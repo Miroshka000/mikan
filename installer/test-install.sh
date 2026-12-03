@@ -50,7 +50,7 @@ sign() { openssl pkeyutl -sign -inkey "$tmp/key.pem" -rawin -in "$1" | base64 | 
 release() {
   d="$releases/download/v$1"
   mkdir -p "$d"
-  printf '#!/bin/sh\necho "mikan %s $*" >"$TEST_STATE/ran"\n' "$1" >"$d/mikan-$arch"
+  printf '#!/bin/sh\nif [ "${1:-}" = sub ] && [ "${2:-}" = --help ]; then exit %s; fi\necho "mikan %s $*" >"$TEST_STATE/ran"\n' "${3:-0}" "$1" >"$d/mikan-$arch"
   sum=$(sha256sum "$d/mikan-$arch" | cut -d' ' -f1)
   printf '{\n  "version": "%s",\n  "installer": {\n    "%s": {\n      "url": "https://github.com/Miroshka000/mikan/releases/download/v%s/mikan-%s",\n      "sha256": "%s"\n    }\n  }\n}\n' \
     "${2:-$1}" "$arch" "$1" "$arch" "$sum" >"$d/manifest.json"
@@ -86,6 +86,37 @@ index "{\"schema\":1,\"x\":{\"y\":1},\"releases\":[$(entry 0.4.5 stable),$(entry
 run 0.5.0.1
 grep -q 'the newest stable release' "$tmp/output"
 if grep -q 'latest/download' "$tmp/urls"; then echo 'the latest release was read' >&2; exit 1; fi
+# --sub can use a signed beta even when the stable installer lacks the sub command.
+before=$(sha256sum /usr/local/bin/mikan)
+release 0.5.0.1 0.5.0.1 2
+: >"$tmp/urls"
+sh "$tmp/install.sh" --sub --release 0.5.0.2-rc.1 --domain sub.example.com >"$tmp/output" 2>&1 || { cat "$tmp/output" >&2; exit 1; }
+[ "$(cat "$tmp/ran")" = 'mikan 0.5.0.2-rc.1 sub --release 0.5.0.2-rc.1 --domain sub.example.com' ]
+[ "$(sha256sum /usr/local/bin/mikan)" = "$before" ]
+if grep -Eq 'updates/index|latest/download' "$tmp/urls"; then echo '--sub --release used the default release' >&2; exit 1; fi
+
+# A refused sub install never reaches the host command or replaces it.
+sub_fails() {
+  want=$1
+  shift
+  rm -f "$tmp/ran"
+  if sh "$tmp/install.sh" --sub "$@" --domain sub.example.com >"$tmp/output" 2>&1; then
+    echo "--sub should fail with: $want" >&2
+    exit 1
+  fi
+  grep -qF "$want" "$tmp/output"
+  [ ! -e "$tmp/ran" ]
+  [ "$(sha256sum /usr/local/bin/mikan)" = "$before" ]
+}
+sub_fails "does not support 'mikan sub' yet"
+release 0.5.0.1
+release 0.5.0.2-rc.1 0.5.0.1
+sub_fails 'the manifest is for another release' --release=0.5.0.2-rc.1
+release 0.5.0.2-rc.1
+printf '\n# changed after signing\n' >>"$releases/download/v0.5.0.2-rc.1/mikan-$arch"
+sub_fails 'the installer does not match the signed release manifest' --release 0.5.0.2-rc.1
+release 0.5.0.2-rc.1
+
 # Versions are numbers, part by part.
 index "{\"releases\":[$(entry 0.4.9 stable),$(entry 0.4.10 stable)]}"
 run 0.4.10

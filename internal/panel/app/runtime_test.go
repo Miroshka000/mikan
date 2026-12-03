@@ -20,8 +20,9 @@ import (
 	"mikan/internal/panel/server"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store/db"
-	"mikan/internal/panel/subs"
+	"mikan/internal/panel/subsrc"
 	"mikan/internal/panel/tgate"
+	"mikan/internal/sub/serve"
 )
 
 // Run returns only when every worker has: the database is closed after it, and a worker
@@ -56,9 +57,9 @@ func TestConfigCache(t *testing.T) {
 	var gen atomic.Uint64
 	c := &configCache{now: func() time.Time { return now }, gen: gen.Load}
 	var builds int
-	build := func(context.Context) (subs.Config, error) {
+	build := func(context.Context) (subsrc.Config, error) {
 		builds++
-		return subs.Config{Brand: "b" + string(rune('0'+builds))}, nil
+		return subsrc.Config{Config: serve.Config{Brand: "b" + string(rune('0'+builds))}}, nil
 	}
 	get := func() string {
 		cfg, err := c.get(context.Background(), build)
@@ -85,11 +86,11 @@ func TestConfigCache(t *testing.T) {
 	// Errors are not kept.
 	gen.Add(1)
 	fail := true
-	flaky := func(context.Context) (subs.Config, error) {
+	flaky := func(context.Context) (subsrc.Config, error) {
 		if fail {
-			return subs.Config{}, errors.New("database is locked")
+			return subsrc.Config{}, errors.New("database is locked")
 		}
-		return subs.Config{Brand: "ok"}, nil
+		return subsrc.Config{Config: serve.Config{Brand: "ok"}}, nil
 	}
 	if _, err := c.get(context.Background(), flaky); err == nil {
 		t.Fatal("the error is lost")
@@ -97,6 +98,43 @@ func TestConfigCache(t *testing.T) {
 	fail = false
 	if cfg, err := c.get(context.Background(), flaky); err != nil || cfg.Brand != "ok" {
 		t.Fatalf("after an error: %+v %v", cfg, err)
+	}
+}
+
+// A config built before the connections' version moved is built again, whoever moved it (the
+// CLI too): the version a profile goes out with is the one its config was read at.
+func TestConfigCacheFollowsTheConnectionsVersion(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	var version atomic.Int64
+	version.Store(7)
+	c := &configCache{now: func() time.Time { return now }, gen: func() uint64 { return 0 },
+		version: func(context.Context) (int64, error) { return version.Load(), nil }}
+	builds := 0
+	build := func(context.Context) (subsrc.Config, error) {
+		builds++
+		return subsrc.Config{Config: serve.Config{ConnVersion: version.Load()}}, nil
+	}
+	for range 2 {
+		if cfg, err := c.get(context.Background(), build); err != nil || cfg.ConnVersion != 7 {
+			t.Fatalf("%+v %v", cfg.Config, err)
+		}
+	}
+	if builds != 1 {
+		t.Fatalf("while the version stays, the config is built once: %d builds", builds)
+	}
+	version.Store(8)
+	if cfg, err := c.get(context.Background(), build); err != nil || cfg.ConnVersion != 8 || builds != 2 {
+		t.Fatalf("a moved version is not seen: %+v %v, %d builds", cfg.Config, err, builds)
+	}
+	// A request that read the version before the move takes the config that has seen it.
+	c.version = func(context.Context) (int64, error) { return 7, nil }
+	if cfg, err := c.get(context.Background(), build); err != nil || cfg.ConnVersion != 8 || builds != 2 {
+		t.Fatalf("an older version read: %+v %v, %d builds", cfg.Config, err, builds)
+	}
+	fail := errors.New("database is down")
+	c.version = func(context.Context) (int64, error) { return 0, fail }
+	if _, err := c.get(context.Background(), build); !errors.Is(err, fail) {
+		t.Fatalf("a version that cannot be read: %v", err)
 	}
 }
 

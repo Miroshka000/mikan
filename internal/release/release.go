@@ -77,6 +77,18 @@ const InstallCommand = "curl -fsSL https://github.com/" + Repo + "/releases/late
 // JoinCommand installs a node of an existing panel with the join key the panel issued.
 func JoinCommand(key string) string { return InstallCommand + " -s -- --join " + key }
 
+// SubCommand gives the wizard the bootstrap for the panel's release, including a beta.
+// The wizard appends the relay domain after validating it as a DNS name.
+func SubCommand(version, upstream, path string) string {
+	version = strings.TrimPrefix(version, "v")
+	if !Valid(version) || upstream == "" || path == "" {
+		return ""
+	}
+	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
+	return "curl -fsSL https://github.com/" + Repo + "/releases/download/v" + version + "/install.sh | sudo bash -s -- --sub" +
+		" --release " + quote(version) + " --upstream " + quote(upstream) + " --path " + quote(path)
+}
+
 // LatestURL is the manifest of the newest release; its signature is LatestURL + ".sig".
 const LatestURL = "https://github.com/" + Repo + "/releases/latest/download/manifest.json"
 

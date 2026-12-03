@@ -156,6 +156,17 @@ func (q *Queries) LockFolder(ctx context.Context, id int64) (int64, error) {
 	return id_2, err
 }
 
+const lockFolderForDelete = `-- name: LockFolderForDelete :one
+SELECT id FROM user_folders WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockFolderForDelete(ctx context.Context, id int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, lockFolderForDelete, id)
+	var id_2 int64
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
 const lockFolderUsers = `-- name: LockFolderUsers :many
 SELECT id FROM users WHERE folder_id = $1 ORDER BY id FOR NO KEY UPDATE
 `
@@ -164,6 +175,35 @@ SELECT id FROM users WHERE folder_id = $1 ORDER BY id FOR NO KEY UPDATE
 // foreign key would otherwise lock them in index order and deadlock with traffic batches.
 func (q *Queries) LockFolderUsers(ctx context.Context, folderID sql.NullInt64) ([]int64, error) {
 	rows, err := q.db.QueryContext(ctx, lockFolderUsers, folderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockFolders = `-- name: LockFolders :many
+SELECT id FROM user_folders WHERE id = ANY($1::bigint[]) ORDER BY id FOR KEY SHARE
+`
+
+// The folders of ids that exist, kept from being deleted until the transaction ends, in
+// id order.
+func (q *Queries) LockFolders(ctx context.Context, ids []int64) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, lockFolders, pq.Array(ids))
 	if err != nil {
 		return nil, err
 	}

@@ -70,14 +70,7 @@ func databaseCmd(ctx context.Context, args []string) error {
 		if string(magic) == "SQLite format 3\x00" {
 			return errors.New("this is a database of mikan 0.4 (SQLite): mikan 0.5.0.4 restores it and moves it to PostgreSQL; restore it there, then update")
 		} else if string(magic[:5]) == "PGDMP" {
-			if err := checkDump(ctx, args[1]); err != nil {
-				return err
-			}
-			err = store.RestorePostgres(ctx, dsn, cfg.DataDir, func(ctx context.Context) error {
-				// An empty --dbname makes pg_restore connect (to the database PGDATABASE names,
-				// like every other parameter here) instead of printing an SQL script.
-				return postgresTool(ctx, dsn, nil, "pg_restore", "--dbname=", "--clean", "--if-exists", "--single-transaction", "--exit-on-error", "--no-owner", "--no-acl", args[1])
-			})
+			err = restoreArchive(ctx, dsn, cfg.DataDir, args[1])
 		} else {
 			return errors.New("unsupported database backup format")
 		}
@@ -93,6 +86,32 @@ func databaseCmd(ctx context.Context, args []string) error {
 	default:
 		return fmt.Errorf("unknown database command %q", args[0])
 	}
+}
+
+// restoreArchive restores a pg_dump archive of the panel's schema: only the entries checkDump
+// lets through, from a list pg_restore reads in a file of its own.
+func restoreArchive(ctx context.Context, dsn, dataDir, path string) error {
+	list, err := checkDump(ctx, path)
+	if err != nil {
+		return err
+	}
+	f, err := os.CreateTemp("", "mikan-restore-*.list")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, err = f.Write(list)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	return store.RestorePostgres(ctx, dsn, dataDir, func(ctx context.Context) error {
+		// An empty --dbname makes pg_restore connect (to the database PGDATABASE names,
+		// like every other parameter here) instead of printing an SQL script.
+		return postgresTool(ctx, dsn, nil, "pg_restore", "--dbname=", "--clean", "--if-exists", "--single-transaction", "--exit-on-error", "--no-owner", "--no-acl", "--use-list="+f.Name(), path)
+	})
 }
 
 // databaseBackup dumps the panel's schema; it runs beside a running panel, pg_dump reads

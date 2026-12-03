@@ -17,11 +17,14 @@ mod lock;
 mod net;
 mod ops;
 mod panelfs;
+mod panelip;
 mod redact;
 mod release;
+mod relocate;
 mod setup;
 mod signals;
 mod sites;
+mod sub;
 mod support;
 mod system;
 mod terminal;
@@ -59,6 +62,8 @@ struct Cli {
 enum Cmd {
     /// Install the panel, or with --join a node of another panel
     Install(setup::Options),
+    /// Install an external subscription relay
+    Sub(sub::Options),
     /// Containers, version, health and whether an update is out
     Status,
     /// Check this server: Docker, containers, ports, firewall, clock, DNS, access to GitHub and GHCR, disk and memory
@@ -87,6 +92,21 @@ enum Cmd {
     },
     /// Print the panel's link
     Url,
+    /// The panel's domain: show it, change it (the old one keeps working for the links handed
+    /// out with it while it leads here), or drop it with --clear
+    Domain {
+        /// The new domain, such as vpn.example.com
+        name: Option<String>,
+        /// No domain any more: the links go to the server's address
+        #[arg(long, conflicts_with = "name")]
+        clear: bool,
+    },
+    /// The server's address the links use without a domain: show it or change it (the panel
+    /// follows a new IP by itself as well)
+    Address {
+        /// The new address
+        ip: Option<String>,
+    },
     /// Set a new admin password; all sessions end
     ResetPassword,
     /// Give the panel a new secret link
@@ -128,6 +148,9 @@ enum Cmd {
         #[arg(long)]
         no_db_snapshot: bool,
     },
+    /// Move this panel to a new server over ssh: back up, install there with the same panel
+    /// port, restore, open its ports in ufw. This panel keeps running until you stop it
+    Move(relocate::MoveArgs),
     /// Update to the latest release, backing up and migrating the database safely
     Update(update::UpdateArgs),
     /// Payment adapters of the marketplace: list, install, remove
@@ -240,6 +263,7 @@ fn main() -> ExitCode {
     let result = match cli.cmd {
         None => tui::start(),
         Some(Cmd::Install(o)) => setup::install(o),
+        Some(Cmd::Sub(o)) => sub::install(o),
         Some(Cmd::Status) => ops::status(),
         Some(Cmd::Doctor { json: true, .. }) => doctor::json(),
         Some(Cmd::Doctor { requested: true, .. }) => doctor::requested(),
@@ -247,6 +271,15 @@ fn main() -> ExitCode {
         Some(Cmd::Support { code, dry_run }) => support::run(&code, dry_run),
         Some(Cmd::Logs { service }) => ops::logs(service.as_deref()),
         Some(Cmd::Url) => ops::admin(&["url"]),
+        Some(Cmd::Domain { name, clear }) => match (name, clear) {
+            (_, true) => ops::admin(&["domain", "--clear"]),
+            (Some(n), _) => ops::admin(&["domain", &n]),
+            (None, _) => ops::admin(&["domain"]),
+        },
+        Some(Cmd::Address { ip }) => match ip {
+            Some(ip) => ops::admin(&["address", &ip]),
+            None => ops::admin(&["address"]),
+        },
         Some(Cmd::ResetPassword) => ops::admin(&["reset-password"]),
         Some(Cmd::ResetPath) => ops::admin(&["reset-path"]),
         Some(Cmd::Disable2fa) => ops::admin(&["disable-2fa"]),
@@ -272,6 +305,7 @@ fn main() -> ExitCode {
                 Ok(())
             }
         }
+        Some(Cmd::Move(a)) => relocate::run_move(&a),
         Some(Cmd::Update(a)) => update::update(&a, &mut out, &mut progress_line()),
         Some(Cmd::Addon(c)) => addon_cmd(c),
         Some(Cmd::Join { key, panel_ip }) => ops::join_key(key).and_then(|k| ops::join(&k, panel_ip)),

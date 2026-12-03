@@ -1,17 +1,18 @@
 import "../styles/app.css";
 import "../styles/fonts-mono.css";
 import "./look.css";
-import { StrictMode, useCallback, useEffect, useRef, useState } from "react";
+import { StrictMode, createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ErrorBoundary } from "../components/error-boundary";
 import { LangSwitch } from "../components/lang";
 import { Button, Skeleton } from "../components/ui";
 import { initI18n, t, useLocale } from "../i18n";
 import { subDicts } from "../i18n/sub";
-import { APPS } from "./apps";
-import { hashParams, initData, json, okData, openOutside, pageURL, postJSON, request, subRoot, tgEvent, tgMode, tokenOf } from "./net";
-import { applyLook, readPage, titleOf, type DocView } from "./page";
+import { appLink, type IconSource } from "./apps";
+import { hashParams, initData, json, okData, openOutside, pageURL, postJSON, request, subRoot, tgEvent, tgMode, tokenOf, webShopMode } from "./net";
+import { applyCSS, applyLook, PLATFORMS, readPage, titleOf, type DocView, type PagePublic } from "./page";
 import { FreePlan, loadShop, Shop, type ShopData } from "./shop";
+import { BrowserShop } from "./browser-shop";
 import { PromoSection } from "./promo";
 import { ReissueSection } from "./reissue";
 import type { Info, TgSub } from "./types";
@@ -40,14 +41,21 @@ const page = readPage();
 // The subscription path, as the server's <base> gives it: the images and instructions are
 // under it, whether the page is opened by its token or as the Mini App (/tg).
 const pageRoot = new URL(".", document.baseURI).href.replace(/\/$/, "");
-const asset = (path?: string) => (path ? pageRoot + "/" + path : undefined);
+// encodeURI keeps the path and its ?v= as they are and leaves no raw quote or bracket in them.
+const asset = (path?: string) => (path ? pageRoot + "/" + encodeURI(path) : undefined);
+const appIconSrc: IconSource = (app) => asset(app.icon.path);
 applyLook(page, asset);
-const config = page.config;
 
-function SubPage() {
+// The page on screen: the one the HTML came with, or in the Mini App the subscriber's own (a
+// group's own page and brand) once their subscription is known (SubPage).
+const PageContext = createContext<PagePublic>(page);
+
+function SubPage({ onPage }: { onPage: (p: PagePublic) => void }) {
   // Texts are read at render time: follow a language switch without remounting the page
   // (a remount would sign in to the Mini App and fetch everything again).
-  useLocale();
+  const locale = useLocale();
+  const pub = useContext(PageContext);
+  const config = pub.config;
   // The info that came for one subscription's address; it is shown only while that address
   // is the one on screen, so a late answer of another subscription never takes its place.
   const [info, setInfo] = useState<{ url: string; data: Info } | null>(null);
@@ -64,6 +72,9 @@ function SubPage() {
     return typeof id === "number" ? id : null;
   });
   const docScroll = useRef(0);
+  // The element the focus goes back to from the instruction, when another than its row of
+  // the list opened it: an app's "Instruction".
+  const docFrom = useRef("");
   const current = info && info.url === subURL ? info.data : null;
   const failed = !current && failedURL === subURL;
 
@@ -193,7 +204,29 @@ function SubPage() {
     return () => ctl.abort();
   }, [subURL, loadInfo]);
 
-  // The Mini App sends an app's "Add" to the browser as #open=<app>: open it once, right
+  // The Mini App opens with the page for everyone: the subscriber's own (a group's own page
+  // and brand) takes its place once their subscription is on screen. One that does not come
+  // leaves the page for everyone, which serves every subscriber.
+  const [pageFor, setPageFor] = useState("");
+  useEffect(() => {
+    if (!tgMode || !subURL) return;
+    const ctl = new AbortController();
+    request(subURL + "/page", { signal: ctl.signal })
+      .then((r) => json<{ page: PagePublic; css?: string }>(r))
+      .then((d) => {
+        if (ctl.signal.aborted) return;
+        applyLook(d.page, asset);
+        applyCSS(d.css ?? "");
+        onPage(d.page);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!ctl.signal.aborted) setPageFor(subURL);
+      });
+    return () => ctl.abort();
+  }, [subURL, onPage]);
+
+  // The Mini App sends an app's "Add" to the browser as #open=<app id>: open it once, right
   // away. The mark is dropped from the address, or a reload and every refresh of the info
   // would ask the system to open the app again.
   const launched = useRef(false);
@@ -203,11 +236,10 @@ function SubPage() {
     if (!want) return;
     launched.current = true;
     history.replaceState(null, "", location.pathname + location.search);
-    const app = Object.values(APPS)
-      .flat()
-      .find((a) => a.name === want);
-    if (app) location.href = app.link(subURL, current.brand, current.happ_link);
-  }, [current, subURL]);
+    const app = PLATFORMS.flatMap((k) => pub.catalog[k]).find((a) => a.id === want && !current.blocked_apps?.includes(a.id));
+    const link = app && appLink(app, { url: subURL, brand: current.brand, happ: current.happ_link });
+    if (link) location.href = link;
+  }, [current, subURL, pub]);
 
   // An instruction opens as a step of the history: back (the browser's, the phone's or
   // Telegram's button) returns to the page where it was left.
@@ -224,17 +256,20 @@ function SubPage() {
     if (tgMode && (docId !== null || prevDoc.current !== null)) tgEvent("web_app_setup_back_button", { is_visible: docId !== null });
     if (docId !== null) window.scrollTo(0, 0);
     else if (prevDoc.current !== null) {
-      // Back on the page: where it was, with the focus on the instruction just read.
-      const from = prevDoc.current;
+      // Back on the page: where it was, with the focus on what opened the instruction just
+      // read; its row of the list after a reload, which forgets the rest.
+      const from = docFrom.current || `doc-${prevDoc.current}`;
+      docFrom.current = "";
       window.requestAnimationFrame(() => {
         window.scrollTo(0, docScroll.current);
-        document.getElementById(`doc-${from}`)?.focus({ preventScroll: true });
+        document.getElementById(from)?.focus({ preventScroll: true });
       });
     }
     prevDoc.current = docId;
   }, [docId]);
-  const openDoc = (id: number) => {
+  const openDoc = (id: number, from?: string) => {
     docScroll.current = window.scrollY;
+    docFrom.current = from ?? "";
     history.pushState({ doc: id }, "");
     setDocId(id);
   };
@@ -345,7 +380,7 @@ function SubPage() {
         {freePlan}
         {plansForNew ? (
           <>
-            <PromoSection token="" activeCode={promoCode} onApplied={(c) => setPromoCode(c)} onBonusApplied={refresh} title={titleOf(config, "promo")} />
+            <PromoSection token="" activeCode={promoCode} onApplied={(c) => setPromoCode(c)} onBonusApplied={refresh} title={titleOf(config, "promo", locale)} />
             {shopFor("", t("sub.shopNew"))}
           </>
         ) : null}
@@ -387,7 +422,7 @@ function SubPage() {
       </Shell>
     );
   }
-  if (!current) {
+  if (!current || (tgMode && pageFor !== subURL)) {
     return (
       <Shell>
         {tgMode ? (
@@ -407,10 +442,11 @@ function SubPage() {
       <Shell brand={current.brand}>
         <DocScreen
           key={docId}
-          item={page.docs.find((d) => d.id === docId)}
+          item={pub.docs.find((d) => d.id === docId)}
           load={() => request(`${subURL}/docs/${docId}`).then((r) => json<DocView>(r))}
           onBack={() => history.back()}
           tgMode={tgMode}
+          lang={locale}
         />
       </Shell>
     );
@@ -435,22 +471,27 @@ function SubPage() {
       ) : null}
       <PageBlocks
         config={config}
+        lang={locale}
         info={current}
         subURL={subURL}
         tgMode={tgMode}
-        docs={page.docs}
+        docs={pub.docs}
+        catalog={pub.catalog}
+        iconSrc={appIconSrc}
         selling={tgMode && !!shop?.offers.length}
         buy={buy}
-        promo={tgMode ? <PromoSection token={subURL} activeCode={promoCode} onApplied={(c) => setPromoCode(c)} onBonusApplied={refresh} title={titleOf(config, "promo")} /> : null}
+        promo={tgMode ? <PromoSection token={subURL} activeCode={promoCode} onApplied={(c) => setPromoCode(c)} onBonusApplied={refresh} title={titleOf(config, "promo", locale)} /> : null}
         shop={
           tgMode ? (
             <>
-              {shopFor(token, titleOf(config, "shop") || t("sub.shop"))}
+              {shopFor(token, titleOf(config, "shop", locale) || t("sub.shop"))}
               {packagesShop ? <div id="sub-packages" className="scroll-mt-4">{packagesShop}</div> : null}
               {deviceShop}
               {freePlan}
             </>
-          ) : null
+          ) : (
+            <BrowserShop subToken={token} title={titleOf(config, "shop", locale) || t("sub.shop")} onRenewed={() => loadInfo(subURL).catch(() => undefined)} />
+          )
         }
         reissue={
           tgMode ? (
@@ -458,7 +499,7 @@ function SubPage() {
               key={token}
               info={current}
               subURL={subURL}
-              title={titleOf(config, "reissue")}
+              title={titleOf(config, "reissue", locale)}
               onDone={(newToken) => {
                 // The page opens at the new address; the sign-in's list is told afterwards, so that
                 // it finds the new link among the account's and keeps it on screen.
@@ -475,11 +516,29 @@ function SubPage() {
   );
 }
 
+function WebShopPage() {
+  useLocale();
+  return <Shell><BrowserShop title={t("sub.shopNew")} /></Shell>;
+}
+
 function Shell({ brand, children }: { brand?: string; children: React.ReactNode }) {
+  const locale = useLocale();
+  const pub = useContext(PageContext);
   return (
-    <PageShell config={config} brand={brand ?? page.brand} logo={asset(page.logo)} right={<LangSwitch className="ml-auto" />}>
+    <PageShell config={pub.config} brand={brand ?? pub.brand} logo={asset(pub.logo)} lang={locale} right={<LangSwitch className="ml-auto" />}>
       {children}
     </PageShell>
+  );
+}
+
+/** The page on screen with its backdrop: the HTML's, then in the Mini App the subscriber's own. */
+function Root() {
+  const [shown, setShown] = useState(page);
+  return (
+    <PageContext.Provider value={shown}>
+      <PageBackdrop look={shown.config.look} image={asset(shown.background)} />
+      {webShopMode ? <WebShopPage /> : <SubPage onPage={setShown} />}
+    </PageContext.Provider>
   );
 }
 
@@ -490,8 +549,7 @@ void initI18n(subDicts).then(() => {
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
       <ErrorBoundary>
-        <PageBackdrop look={config.look} image={asset(page.background)} />
-        <SubPage />
+        <Root />
       </ErrorBoundary>
     </StrictMode>,
   );

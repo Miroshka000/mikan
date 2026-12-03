@@ -31,6 +31,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"mikan/internal/release"
 )
@@ -214,10 +215,7 @@ func makeManifest(args []string) error {
 	if err := os.MkdirAll(*out, 0o755); err != nil {
 		return err
 	}
-	notes := m.Notes["en"]
-	if ru := m.Notes["ru"]; ru != "" {
-		notes += "\n\n<details><summary>Русский</summary>\n\n" + ru + "\n\n</details>"
-	}
+	notes := releaseBody(m.Notes["en"], m.Notes["ru"], *tag)
 	for name, content := range map[string][]byte{"manifest.json": data, "manifest.json.sig": []byte(sig + "\n"), "notes.md": []byte(notes + "\n")} {
 		if err := os.WriteFile(filepath.Join(*out, name), content, 0o644); err != nil {
 			return err
@@ -225,6 +223,39 @@ func makeManifest(args []string) error {
 	}
 	fmt.Printf("manifest %s: %s\n", m.Version, m.Ref())
 	return nil
+}
+
+// releaseBodyLimit is the most characters GitHub takes as a release's text.
+const releaseBodyLimit = 125_000
+
+// releaseBody is the release page's text: the English notes with the Russian folded under
+// them. The betas of a version all add to its one section, which can outgrow GitHub's limit:
+// the page then keeps the English notes, cut at a line if even they do not fit, and points
+// to the whole section in the changelog at the tag. The panel reads the manifest's notes,
+// which stay whole.
+func releaseBody(en, ru, tag string) string {
+	body := en
+	if ru != "" {
+		body += "\n\n<details><summary>Русский</summary>\n\n" + ru + "\n\n</details>"
+	}
+	if utf8.RuneCountInString(body) <= releaseBodyLimit {
+		return body
+	}
+	more := "\n\n**Русский** and the whole notes: https://github.com/" + release.Repo + "/blob/" + tag + "/CHANGELOG.md"
+	return cutLines(en, releaseBodyLimit-utf8.RuneCountInString(more)) + more
+}
+
+// cutLines is s cut to at most n characters, at the end of a line.
+func cutLines(s string, n int) string {
+	var b strings.Builder
+	count := 0
+	for line := range strings.Lines(s) {
+		if count += utf8.RuneCountInString(line); count > n {
+			break
+		}
+		b.WriteString(line)
+	}
+	return strings.TrimRight(b.String(), "\n")
 }
 
 func verify(args []string) error {

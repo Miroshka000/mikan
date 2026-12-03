@@ -2,6 +2,7 @@ package node
 
 import (
 	"encoding/json"
+	"slices"
 
 	"github.com/metacubex/mihomo/listener"
 
@@ -29,17 +30,19 @@ var privateRules = []string{
 	"IP-CIDR6,fe80::/10,REJECT",
 }
 
-func rules(st nodeapi.DesiredState, allowPrivate bool) []string {
+func routingRules(st nodeapi.DesiredState, allowPrivate bool) ([]string, map[string][]string) {
 	var r []string
 	if !allowPrivate {
 		r = append(r, privateRules...)
 	}
 	// Outbound SMTP from a shared VPN IP gets the address blacklisted within hours.
 	r = append(r, "DST-PORT,25,REJECT")
-	r = append(r, egressRules(st.Filters)...)
+	global, scoped := egressRules(st)
+	r = append(r, scoped...)
+	r = append(r, global...)
 	r = append(r, exitRules(st)...)
 	r = append(r, warpRules(st)...)
-	return append(r, "MATCH,DIRECT")
+	return append(r, "MATCH,DIRECT"), paymentRules(st, global)
 }
 
 // outbounds are the proxies besides DIRECT: WARP and the other nodes used as exits.
@@ -98,7 +101,13 @@ func buildConfig(st nodeapi.DesiredState, cert proto.Cert, allowPrivate bool, fr
 		listeners = append(listeners, l)
 	}
 	for _, in := range st.Inbounds {
-		l, err := listenerFor(in, st.Slots, cert, proto.Options{SelfStealPort: st.SelfStealPort})
+		slots := st.Slots
+		if st.PaymentAccess != nil && in.Name == st.PaymentAccess.Inbound && in.Pool == "" {
+			if t, err := template(in); err == nil && t.Type() == "vless" {
+				slots = slices.Concat(slots, st.PaymentAccess.Slots)
+			}
+		}
+		l, err := listenerFor(in, slots, cert, proto.Options{SelfStealPort: st.SelfStealPort})
 		// Behind the SNI router an inbound takes connections from it alone, each with the
 		// client's address in a PROXY header.
 		if err == nil && st.Router.Routed(in.Name) {
@@ -111,13 +120,14 @@ func buildConfig(st nodeapi.DesiredState, cert proto.Cert, allowPrivate bool, fr
 		keep(in.Name, l, err)
 	}
 	if st.Relay != nil {
-		l, err := relayListener(st.Relay, cert)
+		l, err := relayListener(st.Relay, cert, st.SelfStealPort)
 		keep(nodeapi.RelayListener, l, err)
 	}
 	proxies, err := outbounds(st)
 	if err != nil {
 		return nil, nil, err
 	}
+	rules, sub := routingRules(st, allowPrivate)
 	cfg := map[string]any{
 		"mode":              "rule",
 		"log-level":         "warning",
@@ -129,7 +139,8 @@ func buildConfig(st nodeapi.DesiredState, cert proto.Cert, allowPrivate bool, fr
 		"dns":               dnsConfig(st.DNS),
 		"sniffer":           snifferConfig(st.DNS),
 		"proxies":           proxies,
-		"rules":             rules(st, allowPrivate),
+		"rules":             rules,
+		"sub-rules":         sub,
 		"listeners":         listeners,
 	}
 	raw, err = json.Marshal(cfg)
