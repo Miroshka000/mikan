@@ -29,6 +29,7 @@ import { SubPageSettings, type SubPagePart } from "./sub-page";
 import { WebhooksCard } from "./webhooks-link";
 import { SubClients } from "./sub-clients";
 import { LogDaysCard } from "./sub-log";
+import { AppReportsCard } from "./app-reports";
 import { SubResponses } from "./sub-rules";
 import { SubTemplates } from "./sub-templates";
 
@@ -124,6 +125,7 @@ export function SettingsPage() {
                     <InactiveCard s={s} />
                     <PaymentAccessCard s={s} />
                     <LogDaysCard s={s} />
+                    <AppReportsCard />
                     <SubDomainCard s={s} />
                     <SubPortCard s={s} />
                   </>

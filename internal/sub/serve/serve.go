@@ -128,6 +128,10 @@ type Config struct {
 	// Page names which of its pages the source shows as the subscription page; 0: its own.
 	// Only the source reads it (Handler.SetPage).
 	Page int64
+	// ConnVersion is the version of what the clients connect to as it was before the rest of
+	// this config was read (the panel's sub_conn_version); 0: the source keeps none. The Mikan
+	// app gets it with its servers' fingerprint (X-Mikan-Conn) and asks whether they changed.
+	ConnVersion int64
 }
 
 // Routing is what the built-in profile is made by beside the servers: the mode, the routes and
@@ -285,8 +289,11 @@ func (h *Handler) Warn(key, msg string, args ...any) {
 }
 
 // internalError answers a request the panel failed on, without telling why: the cause is
-// the panel's to log, not the client's to read.
+// the panel's to log, not the client's to read. It holds no servers, so it carries no
+// version of them (conn.go): an app that kept that one would ask GET changes, be told its
+// servers changed and fetch again at once, while the failure lasts.
 func internalError(w http.ResponseWriter) {
+	w.Header().Del(ConnHeader)
 	http.Error(w, "internal error", http.StatusInternalServerError)
 }
 
@@ -367,6 +374,9 @@ func (h *Handler) answer(w http.ResponseWriter, r *http.Request, sub Subscriptio
 	ruleHeaders(hd, cfg.Headers)
 	ruleHeaders(hd, dec.Action.Headers)
 	noStore(hd)
+	// The servers' version (conn.go): of none for a stub, of the profile's once it is made.
+	conn := r.Method == http.MethodGet && wantsFeature(r.Header, featureConn)
+	connHeader(hd, conn, cfg.ConnVersion, nil)
 	if r.Method == http.MethodHead {
 		return "" // apps peek at the traffic headers; the keys go only with a real fetch
 	}
@@ -426,7 +436,7 @@ func (h *Handler) answer(w http.ResponseWriter, r *http.Request, sub Subscriptio
 		return ""
 	}
 	ex.trace.gave(ins)
-	app := apps.Detect(ua, r.Header.Get("X-Device-Os"))
+	app := apps.DetectRequest(r.Header)
 	ins = build.ForApp(ins, app, u.State.CanConnect())
 	ex.trace.keep(ins)
 	// The names of hosts may have the variables too.
@@ -455,6 +465,7 @@ func (h *Handler) answer(w http.ResponseWriter, r *http.Request, sub Subscriptio
 		ex.trace.profile(prof, ps)
 		h.groupsHeader(ctx, hd, r, sub, ps)
 		profileHeaders(hd, format, profileTitle(cfg, vars))
+		connHeader(hd, conn, cfg.ConnVersion, ps)
 		_, _ = w.Write(body)
 	case FormatSingBox:
 		body, err := h.render(ex, tpl, func(t model.Template) ([]byte, error) { return singbox.Render(ctx, prof, cfg.Groups, cfg.Mode, t) })
@@ -463,6 +474,7 @@ func (h *Handler) answer(w http.ResponseWriter, r *http.Request, sub Subscriptio
 		}
 		ex.trace.profile(prof, proxies)
 		profileHeaders(hd, format, profileTitle(cfg, vars))
+		connHeader(hd, conn, cfg.ConnVersion, proxies)
 		_, _ = w.Write(body)
 	case FormatXray:
 		prof.App = app // whether its xray splits the TLS hello by a mask (finalmask)
@@ -472,6 +484,7 @@ func (h *Handler) answer(w http.ResponseWriter, r *http.Request, sub Subscriptio
 		}
 		ex.trace.profile(prof, proxies)
 		profileHeaders(hd, format, "")
+		connHeader(hd, conn, cfg.ConnVersion, proxies)
 		_, _ = w.Write(body)
 	default:
 		links, ps, err := xray.Links(proxies)
@@ -481,6 +494,7 @@ func (h *Handler) answer(w http.ResponseWriter, r *http.Request, sub Subscriptio
 		ex.trace.profile(prof, ps)
 		h.groupsHeader(ctx, hd, r, sub, ps)
 		profileHeaders(hd, format, "")
+		connHeader(hd, conn, cfg.ConnVersion, ps)
 		_, _ = w.Write(xray.Encode(links))
 	}
 	// The profile went out. A client that hung up as it was written does not take the

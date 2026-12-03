@@ -83,6 +83,7 @@ type Panel struct {
 	Addons    *addons.Manager
 	AddonsAPI *panelapi.Server
 	server    *server.Server
+	subs      *subsrc.Handler // the subscriptions: Run keeps the version its apps wait on
 	address   *addressFollower
 	selfAddr  *selfaddr.Watcher
 	spa       *server.SPA
@@ -459,7 +460,8 @@ func NewPanel(st *store.Store, o Options) (*Panel, error) {
 	// A subscription is fetched by every app of every user every hour or so, and building
 	// its config reads some twenty settings and every node and takes a node's certificate
 	// from disk. It is kept for a few seconds, and dropped at once when this process changes
-	// a setting, a node or a node's certificate.
+	// a setting, a node or a node's certificate, or anyone changes what the clients connect
+	// to (the connections' version moved).
 	cache := &configCache{now: o.Now, gen: func() uint64 {
 		g := settings.Generation()
 		if p.Nodes != nil {
@@ -469,7 +471,7 @@ func NewPanel(st *store.Store, o Options) (*Panel, error) {
 			g += o.NodeCerts.Generation()
 		}
 		return g
-	}}
+	}, version: st.Q.GetSubConnVersion}
 	subCfg := func(ctx context.Context) (subsrc.Config, error) { return cache.get(ctx, buildSubCfg) }
 	subHandler = subsrc.NewHandler(st, subCfg, subPageHandler, o.Now, deps.Devices, o.TrustProxy)
 	subHandler.SetBalancer(deps.Balancer)
@@ -479,6 +481,8 @@ func NewPanel(st *store.Store, o Options) (*Panel, error) {
 	subHandler.SetShop(p.Billing)
 	subHandler.SetPromo(promos)
 	subHandler.SetPages(pages)
+	subHandler.SetReportNotice(p.tellAdminOfReport)
+	p.subs = subHandler
 
 	adminMux := http.NewServeMux()
 	adminMux.Handle("/api/", apiHandler)
@@ -574,6 +578,7 @@ func (p *Panel) Run(ctx context.Context) {
 		workers = append(workers, p.selfAddr.Run)
 	}
 	workers = append(workers, p.address.Run, p.Gateway.Run, p.Telegram.Run, p.Billing.Run, p.AddonsAPI.Run, p.AddonsAPI.RunPush, p.Webhooks.Run, (&botAddon{p: p}).Run, p.Updates.Run, p.Alerts.Run, p.Backups.Run, p.Importer.Run,
+		p.subs.RunAppWatch,
 		func(ctx context.Context) {
 			pace.Tick(ctx, 5*time.Second, func(ctx context.Context) {
 				if _, err := p.Apply(ctx); err != nil {
@@ -624,6 +629,10 @@ const configCacheTTL = 10 * time.Second
 type configCache struct {
 	now func() time.Time
 	gen func() uint64
+	// version reads the connections' version (sub_conn_version), whoever moved it: a config
+	// built before it moved is built again, so that a profile and the version it goes out with
+	// (serve.Config.ConnVersion) agree. nil: not looked at.
+	version func(ctx context.Context) (int64, error)
 
 	mu  sync.Mutex
 	at  time.Time
@@ -633,10 +642,21 @@ type configCache struct {
 }
 
 func (c *configCache) get(ctx context.Context, build func(context.Context) (subsrc.Config, error)) (subsrc.Config, error) {
+	// Read before the lock: one request's database must not hold up the others' cached config.
+	var version int64
+	if c.version != nil {
+		var err error
+		if version, err = c.version(ctx); err != nil {
+			return subsrc.Config{}, err
+		}
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now, g := c.now(), c.gen()
-	if c.ok && g == c.g && now.Sub(c.at) < configCacheTTL && !now.Before(c.at) {
+	// A version older than the kept config's was read before a move the config has seen: it
+	// serves as it is, its version is not newer than what the request reads after it. The
+	// version goes back only with a restore, which runs while the panel is stopped.
+	if c.ok && g == c.g && (c.version == nil || version <= c.cfg.ConnVersion) && now.Sub(c.at) < configCacheTTL && !now.Before(c.at) {
 		return c.cfg, nil
 	}
 	cfg, err := build(ctx)

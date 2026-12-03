@@ -18,12 +18,15 @@ const AuthPath = "/_relay/auth"
 const RelayActionHeader = "X-Mikan-Relay-Action"
 const RelayInvalidateHeader = "X-Mikan-Relay-Invalidate"
 
+// forwardedHeaders are the client's headers as they reach the panel. Of the X-Mikan-* ones only
+// what the apps say of themselves passes: the features they ask for, and the name of mikan's own
+// app, without which the panel refuses the apps' endpoints.
 func forwardedHeaders(source http.Header) http.Header {
 	h := source.Clone()
 	stripHopHeaders(h)
 	for name := range h {
 		n := strings.ToLower(name)
-		if n == "cookie" || n == "authorization" || n == "forwarded" || n == "x-real-ip" || n == "cf-connecting-ip" || n == "true-client-ip" || strings.HasPrefix(n, "x-forwarded-") || (strings.HasPrefix(n, "x-mikan-") && n != "x-mikan-features") {
+		if n == "cookie" || n == "authorization" || n == "forwarded" || n == "x-real-ip" || n == "cf-connecting-ip" || n == "true-client-ip" || strings.HasPrefix(n, "x-forwarded-") || (strings.HasPrefix(n, "x-mikan-") && n != "x-mikan-features" && n != "x-mikan-app") {
 			h.Del(name)
 		}
 	}

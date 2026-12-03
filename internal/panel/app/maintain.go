@@ -25,8 +25,8 @@ const (
 )
 
 // maintain forgets what is too old to matter (daily traffic, the subscriptions' request log
-// by its retention setting, the audit journal, devices nobody has used for 90 days: their
-// keys burn) and moves the subscriptions' lifecycle on.
+// and the apps' problem reports by their retention settings, the audit journal, devices nobody
+// has used for 90 days: their keys burn) and moves the subscriptions' lifecycle on.
 func (p *Panel) maintain(ctx context.Context) {
 	now := p.now()
 	if err := p.st.Q.PrunePaymentAccessTraffic(ctx, now.Add(-paymentTrafficKeep).Unix()); err != nil {
@@ -43,6 +43,9 @@ func (p *Panel) maintain(ctx context.Context) {
 	}
 	if _, err := subsrc.PruneLog(ctx, p.st.Q, settings.New(p.st.Q), now); err != nil {
 		p.log.Error("prune subscription request log", "err", err)
+	}
+	if _, err := subsrc.PruneReports(ctx, p.st.Q, settings.New(p.st.Q), now); err != nil {
+		p.log.Error("prune problem reports", "err", err)
 	}
 	if _, err := p.st.Q.PruneAudit(ctx, now.Add(-auditKeep).Unix()); err != nil {
 		p.log.Error("prune audit log", "err", err)

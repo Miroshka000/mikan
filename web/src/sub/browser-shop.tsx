@@ -2,11 +2,25 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { Button, Skeleton } from "../components/ui";
 import { t, useLocale } from "../i18n";
 import { safeHref } from "../lib/url";
-import { checkoutRoot, postJSON } from "./net";
+import { checkoutRoot, hashAnchor, postJSON } from "./net";
 import { Shop, type ShopData } from "./shop";
 import { remember, savedCheckout, type Checkout } from "./browser-checkout";
 
 type Result = { status: string; token?: string; url?: string; code?: string; retryable?: boolean; reference?: string };
+
+// The renewal link of mikan's own apps opens the page at #shop: the shop is scrolled to once,
+// when it first shows (its offers come after the page).
+let shopScrolled = false;
+
+function useScrollToShop(shown: boolean) {
+  useEffect(() => {
+    if (!shown || shopScrolled || hashAnchor !== "shop") return;
+    const el = document.getElementById("shop");
+    if (!el) return;
+    shopScrolled = true;
+    el.scrollIntoView({ block: "start" });
+  }, [shown]);
+}
 
 function newKey() {
   return Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -70,6 +84,9 @@ export function BrowserShop({ subToken = "", title, onRenewed }: { subToken?: st
     return () => { ctl.abort(); window.clearTimeout(timer); };
   }, [checkout, attempt, retrying]);
 
+  // What renders a section below: an order under way, the offers, or the failure to read them.
+  useScrollToShop(!!checkout || !!data?.offers.length || data === null || !subToken);
+
   const finished = result.status === "applied";
   const refresh = useEffectEvent(() => onRenewed?.());
   useEffect(() => {
@@ -110,7 +127,7 @@ export function BrowserShop({ subToken = "", title, onRenewed }: { subToken?: st
       }
     };
     return (
-      <section className="glass sub-card flex flex-col gap-3 p-4" aria-label={title}>
+      <section id="shop" className="glass sub-card flex scroll-mt-4 flex-col gap-3 p-4" aria-label={title}>
         <h2 className="text-[15px] font-semibold">{title}</h2>
         <p className="text-sm text-[var(--ink-600)]" role="status">
           {t(finished ? "sub.webApplied" : canRetry ? "sub.webInvoiceMissing" : failed ? "sub.webEnded" : pollFailed ? "sub.webCheckFailed" : "sub.webPending")}
@@ -130,7 +147,7 @@ export function BrowserShop({ subToken = "", title, onRenewed }: { subToken?: st
   if (!data?.offers.length) {
     if (subToken && data !== null) return null;
     return (
-      <section className="glass sub-card p-4" aria-label={title}>
+      <section id="shop" className="glass sub-card scroll-mt-4 p-4" aria-label={title}>
         <h1 className="mb-2 text-[15px] font-semibold">{title}</h1>
         {data === undefined ? <Skeleton className="h-8" /> : <p role="status">{t(data ? "sub.webOff" : "sub.shopFail")}</p>}
         {data === null ? <Button variant="ghost" onClick={() => setAttempt((n) => n + 1)}>{t("common.retry")}</Button> : null}
@@ -139,29 +156,31 @@ export function BrowserShop({ subToken = "", title, onRenewed }: { subToken?: st
   }
 
   return (
-    <Shop data={data} offers={data.offers} subRoot="" initData="" token={subToken} title={title}
-      openInvoice={() => undefined} openLink={() => undefined} onRefresh={() => undefined}
-      browserPay={async ({ email, ...order }) => {
-        const current = { key: newKey(), subToken, order };
-        // Save before opening the invoice so a reload or a provider redirect can resume.
-        setStorageFailed(!remember(checkoutRoot, current));
-        try {
-          const r = await openInvoice(current, email);
-          if (!r.ok) {
-            if (r.status >= 500 || r.status === 429 || r.data.code === "invoice_in_progress") setCheckout(current);
-            else remember(checkoutRoot, current, "clear");
-            return r.data.code ?? "invoice_failed";
+    <div id="shop" className="scroll-mt-4">
+      <Shop data={data} offers={data.offers} subRoot="" initData="" token={subToken} title={title}
+        openInvoice={() => undefined} openLink={() => undefined} onRefresh={() => undefined}
+        browserPay={async ({ email, ...order }) => {
+          const current = { key: newKey(), subToken, order };
+          // Save before opening the invoice so a reload or a provider redirect can resume.
+          setStorageFailed(!remember(checkoutRoot, current));
+          try {
+            const r = await openInvoice(current, email);
+            if (!r.ok) {
+              if (r.status >= 500 || r.status === 429 || r.data.code === "invoice_in_progress") setCheckout(current);
+              else remember(checkoutRoot, current, "clear");
+              return r.data.code ?? "invoice_failed";
+            }
+            const saved = { ...current, reference: r.data.reference };
+            if (!remember(checkoutRoot, saved, "update")) setStorageFailed(true);
+            setCheckout(saved);
+            setResult(r.data);
+          } catch {
+            setCheckout(current);
+            return "invoice_failed";
           }
-          const saved = { ...current, reference: r.data.reference };
-          if (!remember(checkoutRoot, saved, "update")) setStorageFailed(true);
-          setCheckout(saved);
-          setResult(r.data);
-        } catch {
-          setCheckout(current);
-          return "invoice_failed";
-        }
-        return undefined;
-      }}
-    />
+          return undefined;
+        }}
+      />
+    </div>
   );
 }

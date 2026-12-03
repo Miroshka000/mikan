@@ -122,6 +122,7 @@ export default defineConfig({
 						{ slug: 'subscriptions/routing' },
 						{ slug: 'subscriptions/templates' },
 						{ slug: 'subscriptions/clients' },
+						{ slug: 'subscriptions/mikan-apps' },
 						{ slug: 'subscriptions/spec' },
 					],
 				},

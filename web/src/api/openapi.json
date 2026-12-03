@@ -810,6 +810,180 @@
         ],
         "type": "object"
       },
+      "AppReportItem": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "description": "User-Agent",
+            "type": "string"
+          },
+          "app": {
+            "description": "Приложение и его версия из X-Mikan-App, например mikan/1.5.0",
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "device_id": {
+            "description": "Привязанное устройство, с которого пришёл отчёт; 0 — не определено или уже отвязано",
+            "format": "int64",
+            "type": "integer"
+          },
+          "device_name": {
+            "description": "Своё имя этого устройства, если админ или подписчик его задал",
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "ip": {
+            "type": "string"
+          },
+          "logs_cut": {
+            "description": "Логи были длиннее и обрезаны: сохранён их конец",
+            "type": "boolean"
+          },
+          "logs_size": {
+            "description": "Размер логов в байтах",
+            "format": "int64",
+            "type": "integer"
+          },
+          "model": {
+            "type": "string"
+          },
+          "os": {
+            "type": "string"
+          },
+          "os_version": {
+            "type": "string"
+          },
+          "seen": {
+            "description": "Админ уже открывал отчёт",
+            "type": "boolean"
+          },
+          "text": {
+            "description": "Слова подписчика; пусто для ключа на чтение и поддержки без доступа к подписчикам",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "app",
+          "agent",
+          "ip",
+          "os",
+          "os_version",
+          "model",
+          "text",
+          "logs_size",
+          "logs_cut",
+          "seen"
+        ],
+        "type": "object"
+      },
+      "AppReportSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "description": "Сколько дней хранятся отчёты о проблемах; 0 — приложения их не присылают",
+            "format": "int64",
+            "maximum": 90,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "notify": {
+            "description": "Сообщать админу о каждом отчёте в чат уведомлений",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "days",
+          "notify"
+        ],
+        "type": "object"
+      },
+      "AppReportView": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "description": "User-Agent",
+            "type": "string"
+          },
+          "app": {
+            "description": "Приложение и его версия из X-Mikan-App, например mikan/1.5.0",
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "device_id": {
+            "description": "Привязанное устройство, с которого пришёл отчёт; 0 — не определено или уже отвязано",
+            "format": "int64",
+            "type": "integer"
+          },
+          "device_name": {
+            "description": "Своё имя этого устройства, если админ или подписчик его задал",
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "ip": {
+            "type": "string"
+          },
+          "logs": {
+            "description": "Логи приложения без секретов; пусто для ключа на чтение и поддержки без доступа к подписчикам",
+            "type": "string"
+          },
+          "logs_cut": {
+            "description": "Логи были длиннее и обрезаны: сохранён их конец",
+            "type": "boolean"
+          },
+          "logs_size": {
+            "description": "Размер логов в байтах",
+            "format": "int64",
+            "type": "integer"
+          },
+          "model": {
+            "type": "string"
+          },
+          "os": {
+            "type": "string"
+          },
+          "os_version": {
+            "type": "string"
+          },
+          "seen": {
+            "description": "Админ уже открывал отчёт",
+            "type": "boolean"
+          },
+          "text": {
+            "description": "Слова подписчика; пусто для ключа на чтение и поддержки без доступа к подписчикам",
+            "type": "string"
+          }
+        },
+        "required": [
+          "logs",
+          "id",
+          "at",
+          "app",
+          "agent",
+          "ip",
+          "os",
+          "os_version",
+          "model",
+          "text",
+          "logs_size",
+          "logs_cut",
+          "seen"
+        ],
+        "type": "object"
+      },
       "ApplyTariffInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -15848,6 +16022,28 @@
         ],
         "type": "object"
       },
+      "UserAppReportsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "description": "Сколько дней хранятся отчёты; 0 — приём выключен",
+            "format": "int64",
+            "type": "integer"
+          },
+          "items": {
+            "description": "Новые сверху",
+            "items": {
+              "$ref": "#/components/schemas/AppReportItem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "days",
+          "items"
+        ],
+        "type": "object"
+      },
       "UserCounts": {
         "additionalProperties": false,
         "properties": {
@@ -17919,6 +18115,84 @@
         "summary": "Отозвать ключ API",
         "tags": [
           "api-keys"
+        ]
+      }
+    },
+    "/api/v1/app-reports/{id}": {
+      "delete": {
+        "operationId": "delete-app-report",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Удалить отчёт о проблеме",
+        "tags": [
+          "users"
+        ]
+      },
+      "get": {
+        "description": "Отмечает отчёт прочитанным.",
+        "operationId": "get-app-report",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppReportView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Отчёт о проблеме с логами приложения",
+        "tags": [
+          "users"
         ]
       }
     },
@@ -24481,6 +24755,77 @@
         ]
       }
     },
+    "/api/v1/settings/app-reports": {
+      "get": {
+        "operationId": "get-app-report-settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppReportSettings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Приём отчётов о проблемах из приложений",
+        "tags": [
+          "settings"
+        ]
+      },
+      "put": {
+        "operationId": "put-app-report-settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppReportSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppReportSettings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Сохранить приём отчётов о проблемах",
+        "tags": [
+          "settings"
+        ],
+        "x-session-only": true
+      }
+    },
     "/api/v1/settings/certificate": {
       "delete": {
         "operationId": "clear-certificate",
@@ -28427,6 +28772,61 @@
           }
         },
         "summary": "Изменить пользователя",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/users/{id}/app-reports": {
+      "get": {
+        "operationId": "user-app-reports",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 20,
+              "format": "int64",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserAppReportsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Отчёты о проблемах из приложений пользователя",
         "tags": [
           "users"
         ]

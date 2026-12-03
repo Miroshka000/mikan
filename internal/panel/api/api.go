@@ -376,6 +376,7 @@ func New(d Deps) (http.Handler, huma.API, error) {
 	h.registerSubPage()
 	h.registerSubPageApps()
 	h.registerSubRules()
+	h.registerAppReports()
 	h.registerSubTemplates()
 	h.registerRoutes()
 	h.registerCerts()

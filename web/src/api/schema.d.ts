@@ -211,6 +211,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/app-reports/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Отчёт о проблеме с логами приложения
+         * @description Отмечает отчёт прочитанным.
+         */
+        get: operations["get-app-report"];
+        put?: never;
+        post?: never;
+        /** Удалить отчёт о проблеме */
+        delete: operations["delete-app-report"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/audit": {
         parameters: {
             query?: never;
@@ -2260,6 +2281,24 @@ export interface paths {
         patch: operations["update-settings"];
         trace?: never;
     };
+    "/api/v1/settings/app-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Приём отчётов о проблемах из приложений */
+        get: operations["get-app-report-settings"];
+        /** Сохранить приём отчётов о проблемах */
+        put: operations["put-app-report-settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings/certificate": {
         parameters: {
             query?: never;
@@ -3476,6 +3515,23 @@ export interface paths {
         patch: operations["update-user"];
         trace?: never;
     };
+    "/api/v1/users/{id}/app-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Отчёты о проблемах из приложений пользователя */
+        get: operations["user-app-reports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/{id}/bound-devices": {
         parameters: {
             query?: never;
@@ -4254,6 +4310,81 @@ export interface components {
              * @enum {string}
              */
             kind: "letter" | "emoji" | "image";
+        };
+        AppReportItem: {
+            /** @description User-Agent */
+            agent: string;
+            /** @description Приложение и его версия из X-Mikan-App, например mikan/1.5.0 */
+            app: string;
+            /** Format: date-time */
+            at: string;
+            /**
+             * Format: int64
+             * @description Привязанное устройство, с которого пришёл отчёт; 0 — не определено или уже отвязано
+             */
+            device_id?: number;
+            /** @description Своё имя этого устройства, если админ или подписчик его задал */
+            device_name?: string;
+            /** Format: int64 */
+            id: number;
+            ip: string;
+            /** @description Логи были длиннее и обрезаны: сохранён их конец */
+            logs_cut: boolean;
+            /**
+             * Format: int64
+             * @description Размер логов в байтах
+             */
+            logs_size: number;
+            model: string;
+            os: string;
+            os_version: string;
+            /** @description Админ уже открывал отчёт */
+            seen: boolean;
+            /** @description Слова подписчика; пусто для ключа на чтение и поддержки без доступа к подписчикам */
+            text: string;
+        };
+        AppReportSettings: {
+            /**
+             * Format: int64
+             * @description Сколько дней хранятся отчёты о проблемах; 0 — приложения их не присылают
+             */
+            days: number;
+            /** @description Сообщать админу о каждом отчёте в чат уведомлений */
+            notify: boolean;
+        };
+        AppReportView: {
+            /** @description User-Agent */
+            agent: string;
+            /** @description Приложение и его версия из X-Mikan-App, например mikan/1.5.0 */
+            app: string;
+            /** Format: date-time */
+            at: string;
+            /**
+             * Format: int64
+             * @description Привязанное устройство, с которого пришёл отчёт; 0 — не определено или уже отвязано
+             */
+            device_id?: number;
+            /** @description Своё имя этого устройства, если админ или подписчик его задал */
+            device_name?: string;
+            /** Format: int64 */
+            id: number;
+            ip: string;
+            /** @description Логи приложения без секретов; пусто для ключа на чтение и поддержки без доступа к подписчикам */
+            logs: string;
+            /** @description Логи были длиннее и обрезаны: сохранён их конец */
+            logs_cut: boolean;
+            /**
+             * Format: int64
+             * @description Размер логов в байтах
+             */
+            logs_size: number;
+            model: string;
+            os: string;
+            os_version: string;
+            /** @description Админ уже открывал отчёт */
+            seen: boolean;
+            /** @description Слова подписчика; пусто для ключа на чтение и поддержки без доступа к подписчикам */
+            text: string;
         };
         ApplyTariffInputBody: {
             /** @description Лимит устройств (докупленные остаются сверху) и как он считается */
@@ -9889,6 +10020,15 @@ export interface components {
             /** @description Вышел newest, но с этой версии к нему не ведёт ни одно обновление */
             unreachable: boolean;
         };
+        UserAppReportsOutputBody: {
+            /**
+             * Format: int64
+             * @description Сколько дней хранятся отчёты; 0 — приём выключен
+             */
+            days: number;
+            /** @description Новые сверху */
+            items: components["schemas"]["AppReportItem"][];
+        };
         UserCounts: {
             /** Format: int64 */
             active: number;
@@ -10959,6 +11099,66 @@ export interface operations {
         };
     };
     "delete-api-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-app-report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppReportView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-app-report": {
         parameters: {
             query?: never;
             header?: never;
@@ -15826,6 +16026,68 @@ export interface operations {
             };
         };
     };
+    "get-app-report-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppReportSettings"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "put-app-report-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppReportSettings"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppReportSettings"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "set-certificate": {
         parameters: {
             query?: never;
@@ -18867,6 +19129,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "user-app-reports": {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserAppReportsOutputBody"];
                 };
             };
             /** @description Error */

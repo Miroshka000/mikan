@@ -77,6 +77,12 @@ func outOfAuto(noAuto int64, hv NodeHealth, known bool, now time.Time) bool {
 // response rules, the tariffs and the nodes.
 func LoadConfig(ctx context.Context, d ConfigDeps) (Config, error) {
 	set := d.Settings
+	// The version first: a change made while the rest is read moves it past this one, so an
+	// app that holds this version asks again rather than miss the change.
+	conn, err := d.Q.GetSubConnVersion(ctx)
+	if err != nil {
+		return Config{}, err
+	}
 	ep, err := set.Endpoint(ctx)
 	if err != nil {
 		return Config{}, err
@@ -105,7 +111,7 @@ func LoadConfig(ctx context.Context, d ConfigDeps) (Config, error) {
 		}
 	}
 	cfg := Config{Config: serve.Config{Brand: brand, SupportURL: support, Groups: groups, Mode: routing.ParseMode(mode), Fingerprint: fingerprint, Fragment: domain.TLSFragment(fragment),
-		Direct: []string{publicHost, domainName, subDomain}, Lang: lang, Rules: routing.ServedRules(rules, groups.WithDefaults(lang))}}
+		Direct: []string{publicHost, domainName, subDomain}, Lang: lang, Rules: routing.ServedRules(rules, groups.WithDefaults(lang)), ConnVersion: conn}}
 	if cfg.Routes, _, err = settings.Get[routing.Routes](ctx, set, settings.KeyRoutes); err != nil {
 		return Config{}, err
 	}
@@ -150,6 +156,7 @@ func LoadConfig(ctx context.Context, d ConfigDeps) (Config, error) {
 		return Config{}, err
 	}
 	cfg.LogDays = LogDays(ctx, set)
+	cfg.ReportDays = ReportDays(ctx, set)
 	if err := loadAppearance(ctx, d.Q, &cfg); err != nil {
 		return Config{}, err
 	}

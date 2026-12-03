@@ -21,6 +21,7 @@ import { OrganiseSection } from "./user/organise";
 import { TorrentSection } from "./user/torrent";
 import { SitesSection } from "./user/sites";
 import { SubLogSection } from "./user/sub-log";
+import { ReportsSection } from "./user/reports";
 import { PreviewSection } from "./user/preview/section";
 import { UserFieldsSection } from "./custom-fields";
 
@@ -173,6 +174,7 @@ function UserBody({ u, onDeleted, onRename }: { u: User; onDeleted: () => void; 
       <NodesSection u={u} />
       <SitesSection u={u} />
       <SubLogSection u={u} />
+      <ReportsSection u={u} />
       <PreviewSection key={u.id} u={u} />
       <TariffSection u={u} />
       <GroupSection u={u} />

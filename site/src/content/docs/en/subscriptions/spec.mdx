@@ -13,7 +13,7 @@ HTTP header names are case-insensitive, so read them without regard to case. The
 
 ## Request
 
-A subscription is served at the link the panel gives the client, on `GET`. A `HEAD` request returns the headers of the term, traffic, page, announcement, binding, branding and Happ without a body: this is how apps learn the term and traffic. `Content-Type`, `Content-Disposition`, `X-Mikan-Groups` and the reason headers of a notice in place of the servers are not on it, and on `HEAD` the panel neither binds a device nor hands out keys.
+A subscription is served at the link the panel gives the client, on `GET`. A `HEAD` request returns the headers of the term, traffic, page, announcement, binding, branding and Happ without a body: this is how apps learn the term and traffic. `Content-Type`, `Content-Disposition`, `X-Mikan-Groups`, `X-Mikan-Conn` and the reason headers of a notice in place of the servers are not on it, and on `HEAD` the panel neither binds a device nor hands out keys.
 
 What the panel reads from the request:
 
@@ -26,7 +26,8 @@ What the panel reads from the request:
 | header | `X-Device-Os` | The device's system, for example `Android`, `iOS`, `Windows`. Up to 40 characters |
 | header | `X-Ver-Os` | The system's version, up to 40 characters |
 | header | `X-Device-Model` | The device's model, up to 60 characters |
-| header | `X-Mikan-Features` | What the Mikan app can show, see [Server groups for the Mikan app](#server-groups-for-the-mikan-app) |
+| header | `X-Mikan-Features` | What the Mikan app can show, see [Server groups for the Mikan app](#server-groups-for-the-mikan-app) and [Connection version](#connection-version) |
+| header | `X-Mikan-App` | mikan's own app and its version, for example `mikan/1.5.0`, see [The app](#the-app) |
 
 The panel reads no other headers by itself. For example, it has no use for `x-app-version`: the app and the version of its core come from `User-Agent`. The exception is the administrator's [response rules](#response-rules): a rule may test any header of the request. The device values are stripped of control characters and cut to their length.
 
@@ -43,6 +44,8 @@ The panel gives an app only the protocols it can run, and tells it by `User-Agen
 | Others | everything else | links or the subscription page, see [Answer format](#answer-format); `streisand`, `shadowrocket` and `foxray` always get links |
 
 The panel reads the core's version from `User-Agent` when the app names it: `mihomo/1.19.31` or `clash.meta/1.19.31`, `sing-box 1.14.2` (for example `SFA (sing-box 1.14.2; language en_US)`), `HiddifyNext/4.1.1`. For `Koala-Clash/1.4.0` the core is known from the app's version. The Citrus core puts its own version after `clash.meta/` (`clash.meta/v1.0.0-beta.3 citrus/v1.0.0-beta.3`), so the panel takes an app whose `User-Agent` has `citrus` or `citrus/<version>` as a separate word for mihomo 1.19.32 or newer, the base of every Citrus release. The version decides which protocols and parameters are sent: a core that does not know one yet would get a profile it rejects whole. What each app gets is in [the presets table](/mikan/en/protocols/presets/#who-gets-what).
+
+mikan's own apps, Mikan and Kabosu, send the `X-Mikan-App: <app>/<version>` header: the app is `mikan` or `kabosu`, and the version starts with a digit and has up to 32 of Latin letters, digits, `.`, `+` and `-`, in any case. The panel takes an app on mihomo with a valid `X-Mikan-App` for a mihomo 1.19.32 or newer core, as Citrus is, whatever `User-Agent` says: builds with this header run on Citrus. The header does not change the answer's format. More in [Mikan and Kabosu apps](/mikan/en/subscriptions/mikan-apps/).
 
 ### Answer format
 
@@ -96,7 +99,7 @@ curl -sS -D - -o /dev/null \
 
 ## Answer
 
-The headers of the term and traffic, page and announcement, binding, branding and Happ go with a profile and with a notice in place of the servers (see [A notice in place of the servers](#a-notice-in-place-of-the-servers)), and `Content-Disposition` and `X-Mikan-Groups` go with a profile only. On `HEAD` all go except `Content-Type`, `Content-Disposition`, `X-Mikan-Groups` and the reason headers of the binding table. An example answer to the request above with binding, support and an announcement turned on:
+The headers of the term and traffic, page and announcement, binding, branding and Happ go with a profile and with a notice in place of the servers (see [A notice in place of the servers](#a-notice-in-place-of-the-servers)), and `Content-Disposition` and `X-Mikan-Groups` go with a profile only. On `HEAD` all go except `Content-Type`, `Content-Disposition`, `X-Mikan-Groups`, `X-Mikan-Conn` and the reason headers of the binding table. An example answer to the request above with binding, support and an announcement turned on:
 
 ```http
 HTTP/1.1 200 OK
@@ -192,7 +195,7 @@ The other Xray apps (v2RayTun, v2rayNG, v2rayN and the like) get links until the
 
 ### Server groups for the Mikan app
 
-The Mikan app asks to show the server groups with the request header `X-Mikan-Features: groups`. The comma-separated list may hold other words too: case and spaces do not matter, and the header may be repeated. Today the panel knows one extension, `groups`. An app that does not ask for it gets the subscription unchanged, header for header: the groups never turn into extra servers or proxy groups.
+The Mikan app asks to show the server groups with the request header `X-Mikan-Features: groups`. The comma-separated list may hold other words too: case and spaces do not matter, and the header may be repeated. The panel knows two extensions: `groups` and `conn` (see [Connection version](#connection-version)). An app that does not ask for `groups` gets the subscription unchanged, header for header: the groups never turn into extra servers or proxy groups.
 
 The answer carries `X-Mikan-Groups`: `base64:` and JSON. An example (the value is shortened):
 
@@ -231,6 +234,18 @@ The same JSON decoded:
 The list holds the groups the client may use: `own` always, an exhausted one too; `unlimited` with servers in the profile or with traffic used; `main` only with servers to name.
 
 The header goes only with a Clash profile or a list of links. It is not on a sing-box or an Xray config, a notice in place of the servers, or an answer to `HEAD`. The value is at most 1536 characters long, because a reverse proxy in front of the panel (nginx by default) answers with an error when the headers do not fit its buffer. If it is longer, the `main` groups go first (they hold names only) and `proxies` of the others becomes `null`, then groups are dropped from the end one by one. If nothing fits, there is no header. If the panel could not read the groups, the profile still goes out without the header, and the app shows the groups of its last fetch.
+
+### Connection version
+
+An app whose `X-Mikan-Features` has the word `conn` gets the `X-Mikan-Conn` header with the answer to `GET`: the version of the servers in this very answer.
+
+```http
+X-Mikan-Conn: 1796256000123.0f9e8d7c6b5a4932
+```
+
+With it the app asks the panel whether its servers changed without fetching the subscription: `GET <link>/app/changes?since=<version>`, see [Mikan and Kabosu apps](/mikan/en/subscriptions/mikan-apps/#for-the-apps-developers). The version is made of the panel's counter of connection changes (a protocol's port and settings, the addresses, a node, the panel's domain) and a fingerprint of this profile's servers, and `changes` answers "changed" only when the servers themselves changed. Keep it whole, as a string.
+
+The header goes with a profile of any format; with a notice in place of the servers it holds the version of no servers. It is not on an answer to `HEAD`, on a response rule's refusal or on the panel's own failure (`500`). An app that does not ask for `conn` gets the subscription unchanged, header for header.
 
 ### Branding in apps
 

@@ -18,14 +18,15 @@ import (
 // After the token Marzban and PasarGuard put a client type (/sub/<token>/clash), and
 // Remnawave does the same (/api/sub/<token>/mihomo): the types mikan has a format for
 // become ?format=, the rest is left to the User-Agent, as on mikan's own links.
+//
+// mikan's own apps put their endpoints after the link they hold (/sub/<token>[/<type>]/app/
+// <name>, app.go): those go to the user's own link's, POST ones too, and changes takes the
+// type's format, as the app's fetch does.
 func (h *Handler) Legacy() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			server.NotFound(w)
-			return
-		}
 		token, rest, _ := strings.Cut(strings.TrimPrefix(path.Clean(r.URL.Path), "/"), "/")
-		if token == "" || len(token) > panelimport.MaxToken {
+		clientType, app, isApp := legacyRest(rest)
+		if (r.Method != http.MethodGet && r.Method != http.MethodHead && !isApp) || token == "" || len(token) > panelimport.MaxToken {
 			server.NotFound(w)
 			return
 		}
@@ -37,16 +38,34 @@ func (h *Handler) Legacy() http.Handler {
 		r2 := r.Clone(r.Context())
 		r2.URL.Path = "/" + u.SubToken
 		r2.URL.RawPath = ""
-		switch f := legacyFormat(rest); {
+		switch {
+		case isApp:
+			r2.URL.Path += "/app/" + app
 		case rest == "info":
 			r2.URL.Path += "/info"
-		case f != "" && r.URL.Query().Get("format") == "":
+		}
+		if f := legacyFormat(clientType); f != "" && r.URL.Query().Get("format") == "" {
 			q := r2.URL.Query()
 			q.Set("format", f)
 			r2.URL.RawQuery = q.Encode()
 		}
 		h.ServeHTTP(w, r2)
 	})
+}
+
+// legacyRest splits what follows the token of an old link: the client type, and the endpoint of
+// mikan's own apps it names, if any: "app/<name>" right after the token or after its client type
+// ("mihomo/app/<name>").
+func legacyRest(rest string) (clientType, app string, isApp bool) {
+	if name, ok := strings.CutPrefix(rest, "app/"); ok {
+		return "", name, true
+	}
+	if typ, after, found := strings.Cut(rest, "/"); found {
+		if name, ok := strings.CutPrefix(after, "app/"); ok {
+			return typ, name, true
+		}
+	}
+	return rest, "", false
 }
 
 // legacyUser finds whose an old link is (panelimport.Verifier.User; the bot asks the same).

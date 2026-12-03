@@ -88,14 +88,17 @@ personalized pages/profiles, `/info`, and POST requests. By default, device IPs 
 default; restrict the origin to your proxies. For X-Forwarded-For the edge walks
 right to left past trusted hops; untrusted peers cannot spoof this address.
 Custom rule headers pass through, except credentials, cookies, forwarding metadata,
-`X-Mikan-*` (except the client’s `X-Mikan-Features`) and hop-by-hop headers.
+`X-Mikan-*` (except the client’s `X-Mikan-Features` and `X-Mikan-App`) and hop-by-hop headers.
 
 ## Behavior and limits
 
 - The existing panel renders formats, branding, HWID-bound profiles and subscriber
   actions. Telegram Mini App requests retain Telegram's signature and origin checks.
 - Only known subscription paths/methods are forwarded. Payment provider webhooks
-  remain on the panel. Legacy imported subscription paths are not served by the edge;
+  remain on the panel. The API of mikan's own apps (`GET <token>/app/state` and
+  `app/changes`, `POST <token>/app/report` and `app/devices/<id>/unbind`) is forwarded and
+  never served offline; the panel answers `app/changes` at once through the edge instead of
+  holding it. Legacy imported subscription paths are not served by the edge;
   existing legacy links continue to use the panel.
 - Every profile request first goes to the panel. If the panel is unreachable, returns
   500/502/503/504, or sends an incomplete response, the edge can return a previously successful

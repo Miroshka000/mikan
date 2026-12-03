@@ -123,6 +123,11 @@ const (
 	// KeySubLogDays is how many days the request log of the subscriptions is kept
 	// (subsrc.LogDays); 0 turns the log off.
 	KeySubLogDays = "sub_log_days"
+	// KeyAppReportDays is how many days the problem reports of mikan's own apps are kept
+	// (subsrc.ReportDays); 0: the apps send none. KeyAppReportNotify tells the admin of each
+	// in the alerts' chat (AppReportNotify).
+	KeyAppReportDays   = "app_report_days"
+	KeyAppReportNotify = "app_report_notify"
 	// KeySiteTemplate is the built-in front page a stranger sees at the panel's address
 	// (frontpage.Templates); "" for none.
 	KeySiteTemplate = "site_template"
@@ -199,6 +204,7 @@ var (
 	SupportAccess   = Switch{KeySupportAccess, true}
 	AutoAddress     = Switch{KeyAutoAddress, true}
 	AutoNodeAddress = Switch{KeyAutoNodeAddress, true}
+	AppReportNotify = Switch{KeyAppReportNotify, true}
 )
 
 // ValidLang says whether s is a language of the panel.

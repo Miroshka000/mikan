@@ -1747,6 +1747,37 @@
         "dropped": "Cut"
       }
     },
+    "reports": {
+      "title": "Problem reports",
+      "off": "off",
+      "kept": "kept {n, plural, one {# day} other {# days}}",
+      "offText": "The apps send no reports: turn them on in Settings → Subscription → General → Problem reports.",
+      "offNote": "Reports are off: these go within ten minutes.",
+      "none": "No reports yet.",
+      "hint": "What the client sent from the Mikan or Kabosu app: their words and the app's logs. The panel takes the subscription link, keys and passwords out before it keeps them.",
+      "new": "new",
+      "noText": "No words",
+      "hiddenText": "The words are hidden in this access",
+      "logs": "logs {size}",
+      "logsCut": "logs {size}, cut",
+      "noLogs": "no logs",
+      "dialogTitle": "Problem report",
+      "device": "Device",
+      "deviceUnknown": "not known",
+      "ip": "IP address",
+      "text": "Words",
+      "noTextFull": "The client wrote nothing and sent the logs only.",
+      "logsTitle": "Logs",
+      "logsCutNote": "The logs were longer: their end is kept.",
+      "noLogsFull": "The app sent no logs.",
+      "hidden": "The words and the logs are hidden: this support access does not show client data.",
+      "copy": "Copy",
+      "copied": "Logs copied",
+      "download": "Download",
+      "deleteTitle": "Delete the report?",
+      "deleteText": "The report and its logs are deleted for good.",
+      "deleted": "Report deleted"
+    },
     "preview": {
       "title": "What the client gets",
       "sub": "The answer to a request of this subscription from an app with these headers, by the same rules, templates, group and addresses as a real fetch. Nothing changes: the keys are placeholders, no device is bound and the request is not logged.",
@@ -3467,6 +3498,18 @@
       "days": "{n, plural, one {# day} other {# days}}",
       "hint": "The log has no subscription link and no keys. Entries older than that go by themselves.",
       "offHint": "Requests are not written, and what was written before goes within ten minutes."
+    },
+    "appReports": {
+      "title": "Problem reports",
+      "sub": "The Mikan and Kabosu apps send the client's words and the app's logs when something does not work. The reports are in the client's card.",
+      "off": "Off",
+      "days": "{n, plural, one {# day} other {# days}}",
+      "keep": "How long to keep reports",
+      "notify": "Tell me of each report",
+      "notifySub": "A notice to the chat of Telegram → Alerts to me, the alerts' group and Discord: the client's name, the app and the first line of the words, never the logs.",
+      "notifyOffSub": "Turn the reports on first.",
+      "hint": "Before a report is kept, the panel takes out the subscription link, keys, passwords and the device ID. One subscription sends at most 3 reports an hour and 10 a day, with up to 256 KB of logs, and keeps its 20 newest.",
+      "offHint": "The apps send no reports, and the ones kept before go within ten minutes."
     },
     "subRules": {
       "title": "Response rules",
@@ -6471,7 +6514,8 @@
         "switch_tariff": "Moved to the next plan",
         "next_tariff": "Next plan set",
         "next_tariff_clear": "Next plan removed",
-        "remove_inactive": "Inactive subscription deleted"
+        "remove_inactive": "Inactive subscription deleted",
+        "delete_app_report": "Problem report deleted"
       },
       "lifecycle": {
         "update": "Subscription rules changed"
@@ -6487,7 +6531,8 @@
         "order": "Subscription server order changed"
       },
       "settings": {
-        "update": "Settings changed"
+        "update": "Settings changed",
+        "app_reports": "Problem report settings changed"
       },
       "sub_page": {
         "apps": "Subscription page apps changed",

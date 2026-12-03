@@ -11,6 +11,22 @@ import (
 
 var subscriber = regexp.MustCompile(`^/[A-Za-z0-9]{24}(/info|/docs/[0-9]+|/devices/[0-9]+/(name|unbind))?$`)
 
+// appPaths are the endpoints of mikan's own apps under a subscription (the panel's subsrc/app.go):
+// GET state and changes, POST report and devices/<id>/unbind; nothing else under /app/.
+var appPaths = regexp.MustCompile(`^/[A-Za-z0-9]{24}/app/(state|changes|report|devices/[0-9]{1,18}/unbind)$`)
+
+// appAllowed: p is an endpoint of the apps asked with its own method.
+func appAllowed(method, p string) bool {
+	m := appPaths.FindStringSubmatch(p)
+	switch {
+	case m == nil:
+		return false
+	case m[1] == "state" || m[1] == "changes":
+		return method == http.MethodGet
+	}
+	return method == http.MethodPost
+}
+
 // Static identifies public assets which can be cached without skipping subscriber or
 // device authorization. Profiles and personalized pages always reach the panel.
 func Static(p string) bool {
@@ -22,6 +38,9 @@ func Static(p string) bool {
 func Allowed(method, p string) bool {
 	if path.Clean(p) != p || strings.ContainsAny(p, "\\%") {
 		return false
+	}
+	if appAllowed(method, p) {
+		return true
 	}
 	if method == http.MethodGet || method == http.MethodHead {
 		return p == "/tg" || p == "/shop" || Static(p) || subscriber.MatchString(p) && !strings.Contains(p, "/devices/") || strings.HasPrefix(p, "/brand/")

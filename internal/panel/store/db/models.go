@@ -125,6 +125,23 @@ type ApiKey struct {
 	LastIp     string
 }
 
+type AppReport struct {
+	ID        int64
+	UserID    int64
+	DeviceID  sql.NullInt64
+	At        int64
+	App       string
+	Agent     string
+	Ip        string
+	Os        string
+	OsVersion string
+	Model     string
+	Text      string
+	Logs      string
+	LogsCut   bool
+	SeenAt    sql.NullInt64
+}
+
 type AuditLog struct {
 	ID         int64
 	Ts         int64
@@ -575,6 +592,11 @@ type SubAsset struct {
 
 type SubBlockedApp struct {
 	App string
+}
+
+type SubConnVersion struct {
+	ID      int64
+	Version int64
 }
 
 type SubDoc struct {

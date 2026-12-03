@@ -53,6 +53,9 @@ type Config struct {
 	Tariffs map[int64]string
 	// LogDays is how long the request log is kept; 0: the requests are not logged.
 	LogDays int
+	// ReportDays is how long the problem reports of mikan's own apps are kept (ReportDays); 0:
+	// the apps send none.
+	ReportDays int
 	// Appearance is how each group's subscriptions look, and Addresses where each group's
 	// clients reach inbounds in place of their default address, by group and inbound id:
 	// forGroup lays a group's over the rest.
@@ -103,6 +106,8 @@ type Handler struct {
 	shopLimitSweep  atomic.Int64
 	// profiles answers the fetches of the subscriptions this handler is the Source of.
 	profiles *serve.Handler
+	// ownApps is what the endpoints of mikan's own apps keep (app.go).
+	ownApps *appSide
 }
 
 // Telegram is the bot's part in subscriptions: the page's "Open in Telegram" link and the
@@ -154,7 +159,7 @@ func NewHandler(st *store.Store, cfg func(ctx context.Context) (Config, error), 
 	h := &Handler{st: st, cfg: cfg, page: page, now: now, devices: devices, trustProxy: trustProxy, log: slog.New(slog.DiscardHandler), happ: NewHappLinks(),
 		shopPayLimit:    auth.NewLimiter(20, time.Minute, time.Minute, time.Minute),
 		shopOffersLimit: auth.NewLimiter(60, time.Minute, time.Minute, time.Minute),
-		shopStatusLimit: auth.NewLimiter(120, time.Minute, time.Minute, time.Minute)}
+		shopStatusLimit: auth.NewLimiter(120, time.Minute, time.Minute, time.Minute), ownApps: newAppSide()}
 	h.profiles = serve.New(h, now, h.clientIP)
 	if page != nil {
 		h.profiles.SetPage(h.servePage)
@@ -193,8 +198,8 @@ var devicePath = regexp.MustCompile(`^devices/([0-9]{1,18})/(unbind|name)$`)
 // "POST /<token>/devices/<id>/name" (the subscription page), the page assets under the sub
 // prefix, the admin's images
 // ("/brand/<name>") and instructions ("/<token>/docs/<id>": for subscribers only, not for
-// whoever counts ids). It only routes: the Mini App is miniApp, a subscription is
-// serve.Handler.Serve.
+// whoever counts ids). It only routes: the Mini App is miniApp, the endpoints of mikan's own
+// apps ("/<token>/app/<name>") are serveApp, a subscription is serve.Handler.Serve.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
 	token, rest, _ := strings.Cut(p, "/")
@@ -210,6 +215,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		r2 := r.Clone(r.Context())
 		r2.URL.Path = "/" + rest
 		h.shop.Webhook().ServeHTTP(w, r2)
+		return
+	}
+	if name, ok := strings.CutPrefix(rest, "app/"); ok {
+		h.serveApp(w, r, token, name)
 		return
 	}
 	device := devicePath.FindStringSubmatch(rest)
@@ -380,25 +389,15 @@ func (h *Handler) info(ctx context.Context, w http.ResponseWriter, sub *subscrip
 		h.warn("happ_link", "subscription: no Happ crypt link", "err", err)
 	}
 	if cfg.Binding {
-		devs, err := h.st.Q.ListBoundDevices(ctx, u.ID)
+		devs, err := h.stateBound(ctx, u.ID, "")
 		if err != nil {
 			internalError(w)
 			return
 		}
-		used := map[int64]int64{}
-		if rows, err := h.st.Q.ListBoundDeviceTraffic(ctx, u.ID); err == nil {
-			for _, r := range rows {
-				used[r.DeviceID] = r.Up + r.Down
-			}
-		}
 		for _, d := range devs {
-			out.Bound = append(out.Bound, DeviceItem{ID: d.ID, Name: d.Name, OS: d.Os, OSVersion: d.OsVersion, Model: d.Model, App: d.App, Shared: d.Hwid == "",
-				CreatedAt: store.Time(d.CreatedAt), LastSeen: store.Time(d.LastSeen), Used: used[d.ID]})
+			out.Bound = append(out.Bound, d.DeviceItem)
 		}
-		st, err := h.devices.UnbindState(ctx, u.ID)
-		if err != nil {
-			h.log.Warn("subs: unbind rules not read", "user", u.ID, "err", err)
-		}
+		st := h.unbindStateOf(ctx, u.ID)
 		if !st.Next.IsZero() {
 			out.UnbindAfter = &st.Next
 		}
@@ -458,29 +457,8 @@ func (h *Handler) unbind(w http.ResponseWriter, r *http.Request, u db.User, id i
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	err := h.devices.Unbind(r.Context(), u.ID, id, true)
-	switch {
-	case err == nil:
-		h.log.Info("subs: the subscriber unbound a device", "user", u.ID, "device", id)
+	if h.unbindDevice(w, r, u, id, internalError) {
 		w.WriteHeader(http.StatusNoContent)
-	case errors.Is(err, domain.ErrUnbindCooldown):
-		out := map[string]any{"code": "unbind_cooldown"}
-		// Without the moment the page says only that it cannot: never a date of year one.
-		if st, err := h.devices.UnbindState(r.Context(), u.ID); err == nil && !st.Next.IsZero() {
-			out["unbind_after"] = st.Next
-		}
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusTooManyRequests)
-		_ = json.NewEncoder(w).Encode(out)
-	case errors.Is(err, domain.ErrUnbindOff):
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusForbidden)
-		_ = json.NewEncoder(w).Encode(map[string]any{"code": "unbind_off"})
-	case errors.Is(err, domain.ErrNotFound):
-		server.NotFound(w)
-	default:
-		h.log.Warn("subs: device not unbound", "user", u.ID, "device", id, "err", err)
-		internalError(w)
 	}
 }
 
