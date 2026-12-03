@@ -21,6 +21,14 @@ type entry struct {
 	until  time.Time
 }
 
+// reportSlots are the apps' reports the edge passes on to the panel at once; reportRetry is
+// when one turned away for want of a slot may come again, in seconds. A report is no fetch:
+// the app sends the next at its usual time, and loses nothing it needs.
+const (
+	reportSlots = 8
+	reportRetry = "60"
+)
+
 // Proxy normally validates every profile with the panel. Bounded saved profiles
 // are used only when the panel cannot answer, never in place of an explicit refusal.
 type Proxy struct {
@@ -33,6 +41,7 @@ type Proxy struct {
 	profileBytes            int
 	inflight                chan struct{}
 	uploads                 chan struct{}
+	reports                 chan struct{} // the mikan apps' reports (appReach), apart from the rest
 	breaker                 breaker
 	stats                   counters
 	epoch                   uint64
@@ -66,7 +75,7 @@ func New(upstream, token, prefix string) (*Proxy, error) {
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.MaxResponseHeaderBytes = 64 << 10
-	return &Proxy{upstream: u, token: token, prefix: "/" + prefix, client: &http.Client{Transport: transport, Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, cache: map[string]entry{}, profiles: map[string]savedProfile{}, profilePaths: map[string]map[string]struct{}{}, invalidated: map[string]uint64{}, activeProfiles: map[string]int{}, profileLimit: maxProfiles, byteLimit: maxProfileBytes, inflight: make(chan struct{}, 16), uploads: make(chan struct{}, 16), offlineTTL: time.Hour, breaker: breaker{threshold: 3, cooldown: 10 * time.Second}, now: time.Now}, nil
+	return &Proxy{upstream: u, token: token, prefix: "/" + prefix, client: &http.Client{Transport: transport, Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, cache: map[string]entry{}, profiles: map[string]savedProfile{}, profilePaths: map[string]map[string]struct{}{}, invalidated: map[string]uint64{}, activeProfiles: map[string]int{}, profileLimit: maxProfiles, byteLimit: maxProfileBytes, inflight: make(chan struct{}, 16), uploads: make(chan struct{}, 16), reports: make(chan struct{}, reportSlots), offlineTTL: time.Hour, breaker: breaker{threshold: 3, cooldown: 10 * time.Second}, now: time.Now}, nil
 }
 
 func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -94,6 +103,19 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	u := *p.upstream
 	u.Path = strings.TrimRight(u.Path, "/") + rel
 	u.RawPath, u.RawQuery = "", r.URL.RawQuery
+	// A report holds a slot of the reports' own from its body to the panel's answer, and none
+	// of those the profile fetches, payments and the Mini App share: a wave of reports is
+	// turned away first, never them.
+	report := r.Method == http.MethodPost && appReach(rel)
+	if report {
+		select {
+		case p.reports <- struct{}{}:
+			defer func() { <-p.reports }()
+		default:
+			p.busy(w, reportRetry)
+			return
+		}
+	}
 	bodyReader := r.Body
 	if bodyReader == nil {
 		bodyReader = http.NoBody
@@ -102,12 +124,14 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Only requests which can contain bytes consume the separate bounded upload budget.
 	var requestBody []byte
 	if bodyReader != http.NoBody && r.ContentLength != 0 {
-		select {
-		case p.uploads <- struct{}{}:
-			defer func() { <-p.uploads }()
-		default:
-			p.busy(w)
-			return
+		if !report {
+			select {
+			case p.uploads <- struct{}{}:
+				defer func() { <-p.uploads }()
+			default:
+				p.busy(w, "1")
+				return
+			}
 		}
 		var err error
 		requestBody, err = io.ReadAll(http.MaxBytesReader(w, bodyReader, 1<<20))
@@ -130,12 +154,14 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	req.Header = forwardedHeaders(r.Header)
 	req.Header.Set("Authorization", "Bearer "+p.token)
 	req.Header.Set("X-Mikan-Client-IP", p.clientIP(r))
-	select {
-	case p.inflight <- struct{}{}:
-		defer func() { <-p.inflight }()
-	default:
-		p.busy(w)
-		return
+	if !report {
+		select {
+		case p.inflight <- struct{}{}:
+			defer func() { <-p.inflight }()
+		default:
+			p.busy(w, "1")
+			return
+		}
 	}
 	key := ""
 	if profileRequest(r, rel) {
@@ -281,9 +307,10 @@ func write(w http.ResponseWriter, e entry) {
 	_, _ = w.Write(e.body)
 }
 
-func (p *Proxy) busy(w http.ResponseWriter) {
+// busy turns a request away for want of a slot; retry says in how many seconds to come again.
+func (p *Proxy) busy(w http.ResponseWriter, retry string) {
 	p.stats.rejected.Add(1)
-	w.Header().Set("Retry-After", "1")
+	w.Header().Set("Retry-After", retry)
 	http.Error(w, "subscription service busy", 503)
 }
 

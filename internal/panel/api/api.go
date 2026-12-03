@@ -369,6 +369,7 @@ func New(d Deps) (http.Handler, huma.API, error) {
 	h.registerStats()
 	h.registerNodeTraffic()
 	h.registerNodeClients()
+	h.registerDeviceReports()
 	h.registerMetrics()
 	h.registerBackups()
 	h.registerImport()

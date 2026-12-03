@@ -30,7 +30,7 @@ func TestReadProxyRoundTrip(t *testing.T) {
 			}
 			read[p.Type] = true
 			// Where the proxy is from is the panel's, not the profile's.
-			p.Node, p.Pool, p.NoAuto = 0, 0, false
+			p.Node, p.Inbound, p.Pool, p.NoAuto = 0, 0, 0, false
 			if len(p.ALPN) == 0 {
 				p.ALPN = nil
 			}

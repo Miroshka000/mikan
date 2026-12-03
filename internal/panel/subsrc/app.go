@@ -31,6 +31,7 @@ import (
 //	GET  changes                whether the app's servers changed since a version (app_changes.go)
 //	POST devices/<id>/unbind    unbinds a device by the page's rules (app_unbind.go)
 //	POST report                 a problem report: the subscriber's words and the app's logs (app_report.go)
+//	POST reach                  how the servers of the device's profile answer it (app_reach.go)
 
 // appCall is one request of mikan's own app, past the checks every one of them passes.
 type appCall struct {
@@ -98,6 +99,8 @@ func appRouteOf(method, name string) (appRoute, int64) {
 		return (*Handler).appChanges, 0
 	case method == http.MethodPost && name == "report":
 		return (*Handler).appReport, 0
+	case method == http.MethodPost && name == "reach":
+		return (*Handler).appReach, 0
 	case method == http.MethodPost:
 		if m := appDevicePath.FindStringSubmatch(name); m != nil {
 			id, err := strconv.ParseInt(m[1], 10, 64)

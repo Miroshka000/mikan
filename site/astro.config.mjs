@@ -99,6 +99,7 @@ export default defineConfig({
 						{ slug: 'nodes/hardening' },
 						{ slug: 'nodes/cascades' },
 						{ slug: 'nodes/warp' },
+						{ slug: 'nodes/device-reports' },
 					],
 				},
 				{

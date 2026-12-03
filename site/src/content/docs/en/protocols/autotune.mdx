@@ -27,11 +27,36 @@ A device is considered cut off from a connection if:
 
 A protocol is declared blocked when cut-off devices come from **at least two different networks** and make up at least a quarter of the devices that do reach it. One network is never enough: it could be a second VPN on the device or a home router that filters the port. The state must hold for 30 minutes before the panel changes anything. A node needs at least three enabled connections to be assessed.
 
+## Reports of the mikan apps
+
+The mikan apps (Mikan and Kabosu) check the servers of their subscription themselves and tell the panel which of them do not open and which network the device is on: the operator and the region, no addresses. How it works: [Device reports](/mikan/en/nodes/device-reports/).
+
+The panel counts these reports together with the devices' activity: a protocol is declared blocked when either of the two shows it. A node that answers the panel but does not report its activity (one older than 0.3) is judged by the reports alone. A node the panel does not reach is not changed by the reports: the change waits until it answers, or the node would not get it.
+
+A device is considered cut off from a connection if, in one of its reports:
+
+- the check of this connection failed;
+- two other connections of the same node opened;
+- one of them uses the same network type (TCP or UDP).
+
+A DNS failure does not count as a block. One subscription counts as one cut-off device of a connection per ten minutes, however many of its devices report it.
+
+A network here means an operator in its region. If the app did not name the operator, the device counts in the totals but is not a network of its own. One subscription counts on one network at a time: after a counted report from one network, its reports from another network do not count for 45 minutes. So each of the networks counted below is a different subscription.
+
+The reports need more than the activity: cut-off devices must come from at least **three** networks, and make up at least a quarter of those that get through: the devices whose check passed, and the devices the node sees using this connection. When the node's own traffic shows the connection working for many, a few reports do not outweigh it. The panel takes the reports of the last 30 minutes and skips the ones sent before the connection's last change. The state must hold for the same 30 minutes before the panel changes anything.
+
+If most of the cut-off devices saw the TLS handshake fail or break off, the panel first replaces the REALITY camouflage site. If there is no fitting site near the server, the panel goes on with the usual steps below.
+
+The switch: **Settings → System → Automatic fixes**, "Use the mikan apps' reports". It is on by default. When it is off, the panel does not accept reports and automatic fixes ignore them. Stored reports are deleted after 7 days.
+
+**Nodes → ⋯ → Device reports**, section "Automatic changes", shows what each port move or site change was based on: the devices' activity, the apps' reports, or both.
+
 ## What the panel does
 
-1. If the REALITY camouflage site fails the check, it changes the site.
-2. Otherwise it moves the port.
-3. If the new port didn't help within an hour, it changes the site too.
+1. If the mikan apps report that a REALITY connection's TLS handshake fails, it changes the camouflage site.
+2. If the REALITY camouflage site fails the check, it changes the site.
+3. Otherwise it moves the port.
+4. If the new port didn't help within an hour, it changes the site too.
 
 The same change is repeated at most once every 6 hours, and no more than three automatic changes per connection within 48 hours. If that wasn't enough either, the panel reports that the protocol itself is probably blocked: try another one.
 

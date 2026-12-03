@@ -221,6 +221,22 @@ type DeviceBan struct {
 	Until    sql.NullInt64
 }
 
+type DeviceReport struct {
+	Bucket       int64
+	InboundID    int64
+	NodeID       int64
+	Operator     string
+	OperatorName string
+	Country      string
+	Region       string
+	Outcome      string
+	Devices      int32
+	Blocked      int32
+	MsSum        int64
+	MsCount      int32
+	LastAt       int64
+}
+
 type DeviceUnbind struct {
 	ID     int64
 	UserID int64
@@ -286,6 +302,7 @@ type InboundEvent struct {
 	NewValue  string
 	Reason    string
 	CreatedAt int64
+	Evidence  string
 }
 
 type InboundHost struct {

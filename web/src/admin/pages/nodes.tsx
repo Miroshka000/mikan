@@ -16,6 +16,7 @@ import { CascadeDrawer } from "./node-cascade";
 import { NodeCheckDrawer, type FixActions } from "./node-check";
 import { SpeedDrawer } from "./node-speed";
 import { NodeClientsDrawer } from "./node-clients";
+import { NodeReportsDrawer } from "./node-reports";
 import { NodeTrafficDrawer } from "./node-traffic";
 import { WarpDrawer } from "./node-warp";
 import { BalanceGroups } from "./nodes-balance";
@@ -44,6 +45,7 @@ export function NodesPage() {
   const [speedOf, setSpeedOf] = useState<Node | null>(null);
   const [trafficOf, setTrafficOf] = useState<Node | null>(null);
   const [clientsOf, setClientsOf] = useState<Node | null>(null);
+  const [reportsOf, setReportsOf] = useState<Node | null>(null);
   const [cascadeOf, setCascadeOf] = useState<Node | null>(null);
   const [certOf, setCertOf] = useState<Node | null>(null);
   const [checkOf, setCheckOf] = useState<Node | null>(null);
@@ -191,7 +193,7 @@ export function NodesPage() {
                 </div>
               ) : null}
               {(filter ? list.filter((n) => hasTag(n.tags, filter)) : list).map((n, idx) => (
-                <NodeCard key={n.id} n={n} idx={idx} updating={update.isPending && update.variables === n.id} busy={update.isPending} onUpdate={() => setUpdateOf(n)} onEdit={() => setEditing(n)} onWarp={() => setWarpOf(n)} onSpeed={() => setSpeedOf(n)} onTraffic={() => setTrafficOf(n)} onClients={() => setClientsOf(n)} onCascade={() => setCascadeOf(n)} onCert={() => setCertOf(n)} onCheck={() => setCheckOf(n)} onRekey={() => setRekeying(n)} onRemove={() => setRemoving(n)} />
+                <NodeCard key={n.id} n={n} idx={idx} updating={update.isPending && update.variables === n.id} busy={update.isPending} onUpdate={() => setUpdateOf(n)} onEdit={() => setEditing(n)} onWarp={() => setWarpOf(n)} onSpeed={() => setSpeedOf(n)} onTraffic={() => setTrafficOf(n)} onClients={() => setClientsOf(n)} onReports={() => setReportsOf(n)} onCascade={() => setCascadeOf(n)} onCert={() => setCertOf(n)} onCheck={() => setCheckOf(n)} onRekey={() => setRekeying(n)} onRemove={() => setRemoving(n)} />
               ))}
             </div>
           )
@@ -223,6 +225,7 @@ export function NodesPage() {
       <SpeedDrawer node={speedOf ? { id: speedOf.id, name: nodeLabel(speedOf) } : null} onClose={() => setSpeedOf(null)} />
       <NodeTrafficDrawer node={trafficOf ? { id: trafficOf.id, name: nodeLabel(trafficOf) } : null} onClose={() => setTrafficOf(null)} />
       <NodeClientsDrawer node={clientsOf ? { id: clientsOf.id, name: nodeLabel(clientsOf) } : null} onClose={() => setClientsOf(null)} />
+      <NodeReportsDrawer node={reportsOf ? { id: reportsOf.id, name: nodeLabel(reportsOf) } : null} onClose={() => setReportsOf(null)} />
       <CascadeDrawer node={cascadeOf ? { id: cascadeOf.id, name: nodeLabel(cascadeOf) } : null} onClose={() => setCascadeOf(null)} />
       <CertDrawer
         open={!!certOf}

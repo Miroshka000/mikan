@@ -28,6 +28,7 @@ import (
 	"mikan/internal/panel/autotune"
 	"mikan/internal/panel/billing"
 	"mikan/internal/panel/botpanel"
+	"mikan/internal/panel/devreport"
 	"mikan/internal/panel/dnscheck"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/events"
@@ -483,6 +484,9 @@ func NewPanel(st *store.Store, o Options) (*Panel, error) {
 	subHandler.SetPages(pages)
 	subHandler.SetReportNotice(p.tellAdminOfReport)
 	p.subs = subHandler
+	// What the mikan apps report of their servers: the nodes' view and the automatic moves
+	// read it from the database (device_reports).
+	subHandler.SetReports(devreport.New(st, o.Now))
 
 	adminMux := http.NewServeMux()
 	adminMux.Handle("/api/", apiHandler)

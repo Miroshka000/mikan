@@ -86,6 +86,7 @@ func Proxies(p Profile) []model.Proxy {
 		}
 		used[name] = true
 		c.Node, c.Pool, c.NoAuto, c.Host = s.n.ID, s.in.Pool, s.in.NoAuto, s.h.id
+		c.Inbound = s.in.ID
 		out = append(out, c)
 	}
 	return out

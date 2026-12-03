@@ -108,6 +108,8 @@ type Handler struct {
 	profiles *serve.Handler
 	// ownApps is what the endpoints of mikan's own apps keep (app.go).
 	ownApps *appSide
+	// reports takes the mikan apps' reports of their servers (app_reach.go); zero: none.
+	reports appReports
 }
 
 // Telegram is the bot's part in subscriptions: the page's "Open in Telegram" link and the
@@ -199,7 +201,8 @@ var devicePath = regexp.MustCompile(`^devices/([0-9]{1,18})/(unbind|name)$`)
 // prefix, the admin's images
 // ("/brand/<name>") and instructions ("/<token>/docs/<id>": for subscribers only, not for
 // whoever counts ids). It only routes: the Mini App is miniApp, the endpoints of mikan's own
-// apps ("/<token>/app/<name>") are serveApp, a subscription is serve.Handler.Serve.
+// apps ("/<token>/app/<name>", the reports of their servers among them) are serveApp, a
+// subscription is serve.Handler.Serve.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
 	token, rest, _ := strings.Cut(p, "/")

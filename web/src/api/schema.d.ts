@@ -1582,6 +1582,26 @@ export interface paths {
         patch: operations["update-node"];
         trace?: never;
     };
+    "/api/v1/nodes/{id}/auto-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Автоматические смены на ноде
+         * @description Последние автоматические смены порта и сайта маскировки у подключений ноды и почему они сделаны.
+         */
+        get: operations["node-auto-events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/nodes/{id}/balance": {
         parameters: {
             query?: never;
@@ -1698,6 +1718,26 @@ export interface paths {
          * @description Кто ходил через ноду: последний раз, трафик на ней и кто в сети сейчас. Учёт идёт с версии, где он появился.
          */
         get: operations["node-clients"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/nodes/{id}/device-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Отчёты устройств о подключениях ноды
+         * @description Что сообщают приложения mikan (Mikan, Kabosu) о подключениях ноды: по операторам и регионам, работает ли подключение и как не работает. Одно устройство учитывается не чаще раза в 10 минут. Панель хранит только оператора и регион из отчёта, без адресов и устройств.
+         */
+        get: operations["node-device-reports"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4472,6 +4512,27 @@ export interface components {
             old: string;
             /** @enum {string} */
             reason: "blocked" | "target_down" | "still_blocked" | "busy" | "default_site";
+            /** @description Что увидел детектор блокировок. Нет у смен не из-за блокировки и у сделанных до версии, где это появилось */
+            why?: components["schemas"]["AutoWhy"];
+        };
+        AutoReports: {
+            /**
+             * Format: int64
+             * @description Отчёты, где не работало только оно: два других подключения ноды в том же отчёте работали
+             */
+            blocked: number;
+            /** @description По отчётам подключение отрезано: такие отчёты из трёх сетей или больше, и их не меньше четверти от работающих: отчётов, где оно работало, и устройств, которые нода видит на нём */
+            cut_off: boolean;
+            /**
+             * Format: int64
+             * @description В скольких сетях (оператор и регион) были такие отчёты
+             */
+            networks: number;
+            /**
+             * Format: int64
+             * @description Отчёты, где подключение работало
+             */
+            ok: number;
         };
         AutoView: {
             /**
@@ -4488,6 +4549,8 @@ export interface components {
              * @description Сколько из проверяющих все подключения устройств до него дошли
              */
             reached: number;
+            /** @description Что сообщили о нём приложения mikan за последние полчаса после его последней смены. Нет, если таких отчётов не было */
+            reports?: components["schemas"]["AutoReports"];
             /** Format: date-time */
             since?: string;
             /**
@@ -4497,6 +4560,63 @@ export interface components {
             stuck?: "off" | "waiting" | "no_port" | "no_target" | "exhausted";
             target_error?: string;
             target_ok?: boolean;
+        };
+        AutoWhy: {
+            /** @description По активности устройств: до каких подключений ноды они доходят */
+            activity?: components["schemas"]["AutoWhyActivity"];
+            /** @description По отчётам приложений mikan */
+            reports?: components["schemas"]["AutoWhyReports"];
+        };
+        AutoWhyActivity: {
+            /**
+             * Format: int64
+             * @description Устройства, которые доходили до других подключений ноды и не доходили до этого
+             */
+            blocked: number;
+            /**
+             * Format: int64
+             * @description В скольких сетях (/24 или /64) были отрезанные устройства
+             */
+            networks: number;
+            /**
+             * Format: int64
+             * @description Устройства, которые до него доходили
+             */
+            reached: number;
+        };
+        AutoWhyNetwork: {
+            /** Format: int64 */
+            blocked: number;
+            country?: string;
+            /** @description Имя оператора от приложения */
+            name?: string;
+            /** @description Ключ оператора, как в отчётах устройств */
+            operator: string;
+            region?: string;
+        };
+        AutoWhyReports: {
+            /**
+             * Format: int64
+             * @description Отчёты, где не работало только оно
+             */
+            blocked: number;
+            /**
+             * Format: int64
+             * @description Из blocked: рукопожатие TLS не прошло или его оборвали (так блокируют по имени сайта)
+             */
+            handshake: number;
+            /**
+             * Format: int64
+             * @description В скольких сетях (оператор и регион) были такие отчёты
+             */
+            networks: number;
+            /**
+             * Format: int64
+             * @description Отчёты, где подключение работало
+             */
+            ok: number;
+            /** @description Сети с больше всего blocked, до 5 */
+            top: components["schemas"]["AutoWhyNetwork"][];
         };
         BackupView: {
             /** @description Чат администратора подключён к боту (вкладка «Инфраструктура») */
@@ -6302,6 +6422,23 @@ export interface components {
             user_id: number;
             user_name: string;
         };
+        InboundReports: {
+            /** @description Все сети вместе */
+            counts: components["schemas"]["ReportCounts"];
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description Сколько сетей не вошло в networks: у них меньше всего отчётов. Их отчёты учтены в counts
+             */
+            more?: number;
+            /** @description Имя подключения в панели */
+            name: string;
+            /** @description По сетям: больше всего blocked сверху, затем failed, затем ok. Не больше 50 */
+            networks: components["schemas"]["NetworkReports"][];
+            /** @description Имя, которое видит клиент */
+            sub_name: string;
+        };
         InboundView: {
             /** @description Приложения, которым подключение попадает в подписку: mihomo, xray, singbox, stash, other */
             apps: string[];
@@ -6733,6 +6870,17 @@ export interface components {
              */
             type?: "url-test" | "fallback" | "load-balance";
         };
+        NetworkReports: {
+            /** @description Страна, ISO 3166-1 alpha-2 */
+            country?: string;
+            counts: components["schemas"]["ReportCounts"];
+            /** @description Имя оператора, как его назвало приложение в последнем отчёте */
+            name?: string;
+            /** @description Ключ оператора: MCC-MNC (250-01), номер AS (AS8359) или имя оператора строчными буквами. Пусто, если приложение не назвало оператора: тогда нет и страны с регионом */
+            operator: string;
+            /** @description Регион, ISO 3166-2 (RU-MOW) */
+            region?: string;
+        };
         NextTariffInputBody: {
             /** Format: int64 */
             tariff_id: number;
@@ -6755,6 +6903,30 @@ export interface components {
              * @description Срок на нём; null — первый срок тарифа
              */
             term_days: number | null;
+        };
+        NodeAutoEvent: {
+            /** Format: date-time */
+            at: string;
+            /** Format: int64 */
+            id: number;
+            /** @description Имя подключения, которое видит клиент */
+            inbound: string;
+            /** Format: int64 */
+            inbound_id: number;
+            /** @enum {string} */
+            kind: "port" | "sni";
+            /** @description У смены порта: tcp или udp */
+            network?: string;
+            new: string;
+            old: string;
+            /** @enum {string} */
+            reason: "blocked" | "target_down" | "still_blocked" | "busy" | "default_site";
+            /** @description Что увидел детектор блокировок. Нет у смен не из-за блокировки и у сделанных до версии, где это появилось */
+            why?: components["schemas"]["AutoWhy"];
+        };
+        NodeAutoEventsOutputBody: {
+            /** @description Последние 100, новые сверху */
+            items: components["schemas"]["NodeAutoEvent"][];
         };
         NodeBilling: {
             /** @description Дата оплаты, YYYY-MM-DD (UTC); пусто — не задана. С pay_months — любая оплата из череды, следующую считает панель */
@@ -6851,6 +7023,17 @@ export interface components {
              * @description Сколько всего пользователей под запрос
              */
             total: number;
+        };
+        NodeDeviceReports: {
+            /** @description Подключения ноды, о которых есть отчёты, в порядке подключений ноды */
+            inbounds: components["schemas"]["InboundReports"][];
+            /** @description Отчёты приложений принимаются (настройка device_reports). Выключено: новых нет, пришедшие раньше хранятся 7 дней */
+            on: boolean;
+            /**
+             * Format: date-time
+             * @description Начало периода: учтены десятиминутки, начавшиеся не раньше него
+             */
+            since: string;
         };
         NodeHello: {
             /** Format: date-time */
@@ -7683,6 +7866,7 @@ export interface components {
             /** @enum {string} */
             default_lang?: "auto" | "ru" | "en";
             device_binding?: boolean;
+            device_reports?: boolean;
             device_require_hwid?: boolean;
             device_unbind?: components["schemas"]["UnbindRules"];
             domain?: string;
@@ -8491,6 +8675,63 @@ export interface components {
             /** @description Имена, которые уже есть в mikan: эти пользователи не перенесены */
             skipped: components["schemas"]["List"];
         };
+        ReportCounts: {
+            /**
+             * Format: int64
+             * @description Средняя задержка там, где подключение работало, мс. Нет, если приложения её не сообщили
+             */
+            avg_ms?: number;
+            /**
+             * Format: int64
+             * @description Из failed: в том же отчёте работали два других подключения ноды, одно из них по тому же транспорту (TCP или UDP). Не работало только это. Одна подписка учитывается здесь не чаще раза в 10 минут, сколько бы у неё ни было устройств
+             */
+            blocked: number;
+            /**
+             * Format: int64
+             * @description Имя сервера не разрешилось
+             */
+            dns: number;
+            /**
+             * Format: int64
+             * @description Отчёты, где подключение не работало: timeout, reset, refused, tls, dns и other вместе
+             */
+            failed: number;
+            /**
+             * Format: date-time
+             * @description Последний учтённый отчёт
+             */
+            last_at?: string;
+            /**
+             * Format: int64
+             * @description Отчёты, где подключение работало
+             */
+            ok: number;
+            /**
+             * Format: int64
+             * @description Другая ошибка
+             */
+            other: number;
+            /**
+             * Format: int64
+             * @description Порт отказал в соединении
+             */
+            refused: number;
+            /**
+             * Format: int64
+             * @description Соединение оборвали
+             */
+            reset: number;
+            /**
+             * Format: int64
+             * @description Нет ответа вовремя
+             */
+            timeout: number;
+            /**
+             * Format: int64
+             * @description Не прошло рукопожатие TLS (REALITY)
+             */
+            tls: number;
+        };
         ResetConnectionsInputBody: {
             /**
              * Format: int64
@@ -8756,6 +8997,8 @@ export interface components {
             default_lang: "auto" | "ru" | "en";
             /** @description Привязывать подписку к устройствам: у каждого устройства свои ключи */
             device_binding: boolean;
+            /** @description Принимать отчёты приложений mikan (Mikan, Kabosu): какие серверы у них не работают и в какой сети. Их видно по нодам, автоподбор учитывает их рядом с активностью устройств. Выключено: приложения получают 404, автоподбор отчёты не учитывает */
+            device_reports: boolean;
             /** @description Не выдавать подписку приложениям без ID устройства (иначе они вместе занимают одно место) */
             device_require_hwid: boolean;
             /** @description Сколько устройств подписчик может отвязать сам и через сколько отвязанное может вернуться */
@@ -14383,6 +14626,37 @@ export interface operations {
             };
         };
     };
+    "node-auto-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeAutoEventsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "set-node-balance": {
         parameters: {
             query?: never;
@@ -14664,6 +14938,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NodeClientsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "node-device-reports": {
+        parameters: {
+            query?: {
+                /** @description За какой период */
+                range?: "1h" | "24h" | "7d";
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeDeviceReports"];
                 };
             };
             /** @description Error */

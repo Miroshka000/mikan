@@ -13,6 +13,7 @@ Mikan (Android) and Kabosu (desktop) are mikan's own apps on the Citrus core. Ea
 - the client's term, traffic, plan, devices and balance, and a renewal button that leads to where the panel sells;
 - unbinding a device from the app;
 - problem reports: the client's words and the app's logs in the client's card;
+- reports of the servers that do not open for the client, with the operator and the region: they show blocks, and autotune moves a port or replaces a site by them, see [Device reports](/mikan/en/nodes/device-reports/);
 - a change of a port, a REALITY site or an address reaches the app within seconds, not at the next subscription update.
 
 An app that sends no `X-Mikan-App` gets the subscription as before.
@@ -110,6 +111,7 @@ The API lives under the subscription link: `<link>/app/<name>`, where `<link>` i
 | `GET <link>/app/changes` | whether the profile's servers changed since the version the app holds |
 | `POST <link>/app/devices/<id>/unbind` | unbind a device of the subscription |
 | `POST <link>/app/report` | a problem report: the words and the logs |
+| `POST <link>/app/reach` | which servers of the profile opened, see [Device reports](/mikan/en/nodes/device-reports/#for-app-developers) |
 
 - The ordinary `404` with a short plain text, as for any unknown address: another method (`HEAD` too) or name, no `X-Mikan-App` or an invalid one, a token that is not among the subscriptions, a request a browser marks as coming from another site. A panel or a mikan-sub without this API (before 0.5.2.1) gives the same `404`.
 - Every answer has `Cache-Control: no-store`, and its body is JSON, except `204` and `404`.
@@ -224,4 +226,4 @@ The panel takes the secrets out of the words and the logs (see [Problem reports]
 
 ### Through mikan-sub
 
-mikan-sub from 0.5.2.1 on passes these four addresses and the `X-Mikan-App` header to the panel. An older one answers `404` on `/app/` and drops `X-Mikan-App` from the subscription fetch, so the subscription is served by `User-Agent` alone. A `changes` request through mikan-sub does not wait: the answer comes at once with `next: 30`. After a device is unbound, mikan-sub forgets the subscription's saved profiles.
+mikan-sub from 0.5.2.1 on passes these five addresses and the `X-Mikan-App` header to the panel. An older one answers `404` on `/app/` and drops `X-Mikan-App` from the subscription fetch, so the subscription is served by `User-Agent` alone. A `changes` request through mikan-sub does not wait: the answer comes at once with `next: 30`. After a device is unbound, mikan-sub forgets the subscription's saved profiles.

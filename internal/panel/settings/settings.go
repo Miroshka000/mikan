@@ -60,6 +60,10 @@ const (
 	// KeyWideScan lets the search for REALITY sites go past the node's /24 to the rest of
 	// its /16 (scan.Options.Wide): more candidates, and many more connections.
 	KeyWideScan = "wide_sni_scan"
+	// KeyDeviceReports takes what the mikan apps report of their servers (devreport): the
+	// admin sees it by node, and the automatic moves follow it beside the devices' activity.
+	// On unless switched off; off, the apps' reports are refused as an unknown path.
+	KeyDeviceReports = "device_reports"
 	// KeySupportAccess lets the admin open support access (internal/panel/support); off, no
 	// grant can be made and the live one ends.
 	KeySupportAccess = "support_access"
@@ -190,6 +194,7 @@ var (
 	AutoSNI         = Switch{KeyAutoSNI, true}
 	AnyPort         = Switch{KeyAnyPort, false}
 	WideScan        = Switch{KeyWideScan, false}
+	DeviceReports   = Switch{KeyDeviceReports, true}
 	DeviceBinding   = Switch{KeyDeviceBinding, true}
 	RequireHWID     = Switch{KeyRequireHWID, false}
 	AutoUpdate      = Switch{KeyAutoUpdate, false}

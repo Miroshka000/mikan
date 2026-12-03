@@ -75,6 +75,8 @@ export const qk = {
   nodeTraffic: (node: number, range: string) => ["node-traffic", node, range] as const,
   nodeShares: (range: string) => ["node-shares", range] as const,
   nodeClients: (node: number, q: string) => ["node-clients", node, q] as const,
+  nodeReports: (node: number, range: string) => ["node-reports", node, range] as const,
+  nodeAutoEvents: (node: number) => ["node-auto-events", node] as const,
 };
 
 export const meQuery = {
@@ -512,6 +514,30 @@ export function useNodeTraffic(id: number | undefined, range: "24h" | "7d" | "30
     // Another range of the same node keeps its chart while loading; another node never
     // shows the previous one's.
     placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === (id ?? 0) ? prev : undefined),
+    refetchInterval: 60_000,
+  });
+}
+
+/** What the mikan apps reported of a node's inbounds in the last hour, day or week, by network. */
+export function useNodeReports(id: number | undefined, range: "1h" | "24h" | "7d") {
+  return useQuery({
+    queryKey: qk.nodeReports(id ?? 0, range),
+    queryFn: ({ signal }) => unwrap(api.GET("/api/v1/nodes/{id}/device-reports", { params: { path: { id: id! }, query: { range } }, signal })),
+    enabled: !!id,
+    // Another range of the same node keeps its list while loading; another node never shows
+    // the previous one's.
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === (id ?? 0) ? prev : undefined),
+    // A week sums a week of ten-minute rows, and a minute adds little to it.
+    refetchInterval: range === "7d" ? 300_000 : 60_000,
+  });
+}
+
+/** A node's latest automatic changes, newest first, with why the detector made each one. */
+export function useNodeAutoEvents(id: number | undefined) {
+  return useQuery({
+    queryKey: qk.nodeAutoEvents(id ?? 0),
+    queryFn: ({ signal }) => unwrap(api.GET("/api/v1/nodes/{id}/auto-events", { params: { path: { id: id! } }, signal })),
+    enabled: !!id,
     refetchInterval: 60_000,
   });
 }

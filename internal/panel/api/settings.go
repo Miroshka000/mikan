@@ -80,6 +80,7 @@ type SettingsView struct {
 	// AddressCheck is the panel's last look at its address; absent where it does not look.
 	AddressCheck  *selfaddr.AddressStatus `json:"address_check,omitempty" doc:"Последняя проверка адреса сервера: ведёт ли он на эту панель"`
 	AutoSNI       bool                    `json:"auto_sni" doc:"Менять сайт маскировки REALITY, если он перестал подходить"`
+	DeviceReports bool                    `json:"device_reports" doc:"Принимать отчёты приложений mikan (Mikan, Kabosu): какие серверы у них не работают и в какой сети. Их видно по нодам, автоподбор учитывает их рядом с активностью устройств. Выключено: приложения получают 404, автоподбор отчёты не учитывает"`
 	WideScan      bool                    `json:"wide_sni_scan" doc:"Искать сайты маскировки REALITY не только в /24 ноды, но и в соседних /24 её /16, до 20 найденных сайтов или 2 минут. Много подключений: хостер может принять это за сканирование сети"`
 	AnyPort       bool                    `json:"any_port" doc:"Когда запасные порты (2053, 2083…) заняты, панель сама берёт любой свободный из 20000-32767: для нового подключения без порта и при автопереносе. Эти порты установщик в файрволе не открывает"`
 	SupportAccess bool                    `json:"support_access" doc:"Разрешить доступ для поддержки (Настройки → Безопасность). Выключено: новый доступ не выдать, действующий закрывается. MIKAN_SUPPORT_ACCESS=off в .env сервера выключает его независимо от этой настройки"`
@@ -153,6 +154,7 @@ type patchSettingsBody = struct {
 	AutoAddress     *bool                `json:"auto_public_host,omitempty"`
 	AutoNodeAddress *bool                `json:"auto_node_address,omitempty"`
 	AutoSNI         *bool                `json:"auto_sni,omitempty"`
+	DeviceReports   *bool                `json:"device_reports,omitempty"`
 	AnyPort         *bool                `json:"any_port,omitempty"`
 	SupportAccess   *bool                `json:"support_access,omitempty"`
 	WideScan        *bool                `json:"wide_sni_scan,omitempty"`
@@ -300,6 +302,9 @@ func (h *handlers) readSettings(ctx context.Context) (SettingsView, error) {
 		return v, err
 	}
 	if v.AutoSNI, err = h.d.Settings.On(ctx, settings.AutoSNI); err != nil {
+		return v, err
+	}
+	if v.DeviceReports, err = h.d.Settings.On(ctx, settings.DeviceReports); err != nil {
 		return v, err
 	}
 	if v.AnyPort, err = h.d.Settings.On(ctx, settings.AnyPort); err != nil {

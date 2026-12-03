@@ -10,6 +10,7 @@ import { Button, EmptyState, PageHeader, Pill, Segmented, Skeleton } from "../..
 import { Switch } from "../../components/switch";
 import { hasTag, TagChips, TagFilter } from "../../components/tags";
 import { t, tMaybe } from "../../i18n";
+import { whyLines } from "../../lib/device-reports";
 import { ago, maskedAs } from "../../lib/format";
 import { hopMemoryMB, hopPorts, MAX_HOP_PORTS } from "../../lib/hop";
 import { nodeLabel } from "../../lib/node-label";
@@ -265,11 +266,16 @@ function SNIClashInfo({ i }: { i: Inbound }) {
 /** What the automatic fixes see and last did for a connection. */
 function AutoInfo({ i }: { i: Inbound }) {
   const a = i.auto;
+  // Cut off on the apps' word: the devices' activity may show nobody cut off at all.
+  const byReports = a.reports?.cut_off ? a.reports : undefined;
   return (
     <>
       {i.enabled && a.cut_off ? (
         <div className="mt-3 flex flex-col items-start gap-1.5" role="status">
-          <Pill tone="warn">{a.reached ? t("inbounds.cutOffOf", { n: a.blocked, total: a.blocked + a.reached }) : t("inbounds.cutOff", { n: a.blocked })}</Pill>
+          {a.blocked > 0 || !byReports ? (
+            <Pill tone="warn">{a.reached ? t("inbounds.cutOffOf", { n: a.blocked, total: a.blocked + a.reached }) : t("inbounds.cutOff", { n: a.blocked })}</Pill>
+          ) : null}
+          {byReports ? <Pill tone="warn">{t("inbounds.reportsCutOff", { n: byReports.blocked, networks: byReports.networks })}</Pill> : null}
           {a.stuck ? <span className="text-xs text-[var(--ink-500)]">{t(`inbounds.stuck.${a.stuck}`)}</span> : null}
         </div>
       ) : null}
@@ -279,9 +285,16 @@ function AutoInfo({ i }: { i: Inbound }) {
         </p>
       ) : null}
       {a.last ? (
-        <p className="mt-3 text-xs text-[var(--ink-500)]">
-          {t(a.last.kind === "port" ? "inbounds.lastPort" : "inbounds.lastSni", { old: a.last.old, new: a.last.new, ago: ago(a.last.at) })} · {t(`inbounds.reason.${a.last.reason}`)}
-        </p>
+        <div className="mt-3 text-xs text-[var(--ink-500)]">
+          <p>
+            {t(a.last.kind === "port" ? "inbounds.lastPort" : "inbounds.lastSni", { old: a.last.old, new: a.last.new, ago: ago(a.last.at) })} · {t(`inbounds.reason.${a.last.reason}`)}
+          </p>
+          {whyLines(a.last.why).map((line) => (
+            <p key={line} className="mt-1">
+              {line}
+            </p>
+          ))}
+        </div>
       ) : null}
     </>
   );

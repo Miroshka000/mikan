@@ -11,7 +11,10 @@ type Proxy struct {
 	// with two proxies of one name.
 	Name string
 	Node int64 // the node the inbound is on
-	Pool int64 // the inbound's server group; 0: none, the main servers
+	// Inbound is the id of the inbound the proxy reaches (model.Inbound.ID): the panel maps
+	// what an app reports of a server back by it. 0 for a proxy of an own Clash template.
+	Inbound int64
+	Pool    int64 // the inbound's server group; 0: none, the main servers
 	// Host is the id of the inbound's host the proxy reaches it at (model.Host.ID); 0: the
 	// template's own, of an inbound without hosts.
 	Host int64

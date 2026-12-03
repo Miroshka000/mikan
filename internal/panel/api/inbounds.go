@@ -11,6 +11,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"mikan/internal/nodeapi"
+	"mikan/internal/panel/autotune"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/presets"
 	"mikan/internal/panel/store"
@@ -100,6 +101,17 @@ type AutoView struct {
 	TargetOK    *bool      `json:"target_ok,omitempty"`
 	TargetError string     `json:"target_error,omitempty"`
 	Last        *AutoEvent `json:"last,omitempty" doc:"Последняя автоматическая смена"`
+	// Reports is what the mikan apps reported of it in the detector's window; absent with
+	// none that count (autotune.ReportVerdict).
+	Reports *AutoReports `json:"reports,omitempty" doc:"Что сообщили о нём приложения mikan за последние полчаса после его последней смены. Нет, если таких отчётов не было"`
+}
+
+// AutoReports is the apps' verdict on an inbound (autotune.ReportVerdict).
+type AutoReports struct {
+	OK       int  `json:"ok" doc:"Отчёты, где подключение работало"`
+	Blocked  int  `json:"blocked" doc:"Отчёты, где не работало только оно: два других подключения ноды в том же отчёте работали"`
+	Networks int  `json:"networks" doc:"В скольких сетях (оператор и регион) были такие отчёты"`
+	CutOff   bool `json:"cut_off" doc:"По отчётам подключение отрезано: такие отчёты из трёх сетей или больше, и их не меньше четверти от работающих: отчётов, где оно работало, и устройств, которые нода видит на нём"`
 }
 
 type AutoEvent struct {
@@ -108,6 +120,7 @@ type AutoEvent struct {
 	New    string    `json:"new"`
 	Reason string    `json:"reason" enum:"blocked,target_down,still_blocked,busy,default_site"`
 	At     time.Time `json:"at"`
+	Why    *AutoWhy  `json:"why,omitempty" doc:"Что увидел детектор блокировок. Нет у смен не из-за блокировки и у сделанных до версии, где это появилось"`
 }
 
 type inboundsOutput struct{ Body []InboundView }
@@ -442,7 +455,7 @@ func (h *handlers) viewInbound(ctx context.Context, in db.Inbound, last map[int6
 		v.Outbound, v.ExitNodeID = "node", &id
 	}
 	if e, ok := last[in.ID]; ok {
-		v.Auto.Last = &AutoEvent{Kind: e.Kind, Old: e.OldValue, New: e.NewValue, Reason: e.Reason, At: store.Time(e.CreatedAt)}
+		v.Auto.Last = &AutoEvent{Kind: e.Kind, Old: e.OldValue, New: e.NewValue, Reason: e.Reason, At: store.Time(e.CreatedAt), Why: autoWhy(autotune.ParseWhy(e.Evidence))}
 	}
 	if h.d.Tuner != nil {
 		if s, ok := h.d.Tuner.Status(in.ID); ok {
@@ -454,6 +467,9 @@ func (h *handlers) viewInbound(ctx context.Context, in db.Inbound, last map[int6
 			if !s.TargetAt.IsZero() {
 				ok := s.TargetOK
 				v.Auto.TargetOK, v.Auto.TargetError = &ok, s.TargetError
+			}
+			if r := s.Reports; r.OK+r.Blocked > 0 {
+				v.Auto.Reports = &AutoReports{OK: r.OK, Blocked: r.Blocked, Networks: r.Networks, CutOff: r.CutOff()}
 			}
 		}
 	}

@@ -338,7 +338,7 @@ func (q *Queries) EndUsersPeriodGrants(ctx context.Context, arg EndUsersPeriodGr
 }
 
 const inboundEventsAfter = `-- name: InboundEventsAfter :many
-SELECT id, inbound_id, node_id, kind, network, old_value, new_value, reason, created_at FROM inbound_events WHERE id > $1 ORDER BY id LIMIT 500
+SELECT id, inbound_id, node_id, kind, network, old_value, new_value, reason, created_at, evidence FROM inbound_events WHERE id > $1 ORDER BY id LIMIT 500
 `
 
 // The automatic changes after a cursor, oldest first, a page at a time.
@@ -361,6 +361,7 @@ func (q *Queries) InboundEventsAfter(ctx context.Context, id int64) ([]InboundEv
 			&i.NewValue,
 			&i.Reason,
 			&i.CreatedAt,
+			&i.Evidence,
 		); err != nil {
 			return nil, err
 		}

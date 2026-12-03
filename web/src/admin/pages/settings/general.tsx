@@ -145,6 +145,7 @@ export function AutoCard({ s }: { s: Schemas["SettingsView"] }) {
   const rows = [
     { key: "auto_port", title: t("settings.autoPort"), sub: t("settings.autoPortSub"), on: s.auto_port },
     { key: "auto_sni", title: t("settings.autoSni"), sub: t("settings.autoSniSub"), on: s.auto_sni },
+    { key: "device_reports", title: t("settings.deviceReports"), sub: t("settings.deviceReportsSub"), on: s.device_reports },
     { key: "auto_public_host", title: t("settings.autoAddress"), sub: t("settings.autoAddressSub"), on: s.auto_public_host },
     { key: "auto_node_address", title: t("settings.autoNodeAddress"), sub: t("settings.autoNodeAddressSub"), on: s.auto_node_address },
   ] as const;

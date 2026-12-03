@@ -1244,6 +1244,10 @@
               "default_site"
             ],
             "type": "string"
+          },
+          "why": {
+            "$ref": "#/components/schemas/AutoWhy",
+            "description": "Что увидел детектор блокировок. Нет у смен не из-за блокировки и у сделанных до версии, где это появилось"
           }
         },
         "required": [
@@ -1252,6 +1256,37 @@
           "new",
           "reason",
           "at"
+        ],
+        "type": "object"
+      },
+      "AutoReports": {
+        "additionalProperties": false,
+        "properties": {
+          "blocked": {
+            "description": "Отчёты, где не работало только оно: два других подключения ноды в том же отчёте работали",
+            "format": "int64",
+            "type": "integer"
+          },
+          "cut_off": {
+            "description": "По отчётам подключение отрезано: такие отчёты из трёх сетей или больше, и их не меньше четверти от работающих: отчётов, где оно работало, и устройств, которые нода видит на нём",
+            "type": "boolean"
+          },
+          "networks": {
+            "description": "В скольких сетях (оператор и регион) были такие отчёты",
+            "format": "int64",
+            "type": "integer"
+          },
+          "ok": {
+            "description": "Отчёты, где подключение работало",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ok",
+          "blocked",
+          "networks",
+          "cut_off"
         ],
         "type": "object"
       },
@@ -1275,6 +1310,10 @@
             "description": "Сколько из проверяющих все подключения устройств до него дошли",
             "format": "int64",
             "type": "integer"
+          },
+          "reports": {
+            "$ref": "#/components/schemas/AutoReports",
+            "description": "Что сообщили о нём приложения mikan за последние полчаса после его последней смены. Нет, если таких отчётов не было"
           },
           "since": {
             "format": "date-time",
@@ -1302,6 +1341,114 @@
           "cut_off",
           "blocked",
           "reached"
+        ],
+        "type": "object"
+      },
+      "AutoWhy": {
+        "additionalProperties": false,
+        "properties": {
+          "activity": {
+            "$ref": "#/components/schemas/AutoWhyActivity",
+            "description": "По активности устройств: до каких подключений ноды они доходят"
+          },
+          "reports": {
+            "$ref": "#/components/schemas/AutoWhyReports",
+            "description": "По отчётам приложений mikan"
+          }
+        },
+        "type": "object"
+      },
+      "AutoWhyActivity": {
+        "additionalProperties": false,
+        "properties": {
+          "blocked": {
+            "description": "Устройства, которые доходили до других подключений ноды и не доходили до этого",
+            "format": "int64",
+            "type": "integer"
+          },
+          "networks": {
+            "description": "В скольких сетях (/24 или /64) были отрезанные устройства",
+            "format": "int64",
+            "type": "integer"
+          },
+          "reached": {
+            "description": "Устройства, которые до него доходили",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "blocked",
+          "reached",
+          "networks"
+        ],
+        "type": "object"
+      },
+      "AutoWhyNetwork": {
+        "additionalProperties": false,
+        "properties": {
+          "blocked": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "country": {
+            "type": "string"
+          },
+          "name": {
+            "description": "Имя оператора от приложения",
+            "type": "string"
+          },
+          "operator": {
+            "description": "Ключ оператора, как в отчётах устройств",
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "operator",
+          "blocked"
+        ],
+        "type": "object"
+      },
+      "AutoWhyReports": {
+        "additionalProperties": false,
+        "properties": {
+          "blocked": {
+            "description": "Отчёты, где не работало только оно",
+            "format": "int64",
+            "type": "integer"
+          },
+          "handshake": {
+            "description": "Из blocked: рукопожатие TLS не прошло или его оборвали (так блокируют по имени сайта)",
+            "format": "int64",
+            "type": "integer"
+          },
+          "networks": {
+            "description": "В скольких сетях (оператор и регион) были такие отчёты",
+            "format": "int64",
+            "type": "integer"
+          },
+          "ok": {
+            "description": "Отчёты, где подключение работало",
+            "format": "int64",
+            "type": "integer"
+          },
+          "top": {
+            "description": "Сети с больше всего blocked, до 5",
+            "items": {
+              "$ref": "#/components/schemas/AutoWhyNetwork"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "ok",
+          "blocked",
+          "networks",
+          "handshake",
+          "top"
         ],
         "type": "object"
       },
@@ -6073,6 +6220,47 @@
         ],
         "type": "object"
       },
+      "InboundReports": {
+        "additionalProperties": false,
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/ReportCounts",
+            "description": "Все сети вместе"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "more": {
+            "description": "Сколько сетей не вошло в networks: у них меньше всего отчётов. Их отчёты учтены в counts",
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "description": "Имя подключения в панели",
+            "type": "string"
+          },
+          "networks": {
+            "description": "По сетям: больше всего blocked сверху, затем failed, затем ok. Не больше 50",
+            "items": {
+              "$ref": "#/components/schemas/NetworkReports"
+            },
+            "type": "array"
+          },
+          "sub_name": {
+            "description": "Имя, которое видит клиент",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "sub_name",
+          "counts",
+          "networks"
+        ],
+        "type": "object"
+      },
       "InboundView": {
         "additionalProperties": false,
         "properties": {
@@ -7232,6 +7420,35 @@
         },
         "type": "object"
       },
+      "NetworkReports": {
+        "additionalProperties": false,
+        "properties": {
+          "country": {
+            "description": "Страна, ISO 3166-1 alpha-2",
+            "type": "string"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ReportCounts"
+          },
+          "name": {
+            "description": "Имя оператора, как его назвало приложение в последнем отчёте",
+            "type": "string"
+          },
+          "operator": {
+            "description": "Ключ оператора: MCC-MNC (250-01), номер AS (AS8359) или имя оператора строчными буквами. Пусто, если приложение не назвало оператора: тогда нет и страны с регионом",
+            "type": "string"
+          },
+          "region": {
+            "description": "Регион, ISO 3166-2 (RU-MOW)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operator",
+          "counts"
+        ],
+        "type": "object"
+      },
       "NextTariffInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -7289,6 +7506,85 @@
         "required": [
           "tariff_id",
           "term_days"
+        ],
+        "type": "object"
+      },
+      "NodeAutoEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "inbound": {
+            "description": "Имя подключения, которое видит клиент",
+            "type": "string"
+          },
+          "inbound_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "port",
+              "sni"
+            ],
+            "type": "string"
+          },
+          "network": {
+            "description": "У смены порта: tcp или udp",
+            "type": "string"
+          },
+          "new": {
+            "type": "string"
+          },
+          "old": {
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "blocked",
+              "target_down",
+              "still_blocked",
+              "busy",
+              "default_site"
+            ],
+            "type": "string"
+          },
+          "why": {
+            "$ref": "#/components/schemas/AutoWhy",
+            "description": "Что увидел детектор блокировок. Нет у смен не из-за блокировки и у сделанных до версии, где это появилось"
+          }
+        },
+        "required": [
+          "id",
+          "inbound_id",
+          "inbound",
+          "kind",
+          "old",
+          "new",
+          "reason",
+          "at"
+        ],
+        "type": "object"
+      },
+      "NodeAutoEventsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "Последние 100, новые сверху",
+            "items": {
+              "$ref": "#/components/schemas/NodeAutoEvent"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
         ],
         "type": "object"
       },
@@ -7506,6 +7802,33 @@
           "items",
           "total",
           "online"
+        ],
+        "type": "object"
+      },
+      "NodeDeviceReports": {
+        "additionalProperties": false,
+        "properties": {
+          "inbounds": {
+            "description": "Подключения ноды, о которых есть отчёты, в порядке подключений ноды",
+            "items": {
+              "$ref": "#/components/schemas/InboundReports"
+            },
+            "type": "array"
+          },
+          "on": {
+            "description": "Отчёты приложений принимаются (настройка device_reports). Выключено: новых нет, пришедшие раньше хранятся 7 дней",
+            "type": "boolean"
+          },
+          "since": {
+            "description": "Начало периода: учтены десятиминутки, начавшиеся не раньше него",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "on",
+          "since",
+          "inbounds"
         ],
         "type": "object"
       },
@@ -9755,6 +10078,9 @@
           "device_binding": {
             "type": "boolean"
           },
+          "device_reports": {
+            "type": "boolean"
+          },
           "device_require_hwid": {
             "type": "boolean"
           },
@@ -11973,6 +12299,78 @@
         ],
         "type": "object"
       },
+      "ReportCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "avg_ms": {
+            "description": "Средняя задержка там, где подключение работало, мс. Нет, если приложения её не сообщили",
+            "format": "int64",
+            "type": "integer"
+          },
+          "blocked": {
+            "description": "Из failed: в том же отчёте работали два других подключения ноды, одно из них по тому же транспорту (TCP или UDP). Не работало только это. Одна подписка учитывается здесь не чаще раза в 10 минут, сколько бы у неё ни было устройств",
+            "format": "int64",
+            "type": "integer"
+          },
+          "dns": {
+            "description": "Имя сервера не разрешилось",
+            "format": "int64",
+            "type": "integer"
+          },
+          "failed": {
+            "description": "Отчёты, где подключение не работало: timeout, reset, refused, tls, dns и other вместе",
+            "format": "int64",
+            "type": "integer"
+          },
+          "last_at": {
+            "description": "Последний учтённый отчёт",
+            "format": "date-time",
+            "type": "string"
+          },
+          "ok": {
+            "description": "Отчёты, где подключение работало",
+            "format": "int64",
+            "type": "integer"
+          },
+          "other": {
+            "description": "Другая ошибка",
+            "format": "int64",
+            "type": "integer"
+          },
+          "refused": {
+            "description": "Порт отказал в соединении",
+            "format": "int64",
+            "type": "integer"
+          },
+          "reset": {
+            "description": "Соединение оборвали",
+            "format": "int64",
+            "type": "integer"
+          },
+          "timeout": {
+            "description": "Нет ответа вовремя",
+            "format": "int64",
+            "type": "integer"
+          },
+          "tls": {
+            "description": "Не прошло рукопожатие TLS (REALITY)",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ok",
+          "failed",
+          "blocked",
+          "timeout",
+          "reset",
+          "refused",
+          "tls",
+          "dns",
+          "other"
+        ],
+        "type": "object"
+      },
       "ResetConnectionsInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -12779,6 +13177,10 @@
             "description": "Привязывать подписку к устройствам: у каждого устройства свои ключи",
             "type": "boolean"
           },
+          "device_reports": {
+            "description": "Принимать отчёты приложений mikan (Mikan, Kabosu): какие серверы у них не работают и в какой сети. Их видно по нодам, автоподбор учитывает их рядом с активностью устройств. Выключено: приложения получают 404, автоподбор отчёты не учитывает",
+            "type": "boolean"
+          },
           "device_require_hwid": {
             "description": "Не выдавать подписку приложениям без ID устройства (иначе они вместе занимают одно место)",
             "type": "boolean"
@@ -13005,6 +13407,7 @@
           "auto_public_host",
           "auto_node_address",
           "auto_sni",
+          "device_reports",
           "wide_sni_scan",
           "any_port",
           "support_access",
@@ -22386,6 +22789,50 @@
         "x-session-only": true
       }
     },
+    "/api/v1/nodes/{id}/auto-events": {
+      "get": {
+        "description": "Последние автоматические смены порта и сайта маскировки у подключений ноды и почему они сделаны.",
+        "operationId": "node-auto-events",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeAutoEventsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Автоматические смены на ноде",
+        "tags": [
+          "node"
+        ]
+      }
+    },
     "/api/v1/nodes/{id}/balance": {
       "put": {
         "operationId": "set-node-balance",
@@ -22825,6 +23272,66 @@
           }
         },
         "summary": "Клиенты ноды",
+        "tags": [
+          "node"
+        ]
+      }
+    },
+    "/api/v1/nodes/{id}/device-reports": {
+      "get": {
+        "description": "Что сообщают приложения mikan (Mikan, Kabosu) о подключениях ноды: по операторам и регионам, работает ли подключение и как не работает. Одно устройство учитывается не чаще раза в 10 минут. Панель хранит только оператора и регион из отчёта, без адресов и устройств.",
+        "operationId": "node-device-reports",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "За какой период",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "24h",
+              "description": "За какой период",
+              "enum": [
+                "1h",
+                "24h",
+                "7d"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeDeviceReports"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Отчёты устройств о подключениях ноды",
         "tags": [
           "node"
         ]
