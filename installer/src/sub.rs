@@ -200,7 +200,8 @@ fn inspect_relay_email() -> Result<Option<String>> {
     let (layout, args) = config.split_once('\n').context("read installed relay arguments")?;
     ensure!(layout.trim_end() == format!("{ENTRYPOINT} {ACME_DIR}"), "{CONTAINER} was not created by this installer");
     let args: Vec<String> = serde_json::from_str(args).context("decode installed relay arguments")?;
-    Ok(args.chunks_exact(2).find(|pair| pair[0] == "-email").map(|pair| pair[1].clone()))
+    let (pairs, _) = args.as_chunks::<2>();
+    Ok(pairs.iter().find(|pair| pair[0] == "-email").map(|pair| pair[1].clone()))
 }
 
 fn start_relay(args: &[&str], new_token: Option<&str>) -> Result<()> {
