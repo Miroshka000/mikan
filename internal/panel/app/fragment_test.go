@@ -10,12 +10,14 @@ import (
 
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/settings"
+	"mikan/internal/sub/apps"
 )
 
 // The admin's default way of splitting the TLS hello reaches every address that says
 // nothing of its own: Happ with a known xray gets a mask of the connection (finalmask), one
 // whose xray is unknown the freedom outbound, a Clash app whose core takes them
-// fragment-opts, stock mihomo nothing. Off, nothing is split.
+// fragment-opts (Citrus by its release, Kabosu when it lists fragment in X-Mikan-Features),
+// stock mihomo nothing. Off, nothing is split.
 func TestTLSFragmentSetting(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -49,24 +51,35 @@ func TestTLSFragmentSetting(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &s) != nil || s.TLSFragment != "off" {
 		t.Fatalf("default: %d %s", resp.StatusCode, body)
 	}
-	fetch := func(ua string) string {
+	fetchWith := func(hd map[string]string) string {
 		t.Helper()
-		resp, body := h.do(http.MethodGet, "/"+subPath+"/"+u.SubToken, nil, map[string]string{"User-Agent": ua})
+		resp, body := h.do(http.MethodGet, "/"+subPath+"/"+u.SubToken, nil, hd)
 		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("%s: %d", ua, resp.StatusCode)
+			t.Fatalf("%v: %d", hd, resp.StatusCode)
 		}
 		return string(body)
+	}
+	fetch := func(ua string) string {
+		t.Helper()
+		return fetchWith(map[string]string{"User-Agent": ua})
+	}
+	kabosu := func(features string) map[string]string {
+		return map[string]string{"User-Agent": "kabosu://", apps.OwnHeader: "kabosu/0.3.0", apps.FeaturesHeader: features}
 	}
 	const (
 		masked    = "Happ/4.7.0/Android/1"
 		unknown   = "Happ/4.7.0/iOS/1"
 		clashfest = "mihomo/1.19.34 ClashFest/1.4.2 (xdrive; fragment)"
+		citrus    = "clash.meta/v1.0.0-beta.4 citrus/v1.0.0-beta.4"
 		stock     = "mihomo/1.19.34"
 	)
-	for _, ua := range []string{masked, unknown, clashfest, stock} {
+	for _, ua := range []string{masked, unknown, clashfest, citrus, stock} {
 		if p := fetch(ua); strings.Contains(p, "tlshello") {
 			t.Fatalf("%s splits with the setting off:\n%.600s", ua, p)
 		}
+	}
+	if p := fetchWith(kabosu("groups, conn, fragment")); strings.Contains(p, "tlshello") {
+		t.Fatalf("Kabosu splits with the setting off:\n%.600s", p)
 	}
 	if resp, body := h.do(http.MethodPatch, api+"/settings", map[string]any{"tls_fragment": "fast"}, csrf); resp.StatusCode != http.StatusUnprocessableEntity {
 		t.Fatalf("an unknown way accepted: %d %s", resp.StatusCode, body)
@@ -84,6 +97,15 @@ func TestTLSFragmentSetting(t *testing.T) {
 	}
 	if p := fetch(clashfest); !strings.Contains(p, "fragment-opts:") {
 		t.Fatalf("ClashFest:\n%.1500s", p)
+	}
+	if p := fetch(citrus); !strings.Contains(p, "fragment-opts:") {
+		t.Fatalf("Citrus 1.0.0-beta.4:\n%.1500s", p)
+	}
+	if p := fetchWith(kabosu("groups, conn, fragment")); !strings.Contains(p, "fragment-opts:") {
+		t.Fatalf("Kabosu that lists fragment:\n%.1500s", p)
+	}
+	if p := fetchWith(kabosu("groups, conn")); strings.Contains(p, "fragment-opts") {
+		t.Fatalf("Kabosu that does not list fragment:\n%.1500s", p)
 	}
 	if p := fetch(stock); strings.Contains(p, "fragment-opts") {
 		t.Fatalf("stock mihomo:\n%.1500s", p)
