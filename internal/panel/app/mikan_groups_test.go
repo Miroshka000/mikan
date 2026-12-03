@@ -14,6 +14,7 @@ import (
 
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/settings"
+	"mikan/internal/sub/apps"
 	"mikan/internal/sub/serve"
 )
 
@@ -80,7 +81,7 @@ func TestMikanGroupsHeader(t *testing.T) {
 		t.Helper()
 		hd := map[string]string{"User-Agent": "mihomo/1.19.32 Mikan/1.2.0"}
 		if features != "" {
-			hd[serve.FeaturesHeader] = features
+			hd[apps.FeaturesHeader] = features
 		}
 		resp, body := h.do(http.MethodGet, "/"+subPath+"/"+u.SubToken+query, nil, hd)
 		if resp.StatusCode != http.StatusOK {

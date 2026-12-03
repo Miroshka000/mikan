@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"mikan/internal/proto"
+	"mikan/internal/release"
 )
 
 // Family is an app's proxy core.
@@ -34,8 +35,10 @@ type App struct {
 	// implies it (Happ's xray: happCore).
 	Core Version
 	// Fragment: the app's mihomo core takes fragment-opts on a proxy, which stock mihomo
-	// has none of: SlothClash from 0.10.1, and an app that lists it among its core's
-	// features in the User-Agent (ClashFest: "(xdrive; ...; fragment; ...)").
+	// has none of: SlothClash from 0.10.1, an app that lists it among its core's features
+	// in the User-Agent (ClashFest: "(xdrive; ...; fragment; ...)"), Citrus from
+	// citrusFragmentSince by its product token, and mikan's own apps that list it in
+	// FeaturesHeader (DetectRequest).
 	Fragment bool
 	Legacy   bool // Hiddify before 4: sing-box of 2024, before AnyTLS
 	// Whole: the app runs a whole sing-box config, route and DNS too (the official SFA,
@@ -79,6 +82,9 @@ var (
 	// citrusToken is the product token of Citrus, mikan's mihomo fork: "citrus/v1.0.0-beta.3",
 	// or "citrus" alone from an app whose core has not run yet.
 	citrusToken = regexp.MustCompile(`(?:^|\s)citrus(?:/|\s|$)`)
+	// citrusVersion is the Citrus release in the product token; a build off a commit names
+	// none ("citrus/dev-b0f91a1659e7").
+	citrusVersion = regexp.MustCompile(`(?:^|\s)citrus/v?(\d+\.\d+\.\d+(?:-[0-9a-z.]+)?)`)
 	// features are the comments of a User-Agent, "(xdrive; chain; fragment)".
 	features = regexp.MustCompile(`\(([^()]*)\)`)
 )
@@ -87,6 +93,10 @@ var (
 // came off 1.19.32. Citrus puts its own version after "clash.meta/" too, which reads as a
 // mihomo older than every gate.
 var citrusBase = Version{1, 19, 32}
+
+// citrusFragmentSince is the first Citrus release whose VLESS, Trojan and AnyTLS take
+// fragment-opts. An older Citrus skips the key, as stock mihomo does.
+const citrusFragmentSince = "1.0.0-beta.4"
 
 // happCore is the xray release Happ bundles, by its version on a platform (os, lowercase):
 // the release notes of happ-android and happ-desktop. Unknown where they do not say, or the
@@ -197,6 +207,9 @@ func mihomoApp(ua string) App {
 	}
 	if citrusToken.MatchString(ua) && !a.Core.AtLeast(citrusBase) {
 		a.Core = citrusBase
+	}
+	if m := citrusVersion.FindStringSubmatch(ua); m != nil && release.AtLeast(m[1], citrusFragmentSince) {
+		a.Fragment = true
 	}
 	if m := slothclashVersion.FindStringSubmatch(ua); m != nil && versionOf(m).AtLeast(Version{0, 10, 1}) {
 		a.Fragment = true

@@ -13,6 +13,14 @@ import (
 // the panel first, and the panel never lets it.
 const OwnHeader = "X-Mikan-App"
 
+// FeaturesHeader lists, comma-separated, what mikan's own app takes from the panel: the
+// extensions it shows (server groups, the connections' version) and what its core can do.
+const FeaturesHeader = "X-Mikan-Features"
+
+// FeatureFragment in FeaturesHeader: the app's Citrus takes fragment-opts (Citrus 1.0.0-beta.4
+// and newer), so its Clash profile gets the TLS hello split.
+const FeatureFragment = "fragment"
+
 // Own is mikan's own app as OwnHeader names it.
 type Own struct {
 	ID      string // the catalog id: "mikan" or "kabosu"
@@ -36,18 +44,38 @@ func ParseOwn(v string) (Own, bool) {
 	return Own{ID: m[1], Version: m[2]}, true
 }
 
+// WantsFeature says whether the app lists f in FeaturesHeader: case and spaces do not matter,
+// and the header may be repeated.
+func WantsFeature(h http.Header, f string) bool {
+	for _, v := range h.Values(FeaturesHeader) {
+		for _, x := range strings.Split(v, ",") {
+			if strings.EqualFold(strings.TrimSpace(x), f) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // DetectRequest is Detect of a request's User-Agent and X-Device-Os, where a build of mikan's
 // own apps that names itself in OwnHeader runs Citrus: its core counts as no older than the
 // mihomo every Citrus release is built on, whatever the User-Agent says. Kabosu fetches as
 // "kabosu://", with no core, and MikanApp sends a bare "mihomo Mikan/1.5.0" when it does not
 // know its core's tag: without this both went without what only a known core gets (Gecko, XHTTP
 // uploading with GET, Mieru, Sudoku, TrustTunnel, ShadowQUIC). Only the builds that send the
-// header are taken for Citrus: an older one may still run a stock mihomo. Fragment stays as the
-// User-Agent says: Citrus has no fragment-opts.
+// header are taken for Citrus: an older one may still run a stock mihomo. Neither User-Agent
+// tells the Citrus release, so the TLS hello split (Fragment) goes to a build that lists
+// FeatureFragment.
 func DetectRequest(h http.Header) App {
 	a := Detect(h.Get("User-Agent"), h.Get("X-Device-Os"))
-	if _, own := ParseOwn(h.Get(OwnHeader)); own && a.Family == FamilyMihomo && !a.Core.AtLeast(citrusBase) {
+	if _, own := ParseOwn(h.Get(OwnHeader)); !own || a.Family != FamilyMihomo {
+		return a
+	}
+	if !a.Core.AtLeast(citrusBase) {
 		a.Core = citrusBase
+	}
+	if WantsFeature(h, FeatureFragment) {
+		a.Fragment = true
 	}
 	return a
 }

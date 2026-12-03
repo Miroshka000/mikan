@@ -136,7 +136,7 @@ func TestConnHeader(t *testing.T) {
 			if stub {
 				sub.keysErr = ErrDeviceLimit
 			}
-			w := fetchAs(t, sub, http.MethodGet, target, ua, FeaturesHeader, "groups, conn")
+			w := fetchAs(t, sub, http.MethodGet, target, ua, apps.FeaturesHeader, "groups, conn")
 			r := httptest.NewRequest(http.MethodGet, target, nil)
 			r.Header.Set("User-Agent", ua)
 			p := handlerOf(sub).Preview(sub, r)
@@ -144,7 +144,7 @@ func TestConnHeader(t *testing.T) {
 			if w.Code != 200 || (len(p.Served) == 0) != stub || got != ConnVersion(1043, p.Served) {
 				t.Errorf("%s, stub %v: %d %q, preview's %d servers", target, stub, w.Code, got, len(p.Served))
 			}
-			plain := fetchAs(t, sub, http.MethodGet, target, ua, FeaturesHeader, "groups")
+			plain := fetchAs(t, sub, http.MethodGet, target, ua, apps.FeaturesHeader, "groups")
 			want := w.Header().Clone()
 			want.Del(ConnHeader)
 			if !reflect.DeepEqual(plain.Header(), want) || plain.Body.String() != w.Body.String() {
@@ -153,17 +153,17 @@ func TestConnHeader(t *testing.T) {
 		}
 	}
 	sub := newSub(t, apps.Policy{NoBuiltin: true})
-	if w := fetchAs(t, sub, http.MethodHead, "/"+testToken, ua, FeaturesHeader, "conn"); w.Code != 200 || w.Header().Get(ConnHeader) != "" {
+	if w := fetchAs(t, sub, http.MethodHead, "/"+testToken, ua, apps.FeaturesHeader, "conn"); w.Code != 200 || w.Header().Get(ConnHeader) != "" {
 		t.Errorf("HEAD: %d %q", w.Code, w.Header().Get(ConnHeader))
 	}
 	// The panel's own failure holds no servers: an app that kept its version would be told at once
 	// that its servers changed, and fetch again while the failure lasts.
 	failing := newSub(t, apps.Policy{NoBuiltin: true})
 	failing.keysErr = errors.New("the database is down")
-	if w := fetchAs(t, failing, http.MethodGet, "/"+testToken, ua, FeaturesHeader, "conn"); w.Code != http.StatusInternalServerError || w.Header().Get(ConnHeader) != "" {
+	if w := fetchAs(t, failing, http.MethodGet, "/"+testToken, ua, apps.FeaturesHeader, "conn"); w.Code != http.StatusInternalServerError || w.Header().Get(ConnHeader) != "" {
 		t.Errorf("a failure: %d %q", w.Code, w.Header().Get(ConnHeader))
 	}
-	if w := fetch(t, sub, ua, FeaturesHeader, "Conn"); !strings.HasPrefix(w.Header().Get(ConnHeader), "0.") {
+	if w := fetch(t, sub, ua, apps.FeaturesHeader, "Conn"); !strings.HasPrefix(w.Header().Get(ConnHeader), "0.") {
 		t.Errorf("a source that keeps no version: %q", w.Header().Get(ConnHeader))
 	}
 }

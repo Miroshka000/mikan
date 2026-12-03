@@ -71,6 +71,27 @@ func TestCitrusCore(t *testing.T) {
 	}
 }
 
+// Citrus takes fragment-opts from 1.0.0-beta.4: its product token with that release or a
+// later one gets the TLS hello split. A build off a commit names no release.
+func TestCitrusFragment(t *testing.T) {
+	for ua, want := range map[string]bool{
+		"clash.meta/v1.0.0-beta.4 citrus/v1.0.0-beta.4":       true,
+		"clash.meta/v1.0.0-beta.10 citrus/v1.0.0-beta.10":     true,
+		"clash.meta/v1.0.0 citrus/v1.0.0":                     true,
+		"clash.meta/v1.0.1-rc.1 citrus/v1.0.1-rc.1":           true,
+		"clash.meta/v1.19.34 citrus/1.0.0-beta.4":             true,
+		"clash.meta/v1.0.0-beta.3 citrus/v1.0.0-beta.3":       false,
+		"clash.meta/v1.0.0-alpha.9 citrus/v1.0.0-alpha.9":     false,
+		"clash.meta/dev-b0f91a1659e7 citrus/dev-b0f91a1659e7": false,
+		"clash.meta citrus":                                   false,
+		"clash.meta/v1.19.12 citrus-vpn/2.0":                  false,
+	} {
+		if got := DetectApp(ua).Fragment; got != want {
+			t.Errorf("%q: Fragment %v, want %v", ua, got, want)
+		}
+	}
+}
+
 func TestSupports(t *testing.T) {
 	xhttp := proto.Needs{Type: "vless", Transport: "xhttp"}
 	pq := proto.Needs{Type: "vless", Transport: "xhttp", Encryption: true}

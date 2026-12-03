@@ -128,10 +128,10 @@ func TestPreviewTellsTheStub(t *testing.T) {
 func TestPreviewOfATemplateThatDoesNotRender(t *testing.T) {
 	sub := newSub(t, apps.Policy{NoBuiltin: true})
 	sub.groups, sub.pool = testGroups(), 7
-	builtIn := previewOf(sub, "/"+testToken, "mihomo/1.19.31", FeaturesHeader, "groups")
+	builtIn := previewOf(sub, "/"+testToken, "mihomo/1.19.31", apps.FeaturesHeader, "groups")
 	sub.cfg.Templates = []model.Template{{ID: 5, Core: model.CoreMihomo, Default: true,
 		Body: "proxy-groups:\n  - {name: VPN, type: select, proxies: [\"🇺🇸 VLESS Vision\"]}\nrules:\n  - MATCH,VPN\n"}}
-	p := previewOf(sub, "/"+testToken, "mihomo/1.19.31", FeaturesHeader, "groups")
+	p := previewOf(sub, "/"+testToken, "mihomo/1.19.31", apps.FeaturesHeader, "groups")
 	if p.Template.ID != 5 || !p.TemplateFailed || p.Outcome != OutcomeServed || !bytes.Equal(p.Body, builtIn.Body) {
 		t.Errorf("template %d, failed %v, %s, the built-in body: %v", p.Template.ID, p.TemplateFailed, p.Outcome, bytes.Equal(p.Body, builtIn.Body))
 	}

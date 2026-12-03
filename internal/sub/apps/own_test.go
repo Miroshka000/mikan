@@ -54,7 +54,7 @@ func TestDetectRequestOwnApp(t *testing.T) {
 		{"mihomo/1.19.20 Mikan/1.5.0", "mikan/1.5.0", "", App{Family: FamilyMihomo, Core: citrus}},
 		{"mihomo/1.19.34 Mikan/1.5.0", "mikan/1.5.0", "", App{Family: FamilyMihomo, Core: Version{1, 19, 34}}},
 		{"mihomo/1.19.32 Kabosu/0.3.0", "MIKAN/1.5.0 ", "", App{Family: FamilyMihomo, Core: citrus}},
-		// Fragment stays the User-Agent's: Citrus has no fragment-opts.
+		// The word in the User-Agent's features counts too (TestDetectRequestFragment).
 		{"mihomo Mikan/1.5.0 (fragment)", "mikan/1.5.0", "", App{Family: FamilyMihomo, Core: citrus, Fragment: true}},
 
 		{"kabosu://", "", "", App{Family: FamilyMihomo}},
@@ -94,6 +94,61 @@ func TestDetectRequestOwnApp(t *testing.T) {
 	for _, n := range []proto.Needs{{Type: "hysteria2", Gecko: true}, {Type: "vless", Transport: "xhttp", GetUplink: true}, {Type: "sudoku"}} {
 		if stock.Supports(n) {
 			t.Errorf("Kabosu without the header names no core: %+v is not for it", n)
+		}
+	}
+}
+
+// X-Mikan-Features is a comma-separated list: case and spaces do not matter, and the header
+// may be repeated.
+func TestWantsFeature(t *testing.T) {
+	for _, c := range []struct {
+		values []string
+		want   bool
+	}{
+		{nil, false},
+		{[]string{"groups"}, true},
+		{[]string{"Groups"}, true},
+		{[]string{"news, groups"}, true},
+		{[]string{"news", " groups "}, true},
+		{[]string{"groupsx"}, false},
+		{[]string{"news"}, false},
+	} {
+		h := http.Header{}
+		for _, v := range c.values {
+			h.Add(FeaturesHeader, v)
+		}
+		if got := WantsFeature(h, "groups"); got != c.want {
+			t.Errorf("%q: got %v, want %v", c.values, got, c.want)
+		}
+	}
+}
+
+// Neither Kabosu nor MikanApp tells its Citrus release in the User-Agent: a build whose Citrus
+// takes fragment-opts lists "fragment" in X-Mikan-Features and gets the TLS hello split. The
+// word counts only with X-Mikan-App and for the mihomo family.
+func TestDetectRequestFragment(t *testing.T) {
+	for _, c := range []struct {
+		ua, own, features string
+		want              bool
+	}{
+		{"kabosu://", "kabosu/0.3.0", "groups, conn, fragment", true},
+		{"mihomo Mikan/1.5.0", "mikan/1.5.0", " Fragment ", true},
+		{"mihomo/1.19.34 Mikan/1.5.0", "mikan/1.5.0", "groups, conn, fragment", true},
+		{"kabosu://", "kabosu/0.3.0", "groups, conn", false},
+		{"mihomo Mikan/1.5.0", "mikan/1.5.0", "fragments", false},
+		{"mihomo Mikan/1.5.0", "", "fragment", false},
+		{"mihomo Mikan/1.5.0", "happ/1.0.0", "fragment", false},
+		{"Happ/4.7.0/Android/1", "mikan/1.5.0", "fragment", false},
+		{"SFA (sing-box 1.14.2; language en_US)", "kabosu/0.3.0", "fragment", false},
+	} {
+		h := http.Header{}
+		h.Set("User-Agent", c.ua)
+		if c.own != "" {
+			h.Set(OwnHeader, c.own)
+		}
+		h.Set(FeaturesHeader, c.features)
+		if got := DetectRequest(h).Fragment; got != c.want {
+			t.Errorf("%q, %q, %q: Fragment %v, want %v", c.ua, c.own, c.features, got, c.want)
 		}
 	}
 }

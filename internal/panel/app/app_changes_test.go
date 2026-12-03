@@ -56,7 +56,7 @@ func newChangesApp(t *testing.T) *changesApp {
 func (c *changesApp) fetch() string {
 	c.t.Helper()
 	hd := maps.Clone(c.hd)
-	hd[serve.FeaturesHeader] = "groups, conn"
+	hd[apps.FeaturesHeader] = "groups, conn"
 	resp, body := c.do(http.MethodGet, "/"+subPath+"/"+c.u.SubToken, nil, hd)
 	v := resp.Header.Get(serve.ConnHeader)
 	if _, _, ok := serve.ParseConnVersion(v); resp.StatusCode != http.StatusOK || !ok {
@@ -192,7 +192,7 @@ func TestAppChangesThroughAnOldLink(t *testing.T) {
 	}
 	for _, link := range []string{"/api/sub/Abc123Def456Ghi7", "/api/sub/Abc123Def456Ghi7/mihomo"} {
 		hd := maps.Clone(c.hd)
-		hd[serve.FeaturesHeader] = "groups, conn"
+		hd[apps.FeaturesHeader] = "groups, conn"
 		resp, body := c.do(http.MethodGet, link, nil, hd)
 		v := resp.Header.Get(serve.ConnHeader)
 		if _, _, ok := serve.ParseConnVersion(v); resp.StatusCode != http.StatusOK || !ok {

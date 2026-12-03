@@ -297,12 +297,10 @@ func happHeaders(h http.Header, c Happ) {
 }
 
 // The server groups as the Mikan app (getmikan/MikanApp) shows them: the app asks with
-// "groups" in X-Mikan-Features, and the answer carries X-Mikan-Groups beside the profile.
-// An app that does not ask gets the same subscription as before, header for header: the
-// groups never become fake servers or proxy groups that other apps would show.
+// "groups" in X-Mikan-Features (apps.FeaturesHeader), and the answer carries X-Mikan-Groups
+// beside the profile. An app that does not ask gets the same subscription as before, header
+// for header: the groups never become fake servers or proxy groups that other apps would show.
 const (
-	// FeaturesHeader lists, comma-separated, the extensions the Mikan app shows.
-	FeaturesHeader = "X-Mikan-Features"
 	// GroupsHeader is "base64:" and the JSON of AppGroups.
 	GroupsHeader = "X-Mikan-Groups"
 
@@ -312,18 +310,6 @@ const (
 	// default), so past this the server names go and the groups' traffic stays.
 	appGroupsMax = 1536
 )
-
-// wantsFeature says whether the app lists f in X-Mikan-Features.
-func wantsFeature(h http.Header, f string) bool {
-	for _, v := range h.Values(FeaturesHeader) {
-		for _, x := range strings.Split(v, ",") {
-			if strings.EqualFold(strings.TrimSpace(x), f) {
-				return true
-			}
-		}
-	}
-	return false
-}
 
 // header is the X-Mikan-Groups value of g; "" without groups. Past appGroupsMax the server
 // names go, and the groups that are names alone (on the main traffic) with them; then the

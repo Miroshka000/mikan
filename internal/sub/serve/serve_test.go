@@ -700,7 +700,7 @@ func TestGroupsHeader(t *testing.T) {
 	for _, target := range []string{"/" + testToken, "/" + testToken + "?format=clash"} {
 		sub := newSub(t, apps.Policy{NoBuiltin: true})
 		sub.groups, sub.pool = testGroups(), 7
-		w := fetchAs(t, sub, http.MethodGet, target, "MikanApp/1.0", FeaturesHeader, "routes, groups")
+		w := fetchAs(t, sub, http.MethodGet, target, "MikanApp/1.0", apps.FeaturesHeader, "routes, groups")
 		if w.Code != 200 || w.Header().Get(GroupsHeader) == "" || sub.groupsCalls != 1 {
 			t.Fatalf("%s: %d %v, %d calls", target, w.Code, w.Header(), sub.groupsCalls)
 		}
@@ -725,7 +725,7 @@ func TestGroupsErrorServesTheProfile(t *testing.T) {
 	h.SetLogger(slog.New(slog.NewTextHandler(&logged, nil)))
 	r := httptest.NewRequest(http.MethodGet, "/"+testToken, nil)
 	r.Header.Set("User-Agent", "MikanApp/1.0")
-	r.Header.Set(FeaturesHeader, "groups")
+	r.Header.Set(apps.FeaturesHeader, "groups")
 	w := httptest.NewRecorder()
 	h.Serve(w, r, testToken)
 	if _, ok := w.Header()[GroupsHeader]; w.Code != 200 || ok || w.Body.String() != want {

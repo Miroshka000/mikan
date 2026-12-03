@@ -26,7 +26,7 @@ What the panel reads from the request:
 | header | `X-Device-Os` | The device's system, for example `Android`, `iOS`, `Windows`. Up to 40 characters |
 | header | `X-Ver-Os` | The system's version, up to 40 characters |
 | header | `X-Device-Model` | The device's model, up to 60 characters |
-| header | `X-Mikan-Features` | What the Mikan app can show, see [Server groups for the Mikan app](#server-groups-for-the-mikan-app) and [Connection version](#connection-version) |
+| header | `X-Mikan-Features` | What the Mikan app can show and what its core can do, see [Server groups for the Mikan app](#server-groups-for-the-mikan-app) and [Connection version](#connection-version) |
 | header | `X-Mikan-App` | mikan's own app and its version, for example `mikan/1.5.0`, see [The app](#the-app) |
 
 The panel reads no other headers by itself. For example, it has no use for `x-app-version`: the app and the version of its core come from `User-Agent`. The exception is the administrator's [response rules](#response-rules): a rule may test any header of the request. The device values are stripped of control characters and cut to their length.
@@ -195,7 +195,7 @@ The other Xray apps (v2RayTun, v2rayNG, v2rayN and the like) get links until the
 
 ### Server groups for the Mikan app
 
-The Mikan app asks to show the server groups with the request header `X-Mikan-Features: groups`. The comma-separated list may hold other words too: case and spaces do not matter, and the header may be repeated. The panel knows two extensions: `groups` and `conn` (see [Connection version](#connection-version)). An app that does not ask for `groups` gets the subscription unchanged, header for header: the groups never turn into extra servers or proxy groups.
+The Mikan app asks to show the server groups with the request header `X-Mikan-Features: groups`. The comma-separated list may hold other words too: case and spaces do not matter, and the header may be repeated. The panel knows two extensions: `groups` and `conn` (see [Connection version](#connection-version)), and the word `fragment`: the app's Citrus core takes `fragment-opts`, and an app that names itself in `X-Mikan-App` gets the TLS handshake split of Settings → Security in its Clash profile. An app that does not ask for `groups` gets the subscription unchanged, header for header: the groups never turn into extra servers or proxy groups.
 
 The answer carries `X-Mikan-Groups`: `base64:` and JSON. An example (the value is shortened):
 

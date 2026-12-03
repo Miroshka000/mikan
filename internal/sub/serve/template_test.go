@@ -117,7 +117,7 @@ func TestTemplateThatDoesNotRender(t *testing.T) {
 			h.SetLogger(slog.New(slog.NewTextHandler(&logged, nil)))
 			r := httptest.NewRequest(http.MethodGet, c.target, nil)
 			r.Header.Set("User-Agent", "mihomo/1.19.31")
-			r.Header.Set(FeaturesHeader, "groups")
+			r.Header.Set(apps.FeaturesHeader, "groups")
 			w := httptest.NewRecorder()
 			h.Serve(w, r, testToken)
 			return w, h, logged.String()

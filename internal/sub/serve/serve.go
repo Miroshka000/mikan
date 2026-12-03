@@ -375,7 +375,7 @@ func (h *Handler) answer(w http.ResponseWriter, r *http.Request, sub Subscriptio
 	ruleHeaders(hd, dec.Action.Headers)
 	noStore(hd)
 	// The servers' version (conn.go): of none for a stub, of the profile's once it is made.
-	conn := r.Method == http.MethodGet && wantsFeature(r.Header, featureConn)
+	conn := r.Method == http.MethodGet && apps.WantsFeature(r.Header, featureConn)
 	connHeader(hd, conn, cfg.ConnVersion, nil)
 	if r.Method == http.MethodHead {
 		return "" // apps peek at the traffic headers; the keys go only with a real fetch
@@ -576,7 +576,7 @@ func (h *Handler) operatorHeaders(hd http.Header, r *http.Request, sub Subscript
 // groupsHeader puts X-Mikan-Groups on the answer to a Mikan app that asked for it: the
 // groups of the subscription, whose servers in the profile are ps.
 func (h *Handler) groupsHeader(ctx context.Context, hd http.Header, r *http.Request, sub Subscription, ps []model.Proxy) {
-	if !wantsFeature(r.Header, featureGroups) {
+	if !apps.WantsFeature(r.Header, featureGroups) {
 		return
 	}
 	g, err := sub.Groups(ctx)

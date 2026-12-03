@@ -320,26 +320,3 @@ func TestGroupsHeaders(t *testing.T) {
 		t.Errorf("got %q, want %q", got, g.header())
 	}
 }
-
-func TestWantsFeature(t *testing.T) {
-	for _, c := range []struct {
-		values []string
-		want   bool
-	}{
-		{nil, false},
-		{[]string{"groups"}, true},
-		{[]string{"Groups"}, true},
-		{[]string{"news, groups"}, true},
-		{[]string{"news", " groups "}, true},
-		{[]string{"groupsx"}, false},
-		{[]string{"news"}, false},
-	} {
-		h := http.Header{}
-		for _, v := range c.values {
-			h.Add(FeaturesHeader, v)
-		}
-		if got := wantsFeature(h, featureGroups); got != c.want {
-			t.Errorf("%q: got %v, want %v", c.values, got, c.want)
-		}
-	}
-}
