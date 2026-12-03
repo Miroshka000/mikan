@@ -1,22 +1,27 @@
 //! Install the external subscription relay with its own HTTPS listener.
 
 use std::fs::{self, DirBuilder};
-use std::io::{IsTerminal, Write};
-use std::os::unix::fs::{DirBuilderExt, chown};
+use std::io::{ErrorKind, IsTerminal, Write};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, chown};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
+use rustix::termios::{LocalModes, OptionalActions, tcgetattr, tcsetattr};
 
+use crate::panelfs::PANEL_UID;
 use crate::system::{self, Proto, run_quiet};
 use crate::{config, docker, lock, net, ops, release};
 
 const CONTAINER: &str = "mikan-sub";
+const BACKUP_CONTAINER: &str = "mikan-sub-before-update";
 const STATE: &str = "/etc/mikan-sub";
 const ACME_DIR: &str = "/etc/mikan-sub/acme";
 const ENV_FILE: &str = "/etc/mikan-sub/relay.env";
-const REINSTALL: &str = "To reinstall, run 'docker rm -f mikan-sub' if the container exists, move /etc/mikan-sub to an unused backup path, then rerun the installer.";
+const ACME_MOUNT: &str = "/data/acme";
+const ENTRYPOINT: &str = "/usr/local/bin/mikan-sub";
+const TOKEN_VAR: &str = "MIKAN_SUB_TOKEN";
 
 #[derive(clap::Args)]
 pub struct Options {
@@ -47,22 +52,39 @@ pub fn install(opts: Options) -> Result<()> {
     ensure!(release::valid_version(version), "use a published Mikan release for --release");
 
     let _lock = lock::acquire(lock::Wait::Block, &mut crate::out)?;
-    check_host()?;
+    run_quiet("curl", &["--version"]).context("install curl to verify the relay over HTTPS")?;
+    run_quiet("docker", &["info"]).context("a running Docker installation is required")?;
+    let has_container = system::succeeds("docker", &["container", "inspect", CONTAINER]);
+    ensure!(
+        !system::succeeds("docker", &["container", "inspect", BACKUP_CONTAINER]),
+        "Check 'docker ps -a': {BACKUP_CONTAINER} still exists from an earlier update. Recover or remove the backup before retrying."
+    );
+    let saved_token = saved_token()?;
+    let existing_email = if has_container {
+        ensure!(saved_token.is_some(), "the installed relay configuration is missing");
+        inspect_relay_email()?
+    } else {
+        check_ports()?;
+        None
+    };
+
     let interactive = std::io::stdin().is_terminal();
-    let prompt = "Mikan API key (Subscriptions): ";
-    let token = match std::env::var("MIKAN_SUB_TOKEN") {
-        Ok(token) => token,
-        Err(_) if interactive => rpassword::prompt_password(prompt).context("read the subscription key from the terminal")?,
-        Err(_) => ops::read_install_input(prompt)?,
+    let fresh = saved_token.is_none();
+    let token = match saved_token {
+        Some(token) => token,
+        None => match std::env::var(TOKEN_VAR) {
+            Ok(token) => token,
+            Err(_) => read_key(interactive)?,
+        },
     };
     let token = token.trim();
     ensure!(valid_key(token), "paste a Subscriptions API key or set MIKAN_SUB_TOKEN");
     check_key(upstream, &opts.path, token)?;
     crate::out("The panel accepted the subscription key.");
 
-    let email = match opts.email {
+    let email = match opts.email.or(existing_email) {
         Some(email) => email,
-        None if interactive => ops::read_install_input("Email for Let's Encrypt (optional): ")?,
+        None if interactive && fresh => ops::read_install_input("Email for Let's Encrypt (optional): ")?,
         None => String::new(),
     };
     let email = email.trim();
@@ -70,11 +92,17 @@ pub fn install(opts: Options) -> Result<()> {
     let image = release::at_version(version)?.reference();
     crate::out(&format!("Pulling the signed release image for mikan {version}."));
     docker::pull(&image, |_| {})?;
-    start_relay(&image, &domain, email, upstream, &opts.path, token)?;
-
-    verify(&domain, &format!("/{}/tg", opts.path)).with_context(|| {
-        format!("mikan-sub remains running. Check DNS, TCP ports 80 and 443, and 'docker logs mikan-sub', then retry the subscription URL.\n{REINSTALL}")
-    })?;
+    let acme_mount = format!("type=bind,src={ACME_DIR},dst={ACME_MOUNT}");
+    let args = relay_args(&image, &domain, email, upstream, &opts.path, &acme_mount);
+    let check = || verify(&domain, &format!("/{}/tg", opts.path));
+    if has_container {
+        update_relay(&args, check)?;
+    } else {
+        start_relay(&args, fresh.then_some(token))?;
+        check().context(
+            "mikan-sub remains running. Check DNS, TCP ports 80 and 443, and 'docker logs mikan-sub', then retry the subscription URL.",
+        )?;
+    }
     crate::out(&format!("HTTPS and the relay are working locally on {domain}."));
     if interactive {
         let sample = ops::read_install_input("Test subscription URL from this panel (Enter to skip): ")?;
@@ -117,13 +145,26 @@ fn test_path(sample: &str, path: &str) -> Option<String> {
     Some(format!("/{path}/{token}/info"))
 }
 
-fn check_host() -> Result<()> {
-    run_quiet("curl", &["--version"]).context("install curl to verify the relay over HTTPS")?;
-    run_quiet("docker", &["info"]).context("a running Docker installation is required")?;
-    ensure!(
-        Path::new(STATE).symlink_metadata().is_err() && !system::succeeds("docker", &["container", "inspect", CONTAINER]),
-        "mikan-sub is already present. Check 'docker logs mikan-sub' and try the subscription URL.\n{REINSTALL}"
-    );
+fn read_key(interactive: bool) -> Result<String> {
+    let prompt = "Mikan API key (Subscriptions): ";
+    if !interactive {
+        return ops::read_install_input(prompt);
+    }
+
+    let _critical = crate::signals::critical();
+    let stdin = std::io::stdin();
+    let original = tcgetattr(&stdin).context("read terminal settings")?;
+    let mut hidden = original.clone();
+    hidden.local_modes.remove(LocalModes::ECHO | LocalModes::ECHONL);
+    tcsetattr(&stdin, OptionalActions::Now, &hidden).context("disable terminal echo")?;
+    let key = ops::read_install_input(prompt);
+    let restored = tcsetattr(&stdin, OptionalActions::Now, &original);
+    eprintln!();
+    restored.context("restore terminal settings")?;
+    key
+}
+
+fn check_ports() -> Result<()> {
     for port in [80, 443] {
         if let Some(owner) = system::port_owner(port, Proto::Tcp) {
             bail!("TCP port {port} is already held by {owner}");
@@ -132,14 +173,48 @@ fn check_host() -> Result<()> {
     Ok(())
 }
 
-fn start_relay(image: &str, domain: &str, email: &str, upstream: &str, path: &str, token: &str) -> Result<()> {
+fn saved_token() -> Result<Option<String>> {
+    let state = match fs::symlink_metadata(STATE) {
+        Ok(state) => state,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e).context("read relay state directory"),
+    };
+    ensure!(state.is_dir() && state.uid() == 0 && state.mode() & 0o077 == 0, "{STATE} must be a private root-owned directory");
+    let env = fs::symlink_metadata(ENV_FILE).context("read relay environment file metadata")?;
+    ensure!(env.is_file() && env.uid() == 0 && env.mode() & 0o077 == 0, "{ENV_FILE} must be a private root-owned file");
+    ensure!(fs::symlink_metadata(ACME_DIR)?.is_dir(), "{ACME_DIR} must be a directory");
+    let data = fs::read_to_string(ENV_FILE).context("read saved subscription key")?;
+    let token = data
+        .lines()
+        .find_map(|line| line.strip_prefix("MIKAN_SUB_TOKEN="))
+        .context("the relay environment file has no subscription key")?;
+    Ok(Some(token.to_owned()))
+}
+
+fn inspect_relay_email() -> Result<Option<String>> {
+    let template = r#"{{.Path}}{{range .Mounts}}{{if and (eq .Type "bind") (eq .Destination "ACME_MOUNT")}} {{.Source}}{{end}}{{end}}
+{{json .Config.Cmd}}"#
+        .replace("ACME_MOUNT", ACME_MOUNT);
+    let config = system::output("docker", &["container", "inspect", "--format", &template, CONTAINER])
+        .context("inspect the installed mikan-sub container")?;
+    let (layout, args) = config.split_once('\n').context("read installed relay arguments")?;
+    ensure!(layout.trim_end() == format!("{ENTRYPOINT} {ACME_DIR}"), "{CONTAINER} was not created by this installer");
+    let args: Vec<String> = serde_json::from_str(args).context("decode installed relay arguments")?;
+    Ok(args.chunks_exact(2).find(|pair| pair[0] == "-email").map(|pair| pair[1].clone()))
+}
+
+fn start_relay(args: &[&str], new_token: Option<&str>) -> Result<()> {
     let _critical = crate::signals::critical();
-    DirBuilder::new().mode(0o700).create(STATE)?;
+    if new_token.is_some() {
+        DirBuilder::new().mode(0o700).create(STATE)?;
+    }
     let result = (|| {
-        DirBuilder::new().mode(0o700).create(ACME_DIR)?;
-        chown(ACME_DIR, Some(65532), Some(65532))?;
-        config::write_private(Path::new(ENV_FILE), format!("MIKAN_SUB_TOKEN={token}\n").as_bytes())?;
-        run_quiet("docker", &relay_args(image, domain, email, upstream, path))?;
+        if let Some(token) = new_token {
+            DirBuilder::new().mode(0o700).create(ACME_DIR)?;
+            chown(ACME_DIR, Some(PANEL_UID), Some(PANEL_UID))?;
+            config::write_private(Path::new(ENV_FILE), format!("{TOKEN_VAR}={token}\n").as_bytes())?;
+        }
+        run_quiet("docker", args)?;
         if let Err(e) = run_quiet("docker", &["start", CONTAINER]) {
             if run_quiet("docker", &["rm", "-f", CONTAINER]).is_err() {
                 return Err(e.context("the failed container could not be removed; its configuration was kept"));
@@ -148,7 +223,7 @@ fn start_relay(image: &str, domain: &str, email: &str, upstream: &str, path: &st
         }
         Ok(())
     })();
-    if result.is_err() && !system::succeeds("docker", &["container", "inspect", CONTAINER]) {
+    if new_token.is_some() && result.is_err() && !system::succeeds("docker", &["container", "inspect", CONTAINER]) {
         let _ = fs::remove_file(ENV_FILE);
         let _ = fs::remove_dir(ACME_DIR);
         let _ = fs::remove_dir(STATE);
@@ -156,7 +231,50 @@ fn start_relay(image: &str, domain: &str, email: &str, upstream: &str, path: &st
     result
 }
 
-fn relay_args<'a>(image: &'a str, domain: &'a str, email: &'a str, upstream: &'a str, path: &'a str) -> Vec<&'a str> {
+fn update_relay(args: &[&str], verify_https: impl FnOnce() -> Result<()>) -> Result<()> {
+    let _critical = crate::signals::critical();
+    let running = system::output("docker", &["container", "inspect", "--format", "{{.State.Running}}", CONTAINER])
+        .context("inspect the running state of mikan-sub")?;
+    let was_running = running.trim() == "true";
+    replace_relay(args, was_running, |args| run_quiet("docker", args), verify_https)
+}
+
+fn replace_relay(
+    args: &[&str], was_running: bool, mut docker: impl FnMut(&[&str]) -> Result<()>, verify_https: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    docker(&["rename", CONTAINER, BACKUP_CONTAINER])?;
+    let mut created = false;
+    let mut stop_attempted = false;
+    let result = (|| {
+        docker(args)?;
+        created = true;
+        if was_running {
+            stop_attempted = true;
+            docker(&["stop", BACKUP_CONTAINER])?;
+        }
+        docker(&["start", CONTAINER])?;
+        verify_https()
+    })();
+    if let Err(update_error) = result {
+        let rollback: Result<()> = (|| {
+            if created {
+                docker(&["rm", "-f", CONTAINER])?;
+            }
+            docker(&["rename", BACKUP_CONTAINER, CONTAINER])?;
+            if stop_attempted {
+                docker(&["start", CONTAINER])?;
+            }
+            Ok(())
+        })();
+        return match rollback {
+            Ok(()) => Err(update_error.context("update failed; restored the previous mikan-sub container")),
+            Err(e) => Err(update_error.context(format!("update failed and rollback did not finish: {e:#}. Check 'docker ps -a'"))),
+        };
+    }
+    docker(&["rm", BACKUP_CONTAINER]).context("mikan-sub was updated; could not remove the stopped backup container")
+}
+
+fn relay_args<'a>(image: &'a str, domain: &'a str, email: &'a str, upstream: &'a str, path: &'a str, acme_mount: &'a str) -> Vec<&'a str> {
     // Inside the bridge namespace the relay can bind low ports as an unprivileged user.
     vec![
         "create",
@@ -186,13 +304,13 @@ fn relay_args<'a>(image: &'a str, domain: &'a str, email: &'a str, upstream: &'a
         "--pids-limit",
         "64",
         "--memory",
-        "128m",
+        "512m",
         "--mount",
-        "type=bind,src=/etc/mikan-sub/acme,dst=/data/acme",
+        acme_mount,
         "--env-file",
         ENV_FILE,
         "--entrypoint",
-        "/usr/local/bin/mikan-sub",
+        ENTRYPOINT,
         image,
         "-domain",
         domain,
@@ -203,7 +321,7 @@ fn relay_args<'a>(image: &'a str, domain: &'a str, email: &'a str, upstream: &'a
         "-path",
         path,
         "-data",
-        "/data/acme",
+        ACME_MOUNT,
     ]
 }
 
@@ -317,13 +435,15 @@ mod tests {
 
     #[test]
     fn relay_uses_native_acme_with_resource_limits() {
-        let args = relay_args("mikan:ci", "sub.example", "", "https://panel.example:8443", "subscriptions");
+        let mount = format!("type=bind,src={ACME_DIR},dst={ACME_MOUNT}");
+        let args = relay_args("mikan:ci", "sub.example", "", "https://panel.example:8443", "subscriptions", &mount);
         for pair in [
             ["--network", "bridge"],
             ["--publish", "80:80"],
             ["--publish", "443:443"],
             ["--pids-limit", "64"],
-            ["--memory", "128m"],
+            ["--memory", "512m"],
+            ["--mount", mount.as_str()],
             ["--log-driver", "json-file"],
             ["--log-opt", "max-size=10m"],
             ["--log-opt", "max-file=3"],
@@ -338,5 +458,51 @@ mod tests {
         assert!(args.contains(&"--read-only"));
         assert!(!args.contains(&"-http"));
         assert!(!args.contains(&"--privileged"));
+    }
+
+    #[test]
+    fn update_keeps_the_old_container_until_https_passes() {
+        let mut commands = Vec::new();
+        let result = replace_relay(
+            &["create"],
+            true,
+            |args| {
+                commands.push(args.join(" "));
+                Ok(())
+            },
+            || bail!("local HTTPS verification failed"),
+        );
+        assert!(result.unwrap_err().to_string().contains("restored the previous mikan-sub"));
+        assert_eq!(
+            commands,
+            [
+                "rename mikan-sub mikan-sub-before-update",
+                "create",
+                "stop mikan-sub-before-update",
+                "start mikan-sub",
+                "rm -f mikan-sub",
+                "rename mikan-sub-before-update mikan-sub",
+                "start mikan-sub",
+            ]
+        );
+    }
+
+    #[test]
+    fn successful_update_removes_only_the_stopped_backup() {
+        let mut commands = Vec::new();
+        replace_relay(
+            &["create"],
+            true,
+            |args| {
+                commands.push(args.join(" "));
+                Ok(())
+            },
+            || Ok(()),
+        )
+        .unwrap();
+        assert_eq!(
+            commands,
+            ["rename mikan-sub mikan-sub-before-update", "create", "stop mikan-sub-before-update", "start mikan-sub", "rm mikan-sub-before-update"]
+        );
     }
 }

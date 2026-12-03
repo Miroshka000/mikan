@@ -1,14 +1,13 @@
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import type { Schemas } from "../../../api/client";
-import { useUpdates } from "../../../api/hooks";
 import { Drawer } from "../../../components/overlay";
 import { Button, Field } from "../../../components/ui";
 import { t } from "../../../i18n";
 import { useCopy } from "../../../lib/copy";
+import { fieldErrors } from "../../../lib/fields";
 import { useSaveSettings } from "./shared";
 
-const release = /^v?(\d+(?:\.\d+){2,3}(?:-[a-z][a-z\d.-]*)?)$/;
 const label = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
 const dnsName = new RegExp(`^(?:${label}\\.)+(?=[a-z0-9-]*[a-z])${label}$`);
 
@@ -21,16 +20,12 @@ function httpsURL(value: string): URL | undefined {
   }
 }
 
-// Produce one shell argument, including when a URL contains an apostrophe.
-const quote = (s: string) => "'" + s.replaceAll("'", "'\\''") + "'";
-
 export function SubInstall({ s, initialDomain, close, onInstalled }: {
   s: Schemas["SettingsView"];
   initialDomain: string;
   close: () => void;
   onInstalled: (domain: string) => void;
 }) {
-  const updates = useUpdates();
   const save = useSaveSettings();
   const copy = useCopy();
   const [domainDraft, setDomain] = useState(initialDomain);
@@ -38,14 +33,8 @@ export function SubInstall({ s, initialDomain, close, onInstalled }: {
   const [verified, setVerified] = useState("");
   const domain = domainDraft.trim().toLowerCase();
   const validDomain = domain.length <= 253 && dnsName.test(domain);
-  const version = release.exec(updates.data?.current ?? "")?.[1];
-  const upstream = httpsURL(s.admin_url)?.origin;
   const path = httpsURL(s.sub_base_url)?.pathname.match(/^\/([a-zA-Z\d_-]{8,64})\/$/)?.[1];
-  const command = version && validDomain && upstream && path && [
-    "( installer=$(mktemp) && trap 'rm -f -- \"$installer\"' EXIT &&",
-    `curl -fsSL --retry 3 ${quote(`https://github.com/Miroshka000/mikan/releases/download/v${version}/install.sh`)} -o "$installer" &&`,
-    `sudo bash "$installer" --sub --release ${quote(version)} --domain ${quote(domain)} --upstream ${quote(upstream)} --path ${quote(path)} )`,
-  ].join(" ");
+  const command = validDomain && path && s.sub_install_command ? `${s.sub_install_command} --domain ${domain}` : "";
 
   const sampleURL = httpsURL(sample.trim());
   const parts = sampleURL?.pathname.split("/");
@@ -53,6 +42,7 @@ export function SubInstall({ s, initialDomain, close, onInstalled }: {
     ? `https://${domain}${sampleURL.pathname}`
     : "";
   const alreadyEnabled = s.sub_external && s.sub_domain === domain;
+  const domainError = save.variables?.sub_domain === domain ? fieldErrors(save.error).sub_domain : undefined;
   const enable = () => save.mutate({ sub_domain: domain, sub_external: true }, {
     onSuccess: () => onInstalled(domain),
   });
@@ -69,13 +59,13 @@ export function SubInstall({ s, initialDomain, close, onInstalled }: {
         </Button> : null}
       </>}
     >
-      <Field label={t("settings.subDomain.field")} htmlFor="sub-install-domain" hint={t("settings.subInstall.dns")}>
+      <Field label={t("settings.subDomain.field")} htmlFor="sub-install-domain" hint={t("settings.subInstall.dns")} error={domainError}>
         <input id="sub-install-domain" className="input mono" value={domainDraft} onChange={(e) => setDomain(e.target.value)}
-          placeholder="sub.example.com" autoComplete="off" spellCheck={false} aria-invalid={!!domain && !validDomain} />
+          placeholder="sub.example.com" autoComplete="off" spellCheck={false} aria-invalid={!!domainError || (!!domain && !validDomain)} />
       </Field>
       <ol className="mb-4 list-decimal space-y-2 pl-5 text-sm text-[var(--ink-600)]">
         <li>{t("settings.subInstall.requirements")}</li>
-        <li><Link to="/settings/api" target="_blank" rel="noopener noreferrer" className="underline">{t("settings.subInstall.key")}</Link></li>
+        {!alreadyEnabled ? <li><Link to="/settings/api" target="_blank" rel="noopener noreferrer" className="underline">{t("settings.subInstall.key")}</Link></li> : null}
         <li>{t("settings.subInstall.run")}</li>
       </ol>
       {command ? (
@@ -85,7 +75,7 @@ export function SubInstall({ s, initialDomain, close, onInstalled }: {
             {t("nodes.copyCommand")}
           </Button>
         </div>
-      ) : !updates.isPending && (!version || !upstream || !path) ? (
+      ) : !s.sub_install_command || !path ? (
         <p className="mb-4 text-sm" role="status">{t("settings.subInstall.unavailable")}</p>
       ) : null}
       {command ? (

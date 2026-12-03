@@ -3326,9 +3326,9 @@
     "subInstall": {
       "title": "Serve subscriptions from another server",
       "dns": "Point this domain to the new server before requesting a certificate. Use DNS only in Cloudflare.",
-      "requirements": "The server needs Docker. TCP ports 80 and 443 must be free and reachable.",
+      "requirements": "The server needs Docker and curl. For a first install, TCP ports 80 and 443 must be free and reachable.",
       "key": "Open API and create a key with the Subscriptions scope.",
-      "run": "Paste the command into SSH on the new server and enter the key when asked. mikan-sub obtains the HTTPS certificate and can check a test subscription.",
+      "run": "Run the command over SSH on the server that will serve subscriptions. Enter the key if prompted. After each panel update, reopen this wizard and run the new command on the same server to update mikan-sub. The saved key and certificates are kept.",
       "unavailable": "A published panel version and a configured HTTPS address are required to generate the command.",
       "sample": "Test subscription link",
       "sampleHint": "Copy a link from your own test client. The wizard will substitute the new domain.",

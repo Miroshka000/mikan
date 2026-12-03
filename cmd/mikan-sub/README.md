@@ -41,10 +41,14 @@ checking a test subscription.
 
 If the initial HTTPS check fails, the relay stays running so it can issue a
 certificate once DNS and the ports are ready. Check `docker logs mikan-sub`
-and retry a subscription URL after fixing connectivity. To reinstall, remove
-the relay container with `docker rm -f mikan-sub`, move `/etc/mikan-sub` to an
-unused backup path, and rerun the install command. The backup holds the API
-key and ACME files and should remain private.
+and retry a subscription URL after fixing connectivity.
+
+After updating the panel, reopen the wizard and run the newly generated command
+on the same subscription server. The same `install.sh --sub --release VERSION`
+command replaces the managed container and reuses the saved API key in
+`/etc/mikan-sub/relay.env` and the certificates in `/etc/mikan-sub/acme/`. If the
+new container fails to start or pass the local HTTPS check, the installer
+restores the previous container.
 
 ## Run on another server
 

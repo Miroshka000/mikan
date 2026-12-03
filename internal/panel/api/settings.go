@@ -25,6 +25,7 @@ import (
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/subsrc"
 	"mikan/internal/proto"
+	"mikan/internal/release"
 	submodel "mikan/internal/sub/model"
 	"mikan/internal/sub/routing"
 	"mikan/internal/sub/serve"
@@ -76,6 +77,8 @@ type SettingsView struct {
 	AutoPort        bool           `json:"auto_port" doc:"Переносить подключение на другой порт, если клиенты перестали до него доходить"`
 	AutoAddress     bool           `json:"auto_public_host" doc:"Панель сама сохраняет новый «Адрес сервера» (IP), когда сохранённый перестал вести на неё, а новый проверен: хостер сменил IP, панель переехала"`
 	AutoNodeAddress bool           `json:"auto_node_address" doc:"Панель сама переносит удалённую ноду на новый IP, когда не может достучаться до неё по старому, а нода прислала hello с нового и ответила там"`
+	// SubInstallCommand is hidden for callers that cannot read the subscription path.
+	SubInstallCommand string `json:"sub_install_command,omitempty" doc:"Установка или обновление внешнего mikan-sub. Добавьте --domain с доменом подписок"`
 	// AddressCheck is the panel's last look at its address; absent where it does not look.
 	AddressCheck  *selfaddr.AddressStatus `json:"address_check,omitempty" doc:"Последняя проверка адреса сервера: ведёт ли он на эту панель"`
 	AutoSNI       bool                    `json:"auto_sni" doc:"Менять сайт маскировки REALITY, если он перестал подходить"`
@@ -361,6 +364,7 @@ func (h *handlers) readSettings(ctx context.Context) (SettingsView, error) {
 		}
 		if u := ep.URL(); u != "" {
 			v.AdminURL = u + "/" + paths.Admin + "/"
+			v.SubInstallCommand = release.SubCommand(h.d.Version, u, paths.Sub)
 		}
 		if u := sub.URL(); u != "" {
 			v.SubBaseURL = u + "/" + paths.Sub + "/"
