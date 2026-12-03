@@ -492,11 +492,11 @@ mod tests {
                 }
                 bail!("key prompt did not finish")
             })();
-            if let Err(error) = result {
+            if result.is_err() {
                 let _ = child.kill();
-                let _ = child.wait();
-                panic!("{mode}: {error:#}");
             }
+            let _ = child.wait();
+            result.unwrap_or_else(|error| panic!("{mode}: {error:#}"));
         }
     }
 
