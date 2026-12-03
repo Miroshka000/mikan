@@ -240,7 +240,10 @@ fn update_relay(args: &[&str], verify_https: impl FnOnce() -> Result<()>) -> Res
 }
 
 fn replace_relay(
-    args: &[&str], was_running: bool, mut docker: impl FnMut(&[&str]) -> Result<()>, verify_https: impl FnOnce() -> Result<()>,
+    args: &[&str],
+    was_running: bool,
+    mut docker: impl FnMut(&[&str]) -> Result<()>,
+    verify_https: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
     docker(&["rename", CONTAINER, BACKUP_CONTAINER])?;
     let mut created = false;
@@ -502,7 +505,13 @@ mod tests {
         .unwrap();
         assert_eq!(
             commands,
-            ["rename mikan-sub mikan-sub-before-update", "create", "stop mikan-sub-before-update", "start mikan-sub", "rm mikan-sub-before-update"]
+            [
+                "rename mikan-sub mikan-sub-before-update",
+                "create",
+                "stop mikan-sub-before-update",
+                "start mikan-sub",
+                "rm mikan-sub-before-update"
+            ]
         );
     }
 }
