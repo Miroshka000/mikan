@@ -24,6 +24,37 @@ The equivalent session-authenticated settings patch is:
 {"sub_domain":"sub.example.com","sub_external":true}
 ```
 
+## Install from the panel
+
+Open **Settings → Subscription → Main → A domain of its own for subscriptions →
+Serve subscriptions from another server**. The wizard builds an SSH command for
+the panel's release and gives you the DNS and key setup steps. The regular
+`install.sh --sub --release VERSION` verifies and runs the host installer from
+that release. This also works for a beta. The `mikan sub` command verifies the
+release image and reads the subscription key without echoing it to the terminal.
+
+Use a Linux host with Docker, curl, and free, reachable TCP ports 80 and 443. Point
+the domain at the new host so the relay can obtain a certificate. The installer
+checks the subscription key with the panel, then starts the relay with a
+persistent ACME directory. Enable the external address in the wizard after
+checking a test subscription.
+
+If the initial HTTPS check fails, the relay stays running so it can issue a
+certificate once DNS and the ports are ready. Check `docker logs mikan-sub`
+and retry a subscription URL after fixing connectivity.
+
+After updating the panel, reopen the wizard and run the newly generated command
+on the same subscription server. The same `install.sh --sub --release VERSION`
+command replaces the managed container and reuses the saved API key in
+`/etc/mikan-sub/relay.env` and the certificates in `/etc/mikan-sub/acme/`. If the
+new container fails to start or pass the local HTTPS check, the installer
+restores the previous container.
+
+To replace the saved key, for example after revoking it, add `--new-key` to the
+command: the installer asks for a new Subscriptions key, checks it with the panel
+and saves it before it replaces the container. `MIKAN_SUB_TOKEN` in the
+installer's environment replaces it the same way.
+
 ## Run on another server
 
 Build with Go 1.27 (or use `/usr/local/bin/mikan-sub` from the project's Docker image):

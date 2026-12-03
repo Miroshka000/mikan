@@ -24,6 +24,7 @@ mod relocate;
 mod setup;
 mod signals;
 mod sites;
+mod sub;
 mod support;
 mod system;
 mod terminal;
@@ -61,6 +62,8 @@ struct Cli {
 enum Cmd {
     /// Install the panel, or with --join a node of another panel
     Install(setup::Options),
+    /// Install an external subscription relay
+    Sub(sub::Options),
     /// Containers, version, health and whether an update is out
     Status,
     /// Check this server: Docker, containers, ports, firewall, clock, DNS, access to GitHub and GHCR, disk and memory
@@ -260,6 +263,7 @@ fn main() -> ExitCode {
     let result = match cli.cmd {
         None => tui::start(),
         Some(Cmd::Install(o)) => setup::install(o),
+        Some(Cmd::Sub(o)) => sub::install(o),
         Some(Cmd::Status) => ops::status(),
         Some(Cmd::Doctor { json: true, .. }) => doctor::json(),
         Some(Cmd::Doctor { requested: true, .. }) => doctor::requested(),

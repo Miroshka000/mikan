@@ -11,6 +11,18 @@ import (
 	"time"
 )
 
+func TestSubCommand(t *testing.T) {
+	got := SubCommand("v0.5.2.1-rc.13", "https://[2001:db8::1]:8443", "subscriptions")
+	want := "curl -fsSL https://github.com/" + Repo + "/releases/download/v0.5.2.1-rc.13/install.sh | sudo bash -s -- --sub" +
+		" --release '0.5.2.1-rc.13' --upstream 'https://[2001:db8::1]:8443' --path 'subscriptions'"
+	if got != want {
+		t.Fatalf("SubCommand = %q, want %q", got, want)
+	}
+	if got := SubCommand("dev", "https://panel.example", "subscriptions"); got != "" {
+		t.Fatalf("SubCommand for a development build = %q", got)
+	}
+}
+
 func manifest(t *testing.T) []byte {
 	t.Helper()
 	data, err := json.Marshal(Manifest{

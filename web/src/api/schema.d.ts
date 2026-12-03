@@ -9059,6 +9059,8 @@ export interface components {
             sub_inactive_server: boolean;
             /** @description Свой текст этой записи; пусто — свой по причине. Переменные как в названии подписки */
             sub_inactive_text: string;
+            /** @description Установка или обновление внешнего mikan-sub. Добавьте --domain с доменом подписок */
+            sub_install_command?: string;
             /**
              * Format: int64
              * @description Сколько дней хранится журнал запросов подписок: время, адрес, приложение, сработавшее правило, ответ; 0 — журнал выключен

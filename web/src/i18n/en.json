@@ -3414,6 +3414,20 @@
     "routesSearchEmpty": "Nothing found",
     "routesSearchEmptyText": "Try another name.",
     "routesListsEmpty": "No own lists yet.",
+    "subInstall": {
+      "title": "Serve subscriptions from another server",
+      "dns": "Point this domain to the new server before requesting a certificate. Use DNS only in Cloudflare.",
+      "requirements": "The server needs Docker and curl. For a first install, TCP ports 80 and 443 must be free and reachable.",
+      "key": "Open API and create a key with the Subscriptions scope.",
+      "run": "Run the command over SSH on the server that will serve subscriptions. Enter the key if prompted. After each panel update, reopen this wizard and run the new command on the same server to update mikan-sub. The saved key and certificates are kept; to enter a new key, add --new-key to the command.",
+      "unavailable": "A published panel version and a configured HTTPS address are required to generate the command.",
+      "sample": "Test subscription link",
+      "sampleHint": "Copy a link from your own test client. The wizard will substitute the new domain.",
+      "sampleInvalid": "Enter a regular HTTPS subscription link from this panel.",
+      "openSample": "Open the test subscription on the new domain",
+      "verified": "I verified that the new server serves the test subscription",
+      "enable": "Enable external mikan-sub"
+    },
     "subDomain": {
       "title": "A domain of its own for subscriptions",
       "sub": "Subscription links on a domain or subdomain of their own, not on the panel's address",
