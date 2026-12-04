@@ -81,30 +81,35 @@ func NewInbounds(st *store.Store, dry DryRun, now func() time.Time) *Inbounds {
 	return &Inbounds{st: st, dry: dry, now: now}
 }
 
-// NewInbound is an inbound to add.
+// NewInbound is an inbound to add: from a preset, a custom YAML template, or a protocol
+// type + schema fields.
 type NewInbound struct {
-	NodeID int64    // 0: the panel's own node
-	Preset string   // presets.Custom takes Config
-	Port   string   // "": the preset's
-	Dest   string   // a REALITY preset's target; "": the default
-	Config string   // the template of presets.Custom
-	Tags   []string // the admin's labels, as a user's (EncodeTags)
+	NodeID      int64          // 0: the panel's own node
+	Preset      string         // presets.Custom takes Config; "" with Type builds from Fields
+	Type        string         // protocol type from proto.Schema when building from schema form
+	Fields      map[string]any // schema fields for Type
+	DisplayName string         // optional subscription name
+	Port        string         // "": the preset's or schema type's default
+	Dest        string         // a REALITY preset's target; "": the default
+	Config      string         // the template of presets.Custom
+	Tags        []string       // the admin's labels, as a user's (EncodeTags)
 }
 
 // InboundPatch changes an inbound; a nil field stays as it is.
 type InboundPatch struct {
 	// What clients get: a change here bumps updated_at, so their profiles refresh.
-	Port        *string
-	Enabled     *bool
-	Config      *string // the whole template
-	Dest        *string // the REALITY target, host:port
-	ServerName  *string // the name clients send with Dest; "" takes the host of Dest
-	Fingerprint *string
-	Obfs        *string
-	XHTTP       *proto.XHTTPTuning // the whole XHTTP tuning, as the form shows it
-	Client      *ClientEndpoint    // replaces all of it, the CDN included
-	SNI443      *bool              // behind the node's SNI router on 443
-	DisplayName *string
+	Port         *string
+	Enabled      *bool
+	Config       *string        // the whole template
+	SchemaFields map[string]any // structured fields from proto.Schema, applied to Config
+	Dest         *string        // the REALITY target, host:port
+	ServerName   *string        // the name clients send with Dest; "" takes the host of Dest
+	Fingerprint  *string
+	Obfs         *string
+	XHTTP        *proto.XHTTPTuning // the whole XHTTP tuning, as the form shows it
+	Client       *ClientEndpoint    // replaces all of it, the CDN included
+	SNI443       *bool              // behind the node's SNI router on 443
+	DisplayName  *string
 	// What only the node uses.
 	Listen     *string
 	AutoPort   *bool
@@ -128,7 +133,7 @@ type InboundPatch struct {
 
 // EditsTemplate: the patch changes the listener's template.
 func (p InboundPatch) EditsTemplate() bool {
-	return p.Config != nil || p.Dest != nil || p.Fingerprint != nil || p.Obfs != nil || p.XHTTP != nil || p.Client != nil || p.SNI443 != nil
+	return p.Config != nil || p.SchemaFields != nil || p.Dest != nil || p.Fingerprint != nil || p.Obfs != nil || p.XHTTP != nil || p.Client != nil || p.SNI443 != nil
 }
 
 // ForClients: the patch changes what clients get.
@@ -146,9 +151,14 @@ type ClientEndpoint struct {
 	CDN    *proto.CDN // the apps reach the node through a CDN; nil: not
 }
 
-// Create adds an inbound: a preset's with fresh keys, or a custom template.
+// Create adds an inbound: a preset's with fresh keys, a schema type with fields, or a custom template.
 func (s *Inbounds) Create(ctx context.Context, in NewInbound) (db.Inbound, error) {
-	info, ok := presets.Get(in.Preset)
+	fromSchema := in.Type != "" && in.Config == ""
+	preset := in.Preset
+	if fromSchema {
+		preset = presets.Custom
+	}
+	info, ok := presets.Get(preset)
 	if !ok {
 		return db.Inbound{}, ErrUnknownPreset
 	}
@@ -156,9 +166,17 @@ func (s *Inbounds) Create(ctx context.Context, in NewInbound) (db.Inbound, error
 	if err != nil {
 		return db.Inbound{}, err
 	}
+	defPort, defNet := info.Port, info.Network
+	if fromSchema {
+		sch, ok := proto.SchemaOf(in.Type)
+		if !ok {
+			return db.Inbound{}, &proto.Error{Code: "config_type", Field: "type", Detail: in.Type}
+		}
+		defPort, defNet = sch.DefaultPort, sch.Network
+	}
 	port := in.Port
-	if port == "" {
-		if port, err = s.defaultPort(ctx, node, info.Port, info.Network); err != nil {
+	if port == "" && defPort != "" {
+		if port, err = s.defaultPort(ctx, node, defPort, defNet); err != nil {
 			return db.Inbound{}, err
 		}
 	}
@@ -166,7 +184,27 @@ func (s *Inbounds) Create(ctx context.Context, in NewInbound) (db.Inbound, error
 		return db.Inbound{}, err
 	}
 	config := in.Config
-	if info.ID != presets.Custom {
+	if fromSchema {
+		tpl, err := proto.BuildFromSchema(in.Type, in.Fields, true)
+		if err != nil {
+			return db.Inbound{}, err
+		}
+		config = proto.Marshal(tpl)
+		if tpl["reality-config"] != nil {
+			dest, _ := presets.Dest(tpl)
+			if target, name, own, err := s.ownSite(ctx, node, in.Dest); err != nil {
+				return db.Inbound{}, err
+			} else if own && (dest == "" || dest == presets.DefaultDest) {
+				if config, err = editTemplate(config, InboundPatch{Dest: &target, ServerName: &name}); err != nil {
+					return db.Inbound{}, err
+				}
+			} else if in.Dest != "" {
+				if config, err = editTemplate(config, InboundPatch{Dest: &in.Dest}); err != nil {
+					return db.Inbound{}, err
+				}
+			}
+		}
+	} else if info.ID != presets.Custom {
 		dest, site := in.Dest, ""
 		if target, name, own, err := s.ownSite(ctx, node, dest); err != nil {
 			return db.Inbound{}, err
@@ -190,6 +228,7 @@ func (s *Inbounds) Create(ctx context.Context, in NewInbound) (db.Inbound, error
 	if info.ID == presets.Custom {
 		base = t.Type()
 	}
+	displayName := strings.TrimSpace(in.DisplayName)
 	var row db.Inbound
 	err = s.st.Tx(ctx, func(q *db.Queries) error {
 		if err := CheckPort(ctx, q, node, port, t.Network(), PortHolder{}); err != nil {
@@ -199,11 +238,29 @@ func (s *Inbounds) Create(ctx context.Context, in NewInbound) (db.Inbound, error
 		if err != nil {
 			return err
 		}
+		if displayName != "" {
+			for _, e := range existing {
+				if strings.EqualFold(ProxyName(e), displayName) {
+					return &NameInUseError{Owner: e.Name}
+				}
+			}
+		}
 		now := s.now().Unix()
 		row, err = createInbound(ctx, q, db.CreateInboundParams{NodeID: node.ID, Name: FreeName(existing, base), Preset: info.ID, Port: port,
 			Config: config, CreatedAt: now, UpdatedAt: now})
-		if err != nil || len(in.Tags) == 0 {
+		if err != nil {
 			return err
+		}
+		if displayName != "" {
+			if row, err = q.UpdateInbound(ctx, db.UpdateInboundParams{Port: row.Port, Enabled: row.Enabled, Config: row.Config, DisplayName: displayName, UpdatedAt: now, ID: row.ID}); err != nil {
+				return err
+			}
+			if err := syncDefaultHost(ctx, q, row); err != nil {
+				return err
+			}
+		}
+		if len(in.Tags) == 0 {
+			return nil
 		}
 		if row.Tags, err = EncodeTags(in.Tags); err != nil {
 			return err
@@ -478,6 +535,9 @@ type templateEdit struct {
 // not take is an *EditError.
 func editTemplate(config string, p InboundPatch) (string, error) {
 	var edits []templateEdit
+	if p.SchemaFields != nil {
+		edits = append(edits, templateEdit{"fields", func(t proto.Template) error { return proto.ApplySchemaFields(t, p.SchemaFields, false) }})
+	}
 	if p.Dest != nil {
 		sni := ""
 		if p.ServerName != nil {
@@ -850,4 +910,83 @@ func (s *Inbounds) SetExits(ctx context.Context, ids []int64, outbound string, e
 		return nil
 	})
 	return rows, err
+}
+
+// MissingDefaultPresets returns the IDs of default presets not yet present on a node.
+func MissingDefaultPresets(existing []db.Inbound) []string {
+	have := make(map[string]bool, len(existing))
+	for _, in := range existing {
+		have[in.Preset] = true
+	}
+	var missing []string
+	for _, p := range presets.All {
+		if p.Default && !have[p.ID] {
+			missing = append(missing, p.ID)
+		}
+	}
+	return missing
+}
+
+// SeedDefaults creates any missing default presets on nodeID, picking free ports when the
+// preset's default port is already held on the node.
+func (s *Inbounds) SeedDefaults(ctx context.Context, nodeID int64) ([]db.Inbound, error) {
+	node, err := s.node(ctx, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	existing, err := s.st.Q.ListNodeInbounds(ctx, node.ID)
+	if err != nil {
+		return nil, err
+	}
+	missing := MissingDefaultPresets(existing)
+	if len(missing) == 0 {
+		return nil, nil
+	}
+	var created []db.Inbound
+	for _, presetID := range missing {
+		row, err := s.Create(ctx, NewInbound{NodeID: node.ID, Preset: presetID})
+		if err != nil {
+			return created, err
+		}
+		created = append(created, row)
+	}
+	return created, nil
+}
+
+// ClearDefaultInbounds removes default-preset inbounds from nodeID when switching a freshly
+// installed node to manual/expert mode, skipping or refusing if any tariff locks them.
+func (s *Inbounds) ClearDefaultInbounds(ctx context.Context, nodeID int64) (int, error) {
+	node, err := s.node(ctx, nodeID)
+	if err != nil {
+		return 0, err
+	}
+	defaults := map[string]bool{}
+	for _, p := range presets.All {
+		if p.Default {
+			defaults[p.ID] = true
+		}
+	}
+	removed := 0
+	err = s.st.Tx(ctx, func(q *db.Queries) error {
+		rows, err := q.ListNodeInbounds(ctx, node.ID)
+		if err != nil {
+			return err
+		}
+		for _, r := range rows {
+			if !defaults[r.Preset] {
+				continue
+			}
+			if left, err := q.TariffsLeftWithoutServers(ctx, db.TariffsLeftWithoutServersParams{InboundID: r.ID}); err != nil {
+				return err
+			} else if len(left) > 0 {
+				continue
+			}
+			if err := q.DeleteInbound(ctx, r.ID); err != nil {
+				return err
+			}
+			removed++
+		}
+		return nil
+	})
+	return removed, err
 }

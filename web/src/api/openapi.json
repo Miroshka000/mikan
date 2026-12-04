@@ -3389,6 +3389,16 @@
             "maxLength": 255,
             "type": "string"
           },
+          "display_name": {
+            "description": "Имя в подписке",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "fields": {
+            "additionalProperties": {},
+            "description": "Поля протокола по схеме для type",
+            "type": "object"
+          },
           "node_id": {
             "description": "Нода; по умолчанию — своя нода панели",
             "format": "int64",
@@ -3432,11 +3442,25 @@
             },
             "maxItems": 20,
             "type": "array"
+          },
+          "type": {
+            "description": "Тип протокола по схеме (если создаётся не из пресета)",
+            "enum": [
+              "vless",
+              "trojan",
+              "hysteria2",
+              "tuic",
+              "anytls",
+              "trusttunnel",
+              "shadowquic",
+              "mieru",
+              "shadowsocks",
+              "sudoku",
+              "snell"
+            ],
+            "type": "string"
           }
         },
-        "required": [
-          "preset"
-        ],
         "type": "object"
       },
       "CreateNodeInputBody": {
@@ -3457,6 +3481,15 @@
           "host": {
             "description": "IP или имя сервера ноды",
             "maxLength": 253,
+            "type": "string"
+          },
+          "mode": {
+            "description": "Режим ноды: по умолчанию — из настроек панели",
+            "enum": [
+              "auto",
+              "manual",
+              "expert"
+            ],
             "type": "string"
           },
           "name": {
@@ -4392,6 +4425,24 @@
           "price_stars",
           "price_rub",
           "max"
+        ],
+        "type": "object"
+      },
+      "FieldWhen": {
+        "additionalProperties": false,
+        "properties": {
+          "equals": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "not_empty": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "field"
         ],
         "type": "object"
       },
@@ -6321,6 +6372,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "fields": {
+            "additionalProperties": {},
+            "description": "Структурированные поля протокола по схеме",
+            "type": "object"
+          },
           "fingerprint": {
             "description": "Отпечаток TLS (uTLS) у клиентов; пусто — общий из настроек",
             "type": "string"
@@ -8066,6 +8122,22 @@
             "minimum": 0,
             "type": "integer"
           },
+          "missing_defaults": {
+            "description": "Пресеты по умолчанию, которых сейчас нет на этой ноде",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "mode": {
+            "description": "Режим настройки ноды: auto — с дефолтными подключениями, manual — вручную по схеме, expert — расширенный",
+            "enum": [
+              "auto",
+              "manual",
+              "expert"
+            ],
+            "type": "string"
+          },
           "name": {
             "description": "Группа в подписке, например «🇳🇱 Нидерланды»; её флаг — префикс имён подключений",
             "type": "string"
@@ -8183,6 +8255,7 @@
           "capacity",
           "channel_mbps",
           "tags",
+          "mode",
           "custom_fields"
         ],
         "type": "object"
@@ -9749,6 +9822,11 @@
             "minimum": 1,
             "type": "integer"
           },
+          "fields": {
+            "additionalProperties": {},
+            "description": "Структурированные поля протокола по схеме",
+            "type": "object"
+          },
           "fingerprint": {
             "description": "Отпечаток TLS у клиентов: из списка (chrome, firefox, safari, ios, android, edge, 360, qq, random, randomized) или своё — латиница, цифры, _; пусто — общий из настроек",
             "maxLength": 32,
@@ -9865,6 +9943,14 @@
             "minimum": 1,
             "type": "integer"
           },
+          "clear_defaults": {
+            "description": "Удалить незанятые тарифными ограничениями подключения по умолчанию",
+            "type": "boolean"
+          },
+          "create_defaults": {
+            "description": "Досоздать недостающие подключения по умолчанию (для режима auto)",
+            "type": "boolean"
+          },
           "custom_fields": {
             "additionalProperties": {
               "type": "string"
@@ -9905,6 +9991,15 @@
           "in_auto": {
             "description": "Серверы ноды в «Авто» подписки; false — только в списке и группе страны",
             "type": "boolean"
+          },
+          "mode": {
+            "description": "Режим ноды: auto, manual или expert",
+            "enum": [
+              "auto",
+              "manual",
+              "expert"
+            ],
+            "type": "string"
           },
           "name": {
             "maxLength": 200,
@@ -10075,6 +10170,14 @@
             ],
             "type": "string"
           },
+          "default_node_mode": {
+            "enum": [
+              "auto",
+              "manual",
+              "expert"
+            ],
+            "type": "string"
+          },
           "device_binding": {
             "type": "boolean"
           },
@@ -10117,6 +10220,9 @@
           },
           "link_reissue": {
             "$ref": "#/components/schemas/ReissueRules"
+          },
+          "node_mode_wizard_done": {
+            "type": "boolean"
           },
           "panel_app_name": {
             "description": "Пусто — по бренду",
@@ -11593,6 +11699,46 @@
         ],
         "type": "object"
       },
+      "ProtocolSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "default_port": {
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/SchemaField"
+            },
+            "type": "array"
+          },
+          "network": {
+            "type": "string"
+          },
+          "node_cert": {
+            "type": "boolean"
+          },
+          "secured": {
+            "type": "boolean"
+          },
+          "shared": {
+            "type": "boolean"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "network",
+          "default_port",
+          "fields"
+        ],
+        "type": "object"
+      },
       "PutAppIconInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -12860,6 +13006,71 @@
         ],
         "type": "object"
       },
+      "SchemaField": {
+        "additionalProperties": false,
+        "properties": {
+          "default": {},
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/SchemaField"
+            },
+            "type": "array"
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "max": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "min": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "options": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "placeholder": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "when": {
+            "$ref": "#/components/schemas/FieldWhen"
+          }
+        },
+        "required": [
+          "key",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "SeedNodeDefaultsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "created": {
+            "items": {
+              "$ref": "#/components/schemas/InboundView"
+            },
+            "type": "array"
+          },
+          "node": {
+            "$ref": "#/components/schemas/NodeInfo"
+          }
+        },
+        "required": [
+          "node",
+          "created"
+        ],
+        "type": "object"
+      },
       "Servers": {
         "additionalProperties": false,
         "properties": {
@@ -13173,6 +13384,15 @@
             ],
             "type": "string"
           },
+          "default_node_mode": {
+            "description": "Режим нод по умолчанию при добавлении новой ноды: auto, manual или expert",
+            "enum": [
+              "auto",
+              "manual",
+              "expert"
+            ],
+            "type": "string"
+          },
           "device_binding": {
             "description": "Привязывать подписку к устройствам: у каждого устройства свои ключи",
             "type": "boolean"
@@ -13223,6 +13443,10 @@
           "link_reissue": {
             "$ref": "#/components/schemas/ReissueRules",
             "description": "Как часто подписчик может сменить свою ссылку подписки сам (бот и Mini App)"
+          },
+          "node_mode_wizard_done": {
+            "description": "Пройден ли выбор режима после установки",
+            "type": "boolean"
           },
           "panel_app_name": {
             "description": "Название панели, установленной как приложение (ярлык на рабочем столе, в меню, на главном экране); пусто — бренд, без бренда — mikan",
@@ -13420,6 +13644,8 @@
           "device_unbind",
           "link_reissue",
           "default_lang",
+          "default_node_mode",
+          "node_mode_wizard_done",
           "certificate",
           "acme_ca",
           "acme_email",
@@ -21734,6 +21960,40 @@
         ]
       }
     },
+    "/api/v1/inbounds/schema": {
+      "get": {
+        "operationId": "list-inbound-schema",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProtocolSchema"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Схема полей по типам подключений",
+        "tags": [
+          "inbounds"
+        ]
+      }
+    },
     "/api/v1/inbounds/validate": {
       "post": {
         "operationId": "validate-inbound",
@@ -23279,6 +23539,50 @@
         "tags": [
           "node"
         ]
+      }
+    },
+    "/api/v1/nodes/{id}/defaults": {
+      "post": {
+        "operationId": "seed-node-defaults",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeedNodeDefaultsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Досоздать подключения по умолчанию на ноде",
+        "tags": [
+          "node"
+        ],
+        "x-session-only": true
       }
     },
     "/api/v1/nodes/{id}/device-reports": {

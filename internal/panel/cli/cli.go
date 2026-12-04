@@ -24,6 +24,7 @@ import (
 	"mikan/internal/panel/auth"
 	"mikan/internal/panel/config"
 	"mikan/internal/panel/dnscheck"
+	paneldomain "mikan/internal/panel/domain"
 	"mikan/internal/panel/secure"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store"
@@ -55,10 +56,10 @@ Commands:
                                 go back to Let's Encrypt (a node: to its self-signed one)
   admin cert show [--node NODE] what the own certificate is
   admin node list               the panel's nodes
-  admin node add --name NAME --host IP [--domain DOMAIN] [--api-port PORT]
+  admin node add --name NAME --host IP [--domain DOMAIN] [--api-port PORT] [--mode auto|manual|expert]
                                 add a node; prints its join key
   admin node key NODE           issue a new join key (the old one stops working)
-  admin node set NODE [--name] [--host] [--domain] [--enabled]
+  admin node set NODE [--name] [--host] [--domain] [--enabled] [--mode auto|manual|expert]
   admin targets scan [--node NODE] [--json]
                                 look for REALITY camouflage sites next to a node, fastest first
   admin targets check --dest HOST:PORT [--sni NAME] [--node NODE] [--json]
@@ -198,6 +199,7 @@ func bootstrap(ctx context.Context, st *store.Store, set *settings.Settings, arg
 	adminPath := fs.String("admin-path", "", "secret path of the panel (random by default)")
 	subPath := fs.String("sub-path", "", "path of subscription links (random by default)")
 	lang := fs.String("lang", "", "default language, en or ru (by default the visitor's browser decides)")
+	nodeMode := fs.String("node-mode", "", "initial node mode: auto, manual, or expert")
 	passwordStdin := fs.Bool("password-stdin", false, "read the password from stdin instead of generating one")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -213,6 +215,9 @@ func bootstrap(ctx context.Context, st *store.Store, set *settings.Settings, arg
 	}
 	if *lang != "" && !settings.ValidLang(*lang) {
 		return fmt.Errorf("--lang: want en or ru, got %q", *lang)
+	}
+	if *nodeMode != "" && !paneldomain.ValidNodeMode(*nodeMode) {
+		return fmt.Errorf("--node-mode: want auto, manual or expert, got %q", *nodeMode)
 	}
 	if n, err := st.Q.CountAdmins(ctx); err != nil {
 		return err
@@ -258,6 +263,13 @@ func bootstrap(ctx context.Context, st *store.Store, set *settings.Settings, arg
 		}
 		if *lang != "" {
 			values[settings.KeyDefaultLang] = *lang
+		}
+		if *nodeMode != "" {
+			values[settings.KeyDefaultNodeMode] = *nodeMode
+			values[settings.KeyModeWizardDone] = true
+			if err := q.SetNodeMode(ctx, db.SetNodeModeParams{Mode: *nodeMode, UpdatedAt: time.Now().Unix(), ID: 1}); err != nil {
+				return err
+			}
 		}
 		for k, v := range values {
 			if err := settings.Set(ctx, txSet, k, v); err != nil {

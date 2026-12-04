@@ -980,7 +980,8 @@
       "acme_failed": "Сертификат не выдан",
       "zerossl_email_required": "Для ZeroSSL нужен e-mail",
       "zerossl_eab_failed": "ZeroSSL не выдал ключ для этого e-mail. Проверьте адрес или попробуйте позже",
-      "google_eab_required": "Для Google Trust Services нужен ключ EAB: keyId и HMAC"
+      "google_eab_required": "Для Google Trust Services нужен ключ EAB: keyId и HMAC",
+      "bad_node_mode": "Неизвестный режим ноды. Доступны: Авто, Вручную, Эксперт"
     }
   },
   "login": {
@@ -1054,7 +1055,16 @@
     "plusMonth": "+1 месяц",
     "top": "Больше всего трафика",
     "topSub": "с начала месяца",
-    "topEmpty": "Статистика появится, когда клиенты начнут подключаться."
+    "topEmpty": "Статистика появится, когда клиенты начнут подключаться.",
+    "modeWizard": {
+      "title": "Как настраивать подключения?",
+      "sub": "Выберите режим работы панели и нод. Его всегда можно переключить в настройках или в карточке ноды.",
+      "clearDefaults": "Удалить стандартные подключения на этой ноде",
+      "clearDefaultsHint": "Очистить подключения, созданные по умолчанию, чтобы начать с пустого списка",
+      "skip": "Оставить как есть",
+      "apply": "Применить режим",
+      "saved": "Режим сохранён"
+    }
   },
   "users": {
     "loadFailed": "Не удалось загрузить список",
@@ -2418,6 +2428,138 @@
         "only": "Только выбранным группам",
         "never": "Всем, кроме выбранных групп"
       }
+    },
+    "addKindLabel": "Способ создания",
+    "addKindPreset": "Готовый пресет",
+    "addKindSchema": "По типу протокола",
+    "addKindCustom": "Свой JSON",
+    "manualEmptyText": "Нода в ручном режиме: стандартные подключения не создаются автоматически. Добавьте нужные протоколы вручную.",
+    "schemaSection": "Параметры протокола",
+    "schemaSectionSub": "Настройка транспорта, безопасности, обфускации и лимитов для выбранного типа",
+    "schemaOptionNone": "По умолчанию / нет",
+    "schemaListHint": "Значения через запятую",
+    "schemaSecretHint": "Оставьте пустым при создании — панель сгенерирует автоматически",
+    "schemaSecretPlaceholder": "Оставьте пустым для автогенерации",
+    "schemaGenerate": "Сгенерировать",
+    "schemaFields": {
+      "transport": { "label": "Транспорт" },
+      "security": { "label": "Шифрование / маскировка" },
+      "flow": { "label": "Flow" },
+      "ws-path": { "label": "Путь WebSocket" },
+      "grpc-service-name": { "label": "Имя сервиса gRPC" },
+      "xhttp-config": {
+        "label": "Настройки XHTTP",
+        "mode": { "label": "Режим XHTTP" },
+        "path": { "label": "Путь XHTTP" }
+      },
+      "reality-config": {
+        "label": "Настройки REALITY",
+        "dest": { "label": "Цель маскировки (dest)" },
+        "server-names": { "label": "SNI (server-names)" },
+        "private-key": { "label": "Приватный ключ X25519" },
+        "short-id": { "label": "Short ID" },
+        "max-time-difference": { "label": "Макс. разница времени (мс)" }
+      },
+      "decryption": { "label": "Постквантовая расшифровка (decryption)", "hint": "Ключ ML-KEM-768 для VLESS (необязательно)" },
+      "mux-option": {
+        "label": "Мультиплексирование (Mux)",
+        "padding": { "label": "Padding" },
+        "max-streams": { "label": "Макс. потоков на соединение" },
+        "brutal": {
+          "label": "Hysteria Brutal",
+          "enabled": { "label": "Включить Brutal" },
+          "up": { "label": "Аплоад" },
+          "down": { "label": "Даунлоад" }
+        }
+      },
+      "obfs": { "label": "Обфускация" },
+      "obfs-password": { "label": "Пароль обфускации" },
+      "obfs-min-packet-size": { "label": "Мин. размер пакета (байт)" },
+      "obfs-max-packet-size": { "label": "Макс. размер пакета (байт)" },
+      "alpn": { "label": "ALPN" },
+      "up": { "label": "Лимит отдачи (up)" },
+      "down": { "label": "Лимит приёма (down)" },
+      "ignore-client-bandwidth": { "label": "Игнорировать скорость клиента" },
+      "masquerade": { "label": "Маскировка (masquerade)" },
+      "max-idle-time": { "label": "Таймаут простоя (мс)" },
+      "cwnd": { "label": "Начальное окно (cwnd)" },
+      "bbr-profile": { "label": "Профиль BBR" },
+      "udp-mtu": { "label": "UDP MTU" },
+      "initial-stream-receive-window": { "label": "Нач. окно приёма потока" },
+      "max-stream-receive-window": { "label": "Макс. окно приёма потока" },
+      "initial-connection-receive-window": { "label": "Нач. окно приёма соединения" },
+      "max-connection-receive-window": { "label": "Макс. окно приёма соединения" },
+      "congestion-controller": { "label": "Контроль перегрузки" },
+      "authentication-timeout": { "label": "Таймаут аутентификации (мс)" },
+      "max-udp-relay-packet-size": { "label": "Макс. размер UDP-пакета" },
+      "padding-scheme": { "label": "Схема padding", "hint": "Построчные правила размеров пакетов AnyTLS" },
+      "jls-upstream": {
+        "label": "JLS-апстрим",
+        "addr": { "label": "Адрес (host:port)" },
+        "sni": { "label": "SNI" }
+      },
+      "quic-versions": { "label": "Версии QUIC" },
+      "max-datagram-frame-size": { "label": "Макс. размер дейтаграммы" },
+      "recv-window-conn": { "label": "Окно приёма соединения" },
+      "recv-window": { "label": "Окно приёма потока" },
+      "disable-mtu-discovery": { "label": "Отключить Path MTU discovery" },
+      "cipher": { "label": "Шифр" },
+      "password": { "label": "Пароль / ключ" },
+      "key": { "label": "Ключ (hex/base64)" },
+      "aead-method": { "label": "Метод AEAD" },
+      "padding-min": { "label": "Мин. padding (%)" },
+      "padding-max": { "label": "Макс. padding (%)" },
+      "table-type": { "label": "Тип таблицы" },
+      "handshake-timeout": { "label": "Таймаут рукопожатия (с)" },
+      "enable-pure-downlink": { "label": "Pure downlink" },
+      "httpmask": {
+        "label": "HTTP-маскировка",
+        "disable": { "label": "Отключить HTTP-маскировку" },
+        "mode": { "label": "Режим HTTP-маскировки" },
+        "path-root": { "label": "Префикс пути" }
+      },
+      "psk": { "label": "PSK-ключ" },
+      "version": { "label": "Версия Snell" },
+      "obfs-opts": {
+        "label": "Обфускация",
+        "mode": { "label": "Режим" },
+        "host": { "label": "Заголовок Host" }
+      }
+    },
+    "schemaOptions": {
+      "tcp": "TCP",
+      "TCP": "TCP",
+      "xhttp": "XHTTP",
+      "ws": "WebSocket",
+      "grpc": "gRPC",
+      "reality": "REALITY",
+      "tls": "TLS (сертификат ноды)",
+      "xtls-rprx-vision": "xtls-rprx-vision",
+      "stream-one": "stream-one",
+      "stream-up": "stream-up",
+      "packet-up": "packet-up",
+      "salamander": "Salamander",
+      "gecko": "Gecko",
+      "conservative": "Conservative",
+      "standard": "Standard",
+      "aggressive": "Aggressive",
+      "bbr": "BBR",
+      "cubic": "Cubic",
+      "new_reno": "New Reno",
+      "2022-blake3-aes-128-gcm": "2022-blake3-aes-128-gcm",
+      "2022-blake3-aes-256-gcm": "2022-blake3-aes-256-gcm",
+      "2022-blake3-chacha20-poly1305": "2022-blake3-chacha20-poly1305",
+      "chacha20-poly1305": "chacha20-poly1305",
+      "aes-128-gcm": "aes-128-gcm",
+      "prefer_ascii": "prefer_ascii",
+      "prefer_entropy": "prefer_entropy",
+      "up_ascii_down_entropy": "up_ascii_down_entropy",
+      "up_entropy_down_ascii": "up_entropy_down_ascii",
+      "legacy": "legacy",
+      "stream": "stream",
+      "poll": "poll",
+      "auto": "auto",
+      "http": "HTTP"
     }
   },
   "settings": {
@@ -3906,7 +4048,15 @@
     "density": "Плотность",
     "densityHint": "Компактная убирает лишние отступы в таблицах, карточках и формах, чтобы на экран помещалось больше. Только для мыши: на телефоне и планшете кнопки остаются крупными. Хранится в этом браузере.",
     "densityComfortable": "Обычная",
-    "densityCompact": "Компактная"
+    "densityCompact": "Компактная",
+    "nodeMode": {
+      "title": "Режим работы нод",
+      "sub": "Определяет, создавать ли стандартные подключения по умолчанию при добавлении ноды",
+      "defaultLabel": "Режим по умолчанию для новых нод",
+      "localLabel": "Режим своей ноды панели",
+      "localSaved": "Режим своей ноды переключён: {mode}",
+      "missingDefaults": "На этой ноде не хватает стандартных подключений: {count}"
+    }
   },
   "deviceMode": {
     "label": "Как считать:",
@@ -4266,7 +4416,22 @@
     "frontPageNone": "Нет",
     "frontPageMaintenance": "Технические работы",
     "frontPageCats": "Котики-кликер",
-    "frontPageRouter": "С общим портом 443 её получают и домен ноды, и запрос без имени: настоящий сертификат ноды, TLS 1.2 и новее, HSTS. Домен, который занимает протокол на общем 443, остаётся за протоколом и тоже показывает страницу, если это XHTTP, WebSocket или gRPC."
+    "frontPageRouter": "С общим портом 443 её получают и домен ноды, и запрос без имени: настоящий сертификат ноды, TLS 1.2 и новее, HSTS. Домен, который занимает протокол на общем 443, остаётся за протоколом и тоже показывает страницу, если это XHTTP, WebSocket или gRPC.",
+    "modeLabel": "Режим ноды",
+    "mode": {
+      "auto": "Авто",
+      "manual": "Вручную",
+      "expert": "Эксперт"
+    },
+    "modeHint": {
+      "auto": "Панель сама поднимает стандартные подключения на новой ноде и следит за ними.",
+      "manual": "Нода стартует пустой — вы сами добавляете нужные протоколы через конструктор или пресеты.",
+      "expert": "Пустой старт и расширенные параметры протоколов для тонкой ручной настройки."
+    },
+    "createDefaults": "Создать недостающие подключения по умолчанию",
+    "createDefaultsHint": "Добавить недостающих пресетов ({count}) для режима «Авто» на свободные порты",
+    "seedDefaults": "Создать стандартные подключения",
+    "defaultsAdded": "Добавлено стандартных подключений: {count}"
   },
   "serverOrder": {
     "title": "Порядок в подписке",

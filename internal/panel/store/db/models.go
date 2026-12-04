@@ -395,6 +395,7 @@ type Node struct {
 	Tags            string
 	OwnPorts        []int64
 	SniByKey        int64
+	Mode            string
 }
 
 type NodeAssignment struct {

@@ -70,6 +70,9 @@ type InboundView struct {
 	// XHTTP is the tuning the form shows; absent for other transports.
 	XHTTP *proto.XHTTPTuning `json:"xhttp,omitempty" doc:"Тонкая настройка XHTTP; у других транспортов поля нет"`
 
+	// Fields are the structured protocol fields from the schema (GET /api/v1/inbounds/schema).
+	Fields map[string]any `json:"fields,omitempty" doc:"Структурированные поля протокола по схеме"`
+
 	// Tags are the admin's labels of the inbound, as a user's; clients see none of them.
 	Tags []string `json:"tags" doc:"Метки подключения: свои слова админа, по ним фильтруют список; в подписку не попадают"`
 }
@@ -128,12 +131,15 @@ type inboundOutput struct{ Body InboundView }
 
 type createInboundInput struct {
 	Body struct {
-		Preset string   `json:"preset" enum:"vless_reality_xhttp,hysteria2,hysteria2_gecko,tuic_v5,vless_reality_vision,vless_reality_grpc,trojan_reality,vless_tls_xhttp,vless_tls_vision,vless_tls_ws,vless_cdn_xhttp,vless_cdn_xhttp_get,anytls,vless_reality_xhttp_pq,trusttunnel,shadowquic,mieru,shadowsocks_2022,sudoku,snell,custom"`
-		NodeID int64    `json:"node_id,omitempty" minimum:"1" doc:"Нода; по умолчанию — своя нода панели"`
-		Port   string   `json:"port,omitempty" pattern:"^[0-9]{1,5}(-[0-9]{1,5})?$"`
-		Dest   string   `json:"dest,omitempty" maxLength:"255" doc:"host:port для REALITY"`
-		Config string   `json:"config,omitempty" maxLength:"65536" doc:"Шаблон листенера (YAML) для preset=custom"`
-		Tags   []string `json:"tags,omitempty" maxItems:"20" doc:"Метки подключения, как у пользователя"`
+		Preset      string         `json:"preset,omitempty" enum:"vless_reality_xhttp,hysteria2,hysteria2_gecko,tuic_v5,vless_reality_vision,vless_reality_grpc,trojan_reality,vless_tls_xhttp,vless_tls_vision,vless_tls_ws,vless_cdn_xhttp,vless_cdn_xhttp_get,anytls,vless_reality_xhttp_pq,trusttunnel,shadowquic,mieru,shadowsocks_2022,sudoku,snell,custom"`
+		Type        string         `json:"type,omitempty" enum:"vless,trojan,hysteria2,tuic,anytls,trusttunnel,shadowquic,mieru,shadowsocks,sudoku,snell" doc:"Тип протокола по схеме (если создаётся не из пресета)"`
+		Fields      map[string]any `json:"fields,omitempty" doc:"Поля протокола по схеме для type"`
+		DisplayName string         `json:"display_name,omitempty" maxLength:"200" doc:"Имя в подписке"`
+		NodeID      int64          `json:"node_id,omitempty" minimum:"1" doc:"Нода; по умолчанию — своя нода панели"`
+		Port        string         `json:"port,omitempty" pattern:"^[0-9]{1,5}(-[0-9]{1,5})?$"`
+		Dest        string         `json:"dest,omitempty" maxLength:"255" doc:"host:port для REALITY"`
+		Config      string         `json:"config,omitempty" maxLength:"65536" doc:"Шаблон листенера (YAML) для preset=custom"`
+		Tags        []string       `json:"tags,omitempty" maxItems:"20" doc:"Метки подключения, как у пользователя"`
 	}
 }
 
@@ -148,6 +154,7 @@ type patchInboundInput struct {
 		Fingerprint *string         `json:"fingerprint,omitempty" maxLength:"32" doc:"Отпечаток TLS у клиентов: из списка (chrome, firefox, safari, ios, android, edge, 360, qq, random, randomized) или своё — латиница, цифры, _; пусто — общий из настроек"`
 		DisplayName *string         `json:"display_name,omitempty" maxLength:"200" doc:"Можно с эмодзи: «🇳🇱 Нидерланды». Пусто — имя по умолчанию"`
 		Config      *string         `json:"config,omitempty" maxLength:"65536" doc:"Шаблон листенера (YAML)"`
+		Fields      map[string]any  `json:"fields,omitempty" doc:"Структурированные поля протокола по схеме"`
 		Listen      *string         `json:"listen,omitempty" maxLength:"64" doc:"Адрес, на котором нода слушает: пусто — все адреса, иначе один IP (127.0.0.1 — за nginx или HAProxy на том же сервере). Свой адрес выключает перенос порта"`
 		Client      *ClientEndpoint `json:"client,omitempty" doc:"Куда подключаются клиенты: адрес, порт, SNI и Host прокси или CDN перед нодой; заменяет всё сразу"`
 		AutoPort    *bool           `json:"auto_port,omitempty" doc:"Нельзя включить, пока у подключения свой адрес (listen)"`
@@ -184,9 +191,11 @@ type validateInboundOutput struct {
 }
 
 type presetsOutput struct{ Body []presets.Info }
+type schemaOutput struct{ Body []proto.ProtocolSchema }
 
 func (h *handlers) registerInbounds() {
 	huma.Register(h.api, huma.Operation{OperationID: "list-presets", Method: http.MethodGet, Path: "/api/v1/presets", Summary: "Доступные пресеты подключений", Tags: []string{"inbounds"}}, h.listPresets)
+	huma.Register(h.api, huma.Operation{OperationID: "list-inbound-schema", Method: http.MethodGet, Path: "/api/v1/inbounds/schema", Summary: "Схема полей по типам подключений", Tags: []string{"inbounds"}}, h.listInboundSchema)
 	huma.Register(h.api, huma.Operation{OperationID: "list-inbounds", Method: http.MethodGet, Path: "/api/v1/inbounds", Summary: "Подключения", Tags: []string{"inbounds"}}, h.listInbounds)
 	huma.Register(h.api, huma.Operation{OperationID: "create-inbound", Method: http.MethodPost, Path: "/api/v1/inbounds", Summary: "Добавить подключение", Tags: []string{"inbounds"}, DefaultStatus: http.StatusCreated}, h.createInbound)
 	huma.Register(h.api, huma.Operation{OperationID: "validate-inbound", Method: http.MethodPost, Path: "/api/v1/inbounds/validate", Summary: "Проверить шаблон листенера без сохранения", Tags: []string{"inbounds"}}, h.validateInbound)
@@ -420,6 +429,10 @@ func (h *handlers) listPresets(context.Context, *struct{}) (*presetsOutput, erro
 	return &presetsOutput{Body: presets.All}, nil
 }
 
+func (h *handlers) listInboundSchema(context.Context, *struct{}) (*schemaOutput, error) {
+	return &schemaOutput{Body: proto.Schema()}, nil
+}
+
 // lastAuto maps inbound ids to their latest automatic change.
 func (h *handlers) lastAuto(ctx context.Context) (map[int64]db.InboundEvent, error) {
 	rows, err := h.d.Store.Q.LastInboundEvents(ctx)
@@ -504,6 +517,11 @@ func (h *handlers) viewInbound(ctx context.Context, in db.Inbound, last map[int6
 		if in.Preset == presets.Custom {
 			v.Title = t.Type()
 		}
+		if rt, err := proto.Parse(config); err == nil {
+			v.Fields = proto.SchemaFieldsOf(rt)
+		} else {
+			v.Fields = proto.SchemaFieldsOf(t)
+		}
 	}
 	if h.d.Nodes != nil {
 		hv, _ := h.d.Nodes.Health(in.NodeID)
@@ -560,6 +578,66 @@ func (h *handlers) restoreSecrets(ctx context.Context, id int64, config string) 
 	return proto.Restore(config, cur.Config), nil
 }
 
+// restoreFieldSecrets replaces proto.Hidden placeholders in structured schema fields with
+// the saved secrets from the existing inbound template.
+func (h *handlers) restoreFieldSecrets(ctx context.Context, id int64, fields map[string]any) error {
+	if id == 0 || !hasHiddenValue(fields) {
+		return nil
+	}
+	cur, err := h.d.Store.Q.GetInbound(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return huma.Error404NotFound("not_found")
+	}
+	if err != nil {
+		return err
+	}
+	tpl, err := proto.Parse(cur.Config)
+	if err != nil {
+		return nil
+	}
+	if curFields := proto.SchemaFieldsOf(tpl); curFields != nil {
+		mergeHiddenFields(fields, curFields)
+	}
+	return nil
+}
+
+func hasHiddenValue(v any) bool {
+	switch x := v.(type) {
+	case string:
+		return x == proto.Hidden
+	case map[string]any:
+		for _, val := range x {
+			if hasHiddenValue(val) {
+				return true
+			}
+		}
+	case []any:
+		for _, val := range x {
+			if hasHiddenValue(val) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func mergeHiddenFields(dst, src map[string]any) {
+	for k, v := range dst {
+		switch x := v.(type) {
+		case string:
+			if x == proto.Hidden {
+				if sv, ok := src[k]; ok {
+					dst[k] = sv
+				}
+			}
+		case map[string]any:
+			if sm, ok := src[k].(map[string]any); ok {
+				mergeHiddenFields(x, sm)
+			}
+		}
+	}
+}
+
 func (h *handlers) validateInbound(ctx context.Context, in *validateInboundInput) (*validateInboundOutput, error) {
 	port := in.Body.Port
 	if port == "" {
@@ -584,7 +662,17 @@ func (h *handlers) validateInbound(ctx context.Context, in *validateInboundInput
 
 func (h *handlers) createInbound(ctx context.Context, in *createInboundInput) (*inboundOutput, error) {
 	b := in.Body
-	row, err := h.d.Inbounds.Create(ctx, domain.NewInbound{NodeID: b.NodeID, Preset: b.Preset, Port: b.Port, Dest: b.Dest, Config: b.Config, Tags: b.Tags})
+	if b.Preset == "" && b.Type == "" {
+		return nil, fieldErr("body.preset", "unknown_preset")
+	}
+	if b.DisplayName != "" {
+		if name := strings.TrimSpace(b.DisplayName); name != "" {
+			if code := h.checkSubName(ctx, name); code != "" {
+				return nil, huma.Error422UnprocessableEntity("bad_name", &huma.ErrorDetail{Location: "body.display_name", Message: code})
+			}
+		}
+	}
+	row, err := h.d.Inbounds.Create(ctx, domain.NewInbound{NodeID: b.NodeID, Preset: b.Preset, Type: b.Type, Fields: b.Fields, DisplayName: b.DisplayName, Port: b.Port, Dest: b.Dest, Config: b.Config, Tags: b.Tags})
 	if err != nil {
 		return nil, inboundError(err, false)
 	}
@@ -680,6 +768,11 @@ func (h *handlers) updateInbound(ctx context.Context, in *patchInboundInput) (*i
 		}
 		b.Config = &config
 	}
+	if b.Fields != nil {
+		if err := h.restoreFieldSecrets(ctx, in.ID, b.Fields); err != nil {
+			return nil, err
+		}
+	}
 	// How a name may look is the subscription's rule; that it is free, the domain's.
 	if b.DisplayName != nil {
 		if name := strings.TrimSpace(*b.DisplayName); name != "" {
@@ -688,7 +781,7 @@ func (h *handlers) updateInbound(ctx context.Context, in *patchInboundInput) (*i
 			}
 		}
 	}
-	p := domain.InboundPatch{Port: b.Port, Enabled: b.Enabled, Config: b.Config, Dest: b.Dest, ServerName: b.ServerName, Fingerprint: b.Fingerprint, Obfs: b.Obfs, XHTTP: b.XHTTP,
+	p := domain.InboundPatch{Port: b.Port, Enabled: b.Enabled, Config: b.Config, SchemaFields: b.Fields, Dest: b.Dest, ServerName: b.ServerName, Fingerprint: b.Fingerprint, Obfs: b.Obfs, XHTTP: b.XHTTP,
 		DisplayName: b.DisplayName, Listen: b.Listen, AutoPort: b.AutoPort, AutoSNI: b.AutoSNI, Outbound: b.Outbound, ExitNodeID: b.ExitNodeID, PoolID: b.PoolID,
 		SNI443: b.SNI443, InAuto: b.InAuto, Tags: b.Tags}
 	if c := b.Client; c != nil {
@@ -768,6 +861,9 @@ func inboundError(err error, dest bool) error {
 	case errors.As(err, &name):
 		return huma.Error409Conflict("name_in_use", &huma.ErrorDetail{Location: "body.display_name", Message: "name_in_use", Value: name.Owner})
 	case errors.As(err, &edit):
+		if edit.Field == "fields" {
+			return huma.Error422UnprocessableEntity("invalid_config", &huma.ErrorDetail{Location: "body.fields." + edit.Err.Field, Message: edit.Err.Code, Value: edit.Err.Field})
+		}
 		// The client endpoint names its part: body.client.sni.
 		location := "body." + edit.Field
 		if part, ok := strings.CutPrefix(edit.Err.Field, "mikan.client."); ok && edit.Field == "client" {

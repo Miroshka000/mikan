@@ -112,6 +112,9 @@ type NodeInfo struct {
 
 	// Tags are the admin's labels of the node, as a user's.
 	Tags []string `json:"tags" doc:"Метки ноды: свои слова админа, по ним фильтруют список"`
+	// Mode is the node's configuration mode (auto, manual, expert).
+	Mode            string   `json:"mode" enum:"auto,manual,expert" doc:"Режим настройки ноды: auto — с дефолтными подключениями, manual — вручную по схеме, expert — расширенный"`
+	MissingDefaults []string `json:"missing_defaults,omitempty" doc:"Пресеты по умолчанию, которых сейчас нет на этой ноде"`
 	// CustomFields are the values of the admin's own fields of nodes (customfields.go).
 	CustomFields map[string]string `json:"custom_fields" doc:"Свои поля админа (GET /api/v1/custom-fields, scope node) по ключу; поля без значения нет в объекте"`
 }
@@ -133,6 +136,7 @@ type createNodeInput struct {
 		Host    string   `json:"host" maxLength:"253" doc:"IP или имя сервера ноды"`
 		Domain  string   `json:"domain,omitempty" maxLength:"253" doc:"Домен для Hysteria2/TUIC и ссылок (необязательно)"`
 		APIPort int      `json:"api_port,omitempty" minimum:"1" maximum:"65535" doc:"Порт API ноды; по умолчанию случайный"`
+		Mode    string   `json:"mode,omitempty" enum:"auto,manual,expert" doc:"Режим ноды: по умолчанию — из настроек панели"`
 		Tags    []string `json:"tags,omitempty" maxItems:"20" doc:"Метки ноды, как у пользователя"`
 	}
 }
@@ -158,8 +162,11 @@ type patchNodeInput struct {
 		APILockdown *bool     `json:"api_lockdown,omitempty" doc:"API ноды только с адресов панели; не для ноды панели"`
 		APIAllow    *[]string `json:"api_allow,omitempty" maxItems:"16" doc:"Ещё сети или адреса (203.0.113.5, 198.51.100.0/24), с которых панель ходит к ноде"`
 		// What the node's users reach on its server's own addresses, past the server's firewall.
-		OwnPorts *[]int    `json:"own_ports,omitempty" maxItems:"16" doc:"Порты адреса самого сервера, которые открыть клиентам этой ноды, например свой DNS; файрвол сервера такие подключения не закрывает. Весь список целиком; пустой убирает все"`
-		Tags     *[]string `json:"tags,omitempty" maxItems:"20" doc:"Метки ноды целиком; пустой список снимает все"`
+		OwnPorts       *[]int    `json:"own_ports,omitempty" maxItems:"16" doc:"Порты адреса самого сервера, которые открыть клиентам этой ноды, например свой DNS; файрвол сервера такие подключения не закрывает. Весь список целиком; пустой убирает все"`
+		Tags           *[]string `json:"tags,omitempty" maxItems:"20" doc:"Метки ноды целиком; пустой список снимает все"`
+		Mode           *string   `json:"mode,omitempty" enum:"auto,manual,expert" doc:"Режим ноды: auto, manual или expert"`
+		CreateDefaults *bool     `json:"create_defaults,omitempty" doc:"Досоздать недостающие подключения по умолчанию (для режима auto)"`
+		ClearDefaults  *bool     `json:"clear_defaults,omitempty" doc:"Удалить незанятые тарифными ограничениями подключения по умолчанию"`
 		// CustomFields are values of the admin's own fields of nodes, by key.
 		CustomFields map[string]string `json:"custom_fields,omitempty" maxProperties:"30" doc:"Значения своих полей по ключу, только названные; пустая строка стирает значение"`
 	}
@@ -184,6 +191,7 @@ func (h *handlers) registerNodes() {
 	huma.Register(h.api, huma.Operation{OperationID: "create-node", Metadata: sessionOnly, Extensions: sessionOnlyExt, Method: http.MethodPost, Path: "/api/v1/nodes", Summary: "Добавить ноду", Tags: []string{"node"}, DefaultStatus: http.StatusCreated}, h.createNode)
 	huma.Register(h.api, huma.Operation{OperationID: "update-node", Metadata: sessionOnly, Extensions: sessionOnlyExt, Method: http.MethodPatch, Path: "/api/v1/nodes/{id}", Summary: "Изменить ноду", Tags: []string{"node"}}, h.updateNode)
 	huma.Register(h.api, huma.Operation{OperationID: "rekey-node", Metadata: sessionOnly, Extensions: sessionOnlyExt, Method: http.MethodPost, Path: "/api/v1/nodes/{id}/key", Summary: "Выпустить новый ключ ноды (старый перестаёт работать)", Tags: []string{"node"}}, h.rekeyNode)
+	huma.Register(h.api, huma.Operation{OperationID: "seed-node-defaults", Metadata: sessionOnly, Extensions: sessionOnlyExt, Method: http.MethodPost, Path: "/api/v1/nodes/{id}/defaults", Summary: "Досоздать подключения по умолчанию на ноде", Tags: []string{"node"}}, h.seedNodeDefaults)
 	huma.Register(h.api, huma.Operation{OperationID: "order-nodes", Method: http.MethodPut, Path: "/api/v1/nodes/order", Summary: "Порядок нод в подписке", Tags: []string{"node"}, DefaultStatus: http.StatusNoContent}, h.orderNodes)
 	huma.Register(h.api, huma.Operation{OperationID: "delete-node", Method: http.MethodDelete, Path: "/api/v1/nodes/{id}", Summary: "Удалить ноду", Tags: []string{"node"}, DefaultStatus: http.StatusNoContent}, h.deleteNode)
 }
@@ -226,8 +234,13 @@ func (h *handlers) orderNodes(ctx context.Context, in *orderNodesInput) (*struct
 }
 
 func (h *handlers) viewNode(ctx context.Context, n db.Node, inbounds []db.Inbound) NodeInfo {
+	nodeInbounds := domain.NodeInbounds(inbounds, n.ID)
+	mode := n.Mode
+	if mode == "" {
+		mode = domain.NodeModeAuto
+	}
 	v := NodeInfo{ID: n.ID, Name: n.Name, PublicName: n.PublicName, Local: n.Address == "", Address: n.Address, Host: domain.NodeHost(n), ServerHost: n.PublicHost, Domain: n.Domain,
-		Tags: domain.DecodeTags(n.Tags), Enabled: n.Enabled != 0, Inbounds: len(domain.NodeInbounds(inbounds, n.ID)), Status: "unknown",
+		Tags: domain.DecodeTags(n.Tags), Mode: mode, MissingDefaults: domain.MissingDefaultPresets(nodeInbounds), Enabled: n.Enabled != 0, Inbounds: len(nodeInbounds), Status: "unknown",
 		FairShare: n.FairShare != 0, ChannelMbps: store.Int64Ptr(n.ChannelMbps), BalanceGroup: n.BalanceGroup, Capacity: store.Int64Ptr(n.Capacity),
 		HTTPRedirect: n.HttpRedirect != 0, SNIRouter: n.SniRouter != 0, SNIByKey: n.SniByKey != 0, FrontPage: n.FrontPage, InAuto: n.NoAuto == 0, APILockdown: n.ApiLockdown != 0, APIAllow: n.ApiAllow,
 		CustomFields: map[string]string{}}
@@ -366,7 +379,7 @@ func (h *handlers) createNode(ctx context.Context, in *createNodeInput) (*nodeKe
 	if err != nil {
 		return nil, err
 	}
-	n, key, err := domain.AddNode(ctx, h.d.Store, panel, domain.NodeInput{Name: b.Name, Host: b.Host, Domain: b.Domain, APIPort: b.APIPort, Tags: b.Tags, PanelURL: h.panelURL(ctx), Rules: rules}, h.d.Now())
+	n, key, err := domain.AddNode(ctx, h.d.Store, panel, domain.NodeInput{Name: b.Name, Host: b.Host, Domain: b.Domain, APIPort: b.APIPort, Mode: b.Mode, Tags: b.Tags, PanelURL: h.panelURL(ctx), Rules: rules}, h.d.Now())
 	if err != nil {
 		return nil, h.nodeErr(err)
 	}
@@ -462,13 +475,31 @@ func (h *handlers) updateNode(ctx context.Context, in *patchNodeInput) (*nodeInf
 		return nil, err
 	}
 	n, err := domain.UpdateNode(ctx, h.d.Store, in.ID, domain.NodePatch{Name: b.Name, PublicName: b.PublicName, Host: b.Host, Domain: b.Domain,
-		Enabled: b.Enabled, FairShare: b.FairShare, ChannelMbps: b.ChannelMbps, HTTPRedirect: b.HTTPRedirect, SNIRouter: b.SNIRouter, SNIByKey: b.SNIByKey, FrontPage: b.FrontPage, InAuto: b.InAuto, Billing: billing, APILockdown: b.APILockdown, APIAllow: b.APIAllow, OwnPorts: b.OwnPorts, Tags: b.Tags, Rules: rules}, h.d.Now())
+		Enabled: b.Enabled, FairShare: b.FairShare, ChannelMbps: b.ChannelMbps, HTTPRedirect: b.HTTPRedirect, SNIRouter: b.SNIRouter, SNIByKey: b.SNIByKey, FrontPage: b.FrontPage, InAuto: b.InAuto, Billing: billing, APILockdown: b.APILockdown, APIAllow: b.APIAllow, OwnPorts: b.OwnPorts, Tags: b.Tags, Mode: b.Mode, Rules: rules}, h.d.Now())
 	if err != nil {
 		return nil, h.nodeErr(err)
 	}
+	if b.CreateDefaults != nil && *b.CreateDefaults && n.Mode == domain.NodeModeAuto {
+		created, err := h.d.Inbounds.SeedDefaults(ctx, n.ID)
+		if err != nil {
+			return nil, inboundError(err, false)
+		}
+		if len(created) > 0 {
+			h.audit(ctx, sessionOf(ctx).AdminID, "node.seed_defaults", "node", strconv.FormatInt(n.ID, 10), map[string]any{"count": len(created)})
+		}
+	}
+	if b.ClearDefaults != nil && *b.ClearDefaults {
+		removed, err := h.d.Inbounds.ClearDefaultInbounds(ctx, n.ID)
+		if err != nil {
+			return nil, err
+		}
+		if removed > 0 {
+			h.audit(ctx, sessionOf(ctx).AdminID, "node.clear_defaults", "node", strconv.FormatInt(n.ID, 10), map[string]any{"count": removed})
+		}
+	}
 	h.nodesChanged()
 	h.d.Changes.SlotsChanged()
-	h.audit(ctx, sessionOf(ctx).AdminID, "node.update", "node", strconv.FormatInt(n.ID, 10), map[string]any{"name": n.Name, "public_name": n.PublicName, "enabled": n.Enabled != 0,
+	h.audit(ctx, sessionOf(ctx).AdminID, "node.update", "node", strconv.FormatInt(n.ID, 10), map[string]any{"name": n.Name, "mode": n.Mode, "public_name": n.PublicName, "enabled": n.Enabled != 0,
 		"fair_share": n.FairShare != 0, "channel_mbps": n.ChannelMbps.Int64, "http_redirect": n.HttpRedirect != 0, "sni_router": n.SniRouter != 0, "sni_by_key": n.SniByKey != 0, "front_page": n.FrontPage, "in_auto": n.NoAuto == 0, "api_lockdown": n.ApiLockdown != 0, "api_allow": n.ApiAllow, "own_ports": n.OwnPorts, "tags": domain.DecodeTags(n.Tags),
 		"billing": billingView(domain.BillingOf(n)), "custom_fields": slices.Sorted(maps.Keys(b.CustomFields))})
 	// The node's change is stored and told already; its fields come after it.
@@ -512,6 +543,8 @@ func (h *handlers) nodeErr(err error) error {
 		return fieldErr("body.api_allow", "api_allow_many")
 	case errors.Is(err, domain.ErrManyOwnPorts):
 		return fieldErr("body.own_ports", "own_ports_many")
+	case errors.Is(err, domain.ErrBadNodeMode):
+		return fieldErr("body.mode", "bad_node_mode")
 	}
 	if fe, ok := fieldFromDomain(err); ok {
 		return fe
@@ -598,6 +631,40 @@ func (h *handlers) rekeyNode(ctx context.Context, in *nodeIDInput) (*nodeKeyOutp
 	out.Body.Node, out.Body.Key, out.Body.Command = h.viewNode(ctx, n, inbounds), key, release.JoinCommand(key)
 	if out.Body.Node.CustomFields, err = nodeFieldsOf(ctx, h.d.Store.Q, n.ID); err != nil {
 		return nil, err
+	}
+	return out, nil
+}
+
+type seedNodeDefaultsOutput struct {
+	Body struct {
+		Node    NodeInfo      `json:"node"`
+		Created []InboundView `json:"created"`
+	}
+}
+
+func (h *handlers) seedNodeDefaults(ctx context.Context, in *nodeIDInput) (*seedNodeDefaultsOutput, error) {
+	n, err := h.getNode(ctx, in.ID)
+	if err != nil {
+		return nil, err
+	}
+	created, err := h.d.Inbounds.SeedDefaults(ctx, n.ID)
+	if err != nil {
+		return nil, inboundError(err, false)
+	}
+	if len(created) > 0 {
+		h.nodesChanged()
+		h.d.Changes.SlotsChanged()
+		h.audit(ctx, sessionOf(ctx).AdminID, "node.seed_defaults", "node", strconv.FormatInt(n.ID, 10), map[string]any{"count": len(created)})
+	}
+	info, err := h.nodeInfo(ctx, n.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := &seedNodeDefaultsOutput{}
+	out.Body.Node = info.Body
+	out.Body.Created = make([]InboundView, 0, len(created))
+	for _, r := range created {
+		out.Body.Created = append(out.Body.Created, h.viewInbound(ctx, r, nil))
 	}
 	return out, nil
 }

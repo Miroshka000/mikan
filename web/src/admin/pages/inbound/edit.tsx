@@ -4,12 +4,14 @@ import { useEffect, useState, type FormEvent } from "react";
 import { api, unwrap, type Inbound, type Schemas } from "../../../api/client";
 import { useFields } from "../../../lib/draft";
 import { fieldErrors, onFormError } from "../../../lib/fields";
-import { qk, useNodes, usePools, usePresets, useSettings } from "../../../api/hooks";
+import { qk, useInboundSchema, useNodes, usePools, usePresets, useSettings } from "../../../api/hooks";
 import { Disclosure } from "../../../components/layout";
 import { Drawer, DrawerFooter } from "../../../components/overlay";
 import { useToast } from "../../../components/toast";
 import { Button, Field, Segmented } from "../../../components/ui";
 import { XHTTP_DEFAULT, XhttpTuning, type XHTTP } from "./xhttp";
+import { SchemaForm } from "./schema-form";
+import { fieldsEqual, normalizeFieldsForSubmit, type FieldValues } from "./schema-model";
 import { SwitchRow } from "../../../components/switch";
 import { MAX_TAGS, parseTags } from "../../../components/tags";
 import { t } from "../../../i18n";
@@ -83,11 +85,14 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
   const qc = useQueryClient();
   const toast = useToast();
   const presets = usePresets();
+  const schemas = useInboundSchema();
   const validate = useValidate();
   const { reset: resetValidate } = validate;
   const [tab, setTab] = useState<"main" | "xhttp" | "config">("main");
   const [form, set, replace] = useFields(() => inboundFormOf(null));
   const { port, dest, sni, fp, obfs, xhttp, outbound, exitNode, poolId, inAuto, name, config, autoPort, autoSni, listenMode, listenIP, clientServer, clientPort, clientSni, cdn, sni443, tags } = form;
+  const [schemaFields, setSchemaFields] = useState<FieldValues>({});
+  const [initialSchemaFields, setInitialSchemaFields] = useState<FieldValues>({});
   const pools = usePools();
   const allNodes = useNodes();
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -98,6 +103,9 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
     if (!inbound) return;
     setTab("main");
     replace(inboundFormOf(inbound));
+    const init = (inbound.fields ?? {}) as FieldValues;
+    setSchemaFields(init);
+    setInitialSchemaFields(init);
     setErrors({});
     resetValidate();
   }, [inbound, replace, resetValidate]);
@@ -131,6 +139,22 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
     },
   });
   const configChanged = !!inbound && config !== inbound.config;
+  const inboundSchema = schemas.data?.find((s) => s.type === inbound?.type);
+  const omitSchemaKeys = new Set<string>();
+  if (inbound?.dest !== undefined) {
+    omitSchemaKeys.add("reality-config.dest");
+    omitSchemaKeys.add("reality-config.server-names");
+  }
+  if (inbound?.obfs !== undefined) {
+    omitSchemaKeys.add("obfs");
+  }
+  if (inbound?.xhttp) {
+    omitSchemaKeys.add("xhttp-config.mode");
+    omitSchemaKeys.add("xhttp-config.path");
+  }
+  const normalizedSchema = inboundSchema ? normalizeFieldsForSubmit(inboundSchema, schemaFields, omitSchemaKeys) : {};
+  const normalizedInitialSchema = inboundSchema ? normalizeFieldsForSubmit(inboundSchema, initialSchemaFields, omitSchemaKeys) : {};
+  const schemaChanged = !!inboundSchema && !fieldsEqual(normalizedSchema, normalizedInitialSchema);
   // Localhost keeps a loopback address it has (::1), else takes 127.0.0.1.
   const listen = listenMode === "all" ? "" : listenMode === "local" ? (inbound && loopback(inbound.listen) ? inbound.listen : "127.0.0.1") : listenIP.trim();
   // Behind a proxy the port is what the proxy forwards to: it never moves on its own.
@@ -154,7 +178,8 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
     if (inbound && JSON.stringify(tagList) !== JSON.stringify(inbound.tags)) body.tags = tagList;
     // The config tab rewrites the whole template; the dest field is a shortcut into it.
     if (configChanged) body.config = config;
-    else if (inbound?.dest !== undefined) {
+    else if (schemaChanged) body.fields = normalizedSchema;
+    if (!configChanged && inbound?.dest !== undefined) {
       const ip = destIsIP(dest);
       if (dest.trim() !== inbound.dest || (ip && sni.trim() !== (inbound.server_names?.[0] ?? ""))) {
         if (ip && !sni.trim()) {
@@ -336,6 +361,7 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
                     onChange={(v) => {
                       if (configChanged) return;
                       set.obfs(v);
+                      setSchemaFields((sf) => ({ ...sf, obfs: v }));
                       setErrors(({ obfs: _, ...rest }) => rest);
                     }}
                     options={[
@@ -559,6 +585,18 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
               {inbound ? (
                 <Disclosure title={t("inbounds.hosts.title")} sub={t("inbounds.hosts.sub")}>
                   <HostsSettings inbound={inbound} defaultFingerprint={settings.data?.client_fingerprint ?? "chrome"} />
+                </Disclosure>
+              ) : null}
+              {inboundSchema ? (
+                <Disclosure title={t("inbounds.schemaSection")} sub={t("inbounds.schemaSectionSub")} open={inbound?.preset === "custom" || Object.keys(errors).some((k) => k.startsWith("fields."))}>
+                  <SchemaForm
+                    schema={inboundSchema}
+                    values={schemaFields}
+                    onChange={setSchemaFields}
+                    errors={errors}
+                    disabled={configChanged}
+                    omitKeys={omitSchemaKeys}
+                  />
                 </Disclosure>
               ) : null}
               <Disclosure title={t("inbounds.auto")} sub={t("settings.autoSub")}>

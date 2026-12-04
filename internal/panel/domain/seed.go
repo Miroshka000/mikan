@@ -21,16 +21,19 @@ func Seed(ctx context.Context, st *store.Store, now time.Time) error {
 		return err
 	}
 	if len(inbounds) == 0 {
-		for _, p := range presets.All {
-			if !p.Default {
-				continue
-			}
-			config, err := presets.NewConfig(p.ID, presets.DefaultDest)
-			if err != nil {
-				return err
-			}
-			if _, err := createInbound(ctx, st.Q, db.CreateInboundParams{NodeID: 1, Name: p.Name, Preset: p.ID, Port: p.Port, Config: config, CreatedAt: now.Unix(), UpdatedAt: now.Unix()}); err != nil {
-				return err
+		n1, err := st.Q.GetNode(ctx, 1)
+		if err == nil && n1.Mode == NodeModeAuto {
+			for _, p := range presets.All {
+				if !p.Default {
+					continue
+				}
+				config, err := presets.NewConfig(p.ID, presets.DefaultDest)
+				if err != nil {
+					return err
+				}
+				if _, err := createInbound(ctx, st.Q, db.CreateInboundParams{NodeID: 1, Name: p.Name, Preset: p.ID, Port: p.Port, Config: config, CreatedAt: now.Unix(), UpdatedAt: now.Unix()}); err != nil {
+					return err
+				}
 			}
 		}
 	}

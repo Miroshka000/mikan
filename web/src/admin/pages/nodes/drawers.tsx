@@ -2,14 +2,14 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Copy, KeyRound } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
-import { api, unwrap, type Schemas } from "../../../api/client";
-import { qk, useSpeedTests } from "../../../api/hooks";
+import { api, unwrap, type NodeMode, type Schemas } from "../../../api/client";
+import { qk, useSettings, useSpeedTests } from "../../../api/hooks";
 import { Drawer, DrawerFooter } from "../../../components/overlay";
 import { Switch, SwitchRow } from "../../../components/switch";
 import { MAX_TAGS, parseTags } from "../../../components/tags";
 import { useToast } from "../../../components/toast";
 import { Button, Field, Segmented } from "../../../components/ui";
-import { t } from "../../../i18n";
+import { t, type Key } from "../../../i18n";
 import { useCopy } from "../../../lib/copy";
 import { onFormError } from "../../../lib/fields";
 import { nodeLabel } from "../../../lib/node-label";
@@ -23,17 +23,26 @@ export type Joined = { id: number; name: string; key: string; command: string };
 
 const NEW_NODE = { name: "", host: "", domain: "", api_port: "" };
 
+const MODE_OPTIONS: { value: NodeMode; labelKey: Key }[] = [
+  { value: "auto", labelKey: "nodes.mode.auto" },
+  { value: "manual", labelKey: "nodes.mode.manual" },
+  { value: "expert", labelKey: "nodes.mode.expert" },
+];
+
 export function AddNodeDrawer({ open, onOpenChange, onJoined }: { open: boolean; onOpenChange: (v: boolean) => void; onJoined: (j: Joined) => void }) {
   const qc = useQueryClient();
   const toast = useToast();
+  const settings = useSettings();
   const [form, setForm] = useState(NEW_NODE);
+  const [mode, setMode] = useState<NodeMode>("auto");
   const [errors, setErrors] = useState<Record<string, string>>({});
   useEffect(() => {
     if (open) {
       setForm(NEW_NODE);
+      setMode(settings.data?.default_node_mode ?? "auto");
       setErrors({});
     }
-  }, [open]);
+  }, [open, settings.data?.default_node_mode]);
   const create = useMutation({
     mutationFn: (body: Schemas["CreateNodeInputBody"]) => unwrap(api.POST("/api/v1/nodes", { body })),
     onSuccess: (r) => {
@@ -52,7 +61,7 @@ export function AddNodeDrawer({ open, onOpenChange, onJoined }: { open: boolean;
       setErrors({ api_port: t("errors.api.bad_port") });
       return;
     }
-    create.mutate({ name: form.name.trim(), host: form.host.trim(), domain: form.domain.trim() || undefined, api_port: port ? Number(port) : undefined });
+    create.mutate({ name: form.name.trim(), host: form.host.trim(), domain: form.domain.trim() || undefined, api_port: port ? Number(port) : undefined, mode });
   };
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => {
     setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -82,6 +91,14 @@ export function AddNodeDrawer({ open, onOpenChange, onJoined }: { open: boolean;
         </Field>
         <Field label={t("nodes.apiPort")} htmlFor="n-port" hint={t("nodes.apiPortHint")} error={errors.api_port}>
           <input id="n-port" className="input max-w-[160px]" inputMode="numeric" value={form.api_port} onChange={set("api_port")} placeholder={t("nodes.apiPortAuto")} aria-invalid={!!errors.api_port} />
+        </Field>
+        <Field label={t("nodes.modeLabel")} hint={t(`nodes.modeHint.${mode}`)}>
+          <Segmented<NodeMode>
+            label={t("nodes.modeLabel")}
+            value={mode}
+            onChange={setMode}
+            options={MODE_OPTIONS.map((o) => ({ value: o.value, label: t(o.labelKey) }))}
+          />
         </Field>
       </form>
     </Drawer>
@@ -128,7 +145,7 @@ export function KeyDrawer({ joined, onClose, actions }: { joined: Joined | null;
 export function EditNodeDrawer({ node, onClose }: { node: Node | null; onClose: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
-  const [form, setForm] = useState({ name: "", public_name: "", host: "", domain: "", enabled: true, fair_share: false, channel: "", group: "", capacity: "", http_redirect: false, sni_router: false, sni_by_key: false, front_page: "", in_auto: true, api_lockdown: false, api_allow: "", own_ports: "", tags: "" });
+  const [form, setForm] = useState({ name: "", public_name: "", host: "", domain: "", enabled: true, mode: "auto" as NodeMode, create_defaults: false, fair_share: false, channel: "", group: "", capacity: "", http_redirect: false, sni_router: false, sni_by_key: false, front_page: "", in_auto: true, api_lockdown: false, api_allow: "", own_ports: "", tags: "" });
   const balance = useBalance();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [billing, setBilling] = useState<BillingForm | null>(null);
@@ -139,7 +156,7 @@ export function EditNodeDrawer({ node, onClose }: { node: Node | null; onClose: 
       setCustom({});
       // The server as it was given, not the address for clients (its domain when it has one):
       // the field saves the server.
-      setForm({ name: node.name, public_name: node.public_name, host: node.server_host, domain: node.domain, enabled: node.enabled, fair_share: node.fair_share, channel: node.channel_mbps != null ? String(node.channel_mbps) : "",
+      setForm({ name: node.name, public_name: node.public_name, host: node.server_host, domain: node.domain, enabled: node.enabled, mode: node.mode, create_defaults: false, fair_share: node.fair_share, channel: node.channel_mbps != null ? String(node.channel_mbps) : "",
         group: node.balance_group, capacity: node.capacity != null ? String(node.capacity) : "", http_redirect: node.http_redirect, sni_router: node.sni_router, sni_by_key: node.sni_by_key, front_page: node.front_page, in_auto: node.in_auto, api_lockdown: node.api_lockdown, api_allow: node.api_allow.join(", "), own_ports: node.own_ports.join(", "), tags: node.tags.join(", ") });
       setErrors({});
     }
@@ -168,7 +185,10 @@ export function EditNodeDrawer({ node, onClose }: { node: Node | null; onClose: 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!node) return;
-    const body: Schemas["PatchNodeInputBody"] = { public_name: form.public_name.trim(), enabled: form.enabled, in_auto: form.in_auto, fair_share: form.fair_share };
+    const body: Schemas["PatchNodeInputBody"] = { public_name: form.public_name.trim(), enabled: form.enabled, mode: form.mode, in_auto: form.in_auto, fair_share: form.fair_share };
+    if (form.mode === "auto" && form.create_defaults) {
+      body.create_defaults = true;
+    }
     // A node without a name of its own (the panel's, shown as "Own node") keeps none: an empty
     // field is no new name, and saving the rest must not fail on it.
     if (form.name.trim() || node.name) body.name = form.name.trim();
@@ -279,6 +299,24 @@ export function EditNodeDrawer({ node, onClose }: { node: Node | null; onClose: 
         <Field label={t("nodes.serving")} hint={t("nodes.servingHint")}>
           <Switch checked={form.enabled} onChange={(v) => setForm((f) => ({ ...f, enabled: v }))} label={t("nodes.serving")} />
         </Field>
+        <div className="dr-sec">
+          <Field label={t("nodes.modeLabel")} hint={t(`nodes.modeHint.${form.mode}`)} error={errors.mode}>
+            <Segmented<NodeMode>
+              label={t("nodes.modeLabel")}
+              value={form.mode}
+              onChange={(m) => setForm((f) => ({ ...f, mode: m, create_defaults: m === "auto" && node?.mode !== "auto" && (node?.missing_defaults?.length ?? 0) > 0 }))}
+              options={MODE_OPTIONS.map((o) => ({ value: o.value, label: t(o.labelKey) }))}
+            />
+          </Field>
+          {form.mode === "auto" && (node?.missing_defaults?.length ?? 0) > 0 ? (
+            <SwitchRow
+              label={t("nodes.createDefaults")}
+              sub={t("nodes.createDefaultsHint", { count: node?.missing_defaults?.length ?? 0 })}
+              checked={form.create_defaults}
+              onChange={(v) => setForm((f) => ({ ...f, create_defaults: v }))}
+            />
+          ) : null}
+        </div>
         <div className="dr-sec">
           <SwitchRow className="pt-0" label={t("nodes.inAuto")} sub={t("nodes.inAutoHint")} checked={form.in_auto} onChange={(v) => setForm((f) => ({ ...f, in_auto: v }))} />
         </div>

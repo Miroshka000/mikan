@@ -1261,6 +1261,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/inbounds/schema": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Схема полей по типам подключений */
+        get: operations["list-inbound-schema"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/inbounds/validate": {
         parameters: {
             query?: never;
@@ -1720,6 +1737,23 @@ export interface paths {
         get: operations["node-clients"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/nodes/{id}/defaults": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Досоздать подключения по умолчанию на ноде */
+        post: operations["seed-node-defaults"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5391,6 +5425,12 @@ export interface components {
             config?: string;
             /** @description host:port для REALITY */
             dest?: string;
+            /** @description Имя в подписке */
+            display_name?: string;
+            /** @description Поля протокола по схеме для type */
+            fields?: {
+                [key: string]: unknown;
+            };
             /**
              * Format: int64
              * @description Нода; по умолчанию — своя нода панели
@@ -5398,9 +5438,14 @@ export interface components {
             node_id?: number;
             port?: string;
             /** @enum {string} */
-            preset: "vless_reality_xhttp" | "hysteria2" | "hysteria2_gecko" | "tuic_v5" | "vless_reality_vision" | "vless_reality_grpc" | "trojan_reality" | "vless_tls_xhttp" | "vless_tls_vision" | "vless_tls_ws" | "vless_cdn_xhttp" | "vless_cdn_xhttp_get" | "anytls" | "vless_reality_xhttp_pq" | "trusttunnel" | "shadowquic" | "mieru" | "shadowsocks_2022" | "sudoku" | "snell" | "custom";
+            preset?: "vless_reality_xhttp" | "hysteria2" | "hysteria2_gecko" | "tuic_v5" | "vless_reality_vision" | "vless_reality_grpc" | "trojan_reality" | "vless_tls_xhttp" | "vless_tls_vision" | "vless_tls_ws" | "vless_cdn_xhttp" | "vless_cdn_xhttp_get" | "anytls" | "vless_reality_xhttp_pq" | "trusttunnel" | "shadowquic" | "mieru" | "shadowsocks_2022" | "sudoku" | "snell" | "custom";
             /** @description Метки подключения, как у пользователя */
             tags?: string[];
+            /**
+             * @description Тип протокола по схеме (если создаётся не из пресета)
+             * @enum {string}
+             */
+            type?: "vless" | "trojan" | "hysteria2" | "tuic" | "anytls" | "trusttunnel" | "shadowquic" | "mieru" | "shadowsocks" | "sudoku" | "snell";
         };
         CreateNodeInputBody: {
             /**
@@ -5412,6 +5457,11 @@ export interface components {
             domain?: string;
             /** @description IP или имя сервера ноды */
             host: string;
+            /**
+             * @description Режим ноды: по умолчанию — из настроек панели
+             * @enum {string}
+             */
+            mode?: "auto" | "manual" | "expert";
             name: string;
             /** @description Метки ноды, как у пользователя */
             tags?: string[];
@@ -5786,6 +5836,11 @@ export interface components {
              * @description Цена одного устройства в Stars; null — не за Stars
              */
             price_stars: number | null;
+        };
+        FieldWhen: {
+            equals?: string;
+            field: string;
+            not_empty?: boolean;
         };
         FiltersView: {
             egress: components["schemas"]["EgressFilter"];
@@ -6468,6 +6523,10 @@ export interface components {
              * @description Нода, через которую выходит трафик, если outbound=node
              */
             exit_node_id?: number;
+            /** @description Структурированные поля протокола по схеме */
+            fields?: {
+                [key: string]: unknown;
+            };
             /** @description Отпечаток TLS (uTLS) у клиентов; пусто — общий из настроек */
             fingerprint?: string;
             /** @description ALPN, которые можно задать адресам для клиентов: у QUIC — из ALPN самого подключения, у TLS по TCP — h2 и http/1.1, без TLS ноды — ничего */
@@ -7155,6 +7214,13 @@ export interface components {
             mem_total: number;
             /** Format: int64 */
             mem_used: number;
+            /** @description Пресеты по умолчанию, которых сейчас нет на этой ноде */
+            missing_defaults?: string[];
+            /**
+             * @description Режим настройки ноды: auto — с дефолтными подключениями, manual — вручную по схеме, expert — расширенный
+             * @enum {string}
+             */
+            mode: "auto" | "manual" | "expert";
             /** @description Группа в подписке, например «🇳🇱 Нидерланды»; её флаг — префикс имён подключений */
             name: string;
             /** @description Ближайшая оплата сегодня или позже, YYYY-MM-DD (UTC); нет — оплата не задана или разовая прошла */
@@ -7725,6 +7791,10 @@ export interface components {
              * @description Для outbound=node: через какую ноду
              */
             exit_node_id?: number;
+            /** @description Структурированные поля протокола по схеме */
+            fields?: {
+                [key: string]: unknown;
+            };
             /** @description Отпечаток TLS у клиентов: из списка (chrome, firefox, safari, ios, android, edge, 360, qq, random, randomized) или своё — латиница, цифры, _; пусто — общий из настроек */
             fingerprint?: string;
             /** @description Подключение в «Авто» подписки; false — только в списке и группе страны */
@@ -7775,6 +7845,10 @@ export interface components {
              * @description Ширина канала ноды, Мбит/с в каждую сторону
              */
             channel_mbps?: number;
+            /** @description Удалить незанятые тарифными ограничениями подключения по умолчанию */
+            clear_defaults?: boolean;
+            /** @description Досоздать недостающие подключения по умолчанию (для режима auto) */
+            create_defaults?: boolean;
             /** @description Значения своих полей по ключу, только названные; пустая строка стирает значение */
             custom_fields?: {
                 [key: string]: string;
@@ -7793,6 +7867,11 @@ export interface components {
             http_redirect?: boolean;
             /** @description Серверы ноды в «Авто» подписки; false — только в списке и группе страны */
             in_auto?: boolean;
+            /**
+             * @description Режим ноды: auto, manual или expert
+             * @enum {string}
+             */
+            mode?: "auto" | "manual" | "expert";
             name?: string;
             /** @description Порты адреса самого сервера, которые открыть клиентам этой ноды, например свой DNS; файрвол сервера такие подключения не закрывает. Весь список целиком; пустой убирает все */
             own_ports?: number[];
@@ -7865,6 +7944,8 @@ export interface components {
             client_fingerprint?: string;
             /** @enum {string} */
             default_lang?: "auto" | "ru" | "en";
+            /** @enum {string} */
+            default_node_mode?: "auto" | "manual" | "expert";
             device_binding?: boolean;
             device_reports?: boolean;
             device_require_hwid?: boolean;
@@ -7879,6 +7960,7 @@ export interface components {
             /** @description happ://routing/…, auto — собрать из маршрутизации; пусто — не отдавать */
             happ_routing?: string;
             link_reissue?: components["schemas"]["ReissueRules"];
+            node_mode_wizard_done?: boolean;
             /** @description Пусто — по бренду */
             panel_app_name?: string;
             public_host?: string;
@@ -8447,6 +8529,16 @@ export interface components {
             /** Format: int64 */
             successful_activations: number;
         };
+        ProtocolSchema: {
+            default_port: string;
+            fields: components["schemas"]["SchemaField"][];
+            network: string;
+            node_cert?: boolean;
+            secured?: boolean;
+            shared?: boolean;
+            title: string;
+            type: string;
+        };
         PutAppIconInputBody: {
             /** @description Картинка в base64: PNG, JPEG или WebP до 128 КБ, лучше квадратная. SVG не принимается */
             data: string;
@@ -8881,6 +8973,24 @@ export interface components {
             /** @description Свой домен с сертификатом панели */
             self_steal?: components["schemas"]["Result"];
         };
+        SchemaField: {
+            default?: unknown;
+            fields?: components["schemas"]["SchemaField"][];
+            key: string;
+            kind: string;
+            /** Format: int64 */
+            max?: number;
+            /** Format: int64 */
+            min?: number;
+            options?: string[];
+            placeholder?: string;
+            required?: boolean;
+            when?: components["schemas"]["FieldWhen"];
+        };
+        SeedNodeDefaultsOutputBody: {
+            created: components["schemas"]["InboundView"][];
+            node: components["schemas"]["NodeInfo"];
+        };
         Servers: {
             auto?: string;
             /** Format: int64 */
@@ -8995,6 +9105,11 @@ export interface components {
              * @enum {string}
              */
             default_lang: "auto" | "ru" | "en";
+            /**
+             * @description Режим нод по умолчанию при добавлении новой ноды: auto, manual или expert
+             * @enum {string}
+             */
+            default_node_mode: "auto" | "manual" | "expert";
             /** @description Привязывать подписку к устройствам: у каждого устройства свои ключи */
             device_binding: boolean;
             /** @description Принимать отчёты приложений mikan (Mikan, Kabosu): какие серверы у них не работают и в какой сети. Их видно по нодам, автоподбор учитывает их рядом с активностью устройств. Выключено: приложения получают 404, автоподбор отчёты не учитывает */
@@ -9019,6 +9134,8 @@ export interface components {
             happ_routing: string;
             /** @description Как часто подписчик может сменить свою ссылку подписки сам (бот и Mini App) */
             link_reissue: components["schemas"]["ReissueRules"];
+            /** @description Пройден ли выбор режима после установки */
+            node_mode_wizard_done: boolean;
             /** @description Название панели, установленной как приложение (ярлык на рабочем столе, в меню, на главном экране); пусто — бренд, без бренда — mikan */
             panel_app_name: string;
             /** Format: int64 */
@@ -13857,6 +13974,35 @@ export interface operations {
             };
         };
     };
+    "list-inbound-schema": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProtocolSchema"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "validate-inbound": {
         parameters: {
             query?: never;
@@ -14940,6 +15086,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NodeClientsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "seed-node-defaults": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeedNodeDefaultsOutputBody"];
                 };
             };
             /** @description Error */

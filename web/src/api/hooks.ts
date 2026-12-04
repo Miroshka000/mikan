@@ -19,6 +19,7 @@ export const qk = {
   // Under the inbounds: a change of any of them (or of their addresses) moves the list.
   serverOrder: ["inbounds", "order"] as const,
   presets: ["presets"] as const,
+  inboundSchema: ["inbound-schema"] as const,
   overview: ["overview"] as const,
   traffic: (range: string) => ["traffic", range] as const,
   node: ["node"] as const,
@@ -206,6 +207,10 @@ export function useServerOrder(enabled = true) {
 
 export function usePresets() {
   return useQuery({ queryKey: qk.presets, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/presets", { signal })), staleTime: Infinity });
+}
+
+export function useInboundSchema() {
+  return useQuery({ queryKey: qk.inboundSchema, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/inbounds/schema", { signal })), staleTime: Infinity });
 }
 
 /**

@@ -980,7 +980,8 @@
       "acme_failed": "The certificate was not issued",
       "zerossl_email_required": "ZeroSSL needs an e-mail",
       "zerossl_eab_failed": "ZeroSSL gave no key for this e-mail. Check the address or try later",
-      "google_eab_required": "Google Trust Services needs an EAB key: keyId and HMAC"
+      "google_eab_required": "Google Trust Services needs an EAB key: keyId and HMAC",
+      "bad_node_mode": "Unknown node mode. Available: Auto, Manual, Expert"
     }
   },
   "login": {
@@ -1054,7 +1055,16 @@
     "plusMonth": "+1 month",
     "top": "Most traffic",
     "topSub": "since the start of the month",
-    "topEmpty": "Statistics will appear once clients start connecting."
+    "topEmpty": "Statistics will appear once clients start connecting.",
+    "modeWizard": {
+      "title": "How should connections be set up?",
+      "sub": "Choose the operating mode for the panel and nodes. You can switch it anytime in Settings or on each node.",
+      "clearDefaults": "Remove default connections on this node",
+      "clearDefaultsHint": "Clear the pre-created default protocols so you start with an empty list",
+      "skip": "Keep current",
+      "apply": "Apply mode",
+      "saved": "Mode saved"
+    }
   },
   "users": {
     "loadFailed": "Could not load the list",
@@ -2418,6 +2428,138 @@
         "only": "Chosen groups only",
         "never": "Everyone but the chosen groups"
       }
+    },
+    "addKindLabel": "Creation method",
+    "addKindPreset": "Preset",
+    "addKindSchema": "By protocol type",
+    "addKindCustom": "Custom JSON",
+    "manualEmptyText": "This node is in Manual mode: default connections are not created automatically. Add the protocols you need manually.",
+    "schemaSection": "Protocol options",
+    "schemaSectionSub": "Transport, security, obfuscation and limits for the chosen protocol type",
+    "schemaOptionNone": "Default / none",
+    "schemaListHint": "Comma-separated values",
+    "schemaSecretHint": "Leave blank on creation — the panel generates it automatically",
+    "schemaSecretPlaceholder": "Leave blank to auto-generate",
+    "schemaGenerate": "Generate",
+    "schemaFields": {
+      "transport": { "label": "Transport" },
+      "security": { "label": "Security / masking" },
+      "flow": { "label": "Flow" },
+      "ws-path": { "label": "WebSocket path" },
+      "grpc-service-name": { "label": "gRPC service name" },
+      "xhttp-config": {
+        "label": "XHTTP settings",
+        "mode": { "label": "XHTTP mode" },
+        "path": { "label": "XHTTP path" }
+      },
+      "reality-config": {
+        "label": "REALITY settings",
+        "dest": { "label": "Masquerade target (dest)" },
+        "server-names": { "label": "SNI (server-names)" },
+        "private-key": { "label": "X25519 private key" },
+        "short-id": { "label": "Short ID" },
+        "max-time-difference": { "label": "Max time difference (ms)" }
+      },
+      "decryption": { "label": "Post-quantum decryption", "hint": "ML-KEM-768 key for VLESS (optional)" },
+      "mux-option": {
+        "label": "Multiplexing (Mux)",
+        "padding": { "label": "Padding" },
+        "max-streams": { "label": "Max streams per connection" },
+        "brutal": {
+          "label": "Hysteria Brutal",
+          "enabled": { "label": "Enable Brutal" },
+          "up": { "label": "Upload rate" },
+          "down": { "label": "Download rate" }
+        }
+      },
+      "obfs": { "label": "Obfuscation" },
+      "obfs-password": { "label": "Obfuscation password" },
+      "obfs-min-packet-size": { "label": "Min packet size (bytes)" },
+      "obfs-max-packet-size": { "label": "Max packet size (bytes)" },
+      "alpn": { "label": "ALPN" },
+      "up": { "label": "Upload limit (up)" },
+      "down": { "label": "Download limit (down)" },
+      "ignore-client-bandwidth": { "label": "Ignore client bandwidth" },
+      "masquerade": { "label": "Masquerade URL" },
+      "max-idle-time": { "label": "Idle timeout (ms)" },
+      "cwnd": { "label": "Initial cwnd" },
+      "bbr-profile": { "label": "BBR profile" },
+      "udp-mtu": { "label": "UDP MTU" },
+      "initial-stream-receive-window": { "label": "Initial stream receive window" },
+      "max-stream-receive-window": { "label": "Max stream receive window" },
+      "initial-connection-receive-window": { "label": "Initial connection receive window" },
+      "max-connection-receive-window": { "label": "Max connection receive window" },
+      "congestion-controller": { "label": "Congestion controller" },
+      "authentication-timeout": { "label": "Authentication timeout (ms)" },
+      "max-udp-relay-packet-size": { "label": "Max UDP relay packet size" },
+      "padding-scheme": { "label": "Padding scheme", "hint": "Line-by-line packet size rules for AnyTLS" },
+      "jls-upstream": {
+        "label": "JLS upstream",
+        "addr": { "label": "Address (host:port)" },
+        "sni": { "label": "SNI" }
+      },
+      "quic-versions": { "label": "QUIC versions" },
+      "max-datagram-frame-size": { "label": "Max datagram frame size" },
+      "recv-window-conn": { "label": "Connection receive window" },
+      "recv-window": { "label": "Stream receive window" },
+      "disable-mtu-discovery": { "label": "Disable Path MTU discovery" },
+      "cipher": { "label": "Cipher" },
+      "password": { "label": "Password / key" },
+      "key": { "label": "Key (hex/base64)" },
+      "aead-method": { "label": "AEAD method" },
+      "padding-min": { "label": "Min padding (%)" },
+      "padding-max": { "label": "Max padding (%)" },
+      "table-type": { "label": "Table type" },
+      "handshake-timeout": { "label": "Handshake timeout (s)" },
+      "enable-pure-downlink": { "label": "Pure downlink" },
+      "httpmask": {
+        "label": "HTTP masquerade",
+        "disable": { "label": "Disable HTTP masquerade" },
+        "mode": { "label": "HTTP masquerade mode" },
+        "path-root": { "label": "Path root" }
+      },
+      "psk": { "label": "PSK key" },
+      "version": { "label": "Snell version" },
+      "obfs-opts": {
+        "label": "Obfuscation",
+        "mode": { "label": "Mode" },
+        "host": { "label": "Host header" }
+      }
+    },
+    "schemaOptions": {
+      "tcp": "TCP",
+      "TCP": "TCP",
+      "xhttp": "XHTTP",
+      "ws": "WebSocket",
+      "grpc": "gRPC",
+      "reality": "REALITY",
+      "tls": "TLS (node certificate)",
+      "xtls-rprx-vision": "xtls-rprx-vision",
+      "stream-one": "stream-one",
+      "stream-up": "stream-up",
+      "packet-up": "packet-up",
+      "salamander": "Salamander",
+      "gecko": "Gecko",
+      "conservative": "Conservative",
+      "standard": "Standard",
+      "aggressive": "Aggressive",
+      "bbr": "BBR",
+      "cubic": "Cubic",
+      "new_reno": "New Reno",
+      "2022-blake3-aes-128-gcm": "2022-blake3-aes-128-gcm",
+      "2022-blake3-aes-256-gcm": "2022-blake3-aes-256-gcm",
+      "2022-blake3-chacha20-poly1305": "2022-blake3-chacha20-poly1305",
+      "chacha20-poly1305": "chacha20-poly1305",
+      "aes-128-gcm": "aes-128-gcm",
+      "prefer_ascii": "prefer_ascii",
+      "prefer_entropy": "prefer_entropy",
+      "up_ascii_down_entropy": "up_ascii_down_entropy",
+      "up_entropy_down_ascii": "up_entropy_down_ascii",
+      "legacy": "legacy",
+      "stream": "stream",
+      "poll": "poll",
+      "auto": "auto",
+      "http": "HTTP"
     }
   },
   "settings": {
@@ -3906,7 +4048,15 @@
     "density": "Density",
     "densityHint": "Compact takes the extra room out of tables, cards and forms so more fits on the screen. Mouse only: on a phone or tablet the buttons stay large. Kept in this browser.",
     "densityComfortable": "Comfortable",
-    "densityCompact": "Compact"
+    "densityCompact": "Compact",
+    "nodeMode": {
+      "title": "Node operating mode",
+      "sub": "Controls whether new nodes start with default connections automatically",
+      "defaultLabel": "Default mode for new nodes",
+      "localLabel": "Panel own node mode",
+      "localSaved": "Panel node mode switched to {mode}",
+      "missingDefaults": "Default connections missing on this node: {count}"
+    }
   },
   "deviceMode": {
     "label": "How to count:",
@@ -4266,7 +4416,22 @@
     "frontPageNone": "None",
     "frontPageMaintenance": "Maintenance",
     "frontPageCats": "Cat clicker",
-    "frontPageRouter": "With the shared port 443 the node's domain and a request with no name get it too: the node's real certificate, TLS 1.2 or later, HSTS. A domain a protocol on the shared 443 takes stays with the protocol and shows the page too if it is XHTTP, WebSocket or gRPC."
+    "frontPageRouter": "With the shared port 443 the node's domain and a request with no name get it too: the node's real certificate, TLS 1.2 or later, HSTS. A domain a protocol on the shared 443 takes stays with the protocol and shows the page too if it is XHTTP, WebSocket or gRPC.",
+    "modeLabel": "Node mode",
+    "mode": {
+      "auto": "Auto",
+      "manual": "Manual",
+      "expert": "Expert"
+    },
+    "modeHint": {
+      "auto": "The panel creates and manages default connections automatically.",
+      "manual": "The node starts empty — add protocols yourself via protocol builder or presets.",
+      "expert": "Empty start with extended protocol controls for fine-grained setup."
+    },
+    "createDefaults": "Create missing default connections",
+    "createDefaultsHint": "Add {count} missing default presets on free ports for Auto mode",
+    "seedDefaults": "Create default connections",
+    "defaultsAdded": "Default connections added: {count}"
   },
   "serverOrder": {
     "title": "Subscription order",
