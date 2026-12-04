@@ -104,8 +104,9 @@ func TestNodeModeAndSchemaInboundAPI(t *testing.T) {
 	if in.DisplayName != "Sudoku Manual" || in.SubName != "Sudoku Manual" {
 		t.Fatalf("inbound display/sub name = %q/%q, want Sudoku Manual", in.DisplayName, in.SubName)
 	}
-	if in.Fields["key"] != "<hidden>" {
-		t.Fatalf("expected redacted secret key in InboundView.Fields, got %v", in.Fields["key"])
+	origKey, _ := in.Fields["key"].(string)
+	if origKey == "" || origKey == proto.Hidden {
+		t.Fatalf("expected non-empty secret key in admin InboundView.Fields, got %v", in.Fields["key"])
 	}
 
 	code, body = f.send(http.MethodPatch, "/api/v1/inbounds/"+strconv.FormatInt(in.ID, 10), `{
@@ -120,6 +121,9 @@ func TestNodeModeAndSchemaInboundAPI(t *testing.T) {
 	}
 	if updatedIn.Fields["padding-min"] != float64(4) && updatedIn.Fields["padding-min"] != 4 {
 		t.Fatalf("expected padding-min=4, got %v", updatedIn.Fields["padding-min"])
+	}
+	if updatedIn.Fields["key"] != origKey {
+		t.Fatalf("expected <hidden> patch to preserve key %q, got %v", origKey, updatedIn.Fields["key"])
 	}
 
 	// Node Profiles CRUD + apply API.

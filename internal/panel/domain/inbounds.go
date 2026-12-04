@@ -188,7 +188,7 @@ func (s *Inbounds) Create(ctx context.Context, in NewInbound) (db.Inbound, error
 	return row, err
 }
 
-func (s *Inbounds) prepareInbound(ctx context.Context, in NewInbound, skipPorts map[string]bool, ignoreInboundIDs map[int64]bool) (preparedInbound, error) {
+func (s *Inbounds) prepareInbound(ctx context.Context, in NewInbound, reserved []PortSpec, ignoreInboundIDs map[int64]bool) (preparedInbound, error) {
 	fromSchema := in.Type != "" && in.Config == ""
 	preset := in.Preset
 	if fromSchema {
@@ -212,7 +212,7 @@ func (s *Inbounds) prepareInbound(ctx context.Context, in NewInbound, skipPorts 
 	}
 	port := in.Port
 	if port == "" && defPort != "" {
-		if port, err = s.defaultPortExcluding(ctx, node, defPort, defNet, skipPorts, ignoreInboundIDs); err != nil {
+		if port, err = s.defaultPortExcluding(ctx, node, defPort, defNet, reserved, ignoreInboundIDs); err != nil {
 			return preparedInbound{}, err
 		}
 	}
@@ -351,7 +351,7 @@ func (s *Inbounds) defaultPort(ctx context.Context, node db.Node, port, network 
 	return s.defaultPortExcluding(ctx, node, port, network, nil, nil)
 }
 
-func (s *Inbounds) defaultPortExcluding(ctx context.Context, node db.Node, port, network string, skipPorts map[string]bool, ignoreInboundIDs map[int64]bool) (string, error) {
+func (s *Inbounds) defaultPortExcluding(ctx context.Context, node db.Node, port, network string, reserved []PortSpec, ignoreInboundIDs map[int64]bool) (string, error) {
 	lo, hi, ok := ParsePort(port)
 	if !ok || lo != hi {
 		return port, nil
@@ -361,14 +361,17 @@ func (s *Inbounds) defaultPortExcluding(ctx context.Context, node db.Node, port,
 		return "", err
 	}
 	m = m.WithoutInbounds(ignoreInboundIDs).WithHost(s.host.of(node.ID))
-	if _, busy := m.Busy(port, network, PortHolder{}); !busy && !m.host.Listens(network, lo) && !skipPorts[port] {
+	for _, r := range reserved {
+		m.Reserve(r.Port, r.Network)
+	}
+	if _, busy := m.Busy(port, network, PortHolder{}); !busy && !m.host.Listens(network, lo) {
 		return port, nil
 	}
 	anyPort, err := settings.New(s.st.Q).On(ctx, settings.AnyPort)
 	if err != nil {
 		return "", err
 	}
-	if free := m.PickPorts(network, anyPort, skipPorts); len(free) > 0 {
+	if free := m.PickPorts(network, anyPort, nil); len(free) > 0 {
 		return free[0], nil
 	}
 	return port, nil
@@ -489,6 +492,12 @@ func (s *Inbounds) update(ctx context.Context, id int64, p InboundPatch) (prev, 
 	node, err := s.node(ctx, prev.NodeID)
 	if err != nil {
 		return fail(err)
+	}
+	if p.Config == nil && node.Mode != NodeModeExpert {
+		if t, perr := proto.Parse(next.Config); perr == nil && t.Ext().Expert && !proto.HasExtraKeys(t) && t.Ext().ClientFormats == nil {
+			proto.SetExpert(t, false)
+			next.Config = proto.Marshal(t)
+		}
 	}
 	if p.ClearCert {
 		next.CertPem, next.KeyPem = "", ""
@@ -716,7 +725,15 @@ func editTemplate(config string, p InboundPatch) (string, error) {
 		edits = append(edits, templateEdit{"fields", func(t proto.Template) error { return proto.ApplySchemaFields(t, p.SchemaFields, false) }})
 	}
 	if p.ClearFormats {
-		edits = append(edits, templateEdit{"client_formats", func(t proto.Template) error { return proto.SetClientFormats(t, nil) }})
+		edits = append(edits, templateEdit{"client_formats", func(t proto.Template) error {
+			if err := proto.SetClientFormats(t, nil); err != nil {
+				return err
+			}
+			if !proto.HasExtraKeys(t) {
+				proto.SetExpert(t, false)
+			}
+			return nil
+		}})
 	} else if p.ClientFormats != nil {
 		edits = append(edits, templateEdit{"client_formats", func(t proto.Template) error { return proto.SetClientFormats(t, p.ClientFormats) }})
 	}

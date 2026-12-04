@@ -138,7 +138,7 @@ function clearedSentinel(f: SchemaField): unknown {
     case "secret":
       return "";
     case "int":
-      return 0;
+      return "";
     case "bool":
       return f.default === true;
     case "string_list":
@@ -161,7 +161,8 @@ function normalizeOne(f: SchemaField, raw: unknown, omitKeys?: ReadonlySet<strin
     case "int": {
       if (raw === "") return undefined;
       const n = typeof raw === "number" ? raw : Number(raw);
-      if (!Number.isInteger(n) || n === 0) return undefined;
+      if (!Number.isInteger(n)) return undefined;
+      if (n === 0) return f.min === 0 ? 0 : undefined;
       return n;
     }
     case "bool": {

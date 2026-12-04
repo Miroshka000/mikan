@@ -107,7 +107,7 @@ func expandLine(line string, snippets map[string]string, stack map[string]bool, 
 	// Standalone placeholder on its own indented line -> indent every non-empty line of the snippet body.
 	if len(matches) == 1 && matches[0][0] == len(indent) && matches[0][1] == len(trimmedRight) {
 		slug := coreLine[matches[0][2]:matches[0][3]]
-		body, err := resolveSnippet(slug, snippets, stack, limit)
+		body, err := resolveSnippet(slug, snippets, stack, MaxTemplateSize)
 		if err != nil {
 			return "", err
 		}
@@ -151,7 +151,7 @@ func expandLine(line string, snippets map[string]string, stack map[string]bool, 
 		}
 		b.WriteString(literal)
 		slug := coreLine[m[2]:m[3]]
-		body, err := resolveSnippet(slug, snippets, stack, limit-b.Len())
+		body, err := resolveSnippet(slug, snippets, stack, MaxTemplateSize)
 		if err != nil {
 			return "", err
 		}

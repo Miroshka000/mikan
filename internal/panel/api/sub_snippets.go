@@ -107,6 +107,10 @@ func (h *handlers) listSubSnippets(ctx context.Context, in *listSubSnippetsInput
 	return out, nil
 }
 
+var errSnippetStale = errors.New("snippet_stale")
+
+const snippetWriteTries = 3
+
 func (h *handlers) createSubSnippet(ctx context.Context, in *createSubSnippetInput) (*subSnippetOutput, error) {
 	b := in.Body
 	slug := strings.ToLower(strings.TrimSpace(b.Slug))
@@ -123,57 +127,68 @@ func (h *handlers) createSubSnippet(ctx context.Context, in *createSubSnippetInp
 	if strings.TrimSpace(b.Body) == "" {
 		return nil, fieldErr("body.body", "template_empty")
 	}
-	if err := h.checkSnippetChange(ctx, 0, "", slug, b.Core, b.Body); err != nil {
-		return nil, err
+	var row db.SubSnippet
+	for range snippetWriteTries {
+		snapSnippets, err := h.d.Store.Q.ListSubSnippets(ctx)
+		if err != nil {
+			return nil, err
+		}
+		snapTpls, err := h.d.Store.Q.ListSubTemplates(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if err := h.checkSnippetChange(ctx, 0, "", slug, b.Core, b.Body, snapSnippets, snapTpls); err != nil {
+			return nil, err
+		}
+		now := h.d.Now().Unix()
+		err = h.d.Store.Tx(ctx, func(q *db.Queries) error {
+			curSnippets, err := q.ListSubSnippets(ctx)
+			if err != nil {
+				return err
+			}
+			curTpls, err := q.ListSubTemplates(ctx)
+			if err != nil {
+				return err
+			}
+			if !snippetSnapshotMatch(snapSnippets, curSnippets, snapTpls, curTpls) {
+				return errSnippetStale
+			}
+			row, err = q.CreateSubSnippet(ctx, db.CreateSubSnippetParams{
+				Slug:        slug,
+				Name:        name,
+				Core:        b.Core,
+				Description: strings.TrimSpace(b.Description),
+				Body:        b.Body,
+				CreatedAt:   now,
+				UpdatedAt:   now,
+			})
+			return err
+		})
+		if errors.Is(err, errSnippetStale) {
+			continue
+		}
+		if store.IsUnique(err) {
+			return nil, huma.Error409Conflict("name_in_use", &huma.ErrorDetail{Location: "body.slug", Message: "name_in_use"})
+		}
+		if err != nil {
+			return nil, err
+		}
+		settings.Touch()
+		h.audit(ctx, sessionOf(ctx).AdminID, "sub_snippet.create", "sub_snippet", strconv.FormatInt(row.ID, 10), map[string]any{"slug": row.Slug, "core": row.Core})
+		return &subSnippetOutput{Body: h.viewSubSnippet(ctx, row)}, nil
 	}
-	now := h.d.Now().Unix()
-	row, err := h.d.Store.Q.CreateSubSnippet(ctx, db.CreateSubSnippetParams{
-		Slug:        slug,
-		Name:        name,
-		Core:        b.Core,
-		Description: strings.TrimSpace(b.Description),
-		Body:        b.Body,
-		CreatedAt:   now,
-		UpdatedAt:   now,
-	})
-	if store.IsUnique(err) {
-		return nil, huma.Error409Conflict("name_in_use", &huma.ErrorDetail{Location: "body.slug", Message: "name_in_use"})
-	}
-	if err != nil {
-		return nil, err
-	}
-	settings.Touch()
-	h.audit(ctx, sessionOf(ctx).AdminID, "sub_snippet.create", "sub_snippet", strconv.FormatInt(row.ID, 10), map[string]any{"slug": row.Slug, "core": row.Core})
-	return &subSnippetOutput{Body: h.viewSubSnippet(ctx, row)}, nil
+	return nil, huma.Error409Conflict("snippet_in_use", &huma.ErrorDetail{Location: "body.slug", Message: "snippet_in_use"})
 }
 
 func (h *handlers) updateSubSnippet(ctx context.Context, in *patchSubSnippetInput) (*subSnippetOutput, error) {
-	cur, err := h.d.Store.Q.GetSubSnippet(ctx, in.ID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, huma.Error404NotFound("not_found")
-	}
-	if err != nil {
-		return nil, err
-	}
-	slug, name, core, desc, body := cur.Slug, cur.Name, cur.Core, cur.Description, cur.Body
 	b := in.Body
 	if b.Slug != nil {
-		slug = strings.ToLower(strings.TrimSpace(*b.Slug))
-		if !snippetSlugRe.MatchString(slug) {
+		if !snippetSlugRe.MatchString(strings.ToLower(strings.TrimSpace(*b.Slug))) {
 			return nil, fieldErr("body.slug", "snippet_slug_bad")
 		}
 	}
-	if b.Name != nil {
-		name = strings.TrimSpace(*b.Name)
-		if name == "" {
-			return nil, fieldErr("body.name", "bad_name")
-		}
-	}
-	if b.Core != nil {
-		core = *b.Core
-	}
-	if b.Description != nil {
-		desc = strings.TrimSpace(*b.Description)
+	if b.Name != nil && strings.TrimSpace(*b.Name) == "" {
+		return nil, fieldErr("body.name", "bad_name")
 	}
 	if b.Body != nil {
 		if err := checkTemplateSize(*b.Body); err != nil {
@@ -182,73 +197,149 @@ func (h *handlers) updateSubSnippet(ctx context.Context, in *patchSubSnippetInpu
 		if strings.TrimSpace(*b.Body) == "" {
 			return nil, fieldErr("body.body", "template_empty")
 		}
-		body = *b.Body
 	}
-	if slug != cur.Slug || (core != cur.Core && core != "all") {
-		usedBy, err := h.snippetRefs(ctx, cur.ID, cur.Slug, core, slug != cur.Slug)
+	var row db.SubSnippet
+	for range snippetWriteTries {
+		cur, err := h.d.Store.Q.GetSubSnippet(ctx, in.ID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, huma.Error404NotFound("not_found")
+		}
 		if err != nil {
 			return nil, err
 		}
-		if len(usedBy) > 0 {
-			return nil, huma.Error409Conflict("snippet_in_use", &huma.ErrorDetail{Location: "body.slug", Message: "snippet_in_use", Value: strings.Join(usedBy, ", ")})
+		slug, name, core, desc, body := cur.Slug, cur.Name, cur.Core, cur.Description, cur.Body
+		if b.Slug != nil {
+			slug = strings.ToLower(strings.TrimSpace(*b.Slug))
 		}
+		if b.Name != nil {
+			name = strings.TrimSpace(*b.Name)
+		}
+		if b.Core != nil {
+			core = *b.Core
+		}
+		if b.Description != nil {
+			desc = strings.TrimSpace(*b.Description)
+		}
+		if b.Body != nil {
+			body = *b.Body
+		}
+		snapSnippets, err := h.d.Store.Q.ListSubSnippets(ctx)
+		if err != nil {
+			return nil, err
+		}
+		snapTpls, err := h.d.Store.Q.ListSubTemplates(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if slug != cur.Slug || (core != cur.Core && core != "all") {
+			if usedBy := snippetRefsFrom(snapTpls, snapSnippets, cur.ID, cur.Slug, core, slug != cur.Slug); len(usedBy) > 0 {
+				return nil, huma.Error409Conflict("snippet_in_use", &huma.ErrorDetail{Location: "body.slug", Message: "snippet_in_use", Value: strings.Join(usedBy, ", ")})
+			}
+		}
+		if err := h.checkSnippetChange(ctx, cur.ID, cur.Slug, slug, core, body, snapSnippets, snapTpls); err != nil {
+			return nil, err
+		}
+		now := h.d.Now().Unix()
+		var conflicts []string
+		err = h.d.Store.Tx(ctx, func(q *db.Queries) error {
+			txCur, err := q.GetSubSnippet(ctx, in.ID)
+			if err != nil {
+				return err
+			}
+			if txCur.UpdatedAt != cur.UpdatedAt || txCur.Slug != cur.Slug || txCur.Core != cur.Core || txCur.Body != cur.Body {
+				return errSnippetStale
+			}
+			curSnippets, err := q.ListSubSnippets(ctx)
+			if err != nil {
+				return err
+			}
+			curTpls, err := q.ListSubTemplates(ctx)
+			if err != nil {
+				return err
+			}
+			if !snippetSnapshotMatch(snapSnippets, curSnippets, snapTpls, curTpls) {
+				return errSnippetStale
+			}
+			if slug != txCur.Slug || (core != txCur.Core && core != "all") {
+				if usedBy := snippetRefsFrom(curTpls, curSnippets, txCur.ID, txCur.Slug, core, slug != txCur.Slug); len(usedBy) > 0 {
+					conflicts = usedBy
+					return huma.Error409Conflict("snippet_in_use", &huma.ErrorDetail{Location: "body.slug", Message: "snippet_in_use", Value: strings.Join(usedBy, ", ")})
+				}
+			}
+			row, err = q.UpdateSubSnippet(ctx, db.UpdateSubSnippetParams{
+				ID:          txCur.ID,
+				Slug:        slug,
+				Name:        name,
+				Core:        core,
+				Description: desc,
+				Body:        body,
+				UpdatedAt:   now,
+			})
+			return err
+		})
+		if errors.Is(err, errSnippetStale) {
+			continue
+		}
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, huma.Error404NotFound("not_found")
+		}
+		if len(conflicts) > 0 {
+			return nil, err
+		}
+		if store.IsUnique(err) {
+			return nil, huma.Error409Conflict("name_in_use", &huma.ErrorDetail{Location: "body.slug", Message: "name_in_use"})
+		}
+		if err != nil {
+			return nil, err
+		}
+		settings.Touch()
+		h.audit(ctx, sessionOf(ctx).AdminID, "sub_snippet.update", "sub_snippet", strconv.FormatInt(row.ID, 10), map[string]any{"slug": row.Slug, "core": row.Core})
+		return &subSnippetOutput{Body: h.viewSubSnippet(ctx, row)}, nil
 	}
-	if err := h.checkSnippetChange(ctx, cur.ID, cur.Slug, slug, core, body); err != nil {
-		return nil, err
-	}
-	row, err := h.d.Store.Q.UpdateSubSnippet(ctx, db.UpdateSubSnippetParams{
-		ID:          cur.ID,
-		Slug:        slug,
-		Name:        name,
-		Core:        core,
-		Description: desc,
-		Body:        body,
-		UpdatedAt:   h.d.Now().Unix(),
-	})
-	if store.IsUnique(err) {
-		return nil, huma.Error409Conflict("name_in_use", &huma.ErrorDetail{Location: "body.slug", Message: "name_in_use"})
-	}
-	if err != nil {
-		return nil, err
-	}
-	settings.Touch()
-	h.audit(ctx, sessionOf(ctx).AdminID, "sub_snippet.update", "sub_snippet", strconv.FormatInt(row.ID, 10), map[string]any{"slug": row.Slug, "core": row.Core})
-	return &subSnippetOutput{Body: h.viewSubSnippet(ctx, row)}, nil
+	return nil, huma.Error409Conflict("snippet_in_use", &huma.ErrorDetail{Location: "body.slug", Message: "snippet_in_use"})
 }
 
 func (h *handlers) deleteSubSnippet(ctx context.Context, in *subSnippetIDInput) (*struct{}, error) {
-	cur, err := h.d.Store.Q.GetSubSnippet(ctx, in.ID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, huma.Error404NotFound("not_found")
-	}
+	var cur db.SubSnippet
+	err := h.d.Store.Tx(ctx, func(q *db.Queries) error {
+		var err error
+		cur, err = q.GetSubSnippet(ctx, in.ID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return huma.Error404NotFound("not_found")
+		}
+		if err != nil {
+			return err
+		}
+		tpls, err := q.ListSubTemplates(ctx)
+		if err != nil {
+			return err
+		}
+		others, err := q.ListSubSnippets(ctx)
+		if err != nil {
+			return err
+		}
+		if usedBy := snippetRefsFrom(tpls, others, cur.ID, cur.Slug, "", true); len(usedBy) > 0 {
+			return huma.Error409Conflict("snippet_in_use", &huma.ErrorDetail{Location: "path.id", Message: "snippet_in_use", Value: strings.Join(usedBy, ", ")})
+		}
+		n, err := q.DeleteSubSnippet(ctx, in.ID)
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return huma.Error404NotFound("not_found")
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
-	}
-	usedBy, err := h.snippetRefs(ctx, cur.ID, cur.Slug, "", true)
-	if err != nil {
-		return nil, err
-	}
-	if len(usedBy) > 0 {
-		return nil, huma.Error409Conflict("snippet_in_use", &huma.ErrorDetail{Location: "path.id", Message: "snippet_in_use", Value: strings.Join(usedBy, ", ")})
-	}
-	n, err := h.d.Store.Q.DeleteSubSnippet(ctx, in.ID)
-	if err != nil {
-		return nil, err
-	}
-	if n == 0 {
-		return nil, huma.Error404NotFound("not_found")
 	}
 	settings.Touch()
 	h.audit(ctx, sessionOf(ctx).AdminID, "sub_snippet.delete", "sub_snippet", strconv.FormatInt(in.ID, 10), map[string]any{"slug": cur.Slug})
 	return nil, nil
 }
 
-// snippetRefs returns names of templates (or other snippets) still referencing slug.
-func (h *handlers) snippetRefs(ctx context.Context, selfID int64, slug, nextCore string, breakingAll bool) ([]string, error) {
-	tpls, err := h.d.Store.Q.ListSubTemplates(ctx)
-	if err != nil {
-		return nil, err
-	}
+// snippetRefsFrom returns names of templates (or other snippets) still referencing slug.
+func snippetRefsFrom(tpls []db.SubTemplate, others []db.SubSnippet, selfID int64, slug, nextCore string, breakingAll bool) []string {
 	var usedBy []string
 	for _, t := range tpls {
 		if !subsrc.SnippetRefUsed(t.Body, slug) {
@@ -258,10 +349,6 @@ func (h *handlers) snippetRefs(ctx context.Context, selfID int64, slug, nextCore
 			usedBy = append(usedBy, t.Name)
 		}
 	}
-	others, err := h.d.Store.Q.ListSubSnippets(ctx)
-	if err != nil {
-		return nil, err
-	}
 	for _, s := range others {
 		if s.ID == selfID || !subsrc.SnippetRefUsed(s.Body, slug) {
 			continue
@@ -270,16 +357,29 @@ func (h *handlers) snippetRefs(ctx context.Context, selfID int64, slug, nextCore
 			usedBy = append(usedBy, s.Name)
 		}
 	}
-	return usedBy, nil
+	return usedBy
+}
+
+func snippetSnapshotMatch(aSnip, bSnip []db.SubSnippet, aTpl, bTpl []db.SubTemplate) bool {
+	if len(aSnip) != len(bSnip) || len(aTpl) != len(bTpl) {
+		return false
+	}
+	for i := range aSnip {
+		if aSnip[i].ID != bSnip[i].ID || aSnip[i].Slug != bSnip[i].Slug || aSnip[i].Core != bSnip[i].Core || aSnip[i].Body != bSnip[i].Body || aSnip[i].UpdatedAt != bSnip[i].UpdatedAt {
+			return false
+		}
+	}
+	for i := range aTpl {
+		if aTpl[i].ID != bTpl[i].ID || aTpl[i].Core != bTpl[i].Core || aTpl[i].Body != bTpl[i].Body || aTpl[i].UpdatedAt != bTpl[i].UpdatedAt {
+			return false
+		}
+	}
+	return true
 }
 
 // checkSnippetChange verifies that creating or updating a snippet does not introduce cycles,
 // dangling snippet references, size overflows, or invalid YAML/JSON in templates that use it.
-func (h *handlers) checkSnippetChange(ctx context.Context, selfID int64, prevSlug, slug, core, body string) error {
-	existing, err := h.d.Store.Q.ListSubSnippets(ctx)
-	if err != nil {
-		return err
-	}
+func (h *handlers) checkSnippetChange(ctx context.Context, selfID int64, prevSlug, slug, core, body string, existing []db.SubSnippet, tpls []db.SubTemplate) error {
 	proposed := make([]db.SubSnippet, 0, len(existing)+1)
 	replaced := false
 	for _, r := range existing {
@@ -297,10 +397,6 @@ func (h *handlers) checkSnippetChange(ctx context.Context, selfID int64, prevSlu
 		if errors.As(err, &te) {
 			return fieldErrValue("body.body", te.Code, te.Detail)
 		}
-		return err
-	}
-	tpls, err := h.d.Store.Q.ListSubTemplates(ctx)
-	if err != nil {
 		return err
 	}
 	for _, t := range tpls {

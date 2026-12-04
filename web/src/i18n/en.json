@@ -2194,6 +2194,9 @@
     "clientHintReality": "Empty: as now, the node's address and the protocol's port. With REALITY the SNI is the camouflage site, which is how the proxy tells the protocol apart.",
     "clientPortWarn": "Clients will go to port {port}, which is closed to the outside. Enter the proxy's port, usually 443.",
     "clientLocked": "The settings were changed on the «Settings (YAML)» tab, change the client address there (mikan.client).",
+    "templateConflict": "Both form/format fields and manual YAML were edited. Choose which changes to keep before saving.",
+    "conflictKeepYaml": "Keep YAML",
+    "conflictKeepForm": "Keep form fields",
     "autoPortProxy": "Behind a proxy the port does not move: the proxy would not know the new one.",
     "autoSniProxy": "Behind a proxy the site does not change: the proxy may route by the site's name and would lose the clients.",
     "xhttp": {

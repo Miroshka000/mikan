@@ -662,7 +662,7 @@ func cleanFieldValue(f SchemaField, v any) (any, bool) {
 		return s, true
 	case FieldInt:
 		n, ok := toInt(v)
-		if !ok || n == 0 {
+		if !ok || (n == 0 && (f.Min == nil || *f.Min != 0)) {
 			return nil, false
 		}
 		return n, true

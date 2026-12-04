@@ -157,7 +157,7 @@ func ApplyNodeProfile(ctx context.Context, st *store.Store, inbounds *Inbounds, 
 			}
 		}
 		var prepared []preparedInbound
-		skipPorts := map[string]bool{}
+		var reserved []PortSpec
 		skipped := 0
 		var prepErr error
 		for _, it := range items {
@@ -175,12 +175,12 @@ func ApplyNodeProfile(ctx context.Context, st *store.Store, inbounds *Inbounds, 
 				Dest:        it.Dest,
 				Config:      it.Config,
 				Tags:        slices.Clone(it.Tags),
-			}, skipPorts, ignoreIDs)
+			}, reserved, ignoreIDs)
 			if err != nil {
 				prepErr = err
 				break
 			}
-			skipPorts[prep.port] = true
+			reserved = append(reserved, PortSpec{Port: prep.port, Network: prep.network})
 			prepared = append(prepared, prep)
 		}
 		if prepErr != nil {

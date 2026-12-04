@@ -162,6 +162,20 @@ func (m PortMap) WithHost(h *nodeapi.HostPorts) PortMap {
 	return m
 }
 
+// PortSpec identifies a port or port range (e.g. "20000-20100") together with its transport network.
+type PortSpec struct {
+	Port    string
+	Network string
+}
+
+// Reserve marks spec on network as busy for pending allocations in memory.
+func (m *PortMap) Reserve(spec, network string) {
+	if strings.TrimSpace(spec) == "" {
+		return
+	}
+	m.add(PortHolder{Kind: PortInbound, Name: "pending"}, spec, network, false)
+}
+
 // WithoutInbounds returns a copy of m with inbounds in ids omitted (for port picking
 // before an atomic replace transaction removes them).
 func (m PortMap) WithoutInbounds(ids map[int64]bool) PortMap {

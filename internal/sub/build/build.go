@@ -80,15 +80,15 @@ func Proxies(p Profile) []model.Proxy {
 		pin, sni := s.n.Endpoint.PinSHA256, s.n.Endpoint.SNI
 		if s.in.CustomCert {
 			pin = s.in.PinSHA256
-			if s.in.PinSHA256 == "" && s.in.CertSNI != "" {
-				names := s.in.CertNames
-				if len(names) == 0 {
-					names = []string{s.in.CertSNI}
+			if s.in.PinSHA256 == "" {
+				if sni != "" && len(s.in.CertNames) > 0 && certCoversHost(s.in.CertNames, sni) {
+					// Keep node SNI: it is a concrete hostname covered by the CA-trusted custom cert.
+				} else if concrete := concreteCertHost(s.in.CertNames, s.in.CertSNI); concrete != "" {
+					sni = concrete
+				} else {
+					sni = ""
 				}
-				if sni == "" || !certCoversHost(names, sni) {
-					sni = s.in.CertSNI
-				}
-			} else if sni == "" {
+			} else if sni == "" && !strings.HasPrefix(s.in.CertSNI, "*.") {
 				sni = s.in.CertSNI
 			}
 		}
@@ -280,6 +280,20 @@ func certCoversHost(names []string, host string) bool {
 		}
 	}
 	return false
+}
+
+func concreteCertHost(names []string, fallbackSNI string) string {
+	for _, raw := range names {
+		host := strings.TrimSpace(raw)
+		if host != "" && !strings.HasPrefix(host, "*.") {
+			return host
+		}
+	}
+	fallback := strings.TrimSpace(fallbackSNI)
+	if fallback != "" && !strings.HasPrefix(fallback, "*.") && (len(names) == 0 || certCoversHost(names, fallback)) {
+		return fallback
+	}
+	return ""
 }
 
 // ForApp keeps the inbounds the app can use. Inbounds with one key for everyone go only

@@ -5,7 +5,9 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
+	"net"
 	"slices"
+	"strings"
 	"time"
 
 	"mikan/internal/nodetls"
@@ -411,11 +413,18 @@ func customCertMeta(certPEM string) (pin, sni string, names []string) {
 	}
 	leaf := chain[0]
 	if len(leaf.DNSNames) > 0 {
-		sni = leaf.DNSNames[0]
 		names = slices.Clone(leaf.DNSNames)
-	} else if leaf.Subject.CommonName != "" {
-		sni = leaf.Subject.CommonName
-		names = []string{leaf.Subject.CommonName}
+		for _, d := range leaf.DNSNames {
+			if !strings.HasPrefix(d, "*.") {
+				sni = d
+				break
+			}
+		}
+	} else if cn := strings.TrimSpace(leaf.Subject.CommonName); cn != "" && len(leaf.IPAddresses) == 0 && net.ParseIP(cn) == nil && !strings.Contains(cn, " ") {
+		names = []string{cn}
+		if !strings.HasPrefix(cn, "*.") {
+			sni = cn
+		}
 	}
 	if roots, err := x509.SystemCertPool(); err == nil {
 		inter := x509.NewCertPool()

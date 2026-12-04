@@ -172,6 +172,24 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
   const normalizedInitialSchema = inboundSchema ? normalizeFieldsForSubmit(inboundSchema, initialSchemaFields, omitSchemaKeys) : {};
   const schemaChanged = !!inboundSchema && !fieldsEqual(normalizedSchema, normalizedInitialSchema);
   const patchSchema = inboundSchema ? normalizeFieldsForPatch(inboundSchema, schemaFields, initialSchemaFields, omitSchemaKeys) : {};
+  const initClash = inbound?.client_formats?.clash ? JSON.stringify(inbound.client_formats.clash, null, 2) : "";
+  const initSingbox = inbound?.client_formats?.singbox ? JSON.stringify(inbound.client_formats.singbox, null, 2) : "";
+  const initXray = inbound?.client_formats?.xray ? JSON.stringify(inbound.client_formats.xray, null, 2) : "";
+  const initUri = inbound?.client_formats?.uri ?? "";
+  const formatsChanged =
+    clashRaw.trim() !== initClash.trim() ||
+    singboxRaw.trim() !== initSingbox.trim() ||
+    xrayRaw.trim() !== initXray.trim() ||
+    uriRaw.trim() !== initUri.trim();
+  const templateConflict = configChanged && (schemaChanged || formatsChanged);
+  const resetStructuredEdits = () => {
+    setSchemaFields(initialSchemaFields);
+    setClashRaw(initClash);
+    setSingboxRaw(initSingbox);
+    setXrayRaw(initXray);
+    setUriRaw(initUri);
+    clearError("config");
+  };
   // Localhost keeps a loopback address it has (::1), else takes 127.0.0.1.
   const listen = listenMode === "all" ? "" : listenMode === "local" ? (inbound && loopback(inbound.listen) ? inbound.listen : "127.0.0.1") : listenIP.trim();
   // Behind a proxy the port is what the proxy forwards to: it never moves on its own.
@@ -184,6 +202,11 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    if (templateConflict) {
+      setErrors({ config: t("inbounds.templateConflict") });
+      setTab("config");
+      return;
+    }
     const body: Schemas["PatchInboundInputBody"] = {};
     if (port !== inbound?.port) body.port = port.trim();
     if (name.trim() !== inbound?.display_name) body.display_name = name.trim();
@@ -196,7 +219,8 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
     // The config tab rewrites the whole template; the dest field is a shortcut into it.
     if (configChanged) body.config = config;
     else if (schemaChanged) body.fields = patchSchema;
-    if (!configChanged && inbound?.dest !== undefined) {
+    const switchingFromReality = schemaChanged && inbound?.dest !== undefined && schemaFields.security === "tls";
+    if (!configChanged && !switchingFromReality && inbound?.dest !== undefined) {
       const ip = destIsIP(dest);
       if (dest.trim() !== inbound.dest || (ip && sni.trim() !== (inbound.server_names?.[0] ?? ""))) {
         if (ip && !sni.trim()) {
@@ -262,18 +286,13 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
     if (clearCert && inbound?.has_custom_cert) {
       body.clear_cert = true;
     } else if (certPem.trim() !== (inbound?.cert_pem ?? "") || keyPem.trim() !== "") {
-      body.cert_pem = certPem.trim();
-      body.key_pem = keyPem.trim();
+      if (certPem.trim() !== (inbound?.cert_pem ?? "")) {
+        body.cert_pem = certPem.trim();
+      }
+      if (keyPem.trim() !== "") {
+        body.key_pem = keyPem.trim();
+      }
     }
-    const initClash = inbound?.client_formats?.clash ? JSON.stringify(inbound.client_formats.clash, null, 2) : "";
-    const initSingbox = inbound?.client_formats?.singbox ? JSON.stringify(inbound.client_formats.singbox, null, 2) : "";
-    const initXray = inbound?.client_formats?.xray ? JSON.stringify(inbound.client_formats.xray, null, 2) : "";
-    const initUri = inbound?.client_formats?.uri ?? "";
-    const formatsChanged =
-      clashRaw.trim() !== initClash.trim() ||
-      singboxRaw.trim() !== initSingbox.trim() ||
-      xrayRaw.trim() !== initXray.trim() ||
-      uriRaw.trim() !== initUri.trim();
     if (!configChanged && formatsChanged) {
       const nextFormats: ClientFormats = {};
       for (const [k, raw] of [
@@ -335,6 +354,26 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
           ]}
         />
         <div className="mt-4">
+          {templateConflict ? (
+            <div className="banner warn mb-4 space-y-2" role="alert">
+              <p className="text-[13px]">{t("inbounds.templateConflict")}</p>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" onClick={resetStructuredEdits}>
+                  {t("inbounds.conflictKeepYaml")}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    if (inbound) editConfig(inbound.config);
+                    setTab("main");
+                  }}
+                >
+                  {t("inbounds.conflictKeepForm")}
+                </Button>
+              </div>
+            </div>
+          ) : null}
           {tab === "main" ? (
             <>
               <p className="banner info mb-4" role="note">

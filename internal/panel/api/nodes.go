@@ -485,8 +485,8 @@ func (h *handlers) updateNode(ctx context.Context, in *patchNodeInput) (*nodeInf
 			h.audit(ctx, sessionOf(ctx).AdminID, "node.seed_defaults", "node", strconv.FormatInt(n.ID, 10), map[string]any{"count": len(created)})
 		}
 		if err != nil {
+			h.nodesChanged()
 			if len(created) > 0 {
-				h.nodesChanged()
 				h.d.Changes.SlotsChanged()
 			}
 			return nil, inboundError(err, false)

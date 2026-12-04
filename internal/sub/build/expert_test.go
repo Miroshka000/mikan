@@ -112,3 +112,94 @@ mikan:
 		t.Fatalf("clash name = %v, want UniqueVLESS", clash["name"])
 	}
 }
+
+func TestCATrustedCertWildcardAndIPFallback(t *testing.T) {
+	baseNode := model.Node{
+		ID:       1,
+		Name:     "EU",
+		Endpoint: model.Endpoint{Host: "203.0.113.10", SNI: "node.other.net"},
+	}
+	// Wildcard + concrete SAN: uncovered node SNI must fall back to the concrete SAN, not *.example.com.
+	ps := build.Proxies(build.Profile{
+		Keys:  proto.Slot{Name: "u1", UUID: "00000000-0000-4000-8000-000000000001"},
+		Nodes: []model.Node{baseNode},
+		Inbounds: []model.Inbound{{
+			ID: 12, Node: 1, Label: "vless", Name: "ConcreteFallback", Named: true, Port: 443, PortSpec: "443",
+			CustomCert: true, PinSHA256: "", CertSNI: "vpn.other.example", CertNames: []string{"*.example.com", "vpn.other.example"},
+			Config: "type: vless\nmikan:\n  tls: node\n",
+		}},
+	})
+	if len(ps) != 1 || ps[0].TLS == nil || ps[0].TLS.SNI != "vpn.other.example" {
+		t.Fatalf("expected concrete SAN fallback vpn.other.example, got %+v", ps)
+	}
+
+	// Wildcard-only cert with uncovered node SNI: never send literal wildcard as SNI.
+	ps = build.Proxies(build.Profile{
+		Keys:  proto.Slot{Name: "u1", UUID: "00000000-0000-4000-8000-000000000001"},
+		Nodes: []model.Node{baseNode},
+		Inbounds: []model.Inbound{{
+			ID: 13, Node: 1, Label: "vless", Name: "WildcardOnly", Named: true, Port: 443, PortSpec: "443",
+			CustomCert: true, PinSHA256: "", CertSNI: "", CertNames: []string{"*.example.com"},
+			Config: "type: vless\nmikan:\n  tls: node\n",
+		}},
+	})
+	if len(ps) != 1 || ps[0].TLS == nil || ps[0].TLS.SNI != "" {
+		t.Fatalf("expected empty SNI for uncovered wildcard-only cert, got %+v", ps)
+	}
+
+	// IP-only trusted cert: clear incompatible node SNI so client verifies the dialed IP.
+	ps = build.Proxies(build.Profile{
+		Keys:  proto.Slot{Name: "u1", UUID: "00000000-0000-4000-8000-000000000001"},
+		Nodes: []model.Node{baseNode},
+		Inbounds: []model.Inbound{{
+			ID: 14, Node: 1, Label: "vless", Name: "IPOnly", Named: true, Port: 443, PortSpec: "443",
+			CustomCert: true, PinSHA256: "", CertSNI: "", CertNames: nil,
+			Config: "type: vless\nmikan:\n  tls: node\n",
+		}},
+	})
+	if len(ps) != 1 || ps[0].TLS == nil || ps[0].TLS.SNI != "" {
+		t.Fatalf("expected empty SNI for IP-only trusted cert, got %+v", ps)
+	}
+}
+
+func TestMihomoDefaultReuseNotMutatedAcrossProxies(t *testing.T) {
+	p1 := model.Proxy{
+		Name:   "XHTTP-1",
+		Type:   "vless",
+		Server: "203.0.113.10",
+		Port:   443,
+		UUID:   "00000000-0000-4000-8000-000000000001",
+		Transport: &model.Transport{
+			Network: "xhttp",
+			Path:    "/one",
+			XHTTP:   &model.XHTTP{},
+		},
+		RawFormats: &model.RawClientFormats{
+			Clash: map[string]any{
+				"xhttp-opts": map[string]any{
+					"reuse-settings": map[string]any{"max-concurrency": "1-2"},
+				},
+			},
+		},
+	}
+	p2 := model.Proxy{
+		Name:   "XHTTP-2",
+		Type:   "vless",
+		Server: "203.0.113.10",
+		Port:   8443,
+		UUID:   "00000000-0000-4000-8000-000000000002",
+		Transport: &model.Transport{
+			Network: "xhttp",
+			Path:    "/two",
+			XHTTP:   &model.XHTTP{},
+		},
+	}
+	y1 := mihomo.Proxy(p1)
+	if r1 := y1["xhttp-opts"].(map[string]any)["reuse-settings"].(map[string]any); r1["max-concurrency"] != "1-2" {
+		t.Fatalf("p1 reuse override = %+v", r1)
+	}
+	y2 := mihomo.Proxy(p2)
+	if r2 := y2["xhttp-opts"].(map[string]any)["reuse-settings"].(map[string]any); r2["max-concurrency"] != "16-32" {
+		t.Fatalf("defaultReuse mutated across proxies: got %+v", r2)
+	}
+}

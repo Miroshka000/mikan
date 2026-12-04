@@ -4,6 +4,8 @@
 package mihomo
 
 import (
+	"maps"
+
 	"mikan/internal/sub/apps"
 	"mikan/internal/sub/model"
 	"mikan/internal/sub/profile"
@@ -193,7 +195,7 @@ func tls(y map[string]any, p model.Proxy) {
 func transport(y map[string]any, tr *model.Transport) {
 	switch tr.Network {
 	case "xhttp":
-		opts := map[string]any{"reuse-settings": defaultReuse}
+		opts := map[string]any{"reuse-settings": maps.Clone(defaultReuse)}
 		for k, v := range map[string]string{"path": tr.Path, "mode": tr.XHTTP.Mode, "host": tr.Host} {
 			if v != "" {
 				opts[k] = v

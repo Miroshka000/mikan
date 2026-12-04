@@ -59,4 +59,10 @@ func TestExpandSnippets(t *testing.T) {
 	if !errors.As(err, &te) || te.Code != "template_size" {
 		t.Fatalf("expected template_size, got %v", err)
 	}
+
+	// Trailing CRLF stripped from a snippet must not count against remaining output budget
+	fitPrefix := strings.Repeat("x", MaxTemplateSize-len("abc")-1)
+	if gotTrim, err := ExpandSnippets(fitPrefix+"{{snippet:pad}}", map[string]string{"pad": "abc\r\n"}); err != nil || gotTrim != fitPrefix+"abc" {
+		t.Fatalf("expected stripped snippet to fit within limit, got err=%v", err)
+	}
 }

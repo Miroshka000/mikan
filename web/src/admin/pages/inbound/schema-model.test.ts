@@ -34,7 +34,7 @@ const sudokuSchema: ProtocolSchema = {
   shared: true,
   fields: [
     { key: "key", kind: "secret" },
-    { key: "padding-min", kind: "int", default: 2 },
+    { key: "padding-min", kind: "int", default: 2, min: 0 },
     { key: "enable-pure-downlink", kind: "bool", default: true },
   ],
 };
@@ -120,11 +120,18 @@ describe("schema-model", () => {
     };
     expect(normalizeFieldsForPatch(extSchema, cleared, initial)).toEqual({
       path: "",
-      pad: 0,
+      pad: "",
       tfo: false,
       pure: true,
       alpn: [],
-      nested: { sni: "", ttl: 0 },
+      nested: { sni: "", ttl: "" },
     });
+  });
+
+  it("preserves explicit zero for int fields with min=0 and emits empty reset when cleared", () => {
+    const withZero = { ...defaultFieldsForSchema(sudokuSchema), "padding-min": "0" };
+    expect(normalizeFieldsForSubmit(sudokuSchema, withZero)).toEqual({ "padding-min": 0 });
+    expect(normalizeFieldsForPatch(sudokuSchema, withZero, {})).toEqual({ "padding-min": 0 });
+    expect(normalizeFieldsForPatch(sudokuSchema, { ...withZero, "padding-min": "" }, withZero)).toEqual({ "padding-min": "" });
   });
 });
