@@ -956,7 +956,15 @@
       "address_inbound_twice": "This protocol already has an address of the group",
       "address_empty": "Fill in at least one field, or remove the address",
       "addresses_many": "Too many addresses in one group",
-      "sub_domain_required": "Set a domain for external mikan-sub"
+      "sub_domain_required": "Set a domain for external mikan-sub",
+      "bad_node_mode": "Unknown node mode. Available: Auto, Manual, Expert",
+      "config_expert_only": "Available only for nodes in Expert mode",
+      "config_client_formats": "Invalid per-format client override",
+      "snippet_slug_bad": "Slug must contain lowercase letters, digits, - and _",
+      "snippet_in_use": "Snippet is used in templates: {value}",
+      "template_snippet_unknown": "Unknown snippet: {value}",
+      "template_snippet_cycle": "Circular snippet reference: {value}",
+      "profile_empty": "A profile must have at least one connection"
     },
     "acme": {
       "port80_busy": "Port 80 is held by another program, and the certificate authority checks the server through it. If it is nginx or Caddy, the command below lets the check through to mikan; otherwise free the port",
@@ -980,15 +988,7 @@
       "acme_failed": "The certificate was not issued",
       "zerossl_email_required": "ZeroSSL needs an e-mail",
       "zerossl_eab_failed": "ZeroSSL gave no key for this e-mail. Check the address or try later",
-      "google_eab_required": "Google Trust Services needs an EAB key: keyId and HMAC",
-      "bad_node_mode": "Unknown node mode. Available: Auto, Manual, Expert",
-      "config_expert_only": "Available only for nodes in Expert mode",
-      "config_client_formats": "Invalid per-format client override",
-      "snippet_slug_bad": "Slug must contain lowercase letters, digits, - and _",
-      "snippet_in_use": "Snippet is used in templates: {value}",
-      "template_snippet_unknown": "Unknown snippet: {value}",
-      "template_snippet_cycle": "Circular snippet reference: {value}",
-      "profile_empty": "A profile must have at least one connection"
+      "google_eab_required": "Google Trust Services needs an EAB key: keyId and HMAC"
     }
   },
   "login": {

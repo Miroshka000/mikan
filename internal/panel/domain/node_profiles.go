@@ -133,7 +133,8 @@ func ApplyNodeProfile(ctx context.Context, st *store.Store, inbounds *Inbounds, 
 			continue
 		}
 		if err != nil {
-			return results, err
+			results = append(results, NodeApplyOutcome{NodeID: nid, Error: err.Error()})
+			continue
 		}
 		res := NodeApplyOutcome{NodeID: node.ID, NodeName: node.Name}
 		existing, err := st.Q.ListNodeInbounds(ctx, node.ID)
@@ -144,7 +145,12 @@ func ApplyNodeProfile(ctx context.Context, st *store.Store, inbounds *Inbounds, 
 		}
 		if replace {
 			res.Removed = clearUnpinnedInbounds(ctx, st, existing)
-			existing, _ = st.Q.ListNodeInbounds(ctx, node.ID)
+			existing, err = st.Q.ListNodeInbounds(ctx, node.ID)
+			if err != nil {
+				res.Error = err.Error()
+				results = append(results, res)
+				continue
+			}
 		}
 		for _, it := range items {
 			if !replace && profileItemExists(existing, it) {

@@ -481,11 +481,15 @@ func (h *handlers) updateNode(ctx context.Context, in *patchNodeInput) (*nodeInf
 	}
 	if b.CreateDefaults != nil && *b.CreateDefaults && n.Mode == domain.NodeModeAuto {
 		created, err := h.d.Inbounds.SeedDefaults(ctx, n.ID)
-		if err != nil {
-			return nil, inboundError(err, false)
-		}
 		if len(created) > 0 {
 			h.audit(ctx, sessionOf(ctx).AdminID, "node.seed_defaults", "node", strconv.FormatInt(n.ID, 10), map[string]any{"count": len(created)})
+		}
+		if err != nil {
+			if len(created) > 0 {
+				h.nodesChanged()
+				h.d.Changes.SlotsChanged()
+			}
+			return nil, inboundError(err, false)
 		}
 	}
 	if b.ClearDefaults != nil && *b.ClearDefaults {

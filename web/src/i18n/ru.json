@@ -956,7 +956,15 @@
       "address_inbound_twice": "У этого протокола уже есть адрес группы",
       "address_empty": "Заполните хотя бы одно поле или уберите адрес",
       "addresses_many": "Слишком много адресов у одной группы",
-      "sub_domain_required": "Укажите домен для внешнего mikan-sub"
+      "sub_domain_required": "Укажите домен для внешнего mikan-sub",
+      "bad_node_mode": "Неизвестный режим ноды. Доступны: Авто, Вручную, Эксперт",
+      "config_expert_only": "Доступно только для ноды в режиме «Эксперт»",
+      "config_client_formats": "Некорректные переопределения клиентских конфигов",
+      "snippet_slug_bad": "Slug должен состоять из латинских букв в нижнем регистре, цифр, - и _",
+      "snippet_in_use": "Сниппет используется в шаблонах: {value}",
+      "template_snippet_unknown": "Неизвестный сниппет: {value}",
+      "template_snippet_cycle": "Циклическая ссылка на сниппет: {value}",
+      "profile_empty": "В профиле должно быть хотя бы одно подключение"
     },
     "acme": {
       "port80_busy": "Порт 80 занят другой программой, а центр сертификации проверяет сервер через него. Если это nginx или Caddy, команда ниже пропустит проверку к mikan; иначе освободите порт",
@@ -980,15 +988,7 @@
       "acme_failed": "Сертификат не выдан",
       "zerossl_email_required": "Для ZeroSSL нужен e-mail",
       "zerossl_eab_failed": "ZeroSSL не выдал ключ для этого e-mail. Проверьте адрес или попробуйте позже",
-      "google_eab_required": "Для Google Trust Services нужен ключ EAB: keyId и HMAC",
-      "bad_node_mode": "Неизвестный режим ноды. Доступны: Авто, Вручную, Эксперт",
-      "config_expert_only": "Доступно только для ноды в режиме «Эксперт»",
-      "config_client_formats": "Некорректные переопределения клиентских конфигов",
-      "snippet_slug_bad": "Slug должен состоять из латинских букв в нижнем регистре, цифр, - и _",
-      "snippet_in_use": "Сниппет используется в шаблонах: {value}",
-      "template_snippet_unknown": "Неизвестный сниппет: {value}",
-      "template_snippet_cycle": "Циклическая ссылка на сниппет: {value}",
-      "profile_empty": "В профиле должно быть хотя бы одно подключение"
+      "google_eab_required": "Для Google Trust Services нужен ключ EAB: keyId и HMAC"
     }
   },
   "login": {

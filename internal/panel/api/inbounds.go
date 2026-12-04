@@ -535,7 +535,9 @@ func (h *handlers) viewInbound(ctx context.Context, in db.Inbound, last map[int6
 		} else {
 			v.Fields = proto.SchemaFieldsOf(t)
 		}
-		v.ClientFormats = t.Ext().ClientFormats
+		if !hidesSecrets(ctx) {
+			v.ClientFormats = t.Ext().ClientFormats
+		}
 	}
 	v.HasCustomCert = in.CertPem != ""
 	if in.CertPem != "" {

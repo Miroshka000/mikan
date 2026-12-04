@@ -150,8 +150,8 @@ func TestCreateAndUpdateInboundFromSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if created.Name != "SQ Custom" {
-		t.Fatalf("name = %q, want SQ Custom", created.Name)
+	if created.DisplayName != "SQ Custom" || ProxyName(created) != "SQ Custom" {
+		t.Fatalf("display name = %q (%q), want SQ Custom", created.DisplayName, ProxyName(created))
 	}
 	tpl, err := proto.Parse(created.Config)
 	if err != nil {

@@ -33,6 +33,7 @@ func TestNodeModeAndSchemaInboundAPI(t *testing.T) {
 	panel, _ := nodetls.Generate("mikan-panel", x509.ExtKeyUsageClientAuth, now)
 	f := newHostFixture(t, false, func(d *Deps) {
 		d.Inbounds = domain.NewInbounds(d.Store, nil, d.Now)
+		d.Nodes = nil
 		d.PanelCert = func() (nodetls.Pair, error) { return panel, nil }
 	})
 

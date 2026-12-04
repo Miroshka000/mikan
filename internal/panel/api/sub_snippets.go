@@ -180,6 +180,15 @@ func (h *handlers) updateSubSnippet(ctx context.Context, in *patchSubSnippetInpu
 		}
 		body = *b.Body
 	}
+	if slug != cur.Slug || (core != cur.Core && core != "all") {
+		usedBy, err := h.snippetRefs(ctx, cur.ID, cur.Slug, core, slug != cur.Slug)
+		if err != nil {
+			return nil, err
+		}
+		if len(usedBy) > 0 {
+			return nil, huma.Error409Conflict("snippet_in_use", &huma.ErrorDetail{Location: "body.slug", Message: "snippet_in_use", Value: strings.Join(usedBy, ", ")})
+		}
+	}
 	row, err := h.d.Store.Q.UpdateSubSnippet(ctx, db.UpdateSubSnippetParams{
 		ID:          cur.ID,
 		Slug:        slug,
@@ -208,15 +217,9 @@ func (h *handlers) deleteSubSnippet(ctx context.Context, in *subSnippetIDInput) 
 	if err != nil {
 		return nil, err
 	}
-	tpls, err := h.d.Store.Q.ListSubTemplates(ctx)
+	usedBy, err := h.snippetRefs(ctx, cur.ID, cur.Slug, "", true)
 	if err != nil {
 		return nil, err
-	}
-	var usedBy []string
-	for _, t := range tpls {
-		if subsrc.SnippetRefUsed(t.Body, cur.Slug) {
-			usedBy = append(usedBy, t.Name)
-		}
 	}
 	if len(usedBy) > 0 {
 		return nil, huma.Error409Conflict("snippet_in_use", &huma.ErrorDetail{Location: "path.id", Message: "snippet_in_use", Value: strings.Join(usedBy, ", ")})
@@ -231,4 +234,34 @@ func (h *handlers) deleteSubSnippet(ctx context.Context, in *subSnippetIDInput) 
 	settings.Touch()
 	h.audit(ctx, sessionOf(ctx).AdminID, "sub_snippet.delete", "sub_snippet", strconv.FormatInt(in.ID, 10), map[string]any{"slug": cur.Slug})
 	return nil, nil
+}
+
+// snippetRefs returns names of templates (or other snippets) still referencing slug.
+func (h *handlers) snippetRefs(ctx context.Context, selfID int64, slug, nextCore string, breakingAll bool) ([]string, error) {
+	tpls, err := h.d.Store.Q.ListSubTemplates(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var usedBy []string
+	for _, t := range tpls {
+		if !subsrc.SnippetRefUsed(t.Body, slug) {
+			continue
+		}
+		if breakingAll || (nextCore != "all" && t.Core != nextCore) {
+			usedBy = append(usedBy, t.Name)
+		}
+	}
+	others, err := h.d.Store.Q.ListSubSnippets(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range others {
+		if s.ID == selfID || !subsrc.SnippetRefUsed(s.Body, slug) {
+			continue
+		}
+		if breakingAll || (nextCore != "all" && s.Core != nextCore) {
+			usedBy = append(usedBy, s.Name)
+		}
+	}
+	return usedBy, nil
 }
