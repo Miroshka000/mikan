@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -362,6 +363,10 @@ func (e *Engine) apply(st nodeapi.DesiredState) (nodeapi.ApplyResult, error) {
 		}
 	}
 	e.cert = cert
+	customCerts, err := e.writeInboundCerts(st.Inbounds)
+	if err != nil {
+		return nodeapi.ApplyResult{}, err
+	}
 	// The front page as a file for the inbounds on an HTTP transport (fallback-page); the
 	// router's names get it from the page held in memory (front.go).
 	front := ""
@@ -390,7 +395,7 @@ func (e *Engine) apply(st nodeapi.DesiredState) (nodeapi.ApplyResult, error) {
 			}
 		}
 	}
-	raw, rejected, err := buildConfig(st, cert, e.allowPrivate, front)
+	raw, rejected, err := buildConfigCerts(st, cert, customCerts, e.allowPrivate, front)
 	if err != nil {
 		return nodeapi.ApplyResult{}, &nodeapi.Error{Code: "invalid_state", Message: err.Error()}
 	}
@@ -515,6 +520,37 @@ func (e *Engine) apply(st nodeapi.DesiredState) (nodeapi.ApplyResult, error) {
 	return nodeapi.ApplyResult{Revision: st.Revision, Recreated: recreated, Listeners: statuses}, nil
 }
 
+func (e *Engine) writeInboundCerts(inbounds []nodeapi.Inbound) (map[string]proto.Cert, error) {
+	tlsDir := filepath.Join(e.home, "tls")
+	out := map[string]proto.Cert{}
+	keep := map[string]bool{"node.crt": true, "node.key": true}
+	for _, in := range inbounds {
+		if in.TLSCertPEM == "" || in.TLSKeyPEM == "" {
+			continue
+		}
+		sum := sha256.Sum256([]byte(in.Name))
+		tag := "in-" + hex.EncodeToString(sum[:8])
+		crtName, keyName := tag+".crt", tag+".key"
+		keep[crtName], keep[keyName] = true, true
+		crtPath, keyPath := filepath.Join(tlsDir, crtName), filepath.Join(tlsDir, keyName)
+		if err := fsutil.WriteFileAtomic(crtPath, []byte(in.TLSCertPEM), 0o600); err != nil {
+			return nil, err
+		}
+		if err := fsutil.WriteFileAtomic(keyPath, []byte(in.TLSKeyPEM), 0o600); err != nil {
+			return nil, err
+		}
+		out[in.Name] = proto.Cert{CertPath: crtPath, KeyPath: keyPath}
+	}
+	if entries, err := os.ReadDir(tlsDir); err == nil {
+		for _, ent := range entries {
+			if strings.HasPrefix(ent.Name(), "in-") && !keep[ent.Name()] {
+				_ = os.Remove(filepath.Join(tlsDir, ent.Name()))
+			}
+		}
+	}
+	return out, nil
+}
+
 // Validate parses one inbound with mihomo's own parser without applying it, so the
 // panel can refuse a template before it replaces a working listener.
 func (e *Engine) Validate(req nodeapi.ValidateRequest) error {
@@ -523,6 +559,12 @@ func (e *Engine) Validate(req nodeapi.ValidateRequest) error {
 	e.mu.Unlock()
 	in := req.Inbound
 	in.Name = "mikan-validate"
+	if in.TLSCertPEM != "" || in.TLSKeyPEM != "" {
+		if _, err := tls.X509KeyPair([]byte(in.TLSCertPEM), []byte(in.TLSKeyPEM)); err != nil {
+			return err
+		}
+		cert = proto.Cert{CertPath: filepath.Join(e.home, "tls", "validate.crt"), KeyPath: filepath.Join(e.home, "tls", "validate.key")}
+	}
 	probe := []nodeapi.Slot{{Name: "validate", UUID: "00000000-0000-4000-8000-000000000000", Secret: "validate"}}
 	l, err := listenerFor(in, probe, cert, proto.Options{SelfStealPort: req.SelfStealPort})
 	if err != nil {

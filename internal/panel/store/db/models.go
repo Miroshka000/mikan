@@ -6,6 +6,7 @@ package db
 
 import (
 	"database/sql"
+	"encoding/json"
 )
 
 type AddonCommunity struct {
@@ -290,6 +291,8 @@ type Inbound struct {
 	Listen      string
 	NoAuto      int64
 	Tags        string
+	CertPem     string
+	KeyPem      string
 }
 
 type InboundEvent struct {
@@ -409,6 +412,15 @@ type NodeFieldValue struct {
 	NodeID  int64
 	FieldID int64
 	Value   string
+}
+
+type NodeProfile struct {
+	ID          int64
+	Name        string
+	Description string
+	Items       json.RawMessage
+	CreatedAt   int64
+	UpdatedAt   int64
 }
 
 type NodeRelay struct {
@@ -655,6 +667,17 @@ type SubRule struct {
 	Enabled  bool
 	Cond     string
 	Action   string
+}
+
+type SubSnippet struct {
+	ID          int64
+	Slug        string
+	Name        string
+	Core        string
+	Description string
+	Body        string
+	CreatedAt   int64
+	UpdatedAt   int64
 }
 
 type SubTemplate struct {

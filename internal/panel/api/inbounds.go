@@ -73,6 +73,11 @@ type InboundView struct {
 	// Fields are the structured protocol fields from the schema (GET /api/v1/inbounds/schema).
 	Fields map[string]any `json:"fields,omitempty" doc:"Структурированные поля протокола по схеме"`
 
+	// ClientFormats holds expert per-format client configuration overrides (Clash/singbox/Xray/URI).
+	ClientFormats *proto.ClientFormats `json:"client_formats,omitempty" doc:"Переопределения клиентских конфигов по форматам для режима Эксперт"`
+	HasCustomCert bool                 `json:"has_custom_cert,omitempty" doc:"Установлен свой TLS-сертификат на подключение"`
+	CertPEM       string               `json:"cert_pem,omitempty" doc:"Публичный PEM сертификата подключения (без приватного ключа)"`
+
 	// Tags are the admin's labels of the inbound, as a user's; clients see none of them.
 	Tags []string `json:"tags" doc:"Метки подключения: свои слова админа, по ним фильтруют список; в подписку не попадают"`
 }
@@ -131,15 +136,18 @@ type inboundOutput struct{ Body InboundView }
 
 type createInboundInput struct {
 	Body struct {
-		Preset      string         `json:"preset,omitempty" enum:"vless_reality_xhttp,hysteria2,hysteria2_gecko,tuic_v5,vless_reality_vision,vless_reality_grpc,trojan_reality,vless_tls_xhttp,vless_tls_vision,vless_tls_ws,vless_cdn_xhttp,vless_cdn_xhttp_get,anytls,vless_reality_xhttp_pq,trusttunnel,shadowquic,mieru,shadowsocks_2022,sudoku,snell,custom"`
-		Type        string         `json:"type,omitempty" enum:"vless,trojan,hysteria2,tuic,anytls,trusttunnel,shadowquic,mieru,shadowsocks,sudoku,snell" doc:"Тип протокола по схеме (если создаётся не из пресета)"`
-		Fields      map[string]any `json:"fields,omitempty" doc:"Поля протокола по схеме для type"`
-		DisplayName string         `json:"display_name,omitempty" maxLength:"200" doc:"Имя в подписке"`
-		NodeID      int64          `json:"node_id,omitempty" minimum:"1" doc:"Нода; по умолчанию — своя нода панели"`
-		Port        string         `json:"port,omitempty" pattern:"^[0-9]{1,5}(-[0-9]{1,5})?$"`
-		Dest        string         `json:"dest,omitempty" maxLength:"255" doc:"host:port для REALITY"`
-		Config      string         `json:"config,omitempty" maxLength:"65536" doc:"Шаблон листенера (YAML) для preset=custom"`
-		Tags        []string       `json:"tags,omitempty" maxItems:"20" doc:"Метки подключения, как у пользователя"`
+		Preset        string               `json:"preset,omitempty" enum:"vless_reality_xhttp,hysteria2,hysteria2_gecko,tuic_v5,vless_reality_vision,vless_reality_grpc,trojan_reality,vless_tls_xhttp,vless_tls_vision,vless_tls_ws,vless_cdn_xhttp,vless_cdn_xhttp_get,anytls,vless_reality_xhttp_pq,trusttunnel,shadowquic,mieru,shadowsocks_2022,sudoku,snell,custom"`
+		Type          string               `json:"type,omitempty" enum:"vless,trojan,hysteria2,tuic,anytls,trusttunnel,shadowquic,mieru,shadowsocks,sudoku,snell" doc:"Тип протокола по схеме (если создаётся не из пресета)"`
+		Fields        map[string]any       `json:"fields,omitempty" doc:"Поля протокола по схеме для type"`
+		DisplayName   string               `json:"display_name,omitempty" maxLength:"200" doc:"Имя в подписке"`
+		NodeID        int64                `json:"node_id,omitempty" minimum:"1" doc:"Нода; по умолчанию — своя нода панели"`
+		Port          string               `json:"port,omitempty" pattern:"^[0-9]{1,5}(-[0-9]{1,5})?$"`
+		Dest          string               `json:"dest,omitempty" maxLength:"255" doc:"host:port для REALITY"`
+		Config        string               `json:"config,omitempty" maxLength:"65536" doc:"Шаблон листенера (YAML) для preset=custom"`
+		ClientFormats *proto.ClientFormats `json:"client_formats,omitempty" doc:"Экспертные переопределения клиентских конфигов по форматам"`
+		CertPEM       string               `json:"cert_pem,omitempty" maxLength:"65536" doc:"Свой TLS-сертификат подключения (PEM, только в режиме Эксперт)"`
+		KeyPEM        string               `json:"key_pem,omitempty" maxLength:"65536" doc:"Приватный ключ к своему сертификату подключения (PEM)"`
+		Tags          []string             `json:"tags,omitempty" maxItems:"20" doc:"Метки подключения, как у пользователя"`
 	}
 }
 
@@ -164,9 +172,14 @@ type patchInboundInput struct {
 		PoolID      *int64          `json:"pool_id,omitempty" minimum:"0" doc:"Группа серверов; 0 — без группы, основной трафик"`
 		InAuto      *bool           `json:"in_auto,omitempty" doc:"Подключение в «Авто» подписки; false — только в списке и группе страны"`
 
-		XHTTP  *proto.XHTTPTuning `json:"xhttp,omitempty" doc:"Тонкая настройка XHTTP целиком: пустое поле — значение ядра по умолчанию"`
-		SNI443 *bool              `json:"sni443,omitempty" doc:"Поставить за SNI-роутер ноды на 443 (true) или вернуть на свой порт (false)"`
-		Tags   *[]string          `json:"tags,omitempty" maxItems:"20" doc:"Метки подключения целиком; пустой список снимает все"`
+		XHTTP              *proto.XHTTPTuning   `json:"xhttp,omitempty" doc:"Тонкая настройка XHTTP целиком: пустое поле — значение ядра по умолчанию"`
+		SNI443             *bool                `json:"sni443,omitempty" doc:"Поставить за SNI-роутер ноды на 443 (true) или вернуть на свой порт (false)"`
+		ClientFormats      *proto.ClientFormats `json:"client_formats,omitempty" doc:"Переопределения клиентских конфигов по форматам (режим Эксперт)"`
+		ClearClientFormats *bool                `json:"clear_client_formats,omitempty" doc:"Убрать экспертные переопределения клиентских конфигов"`
+		CertPEM            *string              `json:"cert_pem,omitempty" maxLength:"65536" doc:"Свой TLS-сертификат подключения (PEM, режим Эксперт)"`
+		KeyPEM             *string              `json:"key_pem,omitempty" maxLength:"65536" doc:"Приватный ключ к своему сертификату подключения (PEM)"`
+		ClearCert          *bool                `json:"clear_cert,omitempty" doc:"Вернуть подключение на общий сертификат ноды"`
+		Tags               *[]string            `json:"tags,omitempty" maxItems:"20" doc:"Метки подключения целиком; пустой список снимает все"`
 	}
 }
 
@@ -522,6 +535,11 @@ func (h *handlers) viewInbound(ctx context.Context, in db.Inbound, last map[int6
 		} else {
 			v.Fields = proto.SchemaFieldsOf(t)
 		}
+		v.ClientFormats = t.Ext().ClientFormats
+	}
+	v.HasCustomCert = in.CertPem != ""
+	if in.CertPem != "" {
+		v.CertPEM = in.CertPem
 	}
 	if h.d.Nodes != nil {
 		hv, _ := h.d.Nodes.Health(in.NodeID)
@@ -672,7 +690,11 @@ func (h *handlers) createInbound(ctx context.Context, in *createInboundInput) (*
 			}
 		}
 	}
-	row, err := h.d.Inbounds.Create(ctx, domain.NewInbound{NodeID: b.NodeID, Preset: b.Preset, Type: b.Type, Fields: b.Fields, DisplayName: b.DisplayName, Port: b.Port, Dest: b.Dest, Config: b.Config, Tags: b.Tags})
+	row, err := h.d.Inbounds.Create(ctx, domain.NewInbound{
+		NodeID: b.NodeID, Preset: b.Preset, Type: b.Type, Fields: b.Fields, DisplayName: b.DisplayName,
+		Port: b.Port, Dest: b.Dest, Config: b.Config, ClientFormats: b.ClientFormats,
+		CertPEM: b.CertPEM, KeyPEM: b.KeyPEM, Tags: b.Tags,
+	})
 	if err != nil {
 		return nil, inboundError(err, false)
 	}
@@ -781,8 +803,11 @@ func (h *handlers) updateInbound(ctx context.Context, in *patchInboundInput) (*i
 			}
 		}
 	}
-	p := domain.InboundPatch{Port: b.Port, Enabled: b.Enabled, Config: b.Config, SchemaFields: b.Fields, Dest: b.Dest, ServerName: b.ServerName, Fingerprint: b.Fingerprint, Obfs: b.Obfs, XHTTP: b.XHTTP,
-		DisplayName: b.DisplayName, Listen: b.Listen, AutoPort: b.AutoPort, AutoSNI: b.AutoSNI, Outbound: b.Outbound, ExitNodeID: b.ExitNodeID, PoolID: b.PoolID,
+	p := domain.InboundPatch{Port: b.Port, Enabled: b.Enabled, Config: b.Config, SchemaFields: b.Fields,
+		ClientFormats: b.ClientFormats, ClearFormats: b.ClearClientFormats != nil && *b.ClearClientFormats,
+		Dest: b.Dest, ServerName: b.ServerName, Fingerprint: b.Fingerprint, Obfs: b.Obfs, XHTTP: b.XHTTP,
+		DisplayName: b.DisplayName, CertPEM: b.CertPEM, KeyPEM: b.KeyPEM, ClearCert: b.ClearCert != nil && *b.ClearCert,
+		Listen: b.Listen, AutoPort: b.AutoPort, AutoSNI: b.AutoSNI, Outbound: b.Outbound, ExitNodeID: b.ExitNodeID, PoolID: b.PoolID,
 		SNI443: b.SNI443, InAuto: b.InAuto, Tags: b.Tags}
 	if c := b.Client; c != nil {
 		// The address clients connect to: like the panel's public host, not for a key.
@@ -864,6 +889,9 @@ func inboundError(err error, dest bool) error {
 		if edit.Field == "fields" {
 			return huma.Error422UnprocessableEntity("invalid_config", &huma.ErrorDetail{Location: "body.fields." + edit.Err.Field, Message: edit.Err.Code, Value: edit.Err.Field})
 		}
+		if edit.Field == "client_formats" {
+			return huma.Error422UnprocessableEntity("invalid_config", &huma.ErrorDetail{Location: "body.client_formats", Message: edit.Err.Code, Value: edit.Err.Field})
+		}
 		// The client endpoint names its part: body.client.sni.
 		location := "body." + edit.Field
 		if part, ok := strings.CutPrefix(edit.Err.Field, "mikan.client."); ok && edit.Field == "client" {
@@ -900,7 +928,11 @@ func configError(err error) error {
 		if pe.Detail != "" {
 			value = pe.Detail
 		}
-		return huma.Error422UnprocessableEntity("invalid_config", &huma.ErrorDetail{Location: "body.config", Message: pe.Code, Value: value})
+		loc := "body.config"
+		if pe.Field == "cert_pem" || pe.Field == "key_pem" || pe.Field == "client_formats" {
+			loc = "body." + pe.Field
+		}
+		return huma.Error422UnprocessableEntity("invalid_config", &huma.ErrorDetail{Location: loc, Message: pe.Code, Value: value})
 	}
 	var ne *nodeapi.Error
 	if errors.As(err, &ne) {

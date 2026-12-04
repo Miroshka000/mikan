@@ -22,6 +22,11 @@ import (
 func outbound(p model.Proxy, tag string, mask bool) (map[string]any, bool) {
 	o, ok := outboundOf(p, tag)
 	if !ok {
+		if p.RawFormats != nil && len(p.RawFormats.Xray) > 0 && p.RawFormats.Xray["protocol"] != nil {
+			o = map[string]any{"tag": tag}
+			model.MergeMap(o, p.RawFormats.Xray)
+			return o, true
+		}
 		return nil, false
 	}
 	if p.IPVersion != "" {
@@ -34,6 +39,9 @@ func outbound(p model.Proxy, tag string, mask bool) (map[string]any, bool) {
 			// A config carries the outbounds its servers dial through (withFragments).
 			sockopt(o)["dialerProxy"] = f.tag
 		}
+	}
+	if p.RawFormats != nil && len(p.RawFormats.Xray) > 0 {
+		model.MergeMap(o, p.RawFormats.Xray)
 	}
 	return o, true
 }

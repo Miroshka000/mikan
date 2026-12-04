@@ -120,4 +120,40 @@ func TestNodeModeAndSchemaInboundAPI(t *testing.T) {
 	if updatedIn.Fields["padding-min"] != float64(4) && updatedIn.Fields["padding-min"] != 4 {
 		t.Fatalf("expected padding-min=4, got %v", updatedIn.Fields["padding-min"])
 	}
+
+	// Node Profiles CRUD + apply API.
+	code, body = f.send(http.MethodPost, "/api/v1/node-profiles", `{
+		"name": "EU Standard",
+		"description": "Quick bundle",
+		"items": [{"preset": "vless_reality_xhttp"}]
+	}`)
+	if code != http.StatusCreated {
+		t.Fatalf("create profile: %d %s", code, body)
+	}
+	var np NodeProfileView
+	if err := json.Unmarshal([]byte(body), &np); err != nil {
+		t.Fatal(err)
+	}
+	code, body = f.send(http.MethodPost, "/api/v1/node-profiles/"+strconv.FormatInt(np.ID, 10)+"/apply", `{"node_ids":[1]}`)
+	if code != http.StatusOK {
+		t.Fatalf("apply profile: %d %s", code, body)
+	}
+
+	// Sub Snippets CRUD + slug validation API.
+	code, body = f.send(http.MethodPost, "/api/v1/sub-snippets", `{
+		"slug": "ru-direct",
+		"name": "RU Direct",
+		"core": "mihomo",
+		"body": "- DOMAIN-SUFFIX,ru,DIRECT"
+	}`)
+	if code != http.StatusCreated {
+		t.Fatalf("create snippet: %d %s", code, body)
+	}
+	var sn SubSnippetView
+	if err := json.Unmarshal([]byte(body), &sn); err != nil {
+		t.Fatal(err)
+	}
+	if sn.Placeholder != "{{snippet:ru-direct}}" {
+		t.Fatalf("placeholder = %q", sn.Placeholder)
+	}
 }

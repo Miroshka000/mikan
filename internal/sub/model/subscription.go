@@ -50,9 +50,12 @@ type Inbound struct {
 	Named bool
 	// Port is the first port of PortSpec, the one a client dials first; 0 when PortSpec
 	// reads as no port, and the inbound is left out.
-	Port     int
-	PortSpec string // "443", or a Hysteria2 hopping range ("20000-30000")
-	Config   string // the template (proto)
+	Port       int
+	PortSpec   string // "443", or a Hysteria2 hopping range ("20000-30000")
+	Config     string // the template (proto)
+	CustomCert bool   // inbound uses its own custom TLS certificate instead of the node cert
+	PinSHA256  string // SHA-256 pin when CustomCert is self-signed; "" when CA-trusted
+	CertSNI    string // default SNI from CustomCert SAN/CN if node has no domain
 	// NoAuto keeps the inbound's servers out of the automatic choice (as Node.NoAuto).
 	NoAuto bool
 	// Hosts are the places clients reach the inbound at, the default one first; each is a

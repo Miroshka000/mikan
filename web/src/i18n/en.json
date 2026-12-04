@@ -981,7 +981,14 @@
       "zerossl_email_required": "ZeroSSL needs an e-mail",
       "zerossl_eab_failed": "ZeroSSL gave no key for this e-mail. Check the address or try later",
       "google_eab_required": "Google Trust Services needs an EAB key: keyId and HMAC",
-      "bad_node_mode": "Unknown node mode. Available: Auto, Manual, Expert"
+      "bad_node_mode": "Unknown node mode. Available: Auto, Manual, Expert",
+      "config_expert_only": "Available only for nodes in Expert mode",
+      "config_client_formats": "Invalid per-format client override",
+      "snippet_slug_bad": "Slug must contain lowercase letters, digits, - and _",
+      "snippet_in_use": "Snippet is used in templates: {value}",
+      "template_snippet_unknown": "Unknown snippet: {value}",
+      "template_snippet_cycle": "Circular snippet reference: {value}",
+      "profile_empty": "A profile must have at least one connection"
     }
   },
   "login": {
@@ -2560,7 +2567,21 @@
       "poll": "poll",
       "auto": "auto",
       "http": "HTTP"
-    }
+    },
+    "displayName": "Subscription name",
+    "expertSection": "Expert settings",
+    "expertSectionSub": "Custom TLS certificate per connection and raw per-format client configs",
+    "expertCertTitle": "Custom TLS certificate",
+    "expertCertHint": "Optional. Used by this inbound only instead of the node certificate.",
+    "expertCertClear": "Remove custom certificate (fall back to node certificate)",
+    "expertCertPem": "Certificate (PEM)",
+    "expertKeyPem": "Private key (PEM)",
+    "expertKeyKeepHint": "Fill only when replacing the key and certificate",
+    "expertFormatsTitle": "Per-format client configs",
+    "expertFormatsHint": "Optional JSON objects merged onto the generated proxy for each client core",
+    "expertFormatsJsonErr": "Must be a valid JSON object",
+    "expertFormatsUri": "Custom URI",
+    "expertFormatsUriHint": "Placeholders: {server}, {port}, {uuid}, {username}, {password}, {sni}, {name}"
   },
   "settings": {
     "subtitle": "Server address, subscription look and sign-in security",
@@ -3931,6 +3952,18 @@
         "xray": "The tags beginning with proxy are the panel's: do not name yours so. The panel puts direct routes to its own addresses ahead of your rules. Saving checks the JSON, the tags and what refers to outbounds and balancers."
       },
       "snippets": "Ready pieces",
+      "snippetsSaved": {
+        "new": "New snippet",
+        "newTitle": "New snippet",
+        "nameLabel": "Name",
+        "slugLabel": "Slug",
+        "slugHint": "Referenced in templates as {{snippet:<slug>}}",
+        "coreLabel": "Core",
+        "coreAll": "All cores",
+        "bodyLabel": "Snippet body",
+        "saved": "Snippet saved",
+        "deleted": "Snippet deleted"
+      },
       "snippet": {
         "dns": "DNS fake-ip",
         "tun": "TUN",
@@ -4431,7 +4464,25 @@
     "createDefaults": "Create missing default connections",
     "createDefaultsHint": "Add {count} missing default presets on free ports for Auto mode",
     "seedDefaults": "Create default connections",
-    "defaultsAdded": "Default connections added: {count}"
+    "defaultsAdded": "Default connections added: {count}",
+    "profiles": {
+      "title": "Connection profiles",
+      "sub": "Reusable protocol bundles applied across one or multiple nodes",
+      "new": "New profile",
+      "edit": "Edit",
+      "apply": "Apply to nodes",
+      "emptyTitle": "No profiles yet",
+      "emptyText": "Create a connection profile to deploy the same protocol bundle to nodes in one click.",
+      "nameLabel": "Profile name",
+      "descLabel": "Description",
+      "itemsLabel": "Profile connections",
+      "addItem": "Add connection",
+      "replace": "Clear unpinned connections before applying",
+      "replaceHint": "Removes existing connections not locked by plans before creating profile items",
+      "saved": "Profile saved",
+      "deleted": "Profile deleted",
+      "applied": "Applied: created {count} connections"
+    }
   },
   "serverOrder": {
     "title": "Subscription order",

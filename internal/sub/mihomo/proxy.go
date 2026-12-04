@@ -113,6 +113,9 @@ func Proxy(p model.Proxy) map[string]any {
 	if p.Type != "hysteria2" && p.Type != "tuic" {
 		y["udp"] = p.UDP
 	}
+	if p.RawFormats != nil && len(p.RawFormats.Clash) > 0 {
+		model.MergeMap(y, p.RawFormats.Clash)
+	}
 	return y
 }
 

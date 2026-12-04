@@ -1,0 +1,209 @@
+package domain
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+
+	"mikan/internal/panel/presets"
+	"mikan/internal/panel/store"
+	"mikan/internal/panel/store/db"
+	"mikan/internal/proto"
+)
+
+var (
+	ErrUnknownProfile = errors.New("unknown_profile")
+	ErrProfileEmpty   = errors.New("profile_empty")
+	ErrProfileName    = errors.New("profile_name_bad")
+)
+
+// ProfileItem describes one connection template in a reusable node connection profile.
+type ProfileItem struct {
+	Preset      string         `json:"preset,omitempty"`
+	Type        string         `json:"type,omitempty"`
+	Fields      map[string]any `json:"fields,omitempty"`
+	DisplayName string         `json:"display_name,omitempty"`
+	Port        string         `json:"port,omitempty"`
+	Dest        string         `json:"dest,omitempty"`
+	Config      string         `json:"config,omitempty"`
+	Tags        []string       `json:"tags,omitempty"`
+}
+
+// NodeApplyOutcome reports what ApplyNodeProfile created or skipped on one target node.
+type NodeApplyOutcome struct {
+	NodeID   int64  `json:"node_id"`
+	NodeName string `json:"node_name"`
+	Created  int    `json:"created"`
+	Skipped  int    `json:"skipped"`
+	Removed  int    `json:"removed,omitempty"`
+	Error    string `json:"error,omitempty"`
+}
+
+// DecodeProfileItems parses stored JSON profile items.
+func DecodeProfileItems(raw []byte) ([]ProfileItem, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	var items []ProfileItem
+	if err := json.Unmarshal(raw, &items); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+// ValidateProfileItems validates every item inside a connection profile before saving.
+func ValidateProfileItems(items []ProfileItem) error {
+	if len(items) == 0 {
+		return ErrProfileEmpty
+	}
+	for _, it := range items {
+		switch {
+		case it.Preset == presets.Custom:
+			t, err := proto.Parse(it.Config)
+			if err != nil {
+				return err
+			}
+			if err := proto.Validate(t, proto.Options{AnyDest: true}); err != nil {
+				return err
+			}
+		case it.Preset != "":
+			if _, ok := presets.Get(it.Preset); !ok {
+				return ErrUnknownPreset
+			}
+		case it.Type != "":
+			if _, err := proto.BuildFromSchema(it.Type, it.Fields, false); err != nil {
+				return err
+			}
+		default:
+			return ErrUnknownPreset
+		}
+		if it.Port != "" {
+			if err := checkNewPort(it.Port); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// EncodeProfileItems validates and serializes profile items to JSON for storage.
+func EncodeProfileItems(items []ProfileItem) (json.RawMessage, error) {
+	if err := ValidateProfileItems(items); err != nil {
+		return nil, err
+	}
+	b, err := json.Marshal(items)
+	if err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
+// ApplyNodeProfile applies a saved connection profile to the given node IDs.
+// Non-replace mode adds each profile item that does not yet exist (by preset or display_name/type)
+// on each node, picking free ports when defaults conflict.
+func ApplyNodeProfile(ctx context.Context, st *store.Store, inbounds *Inbounds, profileID int64, nodeIDs []int64, replace bool) ([]NodeApplyOutcome, error) {
+	prof, err := st.Q.GetNodeProfile(ctx, profileID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrUnknownProfile
+	}
+	if err != nil {
+		return nil, err
+	}
+	items, err := DecodeProfileItems(prof.Items)
+	if err != nil {
+		return nil, err
+	}
+	if len(items) == 0 {
+		return nil, ErrProfileEmpty
+	}
+
+	seen := map[int64]bool{}
+	var results []NodeApplyOutcome
+	for _, nid := range nodeIDs {
+		if nid <= 0 || seen[nid] {
+			continue
+		}
+		seen[nid] = true
+		node, err := st.Q.GetNode(ctx, nid)
+		if errors.Is(err, sql.ErrNoRows) {
+			results = append(results, NodeApplyOutcome{NodeID: nid, Error: ErrUnknownNode.Error()})
+			continue
+		}
+		if err != nil {
+			return results, err
+		}
+		res := NodeApplyOutcome{NodeID: node.ID, NodeName: node.Name}
+		existing, err := st.Q.ListNodeInbounds(ctx, node.ID)
+		if err != nil {
+			res.Error = err.Error()
+			results = append(results, res)
+			continue
+		}
+		if replace {
+			res.Removed = clearUnpinnedInbounds(ctx, st, existing)
+			existing, _ = st.Q.ListNodeInbounds(ctx, node.ID)
+		}
+		for _, it := range items {
+			if !replace && profileItemExists(existing, it) {
+				res.Skipped++
+				continue
+			}
+			row, err := inbounds.Create(ctx, NewInbound{
+				NodeID:      node.ID,
+				Preset:      it.Preset,
+				Type:        it.Type,
+				Fields:      it.Fields,
+				DisplayName: it.DisplayName,
+				Port:        it.Port,
+				Dest:        it.Dest,
+				Config:      it.Config,
+				Tags:        slices.Clone(it.Tags),
+			})
+			if err != nil {
+				res.Error = err.Error()
+				break
+			}
+			existing = append(existing, row)
+			res.Created++
+		}
+		results = append(results, res)
+	}
+	return results, nil
+}
+
+func clearUnpinnedInbounds(ctx context.Context, st *store.Store, existing []db.Inbound) int {
+	removed := 0
+	for _, r := range existing {
+		if left, err := st.Q.TariffsLeftWithoutServers(ctx, db.TariffsLeftWithoutServersParams{InboundID: r.ID}); err != nil || len(left) > 0 {
+			continue
+		}
+		if err := st.Q.DeleteInbound(ctx, r.ID); err == nil {
+			removed++
+		}
+	}
+	return removed
+}
+
+func profileItemExists(existing []db.Inbound, it ProfileItem) bool {
+	for _, r := range existing {
+		if it.DisplayName != "" && strings.EqualFold(ProxyName(r), strings.TrimSpace(it.DisplayName)) {
+			return true
+		}
+		if it.Preset != "" && it.Preset != presets.Custom && r.Preset == it.Preset {
+			if it.Port == "" || r.Port == it.Port {
+				return true
+			}
+		}
+		if it.Type != "" {
+			if tpl, err := proto.Parse(r.Config); err == nil && tpl.Type() == it.Type {
+				if it.Port != "" && r.Port == it.Port {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}

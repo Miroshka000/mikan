@@ -9,6 +9,7 @@ import (
 
 	"mikan/internal/nodetls"
 	"mikan/internal/panel/settings"
+	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/store/storetest"
 	"mikan/internal/proto"
 )
@@ -176,5 +177,65 @@ func TestCreateAndUpdateInboundFromSchema(t *testing.T) {
 	afterFields := proto.SchemaFieldsOf(tplAfter)
 	if afterFields["up"] != "50 Mbps" || afterFields["down"] != "120 Mbps" {
 		t.Fatalf("after fields = %+v", afterFields)
+	}
+}
+
+func TestExpertCertFormatsAndNodeProfiles(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	st, s := inbounds(t, &now, nil)
+	ctx := context.Background()
+	panel, _ := nodetls.Generate("mikan-panel", x509.ExtKeyUsageClientAuth, now)
+	pair, err := nodetls.Generate("custom.example.com", x509.ExtKeyUsageServerAuth, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Custom cert on non-expert node is rejected.
+	if _, err := s.Create(ctx, NewInbound{NodeID: 1, Type: "anytls", CertPEM: pair.CertPEM, KeyPEM: pair.KeyPEM}); err == nil {
+		t.Fatal("expected error for custom cert on auto node")
+	}
+
+	// Expert node accepts custom cert + raw client_formats + extra listener key.
+	exp, _, err := AddNode(ctx, st, panel, NodeInput{Name: "Exp", Host: "198.51.100.40", Mode: NodeModeExpert}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := s.Create(ctx, NewInbound{
+		NodeID:        exp.ID,
+		Type:          "anytls",
+		DisplayName:   "ExpertAny",
+		CertPEM:       pair.CertPEM,
+		KeyPEM:        pair.KeyPEM,
+		ClientFormats: &proto.ClientFormats{Clash: map[string]any{"tfo": true}, URI: "anytls://{password}@{server}:{port}#{name}"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.CertPem == "" || created.KeyPem == "" {
+		t.Fatal("expected custom cert/key saved on inbound")
+	}
+
+	// Apply node profile across target nodes.
+	items, err := EncodeProfileItems([]ProfileItem{
+		{Type: "shadowquic", DisplayName: "ProfSQ", Fields: map[string]any{"up": "40 Mbps"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	prof, err := st.Q.CreateNodeProfile(ctx, db.CreateNodeProfileParams{
+		Name:      "Default Bundle",
+		Items:     items,
+		CreatedAt: now.Unix(),
+		UpdatedAt: now.Unix(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := ApplyNodeProfile(ctx, st, s, prof.ID, []int64{1, exp.ID}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res) != 2 || res[0].Created != 1 || res[1].Created != 1 {
+		t.Fatalf("unexpected apply results: %+v", res)
 	}
 }

@@ -94,11 +94,11 @@ type SettingsView struct {
 	// DeviceUnbind is how subscribers may unbind devices themselves (the admin is not held by it).
 	DeviceUnbind domain.UnbindRules `json:"device_unbind" doc:"Сколько устройств подписчик может отвязать сам и через сколько отвязанное может вернуться"`
 	// LinkReissue is how often subscribers may replace their own link (the admin is not held by it).
-	LinkReissue domain.ReissueRules `json:"link_reissue" doc:"Как часто подписчик может сменить свою ссылку подписки сам (бот и Mini App)"`
-	DefaultLang     string `json:"default_lang" enum:"auto,ru,en" doc:"Язык админки и страницы подписки, пока человек не выбрал свой; auto — по языку браузера. На нём же названия по умолчанию: группа автовыбора и меню ненастроенного бота"`
-	DefaultNodeMode string `json:"default_node_mode" enum:"auto,manual,expert" doc:"Режим нод по умолчанию при добавлении новой ноды: auto, manual или expert"`
-	ModeWizardDone  bool   `json:"node_mode_wizard_done" doc:"Пройден ли выбор режима после установки"`
-	Certificate     acme.Status `json:"certificate"`
+	LinkReissue     domain.ReissueRules `json:"link_reissue" doc:"Как часто подписчик может сменить свою ссылку подписки сам (бот и Mini App)"`
+	DefaultLang     string              `json:"default_lang" enum:"auto,ru,en" doc:"Язык админки и страницы подписки, пока человек не выбрал свой; auto — по языку браузера. На нём же названия по умолчанию: группа автовыбора и меню ненастроенного бота"`
+	DefaultNodeMode string              `json:"default_node_mode" enum:"auto,manual,expert" doc:"Режим нод по умолчанию при добавлении новой ноды: auto, manual или expert"`
+	ModeWizardDone  bool                `json:"node_mode_wizard_done" doc:"Пройден ли выбор режима после установки"`
+	Certificate     acme.Status         `json:"certificate"`
 	// The certificate authority of the panel and its nodes.
 	ACMECA      string `json:"acme_ca" enum:"letsencrypt,zerossl,google" doc:"Центр сертификации панели и нод: letsencrypt, zerossl (нужен e-mail) или google (нужен ключ EAB). IP-адреса всегда получают сертификат Let's Encrypt"`
 	ACMEEmail   string `json:"acme_email" doc:"E-mail для центра сертификации; ZeroSSL привязывает к нему аккаунт"`

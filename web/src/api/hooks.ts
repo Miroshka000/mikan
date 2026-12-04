@@ -24,6 +24,7 @@ export const qk = {
   traffic: (range: string) => ["traffic", range] as const,
   node: ["node"] as const,
   nodes: ["nodes"] as const,
+  nodeProfiles: ["node-profiles"] as const,
   settings: ["settings"] as const,
   sessions: ["sessions"] as const,
   passkeys: ["passkeys"] as const,
@@ -62,6 +63,7 @@ export const qk = {
   subRules: ["sub-rules"] as const,
   subTemplates: ["sub-templates"] as const,
   subTemplate: (id: number) => ["sub-templates", "one", id] as const,
+  subSnippets: ["sub-snippets"] as const,
   readySubTemplates: ["sub-templates-ready"] as const,
   userSubLog: (id: number) => ["users", "sub-log", id] as const,
   folders: ["folders"] as const,
@@ -746,4 +748,15 @@ export function useReadySubTemplates() {
 /** The latest requests of a user's subscription, newest first. */
 export function useUserSubLog(id: number) {
   return useQuery({ queryKey: qk.userSubLog(id), queryFn: ({ signal }) => unwrap(api.GET("/api/v1/users/{id}/sub-log", { params: { path: { id }, query: { limit: 50 } }, signal })) });
+}
+
+export function useNodeProfiles() {
+  return useQuery({ queryKey: qk.nodeProfiles, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/node-profiles", { signal })) });
+}
+
+export function useSubSnippets(core?: "all" | "mihomo" | "singbox" | "xray") {
+  return useQuery({
+    queryKey: [...qk.subSnippets, core ?? ""] as const,
+    queryFn: ({ signal }) => unwrap(api.GET("/api/v1/sub-snippets", { params: { query: core ? { core } : {} }, signal })),
+  });
 }

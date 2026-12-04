@@ -77,8 +77,15 @@ func Proxies(p Profile) []model.Proxy {
 		for i := 2; used[name] || p.group(name); i++ {
 			name = own + " " + strconv.Itoa(i)
 		}
+		pin, sni := s.n.Endpoint.PinSHA256, s.n.Endpoint.SNI
+		if s.in.CustomCert {
+			pin = s.in.PinSHA256
+			if sni == "" {
+				sni = s.in.CertSNI
+			}
+		}
 		c, err := Proxy(s.tpl.take(), Input{Name: name, Host: s.n.Endpoint.Host, Port: s.port, PortSpec: s.spec,
-			SNI: s.n.Endpoint.SNI, PinSHA256: s.n.Endpoint.PinSHA256, Fingerprint: p.Fingerprint, Keys: p.Keys, SSOneKey: s.n.SSOneKey,
+			SNI: sni, PinSHA256: pin, Fingerprint: p.Fingerprint, Keys: p.Keys, SSOneKey: s.n.SSOneKey,
 			Client: s.h.client, OwnClient: s.h.own, Options: s.h.options.withFragment(p.Fragment)})
 		if err != nil {
 			p.skip(s.in, err)
