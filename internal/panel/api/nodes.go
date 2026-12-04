@@ -479,14 +479,16 @@ func (h *handlers) updateNode(ctx context.Context, in *patchNodeInput) (*nodeInf
 	if err != nil {
 		return nil, h.nodeErr(err)
 	}
+	seeded := 0
 	if b.CreateDefaults != nil && *b.CreateDefaults && n.Mode == domain.NodeModeAuto {
 		created, err := h.d.Inbounds.SeedDefaults(ctx, n.ID)
-		if len(created) > 0 {
-			h.audit(ctx, sessionOf(ctx).AdminID, "node.seed_defaults", "node", strconv.FormatInt(n.ID, 10), map[string]any{"count": len(created)})
+		seeded = len(created)
+		if seeded > 0 {
+			h.audit(ctx, sessionOf(ctx).AdminID, "node.seed_defaults", "node", strconv.FormatInt(n.ID, 10), map[string]any{"count": seeded})
 		}
 		if err != nil {
 			h.nodesChanged()
-			if len(created) > 0 {
+			if seeded > 0 {
 				h.d.Changes.SlotsChanged()
 			}
 			return nil, inboundError(err, false)
@@ -494,11 +496,15 @@ func (h *handlers) updateNode(ctx context.Context, in *patchNodeInput) (*nodeInf
 	}
 	if b.ClearDefaults != nil && *b.ClearDefaults {
 		removed, err := h.d.Inbounds.ClearDefaultInbounds(ctx, n.ID)
-		if err != nil {
-			return nil, err
-		}
 		if removed > 0 {
 			h.audit(ctx, sessionOf(ctx).AdminID, "node.clear_defaults", "node", strconv.FormatInt(n.ID, 10), map[string]any{"count": removed})
+		}
+		if err != nil {
+			h.nodesChanged()
+			if seeded > 0 || removed > 0 {
+				h.d.Changes.SlotsChanged()
+			}
+			return nil, err
 		}
 	}
 	h.nodesChanged()
@@ -652,13 +658,13 @@ func (h *handlers) seedNodeDefaults(ctx context.Context, in *nodeIDInput) (*seed
 		return nil, err
 	}
 	created, err := h.d.Inbounds.SeedDefaults(ctx, n.ID)
-	if err != nil {
-		return nil, inboundError(err, false)
-	}
 	if len(created) > 0 {
 		h.nodesChanged()
 		h.d.Changes.SlotsChanged()
 		h.audit(ctx, sessionOf(ctx).AdminID, "node.seed_defaults", "node", strconv.FormatInt(n.ID, 10), map[string]any{"count": len(created)})
+	}
+	if err != nil {
+		return nil, inboundError(err, false)
 	}
 	info, err := h.nodeInfo(ctx, n.ID)
 	if err != nil {
