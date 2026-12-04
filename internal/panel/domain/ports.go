@@ -162,6 +162,23 @@ func (m PortMap) WithHost(h *nodeapi.HostPorts) PortMap {
 	return m
 }
 
+// WithoutInbounds returns a copy of m with inbounds in ids omitted (for port picking
+// before an atomic replace transaction removes them).
+func (m PortMap) WithoutInbounds(ids map[int64]bool) PortMap {
+	if len(ids) == 0 {
+		return m
+	}
+	filtered := make([]portUse, 0, len(m.uses))
+	for _, u := range m.uses {
+		if u.holder.Kind == PortInbound && ids[u.holder.ID] {
+			continue
+		}
+		filtered = append(filtered, u)
+	}
+	m.uses = filtered
+	return m
+}
+
 func (m *PortMap) add(h PortHolder, spec, network string, off bool) {
 	if lo, hi, ok := ParsePort(spec); ok {
 		m.uses = append(m.uses, portUse{holder: h, lo: lo, hi: hi, network: network, off: off})

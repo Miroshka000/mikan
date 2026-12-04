@@ -60,3 +60,55 @@ mikan:
 		t.Fatalf("custom URI = %q, want %q", uri, want)
 	}
 }
+
+func TestRawClientFormatsPreserveNamesAndCATrustedCertSNI(t *testing.T) {
+	in := model.Inbound{
+		ID:         11,
+		Node:       1,
+		Label:      "vless",
+		Name:       "UniqueVLESS",
+		Named:      true,
+		Port:       443,
+		PortSpec:   "443",
+		CustomCert: true,
+		PinSHA256:  "",
+		CertSNI:    "edge.example.com",
+		CertNames:  []string{"*.example.com"},
+		Config: `
+type: vless
+mikan:
+  tls: node
+  expert: true
+  client_formats:
+    clash:
+      name: hijacked
+    singbox:
+      tag: hijacked
+      detour: upstream
+    xray:
+      tag: hijacked
+      sendThrough: 0.0.0.0
+`,
+	}
+	n := model.Node{
+		ID:       1,
+		Name:     "EU",
+		Endpoint: model.Endpoint{Host: "203.0.113.10", SNI: "node.other.net"},
+	}
+	ps := build.Proxies(build.Profile{
+		Keys:     proto.Slot{Name: "u1", UUID: "00000000-0000-4000-8000-000000000001"},
+		Inbounds: []model.Inbound{in},
+		Nodes:    []model.Node{n},
+	})
+	if len(ps) != 1 {
+		t.Fatalf("expected 1 proxy, got %d", len(ps))
+	}
+	p := ps[0]
+	if p.TLS == nil || p.TLS.SNI != "edge.example.com" {
+		t.Fatalf("CA-trusted custom cert should override incompatible node SNI, got %+v", p.TLS)
+	}
+	clash := mihomo.Proxy(p)
+	if clash["name"] != "UniqueVLESS" {
+		t.Fatalf("clash name = %v, want UniqueVLESS", clash["name"])
+	}
+}

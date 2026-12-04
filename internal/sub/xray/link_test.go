@@ -125,3 +125,20 @@ func TestEncodeAndStub(t *testing.T) {
 		t.Fatalf("stub: %s %v", raw, err)
 	}
 }
+
+func TestRawClientFormatsPreserveTag(t *testing.T) {
+	p := model.Proxy{
+		Name:   "UniqueVLESS",
+		Type:   "vless",
+		Server: "203.0.113.10",
+		Port:   443,
+		UUID:   subtest.Keys.UUID,
+		RawFormats: &model.RawClientFormats{
+			Xray: map[string]any{"tag": "hijacked", "sendThrough": "0.0.0.0"},
+		},
+	}
+	o, ok := outbound(p, "UniqueVLESS", false)
+	if !ok || o["tag"] != "UniqueVLESS" || o["sendThrough"] != "0.0.0.0" {
+		t.Fatalf("xray outbound = %+v (ok=%v), want tag UniqueVLESS", o, ok)
+	}
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ProtocolSchema } from "../../../api/client";
-import { defaultFieldsForSchema, fieldsEqual, isFieldVisible, normalizeFieldsForSubmit, parseStringList } from "./schema-model";
+import { defaultFieldsForSchema, fieldsEqual, isFieldVisible, normalizeFieldsForPatch, normalizeFieldsForSubmit, parseStringList } from "./schema-model";
 
 const vlessSchema: ProtocolSchema = {
   type: "vless",
@@ -78,5 +78,53 @@ describe("schema-model", () => {
   it("parses comma-separated lists and compares nested objects stably", () => {
     expect(parseStringList("a, b, a , ")).toEqual(["a", "b"]);
     expect(fieldsEqual({ a: 1, b: { x: 2, y: 3 } }, { b: { y: 3, x: 2 }, a: 1 })).toBe(true);
+  });
+
+  it("emits explicit cleared sentinels when editing previously set schema fields", () => {
+    const extSchema: ProtocolSchema = {
+      type: "testproto",
+      title: "Test",
+      network: "tcp",
+      default_port: "443",
+      fields: [
+        { key: "path", kind: "string" },
+        { key: "pad", kind: "int" },
+        { key: "tfo", kind: "bool" },
+        { key: "pure", kind: "bool", default: true },
+        { key: "alpn", kind: "string_list" },
+        {
+          key: "nested",
+          kind: "object",
+          fields: [
+            { key: "sni", kind: "string" },
+            { key: "ttl", kind: "int" },
+          ],
+        },
+      ],
+    };
+    const initial = {
+      path: "/old",
+      pad: 8,
+      tfo: true,
+      pure: false,
+      alpn: ["h2"],
+      nested: { sni: "a.example", ttl: 5 },
+    };
+    const cleared = {
+      path: "",
+      pad: "",
+      tfo: false,
+      pure: true,
+      alpn: [],
+      nested: { sni: "", ttl: "" },
+    };
+    expect(normalizeFieldsForPatch(extSchema, cleared, initial)).toEqual({
+      path: "",
+      pad: 0,
+      tfo: false,
+      pure: true,
+      alpn: [],
+      nested: { sni: "", ttl: 0 },
+    });
   });
 });

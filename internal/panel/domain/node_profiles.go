@@ -143,21 +143,29 @@ func ApplyNodeProfile(ctx context.Context, st *store.Store, inbounds *Inbounds, 
 			results = append(results, res)
 			continue
 		}
+		var removeIDs []int64
+		ignoreIDs := map[int64]bool{}
 		if replace {
-			res.Removed = clearUnpinnedInbounds(ctx, st, existing)
-			existing, err = st.Q.ListNodeInbounds(ctx, node.ID)
+			removeIDs, err = unpinnedInboundIDs(ctx, st.Q, existing)
 			if err != nil {
 				res.Error = err.Error()
 				results = append(results, res)
 				continue
 			}
+			for _, id := range removeIDs {
+				ignoreIDs[id] = true
+			}
 		}
+		var prepared []preparedInbound
+		skipPorts := map[string]bool{}
+		skipped := 0
+		var prepErr error
 		for _, it := range items {
 			if !replace && profileItemExists(existing, it) {
-				res.Skipped++
+				skipped++
 				continue
 			}
-			row, err := inbounds.Create(ctx, NewInbound{
+			prep, err := inbounds.prepareInbound(ctx, NewInbound{
 				NodeID:      node.ID,
 				Preset:      it.Preset,
 				Type:        it.Type,
@@ -167,30 +175,70 @@ func ApplyNodeProfile(ctx context.Context, st *store.Store, inbounds *Inbounds, 
 				Dest:        it.Dest,
 				Config:      it.Config,
 				Tags:        slices.Clone(it.Tags),
-			})
+			}, skipPorts, ignoreIDs)
 			if err != nil {
-				res.Error = err.Error()
+				prepErr = err
 				break
 			}
-			existing = append(existing, row)
-			res.Created++
+			skipPorts[prep.port] = true
+			prepared = append(prepared, prep)
 		}
+		if prepErr != nil {
+			res.Error = prepErr.Error()
+			results = append(results, res)
+			continue
+		}
+		removed := 0
+		created := 0
+		if err := st.Tx(ctx, func(q *db.Queries) error {
+			if replace {
+				curExisting, err := q.ListNodeInbounds(ctx, node.ID)
+				if err != nil {
+					return err
+				}
+				txRemoveIDs, err := unpinnedInboundIDs(ctx, q, curExisting)
+				if err != nil {
+					return err
+				}
+				for _, id := range txRemoveIDs {
+					if err := q.DeleteInbound(ctx, id); err != nil {
+						return err
+					}
+					removed++
+				}
+			}
+			for _, prep := range prepared {
+				if _, err := inbounds.writeInbound(ctx, q, prep); err != nil {
+					return err
+				}
+				created++
+			}
+			return nil
+		}); err != nil {
+			res.Error = err.Error()
+			results = append(results, res)
+			continue
+		}
+		res.Removed = removed
+		res.Created = created
+		res.Skipped = skipped
 		results = append(results, res)
 	}
 	return results, nil
 }
 
-func clearUnpinnedInbounds(ctx context.Context, st *store.Store, existing []db.Inbound) int {
-	removed := 0
+func unpinnedInboundIDs(ctx context.Context, q *db.Queries, existing []db.Inbound) ([]int64, error) {
+	var ids []int64
 	for _, r := range existing {
-		if left, err := st.Q.TariffsLeftWithoutServers(ctx, db.TariffsLeftWithoutServersParams{InboundID: r.ID}); err != nil || len(left) > 0 {
-			continue
+		left, err := q.TariffsLeftWithoutServers(ctx, db.TariffsLeftWithoutServersParams{InboundID: r.ID})
+		if err != nil {
+			return nil, err
 		}
-		if err := st.Q.DeleteInbound(ctx, r.ID); err == nil {
-			removed++
+		if len(left) == 0 {
+			ids = append(ids, r.ID)
 		}
 	}
-	return removed
+	return ids, nil
 }
 
 func profileItemExists(existing []db.Inbound, it ProfileItem) bool {

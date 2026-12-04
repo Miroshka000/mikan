@@ -598,66 +598,6 @@ func (h *handlers) restoreSecrets(ctx context.Context, id int64, config string) 
 	return proto.Restore(config, cur.Config), nil
 }
 
-// restoreFieldSecrets replaces proto.Hidden placeholders in structured schema fields with
-// the saved secrets from the existing inbound template.
-func (h *handlers) restoreFieldSecrets(ctx context.Context, id int64, fields map[string]any) error {
-	if id == 0 || !hasHiddenValue(fields) {
-		return nil
-	}
-	cur, err := h.d.Store.Q.GetInbound(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return huma.Error404NotFound("not_found")
-	}
-	if err != nil {
-		return err
-	}
-	tpl, err := proto.Parse(cur.Config)
-	if err != nil {
-		return nil
-	}
-	if curFields := proto.SchemaFieldsOf(tpl); curFields != nil {
-		mergeHiddenFields(fields, curFields)
-	}
-	return nil
-}
-
-func hasHiddenValue(v any) bool {
-	switch x := v.(type) {
-	case string:
-		return x == proto.Hidden
-	case map[string]any:
-		for _, val := range x {
-			if hasHiddenValue(val) {
-				return true
-			}
-		}
-	case []any:
-		for _, val := range x {
-			if hasHiddenValue(val) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func mergeHiddenFields(dst, src map[string]any) {
-	for k, v := range dst {
-		switch x := v.(type) {
-		case string:
-			if x == proto.Hidden {
-				if sv, ok := src[k]; ok {
-					dst[k] = sv
-				}
-			}
-		case map[string]any:
-			if sm, ok := src[k].(map[string]any); ok {
-				mergeHiddenFields(x, sm)
-			}
-		}
-	}
-}
-
 func (h *handlers) validateInbound(ctx context.Context, in *validateInboundInput) (*validateInboundOutput, error) {
 	port := in.Body.Port
 	if port == "" {
@@ -785,18 +725,6 @@ func (h *handlers) copyInbound(ctx context.Context, in *copyInboundInput) (*inbo
 
 func (h *handlers) updateInbound(ctx context.Context, in *patchInboundInput) (*inboundOutput, error) {
 	b := in.Body
-	if b.Config != nil {
-		config, err := h.restoreSecrets(ctx, in.ID, *b.Config)
-		if err != nil {
-			return nil, err
-		}
-		b.Config = &config
-	}
-	if b.Fields != nil {
-		if err := h.restoreFieldSecrets(ctx, in.ID, b.Fields); err != nil {
-			return nil, err
-		}
-	}
 	// How a name may look is the subscription's rule; that it is free, the domain's.
 	if b.DisplayName != nil {
 		if name := strings.TrimSpace(*b.DisplayName); name != "" {

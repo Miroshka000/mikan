@@ -160,8 +160,35 @@ type ClientEndpoint struct {
 	CDN    *proto.CDN // the apps reach the node through a CDN; nil: not
 }
 
+type preparedInbound struct {
+	node        db.Node
+	preset      string
+	base        string
+	port        string
+	network     string
+	config      string
+	certPEM     string
+	keyPEM      string
+	displayName string
+	tags        []string
+}
+
 // Create adds an inbound: a preset's with fresh keys, a schema type with fields, or a custom template.
 func (s *Inbounds) Create(ctx context.Context, in NewInbound) (db.Inbound, error) {
+	prep, err := s.prepareInbound(ctx, in, nil, nil)
+	if err != nil {
+		return db.Inbound{}, err
+	}
+	var row db.Inbound
+	err = s.st.Tx(ctx, func(q *db.Queries) error {
+		var werr error
+		row, werr = s.writeInbound(ctx, q, prep)
+		return werr
+	})
+	return row, err
+}
+
+func (s *Inbounds) prepareInbound(ctx context.Context, in NewInbound, skipPorts map[string]bool, ignoreInboundIDs map[int64]bool) (preparedInbound, error) {
 	fromSchema := in.Type != "" && in.Config == ""
 	preset := in.Preset
 	if fromSchema {
@@ -169,137 +196,150 @@ func (s *Inbounds) Create(ctx context.Context, in NewInbound) (db.Inbound, error
 	}
 	info, ok := presets.Get(preset)
 	if !ok {
-		return db.Inbound{}, ErrUnknownPreset
+		return preparedInbound{}, ErrUnknownPreset
 	}
 	node, err := s.node(ctx, in.NodeID)
 	if err != nil {
-		return db.Inbound{}, err
+		return preparedInbound{}, err
 	}
 	defPort, defNet := info.Port, info.Network
 	if fromSchema {
 		sch, ok := proto.SchemaOf(in.Type)
 		if !ok {
-			return db.Inbound{}, &proto.Error{Code: "config_type", Field: "type", Detail: in.Type}
+			return preparedInbound{}, &proto.Error{Code: "config_type", Field: "type", Detail: in.Type}
 		}
 		defPort, defNet = sch.DefaultPort, sch.Network
 	}
 	port := in.Port
 	if port == "" && defPort != "" {
-		if port, err = s.defaultPort(ctx, node, defPort, defNet); err != nil {
-			return db.Inbound{}, err
+		if port, err = s.defaultPortExcluding(ctx, node, defPort, defNet, skipPorts, ignoreInboundIDs); err != nil {
+			return preparedInbound{}, err
 		}
 	}
 	if err := checkNewPort(port); err != nil {
-		return db.Inbound{}, err
+		return preparedInbound{}, err
 	}
 	config := in.Config
 	if fromSchema {
 		tpl, err := proto.BuildFromSchema(in.Type, in.Fields, true)
 		if err != nil {
-			return db.Inbound{}, err
+			return preparedInbound{}, err
 		}
 		config = proto.Marshal(tpl)
 		if tpl["reality-config"] != nil {
 			dest, _ := presets.Dest(tpl)
 			if target, name, own, err := s.ownSite(ctx, node, in.Dest); err != nil {
-				return db.Inbound{}, err
+				return preparedInbound{}, err
 			} else if own && (dest == "" || dest == presets.DefaultDest) {
 				if config, err = editTemplate(config, InboundPatch{Dest: &target, ServerName: &name}); err != nil {
-					return db.Inbound{}, err
+					return preparedInbound{}, err
 				}
 			} else if in.Dest != "" {
 				if config, err = editTemplate(config, InboundPatch{Dest: &in.Dest}); err != nil {
-					return db.Inbound{}, err
+					return preparedInbound{}, err
 				}
 			}
 		}
 	} else if info.ID != presets.Custom {
 		dest, site := in.Dest, ""
 		if target, name, own, err := s.ownSite(ctx, node, dest); err != nil {
-			return db.Inbound{}, err
+			return preparedInbound{}, err
 		} else if own {
 			dest, site = target, name
 		}
 		if config, err = presets.NewConfig(info.ID, dest); err != nil {
-			return db.Inbound{}, err
+			return preparedInbound{}, err
 		}
 		if site != "" {
 			if config, err = editTemplate(config, InboundPatch{Dest: &dest, ServerName: &site}); err != nil {
-				return db.Inbound{}, err
+				return preparedInbound{}, err
 			}
 		}
 	}
 	if (in.CertPEM != "" || in.KeyPEM != "") && node.Mode != NodeModeExpert {
-		return db.Inbound{}, &proto.Error{Code: "config_expert_only", Field: "cert_pem"}
+		return preparedInbound{}, &proto.Error{Code: "config_expert_only", Field: "cert_pem"}
 	}
 	certPEM, keyPEM, err := validateInboundCert(in.CertPEM, in.KeyPEM, s.now())
 	if err != nil {
-		return db.Inbound{}, err
+		return preparedInbound{}, err
 	}
 	if in.ClientFormats != nil {
 		if node.Mode != NodeModeExpert {
-			return db.Inbound{}, &proto.Error{Code: "config_expert_only", Field: "client_formats"}
+			return preparedInbound{}, &proto.Error{Code: "config_expert_only", Field: "client_formats"}
 		}
 		if t0, perr := proto.Parse(config); perr == nil {
 			if err := proto.SetClientFormats(t0, in.ClientFormats); err != nil {
-				return db.Inbound{}, err
+				return preparedInbound{}, err
 			}
 			config = proto.Marshal(t0)
 		}
 	}
 	t, config, err := s.checkTemplateWithCert(ctx, node, config, port, certPEM, keyPEM)
 	if err != nil {
-		return db.Inbound{}, err
+		return preparedInbound{}, err
 	}
 	base := info.Name
 	if info.ID == presets.Custom {
 		base = t.Type()
 	}
-	displayName := strings.TrimSpace(in.DisplayName)
-	var row db.Inbound
-	err = s.st.Tx(ctx, func(q *db.Queries) error {
-		if err := CheckPort(ctx, q, node, port, t.Network(), PortHolder{}); err != nil {
-			return err
-		}
-		existing, err := q.ListNodeInbounds(ctx, node.ID)
-		if err != nil {
-			return err
-		}
-		if displayName != "" {
-			for _, e := range existing {
-				if strings.EqualFold(ProxyName(e), displayName) {
-					return &NameInUseError{Owner: e.Name}
-				}
+	return preparedInbound{
+		node:        node,
+		preset:      info.ID,
+		base:        base,
+		port:        port,
+		network:     t.Network(),
+		config:      config,
+		certPEM:     certPEM,
+		keyPEM:      keyPEM,
+		displayName: strings.TrimSpace(in.DisplayName),
+		tags:        slices.Clone(in.Tags),
+	}, nil
+}
+
+func (s *Inbounds) writeInbound(ctx context.Context, q *db.Queries, p preparedInbound) (db.Inbound, error) {
+	if err := CheckPort(ctx, q, p.node, p.port, p.network, PortHolder{}); err != nil {
+		return db.Inbound{}, err
+	}
+	existing, err := q.ListNodeInbounds(ctx, p.node.ID)
+	if err != nil {
+		return db.Inbound{}, err
+	}
+	if p.displayName != "" {
+		for _, e := range existing {
+			if strings.EqualFold(ProxyName(e), p.displayName) {
+				return db.Inbound{}, &NameInUseError{Owner: e.Name}
 			}
 		}
-		now := s.now().Unix()
-		row, err = createInbound(ctx, q, db.CreateInboundParams{NodeID: node.ID, Name: FreeName(existing, base), Preset: info.ID, Port: port,
-			Config: config, CreatedAt: now, UpdatedAt: now})
-		if err != nil {
-			return err
+	}
+	now := s.now().Unix()
+	row, err := createInbound(ctx, q, db.CreateInboundParams{NodeID: p.node.ID, Name: FreeName(existing, p.base), Preset: p.preset, Port: p.port,
+		Config: p.config, CreatedAt: now, UpdatedAt: now})
+	if err != nil {
+		return db.Inbound{}, err
+	}
+	if p.certPEM != "" {
+		if row, err = q.SetInboundCert(ctx, db.SetInboundCertParams{CertPem: p.certPEM, KeyPem: p.keyPEM, UpdatedAt: now, ID: row.ID}); err != nil {
+			return db.Inbound{}, err
 		}
-		if certPEM != "" {
-			if row, err = q.SetInboundCert(ctx, db.SetInboundCertParams{CertPem: certPEM, KeyPem: keyPEM, UpdatedAt: now, ID: row.ID}); err != nil {
-				return err
-			}
+	}
+	if p.displayName != "" {
+		if row, err = q.UpdateInbound(ctx, db.UpdateInboundParams{Port: row.Port, Enabled: row.Enabled, Config: row.Config, DisplayName: p.displayName, UpdatedAt: now, ID: row.ID}); err != nil {
+			return db.Inbound{}, err
 		}
-		if displayName != "" {
-			if row, err = q.UpdateInbound(ctx, db.UpdateInboundParams{Port: row.Port, Enabled: row.Enabled, Config: row.Config, DisplayName: displayName, UpdatedAt: now, ID: row.ID}); err != nil {
-				return err
-			}
-			if err := syncDefaultHost(ctx, q, row); err != nil {
-				return err
-			}
+		if err := syncDefaultHost(ctx, q, row); err != nil {
+			return db.Inbound{}, err
 		}
-		if len(in.Tags) == 0 {
-			return nil
-		}
-		if row.Tags, err = EncodeTags(in.Tags); err != nil {
-			return err
-		}
-		return q.SetInboundTags(ctx, db.SetInboundTagsParams{Tags: row.Tags, ID: row.ID})
-	})
-	return row, err
+	}
+	if len(p.tags) == 0 {
+		return row, nil
+	}
+	if row.Tags, err = EncodeTags(p.tags); err != nil {
+		return db.Inbound{}, err
+	}
+	if err := q.SetInboundTags(ctx, db.SetInboundTagsParams{Tags: row.Tags, ID: row.ID}); err != nil {
+		return db.Inbound{}, err
+	}
+	return row, nil
 }
 
 // defaultPort is the port of an inbound the admin named none for: the preset's own, or,
@@ -308,6 +348,10 @@ func (s *Inbounds) Create(ctx context.Context, in NewInbound) (db.Inbound, error
 // with settings.AnyPort on). With none free the preset's port stays and the usual check
 // names what holds it.
 func (s *Inbounds) defaultPort(ctx context.Context, node db.Node, port, network string) (string, error) {
+	return s.defaultPortExcluding(ctx, node, port, network, nil, nil)
+}
+
+func (s *Inbounds) defaultPortExcluding(ctx context.Context, node db.Node, port, network string, skipPorts map[string]bool, ignoreInboundIDs map[int64]bool) (string, error) {
 	lo, hi, ok := ParsePort(port)
 	if !ok || lo != hi {
 		return port, nil
@@ -316,15 +360,15 @@ func (s *Inbounds) defaultPort(ctx context.Context, node db.Node, port, network 
 	if err != nil {
 		return "", err
 	}
-	m = m.WithHost(s.host.of(node.ID))
-	if _, busy := m.Busy(port, network, PortHolder{}); !busy && !m.host.Listens(network, lo) {
+	m = m.WithoutInbounds(ignoreInboundIDs).WithHost(s.host.of(node.ID))
+	if _, busy := m.Busy(port, network, PortHolder{}); !busy && !m.host.Listens(network, lo) && !skipPorts[port] {
 		return port, nil
 	}
 	anyPort, err := settings.New(s.st.Q).On(ctx, settings.AnyPort)
 	if err != nil {
 		return "", err
 	}
-	if free := m.PickPorts(network, anyPort, nil); len(free) > 0 {
+	if free := m.PickPorts(network, anyPort, skipPorts); len(free) > 0 {
 		return free[0], nil
 	}
 	return port, nil
@@ -405,7 +449,20 @@ func (s *Inbounds) update(ctx context.Context, id int64, p InboundPatch) (prev, 
 		next.Enabled = Flag(*p.Enabled)
 	}
 	if p.Config != nil {
-		next.Config = *p.Config
+		cfg := *p.Config
+		if strings.Contains(cfg, proto.Hidden) {
+			cfg = proto.Restore(cfg, prev.Config)
+		}
+		next.Config = cfg
+	}
+	if p.SchemaFields != nil && hasHiddenValue(p.SchemaFields) {
+		if tpl, err := proto.Parse(prev.Config); err == nil {
+			if curFields := proto.SchemaFieldsOf(tpl); curFields != nil {
+				cloned := cloneStringMap(p.SchemaFields)
+				mergeHiddenFields(cloned, curFields)
+				p.SchemaFields = cloned
+			}
+		}
 	}
 	if p.Dest != nil {
 		node, err := s.node(ctx, prev.NodeID)
@@ -586,6 +643,69 @@ func (s *Inbounds) update(ctx context.Context, id int64, p InboundPatch) (prev, 
 type templateEdit struct {
 	field string
 	apply func(proto.Template) error
+}
+
+func hasHiddenValue(v any) bool {
+	switch x := v.(type) {
+	case string:
+		return x == proto.Hidden
+	case map[string]any:
+		for _, val := range x {
+			if hasHiddenValue(val) {
+				return true
+			}
+		}
+	case []any:
+		for _, val := range x {
+			if hasHiddenValue(val) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func cloneStringMap(m map[string]any) map[string]any {
+	if m == nil {
+		return nil
+	}
+	out := make(map[string]any, len(m))
+	for k, v := range m {
+		out[k] = cloneAny(v)
+	}
+	return out
+}
+
+func cloneAny(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		return cloneStringMap(x)
+	case []any:
+		out := make([]any, len(x))
+		for i, val := range x {
+			out[i] = cloneAny(val)
+		}
+		return out
+	default:
+		return v
+	}
+}
+
+func mergeHiddenFields(dst, src map[string]any) {
+	for k, v := range dst {
+		switch x := v.(type) {
+		case string:
+			if x == proto.Hidden {
+				if sv, ok := src[k]; ok {
+					dst[k] = sv
+				}
+			}
+		case map[string]any:
+			if sm, ok := src[k].(map[string]any); ok {
+				mergeHiddenFields(x, sm)
+			}
+		}
+	}
 }
 
 // editTemplate applies the patch's form fields to a template; a field the template does

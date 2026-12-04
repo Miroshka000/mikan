@@ -30,6 +30,11 @@ func LoadSnippetMap(ctx context.Context, q *db.Queries, core submodel.Core) (map
 	return filterSnippetsByCore(rows, string(core)), nil
 }
 
+// FilterSnippetsByCore returns slug -> body for all snippets visible to core (exact core or "all").
+func FilterSnippetsByCore(rows []db.SubSnippet, core string) map[string]string {
+	return filterSnippetsByCore(rows, core)
+}
+
 func filterSnippetsByCore(rows []db.SubSnippet, core string) map[string]string {
 	out := make(map[string]string, len(rows))
 	for _, r := range rows {
@@ -44,34 +49,39 @@ func filterSnippetsByCore(rows []db.SubSnippet, core string) map[string]string {
 // Multi-line snippets inherit the indentation of the line containing a standalone placeholder.
 func ExpandSnippets(src string, snippets map[string]string) (string, error) {
 	if !strings.Contains(src, "{{snippet:") {
+		if len(src) > MaxTemplateSize {
+			return "", submodel.TemplateErr("template_size", "")
+		}
 		return src, nil
 	}
-	return expandRec(src, snippets, map[string]bool{})
+	return expandRec(src, snippets, map[string]bool{}, MaxTemplateSize)
 }
 
-func expandRec(src string, snippets map[string]string, stack map[string]bool) (string, error) {
-	var firstErr error
+func expandRec(src string, snippets map[string]string, stack map[string]bool, limit int) (string, error) {
 	var out strings.Builder
 	lines := strings.SplitAfter(src, "\n")
 	for _, line := range lines {
-		expanded, err := expandLine(line, snippets, stack)
-		if err != nil {
-			firstErr = err
-			break
-		}
-		out.WriteString(expanded)
-		if out.Len() > MaxTemplateSize {
+		rem := limit - out.Len()
+		if rem < 0 {
 			return "", submodel.TemplateErr("template_size", "")
 		}
-	}
-	if firstErr != nil {
-		return "", firstErr
+		expanded, err := expandLine(line, snippets, stack, rem)
+		if err != nil {
+			return "", err
+		}
+		if out.Len()+len(expanded) > limit {
+			return "", submodel.TemplateErr("template_size", "")
+		}
+		out.WriteString(expanded)
 	}
 	return out.String(), nil
 }
 
-func expandLine(line string, snippets map[string]string, stack map[string]bool) (string, error) {
+func expandLine(line string, snippets map[string]string, stack map[string]bool, limit int) (string, error) {
 	if !strings.Contains(line, "{{snippet:") {
+		if len(line) > limit {
+			return "", submodel.TemplateErr("template_size", "")
+		}
 		return line, nil
 	}
 	nl := ""
@@ -83,28 +93,47 @@ func expandLine(line string, snippets map[string]string, stack map[string]bool) 
 		nl = "\n"
 		coreLine = strings.TrimSuffix(coreLine, "\n")
 	}
-	trimmed := strings.TrimLeft(coreLine, " \t")
-	indent := coreLine[:len(coreLine)-len(trimmed)]
+	trimmedLeft := strings.TrimLeft(coreLine, " \t")
+	indent := coreLine[:len(coreLine)-len(trimmedLeft)]
+	trimmedRight := strings.TrimRight(coreLine, " \t")
 
 	matches := snippetRefRe.FindAllStringSubmatchIndex(coreLine, -1)
 	if len(matches) == 0 {
+		if len(line) > limit {
+			return "", submodel.TemplateErr("template_size", "")
+		}
 		return line, nil
 	}
-	// Standalone placeholder on its own indented line -> indent every line of the snippet body.
-	if len(matches) == 1 && matches[0][0] == len(indent) && matches[0][1] == len(coreLine) {
+	// Standalone placeholder on its own indented line -> indent every non-empty line of the snippet body.
+	if len(matches) == 1 && matches[0][0] == len(indent) && matches[0][1] == len(trimmedRight) {
 		slug := coreLine[matches[0][2]:matches[0][3]]
-		body, err := resolveSnippet(slug, snippets, stack)
+		body, err := resolveSnippet(slug, snippets, stack, limit)
 		if err != nil {
 			return "", err
 		}
 		body = strings.TrimRight(body, "\r\n")
 		if body == "" {
+			if len(nl) > limit {
+				return "", submodel.TemplateErr("template_size", "")
+			}
 			return nl, nil
 		}
 		if indent == "" {
+			if len(body)+len(nl) > limit {
+				return "", submodel.TemplateErr("template_size", "")
+			}
 			return body + nl, nil
 		}
 		bLines := strings.Split(body, "\n")
+		total := len(body) + len(nl)
+		for _, bl := range bLines {
+			if strings.TrimSpace(bl) != "" {
+				total += len(indent)
+			}
+		}
+		if total > limit {
+			return "", submodel.TemplateErr("template_size", "")
+		}
 		for i, bl := range bLines {
 			if strings.TrimSpace(bl) != "" {
 				bLines[i] = indent + bl
@@ -116,21 +145,33 @@ func expandLine(line string, snippets map[string]string, stack map[string]bool) 
 	var b strings.Builder
 	last := 0
 	for _, m := range matches {
-		b.WriteString(coreLine[last:m[0]])
+		literal := coreLine[last:m[0]]
+		if b.Len()+len(literal) > limit {
+			return "", submodel.TemplateErr("template_size", "")
+		}
+		b.WriteString(literal)
 		slug := coreLine[m[2]:m[3]]
-		body, err := resolveSnippet(slug, snippets, stack)
+		body, err := resolveSnippet(slug, snippets, stack, limit-b.Len())
 		if err != nil {
 			return "", err
 		}
-		b.WriteString(strings.TrimRight(body, "\r\n"))
+		trimmedBody := strings.TrimRight(body, "\r\n")
+		if b.Len()+len(trimmedBody) > limit {
+			return "", submodel.TemplateErr("template_size", "")
+		}
+		b.WriteString(trimmedBody)
 		last = m[1]
 	}
-	b.WriteString(coreLine[last:])
+	tail := coreLine[last:]
+	if b.Len()+len(tail)+len(nl) > limit {
+		return "", submodel.TemplateErr("template_size", "")
+	}
+	b.WriteString(tail)
 	b.WriteString(nl)
 	return b.String(), nil
 }
 
-func resolveSnippet(slug string, snippets map[string]string, stack map[string]bool) (string, error) {
+func resolveSnippet(slug string, snippets map[string]string, stack map[string]bool, limit int) (string, error) {
 	body, ok := snippets[slug]
 	if !ok {
 		return "", submodel.TemplateErr("template_snippet_unknown", slug)
@@ -139,9 +180,12 @@ func resolveSnippet(slug string, snippets map[string]string, stack map[string]bo
 		return "", submodel.TemplateErr("template_snippet_cycle", slug)
 	}
 	if !strings.Contains(body, "{{snippet:") {
+		if len(body) > limit {
+			return "", submodel.TemplateErr("template_size", "")
+		}
 		return body, nil
 	}
 	stack[slug] = true
 	defer delete(stack, slug)
-	return expandRec(body, snippets, stack)
+	return expandRec(body, snippets, stack, limit)
 }

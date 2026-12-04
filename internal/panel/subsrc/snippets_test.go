@@ -45,4 +45,18 @@ func TestExpandSnippets(t *testing.T) {
 	if err != nil || !strings.EqualFold(unchanged, plain) {
 		t.Fatalf("plain changed: %q %v", unchanged, err)
 	}
+
+	// Standalone placeholder with trailing spaces keeps indentation
+	trailing, err := ExpandSnippets("rules:\n  {{snippet:ru_rules}}  \n", snippets)
+	if err != nil || trailing != "rules:\n  - DOMAIN-SUFFIX,ru,DIRECT\n  - GEOIP,RU,DIRECT\n" {
+		t.Fatalf("trailing spaces expand = %q, %v", trailing, err)
+	}
+
+	// Indentation pushing expanded template past MaxTemplateSize must error
+	bigLine := strings.Repeat("a\n", 1000)
+	nearLimit := strings.Repeat("x", MaxTemplateSize-len(bigLine)-10)
+	_, err = ExpandSnippets(nearLimit+"\n  {{snippet:big}}\n", map[string]string{"big": bigLine})
+	if !errors.As(err, &te) || te.Code != "template_size" {
+		t.Fatalf("expected template_size, got %v", err)
+	}
 }

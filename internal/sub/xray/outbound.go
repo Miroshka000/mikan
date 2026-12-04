@@ -25,6 +25,7 @@ func outbound(p model.Proxy, tag string, mask bool) (map[string]any, bool) {
 		if p.RawFormats != nil && len(p.RawFormats.Xray) > 0 && p.RawFormats.Xray["protocol"] != nil {
 			o = map[string]any{"tag": tag}
 			model.MergeMap(o, p.RawFormats.Xray)
+			o["tag"] = tag
 			return o, true
 		}
 		return nil, false
@@ -42,6 +43,7 @@ func outbound(p model.Proxy, tag string, mask bool) (map[string]any, bool) {
 	}
 	if p.RawFormats != nil && len(p.RawFormats.Xray) > 0 {
 		model.MergeMap(o, p.RawFormats.Xray)
+		o["tag"] = tag
 	}
 	return o, true
 }

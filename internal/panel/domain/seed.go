@@ -20,18 +20,35 @@ func Seed(ctx context.Context, st *store.Store, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	set := settings.New(st.Q)
+	initDone, _, err := settings.Get[bool](ctx, set, settings.KeyInitialSeedDone)
+	if err != nil {
+		return err
+	}
+	if len(inbounds) > 0 && !initDone {
+		if err := settings.Set(ctx, set, settings.KeyInitialSeedDone, true); err != nil {
+			return err
+		}
+	}
 	if len(inbounds) == 0 {
 		n1, err := st.Q.GetNode(ctx, 1)
 		if err == nil {
-			mode, merr := DefaultNodeMode(ctx, st.Q)
-			if merr != nil {
-				return merr
+			if !initDone && n1.Mode == NodeModeAuto {
+				mode, merr := DefaultNodeMode(ctx, st.Q)
+				if merr != nil {
+					return merr
+				}
+				if mode != n1.Mode {
+					if err := st.Q.SetNodeMode(ctx, db.SetNodeModeParams{ID: n1.ID, Mode: mode, UpdatedAt: now.Unix()}); err != nil {
+						return err
+					}
+					n1.Mode = mode
+				}
 			}
-			if mode != n1.Mode {
-				if err := st.Q.SetNodeMode(ctx, db.SetNodeModeParams{ID: n1.ID, Mode: mode, UpdatedAt: now.Unix()}); err != nil {
+			if !initDone {
+				if err := settings.Set(ctx, set, settings.KeyInitialSeedDone, true); err != nil {
 					return err
 				}
-				n1.Mode = mode
 			}
 			if n1.Mode == NodeModeAuto {
 				for _, p := range presets.All {

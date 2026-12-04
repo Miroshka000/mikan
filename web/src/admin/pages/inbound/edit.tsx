@@ -11,7 +11,7 @@ import { useToast } from "../../../components/toast";
 import { Button, Field, Segmented } from "../../../components/ui";
 import { XHTTP_DEFAULT, XhttpTuning, type XHTTP } from "./xhttp";
 import { SchemaForm } from "./schema-form";
-import { fieldsEqual, normalizeFieldsForSubmit, type FieldValues } from "./schema-model";
+import { fieldsEqual, normalizeFieldsForPatch, normalizeFieldsForSubmit, type FieldValues } from "./schema-model";
 import { SwitchRow } from "../../../components/switch";
 import { MAX_TAGS, parseTags } from "../../../components/tags";
 import { t } from "../../../i18n";
@@ -171,6 +171,7 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
   const normalizedSchema = inboundSchema ? normalizeFieldsForSubmit(inboundSchema, schemaFields, omitSchemaKeys) : {};
   const normalizedInitialSchema = inboundSchema ? normalizeFieldsForSubmit(inboundSchema, initialSchemaFields, omitSchemaKeys) : {};
   const schemaChanged = !!inboundSchema && !fieldsEqual(normalizedSchema, normalizedInitialSchema);
+  const patchSchema = inboundSchema ? normalizeFieldsForPatch(inboundSchema, schemaFields, initialSchemaFields, omitSchemaKeys) : {};
   // Localhost keeps a loopback address it has (::1), else takes 127.0.0.1.
   const listen = listenMode === "all" ? "" : listenMode === "local" ? (inbound && loopback(inbound.listen) ? inbound.listen : "127.0.0.1") : listenIP.trim();
   // Behind a proxy the port is what the proxy forwards to: it never moves on its own.
@@ -194,7 +195,7 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
     if (inbound && JSON.stringify(tagList) !== JSON.stringify(inbound.tags)) body.tags = tagList;
     // The config tab rewrites the whole template; the dest field is a shortcut into it.
     if (configChanged) body.config = config;
-    else if (schemaChanged) body.fields = normalizedSchema;
+    else if (schemaChanged) body.fields = patchSchema;
     if (!configChanged && inbound?.dest !== undefined) {
       const ip = destIsIP(dest);
       if (dest.trim() !== inbound.dest || (ip && sni.trim() !== (inbound.server_names?.[0] ?? ""))) {

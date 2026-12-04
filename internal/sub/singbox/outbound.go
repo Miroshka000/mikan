@@ -18,12 +18,14 @@ func singboxOutbound(p model.Proxy) (map[string]any, bool) {
 		if p.RawFormats != nil && len(p.RawFormats.Singbox) > 0 && p.RawFormats.Singbox["type"] != nil {
 			o = map[string]any{"tag": p.Name, "server": p.Server, "server_port": p.Port}
 			model.MergeMap(o, p.RawFormats.Singbox)
+			o["tag"] = p.Name
 			return o, true
 		}
 		return nil, false
 	}
 	if p.RawFormats != nil && len(p.RawFormats.Singbox) > 0 {
 		model.MergeMap(o, p.RawFormats.Singbox)
+		o["tag"] = p.Name
 	}
 	return o, true
 }

@@ -65,12 +65,15 @@ func LoadTemplates(ctx context.Context, q *db.Queries, g submodel.GroupNames) ([
 	routings := map[int64]serve.Routing{}
 	for _, r := range rows {
 		body := r.Body
-		if body != "" && len(snippetRows) > 0 {
-			if expanded, err := ExpandSnippets(body, filterSnippetsByCore(snippetRows, r.Core)); err == nil {
+		var expandErr error
+		if body != "" {
+			if expanded, err := ExpandSnippets(body, filterSnippetsByCore(snippetRows, r.Core)); err != nil {
+				expandErr = err
+			} else {
 				body = expanded
 			}
 		}
-		out = append(out, submodel.Template{ID: r.ID, Core: submodel.Core(r.Core), Body: body, Simple: r.Routing.Valid, Default: r.IsDefault})
+		out = append(out, submodel.Template{ID: r.ID, Core: submodel.Core(r.Core), Body: body, Simple: r.Routing.Valid, Default: r.IsDefault, Err: expandErr})
 		if r.Routing.Valid {
 			routings[r.ID] = TemplateRoutingOf(r.Routing.String).Served(g)
 		}

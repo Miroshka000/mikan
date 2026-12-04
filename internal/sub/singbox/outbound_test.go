@@ -392,3 +392,20 @@ func TestGRPCKeepaliveAsMihomo(t *testing.T) {
 		t.Fatalf("xray waits %v for an answer, sing-box %v", wait, sb["ping_timeout"])
 	}
 }
+
+func TestRawClientFormatsPreserveTag(t *testing.T) {
+	p := model.Proxy{
+		Name:   "UniqueVLESS",
+		Type:   "vless",
+		Server: "203.0.113.10",
+		Port:   443,
+		UUID:   subtest.Keys.UUID,
+		RawFormats: &model.RawClientFormats{
+			Singbox: map[string]any{"tag": "hijacked", "detour": "upstream"},
+		},
+	}
+	o, ok := singboxOutbound(p)
+	if !ok || o["tag"] != "UniqueVLESS" || o["detour"] != "upstream" {
+		t.Fatalf("singboxOutbound = %+v (ok=%v), want tag UniqueVLESS", o, ok)
+	}
+}

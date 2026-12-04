@@ -73,11 +73,79 @@ export function normalizeFieldsForSubmit(schema: ProtocolSchema, values: FieldVa
       out[f.key] = "tls";
       continue;
     }
-    const raw = values[f.key];
-    const cleaned = normalizeOne(f, raw, omitKeys);
+    const cleaned = normalizeOne(f, values[f.key], omitKeys);
     if (cleaned !== undefined) out[f.key] = cleaned;
   }
   return out;
+}
+
+/**
+ * Normalizes schema field edits for PATCH requests: in addition to active non-default values,
+ * emits explicit zero/empty sentinels for any field that existed in initialValues and was cleared
+ * or reset to its default so backend ApplySchemaFields removes it instead of leaving it intact.
+ */
+export function normalizeFieldsForPatch(
+  schema: ProtocolSchema,
+  values: FieldValues,
+  initialValues: FieldValues,
+  omitKeys?: ReadonlySet<string>,
+): FieldValues {
+  const out: FieldValues = {};
+  for (const f of schema.fields) {
+    if (!isFieldVisible(f, values, omitKeys)) continue;
+    if (f.key === "security" && values.transport === "ws") {
+      out[f.key] = "tls";
+      continue;
+    }
+    const patched = normalizeOneForPatch(f, values[f.key], initialValues[f.key], omitKeys);
+    if (patched !== undefined) out[f.key] = patched;
+  }
+  return out;
+}
+
+function normalizeOneForPatch(
+  f: SchemaField,
+  raw: unknown,
+  initRaw: unknown,
+  omitKeys?: ReadonlySet<string>,
+  prefix = "",
+): unknown {
+  if (f.kind === "object") {
+    if (!f.fields) return undefined;
+    const src = raw && typeof raw === "object" ? (raw as FieldValues) : {};
+    const initSrc = initRaw && typeof initRaw === "object" ? (initRaw as FieldValues) : {};
+    const obj: FieldValues = {};
+    const nextPrefix = prefix ? `${prefix}.${f.key}` : f.key;
+    for (const sub of f.fields) {
+      if (omitKeys?.has(`${nextPrefix}.${sub.key}`)) continue;
+      const val = normalizeOneForPatch(sub, src[sub.key], initSrc[sub.key], omitKeys, nextPrefix);
+      if (val !== undefined) obj[sub.key] = val;
+    }
+    if (Object.keys(obj).length > 0) return obj;
+    return normalizeOne(f, initRaw, omitKeys, prefix) !== undefined ? {} : undefined;
+  }
+  const cleaned = normalizeOne(f, raw, omitKeys, prefix);
+  if (cleaned !== undefined) return cleaned;
+  if (normalizeOne(f, initRaw, omitKeys, prefix) === undefined) return undefined;
+  return clearedSentinel(f);
+}
+
+function clearedSentinel(f: SchemaField): unknown {
+  switch (f.kind) {
+    case "string":
+    case "text":
+    case "select":
+    case "secret":
+      return "";
+    case "int":
+      return 0;
+    case "bool":
+      return f.default === true;
+    case "string_list":
+      return [];
+    case "object":
+      return {};
+  }
 }
 
 function normalizeOne(f: SchemaField, raw: unknown, omitKeys?: ReadonlySet<string>, prefix = ""): unknown {

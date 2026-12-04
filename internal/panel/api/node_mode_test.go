@@ -101,8 +101,8 @@ func TestNodeModeAndSchemaInboundAPI(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &in); err != nil {
 		t.Fatal(err)
 	}
-	if in.Name != "Sudoku Manual" {
-		t.Fatalf("inbound name = %q, want Sudoku Manual", in.Name)
+	if in.DisplayName != "Sudoku Manual" || in.SubName != "Sudoku Manual" {
+		t.Fatalf("inbound display/sub name = %q/%q, want Sudoku Manual", in.DisplayName, in.SubName)
 	}
 	if in.Fields["key"] != "<hidden>" {
 		t.Fatalf("expected redacted secret key in InboundView.Fields, got %v", in.Fields["key"])

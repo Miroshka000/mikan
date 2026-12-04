@@ -80,7 +80,15 @@ func Proxies(p Profile) []model.Proxy {
 		pin, sni := s.n.Endpoint.PinSHA256, s.n.Endpoint.SNI
 		if s.in.CustomCert {
 			pin = s.in.PinSHA256
-			if sni == "" {
+			if s.in.PinSHA256 == "" && s.in.CertSNI != "" {
+				names := s.in.CertNames
+				if len(names) == 0 {
+					names = []string{s.in.CertSNI}
+				}
+				if sni == "" || !certCoversHost(names, sni) {
+					sni = s.in.CertSNI
+				}
+			} else if sni == "" {
 				sni = s.in.CertSNI
 			}
 		}
@@ -251,6 +259,28 @@ func shownName(s string) string {
 }
 
 func isRegional(r rune) bool { return r >= 0x1F1E6 && r <= 0x1F1FF }
+
+func certCoversHost(names []string, host string) bool {
+	h := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	if h == "" {
+		return false
+	}
+	for _, raw := range names {
+		pat := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(raw), "."))
+		if pat == "" {
+			continue
+		}
+		if pat == h {
+			return true
+		}
+		if suffix, ok := strings.CutPrefix(pat, "*."); ok {
+			if idx := strings.IndexByte(h, '.'); idx > 0 && h[idx+1:] == suffix {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // ForApp keeps the inbounds the app can use. Inbounds with one key for everyone go only
 // to users whose access is on (active): the node cannot cut anyone off there. One whose

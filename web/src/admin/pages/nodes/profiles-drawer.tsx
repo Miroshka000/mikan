@@ -107,6 +107,7 @@ type DraftItem = {
   fields: FieldValues;
   port: string;
   displayName: string;
+  raw?: ProfileItem;
 };
 
 function ProfileEditor({ profile, onDone }: { profile?: NodeProfile; onDone: () => void }) {
@@ -126,6 +127,7 @@ function ProfileEditor({ profile, onDone }: { profile?: NodeProfile; onDone: () 
         fields: (it.fields ?? {}) as FieldValues,
         port: it.port ?? "",
         displayName: it.display_name ?? "",
+        raw: it,
       }));
     }
     return [{ kind: "preset", preset: "vless_reality_xhttp", type: "vless", fields: {}, port: "", displayName: "" }];
@@ -150,14 +152,21 @@ function ProfileEditor({ profile, onDone }: { profile?: NodeProfile; onDone: () 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const out: ProfileItem[] = items.map((it) => {
-      const base: ProfileItem = {};
+      const base: ProfileItem = { ...(it.raw ?? {}) };
       if (it.port.trim()) base.port = it.port.trim();
+      else delete base.port;
       if (it.displayName.trim()) base.display_name = it.displayName.trim();
+      else delete base.display_name;
       if (it.kind === "schema") {
         const sch = schemas.data?.find((s) => s.type === it.type);
+        delete base.preset;
+        delete base.config;
         base.type = it.type;
         base.fields = sch ? normalizeFieldsForSubmit(sch, it.fields) : it.fields;
       } else {
+        delete base.type;
+        delete base.fields;
+        if (it.preset !== "custom") delete base.config;
         base.preset = it.preset;
       }
       return base;

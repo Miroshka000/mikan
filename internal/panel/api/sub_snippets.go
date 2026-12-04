@@ -16,6 +16,7 @@ import (
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/subsrc"
+	submodel "mikan/internal/sub/model"
 )
 
 var snippetSlugRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
@@ -122,6 +123,9 @@ func (h *handlers) createSubSnippet(ctx context.Context, in *createSubSnippetInp
 	if strings.TrimSpace(b.Body) == "" {
 		return nil, fieldErr("body.body", "template_empty")
 	}
+	if err := h.checkSnippetChange(ctx, 0, "", slug, b.Core, b.Body); err != nil {
+		return nil, err
+	}
 	now := h.d.Now().Unix()
 	row, err := h.d.Store.Q.CreateSubSnippet(ctx, db.CreateSubSnippetParams{
 		Slug:        slug,
@@ -188,6 +192,9 @@ func (h *handlers) updateSubSnippet(ctx context.Context, in *patchSubSnippetInpu
 		if len(usedBy) > 0 {
 			return nil, huma.Error409Conflict("snippet_in_use", &huma.ErrorDetail{Location: "body.slug", Message: "snippet_in_use", Value: strings.Join(usedBy, ", ")})
 		}
+	}
+	if err := h.checkSnippetChange(ctx, cur.ID, cur.Slug, slug, core, body); err != nil {
+		return nil, err
 	}
 	row, err := h.d.Store.Q.UpdateSubSnippet(ctx, db.UpdateSubSnippetParams{
 		ID:          cur.ID,
@@ -264,4 +271,68 @@ func (h *handlers) snippetRefs(ctx context.Context, selfID int64, slug, nextCore
 		}
 	}
 	return usedBy, nil
+}
+
+// checkSnippetChange verifies that creating or updating a snippet does not introduce cycles,
+// dangling snippet references, size overflows, or invalid YAML/JSON in templates that use it.
+func (h *handlers) checkSnippetChange(ctx context.Context, selfID int64, prevSlug, slug, core, body string) error {
+	existing, err := h.d.Store.Q.ListSubSnippets(ctx)
+	if err != nil {
+		return err
+	}
+	proposed := make([]db.SubSnippet, 0, len(existing)+1)
+	replaced := false
+	for _, r := range existing {
+		if selfID != 0 && r.ID == selfID {
+			r.Slug, r.Core, r.Body = slug, core, body
+			replaced = true
+		}
+		proposed = append(proposed, r)
+	}
+	if !replaced {
+		proposed = append(proposed, db.SubSnippet{ID: selfID, Slug: slug, Core: core, Body: body})
+	}
+	if _, err := subsrc.ExpandSnippets(body, subsrc.FilterSnippetsByCore(proposed, core)); err != nil {
+		var te *submodel.TemplateError
+		if errors.As(err, &te) {
+			return fieldErrValue("body.body", te.Code, te.Detail)
+		}
+		return err
+	}
+	tpls, err := h.d.Store.Q.ListSubTemplates(ctx)
+	if err != nil {
+		return err
+	}
+	for _, t := range tpls {
+		if t.Body == "" || !strings.Contains(t.Body, "{{snippet:") {
+			continue
+		}
+		beforeExpanded, beforeErr := subsrc.ExpandSnippets(t.Body, subsrc.FilterSnippetsByCore(existing, t.Core))
+		afterExpanded, afterErr := subsrc.ExpandSnippets(t.Body, subsrc.FilterSnippetsByCore(proposed, t.Core))
+		if afterErr != nil {
+			if beforeErr == nil || (prevSlug != "" && subsrc.SnippetRefUsed(t.Body, prevSlug)) || subsrc.SnippetRefUsed(t.Body, slug) {
+				var te *submodel.TemplateError
+				if errors.As(afterErr, &te) {
+					return fieldErrValue("body.body", te.Code, te.Detail)
+				}
+				return afterErr
+			}
+			continue
+		}
+		if beforeErr == nil && beforeExpanded == afterExpanded {
+			continue
+		}
+		if h.d.CheckTemplate != nil {
+			err := h.d.CheckTemplate(ctx, submodel.Core(t.Core), afterExpanded)
+			var te *submodel.TemplateError
+			switch {
+			case errors.As(err, &te):
+				return fieldErrValue("body.body", te.Code, te.Detail)
+			case errors.Is(err, submodel.ErrNoProxies):
+			case err != nil:
+				return err
+			}
+		}
+	}
+	return nil
 }

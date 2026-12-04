@@ -205,6 +205,7 @@ function SnippetDrawer({
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    e.stopPropagation();
     save.mutate();
   };
 

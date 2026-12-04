@@ -355,7 +355,7 @@ func Inbound(in db.Inbound, hosts []db.InboundHost) submodel.Inbound {
 		Named: in.DisplayName != "", Port: domain.FirstPort(in.Port), PortSpec: in.Port, Config: in.Config, NoAuto: in.NoAuto != 0}
 	if in.CertPem != "" {
 		out.CustomCert = true
-		out.PinSHA256, out.CertSNI = customCertMeta(in.CertPem)
+		out.PinSHA256, out.CertSNI, out.CertNames = customCertMeta(in.CertPem)
 	}
 	for _, h := range hosts {
 		out.Hosts = append(out.Hosts, submodel.Host{ID: h.ID, Order: h.Sort, Address: h.Address, Port: int(h.Port), SNI: h.Sni, Host: h.Host, Fingerprint: h.Fingerprint,
@@ -390,9 +390,9 @@ func (h *Handler) hosts(ctx context.Context, ins []db.Inbound) (map[int64][]db.I
 	return out, nil
 }
 
-// customCertMeta extracts the SHA-256 pin (when not verified by system roots) and first DNS
-// name from a custom inbound PEM certificate chain.
-func customCertMeta(certPEM string) (pin, sni string) {
+// customCertMeta extracts the SHA-256 pin (when not verified by system roots), default SNI,
+// and covered DNS names from a custom inbound PEM certificate chain.
+func customCertMeta(certPEM string) (pin, sni string, names []string) {
 	var chain []*x509.Certificate
 	for rest := []byte(certPEM); ; {
 		var blk *pem.Block
@@ -407,13 +407,15 @@ func customCertMeta(certPEM string) (pin, sni string) {
 		}
 	}
 	if len(chain) == 0 {
-		return "", ""
+		return "", "", nil
 	}
 	leaf := chain[0]
 	if len(leaf.DNSNames) > 0 {
 		sni = leaf.DNSNames[0]
+		names = slices.Clone(leaf.DNSNames)
 	} else if leaf.Subject.CommonName != "" {
 		sni = leaf.Subject.CommonName
+		names = []string{leaf.Subject.CommonName}
 	}
 	if roots, err := x509.SystemCertPool(); err == nil {
 		inter := x509.NewCertPool()
@@ -422,9 +424,8 @@ func customCertMeta(certPEM string) (pin, sni string) {
 		}
 		opts := x509.VerifyOptions{Roots: roots, Intermediates: inter}
 		if _, err := leaf.Verify(opts); err == nil {
-			return "", sni
+			return "", sni, names
 		}
 	}
-	fp, _ := nodetls.Fingerprint(certPEM)
-	return fp, sni
+	return nodetls.PinOfDER(leaf.Raw), sni, names
 }

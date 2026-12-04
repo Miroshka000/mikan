@@ -115,6 +115,7 @@ func Proxy(p model.Proxy) map[string]any {
 	}
 	if p.RawFormats != nil && len(p.RawFormats.Clash) > 0 {
 		model.MergeMap(y, p.RawFormats.Clash)
+		y["name"] = p.Name
 	}
 	return y
 }
