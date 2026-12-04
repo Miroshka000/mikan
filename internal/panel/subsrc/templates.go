@@ -57,10 +57,23 @@ func LoadTemplates(ctx context.Context, q *db.Queries, g submodel.GroupNames) ([
 	if err != nil {
 		return nil, nil, err
 	}
+	snippetRows, err := q.ListSubSnippets(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
 	out := make([]submodel.Template, 0, len(rows))
 	routings := map[int64]serve.Routing{}
 	for _, r := range rows {
-		out = append(out, submodel.Template{ID: r.ID, Core: submodel.Core(r.Core), Body: r.Body, Simple: r.Routing.Valid, Default: r.IsDefault})
+		body := r.Body
+		var expandErr error
+		if body != "" {
+			if expanded, err := ExpandSnippets(body, filterSnippetsByCore(snippetRows, r.Core)); err != nil {
+				expandErr = err
+			} else {
+				body = expanded
+			}
+		}
+		out = append(out, submodel.Template{ID: r.ID, Core: submodel.Core(r.Core), Body: body, Simple: r.Routing.Valid, Default: r.IsDefault, Err: expandErr})
 		if r.Routing.Valid {
 			routings[r.ID] = TemplateRoutingOf(r.Routing.String).Served(g)
 		}
@@ -85,6 +98,11 @@ func TemplateIDs(ctx context.Context, q *db.Queries) ([]int64, error) {
 // *submodel.TemplateError for what would break the profiles, submodel.ErrNoProxies when
 // the panel has no inbound to check it with.
 func (h *Handler) CheckTemplate(ctx context.Context, core submodel.Core, src string) error {
+	if snippets, err := LoadSnippetMap(ctx, h.st.Q, core); err != nil {
+		return err
+	} else if src, err = ExpandSnippets(src, snippets); err != nil {
+		return err
+	}
 	prof, _, err := h.sample(ctx, nil)
 	if err != nil {
 		return err
@@ -120,7 +138,15 @@ func (h *Handler) PreviewTemplate(ctx context.Context, req TemplatePreview) (Pre
 		return Preview{}, err
 	}
 	g := cfg.Groups.WithDefaults(cfg.Lang)
-	t := submodel.Template{Core: req.Core, Body: req.Body}
+	body := req.Body
+	if body != "" && req.Routing == nil {
+		if snippets, err := LoadSnippetMap(ctx, h.st.Q, req.Core); err != nil {
+			return Preview{}, err
+		} else if body, err = ExpandSnippets(body, snippets); err != nil {
+			return Preview{}, err
+		}
+	}
+	t := submodel.Template{Core: req.Core, Body: body}
 	if req.Body == "" || req.Routing != nil {
 		t = submodel.Template{}
 	}

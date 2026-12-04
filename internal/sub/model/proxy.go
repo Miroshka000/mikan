@@ -72,9 +72,31 @@ type Proxy struct {
 	PluginOpts map[string]any
 	// Smux is the multiplexing (sing-mux) the app runs over the connection; nil: none. An own
 	// Clash profile's proxy may ask for it, the panel's never do.
-	Smux   *Smux
-	Sudoku *Sudoku
-	Snell  *Snell
+	Smux       *Smux
+	Sudoku     *Sudoku
+	Snell      *Snell
+	RawFormats *RawClientFormats
+}
+
+// RawClientFormats carries expert per-format client configuration overrides from the inbound template.
+type RawClientFormats struct {
+	Clash   map[string]any
+	Singbox map[string]any
+	Xray    map[string]any
+	URI     string
+}
+
+// MergeMap copies src into dst recursively when both values are map[string]any.
+func MergeMap(dst, src map[string]any) {
+	for k, v := range src {
+		if sm, ok := v.(map[string]any); ok {
+			if dm, ok := dst[k].(map[string]any); ok {
+				MergeMap(dm, sm)
+				continue
+			}
+		}
+		dst[k] = v
+	}
 }
 
 // The ways of splitting the TLS ClientHello (Proxy.Fragment).

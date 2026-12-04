@@ -18,6 +18,7 @@ import (
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
+	"mikan/internal/panel/tlscert"
 	"mikan/internal/proto"
 )
 
@@ -81,30 +82,43 @@ func NewInbounds(st *store.Store, dry DryRun, now func() time.Time) *Inbounds {
 	return &Inbounds{st: st, dry: dry, now: now}
 }
 
-// NewInbound is an inbound to add.
+// NewInbound is an inbound to add: from a preset, a custom YAML template, or a protocol
+// type + schema fields.
 type NewInbound struct {
-	NodeID int64    // 0: the panel's own node
-	Preset string   // presets.Custom takes Config
-	Port   string   // "": the preset's
-	Dest   string   // a REALITY preset's target; "": the default
-	Config string   // the template of presets.Custom
-	Tags   []string // the admin's labels, as a user's (EncodeTags)
+	NodeID        int64                // 0: the panel's own node
+	Preset        string               // presets.Custom takes Config; "" with Type builds from Fields
+	Type          string               // protocol type from proto.Schema when building from schema form
+	Fields        map[string]any       // schema fields for Type
+	DisplayName   string               // optional subscription name
+	Port          string               // "": the preset's or schema type's default
+	Dest          string               // a REALITY preset's target; "": the default
+	Config        string               // the template of presets.Custom
+	ClientFormats *proto.ClientFormats // expert per-format client overrides
+	CertPEM       string               // optional custom TLS cert PEM (expert mode)
+	KeyPEM        string               // optional custom TLS private key PEM (expert mode)
+	Tags          []string             // the admin's labels, as a user's (EncodeTags)
 }
 
 // InboundPatch changes an inbound; a nil field stays as it is.
 type InboundPatch struct {
 	// What clients get: a change here bumps updated_at, so their profiles refresh.
-	Port        *string
-	Enabled     *bool
-	Config      *string // the whole template
-	Dest        *string // the REALITY target, host:port
-	ServerName  *string // the name clients send with Dest; "" takes the host of Dest
-	Fingerprint *string
-	Obfs        *string
-	XHTTP       *proto.XHTTPTuning // the whole XHTTP tuning, as the form shows it
-	Client      *ClientEndpoint    // replaces all of it, the CDN included
-	SNI443      *bool              // behind the node's SNI router on 443
-	DisplayName *string
+	Port          *string
+	Enabled       *bool
+	Config        *string        // the whole template
+	SchemaFields  map[string]any // structured fields from proto.Schema, applied to Config
+	ClientFormats *proto.ClientFormats
+	ClearFormats  bool
+	Dest          *string // the REALITY target, host:port
+	ServerName    *string // the name clients send with Dest; "" takes the host of Dest
+	Fingerprint   *string
+	Obfs          *string
+	XHTTP         *proto.XHTTPTuning // the whole XHTTP tuning, as the form shows it
+	Client        *ClientEndpoint    // replaces all of it, the CDN included
+	SNI443        *bool              // behind the node's SNI router on 443
+	DisplayName   *string
+	CertPEM       *string // own TLS certificate PEM (expert mode)
+	KeyPEM        *string // own TLS private key PEM (expert mode)
+	ClearCert     bool
 	// What only the node uses.
 	Listen     *string
 	AutoPort   *bool
@@ -128,12 +142,12 @@ type InboundPatch struct {
 
 // EditsTemplate: the patch changes the listener's template.
 func (p InboundPatch) EditsTemplate() bool {
-	return p.Config != nil || p.Dest != nil || p.Fingerprint != nil || p.Obfs != nil || p.XHTTP != nil || p.Client != nil || p.SNI443 != nil
+	return p.Config != nil || p.SchemaFields != nil || p.ClientFormats != nil || p.ClearFormats || p.Dest != nil || p.Fingerprint != nil || p.Obfs != nil || p.XHTTP != nil || p.Client != nil || p.SNI443 != nil
 }
 
 // ForClients: the patch changes what clients get.
 func (p InboundPatch) ForClients() bool {
-	return p.EditsTemplate() || p.Port != nil || p.Enabled != nil || p.DisplayName != nil || p.InAuto != nil
+	return p.EditsTemplate() || p.Port != nil || p.Enabled != nil || p.DisplayName != nil || p.InAuto != nil || p.CertPEM != nil || p.KeyPEM != nil || p.ClearCert
 }
 
 // ClientEndpoint is where clients connect when a TCP proxy or a CDN stands in front of
@@ -146,71 +160,186 @@ type ClientEndpoint struct {
 	CDN    *proto.CDN // the apps reach the node through a CDN; nil: not
 }
 
-// Create adds an inbound: a preset's with fresh keys, or a custom template.
+type preparedInbound struct {
+	node        db.Node
+	preset      string
+	base        string
+	port        string
+	network     string
+	config      string
+	certPEM     string
+	keyPEM      string
+	displayName string
+	tags        []string
+}
+
+// Create adds an inbound: a preset's with fresh keys, a schema type with fields, or a custom template.
 func (s *Inbounds) Create(ctx context.Context, in NewInbound) (db.Inbound, error) {
-	info, ok := presets.Get(in.Preset)
-	if !ok {
-		return db.Inbound{}, ErrUnknownPreset
-	}
-	node, err := s.node(ctx, in.NodeID)
+	prep, err := s.prepareInbound(ctx, in, nil, nil)
 	if err != nil {
 		return db.Inbound{}, err
 	}
+	var row db.Inbound
+	err = s.st.Tx(ctx, func(q *db.Queries) error {
+		var werr error
+		row, werr = s.writeInbound(ctx, q, prep)
+		return werr
+	})
+	return row, err
+}
+
+func (s *Inbounds) prepareInbound(ctx context.Context, in NewInbound, reserved []PortSpec, ignoreInboundIDs map[int64]bool) (preparedInbound, error) {
+	fromSchema := in.Type != "" && in.Config == ""
+	preset := in.Preset
+	if fromSchema {
+		preset = presets.Custom
+	}
+	info, ok := presets.Get(preset)
+	if !ok {
+		return preparedInbound{}, ErrUnknownPreset
+	}
+	node, err := s.node(ctx, in.NodeID)
+	if err != nil {
+		return preparedInbound{}, err
+	}
+	defPort, defNet := info.Port, info.Network
+	if fromSchema {
+		sch, ok := proto.SchemaOf(in.Type)
+		if !ok {
+			return preparedInbound{}, &proto.Error{Code: "config_type", Field: "type", Detail: in.Type}
+		}
+		defPort, defNet = sch.DefaultPort, sch.Network
+	}
 	port := in.Port
-	if port == "" {
-		if port, err = s.defaultPort(ctx, node, info.Port, info.Network); err != nil {
-			return db.Inbound{}, err
+	if port == "" && defPort != "" {
+		if port, err = s.defaultPortExcluding(ctx, node, defPort, defNet, reserved, ignoreInboundIDs); err != nil {
+			return preparedInbound{}, err
 		}
 	}
 	if err := checkNewPort(port); err != nil {
-		return db.Inbound{}, err
+		return preparedInbound{}, err
 	}
 	config := in.Config
-	if info.ID != presets.Custom {
+	if fromSchema {
+		tpl, err := proto.BuildFromSchema(in.Type, in.Fields, true)
+		if err != nil {
+			return preparedInbound{}, err
+		}
+		config = proto.Marshal(tpl)
+		if tpl["reality-config"] != nil {
+			dest, _ := presets.Dest(tpl)
+			if target, name, own, err := s.ownSite(ctx, node, in.Dest); err != nil {
+				return preparedInbound{}, err
+			} else if own && (dest == "" || dest == presets.DefaultDest) {
+				if config, err = editTemplate(config, InboundPatch{Dest: &target, ServerName: &name}); err != nil {
+					return preparedInbound{}, err
+				}
+			} else if in.Dest != "" {
+				if config, err = editTemplate(config, InboundPatch{Dest: &in.Dest}); err != nil {
+					return preparedInbound{}, err
+				}
+			}
+		}
+	} else if info.ID != presets.Custom {
 		dest, site := in.Dest, ""
 		if target, name, own, err := s.ownSite(ctx, node, dest); err != nil {
-			return db.Inbound{}, err
+			return preparedInbound{}, err
 		} else if own {
 			dest, site = target, name
 		}
 		if config, err = presets.NewConfig(info.ID, dest); err != nil {
-			return db.Inbound{}, err
+			return preparedInbound{}, err
 		}
 		if site != "" {
 			if config, err = editTemplate(config, InboundPatch{Dest: &dest, ServerName: &site}); err != nil {
-				return db.Inbound{}, err
+				return preparedInbound{}, err
 			}
 		}
 	}
-	t, err := s.CheckTemplate(ctx, node, config, port)
+	if (in.CertPEM != "" || in.KeyPEM != "") && node.Mode != NodeModeExpert {
+		return preparedInbound{}, &proto.Error{Code: "config_expert_only", Field: "cert_pem"}
+	}
+	certPEM, keyPEM, err := validateInboundCert(in.CertPEM, in.KeyPEM, s.now())
 	if err != nil {
-		return db.Inbound{}, err
+		return preparedInbound{}, err
+	}
+	if in.ClientFormats != nil {
+		if node.Mode != NodeModeExpert {
+			return preparedInbound{}, &proto.Error{Code: "config_expert_only", Field: "client_formats"}
+		}
+		if t0, perr := proto.Parse(config); perr == nil {
+			if err := proto.SetClientFormats(t0, in.ClientFormats); err != nil {
+				return preparedInbound{}, err
+			}
+			config = proto.Marshal(t0)
+		}
+	}
+	t, config, err := s.checkTemplateWithCert(ctx, node, config, port, certPEM, keyPEM)
+	if err != nil {
+		return preparedInbound{}, err
 	}
 	base := info.Name
 	if info.ID == presets.Custom {
 		base = t.Type()
 	}
-	var row db.Inbound
-	err = s.st.Tx(ctx, func(q *db.Queries) error {
-		if err := CheckPort(ctx, q, node, port, t.Network(), PortHolder{}); err != nil {
-			return err
+	return preparedInbound{
+		node:        node,
+		preset:      info.ID,
+		base:        base,
+		port:        port,
+		network:     t.Network(),
+		config:      config,
+		certPEM:     certPEM,
+		keyPEM:      keyPEM,
+		displayName: strings.TrimSpace(in.DisplayName),
+		tags:        slices.Clone(in.Tags),
+	}, nil
+}
+
+func (s *Inbounds) writeInbound(ctx context.Context, q *db.Queries, p preparedInbound) (db.Inbound, error) {
+	if err := CheckPort(ctx, q, p.node, p.port, p.network, PortHolder{}); err != nil {
+		return db.Inbound{}, err
+	}
+	existing, err := q.ListNodeInbounds(ctx, p.node.ID)
+	if err != nil {
+		return db.Inbound{}, err
+	}
+	if p.displayName != "" {
+		for _, e := range existing {
+			if strings.EqualFold(ProxyName(e), p.displayName) {
+				return db.Inbound{}, &NameInUseError{Owner: e.Name}
+			}
 		}
-		existing, err := q.ListNodeInbounds(ctx, node.ID)
-		if err != nil {
-			return err
+	}
+	now := s.now().Unix()
+	row, err := createInbound(ctx, q, db.CreateInboundParams{NodeID: p.node.ID, Name: FreeName(existing, p.base), Preset: p.preset, Port: p.port,
+		Config: p.config, CreatedAt: now, UpdatedAt: now})
+	if err != nil {
+		return db.Inbound{}, err
+	}
+	if p.certPEM != "" {
+		if row, err = q.SetInboundCert(ctx, db.SetInboundCertParams{CertPem: p.certPEM, KeyPem: p.keyPEM, UpdatedAt: now, ID: row.ID}); err != nil {
+			return db.Inbound{}, err
 		}
-		now := s.now().Unix()
-		row, err = createInbound(ctx, q, db.CreateInboundParams{NodeID: node.ID, Name: FreeName(existing, base), Preset: info.ID, Port: port,
-			Config: config, CreatedAt: now, UpdatedAt: now})
-		if err != nil || len(in.Tags) == 0 {
-			return err
+	}
+	if p.displayName != "" {
+		if row, err = q.UpdateInbound(ctx, db.UpdateInboundParams{Port: row.Port, Enabled: row.Enabled, Config: row.Config, DisplayName: p.displayName, UpdatedAt: now, ID: row.ID}); err != nil {
+			return db.Inbound{}, err
 		}
-		if row.Tags, err = EncodeTags(in.Tags); err != nil {
-			return err
+		if err := syncDefaultHost(ctx, q, row); err != nil {
+			return db.Inbound{}, err
 		}
-		return q.SetInboundTags(ctx, db.SetInboundTagsParams{Tags: row.Tags, ID: row.ID})
-	})
-	return row, err
+	}
+	if len(p.tags) == 0 {
+		return row, nil
+	}
+	if row.Tags, err = EncodeTags(p.tags); err != nil {
+		return db.Inbound{}, err
+	}
+	if err := q.SetInboundTags(ctx, db.SetInboundTagsParams{Tags: row.Tags, ID: row.ID}); err != nil {
+		return db.Inbound{}, err
+	}
+	return row, nil
 }
 
 // defaultPort is the port of an inbound the admin named none for: the preset's own, or,
@@ -219,6 +348,10 @@ func (s *Inbounds) Create(ctx context.Context, in NewInbound) (db.Inbound, error
 // with settings.AnyPort on). With none free the preset's port stays and the usual check
 // names what holds it.
 func (s *Inbounds) defaultPort(ctx context.Context, node db.Node, port, network string) (string, error) {
+	return s.defaultPortExcluding(ctx, node, port, network, nil, nil)
+}
+
+func (s *Inbounds) defaultPortExcluding(ctx context.Context, node db.Node, port, network string, reserved []PortSpec, ignoreInboundIDs map[int64]bool) (string, error) {
 	lo, hi, ok := ParsePort(port)
 	if !ok || lo != hi {
 		return port, nil
@@ -227,7 +360,10 @@ func (s *Inbounds) defaultPort(ctx context.Context, node db.Node, port, network 
 	if err != nil {
 		return "", err
 	}
-	m = m.WithHost(s.host.of(node.ID))
+	m = m.WithoutInbounds(ignoreInboundIDs).WithHost(s.host.of(node.ID))
+	for _, r := range reserved {
+		m.Reserve(r.Port, r.Network)
+	}
 	if _, busy := m.Busy(port, network, PortHolder{}); !busy && !m.host.Listens(network, lo) {
 		return port, nil
 	}
@@ -316,7 +452,20 @@ func (s *Inbounds) update(ctx context.Context, id int64, p InboundPatch) (prev, 
 		next.Enabled = Flag(*p.Enabled)
 	}
 	if p.Config != nil {
-		next.Config = *p.Config
+		cfg := *p.Config
+		if strings.Contains(cfg, proto.Hidden) {
+			cfg = proto.Restore(cfg, prev.Config)
+		}
+		next.Config = cfg
+	}
+	if p.SchemaFields != nil && hasHiddenValue(p.SchemaFields) {
+		if tpl, err := proto.Parse(prev.Config); err == nil {
+			if curFields := proto.SchemaFieldsOf(tpl); curFields != nil {
+				cloned := cloneStringMap(p.SchemaFields)
+				mergeHiddenFields(cloned, curFields)
+				p.SchemaFields = cloned
+			}
+		}
 	}
 	if p.Dest != nil {
 		node, err := s.node(ctx, prev.NodeID)
@@ -340,25 +489,51 @@ func (s *Inbounds) update(ctx context.Context, id int64, p InboundPatch) (prev, 
 	if p.DisplayName != nil {
 		next.DisplayName = strings.TrimSpace(*p.DisplayName)
 	}
-	template, client := p.EditsTemplate(), p.ForClients()
-	// The port is checked where the inbound is going to listen: after a move, a new
-	// template (its network may change) or when it comes back on.
-	listens := next.Enabled != 0 && (template || next.Port != prev.Port || prev.Enabled == 0)
 	node, err := s.node(ctx, prev.NodeID)
 	if err != nil {
 		return fail(err)
 	}
-	network := InboundNetwork(next)
-	switch {
-	case template:
-		t, err := s.CheckTemplate(ctx, node, next.Config, next.Port)
+	if p.Config == nil && node.Mode != NodeModeExpert {
+		if t, perr := proto.Parse(next.Config); perr == nil && t.Ext().Expert && !proto.HasExtraKeys(t) && t.Ext().ClientFormats == nil {
+			proto.SetExpert(t, false)
+			next.Config = proto.Marshal(t)
+		}
+	}
+	if p.ClearCert {
+		next.CertPem, next.KeyPem = "", ""
+	} else if p.CertPEM != nil || p.KeyPEM != nil {
+		if node.Mode != NodeModeExpert {
+			return fail(&proto.Error{Code: "config_expert_only", Field: "cert_pem"})
+		}
+		cp, kp := prev.CertPem, prev.KeyPem
+		if p.CertPEM != nil {
+			cp = *p.CertPEM
+		}
+		if p.KeyPEM != nil {
+			kp = *p.KeyPEM
+		}
+		cp, kp, err = validateInboundCert(cp, kp, s.now())
 		if err != nil {
 			return fail(err)
 		}
+		next.CertPem, next.KeyPem = cp, kp
+	}
+	template, client := p.EditsTemplate(), p.ForClients()
+	// The port is checked where the inbound is going to listen: after a move, a new
+	// template (its network may change) or when it comes back on.
+	listens := next.Enabled != 0 && (template || next.Port != prev.Port || prev.Enabled == 0 || p.CertPEM != nil || p.KeyPEM != nil || p.ClearCert)
+	network := InboundNetwork(next)
+	switch {
+	case template:
+		t, normalizedConfig, err := s.checkTemplateWithCert(ctx, node, next.Config, next.Port, next.CertPem, next.KeyPem)
+		if err != nil {
+			return fail(err)
+		}
+		next.Config = normalizedConfig
 		network = t.Network()
 	case listens && s.dry != nil:
-		// The template stays; the node still tries it on the new port.
-		if err := s.tryOnNode(ctx, node, next.Config, next.Port); err != nil {
+		// The template stays; the node still tries it on the new port or with the new cert.
+		if err := s.tryOnNodeCert(ctx, node, next.Config, next.Port, next.CertPem, next.KeyPem); err != nil {
 			return fail(err)
 		}
 	}
@@ -459,6 +634,11 @@ func (s *Inbounds) update(ctx context.Context, id int64, p InboundPatch) (prev, 
 				}
 			}
 		}
+		if p.ClearCert || p.CertPEM != nil || p.KeyPEM != nil {
+			if _, err := q.SetInboundCert(ctx, db.SetInboundCertParams{CertPem: next.CertPem, KeyPem: next.KeyPem, UpdatedAt: s.now().Unix(), ID: id}); err != nil {
+				return err
+			}
+		}
 		next, err = q.GetInbound(ctx, id)
 		return err
 	})
@@ -474,10 +654,89 @@ type templateEdit struct {
 	apply func(proto.Template) error
 }
 
+func hasHiddenValue(v any) bool {
+	switch x := v.(type) {
+	case string:
+		return x == proto.Hidden
+	case map[string]any:
+		for _, val := range x {
+			if hasHiddenValue(val) {
+				return true
+			}
+		}
+	case []any:
+		for _, val := range x {
+			if hasHiddenValue(val) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func cloneStringMap(m map[string]any) map[string]any {
+	if m == nil {
+		return nil
+	}
+	out := make(map[string]any, len(m))
+	for k, v := range m {
+		out[k] = cloneAny(v)
+	}
+	return out
+}
+
+func cloneAny(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		return cloneStringMap(x)
+	case []any:
+		out := make([]any, len(x))
+		for i, val := range x {
+			out[i] = cloneAny(val)
+		}
+		return out
+	default:
+		return v
+	}
+}
+
+func mergeHiddenFields(dst, src map[string]any) {
+	for k, v := range dst {
+		switch x := v.(type) {
+		case string:
+			if x == proto.Hidden {
+				if sv, ok := src[k]; ok {
+					dst[k] = sv
+				}
+			}
+		case map[string]any:
+			if sm, ok := src[k].(map[string]any); ok {
+				mergeHiddenFields(x, sm)
+			}
+		}
+	}
+}
+
 // editTemplate applies the patch's form fields to a template; a field the template does
 // not take is an *EditError.
 func editTemplate(config string, p InboundPatch) (string, error) {
 	var edits []templateEdit
+	if p.SchemaFields != nil {
+		edits = append(edits, templateEdit{"fields", func(t proto.Template) error { return proto.ApplySchemaFields(t, p.SchemaFields, false) }})
+	}
+	if p.ClearFormats {
+		edits = append(edits, templateEdit{"client_formats", func(t proto.Template) error {
+			if err := proto.SetClientFormats(t, nil); err != nil {
+				return err
+			}
+			if !proto.HasExtraKeys(t) {
+				proto.SetExpert(t, false)
+			}
+			return nil
+		}})
+	} else if p.ClientFormats != nil {
+		edits = append(edits, templateEdit{"client_formats", func(t proto.Template) error { return proto.SetClientFormats(t, p.ClientFormats) }})
+	}
 	if p.Dest != nil {
 		sni := ""
 		if p.ServerName != nil {
@@ -536,33 +795,52 @@ func editTemplate(config string, p InboundPatch) (string, error) {
 // a working listener. A node that cannot be reached does not stop it: the node checks
 // again when it applies the template.
 func (s *Inbounds) CheckTemplate(ctx context.Context, node db.Node, config, port string) (proto.Template, error) {
+	t, _, err := s.checkTemplateWithCert(ctx, node, config, port, "", "")
+	return t, err
+}
+
+func (s *Inbounds) checkTemplateWithCert(ctx context.Context, node db.Node, config, port, certPEM, keyPEM string) (proto.Template, string, error) {
 	t, err := proto.Parse(config)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	selfSteal, err := s.selfStealPort(ctx, node)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	if err := proto.Validate(t, proto.Options{SelfStealPort: selfSteal}); err != nil {
-		return nil, err
+	isExpert := node.Mode == NodeModeExpert
+	if !isExpert && (t.Ext().Expert || proto.HasExtraKeys(t) || t.Ext().ClientFormats != nil) {
+		field := "mikan"
+		if proto.HasExtraKeys(t) {
+			field = "config"
+		} else if t.Ext().ClientFormats != nil {
+			field = "mikan.client_formats"
+		}
+		return nil, "", &proto.Error{Code: "config_expert_only", Field: field}
+	}
+	if isExpert && (proto.HasExtraKeys(t) || t.Ext().ClientFormats != nil) {
+		proto.SetExpert(t, true)
+		config = proto.Marshal(t)
+	}
+	if err := proto.Validate(t, proto.Options{SelfStealPort: selfSteal, AllowExtraKeys: isExpert}); err != nil {
+		return nil, "", err
 	}
 	// Checked here, not in proto.Validate: nodes keep applying templates saved before.
 	if fp := t.Ext().Client.Fingerprint; fp != "" && !proto.ValidFingerprint(fp) {
-		return nil, &proto.Error{Code: "config_fingerprint", Field: "mikan.client.fingerprint", Detail: fp}
+		return nil, "", &proto.Error{Code: "config_fingerprint", Field: "mikan.client.fingerprint", Detail: fp}
 	}
 	// mihomo's ws client ignores reality-opts and Xray has no REALITY over WebSocket: the
 	// client would do plain TLS to the masking site.
 	if t["ws-path"] != nil && t["reality-config"] != nil {
-		return nil, &proto.Error{Code: "config_ws_reality", Field: "ws-path"}
+		return nil, "", &proto.Error{Code: "config_ws_reality", Field: "ws-path"}
 	}
 	if err := s.checkDestResolves(ctx, t); err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	if err := s.dryRun(ctx, node, t, port, selfSteal); err != nil {
-		return nil, err
+	if err := s.dryRunCert(ctx, node, t, port, selfSteal, certPEM, keyPEM); err != nil {
+		return nil, "", err
 	}
-	return t, nil
+	return t, config, nil
 }
 
 // SystemResolve looks a name up with the system's resolver: its IPv4 and IPv6 addresses.
@@ -630,6 +908,10 @@ func (s *Inbounds) checkResolves(ctx context.Context, hostPort, field, private s
 
 // tryOnNode runs a saved template through the node's mihomo on another port.
 func (s *Inbounds) tryOnNode(ctx context.Context, node db.Node, config, port string) error {
+	return s.tryOnNodeCert(ctx, node, config, port, "", "")
+}
+
+func (s *Inbounds) tryOnNodeCert(ctx context.Context, node db.Node, config, port, certPEM, keyPEM string) error {
 	t, err := proto.Parse(config)
 	if err != nil {
 		return err
@@ -638,18 +920,47 @@ func (s *Inbounds) tryOnNode(ctx context.Context, node db.Node, config, port str
 	if err != nil {
 		return err
 	}
-	return s.dryRun(ctx, node, t, port, selfSteal)
+	return s.dryRunCert(ctx, node, t, port, selfSteal, certPEM, keyPEM)
 }
 
 func (s *Inbounds) dryRun(ctx context.Context, node db.Node, t proto.Template, port string, selfSteal int) error {
+	return s.dryRunCert(ctx, node, t, port, selfSteal, "", "")
+}
+
+func (s *Inbounds) dryRunCert(ctx context.Context, node db.Node, t proto.Template, port string, selfSteal int, certPEM, keyPEM string) error {
 	if s.dry == nil {
 		return nil
 	}
-	err := s.dry.Validate(ctx, node.ID, nodeapi.ValidateRequest{Inbound: nodeapi.Inbound{Name: "validate", Port: port, Config: t.JSON()}, SelfStealPort: selfSteal})
+	err := s.dry.Validate(ctx, node.ID, nodeapi.ValidateRequest{
+		Inbound:       nodeapi.Inbound{Name: "validate", Port: port, Config: t.JSON(), TLSCertPEM: certPEM, TLSKeyPEM: keyPEM},
+		SelfStealPort: selfSteal,
+	})
 	if errors.Is(err, nodeapi.ErrUnavailable) {
 		return nil
 	}
 	return err
+}
+
+func validateInboundCert(certPEM, keyPEM string, now time.Time) (string, string, error) {
+	certPEM = strings.TrimSpace(certPEM)
+	keyPEM = strings.TrimSpace(keyPEM)
+	if certPEM == "" && keyPEM == "" {
+		return "", "", nil
+	}
+	if certPEM == "" {
+		return "", "", &proto.Error{Code: tlscert.ErrCertPEM.Error(), Field: "cert_pem"}
+	}
+	if keyPEM == "" {
+		return "", "", &proto.Error{Code: tlscert.ErrKeyPEM.Error(), Field: "key_pem"}
+	}
+	if _, err := tlscert.ParseCustom([]byte(certPEM), []byte(keyPEM), now); err != nil {
+		field := "cert_pem"
+		if errors.Is(err, tlscert.ErrKeyPEM) || errors.Is(err, tlscert.ErrKeyMismatch) || errors.Is(err, tlscert.ErrKeyWeak) {
+			field = "key_pem"
+		}
+		return "", "", &proto.Error{Code: err.Error(), Field: field}
+	}
+	return certPEM, keyPEM, nil
 }
 
 // ownSite says whether dest, a REALITY site as the admin gave it, is one of the panel's own
@@ -850,4 +1161,83 @@ func (s *Inbounds) SetExits(ctx context.Context, ids []int64, outbound string, e
 		return nil
 	})
 	return rows, err
+}
+
+// MissingDefaultPresets returns the IDs of default presets not yet present on a node.
+func MissingDefaultPresets(existing []db.Inbound) []string {
+	have := make(map[string]bool, len(existing))
+	for _, in := range existing {
+		have[in.Preset] = true
+	}
+	var missing []string
+	for _, p := range presets.All {
+		if p.Default && !have[p.ID] {
+			missing = append(missing, p.ID)
+		}
+	}
+	return missing
+}
+
+// SeedDefaults creates any missing default presets on nodeID, picking free ports when the
+// preset's default port is already held on the node.
+func (s *Inbounds) SeedDefaults(ctx context.Context, nodeID int64) ([]db.Inbound, error) {
+	node, err := s.node(ctx, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	existing, err := s.st.Q.ListNodeInbounds(ctx, node.ID)
+	if err != nil {
+		return nil, err
+	}
+	missing := MissingDefaultPresets(existing)
+	if len(missing) == 0 {
+		return nil, nil
+	}
+	var created []db.Inbound
+	for _, presetID := range missing {
+		row, err := s.Create(ctx, NewInbound{NodeID: node.ID, Preset: presetID})
+		if err != nil {
+			return created, err
+		}
+		created = append(created, row)
+	}
+	return created, nil
+}
+
+// ClearDefaultInbounds removes default-preset inbounds from nodeID when switching a freshly
+// installed node to manual/expert mode, skipping or refusing if any tariff locks them.
+func (s *Inbounds) ClearDefaultInbounds(ctx context.Context, nodeID int64) (int, error) {
+	node, err := s.node(ctx, nodeID)
+	if err != nil {
+		return 0, err
+	}
+	defaults := map[string]bool{}
+	for _, p := range presets.All {
+		if p.Default {
+			defaults[p.ID] = true
+		}
+	}
+	removed := 0
+	err = s.st.Tx(ctx, func(q *db.Queries) error {
+		rows, err := q.ListNodeInbounds(ctx, node.ID)
+		if err != nil {
+			return err
+		}
+		for _, r := range rows {
+			if !defaults[r.Preset] {
+				continue
+			}
+			if left, err := q.TariffsLeftWithoutServers(ctx, db.TariffsLeftWithoutServersParams{InboundID: r.ID}); err != nil {
+				return err
+			} else if len(left) > 0 {
+				continue
+			}
+			if err := q.DeleteInbound(ctx, r.ID); err != nil {
+				return err
+			}
+			removed++
+		}
+		return nil
+	})
+	return removed, err
 }

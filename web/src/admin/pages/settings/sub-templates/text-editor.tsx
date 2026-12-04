@@ -14,7 +14,7 @@ import { HowItWorks } from "./how";
 import { LivePreview } from "./live-preview";
 import { coreName, firstOfCore, readyName, type Core, type Ready, type Saved, type View } from "./model";
 import { ReadyTemplates } from "./ready";
-import { ClashSnippets } from "./snippets";
+import { ClashSnippets, SavedSnippets } from "./snippets";
 
 const ConfigEditor = lazy(() => import("../../../../components/config-editor"));
 
@@ -150,6 +150,7 @@ function TextBody({ v, core, body, setBody, error, onReady }: { v: View; core: C
         ) : null}
       </div>
       {core === "mihomo" ? <ClashSnippets names={names} onApply={setBody} current={body} /> : null}
+      <SavedSnippets core={core} onApply={setBody} current={body} />
       <div>
         <Suspense fallback={<Skeleton style={{ height: 420, borderRadius: 12 }} />}>
           <ConfigEditor kind={core === "mihomo" ? "profile" : "json"} value={body} onChange={setBody} label={t("settings.subTemplates.body")} invalid={!!error} />

@@ -21,12 +21,23 @@ const extKey = "mikan"
 
 // Ext is the "mikan" section.
 type Ext struct {
-	Flow   string          `json:"flow,omitempty" yaml:"flow,omitempty"` // vless: xtls-rprx-vision
-	TLS    string          `json:"tls,omitempty" yaml:"tls,omitempty"`   // "node": use the node certificate
-	Client ClientOverrides `json:"client,omitzero" yaml:"client,omitempty"`
-	CDN    *CDN            `json:"cdn,omitempty" yaml:"cdn,omitempty"` // apps reach it through a CDN (cdn.go)
+	Flow          string          `json:"flow,omitempty" yaml:"flow,omitempty"` // vless: xtls-rprx-vision
+	TLS           string          `json:"tls,omitempty" yaml:"tls,omitempty"`   // "node": use the node certificate
+	Expert        bool            `json:"expert,omitempty" yaml:"expert,omitempty"`
+	Client        ClientOverrides `json:"client,omitzero" yaml:"client,omitempty"`
+	ClientFormats *ClientFormats  `json:"client_formats,omitempty" yaml:"client_formats,omitempty"`
+	CDN           *CDN            `json:"cdn,omitempty" yaml:"cdn,omitempty"` // apps reach it through a CDN (cdn.go)
 	// SNI443: behind the node's SNI router on 443 (sni443.go).
 	SNI443 bool `json:"sni443,omitempty" yaml:"sni443,omitempty"`
+}
+
+// ClientFormats holds expert per-format client configuration overrides for Clash, sing-box,
+// Xray (JSON objects merged onto the generated proxy/outbound) and raw share URI.
+type ClientFormats struct {
+	Clash   map[string]any `json:"clash,omitempty" yaml:"clash,omitempty"`
+	Singbox map[string]any `json:"singbox,omitempty" yaml:"singbox,omitempty"`
+	Xray    map[string]any `json:"xray,omitempty" yaml:"xray,omitempty"`
+	URI     string         `json:"uri,omitempty" yaml:"uri,omitempty"`
 }
 
 // ClientOverrides change what clients get without touching the server side, e.g. a CDN
@@ -209,6 +220,20 @@ func (t Template) str(key string) string {
 	return s
 }
 
+// HasExtraKeys reports whether t uses listener keys outside the standard per-type allowlist.
+func HasExtraKeys(t Template) bool {
+	r, ok := rules[t.Type()]
+	if !ok {
+		return false
+	}
+	for k := range t {
+		if k != "type" && k != extKey && !slices.Contains(managed, k) && !slices.Contains(r.keys, k) {
+			return true
+		}
+	}
+	return false
+}
+
 // Validate checks a template against the per-type allow list and mikan's rules. The node
 // still parses it with mihomo before applying (see node.Validate).
 func Validate(t Template, o Options) error {
@@ -217,29 +242,35 @@ func Validate(t Template, o Options) error {
 	if !ok {
 		return &Error{Code: "config_type", Field: "type", Detail: typ}
 	}
-	for k := range t {
-		switch {
-		case k == "type" || k == extKey:
-		case slices.Contains(managed, k):
-			return fail("config_managed", k)
-		case !slices.Contains(r.keys, k):
-			return fail("config_key", k)
-		}
-	}
 	if raw, ok := t[extKey]; ok {
 		m, isMap := raw.(map[string]any)
 		if !isMap {
 			return fail("config_key", extKey)
 		}
 		for k := range m {
-			if k != "flow" && k != "tls" && k != "client" && k != "cdn" && k != "sni443" {
+			switch k {
+			case "flow", "tls", "expert", "client", "client_formats", "cdn", "sni443":
+			default:
 				return fail("config_key", extKey+"."+k)
 			}
 		}
 	}
 	ext := t.Ext()
+	allowExtra := o.AllowExtraKeys || ext.Expert
+	for k := range t {
+		switch {
+		case k == "type" || k == extKey:
+		case slices.Contains(managed, k):
+			return fail("config_managed", k)
+		case !allowExtra && !slices.Contains(r.keys, k):
+			return fail("config_key", k)
+		}
+	}
 	if ext.TLS != "" && ext.TLS != "node" {
 		return fail("config_tls", extKey+".tls")
+	}
+	if err := validateClientFormats(ext.ClientFormats); err != nil {
+		return err
 	}
 	if ext.SNI443 && !CanSNI443(t) {
 		return fail("sni443_type", extKey+".sni443")

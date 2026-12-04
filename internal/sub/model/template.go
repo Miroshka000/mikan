@@ -32,6 +32,9 @@ type Template struct {
 	Simple bool
 	// Default: the core's apps get it when no response rule names another.
 	Default bool
+	// Err records a pre-render error (for example an unresolved or cyclic snippet) so
+	// Serve falls back to the built-in profile rather than serving raw placeholders.
+	Err error
 }
 
 // TemplateError is a template that would break the profiles: a code for the admin panel

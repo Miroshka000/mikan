@@ -65,7 +65,21 @@ export function InboundsPage() {
       toast.ok(t("inbounds.deleted"));
       setRemoving(null);
     },
-    onSettled: () => void qc.invalidateQueries({ queryKey: qk.inbounds }),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: qk.inbounds });
+      void qc.invalidateQueries({ queryKey: qk.nodes });
+    },
+    onError: (e) => toast.error(errorText(e)),
+  });
+  const seedDefaults = useMutation({
+    mutationFn: (id: number) => unwrap(api.POST("/api/v1/nodes/{id}/defaults", { params: { path: { id } } })),
+    onSuccess: (r) => {
+      toast.ok(t("nodes.defaultsAdded", { count: r.created.length }));
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: qk.inbounds });
+      void qc.invalidateQueries({ queryKey: qk.nodes });
+    },
     onError: (e) => toast.error(errorText(e)),
   });
 
@@ -137,10 +151,17 @@ export function InboundsPage() {
         {() =>
           inbounds.length === 0 ? (
             <section className="card glass">
-              <EmptyState title={multi ? t("inbounds.nodeEmptyTitle") : t("inbounds.emptyTitle")} text={multi ? t("inbounds.nodeEmptyText") : t("inbounds.emptyText")}>
-                <Button variant="primary" onClick={() => setAdding(true)}>
-                  <Plus size={18} aria-hidden /> {t("inbounds.add")}
-                </Button>
+              <EmptyState title={multi ? t("inbounds.nodeEmptyTitle") : t("inbounds.emptyTitle")} text={node?.mode === "manual" || node?.mode === "expert" ? t("inbounds.manualEmptyText") : multi ? t("inbounds.nodeEmptyText") : t("inbounds.emptyText")}>
+                <div className="flex flex-wrap justify-center gap-2">
+                  <Button variant="primary" onClick={() => setAdding(true)}>
+                    <Plus size={18} aria-hidden /> {t("inbounds.add")}
+                  </Button>
+                  {node?.mode === "auto" && (node.missing_defaults?.length ?? 0) > 0 ? (
+                    <Button loading={seedDefaults.isPending} onClick={() => seedDefaults.mutate(node.id)}>
+                      {t("nodes.seedDefaults")}
+                    </Button>
+                  ) : null}
+                </div>
               </EmptyState>
             </section>
           ) : (

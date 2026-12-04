@@ -69,6 +69,17 @@ func pickTemplate(ts []model.Template, c model.Core, named int64) (model.Templat
 // went bad for some user must not leave the user's apps without a profile. ex's trace hears
 // of the fall back.
 func (h *Handler) render(ex *exchange, t model.Template, of func(model.Template) ([]byte, error)) ([]byte, error) {
+	if t.Err != nil && t.Body != "" {
+		code := "template"
+		var te *model.TemplateError
+		if errors.As(t.Err, &te) && te.Code != "" {
+			code = te.Code
+		}
+		h.Warn("template/"+strconv.FormatInt(t.ID, 10)+"/"+code, "subscription: an own template does not render, the built-in profile goes out",
+			"template", t.ID, "core", t.Core, "err", t.Err)
+		ex.trace.fellBack()
+		return of(model.Template{})
+	}
 	body, err := of(t)
 	var te *model.TemplateError
 	if errors.As(err, &te) && t.Body != "" {

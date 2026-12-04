@@ -1261,6 +1261,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/inbounds/schema": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Схема полей по типам подключений */
+        get: operations["list-inbound-schema"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/inbounds/validate": {
         parameters: {
             query?: never;
@@ -1512,6 +1529,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/node-profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Профили подключений для нод */
+        get: operations["list-node-profiles"];
+        put?: never;
+        /** Создать профиль подключений */
+        post: operations["create-node-profile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/node-profiles/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Удалить профиль подключений */
+        delete: operations["delete-node-profile"];
+        options?: never;
+        head?: never;
+        /** Изменить профиль подключений */
+        patch: operations["update-node-profile"];
+        trace?: never;
+    };
+    "/api/v1/node-profiles/{id}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Применить профиль подключений к нодам */
+        post: operations["apply-node-profile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/nodes": {
         parameters: {
             query?: never;
@@ -1720,6 +1790,23 @@ export interface paths {
         get: operations["node-clients"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/nodes/{id}/defaults": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Досоздать подключения по умолчанию на ноде */
+        post: operations["seed-node-defaults"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2747,6 +2834,42 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sub-snippets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Сниппеты для шаблонов подписки */
+        get: operations["list-sub-snippets"];
+        put?: never;
+        /** Создать сниппет для шаблонов подписки */
+        post: operations["create-sub-snippet"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sub-snippets/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Удалить сниппет */
+        delete: operations["delete-sub-snippet"];
+        options?: never;
+        head?: never;
+        /** Изменить сниппет */
+        patch: operations["update-sub-snippet"];
         trace?: never;
     };
     "/api/v1/sub-templates": {
@@ -4426,6 +4549,15 @@ export interface components {
             /** @description Слова подписчика; пусто для ключа на чтение и поддержки без доступа к подписчикам */
             text: string;
         };
+        ApplyNodeProfileInputBody: {
+            /** @description Ноды, к которым применить профиль */
+            node_ids: number[];
+            /** @description Удалить незанятые подключения на нодах перед применением профиля */
+            replace?: boolean;
+        };
+        ApplyNodeProfileOutputBody: {
+            results: components["schemas"]["NodeApplyOutcome"][];
+        };
         ApplyTariffInputBody: {
             /** @description Лимит устройств (докупленные остаются сверху) и как он считается */
             devices?: boolean;
@@ -5259,6 +5391,18 @@ export interface components {
             /** @description SNI для клиентов; пусто — как обычно */
             sni: string;
         };
+        ClientFormats: {
+            clash?: {
+                [key: string]: unknown;
+            };
+            singbox?: {
+                [key: string]: unknown;
+            };
+            uri?: string;
+            xray?: {
+                [key: string]: unknown;
+            };
+        };
         Cond: {
             header: string;
             not?: boolean;
@@ -5387,10 +5531,22 @@ export interface components {
             servers?: components["schemas"]["GroupServersBody"];
         };
         CreateInboundInputBody: {
+            /** @description Свой TLS-сертификат подключения (PEM, только в режиме Эксперт) */
+            cert_pem?: string;
+            /** @description Экспертные переопределения клиентских конфигов по форматам */
+            client_formats?: components["schemas"]["ClientFormats"];
             /** @description Шаблон листенера (YAML) для preset=custom */
             config?: string;
             /** @description host:port для REALITY */
             dest?: string;
+            /** @description Имя в подписке */
+            display_name?: string;
+            /** @description Поля протокола по схеме для type */
+            fields?: {
+                [key: string]: unknown;
+            };
+            /** @description Приватный ключ к своему сертификату подключения (PEM) */
+            key_pem?: string;
             /**
              * Format: int64
              * @description Нода; по умолчанию — своя нода панели
@@ -5398,9 +5554,14 @@ export interface components {
             node_id?: number;
             port?: string;
             /** @enum {string} */
-            preset: "vless_reality_xhttp" | "hysteria2" | "hysteria2_gecko" | "tuic_v5" | "vless_reality_vision" | "vless_reality_grpc" | "trojan_reality" | "vless_tls_xhttp" | "vless_tls_vision" | "vless_tls_ws" | "vless_cdn_xhttp" | "vless_cdn_xhttp_get" | "anytls" | "vless_reality_xhttp_pq" | "trusttunnel" | "shadowquic" | "mieru" | "shadowsocks_2022" | "sudoku" | "snell" | "custom";
+            preset?: "vless_reality_xhttp" | "hysteria2" | "hysteria2_gecko" | "tuic_v5" | "vless_reality_vision" | "vless_reality_grpc" | "trojan_reality" | "vless_tls_xhttp" | "vless_tls_vision" | "vless_tls_ws" | "vless_cdn_xhttp" | "vless_cdn_xhttp_get" | "anytls" | "vless_reality_xhttp_pq" | "trusttunnel" | "shadowquic" | "mieru" | "shadowsocks_2022" | "sudoku" | "snell" | "custom";
             /** @description Метки подключения, как у пользователя */
             tags?: string[];
+            /**
+             * @description Тип протокола по схеме (если создаётся не из пресета)
+             * @enum {string}
+             */
+            type?: "vless" | "trojan" | "hysteria2" | "tuic" | "anytls" | "trusttunnel" | "shadowquic" | "mieru" | "shadowsocks" | "sudoku" | "snell";
         };
         CreateNodeInputBody: {
             /**
@@ -5412,9 +5573,27 @@ export interface components {
             domain?: string;
             /** @description IP или имя сервера ноды */
             host: string;
+            /**
+             * @description Режим ноды: по умолчанию — из настроек панели
+             * @enum {string}
+             */
+            mode?: "auto" | "manual" | "expert";
             name: string;
             /** @description Метки ноды, как у пользователя */
             tags?: string[];
+        };
+        CreateNodeProfileInputBody: {
+            description?: string;
+            items: components["schemas"]["ProfileItem"][];
+            name: string;
+        };
+        CreateSubSnippetInputBody: {
+            body: string;
+            /** @enum {string} */
+            core: "all" | "mihomo" | "singbox" | "xray";
+            description?: string;
+            name: string;
+            slug: string;
         };
         CreateSubTemplateInputBody: {
             /** @description Конфиг ядра без серверов: YAML для mihomo, JSON для sing-box и Xray. Вместе с routing не передаётся */
@@ -5786,6 +5965,11 @@ export interface components {
              * @description Цена одного устройства в Stars; null — не за Stars
              */
             price_stars: number | null;
+        };
+        FieldWhen: {
+            equals?: string;
+            field: string;
+            not_empty?: boolean;
         };
         FiltersView: {
             egress: components["schemas"]["EgressFilter"];
@@ -6449,8 +6633,12 @@ export interface components {
             auto_sni: boolean;
             /** @description Можно ли поставить подключение за CDN: VLESS или Trojan на сертификате ноды по XHTTP, WebSocket или gRPC */
             cdn_possible: boolean;
+            /** @description Публичный PEM сертификата подключения (без приватного ключа) */
+            cert_pem?: string;
             /** @description Куда подключаются клиенты, если не к ноде напрямую (mikan.client в шаблоне) */
             client: components["schemas"]["ClientEndpoint"];
+            /** @description Переопределения клиентских конфигов по форматам для режима Эксперт */
+            client_formats?: components["schemas"]["ClientFormats"];
             /** @description Можно ли задать клиентам свой HTTP Host: VLESS и Trojan по WebSocket и XHTTP */
             client_host: boolean;
             /** @description Можно ли задать клиентам свой SNI: у REALITY имя задаёт сайт маскировки */
@@ -6468,8 +6656,14 @@ export interface components {
              * @description Нода, через которую выходит трафик, если outbound=node
              */
             exit_node_id?: number;
+            /** @description Структурированные поля протокола по схеме */
+            fields?: {
+                [key: string]: unknown;
+            };
             /** @description Отпечаток TLS (uTLS) у клиентов; пусто — общий из настроек */
             fingerprint?: string;
+            /** @description Установлен свой TLS-сертификат на подключение */
+            has_custom_cert?: boolean;
             /** @description ALPN, которые можно задать адресам для клиентов: у QUIC — из ALPN самого подключения, у TLS по TCP — h2 и http/1.1, без TLS ноды — ничего */
             host_alpn: string[];
             /** @description Можно ли адресам для клиентов дробить TLS ClientHello: VLESS, Trojan и AnyTLS на сертификате ноды или REALITY */
@@ -6904,6 +7098,18 @@ export interface components {
              */
             term_days: number | null;
         };
+        NodeApplyOutcome: {
+            /** Format: int64 */
+            created: number;
+            error?: string;
+            /** Format: int64 */
+            node_id: number;
+            node_name: string;
+            /** Format: int64 */
+            removed?: number;
+            /** Format: int64 */
+            skipped: number;
+        };
         NodeAutoEvent: {
             /** Format: date-time */
             at: string;
@@ -7155,6 +7361,13 @@ export interface components {
             mem_total: number;
             /** Format: int64 */
             mem_used: number;
+            /** @description Пресеты по умолчанию, которых сейчас нет на этой ноде */
+            missing_defaults?: string[];
+            /**
+             * @description Режим настройки ноды: auto — с дефолтными подключениями, manual — вручную по схеме, expert — расширенный
+             * @enum {string}
+             */
+            mode: "auto" | "manual" | "expert";
             /** @description Группа в подписке, например «🇳🇱 Нидерланды»; её флаг — префикс имён подключений */
             name: string;
             /** @description Ближайшая оплата сегодня или позже, YYYY-MM-DD (UTC); нет — оплата не задана или разовая прошла */
@@ -7200,6 +7413,17 @@ export interface components {
             /** @description Ключ подключения ноды: показывается один раз */
             key: string;
             node: components["schemas"]["NodeInfo"];
+        };
+        NodeProfileView: {
+            /** Format: date-time */
+            created_at: string;
+            description: string;
+            /** Format: int64 */
+            id: number;
+            items: components["schemas"]["ProfileItem"][];
+            name: string;
+            /** Format: date-time */
+            updated_at: string;
         };
         NodeShare: {
             /**
@@ -7712,8 +7936,16 @@ export interface components {
             auto_port?: boolean;
             /** @description Нельзя включить, пока у подключения свой адрес (listen) */
             auto_sni?: boolean;
+            /** @description Свой TLS-сертификат подключения (PEM, режим Эксперт) */
+            cert_pem?: string;
+            /** @description Вернуть подключение на общий сертификат ноды */
+            clear_cert?: boolean;
+            /** @description Убрать экспертные переопределения клиентских конфигов */
+            clear_client_formats?: boolean;
             /** @description Куда подключаются клиенты: адрес, порт, SNI и Host прокси или CDN перед нодой; заменяет всё сразу */
             client?: components["schemas"]["ClientEndpoint"];
+            /** @description Переопределения клиентских конфигов по форматам (режим Эксперт) */
+            client_formats?: components["schemas"]["ClientFormats"];
             /** @description Шаблон листенера (YAML) */
             config?: string;
             dest?: string;
@@ -7725,10 +7957,16 @@ export interface components {
              * @description Для outbound=node: через какую ноду
              */
             exit_node_id?: number;
+            /** @description Структурированные поля протокола по схеме */
+            fields?: {
+                [key: string]: unknown;
+            };
             /** @description Отпечаток TLS у клиентов: из списка (chrome, firefox, safari, ios, android, edge, 360, qq, random, randomized) или своё — латиница, цифры, _; пусто — общий из настроек */
             fingerprint?: string;
             /** @description Подключение в «Авто» подписки; false — только в списке и группе страны */
             in_auto?: boolean;
+            /** @description Приватный ключ к своему сертификату подключения (PEM) */
+            key_pem?: string;
             /** @description Адрес, на котором нода слушает: пусто — все адреса, иначе один IP (127.0.0.1 — за nginx или HAProxy на том же сервере). Свой адрес выключает перенос порта */
             listen?: string;
             /**
@@ -7775,6 +8013,10 @@ export interface components {
              * @description Ширина канала ноды, Мбит/с в каждую сторону
              */
             channel_mbps?: number;
+            /** @description Удалить незанятые тарифными ограничениями подключения по умолчанию */
+            clear_defaults?: boolean;
+            /** @description Досоздать недостающие подключения по умолчанию (для режима auto) */
+            create_defaults?: boolean;
             /** @description Значения своих полей по ключу, только названные; пустая строка стирает значение */
             custom_fields?: {
                 [key: string]: string;
@@ -7793,6 +8035,11 @@ export interface components {
             http_redirect?: boolean;
             /** @description Серверы ноды в «Авто» подписки; false — только в списке и группе страны */
             in_auto?: boolean;
+            /**
+             * @description Режим ноды: auto, manual или expert
+             * @enum {string}
+             */
+            mode?: "auto" | "manual" | "expert";
             name?: string;
             /** @description Порты адреса самого сервера, которые открыть клиентам этой ноды, например свой DNS; файрвол сервера такие подключения не закрывает. Весь список целиком; пустой убирает все */
             own_ports?: number[];
@@ -7804,6 +8051,11 @@ export interface components {
             sni_router?: boolean;
             /** @description Метки ноды целиком; пустой список снимает все */
             tags?: string[];
+        };
+        PatchNodeProfileInputBody: {
+            description?: string;
+            items?: components["schemas"]["ProfileItem"][];
+            name?: string;
         };
         PatchPaymentSettingsInputBody: {
             allow_new?: boolean;
@@ -7865,6 +8117,8 @@ export interface components {
             client_fingerprint?: string;
             /** @enum {string} */
             default_lang?: "auto" | "ru" | "en";
+            /** @enum {string} */
+            default_node_mode?: "auto" | "manual" | "expert";
             device_binding?: boolean;
             device_reports?: boolean;
             device_require_hwid?: boolean;
@@ -7879,6 +8133,7 @@ export interface components {
             /** @description happ://routing/…, auto — собрать из маршрутизации; пусто — не отдавать */
             happ_routing?: string;
             link_reissue?: components["schemas"]["ReissueRules"];
+            node_mode_wizard_done?: boolean;
             /** @description Пусто — по бренду */
             panel_app_name?: string;
             public_host?: string;
@@ -7919,6 +8174,14 @@ export interface components {
             /** @enum {string} */
             tls_fragment?: "off" | "record" | "tcp";
             wide_sni_scan?: boolean;
+        };
+        PatchSubSnippetInputBody: {
+            body?: string;
+            /** @enum {string} */
+            core?: "all" | "mihomo" | "singbox" | "xray";
+            description?: string;
+            name?: string;
+            slug?: string;
         };
         PatchSubTemplateInputBody: {
             /** @description Новый текст; простой шаблон с ним становится шаблоном текстом */
@@ -8301,6 +8564,18 @@ export interface components {
             ip?: string;
             ok: boolean;
         };
+        ProfileItem: {
+            config?: string;
+            dest?: string;
+            display_name?: string;
+            fields?: {
+                [key: string]: unknown;
+            };
+            port?: string;
+            preset?: string;
+            tags?: string[];
+            type?: string;
+        };
         PromoBody: {
             code: string;
             /** @description Для fixed: RUB или XTR; RUB — копейки, XTR — Stars. Для percent: пусто — любая валюта, тогда min_order и max_discount равны 0. Для остальных типов не используется. */
@@ -8446,6 +8721,16 @@ export interface components {
             promo_codes: number;
             /** Format: int64 */
             successful_activations: number;
+        };
+        ProtocolSchema: {
+            default_port: string;
+            fields: components["schemas"]["SchemaField"][];
+            network: string;
+            node_cert?: boolean;
+            secured?: boolean;
+            shared?: boolean;
+            title: string;
+            type: string;
         };
         PutAppIconInputBody: {
             /** @description Картинка в base64: PNG, JPEG или WebP до 128 КБ, лучше квадратная. SVG не принимается */
@@ -8881,6 +9166,24 @@ export interface components {
             /** @description Свой домен с сертификатом панели */
             self_steal?: components["schemas"]["Result"];
         };
+        SchemaField: {
+            default?: unknown;
+            fields?: components["schemas"]["SchemaField"][];
+            key: string;
+            kind: string;
+            /** Format: int64 */
+            max?: number;
+            /** Format: int64 */
+            min?: number;
+            options?: string[];
+            placeholder?: string;
+            required?: boolean;
+            when?: components["schemas"]["FieldWhen"];
+        };
+        SeedNodeDefaultsOutputBody: {
+            created: components["schemas"]["InboundView"][];
+            node: components["schemas"]["NodeInfo"];
+        };
         Servers: {
             auto?: string;
             /** Format: int64 */
@@ -8995,6 +9298,11 @@ export interface components {
              * @enum {string}
              */
             default_lang: "auto" | "ru" | "en";
+            /**
+             * @description Режим нод по умолчанию при добавлении новой ноды: auto, manual или expert
+             * @enum {string}
+             */
+            default_node_mode: "auto" | "manual" | "expert";
             /** @description Привязывать подписку к устройствам: у каждого устройства свои ключи */
             device_binding: boolean;
             /** @description Принимать отчёты приложений mikan (Mikan, Kabosu): какие серверы у них не работают и в какой сети. Их видно по нодам, автоподбор учитывает их рядом с активностью устройств. Выключено: приложения получают 404, автоподбор отчёты не учитывает */
@@ -9019,6 +9327,8 @@ export interface components {
             happ_routing: string;
             /** @description Как часто подписчик может сменить свою ссылку подписки сам (бот и Mini App) */
             link_reissue: components["schemas"]["ReissueRules"];
+            /** @description Пройден ли выбор режима после установки */
+            node_mode_wizard_done: boolean;
             /** @description Название панели, установленной как приложение (ярлык на рабочем столе, в меню, на главном экране); пусто — бренд, без бренда — mikan */
             panel_app_name: string;
             /** Format: int64 */
@@ -9572,6 +9882,22 @@ export interface components {
             formats: string[];
             limits: components["schemas"]["SubRuleLimits"];
             rules: components["schemas"]["Rule"][];
+        };
+        SubSnippetView: {
+            /** @description Текст сниппета; пусто, если секреты скрыты от этого ключа/оператора */
+            body: string;
+            /** @enum {string} */
+            core: "all" | "mihomo" | "singbox" | "xray";
+            description: string;
+            hidden?: boolean;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** @description Подстановка для использования в шаблоне: {{snippet:<slug>}} */
+            placeholder: string;
+            slug: string;
+            /** Format: date-time */
+            updated_at: string;
         };
         SubTemplate: {
             /** @description Текст шаблона; пусто у простого и когда он скрыт */
@@ -13857,6 +14183,35 @@ export interface operations {
             };
         };
     };
+    "list-inbound-schema": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProtocolSchema"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "validate-inbound": {
         parameters: {
             query?: never;
@@ -14439,6 +14794,167 @@ export interface operations {
             };
         };
     };
+    "list-node-profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeProfileView"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-node-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateNodeProfileInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeProfileView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-node-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-node-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchNodeProfileInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeProfileView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "apply-node-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplyNodeProfileInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplyNodeProfileOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "list-nodes": {
         parameters: {
             query?: {
@@ -14940,6 +15456,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NodeClientsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "seed-node-defaults": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeedNodeDefaultsOutputBody"];
                 };
             };
             /** @description Error */
@@ -17510,6 +18057,134 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SubRuleTest"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-sub-snippets": {
+        parameters: {
+            query?: {
+                core?: "" | "all" | "mihomo" | "singbox" | "xray";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubSnippetView"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-sub-snippet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateSubSnippetInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubSnippetView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-sub-snippet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-sub-snippet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchSubSnippetInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubSnippetView"];
                 };
             };
             /** @description Error */

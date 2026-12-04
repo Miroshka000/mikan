@@ -568,6 +568,12 @@ func (h *handlers) previewSubTemplate(ctx context.Context, in *previewSubTemplat
 		return nil, huma.Error503ServiceUnavailable("preview_unavailable")
 	}
 	b := in.Body
+	if hidesSecrets(ctx) && strings.Contains(b.Body, "{{snippet:") {
+		if _, ok := apiKeyOf(ctx); ok {
+			return nil, huma.Error403Forbidden("session_only", &huma.ErrorDetail{Location: "body.body", Message: "session_only"})
+		}
+		return nil, huma.Error403Forbidden("support_denied", &huma.ErrorDetail{Location: "body.body", Message: "support_denied"})
+	}
 	if err := checkTemplateSize(b.Body); err != nil {
 		return nil, err
 	}

@@ -45,6 +45,9 @@ func Encode(links string) []byte {
 // Link is p's share link, "" for the protocols that have no common link format (the
 // mihomo-only ones): only Clash profiles carry those.
 func Link(p model.Proxy) string {
+	if p.RawFormats != nil && p.RawFormats.URI != "" {
+		return renderCustomURI(p.RawFormats.URI, p)
+	}
 	q := url.Values{}
 	if p.TLS != nil {
 		security(q, p)
@@ -178,4 +181,22 @@ func xhttpExtra(x *model.XHTTP) map[string]any {
 		extra["xmux"] = xmux
 	}
 	return extra
+}
+
+func renderCustomURI(tmpl string, p model.Proxy) string {
+	sni := ""
+	if p.TLS != nil {
+		sni = p.TLS.SNI
+	}
+	r := strings.NewReplacer(
+		"{server}", p.Server,
+		"{port}", strconv.Itoa(p.Port),
+		"{uuid}", p.UUID,
+		"{username}", url.PathEscape(p.Username),
+		"{password}", url.PathEscape(p.Password),
+		"{sni}", url.QueryEscape(sni),
+		"{name}", url.PathEscape(p.Name),
+		"{raw_name}", p.Name,
+	)
+	return r.Replace(tmpl)
 }

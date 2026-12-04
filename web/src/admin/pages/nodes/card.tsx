@@ -64,6 +64,19 @@ export function NodeCard({
   onRekey: () => void;
   onRemove: () => void;
 }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const seedDefaults = useMutation({
+    mutationFn: () => unwrap(api.POST("/api/v1/nodes/{id}/defaults", { params: { path: { id: n.id } } })),
+    onSuccess: (r) => {
+      toast.ok(t("nodes.defaultsAdded", { count: r.created.length }));
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: qk.nodes });
+      void qc.invalidateQueries({ queryKey: qk.inbounds });
+    },
+    onError: (e) => toast.error(errorText(e)),
+  });
   const mem = n.mem_total ? Math.round((n.mem_used / n.mem_total) * 100) : 0;
   return (
     <section className="card glass reveal flex min-w-0 flex-col" style={{ "--i": idx } as React.CSSProperties}>
@@ -81,7 +94,8 @@ export function NodeCard({
             </div>
           ) : null}
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Pill tone="off">{t(`nodes.mode.${n.mode}`)}</Pill>
           <NodeStatus n={n} />
         </div>
       </div>
@@ -168,6 +182,11 @@ export function NodeCard({
         <Button size="sm" onClick={onTraffic}>
           <Activity size={16} aria-hidden /> {t("nodeTraffic.button")}
         </Button>
+        {n.mode === "auto" && (n.missing_defaults?.length ?? 0) > 0 ? (
+          <Button size="sm" loading={seedDefaults.isPending} onClick={() => seedDefaults.mutate()}>
+            {t("nodes.seedDefaults")}
+          </Button>
+        ) : null}
         <Menu.Root>
           <Menu.Trigger asChild>
             <button type="button" className="icon-btn ml-auto" aria-label={t("nodes.moreActions", { name: nodeLabel(n) })}>
