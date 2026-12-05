@@ -226,7 +226,10 @@ func (s *Inbounds) Create(ctx context.Context, in NewInbound) (db.Inbound, error
 	return row, err
 }
 
-func (s *Inbounds) prepareInbound(ctx context.Context, in NewInbound, reserved []PortSpec, ignoreInboundIDs map[int64]bool) (preparedInbound, error) {
+// prepareInbound makes a new inbound ready to write. batch are the inbounds being made along
+// with it, prepared before it and not written yet (a node profile's): their ports and names
+// are taken. ignoreInboundIDs are the node's inbounds about to go.
+func (s *Inbounds) prepareInbound(ctx context.Context, in NewInbound, batch []preparedInbound, ignoreInboundIDs map[int64]bool) (preparedInbound, error) {
 	fromSchema := in.Type != "" && in.Config == ""
 	preset := in.Preset
 	if fromSchema {
@@ -254,14 +257,24 @@ func (s *Inbounds) prepareInbound(ctx context.Context, in NewInbound, reserved [
 	}
 	// Behind the router or on a port of its own, then the site: a name behind the router is
 	// shared with the other inbounds there.
-	config, routed, err := placeBehindRouter(node, in, config)
+	config, routed, auto, err := placeBehindRouter(node, in, config)
 	if err != nil {
 		return preparedInbound{}, err
 	}
-	if info.ID != presets.Custom || fromSchema {
+	site := info.ID != presets.Custom || fromSchema
+	if site {
 		if config, err = s.withSite(ctx, node, config, in, routed); err != nil {
 			return preparedInbound{}, err
 		}
+	}
+	if auto {
+		if config, routed, err = s.keepNamesApart(ctx, node, in, config, site, batch, ignoreInboundIDs); err != nil {
+			return preparedInbound{}, err
+		}
+	}
+	reserved := make([]PortSpec, 0, len(batch))
+	for _, p := range batch {
+		reserved = append(reserved, PortSpec{Port: p.port, Network: p.network})
 	}
 	port, err := s.newPort(ctx, node, in, routed, defPort, defNet, reserved, ignoreInboundIDs)
 	if err != nil {

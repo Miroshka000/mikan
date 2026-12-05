@@ -62,7 +62,9 @@ func TestCreateBehindTheRouter(t *testing.T) {
 		port   string
 	}{
 		{"xhttp on the preset's 443", NewInbound{NodeID: auto.ID, Preset: "vless_reality_xhttp"}, true, strconv.Itoa(SpareLo)},
-		{"vision on the preset's 8443", NewInbound{NodeID: auto.ID, Preset: "vless_reality_vision"}, true, "8443"},
+		// The stock site's name is xhttp's behind the router, which tells them apart by name
+		// alone: vision stays on a port of its own (TestCreateKeepsRouterNamesApart).
+		{"vision under xhttp's name", NewInbound{NodeID: auto.ID, Preset: "vless_reality_vision"}, false, "8443"},
 		{"the admin's 443 in auto mode", NewInbound{NodeID: auto.ID, Preset: "trojan_reality", Port: "443"}, true, strconv.Itoa(SpareLo + 1)},
 		{"Hysteria2 cannot go behind it", NewInbound{NodeID: auto.ID, Preset: "hysteria2"}, false, "443"},
 		{"the admin's no", NewInbound{NodeID: auto.ID, Preset: "anytls", SNI443: &no}, false, "2083"},
@@ -87,6 +89,84 @@ func TestCreateBehindTheRouter(t *testing.T) {
 	// A node without the router puts nothing behind it by itself.
 	if in, err := s.Create(ctx, NewInbound{Preset: "vless_reality_grpc"}); err != nil || routed(t, in) {
 		t.Fatalf("no router: %v %v", routed(t, in), err)
+	}
+}
+
+// The panel puts a new inbound behind the router by itself only under names no inbound there
+// asks for already, unless the router tells them apart (by key: any number of REALITY ones and
+// one that is no REALITY one): the router hands a name to one inbound alone, and the others'
+// clients would land on it. Kept off the router, a REALITY inbound may take the node's own site
+// after all. A profile's inbounds count each other before any of them is written.
+func TestCreateKeepsRouterNamesApart(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	st, s := inbounds(t, &now, nil)
+	ctx := context.Background()
+	n := routerNode(t, st, now, "names", NodeModeAuto, false)
+	port, err := ClaimSelfStealPort(ctx, st, n.ID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	site := SelfStealDest(port)
+	create := func(preset string) db.Inbound {
+		t.Helper()
+		in, err := s.Create(ctx, NewInbound{NodeID: n.ID, Preset: preset})
+		if err != nil {
+			t.Fatalf("%s: %v", preset, err)
+		}
+		return in
+	}
+	xhttp := create("vless_reality_xhttp")
+	if dest, names := destOf(t, xhttp.Config); !routed(t, xhttp) || dest != site || names[0] != "r.example.com" {
+		t.Fatalf("the first REALITY inbound: behind the router %v, %s %v", routed(t, xhttp), dest, names)
+	}
+	// AnyTLS answers the node's domain, which xhttp holds there already.
+	if anytls := create("anytls"); routed(t, anytls) || anytls.Port != "2083" {
+		t.Fatalf("AnyTLS under the node's domain: behind the router %v on %s", routed(t, anytls), anytls.Port)
+	}
+	// The own site's name taken, vision gets the stock site's behind the router.
+	vision := create("vless_reality_vision")
+	if dest, _ := destOf(t, vision.Config); !routed(t, vision) || dest != presets.DefaultDest {
+		t.Fatalf("vision: behind the router %v, %s", routed(t, vision), dest)
+	}
+	// That one taken too, trojan stays on its own port, where the own site is in nobody's way.
+	trojan := create("trojan_reality")
+	if dest, names := destOf(t, trojan.Config); routed(t, trojan) || dest != site || names[0] != "r.example.com" {
+		t.Fatalf("trojan: behind the router %v, %s %v", routed(t, trojan), dest, names)
+	}
+
+	// By key REALITY inbounds share a name, and one that is no REALITY one joins them.
+	byKey := routerNode(t, st, now, "names-by-key", NodeModeAuto, true)
+	if _, err := ClaimSelfStealPort(ctx, st, byKey.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, preset := range []string{"vless_reality_xhttp", "anytls", "vless_reality_vision"} {
+		in, err := s.Create(ctx, NewInbound{NodeID: byKey.ID, Preset: preset})
+		if err != nil || !routed(t, in) {
+			t.Fatalf("%s by key: behind the router %v, %v", preset, err == nil && routed(t, in), err)
+		}
+	}
+
+	// A profile's inbounds are prepared before any is written: the second sees the first.
+	batch := routerNode(t, st, now, "batch", NodeModeAuto, false)
+	first, err := s.prepareInbound(ctx, NewInbound{NodeID: batch.ID, Preset: "vless_reality_xhttp"}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := s.prepareInbound(ctx, NewInbound{NodeID: batch.ID, Preset: "vless_reality_vision"}, []preparedInbound{first}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, p := range map[string]preparedInbound{"first": first, "second": second} {
+		tpl, err := proto.Parse(p.config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := name == "first"; proto.SNI443(tpl) != want {
+			t.Fatalf("the profile's %s inbound behind the router: %v", name, !want)
+		}
+	}
+	if second.port == first.port {
+		t.Fatalf("both on port %s", first.port)
 	}
 }
 

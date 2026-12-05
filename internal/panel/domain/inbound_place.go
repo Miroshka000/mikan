@@ -41,21 +41,59 @@ func baseConfig(in NewInbound, info presets.Info, fromSchema bool) (string, erro
 
 // placeBehindRouter marks the template for the SNI router or takes the mark off, as the
 // inbound goes behind it or not (behindRouter; an admin's own template that is marked already
-// stays so unless the admin says no), and says which. A template the router cannot take is
-// the admin's refusal to read (an *EditError of sni443); one that does not parse is left for
-// the checks to refuse.
-func placeBehindRouter(node db.Node, in NewInbound, config string) (string, bool, error) {
+// stays so unless the admin says no), and says which, and whether the panel put it there by
+// itself (auto: the admin named neither the router nor a port, keepNamesApart may take it
+// back). A template the router cannot take is the admin's refusal to read (an *EditError of
+// sni443); one that does not parse is left for the checks to refuse.
+func placeBehindRouter(node db.Node, in NewInbound, config string) (_ string, routed, auto bool, _ error) {
 	t, err := proto.Parse(config)
 	if err != nil {
-		return config, false, nil
+		return config, false, false, nil
 	}
 	marked := proto.SNI443(t)
 	want := behindRouter(node, in, t) || in.SNI443 == nil && marked
+	auto = want && !marked && in.SNI443 == nil && strings.TrimSpace(in.Port) == ""
 	if want == marked {
-		return config, want, nil
+		return config, want, auto, nil
 	}
 	config, err = editTemplate(config, InboundPatch{SNI443: &want})
-	return config, want && err == nil, err
+	return config, want && err == nil, auto && err == nil, err
+}
+
+// keepNamesApart takes a new inbound the panel put behind node's router by itself (config) back
+// to a port of its own when an inbound there asks for one of its names already and the router
+// cannot tell the two apart (SNIClashes): the router hands a name to one inbound alone, and the
+// other's clients would land on it. So it was before the router took inbounds by itself. Its
+// REALITY site, when the panel picks it (site), is picked again off the router, where the node's
+// own site is in nobody's way. batch are the inbounds being made along with it, not written
+// yet; ignore are the ones about to go.
+func (s *Inbounds) keepNamesApart(ctx context.Context, node db.Node, in NewInbound, config string, site bool, batch []preparedInbound, ignore map[int64]bool) (string, bool, error) {
+	rows, err := s.st.Q.ListNodeInbounds(ctx, node.ID)
+	if err != nil {
+		return "", false, err
+	}
+	const newID = -1 // below zero, apart from the rows' ids, as the batch's are
+	others := make([]db.Inbound, 0, len(rows)+len(batch)+1)
+	for _, r := range rows {
+		if !ignore[r.ID] {
+			others = append(others, r)
+		}
+	}
+	for i, p := range batch {
+		others = append(others, db.Inbound{ID: newID - 1 - int64(i), Name: p.base, Enabled: 1, Config: p.config})
+	}
+	others = append(others, db.Inbound{ID: newID, Enabled: 1, Config: config})
+	if _, clash := SNIClashes(others, node.Domain, node.SniByKey != 0)[newID]; !clash {
+		return config, true, nil
+	}
+	off := false
+	if config, err = editTemplate(config, InboundPatch{SNI443: &off}); err != nil {
+		return "", false, err
+	}
+	if site {
+		config, err = s.withSite(ctx, node, config, in, false)
+	}
+	return config, false, err
 }
 
 // behindRouter says whether a new inbound goes behind the node's SNI router on 443: as the
