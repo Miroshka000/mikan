@@ -33,6 +33,10 @@ func (h *handlers) posture(ctx context.Context, probe bool) (posture, error) {
 			return p, err
 		}
 		pn := postureNode{node: n, inbounds: ins, byKey: h.routesByKey(n)}
+		// A remote node's own site: with probe, only one the node says listens.
+		if name := domain.OwnName(n); name != "" && (!probe || h.ownSiteUp(n.ID)) {
+			pn.own, pn.selfSteal = []string{name}, int(n.SelfStealPort)
+		}
 		m, err := domain.NodePorts(ctx, h.d.Store.Q, n)
 		if err != nil {
 			return p, err
@@ -73,4 +77,14 @@ func (h *handlers) posture(ctx context.Context, probe bool) (posture, error) {
 		p.own = append(p.own, name)
 	}
 	return p, nil
+}
+
+// ownSiteUp says whether remote node id said at its last check that its own site listens on
+// loopback (nodeapi.Health.SelfSteal).
+func (h *handlers) ownSiteUp(id int64) bool {
+	if h.d.Nodes == nil {
+		return false
+	}
+	hv, ok := h.d.Nodes.Health(id)
+	return ok && hv.OK && hv.Health.SelfSteal != nil && hv.Health.SelfSteal.OK
 }

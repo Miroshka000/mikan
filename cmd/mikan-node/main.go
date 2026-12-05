@@ -139,6 +139,7 @@ func run() error {
 			shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			_ = srv.Shutdown(shutdownCtx)
+			eng.Close()
 			return eng.PersistCounters()
 		}
 	}

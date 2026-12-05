@@ -1,9 +1,7 @@
 package api
 
 import (
-	"net"
 	"slices"
-	"strconv"
 	"strings"
 
 	"mikan/internal/panel/domain"
@@ -23,8 +21,9 @@ import (
 // node whose router tells them apart by key (router_by_key, which the preset turns on), with
 // one of the panel's names it shares, the node's API closed to anyone but the panel and a
 // front page everywhere. The names are the
-// panel's own (its domain, the subscriptions' domain): the server then shows its own
-// certificate and nobody else's. A stranger's site next to the server is taken only when the
+// node's own: the panel's domain and the subscriptions' domain on the panel's node, a remote
+// node's domain on its own site (domain.OwnName). The server then shows its own certificate
+// and nobody else's. A stranger's site next to the server is taken only when the
 // admin asks for it in the plan (neighbors). The clients split their TLS hello (fragment):
 // a REALITY protocol on the panel's own name shows that name to whoever reads the hello. What
 // a preset cannot do for the admin (no name left, a port another program holds) is a line of
@@ -59,6 +58,11 @@ type postureNode struct {
 	// byKey: the node's router can tell REALITY protocols that share a name apart by key,
 	// so they may share the panel's names (domain.SNIClashes).
 	byKey bool
+	// own is the name a remote node shows its own site under and selfSteal the site's port on
+	// loopback (domain.OwnName): the node's names, as posture.own and panelPort are the panel's
+	// node's. None: nil and 0.
+	own       []string
+	selfSteal int
 }
 
 // posture is the installation as a preset reads it.
@@ -142,9 +146,14 @@ func (p posture) secure() []PostureChange {
 		} else if holder != "" {
 			add(PostureChange{Inbound: holder, Code: "port_443_busy", Manual: true})
 		} else if len(routable) > 0 {
-			var own []string
-			if local && p.panelPort > 0 {
-				own = p.own
+			// The node's own names and the port of the site they stand for: the panel's on the
+			// panel's node, a remote node's own site on another.
+			own, selfSteal := pn.own, pn.selfSteal
+			if local {
+				own, selfSteal = nil, 0
+				if p.panelPort > 0 {
+					own, selfSteal = p.own, p.panelPort
+				}
 			}
 			// The names that stay: an inbound keeps its site while no other has it and it
 			// is a site worth showing. One that keeps a stranger's site is noted apart:
@@ -240,7 +249,7 @@ func (p posture) secure() []PostureChange {
 				names := lowerNames(proto.SNINames(e.t, n.Domain))
 				if name, ok := picks[i]; ok {
 					s := c
-					s.Code, s.Params = "site", map[string]string{"from": strings.Join(names, ", "), "dest": net.JoinHostPort("127.0.0.1", strconv.Itoa(p.panelPort)), "sni": name}
+					s.Code, s.Params = "site", map[string]string{"from": strings.Join(names, ", "), "dest": domain.SelfStealDest(selfSteal), "sni": name}
 					add(s)
 				} else if state[i] == stranger && len(own) > 0 {
 					// It keeps somebody else's site only because the panel's own names ran

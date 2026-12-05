@@ -997,45 +997,59 @@ func validateInboundCert(certPEM, keyPEM string, now time.Time) (string, string,
 	return certPEM, keyPEM, nil
 }
 
-// ownSite says whether dest, a REALITY site as the admin gave it, is one of the panel's own
-// names on the panel's own node (the panel's domain, the subscriptions' domain, on any
-// port), and gives what it stands for: the panel's HTTPS on loopback, asked for by that
-// name. "My own domain" typed as a site means the site this server shows, and that is the
-// panel. Taken as written, the name leads to the server's own address: on 443 that is the
-// node itself, whose certificate is for another name ("the certificate does not suit the
-// name"), and behind the shared 443 it is the very inbound that asks, without end.
+// ownSite says whether dest, a REALITY site as the admin gave it, is one of the node's own
+// names (on the panel's own node the panel's domain and the subscriptions' domain, on a
+// remote one its domain, on any port), and gives what it stands for: the node's own site on
+// loopback (SelfStealDest), asked for by that name. "My own domain" typed as a site means
+// the site this server shows. Taken as written, the name leads to the server's own address:
+// on 443 that is the node itself, whose certificate is for another name ("the certificate
+// does not suit the name"), and behind the shared 443 it is the very inbound that asks,
+// without end.
 func (s *Inbounds) ownSite(ctx context.Context, node db.Node, dest string) (target, name string, own bool, err error) {
 	host, _, splitErr := net.SplitHostPort(strings.TrimSpace(dest))
-	if splitErr != nil || host == "" || node.Address != "" {
+	if splitErr != nil || host == "" {
 		return "", "", false, nil
 	}
 	host = strings.ToLower(strings.TrimSuffix(host, "."))
-	set := settings.New(s.st.Q)
-	for _, key := range []string{settings.KeyDomain, settings.KeySubDomain} {
-		n, err := set.String(ctx, key)
-		if err != nil {
-			return "", "", false, err
-		}
-		own = own || n != "" && strings.EqualFold(strings.TrimSuffix(n, "."), host)
-	}
-	if !own {
-		return "", "", false, nil
+	names, err := s.ownNames(ctx, node)
+	if err != nil || !slices.Contains(names, host) {
+		return "", "", false, err
 	}
 	port, err := s.selfStealPort(ctx, node)
 	if err != nil || port == 0 {
 		return "", "", false, err
 	}
-	return net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), host, true, nil
+	return SelfStealDest(port), host, true, nil
 }
 
-// selfStealPort is the panel's port for the panel's own node, the only one that may use
-// the panel's HTTPS as its REALITY target; 0 for the others.
-func (s *Inbounds) selfStealPort(ctx context.Context, node db.Node) (int, error) {
+// ownNames are the names node shows its own site under, lowercase: the panel's domain and
+// the subscriptions' domain on the panel's own node, the node's domain on a remote one that
+// serves its own site (OwnName).
+func (s *Inbounds) ownNames(ctx context.Context, node db.Node) ([]string, error) {
 	if node.Address != "" {
-		return 0, nil
+		if name := OwnName(node); name != "" {
+			return []string{name}, nil
+		}
+		return nil, nil
 	}
-	p, _, err := settings.Get[int](ctx, settings.New(s.st.Q), settings.KeyPanelPort)
-	return p, err
+	set := settings.New(s.st.Q)
+	var out []string
+	for _, key := range []string{settings.KeyDomain, settings.KeySubDomain} {
+		n, err := set.String(ctx, key)
+		if err != nil {
+			return nil, err
+		}
+		if n = strings.ToLower(strings.TrimSuffix(n, ".")); n != "" {
+			out = append(out, n)
+		}
+	}
+	return out, nil
+}
+
+// selfStealPort is the loopback port node's REALITY inbounds may show as their site
+// (SelfStealPort); 0 when there is none.
+func (s *Inbounds) selfStealPort(ctx context.Context, node db.Node) (int, error) {
+	return SelfStealPort(ctx, s.st.Q, node)
 }
 
 // Find is a node's inbound by name, the way the CLI names inbounds.

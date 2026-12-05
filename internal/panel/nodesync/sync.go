@@ -231,11 +231,10 @@ func (s *Syncer) desiredPin(ctx context.Context) (st nodeapi.DesiredState, pin s
 	if st.Warp, err = s.warp(ctx, n, inbounds, st.Relay != nil); err != nil {
 		return st, "", err
 	}
-	if s.local {
-		// The panel runs next to its own node, so its HTTPS port is the self-steal REALITY target.
-		if st.SelfStealPort, _, err = settings.Get[int](ctx, s.m.set, settings.KeyPanelPort); err != nil {
-			return st, "", err
-		}
+	// The REALITY target on the node's own domain: the panel's HTTPS next to its own node, a
+	// remote node's own site on loopback (selfsteal.go).
+	if st.SelfStealPort, st.SelfStealServe, err = s.selfSteal(ctx, n); err != nil {
+		return st, "", err
 	}
 	var bad []string
 	for _, in := range inbounds {

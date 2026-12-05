@@ -89,6 +89,11 @@ type NodeInfo struct {
 	RouterError string `json:"router_error,omitempty" doc:"Почему нода не смогла занять порт 443"`
 	// SNIByKey: REALITY inbounds behind the router may share a name, told apart by key.
 	SNIByKey bool `json:"sni_by_key" doc:"Протоколы REALITY за общим 443 могут маскироваться под одно имя: нода узнаёт клиента каждого по его ключу"`
+	// SelfSteal: the node's REALITY protocols may show its own domain as their site, on a site
+	// of the node's own (the panel itself on the panel's node); SelfStealError says why the
+	// node could not take the port of that site on loopback.
+	SelfSteal      bool   `json:"self_steal" doc:"Протоколы REALITY ноды могут маскироваться под её собственный домен: нода сама отдаёт сайт с сертификатом домена (у ноды панели это панель). У удалённой ноды появляется, когда у неё есть домен с публичным сертификатом и версия 0.5.2.1-rc.16 или новее"`
+	SelfStealError string `json:"self_steal_error,omitempty" doc:"Почему нода не смогла запустить свой сайт на loopback: порт занят другой программой"`
 	// FrontPage is the built-in page strangers get on the node's own domain through the
 	// shared 443.
 	FrontPage string `json:"front_page" enum:",maintenance,cats,custom" doc:"Заглушка для посторонних: её отдают протоколы VLESS и Trojan с XHTTP, WebSocket или gRPC на чужие запросы вместо пустого 404, а с общим портом 443 и домен ноды; пусто — нет, maintenance — технические работы, cats — котики-кликер"`
@@ -259,6 +264,7 @@ func (h *handlers) viewNode(ctx context.Context, n db.Node, inbounds []db.Inboun
 		v.Host = ep.Host
 		v.Domain, _ = h.d.Settings.String(ctx, settings.KeyDomain)
 	}
+	v.SelfSteal = v.Local && v.Domain != "" || domain.OwnName(n) != ""
 	v.Certificate = h.nodeCertView(n.ID, v.Host)
 	v.TLS = h.nodeTLSView(ctx, n)
 	if h.d.Nodes == nil {
@@ -309,6 +315,9 @@ func (h *handlers) viewNode(ctx context.Context, n db.Node, inbounds []db.Inboun
 	}
 	if r := hv.Health.Router; v.SNIRouter && r != nil && !r.OK {
 		v.RouterError = r.Error
+	}
+	if s := hv.Health.SelfSteal; s != nil && !s.OK {
+		v.SelfStealError = s.Error
 	}
 	h.nodeUpdateView(ctx, &v, nodeupdate.Reported(hv.Health.Update))
 	return v
