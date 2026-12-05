@@ -3,7 +3,7 @@
 // what leaves there. Nothing picked: how to pick.
 import clsx from "clsx";
 import { Network, Pencil, Plus, ShieldCheck, Waypoints } from "lucide-react";
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { Schemas } from "../../../api/client";
 import { Button, Pill } from "../../../components/ui";
 import { t } from "../../../i18n";
@@ -172,10 +172,16 @@ export function Inspector({ selection, ctx }: { selection: Selection; ctx: Inspe
   // A pick made in here replaces the panel the focus was in: the focus goes on to the new
   // panel's title, not back to the start of the page.
   const refocus = useRef(false);
+  // A pick made on the canvas keeps the focus there: say what the panel now shows instead.
+  const [opened, setOpened] = useState("");
   useEffect(() => {
-    if (!refocus.current) return;
-    refocus.current = false;
-    document.getElementById(headingId)?.focus();
+    const heading = document.getElementById(headingId);
+    if (refocus.current) {
+      refocus.current = false;
+      heading?.focus();
+      return;
+    }
+    setOpened(selection && heading?.textContent ? t("topology.inspector.opened", { title: heading.textContent }) : "");
   }, [selection, headingId]);
   const inner: InspectorCtx = {
     ...ctx,
@@ -187,6 +193,9 @@ export function Inspector({ selection, ctx }: { selection: Selection; ctx: Inspe
   return (
     <aside className="card glass topo-inspector" aria-labelledby={headingId}>
       <InspectorBody selection={selection} ctx={inner} headingId={headingId} />
+      <p className="sr-only" role="status">
+        {opened}
+      </p>
     </aside>
   );
 }

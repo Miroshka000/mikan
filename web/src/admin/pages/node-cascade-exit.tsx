@@ -1,16 +1,17 @@
 // The way out of a protocol or of a node's relay as «Выход и каскад» and the protocol forms
 // pick it, warn about it and report it alike, and the refetch after it changed.
-import type { QueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { TriangleAlert } from "lucide-react";
-import { ApiError, errorText, type Schemas } from "../../api/client";
+import { api, ApiError, errorText, unwrap, type Inbound, type Schemas } from "../../api/client";
 import { qk } from "../../api/hooks";
 import { Select } from "../../components/select";
+import { useToast } from "../../components/toast";
 import { Pill, Segmented, Skeleton } from "../../components/ui";
 import { t, tMaybe } from "../../i18n";
 import { ago } from "../../lib/format";
 import { nodeLabel } from "../../lib/node-label";
-import { exitProblem, exitTone, type ExitRoute, type Outbound, type WarpState } from "./inbound/exit-state";
+import { exitChangeNodes, exitProblem, exitTone, inboundRoute, routeFields, type ExitRoute, type Outbound, type WarpState } from "./inbound/exit-state";
 import { exitLabel, exitProblemText } from "./inbound/exit-text";
 
 type Node = Schemas["NodeInfo"];
@@ -25,6 +26,27 @@ export function refreshExits(qc: QueryClient, nodeIds: readonly number[]): Promi
   void qc.invalidateQueries({ queryKey: qk.nodes });
   for (const id of nodeIds) void qc.invalidateQueries({ queryKey: qk.cascade(id) });
   return qc.invalidateQueries({ queryKey: qk.inbounds });
+}
+
+/** A change of the way out of `inbounds`: the route they all get. */
+export type InboundsExit = { route: ExitRoute; inbounds: readonly Inbound[] };
+
+/**
+ * POST /inbounds/exit for the protocols of an `InboundsExit` (a caller may carry more in it, such
+ * as which control sent it), with the toast and the refetch of what moves. The refetch is
+ * returned, so a control showing the pick waits for the protocols to be back with it; the
+ * callers add their own side effects through the options of `mutate`.
+ */
+export function useSetExits<V extends InboundsExit = InboundsExit>(nodes: readonly Node[] | undefined) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  return useMutation({
+    mutationFn: ({ route, inbounds }: V) => unwrap(api.POST("/api/v1/inbounds/exit", { body: { ids: inbounds.map((i) => i.id), ...routeFields(route) } })),
+    onSuccess: (rows, { route, inbounds }) => {
+      toast.ok(exitDoneText(rows.length, route, nodes));
+      return refreshExits(qc, exitChangeNodes(inbounds.map((i) => ({ node_id: i.node_id, before: inboundRoute(i), after: route }))));
+    },
+  });
 }
 
 const EXIT_HINTS = { direct: "inbounds.outboundDirectHint", warp: "inbounds.outboundWarpHint", node: "inbounds.outboundNodeHint" } as const;

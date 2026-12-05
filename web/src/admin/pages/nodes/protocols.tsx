@@ -2,7 +2,7 @@
 // leaves, its switch and its actions; a long list folds. The page owns the drawers and the
 // ticks, so the bulk exit (ExitBar) takes protocols of several nodes at once.
 import * as Menu from "@radix-ui/react-dropdown-menu";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { ArrowRight, Copy, MoreHorizontal, Pencil, Plus, Trash2, TriangleAlert } from "lucide-react";
 import { useId, useMemo, useState } from "react";
@@ -14,9 +14,10 @@ import { Button, Pill, Skeleton } from "../../../components/ui";
 import { t, tMaybe } from "../../../i18n";
 import { maskedAs, num } from "../../../lib/format";
 import { nodeLabel } from "../../../lib/node-label";
-import { exitProblem, exitStops, inboundRoute, type ExitProblem } from "../inbound/exit-state";
+import { exitChangeNodes, exitProblem, exitTone, inboundRoute, type ExitProblem } from "../inbound/exit-state";
 import { exitLabel, exitProblemText } from "../inbound/exit-text";
 import { hostPort } from "../inbound/shared";
+import { refreshExits } from "../node-cascade-exit";
 import { useWarp } from "../node-warp";
 import { ProtocolNotes } from "./protocol-info";
 import { foldRows, needsLook } from "./protocols-model";
@@ -138,7 +139,7 @@ function ProtocolList({
     <>
       <ul id={listId} className="row-list @container" aria-labelledby={labelledBy}>
         {fold.shown.map((i) => (
-          <ProtocolRow key={i.id} i={i} node={node} nodes={nodes} problem={problems.get(i.id) ?? null} picked={selected.has(i.id)} onPick={onPick} busy={toggle.isPending} onSwitch={(enabled) => toggle.mutate({ id: i.id, enabled })} actions={actions} />
+          <ProtocolRow key={i.id} i={i} node={node} nodes={nodes} problem={problems.get(i.id) ?? null} picked={selected.has(i.id)} onPick={onPick} busy={toggle.isPending} onSwitch={(enabled) => toggle.mutate({ inbound: i, enabled })} actions={actions} />
         ))}
       </ul>
       {fold.hidden > 0 ? (
@@ -151,18 +152,28 @@ function ProtocolList({
   );
 }
 
+/**
+ * What a protocol that goes or stops moves: the nodes and the protocols, and when it left through
+ * another node, the cascades of both ends (the exit node's relay sources count the enabled ones).
+ */
+export function refreshAfterProtocol(qc: QueryClient, i: Inbound) {
+  if (i.outbound === "node") {
+    void refreshExits(qc, exitChangeNodes([{ node_id: i.node_id, before: inboundRoute(i), after: { outbound: "direct" } }]));
+    return;
+  }
+  void qc.invalidateQueries({ queryKey: qk.nodes });
+  void qc.invalidateQueries({ queryKey: qk.inbounds });
+}
+
 /** A protocol on or off: the whole list of the node waits for the answer, as one switch at a time. */
 function useEnabledSwitch() {
   const qc = useQueryClient();
   const toast = useToast();
   return useMutation({
-    mutationFn: ({ id, enabled }: { id: number; enabled: boolean }) => unwrap(api.PATCH("/api/v1/inbounds/{id}", { params: { path: { id } }, body: { enabled } })),
+    mutationFn: ({ inbound, enabled }: { inbound: Inbound; enabled: boolean }) => unwrap(api.PATCH("/api/v1/inbounds/{id}", { params: { path: { id: inbound.id } }, body: { enabled } })),
     onSuccess: (_, v) => toast.ok(v.enabled ? t("inbounds.enabled") : t("inbounds.disabled")),
     // The node's count of working listeners moves with it.
-    onSettled: () => {
-      void qc.invalidateQueries({ queryKey: qk.inbounds });
-      void qc.invalidateQueries({ queryKey: qk.nodes });
-    },
+    onSettled: (_, __, v) => refreshAfterProtocol(qc, v.inbound),
     onError: (e) => toast.error(errorText(e)),
   });
 }
@@ -196,13 +207,14 @@ function ProtocolRow({
       </label>
       {/* Two lines in a narrow card; one on a wide one. */}
       <div className="min-w-0 @xl:flex @xl:items-center @xl:gap-3">
-        <div className="flex min-w-0 items-center gap-2 @xl:max-w-[45%] @xl:shrink-0">
+        {/* The state goes under the name when both do not fit: the name is what the row is found by. */}
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 @xl:max-w-[45%] @xl:shrink-0">
           <button type="button" className={clsx("row-link min-w-0 truncate text-left text-[13px] font-medium", !i.enabled && "text-[var(--ink-500)]")} onClick={() => actions.edit(i)} aria-label={t("servers.protocols.edit", { name: i.sub_name })}>
             {i.sub_name}
           </button>
           <ListenerState i={i} />
         </div>
-        <div className="mt-1 flex min-w-0 items-center gap-2 @xl:mt-0 @xl:flex-1">
+        <div className="mt-1 flex min-w-0 flex-wrap items-center gap-2 @xl:mt-0 @xl:flex-1">
           <ExitBadge i={i} nodes={nodes} problem={problem} onOpen={() => actions.exit(node, i)} />
           <span className="min-w-0 text-xs text-[var(--ink-500)] @sm:truncate" title={meta}>
             {meta}
@@ -244,12 +256,12 @@ function ExitBadge({ i, nodes, problem, onOpen }: { i: Inbound; nodes: readonly 
   const route = inboundRoute(i);
   const exit = exitLabel(route, nodes);
   const warning = problem ? exitProblemText(problem, route, nodes) : "";
-  const tone = problem ? (exitStops(problem) ? "bad" : "warn") : route.outbound === "direct" ? "quiet" : "plain";
+  const tone = exitTone(problem) ?? (route.outbound === "direct" ? "quiet" : "plain");
   const drawer = t("cascade.title");
   return (
     <button
       type="button"
-      className={clsx("inline-flex h-6 max-w-40 shrink-0 items-center gap-1 rounded-full px-2 text-xs font-medium transition-shadow hover:shadow-[inset_0_0_0_1px_currentColor]", EXIT_TONES[tone])}
+      className={clsx("inline-flex h-6 max-w-40 min-w-0 items-center gap-1 rounded-full px-2 text-xs font-medium transition-shadow hover:shadow-[inset_0_0_0_1px_currentColor]", EXIT_TONES[tone])}
       title={warning || exit}
       aria-label={problem ? t("servers.exit.problem", { exit, problem: warning, drawer }) : t("servers.exit.button", { exit, drawer })}
       onClick={onOpen}

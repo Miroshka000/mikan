@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { api, errorText, unwrap, type Inbound, type Preset, type ProtocolSchema, type Schemas } from "../../../api/client";
-import { useInboundSchema, useNodes, usePresets } from "../../../api/hooks";
+import { useInboundSchema, useNodes, usePresets, useSettings } from "../../../api/hooks";
 import { Drawer, DrawerFooter } from "../../../components/overlay";
 import { SwitchRow } from "../../../components/switch";
 import { useToast } from "../../../components/toast";
@@ -103,6 +103,8 @@ function useAdd(nodeRouter: boolean, onClose: () => void, form: AddFormSink) {
 export function AddDrawer({ node, existingInbounds, onClose }: { node: Node | null; existingInbounds: readonly Inbound[]; onClose: () => void }) {
   const presets = usePresets();
   const schemas = useInboundSchema();
+  // The panel's own ports, which a spare inner port on the panel's node must not take.
+  const settings = useSettings();
   const validate = useValidate();
   const { reset: resetValidate } = validate;
   const open = !!node;
@@ -131,7 +133,7 @@ export function AddDrawer({ node, existingInbounds, onClose }: { node: Node | nu
   // An own config says itself whether it goes behind the router: the form leaves it be.
   const sni443 = kind === "custom" ? undefined : sni443On(possible, nodeRouter, extra.sni443);
   const reality = kind === "preset" ? !!chosenPreset && presetReality(chosenPreset) : kind === "schema" && !!chosenSchema && schemaReality(chosenSchema.type, schemaFields);
-  const free = useMemo(() => freeInnerPort(existingInbounds, node ? nodeTakenPorts(node) : []), [existingInbounds, node]);
+  const free = useMemo(() => freeInnerPort(existingInbounds, node ? nodeTakenPorts(node, settings.data) : []), [existingInbounds, node, settings.data]);
 
   useEffect(() => {
     if (!open) return;

@@ -15,8 +15,8 @@ import { useToast } from "../../components/toast";
 import { Button, Field, Skeleton, Spinner } from "../../components/ui";
 import { t } from "../../i18n";
 import { exitOf, ipVersionBody, sharedRoute } from "./cascade-model";
-import { exitChangeNodes, inboundRoute, routeFields, sameRoute, type ExitRoute, type WarpState } from "./inbound/exit-state";
-import { exitDoneText, exitErrorText, ExitPicker, ExitWarning, ProbeLine, refreshExits } from "./node-cascade-exit";
+import { inboundRoute, sameRoute, type ExitRoute, type WarpState } from "./inbound/exit-state";
+import { exitErrorText, ExitPicker, ExitWarning, ProbeLine, refreshExits, useSetExits, type InboundsExit } from "./node-cascade-exit";
 import { CASCADE_IP_VERSIONS, cascadeIPVersion, type CascadeIPVersion } from "./nodes/ipv6-fields";
 import { useWarp } from "./node-warp";
 
@@ -24,22 +24,9 @@ type Cascade = Schemas["CascadeView"];
 type Node = Schemas["NodeInfo"];
 
 /** A pick of the way out: for every protocol of the node, or for one of them. */
-type ExitPick = { origin: "all" | number; route: ExitRoute; inbounds: readonly Inbound[] };
+type ExitPick = InboundsExit & { origin: "all" | number };
 
-function useExitPick(nodes: readonly Node[] | undefined) {
-  const qc = useQueryClient();
-  const toast = useToast();
-  return useMutation({
-    mutationFn: ({ route, inbounds }: ExitPick) => unwrap(api.POST("/api/v1/inbounds/exit", { body: { ids: inbounds.map((i) => i.id), ...routeFields(route) } })),
-    onSuccess: (rows, { route, inbounds }) => {
-      toast.ok(exitDoneText(rows.length, route, nodes));
-      // Returned: the control shows the pick until the protocols are back with it.
-      return refreshExits(qc, exitChangeNodes(inbounds.map((i) => ({ node_id: i.node_id, before: inboundRoute(i), after: route }))));
-    },
-  });
-}
-
-type ExitPickMutation = ReturnType<typeof useExitPick>;
+type ExitPickMutation = ReturnType<typeof useSetExits<ExitPick>>;
 
 /** The route a control is sending now, while it is. */
 const sending = (pick: ExitPickMutation, origin: ExitPick["origin"]): ExitRoute | null => (pick.isPending && pick.variables.origin === origin ? pick.variables.route : null);
@@ -50,7 +37,7 @@ const refusal = (pick: ExitPickMutation, origin: ExitPick["origin"]): string | u
 export function ProtocolExits({ nodeId, cascade, focusInbound }: { nodeId: number; cascade: UseQueryResult<Cascade>; focusInbound?: number }) {
   const inbounds = useInbounds();
   const nodes = useNodes();
-  const pick = useExitPick(nodes.data);
+  const pick = useSetExits<ExitPick>(nodes.data);
   const own = useMemo(() => (inbounds.data ?? []).filter((i) => i.node_id === nodeId), [inbounds.data, nodeId]);
   // Asking for WARP asks the node: only for its warning under a protocol that leaves through it.
   const warp = useWarp(nodeId, own.some((i) => i.outbound === "warp"));

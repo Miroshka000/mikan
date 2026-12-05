@@ -40,9 +40,11 @@ type NodeOpen = NodeAction & { node: Node };
 
 // The topology (@xyflow/react) is a chunk of its own, fetched when the view is first opened.
 const TopologyView = lazy(() => import("./topology"));
-/** About the height of the topology's canvas, so the page does not jump when its code arrives. */
-const TOPOLOGY_PENDING: CSSProperties = { height: "max(480px, calc(100dvh - 220px))", borderRadius: 20 };
+/** The topology's canvas (topology.css .topo-canvas) plus about 120px of its card: the page does not jump when the code arrives. */
+const TOPOLOGY_PENDING: CSSProperties = { height: "calc(clamp(480px, calc(100dvh - 320px), 960px) + 120px)", borderRadius: 20 };
 const NONE: readonly Inbound[] = [];
+/** The prefix of qk.cascade(id): all the cascades. */
+const CASCADES = ["cascade"] as const;
 
 /** A change that moves the nodes' list moves the protocols' too, and back. */
 function refreshNodes(qc: QueryClient) {
@@ -86,6 +88,10 @@ export function NodesPage() {
     address.setView(v);
   };
   const topology = address.view === "topology" && !ordering;
+  // Once opened the topology stays mounted, hidden: its unapplied draft lives in its state and
+  // switching to the list or to the order must not throw it away.
+  const [topologyOpened, setTopologyOpened] = useState(false);
+  if (topology && !topologyOpened) setTopologyOpened(true);
   return (
     <>
       <PageHeader
@@ -93,17 +99,20 @@ export function NodesPage() {
         sub={t("nodes.subtitle")}
         actions={<PageActions view={address.view} onView={switchView} locked={ordering} order={order} onOrder={startOrder} update={update} onProfiles={() => setProfilesOpen(true)} onAdd={() => setAdding(true)} />}
       />
-      {topology ? (
-        <Suspense fallback={<Skeleton style={TOPOLOGY_PENDING} />}>
-          <TopologyView
-            onEditNode={(node, tab) => setOpen({ kind: "edit", node, tab })}
-            onCascade={(node, focus) => setOpen({ kind: "cascade", node, focus })}
-            onEditInbound={protocolActions.edit}
-            onAddInbound={protocolActions.add}
-            onAddNode={() => setAdding(true)}
-          />
-        </Suspense>
-      ) : (
+      {topologyOpened ? (
+        <div hidden={!topology}>
+          <Suspense fallback={<Skeleton style={TOPOLOGY_PENDING} />}>
+            <TopologyView
+              onEditNode={(node, tab) => setOpen({ kind: "edit", node, tab })}
+              onCascade={(node, focus) => setOpen({ kind: "cascade", node, focus })}
+              onEditInbound={protocolActions.edit}
+              onAddInbound={protocolActions.add}
+              onAddNode={() => setAdding(true)}
+            />
+          </Suspense>
+        </div>
+      ) : null}
+      {topology ? null : (
         <ServerList nodes={nodes} inbounds={inbounds} list={list} ordering={ordering} onOrdered={() => setOrdering(false)} onServers={() => setServersOpen(true)} update={update} onOpen={setOpen} actions={protocolActions} />
       )}
       <NodeDrawers open={open} setOpen={setOpen} nodes={nodes.data} address={address} adding={adding} setAdding={setAdding} update={update} />
@@ -280,34 +289,58 @@ function ServerList({
         }
         wrap={(state) => <section className="card glass">{state}</section>}
       >
-        {(all) =>
-          all.length === 0 ? (
-            <section className="card glass">
-              <EmptyState title={t("nodes.emptyTitle")} text={t("nodes.emptyText")} />
-            </section>
-          ) : ordering && all.length > 1 ? (
-            <NodeOrderPanel nodes={all} onDone={onOrdered} onServers={onServers} />
-          ) : (
-            <>
-              <ProtocolsLoadState query={inbounds} />
-              {/* Cards as tall as their own content: a short one does not stretch to its neighbour. */}
-              <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-2">
-                {all.length > 1 && all.some((n) => n.local && !n.name) ? (
-                  <div className="banner warn lg:col-span-2" role="status">
-                    <Pencil size={18} className="shrink-0" aria-hidden />
-                    <span>{t("nodes.nameLocalHint")}</span>
-                  </div>
-                ) : null}
-                {list.shown.nodes.map((n, idx) => (
-                  <NodeCard key={n.id} n={n} idx={idx} updating={asked === n.id} busy={update.mutation.isPending} onUpdate={() => update.ask(n)} onOpen={(a) => onOpen({ ...a, node: n })}>
-                    <NodeProtocols node={n} nodes={all} rows={inbounds.data ? (list.shown.rows.get(n.id) ?? NONE) : undefined} total={list.byNode.get(n.id)?.length ?? 0} tag={list.filter} failed={inbounds.isError} selected={list.selected} onPick={list.pick} actions={actions} />
-                  </NodeCard>
-                ))}
-              </div>
-            </>
-          )
-        }
+        {(all) => {
+          if (all.length === 0) {
+            return (
+              <section className="card glass">
+                <EmptyState title={t("nodes.emptyTitle")} text={t("nodes.emptyText")} />
+              </section>
+            );
+          }
+          if (ordering && all.length > 1) return <NodeOrderPanel nodes={all} onDone={onOrdered} onServers={onServers} />;
+          return <NodeCards all={all} inbounds={inbounds} list={list} asked={asked} update={update} onOpen={onOpen} actions={actions} />;
+        }}
       </QueryBoundary>
+    </>
+  );
+}
+
+/** The cards of the nodes the filter shows, each with its protocols. */
+function NodeCards({
+  all,
+  inbounds,
+  list,
+  asked,
+  update,
+  onOpen,
+  actions,
+}: {
+  all: Node[];
+  inbounds: UseQueryResult<Inbound[]>;
+  list: ListState;
+  /** The node being updated now, or "all". */
+  asked: number | "all" | undefined;
+  update: NodeUpdate;
+  onOpen: (o: NodeOpen) => void;
+  actions: ProtocolActions;
+}) {
+  return (
+    <>
+      <ProtocolsLoadState query={inbounds} />
+      {/* Cards as tall as their own content: a short one does not stretch to its neighbour. */}
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-2">
+        {all.length > 1 && all.some((n) => n.local && !n.name) ? (
+          <div className="banner warn lg:col-span-2" role="status">
+            <Pencil size={18} className="shrink-0" aria-hidden />
+            <span>{t("nodes.nameLocalHint")}</span>
+          </div>
+        ) : null}
+        {list.shown.nodes.map((n, idx) => (
+          <NodeCard key={n.id} n={n} idx={idx} updating={asked === n.id} busy={update.mutation.isPending} onUpdate={() => update.ask(n)} onOpen={(a) => onOpen({ ...a, node: n })}>
+            <NodeProtocols node={n} nodes={all} rows={inbounds.data ? (list.shown.rows.get(n.id) ?? NONE) : undefined} total={list.byNode.get(n.id)?.length ?? 0} tag={list.filter} failed={inbounds.isError} selected={list.selected} onPick={list.pick} actions={actions} />
+          </NodeCard>
+        ))}
+      </div>
     </>
   );
 }
@@ -419,7 +452,11 @@ function NodeQuestions({ open, close, onRekeyed, update }: { open: NodeOpen | nu
       toast.ok(t("nodes.deleted"));
       close();
     },
-    onSettled: () => refreshNodes(qc),
+    onSettled: () => {
+      refreshNodes(qc);
+      // The server moved the routes through the removed node: every cached cascade may name it.
+      void qc.invalidateQueries({ queryKey: CASCADES });
+    },
     // A node still in use names what goes through it: all of it, not just the first.
     onError: (e) =>
       toast.error(e instanceof ApiError && e.status === 409 && e.detail === "node_in_use" ? `${t("errors.api.node_in_use")} ${e.messages.join("; ")}` : errorText(e)),

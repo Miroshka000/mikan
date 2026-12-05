@@ -54,8 +54,14 @@ describe("freeInnerPort", () => {
     expect(freeInnerPort(ports("2053,2083 2087"), [])).toBe(2096);
   });
   it("skips the ports the admin opened and the node's API", () => {
-    expect(freeInnerPort([], nodeTakenPorts({ own_ports: [2053, 2083], address: "" }))).toBe(2087);
-    expect(freeInnerPort(ports("2053"), nodeTakenPorts({ own_ports: [], address: "203.0.113.5:2083" }))).toBe(2087);
+    expect(freeInnerPort([], nodeTakenPorts({ own_ports: [2053, 2083], address: "", local: false }))).toBe(2087);
+    expect(freeInnerPort(ports("2053"), nodeTakenPorts({ own_ports: [], address: "203.0.113.5:2083", local: false }))).toBe(2087);
+  });
+  it("skips the panel's and the subscriptions' ports on the panel's own node only", () => {
+    const panel = { panel_port: 2053, sub_port: 2083 };
+    expect(freeInnerPort([], nodeTakenPorts({ own_ports: [], address: "", local: true }, panel))).toBe(2087);
+    expect(freeInnerPort([], nodeTakenPorts({ own_ports: [], address: "", local: true }, { panel_port: 2053, sub_port: 0 }))).toBe(2083);
+    expect(freeInnerPort([], nodeTakenPorts({ own_ports: [], address: "203.0.113.5:9000", local: false }, panel))).toBe(2053);
   });
   it("finds none when every spare port is taken", () => {
     expect(freeInnerPort(ports("2000-13000"), [])).toBeUndefined();

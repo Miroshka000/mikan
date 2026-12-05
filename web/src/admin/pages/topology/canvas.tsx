@@ -9,6 +9,7 @@ import {
   MiniMap,
   NodeChangeset,
   ReactFlow,
+  useNodesInitialized,
   useReactFlow,
   type AriaLabelConfig,
   type Connection,
@@ -34,7 +35,8 @@ export type Selection = { kind: "source"; key: SourceKey } | { kind: "node"; id:
 const SNAP: [number, number] = [GRID, GRID];
 /** Delete, and the key that deletes backwards on a Mac keyboard. */
 const DELETE_KEYS = ["Delete", "Backspace"];
-const FIT = { padding: 0.12, maxZoom: 1 };
+/** In xyflow 13 a bare number of padding is pixels (it was a share of the view before). */
+const FIT = { padding: 32, maxZoom: 1 };
 const MIN_ZOOM = 0.2;
 const MAX_ZOOM = 1.6;
 /** The mini map from a tablet's width up: on a phone it would cover the cards. */
@@ -87,7 +89,7 @@ function useCardNodes(cards: readonly Card[], graph: Graph, placed: Placed, epoc
       });
     });
   }
-  return [nodes, setNodes] as const;
+  return [nodes, setNodes, auto] as const;
 }
 
 const picked = (s: Selection) => (s?.kind === "node" ? s.id : s?.key);
@@ -201,10 +203,10 @@ function useFlowView({ graph, draft, verdicts, selection, busy, placed, epoch }:
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const links = useMemo(() => linksOf(graph, draft, verdicts, { motion, busy }), [graph, draft, verdicts, motion, busy, locale]);
   const aria = useMemo(ariaConfig, [locale]);
-  const [nodes, setNodes] = useCardNodes(cards, graph, placed, epoch);
+  const [nodes, setNodes, layout] = useCardNodes(cards, graph, placed, epoch);
   const shown = useMemo(() => nodes.map((n) => withSelected(n, selection?.kind === "node" && selection.id === n.id)), [nodes, selection]);
   const edges = useMemo(() => links.map((e) => withSelected(e, selection?.kind === "source" && selection.key === e.id)), [links, selection]);
-  return { cards, aria, shown, edges, setNodes };
+  return { cards, aria, shown, edges, setNodes, layout };
 }
 
 /** What the canvas hears: picks become the selection, moves become places, Delete sends a link straight out. */
@@ -231,8 +233,12 @@ function useFlowEvents({ setSelection, onPlace, onRoute, busy }: CanvasProps, se
     async ({ edges: gone }: { nodes: TopoNode[]; edges: LinkEdge[] }) => {
       // The canvas's key only: Delete pressed in the inspector or elsewhere on the page leaves
       // the draft alone. Nothing is deleted either way: the link's source goes straight out.
+      // xyflow hears the key on the whole document, and the page keeps this view mounted but
+      // hidden while the list is shown: a canvas that is not on screen hears nothing.
+      const canvas = wrap.current;
+      const shown = !!canvas && canvas.getClientRects().length > 0;
       const focus = document.activeElement;
-      const here = !focus || focus === document.body || !!wrap.current?.contains(focus);
+      const here = shown && (!focus || focus === document.body || canvas.contains(focus));
       if (here && !busy) for (const e of gone) onRoute(e.id as SourceKey, { outbound: "direct" });
       return false;
     },
@@ -241,18 +247,40 @@ function useFlowEvents({ setSelection, onPlace, onRoute, busy }: CanvasProps, se
   return { onNodesChange, onEdgesChange, onBeforeDelete };
 }
 
+/**
+ * The picture is fitted while its shape still settles: the cascades arrive after the nodes and
+ * add cards and links, and xyflow's own fitView fits only the first ones. It waits for every
+ * card's size (xyflow measures new cards after they render). Once the admin moved the view it
+ * stays where they put it, until «Сбросить раскладку»; a hidden canvas (the list is shown) has
+ * no size to fit. Returns the handler that tells the admin's moves from the fits.
+ */
+function useAutoFit(wrap: RefObject<HTMLDivElement | null>, layout: ReadonlyMap<string, XY>, epoch: number) {
+  const { fitView } = useReactFlow();
+  const measured = useNodesInitialized();
+  const moved = useRef(false);
+  useEffect(() => {
+    const canvas = wrap.current;
+    if (!measured || moved.current || !canvas || canvas.getClientRects().length === 0) return;
+    void fitView(FIT);
+  }, [wrap, measured, layout, fitView]);
+  useEffect(() => {
+    if (epoch === 0) return;
+    moved.current = false;
+    void fitView(FIT);
+  }, [epoch, fitView]);
+  return useCallback((e: MouseEvent | TouchEvent | null) => {
+    if (e) moved.current = true;
+  }, []);
+}
+
 export function Canvas(props: CanvasProps) {
   const { busy, epoch } = props;
   const wide = useMediaQuery(WIDE);
   const wrap = useRef<HTMLDivElement>(null);
-  const { fitView } = useReactFlow();
   const view = useFlowView(props);
   const events = useFlowEvents(props, view.setNodes, wrap);
   const drawing = useLinkDrawing(props, view.cards);
-  useEffect(() => {
-    // After «Сбросить раскладку» the new picture is shown whole; the first one fits by the prop.
-    if (epoch > 0) void fitView(FIT);
-  }, [epoch, fitView]);
+  const onMoveStart = useAutoFit(wrap, view.layout, epoch);
 
   return (
     <div ref={wrap} className="topo-canvas" role="group" aria-label={t("topology.canvas")}>
@@ -262,6 +290,7 @@ export function Canvas(props: CanvasProps) {
           nodes={view.shown}
           edges={view.edges}
           {...events}
+          onMoveStart={onMoveStart}
           isValidConnection={drawing.isValidConnection}
           onConnect={drawing.onConnect}
           onConnectStart={drawing.onConnectStart}

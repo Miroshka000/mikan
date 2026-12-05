@@ -46,10 +46,15 @@ export function apiPort(address: string): number | undefined {
   return m ? Number(m[1]) : undefined;
 }
 
-/** Ports of the node's server besides its protocols' that an inner listener keeps off: those the admin opened for clients, and the node's API. */
-export function nodeTakenPorts(n: Pick<Schemas["NodeInfo"], "own_ports" | "address">): number[] {
+/**
+ * Ports of the node's server besides its protocols' that an inner listener keeps off: those the
+ * admin opened for clients, the node's API, and on the panel's own node the panel's port and the
+ * subscriptions' own one (0: none, they go through the panel's).
+ */
+export function nodeTakenPorts(n: Pick<Schemas["NodeInfo"], "own_ports" | "address" | "local">, panel?: Pick<Schemas["SettingsView"], "panel_port" | "sub_port">): number[] {
   const api = apiPort(n.address);
-  return api === undefined ? [...n.own_ports] : [...n.own_ports, api];
+  const own = n.local && panel ? [panel.panel_port, panel.sub_port].filter((p) => p > 0) : [];
+  return [...n.own_ports, ...(api === undefined ? [] : [api]), ...own];
 }
 
 /**

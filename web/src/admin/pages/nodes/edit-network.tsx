@@ -121,7 +121,7 @@ function FrontPageField({ form, edit, errors, start }: TabProps) {
           </Link>
         </div>
       ) : null}
-      <Link to="/settings" search={{ tab: "security" }} className="link-btn text-[13px]">
+      <Link to="/settings" search={{ tab: "security" }} hash="site" className="link-btn text-[13px]">
         {t("nodes.edit.frontPageAll")}
       </Link>
     </div>

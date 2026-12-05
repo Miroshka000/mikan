@@ -1,22 +1,19 @@
 import * as Menu from "@radix-ui/react-dropdown-menu";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Globe, X } from "lucide-react";
-import { api, unwrap, type Inbound, type Schemas } from "../../../api/client";
+import type { Inbound, Schemas } from "../../../api/client";
 import { qk } from "../../../api/hooks";
 import { useToast } from "../../../components/toast";
 import { FloatingBar } from "../../../components/layout";
 import { Button } from "../../../components/ui";
 import { t } from "../../../i18n";
 import { nodeLabel } from "../../../lib/node-label";
-import { exitDoneText, exitErrorText, exitNodeMark, refreshExits } from "../node-cascade-exit";
+import { exitErrorText, exitNodeMark, useSetExits } from "../node-cascade-exit";
 import { useWarp } from "../node-warp";
-import { exitChangeNodes, exitProblem, inboundRoute, routeFields, type ExitRoute } from "./exit-state";
+import { exitProblem, type ExitRoute } from "./exit-state";
 import { exitLabel, exitProblemText } from "./exit-text";
 
 type Node = Schemas["NodeInfo"];
-
-/** A change of the way out of the ticked inbounds: the route, and the inbounds as they were. */
-type ExitChoice = { route: ExitRoute; inbounds: readonly Inbound[] };
 
 const WARP: ExitRoute = { outbound: "warp" };
 
@@ -25,20 +22,19 @@ export function ExitBar({ chosen, nodes, clear }: { chosen: Inbound[]; nodes: No
   const qc = useQueryClient();
   const toast = useToast();
   const n = chosen.length;
-  const set = useMutation({
-    mutationFn: ({ route, inbounds }: ExitChoice) => unwrap(api.POST("/api/v1/inbounds/exit", { body: { ids: inbounds.map((i) => i.id), ...routeFields(route) } })),
-    onSuccess: (rows, { route, inbounds }) => {
-      toast.ok(exitDoneText(rows.length, route, nodes));
-      void refreshExits(qc, exitChangeNodes(inbounds.map((i) => ({ node_id: i.node_id, before: inboundRoute(i), after: route }))));
-      clear();
-    },
-    onError: (e) => {
-      // The API names the inbound that stopped the change.
-      toast.error(exitErrorText(e));
-      void qc.invalidateQueries({ queryKey: qk.inbounds });
-    },
-  });
-  const run = (route: ExitRoute) => set.mutate({ route, inbounds: chosen });
+  const set = useSetExits(nodes);
+  const run = (route: ExitRoute) =>
+    set.mutate(
+      { route, inbounds: chosen },
+      {
+        onSuccess: clear,
+        onError: (e) => {
+          // The API names the inbound that stopped the change.
+          toast.error(exitErrorText(e));
+          void qc.invalidateQueries({ queryKey: qk.inbounds });
+        },
+      },
+    );
   // An inbound cannot leave through the node it is on.
   const from = [...new Set(chosen.map((i) => i.node_id))];
   const exits = nodes.filter((x) => !from.includes(x.id));

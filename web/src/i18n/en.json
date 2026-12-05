@@ -7123,7 +7123,8 @@
       "nothing": "Nothing leaves here now.",
       "egress": "Way out to the internet",
       "ipv6": "IPv6 works",
-      "cascadeFailed": "This node's cascade was not read: its transit and probes are not shown."
+      "cascadeFailed": "This node's cascade was not read: its transit and probes are not shown.",
+      "opened": "Opened: {title}"
     },
     "egress": {
       "dual": "IPv4 and IPv6",

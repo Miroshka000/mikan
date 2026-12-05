@@ -3,13 +3,13 @@
 // removing it.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, errorText, unwrap, type Inbound, type Schemas } from "../../../api/client";
-import { qk } from "../../../api/hooks";
 import { Confirm } from "../../../components/overlay";
 import { useToast } from "../../../components/toast";
 import { t } from "../../../i18n";
 import { AddDrawer } from "../inbound/add";
 import { CopyDrawer } from "../inbound/copy";
 import { EditDrawer } from "../inbound/edit";
+import { refreshAfterProtocol } from "./protocols";
 
 type Node = Schemas["NodeInfo"];
 
@@ -22,15 +22,12 @@ export function ProtocolDrawers({ open, onClose, byNode }: { open: ProtocolOpen 
   const qc = useQueryClient();
   const toast = useToast();
   const remove = useMutation({
-    mutationFn: (id: number) => unwrap(api.DELETE("/api/v1/inbounds/{id}", { params: { path: { id } } })),
+    mutationFn: (inbound: Inbound) => unwrap(api.DELETE("/api/v1/inbounds/{id}", { params: { path: { id: inbound.id } } })),
     onSuccess: () => {
       toast.ok(t("inbounds.deleted"));
       onClose();
     },
-    onSettled: () => {
-      void qc.invalidateQueries({ queryKey: qk.inbounds });
-      void qc.invalidateQueries({ queryKey: qk.nodes });
-    },
+    onSettled: (_, __, inbound) => refreshAfterProtocol(qc, inbound),
     onError: (e) => toast.error(errorText(e)),
   });
   const adding = open?.kind === "add" ? open.node : null;
@@ -50,7 +47,7 @@ export function ProtocolDrawers({ open, onClose, byNode }: { open: ProtocolOpen 
         confirm={t("common.delete")}
         danger
         loading={remove.isPending}
-        onConfirm={() => removing && remove.mutate(removing.id)}
+        onConfirm={() => removing && remove.mutate(removing)}
       />
     </>
   );
