@@ -361,6 +361,63 @@ pub fn confirm(question: &str) -> bool {
     std::io::stdin().lock().read_line(&mut answer).is_ok() && matches!(answer.trim(), "y" | "Y" | "yes")
 }
 
+/// A warning that fails nothing, on stderr; like crate::out, it goes on when nobody reads it.
+fn warn(msg: &str) {
+    let _ = writeln!(std::io::stderr(), "mikan: {msg}");
+}
+
+/// The command that prints the panel's link at any time.
+const URL_COMMAND: &str = "mikan url";
+
+/// How `mikan admin url` starts the line with the admin's login, on stderr.
+pub const LOGIN_LINE: &str = "Login: ";
+
+/// Whether `mikan restore` prints the panel's link. The link holds the panel's secret path,
+/// so it goes only to a person at a terminal who was asked: `mikan move` runs
+/// `mikan restore -y` over ssh, and what that prints may end up in a log.
+fn shows_link(stdout_tty: bool, yes: bool) -> bool {
+    stdout_tty && !yes
+}
+
+/// What `mikan restore` prints of the answer of `mikan admin url`: the link alone on its
+/// line, to be copied whole, and the login, which comes on stderr among whatever compose
+/// says there.
+fn link_lines(stdout: &str, stderr: &str) -> Vec<String> {
+    let mut lines = vec!["Panel link:".to_owned()];
+    lines.extend(stdout.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_owned));
+    lines.extend(stderr.lines().filter(|l| l.starts_with(LOGIN_LINE)).map(str::to_owned));
+    lines.push(format!("Run '{URL_COMMAND}' anytime to print the panel link again."));
+    lines
+}
+
+/// After `mikan restore` of a panel: its link as the restored data have it, as the one known
+/// before may open nothing now (GitHub issue #362). The restore is done either way, so a link
+/// that cannot be read is only a warning, and the warning never holds the link.
+pub fn link_after_restore(yes: bool) {
+    let install = match Install::load() {
+        Ok(i) => i,
+        Err(e) => {
+            warn(&format!("{e:#}"));
+            return;
+        }
+    };
+    if install.node {
+        return;
+    }
+    if !shows_link(std::io::stdout().is_terminal(), yes) {
+        crate::out(&format!("Run '{URL_COMMAND}' to print the panel link."));
+        return;
+    }
+    match docker::admin(&["url"], None).and_then(docker::check) {
+        Ok(o) => {
+            for l in link_lines(&String::from_utf8_lossy(&o.stdout), &String::from_utf8_lossy(&o.stderr)) {
+                crate::out(&l);
+            }
+        }
+        Err(e) => warn(&format!("the panel's link could not be read ({e:#}); run '{URL_COMMAND}' once the panel answers")),
+    }
+}
+
 /// The join key: from the command line, or from the environment (MIKAN_JOIN_KEY), or typed
 /// or piped in. The key holds the node's private key, so the last two keep it out of the
 /// process list and the shell's history.
@@ -435,4 +492,29 @@ pub fn uninstall() -> Result<bool> {
     }
     let _ = fs::remove_file(host::BIN);
     Ok(panel)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The link holds the panel's secret path: it is printed for a person at a terminal who
+    // was asked, never into a pipe or a log, and never with -y, which `mikan move` passes
+    // over ssh.
+    #[test]
+    fn a_restore_prints_the_link_to_a_person_only() {
+        assert!(shows_link(true, false));
+        assert!(!shows_link(true, true), "-y: a script, or mikan move");
+        assert!(!shows_link(false, false), "a pipe or a log");
+        assert!(!shows_link(false, true));
+    }
+
+    // The link alone on its line, the login under it; what compose says on stderr is not the
+    // panel's answer.
+    #[test]
+    fn the_restored_link_is_alone_on_its_line() {
+        let link = "https://vpn.example.com:21707/Kq7vN2xTg4mRz8pLw3YbC5dE/";
+        let lines = link_lines(&format!("{link}\n"), "WARN[0000] the attribute `version` is obsolete\nLogin: admin\n");
+        assert_eq!(lines, ["Panel link:", link, "Login: admin", "Run 'mikan url' anytime to print the panel link again."]);
+    }
 }
