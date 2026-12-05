@@ -24,8 +24,14 @@ export type UsersSearch = {
   hidden?: Exclude<(typeof USER_HIDDEN)[number], "hide">;
 };
 
-/** A node's card open by its id, or the form of a new one: the command palette's way in. */
-export type NodesSearch = { node?: number; add?: true };
+/** The servers page as a list of node cards or as the topology of their exits. */
+export const NODES_VIEWS = ["list", "topology"] as const;
+export type NodesView = (typeof NODES_VIEWS)[number];
+/**
+ * A node's card open by its id, or the form of a new one: the command palette's way in.
+ * view: the list is the default and stays out of the address.
+ */
+export type NodesSearch = { node?: number; add?: true; view?: NodesView };
 
 export const SETTINGS_TABS = ["general", "subscription", "page", "routing", "security", "support", "system", "import"] as const;
 /** The parts of the sections that have them: the subscription (its settings, its apps, how it answers requests, its templates), the subscription page's editor and the routing. */

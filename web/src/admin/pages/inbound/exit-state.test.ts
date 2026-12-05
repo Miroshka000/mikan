@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Schemas } from "../../../api/client";
 import { t } from "../../../i18n";
-import { exitLabel, exitProblem, exitProblemText, exitStops } from "./exit-state";
+import { exitChangeNodes, exitProblem, exitStops, exitTone, routeFields, sameRoute } from "./exit-state";
+import { exitLabel, exitProblemText } from "./exit-text";
 
 // node-label reaches the API client, which reads the page's address when it loads.
 vi.mock("../../../lib/node-label", () => ({ nodeLabel: (n: { name: string }) => n.name }));
@@ -45,5 +46,43 @@ describe("exitLabel", () => {
   });
   it("puts the exit node's name in the warning", () => {
     expect(exitProblemText("node_offline", { outbound: "node", exit_node_id: 3 }, nodes)).toContain("DE");
+  });
+});
+
+describe("exitTone", () => {
+  it("is an error where traffic stops and a warning for WARP", () => {
+    expect(exitTone("node_disabled")).toBe("bad");
+    expect(exitTone("warp_unset")).toBe("warn");
+    expect(exitTone(null)).toBeNull();
+  });
+});
+
+describe("sameRoute", () => {
+  it("tells exit nodes apart and ignores a stale exit of another way out", () => {
+    expect(sameRoute({ outbound: "node", exit_node_id: 2 }, { outbound: "node", exit_node_id: 2 })).toBe(true);
+    expect(sameRoute({ outbound: "node", exit_node_id: 2 }, { outbound: "node", exit_node_id: 3 })).toBe(false);
+    expect(sameRoute({ outbound: "warp", exit_node_id: 2 }, { outbound: "warp" })).toBe(true);
+    expect(sameRoute({ outbound: "direct" }, { outbound: "warp" })).toBe(false);
+  });
+});
+
+describe("routeFields", () => {
+  it("sends the exit node only with a way out through one", () => {
+    expect(routeFields({ outbound: "node", exit_node_id: 2 })).toEqual({ outbound: "node", exit_node_id: 2 });
+    expect(routeFields({ outbound: "warp", exit_node_id: 2 })).toEqual({ outbound: "warp" });
+  });
+});
+
+describe("exitChangeNodes", () => {
+  it("names the start and the old and new exit nodes once", () => {
+    const changes = [
+      { node_id: 1, before: { outbound: "node" as const, exit_node_id: 2 }, after: { outbound: "node" as const, exit_node_id: 3 } },
+      { node_id: 1, before: { outbound: "direct" as const }, after: { outbound: "node" as const, exit_node_id: 3 } },
+    ];
+    expect(exitChangeNodes(changes).sort()).toEqual([1, 2, 3]);
+  });
+  it("leaves out WARP, a direct way and a node not picked yet", () => {
+    expect(exitChangeNodes([{ node_id: 5, after: { outbound: "warp" } }])).toEqual([5]);
+    expect(exitChangeNodes([{ node_id: 5, before: { outbound: "direct" }, after: { outbound: "node", exit_node_id: 0 } }])).toEqual([5]);
   });
 });

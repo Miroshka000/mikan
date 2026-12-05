@@ -1,177 +1,274 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowUpCircle, ArrowUpDown, Layers, Pencil, Plus } from "lucide-react";
+// «Серверы»: the nodes with their protocols, as a list of node cards or as the topology of where
+// their traffic leaves. The page holds the drawers (a node's, a protocol's, the order of the
+// subscription) and the protocols ticked across the nodes for the bulk exit.
+import { useMutation, useQueryClient, type QueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
-import { api, ApiError, errorText, unwrap, type Schemas } from "../../api/client";
-import { qk, useNodes } from "../../api/hooks";
-import { CertDrawer } from "../../components/cert-drawer";
+import { ArrowUpCircle, ArrowUpDown, Layers, Pencil, Plus, TriangleAlert } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type CSSProperties, type Dispatch, type SetStateAction } from "react";
+import { api, ApiError, errorText, unwrap, type Inbound, type Schemas } from "../../api/client";
+import { qk, useInbounds, useNodes } from "../../api/hooks";
 import { Confirm } from "../../components/overlay";
-import { QueryBoundary } from "../../components/query";
+import { QueryBoundary, StaleNotice } from "../../components/query";
+import { TagFilter } from "../../components/tags";
 import { useToast } from "../../components/toast";
-import { hasTag, TagFilter } from "../../components/tags";
-import { Button, EmptyState, PageHeader, Skeleton } from "../../components/ui";
+import { Button, EmptyState, PageHeader, Segmented, Skeleton } from "../../components/ui";
 import { t } from "../../i18n";
 import { nodeLabel } from "../../lib/node-label";
+import { NODES_VIEWS, type NodesView } from "../search";
+import { ExitBar } from "./inbound/exit-bar";
 import { CascadeDrawer } from "./node-cascade";
 import { NodeCheckDrawer, type FixActions } from "./node-check";
-import { SpeedDrawer } from "./node-speed";
 import { NodeClientsDrawer } from "./node-clients";
 import { NodeReportsDrawer } from "./node-reports";
+import { SpeedDrawer } from "./node-speed";
 import { NodeTrafficDrawer } from "./node-traffic";
 import { WarpDrawer } from "./node-warp";
 import { BalanceGroups } from "./nodes-balance";
-import { NodeCard, updatable, updating } from "./nodes/card";
+import { NodeCard, updatable, updating, type NodeAction } from "./nodes/card";
 import { AddNodeDrawer, EditNodeDrawer, KeyDrawer, type Joined } from "./nodes/drawers";
 import { NodeOrderPanel } from "./nodes/order-panel";
 import { NodeProfilesDrawer } from "./nodes/profiles-drawer";
+import { ProtocolDrawers, type ProtocolOpen } from "./nodes/protocol-drawers";
+import { NodeProtocols, type ProtocolActions } from "./nodes/protocols";
+import { activeTag, groupByNode, orderEntry, shownRows, tagView, toggled } from "./nodes/protocols-model";
 import { ServerOrderDrawer } from "./server-order/order-drawer";
 
 export type Node = Schemas["NodeInfo"];
 
+/** A node's drawer or question open on the page: one at a time. */
+type NodeOpen = NodeAction & { node: Node };
+
+// The topology (@xyflow/react) is a chunk of its own, fetched when the view is first opened.
+const TopologyView = lazy(() => import("./topology"));
+/** About the height of the topology's canvas, so the page does not jump when its code arrives. */
+const TOPOLOGY_PENDING: CSSProperties = { height: "max(480px, calc(100dvh - 220px))", borderRadius: 20 };
+const NONE: readonly Inbound[] = [];
+
+/** A change that moves the nodes' list moves the protocols' too, and back. */
+function refreshNodes(qc: QueryClient) {
+  void qc.invalidateQueries({ queryKey: qk.nodes });
+  void qc.invalidateQueries({ queryKey: qk.inbounds });
+}
+
 export function NodesPage() {
   const nodes = useNodes();
-  // The palette opens a node's card or the new node's form by the address.
-  const search = useSearch({ from: "/_app/nodes" });
-  const navigate = useNavigate({ from: "/nodes" });
-  const clearSearch = () => void navigate({ search: {}, replace: true });
-  const toUpdate = (nodes.data ?? []).filter(updatable);
-  const qc = useQueryClient();
-  const toast = useToast();
+  const inbounds = useInbounds();
+  const [open, setOpen] = useState<NodeOpen | null>(null);
+  const [protocol, setProtocol] = useState<ProtocolOpen | null>(null);
+  const address = useNodesAddress(nodes.data, setOpen);
+  const update = useNodeUpdate(nodes.data);
   const [adding, setAdding] = useState(false);
-  const [editing, setEditing] = useState<Node | null>(null);
-  const [rekeying, setRekeying] = useState<Node | null>(null);
-  const [removing, setRemoving] = useState<Node | null>(null);
-  const [joined, setJoined] = useState<Joined | null>(null);
-  const [warpOf, setWarpOf] = useState<Node | null>(null);
-  const [speedOf, setSpeedOf] = useState<Node | null>(null);
-  const [trafficOf, setTrafficOf] = useState<Node | null>(null);
-  const [clientsOf, setClientsOf] = useState<Node | null>(null);
-  const [reportsOf, setReportsOf] = useState<Node | null>(null);
-  const [cascadeOf, setCascadeOf] = useState<Node | null>(null);
-  const [certOf, setCertOf] = useState<Node | null>(null);
-  const [checkOf, setCheckOf] = useState<Node | null>(null);
   const [profilesOpen, setProfilesOpen] = useState(false);
-  // The order of the nodes shows only while the admin orders them: most of the time it is noise.
-  const [ordering, setOrdering] = useState(false);
   // «Порядок в подписке»: every server, across the nodes.
   const [serversOpen, setServersOpen] = useState(false);
-  // One label to show only its nodes. Ordering needs every node, so it shows them all; a
-  // label no node has any more filters nothing.
-  const [tag, setTag] = useState("");
-  const filter = !ordering && tag && nodes.data?.some((n) => hasTag(n.tags, tag)) ? tag : "";
-  const many = (nodes.data?.length ?? 0) > 1;
-  const [updateOf, setUpdateOf] = useState<Node | "all" | null>(null);
-  const refresh = () => {
-    void qc.invalidateQueries({ queryKey: qk.nodes });
-    void qc.invalidateQueries({ queryKey: qk.inbounds });
+  // The order of the nodes shows only while the admin orders them: most of the time it is noise.
+  const [ordering, setOrdering] = useState(false);
+  const list = useListState(nodes.data, inbounds.data, ordering);
+  const order = ordering ? null : orderEntry(nodes.data?.length ?? 0, inbounds.data?.length ?? 0);
+  const protocolActions = useMemo<ProtocolActions>(
+    () => ({
+      add: (node) => setProtocol({ kind: "add", node }),
+      edit: (inbound) => setProtocol({ kind: "edit", inbound }),
+      copy: (inbound) => setProtocol({ kind: "copy", inbound }),
+      remove: (inbound) => setProtocol({ kind: "remove", inbound }),
+      exit: (node, inbound) => setOpen({ kind: "cascade", node, focus: inbound.id }),
+    }),
+    [],
+  );
+  // The ticks belong to the list on screen: another view or the nodes' order takes them away.
+  const startOrder = () => {
+    list.clear();
+    if (order === "nodes") setOrdering(true);
+    else setServersOpen(true);
   };
-  const rekey = useMutation({
-    mutationFn: (id: number) => unwrap(api.POST("/api/v1/nodes/{id}/key", { params: { path: { id } } })),
-    onSuccess: (r) => {
-      setRekeying(null);
-      setJoined({ id: r.node.id, name: nodeLabel(r.node), key: r.key, command: r.command });
-    },
-    onSettled: refresh,
-    onError: (e) => toast.error(errorText(e)),
-  });
-  // The node's server does the update (a backup, the signed release, a restart): this only asks.
-  const update = useMutation({
+  const switchView = (v: NodesView) => {
+    list.clear();
+    address.setView(v);
+  };
+  const topology = address.view === "topology" && !ordering;
+  return (
+    <>
+      <PageHeader
+        title={t("nav.nodes")}
+        sub={t("nodes.subtitle")}
+        actions={<PageActions view={address.view} onView={switchView} locked={ordering} order={order} onOrder={startOrder} update={update} onProfiles={() => setProfilesOpen(true)} onAdd={() => setAdding(true)} />}
+      />
+      {topology ? (
+        <Suspense fallback={<Skeleton style={TOPOLOGY_PENDING} />}>
+          <TopologyView
+            onEditNode={(node, tab) => setOpen({ kind: "edit", node, tab })}
+            onCascade={(node, focus) => setOpen({ kind: "cascade", node, focus })}
+            onEditInbound={protocolActions.edit}
+            onAddInbound={protocolActions.add}
+            onAddNode={() => setAdding(true)}
+          />
+        </Suspense>
+      ) : (
+        <ServerList nodes={nodes} inbounds={inbounds} list={list} ordering={ordering} onOrdered={() => setOrdering(false)} onServers={() => setServersOpen(true)} update={update} onOpen={setOpen} actions={protocolActions} />
+      )}
+      <NodeDrawers open={open} setOpen={setOpen} nodes={nodes.data} address={address} adding={adding} setAdding={setAdding} update={update} />
+      <ProtocolDrawers open={protocol} onClose={() => setProtocol(null)} byNode={list.byNode} />
+      <ServerOrderDrawer open={serversOpen} onClose={() => setServersOpen(false)} />
+      <NodeProfilesDrawer open={profilesOpen} onClose={() => setProfilesOpen(false)} />
+      <ExitBar chosen={topology || ordering ? [] : list.chosen} nodes={nodes.data ?? []} clear={list.clear} />
+    </>
+  );
+}
+
+type NodesAddress = ReturnType<typeof useNodesAddress>;
+
+/**
+ * What the address asks of the page: the view, a node's card (the palette's link) or a new
+ * node's form. Closing what it opened keeps the view the admin is on.
+ */
+function useNodesAddress(list: Node[] | undefined, setOpen: Dispatch<SetStateAction<NodeOpen | null>>) {
+  const search = useSearch({ from: "/_app/nodes" });
+  const navigate = useNavigate({ from: "/nodes" });
+  const clear = useCallback(() => void navigate({ search: (s) => ({ view: s.view }), replace: true }), [navigate]);
+  const setView = (v: NodesView) => void navigate({ search: (s) => ({ ...s, view: v === "list" ? undefined : v }), replace: true });
+  // A node named in the address opens once its list is here, as it was then: the card's form
+  // is not filled again by every refresh of the list. The address losing it (Back) closes the card.
+  const [linked, setLinked] = useState<number | undefined>();
+  if (search.node !== linked && (!search.node || list)) {
+    setLinked(search.node);
+    const n = search.node ? list?.find((x) => x.id === search.node) : undefined;
+    if (n) setOpen({ kind: "edit", node: n });
+    else if (!search.node) setOpen((o) => (o?.kind === "edit" ? null : o));
+  }
+  // A node that is not there (removed, or a hand-made link) leaves the address.
+  const missing = !!search.node && !!list && !list.some((x) => x.id === search.node);
+  useEffect(() => {
+    if (missing) clear();
+  }, [missing, clear]);
+  return { view: search.view ?? "list", setView, clear, add: !!search.add, node: search.node };
+}
+
+type NodeUpdate = ReturnType<typeof useNodeUpdate>;
+
+/**
+ * Updating a node, or every one that is behind, after a question. The node's server does the
+ * update (a backup, the signed release, a restart): this only asks.
+ */
+function useNodeUpdate(list: Node[] | undefined) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [asking, ask] = useState<Node | "all" | null>(null);
+  const mutation = useMutation({
     mutationFn: async (id: number | "all") => {
       if (id === "all") await unwrap(api.POST("/api/v1/nodes/update-all"));
       else await unwrap(api.POST("/api/v1/nodes/{id}/update", { params: { path: { id } } }));
     },
     onSuccess: () => {
       toast.ok(t("nodes.updateAsked"));
-      setUpdateOf(null);
+      ask(null);
     },
-    onSettled: refresh,
+    onSettled: () => refreshNodes(qc),
     onError: (e) => {
       toast.error(errorText(e));
-      setUpdateOf(null);
+      ask(null);
     },
   });
-  const remove = useMutation({
-    mutationFn: (id: number) => unwrap(api.DELETE("/api/v1/nodes/{id}", { params: { path: { id } } })),
-    onSuccess: () => {
-      toast.ok(t("nodes.deleted"));
-      setRemoving(null);
-    },
-    onSettled: refresh,
-    // A node still in use names what goes through it: all of it, not just the first.
-    onError: (e) =>
-      toast.error(e instanceof ApiError && e.status === 409 && e.detail === "node_in_use" ? `${t("errors.api.node_in_use")} ${e.messages.join("; ")}` : errorText(e)),
-  });
+  return { asking, ask, mutation, behind: (list ?? []).filter(updatable) };
+}
 
-  // The fixes the check and the joining steps offer as buttons.
-  const fixesFor = (n: Node | undefined, close: () => void): FixActions =>
-    n
-      ? {
-          rekey: n.local
-            ? undefined
-            : () => {
-                close();
-                setRekeying(n);
-              },
-          update: updatable(n)
-            ? () => {
-                close();
-                setUpdateOf(n);
-              }
-            : undefined,
-          edit: () => {
-            close();
-            setEditing(n);
-          },
-        }
-      : {};
-  const joinedNode = joined ? nodes.data?.find((x) => x.id === joined.id) : undefined;
-  // A node named in the address opens once its list is here, as it was then: the card's form
-  // is not filled again by every refresh of the list. The address losing it (Back) closes the card.
-  const [linked, setLinked] = useState<number | undefined>();
-  if (search.node !== linked && (!search.node || nodes.data)) {
-    setLinked(search.node);
-    const n = search.node ? nodes.data?.find((x) => x.id === search.node) : undefined;
-    if (n) setEditing(n);
-    else if (!search.node) setEditing(null);
-  }
-  // A node that is not there (removed, or a hand-made link) leaves the address.
-  const missing = !!search.node && !!nodes.data && !nodes.data.some((x) => x.id === search.node);
-  useEffect(() => {
-    if (missing) void navigate({ search: {}, replace: true });
-  }, [missing, navigate]);
+type ListState = ReturnType<typeof useListState>;
 
+/** The list's tag filter and the protocols ticked in it. Ordering needs every node, so it filters nothing. */
+function useListState(nodeList: Node[] | undefined, inboundList: Inbound[] | undefined, ordering: boolean) {
+  const [tag, setTag] = useState("");
+  const [selected, setSelected] = useState<ReadonlySet<number>>(() => new Set());
+  const byNode = useMemo(() => groupByNode(inboundList ?? NONE), [inboundList]);
+  // The tags of the nodes and of the protocols: either shows the node.
+  const items = useMemo(() => [...(nodeList ?? []), ...(inboundList ?? [])], [nodeList, inboundList]);
+  const filter = ordering ? "" : activeTag(tag, items);
+  const shown = useMemo(() => tagView(nodeList ?? [], byNode, filter), [nodeList, byNode, filter]);
+  // Only what is on screen counts: a protocol gone from the list or from the filter leaves the bulk exit.
+  const chosen = useMemo(() => shownRows(shown).filter((i) => selected.has(i.id)), [shown, selected]);
+  const clear = useCallback(() => setSelected(new Set()), []);
+  const pick = useCallback((id: number) => setSelected((s) => toggled(s, id)), []);
+  const filterBy = (v: string) => {
+    setTag(v);
+    clear();
+  };
+  return { byNode, items, filter, shown, chosen, selected, pick, clear, filterBy };
+}
+
+function PageActions({
+  view,
+  onView,
+  locked,
+  order,
+  onOrder,
+  update,
+  onProfiles,
+  onAdd,
+}: {
+  view: NodesView;
+  onView: (v: NodesView) => void;
+  /** The nodes are being ordered: the view waits until that is saved or dropped. */
+  locked: boolean;
+  order: "nodes" | "servers" | null;
+  onOrder: () => void;
+  update: NodeUpdate;
+  onProfiles: () => void;
+  onAdd: () => void;
+}) {
+  const behind = update.behind;
+  return (
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      <Segmented value={view} label={t("servers.view.label")} options={NODES_VIEWS.map((v) => ({ value: v, label: t(`servers.view.${v}`) }))} onChange={onView} disabled={locked} />
+      {/* One way into the order of the subscription: the nodes' order with several, the servers' with one. */}
+      {order ? (
+        <Button onClick={onOrder} aria-label={t("serverOrder.title")}>
+          <ArrowUpDown size={18} aria-hidden />
+          <span className="max-[760px]:hidden">{t("serverOrder.title")}</span>
+        </Button>
+      ) : null}
+      {behind.length > 1 ? (
+        <Button loading={update.mutation.isPending && update.mutation.variables === "all"} disabled={update.mutation.isPending || behind.some(updating)} onClick={() => update.ask("all")} aria-label={t("nodes.updateAll", { n: behind.length })}>
+          <ArrowUpCircle size={18} aria-hidden />
+          <span className="max-[760px]:hidden">{t("nodes.updateAll", { n: behind.length })}</span>
+        </Button>
+      ) : null}
+      <Button onClick={onProfiles} aria-label={t("nodes.profiles.title")}>
+        <Layers size={18} aria-hidden />
+        <span className="max-[760px]:hidden">{t("nodes.profiles.title")}</span>
+      </Button>
+      <Button variant="primary" onClick={onAdd} aria-label={t("nodes.add")}>
+        <Plus size={18} aria-hidden />
+        <span className="max-[760px]:hidden">{t("nodes.add")}</span>
+      </Button>
+    </div>
+  );
+}
+
+/** The node cards with their protocols, or the order of the nodes while the admin orders them. */
+function ServerList({
+  nodes,
+  inbounds,
+  list,
+  ordering,
+  onOrdered,
+  onServers,
+  update,
+  onOpen,
+  actions,
+}: {
+  nodes: UseQueryResult<Node[]>;
+  inbounds: UseQueryResult<Inbound[]>;
+  list: ListState;
+  ordering: boolean;
+  onOrdered: () => void;
+  onServers: () => void;
+  update: NodeUpdate;
+  onOpen: (o: NodeOpen) => void;
+  actions: ProtocolActions;
+}) {
+  const asked = update.mutation.isPending ? update.mutation.variables : undefined;
   return (
     <>
-      <PageHeader
-        title={t("nav.nodes")}
-        sub={t("nodes.subtitle")}
-        actions={
-          <>
-            {many && !ordering ? (
-              <Button onClick={() => setOrdering(true)} aria-label={t("nodes.orderEdit")}>
-                <ArrowUpDown size={18} aria-hidden />
-                <span className="max-[760px]:hidden">{t("nodes.orderEdit")}</span>
-              </Button>
-            ) : null}
-            {toUpdate.length > 1 ? (
-              <Button loading={update.isPending && update.variables === "all"} disabled={update.isPending || toUpdate.some(updating)} onClick={() => setUpdateOf("all")}>
-                <ArrowUpCircle size={18} aria-hidden />
-                <span className="max-[760px]:hidden">{t("nodes.updateAll", { n: toUpdate.length })}</span>
-              </Button>
-            ) : null}
-            <Button onClick={() => setProfilesOpen(true)} aria-label={t("nodes.profiles.title")}>
-              <Layers size={18} aria-hidden />
-              <span className="max-[760px]:hidden">{t("nodes.profiles.title")}</span>
-            </Button>
-            <Button variant="primary" onClick={() => setAdding(true)}>
-              <Plus size={18} aria-hidden />
-              <span className="max-[760px]:hidden">{t("nodes.add")}</span>
-            </Button>
-          </>
-        }
-      />
       {nodes.data ? <BalanceGroups nodes={nodes.data} /> : null}
-      {nodes.data && !ordering ? <TagFilter items={nodes.data} value={filter} onChange={setTag} /> : null}
+      {nodes.data && !ordering ? <TagFilter items={list.items} value={list.filter} onChange={list.filterBy} /> : null}
       <QueryBoundary
         query={nodes}
         pending={
@@ -183,81 +280,167 @@ export function NodesPage() {
         }
         wrap={(state) => <section className="card glass">{state}</section>}
       >
-        {(list) =>
-          list.length === 0 ? (
+        {(all) =>
+          all.length === 0 ? (
             <section className="card glass">
               <EmptyState title={t("nodes.emptyTitle")} text={t("nodes.emptyText")} />
             </section>
-          ) : ordering && list.length > 1 ? (
-            <NodeOrderPanel nodes={list} onDone={() => setOrdering(false)} onServers={() => setServersOpen(true)} />
+          ) : ordering && all.length > 1 ? (
+            <NodeOrderPanel nodes={all} onDone={onOrdered} onServers={onServers} />
           ) : (
-            <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2">
-              {list.length > 1 && list.some((n) => n.local && !n.name) ? (
-                <div className="banner warn lg:col-span-2" role="status">
-                  <Pencil size={18} className="shrink-0" aria-hidden />
-                  <span>{t("nodes.nameLocalHint")}</span>
-                </div>
-              ) : null}
-              {(filter ? list.filter((n) => hasTag(n.tags, filter)) : list).map((n, idx) => (
-                <NodeCard key={n.id} n={n} idx={idx} updating={update.isPending && update.variables === n.id} busy={update.isPending} onUpdate={() => setUpdateOf(n)} onEdit={() => setEditing(n)} onWarp={() => setWarpOf(n)} onSpeed={() => setSpeedOf(n)} onTraffic={() => setTrafficOf(n)} onClients={() => setClientsOf(n)} onReports={() => setReportsOf(n)} onCascade={() => setCascadeOf(n)} onCert={() => setCertOf(n)} onCheck={() => setCheckOf(n)} onRekey={() => setRekeying(n)} onRemove={() => setRemoving(n)} />
-              ))}
-            </div>
+            <>
+              <ProtocolsLoadState query={inbounds} />
+              {/* Cards as tall as their own content: a short one does not stretch to its neighbour. */}
+              <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-2">
+                {all.length > 1 && all.some((n) => n.local && !n.name) ? (
+                  <div className="banner warn lg:col-span-2" role="status">
+                    <Pencil size={18} className="shrink-0" aria-hidden />
+                    <span>{t("nodes.nameLocalHint")}</span>
+                  </div>
+                ) : null}
+                {list.shown.nodes.map((n, idx) => (
+                  <NodeCard key={n.id} n={n} idx={idx} updating={asked === n.id} busy={update.mutation.isPending} onUpdate={() => update.ask(n)} onOpen={(a) => onOpen({ ...a, node: n })}>
+                    <NodeProtocols node={n} nodes={all} rows={inbounds.data ? (list.shown.rows.get(n.id) ?? NONE) : undefined} total={list.byNode.get(n.id)?.length ?? 0} tag={list.filter} failed={inbounds.isError} selected={list.selected} onPick={list.pick} actions={actions} />
+                  </NodeCard>
+                ))}
+              </div>
+            </>
           )
         }
       </QueryBoundary>
+    </>
+  );
+}
+
+/** The protocols' list did not load or did not refresh: the cards show the nodes all the same. */
+function ProtocolsLoadState({ query }: { query: UseQueryResult<Inbound[]> }) {
+  if (!query.isError) return null;
+  if (query.data) return <StaleNotice onRetry={() => void query.refetch()} retrying={query.isFetching} />;
+  return (
+    <div className="banner err" role="alert">
+      <TriangleAlert size={16} className="shrink-0" aria-hidden />
+      <span className="min-w-0 flex-1">{t("servers.protocols.loadFailed", { error: errorText(query.error) })}</span>
+      <Button size="sm" variant="ghost" loading={query.isFetching} onClick={() => void query.refetch()}>
+        {t("common.retry")}
+      </Button>
+    </div>
+  );
+}
+
+/** Every drawer and question of a node, and the new node's form with its key. */
+function NodeDrawers({
+  open,
+  setOpen,
+  nodes,
+  address,
+  adding,
+  setAdding,
+  update,
+}: {
+  open: NodeOpen | null;
+  setOpen: Dispatch<SetStateAction<NodeOpen | null>>;
+  nodes: Node[] | undefined;
+  address: NodesAddress;
+  adding: boolean;
+  setAdding: (v: boolean) => void;
+  update: NodeUpdate;
+}) {
+  const [joined, setJoined] = useState<Joined | null>(null);
+  const close = () => setOpen(null);
+  const of = (kind: NodeOpen["kind"]) => (open?.kind === kind ? open.node : null);
+  const named = (n: Node | null) => (n ? { id: n.id, name: nodeLabel(n) } : null);
+  const fixesFor = (n: Node | null | undefined, done: () => void) => fixActions(n, done, setOpen, update.ask);
+  const check = of("check");
+  return (
+    <>
       <AddNodeDrawer
-        open={adding || !!search.add}
+        open={adding || address.add}
         onOpenChange={(v) => {
           setAdding(v);
-          if (!v && search.add) clearSearch();
+          if (!v && address.add) address.clear();
         }}
         onJoined={(j) => {
           setAdding(false);
-          if (search.add) clearSearch();
+          if (address.add) address.clear();
           setJoined(j);
         }}
       />
       <EditNodeDrawer
-        node={editing}
+        node={of("edit")}
+        tab={open?.kind === "edit" ? open.tab : undefined}
         onClose={() => {
-          setEditing(null);
-          if (search.node) clearSearch();
+          close();
+          if (address.node) address.clear();
         }}
       />
-      <ServerOrderDrawer open={serversOpen} onClose={() => setServersOpen(false)} />
-      <NodeProfilesDrawer open={profilesOpen} onClose={() => setProfilesOpen(false)} />
-      <KeyDrawer joined={joined} onClose={() => setJoined(null)} actions={fixesFor(joinedNode, () => setJoined(null))} />
-      <NodeCheckDrawer node={checkOf} onClose={() => setCheckOf(null)} actions={fixesFor(checkOf ?? undefined, () => setCheckOf(null))} />
-      <WarpDrawer node={warpOf ? { id: warpOf.id, name: nodeLabel(warpOf) } : null} onClose={() => setWarpOf(null)} />
-      <SpeedDrawer node={speedOf ? { id: speedOf.id, name: nodeLabel(speedOf) } : null} onClose={() => setSpeedOf(null)} />
-      <NodeTrafficDrawer node={trafficOf ? { id: trafficOf.id, name: nodeLabel(trafficOf) } : null} onClose={() => setTrafficOf(null)} />
-      <NodeClientsDrawer node={clientsOf ? { id: clientsOf.id, name: nodeLabel(clientsOf) } : null} onClose={() => setClientsOf(null)} />
-      <NodeReportsDrawer node={reportsOf ? { id: reportsOf.id, name: nodeLabel(reportsOf) } : null} onClose={() => setReportsOf(null)} />
-      <CascadeDrawer node={cascadeOf ? { id: cascadeOf.id, name: nodeLabel(cascadeOf) } : null} onClose={() => setCascadeOf(null)} />
-      <CertDrawer
-        open={!!certOf}
-        onClose={() => setCertOf(null)}
-        title={t("cert.nodeTitle")}
-        meta={certOf ? nodeLabel(certOf) : undefined}
-        lead={t("cert.nodeLead")}
-        current={certOf?.certificate ?? null}
-        save={(cert, key) => unwrap(api.PUT("/api/v1/nodes/{id}/certificate", { params: { path: { id: certOf!.id } }, body: { cert, key } })).then(() => qc.invalidateQueries({ queryKey: qk.nodes }))}
-        clear={() => unwrap(api.DELETE("/api/v1/nodes/{id}/certificate", { params: { path: { id: certOf!.id } } })).then(() => qc.invalidateQueries({ queryKey: qk.nodes }))}
-        clearLabel={t("cert.nodeClear")}
-        clearText={t("cert.nodeClearText")}
-      />
+      <KeyDrawer joined={joined} onClose={() => setJoined(null)} actions={fixesFor(joined ? nodes?.find((x) => x.id === joined.id) : undefined, () => setJoined(null))} />
+      <NodeCheckDrawer node={check} onClose={close} actions={fixesFor(check, close)} />
+      <WarpDrawer node={named(of("warp"))} onClose={close} />
+      <SpeedDrawer node={named(of("speed"))} onClose={close} />
+      <NodeTrafficDrawer node={named(of("traffic"))} onClose={close} />
+      <NodeClientsDrawer node={named(of("clients"))} onClose={close} />
+      <NodeReportsDrawer node={named(of("reports"))} onClose={close} />
+      <CascadeDrawer node={named(of("cascade"))} focusInbound={open?.kind === "cascade" ? open.focus : undefined} onClose={close} />
+      <NodeQuestions open={open} close={close} onRekeyed={setJoined} update={update} />
+    </>
+  );
+}
+
+/** The fixes the check and the joining steps offer as buttons: each closes the drawer it is in first. */
+function fixActions(n: Node | null | undefined, done: () => void, setOpen: (o: NodeOpen) => void, askUpdate: (n: Node) => void): FixActions {
+  if (!n) return {};
+  const after = (next: () => void) => () => {
+    done();
+    next();
+  };
+  return {
+    rekey: n.local ? undefined : after(() => setOpen({ kind: "rekey", node: n })),
+    update: updatable(n) ? after(() => askUpdate(n)) : undefined,
+    edit: after(() => setOpen({ kind: "edit", node: n })),
+  };
+}
+
+/** The questions before a node's update, its new key and its removal. */
+function NodeQuestions({ open, close, onRekeyed, update }: { open: NodeOpen | null; close: () => void; onRekeyed: (j: Joined) => void; update: NodeUpdate }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const rekey = useMutation({
+    mutationFn: (id: number) => unwrap(api.POST("/api/v1/nodes/{id}/key", { params: { path: { id } } })),
+    onSuccess: (r) => {
+      close();
+      onRekeyed({ id: r.node.id, name: nodeLabel(r.node), key: r.key, command: r.command });
+    },
+    onSettled: () => refreshNodes(qc),
+    onError: (e) => toast.error(errorText(e)),
+  });
+  const remove = useMutation({
+    mutationFn: (id: number) => unwrap(api.DELETE("/api/v1/nodes/{id}", { params: { path: { id } } })),
+    onSuccess: () => {
+      toast.ok(t("nodes.deleted"));
+      close();
+    },
+    onSettled: () => refreshNodes(qc),
+    // A node still in use names what goes through it: all of it, not just the first.
+    onError: (e) =>
+      toast.error(e instanceof ApiError && e.status === 409 && e.detail === "node_in_use" ? `${t("errors.api.node_in_use")} ${e.messages.join("; ")}` : errorText(e)),
+  });
+  const rekeying = open?.kind === "rekey" ? open.node : null;
+  const removing = open?.kind === "remove" ? open.node : null;
+  const asking = update.asking;
+  return (
+    <>
       <Confirm
-        open={!!updateOf && !update.isPending}
-        onOpenChange={(v) => !v && setUpdateOf(null)}
-        title={updateOf === "all" ? t("nodes.updateAllTitle", { n: toUpdate.length }) : t("nodes.updateTitle", { name: updateOf ? nodeLabel(updateOf) : "" })}
-        text={updateOf === "all" ? t("nodes.updateAllText") : t("nodes.updateText")}
+        open={!!asking && !update.mutation.isPending}
+        onOpenChange={(v) => !v && update.ask(null)}
+        title={asking === "all" ? t("nodes.updateAllTitle", { n: update.behind.length }) : t("nodes.updateTitle", { name: asking ? nodeLabel(asking) : "" })}
+        text={asking === "all" ? t("nodes.updateAllText") : t("nodes.updateText")}
         confirm={t("nodes.update")}
-        loading={update.isPending}
-        onConfirm={() => updateOf && update.mutate(updateOf === "all" ? "all" : updateOf.id)}
+        loading={update.mutation.isPending}
+        onConfirm={() => asking && update.mutation.mutate(asking === "all" ? "all" : asking.id)}
       />
       <Confirm
         open={!!rekeying}
-        onOpenChange={(v) => !v && setRekeying(null)}
+        onOpenChange={(v) => !v && close()}
         title={t("nodes.rekeyTitle", { name: rekeying ? nodeLabel(rekeying) : "" })}
         text={t("nodes.rekeyText")}
         confirm={t("nodes.rekeyConfirm")}
@@ -266,7 +449,7 @@ export function NodesPage() {
       />
       <Confirm
         open={!!removing}
-        onOpenChange={(v) => !v && setRemoving(null)}
+        onOpenChange={(v) => !v && close()}
         title={t("nodes.deleteTitle", { name: removing ? nodeLabel(removing) : "" })}
         text={t("nodes.deleteText")}
         confirm={t("common.delete")}

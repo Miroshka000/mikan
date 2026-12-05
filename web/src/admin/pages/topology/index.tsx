@@ -1,7 +1,17 @@
-// CONTRACT STUB (WF-2 coordinator): Opus 4 replaces the body; the props and the default
-// export stay as they are, the servers page loads this module with React.lazy.
-import type { Inbound, Schemas } from "../../../api/client";
+// The «Топология» view of the servers page: the servers as a flow from the entry nodes to where
+// traffic leaves, with a draft of new routes checked here and applied in an order the server
+// takes. It reads its own data; the page opens the drawers. The page loads this module lazily,
+// so @xyflow/react and its styles ride a chunk of their own: import them only in this folder.
+import "@xyflow/react/dist/style.css";
+import "./topology.css";
+import { Plus, Waypoints } from "lucide-react";
+import { errorText, type Inbound, type Schemas } from "../../../api/client";
+import { useInbounds, useNodes } from "../../../api/hooks";
+import { StaleNotice } from "../../../components/query";
+import { Button, EmptyState, ErrorState, Skeleton } from "../../../components/ui";
+import { t } from "../../../i18n";
 import type { NodeTab } from "../nodes/drawers";
+import { Studio } from "./studio";
 
 type Node = Schemas["NodeInfo"];
 
@@ -19,6 +29,40 @@ export type TopologyViewProps = {
   onAddNode: () => void;
 };
 
-export default function TopologyView(_props: TopologyViewProps) {
-  return null;
+/** One node is no cascade yet: what the view is for, and the way to a second node. */
+function Empty({ onAddNode }: { onAddNode: () => void }) {
+  return (
+    <section className="card glass">
+      <EmptyState icon={Waypoints} title={t("topology.empty.title")} text={t("topology.empty.text")}>
+        <Button variant="primary" onClick={onAddNode}>
+          <Plus size={18} aria-hidden /> {t("nodes.add")}
+        </Button>
+      </EmptyState>
+    </section>
+  );
+}
+
+export default function TopologyView(props: TopologyViewProps) {
+  const nodes = useNodes();
+  const inbounds = useInbounds();
+  const retry = () => {
+    void nodes.refetch();
+    void inbounds.refetch();
+  };
+  if (nodes.data === undefined || inbounds.data === undefined) {
+    const failed = nodes.isError ? nodes.error : inbounds.isError ? inbounds.error : null;
+    if (!failed) return <Skeleton className="topo-skeleton" />;
+    return (
+      <section className="card glass">
+        <ErrorState text={errorText(failed)} onRetry={retry} />
+      </section>
+    );
+  }
+  if (nodes.data.length < 2) return <Empty onAddNode={props.onAddNode} />;
+  return (
+    <>
+      {nodes.isError || inbounds.isError ? <StaleNotice onRetry={retry} retrying={nodes.isFetching || inbounds.isFetching} /> : null}
+      <Studio nodes={nodes.data} inbounds={inbounds.data} actions={props} />
+    </>
+  );
 }
