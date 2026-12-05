@@ -113,7 +113,11 @@ func siteNames(st nodeapi.DesiredState) map[string]bool {
 			return
 		}
 		for _, n := range serverNames {
-			names[sniName(n)] = true
+			// An empty one ("", ".") would answer a ClientHello with no name, which the
+			// site refuses as any site of a domain does.
+			if n = sniName(n); n != "" {
+				names[n] = true
+			}
 		}
 	}
 	for _, in := range st.Inbounds {

@@ -164,12 +164,12 @@ func TestOwnSiteAnswersItsInboundsNames(t *testing.T) {
 	})
 	certPEM, keyPEM := testCertPEM(t, "other.example.com")
 	site := freePortNumber(t)
-	reality := func(dest, name string) json.RawMessage {
+	reality := func(dest string, names ...any) json.RawMessage {
 		return proto.Template{"type": "vless", "reality-config": map[string]any{"dest": dest, "private-key": relayKey,
-			"short-id": []any{"a1b2c3d4"}, "server-names": []any{name}}}.JSON()
+			"short-id": []any{"a1b2c3d4"}, "server-names": names}}.JSON()
 	}
 	st := nodeapi.DesiredState{Revision: 1, Inbounds: []nodeapi.Inbound{
-		{Name: "own", Port: freePort(t), Config: reality(net.JoinHostPort("127.0.0.1", strconv.Itoa(site)), "Node.Example.com.")},
+		{Name: "own", Port: freePort(t), Config: reality(net.JoinHostPort("127.0.0.1", strconv.Itoa(site)), "Node.Example.com.", "")},
 		{Name: "elsewhere", Port: freePort(t), Config: reality("www.example.org:443", "www.example.org")},
 	},
 		Slots: []nodeapi.Slot{{Name: "s1", UUID: "00000000-0000-4000-8000-000000000001", Secret: "a"}},
@@ -185,7 +185,8 @@ func TestOwnSiteAnswersItsInboundsNames(t *testing.T) {
 }
 
 // The site's names come from the inbounds and the relay whose REALITY target it is, on
-// 127.0.0.1 or localhost; another port, another target or a state without the site adds none.
+// 127.0.0.1 or localhost; another port, another target, an empty name or a state without the
+// site adds none.
 func TestSiteNames(t *testing.T) {
 	reality := func(dest string, names ...any) json.RawMessage {
 		return proto.Template{"type": "vless", "reality-config": map[string]any{"dest": dest, "server-names": names}}.JSON()
@@ -197,6 +198,7 @@ func TestSiteNames(t *testing.T) {
 			{Name: "c", Config: reality("127.0.0.1:2053", "c.example.com")},
 			{Name: "d", Config: reality("www.example.org:443", "www.example.org")},
 			{Name: "e", Config: proto.Template{"type": "trojan"}.JSON()},
+			{Name: "f", Config: reality("127.0.0.1:32767", "", ".")},
 		},
 		Relay: &nodeapi.Relay{Config: reality("127.0.0.1:32767", "relay.example.com")},
 	}
