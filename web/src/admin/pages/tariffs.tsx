@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { Archive, CalendarClock, Layers, Package, Pencil, Plus, RefreshCcw, Tag } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { Archive, ArrowUpDown, CalendarClock, Layers, Package, Pencil, Plus, RefreshCcw, Tag } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, errorText, unwrap, type Tariff } from "../../api/client";
 import { qk, useInbounds, useNodes, usePackages, usePaymentSettings, usePools, useTariffs } from "../../api/hooks";
 import { Confirm } from "../../components/overlay";
@@ -17,6 +17,7 @@ import { LifecycleDrawer } from "./lifecycle";
 import { PackagesCard } from "./packages";
 import { modeShort, PoolsCard } from "./pools";
 import { TariffDrawer } from "./tariffs/drawer";
+import { TariffOrderPanel } from "./tariffs/order-panel";
 import { modeOf } from "./user/device-mode";
 
 /** How long a term on the tariff runs: days, or months up to the billing day. */
@@ -58,6 +59,9 @@ type ApplyPart = (typeof APPLY_PARTS)[number];
 
 const APPLY_DEFAULTS: Record<ApplyPart, boolean> = { traffic: false, devices: false, speed: false, groups: true };
 
+/** The id of the button that opens the tariffs' order, for the focus to come back to it. */
+const ORDER_BUTTON = "tariffs-order";
+
 export function TariffsPage() {
   const { tab } = useSearch({ from: "/_app/tariffs" });
   const navigate = useNavigate({ from: "/tariffs" });
@@ -78,6 +82,22 @@ export function TariffsPage() {
   };
   const [creating, setCreating] = useState<"pools" | "packages" | null>(null);
   const [rules, setRules] = useState(false);
+  // The order shows only while the admin sets it, in place of the cards and their actions.
+  const [ordering, setOrdering] = useState(false);
+  const many = (tariffs.data?.length ?? 0) > 1;
+  // The panel's buttons go with it: once it is saved or cancelled, the button that opened it
+  // takes the focus back (not when another section closed it).
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (ordering || !refocus.current) return;
+    refocus.current = false;
+    document.getElementById(ORDER_BUTTON)?.focus();
+  }, [ordering]);
+  // Tariffs archived meanwhile left one or none: there is no order to set, and the mode does not
+  // wait to come back by itself when a second one appears.
+  useEffect(() => {
+    if (!many) setOrdering(false);
+  }, [many]);
   const qc = useQueryClient();
   const toast = useToast();
   const remove = useMutation({
@@ -131,6 +151,12 @@ export function TariffsPage() {
               <CalendarClock size={18} aria-hidden />
               <span className="max-[760px]:hidden">{t("lifecycle.open")}</span>
             </Button>
+            {tab === "tariffs" && many && !ordering ? (
+              <Button id={ORDER_BUTTON} onClick={() => setOrdering(true)} aria-label={t("tariffs.orderEdit")}>
+                <ArrowUpDown size={18} aria-hidden />
+                <span className="max-[760px]:hidden">{t("tariffs.orderEdit")}</span>
+              </Button>
+            ) : null}
             {/* Each section adds its own kind of thing from the same place. */}
             <Button variant="primary" onClick={() => (tab === "tariffs" ? setEdit("new") : setCreating(tab))}>
               <Plus size={18} aria-hidden />
@@ -144,7 +170,11 @@ export function TariffsPage() {
         label={t("tariffs.sections")}
         tabs={TARIFF_TABS.map((id) => ({ id, label: t(`tariffs.tabs.${id}`), icon: TAB_ICONS[id] }))}
         value={tab}
-        onChange={(next) => void navigate({ search: { tab: next }, replace: true })}
+        onChange={(next) => {
+          // Another section ends the ordering: its draft goes with the panel.
+          setOrdering(false);
+          void navigate({ search: { tab: next }, replace: true });
+        }}
       >
         {tab === "pools" ? (
           <PoolsCard creating={creating === "pools"} onCreateClose={() => setCreating(null)} />
@@ -171,6 +201,15 @@ export function TariffsPage() {
                     </Button>
                   </EmptyState>
                 </section>
+              ) : ordering && list.length > 1 ? (
+                <TariffOrderPanel
+                  tariffs={list}
+                  summary={tariffSummary}
+                  onDone={() => {
+                    refocus.current = true;
+                    setOrdering(false);
+                  }}
+                />
               ) : (
                 <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                   {list.map((tr, i) => (

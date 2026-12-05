@@ -1258,6 +1258,31 @@ func (q *Queries) ListUsersToReset(ctx context.Context, now int64) ([]ListUsersT
 	return items, nil
 }
 
+const lockTariffSort = `-- name: LockTariffSort :one
+SELECT sort FROM tariffs WHERE id = $1 FOR NO KEY UPDATE
+`
+
+// The tariff's place, held until the transaction ends: an update that keeps it does not
+// write back a place a reorder has just changed.
+func (q *Queries) LockTariffSort(ctx context.Context, id int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, lockTariffSort, id)
+	var sort int64
+	err := row.Scan(&sort)
+	return sort, err
+}
+
+const maxTariffSort = `-- name: MaxTariffSort :one
+SELECT COALESCE(MAX(sort), 0)::bigint FROM tariffs WHERE archived = 0
+`
+
+// The last place on the list: a new tariff goes after it.
+func (q *Queries) MaxTariffSort(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, maxTariffSort)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const pruneDevices = `-- name: PruneDevices :exec
 DELETE FROM devices WHERE last_seen < $1
 `
@@ -1371,6 +1396,20 @@ type SetTariffDeviceModeParams struct {
 // A statement of its own, beside CreateTariff and UpdateTariff, which stay as they are.
 func (q *Queries) SetTariffDeviceMode(ctx context.Context, arg SetTariffDeviceModeParams) error {
 	_, err := q.db.ExecContext(ctx, setTariffDeviceMode, arg.DeviceMode, arg.ID)
+	return err
+}
+
+const setTariffSort = `-- name: SetTariffSort :exec
+UPDATE tariffs SET sort = $1 WHERE id = $2 AND archived = 0
+`
+
+type SetTariffSortParams struct {
+	Sort int64
+	ID   int64
+}
+
+func (q *Queries) SetTariffSort(ctx context.Context, arg SetTariffSortParams) error {
+	_, err := q.db.ExecContext(ctx, setTariffSort, arg.Sort, arg.ID)
 	return err
 }
 

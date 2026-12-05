@@ -360,6 +360,7 @@
       "announce_lines": "At most 10 lines",
       "one_line": "One line, without line breaks",
       "tariff_not_found": "Plan not found",
+      "tariff_order_mismatch": "The list of plans changed: reload the page and try again",
       "trial_no_term": "A trial needs a plan with a term",
       "free_no_term": "The free plan needs a plan with a term: otherwise the subscription never ends and no new one can be taken",
       "free_no_channel": "Set the bot's channel first: Telegram → Menu and texts → Channel subscription",
@@ -2056,7 +2057,12 @@
     "clientGroup": "Client group",
     "clientGroupHint": "The plan's buyers and trial users go to this group unless their card gives them one of their own.",
     "clientGroupServers": "The group “{name}” has servers of its own: the plan's clients see those, not the ones chosen above.",
-    "clientGroupNone": "No group"
+    "clientGroupNone": "No group",
+    "orderEdit": "Reorder",
+    "orderList": "Plans in order",
+    "orderHint": "Buyers see the plans on sale in this order: in the bot, the Mini App and on the website. Drag a plan by the handle, move it with the arrow buttons or with the keyboard: Space, the arrows, Space.",
+    "moveUp": "Move plan “{name}” up",
+    "moveDown": "Move plan “{name}” down"
   },
   "presets": {
     "vless_reality_xhttp": "Main one for Russia: looks like plain HTTPS and keeps few connections",
