@@ -638,8 +638,11 @@ func (h *handlers) createInbound(ctx context.Context, in *createInboundInput) (*
 	row, err := h.d.Inbounds.Create(ctx, domain.NewInbound{
 		NodeID: b.NodeID, Preset: b.Preset, Type: b.Type, Fields: b.Fields, DisplayName: b.DisplayName,
 		Port: b.Port, Dest: b.Dest, Config: b.Config, ClientFormats: b.ClientFormats,
-		CertPEM: b.CertPEM, KeyPEM: b.KeyPEM, Tags: b.Tags,
+		CertPEM: b.CertPEM, KeyPEM: b.KeyPEM, Tags: b.Tags, KeepClient: keepsClient(ctx),
 	})
+	if errors.Is(err, domain.ErrClientEndpoint) {
+		return nil, requireSession(ctx, "config")
+	}
 	if err != nil {
 		return nil, inboundError(err, false)
 	}
@@ -746,7 +749,7 @@ func (h *handlers) updateInbound(ctx context.Context, in *patchInboundInput) (*i
 		Dest: b.Dest, ServerName: b.ServerName, Fingerprint: b.Fingerprint, Obfs: b.Obfs, XHTTP: b.XHTTP,
 		DisplayName: b.DisplayName, CertPEM: b.CertPEM, KeyPEM: b.KeyPEM, ClearCert: b.ClearCert != nil && *b.ClearCert,
 		Listen: b.Listen, AutoPort: b.AutoPort, AutoSNI: b.AutoSNI, Outbound: b.Outbound, ExitNodeID: b.ExitNodeID, PoolID: b.PoolID,
-		SNI443: b.SNI443, InAuto: b.InAuto, Tags: b.Tags}
+		SNI443: b.SNI443, InAuto: b.InAuto, Tags: b.Tags, KeepClient: keepsClient(ctx)}
 	if c := b.Client; c != nil {
 		// The address clients connect to: like the panel's public host, not for a key.
 		if err := requireSession(ctx, "client"); err != nil {
@@ -758,6 +761,9 @@ func (h *handlers) updateInbound(ctx context.Context, in *patchInboundInput) (*i
 		}
 	}
 	prev, row, err := h.d.Inbounds.Update(ctx, in.ID, p)
+	if errors.Is(err, domain.ErrClientEndpoint) {
+		return nil, requireSession(ctx, "config")
+	}
 	if err != nil {
 		return nil, inboundError(err, b.Dest != nil)
 	}
@@ -790,6 +796,12 @@ func (h *handlers) updateInbound(ctx context.Context, in *patchInboundInput) (*i
 	v := h.viewInbound(ctx, row, last)
 	h.withSNIClash(ctx, &v)
 	return &inboundOutput{Body: v}, nil
+}
+
+// keepsClient: the caller may not change where clients connect (requireSession refuses it
+// the client endpoint), through the whole template (config) either.
+func keepsClient(ctx context.Context) bool {
+	return requireSession(ctx, "config") != nil
 }
 
 // expertSession keeps an inbound's expert fields to the admin's session (requireSession):

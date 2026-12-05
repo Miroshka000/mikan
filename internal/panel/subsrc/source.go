@@ -392,9 +392,10 @@ func (h *Handler) hosts(ctx context.Context, ins []db.Inbound) (map[int64][]db.I
 	return out, nil
 }
 
-// customCertMeta extracts the SHA-256 pin (when not verified by system roots), default SNI,
-// and covered DNS names from a custom inbound PEM certificate chain.
-func customCertMeta(certPEM string) (pin, sni string, names []string) {
+// certMetaOf extracts the SHA-256 pin (when not verified by system roots), default SNI,
+// and covered DNS names from a custom inbound PEM certificate chain (customCertMeta keeps
+// what it found).
+func certMetaOf(certPEM string) (pin, sni string, names []string) {
 	var chain []*x509.Certificate
 	for rest := []byte(certPEM); ; {
 		var blk *pem.Block

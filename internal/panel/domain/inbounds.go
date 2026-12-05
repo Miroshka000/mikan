@@ -3,6 +3,7 @@ package domain
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net"
 	"net/netip"
@@ -34,6 +35,9 @@ var (
 	// ErrInboundChanged: someone else kept changing the inbound while the change was
 	// checked; nothing was written, the caller may try again.
 	ErrInboundChanged = errors.New("inbound_changed")
+	// ErrClientEndpoint: the template would send clients elsewhere, which its caller may
+	// not (NewInbound.KeepClient, InboundPatch.KeepClient).
+	ErrClientEndpoint = errors.New("client_endpoint")
 )
 
 // errStale: the inbound differs from the row the checks of this attempt ran on.
@@ -97,6 +101,9 @@ type NewInbound struct {
 	CertPEM       string               // optional custom TLS cert PEM (expert mode)
 	KeyPEM        string               // optional custom TLS private key PEM (expert mode)
 	Tags          []string             // the admin's labels, as a user's (EncodeTags)
+	// KeepClient: the caller may not say where clients connect (an API key, a support
+	// operator outside the extended mode): a template that does is ErrClientEndpoint.
+	KeepClient bool
 }
 
 // InboundPatch changes an inbound; a nil field stays as it is.
@@ -136,6 +143,11 @@ type InboundPatch struct {
 	// (ErrInboundChanged).
 	FromPort *string
 
+	// KeepClient: the caller may not change where clients connect (an API key, a support
+	// operator outside the extended mode), through the whole template either: a patch
+	// whose template sends them elsewhere is ErrClientEndpoint.
+	KeepClient bool
+
 	// defaultHost: the default host's own fields, written with the template (UpdateHost).
 	defaultHost *defaultHost
 }
@@ -158,6 +170,22 @@ type ClientEndpoint struct {
 	SNI    string
 	Host   string     // HTTP Host of WebSocket and XHTTP
 	CDN    *proto.CDN // the apps reach the node through a CDN; nil: not
+}
+
+// clientTarget is what a template says about where clients connect, as one comparable
+// value: its client endpoint (ClientEndpoint, the CDN included) and an expert's client
+// configs of every format, which may name any server. The fingerprint and the XHTTP
+// tuning of mikan.client send nobody elsewhere and are left out.
+func clientTarget(t proto.Template) string {
+	ext := t.Ext()
+	c := ext.Client
+	b, _ := json.Marshal(struct {
+		Server, SNI, Host string
+		Port              int
+		CDN               *proto.CDN
+		Formats           *proto.ClientFormats
+	}{c.Server, c.SNI, c.Host, c.Port, ext.CDN, ext.ClientFormats})
+	return string(b)
 }
 
 type preparedInbound struct {
@@ -272,6 +300,13 @@ func (s *Inbounds) prepareInbound(ctx context.Context, in NewInbound, reserved [
 				return preparedInbound{}, err
 			}
 			config = proto.Marshal(t0)
+		}
+	}
+	// Before the node is asked: a template that names where clients connect is refused
+	// to a caller that may not, whatever else it holds.
+	if in.KeepClient {
+		if t0, perr := proto.Parse(config); perr == nil && clientTarget(t0) != clientTarget(nil) {
+			return preparedInbound{}, ErrClientEndpoint
 		}
 	}
 	t, config, err := s.checkTemplateWithCert(ctx, node, config, port, certPEM, keyPEM)
@@ -485,6 +520,16 @@ func (s *Inbounds) update(ctx context.Context, id int64, p InboundPatch) (prev, 
 	}
 	if next.Config, err = editTemplate(next.Config, p); err != nil {
 		return fail(err)
+	}
+	// Checked on the row this attempt read, so a retry compares with what is saved then. A
+	// template that does not parse is the checks' to refuse; a saved one that does not has
+	// no clients to keep.
+	if p.KeepClient {
+		nt, perr := proto.Parse(next.Config)
+		pt, _ := proto.Parse(prev.Config)
+		if perr == nil && clientTarget(nt) != clientTarget(pt) {
+			return fail(ErrClientEndpoint)
+		}
 	}
 	if p.DisplayName != nil {
 		next.DisplayName = strings.TrimSpace(*p.DisplayName)

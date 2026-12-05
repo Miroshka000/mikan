@@ -149,3 +149,69 @@ func TestNodeUpdateAuditedWhenDefaultsFail(t *testing.T) {
 		t.Fatalf("mode %q, node.update audited %d times, node.seed_defaults %d", n.Mode, f.audited("node.update"), f.audited("node.seed_defaults"))
 	}
 }
+
+// Where clients connect is the admin's session's however it is written: a full key that
+// may not send the client endpoint may not send it in the whole template either, when it
+// changes an inbound or makes one; the rest of the template stays the key's to change.
+func TestKeyKeepsWhereClientsGo(t *testing.T) {
+	f := newHostFixture(t, false, func(d *Deps) {
+		d.Inbounds, d.Nodes = domain.NewInbounds(d.Store, nil, d.Now), nil
+	})
+	code, body := f.send(http.MethodPost, "/api/v1/inbounds", `{"preset": "vless_tls_ws"}`)
+	if code != http.StatusCreated {
+		t.Fatalf("create: %d %s", code, body)
+	}
+	var in InboundView
+	if err := json.Unmarshal([]byte(body), &in); err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/v1/inbounds/" + strconv.FormatInt(in.ID, 10)
+	if code, body = f.send(http.MethodPatch, path, `{"client": {"server": "cdn.example.com", "port": 0, "sni": "", "host": ""}}`); code != http.StatusOK {
+		t.Fatalf("the session's client endpoint: %d %s", code, body)
+	}
+	if err := json.Unmarshal([]byte(body), &in); err != nil {
+		t.Fatal(err)
+	}
+	key := func(method, path string, body map[string]any) *httptest.ResponseRecorder {
+		t.Helper()
+		raw, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(method, path, strings.NewReader(string(raw)))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer mk_FullKeyFullKeyFullKeyFullKey0123456789")
+		rec := httptest.NewRecorder()
+		f.handler.ServeHTTP(rec, req)
+		return rec
+	}
+	moved := strings.Replace(in.Config, "cdn.example.com", "elsewhere.example.com", 1)
+	if rec := key(http.MethodPatch, path, map[string]any{"config": moved}); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "session_only") {
+		t.Fatalf("a key's template with another client server: %d %s", rec.Code, rec.Body.String())
+	}
+	tpl, err := proto.Parse(in.Config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tpl["ws-path"] = "/other"
+	rec := key(http.MethodPatch, path, map[string]any{"config": proto.Marshal(tpl)})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("a key's template with the same clients: %d %s", rec.Code, rec.Body.String())
+	}
+	var got InboundView
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got.Config, "/other") || !strings.Contains(got.Config, "cdn.example.com") || strings.Contains(got.Config, "elsewhere") {
+		t.Fatalf("saved for the key:\n%s", got.Config)
+	}
+
+	custom := map[string]any{"preset": "custom", "port": "18443", "config": "type: anytls\nmikan:\n  client:\n    server: elsewhere.example.com\n"}
+	if rec := key(http.MethodPost, "/api/v1/inbounds", custom); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "session_only") {
+		t.Fatalf("a key's new template naming where clients go: %d %s", rec.Code, rec.Body.String())
+	}
+	custom["config"] = "type: anytls\n"
+	if rec := key(http.MethodPost, "/api/v1/inbounds", custom); rec.Code != http.StatusCreated {
+		t.Fatalf("a key's new template: %d %s", rec.Code, rec.Body.String())
+	}
+}
