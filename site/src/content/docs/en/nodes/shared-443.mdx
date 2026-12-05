@@ -17,7 +17,7 @@ Port 443 looks the most ordinary on a server and is the least often blocked. But
 
 1. Free port 443/tcp on the node's server. If a node protocol or another program holds it, the router does not start, and the node card shows "Port 443 cannot be taken" with the reason. Move the protocol off 443 (on a new node that is VLESS · REALITY · XHTTP) to another port, and in step 3 turn "Through shared 443" on for it: clients still come to 443.
 
-2. **Nodes → the node → Configure**, the **Shared port 443 (SNI router)** switch. Save.
+2. **Servers → the node → Configure → Network**, the **Shared port 443 (SNI router)** switch. Save.
 
 3. In the settings of each protocol that should live on 443 turn on **Through shared 443**. If the node's router is off, the panel says so: the protocol stays on its own port until the router is on.
 

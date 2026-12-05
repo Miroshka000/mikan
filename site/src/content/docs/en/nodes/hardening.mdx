@@ -7,7 +7,7 @@ description: The node's API for the panel's address only (an nftables rule, self
 The node's API from the panel's IP only and the redirect are new in 0.5.2.0 and exist for remote nodes.
 :::
 
-Two settings in **Nodes → the node → Configure** make a node's server less visible to scanners. The node on the panel's own server ("Own node") has neither: it talks to the panel over a socket and opens no API port. The third, [open ports of the server](#open-ports-of-the-server), exists on every node: it decides what the node's clients reach on the server itself.
+Two settings in **Servers → the node → Configure → Network** make a node's server less visible to scanners. The node on the panel's own server ("Own node") has neither: it talks to the panel over a socket and opens no API port. The third, [open ports of the server](#open-ports-of-the-server), exists on every node: it decides what the node's clients reach on the server itself.
 
 ## Node API from the panel's IP only
 
@@ -84,7 +84,7 @@ A node older than 0.5.2.1, or a node under a panel older than 0.5.2.1, does not 
 The line "How the server looks from outside" is in the check of every node.
 :::
 
-**Nodes → Check node** ends with what in the node's setup makes its server stand out to someone who looks at it from outside: a scanner that connects to its ports, a network that sees where its clients go. These are warnings, not errors: everything works, but the server is easier to tell from an ordinary site.
+**Servers → a node's ⋯ → Check node** ends with what in the node's setup makes its server stand out to someone who looks at it from outside: a scanner that connects to its ports, a network that sees where its clients go. These are warnings, not errors: everything works, but the server is easier to tell from an ordinary site.
 
 | Warning | What to do |
 |---|---|

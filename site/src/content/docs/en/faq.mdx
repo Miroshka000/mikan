@@ -93,7 +93,7 @@ A subscription gives an app only what it can run. Happ and v2RayTun will not get
 
 sing-box apps (SFA, SFI, SFM, SFT) get a node's protocols on TLS only if the node has a public certificate. While the node has a self-signed certificate with a pin, these protocols are not given to them, and TUIC goes without certificate verification. What to do:
 
-1. Open the node's card in **Nodes**: the "Certificate" row shows what is in use and why there is no public one. Click "Get now".
+1. Open the node in **Servers**: the "Certificate" row of its card shows which certificate is in use. Click "Get now" in **Configure → Certificate**.
 2. If it says "update the node", update it with the **Update** button: nodes older than the panel cannot get a public certificate.
 3. If the certificate is not issued, open port 80/tcp on the node's server (`mikan update` on the node opens it in ufw) and click "Check the certificate" in **Settings → Security**.
 4. After that, ask to refresh the subscription. Links switch once the node has taken the new certificate, and apps that have not refreshed the subscription keep the old link.

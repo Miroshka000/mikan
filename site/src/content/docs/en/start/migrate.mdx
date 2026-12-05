@@ -12,7 +12,7 @@ A move from another panel is an installation, an import of the users and a switc
 - **On a new server.** The old panel keeps working until you have checked everything, and clients notice nothing until the domain is switched.
 - **On the old panel's server.** The installer does not stop on busy ports: the protocols on them get other free ports, see [Installation](/mikan/en/start/install/#what-the-installer-asks). The mikan panel runs in the server's own network, so the import reaches the old panel at its usual address. If it serves plain http on its port, `http://127.0.0.1:PORT` works (for 3x-ui, with its secret path): plain `http://` is allowed only to this server and the local network. If it serves https itself (Marzban with `UVICORN_SSL_*`, 3x-ui with a certificate), give the address you open it at in the browser, `https://domain:port`. The steps go a little differently on the same server, see [below](#on-the-same-server).
 
-The old panel's node servers become mikan nodes like any other: the command with a key from the **Nodes** page, see [Nodes](/mikan/en/nodes/nodes/).
+The old panel's node servers become mikan nodes like any other: the command with a key from the **Servers** page, see [Nodes](/mikan/en/nodes/nodes/).
 
 ## The order
 

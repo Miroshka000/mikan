@@ -11,7 +11,7 @@ A node accepts client connections, and a core runs inside it: Citrus (mihomo bef
 
 <Steps>
 
-1. In the **Nodes** section click "Add node" and fill in:
+1. In the **Servers** section click "Add node" and fill in:
    - **Name**: the group in the subscription. A flag at the start of the name is added to the names of its protocols, for example "🇺🇸 VLESS XHTTP".
    - **Server IP**.
    - **Domain**, optional: used instead of the IP in Hysteria2 and TUIC links, and the panel orders the node's certificate for it. Without a domain, the certificate is issued for the IP.
@@ -88,14 +88,14 @@ The exit of several protocols at once is changed with the **Way out to the inter
 
 ## Server order
 
-Since 0.5.2.1. **Protocols → Subscription order** opens one window with every server clients get: each address for clients of each protocol, of all the nodes at once, in the order they appear in the apps. Drag a server by the handle on its left, or move it with the keyboard: Space picks it up, the arrows move it, Space drops it, Esc puts it back. **Save order** keeps it. Each client gets the servers its plan and group allow in this same order, in every app.
+Since 0.5.2.1. **Servers → Subscription order** (with several nodes, the **Server order** button there) opens one window with every server clients get: each address for clients of each protocol, of all the nodes at once, in the order they appear in the apps. Drag a server by the handle on its left, or move it with the keyboard: Space picks it up, the arrows move it, Space drops it, Esc puts it back. **Save order** keeps it. Each client gets the servers its plan and group allow in this same order, in every app.
 
 - **By node** puts each node's servers together, the nodes in their order.
 - **By exit country** (there when [cascades](/mikan/en/nodes/cascades/) are set up) puts a cascade next to the servers of the node it leaves to the internet through: for example, first everything that exits in the Netherlands, then everything that exits in Germany.
 
 A node goes where its first server is: the panel lists the nodes in this order, and the Clash apps show the countries' groups in it.
 
-The order of the nodes themselves is changed in **Nodes → Reorder**: drag a node the same way, and each node's servers go in the subscription as one block, keeping their order within the node. When the servers of different nodes are mixed now, the panel first asks whether to put them together by node. The **Server order** button there opens the window with every server.
+The order of the nodes themselves is changed in **Servers → Subscription order** when there is more than one node: drag a node the same way, and each node's servers go in the subscription as one block, keeping their order within the node. When the servers of different nodes are mixed now, the panel first asks whether to put them together by node. The **Server order** button there opens the window with every server.
 
 A new address for clients goes right after its protocol's servers, a new protocol after its node's servers, a new node at the end.
 
@@ -163,7 +163,7 @@ They need the `mikan update` command once on their server, and the panel shows i
 
 ## Share the channel evenly
 
-In **Edit node**, the **Share the channel evenly** switch and the **Channel width** in Mbit/s: what the node really gives each way. "From the test" takes the number from the last [speed check](#speed-check).
+In the node's settings, on the **Network** tab, the **Share the channel evenly** switch and the **Channel width** in Mbit/s: what the node really gives each way. "From the test" takes the number from the last [speed check](#speed-check).
 
 Every second the node looks at who is downloading now and splits the channel evenly between them. Light users get what they need, and the rest goes to those who hit their share, so the channel does not sit idle. A user alone gets the whole channel. A plan's speed stays the ceiling.
 
@@ -171,13 +171,13 @@ Once it is on, the node's clients reconnect once; the apps do it themselves. Whi
 
 ## In auto select
 
-In **Edit node** the **In auto select** switch, on by default. Turn it off for a server the apps must not pick on their own, such as one for whitelists. The node's servers leave the "Auto" group in every subscription format (Clash, sing-box, Xray) and stay in the list and in their country's group, to pick by hand. With it off on every node, "Auto" takes all the servers.
+In the node's settings, on the **General** tab, the **In auto select** switch, on by default. Turn it off for a server the apps must not pick on their own, such as one for whitelists. The node's servers leave the "Auto" group in every subscription format (Clash, sing-box, Xray) and stay in the list and in their country's group, to pick by hand. With it off on every node, "Auto" takes all the servers.
 
 A node that does not answer the panel for over 5 minutes leaves "Auto" by itself and comes back once it answers. The apps learn of it with their next subscription update.
 
 ## Server billing
 
-In **Edit node** → **Server billing** you keep where the server is and how it is paid for: the provider, the payment date, how often it repeats (once, every 1, 3, 6 or 12 months), the plan's traffic, the day its counter resets and at what percent to tell you. The panel pays and limits nothing, it only reminds. Dates are UTC.
+In the node's settings, **Balance** tab → **Server billing**, you keep where the server is and how it is paid for: the provider, the payment date, how often it repeats (once, every 1, 3, 6 or 12 months), the plan's traffic, the day its counter resets and at what percent to tell you. The panel pays and limits nothing, it only reminds. Dates are UTC.
 
 - The **payment date** can be any payment of the series: the panel counts the next one and shows it on the node's card. When a month has no such day (the 31st in November), the payment falls on the month's last day. As many days before it as **Remind** says (3 by default, 0 for none), "Server payment due" comes in Telegram, once a payment.
 - The **plan traffic** is what the provider gives a period; empty for no limit. A period starts on the **reset day** of each month (the month's last day when it is shorter). The panel counts everything the node carried in the period: its users' traffic and the other nodes' cascades, up and down together, as on the node's traffic chart. The card shows a bar of how much of how much and the reset date. When the set percent is reached (80 by default), "Server traffic running out" comes in Telegram, once a period.
@@ -186,13 +186,13 @@ A provider may count traffic its own way (outgoing only, or with its overhead), 
 
 ## Tags
 
-Since 0.5.2.1. In **Edit node** the **Tags** field: your own words split by commas, such as `germany, whitelist`, as a client's tags. The node's card shows them, and the row of tags above the list of nodes shows only the nodes with the tag you pick (while you order the nodes, all of them show). Clients do not see tags. Protocols have tags of their own, see [Protocol presets](/mikan/en/protocols/presets/#connection-settings).
+Since 0.5.2.1. In the node's settings, on the **General** tab, the **Tags** field: your own words split by commas, such as `germany, whitelist`, as a client's tags. The node's card shows them, and the row of tags above the list of nodes shows only the nodes with the tag you pick (while you order the nodes, all of them show). Clients do not see tags. Protocols have tags of their own, see [Protocol presets](/mikan/en/protocols/presets/#connection-settings).
 
 In the API a node has `tags` (up to 20, on create and change), and `GET /api/v1/nodes?tag=hetzner` lists only the nodes with that tag, in any letter case.
 
 ## Front page for strangers
 
-In **Edit node** → **Front page for strangers**: "Maintenance", "Cats clicker" or, since 0.5.2.1, "Your own site" from the builder, the same pages as the panel's first page. A stranger who opens the server in a browser sees it instead of a bare 404:
+In the node's settings, **Network** tab → **Front page for strangers**: "Maintenance", "Cats clicker" or, since 0.5.2.1, "Your own site" from the builder, the same pages as the panel's first page. A stranger who opens the server in a browser sees it instead of a bare 404:
 
 - VLESS and Trojan on XHTTP, WebSocket or gRPC give it to any request that is not theirs, on any domain of theirs;
 - with the **shared port 443**, the node's own domain and a request with no name (by IP) get it too: on the node's real certificate, TLS 1.2 or later, with HSTS. A domain a protocol on the shared 443 takes stays with the protocol.

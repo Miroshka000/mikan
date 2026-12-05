@@ -113,7 +113,7 @@ So port 80/tcp must be open on the node's server. The installer opens it in ufw,
 
 The certificate used by the node's protocols on TLS is chosen in this order:
 
-1. The node's own uploaded certificate (**Nodes → node → ⋯ → Certificate**, or `mikan cert set ... --node N`). It wins over everything.
+1. The node's own uploaded certificate (**Servers → node → Configure → Certificate**, or `mikan cert set ... --node N`). It wins over everything.
 2. The public certificate the panel got for this node.
 3. On the panel's own node: the panel's public certificate (for a domain, and now also for an IP).
 4. A self-signed certificate whose fingerprint (the pin) goes into links. Only as a fallback.
