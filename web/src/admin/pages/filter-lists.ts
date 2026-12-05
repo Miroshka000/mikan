@@ -14,7 +14,7 @@ export function useIngressLists() {
   return useQuery({
     queryKey: listKeys.all,
     queryFn: ({ signal }) => unwrap(api.GET("/api/v1/filters/lists", { signal })),
-    refetchInterval: (q) => (q.state.data?.items.some((l) => listStatus(l) === "waiting") ? 3_000 : false),
+    refetchInterval: (q) => (q.state.data?.items.some((l) => listStatus(l) === "waiting") ? 5_000 : false),
   });
 }
 

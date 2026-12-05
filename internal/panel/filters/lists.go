@@ -33,8 +33,9 @@ const (
 	retryEvery   = 30 * time.Minute
 	// listsTick is how often the worker looks for the lists that are due.
 	listsTick = 5 * time.Minute
-	// fetchParallel bounds the downloads the worker makes at once.
-	fetchParallel = 4
+	// fetchParallel bounds the downloads the worker makes at once: each may hold some twenty
+	// megabytes while a 2 MiB list of single addresses is read.
+	fetchParallel = 2
 )
 
 // What the admin's requests are refused with, besides the problems of an address
@@ -161,7 +162,7 @@ func (l *Lists) Update(ctx context.Context, id int64, p ListPatch) (db.IngressLi
 		if err := l.normalize(&in); err != nil {
 			return err
 		}
-		if err := l.prepareUpdate(ctx, q, was, in); err != nil {
+		if err := prepareUpdate(ctx, q, was, in); err != nil {
 			return err
 		}
 		row, err = q.UpdateIngressList(ctx, db.UpdateIngressListParams{ID: id, Name: in.Name, Url: in.URL, Enabled: in.Enabled})
@@ -176,7 +177,8 @@ func (l *Lists) Update(ctx context.Context, id int64, p ListPatch) (db.IngressLi
 	if nodesSee(was) != nodesSee(row) {
 		l.changed()
 	}
-	if row.Enabled && row.CheckedAt == 0 {
+	// A list turned on may be due, one at a new address is.
+	if row.Enabled && (!was.Enabled || row.CheckedAt == 0) {
 		l.wakeUp()
 	}
 	return row, nil
@@ -198,7 +200,7 @@ func patched(cur db.IngressList, p ListPatch) ListInput {
 
 // prepareUpdate drops the download of a list given another address, and checks the total of a
 // list being turned on.
-func (l *Lists) prepareUpdate(ctx context.Context, q *db.Queries, was db.IngressList, in ListInput) error {
+func prepareUpdate(ctx context.Context, q *db.Queries, was db.IngressList, in ListInput) error {
 	if in.URL != was.Url {
 		if err := q.ResetIngressList(ctx, was.ID); err != nil {
 			return err
@@ -286,25 +288,15 @@ func (l *Lists) keep(ctx context.Context, cur db.IngressList, d listDigest, stat
 			row = was
 			return err
 		}
-		failed := code
-		if failed == "" && was.Enabled {
-			if err := fitsTotal(ctx, q, cur.ID, int32(d.count)); errors.Is(err, ErrListTotal) {
-				failed = FailTotal
-			} else if err != nil {
-				return err
-			}
+		failed, err := verdict(ctx, q, was, d, code)
+		if err != nil {
+			return err
 		}
 		if failed != "" {
 			row, err = q.FailIngressList(ctx, db.FailIngressListParams{ID: cur.ID, CheckedAt: at, LastError: failed, ResponseCode: int32(status)})
 			return err
 		}
-		if d.sum != was.Sha256 {
-			if err := q.SetIngressListNetworks(ctx, db.SetIngressListNetworksParams{ListID: cur.ID, Networks: d.text}); err != nil {
-				return err
-			}
-		}
-		row, err = q.StoreIngressList(ctx, db.StoreIngressListParams{ID: cur.ID, NetworkCount: int32(d.count), Skipped: int32(d.skipped),
-			Sha256: d.sum, ResponseCode: int32(status), At: at})
+		row, err = storeDigest(ctx, q, was, d, status, at)
 		return err
 	})
 	if err != nil {
@@ -315,6 +307,30 @@ func (l *Lists) keep(ctx context.Context, cur db.IngressList, d listDigest, stat
 		l.changed()
 	}
 	return row, nil
+}
+
+// verdict is the code a download is not taken with: its own failure, or FailTotal for a list
+// that is on and would pass MaxListsNetworks with the other enabled lists.
+func verdict(ctx context.Context, q *db.Queries, was db.IngressList, d listDigest, code string) (string, error) {
+	if code != "" || !was.Enabled {
+		return code, nil
+	}
+	err := fitsTotal(ctx, q, was.ID, int32(d.count))
+	if errors.Is(err, ErrListTotal) {
+		return FailTotal, nil
+	}
+	return "", err
+}
+
+// storeDigest keeps a good download; its networks are written again only when they changed.
+func storeDigest(ctx context.Context, q *db.Queries, was db.IngressList, d listDigest, status int, at int64) (db.IngressList, error) {
+	if d.sum != was.Sha256 {
+		if err := q.SetIngressListNetworks(ctx, db.SetIngressListNetworksParams{ListID: was.ID, Networks: d.text}); err != nil {
+			return db.IngressList{}, err
+		}
+	}
+	return q.StoreIngressList(ctx, db.StoreIngressListParams{ID: was.ID, NetworkCount: int32(d.count), Skipped: int32(d.skipped),
+		Sha256: d.sum, ResponseCode: int32(status), At: at})
 }
 
 // logDownload says how a download went; the address's path and query are left out of the

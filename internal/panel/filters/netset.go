@@ -99,7 +99,8 @@ type span struct{ first, last u128 }
 type netSet struct{ v4, v6 []span }
 
 func newNetSet(ps []netip.Prefix) netSet {
-	var s netSet
+	// Lists are mostly IPv4.
+	s := netSet{v4: make([]span, 0, len(ps))}
 	for _, p := range ps {
 		if !p.IsValid() {
 			continue
@@ -115,8 +116,6 @@ func newNetSet(ps []netip.Prefix) netSet {
 	}
 	return netSet{merge(s.v4), merge(s.v6)}
 }
-
-func (s netSet) empty() bool { return len(s.v4)+len(s.v6) == 0 }
 
 func (s netSet) union(o netSet) netSet {
 	return netSet{merge(slices.Concat(s.v4, o.v4)), merge(slices.Concat(s.v6, o.v6))}
@@ -171,7 +170,8 @@ func touches(prev, r span) bool {
 
 // cut is what is left of the spans once the holes are cut out; both are in order and merged.
 func cut(rs, holes []span) []span {
-	var out []span
+	// A hole splits a span in two at most.
+	out := make([]span, 0, len(rs)+len(holes))
 	j := 0
 	for _, r := range rs {
 		// A hole that ends before this span ends before every span after it too.

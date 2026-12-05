@@ -42,6 +42,7 @@ var protectedNets = newNetSet([]netip.Prefix{
 // at all, or one wider than a /8 (an IPv6 /16).
 func parseList(body []byte) (nets []netip.Prefix, skipped int) {
 	body = bytes.TrimPrefix(body, []byte("\xef\xbb\xbf"))
+	nets = make([]netip.Prefix, 0, bytes.Count(body, []byte("\n"))+1)
 	for raw := range bytes.Lines(body) {
 		line := string(raw)
 		if i := strings.IndexAny(line, "#;"); i >= 0 {
@@ -88,7 +89,13 @@ func digestList(body []byte) (listDigest, error) {
 	if len(nets) == 0 {
 		return listDigest{}, &listError{code: FailFormat}
 	}
-	ps := newNetSet(nets).minus(protectedNets).prefixes()
+	set := newNetSet(nets).minus(protectedNets)
+	// Each span is one network at least: a list of too many spans is refused before its
+	// networks are made, which a 2 MiB list of single addresses would take megabytes for.
+	if len(set.v4)+len(set.v6) > MaxListNetworks {
+		return listDigest{}, &listError{code: FailTooMany}
+	}
+	ps := set.prefixes()
 	if len(ps) > MaxListNetworks {
 		return listDigest{}, &listError{code: FailTooMany}
 	}
