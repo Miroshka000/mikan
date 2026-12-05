@@ -1349,14 +1349,14 @@
     "serversOwnShort": "own servers: {n}",
     "hostsShort": "addresses by group: {n}",
     "hostsTitle": "Addresses for clients",
-    "hostsHint": "Who gets an address is set at the address: Protocols, the Configure button, the Addresses for clients block, its Groups field.",
+    "hostsHint": "Who gets an address is set at the address: Servers, the protocol on its node's card, the Addresses for clients block, its Groups field.",
     "hostsNone": "No address is given out by this group: its clients get the same addresses as everyone.",
     "hostsLabel": "Addresses given out by this group",
     "hostModes": {
       "only": "groups only",
       "never": "all but this group"
     },
-    "hostsEdit": "Open Protocols",
+    "hostsEdit": "Open Servers",
     "created": "Group “{name}” created",
     "saved": "Group saved",
     "deleted": "Group “{name}” deleted",
@@ -1789,7 +1789,7 @@
       "allowClient": "Allow {site} for this client",
       "hint": "Traffic by site, with no times or addresses. Kept for {n, plural, one {# day} other {# days}}; turned on on the Filters page."
     },
-    "noProtocols": "No protocols are on: turn some on or add them in Protocols.",
+    "noProtocols": "No protocols are on: turn some on or add them in Servers.",
     "subLog": {
       "title": "Subscription request log",
       "off": "off",
@@ -2700,7 +2700,7 @@
     "groupAuto": "Auto select",
     "groupAutoHint": "The item that picks the fastest server by itself.",
     "preview": "Subscription preview",
-    "previewHint": "This is how the subscription looks in Clash apps. Server names are changed under «Protocols».",
+    "previewHint": "This is how the subscription looks in Clash apps. Server names are changed in the protocols' settings under Servers.",
     "routing": "Routing in Clash apps",
     "routingHint": "For every app: Clash apps get all of it, sing-box (SFA, SFI, SFM) nearly all, Happ and INCY all Xray can carry inside their configs (Subscription → Apps), and with links only the sites and IPs when the Happ card says so.",
     "routingRuDirect": "Russian sites direct",
@@ -2979,7 +2979,7 @@
         "api_lockdown": "The node's API answers only the panel",
         "auto_off": "{inbound}: turn off the automatic change of the port and of the camouflage site",
         "disable": "{inbound}: turn off. The protocol {type} on port {port} looks like nothing: the port takes a connection and stays silent to any probe, which is how it is known. It cannot go behind the shared 443. Clients that use it lose it.",
-        "udp_ports": "The protocols {inbounds} work over UDP on ports of their own: they cannot go behind the shared port 443. A TCP scan does not find them, but the UDP stream itself is seen. Keep them if clients need them on poor links, or turn them off in the Protocols section.",
+        "udp_ports": "The protocols {inbounds} work over UDP on ports of their own: they cannot go behind the shared port 443. A TCP scan does not find them, but the UDP stream itself is seen. Keep them if clients need them on poor links, or turn them off under Servers.",
         "port_443_busy": "Port 443 is held by a protocol that cannot work behind the shared port. Move it to another port, and the preset gathers the rest behind 443.",
         "port_443_panel": "Port 443 of this server is taken by the panel itself, so the shared port 443 cannot be turned on for its node. Move the panel to another port, and the preset gathers the protocols behind 443.",
         "same_name": "The name {name} belongs to another protocol behind the shared 443. Give the protocol a name of its own for clients (SNI) or turn it off.",
@@ -2995,7 +2995,7 @@
       "off": "Off",
       "record": "Into TLS records",
       "tcp": "Into TCP packets",
-      "note": "The app cuts its ClientHello so that a DPI cannot read the server name in it. TLS records go in one packet and cost nothing; TCP packets go with a pause, sturdier, but the connection takes longer to start. VLESS, Trojan and AnyTLS on the node's certificate and REALITY are split. Xray configs (Happ, INCY), sing-box apps (but for REALITY) and Clash apps whose core has fragment-opts (ClashFest, SlothClash) get it. An address can set its own in Protocols."
+      "note": "The app cuts its ClientHello so that a DPI cannot read the server name in it. TLS records go in one packet and cost nothing; TCP packets go with a pause, sturdier, but the connection takes longer to start. VLESS, Trojan and AnyTLS on the node's certificate and REALITY are split. Xray configs (Happ, INCY), sing-box apps (but for REALITY) and Clash apps whose core has fragment-opts (ClashFest, SlothClash) get it. An address can set its own in its protocol's settings under Servers."
     },
     "adminLink": "Panel link",
     "adminLinkSub": "The panel opens only through this link. Keep it like a password.",
@@ -4751,8 +4751,8 @@
     "routeNodePick": "Pick a node",
     "routeNodeHint": "A remote node of the panel in a country where Telegram is open. The node passes only requests to Telegram; it needs 0.4.2 or later.",
     "routeNodeOld": "{name}: update to 0.4.2",
-    "routeNoNodes": "No remote nodes: connect a server in another country on the Nodes page.",
-    "routeOpenNodes": "Open Nodes",
+    "routeNoNodes": "No remote nodes: connect a server in another country on the Servers page.",
+    "routeOpenNodes": "Open Servers",
     "routeProxyLabel": "Proxy address",
     "routeProxyHint": "SOCKS5 or HTTP(S): socks5://login:password@host:port. The password stays in the panel and is not shown again.",
     "routeProxyKeep": "Saved: {proxy}. Leave the field empty to keep it.",
@@ -5392,7 +5392,7 @@
     "serversHint": "A protocol is in one group only: the group decides which traffic it spends. \"Whole server\" takes the free protocols; tick a protocol of another group on its own and it moves here. Which servers a plan includes is chosen in the plan itself.",
     "wholeNode": "Whole server",
     "inOther": "now in \"{name}\"",
-    "noInbounds": "No protocols yet: add them under Protocols.",
+    "noInbounds": "No protocols yet: add them under Servers.",
     "inTariffs": "In the plans",
     "inTariffsHint": "Closing and opening the group reaches the plan's clients at once and replaces the setting of this group made for clients by hand. The mode and the limit reach new clients, renewals, and \"Apply to the issued subscriptions\".",
     "noTariffs": "No plans yet.",
@@ -5506,7 +5506,7 @@
     "allow": "Allow only these networks",
     "denyHint": "Connections from the listed networks are refused, the rest are let in",
     "allowWarn": "Only the listed networks can connect: every other user loses access",
-    "nodes": "The nodes apply the filters. A node older than the panel skips them: update it on the Nodes page."
+    "nodes": "The nodes apply the filters. A node older than the panel skips them: update it on the Servers page."
   },
   "community": {
     "warnTitle": "These are not mikan's addons.",
@@ -6233,7 +6233,6 @@
     "kindSelf": "self-signed",
     "applying": "the node has not taken the new certificate yet",
     "nodeOrdering": "getting a public certificate",
-    "pinnedNote": "Self-signed certificate: sing-box apps (SFA, SFI) do not show the protocol, TUIC goes without a certificate check",
     "pinnedNoteNode": "The node's certificate is self-signed: sing-box apps (SFA, SFI) do not show its protocols on TLS, TUIC goes without a certificate check"
   },
   "certCheck": {
@@ -6725,7 +6724,7 @@
       "disagree": "The services disagree; mostly {country}",
       "noV6": "The node has no IPv6",
       "noNodesTitle": "No nodes yet",
-      "noNodesText": "A node runs the check: add one under Nodes.",
+      "noNodesText": "A node runs the check: add one under Servers.",
       "error": {
         "unreachable": "no answer",
         "unknown": "unreadable",
