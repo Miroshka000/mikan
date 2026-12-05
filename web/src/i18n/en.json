@@ -6024,7 +6024,7 @@
       "relay_ipv6": {
         "ok": "Port {port} is open over IPv6 ({addr})",
         "closed": "Port {port} does not answer over IPv6 ({addr}): cascades over IPv6 through this node fail. Open the port for IPv6 in the hoster's firewall and in ufw",
-        "refused": "Nothing listens on port {port} over IPv6 ({addr}): the node is older than 0.5.2.1-rc.16 and keeps the relay on IPv4 only",
+        "refused": "Nothing listens on port {port} over IPv6 ({addr}): a node older than 0.5.2.1-rc.16 keeps the relay on IPv4 only. This node is older or has not said its version yet",
         "no_route": "The panel cannot check the port over IPv6: its own server has no way there over IPv6"
       },
       "cascade": {
