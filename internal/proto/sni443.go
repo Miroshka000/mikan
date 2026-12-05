@@ -56,6 +56,24 @@ func Reality(t Template) bool {
 	return ok
 }
 
+// RealityDest is the REALITY target of a template and the names its clients send ("" and
+// none when it is no REALITY inbound).
+func RealityDest(t Template) (dest string, serverNames []string) {
+	r := t.section("reality-config")
+	if r == nil {
+		return "", nil
+	}
+	dest, _ = r["dest"].(string)
+	if names, ok := r["server-names"].([]any); ok {
+		for _, n := range names {
+			if s, ok := n.(string); ok {
+				serverNames = append(serverNames, s)
+			}
+		}
+	}
+	return dest, serverNames
+}
+
 // Silent says whether the template is a protocol with no handshake a stranger could read:
 // its TCP port takes a connection and answers nothing to whatever is sent. Nothing makes
 // such a port look like a site's, and it cannot go behind the router, which tells its

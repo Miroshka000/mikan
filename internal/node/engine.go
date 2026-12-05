@@ -95,10 +95,15 @@ type Engine struct {
 	// front is the page the router gives strangers on the node's own names (front.go).
 	front *frontPage
 	// The node's own site on loopback, the REALITY target of its own domain
-	// (front_loopback.go), and how its port went; nil: none.
+	// (front_loopback.go), and how its port went; nil: none. selfStealPort and selfStealOn are
+	// what the state asked for, kept under selfStealMu for RetrySelfSteal; selfStealNames are
+	// the names its REALITY inbounds show the site under (siteNames).
 	selfStealMu     sync.Mutex
 	selfSteal       *loopbackSite
+	selfStealPort   int
+	selfStealOn     bool
 	selfStealStatus atomic.Pointer[nodeapi.PortStatus]
+	selfStealNames  atomic.Pointer[map[string]bool]
 	// ipv6 is the node's last look at its IPv6, for Health (ipv6.go).
 	ipv6 ipv6Watch
 
@@ -509,7 +514,10 @@ func (e *Engine) apply(st nodeapi.DesiredState) (nodeapi.ApplyResult, error) {
 		e.front = newFrontPage()
 	}
 	e.front.set(st.FrontPage, st.TLS)
-	// The certificate is in place: the node's own site may answer with it.
+	// The certificate is in place: the node's own site may answer with it, also for the names
+	// its REALITY inbounds show it under.
+	names := siteNames(st)
+	e.selfStealNames.Store(&names)
 	e.setSelfSteal(st.SelfStealPort, st.SelfStealServe)
 	e.setRouter(st.Router, st.Inbounds)
 	recreated := make([]string, 0, len(started))

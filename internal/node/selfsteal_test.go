@@ -3,7 +3,9 @@ package node
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"strconv"
@@ -127,11 +129,98 @@ func TestOwnSiteOnABusyPort(t *testing.T) {
 	if st := e.selfStealStatus.Load(); st == nil || st.OK || st.Error == "" || e.selfSteal != nil {
 		t.Fatalf("a busy port: %+v", st)
 	}
+	e.RetrySelfSteal()
+	if e.selfSteal != nil {
+		t.Fatal("the site started on a port still held")
+	}
+	// The panel sends no state while nothing changes: the node's ticker tries the port again.
 	busy.Close()
-	e.setSelfSteal(port, true)
-	if st := e.selfStealStatus.Load(); st == nil || !st.OK {
+	e.RetrySelfSteal()
+	if st := e.selfStealStatus.Load(); st == nil || !st.OK || e.selfSteal == nil {
 		t.Fatalf("the port came free: %+v", st)
 	}
+	if status, _, _ := ownSite(t, port, "node.example.com"); status != http.StatusNotFound {
+		t.Fatalf("the site on the freed port: %d", status)
+	}
+	// A state without the site leaves nothing for the ticker to start.
+	e.setSelfSteal(port, false)
+	if e.RetrySelfSteal(); e.selfSteal != nil || !refused(port) {
+		t.Fatal("the ticker started a site no state asks for")
+	}
+}
+
+// The site answers the names the REALITY inbounds that show it send, on the node's
+// certificate even when that names another domain (an admin's own certificate): REALITY passes
+// their clients' ClientHello on to the site and its clients never read the names in the answer.
+// Any other name is refused as before, and an inbound with another target adds nothing.
+func TestOwnSiteAnswersItsInboundsNames(t *testing.T) {
+	e, err := Start(Options{DataDir: t.TempDir(), Version: "test", Log: quiet()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = e.Apply(nodeapi.DesiredState{Revision: 99})
+		e.Close()
+	})
+	certPEM, keyPEM := testCertPEM(t, "other.example.com")
+	site := freePortNumber(t)
+	reality := func(dest, name string) json.RawMessage {
+		return proto.Template{"type": "vless", "reality-config": map[string]any{"dest": dest, "private-key": relayKey,
+			"short-id": []any{"a1b2c3d4"}, "server-names": []any{name}}}.JSON()
+	}
+	st := nodeapi.DesiredState{Revision: 1, Inbounds: []nodeapi.Inbound{
+		{Name: "own", Port: freePort(t), Config: reality(net.JoinHostPort("127.0.0.1", strconv.Itoa(site)), "Node.Example.com.")},
+		{Name: "elsewhere", Port: freePort(t), Config: reality("www.example.org:443", "www.example.org")},
+	},
+		Slots: []nodeapi.Slot{{Name: "s1", UUID: "00000000-0000-4000-8000-000000000001", Secret: "a"}},
+		TLS:   &nodeapi.TLSFiles{CertPEM: certPEM, KeyPEM: keyPEM}, SelfStealPort: site, SelfStealServe: true}
+	if _, err := e.Apply(st); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]bool{"node.example.com": true, "other.example.com": true, "www.example.org": false, "stranger.example.net": false, "": false} {
+		if got := handshakes(site, name); got != want {
+			t.Errorf("%q: a handshake %v, want %v", name, got, want)
+		}
+	}
+}
+
+// The site's names come from the inbounds and the relay whose REALITY target it is, on
+// 127.0.0.1 or localhost; another port, another target or a state without the site adds none.
+func TestSiteNames(t *testing.T) {
+	reality := func(dest string, names ...any) json.RawMessage {
+		return proto.Template{"type": "vless", "reality-config": map[string]any{"dest": dest, "server-names": names}}.JSON()
+	}
+	st := nodeapi.DesiredState{SelfStealPort: 32767, SelfStealServe: true,
+		Inbounds: []nodeapi.Inbound{
+			{Name: "a", Config: reality("127.0.0.1:32767", "a.example.com")},
+			{Name: "b", Config: reality("LocalHost:32767", "B.example.com.")},
+			{Name: "c", Config: reality("127.0.0.1:2053", "c.example.com")},
+			{Name: "d", Config: reality("www.example.org:443", "www.example.org")},
+			{Name: "e", Config: proto.Template{"type": "trojan"}.JSON()},
+		},
+		Relay: &nodeapi.Relay{Config: reality("127.0.0.1:32767", "relay.example.com")},
+	}
+	got := siteNames(st)
+	want := map[string]bool{"a.example.com": true, "b.example.com": true, "relay.example.com": true}
+	if !maps.Equal(got, want) {
+		t.Fatalf("names %v, want %v", got, want)
+	}
+	st.SelfStealServe = false
+	if got := siteNames(st); len(got) != 0 {
+		t.Fatalf("no site, names %v", got)
+	}
+}
+
+// handshakes says whether the site on 127.0.0.1:port finishes a TLS handshake for name,
+// whatever certificate it gives.
+func handshakes(port int, name string) bool {
+	c, err := tls.DialWithDialer(&net.Dialer{Timeout: 5 * time.Second}, "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)),
+		&tls.Config{ServerName: name, InsecureSkipVerify: true})
+	if err != nil {
+		return false
+	}
+	c.Close()
+	return true
 }
 
 // A state that asks for the node's own site starts it once the certificate is in place: the

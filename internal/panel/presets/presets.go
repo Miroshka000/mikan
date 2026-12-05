@@ -291,21 +291,10 @@ func SetServerNames(t proto.Template, names []string) error {
 	return nil
 }
 
-// Dest reads the REALITY target of a template ("" when there is none).
+// Dest reads the REALITY target of a template ("" when there is none): proto.RealityDest,
+// which the node reads its own site's names with too.
 func Dest(t proto.Template) (dest string, serverNames []string) {
-	r, ok := t["reality-config"].(map[string]any)
-	if !ok {
-		return "", nil
-	}
-	dest, _ = r["dest"].(string)
-	if names, ok := r["server-names"].([]any); ok {
-		for _, n := range names {
-			if s, ok := n.(string); ok {
-				serverNames = append(serverNames, s)
-			}
-		}
-	}
-	return dest, serverNames
+	return proto.RealityDest(t)
 }
 
 // Rekey gives a copy of an inbound keys of its own, so the copy and the original never
