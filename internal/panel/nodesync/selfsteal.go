@@ -66,6 +66,8 @@ func (s *Syncer) version() string {
 
 // publicCert says whether the node's certificate is one clients trust (no pin): its own
 // site then shows what a site of its domain shows, where a self-signed one would stand out.
+// A certificate that cannot be read is none: the state's own read of it, which follows in
+// the same desiredPin, fails with the error.
 func (s *Syncer) publicCert() bool {
 	files, pin, err := s.tls()
 	return err == nil && files != nil && pin == ""

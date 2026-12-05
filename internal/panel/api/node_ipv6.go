@@ -20,7 +20,7 @@ func (h *handlers) checkEgress(ctx context.Context, id int64, egress *string) er
 	if err != nil || n.EgressIpVersion == nodeapi.IPVersion6 || h.nodeIPv6(n).OK {
 		return err
 	}
-	return fieldErr("body.egress_ip_version", "ipv6_unavailable")
+	return fieldErr("body.egress_ip_version", "ipv6_no_internet")
 }
 
 // nodeIPv6 is what the panel knows of node n's IPv6: the admin's address, and what the node

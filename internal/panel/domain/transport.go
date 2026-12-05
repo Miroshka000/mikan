@@ -85,16 +85,14 @@ func ExitTransport(version, host string, src, exit NodeIPv6) (Transport, error) 
 	switch version {
 	case nodeapi.IPVersion4, nodeapi.IPVersion4Prefer:
 		return Transport{Host: host, IPVersion: version}, nil
-	case nodeapi.IPVersion6:
-		if exit.Addr() == "" {
+	case nodeapi.IPVersion6, nodeapi.IPVersion6Prefer:
+		switch {
+		case exit.Addr() != "":
+			return Transport{Host: ipv6Way(exit, host), IPVersion: version}, nil
+		case version == nodeapi.IPVersion6:
 			return Transport{}, ErrIPv6Unavailable
 		}
-		return Transport{Host: ipv6Way(exit, host), IPVersion: version}, nil
-	case nodeapi.IPVersion6Prefer:
-		if exit.Addr() == "" {
-			return Transport{Host: host, IPVersion: version}, nil
-		}
-		return Transport{Host: ipv6Way(exit, host), IPVersion: version}, nil
+		return Transport{Host: host, IPVersion: version}, nil
 	}
 	if IPv6Ready(src, exit) {
 		return Transport{Host: ipv6Way(exit, host), IPVersion: nodeapi.IPVersion6Prefer}, nil

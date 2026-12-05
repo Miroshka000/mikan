@@ -238,7 +238,7 @@ func TestEgressOverIPv6NeedsIPv6(t *testing.T) {
 	rt := &ipv6Runtime{health: map[int64]nodesync.HealthView{}}
 	f := newHostFixture(t, false, func(d *Deps) { d.Nodes = rt })
 	code, body := f.send(http.MethodPatch, hostRemote, `{"egress_ip_version": "ipv6"}`)
-	if code != http.StatusUnprocessableEntity || !strings.Contains(body, "ipv6_unavailable") || !strings.Contains(body, "body.egress_ip_version") {
+	if code != http.StatusUnprocessableEntity || !strings.Contains(body, "ipv6_no_internet") || !strings.Contains(body, "body.egress_ip_version") {
 		t.Fatalf("IPv6 alone without IPv6: %d %s", code, body)
 	}
 	if code, body = f.send(http.MethodPatch, hostRemote, `{"egress_ip_version": "ipv6-prefer"}`); code != http.StatusOK {
