@@ -36,6 +36,7 @@ const KNOWN: Record<string, Key> = { "addon:yookassa": "sub.shopCard", "addon:cr
 const rank = (p: string) => (p === "addon:yookassa" ? 0 : p === "addon:cryptobot" ? 1 : 2);
 
 const FAIL: Record<string, Key> = {
+  shop_closed: "sub.shopClosed",
   not_for_sale: "sub.shopNotForSale",
   too_many_invoices: "sub.shopTooMany",
   too_many_subs: "sub.shopTooManySubs",
@@ -262,6 +263,7 @@ export function Shop({
 }
 
 const FREE_FAIL: Record<string, Key> = {
+  shop_closed: "sub.shopClosed",
   free_active: "sub.freeActive",
   free_off: "sub.freeOff",
   too_many_subs: "sub.shopTooManySubs",

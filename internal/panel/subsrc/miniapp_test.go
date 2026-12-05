@@ -113,11 +113,11 @@ func newPromoFixture(t *testing.T) *promoFixture {
 	return &promoFixture{t: t, st: st, cfg: Config{Appearance: map[int64]domain.GroupAppearance{}}}
 }
 
-// promoPage is the default subscription page with its promo block shown or hidden.
-func promoPage(on bool) subpage.Page {
+// blockPage is the default subscription page with its block of type typ shown or hidden.
+func blockPage(typ string, on bool) subpage.Page {
 	p := subpage.Default()
 	for i := range p.Blocks {
-		if p.Blocks[i].Type == "promo" {
+		if p.Blocks[i].Type == typ {
 			p.Blocks[i].On = on
 		}
 	}
@@ -125,16 +125,23 @@ func promoPage(on bool) subpage.Page {
 }
 
 // panelPromo shows the promo block on the panel's page, or hides it.
-func (f *promoFixture) panelPromo(on bool) {
+func (f *promoFixture) panelPromo(on bool) { f.panelBlock("promo", on) }
+
+// panelBlock shows the block of type typ on the panel's page, or hides it.
+func (f *promoFixture) panelBlock(typ string, on bool) {
 	f.t.Helper()
-	if err := settings.Set(context.Background(), settings.New(f.st.Q), settings.KeySubPage, promoPage(on)); err != nil {
+	if err := settings.Set(context.Background(), settings.New(f.st.Q), settings.KeySubPage, blockPage(typ, on)); err != nil {
 		f.t.Fatal(err)
 	}
 }
 
 // subIn is a new subscription in a group of its own, whose own page shows the promo block or
 // hides it.
-func (f *promoFixture) subIn(promoOn bool) db.User {
+func (f *promoFixture) subIn(promoOn bool) db.User { return f.subWith("promo", promoOn) }
+
+// subWith is a new subscription in a group of its own, whose own page shows its block of type
+// typ or hides it.
+func (f *promoFixture) subWith(typ string, on bool) db.User {
 	f.t.Helper()
 	ctx := context.Background()
 	f.n++
@@ -142,7 +149,7 @@ func (f *promoFixture) subIn(promoOn bool) db.User {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	raw, err := json.Marshal(promoPage(promoOn))
+	raw, err := json.Marshal(blockPage(typ, on))
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -272,6 +279,65 @@ func TestMiniAppPromoOnAPageThatDoesNotRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	takesPromo(t, f.app(true), "", true, "an unreadable page")
+}
+
+// sells checks the answers of h to the purchases for the subscription of token ("" none; the
+// trial and the free plan only then). Open, they get past the shop block to billing, which
+// refuses each on its own (there is no tariff 999, no trial, no free plan); closed, each is 409
+// shop_closed. The catalog answers either way: it is no purchase.
+func sells(t *testing.T, h *Handler, token string, open bool, why string) {
+	t.Helper()
+	type purchase struct {
+		path string
+		body map[string]any
+		code string // billing's own refusal, past the shop block
+	}
+	cases := []purchase{{"pay", map[string]any{"token": token, "tariff_id": 999, "provider": "stars"}, "not_for_sale"}}
+	if token == "" {
+		cases = append(cases, purchase{"pay", map[string]any{"trial": true, "provider": "stars"}, "trial_off"}, purchase{"free", map[string]any{}, "free_off"})
+	}
+	for _, c := range cases {
+		want := c.code
+		if !open {
+			want = "shop_closed"
+		}
+		if status, code := askMini(t, h, c.path, c.body); status != http.StatusConflict || code != want {
+			t.Errorf("%s: %s %v answered %d %q, want 409 %q", why, c.path, c.body, status, code, want)
+		}
+	}
+	if status, _ := askMini(t, h, "shop", map[string]any{"token": token}); status != http.StatusOK {
+		t.Errorf("%s: the catalog answered %d", why, status)
+	}
+}
+
+// The Mini App sells where the page the subscriber sees shows its shop block, as it shows the
+// trial, the free plan and the plans: an account without a subscription sees the panel's page.
+func TestMiniAppShopFollowsThePanelPageWithoutSubscriptions(t *testing.T) {
+	f := newPromoFixture(t)
+	h := f.app(true)
+	sells(t, h, "", true, "nothing saved: the default page")
+	f.panelBlock("shop", false)
+	sells(t, h, "", false, "the shop hidden")
+	f.panelBlock("shop", true)
+	sells(t, h, "", true, "the shop shown")
+}
+
+// A subscription's purchases follow the page of its group; the trial, the free plan and a new
+// subscription, which name none, are sold while the page of one of the account's subscriptions
+// shows the shop. Without the admin's pages the built-in page sells, as it always did.
+func TestMiniAppShopFollowsTheSubscriptionsPages(t *testing.T) {
+	f := newPromoFixture(t)
+	off, on := f.subWith("shop", false), f.subWith("shop", true)
+	h := f.app(true, off)
+	sells(t, h, off.SubToken, false, "the subscription's page hides the shop")
+	sells(t, h, "", false, "no token, every page hides the shop")
+	h = f.app(true, off, on)
+	sells(t, h, on.SubToken, true, "the subscription's page shows the shop")
+	sells(t, h, off.SubToken, false, "another subscription's page shows it")
+	sells(t, h, "", true, "no token, a page shows the shop")
+	f.panelBlock("shop", false)
+	sells(t, f.app(false, off), off.SubToken, true, "no pages, a subscription")
+	sells(t, f.app(false), "", true, "no pages, no subscription")
 }
 
 // The token of a request is checked as everywhere, the history's too, and before the promo

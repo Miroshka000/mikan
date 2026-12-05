@@ -23,7 +23,8 @@ import (
 // POST from the page itself (sameOrigin) whose body carries Telegram's init_data, the proof
 // of who the Telegram account is; the subscriptions the account may act on are the ones
 // Telegram.MiniAppUser names, and a token in the body is checked against them (ownerOf).
-// Promo codes are taken only where the subscriber's page shows its promo block (promoBlockOn).
+// Promo codes are taken, and the shop sells, only where the subscriber's page shows its promo or
+// shop block (pageShows).
 
 // miniApp serves the subscription page inside Telegram and signs its user in.
 func (h *Handler) miniApp(w http.ResponseWriter, r *http.Request, rest string) {
@@ -184,7 +185,7 @@ func (in shopRequest) valid() bool {
 // miniAppShop: "shop" lists what the Telegram account can buy (with token: the traffic
 // packages of that subscription too), "pay" opens an invoice for a new subscription
 // (token ""), one of the account's own, a traffic package for it (package_id), or the
-// priced trial (trial).
+// priced trial (trial), where the page shows its shop block (shopClosed).
 func (h *Handler) miniAppShop(w http.ResponseWriter, r *http.Request, rest string) {
 	var in shopRequest
 	tgID, users, fail, ok := h.mini(w, r, &in)
@@ -199,6 +200,9 @@ func (h *Handler) miniAppShop(w http.ResponseWriter, r *http.Request, rest strin
 	ctx := r.Context()
 	if rest == "shop" {
 		h.shopOffers(ctx, w, tgID, userID, nil, fail)
+		return
+	}
+	if h.shopClosed(ctx, users, userID, fail) {
 		return
 	}
 	withCode := strings.TrimSpace(in.PromoCode) != ""
@@ -345,15 +349,18 @@ type freeOffer struct {
 }
 
 // miniAppFree takes the free plan for the Telegram account: the token of the new
-// subscription, or the code of why not (free_off, free_active, free_channel with the
-// channel to join, too_many_subs).
+// subscription, or the code of why not (shop_closed, free_off, free_active, free_channel with
+// the channel to join, too_many_subs).
 func (h *Handler) miniAppFree(w http.ResponseWriter, r *http.Request) {
 	var in miniAuth
-	tgID, _, fail, ok := h.mini(w, r, &in)
+	tgID, users, fail, ok := h.mini(w, r, &in)
 	if !ok {
 		return
 	}
 	ctx := r.Context()
+	if h.shopClosed(ctx, users, 0, fail) {
+		return
+	}
 	u, err := h.shop.FreePlan(ctx, tgID)
 	switch {
 	case errors.Is(err, billing.ErrFreeChannel):
@@ -504,7 +511,7 @@ func promoOrderPrice(provider string, stars, rub int64) (int64, string, bool) {
 }
 
 // historyRequest is the body of "promo-history". The history is the account's; Token is the
-// subscription on screen ("" none), whose page says whether promo codes show (promoBlockOn).
+// subscription on screen ("" none), whose page says whether promo codes show (pageShows).
 // Its unreadable body is answered in plain text, as it always was (plainRequest).
 type historyRequest struct {
 	miniAuth
@@ -551,36 +558,49 @@ func (h *Handler) miniAppPromoHistory(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(out)
 }
 
-// promoBlockOn says whether the Mini App takes promo codes in a request of the account that owns
-// users: the page its subscriber sees shows the promo block (subpage.ShowsBlock, which the bot's
-// "Promo codes" button follows too). A request for the subscription userID (ownerOf) follows
-// that subscription's page. One for none (0) takes codes while the page of one of the account's
-// subscriptions shows the block, or the panel's page while it has none: leaving the token out
-// must not get past every page the account sees. A page that does not read counts as shown,
-// the default one; a subscription whose group cannot be told counts as showing none. Either is
-// logged.
-func (h *Handler) promoBlockOn(ctx context.Context, users []db.User, userID int64) bool {
+// pageShows says whether the page the subscriber sees in a request of the account that owns
+// users shows its block of type typ (subpage.ShowsBlock, which the bot's "Promo codes" button
+// follows too): the promo block takes promo codes, the shop block sells. A request for the
+// subscription userID (ownerOf) follows that subscription's page. One for none (0) passes while
+// the page of one of the account's subscriptions shows the block, or the panel's page while it
+// has none: leaving the token out must not get past every page the account sees. A page that
+// does not read counts as shown, the default one; a subscription whose group cannot be told
+// counts as showing none. Either is logged.
+func (h *Handler) pageShows(ctx context.Context, users []db.User, userID int64, typ string) bool {
 	if h.pages == nil {
 		return true // the page as built shows it
 	}
 	if userID != 0 {
 		users = slices.DeleteFunc(slices.Clone(users), func(u db.User) bool { return u.ID != userID })
 	}
-	on, err := h.pages.ShowsBlock(ctx, users, "promo")
+	on, err := h.pages.ShowsBlock(ctx, users, typ)
 	if err != nil {
-		h.warn("page-blocks", "subscription pages: the promo block was not told by every page", "err", err)
+		h.warn("page-blocks", "subscription pages: a block was not told by every page", "block", typ, "err", err)
 	}
 	return on
 }
 
 // promoClosed answers a request that takes a promo code with 409 promo_unavailable, as for a
-// code that cannot be used, when the Mini App takes none in it (promoBlockOn). It says whether
-// it answered.
+// code that cannot be used, when the Mini App takes none in it (pageShows). It says whether it
+// answered.
 func (h *Handler) promoClosed(ctx context.Context, users []db.User, userID int64, fail func(int, string)) bool {
-	if h.promoBlockOn(ctx, users, userID) {
+	if h.pageShows(ctx, users, userID, "promo") {
 		return false
 	}
 	fail(http.StatusConflict, "promo_unavailable")
+	return true
+}
+
+// shopClosed answers a purchase (an invoice, the free plan) with 409 shop_closed when the page
+// the subscriber sees hides its shop block (pageShows): the Mini App sells only where the page
+// shows the shop, as it shows the trial, the free plan and the plans with it. The bot sells by
+// its own buttons and the browser's checkout has its own address, neither through here. It
+// says whether it answered.
+func (h *Handler) shopClosed(ctx context.Context, users []db.User, userID int64, fail func(int, string)) bool {
+	if h.pageShows(ctx, users, userID, "shop") {
+		return false
+	}
+	fail(http.StatusConflict, "shop_closed")
 	return true
 }
 

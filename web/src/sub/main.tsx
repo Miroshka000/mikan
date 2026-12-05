@@ -14,7 +14,7 @@ import { applyCSS, applyLook, PLATFORMS, readPage, titleOf, type DocView, type P
 import { FreePlan, loadShop, Shop, type ShopData } from "./shop";
 import { BrowserShop } from "./browser-shop";
 import { PromoSection } from "./promo";
-import { isBlockOn } from "./promo-visibility";
+import { isBlockOn, newAccountOffers } from "./block-visibility";
 import { ReissueSection } from "./reissue";
 import type { Info, TgSub } from "./types";
 import { DocScreen, PageBackdrop, PageBlocks, PageShell } from "./view";
@@ -374,19 +374,20 @@ function SubPage({ onPage }: { onPage: (p: PagePublic) => void }) {
   // The free plan, for an account without a subscription and for one whose free
   // subscription has ended: the subscription it gives shows once the session reloads.
   const freePlan = shop?.free ? <FreePlan offer={shop.free} subRoot={subRoot} initData={initData} openLink={openOutside} onTaken={refresh} /> : null;
-  const plansForNew = !!shop?.allow_new && !!shop.offers.length;
-  if (tg.state === "none" && (plansForNew || trialShop || freePlan)) {
+  // Without a subscription the page's shop block decides it all, promo codes included.
+  const forNew = newAccountOffers(shop, shopOn, promoOn);
+  if (tg.state === "none" && (forNew.plans || forNew.trial || forNew.free)) {
     return (
       <Shell>
         <section className="glass sub-card p-6 text-center">
           <h1 className="font-display text-xl font-medium">{t("sub.tgNoSubTitle")}</h1>
           <p className="mt-2 text-[13px] text-[var(--ink-500)]">{t("sub.tgNoSubText")}</p>
         </section>
-        {trialShop}
-        {freePlan}
-        {plansForNew ? (
+        {forNew.trial ? trialShop : null}
+        {forNew.free ? freePlan : null}
+        {forNew.plans ? (
           <>
-            {promoOn ? <PromoSection token="" activeCode={promoCode} onApplied={(c) => setPromoCode(c)} onBonusApplied={refresh} title={titleOf(config, "promo", locale)} /> : null}
+            {forNew.promo ? <PromoSection token="" activeCode={promoCode} onApplied={(c) => setPromoCode(c)} onBonusApplied={refresh} title={titleOf(config, "promo", locale)} /> : null}
             {shopFor("", t("sub.shopNew"))}
           </>
         ) : null}
