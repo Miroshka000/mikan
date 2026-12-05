@@ -967,7 +967,13 @@
       "template_snippet_cycle": "Circular snippet reference: {value}",
       "template_snippet_depth": "Snippets are nested deeper than {value} levels",
       "profile_empty": "A profile must have at least one connection",
-      "profile_secret_hidden": "A hidden secret cannot be saved: type it again or clear the field"
+      "profile_secret_hidden": "A hidden secret cannot be saved: type it again or clear the field",
+      "ingress_list_url": "Give an address like https://site/path, without a login and password",
+      "ingress_list_url_https": "Lists are downloaded over https only",
+      "ingress_list_url_local": "The address leads to this server or its network, which the panel does not download lists from",
+      "ingress_list_url_taken": "A list with this address exists already",
+      "ingress_list_limit": "The lists are at their limit. Delete one you do not need",
+      "ingress_list_total": "The enabled lists together would hold more networks than allowed. Turn another one off"
     },
     "acme": {
       "port80_busy": "Port 80 is held by another program, and the certificate authority checks the server through it. If it is nginx or Caddy, the command below lets the check through to mikan; otherwise free the port",
@@ -5414,7 +5420,54 @@
     "allow": "Allow only these networks",
     "denyHint": "Connections from the listed networks are refused, the rest are let in",
     "allowWarn": "Only the listed networks can connect: every other user loses access",
-    "nodes": "The nodes apply the filters. A node older than the panel skips them: update it on the Nodes page."
+    "nodes": "The nodes apply the filters. A node older than the panel skips them: update it on the Nodes page.",
+    "lists": {
+      "title": "Scanner lists",
+      "sub": "The panel downloads lists of the networks scanners and attackers come from. The nodes refuse connections from those networks",
+      "add": "Add a list",
+      "full": "The lists are at their limit. Delete one you do not need",
+      "empty": "No lists yet. Add the address of a plain-text list: the panel downloads it and keeps it up to date",
+      "waitIngress": "The ingress filter is off: the lists wait for it, and the nodes do not apply them yet",
+      "allowList": "The ingress filter lets in its own networks alone, so strangers cannot connect anyway. The scanner lists are not applied in this mode",
+      "falsePositives": "Lists also catch shared addresses: mobile carriers, clouds, VPNs. A user with such an address cannot connect to the nodes",
+      "name": "Name",
+      "url": "List address",
+      "urlHint": "https only. A plain-text list: a network or an address per line, comments after # or ;. For example: 203.0.113.0/24, 198.51.100.7, 2001:db8::/32",
+      "edit": "Edit",
+      "refresh": "Refresh now",
+      "refreshed": "List downloaded: {n, plural, one {# network} other {# networks}}",
+      "refreshFailed": "The list was not downloaded: {reason}",
+      "count": "{n, plural, one {# network} other {# networks}}",
+      "fetched": "updated {ago}",
+      "skipped": "lines skipped: {n}",
+      "failed": "Last attempt {ago}: {reason}.",
+      "kept": "The nodes refuse the networks of the last good download.",
+      "enable": "Apply the list “{name}”",
+      "removeTitle": "Delete the list “{name}”?",
+      "removeText": "The nodes stop refusing its networks. The address can be added again",
+      "limits": "Up to {lists} lists, {networks} networks per list and {total} in all enabled ones. The panel downloads them again every {hours} h.",
+      "inUse": "Enabled now: {n, plural, one {# network} other {# networks}}.",
+      "status": {
+        "off": "off",
+        "waiting": "not downloaded yet",
+        "failing": "failing",
+        "ok": "working"
+      },
+      "fail": {
+        "address_blocked": "the address leads to this server or its network, which the panel does not download from",
+        "dns": "the name does not resolve",
+        "refused": "the connection was refused",
+        "timeout": "no answer in time",
+        "tls": "TLS error: the certificate is not trusted or does not match the name",
+        "redirect": "a redirect to something other than https, or more than three",
+        "status": "the server answered {code}",
+        "too_big": "the file is larger than 2 MiB",
+        "format": "the answer holds no network, it is not a list",
+        "too_many": "the list holds more than {max} networks",
+        "total": "with the other enabled lists, more than {total} networks",
+        "network": "the connection broke"
+      }
+    }
   },
   "community": {
     "warnTitle": "These are not mikan's addons.",
