@@ -93,7 +93,7 @@ func TestMergeIngressLists(t *testing.T) {
 	if _, err := q.CreateNode(ctx, db.CreateNodeParams{Name: "far", Address: "203.0.113.10:31234", PublicHost: "203.0.113.9", CreatedAt: 1, UpdatedAt: 1}); err != nil {
 		t.Fatal(err)
 	}
-	a := storeList(t, q, "https://lists.example/a", true, "198.51.100.0/24\n203.0.113.0/24")
+	a := storeList(t, q, "https://lists.example/a", true, "198.51.0.0/16\n203.0.113.0/24")
 	storeList(t, q, "https://lists.example/b", false, "192.0.2.0/24")
 	storeList(t, q, "https://lists.example/c", true, "2001:db8::/32")
 
@@ -104,16 +104,22 @@ func TestMergeIngressLists(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := mergedSet(t, c.Ingress.Merged)
+	if size := got.size4(); size != 1<<16-1+256-2+1<<24+128 {
+		t.Fatalf("addresses refused: %d", size)
+	}
 	for addr, refused := range map[string]bool{
-		"198.51.100.7": false, // the panel
-		"198.51.100.8": true,
-		"203.0.113.9":  false, // a node
-		"203.0.113.10": false, // the same node's API address
-		"203.0.113.11": true,
-		"192.0.2.1":    false, // a list that is off
-		"192.0.2.200":  true,  // the admin's own
-		"10.1.2.3":     true,  // the admin's own, private or not
-		"2001:db8::1":  true,
+		"198.51.100.7":   false, // the panel, cut out of a /16
+		"198.51.100.6":   true,
+		"198.51.100.8":   true,
+		"198.51.0.0":     true,
+		"198.51.255.255": true,
+		"203.0.113.9":    false, // a node
+		"203.0.113.10":   false, // the same node's API address
+		"203.0.113.11":   true,
+		"192.0.2.1":      false, // a list that is off
+		"192.0.2.200":    true,  // the admin's own
+		"10.1.2.3":       true,  // the admin's own, private or not
+		"2001:db8::1":    true,
 	} {
 		if got.contains(netip.MustParseAddr(addr)) != refused {
 			t.Errorf("%s refused: %v, want %v", addr, !refused, refused)
