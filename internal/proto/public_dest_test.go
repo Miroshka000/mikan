@@ -2,10 +2,12 @@ package proto
 
 import "testing"
 
-// A REALITY dest given by name or address is marked for the core to dial at a public address
-// alone; the panel's own HTTPS (self-steal) is the node's loopback, by name or address in any
-// spelling, and is not: the core would refuse to reach it.
-func TestPublicDestSparesLoopback(t *testing.T) {
+// A REALITY dest on the internet, by name or address, is marked for the core to dial at a
+// public address alone. A dest that is local on purpose is not: the panel's own HTTPS
+// (self-steal) on the node's loopback in any spelling, an address of the node's network, a
+// name under .localhost, a bare name. The core refuses a listener that has the flag with such
+// a dest (getmikan/Citrus#206).
+func TestPublicDestSparesLocalDests(t *testing.T) {
 	priv, _ := realityKey(t)
 	render := func(dest string, o Options) map[string]any {
 		t.Helper()
@@ -26,10 +28,11 @@ func TestPublicDestSparesLoopback(t *testing.T) {
 			t.Errorf("%s: the self-steal dest is marked public", dest)
 		}
 	}
-	// Spellings the panel does not save, as a template rendered as it is may carry them.
-	for _, dest := range []string{"LOCALHOST:2053", "[::1]:2053", "[::ffff:127.0.0.1]:2053", "127.0.0.2:2053"} {
+	// Spellings and dests the panel does not save, as a template rendered as it is may carry them.
+	for _, dest := range []string{"LOCALHOST:2053", "[::1]:2053", "[::ffff:127.0.0.1]:2053", "127.0.0.2:2053",
+		"10.0.0.5:443", "web.localhost:443", "nginx:443"} {
 		if _, marked := render(dest, Options{AnyDest: true})["public-dest"]; marked {
-			t.Errorf("%s: a loopback dest is marked public", dest)
+			t.Errorf("%s: a local dest is marked public", dest)
 		}
 	}
 }
