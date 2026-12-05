@@ -20,7 +20,7 @@ import { TargetPicker } from "./inbound/target";
 type Cascade = Schemas["CascadeView"];
 type Route = "direct" | "warp" | "node";
 
-export function CascadeDrawer({ node, onClose }: { node: { id: number; name: string } | null; onClose: () => void }) {
+export function CascadeDrawer({ node, onClose }: { node: { id: number; name: string } | null; onClose: () => void; focusInbound?: number }) {
   const cascade = useQuery({
     queryKey: qk.cascade(node?.id ?? 0),
     queryFn: ({ signal }) => unwrap(api.GET("/api/v1/nodes/{id}/cascade", { params: { path: { id: node!.id } }, signal })),

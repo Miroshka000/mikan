@@ -4,18 +4,18 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Activity, ArrowUpCircle, Cloud, Copy, Gauge, KeyRound, LoaderCircle, MoreHorizontal, Pencil, Radar, RefreshCw, ShieldCheck, Stethoscope, Trash2, UsersRound, Waypoints } from "lucide-react";
 import { api, errorText, unwrap } from "../../../api/client";
 import { qk, useNodes } from "../../../api/hooks";
-import { AcmeAttempts, AcmeProblem, caName } from "../../../components/acme";
-import { certUntil } from "../../../components/cert-drawer";
+import { AcmeAttempts, AcmeProblem } from "../../../components/acme";
 import { TagChips } from "../../../components/tags";
 import { useToast } from "../../../components/toast";
 import { Bar, Button, Pill } from "../../../components/ui";
-import { t, tMaybe } from "../../../i18n";
+import { t } from "../../../i18n";
 import { useCopy } from "../../../lib/copy";
 import { bytes, num } from "../../../lib/format";
 import { nodeLabel } from "../../../lib/node-label";
 import { HelloLine, NodeProblem, SkewLine } from "../node-check";
 import type { Node } from "../nodes";
 import { BillingRows } from "./billing";
+import { nodeCertSummary } from "./cert-summary";
 
 /** What a server before 0.5.0.2 runs once by hand: from then on the panel updates it. */
 const OLD_NODE_COMMAND = "mikan update";
@@ -271,17 +271,10 @@ function NodeCertRow({ n }: { n: Node }) {
     onSettled: () => void qc.invalidateQueries({ queryKey: qk.nodes }),
     onError: (e) => toast.error(errorText(e)),
   });
-  const own = n.certificate;
+  const summary = nodeCertSummary(n);
+  if (!summary) return null;
   const tls = n.tls;
-  if (!tls && !own) return null;
   const order = tls?.acme;
-  const until = certUntil(tls?.not_after ?? undefined);
-  let text: string;
-  if (own?.error) text = tMaybe(`errors.acme.${own.error}`) ?? own.error;
-  else if (tls?.kind === "custom" || (!tls && own)) text = t("nodes.certOwn", { until: certUntil(own?.not_after ?? tls?.not_after ?? undefined) });
-  else if (tls?.kind === "acme") text = t("certs.kindAcme", { ca: caName(tls.ca), until });
-  else if (tls?.kind === "panel") text = t("certs.kindPanel", { until });
-  else text = t("certs.kindSelf");
   const ordering = renew.isPending || !!order?.ordering;
   // A button where the panel orders for the node: none on the panel's own node or with an own one.
   const canOrder = !!order && tls?.kind !== "custom";
@@ -290,7 +283,7 @@ function NodeCertRow({ n }: { n: Node }) {
     <div className="col-span-2">
       <dt className="text-xs text-[var(--ink-500)]">{t("nodes.cert")}</dt>
       <dd>
-        <span className={own?.error ? "text-[var(--berry-600)]" : undefined}>{text}</span>
+        <span className={summary.error ? "text-[var(--berry-600)]" : undefined}>{summary.text}</span>
         {tls?.kind === "acme" && tls.pinned ? <span className="text-xs text-[var(--ink-500)]"> · {t("certs.applying")}</span> : null}
         {ordering ? (
           <span className="mt-1 flex items-center gap-1.5 text-xs text-[var(--ink-500)]" role="status">

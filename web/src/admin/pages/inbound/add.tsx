@@ -1,8 +1,9 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { api, unwrap, type Schemas } from "../../../api/client";
+import { api, unwrap, type Inbound, type Schemas } from "../../../api/client";
 import { onFormError } from "../../../lib/fields";
-import { qk, useInboundSchema, useNodes, usePresets } from "../../../api/hooks";
+import { nodeLabel } from "../../../lib/node-label";
+import { qk, useInboundSchema, usePresets } from "../../../api/hooks";
 import { Drawer, DrawerFooter } from "../../../components/overlay";
 import { useToast } from "../../../components/toast";
 import { Button, Field, Pill, Segmented } from "../../../components/ui";
@@ -12,17 +13,22 @@ import { defaultFieldsForSchema, normalizeFieldsForSubmit, type FieldValues } fr
 import { Editor, LimitBadges, LimitNotes, ValidateResult, preloadEditor, presetSummary, presetTitle, useValidate } from "./shared";
 
 type AddKind = "preset" | "schema" | "custom";
+type Node = Schemas["NodeInfo"];
 
-export function AddDrawer({ open, onOpenChange, nodeId, nodeName }: { open: boolean; onOpenChange: (v: boolean) => void; nodeId: number; nodeName?: string }) {
+/** A new protocol on `node` (open while it is set); `existingInbounds` are the node's own. */
+export function AddDrawer({ node, onClose }: { node: Node | null; existingInbounds: readonly Inbound[]; onClose: () => void }) {
   const presets = usePresets();
   const schemas = useInboundSchema();
-  const nodes = useNodes();
   const qc = useQueryClient();
   const toast = useToast();
   const validate = useValidate();
   const { reset: resetValidate } = validate;
+  const open = !!node;
+  const onOpenChange = (v: boolean) => !v && onClose();
+  const nodeId = node?.id ?? 0;
+  const nodeName = node ? nodeLabel(node) : undefined;
 
-  const nodeMode = nodes.data?.find((n) => n.id === nodeId)?.mode ?? "auto";
+  const nodeMode = node?.mode ?? "auto";
   // The admin's picks; null takes what the node's mode and the schemas suggest, so data that
   // arrives after the drawer opened fills the defaults without wiping a draft.
   const [pickedKind, setPickedKind] = useState<AddKind | null>(null);

@@ -254,7 +254,7 @@ export function InboundsPage() {
           )
         }
       </QueryBoundary>
-      <AddDrawer open={adding} onOpenChange={setAdding} nodeId={nodeId} nodeName={multi && node ? nodeLabel(node) : undefined} />
+      <AddDrawer node={adding ? (node ?? null) : null} existingInbounds={ofNode} onClose={() => setAdding(false)} />
       <EditDrawer inbound={editing} onClose={() => setEditing(null)} />
       <CopyDrawer inbound={copying} onClose={() => setCopying(null)} />
       <ServerOrderDrawer open={ordering} onClose={() => setOrdering(false)} />

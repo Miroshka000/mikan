@@ -2587,7 +2587,14 @@
     "expertFormatsHint": "Optional JSON objects merged onto the generated proxy for each client core",
     "expertFormatsJsonErr": "Must be a valid JSON object",
     "expertFormatsUri": "Custom URI",
-    "expertFormatsUriHint": "Placeholders: {server}, {port}, {uuid}, {username}, {password}, {sni}, {name}"
+    "expertFormatsUriHint": "Placeholders: {server}, {port}, {uuid}, {username}, {password}, {sni}, {name}",
+    "exitProblem": {
+      "node_missing": "The exit node is gone: traffic does not reach the internet. Pick another exit.",
+      "node_disabled": "The exit node {node} is off: traffic through it does not reach the internet.",
+      "node_offline": "The exit node {node} does not answer: while it is down, no traffic goes through it.",
+      "warp_unset": "WARP is not set up on this node: traffic leaves straight from this server for now.",
+      "warp_off": "WARP is off on this node: traffic leaves straight from this server for now."
+    }
   },
   "settings": {
     "subtitle": "Server address, subscription look and sign-in security",

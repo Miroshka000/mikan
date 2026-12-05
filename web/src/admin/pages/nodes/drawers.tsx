@@ -144,7 +144,10 @@ export function KeyDrawer({ joined, onClose, actions }: { joined: Joined | null;
   );
 }
 
-export function EditNodeDrawer({ node, onClose }: { node: Node | null; onClose: () => void }) {
+/** The tabs of a node's settings; a caller may open the drawer on one of them. */
+export type NodeTab = "main" | "network" | "cert" | "balance";
+
+export function EditNodeDrawer({ node, onClose }: { node: Node | null; onClose: () => void; tab?: NodeTab }) {
   const qc = useQueryClient();
   const toast = useToast();
   const [form, setForm] = useState({ name: "", public_name: "", host: "", domain: "", enabled: true, mode: "auto" as NodeMode, create_defaults: false, fair_share: false, channel: "", group: "", capacity: "", http_redirect: false, sni_router: false, sni_by_key: false, front_page: "", in_auto: true, api_lockdown: false, api_allow: "", own_ports: "", tags: "" });
