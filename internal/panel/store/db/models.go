@@ -346,6 +346,31 @@ type InfrastructureAlertState struct {
 	UpdatedAt int64
 }
 
+type IngressList struct {
+	ID           int64
+	Name         string
+	Url          string
+	Enabled      bool
+	NetworkCount int32
+	Skipped      int32
+	Sha256       string
+	FetchedAt    int64
+	CheckedAt    int64
+	LastError    string
+	ResponseCode int32
+	CreatedAt    int64
+}
+
+type IngressListName struct {
+	Name string
+	Addr string
+}
+
+type IngressListNetwork struct {
+	ListID   int64
+	Networks string
+}
+
 type LegacySubToken struct {
 	Token     string
 	UserID    int64

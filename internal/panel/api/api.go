@@ -28,6 +28,7 @@ import (
 	"mikan/internal/panel/certcheck"
 	"mikan/internal/panel/dnscheck"
 	"mikan/internal/panel/domain"
+	"mikan/internal/panel/filters"
 	"mikan/internal/panel/ipgeo"
 	"mikan/internal/panel/nodesync"
 	"mikan/internal/panel/nodeupdate"
@@ -175,6 +176,9 @@ type Deps struct {
 	// Webhooks sends the events to the addresses the admin names; nil in tests that do not
 	// need it.
 	Webhooks *webhooks.Service
+	// IngressLists keeps the ingress filter's lists of scanners and downloads them; nil in
+	// tests that do not need it.
+	IngressLists *filters.Lists
 	// Resolve looks a name up for what the panel dials on the admin's word (a REALITY
 	// target); nil asks the system's resolver.
 	Resolve func(ctx context.Context, host string) ([]netip.Addr, error)
@@ -395,6 +399,7 @@ func New(d Deps) (http.Handler, huma.API, error) {
 	h.registerGeo()
 	h.registerTorrent()
 	h.registerFilters()
+	h.registerIngressLists()
 	h.registerExitDNS()
 	h.registerSpeedTests()
 	h.registerNodeUpdates()

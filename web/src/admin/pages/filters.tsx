@@ -14,6 +14,8 @@ import { fieldErrors } from "../../lib/fields";
 import { splitList } from "../../lib/list";
 import { BackToAddons } from "./addon-row";
 import { sameDestination } from "./filter-destinations";
+import { listKeys } from "./filter-lists";
+import { IngressListsCard } from "./filter-lists-card";
 import { FilterRules } from "./filter-rules";
 import { TrafficDetailCard } from "./traffic-detail";
 
@@ -28,6 +30,8 @@ function useSaveFilters() {
     mutationFn: (body: Schemas["PatchFiltersInputBody"]) => unwrap(api.PATCH("/api/v1/filters", { body })),
     onSuccess: (v) => {
       qc.setQueryData(qk.filters, v);
+      // Whether the ingress lists apply follows the ingress filter's switch and mode.
+      void qc.invalidateQueries({ queryKey: listKeys.all });
       toast.ok(t("filters.saved"));
     },
     onError: (e) => toast.error(errorText(e)),
@@ -51,6 +55,7 @@ export function FiltersPage() {
           <div className="flex max-w-4xl flex-col gap-4">
             <EgressCard v={v} />
             <IngressCard v={v} />
+            <IngressListsCard />
             <TrafficDetailCard />
             <p className="text-xs text-[var(--ink-500)]">{t("filters.nodes")}</p>
           </div>

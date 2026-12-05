@@ -488,6 +488,33 @@ func (q *Queries) LockBuyerInvoices(ctx context.Context, tgID int64) error {
 	return err
 }
 
+const lockFilterUsers = `-- name: LockFilterUsers :many
+SELECT id FROM users WHERE id = ANY($1::bigint[]) ORDER BY id FOR KEY SHARE
+`
+
+func (q *Queries) LockFilterUsers(ctx context.Context, ids []int64) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, lockFilterUsers, pq.Array(ids))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockSpendableGrants = `-- name: LockSpendableGrants :many
 SELECT id, user_id, CAST(COALESCE(pool_id, 0) AS BIGINT) AS pool_id, remaining FROM traffic_grants
 WHERE user_id = ANY($1::bigint[]) AND remaining > 0
@@ -565,27 +592,6 @@ func (q *Queries) LockTrafficPools(ctx context.Context, ids []int64) ([]int64, e
 		return nil, err
 	}
 	return items, nil
-}
-
-const lockFilterUsers = `-- name: LockFilterUsers :many
-SELECT id FROM users WHERE id = ANY($1::bigint[]) ORDER BY id FOR KEY SHARE
-`
-
-func (q *Queries) LockFilterUsers(ctx context.Context, ids []int64) ([]int64, error) {
-	rows, err := q.db.QueryContext(ctx, lockFilterUsers, pq.Array(ids))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	return items, rows.Err()
 }
 
 const lockUserRows = `-- name: LockUserRows :many

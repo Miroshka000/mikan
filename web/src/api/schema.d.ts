@@ -908,6 +908,59 @@ export interface paths {
         patch: operations["update-filters"];
         trace?: never;
     };
+    "/api/v1/filters/lists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Списки сканеров для входящего фильтра */
+        get: operations["list-ingress-lists"];
+        put?: never;
+        /** Добавить список сканеров: включённый панель скачивает сразу */
+        post: operations["create-ingress-list"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/filters/lists/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Удалить список сканеров */
+        delete: operations["delete-ingress-list"];
+        options?: never;
+        head?: never;
+        /** Изменить список сканеров */
+        patch: operations["update-ingress-list"];
+        trace?: never;
+    };
+    "/api/v1/filters/lists/{id}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Скачать список сейчас: ответ после попытки, удачной или нет (error) */
+        post: operations["refresh-ingress-list"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/filters/site": {
         parameters: {
             query?: never;
@@ -5563,6 +5616,14 @@ export interface components {
              */
             type?: "vless" | "trojan" | "hysteria2" | "tuic" | "anytls" | "trusttunnel" | "shadowquic" | "mieru" | "shadowsocks" | "sudoku" | "snell";
         };
+        CreateIngressListInputBody: {
+            /** @description Не задано — включён: панель скачает его сразу */
+            enabled?: boolean;
+            /** @description Название для списка */
+            name: string;
+            /** @description https:// и адрес текстового списка: сеть или адрес на строку, комментарии после # или ;. Адреса этого сервера и его сети панель не принимает */
+            url: string;
+        };
         CreateNodeInputBody: {
             /**
              * Format: int64
@@ -6742,6 +6803,79 @@ export interface components {
             enabled: boolean;
             /** @description Сети и адреса. Другие ноды панели (каскад) проверку не проходят: их пускают всегда */
             networks: string[];
+        };
+        IngressListView: {
+            /**
+             * Format: date-time
+             * @description Последняя попытка, удачная или нет
+             */
+            checked_at?: string;
+            /**
+             * Format: int64
+             * @description Сетей в последней удачной загрузке, объединённых: столько список добавляет в запрет
+             */
+            count: number;
+            /** Format: date-time */
+            created_at: string;
+            /** @description Выключенный список ноды не применяют, панель его не скачивает */
+            enabled: boolean;
+            /**
+             * @description Почему последняя попытка не удалась; сети прошлой удачной загрузки остаются в силе. После удачной пусто
+             * @enum {string}
+             */
+            error?: "address_blocked" | "dns" | "refused" | "timeout" | "tls" | "redirect" | "status" | "too_big" | "format" | "too_many" | "total" | "network";
+            /**
+             * Format: date-time
+             * @description Последняя удачная загрузка; нет — её ещё не было
+             */
+            fetched_at?: string;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /**
+             * Format: int64
+             * @description HTTP-статус последнего ответа; 0 — ответа не было
+             */
+            response_code: number;
+            /**
+             * Format: int64
+             * @description Строк последней удачной загрузки, которые не взяты: не сеть или сеть шире /8 (у IPv6 шире /16)
+             */
+            skipped: number;
+            url: string;
+        };
+        IngressListsView: {
+            items: components["schemas"]["IngressListView"][];
+            /**
+             * Format: int64
+             * @description Сколько списков можно завести
+             */
+            limit: number;
+            /**
+             * Format: int64
+             * @description Сколько сетей можно взять из одного списка
+             */
+            max_networks: number;
+            /**
+             * Format: int64
+             * @description Сколько сетей можно во включённых списках вместе
+             */
+            max_total: number;
+            /**
+             * Format: int64
+             * @description Как часто панель скачивает списки заново, часов
+             */
+            refresh_hours: number;
+            /**
+             * @description applied — ноды запрещают сети включённых списков; ingress_off — входящий фильтр выключен, списки ждут его включения; allow_list — входящий фильтр разрешает только свои сети, списки не применяются
+             * @enum {string}
+             */
+            state: "applied" | "ingress_off" | "allow_list";
+            /**
+             * Format: int64
+             * @description Сетей во включённых списках вместе
+             */
+            total: number;
         };
         Inner: {
             conds: components["schemas"]["Cond"][];
@@ -7993,6 +8127,13 @@ export interface components {
             tags?: string[];
             /** @description Тонкая настройка XHTTP целиком: пустое поле — значение ядра по умолчанию */
             xhttp?: components["schemas"]["XHTTPTuning"];
+        };
+        PatchIngressListInputBody: {
+            /** @description Включить можно, пока сетей во включённых списках не больше max_total */
+            enabled?: boolean;
+            name?: string;
+            /** @description Другой адрес — другой список: прошлая загрузка удаляется, новая начинается сразу */
+            url?: string;
         };
         PatchLegacyInputBody: {
             /** @enum {string} */
@@ -13185,6 +13326,163 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FiltersView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-ingress-lists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngressListsView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-ingress-list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateIngressListInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngressListView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-ingress-list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-ingress-list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchIngressListInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngressListView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "refresh-ingress-list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngressListView"];
                 };
             };
             /** @description Error */

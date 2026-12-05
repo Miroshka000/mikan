@@ -33,6 +33,7 @@ import (
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/events"
 	"mikan/internal/panel/events/feed"
+	"mikan/internal/panel/filters"
 	"mikan/internal/panel/infraalerts"
 	"mikan/internal/panel/ipgeo"
 	"mikan/internal/panel/model"
@@ -83,6 +84,7 @@ type Panel struct {
 	Support   *support.Service
 	Addons    *addons.Manager
 	AddonsAPI *panelapi.Server
+	lists     *filters.Lists // the ingress filter's lists of scanners: Run downloads them
 	server    *server.Server
 	subs      *subsrc.Handler // the subscriptions: Run keeps the version its apps wait on
 	address   *addressFollower
@@ -253,6 +255,10 @@ func NewPanel(st *store.Store, o Options) (*Panel, error) {
 		deps.Resolve = domain.SystemResolve
 	}
 	deps.Inbounds.SetResolver(deps.Resolve)
+	// The panel alone downloads the ingress lists; the nodes get their networks with their
+	// state, so a new download is a change of it.
+	p.lists = filters.NewLists(filters.ListsDeps{Store: st, Changed: changes.SlotsChanged, Resolve: deps.Resolve, Log: o.Log, Now: o.Now, Version: o.Version})
+	deps.IngressLists = p.lists
 	deps.Devices = domain.NewDevices(st, pool, changes, o.Now)
 	deps.Devices.SetEvents(hub)
 	p.st, p.devices, p.users = st, deps.Devices, deps.Users
@@ -570,7 +576,8 @@ func (p *Panel) Run(ctx context.Context) {
 	}
 	var workers []func(context.Context)
 	if p.Nodes != nil {
-		workers = append(workers, p.Nodes.Run)
+		// The ingress lists are downloaded for the nodes alone.
+		workers = append(workers, p.Nodes.Run, p.lists.Run)
 	}
 	if p.Tuner != nil {
 		workers = append(workers, p.Tuner.Run)
