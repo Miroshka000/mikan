@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowUpCircle, ArrowUpDown, Pencil, Plus } from "lucide-react";
+import { ArrowUpCircle, ArrowUpDown, Layers, Pencil, Plus } from "lucide-react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { api, ApiError, errorText, unwrap, type Schemas } from "../../api/client";
@@ -23,6 +23,7 @@ import { BalanceGroups } from "./nodes-balance";
 import { NodeCard, updatable, updating } from "./nodes/card";
 import { AddNodeDrawer, EditNodeDrawer, KeyDrawer, type Joined } from "./nodes/drawers";
 import { NodeOrderPanel } from "./nodes/order-panel";
+import { NodeProfilesDrawer } from "./nodes/profiles-drawer";
 import { ServerOrderDrawer } from "./server-order/order-drawer";
 
 export type Node = Schemas["NodeInfo"];
@@ -49,6 +50,7 @@ export function NodesPage() {
   const [cascadeOf, setCascadeOf] = useState<Node | null>(null);
   const [certOf, setCertOf] = useState<Node | null>(null);
   const [checkOf, setCheckOf] = useState<Node | null>(null);
+  const [profilesOpen, setProfilesOpen] = useState(false);
   // The order of the nodes shows only while the admin orders them: most of the time it is noise.
   const [ordering, setOrdering] = useState(false);
   // «Порядок в подписке»: every server, across the nodes.
@@ -157,6 +159,10 @@ export function NodesPage() {
                 <span className="max-[760px]:hidden">{t("nodes.updateAll", { n: toUpdate.length })}</span>
               </Button>
             ) : null}
+            <Button onClick={() => setProfilesOpen(true)} aria-label={t("nodes.profiles.title")}>
+              <Layers size={18} aria-hidden />
+              <span className="max-[760px]:hidden">{t("nodes.profiles.title")}</span>
+            </Button>
             <Button variant="primary" onClick={() => setAdding(true)}>
               <Plus size={18} aria-hidden />
               <span className="max-[760px]:hidden">{t("nodes.add")}</span>
@@ -219,6 +225,7 @@ export function NodesPage() {
         }}
       />
       <ServerOrderDrawer open={serversOpen} onClose={() => setServersOpen(false)} />
+      <NodeProfilesDrawer open={profilesOpen} onClose={() => setProfilesOpen(false)} />
       <KeyDrawer joined={joined} onClose={() => setJoined(null)} actions={fixesFor(joinedNode, () => setJoined(null))} />
       <NodeCheckDrawer node={checkOf} onClose={() => setCheckOf(null)} actions={fixesFor(checkOf ?? undefined, () => setCheckOf(null))} />
       <WarpDrawer node={warpOf ? { id: warpOf.id, name: nodeLabel(warpOf) } : null} onClose={() => setWarpOf(null)} />

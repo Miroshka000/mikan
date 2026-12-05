@@ -956,7 +956,18 @@
       "address_inbound_twice": "This protocol already has an address of the group",
       "address_empty": "Fill in at least one field, or remove the address",
       "addresses_many": "Too many addresses in one group",
-      "sub_domain_required": "Set a domain for external mikan-sub"
+      "sub_domain_required": "Set a domain for external mikan-sub",
+      "bad_node_mode": "Unknown node mode. Available: Auto, Manual, Expert",
+      "config_expert_only": "Available only for nodes in Expert mode",
+      "config_client_formats": "Invalid per-format client override",
+      "snippet_slug_bad": "Slug must contain lowercase letters, digits, - and _",
+      "snippet_in_use": "Snippet is used in templates: {value}",
+      "snippet_changed": "The snippet or templates were changed by another request — try again",
+      "template_snippet_unknown": "Unknown snippet: {value}",
+      "template_snippet_cycle": "Circular snippet reference: {value}",
+      "template_snippet_depth": "Snippets are nested deeper than {value} levels",
+      "profile_empty": "A profile must have at least one connection",
+      "profile_secret_hidden": "A hidden secret cannot be saved: type it again or clear the field"
     },
     "acme": {
       "port80_busy": "Port 80 is held by another program, and the certificate authority checks the server through it. If it is nginx or Caddy, the command below lets the check through to mikan; otherwise free the port",
@@ -1054,7 +1065,16 @@
     "plusMonth": "+1 month",
     "top": "Most traffic",
     "topSub": "since the start of the month",
-    "topEmpty": "Statistics will appear once clients start connecting."
+    "topEmpty": "Statistics will appear once clients start connecting.",
+    "modeWizard": {
+      "title": "How should connections be set up?",
+      "sub": "Choose the operating mode for the panel and nodes. You can switch it anytime in Settings or on each node.",
+      "clearDefaults": "Remove default connections on this node",
+      "clearDefaultsHint": "Clear the pre-created default protocols so you start with an empty list",
+      "skip": "Keep current",
+      "apply": "Apply mode",
+      "saved": "Mode saved"
+    }
   },
   "users": {
     "loadFailed": "Could not load the list",
@@ -2177,6 +2197,9 @@
     "clientHintReality": "Empty: as now, the node's address and the protocol's port. With REALITY the SNI is the camouflage site, which is how the proxy tells the protocol apart.",
     "clientPortWarn": "Clients will go to port {port}, which is closed to the outside. Enter the proxy's port, usually 443.",
     "clientLocked": "The settings were changed on the «Settings (YAML)» tab, change the client address there (mikan.client).",
+    "templateConflict": "Both form/format fields and manual YAML were edited. Choose which changes to keep before saving.",
+    "conflictKeepYaml": "Keep YAML",
+    "conflictKeepForm": "Keep form fields",
     "autoPortProxy": "Behind a proxy the port does not move: the proxy would not know the new one.",
     "autoSniProxy": "Behind a proxy the site does not change: the proxy may route by the site's name and would lose the clients.",
     "xhttp": {
@@ -2418,7 +2441,153 @@
         "only": "Chosen groups only",
         "never": "Everyone but the chosen groups"
       }
-    }
+    },
+    "addKindLabel": "Creation method",
+    "addKindPreset": "Preset",
+    "addKindSchema": "By protocol type",
+    "addKindCustom": "Custom JSON",
+    "manualEmptyText": "This node is in Manual mode: default connections are not created automatically. Add the protocols you need manually.",
+    "schemaSection": "Protocol options",
+    "schemaSectionSub": "Transport, security, obfuscation and limits for the chosen protocol type",
+    "schemaOptionNone": "Default / none",
+    "schemaListHint": "Comma-separated values",
+    "schemaSecretHint": "Leave blank on creation — the panel generates it automatically",
+    "schemaSecretPlaceholder": "Leave blank to auto-generate",
+    "schemaGenerate": "Generate",
+    "schemaFields": {
+      "transport": { "label": "Transport" },
+      "security": { "label": "Security / masking" },
+      "flow": { "label": "Flow" },
+      "ws-path": { "label": "WebSocket path" },
+      "grpc-service-name": { "label": "gRPC service name" },
+      "xhttp-config": {
+        "label": "XHTTP settings",
+        "mode": { "label": "XHTTP mode" },
+        "path": { "label": "XHTTP path" }
+      },
+      "reality-config": {
+        "label": "REALITY settings",
+        "dest": { "label": "Masquerade target (dest)" },
+        "server-names": { "label": "SNI (server-names)" },
+        "private-key": { "label": "X25519 private key" },
+        "short-id": { "label": "Short ID" },
+        "max-time-difference": { "label": "Max time difference (ms)" }
+      },
+      "decryption": { "label": "Post-quantum decryption", "hint": "ML-KEM-768 key for VLESS (optional)" },
+      "mux-option": {
+        "label": "Multiplexing (Mux)",
+        "padding": { "label": "Padding" },
+        "max-streams": { "label": "Max streams per connection" },
+        "brutal": {
+          "label": "Hysteria Brutal",
+          "enabled": { "label": "Enable Brutal" },
+          "up": { "label": "Upload rate" },
+          "down": { "label": "Download rate" }
+        }
+      },
+      "obfs": { "label": "Obfuscation" },
+      "obfs-password": { "label": "Obfuscation password" },
+      "obfs-min-packet-size": { "label": "Min packet size (bytes)" },
+      "obfs-max-packet-size": { "label": "Max packet size (bytes)" },
+      "alpn": { "label": "ALPN" },
+      "up": { "label": "Upload limit (up)" },
+      "down": { "label": "Download limit (down)" },
+      "ignore-client-bandwidth": { "label": "Ignore client bandwidth" },
+      "masquerade": { "label": "Masquerade URL" },
+      "max-idle-time": { "label": "Idle timeout (ms)" },
+      "cwnd": { "label": "Initial cwnd" },
+      "bbr-profile": { "label": "BBR profile" },
+      "udp-mtu": { "label": "UDP MTU" },
+      "initial-stream-receive-window": { "label": "Initial stream receive window" },
+      "max-stream-receive-window": { "label": "Max stream receive window" },
+      "initial-connection-receive-window": { "label": "Initial connection receive window" },
+      "max-connection-receive-window": { "label": "Max connection receive window" },
+      "congestion-controller": { "label": "Congestion controller" },
+      "authentication-timeout": { "label": "Authentication timeout (ms)" },
+      "max-udp-relay-packet-size": { "label": "Max UDP relay packet size" },
+      "padding-scheme": { "label": "Padding scheme", "hint": "Line-by-line packet size rules for AnyTLS" },
+      "jls-upstream": {
+        "label": "JLS upstream",
+        "addr": { "label": "Address (host:port)" },
+        "sni": { "label": "SNI" }
+      },
+      "quic-versions": { "label": "QUIC versions" },
+      "max-datagram-frame-size": { "label": "Max datagram frame size" },
+      "recv-window-conn": { "label": "Connection receive window" },
+      "recv-window": { "label": "Stream receive window" },
+      "disable-mtu-discovery": { "label": "Disable Path MTU discovery" },
+      "cipher": { "label": "Cipher" },
+      "password": { "label": "Password / key" },
+      "key": { "label": "Key (hex/base64)" },
+      "aead-method": { "label": "AEAD method" },
+      "padding-min": { "label": "Min padding (%)" },
+      "padding-max": { "label": "Max padding (%)" },
+      "table-type": { "label": "Table type" },
+      "handshake-timeout": { "label": "Handshake timeout (s)" },
+      "enable-pure-downlink": { "label": "Pure downlink" },
+      "httpmask": {
+        "label": "HTTP masquerade",
+        "disable": { "label": "Disable HTTP masquerade" },
+        "mode": { "label": "HTTP masquerade mode" },
+        "path-root": { "label": "Path root" }
+      },
+      "psk": { "label": "PSK key" },
+      "version": { "label": "Snell version" },
+      "obfs-opts": {
+        "label": "Obfuscation",
+        "mode": { "label": "Mode" },
+        "host": { "label": "Host header" }
+      }
+    },
+    "schemaOptions": {
+      "tcp": "TCP",
+      "TCP": "TCP",
+      "xhttp": "XHTTP",
+      "ws": "WebSocket",
+      "grpc": "gRPC",
+      "reality": "REALITY",
+      "tls": "TLS (node certificate)",
+      "xtls-rprx-vision": "xtls-rprx-vision",
+      "stream-one": "stream-one",
+      "stream-up": "stream-up",
+      "packet-up": "packet-up",
+      "salamander": "Salamander",
+      "gecko": "Gecko",
+      "conservative": "Conservative",
+      "standard": "Standard",
+      "aggressive": "Aggressive",
+      "bbr": "BBR",
+      "cubic": "Cubic",
+      "new_reno": "New Reno",
+      "2022-blake3-aes-128-gcm": "2022-blake3-aes-128-gcm",
+      "2022-blake3-aes-256-gcm": "2022-blake3-aes-256-gcm",
+      "2022-blake3-chacha20-poly1305": "2022-blake3-chacha20-poly1305",
+      "chacha20-poly1305": "chacha20-poly1305",
+      "aes-128-gcm": "aes-128-gcm",
+      "prefer_ascii": "prefer_ascii",
+      "prefer_entropy": "prefer_entropy",
+      "up_ascii_down_entropy": "up_ascii_down_entropy",
+      "up_entropy_down_ascii": "up_entropy_down_ascii",
+      "legacy": "legacy",
+      "stream": "stream",
+      "poll": "poll",
+      "auto": "auto",
+      "http": "HTTP"
+    },
+    "displayName": "Subscription name",
+    "expertSection": "Expert settings",
+    "expertSectionSub": "Custom TLS certificate per connection and raw per-format client configs",
+    "expertCertTitle": "Custom TLS certificate",
+    "expertCertHint": "Optional. Used by this inbound only instead of the node certificate.",
+    "expertCertClear": "Remove custom certificate (fall back to node certificate)",
+    "expertCertPem": "Certificate (PEM)",
+    "expertKeyPem": "Private key (PEM)",
+    "expertKeyKeepHint": "Fill only when replacing the key and certificate",
+    "expertFormatsTitle": "Per-format client configs",
+    "expertFormatsHint": "Optional JSON objects merged onto the generated proxy for each client core",
+    "expertFormatsJsonErr": "Must be a valid JSON object",
+    "expertFormatsUri": "Custom URI",
+    "expertFormatsUriHint": "Placeholders: {server}, {port}, {uuid}, {username}, {password}, {sni}, {name}"
   },
   "settings": {
     "subtitle": "Server address, subscription look and sign-in security",
@@ -3789,6 +3958,18 @@
         "xray": "The tags beginning with proxy are the panel's: do not name yours so. The panel puts direct routes to its own addresses ahead of your rules. Saving checks the JSON, the tags and what refers to outbounds and balancers."
       },
       "snippets": "Ready pieces",
+      "snippetsSaved": {
+        "new": "New snippet",
+        "newTitle": "New snippet",
+        "nameLabel": "Name",
+        "slugLabel": "Slug",
+        "slugHint": "Referenced in templates as {{snippet:<slug>}}",
+        "coreLabel": "Core",
+        "coreAll": "All cores",
+        "bodyLabel": "Snippet body",
+        "saved": "Snippet saved",
+        "deleted": "Snippet deleted"
+      },
       "snippet": {
         "dns": "DNS fake-ip",
         "tun": "TUN",
@@ -3906,7 +4087,15 @@
     "density": "Density",
     "densityHint": "Compact takes the extra room out of tables, cards and forms so more fits on the screen. Mouse only: on a phone or tablet the buttons stay large. Kept in this browser.",
     "densityComfortable": "Comfortable",
-    "densityCompact": "Compact"
+    "densityCompact": "Compact",
+    "nodeMode": {
+      "title": "Node operating mode",
+      "sub": "Controls whether new nodes start with default connections automatically",
+      "defaultLabel": "Default mode for new nodes",
+      "localLabel": "Panel own node mode",
+      "localSaved": "Panel node mode switched to {mode}",
+      "missingDefaults": "Default connections missing on this node: {count}"
+    }
   },
   "deviceMode": {
     "label": "How to count:",
@@ -4266,7 +4455,42 @@
     "frontPageNone": "None",
     "frontPageMaintenance": "Maintenance",
     "frontPageCats": "Cat clicker",
-    "frontPageRouter": "With the shared port 443 the node's domain and a request with no name get it too: the node's real certificate, TLS 1.2 or later, HSTS. A domain a protocol on the shared 443 takes stays with the protocol and shows the page too if it is XHTTP, WebSocket or gRPC."
+    "frontPageRouter": "With the shared port 443 the node's domain and a request with no name get it too: the node's real certificate, TLS 1.2 or later, HSTS. A domain a protocol on the shared 443 takes stays with the protocol and shows the page too if it is XHTTP, WebSocket or gRPC.",
+    "modeLabel": "Node mode",
+    "mode": {
+      "auto": "Auto",
+      "manual": "Manual",
+      "expert": "Expert"
+    },
+    "modeHint": {
+      "auto": "The panel creates and manages default connections automatically.",
+      "manual": "The node starts empty — add protocols yourself via protocol builder or presets.",
+      "expert": "Empty start with extended protocol controls for fine-grained setup."
+    },
+    "createDefaults": "Create missing default connections",
+    "createDefaultsHint": "Add {count} missing default presets on free ports for Auto mode",
+    "seedDefaults": "Create default connections",
+    "defaultsAdded": "Default connections added: {count}",
+    "profiles": {
+      "title": "Connection profiles",
+      "sub": "Reusable protocol bundles applied across one or multiple nodes",
+      "new": "New profile",
+      "edit": "Edit",
+      "apply": "Apply to nodes",
+      "emptyTitle": "No profiles yet",
+      "emptyText": "Create a connection profile to deploy the same protocol bundle to nodes in one click.",
+      "nameLabel": "Profile name",
+      "descLabel": "Description",
+      "itemsLabel": "Profile connections",
+      "addItem": "Add connection",
+      "replace": "Clear unpinned connections before applying",
+      "replaceHint": "Removes existing connections not locked by plans before creating profile items",
+      "saved": "Profile saved",
+      "deleted": "Profile deleted",
+      "applied": "Applied: created {count} connections",
+      "deleteProfile": "Delete profile «{name}»",
+      "removeItem": "Remove connection {n} from the profile"
+    }
   },
   "serverOrder": {
     "title": "Subscription order",

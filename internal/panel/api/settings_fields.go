@@ -121,6 +121,8 @@ var settingFields = []settingField{
 		return settings.Set(ctx, set, settings.KeyTLSFragment, domain.TLSFragment(v))
 	}),
 	text("default_lang", settings.KeyDefaultLang, false, func(b *patchSettingsBody) *string { return b.DefaultLang }),
+	text("default_node_mode", settings.KeyDefaultNodeMode, true, func(b *patchSettingsBody) *string { return b.DefaultNodeMode }),
+	value("node_mode_wizard_done", settings.KeyModeWizardDone, true, func(b *patchSettingsBody) *bool { return b.ModeWizardDone }),
 	value("quiet_hour_utc", settings.KeyQuietHour, false, func(b *patchSettingsBody) *int { return b.QuietHourUTC }),
 	value("auto_port", settings.KeyAutoPort, false, func(b *patchSettingsBody) *bool { return b.AutoPort }),
 	value("auto_sni", settings.KeyAutoSNI, false, func(b *patchSettingsBody) *bool { return b.AutoSNI }),

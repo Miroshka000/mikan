@@ -179,6 +179,16 @@ const (
 	// downloads and instructions, shared by the panel's page and every group's; unset: the
 	// built-in apps as they come. The order and the hidden ones are each page's (KeySubPage).
 	KeySubApps = "sub_apps"
+	// KeyDefaultNodeMode is the default operating mode ("auto", "manual", "expert") for
+	// newly created nodes; unset means "auto".
+	KeyDefaultNodeMode = "default_node_mode"
+	// KeyModeWizardDone records whether the post-install mode selection was completed or
+	// skipped (by the TUI installer --node-mode or the web panel's first-run prompt).
+	KeyModeWizardDone = "node_mode_wizard_done"
+	// KeyInitialSeedDone records that initial node-1 mode initialization from
+	// KeyDefaultNodeMode has completed so later Seed calls never overwrite an operator's
+	// explicit node mode choice.
+	KeyInitialSeedDone = "initial_seed_done"
 )
 
 // Switch is an on/off setting with its default: read it with On, so the default lives

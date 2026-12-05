@@ -125,3 +125,43 @@ func TestEncodeAndStub(t *testing.T) {
 		t.Fatalf("stub: %s %v", raw, err)
 	}
 }
+
+// An own share link's {server} is an authority: an IPv6 address goes in brackets, or the
+// apps read part of it as the port.
+func TestCustomURIBracketsIPv6(t *testing.T) {
+	const tmpl = "vless://{uuid}@{server}:{port}#{name}"
+	for server, want := range map[string]string{
+		"2001:db8::1":      "vless://" + subtest.Keys.UUID + "@[2001:db8::1]:443#N",
+		"203.0.113.10":     "vless://" + subtest.Keys.UUID + "@203.0.113.10:443#N",
+		"node.example.com": "vless://" + subtest.Keys.UUID + "@node.example.com:443#N",
+	} {
+		p := model.Proxy{Name: "N", Type: "vless", Server: server, Port: 443, UUID: subtest.Keys.UUID, RawFormats: &model.RawClientFormats{URI: tmpl}}
+		if got := Link(p); got != want {
+			t.Errorf("%s: %s, want %s", server, got, want)
+		}
+		u, err := url.Parse(Link(p))
+		if err != nil {
+			t.Fatalf("%s: %v", server, err)
+		}
+		if u.Hostname() != server || u.Port() != "443" {
+			t.Errorf("%s: parsed host %q port %q", server, u.Hostname(), u.Port())
+		}
+	}
+}
+
+func TestRawClientFormatsPreserveTag(t *testing.T) {
+	p := model.Proxy{
+		Name:   "UniqueVLESS",
+		Type:   "vless",
+		Server: "203.0.113.10",
+		Port:   443,
+		UUID:   subtest.Keys.UUID,
+		RawFormats: &model.RawClientFormats{
+			Xray: map[string]any{"tag": "hijacked", "sendThrough": "0.0.0.0"},
+		},
+	}
+	o, ok := outbound(p, "UniqueVLESS", false)
+	if !ok || o["tag"] != "UniqueVLESS" || o["sendThrough"] != "0.0.0.0" {
+		t.Fatalf("xray outbound = %+v (ok=%v), want tag UniqueVLESS", o, ok)
+	}
+}

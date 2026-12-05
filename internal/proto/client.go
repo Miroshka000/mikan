@@ -3,6 +3,7 @@ package proto
 import (
 	"regexp"
 	"slices"
+	"strings"
 
 	"mikan/internal/hostname"
 )
@@ -123,4 +124,70 @@ func setClient(t Template, key string, v any) {
 	if len(ext) == 0 {
 		delete(t, extKey)
 	}
+}
+
+func validateClientFormats(cf *ClientFormats) error {
+	if cf == nil {
+		return nil
+	}
+	if cf.URI != "" && (strings.ContainsAny(cf.URI, "\r\n")) {
+		return fail("config_client_formats", extKey+".client_formats.uri")
+	}
+	return nil
+}
+
+// SetExpert marks whether extra non-managed listener keys are allowed on t when stored.
+func SetExpert(t Template, on bool) {
+	ext, _ := t[extKey].(map[string]any)
+	if !on {
+		if ext != nil {
+			delete(ext, "expert")
+			if len(ext) == 0 {
+				delete(t, extKey)
+			}
+		}
+		return
+	}
+	if ext == nil {
+		ext = map[string]any{}
+		t[extKey] = ext
+	}
+	ext["expert"] = true
+}
+
+// SetClientFormats writes or clears mikan.client_formats on t.
+func SetClientFormats(t Template, cf *ClientFormats) error {
+	if err := validateClientFormats(cf); err != nil {
+		return err
+	}
+	ext, _ := t[extKey].(map[string]any)
+	empty := cf == nil || (len(cf.Clash) == 0 && len(cf.Singbox) == 0 && len(cf.Xray) == 0 && cf.URI == "")
+	if empty {
+		if ext != nil {
+			delete(ext, "client_formats")
+			if len(ext) == 0 {
+				delete(t, extKey)
+			}
+		}
+		return nil
+	}
+	if ext == nil {
+		ext = map[string]any{}
+		t[extKey] = ext
+	}
+	m := map[string]any{}
+	if len(cf.Clash) > 0 {
+		m["clash"] = clone(cf.Clash)
+	}
+	if len(cf.Singbox) > 0 {
+		m["singbox"] = clone(cf.Singbox)
+	}
+	if len(cf.Xray) > 0 {
+		m["xray"] = clone(cf.Xray)
+	}
+	if cf.URI != "" {
+		m["uri"] = cf.URI
+	}
+	ext["client_formats"] = m
+	return nil
 }

@@ -466,3 +466,57 @@ func TestDryRunOnTheNode(t *testing.T) {
 		t.Fatalf("a rename asked the node: %v %v", dry.ports, err)
 	}
 }
+
+// A caller that may not change where clients connect (KeepClient) keeps the client endpoint,
+// the CDN and an expert's client configs as saved, through the whole template too; the rest
+// of the template is its to change, and what it got hidden comes back as it was.
+func TestKeepClient(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	st, s := inbounds(t, &now, nil)
+	ctx := context.Background()
+	panel, _ := nodetls.Generate("mikan-panel", x509.ExtKeyUsageClientAuth, now)
+	exp, _, err := AddNode(ctx, st, panel, NodeInput{Name: "Exp", Host: "198.51.100.42", Mode: NodeModeExpert}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const saved = "type: anytls\nmikan:\n  client:\n    server: cdn.example.com\n  client_formats:\n    clash:\n      tfo: true\n"
+	if _, err := s.Create(ctx, NewInbound{NodeID: exp.ID, Preset: presets.Custom, Port: "18444", Config: saved, KeepClient: true}); !errors.Is(err, ErrClientEndpoint) {
+		t.Fatalf("a new template naming where clients go: %v", err)
+	}
+	in, err := s.Create(ctx, NewInbound{NodeID: exp.ID, Preset: presets.Custom, Port: "18443", Config: saved})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		config string
+		want   error
+	}{
+		{"type: anytls\nmikan:\n  client:\n    server: elsewhere.example.com\n  client_formats:\n    clash:\n      tfo: true\n", ErrClientEndpoint},
+		{"type: anytls\nmikan:\n  client:\n    server: cdn.example.com\n", ErrClientEndpoint},
+		{"type: anytls\nmikan:\n  client:\n    server: cdn.example.com\n  client_formats:\n    clash:\n      server: elsewhere.example.com\n", ErrClientEndpoint},
+		{"type: anytls\nalpn: [h2]\nmikan:\n  client:\n    server: cdn.example.com\n  client_formats:\n    clash:\n      tfo: true\n", nil},
+	} {
+		if _, _, err := s.Update(ctx, in.ID, InboundPatch{Config: &c.config, KeepClient: true}); !errors.Is(err, c.want) {
+			t.Errorf("%q: %v, want %v", c.config, err, c.want)
+		}
+	}
+	cur, err := st.Q.GetInbound(ctx, in.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A support operator reads the client configs hidden and saves them back so.
+	red := proto.Redact(cur.Config)
+	_, back, err := s.Update(ctx, in.ID, InboundPatch{Config: &red, KeepClient: true})
+	if err != nil {
+		t.Fatalf("the template back with its client configs hidden: %v", err)
+	}
+	if tpl, err := proto.Parse(back.Config); err != nil || tpl.Ext().ClientFormats == nil || tpl.Ext().ClientFormats.Clash["tfo"] != true {
+		t.Fatalf("the hidden client configs did not come back: %s", back.Config)
+	}
+	if _, _, err := s.Update(ctx, in.ID, InboundPatch{Client: &ClientEndpoint{Server: "elsewhere.example.com"}, KeepClient: true}); !errors.Is(err, ErrClientEndpoint) {
+		t.Fatalf("the client endpoint itself: %v", err)
+	}
+	if after, err := st.Q.GetInbound(ctx, in.ID); err != nil || after.Config != back.Config {
+		t.Fatalf("the refused change wrote %q (%v), want %q", after.Config, err, back.Config)
+	}
+}

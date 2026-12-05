@@ -169,7 +169,7 @@ func (q *Queries) CountTariffs(ctx context.Context) (int64, error) {
 const createInbound = `-- name: CreateInbound :one
 INSERT INTO inbounds (node_id, name, preset, port, enabled, config, created_at, updated_at)
 VALUES ($1, $2, $3, $4, 1, $5, $6, $7)
-RETURNING id, node_id, name, preset, port, enabled, created_at, updated_at, display_name, config, auto_port, auto_sni, outbound, exit_node_id, pool_id, listen, no_auto, tags
+RETURNING id, node_id, name, preset, port, enabled, created_at, updated_at, display_name, config, auto_port, auto_sni, outbound, exit_node_id, pool_id, listen, no_auto, tags, cert_pem, key_pem
 `
 
 type CreateInboundParams struct {
@@ -212,6 +212,8 @@ func (q *Queries) CreateInbound(ctx context.Context, arg CreateInboundParams) (I
 		&i.Listen,
 		&i.NoAuto,
 		&i.Tags,
+		&i.CertPem,
+		&i.KeyPem,
 	)
 	return i, err
 }
@@ -407,7 +409,7 @@ func (q *Queries) DeleteTariffTerms(ctx context.Context, tariffID int64) error {
 }
 
 const getInbound = `-- name: GetInbound :one
-SELECT id, node_id, name, preset, port, enabled, created_at, updated_at, display_name, config, auto_port, auto_sni, outbound, exit_node_id, pool_id, listen, no_auto, tags FROM inbounds WHERE id = $1
+SELECT id, node_id, name, preset, port, enabled, created_at, updated_at, display_name, config, auto_port, auto_sni, outbound, exit_node_id, pool_id, listen, no_auto, tags, cert_pem, key_pem FROM inbounds WHERE id = $1
 `
 
 func (q *Queries) GetInbound(ctx context.Context, id int64) (Inbound, error) {
@@ -432,6 +434,8 @@ func (q *Queries) GetInbound(ctx context.Context, id int64) (Inbound, error) {
 		&i.Listen,
 		&i.NoAuto,
 		&i.Tags,
+		&i.CertPem,
+		&i.KeyPem,
 	)
 	return i, err
 }
@@ -674,7 +678,7 @@ func (q *Queries) ListBoundDeviceSlots(ctx context.Context, userID int64) ([]Lis
 }
 
 const listInbounds = `-- name: ListInbounds :many
-SELECT id, node_id, name, preset, port, enabled, created_at, updated_at, display_name, config, auto_port, auto_sni, outbound, exit_node_id, pool_id, listen, no_auto, tags FROM inbounds ORDER BY id
+SELECT id, node_id, name, preset, port, enabled, created_at, updated_at, display_name, config, auto_port, auto_sni, outbound, exit_node_id, pool_id, listen, no_auto, tags, cert_pem, key_pem FROM inbounds ORDER BY id
 `
 
 func (q *Queries) ListInbounds(ctx context.Context) ([]Inbound, error) {
@@ -705,6 +709,8 @@ func (q *Queries) ListInbounds(ctx context.Context) ([]Inbound, error) {
 			&i.Listen,
 			&i.NoAuto,
 			&i.Tags,
+			&i.CertPem,
+			&i.KeyPem,
 		); err != nil {
 			return nil, err
 		}
@@ -720,7 +726,7 @@ func (q *Queries) ListInbounds(ctx context.Context) ([]Inbound, error) {
 }
 
 const listNodeInbounds = `-- name: ListNodeInbounds :many
-SELECT id, node_id, name, preset, port, enabled, created_at, updated_at, display_name, config, auto_port, auto_sni, outbound, exit_node_id, pool_id, listen, no_auto, tags FROM inbounds WHERE node_id = $1 ORDER BY id
+SELECT id, node_id, name, preset, port, enabled, created_at, updated_at, display_name, config, auto_port, auto_sni, outbound, exit_node_id, pool_id, listen, no_auto, tags, cert_pem, key_pem FROM inbounds WHERE node_id = $1 ORDER BY id
 `
 
 func (q *Queries) ListNodeInbounds(ctx context.Context, nodeID int64) ([]Inbound, error) {
@@ -751,6 +757,8 @@ func (q *Queries) ListNodeInbounds(ctx context.Context, nodeID int64) ([]Inbound
 			&i.Listen,
 			&i.NoAuto,
 			&i.Tags,
+			&i.CertPem,
+			&i.KeyPem,
 		); err != nil {
 			return nil, err
 		}
@@ -1292,6 +1300,50 @@ func (q *Queries) ResetUserTraffic(ctx context.Context, arg ResetUserTrafficPara
 	return err
 }
 
+const setInboundCert = `-- name: SetInboundCert :one
+UPDATE inbounds SET cert_pem = $1, key_pem = $2, updated_at = $3 WHERE id = $4 RETURNING id, node_id, name, preset, port, enabled, created_at, updated_at, display_name, config, auto_port, auto_sni, outbound, exit_node_id, pool_id, listen, no_auto, tags, cert_pem, key_pem
+`
+
+type SetInboundCertParams struct {
+	CertPem   string
+	KeyPem    string
+	UpdatedAt int64
+	ID        int64
+}
+
+func (q *Queries) SetInboundCert(ctx context.Context, arg SetInboundCertParams) (Inbound, error) {
+	row := q.db.QueryRowContext(ctx, setInboundCert,
+		arg.CertPem,
+		arg.KeyPem,
+		arg.UpdatedAt,
+		arg.ID,
+	)
+	var i Inbound
+	err := row.Scan(
+		&i.ID,
+		&i.NodeID,
+		&i.Name,
+		&i.Preset,
+		&i.Port,
+		&i.Enabled,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DisplayName,
+		&i.Config,
+		&i.AutoPort,
+		&i.AutoSni,
+		&i.Outbound,
+		&i.ExitNodeID,
+		&i.PoolID,
+		&i.Listen,
+		&i.NoAuto,
+		&i.Tags,
+		&i.CertPem,
+		&i.KeyPem,
+	)
+	return i, err
+}
+
 const setNodeState = `-- name: SetNodeState :exec
 INSERT INTO node_state (key, value) VALUES ($1, $2)
 ON CONFLICT (key) DO UPDATE SET value = excluded.value
@@ -1501,7 +1553,7 @@ func (q *Queries) TotalTrafficHourly(ctx context.Context, hour int64) ([]TotalTr
 }
 
 const updateInbound = `-- name: UpdateInbound :one
-UPDATE inbounds SET port = $1, enabled = $2, config = $3, display_name = $4, updated_at = $5 WHERE id = $6 RETURNING id, node_id, name, preset, port, enabled, created_at, updated_at, display_name, config, auto_port, auto_sni, outbound, exit_node_id, pool_id, listen, no_auto, tags
+UPDATE inbounds SET port = $1, enabled = $2, config = $3, display_name = $4, updated_at = $5 WHERE id = $6 RETURNING id, node_id, name, preset, port, enabled, created_at, updated_at, display_name, config, auto_port, auto_sni, outbound, exit_node_id, pool_id, listen, no_auto, tags, cert_pem, key_pem
 `
 
 type UpdateInboundParams struct {
@@ -1542,6 +1594,8 @@ func (q *Queries) UpdateInbound(ctx context.Context, arg UpdateInboundParams) (I
 		&i.Listen,
 		&i.NoAuto,
 		&i.Tags,
+		&i.CertPem,
+		&i.KeyPem,
 	)
 	return i, err
 }

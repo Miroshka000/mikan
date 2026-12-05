@@ -984,6 +984,45 @@
         ],
         "type": "object"
       },
+      "ApplyNodeProfileInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "node_ids": {
+            "description": "Ноды, к которым применить профиль",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "replace": {
+            "description": "Удалить незанятые подключения на нодах перед применением профиля",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "node_ids"
+        ],
+        "type": "object"
+      },
+      "ApplyNodeProfileOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/NodeApplyOutcome"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "results"
+        ],
+        "type": "object"
+      },
       "ApplyTariffInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -3004,6 +3043,27 @@
         ],
         "type": "object"
       },
+      "ClientFormats": {
+        "additionalProperties": false,
+        "properties": {
+          "clash": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "singbox": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "uri": {
+            "type": "string"
+          },
+          "xray": {
+            "additionalProperties": {},
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
       "Cond": {
         "additionalProperties": false,
         "properties": {
@@ -3379,6 +3439,15 @@
       "CreateInboundInputBody": {
         "additionalProperties": false,
         "properties": {
+          "cert_pem": {
+            "description": "Свой TLS-сертификат подключения (PEM, только в режиме Эксперт)",
+            "maxLength": 65536,
+            "type": "string"
+          },
+          "client_formats": {
+            "$ref": "#/components/schemas/ClientFormats",
+            "description": "Экспертные переопределения клиентских конфигов по форматам"
+          },
           "config": {
             "description": "Шаблон листенера (YAML) для preset=custom",
             "maxLength": 65536,
@@ -3387,6 +3456,21 @@
           "dest": {
             "description": "host:port для REALITY",
             "maxLength": 255,
+            "type": "string"
+          },
+          "display_name": {
+            "description": "Имя в подписке",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "fields": {
+            "additionalProperties": {},
+            "description": "Поля протокола по схеме для type",
+            "type": "object"
+          },
+          "key_pem": {
+            "description": "Приватный ключ к своему сертификату подключения (PEM)",
+            "maxLength": 65536,
             "type": "string"
           },
           "node_id": {
@@ -3432,11 +3516,25 @@
             },
             "maxItems": 20,
             "type": "array"
+          },
+          "type": {
+            "description": "Тип протокола по схеме (если создаётся не из пресета)",
+            "enum": [
+              "vless",
+              "trojan",
+              "hysteria2",
+              "tuic",
+              "anytls",
+              "trusttunnel",
+              "shadowquic",
+              "mieru",
+              "shadowsocks",
+              "sudoku",
+              "snell"
+            ],
+            "type": "string"
           }
         },
-        "required": [
-          "preset"
-        ],
         "type": "object"
       },
       "CreateNodeInputBody": {
@@ -3459,6 +3557,15 @@
             "maxLength": 253,
             "type": "string"
           },
+          "mode": {
+            "description": "Режим ноды: по умолчанию — из настроек панели",
+            "enum": [
+              "auto",
+              "manual",
+              "expert"
+            ],
+            "type": "string"
+          },
           "name": {
             "maxLength": 200,
             "type": "string"
@@ -3475,6 +3582,73 @@
         "required": [
           "name",
           "host"
+        ],
+        "type": "object"
+      },
+      "CreateNodeProfileInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "maxLength": 300,
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProfileItem"
+            },
+            "maxItems": 30,
+            "minItems": 1,
+            "type": "array"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "items"
+        ],
+        "type": "object"
+      },
+      "CreateSubSnippetInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "maxLength": 262144,
+            "minLength": 1,
+            "type": "string"
+          },
+          "core": {
+            "enum": [
+              "all",
+              "mihomo",
+              "singbox",
+              "xray"
+            ],
+            "type": "string"
+          },
+          "description": {
+            "maxLength": 300,
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          },
+          "slug": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "name",
+          "core",
+          "body"
         ],
         "type": "object"
       },
@@ -4392,6 +4566,24 @@
           "price_stars",
           "price_rub",
           "max"
+        ],
+        "type": "object"
+      },
+      "FieldWhen": {
+        "additionalProperties": false,
+        "properties": {
+          "equals": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "not_empty": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "field"
         ],
         "type": "object"
       },
@@ -6286,9 +6478,17 @@
             "description": "Можно ли поставить подключение за CDN: VLESS или Trojan на сертификате ноды по XHTTP, WebSocket или gRPC",
             "type": "boolean"
           },
+          "cert_pem": {
+            "description": "Публичный PEM сертификата подключения (без приватного ключа)",
+            "type": "string"
+          },
           "client": {
             "$ref": "#/components/schemas/ClientEndpoint",
             "description": "Куда подключаются клиенты, если не к ноде напрямую (mikan.client в шаблоне)"
+          },
+          "client_formats": {
+            "$ref": "#/components/schemas/ClientFormats",
+            "description": "Переопределения клиентских конфигов по форматам для режима Эксперт"
           },
           "client_host": {
             "description": "Можно ли задать клиентам свой HTTP Host: VLESS и Trojan по WebSocket и XHTTP",
@@ -6321,9 +6521,18 @@
             "format": "int64",
             "type": "integer"
           },
+          "fields": {
+            "additionalProperties": {},
+            "description": "Структурированные поля протокола по схеме",
+            "type": "object"
+          },
           "fingerprint": {
             "description": "Отпечаток TLS (uTLS) у клиентов; пусто — общий из настроек",
             "type": "string"
+          },
+          "has_custom_cert": {
+            "description": "Установлен свой TLS-сертификат на подключение",
+            "type": "boolean"
           },
           "host_alpn": {
             "description": "ALPN, которые можно задать адресам для клиентов: у QUIC — из ALPN самого подключения, у TLS по TCP — h2 и http/1.1, без TLS ноды — ничего",
@@ -7509,6 +7718,40 @@
         ],
         "type": "object"
       },
+      "NodeApplyOutcome": {
+        "additionalProperties": false,
+        "properties": {
+          "created": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "node_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "node_name": {
+            "type": "string"
+          },
+          "removed": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "skipped": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "node_id",
+          "node_name",
+          "created",
+          "skipped"
+        ],
+        "type": "object"
+      },
       "NodeAutoEvent": {
         "additionalProperties": false,
         "properties": {
@@ -8066,6 +8309,22 @@
             "minimum": 0,
             "type": "integer"
           },
+          "missing_defaults": {
+            "description": "Пресеты по умолчанию, которых сейчас нет на этой ноде",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "mode": {
+            "description": "Режим настройки ноды: auto — с дефолтными подключениями, manual — вручную по схеме, expert — расширенный",
+            "enum": [
+              "auto",
+              "manual",
+              "expert"
+            ],
+            "type": "string"
+          },
           "name": {
             "description": "Группа в подписке, например «🇳🇱 Нидерланды»; её флаг — префикс имён подключений",
             "type": "string"
@@ -8183,6 +8442,7 @@
           "capacity",
           "channel_mbps",
           "tags",
+          "mode",
           "custom_fields"
         ],
         "type": "object"
@@ -8206,6 +8466,44 @@
           "node",
           "key",
           "command"
+        ],
+        "type": "object"
+      },
+      "NodeProfileView": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProfileItem"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "items",
+          "created_at",
+          "updated_at"
         ],
         "type": "object"
       },
@@ -9722,9 +10020,26 @@
             "description": "Нельзя включить, пока у подключения свой адрес (listen)",
             "type": "boolean"
           },
+          "cert_pem": {
+            "description": "Свой TLS-сертификат подключения (PEM, режим Эксперт)",
+            "maxLength": 65536,
+            "type": "string"
+          },
+          "clear_cert": {
+            "description": "Вернуть подключение на общий сертификат ноды",
+            "type": "boolean"
+          },
+          "clear_client_formats": {
+            "description": "Убрать экспертные переопределения клиентских конфигов",
+            "type": "boolean"
+          },
           "client": {
             "$ref": "#/components/schemas/ClientEndpoint",
             "description": "Куда подключаются клиенты: адрес, порт, SNI и Host прокси или CDN перед нодой; заменяет всё сразу"
+          },
+          "client_formats": {
+            "$ref": "#/components/schemas/ClientFormats",
+            "description": "Переопределения клиентских конфигов по форматам (режим Эксперт)"
           },
           "config": {
             "description": "Шаблон листенера (YAML)",
@@ -9749,6 +10064,11 @@
             "minimum": 1,
             "type": "integer"
           },
+          "fields": {
+            "additionalProperties": {},
+            "description": "Структурированные поля протокола по схеме",
+            "type": "object"
+          },
           "fingerprint": {
             "description": "Отпечаток TLS у клиентов: из списка (chrome, firefox, safari, ios, android, edge, 360, qq, random, randomized) или своё — латиница, цифры, _; пусто — общий из настроек",
             "maxLength": 32,
@@ -9757,6 +10077,11 @@
           "in_auto": {
             "description": "Подключение в «Авто» подписки; false — только в списке и группе страны",
             "type": "boolean"
+          },
+          "key_pem": {
+            "description": "Приватный ключ к своему сертификату подключения (PEM)",
+            "maxLength": 65536,
+            "type": "string"
           },
           "listen": {
             "description": "Адрес, на котором нода слушает: пусто — все адреса, иначе один IP (127.0.0.1 — за nginx или HAProxy на том же сервере). Свой адрес выключает перенос порта",
@@ -9865,6 +10190,14 @@
             "minimum": 1,
             "type": "integer"
           },
+          "clear_defaults": {
+            "description": "Удалить незанятые тарифными ограничениями подключения по умолчанию",
+            "type": "boolean"
+          },
+          "create_defaults": {
+            "description": "Досоздать недостающие подключения по умолчанию (для режима auto)",
+            "type": "boolean"
+          },
           "custom_fields": {
             "additionalProperties": {
               "type": "string"
@@ -9906,6 +10239,15 @@
             "description": "Серверы ноды в «Авто» подписки; false — только в списке и группе страны",
             "type": "boolean"
           },
+          "mode": {
+            "description": "Режим ноды: auto, manual или expert",
+            "enum": [
+              "auto",
+              "manual",
+              "expert"
+            ],
+            "type": "string"
+          },
           "name": {
             "maxLength": 200,
             "type": "string"
@@ -9939,6 +10281,29 @@
             },
             "maxItems": 20,
             "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "PatchNodeProfileInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "maxLength": 300,
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProfileItem"
+            },
+            "maxItems": 30,
+            "minItems": 1,
+            "type": "array"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
           }
         },
         "type": "object"
@@ -10075,6 +10440,14 @@
             ],
             "type": "string"
           },
+          "default_node_mode": {
+            "enum": [
+              "auto",
+              "manual",
+              "expert"
+            ],
+            "type": "string"
+          },
           "device_binding": {
             "type": "boolean"
           },
@@ -10117,6 +10490,9 @@
           },
           "link_reissue": {
             "$ref": "#/components/schemas/ReissueRules"
+          },
+          "node_mode_wizard_done": {
+            "type": "boolean"
           },
           "panel_app_name": {
             "description": "Пусто — по бренду",
@@ -10233,6 +10609,40 @@
           },
           "wide_sni_scan": {
             "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "PatchSubSnippetInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "maxLength": 262144,
+            "minLength": 1,
+            "type": "string"
+          },
+          "core": {
+            "enum": [
+              "all",
+              "mihomo",
+              "singbox",
+              "xray"
+            ],
+            "type": "string"
+          },
+          "description": {
+            "maxLength": 300,
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          },
+          "slug": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
           }
         },
         "type": "object"
@@ -11201,6 +11611,40 @@
         ],
         "type": "object"
       },
+      "ProfileItem": {
+        "additionalProperties": false,
+        "properties": {
+          "config": {
+            "type": "string"
+          },
+          "dest": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "fields": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "port": {
+            "type": "string"
+          },
+          "preset": {
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "PromoBody": {
         "additionalProperties": false,
         "properties": {
@@ -11590,6 +12034,46 @@
           "bonus_bytes",
           "discount_orders",
           "discount_amount"
+        ],
+        "type": "object"
+      },
+      "ProtocolSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "default_port": {
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/SchemaField"
+            },
+            "type": "array"
+          },
+          "network": {
+            "type": "string"
+          },
+          "node_cert": {
+            "type": "boolean"
+          },
+          "secured": {
+            "type": "boolean"
+          },
+          "shared": {
+            "type": "boolean"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "network",
+          "default_port",
+          "fields"
         ],
         "type": "object"
       },
@@ -12860,6 +13344,71 @@
         ],
         "type": "object"
       },
+      "SchemaField": {
+        "additionalProperties": false,
+        "properties": {
+          "default": {},
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/SchemaField"
+            },
+            "type": "array"
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "max": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "min": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "options": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "placeholder": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "when": {
+            "$ref": "#/components/schemas/FieldWhen"
+          }
+        },
+        "required": [
+          "key",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "SeedNodeDefaultsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "created": {
+            "items": {
+              "$ref": "#/components/schemas/InboundView"
+            },
+            "type": "array"
+          },
+          "node": {
+            "$ref": "#/components/schemas/NodeInfo"
+          }
+        },
+        "required": [
+          "node",
+          "created"
+        ],
+        "type": "object"
+      },
       "Servers": {
         "additionalProperties": false,
         "properties": {
@@ -13173,6 +13722,15 @@
             ],
             "type": "string"
           },
+          "default_node_mode": {
+            "description": "Режим нод по умолчанию при добавлении новой ноды: auto, manual или expert",
+            "enum": [
+              "auto",
+              "manual",
+              "expert"
+            ],
+            "type": "string"
+          },
           "device_binding": {
             "description": "Привязывать подписку к устройствам: у каждого устройства свои ключи",
             "type": "boolean"
@@ -13223,6 +13781,10 @@
           "link_reissue": {
             "$ref": "#/components/schemas/ReissueRules",
             "description": "Как часто подписчик может сменить свою ссылку подписки сам (бот и Mini App)"
+          },
+          "node_mode_wizard_done": {
+            "description": "Пройден ли выбор режима после установки",
+            "type": "boolean"
           },
           "panel_app_name": {
             "description": "Название панели, установленной как приложение (ярлык на рабочем столе, в меню, на главном экране); пусто — бренд, без бренда — mikan",
@@ -13420,6 +13982,8 @@
           "device_unbind",
           "link_reissue",
           "default_lang",
+          "default_node_mode",
+          "node_mode_wizard_done",
           "certificate",
           "acme_ca",
           "acme_email",
@@ -14667,6 +15231,59 @@
           "builtin",
           "formats",
           "limits"
+        ],
+        "type": "object"
+      },
+      "SubSnippetView": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "description": "Текст сниппета; пусто, если секреты скрыты от этого ключа/оператора",
+            "type": "string"
+          },
+          "core": {
+            "enum": [
+              "all",
+              "mihomo",
+              "singbox",
+              "xray"
+            ],
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "hidden": {
+            "type": "boolean"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "placeholder": {
+            "description": "Подстановка для использования в шаблоне: {{snippet:\u003cslug\u003e}}",
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "core",
+          "description",
+          "placeholder",
+          "body",
+          "updated_at"
         ],
         "type": "object"
       },
@@ -21734,6 +22351,40 @@
         ]
       }
     },
+    "/api/v1/inbounds/schema": {
+      "get": {
+        "operationId": "list-inbound-schema",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProtocolSchema"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Схема полей по типам подключений",
+        "tags": [
+          "inbounds"
+        ]
+      }
+    },
     "/api/v1/inbounds/validate": {
       "post": {
         "operationId": "validate-inbound",
@@ -22550,6 +23201,223 @@
         ]
       }
     },
+    "/api/v1/node-profiles": {
+      "get": {
+        "operationId": "list-node-profiles",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/NodeProfileView"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Профили подключений для нод",
+        "tags": [
+          "node"
+        ]
+      },
+      "post": {
+        "operationId": "create-node-profile",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateNodeProfileInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeProfileView"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Создать профиль подключений",
+        "tags": [
+          "node"
+        ],
+        "x-session-only": true
+      }
+    },
+    "/api/v1/node-profiles/{id}": {
+      "delete": {
+        "operationId": "delete-node-profile",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Удалить профиль подключений",
+        "tags": [
+          "node"
+        ],
+        "x-session-only": true
+      },
+      "patch": {
+        "operationId": "update-node-profile",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchNodeProfileInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeProfileView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Изменить профиль подключений",
+        "tags": [
+          "node"
+        ],
+        "x-session-only": true
+      }
+    },
+    "/api/v1/node-profiles/{id}/apply": {
+      "post": {
+        "operationId": "apply-node-profile",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyNodeProfileInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplyNodeProfileOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Применить профиль подключений к нодам",
+        "tags": [
+          "node"
+        ],
+        "x-session-only": true
+      }
+    },
     "/api/v1/nodes": {
       "get": {
         "operationId": "list-nodes",
@@ -23279,6 +24147,50 @@
         "tags": [
           "node"
         ]
+      }
+    },
+    "/api/v1/nodes/{id}/defaults": {
+      "post": {
+        "operationId": "seed-node-defaults",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeedNodeDefaultsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Досоздать подключения по умолчанию на ноде",
+        "tags": [
+          "node"
+        ],
+        "x-session-only": true
       }
     },
     "/api/v1/nodes/{id}/device-reports": {
@@ -26728,6 +27640,186 @@
         "tags": [
           "sub-rules"
         ]
+      }
+    },
+    "/api/v1/sub-snippets": {
+      "get": {
+        "operationId": "list-sub-snippets",
+        "parameters": [
+          {
+            "explode": false,
+            "in": "query",
+            "name": "core",
+            "schema": {
+              "enum": [
+                "",
+                "all",
+                "mihomo",
+                "singbox",
+                "xray"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SubSnippetView"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Сниппеты для шаблонов подписки",
+        "tags": [
+          "sub-templates"
+        ]
+      },
+      "post": {
+        "operationId": "create-sub-snippet",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSubSnippetInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubSnippetView"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Создать сниппет для шаблонов подписки",
+        "tags": [
+          "sub-templates"
+        ],
+        "x-session-only": true
+      }
+    },
+    "/api/v1/sub-snippets/{id}": {
+      "delete": {
+        "operationId": "delete-sub-snippet",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Удалить сниппет",
+        "tags": [
+          "sub-templates"
+        ],
+        "x-session-only": true
+      },
+      "patch": {
+        "operationId": "update-sub-snippet",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchSubSnippetInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubSnippetView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Изменить сниппет",
+        "tags": [
+          "sub-templates"
+        ],
+        "x-session-only": true
       }
     },
     "/api/v1/sub-templates": {

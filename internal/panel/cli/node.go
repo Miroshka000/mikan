@@ -46,7 +46,7 @@ func nodeCmd(ctx context.Context, st *store.Store, dataDir string, args []string
 			return err
 		}
 		tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "ID\tNAME\tAPI ADDRESS\tCLIENTS CONNECT TO\tENABLED")
+		fmt.Fprintln(tw, "ID\tNAME\tMODE\tAPI ADDRESS\tCLIENTS CONNECT TO\tENABLED")
 		for _, n := range nodes {
 			addr, host := n.Address, domain.NodeHost(n)
 			if addr == "" {
@@ -56,7 +56,11 @@ func nodeCmd(ctx context.Context, st *store.Store, dataDir string, args []string
 			if n.Enabled == 0 {
 				on = "no"
 			}
-			fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\n", n.ID, n.Name, addr, host, on)
+			mode := n.Mode
+			if mode == "" {
+				mode = domain.NodeModeAuto
+			}
+			fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\n", n.ID, n.Name, mode, addr, host, on)
 		}
 		return tw.Flush()
 	case "add":
@@ -65,6 +69,7 @@ func nodeCmd(ctx context.Context, st *store.Store, dataDir string, args []string
 		host := fs.String("host", "", "IP or host name of the node's server")
 		dom := fs.String("domain", "", "the node's domain for Hysteria2/TUIC (optional)")
 		port := fs.Int("api-port", 0, "port of the node's API (random by default)")
+		mode := fs.String("mode", "", "node mode: auto, manual, or expert (panel default if omitted)")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
@@ -79,7 +84,7 @@ func nodeCmd(ctx context.Context, st *store.Store, dataDir string, args []string
 		if err != nil {
 			return err
 		}
-		n, key, err := domain.AddNode(ctx, st, panel, domain.NodeInput{Name: *name, Host: *host, Domain: *dom, APIPort: *port, PanelURL: panelURL(), Rules: rules}, time.Now())
+		n, key, err := domain.AddNode(ctx, st, panel, domain.NodeInput{Name: *name, Host: *host, Domain: *dom, APIPort: *port, Mode: *mode, PanelURL: panelURL(), Rules: rules}, time.Now())
 		if err != nil {
 			return nodeError(err)
 		}
@@ -124,6 +129,7 @@ func nodeCmd(ctx context.Context, st *store.Store, dataDir string, args []string
 		host := fs.String("host", n.PublicHost, "IP or host name of the node's server")
 		dom := fs.String("domain", n.Domain, "the node's domain")
 		enabled := fs.Bool("enabled", n.Enabled != 0, "whether the node serves clients")
+		mode := fs.String("mode", n.Mode, "node mode: auto, manual, or expert")
 		if err := fs.Parse(args[2:]); err != nil {
 			return err
 		}
@@ -140,6 +146,9 @@ func nodeCmd(ctx context.Context, st *store.Store, dataDir string, args []string
 		}
 		if on := *enabled; on != (n.Enabled != 0) {
 			patch.Enabled = &on
+		}
+		if v := strings.TrimSpace(*mode); v != "" && v != n.Mode {
+			patch.Mode = &v
 		}
 		if patch.Rules, err = nodeRules(ctx, st); err != nil {
 			return err
@@ -199,6 +208,8 @@ func nodeError(err error) error {
 		return errors.New("the panel's own node has the panel's address: change it in the panel's settings")
 	case errors.Is(err, domain.ErrChannelRequired):
 		return errors.New("the fair share needs the width of the node's channel")
+	case errors.Is(err, domain.ErrBadNodeMode):
+		return errors.New("--mode: want auto, manual or expert")
 	}
 	if errors.Is(err, domain.ErrBadHost) {
 		out = append(out, errors.New("--host: want an IP address or a host name like vpn.example.com"))

@@ -31,6 +31,9 @@ pub struct Options {
     /// Default language of the panel: en or ru
     #[arg(long, value_parser = ["en", "ru"])]
     pub lang: Option<String>,
+    /// Initial node mode: auto, manual, or expert
+    #[arg(long, value_parser = ["auto", "manual", "expert"])]
+    pub mode: Option<String>,
     /// Public IPv4 address of the server (detected by default)
     #[arg(long)]
     pub host: Option<String>,
@@ -81,6 +84,7 @@ pub struct Options {
 #[derive(Clone, Debug)]
 pub struct Plan {
     pub lang: String,
+    pub mode: Option<String>,
     pub host: String,
     pub domain: String,
     pub email: String,
@@ -110,6 +114,7 @@ impl Plan {
         let lang = if locale.starts_with("ru") { "ru" } else { "en" };
         Self {
             lang: o.lang.clone().unwrap_or_else(|| lang.into()),
+            mode: o.mode.clone(),
             host: o.host.clone().unwrap_or_default(),
             domain: o.domain.clone().unwrap_or_default().trim().to_lowercase(),
             email: o.email.clone().unwrap_or_default().trim().to_owned(),
@@ -531,6 +536,9 @@ fn bootstrap(plan: &Plan, tx: &Sender<Event>) -> Result<Credentials> {
     let port = plan.port.to_string();
     let mut args = vec!["bootstrap", "--public-host", plan.host.as_str(), "--port", port.as_str(), "--username", login.as_str()];
     args.extend(["--password-stdin", "--lang", plan.lang.as_str()]);
+    if let Some(mode) = &plan.mode {
+        args.extend(["--node-mode", mode.as_str()]);
+    }
     if !plan.domain.is_empty() {
         args.extend(["--domain", plan.domain.as_str()]);
     }
@@ -1089,5 +1097,13 @@ mod tests {
         };
         let c = credentials_from_url(&out, Some("pw".into()));
         assert_eq!((c.url.as_str(), c.login.as_str(), c.password.as_deref()), ("https://203.0.113.7:21355/AbCdEf/", "abc123", Some("pw")));
+    }
+
+    #[test]
+    fn plan_carries_node_mode_flag() {
+        let auto = Plan::from(&Options::default());
+        assert_eq!(auto.mode, None);
+        let manual = Plan::from(&Options { mode: Some("manual".into()), ..Default::default() });
+        assert_eq!(manual.mode.as_deref(), Some("manual"));
     }
 }

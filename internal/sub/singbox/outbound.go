@@ -13,6 +13,24 @@ import (
 // protocol of mihomo's own, VLESS Encryption, Gecko, XHTTP, a pinned certificate, a
 // Shadowsocks plugin or multiplexing it has no counterpart for.
 func singboxOutbound(p model.Proxy) (map[string]any, bool) {
+	o, ok := singboxOutboundBase(p)
+	if !ok {
+		if p.RawFormats != nil && len(p.RawFormats.Singbox) > 0 && p.RawFormats.Singbox["type"] != nil {
+			o = map[string]any{"tag": p.Name, "server": p.Server, "server_port": p.Port}
+			model.MergeMap(o, p.RawFormats.Singbox)
+			o["tag"] = p.Name
+			return o, true
+		}
+		return nil, false
+	}
+	if p.RawFormats != nil && len(p.RawFormats.Singbox) > 0 {
+		model.MergeMap(o, p.RawFormats.Singbox)
+		o["tag"] = p.Name
+	}
+	return o, true
+}
+
+func singboxOutboundBase(p model.Proxy) (map[string]any, bool) {
 	o := map[string]any{"tag": p.Name, "server": p.Server, "server_port": p.Port}
 	tls, ok := singboxTLS(p)
 	if !ok {

@@ -186,6 +186,10 @@ type Inbound struct {
 	// Pool is the traffic pool the inbound counts to ("" = the main quota): its own
 	// limit per user, separate from the rest (GitHub issue #6).
 	Pool string `json:"pool,omitempty"`
+	// TLSCertPEM and TLSKeyPEM carry an inbound's own TLS certificate and key when it
+	// does not use the node's default certificate (expert mode).
+	TLSCertPEM string `json:"tls_cert_pem,omitempty"`
+	TLSKeyPEM  string `json:"tls_key_pem,omitempty"`
 }
 
 type Slot = proto.Slot

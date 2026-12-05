@@ -166,6 +166,7 @@ type NodePatch struct {
 	OwnPorts *[]int
 	// Tags are the admin's labels of the node, as a user's (EncodeTags).
 	Tags  *[]string
+	Mode  *string
 	Rules NodeRules
 }
 
@@ -196,6 +197,9 @@ func UpdateNode(ctx context.Context, st *store.Store, id int64, p NodePatch, now
 		if err := checkNodeName(ctx, st.Q, p.Rules, name, cur.ID); err != nil {
 			return db.Node{}, err
 		}
+	}
+	if p.Mode != nil && !ValidNodeMode(*p.Mode) {
+		return db.Node{}, ErrBadNodeMode
 	}
 	if cur.Address == "" && (p.Host != nil || p.Domain != nil || p.HTTPRedirect != nil && *p.HTTPRedirect) {
 		return db.Node{}, ErrLocalNode
@@ -326,6 +330,11 @@ func UpdateNode(ctx context.Context, st *store.Store, id int64, p NodePatch, now
 				return err
 			}
 			if err := q.SetNodeTags(ctx, db.SetNodeTagsParams{Tags: tags, ID: cur.ID}); err != nil {
+				return err
+			}
+		}
+		if p.Mode != nil {
+			if err := q.SetNodeMode(ctx, db.SetNodeModeParams{Mode: *p.Mode, UpdatedAt: now.Unix(), ID: cur.ID}); err != nil {
 				return err
 			}
 		}

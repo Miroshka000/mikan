@@ -88,6 +88,10 @@ func speaksHTTP(l map[string]any) bool {
 // change of the state, new users and policies included. What the whole state needs, the
 // outbounds, is an error as before.
 func buildConfig(st nodeapi.DesiredState, cert proto.Cert, allowPrivate bool, front string) (raw []byte, rejected []nodeapi.ListenerStatus, err error) {
+	return buildConfigCerts(st, cert, nil, allowPrivate, front)
+}
+
+func buildConfigCerts(st nodeapi.DesiredState, cert proto.Cert, customCerts map[string]proto.Cert, allowPrivate bool, front string) (raw []byte, rejected []nodeapi.ListenerStatus, err error) {
 	listeners := make([]map[string]any, 0, len(st.Inbounds)+1)
 	keep := func(name string, l map[string]any, err error) {
 		if err == nil {
@@ -107,7 +111,11 @@ func buildConfig(st nodeapi.DesiredState, cert proto.Cert, allowPrivate bool, fr
 				slots = slices.Concat(slots, st.PaymentAccess.Slots)
 			}
 		}
-		l, err := listenerFor(in, slots, cert, proto.Options{SelfStealPort: st.SelfStealPort})
+		inCert := cert
+		if c, ok := customCerts[in.Name]; ok && c.CertPath != "" {
+			inCert = c
+		}
+		l, err := listenerFor(in, slots, inCert, proto.Options{SelfStealPort: st.SelfStealPort})
 		// Behind the SNI router an inbound takes connections from it alone, each with the
 		// client's address in a PROXY header.
 		if err == nil && st.Router.Routed(in.Name) {

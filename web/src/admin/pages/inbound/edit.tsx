@@ -1,15 +1,17 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { RotateCcw } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
-import { api, unwrap, type Inbound, type Schemas } from "../../../api/client";
+import { api, unwrap, type ClientFormats, type Inbound, type Schemas } from "../../../api/client";
 import { useFields } from "../../../lib/draft";
 import { fieldErrors, onFormError } from "../../../lib/fields";
-import { qk, useNodes, usePools, usePresets, useSettings } from "../../../api/hooks";
+import { qk, useInboundSchema, useNodes, usePools, usePresets, useSettings } from "../../../api/hooks";
 import { Disclosure } from "../../../components/layout";
 import { Drawer, DrawerFooter } from "../../../components/overlay";
 import { useToast } from "../../../components/toast";
 import { Button, Field, Segmented } from "../../../components/ui";
 import { XHTTP_DEFAULT, XhttpTuning, type XHTTP } from "./xhttp";
+import { SchemaForm } from "./schema-form";
+import { fieldsEqual, normalizeFieldsForPatch, normalizeFieldsForSubmit, type FieldValues } from "./schema-model";
 import { SwitchRow } from "../../../components/switch";
 import { MAX_TAGS, parseTags } from "../../../components/tags";
 import { t } from "../../../i18n";
@@ -83,21 +85,43 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
   const qc = useQueryClient();
   const toast = useToast();
   const presets = usePresets();
+  const schemas = useInboundSchema();
   const validate = useValidate();
   const { reset: resetValidate } = validate;
   const [tab, setTab] = useState<"main" | "xhttp" | "config">("main");
   const [form, set, replace] = useFields(() => inboundFormOf(null));
   const { port, dest, sni, fp, obfs, xhttp, outbound, exitNode, poolId, inAuto, name, config, autoPort, autoSni, listenMode, listenIP, clientServer, clientPort, clientSni, cdn, sni443, tags } = form;
+  const [schemaFields, setSchemaFields] = useState<FieldValues>({});
+  const [initialSchemaFields, setInitialSchemaFields] = useState<FieldValues>({});
   const pools = usePools();
   const allNodes = useNodes();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const settings = useSettings();
   const warp = useWarp(inbound?.node_id ?? null, !!inbound);
-  const nodeRouter = !!allNodes.data?.find((n) => n.id === inbound?.node_id)?.sni_router;
+  const currentNode = allNodes.data?.find((n) => n.id === inbound?.node_id);
+  const nodeRouter = !!currentNode?.sni_router;
+  const nodeIsExpert = currentNode?.mode === "expert";
+  const [certPem, setCertPem] = useState("");
+  const [keyPem, setKeyPem] = useState("");
+  const [clearCert, setClearCert] = useState(false);
+  const [clashRaw, setClashRaw] = useState("");
+  const [singboxRaw, setSingboxRaw] = useState("");
+  const [xrayRaw, setXrayRaw] = useState("");
+  const [uriRaw, setUriRaw] = useState("");
   useEffect(() => {
     if (!inbound) return;
     setTab("main");
     replace(inboundFormOf(inbound));
+    const init = (inbound.fields ?? {}) as FieldValues;
+    setSchemaFields(init);
+    setInitialSchemaFields(init);
+    setCertPem(inbound.cert_pem ?? "");
+    setKeyPem("");
+    setClearCert(false);
+    setClashRaw(inbound.client_formats?.clash ? JSON.stringify(inbound.client_formats.clash, null, 2) : "");
+    setSingboxRaw(inbound.client_formats?.singbox ? JSON.stringify(inbound.client_formats.singbox, null, 2) : "");
+    setXrayRaw(inbound.client_formats?.xray ? JSON.stringify(inbound.client_formats.xray, null, 2) : "");
+    setUriRaw(inbound.client_formats?.uri ?? "");
     setErrors({});
     resetValidate();
   }, [inbound, replace, resetValidate]);
@@ -131,6 +155,41 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
     },
   });
   const configChanged = !!inbound && config !== inbound.config;
+  const inboundSchema = schemas.data?.find((s) => s.type === inbound?.type);
+  const omitSchemaKeys = new Set<string>();
+  if (inbound?.dest !== undefined) {
+    omitSchemaKeys.add("reality-config.dest");
+    omitSchemaKeys.add("reality-config.server-names");
+  }
+  if (inbound?.obfs !== undefined) {
+    omitSchemaKeys.add("obfs");
+  }
+  if (inbound?.xhttp) {
+    omitSchemaKeys.add("xhttp-config.mode");
+    omitSchemaKeys.add("xhttp-config.path");
+  }
+  const normalizedSchema = inboundSchema ? normalizeFieldsForSubmit(inboundSchema, schemaFields, omitSchemaKeys) : {};
+  const normalizedInitialSchema = inboundSchema ? normalizeFieldsForSubmit(inboundSchema, initialSchemaFields, omitSchemaKeys) : {};
+  const schemaChanged = !!inboundSchema && !fieldsEqual(normalizedSchema, normalizedInitialSchema);
+  const patchSchema = inboundSchema ? normalizeFieldsForPatch(inboundSchema, schemaFields, initialSchemaFields, omitSchemaKeys) : {};
+  const initClash = inbound?.client_formats?.clash ? JSON.stringify(inbound.client_formats.clash, null, 2) : "";
+  const initSingbox = inbound?.client_formats?.singbox ? JSON.stringify(inbound.client_formats.singbox, null, 2) : "";
+  const initXray = inbound?.client_formats?.xray ? JSON.stringify(inbound.client_formats.xray, null, 2) : "";
+  const initUri = inbound?.client_formats?.uri ?? "";
+  const formatsChanged =
+    clashRaw.trim() !== initClash.trim() ||
+    singboxRaw.trim() !== initSingbox.trim() ||
+    xrayRaw.trim() !== initXray.trim() ||
+    uriRaw.trim() !== initUri.trim();
+  const templateConflict = configChanged && (schemaChanged || formatsChanged);
+  const resetStructuredEdits = () => {
+    setSchemaFields(initialSchemaFields);
+    setClashRaw(initClash);
+    setSingboxRaw(initSingbox);
+    setXrayRaw(initXray);
+    setUriRaw(initUri);
+    clearError("config");
+  };
   // Localhost keeps a loopback address it has (::1), else takes 127.0.0.1.
   const listen = listenMode === "all" ? "" : listenMode === "local" ? (inbound && loopback(inbound.listen) ? inbound.listen : "127.0.0.1") : listenIP.trim();
   // Behind a proxy the port is what the proxy forwards to: it never moves on its own.
@@ -143,6 +202,11 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    if (templateConflict) {
+      setErrors({ config: t("inbounds.templateConflict") });
+      setTab("config");
+      return;
+    }
     const body: Schemas["PatchInboundInputBody"] = {};
     if (port !== inbound?.port) body.port = port.trim();
     if (name.trim() !== inbound?.display_name) body.display_name = name.trim();
@@ -154,7 +218,9 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
     if (inbound && JSON.stringify(tagList) !== JSON.stringify(inbound.tags)) body.tags = tagList;
     // The config tab rewrites the whole template; the dest field is a shortcut into it.
     if (configChanged) body.config = config;
-    else if (inbound?.dest !== undefined) {
+    else if (schemaChanged) body.fields = patchSchema;
+    const switchingFromReality = schemaChanged && inbound?.dest !== undefined && schemaFields.security === "tls";
+    if (!configChanged && !switchingFromReality && inbound?.dest !== undefined) {
       const ip = destIsIP(dest);
       if (dest.trim() !== inbound.dest || (ip && sni.trim() !== (inbound.server_names?.[0] ?? ""))) {
         if (ip && !sni.trim()) {
@@ -217,6 +283,40 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
       body.outbound = outbound;
       if (outbound === "node") body.exit_node_id = exitNode;
     }
+    if (clearCert && inbound?.has_custom_cert) {
+      body.clear_cert = true;
+    } else if (certPem.trim() !== (inbound?.cert_pem ?? "") || keyPem.trim() !== "") {
+      if (certPem.trim() !== (inbound?.cert_pem ?? "")) {
+        body.cert_pem = certPem.trim();
+      }
+      if (keyPem.trim() !== "") {
+        body.key_pem = keyPem.trim();
+      }
+    }
+    if (!configChanged && formatsChanged) {
+      const nextFormats: ClientFormats = {};
+      for (const [k, raw] of [
+        ["clash", clashRaw],
+        ["singbox", singboxRaw],
+        ["xray", xrayRaw],
+      ] as const) {
+        if (!raw.trim()) continue;
+        try {
+          const parsed = JSON.parse(raw);
+          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+            reject({ [`formats.${k}`]: t("inbounds.expertFormatsJsonErr") });
+            return;
+          }
+          nextFormats[k] = parsed as Record<string, unknown>;
+        } catch {
+          reject({ [`formats.${k}`]: t("inbounds.expertFormatsJsonErr") });
+          return;
+        }
+      }
+      if (uriRaw.trim()) nextFormats.uri = uriRaw.trim();
+      if (Object.keys(nextFormats).length === 0) body.clear_client_formats = true;
+      else body.client_formats = nextFormats;
+    }
     if (Object.keys(body).length === 0) {
       onClose();
       return;
@@ -254,6 +354,26 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
           ]}
         />
         <div className="mt-4">
+          {templateConflict ? (
+            <div className="banner warn mb-4 space-y-2" role="alert">
+              <p className="text-[13px]">{t("inbounds.templateConflict")}</p>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" onClick={resetStructuredEdits}>
+                  {t("inbounds.conflictKeepYaml")}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    if (inbound) editConfig(inbound.config);
+                    setTab("main");
+                  }}
+                >
+                  {t("inbounds.conflictKeepForm")}
+                </Button>
+              </div>
+            </div>
+          ) : null}
           {tab === "main" ? (
             <>
               <p className="banner info mb-4" role="note">
@@ -336,6 +456,7 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
                     onChange={(v) => {
                       if (configChanged) return;
                       set.obfs(v);
+                      setSchemaFields((sf) => ({ ...sf, obfs: v }));
                       setErrors(({ obfs: _, ...rest }) => rest);
                     }}
                     options={[
@@ -559,6 +680,83 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
               {inbound ? (
                 <Disclosure title={t("inbounds.hosts.title")} sub={t("inbounds.hosts.sub")}>
                   <HostsSettings inbound={inbound} defaultFingerprint={settings.data?.client_fingerprint ?? "chrome"} />
+                </Disclosure>
+              ) : null}
+              {inboundSchema ? (
+                <Disclosure title={t("inbounds.schemaSection")} sub={t("inbounds.schemaSectionSub")} open={inbound?.preset === "custom" || Object.keys(errors).some((k) => k.startsWith("fields."))}>
+                  <SchemaForm
+                    schema={inboundSchema}
+                    values={schemaFields}
+                    onChange={setSchemaFields}
+                    errors={errors}
+                    disabled={configChanged}
+                    omitKeys={omitSchemaKeys}
+                  />
+                </Disclosure>
+              ) : null}
+              {nodeIsExpert || inbound?.has_custom_cert || inbound?.client_formats ? (
+                <Disclosure
+                  title={t("inbounds.expertSection")}
+                  sub={t("inbounds.expertSectionSub")}
+                  open={!!(errors.cert_pem || errors.key_pem || errors.client_formats || errors["formats.clash"] || errors["formats.singbox"] || errors["formats.xray"])}
+                >
+                  {inbound?.node_cert || inbound?.has_custom_cert || nodeIsExpert ? (
+                    <div className="mb-4 space-y-2 border-b border-[var(--hairline)] pb-4">
+                      <div className="text-[13px] font-semibold text-[var(--ink-700)]">{t("inbounds.expertCertTitle")}</div>
+                      <p className="text-xs text-[var(--ink-500)]">{t("inbounds.expertCertHint")}</p>
+                      {inbound?.has_custom_cert ? (
+                        <SwitchRow label={t("inbounds.expertCertClear")} checked={clearCert} onChange={setClearCert} />
+                      ) : null}
+                      {!clearCert && (nodeIsExpert || inbound?.has_custom_cert) ? (
+                        <>
+                          <Field label={t("inbounds.expertCertPem")} htmlFor="ed-cert-pem" error={errors.cert_pem}>
+                            <textarea
+                              id="ed-cert-pem"
+                              className="input mono min-h-[84px]"
+                              value={certPem}
+                              disabled={!nodeIsExpert}
+                              onChange={(e) => {
+                                setCertPem(e.target.value);
+                                clearError("cert_pem");
+                              }}
+                              placeholder="-----BEGIN CERTIFICATE-----"
+                              spellCheck={false}
+                            />
+                          </Field>
+                          <Field label={t("inbounds.expertKeyPem")} htmlFor="ed-key-pem" error={errors.key_pem} hint={inbound?.has_custom_cert ? t("inbounds.expertKeyKeepHint") : undefined}>
+                            <textarea
+                              id="ed-key-pem"
+                              className="input mono min-h-[84px]"
+                              value={keyPem}
+                              disabled={!nodeIsExpert}
+                              onChange={(e) => {
+                                setKeyPem(e.target.value);
+                                clearError("key_pem");
+                              }}
+                              placeholder="-----BEGIN PRIVATE KEY-----"
+                              spellCheck={false}
+                            />
+                          </Field>
+                        </>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  <div className="space-y-2">
+                    <div className="text-[13px] font-semibold text-[var(--ink-700)]">{t("inbounds.expertFormatsTitle")}</div>
+                    <p className="text-xs text-[var(--ink-500)]">{t("inbounds.expertFormatsHint")}</p>
+                    <Field label="Clash / Mihomo (JSON)" htmlFor="ed-fmt-clash" error={errors["formats.clash"]}>
+                      <textarea id="ed-fmt-clash" className="input mono min-h-[72px]" value={clashRaw} disabled={configChanged || !nodeIsExpert} onChange={(e) => { setClashRaw(e.target.value); clearError("formats.clash"); }} placeholder='{"tfo": true}' spellCheck={false} />
+                    </Field>
+                    <Field label="sing-box (JSON)" htmlFor="ed-fmt-sb" error={errors["formats.singbox"]}>
+                      <textarea id="ed-fmt-sb" className="input mono min-h-[72px]" value={singboxRaw} disabled={configChanged || !nodeIsExpert} onChange={(e) => { setSingboxRaw(e.target.value); clearError("formats.singbox"); }} placeholder='{"tcp_fast_open": true}' spellCheck={false} />
+                    </Field>
+                    <Field label="Xray (JSON)" htmlFor="ed-fmt-xray" error={errors["formats.xray"]}>
+                      <textarea id="ed-fmt-xray" className="input mono min-h-[72px]" value={xrayRaw} disabled={configChanged || !nodeIsExpert} onChange={(e) => { setXrayRaw(e.target.value); clearError("formats.xray"); }} placeholder='{"mux": {"enabled": false}}' spellCheck={false} />
+                    </Field>
+                    <Field label={t("inbounds.expertFormatsUri")} htmlFor="ed-fmt-uri" hint={t("inbounds.expertFormatsUriHint")} error={errors.client_formats}>
+                      <input id="ed-fmt-uri" className="input mono" value={uriRaw} disabled={configChanged || !nodeIsExpert} onChange={(e) => { setUriRaw(e.target.value); clearError("client_formats"); }} placeholder="vless://{uuid}@{server}:{port}?security=tls#{name}" spellCheck={false} autoComplete="off" />
+                    </Field>
+                  </div>
                 </Disclosure>
               ) : null}
               <Disclosure title={t("inbounds.auto")} sub={t("settings.autoSub")}>

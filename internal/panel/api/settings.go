@@ -94,9 +94,11 @@ type SettingsView struct {
 	// DeviceUnbind is how subscribers may unbind devices themselves (the admin is not held by it).
 	DeviceUnbind domain.UnbindRules `json:"device_unbind" doc:"Сколько устройств подписчик может отвязать сам и через сколько отвязанное может вернуться"`
 	// LinkReissue is how often subscribers may replace their own link (the admin is not held by it).
-	LinkReissue domain.ReissueRules `json:"link_reissue" doc:"Как часто подписчик может сменить свою ссылку подписки сам (бот и Mini App)"`
-	DefaultLang string              `json:"default_lang" enum:"auto,ru,en" doc:"Язык админки и страницы подписки, пока человек не выбрал свой; auto — по языку браузера. На нём же названия по умолчанию: группа автовыбора и меню ненастроенного бота"`
-	Certificate acme.Status         `json:"certificate"`
+	LinkReissue     domain.ReissueRules `json:"link_reissue" doc:"Как часто подписчик может сменить свою ссылку подписки сам (бот и Mini App)"`
+	DefaultLang     string              `json:"default_lang" enum:"auto,ru,en" doc:"Язык админки и страницы подписки, пока человек не выбрал свой; auto — по языку браузера. На нём же названия по умолчанию: группа автовыбора и меню ненастроенного бота"`
+	DefaultNodeMode string              `json:"default_node_mode" enum:"auto,manual,expert" doc:"Режим нод по умолчанию при добавлении новой ноды: auto, manual или expert"`
+	ModeWizardDone  bool                `json:"node_mode_wizard_done" doc:"Пройден ли выбор режима после установки"`
+	Certificate     acme.Status         `json:"certificate"`
 	// The certificate authority of the panel and its nodes.
 	ACMECA      string `json:"acme_ca" enum:"letsencrypt,zerossl,google" doc:"Центр сертификации панели и нод: letsencrypt, zerossl (нужен e-mail) или google (нужен ключ EAB). IP-адреса всегда получают сертификат Let's Encrypt"`
 	ACMEEmail   string `json:"acme_email" doc:"E-mail для центра сертификации; ZeroSSL привязывает к нему аккаунт"`
@@ -167,6 +169,8 @@ type patchSettingsBody = struct {
 	DeviceUnbind    *domain.UnbindRules  `json:"device_unbind,omitempty"`
 	LinkReissue     *domain.ReissueRules `json:"link_reissue,omitempty"`
 	DefaultLang     *string              `json:"default_lang,omitempty" enum:"auto,ru,en"`
+	DefaultNodeMode *string              `json:"default_node_mode,omitempty" enum:"auto,manual,expert"`
+	ModeWizardDone  *bool                `json:"node_mode_wizard_done,omitempty"`
 	SubPort         *int                 `json:"sub_port,omitempty" minimum:"0" maximum:"65535" doc:"Отдельный порт подписок на сервере панели; 0 — убрать. Ссылки переезжают на него, старые продолжают работать"`
 	ACMECA          *string              `json:"acme_ca,omitempty" enum:"letsencrypt,zerossl,google" doc:"Смена центра выпускает сертификаты панели и нод заново"`
 	ACMEEmail       *string              `json:"acme_email,omitempty" maxLength:"254"`
@@ -279,6 +283,12 @@ func (h *handlers) readSettings(ctx context.Context) (SettingsView, error) {
 	v.RuleTargets = routing.RuleTargets(g)
 	if v.DefaultLang == "" {
 		v.DefaultLang = "auto"
+	}
+	if v.DefaultNodeMode, err = domain.DefaultNodeMode(ctx, h.d.Store.Q); err != nil {
+		return v, err
+	}
+	if v.ModeWizardDone, _, err = settings.Get[bool](ctx, h.d.Settings, settings.KeyModeWizardDone); err != nil {
+		return v, err
 	}
 	if v.PanelPort, _, err = settings.Get[int](ctx, h.d.Settings, settings.KeyPanelPort); err != nil {
 		return v, err

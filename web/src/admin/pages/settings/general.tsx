@@ -2,8 +2,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { ChevronDown, RefreshCw } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import { api, errorText, unwrap, type Schemas } from "../../../api/client";
-import { qk, useUpdates } from "../../../api/hooks";
+import { api, errorText, unwrap, type NodeMode, type Schemas } from "../../../api/client";
+import { qk, useNodes, useUpdates } from "../../../api/hooks";
 import { Confirm } from "../../../components/overlay";
 import { QueryBoundary, StaleNotice } from "../../../components/query";
 import { useToast } from "../../../components/toast";
@@ -135,6 +135,93 @@ export function LanguageCard({ s }: { s: Schemas["SettingsView"] }) {
         ))}
       </div>
       <p className="mt-3 text-xs text-[var(--ink-500)]">{t("settings.langNote")}</p>
+    </section>
+  );
+}
+
+const NODE_MODES: readonly NodeMode[] = ["auto", "manual", "expert"];
+
+/** Default mode for new nodes plus switching the local node between Auto, Manual and Expert. */
+export function NodeModeCard({ s }: { s: Schemas["SettingsView"] }) {
+  const save = useSaveSettings();
+  const nodes = useNodes();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const localNode = nodes.data?.find((n) => n.local);
+
+  const switchLocal = useMutation({
+    mutationFn: (mode: NodeMode) =>
+      unwrap(api.PATCH("/api/v1/nodes/{id}", { params: { path: { id: localNode!.id } }, body: { mode } })),
+    onSuccess: (_data, mode) => {
+      void qc.invalidateQueries({ queryKey: qk.nodes });
+      void qc.invalidateQueries({ queryKey: qk.inbounds });
+      toast.ok(t("settings.nodeMode.localSaved", { mode: t(`nodes.mode.${mode}`) }));
+    },
+    onError: (e) => toast.error(errorText(e)),
+  });
+
+  const seedDefaults = useMutation({
+    mutationFn: () => unwrap(api.POST("/api/v1/nodes/{id}/defaults", { params: { path: { id: localNode!.id } } })),
+    onSuccess: (res) => {
+      void qc.invalidateQueries({ queryKey: qk.nodes });
+      void qc.invalidateQueries({ queryKey: qk.inbounds });
+      toast.ok(t("nodes.defaultsAdded", { count: res.created.length }));
+    },
+    onError: (e) => toast.error(errorText(e)),
+  });
+
+  const currentDefault = (save.isPending && save.variables.default_node_mode) || s.default_node_mode;
+  const currentLocal = localNode ? ((switchLocal.isPending && switchLocal.variables) || localNode.mode) : undefined;
+  const missingCount = localNode?.missing_defaults?.length ?? 0;
+
+  return (
+    <section className="card glass reveal" style={{ "--i": 2 } as React.CSSProperties}>
+      <CardHead title={t("settings.nodeMode.title")} sub={t("settings.nodeMode.sub")} />
+      <div className="mb-2 text-xs font-semibold text-[var(--ink-500)]">{t("settings.nodeMode.defaultLabel")}</div>
+      <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label={t("settings.nodeMode.defaultLabel")} aria-busy={save.isPending}>
+        {NODE_MODES.map((m) => (
+          <button
+            key={m}
+            type="button"
+            role="radio"
+            aria-checked={currentDefault === m}
+            className="opt"
+            disabled={save.isPending}
+            onClick={() => m !== s.default_node_mode && save.mutate({ default_node_mode: m })}
+          >
+            <span className="font-semibold">{t(`nodes.mode.${m}`)}</span>
+            <span className="mt-1 block text-xs text-[var(--ink-500)]">{t(`nodes.modeHint.${m}`)}</span>
+          </button>
+        ))}
+      </div>
+      {localNode ? (
+        <div className="mt-5 border-t border-[var(--hairline)] pt-4">
+          <div className="mb-2 text-xs font-semibold text-[var(--ink-500)]">{t("settings.nodeMode.localLabel")}</div>
+          <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label={t("settings.nodeMode.localLabel")} aria-busy={switchLocal.isPending}>
+            {NODE_MODES.map((m) => (
+              <button
+                key={m}
+                type="button"
+                role="radio"
+                aria-checked={currentLocal === m}
+                className="opt"
+                disabled={switchLocal.isPending}
+                onClick={() => m !== localNode.mode && switchLocal.mutate(m)}
+              >
+                <span className="font-semibold">{t(`nodes.mode.${m}`)}</span>
+              </button>
+            ))}
+          </div>
+          {currentLocal === "auto" && missingCount > 0 ? (
+            <div className="panel-soft mt-3 flex flex-wrap items-center justify-between gap-3 p-3">
+              <span className="text-xs text-[var(--ink-700)]">{t("settings.nodeMode.missingDefaults", { count: missingCount })}</span>
+              <Button size="sm" variant="primary" loading={seedDefaults.isPending} onClick={() => seedDefaults.mutate()}>
+                {t("nodes.seedDefaults")}
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
     </section>
   );
 }

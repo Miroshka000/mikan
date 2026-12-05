@@ -77,8 +77,23 @@ func Proxies(p Profile) []model.Proxy {
 		for i := 2; used[name] || p.group(name); i++ {
 			name = own + " " + strconv.Itoa(i)
 		}
+		pin, sni := s.n.Endpoint.PinSHA256, s.n.Endpoint.SNI
+		if s.in.CustomCert {
+			pin = s.in.PinSHA256
+			if s.in.PinSHA256 == "" {
+				if sni != "" && len(s.in.CertNames) > 0 && certCoversHost(s.in.CertNames, sni) {
+					// Keep node SNI: it is a concrete hostname covered by the CA-trusted custom cert.
+				} else if concrete := concreteCertHost(s.in.CertNames, s.in.CertSNI); concrete != "" {
+					sni = concrete
+				} else {
+					sni = ""
+				}
+			} else if sni == "" && !strings.HasPrefix(s.in.CertSNI, "*.") {
+				sni = s.in.CertSNI
+			}
+		}
 		c, err := Proxy(s.tpl.take(), Input{Name: name, Host: s.n.Endpoint.Host, Port: s.port, PortSpec: s.spec,
-			SNI: s.n.Endpoint.SNI, PinSHA256: s.n.Endpoint.PinSHA256, Fingerprint: p.Fingerprint, Keys: p.Keys, SSOneKey: s.n.SSOneKey,
+			SNI: sni, PinSHA256: pin, Fingerprint: p.Fingerprint, Keys: p.Keys, SSOneKey: s.n.SSOneKey,
 			Client: s.h.client, OwnClient: s.h.own, Options: s.h.options.withFragment(p.Fragment)})
 		if err != nil {
 			p.skip(s.in, err)
@@ -244,6 +259,42 @@ func shownName(s string) string {
 }
 
 func isRegional(r rune) bool { return r >= 0x1F1E6 && r <= 0x1F1FF }
+
+func certCoversHost(names []string, host string) bool {
+	h := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	if h == "" {
+		return false
+	}
+	for _, raw := range names {
+		pat := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(raw), "."))
+		if pat == "" {
+			continue
+		}
+		if pat == h {
+			return true
+		}
+		if suffix, ok := strings.CutPrefix(pat, "*."); ok {
+			if idx := strings.IndexByte(h, '.'); idx > 0 && h[idx+1:] == suffix {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func concreteCertHost(names []string, fallbackSNI string) string {
+	for _, raw := range names {
+		host := strings.TrimSpace(raw)
+		if host != "" && !strings.HasPrefix(host, "*.") {
+			return host
+		}
+	}
+	fallback := strings.TrimSpace(fallbackSNI)
+	if fallback != "" && !strings.HasPrefix(fallback, "*.") && (len(names) == 0 || certCoversHost(names, fallback)) {
+		return fallback
+	}
+	return ""
+}
 
 // ForApp keeps the inbounds the app can use. Inbounds with one key for everyone go only
 // to users whose access is on (active): the node cannot cut anyone off there. One whose

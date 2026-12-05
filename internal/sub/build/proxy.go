@@ -99,6 +99,14 @@ func Proxy(t proto.Template, in Input) (model.Proxy, error) {
 		return model.Proxy{}, err
 	}
 	options(&p, in.Options)
+	if cf := ext.ClientFormats; cf != nil && (len(cf.Clash) > 0 || len(cf.Singbox) > 0 || len(cf.Xray) > 0 || cf.URI != "") {
+		p.RawFormats = &model.RawClientFormats{
+			Clash:   cf.Clash,
+			Singbox: cf.Singbox,
+			Xray:    cf.Xray,
+			URI:     cf.URI,
+		}
+	}
 	return p, nil
 }
 

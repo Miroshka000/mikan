@@ -8,9 +8,10 @@ const Hidden = "<hidden>"
 
 // secrets are the values of a template that are credentials: the server's own keys
 // (REALITY's, VLESS Encryption's), the key a protocol of one key for everyone gives every
-// user, and Hysteria2's obfuscation password. The rest (paths, short ids, server names)
-// goes to every subscriber anyway and lets nobody in.
-var secrets = [][]string{{"reality-config", "private-key"}, {"decryption"}, {"password"}, {"psk"}, {"key"}, {"obfs-password"}}
+// user, Hysteria2's obfuscation password, and an expert's own client configs
+// (mikan.client_formats), which may write any of them out. The rest (paths, short ids,
+// server names) goes to every subscriber anyway and lets nobody in.
+var secrets = [][]string{{"reality-config", "private-key"}, {"decryption"}, {"password"}, {"psk"}, {"key"}, {"obfs-password"}, {extKey, "client_formats"}}
 
 // at is the map holding the last key of path in t, and that key; false when the path is
 // not there.
@@ -35,16 +36,27 @@ func Redact(src string) string {
 	if err != nil {
 		return ""
 	}
+	if !hide(t) {
+		return src
+	}
+	return Marshal(t)
+}
+
+// RedactFields is Redact for a template's schema fields (SchemaFieldsOf, a node profile's
+// item): they keep its secrets under the same keys.
+func RedactFields(fields map[string]any) {
+	hide(Template(fields))
+}
+
+// hide puts Hidden in place of every secret of t; false when it holds none.
+func hide(t Template) bool {
 	hidden := false
 	for _, p := range secrets {
 		if m, k, ok := at(t, p); ok && m[k] != "" && m[k] != nil {
 			m[k], hidden = Hidden, true
 		}
 	}
-	if !hidden {
-		return src
-	}
-	return Marshal(t)
+	return hidden
 }
 
 // Restore puts back the secrets a reader got as Hidden, from the template saved before

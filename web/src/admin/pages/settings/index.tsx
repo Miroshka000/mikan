@@ -11,7 +11,7 @@ import { SETTINGS_PARTS, SETTINGS_TABS, type SettingsSearch } from "../../search
 import { ClosedForSupport } from "../../support-closed";
 import { AppCard } from "./app";
 import { AuditCard } from "./audit";
-import { AutoCard, LanguageCard, ServiceCard, UpdatesCard } from "./general";
+import { AutoCard, LanguageCard, NodeModeCard, ServiceCard, UpdatesCard } from "./general";
 import { ServerCheckCard } from "../node-check";
 import { CustomFieldsCard } from "../custom-fields";
 import { GoalsCard } from "./goals";
@@ -100,6 +100,7 @@ export function SettingsPage() {
               tab === "general" ? (
                 <>
                   <ServiceCard s={s} />
+                  {operator ? null : <NodeModeCard s={s} />}
                   {operator ? null : <SalesCard />}
                   <LanguageCard s={s} />
                   <ThemeCard />

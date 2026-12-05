@@ -50,5 +50,8 @@ UPDATE nodes SET own_ports = $1, updated_at = $2 WHERE id = $3;
 -- name: SetNodeCert :exec
 UPDATE nodes SET cert_sha256 = $1, updated_at = $2 WHERE id = $3;
 
+-- name: SetNodeMode :exec
+UPDATE nodes SET mode = $1, updated_at = $2 WHERE id = $3;
+
 -- name: DeleteNode :exec
 DELETE FROM nodes WHERE id = $1 AND id != 1;

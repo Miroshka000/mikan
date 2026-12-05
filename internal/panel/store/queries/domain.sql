@@ -185,6 +185,9 @@ RETURNING *;
 -- name: UpdateInbound :one
 UPDATE inbounds SET port = $1, enabled = $2, config = $3, display_name = $4, updated_at = $5 WHERE id = $6 RETURNING *;
 
+-- name: SetInboundCert :one
+UPDATE inbounds SET cert_pem = $1, key_pem = $2, updated_at = $3 WHERE id = $4 RETURNING *;
+
 -- name: DeleteInbound :exec
 DELETE FROM inbounds WHERE id = $1;
 
