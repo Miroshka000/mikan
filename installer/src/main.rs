@@ -300,7 +300,10 @@ fn main() -> ExitCode {
                 format!("Replace the current data with {}?", file.display())
             };
             if yes || ops::confirm(&question) {
-                backup::restore(&file, no_db_snapshot, &mut out).map(|()| out(&format!("Restored from {}.", file.display())))
+                backup::restore(&file, no_db_snapshot, &mut out).map(|()| {
+                    out(&format!("Restored from {}.", file.display()));
+                    ops::link_after_restore(yes);
+                })
             } else {
                 Ok(())
             }
