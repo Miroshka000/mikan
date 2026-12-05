@@ -507,6 +507,9 @@ func (h *handlers) updateNode(ctx context.Context, in *patchNodeInput) (*nodeInf
 	if err != nil {
 		return nil, err
 	}
+	if err := h.checkEgress(ctx, in.ID, b.EgressIPVersion); err != nil {
+		return nil, err
+	}
 	n, err := domain.UpdateNode(ctx, h.d.Store, in.ID, domain.NodePatch{Name: b.Name, PublicName: b.PublicName, Host: b.Host, Domain: b.Domain,
 		Enabled: b.Enabled, FairShare: b.FairShare, ChannelMbps: b.ChannelMbps, HTTPRedirect: b.HTTPRedirect, SNIRouter: b.SNIRouter, SNIByKey: b.SNIByKey, FrontPage: b.FrontPage, InAuto: b.InAuto, Billing: billing, APILockdown: b.APILockdown, APIAllow: b.APIAllow, OwnPorts: b.OwnPorts, Tags: b.Tags, Mode: b.Mode,
 		IPv6Host: b.IPv6Host, EgressIPVersion: b.EgressIPVersion, Country: b.Country, Rules: rules}, h.d.Now())
