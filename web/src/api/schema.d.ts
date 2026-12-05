@@ -5252,7 +5252,7 @@ export interface components {
             /** @description Через неё идёт и трафик, который другие ноды передают через эту */
             relay: boolean;
             /**
-             * @description Как эта нода ходит к служебному входу той: auto — решает панель (сначала по IPv6, если обе ноды выходят в интернет по IPv6 и ту ноду знают по имени, иначе как раньше), ipv4 или ipv6 — только так, ipv4-prefer или ipv6-prefer — сначала так
+             * @description Как эта нода ходит к служебному входу той: auto — решает панель (сначала по IPv6, если обе ноды выходят в интернет по IPv6 и ту ноду знают по имени, иначе как раньше), ipv4 или ipv6 — только так, ipv4-prefer или ipv6-prefer — сначала так: откат на другой протокол бывает только к ноде, которую знают по имени, а для ipv6-prefer ещё и без заданного ей ipv6_host
              * @enum {string}
              */
             transport_ip_version: "auto" | "ipv4" | "ipv6" | "ipv4-prefer" | "ipv6-prefer";
@@ -5269,7 +5269,7 @@ export interface components {
              */
             node_id: number;
             /**
-             * @description auto — решает панель, ipv4 или ipv6 — только так, ipv4-prefer или ipv6-prefer — сначала так. ipv6 нужен IPv6-адрес у ноды выхода
+             * @description auto — решает панель, ipv4 или ipv6 — только так, ipv4-prefer или ipv6-prefer — сначала так, с откатом на другой протокол только к ноде, которую знают по имени (для ipv6-prefer ещё и без её ipv6_host). ipv6 нужен IPv6-адрес у ноды выхода
              * @enum {string}
              */
             transport_ip_version: "auto" | "ipv4" | "ipv6" | "ipv4-prefer" | "ipv6-prefer";
