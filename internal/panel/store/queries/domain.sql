@@ -38,6 +38,18 @@ INSERT INTO tariff_terms (tariff_id, days, price_stars, price_rub, sort) VALUES 
 -- name: ArchiveTariff :execrows
 UPDATE tariffs SET archived = 1 WHERE id = $1;
 
+-- name: SetTariffSort :exec
+UPDATE tariffs SET sort = $1 WHERE id = $2 AND archived = 0;
+
+-- name: MaxTariffSort :one
+-- The last place on the list: a new tariff goes after it.
+SELECT COALESCE(MAX(sort), 0)::bigint FROM tariffs WHERE archived = 0;
+
+-- name: LockTariffSort :one
+-- The tariff's place, held until the transaction ends: an update that keeps it does not
+-- write back a place a reorder has just changed.
+SELECT sort FROM tariffs WHERE id = $1 FOR NO KEY UPDATE;
+
 -- name: CountSlotsByState :many
 SELECT state, count(*) AS n FROM slots GROUP BY state;
 

@@ -40,7 +40,7 @@ type TariffView struct {
 	Pools         []PoolSetting `json:"pools" doc:"Как тариф держит каждую группу серверов; группа без настройки тарифа — в основном трафике. Режим и лимит действуют на новых клиентов, при продлении, смене тарифа и по «Применить к выданным подпискам»; закрытие и открытие группы действует сразу на всех клиентов тарифа"`
 	Gifts         []int64       `json:"gifts" doc:"Пакеты трафика в подарок при каждой оплате тарифа: покупке и продлении"`
 	Subscribers   int64         `json:"subscribers" doc:"Сколько подписок выдано на этом тарифе"`
-	Sort          int64         `json:"sort"`
+	Sort          int64         `json:"sort" doc:"Место в списке: по нему, затем по id тарифы идут в панели, в боте, Mini App и на сайте"`
 	// The tariff's own part of the lifecycle (domain.TariffLifecycle).
 	CarryOver       string `json:"carry_over" enum:"inherit,on,off" doc:"Перенос остатка трафика в новый период при продлении и переходе на этот тариф: inherit — как в правилах подписок, on — переносить, off — нет"`
 	StartsOnConnect bool   `json:"starts_on_connect" doc:"Срок новой подписки на этом тарифе начинается с первого подключения, а не с создания"`
@@ -161,7 +161,9 @@ type tariffBody struct {
 	Pools         []PoolSetting `json:"pools,omitempty" maxItems:"100" doc:"Как тариф держит группы серверов; не названная группа — в основном трафике. Не передан — без изменений"`
 	Gifts         []int64       `json:"gifts,omitempty" maxItems:"20" doc:"Пакеты трафика в подарок при каждой оплате тарифа; каждый должен добавлять к квоте, которую тариф даёт: к основному трафику с лимитом или к группе со своим лимитом. Не передан — без изменений"`
 	ExtraDevices  *ExtraDevices `json:"extra_devices,omitempty" doc:"Докупка устройств; не передана — без изменений (у нового тарифа — нет). Нужен лимит устройств"`
-	Sort          int64         `json:"sort,omitempty"`
+	// Sort left out keeps the order PUT /api/v1/tariffs/order set: a client that does not
+	// know the field does not move the tariff.
+	Sort *int64 `json:"sort,omitempty" doc:"Место в списке, по возрастанию. Не передано: новый тариф встаёт последним, у существующего место без изменений. Порядок всех тарифов сразу задаёт PUT /api/v1/tariffs/order"`
 	// CarryOver and StartsOnConnect: the tariff's own part of the lifecycle; left out, as it was.
 	CarryOver       string `json:"carry_over,omitempty" enum:"inherit,on,off" doc:"Перенос остатка трафика: inherit — как в правилах подписок, on, off. Не передан — без изменений (у нового тарифа — inherit)"`
 	StartsOnConnect *bool  `json:"starts_on_connect,omitempty" doc:"Срок новой подписки начинается с первого подключения. Не передан — без изменений (у нового тарифа — нет)"`
@@ -210,9 +212,17 @@ type tariffUpdateInput struct {
 type tariffOutput struct{ Body TariffView }
 type tariffsOutput struct{ Body []TariffView }
 
+type orderTariffsInput struct {
+	Body struct {
+		IDs []int64 `json:"ids" minItems:"1" maxItems:"1000" doc:"Все тарифы, кроме архивных, каждый один раз, в том порядке, в каком их видят покупатели в боте, Mini App и на сайте"`
+	}
+}
+
 func (h *handlers) registerCatalog() {
 	huma.Register(h.api, huma.Operation{OperationID: "list-tariffs", Method: http.MethodGet, Path: "/api/v1/tariffs", Summary: "Тарифы", Tags: []string{"tariffs"}}, h.listTariffs)
 	huma.Register(h.api, huma.Operation{OperationID: "create-tariff", Method: http.MethodPost, Path: "/api/v1/tariffs", Summary: "Создать тариф", Tags: []string{"tariffs"}, DefaultStatus: http.StatusCreated}, h.createTariff)
+	// The order's path is more specific than a tariff's: the mux routes it here, not to update-tariff.
+	huma.Register(h.api, huma.Operation{OperationID: "order-tariffs", Method: http.MethodPut, Path: "/api/v1/tariffs/order", Summary: "Порядок тарифов", Tags: []string{"tariffs"}, DefaultStatus: http.StatusNoContent}, h.orderTariffs)
 	huma.Register(h.api, huma.Operation{OperationID: "update-tariff", Method: http.MethodPut, Path: "/api/v1/tariffs/{id}", Summary: "Изменить тариф", Tags: []string{"tariffs"}}, h.updateTariff)
 	huma.Register(h.api, huma.Operation{OperationID: "archive-tariff", Method: http.MethodDelete, Path: "/api/v1/tariffs/{id}", Summary: "Убрать тариф в архив", Tags: []string{"tariffs"}, DefaultStatus: http.StatusNoContent}, h.archiveTariff)
 	huma.Register(h.api, huma.Operation{OperationID: "apply-tariff", Method: http.MethodPost, Path: "/api/v1/tariffs/{id}/apply", Summary: "Применить тариф к уже выданным подпискам: выбранные части тарифа заменят свои значения клиентов, срок и израсходованное останутся", Tags: []string{"tariffs"}}, h.applyTariff)
@@ -265,10 +275,13 @@ func (h *handlers) createTariff(ctx context.Context, in *tariffInput) (*tariffOu
 		if err := lockTariffGroup(ctx, q, b.GroupID); err != nil {
 			return err
 		}
-		var err error
+		place, err := tariffSort(ctx, q, 0, b.Sort)
+		if err != nil {
+			return err
+		}
 		t, err = q.CreateTariff(ctx, db.CreateTariffParams{Name: strings.TrimSpace(b.Name), TrafficLimit: domain.NullInt(b.TrafficLimit),
 			DurationDays: first.Days, DeviceLimit: domain.NullInt(b.DeviceLimit), ResetStrategy: b.ResetStrategy, PriceLabel: b.PriceLabel,
-			Sort: b.Sort, CreatedAt: h.d.Now().Unix(), BillingDay: domain.NullInt(b.BillingDay), PriceStars: first.PriceStars, PriceRub: first.PriceRub, OnSale: domain.Flag(b.OnSale),
+			Sort: place, CreatedAt: h.d.Now().Unix(), BillingDay: domain.NullInt(b.BillingDay), PriceStars: first.PriceStars, PriceRub: first.PriceRub, OnSale: domain.Flag(b.OnSale),
 			SpeedLimit: domain.NullInt(b.SpeedLimit), Description: description})
 		if err != nil {
 			return err
@@ -306,6 +319,10 @@ func (h *handlers) updateTariff(ctx context.Context, in *tariffUpdateInput) (*ta
 		if err := lockTariffGroup(ctx, q, b.GroupID); err != nil {
 			return err
 		}
+		place, err := tariffSort(ctx, q, in.ID, b.Sort)
+		if err != nil {
+			return err
+		}
 		// Without terms in the body the tariff keeps the ones after the first.
 		var kept []domain.Term
 		if b.Terms == nil {
@@ -324,7 +341,7 @@ func (h *handlers) updateTariff(ctx context.Context, in *tariffUpdateInput) (*ta
 		first := terms[0]
 		t, err = q.UpdateTariff(ctx, db.UpdateTariffParams{Name: strings.TrimSpace(b.Name), TrafficLimit: domain.NullInt(b.TrafficLimit),
 			DurationDays: first.Days, DeviceLimit: domain.NullInt(b.DeviceLimit), ResetStrategy: b.ResetStrategy, PriceLabel: b.PriceLabel,
-			Sort: b.Sort, BillingDay: domain.NullInt(b.BillingDay), PriceStars: first.PriceStars, PriceRub: first.PriceRub, OnSale: domain.Flag(b.OnSale), ID: in.ID,
+			Sort: place, BillingDay: domain.NullInt(b.BillingDay), PriceStars: first.PriceStars, PriceRub: first.PriceRub, OnSale: domain.Flag(b.OnSale), ID: in.ID,
 			SpeedLimit: domain.NullInt(b.SpeedLimit), Description: description})
 		if err != nil {
 			return err
@@ -356,6 +373,21 @@ func (h *handlers) updateTariff(ctx context.Context, in *tariffUpdateInput) (*ta
 	return h.tariffOut(ctx, t)
 }
 
+// tariffSort is the place on the list a body gives the tariff id (0: a new one): the place it
+// names; without one, a new tariff goes last, and one that is there keeps its own, held until
+// the transaction ends so that an order saved meanwhile is not written over. Two tariffs made
+// at the same moment may share a place: the list breaks the tie by id, the order they came in.
+func tariffSort(ctx context.Context, q *db.Queries, id int64, body *int64) (int64, error) {
+	if body != nil {
+		return *body, nil
+	}
+	if id > 0 {
+		return q.LockTariffSort(ctx, id)
+	}
+	last, err := q.MaxTariffSort(ctx)
+	return last + 1, err
+}
+
 // setTariffMode writes the mode the body names on the tariff t (just written) and in t; an
 // empty one leaves the tariff's own, which a new tariff has as "bound".
 func setTariffMode(ctx context.Context, q *db.Queries, t *db.Tariff, mode string) error {
@@ -381,6 +413,31 @@ func (h *handlers) archiveTariff(ctx context.Context, in *userIDInput) (*struct{
 		return nil, huma.Error404NotFound("not_found")
 	}
 	h.audit(ctx, sessionOf(ctx).AdminID, "tariff.archive", "tariff", strconv.FormatInt(in.ID, 10), nil)
+	return nil, nil
+}
+
+// orderTariffs sets the order buyers see the tariffs in (the bot, the Mini App, the website)
+// and the admin lists them in: the list must be every tariff out of the archive once, so a
+// stale page of the admin cannot silently drop or duplicate one.
+func (h *handlers) orderTariffs(ctx context.Context, in *orderTariffsInput) (*struct{}, error) {
+	ids := in.Body.IDs
+	err := h.d.Store.Tx(ctx, func(q *db.Queries) error {
+		all, err := q.ListTariffs(ctx)
+		if err != nil {
+			return err
+		}
+		have := make([]int64, len(all))
+		for i, t := range all {
+			have[i] = t.ID
+		}
+		return setOrder(ids, have, "tariff_order_mismatch", func(id, place int64) error {
+			return q.SetTariffSort(ctx, db.SetTariffSortParams{Sort: place, ID: id})
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	h.audit(ctx, sessionOf(ctx).AdminID, "tariff.order", "tariff", "", map[string]any{"ids": ids})
 	return nil, nil
 }
 

@@ -13,6 +13,7 @@ import (
 // "admin" when set.
 type words struct {
 	welcome, main, renew, expiring, expired, traffic90, trafficEnd string // admin
+	reissued                                                       string // admin: the new link the admin issued, told to the owner
 	channel, freeButton                                            string // admin: the channel's screen, the free plan's button
 
 	back, yesUnbind, cancel, subscriptions, openPage, support, promo   string
@@ -70,6 +71,7 @@ var ru = words{
 	expired:    "⛔️ Подписка «{name}» закончилась. Чтобы продлить, напишите в поддержку.",
 	traffic90:  "📦 Израсходовано 90% трафика подписки «{name}»: осталось {left}.",
 	trafficEnd: "📦 Трафик подписки «{name}» на этот период закончился. Обновится {reset}.",
+	reissued:   "🔄 Ссылка подписки «{name}» заменена. Старая больше не работает: добавьте новую в приложения.\n\n`{link}`",
 	channel:    "Чтобы пользоваться ботом {brand}, подпишитесь на наш канал. Потом нажмите «Проверить».",
 	freeButton: "🎁 Бесплатный тариф",
 
@@ -183,6 +185,7 @@ var en = words{
 	expired:    "⛔️ Subscription “{name}” has ended. Message support to renew it.",
 	traffic90:  "📦 90% of the traffic of “{name}” is used: {left} left.",
 	trafficEnd: "📦 The traffic of “{name}” for this period is used up. It renews {reset}.",
+	reissued:   "🔄 Subscription “{name}” has a new link. The old one no longer works: add the new one to your apps.\n\n`{link}`",
 	channel:    "To use the {brand} bot, join our channel, then tap “Check”.",
 	freeButton: "🎁 Free plan",
 
@@ -393,5 +396,5 @@ func (w *words) ago(t, now time.Time) string {
 func DefaultTexts(lang string) Texts {
 	w := wordsFor(lang)
 	return Texts{Welcome: w.welcome, Main: w.main, Renew: w.renew, Expiring: w.expiring, Expired: w.expired, Traffic90: w.traffic90, TrafficEnd: w.trafficEnd,
-		Channel: w.channel, FreeButton: w.freeButton}
+		Reissued: w.reissued, Channel: w.channel, FreeButton: w.freeButton}
 }

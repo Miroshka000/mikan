@@ -360,6 +360,7 @@
       "announce_lines": "At most 10 lines",
       "one_line": "One line, without line breaks",
       "tariff_not_found": "Plan not found",
+      "tariff_order_mismatch": "The list of plans changed: reload the page and try again",
       "trial_no_term": "A trial needs a plan with a term",
       "free_no_term": "The free plan needs a plan with a term: otherwise the subscription never ends and no new one can be taken",
       "free_no_channel": "Set the bot's channel first: Telegram → Menu and texts → Channel subscription",
@@ -1620,11 +1621,15 @@
     "advanced": "More settings",
     "advancedSub": "Server groups and traffic packages, protocols, torrents, Telegram and folder",
     "reissue": "Reissue the link",
+    "reissueNotify": "Send the new link to Telegram",
     "delete": "Delete client",
     "reissueTitle": "Reissue the link?",
     "reissueText": "The old link and every device on it stop working immediately. You will need to send the new link to the client.",
+    "reissueTextNotify": "The old link and every device on it stop working immediately. The bot sends the new link to the client in Telegram.",
     "reissueConfirm": "Reissue",
     "reissued": "Done: the old link no longer works",
+    "reissuedNotSent": "New link issued, but it could not be sent to Telegram: pass it to the client yourself.",
+    "reissuedSent": "New link issued and sent to Telegram",
     "deleteTitle": "Delete {name}?",
     "deleteText": "The link stops working immediately and the traffic history is deleted. This cannot be undone.",
     "deleted": "{name} deleted",
@@ -1732,6 +1737,12 @@
     "protocols": "Protocols",
     "note": "Note",
     "telegram": "Telegram",
+    "telegramError": {
+      "tg_not_linked": "The subscription is not linked to Telegram.",
+      "bot_off": "The bot is off or not running.",
+      "tg_blocked": "The client blocked the bot or the chat is unavailable.",
+      "tg_send_failed": "Telegram did not accept the message or did not answer in time. In the second case it may still arrive later."
+    },
     "telegramNone": "Not in the bot. The subscriber can connect it from the subscription page.",
     "telegramUnlink": "Unlink",
     "telegramUnlinkTitle": "Unlink the subscription from Telegram?",
@@ -2069,7 +2080,12 @@
     "clientGroup": "Client group",
     "clientGroupHint": "The plan's buyers and trial users go to this group unless their card gives them one of their own.",
     "clientGroupServers": "The group “{name}” has servers of its own: the plan's clients see those, not the ones chosen above.",
-    "clientGroupNone": "No group"
+    "clientGroupNone": "No group",
+    "orderEdit": "Reorder",
+    "orderList": "Plans in order",
+    "orderHint": "Buyers see the plans on sale in this order: in the bot, the Mini App and on the website. Drag a plan by the handle, move it with the arrow buttons or with the keyboard: Space, the arrows, Space.",
+    "moveUp": "Move plan “{name}” up",
+    "moveDown": "Move plan “{name}” down"
   },
   "presets": {
     "vless_reality_xhttp": "Main one for Russia: looks like plain HTTPS and keeps few connections",
@@ -4616,7 +4632,8 @@
       "expired": "Notice: subscription has ended",
       "traffic_90": "Notice: 90% of traffic used",
       "traffic_end": "Notice: traffic is used up",
-      "channel": "The mandatory channel subscription screen"
+      "channel": "The mandatory channel subscription screen",
+      "reissued": "Notice: new subscription link"
     },
     "freeButton": "Free plan button",
     "freeButtonHint": "Shown while the account may take the free plan (Payments → Sales rules). Up to 40 characters",
@@ -4644,7 +4661,8 @@
     "miniApp": "Mini App button",
     "miniAppSub": "The subscription page opens right in Telegram, without a browser",
     "promoButton": "Promo codes button",
-    "promoButtonSub": "At the bottom of the menu. Without it, a code can still be entered on the subscription page in the Mini App",
+    "promoBlockHint": "The bot's “Promo codes” button opens this block in the Mini App, and a client sees it only while their page shows the block. Its switch: Telegram → Reminders to clients → Behaviour and notices",
+    "promoButtonOpens": "The button at the bottom of the menu opens the promo codes section in the Mini App. A client sees it only while their subscription page has the “Promo codes” block on: Settings → Subscription page → Blocks",
     "promoButtonNeedsApp": "Works together with the Mini App button",
     "promoLabel": "🎟 Promo codes",
     "cleanChat": "Keep one menu in the chat",
@@ -4799,7 +4817,8 @@
       "quote": "quote",
       "tail": "Lists are plain text; \\* keeps a star as is",
       "preview": "How it arrives in Telegram"
-    }
+    },
+    "reissuedHint": "Sent to the client when you reissue their link in the client card with “Send the new link to Telegram” ticked. {link}: the new link; a text without it gets the link at the end"
   },
   "apiPage": {
     "title": "API",

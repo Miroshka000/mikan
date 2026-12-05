@@ -17,9 +17,11 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"mikan/internal/nodeapi"
+	"mikan/internal/panel/botpanel"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
+	"mikan/internal/panel/tgate"
 	"mikan/internal/panel/torrent"
 )
 
@@ -285,6 +287,24 @@ type userOutput struct{ Body UserView }
 type userIDInput struct {
 	ID int64 `path:"id" minimum:"1"`
 }
+
+// reissueUserInput: the body is optional, a request without one reissues as before.
+type reissueUserInput struct {
+	ID   int64 `path:"id" minimum:"1"`
+	Body *struct {
+		NotifyTelegram bool `json:"notify_telegram,omitempty" doc:"Прислать клиенту новую ссылку в Telegram, если к подписке привязан аккаунт; что вышло, скажут telegram_notified и telegram_error. Оператору поддержки, которому не открыты подписчики, недоступно (403 support_denied)"`
+	}
+}
+
+// ReissueResult is the user with the new link, and how the message about it to the client
+// went: only when the request asked for one.
+type ReissueResult struct {
+	UserView
+	TelegramNotified bool   `json:"telegram_notified,omitempty" doc:"Только с notify_telegram: Telegram принял сообщение с новой ссылкой"`
+	TelegramError    string `json:"telegram_error,omitempty" enum:"tg_not_linked,bot_off,tg_blocked,tg_send_failed" doc:"Только с notify_telegram, когда сообщение не ушло. tg_not_linked: к подписке не привязан Telegram; bot_off: бот выключен или не запущен; tg_blocked: Telegram отказал насовсем (клиент заблокировал бота или удалил аккаунт); tg_send_failed: другая ошибка или Telegram не ответил вовремя (тогда сообщение может прийти позже). Ссылка перевыпущена в любом случае"`
+}
+
+type reissueOutput struct{ Body ReissueResult }
 
 type createUserInput struct {
 	Body struct {
@@ -1098,12 +1118,54 @@ func (h *handlers) resetUserTraffic(ctx context.Context, in *userIDInput) (*user
 	return h.userResult(ctx, u, err)
 }
 
-func (h *handlers) reissueUser(ctx context.Context, in *userIDInput) (*userOutput, error) {
-	u, err := h.d.Users.Reissue(ctx, in.ID)
-	if err == nil {
-		h.audit(ctx, sessionOf(ctx).AdminID, "user.reissue", "user", strconv.FormatInt(in.ID, 10), nil)
+func (h *handlers) reissueUser(ctx context.Context, in *reissueUserInput) (*reissueOutput, error) {
+	notify := in.Body != nil && in.Body.NotifyTelegram
+	// The message goes to the subscriber's Telegram account, which an operator who may not see
+	// the subscribers is not shown: whether it went would tell it whether there is one.
+	if notify && hidesPeople(ctx) {
+		return nil, huma.Error403Forbidden("support_denied")
 	}
-	return h.userResult(ctx, u, err)
+	u, err := h.d.Users.Reissue(ctx, in.ID)
+	if err != nil {
+		return nil, mapDomainErr(err)
+	}
+	// The new link stands whatever comes of the message: it goes after the reissue's
+	// transaction, and the journal says how it went even if the admin left meanwhile.
+	ctx = context.WithoutCancel(ctx)
+	var res ReissueResult
+	if notify {
+		res.TelegramError = h.sendReissued(ctx, in.ID)
+		res.TelegramNotified = res.TelegramError == ""
+	}
+	h.audit(ctx, sessionOf(ctx).AdminID, "user.reissue", "user", strconv.FormatInt(in.ID, 10),
+		map[string]any{"notify_telegram": notify, "telegram_notified": res.TelegramNotified})
+	out, err := h.userResult(ctx, u, nil)
+	if err != nil {
+		return nil, err
+	}
+	res.UserView = out.Body
+	return &reissueOutput{Body: res}, nil
+}
+
+// sendReissued sends the client its new link in Telegram: "" when Telegram took the
+// message, else the reason as telegram_error has it.
+func (h *handlers) sendReissued(ctx context.Context, id int64) string {
+	if h.d.Telegram == nil {
+		return "bot_off"
+	}
+	err := h.d.Telegram.SendReissued(ctx, id)
+	switch {
+	case err == nil:
+		return ""
+	case errors.Is(err, tgate.ErrOff):
+		return "bot_off"
+	case errors.Is(err, botpanel.ErrNotLinked):
+		return "tg_not_linked"
+	case errors.Is(err, botpanel.ErrBlocked):
+		return "tg_blocked"
+	}
+	h.d.Log.Warn("telegram: the new link not sent", "user", id, "err", err)
+	return "tg_send_failed"
 }
 
 // bulkOpt is what the action of in needs besides the users.

@@ -241,8 +241,7 @@ export function TariffDrawer({ tariff, onClose }: { tariff: Tariff | "new" | nul
       extra_devices: devicesUnlimited
         ? { max: 0, price_stars: null, price_rub: null }
         : { max: devMaxN, price_stars: devStars.trim() ? devStarsN : null, price_rub: devRub.trim() ? devRubN : null },
-      // PUT replaces the tariff: keep its place in the list.
-      sort: tariff && tariff !== "new" ? tariff.sort : undefined,
+      // No sort: the server keeps the tariff's place (an order saved meanwhile included) and puts a new one last.
       carry_over: carry,
       starts_on_connect: waits && ends,
     });

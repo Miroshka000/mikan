@@ -101,6 +101,8 @@ export function BlocksSection({ config, set, errors, announce, lang, setLang }: 
                   <NoTranslation />
                 </div>
               ) : null}
+              {/* The bot's own button leads here and stays while this block is off: where it is set up. */}
+              {b.type === "promo" ? <p className="mt-2 pl-13 text-xs text-[var(--ink-500)]">{t("telegram.promoBlockHint")}</p> : null}
               {expanded && b.type !== "status" ? (
                 <div id={panel} className="mt-3 border-t border-[var(--hairline)] pt-3">
                   <BlockSetup block={b} index={i} setBlock={(patch) => setBlock(i, patch)} errors={errors} lang={lang} />

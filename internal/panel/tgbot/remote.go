@@ -43,6 +43,12 @@ func (r *Remote) MiniAppURL(ctx context.Context) string {
 	return s
 }
 
+func (r *Remote) PromoCodes(ctx context.Context, tgID int64) (bool, error) {
+	var on bool
+	err := r.call(ctx, "PromoCodes", []any{tgID}, &on)
+	return on, err
+}
+
 func (r *Remote) Member(ctx context.Context, chat string, tgID int64, fresh bool) (bool, error) {
 	var in bool
 	err := r.call(ctx, "Member", []any{chat, tgID, fresh}, &in)

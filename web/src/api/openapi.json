@@ -9281,6 +9281,25 @@
         ],
         "type": "object"
       },
+      "OrderTariffsInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "ids": {
+            "description": "Все тарифы, кроме архивных, каждый один раз, в том порядке, в каком их видят покупатели в боте, Mini App и на сайте",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
       "OverviewOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -13000,6 +13019,290 @@
         },
         "type": "object"
       },
+      "ReissueResult": {
+        "additionalProperties": false,
+        "properties": {
+          "billing_day": {
+            "description": "День месяца, в который заканчивается срок (1–31); null — продление днями",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "bound_devices": {
+            "description": "Привязанные устройства: с привязкой это занятые места",
+            "format": "int64",
+            "type": "integer"
+          },
+          "contact": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "custom_fields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Свои поля админа (GET /api/v1/custom-fields) по ключу; поля без значения нет в объекте",
+            "type": "object"
+          },
+          "device_limit": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "device_mode": {
+            "description": "Как считается лимит устройств: bound: привязанные устройства, online: любое число устройств, считаются только одновременно онлайн",
+            "enum": [
+              "bound",
+              "online"
+            ],
+            "type": "string"
+          },
+          "effective_group_id": {
+            "description": "Группа, в которой клиент сейчас: своя (group_id) или его тарифа; null — ни в какой. От неё зависят серверы и адреса, которые он видит",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "folder_id": {
+            "description": "Папка пользователя; null — вне папок",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "group_id": {
+            "description": "Своя группа клиента, заданная в карточке; null — группа его тарифа",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "hidden": {
+            "description": "Скрыт из списка пользователей. Только прячет строку: подписка, оплата и ноды работают как у всех, счётчики обзора не меняются",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "inbounds": {
+            "description": "Разрешённые подключения; пусто — все",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "legacy": {
+            "$ref": "#/components/schemas/LegacyLinks",
+            "description": "Старые ссылки подписки из панели, откуда импортирован пользователь. Только в карточке и не для ключа только на чтение: это тоже ссылка"
+          },
+          "name": {
+            "type": "string"
+          },
+          "next_tariff": {
+            "$ref": "#/components/schemas/NextTariffView",
+            "description": "Следующий тариф: включится сам, когда кончится срок; null — нет"
+          },
+          "note": {
+            "type": "string"
+          },
+          "online": {
+            "type": "boolean"
+          },
+          "online_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "online_ips": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "reset_strategy": {
+            "description": "month_start — раз в месяц: в день оплаты, без него 1-го числа",
+            "enum": [
+              "none",
+              "month_start",
+              "period"
+            ],
+            "type": "string"
+          },
+          "resets_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "description": "Откуда пользователь: admin — создан в панели или по ключу API, bot — куплен в боте, web — куплен на сайте, trial — пробный период бота, free — бесплатный тариф из бота или Mini App, import — перенесён из другой панели. Заполняется при создании, не меняется",
+            "enum": [
+              "admin",
+              "bot",
+              "web",
+              "trial",
+              "free",
+              "import"
+            ],
+            "type": "string"
+          },
+          "speed_limit": {
+            "description": "Мбит/с в каждую сторону; null — без ограничения",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "starts_on_connect": {
+            "description": "Срок ждёт первого подключения: до него стоит на месте, expires_at уходит вперёд вместе с часами (обновляется раз в 10 минут), подписка показывает весь срок",
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "active",
+              "expiring",
+              "limited",
+              "expired",
+              "disabled"
+            ],
+            "type": "string"
+          },
+          "sub_url": {
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "tariff_id": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "telegram": {
+            "$ref": "#/components/schemas/TelegramLink",
+            "description": "Только в карточке пользователя"
+          },
+          "telegram_error": {
+            "description": "Только с notify_telegram, когда сообщение не ушло. tg_not_linked: к подписке не привязан Telegram; bot_off: бот выключен или не запущен; tg_blocked: Telegram отказал насовсем (клиент заблокировал бота или удалил аккаунт); tg_send_failed: другая ошибка или Telegram не ответил вовремя (тогда сообщение может прийти позже). Ссылка перевыпущена в любом случае",
+            "enum": [
+              "tg_not_linked",
+              "bot_off",
+              "tg_blocked",
+              "tg_send_failed"
+            ],
+            "type": "string"
+          },
+          "telegram_notified": {
+            "description": "Только с notify_telegram: Telegram принял сообщение с новой ссылкой",
+            "type": "boolean"
+          },
+          "torrent_ban": {
+            "description": "До какого времени действует бан блокировщика торрентов; null — бана нет",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "total_down": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "total_up": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "traffic_extra": {
+            "description": "Байты, оставшиеся в пакетах трафика основного лимита: тратятся после лимита тарифа",
+            "format": "int64",
+            "type": "integer"
+          },
+          "traffic_limit": {
+            "description": "Байты за период; null — без лимита",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "used_down": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "used_up": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "contact",
+          "note",
+          "tags",
+          "state",
+          "tariff_id",
+          "traffic_limit",
+          "traffic_extra",
+          "used_up",
+          "used_down",
+          "total_up",
+          "total_down",
+          "device_limit",
+          "device_mode",
+          "speed_limit",
+          "reset_strategy",
+          "resets_at",
+          "expires_at",
+          "billing_day",
+          "inbounds",
+          "sub_url",
+          "online",
+          "online_ips",
+          "bound_devices",
+          "online_at",
+          "torrent_ban",
+          "source",
+          "folder_id",
+          "group_id",
+          "effective_group_id",
+          "hidden",
+          "starts_on_connect",
+          "next_tariff",
+          "custom_fields",
+          "created_at"
+        ],
+        "type": "object"
+      },
       "ReissueRules": {
         "additionalProperties": false,
         "properties": {
@@ -13026,6 +13329,16 @@
           "limit",
           "days"
         ],
+        "type": "object"
+      },
+      "ReissueUserInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "notify_telegram": {
+            "description": "Прислать клиенту новую ссылку в Telegram, если к подписке привязан аккаунт; что вышло, скажут telegram_notified и telegram_error. Оператору поддержки, которому не открыты подписчики, недоступно (403 support_denied)",
+            "type": "boolean"
+          }
+        },
         "type": "object"
       },
       "RemovalRules": {
@@ -16147,6 +16460,7 @@
             "description": "Какие серверы входят в тариф: все или выбранные ноды и протоколы. Не передан — без изменений (у нового тарифа — все)"
           },
           "sort": {
+            "description": "Место в списке, по возрастанию. Не передано: новый тариф встаёт последним, у существующего место без изменений. Порядок всех тарифов сразу задаёт PUT /api/v1/tariffs/order",
             "format": "int64",
             "type": "integer"
           },
@@ -16296,6 +16610,7 @@
             "description": "Какие серверы входят в тариф: все или выбранные. Действует сразу на всех клиентов тарифа; клиент со своим списком протоколов в карточке остаётся при нём, клиент в группе со своими серверами видит серверы группы"
           },
           "sort": {
+            "description": "Место в списке: по нему, затем по id тарифы идут в панели, в боте, Mini App и на сайте",
             "format": "int64",
             "type": "integer"
           },
@@ -16788,6 +17103,10 @@
             "description": "Шапка главного меню",
             "type": "string"
           },
+          "reissued": {
+            "description": "Уведомление: администратор выпустил новую ссылку подписки; {link}: новая ссылка",
+            "type": "string"
+          },
           "renew": {
             "description": "Экран «Продлить»",
             "type": "string"
@@ -16813,6 +17132,7 @@
           "expired",
           "traffic_90",
           "traffic_end",
+          "reissued",
           "channel",
           "free_button"
         ],
@@ -29259,6 +29579,40 @@
         ]
       }
     },
+    "/api/v1/tariffs/order": {
+      "put": {
+        "operationId": "order-tariffs",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderTariffsInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Порядок тарифов",
+        "tags": [
+          "tariffs"
+        ]
+      }
+    },
     "/api/v1/tariffs/{id}": {
       "delete": {
         "operationId": "archive-tariff",
@@ -31799,12 +32153,21 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReissueUserInputBody"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UserView"
+                  "$ref": "#/components/schemas/ReissueResult"
                 }
               }
             },

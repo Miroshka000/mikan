@@ -2,7 +2,7 @@ import * as Menu from "@radix-ui/react-dropdown-menu";
 import { CalendarPlus, MoreHorizontal, Pencil, Power, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { ApiError, errorText, type User } from "../../api/client";
-import { onePeriod, userActions, useUser, useUserMutation } from "../../api/hooks";
+import { onePeriod, userActions, useTelegram, useUser, useUserMutation } from "../../api/hooks";
 import { Disclosure } from "../../components/layout";
 import { Confirm, Drawer, NameDialog } from "../../components/overlay";
 import { useToast } from "../../components/toast";
@@ -23,6 +23,7 @@ import { SitesSection } from "./user/sites";
 import { SubLogSection } from "./user/sub-log";
 import { ReportsSection } from "./user/reports";
 import { PreviewSection } from "./user/preview/section";
+import { notifyBox, NOTIFY_ON_OPEN, reissueBody, reissueToast } from "./user/reissue-model";
 import { UserFieldsSection } from "./custom-fields";
 
 export function UserDrawer({ id, onClose }: { id?: number; onClose: () => void }) {
@@ -120,6 +121,12 @@ function UserBody({ u, onDeleted, onRename }: { u: User; onDeleted: () => void; 
   const reissue = useUserMutation(userActions.reissue);
   const remove = useUserMutation(userActions.remove);
   const [confirm, setConfirm] = useState<"reissue" | "delete" | null>(null);
+  // Each opening of the reissue's confirmation is a new one: its box is ticked again.
+  const [reissueOpening, setReissueOpening] = useState(0);
+  const openReissue = () => {
+    setReissueOpening((n) => n + 1);
+    setConfirm("reissue");
+  };
   const fail = (e: unknown) => toast.error(errorText(e));
   const disabled = u.state === "disabled";
 
@@ -154,7 +161,7 @@ function UserBody({ u, onDeleted, onRename }: { u: User; onDeleted: () => void; 
               <Menu.Item className="menu-item" onSelect={onRename}>
                 <Pencil size={16} aria-hidden /> {t("userDrawer.rename")}
               </Menu.Item>
-              <Menu.Item className="menu-item" onSelect={() => setConfirm("reissue")}>
+              <Menu.Item className="menu-item" onSelect={openReissue}>
                 <RefreshCw size={16} aria-hidden /> {t("userDrawer.reissue")}
               </Menu.Item>
               <Menu.Separator className="menu-sep" />
@@ -167,7 +174,7 @@ function UserBody({ u, onDeleted, onRename }: { u: User; onDeleted: () => void; 
       </div>
 
       {/* What a card is opened for comes first: the link to send, the term, the traffic. */}
-      <SubscriptionSection u={u} onReissue={() => setConfirm("reissue")} />
+      <SubscriptionSection u={u} onReissue={openReissue} />
       <ExpirySection u={u} />
       <TrafficSection u={u} />
       <DevicesSection u={u} />
@@ -189,21 +196,24 @@ function UserBody({ u, onDeleted, onRename }: { u: User; onDeleted: () => void; 
         <OrganiseSection u={u} />
       </Disclosure>
 
-      <Confirm
+      <ReissueConfirm
+        // Its own prefix: the card's sections beside it are keyed by the user's id.
+        key={`reissue-${reissueOpening}`}
+        u={u}
         open={confirm === "reissue"}
-        onOpenChange={(v) => !v && setConfirm(null)}
-        title={t("userDrawer.reissueTitle")}
-        text={u.legacy ? `${t("userDrawer.reissueText")} ${t("userDrawer.legacyReissue")}` : t("userDrawer.reissueText")}
-        confirm={t("userDrawer.reissueConfirm")}
         loading={reissue.isPending}
-        onConfirm={() =>
-          reissue.mutate(u.id, {
-            onSuccess: () => {
-              setConfirm(null);
-              toast.ok(t("userDrawer.reissued"));
-            },
-            onError: fail,
-          })
+        onClose={() => setConfirm(null)}
+        onConfirm={(body) =>
+          // The old link stops working at once, so whether the new one reached the client is told
+          // even if the dialog or the card was closed meanwhile: mutateAsync settles after an
+          // unmount, the callbacks of mutate do not.
+          void reissue.mutateAsync({ id: u.id, ...body }).then((r) => {
+            setConfirm((c) => (c === "reissue" ? null : c));
+            const said = reissueToast(body.notify_telegram, r);
+            const text = said.keys.map((k) => t(k)).join(" ");
+            if (said.warn) toast.error(text);
+            else toast.ok(text);
+          }, fail)
         }
       />
       <Confirm
@@ -226,5 +236,45 @@ function UserBody({ u, onDeleted, onRename }: { u: User; onDeleted: () => void; 
         }
       />
     </>
+  );
+}
+
+/**
+ * The reissue's confirmation. The bot's state is read only while it is open (the card stays open
+ * for long), and the box to send the new link starts ticked at every opening: the card gives each
+ * opening its own key, whichever button opened it.
+ */
+function ReissueConfirm({ u, open, loading, onClose, onConfirm }: {
+  u: User;
+  open: boolean;
+  loading: boolean;
+  onClose: () => void;
+  onConfirm: (body: { notify_telegram: boolean }) => void;
+}) {
+  const bot = useTelegram(open);
+  const [ticked, setTicked] = useState(NOTIFY_ON_OPEN);
+  const box = notifyBox(u, bot);
+  const body = reissueBody(box === "shown", ticked);
+  const text = t(body.notify_telegram ? "userDrawer.reissueTextNotify" : "userDrawer.reissueText");
+  return (
+    <Confirm
+      open={open}
+      onOpenChange={(v) => !v && onClose()}
+      title={t("userDrawer.reissueTitle")}
+      text={u.legacy ? `${text} ${t("userDrawer.legacyReissue")}` : text}
+      confirm={t("userDrawer.reissueConfirm")}
+      loading={loading}
+      confirmDisabled={box === "pending"}
+      onConfirm={() => onConfirm(body)}
+    >
+      {box === "shown" ? (
+        <label className="mt-4 flex items-start gap-2 text-[13px]">
+          <input type="checkbox" className="check mt-0.5 shrink-0" checked={ticked} disabled={loading} onChange={(e) => setTicked(e.target.checked)} />
+          <span>{t("userDrawer.reissueNotify")}</span>
+        </label>
+      ) : box === "pending" ? (
+        <Skeleton className="mt-4" style={{ height: 20, width: 240 }} />
+      ) : null}
+    </Confirm>
   );
 }
