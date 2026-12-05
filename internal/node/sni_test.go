@@ -158,10 +158,11 @@ func testCertPEM(t *testing.T, name string) (certPEM, keyPEM string) {
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})), string(pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: kder}))
 }
 
-// The front page behind the router: the node's own name, and a ClientHello with no name,
-// get the page over TLS 1.2 or later on the node's certificate, with HSTS; another path is
-// a 404. A name routed to an inbound stays the inbound's, any other name goes to the
-// default inbound, and with the page off the stub's names go there too.
+// The front page behind the router: the node's own name gets the page over TLS 1.2 or later
+// on the node's certificate, with HSTS; another path is a 404. A name routed to an inbound
+// stays the inbound's, any other name goes to the default inbound, and so does a ClientHello
+// with no name, as the certificate names the node's domain; with the page off the stub's
+// names go there too.
 func TestFrontPageOnTheRouter(t *testing.T) {
 	certPEM, keyPEM := testCertPEM(t, "node.example.com")
 	aPort, aHits := backend(t)
@@ -206,9 +207,6 @@ func TestFrontPageOnTheRouter(t *testing.T) {
 	if resp, err := get("node.example.com", "/admin", nil); err != nil || resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("another path: %v %v", resp, err)
 	}
-	if resp, err := get("127.0.0.1", "/", &tls.Config{InsecureSkipVerify: true}); err != nil || resp.StatusCode != http.StatusOK {
-		t.Fatalf("a ClientHello with no name: %v %v", resp, err)
-	}
 	if _, err := get("node.example.com", "/", &tls.Config{RootCAs: pool, MaxVersion: tls.VersionTLS11}); err == nil {
 		t.Fatal("TLS 1.1 is let in")
 	}
@@ -218,6 +216,9 @@ func TestFrontPageOnTheRouter(t *testing.T) {
 	c.Close()
 	c = helloTo(t, ln.Addr().String(), "other.example.org")
 	hitBy(t, aHits, c, "any other name")
+	c.Close()
+	c = helloTo(t, ln.Addr().String(), "")
+	hitBy(t, aHits, c, "a ClientHello with no name")
 	c.Close()
 	front.set("", nil)
 	c = helloTo(t, ln.Addr().String(), "node.example.com")
