@@ -40,6 +40,7 @@ var botRPC = map[string]rpcRule{
 	// Accounts and their subscriptions.
 	"Context":       rule("users:read", []int{0}, nil),
 	"Chat":          rule("users:read", []int{0}, nil),
+	"PromoCodes":    rule("users:read", []int{0}, nil),
 	"UserOfCode":    rule("users:read", nil, nil),
 	"UserOfAddress": rule("users:read", nil, nil),
 	"Owner":         rule("users:read", nil, []int{0}),

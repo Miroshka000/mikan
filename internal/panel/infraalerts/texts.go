@@ -87,7 +87,7 @@ var ruTexts = texts{
 	tlsRecovered:      "🟢 <b>TLS-сертификат снова в порядке</b>",
 	updateFailed:      "🔴 <b>Ошибка обновления Mikan</b>",
 	nodeUpdateFailed:  "🔴 <b>Ошибка обновления ноды</b> ",
-	nodeUpdateRollout: ". Обновление остальных нод остановлено; ноду можно обновить снова на странице «Ноды».",
+	nodeUpdateRollout: ". Обновление остальных нод остановлено; ноду можно обновить снова на странице «Серверы».",
 
 	billingDue:     "💳 <b>Скоро оплата сервера</b>: %s, срок %s",
 	billingTraffic: "📶 <b>Трафик сервера на исходе</b>: %s, %s из %s (%d%%), счётчик сбросится %s",
@@ -128,7 +128,7 @@ var enTexts = texts{
 	tlsRecovered:      "🟢 <b>TLS certificate is healthy again</b>",
 	updateFailed:      "🔴 <b>Mikan update failed</b>",
 	nodeUpdateFailed:  "🔴 <b>Node update failed</b> ",
-	nodeUpdateRollout: ". The rollout to the other nodes is stopped; the node can be updated again from the Nodes page.",
+	nodeUpdateRollout: ". The rollout to the other nodes is stopped; the node can be updated again from the Servers page.",
 
 	billingDue:     "💳 <b>Server payment due</b>: %s, on %s",
 	billingTraffic: "📶 <b>Server traffic running out</b>: %s, %s of %s (%d%%), the counter resets on %s",
