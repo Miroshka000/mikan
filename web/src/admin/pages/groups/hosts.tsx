@@ -38,7 +38,7 @@ export function GroupHosts({ group }: { group: Group }) {
         );
       })}
       <li className="pt-2">
-        <Link to="/inbounds" className="link-btn text-xs">
+        <Link to="/nodes" className="link-btn text-xs">
           {t("groups.hostsEdit")}
         </Link>
       </li>

@@ -104,7 +104,15 @@ export function createAppRouter(queryClient: QueryClient) {
       tab: TARIFF_TABS.includes(s.tab as TariffsSearch["tab"]) ? (s.tab as TariffsSearch["tab"]) : "tariffs",
     }),
   });
-  const inbounds = createRoute({ getParentRoute: () => app, path: "/inbounds", component: page(() => import("./pages/inbounds"), "InboundsPage") });
+  // The protocols were a section of their own until they moved into the node cards of
+  // «Серверы»: old bookmarks and links land there.
+  const inbounds = createRoute({
+    getParentRoute: () => app,
+    path: "/inbounds",
+    beforeLoad: () => {
+      throw redirect({ to: "/nodes", replace: true });
+    },
+  });
   const nodes = createRoute({
     getParentRoute: () => app,
     path: "/nodes",
@@ -112,6 +120,7 @@ export function createAppRouter(queryClient: QueryClient) {
     validateSearch: (s: Record<string, unknown>): NodesSearch => ({
       node: Number.isSafeInteger(Number(s.node)) && Number(s.node) >= 1 ? Number(s.node) : undefined,
       add: s.add === true || s.add === "true" ? true : undefined,
+      view: s.view === "topology" ? "topology" : undefined,
     }),
   });
   const diagnostics = createRoute({

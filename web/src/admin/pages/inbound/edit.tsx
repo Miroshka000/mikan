@@ -19,8 +19,9 @@ import { FingerprintSelect } from "../../../components/fingerprint-select";
 import { fingerprintLabel, validFingerprint } from "../../../lib/fingerprints";
 import { destIsIP } from "../../../lib/format";
 import { hopMemoryMB, hopPorts, MAX_HOP_PORTS } from "../../../lib/hop";
-import { nodeLabel } from "../../../lib/node-label";
+import { ExitPicker, ExitWarning, exitHint, refreshExits } from "../node-cascade-exit";
 import { useWarp } from "../node-warp";
+import { exitChangeNodes, inboundRoute } from "./exit-state";
 import { Editor, type ListenAt, ValidateResult, hostPort, listenAt, loopback, preloadEditor, useValidate } from "./shared";
 import { TargetPicker } from "./target";
 import { CdnSettings, cdnClient, cdnFormOf, type CdnForm } from "./cdn";
@@ -97,7 +98,8 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
   const allNodes = useNodes();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const settings = useSettings();
-  const warp = useWarp(inbound?.node_id ?? null, !!inbound);
+  // Asking for WARP asks the node: only for the warning of the way out through it.
+  const warp = useWarp(inbound?.node_id ?? null, !!inbound && outbound === "warp");
   const currentNode = allNodes.data?.find((n) => n.id === inbound?.node_id);
   const nodeRouter = !!currentNode?.sni_router;
   const nodeIsExpert = currentNode?.mode === "expert";
@@ -140,7 +142,11 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
   const save = useMutation({
     mutationFn: (body: Schemas["PatchInboundInputBody"]) => unwrap(api.PATCH("/api/v1/inbounds/{id}", { params: { path: { id: inbound!.id } }, body })),
     onSuccess: (_, body) => {
-      void qc.invalidateQueries({ queryKey: qk.inbounds });
+      // A new way out moves the cascades of the node and of the exit nodes it leaves and takes.
+      if (inbound && body.outbound) {
+        const after = { outbound: body.outbound, exit_node_id: body.exit_node_id };
+        void refreshExits(qc, exitChangeNodes([{ node_id: inbound.node_id, before: inboundRoute(inbound), after }]));
+      } else void qc.invalidateQueries({ queryKey: qk.inbounds });
       // The automatic-fix switches and the listen address change nothing clients get.
       const autoOnly = Object.keys(body).every((k) => k === "auto_port" || k === "auto_sni" || k === "outbound" || k === "exit_node_id" || k === "pool_id" || k === "listen" || k === "tags");
       toast.ok(autoOnly ? t("inbounds.savedAuto") : t("inbounds.saved"));
@@ -482,57 +488,22 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
                   />
                 </Field>
               ) : null}
-              <Field
-                label={t("inbounds.outbound")}
-                error={errors.exit_node_id}
-                hint={
-                  outbound === "node"
-                    ? t("inbounds.outboundNodeHint")
-                    : outbound === "warp" && warp.data && (!warp.data.configured || !warp.data.enabled)
-                      ? t("inbounds.outboundNoWarp")
-                      : outbound === "warp"
-                        ? t("inbounds.outboundWarpHint")
-                        : t("inbounds.outboundDirectHint")
-                }
-              >
-                <Segmented
-                  label={t("inbounds.outbound")}
-                  value={outbound}
-                  onChange={(v) => {
-                    set.outbound(v);
-                    setErrors(({ exit_node_id: _, ...rest }) => rest);
+              <Field label={t("inbounds.outbound")} error={errors.exit_node_id} hint={exitHint(outbound)}>
+                <ExitPicker
+                  value={{ outbound, exit_node_id: exitNode }}
+                  onChange={(r) => {
+                    set.outbound(r.outbound);
+                    // «Через ноду» again brings back the exit node picked before, not an empty choice.
+                    if (r.exit_node_id) set.exitNode(r.exit_node_id);
+                    clearError("exit_node_id");
                   }}
-                  options={[
-                    { value: "direct", label: t("inbounds.outboundDirect") },
-                    { value: "warp", label: "WARP" },
-                    { value: "node", label: t("inbounds.outboundNode") },
-                  ]}
+                  nodes={allNodes.data}
+                  from={inbound?.node_id ?? 0}
+                  label={t("inbounds.outbound")}
+                  invalid={!!errors.exit_node_id}
                 />
-                {outbound === "node" ? (
-                  <Select
-                    className="input mt-2 max-w-[320px]"
-                    value={exitNode}
-                    onChange={(e) => {
-                      set.exitNode(Number(e.target.value));
-                      setErrors(({ exit_node_id: _, ...rest }) => rest);
-                    }}
-                    aria-label={t("inbounds.exitNode")}
-                    aria-invalid={!!errors.exit_node_id}
-                  >
-                    <option value={0} disabled>
-                      {t("inbounds.exitPick")}
-                    </option>
-                    {(allNodes.data ?? [])
-                      .filter((n) => n.id !== inbound?.node_id)
-                      .map((n) => (
-                        <option key={n.id} value={n.id} disabled={!n.enabled}>
-                          {nodeLabel(n)}
-                          {n.enabled ? "" : ` — ${t("nodes.disabled")}`}
-                        </option>
-                      ))}
-                  </Select>
-                ) : null}
               </Field>
+              <ExitWarning route={{ outbound, exit_node_id: exitNode }} nodes={allNodes.data} warp={warp.data} />
               {pools.data?.length ? (
                 <Field label={t("pools.inbound")} htmlFor="ed-pool" hint={t("pools.inboundHint")}>
                   <Select id="ed-pool" className="input max-w-[320px]" value={poolId} onChange={(e) => set.poolId(Number(e.target.value))}>
@@ -563,10 +534,9 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
               ) : null}
               <Disclosure
                 title={t("inbounds.proxy")}
-                sub={t("common.forExperts")}
+                sub={t("inbounds.proxySub")}
                 open={!!(errors.listen || (!cdn?.on && (errors["client.server"] || errors["client.port"] || errors["client.sni"]))) || behindProxy}
               >
-                <p className="mb-4 text-xs text-[var(--ink-500)]">{t("inbounds.proxySub")}</p>
                 <Field
                   label={t("inbounds.listen")}
                   htmlFor={listenMode === "custom" ? "ed-listen" : undefined}

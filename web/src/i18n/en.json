@@ -209,9 +209,8 @@
     "overview": "Overview",
     "users": "Clients",
     "tariffs": "Plans",
-    "inbounds": "Protocols",
     "settings": "Settings",
-    "nodes": "Nodes",
+    "nodes": "Servers",
     "telegram": "Telegram",
     "addons": "Addons",
     "payments": "Payments",
@@ -221,9 +220,8 @@
     "overview": "Overview",
     "users": "Clients",
     "tariffs": "Plans",
-    "inbounds": "Protocols",
     "settings": "Settings",
-    "nodes": "Nodes",
+    "nodes": "Servers",
     "addons": "Addons",
     "payments": "Payments",
     "diagnostics": "Diagnostics"
@@ -1365,14 +1363,14 @@
     "serversOwnShort": "own servers: {n}",
     "hostsShort": "addresses by group: {n}",
     "hostsTitle": "Addresses for clients",
-    "hostsHint": "Who gets an address is set at the address: Protocols, the Configure button, the Addresses for clients block, its Groups field.",
+    "hostsHint": "Who gets an address is set at the address: Servers, the protocol on its node's card, the Addresses for clients block, its Groups field.",
     "hostsNone": "No address is given out by this group: its clients get the same addresses as everyone.",
     "hostsLabel": "Addresses given out by this group",
     "hostModes": {
       "only": "groups only",
       "never": "all but this group"
     },
-    "hostsEdit": "Open Protocols",
+    "hostsEdit": "Open Servers",
     "created": "Group “{name}” created",
     "saved": "Group saved",
     "deleted": "Group “{name}” deleted",
@@ -1815,7 +1813,7 @@
       "allowClient": "Allow {site} for this client",
       "hint": "Traffic by site, with no times or addresses. Kept for {n, plural, one {# day} other {# days}}; turned on on the Filters page."
     },
-    "noProtocols": "No protocols are on: turn some on or add them in Protocols.",
+    "noProtocols": "No protocols are on: turn some on or add them in Servers.",
     "subLog": {
       "title": "Subscription request log",
       "off": "off",
@@ -2110,9 +2108,7 @@
     "vless_cdn_xhttp": "Through a CDN (Cloudflare, Yandex, VK and others): clients connect to the CDN's domain, the CDN to the node. Set the CDN address and real client IPs in the “Behind a CDN” block",
     "vless_cdn_xhttp_get": "For CDNs that do not pass POST to the server: uploads by GET requests, the data in a header. Clients need mihomo 1.19.32+ or a recent Xray"
   },
-  "inbounds": {
-    "subtitle": "Protocols clients use to reach the server. Keys and passwords are generated automatically.",
-    "reconnectWarning": "After changing the port or camouflage, clients reconnect on their own within a few seconds. Hysteria2 and TUIC take longer, up to 30 seconds.",
+  "inbounds": {    "reconnectWarning": "After changing the port or camouflage, clients reconnect on their own within a few seconds. Hysteria2 and TUIC take longer, up to 30 seconds.",
     "emptyTitle": "No protocols",
     "emptyText": "Without them clients cannot connect. Start with VLESS REALITY XHTTP, it works best in Russia.",
     "add": "Add a protocol",
@@ -2197,7 +2193,6 @@
       "no_h2": "No HTTP/2",
       "cert": "The certificate does not match the name"
     },
-    "node": "Node",
     "nodeEmptyTitle": "This node has no protocols",
     "nodeEmptyText": "Add protocols: they appear in the subscription with the node's flag.",
     "newOn": "Node «{name}»",
@@ -2207,8 +2202,8 @@
     "autoSni": "Replace the camouflage site when it stops working",
     "autoSniSub": "The server checks the site every 15 minutes. After three failures in a row it picks another working site nearby, never its own domain.",
     "autoOffGlobal": "Off in settings, not active now",
-    "proxy": "Behind another server",
-    "proxySub": "Only needed if port 443 is already taken by nginx or HAProxy. Otherwise change nothing.",
+    "proxy": "Behind a proxy (nginx, HAProxy)",
+    "proxySub": "The protocol listens behind your proxy on this or another server, and clients connect to the proxy. Only needed when port 443 is already taken",
     "listen": "Which address the protocol works on",
     "listenAll": "All addresses",
     "listenLocal": "Localhost only",
@@ -2341,7 +2336,6 @@
     "outboundDirect": "Direct",
     "outboundDirectHint": "Sites see the server's IP.",
     "outboundWarpHint": "All traffic goes through the node's WARP, sites see a Cloudflare address. If WARP is down the protocol stops working: traffic does not go direct.",
-    "outboundNoWarp": "The node has no WARP or it is off, so traffic goes direct for now. Set WARP up on the Nodes page.",
     "outboundNode": "Via a node",
     "outboundNodeHint": "Clients connect to this node and leave to the internet through the chosen one: sites see its address. If that node is down, traffic does not go direct.",
     "exitNode": "Exit node",
@@ -2352,7 +2346,7 @@
     "portHopHint": "A range such as 20000-20099 works too: clients switch ports on the go, so one port cannot be blocked. At most {max} ports: the node runs a server of its own on each. Open the range over UDP in the server firewall.",
     "cdn": {
       "title": "Behind a CDN",
-      "sub": "Cloudflare, Yandex, VK, Selectel",
+      "sub": "Clients connect to this node through a CDN: Cloudflare, Yandex, VK, Selectel",
       "on": "Clients connect through a CDN",
       "onSub": "Apps go to the CDN's domain, and the CDN to this node on its own domain and certificate. Clients get no pin of a self-signed certificate: they see the CDN's.",
       "domain": "CDN domain",
@@ -2388,7 +2382,6 @@
     "exitBulk": {
       "label": "Exit for the chosen protocols",
       "selected": "{n} chosen",
-      "all": "Choose all",
       "pick": "Choose “{name}”",
       "clear": "Clear the choice",
       "warp": "Through its node's WARP",
@@ -2399,7 +2392,7 @@
       }
     },
     "sni443": {
-      "title": "Through shared 443",
+      "title": "Through the shared port 443 (SNI router)",
       "sub": "The protocol shares the node's port 443 with others by TLS name; clients connect to 443. Needs the SNI router in the node's settings.",
       "routerOff": "The node's SNI router is off: the protocol stays on its own port until it is on."
     },
@@ -2413,10 +2406,10 @@
       "snisHint": "One per line. Each client gets one of the SNI and these, always the same one.",
       "name": "Name in the subscription",
       "nameHint": "Empty: the protocol's name (numbered on other addresses). Variables are filled for each client; an app may lose the chosen server when the name changes.",
-      "sub": "Several places clients can reach this protocol at",
+      "sub": "More servers of this protocol in the subscription: other addresses, ports or SNIs, and who gets which",
       "note": "The default address is the one clients get now. Every other address is one more server in the subscription, named as the protocol with a number or its own name; a field left empty there is the node's, not the default address's. ALPN, the IP version and CDN reach every app, multiplexing the Clash apps and sing-box.",
       "default": "Default:",
-      "defaultHint": "The address, port and SNI change in \"Behind another server\" or \"Behind a CDN\" above, and with the fingerprint; the fields below are this address's own.",
+      "defaultHint": "The address, port and SNI change in “Behind a proxy (nginx, HAProxy)” or “Behind a CDN” above, and with the fingerprint; the fields below are this address's own.",
       "nodeAddress": "node address",
       "add": "Add an address",
       "host": "HTTP Host for clients",
@@ -2616,7 +2609,22 @@
     "expertFormatsHint": "Optional JSON objects merged onto the generated proxy for each client core",
     "expertFormatsJsonErr": "Must be a valid JSON object",
     "expertFormatsUri": "Custom URI",
-    "expertFormatsUriHint": "Placeholders: {server}, {port}, {uuid}, {username}, {password}, {sni}, {name}"
+    "expertFormatsUriHint": "Placeholders: {server}, {port}, {uuid}, {username}, {password}, {sni}, {name}",
+    "exitProblem": {
+      "node_missing": "The exit node is gone: traffic does not reach the internet. Pick another exit.",
+      "node_disabled": "The exit node {node} is off: traffic through it does not reach the internet.",
+      "node_offline": "The exit node {node} does not answer: while it is down, no traffic goes through it.",
+      "warp_unset": "WARP is not set up on this node: traffic leaves straight from this server for now.",
+      "warp_off": "WARP is off on this node: traffic leaves straight from this server for now."
+    },
+    "innerPortNone": "Every spare port is taken: enter an inner port",
+    "innerPortAuto": "Port {port}, the first free spare one: the SNI router needs 443.",
+    "addedShared": "«{name}» added behind the shared port 443 (inner {port})",
+    "addRollback": {
+      "deleted": "The protocol was not added: its settings did not save, so the panel deleted it. Fix them and try again. Reason: {reason}",
+      "disabled": "The protocol «{name}» was made, but its settings did not save and it could not be deleted, so the panel switched it off. Delete it or fix it in its form. Reason: {reason}",
+      "open": "The protocol «{name}» was made and is on without the settings it needs: they did not save, and it could be neither deleted nor switched off. For now it goes out to the internet straight from this server: switch it off or delete it by hand. Reason: {reason}"
+    }
   },
   "settings": {
     "subtitle": "Server address, subscription look and sign-in security",
@@ -2721,7 +2729,7 @@
     "groupAuto": "Auto select",
     "groupAutoHint": "The item that picks the fastest server by itself.",
     "preview": "Subscription preview",
-    "previewHint": "This is how the subscription looks in Clash apps. Server names are changed under «Protocols».",
+    "previewHint": "This is how the subscription looks in Clash apps. Server names are changed in the protocols' settings under Servers.",
     "routing": "Routing in Clash apps",
     "routingHint": "For every app: Clash apps get all of it, sing-box (SFA, SFI, SFM) nearly all, Happ and INCY all Xray can carry inside their configs (Subscription → Apps), and with links only the sites and IPs when the Happ card says so.",
     "routingRuDirect": "Russian sites direct",
@@ -3000,7 +3008,7 @@
         "api_lockdown": "The node's API answers only the panel",
         "auto_off": "{inbound}: turn off the automatic change of the port and of the camouflage site",
         "disable": "{inbound}: turn off. The protocol {type} on port {port} looks like nothing: the port takes a connection and stays silent to any probe, which is how it is known. It cannot go behind the shared 443. Clients that use it lose it.",
-        "udp_ports": "The protocols {inbounds} work over UDP on ports of their own: they cannot go behind the shared port 443. A TCP scan does not find them, but the UDP stream itself is seen. Keep them if clients need them on poor links, or turn them off in the Protocols section.",
+        "udp_ports": "The protocols {inbounds} work over UDP on ports of their own: they cannot go behind the shared port 443. A TCP scan does not find them, but the UDP stream itself is seen. Keep them if clients need them on poor links, or turn them off under Servers.",
         "port_443_busy": "Port 443 is held by a protocol that cannot work behind the shared port. Move it to another port, and the preset gathers the rest behind 443.",
         "port_443_panel": "Port 443 of this server is taken by the panel itself, so the shared port 443 cannot be turned on for its node. Move the panel to another port, and the preset gathers the protocols behind 443.",
         "same_name": "The name {name} belongs to another protocol behind the shared 443. Give the protocol a name of its own for clients (SNI) or turn it off.",
@@ -3016,7 +3024,7 @@
       "off": "Off",
       "record": "Into TLS records",
       "tcp": "Into TCP packets",
-      "note": "The app cuts its ClientHello so that a DPI cannot read the server name in it. TLS records go in one packet and cost nothing; TCP packets go with a pause, sturdier, but the connection takes longer to start. VLESS, Trojan and AnyTLS on the node's certificate and REALITY are split. Xray configs (Happ, INCY), sing-box apps (but for REALITY) and Clash apps whose core has fragment-opts (ClashFest, SlothClash) get it. An address can set its own in Protocols."
+      "note": "The app cuts its ClientHello so that a DPI cannot read the server name in it. TLS records go in one packet and cost nothing; TCP packets go with a pause, sturdier, but the connection takes longer to start. VLESS, Trojan and AnyTLS on the node's certificate and REALITY are split. Xray configs (Happ, INCY), sing-box apps (but for REALITY) and Clash apps whose core has fragment-opts (ClashFest, SlothClash) get it. An address can set its own in its protocol's settings under Servers."
     },
     "adminLink": "Panel link",
     "adminLinkSub": "The panel opens only through this link. Keep it like a password.",
@@ -4349,7 +4357,6 @@
     "orderMixedTitle": "Put the servers together by node?",
     "orderMixedText": "The servers of different nodes are mixed now. The new node order puts each node's servers together and keeps their order within the node.",
     "orderMixedConfirm": "Put together and save",
-    "orderEdit": "Reorder",
     "moreActions": "More actions: {name}",
     "add": "Add node",
     "addSubmit": "Add and get the key",
@@ -4459,7 +4466,6 @@
     "nameLocalHint": "Name your own node with a flag, e.g. «🇳🇱 Netherlands»: that is its group in the subscription, and the flag prefixes its protocols.",
     "cert": "Certificate",
     "certOwn": "own, until {until}",
-    "certButton": "Certificate",
     "httpRedirect": "HTTP → HTTPS",
     "httpRedirectHint": "The node takes port 80 and answers plain HTTP with a 301 to https, as a real site does. HTTP-01 certificates keep working. Leave it off if another web server needs port 80.",
     "httpRedirectBusy": "Port 80 cannot be taken: {error}",
@@ -4480,10 +4486,6 @@
     "ownPortsInvalid": "Port numbers from 1 to 65535, separated by commas",
     "ownPortsMany": "16 ports at most",
     "frontPage": "Front page for strangers",
-    "frontPageHint": "What a stranger who opens the server in a browser sees instead of a bare 404: VLESS and Trojan on XHTTP, WebSocket or gRPC give this page on any domain of theirs. For every node at once: Settings → Security.",
-    "frontPageNone": "None",
-    "frontPageMaintenance": "Maintenance",
-    "frontPageCats": "Cat clicker",
     "frontPageRouter": "With the shared port 443 the node's domain and a request with no name get it too: the node's real certificate, TLS 1.2 or later, HSTS. A domain a protocol on the shared 443 takes stays with the protocol and shows the page too if it is XHTTP, WebSocket or gRPC.",
     "modeLabel": "Node mode",
     "mode": {
@@ -4519,6 +4521,63 @@
       "applied": "Applied: created {count} connections",
       "deleteProfile": "Delete profile «{name}»",
       "removeItem": "Remove connection {n} from the profile"
+    },
+    "edit": {
+      "tabs": {
+        "label": "Sections of the node's settings",
+        "main": "General",
+        "network": "Network",
+        "cert": "Certificate",
+        "balance": "Balance"
+      },
+      "titles": {
+        "main": "General settings",
+        "network": "Network and camouflage",
+        "cert": "Domain and certificate",
+        "balance": "Balancing and billing"
+      },
+      "tabErrors": "has errors",
+      "refused": "The panel did not take the changes:",
+      "country": "Server country",
+      "countryHint": "Optional. The country's two-letter code, such as NL: the filter of sites by their domain zone needs it.",
+      "countryErr": "Two Latin letters, such as NL",
+      "domainHint": "Optional. The panel gets a public certificate for this domain itself and renews it; without a domain the certificate is issued for the IP. Hysteria2 and TUIC links carry the domain instead of the IP.",
+      "panelCert": "The panel's certificate: Settings → Security",
+      "frontPageHint": "What a stranger who opens the server in a browser sees instead of a bare 404: VLESS and Trojan on XHTTP, WebSocket or gRPC give this page on any domain of theirs.",
+      "frontPageAll": "One page for the panel and every node: Settings → Security",
+      "siteMissing": "Your own site joins the choice once you build it in the builder.",
+      "ipv6": {
+        "title": "IPv6",
+        "ok": "The node reaches the internet over IPv6",
+        "noRoute": "The node does not reach the internet over IPv6",
+        "detected": "Address on the server: {ip}",
+        "host": "IPv6 address",
+        "hostHint": "Optional. The address or name for connections over IPv6, when it is not the one the node found on itself.",
+        "egress": "IP version of the way out",
+        "egressHint": "How the node itself reaches the internet: over both IP versions, over one only, or one first.",
+        "dual": "IPv4 and IPv6"
+      },
+      "sni": {
+        "title": "Routes of the shared 443",
+        "lead": "Where the router hands each connection by the TLS name in its ClientHello.",
+        "unsaved": "The router starts once the node is saved.",
+        "colName": "Name (SNI)",
+        "colProtocol": "Protocol",
+        "colTarget": "Goes to",
+        "colStatus": "State",
+        "defaults": "Other connections",
+        "other": "any other name",
+        "none": "no name",
+        "page": "Front page",
+        "then": "then on to {site}",
+        "proxied": "clients come through a CDN or proxy",
+        "closed": "the connection is closed",
+        "clash": "name clash",
+        "nameless": "nameless",
+        "namelessHint": "The router hands this protocol no connection: set the node's domain or the clients' SNI in the protocol.",
+        "emptyTitle": "No protocol behind the shared 443 yet",
+        "emptyText": "Turn on “{switch}” in a protocol's settings: VLESS, Trojan and AnyTLS over TCP with TLS or REALITY fit."
+      }
     }
   },
   "serverOrder": {
@@ -4723,8 +4782,8 @@
     "routeNodePick": "Pick a node",
     "routeNodeHint": "A remote node of the panel in a country where Telegram is open. The node passes only requests to Telegram; it needs 0.4.2 or later.",
     "routeNodeOld": "{name}: update to 0.4.2",
-    "routeNoNodes": "No remote nodes: connect a server in another country on the Nodes page.",
-    "routeOpenNodes": "Open Nodes",
+    "routeNoNodes": "No remote nodes: connect a server in another country on the Servers page.",
+    "routeOpenNodes": "Open Servers",
     "routeProxyLabel": "Proxy address",
     "routeProxyHint": "SOCKS5 or HTTP(S): socks5://login:password@host:port. The password stays in the panel and is not shown again.",
     "routeProxyKeep": "Saved: {proxy}. Leave the field empty to keep it.",
@@ -5240,17 +5299,12 @@
     "deleted": "WARP deleted"
   },
   "cascade": {
-    "title": "Cascade",
-    "intro": "A client connects to the near server and leaves to the internet through the far one. Sites see the far one's address.",
-    "exits": "This node sends traffic out through",
-    "exitsNone": "Nothing yet: everything leaves from here.",
-    "exitsHint": "The exit node is picked in a protocol's settings: “Way out to the internet → Via a node”.",
+    "title": "Exit and cascade",
+    "intro": "Where clients of this node's protocols go out to the internet: straight from this server, through its WARP or through another node. Sites see the exit's address.",
     "check": "Check",
     "exitIP": "sites see {ip}",
     "down": "no way out",
     "unknown": "not checked",
-    "relayed": "other nodes' traffic",
-    "relay": "Other nodes' traffic through this one",
     "sources": "Leaving through this node: {list}. The relay entry is port {port}/tcp.",
     "sourcesNone": "No node leaves through this one yet. Once one does, the panel opens the relay itself.",
     "listener": {
@@ -5290,7 +5344,45 @@
       "warp": "Through this node's WARP: WARP must be set up.",
       "node": "Further down the chain, through one more node."
     },
-    "saved": "Cascade saved"
+    "saved": "Cascade saved",
+    "protocols": {
+      "title": "This node's protocols (where clients go out)",
+      "hint": "The way out changes at once, with no Save.",
+      "none": "This node has no protocols yet.",
+      "all": "For all of the node's protocols",
+      "mixed": "The protocols go out different ways now.",
+      "exitOf": "Way out to the internet for “{name}”",
+      "exitNodeOf": "Exit node for “{name}”"
+    },
+    "colo": "Cloudflare data center {colo}",
+    "probeErr": {
+      "timeout": "no answer through the exit node",
+      "https_timeout": "the link is up, but the check site did not answer in time",
+      "dns": "no site address found through the exit node",
+      "tls": "something cuts or swaps TLS on the way",
+      "refused": "the connection was refused",
+      "not_loaded": "the node has not applied this exit yet, check again in a minute",
+      "bad_answer": "the check site gave an unexpected answer",
+      "failed": "the check failed",
+      "unreachable": "reason unknown: the node runs an old version"
+    },
+    "ipVersion": {
+      "label": "IP version to the next node",
+      "hint": "How this node connects to its exit node and to the next one in the chain.",
+      "saved": "IP version saved",
+      "options": {
+        "auto": "Auto",
+        "ipv4": "IPv4",
+        "ipv6": "IPv6",
+        "ipv4-prefer": "IPv4 preferred",
+        "ipv6-prefer": "IPv6 preferred"
+      }
+    },
+    "transit": {
+      "title": "Transit of other nodes (relay)",
+      "folded": "Transit (for chains of 3+ servers)",
+      "foldedSub": "Needed when other nodes go out to the internet through this one"
+    }
   },
   "pools": {
     "title": "Server groups",
@@ -5332,7 +5424,7 @@
     "serversHint": "A protocol is in one group only: the group decides which traffic it spends. \"Whole server\" takes the free protocols; tick a protocol of another group on its own and it moves here. Which servers a plan includes is chosen in the plan itself.",
     "wholeNode": "Whole server",
     "inOther": "now in \"{name}\"",
-    "noInbounds": "No protocols yet: add them under Protocols.",
+    "noInbounds": "No protocols yet: add them under Servers.",
     "inTariffs": "In the plans",
     "inTariffsHint": "Closing and opening the group reaches the plan's clients at once and replaces the setting of this group made for clients by hand. The mode and the limit reach new clients, renewals, and \"Apply to the issued subscriptions\".",
     "noTariffs": "No plans yet.",
@@ -5446,7 +5538,7 @@
     "allow": "Allow only these networks",
     "denyHint": "Connections from the listed networks are refused, the rest are let in",
     "allowWarn": "Only the listed networks can connect: every other user loses access",
-    "nodes": "The nodes apply the filters. A node older than the panel skips them: update it on the Nodes page.",
+    "nodes": "The nodes apply the filters. A node older than the panel skips them: update it on the Servers page.",
     "lists": {
       "title": "Scanner lists",
       "sub": "The panel downloads lists of the networks scanners and attackers come from. The nodes refuse connections from those networks",
@@ -6234,7 +6326,6 @@
     "kindSelf": "self-signed",
     "applying": "the node has not taken the new certificate yet",
     "nodeOrdering": "getting a public certificate",
-    "pinnedNote": "Self-signed certificate: sing-box apps (SFA, SFI) do not show the protocol, TUIC goes without a certificate check",
     "pinnedNoteNode": "The node's certificate is self-signed: sing-box apps (SFA, SFI) do not show its protocols on TLS, TUIC goes without a certificate check"
   },
   "certCheck": {
@@ -6728,7 +6819,7 @@
       "disagree": "The services disagree; mostly {country}",
       "noV6": "The node has no IPv6",
       "noNodesTitle": "No nodes yet",
-      "noNodesText": "A node runs the check: add one under Nodes.",
+      "noNodesText": "A node runs the check: add one under Servers.",
       "error": {
         "unreachable": "no answer",
         "unknown": "unreadable",
@@ -6799,7 +6890,29 @@
     "asTariff": "As in the plan",
     "notAsTariff": "A list of their own, not as in the plan: changes of the plan do not reach it.",
     "notInTariff": "not in the plan",
-    "groupClosed": "group \"{name}\" not included"
+    "groupClosed": "group \"{name}\" not included",
+    "view": {
+      "label": "View",
+      "list": "List",
+      "topology": "Topology"
+    },
+    "card": {
+      "ipv6": "The node reaches the internet over IPv6 too",
+      "cert": "Certificate: {cert}. Open the certificate settings",
+      "certFailed": "public certificate not issued"
+    },
+    "protocols": {
+      "add": "Add a protocol to the node “{name}”",
+      "edit": "Configure “{name}”",
+      "showAll": "Show all ({n})",
+      "showLess": "Show fewer",
+      "byTag": "Tagged “{tag}”: {n} of {total}",
+      "loadFailed": "Could not load the protocols: {error}"
+    },
+    "exit": {
+      "button": "Exit: {exit}. Open “{drawer}”",
+      "problem": "Exit: {exit}. {problem} Open “{drawer}”"
+    }
   },
   "audit": {
     "title": "Activity log",
@@ -7022,5 +7135,136 @@
     "nodeTitle": "Custom fields",
     "saved": "Fields saved",
     "loadFailed": "Could not load the custom fields."
+  },
+  "topology": {
+    "canvas": "Server map",
+    "hint": "Entry nodes on the left, transit and exit nodes to the right, the internet and WARP at the far right. Drag a link from a protocol to another node to send it out through that node.",
+    "refresh": "Refresh probes",
+    "resetLayout": "Reset layout",
+    "cascadeFailed": "Could not read the cascade of these nodes: {list}. Their transit and probes are not shown.",
+    "empty": {
+      "title": "The map needs a second node",
+      "text": "This view shows which nodes the protocols leave through: entry, transit and exit nodes, WARP and the direct way out. Add another node to send traffic through it."
+    },
+    "legend": {
+      "label": "Legend",
+      "ok": "gets out",
+      "fail": "does not get out",
+      "unknown": "direct or not checked",
+      "warp": "through WARP",
+      "draft": "change"
+    },
+    "server": {
+      "role": "server",
+      "aria": "{name}: {status}, {protocols}",
+      "protocols": "{n, plural, one {# protocol} other {# protocols}}",
+      "stats": "{traffic} in 24 h · {conns} conn.",
+      "none": "No protocols",
+      "relay": "Node transit",
+      "relayIdle": "No node leaves through this one yet",
+      "relayUnknown": "cascade not read",
+      "port": "Relay entrance: port {port}"
+    },
+    "exit": {
+      "role": "exit",
+      "internet": "Internet",
+      "internetAria": "Internet from the server {name}",
+      "warpAria": "WARP of the node {name}",
+      "warpUnset": "not set up",
+      "warpOff": "off"
+    },
+    "edge": {
+      "role": "link",
+      "aria": "{from} → {to}",
+      "protocol": "{name} on {node}",
+      "relay": "transit of {node}",
+      "draft": "changed, not applied yet"
+    },
+    "probe": {
+      "timeout": "timeout",
+      "https_timeout": "timeout",
+      "dns": "DNS error",
+      "tls": "TLS error",
+      "refused": "refused",
+      "not_loaded": "exit not loaded yet",
+      "bad_answer": "unexpected answer",
+      "failed": "error",
+      "later": "Checked after the changes are applied",
+      "checked": "checked {ago}",
+      "colo": "data center {colo}"
+    },
+    "issue": {
+      "exit_self": "same node",
+      "exit_not_found": "node gone",
+      "exit_off": "off",
+      "exit_cycle": "loop",
+      "exit_too_long": "chain over 8"
+    },
+    "inspector": {
+      "label": "Details",
+      "empty": "Pick a node or a link on the map: its way out, check and settings show here. Keyboard: Tab through the map, Enter picks.",
+      "probe": "Exit check",
+      "port": "Port",
+      "masking": "Camouflage",
+      "listener": "Relay entrance",
+      "dormant": "No node leaves through this one yet: the route takes effect once one picks it as its exit.",
+      "drafted": "Not applied yet: «Apply» is at the bottom.",
+      "revert": "Put back",
+      "failed": "Not applied: {error}",
+      "waiting": "Waiting: a change this route goes through did not apply.",
+      "network": "Network and camouflage",
+      "goes": "Leaving here",
+      "nothing": "Nothing leaves here now.",
+      "egress": "Way out to the internet",
+      "ipv6": "IPv6 works",
+      "cascadeFailed": "This node's cascade was not read: its transit and probes are not shown.",
+      "opened": "Opened: {title}"
+    },
+    "egress": {
+      "dual": "IPv4 and IPv6",
+      "ipv4": "IPv4 only",
+      "ipv4-prefer": "IPv4 first",
+      "ipv6": "IPv6 only",
+      "ipv6-prefer": "IPv6 first"
+    },
+    "ipVersion": {
+      "label": "IP version to the next node",
+      "hint": "One for all links of this node to other nodes of the cascade.",
+      "auto": "Auto",
+      "ipv4": "IPv4",
+      "ipv6": "IPv6",
+      "ipv4-prefer": "IPv4 when there is one",
+      "ipv6-prefer": "IPv6 when there is one"
+    },
+    "draft": {
+      "label": "Map changes",
+      "count": "{n, plural, one {# change} other {# changes}}",
+      "line": "{node} / {name}: {from} → {to}",
+      "relay": "transit",
+      "ip": "IP version",
+      "more": "{n} more",
+      "less": "Show less",
+      "apply": "Apply",
+      "blocked": "Fix what is marked to apply.",
+      "applied": "{n, plural, one {# change applied} other {# changes applied}}",
+      "partial": "Applied {ok} of {n}: the rest stays in the changes",
+      "failed": "The changes did not apply: {error}"
+    },
+    "a11y": {
+      "node": "Enter or Space picks a node, the arrows move the picked one, Escape lets it go.",
+      "edge": "Enter or Space picks a link, Delete sends it straight out in the changes, Escape lets it go.",
+      "moved": "Node moved {direction}: x {x}, y {y}",
+      "dir": {
+        "up": "up",
+        "down": "down",
+        "left": "left",
+        "right": "right"
+      },
+      "controls": "Map zoom",
+      "zoomIn": "Zoom in",
+      "zoomOut": "Zoom out",
+      "fitView": "Fit the map",
+      "minimap": "Map overview"
+    }
   }
 }

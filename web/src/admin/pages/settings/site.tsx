@@ -82,7 +82,7 @@ export function SiteCard({ s }: { s: Schemas["SettingsView"] }) {
   // The page sits at the root of the panel's address, where the admin path is not.
   const root = s.admin_url ? new URL("/", s.admin_url).toString() : "";
   return (
-    <section className="card glass reveal" style={{ "--i": 2 } as React.CSSProperties} aria-busy={save.isPending}>
+    <section id="site" className="card glass reveal" style={{ "--i": 2 } as React.CSSProperties} aria-busy={save.isPending}>
       <CardHead title={t("settings.site.title")} sub={t("settings.site.sub")} />
       {s.site_own ? (
         <div className="banner info mb-3" role="status">
