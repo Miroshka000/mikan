@@ -29,6 +29,44 @@ func (s netSet) equal(o netSet) bool {
 	return slices.Equal(s.v4, o.v4) && slices.Equal(s.v6, o.v6)
 }
 
+// A set's size: IPv4 in addresses, the whole space too; IPv6 in /32 networks, one narrower
+// counted as one, across the middle of the numbers as well; many narrow ones add up.
+func TestNetSetSize(t *testing.T) {
+	set := func(ps ...string) netSet {
+		t.Helper()
+		var nets []netip.Prefix
+		for _, p := range ps {
+			nets = append(nets, netip.MustParsePrefix(p))
+		}
+		return newNetSet(nets)
+	}
+	for _, c := range []struct {
+		name         string
+		s            netSet
+		size4, size6 uint64
+	}{
+		{"one address", set("203.0.113.7/32", "2001:db8::7/128"), 1, 1},
+		{"the whole spaces", set("0.0.0.0/0", "::/0"), 1 << 32, 1 << 32},
+		{"a /32 and a /31", set("2001:db8::/32", "2001:dba::/31"), 0, 3},
+		{"two /112 across 2^64", set("::ffff:ffff:ffff:0/112", "0:0:0:1::/112"), 0, 1},
+		{"two /8 and a /24", set("11.0.0.0/8", "13.0.0.0/8", "203.0.113.0/24"), 2<<24 + 256, 0},
+	} {
+		if got4, got6 := c.s.size4(), c.s.size6(); got4 != c.size4 || got6 != c.size6 {
+			t.Errorf("%s: %d and %d, want %d and %d", c.name, got4, got6, c.size4, c.size6)
+		}
+	}
+	// A hundred thousand /64s apart: one /32 each, no more.
+	nets := make([]netip.Prefix, 0, 100_000)
+	for i := range 100_000 {
+		var b [16]byte
+		b[0], b[1], b[2], b[3], b[4], b[5] = 0x20, 0x01, byte(i>>16), byte(i>>8), byte(i), 0
+		nets = append(nets, netip.PrefixFrom(netip.AddrFrom16(b), 64))
+	}
+	if got := newNetSet(nets).size6(); got != 100_000 {
+		t.Fatalf("a hundred thousand /64s: %d", got)
+	}
+}
+
 // Networks that overlap, repeat or touch become the fewest that cover the same addresses,
 // IPv4 before IPv6; the families never merge into each other.
 func TestNetSetMerges(t *testing.T) {

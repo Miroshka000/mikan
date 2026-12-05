@@ -168,6 +168,22 @@ func TestCreateKeepsRouterNamesApart(t *testing.T) {
 	if second.port == first.port {
 		t.Fatalf("both on port %s", first.port)
 	}
+	// Off the router the batch's ports are taken as well: two of one preset get two ports.
+	one, err := s.prepareInbound(ctx, NewInbound{Preset: "vless_reality_grpc"}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alone, err := s.prepareInbound(ctx, NewInbound{Preset: "vless_reality_grpc"}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	two, err := s.prepareInbound(ctx, NewInbound{Preset: "vless_reality_grpc"}, []preparedInbound{one}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if alone.port != one.port || two.port == one.port {
+		t.Fatalf("the batch's port: alone %s and %s, after it %s", alone.port, one.port, two.port)
+	}
 }
 
 // The admin's yes on 443 is refused (the router holds it), as on a protocol the router cannot

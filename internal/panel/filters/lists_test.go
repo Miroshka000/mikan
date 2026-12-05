@@ -384,6 +384,37 @@ func TestIngressListsDownloadFewAtOnce(t *testing.T) {
 	if most := k.most.Load(); most != fetchParallel {
 		t.Fatalf("%d downloads at once, want %d", most, fetchParallel)
 	}
+
+	// The worker's pass over the lists that are due takes the same slots.
+	k.gate = make(chan struct{})
+	k.most.Store(0)
+	for i := range lists {
+		path := "/due" + strconv.Itoa(i)
+		k.serve(path, http.StatusOK, "198.51.100."+strconv.Itoa(i)+"\n")
+		if _, err := k.lists.Create(ctx, ListInput{Name: "due " + strconv.Itoa(i), URL: k.srv.URL + path, Enabled: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pass := make(chan struct{})
+	go func() {
+		k.lists.refreshDue(ctx)
+		close(pass)
+	}()
+	deadline = time.Now().Add(10 * time.Second)
+	for k.active.Load() < fetchParallel && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	time.Sleep(200 * time.Millisecond)
+	close(k.gate)
+	<-pass
+	if most := k.most.Load(); most != fetchParallel {
+		t.Fatalf("the worker: %d downloads at once, want %d", most, fetchParallel)
+	}
+	for i := range lists {
+		if hits := k.hitsOf("/due" + strconv.Itoa(i)); hits != 1 {
+			t.Fatalf("the worker downloaded list %d %d times", i, hits)
+		}
+	}
 }
 
 // A node added or given another address wakes the worker, which looks its name up at once: the
