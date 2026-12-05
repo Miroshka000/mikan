@@ -83,6 +83,18 @@ func (m PortMap) PickPorts(network string, anyPort bool, skip map[string]bool) [
 	return out
 }
 
+// SparePorts are the first n ports of the spare range free over network (Free): where an
+// inbound behind the SNI router listens on loopback, which the firewall need not open.
+func (m PortMap) SparePorts(network string, n int) []string {
+	var out []string
+	for p := SpareLo; p <= SpareHi && len(out) < n; p++ {
+		if m.Free(p, network) {
+			out = append(out, strconv.Itoa(p))
+		}
+	}
+	return out
+}
+
 // PortHolder is what holds a port. Name and ID are an inbound's; the other kinds are one
 // per node.
 type PortHolder struct {

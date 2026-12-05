@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"slices"
-	"strconv"
 	"strings"
 
 	"mikan/internal/frontpage"
@@ -41,11 +40,7 @@ func (h *handlers) posture(ctx context.Context, probe bool) (posture, error) {
 		if err != nil {
 			return p, err
 		}
-		for port := domain.SpareLo; port <= domain.SpareHi && len(pn.spare) < postureSpare; port++ {
-			if m.Free(port, "tcp") {
-				pn.spare = append(pn.spare, strconv.Itoa(port))
-			}
-		}
+		pn.spare = m.SparePorts("tcp", postureSpare)
 		p.nodes = append(p.nodes, pn)
 	}
 	if p.page, err = h.d.Settings.String(ctx, settings.KeySiteTemplate); err != nil {

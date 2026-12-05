@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"slices"
-	"strconv"
 	"strings"
 
 	"mikan/internal/panel/presets"
@@ -108,10 +107,8 @@ func (s *Inbounds) internalPort(ctx context.Context, node db.Node, def string, r
 	if lo, hi, ok := ParsePort(def); ok && lo == hi && def != routerPort && m.Free(lo, "tcp") {
 		return def, nil
 	}
-	for p := SpareLo; p <= SpareHi; p++ {
-		if m.Free(p, "tcp") {
-			return strconv.Itoa(p), nil
-		}
+	if spare := m.SparePorts("tcp", 1); len(spare) > 0 {
+		return spare[0], nil
 	}
 	return def, nil
 }
@@ -174,6 +171,24 @@ func (s *Inbounds) siteFor(ctx context.Context, node db.Node, routed bool) (dest
 		return dest, sni, true, nil
 	}
 	return "", "", false, nil
+}
+
+// leaveOwnSite points a REALITY template copied to node away from its original node's own
+// site: that site is its node's alone, under its node's name, and the nodes' sites tend to
+// share a port number, so the copy would show the other node's name on node's own site. It
+// takes node's own site instead, or siteFor's other pick, else the stock site.
+func (s *Inbounds) leaveOwnSite(ctx context.Context, node db.Node, t proto.Template) error {
+	if dest, _ := presets.Dest(t); !onServer(dest) {
+		return nil
+	}
+	site, name, ok, err := s.siteFor(ctx, node, proto.SNI443(t))
+	if err != nil {
+		return err
+	}
+	if !ok {
+		site, name = presets.DefaultDest, ""
+	}
+	return presets.SetDest(t, site, name)
 }
 
 // routedName says whether an enabled inbound behind the router asks for name.

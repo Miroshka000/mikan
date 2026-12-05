@@ -54,6 +54,10 @@ func (s *Inbounds) Copy(ctx context.Context, id int64, in CopyInbound) (db.Inbou
 			}
 			return db.Inbound{}, err
 		}
+	} else if node.ID != src.NodeID {
+		if err := s.leaveOwnSite(ctx, node, t); err != nil {
+			return db.Inbound{}, err
+		}
 	}
 	port := strings.TrimSpace(in.Port)
 	if port == "" {

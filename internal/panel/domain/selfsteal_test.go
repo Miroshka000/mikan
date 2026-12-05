@@ -200,3 +200,43 @@ func destOf(t *testing.T, config string) (string, []string) {
 	}
 	return presets.Dest(tpl)
 }
+
+// A copy of an inbound on a node's own site to another node shows that node's own site under
+// its own name: the ports of the nodes' sites tend to be one number, and the original's name
+// on the other node's site would give it away. A node with no site of its own gets the stock
+// site; a copy on the same node keeps the site.
+func TestCopyLeavesTheOwnSiteOfAnotherNode(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	st, s := inbounds(t, &now, nil)
+	ctx := context.Background()
+	a := remoteWithDomain(t, st, now, "A", "198.51.100.20", "a.example.com")
+	b := remoteWithDomain(t, st, now, "B", "198.51.100.21", "b.example.com")
+	bare := remoteWithDomain(t, st, now, "C", "198.51.100.22", "")
+	for _, id := range []int64{a, b} {
+		if _, err := ClaimSelfStealPort(ctx, st, id, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	src, err := s.Create(ctx, NewInbound{NodeID: a, Preset: "trojan_reality", Dest: "a.example.com:443"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srcDest, _ := destOf(t, src.Config)
+	bn, _ := st.Q.GetNode(ctx, b)
+	for _, want := range []struct {
+		node       int64
+		dest, name string
+	}{
+		{a, srcDest, "a.example.com"},
+		{b, SelfStealDest(int(bn.SelfStealPort)), "b.example.com"},
+		{bare, presets.DefaultDest, "www.microsoft.com"},
+	} {
+		cp, err := s.Copy(ctx, src.ID, CopyInbound{NodeID: want.node})
+		if err != nil {
+			t.Fatalf("to node %d: %v", want.node, err)
+		}
+		if dest, names := destOf(t, cp.Config); dest != want.dest || names[0] != want.name {
+			t.Errorf("to node %d: %s %v, want %s %s", want.node, dest, names, want.dest, want.name)
+		}
+	}
+}
