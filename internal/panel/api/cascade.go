@@ -298,17 +298,7 @@ func (h *handlers) patchRelay(ctx context.Context, q *db.Queries, in *cascadePat
 		return err
 	}
 	if b.Outbound != "" {
-		outbound, exit := b.Outbound, sql.NullInt64{}
-		if outbound == "node" {
-			if b.ExitNodeID == 0 {
-				return domain.ErrNotFound
-			}
-			if err := domain.UseExit(ctx, q, in.ID, b.ExitNodeID, h.d.Now(), h.hostOf); err != nil {
-				return err
-			}
-			outbound, exit = "direct", sql.NullInt64{Int64: b.ExitNodeID, Valid: true}
-		}
-		if err := q.SetNodeRelayRoute(ctx, db.SetNodeRelayRouteParams{Outbound: outbound, ExitNodeID: exit, NodeID: in.ID}); err != nil {
+		if err := h.setRelayRoute(ctx, q, in.ID, b.Outbound, b.ExitNodeID); err != nil {
 			return err
 		}
 	}
@@ -330,6 +320,23 @@ func (h *handlers) patchRelay(ctx context.Context, q *db.Queries, in *cascadePat
 		}
 	}
 	return domain.SetRelayPort(ctx, q, n, port, *b.AutoPort)
+}
+
+// setRelayRoute sends what other nodes pass on through node id out by outbound: directly,
+// through the node's WARP, or on through node exit, whose chain is checked and which gets a
+// key for this node (UseExit).
+func (h *handlers) setRelayRoute(ctx context.Context, q *db.Queries, id int64, outbound string, exit int64) error {
+	route := sql.NullInt64{}
+	if outbound == "node" {
+		if exit == 0 {
+			return domain.ErrNotFound
+		}
+		if err := domain.UseExit(ctx, q, id, exit, h.d.Now(), h.hostOf); err != nil {
+			return err
+		}
+		outbound, route = "direct", sql.NullInt64{Int64: exit, Valid: true}
+	}
+	return q.SetNodeRelayRoute(ctx, db.SetNodeRelayRouteParams{Outbound: outbound, ExitNodeID: route, NodeID: id})
 }
 
 // cascadePatchError maps what a cascade patch was refused for to the API's codes.

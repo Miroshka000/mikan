@@ -162,7 +162,7 @@ func (s *Inbounds) CheckRelayTarget(ctx context.Context, node db.Node, dest, sni
 	if err := presets.SetDest(t, strings.TrimSpace(dest), strings.TrimSpace(sni)); err != nil {
 		return err
 	}
-	selfSteal, err := s.selfStealPort(ctx, node)
+	selfSteal, err := SelfStealPort(ctx, s.st.Q, node)
 	if err != nil {
 		return err
 	}

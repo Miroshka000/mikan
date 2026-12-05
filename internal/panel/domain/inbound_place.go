@@ -155,7 +155,7 @@ func (s *Inbounds) siteFor(ctx context.Context, node db.Node, routed bool) (dest
 	if err != nil {
 		return "", "", false, err
 	}
-	port, err := s.selfStealPort(ctx, node)
+	port, err := SelfStealPort(ctx, s.st.Q, node)
 	if err != nil {
 		return "", "", false, err
 	}

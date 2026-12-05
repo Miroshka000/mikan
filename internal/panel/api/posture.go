@@ -149,11 +149,8 @@ func (p posture) secure() []PostureChange {
 			// The node's own names and the port of the site they stand for: the panel's on the
 			// panel's node, a remote node's own site on another.
 			own, selfSteal := pn.own, pn.selfSteal
-			if local {
-				own, selfSteal = nil, 0
-				if p.panelPort > 0 {
-					own, selfSteal = p.own, p.panelPort
-				}
+			if local && p.panelPort > 0 {
+				own, selfSteal = p.own, p.panelPort
 			}
 			// The names that stay: an inbound keeps its site while no other has it and it
 			// is a site worth showing. One that keeps a stranger's site is noted apart:

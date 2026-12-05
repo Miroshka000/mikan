@@ -831,7 +831,7 @@ func (s *Inbounds) checkTemplateWithCert(ctx context.Context, node db.Node, conf
 	if err != nil {
 		return nil, "", err
 	}
-	selfSteal, err := s.selfStealPort(ctx, node)
+	selfSteal, err := SelfStealPort(ctx, s.st.Q, node)
 	if err != nil {
 		return nil, "", err
 	}
@@ -945,7 +945,7 @@ func (s *Inbounds) tryOnNodeCert(ctx context.Context, node db.Node, config, port
 	if err != nil {
 		return err
 	}
-	selfSteal, err := s.selfStealPort(ctx, node)
+	selfSteal, err := SelfStealPort(ctx, s.st.Q, node)
 	if err != nil {
 		return err
 	}
@@ -1010,7 +1010,7 @@ func (s *Inbounds) ownSite(ctx context.Context, node db.Node, dest string) (targ
 	if err != nil || !slices.Contains(names, host) {
 		return "", "", false, err
 	}
-	port, err := s.selfStealPort(ctx, node)
+	port, err := SelfStealPort(ctx, s.st.Q, node)
 	if err != nil || port == 0 {
 		return "", "", false, err
 	}
@@ -1039,12 +1039,6 @@ func (s *Inbounds) ownNames(ctx context.Context, node db.Node) ([]string, error)
 		}
 	}
 	return out, nil
-}
-
-// selfStealPort is the loopback port node's REALITY inbounds may show as their site
-// (SelfStealPort); 0 when there is none.
-func (s *Inbounds) selfStealPort(ctx context.Context, node db.Node) (int, error) {
-	return SelfStealPort(ctx, s.st.Q, node)
 }
 
 // Find is a node's inbound by name, the way the CLI names inbounds.
