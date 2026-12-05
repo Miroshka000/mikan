@@ -197,7 +197,8 @@ function UserBody({ u, onDeleted, onRename }: { u: User; onDeleted: () => void; 
       </Disclosure>
 
       <ReissueConfirm
-        key={reissueOpening}
+        // Its own prefix: the card's sections beside it are keyed by the user's id.
+        key={`reissue-${reissueOpening}`}
         u={u}
         open={confirm === "reissue"}
         loading={reissue.isPending}
