@@ -57,13 +57,6 @@ func (s *Syncer) selfSteal(ctx context.Context, n db.Node) (port int, serve bool
 	return port, true, nil
 }
 
-// version is what the node last reported of its version; "" until it did.
-func (s *Syncer) version() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.nodeVersion
-}
-
 // publicCert says whether the node's certificate is one clients trust (no pin): its own
 // site then shows what a site of its domain shows, where a self-signed one would stand out.
 // A certificate that cannot be read is none: the state's own read of it, which follows in

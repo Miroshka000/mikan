@@ -167,6 +167,13 @@ func (s *Syncer) Health() HealthView {
 	return h
 }
 
+// version is what the node last reported of its version; "" until it did.
+func (s *Syncer) version() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.nodeVersion
+}
+
 // Online returns the node's live connection view keyed by slot name.
 func (s *Syncer) Online() map[string]nodeapi.Online { return *s.online.Load() }
 
@@ -289,16 +296,17 @@ func (s *Syncer) desiredPin(ctx context.Context) (st nodeapi.DesiredState, pin s
 		// The admin's own page goes whole. A node from before it knows only the built-in
 		// ones and would show nothing: it gets the built-in page of this installation.
 		page := frontpage.Page(frontpage.Custom)
+		version := s.version()
 		switch {
 		case page == nil:
 			st.FrontPage = ""
-		case s.nodeVersion != "" && release.Valid(s.nodeVersion) && !release.AtLeast(s.nodeVersion, customPageSince):
+		case version != "" && release.Valid(version) && !release.AtLeast(version, customPageSince):
 			st.FrontPage = frontpage.Pick(s.m.frontSeed)
 		default:
 			st.FrontHTML = string(page)
 			// The site's files go to a node that answers addresses with them; one from
 			// before them shows the first page alone.
-			if s.nodeVersion == "" || !release.Valid(s.nodeVersion) || release.AtLeast(s.nodeVersion, siteFilesSince) {
+			if version == "" || !release.Valid(version) || release.AtLeast(version, siteFilesSince) {
 				for _, f := range frontpage.Site() {
 					st.FrontFiles = append(st.FrontFiles, nodeapi.FrontFile{Path: f.Path, Type: f.Type, Data: f.Data})
 				}
