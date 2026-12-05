@@ -3,6 +3,7 @@ package node
 import (
 	"bytes"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"io"
 	"log"
@@ -16,11 +17,12 @@ import (
 	"mikan/internal/nodeapi"
 )
 
-// The front page: what a stranger who opens the node's own domain, or its address with no
-// name at all, over https gets: a page of the panel's templates on the node's real
-// certificate, instead of the REALITY target's certificate for a name it was never made
-// for. The SNI router hands such connections over inside the process (frontPage.take):
-// there is no port of its own to find, and the router's address filter applies first.
+// The front page: what a stranger who opens the node's own domain over https gets (or, on a
+// node without a domain, its address with no name at all): a page of the panel's templates
+// on the node's real certificate, instead of the REALITY target's certificate for a name it
+// was never made for. The SNI router hands such connections over inside the process
+// (frontPage.take): there is no port of its own to find, and the router's address filter
+// applies first.
 type frontPage struct {
 	ln   *handover
 	srv  *http.Server
@@ -68,12 +70,13 @@ func (f *frontPage) serve(w http.ResponseWriter, r *http.Request) {
 // set makes kind the page (frontpage.Templates) over tlsState, the node's certificate;
 // either missing, or a certificate that does not load, turns the page off (on says which).
 // The certificate is kept whether there is a page or not: the node's own site on loopback
-// (the REALITY self-steal target) answers with it even when strangers get no page.
+// (the REALITY self-steal target) answers with it even when strangers get no page. Its leaf,
+// which crypto/tls fills in since Go 1.23, gives the names the site answers (certFor).
 func (f *frontPage) set(kind string, tlsState *nodeapi.TLSFiles) {
 	f.site.Store(kind == frontpage.Custom)
 	var cert *tls.Certificate
 	if tlsState != nil && tlsState.CertPEM != "" {
-		if c, err := tls.X509KeyPair([]byte(tlsState.CertPEM), []byte(tlsState.KeyPEM)); err == nil {
+		if c, err := tls.X509KeyPair([]byte(tlsState.CertPEM), []byte(tlsState.KeyPEM)); err == nil && c.Leaf != nil {
 			cert = &c
 		}
 	}
@@ -90,12 +93,36 @@ func (f *frontPage) set(kind string, tlsState *nodeapi.TLSFiles) {
 var errNoFrontCert = errors.New("front page: no certificate")
 
 // certFor is the certificate a TLS client of the node's own site gets: every listener of it
-// asks here, the SNI router's hand-over and the self-steal one on loopback.
-func (f *frontPage) certFor(*tls.ClientHelloInfo) (*tls.Certificate, error) {
-	if c := f.cert.Load(); c != nil {
-		return c, nil
+// asks here, the SNI router's hand-over and the self-steal one on loopback. A client that
+// asks for a name the certificate is not for, or for none, gets none: the certificate names
+// the node's domain to whoever scans its address. nil goes back to crypto/tls with no error:
+// it then answers unrecognized_name, as a web server does for a name it has no site for,
+// where an error would answer internal_error, which ordinary sites do not.
+func (f *frontPage) certFor(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+	c := f.cert.Load()
+	if c == nil {
+		return nil, errNoFrontCert
 	}
-	return nil, errNoFrontCert
+	if !answers(c.Leaf, hello.ServerName) {
+		return nil, nil
+	}
+	return c, nil
+}
+
+// serves says whether the node's site answers a client that asks for name (certFor).
+func (f *frontPage) serves(name string) bool {
+	c := f.cert.Load()
+	return c != nil && answers(c.Leaf, name)
+}
+
+// answers says whether a certificate answers a client that asks for name: one that names
+// domains answers those, wildcards included; one that names none (a node's address alone,
+// the node has no domain) answers any name and none, as before there was a choice.
+func answers(leaf *x509.Certificate, name string) bool {
+	if len(leaf.DNSNames) == 0 {
+		return true
+	}
+	return name != "" && leaf.VerifyHostname(name) == nil
 }
 
 // on says whether the page is on.

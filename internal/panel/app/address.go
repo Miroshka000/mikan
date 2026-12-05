@@ -19,11 +19,12 @@ import (
 // addressFollower keeps what hangs on the panel's address (settings.Address) in step with
 // it, whoever changed it: the settings page, the CLI, the panel's own look at the address
 // its server has. The names left behind keep their certificates (acme.Formers), the
-// panel's own certificate and the subscription domain's follow the new names, the panel's
-// own node shows its self-steal site under the new domain, the bot's Mini App button opens
-// the new address, and the nodes get their states again: the cascades into the panel's own
-// node, the API locks. What was followed last is kept (settings.KeyAddressApplied), so a
-// change made while the panel was down is followed when it starts.
+// panel's own certificate and the subscription domain's follow the new names, and so do the
+// names the panel's TLS answers at (tlscert.BySNI); the panel's own node shows its
+// self-steal site under the new domain, the bot's Mini App button opens the new address,
+// and the nodes get their states again: the cascades into the panel's own node, the API
+// locks. What was followed last is kept (settings.KeyAddressApplied), so a change made while
+// the panel was down is followed when it starts.
 type addressFollower struct {
 	set      *settings.Settings
 	formers  *acme.Formers     // nil in development
@@ -105,18 +106,7 @@ func (a *addressFollower) follow(ctx context.Context, prev, next settings.Addres
 	if !strings.EqualFold(prev.Identifier(), next.Identifier()) && a.certs != nil {
 		a.certs.Renew()
 	}
-	if prev.SubExternal != next.SubExternal || !strings.EqualFold(prev.SubDomain, next.SubDomain) {
-		if a.names != nil {
-			name := next.SubDomain
-			if next.SubExternal {
-				name = ""
-			}
-			a.names.SetName(name)
-		}
-		if a.subCerts != nil {
-			a.subCerts.Renew()
-		}
-	}
+	a.serveNames(prev, next)
 	// A panel left without a domain keeps the old one as a former name, served under it:
 	// the self-steal site still works under that name.
 	if prev.Domain != "" && next.Domain != "" && !strings.EqualFold(prev.Domain, next.Domain) && a.inbounds != nil {
@@ -131,6 +121,28 @@ func (a *addressFollower) follow(ctx context.Context, prev, next settings.Addres
 	a.moveMenuButton(ctx, prev, next)
 	if a.nodes != nil {
 		a.nodes.AddressChanged()
+	}
+}
+
+// serveNames hands the panel's TLS the names of the address now (tlscert.BySNI): the panel's
+// domain, with which strangers get no certificate at all, and the subscription domain, whose
+// certificate follows it.
+func (a *addressFollower) serveNames(prev, next settings.Address) {
+	if a.names != nil {
+		a.names.SetPanelName(next.Domain)
+	}
+	if prev.SubExternal == next.SubExternal && strings.EqualFold(prev.SubDomain, next.SubDomain) {
+		return
+	}
+	if a.names != nil {
+		name := next.SubDomain
+		if next.SubExternal {
+			name = ""
+		}
+		a.names.SetName(name)
+	}
+	if a.subCerts != nil {
+		a.subCerts.Renew()
 	}
 }
 

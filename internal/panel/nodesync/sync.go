@@ -311,7 +311,11 @@ func (s *Syncer) desiredPin(ctx context.Context) (st nodeapi.DesiredState, pin s
 		st.FrontSeed = s.m.frontSeed
 	}
 	if n.SniRouter != 0 {
-		st.Router = sniRouter(st.Inbounds, n.Domain, st.FrontPage != "")
+		own, err := s.ownNames(ctx)
+		if err != nil {
+			return st, "", err
+		}
+		st.Router = sniRouter(st.Inbounds, n.Domain, st.FrontPage != "", own...)
 		if st.Router != nil && n.SniByKey != 0 {
 			st.Router.ByKey = true
 		}
@@ -1259,8 +1263,10 @@ func RoutesByKey(v string) bool {
 // sniRouter is the node's SNI router for the inbounds marked for it: each by the names its
 // clients ask for, the first REALITY one taking any other name (it passes a stranger on to
 // its target, as on a port of its own). With front, the node's front page takes the node's
-// own domain, unless an inbound asks for it, and a ClientHello with no name. nil when no
-// inbound is marked, and with only the page when an inbound of its own holds TCP 443.
+// names, nodeDomain and own (the panel's own node has the panel's), unless an inbound asks
+// for one, and a ClientHello with no name only on a node with no name at all (frontStub).
+// nil when no inbound is marked, and with only the page when an inbound of its own holds
+// TCP 443.
 //
 // An inbound behind a CDN or another server (its clients are given that server's address)
 // takes any other name instead, and a ClientHello with no name too: what connects to the
@@ -1268,7 +1274,7 @@ func RoutesByKey(v string) bool {
 // origin's host, the zone's apex, no name at all when the origin is an address), and that
 // name is nothing the panel knows. A stranger with a name of his own gets what the inbound
 // gives a request that is not its client's: the node's certificate and its front page.
-func sniRouter(inbounds []nodeapi.Inbound, nodeDomain string, front bool) *nodeapi.SNIRouter {
+func sniRouter(inbounds []nodeapi.Inbound, nodeDomain string, front bool, own ...string) *nodeapi.SNIRouter {
 	r := &nodeapi.SNIRouter{}
 	taken := map[string]bool{}
 	busy := false // TCP 443 held by an inbound outside the router
@@ -1298,13 +1304,7 @@ func sniRouter(inbounds []nodeapi.Inbound, nodeDomain string, front bool) *nodea
 		r.Default = origin
 	}
 	if front {
-		if d := strings.ToLower(strings.TrimSuffix(nodeDomain, ".")); d != "" && !taken[d] {
-			r.Stub = append(r.Stub, d)
-		}
-		// With an inbound behind a CDN a ClientHello with no name is the CDN's as well.
-		if origin == "" {
-			r.Stub = append(r.Stub, "")
-		}
+		r.Stub = frontStub(append([]string{nodeDomain}, own...), taken, origin != "")
 	}
 	if len(r.Routes) == 0 && (len(r.Stub) == 0 || busy) {
 		return nil
