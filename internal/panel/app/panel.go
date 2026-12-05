@@ -236,10 +236,6 @@ func NewPanel(st *store.Store, o Options) (*Panel, error) {
 		deps.SubCerts = o.SubCerts
 	}
 	deps.Changes = changes
-	// The panel alone downloads the ingress lists; the nodes get their networks with their
-	// state, so a new download is a change of it.
-	p.lists = filters.NewLists(filters.ListsDeps{Store: st, Changed: changes.SlotsChanged, Log: o.Log, Now: o.Now, Version: o.Version})
-	deps.IngressLists = p.lists
 	deps.Users = domain.NewUsers(st, pool, changes, o.Now)
 	deps.Users.SetEvents(hub)
 	// The nodes try a new listener before it is saved, when the panel runs them.
@@ -259,6 +255,10 @@ func NewPanel(st *store.Store, o Options) (*Panel, error) {
 		deps.Resolve = domain.SystemResolve
 	}
 	deps.Inbounds.SetResolver(deps.Resolve)
+	// The panel alone downloads the ingress lists; the nodes get their networks with their
+	// state, so a new download is a change of it.
+	p.lists = filters.NewLists(filters.ListsDeps{Store: st, Changed: changes.SlotsChanged, Resolve: deps.Resolve, Log: o.Log, Now: o.Now, Version: o.Version})
+	deps.IngressLists = p.lists
 	deps.Devices = domain.NewDevices(st, pool, changes, o.Now)
 	deps.Devices.SetEvents(hub)
 	p.st, p.devices, p.users = st, deps.Devices, deps.Users

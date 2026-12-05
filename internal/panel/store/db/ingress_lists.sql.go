@@ -7,7 +7,45 @@ package db
 
 import (
 	"context"
+
+	"github.com/lib/pq"
 )
+
+const addIngressListNames = `-- name: AddIngressListNames :exec
+INSERT INTO ingress_list_names (name, addr)
+SELECT unnest($1::text[]), unnest($2::text[])
+`
+
+type AddIngressListNamesParams struct {
+	Names []string
+	Addrs []string
+}
+
+// names and addrs pair up: the name of each address.
+func (q *Queries) AddIngressListNames(ctx context.Context, arg AddIngressListNamesParams) error {
+	_, err := q.db.ExecContext(ctx, addIngressListNames, pq.Array(arg.Names), pq.Array(arg.Addrs))
+	return err
+}
+
+const anyIngressListEnabled = `-- name: AnyIngressListEnabled :one
+SELECT EXISTS (SELECT 1 FROM ingress_lists WHERE enabled)
+`
+
+func (q *Queries) AnyIngressListEnabled(ctx context.Context) (bool, error) {
+	row := q.db.QueryRowContext(ctx, anyIngressListEnabled)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const clearIngressListNames = `-- name: ClearIngressListNames :exec
+DELETE FROM ingress_list_names
+`
+
+func (q *Queries) ClearIngressListNames(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, clearIngressListNames)
+	return err
+}
 
 const countIngressListNetworks = `-- name: CountIngressListNetworks :one
 SELECT COALESCE(sum(network_count), 0)::BIGINT FROM ingress_lists WHERE enabled AND id <> $1
@@ -197,6 +235,33 @@ func (q *Queries) ListAppliedIngressLists(ctx context.Context) ([]ListAppliedIng
 	for rows.Next() {
 		var i ListAppliedIngressListsRow
 		if err := rows.Scan(&i.ID, &i.Sha256); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listIngressListNames = `-- name: ListIngressListNames :many
+SELECT name, addr FROM ingress_list_names ORDER BY name, addr
+`
+
+func (q *Queries) ListIngressListNames(ctx context.Context) ([]IngressListName, error) {
+	rows, err := q.db.QueryContext(ctx, listIngressListNames)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []IngressListName{}
+	for rows.Next() {
+		var i IngressListName
+		if err := rows.Scan(&i.Name, &i.Addr); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

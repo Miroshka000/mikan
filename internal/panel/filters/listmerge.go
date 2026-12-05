@@ -6,14 +6,11 @@ import (
 	"database/sql"
 	"errors"
 	"maps"
-	"net"
 	"net/netip"
-	"slices"
 	"strconv"
 	"strings"
 
 	"mikan/internal/nodeapi"
-	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store/db"
 )
 
@@ -136,39 +133,6 @@ func parseStored(text string) []netip.Prefix {
 		}
 	}
 	return out
-}
-
-// ownAddrs are the panel's address and its nodes' as the database has them, as networks of
-// one address: a list must not cut the nodes off from the panel's checks or a cascade's entry
-// from its exit. Names are not looked up: the snapshot reads in one transaction, and the panel
-// keeps its own address (public_host) and its nodes' as IPs, as their hellos give them.
-func ownAddrs(ctx context.Context, q *db.Queries) ([]netip.Prefix, error) {
-	host, err := settings.New(q).String(ctx, settings.KeyPublicHost)
-	if err != nil {
-		return nil, err
-	}
-	nodes, err := q.ListNodes(ctx)
-	if err != nil {
-		return nil, err
-	}
-	hosts := []string{host}
-	for _, n := range nodes {
-		hosts = append(hosts, n.PublicHost)
-		if h, _, err := net.SplitHostPort(n.Address); err == nil {
-			hosts = append(hosts, h)
-		}
-	}
-	var out []netip.Prefix
-	for _, h := range hosts {
-		a, err := netip.ParseAddr(strings.Trim(strings.TrimSpace(h), "[]"))
-		if err != nil || a.Zone() != "" {
-			continue
-		}
-		a = a.Unmap()
-		out = append(out, netip.PrefixFrom(a, a.BitLen()))
-	}
-	slices.SortFunc(out, func(a, b netip.Prefix) int { return a.Addr().Compare(b.Addr()) })
-	return slices.Compact(out), nil
 }
 
 // mergeKey is what a merge is made of: the lists' downloads, the addresses cut out of them and

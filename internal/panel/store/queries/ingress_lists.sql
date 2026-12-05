@@ -55,3 +55,17 @@ SELECT id, sha256 FROM ingress_lists WHERE enabled AND sha256 <> '' ORDER BY id;
 
 -- name: GetIngressListNetworks :one
 SELECT networks FROM ingress_list_networks WHERE list_id = $1;
+
+-- name: AnyIngressListEnabled :one
+SELECT EXISTS (SELECT 1 FROM ingress_lists WHERE enabled);
+
+-- name: ListIngressListNames :many
+SELECT * FROM ingress_list_names ORDER BY name, addr;
+
+-- name: ClearIngressListNames :exec
+DELETE FROM ingress_list_names;
+
+-- name: AddIngressListNames :exec
+-- names and addrs pair up: the name of each address.
+INSERT INTO ingress_list_names (name, addr)
+SELECT unnest(sqlc.arg(names)::text[]), unnest(sqlc.arg(addrs)::text[]);

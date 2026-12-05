@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
+	"net"
+	"net/netip"
 	"net/url"
 	"strings"
 	"sync"
@@ -53,6 +55,9 @@ type ListsDeps struct {
 	// Changed tells the nodes that the networks they refuse may have changed (nodesync's
 	// SlotsChanged); nil tells no one.
 	Changed func()
+	// Resolve looks up the names among the panel's and its nodes' addresses, which the lists
+	// never refuse (listown.go); nil asks the system's resolver.
+	Resolve func(ctx context.Context, host string) ([]netip.Addr, error)
 	Log     *slog.Logger
 	Now     func() time.Time
 	Version string // the panel's, in the User-Agent of a download
@@ -63,6 +68,7 @@ type Lists struct {
 	st      *store.Store
 	fetch   *fetcher
 	changed func()
+	resolve func(ctx context.Context, host string) ([]netip.Addr, error)
 	log     *slog.Logger
 	now     func() time.Time
 	wake    chan struct{}
@@ -80,7 +86,13 @@ func newLists(d ListsDeps, o fetchOptions) *Lists {
 	if changed == nil {
 		changed = func() {}
 	}
-	return &Lists{st: d.Store, fetch: newFetcher(o), changed: changed, log: d.Log, now: d.Now,
+	resolve := d.Resolve
+	if resolve == nil {
+		resolve = func(ctx context.Context, host string) ([]netip.Addr, error) {
+			return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+		}
+	}
+	return &Lists{st: d.Store, fetch: newFetcher(o), changed: changed, resolve: resolve, log: d.Log, now: d.Now,
 		wake: make(chan struct{}, 1), inflight: map[download]chan struct{}{}}
 }
 
@@ -387,13 +399,15 @@ func (l *Lists) wakeUp() {
 	}
 }
 
-// Run downloads the lists that are due at start, then every listsTick and whenever a list was
-// added or turned on, until ctx is done. The downloads of one pass run fetchParallel at a time
-// and end before the next pass.
+// Run looks up the names of the panel and its nodes and downloads the lists that are due at
+// start, then every listsTick and whenever a list was added or turned on, until ctx is done.
+// The names go first, so that the first download of a list already spares them. The downloads
+// of one pass run fetchParallel at a time and end before the next pass.
 func (l *Lists) Run(ctx context.Context) {
 	tick := time.NewTicker(listsTick)
 	defer tick.Stop()
 	for {
+		l.refreshNames(ctx)
 		l.refreshDue(ctx)
 		select {
 		case <-ctx.Done():

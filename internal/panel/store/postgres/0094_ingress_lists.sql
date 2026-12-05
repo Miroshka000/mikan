@@ -26,6 +26,17 @@ CREATE TABLE ingress_list_networks (
   networks TEXT   NOT NULL
 );
 
+-- What the names among the panel's and its nodes' addresses (public_host, a node's address)
+-- led to when the panel's worker last looked them up, an address a row. The lists never refuse
+-- these addresses: the nodes' snapshot takes them as they are here, without a lookup of its
+-- own. A name that stops resolving keeps the addresses it had.
+CREATE TABLE ingress_list_names (
+  name TEXT NOT NULL, -- in lower case
+  addr TEXT NOT NULL,
+  PRIMARY KEY (name, addr)
+);
+
 -- +goose Down
+DROP TABLE ingress_list_names;
 DROP TABLE ingress_list_networks;
 DROP TABLE ingress_lists;

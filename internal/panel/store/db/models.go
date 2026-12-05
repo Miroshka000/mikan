@@ -361,6 +361,11 @@ type IngressList struct {
 	CreatedAt    int64
 }
 
+type IngressListName struct {
+	Name string
+	Addr string
+}
+
 type IngressListNetwork struct {
 	ListID   int64
 	Networks string
