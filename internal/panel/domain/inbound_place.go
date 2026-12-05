@@ -23,6 +23,22 @@ var ErrSNI443Port = errors.New("sni443_port_443")
 // routerPort is the port the SNI router holds on the node's server.
 const routerPort = "443"
 
+// ByKeyLookup says whether a node's router may tell REALITY inbounds that share a name apart by
+// key, by the version the node reported (nodesync.Manager.MayRouteByKey): false for a node
+// known to be older than that, which ignores the setting.
+type ByKeyLookup func(node int64) bool
+
+// of is l's answer for node; a nil l leaves every node to its setting.
+func (l ByKeyLookup) of(node int64) bool {
+	return l == nil || l(node)
+}
+
+// routesByKey says whether node's router tells REALITY inbounds that share a name apart by key:
+// the node's setting, on a node whose version has it (ByKeyLookup).
+func (s *Inbounds) routesByKey(node db.Node) bool {
+	return node.SniRouter != 0 && node.SniByKey != 0 && s.byKey.of(node.ID)
+}
+
 // baseConfig is the template of a new inbound before its place and site: a preset's with
 // fresh keys on the stock site, a schema type's from its fields, or the admin's own.
 func baseConfig(in NewInbound, info presets.Info, fromSchema bool) (string, error) {
@@ -83,7 +99,7 @@ func (s *Inbounds) keepNamesApart(ctx context.Context, node db.Node, in NewInbou
 		others = append(others, db.Inbound{ID: newID - 1 - int64(i), Name: p.base, Enabled: 1, Config: p.config})
 	}
 	others = append(others, db.Inbound{ID: newID, Enabled: 1, Config: config})
-	if _, clash := SNIClashes(others, node.Domain, node.SniByKey != 0)[newID]; !clash {
+	if _, clash := SNIClashes(others, node.Domain, s.routesByKey(node))[newID]; !clash {
 		return config, true, nil
 	}
 	off := false
@@ -209,7 +225,7 @@ func (s *Inbounds) siteFor(ctx context.Context, node db.Node, routed bool) (dest
 	if err != nil {
 		return "", "", false, err
 	}
-	byKey := node.SniRouter != 0 && node.SniByKey != 0
+	byKey := s.routesByKey(node)
 	for _, name := range names {
 		if port > 0 && (byKey || !routed || !routedName(ins, node.Domain, name)) {
 			return SelfStealDest(port), name, true, nil

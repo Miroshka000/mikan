@@ -290,6 +290,51 @@ func TestCreateKeepsRouterNamesApart(t *testing.T) {
 	}
 }
 
+// A new inbound shares a name behind the router (by key) only on a node new enough to tell the
+// inbounds apart (ByKeyLookup): on one known to be older, which ignores the setting, the panel
+// keeps the names apart as without it.
+func TestCreateByKeyAsTheNodeHasIt(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	st, s := inbounds(t, &now, nil)
+	ctx := context.Background()
+	old := routerNode(t, st, now, "old", NodeModeAuto, true)
+	current := routerNode(t, st, now, "current", NodeModeAuto, true)
+	s.SetByKeyLookup(func(id int64) bool { return id != old.ID })
+	for _, c := range []struct {
+		node   db.Node
+		shared bool
+	}{{old, false}, {current, true}} {
+		port, err := ClaimSelfStealPort(ctx, st, c.node.ID, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		create := func(preset string) db.Inbound {
+			t.Helper()
+			in, err := s.Create(ctx, NewInbound{NodeID: c.node.ID, Preset: preset})
+			if err != nil {
+				t.Fatalf("%s on %s: %v", preset, c.node.Name, err)
+			}
+			return in
+		}
+		if xhttp := create("vless_reality_xhttp"); !routed(t, xhttp) {
+			t.Fatalf("%s: the first REALITY inbound off the router", c.node.Name)
+		}
+		// AnyTLS answers the node's domain, which xhttp holds behind the router already.
+		if anytls := create("anytls"); routed(t, anytls) != c.shared {
+			t.Errorf("%s: AnyTLS behind the router %v, want %v", c.node.Name, routed(t, anytls), c.shared)
+		}
+		// By key vision shows the node's own site under its name too, else the stock site.
+		want := presets.DefaultDest
+		if c.shared {
+			want = SelfStealDest(port)
+		}
+		vision := create("vless_reality_vision")
+		if dest, _ := destOf(t, vision.Config); !routed(t, vision) || dest != want {
+			t.Errorf("%s: vision behind the router %v on %s, want %s", c.node.Name, routed(t, vision), dest, want)
+		}
+	}
+}
+
 // The admin's yes on 443 is refused (the router holds it), as on a protocol the router cannot
 // take.
 func TestCreateBehindTheRouterRefused(t *testing.T) {

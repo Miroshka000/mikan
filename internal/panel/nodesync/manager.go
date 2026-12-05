@@ -354,6 +354,14 @@ func (m *Manager) Health(id int64) (HealthView, bool) {
 	return s.Health(), true
 }
 
+// MayRouteByKey says whether node id's router may tell REALITY inbounds apart by key, by the
+// version the node last reported (mayRouteByKey; domain.ByKeyLookup). A node the panel does not
+// run has reported none.
+func (m *Manager) MayRouteByKey(id int64) bool {
+	s, ok := m.Syncer(id)
+	return !ok || mayRouteByKey(s.version())
+}
+
 // HostPorts is what the node last said listens on its server; nil when it has not (domain.HostLookup).
 func (m *Manager) HostPorts(id int64) *nodeapi.HostPorts {
 	hv, ok := m.Health(id)

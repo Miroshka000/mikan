@@ -1271,6 +1271,12 @@ const byKeySince = "0.5.2.1-rc.12"
 // name apart by key (since).
 func RoutesByKey(v string) bool { return since(v, byKeySince) }
 
+// mayRouteByKey says whether the panel may put REALITY inbounds that share a name behind the
+// router of a node that reported version v, as the node's setting asks: not on a node known to
+// be older than byKeySince, which ignores the setting and hands the name to one inbound alone.
+// A node that has not reported yet (right after the panel starts) is left to its setting.
+func mayRouteByKey(v string) bool { return v == "" || RoutesByKey(v) }
+
 // since says whether a node that reported version v has what came with version first: a build
 // with no release number (a developer's) has it all, a node that has not reported yet is not
 // counted on.

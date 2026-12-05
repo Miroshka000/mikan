@@ -247,6 +247,8 @@ func NewPanel(st *store.Store, o Options) (*Panel, error) {
 	if p.Nodes != nil {
 		// A relay made for a new exit keeps off the ports other programs hold on its server.
 		deps.Inbounds.SetHostLookup(p.Nodes.HostPorts)
+		// A new inbound shares a name behind the router only on a node new enough to tell them apart.
+		deps.Inbounds.SetByKeyLookup(p.Nodes.MayRouteByKey)
 	}
 	// A REALITY target given by name is looked up when it is saved: the node dials it past the
 	// rules that fence its users in.

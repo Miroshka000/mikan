@@ -78,6 +78,7 @@ type Inbounds struct {
 	now     func() time.Time
 	resolve func(ctx context.Context, host string) ([]netip.Addr, error) // nil: names are not looked up
 	host    HostLookup                                                   // nil: what listens on the servers is not known
+	byKey   ByKeyLookup                                                  // nil: every node's router has its setting's way
 }
 
 // NewInbounds: dry nil skips the nodes' own check, for callers that do not talk to the
@@ -901,6 +902,12 @@ func (s *Inbounds) SetResolver(resolve func(ctx context.Context, host string) ([
 // knows is free.
 func (s *Inbounds) SetHostLookup(host HostLookup) {
 	s.host = host
+}
+
+// SetByKeyLookup keeps a new inbound from sharing a name behind the router of a node too old to
+// tell REALITY inbounds apart by key; without one (tests, the CLI) the node's setting decides.
+func (s *Inbounds) SetByKeyLookup(byKey ByKeyLookup) {
+	s.byKey = byKey
 }
 
 // checkDestResolves refuses a REALITY target, or ShadowQUIC's site of disguise, whose name
