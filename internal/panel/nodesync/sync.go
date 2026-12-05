@@ -236,6 +236,7 @@ func (s *Syncer) desiredPin(ctx context.Context) (st nodeapi.DesiredState, pin s
 	if st.SelfStealPort, st.SelfStealServe, err = s.selfSteal(ctx, n); err != nil {
 		return st, "", err
 	}
+	st.EgressIPVersion = n.EgressIpVersion
 	var bad []string
 	for _, in := range inbounds {
 		// A disabled node keeps running but serves nothing.
@@ -1076,7 +1077,7 @@ func (s *Syncer) cascade(ctx context.Context, n db.Node, inbounds []db.Inbound, 
 	}
 	var exits []nodeapi.Exit
 	for _, id := range order {
-		e, err := s.exitTo(ctx, n.ID, id)
+		e, err := s.exitTo(ctx, n, id)
 		if err != nil {
 			s.log.Warn("cascade exit", "exit", id, "err", err)
 			// Still name the exit, with no way to reach it: the inbounds fail, not leak.
@@ -1088,8 +1089,10 @@ func (s *Syncer) cascade(ctx context.Context, n db.Node, inbounds []db.Inbound, 
 	return relay, exits, nil
 }
 
-// exitTo is the outbound from node src to node id's relay.
-func (s *Syncer) exitTo(ctx context.Context, src, id int64) (nodeapi.Exit, error) {
+// exitTo is the outbound from node src to node id's relay, over the IP version of their link
+// (domain.ExitTransport): an IPv6 address the exit no longer has is an error, which leaves
+// the exit unreachable until the admin or the exit puts it right.
+func (s *Syncer) exitTo(ctx context.Context, src db.Node, id int64) (nodeapi.Exit, error) {
 	q := s.m.st.Q
 	x, err := q.GetNode(ctx, id)
 	if err != nil {
@@ -1102,7 +1105,7 @@ func (s *Syncer) exitTo(ctx context.Context, src, id int64) (nodeapi.Exit, error
 	if err != nil {
 		return nodeapi.Exit{}, err
 	}
-	key, err := q.GetRelayUser(ctx, db.GetRelayUserParams{ExitNodeID: id, SrcNodeID: src})
+	link, err := q.GetRelayLink(ctx, db.GetRelayLinkParams{ExitNodeID: id, SrcNodeID: src.ID})
 	if err != nil {
 		return nodeapi.Exit{}, err
 	}
@@ -1119,11 +1122,16 @@ func (s *Syncer) exitTo(ctx context.Context, src, id int64) (nodeapi.Exit, error
 	if err != nil || host == "" {
 		return nodeapi.Exit{}, errors.New("exit node has no address")
 	}
+	way, err := domain.ExitTransport(link.IpVersion, host, s.m.nodeIPv6(ctx, src), s.m.nodeIPv6(ctx, x))
+	if err != nil {
+		return nodeapi.Exit{}, err
+	}
 	t, err := proto.Parse(r.Config)
 	if err != nil {
 		return nodeapi.Exit{}, err
 	}
-	p, err := build.Proxy(t, build.Input{Name: nodeapi.ExitName(id), Host: host, Port: port, Keys: proto.Slot{Name: domain.RelayUserName(src), UUID: key}})
+	p, err := build.Proxy(t, build.Input{Name: nodeapi.ExitName(id), Host: way.Host, Port: port, Keys: proto.Slot{Name: domain.RelayUserName(src.ID), UUID: link.Uuid},
+		Options: build.Options{IPVersion: way.IPVersion}})
 	if err != nil {
 		return nodeapi.Exit{}, err
 	}

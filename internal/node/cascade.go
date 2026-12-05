@@ -25,9 +25,9 @@ func listenerNames(st nodeapi.DesiredState) map[string]bool {
 	return present
 }
 
-// relayListener is the hidden VLESS REALITY door other nodes of the panel come in by. On the
-// panel's own node it may show the panel's own HTTPS, as the node's protocols may
-// (selfSteal, the state's SelfStealPort).
+// relayListener is the hidden VLESS REALITY door other nodes of the panel come in by, over
+// IPv4 and IPv6 alike where the server has IPv6 (relayListen). It may show the node's own
+// site, as the node's protocols may (selfSteal, the state's SelfStealPort).
 func relayListener(r *nodeapi.Relay, cert proto.Cert, selfSteal int) (map[string]any, error) {
 	t, err := proto.FromJSON(r.Config)
 	if err != nil {
@@ -36,7 +36,7 @@ func relayListener(r *nodeapi.Relay, cert proto.Cert, selfSteal int) (map[string
 	if t.Type() != "vless" || t["reality-config"] == nil {
 		return nil, fmt.Errorf("the relay is VLESS REALITY")
 	}
-	return proto.Listener(t, nodeapi.RelayListener, "", r.Port, r.Users, cert, proto.Options{SelfStealPort: selfSteal})
+	return proto.Listener(t, nodeapi.RelayListener, relayListen(), r.Port, r.Users, cert, proto.Options{SelfStealPort: selfSteal})
 }
 
 // exitProxyConfig is the outbound to another node's relay. The panel builds it; the node
@@ -86,7 +86,7 @@ func installDestinationChecks(rules []C.Rule, pin *subjects) {
 	// Its sniffer may recover a hostname for domain rules, even on a pinned flow.
 	rules[0] = relayAddressRule{rules[0]}
 	for i, r := range rules {
-		if r.Adapter() == "DIRECT" || r.Adapter() == warpProxy || strings.HasPrefix(r.Adapter(), "NODE-") {
+		if r.Adapter() == "DIRECT" || r.Adapter() == egressProxy || r.Adapter() == warpProxy || strings.HasPrefix(r.Adapter(), "NODE-") {
 			rules[i] = checkedAddressRule{r, pin}
 		}
 	}

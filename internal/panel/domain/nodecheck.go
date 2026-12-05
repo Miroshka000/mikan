@@ -165,15 +165,22 @@ type NodePatch struct {
 	// ones the panel keeps open there (NormalizeOwnPorts).
 	OwnPorts *[]int
 	// Tags are the admin's labels of the node, as a user's (EncodeTags).
-	Tags  *[]string
-	Mode  *string
-	Rules NodeRules
+	Tags *[]string
+	Mode *string
+	// IPv6Host, EgressIPVersion and Country are the node's network (node_network.go): its IPv6
+	// address for the other nodes' cascades, how its traffic leaves for the internet, the
+	// country of its server; "" clears each.
+	IPv6Host        *string
+	EgressIPVersion *string
+	Country         *string
+	Rules           NodeRules
 }
 
 // UpdateNode changes the fields p names and returns the node. Errors: ErrUnknownNode,
 // ErrLocalNode (a host or domain for the panel's own node), ErrLocalLockdown, ErrBadHost,
 // ErrBadDomain, *NameError, *DomainError, ErrChannelRequired, *APIAllowError, ErrManyAPIAllow,
-// *OwnPortError, ErrManyOwnPorts, *FieldError (a front page or a billing out of bounds).
+// *OwnPortError, ErrManyOwnPorts, *FieldError (a front page or a billing out of bounds),
+// ErrIPv6Host, ErrIPVersion, ErrCountry.
 //
 // The checks run first, the domain's one over the network included. Only what p names is
 // written, over the row as it is by then and in one transaction: an edit made meanwhile
@@ -229,6 +236,9 @@ func UpdateNode(ctx context.Context, st *store.Store, id int64, p NodePatch, now
 	}
 	if p.Domain != nil && dom != "" && !hostname.Valid(dom) {
 		return db.Node{}, ErrBadDomain
+	}
+	if err := p.checkNetwork(); err != nil {
+		return db.Node{}, err
 	}
 	// The node's domain must lead to the node: checked when it or the node's address changes.
 	if p.Domain != nil || p.Host != nil {
@@ -337,6 +347,9 @@ func UpdateNode(ctx context.Context, st *store.Store, id int64, p NodePatch, now
 			if err := q.SetNodeMode(ctx, db.SetNodeModeParams{Mode: *p.Mode, UpdatedAt: now.Unix(), ID: cur.ID}); err != nil {
 				return err
 			}
+		}
+		if err := p.writeNetwork(ctx, q, cur, now); err != nil {
+			return err
 		}
 		if p.HTTPRedirect != nil {
 			if err := q.SetNodeHTTPRedirect(ctx, db.SetNodeHTTPRedirectParams{HttpRedirect: Flag(*p.HTTPRedirect), UpdatedAt: now.Unix(), ID: cur.ID}); err != nil {

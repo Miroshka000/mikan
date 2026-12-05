@@ -42,12 +42,40 @@ func routingRules(st nodeapi.DesiredState, allowPrivate bool) ([]string, map[str
 	r = append(r, global...)
 	r = append(r, exitRules(st)...)
 	r = append(r, warpRules(st)...)
-	return append(r, "MATCH,DIRECT"), paymentRules(st, global)
+	return append(r, "MATCH,"+directWay(st)), paymentRules(st, global)
 }
 
-// outbounds are the proxies besides DIRECT: WARP and the other nodes used as exits.
+// egressProxy is the way straight out to the internet when the state names an IP version for
+// it (DesiredState.EgressIPVersion): a direct outbound of the core with that ip-version. The
+// core's own DIRECT keeps its defaults, and its name is the core's: a proxy of the config
+// may not take it.
+const egressProxy = "EGRESS"
+
+// egressVersion is the state's IP version for the way straight out; "" when the state leaves
+// it to the system: none, dual, or a word the node does not know (a newer panel's), which
+// must not take the node's config down.
+func egressVersion(st nodeapi.DesiredState) string {
+	if v := st.EgressIPVersion; v != nodeapi.IPVersionDual && nodeapi.ValidIPVersion(v) {
+		return v
+	}
+	return ""
+}
+
+// directWay names the way straight out in the rules.
+func directWay(st nodeapi.DesiredState) string {
+	if egressVersion(st) != "" {
+		return egressProxy
+	}
+	return "DIRECT"
+}
+
+// outbounds are the proxies besides DIRECT: the way straight out with an IP version of its
+// own, WARP and the other nodes used as exits.
 func outbounds(st nodeapi.DesiredState) ([]any, error) {
 	out := []any{}
+	if v := egressVersion(st); v != "" {
+		out = append(out, map[string]any{"name": egressProxy, "type": "direct", "ip-version": v})
+	}
 	if st.Warp != nil {
 		p, err := warpProxyConfig(st.Warp)
 		if err != nil {

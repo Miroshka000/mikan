@@ -99,6 +99,8 @@ type Engine struct {
 	selfStealMu     sync.Mutex
 	selfSteal       *loopbackSite
 	selfStealStatus atomic.Pointer[nodeapi.PortStatus]
+	// ipv6 is the node's last look at its IPv6, for Health (ipv6.go).
+	ipv6 ipv6Watch
 
 	mu         sync.Mutex // serializes Apply
 	savedShape string     // policyShape of the policies in the state file
@@ -158,9 +160,10 @@ func rulesKey(st nodeapi.DesiredState, allowPrivate bool) string {
 
 func outboundKey(st nodeapi.DesiredState) string {
 	raw, _ := json.Marshal(struct {
-		Warp  *nodeapi.Warp
-		Exits []nodeapi.Exit
-	}{st.Warp, st.Exits})
+		Warp   *nodeapi.Warp
+		Exits  []nodeapi.Exit
+		Egress string
+	}{st.Warp, st.Exits, egressVersion(st)})
 	return string(raw)
 }
 
@@ -652,6 +655,7 @@ func (e *Engine) Health() nodeapi.Health {
 		Version: e.version, Core: coreVersion(), Revision: rev, StartedAt: e.started, PaymentAccess: true,
 		Listeners: ls, Conns: e.Reg.ConnCount(), System: e.sys.last(), Update: e.UpdateStatus(), Host: e.host.get(), Time: time.Now(),
 		Redirect: e.redirect.Load(), Router: e.routerStatus.Load(), APILock: e.apiLock().status(), SelfSteal: e.selfStealStatus.Load(),
+		IPv6: e.ipv6.status(),
 	}
 }
 

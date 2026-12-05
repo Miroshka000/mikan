@@ -24,7 +24,8 @@ const diagFresh = 15 * time.Second
 var diagOptions = func(e *Engine) diag.Options { return diag.Options{DataDir: e.dataDir} }
 
 // Diagnose looks at the node's server: DNS, the internet, GitHub and GHCR, its clock, disk
-// (where its data are) and memory. The targets are diag's fixed ones.
+// (where its data are), memory, and its IPv6, which Health then reports as of this look.
+// The targets are diag's fixed ones and ipv6Probes.
 func (e *Engine) Diagnose(ctx context.Context) nodeapi.Diagnosis {
 	diagnosing.run.Lock()
 	defer diagnosing.run.Unlock()
@@ -35,6 +36,7 @@ func (e *Engine) Diagnose(ctx context.Context) nodeapi.Diagnosis {
 		return last
 	}
 	d := diag.Run(ctx, diagOptions(e))
+	d.Items = append(d.Items, ipv6DiagItem(e.ipv6.lookNow(ctx)))
 	diagnosing.mu.Lock()
 	diagnosing.last = d
 	diagnosing.mu.Unlock()
