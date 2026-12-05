@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 
 	"mikan/internal/panel/billing"
@@ -22,6 +23,7 @@ import (
 // POST from the page itself (sameOrigin) whose body carries Telegram's init_data, the proof
 // of who the Telegram account is; the subscriptions the account may act on are the ones
 // Telegram.MiniAppUser names, and a token in the body is checked against them (ownerOf).
+// Promo codes are taken only where the subscriber's page shows its promo block (promoBlockOn).
 
 // miniApp serves the subscription page inside Telegram and signs its user in.
 func (h *Handler) miniApp(w http.ResponseWriter, r *http.Request, rest string) {
@@ -199,8 +201,12 @@ func (h *Handler) miniAppShop(w http.ResponseWriter, r *http.Request, rest strin
 		h.shopOffers(ctx, w, tgID, userID, nil, fail)
 		return
 	}
-	if strings.TrimSpace(in.PromoCode) != "" && !h.promoLimit.allow(tgID, h.now(), in.PromoCode) {
+	withCode := strings.TrimSpace(in.PromoCode) != ""
+	if withCode && !h.promoLimit.allow(tgID, h.now(), in.PromoCode) {
 		fail(http.StatusTooManyRequests, "promo_try_later")
+		return
+	}
+	if withCode && h.promoClosed(ctx, users, userID, fail) {
 		return
 	}
 	var p db.Payment
@@ -215,7 +221,7 @@ func (h *Handler) miniAppShop(w http.ResponseWriter, r *http.Request, rest strin
 		p, err = h.shop.Invoice(ctx, billing.InvoiceRequest{TgID: tgID, UserID: userID, TariffID: in.TariffID, TermDays: in.TermDays, Provider: billing.AdapterOf(in.Provider), PromoCode: in.PromoCode})
 	}
 	if err != nil {
-		if strings.TrimSpace(in.PromoCode) != "" && promoError(err) {
+		if withCode && promoError(err) {
 			fail(h.promoAttempt(err))
 			return
 		}
@@ -401,6 +407,9 @@ func (h *Handler) miniAppPromo(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusForbidden, billing.ErrNotYours.Error())
 		return
 	}
+	if h.promoClosed(r.Context(), users, userID, fail) {
+		return
+	}
 	if in.ValidateOnly {
 		tariffID, amount, currency, err := h.miniAppPromoOrder(r.Context(), userID, in.TariffID, in.TermDays, in.PackageID, billing.AdapterOf(in.Provider))
 		if err != nil {
@@ -494,17 +503,29 @@ func promoOrderPrice(provider string, stars, rub int64) (int64, string, bool) {
 	}
 }
 
-// historyRequest is the body of "promo-history". Its unreadable body is answered in plain
-// text, as it always was (plainRequest).
-type historyRequest struct{ miniAuth }
+// historyRequest is the body of "promo-history". The history is the account's; Token is the
+// subscription on screen ("" none), whose page says whether promo codes show (promoBlockOn).
+// Its unreadable body is answered in plain text, as it always was (plainRequest).
+type historyRequest struct {
+	miniAuth
+	Token string `json:"token,omitempty"`
+}
 
 func (historyRequest) plainBadRequest() {}
 
 // miniAppPromoHistory lists the promo codes the Telegram account has used, the latest first.
 func (h *Handler) miniAppPromoHistory(w http.ResponseWriter, r *http.Request) {
 	var in historyRequest
-	tgID, _, fail, ok := h.mini(w, r, &in)
+	tgID, users, fail, ok := h.mini(w, r, &in)
 	if !ok {
+		return
+	}
+	userID, ok := ownerOf(users, in.Token)
+	if !ok {
+		fail(http.StatusForbidden, billing.ErrNotYours.Error())
+		return
+	}
+	if h.promoClosed(r.Context(), users, userID, fail) {
 		return
 	}
 	rs, err := h.st.Q.ListPromoRedemptionsByTgWithCode(r.Context(), db.ListPromoRedemptionsByTgWithCodeParams{TgID: tgID, Lim: 100})
@@ -528,6 +549,62 @@ func (h *Handler) miniAppPromoHistory(w http.ResponseWriter, r *http.Request) {
 		out.Items = append(out.Items, item{Code: row.Code, Days: redemption.Days, Bytes: redemption.Bytes, Discount: redemption.DiscountAmount, Currency: redemption.Currency, At: redemption.RedeemedAt})
 	}
 	_ = json.NewEncoder(w).Encode(out)
+}
+
+// promoBlockOn says whether the Mini App takes promo codes in a request of the account that owns
+// users: the page its subscriber sees shows the promo block (pageBlockOn). A request for the
+// subscription userID (ownerOf) follows that subscription's page. One for none (0) follows the
+// panel's page while the account has no subscription, as it sees that page; otherwise the
+// page of one of its subscriptions has to show the block, or leaving the token out would get
+// past every page the account sees.
+func (h *Handler) promoBlockOn(ctx context.Context, users []db.User, userID int64) (bool, error) {
+	if h.pages == nil {
+		return true, nil // the page as built shows it
+	}
+	if userID != 0 {
+		users = slices.DeleteFunc(slices.Clone(users), func(u db.User) bool { return u.ID != userID })
+	}
+	if len(users) == 0 {
+		return h.pageBlockOn(ctx, 0, "promo"), nil
+	}
+	cfg, err := h.cfg(ctx)
+	if err != nil {
+		return false, err
+	}
+	// An account holds a few subscriptions (model.MaxLinks), and they share pages: each page is
+	// read once.
+	read := make(map[int64]bool, len(users))
+	for _, u := range users {
+		sub, err := h.subscriptionOf(ctx, u, cfg)
+		if err != nil {
+			return false, err
+		}
+		page := sub.cfg.Page
+		if read[page] {
+			continue
+		}
+		read[page] = true
+		if h.pageBlockOn(ctx, page, "promo") {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// promoClosed answers a request that takes a promo code when the Mini App takes none in it
+// (promoBlockOn): 409 promo_unavailable, as for a code that cannot be used, or the panel's 500
+// when the pages could not be told. It says whether it answered.
+func (h *Handler) promoClosed(ctx context.Context, users []db.User, userID int64, fail func(int, string)) bool {
+	on, err := h.promoBlockOn(ctx, users, userID)
+	if err != nil {
+		h.log.Warn("mini app: the subscribers' pages were not read for a promo code", "err", err)
+		fail(http.StatusInternalServerError, "internal")
+		return true
+	}
+	if !on {
+		fail(http.StatusConflict, "promo_unavailable")
+	}
+	return !on
 }
 
 // promoAttempt is the answer to a code that could not be used. Why a code does not apply is

@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 
@@ -13,7 +12,6 @@ import (
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
-	"mikan/internal/panel/subpage"
 	"mikan/internal/sub/serve"
 )
 
@@ -314,7 +312,7 @@ func (h *Handler) renewLink(r *http.Request, sub *subscription, sc billing.Confi
 		return renewOf(f), nil
 	}
 	if f.website {
-		f.shopBlock = h.renewShopBlock(ctx, sub.cfg.Page)
+		f.shopBlock = h.pageBlockOn(ctx, sub.cfg.Page, "shop")
 	}
 	if f.website && f.shopBlock {
 		offers, _, err := h.shop.WebOffers(ctx, u)
@@ -333,20 +331,6 @@ func (h *Handler) renewLink(r *http.Request, sub *subscription, sc billing.Confi
 		f.botLink = sub.Bot(ctx)
 	}
 	return renewOf(f), nil
-}
-
-// renewShopBlock: the page the subscriber sees, their group's own or the panel's, shows its shop
-// block, where the web checkout is. A page whose settings do not read shows as the default one,
-// shop and all (publicOf).
-func (h *Handler) renewShopBlock(ctx context.Context, group int64) bool {
-	page := subpage.Default()
-	if h.pages != nil {
-		var err error
-		if page, err = h.pages.PageOf(ctx, group); err != nil {
-			h.warn("renew-page", "subscription page: its settings were not read, the apps renew on the default page", "err", err)
-		}
-	}
-	return slices.ContainsFunc(page.Blocks, func(b subpage.PageBlock) bool { return b.Type == "shop" && b.On })
 }
 
 // renewRoot is the subscriptions' address the renew link is on: the panel's own when it has one,

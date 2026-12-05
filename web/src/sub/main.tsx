@@ -14,6 +14,7 @@ import { applyCSS, applyLook, PLATFORMS, readPage, titleOf, type DocView, type P
 import { FreePlan, loadShop, Shop, type ShopData } from "./shop";
 import { BrowserShop } from "./browser-shop";
 import { PromoSection } from "./promo";
+import { isBlockOn } from "./promo-visibility";
 import { ReissueSection } from "./reissue";
 import type { Info, TgSub } from "./types";
 import { DocScreen, PageBackdrop, PageBlocks, PageShell } from "./view";
@@ -274,6 +275,11 @@ function SubPage({ onPage }: { onPage: (p: PagePublic) => void }) {
     setDocId(id);
   };
 
+  // Promo codes go only where the page on screen shows its promo block, as the panel takes them:
+  // a code chosen on another subscription's page stays for that page, and a payment here goes
+  // without it rather than be refused for it.
+  const promoOn = isBlockOn(config, "promo");
+  const shopPromo = promoOn ? promoCode : "";
   const shopFor = (shopToken: string, title: string) =>
     shop && shop.offers.length > 0 ? (
       <Shop
@@ -286,7 +292,7 @@ function SubPage({ onPage }: { onPage: (p: PagePublic) => void }) {
         openInvoice={(slug) => tgEvent("web_app_open_invoice", { slug })}
         openLink={openOutside}
         onRefresh={refresh}
-        promoCode={promoCode}
+        promoCode={shopPromo}
       />
     ) : null;
   // Traffic packages are for the subscription on screen.
@@ -305,7 +311,7 @@ function SubPage({ onPage }: { onPage: (p: PagePublic) => void }) {
         openInvoice={(slug) => tgEvent("web_app_open_invoice", { slug })}
         openLink={openOutside}
         onRefresh={refresh}
-        promoCode={promoCode}
+        promoCode={shopPromo}
       />
     ) : null;
 
@@ -313,7 +319,7 @@ function SubPage({ onPage }: { onPage: (p: PagePublic) => void }) {
   // traffic's and each group's. It moves to them, so only while the shop block that holds them
   // is on; the keyboard and the screen reader go there too: the section's heading takes the focus.
   const onSale = packages && packages.token === token ? (packages.data.packages ?? []) : [];
-  const shopOn = config.blocks.some((b) => b.type === "shop" && b.on);
+  const shopOn = isBlockOn(config, "shop");
   const buy = tgMode && onSale.length && shopOn
     ? {
         main: onSale.some((o) => !o.pool),
@@ -380,7 +386,7 @@ function SubPage({ onPage }: { onPage: (p: PagePublic) => void }) {
         {freePlan}
         {plansForNew ? (
           <>
-            <PromoSection token="" activeCode={promoCode} onApplied={(c) => setPromoCode(c)} onBonusApplied={refresh} title={titleOf(config, "promo", locale)} />
+            {promoOn ? <PromoSection token="" activeCode={promoCode} onApplied={(c) => setPromoCode(c)} onBonusApplied={refresh} title={titleOf(config, "promo", locale)} /> : null}
             {shopFor("", t("sub.shopNew"))}
           </>
         ) : null}

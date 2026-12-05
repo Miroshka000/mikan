@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -51,6 +52,21 @@ func (h *Handler) publicOf(ctx context.Context, cfg serve.Config) subpage.Public
 		pub = subpage.Fallback(cfg.Brand)
 	}
 	return pub
+}
+
+// pageBlockOn says whether the page the subscriber sees shows its block of type typ: their
+// group's own page or the panel's (page: serve.Config.Page, Config.forGroup). Without the
+// admin's pages, and when the page's settings do not read, the page is the default one (as
+// publicOf shows it), with its blocks.
+func (h *Handler) pageBlockOn(ctx context.Context, page int64, typ string) bool {
+	p := subpage.Default()
+	if h.pages != nil {
+		var err error
+		if p, err = h.pages.PageOf(ctx, page); err != nil {
+			h.warn("page-blocks", "subscription page: its settings were not read, the default page's blocks are taken", "block", typ, "err", err)
+		}
+	}
+	return slices.ContainsFunc(p.Blocks, func(b subpage.PageBlock) bool { return b.Type == typ && b.On })
 }
 
 // pageData answers "/<token>/page": the data of the subscriber's own page, for the Mini App,

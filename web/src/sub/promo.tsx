@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Gift, RefreshCw } from "lucide-react";
 import { Button } from "../components/ui";
 import { bytes, days, GiB, money } from "../lib/format";
@@ -17,12 +17,22 @@ export function PromoSection({ token, activeCode, onApplied, onBonusApplied, tit
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
 
-  const load = () => postJSON<{ items: Item[] }>(`${subRoot}/tg/promo-history`, { init_data: initData })
-    .then((p) => setItems(okData(p).items ?? []))
-    .catch(() => undefined);
+  // The history is the account's, but the panel answers it by the promo block of the page on
+  // screen (the token's): another subscription asks again. One that does not come (the block
+  // off, the network) leaves the list as it was, and an answer counts only while no later one
+  // was asked for.
+  const loads = useRef(0);
+  const load = useCallback(() => {
+    const n = ++loads.current;
+    return postJSON<{ items: Item[] }>(`${subRoot}/tg/promo-history`, { init_data: initData, token: tokenOf(token) })
+      .then((p) => {
+        const list = okData(p).items ?? [];
+        if (n === loads.current) setItems(list);
+      })
+      .catch(() => undefined);
+  }, [token]);
 
-  // The history is the account's, not the subscription's: the token does not change it.
-  useEffect(() => { void load(); }, []);
+  useEffect(() => { void load(); }, [load]);
   useEffect(() => {
     if (scrolled || hashAnchor !== "promocodes") return;
     scrolled = true;
