@@ -28,6 +28,7 @@ import (
 	"mikan/internal/panel/certcheck"
 	"mikan/internal/panel/dnscheck"
 	"mikan/internal/panel/domain"
+	"mikan/internal/panel/filters"
 	"mikan/internal/panel/ipgeo"
 	"mikan/internal/panel/nodesync"
 	"mikan/internal/panel/nodeupdate"
@@ -175,6 +176,9 @@ type Deps struct {
 	// Webhooks sends the events to the addresses the admin names; nil in tests that do not
 	// need it.
 	Webhooks *webhooks.Service
+	// IngressLists keeps the ingress filter's lists of scanners and downloads them; nil in
+	// tests that do not need it.
+	IngressLists *filters.Lists
 	// Resolve looks a name up for what the panel dials on the admin's word (a REALITY
 	// target); nil asks the system's resolver.
 	Resolve func(ctx context.Context, host string) ([]netip.Addr, error)
@@ -207,6 +211,9 @@ type NodeRuntime interface {
 	NodesChanged()
 	// ScanTargets looks for REALITY targets from the node itself (its RTTs, its routes).
 	ScanTargets(ctx context.Context, id int64, req nodeapi.TargetScanRequest) (nodeapi.TargetScan, error)
+	// CheckTarget tests a REALITY target from the node that dials it, its own site on
+	// loopback too, which no one else reaches.
+	CheckTarget(ctx context.Context, id int64, req nodeapi.TargetCheckRequest) (nodeapi.TargetResult, error)
 	// Warp checks the node's way out through WARP; force skips the node's cached answer.
 	Warp(ctx context.Context, id int64, force bool) (nodeapi.WarpStatus, error)
 	// Probe checks the internet through one outbound of a node (NODE-<id> of a cascade).
@@ -395,6 +402,7 @@ func New(d Deps) (http.Handler, huma.API, error) {
 	h.registerGeo()
 	h.registerTorrent()
 	h.registerFilters()
+	h.registerIngressLists()
 	h.registerExitDNS()
 	h.registerSpeedTests()
 	h.registerNodeUpdates()

@@ -26,8 +26,18 @@ type DesiredState struct {
 	PaymentAccess *PaymentAccess `json:"payment_access,omitempty"`
 
 	TLS *TLSFiles `json:"tls,omitempty"`
-	// SelfStealPort allows REALITY dest 127.0.0.1:<port> (the panel's own HTTPS).
+	// SelfStealPort allows REALITY dest 127.0.0.1:<port>: the panel's own HTTPS on the
+	// panel's node, the node's own site (SelfStealServe) on another.
 	SelfStealPort int `json:"self_steal_port,omitempty"`
+	// SelfStealServe: the node serves its own site on 127.0.0.1:SelfStealPort, TLS on its
+	// certificate (TLS) with its front page or a plain 404: the REALITY target of the
+	// inbounds that show the node's own domain. Off on the panel's node, whose port is the
+	// panel's. Nodes older than it ignore it, and are sent no port of their own.
+	SelfStealServe bool `json:"self_steal_serve,omitempty"`
+	// EgressIPVersion is how the users' traffic that leaves the node straight for the
+	// internet goes (an IPVersion*): over IPv4 or IPv6 only, or either one first; "" as the
+	// system's routes and the sites' answers have it. Nodes older than it ignore it.
+	EgressIPVersion string `json:"egress_ip_version,omitempty"`
 	// Warp is Cloudflare WARP as an outbound; nil: everything leaves directly.
 	Warp *Warp `json:"warp,omitempty"`
 	// Relay is the hidden listener other nodes send their chosen traffic out through;
@@ -110,8 +120,10 @@ type SNIRouter struct {
 	Routes  []SNIRoute `json:"routes"`
 	Default string     `json:"default,omitempty"`
 	// Stub: the names that get the node's front page (DesiredState.FrontPage) instead, ""
-	// for a ClientHello with no name; with no Default it takes any other name too. Nodes
-	// older than it ignore it.
+	// for a ClientHello with no name, which a panel sends only for a node without a domain.
+	// A node gives the page those its certificate is for and, with no Default, closes any
+	// other name (nodes before 0.5.2.1-rc.16 gave the page any other name too). Nodes older
+	// than it ignore it.
 	Stub []string `json:"stub,omitempty"`
 	// ByKey: REALITY inbounds may share a name. The router hands a client to the one whose
 	// key made its ClientHello, as that inbound's REALITY checks it, and anyone else to the
@@ -329,6 +341,42 @@ type Health struct {
 	// firewall has no rule (nft missing, an installer too old to know it); the node refuses
 	// strangers in its own listener either way. nil while it is off or the node is older.
 	APILock *PortStatus `json:"api_lock,omitempty"`
+	// SelfSteal is how DesiredState.SelfStealServe went: Error says why the node's own site
+	// does not listen on loopback (another program has the port). nil while it is off or the
+	// node is older.
+	SelfSteal *PortStatus `json:"self_steal,omitempty"`
+	// IPv6 is the node's own IPv6, as it last looked; nil from nodes older than it.
+	IPv6 *IPv6Status `json:"ipv6,omitempty"`
+}
+
+// IPv6Status is a node's IPv6: Addr, the public IPv6 address on its interfaces ("" none:
+// no address, or only loopback, link-local and private ones), and OK, whether a connection
+// to the internet over IPv6 went through when it was last tried, at CheckedAt (never
+// without an address).
+type IPv6Status struct {
+	Addr      string    `json:"addr,omitempty"`
+	OK        bool      `json:"ok"`
+	CheckedAt time.Time `json:"checked_at,omitzero"`
+}
+
+// The ways a node's outbound may reach an address (mihomo's ip-version): over one family
+// alone, or over either with one of them tried first. IPVersionDual is both, as the system
+// has them.
+const (
+	IPVersionDual    = "dual"
+	IPVersion4       = "ipv4"
+	IPVersion6       = "ipv6"
+	IPVersion4Prefer = "ipv4-prefer"
+	IPVersion6Prefer = "ipv6-prefer"
+)
+
+// ValidIPVersion says whether v is one of the IPVersion* ways.
+func ValidIPVersion(v string) bool {
+	switch v {
+	case IPVersionDual, IPVersion4, IPVersion6, IPVersion4Prefer, IPVersion6Prefer:
+		return true
+	}
+	return false
 }
 
 // PortStatus is how a port the node holds for a feature of its own went (the 301 on port
@@ -666,7 +714,7 @@ type Diagnosis struct {
 
 // DiagItem is one check of a Diagnosis.
 type DiagItem struct {
-	ID     string            `json:"id" enum:"dns,internet,github,ghcr,clock,disk,memory"`
+	ID     string            `json:"id" enum:"dns,internet,github,ghcr,clock,disk,memory,ipv6"`
 	Status string            `json:"status" enum:"ok,warn,fail,skip"`
 	Code   string            `json:"code,omitempty" doc:"Почему не ok: timeout, refused, dns, tls, skew, low и другие"`
 	Params map[string]string `json:"params,omitempty"`

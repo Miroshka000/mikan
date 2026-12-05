@@ -27,7 +27,6 @@ import (
 	"mikan/internal/pace"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/model"
-	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/warp"
 	"mikan/internal/proto"
@@ -168,6 +167,13 @@ func (s *Syncer) Health() HealthView {
 	return h
 }
 
+// version is what the node last reported of its version; "" until it did.
+func (s *Syncer) version() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.nodeVersion
+}
+
 // Online returns the node's live connection view keyed by slot name.
 func (s *Syncer) Online() map[string]nodeapi.Online { return *s.online.Load() }
 
@@ -231,12 +237,12 @@ func (s *Syncer) desiredPin(ctx context.Context) (st nodeapi.DesiredState, pin s
 	if st.Warp, err = s.warp(ctx, n, inbounds, st.Relay != nil); err != nil {
 		return st, "", err
 	}
-	if s.local {
-		// The panel runs next to its own node, so its HTTPS port is the self-steal REALITY target.
-		if st.SelfStealPort, _, err = settings.Get[int](ctx, s.m.set, settings.KeyPanelPort); err != nil {
-			return st, "", err
-		}
+	// The REALITY target on the node's own domain: the panel's HTTPS next to its own node, a
+	// remote node's own site on loopback (selfsteal.go).
+	if st.SelfStealPort, st.SelfStealServe, err = s.selfSteal(ctx, n); err != nil {
+		return st, "", err
 	}
+	st.EgressIPVersion = n.EgressIpVersion
 	var bad []string
 	for _, in := range inbounds {
 		// A disabled node keeps running but serves nothing.
@@ -290,16 +296,17 @@ func (s *Syncer) desiredPin(ctx context.Context) (st nodeapi.DesiredState, pin s
 		// The admin's own page goes whole. A node from before it knows only the built-in
 		// ones and would show nothing: it gets the built-in page of this installation.
 		page := frontpage.Page(frontpage.Custom)
+		version := s.version()
 		switch {
 		case page == nil:
 			st.FrontPage = ""
-		case s.nodeVersion != "" && release.Valid(s.nodeVersion) && !release.AtLeast(s.nodeVersion, customPageSince):
+		case version != "" && release.Valid(version) && !release.AtLeast(version, customPageSince):
 			st.FrontPage = frontpage.Pick(s.m.frontSeed)
 		default:
 			st.FrontHTML = string(page)
 			// The site's files go to a node that answers addresses with them; one from
 			// before them shows the first page alone.
-			if s.nodeVersion == "" || !release.Valid(s.nodeVersion) || release.AtLeast(s.nodeVersion, siteFilesSince) {
+			if version == "" || !release.Valid(version) || release.AtLeast(version, siteFilesSince) {
 				for _, f := range frontpage.Site() {
 					st.FrontFiles = append(st.FrontFiles, nodeapi.FrontFile{Path: f.Path, Type: f.Type, Data: f.Data})
 				}
@@ -311,7 +318,11 @@ func (s *Syncer) desiredPin(ctx context.Context) (st nodeapi.DesiredState, pin s
 		st.FrontSeed = s.m.frontSeed
 	}
 	if n.SniRouter != 0 {
-		st.Router = sniRouter(st.Inbounds, n.Domain, st.FrontPage != "")
+		own, err := s.ownNames(ctx)
+		if err != nil {
+			return st, "", err
+		}
+		st.Router = sniRouter(st.Inbounds, n.Domain, st.FrontPage != "", own...)
 		if st.Router != nil && n.SniByKey != 0 {
 			st.Router.ByKey = true
 		}
@@ -1077,7 +1088,7 @@ func (s *Syncer) cascade(ctx context.Context, n db.Node, inbounds []db.Inbound, 
 	}
 	var exits []nodeapi.Exit
 	for _, id := range order {
-		e, err := s.exitTo(ctx, n.ID, id)
+		e, err := s.exitTo(ctx, n, id)
 		if err != nil {
 			s.log.Warn("cascade exit", "exit", id, "err", err)
 			// Still name the exit, with no way to reach it: the inbounds fail, not leak.
@@ -1089,8 +1100,10 @@ func (s *Syncer) cascade(ctx context.Context, n db.Node, inbounds []db.Inbound, 
 	return relay, exits, nil
 }
 
-// exitTo is the outbound from node src to node id's relay.
-func (s *Syncer) exitTo(ctx context.Context, src, id int64) (nodeapi.Exit, error) {
+// exitTo is the outbound from node src to node id's relay, over the IP version of their link
+// (domain.ExitTransport): an IPv6 address the exit no longer has is an error, which leaves
+// the exit unreachable until the admin or the exit puts it right.
+func (s *Syncer) exitTo(ctx context.Context, src db.Node, id int64) (nodeapi.Exit, error) {
 	q := s.m.st.Q
 	x, err := q.GetNode(ctx, id)
 	if err != nil {
@@ -1103,28 +1116,28 @@ func (s *Syncer) exitTo(ctx context.Context, src, id int64) (nodeapi.Exit, error
 	if err != nil {
 		return nodeapi.Exit{}, err
 	}
-	key, err := q.GetRelayUser(ctx, db.GetRelayUserParams{ExitNodeID: id, SrcNodeID: src})
+	link, err := q.GetRelayLink(ctx, db.GetRelayLinkParams{ExitNodeID: id, SrcNodeID: src.ID})
 	if err != nil {
 		return nodeapi.Exit{}, err
 	}
-	host := domain.NodeHost(x)
-	if x.Address == "" {
-		// The panel's own node: clients reach it at the panel's address.
-		ep, err := settings.New(q).Endpoint(ctx)
-		if err != nil {
-			return nodeapi.Exit{}, err
-		}
-		host = ep.Host
+	host, err := domain.RelayHost(ctx, s.m.set, x)
+	if err != nil {
+		return nodeapi.Exit{}, err
 	}
 	port, err := strconv.Atoi(r.Port)
 	if err != nil || host == "" {
 		return nodeapi.Exit{}, errors.New("exit node has no address")
 	}
+	way, err := domain.ExitTransport(link.IpVersion, host, s.m.nodeIPv6(ctx, src), s.m.nodeIPv6(ctx, x))
+	if err != nil {
+		return nodeapi.Exit{}, err
+	}
 	t, err := proto.Parse(r.Config)
 	if err != nil {
 		return nodeapi.Exit{}, err
 	}
-	p, err := build.Proxy(t, build.Input{Name: nodeapi.ExitName(id), Host: host, Port: port, Keys: proto.Slot{Name: domain.RelayUserName(src), UUID: key}})
+	p, err := build.Proxy(t, build.Input{Name: nodeapi.ExitName(id), Host: way.Host, Port: port, Keys: proto.Slot{Name: domain.RelayUserName(src.ID), UUID: link.Uuid},
+		Options: build.Options{IPVersion: way.IPVersion}})
 	if err != nil {
 		return nodeapi.Exit{}, err
 	}
@@ -1250,17 +1263,23 @@ const siteFilesSince = "0.5.2.1-rc.11"
 const byKeySince = "0.5.2.1-rc.12"
 
 // RoutesByKey says whether a node that reported version v tells REALITY inbounds that share a
-// name apart by key: a build with no release number (a developer's) does, a node that has not
-// reported yet is not counted on.
-func RoutesByKey(v string) bool {
-	return v != "" && (!release.Valid(v) || release.AtLeast(v, byKeySince))
+// name apart by key (since).
+func RoutesByKey(v string) bool { return since(v, byKeySince) }
+
+// since says whether a node that reported version v has what came with version first: a build
+// with no release number (a developer's) has it all, a node that has not reported yet is not
+// counted on.
+func since(v, first string) bool {
+	return v != "" && (!release.Valid(v) || release.AtLeast(v, first))
 }
 
 // sniRouter is the node's SNI router for the inbounds marked for it: each by the names its
 // clients ask for, the first REALITY one taking any other name (it passes a stranger on to
 // its target, as on a port of its own). With front, the node's front page takes the node's
-// own domain, unless an inbound asks for it, and a ClientHello with no name. nil when no
-// inbound is marked, and with only the page when an inbound of its own holds TCP 443.
+// names, nodeDomain and own (the panel's own node has the panel's), unless an inbound asks
+// for one, and a ClientHello with no name only on a node with no name at all (frontStub).
+// nil when no inbound is marked, and with only the page when an inbound of its own holds
+// TCP 443.
 //
 // An inbound behind a CDN or another server (its clients are given that server's address)
 // takes any other name instead, and a ClientHello with no name too: what connects to the
@@ -1268,7 +1287,7 @@ func RoutesByKey(v string) bool {
 // origin's host, the zone's apex, no name at all when the origin is an address), and that
 // name is nothing the panel knows. A stranger with a name of his own gets what the inbound
 // gives a request that is not its client's: the node's certificate and its front page.
-func sniRouter(inbounds []nodeapi.Inbound, nodeDomain string, front bool) *nodeapi.SNIRouter {
+func sniRouter(inbounds []nodeapi.Inbound, nodeDomain string, front bool, own ...string) *nodeapi.SNIRouter {
 	r := &nodeapi.SNIRouter{}
 	taken := map[string]bool{}
 	busy := false // TCP 443 held by an inbound outside the router
@@ -1298,13 +1317,7 @@ func sniRouter(inbounds []nodeapi.Inbound, nodeDomain string, front bool) *nodea
 		r.Default = origin
 	}
 	if front {
-		if d := strings.ToLower(strings.TrimSuffix(nodeDomain, ".")); d != "" && !taken[d] {
-			r.Stub = append(r.Stub, d)
-		}
-		// With an inbound behind a CDN a ClientHello with no name is the CDN's as well.
-		if origin == "" {
-			r.Stub = append(r.Stub, "")
-		}
+		r.Stub = frontStub(append([]string{nodeDomain}, own...), taken, origin != "")
 	}
 	if len(r.Routes) == 0 && (len(r.Stub) == 0 || busy) {
 		return nil

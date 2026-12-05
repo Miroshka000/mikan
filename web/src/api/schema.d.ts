@@ -908,6 +908,59 @@ export interface paths {
         patch: operations["update-filters"];
         trace?: never;
     };
+    "/api/v1/filters/lists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Списки сканеров для входящего фильтра */
+        get: operations["list-ingress-lists"];
+        put?: never;
+        /** Добавить список сканеров: включённый панель скачивает сразу */
+        post: operations["create-ingress-list"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/filters/lists/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Удалить список сканеров */
+        delete: operations["delete-ingress-list"];
+        options?: never;
+        head?: never;
+        /** Изменить список сканеров */
+        patch: operations["update-ingress-list"];
+        trace?: never;
+    };
+    "/api/v1/filters/lists/{id}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Скачать список сейчас: ответ после попытки, удачной или нет (error) */
+        post: operations["refresh-ingress-list"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/filters/site": {
         parameters: {
             query?: never;
@@ -5185,8 +5238,12 @@ export interface components {
             node_id: number;
         };
         CascadeExit: {
+            /** @description auto сейчас идёт сначала по IPv6 и откатывается на IPv4: ipv6_ready и ту ноду знают по имени. Ноду по IP-адресу auto оставляет на нём: по IPv6 её включают выбором ipv6 или ipv6-prefer */
+            auto_ipv6: boolean;
             /** @description Подключения этой ноды, которые выходят через ту ноду */
             inbounds: string[];
+            /** @description Обе ноды выходят в интернет по IPv6 и у той есть IPv6-адрес: связь может идти по IPv6 */
+            ipv6_ready: boolean;
             name: string;
             /** Format: int64 */
             node_id: number;
@@ -5194,11 +5251,28 @@ export interface components {
             probe?: components["schemas"]["ProbeView"];
             /** @description Через неё идёт и трафик, который другие ноды передают через эту */
             relay: boolean;
+            /**
+             * @description Как эта нода ходит к служебному входу той: auto — решает панель (сначала по IPv6, если обе ноды выходят в интернет по IPv6 и ту ноду знают по имени, иначе как раньше), ipv4 или ipv6 — только так, ipv4-prefer или ipv6-prefer — сначала так: откат на другой протокол бывает только к ноде, которую знают по имени, а для ipv6-prefer ещё и без заданного ей ipv6_host
+             * @enum {string}
+             */
+            transport_ip_version: "auto" | "ipv4" | "ipv6" | "ipv4-prefer" | "ipv6-prefer";
         };
         CascadeHop: {
             name: string;
             /** Format: int64 */
             node_id: number;
+        };
+        CascadeLinkInput: {
+            /**
+             * Format: int64
+             * @description Нода выхода, одна из exits
+             */
+            node_id: number;
+            /**
+             * @description auto — решает панель, ipv4 или ipv6 — только так, ipv4-prefer или ipv6-prefer — сначала так, с откатом на другой протокол только к ноде, которую знают по имени (для ipv6-prefer ещё и без её ipv6_host). ipv6 нужен IPv6-адрес у ноды выхода
+             * @enum {string}
+             */
+            transport_ip_version: "auto" | "ipv4" | "ipv6" | "ipv4-prefer" | "ipv6-prefer";
         };
         CascadePatchInputBody: {
             /** @description true: порт служебного входа держит панель; false: port задаёт его */
@@ -5209,11 +5283,13 @@ export interface components {
             dest?: string;
             /** Format: int64 */
             exit_node_id?: number;
+            /** @description Как эта нода ходит к служебным входам своих нод выхода: только названные, остальные как были */
+            exits?: components["schemas"]["CascadeLinkInput"][];
             /**
-             * @description Куда выпускать трафик других нод, пришедший через эту
+             * @description Куда выпускать трафик других нод, пришедший через эту; нет — как было
              * @enum {string}
              */
-            outbound: "direct" | "warp" | "node";
+            outbound?: "direct" | "warp" | "node";
             /** @description Порт служебного входа, один TCP-порт; с auto_port: false */
             port?: string;
             /** @description Имя для подключений нод; нужно, когда в dest IP */
@@ -5349,7 +5425,7 @@ export interface components {
              * @enum {string}
              */
             fix?: "rekey" | "update_node" | "old_node" | "open_port" | "start_node" | "check_host" | "check_dns" | "free_port" | "sync_time" | "update_panel" | "free_disk" | "check_outbound" | "restart_panel" | "exit_node";
-            /** @description Что проверено: link, hello, version, update, skew, listeners, listener, port, relay, cascade, node_dns, node_internet, node_github, node_ghcr, node_disk, node_memory, diagnose, local_node, dns, internet, github, ghcr, disk, memory, clock, updates */
+            /** @description Что проверено: link, hello, version, update, skew, listeners, listener, port, relay, relay_ipv6, cascade, node_dns, node_internet, node_github, node_ghcr, node_disk, node_memory, node_ipv6, diagnose, local_node, dns, internet, github, ghcr, disk, memory, clock, updates */
             id: string;
             params?: {
                 [key: string]: string;
@@ -5537,10 +5613,15 @@ export interface components {
             client_formats?: components["schemas"]["ClientFormats"];
             /** @description Шаблон листенера (YAML) для preset=custom */
             config?: string;
-            /** @description host:port для REALITY */
+            /** @description host:port для REALITY; пусто — свой сайт ноды на её домене, иначе при одном имени для REALITY сайт её протоколов, иначе сайт по умолчанию */
             dest?: string;
             /** @description Имя в подписке */
             display_name?: string;
+            /**
+             * Format: int64
+             * @description Для outbound=node: через какую ноду
+             */
+            exit_node_id?: number;
             /** @description Поля протокола по схеме для type */
             fields?: {
                 [key: string]: unknown;
@@ -5552,9 +5633,19 @@ export interface components {
              * @description Нода; по умолчанию — своя нода панели
              */
             node_id?: number;
+            /**
+             * @description Выход в интернет: напрямую, через WARP ноды или через другую ноду; пусто — напрямую
+             * @enum {string}
+             */
+            outbound?: "direct" | "warp" | "node";
+            /** @description Порт; пусто — порт пресета или свободный. За SNI-роутером это внутренний порт на loopback, не 443 */
             port?: string;
             /** @enum {string} */
             preset?: "vless_reality_xhttp" | "hysteria2" | "hysteria2_gecko" | "tuic_v5" | "vless_reality_vision" | "vless_reality_grpc" | "trojan_reality" | "vless_tls_xhttp" | "vless_tls_vision" | "vless_tls_ws" | "vless_cdn_xhttp" | "vless_cdn_xhttp_get" | "anytls" | "vless_reality_xhttp_pq" | "trusttunnel" | "shadowquic" | "mieru" | "shadowsocks_2022" | "sudoku" | "snell" | "custom";
+            /** @description SNI для клиентов, если dest — IP (цель из подбора соседей) */
+            server_name?: string;
+            /** @description За SNI-роутер ноды на 443 (true) или на свой порт (false). Нет — панель решает сама: без port или с портом 443 за роутер, если он включён у ноды и протокол это умеет (443 на ноде в режиме Вручную или Эксперт остаётся своим портом); с другим портом — на этот порт */
+            sni443?: boolean;
             /** @description Метки подключения, как у пользователя */
             tags?: string[];
             /**
@@ -5562,6 +5653,14 @@ export interface components {
              * @enum {string}
              */
             type?: "vless" | "trojan" | "hysteria2" | "tuic" | "anytls" | "trusttunnel" | "shadowquic" | "mieru" | "shadowsocks" | "sudoku" | "snell";
+        };
+        CreateIngressListInputBody: {
+            /** @description Не задано — включён: панель скачает его сразу */
+            enabled?: boolean;
+            /** @description Название для списка */
+            name: string;
+            /** @description https:// и адрес текстового списка: сеть или адрес на строку, комментарии после # или ;. Адреса этого сервера и его сети панель не принимает */
+            url: string;
         };
         CreateNodeInputBody: {
             /**
@@ -6727,6 +6826,8 @@ export interface components {
             nested_tls?: boolean;
             network: string;
             shared?: boolean;
+            /** @description Подключение этого пресета можно поставить за SNI-роутер ноды на общий 443: VLESS, Trojan или AnyTLS по TCP с TLS или REALITY. У своего конфига становится известно после записи шаблона */
+            sni443_possible: boolean;
             sub_name: string;
             summary: string;
             title: string;
@@ -6742,6 +6843,79 @@ export interface components {
             enabled: boolean;
             /** @description Сети и адреса. Другие ноды панели (каскад) проверку не проходят: их пускают всегда */
             networks: string[];
+        };
+        IngressListView: {
+            /**
+             * Format: date-time
+             * @description Последняя попытка, удачная или нет
+             */
+            checked_at?: string;
+            /**
+             * Format: int64
+             * @description Сетей в последней удачной загрузке, объединённых: столько список добавляет в запрет
+             */
+            count: number;
+            /** Format: date-time */
+            created_at: string;
+            /** @description Выключенный список ноды не применяют, панель его не скачивает */
+            enabled: boolean;
+            /**
+             * @description Почему последняя попытка не удалась; сети прошлой удачной загрузки остаются в силе. После удачной пусто
+             * @enum {string}
+             */
+            error?: "address_blocked" | "dns" | "refused" | "timeout" | "tls" | "redirect" | "status" | "too_big" | "format" | "too_many" | "too_wide" | "total" | "network";
+            /**
+             * Format: date-time
+             * @description Последняя удачная загрузка; нет — её ещё не было
+             */
+            fetched_at?: string;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /**
+             * Format: int64
+             * @description HTTP-статус последнего ответа; 0 — ответа не было
+             */
+            response_code: number;
+            /**
+             * Format: int64
+             * @description Строк последней удачной загрузки, которые не взяты: не сеть или сеть шире /8 (у IPv6 шире /16)
+             */
+            skipped: number;
+            url: string;
+        };
+        IngressListsView: {
+            items: components["schemas"]["IngressListView"][];
+            /**
+             * Format: int64
+             * @description Сколько списков можно завести
+             */
+            limit: number;
+            /**
+             * Format: int64
+             * @description Сколько сетей можно взять из одного списка
+             */
+            max_networks: number;
+            /**
+             * Format: int64
+             * @description Сколько сетей можно во включённых списках вместе
+             */
+            max_total: number;
+            /**
+             * Format: int64
+             * @description Как часто панель скачивает списки заново, часов
+             */
+            refresh_hours: number;
+            /**
+             * @description applied — ноды запрещают сети включённых списков; ingress_off — входящий фильтр выключен, списки ждут его включения; allow_list — входящий фильтр разрешает только свои сети, списки не применяются
+             * @enum {string}
+             */
+            state: "applied" | "ingress_off" | "allow_list";
+            /**
+             * Format: int64
+             * @description Сетей во включённых списках вместе
+             */
+            total: number;
         };
         Inner: {
             conds: components["schemas"]["Cond"][];
@@ -7300,6 +7474,8 @@ export interface components {
             clock_skew?: number;
             /** Format: int64 */
             conns: number;
+            /** @description Страна сервера ноды, код ISO из двух букв (NL, DE); пусто — не задана */
+            country: string;
             /**
              * Format: double
              * @description Загрузка процессора всего сервера, не только ноды
@@ -7310,6 +7486,11 @@ export interface components {
                 [key: string]: string;
             };
             domain: string;
+            /**
+             * @description Как трафик клиентов уходит с ноды в интернет: ipv4 или ipv6 — только так, ipv4-prefer и ipv6-prefer — сначала так; пусто — как решит система
+             * @enum {string}
+             */
+            egress_ip_version: "" | "ipv4" | "ipv6" | "ipv4-prefer" | "ipv6-prefer";
             enabled: boolean;
             /** @description Слова ошибки связи как есть, для «подробнее» */
             error?: string;
@@ -7346,6 +7527,12 @@ export interface components {
             in_auto: boolean;
             /** Format: int64 */
             inbounds: number;
+            /** @description Публичный IPv6-адрес, который нода нашла у себя; пусто — нет или нода старше 0.5.2.1-rc.16 */
+            ipv6_detected: string;
+            /** @description IPv6-адрес ноды, заданный админом: на него идут каскады других нод по IPv6; пусто — найденный нодой */
+            ipv6_host: string;
+            /** @description Нода выходит в интернет по IPv6: соединение по IPv6 прошло при последней проверке */
+            ipv6_ok: boolean;
             /**
              * Format: date-time
              * @description Когда нода последний раз отвечала (с запуска панели)
@@ -7385,6 +7572,10 @@ export interface components {
             redirect_error?: string;
             /** @description Почему нода не смогла занять порт 443 */
             router_error?: string;
+            /** @description Протоколы REALITY ноды могут маскироваться под её собственный домен: нода сама отдаёт сайт с сертификатом домена (у ноды панели это панель). У удалённой ноды появляется, когда у неё есть домен с публичным сертификатом и версия 0.5.2.1-rc.16 или новее */
+            self_steal: boolean;
+            /** @description Почему нода не смогла запустить свой сайт на loopback: порт занят другой программой */
+            self_steal_error?: string;
             /** @description IP или имя сервера, как его задали: по нему панель ходит в API ноды; пусто у своей ноды */
             server_host: string;
             /** @description Протоколы REALITY за общим 443 могут маскироваться под одно имя: нода узнаёт клиента каждого по его ключу */
@@ -7994,6 +8185,13 @@ export interface components {
             /** @description Тонкая настройка XHTTP целиком: пустое поле — значение ядра по умолчанию */
             xhttp?: components["schemas"]["XHTTPTuning"];
         };
+        PatchIngressListInputBody: {
+            /** @description Включить можно, пока сетей во включённых списках не больше max_total */
+            enabled?: boolean;
+            name?: string;
+            /** @description Другой адрес — другой список: прошлая загрузка удаляется, новая начинается сразу */
+            url?: string;
+        };
         PatchLegacyInputBody: {
             /** @enum {string} */
             kind?: "marzban" | "pasarguard" | "remnawave" | "3xui" | "";
@@ -8015,6 +8213,8 @@ export interface components {
             channel_mbps?: number;
             /** @description Удалить незанятые тарифными ограничениями подключения по умолчанию */
             clear_defaults?: boolean;
+            /** @description Страна сервера ноды, код ISO из двух букв (NL, DE); пусто — не задана */
+            country?: string;
             /** @description Досоздать недостающие подключения по умолчанию (для режима auto) */
             create_defaults?: boolean;
             /** @description Значения своих полей по ключу, только названные; пустая строка стирает значение */
@@ -8022,6 +8222,11 @@ export interface components {
                 [key: string]: string;
             };
             domain?: string;
+            /**
+             * @description Как трафик клиентов уходит с ноды в интернет; пусто или dual — как решит система
+             * @enum {string}
+             */
+            egress_ip_version?: "" | "dual" | "ipv4" | "ipv6" | "ipv4-prefer" | "ipv6-prefer";
             enabled?: boolean;
             /** @description Делить канал ноды поровну между теми, кто сейчас качает; нужен channel_mbps */
             fair_share?: boolean;
@@ -8035,6 +8240,8 @@ export interface components {
             http_redirect?: boolean;
             /** @description Серверы ноды в «Авто» подписки; false — только в списке и группе страны */
             in_auto?: boolean;
+            /** @description Публичный IPv6-адрес ноды для каскадов других нод, например 2a01:4f8::1; пусто — найденный нодой */
+            ipv6_host?: string;
             /**
              * @description Режим ноды: auto, manual или expert
              * @enum {string}
@@ -9163,7 +9370,7 @@ export interface components {
             results: components["schemas"]["Result"][];
             /** Format: int64 */
             scanned: number;
-            /** @description Свой домен с сертификатом панели */
+            /** @description Свой домен ноды на её сайте: у ноды панели — сама панель, у удалённой — сайт ноды на loopback */
             self_steal?: components["schemas"]["Result"];
         };
         SchemaField: {
@@ -13185,6 +13392,163 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FiltersView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-ingress-lists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngressListsView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-ingress-list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateIngressListInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngressListView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-ingress-list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-ingress-list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchIngressListInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngressListView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "refresh-ingress-list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngressListView"];
                 };
             };
             /** @description Error */

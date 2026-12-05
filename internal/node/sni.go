@@ -112,19 +112,21 @@ func (r *sniRouter) route(name string) nameRoute {
 	return nameRoute{to: r.def}
 }
 
-// stubbed says whether name gets the front page: a name of the stub's, or with no default
-// inbound any name no route has. The page must be on.
+// stubbed says whether name gets the front page: a name of the stub's that no route has and
+// the page's certificate is for (frontPage.serves). Any other name goes where the routes send
+// it: to the default inbound or, with none, nowhere, the connection closed without a word of
+// TLS. So a ClientHello with no name a panel from before still stubs goes on as a stranger's
+// when the certificate names the node's domain. The page must be on.
 func (r *sniRouter) stubbed(name string) bool {
 	if !r.front.on() {
 		return false
 	}
-	r.mu.RLock()
-	defer r.mu.RUnlock()
 	n := sniName(name)
-	if _, ok := r.routes[n]; ok {
-		return false
-	}
-	return r.stub[n] || r.def == "" && len(r.stub) > 0
+	r.mu.RLock()
+	_, routed := r.routes[n]
+	stub := r.stub[n]
+	r.mu.RUnlock()
+	return stub && !routed && r.front.serves(n)
 }
 
 // set replaces the routes: names to inbound ports on loopback, by the ports and configs the

@@ -1,0 +1,122 @@
+use std::sync::mpsc;
+
+use ratatui::Terminal;
+use ratatui::backend::TestBackend;
+
+use super::*;
+
+/// A panel's link with a domain, longer than the content of a 100-column menu.
+const LINK: &str = "https://panel.a-rather-long-company-domain.example.org:21707/Kq7vN2xTg4mRz8pLw3YbC5dE/";
+const _: () = assert!(LINK.len() > 80);
+
+/// The menu of a panel with nothing read, at section.
+fn menu_at(section: Section) -> Menu {
+    let config = Config::from_env_text("/nonexistent", "MIKAN_VERSION=0.5.2.1\n");
+    let mut m = Menu::with(Install { config, node: false });
+    m.at = m.sections.iter().position(|s| *s == section).expect("a section of a panel");
+    m
+}
+
+/// What `mikan admin url` prints: the link, then the login.
+fn read_link(m: &mut Menu) {
+    m.url = Task::Done(Ok(format!("{LINK}\nLogin: admin")));
+}
+
+/// Ends a job of the Backups section with result, as the next tick sees it.
+fn finish(m: &mut Menu, restoring: bool, result: Result<String, String>) {
+    let (tx, rx) = mpsc::channel();
+    tx.send(result).unwrap();
+    m.job = Task::Running(rx);
+    m.job_at = Section::Backups;
+    m.restoring = restoring;
+    m.tick();
+    assert!(m.job.done().is_some());
+}
+
+/// The rows of the screen as text.
+fn rows(t: &Terminal<TestBackend>) -> Vec<String> {
+    let b = t.backend().buffer();
+    b.content.chunks(b.area.width as usize).map(|r| r.iter().map(|c| c.symbol()).collect()).collect()
+}
+
+// A link longer than its column is drawn under its label, from the edge of the content:
+// its pieces start in one column, with no spaces of the label's column between them. In
+// GitHub issue #362 the link was copied from the screen without its last 12 characters.
+#[test]
+fn the_access_link_is_drawn_under_its_label() {
+    let mut m = menu_at(Section::Access);
+    read_link(&mut m);
+    let mut t = Terminal::new(TestBackend::new(100, 30)).unwrap();
+    t.draw(|f| m.draw(f)).unwrap();
+    let rows = rows(&t);
+    let (y, x) = rows
+        .iter()
+        .enumerate()
+        .find_map(|(y, r)| r.find("https://").map(|i| (y, r[..i].chars().count())))
+        .expect("the link is on the screen");
+    let piece = |y: usize| rows[y].chars().skip(x).take_while(|c| !c.is_whitespace() && *c != '│').collect::<String>();
+    assert_eq!(piece(y - 1), "Panel", "the label is alone on the line above");
+    assert_eq!(piece(y) + &piece(y + 1), LINK, "{rows:#?}");
+    assert!(rows.iter().any(|r| r.contains("Copy / print link")), "{rows:#?}");
+}
+
+// The link's own action comes first, under the cursor when Access opens; the three changes
+// after it ask before they run.
+#[test]
+fn access_has_the_link_and_three_changes() {
+    let mut m = menu_at(Section::Access);
+    m.inside = true;
+    for _ in 0..6 {
+        m.key(KeyEvent::from(KeyCode::Down));
+    }
+    assert_eq!(m.pick, 3, "four rows");
+    m.pick = 1;
+    m.enter();
+    assert!(matches!(m.prompt.take(), Some(Prompt::Confirm { then: Act::ResetPassword, .. })));
+    m.pick = 2;
+    m.enter();
+    assert!(matches!(m.prompt.take(), Some(Prompt::Confirm { then: Act::ResetPath, .. })));
+    m.pick = 3;
+    m.enter();
+    assert!(matches!(m.prompt.take(), Some(Prompt::Confirm { then: Act::Disable2fa, .. })));
+}
+
+// Copy / print link sends the link in OSC 52 and, when the menu closes, prints it last and
+// alone on its line, to be copied whole from the terminal.
+#[test]
+fn the_link_is_copied_and_printed_whole() {
+    let mut m = menu_at(Section::Access);
+    let mut out = Vec::new();
+    m.copy_link(&mut out, Mux::Direct);
+    assert!(out.is_empty() && matches!(m.job.done(), Some(Err(_))), "nothing to copy before the link is read");
+    assert!(m.farewell().is_none());
+    read_link(&mut m);
+    m.notes.push("New admin password:\nsecret".into());
+    m.copy_link(&mut out, Mux::Tmux);
+    assert_eq!(out, clipboard::osc52(LINK, Mux::Tmux).as_bytes());
+    assert!(matches!(m.job.done(), Some(Ok(_))) && m.job_at == Section::Access);
+    let text = m.farewell().expect("the notes and the link");
+    assert!(text.starts_with("New admin password:"), "{text}");
+    assert_eq!(text.lines().last(), Some(LINK), "{text}");
+}
+
+// What the menu read from the panel belongs to the data a restore replaces: after a restore
+// that succeeded it is read again, after a backup or a failed restore it stays.
+#[test]
+fn a_restore_forgets_what_was_read_from_the_panel() {
+    let mut m = menu_at(Section::Backups);
+    read_link(&mut m);
+    m.nodes = Task::Done(Ok("1  old  203.0.113.7".into()));
+    m.scan = Task::Done(Ok(sites::Scan::default()));
+    m.rows = vec![Site::default()];
+    m.print_link = true;
+    let read = |m: &Menu| m.url.done().is_some() && m.nodes.done().is_some() && m.scan.done().is_some() && !m.rows.is_empty();
+    finish(&mut m, false, Ok("Saved /opt/mikan/backups/mikan-1.tar.gz".into()));
+    assert!(read(&m), "a backup changes nothing");
+    finish(&mut m, true, Err("the archive is empty".into()));
+    assert!(read(&m), "a failed restore changes nothing");
+    assert!(m.farewell().is_some_and(|t| t.ends_with(LINK)));
+    finish(&mut m, true, Ok("Restored from /opt/mikan/backups/mikan-1.tar.gz".into()));
+    assert!(m.url.idle() && m.nodes.idle() && m.scan.idle() && m.rows.is_empty(), "read again when their sections open");
+    assert!(m.farewell().is_none(), "the link of before the restore is not printed");
+}

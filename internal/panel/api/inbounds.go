@@ -141,8 +141,12 @@ type createInboundInput struct {
 		Fields        map[string]any       `json:"fields,omitempty" doc:"Поля протокола по схеме для type"`
 		DisplayName   string               `json:"display_name,omitempty" maxLength:"200" doc:"Имя в подписке"`
 		NodeID        int64                `json:"node_id,omitempty" minimum:"1" doc:"Нода; по умолчанию — своя нода панели"`
-		Port          string               `json:"port,omitempty" pattern:"^[0-9]{1,5}(-[0-9]{1,5})?$"`
-		Dest          string               `json:"dest,omitempty" maxLength:"255" doc:"host:port для REALITY"`
+		Port          string               `json:"port,omitempty" pattern:"^[0-9]{1,5}(-[0-9]{1,5})?$" doc:"Порт; пусто — порт пресета или свободный. За SNI-роутером это внутренний порт на loopback, не 443"`
+		Dest          string               `json:"dest,omitempty" maxLength:"255" doc:"host:port для REALITY; пусто — свой сайт ноды на её домене, иначе при одном имени для REALITY сайт её протоколов, иначе сайт по умолчанию"`
+		ServerName    string               `json:"server_name,omitempty" maxLength:"253" doc:"SNI для клиентов, если dest — IP (цель из подбора соседей)"`
+		SNI443        *bool                `json:"sni443,omitempty" doc:"За SNI-роутер ноды на 443 (true) или на свой порт (false). Нет — панель решает сама: без port или с портом 443 за роутер, если он включён у ноды и протокол это умеет (443 на ноде в режиме Вручную или Эксперт остаётся своим портом); с другим портом — на этот порт"`
+		Outbound      string               `json:"outbound,omitempty" enum:"direct,warp,node" doc:"Выход в интернет: напрямую, через WARP ноды или через другую ноду; пусто — напрямую"`
+		ExitNodeID    int64                `json:"exit_node_id,omitempty" minimum:"1" doc:"Для outbound=node: через какую ноду"`
 		Config        string               `json:"config,omitempty" maxLength:"65536" doc:"Шаблон листенера (YAML) для preset=custom"`
 		ClientFormats *proto.ClientFormats `json:"client_formats,omitempty" doc:"Экспертные переопределения клиентских конфигов по форматам"`
 		CertPEM       string               `json:"cert_pem,omitempty" maxLength:"65536" doc:"Свой TLS-сертификат подключения (PEM, только в режиме Эксперт)"`
@@ -637,19 +641,20 @@ func (h *handlers) createInbound(ctx context.Context, in *createInboundInput) (*
 	}
 	row, err := h.d.Inbounds.Create(ctx, domain.NewInbound{
 		NodeID: b.NodeID, Preset: b.Preset, Type: b.Type, Fields: b.Fields, DisplayName: b.DisplayName,
-		Port: b.Port, Dest: b.Dest, Config: b.Config, ClientFormats: b.ClientFormats,
-		CertPEM: b.CertPEM, KeyPEM: b.KeyPEM, Tags: b.Tags, KeepClient: keepsClient(ctx),
+		Port: b.Port, Dest: b.Dest, ServerName: b.ServerName, SNI443: b.SNI443, Outbound: b.Outbound, ExitNodeID: b.ExitNodeID,
+		Config: b.Config, ClientFormats: b.ClientFormats, CertPEM: b.CertPEM, KeyPEM: b.KeyPEM, Tags: b.Tags, KeepClient: keepsClient(ctx),
 	})
 	if errors.Is(err, domain.ErrClientEndpoint) {
 		return nil, requireSession(ctx, "config")
 	}
 	if err != nil {
-		return nil, inboundError(err, false)
+		return nil, inboundError(err, b.Dest != "")
 	}
 	v := h.viewInbound(ctx, row, nil)
 	h.withSNIClash(ctx, &v)
 	h.d.Changes.SlotsChanged()
-	h.audit(ctx, sessionOf(ctx).AdminID, "inbound.create", "inbound", row.Name, map[string]any{"preset": row.Preset, "type": v.Type, "port": row.Port})
+	h.audit(ctx, sessionOf(ctx).AdminID, "inbound.create", "inbound", row.Name, map[string]any{"preset": row.Preset, "type": v.Type, "port": row.Port,
+		"sni443": v.SNI443, "outbound": v.Outbound, "exit_node_id": row.ExitNodeID.Int64})
 	return &inboundOutput{Body: v}, nil
 }
 
@@ -839,6 +844,8 @@ func inboundError(err error, dest bool) error {
 		return fieldErr("body.port", "bad_port")
 	case errors.Is(err, domain.ErrPortRangeWide):
 		return fieldErrValue("body.port", "port_range_wide", domain.MaxHopPorts)
+	case errors.Is(err, domain.ErrSNI443Port):
+		return fieldErr("body.port", "sni443_port_443")
 	case errors.Is(err, domain.ErrBadListen):
 		return fieldErr("body.listen", "bad_listen")
 	case errors.Is(err, domain.ErrAutoPortListen):
@@ -923,6 +930,8 @@ func portError(err error) error {
 		return huma.Error409Conflict("port_in_use", &huma.ErrorDetail{Location: "body.port", Message: "port_panel"})
 	case domain.PortNodeAPI:
 		return huma.Error409Conflict("port_in_use", &huma.ErrorDetail{Location: "body.port", Message: "port_node_api"})
+	case domain.PortSelfSteal:
+		return huma.Error409Conflict("port_in_use", &huma.ErrorDetail{Location: "body.port", Message: "port_self_steal"})
 	}
 	return huma.Error409Conflict("port_in_use", &huma.ErrorDetail{Location: "body.port", Message: "port_in_use", Value: busy.Name})
 }

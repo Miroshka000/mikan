@@ -1,0 +1,380 @@
+package domain
+
+import (
+	"context"
+	"errors"
+	"strconv"
+	"testing"
+	"time"
+
+	"mikan/internal/panel/presets"
+	"mikan/internal/panel/store"
+	"mikan/internal/panel/store/db"
+	"mikan/internal/proto"
+)
+
+// routerNode adds a remote node name in mode with the SNI router on (by key with byKey) and a
+// domain, no inbounds.
+func routerNode(t *testing.T, st *store.Store, now time.Time, name, mode string, byKey bool) db.Node {
+	t.Helper()
+	ctx := context.Background()
+	id := remoteWithDomain(t, st, now, name, "198.51.100.30", "r.example.com")
+	if err := st.Q.SetNodeSNIRouter(ctx, db.SetNodeSNIRouterParams{SniRouter: 1, UpdatedAt: now.Unix(), ID: id}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Q.SetNodeSNIByKey(ctx, db.SetNodeSNIByKeyParams{SniByKey: Flag(byKey), UpdatedAt: now.Unix(), ID: id}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Q.SetNodeMode(ctx, db.SetNodeModeParams{Mode: mode, UpdatedAt: now.Unix(), ID: id}); err != nil {
+		t.Fatal(err)
+	}
+	n, err := st.Q.GetNode(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func routed(t *testing.T, in db.Inbound) bool {
+	t.Helper()
+	tpl, err := proto.Parse(in.Config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return proto.SNI443(tpl)
+}
+
+// On a node whose router is on, a new inbound that can go behind it does by itself, on a
+// port of its own that is not 443: the preset's when it is free, else a spare one. An inbound
+// the router cannot take keeps its port; the admin's no keeps it out; a port the admin names
+// other than 443 is where clients reach it, as before the router took inbounds by itself; in
+// manual mode the admin's port 443 is the admin's own setup.
+func TestCreateBehindTheRouter(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	st, s := inbounds(t, &now, nil)
+	ctx := context.Background()
+	auto := routerNode(t, st, now, "auto", NodeModeAuto, false)
+	no, yes := false, true
+	for _, c := range []struct {
+		name   string
+		in     NewInbound
+		routed bool
+		port   string
+	}{
+		{"xhttp on the preset's 443", NewInbound{NodeID: auto.ID, Preset: "vless_reality_xhttp"}, true, strconv.Itoa(SpareLo)},
+		// The stock site's name is xhttp's behind the router, which tells them apart by name
+		// alone: vision stays on a port of its own (TestCreateKeepsRouterNamesApart).
+		{"vision under xhttp's name", NewInbound{NodeID: auto.ID, Preset: "vless_reality_vision"}, false, "8443"},
+		{"the admin's 443 in auto mode", NewInbound{NodeID: auto.ID, Preset: "trojan_reality", Port: "443"}, true, strconv.Itoa(SpareLo + 1)},
+		{"Hysteria2 cannot go behind it", NewInbound{NodeID: auto.ID, Preset: "hysteria2"}, false, "443"},
+		{"the admin's no", NewInbound{NodeID: auto.ID, Preset: "anytls", SNI443: &no}, false, "2083"},
+		{"the admin's own port", NewInbound{NodeID: auto.ID, Preset: "vless_reality_grpc", Port: "8444"}, false, "8444"},
+		{"the admin's own port behind the router on yes", NewInbound{NodeID: auto.ID, Preset: "anytls", Port: "8445", SNI443: &yes}, true, "8445"},
+	} {
+		in, err := s.Create(ctx, c.in)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if routed(t, in) != c.routed || in.Port != c.port {
+			t.Errorf("%s: behind the router %v on %s, want %v on %s", c.name, routed(t, in), in.Port, c.routed, c.port)
+		}
+	}
+	manual := routerNode(t, st, now, "manual", NodeModeManual, false)
+	if in, err := s.Create(ctx, NewInbound{NodeID: manual.ID, Preset: "vless_reality_xhttp", Port: "443"}); err != nil || routed(t, in) || in.Port != "443" {
+		t.Fatalf("manual mode, the admin's 443: %v %s %v", routed(t, in), in.Port, err)
+	}
+	if in, err := s.Create(ctx, NewInbound{NodeID: manual.ID, Preset: "vless_reality_vision"}); err != nil || !routed(t, in) || in.Port == "443" {
+		t.Fatalf("manual mode, no port named: %v %s %v", routed(t, in), in.Port, err)
+	}
+	// A node without the router puts nothing behind it by itself.
+	if in, err := s.Create(ctx, NewInbound{Preset: "vless_reality_grpc"}); err != nil || routed(t, in) {
+		t.Fatalf("no router: %v %v", routed(t, in), err)
+	}
+}
+
+// The panel puts a new inbound behind the router by itself only under names no inbound there
+// asks for already, unless the router tells them apart (by key: any number of REALITY ones and
+// one that is no REALITY one): the router hands a name to one inbound alone, and the others'
+// clients would land on it. Kept off the router, a REALITY inbound may take the node's own site
+// after all. A profile's inbounds count each other before any of them is written.
+func TestCreateKeepsRouterNamesApart(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	st, s := inbounds(t, &now, nil)
+	ctx := context.Background()
+	n := routerNode(t, st, now, "names", NodeModeAuto, false)
+	port, err := ClaimSelfStealPort(ctx, st, n.ID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	site := SelfStealDest(port)
+	create := func(preset string) db.Inbound {
+		t.Helper()
+		in, err := s.Create(ctx, NewInbound{NodeID: n.ID, Preset: preset})
+		if err != nil {
+			t.Fatalf("%s: %v", preset, err)
+		}
+		return in
+	}
+	xhttp := create("vless_reality_xhttp")
+	if dest, names := destOf(t, xhttp.Config); !routed(t, xhttp) || dest != site || names[0] != "r.example.com" {
+		t.Fatalf("the first REALITY inbound: behind the router %v, %s %v", routed(t, xhttp), dest, names)
+	}
+	// AnyTLS answers the node's domain, which xhttp holds there already.
+	if anytls := create("anytls"); routed(t, anytls) || anytls.Port != "2083" {
+		t.Fatalf("AnyTLS under the node's domain: behind the router %v on %s", routed(t, anytls), anytls.Port)
+	}
+	// The own site's name taken, vision gets the stock site's behind the router.
+	vision := create("vless_reality_vision")
+	if dest, _ := destOf(t, vision.Config); !routed(t, vision) || dest != presets.DefaultDest {
+		t.Fatalf("vision: behind the router %v, %s", routed(t, vision), dest)
+	}
+	// That one taken too, trojan stays on its own port, where the own site is in nobody's way.
+	trojan := create("trojan_reality")
+	if dest, names := destOf(t, trojan.Config); routed(t, trojan) || dest != site || names[0] != "r.example.com" {
+		t.Fatalf("trojan: behind the router %v, %s %v", routed(t, trojan), dest, names)
+	}
+
+	// By key REALITY inbounds share a name, and one that is no REALITY one joins them.
+	byKey := routerNode(t, st, now, "names-by-key", NodeModeAuto, true)
+	if _, err := ClaimSelfStealPort(ctx, st, byKey.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, preset := range []string{"vless_reality_xhttp", "anytls", "vless_reality_vision"} {
+		in, err := s.Create(ctx, NewInbound{NodeID: byKey.ID, Preset: preset})
+		if err != nil || !routed(t, in) {
+			t.Fatalf("%s by key: behind the router %v, %v", preset, err == nil && routed(t, in), err)
+		}
+	}
+
+	// A profile's inbounds are prepared before any is written: the second sees the first.
+	batch := routerNode(t, st, now, "batch", NodeModeAuto, false)
+	first, err := s.prepareInbound(ctx, NewInbound{NodeID: batch.ID, Preset: "vless_reality_xhttp"}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := s.prepareInbound(ctx, NewInbound{NodeID: batch.ID, Preset: "vless_reality_vision"}, []preparedInbound{first}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, p := range map[string]preparedInbound{"first": first, "second": second} {
+		tpl, err := proto.Parse(p.config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := name == "first"; proto.SNI443(tpl) != want {
+			t.Fatalf("the profile's %s inbound behind the router: %v", name, !want)
+		}
+	}
+	if second.port == first.port {
+		t.Fatalf("both on port %s", first.port)
+	}
+	// Off the router the batch's ports are taken as well: two of one preset get two ports.
+	one, err := s.prepareInbound(ctx, NewInbound{Preset: "vless_reality_grpc"}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alone, err := s.prepareInbound(ctx, NewInbound{Preset: "vless_reality_grpc"}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	two, err := s.prepareInbound(ctx, NewInbound{Preset: "vless_reality_grpc"}, []preparedInbound{one}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if alone.port != one.port || two.port == one.port {
+		t.Fatalf("the batch's port: alone %s and %s, after it %s", alone.port, one.port, two.port)
+	}
+}
+
+// The admin's yes on 443 is refused (the router holds it), as on a protocol the router cannot
+// take.
+func TestCreateBehindTheRouterRefused(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	st, s := inbounds(t, &now, nil)
+	ctx := context.Background()
+	n := routerNode(t, st, now, "expert", NodeModeExpert, false)
+	yes := true
+	if _, err := s.Create(ctx, NewInbound{NodeID: n.ID, Preset: "vless_reality_xhttp", Port: "443", SNI443: &yes}); !errors.Is(err, ErrSNI443Port) {
+		t.Fatalf("yes on 443: %v", err)
+	}
+	var edit *EditError
+	if _, err := s.Create(ctx, NewInbound{NodeID: n.ID, Preset: "hysteria2", SNI443: &yes}); !errors.As(err, &edit) || edit.Field != "sni443" || edit.Err.Code != "sni443_type" {
+		t.Fatalf("Hysteria2 behind the router: %v", err)
+	}
+}
+
+// An edit that puts an inbound on 443 behind the router moves it to a free internal port by
+// itself; 443 named with it is refused. One that was so before keeps its port through an edit
+// of something else, but is not moved onto 443.
+func TestUpdateBehindTheRouterOn443(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	st, s := inbounds(t, &now, nil)
+	ctx := context.Background()
+	x := find(t, s, 1, "vless-xhttp") // on 443, on its own port
+	yes := true
+	if _, _, err := s.Update(ctx, x.ID, InboundPatch{SNI443: &yes, Port: ptr("443")}); !errors.Is(err, ErrSNI443Port) {
+		t.Fatalf("behind the router with 443 named: %v", err)
+	}
+	_, next, err := s.Update(ctx, x.ID, InboundPatch{SNI443: &yes})
+	if err != nil || !routed(t, next) || next.Port == "443" || next.Port != strconv.Itoa(SpareLo) {
+		t.Fatalf("moved off 443: %s %v", next.Port, err)
+	}
+	if _, _, err := s.Update(ctx, x.ID, InboundPatch{Port: ptr("443")}); !errors.Is(err, ErrSNI443Port) {
+		t.Fatalf("a routed inbound moved onto 443: %v", err)
+	}
+	// One left on 443 from before (an older panel's) keeps it through another edit.
+	if _, err := st.Q.UpdateInbound(ctx, db.UpdateInboundParams{Port: "443", Enabled: next.Enabled, Config: next.Config, DisplayName: next.DisplayName, UpdatedAt: now.Unix(), ID: x.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, after, err := s.Update(ctx, x.ID, InboundPatch{DisplayName: ptr("XHTTP 443")}); err != nil || after.Port != "443" {
+		t.Fatalf("an older routed inbound on 443: %s %v", after.Port, err)
+	}
+}
+
+// With no site named a new REALITY inbound shows the node's own site under its domain; behind
+// the router a name another inbound there holds is not taken again unless the router tells
+// them apart by key. With no site of its own, a node whose router does that gives a new one
+// the site its protocols show, else the stock site stays.
+func TestCreateSiteWithNoneNamed(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	st, s := inbounds(t, &now, nil)
+	ctx := context.Background()
+	n := routerNode(t, st, now, "named", NodeModeAuto, false)
+	port, err := ClaimSelfStealPort(ctx, st, n.ID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	site := SelfStealDest(port)
+	first, err := s.Create(ctx, NewInbound{NodeID: n.ID, Preset: "vless_reality_xhttp"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dest, names := destOf(t, first.Config); dest != site || names[0] != "r.example.com" {
+		t.Fatalf("the node's own site: %s %v", dest, names)
+	}
+	second, err := s.Create(ctx, NewInbound{NodeID: n.ID, Preset: "vless_reality_vision"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dest, _ := destOf(t, second.Config); dest != presets.DefaultDest {
+		t.Fatalf("a name the router cannot share: %s", dest)
+	}
+	// On a port of its own the name is in nobody's way.
+	no := false
+	if own, err := s.Create(ctx, NewInbound{NodeID: n.ID, Preset: "vless_reality_grpc", SNI443: &no}); err != nil {
+		t.Fatal(err)
+	} else if dest, _ := destOf(t, own.Config); dest != site {
+		t.Fatalf("on a port of its own: %s", dest)
+	}
+	byKey := routerNode(t, st, now, "by-key", NodeModeAuto, true)
+	port, err = ClaimSelfStealPort(ctx, st, byKey.ID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, preset := range []string{"vless_reality_xhttp", "vless_reality_vision"} {
+		in, err := s.Create(ctx, NewInbound{NodeID: byKey.ID, Preset: preset})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if dest, _ := destOf(t, in.Config); dest != SelfStealDest(port) {
+			t.Fatalf("%s by key: %s", preset, dest)
+		}
+	}
+
+	// A node with no site of its own: by key it takes the site its protocols show.
+	plain := routerNode(t, st, now, "plain", NodeModeAuto, true)
+	shown, err := s.Create(ctx, NewInbound{NodeID: plain.ID, Preset: "trojan_reality", Dest: "shop.example.net:443"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dest, _ := destOf(t, shown.Config); dest != "shop.example.net:443" {
+		t.Fatalf("the admin's site: %s", dest)
+	}
+	inherits, err := s.Create(ctx, NewInbound{NodeID: plain.ID, Preset: "vless_reality_grpc"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dest, names := destOf(t, inherits.Config); dest != "shop.example.net:443" || names[0] != "shop.example.net" {
+		t.Fatalf("the node's site: %s %v", dest, names)
+	}
+	if err := st.Q.SetNodeSNIByKey(ctx, db.SetNodeSNIByKeyParams{SniByKey: 0, UpdatedAt: now.Unix(), ID: plain.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if stock, err := s.Create(ctx, NewInbound{NodeID: plain.ID, Preset: "vless_reality_vision"}); err != nil {
+		t.Fatal(err)
+	} else if dest, _ := destOf(t, stock.Config); dest != presets.DefaultDest {
+		t.Fatalf("without the key: %s", dest)
+	}
+}
+
+// A site named by address takes the name its clients send; an address with no name is
+// refused, as an edit refuses it.
+func TestCreateSiteByAddress(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	_, s := inbounds(t, &now, nil)
+	ctx := context.Background()
+	in, err := s.Create(ctx, NewInbound{Preset: "trojan_reality", Dest: "198.51.100.7:443", ServerName: "shop.example.net"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dest, names := destOf(t, in.Config); dest != "198.51.100.7:443" || names[0] != "shop.example.net" {
+		t.Fatalf("by address: %s %v", dest, names)
+	}
+	var edit *EditError
+	if _, err := s.Create(ctx, NewInbound{Preset: "trojan_reality", Dest: "198.51.100.7:443"}); !errors.As(err, &edit) || edit.Err.Code != "reality_sni" {
+		t.Fatalf("an address with no name: %v", err)
+	}
+}
+
+// A new inbound may leave through the node's WARP or another node from the start; the exit's
+// chain is checked as for an edit, and the exit gets its relay.
+func TestCreateWithAnExit(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	st, s := inbounds(t, &now, nil)
+	ctx := context.Background()
+	exit := remoteWithDomain(t, st, now, "X", "198.51.100.40", "")
+	in, err := s.Create(ctx, NewInbound{Preset: "trojan_reality", Outbound: "node", ExitNodeID: exit})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !in.ExitNodeID.Valid || in.ExitNodeID.Int64 != exit || in.Outbound != "direct" {
+		t.Fatalf("through node %d: %+v", exit, in)
+	}
+	if _, err := st.Q.GetNodeRelay(ctx, exit); err != nil {
+		t.Fatalf("the exit's relay: %v", err)
+	}
+	if warp, err := s.Create(ctx, NewInbound{Preset: "anytls", Outbound: "warp"}); err != nil || warp.Outbound != "warp" || warp.ExitNodeID.Valid {
+		t.Fatalf("through WARP: %+v %v", warp, err)
+	}
+	if _, err := s.Create(ctx, NewInbound{Preset: "anytls", Outbound: "node"}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("no exit named: %v", err)
+	}
+	if _, err := s.Create(ctx, NewInbound{Preset: "anytls", Outbound: "node", ExitNodeID: 1}); !errors.Is(err, ErrExitSelf) {
+		t.Fatalf("itself as the exit: %v", err)
+	}
+}
+
+// An admin's own template marked for the router keeps the mark, and so leaves 443 to the
+// router; the admin's no takes the mark off.
+func TestCreateOwnTemplateMarkedForTheRouter(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	st, s := inbounds(t, &now, nil)
+	ctx := context.Background()
+	id := remoteWithDomain(t, st, now, "own", "198.51.100.50", "")
+	marked := "type: anytls\nmikan:\n  sni443: true\n"
+	in, err := s.Create(ctx, NewInbound{NodeID: id, Preset: presets.Custom, Config: marked, Port: "443"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !routed(t, in) || in.Port == "443" {
+		t.Fatalf("marked: behind the router %v on %s", routed(t, in), in.Port)
+	}
+	no := false
+	in, err = s.Create(ctx, NewInbound{NodeID: id, Preset: presets.Custom, Config: marked, Port: "443", SNI443: &no})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if routed(t, in) || in.Port != "443" {
+		t.Fatalf("the admin's no: behind the router %v on %s", routed(t, in), in.Port)
+	}
+}

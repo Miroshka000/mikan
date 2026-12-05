@@ -138,6 +138,8 @@ func portHolder(h domain.PortHolder) string {
 		return "the panel itself listens on this port"
 	case domain.PortNodeAPI:
 		return "the node API listens on this port"
+	case domain.PortSelfSteal:
+		return "the node's own site (the REALITY target of its domain) listens on this port on loopback"
 	}
 	return "the port is taken by inbound " + h.Name
 }

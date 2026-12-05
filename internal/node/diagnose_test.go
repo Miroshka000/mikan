@@ -36,7 +36,7 @@ func TestDiagnoseEndpoint(t *testing.T) {
 		return d
 	}
 	first := ask()
-	if len(first.Items) != 7 {
+	if len(first.Items) != 8 { // diag's seven and the node's IPv6
 		t.Fatalf("items: %+v", first.Items)
 	}
 	for _, it := range first.Items {

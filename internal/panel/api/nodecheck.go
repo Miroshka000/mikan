@@ -31,7 +31,7 @@ import (
 // CheckItem is one line of "Check node" or "Check server": what was looked at, how it is,
 // and what fixes it. The page words it by id, status and code; params are the facts.
 type CheckItem struct {
-	ID     string            `json:"id" doc:"Что проверено: link, hello, version, update, skew, listeners, listener, port, relay, cascade, node_dns, node_internet, node_github, node_ghcr, node_disk, node_memory, diagnose, local_node, dns, internet, github, ghcr, disk, memory, clock, updates"`
+	ID     string            `json:"id" doc:"Что проверено: link, hello, version, update, skew, listeners, listener, port, relay, relay_ipv6, cascade, node_dns, node_internet, node_github, node_ghcr, node_disk, node_memory, node_ipv6, diagnose, local_node, dns, internet, github, ghcr, disk, memory, clock, updates"`
 	Status string            `json:"status" enum:"ok,warn,fail,skip"`
 	Code   string            `json:"code,omitempty" doc:"Почему не ok: timeout, refused, pin_mismatch, behind, skew, busy и другие"`
 	Params map[string]string `json:"params,omitempty"`
@@ -171,7 +171,7 @@ func (h *handlers) checkNode(ctx context.Context, in *nodeIDInput) (*checkOutput
 		cascade, relayIt []CheckItem
 	)
 	if !local {
-		wg.Go(func() { ports = h.portItems(ctx, n) })
+		wg.Go(func() { ports = append(h.portItems(ctx, n), h.relayIPv6Items(ctx, n)...) })
 	}
 	wg.Go(func() { nodeDiag = h.nodeDiagItems(ctx, n.ID) })
 	wg.Go(func() { cascade, relayIt = h.cascadeItems(ctx, n, hv) })
@@ -186,7 +186,10 @@ func (h *handlers) checkNode(ctx context.Context, in *nodeIDInput) (*checkOutput
 
 func (h *handlers) checkResult(ctx context.Context, n db.Node, items []CheckItem, hv nodesync.HealthView) (*checkOutput, error) {
 	at := h.d.Now().UTC()
-	secrets := []string{n.PublicHost, n.Domain}
+	secrets := []string{n.PublicHost, n.Domain, n.Ipv6Host, n.Ipv6Detected}
+	if hv.OK && hv.Health.IPv6 != nil {
+		secrets = append(secrets, hv.Health.IPv6.Addr)
+	}
 	if host, port, err := net.SplitHostPort(n.Address); err == nil {
 		secrets = append(secrets, host, port)
 	}

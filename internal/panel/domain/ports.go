@@ -24,6 +24,9 @@ const (
 	PortPanel   = "panel"    // the panel's own HTTPS, on the panel's node
 	PortSub     = "sub"      // the subscription port, on the panel's node
 	PortNodeAPI = "node_api" // the node API the panel connects to, on a remote node
+	// PortSelfSteal is a remote node's own site on loopback (ClaimSelfStealPort): nothing
+	// opens it outside, but no listener of the node may take its port.
+	PortSelfSteal = "self_steal"
 )
 
 // HostLookup says what listens on a node's server now, as the node reported it; nil for a
@@ -80,6 +83,18 @@ func (m PortMap) PickPorts(network string, anyPort bool, skip map[string]bool) [
 	return out
 }
 
+// SparePorts are the first n ports of the spare range free over network (Free): where an
+// inbound behind the SNI router listens on loopback, which the firewall need not open.
+func (m PortMap) SparePorts(network string, n int) []string {
+	var out []string
+	for p := SpareLo; p <= SpareHi && len(out) < n; p++ {
+		if m.Free(p, network) {
+			out = append(out, strconv.Itoa(p))
+		}
+	}
+	return out
+}
+
 // PortHolder is what holds a port. Name and ID are an inbound's; the other kinds are one
 // per node.
 type PortHolder struct {
@@ -118,8 +133,9 @@ type PortMap struct {
 }
 
 // NodePorts maps the ports of node: its inbounds, its cascade relay, and the panel's
-// port and the subscription port on the panel's own node or the node API's port on a
-// remote one. A read error is returned: a port is never free because the map is short.
+// port and the subscription port on the panel's own node or the node API's port and the
+// node's own site on a remote one. A read error is returned: a port is never free because
+// the map is short.
 func NodePorts(ctx context.Context, q *db.Queries, node db.Node) (PortMap, error) {
 	var m PortMap
 	if node.Address == "" {
@@ -135,6 +151,9 @@ func NodePorts(ctx context.Context, q *db.Queries, node db.Node) (PortMap, error
 		}
 	} else if _, p, err := net.SplitHostPort(node.Address); err == nil {
 		m.add(PortHolder{Kind: PortNodeAPI}, p, "tcp", false)
+	}
+	if node.Address != "" && node.SelfStealPort > 0 {
+		m.add(PortHolder{Kind: PortSelfSteal}, strconv.Itoa(int(node.SelfStealPort)), "tcp", false)
 	}
 	r, err := q.GetNodeRelay(ctx, node.ID)
 	switch {

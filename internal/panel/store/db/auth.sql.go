@@ -357,6 +357,17 @@ func (q *Queries) ListAudit(ctx context.Context, arg ListAuditParams) ([]AuditLo
 	return items, nil
 }
 
+const lockSetting = `-- name: LockSetting :one
+SELECT value FROM settings WHERE key = $1 FOR UPDATE
+`
+
+func (q *Queries) LockSetting(ctx context.Context, key string) (string, error) {
+	row := q.db.QueryRowContext(ctx, lockSetting, key)
+	var value string
+	err := row.Scan(&value)
+	return value, err
+}
+
 const pruneAudit = `-- name: PruneAudit :execrows
 DELETE FROM audit_log WHERE ts < $1
 `
@@ -410,17 +421,6 @@ type SetAdminTOTPParams struct {
 func (q *Queries) SetAdminTOTP(ctx context.Context, arg SetAdminTOTPParams) error {
 	_, err := q.db.ExecContext(ctx, setAdminTOTP, arg.TotpSecret, arg.RecoveryCodes, arg.ID)
 	return err
-}
-
-const lockSetting = `-- name: LockSetting :one
-SELECT value FROM settings WHERE key = $1 FOR UPDATE
-`
-
-func (q *Queries) LockSetting(ctx context.Context, key string) (string, error) {
-	row := q.db.QueryRowContext(ctx, lockSetting, key)
-	var value string
-	err := row.Scan(&value)
-	return value, err
 }
 
 const setSetting = `-- name: SetSetting :exec

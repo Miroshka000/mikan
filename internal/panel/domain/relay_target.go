@@ -3,6 +3,7 @@ package domain
 import (
 	"context"
 	"net"
+	"strconv"
 	"strings"
 
 	"mikan/internal/panel/presets"
@@ -61,10 +62,17 @@ func RelayTarget(inbounds []db.Inbound) (dest, sni string, ok bool) {
 	return "", "", false
 }
 
-// onServer: the site is on the server itself (the panel's own HTTPS for its own node).
+// onServer: the site is on the server itself (the panel's own HTTPS for its own node, a
+// remote node's own site on loopback).
 func onServer(dest string) bool {
 	host, _, err := net.SplitHostPort(dest)
 	return err == nil && (host == "127.0.0.1" || host == "localhost" || host == "::1")
+}
+
+// onPort: dest is on port, a port there is (> 0).
+func onPort(dest string, port int) bool {
+	_, p, err := net.SplitHostPort(dest)
+	return err == nil && port > 0 && p == strconv.Itoa(port)
 }
 
 // RelayTargetOf is the site a relay shows now: its dest and the name clients send.
@@ -143,8 +151,8 @@ func SetRelayAuto(ctx context.Context, q *db.Queries, node int64) (bool, error) 
 }
 
 // CheckRelayTarget refuses a site the relay of node may not show, as for an inbound: one that
-// is malformed or private, or a name that leads to a private network. Only the panel's own
-// node may show the panel's own HTTPS (self-steal).
+// is malformed or private, or a name that leads to a private network. Of loopback only the
+// node's own site passes (SelfStealPort): the panel's HTTPS on the panel's node.
 func (s *Inbounds) CheckRelayTarget(ctx context.Context, node db.Node, dest, sni string) error {
 	reality, err := presets.NewReality(presets.DefaultDest)
 	if err != nil {
@@ -154,7 +162,7 @@ func (s *Inbounds) CheckRelayTarget(ctx context.Context, node db.Node, dest, sni
 	if err := presets.SetDest(t, strings.TrimSpace(dest), strings.TrimSpace(sni)); err != nil {
 		return err
 	}
-	selfSteal, err := s.selfStealPort(ctx, node)
+	selfSteal, err := SelfStealPort(ctx, s.st.Q, node)
 	if err != nil {
 		return err
 	}

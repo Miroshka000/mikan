@@ -153,6 +153,7 @@ func nodeCmd(ctx context.Context, st *store.Store, dataDir string, args []string
 		if patch.Rules, err = nodeRules(ctx, st); err != nil {
 			return err
 		}
+		formerDomain := n.Domain
 		n, err = domain.UpdateNode(ctx, st, n.ID, patch, time.Now())
 		if err != nil {
 			return nodeError(err)
@@ -160,6 +161,15 @@ func nodeCmd(ctx context.Context, st *store.Store, dataDir string, args []string
 		_ = audit.Write(ctx, st.Q, time.Now(), audit.Entry{Action: "cli.node_update", TargetType: "node", TargetID: strconv.FormatInt(id, 10),
 			Details: map[string]any{"name": n.Name, "enabled": n.Enabled != 0}})
 		fmt.Fprintf(stderr, "Node %d %q saved. The panel applies the changes within 30 seconds.\n", n.ID, n.Name)
+		// The inbounds that show the node's own site follow its domain, or leave the site when
+		// the domain is gone (domain.FollowNodeDomain), as from the admin panel.
+		changed, err := domain.NewInbounds(st, nil, time.Now).FollowNodeDomain(ctx, n, formerDomain)
+		for _, in := range changed {
+			fmt.Fprintf(stderr, "Inbound %q follows the node's own site.\n", in.Name)
+		}
+		if err != nil {
+			return fmt.Errorf("the node's own site did not follow its domain: %w", err)
+		}
 		return nil
 	default:
 		return fmt.Errorf("unknown node subcommand %q\n\n%s", args[0], usage)

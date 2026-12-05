@@ -55,3 +55,15 @@ UPDATE nodes SET mode = $1, updated_at = $2 WHERE id = $3;
 
 -- name: DeleteNode :exec
 DELETE FROM nodes WHERE id = $1 AND id != 1;
+
+-- name: SetNodeNetwork :exec
+UPDATE nodes SET ipv6_host = $1, egress_ip_version = $2, country = $3, updated_at = $4 WHERE id = $5;
+
+-- The node's own site on loopback gets its port once: a second panel that picked another
+-- one at the same moment gets no row back and reads the one that won.
+-- name: ClaimSelfStealPort :one
+UPDATE nodes SET self_steal_port = $1 WHERE id = $2 AND self_steal_port = 0 RETURNING self_steal_port;
+
+-- What the node said of its IPv6 last, written only when it changed.
+-- name: SetNodeIPv6Seen :exec
+UPDATE nodes SET ipv6_detected = $1, ipv6_ok = $2 WHERE id = $3 AND (ipv6_detected <> $1 OR ipv6_ok <> $2);

@@ -47,6 +47,10 @@ type Ingress struct {
 	// Allow: only Networks may connect; otherwise Networks may not.
 	Allow    bool     `json:"allow"`
 	Networks []string `json:"networks"`
+	// Merged is the deny list with the ingress lists' networks in it, as the nodes get it in
+	// place of Networks (ListsCache.Merge); nil while no list is in force. The nodes' snapshot
+	// sets it, nothing saves it.
+	Merged []string `json:"-"`
 }
 
 func Default() Config {
@@ -128,13 +132,30 @@ func (c Config) State() *nodeapi.Filters {
 		slices.Sort(ports)
 		f.Egress = nodeapi.Egress{Ports: slices.Compact(ports), Networks: c.Egress.Networks, Domains: c.Egress.Domains}
 	}
-	if c.Ingress.Enabled && len(c.Ingress.Networks) > 0 {
-		f.Ingress = nodeapi.Ingress{Allow: c.Ingress.Allow, Networks: c.Ingress.Networks}
+	if in := c.Ingress.state(); len(in.Networks) > 0 {
+		f.Ingress = in
 	}
 	if len(f.Egress.Ports)+len(f.Egress.Networks)+len(f.Egress.Domains)+len(f.Ingress.Networks) == 0 && !c.Egress.HasScoped() {
 		return nil
 	}
 	return f
+}
+
+// state is the ingress filter as the nodes check it: none while it is off, an allow list
+// with the admin's networks alone, a deny list with the ingress lists' networks too.
+func (in Ingress) state() nodeapi.Ingress {
+	switch in.ListsState() {
+	case ListsIngressOff:
+		return nodeapi.Ingress{}
+	case ListsAllowList:
+		// The lists name networks to refuse: in a list of the networks that are let in, their
+		// scanners would be let in.
+		return nodeapi.Ingress{Allow: true, Networks: in.Networks}
+	}
+	if in.Merged != nil {
+		return nodeapi.Ingress{Networks: in.Merged}
+	}
+	return nodeapi.Ingress{Networks: in.Networks}
 }
 
 // The answer names the entry without sending a whole pasted page back.
