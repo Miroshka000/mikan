@@ -5,14 +5,12 @@
 // A bulk endpoint of every node's cascade would replace the query per node here.
 import { useQueries, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { api, unwrap, type Schemas } from "../../../api/client";
+import type { Schemas } from "../../../api/client";
 import { qk } from "../../../api/hooks";
+import { cascadeQuery, warpQuery } from "../node-queries";
 
 type Cascade = Schemas["CascadeView"];
 type Warp = Schemas["WarpView"];
-
-/** A node keeps a probe's answer for a minute: reading it again sooner asks for nothing new. */
-const PROBE_FRESH_MS = 60_000;
 
 type Parts<T> = { data: (T | undefined)[]; failed: boolean[]; fetching: boolean };
 
@@ -40,12 +38,7 @@ export type Cascades = {
 export function useCascades(ids: readonly number[]): Cascades {
   const qc = useQueryClient();
   const parts = useQueries({
-    queries: ids.map((id) => ({
-      queryKey: qk.cascade(id),
-      queryFn: ({ signal }: { signal: AbortSignal }) => unwrap(api.GET("/api/v1/nodes/{id}/cascade", { params: { path: { id } }, signal })),
-      staleTime: PROBE_FRESH_MS,
-      refetchOnWindowFocus: false,
-    })),
+    queries: ids.map(cascadeQuery),
     combine: combineParts<Cascade>,
   });
   const byNode = useMemo(() => byId(ids, parts.data), [ids, parts.data]);
@@ -57,10 +50,7 @@ export function useCascades(ids: readonly number[]): Cascades {
 /** The WARP of `ids`, the query node-warp.tsx reads; keep `ids` the same array while they are the same. */
 export function useWarps(ids: readonly number[]): ReadonlyMap<number, Warp> {
   const parts = useQueries({
-    queries: ids.map((id) => ({
-      queryKey: qk.warp(id),
-      queryFn: ({ signal }: { signal: AbortSignal }) => unwrap(api.GET("/api/v1/nodes/{id}/warp", { params: { path: { id } }, signal })),
-    })),
+    queries: ids.map(warpQuery),
     combine: combineParts<Warp>,
   });
   return useMemo(() => byId(ids, parts.data), [ids, parts.data]);
