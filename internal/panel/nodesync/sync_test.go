@@ -574,23 +574,24 @@ func TestSNIRouterRoutes(t *testing.T) {
 	}
 }
 
-// The front page takes the node's own domain and a ClientHello with no name; a domain an
-// inbound asks for stays the inbound's. With nothing marked the page alone keeps the
-// router, unless an inbound of the node's own holds TCP 443.
+// The front page takes the node's own domain, a ClientHello with no name only on a node
+// without one (TestSNIRouterNamelessHello); a domain an inbound asks for stays the inbound's.
+// With nothing marked the page alone keeps the router, unless an inbound of the node's own
+// holds TCP 443.
 func TestSNIRouterFrontPage(t *testing.T) {
 	in := func(name, port, cfg string) nodeapi.Inbound {
 		return nodeapi.Inbound{Name: name, Port: port, Config: []byte(cfg)}
 	}
 	reality := in("reality", "8443", `{"type":"vless","reality-config":{"server-names":["www.microsoft.com"]},"mikan":{"sni443":true}}`)
 	r := sniRouter([]nodeapi.Inbound{reality}, "Node.Example.net.", true)
-	if r == nil || !slices.Equal(r.Stub, []string{"node.example.net", ""}) || r.Default != "reality" {
-		t.Fatalf("page on the domain and with no name: %+v", r)
+	if r == nil || !slices.Equal(r.Stub, []string{"node.example.net"}) || r.Default != "reality" {
+		t.Fatalf("page on the domain: %+v", r)
 	}
 	tls := in("tls", "8443", `{"type":"trojan","mikan":{"tls":"node","sni443":true}}`)
-	if r := sniRouter([]nodeapi.Inbound{reality, tls}, "node.example.net", true); r == nil || !slices.Equal(r.Stub, []string{""}) {
+	if r := sniRouter([]nodeapi.Inbound{reality, tls}, "node.example.net", true); r == nil || len(r.Stub) != 0 {
 		t.Fatalf("a domain an inbound asks for stays the inbound's: %+v", r)
 	}
-	if r := sniRouter(nil, "node.example.net", true); r == nil || len(r.Routes) != 0 || len(r.Stub) != 2 {
+	if r := sniRouter(nil, "node.example.net", true); r == nil || len(r.Routes) != 0 || len(r.Stub) != 1 {
 		t.Fatalf("the page alone: %+v", r)
 	}
 	if r := sniRouter([]nodeapi.Inbound{in("own", "443", `{"type":"vless","reality-config":{}}`)}, "node.example.net", true); r != nil {
@@ -630,8 +631,9 @@ func TestSNIRouterBehindACDN(t *testing.T) {
 		t.Fatalf("with a domain of the node's own: default %q, stub %v", r.Default, r.Stub)
 	}
 	// An inbound on the node's certificate that clients reach straight is no origin of a CDN:
-	// any other name goes to REALITY as before, and the page takes the nameless hello.
-	if r := sniRouter([]nodeapi.Inbound{reality, plain}, "node.example.net", true); r.Default != "reality" || !slices.Equal(r.Stub, []string{""}) {
+	// any other name goes to REALITY as before, and so does the nameless hello of a node with
+	// a domain.
+	if r := sniRouter([]nodeapi.Inbound{reality, plain}, "node.example.net", true); r.Default != "reality" || len(r.Stub) != 0 {
 		t.Fatalf("no CDN: default %q, stub %v", r.Default, r.Stub)
 	}
 	// A REALITY inbound whose clients are given another address does not count either:
