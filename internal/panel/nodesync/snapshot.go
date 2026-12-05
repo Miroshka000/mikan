@@ -33,12 +33,16 @@ type snapshot struct {
 	counters    map[int64]counterPos
 	torrent     torrent.Config
 	bans        map[int64]int64 // user → when the torrent blocker's ban ends (unix)
-	filters     filters.Config
+	filters     filters.Config  // with the ingress lists in the deny list (Ingress.Merged)
 	exitDNS     exitdns.Config
 	detail      bool // the nodes sum the bytes by site
 	payment     domain.PaymentAccess
 	paymentPage string
 	paymentUsed map[[2]int64]int64
+
+	// lists keeps the ingress lists' networks from one snapshot to the next: each snapshot
+	// hands it on, so a list is read again only when its download changed.
+	lists *filters.ListsCache
 }
 
 type counterPos struct {
@@ -58,7 +62,11 @@ func (m *Manager) snapshot(ctx context.Context, node int64) (*snapshot, error) {
 	}
 	// Taken before the read: what moves during it makes the next caller read again.
 	changes, batches := m.changes.Load(), m.batchesCopy()
-	s, err := m.readSnapshot(ctx)
+	lists := filters.NewListsCache()
+	if m.snap != nil {
+		lists = m.snap.lists
+	}
+	s, err := m.readSnapshot(ctx, lists)
 	if err != nil {
 		return nil, err
 	}
@@ -67,14 +75,14 @@ func (m *Manager) snapshot(ctx context.Context, node int64) (*snapshot, error) {
 	return s, nil
 }
 
-func (m *Manager) readSnapshot(ctx context.Context) (s *snapshot, err error) {
+func (m *Manager) readSnapshot(ctx context.Context, lists *filters.ListsCache) (s *snapshot, err error) {
 	tx, err := m.st.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
 	q := m.st.Q.WithTx(tx)
-	s = &snapshot{counters: map[int64]counterPos{}, bans: map[int64]int64{}}
+	s = &snapshot{counters: map[int64]counterPos{}, bans: map[int64]int64{}, lists: lists}
 	if s.users, err = q.ListUsers(ctx); err != nil {
 		return nil, err
 	}
@@ -100,6 +108,9 @@ func (m *Manager) readSnapshot(ctx context.Context) (s *snapshot, err error) {
 		return nil, err
 	}
 	if s.filters, err = filters.Load(ctx, settings.New(q)); err != nil {
+		return nil, err
+	}
+	if err := s.lists.Merge(ctx, q, &s.filters); err != nil {
 		return nil, err
 	}
 	if s.exitDNS, err = exitdns.Load(ctx, settings.New(q)); err != nil {
