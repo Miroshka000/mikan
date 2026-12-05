@@ -39,6 +39,10 @@ type listsKit struct {
 	mu    sync.Mutex
 	pages map[string]listPage
 	hits  map[string]int
+	// gate, when set, holds every request until it closes; active and most count the
+	// requests held at once.
+	gate         chan struct{}
+	active, most atomic.Int32
 }
 
 func newListsKit(t *testing.T) *listsKit {
@@ -50,6 +54,13 @@ func newListsKit(t *testing.T) *listsKit {
 	t.Cleanup(func() { st.Close() })
 	k := &listsKit{t: t, st: st, now: time.Unix(1_800_000_000, 0), pages: map[string]listPage{}, hits: map[string]int{}}
 	k.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if k.gate != nil {
+			n := k.active.Add(1)
+			for most := k.most.Load(); n > most && !k.most.CompareAndSwap(most, n); most = k.most.Load() {
+			}
+			<-k.gate
+			k.active.Add(-1)
+		}
 		k.mu.Lock()
 		p, ok := k.pages[r.URL.Path]
 		k.hits[r.URL.Path]++
@@ -333,6 +344,64 @@ func TestIngressListsWorker(t *testing.T) {
 	}
 	stop()
 	<-done
+}
+
+// The admin's "Refresh now" and the worker download fetchParallel lists at once, together: each
+// download may hold some twenty megabytes while it is read.
+func TestIngressListsDownloadFewAtOnce(t *testing.T) {
+	k := newListsKit(t)
+	k.gate = make(chan struct{})
+	ctx := context.Background()
+	const lists = 5
+	ids := make([]int64, lists)
+	for i := range lists {
+		path := "/few" + strconv.Itoa(i)
+		k.serve(path, http.StatusOK, "203.0.113."+strconv.Itoa(i)+"\n")
+		row, err := k.lists.Create(ctx, ListInput{Name: "few " + strconv.Itoa(i), URL: k.srv.URL + path, Enabled: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[i] = row.ID
+	}
+	var wg sync.WaitGroup
+	errs := make([]error, lists)
+	for i, id := range ids {
+		wg.Go(func() { _, errs[i] = k.lists.Refresh(ctx, id) })
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for k.active.Load() < fetchParallel && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	// The others would have reached the server by now if nothing held them back.
+	time.Sleep(200 * time.Millisecond)
+	close(k.gate)
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("list %d: %v", i, err)
+		}
+	}
+	if most := k.most.Load(); most != fetchParallel {
+		t.Fatalf("%d downloads at once, want %d", most, fetchParallel)
+	}
+}
+
+// A node added or given another address wakes the worker, which looks its name up at once: the
+// lists spare it then, not at the next tick. Wakes that pile up are one.
+func TestIngressListsWakeForNodes(t *testing.T) {
+	l := newLists(ListsDeps{Log: slog.New(slog.DiscardHandler), Now: time.Now}, fetchOptions{})
+	l.NodesChanged()
+	l.NodesChanged()
+	select {
+	case <-l.wake:
+	default:
+		t.Fatal("a changed node does not wake the worker")
+	}
+	select {
+	case <-l.wake:
+		t.Fatal("two wakes are two passes")
+	default:
+	}
 }
 
 // A download under way is waited for by a second one of the same list from the same address;

@@ -840,6 +840,10 @@ func (h *handlers) nodesChanged() {
 	if h.d.WakeNodeCerts != nil {
 		h.d.WakeNodeCerts()
 	}
+	// And the scanner lists spare a node given by name once its name is looked up: now.
+	if h.d.IngressLists != nil {
+		h.d.IngressLists.NodesChanged()
+	}
 }
 
 // forgetNode drops the certificates and keys the panel keeps for a node id: the admin's

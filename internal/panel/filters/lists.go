@@ -35,8 +35,8 @@ const (
 	retryEvery   = 30 * time.Minute
 	// listsTick is how often the worker looks for the lists that are due.
 	listsTick = 5 * time.Minute
-	// fetchParallel bounds the downloads the worker makes at once: each may hold some twenty
-	// megabytes while a 2 MiB list of single addresses is read.
+	// fetchParallel bounds the downloads made at once, the worker's and the admin's together:
+	// each may hold some twenty megabytes while a 2 MiB list of single addresses is read.
 	fetchParallel = 2
 )
 
@@ -72,6 +72,9 @@ type Lists struct {
 	log     *slog.Logger
 	now     func() time.Time
 	wake    chan struct{}
+	// slots holds a download while it is fetched and read: fetchParallel at once, the
+	// worker's and the admin's together.
+	slots chan struct{}
 
 	mu       sync.Mutex
 	inflight map[download]chan struct{} // the downloads under way, closed when done
@@ -93,7 +96,7 @@ func newLists(d ListsDeps, o fetchOptions) *Lists {
 		}
 	}
 	return &Lists{st: d.Store, fetch: newFetcher(o), changed: changed, resolve: resolve, log: d.Log, now: d.Now,
-		wake: make(chan struct{}, 1), inflight: map[download]chan struct{}{}}
+		wake: make(chan struct{}, 1), slots: make(chan struct{}, fetchParallel), inflight: map[download]chan struct{}{}}
 }
 
 // ListInput is what the admin sets of a list.
@@ -259,17 +262,29 @@ func (l *Lists) Refresh(ctx context.Context, id int64) (db.IngressList, error) {
 		return l.get(ctx, l.st.Q, id)
 	}
 	defer l.end(key, done)
-	body, status, err := l.fetch.get(ctx, cur.Url)
-	var d listDigest
-	if err == nil {
-		d, err = digestList(body)
-	}
+	d, status, err := l.fetchList(ctx, cur.Url)
 	// Only a failure with a code is the list's; anything else keeps nothing.
 	code := failCode(err)
 	if err != nil && code == "" {
 		return db.IngressList{}, err
 	}
 	return l.keep(ctx, cur, d, status, code)
+}
+
+// fetchList fetches the list at url and reads it, in one of the slots.
+func (l *Lists) fetchList(ctx context.Context, url string) (listDigest, int, error) {
+	select {
+	case l.slots <- struct{}{}:
+	case <-ctx.Done():
+		return listDigest{}, 0, ctx.Err()
+	}
+	defer func() { <-l.slots }()
+	body, status, err := l.fetch.get(ctx, url)
+	if err != nil {
+		return listDigest{}, status, err
+	}
+	d, err := digestList(body)
+	return d, status, err
 }
 
 // download is a download under way: of which list, from where.
@@ -391,6 +406,11 @@ func (l *Lists) get(ctx context.Context, q *db.Queries, id int64) (db.IngressLis
 	return row, err
 }
 
+// NodesChanged wakes the worker after a node was added or given another address: it looks the
+// names among the nodes' addresses up at once (refreshNames), so the lists spare a node given
+// by name without waiting for the next tick.
+func (l *Lists) NodesChanged() { l.wakeUp() }
+
 // wakeUp has the worker look for the lists that are due now: one just added or turned on.
 func (l *Lists) wakeUp() {
 	select {
@@ -427,15 +447,13 @@ func (l *Lists) refreshDue(ctx context.Context) {
 		return
 	}
 	now := l.now().Unix()
-	slots := make(chan struct{}, fetchParallel)
 	var wg sync.WaitGroup
 	for _, r := range rows {
 		if !due(r, now) {
 			continue
 		}
-		slots <- struct{}{}
+		// Refresh waits for one of the slots: fetchParallel downloads at once.
 		wg.Go(func() {
-			defer func() { <-slots }()
 			if _, err := l.Refresh(ctx, r.ID); err != nil && !errors.Is(err, ErrListNotFound) && ctx.Err() == nil {
 				l.log.Error("ingress list", "id", r.ID, "err", err)
 			}
