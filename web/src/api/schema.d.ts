@@ -6880,7 +6880,7 @@ export interface components {
              * @description Почему последняя попытка не удалась; сети прошлой удачной загрузки остаются в силе. После удачной пусто
              * @enum {string}
              */
-            error?: "address_blocked" | "dns" | "refused" | "timeout" | "tls" | "redirect" | "status" | "too_big" | "format" | "too_many" | "too_wide" | "total" | "network";
+            error?: "address_blocked" | "dns" | "refused" | "timeout" | "tls" | "redirect" | "status" | "too_big" | "format" | "too_many" | "too_wide" | "total" | "total_wide" | "network";
             /**
              * Format: date-time
              * @description Последняя удачная загрузка; нет — её ещё не было
@@ -8207,7 +8207,7 @@ export interface components {
             xhttp?: components["schemas"]["XHTTPTuning"];
         };
         PatchIngressListInputBody: {
-            /** @description Включить можно, пока сетей во включённых списках не больше max_total */
+            /** @description Включить можно, пока сетей во включённых списках не больше max_total и вместе они закрывают не больше восьмой части интернета */
             enabled?: boolean;
             name?: string;
             /** @description Другой адрес — другой список: прошлая загрузка удаляется, новая начинается сразу */

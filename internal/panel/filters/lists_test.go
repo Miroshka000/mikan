@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"mikan/internal/panel/store"
+	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/store/storetest"
 )
 
@@ -251,6 +252,68 @@ func TestIngressListsTotal(t *testing.T) {
 	// A list that is off is downloaded on the admin's word all the same.
 	if got, err := k.lists.Refresh(ctx, ids[1]); err != nil || got.LastError != "" || got.Enabled {
 		t.Fatalf("a list that is off: %+v, %v", got, err)
+	}
+}
+
+// slash8s is the /8 networks first.0.0.0/8 to (first+n-1).0.0.0/8, one per line.
+func slash8s(first, n int) string {
+	var b strings.Builder
+	for i := range n {
+		b.WriteString(strconv.Itoa(first+i) + ".0.0.0/8\n")
+	}
+	return b.String()
+}
+
+// The enabled lists together refuse at most an eighth of the internet, merged: two lists at
+// their own limit of a sixteenth fit, one /8 more is refused, a list of networks the others
+// hold already adds nothing, and a list downloaded while it was off is weighed when it is
+// turned on, or turning it off and on would get past the total.
+func TestIngressListsTotalSpan(t *testing.T) {
+	k := newListsKit(t)
+	ctx := context.Background()
+	k.serve("/a", http.StatusOK, slash8s(20, 16))
+	k.serve("/b", http.StatusOK, slash8s(40, 16))
+	k.serve("/inside", http.StatusOK, slash8s(24, 8))
+	k.serve("/c", http.StatusOK, slash8s(60, 1))
+	create := func(path string) int64 {
+		t.Helper()
+		row, err := k.lists.Create(ctx, ListInput{Name: path, URL: k.srv.URL + path, Enabled: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return row.ID
+	}
+	refresh := func(id int64, wantErr string) db.IngressList {
+		t.Helper()
+		got, err := k.lists.Refresh(ctx, id)
+		if err != nil || got.LastError != wantErr {
+			t.Fatalf("list %d: error %q, %v; want %q", id, got.LastError, err, wantErr)
+		}
+		return got
+	}
+	a, b := create("/a"), create("/b")
+	refresh(a, "")
+	refresh(b, "")
+	refresh(create("/inside"), "")
+	c := create("/c")
+	if got := refresh(c, FailTotalWide); got.NetworkCount != 0 || k.networks(c) != "<none>" {
+		t.Fatalf("past the eighth: %+v, %s", got, k.networks(c))
+	}
+	off, on := false, true
+	if _, err := k.lists.Update(ctx, c, ListPatch{Enabled: &off}); err != nil {
+		t.Fatal(err)
+	}
+	if got := refresh(c, ""); got.NetworkCount != 1 {
+		t.Fatalf("a list that is off is downloaded: %+v", got)
+	}
+	if _, err := k.lists.Update(ctx, c, ListPatch{Enabled: &on}); !errors.Is(err, ErrListWide) {
+		t.Fatalf("turned on past the eighth: %v", err)
+	}
+	if _, err := k.lists.Update(ctx, b, ListPatch{Enabled: &off}); err != nil {
+		t.Fatal(err)
+	}
+	if row, err := k.lists.Update(ctx, c, ListPatch{Enabled: &on}); err != nil || !row.Enabled {
+		t.Fatalf("turned on with another list off: %+v, %v", row, err)
 	}
 }
 

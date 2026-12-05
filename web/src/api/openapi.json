@@ -6927,6 +6927,7 @@
               "too_many",
               "too_wide",
               "total",
+              "total_wide",
               "network"
             ],
             "type": "string"
@@ -10446,7 +10447,7 @@
         "additionalProperties": false,
         "properties": {
           "enabled": {
-            "description": "Включить можно, пока сетей во включённых списках не больше max_total",
+            "description": "Включить можно, пока сетей во включённых списках не больше max_total и вместе они закрывают не больше восьмой части интернета",
             "type": "boolean"
           },
           "name": {

@@ -31,7 +31,7 @@ type IngressListView struct {
 	Skipped      int        `json:"skipped" doc:"Строк последней удачной загрузки, которые не взяты: не сеть или сеть шире /8 (у IPv6 шире /16)"`
 	FetchedAt    *time.Time `json:"fetched_at,omitempty" doc:"Последняя удачная загрузка; нет — её ещё не было"`
 	CheckedAt    *time.Time `json:"checked_at,omitempty" doc:"Последняя попытка, удачная или нет"`
-	Error        string     `json:"error,omitempty" enum:"address_blocked,dns,refused,timeout,tls,redirect,status,too_big,format,too_many,too_wide,total,network" doc:"Почему последняя попытка не удалась; сети прошлой удачной загрузки остаются в силе. После удачной пусто"`
+	Error        string     `json:"error,omitempty" enum:"address_blocked,dns,refused,timeout,tls,redirect,status,too_big,format,too_many,too_wide,total,total_wide,network" doc:"Почему последняя попытка не удалась; сети прошлой удачной загрузки остаются в силе. После удачной пусто"`
 	ResponseCode int        `json:"response_code" doc:"HTTP-статус последнего ответа; 0 — ответа не было"`
 	CreatedAt    time.Time  `json:"created_at"`
 }
@@ -66,7 +66,7 @@ type patchIngressListInput struct {
 	Body struct {
 		Name    *string `json:"name,omitempty" minLength:"1" maxLength:"60"`
 		URL     *string `json:"url,omitempty" minLength:"1" maxLength:"2048" doc:"Другой адрес — другой список: прошлая загрузка удаляется, новая начинается сразу"`
-		Enabled *bool   `json:"enabled,omitempty" doc:"Включить можно, пока сетей во включённых списках не больше max_total"`
+		Enabled *bool   `json:"enabled,omitempty" doc:"Включить можно, пока сетей во включённых списках не больше max_total и вместе они закрывают не больше восьмой части интернета"`
 	}
 }
 
@@ -104,6 +104,8 @@ func ingressListErr(err error) error {
 		return fieldErr("body.url", "ingress_list_url_taken")
 	case errors.Is(err, filters.ErrListTotal):
 		return fieldErr("body.enabled", "ingress_list_total")
+	case errors.Is(err, filters.ErrListWide):
+		return fieldErr("body.enabled", "ingress_list_total_wide")
 	case errors.Is(err, filters.ErrListLimit):
 		return refusal("ingress_list_limit")
 	}

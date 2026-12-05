@@ -315,6 +315,46 @@ func (q *Queries) ListIngressLists(ctx context.Context) ([]IngressList, error) {
 	return items, nil
 }
 
+const listOtherEnabledIngressNetworks = `-- name: ListOtherEnabledIngressNetworks :many
+SELECT n.networks FROM ingress_list_networks n JOIN ingress_lists l ON l.id = n.list_id
+WHERE l.enabled AND l.id <> $1 ORDER BY l.id
+`
+
+// The networks of the enabled lists but one (0 takes them all), as their good downloads keep them.
+func (q *Queries) ListOtherEnabledIngressNetworks(ctx context.Context, exceptID int64) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listOtherEnabledIngressNetworks, exceptID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var networks string
+		if err := rows.Scan(&networks); err != nil {
+			return nil, err
+		}
+		items = append(items, networks)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockIngressListsTotal = `-- name: LockIngressListsTotal :exec
+SELECT pg_advisory_xact_lock(hashtextextended('mikan-ingress-lists-total', 0))
+`
+
+// What the enabled lists refuse together is checked and written under this lock: two lists
+// downloaded or turned on at once would each pass against the other's old networks.
+func (q *Queries) LockIngressListsTotal(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, lockIngressListsTotal)
+	return err
+}
+
 const resetIngressList = `-- name: ResetIngressList :exec
 UPDATE ingress_lists
 SET network_count = 0, skipped = 0, sha256 = '', fetched_at = 0, checked_at = 0, last_error = '', response_code = 0

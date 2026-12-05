@@ -974,6 +974,7 @@
       "ingress_list_url_taken": "A list with this address exists already",
       "ingress_list_limit": "The lists are at their limit. Delete one you do not need",
       "ingress_list_total": "The enabled lists together would hold more networks than allowed. Turn another one off",
+      "ingress_list_total_wide": "With the other enabled lists this one would shut out more than an eighth of the internet. Turn another one off",
       "port_self_steal": "The node's own site for the REALITY camouflage works on this port. Pick another one",
       "ipv6_host_invalid": "A public IPv6 address like 2a01:4f8::1, or empty",
       "ip_version_invalid": "Unknown choice: ipv4, ipv6, ipv4-prefer or ipv6-prefer",
@@ -5581,6 +5582,7 @@
         "too_many": "the list holds more than {max} networks",
         "too_wide": "the list's networks would shut out too large a part of the internet: it looks broken",
         "total": "with the other enabled lists, more than {total} networks",
+        "total_wide": "with the other enabled lists, it would shut out more than an eighth of the internet",
         "network": "the connection broke"
       }
     }

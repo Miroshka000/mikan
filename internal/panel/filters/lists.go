@@ -48,6 +48,7 @@ var (
 	ErrListName     = errors.New("filters: the list's name is blank or too long")
 	ErrListURLTaken = errors.New("filters: a list has this address already")
 	ErrListTotal    = errors.New("filters: the enabled lists would hold too many networks")
+	ErrListWide     = errors.New("filters: the enabled lists would refuse too much of the internet together")
 )
 
 type ListsDeps struct {
@@ -165,7 +166,8 @@ func (l *Lists) Create(ctx context.Context, in ListInput) (db.IngressList, error
 }
 
 // Update changes a list. Another address starts it again, without what came from the old
-// one; turning it on is refused when its networks would pass MaxListsNetworks with the others.
+// one; turning it on is refused when its networks would pass MaxListsNetworks with the others,
+// or refuse more of the internet than maxTotalSpan4 or maxTotalSpan6 with them (fitsSpan).
 func (l *Lists) Update(ctx context.Context, id int64, p ListPatch) (db.IngressList, error) {
 	var was, row db.IngressList
 	err := l.st.Tx(ctx, func(q *db.Queries) error {
@@ -213,8 +215,9 @@ func patched(cur db.IngressList, p ListPatch) ListInput {
 	return in
 }
 
-// prepareUpdate drops the download of a list given another address, and checks the total of a
-// list being turned on.
+// prepareUpdate drops the download of a list given another address, and checks the totals of
+// a list being turned on with the download it kept while it was off: else turning a list off,
+// downloading it and turning it on again would get past them.
 func prepareUpdate(ctx context.Context, q *db.Queries, was db.IngressList, in ListInput) error {
 	if in.URL != was.Url {
 		if err := q.ResetIngressList(ctx, was.ID); err != nil {
@@ -222,10 +225,23 @@ func prepareUpdate(ctx context.Context, q *db.Queries, was db.IngressList, in Li
 		}
 		return q.DeleteIngressListNetworks(ctx, was.ID)
 	}
-	if in.Enabled && !was.Enabled {
-		return fitsTotal(ctx, q, was.ID, was.NetworkCount)
+	if !in.Enabled || was.Enabled {
+		return nil
 	}
-	return nil
+	if err := q.LockIngressListsTotal(ctx); err != nil {
+		return err
+	}
+	if err := fitsTotal(ctx, q, was.ID, was.NetworkCount); err != nil {
+		return err
+	}
+	text, err := q.GetIngressListNetworks(ctx, was.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil // nothing downloaded yet: the download is checked when it comes (verdict)
+	}
+	if err != nil {
+		return err
+	}
+	return fitsSpan(ctx, q, was.ID, newNetSet(parseStored(text)))
 }
 
 // Delete removes a list with its download.
@@ -344,15 +360,25 @@ func (l *Lists) keep(ctx context.Context, cur db.IngressList, d listDigest, stat
 	return row, nil
 }
 
-// verdict is the code a download is not taken with: its own failure, or FailTotal for a list
-// that is on and would pass MaxListsNetworks with the other enabled lists.
+// verdict is the code a download is not taken with: its own failure, FailTotal for a list that
+// is on and would pass MaxListsNetworks with the other enabled lists, or FailTotalWide for one
+// that would refuse too much of the internet with them (fitsSpan).
 func verdict(ctx context.Context, q *db.Queries, was db.IngressList, d listDigest, code string) (string, error) {
 	if code != "" || !was.Enabled {
 		return code, nil
 	}
+	if err := q.LockIngressListsTotal(ctx); err != nil {
+		return "", err
+	}
 	err := fitsTotal(ctx, q, was.ID, int32(d.count))
-	if errors.Is(err, ErrListTotal) {
+	if err == nil {
+		err = fitsSpan(ctx, q, was.ID, d.set)
+	}
+	switch {
+	case errors.Is(err, ErrListTotal):
 		return FailTotal, nil
+	case errors.Is(err, ErrListWide):
+		return FailTotalWide, nil
 	}
 	return "", err
 }
@@ -394,6 +420,24 @@ func fitsTotal(ctx context.Context, q *db.Queries, id int64, count int32) error 
 	}
 	if others+int64(count) > MaxListsNetworks {
 		return ErrListTotal
+	}
+	return nil
+}
+
+// fitsSpan refuses with ErrListWide a list id of the networks set that, merged with the other
+// enabled lists' downloads, would refuse more than maxTotalSpan4 IPv4 addresses or
+// maxTotalSpan6 IPv6 /32 networks. The downloads are kept with the protected networks cut out
+// already, so the union weighs what the nodes would refuse.
+func fitsSpan(ctx context.Context, q *db.Queries, id int64, set netSet) error {
+	others, err := q.ListOtherEnabledIngressNetworks(ctx, id)
+	if err != nil {
+		return err
+	}
+	for _, text := range others {
+		set = set.union(newNetSet(parseStored(text)))
+	}
+	if set.size4() > maxTotalSpan4 || set.size6() > maxTotalSpan6 {
+		return ErrListWide
 	}
 	return nil
 }

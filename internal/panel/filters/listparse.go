@@ -25,6 +25,12 @@ const (
 	// with them.
 	maxListSpan4 = 1 << 28
 	maxListSpan6 = 1 << 25
+	// The most the enabled lists may refuse together, merged: an eighth of the IPv4 addresses
+	// and of 2000::/3's /32 networks, twice what one list may. Each list alone stays within a
+	// sixteenth, but MaxLists of them could still shut out the whole internet between them; two
+	// at their own limit still fit, and lists of scanners stay far below either.
+	maxTotalSpan4 = 1 << 29
+	maxTotalSpan6 = 1 << 26
 )
 
 // protectedNets are never refused because of a list: loopback, the private networks and ULA,
@@ -86,6 +92,7 @@ type listDigest struct {
 	sum     string // SHA-256 of text, in hex
 	count   int
 	skipped int
+	set     netSet // the networks of text, for the total of the enabled lists (fitsSpan)
 }
 
 // digestList turns a download into what is kept of it. A download with no network in it is
@@ -111,5 +118,5 @@ func digestList(body []byte) (listDigest, error) {
 	}
 	text := strings.Join(prefixStrings(ps), "\n")
 	sum := sha256.Sum256([]byte(text))
-	return listDigest{text: text, sum: hex.EncodeToString(sum[:]), count: len(ps), skipped: skipped}, nil
+	return listDigest{text: text, sum: hex.EncodeToString(sum[:]), count: len(ps), skipped: skipped, set: set}, nil
 }

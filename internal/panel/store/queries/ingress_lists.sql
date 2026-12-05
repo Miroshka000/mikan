@@ -49,6 +49,16 @@ RETURNING *;
 -- The networks the enabled lists hold, but for one list (0 counts them all).
 SELECT COALESCE(sum(network_count), 0)::BIGINT FROM ingress_lists WHERE enabled AND id <> sqlc.arg(except_id);
 
+-- name: LockIngressListsTotal :exec
+-- What the enabled lists refuse together is checked and written under this lock: two lists
+-- downloaded or turned on at once would each pass against the other's old networks.
+SELECT pg_advisory_xact_lock(hashtextextended('mikan-ingress-lists-total', 0));
+
+-- name: ListOtherEnabledIngressNetworks :many
+-- The networks of the enabled lists but one (0 takes them all), as their good downloads keep them.
+SELECT n.networks FROM ingress_list_networks n JOIN ingress_lists l ON l.id = n.list_id
+WHERE l.enabled AND l.id <> sqlc.arg(except_id) ORDER BY l.id;
+
 -- name: ListAppliedIngressLists :many
 -- What the nodes' snapshot merges: the enabled lists that have a good download.
 SELECT id, sha256 FROM ingress_lists WHERE enabled AND sha256 <> '' ORDER BY id;

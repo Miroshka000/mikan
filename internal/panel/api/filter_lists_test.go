@@ -12,6 +12,7 @@ import (
 
 	"mikan/internal/panel/filters"
 	"mikan/internal/panel/store/db"
+	"mikan/internal/panel/support"
 )
 
 func newListsFixture(t *testing.T) *hostFixture {
@@ -134,5 +135,28 @@ func TestIngressListRefreshRefusesLocalAddresses(t *testing.T) {
 	}
 	if f.audited("filters.list.refresh") != 1 {
 		t.Fatal("the refresh is not in the journal")
+	}
+}
+
+// A support operator without the extended mode neither reads nor changes the scanner lists: an
+// address may carry a token, a download is a request the panel makes, and a list decides who
+// reaches every node. The extended mode lets them through, a view grant there reading only.
+func TestIngressListsAreTheExtendedModes(t *testing.T) {
+	ops := registeredOps(t)
+	plain := db.SupportGrant{Level: support.LevelChange, ShowPeople: true}
+	extended := db.SupportGrant{Level: support.LevelChange, Extended: true}
+	for _, id := range []string{"list-ingress-lists", "create-ingress-list", "update-ingress-list", "delete-ingress-list", "refresh-ingress-list"} {
+		op := ops[id]
+		if op == nil {
+			t.Errorf("%s is not registered", id)
+			continue
+		}
+		mutating := op.Method != http.MethodGet
+		if status, code := supportGate(op, mutating, plain); status != http.StatusForbidden || code != "support_extended" {
+			t.Errorf("%s without the extended mode: %d %s", id, status, code)
+		}
+		if status, code := supportGate(op, mutating, extended); status != 0 {
+			t.Errorf("%s in the extended mode: %d %s", id, status, code)
+		}
 	}
 }
