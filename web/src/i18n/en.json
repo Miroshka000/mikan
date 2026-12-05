@@ -973,7 +973,14 @@
       "ingress_list_url_local": "The address leads to this server or its network, which the panel does not download lists from",
       "ingress_list_url_taken": "A list with this address exists already",
       "ingress_list_limit": "The lists are at their limit. Delete one you do not need",
-      "ingress_list_total": "The enabled lists together would hold more networks than allowed. Turn another one off"
+      "ingress_list_total": "The enabled lists together would hold more networks than allowed. Turn another one off",
+      "port_self_steal": "The node's own site for the REALITY camouflage works on this port. Pick another one",
+      "ipv6_host_invalid": "A public IPv6 address like 2a01:4f8::1, or empty",
+      "ip_version_invalid": "Unknown choice: ipv4, ipv6, ipv4-prefer or ipv6-prefer",
+      "country_invalid": "A two-letter country code like NL, or empty",
+      "ipv6_unavailable": "The panel knows no IPv6 address of this exit node: set it in the node's settings or pick ipv6-prefer",
+      "ipv6_no_internet": "The node does not reach the internet over IPv6, so all of its traffic would stop. Pick ipv6-prefer or check IPv6 on the server",
+      "sni443_port_443": "Behind the SNI router a protocol listens on an internal port of its own, and the router holds 443. Pick another port or leave the field empty"
     },
     "acme": {
       "port80_busy": "Port 80 is held by another program, and the certificate authority checks the server through it. If it is nginx or Caddy, the command below lets the check through to mikan; otherwise free the port",
@@ -5916,6 +5923,7 @@
       "listener": "Protocol {name}",
       "port": "Port {port}, {name}",
       "relay": "Cascade relay",
+      "relay_ipv6": "Cascade relay over IPv6",
       "cascade": "Cascade through {exit}",
       "node_dns": "DNS on the node",
       "node_internet": "Internet on the node",
@@ -5923,6 +5931,7 @@
       "node_ghcr": "GHCR from the node",
       "node_disk": "Node's disk",
       "node_memory": "Node's memory",
+      "node_ipv6": "IPv6 on the node",
       "diagnose": "Node's server",
       "local_node": "The panel's own node",
       "dns": "DNS",
@@ -6011,6 +6020,12 @@
         "failed": "Did not start",
         "unknown": "The node has not applied the relay yet"
       },
+      "relay_ipv6": {
+        "ok": "Port {port} is open over IPv6 ({addr})",
+        "closed": "Port {port} does not answer over IPv6 ({addr}): cascades over IPv6 through this node fail. Open the port for IPv6 in the hoster's firewall and in ufw",
+        "refused": "Nothing listens on port {port} over IPv6 ({addr}): the node is older than 0.5.2.1-rc.16 and keeps the relay on IPv4 only",
+        "no_route": "The panel cannot check the port over IPv6: its own server has no way there over IPv6"
+      },
       "cascade": {
         "ok": "Works, sites see IP {ip}",
         "exit_down": "Node {exit} is not connected to the panel",
@@ -6046,6 +6061,11 @@
         "ok": "{available} free",
         "low": "Only {available} free",
         "unknown": "No data"
+      },
+      "node_ipv6": {
+        "ok": "Works, address {addr}",
+        "none": "The server has no public IPv6 address",
+        "unreachable": "The address {addr} is there, but the internet does not answer over IPv6"
       },
       "diagnose": {
         "old_node": "The node is older than this check: update it to see DNS, the internet, disk and memory"
