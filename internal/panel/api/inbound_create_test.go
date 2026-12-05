@@ -35,6 +35,10 @@ func TestCreateInboundPlacement(t *testing.T) {
 	if code, v, raw := create(`{"preset": "vless_reality_xhttp", "node_id": 2}`); code != http.StatusCreated || !v.SNI443 || v.Port == "443" {
 		t.Fatalf("by itself behind the router: %d %s", code, raw)
 	}
+	// A port named stays where clients reach the inbound, as before the router took inbounds.
+	if code, v, raw := create(`{"preset": "vless_reality_grpc", "node_id": 2, "port": "8444"}`); code != http.StatusCreated || v.SNI443 || v.Port != "8444" {
+		t.Fatalf("the admin's own port: %d %s", code, raw)
+	}
 	code, _, raw := create(`{"preset": "vless_reality_vision", "node_id": 2, "sni443": true, "port": "443"}`)
 	if code != http.StatusUnprocessableEntity || !strings.Contains(raw, "sni443_port_443") || !strings.Contains(raw, "body.port") {
 		t.Fatalf("443 behind the router: %d %s", code, raw)

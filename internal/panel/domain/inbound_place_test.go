@@ -46,14 +46,15 @@ func routed(t *testing.T, in db.Inbound) bool {
 
 // On a node whose router is on, a new inbound that can go behind it does by itself, on a
 // port of its own that is not 443: the preset's when it is free, else a spare one. An inbound
-// the router cannot take keeps its port; the admin's no keeps it out; in manual mode the
-// admin's port 443 is the admin's own setup.
+// the router cannot take keeps its port; the admin's no keeps it out; a port the admin names
+// other than 443 is where clients reach it, as before the router took inbounds by itself; in
+// manual mode the admin's port 443 is the admin's own setup.
 func TestCreateBehindTheRouter(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	st, s := inbounds(t, &now, nil)
 	ctx := context.Background()
 	auto := routerNode(t, st, now, "auto", NodeModeAuto, false)
-	no := false
+	no, yes := false, true
 	for _, c := range []struct {
 		name   string
 		in     NewInbound
@@ -65,6 +66,8 @@ func TestCreateBehindTheRouter(t *testing.T) {
 		{"the admin's 443 in auto mode", NewInbound{NodeID: auto.ID, Preset: "trojan_reality", Port: "443"}, true, strconv.Itoa(SpareLo + 1)},
 		{"Hysteria2 cannot go behind it", NewInbound{NodeID: auto.ID, Preset: "hysteria2"}, false, "443"},
 		{"the admin's no", NewInbound{NodeID: auto.ID, Preset: "anytls", SNI443: &no}, false, "2083"},
+		{"the admin's own port", NewInbound{NodeID: auto.ID, Preset: "vless_reality_grpc", Port: "8444"}, false, "8444"},
+		{"the admin's own port behind the router on yes", NewInbound{NodeID: auto.ID, Preset: "anytls", Port: "8445", SNI443: &yes}, true, "8445"},
 	} {
 		in, err := s.Create(ctx, c.in)
 		if err != nil {

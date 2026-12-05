@@ -144,7 +144,7 @@ type createInboundInput struct {
 		Port          string               `json:"port,omitempty" pattern:"^[0-9]{1,5}(-[0-9]{1,5})?$" doc:"Порт; пусто — порт пресета или свободный. За SNI-роутером это внутренний порт на loopback, не 443"`
 		Dest          string               `json:"dest,omitempty" maxLength:"255" doc:"host:port для REALITY; пусто — свой сайт ноды на её домене, иначе при одном имени для REALITY сайт её протоколов, иначе сайт по умолчанию"`
 		ServerName    string               `json:"server_name,omitempty" maxLength:"253" doc:"SNI для клиентов, если dest — IP (цель из подбора соседей)"`
-		SNI443        *bool                `json:"sni443,omitempty" doc:"За SNI-роутер ноды на 443 (true) или на свой порт (false). Нет — панель решает сама: за роутер, если он включён у ноды и протокол это умеет; на ноде в режиме Вручную или Эксперт с портом 443 — на свой порт"`
+		SNI443        *bool                `json:"sni443,omitempty" doc:"За SNI-роутер ноды на 443 (true) или на свой порт (false). Нет — панель решает сама: без port или с портом 443 за роутер, если он включён у ноды и протокол это умеет (443 на ноде в режиме Вручную или Эксперт остаётся своим портом); с другим портом — на этот порт"`
 		Outbound      string               `json:"outbound,omitempty" enum:"direct,warp,node" doc:"Выход в интернет: напрямую, через WARP ноды или через другую ноду; пусто — напрямую"`
 		ExitNodeID    int64                `json:"exit_node_id,omitempty" minimum:"1" doc:"Для outbound=node: через какую ноду"`
 		Config        string               `json:"config,omitempty" maxLength:"65536" doc:"Шаблон листенера (YAML) для preset=custom"`

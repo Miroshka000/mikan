@@ -60,8 +60,10 @@ func placeBehindRouter(node db.Node, in NewInbound, config string) (string, bool
 
 // behindRouter says whether a new inbound goes behind the node's SNI router on 443: as the
 // admin says (NewInbound.SNI443), else by itself on a node whose router is on, when its
-// protocol can go there (proto.CanSNI443). On a node in manual or expert mode port 443 named
-// by the admin stays the inbound's own: that is the admin's setup, not the panel's.
+// protocol can go there (proto.CanSNI443) and the admin names no port. Port 443 named there is
+// the router's, so the inbound goes behind it, but on a node in manual or expert mode it stays
+// the inbound's own: that is the admin's setup, not the panel's. Any other port named is where
+// the admin wants clients to reach the inbound, as before the router took inbounds by itself.
 func behindRouter(node db.Node, in NewInbound, t proto.Template) bool {
 	if in.SNI443 != nil {
 		return *in.SNI443
@@ -69,8 +71,13 @@ func behindRouter(node db.Node, in NewInbound, t proto.Template) bool {
 	if node.SniRouter == 0 || !proto.CanSNI443(t) {
 		return false
 	}
-	manual := node.Mode == NodeModeManual || node.Mode == NodeModeExpert
-	return !manual || strings.TrimSpace(in.Port) != routerPort
+	switch strings.TrimSpace(in.Port) {
+	case "":
+		return true
+	case routerPort:
+		return node.Mode != NodeModeManual && node.Mode != NodeModeExpert
+	}
+	return false
 }
 
 // newPort is the port of a new inbound: the admin's, else the preset's or the type's own, or
