@@ -6166,6 +6166,7 @@
     "served_untrusted": "Port {port}: the {issuer} certificate is not trusted",
     "served_foreign": "Port {port}: another certificate answers ({issuer}, {names}), not the panel's. nginx, certbot or a CDN stands in front of the panel",
     "served_unreachable": "Port {port} does not answer from outside",
+    "served_name_refused": "Port {port}: the server at this address does not take the name {domain}. The domain leads to another server, or another web server stands in front of the panel",
     "served_no_host": "The panel has no address: set an IP or a domain",
     "compat_le_old_devices": "Old Android (7.0 and older) and TV boxes do not trust Let's Encrypt: choose ZeroSSL",
     "dns_ok": "The domain {domain} points at this server ({ips})",
@@ -6195,7 +6196,8 @@
     "node_port_pinned": "{inbound}, port {port}: self-signed certificate pinned in links. sing-box apps do not show the protocol",
     "node_port_other": "{inbound}, port {port}: serves another certificate ({issuer}). The node has not taken the new one yet, or another program holds the port",
     "node_port_unreachable": "{inbound}, port {port}: does not answer from outside",
-    "sub_served_wrong_host": "Port {port}: the subscription domain has no certificate of its own yet, the panel's ({names}) is served. Apps will not take the subscription"
+    "sub_served_wrong_host": "Port {port}: the subscription domain has no certificate of its own yet, the panel's ({names}) is served. Apps will not take the subscription",
+    "sub_served_no_cert": "Port {port}: the subscription domain has no certificate of its own yet, and the panel does not answer for this name. Apps will not get the subscription"
   },
   "sources": {
     "open": "Sources",
