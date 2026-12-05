@@ -896,7 +896,8 @@ func (s *Inbounds) SetHostLookup(host HostLookup) {
 // fence its users in, so such a name would publish an internal service to the internet.
 // Both families are looked at, and a name the panel cannot look up is refused as well: one
 // that resolves only where the node is (an internal zone, the cloud's metadata name) is
-// exactly what must not pass. The node checks again when it dials (Citrus public-dest).
+// exactly what must not pass. The node checks again when it dials (Citrus public-dest, from
+// v1.0.0-beta.4).
 func (s *Inbounds) checkDestResolves(ctx context.Context, t proto.Template) error {
 	if s.resolve == nil {
 		return nil

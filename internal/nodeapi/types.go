@@ -120,8 +120,10 @@ type SNIRouter struct {
 	Routes  []SNIRoute `json:"routes"`
 	Default string     `json:"default,omitempty"`
 	// Stub: the names that get the node's front page (DesiredState.FrontPage) instead, ""
-	// for a ClientHello with no name; with no Default it takes any other name too. Nodes
-	// older than it ignore it.
+	// for a ClientHello with no name, which a panel sends only for a node without a domain.
+	// A node gives the page those its certificate is for and, with no Default, closes any
+	// other name (nodes before 0.5.2.1-rc.16 gave the page any other name too). Nodes older
+	// than it ignore it.
 	Stub []string `json:"stub,omitempty"`
 	// ByKey: REALITY inbounds may share a name. The router hands a client to the one whose
 	// key made its ClientHello, as that inbound's REALITY checks it, and anyone else to the
