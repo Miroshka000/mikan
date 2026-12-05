@@ -211,6 +211,9 @@ type NodeRuntime interface {
 	NodesChanged()
 	// ScanTargets looks for REALITY targets from the node itself (its RTTs, its routes).
 	ScanTargets(ctx context.Context, id int64, req nodeapi.TargetScanRequest) (nodeapi.TargetScan, error)
+	// CheckTarget tests a REALITY target from the node that dials it, its own site on
+	// loopback too, which no one else reaches.
+	CheckTarget(ctx context.Context, id int64, req nodeapi.TargetCheckRequest) (nodeapi.TargetResult, error)
 	// Warp checks the node's way out through WARP; force skips the node's cached answer.
 	Warp(ctx context.Context, id int64, force bool) (nodeapi.WarpStatus, error)
 	// Probe checks the internet through one outbound of a node (NODE-<id> of a cascade).

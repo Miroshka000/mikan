@@ -26,7 +26,7 @@ type scanTargetsOutput struct {
 	Body struct {
 		IP        string        `json:"ip" doc:"Адрес сервера, вокруг которого искали"`
 		Scanned   int           `json:"scanned"`
-		SelfSteal *scan.Result  `json:"self_steal,omitempty" doc:"Свой домен с сертификатом панели"`
+		SelfSteal *scan.Result  `json:"self_steal,omitempty" doc:"Свой домен ноды на её сайте: у ноды панели — сама панель, у удалённой — сайт ноды на loopback"`
 		Results   []scan.Result `json:"results"`
 	}
 }
@@ -40,12 +40,19 @@ func (h *handlers) registerTargets() {
 }
 
 // targetDeps is what the shared checks need from the panel. The check form is not tied to
-// a node, so the panel dials the site itself; a scan is the node's, when it can.
+// a node, so the panel dials the site itself; a scan is the node's, when it can, and so
+// are the checks of a scan: the node's own site on loopback only the node reaches.
 func (h *handlers) targetDeps(nodeID int64) targets.Deps {
 	d := targets.Deps{Settings: h.d.Settings, Resolve: h.d.Resolve}
-	if h.d.Nodes != nil {
-		d.ScanTargets = func(ctx context.Context, req nodeapi.TargetScanRequest) (nodeapi.TargetScan, error) {
-			return h.d.Nodes.ScanTargets(ctx, nodeID, req)
+	if h.d.Nodes == nil {
+		return d
+	}
+	d.ScanTargets = func(ctx context.Context, req nodeapi.TargetScanRequest) (nodeapi.TargetScan, error) {
+		return h.d.Nodes.ScanTargets(ctx, nodeID, req)
+	}
+	if nodeID != 0 {
+		d.CheckTarget = func(ctx context.Context, req nodeapi.TargetCheckRequest) (nodeapi.TargetResult, error) {
+			return h.d.Nodes.CheckTarget(ctx, nodeID, req)
 		}
 	}
 	return d
@@ -77,8 +84,9 @@ func (h *handlers) scanTargets(ctx context.Context, in *scanTargetsInput) (*scan
 	if err != nil {
 		return nil, err
 	}
-	// The panel's own domain is offered once it has its Let's Encrypt certificate.
-	selfSteal := h.d.Cert != nil && h.d.Cert().Kind == "acme"
+	// The panel's own domain is offered once it has its Let's Encrypt certificate; a remote
+	// node's own site once the panel gave it one (domain.OwnName), which the node checks.
+	selfSteal := node.Address != "" || h.d.Cert != nil && h.d.Cert().Kind == "acme"
 	found, err := h.targetDeps(node.ID).Scan(ctx, targets.ScanRequest{Node: node, SelfSteal: selfSteal})
 	var noIP *targets.NoIPError
 	if errors.As(err, &noIP) {

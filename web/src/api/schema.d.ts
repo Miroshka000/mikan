@@ -9370,7 +9370,7 @@ export interface components {
             results: components["schemas"]["Result"][];
             /** Format: int64 */
             scanned: number;
-            /** @description Свой домен с сертификатом панели */
+            /** @description Свой домен ноды на её сайте: у ноды панели — сама панель, у удалённой — сайт ноды на loopback */
             self_steal?: components["schemas"]["Result"];
         };
         SchemaField: {

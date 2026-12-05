@@ -13660,7 +13660,7 @@
           },
           "self_steal": {
             "$ref": "#/components/schemas/Result",
-            "description": "Свой домен с сертификатом панели"
+            "description": "Свой домен ноды на её сайте: у ноды панели — сама панель, у удалённой — сайт ноды на loopback"
           }
         },
         "required": [
