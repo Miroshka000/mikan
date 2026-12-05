@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"net/netip"
+	"strings"
 )
 
 // Slot is one pre-provisioned credential set: every listener carries all of them, so a
@@ -51,8 +53,9 @@ func Listener(t Template, name, listen, port string, slots []Slot, cert Cert, o 
 		// A dest given by name is dialed at the address it resolves to there and then, which
 		// must be public: the panel checked the name when it was saved, and a name that leads
 		// inside later does not reach in. The panel's own HTTPS (self-steal) is the node's own
-		// loopback, which "localhost" names.
-		if host, _, err := net.SplitHostPort(str(rc["dest"])); err == nil && host != "localhost" {
+		// loopback, by name or by address. The core ignores the key until Citrus reads it (its
+		// support is tracked there); the check when the panel saves the dest holds meanwhile.
+		if host, _, err := net.SplitHostPort(str(rc["dest"])); err == nil && !loopbackHost(host) {
 			rc["public-dest"] = true
 		}
 	}
@@ -69,6 +72,16 @@ func Listener(t Template, name, listen, port string, slots []Slot, cert Cert, o 
 		l["certificate"], l["private-key"] = cert.CertPath, cert.KeyPath
 	}
 	return l, nil
+}
+
+// loopbackHost says whether host is the server's own loopback: localhost in any case, or a
+// loopback address, an IPv4-mapped one too.
+func loopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	a, err := netip.ParseAddr(host)
+	return err == nil && a.Unmap().IsLoopback()
 }
 
 // users follows mihomo's per-type layout. The name the listener reports in
