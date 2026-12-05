@@ -510,12 +510,21 @@ func (h *handlers) updateNode(ctx context.Context, in *patchNodeInput) (*nodeInf
 	if err := h.checkEgress(ctx, in.ID, b.EgressIPVersion); err != nil {
 		return nil, err
 	}
+	formerDomain := ""
+	if b.Domain != nil {
+		cur, err := h.getNode(ctx, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		formerDomain = cur.Domain
+	}
 	n, err := domain.UpdateNode(ctx, h.d.Store, in.ID, domain.NodePatch{Name: b.Name, PublicName: b.PublicName, Host: b.Host, Domain: b.Domain,
 		Enabled: b.Enabled, FairShare: b.FairShare, ChannelMbps: b.ChannelMbps, HTTPRedirect: b.HTTPRedirect, SNIRouter: b.SNIRouter, SNIByKey: b.SNIByKey, FrontPage: b.FrontPage, InAuto: b.InAuto, Billing: billing, APILockdown: b.APILockdown, APIAllow: b.APIAllow, OwnPorts: b.OwnPorts, Tags: b.Tags, Mode: b.Mode,
 		IPv6Host: b.IPv6Host, EgressIPVersion: b.EgressIPVersion, Country: b.Country, Rules: rules}, h.d.Now())
 	if err != nil {
 		return nil, h.nodeErr(err)
 	}
+	h.followNodeDomain(ctx, n, formerDomain)
 	// The node's change is stored: it is told and audited before the defaults it asks for,
 	// which may fail on their own.
 	h.nodesChanged()
@@ -805,6 +814,20 @@ func (h *handlers) deleteNode(ctx context.Context, in *nodeIDInput) (*struct{}, 
 	h.d.Changes.SlotsChanged()
 	h.audit(ctx, sessionOf(ctx).AdminID, "node.delete", "node", strconv.FormatInt(n.ID, 10), map[string]any{"name": n.Name, "exits_moved": moved})
 	return nil, nil
+}
+
+// followNodeDomain lets the inbounds and the relay that show node n's own site follow its
+// domain, formerly from (domain.FollowNodeDomain). The node's change is stored already, so an
+// inbound that could not follow is logged rather than refused: its site fails the tuner's
+// checks, which then moves it.
+func (h *handlers) followNodeDomain(ctx context.Context, n db.Node, from string) {
+	changed, err := h.d.Inbounds.FollowNodeDomain(ctx, n, from)
+	if err != nil {
+		h.d.Log.Warn("node domain: the node's own site not followed", "node", n.ID, "err", err)
+	}
+	for _, in := range changed {
+		h.d.Log.Info("node domain: an inbound follows the node's own site", "node", n.ID, "inbound", in.Name, "domain", n.Domain)
+	}
 }
 
 // nodesChanged tells the node syncer to look at the nodes again; the panel may run

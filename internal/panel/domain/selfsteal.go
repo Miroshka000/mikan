@@ -49,7 +49,12 @@ func OwnName(node db.Node) string {
 	if node.Address == "" || node.SelfStealPort == 0 {
 		return ""
 	}
-	return strings.ToLower(strings.TrimSuffix(node.Domain, "."))
+	return siteName(node.Domain)
+}
+
+// siteName is a domain as an own site is shown under it: lowercase, without the final dot.
+func siteName(domain string) string {
+	return strings.ToLower(strings.TrimSuffix(strings.TrimSpace(domain), "."))
 }
 
 // ClaimSelfStealPort gives remote node id the port of its own site and returns it: a free
