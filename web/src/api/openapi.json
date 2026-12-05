@@ -3503,7 +3503,7 @@
             "type": "string"
           },
           "dest": {
-            "description": "host:port для REALITY",
+            "description": "host:port для REALITY; пусто — свой сайт ноды на её домене, иначе при одном имени для REALITY сайт её протоколов, иначе сайт по умолчанию",
             "maxLength": 255,
             "type": "string"
           },
@@ -3511,6 +3511,12 @@
             "description": "Имя в подписке",
             "maxLength": 200,
             "type": "string"
+          },
+          "exit_node_id": {
+            "description": "Для outbound=node: через какую ноду",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
           },
           "fields": {
             "additionalProperties": {},
@@ -3528,7 +3534,17 @@
             "minimum": 1,
             "type": "integer"
           },
+          "outbound": {
+            "description": "Выход в интернет: напрямую, через WARP ноды или через другую ноду; пусто — напрямую",
+            "enum": [
+              "direct",
+              "warp",
+              "node"
+            ],
+            "type": "string"
+          },
           "port": {
+            "description": "Порт; пусто — порт пресета или свободный. За SNI-роутером это внутренний порт на loopback, не 443",
             "pattern": "^[0-9]{1,5}(-[0-9]{1,5})?$",
             "type": "string"
           },
@@ -3557,6 +3573,15 @@
               "custom"
             ],
             "type": "string"
+          },
+          "server_name": {
+            "description": "SNI для клиентов, если dest — IP (цель из подбора соседей)",
+            "maxLength": 253,
+            "type": "string"
+          },
+          "sni443": {
+            "description": "За SNI-роутер ноды на 443 (true) или на свой порт (false). Нет — панель решает сама: за роутер, если он включён у ноды и протокол это умеет; на ноде в режиме Вручную или Эксперт с портом 443 — на свой порт",
+            "type": "boolean"
           },
           "tags": {
             "description": "Метки подключения, как у пользователя",
@@ -6765,6 +6790,10 @@
           "shared": {
             "type": "boolean"
           },
+          "sni443_possible": {
+            "description": "Подключение этого пресета можно поставить за SNI-роутер ноды на общий 443: VLESS, Trojan или AnyTLS по TCP с TLS или REALITY. У своего конфига становится известно после записи шаблона",
+            "type": "boolean"
+          },
           "sub_name": {
             "type": "string"
           },
@@ -6787,7 +6816,8 @@
           "default_port",
           "default_name",
           "sub_name",
-          "default"
+          "default",
+          "sni443_possible"
         ],
         "type": "object"
       },

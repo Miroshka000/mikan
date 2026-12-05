@@ -95,12 +95,20 @@ type NewInbound struct {
 	Fields        map[string]any       // schema fields for Type
 	DisplayName   string               // optional subscription name
 	Port          string               // "": the preset's or schema type's default
-	Dest          string               // a REALITY preset's target; "": the default
+	Dest          string               // a REALITY preset's target; "": siteFor's pick
+	ServerName    string               // the name clients send with Dest; "" takes the host of Dest
 	Config        string               // the template of presets.Custom
 	ClientFormats *proto.ClientFormats // expert per-format client overrides
 	CertPEM       string               // optional custom TLS cert PEM (expert mode)
 	KeyPEM        string               // optional custom TLS private key PEM (expert mode)
 	Tags          []string             // the admin's labels, as a user's (EncodeTags)
+	// SNI443 puts the inbound behind the node's SNI router on 443 or keeps it on a port of
+	// its own; nil leaves it to behindRouter.
+	SNI443 *bool
+	// Outbound is how its traffic leaves for the internet: direct ("" too), warp, or node
+	// through ExitNodeID.
+	Outbound   string
+	ExitNodeID int64
 	// KeepClient: the caller may not say where clients connect (an API key, a support
 	// operator outside the extended mode): a template that does is ErrClientEndpoint.
 	KeepClient bool
@@ -199,6 +207,8 @@ type preparedInbound struct {
 	keyPEM      string
 	displayName string
 	tags        []string
+	outbound    string // direct, warp or node
+	exitNodeID  int64  // for outbound node
 }
 
 // Create adds an inbound: a preset's with fresh keys, a schema type with fields, or a custom template.
@@ -238,51 +248,27 @@ func (s *Inbounds) prepareInbound(ctx context.Context, in NewInbound, reserved [
 		}
 		defPort, defNet = sch.DefaultPort, sch.Network
 	}
-	port := in.Port
-	if port == "" && defPort != "" {
-		if port, err = s.defaultPortExcluding(ctx, node, defPort, defNet, reserved, ignoreInboundIDs); err != nil {
+	config, err := baseConfig(in, info, fromSchema)
+	if err != nil {
+		return preparedInbound{}, err
+	}
+	// Behind the router or on a port of its own, then the site: a name behind the router is
+	// shared with the other inbounds there.
+	config, routed, err := placeBehindRouter(node, in, config)
+	if err != nil {
+		return preparedInbound{}, err
+	}
+	if info.ID != presets.Custom || fromSchema {
+		if config, err = s.withSite(ctx, node, config, in, routed); err != nil {
 			return preparedInbound{}, err
 		}
+	}
+	port, err := s.newPort(ctx, node, in, routed, defPort, defNet, reserved, ignoreInboundIDs)
+	if err != nil {
+		return preparedInbound{}, err
 	}
 	if err := checkNewPort(port); err != nil {
 		return preparedInbound{}, err
-	}
-	config := in.Config
-	if fromSchema {
-		tpl, err := proto.BuildFromSchema(in.Type, in.Fields, true)
-		if err != nil {
-			return preparedInbound{}, err
-		}
-		config = proto.Marshal(tpl)
-		if tpl["reality-config"] != nil {
-			dest, _ := presets.Dest(tpl)
-			if target, name, own, err := s.ownSite(ctx, node, in.Dest); err != nil {
-				return preparedInbound{}, err
-			} else if own && (dest == "" || dest == presets.DefaultDest) {
-				if config, err = editTemplate(config, InboundPatch{Dest: &target, ServerName: &name}); err != nil {
-					return preparedInbound{}, err
-				}
-			} else if in.Dest != "" {
-				if config, err = editTemplate(config, InboundPatch{Dest: &in.Dest}); err != nil {
-					return preparedInbound{}, err
-				}
-			}
-		}
-	} else if info.ID != presets.Custom {
-		dest, site := in.Dest, ""
-		if target, name, own, err := s.ownSite(ctx, node, dest); err != nil {
-			return preparedInbound{}, err
-		} else if own {
-			dest, site = target, name
-		}
-		if config, err = presets.NewConfig(info.ID, dest); err != nil {
-			return preparedInbound{}, err
-		}
-		if site != "" {
-			if config, err = editTemplate(config, InboundPatch{Dest: &dest, ServerName: &site}); err != nil {
-				return preparedInbound{}, err
-			}
-		}
 	}
 	if (in.CertPEM != "" || in.KeyPEM != "") && node.Mode != NodeModeExpert {
 		return preparedInbound{}, &proto.Error{Code: "config_expert_only", Field: "cert_pem"}
@@ -328,6 +314,8 @@ func (s *Inbounds) prepareInbound(ctx context.Context, in NewInbound, reserved [
 		keyPEM:      keyPEM,
 		displayName: strings.TrimSpace(in.DisplayName),
 		tags:        slices.Clone(in.Tags),
+		outbound:    in.Outbound,
+		exitNodeID:  in.ExitNodeID,
 	}, nil
 }
 
@@ -364,6 +352,9 @@ func (s *Inbounds) writeInbound(ctx context.Context, q *db.Queries, p preparedIn
 		if err := syncDefaultHost(ctx, q, row); err != nil {
 			return db.Inbound{}, err
 		}
+	}
+	if row, err = s.writeExit(ctx, q, row, p); err != nil {
+		return db.Inbound{}, err
 	}
 	if len(p.tags) == 0 {
 		return row, nil
@@ -530,6 +521,10 @@ func (s *Inbounds) update(ctx context.Context, id int64, p InboundPatch) (prev, 
 		if perr == nil && clientTarget(nt) != clientTarget(pt) {
 			return fail(ErrClientEndpoint)
 		}
+	}
+	// Behind the router an inbound is not on 443, which the router holds.
+	if next.Port, err = s.sni443Port(ctx, prev, next, p); err != nil {
+		return fail(err)
 	}
 	if p.DisplayName != nil {
 		next.DisplayName = strings.TrimSpace(*p.DisplayName)
