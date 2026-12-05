@@ -39,20 +39,23 @@ func baseConfig(in NewInbound, info presets.Info, fromSchema bool) (string, erro
 	return in.Config, nil
 }
 
-// placeBehindRouter marks the template for the SNI router when the inbound goes behind it
-// (behindRouter) and says so; a template the router cannot take is the admin's refusal to
-// read (an *EditError of sni443), one that does not parse is left for the checks to refuse.
+// placeBehindRouter marks the template for the SNI router or takes the mark off, as the
+// inbound goes behind it or not (behindRouter; an admin's own template that is marked already
+// stays so unless the admin says no), and says which. A template the router cannot take is
+// the admin's refusal to read (an *EditError of sni443); one that does not parse is left for
+// the checks to refuse.
 func placeBehindRouter(node db.Node, in NewInbound, config string) (string, bool, error) {
 	t, err := proto.Parse(config)
 	if err != nil {
 		return config, false, nil
 	}
-	if !behindRouter(node, in, t) {
-		return config, false, nil
+	marked := proto.SNI443(t)
+	want := behindRouter(node, in, t) || in.SNI443 == nil && marked
+	if want == marked {
+		return config, want, nil
 	}
-	on := true
-	config, err = editTemplate(config, InboundPatch{SNI443: &on})
-	return config, err == nil, err
+	config, err = editTemplate(config, InboundPatch{SNI443: &want})
+	return config, want && err == nil, err
 }
 
 // behindRouter says whether a new inbound goes behind the node's SNI router on 443: as the

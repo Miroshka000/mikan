@@ -254,3 +254,28 @@ func TestCreateWithAnExit(t *testing.T) {
 		t.Fatalf("itself as the exit: %v", err)
 	}
 }
+
+// An admin's own template marked for the router keeps the mark, and so leaves 443 to the
+// router; the admin's no takes the mark off.
+func TestCreateOwnTemplateMarkedForTheRouter(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	st, s := inbounds(t, &now, nil)
+	ctx := context.Background()
+	id := remoteWithDomain(t, st, now, "own", "198.51.100.50", "")
+	marked := "type: anytls\nmikan:\n  sni443: true\n"
+	in, err := s.Create(ctx, NewInbound{NodeID: id, Preset: presets.Custom, Config: marked, Port: "443"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !routed(t, in) || in.Port == "443" {
+		t.Fatalf("marked: behind the router %v on %s", routed(t, in), in.Port)
+	}
+	no := false
+	in, err = s.Create(ctx, NewInbound{NodeID: id, Preset: presets.Custom, Config: marked, Port: "443", SNI443: &no})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if routed(t, in) || in.Port != "443" {
+		t.Fatalf("the admin's no: behind the router %v on %s", routed(t, in), in.Port)
+	}
+}
