@@ -232,9 +232,8 @@ func (d Deps) Scan(ctx context.Context, req ScanRequest) (Scan, error) {
 	if d.ScanTargets != nil {
 		if r, err := d.ScanTargets(ctx, nodeapi.TargetScanRequest{IP: ip, Limit: limit, Wide: wide}); err == nil {
 			res.Scanned, res.FromNode = r.Scanned, true
-			if r.Results != nil {
-				res.Results = r.Results
-			}
+			// A site under another country's zone would stand out on this node.
+			res.Results = scan.LocalSites(r.Results, n.Country)
 			return res, nil
 		}
 	}
@@ -254,8 +253,6 @@ func (d Deps) Scan(ctx context.Context, req ScanRequest) (Scan, error) {
 		return res, &NoIPError{Host: ip, Err: err}
 	}
 	res.Scanned = scanned
-	if found != nil {
-		res.Results = found
-	}
+	res.Results = scan.LocalSites(found, n.Country)
 	return res, nil
 }
