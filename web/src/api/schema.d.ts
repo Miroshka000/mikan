@@ -6863,7 +6863,7 @@ export interface components {
              * @description Почему последняя попытка не удалась; сети прошлой удачной загрузки остаются в силе. После удачной пусто
              * @enum {string}
              */
-            error?: "address_blocked" | "dns" | "refused" | "timeout" | "tls" | "redirect" | "status" | "too_big" | "format" | "too_many" | "total" | "network";
+            error?: "address_blocked" | "dns" | "refused" | "timeout" | "tls" | "redirect" | "status" | "too_big" | "format" | "too_many" | "too_wide" | "total" | "network";
             /**
              * Format: date-time
              * @description Последняя удачная загрузка; нет — её ещё не было

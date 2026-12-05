@@ -56,6 +56,38 @@ func TestDigestList(t *testing.T) {
 	}
 }
 
+// A list may refuse a sixteenth of the IPv4 addresses and of the IPv6 ones the internet's come
+// from (2000::/3), counted once merged and with the protected networks out: one of /8s and /16s
+// each wide enough on its own, past that, is broken or poisoned, and would shut out whole
+// countries and the admin with them.
+func TestDigestListCoverage(t *testing.T) {
+	lines := func(n int, line func(i int) string) []byte {
+		var b strings.Builder
+		for i := range n {
+			b.WriteString(line(i) + "\n")
+		}
+		return []byte(b.String())
+	}
+	v4 := func(i int) string { return strconv.Itoa(11+i) + ".0.0.0/8" } // past 10/8, which is protected
+	v6 := func(i int) string { return strconv.FormatInt(0x2000+int64(i), 16) + "::/16" }
+	for _, c := range []struct {
+		name string
+		body []byte
+		ok   bool
+	}{
+		{"16 IPv4 /8s", lines(16, v4), true},
+		{"17 IPv4 /8s", lines(17, v4), false},
+		{"16 IPv4 /8s and the protected 10/8", append(lines(16, v4), "10.0.0.0/8\n"...), true},
+		{"512 IPv6 /16s", lines(512, v6), true},
+		{"513 IPv6 /16s", lines(513, v6), false},
+	} {
+		_, err := digestList(c.body)
+		if c.ok && err != nil || !c.ok && failCode(err) != FailTooWide {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+}
+
 // A list may add MaxListNetworks networks to the nodes' deny list, counted once merged.
 func TestDigestListLimit(t *testing.T) {
 	apart := func(n int) []byte {

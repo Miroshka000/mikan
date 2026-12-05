@@ -117,6 +117,25 @@ func newNetSet(ps []netip.Prefix) netSet {
 	return netSet{merge(s.v4), merge(s.v6)}
 }
 
+// size4 is how many IPv4 addresses the set holds.
+func (s netSet) size4() uint64 {
+	var n uint64
+	for _, r := range s.v4 {
+		n += r.last.lo - r.first.lo + 1
+	}
+	return n
+}
+
+// size6 is how many IPv6 /32 networks the set's IPv6 addresses take, a span narrower than one
+// counted as one: a list's IPv6 is weighed in those (maxListSpan6).
+func (s netSet) size6() uint64 {
+	var n uint64
+	for _, r := range s.v6 {
+		n += r.last.minus(r.first).hi>>32 + 1
+	}
+	return n
+}
+
 func (s netSet) union(o netSet) netSet {
 	return netSet{merge(slices.Concat(s.v4, o.v4)), merge(slices.Concat(s.v6, o.v6))}
 }

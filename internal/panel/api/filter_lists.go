@@ -31,7 +31,7 @@ type IngressListView struct {
 	Skipped      int        `json:"skipped" doc:"Строк последней удачной загрузки, которые не взяты: не сеть или сеть шире /8 (у IPv6 шире /16)"`
 	FetchedAt    *time.Time `json:"fetched_at,omitempty" doc:"Последняя удачная загрузка; нет — её ещё не было"`
 	CheckedAt    *time.Time `json:"checked_at,omitempty" doc:"Последняя попытка, удачная или нет"`
-	Error        string     `json:"error,omitempty" enum:"address_blocked,dns,refused,timeout,tls,redirect,status,too_big,format,too_many,total,network" doc:"Почему последняя попытка не удалась; сети прошлой удачной загрузки остаются в силе. После удачной пусто"`
+	Error        string     `json:"error,omitempty" enum:"address_blocked,dns,refused,timeout,tls,redirect,status,too_big,format,too_many,too_wide,total,network" doc:"Почему последняя попытка не удалась; сети прошлой удачной загрузки остаются в силе. После удачной пусто"`
 	ResponseCode int        `json:"response_code" doc:"HTTP-статус последнего ответа; 0 — ответа не было"`
 	CreatedAt    time.Time  `json:"created_at"`
 }

@@ -5471,6 +5471,7 @@
         "too_big": "the file is larger than 2 MiB",
         "format": "the answer holds no network, it is not a list",
         "too_many": "the list holds more than {max} networks",
+        "too_wide": "the list's networks would shut out too large a part of the internet: it looks broken",
         "total": "with the other enabled lists, more than {total} networks",
         "network": "the connection broke"
       }

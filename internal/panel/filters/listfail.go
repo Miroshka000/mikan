@@ -15,6 +15,7 @@ const (
 	FailTooBig   = "too_big"         // the answer is longer than maxListBody
 	FailFormat   = "format"          // no network in it: an error page, a login form
 	FailTooMany  = "too_many"        // more than MaxListNetworks networks, merged
+	FailTooWide  = "too_wide"        // more addresses than maxListSpan4 or maxListSpan6, merged
 	FailTotal    = "total"           // with the other enabled lists, more than MaxListsNetworks
 	FailNetwork  = "network"         // the connection broke some other way
 )

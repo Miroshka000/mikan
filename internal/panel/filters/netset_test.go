@@ -16,21 +16,13 @@ func prefixes(t *testing.T, ss ...string) []netip.Prefix {
 	return out
 }
 
-// contains, size4 and equal look into a set for the tests.
+// contains and equal look into a set for the tests.
 func (s netSet) contains(a netip.Addr) bool {
 	v, spans := toU128(a.Unmap()), s.v6
 	if a.Unmap().Is4() {
 		spans = s.v4
 	}
 	return slices.ContainsFunc(spans, func(r span) bool { return r.first.cmp(v) <= 0 && v.cmp(r.last) <= 0 })
-}
-
-func (s netSet) size4() uint64 {
-	var n uint64
-	for _, r := range s.v4 {
-		n += r.last.lo - r.first.lo + 1
-	}
-	return n
 }
 
 func (s netSet) equal(o netSet) bool {

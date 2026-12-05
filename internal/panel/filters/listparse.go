@@ -18,6 +18,13 @@ const (
 	// in it must not shut every user out. Wider ones are skipped.
 	minListBits4 = 8
 	minListBits6 = 16
+	// The most a list may refuse, merged and with the protected networks out: a sixteenth of
+	// the IPv4 addresses, and of the IPv6 ones the internet's come from (2000::/3) in /32
+	// networks. Lists of scanners stay far below; one past that, of networks each narrow
+	// enough on its own, is broken or poisoned and would shut out whole countries, the admin
+	// with them.
+	maxListSpan4 = 1 << 28
+	maxListSpan6 = 1 << 25
 )
 
 // protectedNets are never refused because of a list: loopback, the private networks and ULA,
@@ -90,6 +97,9 @@ func digestList(body []byte) (listDigest, error) {
 		return listDigest{}, &listError{code: FailFormat}
 	}
 	set := newNetSet(nets).minus(protectedNets)
+	if set.size4() > maxListSpan4 || set.size6() > maxListSpan6 {
+		return listDigest{}, &listError{code: FailTooWide}
+	}
 	// Each span is one network at least: a list of too many spans is refused before its
 	// networks are made, which a 2 MiB list of single addresses would take megabytes for.
 	if len(set.v4)+len(set.v6) > MaxListNetworks {

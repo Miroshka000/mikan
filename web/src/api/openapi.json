@@ -6925,6 +6925,7 @@
               "too_big",
               "format",
               "too_many",
+              "too_wide",
               "total",
               "network"
             ],
