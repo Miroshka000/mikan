@@ -1,3 +1,5 @@
+use std::sync::mpsc;
+
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 
@@ -18,6 +20,17 @@ fn menu_at(section: Section) -> Menu {
 /// What `mikan admin url` prints: the link, then the login.
 fn read_link(m: &mut Menu) {
     m.url = Task::Done(Ok(format!("{LINK}\nLogin: admin")));
+}
+
+/// Ends a job of the Backups section with result, as the next tick sees it.
+fn finish(m: &mut Menu, restoring: bool, result: Result<String, String>) {
+    let (tx, rx) = mpsc::channel();
+    tx.send(result).unwrap();
+    m.job = Task::Running(rx);
+    m.job_at = Section::Backups;
+    m.restoring = restoring;
+    m.tick();
+    assert!(m.job.done().is_some());
 }
 
 /// The rows of the screen as text.
@@ -85,4 +98,25 @@ fn the_link_is_copied_and_printed_whole() {
     let text = m.farewell().expect("the notes and the link");
     assert!(text.starts_with("New admin password:"), "{text}");
     assert_eq!(text.lines().last(), Some(LINK), "{text}");
+}
+
+// What the menu read from the panel belongs to the data a restore replaces: after a restore
+// that succeeded it is read again, after a backup or a failed restore it stays.
+#[test]
+fn a_restore_forgets_what_was_read_from_the_panel() {
+    let mut m = menu_at(Section::Backups);
+    read_link(&mut m);
+    m.nodes = Task::Done(Ok("1  old  203.0.113.7".into()));
+    m.scan = Task::Done(Ok(sites::Scan::default()));
+    m.rows = vec![Site::default()];
+    m.print_link = true;
+    let read = |m: &Menu| m.url.done().is_some() && m.nodes.done().is_some() && m.scan.done().is_some() && !m.rows.is_empty();
+    finish(&mut m, false, Ok("Saved /opt/mikan/backups/mikan-1.tar.gz".into()));
+    assert!(read(&m), "a backup changes nothing");
+    finish(&mut m, true, Err("the archive is empty".into()));
+    assert!(read(&m), "a failed restore changes nothing");
+    assert!(m.farewell().is_some_and(|t| t.ends_with(LINK)));
+    finish(&mut m, true, Ok("Restored from /opt/mikan/backups/mikan-1.tar.gz".into()));
+    assert!(m.url.idle() && m.nodes.idle() && m.scan.idle() && m.rows.is_empty(), "read again when their sections open");
+    assert!(m.farewell().is_none(), "the link of before the restore is not printed");
 }

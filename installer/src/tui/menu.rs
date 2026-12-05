@@ -148,6 +148,8 @@ pub struct Menu {
     job: Job,
     job_title: String,
     job_at: Section,
+    /// Whether the job act() started last is a restore.
+    restoring: bool,
     last_status: Option<Status>,
     /// What stays in the terminal after the menu closes: new keys, links, passwords.
     notes: Vec<String>,
@@ -214,6 +216,7 @@ impl Menu {
             job: Task::Idle,
             job_title: String::new(),
             job_at: Section::Status,
+            restoring: false,
             last_status: None,
             notes: Vec::new(),
             print_link: false,
@@ -317,11 +320,29 @@ impl Menu {
         }
         match self.section() {
             Section::Logs if self.logs.is_none() => self.start_logs(),
+            Section::Backups => self.backups = backup::backups(),
+            _ => self.read_panel(),
+        }
+    }
+
+    /// Starts reading what Access or Nodes shows of the panel, unless it is read already.
+    fn read_panel(&mut self) {
+        match self.section() {
             Section::Access if self.url.idle() => self.url = job(|| admin_text(&["url"])),
             Section::Nodes if self.nodes.idle() => self.nodes = job(|| admin_text(&["node", "list"])),
-            Section::Backups => self.backups = backup::backups(),
             _ => {}
         }
+    }
+
+    /// A restore put the backup's data in place: the link, the nodes and the sites read
+    /// before it may be another server's, so they are read again (the section open now at
+    /// once, the others when they open).
+    fn forget_panel(&mut self) {
+        self.url = Task::Idle;
+        self.nodes = Task::Idle;
+        self.scan = Task::Idle;
+        self.rows.clear();
+        self.read_panel();
     }
 
     /// The panel's link, once read: the first line `mikan admin url` printed.
@@ -469,6 +490,7 @@ impl Menu {
     }
 
     fn act(&mut self, a: Act, value: String) {
+        let restoring = matches!(a, Act::Restore(_));
         let (title, j): (&str, Job) = match a {
             Act::ResetPassword => ("New admin password", job(|| admin_text(&["reset-password"]))),
             Act::ResetPath => ("New secret link", job(|| admin_text(&["reset-path"]))),
@@ -510,6 +532,7 @@ impl Menu {
         self.job_title = title.to_owned();
         self.job_at = self.section();
         self.job = j;
+        self.restoring = restoring;
     }
 
     fn prompt_key(&mut self, k: KeyEvent) {
@@ -565,7 +588,12 @@ impl Screen for Menu {
                 self.notes.push(format!("{}:\n{text}", self.job_title));
             }
             match self.job_at {
-                Section::Backups => self.backups = backup::backups(),
+                Section::Backups => {
+                    self.backups = backup::backups();
+                    if self.restoring && matches!(self.job.done(), Some(Ok(_))) {
+                        self.forget_panel();
+                    }
+                }
                 Section::Uninstall => self.gone = matches!(self.job.done(), Some(Ok(_))),
                 Section::Access => self.url = job(|| admin_text(&["url"])),
                 Section::Nodes => self.nodes = job(|| admin_text(&["node", "list"])),
