@@ -3,6 +3,7 @@ package subsrc
 import (
 	"context"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"mikan/internal/panel/store/db"
@@ -10,6 +11,12 @@ import (
 )
 
 var snippetRefRe = regexp.MustCompile(`\{\{snippet:([a-z0-9][a-z0-9_-]{0,63})\}\}`)
+
+// MaxSnippetDepth is how deep snippets may include snippets that include more. No snippet is
+// blank (the API refuses one), so every reference adds at least a byte to an output capped
+// at MaxTemplateSize and the fan-out of a level is bounded by the size; each level copies
+// what the ones below it made, so the depth bounds the work.
+const MaxSnippetDepth = 8
 
 // SnippetPlaceholder formats the canonical reference token inserted into sub templates.
 func SnippetPlaceholder(slug string) string {
@@ -184,6 +191,9 @@ func resolveSnippet(slug string, snippets map[string]string, stack map[string]bo
 			return "", submodel.TemplateErr("template_size", "")
 		}
 		return body, nil
+	}
+	if len(stack) >= MaxSnippetDepth {
+		return "", submodel.TemplateErr("template_snippet_depth", strconv.Itoa(MaxSnippetDepth))
 	}
 	stack[slug] = true
 	defer delete(stack, slug)

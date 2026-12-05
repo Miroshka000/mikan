@@ -7,7 +7,7 @@ import { Drawer } from "../../../components/overlay";
 import { Select } from "../../../components/select";
 import { SwitchRow } from "../../../components/switch";
 import { useToast } from "../../../components/toast";
-import { Button, EmptyState, Field, Pill } from "../../../components/ui";
+import { Button, EmptyState, ErrorState, Field, Pill, Skeleton } from "../../../components/ui";
 import { t } from "../../../i18n";
 import { nodeLabel } from "../../../lib/node-label";
 import { SchemaForm } from "../inbound/schema-form";
@@ -57,7 +57,11 @@ export function NodeProfilesDrawer({ open, onClose }: { open: boolean; onClose: 
     >
       {view.mode === "list" ? (
         <div className="space-y-3">
-          {!profiles.data || profiles.data.length === 0 ? (
+          {profiles.isError ? (
+            <ErrorState text={errorText(profiles.error)} onRetry={profiles.isFetching ? undefined : () => void profiles.refetch()} />
+          ) : !profiles.data ? (
+            <Skeleton style={{ display: "block", height: 96, borderRadius: 16 }} />
+          ) : profiles.data.length === 0 ? (
             <EmptyState title={t("nodes.profiles.emptyTitle")} text={t("nodes.profiles.emptyText")} />
           ) : (
             profiles.data.map((p) => (
@@ -82,7 +86,13 @@ export function NodeProfilesDrawer({ open, onClose }: { open: boolean; onClose: 
                     <Button size="sm" onClick={() => setView({ mode: "edit", profile: p })}>
                       {t("nodes.profiles.edit")}
                     </Button>
-                    <Button size="sm" variant="ghost" loading={remove.isPending && remove.variables === p.id} onClick={() => remove.mutate(p.id)}>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={t("nodes.profiles.deleteProfile", { name: p.name })}
+                      loading={remove.isPending && remove.variables === p.id}
+                      onClick={() => remove.mutate(p.id)}
+                    >
                       <Trash2 size={14} aria-hidden />
                     </Button>
                   </div>
@@ -222,7 +232,7 @@ function ProfileEditor({ profile, onDone }: { profile?: NodeProfile; onDone: () 
                   <option value="schema">{t("inbounds.addKindSchema")}</option>
                 </Select>
                 {items.length > 1 ? (
-                  <Button size="sm" variant="ghost" onClick={() => setItems((prev) => prev.filter((_, i) => i !== idx))}>
+                  <Button size="sm" variant="ghost" aria-label={t("nodes.profiles.removeItem", { n: idx + 1 })} onClick={() => setItems((prev) => prev.filter((_, i) => i !== idx))}>
                     <Trash2 size={14} aria-hidden />
                   </Button>
                 ) : null}

@@ -74,10 +74,15 @@ func (h *handlers) registerNodeProfiles() {
 	huma.Register(h.api, op("apply-node-profile", http.MethodPost, "/api/v1/node-profiles/{id}/apply", "Применить профиль подключений к нодам", 0), h.applyNodeProfile)
 }
 
-func viewNodeProfile(row db.NodeProfile) NodeProfileView {
+// viewNodeProfile is a profile as the API shows it: a reader that may not see the panel's
+// secrets (hidesSecrets) gets the items' keys as proto.Hidden, as it gets an inbound's.
+func viewNodeProfile(ctx context.Context, row db.NodeProfile) NodeProfileView {
 	items, _ := domain.DecodeProfileItems(row.Items)
 	if items == nil {
 		items = []domain.ProfileItem{}
+	}
+	if hidesSecrets(ctx) {
+		domain.RedactProfileItems(items)
 	}
 	return NodeProfileView{
 		ID:          row.ID,
@@ -96,7 +101,7 @@ func (h *handlers) listNodeProfiles(ctx context.Context, _ *struct{}) (*nodeProf
 	}
 	out := &nodeProfilesOutput{Body: make([]NodeProfileView, 0, len(rows))}
 	for _, r := range rows {
-		out.Body = append(out.Body, viewNodeProfile(r))
+		out.Body = append(out.Body, viewNodeProfile(ctx, r))
 	}
 	return out, nil
 }
@@ -126,7 +131,7 @@ func (h *handlers) createNodeProfile(ctx context.Context, in *createNodeProfileI
 		return nil, err
 	}
 	h.audit(ctx, sessionOf(ctx).AdminID, "node_profile.create", "node_profile", strconv.FormatInt(row.ID, 10), map[string]any{"name": row.Name})
-	return &nodeProfileOutput{Body: viewNodeProfile(row)}, nil
+	return &nodeProfileOutput{Body: viewNodeProfile(ctx, row)}, nil
 }
 
 func (h *handlers) updateNodeProfile(ctx context.Context, in *patchNodeProfileInput) (*nodeProfileOutput, error) {
@@ -168,7 +173,7 @@ func (h *handlers) updateNodeProfile(ctx context.Context, in *patchNodeProfileIn
 		return nil, err
 	}
 	h.audit(ctx, sessionOf(ctx).AdminID, "node_profile.update", "node_profile", strconv.FormatInt(row.ID, 10), map[string]any{"name": row.Name})
-	return &nodeProfileOutput{Body: viewNodeProfile(row)}, nil
+	return &nodeProfileOutput{Body: viewNodeProfile(ctx, row)}, nil
 }
 
 func (h *handlers) deleteNodeProfile(ctx context.Context, in *nodeProfileIDInput) (*struct{}, error) {
@@ -199,8 +204,11 @@ func (h *handlers) applyNodeProfile(ctx context.Context, in *applyNodeProfileInp
 }
 
 func profileError(err error) error {
-	if errors.Is(err, domain.ErrProfileEmpty) {
+	switch {
+	case errors.Is(err, domain.ErrProfileEmpty):
 		return fieldErr("body.items", "profile_empty")
+	case errors.Is(err, domain.ErrProfileHidden):
+		return fieldErr("body.items", "profile_secret_hidden")
 	}
 	return inboundError(err, false)
 }

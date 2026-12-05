@@ -111,3 +111,23 @@ func TestSudokuEnablePureDownlinkFalseKept(t *testing.T) {
 		t.Fatal("missing enable-pure-downlink in sudoku schema")
 	}
 }
+
+// An edit that moves VLESS to WebSocket or gRPC without a path gets one, as a new inbound
+// does: without it the template stayed on TCP and the save looked done.
+func TestEditToWSOrGRPCGetsAPath(t *testing.T) {
+	for _, tr := range []string{"ws", "grpc"} {
+		tpl, err := BuildFromSchema("vless", map[string]any{"transport": "tcp", "security": "tls"}, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := ApplySchemaFields(tpl, map[string]any{"transport": tr, "security": "tls"}, false); err != nil {
+			t.Fatal(err)
+		}
+		if got := Transport(tpl); got != tr {
+			t.Errorf("%s: transport %q, template %v", tr, got, tpl)
+		}
+		if err := Validate(tpl, Options{}); err != nil {
+			t.Errorf("%s: %v", tr, err)
+		}
+	}
+}

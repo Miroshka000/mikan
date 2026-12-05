@@ -80,6 +80,18 @@ describe("schema-model", () => {
     expect(fieldsEqual({ a: 1, b: { x: 2, y: 3 } }, { b: { y: 3, x: 2 }, a: 1 })).toBe(true);
   });
 
+  it("takes a list field as the text typed so far, a trailing comma included", () => {
+    // The form keeps the input's text while the admin types: the list is made on save.
+    const typed = { transport: "tcp", security: "reality", "reality-config": { "server-names": "a.example, b.example, " } };
+    const stored = { transport: "tcp", security: "reality", "reality-config": { "server-names": ["a.example", "b.example"] } };
+    expect(normalizeFieldsForSubmit(vlessSchema, typed)).toEqual({
+      transport: "tcp",
+      security: "reality",
+      "reality-config": { "server-names": ["a.example", "b.example"] },
+    });
+    expect(fieldsEqual(normalizeFieldsForSubmit(vlessSchema, typed), normalizeFieldsForSubmit(vlessSchema, stored))).toBe(true);
+  });
+
   it("emits explicit cleared sentinels when editing previously set schema fields", () => {
     const extSchema: ProtocolSchema = {
       type: "testproto",

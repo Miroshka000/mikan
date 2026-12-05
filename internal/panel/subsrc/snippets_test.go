@@ -2,6 +2,7 @@ package subsrc
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -64,5 +65,26 @@ func TestExpandSnippets(t *testing.T) {
 	fitPrefix := strings.Repeat("x", MaxTemplateSize-len("abc")-1)
 	if gotTrim, err := ExpandSnippets(fitPrefix+"{{snippet:pad}}", map[string]string{"pad": "abc\r\n"}); err != nil || gotTrim != fitPrefix+"abc" {
 		t.Fatalf("expected stripped snippet to fit within limit, got err=%v", err)
+	}
+}
+
+// Snippets that include snippets stop at MaxSnippetDepth: each level copies what the ones
+// below it made, so a long chain costs every expansion its length once per level.
+func TestExpandSnippetsDepth(t *testing.T) {
+	chain := func(n int) map[string]string {
+		s := map[string]string{"s0": "- MATCH,DIRECT"}
+		for i := 1; i <= n; i++ {
+			s["s"+strconv.Itoa(i)] = "{{snippet:s" + strconv.Itoa(i-1) + "}}"
+		}
+		return s
+	}
+	top := "{{snippet:s" + strconv.Itoa(MaxSnippetDepth) + "}}"
+	if got, err := ExpandSnippets(top, chain(MaxSnippetDepth)); err != nil || got != "- MATCH,DIRECT" {
+		t.Fatalf("%d levels: %q, %v", MaxSnippetDepth, got, err)
+	}
+	deeper := "{{snippet:s" + strconv.Itoa(MaxSnippetDepth+1) + "}}"
+	var te *submodel.TemplateError
+	if _, err := ExpandSnippets(deeper, chain(MaxSnippetDepth+1)); !errors.As(err, &te) || te.Code != "template_snippet_depth" || te.Detail != strconv.Itoa(MaxSnippetDepth) {
+		t.Fatalf("%d levels: %v", MaxSnippetDepth+1, err)
 	}
 }

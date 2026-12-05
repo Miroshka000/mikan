@@ -34,15 +34,17 @@ export function AddNodeDrawer({ open, onOpenChange, onJoined }: { open: boolean;
   const toast = useToast();
   const settings = useSettings();
   const [form, setForm] = useState(NEW_NODE);
-  const [mode, setMode] = useState<NodeMode>("auto");
+  // null: the panel's default, which may arrive after the drawer opened; a pick is the admin's.
+  const [picked, setPicked] = useState<NodeMode | null>(null);
+  const mode = picked ?? settings.data?.default_node_mode ?? "auto";
   const [errors, setErrors] = useState<Record<string, string>>({});
   useEffect(() => {
     if (open) {
       setForm(NEW_NODE);
-      setMode(settings.data?.default_node_mode ?? "auto");
+      setPicked(null);
       setErrors({});
     }
-  }, [open, settings.data?.default_node_mode]);
+  }, [open]);
   const create = useMutation({
     mutationFn: (body: Schemas["CreateNodeInputBody"]) => unwrap(api.POST("/api/v1/nodes", { body })),
     onSuccess: (r) => {
@@ -96,7 +98,7 @@ export function AddNodeDrawer({ open, onOpenChange, onJoined }: { open: boolean;
           <Segmented<NodeMode>
             label={t("nodes.modeLabel")}
             value={mode}
-            onChange={setMode}
+            onChange={setPicked}
             options={MODE_OPTIONS.map((o) => ({ value: o.value, label: t(o.labelKey) }))}
           />
         </Field>

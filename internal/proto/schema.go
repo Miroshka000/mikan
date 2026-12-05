@@ -429,19 +429,17 @@ func applySecuredTransport(t Template, typ string, fields map[string]any, fillSe
 		delete(t, "grpc-service-name")
 		delete(t, "xhttp-config")
 		setExtField(t, "flow", "")
+		// The path is what makes the transport WebSocket (Transport): an edit that picks it
+		// without one gets a path as a new inbound does, not a template left on TCP.
 		p, _ := fields["ws-path"].(string)
 		if p == "" {
 			if cur, _ := t["ws-path"].(string); cur != "" {
 				p = cur
-			} else if fillSecrets {
+			} else {
 				p = "/" + randomHex(5)
 			}
 		}
-		if p != "" {
-			t["ws-path"] = p
-		} else {
-			delete(t, "ws-path")
-		}
+		t["ws-path"] = p
 	case "grpc":
 		delete(t, "ws-path")
 		delete(t, "xhttp-config")
@@ -450,15 +448,11 @@ func applySecuredTransport(t Template, typ string, fields map[string]any, fillSe
 		if g == "" {
 			if cur, _ := t["grpc-service-name"].(string); cur != "" {
 				g = cur
-			} else if fillSecrets {
+			} else {
 				g = randomHex(4)
 			}
 		}
-		if g != "" {
-			t["grpc-service-name"] = g
-		} else {
-			delete(t, "grpc-service-name")
-		}
+		t["grpc-service-name"] = g
 	case "xhttp":
 		delete(t, "ws-path")
 		delete(t, "grpc-service-name")

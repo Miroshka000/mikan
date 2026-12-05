@@ -9,7 +9,6 @@ import {
   formatStringList,
   generateFieldSecret,
   isFieldVisible,
-  parseStringList,
   type FieldValues,
 } from "./schema-model";
 
@@ -214,7 +213,9 @@ function SchemaFieldInput({
           spellCheck={false}
           autoComplete="off"
           aria-invalid={!!error}
-          onChange={(e) => onChange(parseStringList(e.target.value))}
+          // The text as typed: parsed into a list it would drop the comma before the next value.
+          // normalizeFieldsForSubmit parses it on save.
+          onChange={(e) => onChange(e.target.value)}
         />
       </Field>
     );

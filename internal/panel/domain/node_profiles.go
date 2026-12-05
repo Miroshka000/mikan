@@ -18,6 +18,7 @@ var (
 	ErrUnknownProfile = errors.New("unknown_profile")
 	ErrProfileEmpty   = errors.New("profile_empty")
 	ErrProfileName    = errors.New("profile_name_bad")
+	ErrProfileHidden  = errors.New("profile_secret_hidden")
 )
 
 // ProfileItem describes one connection template in a reusable node connection profile.
@@ -54,12 +55,30 @@ func DecodeProfileItems(raw []byte) ([]ProfileItem, error) {
 	return items, nil
 }
 
+// RedactProfileItems hides the secrets items keep (a custom template's, a schema item's own
+// keys) from a reader that may not see them, as an inbound's template is hidden from it.
+func RedactProfileItems(items []ProfileItem) {
+	for i := range items {
+		if items[i].Config != "" {
+			items[i].Config = proto.Redact(items[i].Config)
+		}
+		if items[i].Fields != nil {
+			proto.RedactFields(items[i].Fields)
+		}
+	}
+}
+
 // ValidateProfileItems validates every item inside a connection profile before saving.
 func ValidateProfileItems(items []ProfileItem) error {
 	if len(items) == 0 {
 		return ErrProfileEmpty
 	}
 	for _, it := range items {
+		// What a reader got hidden (RedactProfileItems) comes back as proto.Hidden: saved, it
+		// would become the key of every node the profile is applied to.
+		if strings.Contains(it.Config, proto.Hidden) || hasHiddenValue(it.Fields) {
+			return ErrProfileHidden
+		}
 		switch {
 		case it.Preset == presets.Custom:
 			t, err := proto.Parse(it.Config)
@@ -191,6 +210,7 @@ func ApplyNodeProfile(ctx context.Context, st *store.Store, inbounds *Inbounds, 
 		removed := 0
 		created := 0
 		if err := st.Tx(ctx, func(q *db.Queries) error {
+			removed, created = 0, 0 // the transaction may run again (Store.Tx): only the committed one counts
 			if replace {
 				curExisting, err := q.ListNodeInbounds(ctx, node.ID)
 				if err != nil {
@@ -241,23 +261,36 @@ func unpinnedInboundIDs(ctx context.Context, q *db.Queries, existing []db.Inboun
 	return ids, nil
 }
 
+// profileItemExists says whether a node has an item already: by its name when it has one (a
+// node's names are its own, writeInbound refuses a second), else by its preset or its type
+// (a custom item's is its template's), on its port when the item names one. Applying a
+// profile again then adds nothing.
 func profileItemExists(existing []db.Inbound, it ProfileItem) bool {
-	for _, r := range existing {
-		if it.DisplayName != "" && strings.EqualFold(ProxyName(r), strings.TrimSpace(it.DisplayName)) {
-			return true
-		}
-		if it.Preset != "" && it.Preset != presets.Custom && r.Preset == it.Preset {
-			if it.Port == "" || r.Port == it.Port {
-				return true
-			}
-		}
-		if it.Type != "" {
-			if tpl, err := proto.Parse(r.Config); err == nil && tpl.Type() == it.Type {
-				if it.Port != "" && r.Port == it.Port {
-					return true
-				}
-			}
+	if name := strings.TrimSpace(it.DisplayName); name != "" {
+		return slices.ContainsFunc(existing, func(r db.Inbound) bool { return strings.EqualFold(ProxyName(r), name) })
+	}
+	typ := it.Type
+	if it.Preset == presets.Custom {
+		if t, err := proto.Parse(it.Config); err == nil {
+			typ = t.Type()
 		}
 	}
-	return false
+	return slices.ContainsFunc(existing, func(r db.Inbound) bool {
+		if it.Port != "" && r.Port != it.Port {
+			return false
+		}
+		if it.Preset != "" && it.Preset != presets.Custom {
+			return r.Preset == it.Preset
+		}
+		return typ != "" && inboundType(r) == typ
+	})
+}
+
+// inboundType is the protocol of an inbound's template; "" when it does not parse.
+func inboundType(in db.Inbound) string {
+	t, err := proto.Parse(in.Config)
+	if err != nil {
+		return ""
+	}
+	return t.Type()
 }

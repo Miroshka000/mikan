@@ -965,7 +965,9 @@
       "snippet_changed": "The snippet or templates were changed by another request — try again",
       "template_snippet_unknown": "Unknown snippet: {value}",
       "template_snippet_cycle": "Circular snippet reference: {value}",
-      "profile_empty": "A profile must have at least one connection"
+      "template_snippet_depth": "Snippets are nested deeper than {value} levels",
+      "profile_empty": "A profile must have at least one connection",
+      "profile_secret_hidden": "A hidden secret cannot be saved: type it again or clear the field"
     },
     "acme": {
       "port80_busy": "Port 80 is held by another program, and the certificate authority checks the server through it. If it is nginx or Caddy, the command below lets the check through to mikan; otherwise free the port",
@@ -4485,7 +4487,9 @@
       "replaceHint": "Removes existing connections not locked by plans before creating profile items",
       "saved": "Profile saved",
       "deleted": "Profile deleted",
-      "applied": "Applied: created {count} connections"
+      "applied": "Applied: created {count} connections",
+      "deleteProfile": "Delete profile «{name}»",
+      "removeItem": "Remove connection {n} from the profile"
     }
   },
   "serverOrder": {

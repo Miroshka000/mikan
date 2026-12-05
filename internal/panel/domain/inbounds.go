@@ -493,12 +493,6 @@ func (s *Inbounds) update(ctx context.Context, id int64, p InboundPatch) (prev, 
 	if err != nil {
 		return fail(err)
 	}
-	if p.Config == nil && node.Mode != NodeModeExpert {
-		if t, perr := proto.Parse(next.Config); perr == nil && t.Ext().Expert && !proto.HasExtraKeys(t) && t.Ext().ClientFormats == nil {
-			proto.SetExpert(t, false)
-			next.Config = proto.Marshal(t)
-		}
-	}
 	if p.ClearCert {
 		next.CertPem, next.KeyPem = "", ""
 	} else if p.CertPEM != nil || p.KeyPEM != nil {
@@ -725,15 +719,8 @@ func editTemplate(config string, p InboundPatch) (string, error) {
 		edits = append(edits, templateEdit{"fields", func(t proto.Template) error { return proto.ApplySchemaFields(t, p.SchemaFields, false) }})
 	}
 	if p.ClearFormats {
-		edits = append(edits, templateEdit{"client_formats", func(t proto.Template) error {
-			if err := proto.SetClientFormats(t, nil); err != nil {
-				return err
-			}
-			if !proto.HasExtraKeys(t) {
-				proto.SetExpert(t, false)
-			}
-			return nil
-		}})
+		// The expert marker follows in checkTemplateWithCert, once nothing expert is left.
+		edits = append(edits, templateEdit{"client_formats", func(t proto.Template) error { return proto.SetClientFormats(t, nil) }})
 	} else if p.ClientFormats != nil {
 		edits = append(edits, templateEdit{"client_formats", func(t proto.Template) error { return proto.SetClientFormats(t, p.ClientFormats) }})
 	}
@@ -809,17 +796,19 @@ func (s *Inbounds) checkTemplateWithCert(ctx context.Context, node db.Node, conf
 		return nil, "", err
 	}
 	isExpert := node.Mode == NodeModeExpert
-	if !isExpert && (t.Ext().Expert || proto.HasExtraKeys(t) || t.Ext().ClientFormats != nil) {
-		field := "mikan"
-		if proto.HasExtraKeys(t) {
-			field = "config"
-		} else if t.Ext().ClientFormats != nil {
-			field = "mikan.client_formats"
-		}
-		return nil, "", &proto.Error{Code: "config_expert_only", Field: field}
-	}
-	if isExpert && (proto.HasExtraKeys(t) || t.Ext().ClientFormats != nil) {
+	extra, formats := proto.HasExtraKeys(t), t.Ext().ClientFormats != nil
+	switch {
+	case !isExpert && extra:
+		return nil, "", &proto.Error{Code: "config_expert_only", Field: "config"}
+	case !isExpert && formats:
+		return nil, "", &proto.Error{Code: "config_expert_only", Field: "mikan.client_formats"}
+	case extra || formats:
 		proto.SetExpert(t, true)
+		config = proto.Marshal(t)
+	case t.Ext().Expert:
+		// The marker goes with what only expert mode takes: a template that holds none of it
+		// any more (cleared, or of a node that left expert mode) is saved without it.
+		proto.SetExpert(t, false)
 		config = proto.Marshal(t)
 	}
 	if err := proto.Validate(t, proto.Options{SelfStealPort: selfSteal, AllowExtraKeys: isExpert}); err != nil {
@@ -1219,6 +1208,7 @@ func (s *Inbounds) ClearDefaultInbounds(ctx context.Context, nodeID int64) (int,
 	}
 	removed := 0
 	err = s.st.Tx(ctx, func(q *db.Queries) error {
+		removed = 0 // the transaction may run again (Store.Tx): only the committed one counts
 		rows, err := q.ListNodeInbounds(ctx, node.ID)
 		if err != nil {
 			return err
@@ -1239,5 +1229,8 @@ func (s *Inbounds) ClearDefaultInbounds(ctx context.Context, nodeID int64) (int,
 		}
 		return nil
 	})
-	return removed, err
+	if err != nil {
+		return 0, err
+	}
+	return removed, nil
 }

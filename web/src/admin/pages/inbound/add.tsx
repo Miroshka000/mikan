@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { api, unwrap, type Schemas } from "../../../api/client";
 import { onFormError } from "../../../lib/fields";
 import { qk, useInboundSchema, useNodes, usePresets } from "../../../api/hooks";
@@ -23,34 +23,36 @@ export function AddDrawer({ open, onOpenChange, nodeId, nodeName }: { open: bool
   const { reset: resetValidate } = validate;
 
   const nodeMode = nodes.data?.find((n) => n.id === nodeId)?.mode ?? "auto";
-  const [kind, setKind] = useState<AddKind>("preset");
+  // The admin's picks; null takes what the node's mode and the schemas suggest, so data that
+  // arrives after the drawer opened fills the defaults without wiping a draft.
+  const [pickedKind, setPickedKind] = useState<AddKind | null>(null);
   const [preset, setPreset] = useState<string>("vless_reality_xhttp");
-  const [protoType, setProtoType] = useState<string>("vless");
-  const [schemaFields, setSchemaFields] = useState<FieldValues>({});
+  const [pickedType, setPickedType] = useState<string | null>(null);
+  const [editedFields, setEditedFields] = useState<FieldValues | null>(null);
   const [displayName, setDisplayName] = useState("");
   const [port, setPort] = useState("");
   const [config, setConfig] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const kind = pickedKind ?? (nodeMode === "auto" ? "preset" : "schema");
+  const protoType = pickedType ?? schemas.data?.[0]?.type ?? "vless";
+  const chosenSchema = schemas.data?.find((s) => s.type === protoType);
+  const schemaFields = useMemo(() => editedFields ?? (chosenSchema ? defaultFieldsForSchema(chosenSchema) : {}), [editedFields, chosenSchema]);
 
   useEffect(() => {
     if (!open) return;
-    setKind(nodeMode === "auto" ? "preset" : "schema");
+    setPickedKind(null);
+    setPickedType(null);
+    setEditedFields(null);
     setPort("");
     setDisplayName("");
     setErrors({});
     setConfig(t("inbounds.customSkeleton"));
     resetValidate();
-    const first = schemas.data?.[0];
-    if (first) {
-      setProtoType(first.type);
-      setSchemaFields(defaultFieldsForSchema(first));
-    }
-  }, [open, nodeMode, resetValidate, schemas.data]);
+  }, [open, resetValidate]);
 
   const selectProtoType = (typ: string) => {
-    setProtoType(typ);
-    const sch = schemas.data?.find((s) => s.type === typ);
-    if (sch) setSchemaFields(defaultFieldsForSchema(sch));
+    setPickedType(typ);
+    setEditedFields(null);
     setErrors({});
   };
 
@@ -79,7 +81,6 @@ export function AddDrawer({ open, onOpenChange, nodeId, nodeName }: { open: bool
   }, [kind, open]);
 
   const chosenPreset = presets.data?.find((p) => p.id === preset);
-  const chosenSchema = schemas.data?.find((s) => s.type === protoType);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -91,7 +92,9 @@ export function AddDrawer({ open, onOpenChange, nodeId, nodeName }: { open: bool
       create.mutate({ preset: "custom", node_id: nodeId, port: port.trim(), config });
       return;
     }
-    if (kind === "schema" && chosenSchema) {
+    if (kind === "schema") {
+      // Until the schemas load there is no form to send: never a preset in its place.
+      if (!chosenSchema) return;
       create.mutate({
         type: chosenSchema.type as Schemas["CreateInboundInputBody"]["type"],
         fields: normalizeFieldsForSubmit(chosenSchema, schemaFields),
@@ -131,7 +134,7 @@ export function AddDrawer({ open, onOpenChange, nodeId, nodeName }: { open: bool
             label={t("inbounds.addKindLabel")}
             value={kind}
             onChange={(v) => {
-              setKind(v);
+              setPickedKind(v);
               setErrors({});
             }}
             options={[
@@ -214,7 +217,7 @@ export function AddDrawer({ open, onOpenChange, nodeId, nodeName }: { open: bool
 
         {kind === "schema" && chosenSchema ? (
           <div className="mt-2">
-            <SchemaForm schema={chosenSchema} values={schemaFields} onChange={setSchemaFields} errors={errors} />
+            <SchemaForm schema={chosenSchema} values={schemaFields} onChange={setEditedFields} errors={errors} />
           </div>
         ) : null}
 

@@ -76,8 +76,9 @@ function ModeWizardCard() {
   });
 
   const apply = useMutation({
+    // The own node first: the wizard counts as done only once its mode is there, so a node
+    // that refused it leaves the wizard to try again.
     mutationFn: async (mode: NodeMode) => {
-      await unwrap(api.PATCH("/api/v1/settings", { body: { default_node_mode: mode, node_mode_wizard_done: true } }));
       if (localNode) {
         const wantCreate = mode === "auto" && createDefaults && (localNode.missing_defaults?.length ?? 0) > 0;
         const wantClear = mode !== "auto" && clearDefaults;
@@ -94,6 +95,7 @@ function ModeWizardCard() {
           );
         }
       }
+      await unwrap(api.PATCH("/api/v1/settings", { body: { default_node_mode: mode, node_mode_wizard_done: true } }));
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: qk.settings });
@@ -147,7 +149,8 @@ function ModeWizardCard() {
         <Button size="sm" disabled={apply.isPending} loading={dismiss.isPending} onClick={() => dismiss.mutate()}>
           {t("dashboard.modeWizard.skip")}
         </Button>
-        <Button size="sm" variant="primary" disabled={dismiss.isPending} loading={apply.isPending} onClick={() => apply.mutate(mode)}>
+        {/* Without the nodes read the own node's mode would not change: Apply waits for them. */}
+        <Button size="sm" variant="primary" disabled={dismiss.isPending || !nodes.isSuccess} loading={apply.isPending} onClick={() => apply.mutate(mode)}>
           {t("dashboard.modeWizard.apply")}
         </Button>
       </div>

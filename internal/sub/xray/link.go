@@ -183,13 +183,19 @@ func xhttpExtra(x *model.XHTTP) map[string]any {
 	return extra
 }
 
+// renderCustomURI fills an expert's own share link. {server} is the host as a link's
+// authority takes it: an IPv6 address in brackets, as net.JoinHostPort writes it for ours.
 func renderCustomURI(tmpl string, p model.Proxy) string {
 	sni := ""
 	if p.TLS != nil {
 		sni = p.TLS.SNI
 	}
+	server := p.Server
+	if strings.Contains(server, ":") {
+		server = "[" + server + "]"
+	}
 	r := strings.NewReplacer(
-		"{server}", p.Server,
+		"{server}", server,
 		"{port}", strconv.Itoa(p.Port),
 		"{uuid}", p.UUID,
 		"{username}", url.PathEscape(p.Username),

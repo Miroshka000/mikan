@@ -625,6 +625,9 @@ func (h *handlers) createInbound(ctx context.Context, in *createInboundInput) (*
 	if b.Preset == "" && b.Type == "" {
 		return nil, fieldErr("body.preset", "unknown_preset")
 	}
+	if err := expertSession(ctx, b.ClientFormats != nil, b.CertPEM != "" || b.KeyPEM != ""); err != nil {
+		return nil, err
+	}
 	if b.DisplayName != "" {
 		if name := strings.TrimSpace(b.DisplayName); name != "" {
 			if code := h.checkSubName(ctx, name); code != "" {
@@ -725,6 +728,11 @@ func (h *handlers) copyInbound(ctx context.Context, in *copyInboundInput) (*inbo
 
 func (h *handlers) updateInbound(ctx context.Context, in *patchInboundInput) (*inboundOutput, error) {
 	b := in.Body
+	formats := b.ClientFormats != nil || (b.ClearClientFormats != nil && *b.ClearClientFormats)
+	cert := b.CertPEM != nil || b.KeyPEM != nil || (b.ClearCert != nil && *b.ClearCert)
+	if err := expertSession(ctx, formats, cert); err != nil {
+		return nil, err
+	}
 	// How a name may look is the subscription's rule; that it is free, the domain's.
 	if b.DisplayName != nil {
 		if name := strings.TrimSpace(*b.DisplayName); name != "" {
@@ -782,6 +790,22 @@ func (h *handlers) updateInbound(ctx context.Context, in *patchInboundInput) (*i
 	v := h.viewInbound(ctx, row, last)
 	h.withSNIClash(ctx, &v)
 	return &inboundOutput{Body: v}, nil
+}
+
+// expertSession keeps an inbound's expert fields to the admin's session (requireSession):
+// the client configs of every format decide where clients are sent, as the client endpoint
+// does, and an own certificate, whose key its writer holds, outlasts a grant, as a node's
+// own certificate does.
+func expertSession(ctx context.Context, formats, cert bool) error {
+	if formats {
+		if err := requireSession(ctx, "client_formats"); err != nil {
+			return err
+		}
+	}
+	if cert {
+		return requireSession(ctx, "cert_pem")
+	}
+	return nil
 }
 
 // inboundError maps the domain's refusals of an inbound change to the API's codes. dest:

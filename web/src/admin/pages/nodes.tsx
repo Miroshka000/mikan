@@ -159,7 +159,7 @@ export function NodesPage() {
                 <span className="max-[760px]:hidden">{t("nodes.updateAll", { n: toUpdate.length })}</span>
               </Button>
             ) : null}
-            <Button onClick={() => setProfilesOpen(true)}>
+            <Button onClick={() => setProfilesOpen(true)} aria-label={t("nodes.profiles.title")}>
               <Layers size={18} aria-hidden />
               <span className="max-[760px]:hidden">{t("nodes.profiles.title")}</span>
             </Button>

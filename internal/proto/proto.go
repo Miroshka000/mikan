@@ -103,6 +103,17 @@ var rules = map[string]rule{
 // route around the node's REJECT rules or read files on the server.
 var managed = []string{"name", "port", "listen", "users", "certificate", "private-key"}
 
+// guarded keys stay refused where an expert template may use keys beyond its type's list
+// (mikan.expert): rule, proxy, routing-mark and egress-guard would take the listener's users
+// past the node's REJECT rules and the core's egress guard, to the server's loopback and the
+// cloud metadata; the PROXY protocol and the trusted proxies would take any peer's word for
+// a client's address; fallback-page, ech-key, client-auth-cert and xdrive-config read files
+// on the server, fallback-page handing one to every stranger; fallbacks, fallback,
+// shadow-tls, res-tls, jls-config and realm-opts dial addresses no check here has seen; udp
+// and kcp-tun bind a UDP port the panel may give another listener.
+var guarded = []string{"rule", "proxy", "routing-mark", "egress-guard", "proxy-protocol", "proxy-protocol-trusted", "trusted-proxy-header", "trusted-proxies",
+	"fallback-page", "ech-key", "client-auth-cert", "xdrive-config", "fallbacks", "fallback", "shadow-tls", "res-tls", "jls-config", "realm-opts", "udp", "kcp-tun"}
+
 // Parse reads a YAML (or JSON) template.
 func Parse(src string) (Template, error) {
 	var t Template
@@ -220,14 +231,15 @@ func (t Template) str(key string) string {
 	return s
 }
 
-// HasExtraKeys reports whether t uses listener keys outside the standard per-type allowlist.
+// HasExtraKeys reports whether t uses listener keys outside the standard per-type allowlist
+// that expert mode lets through (not the managed or guarded ones, refused in every mode).
 func HasExtraKeys(t Template) bool {
 	r, ok := rules[t.Type()]
 	if !ok {
 		return false
 	}
 	for k := range t {
-		if k != "type" && k != extKey && !slices.Contains(managed, k) && !slices.Contains(r.keys, k) {
+		if k != "type" && k != extKey && !slices.Contains(managed, k) && !slices.Contains(guarded, k) && !slices.Contains(r.keys, k) {
 			return true
 		}
 	}
@@ -247,9 +259,15 @@ func Validate(t Template, o Options) error {
 		if !isMap {
 			return fail("config_key", extKey)
 		}
-		for k := range m {
+		for k, v := range m {
 			switch k {
-			case "flow", "tls", "expert", "client", "client_formats", "cdn", "sni443":
+			case "flow", "tls", "expert", "client", "cdn", "sni443":
+			case "client_formats":
+				// A reader's Hidden with nothing saved to take back stays a string (Restore):
+				// refused here, not dropped unseen by Ext.
+				if _, isMap := v.(map[string]any); !isMap {
+					return fail("config_client_formats", extKey+"."+k)
+				}
 			default:
 				return fail("config_key", extKey+"."+k)
 			}
@@ -262,7 +280,7 @@ func Validate(t Template, o Options) error {
 		case k == "type" || k == extKey:
 		case slices.Contains(managed, k):
 			return fail("config_managed", k)
-		case !allowExtra && !slices.Contains(r.keys, k):
+		case slices.Contains(guarded, k), !allowExtra && !slices.Contains(r.keys, k):
 			return fail("config_key", k)
 		}
 	}

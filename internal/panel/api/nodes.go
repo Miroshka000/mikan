@@ -479,39 +479,17 @@ func (h *handlers) updateNode(ctx context.Context, in *patchNodeInput) (*nodeInf
 	if err != nil {
 		return nil, h.nodeErr(err)
 	}
-	seeded := 0
-	if b.CreateDefaults != nil && *b.CreateDefaults && n.Mode == domain.NodeModeAuto {
-		created, err := h.d.Inbounds.SeedDefaults(ctx, n.ID)
-		seeded = len(created)
-		if seeded > 0 {
-			h.audit(ctx, sessionOf(ctx).AdminID, "node.seed_defaults", "node", strconv.FormatInt(n.ID, 10), map[string]any{"count": seeded})
-		}
-		if err != nil {
-			h.nodesChanged()
-			if seeded > 0 {
-				h.d.Changes.SlotsChanged()
-			}
-			return nil, inboundError(err, false)
-		}
-	}
-	if b.ClearDefaults != nil && *b.ClearDefaults {
-		removed, err := h.d.Inbounds.ClearDefaultInbounds(ctx, n.ID)
-		if removed > 0 {
-			h.audit(ctx, sessionOf(ctx).AdminID, "node.clear_defaults", "node", strconv.FormatInt(n.ID, 10), map[string]any{"count": removed})
-		}
-		if err != nil {
-			h.nodesChanged()
-			if seeded > 0 || removed > 0 {
-				h.d.Changes.SlotsChanged()
-			}
-			return nil, err
-		}
-	}
+	// The node's change is stored: it is told and audited before the defaults it asks for,
+	// which may fail on their own.
 	h.nodesChanged()
 	h.d.Changes.SlotsChanged()
 	h.audit(ctx, sessionOf(ctx).AdminID, "node.update", "node", strconv.FormatInt(n.ID, 10), map[string]any{"name": n.Name, "mode": n.Mode, "public_name": n.PublicName, "enabled": n.Enabled != 0,
 		"fair_share": n.FairShare != 0, "channel_mbps": n.ChannelMbps.Int64, "http_redirect": n.HttpRedirect != 0, "sni_router": n.SniRouter != 0, "sni_by_key": n.SniByKey != 0, "front_page": n.FrontPage, "in_auto": n.NoAuto == 0, "api_lockdown": n.ApiLockdown != 0, "api_allow": n.ApiAllow, "own_ports": n.OwnPorts, "tags": domain.DecodeTags(n.Tags),
 		"billing": billingView(domain.BillingOf(n)), "custom_fields": slices.Sorted(maps.Keys(b.CustomFields))})
+	create := b.CreateDefaults != nil && *b.CreateDefaults && n.Mode == domain.NodeModeAuto
+	if err := h.nodeDefaults(ctx, n.ID, create, b.ClearDefaults != nil && *b.ClearDefaults); err != nil {
+		return nil, err
+	}
 	// The node's change is stored and told already; its fields come after it.
 	if len(fields) > 0 {
 		if err := h.d.Store.Tx(ctx, func(q *db.Queries) error { return setNodeFields(ctx, q, n.ID, fields) }); err != nil {
@@ -519,6 +497,32 @@ func (h *handlers) updateNode(ctx context.Context, in *patchNodeInput) (*nodeInf
 		}
 	}
 	return h.nodeInfo(ctx, n.ID)
+}
+
+// nodeDefaults creates the default inbounds a node lacks (create) and removes the ones no
+// tariff holds (clear). What each one did is told and audited before its error, if any,
+// comes back: SeedDefaults keeps the inbounds it made before one failed.
+func (h *handlers) nodeDefaults(ctx context.Context, nodeID int64, create, clear bool) error {
+	admin, node := sessionOf(ctx).AdminID, strconv.FormatInt(nodeID, 10)
+	if create {
+		created, err := h.d.Inbounds.SeedDefaults(ctx, nodeID)
+		if len(created) > 0 {
+			h.d.Changes.SlotsChanged()
+			h.audit(ctx, admin, "node.seed_defaults", "node", node, map[string]any{"count": len(created)})
+		}
+		if err != nil {
+			return inboundError(err, false)
+		}
+	}
+	if !clear {
+		return nil
+	}
+	removed, err := h.d.Inbounds.ClearDefaultInbounds(ctx, nodeID)
+	if removed > 0 {
+		h.d.Changes.SlotsChanged()
+		h.audit(ctx, admin, "node.clear_defaults", "node", node, map[string]any{"count": removed})
+	}
+	return err
 }
 
 // nodeRules are what a node's name and domain are checked against: the subscription's
