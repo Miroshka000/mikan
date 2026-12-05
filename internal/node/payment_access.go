@@ -85,8 +85,8 @@ func paymentRules(st nodeapi.DesiredState, globalEgress []string) map[string][]s
 }
 
 // paymentWayOut is the way out the node's rules give the renewal inbound's own traffic,
-// its exit's or WARP's IN-NAME rule, else DIRECT. DIRECT for all would take a cascaded
-// inbound's renewal traffic out of the entry node, past its exit.
+// its exit's or WARP's IN-NAME rule, else straight out (directWay). Straight out for all
+// would take a cascaded inbound's renewal traffic out of the entry node, past its exit.
 func paymentWayOut(st nodeapi.DesiredState) string {
 	prefix := "IN-NAME," + st.PaymentAccess.Inbound + ","
 	for _, r := range slices.Concat(exitRules(st), warpRules(st)) {
@@ -94,7 +94,7 @@ func paymentWayOut(st nodeapi.DesiredState) string {
 			return way
 		}
 	}
-	return "DIRECT"
+	return directWay(st)
 }
 
 type paymentTargets struct {

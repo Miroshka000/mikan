@@ -967,8 +967,9 @@ func (t *Tuner) sitesNear(ctx context.Context, w *world, n db.Node) ([]nodeapi.T
 	if w.scans == nil {
 		w.scans = map[int64][]nodeapi.TargetResult{}
 	}
-	w.scans[n.ID] = found.Results
-	return found.Results, nil
+	// A site under another country's zone would stand out on this node (scan.ForeignZone).
+	w.scans[n.ID] = scan.LocalSites(found.Results, n.Country)
+	return w.scans[n.ID], nil
 }
 
 // moveTarget points x at pick and writes the change down, with why the detector made it

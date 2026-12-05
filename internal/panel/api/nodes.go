@@ -89,6 +89,19 @@ type NodeInfo struct {
 	RouterError string `json:"router_error,omitempty" doc:"Почему нода не смогла занять порт 443"`
 	// SNIByKey: REALITY inbounds behind the router may share a name, told apart by key.
 	SNIByKey bool `json:"sni_by_key" doc:"Протоколы REALITY за общим 443 могут маскироваться под одно имя: нода узнаёт клиента каждого по его ключу"`
+	// SelfSteal: the node's REALITY protocols may show its own domain as their site, on a site
+	// of the node's own (the panel itself on the panel's node); SelfStealError says why the
+	// node could not take the port of that site on loopback.
+	SelfSteal      bool   `json:"self_steal" doc:"Протоколы REALITY ноды могут маскироваться под её собственный домен: нода сама отдаёт сайт с сертификатом домена (у ноды панели это панель). У удалённой ноды появляется, когда у неё есть домен с публичным сертификатом и версия 0.5.2.1-rc.16 или новее"`
+	SelfStealError string `json:"self_steal_error,omitempty" doc:"Почему нода не смогла запустить свой сайт на loopback: порт занят другой программой"`
+	// The node's IPv6 for the cascades of other nodes: the admin's address, the one the node
+	// found and whether the internet answered it over IPv6; how its traffic leaves for the
+	// internet; the country of its server.
+	IPv6Host        string `json:"ipv6_host" doc:"IPv6-адрес ноды, заданный админом: на него идут каскады других нод по IPv6; пусто — найденный нодой"`
+	IPv6Detected    string `json:"ipv6_detected" doc:"Публичный IPv6-адрес, который нода нашла у себя; пусто — нет или нода старше 0.5.2.1-rc.16"`
+	IPv6OK          bool   `json:"ipv6_ok" doc:"Нода выходит в интернет по IPv6: соединение по IPv6 прошло при последней проверке"`
+	EgressIPVersion string `json:"egress_ip_version" enum:",ipv4,ipv6,ipv4-prefer,ipv6-prefer" doc:"Как трафик клиентов уходит с ноды в интернет: ipv4 или ipv6 — только так, ipv4-prefer и ipv6-prefer — сначала так; пусто — как решит система"`
+	Country         string `json:"country" doc:"Страна сервера ноды, код ISO из двух букв (NL, DE); пусто — не задана"`
 	// FrontPage is the built-in page strangers get on the node's own domain through the
 	// shared 443.
 	FrontPage string `json:"front_page" enum:",maintenance,cats,custom" doc:"Заглушка для посторонних: её отдают протоколы VLESS и Trojan с XHTTP, WebSocket или gRPC на чужие запросы вместо пустого 404, а с общим портом 443 и домен ноды; пусто — нет, maintenance — технические работы, cats — котики-кликер"`
@@ -167,6 +180,11 @@ type patchNodeInput struct {
 		Mode           *string   `json:"mode,omitempty" enum:"auto,manual,expert" doc:"Режим ноды: auto, manual или expert"`
 		CreateDefaults *bool     `json:"create_defaults,omitempty" doc:"Досоздать недостающие подключения по умолчанию (для режима auto)"`
 		ClearDefaults  *bool     `json:"clear_defaults,omitempty" doc:"Удалить незанятые тарифными ограничениями подключения по умолчанию"`
+		// The node's network: its IPv6 address for the other nodes' cascades, the way its
+		// traffic leaves for the internet, the country of its server.
+		IPv6Host        *string `json:"ipv6_host,omitempty" maxLength:"64" doc:"Публичный IPv6-адрес ноды для каскадов других нод, например 2a01:4f8::1; пусто — найденный нодой"`
+		EgressIPVersion *string `json:"egress_ip_version,omitempty" enum:",dual,ipv4,ipv6,ipv4-prefer,ipv6-prefer" doc:"Как трафик клиентов уходит с ноды в интернет; пусто или dual — как решит система"`
+		Country         *string `json:"country,omitempty" maxLength:"16" doc:"Страна сервера ноды, код ISO из двух букв (NL, DE); пусто — не задана"`
 		// CustomFields are values of the admin's own fields of nodes, by key.
 		CustomFields map[string]string `json:"custom_fields,omitempty" maxProperties:"30" doc:"Значения своих полей по ключу, только названные; пустая строка стирает значение"`
 	}
@@ -259,6 +277,10 @@ func (h *handlers) viewNode(ctx context.Context, n db.Node, inbounds []db.Inboun
 		v.Host = ep.Host
 		v.Domain, _ = h.d.Settings.String(ctx, settings.KeyDomain)
 	}
+	v.SelfSteal = v.Local && v.Domain != "" || domain.OwnName(n) != ""
+	ipv6 := h.nodeIPv6(n)
+	v.IPv6Host, v.IPv6Detected, v.IPv6OK = ipv6.Host, ipv6.Detected, ipv6.OK
+	v.EgressIPVersion, v.Country = n.EgressIpVersion, n.Country
 	v.Certificate = h.nodeCertView(n.ID, v.Host)
 	v.TLS = h.nodeTLSView(ctx, n)
 	if h.d.Nodes == nil {
@@ -309,6 +331,9 @@ func (h *handlers) viewNode(ctx context.Context, n db.Node, inbounds []db.Inboun
 	}
 	if r := hv.Health.Router; v.SNIRouter && r != nil && !r.OK {
 		v.RouterError = r.Error
+	}
+	if s := hv.Health.SelfSteal; s != nil && !s.OK {
+		v.SelfStealError = s.Error
 	}
 	h.nodeUpdateView(ctx, &v, nodeupdate.Reported(hv.Health.Update))
 	return v
@@ -415,10 +440,11 @@ func (h *handlers) getNode(ctx context.Context, id int64) (db.Node, error) {
 
 func (h *handlers) updateNode(ctx context.Context, in *patchNodeInput) (*nodeInfoOutput, error) {
 	b := in.Body
-	// A node's address and domain are where its clients go, and its open ports what they reach
-	// on the server itself: the admin's alone, or an operator's in the extended mode. The form
-	// sends them as they are, so only a change is refused.
-	if _, ok := supportGrantOf(ctx); ok && (b.Host != nil || b.Domain != nil || b.OwnPorts != nil) {
+	// A node's address and domain are where its clients go, its IPv6 address where the other
+	// nodes' cascades go, and its open ports what they reach on the server itself: the admin's
+	// alone, or an operator's in the extended mode. The form sends them as they are, so only
+	// a change is refused.
+	if _, ok := supportGrantOf(ctx); ok && (b.Host != nil || b.Domain != nil || b.OwnPorts != nil || b.IPv6Host != nil) {
 		cur, err := h.d.Store.Q.GetNode(ctx, in.ID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, huma.Error404NotFound("not_found")
@@ -440,6 +466,13 @@ func (h *handlers) updateNode(ctx context.Context, in *patchNodeInput) (*nodeInf
 			ports, err := domain.NormalizeOwnPorts(*b.OwnPorts)
 			if err != nil || !slices.Equal(ports, cur.OwnPorts) {
 				if err := requireSession(ctx, "own_ports"); err != nil {
+					return nil, err
+				}
+			}
+		}
+		if b.IPv6Host != nil {
+			if host, err := domain.NormalizeIPv6Host(*b.IPv6Host); err != nil || host != cur.Ipv6Host {
+				if err := requireSession(ctx, "ipv6_host"); err != nil {
 					return nil, err
 				}
 			}
@@ -474,18 +507,31 @@ func (h *handlers) updateNode(ctx context.Context, in *patchNodeInput) (*nodeInf
 	if err != nil {
 		return nil, err
 	}
+	if err := h.checkEgress(ctx, in.ID, b.EgressIPVersion); err != nil {
+		return nil, err
+	}
+	formerDomain := ""
+	if b.Domain != nil {
+		cur, err := h.getNode(ctx, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		formerDomain = cur.Domain
+	}
 	n, err := domain.UpdateNode(ctx, h.d.Store, in.ID, domain.NodePatch{Name: b.Name, PublicName: b.PublicName, Host: b.Host, Domain: b.Domain,
-		Enabled: b.Enabled, FairShare: b.FairShare, ChannelMbps: b.ChannelMbps, HTTPRedirect: b.HTTPRedirect, SNIRouter: b.SNIRouter, SNIByKey: b.SNIByKey, FrontPage: b.FrontPage, InAuto: b.InAuto, Billing: billing, APILockdown: b.APILockdown, APIAllow: b.APIAllow, OwnPorts: b.OwnPorts, Tags: b.Tags, Mode: b.Mode, Rules: rules}, h.d.Now())
+		Enabled: b.Enabled, FairShare: b.FairShare, ChannelMbps: b.ChannelMbps, HTTPRedirect: b.HTTPRedirect, SNIRouter: b.SNIRouter, SNIByKey: b.SNIByKey, FrontPage: b.FrontPage, InAuto: b.InAuto, Billing: billing, APILockdown: b.APILockdown, APIAllow: b.APIAllow, OwnPorts: b.OwnPorts, Tags: b.Tags, Mode: b.Mode,
+		IPv6Host: b.IPv6Host, EgressIPVersion: b.EgressIPVersion, Country: b.Country, Rules: rules}, h.d.Now())
 	if err != nil {
 		return nil, h.nodeErr(err)
 	}
+	h.followNodeDomain(ctx, n, formerDomain)
 	// The node's change is stored: it is told and audited before the defaults it asks for,
 	// which may fail on their own.
 	h.nodesChanged()
 	h.d.Changes.SlotsChanged()
 	h.audit(ctx, sessionOf(ctx).AdminID, "node.update", "node", strconv.FormatInt(n.ID, 10), map[string]any{"name": n.Name, "mode": n.Mode, "public_name": n.PublicName, "enabled": n.Enabled != 0,
 		"fair_share": n.FairShare != 0, "channel_mbps": n.ChannelMbps.Int64, "http_redirect": n.HttpRedirect != 0, "sni_router": n.SniRouter != 0, "sni_by_key": n.SniByKey != 0, "front_page": n.FrontPage, "in_auto": n.NoAuto == 0, "api_lockdown": n.ApiLockdown != 0, "api_allow": n.ApiAllow, "own_ports": n.OwnPorts, "tags": domain.DecodeTags(n.Tags),
-		"billing": billingView(domain.BillingOf(n)), "custom_fields": slices.Sorted(maps.Keys(b.CustomFields))})
+		"billing": billingView(domain.BillingOf(n)), "custom_fields": slices.Sorted(maps.Keys(b.CustomFields)), "ipv6_host": n.Ipv6Host, "egress_ip_version": n.EgressIpVersion, "country": n.Country})
 	create := b.CreateDefaults != nil && *b.CreateDefaults && n.Mode == domain.NodeModeAuto
 	if err := h.nodeDefaults(ctx, n.ID, create, b.ClearDefaults != nil && *b.ClearDefaults); err != nil {
 		return nil, err
@@ -559,6 +605,12 @@ func (h *handlers) nodeErr(err error) error {
 		return fieldErr("body.own_ports", "own_ports_many")
 	case errors.Is(err, domain.ErrBadNodeMode):
 		return fieldErr("body.mode", "bad_node_mode")
+	case errors.Is(err, domain.ErrIPv6Host):
+		return fieldErr("body.ipv6_host", "ipv6_host_invalid")
+	case errors.Is(err, domain.ErrIPVersion):
+		return fieldErr("body.egress_ip_version", "ip_version_invalid")
+	case errors.Is(err, domain.ErrCountry):
+		return fieldErr("body.country", "country_invalid")
 	}
 	if fe, ok := fieldFromDomain(err); ok {
 		return fe
@@ -762,6 +814,20 @@ func (h *handlers) deleteNode(ctx context.Context, in *nodeIDInput) (*struct{}, 
 	h.d.Changes.SlotsChanged()
 	h.audit(ctx, sessionOf(ctx).AdminID, "node.delete", "node", strconv.FormatInt(n.ID, 10), map[string]any{"name": n.Name, "exits_moved": moved})
 	return nil, nil
+}
+
+// followNodeDomain lets the inbounds and the relay that show node n's own site follow its
+// domain, formerly from (domain.FollowNodeDomain). The node's change is stored already, so an
+// inbound that could not follow is logged rather than refused: its site fails the tuner's
+// checks, which then moves it.
+func (h *handlers) followNodeDomain(ctx context.Context, n db.Node, from string) {
+	changed, err := h.d.Inbounds.FollowNodeDomain(ctx, n, from)
+	if err != nil {
+		h.d.Log.Warn("node domain: the node's own site not followed", "node", n.ID, "err", err)
+	}
+	for _, in := range changed {
+		h.d.Log.Info("node domain: an inbound follows the node's own site", "node", n.ID, "inbound", in.Name, "domain", n.Domain)
+	}
 }
 
 // nodesChanged tells the node syncer to look at the nodes again; the panel may run

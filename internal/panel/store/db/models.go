@@ -424,6 +424,12 @@ type Node struct {
 	OwnPorts        []int64
 	SniByKey        int64
 	Mode            string
+	SelfStealPort   int32
+	Ipv6Host        string
+	Ipv6Detected    string
+	Ipv6Ok          int64
+	EgressIpVersion string
+	Country         string
 }
 
 type NodeAssignment struct {
@@ -597,6 +603,7 @@ type RelayUser struct {
 	ExitNodeID int64
 	SrcNodeID  int64
 	Uuid       string
+	IpVersion  string
 }
 
 type Session struct {

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"mikan/internal/nodeapi"
+	"mikan/internal/panel/domain"
 	"mikan/internal/panel/presets"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store/db"
@@ -91,8 +92,8 @@ func (e exposure) items() []CheckItem {
 		}
 		for _, name := range names {
 			name = strings.ToLower(name)
-			// The panel's own name on its own node is the server's own certificate, not a
-			// stranger's.
+			// The panel's own name on its own node, a remote node's domain on its own site, is
+			// the server's own certificate, not a stranger's.
 			if slices.Contains(seen, name) {
 				continue
 			}
@@ -100,7 +101,8 @@ func (e exposure) items() []CheckItem {
 			if scan.Weak(name) {
 				weak = append(weak, name)
 			}
-			if !routed && !(e.node.Address == "" && slices.ContainsFunc(e.names, func(own string) bool { return strings.EqualFold(own, name) })) {
+			own := e.node.Address == "" && slices.ContainsFunc(e.names, func(own string) bool { return strings.EqualFold(own, name) }) || name == domain.OwnName(e.node)
+			if !routed && !own {
 				sites = append(sites, name)
 			}
 		}

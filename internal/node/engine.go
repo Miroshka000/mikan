@@ -94,6 +94,13 @@ type Engine struct {
 	routerStatus atomic.Pointer[nodeapi.PortStatus]
 	// front is the page the router gives strangers on the node's own names (front.go).
 	front *frontPage
+	// The node's own site on loopback, the REALITY target of its own domain
+	// (front_loopback.go), and how its port went; nil: none.
+	selfStealMu     sync.Mutex
+	selfSteal       *loopbackSite
+	selfStealStatus atomic.Pointer[nodeapi.PortStatus]
+	// ipv6 is the node's last look at its IPv6, for Health (ipv6.go).
+	ipv6 ipv6Watch
 
 	mu         sync.Mutex // serializes Apply
 	savedShape string     // policyShape of the policies in the state file
@@ -153,9 +160,10 @@ func rulesKey(st nodeapi.DesiredState, allowPrivate bool) string {
 
 func outboundKey(st nodeapi.DesiredState) string {
 	raw, _ := json.Marshal(struct {
-		Warp  *nodeapi.Warp
-		Exits []nodeapi.Exit
-	}{st.Warp, st.Exits})
+		Warp   *nodeapi.Warp
+		Exits  []nodeapi.Exit
+		Egress string
+	}{st.Warp, st.Exits, egressVersion(st)})
 	return string(raw)
 }
 
@@ -501,6 +509,8 @@ func (e *Engine) apply(st nodeapi.DesiredState) (nodeapi.ApplyResult, error) {
 		e.front = newFrontPage()
 	}
 	e.front.set(st.FrontPage, st.TLS)
+	// The certificate is in place: the node's own site may answer with it.
+	e.setSelfSteal(st.SelfStealPort, st.SelfStealServe)
 	e.setRouter(st.Router, st.Inbounds)
 	recreated := make([]string, 0, len(started))
 	for name := range started {
@@ -575,7 +585,8 @@ func (e *Engine) Validate(req nodeapi.ValidateRequest) error {
 }
 
 // TargetAllowed says whether the node may test dest as a REALITY target for the panel:
-// public sites, the panel's own port next to it (self-steal), anything in test setups.
+// public sites, its own site on loopback (self-steal: the panel's port on the panel's node),
+// anything in test setups.
 func (e *Engine) TargetAllowed(dest string) bool {
 	host, port, err := net.SplitHostPort(dest)
 	if err != nil || host == "" {
@@ -595,9 +606,9 @@ func (e *Engine) TargetAllowed(dest string) bool {
 // it at once, so there is little to lose and a fsync of the whole state to save.
 const quotaSaveEvery = time.Minute
 
-// TargetOptions is where the node connects when it tests a target: the internet, and the
-// panel's own port on loopback. A name that leads anywhere else is refused after it is
-// resolved (TargetAllowed only reads the text).
+// TargetOptions is where the node connects when it tests a target: the internet, and its
+// own site on loopback. A name that leads anywhere else is refused after it is resolved
+// (TargetAllowed only reads the text).
 func (e *Engine) TargetOptions() scan.Options {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -643,7 +654,8 @@ func (e *Engine) Health() nodeapi.Health {
 	return nodeapi.Health{
 		Version: e.version, Core: coreVersion(), Revision: rev, StartedAt: e.started, PaymentAccess: true,
 		Listeners: ls, Conns: e.Reg.ConnCount(), System: e.sys.last(), Update: e.UpdateStatus(), Host: e.host.get(), Time: time.Now(),
-		Redirect: e.redirect.Load(), Router: e.routerStatus.Load(), APILock: e.apiLock().status(),
+		Redirect: e.redirect.Load(), Router: e.routerStatus.Load(), APILock: e.apiLock().status(), SelfSteal: e.selfStealStatus.Load(),
+		IPv6: e.ipv6.status(),
 	}
 }
 

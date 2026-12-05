@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"math/rand/v2"
-	"net"
 	"strconv"
 	"strings"
 	"time"
@@ -108,21 +107,19 @@ func EnsureRelay(ctx context.Context, q *db.Queries, node db.Node, now time.Time
 	}
 	t := proto.Template{"type": "vless", "reality-config": reality}
 	// The relay shows the site the node's own protocols show (RelayTarget); without one the
-	// tuner finds a site next to the server.
+	// tuner finds a site next to the server. The node's own site counts only on the port the
+	// node serves it on now: a protocol that still names an older one is not followed.
 	ins, err := q.ListNodeInbounds(ctx, node.ID)
 	if err != nil {
 		return db.NodeRelay{}, err
 	}
-	if dest, sni, ok := RelayTarget(ins); ok {
+	selfSteal, err := SelfStealPort(ctx, q, node)
+	if err != nil {
+		return db.NodeRelay{}, err
+	}
+	if dest, sni, ok := RelayTarget(ins); ok && (!onServer(dest) || onPort(dest, selfSteal)) {
 		if err := presets.SetDest(t, dest, sni); err != nil {
 			return db.NodeRelay{}, err
-		}
-	}
-	selfSteal := 0
-	if dest, _ := presets.Dest(t); onServer(dest) {
-		// Only the panel's own node shows the panel's HTTPS, and only its protocols did.
-		if _, p, err := net.SplitHostPort(dest); err == nil {
-			selfSteal, _ = strconv.Atoi(p)
 		}
 	}
 	if err := proto.Validate(t, proto.Options{SelfStealPort: selfSteal}); err != nil {

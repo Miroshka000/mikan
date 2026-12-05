@@ -80,6 +80,27 @@ func (q *Queries) GetNodeRelay(ctx context.Context, nodeID int64) (NodeRelay, er
 	return i, err
 }
 
+const getRelayLink = `-- name: GetRelayLink :one
+SELECT exit_node_id, src_node_id, uuid, ip_version FROM relay_users WHERE exit_node_id = $1 AND src_node_id = $2
+`
+
+type GetRelayLinkParams struct {
+	ExitNodeID int64
+	SrcNodeID  int64
+}
+
+func (q *Queries) GetRelayLink(ctx context.Context, arg GetRelayLinkParams) (RelayUser, error) {
+	row := q.db.QueryRowContext(ctx, getRelayLink, arg.ExitNodeID, arg.SrcNodeID)
+	var i RelayUser
+	err := row.Scan(
+		&i.ExitNodeID,
+		&i.SrcNodeID,
+		&i.Uuid,
+		&i.IpVersion,
+	)
+	return i, err
+}
+
 const getRelayUser = `-- name: GetRelayUser :one
 SELECT uuid FROM relay_users WHERE exit_node_id = $1 AND src_node_id = $2
 `
@@ -132,8 +153,40 @@ func (q *Queries) ListNodeRelays(ctx context.Context) ([]NodeRelay, error) {
 	return items, nil
 }
 
+const listRelayLinksFrom = `-- name: ListRelayLinksFrom :many
+SELECT exit_node_id, src_node_id, uuid, ip_version FROM relay_users WHERE src_node_id = $1 ORDER BY exit_node_id
+`
+
+func (q *Queries) ListRelayLinksFrom(ctx context.Context, srcNodeID int64) ([]RelayUser, error) {
+	rows, err := q.db.QueryContext(ctx, listRelayLinksFrom, srcNodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RelayUser{}
+	for rows.Next() {
+		var i RelayUser
+		if err := rows.Scan(
+			&i.ExitNodeID,
+			&i.SrcNodeID,
+			&i.Uuid,
+			&i.IpVersion,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRelayUsers = `-- name: ListRelayUsers :many
-SELECT exit_node_id, src_node_id, uuid FROM relay_users WHERE exit_node_id = $1 ORDER BY src_node_id
+SELECT exit_node_id, src_node_id, uuid, ip_version FROM relay_users WHERE exit_node_id = $1 ORDER BY src_node_id
 `
 
 func (q *Queries) ListRelayUsers(ctx context.Context, exitNodeID int64) ([]RelayUser, error) {
@@ -145,7 +198,12 @@ func (q *Queries) ListRelayUsers(ctx context.Context, exitNodeID int64) ([]Relay
 	items := []RelayUser{}
 	for rows.Next() {
 		var i RelayUser
-		if err := rows.Scan(&i.ExitNodeID, &i.SrcNodeID, &i.Uuid); err != nil {
+		if err := rows.Scan(
+			&i.ExitNodeID,
+			&i.SrcNodeID,
+			&i.Uuid,
+			&i.IpVersion,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -230,4 +288,22 @@ type SetNodeRelayTargetParams struct {
 func (q *Queries) SetNodeRelayTarget(ctx context.Context, arg SetNodeRelayTargetParams) error {
 	_, err := q.db.ExecContext(ctx, setNodeRelayTarget, arg.Config, arg.AutoSni, arg.NodeID)
 	return err
+}
+
+const setRelayLinkIPVersion = `-- name: SetRelayLinkIPVersion :execrows
+UPDATE relay_users SET ip_version = $1 WHERE exit_node_id = $2 AND src_node_id = $3
+`
+
+type SetRelayLinkIPVersionParams struct {
+	IpVersion  string
+	ExitNodeID int64
+	SrcNodeID  int64
+}
+
+func (q *Queries) SetRelayLinkIPVersion(ctx context.Context, arg SetRelayLinkIPVersionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setRelayLinkIPVersion, arg.IpVersion, arg.ExitNodeID, arg.SrcNodeID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
