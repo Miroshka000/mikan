@@ -68,7 +68,7 @@ type Lists struct {
 	wake    chan struct{}
 
 	mu       sync.Mutex
-	inflight map[int64]chan struct{} // the downloads under way by list, closed when done
+	inflight map[download]chan struct{} // the downloads under way, closed when done
 }
 
 func NewLists(d ListsDeps) *Lists {
@@ -81,7 +81,7 @@ func newLists(d ListsDeps, o fetchOptions) *Lists {
 		changed = func() {}
 	}
 	return &Lists{st: d.Store, fetch: newFetcher(o), changed: changed, log: d.Log, now: d.Now,
-		wake: make(chan struct{}, 1), inflight: map[int64]chan struct{}{}}
+		wake: make(chan struct{}, 1), inflight: map[download]chan struct{}{}}
 }
 
 // ListInput is what the admin sets of a list.
@@ -229,9 +229,15 @@ func (l *Lists) Delete(ctx context.Context, id int64) error {
 }
 
 // Refresh downloads a list now and keeps what came, or why nothing did: the row it returns
-// says which. A download of the same list under way is waited for, not made twice.
+// says which. A download of the same list from the same address under way is waited for, not
+// made twice; one from the address the list had before does not count.
 func (l *Lists) Refresh(ctx context.Context, id int64) (db.IngressList, error) {
-	done, first := l.begin(id)
+	cur, err := l.get(ctx, l.st.Q, id)
+	if err != nil {
+		return db.IngressList{}, err
+	}
+	key := download{id: id, url: cur.Url}
+	done, first := l.begin(key)
 	if !first {
 		select {
 		case <-done:
@@ -240,11 +246,7 @@ func (l *Lists) Refresh(ctx context.Context, id int64) (db.IngressList, error) {
 		}
 		return l.get(ctx, l.st.Q, id)
 	}
-	defer l.end(id, done)
-	cur, err := l.get(ctx, l.st.Q, id)
-	if err != nil {
-		return db.IngressList{}, err
-	}
+	defer l.end(key, done)
 	body, status, err := l.fetch.get(ctx, cur.Url)
 	var d listDigest
 	if err == nil {
@@ -258,20 +260,26 @@ func (l *Lists) Refresh(ctx context.Context, id int64) (db.IngressList, error) {
 	return l.keep(ctx, cur, d, status, code)
 }
 
-func (l *Lists) begin(id int64) (chan struct{}, bool) {
+// download is a download under way: of which list, from where.
+type download struct {
+	id  int64
+	url string
+}
+
+func (l *Lists) begin(key download) (chan struct{}, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if done, ok := l.inflight[id]; ok {
+	if done, ok := l.inflight[key]; ok {
 		return done, false
 	}
 	done := make(chan struct{})
-	l.inflight[id] = done
+	l.inflight[key] = done
 	return done, true
 }
 
-func (l *Lists) end(id int64, done chan struct{}) {
+func (l *Lists) end(key download, done chan struct{}) {
 	l.mu.Lock()
-	delete(l.inflight, id)
+	delete(l.inflight, key)
 	l.mu.Unlock()
 	close(done)
 }

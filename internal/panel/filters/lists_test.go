@@ -334,3 +334,26 @@ func TestIngressListsWorker(t *testing.T) {
 	stop()
 	<-done
 }
+
+// A download under way is waited for by a second one of the same list from the same address;
+// one from a new address does not wait for the old one.
+func TestIngressListDownloadsOnceAtATime(t *testing.T) {
+	l := newLists(ListsDeps{Log: slog.New(slog.DiscardHandler), Now: time.Now}, fetchOptions{})
+	old := download{id: 1, url: "https://lists.example/a"}
+	done, first := l.begin(old)
+	if again, second := l.begin(old); !first || second || again != done {
+		t.Fatal("a second download of the same list did not wait for the first")
+	}
+	if _, first := l.begin(download{id: 1, url: "https://lists.example/b"}); !first {
+		t.Fatal("a download from a new address waited for the old one")
+	}
+	l.end(old, done)
+	select {
+	case <-done:
+	default:
+		t.Fatal("the waiters are not let go")
+	}
+	if _, first := l.begin(old); !first {
+		t.Fatal("a download that ended still holds the next one")
+	}
+}
