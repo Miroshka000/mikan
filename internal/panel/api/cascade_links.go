@@ -52,8 +52,8 @@ func (h *handlers) setLinks(ctx context.Context, q *db.Queries, src int64, links
 	return nil
 }
 
-// exitTransports fills in how node src reaches each of its exits, and whether auto goes over
-// IPv6 now; nodes are all the panel's nodes.
+// exitTransports fills in how node src reaches each of its exits, whether IPv6 is there for
+// the link and whether auto tries it first; nodes are all the panel's nodes.
 func (h *handlers) exitTransports(ctx context.Context, src int64, nodes []db.Node, exits []CascadeExit) error {
 	links, err := h.d.Store.Q.ListRelayLinksFrom(ctx, src)
 	if err != nil {
@@ -71,9 +71,16 @@ func (h *handlers) exitTransports(ctx context.Context, src int64, nodes []db.Nod
 	for i := range exits {
 		e := &exits[i]
 		e.TransportIPVersion = domain.TransportView(version[e.NodeID])
-		if x, ok := byID[e.NodeID]; ok {
-			e.IPv6Ready = domain.IPv6Ready(from, h.nodeIPv6(x))
+		x, ok := byID[e.NodeID]
+		if !ok {
+			continue
 		}
+		host, err := domain.RelayHost(ctx, h.d.Settings, x)
+		if err != nil {
+			return err
+		}
+		to := h.nodeIPv6(x)
+		e.IPv6Ready, e.AutoIPv6 = domain.IPv6Ready(from, to), domain.AutoIPv6(host, from, to)
 	}
 	return nil
 }

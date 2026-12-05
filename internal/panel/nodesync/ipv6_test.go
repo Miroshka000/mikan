@@ -77,9 +77,10 @@ func setIPv6Host(t *testing.T, a *Syncer, id int64, host string) {
 }
 
 // Client over IPv4 → A → over IPv6 → B → internet: a link's IP version decides where A dials
-// B and with which ip-version. Auto takes IPv6 (IPv4 next) only when both reach the internet
-// over IPv6 and B has an IPv6 address; IPv6 alone without one leaves B unreachable, IPv6
-// first falls back to B's IPv4 address.
+// B and with which ip-version. Auto stays on B's address, which is IPv4 here: an IPv6 address
+// alone leaves the core nothing to fall back to when B's firewall opens the relay for IPv4
+// only. IPv6 alone without an IPv6 address of B leaves B unreachable, IPv6 first falls back
+// to B's IPv4 address.
 func TestExitTransportByLink(t *testing.T) {
 	a, _, _, _, _ := setup(t)
 	_, b := cascadeToB(t, a, "", nil)
@@ -91,8 +92,8 @@ func TestExitTransportByLink(t *testing.T) {
 	}{
 		{"auto, nothing known", "", "", "", false, false, "198.51.100.20", ""},
 		{"auto, B has IPv6 but A does not reach it", "", "", "2a01:4f8::20", false, true, "198.51.100.20", ""},
-		{"auto, both over IPv6", "", "", "2a01:4f8::20", true, true, "2a01:4f8::20", "ipv6-prefer"},
-		{"auto, the admin's address first", "", "2a01:4f8::1", "2a01:4f8::20", true, true, "2a01:4f8::1", "ipv6-prefer"},
+		{"auto, both over IPv6", "", "", "2a01:4f8::20", true, true, "198.51.100.20", ""},
+		{"auto, both over IPv6, the admin's address", "", "2a01:4f8::1", "2a01:4f8::20", true, true, "198.51.100.20", ""},
 		{"IPv4 alone", "ipv4", "", "2a01:4f8::20", true, true, "198.51.100.20", "ipv4"},
 		{"IPv4 first", "ipv4-prefer", "", "2a01:4f8::20", true, true, "198.51.100.20", "ipv4-prefer"},
 		{"IPv6 alone to the found address", "ipv6", "", "2a01:4f8::20", false, false, "2a01:4f8::20", "ipv6"},
@@ -111,7 +112,8 @@ func TestExitTransportByLink(t *testing.T) {
 }
 
 // An exit reached by a name keeps the name over IPv6 unless the admin gave it an address:
-// the core takes the name's IPv6 record.
+// the core takes the name's IPv6 record. Auto tries IPv6 first by the name alone, the admin's
+// address or not: the core falls back to the name's IPv4 address when IPv6 does not connect.
 func TestExitTransportByName(t *testing.T) {
 	a, _, _, _, _ := setup(t)
 	_, b := cascadeToB(t, a, "b.example.com", nil)
@@ -123,6 +125,11 @@ func TestExitTransportByName(t *testing.T) {
 	setIPv6Host(t, a, b, "2a01:4f8::1")
 	if server, _ := exitProxy(t, a); server != "2a01:4f8::1" {
 		t.Fatalf("the admin's address: %s", server)
+	}
+	setLink(t, a, b, "")
+	seenIPv6(t, a, a.id, "2a01:4f8::10", true)
+	if server, version := exitProxy(t, a); server != "b.example.com" || version != "ipv6-prefer" {
+		t.Fatalf("auto by name: %s %q", server, version)
 	}
 }
 

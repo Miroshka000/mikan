@@ -52,7 +52,9 @@ func TestNormalizeTransportAndEgress(t *testing.T) {
 }
 
 // Over IPv6 a link goes to the exit's own address the admin gave, else to its name, else to
-// the address it found; auto only when both ends reach the internet over IPv6.
+// the address it found. Auto tries IPv6 first only when both ends reach the internet over
+// IPv6 and the exit is reached by a name, which the core falls back from to its IPv4 address;
+// an exit reached by an address stays on it.
 func TestExitTransport(t *testing.T) {
 	both := NodeIPv6{Detected: "2a01:4f8::20", OK: true}
 	for _, c := range []struct {
@@ -62,8 +64,11 @@ func TestExitTransport(t *testing.T) {
 		err                 error
 	}{
 		{"auto by name", "", "b.example.com", NodeIPv6{OK: true}, both, Transport{"b.example.com", "ipv6-prefer"}, nil},
-		{"auto by address", "", "198.51.100.20", NodeIPv6{OK: true}, both, Transport{"2a01:4f8::20", "ipv6-prefer"}, nil},
+		{"auto by name, the admin's address kept for IPv6 alone", "", "b.example.com", NodeIPv6{OK: true}, NodeIPv6{Host: "2a01:4f8::1", OK: true}, Transport{"b.example.com", "ipv6-prefer"}, nil},
+		{"auto by address stays on it", "", "198.51.100.20", NodeIPv6{OK: true}, both, Transport{"198.51.100.20", ""}, nil},
+		{"auto by an IPv6 address stays on it", "", "2a01:4f8::20", NodeIPv6{OK: true}, both, Transport{"2a01:4f8::20", ""}, nil},
 		{"auto, the source without IPv6", "", "198.51.100.20", NodeIPv6{}, both, Transport{"198.51.100.20", ""}, nil},
+		{"auto by name, the source without IPv6", "", "b.example.com", NodeIPv6{}, both, Transport{"b.example.com", ""}, nil},
 		{"IPv6 by the admin's address", "ipv6", "b.example.com", NodeIPv6{}, NodeIPv6{Host: "2a01:4f8::1"}, Transport{"2a01:4f8::1", "ipv6"}, nil},
 		{"IPv6 with nothing known", "ipv6", "b.example.com", NodeIPv6{}, NodeIPv6{}, Transport{}, ErrIPv6Unavailable},
 		{"IPv6 first with nothing known", "ipv6-prefer", "198.51.100.20", NodeIPv6{}, NodeIPv6{}, Transport{"198.51.100.20", "ipv6-prefer"}, nil},

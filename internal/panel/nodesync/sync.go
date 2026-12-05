@@ -27,7 +27,6 @@ import (
 	"mikan/internal/pace"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/model"
-	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/warp"
 	"mikan/internal/proto"
@@ -1109,14 +1108,9 @@ func (s *Syncer) exitTo(ctx context.Context, src db.Node, id int64) (nodeapi.Exi
 	if err != nil {
 		return nodeapi.Exit{}, err
 	}
-	host := domain.NodeHost(x)
-	if x.Address == "" {
-		// The panel's own node: clients reach it at the panel's address.
-		ep, err := settings.New(q).Endpoint(ctx)
-		if err != nil {
-			return nodeapi.Exit{}, err
-		}
-		host = ep.Host
+	host, err := domain.RelayHost(ctx, s.m.set, x)
+	if err != nil {
+		return nodeapi.Exit{}, err
 	}
 	port, err := strconv.Atoi(r.Port)
 	if err != nil || host == "" {

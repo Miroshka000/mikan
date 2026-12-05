@@ -147,7 +147,8 @@ func cascadeOf(t *testing.T, f *hostFixture, id string) CascadeView {
 
 // A node's way to each of its exits is set with the cascade, alone: the relay of the node is
 // left as it is. IPv6 alone needs an IPv6 address of the exit, and only an exit of the node's
-// takes a way; auto goes over IPv6 once both nodes reach the internet over it.
+// takes a way. IPv6 is ready once both nodes reach the internet over it; auto tries it first
+// only by the exit's name, an exit reached by an address stays on it.
 func TestCascadeLinkTransport(t *testing.T) {
 	rt := &ipv6Runtime{health: map[int64]nodesync.HealthView{}}
 	f := newHostFixture(t, false, func(d *Deps) { d.Nodes = rt })
@@ -179,8 +180,14 @@ func TestCascadeLinkTransport(t *testing.T) {
 		t.Fatalf("a way to an exit made the node a relay: %v", err)
 	}
 	rt.health[1], rt.health[2] = reported("2a01:4f8::10", true), reported("2a01:4f8::30", true)
-	if v := cascadeOf(t, f, "1"); !v.Exits[0].IPv6Ready {
-		t.Fatalf("both over IPv6: %+v", v.Exits[0])
+	if v := cascadeOf(t, f, "1"); !v.Exits[0].IPv6Ready || v.Exits[0].AutoIPv6 {
+		t.Fatalf("both over IPv6, the exit by address: %+v", v.Exits[0])
+	}
+	if code, body = f.send(http.MethodPatch, hostRemote, `{"domain": "far.example.com"}`); code != http.StatusOK {
+		t.Fatalf("%d %s", code, body)
+	}
+	if v := cascadeOf(t, f, "1"); !v.Exits[0].IPv6Ready || !v.Exits[0].AutoIPv6 {
+		t.Fatalf("both over IPv6, the exit by name: %+v", v.Exits[0])
 	}
 }
 

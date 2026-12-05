@@ -2451,6 +2451,10 @@
       "CascadeExit": {
         "additionalProperties": false,
         "properties": {
+          "auto_ipv6": {
+            "description": "auto сейчас идёт сначала по IPv6 и откатывается на IPv4: ipv6_ready и ту ноду знают по имени. Ноду по IP-адресу auto оставляет на нём: по IPv6 её включают выбором ipv6 или ipv6-prefer",
+            "type": "boolean"
+          },
           "inbounds": {
             "description": "Подключения этой ноды, которые выходят через ту ноду",
             "items": {
@@ -2459,7 +2463,7 @@
             "type": "array"
           },
           "ipv6_ready": {
-            "description": "Обе ноды выходят в интернет по IPv6 и у той есть IPv6-адрес: auto идёт по IPv6",
+            "description": "Обе ноды выходят в интернет по IPv6 и у той есть IPv6-адрес: связь может идти по IPv6",
             "type": "boolean"
           },
           "name": {
@@ -2478,7 +2482,7 @@
             "type": "boolean"
           },
           "transport_ip_version": {
-            "description": "Как эта нода ходит к служебному входу той: auto — решает панель (по IPv6, если обе ноды выходят в интернет по IPv6 и у той есть IPv6-адрес), ipv4 или ipv6 — только так, ipv4-prefer или ipv6-prefer — сначала так",
+            "description": "Как эта нода ходит к служебному входу той: auto — решает панель (сначала по IPv6, если обе ноды выходят в интернет по IPv6 и ту ноду знают по имени, иначе как раньше), ipv4 или ipv6 — только так, ipv4-prefer или ipv6-prefer — сначала так",
             "enum": [
               "auto",
               "ipv4",
@@ -2494,6 +2498,7 @@
           "relay",
           "transport_ip_version",
           "ipv6_ready",
+          "auto_ipv6",
           "node_id",
           "name"
         ],

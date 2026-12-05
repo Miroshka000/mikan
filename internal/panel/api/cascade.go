@@ -37,9 +37,10 @@ type CascadeExit struct {
 	Relay    bool       `json:"relay" doc:"Через неё идёт и трафик, который другие ноды передают через эту"`
 	Probe    *ProbeView `json:"probe,omitempty" doc:"Проверка с этой ноды: какой IP видят сайты через цепочку"`
 	// TransportIPVersion is how this node reaches that one's relay (domain.ExitTransport);
-	// IPv6Ready says whether auto goes over IPv6 now.
-	TransportIPVersion string `json:"transport_ip_version" enum:"auto,ipv4,ipv6,ipv4-prefer,ipv6-prefer" doc:"Как эта нода ходит к служебному входу той: auto — решает панель (по IPv6, если обе ноды выходят в интернет по IPv6 и у той есть IPv6-адрес), ipv4 или ipv6 — только так, ipv4-prefer или ipv6-prefer — сначала так"`
-	IPv6Ready          bool   `json:"ipv6_ready" doc:"Обе ноды выходят в интернет по IPv6 и у той есть IPv6-адрес: auto идёт по IPv6"`
+	// IPv6Ready says whether IPv6 is there for the link, AutoIPv6 whether auto tries it first.
+	TransportIPVersion string `json:"transport_ip_version" enum:"auto,ipv4,ipv6,ipv4-prefer,ipv6-prefer" doc:"Как эта нода ходит к служебному входу той: auto — решает панель (сначала по IPv6, если обе ноды выходят в интернет по IPv6 и ту ноду знают по имени, иначе как раньше), ipv4 или ipv6 — только так, ipv4-prefer или ipv6-prefer — сначала так"`
+	IPv6Ready          bool   `json:"ipv6_ready" doc:"Обе ноды выходят в интернет по IPv6 и у той есть IPv6-адрес: связь может идти по IPv6"`
+	AutoIPv6           bool   `json:"auto_ipv6" doc:"auto сейчас идёт сначала по IPv6 и откатывается на IPv4: ipv6_ready и ту ноду знают по имени. Ноду по IP-адресу auto оставляет на нём: по IPv6 её включают выбором ipv6 или ipv6-prefer"`
 }
 
 // CascadeLinkInput is how this node reaches the relay of one of its exits.
