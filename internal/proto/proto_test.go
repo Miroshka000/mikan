@@ -219,6 +219,40 @@ func TestSelfStealDest(t *testing.T) {
 	}
 }
 
+// public-dest goes to the node only for a dest on the internet. The core refuses a listener
+// that has it with a dest on the node itself or its network, and it dials dest for every
+// connection, so the self-steal inbound would take nobody.
+func TestRealityPublicDest(t *testing.T) {
+	priv, _ := realityKey(t)
+	const selfSteal = 21355
+	for dest, want := range map[string]bool{
+		"www.microsoft.com:443":  true,
+		"93.184.216.34:443":      true,
+		"[2606:4700::1111]:443":  true,
+		"127.0.0.1:21355":        false,
+		"localhost:21355":        false,
+		"LOCALHOST.:21355":       false,
+		"web.localhost:443":      false,
+		"[::1]:443":              false,
+		"10.0.0.5:443":           false,
+		"192.168.1.1:443":        false,
+		"169.254.169.254:443":    false,
+		"100.64.0.1:443":         false,
+		"[::ffff:127.0.0.1]:443": false,
+		"nginx:443":              false,
+	} {
+		src := "type: vless\nreality-config:\n  dest: '" + dest + "'\n  private-key: " + priv + "\n  short-id: [a1b2]\n  server-names: [vpn.example.com]\n"
+		// AnyDest: a dest the panel has already accepted, whatever it is.
+		l, err := Listener(mustParse(t, src), "n", "", "443", slots, Cert{}, Options{SelfStealPort: selfSteal, AnyDest: true})
+		if err != nil {
+			t.Fatalf("%s: %v", dest, err)
+		}
+		if got, _ := l["reality-config"].(map[string]any)["public-dest"].(bool); got != want {
+			t.Errorf("%s: public-dest is %v, want %v", dest, got, want)
+		}
+	}
+}
+
 // The listeners of the other transports and protocols; what their apps get is
 // internal/sub/build's.
 func TestNewTypes(t *testing.T) {

@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+
+	"mikan/internal/netaddr"
 )
 
 // Slot is one pre-provisioned credential set: every listener carries all of them, so a
@@ -50,9 +52,11 @@ func Listener(t Template, name, listen, port string, slots []Slot, cert Cert, o 
 		}
 		// A dest given by name is dialed at the address it resolves to there and then, which
 		// must be public: the panel checked the name when it was saved, and a name that leads
-		// inside later does not reach in. The panel's own HTTPS (self-steal) is the node's own
-		// loopback, which "localhost" names.
-		if host, _, err := net.SplitHostPort(str(rc["dest"])); err == nil && host != "localhost" {
+		// inside later does not reach in. A dest that is local on purpose goes without the flag:
+		// the panel's own HTTPS (self-steal) on the node's loopback, a private address or a
+		// bare name. The core refuses a listener that has both, and it dials dest for every
+		// connection, its own clients included.
+		if host, _, err := net.SplitHostPort(str(rc["dest"])); err == nil && netaddr.PublicHost(host) {
 			rc["public-dest"] = true
 		}
 	}
