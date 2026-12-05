@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -8,6 +9,7 @@ import (
 
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/presets"
+	"mikan/internal/panel/settings"
 )
 
 // A new inbound goes behind the node's SNI router by itself when it can, on a port of its own
@@ -54,6 +56,44 @@ func TestCreateInboundPlacement(t *testing.T) {
 	}
 	if code, _, raw = create(`{"preset": "anytls", "node_id": 2, "outbound": "node", "exit_node_id": 2}`); code != http.StatusUnprocessableEntity || !strings.Contains(raw, "exit_self") {
 		t.Fatalf("itself as the exit: %d %s", code, raw)
+	}
+}
+
+// The panel's own node has no domain of its own: its TLS protocols that name no SNI answer the
+// panel's domain, so two of them put behind its router by hand ask for one name, and the list
+// says they clash.
+func TestLocalNodeTLSClashOnThePanelDomain(t *testing.T) {
+	f := newHostFixture(t, false, func(d *Deps) {
+		d.Inbounds = domain.NewInbounds(d.Store, nil, d.Now)
+		d.Nodes = nil
+	})
+	if err := settings.Set(context.Background(), settings.New(f.st), settings.KeyDomain, "panel.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := f.send(http.MethodPatch, "/api/v1/nodes/1", `{"sni_router": true}`); code != http.StatusOK {
+		t.Fatalf("router on: %d %s", code, body)
+	}
+	for _, preset := range []string{presets.PresetTLSVision, presets.PresetTLSXHTTP} {
+		if code, raw := f.send(http.MethodPost, "/api/v1/inbounds", `{"preset": "`+preset+`", "node_id": 1, "sni443": true}`); code != http.StatusCreated {
+			t.Fatalf("%s behind the router: %d %s", preset, code, raw)
+		}
+	}
+	code, raw := f.do(http.MethodGet, "/api/v1/inbounds", "")
+	if code != http.StatusOK {
+		t.Fatalf("%d %s", code, raw)
+	}
+	var list []InboundView
+	if err := json.Unmarshal([]byte(raw), &list); err != nil {
+		t.Fatal(err)
+	}
+	var clashing []string
+	for _, v := range list {
+		if v.SNI443 && v.SNIClash != nil && len(v.SNIClash.With) == 1 {
+			clashing = append(clashing, v.Name)
+		}
+	}
+	if len(clashing) != 2 {
+		t.Fatalf("the TLS protocols under the panel's domain: %v clash, want both", clashing)
 	}
 }
 

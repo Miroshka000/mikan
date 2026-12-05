@@ -243,7 +243,7 @@ func (s *Syncer) desiredPin(ctx context.Context) (st nodeapi.DesiredState, pin s
 		return st, "", err
 	}
 	st.EgressIPVersion = n.EgressIpVersion
-	endpoint, err := s.endpointName(ctx, n)
+	endpoint, err := domain.EndpointName(ctx, s.m.set, n)
 	if err != nil {
 		return st, "", err
 	}
@@ -327,7 +327,7 @@ func (s *Syncer) desiredPin(ctx context.Context) (st nodeapi.DesiredState, pin s
 		if err != nil {
 			return st, "", err
 		}
-		st.Router = sniRouter(st.Inbounds, n.Domain, st.FrontPage != "", own...)
+		st.Router = sniRouter(st.Inbounds, endpoint, st.FrontPage != "", own...)
 		if st.Router != nil && n.SniByKey != 0 {
 			st.Router.ByKey = true
 		}

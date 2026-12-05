@@ -6,7 +6,10 @@ import (
 	"testing"
 
 	"mikan/internal/nodeapi"
+	"mikan/internal/panel/presets"
 	"mikan/internal/panel/settings"
+	"mikan/internal/panel/store/db"
+	"mikan/internal/proto"
 )
 
 // A node with a domain shows its front page on its own names alone: a ClientHello with no
@@ -77,4 +80,66 @@ func TestLocalNodePageTakesThePanelDomains(t *testing.T) {
 	stub("the panel's domains", "panel.example.com", "sub.example.com")
 	write(settings.KeySubExternal, true)
 	stub("the subscription domain mikan-sub serves", "panel.example.com")
+}
+
+// The panel's own node has no domain of its own: a TLS protocol behind its router that names
+// no SNI answers the panel's domain, the name its clients are given, so the router routes it
+// by that name; one that names its SNI is routed by it; a panel at its address leaves it
+// without a name, as before.
+func TestLocalNodeRoutesTLSByThePanelDomain(t *testing.T) {
+	s, _, st, _, _ := setup(t)
+	ctx := context.Background()
+	routed := func(name, port, sni string) {
+		t.Helper()
+		config, err := presets.NewConfig(presets.PresetTLSVision, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		tpl, err := proto.Parse(config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mk, _ := tpl["mikan"].(map[string]any)
+		if mk == nil {
+			mk = map[string]any{}
+		}
+		mk["sni443"] = true
+		if sni != "" {
+			mk["client"] = map[string]any{"sni": sni}
+		}
+		tpl["mikan"] = mk
+		if _, err := st.Q.CreateInbound(ctx, db.CreateInboundParams{NodeID: s.id, Name: name, Preset: presets.PresetTLSVision,
+			Port: port, Config: proto.Marshal(tpl), CreatedAt: 1, UpdatedAt: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	routed("tls", "20443", "")
+	routed("tls-sni", "20444", "cdn.example.org")
+	if _, err := st.DB.ExecContext(ctx, "UPDATE nodes SET sni_router = 1 WHERE id = $1", s.id); err != nil {
+		t.Fatal(err)
+	}
+	names := func(why string, want map[string][]string) {
+		t.Helper()
+		d, err := s.desired(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d.Router == nil {
+			t.Fatalf("%s: no router", why)
+		}
+		got := map[string][]string{}
+		for _, r := range d.Router.Routes {
+			got[r.Inbound] = r.Names
+		}
+		for inbound, w := range want {
+			if !slices.Equal(got[inbound], w) {
+				t.Errorf("%s: %s routed by %q, want %q", why, inbound, got[inbound], w)
+			}
+		}
+	}
+	names("a panel at its address", map[string][]string{"tls": nil, "tls-sni": {"cdn.example.org"}})
+	if err := settings.Set(ctx, settings.New(st.Q), settings.KeyDomain, "panel.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	names("a panel with a domain", map[string][]string{"tls": {"panel.example.com"}, "tls-sni": {"cdn.example.org"}})
 }

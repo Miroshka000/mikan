@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"mikan/internal/panel/presets"
+	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/proto"
@@ -332,6 +333,43 @@ func TestCreateByKeyAsTheNodeHasIt(t *testing.T) {
 		if dest, _ := destOf(t, vision.Config); !routed(t, vision) || dest != want {
 			t.Errorf("%s: vision behind the router %v on %s, want %s", c.node.Name, routed(t, vision), dest, want)
 		}
+	}
+}
+
+// The panel's own node has no domain of its own: a TLS protocol of it that names no SNI answers
+// the panel's domain (EndpointName). Behind its router a second such protocol would ask for
+// that name too, so the panel keeps it on a port of its own; a REALITY protocol does not take
+// the panel's own site under that name either, and shows the stock site behind the router.
+func TestCreateKeepsTheLocalNodeNamesApart(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	st, s := inbounds(t, &now, nil)
+	ctx := context.Background()
+	set := settings.New(st.Q)
+	for key, value := range map[string]any{settings.KeyDomain: "panel.example.com", settings.KeyPanelPort: 21355} {
+		if err := settings.Set(ctx, set, key, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.Q.SetNodeSNIRouter(ctx, db.SetNodeSNIRouterParams{SniRouter: 1, UpdatedAt: now.Unix(), ID: 1}); err != nil {
+		t.Fatal(err)
+	}
+	create := func(preset string) db.Inbound {
+		t.Helper()
+		in, err := s.Create(ctx, NewInbound{Preset: preset})
+		if err != nil {
+			t.Fatalf("%s: %v", preset, err)
+		}
+		return in
+	}
+	if vision := create(presets.PresetTLSVision); !routed(t, vision) {
+		t.Fatal("the first TLS protocol off the router")
+	}
+	if xhttp := create(presets.PresetTLSXHTTP); routed(t, xhttp) {
+		t.Fatal("a second TLS protocol behind the router under the panel's domain")
+	}
+	reality := create("vless_reality_grpc")
+	if dest, names := destOf(t, reality.Config); !routed(t, reality) || dest != presets.DefaultDest {
+		t.Fatalf("REALITY behind the router: %v, on %s %v, want the stock site", routed(t, reality), dest, names)
 	}
 }
 

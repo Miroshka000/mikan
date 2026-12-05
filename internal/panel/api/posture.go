@@ -58,6 +58,9 @@ type postureNode struct {
 	// byKey: the node's router can tell REALITY protocols that share a name apart by key,
 	// so they may share the panel's names (domain.SNIClashes).
 	byKey bool
+	// endpoint is the name the node's TLS protocols answer without one of their own
+	// (domain.EndpointName): the panel's on the panel's own node.
+	endpoint string
 	// own is the name a remote node shows its own site under and selfSteal the site's port on
 	// loopback (domain.OwnName): the node's names, as posture.own and panelPort are the panel's
 	// node's. None: nil and 0.
@@ -183,7 +186,7 @@ func (p posture) secure() []PostureChange {
 			}
 			state := make([]int, len(routable))
 			for i, e := range routable {
-				names := lowerNames(proto.SNINames(e.t, n.Domain))
+				names := lowerNames(proto.SNINames(e.t, pn.endpoint))
 				reality := proto.Reality(e.t)
 				ok, foreign := true, false
 				if reality {
@@ -243,7 +246,7 @@ func (p posture) secure() []PostureChange {
 					add(m)
 					blocked = blocked || e.in.Port == "443"
 				}
-				names := lowerNames(proto.SNINames(e.t, n.Domain))
+				names := lowerNames(proto.SNINames(e.t, pn.endpoint))
 				if name, ok := picks[i]; ok {
 					s := c
 					s.Code, s.Params = "site", map[string]string{"from": strings.Join(names, ", "), "dest": domain.SelfStealDest(selfSteal), "sni": name}

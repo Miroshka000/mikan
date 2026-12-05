@@ -4,8 +4,6 @@ import (
 	"context"
 	"slices"
 	"strings"
-
-	"mikan/internal/panel/store/db"
 )
 
 // ownNames are the names of the panel's own node beyond a domain of its own, which it has
@@ -24,16 +22,6 @@ func (s *Syncer) ownNames(ctx context.Context) ([]string, error) {
 		return []string{a.Domain}, nil
 	}
 	return []string{a.Domain, a.SubDomain}, nil
-}
-
-// endpointName is the TLS name the subscriptions give the clients of node n: its domain, the
-// panel's on the panel's own node; "" when it has none.
-func (s *Syncer) endpointName(ctx context.Context, n db.Node) (string, error) {
-	if !s.local {
-		return n.Domain, nil
-	}
-	a, err := s.m.set.Address(ctx)
-	return a.Domain, err
 }
 
 // frontStub are the names the node's front page takes behind its router: the node's names no

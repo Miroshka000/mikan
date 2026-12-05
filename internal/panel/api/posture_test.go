@@ -488,3 +488,26 @@ func TestSitePage(t *testing.T) {
 }
 
 func ptrTo[T any](v T) *T { return &v }
+
+// The panel's own node answers its TLS protocols that name no SNI by the panel's domain
+// (domain.EndpointName): the secure preset puts the first of two such protocols behind the
+// router and leaves the second, which would ask for the same name, to the admin.
+func TestSecurePresetNamesTheLocalNodeTLSByThePanelDomain(t *testing.T) {
+	p := posture{own: []string{"panel.example.com"}, panelPort: 21355, page: "cats", pagePick: "cats", fragment: "record", nodes: []postureNode{{
+		node: db.Node{ID: 1, Name: "main", Enabled: 1},
+		inbounds: []db.Inbound{
+			postureInbound(t, 1, "tls-vision", presets.PresetTLSVision, "3443", ""),
+			postureInbound(t, 2, "tls-xhttp", presets.PresetTLSXHTTP, "2443", ""),
+		},
+		endpoint: "panel.example.com",
+	}}}
+	got := postureLines(p.secure())
+	for _, want := range []string{"tls-vision through_443", "tls-xhttp same_name (manual)", "router_on"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("no %q in %v", want, got)
+		}
+	}
+	if slices.Contains(got, "tls-xhttp through_443") {
+		t.Errorf("both TLS protocols behind the router under one name: %v", got)
+	}
+}

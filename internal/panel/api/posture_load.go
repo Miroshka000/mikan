@@ -32,6 +32,9 @@ func (h *handlers) posture(ctx context.Context, probe bool) (posture, error) {
 			return p, err
 		}
 		pn := postureNode{node: n, inbounds: ins, byKey: h.routesByKey(n)}
+		if pn.endpoint, err = domain.EndpointName(ctx, h.d.Settings, n); err != nil {
+			return p, err
+		}
 		// A remote node's own site: with probe, only one the node says listens.
 		if name := domain.OwnName(n); name != "" && (!probe || h.ownSiteUp(n.ID)) {
 			pn.own, pn.selfSteal = []string{name}, int(n.SelfStealPort)

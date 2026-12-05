@@ -31,7 +31,11 @@ func (h *handlers) sniClashes(ctx context.Context, node int64) (map[int64]*SNICl
 		if err != nil {
 			return nil, err
 		}
-		for id, c := range domain.SNIClashes(ins, n.Domain, n.SniByKey != 0 && h.routesByKey(n)) {
+		name, err := domain.EndpointName(ctx, h.d.Settings, n)
+		if err != nil {
+			return nil, err
+		}
+		for id, c := range domain.SNIClashes(ins, name, n.SniByKey != 0 && h.routesByKey(n)) {
 			fix := c.Fix
 			if fix == "by_key" && n.SniByKey != 0 {
 				fix = "update"

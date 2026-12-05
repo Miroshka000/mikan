@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"mikan/internal/panel/presets"
+	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/proto"
 )
@@ -99,7 +100,11 @@ func (s *Inbounds) keepNamesApart(ctx context.Context, node db.Node, in NewInbou
 		others = append(others, db.Inbound{ID: newID - 1 - int64(i), Name: p.base, Enabled: 1, Config: p.config})
 	}
 	others = append(others, db.Inbound{ID: newID, Enabled: 1, Config: config})
-	if _, clash := SNIClashes(others, node.Domain, s.routesByKey(node))[newID]; !clash {
+	name, err := EndpointName(ctx, settings.New(s.st.Q), node)
+	if err != nil {
+		return "", false, err
+	}
+	if _, clash := SNIClashes(others, name, s.routesByKey(node))[newID]; !clash {
 		return config, true, nil
 	}
 	off := false
@@ -225,9 +230,13 @@ func (s *Inbounds) siteFor(ctx context.Context, node db.Node, routed bool) (dest
 	if err != nil {
 		return "", "", false, err
 	}
+	endpoint, err := EndpointName(ctx, settings.New(s.st.Q), node)
+	if err != nil {
+		return "", "", false, err
+	}
 	byKey := s.routesByKey(node)
 	for _, name := range names {
-		if port > 0 && (byKey || !routed || !routedName(ins, node.Domain, name)) {
+		if port > 0 && (byKey || !routed || !routedName(ins, endpoint, name)) {
 			return SelfStealDest(port), name, true, nil
 		}
 	}
