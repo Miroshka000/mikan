@@ -168,7 +168,7 @@ replace google.golang.org/protobuf => github.com/metacubex/protobuf-go v0.0.0-20
 
 replace github.com/metacubex/mihomo => github.com/getmikan/Citrus v1.0.0-beta.4
 
-replace github.com/metacubex/utls => github.com/getmikan/utls v0.0.0-20261111095853-b60cfbd40b44
+replace github.com/metacubex/utls => github.com/getmikan/utls v0.0.0-20261205211533-0f1b5e1eb843
 
 replace github.com/metacubex/http => github.com/getmikan/http v0.1.8-citrus.2
 
