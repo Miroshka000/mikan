@@ -7,7 +7,6 @@ import { Field, Segmented } from "../../../components/ui";
 import { t } from "../../../i18n";
 import { NodeFieldsInputs } from "../custom-fields";
 import { CUSTOM_FIELDS, errorsUnder, MODE_OPTIONS, type NodeForm, type TabProps } from "./edit-model";
-import { nodeCountry } from "./ipv6-fields";
 
 export function MainTab(p: TabProps) {
   return (
@@ -44,7 +43,7 @@ function NameFields({ form, edit, errors, start }: TabProps) {
 }
 
 /** Where the node is: its server's address (the panel's own node is at the panel's), its country, and whether it serves. */
-function ServerFields({ form, edit, errors, start, node }: TabProps) {
+function ServerFields({ form, edit, errors, node }: TabProps) {
   return (
     <>
       {node.local ? (
@@ -54,21 +53,19 @@ function ServerFields({ form, edit, errors, start, node }: TabProps) {
           <input id="e-host" className="input mono" value={form.host} onChange={(e) => edit({ host: e.target.value }, "host")} autoComplete="off" aria-invalid={!!errors.host} />
         </Field>
       )}
-      {nodeCountry(start).supported ? (
-        <Field label={t("nodes.edit.country")} htmlFor="e-country" hint={t("nodes.edit.countryHint")} error={errors.country}>
-          <input
-            id="e-country"
-            className="input mono max-w-[120px]"
-            value={form.country}
-            maxLength={2}
-            onChange={(e) => edit({ country: e.target.value.toUpperCase() }, "country")}
-            placeholder="NL"
-            autoComplete="off"
-            spellCheck={false}
-            aria-invalid={!!errors.country}
-          />
-        </Field>
-      ) : null}
+      <Field label={t("nodes.edit.country")} htmlFor="e-country" hint={t("nodes.edit.countryHint")} error={errors.country}>
+        <input
+          id="e-country"
+          className="input mono max-w-[120px]"
+          value={form.country}
+          maxLength={2}
+          onChange={(e) => edit({ country: e.target.value.toUpperCase() }, "country")}
+          placeholder="NL"
+          autoComplete="off"
+          spellCheck={false}
+          aria-invalid={!!errors.country}
+        />
+      </Field>
       <Field label={t("nodes.serving")} hint={t("nodes.servingHint")}>
         <Switch checked={form.enabled} onChange={(v) => edit({ enabled: v })} label={t("nodes.serving")} />
       </Field>

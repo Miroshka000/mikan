@@ -6491,7 +6491,7 @@ export interface components {
             cdn?: boolean;
             /** @description Отпечаток TLS у клиентов, как fingerprint подключения; пусто — общий из настроек */
             fingerprint: string;
-            /** @description Дробить TLS ClientHello клиентов: record — на TLS-записи одним пакетом, tcp — каждую запись отдельным TCP-пакетом с паузой (надёжнее против DPI, медленнее), off — не дробить; пусто — как в настройках (tls_fragment). VLESS, Trojan и AnyTLS на сертификате ноды или REALITY; получают конфиги Xray (Happ, INCY), sing-box (кроме REALITY) и Clash-приложения, чьё ядро понимает fragment-opts (ClashFest, SlothClash) */
+            /** @description Дробить TLS ClientHello клиентов: record — на TLS-записи одним пакетом, tcp — каждую запись отдельным TCP-пакетом с паузой (надёжнее против DPI, медленнее), off — не дробить; пусто — как в настройках (tls_fragment). VLESS, Trojan и AnyTLS на сертификате ноды или REALITY; получают конфиги Xray (Happ, INCY), sing-box (кроме REALITY) и Clash-приложения, чьё ядро понимает fragment-opts (ClashFest, SlothClash с 0.10.1, ядро Citrus с 1.0.0-beta.4: Mikan, Kabosu) */
             fragment?: string;
             /** @description only — только клиентам групп groups, never — всем, кроме них; пусто — всем. Группа клиента — своя или его тарифа */
             group_mode?: string;

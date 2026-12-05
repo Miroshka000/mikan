@@ -1,14 +1,12 @@
-// A new protocol without its screen. The POST that makes it carries neither the shared 443,
-// nor the way out, nor the name of a REALITY site given by IP: a PATCH follows it, and when
-// that PATCH fails the protocol is taken back, so it does not stay open the way nobody chose.
+// A new protocol without its screen: one POST carries all of it, the REALITY site with the name
+// for one given by IP, the shared 443 and the way out.
 import type { Inbound, Preset, ProtocolSchema, Schemas } from "../../../api/client";
 import { t } from "../../../i18n";
 import { destIsIP } from "../../../lib/format";
-import { inboundRoute, routeFields, sameRoute, type ExitRoute } from "./exit-state";
+import { routeFields, type ExitRoute } from "./exit-state";
 import { normalizeFieldsForSubmit, type FieldValues } from "./schema-model";
 
 type CreateBody = Schemas["CreateInboundInputBody"];
-type PatchBody = Schemas["PatchInboundInputBody"];
 
 export type AddKind = "preset" | "schema" | "custom";
 
@@ -70,13 +68,13 @@ export function freeInnerPort(existing: readonly Pick<Inbound, "port">[], taken:
 const SECURED = new Set(["vless", "trojan"]);
 const ROUTABLE = new Set([...SECURED, "anytls"]);
 
-// TODO(M1): читать preset.sni443_possible
 /**
- * The node's SNI router can take the protocol (proto.CanSNI443): VLESS, Trojan or AnyTLS over
- * TCP on REALITY or the node's TLS. Every such preset and schema type runs on one of the two,
- * so the type and the network decide it until the API says it of a preset itself.
+ * The node's SNI router can take the protocol (proto.CanSNI443): a preset as the server says
+ * of it; a schema type when it is VLESS, Trojan or AnyTLS over TCP, which run on REALITY or
+ * the node's TLS, as the router needs.
  */
-export const sni443Possible = (p: { type: string; network: string }): boolean => ROUTABLE.has(p.type) && p.network === "tcp";
+export const sni443Possible = (p: Pick<Preset, "sni443_possible"> | Pick<ProtocolSchema, "type" | "network">): boolean =>
+  "sni443_possible" in p ? p.sni443_possible : ROUTABLE.has(p.type) && p.network === "tcp";
 
 /** Behind the shared 443 or not: the admin's pick, else on wherever the node's router is. */
 export const sni443On = (possible: boolean, nodeRouter: boolean, picked: boolean | null): boolean => possible && (picked ?? nodeRouter);
@@ -99,11 +97,11 @@ export function postPort(typed: string, sni443: boolean, free: number | undefine
   return free === undefined ? { missing: true } : { port: String(free), inner: free };
 }
 
-/** A REALITY site goes in the POST; one given by IP needs the name clients send, which only the PATCH takes. */
-export function siteSplit(dest: string, sni: string): { post?: string; patch?: { dest: string; server_name: string } } {
+/** The REALITY site of the POST: its address, and for one given by IP the name clients send. */
+export function realitySite(dest: string, sni: string): Pick<CreateBody, "dest" | "server_name"> {
   const d = dest.trim();
   if (!d) return {};
-  return destIsIP(d) ? { patch: { dest: d, server_name: sni.trim() } } : { post: d };
+  return destIsIP(d) ? { dest: d, server_name: sni.trim() } : { dest: d };
 }
 
 /** The add form as its inputs hold it. */
@@ -125,11 +123,8 @@ export type AddForm = {
   route: ExitRoute;
 };
 
-/** What the admin asked of the new protocol that the POST does not carry. */
-export type AddWish = { sni443?: boolean; route: ExitRoute; site?: { dest: string; server_name: string } };
-
-/** The POST, what has to follow it, and the inner port the panel picked for it. */
-export type AddPlan = { post: CreateBody; wish: AddWish; inner?: number };
+/** The POST, the way out it asks for, and the inner port the panel picked for it. */
+export type AddPlan = { post: CreateBody; route: ExitRoute; inner?: number };
 
 function formErrors(f: AddForm, pick: PortPick): Record<string, string> {
   const out: Record<string, string> = {};
@@ -140,65 +135,24 @@ function formErrors(f: AddForm, pick: PortPick): Record<string, string> {
   return out;
 }
 
-function postBody(f: AddForm, nodeId: number, port: string | undefined, dest: string | undefined): CreateBody | null {
-  const display_name = f.displayName.trim() || undefined;
-  if (f.kind === "custom") return { preset: "custom", node_id: nodeId, port, config: f.config };
-  if (f.kind === "preset") return { preset: f.preset as CreateBody["preset"], node_id: nodeId, port, display_name, dest };
+function postBody(f: AddForm, nodeId: number, port: string | undefined): CreateBody | null {
+  const route = routeFields(f.route);
+  // An own config says itself whether it goes behind the router and where its site is.
+  if (f.kind === "custom") return { preset: "custom", node_id: nodeId, port, config: f.config, ...route };
+  const site = f.reality ? realitySite(f.dest, f.sni) : {};
+  const common = { node_id: nodeId, port, display_name: f.displayName.trim() || undefined, sni443: f.sni443, ...site, ...route };
+  if (f.kind === "preset") return { preset: f.preset as CreateBody["preset"], ...common };
   // Until the schemas load there is no form to send: never a preset in its place.
   if (!f.schema) return null;
   const fields = normalizeFieldsForSubmit(f.schema, f.fields, f.reality ? REALITY_SITE_KEYS : undefined);
-  return { type: f.schema.type as CreateBody["type"], fields, display_name, node_id: nodeId, port, dest };
+  return { type: f.schema.type as CreateBody["type"], fields, ...common };
 }
 
-/** The requests that add the form's protocol to node `nodeId`, the form's errors, or null while there is nothing to send. */
+/** The POST that adds the form's protocol to node `nodeId`, the form's errors, or null while there is nothing to send. */
 export function addPlan(f: AddForm, nodeId: number, free: number | undefined): AddPlan | { errors: Record<string, string> } | null {
   const pick = postPort(f.port, !!f.sni443, free);
   const errors = formErrors(f, pick);
   if (Object.keys(errors).length || "missing" in pick) return { errors };
-  const site = f.reality ? siteSplit(f.dest, f.sni) : {};
-  const post = postBody(f, nodeId, pick.port, site.post);
-  return post && { post, wish: { sni443: f.sni443, route: f.route, site: site.patch }, inner: pick.inner };
-}
-
-/**
- * The PATCH after the POST: what the created protocol lacks of the wish, by what the server
- * made of it (its own sni443_possible, not the form's guess); null when it lacks nothing.
- * The shared 443 the admin turned off on a node with the router is sent off anyway: a server
- * may put a new protocol behind the router by itself.
- */
-export function followUp(wish: AddWish, created: Pick<Inbound, "sni443" | "sni443_possible" | "outbound" | "exit_node_id">, nodeRouter: boolean): PatchBody | null {
-  const body: PatchBody = {};
-  if (wish.sni443 && created.sni443_possible && !created.sni443) body.sni443 = true;
-  if (wish.sni443 === false && (created.sni443 || (nodeRouter && created.sni443_possible))) body.sni443 = false;
-  if (!sameRoute(wish.route, inboundRoute(created))) Object.assign(body, routeFields(wish.route));
-  if (wish.site) Object.assign(body, wish.site);
-  return Object.keys(body).length ? body : null;
-}
-
-/** How a half-added protocol ended: gone, switched off, or still on (the error of the last try). */
-export type Rollback = { kind: "deleted" } | { kind: "disabled" } | { kind: "open"; error: unknown };
-
-const NOT_FOUND = 404;
-const status = (e: unknown): unknown => (typeof e === "object" && e !== null && "status" in e ? e.status : undefined);
-
-async function switchOff(disable: () => Promise<unknown>): Promise<Rollback> {
-  try {
-    await disable();
-    return { kind: "disabled" };
-  } catch (e) {
-    return { kind: "open", error: e };
-  }
-}
-
-/**
- * Takes back the protocol the POST made when the PATCH after it failed: deleted, or switched
- * off when the DELETE fails. A DELETE refused as not found leaves nothing behind either.
- */
-export async function rollBack(remove: () => Promise<unknown>, disable: () => Promise<unknown>): Promise<Rollback> {
-  try {
-    await remove();
-    return { kind: "deleted" };
-  } catch (e) {
-    return status(e) === NOT_FOUND ? { kind: "deleted" } : switchOff(disable);
-  }
+  const post = postBody(f, nodeId, pick.port);
+  return post && { post, route: f.route, inner: pick.inner };
 }

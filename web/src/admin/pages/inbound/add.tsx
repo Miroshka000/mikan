@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { api, errorText, unwrap, type Inbound, type Preset, type ProtocolSchema, type Schemas } from "../../../api/client";
+import { api, unwrap, type Inbound, type Preset, type ProtocolSchema, type Schemas } from "../../../api/client";
 import { useInboundSchema, useNodes, usePresets, useSettings } from "../../../api/hooks";
 import { Drawer, DrawerFooter } from "../../../components/overlay";
 import { SwitchRow } from "../../../components/switch";
@@ -17,17 +17,14 @@ import {
   REALITY_SITE_KEYS,
   SHARED_PORT,
   addPlan,
-  followUp,
   freeInnerPort,
   nodeTakenPorts,
   presetReality,
-  rollBack,
   schemaReality,
   sni443On,
   sni443Possible,
   type AddKind,
   type AddPlan,
-  type Rollback,
 } from "./add-model";
 import { exitChangeNodes, type ExitRoute } from "./exit-state";
 import { SchemaForm } from "./schema-form";
@@ -37,59 +34,28 @@ import { TargetPicker } from "./target";
 
 type Node = Schemas["NodeInfo"];
 
-/** How an add ended: the protocol as the server keeps it, or taken back after the PATCH that follows the POST failed. */
-type AddResult = { kind: "added"; inbound: Inbound } | { kind: "rolledBack"; created: Inbound; reason: unknown; rollback: Rollback };
-
-// TODO(M1): заменить POST+PATCH на один POST после мержа WF-1
-/** The POST, and the PATCH of what it cannot carry; a failed PATCH takes the new protocol back. */
-async function addInbound(plan: AddPlan, nodeRouter: boolean): Promise<AddResult> {
-  const created = await unwrap(api.POST("/api/v1/inbounds", { body: plan.post }));
-  const body = followUp(plan.wish, created, nodeRouter);
-  if (!body) return { kind: "added", inbound: created };
-  const path = { params: { path: { id: created.id } } };
-  try {
-    return { kind: "added", inbound: await unwrap(api.PATCH("/api/v1/inbounds/{id}", { ...path, body })) };
-  } catch (reason) {
-    const rollback = await rollBack(
-      () => unwrap(api.DELETE("/api/v1/inbounds/{id}", path)),
-      () => unwrap(api.PATCH("/api/v1/inbounds/{id}", { ...path, body: { enabled: false } })),
-    );
-    return { kind: "rolledBack", created, reason, rollback };
-  }
-}
-
 /** The form's fields past the protocol itself: the shared 443 (null: as the node suggests), the REALITY site and the way out. */
 const extrasOf = () => ({ sni443: null as boolean | null, dest: "", sni: "", route: { outbound: "direct" } as ExitRoute });
 
-/** A protocol an add left on, said until the next try: what happened, and why it could not be undone. */
-type Stuck = { text: string; detail: string };
-
-/** What the add shows in its form: the server's refusals under the fields, the port it tried, a protocol it left on. */
-type AddFormSink = { setErrors: (errors: Record<string, string>) => void; setPort: (port: string) => void; setStuck: (stuck: Stuck) => void; resetValidate: () => void };
+/** What the add shows in its form: the server's refusals under the fields and the port it tried. */
+type AddFormSink = { setErrors: (errors: Record<string, string>) => void; setPort: (port: string) => void; resetValidate: () => void };
 
 /**
- * The add, and what each end of it does: the drawer closes on a protocol added; on one taken
- * back it stays as it was, with the refusal under its fields, to fix and try again.
+ * The add, and what each end of it does: the drawer closes on a protocol added; on a refusal
+ * it stays as it was, with the refusal under its fields, to fix and try again.
  */
 function useAdd(nodeRouter: boolean, onClose: () => void, form: AddFormSink) {
   const qc = useQueryClient();
   const toast = useToast();
   const added = (inbound: Inbound, plan: AddPlan) => {
-    void refreshExits(qc, exitChangeNodes([{ node_id: inbound.node_id, after: plan.wish.route }]));
+    void refreshExits(qc, exitChangeNodes([{ node_id: inbound.node_id, after: plan.route }]));
     const vars = { name: inbound.sub_name, port: inbound.port };
     toast.ok(inbound.sni443 && nodeRouter ? t("inbounds.addedShared", vars) : t("inbounds.addedOn", vars));
     onClose();
   };
-  const rolledBack = ({ created, reason, rollback }: Extract<AddResult, { kind: "rolledBack" }>) => {
-    void refreshExits(qc, [created.node_id]);
-    form.setErrors(fieldErrors(reason));
-    const text = t(`inbounds.addRollback.${rollback.kind}`, { name: created.sub_name, reason: errorText(reason) });
-    if (rollback.kind === "open") form.setStuck({ text, detail: errorText(rollback.error) });
-    toast.error(text);
-  };
   return useMutation({
-    mutationFn: (plan: AddPlan) => addInbound(plan, nodeRouter),
-    onSuccess: (r, plan) => (r.kind === "added" ? added(r.inbound, plan) : rolledBack(r)),
+    mutationFn: (plan: AddPlan) => unwrap(api.POST("/api/v1/inbounds", { body: plan.post })),
+    onSuccess: (inbound, plan) => added(inbound, plan),
     onError: (e, plan) => {
       form.resetValidate();
       // The spare port the panel picked was refused: shown in the field, for the admin to change.
@@ -122,7 +88,6 @@ export function AddDrawer({ node, existingInbounds, onClose }: { node: Node | nu
   const [config, setConfig] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [extra, setExtra, replaceExtra] = useFields(extrasOf);
-  const [stuck, setStuck] = useState<Stuck | null>(null);
   const kind = pickedKind ?? (nodeMode === "auto" ? "preset" : "schema");
   const protoType = pickedType ?? schemas.data?.[0]?.type ?? "vless";
   const chosenSchema = schemas.data?.find((s) => s.type === protoType);
@@ -145,7 +110,6 @@ export function AddDrawer({ node, existingInbounds, onClose }: { node: Node | nu
     setErrors({});
     setConfig(t("inbounds.customSkeleton"));
     replaceExtra(extrasOf());
-    setStuck(null);
     resetValidate();
   }, [open, resetValidate, replaceExtra]);
 
@@ -167,7 +131,7 @@ export function AddDrawer({ node, existingInbounds, onClose }: { node: Node | nu
     validate.reset();
   };
 
-  const create = useAdd(nodeRouter, onClose, { setErrors, setPort, setStuck, resetValidate });
+  const create = useAdd(nodeRouter, onClose, { setErrors, setPort, resetValidate });
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -178,7 +142,6 @@ export function AddDrawer({ node, existingInbounds, onClose }: { node: Node | nu
       setErrors(plan.errors);
       return;
     }
-    setStuck(null);
     create.mutate(plan);
   };
 
@@ -195,7 +158,6 @@ export function AddDrawer({ node, existingInbounds, onClose }: { node: Node | nu
       }
     >
       <form id="add-inbound" onSubmit={submit} className="pt-5" noValidate>
-        {stuck ? <StuckAlert stuck={stuck} /> : null}
         <div className="mb-4">
           <Segmented<AddKind>
             block
@@ -294,17 +256,6 @@ function CustomConfig({ value, onChange, error, validate, onValidate }: { value:
         <ValidateResult v={validate} />
       </div>
     </Field>
-  );
-}
-
-function StuckAlert({ stuck }: { stuck: Stuck }) {
-  return (
-    <div className="banner err mb-4" role="alert">
-      <div>
-        {stuck.text}
-        <div className="mt-1 break-words text-xs opacity-80">{stuck.detail}</div>
-      </div>
-    </div>
   );
 }
 

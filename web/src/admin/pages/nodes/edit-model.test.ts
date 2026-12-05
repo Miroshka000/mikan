@@ -33,6 +33,11 @@ const node = (over: Record<string, unknown> = {}) =>
     balance_group: "",
     capacity: null,
     billing: BILLING,
+    country: "",
+    ipv6_ok: false,
+    ipv6_detected: "",
+    ipv6_host: "",
+    egress_ip_version: "",
     ...over,
   }) as unknown as Node;
 
@@ -126,10 +131,10 @@ describe("Save", () => {
     expect(sent(node(), { group: " eu ", capacity: "40" }).balance).toEqual({ group: "eu", capacity: 40 });
     expect(sent(node({ balance_group: "eu", capacity: 40 })).balance).toBeUndefined();
   });
-  it("sends the IPv6 fields and the country only to a server that has them", () => {
-    const old = sent(node(), { ipv6_host: "2001:db8::1", country: "nl" }).body;
-    expect("ipv6_host" in old || "country" in old).toBe(false);
-    const start = node({ ipv6_ok: true, ipv6_host: "", egress_ip_version: "dual", country: "" });
+  it("sends the IPv6 fields and the country when they change", () => {
+    const same = sent(node()).body;
+    expect("ipv6_host" in same || "egress_ip_version" in same || "country" in same).toBe(false);
+    const start = node({ ipv6_ok: true });
     expect(sent(start, { ipv6_host: "2001:db8::1", egress_ip_version: "ipv6-prefer", country: "nl" }).body).toMatchObject({ ipv6_host: "2001:db8::1", egress_ip_version: "ipv6-prefer", country: "NL" });
     expect(refused(start, { country: "NLD" })).toHaveProperty("country");
   });

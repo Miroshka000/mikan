@@ -36,7 +36,7 @@ describe("sharedRoute", () => {
 });
 
 describe("exitOf", () => {
-  const c: Cascade = { exits: [{ node_id: 2, name: "NL", inbounds: ["vless"], relay: false }] };
+  const c: Cascade = { exits: [{ node_id: 2, name: "NL", inbounds: ["vless"], relay: false, auto_ipv6: false, ipv6_ready: false, transport_ip_version: "auto" }] };
   it("finds the check of the exit node a route leaves through", () => {
     expect(exitOf(c, { outbound: "node", exit_node_id: 2 })?.name).toBe("NL");
     expect(exitOf(c, { outbound: "node", exit_node_id: 3 })).toBeUndefined();
@@ -89,14 +89,22 @@ describe("relayPatch", () => {
 });
 
 describe("ipVersionBody", () => {
-  const view = (wire: Record<string, unknown>) => ({ exits: [], ...wire }) as unknown as Cascade;
-  it("keeps the relay's route and sends the new version", () => {
-    const c = view({ ip_version: "auto", relay: relay({ outbound: "node", exit_node_id: 3 }) });
-    expect(ipVersionBody(c, "ipv6")).toEqual({ outbound: "node", exit_node_id: 3, ip_version: "ipv6" });
-    expect(ipVersionBody(view({ ip_version: "auto" }), "ipv4-prefer")).toEqual({ outbound: "direct", ip_version: "ipv4-prefer" });
+  type Exit = Cascade["exits"][number];
+  const link = (node_id: number, transport_ip_version: Exit["transport_ip_version"]): Exit => ({
+    node_id,
+    name: `N${node_id}`,
+    inbounds: [],
+    relay: true,
+    auto_ipv6: false,
+    ipv6_ready: true,
+    transport_ip_version,
   });
-  it("sends nothing without a change or to a server that does not know the field", () => {
-    expect(ipVersionBody(view({ ip_version: "ipv6" }), "ipv6")).toBeNull();
-    expect(ipVersionBody(view({}), "ipv6")).toBeNull();
+  it("gives every link that differs the new version, and nothing of the relay", () => {
+    const c: Cascade = { exits: [link(2, "auto"), link(3, "ipv6")], relay: relay({ outbound: "node", exit_node_id: 3 }) };
+    expect(ipVersionBody(c, "ipv6")).toEqual({ exits: [{ node_id: 2, transport_ip_version: "ipv6" }] });
+  });
+  it("sends nothing without a change or without links", () => {
+    expect(ipVersionBody({ exits: [link(2, "ipv6")] }, "ipv6")).toBeNull();
+    expect(ipVersionBody({ exits: [] }, "ipv6")).toBeNull();
   });
 });

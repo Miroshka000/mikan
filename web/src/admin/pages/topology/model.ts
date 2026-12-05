@@ -85,10 +85,13 @@ export function withRoute(d: Draft, s: Source, next: Route): Draft {
   return { ...d, routes };
 }
 
-/** The IP version the server keeps for a node's cascade links (M1), when it reports one. */
+/**
+ * The IP version of a node's cascade links, one for all of them; undefined for a node with no
+ * links, or with links that differ (set apart through the API), which the node's own page sets.
+ */
 export function savedIPVersion(g: Graph, node: number): CascadeIPVersion | undefined {
   const v = cascadeIPVersion(g.cascades.get(node));
-  return v.supported ? v.value : undefined;
+  return v.supported && !v.mixed ? v.value : undefined;
 }
 
 export function withIPVersion(d: Draft, g: Graph, node: number, v: CascadeIPVersion): Draft {

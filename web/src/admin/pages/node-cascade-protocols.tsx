@@ -251,9 +251,8 @@ function ProtocolRow({ inbound, nodeId, nodes, warp, c, probing, pick, focusRef 
 }
 
 /**
- * The IP version of the node's links to the next node of a chain. Only a server that reports
- * it gets it (M1): an unknown field fails the whole PATCH. The body takes the relay's route as
- * it is, which it requires.
+ * The IP version of the node's links to the next nodes of a chain, one for all of them; links
+ * that differ (set apart through the API) are said so, and a choice sets them alike.
  */
 function IPVersionField({ nodeId, c }: { nodeId: number; c: Cascade }) {
   const qc = useQueryClient();
@@ -279,7 +278,18 @@ function IPVersionField({ nodeId, c }: { nodeId: number; c: Cascade }) {
   return (
     <div className="mt-4">
       <Field label={t("cascade.ipVersion.label")} htmlFor={id} hint={t("cascade.ipVersion.hint")} error={save.isError ? errorText(save.error) : undefined}>
-        <Select id={id} className="input max-w-[320px]" value={save.isPending ? save.variables.version : now.value} disabled={save.isPending} onChange={(e) => change(e.target.value)}>
+        <Select
+          id={id}
+          className="input max-w-[320px]"
+          value={save.isPending ? save.variables.version : now.mixed ? "" : now.value}
+          disabled={save.isPending}
+          onChange={(e) => change(e.target.value)}
+        >
+          {now.mixed ? (
+            <option value="" disabled>
+              {t("cascade.ipVersion.mixed")}
+            </option>
+          ) : null}
           {CASCADE_IP_VERSIONS.map((v) => (
             <option key={v} value={v}>
               {t(`cascade.ipVersion.options.${v}`)}

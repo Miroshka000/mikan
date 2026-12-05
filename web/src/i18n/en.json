@@ -2620,12 +2620,7 @@
     },
     "innerPortNone": "Every spare port is taken: enter an inner port",
     "innerPortAuto": "Port {port}, the first free spare one: the SNI router needs 443.",
-    "addedShared": "«{name}» added behind the shared port 443 (inner {port})",
-    "addRollback": {
-      "deleted": "The protocol was not added: its settings did not save, so the panel deleted it. Fix them and try again. Reason: {reason}",
-      "disabled": "The protocol «{name}» was made, but its settings did not save and it could not be deleted, so the panel switched it off. Delete it or fix it in its form. Reason: {reason}",
-      "open": "The protocol «{name}» was made and is on without the settings it needs: they did not save, and it could be neither deleted nor switched off. For now it goes out to the internet straight from this server: switch it off or delete it by hand. Reason: {reason}"
-    }
+    "addedShared": "«{name}» added behind the shared port 443 (inner {port})"
   },
   "settings": {
     "subtitle": "Server address, subscription look and sign-in security",
@@ -5371,6 +5366,7 @@
       "label": "IP version to the next node",
       "hint": "How this node connects to its exit node and to the next one in the chain.",
       "saved": "IP version saved",
+      "mixed": "This node's links have different IP versions now. A choice here sets one for all.",
       "options": {
         "auto": "Auto",
         "ipv4": "IPv4",
@@ -7231,6 +7227,7 @@
     "ipVersion": {
       "label": "IP version to the next node",
       "hint": "One for all links of this node to other nodes of the cascade.",
+      "mixed": "This node's links have different IP versions: pick one on the node's page, on the «Exit and cascade» tab.",
       "auto": "Auto",
       "ipv4": "IPv4",
       "ipv6": "IPv6",

@@ -1,6 +1,6 @@
 // The inspector of a route: a protocol's or a node transit's way out, with a select for it (the
 // keyboard's and the phone's way to change it), the server's word on the draft, the probe, the
-// port and the site the traffic looks like, the IP version of the cascade link (M1), and the
+// port and the site the traffic looks like, the IP version of the cascade links, and the
 // ways to the protocol's form and to «Выход и каскад».
 import { Pencil, Undo2, Waypoints } from "lucide-react";
 import { useId } from "react";
@@ -12,7 +12,7 @@ import { ago, maskedAs } from "../../../lib/format";
 import { nodeLabel } from "../../../lib/node-label";
 import { exitLabel } from "../inbound/exit-text";
 import { hostPort } from "../inbound/shared";
-import { CASCADE_IP_VERSIONS } from "../nodes/ipv6-fields";
+import { CASCADE_IP_VERSIONS, cascadeIPVersion } from "../nodes/ipv6-fields";
 import { connectIssue, ipKey, parseRouteValue, routeOf, routeValue, savedIPVersion, type Draft, type Graph, type Route, type Source } from "./model";
 import { Fact, OutcomeNote, PanelHead, type InspectorCtx } from "./parts";
 import { noteOf, probeOf, probeText } from "./view";
@@ -132,11 +132,13 @@ function RelayFacts({ node, ctx }: { node: number; ctx: InspectorCtx }) {
   );
 }
 
-/** The IP version of the node's links to the next nodes: only where the server reports it (M1). */
+/** The IP version of the node's links to the next nodes, one for all of them. */
 function IPVersionField({ node, ctx }: { node: number; ctx: InspectorCtx }) {
   const id = useId();
   const saved = savedIPVersion(ctx.graph, node);
-  if (saved === undefined) return null;
+  if (saved === undefined) {
+    return cascadeIPVersion(ctx.graph.cascades.get(node)).mixed ? <p className="muted text-xs">{t("topology.ipVersion.mixed")}</p> : null;
+  }
   return (
     <>
       <Field label={t("topology.ipVersion.label")} htmlFor={id} hint={t("topology.ipVersion.hint")}>

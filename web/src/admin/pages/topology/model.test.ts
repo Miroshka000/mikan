@@ -38,13 +38,21 @@ type Cascade = Schemas["CascadeView"];
 
 const node = (id: number, over: Partial<Node> = {}) => ({ id, name: `N${id}`, local: false, enabled: true, status: "ok", ...over }) as Node;
 const inbound = (id: number, on: number, exit?: number) => ({ id, node_id: on, name: `p${id}`, enabled: true, outbound: exit ? "node" : "direct", exit_node_id: exit }) as Inbound;
-/** A node's cascade: its transit goes on to `exit` (straight out without one); `wire` adds fields of a later API. */
-const cascade = (exit?: number, wire: Record<string, unknown> = {}) =>
-  ({
-    exits: [],
-    relay: { outbound: exit ? "node" : "direct", exit_node_id: exit, sources: [{ node_id: 99, name: "" }], port: "8443", listener: "ok", auto_sni: true, dest: "", server_name: "", target: "default", auto_port: true },
-    ...wire,
-  }) as unknown as Cascade;
+/** A node's cascade: its transit goes on to `exit` (straight out without one), its links to the next nodes `exits`. */
+const cascade = (exit?: number, exits: Cascade["exits"] = []): Cascade => ({
+  exits,
+  relay: { outbound: exit ? "node" : "direct", exit_node_id: exit, sources: [{ node_id: 99, name: "" }], port: "8443", listener: "ok", auto_sni: true, dest: "", server_name: "", target: "default", auto_port: true },
+});
+/** A node's link to the relay of node `to`, over IP version `v`. */
+const link = (to: number, v: Cascade["exits"][number]["transport_ip_version"]): Cascade["exits"][number] => ({
+  node_id: to,
+  name: `N${to}`,
+  inbounds: [],
+  relay: true,
+  auto_ipv6: false,
+  ipv6_ready: true,
+  transport_ip_version: v,
+});
 
 /** Servers 1..n, each with a known cascade; `relays` names where a server's transit goes on to. */
 function graph(n: number, inbounds: Inbound[] = [], relays: Record<number, number> = {}, over: Record<number, Partial<Node>> = {}): Graph {
@@ -199,12 +207,13 @@ describe("the draft", () => {
     expect(touchedNodes(g, d).sort()).toEqual([1, 2, 3]);
     expect(warpServers(g, d)).toEqual([1]);
   });
-  it("keeps the IP version only for a server that reports it", () => {
-    const nodes = [node(1), node(2)];
-    const v6 = buildGraph(nodes, [], new Map([[1, cascade(undefined, { ip_version: "auto" })], [2, cascade()]]));
+  it("keeps the IP version only for a node with links alike", () => {
+    const nodes = [node(1), node(2), node(3)];
+    const v6 = buildGraph(nodes, [], new Map([[1, cascade(undefined, [link(2, "auto")])], [2, cascade()], [3, cascade(undefined, [link(1, "auto"), link(2, "ipv4")])]]));
     expect(draftSize(withIPVersion(EMPTY_DRAFT, v6, 1, "ipv6"))).toBe(1);
     expect(draftSize(withIPVersion(EMPTY_DRAFT, v6, 1, "auto"))).toBe(0);
     expect(draftSize(prune(withIPVersion(EMPTY_DRAFT, v6, 2, "ipv6"), v6))).toBe(0);
+    expect(draftSize(prune(withIPVersion(EMPTY_DRAFT, v6, 3, "ipv6"), v6))).toBe(0);
   });
 });
 
@@ -257,7 +266,7 @@ describe("planApply", () => {
   });
   it("sets the IP version of a cascade last, with the transit as it is", () => {
     const nodes = [node(1), node(2)];
-    const g = buildGraph(nodes, [inbound(10, 1)], new Map([[1, cascade(2, { ip_version: "auto" })], [2, cascade()]]));
+    const g = buildGraph(nodes, [inbound(10, 1)], new Map([[1, cascade(2, [link(2, "auto")])], [2, cascade()]]));
     const d = set(g, withIPVersion(EMPTY_DRAFT, g, 1, "ipv6"), inboundKey(10), { outbound: "warp" });
     const steps = planApply(g, d);
     expect(kinds(steps)).toEqual(["in 10→warp", "relay 1→2"]);

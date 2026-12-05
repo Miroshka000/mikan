@@ -132,7 +132,7 @@ function ExitPanel({ kind, n, ctx, headingId }: { kind: ExitKind; n: Node; ctx: 
       <PanelHead id={headingId} title={t(kind === "warp" ? "topology.exit.warpAria" : "topology.exit.internetAria", { name: nodeLabel(n) })} />
       <dl className="topo-facts">
         {kind === "warp" ? <Fact term="WARP">{warpText(ctx.warps.get(n.id))}</Fact> : null}
-        {kind === "internet" && v6.supported ? (
+        {kind === "internet" ? (
           <Fact term={t("topology.inspector.egress")}>
             {t(`topology.egress.${v6.egress}`)}
             {v6.ok ? ` · ${t("topology.inspector.ipv6")}` : ""}

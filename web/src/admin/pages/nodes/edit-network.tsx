@@ -177,9 +177,8 @@ function OwnPortsField({ form, edit, errors, node }: TabProps) {
 
 const egressLabel = (v: EgressIPVersion) => (v === "dual" ? t("nodes.edit.ipv6.dual") : t(`inbounds.hosts.ipVersions.${v}`));
 
-/** The node's IPv6, on a panel whose server reports it: what the node found, the address for clients, how it goes out. */
-function IPv6Fields({ form, edit, errors, start, node }: TabProps) {
-  if (!nodeIPv6(start).supported) return null;
+/** The node's IPv6: what the node found, the address for clients, how it goes out. */
+function IPv6Fields({ form, edit, errors, node }: TabProps) {
   const v6 = nodeIPv6(node);
   return (
     <div className="dr-sec">

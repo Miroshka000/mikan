@@ -46,7 +46,7 @@ async function send(qc: QueryClient, g: Graph, step: Step): Promise<void> {
     qc.setQueryData<Inbound[]>(qk.inbounds, (old) => old?.map((i) => fresh.get(i.id) ?? i));
     return;
   }
-  // The transit goes as it is drafted; the IP version only to a server that has it (M1).
+  // The transit goes as it is drafted, with the IP version of every link of the node that changes.
   const ip = step.ip ? cascadeIPPatch(g.cascades.get(step.node), step.ip) : {};
   const view = await unwrap(api.PATCH("/api/v1/nodes/{id}/cascade", { params: { path: { id: step.node } }, body: { ...routeFields(step.route), ...ip }, signal }));
   qc.setQueryData(qk.cascade(step.node), view);

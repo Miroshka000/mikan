@@ -6,7 +6,7 @@ import { MAX_TAGS, parseTags } from "../../../components/tags";
 import { t, type Key } from "../../../i18n";
 import { maskedAs } from "../../../lib/format";
 import { billingBody, billingForm, type BillingForm } from "./billing";
-import { countryValid, ipv6Form, ipv6Patch, nodeCountry, type IPv6Form } from "./ipv6-fields";
+import { countryValid, ipv6Form, ipv6Patch, type IPv6Form } from "./ipv6-fields";
 
 type Node = Schemas["NodeInfo"];
 type Inbound = Schemas["InboundView"];
@@ -242,7 +242,7 @@ function check(start: Node, f: NodeForm): Checked | { errors: Record<string, str
   if (!start.local && allow.length > MAX_API_ALLOW) errors.api_allow = t("nodes.apiAllowMany");
   const ports = ownPortsOf(f.own_ports);
   if (typeof ports === "string") errors.own_ports = ports;
-  if (nodeCountry(start).supported && !countryValid(f.country)) errors.country = t("nodes.edit.countryErr");
+  if (!countryValid(f.country)) errors.country = t("nodes.edit.countryErr");
   const billing = billingBody(f.billing);
   if ("errors" in billing) Object.assign(errors, billing.errors);
   const balance = balanceOf(start, f);

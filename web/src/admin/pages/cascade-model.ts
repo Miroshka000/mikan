@@ -73,13 +73,8 @@ export function relayPatch(relay: Relay | undefined, d: RelayDraft): RelayPatch 
   };
 }
 
-/**
- * PATCH /nodes/{id}/cascade for the IP version of the node's links: the relay's route as it is
- * (the body needs one) with the version; null when the version does not change or the server
- * does not know it.
- */
+/** PATCH /nodes/{id}/cascade that gives every link of the node version v; null when none changes. */
 export function ipVersionBody(c: Cascade, v: CascadeIPVersion): CascadePatch | null {
   const patch = cascadeIPPatch(c, v);
-  // The typed body does not know the version yet (ipv6-fields): it is merged in as it is.
-  return Object.keys(patch).length ? Object.assign<CascadePatch, Record<string, string>>(routeFields(relayRoute(c.relay)), patch) : null;
+  return patch.exits ? patch : null;
 }

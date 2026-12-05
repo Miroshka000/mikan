@@ -4,13 +4,12 @@ import {
   INNER_PORTS,
   addPlan,
   apiPort,
-  followUp,
   freeInnerPort,
   nodeTakenPorts,
   portSpans,
   postPort,
   presetReality,
-  rollBack,
+  realitySite,
   schemaReality,
   sni443On,
   sni443Possible,
@@ -80,7 +79,11 @@ describe("apiPort", () => {
 });
 
 describe("the shared 443", () => {
-  it("takes VLESS, Trojan and AnyTLS over TCP only", () => {
+  it("is what the server says of a preset", () => {
+    expect(sni443Possible({ sni443_possible: true })).toBe(true);
+    expect(sni443Possible({ sni443_possible: false })).toBe(false);
+  });
+  it("takes VLESS, Trojan and AnyTLS over TCP only of the schema types", () => {
     expect(sni443Possible({ type: "vless", network: "tcp" })).toBe(true);
     expect(sni443Possible({ type: "trojan", network: "tcp" })).toBe(true);
     expect(sni443Possible({ type: "anytls", network: "tcp" })).toBe(true);
@@ -144,17 +147,25 @@ const planOf = (r: ReturnType<typeof addPlan>): AddPlan => {
   return r;
 };
 
-describe("addPlan", () => {
-  it("sends the inner port and a site by name in the POST", () => {
-    const p = planOf(addPlan(form({ sni443: true, dest: "www.example.com:443" }), 7, 2053));
-    expect(p.post).toEqual({ preset: "vless_reality_xhttp", node_id: 7, port: "2053", display_name: undefined, dest: "www.example.com:443" });
-    expect(p.inner).toBe(2053);
-    expect(p.wish.site).toBeUndefined();
+describe("realitySite", () => {
+  it("sends a site by name alone and one by IP with the name clients send", () => {
+    expect(realitySite(" www.example.com:443 ", "x.com")).toEqual({ dest: "www.example.com:443" });
+    expect(realitySite("1.2.3.4:443", " www.example.com ")).toEqual({ dest: "1.2.3.4:443", server_name: "www.example.com" });
+    expect(realitySite(" ", "x.com")).toEqual({});
   });
-  it("leaves a site by IP with its name to the PATCH", () => {
+});
+
+describe("addPlan", () => {
+  it("sends the inner port, the shared 443, the site and the way out in one POST", () => {
+    const p = planOf(addPlan(form({ sni443: true, dest: "www.example.com:443", route: { outbound: "node", exit_node_id: 3 } }), 7, 2053));
+    expect(p.post).toEqual({ preset: "vless_reality_xhttp", node_id: 7, port: "2053", sni443: true, dest: "www.example.com:443", outbound: "node", exit_node_id: 3 });
+    expect(p.inner).toBe(2053);
+    expect(p.route).toEqual({ outbound: "node", exit_node_id: 3 });
+  });
+  it("sends a site by IP with its name, and the shared 443 off", () => {
     const p = planOf(addPlan(form({ dest: "1.2.3.4:443", sni: "www.example.com" }), 7, 2053));
-    expect(p.post.dest).toBeUndefined();
-    expect(p.wish.site).toEqual({ dest: "1.2.3.4:443", server_name: "www.example.com" });
+    expect(p.post).toMatchObject({ sni443: false, dest: "1.2.3.4:443", server_name: "www.example.com", outbound: "direct" });
+    expect(p.post.exit_node_id).toBeUndefined();
   });
   it("names the fields that are missing", () => {
     const r = addPlan(form({ sni443: true, dest: "1.2.3.4:443", route: { outbound: "node", exit_node_id: 0 } }), 7, undefined);
@@ -162,9 +173,9 @@ describe("addPlan", () => {
     const custom = addPlan(form({ kind: "custom", reality: false, config: "type: vless" }), 7, 2053);
     expect(custom && "errors" in custom ? Object.keys(custom.errors) : []).toEqual(["port"]);
   });
-  it("sends no site where the form does not show one", () => {
-    const p = planOf(addPlan(form({ kind: "custom", reality: false, port: "8443", config: "x", dest: "www.example.com:443" }), 7, 2053));
-    expect(p.post).toEqual({ preset: "custom", node_id: 7, port: "8443", config: "x" });
+  it("sends no site and no shared 443 of an own config, only its way out", () => {
+    const p = planOf(addPlan(form({ kind: "custom", reality: false, port: "8443", config: "x", dest: "www.example.com:443", sni443: undefined, route: { outbound: "warp" } }), 7, 2053));
+    expect(p.post).toEqual({ preset: "custom", node_id: 7, port: "8443", config: "x", outbound: "warp" });
   });
   it("sends the schema form without its site fields and nothing before the schemas load", () => {
     const schema: ProtocolSchema = {
@@ -181,50 +192,5 @@ describe("addPlan", () => {
     const p = planOf(addPlan(form({ kind: "schema", schema, fields }), 7, 2053));
     expect(p.post.fields).toEqual({ security: "reality", "reality-config": { "short-id": ["ab"] } });
     expect(addPlan(form({ kind: "schema" }), 7, 2053)).toBeNull();
-  });
-});
-
-const created = { sni443: false, sni443_possible: true, outbound: "direct" as const, exit_node_id: undefined };
-
-describe("followUp", () => {
-  it("puts the protocol behind the shared 443 when the server can", () => {
-    expect(followUp({ sni443: true, route: { outbound: "direct" } }, created, true)).toEqual({ sni443: true });
-    expect(followUp({ sni443: true, route: { outbound: "direct" } }, { ...created, sni443_possible: false }, true)).toBeNull();
-    expect(followUp({ sni443: true, route: { outbound: "direct" } }, { ...created, sni443: true }, true)).toBeNull();
-  });
-  it("says the shared 443 off on a node with the router, and to a server that turned it on", () => {
-    expect(followUp({ sni443: false, route: { outbound: "direct" } }, created, true)).toEqual({ sni443: false });
-    expect(followUp({ sni443: false, route: { outbound: "direct" } }, created, false)).toBeNull();
-    expect(followUp({ sni443: false, route: { outbound: "direct" } }, { ...created, sni443: true }, false)).toEqual({ sni443: false });
-  });
-  it("leaves the shared 443 of an own config alone", () => {
-    expect(followUp({ route: { outbound: "direct" } }, { ...created, sni443: true }, true)).toBeNull();
-  });
-  it("sets the way out and the site the POST could not", () => {
-    expect(followUp({ sni443: true, route: { outbound: "node", exit_node_id: 3 } }, { ...created, sni443: true }, true)).toEqual({ outbound: "node", exit_node_id: 3 });
-    expect(followUp({ route: { outbound: "warp" }, site: { dest: "1.2.3.4:443", server_name: "a.com" } }, created, false)).toEqual({ outbound: "warp", dest: "1.2.3.4:443", server_name: "a.com" });
-  });
-});
-
-describe("rollBack", () => {
-  const ok = () => Promise.resolve();
-  const fail = (status: number) => () => Promise.reject(Object.assign(new Error("refused"), { status }));
-  it("deletes the protocol", async () => {
-    const disable = vi.fn(ok);
-    expect(await rollBack(ok, disable)).toEqual({ kind: "deleted" });
-    expect(disable).not.toHaveBeenCalled();
-  });
-  it("counts a protocol that is gone already as deleted", async () => {
-    const disable = vi.fn(ok);
-    expect(await rollBack(fail(404), disable)).toEqual({ kind: "deleted" });
-    expect(disable).not.toHaveBeenCalled();
-  });
-  it("switches it off when it cannot be deleted", async () => {
-    expect(await rollBack(fail(503), ok)).toEqual({ kind: "disabled" });
-  });
-  it("tells when it stays on", async () => {
-    const r = await rollBack(fail(503), fail(0));
-    expect(r.kind).toBe("open");
-    expect(r.kind === "open" && (r.error as { status: number }).status).toBe(0);
   });
 });
