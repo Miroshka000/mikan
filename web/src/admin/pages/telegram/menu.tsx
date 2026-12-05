@@ -6,7 +6,7 @@ import type { Schemas } from "../../../api/client";
 import { CardHead } from "../../../components/layout";
 import { Switch, SwitchRow } from "../../../components/switch";
 import { Field, Segmented } from "../../../components/ui";
-import { t, tMaybe } from "../../../i18n";
+import { t, tMaybe, type Key } from "../../../i18n";
 import { MarkdownHint, TgTextPreview } from "../telegram-text";
 import { useSampleVars } from "./preview";
 import { rise, slide, type Config, type MenuButton, type TextKey, type View } from "./shared";
@@ -142,7 +142,7 @@ export function MenuCard({ draft, setDraft }: { draft: Config; setDraft: (c: Con
   );
 }
 
-const TEXTS: { key: TextKey; label: string }[] = [
+const TEXTS: { key: TextKey; label: string; hint?: Key }[] = [
   { key: "welcome", label: "telegram.text.welcome" },
   { key: "main", label: "telegram.text.main" },
   { key: "renew", label: "telegram.text.renew" },
@@ -150,6 +150,7 @@ const TEXTS: { key: TextKey; label: string }[] = [
   { key: "expired", label: "telegram.text.expired" },
   { key: "traffic_90", label: "telegram.text.traffic_90" },
   { key: "traffic_end", label: "telegram.text.traffic_end" },
+  { key: "reissued", label: "telegram.text.reissued", hint: "telegram.reissuedHint" },
   { key: "channel", label: "telegram.text.channel" },
 ];
 
@@ -171,7 +172,7 @@ export function TextsCard({ draft, setDraft, defaults }: { draft: Config; setDra
           ]}
         />
       </Field>
-      {TEXTS.map(({ key, label }) => (
+      {TEXTS.map(({ key, label, hint }) => (
         <Field key={key} label={tMaybe(label) ?? key} htmlFor={`tg-${key}`}>
           <>
             <textarea
@@ -181,10 +182,17 @@ export function TextsCard({ draft, setDraft, defaults }: { draft: Config; setDra
               maxLength={3000}
               value={draft.texts[key]}
               placeholder={defaults[key]}
+              aria-describedby={hint ? `tg-${key}-hint` : undefined}
               onFocus={() => setActive(key)}
               onChange={(e) => setDraft({ ...draft, texts: { ...draft.texts, [key]: e.target.value } })}
             />
             {active === key ? <TgTextPreview text={draft.texts[key]} vars={sample} label={t("telegram.md.preview")} /> : null}
+            {/* Field ties its own hint to a lone control only: this one goes under the preview and is tied here. */}
+            {hint ? (
+              <span className="hint" id={`tg-${key}-hint`}>
+                {t(hint)}
+              </span>
+            ) : null}
           </>
         </Field>
       ))}

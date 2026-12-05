@@ -45,6 +45,8 @@ type fakeTelegram struct {
 	blocked map[int64]bool // chats that blocked the bot
 	broken  map[string]bool
 	stall   map[string]time.Duration
+	// refuse: Telegram answers a method with this error code
+	refuse map[string]int
 	// conflict: another program polls the token, so getUpdates gets Telegram's 409
 	conflict bool
 	// The channel: who is in it (account → status; the bot is its admin unless notAdmin),
@@ -127,7 +129,7 @@ func (f *fakeTelegram) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	blocked := f.blocked[int64(chat)]
 	f.nextID++
 	id := f.nextID
-	broken, stall := f.broken[method], f.stall[method]
+	broken, stall, refuse := f.broken[method], f.stall[method], f.refuse[method]
 	f.mu.Unlock()
 	if stall > 0 {
 		select {
@@ -141,6 +143,10 @@ func (f *fakeTelegram) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if blocked {
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error_code": 403, "description": "Forbidden: bot was blocked by the user"})
+		return
+	}
+	if refuse != 0 {
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error_code": refuse, "description": http.StatusText(refuse)})
 		return
 	}
 	switch method {

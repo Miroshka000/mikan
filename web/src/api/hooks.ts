@@ -386,7 +386,9 @@ export const userActions = {
     unwrap(api.PATCH("/api/v1/users/{id}", { params: { path: { id } }, body })),
   extend: ({ id, ...body }: { id: number } & Schemas["ExtendInputBody"]) => unwrap(api.POST("/api/v1/users/{id}/extend", { params: { path: { id } }, body })),
   reset: (id: number) => unwrap(api.POST("/api/v1/users/{id}/reset-traffic", { params: { path: { id } } })),
-  reissue: (id: number) => unwrap(api.POST("/api/v1/users/{id}/reissue", { params: { path: { id } } })),
+  /** A new link; notify_telegram asks the bot to send it to the client. */
+  reissue: ({ id, notify_telegram }: { id: number; notify_telegram: boolean }) =>
+    unwrap(api.POST("/api/v1/users/{id}/reissue", { params: { path: { id } }, body: { notify_telegram } })),
   remove: (id: number) => unwrap(api.DELETE("/api/v1/users/{id}", { params: { path: { id } } })),
   batch: (body: Schemas["CreateUsersBatchInputBody"]) => unwrap(api.POST("/api/v1/users/batch", { body })),
   bulk: (body: Schemas["BulkInputBody"]) => unwrap(api.POST("/api/v1/users/bulk", { body })),
@@ -652,12 +654,14 @@ export function invalidatePoolRelated(qc: QueryClient) {
   for (const key of [qk.pools, qk.tariffs, qk.inbounds, qk.packages]) void qc.invalidateQueries({ queryKey: key });
 }
 
-/** The bot's settings and state. A broadcast in progress moves every second; otherwise little changes. */
-export function useTelegram() {
+/** The bot's settings and state. A broadcast in progress moves every second; otherwise little changes.
+ * enabled false: nothing is asked, for a view that needs the bot only while something is open. */
+export function useTelegram(enabled = true) {
   return useQuery({
     queryKey: qk.telegram,
     queryFn: ({ signal }) => unwrap(api.GET("/api/v1/telegram", { signal })),
     refetchInterval: (q) => (q.state.data?.broadcast?.active ? 2_000 : 10_000),
+    enabled,
   });
 }
 

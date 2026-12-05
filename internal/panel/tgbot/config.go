@@ -52,6 +52,8 @@ type Texts struct {
 	Expired    string `json:"expired" doc:"Уведомление: подписка закончилась"`
 	Traffic90  string `json:"traffic_90" doc:"Уведомление: израсходовано 90% трафика"`
 	TrafficEnd string `json:"traffic_end" doc:"Уведомление: трафик закончился"`
+	// Reissued goes when the admin issues a subscription a new link and asks to tell its owner.
+	Reissued   string `json:"reissued" doc:"Уведомление: администратор выпустил новую ссылку подписки; {link}: новая ссылка"`
 	Channel    string `json:"channel" doc:"Экран обязательной подписки на канал, вместо меню; {brand}: название сервиса"`
 	FreeButton string `json:"free_button" doc:"Надпись кнопки бесплатного тарифа, до 40 символов"`
 }
@@ -150,7 +152,7 @@ func (c *Config) Validate() error {
 			}
 		}
 	}
-	for _, t := range []string{c.Texts.Welcome, c.Texts.Main, c.Texts.Renew, c.Texts.Expiring, c.Texts.Expired, c.Texts.Traffic90, c.Texts.TrafficEnd, c.Texts.Channel} {
+	for _, t := range []string{c.Texts.Welcome, c.Texts.Main, c.Texts.Renew, c.Texts.Expiring, c.Texts.Expired, c.Texts.Traffic90, c.Texts.TrafficEnd, c.Texts.Reissued, c.Texts.Channel} {
 		if utf8.RuneCountInString(t) > maxText {
 			return ErrText
 		}

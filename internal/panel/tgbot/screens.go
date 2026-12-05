@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -243,7 +244,9 @@ func (b *Bot) menu(ctx context.Context, cfg Config, w *words, chat int64, subs i
 	if btn, ok := b.freeButton(ctx, cfg, w, chat); ok {
 		rows = append(rows, []tgapi.Button{btn})
 	}
-	// The promo codes entry is the admin's to hide; the Mini App page keeps its field.
+	// The promo codes entry is the admin's to hide. It opens the Mini App page's promo block,
+	// which shows (and takes codes) only while the page has it on: the admin panel tells the
+	// admin on both sides.
 	if url := b.miniAppURL(ctx, cfg); url != "" && cfg.PromoButton {
 		rows = append(rows, []tgapi.Button{{Text: w.promo, WebApp: &tgapi.WebApp{URL: url + "#promocodes"}}})
 	}
@@ -461,13 +464,19 @@ func (b *Bot) when(w *words, t time.Time) string {
 
 // vars are the {variables} of the admin's texts for one subscription.
 func (b *Bot) vars(ctx context.Context, w *words, u model.User, now time.Time) map[string]string {
-	grants, err := b.d.Backend.GrantsLeft(ctx, u.ID, now)
+	return varsOf(ctx, b.d.Backend, b.d.Log, w, u, now)
+}
+
+// varsOf are the {variables} of the admin's texts for subscription u as be has it: the
+// bot's screens and notices and the panel's own messages to subscribers fill them alike.
+func varsOf(ctx context.Context, be Backend, log *slog.Logger, w *words, u model.User, now time.Time) map[string]string {
+	grants, err := be.GrantsLeft(ctx, u.ID, now)
 	if err != nil {
-		b.d.Log.Warn("telegram: traffic packages", "err", err)
+		log.Warn("telegram: traffic packages", "err", err)
 	}
 	extra := grants.Main
 	state := model.State(u, extra, now)
-	v := map[string]string{"name": u.Name, "brand": b.brand(ctx), "until": w.forever, "days": "—", "term": w.forever, "reset": ""}
+	v := map[string]string{"name": u.Name, "brand": BrandOf(ctx, be), "until": w.forever, "days": "—", "term": w.forever, "reset": ""}
 	switch state {
 	case model.StateActive:
 		v["state"] = w.stateActive
@@ -500,7 +509,7 @@ func (b *Bot) vars(ctx context.Context, w *words, u model.User, now time.Time) m
 	if t, ok := model.NextReset(u, now); ok {
 		v["reset"] = w.shortDate(t)
 	}
-	n, _ := b.d.Backend.DeviceCount(ctx, u.ID)
+	n, _ := be.DeviceCount(ctx, u.ID)
 	v["devices"] = strconv.FormatInt(n, 10)
 	switch {
 	case u.DeviceLimit.Valid && !model.BindsDevices(u.DeviceMode):
@@ -512,7 +521,7 @@ func (b *Bot) vars(ctx context.Context, w *words, u model.User, now time.Time) m
 	}
 	// The subscription link itself: an admin's own menu text can show it without the
 	// "Connect" screen.
-	v["link"] = b.subURL(ctx, u)
+	v["link"] = be.SubURL(ctx, u)
 	return v
 }
 

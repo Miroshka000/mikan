@@ -1608,11 +1608,15 @@
     "advanced": "More settings",
     "advancedSub": "Server groups and traffic packages, protocols, torrents, Telegram and folder",
     "reissue": "Reissue the link",
+    "reissueNotify": "Send the new link to Telegram",
     "delete": "Delete client",
     "reissueTitle": "Reissue the link?",
     "reissueText": "The old link and every device on it stop working immediately. You will need to send the new link to the client.",
+    "reissueTextNotify": "The old link and every device on it stop working immediately. The bot sends the new link to the client in Telegram.",
     "reissueConfirm": "Reissue",
     "reissued": "Done: the old link no longer works",
+    "reissuedNotSent": "New link issued, but it could not be sent to Telegram: pass it to the client yourself.",
+    "reissuedSent": "New link issued and sent to Telegram",
     "deleteTitle": "Delete {name}?",
     "deleteText": "The link stops working immediately and the traffic history is deleted. This cannot be undone.",
     "deleted": "{name} deleted",
@@ -1720,6 +1724,12 @@
     "protocols": "Protocols",
     "note": "Note",
     "telegram": "Telegram",
+    "telegramError": {
+      "tg_not_linked": "The subscription is not linked to Telegram.",
+      "bot_off": "The bot is off or not running.",
+      "tg_blocked": "The client blocked the bot or the chat is unavailable.",
+      "tg_send_failed": "Telegram did not accept the message or did not answer in time. In the second case it may still arrive later."
+    },
     "telegramNone": "Not in the bot. The subscriber can connect it from the subscription page.",
     "telegramUnlink": "Unlink",
     "telegramUnlinkTitle": "Unlink the subscription from Telegram?",
@@ -4609,7 +4619,8 @@
       "expired": "Notice: subscription has ended",
       "traffic_90": "Notice: 90% of traffic used",
       "traffic_end": "Notice: traffic is used up",
-      "channel": "The mandatory channel subscription screen"
+      "channel": "The mandatory channel subscription screen",
+      "reissued": "Notice: new subscription link"
     },
     "freeButton": "Free plan button",
     "freeButtonHint": "Shown while the account may take the free plan (Payments → Sales rules). Up to 40 characters",
@@ -4793,7 +4804,8 @@
       "quote": "quote",
       "tail": "Lists are plain text; \\* keeps a star as is",
       "preview": "How it arrives in Telegram"
-    }
+    },
+    "reissuedHint": "Sent to the client when you reissue their link in the client card with “Send the new link to Telegram” ticked. {link}: the new link; a text without it gets the link at the end"
   },
   "apiPage": {
     "title": "API",

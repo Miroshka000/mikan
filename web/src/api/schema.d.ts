@@ -3225,6 +3225,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tariffs/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Порядок тарифов */
+        put: operations["order-tariffs"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tariffs/{id}": {
         parameters: {
             query?: never;
@@ -7581,6 +7598,10 @@ export interface components {
             /** @description Все инструкции в новом порядке */
             ids: number[];
         };
+        OrderTariffsInputBody: {
+            /** @description Все тарифы, кроме архивных, каждый один раз, в том порядке, в каком их видят покупатели в боте, Mini App и на сайте */
+            ids: number[];
+        };
         OverviewOutputBody: {
             /** Format: int64 */
             expiring_7d: number;
@@ -8914,6 +8935,122 @@ export interface components {
             error?: "unreachable" | "unknown" | "no_ip";
             open?: boolean;
         };
+        ReissueResult: {
+            /**
+             * Format: int64
+             * @description День месяца, в который заканчивается срок (1–31); null — продление днями
+             */
+            billing_day: number | null;
+            /**
+             * Format: int64
+             * @description Привязанные устройства: с привязкой это занятые места
+             */
+            bound_devices: number;
+            contact: string;
+            /** Format: date-time */
+            created_at: string;
+            /** @description Свои поля админа (GET /api/v1/custom-fields) по ключу; поля без значения нет в объекте */
+            custom_fields: {
+                [key: string]: string;
+            };
+            /** Format: int64 */
+            device_limit: number | null;
+            /**
+             * @description Как считается лимит устройств: bound: привязанные устройства, online: любое число устройств, считаются только одновременно онлайн
+             * @enum {string}
+             */
+            device_mode: "bound" | "online";
+            /**
+             * Format: int64
+             * @description Группа, в которой клиент сейчас: своя (group_id) или его тарифа; null — ни в какой. От неё зависят серверы и адреса, которые он видит
+             */
+            effective_group_id: number | null;
+            /** Format: date-time */
+            expires_at: string | null;
+            /**
+             * Format: int64
+             * @description Папка пользователя; null — вне папок
+             */
+            folder_id: number | null;
+            /**
+             * Format: int64
+             * @description Своя группа клиента, заданная в карточке; null — группа его тарифа
+             */
+            group_id: number | null;
+            /** @description Скрыт из списка пользователей. Только прячет строку: подписка, оплата и ноды работают как у всех, счётчики обзора не меняются */
+            hidden: boolean;
+            /** Format: int64 */
+            id: number;
+            /** @description Разрешённые подключения; пусто — все */
+            inbounds: number[];
+            /** @description Старые ссылки подписки из панели, откуда импортирован пользователь. Только в карточке и не для ключа только на чтение: это тоже ссылка */
+            legacy?: components["schemas"]["LegacyLinks"];
+            name: string;
+            /** @description Следующий тариф: включится сам, когда кончится срок; null — нет */
+            next_tariff: components["schemas"]["NextTariffView"];
+            note: string;
+            online: boolean;
+            /** Format: date-time */
+            online_at: string | null;
+            online_ips: string[];
+            /**
+             * @description month_start — раз в месяц: в день оплаты, без него 1-го числа
+             * @enum {string}
+             */
+            reset_strategy: "none" | "month_start" | "period";
+            /** Format: date-time */
+            resets_at: string | null;
+            /**
+             * @description Откуда пользователь: admin — создан в панели или по ключу API, bot — куплен в боте, web — куплен на сайте, trial — пробный период бота, free — бесплатный тариф из бота или Mini App, import — перенесён из другой панели. Заполняется при создании, не меняется
+             * @enum {string}
+             */
+            source: "admin" | "bot" | "web" | "trial" | "free" | "import";
+            /**
+             * Format: int64
+             * @description Мбит/с в каждую сторону; null — без ограничения
+             */
+            speed_limit: number | null;
+            /** @description Срок ждёт первого подключения: до него стоит на месте, expires_at уходит вперёд вместе с часами (обновляется раз в 10 минут), подписка показывает весь срок */
+            starts_on_connect: boolean;
+            /** @enum {string} */
+            state: "active" | "expiring" | "limited" | "expired" | "disabled";
+            sub_url: string;
+            tags: string[];
+            /** Format: int64 */
+            tariff_id: number | null;
+            /** @description Только в карточке пользователя */
+            telegram?: components["schemas"]["TelegramLink"];
+            /**
+             * @description Только с notify_telegram, когда сообщение не ушло. tg_not_linked: к подписке не привязан Telegram; bot_off: бот выключен или не запущен; tg_blocked: Telegram отказал насовсем (клиент заблокировал бота или удалил аккаунт); tg_send_failed: другая ошибка или Telegram не ответил вовремя (тогда сообщение может прийти позже). Ссылка перевыпущена в любом случае
+             * @enum {string}
+             */
+            telegram_error?: "tg_not_linked" | "bot_off" | "tg_blocked" | "tg_send_failed";
+            /** @description Только с notify_telegram: Telegram принял сообщение с новой ссылкой */
+            telegram_notified?: boolean;
+            /**
+             * Format: date-time
+             * @description До какого времени действует бан блокировщика торрентов; null — бана нет
+             */
+            torrent_ban: string | null;
+            /** Format: int64 */
+            total_down: number;
+            /** Format: int64 */
+            total_up: number;
+            /**
+             * Format: int64
+             * @description Байты, оставшиеся в пакетах трафика основного лимита: тратятся после лимита тарифа
+             */
+            traffic_extra: number;
+            /**
+             * Format: int64
+             * @description Байты за период; null — без лимита
+             */
+            traffic_limit: number | null;
+            /** Format: int64 */
+            used_down: number;
+            /** Format: int64 */
+            used_up: number;
+        };
         ReissueRules: {
             /**
              * Format: int64
@@ -8927,6 +9064,10 @@ export interface components {
             limit: number;
             /** @description Подписчик не меняет ссылку сам, только админ */
             off?: boolean;
+        };
+        ReissueUserInputBody: {
+            /** @description Прислать клиенту новую ссылку в Telegram, если к подписке привязан аккаунт; что вышло, скажут telegram_notified и telegram_error. Оператору поддержки, которому не открыты подписчики, недоступно (403 support_denied) */
+            notify_telegram?: boolean;
         };
         RemovalRules: {
             /**
@@ -10103,7 +10244,10 @@ export interface components {
             reset_strategy: "none" | "month_start" | "period";
             /** @description Какие серверы входят в тариф: все или выбранные ноды и протоколы. Не передан — без изменений (у нового тарифа — все) */
             servers?: components["schemas"]["ServersBody"];
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Место в списке, по возрастанию. Не передано: новый тариф встаёт последним, у существующего место без изменений. Порядок всех тарифов сразу задаёт PUT /api/v1/tariffs/order
+             */
             sort?: number;
             /**
              * Format: int64
@@ -10173,7 +10317,10 @@ export interface components {
             reset_strategy: "none" | "month_start" | "period";
             /** @description Какие серверы входят в тариф: все или выбранные. Действует сразу на всех клиентов тарифа; клиент со своим списком протоколов в карточке остаётся при нём, клиент в группе со своими серверами видит серверы группы */
             servers: components["schemas"]["ServersView"];
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Место в списке: по нему, затем по id тарифы идут в панели, в боте, Mini App и на сайте
+             */
             sort: number;
             /**
              * Format: int64
@@ -10371,6 +10518,8 @@ export interface components {
             free_button: string;
             /** @description Шапка главного меню */
             main: string;
+            /** @description Уведомление: администратор выпустил новую ссылку подписки; {link}: новая ссылка */
+            reissued: string;
             /** @description Экран «Продлить» */
             renew: string;
             /** @description Уведомление: израсходовано 90% трафика */
@@ -18912,6 +19061,37 @@ export interface operations {
             };
         };
     };
+    "order-tariffs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderTariffsInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "update-tariff": {
         parameters: {
             query?: never;
@@ -20714,7 +20894,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ReissueUserInputBody"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {
@@ -20722,7 +20906,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["UserView"];
+                    "application/json": components["schemas"]["ReissueResult"];
                 };
             };
             /** @description Error */
