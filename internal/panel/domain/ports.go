@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -27,6 +28,10 @@ const (
 	// PortSelfSteal is a remote node's own site on loopback (ClaimSelfStealPort): nothing
 	// opens it outside, but no listener of the node may take its port.
 	PortSelfSteal = "self_steal"
+	// PortSNIRouter is the node's SNI router on TCP 443 (routerPort) while the node has it on,
+	// before the node reports a listener there: an inbound behind it listens on a port of its
+	// own on loopback, and one on 443 next to it would leave one of the two without the port.
+	PortSNIRouter = "sni_router"
 )
 
 // HostLookup says what listens on a node's server now, as the node reported it; nil for a
@@ -108,6 +113,11 @@ func InboundHolder(in db.Inbound) PortHolder {
 	return PortHolder{Kind: PortInbound, Name: in.Name, ID: in.ID}
 }
 
+// is says whether h and o are one holder.
+func (h PortHolder) is(o PortHolder) bool {
+	return h.Kind == o.Kind && h.ID == o.ID
+}
+
 // PortInUseError names what already listens on the port.
 type PortInUseError struct{ PortHolder }
 
@@ -122,7 +132,8 @@ type portUse struct {
 	holder  PortHolder
 	lo, hi  int
 	network string
-	off     bool // a disabled inbound: holds nothing now, but automatic picks keep off its port
+	off     bool         // a disabled inbound: holds nothing now, but automatic picks keep off its port
+	yield   []PortHolder // the holders this one leaves the port to in Busy (reserveRouter)
 }
 
 // PortMap is every port taken on one node's server, over TCP and UDP. A Hysteria2
@@ -132,10 +143,10 @@ type PortMap struct {
 	host *nodeapi.HostPorts // what listens on the server, see WithHost
 }
 
-// NodePorts maps the ports of node: its inbounds, its cascade relay, and the panel's
-// port and the subscription port on the panel's own node or the node API's port and the
-// node's own site on a remote one. A read error is returned: a port is never free because
-// the map is short.
+// NodePorts maps the ports of node: its inbounds, its cascade relay, the panel's port and the
+// subscription port on the panel's own node or the node API's port and the node's own site on
+// a remote one, and TCP 443 for the node's SNI router while it is on. A read error is
+// returned: a port is never free because the map is short.
 func NodePorts(ctx context.Context, q *db.Queries, node db.Node) (PortMap, error) {
 	var m PortMap
 	if node.Address == "" {
@@ -169,7 +180,26 @@ func NodePorts(ctx context.Context, q *db.Queries, node db.Node) (PortMap, error
 	for _, in := range inbounds {
 		m.add(InboundHolder(in), in.Port, InboundNetwork(in), in.Enabled == 0)
 	}
+	if node.SniRouter != 0 {
+		m.reserveRouter()
+	}
 	return m, nil
+}
+
+// reserveRouter holds TCP 443 for the node's SNI router, after everything else, so Busy names
+// what else holds the port first. What is on 443 already keeps it through its own checks: an
+// inbound there from before the router came on, one behind the router left there by an older
+// panel (sni443Port), the relay or the subscription port. The router takes the port from no
+// one; it keeps new holders off it.
+func (m *PortMap) reserveRouter() {
+	p := FirstPort(routerPort)
+	r := portUse{holder: PortHolder{Kind: PortSNIRouter}, lo: p, hi: p, network: "tcp"}
+	for _, u := range m.uses {
+		if u.network == r.network && u.lo <= p && p <= u.hi {
+			r.yield = append(r.yield, u.holder)
+		}
+	}
+	m.uses = append(m.uses, r)
 }
 
 // WithHost adds what the node's server reports as listening, mikan's own listeners among
@@ -226,7 +256,7 @@ func (m PortMap) Busy(spec, network string, self PortHolder) (PortHolder, bool) 
 		return PortHolder{}, false
 	}
 	for _, u := range m.uses {
-		if !u.off && u.network == network && !(u.holder.Kind == self.Kind && u.holder.ID == self.ID) && lo <= u.hi && u.lo <= hi {
+		if !u.off && u.network == network && !u.holder.is(self) && !slices.ContainsFunc(u.yield, self.is) && lo <= u.hi && u.lo <= hi {
 			return u.holder, true
 		}
 	}

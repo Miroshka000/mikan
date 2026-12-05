@@ -79,6 +79,25 @@ export const sni443Possible = (p: Pick<Preset, "sni443_possible"> | Pick<Protoco
 /** Behind the shared 443 or not: the admin's pick, else on wherever the node's router is. */
 export const sni443On = (possible: boolean, nodeRouter: boolean, picked: boolean | null): boolean => possible && (picked ?? nodeRouter);
 
+/**
+ * What the port field of a protocol on a port of its own over TCP says on a node whose SNI router
+ * holds 443 (domain.NodePorts): "spare" with no port typed where the protocol's default is 443,
+ * as the panel takes the first free spare port instead; "taken" with 443 typed, which the panel
+ * refuses. null anywhere else.
+ */
+export function routerPortNote(
+  proto: { default_port: string; network: string } | undefined,
+  nodeRouter: boolean,
+  sni443: boolean,
+  typed: string,
+): "spare" | "taken" | null {
+  if (!nodeRouter || sni443 || proto?.network !== "tcp") return null;
+  const port = typed.trim();
+  if (port === "") return proto.default_port === SHARED_PORT ? "spare" : null;
+  const shared = Number(SHARED_PORT);
+  return portSpans(port).some((s) => s.lo <= shared && shared <= s.hi) ? "taken" : null;
+}
+
 /** A preset with a REALITY site to pick (presets.NewConfig): VLESS and Trojan on no certificate of the node's. */
 export const presetReality = (p: Pick<Preset, "type" | "domain_cert">): boolean => SECURED.has(p.type) && !p.domain_cert;
 

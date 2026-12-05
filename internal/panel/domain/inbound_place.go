@@ -99,9 +99,10 @@ func (s *Inbounds) keepNamesApart(ctx context.Context, node db.Node, in NewInbou
 // behindRouter says whether a new inbound goes behind the node's SNI router on 443: as the
 // admin says (NewInbound.SNI443), else by itself on a node whose router is on, when its
 // protocol can go there (proto.CanSNI443) and the admin names no port. Port 443 named there is
-// the router's, so the inbound goes behind it, but on a node in manual or expert mode it stays
-// the inbound's own: that is the admin's setup, not the panel's. Any other port named is where
-// the admin wants clients to reach the inbound, as before the router took inbounds by itself.
+// the router's, so the inbound goes behind it, but on a node in manual or expert mode the panel
+// does not decide that for the admin: the inbound stays off the router, and the router's hold
+// on 443 (NodePorts) refuses the port. Any other port named is where the admin wants clients to
+// reach the inbound, as before the router took inbounds by itself.
 func behindRouter(node db.Node, in NewInbound, t proto.Template) bool {
 	if in.SNI443 != nil {
 		return *in.SNI443

@@ -80,8 +80,9 @@ func TestCreateBehindTheRouter(t *testing.T) {
 		}
 	}
 	manual := routerNode(t, st, now, "manual", NodeModeManual, false)
-	if in, err := s.Create(ctx, NewInbound{NodeID: manual.ID, Preset: "vless_reality_xhttp", Port: "443"}); err != nil || routed(t, in) || in.Port != "443" {
-		t.Fatalf("manual mode, the admin's 443: %v %s %v", routed(t, in), in.Port, err)
+	var busy *PortInUseError
+	if _, err := s.Create(ctx, NewInbound{NodeID: manual.ID, Preset: "vless_reality_xhttp", Port: "443"}); !errors.As(err, &busy) || busy.Kind != PortSNIRouter {
+		t.Fatalf("manual mode, the admin's 443 off the router: %v", err)
 	}
 	if in, err := s.Create(ctx, NewInbound{NodeID: manual.ID, Preset: "vless_reality_vision"}); err != nil || !routed(t, in) || in.Port == "443" {
 		t.Fatalf("manual mode, no port named: %v %s %v", routed(t, in), in.Port, err)
@@ -89,6 +90,109 @@ func TestCreateBehindTheRouter(t *testing.T) {
 	// A node without the router puts nothing behind it by itself.
 	if in, err := s.Create(ctx, NewInbound{Preset: "vless_reality_grpc"}); err != nil || routed(t, in) {
 		t.Fatalf("no router: %v %v", routed(t, in), err)
+	}
+}
+
+// The router holds TCP 443 on its node before the node says what listens there (no host
+// lookup here): a new inbound on a port of its own does not take that port, by default or
+// when the admin names it, while UDP 443 stays free for Hysteria2 and TUIC.
+func TestRouterHolds443(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	st, s := inbounds(t, &now, nil)
+	ctx := context.Background()
+	n := routerNode(t, st, now, "router", NodeModeAuto, false)
+	no := false
+	in, err := s.Create(ctx, NewInbound{NodeID: n.ID, Preset: "vless_reality_xhttp", SNI443: &no})
+	if err != nil || routed(t, in) || in.Port != strconv.Itoa(PortPool[0]) {
+		t.Fatalf("a protocol of its own on the preset's 443: %s %v", in.Port, err)
+	}
+	var busy *PortInUseError
+	if _, err := s.Create(ctx, NewInbound{NodeID: n.ID, Preset: "vless_reality_vision", Port: "443", SNI443: &no}); !errors.As(err, &busy) || busy.Kind != PortSNIRouter {
+		t.Fatalf("443 named for a protocol of its own: %v", err)
+	}
+	if _, _, err := s.Update(ctx, in.ID, InboundPatch{Port: ptr("443")}); !errors.As(err, &busy) || busy.Kind != PortSNIRouter {
+		t.Fatalf("a protocol of its own moved onto 443: %v", err)
+	}
+	if hy, err := s.Create(ctx, NewInbound{NodeID: n.ID, Preset: "hysteria2"}); err != nil || hy.Port != "443" {
+		t.Fatalf("Hysteria2 on UDP 443: %s %v", hy.Port, err)
+	}
+	other := routerNode(t, st, now, "tuic", NodeModeAuto, false)
+	if tuic, err := s.Create(ctx, NewInbound{NodeID: other.ID, Preset: "tuic_v5", Port: "443"}); err != nil || tuic.Port != "443" {
+		t.Fatalf("TUIC on UDP 443: %s %v", tuic.Port, err)
+	}
+}
+
+// What was on TCP 443 before the router came on keeps the port through its own edits (and so
+// does one behind the router an older panel left there, TestUpdateBehindTheRouterOn443), but no
+// new holder takes it, even while that one is off. With the router off the port is free again.
+func TestRouterLeaves443ToItsHolder(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	st, s := inbounds(t, &now, nil)
+	ctx := context.Background()
+	x := find(t, s, 1, "vless-xhttp") // on 443, on its own port
+	router := func(on bool) db.Node {
+		t.Helper()
+		if err := st.Q.SetNodeSNIRouter(ctx, db.SetNodeSNIRouterParams{SniRouter: Flag(on), UpdatedAt: now.Unix(), ID: 1}); err != nil {
+			t.Fatal(err)
+		}
+		n, err := st.Q.GetNode(ctx, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	n := router(true)
+	off, on := false, true
+	if _, next, err := s.Update(ctx, x.ID, InboundPatch{Dest: ptr("www.example.com:443")}); err != nil || next.Port != "443" || routed(t, next) {
+		t.Fatalf("its template edited on 443: %s %v", next.Port, err)
+	}
+	var busy *PortInUseError
+	if _, err := s.Create(ctx, NewInbound{NodeID: 1, Preset: "anytls", Port: "443", SNI443: &off}); !errors.As(err, &busy) || busy.Kind != PortInbound || busy.Name != x.Name {
+		t.Fatalf("443 next to the one there: %v", err)
+	}
+	if _, _, err := s.Update(ctx, x.ID, InboundPatch{Enabled: &off}); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckPort(ctx, st.Q, n, "443", "tcp", PortHolder{}); !errors.As(err, &busy) || busy.Kind != PortSNIRouter {
+		t.Fatalf("443 while its holder is off: %v", err)
+	}
+	if _, next, err := s.Update(ctx, x.ID, InboundPatch{Enabled: &on}); err != nil || next.Enabled == 0 || next.Port != "443" {
+		t.Fatalf("back on, on 443: %v", err)
+	}
+	if _, _, err := s.Update(ctx, x.ID, InboundPatch{Enabled: &off}); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckPort(ctx, st.Q, router(false), "443", "tcp", PortHolder{}); err != nil {
+		t.Fatalf("443 with the router off: %v", err)
+	}
+}
+
+// The router's hold on TCP 443 is left to what held the port before it (Busy), never offered
+// to an automatic pick (Free), and is not on UDP.
+func TestRouterHoldOnPortMap(t *testing.T) {
+	var m PortMap
+	old := PortHolder{Kind: PortInbound, Name: "old", ID: 7}
+	m.add(old, "443", "tcp", true)
+	m.add(PortHolder{Kind: PortRelay}, "2053", "tcp", false)
+	m.reserveRouter()
+	for _, c := range []struct {
+		name, spec, network string
+		self                PortHolder
+		want                string
+	}{
+		{"its holder from before", "443", "tcp", old, ""},
+		{"a new inbound", "443", "tcp", PortHolder{}, PortSNIRouter},
+		{"another inbound", "443", "tcp", PortHolder{Kind: PortInbound, ID: 8}, PortSNIRouter},
+		{"the relay", "443", "tcp", PortHolder{Kind: PortRelay}, PortSNIRouter},
+		{"a range over it", "440-450", "tcp", PortHolder{}, PortSNIRouter},
+		{"UDP 443", "443", "udp", PortHolder{}, ""},
+	} {
+		if h, _ := m.Busy(c.spec, c.network, c.self); h.Kind != c.want {
+			t.Errorf("%s: %q, want %q", c.name, h.Kind, c.want)
+		}
+	}
+	if m.Free(443, "tcp") || !m.Free(443, "udp") {
+		t.Fatalf("free: tcp %v, udp %v", m.Free(443, "tcp"), m.Free(443, "udp"))
 	}
 }
 

@@ -10,6 +10,7 @@ import {
   postPort,
   presetReality,
   realitySite,
+  routerPortNote,
   schemaReality,
   sni443On,
   sni443Possible,
@@ -97,6 +98,18 @@ describe("the shared 443", () => {
     expect(sni443On(true, true, false)).toBe(false);
     expect(sni443On(true, false, true)).toBe(true);
     expect(sni443On(false, true, true)).toBe(false);
+  });
+  it("keeps a protocol of its own off the TCP 443 the node's router holds, not UDP 443", () => {
+    const xhttp = { default_port: "443", network: "tcp" };
+    expect(routerPortNote(xhttp, true, false, "")).toBe("spare");
+    expect(routerPortNote(xhttp, true, false, " 443 ")).toBe("taken");
+    expect(routerPortNote({ default_port: "8443", network: "tcp" }, true, false, "400-500")).toBe("taken");
+    expect(routerPortNote(xhttp, true, false, "8443")).toBeNull();
+    expect(routerPortNote({ default_port: "8443", network: "tcp" }, true, false, "")).toBeNull();
+    expect(routerPortNote(xhttp, true, true, "")).toBeNull();
+    expect(routerPortNote(xhttp, false, false, "443")).toBeNull();
+    expect(routerPortNote({ default_port: "443", network: "udp" }, true, false, "443")).toBeNull();
+    expect(routerPortNote(undefined, true, false, "443")).toBeNull();
   });
 });
 

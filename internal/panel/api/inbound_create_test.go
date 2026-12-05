@@ -43,6 +43,11 @@ func TestCreateInboundPlacement(t *testing.T) {
 	if code != http.StatusUnprocessableEntity || !strings.Contains(raw, "sni443_port_443") || !strings.Contains(raw, "body.port") {
 		t.Fatalf("443 behind the router: %d %s", code, raw)
 	}
+	// TCP 443 is the router's: a protocol on a port of its own does not take it.
+	code, _, raw = create(`{"preset": "vless_reality_vision", "node_id": 2, "sni443": false, "port": "443"}`)
+	if code != http.StatusConflict || !strings.Contains(raw, "port_sni_router") || !strings.Contains(raw, "body.port") {
+		t.Fatalf("443 off the router: %d %s", code, raw)
+	}
 	code, v, raw := create(`{"preset": "trojan_reality", "node_id": 2, "dest": "198.51.100.7:443", "server_name": "shop.example.net", "sni443": false, "outbound": "warp"}`)
 	if code != http.StatusCreated || v.SNI443 || v.Dest != "198.51.100.7:443" || len(v.ServerNames) != 1 || v.ServerNames[0] != "shop.example.net" || v.Outbound != "warp" {
 		t.Fatalf("the admin's way: %d %s", code, raw)

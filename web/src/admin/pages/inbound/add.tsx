@@ -20,6 +20,7 @@ import {
   freeInnerPort,
   nodeTakenPorts,
   presetReality,
+  routerPortNote,
   schemaReality,
   sni443On,
   sni443Possible,
@@ -332,9 +333,16 @@ type PortProps = {
   proto: { default_port: string; network: string } | undefined;
 };
 
-/** What the port field says: an own config's port, a protocol's default, or the spare port the shared 443 takes in place of none or 443. */
+/**
+ * What the port field says: an own config's port, a protocol's default, the spare port the
+ * shared 443 takes in place of none or 443, or, for a protocol of its own, the spare port it
+ * takes in place of the 443 the node's router holds and that 443 is the router's.
+ */
 function portHint({ kind, value, sni443, router, free, proto }: PortProps): string {
   if (kind === "custom") return t("inbounds.portHintCustom");
+  const note = routerPortNote(proto, router, sni443, value);
+  if (note === "taken") return t("errors.api.port_sni_router");
+  if (note === "spare") return free === undefined ? t("inbounds.portRouterNone") : t("inbounds.innerPortAuto", { port: free });
   const typed = value.trim() !== "" && value.trim() !== SHARED_PORT;
   if (!sni443 || (typed && !router)) return t("inbounds.portHint", { port: proto?.default_port ?? "—", network: proto?.network ?? "" });
   if (typed) return t("inbounds.portSharedHint");
@@ -343,13 +351,15 @@ function portHint({ kind, value, sni443, router, free, proto }: PortProps): stri
 
 function PortField(props: PortProps) {
   const { value, onChange, error, sni443, router, free, proto } = props;
+  // Left empty, the field takes a spare port: behind the shared 443, or in place of the 443 the router holds.
+  const spare = sni443 || routerPortNote(proto, router, sni443, "") === "spare";
   return (
     <Field label={sni443 && router ? t("inbounds.portInner") : t("inbounds.portLabel")} htmlFor="in-port" hint={portHint(props)} error={error}>
       <input
         id="in-port"
         className="input max-w-[200px]"
         inputMode="numeric"
-        placeholder={sni443 && free !== undefined ? String(free) : proto?.default_port}
+        placeholder={spare ? free?.toString() : proto?.default_port}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         aria-invalid={!!error}

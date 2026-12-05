@@ -140,6 +140,8 @@ func portHolder(h domain.PortHolder) string {
 		return "the node API listens on this port"
 	case domain.PortSelfSteal:
 		return "the node's own site (the REALITY target of its domain) listens on this port on loopback"
+	case domain.PortSNIRouter:
+		return "the node's SNI router holds TCP 443 for the protocols behind it"
 	}
 	return "the port is taken by inbound " + h.Name
 }

@@ -785,6 +785,8 @@ func (h *handlers) checkSubPort(ctx context.Context, port int) (*huma.ErrorDetai
 			return fieldDetail("body.sub_port", "sub_port_panel", port), nil
 		case owner.Kind == domain.PortRelay:
 			return fieldDetail("body.sub_port", "sub_port_relay", port), nil
+		case owner.Kind == domain.PortSNIRouter:
+			return fieldDetail("body.sub_port", "sub_port_sni_router", port), nil
 		default:
 			return fieldDetail("body.sub_port", "sub_port_inbound", owner.Name), nil
 		}

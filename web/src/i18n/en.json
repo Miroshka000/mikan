@@ -580,6 +580,7 @@
       "sub_port_panel": "That is the panel's own port, subscriptions already work on it",
       "sub_port_inbound": "The port is taken by the protocol “{value}” of the panel's own node",
       "sub_port_relay": "The port is taken by the cascade: other nodes' traffic goes through it",
+      "sub_port_sni_router": "The port is taken by the SNI router of the panel's own node: clients of the protocols behind the shared 443 connect through it",
       "sub_port_busy": "Port {value} is taken by another program on the server",
       "sub_port_unavailable": "The subscription port cannot be changed now",
       "port_sub": "The panel serves subscriptions on this port. Pick another, or change the subscription port in Settings",
@@ -976,6 +977,7 @@
       "ingress_list_total": "The enabled lists together would hold more networks than allowed. Turn another one off",
       "ingress_list_total_wide": "With the other enabled lists this one would shut out more than an eighth of the internet. Turn another one off",
       "port_self_steal": "The node's own site for the REALITY camouflage works on this port. Pick another one",
+      "port_sni_router": "The node's SNI router holds TCP 443: clients of the protocols behind the shared 443 connect through it. Pick another one",
       "ipv6_host_invalid": "A public IPv6 address like 2a01:4f8::1, or empty",
       "ip_version_invalid": "Unknown choice: ipv4, ipv6, ipv4-prefer or ipv6-prefer",
       "country_invalid": "A two-letter country code like NL, or empty",
@@ -2620,6 +2622,7 @@
       "warp_off": "WARP is off on this node: traffic leaves straight from this server for now."
     },
     "innerPortNone": "Every spare port is taken: enter an inner port",
+    "portRouterNone": "The node's SNI router holds TCP 443 and every spare port is taken: enter a port",
     "innerPortAuto": "Port {port}, the first free spare one: the SNI router needs 443.",
     "addedShared": "«{name}» added behind the shared port 443 (inner {port})"
   },
