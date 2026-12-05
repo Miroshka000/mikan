@@ -15,7 +15,8 @@ use ratatui::widgets::{LineGauge, Paragraph};
 
 use super::Screen;
 use super::widgets::{
-    ACCENT, Card, DIM, ERR, FAINT, Input, OK, Task, checkbox, dim, field, field_styled, item, level_color, level_span, qr, spinner, wrap,
+    ACCENT, Card, DIM, ERR, FAINT, Input, OK, Task, checkbox, dim, field, field_styled, item, level_color, level_span, link_field, qr,
+    spinner, wrap,
 };
 use crate::acme;
 use crate::net::{self, DomainCheck};
@@ -1073,7 +1074,7 @@ impl Wizard {
             }
             return;
         }
-        let mut lines = field("Panel", o.url.clone(), w);
+        let mut lines = link_field("Panel", &o.url, w);
         lines.extend(field("Login", o.login.clone(), w));
         lines.extend(field_styled("Password", o.password.clone(), Style::new().fg(ACCENT).bold(), w));
         lines.push(Line::from(""));

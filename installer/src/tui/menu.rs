@@ -2,6 +2,7 @@
 //! and backups. Every action is a `mikan` command too.
 
 use std::collections::VecDeque;
+use std::io::Write;
 use std::path::PathBuf;
 use std::process::Child;
 use std::sync::mpsc::{self, Receiver};
@@ -16,7 +17,8 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Clear, LineGauge, Padding, Paragraph};
 
 use super::Screen;
-use super::widgets::{self, ACCENT, DIM, ERR, FAINT, Input, OK, Task, WARN, center, dim, field, item, spinner, wrap};
+use super::clipboard::{self, Mux};
+use super::widgets::{self, ACCENT, DIM, ERR, FAINT, Input, OK, Task, WARN, center, dim, field, item, link_field, spinner, wrap};
 use crate::config::Config;
 use crate::lock::{self, Wait};
 use crate::ops::{self, Install};
@@ -149,6 +151,8 @@ pub struct Menu {
     last_status: Option<Status>,
     /// What stays in the terminal after the menu closes: new keys, links, passwords.
     notes: Vec<String>,
+    /// Copy / print link was chosen: the panel's link is printed when the menu closes.
+    print_link: bool,
     url: Job,
     nodes: Job,
     backups: Vec<PathBuf>,
@@ -164,7 +168,14 @@ pub struct Menu {
 
 impl Menu {
     pub fn new() -> anyhow::Result<Self> {
-        let install = Install::load()?;
+        let mut m = Self::with(Install::load()?);
+        m.latest = Task::start(release::latest);
+        m.refresh_status();
+        Ok(m)
+    }
+
+    /// The menu of install with nothing read or running yet.
+    fn with(install: Install) -> Self {
         let version = install.version();
         let sections = if install.node {
             vec![Section::Status, Section::Update, Section::Logs, Section::Join, Section::Backups, Section::Uninstall]
@@ -180,7 +191,7 @@ impl Menu {
                 Section::Uninstall,
             ]
         };
-        let mut m = Self {
+        Self {
             install,
             version,
             sections,
@@ -189,7 +200,7 @@ impl Menu {
             tick: 0,
             status: Task::Idle,
             status_at: Instant::now(),
-            latest: Task::start(release::latest),
+            latest: Task::Idle,
             updating: None,
             upd_lines: Vec::new(),
             upd_progress: None,
@@ -205,6 +216,7 @@ impl Menu {
             job_at: Section::Status,
             last_status: None,
             notes: Vec::new(),
+            print_link: false,
             url: Task::Idle,
             nodes: Task::Idle,
             backups: Vec::new(),
@@ -213,15 +225,20 @@ impl Menu {
             gone: false,
             policy_on: false,
             denied: None,
-        };
-        m.refresh_status();
-        Ok(m)
+        }
     }
 
     pub fn farewell(&self) -> Option<String> {
         let mut parts = self.notes.clone();
         if self.gone {
             parts.push(format!("mikan is stopped and the mikan command removed. The data and backups stay in {}.", crate::DIR));
+        } else if self.print_link
+            && let Some(link) = self.panel_link()
+        {
+            // The link as the menu knows it now, not as it was copied: a new secret link or a
+            // restore may have replaced that one. Last and alone on its line, it is copied
+            // whole from the terminal.
+            parts.push(format!("Panel link:\n{link}"));
         }
         (!parts.is_empty()).then(|| parts.join("\n\n"))
     }
@@ -307,6 +324,32 @@ impl Menu {
         }
     }
 
+    /// The panel's link, once read: the first line `mikan admin url` printed.
+    fn panel_link(&self) -> Option<&str> {
+        match self.url.done() {
+            Some(Ok(t)) => t.lines().next().map(str::trim).filter(|l| !l.is_empty()),
+            _ => None,
+        }
+    }
+
+    /// Copy / print link: the link goes to the terminal's clipboard in OSC 52, and is printed
+    /// alone on its line when the menu closes. On the screen a long link is cut in two, and
+    /// a terminal without OSC 52 ignores the sequence: copied from that line, it is whole.
+    fn copy_link(&mut self, out: &mut dyn Write, mux: Mux) {
+        self.job_title = "Panel link".into();
+        self.job_at = Section::Access;
+        let Some(link) = self.panel_link().map(str::to_owned) else {
+            let why = if self.url.running() { "The link is still being read: try again in a moment." } else { "There is no link to copy." };
+            self.job = Task::Done(Err(why.into()));
+            return;
+        };
+        self.print_link = true;
+        self.job = Task::Done(match clipboard::copy(out, &link, mux) {
+            Ok(()) => Ok("Sent to the clipboard (a terminal without OSC 52 ignores it). When the menu closes, the link is printed alone on its line.".into()),
+            Err(e) => Err(format!("The terminal did not take the link ({e}). When the menu closes, it is printed alone on its line.")),
+        });
+    }
+
     fn start_logs(&mut self) {
         self.stop_logs();
         self.log_lines.clear();
@@ -355,7 +398,7 @@ impl Menu {
     /// The rows of the content an action list has, for ↑↓.
     fn rows_len(&self) -> usize {
         match self.section() {
-            Section::Access => 3,
+            Section::Access => 4,
             Section::Nodes => 2,
             Section::Backups => 1 + self.backups.len(),
             Section::Sites => self.rows.len(),
@@ -378,10 +421,11 @@ impl Menu {
                     self.start_update();
                 }
             }
+            Section::Access if self.pick == 0 => self.copy_link(&mut std::io::stdout().lock(), Mux::from_env()),
             Section::Access => {
                 self.prompt = match self.pick {
-                    0 => ask("Set a new admin password? All sessions end.", Act::ResetPassword),
-                    1 => ask("Give the panel a new secret link? The old one stops working.", Act::ResetPath),
+                    1 => ask("Set a new admin password? All sessions end.", Act::ResetPassword),
+                    2 => ask("Give the panel a new secret link? The old one stops working.", Act::ResetPath),
                     _ => ask("Turn off the admin's 2FA?", Act::Disable2fa),
                 }
             }
@@ -865,22 +909,23 @@ impl Menu {
         let w = area.width as usize;
         let mut lines = match self.url.done() {
             None => vec![Line::from(vec![spinner(self.tick), dim(" reading the link…")])],
-            Some(Ok(t)) => field("Panel", t.lines().next().unwrap_or("").to_owned(), w),
+            Some(Ok(_)) => link_field("Panel", self.panel_link().unwrap_or_default(), w),
             Some(Err(e)) => wrap(e, w).into_iter().map(|l| Line::from(Span::styled(l, Style::new().fg(ERR)))).collect(),
         };
         if let Some(Ok(t)) = self.url.done()
-            && let Some(login) = t.lines().nth(1).and_then(|l| l.strip_prefix("Login: "))
+            && let Some(login) = t.lines().nth(1).and_then(|l| l.strip_prefix(ops::LOGIN_LINE))
         {
             lines.extend(field("Login", login.to_owned(), w));
         }
         lines.push(Line::from(""));
         lines.extend(self.actions(
             &[
+                ("Copy / print link", "clipboard, and printed on quit"),
                 ("New password", "all sessions end; shown once"),
                 ("New secret link", "the old link stops working"),
                 ("Turn off 2FA", "when the phone with the codes is lost"),
             ],
-            area.width as usize,
+            w,
         ));
         self.draw_job(f, area, lines);
     }
@@ -995,3 +1040,6 @@ impl Drop for Menu {
         self.stop_logs();
     }
 }
+
+#[cfg(test)]
+mod tests;

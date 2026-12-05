@@ -1,5 +1,6 @@
 //! The installer and the menu in the terminal (ratatui).
 
+mod clipboard;
 mod menu;
 mod widgets;
 mod wizard;
