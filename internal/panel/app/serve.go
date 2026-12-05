@@ -116,10 +116,20 @@ func Serve(ctx context.Context, cfg config.Config, version string, web fs.FS) er
 		formers   *acme.Formers
 		nodesACME *acme.Nodes
 	)
-	// The subscription domain gets its own certificate; clients that name another get the
-	// panel's.
-	names := &tlscert.BySNI{Panel: holder, Sub: &tlscert.Holder{}}
-	if address, err := set.Address(ctx); err == nil && !address.SubExternal {
+	// The subscription domain gets its own certificate. With a domain the panel answers its
+	// own names alone, a client on its server that names nothing (the health check) gets the
+	// local certificate; at its address alone, clients that name another get the panel's.
+	local, err := tlscert.NewLocalCert(time.Now())
+	if err != nil {
+		return fmt.Errorf("tls: %w", err)
+	}
+	address, err := set.Address(ctx)
+	if err != nil {
+		return err
+	}
+	names := &tlscert.BySNI{Panel: holder, Sub: &tlscert.Holder{}, Local: local}
+	names.SetPanelName(address.Domain)
+	if !address.SubExternal {
 		names.SetName(address.SubDomain)
 	}
 	if !cfg.Dev {
