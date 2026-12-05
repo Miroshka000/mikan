@@ -7,7 +7,6 @@ import (
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store/db"
-	"mikan/internal/release"
 )
 
 // selfStealSince is the first node version that serves its own site on loopback
@@ -15,11 +14,8 @@ import (
 const selfStealSince = "0.5.2.1-rc.16"
 
 // ServesSelfSteal says whether a node that reported version v serves its own site on
-// loopback: a build with no release number (a developer's) does, a node that has not
-// reported yet is not counted on.
-func ServesSelfSteal(v string) bool {
-	return v != "" && (!release.Valid(v) || release.AtLeast(v, selfStealSince))
-}
+// loopback (since).
+func ServesSelfSteal(v string) bool { return since(v, selfStealSince) }
 
 // selfSteal is the REALITY target on the node's own domain in its state: the loopback port
 // its inbounds may show (SelfStealPort) and whether the node serves it itself

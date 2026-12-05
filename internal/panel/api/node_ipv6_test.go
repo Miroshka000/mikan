@@ -232,6 +232,27 @@ func TestRelayOverIPv6(t *testing.T) {
 	if !strings.HasPrefix(dialed, "[2a01:4f8::1]:") {
 		t.Fatalf("dialed %s", dialed)
 	}
+	// A node new enough has its relay listen over IPv6: a refusal there is a firewall's that
+	// answers with a reset, not the node's age.
+	panelHasIPv6 = func() bool { return true }
+	dialIPv6 = func(context.Context, string) error { return syscall.ECONNREFUSED }
+	for version, want := range map[string]string{"0.5.2.1-rc.16": "closed", "0.6.0": "closed", "dev": "closed", "0.5.2.1-rc.15": "refused", "": "refused"} {
+		h.d.Nodes = versionNodes{version: version}
+		got := h.relayIPv6Items(ctx, far)
+		if len(got) != 1 || got[0].Code != want || got[0].Fix != map[string]string{"closed": "open_port", "refused": "update_node"}[want] {
+			t.Errorf("version %q refused: %+v", version, got)
+		}
+	}
+}
+
+// versionNodes is the runtime of nodes that reported version and nothing else.
+type versionNodes struct {
+	NodeRuntime
+	version string
+}
+
+func (n versionNodes) Health(int64) (nodesync.HealthView, bool) {
+	return nodesync.HealthView{OK: true, Health: nodeapi.Health{Version: n.version}}, true
 }
 
 type timeoutErr struct{}

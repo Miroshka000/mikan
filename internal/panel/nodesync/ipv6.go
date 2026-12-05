@@ -7,6 +7,13 @@ import (
 	"mikan/internal/panel/store/db"
 )
 
+// relayIPv6Since is the first node version whose relay listens over IPv6 as well.
+const relayIPv6Since = "0.5.2.1-rc.16"
+
+// RelaysOverIPv6 says whether a node that reported version v has its relay listen over IPv6
+// as well (since).
+func RelaysOverIPv6(v string) bool { return since(v, relayIPv6Since) }
+
 // nodeIPv6 is what the panel knows of node n's IPv6 for a cascade: the admin's address, and
 // what the node said of its own at its last health check. Until it answers after a restart
 // of the panel, it is what the database kept from before, and a change the node reports is

@@ -1263,10 +1263,14 @@ const siteFilesSince = "0.5.2.1-rc.11"
 const byKeySince = "0.5.2.1-rc.12"
 
 // RoutesByKey says whether a node that reported version v tells REALITY inbounds that share a
-// name apart by key: a build with no release number (a developer's) does, a node that has not
-// reported yet is not counted on.
-func RoutesByKey(v string) bool {
-	return v != "" && (!release.Valid(v) || release.AtLeast(v, byKeySince))
+// name apart by key (since).
+func RoutesByKey(v string) bool { return since(v, byKeySince) }
+
+// since says whether a node that reported version v has what came with version first: a build
+// with no release number (a developer's) has it all, a node that has not reported yet is not
+// counted on.
+func since(v, first string) bool {
+	return v != "" && (!release.Valid(v) || release.AtLeast(v, first))
 }
 
 // sniRouter is the node's SNI router for the inbounds marked for it: each by the names its

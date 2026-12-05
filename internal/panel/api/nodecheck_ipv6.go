@@ -10,6 +10,7 @@ import (
 	"mikan/internal/netaddr"
 	"mikan/internal/nodeapi"
 	"mikan/internal/panel/domain"
+	"mikan/internal/panel/nodesync"
 	"mikan/internal/panel/store/db"
 )
 
@@ -45,6 +46,16 @@ var dialIPv6 = func(ctx context.Context, addr string) error {
 	return c.Close()
 }
 
+// relaysOverIPv6 says whether node id's relay listens over IPv6 as well, by the version it
+// last reported (nodesync.RelaysOverIPv6); one that has not reported is not counted on.
+func (h *handlers) relaysOverIPv6(id int64) bool {
+	if h.d.Nodes == nil {
+		return false
+	}
+	hv, ok := h.d.Nodes.Health(id)
+	return ok && nodesync.RelaysOverIPv6(hv.Health.Version)
+}
+
 // relayIPv6Items dial a remote node's relay over IPv6, at the address other nodes' cascades
 // go to over IPv6, while other nodes leave through it and it has such an address: a firewall
 // that opens the port for IPv4 alone (ufw with IPV6=no, a hoster's rules) closes those
@@ -66,9 +77,13 @@ func (h *handlers) relayIPv6Items(ctx context.Context, n db.Node) []CheckItem {
 	switch code := nodeapi.Classify(err); code {
 	case "":
 	case nodeapi.LinkRefused:
-		// Something answers at the address, but nothing listens on the port over IPv6: a
-		// node older than its relay on both families.
+		// Something answers at the address, but nothing takes the port over IPv6: a node older
+		// than its relay on both families, or for a newer one a firewall that refuses rather
+		// than drops.
 		it.Status, it.Code, it.Fix, it.Detail = nodeapi.CheckWarn, "refused", "update_node", err.Error()
+		if h.relaysOverIPv6(n.ID) {
+			it.Code, it.Fix = "closed", "open_port"
+		}
 	case nodeapi.LinkUnreachable:
 		it.Status, it.Code, it.Detail = nodeapi.CheckSkip, "no_route", err.Error()
 	default:
