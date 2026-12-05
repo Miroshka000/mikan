@@ -124,7 +124,7 @@ func inboundCmd(ctx context.Context, st *store.Store, args []string, stdout, std
 
 // portRangeWide refuses a hopping range wider than the panel takes.
 func portRangeWide(spec string) error {
-	return fmt.Errorf("range %s is %d ports, at most %d: the node runs a server on each of them", spec, domain.HopPorts(spec), domain.MaxHopPorts)
+	return fmt.Errorf("range %s is %d ports, at most %d: the node opens a socket on each of them", spec, domain.HopPorts(spec), domain.MaxHopPorts)
 }
 
 // portHolder says what holds a port the admin asked for.

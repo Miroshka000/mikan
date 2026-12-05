@@ -243,6 +243,10 @@ func (s *Syncer) desiredPin(ctx context.Context) (st nodeapi.DesiredState, pin s
 		return st, "", err
 	}
 	st.EgressIPVersion = n.EgressIpVersion
+	endpoint, err := s.endpointName(ctx, n)
+	if err != nil {
+		return st, "", err
+	}
 	var bad []string
 	for _, in := range inbounds {
 		// A disabled node keeps running but serves nothing.
@@ -261,7 +265,8 @@ func (s *Syncer) desiredPin(ctx context.Context) (st nodeapi.DesiredState, pin s
 			bad = append(bad, in.Name+": "+err.Error())
 			continue
 		}
-		ni := nodeapi.Inbound{Name: in.Name, Listen: in.Listen, Port: in.Port, Config: t.JSON(), TLSCertPEM: in.CertPem, TLSKeyPEM: in.KeyPem}
+		ni := nodeapi.Inbound{Name: in.Name, Listen: in.Listen, Port: in.Port, Config: t.JSON(), TLSCertPEM: in.CertPem, TLSKeyPEM: in.KeyPem,
+			ServerNames: snap.addresses.serverNames(t, in, endpoint)}
 		if in.PoolID.Valid {
 			ni.Pool = strconv.FormatInt(in.PoolID.Int64, 10)
 		}

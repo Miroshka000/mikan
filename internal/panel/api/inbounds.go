@@ -281,7 +281,7 @@ type HostInput struct {
 	IPVersion   string   `json:"ip_version,omitempty" maxLength:"16" doc:"Как клиенты доходят до адреса: ipv4, ipv6, ipv4-prefer, ipv6-prefer; пусто — как в приложении"`
 	Mux         HostMux  `json:"mux,omitempty" doc:"Мультиплексирование соединений (sing-mux): VLESS, Trojan и Shadowsocks, не XHTTP и не Vision; выключенное не хранит протокол и padding"`
 	CDN         bool     `json:"cdn,omitempty" doc:"Перед адресом CDN со своим сертификатом: VLESS и Trojan на сертификате ноды по XHTTP, WebSocket или gRPC"`
-	Fragment    string   `json:"fragment,omitempty" maxLength:"8" doc:"Дробить TLS ClientHello клиентов: record — на TLS-записи одним пакетом, tcp — каждую запись отдельным TCP-пакетом с паузой (надёжнее против DPI, медленнее), off — не дробить; пусто — как в настройках (tls_fragment). VLESS, Trojan и AnyTLS на сертификате ноды или REALITY; получают конфиги Xray (Happ, INCY), sing-box (кроме REALITY) и Clash-приложения, чьё ядро понимает fragment-opts (ClashFest, SlothClash)"`
+	Fragment    string   `json:"fragment,omitempty" maxLength:"8" doc:"Дробить TLS ClientHello клиентов: record — на TLS-записи одним пакетом, tcp — каждую запись отдельным TCP-пакетом с паузой (надёжнее против DPI, медленнее), off — не дробить; пусто — как в настройках (tls_fragment). VLESS, Trojan и AnyTLS на сертификате ноды или REALITY; получают конфиги Xray (Happ, INCY), sing-box (кроме REALITY) и Clash-приложения, чьё ядро понимает fragment-opts (ClashFest, SlothClash с 0.10.1, ядро Citrus с 1.0.0-beta.4: Mikan, Kabosu)"`
 	Name        string   `json:"name,omitempty" maxLength:"48" doc:"Имя в подписке; можно с переменными заголовка: «🇳🇱 NL · осталось {left}». Пусто — имя подключения, у доп. адресов с номером"`
 	Addresses   []string `json:"addresses,omitempty" maxItems:"16" doc:"Ещё адреса для клиентов: каждый получает один из address и этих, всегда один и тот же (по токену подписки); пустой address среди них — адрес ноды"`
 	SNIs        []string `json:"snis,omitempty" maxItems:"16" doc:"Ещё SNI: каждый клиент получает одно из sni и этих, всегда одно и то же; только где можно задать sni"`
@@ -365,6 +365,9 @@ func (h *handlers) addInboundHost(ctx context.Context, in *addHostInput) (*hostO
 	if err != nil {
 		return nil, hostError(err)
 	}
+	// The node serves its certificate to the names of the inbound's addresses alone
+	// (nodesync.serverNames): a new one reaches it before a client asks with it.
+	h.d.Changes.SlotsChanged()
 	h.auditHost(ctx, "inbound.host_add", in.ID, row)
 	return &hostOutput{Body: viewHost(row)}, nil
 }
@@ -380,10 +383,9 @@ func (h *handlers) updateInboundHost(ctx context.Context, in *updateHostInput) (
 	if err != nil {
 		return nil, hostError(err)
 	}
-	// The default host is the template's: clients get the change with their next update.
-	if row.Position == 0 {
-		h.d.Changes.SlotsChanged()
-	}
+	// The default host is the template's, and every address's name is one the node serves
+	// its certificate to (nodesync.serverNames): clients get the change with their next update.
+	h.d.Changes.SlotsChanged()
 	h.auditHost(ctx, "inbound.host_update", in.ID, row)
 	return &hostOutput{Body: viewHost(row)}, nil
 }
@@ -408,6 +410,7 @@ func (h *handlers) deleteInboundHost(ctx context.Context, in *hostIDInput) (*str
 	if err != nil {
 		return nil, hostError(err)
 	}
+	h.d.Changes.SlotsChanged() // the node's TLS names (nodesync.serverNames)
 	h.auditHost(ctx, "inbound.host_delete", in.ID, row)
 	return nil, nil
 }

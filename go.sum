@@ -62,8 +62,8 @@ github.com/fxamacker/cbor/v2 v2.10.0 h1:HVF3T5vYwLqO81ebPirWEPNv2SMrUMD3HLnKgEr6
 github.com/fxamacker/cbor/v2 v2.10.0/go.mod h1:uSwlToFuT9BZAKRxxVm3qQC8DR4tlWl7D6pf20iRYH4=
 github.com/gaukas/godicttls v0.0.4 h1:NlRaXb3J6hAnTmWdsEKb9bcSBD6BvcIjdGdeb0zfXbk=
 github.com/gaukas/godicttls v0.0.4/go.mod h1:l6EenT4TLWgTdwslVb4sEMOCf7Bv0JAK67deKr9/NCI=
-github.com/getmikan/Citrus v1.0.0-beta.3 h1:eRAHMrRBSJitzqtq/+KoFDHneFtwkvbMR+Wo18K0nkE=
-github.com/getmikan/Citrus v1.0.0-beta.3/go.mod h1:BBqo0PIaiS8dNLgdF3qSYoHn9gjzhzO21WORwIt8YqQ=
+github.com/getmikan/Citrus v1.0.0-beta.4 h1:djQkJxMtBYhLJR7gsn2lbNOa/L9wxl4boUgQffcISHU=
+github.com/getmikan/Citrus v1.0.0-beta.4/go.mod h1:NHQKdaIeBE+pbD4gZMe4V2W3LO8hYwvaczOd3YF28kE=
 github.com/getmikan/http v0.1.8-citrus.2 h1:eBNDiHT/4KQMIhEZ+T81w4MrMo00gwMPm7jaY8GJYuc=
 github.com/getmikan/http v0.1.8-citrus.2/go.mod h1:Nxx0zZAo2AhRfanyL+fmmK6ACMtVsfpwIl1aFAik2Eg=
 github.com/getmikan/restls-client-go v0.1.10-0.20261020200739-f74a25fc969b h1:0uDJqnccF70Sbuykm/I1FYUwO3vaDt6LBil4bHnzyOw=
@@ -72,8 +72,8 @@ github.com/getmikan/smux v0.0.0-20261017193300-1d830d820876 h1:K+AdGZRxqkfrP+P8G
 github.com/getmikan/smux v0.0.0-20261017193300-1d830d820876/go.mod h1:/yI4OiGOSn0SURhZdJF3CbtPg3nwK700bG8TZLMBvAg=
 github.com/getmikan/tls v0.1.9-0.20261018054601-0a54a49f00e8 h1:8spntLCLNJoWVXJy3R+YgwsOopUSgMNsAmFMEfUr3mI=
 github.com/getmikan/tls v0.1.9-0.20261018054601-0a54a49f00e8/go.mod h1:0XeVdL0cBw+8i5Hqy3lVeP9IyD/LFTq02ExvHM6rzEM=
-github.com/getmikan/utls v1.8.9-0.20261112112555-4989099de205 h1:U09CAgUegsuD6a8IWrJ7JhgwsAzT+JaZ3Kn5FK01pYc=
-github.com/getmikan/utls v1.8.9-0.20261112112555-4989099de205/go.mod h1:gxkPJpm+5l3rStQM59z70up244h0tv4TlSkB5dlakjU=
+github.com/getmikan/utls v0.0.0-20261111095853-b60cfbd40b44 h1:t1r/yszkMVNWrb3va43/YL1PFap7nef40E5hj9rPtWk=
+github.com/getmikan/utls v0.0.0-20261111095853-b60cfbd40b44/go.mod h1:gxkPJpm+5l3rStQM59z70up244h0tv4TlSkB5dlakjU=
 github.com/github/fakeca v0.1.0 h1:Km/MVOFvclqxPM9dZBC4+QE564nU4gz4iZ0D9pMw28I=
 github.com/github/fakeca v0.1.0/go.mod h1:+bormgoGMMuamOscx7N91aOuUST7wdaJ2rNjeohylyo=
 github.com/go-acme/lego/v4 v4.35.2 h1:uVQg+KC/yj9R2g7Q9W5wDqhvQvxV5SMu5eqFVoN5xZU=

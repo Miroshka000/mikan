@@ -202,6 +202,14 @@ type Inbound struct {
 	// does not use the node's default certificate (expert mode).
 	TLSCertPEM string `json:"tls_cert_pem,omitempty"`
 	TLSKeyPEM  string `json:"tls_key_pem,omitempty"`
+	// ServerNames are the TLS names the panel gives the clients of a VLESS, Trojan or AnyTLS
+	// inbound on a certificate, sent only when it knows every one: no address of the inbound
+	// is behind a CDN or another server, and none goes without a name. The node then serves
+	// the certificate to these and the certificate's own names alone (the core's
+	// server-names) and ends any other ClientHello, one with no name included, with an
+	// alert, so a scan of the address learns nothing. Empty: any name, as before; nodes older
+	// than it ignore it.
+	ServerNames []string `json:"server_names,omitempty"`
 }
 
 type Slot = proto.Slot

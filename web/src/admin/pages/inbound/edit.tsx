@@ -18,7 +18,7 @@ import { t } from "../../../i18n";
 import { FingerprintSelect } from "../../../components/fingerprint-select";
 import { fingerprintLabel, validFingerprint } from "../../../lib/fingerprints";
 import { destIsIP } from "../../../lib/format";
-import { hopMemoryMB, hopPorts, MAX_HOP_PORTS } from "../../../lib/hop";
+import { hopPorts, MAX_HOP_PORTS } from "../../../lib/hop";
 import { ExitPicker, ExitWarning, exitHint, refreshExits } from "../node-cascade-exit";
 import { useWarp } from "../node-warp";
 import { exitChangeNodes, inboundRoute } from "./exit-state";
@@ -401,7 +401,7 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
               </Field>
               {hopPorts(port) > MAX_HOP_PORTS && !errors.port ? (
                 <p className="banner warn -mt-2 mb-4 text-[13px]" role="note">
-                  {t("inbounds.wideRangeWarn", { n: hopPorts(port), mb: hopMemoryMB(hopPorts(port)), max: MAX_HOP_PORTS })}
+                  {t("inbounds.wideRangeWarn", { n: hopPorts(port), max: MAX_HOP_PORTS })}
                 </p>
               ) : null}
               {inbound?.dest !== undefined ? (

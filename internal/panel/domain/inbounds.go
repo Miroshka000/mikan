@@ -1083,10 +1083,12 @@ func (s *Inbounds) node(ctx context.Context, id int64) (db.Node, error) {
 	return n, err
 }
 
-// MaxHopPorts is the widest Hysteria2 hopping range a new port may be. The core gives every
-// port of a range a QUIC server of its own, a socket, five goroutines and about 120 KB, so
-// 20000-30000 held over a gigabyte of a node's memory, and on a small server its
-// processor went to collecting it. A wider range saved before keeps working (ParsePort).
+// MaxHopPorts is the widest Hysteria2 hopping range a new port may be. Since Citrus
+// v1.0.0-beta.4 one QUIC server takes the whole range, but every port of it is still a socket
+// and a goroutine that reads it: 1000 ports are about 1000 of each and 5-8 MiB. A node not yet
+// updated to that core runs a QUIC server of its own on every port, five goroutines and about
+// 120 KB each, so 20000-30000 held over a gigabyte of its memory. A hundred ports is enough to
+// hop; a wider range saved before keeps working (ParsePort).
 const MaxHopPorts = 1000
 
 // HopPorts is how many ports spec takes: 1 for a port, every port of a range, 0 when spec

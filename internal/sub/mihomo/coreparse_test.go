@@ -10,7 +10,117 @@ import (
 	C "github.com/metacubex/mihomo/constant"
 	_ "github.com/metacubex/mihomo/hub/executor" // provides config's go:linkname temporaryUpdateGeneral
 	"github.com/metacubex/mihomo/log"
+
+	"mikan/internal/proto"
+	"mikan/internal/sub/apps"
+	"mikan/internal/sub/model"
+	"mikan/internal/sub/profile"
+	"mikan/internal/sub/routing"
+	"mikan/internal/sub/subtest"
 )
+
+// citrusUA is the User-Agent of an app on the first Citrus that takes fragment-opts.
+const citrusUA = "clash.meta/v1.0.0-beta.4 citrus/v1.0.0-beta.4"
+
+// splitProfile is u's profile in an app on Citrus 1.0.0-beta.4, every address asking for the
+// TLS hello split the way fragment says.
+func splitProfile(t *testing.T, u subtest.User, fragment string) profile.Profile {
+	t.Helper()
+	p := profileOf(subtest.WithHostFragment(u, fragment))
+	if p.App = apps.Detect(citrusUA, ""); !p.App.Fragment {
+		t.Fatalf("%s is not taken for a core with fragment-opts", citrusUA)
+	}
+	// Every inbound on a node of the user's is a proxy: none is dropped as broken.
+	given := 0
+	for _, in := range u.Build.Inbounds {
+		for _, n := range u.Build.Nodes {
+			if n.ID == in.Node {
+				given++
+			}
+		}
+	}
+	if len(p.Proxies) != given {
+		t.Fatalf("%d proxies of %d inbounds", len(p.Proxies), given)
+	}
+	return p
+}
+
+// cdnUser is a user of one node with inbounds behind a CDN: VLESS over WebSocket and XHTTP and
+// Trojan over gRPC on the node's certificate, the apps sent to the CDN's domain.
+func cdnUser() subtest.User {
+	u := subtest.EveryType()
+	cdn := func() map[string]any {
+		return map[string]any{"tls": "node", "client": map[string]any{"server": "cdn.example.com", "port": 443, "sni": "cdn.example.com"}, "cdn": map[string]any{}}
+	}
+	u.Build.Inbounds = []model.Inbound{
+		subtest.Inbound(1, 1, "VLESS CDN WS", 2053, proto.Template{"type": "vless", "ws-path": "/cdn-ws", "mikan": cdn()}),
+		subtest.Inbound(2, 1, "VLESS CDN XHTTP", 2083, proto.Template{"type": "vless", "xhttp-config": map[string]any{"path": "/cdn-x", "mode": "packet-up"}, "mikan": cdn()}),
+		subtest.Inbound(3, 1, "Trojan CDN gRPC", 2087, proto.Template{"type": "trojan", "grpc-service-name": "cdngrpc", "mikan": cdn()}),
+	}
+	return u
+}
+
+// A split TLS hello loads in Citrus, which since 1.0.0-beta.4 refuses a fragment-opts it
+// cannot use (without TLS, over shadow-tls, restls or jls): every kind of proxy the panel
+// gives, split both ways, on the node's certificate, on REALITY and behind a CDN. The QUIC
+// protocols, Shadowsocks and the others without TLS over TCP get none.
+func TestFragmentOptsLoadInCitrus(t *testing.T) {
+	users := map[string]subtest.User{"every-type": subtest.EveryType(), "defaults": subtest.Defaults(""), "multi": subtest.Multi(), "cdn": cdnUser()}
+	for _, fragment := range []string{model.FragmentRecord, model.FragmentTCP} {
+		for name, u := range users {
+			p := splitProfile(t, u, fragment)
+			raw, err := Render(p, model.GroupNames{}, routing.All)
+			if err != nil {
+				t.Fatalf("%s %s: %v", fragment, name, err)
+			}
+			split := 0
+			for _, x := range p.Proxies {
+				_, has := proxy(p, x)["fragment-opts"]
+				tlsTCP := x.TLS != nil && (x.Type == "vless" || x.Type == "trojan" || x.Type == "anytls")
+				if has != tlsTCP {
+					t.Errorf("%s %s: %s (%s) has fragment-opts %v", fragment, name, x.Name, x.Type, has)
+				}
+				if has {
+					split++
+				}
+			}
+			if split == 0 {
+				t.Fatalf("%s %s: no proxy split", fragment, name)
+			}
+			coreAccepts(t, raw)
+		}
+	}
+}
+
+// The split proxies as hops of an admin's chains load in Citrus too: a hop past the first
+// dials through the one before it, and the core leaves its hello whole there. A proxy of the
+// admin's own on shadow-tls stays as the template has it, with no fragment-opts the core would
+// refuse.
+func TestFragmentOptsInChainsLoadInCitrus(t *testing.T) {
+	for _, fragment := range []string{model.FragmentRecord, model.FragmentTCP} {
+		p := splitProfile(t, subtest.Multi(), fragment)
+		var hops []string
+		for _, x := range p.Proxies {
+			if x.Fragment != "" && len(hops) < 4 {
+				hops = append(hops, x.Name)
+			}
+		}
+		if len(hops) < 4 {
+			t.Fatalf("%s: only %d split proxies: %v", fragment, len(hops), hops)
+		}
+		quote := func(s string) string { return strconv.Quote(s) }
+		src := "proxies:\n  - {name: own-stls, type: trojan, server: own.example.com, port: 443, password: own-pw, sni: www.example.com, shadow-tls-opts: {password: stls-pw, version: 3}}\n" +
+			subtest.Chains(quote(hops[0]), quote(hops[1]), quote(hops[2]), quote(hops[3]))
+		raw, _, err := Template(p, src)
+		if err != nil {
+			t.Fatalf("%s: %v", fragment, err)
+		}
+		if !strings.Contains(string(raw), "fragment-opts") {
+			t.Fatalf("%s: no proxy split:\n%s", fragment, raw)
+		}
+		coreAccepts(t, raw)
+	}
+}
 
 // TestMain gives the core its process-wide home and log level once, before any test: the
 // core's own goroutines (a proxy closed by its finalizer) read the log level while tests

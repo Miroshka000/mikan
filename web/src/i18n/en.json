@@ -332,7 +332,7 @@
       "invalid_totp": "The code did not match. Check the time on your phone",
       "invalid_password_or_code": "Wrong password or code",
       "bad_port": "Port 1–65535 or a range like 20000-20100",
-      "port_range_wide": "A range is at most {value} ports: the node runs a server of its own on each of them. A hundred is enough.",
+      "port_range_wide": "A range is at most {value} ports: the node opens a socket on each of them. A hundred is enough.",
       "port_in_use": "This port is already used by the protocol «{value}»",
       "name_in_use": "The protocol «{value}» already has this name",
       "dest_format": "Enter the site as host:port, e.g. www.microsoft.com:443",
@@ -386,6 +386,7 @@
       "config_insecure": "Unencrypted is not allowed: add reality-config or mikan.tls: node",
       "config_both_tls": "REALITY and mikan.tls: node do not work together. Pick one",
       "config_tls": "mikan.tls can only be node",
+      "config_server_names": "server-names: a list of domains or *.domain, only for VLESS, Trojan and AnyTLS on the node's certificate",
       "config_flow": "flow: xtls-rprx-vision is only for vless over TCP",
       "config_ws_reality": "REALITY does not work over WebSocket. Drop ws-path or replace reality-config with mikan.tls: node",
       "config_xhttp_mode": "mode: stream-one, stream-up or packet-up (auto hangs in mihomo)",
@@ -2321,7 +2322,7 @@
     "domainCertNote": "The certificate is a real one on the panel's node when the panel has a domain, and on a node with a certificate of its own. Other nodes use a self-signed one: apps check it against the pin in the subscription, but from outside the port no longer looks like an ordinary website.",
     "sharedKey": "Shared key",
     "wideRange": "Range: {n, plural, one {# port} other {# ports}}",
-    "wideRangeWarn": "A range of {n, plural, one {# port} other {# ports}}: the node runs a server of its own on every port, about {mb} MB of memory and a load on the processor. Narrow it to about a hundred ports: a new range is at most {max} wide.",
+    "wideRangeWarn": "A range of {n, plural, one {# port} other {# ports}}: the node opens a socket on every port. A node not yet updated runs a server of its own on each port, about 120 KB of memory. Narrow it to about a hundred ports: a new range is at most {max} wide.",
     "sharedWarnTitle": "One key for all clients",
     "sharedWarn": "This protocol has one key for everyone. Traffic counting, limits and devices do not work on it, and a disabled client keeps access until the key changes. To change the key, delete the protocol and add it again.",
     "appsLine": "Delivered to: {list}",
@@ -2343,7 +2344,7 @@
     "obfs": "Obfuscation",
     "obfsHint": "Every app with Hysteria2 knows Salamander. Gecko also hides QUIC from blocking by packet size.",
     "obfsGeckoHint": "Gecko works on mihomo 1.19.26+ (Koala Clash 1.4+, ClashFest 1.2+, SlothClash 0.9.4+). Other apps will not get it, so keep a plain Hysteria2 next to it.",
-    "portHopHint": "A range such as 20000-20099 works too: clients switch ports on the go, so one port cannot be blocked. At most {max} ports: the node runs a server of its own on each. Open the range over UDP in the server firewall.",
+    "portHopHint": "A range such as 20000-20099 works too: clients switch ports on the go, so one port cannot be blocked. At most {max} ports: the node opens a socket on each. Open the range over UDP in the server firewall.",
     "cdn": {
       "title": "Behind a CDN",
       "sub": "Clients connect to this node through a CDN: Cloudflare, Yandex, VK, Selectel",
@@ -2443,7 +2444,7 @@
         "tcp": "into TCP packets (sturdier)",
         "off": "don't split"
       },
-      "fragmentHint": "The app cuts its ClientHello so that a DPI cannot read the server name in it. TCP packets go with a pause: sturdier, but the connection takes longer to start. \"As in the settings\" takes the default from Settings → Security. Xray configs (Happ, INCY), sing-box apps (but for REALITY) and Clash apps whose core has fragment-opts (ClashFest, SlothClash) get it; other Clash apps and links do not.",
+      "fragmentHint": "The app cuts its ClientHello so that a DPI cannot read the server name in it. TCP packets go with a pause: sturdier, but the connection takes longer to start. \"As in the settings\" takes the default from Settings → Security. Xray configs (Happ, INCY), sing-box apps (but for REALITY) and Clash apps whose core has fragment-opts (ClashFest, SlothClash from 0.10.1, the Citrus core from 1.0.0-beta.4: Mikan, Kabosu) get it; other Clash apps and links do not.",
       "states": "Shown by status",
       "statesHint": "None or all: to everyone. An expiring subscription counts as active. Expired and other inactive ones get the address only when the notice in place of servers is off in the subscription settings.",
       "trial": "Trial",
@@ -3024,7 +3025,7 @@
       "off": "Off",
       "record": "Into TLS records",
       "tcp": "Into TCP packets",
-      "note": "The app cuts its ClientHello so that a DPI cannot read the server name in it. TLS records go in one packet and cost nothing; TCP packets go with a pause, sturdier, but the connection takes longer to start. VLESS, Trojan and AnyTLS on the node's certificate and REALITY are split. Xray configs (Happ, INCY), sing-box apps (but for REALITY) and Clash apps whose core has fragment-opts (ClashFest, SlothClash) get it. An address can set its own in its protocol's settings under Servers."
+      "note": "The app cuts its ClientHello so that a DPI cannot read the server name in it. TLS records go in one packet and cost nothing; TCP packets go with a pause, sturdier, but the connection takes longer to start. VLESS, Trojan and AnyTLS on the node's certificate and REALITY are split. Xray configs (Happ, INCY), sing-box apps (but for REALITY) and Clash apps whose core has fragment-opts (ClashFest, SlothClash from 0.10.1, the Citrus core from 1.0.0-beta.4: Mikan, Kabosu) get it. An address can set its own in its protocol's settings under Servers."
     },
     "adminLink": "Panel link",
     "adminLinkSub": "The panel opens only through this link. Keep it like a password.",

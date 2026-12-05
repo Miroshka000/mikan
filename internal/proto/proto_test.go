@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -240,6 +241,16 @@ func TestRealityPublicDest(t *testing.T) {
 		"100.64.0.1:443":         false,
 		"[::ffff:127.0.0.1]:443": false,
 		"nginx:443":              false,
+		// Literals the core does not take for the internet, though the panel's checks pass them.
+		"192.0.2.10:443":         false,
+		"203.0.113.5:443":        false,
+		"198.18.0.1:443":         false,
+		"240.0.0.1:443":          false,
+		"[2001:db8::1]:443":      false,
+		"[2002:7f00:1::1]:443":   false,
+		"[64:ff9b:1::1]:443":     false,
+		"[2002:808:808::1]:443":  true,
+		"[64:ff9b::808:808]:443": true,
 	} {
 		src := "type: vless\nreality-config:\n  dest: '" + dest + "'\n  private-key: " + priv + "\n  short-id: [a1b2]\n  server-names: [vpn.example.com]\n"
 		// AnyDest: a dest the panel has already accepted, whatever it is.
@@ -250,6 +261,37 @@ func TestRealityPublicDest(t *testing.T) {
 		if got, _ := l["reality-config"].(map[string]any)["public-dest"].(bool); got != want {
 			t.Errorf("%s: public-dest is %v, want %v", dest, got, want)
 		}
+	}
+}
+
+// An expert template may name its own server-names: a list the core starts the listener with,
+// on VLESS, Trojan or AnyTLS on the node's certificate. Anything else would keep the listener
+// down on the node, so the panel refuses it when the template is saved.
+func TestExpertServerNames(t *testing.T) {
+	priv, _ := realityKey(t)
+	for src, ok := range map[string]bool{
+		"type: vless\nserver-names: [vpn.example.com, '*.example.org', Node.Example.NET.]\nmikan: {tls: node, expert: true}\n": true,
+		"type: anytls\nserver-names: [vpn.example.com]\nmikan: {expert: true}\n":                                               true,
+		"type: trojan\nserver-names: []\nmikan: {tls: node, expert: true}\n":                                                   true,
+		"type: vless\nserver-names: ['*.']\nmikan: {tls: node, expert: true}\n":                                                false,
+		"type: vless\nserver-names: ['a.*.example.com']\nmikan: {tls: node, expert: true}\n":                                   false,
+		"type: vless\nserver-names: ['']\nmikan: {tls: node, expert: true}\n":                                                  false,
+		"type: vless\nserver-names: vpn.example.com\nmikan: {tls: node, expert: true}\n":                                       false,
+		"type: hysteria2\nserver-names: [vpn.example.com]\nmikan: {expert: true}\n":                                            false,
+		"type: vless\nserver-names: [vpn.example.com]\nreality-config:\n  dest: www.example.com:443\n  private-key: " + priv +
+			"\n  short-id: [a1b2]\n  server-names: [www.example.com]\nmikan: {expert: true}\n": false,
+	} {
+		err := Validate(mustParse(t, src), Options{})
+		var pe *Error
+		switch {
+		case ok && err != nil:
+			t.Errorf("refused: %v\n%s", err, src)
+		case !ok && (!errors.As(err, &pe) || pe.Code != "config_server_names"):
+			t.Errorf("not refused as config_server_names: %v\n%s", err, src)
+		}
+	}
+	if !slices.Equal(ServerNames([]string{"B.example.com.", "*.", "a.example.com"}, []string{"b.example.com", "*.wild.example.com"}), []string{"*.wild.example.com", "a.example.com", "b.example.com"}) {
+		t.Error("ServerNames: not the valid names, each once, sorted")
 	}
 }
 

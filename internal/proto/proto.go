@@ -360,6 +360,9 @@ func Validate(t Template, o Options) error {
 			return err
 		}
 	}
+	if err := validateServerNames(t); err != nil {
+		return err
+	}
 	return validateExtra(t, o)
 }
 

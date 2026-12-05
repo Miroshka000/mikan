@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hopMemoryMB, hopPorts, MAX_HOP_PORTS } from "./hop";
+import { hopPorts, MAX_HOP_PORTS } from "./hop";
 
 describe("hopPorts", () => {
   it("counts a port and every port of a range", () => {
@@ -16,9 +16,3 @@ describe("hopPorts", () => {
   });
 });
 
-describe("hopMemoryMB", () => {
-  it("is about 0.12 MB a port", () => {
-    expect(hopMemoryMB(10001)).toBe(1200);
-    expect(hopMemoryMB(100)).toBe(12);
-  });
-});

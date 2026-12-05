@@ -55,8 +55,9 @@ func Listener(t Template, name, listen, port string, slots []Slot, cert Cert, o 
 		// inside later does not reach in. A dest that is local on purpose goes without the flag:
 		// the panel's own HTTPS (self-steal) on the node's loopback, a private address or a
 		// bare name. The core refuses a listener that has both, and it dials dest for every
-		// connection, its own clients included.
-		if host, _, err := net.SplitHostPort(str(rc["dest"])); err == nil && netaddr.PublicHost(host) {
+		// connection, its own clients included; an address the core does not take for one on
+		// the internet (a documentation or a reserved range) goes without it as well.
+		if host, _, err := net.SplitHostPort(str(rc["dest"])); err == nil && netaddr.GlobalHost(host) {
 			rc["public-dest"] = true
 		}
 	}

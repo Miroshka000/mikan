@@ -26,6 +26,7 @@ type snapshot struct {
 	users       []db.User
 	owners      []db.ListSlotUsersRow
 	inbounds    []db.Inbound
+	addresses   addresses // the inbounds' addresses for clients and the groups' own
 	slots       []db.Slot
 	grants      domain.GrantsLeft
 	pools       []db.UserPool
@@ -90,6 +91,9 @@ func (m *Manager) readSnapshot(ctx context.Context, lists *filters.ListsCache) (
 		return nil, err
 	}
 	if s.inbounds, err = q.ListInbounds(ctx); err != nil {
+		return nil, err
+	}
+	if s.addresses, err = loadAddresses(ctx, q, s.inbounds); err != nil {
 		return nil, err
 	}
 	if s.slots, err = q.ListSlots(ctx); err != nil {

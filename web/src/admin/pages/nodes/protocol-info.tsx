@@ -7,7 +7,7 @@ import { Pill } from "../../../components/ui";
 import { t, tMaybe } from "../../../i18n";
 import { whyLines } from "../../../lib/device-reports";
 import { ago } from "../../../lib/format";
-import { hopMemoryMB, hopPorts, MAX_HOP_PORTS } from "../../../lib/hop";
+import { hopPorts, MAX_HOP_PORTS } from "../../../lib/hop";
 import { listenerError } from "../inbound/shared";
 
 const wideRange = (i: Inbound) => hopPorts(i.port) > MAX_HOP_PORTS;
@@ -52,7 +52,7 @@ function Marks({ i }: { i: Inbound }) {
         </span>
       ) : null}
       {wideRange(i) ? (
-        <span title={t("inbounds.wideRangeWarn", { n: ports, mb: hopMemoryMB(ports), max: MAX_HOP_PORTS })}>
+        <span title={t("inbounds.wideRangeWarn", { n: ports, max: MAX_HOP_PORTS })}>
           <Pill tone="warn">{t("inbounds.wideRange", { n: ports })}</Pill>
         </span>
       ) : null}

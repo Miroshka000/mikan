@@ -144,6 +144,9 @@ func buildConfigCerts(st nodeapi.DesiredState, cert proto.Cert, customCerts map[
 			inCert = c
 		}
 		l, err := listenerFor(in, slots, inCert, proto.Options{SelfStealPort: st.SelfStealPort})
+		if err == nil {
+			strictNames(l, in.ServerNames, inCert)
+		}
 		// Behind the SNI router an inbound takes connections from it alone, each with the
 		// client's address in a PROXY header.
 		if err == nil && st.Router.Routed(in.Name) {

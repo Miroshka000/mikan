@@ -3,7 +3,59 @@ package netaddr
 import (
 	"net/netip"
 	"testing"
+
+	"github.com/metacubex/mihomo/component/publicaddr"
 )
+
+// Global takes a literal for a host on the internet exactly when the Citrus core does: the
+// node marks a REALITY dest public-dest only where the core starts the listener with it.
+// The documentation ranges stay Public to Classify, which the panel's tests lean on.
+func TestGlobalAsTheCore(t *testing.T) {
+	for _, s := range []string{
+		"8.8.8.8", "93.184.216.34", "2606:4700::1111", "64:ff9b::808:808", "2002:808:808::1", "::ffff:8.8.8.8",
+		"2001:4860:4860::8888%eth0",
+		"0.0.0.0", "0.1.2.3", "127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.0.1", "100.64.0.1", "100.100.100.200",
+		"169.254.169.254", "192.0.0.9", "192.0.2.10", "198.18.0.1", "198.19.255.254", "198.51.100.7", "203.0.113.20",
+		"224.0.0.1", "240.0.0.1", "255.255.255.255",
+		"::", "::1", "::7f00:1", "::ffff:127.0.0.1", "64:ff9b::7f00:1", "64:ff9b::c000:20a", "64:ff9b:1::1",
+		"100::1", "2001:db8::1", "2002:7f00:1::1", "2002:c000:20a::1", "2002:a00:1::1", "fc00::1", "fd00:ec2::254",
+		"fe80::1", "fe80::1%eth0", "fec0::1", "ff02::1", "2001:db8::1%eth0",
+	} {
+		a := netip.MustParseAddr(s)
+		if got, want := Global(a), publicaddr.IsPublicIP(a); got != want {
+			t.Errorf("Global(%s) = %v, the core says %v", s, got, want)
+		}
+	}
+	if Classify(netip.MustParseAddr("203.0.113.20")) != Public || Global(netip.MustParseAddr("203.0.113.20")) {
+		t.Error("TEST-NET-3 is Public to Classify and not Global")
+	}
+}
+
+func TestGlobalHost(t *testing.T) {
+	for host, want := range map[string]bool{
+		"www.example.org":   true,
+		"Example.COM.":      true,
+		"8.8.8.8":           true,
+		"[2606:4700::1111]": true,
+		"localhost":         false,
+		"app.localhost.":    false,
+		"intranet":          false,
+		"127.0.0.1":         false,
+		"[::1]":             false,
+		"10.1.2.3":          false,
+		"203.0.113.20":      false,
+		"198.18.0.1":        false,
+		"240.0.0.1":         false,
+		"[2001:db8::1]":     false,
+		"[2002:7f00:1::1]":  false,
+		"[64:ff9b:1::1]":    false,
+		"":                  false,
+	} {
+		if got := GlobalHost(host); got != want {
+			t.Errorf("GlobalHost(%q) = %v, want %v", host, got, want)
+		}
+	}
+}
 
 func TestClassify(t *testing.T) {
 	for s, want := range map[string]Kind{

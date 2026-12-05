@@ -354,7 +354,8 @@ func (h *handlers) updateGroup(ctx context.Context, in *patchGroupInput) (*group
 		h.d.Changes.PoliciesChanged() // the group's clients see other servers
 	}
 	if in.Body.Appearance != nil {
-		settings.Touch() // the subscriptions' config holds every group's appearance
+		settings.Touch()           // the subscriptions' config holds every group's appearance
+		h.d.Changes.SlotsChanged() // and the nodes the TLS names of the group's addresses (nodesync.serverNames)
 	}
 	h.audit(ctx, sessionOf(ctx).AdminID, "group.update", "group", strconv.FormatInt(in.ID, 10), map[string]any{"servers": in.Body.Servers != nil, "appearance": in.Body.Appearance != nil})
 	return h.groupOut(ctx, in.ID)
