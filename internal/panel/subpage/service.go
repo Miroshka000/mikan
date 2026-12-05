@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"slices"
 
+	"mikan/internal/panel/domain"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store/db"
 )
@@ -131,6 +132,46 @@ func (s *Service) pageOf(ctx context.Context, group int64) (Page, bool, error) {
 	}
 	_ = Normalize(&c)
 	return c, true, nil
+}
+
+// ShowsBlock says whether a subscriber of users sees the page's block of type typ: on the page
+// of one of them (PageOf: their group's own or the panel's), or on the panel's page when users
+// is empty, as an account without a subscription sees it. Each page is read once. A page that
+// does not read is the default one, as the subscriber is shown it: err tells of the first such
+// page, and shown still answers by the pages as shown. A subscription whose group cannot be
+// told is an error, with shown false.
+func (s *Service) ShowsBlock(ctx context.Context, users []db.User, typ string) (shown bool, err error) {
+	groups := []int64{0}
+	if len(users) > 0 {
+		groups = make([]int64, 0, len(users))
+		for _, u := range users {
+			g, err := domain.UserGroup(ctx, s.q, u)
+			if err != nil {
+				return false, fmt.Errorf("the group of subscription %d: %w", u.ID, err)
+			}
+			if !slices.Contains(groups, g) {
+				groups = append(groups, g)
+			}
+		}
+	}
+	var unread error
+	panelRead := false
+	for _, g := range groups {
+		p, own, err := s.pageOf(ctx, g)
+		if err != nil && unread == nil {
+			unread = fmt.Errorf("the page of group %d: %w", g, err)
+		}
+		if !own {
+			if panelRead {
+				continue
+			}
+			panelRead = true
+		}
+		if slices.ContainsFunc(p.Blocks, func(b PageBlock) bool { return b.Type == typ && b.On }) {
+			return true, unread
+		}
+	}
+	return false, unread
 }
 
 // Apps is what the admin changed of the page's apps, cleaned (NormalizeApps): what does not

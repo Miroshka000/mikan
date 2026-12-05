@@ -552,59 +552,36 @@ func (h *Handler) miniAppPromoHistory(w http.ResponseWriter, r *http.Request) {
 }
 
 // promoBlockOn says whether the Mini App takes promo codes in a request of the account that owns
-// users: the page its subscriber sees shows the promo block (pageBlockOn). A request for the
-// subscription userID (ownerOf) follows that subscription's page. One for none (0) follows the
-// panel's page while the account has no subscription, as it sees that page; otherwise the
-// page of one of its subscriptions has to show the block, or leaving the token out would get
-// past every page the account sees.
-func (h *Handler) promoBlockOn(ctx context.Context, users []db.User, userID int64) (bool, error) {
+// users: the page its subscriber sees shows the promo block (subpage.ShowsBlock, which the bot's
+// "Promo codes" button follows too). A request for the subscription userID (ownerOf) follows
+// that subscription's page. One for none (0) takes codes while the page of one of the account's
+// subscriptions shows the block, or the panel's page while it has none: leaving the token out
+// must not get past every page the account sees. A page that does not read counts as shown,
+// the default one; a subscription whose group cannot be told counts as showing none. Either is
+// logged.
+func (h *Handler) promoBlockOn(ctx context.Context, users []db.User, userID int64) bool {
 	if h.pages == nil {
-		return true, nil // the page as built shows it
+		return true // the page as built shows it
 	}
 	if userID != 0 {
 		users = slices.DeleteFunc(slices.Clone(users), func(u db.User) bool { return u.ID != userID })
 	}
-	if len(users) == 0 {
-		return h.pageBlockOn(ctx, 0, "promo"), nil
-	}
-	cfg, err := h.cfg(ctx)
+	on, err := h.pages.ShowsBlock(ctx, users, "promo")
 	if err != nil {
-		return false, err
+		h.warn("page-blocks", "subscription pages: the promo block was not told by every page", "err", err)
 	}
-	// An account holds a few subscriptions (model.MaxLinks), and they share pages: each page is
-	// read once.
-	read := make(map[int64]bool, len(users))
-	for _, u := range users {
-		sub, err := h.subscriptionOf(ctx, u, cfg)
-		if err != nil {
-			return false, err
-		}
-		page := sub.cfg.Page
-		if read[page] {
-			continue
-		}
-		read[page] = true
-		if h.pageBlockOn(ctx, page, "promo") {
-			return true, nil
-		}
-	}
-	return false, nil
+	return on
 }
 
-// promoClosed answers a request that takes a promo code when the Mini App takes none in it
-// (promoBlockOn): 409 promo_unavailable, as for a code that cannot be used, or the panel's 500
-// when the pages could not be told. It says whether it answered.
+// promoClosed answers a request that takes a promo code with 409 promo_unavailable, as for a
+// code that cannot be used, when the Mini App takes none in it (promoBlockOn). It says whether
+// it answered.
 func (h *Handler) promoClosed(ctx context.Context, users []db.User, userID int64, fail func(int, string)) bool {
-	on, err := h.promoBlockOn(ctx, users, userID)
-	if err != nil {
-		h.log.Warn("mini app: the subscribers' pages were not read for a promo code", "err", err)
-		fail(http.StatusInternalServerError, "internal")
-		return true
+	if h.promoBlockOn(ctx, users, userID) {
+		return false
 	}
-	if !on {
-		fail(http.StatusConflict, "promo_unavailable")
-	}
-	return !on
+	fail(http.StatusConflict, "promo_unavailable")
+	return true
 }
 
 // promoAttempt is the answer to a code that could not be used. Why a code does not apply is

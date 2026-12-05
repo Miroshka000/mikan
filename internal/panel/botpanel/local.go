@@ -19,6 +19,7 @@ import (
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
+	"mikan/internal/panel/subpage"
 	"mikan/internal/panel/tgate"
 	"mikan/internal/panel/tgbot"
 )
@@ -115,6 +116,16 @@ func (l *Local) MiniAppURL(ctx context.Context) string {
 		return ""
 	}
 	return base + "/tg"
+}
+
+// PromoCodes follows the rule of the Mini App's own promo requests (subsrc): the subscriptions
+// of the account as the Mini App gets them, and the pages they see.
+func (l *Local) PromoCodes(ctx context.Context, tgID int64) (bool, error) {
+	users, err := l.Store.Q.ListTgLinksOf(ctx, tgID)
+	if err != nil {
+		return false, err
+	}
+	return subpage.NewService(l.Store.Q).ShowsBlock(ctx, users, "promo")
 }
 
 func (l *Local) Context(ctx context.Context, tgID int64) (tgbot.Account, error) {

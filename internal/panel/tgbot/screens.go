@@ -244,10 +244,9 @@ func (b *Bot) menu(ctx context.Context, cfg Config, w *words, chat int64, subs i
 	if btn, ok := b.freeButton(ctx, cfg, w, chat); ok {
 		rows = append(rows, []tgapi.Button{btn})
 	}
-	// The promo codes entry is the admin's to hide. It opens the Mini App page's promo block,
-	// which shows (and takes codes) only while the page has it on: the admin panel tells the
-	// admin on both sides.
-	if url := b.miniAppURL(ctx, cfg); url != "" && cfg.PromoButton {
+	// The promo codes entry is the admin's to hide, and it opens the Mini App page's promo
+	// block: it is there only while the Mini App takes the account's codes (promoCodes).
+	if url := b.miniAppURL(ctx, cfg); url != "" && cfg.PromoButton && b.promoCodes(ctx, chat) {
 		rows = append(rows, []tgapi.Button{{Text: w.promo, WebApp: &tgapi.WebApp{URL: url + "#promocodes"}}})
 	}
 	if btn, ok := b.balanceButton(ctx, w, chat); ok {
@@ -526,6 +525,18 @@ func varsOf(ctx context.Context, be Backend, log *slog.Logger, w *words, u model
 }
 
 func (b *Bot) brand(ctx context.Context) string { return BrandOf(ctx, b.d.Backend) }
+
+// promoCodes: the Mini App takes the account's promo codes (Backend.PromoCodes). A panel that
+// cannot tell (an older one, an error) leaves the button where it was: the Mini App refuses a
+// code by itself where it takes none.
+func (b *Bot) promoCodes(ctx context.Context, chat int64) bool {
+	on, err := b.d.Backend.PromoCodes(ctx, chat)
+	if err != nil {
+		b.d.Log.Warn("telegram: whether the Mini App takes promo codes", "err", err)
+		return true
+	}
+	return on
+}
 
 // BrandOf is the panel's name for the service as the bot says it.
 func BrandOf(ctx context.Context, be Backend) string {
