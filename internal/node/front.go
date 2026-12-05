@@ -3,6 +3,7 @@ package node
 import (
 	"bytes"
 	"crypto/tls"
+	"errors"
 	"io"
 	"log"
 	"net"
@@ -41,11 +42,9 @@ func newFrontPage() *frontPage {
 		ErrorLog:          log.New(io.Discard, "", 0), // strangers' broken handshakes are no news
 	}
 	cfg := &tls.Config{
-		MinVersion: tls.VersionTLS12,
-		NextProtos: []string{"h2", "http/1.1"},
-		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
-			return f.cert.Load(), nil
-		},
+		MinVersion:     tls.VersionTLS12,
+		NextProtos:     []string{"h2", "http/1.1"},
+		GetCertificate: f.certFor,
 	}
 	go func() { _ = f.srv.Serve(tls.NewListener(f.ln, cfg)) }()
 	return f
@@ -68,20 +67,35 @@ func (f *frontPage) serve(w http.ResponseWriter, r *http.Request) {
 
 // set makes kind the page (frontpage.Templates) over tlsState, the node's certificate;
 // either missing, or a certificate that does not load, turns the page off (on says which).
+// The certificate is kept whether there is a page or not: the node's own site on loopback
+// (the REALITY self-steal target) answers with it even when strangers get no page.
 func (f *frontPage) set(kind string, tlsState *nodeapi.TLSFiles) {
-	page := frontpage.Page(kind)
 	f.site.Store(kind == frontpage.Custom)
-	if page == nil || tlsState == nil || tlsState.CertPEM == "" {
+	var cert *tls.Certificate
+	if tlsState != nil && tlsState.CertPEM != "" {
+		if c, err := tls.X509KeyPair([]byte(tlsState.CertPEM), []byte(tlsState.KeyPEM)); err == nil {
+			cert = &c
+		}
+	}
+	f.cert.Store(cert)
+	page := frontpage.Page(kind)
+	if page == nil || cert == nil {
 		f.page.Store(nil)
 		return
 	}
-	cert, err := tls.X509KeyPair([]byte(tlsState.CertPEM), []byte(tlsState.KeyPEM))
-	if err != nil {
-		f.page.Store(nil)
-		return
-	}
-	f.cert.Store(&cert)
 	f.page.Store(&page)
+}
+
+// errNoFrontCert fails the handshake of a client the node has no certificate for.
+var errNoFrontCert = errors.New("front page: no certificate")
+
+// certFor is the certificate a TLS client of the node's own site gets: every listener of it
+// asks here, the SNI router's hand-over and the self-steal one on loopback.
+func (f *frontPage) certFor(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+	if c := f.cert.Load(); c != nil {
+		return c, nil
+	}
+	return nil, errNoFrontCert
 }
 
 // on says whether the page is on.
