@@ -60,7 +60,7 @@ func BuildGroups(ps []model.Proxy, nodes []model.Node, g model.GroupNames, s Ser
 		taken[strings.ToLower(c.Name)] = true
 	}
 	gs.routeGroups(ps, routes, taken, lang)
-	gs.pinGroups(ps, nodes, own, taken)
+	gs.pinGroups(ps, nodes, own, taken, lang)
 	if g.Main != model.AliasGroup {
 		gs.List = append(gs.List, model.Group{Name: model.AliasGroup, Type: model.Select, Members: []string{g.Main}, Hidden: true})
 	}

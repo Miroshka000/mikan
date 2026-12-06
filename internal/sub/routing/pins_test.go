@@ -63,6 +63,28 @@ func TestPinGroups(t *testing.T) {
 	}
 }
 
+// The panel's own node has no name until the admin gives it one: its group is named as the
+// routing page names that node, in the profile's language. A node without a name that is not
+// the panel's (it has hosts of its own) keeps the target's ref.
+func TestPinNameOfANodeWithoutName(t *testing.T) {
+	ps := []model.Proxy{{Name: "VLESS", Node: 1, Inbound: 10, Type: "vless"}, {Name: "Hysteria2", Node: 2, Inbound: 20, Type: "hysteria2"}}
+	nodes := []model.Node{{ID: 1}, {ID: 2, Hosts: []string{"203.0.113.2", ""}}}
+	g := model.GroupNames{Main: "VPN", Auto: "Авто"}
+	own, err := ParseRules("PROCESS-NAME,Telegram.exe,node:1\nDOMAIN,a.com,node:2", g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for lang, want := range map[string]string{"": "📌 Сервер панели", "ru": "📌 Сервер панели", "en": "📌 Panel server"} {
+		gs := BuildGroups(ps, nodes, g, Servers{}, Balance{Type: model.URLTest}, nil, own, lang)
+		if got := gs.Of(own[0].To, -1); got != want {
+			t.Errorf("lang %q: the panel's own node: %q, want %q", lang, got, want)
+		}
+		if got := gs.Of(own[1].To, -1); got != "📌 node:2" {
+			t.Errorf("lang %q: a node of its own hosts: %q", lang, got)
+		}
+	}
+}
+
 // A routes' target of servers is a node's, an inbound's or a protocol's alike; a name a
 // group or a proxy has takes a number.
 func TestPinNames(t *testing.T) {
