@@ -24,8 +24,12 @@ const (
 	warnGeoPending   = "geo_pending"
 )
 
-// noSuchOutbound is a node's answer to a check of an outbound its applied config has not.
-const noSuchOutbound = "no_such_outbound"
+// A node's refusals of a check: an outbound its applied config has not, an external proxy it
+// would not build.
+const (
+	noSuchOutbound = "no_such_outbound"
+	extRefused     = "invalid_ext"
+)
 
 // The domain answers a node that is not there with ErrNotFound (404) on its own, and refuses
 // a list that names a profile twice or one that is not there, in the transaction that saves it.
@@ -173,8 +177,9 @@ func (h *handlers) probeExt(ctx context.Context, node, id int64, target string) 
 }
 
 // probeError is the API's answer to a check the node did not run: the way out is not in the
-// config it runs, the node is older than the check, or it did not answer. A node's refusal is
-// logged by its code alone: its words may carry the proxy's settings.
+// config it runs, the node would not build the external proxy, the node is older than the
+// check, or it did not answer. A node's refusal is logged by its code alone: its words may
+// carry the proxy's settings.
 func (h *handlers) probeError(err error, node int64, target string) error {
 	var ne *nodeapi.Error
 	switch {
@@ -182,6 +187,10 @@ func (h *handlers) probeError(err error, node int64, target string) error {
 		return fieldErrValue("body.target", "routing_probe_target", target)
 	case nodePredates(err):
 		return huma.Error409Conflict("node_too_old")
+	case errors.As(err, &ne) && ne.Code == extRefused:
+		// The node checks a proxy as the panel did when it saved it (nodeapi.CheckExt): they
+		// differ only between versions, and the proxy is to be saved anew.
+		return fieldErrValue("body.target", "routing_ext_invalid", target)
 	case errors.As(err, &ne):
 		h.d.Log.Warn("routing probe", "node", node, "target", target, "code", ne.Code)
 	default:
