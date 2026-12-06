@@ -40,7 +40,7 @@ function ModeCard({ mode, setMode }: { mode: Mode; setMode: (m: Mode) => void })
 function ServicesCard({ routes, setRoutes }: { routes: Routes; setRoutes: SetRoutes }) {
   const catalog = useCatalog();
   const locale = useLocale();
-  const { targets, loading } = useTargets();
+  const { targets, servers, loading } = useTargets();
   const [q, setQ] = useState("");
   const services = (catalog.data?.services ?? []).map((svc) => ({ id: svc.id, icon: svc.icon, name: locale === "en" ? svc.name_en : svc.name }));
   const shown = matching(services, q, (s) => s.name);
@@ -63,7 +63,7 @@ function ServicesCard({ routes, setRoutes }: { routes: Routes; setRoutes: SetRou
       ) : null}
       {catalog.data && !loading && !shown.length ? <EmptyState icon={Search} search title={t("settings.routesSearchEmpty")} text={t("settings.routesSearchEmptyText")} /> : null}
       {catalog.data && !loading && shown.length ? (
-        <ServiceBoard services={shown} sent={routes.services} targets={targets} onMove={(id, to) => setRoutes((r) => ({ ...r, services: moveService(r.services, id, to) }))} />
+        <ServiceBoard services={shown} sent={routes.services} targets={targets} servers={servers} onMove={(id, to) => setRoutes((r) => ({ ...r, services: moveService(r.services, id, to) }))} />
       ) : null}
     </Card>
   );

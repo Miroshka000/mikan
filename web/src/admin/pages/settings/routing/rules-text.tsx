@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import { t } from "../../../../i18n";
+import { useServerTargets } from "./targets";
 
 // Ready-made rules the admin adds with one click; PROXY is the main group's alias that
 // survives renaming it.
@@ -8,6 +9,7 @@ const RULE_EXAMPLES = [
   { key: "siteVpn", rule: "DOMAIN-SUFFIX,example.com,PROXY" },
   { key: "ads", rule: "GEOSITE,category-ads-all,REJECT" },
   { key: "app", rule: "PROCESS-NAME,Telegram.exe,PROXY" },
+  { key: "anyOf", rule: "OR,((PROCESS-NAME,Discord.exe),(GEOSITE,discord)),PROXY" },
   { key: "lan", rule: "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve" },
 ] as const;
 
@@ -69,13 +71,22 @@ export function RuleError({ error }: { error?: string }) {
   ) : null;
 }
 
-/** The ready-made rules, a chip each: onAdd gets the rule's line. */
+/**
+ * The ready-made rules, a chip each: onAdd gets the rule's line. One sends an app to servers of
+ * the panel's own: its first protocol, else its first node; Hysteria2 on a panel of neither.
+ */
 export function RuleExamples({ onAdd }: { onAdd: (rule: string) => void }) {
+  const servers = useServerTargets();
+  const pick = servers.protos[0] ?? servers.nodes[0] ?? { id: "proto:hysteria2", label: "Hysteria2" };
+  const examples = [
+    ...RULE_EXAMPLES.map((x) => ({ ...x, label: t(`settings.rulesEx.${x.key}`) })),
+    { key: "appServer", rule: `PROCESS-NAME,Telegram.exe,${pick.id}`, label: t("settings.rulesEx.appServer", { name: pick.label }) },
+  ];
   return (
     <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label={t("settings.rulesExamples")}>
-      {RULE_EXAMPLES.map((x) => (
+      {examples.map((x) => (
         <button key={x.key} type="button" className="chip-btn" onClick={() => onAdd(x.rule)} title={x.rule}>
-          + {t(`settings.rulesEx.${x.key}`)}
+          + {x.label}
         </button>
       ))}
     </div>
@@ -87,6 +98,7 @@ export function RulesHint({ targets }: { targets: string[] }) {
   return (
     <div id="s-rules-hint" className="mt-3 text-xs text-[var(--ink-500)]">
       <p>{t("settings.rulesHint")}</p>
+      <p className="mt-1">{t("settings.rulesLogicHint")}</p>
       <p className="mt-1">
         {t("settings.rulesTargets")}{" "}
         {targets.map((x, i) => (

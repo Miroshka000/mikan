@@ -4,17 +4,33 @@ import { motion, useDragControls, useReducedMotion, type PanInfo } from "motion/
 import { useId, useRef, useState, type ReactNode } from "react";
 import { t } from "../../../../i18n";
 import { boardColumns, boxAt, type BoardColumn, type BoardService, type Box } from "./board-model";
-import type { Target } from "./targets";
+import type { ServerTargets } from "./rule-model";
+import { serverLabel, type Target } from "./targets";
 
 /**
  * The services as a board, a column per place they go: as the mode sends them, through the
- * VPN, direct, blocked, through one server. A tile is dragged by its handle into another
- * column with the mouse or a finger (the column under the pointer takes it); from the keyboard
- * and with a tap its menu moves it. A move is read out. sent is the draft's services (a
+ * VPN, direct, blocked, through one server, and a connection or a protocol a service is sent
+ * to. A tile is dragged by its handle into another column with the mouse or a finger (the
+ * column under the pointer takes it); from the keyboard and with a tap its menu moves it, to a
+ * connection or a protocol of servers too. A move is read out. sent is the draft's services (a
  * service left out follows the mode), onMove sends one service to a target.
  */
-export function ServiceBoard({ services, sent, targets, onMove }: { services: BoardService[]; sent: Record<string, string> | undefined; targets: Target[]; onMove: (id: string, target: string) => void }) {
-  const columns = boardColumns(services, sent, targets, (id) => t("settings.routesOnServer", { name: id.replace("node:", "#") }));
+export function ServiceBoard({
+  services,
+  sent,
+  targets,
+  servers,
+  onMove,
+}: {
+  services: BoardService[];
+  sent: Record<string, string> | undefined;
+  targets: Target[];
+  servers: ServerTargets;
+  onMove: (id: string, target: string) => void;
+}) {
+  const columns = boardColumns(services, sent, targets, (id) => serverLabel(servers, id));
+  // The connections and the protocols no column has: a tile's menu sends a service to them.
+  const more = [...servers.inbounds, ...servers.protos].filter((x) => !columns.some((c) => c.target === x.id)).map((x) => ({ target: x.id, label: serverLabel(servers, x.id), items: [] }));
   const columnsEl = useRef<(HTMLElement | null)[]>([]);
   // The columns' boxes in the page's coordinates, as the pointer is told, measured when a drag
   // starts: they stand still while it lasts, and a scroll of the page does not move them there.
@@ -51,6 +67,7 @@ export function ServiceBoard({ services, sent, targets, onMove }: { services: Bo
                 key={svc.id}
                 svc={svc}
                 columns={columns}
+                more={more}
                 current={col.target}
                 onLift={measure}
                 onDrag={(info) => setOver(columnAt(info))}
@@ -92,6 +109,7 @@ function Column({ col, pool, over, ref, children }: { col: BoardColumn; pool: bo
 function Tile({
   svc,
   columns,
+  more,
   current,
   onLift,
   onDrag,
@@ -100,6 +118,7 @@ function Tile({
 }: {
   svc: BoardService;
   columns: BoardColumn[];
+  more: BoardColumn[];
   current: string;
   onLift: () => void;
   onDrag: (info: PanInfo) => void;
@@ -161,6 +180,17 @@ function Tile({
                 {col.target === current ? <Check size={16} aria-hidden /> : null}
               </Menu.Item>
             ))}
+            {more.length ? (
+              <>
+                <Menu.Separator className="menu-sep" />
+                <Menu.Label className="menu-label">{t("settings.routesBoard.moreTargets")}</Menu.Label>
+                {more.map((col) => (
+                  <Menu.Item key={col.target} className="menu-item" onSelect={() => onMove(col)}>
+                    <span className="min-w-0 flex-1 truncate">{col.label}</span>
+                  </Menu.Item>
+                ))}
+              </>
+            ) : null}
           </Menu.Content>
         </Menu.Portal>
       </Menu.Root>

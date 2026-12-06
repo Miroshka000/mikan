@@ -2749,14 +2749,29 @@
     "routesVpn": "Through the VPN",
     "routesDirect": "Direct",
     "routesBlock": "Block",
-    "routesServer": "Through a server",
     "routesThisServer": "the panel's server",
-    "routesOnServer": "Server: {name}",
+    "routesTargetGroups": {
+      "policies": "Policies and groups",
+      "nodes": "Nodes",
+      "inbounds": "Connections",
+      "protos": "Protocol"
+    },
+    "routesTargetOf": {
+      "nodes": "Server: {name}",
+      "inbounds": "Connection: {name}",
+      "protos": "Protocol: {name}"
+    },
+    "routesGone": {
+      "nodes": "deleted node #{id}",
+      "inbounds": "deleted connection #{id}",
+      "protos": "{id}: no connections"
+    },
     "routesBoard": {
       "moved": "{name}: {to}",
       "empty": "Drag a service here",
       "move": "Move to…",
-      "moveNamed": "Move {name} to…"
+      "moveNamed": "Move {name} to…",
+      "moreTargets": "Connections and protocols"
     },
     "routesApps": "Past the VPN",
     "routesAppsHint": "Apps and sites that need a local address. On Android and computers the rules go by the app's name, on iPhones by the sites.",
@@ -3108,9 +3123,12 @@
       "siteVpn": "A site through VPN",
       "ads": "Block ads",
       "app": "An app through VPN",
+      "anyOf": "Discord: the app or its sites",
+      "appServer": "Telegram through {name}",
       "lan": "Local network direct"
     },
     "rulesHint": "One rule per line; lines starting with # are comments. A rule with a mistake is not saved. The rules reach Clash apps and sing-box, Happ and INCY their sites and IPs. v2RayTun and Hiddify get none: they route by their own settings.",
+    "rulesLogicHint": "A rule can send to a node, a connection or a protocol: node:<id>, inbound:<id>, proto:<type>, by name in the Target list. When the client has no such servers, the rule goes to the main group. A compound rule: AND,((TYPE,VALUE),(TYPE,VALUE)),TARGET matches when all the conditions do, OR when any of them does, NOT,((TYPE,VALUE)),TARGET everything but the condition. Up to 4 levels deep and 16 conditions. Xray has no OR and NOT: it leaves such rules out.",
     "rulesTargets": "Targets:",
     "rulesTypes": "Rule types",
     "rulesTypesText": "DOMAIN, DOMAIN-SUFFIX, DOMAIN-KEYWORD, GEOSITE, GEOIP, IP-CIDR, IP-CIDR6, IP-SUFFIX, SRC-IP-CIDR, DST-PORT, SRC-PORT, NETWORK, PROCESS-NAME, PROCESS-PATH work in every mihomo app. DOMAIN-REGEX, IP-ASN, SRC-GEOIP (core 1.18+) and DOMAIN-WILDCARD (1.19.12+) reach only apps that name their core, or an older core would fail the whole profile. no-resolve is for GEOIP, IP-CIDR, IP-CIDR6, IP-SUFFIX and IP-ASN.",
@@ -3125,7 +3143,23 @@
       "type": "Rule type",
       "value": "Value",
       "target": "Target",
-      "noResolveHint": "Do not resolve the site's name to its IP for this rule"
+      "noResolveHint": "Do not resolve the site's name to its IP for this rule",
+      "addCond": "Condition",
+      "addCondHint": "Add a condition: the rule becomes a compound one",
+      "addCondNamed": "Add a condition to {name}",
+      "removeCond": "Remove condition {n}",
+      "op": "How the conditions combine",
+      "ops": {
+        "AND": "AND",
+        "OR": "OR",
+        "NOT": "NOT"
+      },
+      "opHint": {
+        "AND": "all the conditions at once",
+        "OR": "any of the conditions",
+        "NOT": "everything but the condition"
+      },
+      "notOne": "NOT takes one condition: remove the others first"
     },
     "certCustom": "Own certificate: {names} · until {until}",
     "certOwn": "Own",

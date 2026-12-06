@@ -2749,14 +2749,29 @@
     "routesVpn": "Через VPN",
     "routesDirect": "Напрямую",
     "routesBlock": "Блокировать",
-    "routesServer": "Через сервер",
     "routesThisServer": "сервер панели",
-    "routesOnServer": "Сервер: {name}",
+    "routesTargetGroups": {
+      "policies": "Политики и группы",
+      "nodes": "Ноды",
+      "inbounds": "Подключения",
+      "protos": "Тип протокола"
+    },
+    "routesTargetOf": {
+      "nodes": "Сервер: {name}",
+      "inbounds": "Подключение: {name}",
+      "protos": "Протокол: {name}"
+    },
+    "routesGone": {
+      "nodes": "удалённая нода #{id}",
+      "inbounds": "удалённое подключение #{id}",
+      "protos": "{id}: подключений нет"
+    },
     "routesBoard": {
       "moved": "«{name}»: {to}",
       "empty": "Перетащите сервис сюда",
       "move": "Переместить в…",
-      "moveNamed": "Переместить «{name}» в…"
+      "moveNamed": "Переместить «{name}» в…",
+      "moreTargets": "Подключения и протоколы"
     },
     "routesApps": "Без VPN",
     "routesAppsHint": "Приложения и сайты, которым нужен российский адрес. На Android и компьютере правила работают по названию приложения, на iPhone по сайтам.",
@@ -3108,9 +3123,12 @@
       "siteVpn": "Сайт через VPN",
       "ads": "Блокировать рекламу",
       "app": "Приложение через VPN",
+      "anyOf": "Discord: приложение или сайты",
+      "appServer": "Telegram через {name}",
       "lan": "Локальная сеть напрямую"
     },
     "rulesHint": "По правилу в строке, строки с # это комментарии. Правило с ошибкой не сохранится. Правила доходят до Clash-приложений и sing-box, до Happ и INCY только сайты и IP из них. v2RayTun и Hiddify их не получают: маршрутизация у них своя.",
+    "rulesLogicHint": "Правило можно отправить на ноду, подключение или протокол: node:<id>, inbound:<id>, proto:<тип>, в списке «Куда» они по именам. Если у клиента нет таких серверов, правило идёт в главную группу. Составное правило: AND,((ТИП,ЗНАЧЕНИЕ),(ТИП,ЗНАЧЕНИЕ)),КУДА срабатывает при всех условиях сразу, OR при любом из них, NOT,((ТИП,ЗНАЧЕНИЕ)),КУДА на всё, кроме условия. До 4 уровней вложенности и 16 условий. В Xray нет OR и NOT: такие правила он пропускает.",
     "rulesTargets": "Куда:",
     "rulesTypes": "Типы правил",
     "rulesTypesText": "Все приложения на mihomo понимают: DOMAIN, DOMAIN-SUFFIX, DOMAIN-KEYWORD, GEOSITE, GEOIP, IP-CIDR, IP-CIDR6, IP-SUFFIX, SRC-IP-CIDR, DST-PORT, SRC-PORT, NETWORK, PROCESS-NAME, PROCESS-PATH. DOMAIN-REGEX, IP-ASN, SRC-GEOIP (ядро 1.18+) и DOMAIN-WILDCARD (1.19.12+) получат только приложения, которые сообщают версию ядра: старое ядро не загрузило бы профиль целиком. no-resolve подходит для GEOIP, IP-CIDR, IP-CIDR6, IP-SUFFIX и IP-ASN.",
@@ -3125,7 +3143,23 @@
       "type": "Тип правила",
       "value": "Значение",
       "target": "Куда",
-      "noResolveHint": "Не узнавать IP сайта по имени ради этого правила"
+      "noResolveHint": "Не узнавать IP сайта по имени ради этого правила",
+      "addCond": "Условие",
+      "addCondHint": "Добавить условие: правило станет составным",
+      "addCondNamed": "Добавить условие к «{name}»",
+      "removeCond": "Убрать условие {n}",
+      "op": "Как сочетать условия",
+      "ops": {
+        "AND": "И",
+        "OR": "ИЛИ",
+        "NOT": "НЕ"
+      },
+      "opHint": {
+        "AND": "все условия сразу",
+        "OR": "любое из условий",
+        "NOT": "всё, кроме условия"
+      },
+      "notOne": "НЕ работает с одним условием: сначала уберите лишние"
     },
     "certCustom": "Свой сертификат: {names} · до {until}",
     "certOwn": "Свой",
