@@ -320,7 +320,12 @@ pub fn stream_with(mut cmd: Command, stdin: Option<Vec<u8>>, idle: Option<Durati
         bail!("{name} printed nothing for {} minutes and was stopped", idle.map_or(0, |d| d.as_secs() / 60));
     }
     if !status.success() {
-        bail!("{name} failed ({status}):\n{}", tail.join("\n"));
+        // The panel shows an update's error by its first line: the command's last word goes
+        // there ("Error response from daemon: ..."), the tail of its output after it.
+        match tail.iter().rev().map(|l| l.trim()).find(|l| !l.is_empty()) {
+            Some(why) => bail!("{name} failed ({status}): {why}\n{}", tail.join("\n")),
+            None => bail!("{name} failed ({status})"),
+        }
     }
     Ok(())
 }
@@ -802,6 +807,22 @@ services:
         let mut got = Vec::new();
         stream_with(cmd, Some(b"one\ntwo\n".to_vec()), Some(Duration::from_secs(10)), |l| got.push(l.to_owned())).unwrap();
         assert_eq!(got, ["one", "two"]);
+    }
+
+    #[test]
+    fn a_failed_command_says_why_on_its_first_line() {
+        // The panel shows an update's error by its first line alone: the command's last word
+        // goes there, its output's tail after it. One stream: two arrive in either order.
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "exec >&2; echo pulling; echo 'Error response from daemon: no space left on device'; echo; exit 1"]);
+        let err = format!("{}", stream(cmd, |_| {}).unwrap_err());
+        let first = err.lines().next().unwrap_or_default();
+        assert!(first.ends_with("failed (exit status: 1): Error response from daemon: no space left on device"), "{err}");
+        assert!(err.contains("\npulling\n"), "{err}");
+        let mut quiet = Command::new("sh");
+        quiet.args(["-c", "exit 3"]);
+        let err = format!("{}", stream(quiet, |_| {}).unwrap_err());
+        assert!(err.ends_with("failed (exit status: 3)"), "{err}");
     }
 
     #[test]
