@@ -22,9 +22,22 @@ type DesiredState struct {
 	Inbounds []Inbound `json:"inbounds"`
 	Slots    []Slot    `json:"slots"`
 	Policies []Policy  `json:"policies"`
-	TLS      *TLSFiles `json:"tls,omitempty"`
-	// SelfStealPort allows REALITY dest 127.0.0.1:<port> (the panel's own HTTPS).
+
+	PaymentAccess *PaymentAccess `json:"payment_access,omitempty"`
+
+	TLS *TLSFiles `json:"tls,omitempty"`
+	// SelfStealPort allows REALITY dest 127.0.0.1:<port>: the panel's own HTTPS on the
+	// panel's node, the node's own site (SelfStealServe) on another.
 	SelfStealPort int `json:"self_steal_port,omitempty"`
+	// SelfStealServe: the node serves its own site on 127.0.0.1:SelfStealPort, TLS on its
+	// certificate (TLS) with its front page or a plain 404: the REALITY target of the
+	// inbounds that show the node's own domain. Off on the panel's node, whose port is the
+	// panel's. Nodes older than it ignore it, and are sent no port of their own.
+	SelfStealServe bool `json:"self_steal_serve,omitempty"`
+	// EgressIPVersion is how the users' traffic that leaves the node straight for the
+	// internet goes (an IPVersion*): over IPv4 or IPv6 only, or either one first; "" as the
+	// system's routes and the sites' answers have it. Nodes older than it ignore it.
+	EgressIPVersion string `json:"egress_ip_version,omitempty"`
 	// Warp is Cloudflare WARP as an outbound; nil: everything leaves directly.
 	Warp *Warp `json:"warp,omitempty"`
 	// Relay is the hidden listener other nodes send their chosen traffic out through;
@@ -57,6 +70,17 @@ type DesiredState struct {
 	// on the names of Router.Stub over TLS with the node's certificate (TLS); "": none. Nodes
 	// older than it ignore it.
 	FrontPage string `json:"front_page,omitempty"`
+	// FrontSeed makes the page and the plain 404 the installation's own (frontpage.SetSeed):
+	// the panel's seed, so its nodes and the panel show one page and no other installation
+	// shows the same; "": the page as written. Nodes older than it ignore it.
+	FrontSeed string `json:"front_seed,omitempty"`
+	// FrontHTML is the page itself when FrontPage is frontpage.Custom, the one the admin made
+	// in the panel. Nodes older than it are sent a built-in page instead.
+	FrontHTML string `json:"front_html,omitempty"`
+	// FrontFiles are the files of the admin's own site, when it is one of several pages:
+	// the names of Router.Stub answer each address with its file, and FrontHTML (the first
+	// page alone) stays what the inbounds' fallback page shows. Nodes older than it ignore it.
+	FrontFiles []FrontFile `json:"front_files,omitempty"`
 	// APIAllow: the node's API answers only these networks ("203.0.113.5/32"), loopback and
 	// the addresses the panel has reached it from; nil: anyone (the panel's certificate
 	// still guards it). Empty but not nil is on too, with the panel's addresses alone. The
@@ -64,12 +88,38 @@ type DesiredState struct {
 	// same rule; both lift by themselves after APILockStale without the panel. Nodes older
 	// than it ignore it.
 	APIAllow []string `json:"api_allow,omitzero"`
+	// OwnPorts: of the node's own public addresses its users reach these ports alone, over TCP
+	// and UDP (the core's egress guard). nil: anything the rules leave them, as an older panel
+	// says nothing of what must stay open. Empty but not nil is on too, with nothing open.
+	// Nodes older than it ignore it.
+	OwnPorts []int `json:"own_ports,omitzero"`
+	// PanelURL is the panel's address as it is now (https://host:port): the node says its
+	// hellos there rather than at the address its join key was issued with, which a change
+	// of the panel's domain or address leaves behind, and with the API lock on it lets in
+	// the addresses the host leads to. "": the key's. Nodes older than it ignore it.
+	PanelURL string `json:"panel_url,omitempty"`
+
+	// The server's routing (routing.go): the external proxies (EXT-<id>) and groups (GRP-<id>)
+	// the node's rules reach, the rules of its profiles in order, and the geo bases the rules
+	// need. Exits also hold the nodes the rules and groups name, with no inbound of their own.
+	// All empty for a node without routing; nodes older than it ignore them.
+	ExtOutbounds []ExtOutbound `json:"ext_outbounds,omitempty"`
+	ProxyGroups  []ProxyGroup  `json:"proxy_groups,omitempty"`
+	RoutingRules []RoutingRule `json:"routing_rules,omitempty"`
+	Geo          *GeoAssets    `json:"geo,omitempty"`
 }
 
 // APILockStale is how long the panel may stay away before a node with APIAllow opens its
 // API to everyone again: a panel that moved to an address the rule does not know gets in
 // within this time, and the rule comes back with its new address.
 const APILockStale = 15 * time.Minute
+
+// FrontFile is a file of the admin's own site (frontpage.SiteFile).
+type FrontFile struct {
+	Path string `json:"path"`
+	Type string `json:"type"`
+	Data []byte `json:"data"`
+}
 
 // SNIRouter: the node listens on Listen (":443" when empty) and hands each connection to
 // the inbound whose Names hold the ClientHello's SNI, with a PROXY v2 header; any other
@@ -79,9 +129,16 @@ type SNIRouter struct {
 	Routes  []SNIRoute `json:"routes"`
 	Default string     `json:"default,omitempty"`
 	// Stub: the names that get the node's front page (DesiredState.FrontPage) instead, ""
-	// for a ClientHello with no name; with no Default it takes any other name too. Nodes
-	// older than it ignore it.
+	// for a ClientHello with no name, which a panel sends only for a node without a domain.
+	// A node gives the page those its certificate is for and, with no Default, closes any
+	// other name (nodes before 0.5.2.1-rc.16 gave the page any other name too). Nodes older
+	// than it ignore it.
 	Stub []string `json:"stub,omitempty"`
+	// ByKey: REALITY inbounds may share a name. The router hands a client to the one whose
+	// key made its ClientHello, as that inbound's REALITY checks it, and anyone else to the
+	// name's inbound that is no REALITY one, or to its first REALITY one. Without it a name
+	// goes to one inbound, the last that has it. Nodes older than it ignore it.
+	ByKey bool `json:"by_key,omitempty"`
 }
 
 type SNIRoute struct {
@@ -120,9 +177,19 @@ type Filters struct {
 // Egress: users' traffic to these ports ("465", "1000-2000"), networks ("203.0.113.0/24")
 // and domains (with their subdomains) is refused.
 type Egress struct {
-	Ports    []string `json:"ports,omitempty"`
-	Networks []string `json:"networks,omitempty"`
-	Domains  []string `json:"domains,omitempty"`
+	Ports    []string       `json:"ports,omitempty"`
+	Networks []string       `json:"networks,omitempty"`
+	Domains  []string       `json:"domains,omitempty"`
+	Scoped   []ScopedEgress `json:"scoped,omitempty"`
+}
+
+// ScopedEgress is resolved by the panel to slot names. The node also matches the
+// UUID that TUIC reports. "allow" is a personal exception to the global domain list.
+type ScopedEgress struct {
+	Kind  string   `json:"kind"`
+	Value string   `json:"value"`
+	Scope string   `json:"scope"` // only, except, allow
+	Slots []string `json:"slots,omitempty"`
 }
 
 // Ingress: connections from Networks are refused; with Allow, connections from anywhere
@@ -140,6 +207,18 @@ type Inbound struct {
 	// Pool is the traffic pool the inbound counts to ("" = the main quota): its own
 	// limit per user, separate from the rest (GitHub issue #6).
 	Pool string `json:"pool,omitempty"`
+	// TLSCertPEM and TLSKeyPEM carry an inbound's own TLS certificate and key when it
+	// does not use the node's default certificate (expert mode).
+	TLSCertPEM string `json:"tls_cert_pem,omitempty"`
+	TLSKeyPEM  string `json:"tls_key_pem,omitempty"`
+	// ServerNames are the TLS names the panel gives the clients of a VLESS, Trojan or AnyTLS
+	// inbound on a certificate, sent only when it knows every one: no address of the inbound
+	// is behind a CDN or another server, and none goes without a name. The node then serves
+	// the certificate to these and the certificate's own names alone (the core's
+	// server-names) and ends any other ClientHello, one with no name included, with an
+	// alert, so a scan of the address learns nothing. Empty: any name, as before; nodes older
+	// than it ignore it.
+	ServerNames []string `json:"server_names,omitempty"`
 }
 
 type Slot = proto.Slot
@@ -151,6 +230,7 @@ type ValidateRequest struct {
 }
 
 type Policy struct {
+	ExpiresAt      int64    `json:"expires_at,omitempty"` // unix seconds; 0 has no deadline
 	Slot           string   `json:"slot"`
 	Allowed        bool     `json:"allowed"`
 	Inbounds       []string `json:"inbounds,omitempty"` // allowed inbound names; empty = all
@@ -178,6 +258,17 @@ type Policy struct {
 type PoliciesRequest struct {
 	Epoch    string   `json:"epoch"`
 	Policies []Policy `json:"policies"`
+}
+
+// ResetRequest names the slots whose open connections the node closes (POST
+// /v1/slots/reset); their access stays, so the clients connect again at once.
+type ResetRequest struct {
+	Slots []string `json:"slots"`
+}
+
+// ResetResult is how many connections the core closed.
+type ResetResult struct {
+	Closed int `json:"closed"`
 }
 
 type AckRequest struct {
@@ -240,6 +331,8 @@ type Online struct {
 }
 
 type Health struct {
+	PaymentAccess bool `json:"payment_access,omitempty"`
+
 	Version   string           `json:"version"`
 	Core      string           `json:"core"`
 	Revision  int64            `json:"revision"`
@@ -265,6 +358,45 @@ type Health struct {
 	// firewall has no rule (nft missing, an installer too old to know it); the node refuses
 	// strangers in its own listener either way. nil while it is off or the node is older.
 	APILock *PortStatus `json:"api_lock,omitempty"`
+	// SelfSteal is how DesiredState.SelfStealServe went: Error says why the node's own site
+	// does not listen on loopback (another program has the port). nil while it is off or the
+	// node is older.
+	SelfSteal *PortStatus `json:"self_steal,omitempty"`
+	// IPv6 is the node's own IPv6, as it last looked; nil from nodes older than it.
+	IPv6 *IPv6Status `json:"ipv6,omitempty"`
+	// Routing is how the server's routing went (DesiredState.RoutingRules and the rest) and the
+	// geo bases the node holds; nil from nodes older than it.
+	Routing *RoutingStatus `json:"routing,omitempty"`
+}
+
+// IPv6Status is a node's IPv6: Addr, the public IPv6 address on its interfaces ("" none:
+// no address, or only loopback, link-local and private ones), and OK, whether a connection
+// to the internet over IPv6 went through when it was last tried, at CheckedAt (never
+// without an address).
+type IPv6Status struct {
+	Addr      string    `json:"addr,omitempty"`
+	OK        bool      `json:"ok"`
+	CheckedAt time.Time `json:"checked_at,omitzero"`
+}
+
+// The ways a node's outbound may reach an address (mihomo's ip-version): over one family
+// alone, or over either with one of them tried first. IPVersionDual is both, as the system
+// has them.
+const (
+	IPVersionDual    = "dual"
+	IPVersion4       = "ipv4"
+	IPVersion6       = "ipv6"
+	IPVersion4Prefer = "ipv4-prefer"
+	IPVersion6Prefer = "ipv6-prefer"
+)
+
+// ValidIPVersion says whether v is one of the IPVersion* ways.
+func ValidIPVersion(v string) bool {
+	switch v {
+	case IPVersionDual, IPVersion4, IPVersion6, IPVersion4Prefer, IPVersion6Prefer:
+		return true
+	}
+	return false
 }
 
 // PortStatus is how a port the node holds for a feature of its own went (the 301 on port
@@ -470,6 +602,9 @@ type WarpStatus struct {
 	Error     string    `json:"error,omitempty"`
 	Detail    string    `json:"detail,omitempty"`
 	CheckedAt time.Time `json:"checked_at"`
+	// LatencyMs is how long the check's HTTPS request took through the outbound; 0 when it
+	// failed or the node is older than it.
+	LatencyMs int64 `json:"latency_ms,omitempty"`
 }
 
 // RelayListener names the relay's listener. It cannot clash with an inbound: their
@@ -500,6 +635,14 @@ func ExitName(id int64) string { return "NODE-" + strconv.FormatInt(id, 10) }
 
 // ProbeResult is the internet as seen through one outbound of the node.
 type ProbeResult = WarpStatus
+
+// The codes of a node's refusals of a probe: an outbound its applied config does not have
+// (Probe, 404), an external proxy it does not build (ProbeExt, 422, the field at fault in
+// Message).
+const (
+	CodeNoSuchOutbound = "no_such_outbound"
+	CodeInvalidExt     = "invalid_ext"
+)
 
 // PoolQuota is what is left of one traffic pool (a server group) for a slot, as of the
 // policy's BaseSeq. With Main the group counts to the slot's main quota instead: the
@@ -602,7 +745,7 @@ type Diagnosis struct {
 
 // DiagItem is one check of a Diagnosis.
 type DiagItem struct {
-	ID     string            `json:"id" enum:"dns,internet,github,ghcr,clock,disk,memory"`
+	ID     string            `json:"id" enum:"dns,internet,github,ghcr,clock,disk,memory,ipv6"`
 	Status string            `json:"status" enum:"ok,warn,fail,skip"`
 	Code   string            `json:"code,omitempty" doc:"Почему не ok: timeout, refused, dns, tls, skew, low и другие"`
 	Params map[string]string `json:"params,omitempty"`

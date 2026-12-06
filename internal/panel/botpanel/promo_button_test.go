@@ -8,6 +8,7 @@ import (
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store/db"
+	"mikan/internal/panel/subpage"
 	"mikan/internal/panel/tgate"
 	"mikan/internal/panel/tgbot"
 	"mikan/internal/tgapi"
@@ -131,6 +132,56 @@ func TestPromoButtonInMenu(t *testing.T) {
 	cfg.MiniApp = false
 	if rows = menuTexts(t, e.menuOf(cfg, 555)); hasPromo(rows) {
 		t.Fatalf("no Mini App, no promo button: %v", rows)
+	}
+}
+
+// promoPage is the default subscription page with its promo block shown or hidden.
+func promoPage(on bool) subpage.Page {
+	p := subpage.Default()
+	for i := range p.Blocks {
+		if p.Blocks[i].Type == "promo" {
+			p.Blocks[i].On = on
+		}
+	}
+	return p
+}
+
+// The button opens the Mini App's promo block, so it is there only where the Mini App takes
+// codes from the account (#358): while the page of one of its subscriptions shows the block,
+// the panel's or its group's own.
+func TestPromoButtonFollowsThePromoBlock(t *testing.T) {
+	e := setup(t)
+	e.link(555)
+	cfg := tgbot.Default("ru")
+	if rows := menuTexts(t, e.menuOf(cfg, 555)); !hasPromo(rows) {
+		t.Fatalf("the default page shows the block: %v", rows)
+	}
+	if err := settings.Set(e.ctx, e.set, settings.KeySubPage, promoPage(false)); err != nil {
+		t.Fatal(err)
+	}
+	if rows := menuTexts(t, e.menuOf(cfg, 555)); hasPromo(rows) {
+		t.Fatalf("the panel's page hides the block: %v", rows)
+	}
+
+	// A second subscription in a group whose own page shows the block: the account takes codes
+	// there, so the button is back.
+	second := e.linkAnother(555)
+	g, err := e.st.Q.CreateGroup(e.ctx, db.CreateGroupParams{Name: "promo", Color: "gray", CreatedAt: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(promoPage(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := domain.SetGroupPage(e.ctx, e.st.Q, g.ID, string(raw)); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.st.Q.SetUserGroup(e.ctx, db.SetUserGroupParams{UserID: second.ID, GroupID: g.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if rows := menuTexts(t, e.menuOf(cfg, 555)); !hasPromo(rows) {
+		t.Fatalf("a group page shows the block: %v", rows)
 	}
 }
 

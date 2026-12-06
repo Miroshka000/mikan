@@ -6,6 +6,7 @@ package netaddr
 
 import (
 	"net/netip"
+	"slices"
 	"strings"
 )
 
@@ -27,8 +28,28 @@ const (
 var (
 	shared    = netip.MustParsePrefix("100.64.0.0/10")
 	nat64     = netip.MustParsePrefix("64:ff9b::/96")
+	sixToFour = netip.MustParsePrefix("2002::/16")
 	broadcast = netip.AddrFrom4([4]byte{255, 255, 255, 255})
 )
+
+// reserved are the ranges of the IANA special-purpose registries that no host on the internet
+// holds and that Classify still counts as Public: examples and tests use the documentation
+// ranges for addresses of the internet. The Citrus core refuses them as a public REALITY
+// target (component/publicaddr), and so does Global.
+var reserved = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),       // "this network"
+	netip.MustParsePrefix("192.0.0.0/24"),    // IETF protocol assignments
+	netip.MustParsePrefix("192.0.2.0/24"),    // TEST-NET-1
+	netip.MustParsePrefix("198.18.0.0/15"),   // benchmarking, the default fake-ip range
+	netip.MustParsePrefix("198.51.100.0/24"), // TEST-NET-2
+	netip.MustParsePrefix("203.0.113.0/24"),  // TEST-NET-3
+	netip.MustParsePrefix("240.0.0.0/4"),     // reserved
+	netip.MustParsePrefix("::/96"),           // IPv4-compatible, deprecated
+	netip.MustParsePrefix("64:ff9b:1::/48"),  // local-use NAT64
+	netip.MustParsePrefix("100::/64"),        // discard-only
+	netip.MustParsePrefix("2001:db8::/32"),   // documentation
+	netip.MustParsePrefix("fec0::/10"),       // site-local, deprecated
+}
 
 // Unwrap is the address a dial judges: an IPv4-mapped one as IPv4, and an IPv4 address inside
 // the NAT64 prefix as itself, so 64:ff9b::a9fe:a9fe does not reach 169.254.169.254.
@@ -70,11 +91,33 @@ func Classify(a netip.Addr) Kind {
 // NAT, and not one no unicast dial goes to.
 func IsPublic(a netip.Addr) bool { return Classify(a) == Public }
 
+// Global: an address of a host on the internet as the Citrus core judges a public REALITY
+// target (publicaddr.IsPublicIP): IsPublic and outside reserved, a 6to4 address judged by the
+// IPv4 address inside it and one with a zone by the address alone. The core refuses to start
+// a listener whose public-dest is a literal it does not take for one.
+func Global(a netip.Addr) bool {
+	a = a.WithZone("")
+	if sixToFour.Contains(a) {
+		b := a.As16()
+		a = netip.AddrFrom4([4]byte(b[2:6]))
+	}
+	a = Unwrap(a)
+	return IsPublic(a) && !slices.ContainsFunc(reserved, func(p netip.Prefix) bool { return p.Contains(a) })
+}
+
 // PublicHost is the syntax of a host that may be dialed on behalf of the admin: DNS names
 // and public addresses pass, literal private addresses, localhost in any spelling and bare
 // names do not. It does not resolve: a name that leads to a private address passes here,
 // and whoever dials it checks the address it gets (scan.Check, Inbounds.CheckTemplate).
-func PublicHost(h string) bool {
+func PublicHost(h string) bool { return judgeHost(h, IsPublic) }
+
+// GlobalHost is PublicHost with a literal address held to Global: a host the Citrus core
+// takes for one on the internet when it starts a listener.
+func GlobalHost(h string) bool { return judgeHost(h, Global) }
+
+// judgeHost passes DNS names and refuses localhost in any spelling and bare names; a literal
+// address is public's to judge.
+func judgeHost(h string, public func(netip.Addr) bool) bool {
 	// "localhost." and "LOCALHOST" are the same name; so is anything under .localhost.
 	h = strings.ToLower(strings.TrimSuffix(strings.Trim(h, "[]"), "."))
 	if h == "localhost" || strings.HasSuffix(h, ".localhost") || !strings.Contains(h, ".") && !strings.Contains(h, ":") {
@@ -84,5 +127,5 @@ func PublicHost(h string) bool {
 	if err != nil {
 		return true
 	}
-	return IsPublic(a)
+	return public(a)
 }

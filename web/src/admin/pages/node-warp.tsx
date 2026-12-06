@@ -15,15 +15,12 @@ import { t, tMaybe } from "../../i18n";
 import { useDraft } from "../../lib/draft";
 import { fieldErrors } from "../../lib/fields";
 import { ago } from "../../lib/format";
+import { warpQuery } from "./node-queries";
 
 type Warp = Schemas["WarpView"];
 
 export function useWarp(nodeId: number | null, enabled = true) {
-  return useQuery({
-    queryKey: qk.warp(nodeId ?? 0),
-    queryFn: ({ signal }) => unwrap(api.GET("/api/v1/nodes/{id}/warp", { params: { path: { id: nodeId! } }, signal })),
-    enabled: enabled && nodeId != null,
-  });
+  return useQuery({ ...warpQuery(nodeId ?? 0), enabled: enabled && nodeId != null });
 }
 
 export function WarpDrawer({ node, onClose }: { node: { id: number; name: string } | null; onClose: () => void }) {

@@ -1,20 +1,28 @@
-// Adding a node, its key and the command to join it, and the form of a node's settings.
+// Adding a node, its key and the command to join it, and the form of a node's settings in tabs.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Copy, KeyRound } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
-import { api, unwrap, type Schemas } from "../../../api/client";
-import { qk, useSpeedTests } from "../../../api/hooks";
+import { Copy, KeyRound, TriangleAlert } from "lucide-react";
+import { useEffect, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
+import { api, errorText, unwrap, type NodeMode, type Schemas } from "../../../api/client";
+import { qk, useNodes, useSettings } from "../../../api/hooks";
+import { NO_PEM, type PemPair } from "../../../components/cert-drawer";
 import { Drawer, DrawerFooter } from "../../../components/overlay";
-import { Switch, SwitchRow } from "../../../components/switch";
+import { Tabs } from "../../../components/tabs";
 import { useToast } from "../../../components/toast";
 import { Button, Field, Segmented } from "../../../components/ui";
 import { t } from "../../../i18n";
 import { useCopy } from "../../../lib/copy";
 import { onFormError } from "../../../lib/fields";
 import { nodeLabel } from "../../../lib/node-label";
+import { changedFields } from "../custom-fields";
 import { JoinProgress, type FixActions } from "../node-check";
-import type { Node } from "../nodes";
-import { BalanceFields, balanceKey, useBalance } from "../nodes-balance";
+import { balanceKey } from "../nodes-balance";
+import { CertTab } from "./cert-tab";
+import { BalanceTab } from "./edit-balance";
+import { MainTab } from "./edit-main";
+import { errorTabs, formErrors, looseErrors, MODE_OPTIONS, NODE_TABS, nodeForm, nodeSave, tabForErrors, withoutErrors, type NodeForm, type NodeSave, type NodeTab, type TabProps } from "./edit-model";
+import { NetworkTab } from "./edit-network";
+
+type Node = Schemas["NodeInfo"];
 
 export type Joined = { id: number; name: string; key: string; command: string };
 
@@ -23,11 +31,16 @@ const NEW_NODE = { name: "", host: "", domain: "", api_port: "" };
 export function AddNodeDrawer({ open, onOpenChange, onJoined }: { open: boolean; onOpenChange: (v: boolean) => void; onJoined: (j: Joined) => void }) {
   const qc = useQueryClient();
   const toast = useToast();
+  const settings = useSettings();
   const [form, setForm] = useState(NEW_NODE);
+  // null: the panel's default, which may arrive after the drawer opened; a pick is the admin's.
+  const [picked, setPicked] = useState<NodeMode | null>(null);
+  const mode = picked ?? settings.data?.default_node_mode ?? "auto";
   const [errors, setErrors] = useState<Record<string, string>>({});
   useEffect(() => {
     if (open) {
       setForm(NEW_NODE);
+      setPicked(null);
       setErrors({});
     }
   }, [open]);
@@ -49,7 +62,7 @@ export function AddNodeDrawer({ open, onOpenChange, onJoined }: { open: boolean;
       setErrors({ api_port: t("errors.api.bad_port") });
       return;
     }
-    create.mutate({ name: form.name.trim(), host: form.host.trim(), domain: form.domain.trim() || undefined, api_port: port ? Number(port) : undefined });
+    create.mutate({ name: form.name.trim(), host: form.host.trim(), domain: form.domain.trim() || undefined, api_port: port ? Number(port) : undefined, mode });
   };
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => {
     setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -79,6 +92,14 @@ export function AddNodeDrawer({ open, onOpenChange, onJoined }: { open: boolean;
         </Field>
         <Field label={t("nodes.apiPort")} htmlFor="n-port" hint={t("nodes.apiPortHint")} error={errors.api_port}>
           <input id="n-port" className="input max-w-[160px]" inputMode="numeric" value={form.api_port} onChange={set("api_port")} placeholder={t("nodes.apiPortAuto")} aria-invalid={!!errors.api_port} />
+        </Field>
+        <Field label={t("nodes.modeLabel")} hint={t(`nodes.modeHint.${mode}`)}>
+          <Segmented<NodeMode>
+            label={t("nodes.modeLabel")}
+            value={mode}
+            onChange={setPicked}
+            options={MODE_OPTIONS.map((o) => ({ value: o.value, label: t(o.labelKey) }))}
+          />
         </Field>
       </form>
     </Drawer>
@@ -122,217 +143,163 @@ export function KeyDrawer({ joined, onClose, actions }: { joined: Joined | null;
   );
 }
 
-export function EditNodeDrawer({ node, onClose }: { node: Node | null; onClose: () => void }) {
+/** The tabs of a node's settings; a caller may open the drawer on one of them. */
+export type { NodeTab } from "./edit-model";
+
+/** The state of the form while a node is open in it. */
+function useNodeEditor(node: Node | null, tab: NodeTab | undefined) {
+  const [start, setStart] = useState<Node | null>(null);
+  // Counts the openings: a save answers only the opening it was made in.
+  const [session, setSession] = useState(0);
+  const [form, setForm] = useState<NodeForm | null>(null);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [shown, setShown] = useState<NodeTab>("main");
+  const [pem, setPem] = useState<PemPair>(NO_PEM);
+  // A node opening (or another one) fills the form and shows the tab asked for; a refresh of
+  // the node open leaves the edits alone. Any change drops the own certificate being put in:
+  // its private key does not stay in state once the drawer shuts.
+  if ((node?.id ?? null) !== (start?.id ?? null)) {
+    setStart(node);
+    setSession((s) => s + 1);
+    setPem(NO_PEM);
+    setErrors({});
+    if (node) {
+      setForm(nodeForm(node));
+      setShown(tab ?? "main");
+    }
+  }
+  const edit: TabProps["edit"] = (patch, ...clear) => {
+    setForm((f) => (f ? { ...f, ...(typeof patch === "function" ? patch(f) : patch) } : f));
+    if (clear.length > 0) setErrors((e) => withoutErrors(e, clear));
+  };
+  // Errors on a tab out of sight bring it up; every tab with one gets its mark.
+  const showErrors = (next: Record<string, string>) => {
+    setErrors(next);
+    setShown((cur) => tabForErrors(next, cur));
+  };
+  return { start, session, form, errors, shown, setShown, pem, setPem, edit, showErrors };
+}
+
+type SaveVars = NodeSave & { id: number; session: number };
+
+function useSaveNode(session: number, onClose: () => void, showErrors: (errors: Record<string, string>) => void) {
   const qc = useQueryClient();
   const toast = useToast();
-  const [form, setForm] = useState({ name: "", public_name: "", host: "", domain: "", enabled: true, fair_share: false, channel: "", group: "", capacity: "", http_redirect: false, sni_router: false, front_page: "", api_lockdown: false, api_allow: "" });
-  const balance = useBalance();
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  useEffect(() => {
-    if (node) {
-      // The server as it was given, not the address for clients (its domain when it has one):
-      // the field saves the server.
-      setForm({ name: node.name, public_name: node.public_name, host: node.server_host, domain: node.domain, enabled: node.enabled, fair_share: node.fair_share, channel: node.channel_mbps != null ? String(node.channel_mbps) : "",
-        group: node.balance_group, capacity: node.capacity != null ? String(node.capacity) : "", http_redirect: node.http_redirect, sni_router: node.sni_router, front_page: node.front_page, api_lockdown: node.api_lockdown, api_allow: node.api_allow.join(", ") });
-      setErrors({});
-    }
-  }, [node]);
-  // The last speed test of the node, to fill the channel in with one click.
-  const tests = useSpeedTests(node?.id);
-  const measured = tests.data?.[0]?.down_bps ? Math.floor(tests.data[0].down_bps / 1_000_000) : 0;
-  const save = useMutation({
-    mutationFn: async ({ id, body, balance }: { id: number; body: Schemas["PatchNodeInputBody"]; balance?: Schemas["SetNodeBalanceInputBody"] }) => {
+  return useMutation({
+    mutationFn: async ({ id, body, balance }: SaveVars) => {
       const n = await unwrap(api.PATCH("/api/v1/nodes/{id}", { params: { path: { id } }, body }));
       return balance ? unwrap(api.PUT("/api/v1/nodes/{id}/balance", { params: { path: { id } }, body: balance })) : n;
     },
-    onSuccess: () => {
+    onSuccess: (_, v) => {
       toast.ok(t("nodes.saved"));
-      onClose();
+      // A save the admin left behind (the drawer shut, or open on another node) closes nothing.
+      if (v.session === session) onClose();
     },
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: qk.nodes });
       void qc.invalidateQueries({ queryKey: qk.inbounds });
       void qc.invalidateQueries({ queryKey: balanceKey });
     },
-    onError: (e) => {
-      onFormError(e, toast, setErrors);
+    onError: (e, v) => {
+      if (v.session === session) onFormError(e, toast, (fields) => showErrors(formErrors(fields)));
+      else toast.error(errorText(e));
     },
   });
+}
+
+/**
+ * A node's settings in four tabs with one Save for them all: the node's PATCH, and the PUT of its
+ * balance when that changed. The form keeps every tab's edits; the tabs read the node's states as
+ * the panel reports them now. tab: the one to open on, each time a node opens.
+ */
+export function EditNodeDrawer({ node, onClose, tab }: { node: Node | null; onClose: () => void; tab?: NodeTab }) {
+  const editor = useNodeEditor(node, tab);
+  const { start, form } = editor;
+  const live = useNodes().data?.find((n) => n.id === node?.id) ?? node;
+  const save = useSaveNode(editor.session, onClose, editor.showErrors);
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!node) return;
-    const body: Schemas["PatchNodeInputBody"] = { public_name: form.public_name.trim(), enabled: form.enabled, fair_share: form.fair_share };
-    // A node without a name of its own (the panel's, shown as "Own node") keeps none: an empty
-    // field is no new name, and saving the rest must not fail on it.
-    if (form.name.trim() || node.name) body.name = form.name.trim();
-    const channel = Number(form.channel);
-    if (form.channel.trim() || form.fair_share) {
-      if (!Number.isInteger(channel) || channel < 1 || channel > 100000) {
-        setErrors({ channel_mbps: t("nodes.channelErr") });
-        return;
-      }
-      body.channel_mbps = channel;
-    }
-    if (!node.local) {
-      body.host = form.host.trim();
-      body.domain = form.domain.trim();
-      body.http_redirect = form.http_redirect;
-      // The addresses are checked by the panel; here only how many there are.
-      const allow = form.api_allow.split(/[\s,;]+/).filter(Boolean);
-      if (allow.length > 16) {
-        setErrors({ api_allow: t("nodes.apiAllowMany") });
-        return;
-      }
-      body.api_lockdown = form.api_lockdown;
-      body.api_allow = allow;
-    }
-    body.sni_router = form.sni_router;
-    body.front_page = form.front_page as NonNullable<Schemas["PatchNodeInputBody"]["front_page"]>;
-    const group = form.group.trim();
-    const capacity = group && form.capacity.trim() ? Number(form.capacity) : undefined;
-    if (capacity !== undefined && (!Number.isInteger(capacity) || capacity < 1)) {
-      setErrors({ group: t("balance.capacityErr") });
+    if (!start || !form) return;
+    const made = nodeSave(start, form, changedFields(form.custom, start.custom_fields));
+    if ("errors" in made) {
+      editor.showErrors(made.errors);
       return;
     }
-    const balanceChanged = group !== node.balance_group || (capacity ?? null) !== (node.capacity ?? null);
-    save.mutate({ id: node.id, body, balance: balanceChanged ? { group, capacity } : undefined });
-  };
-  const set = (k: "name" | "public_name" | "host" | "domain") => (e: React.ChangeEvent<HTMLInputElement>) => {
-    setForm((f) => ({ ...f, [k]: e.target.value }));
-    setErrors(({ [k]: _, ...rest }) => rest);
+    editor.showErrors({});
+    save.mutate({ ...made, id: start.id, session: editor.session });
   };
   return (
     <Drawer
       open={!!node}
       onOpenChange={(v) => !v && onClose()}
-      title={node ? nodeLabel(node) : ""}
-      meta={node?.local ? t("nodes.kindLocal") : t("nodes.kindRemote")}
+      title={live ? nodeLabel(live) : ""}
+      meta={live?.local ? t("nodes.kindLocal") : t("nodes.kindRemote")}
+      // Wider than a form: four tabs, and the table of the shared 443's routes.
+      wide
       footer={
         <DrawerFooter form="edit-node" onCancel={onClose} loading={save.isPending}>
           {t("common.save")}
         </DrawerFooter>
       }
     >
-      <form id="edit-node" onSubmit={submit} className="pt-5" noValidate>
-        <Field label={t("nodes.name")} htmlFor="e-name" hint={t("nodes.nameHint")} error={errors.name}>
-          <input id="e-name" className="input" value={form.name} onChange={set("name")} placeholder={t("nodes.namePlaceholderEdit")} maxLength={48} autoComplete="off" aria-invalid={!!errors.name} />
-        </Field>
-        <Field label={t("nodes.publicName")} htmlFor="e-public-name" hint={t("nodes.publicNameHint")} error={errors.public_name}>
-          <input id="e-public-name" className="input" value={form.public_name} onChange={set("public_name")} placeholder={t("nodes.publicNamePlaceholder")} maxLength={80} autoComplete="off" aria-invalid={!!errors.public_name} />
-        </Field>
-        {node && !node.local ? (
-          <>
-            <Field label={t("nodes.host")} htmlFor="e-host" hint={t("nodes.hostHint")} error={errors.host}>
-              <input id="e-host" className="input mono" value={form.host} onChange={set("host")} autoComplete="off" aria-invalid={!!errors.host} />
-            </Field>
-            <Field label={t("nodes.domain")} htmlFor="e-domain" hint={t("nodes.domainHint")} error={errors.domain}>
-              <input id="e-domain" className="input mono" value={form.domain} onChange={set("domain")} autoComplete="off" aria-invalid={!!errors.domain} />
-            </Field>
-          </>
-        ) : (
-          <p className="mb-4 text-[13px] text-[var(--ink-500)]">{t("nodes.localAddress")}</p>
-        )}
-        <Field label={t("nodes.serving")} hint={t("nodes.servingHint")}>
-          <Switch checked={form.enabled} onChange={(v) => setForm((f) => ({ ...f, enabled: v }))} label={t("nodes.serving")} />
-        </Field>
-        <div className="dr-sec">
-          <SwitchRow className="pt-0" label={t("nodes.fairShare")} sub={t("nodes.fairShareHint")} checked={form.fair_share} onChange={(v) => setForm((f) => ({ ...f, fair_share: v }))} />
-          <Field label={t("nodes.channel")} htmlFor="e-channel" hint={form.fair_share ? t("nodes.channelHint") : t("nodes.channelHintOff")} error={errors.channel_mbps}>
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="input-unit max-w-[180px] flex-1">
-                <input
-                  id="e-channel"
-                  className="input"
-                  inputMode="numeric"
-                  value={form.channel}
-                  onChange={(e) => {
-                    setForm((f) => ({ ...f, channel: e.target.value }));
-                    setErrors(({ channel_mbps: _, ...rest }) => rest);
-                  }}
-                  aria-invalid={!!errors.channel_mbps}
-                />
-                <span>{t("tariffs.mbps")}</span>
-              </label>
-              {measured > 0 && String(measured) !== form.channel ? (
-                <Button size="sm" variant="ghost" type="button" onClick={() => setForm((f) => ({ ...f, channel: String(measured) }))}>
-                  {t("nodes.channelFromTest", { n: measured })}
-                </Button>
-              ) : null}
-            </div>
-          </Field>
-          {form.fair_share && !node?.fair_share ? <p className="text-xs text-[var(--honey-600)]">{t("nodes.fairShareReconnect")}</p> : null}
-        </div>
-        {node && !node.local ? (
-          <div className="dr-sec">
-            <SwitchRow className="pt-0" label={t("nodes.httpRedirect")} sub={t("nodes.httpRedirectHint")} checked={form.http_redirect} onChange={(v) => setForm((f) => ({ ...f, http_redirect: v }))} />
-            {node.http_redirect && node.redirect_error ? (
-              <p className="text-xs text-[var(--berry-600)]" role="alert">
-                {t("nodes.httpRedirectBusy", { error: node.redirect_error })}
-              </p>
-            ) : null}
-          </div>
-        ) : null}
-        <div className="dr-sec">
-          <SwitchRow className="pt-0" label={t("nodes.sniRouter")} sub={t("nodes.sniRouterHint")} checked={form.sni_router} onChange={(v) => setForm((f) => ({ ...f, sni_router: v }))} />
-          {node?.sni_router && node.router_error ? (
-            <p className="text-xs text-[var(--berry-600)]" role="alert">
-              {t("nodes.sniRouterBusy", { error: node.router_error })}
-            </p>
-          ) : null}
-        </div>
-        <div className="dr-sec">
-          <Field label={t("nodes.frontPage")} hint={form.sni_router ? `${t("nodes.frontPageHint")} ${t("nodes.frontPageRouter")}` : t("nodes.frontPageHint")}>
-            <Segmented
-              label={t("nodes.frontPage")}
-              value={form.front_page || "none"}
-              onChange={(v) => setForm((f) => ({ ...f, front_page: v === "none" ? "" : v }))}
-              options={[
-                { value: "none", label: t("nodes.frontPageNone") },
-                { value: "maintenance", label: t("nodes.frontPageMaintenance") },
-                { value: "cats", label: t("nodes.frontPageCats") },
-              ]}
-            />
-          </Field>
-        </div>
-        {node && !node.local ? (
-          <div className="dr-sec">
-            <SwitchRow className="pt-0" label={t("nodes.apiLockdown")} sub={t("nodes.apiLockdownHint")} checked={form.api_lockdown} onChange={(v) => setForm((f) => ({ ...f, api_lockdown: v }))} />
-            {form.api_lockdown ? (
-              <Field label={t("nodes.apiAllow")} htmlFor="e-api-allow" hint={t("nodes.apiAllowHint")} error={errors.api_allow}>
-                <input
-                  id="e-api-allow"
-                  className="input mono"
-                  value={form.api_allow}
-                  onChange={(e) => {
-                    setForm((f) => ({ ...f, api_allow: e.target.value }));
-                    setErrors(({ api_allow: _, ...rest }) => rest);
-                  }}
-                  placeholder="203.0.113.5, 198.51.100.0/24"
-                  autoComplete="off"
-                  spellCheck={false}
-                  aria-invalid={!!errors.api_allow}
-                />
-              </Field>
-            ) : null}
-            {node.api_lockdown && node.api_lock_error ? (
-              <p className="text-xs text-[var(--berry-600)]" role="alert">
-                {t("nodes.apiLockFailed", { error: node.api_lock_error })}
-              </p>
-            ) : null}
-          </div>
-        ) : null}
-        <BalanceFields
-          group={form.group}
-          capacity={form.capacity}
-          onGroup={(group) => {
-            setForm((f) => ({ ...f, group }));
-            setErrors(({ group: _, ...rest }) => rest);
-          }}
-          onCapacity={(capacity) => setForm((f) => ({ ...f, capacity }))}
-          error={errors.group}
-          groups={(balance.data ?? []).map((g) => g.group)}
-        />
-      </form>
+      {start && form && live ? <EditForm editor={editor} start={start} form={form} node={live} onSubmit={submit} /> : null}
     </Drawer>
+  );
+}
+
+function EditForm({ editor, start, form, node, onSubmit }: { editor: ReturnType<typeof useNodeEditor>; start: Node; form: NodeForm; node: Node; onSubmit: (e: FormEvent) => void }) {
+  const { errors, shown } = editor;
+  const marked = errorTabs(errors);
+  return (
+    <form id="edit-node" onSubmit={onSubmit} className="pt-5" noValidate>
+      <Refused errors={looseErrors(errors)} />
+      <Tabs
+        id="node-edit"
+        label={t("nodes.edit.tabs.label")}
+        value={shown}
+        onChange={editor.setShown}
+        tabs={NODE_TABS.map((id) => ({ id, label: t(`nodes.edit.tabs.${id}`), alert: marked.includes(id) ? t("nodes.edit.tabErrors") : undefined }))}
+      >
+        {/* A block of its own: the fields keep their own spacing, not the panel's gap. The
+            first section starts right under the title, with no rule between them. */}
+        <div>
+          <h3 className="card-title mb-4">{t(`nodes.edit.titles.${shown}`)}</h3>
+          <div className="[&>.dr-sec:first-child]:border-t-0 [&>.dr-sec:first-child]:pt-0">
+            <TabPanel tab={shown} form={form} edit={editor.edit} errors={errors} start={start} node={node} pem={editor.pem} onPem={editor.setPem} />
+          </div>
+        </div>
+      </Tabs>
+    </form>
+  );
+}
+
+function TabPanel({ tab, pem, onPem, ...p }: TabProps & { tab: NodeTab; pem: PemPair; onPem: Dispatch<SetStateAction<PemPair>> }) {
+  switch (tab) {
+    case "main":
+      return <MainTab {...p} />;
+    case "network":
+      return <NetworkTab {...p} />;
+    case "cert":
+      return <CertTab {...p} pem={pem} onPem={onPem} />;
+    case "balance":
+      return <BalanceTab {...p} />;
+  }
+}
+
+/** The refusals no field shows (a switch's, a field the form does not have): said over the tabs, so none is lost. */
+function Refused({ errors }: { errors: string[] }) {
+  if (errors.length === 0) return null;
+  return (
+    <div className="banner err mb-4 items-start" role="alert">
+      <TriangleAlert size={18} className="shrink-0" aria-hidden />
+      <div className="min-w-0">
+        <p>{t("nodes.edit.refused")}</p>
+        <ul className="mt-1 list-disc pl-4">
+          {errors.map((text, i) => (
+            <li key={i}>{text}</li>
+          ))}
+        </ul>
+      </div>
+    </div>
   );
 }

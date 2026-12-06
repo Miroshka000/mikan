@@ -116,13 +116,19 @@ type probeTarget struct {
 	httpTimeout time.Duration // the trace request, 10 s when zero
 }
 
-// probe asks Cloudflare's trace page through an outbound (WARP, NODE-<id>) what it sees.
+// probe asks Cloudflare's trace page through an outbound of the running config (WARP,
+// NODE-<id>, EXT-<id>, GRP-<id>) what it sees.
 func probe(ctx context.Context, proxy, endpoint string) nodeapi.WarpStatus {
 	p, ok := tunnel.Proxies()[proxy]
 	if !ok {
 		return nodeapi.WarpStatus{Configured: true, CheckedAt: time.Now().UTC(), Error: "not_loaded",
 			Detail: "the " + proxy + " outbound is not loaded: the node has not applied its config yet"}
 	}
+	return probeThrough(ctx, p, endpoint)
+}
+
+// probeThrough is probe through outbound p.
+func probeThrough(ctx context.Context, p C.Proxy, endpoint string) nodeapi.WarpStatus {
 	return runProbe(ctx, probeTarget{
 		dial: func(ctx context.Context, addr string) (net.Conn, error) {
 			host, portStr, err := net.SplitHostPort(addr)
@@ -172,6 +178,7 @@ func runProbe(ctx context.Context, t probeTarget) nodeapi.WarpStatus {
 		st.Error, st.Detail = "failed", truncDetail(err.Error())
 		return st
 	}
+	start := time.Now()
 	resp, err := hc.Do(req)
 	if err != nil {
 		st.Error, st.Detail = classifyProbeError(err, true, t.endpoint)
@@ -179,6 +186,7 @@ func runProbe(ctx context.Context, t probeTarget) nodeapi.WarpStatus {
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	took := time.Since(start)
 	for _, line := range strings.Split(string(body), "\n") {
 		k, v, _ := strings.Cut(strings.TrimSpace(line), "=")
 		switch k {
@@ -194,7 +202,10 @@ func runProbe(ctx context.Context, t probeTarget) nodeapi.WarpStatus {
 	if !st.OK {
 		st.Error = "bad_answer"
 		st.Detail = "the tunnel is up, but the trace page answered HTTP " + strconv.Itoa(resp.StatusCode) + " without an address"
+		return st
 	}
+	// 0 says the check failed: a request quicker than a millisecond counts as one.
+	st.LatencyMs = max(took.Milliseconds(), 1)
 	return st
 }
 

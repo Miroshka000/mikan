@@ -29,7 +29,7 @@ func (q *Queries) AddRelayUser(ctx context.Context, arg AddRelayUserParams) erro
 const createNodeRelay = `-- name: CreateNodeRelay :one
 INSERT INTO node_relays (node_id, port, config, created_at) VALUES ($1, $2, $3, $4)
 ON CONFLICT (node_id) DO UPDATE SET node_id = excluded.node_id
-RETURNING node_id, port, config, outbound, exit_node_id, created_at
+RETURNING node_id, port, config, outbound, exit_node_id, created_at, auto_sni, auto_port
 `
 
 type CreateNodeRelayParams struct {
@@ -54,12 +54,14 @@ func (q *Queries) CreateNodeRelay(ctx context.Context, arg CreateNodeRelayParams
 		&i.Outbound,
 		&i.ExitNodeID,
 		&i.CreatedAt,
+		&i.AutoSni,
+		&i.AutoPort,
 	)
 	return i, err
 }
 
 const getNodeRelay = `-- name: GetNodeRelay :one
-SELECT node_id, port, config, outbound, exit_node_id, created_at FROM node_relays WHERE node_id = $1
+SELECT node_id, port, config, outbound, exit_node_id, created_at, auto_sni, auto_port FROM node_relays WHERE node_id = $1
 `
 
 func (q *Queries) GetNodeRelay(ctx context.Context, nodeID int64) (NodeRelay, error) {
@@ -72,6 +74,29 @@ func (q *Queries) GetNodeRelay(ctx context.Context, nodeID int64) (NodeRelay, er
 		&i.Outbound,
 		&i.ExitNodeID,
 		&i.CreatedAt,
+		&i.AutoSni,
+		&i.AutoPort,
+	)
+	return i, err
+}
+
+const getRelayLink = `-- name: GetRelayLink :one
+SELECT exit_node_id, src_node_id, uuid, ip_version FROM relay_users WHERE exit_node_id = $1 AND src_node_id = $2
+`
+
+type GetRelayLinkParams struct {
+	ExitNodeID int64
+	SrcNodeID  int64
+}
+
+func (q *Queries) GetRelayLink(ctx context.Context, arg GetRelayLinkParams) (RelayUser, error) {
+	row := q.db.QueryRowContext(ctx, getRelayLink, arg.ExitNodeID, arg.SrcNodeID)
+	var i RelayUser
+	err := row.Scan(
+		&i.ExitNodeID,
+		&i.SrcNodeID,
+		&i.Uuid,
+		&i.IpVersion,
 	)
 	return i, err
 }
@@ -93,7 +118,7 @@ func (q *Queries) GetRelayUser(ctx context.Context, arg GetRelayUserParams) (str
 }
 
 const listNodeRelays = `-- name: ListNodeRelays :many
-SELECT node_id, port, config, outbound, exit_node_id, created_at FROM node_relays ORDER BY node_id
+SELECT node_id, port, config, outbound, exit_node_id, created_at, auto_sni, auto_port FROM node_relays ORDER BY node_id
 `
 
 func (q *Queries) ListNodeRelays(ctx context.Context) ([]NodeRelay, error) {
@@ -112,6 +137,40 @@ func (q *Queries) ListNodeRelays(ctx context.Context) ([]NodeRelay, error) {
 			&i.Outbound,
 			&i.ExitNodeID,
 			&i.CreatedAt,
+			&i.AutoSni,
+			&i.AutoPort,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRelayLinksFrom = `-- name: ListRelayLinksFrom :many
+SELECT exit_node_id, src_node_id, uuid, ip_version FROM relay_users WHERE src_node_id = $1 ORDER BY exit_node_id
+`
+
+func (q *Queries) ListRelayLinksFrom(ctx context.Context, srcNodeID int64) ([]RelayUser, error) {
+	rows, err := q.db.QueryContext(ctx, listRelayLinksFrom, srcNodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RelayUser{}
+	for rows.Next() {
+		var i RelayUser
+		if err := rows.Scan(
+			&i.ExitNodeID,
+			&i.SrcNodeID,
+			&i.Uuid,
+			&i.IpVersion,
 		); err != nil {
 			return nil, err
 		}
@@ -127,7 +186,7 @@ func (q *Queries) ListNodeRelays(ctx context.Context) ([]NodeRelay, error) {
 }
 
 const listRelayUsers = `-- name: ListRelayUsers :many
-SELECT exit_node_id, src_node_id, uuid FROM relay_users WHERE exit_node_id = $1 ORDER BY src_node_id
+SELECT exit_node_id, src_node_id, uuid, ip_version FROM relay_users WHERE exit_node_id = $1 ORDER BY src_node_id
 `
 
 func (q *Queries) ListRelayUsers(ctx context.Context, exitNodeID int64) ([]RelayUser, error) {
@@ -139,7 +198,12 @@ func (q *Queries) ListRelayUsers(ctx context.Context, exitNodeID int64) ([]Relay
 	items := []RelayUser{}
 	for rows.Next() {
 		var i RelayUser
-		if err := rows.Scan(&i.ExitNodeID, &i.SrcNodeID, &i.Uuid); err != nil {
+		if err := rows.Scan(
+			&i.ExitNodeID,
+			&i.SrcNodeID,
+			&i.Uuid,
+			&i.IpVersion,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -165,6 +229,20 @@ type SetInboundExitParams struct {
 
 func (q *Queries) SetInboundExit(ctx context.Context, arg SetInboundExitParams) error {
 	_, err := q.db.ExecContext(ctx, setInboundExit, arg.ExitNodeID, arg.Outbound, arg.ID)
+	return err
+}
+
+const setNodeRelayAutoPort = `-- name: SetNodeRelayAutoPort :exec
+UPDATE node_relays SET auto_port = $1 WHERE node_id = $2
+`
+
+type SetNodeRelayAutoPortParams struct {
+	AutoPort int64
+	NodeID   int64
+}
+
+func (q *Queries) SetNodeRelayAutoPort(ctx context.Context, arg SetNodeRelayAutoPortParams) error {
+	_, err := q.db.ExecContext(ctx, setNodeRelayAutoPort, arg.AutoPort, arg.NodeID)
 	return err
 }
 
@@ -195,4 +273,37 @@ type SetNodeRelayRouteParams struct {
 func (q *Queries) SetNodeRelayRoute(ctx context.Context, arg SetNodeRelayRouteParams) error {
 	_, err := q.db.ExecContext(ctx, setNodeRelayRoute, arg.Outbound, arg.ExitNodeID, arg.NodeID)
 	return err
+}
+
+const setNodeRelayTarget = `-- name: SetNodeRelayTarget :exec
+UPDATE node_relays SET config = $1, auto_sni = $2 WHERE node_id = $3
+`
+
+type SetNodeRelayTargetParams struct {
+	Config  string
+	AutoSni int64
+	NodeID  int64
+}
+
+func (q *Queries) SetNodeRelayTarget(ctx context.Context, arg SetNodeRelayTargetParams) error {
+	_, err := q.db.ExecContext(ctx, setNodeRelayTarget, arg.Config, arg.AutoSni, arg.NodeID)
+	return err
+}
+
+const setRelayLinkIPVersion = `-- name: SetRelayLinkIPVersion :execrows
+UPDATE relay_users SET ip_version = $1 WHERE exit_node_id = $2 AND src_node_id = $3
+`
+
+type SetRelayLinkIPVersionParams struct {
+	IpVersion  string
+	ExitNodeID int64
+	SrcNodeID  int64
+}
+
+func (q *Queries) SetRelayLinkIPVersion(ctx context.Context, arg SetRelayLinkIPVersionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setRelayLinkIPVersion, arg.IpVersion, arg.ExitNodeID, arg.SrcNodeID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

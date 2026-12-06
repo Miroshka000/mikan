@@ -16,6 +16,7 @@ import (
 
 	"mikan/internal/netaddr"
 	"mikan/internal/nodeapi"
+	"mikan/internal/panel/domain"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/scan"
@@ -92,21 +93,35 @@ func (d Deps) options(ctx context.Context) scan.Options {
 }
 
 // Check tests dest as a REALITY target for clients sending sni ("" = the host of dest). The
-// check dials from the server, so internal addresses are not its business, except the
-// panel's own port (self-steal): those are ErrPrivateDest, a malformed dest ErrBadDest.
+// check dials from the server, so internal addresses are not its business, except a node's
+// own site on loopback (self-steal): the panel's own port, and on a node that can be asked
+// (CheckTarget) the port of that node's own site, which the node alone dials and judges.
+// Others are ErrPrivateDest, a malformed dest ErrBadDest.
 func (d Deps) Check(ctx context.Context, dest, sni string) (scan.Result, error) {
 	host, port, err := net.SplitHostPort(dest)
 	if err != nil || host == "" {
 		return scan.Result{}, ErrBadDest
 	}
-	selfSteal := (host == "127.0.0.1" || host == "localhost") && port == strconv.Itoa(PanelPort(ctx, d.Settings))
-	if !selfSteal && !netaddr.PublicHost(host) {
+	if host != "127.0.0.1" && host != "localhost" {
+		if !netaddr.PublicHost(host) {
+			return scan.Result{}, ErrPrivateDest
+		}
+		return d.check(ctx, dest, sni), nil
+	}
+	dest = net.JoinHostPort("127.0.0.1", port) // the check takes the literal address only
+	if port == strconv.Itoa(PanelPort(ctx, d.Settings)) {
+		return d.check(ctx, dest, sni), nil
+	}
+	// Another port on loopback may be a remote node's own site: the node lets a check of its
+	// own site through and refuses any other, and the panel never dials its own loopback for it.
+	if d.CheckTarget == nil {
 		return scan.Result{}, ErrPrivateDest
 	}
-	if selfSteal {
-		dest = net.JoinHostPort("127.0.0.1", port) // the check takes the literal address only
+	r, err := d.CheckTarget(ctx, nodeapi.TargetCheckRequest{Dest: dest, SNI: sni})
+	if err != nil {
+		return scan.Result{}, ErrPrivateDest
 	}
-	return d.check(ctx, dest, sni), nil
+	return r, nil
 }
 
 // check asks the node to test the site, or tests it from here when the node cannot tell.
@@ -121,12 +136,20 @@ func (d Deps) check(ctx context.Context, dest, sni string) scan.Result {
 	return scan.Check(cctx, dest, sni, d.options(ctx))
 }
 
+// Own checks the panel's own HTTPS asked for by name, one of the panel's names (its domain,
+// the subscriptions' domain): what a REALITY inbound of the panel's own node shows when the
+// name is its site.
+func (d Deps) Own(ctx context.Context, name string) scan.Result {
+	return d.check(ctx, net.JoinHostPort("127.0.0.1", strconv.Itoa(PanelPort(ctx, d.Settings))), name)
+}
+
 // ScanRequest says where to look.
 type ScanRequest struct {
 	Node db.Node
-	// SelfSteal asks for the panel's own domain to be checked too: the panel with its
-	// Let's Encrypt certificate is a target for the panel's own node. The caller says
-	// whether that is worth offering.
+	// SelfSteal asks for the node's own domain to be checked too, on the node's own site: the
+	// panel with its Let's Encrypt certificate for the panel's own node (the caller says
+	// whether that is worth offering), a remote node's site on loopback once it has one
+	// (domain.OwnName), checked by the node itself.
 	SelfSteal bool
 }
 
@@ -140,23 +163,46 @@ type Scan struct {
 	Results []scan.Result
 }
 
+// ownSite checks the node's own site as a target (self-steal): the SNI is the server's own
+// domain and matches its IP. On the panel's own node (local, with the panel's domain) it is
+// the panel with its Let's Encrypt certificate; on a remote one its site on loopback, which
+// the node alone can check. nil when there is none to check.
+func (d Deps) ownSite(ctx context.Context, n db.Node, local bool, panelDomain string) *scan.Result {
+	if local {
+		if panelDomain == "" {
+			return nil
+		}
+		r := d.check(ctx, net.JoinHostPort("127.0.0.1", strconv.Itoa(PanelPort(ctx, d.Settings))), panelDomain)
+		return &r
+	}
+	name := domain.OwnName(n)
+	if name == "" || d.CheckTarget == nil {
+		return nil
+	}
+	r, err := d.CheckTarget(ctx, nodeapi.TargetCheckRequest{Dest: domain.SelfStealDest(int(n.SelfStealPort)), SNI: name})
+	if err != nil {
+		return nil
+	}
+	return &r
+}
+
 // Scan looks for sites in the /24 around the node's public address. The panel's own node
 // is looked up by the panel's address (the domain when there is no address); a remote node
 // by its own.
 func (d Deps) Scan(ctx context.Context, req ScanRequest) (Scan, error) {
 	n := req.Node
-	host, domain := n.PublicHost, ""
+	host, panelDomain := n.PublicHost, ""
 	local := n.Address == ""
 	if local {
 		var err error
 		if host, err = d.Settings.String(ctx, settings.KeyPublicHost); err != nil {
 			return Scan{}, err
 		}
-		if domain, err = d.Settings.String(ctx, settings.KeyDomain); err != nil {
+		if panelDomain, err = d.Settings.String(ctx, settings.KeyDomain); err != nil {
 			return Scan{}, err
 		}
 		if host == "" {
-			host = domain
+			host = panelDomain
 		}
 	}
 	res := Scan{Results: []scan.Result{}}
@@ -168,11 +214,8 @@ func (d Deps) Scan(ctx context.Context, req ScanRequest) (Scan, error) {
 		return res, &NoIPError{Host: host, Err: err}
 	}
 	res.IP = ip
-	// Self-steal: the SNI is the server's own domain and matches its IP, the target is the
-	// panel with its Let's Encrypt certificate.
-	if local && domain != "" && req.SelfSteal {
-		r := d.check(ctx, net.JoinHostPort("127.0.0.1", strconv.Itoa(PanelPort(ctx, d.Settings))), domain)
-		res.SelfSteal = &r
+	if req.SelfSteal {
+		res.SelfSteal = d.ownSite(ctx, n, local, panelDomain)
 	}
 	// Past the /24 only when the admin allowed it: many more connections, and up to
 	// scan.WideEnough sites to choose from.
@@ -189,9 +232,8 @@ func (d Deps) Scan(ctx context.Context, req ScanRequest) (Scan, error) {
 	if d.ScanTargets != nil {
 		if r, err := d.ScanTargets(ctx, nodeapi.TargetScanRequest{IP: ip, Limit: limit, Wide: wide}); err == nil {
 			res.Scanned, res.FromNode = r.Scanned, true
-			if r.Results != nil {
-				res.Results = r.Results
-			}
+			// A site under another country's zone would stand out on this node.
+			res.Results = scan.LocalSites(r.Results, n.Country)
 			return res, nil
 		}
 	}
@@ -211,8 +253,6 @@ func (d Deps) Scan(ctx context.Context, req ScanRequest) (Scan, error) {
 		return res, &NoIPError{Host: ip, Err: err}
 	}
 	res.Scanned = scanned
-	if found != nil {
-		res.Results = found
-	}
+	res.Results = scan.LocalSites(found, n.Country)
 	return res, nil
 }

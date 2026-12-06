@@ -3,7 +3,11 @@
 //! start. Ctrl+C, a dropped ssh session (SIGHUP) and `kill` do nothing in them; the
 //! operation ends first and the signal's work waits for the next one.
 
+use std::io;
+use std::os::fd::{FromRawFd, OwnedFd};
 use std::sync::{Mutex, PoisonError};
+
+use anyhow::{Context, Result};
 
 const SIGNALS: [libc::c_int; 3] = [libc::SIGINT, libc::SIGHUP, libc::SIGTERM];
 
@@ -41,6 +45,49 @@ impl Drop for Critical {
                 }
             }
         }
+    }
+}
+
+pub fn cancellation_set() -> libc::sigset_t {
+    // SAFETY: libc initializes the set before the known signals are added to it.
+    unsafe {
+        let mut mask: libc::sigset_t = std::mem::zeroed();
+        libc::sigemptyset(&mut mask);
+        for signal in SIGNALS {
+            libc::sigaddset(&mut mask, signal);
+        }
+        mask
+    }
+}
+
+/// Let the single-threaded CLI wait for input and cancellation together. The
+/// callback can restore its terminal settings before the signal mask is restored.
+pub fn with_cancellation<T>(work: impl FnOnce(&OwnedFd) -> Result<T>) -> Result<T> {
+    let mask = cancellation_set();
+    // SAFETY: the signal sets are valid, and a successful signalfd returns a new
+    // descriptor owned by this function.
+    let (fd, _restore) = unsafe {
+        let fd = libc::signalfd(-1, &mask, libc::SFD_CLOEXEC);
+        if fd == -1 {
+            return Err(io::Error::last_os_error()).context("watch for cancellation");
+        }
+        let fd = OwnedFd::from_raw_fd(fd);
+        let mut previous = std::mem::zeroed();
+        let result = libc::pthread_sigmask(libc::SIG_BLOCK, &mask, &mut previous);
+        if result != 0 {
+            return Err(io::Error::from_raw_os_error(result)).context("block cancellation signals while reading the terminal");
+        }
+        (fd, RestoreMask(previous))
+    };
+    work(&fd)
+}
+
+struct RestoreMask(libc::sigset_t);
+
+impl Drop for RestoreMask {
+    fn drop(&mut self) {
+        // SAFETY: the saved mask came from pthread_sigmask on this thread.
+        unsafe { libc::pthread_sigmask(libc::SIG_SETMASK, &self.0, std::ptr::null_mut()) };
     }
 }
 

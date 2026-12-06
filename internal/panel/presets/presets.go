@@ -11,6 +11,7 @@ import (
 	"net"
 	"strings"
 
+	"mikan/internal/hostname"
 	"mikan/internal/panel/secure"
 	"mikan/internal/proto"
 )
@@ -38,6 +39,9 @@ type Info struct {
 	// as it is (TLS in TLS, Trojan and VLESS without Vision): the sizes of its first records
 	// can give the proxy away to DPI. Vision and AnyTLS hide them.
 	NestedTLS bool `json:"nested_tls,omitempty"`
+	// SNI443Possible: an inbound of the preset may go behind a node's SNI router on 443
+	// (proto.CanSNI443 of its template); the custom one says so only once it is written.
+	SNI443Possible bool `json:"sni443_possible" doc:"Подключение этого пресета можно поставить за SNI-роутер ноды на общий 443: VLESS, Trojan или AnyTLS по TCP с TLS или REALITY. У своего конфига становится известно после записи шаблона"`
 }
 
 // Custom is the "own config" entry: the admin writes the template in the editor.
@@ -72,7 +76,7 @@ const (
 // Order is display and fallback order. Since 2026 the RU DPI freezes a server's 443/tcp
 // after bursts of parallel TLS handshakes; Vision opens one handshake per app connection,
 // so 443/tcp goes to XHTTP, which clients multiplex over a few long-lived connections.
-var All = []Info{
+var All = markSNI443([]Info{
 	{ID: "vless_reality_xhttp", Title: "VLESS · REALITY · XHTTP", Summary: "Основной для РФ: похож на обычный HTTPS, держит мало соединений", Type: "vless", Network: "tcp", Port: "443", Name: "vless-xhttp", SubName: "VLESS XHTTP", Default: true, NestedTLS: true},
 	{ID: "hysteria2", Title: "Hysteria2", Summary: "Быстрый на плохих каналах, работает по UDP", Type: "hysteria2", Network: "udp", Port: "443", Name: "hysteria2", SubName: "Hysteria2", Default: true},
 	{ID: PresetGecko, Title: "Hysteria2 · Gecko", Summary: "Hysteria2, у которого рукопожатие режется на куски случайного размера: против DPI, который узнаёт QUIC по размерам пакетов. Только приложения на ядре mihomo 1.19.26+", Type: "hysteria2", Network: "udp", Port: "2443", Name: "hysteria2-gecko", SubName: "Hysteria2 Gecko", Apps: "mihomo"},
@@ -94,6 +98,24 @@ var All = []Info{
 	{ID: "sudoku", Title: "Sudoku", Summary: "Прячет трафик под HTTP и текст. Один ключ на всех пользователей", Type: "sudoku", Network: "tcp", Port: "7443", Name: "sudoku", SubName: "Sudoku", Apps: "mihomo", Shared: true},
 	{ID: "snell", Title: "Snell", Summary: "Протокол Surge. Один ключ на всех пользователей", Type: "snell", Network: "tcp", Port: "9443", Name: "snell", SubName: "Snell", Apps: "mihomo", Shared: true},
 	{ID: Custom, Title: "Свой конфиг", Summary: "Шаблон листенера mihomo в редакторе: любой поддерживаемый тип и параметры", Network: "", Port: "", Name: "custom", SubName: "Custom"},
+})
+
+// markSNI443 notes which presets may go behind a node's SNI router: their own template says
+// it (proto.CanSNI443), so the list never tells another story than the inbound will.
+func markSNI443(list []Info) []Info {
+	for i := range list {
+		if list[i].ID == Custom {
+			continue
+		}
+		cfg, err := NewConfig(list[i].ID, "")
+		if err != nil {
+			continue
+		}
+		if t, err := proto.Parse(cfg); err == nil {
+			list[i].SNI443Possible = proto.CanSNI443(t)
+		}
+	}
+	return list
 }
 
 func Get(id string) (Info, bool) {
@@ -227,6 +249,8 @@ func NewReality(dest string) (map[string]any, error) {
 
 // SetDest points a template's REALITY camouflage at another site. sni is the name
 // clients send; "" means the host of dest (a picked neighbor has dest = its IP instead).
+// A name given with the port of its site (www.example.com:443) is taken without it: a
+// client sends no port in SNI, and a name with one stands out on the way.
 func SetDest(t proto.Template, dest, sni string) error {
 	r, ok := t["reality-config"].(map[string]any)
 	if !ok {
@@ -242,25 +266,35 @@ func SetDest(t proto.Template, dest, sni string) error {
 		}
 		sni = host
 	}
+	if h, _, err := net.SplitHostPort(sni); err == nil && h != "" {
+		sni = h
+	}
+	if !hostname.Name(sni) {
+		return &proto.Error{Code: "reality_sni_name", Field: "reality-config.server-names"}
+	}
 	r["dest"], r["server-names"] = dest, []any{sni}
 	return nil
 }
 
-// Dest reads the REALITY target of a template ("" when there is none).
-func Dest(t proto.Template) (dest string, serverNames []string) {
+// SetServerNames keeps a template's REALITY target and changes the names it is shown under:
+// links carry the first, the node lets in clients that send any of them.
+func SetServerNames(t proto.Template, names []string) error {
 	r, ok := t["reality-config"].(map[string]any)
 	if !ok {
-		return "", nil
+		return &proto.Error{Code: "dest_no_reality", Field: "reality-config"}
 	}
-	dest, _ = r["dest"].(string)
-	if names, ok := r["server-names"].([]any); ok {
-		for _, n := range names {
-			if s, ok := n.(string); ok {
-				serverNames = append(serverNames, s)
-			}
-		}
+	list := make([]any, 0, len(names))
+	for _, n := range names {
+		list = append(list, n)
 	}
-	return dest, serverNames
+	r["server-names"] = list
+	return nil
+}
+
+// Dest reads the REALITY target of a template ("" when there is none): proto.RealityDest,
+// which the node reads its own site's names with too.
+func Dest(t proto.Template) (dest string, serverNames []string) {
+	return proto.RealityDest(t)
 }
 
 // Rekey gives a copy of an inbound keys of its own, so the copy and the original never

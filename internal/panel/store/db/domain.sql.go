@@ -169,7 +169,7 @@ func (q *Queries) CountTariffs(ctx context.Context) (int64, error) {
 const createInbound = `-- name: CreateInbound :one
 INSERT INTO inbounds (node_id, name, preset, port, enabled, config, created_at, updated_at)
 VALUES ($1, $2, $3, $4, 1, $5, $6, $7)
-RETURNING id, node_id, name, preset, port, enabled, created_at, updated_at, display_name, config, auto_port, auto_sni, outbound, exit_node_id, pool_id, listen
+RETURNING id, node_id, name, preset, port, enabled, created_at, updated_at, display_name, config, auto_port, auto_sni, outbound, exit_node_id, pool_id, listen, no_auto, tags, cert_pem, key_pem
 `
 
 type CreateInboundParams struct {
@@ -210,6 +210,10 @@ func (q *Queries) CreateInbound(ctx context.Context, arg CreateInboundParams) (I
 		&i.ExitNodeID,
 		&i.PoolID,
 		&i.Listen,
+		&i.NoAuto,
+		&i.Tags,
+		&i.CertPem,
+		&i.KeyPem,
 	)
 	return i, err
 }
@@ -405,7 +409,7 @@ func (q *Queries) DeleteTariffTerms(ctx context.Context, tariffID int64) error {
 }
 
 const getInbound = `-- name: GetInbound :one
-SELECT id, node_id, name, preset, port, enabled, created_at, updated_at, display_name, config, auto_port, auto_sni, outbound, exit_node_id, pool_id, listen FROM inbounds WHERE id = $1
+SELECT id, node_id, name, preset, port, enabled, created_at, updated_at, display_name, config, auto_port, auto_sni, outbound, exit_node_id, pool_id, listen, no_auto, tags, cert_pem, key_pem FROM inbounds WHERE id = $1
 `
 
 func (q *Queries) GetInbound(ctx context.Context, id int64) (Inbound, error) {
@@ -428,6 +432,10 @@ func (q *Queries) GetInbound(ctx context.Context, id int64) (Inbound, error) {
 		&i.ExitNodeID,
 		&i.PoolID,
 		&i.Listen,
+		&i.NoAuto,
+		&i.Tags,
+		&i.CertPem,
+		&i.KeyPem,
 	)
 	return i, err
 }
@@ -670,7 +678,7 @@ func (q *Queries) ListBoundDeviceSlots(ctx context.Context, userID int64) ([]Lis
 }
 
 const listInbounds = `-- name: ListInbounds :many
-SELECT id, node_id, name, preset, port, enabled, created_at, updated_at, display_name, config, auto_port, auto_sni, outbound, exit_node_id, pool_id, listen FROM inbounds ORDER BY id
+SELECT id, node_id, name, preset, port, enabled, created_at, updated_at, display_name, config, auto_port, auto_sni, outbound, exit_node_id, pool_id, listen, no_auto, tags, cert_pem, key_pem FROM inbounds ORDER BY id
 `
 
 func (q *Queries) ListInbounds(ctx context.Context) ([]Inbound, error) {
@@ -699,6 +707,10 @@ func (q *Queries) ListInbounds(ctx context.Context) ([]Inbound, error) {
 			&i.ExitNodeID,
 			&i.PoolID,
 			&i.Listen,
+			&i.NoAuto,
+			&i.Tags,
+			&i.CertPem,
+			&i.KeyPem,
 		); err != nil {
 			return nil, err
 		}
@@ -714,7 +726,7 @@ func (q *Queries) ListInbounds(ctx context.Context) ([]Inbound, error) {
 }
 
 const listNodeInbounds = `-- name: ListNodeInbounds :many
-SELECT id, node_id, name, preset, port, enabled, created_at, updated_at, display_name, config, auto_port, auto_sni, outbound, exit_node_id, pool_id, listen FROM inbounds WHERE node_id = $1 ORDER BY id
+SELECT id, node_id, name, preset, port, enabled, created_at, updated_at, display_name, config, auto_port, auto_sni, outbound, exit_node_id, pool_id, listen, no_auto, tags, cert_pem, key_pem FROM inbounds WHERE node_id = $1 ORDER BY id
 `
 
 func (q *Queries) ListNodeInbounds(ctx context.Context, nodeID int64) ([]Inbound, error) {
@@ -743,6 +755,10 @@ func (q *Queries) ListNodeInbounds(ctx context.Context, nodeID int64) ([]Inbound
 			&i.ExitNodeID,
 			&i.PoolID,
 			&i.Listen,
+			&i.NoAuto,
+			&i.Tags,
+			&i.CertPem,
+			&i.KeyPem,
 		); err != nil {
 			return nil, err
 		}
@@ -817,6 +833,34 @@ func (q *Queries) ListSlots(ctx context.Context) ([]Slot, error) {
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTariffIDs = `-- name: ListTariffIDs :many
+SELECT id FROM tariffs WHERE id = ANY($1::bigint[]) ORDER BY id
+`
+
+// The plans of ids that exist, archived ones too.
+func (q *Queries) ListTariffIDs(ctx context.Context, ids []int64) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listTariffIDs, pq.Array(ids))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -1214,6 +1258,31 @@ func (q *Queries) ListUsersToReset(ctx context.Context, now int64) ([]ListUsersT
 	return items, nil
 }
 
+const lockTariffSort = `-- name: LockTariffSort :one
+SELECT sort FROM tariffs WHERE id = $1 FOR NO KEY UPDATE
+`
+
+// The tariff's place, held until the transaction ends: an update that keeps it does not
+// write back a place a reorder has just changed.
+func (q *Queries) LockTariffSort(ctx context.Context, id int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, lockTariffSort, id)
+	var sort int64
+	err := row.Scan(&sort)
+	return sort, err
+}
+
+const maxTariffSort = `-- name: MaxTariffSort :one
+SELECT COALESCE(MAX(sort), 0)::bigint FROM tariffs WHERE archived = 0
+`
+
+// The last place on the list: a new tariff goes after it.
+func (q *Queries) MaxTariffSort(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, maxTariffSort)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const pruneDevices = `-- name: PruneDevices :exec
 DELETE FROM devices WHERE last_seen < $1
 `
@@ -1256,6 +1325,50 @@ func (q *Queries) ResetUserTraffic(ctx context.Context, arg ResetUserTrafficPara
 	return err
 }
 
+const setInboundCert = `-- name: SetInboundCert :one
+UPDATE inbounds SET cert_pem = $1, key_pem = $2, updated_at = $3 WHERE id = $4 RETURNING id, node_id, name, preset, port, enabled, created_at, updated_at, display_name, config, auto_port, auto_sni, outbound, exit_node_id, pool_id, listen, no_auto, tags, cert_pem, key_pem
+`
+
+type SetInboundCertParams struct {
+	CertPem   string
+	KeyPem    string
+	UpdatedAt int64
+	ID        int64
+}
+
+func (q *Queries) SetInboundCert(ctx context.Context, arg SetInboundCertParams) (Inbound, error) {
+	row := q.db.QueryRowContext(ctx, setInboundCert,
+		arg.CertPem,
+		arg.KeyPem,
+		arg.UpdatedAt,
+		arg.ID,
+	)
+	var i Inbound
+	err := row.Scan(
+		&i.ID,
+		&i.NodeID,
+		&i.Name,
+		&i.Preset,
+		&i.Port,
+		&i.Enabled,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DisplayName,
+		&i.Config,
+		&i.AutoPort,
+		&i.AutoSni,
+		&i.Outbound,
+		&i.ExitNodeID,
+		&i.PoolID,
+		&i.Listen,
+		&i.NoAuto,
+		&i.Tags,
+		&i.CertPem,
+		&i.KeyPem,
+	)
+	return i, err
+}
+
 const setNodeState = `-- name: SetNodeState :exec
 INSERT INTO node_state (key, value) VALUES ($1, $2)
 ON CONFLICT (key) DO UPDATE SET value = excluded.value
@@ -1283,6 +1396,20 @@ type SetTariffDeviceModeParams struct {
 // A statement of its own, beside CreateTariff and UpdateTariff, which stay as they are.
 func (q *Queries) SetTariffDeviceMode(ctx context.Context, arg SetTariffDeviceModeParams) error {
 	_, err := q.db.ExecContext(ctx, setTariffDeviceMode, arg.DeviceMode, arg.ID)
+	return err
+}
+
+const setTariffSort = `-- name: SetTariffSort :exec
+UPDATE tariffs SET sort = $1 WHERE id = $2 AND archived = 0
+`
+
+type SetTariffSortParams struct {
+	Sort int64
+	ID   int64
+}
+
+func (q *Queries) SetTariffSort(ctx context.Context, arg SetTariffSortParams) error {
+	_, err := q.db.ExecContext(ctx, setTariffSort, arg.Sort, arg.ID)
 	return err
 }
 
@@ -1465,7 +1592,7 @@ func (q *Queries) TotalTrafficHourly(ctx context.Context, hour int64) ([]TotalTr
 }
 
 const updateInbound = `-- name: UpdateInbound :one
-UPDATE inbounds SET port = $1, enabled = $2, config = $3, display_name = $4, updated_at = $5 WHERE id = $6 RETURNING id, node_id, name, preset, port, enabled, created_at, updated_at, display_name, config, auto_port, auto_sni, outbound, exit_node_id, pool_id, listen
+UPDATE inbounds SET port = $1, enabled = $2, config = $3, display_name = $4, updated_at = $5 WHERE id = $6 RETURNING id, node_id, name, preset, port, enabled, created_at, updated_at, display_name, config, auto_port, auto_sni, outbound, exit_node_id, pool_id, listen, no_auto, tags, cert_pem, key_pem
 `
 
 type UpdateInboundParams struct {
@@ -1504,6 +1631,10 @@ func (q *Queries) UpdateInbound(ctx context.Context, arg UpdateInboundParams) (I
 		&i.ExitNodeID,
 		&i.PoolID,
 		&i.Listen,
+		&i.NoAuto,
+		&i.Tags,
+		&i.CertPem,
+		&i.KeyPem,
 	)
 	return i, err
 }

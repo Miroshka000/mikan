@@ -22,14 +22,17 @@ import (
 	"sync/atomic"
 	"time"
 
+	"mikan/internal/frontpage"
 	"mikan/internal/nodeapi"
 	"mikan/internal/pace"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/model"
-	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/warp"
 	"mikan/internal/proto"
+	"mikan/internal/release"
+	"mikan/internal/sub/build"
+	"mikan/internal/sub/mihomo"
 )
 
 // Node is the subset of the node API the syncer needs.
@@ -62,6 +65,7 @@ type Syncer struct {
 	mu          sync.Mutex
 	stateKey    string
 	policyKey   string
+	filterKey   string
 	lastApplied nodeapi.ApplyResult
 	// ports are the inbounds' ports in the state of lastApplied, by name; replaced, never
 	// changed in place: health views share it.
@@ -70,6 +74,13 @@ type Syncer struct {
 	failedKey   string    // the state key the last failed Apply was for
 	retry       retry     // the pace of attempts at a node that does not answer
 	badInbounds string    // the inbounds left out of the state, as last logged
+	nodeVersion string    // the version the node last reported; "" until it did
+	// routeAudiences are the clients the routing's rules of the last state built name
+	// (routing.go), for applyPolicyChange.
+	routeAudiences []routeAudience
+
+	// Only the state loop touches this: how the last send of each geo base went (geopush.go).
+	geoSent map[string]geoSend
 
 	// Only the counters loop touches these.
 	counterFails int       // consecutive failed pulls
@@ -162,6 +173,13 @@ func (s *Syncer) Health() HealthView {
 	return h
 }
 
+// version is what the node last reported of its version; "" until it did.
+func (s *Syncer) version() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.nodeVersion
+}
+
 // Online returns the node's live connection view keyed by slot name.
 func (s *Syncer) Online() map[string]nodeapi.Online { return *s.online.Load() }
 
@@ -197,7 +215,7 @@ func (s *Syncer) run(ctx context.Context) {
 			if !pace.Sleep(ctx, 150*time.Millisecond) {
 				return
 			}
-			s.pushPolicies(ctx, true)
+			s.applyPolicyChange(ctx)
 		}
 	}
 }
@@ -215,17 +233,25 @@ func (s *Syncer) desiredPin(ctx context.Context) (st nodeapi.DesiredState, pin s
 	}
 	inbounds := snap.inbounds
 	st.Inbounds = []nodeapi.Inbound{}
-	if st.Warp, err = s.warp(ctx, n, inbounds); err != nil {
+	cas, err := domain.LoadCascadeWith(ctx, q, inbounds)
+	if err != nil {
 		return st, "", err
 	}
-	if st.Relay, st.Exits, err = s.cascade(ctx, n, inbounds); err != nil {
+	if st.Relay, st.Exits, err = s.cascade(ctx, n, inbounds, cas); err != nil {
 		return st, "", err
 	}
-	if s.local {
-		// The panel runs next to its own node, so its HTTPS port is the self-steal REALITY target.
-		if st.SelfStealPort, _, err = settings.Get[int](ctx, s.m.set, settings.KeyPanelPort); err != nil {
-			return st, "", err
-		}
+	if st.Warp, err = s.warp(ctx, n, inbounds, st.Relay != nil); err != nil {
+		return st, "", err
+	}
+	// The REALITY target on the node's own domain: the panel's HTTPS next to its own node, a
+	// remote node's own site on loopback (selfsteal.go).
+	if st.SelfStealPort, st.SelfStealServe, err = s.selfSteal(ctx, n); err != nil {
+		return st, "", err
+	}
+	st.EgressIPVersion = n.EgressIpVersion
+	endpoint, err := domain.EndpointName(ctx, s.m.set, n)
+	if err != nil {
+		return st, "", err
 	}
 	var bad []string
 	for _, in := range inbounds {
@@ -245,7 +271,8 @@ func (s *Syncer) desiredPin(ctx context.Context) (st nodeapi.DesiredState, pin s
 			bad = append(bad, in.Name+": "+err.Error())
 			continue
 		}
-		ni := nodeapi.Inbound{Name: in.Name, Listen: in.Listen, Port: in.Port, Config: t.JSON()}
+		ni := nodeapi.Inbound{Name: in.Name, Listen: in.Listen, Port: in.Port, Config: t.JSON(), TLSCertPEM: in.CertPem, TLSKeyPEM: in.KeyPem,
+			ServerNames: snap.addresses.serverNames(t, in, endpoint)}
 		if in.PoolID.Valid {
 			ni.Pool = strconv.FormatInt(in.PoolID.Int64, 10)
 		}
@@ -259,30 +286,99 @@ func (s *Syncer) desiredPin(ctx context.Context) (st nodeapi.DesiredState, pin s
 		return st, "", err
 	}
 	st.Torrent = snap.torrent.Block()
-	st.Filters = snap.filters.State()
+	st.Filters = nodeFilters(snap)
+	if err := s.routing(ctx, n, snap, &st); err != nil {
+		return st, "", err
+	}
 	st.DNS = snap.exitDNS.State()
 	st.Detail = snap.detail
 	st.HTTPRedirect = n.HttpRedirect != 0 && n.Address != ""
 	st.APIAllow = s.apiAllow(ctx, n)
+	if n.Address != "" {
+		// Where the node says hello: the panel's address now, not the one in its join key.
+		if ep, err := s.m.set.Endpoint(ctx); err == nil {
+			st.PanelURL = ep.URL()
+		}
+	}
+	if st.OwnPorts, err = s.ownPorts(ctx, n); err != nil {
+		return st, "", err
+	}
 	// The front page: what the inbounds on an HTTP transport give a stranger's request, and
 	// with the shared 443 what the node's own domain gives.
 	st.FrontPage = n.FrontPage
+	if n.FrontPage == frontpage.Custom {
+		// The admin's own page goes whole. A node from before it knows only the built-in
+		// ones and would show nothing: it gets the built-in page of this installation.
+		page := frontpage.Page(frontpage.Custom)
+		version := s.version()
+		switch {
+		case page == nil:
+			st.FrontPage = ""
+		case version != "" && release.Valid(version) && !release.AtLeast(version, customPageSince):
+			st.FrontPage = frontpage.Pick(s.m.frontSeed)
+		default:
+			st.FrontHTML = string(page)
+			// The site's files go to a node that answers addresses with them; one from
+			// before them shows the first page alone.
+			if version == "" || !release.Valid(version) || release.AtLeast(version, siteFilesSince) {
+				for _, f := range frontpage.Site() {
+					st.FrontFiles = append(st.FrontFiles, nodeapi.FrontFile{Path: f.Path, Type: f.Type, Data: f.Data})
+				}
+				slices.SortFunc(st.FrontFiles, func(a, b nodeapi.FrontFile) int { return strings.Compare(a.Path, b.Path) })
+			}
+		}
+	}
+	if st.FrontPage != "" {
+		st.FrontSeed = s.m.frontSeed
+	}
 	if n.SniRouter != 0 {
-		st.Router = sniRouter(st.Inbounds, n.Domain, n.FrontPage != "")
+		own, err := s.ownNames(ctx)
+		if err != nil {
+			return st, "", err
+		}
+		st.Router = sniRouter(st.Inbounds, endpoint, st.FrontPage != "", own...)
+		if st.Router != nil && n.SniByKey != 0 {
+			st.Router.ByKey = true
+		}
 	}
 	if n.FairShare != 0 && n.ChannelMbps.Valid {
 		st.Shaping = &nodeapi.Shaping{ChannelMbps: int(n.ChannelMbps.Int64)}
 	}
-	st.Epoch, st.Policies, _ = s.policiesFrom(snap)
+	st.Epoch, st.Policies, _, st.PaymentAccess = s.policiesFrom(snap)
+	if p := st.PaymentAccess; p != nil && !slices.ContainsFunc(st.Inbounds, func(in nodeapi.Inbound) bool { return in.Name == p.Inbound }) {
+		st.PaymentAccess = nil
+	}
 	return st, pin, nil
 }
 
 func (s *Syncer) applyState(ctx context.Context) {
+	s.syncState(ctx, false)
+}
+
+// A policy change can move users into or out of an egress or routing audience as well as
+// change their quotas. Push the policies even when the route state did not change.
+func (s *Syncer) applyPolicyChange(ctx context.Context) {
+	if snap, err := s.m.snapshot(ctx, s.id); err == nil {
+		key := audienceKey(nodeFilters(snap), s.routedAudience(snap))
+		s.mu.Lock()
+		changed := key != s.filterKey
+		s.mu.Unlock()
+		if changed && s.syncState(ctx, true) {
+			return
+		}
+	}
+	// A rejected routing update must not prevent policy changes on the listeners
+	// that are already running.
+	s.pushPolicies(ctx, true)
+}
+
+func (s *Syncer) syncState(ctx context.Context, forcePolicies bool) bool {
 	st, pin, err := s.desiredPin(ctx)
 	if err != nil {
 		s.log.Error("build node state", "err", err)
-		return
+		return false
 	}
+	s.pushGeo(ctx, st.Geo)
 	key := stateKey(st)
 	now := s.m.now()
 	s.mu.Lock()
@@ -292,16 +388,16 @@ func (s *Syncer) applyState(ctx context.Context) {
 	paused := key == s.failedKey && s.retry.waiting(now)
 	s.mu.Unlock()
 	if same {
-		s.sendPolicies(ctx, st.Epoch, st.Policies, s.policiesStale(now))
-		return
+		s.sendPolicies(ctx, st.Epoch, st.Policies, forcePolicies || s.policiesStale(now))
+		return true
 	}
 	if paused {
-		return
+		return false
 	}
 	rev, err := s.nextRevision(ctx)
 	if err != nil {
 		s.log.Error("revision", "err", err)
-		return
+		return false
 	}
 	st.Revision = rev
 	res, err := s.node.Apply(ctx, st)
@@ -313,7 +409,7 @@ func (s *Syncer) applyState(ctx context.Context) {
 		if log {
 			s.log.Warn("apply node state", "err", err)
 		}
-		return
+		return false
 	}
 	if err := s.saveRevision(ctx, rev); err != nil {
 		s.log.Error("revision", "err", err)
@@ -332,6 +428,7 @@ func (s *Syncer) applyState(ctx context.Context) {
 	}
 	s.mu.Lock()
 	s.stateKey = key
+	s.filterKey = audienceKey(st.Filters, routedSlots(st.RoutingRules))
 	s.policyKey = policyKey(st.Policies)
 	s.lastPush = now
 	s.lastApplied = res
@@ -348,6 +445,7 @@ func (s *Syncer) applyState(ctx context.Context) {
 	if old := s.served.Swap(&pin); old == nil || *old != pin {
 		s.m.tlsGen.Add(1)
 	}
+	return true
 }
 
 // ServedPin is the pin of the certificate the node serves, as of the last state it took;
@@ -433,13 +531,13 @@ func (s *Syncer) policies(ctx context.Context) (epoch string, out []nodeapi.Poli
 	if err != nil {
 		return "", nil, nil, err
 	}
-	epoch, out, slotUser = s.policiesFrom(snap)
+	epoch, out, slotUser, _ = s.policiesFrom(snap)
 	return epoch, out, slotUser, nil
 }
 
 // policiesFrom builds the policies from one snapshot: the quotas refer to the counters
 // position read with them.
-func (s *Syncer) policiesFrom(snap *snapshot) (epoch string, out []nodeapi.Policy, slotUser map[string]int64) {
+func (s *Syncer) policiesFrom(snap *snapshot) (epoch string, out []nodeapi.Policy, slotUser map[string]int64, payment *nodeapi.PaymentAccess) {
 	pos := snap.counters[s.id]
 	epoch, seq := pos.epoch, pos.seq
 	slotUser = make(map[string]int64, len(snap.owners))
@@ -487,9 +585,12 @@ func (s *Syncer) policiesFrom(snap *snapshot) (epoch string, out []nodeapi.Polic
 	for _, u := range snap.users {
 		names := slotsOf[u.ID]
 		sort.Strings(names)
-		access := domain.AccessOf(u, domain.ServersOf(snap.servers, u.TariffID))
+		access := domain.AccessOf(u, snap.servers.Of(u))
 		for _, name := range names {
 			p := userPolicy(u, grants.Main(u.ID), name, seq, now, here, access, shut[u.ID], others[name])
+			if snap.payment.InboundID != 0 && u.ExpiresAt.Valid {
+				p.ExpiresAt = u.ExpiresAt.Int64
+			}
 			p.Pools = userPoolQuotas(u.ID, rows[u.ID], groupsHere, p.QuotaRemaining, grants)
 			p.TorrentExempt = snap.torrent.IsExempt(u.ID)
 			if !p.TorrentExempt {
@@ -499,12 +600,17 @@ func (s *Syncer) policiesFrom(snap *snapshot) (epoch string, out []nodeapi.Polic
 			out = append(out, p)
 		}
 	}
-	return epoch, out, slotUser
+	if in, ok := s.paymentInbound(snap); ok {
+		var ps []nodeapi.Policy
+		payment, ps = s.paymentAccess(snap, in.Name, now)
+		out = append(out, ps...)
+	}
+	return epoch, out, slotUser, payment
 }
 
 // userPolicy is the user's rules for one of the user's slots; grants is what is left of
 // the user's main grants, added to the quota, here the node's inbounds by id, access what
-// the user may connect to (the card's protocols or the tariff's servers) and shut the
+// the user may connect to (the card's protocols, its group's or its tariff's servers) and shut the
 // inbounds here the user's tariff leaves out (a closed group).
 func userPolicy(u db.User, grants int64, name string, seq int64, now time.Time, here []db.Inbound, access domain.Access, shut map[int64]bool, otherIPs []string) nodeapi.Policy {
 	// A user whose main traffic ran out still gets in: the node turns away the inbounds that
@@ -619,7 +725,12 @@ func (s *Syncer) pullCounters(ctx context.Context) {
 		// grants on the batch's transaction: a batch delivered again is skipped above,
 		// grants included.
 		b := domain.TrafficBatch{Main: map[int64]domain.Bytes{}, Pools: map[[2]int64]domain.Bytes{}, Node: s.id}
+		renewal := map[[2]int64]int64{} // user, expiry → bytes of the renewal keys
 		for slot, t := range c.Slots {
+			if id, expired, ok := domain.ParsePaymentSlot(slot); ok {
+				renewal[[2]int64{id, expired}] += t.Up + t.Down
+				continue
+			}
 			if uid, ok := owner[slot]; ok {
 				cur := b.Main[uid]
 				b.Main[uid] = domain.Bytes{Up: cur.Up + t.Up, Down: cur.Down + t.Down}
@@ -642,6 +753,9 @@ func (s *Syncer) pullCounters(ctx context.Context) {
 			}
 		}
 		if err := domain.CountTraffic(ctx, q, b, now); err != nil {
+			return err
+		}
+		if err := addPaymentTraffic(ctx, q, renewal); err != nil {
 			return err
 		}
 		// Each slot's own total, main and pools: what every bound device used.
@@ -830,6 +944,8 @@ func (s *Syncer) refreshHealth(ctx context.Context) {
 	if applied != 0 && h.Revision == applied {
 		view.Ports = s.ports
 	}
+	updated := s.nodeVersion != "" && h.Version != s.nodeVersion
+	s.nodeVersion = h.Version
 	s.health.Store(view)
 	// The node is back: what was held off for it goes out now.
 	back := s.retry.down
@@ -843,7 +959,9 @@ func (s *Syncer) refreshHealth(ctx context.Context) {
 		signal(s.policiesDirty)
 	}
 	// A node that lost its state (new volume, crash before saving) reports an older revision.
-	if h.Revision < applied || (applied == 0 && h.Revision == 0) {
+	// One that was updated holds the state as its old version saved it, without the fields
+	// that version did not know, at the same revision.
+	if updated || h.Revision < applied || (applied == 0 && h.Revision == 0) {
 		s.mu.Lock()
 		s.stateKey = ""
 		s.mu.Unlock()
@@ -888,8 +1006,9 @@ func limited(n int64) int64 {
 }
 
 // warp is the node's WARP outbound, nil when it has none or it is off. Inbounds set to
-// WARP on a node without it simply leave directly.
-func (s *Syncer) warp(ctx context.Context, n db.Node, inbounds []db.Inbound) (*nodeapi.Warp, error) {
+// WARP on a node without it simply leave directly. relay says whether the node runs its
+// relay listener (cascade).
+func (s *Syncer) warp(ctx context.Context, n db.Node, inbounds []db.Inbound, relay bool) (*nodeapi.Warp, error) {
 	w, err := s.m.st.Q.GetNodeWarp(ctx, n.ID)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && w.Enabled == 0 {
 		return nil, nil
@@ -912,6 +1031,9 @@ func (s *Syncer) warp(ctx context.Context, n db.Node, inbounds []db.Inbound) (*n
 		}
 	}
 	// Traffic other nodes relay through this one may leave by WARP too.
+	if !relay {
+		return out, nil
+	}
 	if r, err := s.m.st.Q.GetNodeRelay(ctx, n.ID); err == nil && r.Outbound == "warp" && !r.ExitNodeID.Valid {
 		out.Inbounds = append(out.Inbounds, nodeapi.RelayListener)
 	}
@@ -931,10 +1053,11 @@ func (m *Manager) Warp(ctx context.Context, id int64, force bool) (nodeapi.WarpS
 }
 
 // cascade is the node's part in cascades: its relay listener when other nodes leave
-// through it, and the other nodes it sends inbounds (and its own relay) to. Keys and
-// relays are made by the API when an exit is chosen; a missing one leaves that exit out,
-// and the inbounds behind it fail instead of going direct.
-func (s *Syncer) cascade(ctx context.Context, n db.Node, inbounds []db.Inbound) (*nodeapi.Relay, []nodeapi.Exit, error) {
+// through it now (cas), and the other nodes it sends inbounds (and its own relay) to. Keys
+// and relays are made by the API when an exit is chosen; a missing one leaves that exit
+// out, and the inbounds behind it fail instead of going direct. A key of a node that no
+// longer leaves through this one stays in the database, out of the listener.
+func (s *Syncer) cascade(ctx context.Context, n db.Node, inbounds []db.Inbound, cas *domain.Cascade) (*nodeapi.Relay, []nodeapi.Exit, error) {
 	q := s.m.st.Q
 	if n.Enabled == 0 {
 		return nil, nil, nil
@@ -950,7 +1073,7 @@ func (s *Syncer) cascade(ctx context.Context, n db.Node, inbounds []db.Inbound) 
 		if err != nil {
 			return nil, nil, err
 		}
-		if len(users) > 0 {
+		if users = cas.RelaySources(n.ID, users); len(users) > 0 {
 			t, err := proto.Parse(own.Config)
 			if err != nil {
 				return nil, nil, err
@@ -980,7 +1103,7 @@ func (s *Syncer) cascade(ctx context.Context, n db.Node, inbounds []db.Inbound) 
 	}
 	var exits []nodeapi.Exit
 	for _, id := range order {
-		e, err := s.exitTo(ctx, n.ID, id)
+		e, err := s.exitTo(ctx, n, id)
 		if err != nil {
 			s.log.Warn("cascade exit", "exit", id, "err", err)
 			// Still name the exit, with no way to reach it: the inbounds fail, not leak.
@@ -992,8 +1115,10 @@ func (s *Syncer) cascade(ctx context.Context, n db.Node, inbounds []db.Inbound) 
 	return relay, exits, nil
 }
 
-// exitTo is the outbound from node src to node id's relay.
-func (s *Syncer) exitTo(ctx context.Context, src, id int64) (nodeapi.Exit, error) {
+// exitTo is the outbound from node src to node id's relay, over the IP version of their link
+// (domain.ExitTransport): an IPv6 address the exit no longer has is an error, which leaves
+// the exit unreachable until the admin or the exit puts it right.
+func (s *Syncer) exitTo(ctx context.Context, src db.Node, id int64) (nodeapi.Exit, error) {
 	q := s.m.st.Q
 	x, err := q.GetNode(ctx, id)
 	if err != nil {
@@ -1006,37 +1131,37 @@ func (s *Syncer) exitTo(ctx context.Context, src, id int64) (nodeapi.Exit, error
 	if err != nil {
 		return nodeapi.Exit{}, err
 	}
-	key, err := q.GetRelayUser(ctx, db.GetRelayUserParams{ExitNodeID: id, SrcNodeID: src})
+	link, err := q.GetRelayLink(ctx, db.GetRelayLinkParams{ExitNodeID: id, SrcNodeID: src.ID})
 	if err != nil {
 		return nodeapi.Exit{}, err
 	}
-	host := domain.NodeHost(x)
-	if x.Address == "" {
-		// The panel's own node: clients reach it at the panel's address.
-		ep, err := settings.New(q).Endpoint(ctx)
-		if err != nil {
-			return nodeapi.Exit{}, err
-		}
-		host = ep.Host
+	host, err := domain.RelayHost(ctx, s.m.set, x)
+	if err != nil {
+		return nodeapi.Exit{}, err
 	}
 	port, err := strconv.Atoi(r.Port)
 	if err != nil || host == "" {
 		return nodeapi.Exit{}, errors.New("exit node has no address")
 	}
+	way, err := domain.ExitTransport(link.IpVersion, host, s.m.nodeIPv6(ctx, src), s.m.nodeIPv6(ctx, x))
+	if err != nil {
+		return nodeapi.Exit{}, err
+	}
 	t, err := proto.Parse(r.Config)
 	if err != nil {
 		return nodeapi.Exit{}, err
 	}
-	c, err := proto.ClientConfig(t, proto.ClientInput{Name: nodeapi.ExitName(id), Host: host, Port: port, Slot: proto.Slot{Name: domain.RelayUserName(src), UUID: key}})
+	p, err := build.Proxy(t, build.Input{Name: nodeapi.ExitName(id), Host: way.Host, Port: port, Keys: proto.Slot{Name: domain.RelayUserName(src.ID), UUID: link.Uuid},
+		Options: build.Options{IPVersion: way.IPVersion}})
 	if err != nil {
 		return nodeapi.Exit{}, err
 	}
 	// Node to node is Citrus on both ends: the key exchange is post-quantum, said here
 	// rather than left to the core's default (mihomo's was the other way).
-	if ro, ok := c.Mihomo["reality-opts"].(map[string]any); ok {
-		ro["support-x25519mlkem768"] = true
+	if p.TLS != nil && p.TLS.Reality != nil {
+		p.TLS.Reality.MLKEM = true
 	}
-	raw, _ := json.Marshal(c.Mihomo)
+	raw, _ := json.Marshal(mihomo.Proxy(p))
 	return nodeapi.Exit{Name: nodeapi.ExitName(id), Proxy: raw}, nil
 }
 
@@ -1142,15 +1267,52 @@ func countSites(ctx context.Context, q *db.Queries, c nodeapi.Counters, owner ma
 	return nil
 }
 
+// customPageSince is the first node version that shows the admin's own front page.
+const customPageSince = "0.5.2.1-rc.10"
+
+// siteFilesSince is the first node version that answers the addresses of a site of several files.
+const siteFilesSince = "0.5.2.1-rc.11"
+
+// byKeySince is the first node version whose SNI router tells REALITY inbounds that share a
+// name apart by key (nodeapi.SNIRouter.ByKey).
+const byKeySince = "0.5.2.1-rc.12"
+
+// RoutesByKey says whether a node that reported version v tells REALITY inbounds that share a
+// name apart by key (since).
+func RoutesByKey(v string) bool { return since(v, byKeySince) }
+
+// mayRouteByKey says whether the panel may put REALITY inbounds that share a name behind the
+// router of a node that reported version v, as the node's setting asks: not on a node known to
+// be older than byKeySince, which ignores the setting and hands the name to one inbound alone.
+// A node that has not reported yet (right after the panel starts) is left to its setting.
+func mayRouteByKey(v string) bool { return v == "" || RoutesByKey(v) }
+
+// since says whether a node that reported version v has what came with version first: a build
+// with no release number (a developer's) has it all, a node that has not reported yet is not
+// counted on.
+func since(v, first string) bool {
+	return v != "" && (!release.Valid(v) || release.AtLeast(v, first))
+}
+
 // sniRouter is the node's SNI router for the inbounds marked for it: each by the names its
 // clients ask for, the first REALITY one taking any other name (it passes a stranger on to
 // its target, as on a port of its own). With front, the node's front page takes the node's
-// own domain, unless an inbound asks for it, and a ClientHello with no name. nil when no
-// inbound is marked, and with only the page when an inbound of its own holds TCP 443.
-func sniRouter(inbounds []nodeapi.Inbound, nodeDomain string, front bool) *nodeapi.SNIRouter {
+// names, nodeDomain and own (the panel's own node has the panel's), unless an inbound asks
+// for one, and a ClientHello with no name only on a node with no name at all (frontStub).
+// nil when no inbound is marked, and with only the page when an inbound of its own holds
+// TCP 443.
+//
+// An inbound behind a CDN or another server (its clients are given that server's address)
+// takes any other name instead, and a ClientHello with no name too: what connects to the
+// node for it is the CDN, which asks for the name its own settings give the origin (the
+// origin's host, the zone's apex, no name at all when the origin is an address), and that
+// name is nothing the panel knows. A stranger with a name of his own gets what the inbound
+// gives a request that is not its client's: the node's certificate and its front page.
+func sniRouter(inbounds []nodeapi.Inbound, nodeDomain string, front bool, own ...string) *nodeapi.SNIRouter {
 	r := &nodeapi.SNIRouter{}
 	taken := map[string]bool{}
 	busy := false // TCP 443 held by an inbound outside the router
+	origin := ""  // the first inbound behind a CDN or another server
 	for _, in := range inbounds {
 		t, err := proto.Parse(string(in.Config))
 		if err != nil {
@@ -1168,12 +1330,15 @@ func sniRouter(inbounds []nodeapi.Inbound, nodeDomain string, front bool) *nodea
 		if r.Default == "" && proto.Reality(t) {
 			r.Default = in.Name
 		}
+		if origin == "" && !proto.Reality(t) && t.Ext().Client.Server != "" {
+			origin = in.Name
+		}
+	}
+	if origin != "" {
+		r.Default = origin
 	}
 	if front {
-		if d := strings.ToLower(strings.TrimSuffix(nodeDomain, ".")); d != "" && !taken[d] {
-			r.Stub = append(r.Stub, d)
-		}
-		r.Stub = append(r.Stub, "")
+		r.Stub = frontStub(append([]string{nodeDomain}, own...), taken, origin != "")
 	}
 	if len(r.Routes) == 0 && (len(r.Stub) == 0 || busy) {
 		return nil

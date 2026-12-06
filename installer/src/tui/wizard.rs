@@ -15,7 +15,8 @@ use ratatui::widgets::{LineGauge, Paragraph};
 
 use super::Screen;
 use super::widgets::{
-    ACCENT, Card, DIM, ERR, FAINT, Input, OK, Task, checkbox, dim, field, field_styled, item, level_color, level_span, qr, spinner, wrap,
+    ACCENT, Card, DIM, ERR, FAINT, Input, OK, Task, checkbox, dim, field, field_styled, item, level_color, level_span, link_field, qr,
+    spinner, wrap,
 };
 use crate::acme;
 use crate::net::{self, DomainCheck};
@@ -33,6 +34,7 @@ enum Page {
     Email,
     Proxy,
     Options,
+    Mode,
     Confirm,
     Install,
     Sites,
@@ -42,6 +44,12 @@ enum Page {
 const LANGS: [(&str, &str, &str); 2] = [
     ("en", "English", "the panel, subscription pages and bot in English"),
     ("ru", "Русский", "админка, страницы подписки и бот на русском"),
+];
+
+const MODES: [(&str, &str, &str); 3] = [
+    ("auto", "Auto", "creates default connections (VLESS XHTTP, Hysteria2, TUIC, VLESS Vision)"),
+    ("manual", "Manual", "starts without default connections; full protocol forms from the schema"),
+    ("expert", "Expert", "starts without default connections; extended protocol keys and formats"),
 ];
 
 struct StepView {
@@ -57,6 +65,7 @@ pub struct Wizard {
     page: Page,
     tick: usize,
     lang: usize,
+    mode: usize,
     checks: Task<Vec<Check>>,
     detect: Task<Option<Ipv4Addr>>,
     host: Input,
@@ -97,10 +106,12 @@ impl Wizard {
         let plan = Plan::from(&opts);
         let node = plan.node();
         let lang = LANGS.iter().position(|l| l.0 == plan.lang).unwrap_or(0);
+        let mode = plan.mode.as_deref().and_then(|m| MODES.iter().position(|x| x.0 == m)).unwrap_or(0);
         let mut w = Self {
             page: if node || opts.lang.is_some() { Page::Checks } else { Page::Lang },
             tick: 0,
             lang,
+            mode,
             checks: Task::Idle,
             detect: Task::Idle,
             host: Input::new(&plan.host),
@@ -176,7 +187,7 @@ impl Wizard {
         let pages: &[Page] = if self.node() {
             &[Page::Checks, Page::Confirm]
         } else {
-            &[Page::Lang, Page::Checks, Page::Address, Page::Domain, Page::Options, Page::Confirm]
+            &[Page::Lang, Page::Checks, Page::Address, Page::Domain, Page::Options, Page::Mode, Page::Confirm]
         };
         let page = if matches!(self.page, Page::Email | Page::Proxy) { Page::Domain } else { self.page };
         pages.iter().position(|p| *p == page).map(|i| (i + 1, pages.len()))
@@ -204,7 +215,8 @@ impl Wizard {
                 }
             }
             Page::Confirm if self.node() => Page::Checks,
-            Page::Confirm => Page::Options,
+            Page::Mode => Page::Options,
+            Page::Confirm => Page::Mode,
             p => p,
         };
     }
@@ -256,8 +268,12 @@ impl Wizard {
                 self.port_err = check_port(&p);
                 if self.port_err.is_empty() {
                     self.plan.port = p.parse().unwrap_or(self.plan.port);
-                    self.page = Page::Confirm;
+                    self.page = Page::Mode;
                 }
+            }
+            Page::Mode => {
+                self.plan.mode = Some(MODES[self.mode].0.to_owned());
+                self.page = Page::Confirm;
             }
             Page::Confirm => self.start_install(),
             Page::Install => {
@@ -551,7 +567,9 @@ impl Screen for Wizard {
         match (self.page, k.code) {
             (Page::Lang, KeyCode::Up | KeyCode::Char('k')) => self.lang = self.lang.saturating_sub(1),
             (Page::Lang, KeyCode::Down | KeyCode::Char('j')) => self.lang = (self.lang + 1).min(LANGS.len() - 1),
-            (Page::Lang | Page::Checks | Page::Docker | Page::Proxy | Page::Confirm, KeyCode::Char('q')) => return true,
+            (Page::Mode, KeyCode::Up | KeyCode::Char('k')) => self.mode = self.mode.saturating_sub(1),
+            (Page::Mode, KeyCode::Down | KeyCode::Char('j')) => self.mode = (self.mode + 1).min(MODES.len() - 1),
+            (Page::Lang | Page::Checks | Page::Docker | Page::Proxy | Page::Mode | Page::Confirm, KeyCode::Char('q')) => return true,
             (Page::Proxy, KeyCode::Char('n')) => {
                 self.plan.proxy_rule = false;
                 self.page = Page::Options;
@@ -590,6 +608,7 @@ impl Screen for Wizard {
             Page::Email => self.draw_email(f),
             Page::Proxy => self.draw_proxy(f),
             Page::Options => self.draw_options(f),
+            Page::Mode => self.draw_mode(f),
             Page::Confirm => self.draw_confirm(f),
             Page::Install => self.draw_install(f),
             Page::Sites => self.draw_sites(f),
@@ -811,6 +830,14 @@ impl Wizard {
         f.render_widget(Paragraph::new(rest), tail);
     }
 
+    fn draw_mode(&self, f: &mut Frame) {
+        let keys = [("↑↓", "choose"), ("enter", "next"), ("esc", "back"), ("q", "quit")];
+        let lead = "How connections are set up on this node. You can switch it later per node and in the panel's settings.";
+        let w = Card::body_width(f.area());
+        let lines = MODES.iter().enumerate().map(|(i, (_, name, hint))| item(name, hint, i == self.mode, w)).collect();
+        Self::page(f, self.card("Node mode", lead, &keys), lines);
+    }
+
     fn draw_confirm(&self, f: &mut Frame) {
         let keys = [("enter", "install"), ("esc", "back"), ("q", "quit")];
         let p = &self.plan;
@@ -835,6 +862,7 @@ impl Wizard {
                 lines.extend(field("Port 80", format!("{}: {rule}", front.name()), w));
             }
             lines.extend(field("Panel port", p.port.to_string(), w));
+            lines.extend(field("Node mode", MODES[self.mode].1, w));
         }
         let fw = match (self.ufw, p.firewall) {
             (false, _) => "ufw is off",
@@ -1046,7 +1074,7 @@ impl Wizard {
             }
             return;
         }
-        let mut lines = field("Panel", o.url.clone(), w);
+        let mut lines = link_field("Panel", &o.url, w);
         lines.extend(field("Login", o.login.clone(), w));
         lines.extend(field_styled("Password", o.password.clone(), Style::new().fg(ACCENT).bold(), w));
         lines.push(Line::from(""));

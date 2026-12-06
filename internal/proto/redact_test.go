@@ -1,6 +1,7 @@
 package proto
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -58,5 +59,44 @@ func TestRedactAndRestore(t *testing.T) {
 	// What does not parse is shown as nothing, never as it is.
 	if Redact("type: [") != "" {
 		t.Fatalf("an unparsed template was shown")
+	}
+}
+
+// An expert's own client configs may write any key out: a reader that may not see secrets
+// gets all of them hidden, they come back on save, and a Hidden with nothing saved to take
+// back is refused, not saved as no configs at all.
+func TestRedactClientFormats(t *testing.T) {
+	const saved = "type: anytls\nalpn: [h2]\nmikan:\n  expert: true\n  client_formats:\n    clash:\n      password: CLASH-PASS\n    uri: anytls://URI-PASS@{server}:{port}\n"
+	red := Redact(saved)
+	for _, leak := range []string{"CLASH-PASS", "URI-PASS"} {
+		if strings.Contains(red, leak) {
+			t.Fatalf("redacted template holds %s:\n%s", leak, red)
+		}
+	}
+	got, err := Parse(Restore(red, saved))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cf := got.Ext().ClientFormats; cf == nil || cf.Clash["password"] != "CLASH-PASS" || cf.URI != "anytls://URI-PASS@{server}:{port}" {
+		t.Fatalf("restored client formats: %+v", cf)
+	}
+	lost, err := Parse(Restore(red, "type: anytls\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pe *Error
+	if err := Validate(lost, Options{}); !errors.As(err, &pe) || pe.Code != "config_client_formats" {
+		t.Fatalf("an unrestored Hidden in place of the client formats: %v", err)
+	}
+}
+
+// A template's schema fields (a node profile's item) hide the same secrets under the same
+// keys and keep the rest.
+func TestRedactFields(t *testing.T) {
+	fields := map[string]any{"transport": "tcp", "password": "PASS", "reality-config": map[string]any{"dest": "www.microsoft.com:443", "private-key": "KEY"}}
+	RedactFields(fields)
+	rc := fields["reality-config"].(map[string]any)
+	if fields["password"] != Hidden || rc["private-key"] != Hidden || rc["dest"] != "www.microsoft.com:443" || fields["transport"] != "tcp" {
+		t.Fatalf("redacted fields: %v", fields)
 	}
 }

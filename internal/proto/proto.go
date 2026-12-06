@@ -21,12 +21,23 @@ const extKey = "mikan"
 
 // Ext is the "mikan" section.
 type Ext struct {
-	Flow   string          `json:"flow,omitempty" yaml:"flow,omitempty"` // vless: xtls-rprx-vision
-	TLS    string          `json:"tls,omitempty" yaml:"tls,omitempty"`   // "node": use the node certificate
-	Client ClientOverrides `json:"client,omitzero" yaml:"client,omitempty"`
-	CDN    *CDN            `json:"cdn,omitempty" yaml:"cdn,omitempty"` // apps reach it through a CDN (cdn.go)
+	Flow          string          `json:"flow,omitempty" yaml:"flow,omitempty"` // vless: xtls-rprx-vision
+	TLS           string          `json:"tls,omitempty" yaml:"tls,omitempty"`   // "node": use the node certificate
+	Expert        bool            `json:"expert,omitempty" yaml:"expert,omitempty"`
+	Client        ClientOverrides `json:"client,omitzero" yaml:"client,omitempty"`
+	ClientFormats *ClientFormats  `json:"client_formats,omitempty" yaml:"client_formats,omitempty"`
+	CDN           *CDN            `json:"cdn,omitempty" yaml:"cdn,omitempty"` // apps reach it through a CDN (cdn.go)
 	// SNI443: behind the node's SNI router on 443 (sni443.go).
 	SNI443 bool `json:"sni443,omitempty" yaml:"sni443,omitempty"`
+}
+
+// ClientFormats holds expert per-format client configuration overrides for Clash, sing-box,
+// Xray (JSON objects merged onto the generated proxy/outbound) and raw share URI.
+type ClientFormats struct {
+	Clash   map[string]any `json:"clash,omitempty" yaml:"clash,omitempty"`
+	Singbox map[string]any `json:"singbox,omitempty" yaml:"singbox,omitempty"`
+	Xray    map[string]any `json:"xray,omitempty" yaml:"xray,omitempty"`
+	URI     string         `json:"uri,omitempty" yaml:"uri,omitempty"`
 }
 
 // ClientOverrides change what clients get without touching the server side, e.g. a CDN
@@ -91,6 +102,17 @@ var rules = map[string]rule{
 // managed keys are set by the node; the rest of the forbidden list would let a template
 // route around the node's REJECT rules or read files on the server.
 var managed = []string{"name", "port", "listen", "users", "certificate", "private-key"}
+
+// guarded keys stay refused where an expert template may use keys beyond its type's list
+// (mikan.expert): rule, proxy, routing-mark and egress-guard would take the listener's users
+// past the node's REJECT rules and the core's egress guard, to the server's loopback and the
+// cloud metadata; the PROXY protocol and the trusted proxies would take any peer's word for
+// a client's address; fallback-page, ech-key, client-auth-cert and xdrive-config read files
+// on the server, fallback-page handing one to every stranger; fallbacks, fallback,
+// shadow-tls, res-tls, jls-config and realm-opts dial addresses no check here has seen; udp
+// and kcp-tun bind a UDP port the panel may give another listener.
+var guarded = []string{"rule", "proxy", "routing-mark", "egress-guard", "proxy-protocol", "proxy-protocol-trusted", "trusted-proxy-header", "trusted-proxies",
+	"fallback-page", "ech-key", "client-auth-cert", "xdrive-config", "fallbacks", "fallback", "shadow-tls", "res-tls", "jls-config", "realm-opts", "udp", "kcp-tun"}
 
 // Parse reads a YAML (or JSON) template.
 func Parse(src string) (Template, error) {
@@ -209,6 +231,21 @@ func (t Template) str(key string) string {
 	return s
 }
 
+// HasExtraKeys reports whether t uses listener keys outside the standard per-type allowlist
+// that expert mode lets through (not the managed or guarded ones, refused in every mode).
+func HasExtraKeys(t Template) bool {
+	r, ok := rules[t.Type()]
+	if !ok {
+		return false
+	}
+	for k := range t {
+		if k != "type" && k != extKey && !slices.Contains(managed, k) && !slices.Contains(guarded, k) && !slices.Contains(r.keys, k) {
+			return true
+		}
+	}
+	return false
+}
+
 // Validate checks a template against the per-type allow list and mikan's rules. The node
 // still parses it with mihomo before applying (see node.Validate).
 func Validate(t Template, o Options) error {
@@ -217,29 +254,41 @@ func Validate(t Template, o Options) error {
 	if !ok {
 		return &Error{Code: "config_type", Field: "type", Detail: typ}
 	}
-	for k := range t {
-		switch {
-		case k == "type" || k == extKey:
-		case slices.Contains(managed, k):
-			return fail("config_managed", k)
-		case !slices.Contains(r.keys, k):
-			return fail("config_key", k)
-		}
-	}
 	if raw, ok := t[extKey]; ok {
 		m, isMap := raw.(map[string]any)
 		if !isMap {
 			return fail("config_key", extKey)
 		}
-		for k := range m {
-			if k != "flow" && k != "tls" && k != "client" && k != "cdn" && k != "sni443" {
+		for k, v := range m {
+			switch k {
+			case "flow", "tls", "expert", "client", "cdn", "sni443":
+			case "client_formats":
+				// A reader's Hidden with nothing saved to take back stays a string (Restore):
+				// refused here, not dropped unseen by Ext.
+				if _, isMap := v.(map[string]any); !isMap {
+					return fail("config_client_formats", extKey+"."+k)
+				}
+			default:
 				return fail("config_key", extKey+"."+k)
 			}
 		}
 	}
 	ext := t.Ext()
+	allowExtra := o.AllowExtraKeys || ext.Expert
+	for k := range t {
+		switch {
+		case k == "type" || k == extKey:
+		case slices.Contains(managed, k):
+			return fail("config_managed", k)
+		case slices.Contains(guarded, k), !allowExtra && !slices.Contains(r.keys, k):
+			return fail("config_key", k)
+		}
+	}
 	if ext.TLS != "" && ext.TLS != "node" {
 		return fail("config_tls", extKey+".tls")
+	}
+	if err := validateClientFormats(ext.ClientFormats); err != nil {
+		return err
 	}
 	if ext.SNI443 && !CanSNI443(t) {
 		return fail("sni443_type", extKey+".sni443")
@@ -259,7 +308,7 @@ func Validate(t Template, o Options) error {
 		}
 	}
 	if ext.Flow != "" {
-		if typ != "vless" || ext.Flow != "xtls-rprx-vision" || transport(t) != "tcp" {
+		if typ != "vless" || ext.Flow != "xtls-rprx-vision" || Transport(t) != "tcp" {
 			return fail("config_flow", extKey+".flow")
 		}
 	}
@@ -311,11 +360,15 @@ func Validate(t Template, o Options) error {
 			return err
 		}
 	}
+	if err := validateServerNames(t); err != nil {
+		return err
+	}
 	return validateExtra(t, o)
 }
 
-// transport is what a client dials over the secured channel.
-func transport(t Template) string {
+// Transport is what a VLESS or Trojan client dials over the secured channel: tcp, xhttp,
+// grpc or ws.
+func Transport(t Template) string {
 	switch {
 	case t["xhttp-config"] != nil:
 		return "xhttp"

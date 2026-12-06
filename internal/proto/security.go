@@ -20,6 +20,8 @@ type Options struct {
 	SelfStealPort int
 	// AnyDest skips the dest check (rendering clients of an already accepted template).
 	AnyDest bool
+	// AllowExtraKeys allows extra non-managed listener keys for nodes in expert mode.
+	AllowExtraKeys bool
 }
 
 func validateReality(r map[string]any, o Options) error {

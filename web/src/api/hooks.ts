@@ -1,4 +1,5 @@
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useMemo } from "react";
 import type { UsersSearch } from "../admin/search";
 import { nextOffset } from "../lib/paging";
 import { api, unwrap, type Schemas, type User } from "./client";
@@ -11,15 +12,24 @@ export const qk = {
   devices: (id: number) => ["users", "devices", id] as const,
   boundDevices: (id: number) => ["users", "bound", id] as const,
   deviceBans: (id: number) => ["users", "bans", id] as const,
+  userOnline: (id: number) => ["users", "online", id] as const,
+  userNodes: (id: number) => ["users", "nodes", id] as const,
   tariffs: ["tariffs"] as const,
   inbounds: ["inbounds"] as const,
+  // Under the inbounds: a change of any of them (or of their addresses) moves the list.
+  serverOrder: ["inbounds", "order"] as const,
   presets: ["presets"] as const,
+  inboundSchema: ["inbound-schema"] as const,
   overview: ["overview"] as const,
   traffic: (range: string) => ["traffic", range] as const,
   node: ["node"] as const,
   nodes: ["nodes"] as const,
+  nodeProfiles: ["node-profiles"] as const,
   settings: ["settings"] as const,
   sessions: ["sessions"] as const,
+  passkeys: ["passkeys"] as const,
+  identities: ["identities"] as const,
+  identityProviders: ["identity-providers"] as const,
   telegram: ["telegram"] as const,
   updates: ["updates"] as const,
   apiKeys: ["api-keys"] as const,
@@ -47,11 +57,43 @@ export const qk = {
   torrentHits: (user: number) => ["torrent", "hits", user] as const,
   speedTests: (node: number) => ["speedtests", node] as const,
   subPage: ["sub-page"] as const,
+  subPageApps: ["sub-page-apps"] as const,
   subDocs: ["sub-docs"] as const,
+  subApps: ["sub-apps"] as const,
+  subRules: ["sub-rules"] as const,
+  subTemplates: ["sub-templates"] as const,
+  subTemplate: (id: number) => ["sub-templates", "one", id] as const,
+  subSnippets: ["sub-snippets"] as const,
+  readySubTemplates: ["sub-templates-ready"] as const,
+  userSubLog: (id: number) => ["users", "sub-log", id] as const,
   folders: ["folders"] as const,
+  userTemplates: ["user-templates"] as const,
+  customFields: ["custom-fields"] as const,
+  groups: ["groups"] as const,
+  // Under the groups: a group's page is read again with them.
+  groupPage: (id: number) => ["groups", "page", id] as const,
+  lifecycle: ["lifecycle"] as const,
+  // Under the users: a change of any of them may move who the removal reaches.
+  inactive: (days: number) => ["users", "inactive", days] as const,
   nodeTraffic: (node: number, range: string) => ["node-traffic", node, range] as const,
   nodeShares: (range: string) => ["node-shares", range] as const,
+  nodeClients: (node: number, q: string) => ["node-clients", node, q] as const,
+  nodeReports: (node: number, range: string) => ["node-reports", node, range] as const,
+  nodeAutoEvents: (node: number) => ["node-auto-events", node] as const,
+  // The server's routing: a change of any part is read again under the one prefix, as the
+  // profiles name the proxies and groups and list the nodes they are assigned to.
+  routing: ["routing"] as const,
+  routingOutbounds: ["routing", "outbounds"] as const,
+  routingGroups: ["routing", "groups"] as const,
+  routingProfiles: ["routing", "profiles"] as const,
+  nodeRouting: (node: number) => ["routing", "node", node] as const,
+  // The geo bases change only by their own refresh: apart from the routing's prefix.
+  routingGeo: ["routing-geo"] as const,
+  routingGeoNames: (kind: GeoKind) => ["routing-geo", "names", kind] as const,
 };
+
+/** The geo bases of the server's routing. */
+export type GeoKind = Schemas["GeoBase"]["kind"];
 
 export const meQuery = {
   queryKey: qk.me,
@@ -62,13 +104,20 @@ export const meQuery = {
 
 /** What the list is asked for: left out, a part of the filter is "any" (hidden: everyone, as
  * the API has it; the Users page asks for "hide"). */
-type UsersFilter = Pick<UsersSearch, "q" | "folder" | "source"> & {
+type UsersFilter = Pick<UsersSearch, "q" | "folder" | "group" | "source"> & {
   /** "attention": out of traffic, expiring and expired in that order, for the overview. */
   state: UsersSearch["state"] | "attention";
   hidden?: "hide" | "show" | "only";
 };
 
-const usersQuery = (f: UsersFilter) => ({ state: f.state, q: f.q || undefined, folder: f.folder === undefined ? undefined : String(f.folder), source: f.source, hidden: f.hidden });
+const usersQuery = (f: UsersFilter) => ({
+  state: f.state,
+  q: f.q || undefined,
+  folder: f.folder === undefined ? undefined : String(f.folder),
+  group: f.group === undefined ? undefined : String(f.group),
+  source: f.source,
+  hidden: f.hidden,
+});
 
 /** A card that shows a few users asks for just those. */
 export function useUsers(f: UsersFilter, o: { limit: number; refetchInterval?: number }) {
@@ -86,14 +135,15 @@ const USERS_PAGE = 500;
 
 /** The users page's list, a page at a time. The poll asks every page loaded again, so it
  * slows down with them. */
-export function useUsersPages(f: UsersFilter) {
+export function useUsersPages(f: UsersFilter, opts?: { limit?: number; poll?: boolean }) {
+  const limit = opts?.limit ?? USERS_PAGE;
   return useInfiniteQuery({
-    queryKey: [...qk.users, "pages", f],
+    queryKey: [...qk.users, "pages", f, limit],
     initialPageParam: 0,
-    queryFn: ({ pageParam, signal }) => unwrap(api.GET("/api/v1/users", { params: { query: { ...usersQuery(f), limit: USERS_PAGE, offset: pageParam } }, signal })),
+    queryFn: ({ pageParam, signal }) => unwrap(api.GET("/api/v1/users", { params: { query: { ...usersQuery(f), limit, offset: pageParam } }, signal })),
     getNextPageParam: nextOffset,
     placeholderData: keepPreviousData,
-    refetchInterval: (q) => 30_000 * Math.max(1, q.state.data?.pages.length ?? 1),
+    refetchInterval: opts?.poll === false ? false : (q) => 30_000 * Math.max(1, q.state.data?.pages.length ?? 1),
   });
 }
 
@@ -138,8 +188,27 @@ export function useDeviceBans(id: number) {
   });
 }
 
-export function useTariffs() {
-  return useQuery({ queryKey: qk.tariffs, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/tariffs", { signal })) });
+/** Where a user is online now, by node and by device: the nodes report every few seconds. */
+export function useUserOnline(id: number) {
+  return useQuery({
+    queryKey: qk.userOnline(id),
+    queryFn: ({ signal }) => unwrap(api.GET("/api/v1/users/{id}/online", { params: { path: { id } }, signal })),
+    refetchInterval: 15_000,
+  });
+}
+
+/** The nodes a user went through: last seen and traffic on each, and where online now. */
+export function useUserNodes(id: number) {
+  return useQuery({
+    queryKey: qk.userNodes(id),
+    queryFn: ({ signal }) => unwrap(api.GET("/api/v1/users/{id}/nodes", { params: { path: { id } }, signal })),
+    refetchInterval: 60_000,
+  });
+}
+
+/** enabled false: nothing is asked (a picker that does not offer tariffs). */
+export function useTariffs(enabled = true) {
+  return useQuery({ queryKey: qk.tariffs, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/tariffs", { signal })), enabled });
 }
 
 export function useInbounds() {
@@ -147,8 +216,17 @@ export function useInbounds() {
   return useQuery({ queryKey: qk.inbounds, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/inbounds", { signal })), refetchInterval: 30_000 });
 }
 
+/** Every server of the subscriptions in their order: each address of each protocol, across the nodes. */
+export function useServerOrder(enabled = true) {
+  return useQuery({ queryKey: qk.serverOrder, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/inbounds/order", { signal })), enabled });
+}
+
 export function usePresets() {
   return useQuery({ queryKey: qk.presets, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/presets", { signal })), staleTime: Infinity });
+}
+
+export function useInboundSchema() {
+  return useQuery({ queryKey: qk.inboundSchema, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/inbounds/schema", { signal })), staleTime: Infinity });
 }
 
 /**
@@ -263,6 +341,21 @@ export function useSettings() {
   return useQuery({ queryKey: qk.settings, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/settings", { signal })) });
 }
 
+/** The rules of the subscriptions' lifecycle: the carry-over of traffic and the removal of the inactive. */
+export function useLifecycle() {
+  return useQuery({ queryKey: qk.lifecycle, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/lifecycle", { signal })) });
+}
+
+/** Whom the removal of the inactive reaches with days (the saved number, or one being tried). */
+export function useInactive(days: number, enabled = true) {
+  return useQuery({
+    queryKey: qk.inactive(days),
+    queryFn: ({ signal }) => unwrap(api.GET("/api/v1/lifecycle/inactive", { params: { query: { days } }, signal })),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+}
+
 /** Followed every few seconds while the server updates, hourly otherwise. */
 export function useUpdates() {
   return useQuery({
@@ -279,8 +372,8 @@ export function useUpdates() {
 type UserScope = "all" | "devices";
 
 /** The user views a devices mutation changes: the user (its device count), the list (the
- * same count) and the device lists. */
-const DEVICE_VIEWS = new Set(["one", "list", "pages", "devices", "bound", "bans"]);
+ * same count), the device lists and where the user is online. */
+const DEVICE_VIEWS = new Set(["one", "list", "pages", "devices", "bound", "bans", "online"]);
 
 /** Mutations that change a user refresh the user-related views they change. */
 export function useUserMutation<TArgs, TResult>(fn: (args: TArgs) => Promise<TResult>, scope: UserScope = "all") {
@@ -294,8 +387,9 @@ export function useUserMutation<TArgs, TResult>(fn: (args: TArgs) => Promise<TRe
       }
       void qc.invalidateQueries({ queryKey: qk.users });
       void qc.invalidateQueries({ queryKey: qk.overview });
-      // A user moved in or out of a folder changes its count.
+      // A user moved in or out of a folder or a group changes its count.
       void qc.invalidateQueries({ queryKey: qk.folders });
+      void qc.invalidateQueries({ queryKey: qk.groups });
     },
   });
 }
@@ -306,22 +400,33 @@ export const userActions = {
     unwrap(api.PATCH("/api/v1/users/{id}", { params: { path: { id } }, body })),
   extend: ({ id, ...body }: { id: number } & Schemas["ExtendInputBody"]) => unwrap(api.POST("/api/v1/users/{id}/extend", { params: { path: { id } }, body })),
   reset: (id: number) => unwrap(api.POST("/api/v1/users/{id}/reset-traffic", { params: { path: { id } } })),
-  reissue: (id: number) => unwrap(api.POST("/api/v1/users/{id}/reissue", { params: { path: { id } } })),
+  /** A new link; notify_telegram asks the bot to send it to the client. */
+  reissue: ({ id, notify_telegram }: { id: number; notify_telegram: boolean }) =>
+    unwrap(api.POST("/api/v1/users/{id}/reissue", { params: { path: { id } }, body: { notify_telegram } })),
   remove: (id: number) => unwrap(api.DELETE("/api/v1/users/{id}", { params: { path: { id } } })),
+  batch: (body: Schemas["CreateUsersBatchInputBody"]) => unwrap(api.POST("/api/v1/users/batch", { body })),
   bulk: (body: Schemas["BulkInputBody"]) => unwrap(api.POST("/api/v1/users/bulk", { body })),
+  bulkPreview: (body: Schemas["BulkInputBody"]) => unwrap(api.POST("/api/v1/users/bulk/preview", { body })),
+  setNextTariff: ({ id, ...body }: { id: number } & Schemas["NextTariffInputBody"]) =>
+    unwrap(api.PUT("/api/v1/users/{id}/next-tariff", { params: { path: { id } }, body })),
+  clearNextTariff: (id: number) => unwrap(api.DELETE("/api/v1/users/{id}/next-tariff", { params: { path: { id } } })),
   unbindDevice: ({ id, device }: { id: number; device: number }) =>
     unwrap(api.DELETE("/api/v1/users/{id}/bound-devices/{device}", { params: { path: { id, device } } })),
   renameDevice: ({ id, device, name }: { id: number; device: number; name: string }) =>
     unwrap(api.PATCH("/api/v1/users/{id}/bound-devices/{device}", { params: { path: { id, device } }, body: { name } })),
   banDevice: ({ id, device }: { id: number; device: number }) => unwrap(api.POST("/api/v1/users/{id}/bound-devices/{device}/ban", { params: { path: { id, device } } })),
   unbanDevice: ({ id, ban }: { id: number; ban: number }) => unwrap(api.DELETE("/api/v1/users/{id}/device-bans/{ban}", { params: { path: { id, ban } } })),
+  /** Close the user's open connections and keep the access: on every node, or one node's of one set of keys. */
+  resetConnections: ({ id, ...body }: { id: number } & Schemas["ResetConnectionsInputBody"]) =>
+    unwrap(api.POST("/api/v1/users/{id}/reset-connections", { params: { path: { id } }, body })),
 };
 
 /** One paid period: a month up to the billing day, or 30 days without one. */
 export const onePeriod = (u: Pick<User, "billing_day">): Schemas["ExtendInputBody"] => (u.billing_day != null ? { months: 1 } : { days: 30 });
 
-export function useFolders() {
-  return useQuery({ queryKey: qk.folders, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/folders", { signal })) });
+/** enabled false: nothing is asked (a picker that does not offer folders). */
+export function useFolders(enabled = true) {
+  return useQuery({ queryKey: qk.folders, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/folders", { signal })), enabled });
 }
 
 /** A folder changes what the list shows and counts: the users' views are refreshed with the folders. */
@@ -336,12 +441,94 @@ export function useFolderMutation<TArgs, TResult>(fn: (args: TArgs) => Promise<T
   });
 }
 
+export function useCustomFields() {
+  return useQuery({ queryKey: qk.customFields, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/custom-fields", { signal })) });
+}
+
+/** A field's change shows on every card: the users and the nodes are asked again with the fields. */
+export function useCustomFieldMutation<TArgs, TResult>(fn: (args: TArgs) => Promise<TResult>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: qk.customFields });
+      void qc.invalidateQueries({ queryKey: qk.users });
+      void qc.invalidateQueries({ queryKey: qk.nodes });
+    },
+  });
+}
+
+export const customFieldActions = {
+  create: (body: Schemas["CreateCustomFieldInputBody"]) => unwrap(api.POST("/api/v1/custom-fields", { body })),
+  rename: ({ id, label }: { id: number; label: string }) => unwrap(api.PATCH("/api/v1/custom-fields/{id}", { params: { path: { id } }, body: { label } })),
+  remove: (id: number) => unwrap(api.DELETE("/api/v1/custom-fields/{id}", { params: { path: { id } } })),
+  order: (body: Schemas["OrderCustomFieldsInputBody"]) => unwrap(api.PUT("/api/v1/custom-fields/order", { body })),
+};
+
 export const folderActions = {
   create: (body: Schemas["CreateFolderInputBody"]) => unwrap(api.POST("/api/v1/folders", { body })),
   update: ({ id, body }: { id: number; body: Schemas["PatchFolderInputBody"] }) => unwrap(api.PATCH("/api/v1/folders/{id}", { params: { path: { id } }, body })),
   remove: (id: number) => unwrap(api.DELETE("/api/v1/folders/{id}", { params: { path: { id } } })),
   order: (ids: number[]) => unwrap(api.PUT("/api/v1/folders/order", { body: { ids } })),
 };
+
+/** The templates of clients: what a new client gets over its tariff, a batch's names. */
+export function useUserTemplates() {
+  return useQuery({ queryKey: qk.userTemplates, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/user-templates", { signal })) });
+}
+
+export function useUserTemplateMutation<TArgs, TResult>(fn: (args: TArgs) => Promise<TResult>) {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: fn, onSettled: () => void qc.invalidateQueries({ queryKey: qk.userTemplates }) });
+}
+
+export const userTemplateActions = {
+  create: (body: Schemas["UserTemplateBody"]) => unwrap(api.POST("/api/v1/user-templates", { body })),
+  update: ({ id, body }: { id: number; body: Schemas["UserTemplateBody"] }) => unwrap(api.PUT("/api/v1/user-templates/{id}", { params: { path: { id } }, body })),
+  remove: (id: number) => unwrap(api.DELETE("/api/v1/user-templates/{id}", { params: { path: { id } } })),
+};
+
+/** The groups of clients: each with its clients, tariffs, servers and the addresses shown by it. */
+/** enabled false: nothing is asked (a picker that does not offer groups). */
+export function useGroups(enabled = true) {
+  return useQuery({ queryKey: qk.groups, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/groups", { signal })), enabled });
+}
+
+/** A group decides what its clients see: the users, the tariffs (their groups) and the
+ * addresses' audiences are read again with the groups. */
+export function useGroupMutation<TArgs, TResult>(fn: (args: TArgs) => Promise<TResult>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: qk.groups });
+      void qc.invalidateQueries({ queryKey: qk.users });
+      void qc.invalidateQueries({ queryKey: qk.tariffs });
+      void qc.invalidateQueries({ queryKey: qk.inbounds });
+    },
+  });
+}
+
+export const groupActions = {
+  create: (body: Schemas["CreateGroupInputBody"]) => unwrap(api.POST("/api/v1/groups", { body })),
+  update: ({ id, body }: { id: number; body: Schemas["PatchGroupInputBody"] }) => unwrap(api.PATCH("/api/v1/groups/{id}", { params: { path: { id } }, body })),
+  remove: (id: number) => unwrap(api.DELETE("/api/v1/groups/{id}", { params: { path: { id } } })),
+  order: (ids: number[]) => unwrap(api.PUT("/api/v1/groups/order", { body: { ids } })),
+  /** The group's own subscription page: config saved as its own. */
+  // A brand left out stays the group's as it is.
+  putPage: ({ id, ...body }: { id: number; config: Schemas["Page"]; brand?: string; brand_accent?: string }) => unwrap(api.PUT("/api/v1/groups/{id}/page", { params: { path: { id } }, body })),
+  /** The panel's page for the group again. */
+  removePage: (id: number) => unwrap(api.DELETE("/api/v1/groups/{id}/page", { params: { path: { id } } })),
+};
+
+/** The subscription page a group's clients see: its own, or the panel's (own false). */
+export function useGroupPage(id: number | undefined) {
+  return useQuery({
+    queryKey: qk.groupPage(id ?? 0),
+    queryFn: ({ signal }) => unwrap(api.GET("/api/v1/groups/{id}/page", { params: { path: { id: id! } }, signal })),
+    enabled: !!id,
+  });
+}
 
 /** One node's traffic by the hour (24 h, 7 days) or by the day (30 days). */
 export function useNodeTraffic(id: number | undefined, range: "24h" | "7d" | "30d") {
@@ -353,6 +540,47 @@ export function useNodeTraffic(id: number | undefined, range: "24h" | "7d" | "30
     // shows the previous one's.
     placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === (id ?? 0) ? prev : undefined),
     refetchInterval: 60_000,
+  });
+}
+
+/** What the mikan apps reported of a node's inbounds in the last hour, day or week, by network. */
+export function useNodeReports(id: number | undefined, range: "1h" | "24h" | "7d") {
+  return useQuery({
+    queryKey: qk.nodeReports(id ?? 0, range),
+    queryFn: ({ signal }) => unwrap(api.GET("/api/v1/nodes/{id}/device-reports", { params: { path: { id: id! }, query: { range } }, signal })),
+    enabled: !!id,
+    // Another range of the same node keeps its list while loading; another node never shows
+    // the previous one's.
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === (id ?? 0) ? prev : undefined),
+    // A week sums a week of ten-minute rows, and a minute adds little to it.
+    refetchInterval: range === "7d" ? 300_000 : 60_000,
+  });
+}
+
+/** A node's latest automatic changes, newest first, with why the detector made each one. */
+export function useNodeAutoEvents(id: number | undefined) {
+  return useQuery({
+    queryKey: qk.nodeAutoEvents(id ?? 0),
+    queryFn: ({ signal }) => unwrap(api.GET("/api/v1/nodes/{id}/auto-events", { params: { path: { id: id! } }, signal })),
+    enabled: !!id,
+    refetchInterval: 60_000,
+  });
+}
+
+const NODE_CLIENTS_PAGE = 50;
+
+/** Who went through a node, the latest seen first, a page at a time; q is a part of the name. */
+export function useNodeClients(id: number | undefined, q: string) {
+  return useInfiniteQuery({
+    queryKey: qk.nodeClients(id ?? 0, q),
+    initialPageParam: 0,
+    queryFn: ({ pageParam, signal }) =>
+      unwrap(api.GET("/api/v1/nodes/{id}/clients", { params: { path: { id: id! }, query: { q: q || undefined, limit: NODE_CLIENTS_PAGE, offset: pageParam } }, signal })),
+    getNextPageParam: nextOffset,
+    enabled: !!id,
+    // Another search keeps the last list while it loads; another node never shows the previous one's.
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === (id ?? 0) ? prev : undefined),
+    refetchInterval: (query) => 30_000 * Math.max(1, query.state.data?.pages.length ?? 1),
   });
 }
 
@@ -442,12 +670,14 @@ export function invalidatePoolRelated(qc: QueryClient) {
   for (const key of [qk.pools, qk.tariffs, qk.inbounds, qk.packages]) void qc.invalidateQueries({ queryKey: key });
 }
 
-/** The bot's settings and state. A broadcast in progress moves every second; otherwise little changes. */
-export function useTelegram() {
+/** The bot's settings and state. A broadcast in progress moves every second; otherwise little changes.
+ * enabled false: nothing is asked, for a view that needs the bot only while something is open. */
+export function useTelegram(enabled = true) {
   return useQuery({
     queryKey: qk.telegram,
     queryFn: ({ signal }) => unwrap(api.GET("/api/v1/telegram", { signal })),
     refetchInterval: (q) => (q.state.data?.broadcast?.active ? 2_000 : 10_000),
+    enabled,
   });
 }
 
@@ -460,5 +690,166 @@ export function useSpeedTests(node: number | undefined) {
     queryKey: qk.speedTests(node ?? 0),
     queryFn: ({ signal }) => unwrap(api.GET("/api/v1/nodes/{id}/speedtests", { params: { path: { id: node! }, query: { limit: SPEEDTESTS_LIMIT } }, signal })),
     enabled: !!node,
+  });
+}
+
+/** The known apps and which of them the admin turned away. */
+export function useSubApps() {
+  return useQuery({ queryKey: qk.subApps, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/sub-apps", { signal })) });
+}
+
+/** The ids of the apps turned away in Settings → Subscription → Apps: the subscription page does not offer them. */
+export function useBlockedAppIds(): string[] {
+  const known = useSubApps();
+  return useMemo(() => (known.data?.apps ?? []).filter((a) => a.blocked).map((a) => a.id), [known.data]);
+}
+
+const subPageAppsQuery = {
+  queryKey: qk.subPageApps,
+  queryFn: ({ signal }: { signal: AbortSignal }) => unwrap(api.GET("/api/v1/sub-page/apps", { signal })),
+};
+
+/** The subscription page's apps: what the admin changed of them, the built-in ones and the catalogue every page shows. */
+export function useSubPageApps() {
+  return useQuery(subPageAppsQuery);
+}
+
+/**
+ * Saves the page's apps. PUT takes the whole document, so change is made to the document as
+ * the server has it a moment before, read again rather than the one in the cache: a dialog's
+ * save keeps what another admin or tab saved meanwhile. The answer is the new view, kept as
+ * the query's.
+ */
+export function useSubPageAppsMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (change: (apps: Schemas["AppsConfig"]) => Schemas["AppsConfig"]) => {
+      const now = await qc.fetchQuery({ ...subPageAppsQuery, staleTime: 0 });
+      return unwrap(api.PUT("/api/v1/sub-page/apps", { body: change(now.apps) }));
+    },
+    onSuccess: (view) => qc.setQueryData(qk.subPageApps, view),
+  });
+}
+
+/** Uploads an app's icon (the file in base64) or, with no data, removes it; the apps' view is read again for its icons. */
+export function useAppIconMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, data }: { id: string; data?: string }) =>
+      data ? unwrap(api.PUT("/api/v1/sub-page/apps/{id}/icon", { params: { path: { id } }, body: { data } })) : unwrap(api.DELETE("/api/v1/sub-page/apps/{id}/icon", { params: { path: { id } } })),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: qk.subPageApps }),
+  });
+}
+
+/** The response rules of the subscription, and what the editor needs to keep within their limits. */
+export function useSubRules() {
+  return useQuery({ queryKey: qk.subRules, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/sub-rules", { signal })) });
+}
+
+/** The subscription templates of every core, without their texts, and how many a core may have. */
+export function useSubTemplates() {
+  return useQuery({ queryKey: qk.subTemplates, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/sub-templates", { signal })) });
+}
+
+/** One subscription template with its text; its text is hidden from a key or an operator not shown secrets. */
+export function useSubTemplate(id: number | undefined) {
+  return useQuery({
+    queryKey: qk.subTemplate(id ?? 0),
+    queryFn: ({ signal }) => unwrap(api.GET("/api/v1/sub-templates/{id}", { params: { path: { id: id! } }, signal })),
+    enabled: id !== undefined,
+  });
+}
+
+/** The catalog of ready subscription templates: mikan's own and the community's, without their texts. */
+export function useReadySubTemplates() {
+  return useQuery({ queryKey: qk.readySubTemplates, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/sub-templates/ready", { signal })), staleTime: Infinity });
+}
+
+/** The latest requests of a user's subscription, newest first. */
+export function useUserSubLog(id: number) {
+  return useQuery({ queryKey: qk.userSubLog(id), queryFn: ({ signal }) => unwrap(api.GET("/api/v1/users/{id}/sub-log", { params: { path: { id }, query: { limit: 50 } }, signal })) });
+}
+
+export function useNodeProfiles() {
+  return useQuery({ queryKey: qk.nodeProfiles, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/node-profiles", { signal })) });
+}
+
+/** The external proxies of the server's routing, their secrets never. */
+export function useRoutingOutbounds() {
+  return useQuery({ queryKey: qk.routingOutbounds, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/routing/outbounds", { signal })) });
+}
+
+/** The groups of ways out a node's core picks from. */
+export function useRoutingGroups() {
+  return useQuery({ queryKey: qk.routingGroups, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/routing/groups", { signal })) });
+}
+
+/** The profiles of rules, each with its rules in order and the nodes it is assigned to. */
+export function useRoutingProfiles() {
+  return useQuery({ queryKey: qk.routingProfiles, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/routing/profiles", { signal })) });
+}
+
+/** A node's profiles in order and how the node applied them, followed as the nodes' list is. */
+export function useNodeRouting(id: number) {
+  return useQuery({
+    queryKey: qk.nodeRouting(id),
+    queryFn: ({ signal }) => unwrap(api.GET("/api/v1/nodes/{id}/routing", { params: { path: { id } }, signal })),
+    refetchInterval: 30_000,
+  });
+}
+
+/** The geo bases the panel holds; followed closely while they download. */
+export function useRoutingGeo() {
+  return useQuery({
+    queryKey: qk.routingGeo,
+    queryFn: ({ signal }) => unwrap(api.GET("/api/v1/routing/geo", { signal })),
+    refetchInterval: (q) => (q.state.data?.refreshing ? 3_000 : false),
+  });
+}
+
+/** The categories (geosite) or codes (geoip) of a loaded base, for a rule's form. */
+export function useRoutingGeoNames(kind: GeoKind, enabled: boolean) {
+  return useQuery({
+    queryKey: qk.routingGeoNames(kind),
+    queryFn: ({ signal }) => unwrap(api.GET("/api/v1/routing/geo/names", { params: { query: { kind } }, signal })),
+    enabled,
+    staleTime: 300_000,
+  });
+}
+
+/** A change of the routing: every part of it is read again after it. */
+export function useRoutingMutation<TArgs, TResult>(fn: (args: TArgs) => Promise<TResult>) {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: fn, onSettled: () => void qc.invalidateQueries({ queryKey: qk.routing }) });
+}
+
+type ProfileRule = { profile: number; rule: number };
+
+export const routingActions = {
+  createOutbound: (body: Schemas["EgressOutboundInput"]) => unwrap(api.POST("/api/v1/routing/outbounds", { body })),
+  updateOutbound: ({ id, body }: { id: number; body: Schemas["EgressOutboundInput"] }) => unwrap(api.PATCH("/api/v1/routing/outbounds/{id}", { params: { path: { id } }, body })),
+  removeOutbound: (id: number) => unwrap(api.DELETE("/api/v1/routing/outbounds/{id}", { params: { path: { id } } })),
+  createGroup: (body: Schemas["EgressGroupInput"]) => unwrap(api.POST("/api/v1/routing/groups", { body })),
+  updateGroup: ({ id, body }: { id: number; body: Schemas["EgressGroupInput"] }) => unwrap(api.PATCH("/api/v1/routing/groups/{id}", { params: { path: { id } }, body })),
+  removeGroup: (id: number) => unwrap(api.DELETE("/api/v1/routing/groups/{id}", { params: { path: { id } } })),
+  createProfile: (body: Schemas["RoutingProfileInput"]) => unwrap(api.POST("/api/v1/routing/profiles", { body })),
+  updateProfile: ({ id, body }: { id: number; body: Schemas["RoutingProfileInput"] }) => unwrap(api.PATCH("/api/v1/routing/profiles/{id}", { params: { path: { id } }, body })),
+  removeProfile: (id: number) => unwrap(api.DELETE("/api/v1/routing/profiles/{id}", { params: { path: { id } } })),
+  createRule: ({ profile, body }: { profile: number; body: Schemas["RoutingRuleInput"] }) => unwrap(api.POST("/api/v1/routing/profiles/{id}/rules", { params: { path: { id: profile } }, body })),
+  updateRule: ({ profile, rule, body, signal }: ProfileRule & { body: Schemas["RoutingRuleInput"]; signal?: AbortSignal }) =>
+    unwrap(api.PATCH("/api/v1/routing/profiles/{id}/rules/{rule_id}", { params: { path: { id: profile, rule_id: rule } }, body, signal })),
+  removeRule: ({ profile, rule }: ProfileRule) => unwrap(api.DELETE("/api/v1/routing/profiles/{id}/rules/{rule_id}", { params: { path: { id: profile, rule_id: rule } } })),
+  orderRules: ({ profile, ids }: { profile: number; ids: number[] }) => unwrap(api.PUT("/api/v1/routing/profiles/{id}/rules/order", { params: { path: { id: profile } }, body: { ids } })),
+  setNodeProfiles: ({ node, profiles }: { node: number; profiles: Schemas["NodeProfile"][] }) => unwrap(api.PUT("/api/v1/nodes/{id}/routing", { params: { path: { id: node } }, body: { profiles } })),
+  probe: ({ node, target }: { node: number; target: string }) => unwrap(api.POST("/api/v1/nodes/{id}/routing/probe", { params: { path: { id: node } }, body: { target } })),
+  test: ({ node, body }: { node: number; body: Schemas["RouteTestInput"] }) => unwrap(api.POST("/api/v1/nodes/{id}/routing/test", { params: { path: { id: node } }, body })),
+  configureGeo: (body: Schemas["GeoConfig"]) => unwrap(api.PATCH("/api/v1/routing/geo", { body })),
+  refreshGeo: (kinds?: GeoKind[]) => unwrap(api.POST("/api/v1/routing/geo/refresh", { body: { kinds } })),
+};
+
+export function useSubSnippets(core?: "all" | "mihomo" | "singbox" | "xray") {
+  return useQuery({
+    queryKey: [...qk.subSnippets, core ?? ""] as const,
+    queryFn: ({ signal }) => unwrap(api.GET("/api/v1/sub-snippets", { params: { query: core ? { core } : {} }, signal })),
   });
 }

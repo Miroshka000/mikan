@@ -64,6 +64,17 @@ func TestPostgresArchiveActuallyRestores(t *testing.T) {
 	if v, err := st.Q.GetSetting(ctx, "preserved"); err != nil || v != "42" {
 		t.Fatalf("restore did not replace data: %s %v", v, err)
 	}
+	// The archive's triggers are left out and the panel makes its own: the version moves.
+	before, err := st.Q.GetSubConnVersion(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB.ExecContext(ctx, "INSERT INTO nodes(id,name,address,created_at,updated_at) VALUES(9001,'restored','198.51.100.91:40000',1,1)"); err != nil {
+		t.Fatal(err)
+	}
+	if after, err := st.Q.GetSubConnVersion(ctx); err != nil || after <= before {
+		t.Fatalf("no trigger after the restore: the version stays at %d: %d %v", before, after, err)
+	}
 	var newer bool
 	if err := st.DB.QueryRowContext(ctx, "SELECT to_regclass('newer_migration') IS NOT NULL").Scan(&newer); err != nil || newer {
 		t.Fatal("an object the archive never had survived the restore", err)
@@ -248,9 +259,10 @@ func TestPostgresToolsGetNoPanelSecrets(t *testing.T) {
 	}
 }
 
-func TestCheckDumpList(t *testing.T) {
-	good := ";\n; Archive created at 2026-10-03\n;\n" +
-		"3557; 2615 2200 SCHEMA - public pg_database_owner\n" +
+// A list of the panel's tables passes whole; the panel's own functions and triggers pass by
+// their names and are left out, and any other code refuses the archive.
+func TestRestoreList(t *testing.T) {
+	good := "3557; 2615 2200 SCHEMA - public pg_database_owner\n" +
 		"3558; 0 0 COMMENT - SCHEMA public pg_database_owner\n" +
 		"220; 1259 16390 TABLE public users mikan\n" +
 		"221; 1259 16389 SEQUENCE public users_id_seq mikan\n" +
@@ -259,17 +271,29 @@ func TestCheckDumpList(t *testing.T) {
 		"3201; 2606 16420 CONSTRAINT public users users_pkey mikan\n" +
 		"3301; 1259 16430 INDEX public users_status mikan\n" +
 		"3350; 2606 16440 FK CONSTRAINT public slots slots_user_fkey mikan\n"
-	if err := checkDumpList([]byte(good)); err != nil {
+	own := "240; 1255 16600 FUNCTION public sub_conn_move() mikan\n" +
+		"241; 1255 16601 FUNCTION public sub_conn_bump() mikan\n" +
+		"3410; 2620 16610 TRIGGER public inbounds inbounds_conn mikan\n" +
+		"3411; 2620 16611 TRIGGER public settings settings_conn_gone\n"
+	list, err := restoreList([]byte(";\n; Archive created at 2026-10-03\n;\n" + own + good))
+	if err != nil {
 		t.Fatal(err)
+	}
+	if string(list) != good {
+		t.Fatalf("restores\n%s\nwant\n%s", list, good)
 	}
 	for _, bad := range []string{
 		"230; 1255 16500 FUNCTION public evil() mikan\n",
 		"231; 2620 16501 TRIGGER public users run_evil mikan\n",
+		// The panel's names on another table or with arguments are not its routines.
+		"234; 2620 16503 TRIGGER public users inbounds_conn mikan\n",
+		"235; 1255 16504 FUNCTION public sub_conn_bump(integer) mikan\n",
+		"236; 1255 16505 FUNCTION public sub_conn_bump(text, text) mikan\n",
 		"232; 3079 16502 EXTENSION - plpython3u\n",
 		"233; 0 0 ACL - SCHEMA public postgres\n",
 		"not a toc line\n",
 	} {
-		if err := checkDumpList([]byte(good + bad)); err == nil {
+		if _, err := restoreList([]byte(good + bad)); err == nil {
 			t.Errorf("accepted %q", bad)
 		}
 	}

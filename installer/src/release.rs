@@ -85,6 +85,28 @@ pub fn latest() -> Result<Manifest> {
     Ok(find(None, crate::update::channel_here())?.manifest)
 }
 
+/// A new subscription relay uses the exact release of the existing panel.
+pub fn at_version(version: &str) -> Result<Manifest> {
+    if !valid_version(version) {
+        bail!("use a published Mikan release for --release");
+    }
+    let url = format!("https://github.com/{REPO}/releases/download/v{version}/manifest.json");
+    fetch_version(&url, version, &keys()?, &crate::net::get_opt)
+}
+
+fn fetch_version(url: &str, version: &str, keys: &[VerifyingKey], fetch: Fetch<'_>) -> Result<Manifest> {
+    let what = format!("the manifest of {version}");
+    let data = fetch(url, 1 << 20).with_context(|| format!("download {what}"))?.with_context(|| format!("{what} is not there"))?;
+    let sig = fetch(&format!("{url}.sig"), 4096)
+        .with_context(|| format!("download {what}'s signature"))?
+        .with_context(|| format!("{what} has no signature"))?;
+    let manifest = parse(&data, &String::from_utf8_lossy(&sig), keys)?;
+    if manifest.version != version {
+        bail!("the manifest is for mikan {}, expected {version}", manifest.version);
+    }
+    Ok(manifest)
+}
+
 /// GitHub's latest release, verified: what every updater read before the index, and what
 /// it falls back to.
 fn latest_with(keys: &[VerifyingKey], fetch: Fetch<'_>) -> Result<Manifest> {
@@ -332,16 +354,7 @@ fn from_index(current: &str, channel: Channel, upto: Option<&str>, keys: &[Verif
         None if newer(&newest.version, current) => (newest.clone(), Some(newest.version), true),
         None => (newest, None, false),
     };
-    let what = format!("the manifest of {}", entry.version);
-    let data =
-        fetch(&entry.manifest, 1 << 20).with_context(|| format!("download {what}"))?.with_context(|| format!("{what} is not there"))?;
-    let sig = fetch(&format!("{}.sig", entry.manifest), 4096)
-        .with_context(|| format!("download {what}'s signature"))?
-        .with_context(|| format!("{what} has no signature"))?;
-    let manifest = parse(&data, &String::from_utf8_lossy(&sig), keys)?;
-    if manifest.version != entry.version {
-        bail!("the release index says {}, its manifest is of {}", entry.version, manifest.version);
-    }
+    let manifest = fetch_version(&entry.manifest, &entry.version, keys, fetch)?;
     Ok(Found { manifest, newest: later, unreachable, fallback: None })
 }
 

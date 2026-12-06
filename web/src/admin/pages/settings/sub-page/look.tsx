@@ -10,9 +10,9 @@ import { Button, Field, Segmented, Skeleton } from "../../../../components/ui";
 import { t } from "../../../../i18n";
 import { fieldErrors } from "../../../../lib/fields";
 import { followsMode, MODE_PALETTES, THEMES } from "../../../../lib/themes";
-import { Card, COLOR, imageURL, LIMITS, MAX_CSS, type Asset, type Config, type Look, type SectionProps, type Set } from "./parts";
+import { Card, COLOR, imageProblem, imageURL, LIMITS, MAX_CSS, readBase64, type Asset, type Config, type Look, type SectionProps, type Set } from "./parts";
 
-function ColorField({ id, label, value, onChange, error, hint }: { id: string; label: string; value: string; onChange: (v: string) => void; error?: string; hint?: string }) {
+function ColorField({ id, label, value, onChange, error, hint, placeholder = "#F07A2E" }: { id: string; label: string; value: string; onChange: (v: string) => void; error?: string; hint?: string; placeholder?: string }) {
   const valid = COLOR.test(value.trim());
   return (
     <Field label={label} htmlFor={id} error={error ?? (value.trim() && !valid ? t("settings.page.colorInvalid") : undefined)} hint={hint}>
@@ -24,13 +24,18 @@ function ColorField({ id, label, value, onChange, error, hint }: { id: string; l
           onChange={(e) => onChange(e.target.value.toUpperCase())}
           aria-label={t("settings.page.colorPick", { name: label })}
         />
-        <input id={id} className="input mono max-w-[140px]" value={value} maxLength={7} placeholder="#F07A2E" autoComplete="off" spellCheck={false} onChange={(e) => onChange(e.target.value)} aria-invalid={!!error || (!!value.trim() && !valid)} />
+        <input id={id} className="input mono max-w-[140px]" value={value} maxLength={7} placeholder={placeholder} autoComplete="off" spellCheck={false} onChange={(e) => onChange(e.target.value)} aria-invalid={!!error || (!!value.trim() && !valid)} />
       </div>
     </Field>
   );
 }
 
-export function LookSection({ draft, setDraft, set, errors, accentMissing, background }: SectionProps & { accentMissing: boolean; background?: Asset }) {
+/**
+ * The page's look. group: the page is a group's own, whose brand colour and background image
+ * may be its own: the colour left empty is the panel's (accent), and the image goes to the
+ * group's (background is the group's own then).
+ */
+export function LookSection({ draft, setDraft, set, errors, accentMissing, background, group }: SectionProps & { accentMissing: boolean; background?: Asset; group?: { id: number; accent: string } }) {
   const look = draft.config.look;
   const setLook = (patch: Partial<Look>) => set((c) => ({ ...c, look: { ...c.look, ...patch } }));
   const bg = look.background;
@@ -102,8 +107,9 @@ export function LookSection({ draft, setDraft, set, errors, accentMissing, backg
             value={look.accent}
             onChange={(accent) => {
               setLook({ accent });
-              // The brand's colour starts as the palette's, not as an empty field to fill.
-              if (accent === "brand" && !COLOR.test(draft.brand_accent.trim())) setDraft((d) => ({ ...d, brand_accent: "#F07A2E" }));
+              // The brand's colour starts as the palette's, not as an empty field to fill; a
+              // group's page starts from the panel's when the panel has one.
+              if (accent === "brand" && !COLOR.test(draft.brand_accent.trim()) && !COLOR.test(group?.accent ?? "")) setDraft((d) => ({ ...d, brand_accent: "#F07A2E" }));
             }}
             options={[
               { value: "theme", label: t("settings.page.accentTheme") },
@@ -117,8 +123,9 @@ export function LookSection({ draft, setDraft, set, errors, accentMissing, backg
             label={t("settings.brandAccent")}
             value={draft.brand_accent}
             onChange={(brand_accent) => setDraft((d) => ({ ...d, brand_accent }))}
-            error={errors.brand_accent ?? (accentMissing && draft.brand_accent.trim() === "" ? t("errors.api.color_required") : undefined)}
-            hint={t("settings.page.brandAccentHint")}
+            error={errors.brand_accent ?? errors["config.look.accent"] ?? (accentMissing ? t("errors.api.color_required") : undefined)}
+            hint={!group ? t("settings.page.brandAccentHint") : COLOR.test(group.accent) ? t("settings.page.groupAccentHint", { color: group.accent }) : t("settings.page.groupAccentNone")}
+            placeholder={group && COLOR.test(group.accent) ? group.accent : undefined}
           />
         ) : null}
       </Card>
@@ -154,7 +161,7 @@ export function LookSection({ draft, setDraft, set, errors, accentMissing, backg
         ) : null}
         {bg.kind === "image" ? (
           <>
-            <ImageField name="background" asset={background} label={t("settings.page.bgImage")} hint={t("settings.page.bgImageHint")} />
+            <ImageField name="background" asset={background} group={group?.id} label={t("settings.page.bgImage")} hint={group ? t("settings.page.groupBackgroundHint") : t("settings.page.bgImageHint")} />
             <Field label={t("settings.page.bgDim", { n: bg.dim })} htmlFor="sp-bg-dim" hint={t("settings.page.bgDimHint")}>
               <input id="sp-bg-dim" type="range" min={0} max={80} step={5} value={bg.dim} onChange={(e) => setBg({ dim: Number(e.target.value) })} className="w-full accent-[var(--mikan-500)]" />
             </Field>
@@ -206,37 +213,37 @@ export function LookSection({ draft, setDraft, set, errors, accentMissing, backg
 }
 
 /** An image of the page (the logo, the background): uploaded at once, sniffed by the server. */
-export function ImageField({ name, asset, label, hint }: { name: "logo" | "background"; asset?: Asset; label: string; hint: string }) {
+/** An image of the page, uploaded as soon as it is picked: the panel's, or with group the group's own. */
+export function ImageField({ name, asset, group, label, hint }: { name: "logo" | "background"; asset?: Asset; group?: number; label: string; hint: string }) {
   const qc = useQueryClient();
   const toast = useToast();
   const input = useRef<HTMLInputElement>(null);
   const [local, setLocal] = useState("");
+  const page = group ? qk.groupPage(group) : qk.subPage;
   const upload = useMutation({
     mutationFn: async (file: File) => {
-      const data = await new Promise<string>((resolve, reject) => {
-        const r = new FileReader();
-        r.onload = () => resolve(String(r.result).replace(/^data:[^,]*,/, ""));
-        r.onerror = () => reject(new Error("read"));
-        r.readAsDataURL(file);
-      });
-      return unwrap(api.PUT("/api/v1/sub-page/images/{name}", { params: { path: { name } }, body: { data } }));
+      const body = { data: await readBase64(file) };
+      return group
+        ? unwrap(api.PUT("/api/v1/groups/{id}/page/images/{name}", { params: { path: { id: group, name } }, body }))
+        : unwrap(api.PUT("/api/v1/sub-page/images/{name}", { params: { path: { name } }, body }));
     },
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk.subPage });
+      void qc.invalidateQueries({ queryKey: page });
       toast.ok(t("settings.page.imageUploaded"));
     },
   });
   const remove = useMutation({
-    mutationFn: () => unwrap(api.DELETE("/api/v1/sub-page/images/{name}", { params: { path: { name } } })),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: qk.subPage }),
+    mutationFn: () =>
+      group ? unwrap(api.DELETE("/api/v1/groups/{id}/page/images/{name}", { params: { path: { id: group, name } } })) : unwrap(api.DELETE("/api/v1/sub-page/images/{name}", { params: { path: { name } } })),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: page }),
     onError: (e) => toast.error(errorText(e)),
   });
   const pick = (file?: File) => {
     setLocal("");
     upload.reset();
     if (!file) return;
-    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) setLocal(t("errors.api.image_type"));
-    else if (file.size > LIMITS[name] * 1024) setLocal(t("errors.api.image_too_big", { value: LIMITS[name] }));
+    const problem = imageProblem(file, LIMITS[name]);
+    if (problem) setLocal(problem);
     else upload.mutate(file);
   };
   const error = local || (upload.error ? (fieldErrors(upload.error).data ?? errorText(upload.error)) : "");

@@ -93,7 +93,8 @@ type Input struct {
 type Sub struct {
 	Domain string
 	Port   int // the port of its links
-	// Expected is its own certificate, nil while it has none (the panel's is served then).
+	// Expected is its own certificate, nil while it has none: the panel's is served then, by a
+	// panel with a domain only when it covers the name too (tlscert.BySNI).
 	Expected *x509.Certificate
 	Status   acme.Status
 }
@@ -216,7 +217,9 @@ func (c *Checker) served(ctx context.Context, in Input, port int) []CertCheck {
 	defer cancel()
 	chain, err := c.Dial(dctx, net.JoinHostPort(in.Host, strconv.Itoa(port)), in.Domain)
 	if err != nil {
-		return []CertCheck{{ID: "served", Status: Fail, Code: "served_unreachable", Params: params, Detail: err.Error()}}
+		// The panel always answers its domain: a server that refuses it is another one the
+		// domain leads to, or another web server in front of the panel.
+		return []CertCheck{dialFailed(CertCheck{ID: "served", Params: params}, in.Domain, err)}
 	}
 	v := c.verify(chain, in.Host)
 	maps.Copy(params, v.params)
@@ -241,8 +244,9 @@ func (c *Checker) served(ctx context.Context, in Input, port int) []CertCheck {
 }
 
 // subServed is what a client of a subscription link gets: the subscription domain's own
-// certificate, or the panel's while it has none. Anything else is a proxy in front of the
-// panel with a certificate of its own, which sends the links somewhere the panel is not.
+// certificate; while it has none, the panel's, or a refusal of the name from a panel with a
+// domain. Anything else is a proxy in front of the panel with a certificate of its own, which
+// sends the links somewhere the panel is not.
 func (c *Checker) subServed(ctx context.Context, in Input) CertCheck {
 	s := in.Sub
 	ch := CertCheck{ID: "sub_served", Params: map[string]string{"port": strconv.Itoa(s.Port), "domain": s.Domain}}
@@ -254,7 +258,12 @@ func (c *Checker) subServed(ctx context.Context, in Input) CertCheck {
 	defer cancel()
 	chain, err := c.Dial(dctx, net.JoinHostPort(s.Domain, strconv.Itoa(s.Port)), s.Domain)
 	if err != nil {
-		ch.Status, ch.Code, ch.Detail = Fail, "served_unreachable", err.Error()
+		ch = dialFailed(ch, s.Domain, err)
+		if ch.Code == "served_name_refused" && s.Expected == nil {
+			// A panel with a domain refuses a name it has no certificate for: the domain's
+			// own has not come yet.
+			ch.Code, ch.CertFix = "sub_served_no_cert", &CertFix{Action: FixRenewSub}
+		}
 		return ch
 	}
 	v := c.verify(chain, s.Domain)
@@ -274,6 +283,22 @@ func (c *Checker) subServed(ctx context.Context, in Input) CertCheck {
 		ch.Code, ch.CertFix = "sub_served_wrong_host", &CertFix{Action: FixRenewSub}
 	case "served_self_signed", "served_expired":
 		ch.CertFix = &CertFix{Action: FixRenewSub}
+	}
+	return ch
+}
+
+// nameRefused is the error of a handshake the server ended with unrecognized_name: it has no
+// site for the name, as a panel with a domain for a name it has no certificate for, or nginx
+// with ssl_reject_handshake. crypto/tls gives a peer's alert over TCP in words alone
+// (tls.AlertError is QUIC's).
+const nameRefused = "remote error: tls: unrecognized name"
+
+// dialFailed is the finding for a handshake with domain that failed with err: nothing answers
+// on the port, or what answers refuses the name.
+func dialFailed(ch CertCheck, domain string, err error) CertCheck {
+	ch.Status, ch.Code, ch.Detail = Fail, "served_unreachable", err.Error()
+	if domain != "" && strings.Contains(err.Error(), nameRefused) {
+		ch.Code, ch.Params["domain"] = "served_name_refused", domain
 	}
 	return ch
 }

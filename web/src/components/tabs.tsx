@@ -1,7 +1,8 @@
 import type { LucideIcon } from "lucide-react";
 import { useRef, type KeyboardEvent, type ReactNode } from "react";
 
-type Tab<T extends string> = { id: T; label: string; icon?: LucideIcon };
+/** alert: a dot on the tab (a form's error is in it); the text is what a screen reader hears, as "has errors". */
+type Tab<T extends string> = { id: T; label: string; icon?: LucideIcon; alert?: string };
 
 /**
  * A page's few sections (up to four) as tabs: one bar as wide as the content, in equal
@@ -28,7 +29,7 @@ export function Tabs<T extends string>({ id, tabs, value, onChange, label, child
   return (
     <div className="flex flex-col gap-4">
       <div className="tabs" role="tablist" aria-label={label} onKeyDown={onKey}>
-        {tabs.map(({ id: tab, label: text, icon: Icon }) => (
+        {tabs.map(({ id: tab, label: text, icon: Icon, alert }) => (
           <button
             key={tab}
             ref={(el) => {
@@ -41,10 +42,18 @@ export function Tabs<T extends string>({ id, tabs, value, onChange, label, child
             aria-controls={`${id}-panel`}
             tabIndex={value === tab ? 0 : -1}
             title={text}
+            className={alert ? "relative" : undefined}
             onClick={() => onChange(tab)}
           >
             {Icon ? <Icon size={16} aria-hidden /> : null}
             <span>{text}</span>
+            {/* In the corner, not beside the label: a narrow tab keeps its whole word. */}
+            {alert ? (
+              <>
+                <span className="absolute top-2 right-2 size-2 rounded-full bg-[var(--berry-600)]" aria-hidden />
+                <span className="sr-only">, {alert}</span>
+              </>
+            ) : null}
           </button>
         ))}
       </div>

@@ -18,7 +18,7 @@ import (
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store"
-	"mikan/internal/panel/subs"
+	"mikan/internal/panel/subsrc"
 	"mikan/internal/release"
 )
 
@@ -46,7 +46,7 @@ func nodeCmd(ctx context.Context, st *store.Store, dataDir string, args []string
 			return err
 		}
 		tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "ID\tNAME\tAPI ADDRESS\tCLIENTS CONNECT TO\tENABLED")
+		fmt.Fprintln(tw, "ID\tNAME\tMODE\tAPI ADDRESS\tCLIENTS CONNECT TO\tENABLED")
 		for _, n := range nodes {
 			addr, host := n.Address, domain.NodeHost(n)
 			if addr == "" {
@@ -56,7 +56,11 @@ func nodeCmd(ctx context.Context, st *store.Store, dataDir string, args []string
 			if n.Enabled == 0 {
 				on = "no"
 			}
-			fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\n", n.ID, n.Name, addr, host, on)
+			mode := n.Mode
+			if mode == "" {
+				mode = domain.NodeModeAuto
+			}
+			fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\n", n.ID, n.Name, mode, addr, host, on)
 		}
 		return tw.Flush()
 	case "add":
@@ -65,6 +69,7 @@ func nodeCmd(ctx context.Context, st *store.Store, dataDir string, args []string
 		host := fs.String("host", "", "IP or host name of the node's server")
 		dom := fs.String("domain", "", "the node's domain for Hysteria2/TUIC (optional)")
 		port := fs.Int("api-port", 0, "port of the node's API (random by default)")
+		mode := fs.String("mode", "", "node mode: auto, manual, or expert (panel default if omitted)")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
@@ -79,7 +84,7 @@ func nodeCmd(ctx context.Context, st *store.Store, dataDir string, args []string
 		if err != nil {
 			return err
 		}
-		n, key, err := domain.AddNode(ctx, st, panel, domain.NodeInput{Name: *name, Host: *host, Domain: *dom, APIPort: *port, PanelURL: panelURL(), Rules: rules}, time.Now())
+		n, key, err := domain.AddNode(ctx, st, panel, domain.NodeInput{Name: *name, Host: *host, Domain: *dom, APIPort: *port, Mode: *mode, PanelURL: panelURL(), Rules: rules}, time.Now())
 		if err != nil {
 			return nodeError(err)
 		}
@@ -124,6 +129,7 @@ func nodeCmd(ctx context.Context, st *store.Store, dataDir string, args []string
 		host := fs.String("host", n.PublicHost, "IP or host name of the node's server")
 		dom := fs.String("domain", n.Domain, "the node's domain")
 		enabled := fs.Bool("enabled", n.Enabled != 0, "whether the node serves clients")
+		mode := fs.String("mode", n.Mode, "node mode: auto, manual, or expert")
 		if err := fs.Parse(args[2:]); err != nil {
 			return err
 		}
@@ -141,9 +147,13 @@ func nodeCmd(ctx context.Context, st *store.Store, dataDir string, args []string
 		if on := *enabled; on != (n.Enabled != 0) {
 			patch.Enabled = &on
 		}
+		if v := strings.TrimSpace(*mode); v != "" && v != n.Mode {
+			patch.Mode = &v
+		}
 		if patch.Rules, err = nodeRules(ctx, st); err != nil {
 			return err
 		}
+		formerDomain := n.Domain
 		n, err = domain.UpdateNode(ctx, st, n.ID, patch, time.Now())
 		if err != nil {
 			return nodeError(err)
@@ -151,6 +161,15 @@ func nodeCmd(ctx context.Context, st *store.Store, dataDir string, args []string
 		_ = audit.Write(ctx, st.Q, time.Now(), audit.Entry{Action: "cli.node_update", TargetType: "node", TargetID: strconv.FormatInt(id, 10),
 			Details: map[string]any{"name": n.Name, "enabled": n.Enabled != 0}})
 		fmt.Fprintf(stderr, "Node %d %q saved. The panel applies the changes within 30 seconds.\n", n.ID, n.Name)
+		// The inbounds that show the node's own site follow its domain, or leave the site when
+		// the domain is gone (domain.FollowNodeDomain), as from the admin panel.
+		changed, err := domain.NewInbounds(st, nil, time.Now).FollowNodeDomain(ctx, n, formerDomain)
+		for _, in := range changed {
+			fmt.Fprintf(stderr, "Inbound %q follows the node's own site.\n", in.Name)
+		}
+		if err != nil {
+			return fmt.Errorf("the node's own site did not follow its domain: %w", err)
+		}
 		return nil
 	default:
 		return fmt.Errorf("unknown node subcommand %q\n\n%s", args[0], usage)
@@ -164,7 +183,7 @@ var nodeDNS = dnscheck.New()
 // nodeRules are what a node's name and domain are checked against: the same as in the
 // admin panel, the subscription's groups and public DNS.
 func nodeRules(ctx context.Context, st *store.Store) (domain.NodeRules, error) {
-	g, err := subs.LoadGroups(ctx, settings.New(st.Q))
+	g, err := subsrc.LoadGroups(ctx, settings.New(st.Q))
 	if err != nil {
 		return domain.NodeRules{}, err
 	}
@@ -199,6 +218,8 @@ func nodeError(err error) error {
 		return errors.New("the panel's own node has the panel's address: change it in the panel's settings")
 	case errors.Is(err, domain.ErrChannelRequired):
 		return errors.New("the fair share needs the width of the node's channel")
+	case errors.Is(err, domain.ErrBadNodeMode):
+		return errors.New("--mode: want auto, manual or expert")
 	}
 	if errors.Is(err, domain.ErrBadHost) {
 		out = append(out, errors.New("--host: want an IP address or a host name like vpn.example.com"))

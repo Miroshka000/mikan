@@ -1,10 +1,13 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Plus, ShieldCheck } from "lucide-react";
 import { useMemo, useState } from "react";
-import { errorText, type Overview, type User } from "../../api/client";
-import { onePeriod, useInbounds, useNode, useNodes, useNodeShares, useOverview, userActions, useServerTraffic, useUserMutation, useUsers } from "../../api/hooks";
+import { api, errorText, unwrap, type NodeMode, type Overview, type User } from "../../api/client";
+import { onePeriod, qk, useInbounds, useNode, useNodes, useNodeShares, useOverview, userActions, useServerTraffic, useSettings, useUserMutation, useUsers } from "../../api/hooks";
+import { useSupportMode } from "../../api/support";
 import { buckets, TrafficChart, type Range } from "../../components/chart";
 import { QueryBoundary, StaleNotice } from "../../components/query";
+import { SwitchRow } from "../../components/switch";
 import { useToast } from "../../components/toast";
 import { Avatar, Bar, Button, ErrorState, PageHeader, Pill, Segmented, Skeleton, StatePill } from "../../components/ui";
 import { getLocale, t } from "../../i18n";
@@ -28,6 +31,7 @@ export function Dashboard() {
           </Link>
         }
       />
+      <ModeWizardCard />
       <Kpis />
       {/* The chart and under it the subscriptions to attend to and the top users; the server
           card has the column beside them and is exactly as tall (its protocols scroll), and
@@ -44,6 +48,113 @@ export function Dashboard() {
       </div>
       <NodeTrafficCard />
     </>
+  );
+}
+
+const WIZARD_MODES: readonly NodeMode[] = ["auto", "manual", "expert"];
+
+/** First-login prompt on fresh installs to pick Auto / Manual / Expert mode without touching the CLI. */
+function ModeWizardCard() {
+  const operator = useSupportMode();
+  const settings = useSettings();
+  const nodes = useNodes();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [picked, setPicked] = useState<NodeMode | null>(null);
+  const [createDefaults, setCreateDefaults] = useState(true);
+  const [clearDefaults, setClearDefaults] = useState(false);
+
+  const localNode = nodes.data?.find((n) => n.local);
+  const s = settings.data;
+
+  const dismiss = useMutation({
+    mutationFn: () => unwrap(api.PATCH("/api/v1/settings", { body: { node_mode_wizard_done: true } })),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: qk.settings });
+    },
+    onError: (e) => toast.error(errorText(e)),
+  });
+
+  const apply = useMutation({
+    // The own node first: the wizard counts as done only once its mode is there, so a node
+    // that refused it leaves the wizard to try again.
+    mutationFn: async (mode: NodeMode) => {
+      if (localNode) {
+        const wantCreate = mode === "auto" && createDefaults && (localNode.missing_defaults?.length ?? 0) > 0;
+        const wantClear = mode !== "auto" && clearDefaults;
+        if (localNode.mode !== mode || wantCreate || wantClear) {
+          await unwrap(
+            api.PATCH("/api/v1/nodes/{id}", {
+              params: { path: { id: localNode.id } },
+              body: {
+                mode,
+                ...(wantCreate ? { create_defaults: true } : {}),
+                ...(wantClear ? { clear_defaults: true } : {}),
+              },
+            }),
+          );
+        }
+      }
+      await unwrap(api.PATCH("/api/v1/settings", { body: { default_node_mode: mode, node_mode_wizard_done: true } }));
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: qk.settings });
+      void qc.invalidateQueries({ queryKey: qk.nodes });
+      void qc.invalidateQueries({ queryKey: qk.inbounds });
+      void qc.invalidateQueries({ queryKey: qk.overview });
+      toast.ok(t("dashboard.modeWizard.saved"));
+    },
+    onError: (e) => toast.error(errorText(e)),
+  });
+
+  if (operator || !s || s.node_mode_wizard_done) return null;
+
+  const mode: NodeMode = picked ?? localNode?.mode ?? s.default_node_mode ?? "auto";
+  const missingDefaults = localNode?.missing_defaults?.length ?? 0;
+
+  return (
+    <section className="card glass reveal mb-6" style={{ "--i": 0 } as React.CSSProperties}>
+      <CardHead title={t("dashboard.modeWizard.title")} sub={t("dashboard.modeWizard.sub")} />
+      <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label={t("dashboard.modeWizard.title")}>
+        {WIZARD_MODES.map((m) => (
+          <button key={m} type="button" role="radio" aria-checked={mode === m} className="opt" disabled={apply.isPending || dismiss.isPending} onClick={() => setPicked(m)}>
+            <span className="font-semibold">{t(`nodes.mode.${m}`)}</span>
+            <span className="mt-1 block text-xs text-[var(--ink-500)]">{t(`nodes.modeHint.${m}`)}</span>
+          </button>
+        ))}
+      </div>
+      {localNode && mode === "auto" && missingDefaults > 0 ? (
+        <div className="mt-4">
+          <SwitchRow
+            label={t("nodes.createDefaults")}
+            sub={t("nodes.createDefaultsHint", { count: missingDefaults })}
+            checked={createDefaults}
+            disabled={apply.isPending}
+            onChange={setCreateDefaults}
+          />
+        </div>
+      ) : null}
+      {localNode && mode !== "auto" && localNode.mode === "auto" ? (
+        <div className="mt-4">
+          <SwitchRow
+            label={t("dashboard.modeWizard.clearDefaults")}
+            sub={t("dashboard.modeWizard.clearDefaultsHint")}
+            checked={clearDefaults}
+            disabled={apply.isPending}
+            onChange={setClearDefaults}
+          />
+        </div>
+      ) : null}
+      <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+        <Button size="sm" disabled={apply.isPending} loading={dismiss.isPending} onClick={() => dismiss.mutate()}>
+          {t("dashboard.modeWizard.skip")}
+        </Button>
+        {/* Without the nodes read the own node's mode would not change: Apply waits for them. */}
+        <Button size="sm" variant="primary" disabled={dismiss.isPending || !nodes.isSuccess} loading={apply.isPending} onClick={() => apply.mutate(mode)}>
+          {t("dashboard.modeWizard.apply")}
+        </Button>
+      </div>
+    </section>
   );
 }
 

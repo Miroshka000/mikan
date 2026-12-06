@@ -280,6 +280,18 @@ pub fn field_styled(label: &str, value: impl Into<String>, style: Style, width: 
         .collect()
 }
 
+/// A link under its label, on the whole width, and beside the label only when it fits
+/// there whole: a link that goes on under the label's column is copied with the column's
+/// spaces in it and opens nothing (GitHub issue #362).
+pub fn link_field(label: &str, link: &str, width: usize) -> Vec<Line<'static>> {
+    if LABEL + link.chars().count() <= width {
+        return field(label, link, width);
+    }
+    let mut lines = vec![Line::from(dim(label))];
+    lines.extend(wrap(link, width).into_iter().map(Line::from));
+    lines
+}
+
 /// The QR code of text in half blocks, two modules per character; black on white with a
 /// quiet zone, so phones read it on any terminal theme.
 pub fn qr(text: &str) -> Vec<Line<'static>> {
@@ -373,8 +385,8 @@ mod tests {
         l.spans.iter().map(|s| s.content.as_ref()).collect()
     }
 
-    // A panel link with a domain is longer than the column on a narrow terminal: it goes on
-    // under the value column, cut anywhere (it has no spaces), and every character stays.
+    // A value without spaces longer than the column goes on under the value column, cut
+    // anywhere, and every character stays (a link to copy takes link_field instead).
     #[test]
     fn a_long_value_wraps_under_its_column() {
         let url = "https://long.domain.example:21707/Kq7vN2xTg4mRz8pLw3YbC5dE/";
@@ -398,6 +410,19 @@ mod tests {
         assert_eq!(narrow, 62);
         assert_eq!(field("Panel", url, narrow).len(), 2);
         assert_eq!(field("Panel", url, Card::body_width(Rect::new(0, 0, 120, 30))).len(), 1);
+    }
+
+    // A link that does not fit beside its label goes under it, on the whole width: on under
+    // the label's column it would be copied with 14 spaces in it (GitHub issue #362).
+    #[test]
+    fn a_long_link_goes_under_its_label() {
+        const URL: &str = "https://panel.a-rather-long-company-domain.example.org:21707/Kq7vN2xTg4mRz8pLw3YbC5dE/";
+        const _: () = assert!(URL.len() > 80);
+        let shown = |width: usize| link_field("Panel", URL, width).iter().map(text).collect::<Vec<_>>();
+        assert_eq!(shown(60), ["Panel", &URL[..60], &URL[60..]]);
+        // beside the label only when the whole link fits there
+        assert_eq!(shown(LABEL + URL.len()), [format!("Panel         {URL}")]);
+        assert_eq!(shown(LABEL + URL.len() - 1), ["Panel", URL]);
     }
 
     #[test]

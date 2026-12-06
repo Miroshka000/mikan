@@ -35,11 +35,44 @@ type TariffView struct {
 	OnSale        bool          `json:"on_sale" doc:"Продаётся в боте и Mini App"`
 	Terms         []TermView    `json:"terms" doc:"Сроки, на которые продаётся тариф, по порядку; первый — тот же, что duration_days, price_stars и price_rub"`
 	ExtraDevices  ExtraDevices  `json:"extra_devices" doc:"Докупка устройств в боте и Mini App: цена одного и сколько можно докупить"`
-	Servers       ServersView   `json:"servers" doc:"Какие серверы входят в тариф: все или выбранные. Действует сразу на всех клиентов тарифа; клиент со своим списком протоколов в карточке остаётся при нём"`
+	Servers       ServersView   `json:"servers" doc:"Какие серверы входят в тариф: все или выбранные. Действует сразу на всех клиентов тарифа; клиент со своим списком протоколов в карточке остаётся при нём, клиент в группе со своими серверами видит серверы группы"`
+	GroupID       *int64        `json:"group_id" doc:"Группа, в которой клиенты тарифа без своей группы: покупатели и пробные попадают в неё сами; null — ни в какой"`
 	Pools         []PoolSetting `json:"pools" doc:"Как тариф держит каждую группу серверов; группа без настройки тарифа — в основном трафике. Режим и лимит действуют на новых клиентов, при продлении, смене тарифа и по «Применить к выданным подпискам»; закрытие и открытие группы действует сразу на всех клиентов тарифа"`
 	Gifts         []int64       `json:"gifts" doc:"Пакеты трафика в подарок при каждой оплате тарифа: покупке и продлении"`
 	Subscribers   int64         `json:"subscribers" doc:"Сколько подписок выдано на этом тарифе"`
-	Sort          int64         `json:"sort"`
+	Sort          int64         `json:"sort" doc:"Место в списке: по нему, затем по id тарифы идут в панели, в боте, Mini App и на сайте"`
+	// The tariff's own part of the lifecycle (domain.TariffLifecycle).
+	CarryOver       string `json:"carry_over" enum:"inherit,on,off" doc:"Перенос остатка трафика в новый период при продлении и переходе на этот тариф: inherit — как в правилах подписок, on — переносить, off — нет"`
+	StartsOnConnect bool   `json:"starts_on_connect" doc:"Срок новой подписки на этом тарифе начинается с первого подключения, а не с создания"`
+}
+
+// The tariff's word on the carry-over (TariffView.CarryOver, tariffBody.CarryOver).
+const (
+	carryInherit = "inherit"
+	carryOn      = "on"
+	carryOff     = "off"
+)
+
+// carryWord is how the API says a tariff's own carry-over.
+func carryWord(v sql.NullBool) string {
+	switch {
+	case !v.Valid:
+		return carryInherit
+	case v.Bool:
+		return carryOn
+	}
+	return carryOff
+}
+
+// carryRule is a tariff's own carry-over as the API says it.
+func carryRule(word string) sql.NullBool {
+	switch word {
+	case carryOn:
+		return sql.NullBool{Bool: true, Valid: true}
+	case carryOff:
+		return sql.NullBool{Valid: true}
+	}
+	return sql.NullBool{}
 }
 
 // ServersView is what a tariff includes: every server, or only the chosen nodes and
@@ -124,10 +157,35 @@ type tariffBody struct {
 	OnSale        bool          `json:"on_sale,omitempty" doc:"Продавать в боте и Mini App; нужна хотя бы одна цена"`
 	Terms         []termBody    `json:"terms,omitempty" maxItems:"12" doc:"Все сроки по порядку, когда тариф продаётся на несколько; тогда duration_days, price_stars и price_rub берутся из первого. Не передан — первый срок из duration_days, price_stars и price_rub, остальные без изменений"`
 	Servers       *serversBody  `json:"servers,omitempty" doc:"Какие серверы входят в тариф: все или выбранные ноды и протоколы. Не передан — без изменений (у нового тарифа — все)"`
+	GroupID       *int64        `json:"group_id,omitempty" minimum:"0" doc:"Группа для клиентов тарифа без своей группы; 0 — никакой. Не передан — без изменений (у нового тарифа — никакой). Действует сразу на всех клиентов тарифа"`
 	Pools         []PoolSetting `json:"pools,omitempty" maxItems:"100" doc:"Как тариф держит группы серверов; не названная группа — в основном трафике. Не передан — без изменений"`
 	Gifts         []int64       `json:"gifts,omitempty" maxItems:"20" doc:"Пакеты трафика в подарок при каждой оплате тарифа; каждый должен добавлять к квоте, которую тариф даёт: к основному трафику с лимитом или к группе со своим лимитом. Не передан — без изменений"`
 	ExtraDevices  *ExtraDevices `json:"extra_devices,omitempty" doc:"Докупка устройств; не передана — без изменений (у нового тарифа — нет). Нужен лимит устройств"`
-	Sort          int64         `json:"sort,omitempty"`
+	// Sort left out keeps the order PUT /api/v1/tariffs/order set: a client that does not
+	// know the field does not move the tariff.
+	Sort *int64 `json:"sort,omitempty" doc:"Место в списке, по возрастанию. Не передано: новый тариф встаёт последним, у существующего место без изменений. Порядок всех тарифов сразу задаёт PUT /api/v1/tariffs/order"`
+	// CarryOver and StartsOnConnect: the tariff's own part of the lifecycle; left out, as it was.
+	CarryOver       string `json:"carry_over,omitempty" enum:"inherit,on,off" doc:"Перенос остатка трафика: inherit — как в правилах подписок, on, off. Не передан — без изменений (у нового тарифа — inherit)"`
+	StartsOnConnect *bool  `json:"starts_on_connect,omitempty" doc:"Срок новой подписки начинается с первого подключения. Не передан — без изменений (у нового тарифа — нет)"`
+}
+
+// setTariffLifecycle writes the tariff's own part of the lifecycle from the body on q's
+// transaction; what the body leaves out stays as it was.
+func setTariffLifecycle(ctx context.Context, q *db.Queries, id int64, b tariffBody) error {
+	if b.CarryOver == "" && b.StartsOnConnect == nil {
+		return nil
+	}
+	tl, err := domain.LoadTariffLifecycle(ctx, q, id)
+	if err != nil {
+		return err
+	}
+	if b.CarryOver != "" {
+		tl.Carry = carryRule(b.CarryOver)
+	}
+	if b.StartsOnConnect != nil {
+		tl.StartOnConnect = *b.StartsOnConnect
+	}
+	return domain.SetTariffLifecycle(ctx, q, id, tl)
 }
 
 // setExtraDevices writes the tariff's price of one more device; nil keeps it as it is.
@@ -154,9 +212,17 @@ type tariffUpdateInput struct {
 type tariffOutput struct{ Body TariffView }
 type tariffsOutput struct{ Body []TariffView }
 
+type orderTariffsInput struct {
+	Body struct {
+		IDs []int64 `json:"ids" minItems:"1" maxItems:"1000" doc:"Все тарифы, кроме архивных, каждый один раз, в том порядке, в каком их видят покупатели в боте, Mini App и на сайте"`
+	}
+}
+
 func (h *handlers) registerCatalog() {
 	huma.Register(h.api, huma.Operation{OperationID: "list-tariffs", Method: http.MethodGet, Path: "/api/v1/tariffs", Summary: "Тарифы", Tags: []string{"tariffs"}}, h.listTariffs)
 	huma.Register(h.api, huma.Operation{OperationID: "create-tariff", Method: http.MethodPost, Path: "/api/v1/tariffs", Summary: "Создать тариф", Tags: []string{"tariffs"}, DefaultStatus: http.StatusCreated}, h.createTariff)
+	// The order's path is more specific than a tariff's: the mux routes it here, not to update-tariff.
+	huma.Register(h.api, huma.Operation{OperationID: "order-tariffs", Method: http.MethodPut, Path: "/api/v1/tariffs/order", Summary: "Порядок тарифов", Tags: []string{"tariffs"}, DefaultStatus: http.StatusNoContent}, h.orderTariffs)
 	huma.Register(h.api, huma.Operation{OperationID: "update-tariff", Method: http.MethodPut, Path: "/api/v1/tariffs/{id}", Summary: "Изменить тариф", Tags: []string{"tariffs"}}, h.updateTariff)
 	huma.Register(h.api, huma.Operation{OperationID: "archive-tariff", Method: http.MethodDelete, Path: "/api/v1/tariffs/{id}", Summary: "Убрать тариф в архив", Tags: []string{"tariffs"}, DefaultStatus: http.StatusNoContent}, h.archiveTariff)
 	huma.Register(h.api, huma.Operation{OperationID: "apply-tariff", Method: http.MethodPost, Path: "/api/v1/tariffs/{id}/apply", Summary: "Применить тариф к уже выданным подпискам: выбранные части тарифа заменят свои значения клиентов, срок и израсходованное останутся", Tags: []string{"tariffs"}}, h.applyTariff)
@@ -205,10 +271,17 @@ func (h *handlers) createTariff(ctx context.Context, in *tariffInput) (*tariffOu
 	// The catalog holds no invariant across rows (a pool deleted meanwhile fails on its
 	// foreign key): READ COMMITTED.
 	err = h.d.Store.TxRC(ctx, func(q *db.Queries) error {
-		var err error
+		// The group first: a group's deletion takes its row before its tariffs'.
+		if err := lockTariffGroup(ctx, q, b.GroupID); err != nil {
+			return err
+		}
+		place, err := tariffSort(ctx, q, 0, b.Sort)
+		if err != nil {
+			return err
+		}
 		t, err = q.CreateTariff(ctx, db.CreateTariffParams{Name: strings.TrimSpace(b.Name), TrafficLimit: domain.NullInt(b.TrafficLimit),
 			DurationDays: first.Days, DeviceLimit: domain.NullInt(b.DeviceLimit), ResetStrategy: b.ResetStrategy, PriceLabel: b.PriceLabel,
-			Sort: b.Sort, CreatedAt: h.d.Now().Unix(), BillingDay: domain.NullInt(b.BillingDay), PriceStars: first.PriceStars, PriceRub: first.PriceRub, OnSale: domain.Flag(b.OnSale),
+			Sort: place, CreatedAt: h.d.Now().Unix(), BillingDay: domain.NullInt(b.BillingDay), PriceStars: first.PriceStars, PriceRub: first.PriceRub, OnSale: domain.Flag(b.OnSale),
 			SpeedLimit: domain.NullInt(b.SpeedLimit), Description: description})
 		if err != nil {
 			return err
@@ -220,6 +293,9 @@ func (h *handlers) createTariff(ctx context.Context, in *tariffInput) (*tariffOu
 			return err
 		}
 		if err := domain.SetTariffTerms(ctx, q, t.ID, terms); err != nil {
+			return err
+		}
+		if err := setTariffLifecycle(ctx, q, t.ID, b); err != nil {
 			return err
 		}
 		return setTariffContents(ctx, q, t, b)
@@ -239,6 +315,14 @@ func (h *handlers) updateTariff(ctx context.Context, in *tariffUpdateInput) (*ta
 	}
 	var t db.Tariff
 	err = h.d.Store.TxRC(ctx, func(q *db.Queries) error {
+		// The group first: a group's deletion takes its row before its tariffs'.
+		if err := lockTariffGroup(ctx, q, b.GroupID); err != nil {
+			return err
+		}
+		place, err := tariffSort(ctx, q, in.ID, b.Sort)
+		if err != nil {
+			return err
+		}
 		// Without terms in the body the tariff keeps the ones after the first.
 		var kept []domain.Term
 		if b.Terms == nil {
@@ -257,7 +341,7 @@ func (h *handlers) updateTariff(ctx context.Context, in *tariffUpdateInput) (*ta
 		first := terms[0]
 		t, err = q.UpdateTariff(ctx, db.UpdateTariffParams{Name: strings.TrimSpace(b.Name), TrafficLimit: domain.NullInt(b.TrafficLimit),
 			DurationDays: first.Days, DeviceLimit: domain.NullInt(b.DeviceLimit), ResetStrategy: b.ResetStrategy, PriceLabel: b.PriceLabel,
-			Sort: b.Sort, BillingDay: domain.NullInt(b.BillingDay), PriceStars: first.PriceStars, PriceRub: first.PriceRub, OnSale: domain.Flag(b.OnSale), ID: in.ID,
+			Sort: place, BillingDay: domain.NullInt(b.BillingDay), PriceStars: first.PriceStars, PriceRub: first.PriceRub, OnSale: domain.Flag(b.OnSale), ID: in.ID,
 			SpeedLimit: domain.NullInt(b.SpeedLimit), Description: description})
 		if err != nil {
 			return err
@@ -271,6 +355,9 @@ func (h *handlers) updateTariff(ctx context.Context, in *tariffUpdateInput) (*ta
 		if err := domain.SetTariffTerms(ctx, q, t.ID, terms); err != nil {
 			return err
 		}
+		if err := setTariffLifecycle(ctx, q, t.ID, b); err != nil {
+			return err
+		}
 		return setTariffContents(ctx, q, t, b)
 	})
 	if errors.Is(err, sql.ErrNoRows) {
@@ -279,11 +366,26 @@ func (h *handlers) updateTariff(ctx context.Context, in *tariffUpdateInput) (*ta
 	if err != nil {
 		return nil, err
 	}
-	if in.Body.Pools != nil || in.Body.Servers != nil {
+	if in.Body.Pools != nil || in.Body.Servers != nil || in.Body.GroupID != nil {
 		h.d.Changes.PoliciesChanged() // a group or a server closed or opened for the tariff's users
 	}
 	h.audit(ctx, sessionOf(ctx).AdminID, "tariff.update", "tariff", strconv.FormatInt(t.ID, 10), nil)
 	return h.tariffOut(ctx, t)
+}
+
+// tariffSort is the place on the list a body gives the tariff id (0: a new one): the place it
+// names; without one, a new tariff goes last, and one that is there keeps its own, held until
+// the transaction ends so that an order saved meanwhile is not written over. Two tariffs made
+// at the same moment may share a place: the list breaks the tie by id, the order they came in.
+func tariffSort(ctx context.Context, q *db.Queries, id int64, body *int64) (int64, error) {
+	if body != nil {
+		return *body, nil
+	}
+	if id > 0 {
+		return q.LockTariffSort(ctx, id)
+	}
+	last, err := q.MaxTariffSort(ctx)
+	return last + 1, err
 }
 
 // setTariffMode writes the mode the body names on the tariff t (just written) and in t; an
@@ -311,6 +413,31 @@ func (h *handlers) archiveTariff(ctx context.Context, in *userIDInput) (*struct{
 		return nil, huma.Error404NotFound("not_found")
 	}
 	h.audit(ctx, sessionOf(ctx).AdminID, "tariff.archive", "tariff", strconv.FormatInt(in.ID, 10), nil)
+	return nil, nil
+}
+
+// orderTariffs sets the order buyers see the tariffs in (the bot, the Mini App, the website)
+// and the admin lists them in: the list must be every tariff out of the archive once, so a
+// stale page of the admin cannot silently drop or duplicate one.
+func (h *handlers) orderTariffs(ctx context.Context, in *orderTariffsInput) (*struct{}, error) {
+	ids := in.Body.IDs
+	err := h.d.Store.Tx(ctx, func(q *db.Queries) error {
+		all, err := q.ListTariffs(ctx)
+		if err != nil {
+			return err
+		}
+		have := make([]int64, len(all))
+		for i, t := range all {
+			have[i] = t.ID
+		}
+		return setOrder(ids, have, "tariff_order_mismatch", func(id, place int64) error {
+			return q.SetTariffSort(ctx, db.SetTariffSortParams{Sort: place, ID: id})
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	h.audit(ctx, sessionOf(ctx).AdminID, "tariff.order", "tariff", "", map[string]any{"ids": ids})
 	return nil, nil
 }
 
@@ -351,6 +478,13 @@ func (h *handlers) applyTariff(ctx context.Context, in *applyTariffInput) (*appl
 // out still has the tariff's own checked, since a change of a group or of the main traffic
 // may leave a gift adding to no quota.
 func setTariffContents(ctx context.Context, q *db.Queries, t db.Tariff, b tariffBody) error {
+	// The group decides the servers a client of the tariff stands on, which the gifts are
+	// checked against: it is written first (locked first of all, lockTariffGroup).
+	if b.GroupID != nil {
+		if err := domain.SetTariffGroup(ctx, q, t.ID, *b.GroupID); err != nil {
+			return err
+		}
+	}
 	if s := b.Servers; s != nil {
 		if err := domain.SetTariffServers(ctx, q, t.ID, domain.ServersInput{All: s.All, Nodes: s.Nodes, Inbounds: s.Inbounds}); err != nil {
 			return mapDomainErr(err)
@@ -373,13 +507,26 @@ func setTariffContents(ctx context.Context, q *db.Queries, t db.Tariff, b tariff
 	return nil
 }
 
+// lockTariffGroup keeps the group a tariff body names (id > 0) until the transaction ends,
+// first in it; one that does not exist is refused.
+func lockTariffGroup(ctx context.Context, q *db.Queries, id *int64) error {
+	if id == nil || *id == 0 {
+		return nil
+	}
+	return mapDomainErr(domain.LockGroups(ctx, q, "group_id", *id))
+}
+
 // catalogExtras is what the tariffs' views take besides their rows: the servers, the
-// groups, the gifts and how many subscriptions each one was given to.
+// groups, the gifts, how many subscriptions each one was given to and its own part of the
+// lifecycle.
 type catalogExtras struct {
-	servers map[int64]domain.Servers
-	groups  []db.TrafficPool
-	gifts   map[int64][]int64
-	users   map[int64]int64
+	servers   map[int64]domain.Servers
+	groups    []db.TrafficPool
+	gifts     map[int64][]int64
+	users     map[int64]int64
+	lifecycle map[int64]domain.TariffLifecycle
+	// clients is the group of each tariff's clients without one of their own, by tariff.
+	clients map[int64]int64
 }
 
 func (h *handlers) catalogExtras(ctx context.Context) (catalogExtras, error) {
@@ -387,6 +534,9 @@ func (h *handlers) catalogExtras(ctx context.Context) (catalogExtras, error) {
 	var c catalogExtras
 	var err error
 	if c.servers, err = domain.AllTariffServers(ctx, q); err != nil {
+		return c, err
+	}
+	if c.clients, err = domain.TariffGroupIDs(ctx, q); err != nil {
 		return c, err
 	}
 	if c.groups, err = q.ListTrafficPools(ctx); err != nil {
@@ -403,19 +553,25 @@ func (h *handlers) catalogExtras(ctx context.Context) (catalogExtras, error) {
 	for _, r := range counts {
 		c.users[r.TariffID] = r.Users
 	}
-	return c, nil
+	c.lifecycle, err = domain.TariffLifecycles(ctx, q)
+	return c, err
 }
 
 // fill puts the tariff's servers, groups (from rows, the tariffs' settings of groups),
 // gifts and subscriptions in v.
 func (c catalogExtras) fill(v *TariffView, rows []db.TariffPool) {
 	v.Servers = viewServers(domain.ServersOf(c.servers, sql.NullInt64{Int64: v.ID, Valid: true}))
+	if g, ok := c.clients[v.ID]; ok {
+		v.GroupID = &g
+	}
 	v.Pools = tariffPoolsOf(rows, c.groups, v.ID)
 	v.Gifts = c.gifts[v.ID]
 	if v.Gifts == nil {
 		v.Gifts = []int64{}
 	}
 	v.Subscribers = c.users[v.ID]
+	tl := c.lifecycle[v.ID]
+	v.CarryOver, v.StartsOnConnect = carryWord(tl.Carry), tl.StartOnConnect
 }
 
 // cleanDescription is the tariff's description as stored; a text that is too long or has
