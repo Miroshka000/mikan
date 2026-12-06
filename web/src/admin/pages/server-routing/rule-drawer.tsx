@@ -14,7 +14,7 @@ import { Field } from "../../../components/ui";
 import { t } from "../../../i18n";
 import { onFormError } from "../../../lib/fields";
 import { useDrawerForm } from "./drawer-form";
-import { entryCount, errorAt, hasConditions, hasDomains, MAX_RULE_ENTRIES, parseTarget, ruleBody, ruleForm, ruleMatch, withRule, type Profile, type Rule, type RuleForm, type RuleInput } from "./model";
+import { entryCount, errorAt, hasConditions, hasDomains, MAX_RULE_ENTRIES, parseTarget, ruleBody, ruleForm, ruleMatch, targetValue, withRule, type Profile, type Rule, type RuleForm, type RuleInput } from "./model";
 import { useRoutingNames } from "./names";
 import { ErrorNotes, optionGroup, type Choice } from "./parts";
 import { DestinationFields, SourceFields, unplacedErrors, withoutErrorsOf, type SetField } from "./rule-fields";
@@ -30,9 +30,9 @@ const offLabel = (name: string, enabled: boolean) => (enabled ? name : t("server
  */
 function targetOptions(names: Names, value: string) {
   const own: Choice[] = (["direct", "warp", "reject"] as const).map((w) => ({ value: w, label: t(`serverRouting.target.${w}`) }));
-  const nodes = names.nodes.map((n) => ({ value: `node:${n.id}`, label: offLabel(nodeName(names.nodes, n.id), n.enabled) }));
-  const groups = names.groups.map((g) => ({ value: `group:${g.id}`, label: offLabel(g.name, g.enabled) }));
-  const outbounds = names.outbounds.map((o) => ({ value: `ext:${o.id}`, label: offLabel(o.name, o.enabled) }));
+  const nodes = names.nodes.map((n) => ({ value: targetValue({ kind: "node", id: n.id }), label: offLabel(nodeName(names.nodes, n.id), n.enabled) }));
+  const groups = names.groups.map((g) => ({ value: targetValue({ kind: "group", id: g.id }), label: offLabel(g.name, g.enabled) }));
+  const outbounds = names.outbounds.map((o) => ({ value: targetValue({ kind: "ext", id: o.id }), label: offLabel(o.name, o.enabled) }));
   const current = parseTarget(value);
   const gone = current?.id !== undefined && ![...nodes, ...groups, ...outbounds].some((c) => c.value === value);
   return (

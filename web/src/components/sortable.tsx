@@ -23,7 +23,10 @@ export function SortableList<T extends number | string>({
 }: {
   values: T[];
   onReorder: (next: T[]) => void;
-  /** The item is let go (the end of a drag, Space, Escape, the focus leaving it): a list saved at once saves then, not at every step. */
+  /**
+   * The item is put down at its new place (the end of a drag, Space, the focus leaving it): a
+   * list saved at once saves then, not at every step. Escape puts it back: no drop.
+   */
   onDrop?: () => void;
   /** What the list is, for screen readers. */
   label: string;
@@ -41,6 +44,8 @@ export function SortableList<T extends number | string>({
   const [grabbed, setGrabbed] = useState<string | null>(null);
   // The order when it was picked up, for Escape to put back.
   const from = useRef<T[] | null>(null);
+  // Escape put the item back: the focus leaving it then is no drop at a new place.
+  const putBack = useRef(false);
   // A drag reads nothing out: whoever drags sees where the item goes.
   const byKeys = useRef(false);
   const total = values.length;
@@ -70,6 +75,7 @@ export function SortableList<T extends number | string>({
           if (e.key === " " && !e.repeat) {
             const dropped = grabbed === key;
             from.current = dropped ? null : values;
+            putBack.current = false;
             setGrabbed(dropped ? null : key);
             if (dropped) onDrop?.();
           } else if (e.key === "Escape" && grabbed !== null) {
@@ -77,6 +83,7 @@ export function SortableList<T extends number | string>({
             // motion skips a handled key: the order goes back here, and leaving the item drops it.
             const back = from.current;
             const item = values.find((v) => String(v) === grabbed);
+            putBack.current = true;
             if (e.defaultPrevented && back && item !== undefined) {
               onReorder(back);
               say(back, item);
@@ -87,14 +94,13 @@ export function SortableList<T extends number | string>({
             }
             from.current = null;
             setGrabbed(null);
-            onDrop?.();
           }
         }}
         onBlurCapture={(e: FocusEvent) => {
           if (itemKey(e) === grabbed) {
             from.current = null;
             setGrabbed(null);
-            onDrop?.();
+            if (!putBack.current) onDrop?.();
           }
         }}
         onPointerDownCapture={() => {

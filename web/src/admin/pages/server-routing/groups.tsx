@@ -16,7 +16,7 @@ import { t } from "../../../i18n";
 import { onFormError } from "../../../lib/fields";
 import { moved } from "../settings/sub-page/reorder";
 import { openedOf, useDrawerForm } from "./drawer-form";
-import { errorAt, groupBody, groupForm, groupNumbers, INTERVAL, MAX_GROUP_MEMBERS, parseMember, TOLERANCE, unplaced, type Balance, type Group, type GroupForm, type Strategy } from "./model";
+import { errorAt, groupBody, groupForm, groupNumbers, INTERVAL, MAX_GROUP_MEMBERS, memberValue, parseMember, TOLERANCE, unplaced, type Balance, type Group, type GroupForm, type Strategy } from "./model";
 import { useRoutingNames } from "./names";
 import { ErrorNotes, optionGroup, RemoveConfirm, type Choice } from "./parts";
 import { memberLabel, membersText, type Names } from "./text";
@@ -90,8 +90,8 @@ function memberOptions(names: Names, taken: readonly string[]) {
   const free = (list: Choice[]) => list.filter((c) => !taken.includes(c.value));
   return [
     optionGroup(t("serverRouting.groups.memberGroup.own"), free((["direct", "warp"] as const).map((w) => ({ value: w, label: t(`serverRouting.target.${w}`) })))),
-    optionGroup(t("serverRouting.groups.memberGroup.nodes"), free(names.nodes.map((n) => ({ value: `node:${n.id}`, label: memberLabel({ kind: "node", id: n.id }, names) })))),
-    optionGroup(t("serverRouting.groups.memberGroup.outbounds"), free(names.outbounds.map((o) => ({ value: `ext:${o.id}`, label: o.name })))),
+    optionGroup(t("serverRouting.groups.memberGroup.nodes"), free(names.nodes.map((n) => ({ value: memberValue({ kind: "node", id: n.id }), label: memberLabel({ kind: "node", id: n.id }, names) })))),
+    optionGroup(t("serverRouting.groups.memberGroup.outbounds"), free(names.outbounds.map((o) => ({ value: memberValue({ kind: "ext", id: o.id }), label: o.name })))),
   ];
 }
 

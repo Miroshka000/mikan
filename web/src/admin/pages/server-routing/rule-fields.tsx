@@ -3,7 +3,7 @@
 // clients, groups of clients, tariffs). Lists are typed one entry a line; a geo category or
 // code is picked from the loaded base, and waits for the base when there is none.
 import { X } from "lucide-react";
-import { useId, useState, type KeyboardEvent } from "react";
+import { memo, useId, useState, type KeyboardEvent } from "react";
 import { useInbounds, useRoutingGeoNames } from "../../../api/hooks";
 import { Button, Field, Segmented, Skeleton } from "../../../components/ui";
 import { t } from "../../../i18n";
@@ -50,6 +50,17 @@ function ListField({ id, label, hint, placeholder, value, onChange, error }: { i
   );
 }
 
+/** The names of a base the field suggests: a geosite base holds thousands, drawn once, not at every key the form takes. */
+const GeoNames = memo(function GeoNames({ id, names }: { id: string; names: readonly string[] | undefined }) {
+  return (
+    <datalist id={id}>
+      {(names ?? []).map((n) => (
+        <option key={n} value={n} />
+      ))}
+    </datalist>
+  );
+});
+
 /** A category of geosite or a code of geoip, added from the loaded base's names; without the base the field waits for it. */
 function GeoField({ kind, values, onChange, loaded, error }: { kind: "geosite" | "geoip"; values: string[]; onChange: (v: string[]) => void; loaded: boolean; error?: string }) {
   const id = useId();
@@ -74,11 +85,7 @@ function GeoField({ kind, values, onChange, loaded, error }: { kind: "geosite" |
           {t("common.add")}
         </Button>
       </div>
-      <datalist id={`${id}-names`}>
-        {(names.data?.names ?? []).map((n) => (
-          <option key={n} value={n} />
-        ))}
-      </datalist>
+      <GeoNames id={`${id}-names`} names={names.data?.names} />
       {values.length ? (
         <div className="mt-2 flex flex-wrap gap-1">
           {values.map((v) => (

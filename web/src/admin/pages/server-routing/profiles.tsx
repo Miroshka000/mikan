@@ -53,7 +53,8 @@ export function ProfilesTab({ address, go }: { address: RoutingAddress; go: Go }
           return (
             <div className="rt-split">
               <ProfileList list={list} current={current.id} onPick={(id) => go({ profile: id })} onAdd={() => setEditing("new")} />
-              <ProfilePanel profile={current} names={names} address={address} go={go} onEdit={() => setEditing(current)} onRemove={() => setRemoving(current)} />
+              {/* Keyed by the profile: another one starts with its own list and no form open. */}
+              <ProfilePanel key={current.id} profile={current} names={names} address={address} go={go} onEdit={() => setEditing(current)} onRemove={() => setRemoving(current)} />
             </div>
           );
         }}

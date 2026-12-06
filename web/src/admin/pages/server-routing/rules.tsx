@@ -4,7 +4,7 @@
 // what the rule takes, where it sends it and its switch.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Pencil, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { ApiError, errorText } from "../../../api/client";
 import { qk, routingActions, useRoutingMutation } from "../../../api/hooks";
 import { SortableList } from "../../../components/sortable";
@@ -21,7 +21,10 @@ import { ruleName, targetLabel, type Names } from "./text";
 const upId = (id: number) => `rule-up-${id}`;
 const downId = (id: number) => `rule-down-${id}`;
 
-/** The order of a profile's rules: the cache takes a move at once, the server after it; a refusal reads the list again. */
+/**
+ * The order of a profile's rules: the cache takes a move at once, the server after it. A
+ * refusal puts the cache back as it was and reads the list again.
+ */
 function useRuleOrder(profile: Profile) {
   const qc = useQueryClient();
   const toast = useToast();
@@ -29,9 +32,14 @@ function useRuleOrder(profile: Profile) {
     mutationFn: (ids: number[]) => routingActions.orderRules({ profile: profile.id, ids }),
     onMutate: async (ids) => {
       await qc.cancelQueries({ queryKey: qk.routingProfiles });
-      qc.setQueryData<Profile[]>(qk.routingProfiles, (old) => old?.map((p) => (p.id === profile.id ? withRuleOrder(p, ids) : p)));
+      const before = qc.getQueryData<Profile[]>(qk.routingProfiles);
+      qc.setQueryData<Profile[]>(qk.routingProfiles, before?.map((p) => (p.id === profile.id ? withRuleOrder(p, ids) : p)));
+      return { before };
     },
-    onError: (e) => toast.error(e instanceof ApiError && e.codes.ids === "routing_rule_order_mismatch" ? t("serverRouting.rules.orderChanged") : errorText(e)),
+    onError: (e, _ids, ctx) => {
+      if (ctx?.before) qc.setQueryData(qk.routingProfiles, ctx.before);
+      toast.error(e instanceof ApiError && e.codes.ids === "routing_rule_order_mismatch" ? t("serverRouting.rules.orderChanged") : errorText(e));
+    },
     onSettled: () => void qc.invalidateQueries({ queryKey: qk.routing }),
   });
 }
@@ -59,11 +67,17 @@ function useRuleMoves(profile: Profile, byId: ReadonlyMap<number, Rule>) {
   const [said, setSaid] = useState("");
   const saved = useMemo(() => profile.rules.map((r) => r.id), [profile.rules]);
   const ids = orderIds(draft, saved);
-  // The order at the moment the rule is let go: the drop reads it after the last step's render.
-  const latest = useRef(ids);
-  useEffect(() => {
-    latest.current = ids;
-  });
+  // The drag's last order, kept as it comes: the drop may come before a render shows it.
+  const dragged = useRef<number[] | null>(null);
+  const reorder = (next: number[]) => {
+    dragged.current = next;
+    setDraft(next);
+  };
+  const drop = () => {
+    const next = dragged.current;
+    dragged.current = null;
+    if (next) commit(next);
+  };
   const commit = (next: number[]) => {
     if (sameOrder(next, saved)) return setDraft(null);
     setDraft(next);
@@ -76,7 +90,7 @@ function useRuleMoves(profile: Profile, byId: ReadonlyMap<number, Rule>) {
     setSaid(t("reorder.moved", { name: ruleName(byId.get(id)!, i + 1), n: next.indexOf(id) + 1, total: next.length }));
     focusMoved(step, upId(id), downId(id));
   };
-  return { ids, saved, said, pending: order.isPending, setDraft, drop: () => commit(latest.current), move };
+  return { ids, saved, said, pending: order.isPending, reorder, drop, move };
 }
 
 export function RuleList({ profile, names, onEdit }: { profile: Profile; names: Names; onEdit: (r: Rule) => void }) {
@@ -89,7 +103,7 @@ export function RuleList({ profile, names, onEdit }: { profile: Profile; names: 
   if (ids.length === 0) return <p className="text-[13px] text-[var(--ink-500)]">{t("serverRouting.rules.none")}</p>;
   return (
     <>
-      <SortableList values={ids} onReorder={moves.setDraft} onDrop={moves.drop} label={t("serverRouting.rules.list")} nameOf={(id) => ruleName(byId.get(id)!, ids.indexOf(id) + 1)} disabled={pending}>
+      <SortableList values={ids} onReorder={moves.reorder} onDrop={moves.drop} label={t("serverRouting.rules.list")} nameOf={(id) => ruleName(byId.get(id)!, ids.indexOf(id) + 1)} disabled={pending}>
         {(id, i) => {
           const r = byId.get(id);
           return r ? (
