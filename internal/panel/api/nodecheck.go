@@ -554,12 +554,10 @@ func (h *handlers) exitItem(ctx context.Context, entry, exit int64, name string)
 // the exit is not in its applied config yet, the node predates /v1/probe, or the call failed.
 func probeErrItem(params map[string]string, err error) CheckItem {
 	it := CheckItem{ID: "cascade", Status: nodeapi.CheckSkip, Code: "probe_failed", Params: params, Detail: err.Error()}
-	var ne *nodeapi.Error
-	var se *nodeapi.StatusError
 	switch {
-	case errors.As(err, &ne) && ne.Code == "no_such_outbound":
+	case probeNotApplied(err):
 		it.Status, it.Code, it.Detail = nodeapi.CheckWarn, "not_applied", ""
-	case errors.As(err, &se) && (se.Status == http.StatusNotFound || se.Status == http.StatusMethodNotAllowed):
+	case nodePredates(err):
 		it.Code, it.Fix, it.Detail = "old_node", "update_node", ""
 	}
 	return it
