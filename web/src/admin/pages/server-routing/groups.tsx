@@ -18,15 +18,12 @@ import { moved } from "../settings/sub-page/reorder";
 import { errorAt, groupBody, groupForm, groupNumbers, INTERVAL, MAX_GROUP_MEMBERS, parseMember, TOLERANCE, unplaced, type Balance, type Group, type GroupForm, type Strategy } from "./model";
 import { useRoutingNames } from "./names";
 import { ErrorNotes, RemoveConfirm } from "./parts";
-import { memberLabel, type Names } from "./text";
+import { memberLabel, membersText, type Names } from "./text";
 
 const STRATEGIES: Strategy[] = ["fallback", "url-test", "load-balance"];
 const BALANCES: Balance[] = ["consistent-hashing", "round-robin", "sticky-sessions"];
 /** The fields of the body the form shows the refusals of. */
 const GROUP_FIELDS = ["name", "strategy", "members", "test_url", "interval_sec", "tolerance_ms"];
-
-/** The group's members in their order, by name: «Нидерланды-1 → EU-proxy → Напрямую». */
-const membersText = (g: Group, names: Names) => g.members.map((m) => { const p = parseMember(m); return p ? memberLabel(p, names) : m; }).join(" → ");
 
 export function GroupsTab() {
   const groups = useRoutingGroups();

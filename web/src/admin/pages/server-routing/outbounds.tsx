@@ -18,6 +18,7 @@ import { probeReason } from "../node-cascade-exit";
 import { ipVersionOf, outboundBody, outboundForm, type Outbound } from "./model";
 import { OutboundDrawer } from "./outbound-drawer";
 import { RemoveConfirm } from "./parts";
+import { extAddress } from "./text";
 
 type Node = Schemas["NodeInfo"];
 type Probe = Schemas["ProbeView"];
@@ -59,8 +60,7 @@ export function OutboundsTab() {
 
 /** «socks5 · proxy.example.com:1080 · только IPv4 · пароль сохранён». */
 function facts(o: Outbound): string {
-  const host = o.server.includes(":") ? `[${o.server}]` : o.server;
-  const parts = [`${t(`serverRouting.outbounds.type.${o.type}`)} · ${host}:${o.port}`];
+  const parts = [`${t(`serverRouting.outbounds.type.${o.type}`)} · ${extAddress(o)}`];
   const v = ipVersionOf(o.ip_version);
   if (v) parts.push(t(`topology.egress.${v}`));
   if (o.has_secret) parts.push(t(o.type === "vless" ? "serverRouting.outbounds.uuidSaved" : "serverRouting.outbounds.secretSaved"));

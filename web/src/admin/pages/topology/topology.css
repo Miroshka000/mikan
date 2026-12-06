@@ -109,6 +109,16 @@
 .topo-exit-of { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 16px; color: var(--ink-500); }
 .topo-exit-note { display: flex; align-items: center; gap: 4px; margin-top: 4px; font-size: 12px; line-height: 16px; color: var(--honey-600); }
 
+/* The server's routing: a profile with a row per rule, a group of ways out, an external proxy,
+   a way out of the rule's own node. The rules' colour is the lagoon's, apart from the cascade's. */
+.topo-profile { width: 288px; }
+.topo-row.is-idle .topo-row-name, .topo-row.is-idle .topo-row-exit { font-weight: 400; color: var(--ink-500); }
+.topo-exit[data-kind="group"], .topo-exit[data-kind="ext"] { width: 224px; }
+.topo-exit[data-kind="group"] .topo-exit-icon, .topo-exit[data-kind="ext"] .topo-exit-icon { color: var(--lagoon-600); }
+.topo-exit[data-kind="way-warp"] .topo-exit-icon { color: var(--honey-600); }
+.topo-exit[data-kind="way-reject"] .topo-exit-icon { color: var(--berry-600); }
+.topo-exit.is-off .topo-exit-name { color: var(--ink-500); }
+
 /* ---------- the points links start and end at ---------- */
 
 .topo-canvas .react-flow__handle.topo-handle { width: 12px; height: 12px; border: 2px solid var(--ink-400); background: var(--surface-solid); transition: transform 0.15s, border-color 0.15s, background-color 0.15s; }
@@ -117,6 +127,7 @@
 .topo-canvas .react-flow__handle.topo-out[data-tone="fail"], .topo-canvas .react-flow__handle.topo-out[data-tone="invalid"] { border-color: var(--berry-600); }
 .topo-canvas .react-flow__handle.topo-out[data-tone="warp"] { border-color: var(--honey-600); }
 .topo-canvas .react-flow__handle.topo-out[data-tone="draft"] { border-color: var(--mikan-600); }
+.topo-canvas .react-flow__handle.topo-out[data-tone="route"] { border-color: var(--lagoon-600); }
 .topo-canvas .react-flow__handle.topo-out.connectionindicator:hover, .topo-canvas .react-flow__handle.connectingfrom { border-color: var(--mikan-600); background: var(--mikan-50); }
 .topo-card[data-drop="valid"] .react-flow__handle.topo-in, .topo-canvas .react-flow__handle.topo-in.valid { border-color: var(--leaf-700); background: var(--leaf-50); transform: translate(-50%, -50%) scale(1.33); }
 .topo-card[data-drop="invalid"] .react-flow__handle.topo-in { border-color: var(--berry-600); background: var(--berry-50); }
@@ -130,6 +141,8 @@
 
 .topo-link { stroke-width: 2; transition: stroke-width 0.15s; }
 .topo-link.is-draft { stroke-dasharray: 6 4; }
+/* A group's link to a member: thin and dotted, under the rules' links. */
+.topo-link.is-member { stroke-width: 1.5; stroke-dasharray: 2 4; }
 .react-flow__edge.selectable:hover .topo-link { stroke-width: 3; }
 .topo-link.is-selected, .react-flow__edge:focus-visible .topo-link { stroke-width: 4; }
 /* xyflow's layer takes the outline off a focused edge: a glow in the focus colour is the cue that a picked link (same width) lacks. */
@@ -150,6 +163,7 @@
 .topo-badge[data-tone="fail"], .topo-badge[data-tone="invalid"] { background: var(--berry-50); color: var(--berry-600); }
 .topo-badge[data-tone="warp"] { background: var(--honey-50); color: var(--honey-600); }
 .topo-badge[data-tone="draft"] { color: var(--mikan-700); }
+.topo-badge[data-tone="route"] { background: var(--lagoon-50); color: var(--lagoon-600); }
 .topo-badge.is-selected { border-color: var(--mikan-600); }
 
 /* ---------- the legend ---------- */

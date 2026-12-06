@@ -145,6 +145,9 @@ describe("a rule's form and body", () => {
   it("sends a saved rule back as it is, for a switch or a new target", () => {
     expect(ruleInput(saved)).toEqual({ enabled: true, name: "YouTube", match: saved.match, target_kind: "group", target_id: 2 });
     expect(ruleInput(rule(1, { target_kind: "warp", target_id: 0 }))).toEqual({ enabled: true, match: {}, target_kind: "warp" });
+    // A new way out leaves no id of the old one behind.
+    expect(ruleInput(saved, { kind: "reject" })).toEqual({ enabled: true, name: "YouTube", match: saved.match, target_kind: "reject" });
+    expect(ruleInput(saved, { kind: "node", id: 3 })).toMatchObject({ target_kind: "node", target_id: 3 });
   });
   it("counts the entries and tells the kinds of conditions", () => {
     expect(entryCount(saved.match)).toBe(7);

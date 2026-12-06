@@ -14,7 +14,7 @@ import { useDebounced } from "../../../lib/debounce";
 import { nodeLabel } from "../../../lib/node-label";
 import type { RoutingAddress } from "../../search";
 import { ruleIndex, testBody, type Profile, type TestForm } from "./model";
-import { ruleName } from "./rules";
+import { ruleName } from "./text";
 
 type Result = Schemas["RouteTestResult"];
 type Go = (a: RoutingAddress) => void;

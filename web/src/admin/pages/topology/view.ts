@@ -18,8 +18,11 @@ export const IN_HANDLE = "in";
 /** The arrowhead's box, px of the canvas: its own size, not a multiple of the line's width (a picked line is thicker). */
 const ARROW = { width: 20, height: 20, markerUnits: "userSpaceOnUse" } as const;
 
-/** A link's state: it gets out (by its probe), it does not, nothing is known, WARP, a drafted route, one the server would refuse. */
-export type Tone = "ok" | "fail" | "unknown" | "warp" | "draft" | "invalid";
+/**
+ * A link's state: it gets out (by its probe), it does not, nothing is known, WARP, a drafted
+ * route, one the server would refuse; a rule of the server's routing that is in force.
+ */
+export type Tone = "ok" | "fail" | "unknown" | "warp" | "draft" | "invalid" | "route";
 
 /** The colour of each tone, for the lines, their arrowheads and the legend. */
 export const TONE_COLOR: Record<Tone, string> = {
@@ -29,6 +32,7 @@ export const TONE_COLOR: Record<Tone, string> = {
   warp: "var(--honey-600)",
   draft: "var(--mikan-600)",
   invalid: "var(--berry-600)",
+  route: "var(--lagoon-600)",
 };
 
 export type Line = {

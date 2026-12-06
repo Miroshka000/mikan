@@ -187,8 +187,8 @@ export function ruleBody(f: RuleForm): RuleInput | null {
   return { enabled: f.enabled, name: f.name.trim() || undefined, note: f.note.trim() || undefined, match: ruleMatch(f), ...targetFields(target) };
 }
 
-/** A saved rule as its body: what a switch or a new target sends, the rest as it is. */
-export const ruleInput = (r: Rule): RuleInput => ({ enabled: r.enabled, name: r.name || undefined, note: r.note || undefined, match: r.match, ...targetFields(ruleTarget(r)) });
+/** A saved rule as its body, with another way out when given: what a switch or a new target sends, the rest as it is. */
+export const ruleInput = (r: Rule, target: Target = ruleTarget(r)): RuleInput => ({ enabled: r.enabled, name: r.name || undefined, note: r.note || undefined, match: r.match, ...targetFields(target) });
 
 const LISTS = ["domains", "domain_suffixes", "domain_keywords", "geosites", "ip_cidrs", "geoips", "dst_ports", "inbound_ids", "user_ids", "group_ids", "tariff_ids"] as const;
 

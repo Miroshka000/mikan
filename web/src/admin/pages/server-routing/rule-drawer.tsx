@@ -17,11 +17,14 @@ import { entryCount, errorAt, hasConditions, hasDomains, MAX_RULE_ENTRIES, parse
 import { useRoutingNames } from "./names";
 import { ErrorNotes } from "./parts";
 import { DestinationFields, SourceFields, unplacedErrors, withoutErrorsOf, type SetField } from "./rule-fields";
-import { ruleName } from "./rules";
-import { nodeName, targetLabel, type Names } from "./text";
+import { nodeName, ruleName, targetLabel, type Names } from "./text";
 
-/** The ways out a rule may name, in the select's groups; one that is off says so, one that is gone stays shown as it is. */
-function TargetOptions({ names, value }: { names: Names; value: string }) {
+/**
+ * The ways out a rule may name, in the select's groups; one that is off says so, one that is
+ * gone stays shown as it is. A function, not a component: the select reads its options from
+ * its children as they are written.
+ */
+function targetOptions(names: Names, value: string) {
   const off = (name: string, enabled: boolean) => (enabled ? name : t("serverRouting.target.off", { name }));
   const current = parseTarget(value);
   const known = [...names.nodes.map((n) => `node:${n.id}`), ...names.groups.map((g) => `group:${g.id}`), ...names.outbounds.map((o) => `ext:${o.id}`)];
@@ -75,7 +78,7 @@ function TargetField({ id, form, set, names, error }: { id: string; form: RuleFo
   return (
     <Field label={t("serverRouting.target.label")} htmlFor={id} hint={t("serverRouting.target.hint")} error={error}>
       <Select id={id} className="input" value={form.target} onChange={(e) => set("target", e.target.value)} aria-invalid={!!error}>
-        <TargetOptions names={names} value={form.target} />
+        {targetOptions(names, form.target)}
       </Select>
     </Field>
   );

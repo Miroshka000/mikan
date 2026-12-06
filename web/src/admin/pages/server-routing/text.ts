@@ -4,7 +4,7 @@
 import { ApiError, type Inbound, type Schemas } from "../../../api/client";
 import { t } from "../../../i18n";
 import { nodeLabel } from "../../../lib/node-label";
-import { firstCondition, type Chip, type ChipKind, type Group, type Member, type Outbound, type RuleMatch, type Target } from "./model";
+import { firstCondition, parseMember, type Chip, type ChipKind, type Group, type Member, type Outbound, type Rule, type RuleMatch, type Target } from "./model";
 
 type Node = Schemas["NodeInfo"];
 
@@ -19,6 +19,15 @@ export type Names = {
   tariffs?: readonly { id: number; name: string }[];
   clientGroups?: readonly { id: number; name: string }[];
 };
+
+/** A rule's name for the admin: its own, or its place in the profile. */
+export const ruleName = (r: Pick<Rule, "name">, place: number): string => r.name || t("serverRouting.rules.numbered", { n: place });
+
+/** Where an external proxy is: «proxy.example.com:1080», an IPv6 address in brackets. */
+export const extAddress = (o: Pick<Outbound, "server" | "port">): string => `${o.server.includes(":") ? `[${o.server}]` : o.server}:${o.port}`;
+
+/** What a rule's row shows: its own name, else its conditions in short. */
+export const ruleLabel = (r: Pick<Rule, "name" | "match">, n: Names): string => r.name || conditionShort(r.match, n);
 
 /** Something a rule or a group names that is gone: «#12». */
 const gone = (id: number | undefined) => t("serverRouting.gone", { id: id ?? 0 });
@@ -58,6 +67,15 @@ export function memberLabel(m: Member, n: Names): string {
       return n.outbounds.find((o) => o.id === m.id)?.name ?? gone(m.id);
   }
 }
+
+/** A group's members in their order, by name: «Нидерланды-1 → EU-proxy → Напрямую». */
+export const membersText = (g: Group, n: Names): string =>
+  g.members
+    .map((m) => {
+      const p = parseMember(m);
+      return p ? memberLabel(p, n) : m;
+    })
+    .join(" → ");
 
 /** One entry of a condition as the page shows it: an id by its name, the network in capitals. */
 function entryText(kind: ChipKind, v: string | number, n: Names): string {

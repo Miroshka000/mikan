@@ -20,8 +20,7 @@ import { NodeStatus } from "../nodes/card";
 import { moved } from "../settings/sub-page/reorder";
 import { MAX_NODE_PROFILES, routeTarget, ruleIndex, switchedAssigned, withAssigned, withoutAssigned, type Assigned, type Profile } from "./model";
 import { useRoutingNames } from "./names";
-import { ruleName } from "./rules";
-import { targetLabel, type Names } from "./text";
+import { ruleName, targetLabel, type Names } from "./text";
 
 type Node = Schemas["NodeInfo"];
 type View = Schemas["NodeRoutingView"];

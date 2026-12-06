@@ -1,6 +1,7 @@
 // What the canvas has picked, in full: a protocol's or a transit's way out (inspector-route),
 // a server with its protocols and the ways to its drawers, a server's internet or WARP with
-// what leaves there. Nothing picked: how to pick.
+// what leaves there, a rule or a card of the server's routing (inspector-routing). Nothing
+// picked: how to pick.
 import clsx from "clsx";
 import { Network, Pencil, Plus, ShieldCheck, Waypoints } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
@@ -15,8 +16,10 @@ import { nodeCertSummary } from "../nodes/cert-summary";
 import { nodeIPv6 } from "../nodes/ipv6-fields";
 import type { Selection } from "./canvas";
 import { SourcePanel } from "./inspector-route";
+import { RulePanel, RoutingPanel, RulesTo } from "./inspector-routing";
 import { drawn, exitNodeId, parseNodeId, routeOf, targetOf, type ExitKind, type Source } from "./model";
 import { Fact, NoteIcon, PanelHead, type InspectorCtx } from "./parts";
+import { hasCard, parseRoutingId } from "./routing";
 import { noteOf, probeOf, TONE_COLOR, toneOf } from "./view";
 
 type Node = Schemas["NodeInfo"];
@@ -109,6 +112,7 @@ function ServerPanel({ n, ctx, headingId }: { n: Node; ctx: InspectorCtx; headin
         </div>
       ) : null}
       <SourceList title={t("nodes.protocols")} sources={ctx.graph.of.get(n.id) ?? []} ctx={ctx} empty={t("topology.server.none")} />
+      <RulesTo target={{ kind: "node", id: n.id }} ctx={ctx} />
       <ServerActions n={n} ctx={ctx} />
     </>
   );
@@ -154,6 +158,9 @@ function InspectorBody({ selection, ctx, headingId }: { selection: Selection; ct
     const s = ctx.graph.source.get(selection.key);
     if (s) return <SourcePanel s={s} ctx={ctx} headingId={headingId} />;
   }
+  if (selection?.kind === "rule" && ctx.layer?.rule.has(selection.id)) return <RulePanel id={selection.id} ctx={ctx} headingId={headingId} />;
+  const routing = selection?.kind === "node" ? parseRoutingId(selection.id) : null;
+  if (routing && ctx.layer && hasCard(ctx.layer, routing)) return <RoutingPanel at={routing} ctx={ctx} headingId={headingId} />;
   if (selection?.kind === "node") {
     const at = parseNodeId(selection.id);
     const n = at ? ctx.graph.server.get(at.server) : undefined;

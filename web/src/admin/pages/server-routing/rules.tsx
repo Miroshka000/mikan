@@ -16,13 +16,10 @@ import { focusMoved } from "../settings/sub-page/reorder";
 import { moveId, orderIds } from "../tariffs/reorder";
 import { ruleInput, ruleTarget, withRule, withRuleOrder, type Profile, type Rule } from "./model";
 import { RemoveConfirm, RuleChips } from "./parts";
-import { targetLabel, type Names } from "./text";
+import { ruleName, targetLabel, type Names } from "./text";
 
 const upId = (id: number) => `rule-up-${id}`;
 const downId = (id: number) => `rule-down-${id}`;
-
-/** A rule's name for the admin: its own, or its place. */
-export const ruleName = (r: Rule, place: number) => r.name || t("serverRouting.rules.numbered", { n: place });
 
 /** The order of a profile's rules: the cache takes a move at once, the server after it; a refusal reads the list again. */
 function useRuleOrder(profile: Profile) {
