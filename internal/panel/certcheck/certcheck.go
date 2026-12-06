@@ -127,7 +127,8 @@ type Checker struct {
 	}
 	// Dial returns the chain a TLS server at addr presents for sni.
 	Dial func(ctx context.Context, addr, sni string) ([]*x509.Certificate, error)
-	// Fetch gets url as a CA does: status, the start of the body, the Server header.
+	// Fetch gets url as a CA does: status, the start of the body, the Server header; a
+	// redirect that led nowhere is an *acmechallenge.RedirectError.
 	Fetch func(ctx context.Context, url string) (int, string, string, error)
 	Roots *x509.CertPool // nil: the system's
 	Now   func() time.Time
@@ -445,7 +446,12 @@ func (c *Checker) port80(ctx context.Context, in Input) (CertCheck, bool) {
 	fctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	status, body, server, err := c.Fetch(fctx, "http://"+hostPort(in.Host)+acmechallenge.Prefix+token)
+	var redirect *acmechallenge.RedirectError
 	switch {
+	case errors.As(err, &redirect):
+		// Another server answered, with a redirect that led nowhere: no firewall is at fault.
+		ch.Status, ch.Code, ch.Detail = Fail, "port80_foreign", redirect.Err.Error()
+		ch.Params["status"], ch.Params["server"] = strconv.Itoa(redirect.Status), redirect.Server
 	case err != nil:
 		ch.Status, ch.Code, ch.Detail = Fail, "port80_closed", err.Error()
 		ch.CertFix = &CertFix{Action: FixCopy, Command: "ufw allow 80/tcp"}

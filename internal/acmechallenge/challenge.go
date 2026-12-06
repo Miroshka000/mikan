@@ -353,16 +353,52 @@ func (s *Server) Close() {
 	s.expire()
 }
 
+// maxRedirects is how many redirects a CA follows (Let's Encrypt: ten).
+const maxRedirects = 10
+
+// RedirectError: the server answered with a redirect (Status, Server) and following it failed
+// (Err), as for another web server that sends port 80 to an https that does not answer the
+// CA. The port answered, so nothing on the way to it is at fault.
+type RedirectError struct {
+	Status int
+	Server string
+	Err    error
+}
+
+func (e *RedirectError) Error() string {
+	return fmt.Sprintf("HTTP %d redirect: %v", e.Status, e.Err)
+}
+
+func (e *RedirectError) Unwrap() error { return e.Err }
+
 // Fetch asks url for the key authorization as a CA would: a plain GET, redirects followed
-// (at most ten, as Let's Encrypt), a short body. It returns what came back.
+// (at most ten, as Let's Encrypt), a short body. It returns what came back; a redirect that
+// led nowhere is a *RedirectError.
 func Fetch(ctx context.Context, client *http.Client, url string) (status int, body string, server string, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return 0, "", "", err
 	}
 	req.Header.Set("User-Agent", "mikan-acme-check")
-	resp, err := client.Do(req)
+	var first *http.Response
+	c := *client
+	c.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+		if first == nil {
+			first = next.Response
+		}
+		if client.CheckRedirect != nil {
+			return client.CheckRedirect(next, via)
+		}
+		if len(via) >= maxRedirects {
+			return fmt.Errorf("stopped after %d redirects", maxRedirects)
+		}
+		return nil
+	}
+	resp, err := c.Do(req)
 	if err != nil {
+		if first != nil {
+			err = &RedirectError{Status: first.StatusCode, Server: first.Header.Get("Server"), Err: err}
+		}
 		return 0, "", "", err
 	}
 	defer resp.Body.Close()

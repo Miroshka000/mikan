@@ -223,6 +223,14 @@ func TestPort80(t *testing.T) {
 	if got := find(t, c.Run(context.Background(), in), "port80"); got.Code != "port80_foreign" || got.Params["server"] != "nginx/1.24" {
 		t.Fatalf("another server: %+v", got)
 	}
+	// Port 80 answered with a redirect to https that led nowhere: another server holds the
+	// path, and the firewall has nothing to do with it.
+	c.Fetch = func(context.Context, string) (int, string, string, error) {
+		return 0, "", "", &acmechallenge.RedirectError{Status: 301, Server: "nginx/1.24", Err: errors.New("tls: failed to verify certificate")}
+	}
+	if got := find(t, c.Run(context.Background(), in), "port80"); got.Code != "port80_foreign" || got.Params["status"] != "301" || got.Params["server"] != "nginx/1.24" || got.CertFix != nil {
+		t.Fatalf("a redirect that led nowhere: %+v", got)
+	}
 
 	held, _ := net.Listen("tcp", "127.0.0.1:0")
 	defer held.Close()
