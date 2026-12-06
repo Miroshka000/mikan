@@ -226,7 +226,7 @@ func (t *routeTest) step(ctx context.Context, m RuleMatch) (string, error) {
 	if len(m.Geosites) > 0 && !t.geoLoaded(nodeapi.GeoSite) || len(m.GeoIPs) > 0 && !t.geoLoaded(nodeapi.GeoIP) {
 		return StepUnknownGeo, nil
 	}
-	if t.matches(m) != m.Invert {
+	if t.from(m) && t.traffic(m) != m.Invert {
 		return StepMatch, nil
 	}
 	return StepMiss, nil
@@ -234,18 +234,21 @@ func (t *routeTest) step(ctx context.Context, m RuleMatch) (string, error) {
 
 func (t *routeTest) geoLoaded(kind string) bool { return t.r.Geo != nil && t.r.Geo.Loaded(kind) }
 
-// matches says whether every condition m sets holds: the destination (any of its lists), a
-// port, the network, an inbound and a client.
-func (t *routeTest) matches(m RuleMatch) bool {
+// traffic says whether the connection itself is what m sets: the destination (any of its
+// lists), a port and the network. Invert turns this around.
+func (t *routeTest) traffic(m RuleMatch) bool {
 	if m.hasDestination() && !t.destination(m) {
 		return false
 	}
 	if len(m.DstPorts) > 0 && !slices.ContainsFunc(m.DstPorts, t.portIn) {
 		return false
 	}
-	if m.Network != "" && m.Network != t.network {
-		return false
-	}
+	return m.Network == "" || m.Network == t.network
+}
+
+// from says whether the connection comes in by one of m's inbounds and from one of its
+// clients, when m names them: these narrow the rule inverted or not.
+func (t *routeTest) from(m RuleMatch) bool {
 	if len(m.InboundIDs) > 0 && (t.inbound == nil || !slices.Contains(m.InboundIDs, t.inbound.ID)) {
 		return false
 	}

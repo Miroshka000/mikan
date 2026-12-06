@@ -15,7 +15,7 @@ import { t } from "../../../i18n";
 import { onFormError } from "../../../lib/fields";
 import { nodeLabel } from "../../../lib/node-label";
 import { useDrawerForm } from "./drawer-form";
-import { entryCount, errorAt, hasConditions, hasDomains, MAX_RULE_ENTRIES, parseTarget, ruleBody, ruleForm, ruleMatch, targetValue, withRule, type Profile, type Rule, type RuleForm, type RuleInput } from "./model";
+import { entryCount, errorAt, hasDomains, hasTraffic, MAX_RULE_ENTRIES, parseTarget, ruleBody, ruleForm, ruleMatch, targetValue, withRule, type Profile, type Rule, type RuleForm, type RuleInput } from "./model";
 import { useRoutingNames } from "./names";
 import { ErrorNotes, optionGroup, type Choice } from "./parts";
 import { DestinationFields, SourceFields, unplacedErrors, withoutErrorsOf, type SetField } from "./rule-fields";
@@ -66,7 +66,7 @@ function TargetField({ id, form, set, names, error }: { id: string; form: RuleFo
 
 /** The rule's name, its note, whether it is on, and whether its conditions are turned around. */
 function AboutFields({ id, form, set, errors }: { id: string; form: RuleForm; set: SetField; errors: Record<string, string> }) {
-  const conditions = hasConditions(ruleMatch(form));
+  const conditions = hasTraffic(ruleMatch(form));
   return (
     <>
       <SwitchRow label={t("serverRouting.rule.invert")} sub={conditions ? t("serverRouting.rule.invertHint") : t("serverRouting.rule.invertNone")} warn={!!errorAt(errors, "match.invert")} checked={form.invert} onChange={(v) => set("invert", v)} disabled={!conditions && !form.invert} />

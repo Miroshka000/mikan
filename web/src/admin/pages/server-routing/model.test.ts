@@ -7,8 +7,8 @@ import {
   groupBody,
   groupForm,
   groupNumbers,
-  hasConditions,
   hasDomains,
+  hasTraffic,
   memberValue,
   numberField,
   outboundBody,
@@ -151,8 +151,11 @@ describe("a rule's form and body", () => {
   });
   it("counts the entries and tells the kinds of conditions", () => {
     expect(entryCount(saved.match)).toBe(7);
-    expect(hasConditions({})).toBe(false);
-    expect(hasConditions({ network: "tcp" })).toBe(true);
+    expect(hasTraffic({})).toBe(false);
+    expect(hasTraffic({ network: "tcp" })).toBe(true);
+    expect(hasTraffic({ dst_ports: ["443"] })).toBe(true);
+    // Inbounds and clients narrow a rule, inverted or not: there is nothing of them to turn around.
+    expect(hasTraffic({ inbound_ids: [3], user_ids: [10], group_ids: [2], tariff_ids: [1] })).toBe(false);
     expect(hasDomains(saved.match)).toBe(true);
     expect(hasDomains({ ip_cidrs: ["10.0.0.0/8"], dst_ports: ["443"] })).toBe(false);
   });

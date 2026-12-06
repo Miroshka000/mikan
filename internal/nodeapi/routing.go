@@ -72,8 +72,11 @@ func ValidTarget(s string) bool {
 // RoutingRule is one rule of the routing, as the node renders it. Within a list any entry
 // matches; the destination lists (Domains to GeoIPs) are one condition together, any of them
 // matching; the conditions that are set must all hold: the destination, a port of DstPorts,
-// the Network, an inbound of Inbounds and a slot of Slots. Invert turns the whole match
-// around. A rule with no condition at all matches every connection.
+// the Network, an inbound of Inbounds and a slot of Slots. Invert turns the connection's own
+// conditions around (the destination, the ports, the network); the inbounds and the slots
+// narrow the rule either way, so an inverted rule for some clients stays theirs, and one with
+// none of the connection's conditions is no rule. A rule with no condition at all matches
+// every connection.
 //
 // The node runs the rules for its own users alone: the traffic other nodes relay through it
 // goes the relay's way, as before. Slots are the slot names the panel resolved the rule's

@@ -161,10 +161,10 @@ func TestRoutingComesAfterTheNodesRejects(t *testing.T) {
 		{"port 25", C.Metadata{Host: "mail.example", DstPort: 25, InUser: "s2"}, "REJECT"},
 		{"a blocked site", C.Metadata{Host: "www.blocked.example", DstPort: 443, InUser: "s1"}, "REJECT"},
 		{"a rule's site", C.Metadata{Host: "a.suffix.example", DstPort: 443, InUser: "s2"}, "EXT-1"},
-		// The inverted rule turns its whole match around: its client's other sites, and every
-		// other client.
+		// The inverted rule turns its traffic around, not its clients: its client's other
+		// sites, and nothing of another client's.
 		{"the inverted rule", C.Metadata{Host: "else.example", DstPort: 80, InUser: "s1"}, "GRP-3"},
-		{"the inverted rule, another client", C.Metadata{Host: "keep.example", DstPort: 80, InUser: "s2"}, "GRP-3"},
+		{"the inverted rule, another client", C.Metadata{Host: "else.example", DstPort: 80, InUser: "s2"}, "DIRECT"},
 		{"everything else", C.Metadata{Host: "keep.example", DstPort: 80, InUser: "s1"}, "DIRECT"},
 		{"the relay goes its way", C.Metadata{InName: nodeapi.RelayListener, Host: "a.suffix.example", DstPort: 443}, "NODE-3"},
 	} {
@@ -252,6 +252,12 @@ func TestRoutingRuleConditions(t *testing.T) {
 			C.Metadata{Host: "a.example", DstPort: 443, InName: in, InUser: "s2"}, false},
 		{"inverted", nodeapi.RoutingRule{Invert: true, DomainSuffixes: []string{"a.example"}}, C.Metadata{Host: "b.example"}, true},
 		{"inverted, its own site", nodeapi.RoutingRule{Invert: true, DomainSuffixes: []string{"a.example"}}, C.Metadata{Host: "a.example"}, false},
+		{"inverted, its client", nodeapi.RoutingRule{Invert: true, DomainSuffixes: []string{"a.example"}, Audience: true, Slots: []string{"s1"}},
+			C.Metadata{Host: "b.example", InUser: "s1"}, true},
+		{"inverted, not its client", nodeapi.RoutingRule{Invert: true, DomainSuffixes: []string{"a.example"}, Audience: true, Slots: []string{"s1"}},
+			C.Metadata{Host: "b.example", InUser: "s2"}, false},
+		{"inverted, not its inbound", nodeapi.RoutingRule{Invert: true, DstPorts: []string{"443"}, Inbounds: []string{in}},
+			C.Metadata{DstPort: 80, InName: "in-other"}, false},
 		{"every connection", nodeapi.RoutingRule{}, C.Metadata{Host: "any.example"}, true},
 		{"not the relay", nodeapi.RoutingRule{}, C.Metadata{InName: nodeapi.RelayListener, Host: "any.example"}, false},
 		{"not the relay, inverted", nodeapi.RoutingRule{Invert: true, DomainSuffixes: []string{"a.example"}}, C.Metadata{InName: nodeapi.RelayListener, Host: "b.example"}, false},
@@ -344,6 +350,7 @@ func TestRoutingLeavesOutWhatItCannotWrite(t *testing.T) {
 		{"a bad protocol", nodeapi.RoutingRule{Network: "icmp"}, nil, nodeapi.SkipInvalid},
 		{"a bad inbound", nodeapi.RoutingRule{Inbounds: []string{"in/x"}}, nil, nodeapi.SkipInvalid},
 		{"inverted, no condition", nodeapi.RoutingRule{Invert: true}, nil, nodeapi.SkipInvalid},
+		{"inverted, its clients alone", nodeapi.RoutingRule{Invert: true, Audience: true, Slots: []string{"s1"}}, nil, nodeapi.SkipInvalid},
 		{"no geosite base", nodeapi.RoutingRule{Geosites: []string{"google"}}, nil, nodeapi.SkipGeoMissing},
 		{"another geosite base", nodeapi.RoutingRule{Geosites: []string{"google"}}, &geoHeld{sha: map[string]string{nodeapi.GeoSite: "cc"}}, nodeapi.SkipGeoMissing},
 		{"a category the base has not", nodeapi.RoutingRule{Geosites: []string{"youtube"}}, sites, nodeapi.SkipGeoMissing},

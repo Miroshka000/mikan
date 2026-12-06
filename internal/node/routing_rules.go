@@ -37,15 +37,17 @@ func ruleMatch(st nodeapi.DesiredState, r nodeapi.RoutingRule, geo *geoHeld) (c 
 	if reason := geoReady(st, r, geo); reason != "" {
 		return c, false, reason
 	}
-	// IN-USER is a linear scan: last, so it runs only for connections the rest let through.
-	expr := allOf(nonEmpty(dest, ports, network, inbounds, users))
+	// Invert turns the connection's own conditions around; the inbounds and the clients narrow
+	// the rule either way, so an inverted rule for some clients stays theirs.
+	traffic := allOf(nonEmpty(dest, ports, network))
 	if r.Invert {
-		if expr == "" {
+		if traffic == "" {
 			return c, false, nodeapi.SkipInvalid
 		}
-		expr = "NOT,((" + expr + "))"
+		traffic = "NOT,((" + traffic + "))"
 	}
-	return ruleCond{expr: expr, users: ids}, true, ""
+	// IN-USER is a linear scan: last, so it runs only for connections the rest let through.
+	return ruleCond{expr: allOf(nonEmpty(traffic, inbounds, users)), users: ids}, true, ""
 }
 
 // ruleLine is a routing rule for the node's own users: the traffic other nodes relay through

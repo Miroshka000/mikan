@@ -191,6 +191,13 @@ func parseMember(s string) (member, bool) {
 	return member{kind: kind, id: id}, true
 }
 
+// ParseMember reads a group's member as the store keeps it: its kind (TargetNode, TargetExt,
+// MemberWarp or MemberDirect) and the id of a node or an external proxy.
+func ParseMember(s string) (kind string, id int64, ok bool) {
+	m, ok := parseMember(s)
+	return m.kind, m.id, ok
+}
+
 // parseMembers reads a group's members in their order: one at least, MaxGroupMembers at
 // most, each once.
 func parseMembers(raw []string) ([]member, error) {
@@ -320,9 +327,12 @@ func (m RuleMatch) entries() int {
 	return n
 }
 
-// hasConditions says whether m sets anything at all; a rule without conditions matches
-// every connection.
-func (m RuleMatch) hasConditions() bool { return m.entries() > 0 || m.Network != "" }
+// hasTraffic says whether m sets a condition on the connection itself: its destination, a
+// port or the network. Invert turns these around; the inbounds and the clients narrow a rule
+// either way, so a rule for some clients stays theirs when it is inverted.
+func (m RuleMatch) hasTraffic() bool {
+	return m.hasDestination() || len(m.DstPorts) > 0 || m.Network != ""
+}
 
 // canonMatch puts m's entries in the form the nodes read (the Canon* checks of nodeapi), in
 // the order the admin gave them, each once, and refuses the first entry that is not one.
@@ -346,7 +356,7 @@ func canonMatch(m RuleMatch) (RuleMatch, error) {
 		}
 		*l.ids = uniqueInOrder(*l.ids)
 	}
-	if m.Invert && !m.hasConditions() {
+	if m.Invert && !m.hasTraffic() {
 		return m, routingErr("match.invert", codeMatchInvert, nil)
 	}
 	return m, nil

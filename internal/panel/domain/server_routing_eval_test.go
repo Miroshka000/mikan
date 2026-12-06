@@ -57,7 +57,7 @@ func TestEvaluateRoute(t *testing.T) {
 	ext := k.outbound(off)
 	p := k.profile("Main")
 	rules := []RoutingRule{
-		k.rule(p.ID, RoutingRuleInput{Enabled: true, Match: RuleMatch{TariffIDs: []int64{tariffs[2].ID}, Invert: true}, TargetKind: TargetReject}),
+		k.rule(p.ID, RoutingRuleInput{Enabled: true, Match: RuleMatch{TariffIDs: []int64{tariffs[2].ID}, DomainSuffixes: []string{"keep.example"}, Invert: true}, TargetKind: TargetReject}),
 		k.rule(p.ID, RoutingRuleInput{Enabled: true, Match: RuleMatch{InboundIDs: []int64{bIn.ID}}, TargetKind: TargetReject}),
 		k.rule(p.ID, RoutingRuleInput{Enabled: false, Match: RuleMatch{Geosites: []string{"youtube"}}, TargetKind: TargetWarp}),
 		k.rule(p.ID, RoutingRuleInput{Enabled: true, Match: RuleMatch{DomainSuffixes: []string{"example.org"}}, TargetKind: TargetExt, TargetID: ext.ID}),
@@ -194,4 +194,38 @@ func (k *routingKit) nodeName(id int64) string {
 		k.t.Fatal(err)
 	}
 	return n.Name
+}
+
+// An inverted rule turns its traffic around, not its clients: for its own clients every other
+// site, for anyone else nothing, as the node renders it.
+func TestEvaluateRouteInvertKeepsItsClients(t *testing.T) {
+	k := newRoutingKit(t)
+	const own = int64(1)
+	tariffs, err := k.st.Q.ListTariffs(k.ctx)
+	if err != nil || len(tariffs) < 2 {
+		t.Fatalf("the seeded tariffs: %v", err)
+	}
+	u1, err := k.users.Create(k.ctx, CreateInput{Name: "u1", TariffID: tariffs[0].ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	u2, err := k.users.Create(k.ctx, CreateInput{Name: "u2", TariffID: tariffs[1].ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := k.profile("Main")
+	rule := k.rule(p.ID, RoutingRuleInput{Enabled: true, Match: RuleMatch{TariffIDs: []int64{tariffs[0].ID}, DomainSuffixes: []string{"keep.example"}, Invert: true},
+		TargetKind: TargetReject})
+	k.assign(own, NodeProfile{ProfileID: p.ID, Enabled: true})
+	for _, c := range []routeCase{
+		{"its client, another site", RouteTestInput{Host: "else.example", Port: 443, Network: "tcp", UserID: u1.ID}, StageRouting, "REJECT", rule.ID, []string{StepMatch}},
+		{"its client, its site", RouteTestInput{Host: "a.keep.example", Port: 443, Network: "tcp", UserID: u1.ID}, StageDefault, "DIRECT", 0, []string{StepMiss}},
+		{"another client", RouteTestInput{Host: "else.example", Port: 443, Network: "tcp", UserID: u2.ID}, StageDefault, "DIRECT", 0, []string{StepMiss}},
+	} {
+		got, err := k.r.EvaluateRoute(k.ctx, own, c.in)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		checkRoute(t, c, got)
+	}
 }

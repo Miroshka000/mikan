@@ -195,8 +195,14 @@ const LISTS = ["domains", "domain_suffixes", "domain_keywords", "geosites", "ip_
 /** The entries of all the rule's lists, as the API counts them against MAX_RULE_ENTRIES. */
 export const entryCount = (m: RuleMatch): number => LISTS.reduce((n, k) => n + (m[k]?.length ?? 0), 0);
 
-/** The rule takes only some connections; one without a condition takes all of them (and cannot be inverted). */
-export const hasConditions = (m: RuleMatch): boolean => !!m.network || entryCount(m) > 0;
+const TRAFFIC = ["domains", "domain_suffixes", "domain_keywords", "geosites", "ip_cidrs", "geoips", "dst_ports"] as const;
+
+/**
+ * The rule sets something of the connection itself (where to, the port, the network): what
+ * «all but this» turns around. Inbounds and clients narrow a rule either way, so a rule with
+ * none of these cannot be inverted.
+ */
+export const hasTraffic = (m: RuleMatch): boolean => !!m.network || TRAFFIC.some((k) => (m[k]?.length ?? 0) > 0);
 
 /** The rule matches by the names of sites: a node whose exit DNS does not sniff them sniffs for such rules alone. */
 export const hasDomains = (m: RuleMatch): boolean => [m.domains, m.domain_suffixes, m.domain_keywords, m.geosites].some((l) => (l?.length ?? 0) > 0);

@@ -109,6 +109,9 @@ func TestRuleMatchBounds(t *testing.T) {
 	wantRoutingErr(t, err, "match", codeMatchEntries, MaxRuleEntries)
 	_, err = canonMatch(RuleMatch{Invert: true})
 	wantRoutingErr(t, err, "match.invert", codeMatchInvert, nil)
+	// invert turns the traffic around; the inbounds and the clients narrow a rule either way.
+	_, err = canonMatch(RuleMatch{Invert: true, UserIDs: []int64{1}, InboundIDs: []int64{2}})
+	wantRoutingErr(t, err, "match.invert", codeMatchInvert, nil)
 	if _, err := canonMatch(RuleMatch{Invert: true, Network: "udp"}); err != nil {
 		t.Fatalf("not UDP: %v", err)
 	}

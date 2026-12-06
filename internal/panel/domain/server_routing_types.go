@@ -109,8 +109,9 @@ type EgressGroupInput struct {
 // RuleMatch is what a rule matches (routing_rules.match_json). Within a list any entry
 // matches; the destination lists (Domains to GeoIPs) are one condition together, any of them
 // matching; every condition that is set must hold: the destination, a port, the network, an
-// inbound and a client (by user, server group or tariff). Invert turns the whole match
-// around. Entries are stored in the form the nodeapi.Canon* checks return.
+// inbound and a client (by user, server group or tariff). Invert turns the connection's own
+// conditions around (the destination, the ports, the network): the inbounds and the clients
+// narrow the rule either way. Entries are stored in the form the nodeapi.Canon* checks return.
 type RuleMatch struct {
 	Domains        []string `json:"domains,omitempty" maxItems:"1000" doc:"Точные имена: example.com (без поддоменов)"`
 	DomainSuffixes []string `json:"domain_suffixes,omitempty" maxItems:"1000" doc:"Домены с поддоменами: example.com"`
@@ -124,7 +125,7 @@ type RuleMatch struct {
 	UserIDs        []int64  `json:"user_ids,omitempty" maxItems:"1000"`
 	GroupIDs       []int64  `json:"group_ids,omitempty" maxItems:"1000" doc:"Группы серверов, в которых клиент"`
 	TariffIDs      []int64  `json:"tariff_ids,omitempty" maxItems:"1000"`
-	Invert         bool     `json:"invert,omitempty" doc:"Срабатывать на всё, что под условия НЕ подходит"`
+	Invert         bool     `json:"invert,omitempty" doc:"Перевернуть условия по адресу, порту и сети: правило сработает на весь остальной трафик. Подключения и клиенты правило по-прежнему сужают; нужно хотя бы одно условие по адресу, порту или сети"`
 }
 
 // RoutingRule is a rule of a profile, at its place (Sort, from 1).
