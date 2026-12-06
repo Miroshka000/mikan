@@ -29,6 +29,7 @@ import (
 	"mikan/internal/panel/dnscheck"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/filters"
+	"mikan/internal/panel/geo"
 	"mikan/internal/panel/ipgeo"
 	"mikan/internal/panel/nodesync"
 	"mikan/internal/panel/nodeupdate"
@@ -179,6 +180,12 @@ type Deps struct {
 	// IngressLists keeps the ingress filter's lists of scanners and downloads them; nil in
 	// tests that do not need it.
 	IngressLists *filters.Lists
+	// Routing is the server's routing (external proxies, groups, profiles of rules); nil in
+	// tests that do not need it.
+	Routing *domain.Routing
+	// RoutingGeo keeps the routing's geo bases; nil: none, and rules naming GEOSITE or GEOIP
+	// are refused.
+	RoutingGeo *geo.Manager
 	// Resolve looks a name up for what the panel dials on the admin's word (a REALITY
 	// target); nil asks the system's resolver.
 	Resolve func(ctx context.Context, host string) ([]netip.Addr, error)
@@ -216,8 +223,12 @@ type NodeRuntime interface {
 	CheckTarget(ctx context.Context, id int64, req nodeapi.TargetCheckRequest) (nodeapi.TargetResult, error)
 	// Warp checks the node's way out through WARP; force skips the node's cached answer.
 	Warp(ctx context.Context, id int64, force bool) (nodeapi.WarpStatus, error)
-	// Probe checks the internet through one outbound of a node (NODE-<id> of a cascade).
+	// Probe checks the internet through one outbound of a node (NODE-<id> of a cascade, and
+	// the routing's EXT-<id> and GRP-<id> the node runs).
 	Probe(ctx context.Context, id int64, proxy string) (nodeapi.ProbeResult, error)
+	// ProbeExt checks the internet from a node through an external proxy given whole, which
+	// the node builds for the check alone.
+	ProbeExt(ctx context.Context, id int64, e nodeapi.ExtOutbound) (nodeapi.ProbeResult, error)
 	// SpeedTest measures a node's own way to the internet.
 	SpeedTest(ctx context.Context, id int64) (nodeapi.SpeedTest, error)
 	// ServiceRegions asks the sites from a node what they make of its address.
@@ -418,6 +429,7 @@ func New(d Deps) (http.Handler, huma.API, error) {
 	h.registerAddonPages()
 	h.registerWarp()
 	h.registerCascade()
+	h.registerServerRouting()
 	h.registerPools()
 	h.registerPackages()
 	h.registerAudit()

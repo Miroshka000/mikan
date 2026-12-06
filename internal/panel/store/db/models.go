@@ -244,6 +244,35 @@ type DeviceUnbind struct {
 	At     int64
 }
 
+type EgressGroup struct {
+	ID          int64
+	Name        string
+	Strategy    string
+	MembersJson string
+	TestUrl     string
+	IntervalSec int32
+	ToleranceMs int32
+	LbStrategy  string
+	Enabled     bool
+	CreatedAt   int64
+	UpdatedAt   int64
+}
+
+type EgressOutbound struct {
+	ID         int64
+	Name       string
+	Type       string
+	Server     string
+	Port       int32
+	IpVersion  string
+	ConfigJson string
+	Secret     string
+	Enabled    bool
+	Note       string
+	CreatedAt  int64
+	UpdatedAt  int64
+}
+
 type FreePlan struct {
 	TgID      int64
 	UserID    sql.NullInt64
@@ -465,6 +494,13 @@ type NodeRelay struct {
 	AutoPort   int64
 }
 
+type NodeRoutingProfile struct {
+	NodeID    int64
+	ProfileID int64
+	Sort      int64
+	Enabled   bool
+}
+
 type NodeSpeedtest struct {
 	ID       int64
 	NodeID   int64
@@ -604,6 +640,28 @@ type RelayUser struct {
 	SrcNodeID  int64
 	Uuid       string
 	IpVersion  string
+}
+
+type RoutingProfile struct {
+	ID          int64
+	Name        string
+	Description string
+	CreatedAt   int64
+	UpdatedAt   int64
+}
+
+type RoutingRule struct {
+	ID         int64
+	ProfileID  int64
+	Sort       int64
+	Enabled    bool
+	Name       string
+	MatchJson  string
+	TargetKind string
+	TargetID   sql.NullInt64
+	Note       string
+	CreatedAt  int64
+	UpdatedAt  int64
 }
 
 type Session struct {

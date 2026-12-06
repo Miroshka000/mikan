@@ -60,6 +60,7 @@ type Manager struct {
 	nodesDirty chan struct{}
 	hub        *events.Hub // woken after a node was told down or up (liveness.go); nil: no one waits
 	frontSeed  string      // the installation's seed of the front pages (SetFrontSeed); "": none
+	geo        GeoFiles    // the geo bases of the server's routing (SetGeo); nil: none
 
 	mu        sync.Mutex
 	running   map[int64]*running

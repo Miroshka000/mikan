@@ -1983,6 +1983,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/nodes/{id}/routing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Профили роутинга ноды и как они применились */
+        get: operations["get-node-routing"];
+        /** Назначить ноде профили роутинга */
+        put: operations["put-node-routing"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/nodes/{id}/routing/probe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Проверить выход роутинга с ноды: IP и задержка */
+        post: operations["probe-node-routing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/nodes/{id}/routing/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Тест маршрута: какое правило сработает и куда уйдёт трафик */
+        post: operations["test-node-routing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/nodes/{id}/speedtest": {
         parameters: {
             query?: never;
@@ -2390,6 +2442,218 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/routing/geo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Geo-базы роутинга на панели */
+        get: operations["get-routing-geo"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Откуда брать geo-базы и обновлять ли их сами */
+        patch: operations["update-routing-geo"];
+        trace?: never;
+    };
+    "/api/v1/routing/geo/names": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Категории geosite или коды geoip загруженной базы */
+        get: operations["list-routing-geo-names"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/routing/geo/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Скачать geo-базы сейчас */
+        post: operations["refresh-routing-geo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/routing/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Группы выхода */
+        get: operations["list-routing-groups"];
+        put?: never;
+        /** Добавить группу выхода */
+        post: operations["create-routing-group"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/routing/groups/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Удалить группу выхода */
+        delete: operations["delete-routing-group"];
+        options?: never;
+        head?: never;
+        /** Изменить группу выхода */
+        patch: operations["update-routing-group"];
+        trace?: never;
+    };
+    "/api/v1/routing/outbounds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Внешние прокси серверного роутинга */
+        get: operations["list-routing-outbounds"];
+        put?: never;
+        /** Добавить внешний прокси */
+        post: operations["create-routing-outbound"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/routing/outbounds/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Удалить внешний прокси */
+        delete: operations["delete-routing-outbound"];
+        options?: never;
+        head?: never;
+        /** Изменить внешний прокси */
+        patch: operations["update-routing-outbound"];
+        trace?: never;
+    };
+    "/api/v1/routing/profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Профили правил с правилами и нодами */
+        get: operations["list-routing-profiles"];
+        put?: never;
+        /** Добавить профиль правил */
+        post: operations["create-routing-profile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/routing/profiles/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Удалить профиль правил */
+        delete: operations["delete-routing-profile"];
+        options?: never;
+        head?: never;
+        /** Переименовать профиль правил */
+        patch: operations["update-routing-profile"];
+        trace?: never;
+    };
+    "/api/v1/routing/profiles/{id}/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Добавить правило в конец профиля */
+        post: operations["create-routing-rule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/routing/profiles/{id}/rules/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Порядок правил профиля */
+        put: operations["order-routing-rules"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/routing/profiles/{id}/rules/{rule_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Удалить правило */
+        delete: operations["delete-routing-rule"];
+        options?: never;
+        head?: never;
+        /** Изменить правило */
+        patch: operations["update-routing-rule"];
         trace?: never;
     };
     "/api/v1/security/presets": {
@@ -5962,6 +6226,95 @@ export interface components {
             /** @description Фильтры для выбранных клиентов, папок, групп или тарифов. При отсутствии поля текущие правила сохраняются */
             rules?: components["schemas"]["AudienceRule"][];
         };
+        EgressGroup: {
+            /** Format: int64 */
+            created_at: number;
+            enabled: boolean;
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            interval_sec: number;
+            /** @enum {string} */
+            lb_strategy: "round-robin" | "consistent-hashing" | "sticky-sessions";
+            /** @description По порядку предпочтения: node:<id>, ext:<id>, warp, direct */
+            members: string[];
+            name: string;
+            /** @enum {string} */
+            strategy: "fallback" | "url-test" | "load-balance";
+            /** @description Адрес проверки участников; пусто — https://www.gstatic.com/generate_204 */
+            test_url: string;
+            /**
+             * Format: int64
+             * @description url-test: насколько быстрее должен быть другой участник, чтобы переключиться
+             */
+            tolerance_ms: number;
+            /** Format: int64 */
+            updated_at: number;
+        };
+        EgressGroupInput: {
+            enabled: boolean;
+            /**
+             * Format: int64
+             * @description Как часто проверять, секунд (30–86400); 0 — 300
+             */
+            interval_sec?: number;
+            /**
+             * @description load-balance; пусто — consistent-hashing
+             * @enum {string}
+             */
+            lb_strategy?: "round-robin" | "consistent-hashing" | "sticky-sessions";
+            /** @description По порядку предпочтения: node:<id>, ext:<id>, warp, direct */
+            members: string[];
+            name: string;
+            /** @enum {string} */
+            strategy: "fallback" | "url-test" | "load-balance";
+            /** @description http(s) на публичный адрес; пусто — по умолчанию */
+            test_url?: string;
+            /**
+             * Format: int64
+             * @description 0 — 50
+             */
+            tolerance_ms?: number;
+        };
+        EgressOutbound: {
+            config: components["schemas"]["ExtSettings"];
+            /** Format: int64 */
+            created_at: number;
+            enabled: boolean;
+            /** @description Пароль (socks5, http, shadowsocks) или UUID (vless) сохранён; сам секрет API не отдаёт */
+            has_secret: boolean;
+            /** Format: int64 */
+            id: number;
+            /** @description Как нода ходит к прокси: пусто — как решит система (dual), ipv4, ipv6, ipv4-prefer, ipv6-prefer */
+            ip_version: string;
+            name: string;
+            note: string;
+            /** Format: int64 */
+            port: number;
+            server: string;
+            /** @enum {string} */
+            type: "socks5" | "http" | "vless" | "shadowsocks";
+            /** Format: int64 */
+            updated_at: number;
+        };
+        EgressOutboundInput: {
+            /** @description Удалить сохранённый пароль (socks5 и http без входа) */
+            clear_secret?: boolean;
+            config: components["schemas"]["ExtSettings"];
+            enabled: boolean;
+            /** @description Пусто, dual, ipv4, ipv6, ipv4-prefer или ipv6-prefer */
+            ip_version?: string;
+            name: string;
+            note?: string;
+            /** Format: int64 */
+            port: number;
+            /** @description Пароль (socks5, http, shadowsocks) или UUID (vless). Пусто при изменении — оставить сохранённый (если тип тот же) */
+            secret?: string;
+            /** @description Публичный IP или домен прокси; локальные и приватные адреса не принимаются */
+            server: string;
+            /** @enum {string} */
+            type: "socks5" | "http" | "vless" | "shadowsocks";
+        };
         "Enable-promocodeRequest": {
             enabled: boolean;
         };
@@ -6056,6 +6409,36 @@ export interface components {
             /** @description Нода сама узнаёт, на какой сайт идёт пользователь (TLS, HTTP, QUIC на портах 443, 8443, 80, 8080–8880), и подключается к нему из своей страны: сайты видят страну ноды, а не пользователя */
             sniff: boolean;
         };
+        ExtSettings: {
+            /** @description vless: ALPN, например h2, http/1.1 */
+            alpn?: string[];
+            /** @description shadowsocks: aes-128-gcm, aes-256-gcm, chacha20-ietf-poly1305, 2022-blake3-aes-128-gcm, 2022-blake3-aes-256-gcm, 2022-blake3-chacha20-poly1305 */
+            cipher?: string;
+            /** @description vless: отпечаток TLS-клиента: chrome, firefox, safari, ios, android, edge, 360, qq, random, randomized или пусто */
+            fingerprint?: string;
+            /** @description vless: xtls-rprx-vision (с TLS или REALITY и tcp) или пусто */
+            flow?: string;
+            /** @description vless ws: заголовок Host */
+            host?: string;
+            /** @description vless: транспорт tcp, ws или grpc; пусто — tcp */
+            network?: string;
+            /** @description vless ws: путь */
+            path?: string;
+            /** @description vless: публичный ключ REALITY (base64url, 32 байта) */
+            reality_public_key?: string;
+            /** @description vless: short id REALITY, hex */
+            reality_short_id?: string;
+            /** @description vless grpc: имя сервиса */
+            service_name?: string;
+            /** @description http, vless: имя сервера в TLS */
+            sni?: string;
+            /** @description http, vless: TLS до прокси (с reality_public_key — REALITY) */
+            tls?: boolean;
+            /** @description Пускать через прокси UDP (socks5, shadowsocks, vless) */
+            udp?: boolean;
+            /** @description socks5, http: имя для входа; пароль — в secret */
+            username?: string;
+        };
         ExtendInputBody: {
             /** Format: int64 */
             days?: number;
@@ -6146,6 +6529,32 @@ export interface components {
             error?: "timeout" | "limited" | "failed";
             service: string;
         };
+        GeoBase: {
+            /**
+             * Format: int64
+             * @description Последняя попытка, unix
+             */
+            checked_at?: number;
+            /**
+             * Format: int64
+             * @description Категорий geosite или кодов geoip в базе
+             */
+            entries?: number;
+            /** @description Почему не удалась последняя попытка: routing_geo_timeout, routing_geo_too_big, routing_geo_http, routing_geo_invalid, routing_geo_blocked, routing_geo_failed */
+            error?: string;
+            /**
+             * Format: int64
+             * @description Последняя удачная загрузка, unix
+             */
+            fetched_at?: number;
+            /** @enum {string} */
+            kind: "geosite" | "geoip";
+            loaded: boolean;
+            sha256?: string;
+            /** Format: int64 */
+            size?: number;
+            url: string;
+        };
         GeoCheck: {
             /** @description Все ответившие базы согласны */
             agree: boolean;
@@ -6157,9 +6566,24 @@ export interface components {
             country?: string;
             ip?: string;
         };
+        GeoConfig: {
+            /** @description Скачивать базы заново раз в сутки; нет — как было */
+            auto_update?: boolean;
+            /** @description https-адрес geoip.metadb; пусто — MetaCubeX meta-rules-dat */
+            geoip_url?: string;
+            /** @description https-адрес geosite.dat; пусто — MetaCubeX meta-rules-dat */
+            geosite_url?: string;
+        };
         GeoInputBody: {
             /** @description IP или домен сервера */
             host: string;
+        };
+        GeoStatus: {
+            auto_update: boolean;
+            geoip: components["schemas"]["GeoBase"];
+            geosite: components["schemas"]["GeoBase"];
+            /** @description Базы скачиваются сейчас */
+            refreshing: boolean;
         };
         GitHubProvider: {
             /** @description Authorization callback URL, который нужно указать в приложении GitHub; пусто, пока у панели нет адреса */
@@ -7622,6 +8046,11 @@ export interface components {
             key: string;
             node: components["schemas"]["NodeInfo"];
         };
+        NodeProfile: {
+            enabled: boolean;
+            /** Format: int64 */
+            profile_id: number;
+        };
         NodeProfileView: {
             /** Format: date-time */
             created_at: string;
@@ -7632,6 +8061,21 @@ export interface components {
             name: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        NodeRoutingProbeInputBody: {
+            /** @description EXT-<id> — внешний прокси (проверяется с этой ноды, даже если её правила его не используют); GRP-<id> и NODE-<id> — группа и нода выхода, которые уже есть в конфиге ноды */
+            target: string;
+        };
+        NodeRoutingPutInputBody: {
+            /** @description Профили ноды в нужном порядке; пустой список снимает все */
+            profiles: components["schemas"]["NodeProfile"][];
+        };
+        NodeRoutingView: {
+            /** @description Профили ноды по порядку: правила идут профиль за профилем */
+            profiles: components["schemas"]["NodeProfile"][];
+            /** @description Как роутинг применился на ноде, по её последнему ответу; нет — нода не ответила или старше роутинга */
+            status?: components["schemas"]["RoutingStatus"];
+            warnings: components["schemas"]["RoutingWarning"][];
         };
         NodeShare: {
             /**
@@ -8790,6 +9234,11 @@ export interface components {
             error?: string;
             /** @description Адрес, который видят сайты */
             ip?: string;
+            /**
+             * Format: int64
+             * @description Сколько шёл HTTPS-запрос проверки через выход, мс
+             */
+            latency_ms?: number;
             ok: boolean;
         };
         ProfileItem: {
@@ -8803,6 +9252,11 @@ export interface components {
             preset?: string;
             tags?: string[];
             type?: string;
+        };
+        ProfileNode: {
+            enabled: boolean;
+            /** Format: int64 */
+            node_id: number;
         };
         PromoBody: {
             code: string;
@@ -9430,6 +9884,14 @@ export interface components {
             name: string;
             name_en: string;
         };
+        RouteStep: {
+            /** Format: int64 */
+            profile_id: number;
+            /** @enum {string} */
+            result: "match" | "miss" | "skip" | "unknown_geo";
+            /** Format: int64 */
+            rule_id: number;
+        };
         RouteStruct: {
             /** @enum {string} */
             mode: "direct" | "node" | "proxy";
@@ -9440,6 +9902,46 @@ export interface components {
             node_id?: number;
             /** @description socks5://user:pass@host:port, http://… или https://…; не передан — прежний (mode=proxy) */
             proxy?: string;
+        };
+        RouteTarget: {
+            /** Format: int64 */
+            id?: number;
+            /** @enum {string} */
+            kind: "direct" | "warp" | "node" | "ext" | "group" | "reject";
+            name: string;
+        };
+        RouteTestInput: {
+            /** @description Домен или IP-адрес, куда идёт клиент */
+            host: string;
+            /**
+             * Format: int64
+             * @description Подключение ноды, через которое пришёл клиент; 0 — любое
+             */
+            inbound_id?: number;
+            /** @enum {string} */
+            network: "tcp" | "udp";
+            /** Format: int64 */
+            port: number;
+            /**
+             * Format: int64
+             * @description Клиент; 0 — без клиента
+             */
+            user_id?: number;
+        };
+        RouteTestResult: {
+            /** @description Выход в конфиге ноды: DIRECT, WARP, REJECT, NODE-<id>, EXT-<id>, GRP-<id> */
+            outbound: string;
+            /** Format: int64 */
+            profile_id?: number;
+            /** @description Адреса домена, как их видит панель, для правил по IP */
+            resolved?: string[];
+            /** Format: int64 */
+            rule_id?: number;
+            /** @enum {string} */
+            stage: "private" | "smtp" | "egress" | "routing" | "exit" | "warp" | "default";
+            target: components["schemas"]["RouteTarget"];
+            /** @description Правила роутинга ноды по порядку, до сработавшего */
+            trace: components["schemas"]["RouteStep"][];
         };
         Routes: {
             direct?: string[];
@@ -9472,11 +9974,130 @@ export interface components {
             /** @description Профиль Clash (YAML) пользователя со всеми подключениями; ключи — заглушки */
             profile: string;
         };
+        RoutingGeoNamesOutputBody: {
+            /** @description Категории geosite или коды geoip загруженной базы, по алфавиту */
+            names: string[];
+        };
+        RoutingGeoRefreshInputBody: {
+            /** @description geosite, geoip; пусто — обе */
+            kinds?: string[];
+        };
+        RoutingProfile: {
+            /** Format: int64 */
+            created_at: number;
+            description: string;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** @description Ноды, которым назначен профиль */
+            nodes: components["schemas"]["ProfileNode"][];
+            rules: components["schemas"]["RoutingRule"][];
+            /** Format: int64 */
+            updated_at: number;
+        };
+        RoutingProfileInput: {
+            description?: string;
+            name: string;
+        };
+        RoutingRule: {
+            /** Format: int64 */
+            created_at: number;
+            enabled: boolean;
+            /** Format: int64 */
+            id: number;
+            match: components["schemas"]["RuleMatch"];
+            name: string;
+            note: string;
+            /** Format: int64 */
+            profile_id: number;
+            /** Format: int64 */
+            sort: number;
+            /**
+             * Format: int64
+             * @description Нода, внешний прокси или группа для node, ext, group
+             */
+            target_id?: number;
+            /** @enum {string} */
+            target_kind: "direct" | "warp" | "node" | "ext" | "group" | "reject";
+            /** Format: int64 */
+            updated_at: number;
+        };
+        RoutingRuleInput: {
+            enabled: boolean;
+            match: components["schemas"]["RuleMatch"];
+            name?: string;
+            note?: string;
+            /** Format: int64 */
+            target_id?: number;
+            /** @enum {string} */
+            target_kind: "direct" | "warp" | "node" | "ext" | "group" | "reject";
+        };
+        RoutingRuleOrderInputBody: {
+            /** @description Все правила профиля в новом порядке */
+            ids: number[];
+        };
+        RoutingSkip: {
+            name?: string;
+            /** @enum {string} */
+            reason: "geo_missing" | "target_missing" | "invalid" | "ext_private" | "test_url_private";
+            /** Format: int64 */
+            rule?: number;
+        };
+        RoutingStatus: {
+            geo?: {
+                [key: string]: string;
+            };
+            /** Format: int64 */
+            rules: number;
+            skipped?: components["schemas"]["RoutingSkip"][];
+            sniffing?: boolean;
+        };
+        RoutingWarning: {
+            /**
+             * @description node_outdated — версия ноды не знает серверный роутинг; node_offline — нода не отвечает; geo_pending — на ноде ещё нет нужной geo-базы
+             * @enum {string}
+             */
+            code: "node_outdated" | "node_offline" | "geo_pending";
+            /**
+             * @description geo_pending: какой базы нет
+             * @enum {string}
+             */
+            kind?: "geosite" | "geoip";
+        };
         Rule: {
             do: components["schemas"]["Action"];
             enabled: boolean;
             name: string;
             when: components["schemas"]["Group"];
+        };
+        RuleMatch: {
+            /** @description Части имени: google */
+            domain_keywords?: string[];
+            /** @description Домены с поддоменами: example.com */
+            domain_suffixes?: string[];
+            /** @description Точные имена: example.com (без поддоменов) */
+            domains?: string[];
+            /** @description Порты и диапазоны: 443, 1000-2000 */
+            dst_ports?: string[];
+            /** @description Коды geoip: ru, private, telegram */
+            geoips?: string[];
+            /** @description Категории geosite: youtube, category-ads-all, google@cn */
+            geosites?: string[];
+            /** @description Группы серверов, в которых клиент */
+            group_ids?: number[];
+            /** @description Подключения (протоколы) нод; на ноде правило видит только её подключения */
+            inbound_ids?: number[];
+            /** @description Срабатывать на всё, что под условия НЕ подходит */
+            invert?: boolean;
+            /** @description Сети и адреса: 203.0.113.0/24, 2001:db8::1 */
+            ip_cidrs?: string[];
+            /**
+             * @description Только TCP или только UDP; пусто — оба
+             * @enum {string}
+             */
+            network?: "tcp" | "udp";
+            tariff_ids?: number[];
+            user_ids?: number[];
         };
         RussiaPort: {
             /** @description api или имя подключения */
@@ -16202,6 +16823,142 @@ export interface operations {
             };
         };
     };
+    "get-node-routing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeRoutingView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "put-node-routing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NodeRoutingPutInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeRoutingView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "probe-node-routing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NodeRoutingProbeInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProbeView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "test-node-routing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RouteTestInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RouteTestResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "run-node-speedtest": {
         parameters: {
             query?: never;
@@ -17223,6 +17980,648 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PromoCodeView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-routing-geo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GeoStatus"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-routing-geo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GeoConfig"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GeoStatus"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-routing-geo-names": {
+        parameters: {
+            query: {
+                kind: "geosite" | "geoip";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoutingGeoNamesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "refresh-routing-geo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoutingGeoRefreshInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GeoStatus"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-routing-groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EgressGroup"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-routing-group": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EgressGroupInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EgressGroup"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-routing-group": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-routing-group": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EgressGroupInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EgressGroup"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-routing-outbounds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EgressOutbound"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-routing-outbound": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EgressOutboundInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EgressOutbound"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-routing-outbound": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-routing-outbound": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EgressOutboundInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EgressOutbound"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-routing-profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoutingProfile"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-routing-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoutingProfileInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoutingProfile"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-routing-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-routing-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoutingProfileInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoutingProfile"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-routing-rule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Профиль */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoutingRuleInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoutingRule"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "order-routing-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Профиль */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoutingRuleOrderInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-routing-rule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Профиль */
+                id: number;
+                rule_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-routing-rule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Профиль */
+                id: number;
+                rule_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoutingRuleInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoutingRule"];
                 };
             };
             /** @description Error */
