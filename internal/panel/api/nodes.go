@@ -748,6 +748,16 @@ func (h *handlers) nodeUnused(ctx context.Context, q *db.Queries, id int64) erro
 	return serversLeft(ctx, q, id, 0)
 }
 
+// routingUnused refuses to delete a node the server's routing names, as a rule's target or a
+// group's member: the answer names them, as for anything else the routing still uses.
+func routingUnused(ctx context.Context, q *db.Queries, id int64) error {
+	refs, err := domain.RoutingRefsToNode(ctx, q, id)
+	if err != nil || len(refs) == 0 {
+		return err
+	}
+	return routingInUse(refs)
+}
+
 // serversLeft refuses a deletion (of node nodeID, or of inbound inboundID) that would leave a
 // tariff of chosen servers with none: its users would have nothing to connect to. The answer
 // names the tariffs, to choose other servers for first.
@@ -773,6 +783,11 @@ func (h *handlers) deleteNode(ctx context.Context, in *nodeIDInput) (*struct{}, 
 	}
 	var moved []domain.MovedExit
 	err = h.d.Store.Tx(ctx, func(q *db.Queries) error {
+		// The server's routing does not move on by itself: its rules and groups that name the
+		// node go first, by the admin's hand, before anything here changes.
+		if err := routingUnused(ctx, q, n.ID); err != nil {
+			return err
+		}
 		// What went out through the node goes through another one, or straight out: the
 		// cascade does not keep the node from going.
 		var err error
