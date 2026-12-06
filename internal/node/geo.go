@@ -50,15 +50,22 @@ func geoConfig() map[string]any {
 	}
 }
 
-// geoHeld are the bases the node holds. It is replaced whole, never changed in place.
+// geoHeld are the bases the node holds, each with the names a rule may give the core: the
+// geosite base's categories, the geoip base's codes, read once per file (at the start, after
+// a send). It is replaced whole, never changed in place.
 type geoHeld struct {
-	sha   map[string]string // kind → hex SHA-256
-	sites map[string]bool   // the geosite base's categories, in lower case
+	sha   map[string]string          // kind → hex SHA-256
+	names map[string]map[string]bool // kind → the names the base holds
 }
 
 // holds says whether the node holds want, the base of kind a state names.
 func (g *geoHeld) holds(kind string, want *nodeapi.GeoAsset) bool {
 	return g != nil && want != nil && g.sha[kind] != "" && g.sha[kind] == want.SHA256
+}
+
+// knows says whether the base of kind holds name as the core asks for it.
+func (g *geoHeld) knows(kind, name string) bool {
+	return g != nil && g.names[kind][name]
 }
 
 // hashes are the bases as Health reports them; nil for none.
@@ -70,15 +77,12 @@ func (g *geoHeld) hashes() map[string]string {
 }
 
 // with is g with the base of kind replaced.
-func (g *geoHeld) with(kind, sum string, sites map[string]bool) *geoHeld {
-	out := &geoHeld{sha: map[string]string{}}
+func (g *geoHeld) with(kind, sum string, names map[string]bool) *geoHeld {
+	out := &geoHeld{sha: map[string]string{}, names: map[string]map[string]bool{}}
 	if g != nil {
-		out.sha, out.sites = maps.Clone(g.sha), g.sites
+		out.sha, out.names = maps.Clone(g.sha), maps.Clone(g.names)
 	}
-	out.sha[kind] = sum
-	if kind == nodeapi.GeoSite {
-		out.sites = sites
-	}
+	out.sha[kind], out.names[kind] = sum, names
 	return out
 }
 
@@ -99,12 +103,12 @@ func loadGeo(home string) *geoHeld {
 		if err != nil {
 			continue
 		}
-		sites, err := checkGeo(kind, path)
+		names, err := checkGeo(kind, path)
 		if err != nil {
 			continue
 		}
 		dropStrayGeo(home, kind)
-		held = held.with(kind, sum, sites)
+		held = held.with(kind, sum, names)
 	}
 	return held
 }
@@ -152,7 +156,7 @@ func (e *Engine) PutGeo(kind, sum string, body io.Reader) error {
 	if got != sum {
 		return errGeoMatch
 	}
-	sites, err := checkGeo(kind, tmp)
+	names, err := checkGeo(kind, tmp)
 	if err != nil {
 		return &nodeapi.Error{Code: "geo_invalid", Message: err.Error()}
 	}
@@ -161,7 +165,7 @@ func (e *Engine) PutGeo(kind, sum string, body io.Reader) error {
 	if err := installGeo(e.home, kind, tmp); err != nil {
 		return err
 	}
-	e.geo.Store(e.geo.Load().with(kind, sum, sites))
+	e.geo.Store(e.geo.Load().with(kind, sum, names))
 	e.log.Info("geo base taken", "kind", kind, "sha256", sum)
 	if want := wantedGeo(e.applied, kind); e.appliedAny && want != nil && want.SHA256 == sum {
 		if _, err := e.apply(e.applied, e.private); err != nil {
@@ -198,15 +202,13 @@ func receiveGeo(home, kind string, body io.Reader) (path, sum string, err error)
 	return f.Name(), hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// checkGeo checks the format of a base of kind: a MaxMind DB for geoip, v2ray's GeoSiteList
-// for geosite, which must hold the category cn as well: the core checks a geosite base by it
-// the first time it loads one, and would download another in its place.
+// checkGeo checks the format of a base of kind and returns the names it holds: a MaxMind DB
+// for geoip, with its codes (geoipCodes); v2ray's GeoSiteList for geosite, with its categories,
+// which must hold cn as well: the core checks a geosite base by it the first time it loads one,
+// and would download another in its place.
 func checkGeo(kind, path string) (map[string]bool, error) {
 	if kind == nodeapi.GeoIP {
-		if !mmdb.Verify(path) {
-			return nil, errors.New("not a MaxMind DB")
-		}
-		return nil, nil
+		return geoipCodes(path)
 	}
 	f, err := os.Open(path)
 	if err != nil {

@@ -221,3 +221,55 @@ func TestGeoIPRule(t *testing.T) {
 		}
 	}
 }
+
+// A base downloaded anew may have dropped a category or a code a rule names, its hash the one
+// the state names: the rule is left out (geo_missing), and the rest of the state applies. The
+// core would refuse the whole config over a category it cannot load.
+func TestUnknownGeoNamesLeaveTheirRuleOut(t *testing.T) {
+	e := startNode(t, true)
+	t.Cleanup(func() { _ = mmdb.ReplaceIP(func() error { return nil }) })
+	site := geositeBase([]string{"CN", "cn.example"}, []string{"GOOGLE", "google.com"})
+	ip := geoipBase("ru")
+	for kind, b := range map[string][]byte{nodeapi.GeoSite: site, nodeapi.GeoIP: ip} {
+		if err := e.PutGeo(kind, sha(b), bytes.NewReader(b)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustApply(t, e, nodeapi.DesiredState{Revision: 1,
+		Geo: &nodeapi.GeoAssets{Geosite: &nodeapi.GeoAsset{SHA256: sha(site)}, GeoIP: &nodeapi.GeoAsset{SHA256: sha(ip)}},
+		RoutingRules: []nodeapi.RoutingRule{
+			{ID: 1, Geosites: []string{"youtube"}, Target: nodeapi.RouteReject},
+			{ID: 2, Geosites: []string{"google", "youtube@ads"}, Target: nodeapi.RouteReject},
+			{ID: 3, GeoIPs: []string{"us"}, Target: nodeapi.RouteReject},
+			{ID: 4, Geosites: []string{"google"}, Target: nodeapi.RouteReject},
+			{ID: 5, GeoIPs: []string{"ru"}, Target: nodeapi.RouteReject},
+			{ID: 6, DomainSuffixes: []string{"a.example"}, Target: nodeapi.RouteReject},
+		}})
+	want := []nodeapi.RoutingSkip{{Rule: 1, Reason: nodeapi.SkipGeoMissing}, {Rule: 2, Reason: nodeapi.SkipGeoMissing}, {Rule: 3, Reason: nodeapi.SkipGeoMissing}}
+	if r := e.Health().Routing; r.Rules != 3 || !slices.Equal(r.Skipped, want) {
+		t.Fatalf("%+v", r)
+	}
+	for _, m := range []C.Metadata{{Host: "www.google.com"}, {Host: "a.example"}, {DstIP: mustAddr("200.1.1.1")}} {
+		m.NetWork, m.DstPort = C.TCP, 443
+		if got := firstMatch(t, tunnel.Rules(), &m); got != "REJECT" {
+			t.Errorf("%s%s goes to %s", m.Host, m.DstIP, got)
+		}
+	}
+}
+
+// The codes of a geoip base are read as the core reads each type of base.
+func TestGeoIPCodes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "geoip.metadb")
+	if err := os.WriteFile(path, geoipBase("ru"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if codes, err := geoipCodes(path); err != nil || len(codes) != 1 || !codes["ru"] {
+		t.Fatalf("%v %v", codes, err)
+	}
+	if err := os.WriteFile(path, []byte("junk"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := geoipCodes(path); err == nil {
+		t.Fatal("junk passed")
+	}
+}

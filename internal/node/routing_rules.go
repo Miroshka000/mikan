@@ -170,23 +170,43 @@ func clientsCond(st nodeapi.DesiredState, r nodeapi.RoutingRule) (cond string, i
 }
 
 // geoReady says why r cannot run for its geo bases: geo_missing while the node does not hold
-// the base the state names, invalid for a category the base has not (the core would refuse
-// the whole config over it).
+// the base the state names, or that base has not a category or a code the rule names. A base
+// downloaded anew may have dropped one the panel checked the rule by: the core would refuse
+// the whole config over a category it cannot load, and a code it has not matches nothing.
 func geoReady(st nodeapi.DesiredState, r nodeapi.RoutingRule, geo *geoHeld) string {
-	if len(r.Geosites) > 0 {
-		if !geo.holds(nodeapi.GeoSite, wantedGeo(st, nodeapi.GeoSite)) {
-			return nodeapi.SkipGeoMissing
-		}
-		for _, s := range r.Geosites {
-			c, ok := nodeapi.CanonGeosite(s)
-			list, _, _ := strings.Cut(c, "@")
-			if ok && !geo.sites[list] {
-				return nodeapi.SkipInvalid
-			}
-		}
-	}
-	if len(r.GeoIPs) > 0 && !geo.holds(nodeapi.GeoIP, wantedGeo(st, nodeapi.GeoIP)) {
+	if !geoNamed(st, geo, nodeapi.GeoSite, r.Geosites, geositeList) || !geoNamed(st, geo, nodeapi.GeoIP, r.GeoIPs, geoipCode) {
 		return nodeapi.SkipGeoMissing
+	}
+	return ""
+}
+
+// geoNamed says whether the node holds the base of kind the state names with every entry of
+// list in it, as name reads an entry for the base ("" for one it needs not hold); true for an
+// empty list.
+func geoNamed(st nodeapi.DesiredState, geo *geoHeld, kind string, list []string, name func(string) string) bool {
+	if len(list) == 0 {
+		return true
+	}
+	if !geo.holds(kind, wantedGeo(st, kind)) {
+		return false
+	}
+	return !slices.ContainsFunc(list, func(s string) bool {
+		n := name(s)
+		return n != "" && !geo.knows(kind, n)
+	})
+}
+
+// geositeList is the list a geosite category names, its @attributes aside.
+func geositeList(s string) string {
+	c, _ := nodeapi.CanonGeosite(s)
+	list, _, _ := strings.Cut(c, "@")
+	return list
+}
+
+// geoipCode is the code a GEOIP rule names; "" for lan, which the core knows without a base.
+func geoipCode(s string) string {
+	if c, _ := nodeapi.CanonGeoIP(s); c != "lan" {
+		return c
 	}
 	return ""
 }

@@ -323,10 +323,12 @@ func TestRoutingFailsClosed(t *testing.T) {
 }
 
 // A value that does not pass the checks leaves its rule out, whole: it can neither open another
-// rule nor turn its rule into one for every connection. So does a rule whose base is missing.
+// rule nor turn its rule into one for every connection. So does a rule whose base is missing,
+// or whose base has not a category or a code it names.
 func TestRoutingLeavesOutWhatItCannotWrite(t *testing.T) {
 	base := routingState(t)
-	sites := &geoHeld{sha: map[string]string{nodeapi.GeoSite: "aa"}, sites: map[string]bool{"cn": true, "google": true}}
+	sites := &geoHeld{sha: map[string]string{nodeapi.GeoSite: "aa"}, names: map[string]map[string]bool{nodeapi.GeoSite: {"cn": true, "google": true}}}
+	both := sites.with(nodeapi.GeoIP, "bb", map[string]bool{"ru": true})
 	geo := &nodeapi.GeoAssets{Geosite: &nodeapi.GeoAsset{SHA256: "aa"}, GeoIP: &nodeapi.GeoAsset{SHA256: "bb"}}
 	for _, tc := range []struct {
 		name string
@@ -344,9 +346,13 @@ func TestRoutingLeavesOutWhatItCannotWrite(t *testing.T) {
 		{"inverted, no condition", nodeapi.RoutingRule{Invert: true}, nil, nodeapi.SkipInvalid},
 		{"no geosite base", nodeapi.RoutingRule{Geosites: []string{"google"}}, nil, nodeapi.SkipGeoMissing},
 		{"another geosite base", nodeapi.RoutingRule{Geosites: []string{"google"}}, &geoHeld{sha: map[string]string{nodeapi.GeoSite: "cc"}}, nodeapi.SkipGeoMissing},
-		{"a category the base has not", nodeapi.RoutingRule{Geosites: []string{"youtube"}}, sites, nodeapi.SkipInvalid},
+		{"a category the base has not", nodeapi.RoutingRule{Geosites: []string{"youtube"}}, sites, nodeapi.SkipGeoMissing},
+		{"one category of two the base has not", nodeapi.RoutingRule{Geosites: []string{"google", "youtube@ads"}}, sites, nodeapi.SkipGeoMissing},
 		{"a category of the base", nodeapi.RoutingRule{Geosites: []string{"google@cn"}}, sites, ""},
 		{"no geoip base", nodeapi.RoutingRule{GeoIPs: []string{"ru"}}, sites, nodeapi.SkipGeoMissing},
+		{"a code the base has not", nodeapi.RoutingRule{GeoIPs: []string{"ru", "US"}}, both, nodeapi.SkipGeoMissing},
+		{"a code of the base", nodeapi.RoutingRule{GeoIPs: []string{"RU"}, Geosites: []string{"cn"}}, both, ""},
+		{"lan, which needs no code", nodeapi.RoutingRule{GeoIPs: []string{"lan"}}, both, ""},
 		{"no client here", nodeapi.RoutingRule{Audience: true, Slots: []string{"s9"}}, nil, "-"},
 		{"no inbound here", nodeapi.RoutingRule{Inbounds: []string{"in-gone"}}, nil, "-"},
 	} {
