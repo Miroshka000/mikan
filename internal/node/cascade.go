@@ -86,10 +86,26 @@ func installDestinationChecks(rules []C.Rule, pin *subjects) {
 	// Its sniffer may recover a hostname for domain rules, even on a pinned flow.
 	rules[0] = relayAddressRule{rules[0]}
 	for i, r := range rules {
-		if r.Adapter() == "DIRECT" || r.Adapter() == egressProxy || r.Adapter() == warpProxy || strings.HasPrefix(r.Adapter(), "NODE-") {
+		if leavesNode(r.Adapter()) {
 			rules[i] = checkedAddressRule{r, pin}
 		}
 	}
+}
+
+// leavesNode says whether a rule's way out takes the connection off the node: straight out,
+// through WARP, another node, an external proxy or a group of those. Each may resolve the
+// name again where it leaves, past the networks the scoped rules checked.
+func leavesNode(adapter string) bool {
+	switch adapter {
+	case "DIRECT", egressProxy, warpProxy:
+		return true
+	}
+	for _, p := range []string{nodeapi.PrefixNode, nodeapi.PrefixExt, nodeapi.PrefixGroup} {
+		if strings.HasPrefix(adapter, p) {
+			return true
+		}
+	}
+	return false
 }
 
 type relayAddressRule struct{ C.Rule }

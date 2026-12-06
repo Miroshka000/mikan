@@ -86,6 +86,12 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any, timeo
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	return c.send(req, path, out)
+}
+
+// send sends req and reads the node's answer into out (nil: none): its *Error or
+// *StatusError when it refuses.
+func (c *Client) send(req *http.Request, path string, out any) error {
 	resp, err := c.hc.Do(req)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrUnavailable, err)
@@ -96,7 +102,7 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any, timeo
 		if json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&e) == nil && e.Code != "" {
 			return &e
 		}
-		return &StatusError{Method: method, Path: path, Status: resp.StatusCode}
+		return &StatusError{Method: req.Method, Path: path, Status: resp.StatusCode}
 	}
 	if out != nil {
 		return json.NewDecoder(&cappedReader{r: resp.Body, left: MaxResponse}).Decode(out)
@@ -247,11 +253,41 @@ func (c *Client) Warp(ctx context.Context, force bool) (WarpStatus, error) {
 	return r, err
 }
 
-// Probe checks the internet through one outbound of the node: WARP or NODE-<id>.
+// Probe checks the internet through one outbound of the node: WARP, NODE-<id>, and on nodes
+// that know the server's routing EXT-<id> and GRP-<id>.
 func (c *Client) Probe(ctx context.Context, proxy string) (ProbeResult, error) {
 	var r ProbeResult
 	err := c.do(ctx, http.MethodGet, "/v1/probe?proxy="+url.QueryEscape(proxy), nil, &r, 20*time.Second)
 	return r, err
+}
+
+// ProbeExt checks the internet from the node through external proxy e, which the node builds
+// for the check alone. A proxy the node does not take is *Error{Code: "invalid_ext"}, its
+// Message the field at fault; nodes before the server's routing answer 404 (a *StatusError).
+func (c *Client) ProbeExt(ctx context.Context, e ExtOutbound) (ProbeResult, error) {
+	var r ProbeResult
+	err := c.do(ctx, http.MethodPost, "/v1/probe/ext", e, &r, 20*time.Second)
+	return r, err
+}
+
+// GeoSendTime bounds the send of one geo base (PutGeo): up to MaxGeoSize over a slow link.
+const GeoSendTime = 3 * time.Minute
+
+// PutGeo sends the node geo base a of kind (GeoSite, GeoIP), read from body: the node checks
+// its size, hash and format and keeps it for the rules that name it. Nodes before the server's
+// routing answer 404 (a *StatusError).
+func (c *Client) PutGeo(ctx context.Context, kind string, body io.Reader, a GeoAsset) error {
+	ctx, cancel := context.WithTimeout(ctx, GeoSendTime)
+	defer cancel()
+	path := "/v1/geo/" + url.PathEscape(kind)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.base+path, body)
+	if err != nil {
+		return err
+	}
+	req.ContentLength = a.Size
+	req.Header.Set("Content-Type", "application/octet-stream")
+	req.Header.Set(GeoSHA256Header, a.SHA256)
+	return c.send(req, path, nil)
 }
 
 // TunnelHosts are what a node opens a tunnel to: the Bot API, for a panel whose own
