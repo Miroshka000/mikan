@@ -162,25 +162,9 @@ func TestRoutingProbe(t *testing.T) {
 	}
 }
 
-// The route test takes an address or a name as the rules see them, and nothing else.
+// The route test takes an address or a name as the rules see them: anything else is the
+// host's 422, a node that is not there a 404.
 func TestRouteTestHost(t *testing.T) {
-	for in, want := range map[string]string{
-		"Example.COM.":       "example.com",
-		" www.example.com ":  "www.example.com",
-		"пример.рф":          "xn--e1afmkfd.xn--p1ai",
-		"203.0.113.7":        "203.0.113.7",
-		"::ffff:203.0.113.7": "203.0.113.7",
-		"2001:db8::1":        "2001:db8::1",
-	} {
-		if got, ok := routeTestHost(in); !ok || got != want {
-			t.Fatalf("%q: %q %v, want %q", in, got, ok, want)
-		}
-	}
-	for _, in := range []string{"*.example.com", ".example.com", "fe80::1%eth0", "exa mple.com", "example.com/path", "203.0.113.7:443"} {
-		if got, ok := routeTestHost(in); ok {
-			t.Fatalf("%q was taken as %q", in, got)
-		}
-	}
 	f := newRoutingFixture(t)
 	body := map[string]any{"host": "*.example.com", "port": 443, "network": "tcp"}
 	p := f.refused(http.MethodPost, "/api/v1/nodes/2/routing/test", body, http.StatusUnprocessableEntity, "routing_test_host")

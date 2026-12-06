@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/netip"
 	"slices"
 	"strings"
 
@@ -28,10 +27,10 @@ const (
 // noSuchOutbound is a node's answer to a check of an outbound its applied config has not.
 const noSuchOutbound = "no_such_outbound"
 
+// The domain answers a node that is not there with ErrNotFound (404) on its own, and refuses
+// a list that names a profile twice or one that is not there, in the transaction that saves it.
+
 func (h *handlers) getNodeRouting(ctx context.Context, in *routingIDInput) (*nodeRoutingOutput, error) {
-	if _, err := h.getNode(ctx, in.ID); err != nil {
-		return nil, err
-	}
 	ps, err := h.d.Routing.NodeProfiles(ctx, in.ID)
 	if err != nil {
 		return nil, routingError(err)
@@ -40,11 +39,6 @@ func (h *handlers) getNodeRouting(ctx context.Context, in *routingIDInput) (*nod
 }
 
 func (h *handlers) putNodeRouting(ctx context.Context, in *nodeRoutingPutInput) (*nodeRoutingOutput, error) {
-	if _, err := h.getNode(ctx, in.ID); err != nil {
-		return nil, err
-	}
-	// The domain refuses a profile named twice (routing_profile_duplicate) or one that is not
-	// there (routing_profile_missing), in the transaction that saves the list.
 	ps, err := h.d.Routing.SetNodeProfiles(ctx, in.ID, in.Body.Profiles)
 	if err != nil {
 		return nil, routingError(err)
@@ -208,29 +202,12 @@ func nodePredates(err error) bool {
 	return errors.As(err, &se) && (se.Status == http.StatusNotFound || se.Status == http.StatusMethodNotAllowed)
 }
 
+// testNodeRouting is the route test; the domain refuses a host that is neither an address nor
+// a name (routing_test_host).
 func (h *handlers) testNodeRouting(ctx context.Context, in *nodeRoutingTestInput) (*nodeRoutingTestOutput, error) {
-	if _, err := h.getNode(ctx, in.ID); err != nil {
-		return nil, err
-	}
-	t := in.Body
-	host, ok := routeTestHost(t.Host)
-	if !ok {
-		return nil, fieldErrValue("body.host", "routing_test_host", t.Host)
-	}
-	t.Host = host
-	res, err := h.d.Routing.EvaluateRoute(ctx, in.ID, t)
+	res, err := h.d.Routing.EvaluateRoute(ctx, in.ID, in.Body)
 	if err != nil {
 		return nil, routingError(err)
 	}
 	return &nodeRoutingTestOutput{Body: res}, nil
-}
-
-// routeTestHost is the route test's host as a node's rules see it: an address (an IPv4 one
-// written as IPv6 taken as IPv4) or a name in the canonical form of the rules' domains.
-func routeTestHost(s string) (string, bool) {
-	s = strings.TrimSpace(s)
-	if a, err := netip.ParseAddr(s); err == nil {
-		return a.Unmap().String(), a.Zone() == ""
-	}
-	return nodeapi.CanonExactDomain(s)
 }

@@ -433,3 +433,26 @@ func TestRoutingProbeOfAnExternalProxy(t *testing.T) {
 	f.nodes.extErr = &nodeapi.StatusError{Method: http.MethodPost, Path: "/v1/probe/ext", Status: http.StatusNotFound}
 	f.refused(http.MethodPost, "/api/v1/nodes/2/routing/probe", map[string]any{"target": target}, http.StatusConflict, "node_too_old")
 }
+
+// The route test follows a connection through the node's rules as the node orders them.
+func TestRoutingRouteTest(t *testing.T) {
+	f := newRoutingFixture(t)
+	o := f.newOutbound("EU socks")
+	p := f.newProfile("EU")
+	r := f.newRule(p.ID, map[string]any{"enabled": true, "match": map[string]any{"domain_suffixes": []string{"example.com"}}, "target_kind": "ext", "target_id": o.ID})
+	f.assign(2, p.ID)
+	test := func(host string, port int) domain.RouteTestResult {
+		var res domain.RouteTestResult
+		f.ok(http.MethodPost, nodeRoutingPath(2)+"/test", map[string]any{"host": host, "port": port, "network": "tcp"}, http.StatusOK, &res)
+		return res
+	}
+	if res := test("WWW.Example.com", 443); res.Stage != domain.StageRouting || res.RuleID != r.ID || res.Outbound != nodeapi.ExtName(o.ID) || len(res.Trace) != 1 {
+		t.Fatalf("a rule's site: %+v", res)
+	}
+	if res := test("www.example.com", 25); res.Stage != domain.StageSMTP {
+		t.Fatalf("port 25: %+v", res)
+	}
+	if res := test("example.org", 443); res.Stage != domain.StageDefault || res.RuleID != 0 {
+		t.Fatalf("another site: %+v", res)
+	}
+}
