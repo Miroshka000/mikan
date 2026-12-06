@@ -10,6 +10,24 @@ import { t } from "../../../i18n";
 import { ruleChips, type RuleMatch } from "./model";
 import { chipText, inUseRefs, type Names } from "./text";
 
+export type Choice = { value: string; label: string; disabled?: boolean };
+
+/**
+ * One group of a select's options, none when it is empty. A function, not a component: the
+ * panel's select reads its options from its children as they are written.
+ */
+export function optionGroup(label: string, items: readonly Choice[]) {
+  return items.length ? (
+    <optgroup key={label} label={label}>
+      {items.map((o) => (
+        <option key={o.value} value={o.value} disabled={o.disabled}>
+          {o.label}
+        </option>
+      ))}
+    </optgroup>
+  ) : null;
+}
+
 /** What the server refused with no field of the form to put it under, above the form. */
 export function ErrorNotes({ list }: { list: readonly string[] }) {
   return (

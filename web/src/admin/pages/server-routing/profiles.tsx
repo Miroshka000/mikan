@@ -5,7 +5,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ListOrdered, Pencil, Plus, Server, Trash2 } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
-import { errorText } from "../../../api/client";
+import type { Schemas } from "../../../api/client";
 import { qk, routingActions, useRoutingMutation, useRoutingProfiles } from "../../../api/hooks";
 import { CardHead } from "../../../components/layout";
 import { Drawer, DrawerFooter } from "../../../components/overlay";
@@ -13,8 +13,9 @@ import { QueryBoundary } from "../../../components/query";
 import { useToast } from "../../../components/toast";
 import { Button, EmptyState, Field, Skeleton } from "../../../components/ui";
 import { t } from "../../../i18n";
-import { fieldErrors } from "../../../lib/fields";
+import { onFormError } from "../../../lib/fields";
 import type { RoutingAddress } from "../../search";
+import { openedOf, useDrawerForm } from "./drawer-form";
 import type { Profile } from "./model";
 import { useRoutingNames } from "./names";
 import { RemoveConfirm } from "./parts";
@@ -137,34 +138,33 @@ function ProfilePanel({ profile, names, address, go, onEdit, onRemove }: { profi
   );
 }
 
+/** A profile created or renamed: a new one is shown at once; the refusals stand under their fields. */
+function useSaveProfile(editing: Editing, done: (p: Profile) => void, setErrors: (e: Record<string, string>) => void) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  return useMutation({
+    mutationFn: (body: Schemas["RoutingProfileInput"]) => (editing && editing !== "new" ? routingActions.updateProfile({ id: editing.id, body }) : routingActions.createProfile(body)),
+    onSuccess: (p) => {
+      toast.ok(t("serverRouting.profiles.saved", { name: p.name }));
+      done(p);
+    },
+    onError: (e) => onFormError(e, toast, setErrors),
+    onSettled: () => void qc.invalidateQueries({ queryKey: qk.routing }),
+  });
+}
+
 /** A new profile's name and description, or a profile's new ones. */
 function ProfileDrawer({ editing, onClose, onCreated }: { editing: Editing; onClose: () => void; onCreated: (p: Profile) => void }) {
   const id = useId();
-  const qc = useQueryClient();
-  const toast = useToast();
-  const [form, setForm] = useState({ name: "", description: "" });
-  const [was, setWas] = useState<Editing>(null);
-  if (editing !== was) {
-    setWas(editing);
-    if (editing) setForm(editing === "new" ? { name: "", description: "" } : { name: editing.name, description: editing.description });
-  }
-  const save = useMutation({
-    mutationFn: (body: { name: string; description?: string }) => (editing && editing !== "new" ? routingActions.updateProfile({ id: editing.id, body }) : routingActions.createProfile(body)),
-    onSuccess: (p) => {
-      toast.ok(t("serverRouting.profiles.saved", { name: p.name }));
+  const { form, setForm, errors, setErrors } = useDrawerForm(openedOf(editing), () => (editing && editing !== "new" ? { name: editing.name, description: editing.description } : { name: "", description: "" }));
+  const save = useSaveProfile(
+    editing,
+    (p) => {
       if (editing === "new") onCreated(p);
-      close();
+      onClose();
     },
-    onError: (e) => {
-      if (Object.keys(fieldErrors(e)).length === 0) toast.error(errorText(e));
-    },
-    onSettled: () => void qc.invalidateQueries({ queryKey: qk.routing }),
-  });
-  const close = () => {
-    save.reset();
-    onClose();
-  };
-  const errors = fieldErrors(save.error);
+    setErrors,
+  );
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (form.name.trim()) save.mutate({ name: form.name.trim(), description: form.description.trim() || undefined });
@@ -172,10 +172,10 @@ function ProfileDrawer({ editing, onClose, onCreated }: { editing: Editing; onCl
   return (
     <Drawer
       open={editing !== null}
-      onOpenChange={(v) => !v && close()}
+      onOpenChange={(v) => !v && onClose()}
       title={editing === "new" ? t("serverRouting.profiles.newTitle") : t("serverRouting.profiles.editTitle")}
       footer={
-        <DrawerFooter form={id} onCancel={close} loading={save.isPending} disabled={!form.name.trim()}>
+        <DrawerFooter form={id} onCancel={onClose} loading={save.isPending} disabled={!form.name.trim()}>
           {t("common.save")}
         </DrawerFooter>
       }

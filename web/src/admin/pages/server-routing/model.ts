@@ -402,9 +402,9 @@ export const takesLogin = (type: ExtType): boolean => type === "socks5" || type 
 export const takesUDP = (type: ExtType): boolean => type !== "http";
 
 /**
- * What the secret field asks for: "kept" — empty keeps the saved one (the same type);
- * "required" — the type needs one and none is saved for it; "optional" — a login type
- * without a name for the login.
+ * What the secret field asks for: "kept", empty keeps the saved one (the same type);
+ * "required", the type needs one and none is saved for it; "optional", a login type without
+ * a name for the login.
  */
 export function secretNeed(f: Pick<OutboundForm, "type" | "username">, saved?: Pick<Outbound, "type" | "has_secret">): "kept" | "required" | "optional" {
   if (saved?.has_secret && saved.type === f.type) return "kept";

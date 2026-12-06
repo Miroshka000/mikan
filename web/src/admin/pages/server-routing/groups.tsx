@@ -15,9 +15,10 @@ import { Button, EmptyState, Field, Pill, Segmented, Skeleton } from "../../../c
 import { t } from "../../../i18n";
 import { onFormError } from "../../../lib/fields";
 import { moved } from "../settings/sub-page/reorder";
+import { openedOf, useDrawerForm } from "./drawer-form";
 import { errorAt, groupBody, groupForm, groupNumbers, INTERVAL, MAX_GROUP_MEMBERS, parseMember, TOLERANCE, unplaced, type Balance, type Group, type GroupForm, type Strategy } from "./model";
 import { useRoutingNames } from "./names";
-import { ErrorNotes, RemoveConfirm } from "./parts";
+import { ErrorNotes, optionGroup, RemoveConfirm, type Choice } from "./parts";
 import { memberLabel, membersText, type Names } from "./text";
 
 const STRATEGIES: Strategy[] = ["fallback", "url-test", "load-balance"];
@@ -84,20 +85,38 @@ function GroupRow({ group: g, names, onEdit, onRemove }: { group: Group; names: 
   );
 }
 
-/** The ways out a group may take as members that it does not have yet: nodes, external proxies, WARP, straight out. */
-function memberChoices(names: Names, taken: readonly string[]): { value: string; label: string; group: "own" | "nodes" | "outbounds" }[] {
-  const all = [
-    { value: "direct", label: t("serverRouting.target.direct"), group: "own" as const },
-    { value: "warp", label: t("serverRouting.target.warp"), group: "own" as const },
-    ...names.nodes.map((n) => ({ value: `node:${n.id}`, label: memberLabel({ kind: "node", id: n.id }, names), group: "nodes" as const })),
-    ...names.outbounds.map((o) => ({ value: `ext:${o.id}`, label: o.name, group: "outbounds" as const })),
+/** The ways out a group may take as members that it has not yet, by the select's groups: WARP and straight out, nodes, external proxies. */
+function memberOptions(names: Names, taken: readonly string[]) {
+  const free = (list: Choice[]) => list.filter((c) => !taken.includes(c.value));
+  return [
+    optionGroup(t("serverRouting.groups.memberGroup.own"), free((["direct", "warp"] as const).map((w) => ({ value: w, label: t(`serverRouting.target.${w}`) })))),
+    optionGroup(t("serverRouting.groups.memberGroup.nodes"), free(names.nodes.map((n) => ({ value: `node:${n.id}`, label: memberLabel({ kind: "node", id: n.id }, names) })))),
+    optionGroup(t("serverRouting.groups.memberGroup.outbounds"), free(names.outbounds.map((o) => ({ value: `ext:${o.id}`, label: o.name })))),
   ];
-  return all.filter((c) => !taken.includes(c.value));
+}
+
+/** A member at its place, moved a place up or down, or taken out. */
+function MemberRow({ name, place, last, onMove, onRemove }: { name: string; place: number; last: boolean; onMove: (step: -1 | 1) => void; onRemove: () => void }) {
+  return (
+    <li>
+      <span className="num w-5 text-xs text-[var(--ink-500)]">{place}</span>
+      <span className="min-w-0 flex-1 truncate">{name}</span>
+      <button type="button" className="icon-btn" disabled={place === 1} aria-label={t("serverRouting.groups.memberUp", { name })} onClick={() => onMove(-1)}>
+        <ArrowUp size={16} aria-hidden />
+      </button>
+      <button type="button" className="icon-btn" disabled={last} aria-label={t("serverRouting.groups.memberDown", { name })} onClick={() => onMove(1)}>
+        <ArrowDown size={16} aria-hidden />
+      </button>
+      <button type="button" className="icon-btn" aria-label={t("filters.rules.removeName", { name })} onClick={onRemove}>
+        <X size={16} aria-hidden />
+      </button>
+    </li>
+  );
 }
 
 function MembersField({ value, onChange, names, error }: { value: string[]; onChange: (v: string[]) => void; names: Names; error?: string }) {
   const id = useId();
-  const choices = memberChoices(names, value);
+  const options = memberOptions(names, value);
   const label = (m: string) => {
     const p = parseMember(m);
     return p ? memberLabel(p, names) : m;
@@ -107,38 +126,15 @@ function MembersField({ value, onChange, names, error }: { value: string[]; onCh
       {value.length ? (
         <ol className="rt-members">
           {value.map((m, i) => (
-            <li key={m}>
-              <span className="num w-5 text-xs text-[var(--ink-500)]">{i + 1}</span>
-              <span className="min-w-0 flex-1 truncate">{label(m)}</span>
-              <button type="button" className="icon-btn" disabled={i === 0} aria-label={t("serverRouting.groups.memberUp", { name: label(m) })} onClick={() => onChange(moved(value, i, -1))}>
-                <ArrowUp size={16} aria-hidden />
-              </button>
-              <button type="button" className="icon-btn" disabled={i === value.length - 1} aria-label={t("serverRouting.groups.memberDown", { name: label(m) })} onClick={() => onChange(moved(value, i, 1))}>
-                <ArrowDown size={16} aria-hidden />
-              </button>
-              <button type="button" className="icon-btn" aria-label={t("filters.rules.removeName", { name: label(m) })} onClick={() => onChange(value.filter((x) => x !== m))}>
-                <X size={16} aria-hidden />
-              </button>
-            </li>
+            <MemberRow key={m} name={label(m)} place={i + 1} last={i === value.length - 1} onMove={(step) => onChange(moved(value, i, step))} onRemove={() => onChange(value.filter((x) => x !== m))} />
           ))}
         </ol>
       ) : null}
-      <Select id={id} className="input mt-2" value="" disabled={value.length >= MAX_GROUP_MEMBERS || choices.length === 0} onChange={(e) => e.target.value && onChange([...value, e.target.value])}>
+      <Select id={id} className="input mt-2" value="" disabled={value.length >= MAX_GROUP_MEMBERS || options.every((o) => o === null)} onChange={(e) => e.target.value && onChange([...value, e.target.value])}>
         <option value="" disabled>
           {t("serverRouting.groups.addMember")}
         </option>
-        {(["own", "nodes", "outbounds"] as const).map((g) => {
-          const items = choices.filter((c) => c.group === g);
-          return items.length ? (
-            <optgroup key={g} label={t(`serverRouting.groups.memberGroup.${g}`)}>
-              {items.map((c) => (
-                <option key={c.value} value={c.value}>
-                  {c.label}
-                </option>
-              ))}
-            </optgroup>
-          ) : null;
-        })}
+        {options}
       </Select>
     </Field>
   );
@@ -191,16 +187,7 @@ function useSaveGroup(editing: Group | "new" | null, done: () => void, setErrors
 
 function GroupDrawer({ editing, names, onClose }: { editing: Group | "new" | null; names: Names; onClose: () => void }) {
   const id = useId();
-  const [form, setForm] = useState(() => groupForm());
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [was, setWas] = useState(editing);
-  if (editing !== was) {
-    setWas(editing);
-    if (editing) {
-      setForm(groupForm(editing === "new" ? undefined : editing));
-      setErrors({});
-    }
-  }
+  const { form, setForm, errors, setErrors } = useDrawerForm(openedOf(editing), () => groupForm(editing && editing !== "new" ? editing : undefined));
   const save = useSaveGroup(editing, onClose, setErrors);
   const set = (p: Partial<GroupForm>) => setForm((f) => ({ ...f, ...p }));
   const wrong = groupNumbers(form);

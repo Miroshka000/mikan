@@ -3,7 +3,7 @@
 // asks for a new one. The server checks the address is a public one and the values fit the
 // type; its refusals stand under the fields they name.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useId, useState, type FormEvent } from "react";
+import { useId, type FormEvent } from "react";
 import { qk, routingActions } from "../../../api/hooks";
 import { Drawer, DrawerFooter } from "../../../components/overlay";
 import { Select } from "../../../components/select";
@@ -13,6 +13,7 @@ import { Field, Segmented } from "../../../components/ui";
 import { t } from "../../../i18n";
 import { FINGERPRINTS, fingerprintLabel } from "../../../lib/fingerprints";
 import { onFormError } from "../../../lib/fields";
+import { openedOf, useDrawerForm } from "./drawer-form";
 import { errorAt, EXT_TYPES, IP_VERSIONS, outboundBody, outboundForm, outboundReady, secretNeed, SS_CIPHERS, takesLogin, takesUDP, unplaced, VLESS_FLOW, type ExtType, type IPVersion, type Outbound, type OutboundForm, type Security, type Transport } from "./model";
 import { ErrorNotes } from "./parts";
 
@@ -189,16 +190,7 @@ function useSaveOutbound(saved: Outbound | undefined, done: () => void, setError
 export function OutboundDrawer({ editing, onClose }: { editing: Outbound | "new" | null; onClose: () => void }) {
   const id = useId();
   const saved = editing && editing !== "new" ? editing : undefined;
-  const [form, setForm] = useState(() => outboundForm(saved));
-  const [errors, setErrors] = useState<Errors>({});
-  const [was, setWas] = useState(editing);
-  if (editing !== was) {
-    setWas(editing);
-    if (editing) {
-      setForm(outboundForm(saved));
-      setErrors({});
-    }
-  }
+  const { form, setForm, errors, setErrors } = useDrawerForm(openedOf(editing), () => outboundForm(saved));
   const save = useSaveOutbound(saved, onClose, setErrors);
   const set: Patch = (p) => setForm((f) => ({ ...f, ...p }));
   const ready = outboundReady(form, saved);

@@ -11,7 +11,7 @@ import { Button, Field, Pill } from "../../../components/ui";
 import { t } from "../../../i18n";
 import { nodeLabel } from "../../../lib/node-label";
 import { parseTarget, ruleTarget, sameTarget, targetValue, type Group, type Outbound, type Profile, type Rule, type Target } from "../server-routing/model";
-import { RuleChips } from "../server-routing/parts";
+import { optionGroup, RuleChips, type Choice } from "../server-routing/parts";
 import { extAddress, membersText, nodeName, ruleLabel, ruleName, targetLabel } from "../server-routing/text";
 import { Fact, NoteIcon, OutcomeNote, PanelHead, type InspectorCtx } from "./parts";
 import { ruleIssue, ruleKey, ruleTargetOf, runsOn, WAYS, type Layer, type RoutingId, type Way } from "./routing";
@@ -79,22 +79,16 @@ export function RulesTo({ target, ctx }: { target: Target; ctx: InspectorCtx }) 
  * children as they are written.
  */
 function targetOptions(layer: Layer, profile: Profile, ctx: InspectorCtx) {
-  const option = (to: Target, label: string) => {
+  const choice = (to: Target, label: string): Choice => {
     const issue = ruleIssue(ctx.graph, ctx.draft, layer, profile, to);
-    return (
-      <option key={targetValue(to)} value={targetValue(to)} disabled={!!issue}>
-        {issue ? `${label} · ${issueWord(issue)}` : label}
-      </option>
-    );
+    return { value: targetValue(to), label: issue ? `${label} · ${issueWord(issue)}` : label, disabled: !!issue };
   };
-  return (
-    <>
-      <optgroup label={t("serverRouting.target.own")}>{WAYS.map((w) => option({ kind: w }, wayLabel(w)))}</optgroup>
-      <optgroup label={t("serverRouting.target.nodes")}>{ctx.graph.servers.map((n) => option({ kind: "node", id: n.id }, nodeLabel(n)))}</optgroup>
-      {layer.groups.length ? <optgroup label={t("serverRouting.target.groups")}>{layer.groups.map((g) => option({ kind: "group", id: g.id }, g.name))}</optgroup> : null}
-      {layer.outbounds.length ? <optgroup label={t("serverRouting.target.outbounds")}>{layer.outbounds.map((o) => option({ kind: "ext", id: o.id }, o.name))}</optgroup> : null}
-    </>
-  );
+  return [
+    optionGroup(t("serverRouting.target.own"), WAYS.map((w) => choice({ kind: w }, wayLabel(w)))),
+    optionGroup(t("serverRouting.target.nodes"), ctx.graph.servers.map((n) => choice({ kind: "node", id: n.id }, nodeLabel(n)))),
+    optionGroup(t("serverRouting.target.groups"), layer.groups.map((g) => choice({ kind: "group", id: g.id }, g.name))),
+    optionGroup(t("serverRouting.target.outbounds"), layer.outbounds.map((o) => choice({ kind: "ext", id: o.id }, o.name))),
+  ];
 }
 
 function TargetField({ layer, rule, profile, ctx }: { layer: Layer; rule: Rule; profile: Profile; ctx: InspectorCtx }) {

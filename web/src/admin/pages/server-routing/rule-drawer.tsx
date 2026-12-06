@@ -4,8 +4,8 @@
 // the fields they name.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Info, TriangleAlert } from "lucide-react";
-import { useId, useState, type FormEvent } from "react";
-import { useExitDns, qk, routingActions, useRoutingGeo } from "../../../api/hooks";
+import { useId, type FormEvent } from "react";
+import { qk, routingActions, useExitDns, useRoutingGeo } from "../../../api/hooks";
 import { Drawer, DrawerFooter } from "../../../components/overlay";
 import { Select } from "../../../components/select";
 import { SwitchRow } from "../../../components/switch";
@@ -13,11 +13,15 @@ import { useToast } from "../../../components/toast";
 import { Field } from "../../../components/ui";
 import { t } from "../../../i18n";
 import { onFormError } from "../../../lib/fields";
+import { useDrawerForm } from "./drawer-form";
 import { entryCount, errorAt, hasConditions, hasDomains, MAX_RULE_ENTRIES, parseTarget, ruleBody, ruleForm, ruleMatch, withRule, type Profile, type Rule, type RuleForm, type RuleInput } from "./model";
 import { useRoutingNames } from "./names";
-import { ErrorNotes } from "./parts";
+import { ErrorNotes, optionGroup, type Choice } from "./parts";
 import { DestinationFields, SourceFields, unplacedErrors, withoutErrorsOf, type SetField } from "./rule-fields";
 import { nodeName, ruleName, targetLabel, type Names } from "./text";
+
+/** A way out by name, «(выкл.)» after one that is off. */
+const offLabel = (name: string, enabled: boolean) => (enabled ? name : t("serverRouting.target.off", { name }));
 
 /**
  * The ways out a rule may name, in the select's groups; one that is off says so, one that is
@@ -25,47 +29,22 @@ import { nodeName, ruleName, targetLabel, type Names } from "./text";
  * its children as they are written.
  */
 function targetOptions(names: Names, value: string) {
-  const off = (name: string, enabled: boolean) => (enabled ? name : t("serverRouting.target.off", { name }));
+  const own: Choice[] = (["direct", "warp", "reject"] as const).map((w) => ({ value: w, label: t(`serverRouting.target.${w}`) }));
+  const nodes = names.nodes.map((n) => ({ value: `node:${n.id}`, label: offLabel(nodeName(names.nodes, n.id), n.enabled) }));
+  const groups = names.groups.map((g) => ({ value: `group:${g.id}`, label: offLabel(g.name, g.enabled) }));
+  const outbounds = names.outbounds.map((o) => ({ value: `ext:${o.id}`, label: offLabel(o.name, o.enabled) }));
   const current = parseTarget(value);
-  const known = [...names.nodes.map((n) => `node:${n.id}`), ...names.groups.map((g) => `group:${g.id}`), ...names.outbounds.map((o) => `ext:${o.id}`)];
+  const gone = current?.id !== undefined && ![...nodes, ...groups, ...outbounds].some((c) => c.value === value);
   return (
     <>
       <option value="" disabled>
         {t("serverRouting.target.choose")}
       </option>
-      <optgroup label={t("serverRouting.target.own")}>
-        <option value="direct">{t("serverRouting.target.direct")}</option>
-        <option value="warp">{t("serverRouting.target.warp")}</option>
-        <option value="reject">{t("serverRouting.target.reject")}</option>
-      </optgroup>
-      {names.nodes.length ? (
-        <optgroup label={t("serverRouting.target.nodes")}>
-          {names.nodes.map((n) => (
-            <option key={n.id} value={`node:${n.id}`}>
-              {off(nodeName(names.nodes, n.id), n.enabled)}
-            </option>
-          ))}
-        </optgroup>
-      ) : null}
-      {names.groups.length ? (
-        <optgroup label={t("serverRouting.target.groups")}>
-          {names.groups.map((g) => (
-            <option key={g.id} value={`group:${g.id}`}>
-              {off(g.name, g.enabled)}
-            </option>
-          ))}
-        </optgroup>
-      ) : null}
-      {names.outbounds.length ? (
-        <optgroup label={t("serverRouting.target.outbounds")}>
-          {names.outbounds.map((o) => (
-            <option key={o.id} value={`ext:${o.id}`}>
-              {off(o.name, o.enabled)}
-            </option>
-          ))}
-        </optgroup>
-      ) : null}
-      {current && current.id !== undefined && !known.includes(value) ? (
+      {optionGroup(t("serverRouting.target.own"), own)}
+      {optionGroup(t("serverRouting.target.nodes"), nodes)}
+      {optionGroup(t("serverRouting.target.groups"), groups)}
+      {optionGroup(t("serverRouting.target.outbounds"), outbounds)}
+      {current && gone ? (
         <option value={value} disabled>
           {targetLabel(current, names)}
         </option>
@@ -138,22 +117,37 @@ function useSaveRule(profile: Profile, rule: Rule | undefined, done: () => void,
   });
 }
 
-export function RuleDrawer({ profile, rule, open, onClose }: { profile: Profile; rule?: Rule; open: boolean; onClose: () => void }) {
-  const id = useId();
+/** The sections of the form: where the connection goes, whose it is, where it goes out, the rule itself. */
+function RuleSections({ id, form, set, errors }: { id: string; form: RuleForm; set: SetField; errors: Record<string, string> }) {
   const names = useRoutingNames();
   const geo = useRoutingGeo();
-  const [form, setForm] = useState(() => ruleForm(rule));
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  // The form starts over each time it opens, on the rule it opens for.
-  const opened = open ? String(rule?.id ?? "new") : "";
-  const [was, setWas] = useState(opened);
-  if (opened !== was) {
-    setWas(opened);
-    if (opened) {
-      setForm(ruleForm(rule));
-      setErrors({});
-    }
-  }
+  return (
+    <>
+      <FormNotes form={form} errors={errors} />
+      <section className="dr-sec">
+        <h3>{t("serverRouting.rule.where")}</h3>
+        <p className="mb-3 text-xs text-[var(--ink-500)]">{t("serverRouting.rule.whereHint")}</p>
+        <DestinationFields form={form} set={set} errors={errors} geo={{ geosite: !!geo.data?.geosite.loaded, geoip: !!geo.data?.geoip.loaded }} />
+      </section>
+      <section className="dr-sec">
+        <h3>{t("serverRouting.rule.whose")}</h3>
+        <p className="mb-3 text-xs text-[var(--ink-500)]">{t("serverRouting.rule.whoseHint")}</p>
+        <SourceFields form={form} set={set} errors={errors} />
+      </section>
+      <section className="dr-sec">
+        <h3>{t("serverRouting.rule.out")}</h3>
+        <TargetField id={`${id}-target`} form={form} set={set} names={names} error={errorAt(errors, "target_id") ?? errorAt(errors, "target_kind")} />
+      </section>
+      <section className="dr-sec">
+        <AboutFields id={id} form={form} set={set} errors={errors} />
+      </section>
+    </>
+  );
+}
+
+export function RuleDrawer({ profile, rule, open, onClose }: { profile: Profile; rule?: Rule; open: boolean; onClose: () => void }) {
+  const id = useId();
+  const { form, setForm, errors, setErrors } = useDrawerForm(open ? String(rule?.id ?? "new") : null, () => ruleForm(rule));
   const save = useSaveRule(profile, rule, onClose, setErrors);
   const set: SetField = (key, value) => {
     setForm((f) => ({ ...f, [key]: value }));
@@ -180,24 +174,7 @@ export function RuleDrawer({ profile, rule, open, onClose }: { profile: Profile;
       }
     >
       <form id={id} onSubmit={submit} noValidate>
-        <FormNotes form={form} errors={errors} />
-        <section className="dr-sec">
-          <h3>{t("serverRouting.rule.where")}</h3>
-          <p className="mb-3 text-xs text-[var(--ink-500)]">{t("serverRouting.rule.whereHint")}</p>
-          <DestinationFields form={form} set={set} errors={errors} geo={{ geosite: !!geo.data?.geosite.loaded, geoip: !!geo.data?.geoip.loaded }} />
-        </section>
-        <section className="dr-sec">
-          <h3>{t("serverRouting.rule.whose")}</h3>
-          <p className="mb-3 text-xs text-[var(--ink-500)]">{t("serverRouting.rule.whoseHint")}</p>
-          <SourceFields form={form} set={set} errors={errors} />
-        </section>
-        <section className="dr-sec">
-          <h3>{t("serverRouting.rule.out")}</h3>
-          <TargetField id={`${id}-target`} form={form} set={set} names={names} error={errorAt(errors, "target_id") ?? errorAt(errors, "target_kind")} />
-        </section>
-        <section className="dr-sec">
-          <AboutFields id={id} form={form} set={set} errors={errors} />
-        </section>
+        <RuleSections id={id} form={form} set={set} errors={errors} />
       </form>
     </Drawer>
   );

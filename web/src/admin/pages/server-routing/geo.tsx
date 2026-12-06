@@ -8,12 +8,13 @@ import { useId, useState, type FormEvent } from "react";
 import { ApiError, apiCodeText, errorText, type Schemas } from "../../../api/client";
 import { qk, routingActions, useRoutingGeo } from "../../../api/hooks";
 import { Drawer, DrawerFooter } from "../../../components/overlay";
-import { Switch } from "../../../components/switch";
+import { SwitchRow } from "../../../components/switch";
 import { useToast } from "../../../components/toast";
 import { Button, Field, Skeleton } from "../../../components/ui";
 import { t } from "../../../i18n";
-import { fieldErrors } from "../../../lib/fields";
+import { onFormError } from "../../../lib/fields";
 import { ago, bytes } from "../../../lib/format";
+import { useDrawerForm } from "./drawer-form";
 
 type GeoStatus = Schemas["GeoStatus"];
 type GeoBase = Schemas["GeoBase"];
@@ -96,30 +97,26 @@ type SetupForm = { geosite: string; geoip: string; auto: boolean };
 
 const setupOf = (s: GeoStatus): SetupForm => ({ geosite: s.geosite.url, geoip: s.geoip.url, auto: s.auto_update });
 
-/** Where the bases come from and whether the panel downloads them every day. */
-function GeoSetupDrawer({ open, status, onClose }: { open: boolean; status: GeoStatus; onClose: () => void }) {
-  const id = useId();
+/** The bases' settings saved, the answer kept as the status; the refusals stand under their fields. */
+function useConfigureGeo(done: () => void, setErrors: (e: Record<string, string>) => void) {
   const qc = useQueryClient();
   const toast = useToast();
-  const [form, setForm] = useState(() => setupOf(status));
-  // The form starts from the panel's settings each time it opens (state adjusted while rendering).
-  const [wasOpen, setWasOpen] = useState(open);
-  if (open !== wasOpen) {
-    setWasOpen(open);
-    if (open) setForm(setupOf(status));
-  }
-  const save = useMutation({
+  return useMutation({
     mutationFn: (body: Schemas["GeoConfig"]) => routingActions.configureGeo(body),
     onSuccess: (s) => {
       qc.setQueryData(qk.routingGeo, s);
       toast.ok(t("serverRouting.geo.saved"));
-      onClose();
+      done();
     },
-    onError: (e) => {
-      if (Object.keys(fieldErrors(e)).length === 0) toast.error(errorText(e));
-    },
+    onError: (e) => onFormError(e, toast, setErrors),
   });
-  const errors = fieldErrors(save.error);
+}
+
+/** Where the bases come from and whether the panel downloads them every day. */
+function GeoSetupDrawer({ open, status, onClose }: { open: boolean; status: GeoStatus; onClose: () => void }) {
+  const id = useId();
+  const { form, setForm, errors, setErrors } = useDrawerForm(open ? "open" : null, () => setupOf(status));
+  const save = useConfigureGeo(onClose, setErrors);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     save.mutate({ geosite_url: form.geosite.trim(), geoip_url: form.geoip.trim(), auto_update: form.auto });
@@ -142,13 +139,7 @@ function GeoSetupDrawer({ open, status, onClose }: { open: boolean; status: GeoS
             <input id={`${id}-${kind}`} className="input mono" value={form[kind]} onChange={(e) => setForm({ ...form, [kind]: e.target.value })} spellCheck={false} autoComplete="off" maxLength={2048} aria-invalid={!!errors[`${kind}_url`]} />
           </Field>
         ))}
-        <div className="switch-row">
-          <div className="min-w-0">
-            <div className="switch-row-title">{t("serverRouting.geo.auto")}</div>
-            <div className="switch-row-sub">{t("serverRouting.geo.autoHint")}</div>
-          </div>
-          <Switch checked={form.auto} onChange={(v) => setForm({ ...form, auto: v })} label={t("serverRouting.geo.auto")} />
-        </div>
+        <SwitchRow label={t("serverRouting.geo.auto")} sub={t("serverRouting.geo.autoHint")} checked={form.auto} onChange={(v) => setForm({ ...form, auto: v })} />
       </form>
     </Drawer>
   );

@@ -4,7 +4,7 @@
 // takes.
 import { ReactFlowProvider } from "@xyflow/react";
 import { TriangleAlert } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import { errorText, type Inbound, type Schemas } from "../../../api/client";
 import { useToast } from "../../../components/toast";
 import { Button } from "../../../components/ui";
@@ -165,62 +165,73 @@ function useApplyToast(settle: (r: Applied) => void) {
   );
 }
 
+type Model = ReturnType<typeof useTopologyModel>;
+
+/** All the inspector works with, of the model of the moment. */
+const inspectorCtx = (m: Model, busy: boolean, select: (s: Selection) => void, actions: TopologyViewProps): InspectorCtx => ({
+  graph: m.graph,
+  draft: m.draft,
+  verdicts: m.verdicts,
+  layer: m.routing.layer,
+  rules: m.rules,
+  ruleVerdicts: m.ruleVerdicts,
+  names: m.names,
+  warps: m.warps,
+  outcome: m.outcome,
+  busy,
+  failedCascades: m.cascades.failed,
+  select,
+  onRoute: m.onRoute,
+  onRuleTarget: m.onRuleTarget,
+  onIPVersion: m.onIPVersion,
+  onRetry: m.cascades.refetch,
+  actions,
+});
+
+/** The canvas's card: how to read and change it, what could not be read, the canvas and its legend. */
+function CanvasCard({ m, selection, setSelection, busy }: { m: Model; selection: Selection; setSelection: Dispatch<SetStateAction<Selection>>; busy: boolean }) {
+  const layout = usePlaced();
+  const routing = layerShown(m.routing.layer);
+  return (
+    <section className="card glass topo-main">
+      <Toolbar probing={m.cascades.fetching} routing={routing} onProbe={m.cascades.refetch} onReset={layout.reset} />
+      <CascadeFailures graph={m.graph} failed={m.cascades.failed} onRetry={m.cascades.refetch} />
+      <RoutingFailure routing={m.routing} />
+      <Canvas
+        graph={m.graph}
+        draft={m.draft}
+        verdicts={m.verdicts}
+        layer={m.routing.layer}
+        rules={m.rules}
+        ruleVerdicts={m.ruleVerdicts}
+        names={m.names}
+        selection={selection}
+        setSelection={setSelection}
+        onRoute={m.onRoute}
+        onRuleTarget={m.onRuleTarget}
+        busy={busy}
+        placed={layout.placed}
+        onPlace={layout.onPlace}
+        epoch={layout.epoch}
+      />
+      <Legend routing={routing} />
+    </section>
+  );
+}
+
 export function Studio({ nodes, inbounds, actions }: { nodes: readonly Node[]; inbounds: readonly Inbound[]; actions: TopologyViewProps }) {
   const m = useTopologyModel(nodes, inbounds);
   const layer = m.routing.layer;
   const [selection, setSelection] = useState<Selection>(null);
-  const layout = usePlaced();
   const apply = useApplyToast(m.settle);
   const busy = apply.isPending;
   const pick = (c: Change) => setSelection(c.kind === "route" ? { kind: "source", key: c.key } : { kind: "node", id: serverNodeId(c.node) });
-  const ctx: InspectorCtx = {
-    graph: m.graph,
-    draft: m.draft,
-    verdicts: m.verdicts,
-    layer,
-    rules: m.rules,
-    ruleVerdicts: m.ruleVerdicts,
-    names: m.names,
-    warps: m.warps,
-    outcome: m.outcome,
-    busy,
-    failedCascades: m.cascades.failed,
-    select: setSelection,
-    onRoute: m.onRoute,
-    onRuleTarget: m.onRuleTarget,
-    onIPVersion: m.onIPVersion,
-    onRetry: m.cascades.refetch,
-    actions,
-  };
-  const routing = layerShown(layer);
   return (
     <ReactFlowProvider>
       <div className="topo">
         <div className="topo-grid">
-          <section className="card glass topo-main">
-            <Toolbar probing={m.cascades.fetching} routing={routing} onProbe={m.cascades.refetch} onReset={layout.reset} />
-            <CascadeFailures graph={m.graph} failed={m.cascades.failed} onRetry={m.cascades.refetch} />
-            <RoutingFailure routing={m.routing} />
-            <Canvas
-              graph={m.graph}
-              draft={m.draft}
-              verdicts={m.verdicts}
-              layer={layer}
-              rules={m.rules}
-              ruleVerdicts={m.ruleVerdicts}
-              names={m.names}
-              selection={selection}
-              setSelection={setSelection}
-              onRoute={m.onRoute}
-              onRuleTarget={m.onRuleTarget}
-              busy={busy}
-              placed={layout.placed}
-              onPlace={layout.onPlace}
-              epoch={layout.epoch}
-            />
-            <Legend routing={routing} />
-          </section>
-          <Inspector selection={selection} ctx={ctx} />
+          <CanvasCard m={m} selection={selection} setSelection={setSelection} busy={busy} />
+          <Inspector selection={selection} ctx={inspectorCtx(m, busy, setSelection, actions)} />
         </div>
         <DraftBar
           graph={m.graph}

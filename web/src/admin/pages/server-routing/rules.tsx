@@ -48,23 +48,22 @@ function useRuleSwitch() {
   });
 }
 
-export function RuleList({ profile, names, onEdit }: { profile: Profile; names: Names; onEdit: (r: Rule) => void }) {
+/**
+ * The order on screen: a drag's until the rule is let go, then the cache's; a move (a drop or
+ * an arrow) stays shown until the server answers, by then the cache has it, or the server's
+ * own order after a refusal. A move with the arrows is read out.
+ */
+function useRuleMoves(profile: Profile, byId: ReadonlyMap<number, Rule>) {
   const order = useRuleOrder(profile);
-  const switching = useRuleSwitch();
-  const remove = useRoutingMutation((r: Rule) => routingActions.removeRule({ profile: r.profile_id, rule: r.id }));
-  const [removing, setRemoving] = useState<Rule | null>(null);
-  // A drag's order until the rule is let go; null: the order as the cache has it.
   const [draft, setDraft] = useState<number[] | null>(null);
   const [said, setSaid] = useState("");
   const saved = useMemo(() => profile.rules.map((r) => r.id), [profile.rules]);
-  const byId = useMemo(() => new Map(profile.rules.map((r) => [r.id, r])), [profile.rules]);
   const ids = orderIds(draft, saved);
   // The order at the moment the rule is let go: the drop reads it after the last step's render.
   const latest = useRef(ids);
   useEffect(() => {
     latest.current = ids;
   });
-  // The moved order stays on screen until the server answers; the cache has it by then, or the server's own after a refusal.
   const commit = (next: number[]) => {
     if (sameOrder(next, saved)) return setDraft(null);
     setDraft(next);
@@ -77,10 +76,20 @@ export function RuleList({ profile, names, onEdit }: { profile: Profile; names: 
     setSaid(t("reorder.moved", { name: ruleName(byId.get(id)!, i + 1), n: next.indexOf(id) + 1, total: next.length }));
     focusMoved(step, upId(id), downId(id));
   };
+  return { ids, saved, said, pending: order.isPending, setDraft, drop: () => commit(latest.current), move };
+}
+
+export function RuleList({ profile, names, onEdit }: { profile: Profile; names: Names; onEdit: (r: Rule) => void }) {
+  const byId = useMemo(() => new Map(profile.rules.map((r) => [r.id, r])), [profile.rules]);
+  const moves = useRuleMoves(profile, byId);
+  const { ids, pending } = moves;
+  const switching = useRuleSwitch();
+  const remove = useRoutingMutation((r: Rule) => routingActions.removeRule({ profile: r.profile_id, rule: r.id }));
+  const [removing, setRemoving] = useState<Rule | null>(null);
   if (ids.length === 0) return <p className="text-[13px] text-[var(--ink-500)]">{t("serverRouting.rules.none")}</p>;
   return (
     <>
-      <SortableList values={ids} onReorder={setDraft} onDrop={() => commit(latest.current)} label={t("serverRouting.rules.list")} nameOf={(id) => ruleName(byId.get(id)!, ids.indexOf(id) + 1)} disabled={order.isPending}>
+      <SortableList values={ids} onReorder={moves.setDraft} onDrop={moves.drop} label={t("serverRouting.rules.list")} nameOf={(id) => ruleName(byId.get(id)!, ids.indexOf(id) + 1)} disabled={pending}>
         {(id, i) => {
           const r = byId.get(id);
           return r ? (
@@ -88,10 +97,10 @@ export function RuleList({ profile, names, onEdit }: { profile: Profile; names: 
               rule={r}
               place={i + 1}
               names={names}
-              canUp={i > 0 && !order.isPending}
-              canDown={i < ids.length - 1 && !order.isPending}
+              canUp={i > 0 && !pending}
+              canDown={i < ids.length - 1 && !pending}
               switching={switching.isPending && switching.variables?.rule.id === id}
-              onMove={(step) => move(i, step)}
+              onMove={(step) => moves.move(i, step)}
               onSwitch={(enabled) => switching.mutate({ rule: r, enabled })}
               onEdit={() => onEdit(r)}
               onRemove={() => setRemoving(r)}
@@ -100,9 +109,9 @@ export function RuleList({ profile, names, onEdit }: { profile: Profile; names: 
         }}
       </SortableList>
       <p className="sr-only" role="status" aria-live="polite">
-        {said}
+        {moves.said}
       </p>
-      <RemoveConfirm item={removing} title={(r) => t("serverRouting.rules.deleteTitle", { name: ruleName(r, saved.indexOf(r.id) + 1) })} text={t("serverRouting.rules.deleteText")} remove={remove} onClose={() => setRemoving(null)} />
+      <RemoveConfirm item={removing} title={(r) => t("serverRouting.rules.deleteTitle", { name: ruleName(r, moves.saved.indexOf(r.id) + 1) })} text={t("serverRouting.rules.deleteText")} remove={remove} onClose={() => setRemoving(null)} />
     </>
   );
 }
