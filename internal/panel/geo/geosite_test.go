@@ -23,6 +23,8 @@ var testSites = []testList{
 	{"geolocation-!cn", []siteDomain{{kind: domainSuffix, value: "abroad.example"}}},
 	{"Bad Name", []siteDomain{{kind: domainSuffix, value: "bad.example"}}},
 	{"google", []siteDomain{{kind: domainSuffix, value: "second.example"}}},
+	// Last: a base without it is refused (TestGeositeRefusesBrokenFiles).
+	{"cn", []siteDomain{{kind: domainSuffix, value: "example.cn"}}},
 }
 
 func writeBase(t *testing.T, name string, raw []byte) string {
@@ -42,7 +44,7 @@ func TestGeosite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"category-ads-all", "geolocation-!cn", "google"}; !reflect.DeepEqual(b.names, want) {
+	if want := []string{"category-ads-all", "cn", "geolocation-!cn", "google"}; !reflect.DeepEqual(b.names, want) {
 		t.Fatalf("names %v, want %v", b.names, want)
 	}
 	for _, c := range []struct {
@@ -71,14 +73,16 @@ func TestGeosite(t *testing.T) {
 }
 
 // A file that does not read whole as a GeoSiteList is no geosite base: cut short, another
-// kind of file, a list without a name, a domain of a type the core does not know.
+// kind of file, a list without a name, a domain of a type the core does not know. Nor is one
+// without the list cn, which the core checks a base by and would download another for.
 func TestGeositeRefusesBrokenFiles(t *testing.T) {
 	good := geositeFile(testSites...)
 	unnamed := geositeFile(testList{"", []siteDomain{{kind: domainSuffix, value: "a.example"}}})
 	badType := geositeFile(testList{"x", []siteDomain{{kind: 7, value: "a.example"}}})
+	noCN := geositeFile(testSites[:len(testSites)-1]...)
 	ip := mmdbFile(dbMeta, map[string]any{"198.51.100.0/24": "nl"})
 	for name, raw := range map[string][]byte{"cut": good[:len(good)-3], "empty": {}, "text": []byte("<html>not found</html>"),
-		"unnamed": unnamed, "type": badType, "mmdb": ip} {
+		"unnamed": unnamed, "type": badType, "no cn": noCN, "mmdb": ip} {
 		if _, err := openBase(nodeapi.GeoSite, writeBase(t, "geosite.dat", raw)); !errors.Is(err, errFormat) {
 			t.Errorf("%s: %v", name, err)
 		}

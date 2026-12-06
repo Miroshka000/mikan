@@ -67,6 +67,11 @@ func (b *base) indexSites() error {
 	return nil
 }
 
+// checkList is the list the core checks a geosite base by when it first loads one: without
+// it the core takes the file for broken and would download another, which the nodes refuse
+// (they never download a base), so the panel refuses such a base as well.
+const checkList = "cn"
+
 // readSiteIndex reads a GeoSiteList of size bytes: where each list lies, by its name in lower
 // case. The first list of a name is the one the core takes.
 func readSiteIndex(r *bufio.Reader, size int64) (map[string]span, error) {
@@ -96,7 +101,7 @@ func readSiteIndex(r *bufio.Reader, size int64) (map[string]span, error) {
 		}
 		off += int64(length)
 	}
-	if len(sites) == 0 {
+	if _, ok := sites[checkList]; !ok {
 		return nil, errFormat
 	}
 	return sites, nil

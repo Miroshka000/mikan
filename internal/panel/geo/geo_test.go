@@ -132,7 +132,7 @@ func TestRefresh(t *testing.T) {
 	}
 	st := k.refresh(m)
 	site := k.files["/geosite.dat"]
-	if !st.Geosite.Loaded || st.Geosite.SHA256 != sum(site) || st.Geosite.Size != int64(len(site)) || st.Geosite.Entries != 3 ||
+	if !st.Geosite.Loaded || st.Geosite.SHA256 != sum(site) || st.Geosite.Size != int64(len(site)) || st.Geosite.Entries != 4 ||
 		st.Geosite.FetchedAt != k.now.Unix() || st.Geosite.Error != "" || !st.GeoIP.Loaded || st.GeoIP.Entries != 1 || st.Refreshing || !st.AutoUpdate {
 		t.Fatalf("status %+v", st)
 	}
