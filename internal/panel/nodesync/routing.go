@@ -5,8 +5,6 @@ import (
 	"io"
 	"maps"
 	"slices"
-	"strconv"
-	"strings"
 
 	"mikan/internal/nodeapi"
 	"mikan/internal/panel/domain"
@@ -170,7 +168,7 @@ func proxyGroup(self int64, g domain.EgressGroup, reached map[string]map[int64]b
 	out := nodeapi.ProxyGroup{Name: nodeapi.GroupName(g.ID), Strategy: g.Strategy, TestURL: g.TestURL, IntervalSec: g.IntervalSec,
 		ToleranceMs: g.ToleranceMs, LBStrategy: g.LBStrategy, Members: []string{}}
 	for _, member := range g.Members {
-		kind, id, ok := parseMember(member)
+		kind, id, ok := domain.ParseMember(member)
 		if !ok {
 			continue
 		}
@@ -182,22 +180,6 @@ func proxyGroup(self int64, g domain.EgressGroup, reached map[string]map[int64]b
 		}
 	}
 	return out
-}
-
-// parseMember reads a group's member: node:<id>, ext:<id>, warp or direct.
-func parseMember(m string) (kind string, id int64, ok bool) {
-	switch m {
-	case domain.MemberWarp:
-		return domain.TargetWarp, 0, true
-	case domain.MemberDirect:
-		return domain.TargetDirect, 0, true
-	}
-	kind, rest, found := strings.Cut(m, ":")
-	n, err := strconv.ParseInt(rest, 10, 64)
-	if !found || err != nil || n <= 0 || strconv.FormatInt(n, 10) != rest || kind != domain.TargetNode && kind != domain.TargetExt {
-		return "", 0, false
-	}
-	return kind, n, true
 }
 
 // wayName is a way out by kind and id as node self's config names it. A kind this panel does

@@ -126,7 +126,7 @@ func TestRoutingProbe(t *testing.T) {
 	at := time.Unix(1_800_000_000, 0).UTC()
 	answers := map[string]error{
 		"GRP-1":  nil,
-		"NODE-3": &nodeapi.Error{Code: noSuchOutbound, Message: "not an outbound of this node"},
+		"NODE-3": &nodeapi.Error{Code: nodeapi.CodeNoSuchOutbound, Message: "not an outbound of this node"},
 		"GRP-2":  &nodeapi.StatusError{Method: http.MethodGet, Path: "/v1/probe", Status: http.StatusNotFound},
 		"GRP-3":  fmt.Errorf("%w: dial tcp: i/o timeout", nodeapi.ErrUnavailable),
 	}

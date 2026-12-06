@@ -75,7 +75,7 @@ func newRoutingFixture(t *testing.T, tweak ...func(*Deps)) *routingFixture {
 	t.Helper()
 	changed := 0
 	nodes := &routingNodes{health: map[int64]nodesync.HealthView{}, probe: func(string) (nodeapi.ProbeResult, error) {
-		return nodeapi.ProbeResult{}, &nodeapi.Error{Code: noSuchOutbound}
+		return nodeapi.ProbeResult{}, &nodeapi.Error{Code: nodeapi.CodeNoSuchOutbound}
 	}}
 	var routing *domain.Routing
 	f := newHostFixture(t, false, append([]func(*Deps){func(d *Deps) {

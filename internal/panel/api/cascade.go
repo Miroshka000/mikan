@@ -186,7 +186,12 @@ func (h *handlers) getCascade(ctx context.Context, in *nodeIDInput) (*cascadeOut
 		if err != nil {
 			return nil, err
 		}
-		users = domain.NewCascade(nodes, ins, relays).RelaySources(in.ID, users)
+		// The routing's rules and groups send other nodes' traffic through this one as well.
+		routing, err := domain.RoutingExits(ctx, q)
+		if err != nil {
+			return nil, err
+		}
+		users = domain.NewCascade(nodes, ins, relays).WithRouting(routing).RelaySources(in.ID, users)
 		live = len(users) > 0
 		var own []db.Inbound
 		for _, i := range ins {

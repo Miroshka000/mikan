@@ -24,13 +24,6 @@ const (
 	warnGeoPending   = "geo_pending"
 )
 
-// A node's refusals of a check: an outbound its applied config has not, an external proxy it
-// would not build.
-const (
-	noSuchOutbound = "no_such_outbound"
-	extRefused     = "invalid_ext"
-)
-
 // The domain answers a node that is not there with ErrNotFound (404) on its own, and refuses
 // a list that names a profile twice or one that is not there, in the transaction that saves it.
 
@@ -187,7 +180,7 @@ func (h *handlers) probeError(err error, node int64, target string) error {
 		return fieldErrValue("body.target", "routing_probe_target", target)
 	case nodePredates(err):
 		return huma.Error409Conflict("node_too_old")
-	case errors.As(err, &ne) && ne.Code == extRefused:
+	case errors.As(err, &ne) && ne.Code == nodeapi.CodeInvalidExt:
 		// The node checks a proxy as the panel did when it saved it (nodeapi.CheckExt): they
 		// differ only between versions, and the proxy is to be saved anew.
 		return fieldErrValue("body.target", "routing_ext_invalid", target)
@@ -202,7 +195,7 @@ func (h *handlers) probeError(err error, node int64, target string) error {
 // probeNotApplied: the node's applied config has no such outbound (yet).
 func probeNotApplied(err error) bool {
 	var ne *nodeapi.Error
-	return errors.As(err, &ne) && ne.Code == noSuchOutbound
+	return errors.As(err, &ne) && ne.Code == nodeapi.CodeNoSuchOutbound
 }
 
 // nodePredates: the node is older than the path it was asked at.

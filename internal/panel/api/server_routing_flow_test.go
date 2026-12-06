@@ -430,7 +430,7 @@ func TestRoutingProbeOfAnExternalProxy(t *testing.T) {
 		t.Fatalf("the node got %+v", f.nodes.ext)
 	}
 	f.refused(http.MethodPost, "/api/v1/nodes/2/routing/probe", map[string]any{"target": nodeapi.ExtName(o.ID + 50)}, http.StatusUnprocessableEntity, "routing_target_missing")
-	f.nodes.extErr = &nodeapi.Error{Code: extRefused, Message: "server"}
+	f.nodes.extErr = &nodeapi.Error{Code: nodeapi.CodeInvalidExt, Message: "server"}
 	p := f.refused(http.MethodPost, "/api/v1/nodes/2/routing/probe", map[string]any{"target": target}, http.StatusUnprocessableEntity, "routing_ext_invalid")
 	if p.Errors[0].Location != "body.target" || p.Errors[0].Value != target {
 		t.Fatalf("a proxy the node would not build: %+v", p.Errors)
