@@ -93,7 +93,7 @@ func TestCascadeConfig(t *testing.T) {
 	if _, _, err := buildConfig(bad, proto.Cert{}, false, ""); err == nil {
 		t.Fatal("an exit named like a built-in policy was accepted")
 	}
-	if outboundKey(cascadeState(t)) == outboundKey(warpState()) {
+	if outboundKey(cascadeState(t), routing{}) == outboundKey(warpState(), routing{}) {
 		t.Fatal("outboundKey must follow the exits")
 	}
 }

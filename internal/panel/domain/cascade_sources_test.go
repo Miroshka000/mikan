@@ -190,3 +190,35 @@ func TestRelaySourceLeavesAndComesBack(t *testing.T) {
 		t.Fatalf("back with another key: %+v, was %+v", got, first)
 	}
 }
+
+// A node that sends traffic out through another by the server's routing is a source of that
+// node's relay, as an inbound with that exit is: the relay runs, gives it a key and goes on.
+func TestRoutingExitsAreSources(t *testing.T) {
+	const a, b, c = 1, 2, 3
+	nodes := []db.Node{csNode(a, true), csNode(b, true), csNode(c, true)}
+	relays := []db.NodeRelay{csRelay(b, c), csRelay(c, 0)}
+	for name, tc := range map[string]struct {
+		nodes   []db.Node
+		routing map[int64][]int64
+		exit    int64
+		users   []db.RelayUser
+		want    []int64
+		live    bool
+	}{
+		"a rule leaves through it":    {nodes, map[int64][]int64{a: {b}}, b, csKeys(b, a), []int64{a}, true},
+		"and on through the next one": {nodes, map[int64][]int64{a: {b}}, c, csKeys(c, b), []int64{b}, true},
+		"no rule":                     {nodes, nil, b, csKeys(b, a), []int64{}, false},
+		"the source node is off":      {[]db.Node{csNode(a, false), csNode(b, true), csNode(c, true)}, map[int64][]int64{a: {b}}, b, csKeys(b, a), []int64{}, false},
+		"a node of its own rules":     {nodes, map[int64][]int64{b: {b}}, b, csKeys(b, b), []int64{}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cas := NewCascade(tc.nodes, nil, relays).WithRouting(tc.routing)
+			if got := srcIDs(cas.RelaySources(tc.exit, tc.users)); !slices.Equal(got, tc.want) {
+				t.Fatalf("sources %v, want %v", got, tc.want)
+			}
+			if got := cas.RelayLive(tc.exit); got != tc.live {
+				t.Fatalf("live %v, want %v", got, tc.live)
+			}
+		})
+	}
+}

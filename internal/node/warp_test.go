@@ -81,7 +81,7 @@ func TestWarpConfig(t *testing.T) {
 	if _, _, err := buildConfig(st, proto.Cert{}, false, ""); err == nil {
 		t.Fatal("a bad endpoint was accepted")
 	}
-	if outboundKey(warpState()) == outboundKey(st) || outboundKey(warpState()) != outboundKey(warpState()) {
+	if outboundKey(warpState(), routing{}) == outboundKey(st, routing{}) || outboundKey(warpState(), routing{}) != outboundKey(warpState(), routing{}) {
 		t.Fatal("outboundKey must follow the WARP settings")
 	}
 }

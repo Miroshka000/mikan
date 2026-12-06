@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/metacubex/mihomo/component/eventbus"
+	"github.com/metacubex/mihomo/config"
 	C "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/hub/executor"
 	"github.com/metacubex/mihomo/listener"
@@ -137,8 +138,21 @@ type Engine struct {
 	guardBlind bool
 	ownAddrs   func() ([]netip.Addr, error) // interfaceAddrs, unless a test swaps it
 
-	routes  string             // rulesKey of the installed tunnel rules
-	exitDNS string             // exitDNSKey of the sniffer and resolver mihomo holds now
+	routes  string // rulesKey of the installed tunnel rules
+	exitDNS string // exitDNSKey of the sniffer and resolver mihomo holds now
+	// The server's routing (routing.go), under mu but for the atomics: where the names of the
+	// applied state led when they were looked up (lookupRouting), the outboundKey of the
+	// outbounds in the core and the configs of its exits and external proxies by name, and the
+	// external proxies and groups Probe may ask about. geo are the geo bases the node holds
+	// (geo.go), routeShown how the routing of the last apply went, for Health.
+	private    map[string]bool
+	proxies    string
+	proxyCfg   map[string]string
+	routeNames map[string]bool
+	geo        atomic.Pointer[geoHeld]
+	routeShown atomic.Pointer[nodeapi.RoutingStatus]
+	resolve    func(ctx context.Context, host string) ([]netip.Addr, error) // the system's, unless a test swaps it
+
 	probeMu sync.Mutex         // one outbound probe at a time
 	warpMu  sync.Mutex         // the kept results below
 	warpGen int                // moves when a new config drops the kept results
@@ -152,10 +166,10 @@ type Engine struct {
 
 // rulesKey changes when routing rules need to be reloaded. Outbounds are keyed
 // independently so a changed audience cannot close existing WARP connections.
-func rulesKey(st nodeapi.DesiredState, allowPrivate bool) string {
-	rules, sub := routingRules(st, allowPrivate)
+func rulesKey(st nodeapi.DesiredState, rt routing) string {
+	rules, sub := routingRules(st, rt.env.allowPrivate, rt.rules)
 	// The clients pinned or given UDP sessions per destination are those the scoped
-	// rules name, so the rules cover them too.
+	// rules and the routing's rules name, so the rules cover them too.
 	raw, _ := json.Marshal(struct {
 		Rules []string
 		Sub   map[string][]string
@@ -163,12 +177,17 @@ func rulesKey(st nodeapi.DesiredState, allowPrivate bool) string {
 	return string(raw)
 }
 
-func outboundKey(st nodeapi.DesiredState) string {
+// outboundKey covers the outbounds of st: the routing's as the node writes them, with what
+// the look at their names decided, not the addresses it got (an answer in another order must
+// not close the WARP connections).
+func outboundKey(st nodeapi.DesiredState, rt routing) string {
 	raw, _ := json.Marshal(struct {
-		Warp   *nodeapi.Warp
-		Exits  []nodeapi.Exit
-		Egress string
-	}{st.Warp, st.Exits, egressVersion(st)})
+		Warp    *nodeapi.Warp
+		Exits   []nodeapi.Exit
+		Egress  string
+		Proxies []map[string]any
+		Groups  []map[string]any
+	}{st.Warp, st.Exits, egressVersion(st), rt.proxies, rt.groups})
 	return string(raw)
 }
 
@@ -278,7 +297,8 @@ func Start(o Options) (*Engine, error) {
 	if err := applyBase(); err != nil {
 		return nil, err
 	}
-	e.exitDNS = exitDNSKey(nil)
+	e.exitDNS = exitDNSKey(nil, false)
+	e.geo.Store(loadGeo(home))
 
 	st, ok, err := loadState(filepath.Join(dataDir, stateFile), log)
 	if err != nil {
@@ -333,15 +353,21 @@ func (e *Engine) Restore() {
 	e.mu.Lock()
 	saved := e.saved
 	e.saved = nil
-	if saved != nil && saved.ok && !e.appliedAny {
-		if _, err := e.apply(saved.state); err != nil {
-			e.log.Error("restore saved state", "err", err)
-		}
-	}
 	e.mu.Unlock()
-	if saved != nil {
-		e.restoreCounters(saved.counters)
+	if saved == nil {
+		return
 	}
+	if saved.ok {
+		private := e.lookupRouting(saved.state)
+		e.mu.Lock()
+		if !e.appliedAny {
+			if _, err := e.apply(saved.state, private); err != nil {
+				e.log.Error("restore saved state", "err", err)
+			}
+		}
+		e.mu.Unlock()
+	}
+	e.restoreCounters(saved.counters)
 }
 
 // restoreCounters brings back what the slots had counted before the restart. Apply ran
@@ -358,13 +384,15 @@ func (e *Engine) restoreCounters(cs counterState) {
 // Apply renders the desired state into mihomo listeners. Unchanged listeners keep their
 // connections; policies and slots are updated in place.
 func (e *Engine) Apply(st nodeapi.DesiredState) (nodeapi.ApplyResult, error) {
+	private := e.lookupRouting(st)
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return e.apply(st)
+	return e.apply(st, private)
 }
 
-// apply is Apply with e.mu held.
-func (e *Engine) apply(st nodeapi.DesiredState) (nodeapi.ApplyResult, error) {
+// apply is Apply with e.mu held; private are the routing's names that led to a private
+// address (lookupRouting).
+func (e *Engine) apply(st nodeapi.DesiredState, private map[string]bool) (nodeapi.ApplyResult, error) {
 	var cert proto.Cert
 	if st.TLS != nil && st.TLS.CertPEM != "" {
 		cert = proto.Cert{CertPath: filepath.Join(e.home, "tls", "node.crt"), KeyPath: filepath.Join(e.home, "tls", "node.key")}
@@ -408,40 +436,31 @@ func (e *Engine) apply(st nodeapi.DesiredState) (nodeapi.ApplyResult, error) {
 			}
 		}
 	}
-	raw, rejected, err := buildConfigCerts(st, cert, customCerts, e.allowPrivate, front)
+	rt := planRouting(st, routeEnv{allowPrivate: e.allowPrivate, geo: e.geo.Load(), private: private})
+	raw, rejected, err := buildConfigCerts(st, cert, customCerts, front, rt)
 	if err != nil {
 		return nodeapi.ApplyResult{}, &nodeapi.Error{Code: "invalid_state", Message: err.Error()}
 	}
 	cfg, err := executor.ParseWithBytes(raw)
+	if err == nil {
+		err = guardDials(cfg.Proxies, e.allowPrivate)
+	}
 	if err != nil {
 		return nodeapi.ApplyResult{}, &nodeapi.Error{Code: "invalid_state", Message: err.Error()}
 	}
 
 	// Listeners are patched below; the way out (WARP and the rules that pick it) is
 	// swapped only when it changed, so open connections keep their outbound otherwise.
-	if e.routes == "" || outboundKey(st) != outboundKey(e.applied) {
-		// The old tunnel's WireGuard device would keep its socket and goroutines.
-		if old, ok := tunnel.Proxies()[warpProxy]; ok {
-			defer func() {
-				if c, ok := old.Adapter().(io.Closer); ok {
-					_ = c.Close()
-				}
-			}()
-		}
-		tunnel.UpdateProxies(cfg.Proxies, cfg.Providers)
-		e.warpMu.Lock()
-		e.warp = nodeapi.WarpStatus{}
-		e.warpState = ""
-		e.probes = nil
-		e.warpGen++
-		e.warpMu.Unlock()
+	if key := outboundKey(st, rt); e.proxies == "" || key != e.proxies {
+		defer e.replaceProxies(st, cfg, rt)()
+		e.proxies = key
 	}
 
-	if key := rulesKey(st, e.allowPrivate); key != e.routes {
+	if key := rulesKey(st, rt); key != e.routes {
 		installDestinationChecks(cfg.Rules, scopedSubjects(st, "network"))
 		// A client the new rules decide for gets UDP sessions per destination before the
 		// rules apply, and keeps them until no rule does.
-		udp := scopedSubjects(st)
+		udp := udpSubjects(st, rt)
 		if udp != nil {
 			e.tun.udpSubjects.Store(udp)
 		}
@@ -451,8 +470,10 @@ func (e *Engine) apply(st nodeapi.DesiredState) (nodeapi.ApplyResult, error) {
 		}
 		e.routes = key
 	}
+	e.private, e.routeNames = private, rt.names
+	e.routeShown.Store(&rt.status)
 
-	if key := exitDNSKey(st.DNS); key != e.exitDNS {
+	if key := exitDNSKey(st.DNS, rt.sniff); key != e.exitDNS {
 		if err := applyExitDNS(cfg); err != nil {
 			e.log.Error("exit dns", "err", err)
 		} else {
@@ -536,6 +557,60 @@ func (e *Engine) apply(st nodeapi.DesiredState) (nodeapi.ApplyResult, error) {
 		e.log.Error("save state", "err", err)
 	}
 	return nodeapi.ApplyResult{Revision: st.Revision, Recreated: recreated, Listeners: statuses}, nil
+}
+
+// replaceProxies puts the outbounds of cfg (of st, rt) in place of the core's and starts its
+// groups' health checks; the kept results of the checks through the old ones go. It returns
+// what lets the old ones go once the apply is done: their groups' health checks stop, WARP's
+// WireGuard device closes (it would keep its socket and goroutines), and so does an exit or
+// an external proxy the state dropped or changed, with its transport. One that stayed the same
+// is left to the core, which closes it once its last connection is gone: closing it here would
+// cut the connections it still carries.
+func (e *Engine) replaceProxies(st nodeapi.DesiredState, cfg *config.Config, rt routing) func() {
+	old, oldGroups := tunnel.Proxies(), tunnel.Providers()
+	prev, next := e.proxyCfg, proxyConfigs(st, rt)
+	tunnel.UpdateProxies(cfg.Proxies, cfg.Providers)
+	for name, pd := range cfg.Providers {
+		if err := pd.Initial(); err != nil {
+			e.log.Warn("group health checks", "group", name, "err", err)
+		}
+	}
+	e.proxyCfg = next
+	e.warpMu.Lock()
+	e.warp = nodeapi.WarpStatus{}
+	e.warpState = ""
+	e.probes = nil
+	e.warpGen++
+	e.warpMu.Unlock()
+	return func() {
+		for _, pd := range oldGroups {
+			if c, ok := pd.(io.Closer); ok {
+				_ = c.Close()
+			}
+		}
+		for name, p := range old {
+			if name != warpProxy && (prev[name] == "" || prev[name] == next[name]) {
+				continue
+			}
+			if c, ok := p.Adapter().(io.Closer); ok {
+				_ = c.Close()
+			}
+		}
+	}
+}
+
+// proxyConfigs are the configs of the exits and external proxies of st, by name.
+func proxyConfigs(st nodeapi.DesiredState, rt routing) map[string]string {
+	out := make(map[string]string, len(st.Exits)+len(rt.proxies))
+	for _, x := range st.Exits {
+		out[x.Name] = string(x.Proxy)
+	}
+	for _, p := range rt.proxies {
+		raw, _ := json.Marshal(p)
+		name, _ := p["name"].(string)
+		out[name] = string(raw)
+	}
+	return out
 }
 
 func (e *Engine) writeInboundCerts(inbounds []nodeapi.Inbound) (map[string]proto.Cert, error) {
@@ -663,8 +738,19 @@ func (e *Engine) Health() nodeapi.Health {
 		Version: e.version, Core: coreVersion(), Revision: rev, StartedAt: e.started, PaymentAccess: true,
 		Listeners: ls, Conns: e.Reg.ConnCount(), System: e.sys.last(), Update: e.UpdateStatus(), Host: e.host.get(), Time: time.Now(),
 		Redirect: e.redirect.Load(), Router: e.routerStatus.Load(), APILock: e.apiLock().status(), SelfSteal: e.selfStealStatus.Load(),
-		IPv6: e.ipv6.status(),
+		IPv6: e.ipv6.status(), Routing: e.routingStatus(),
 	}
+}
+
+// routingStatus is how the routing of the last state went, with the geo bases the node holds
+// now: never nil, so the panel tells a node that knows the routing from one before it.
+func (e *Engine) routingStatus() *nodeapi.RoutingStatus {
+	s := nodeapi.RoutingStatus{}
+	if shown := e.routeShown.Load(); shown != nil {
+		s = *shown
+	}
+	s.Geo = e.geo.Load().hashes()
+	return &s
 }
 
 // setRedirect turns the 301 on port 80 on or off and keeps how it went for Health. A port
@@ -887,16 +973,14 @@ func setAside(path string, why error, log *slog.Logger) error {
 }
 
 // Probe checks the internet through one outbound of the running config, at most once a
-// minute per outbound: only WARP and the exits to other nodes may be asked about.
+// minute per outbound: only WARP, the exits to other nodes and the routing's external
+// proxies and groups may be asked about.
 func (e *Engine) Probe(ctx context.Context, proxy string) (nodeapi.ProbeResult, bool) {
 	if proxy == warpProxy {
 		return e.WarpStatus(ctx, false), true
 	}
 	e.mu.Lock()
-	known := false
-	for _, x := range e.applied.Exits {
-		known = known || x.Name == proxy
-	}
+	known := hasExit(e.applied, proxy) || e.routeNames[proxy]
 	e.mu.Unlock()
 	if !known {
 		return nodeapi.ProbeResult{}, false

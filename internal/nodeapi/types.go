@@ -636,6 +636,14 @@ func ExitName(id int64) string { return "NODE-" + strconv.FormatInt(id, 10) }
 // ProbeResult is the internet as seen through one outbound of the node.
 type ProbeResult = WarpStatus
 
+// The codes of a node's refusals of a probe: an outbound its applied config does not have
+// (Probe, 404), an external proxy it does not build (ProbeExt, 422, the field at fault in
+// Message).
+const (
+	CodeNoSuchOutbound = "no_such_outbound"
+	CodeInvalidExt     = "invalid_ext"
+)
+
 // PoolQuota is what is left of one traffic pool (a server group) for a slot, as of the
 // policy's BaseSeq. With Main the group counts to the slot's main quota instead: the
 // node counts its traffic there and turns the slot away from it when the main quota is
