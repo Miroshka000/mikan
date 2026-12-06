@@ -44,7 +44,8 @@ type world struct {
 	inbounds []db.Inbound
 	warp     map[int64]db.NodeWarp
 	relay    map[int64]db.NodeRelay
-	relays   []db.NodeRelay // every node's, nil until read (nodeRelays)
+	relays   []db.NodeRelay    // every node's, nil until read (nodeRelays)
+	routing  map[int64][]int64 // the exits of every node by the server's routing, nil until read (routingExits)
 }
 
 // loadWorld returns the nodes and the inbounds, read again once worldTTL has passed.
@@ -114,6 +115,26 @@ func (m *Monitor) nodeRelays(ctx context.Context) ([]db.NodeRelay, error) {
 	}
 	m.world.relays = rs
 	return rs, nil
+}
+
+// routingExits are the nodes each node leaves through by the server's routing
+// (domain.RoutingExits), read once per world.
+func (m *Monitor) routingExits(ctx context.Context) (map[int64][]int64, error) {
+	if m.world == nil {
+		return domain.RoutingExits(ctx, m.store.Q)
+	}
+	if m.world.routing != nil {
+		return m.world.routing, nil
+	}
+	r, err := domain.RoutingExits(ctx, m.store.Q)
+	if err != nil {
+		return nil, err
+	}
+	if r == nil {
+		r = map[int64][]int64{}
+	}
+	m.world.routing = r
+	return r, nil
 }
 
 // inboundFailAfter is how many failed samples make an inbound or the cascade relay
@@ -473,11 +494,16 @@ func (m *Monitor) probeExits(ctx context.Context, st *persistentState, cfg Alert
 		m.logError("infrastructure alerts: relays", err)
 		return
 	}
+	routing, err := m.routingExits(ctx)
+	if err != nil {
+		m.logError("infrastructure alerts: routing", err)
+		return
+	}
 	var all []db.Inbound
 	for _, ins := range inbounds {
 		all = append(all, ins...)
 	}
-	cas := domain.NewCascade(nodes, all, relays)
+	cas := domain.NewCascade(nodes, all, relays).WithRouting(routing)
 	for _, n := range nodes {
 		if n.Enabled == 0 || levels[n.ID] == hysteresis.Unavailable {
 			continue

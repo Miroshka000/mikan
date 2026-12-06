@@ -75,6 +75,12 @@ type Syncer struct {
 	retry       retry     // the pace of attempts at a node that does not answer
 	badInbounds string    // the inbounds left out of the state, as last logged
 	nodeVersion string    // the version the node last reported; "" until it did
+	// routeAudiences are the clients the routing's rules of the last state built name
+	// (routing.go), for applyPolicyChange.
+	routeAudiences []routeAudience
+
+	// Only the state loop touches this: how the last send of each geo base went (geopush.go).
+	geoSent map[string]geoSend
 
 	// Only the counters loop touches these.
 	counterFails int       // consecutive failed pulls
@@ -280,7 +286,10 @@ func (s *Syncer) desiredPin(ctx context.Context) (st nodeapi.DesiredState, pin s
 		return st, "", err
 	}
 	st.Torrent = snap.torrent.Block()
-	st.Filters = nodeFilters(snap.filters, snap.users, snap.owners, snap.servers)
+	st.Filters = nodeFilters(snap)
+	if err := s.routing(ctx, n, snap, &st); err != nil {
+		return st, "", err
+	}
 	st.DNS = snap.exitDNS.State()
 	st.Detail = snap.detail
 	st.HTTPRedirect = n.HttpRedirect != 0 && n.Address != ""
@@ -346,11 +355,11 @@ func (s *Syncer) applyState(ctx context.Context) {
 	s.syncState(ctx, false)
 }
 
-// A policy change can move users into or out of an egress audience as well as change
-// their quotas. Push the policies even when the route state did not change.
+// A policy change can move users into or out of an egress or routing audience as well as
+// change their quotas. Push the policies even when the route state did not change.
 func (s *Syncer) applyPolicyChange(ctx context.Context) {
 	if snap, err := s.m.snapshot(ctx, s.id); err == nil {
-		key := scopedFilterKey(nodeFilters(snap.filters, snap.users, snap.owners, snap.servers))
+		key := audienceKey(nodeFilters(snap), s.routedAudience(snap))
 		s.mu.Lock()
 		changed := key != s.filterKey
 		s.mu.Unlock()
@@ -369,6 +378,7 @@ func (s *Syncer) syncState(ctx context.Context, forcePolicies bool) bool {
 		s.log.Error("build node state", "err", err)
 		return false
 	}
+	s.pushGeo(ctx, st.Geo)
 	key := stateKey(st)
 	now := s.m.now()
 	s.mu.Lock()
@@ -418,7 +428,7 @@ func (s *Syncer) syncState(ctx context.Context, forcePolicies bool) bool {
 	}
 	s.mu.Lock()
 	s.stateKey = key
-	s.filterKey = scopedFilterKey(st.Filters)
+	s.filterKey = audienceKey(st.Filters, routedSlots(st.RoutingRules))
 	s.policyKey = policyKey(st.Policies)
 	s.lastPush = now
 	s.lastApplied = res

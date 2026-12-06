@@ -6,6 +6,7 @@ import (
 	"maps"
 	"strconv"
 	"strings"
+	"sync"
 
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/exitdns"
@@ -44,6 +45,16 @@ type snapshot struct {
 	// lists keeps the ingress lists' networks from one snapshot to the next: each snapshot
 	// hands it on, so a list is read again only when its download changed.
 	lists *filters.ListsCache
+
+	audOnce sync.Once
+	aud     *audience
+}
+
+// audience resolves the clients the nodes' rules name, from this snapshot's users: built
+// once, by the first syncer whose rules name any.
+func (s *snapshot) audience() *audience {
+	s.audOnce.Do(func() { s.aud = newAudience(s.users, s.owners, s.servers) })
+	return s.aud
 }
 
 type counterPos struct {
