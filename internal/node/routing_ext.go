@@ -203,12 +203,12 @@ func (e *Engine) ProbeExt(ctx context.Context, x nodeapi.ExtOutbound) (nodeapi.P
 	x = nodeapi.NormalizeExt(x)
 	x.Name = "mikan~probe"
 	if f := nodeapi.CheckExt(x, e.allowPrivate); f != "" {
-		return nodeapi.ProbeResult{}, &nodeapi.Error{Code: "invalid_ext", Message: f}
+		return nodeapi.ProbeResult{}, &nodeapi.Error{Code: nodeapi.CodeInvalidExt, Message: f}
 	}
 	p, err := extOutbound(x, e.allowPrivate)
 	if err != nil {
 		// The core's words may hold the secret: they stay out of the answer.
-		return nodeapi.ProbeResult{}, &nodeapi.Error{Code: "invalid_ext", Message: "the core does not take the proxy"}
+		return nodeapi.ProbeResult{}, &nodeapi.Error{Code: nodeapi.CodeInvalidExt, Message: "the core does not take the proxy"}
 	}
 	defer p.Close()
 	e.probeMu.Lock()

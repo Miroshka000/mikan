@@ -141,7 +141,7 @@ func Handler(e *Engine, log *slog.Logger) http.Handler {
 		defer cancel()
 		res, ok := e.Probe(ctx, r.URL.Query().Get("proxy"))
 		if !ok {
-			writeJSON(w, http.StatusNotFound, nodeapi.Error{Code: "no_such_outbound", Message: "not an outbound of this node"})
+			writeJSON(w, http.StatusNotFound, nodeapi.Error{Code: nodeapi.CodeNoSuchOutbound, Message: "not an outbound of this node"})
 			return
 		}
 		writeJSON(w, http.StatusOK, res)

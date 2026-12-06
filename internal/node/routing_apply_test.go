@@ -184,7 +184,7 @@ func TestProbeExtRefusesWhatCannotRun(t *testing.T) {
 	e := startNode(t, false)
 	var ne *nodeapi.Error
 	_, err := e.ProbeExt(context.Background(), nodeapi.ExtOutbound{Type: nodeapi.ExtSOCKS5, Server: "10.0.0.1", Port: 1080})
-	if !errors.As(err, &ne) || ne.Code != "invalid_ext" || ne.Message != "server" {
+	if !errors.As(err, &ne) || ne.Code != nodeapi.CodeInvalidExt || ne.Message != "server" {
 		t.Fatalf("%v", err)
 	}
 }
@@ -251,7 +251,7 @@ func TestRoutingOverTheAPI(t *testing.T) {
 		t.Fatalf("another kind: %v", err)
 	}
 	_, err = c.ProbeExt(ctx, nodeapi.ExtOutbound{Name: "EXT-1", Type: "wireguard", Server: "203.0.113.1", Port: 1})
-	if !errors.As(err, &ne) || ne.Code != "invalid_ext" || ne.Message != "type" {
+	if !errors.As(err, &ne) || ne.Code != nodeapi.CodeInvalidExt || ne.Message != "type" {
 		t.Fatalf("a proxy of no type: %v", err)
 	}
 }

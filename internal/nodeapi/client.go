@@ -262,7 +262,7 @@ func (c *Client) Probe(ctx context.Context, proxy string) (ProbeResult, error) {
 }
 
 // ProbeExt checks the internet from the node through external proxy e, which the node builds
-// for the check alone. A proxy the node does not take is *Error{Code: "invalid_ext"}, its
+// for the check alone. A proxy the node does not take is *Error{Code: CodeInvalidExt}, its
 // Message the field at fault; nodes before the server's routing answer 404 (a *StatusError).
 func (c *Client) ProbeExt(ctx context.Context, e ExtOutbound) (ProbeResult, error) {
 	var r ProbeResult
