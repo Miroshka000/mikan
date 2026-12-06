@@ -51,7 +51,7 @@ func routingFixture() (domain.NodeRouting, map[int64]string, func() *audience) {
 		},
 		Groups: map[int64]domain.EgressGroup{
 			2: {ID: 2, Strategy: nodeapi.GroupURLTest, Enabled: true, TestURL: "https://t.example/", IntervalSec: 60, ToleranceMs: 80,
-				Members: []string{"node:1", "direct", "ext:5", "node:4", "warp", "bad", "ext:8"}},
+				Members: []string{"node:1", "direct", "ext:5", "node:4", "warp", "bad", "node:03", "ext:8"}},
 			4: {ID: 4, Strategy: nodeapi.GroupFallback, Enabled: false, Members: []string{"ext:10"}},
 			3: {ID: 3, Strategy: nodeapi.GroupLoadBalance, Enabled: true, Members: []string{"ext:11"}},
 		},

@@ -194,7 +194,7 @@ func parseMember(m string) (kind string, id int64, ok bool) {
 	}
 	kind, rest, found := strings.Cut(m, ":")
 	n, err := strconv.ParseInt(rest, 10, 64)
-	if !found || err != nil || n <= 0 || kind != domain.TargetNode && kind != domain.TargetExt {
+	if !found || err != nil || n <= 0 || strconv.FormatInt(n, 10) != rest || kind != domain.TargetNode && kind != domain.TargetExt {
 		return "", 0, false
 	}
 	return kind, n, true
