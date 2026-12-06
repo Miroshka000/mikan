@@ -36,13 +36,7 @@ func renderConfig(p profile.Profile, g model.GroupNames, m routing.Mode) (map[st
 		// Groups with no proxies in them are a profile mihomo may refuse whole.
 		return nil, model.ErrNoProxies
 	}
-	g = g.WithDefaults("")
-	in := routing.NewIntent(m, p.Rules, p.Routes)
-	if !p.App.TakesOwnProfile() {
-		in = in.Plain()
-	}
-	routes := routing.Narrow(in.Routes, func(pr routing.Provider) bool { return takes(p, pr) })
-	gs := routing.BuildGroups(p.Proxies, p.Nodes, g, in.Servers, in.Servers.MihomoBalance(), routes, p.Lang)
+	in, routes, gs := built(p, g.WithDefaults(""), m)
 	proxies := make([]map[string]any, len(p.Proxies))
 	for i, x := range p.Proxies {
 		proxies[i] = proxy(p, x)
@@ -86,6 +80,32 @@ func renderConfig(p profile.Profile, g model.GroupNames, m routing.Mode) (map[st
 	}
 	cfg["rules"] = append(rules, last...)
 	return cfg, nil
+}
+
+// built is the intent of the settings as the app takes it (an app that takes no own profile
+// gets it plain), the routes of the lists its core reads, and the built-in groups over them.
+func built(p profile.Profile, g model.GroupNames, m routing.Mode) (routing.Intent, []routing.Route, routing.Groups) {
+	in := routing.NewIntent(m, p.Rules, p.Routes)
+	if !p.App.TakesOwnProfile() {
+		in = in.Plain()
+	}
+	routes := routing.Narrow(in.Routes, func(pr routing.Provider) bool { return takes(p, pr) })
+	return in, routes, routing.BuildGroups(p.Proxies, p.Nodes, g, in.Servers, in.Servers.MihomoBalance(), routes, in.Own, p.Lang)
+}
+
+// The core's name in the notes of the admin panel's preview.
+const core = "mihomo"
+
+// Notes are what the built-in profile of p makes of the routing otherwise than the admin
+// asked, for the admin panel's preview: a target of servers the client has none of goes to
+// the main group (routing.Groups.EmptyNotes). The own Clash profile t is as the admin wrote
+// it: none.
+func Notes(p profile.Profile, g model.GroupNames, m routing.Mode, t model.Template) []model.Note {
+	if t.Core == model.CoreMihomo || len(p.Proxies) == 0 {
+		return nil
+	}
+	_, _, gs := built(p, g.WithDefaults(""), m)
+	return gs.EmptyNotes(core)
 }
 
 // groupOf is gr as a Clash proxy group.

@@ -30,8 +30,30 @@ func action(t routing.Target, tags map[string]bool) (map[string]any, bool) {
 // rule is the condition of r as a route rule: one condition as it is, several as a logical
 // rule of all of them; false when sing-box has no counterpart for one.
 func (s *ruleSets) rule(r routing.Rule) (map[string]any, bool) {
-	var parts []map[string]any
-	for _, m := range r.When {
+	parts, ok := s.conditions(r.When)
+	switch {
+	case !ok || len(parts) == 0:
+		return nil, false
+	case len(parts) == 1:
+		return parts[0], true
+	}
+	return logical(routing.LogicAnd, parts), true
+}
+
+// conditions are ms as sing-box writes them, a logic one as a logical rule of its own
+// conditions; false when sing-box has no counterpart for one of them at any depth, the first
+// such plain condition told: the rule cannot go without it.
+func (s *ruleSets) conditions(ms []routing.Match) ([]map[string]any, bool) {
+	var out []map[string]any
+	for _, m := range ms {
+		if m.Logic() {
+			of, ok := s.conditions(m.Of)
+			if !ok {
+				return nil, false
+			}
+			out = append(out, logical(m.Type, of))
+			continue
+		}
 		c, ok := s.condition(m)
 		if !ok {
 			if m.Type == "RULE-SET" {
@@ -41,15 +63,22 @@ func (s *ruleSets) rule(r routing.Rule) (map[string]any, bool) {
 			}
 			return nil, false
 		}
-		parts = append(parts, c)
+		out = append(out, c)
 	}
-	switch len(parts) {
-	case 0:
-		return nil, false
-	case 1:
-		return parts[0], true
+	return out, true
+}
+
+// logical is sing-box's logical rule of the conditions as the logic type op takes them: AND
+// all of them, OR any, NOT an inverted AND of its one.
+func logical(op string, of []map[string]any) map[string]any {
+	l := map[string]any{"type": "logical", "mode": "and", "rules": of}
+	switch op {
+	case routing.LogicOr:
+		l["mode"] = "or"
+	case routing.LogicNot:
+		l["invert"] = true
 	}
-	return map[string]any{"type": "logical", "mode": "and", "rules": parts}, true
+	return l
 }
 
 // condition is m as sing-box writes it; false for what it has no counterpart for (IP-ASN,

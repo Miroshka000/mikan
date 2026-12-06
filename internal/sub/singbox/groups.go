@@ -1,6 +1,7 @@
 package singbox
 
 import (
+	"slices"
 	"strconv"
 
 	"mikan/internal/sub/model"
@@ -150,7 +151,26 @@ func Notes(p profile.Profile, g model.GroupNames, m routing.Mode, t model.Templa
 			tags[str(o["tag"])] = true
 		}
 	}
-	return convertGroups(pl.groups, tags).notes
+	c := convertGroups(pl.groups, tags)
+	return append(c.notes, pl.emptyNotes(c.outbounds)...)
+}
+
+// emptyNotes tell of the targets of servers the client has no server of that sing-box
+// carries, their rules gone to the main group: none at all (routing.Groups.Empty), or none
+// but those sing-box leaves out, whose group outbounds keeps only the main group.
+func (pl plan) emptyNotes(outbounds []map[string]any) []model.Note {
+	empty := slices.Clone(pl.empty)
+	for _, o := range outbounds {
+		t, pinned := pl.pins[str(o["tag"])]
+		if list, _ := o["outbounds"].([]string); pinned && slices.Equal(list, []string{pl.main}) && !slices.Contains(empty, t) {
+			empty = append(empty, t)
+		}
+	}
+	var out []model.Note
+	for _, t := range empty {
+		out = append(out, note(t.Ref(), routing.NoteTargetEmpty))
+	}
+	return out
 }
 
 // Dropped are what sing-box leaves out of p's profile as Render makes it (config), for the

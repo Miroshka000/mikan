@@ -557,11 +557,12 @@ type Preview struct {
 	Notes   []submodel.Note
 }
 
-// previewNotes are the notes of sing-box and xray on the Clash profile of p and t (the
-// built-in one for none), each core's groups first and what it leaves out after. mihomo
-// carries the profile as it is: it has none.
+// previewNotes are the notes of the cores on the Clash profile of p and t (the built-in one for
+// none): of mihomo the targets of servers the client has none of, which go to the main group;
+// of sing-box and xray each core's groups first and what it leaves out after.
 func previewNotes(p profile.Profile, g submodel.GroupNames, m routing.Mode, t submodel.Template) []submodel.Note {
-	out := append(singbox.Notes(p, g, m, t), singbox.Dropped(p, g, m, t)...)
+	out := append(mihomo.Notes(p, g, m, t), singbox.Notes(p, g, m, t)...)
+	out = append(out, singbox.Dropped(p, g, m, t)...)
 	out = append(out, xray.Notes(p, g, m, t)...)
 	return append(out, xray.Dropped(p, g, m, t)...)
 }

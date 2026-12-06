@@ -16,7 +16,7 @@ func TestBuildGroups(t *testing.T) {
 	in := NewIntent(RUDirect, nil, Routes{Services: map[string]string{"ai": nodeTarget(2), "youtube": nodeTarget(3), "github": nodeTarget(2)},
 		Lists: []RouteList{{Name: "wl", URL: "https://example.com/wl.yaml", Behavior: "classical", Format: "yaml", Target: nodeTarget(1)}}})
 	b := Balance{Type: model.Fallback, URL: ProbeURL, Interval: 60, Tolerance: 80}
-	gs := BuildGroups(ps, nodes, g, Servers{}, b, in.Routes, "en")
+	gs := BuildGroups(ps, nodes, g, Servers{}, b, in.Routes, nil, "en")
 	var names []string
 	for _, x := range gs.List {
 		names = append(names, x.Name)
@@ -47,7 +47,7 @@ func TestBuildGroups(t *testing.T) {
 		t.Fatal("targets of no route")
 	}
 
-	one := BuildGroups(ps[:1], nodes[:1], model.GroupNames{Main: "PROXY", Auto: "A"}, Servers{NoCountries: true}, b, nil, "")
+	one := BuildGroups(ps[:1], nodes[:1], model.GroupNames{Main: "PROXY", Auto: "A"}, Servers{NoCountries: true}, b, nil, nil, "")
 	if len(one.List) != 2 || one.List[0].Name != "PROXY" {
 		t.Fatalf("a main group named PROXY is its own alias: %+v", one.List)
 	}
@@ -61,7 +61,7 @@ func TestAutoLeavesNodesOut(t *testing.T) {
 	nodes := []model.Node{{ID: 1, Name: "🇳🇱 Нидерланды"}, {ID: 2, Name: "🇳🇱 Нидерланды [WL]", NoAuto: true}, {ID: 3, Name: "🇺🇸 США"}}
 	g := model.GroupNames{Main: "VPN", Auto: "Авто"}
 	b := Balance{Type: model.URLTest, URL: ProbeURL, Interval: 60, Tolerance: 50}
-	gs := BuildGroups(ps, nodes, g, Servers{}, b, nil, "")
+	gs := BuildGroups(ps, nodes, g, Servers{}, b, nil, nil, "")
 	main, auto, wl := gs.List[0], gs.List[1], gs.List[3]
 	if !slices.Equal(auto.Members, []string{"🇳🇱 VLESS", "🇺🇸 VLESS"}) {
 		t.Fatalf("auto: %v", auto.Members)
@@ -71,14 +71,14 @@ func TestAutoLeavesNodesOut(t *testing.T) {
 	}
 	// One protocol of a node kept out by its inbound, the node's others stay.
 	ps[0].NoAuto = true
-	if one := BuildGroups(ps, nodes, g, Servers{}, b, nil, ""); !slices.Equal(one.List[1].Members, []string{"🇺🇸 VLESS"}) {
+	if one := BuildGroups(ps, nodes, g, Servers{}, b, nil, nil, ""); !slices.Equal(one.List[1].Members, []string{"🇺🇸 VLESS"}) {
 		t.Fatalf("an inbound out: %v", one.List[1].Members)
 	}
 	ps[0].NoAuto = false
 	for i := range nodes {
 		nodes[i].NoAuto = true
 	}
-	if all := BuildGroups(ps, nodes, g, Servers{}, b, nil, ""); !slices.Equal(all.List[1].Members, []string{"🇳🇱 VLESS", "🇳🇱 VLESS [WL]", "🇺🇸 VLESS"}) {
+	if all := BuildGroups(ps, nodes, g, Servers{}, b, nil, nil, ""); !slices.Equal(all.List[1].Members, []string{"🇳🇱 VLESS", "🇳🇱 VLESS [WL]", "🇺🇸 VLESS"}) {
 		t.Fatalf("every node out: %v", all.List[1].Members)
 	}
 }

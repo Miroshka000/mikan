@@ -69,10 +69,10 @@ type SettingsView struct {
 	SubBaseURL      string         `json:"sub_base_url"`
 	SubGroupMain    string         `json:"sub_group_main" doc:"Главная группа в Clash-приложениях"`
 	SubGroupAuto    string         `json:"sub_group_auto" doc:"Группа автовыбора самого быстрого подключения"`
-	SubRules        string         `json:"sub_rules" doc:"Свои правила Clash: по строке TYPE,VALUE,TARGET[,no-resolve]; # — комментарий"`
+	SubRules        string         `json:"sub_rules" doc:"Свои правила Clash: по строке TYPE,VALUE,TARGET[,no-resolve] или логическое AND/OR/NOT,((TYPE,VALUE),(TYPE,VALUE)),TARGET; TARGET — DIRECT, REJECT, REJECT-DROP, PROXY, группа, node:<id>, inbound:<id> или proto:<тип>; # — комментарий"`
 	RuleTargets     []string       `json:"rule_targets" doc:"Куда правило может направить трафик: DIRECT, REJECT, REJECT-DROP, PROXY и группы"`
 	SubRouting      string         `json:"sub_routing" enum:"ru_direct,all,blocked" doc:"Маршруты в Clash-приложениях: ru_direct — российские сайты и IP напрямую по геобазам mihomo, all — всё через VPN, blocked — через VPN только заблокированное (списки privWL-clash), остальное напрямую"`
-	SubRoutes       routing.Routes `json:"sub_routes" doc:"Куда идут сервисы (services: id → vpn, direct, block или node:<id>), какие приложения и сайты идут мимо VPN (direct) и свои DNS (dns). Каталог — GET /api/v1/settings/routes/catalog"`
+	SubRoutes       routing.Routes `json:"sub_routes" doc:"Куда идут сервисы (services: id → vpn, direct, block, node:<id>, inbound:<id> или proto:<тип>), какие приложения и сайты идут мимо VPN (direct) и свои DNS (dns). Каталог — GET /api/v1/settings/routes/catalog"`
 	Fingerprint     string         `json:"client_fingerprint" doc:"Отпечаток TLS (uTLS) у клиентов, если у подключения не задан свой: chrome, firefox, safari, ios, android, edge, 360, qq, random, randomized или своё значение"`
 	TLSFragment     string         `json:"tls_fragment" enum:"off,record,tcp" doc:"Дробить TLS ClientHello клиентов по умолчанию, у всех подходящих адресов, где не задано своё: off — не дробить, record — на TLS-записи одним пакетом, tcp — каждую запись отдельным TCP-пакетом с паузой"`
 	AutoPort        bool           `json:"auto_port" doc:"Переносить подключение на другой порт, если клиенты перестали до него доходить"`
@@ -525,6 +525,14 @@ func (h *handlers) updateSettings(ctx context.Context, in *patchSettingsInput) (
 			details = append(details, fieldDetail("body.happ_hide_settings", "happ_needs_provider", nil))
 		}
 	}
+	// What the rules' and the routes' targets of a node or an inbound are checked by, read once.
+	var have func(routing.Target) bool
+	if b.SubRules != nil || b.SubRoutes != nil {
+		var err error
+		if have, err = h.targetsHave(ctx); err != nil {
+			return nil, err
+		}
+	}
 	if b.SubGroupMain != nil || b.SubGroupAuto != nil || b.SubRules != nil {
 		cur, err := subsrc.LoadGroups(ctx, h.d.Settings)
 		if err != nil {
@@ -547,29 +555,12 @@ func (h *handlers) updateSettings(ctx context.Context, in *patchSettingsInput) (
 				details = append(details, d)
 			}
 		}
-		// The rules are checked against the groups they will meet: a renamed group must
-		// not leave a rule pointing nowhere.
-		rules := b.SubRules
-		if rules == nil {
-			saved, err := h.d.Settings.String(ctx, settings.KeyRules)
-			if err != nil {
-				return nil, err
-			}
-			rules = &saved
+		d, err := h.checkRules(ctx, b, next, have)
+		if err != nil {
+			return nil, err
 		}
-		if _, err := routing.ParseRules(*rules, next); err != nil {
-			var re *routing.RuleError
-			if !errors.As(err, &re) {
-				return nil, err
-			}
-			field := "body.sub_rules"
-			if b.SubRules == nil {
-				field, re.Code = "body.sub_group_main", "group_in_rules"
-				if b.SubGroupMain == nil {
-					field = "body.sub_group_auto"
-				}
-			}
-			details = append(details, fieldDetail(field, re.Code, re.Line))
+		if d != nil {
+			details = append(details, d)
 		}
 	}
 	if b.SubPort != nil {
@@ -580,7 +571,7 @@ func (h *handlers) updateSettings(ctx context.Context, in *patchSettingsInput) (
 		}
 	}
 	if b.SubRoutes != nil {
-		if err := b.SubRoutes.Check(h.nodeExists(ctx)); err != nil {
+		if err := b.SubRoutes.Check(have); err != nil {
 			details = append(details, fieldDetail("body.sub_routes", err.Error(), nil))
 		}
 	}
@@ -751,6 +742,35 @@ func (h *handlers) updateSettings(ctx context.Context, in *patchSettingsInput) (
 		return nil, err
 	}
 	return &settingsOutput{Body: v}, nil
+}
+
+// checkRules checks the rules against the groups next they will meet: the body's rules, their
+// targets of a node or an inbound by have too (targetsHave), or the saved ones when only a
+// group is renamed, which must not leave a rule pointing nowhere (group_in_rules). nil when
+// they read.
+func (h *handlers) checkRules(ctx context.Context, b *patchSettingsBody, next submodel.GroupNames, have func(routing.Target) bool) (*huma.ErrorDetail, error) {
+	var err error
+	if b.SubRules != nil {
+		_, err = routing.CheckRules(*b.SubRules, next, have)
+	} else {
+		saved, serr := h.d.Settings.String(ctx, settings.KeyRules)
+		if serr != nil {
+			return nil, serr
+		}
+		_, err = routing.ParseRules(saved, next)
+	}
+	var re *routing.RuleError
+	if err == nil || !errors.As(err, &re) {
+		return nil, err
+	}
+	field := "body.sub_rules"
+	if b.SubRules == nil {
+		field, re.Code = "body.sub_group_main", "group_in_rules"
+		if b.SubGroupMain == nil {
+			field = "body.sub_group_auto"
+		}
+	}
+	return fieldDetail(field, re.Code, re.Line), nil
 }
 
 // subPortReserved can never serve subscriptions: SSH, and 80 that Let's Encrypt needs.

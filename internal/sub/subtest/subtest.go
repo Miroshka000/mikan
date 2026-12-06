@@ -195,6 +195,19 @@ func Routes() routing.Routes {
 // of some apps.
 var Rules = ParseRules("DOMAIN-SUFFIX,sber.ru,DIRECT", "DOMAIN-WILDCARD,*.tinkoff.ru,DIRECT", "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve")
 
+// LogicRules are the admin's own rules of Multi's servers, logic ones among them: AND, OR and
+// NOT one in another, rules to a node, an inbound (the US one, 100) and a protocol, and to a
+// node Multi has not (9), which goes to the main group. A GEOSITE and a no-resolve condition
+// are inside the brackets too.
+var LogicRules = ParseRules(
+	"AND,((NETWORK,UDP),(DST-PORT,3478-3479)),node:2",
+	"OR,((PROCESS-NAME,Telegram.exe),(GEOSITE,telegram)),proto:hysteria2",
+	"AND,((DOMAIN-SUFFIX,example.org),(NOT,((NETWORK,UDP)))),inbound:100",
+	"AND,((DOMAIN-KEYWORD,openai),(NETWORK,TCP)),node:9",
+	"OR,((AND,((DOMAIN-SUFFIX,example.com),(NETWORK,TCP))),(IP-CIDR,198.18.0.0/15,no-resolve)),REJECT",
+	"NOT,((OR,((NETWORK,TCP),(NETWORK,UDP)))),REJECT-DROP",
+)
+
 // ParseRules are the admin's rules of the lines, to the groups of the default names; a line
 // that does not parse is a mistake of the test.
 func ParseRules(lines ...string) []routing.Rule {

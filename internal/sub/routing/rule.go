@@ -5,52 +5,8 @@ import (
 	"strings"
 )
 
-// Target is where a rule sends traffic, apart from any core's name for it: each core writes
-// the main group, a policy or a group of the admin's own profile as it calls them.
-type Target struct {
-	Kind TargetKind
-	Node int64 // ToNode: the node whose servers the service's group is made of
-	// Group is the name of a group of the admin's own Clash profile (ToGroup): a profile of
-	// its own names its groups itself.
-	Group string
-}
-
-// TargetKind is what a Target is.
-type TargetKind uint8
-
-const (
-	// ToMain is the main group, where the user picks a server.
-	ToMain TargetKind = iota
-	// ToAlias is the main group by the name Clash apps assume for it (model.AliasGroup): a
-	// rule the admin wrote to PROXY stays to PROXY in a Clash profile.
-	ToAlias
-	ToAuto   // the automatic choice of a server
-	ToDirect // past the tunnel
-	ToReject // refused
-	ToDrop   // dropped without an answer (REJECT-DROP)
-	// ToNode is a group of one node's servers with the main group to fall back on: a
-	// service sent to one server.
-	ToNode
-	ToGroup // a group of an own profile, by name
-)
-
-// ServiceTarget is the target a service or an own list is stored with (TargetVPN,
-// TargetDirect, TargetBlock, "node:<id>"); anything else is the main group.
-func ServiceTarget(t string) Target {
-	switch t {
-	case TargetDirect:
-		return Target{Kind: ToDirect}
-	case TargetBlock:
-		return Target{Kind: ToReject}
-	}
-	if id, ok := NodeOf(t); ok {
-		return Target{Kind: ToNode, Node: id}
-	}
-	return Target{Kind: ToMain}
-}
-
 // Rule is one rule apart from any core: what it takes (all of When; one condition for most
-// rules) and where it sends it.
+// rules, a logic one for an OR or a NOT, none for MATCH) and where it sends it.
 type Rule struct {
 	When []Match
 	To   Target
@@ -60,16 +16,13 @@ type Rule struct {
 func Direct(m Match) Rule { return Rule{When: []Match{m}, To: Target{Kind: ToDirect}} }
 
 // Clash is r as a Clash profile writes it, sending to target: "TYPE,VALUE,target" with
-// no-resolve where the condition has it, "AND,((T1,V1),(T2,V2)),target" for several.
+// no-resolve where the condition has it, "AND,((T1,V1),(T2,V2)),target" for several, a logic
+// condition as mihomo writes it (Match.Cond).
 func (r Rule) Clash(target string) string {
 	if len(r.When) == 1 {
 		return r.When[0].Rule(target)
 	}
-	parts := make([]string, len(r.When))
-	for i, m := range r.When {
-		parts[i] = "(" + m.Type + "," + m.Value + ")"
-	}
-	return "AND,(" + strings.Join(parts, ",") + ")," + target
+	return LogicAnd + ",(" + conds(r.When) + ")," + target
 }
 
 // HostRules keep traffic to the server itself (the panel, SSH, subscription updates) out of

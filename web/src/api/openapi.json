@@ -9096,7 +9096,8 @@
               "rule_unsupported",
               "list_unsupported",
               "dns_policy_unsupported",
-              "category_missing"
+              "category_missing",
+              "target_empty"
             ],
             "type": "string"
           },
@@ -9109,7 +9110,7 @@
             "type": "string"
           },
           "group": {
-            "description": "О чём заметка: группа, условие TYPE,VALUE, список, ключ политики DNS, сервер или geosite:NAME",
+            "description": "О чём заметка: группа, условие TYPE,VALUE или логическое правило, список, ключ политики DNS, сервер, geosite:NAME или цель node:\u003cid\u003e, inbound:\u003cid\u003e, proto:\u003cтип\u003e",
             "type": "string"
           }
         },
@@ -11914,7 +11915,7 @@
         "additionalProperties": false,
         "properties": {
           "notes": {
-            "description": "Что sing-box и Xray делают с шаблоном Clash, которого не могут передать как есть: ближайший вид группы; сервер, правило, список, политика DNS или категория, которые они опускают",
+            "description": "Что sing-box и Xray делают с шаблоном Clash, которого не могут передать как есть: ближайший вид группы; сервер, правило, список, политика DNS или категория, которые они опускают. И цели правил и сервисов, у которых нет серверов (target_empty): они идут в главную группу",
             "items": {
               "$ref": "#/components/schemas/Note"
             },
@@ -13815,7 +13816,7 @@
         "additionalProperties": false,
         "properties": {
           "notes": {
-            "description": "Что ядра sing-box и Xray делают с профилем, которого не могут передать как есть: ближайший вид группы; сервер, правило, список, политика DNS или категория, которые они опускают",
+            "description": "Что ядра sing-box и Xray делают с профилем, которого не могут передать как есть: ближайший вид группы; сервер, правило, список, политика DNS или категория, которые они опускают. И цели правил и сервисов, у которых нет серверов (target_empty): они идут в главную группу",
             "items": {
               "$ref": "#/components/schemas/Note"
             },
@@ -14530,7 +14531,7 @@
           },
           "sub_routes": {
             "$ref": "#/components/schemas/Routes",
-            "description": "Куда идут сервисы (services: id → vpn, direct, block или node:\u003cid\u003e), какие приложения и сайты идут мимо VPN (direct) и свои DNS (dns). Каталог — GET /api/v1/settings/routes/catalog"
+            "description": "Куда идут сервисы (services: id → vpn, direct, block, node:\u003cid\u003e, inbound:\u003cid\u003e или proto:\u003cтип\u003e), какие приложения и сайты идут мимо VPN (direct) и свои DNS (dns). Каталог — GET /api/v1/settings/routes/catalog"
           },
           "sub_routing": {
             "description": "Маршруты в Clash-приложениях: ru_direct — российские сайты и IP напрямую по геобазам mihomo, all — всё через VPN, blocked — через VPN только заблокированное (списки privWL-clash), остальное напрямую",
@@ -14542,7 +14543,7 @@
             "type": "string"
           },
           "sub_rules": {
-            "description": "Свои правила Clash: по строке TYPE,VALUE,TARGET[,no-resolve]; # — комментарий",
+            "description": "Свои правила Clash: по строке TYPE,VALUE,TARGET[,no-resolve] или логическое AND/OR/NOT,((TYPE,VALUE),(TYPE,VALUE)),TARGET; TARGET — DIRECT, REJECT, REJECT-DROP, PROXY, группа, node:\u003cid\u003e, inbound:\u003cid\u003e или proto:\u003cтип\u003e; # — комментарий",
             "type": "string"
           },
           "sub_title": {

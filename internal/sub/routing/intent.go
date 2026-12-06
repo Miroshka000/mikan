@@ -29,8 +29,8 @@ type Intent struct {
 
 // Route is a service, an own list, a set of direct apps or the blocked lists as the
 // settings send them: each condition is a rule of its own to To, and Lists are what its
-// RULE-SET conditions read. A target of one node (ToNode) makes a group named after the
-// route (Icon and Name, NameEN on a panel in English).
+// RULE-SET conditions read. A target of servers (Target.Servers: a node, an inbound, a
+// protocol) makes a group named after the route (Icon and Name, NameEN on a panel in English).
 type Route struct {
 	Icon, Name, NameEN string
 	Rules              []Match

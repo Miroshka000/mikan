@@ -344,11 +344,12 @@ func TestNothingToServeIsAnError(t *testing.T) {
 }
 
 // A rule type younger than an app's core would fail its whole profile: those go only to
-// mihomo apps that name a core with them.
+// mihomo apps that name a core with them, inside a logic rule too.
 func TestRulesFor(t *testing.T) {
-	rules := subtest.ParseRules("DOMAIN-SUFFIX,a.com,DIRECT", "DOMAIN-WILDCARD,*.b.com,PROXY", "IP-ASN,13335,PROXY", "GEOSITE,youtube,PROXY")
+	rules := subtest.ParseRules("DOMAIN-SUFFIX,a.com,DIRECT", "DOMAIN-WILDCARD,*.b.com,PROXY", "IP-ASN,13335,PROXY", "GEOSITE,youtube,PROXY",
+		"OR,((DOMAIN,c.com),(NOT,((DOMAIN-WILDCARD,*.d.com)))),DIRECT")
 	for ua, want := range map[string]int{
-		"mihomo/1.19.31":     4,
+		"mihomo/1.19.31":     5,
 		"mihomo/1.19.11":     3, // no DOMAIN-WILDCARD before 1.19.12
 		"mihomo/1.18.1":      2, // nor IP-ASN before 1.18.2
 		"clash-verge/v2.4.0": 2, // the core is not named

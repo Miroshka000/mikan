@@ -131,7 +131,16 @@ func TestRoutesListsAndPreviewOverrides(t *testing.T) {
 			if name == "preview" {
 				method, body = http.MethodPost, map[string]any{"sub_routing": "all", "sub_routes": routes}
 			}
-			if resp, out := h.do(method, path, body, csrf); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(string(out), code) {
+			resp, out := h.do(method, path, body, csrf)
+			// A server nobody has is no refusal of the preview: the list goes to the main
+			// group, and the notes tell of it.
+			if name == "preview" && code == "routes_target" {
+				if resp.StatusCode != http.StatusOK || !strings.Contains(string(out), `{"core":"mihomo","group":"node:99","code":"target_empty"}`) {
+					t.Fatalf("preview of a server nobody has: %d %s", resp.StatusCode, out)
+				}
+				continue
+			}
+			if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(string(out), code) {
 				t.Fatalf("%s %s: %d %s", name, code, resp.StatusCode, out)
 			}
 		}
