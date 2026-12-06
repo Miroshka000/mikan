@@ -62,11 +62,11 @@ func (t *Tuner) relayPorts(ctx context.Context, w *world) {
 	for _, n := range w.nodes {
 		nodes[n.ID] = n
 	}
-	var all []db.Inbound
-	for _, ins := range w.inbounds {
-		all = append(all, ins...)
+	cas, err := t.cascade(ctx, w, relays)
+	if err != nil {
+		t.log.Error("autotune: cascade", "err", err)
+		return
 	}
-	cas := domain.NewCascade(w.nodes, all, relays)
 	for _, r := range relays {
 		n, ok := nodes[r.NodeID]
 		if !ok || r.AutoPort == 0 || ctx.Err() != nil {
@@ -193,15 +193,14 @@ func (t *Tuner) relayTargets(ctx context.Context, w *world, checks bool) {
 		nodes[n.ID] = n
 	}
 	var cas *domain.Cascade
+	var casErr error
 	live := func(id int64) bool {
-		if cas == nil {
-			var all []db.Inbound
-			for _, ins := range w.inbounds {
-				all = append(all, ins...)
+		if cas == nil && casErr == nil {
+			if cas, casErr = t.cascade(ctx, w, relays); casErr != nil {
+				t.log.Error("autotune: cascade", "err", casErr)
 			}
-			cas = domain.NewCascade(w.nodes, all, relays)
 		}
-		return cas.RelayLive(id)
+		return cas != nil && cas.RelayLive(id)
 	}
 	for _, r := range relays {
 		n, ok := nodes[r.NodeID]
@@ -238,6 +237,20 @@ func (t *Tuner) relayTargets(ctx context.Context, w *world, checks bool) {
 			t.pickRelayTarget(ctx, w, n, dest, sni, relayReasonDown)
 		}
 	}
+}
+
+// cascade is who leaves through which node now (domain.Cascade): the round's nodes and
+// inbounds, the relays and the server's routing.
+func (t *Tuner) cascade(ctx context.Context, w *world, relays []db.NodeRelay) (*domain.Cascade, error) {
+	routing, err := domain.RoutingExits(ctx, t.st.Q)
+	if err != nil {
+		return nil, err
+	}
+	var all []db.Inbound
+	for _, ins := range w.inbounds {
+		all = append(all, ins...)
+	}
+	return domain.NewCascade(w.nodes, all, relays).WithRouting(routing), nil
 }
 
 // relayPickDue: no scan for node's relay within Cooldown, so a server with no site around

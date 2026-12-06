@@ -1,16 +1,13 @@
 import { useId, useState } from "react";
 import type { Schemas } from "../../api/client";
-import { useFolders, useGroups, useTariffs, useUsersPages } from "../../api/hooks";
 import { Button, Field } from "../../components/ui";
 import { t } from "../../i18n";
-import { useDebounced } from "../../lib/debounce";
 import { same } from "../../lib/draft";
+import { AUDIENCES, AudiencePickers } from "./audience-pickers";
 import { coveringDomain, sameDestination } from "./filter-destinations";
 
 type Rule = Schemas["AudienceRule"];
 type Scope = Rule["scope"] | "all";
-const audiences = ["users", "folders", "groups", "tariffs"] as const;
-type Audience = (typeof audiences)[number];
 type Editable = Omit<Rule, "scope"> & { scope: Scope };
 
 export function FilterRules({ rules, globalValues, userNames, onSave, onRemove, error }: {
@@ -75,7 +72,7 @@ function RuleEditor({ initial, globalValues, userNames, rememberUser, close, sav
 }) {
   const id = useId();
   const [rule, setRule] = useState<Editable>(initial ?? { kind: "domain", value: "", scope: "all" });
-  const hasAudience = audiences.some((key) => rule[key]?.length);
+  const hasAudience = AUDIENCES.some((key) => rule[key]?.length);
   const shadowed = rule.scope !== "all" && rule.kind === "domain"
     ? coveringDomain(rule.value, globalValues.domain.filter((value) => !sameDestination("domain", value, rule.value)))
     : undefined;
@@ -100,7 +97,7 @@ function RuleEditor({ initial, globalValues, userNames, rememberUser, close, sav
         </select>
       </Field>
       {shadowed && <p className="mb-2 text-xs text-[var(--ink-600)]">{t("filters.rules.shadowed", { value: shadowed })}</p>}
-      {rule.scope !== "all" && <AudiencePickers rule={rule} userNames={userNames} rememberUser={rememberUser} set={(k, ids) => setRule({ ...rule, [k]: ids })} />}
+      {rule.scope !== "all" && <AudiencePickers value={rule} userNames={userNames} rememberUser={rememberUser} set={(k, ids) => setRule({ ...rule, [k]: ids })} />}
       <div className="mt-3 flex gap-2">
         <Button type="button" size="sm" disabled={!rule.value.trim() || (rule.scope !== "all" && !hasAudience)} onClick={() => save({ ...rule, value: rule.value.trim() })}>
           {t("filters.rules.apply")}
@@ -111,68 +108,3 @@ function RuleEditor({ initial, globalValues, userNames, rememberUser, close, sav
   );
 }
 
-function AudiencePickers({ rule, userNames, rememberUser, set }: {
-  rule: Editable;
-  userNames: Record<string, string>;
-  rememberUser: (id: number, name: string) => void;
-  set: (key: Audience, ids: number[]) => void;
-}) {
-  const [q, setQ] = useState("");
-  const folders = useFolders();
-  const tariffs = useTariffs();
-  const groups = useGroups();
-  const query = useDebounced(q.trim());
-  const users = useUsersPages({ state: "all", q: query, hidden: "show" }, { limit: 50, poll: false });
-  const id = useId();
-  const options = {
-    users: users.data?.pages.flatMap((page) => page.items) ?? [],
-    folders: folders.data ?? [],
-    groups: groups.data ?? [],
-    tariffs: tariffs.data ?? [],
-  };
-  const failed = { users: users.isError, folders: folders.isError, groups: groups.isError, tariffs: tariffs.isError };
-  const pending = { users: users.isPending || users.isPlaceholderData || query !== q.trim(), folders: folders.isPending, groups: groups.isPending, tariffs: tariffs.isPending };
-
-  return (
-    <div className="space-y-2">
-      <Field label={t("filters.rules.search")} htmlFor={id + "-search"}>
-        <input id={id + "-search"} className="input" type="search" value={q} onChange={(e) => setQ(e.target.value)} />
-      </Field>
-      {audiences.map((key) => {
-        const ids = rule[key] ?? [];
-        const choices = options[key];
-        const available = choices.filter((item) => !ids.includes(item.id));
-        return (
-          <Field key={key} label={t(`filters.rules.${key}`)} htmlFor={id + key} error={failed[key] ? t("filters.rules.loadError") : undefined}>
-            <select id={id + key} className="input" value="" disabled={pending[key] || failed[key]} onChange={(e) => {
-              const item = choices.find((choice) => choice.id === Number(e.target.value));
-              if (!item) return;
-              if (key === "users") rememberUser(item.id, item.name);
-              set(key, [...ids, item.id]);
-            }}>
-              <option value="" disabled>{t("filters.rules.choose")}</option>
-              {available.map((item) => <option key={item.id} value={item.id}>{item.name} · #{item.id}</option>)}
-            </select>
-            {key === "users" && users.hasNextPage && !pending.users && (
-              <Button type="button" size="sm" variant="ghost" loading={users.isFetchingNextPage} onClick={() => void users.fetchNextPage()}>
-                {t("filters.rules.more")}
-              </Button>
-            )}
-            {ids.length > 0 && (
-              <div className="mt-1 flex flex-wrap gap-1">
-                {ids.map((picked) => {
-                  const name = choices.find((item) => item.id === picked)?.name ?? (key === "users" ? userNames[String(picked)] : undefined) ?? `#${picked}`;
-                  return (
-                    <Button key={picked} type="button" size="sm" variant="ghost" onClick={() => set(key, ids.filter((other) => picked !== other))} aria-label={t("filters.rules.removeName", { name })}>
-                      {name} ×
-                    </Button>
-                  );
-                })}
-              </div>
-            )}
-          </Field>
-        );
-      })}
-    </div>
-  );
-}

@@ -2,6 +2,7 @@ package node
 
 import (
 	"encoding/json"
+	"maps"
 	"slices"
 
 	"github.com/metacubex/mihomo/listener"
@@ -30,7 +31,11 @@ var privateRules = []string{
 	"IP-CIDR6,fe80::/10,REJECT",
 }
 
-func routingRules(st nodeapi.DesiredState, allowPrivate bool) ([]string, map[string][]string) {
+// routingRules are the node's rules in their order: its own REJECT rules (private networks,
+// port 25, the egress filters), the server's routing (routed, planRouting's), the inbounds'
+// cascades, WARP, straight out. Nothing of the routing comes before a REJECT rule: it cannot
+// open what they close, an inverted rule or one for every connection included.
+func routingRules(st nodeapi.DesiredState, allowPrivate bool, routed []string) ([]string, map[string][]string) {
 	var r []string
 	if !allowPrivate {
 		r = append(r, privateRules...)
@@ -40,6 +45,7 @@ func routingRules(st nodeapi.DesiredState, allowPrivate bool) ([]string, map[str
 	global, scoped := egressRules(st)
 	r = append(r, scoped...)
 	r = append(r, global...)
+	r = append(r, routed...)
 	r = append(r, exitRules(st)...)
 	r = append(r, warpRules(st)...)
 	return append(r, "MATCH,"+directWay(st)), paymentRules(st, global)
@@ -70,8 +76,8 @@ func directWay(st nodeapi.DesiredState) string {
 }
 
 // outbounds are the proxies besides DIRECT: the way straight out with an IP version of its
-// own, WARP and the other nodes used as exits.
-func outbounds(st nodeapi.DesiredState) ([]any, error) {
+// own, WARP, the other nodes used as exits and the routing's external proxies.
+func outbounds(st nodeapi.DesiredState, rt routing) ([]any, error) {
 	out := []any{}
 	if v := egressVersion(st); v != "" {
 		out = append(out, map[string]any{"name": egressProxy, "type": "direct", "ip-version": v})
@@ -88,6 +94,9 @@ func outbounds(st nodeapi.DesiredState) ([]any, error) {
 		if err != nil {
 			return nil, err
 		}
+		out = append(out, p)
+	}
+	for _, p := range rt.proxies {
 		out = append(out, p)
 	}
 	return out, nil
@@ -116,10 +125,12 @@ func speaksHTTP(l map[string]any) bool {
 // change of the state, new users and policies included. What the whole state needs, the
 // outbounds, is an error as before.
 func buildConfig(st nodeapi.DesiredState, cert proto.Cert, allowPrivate bool, front string) (raw []byte, rejected []nodeapi.ListenerStatus, err error) {
-	return buildConfigCerts(st, cert, nil, allowPrivate, front)
+	return buildConfigCerts(st, cert, nil, front, planRouting(st, routeEnv{allowPrivate: allowPrivate}))
 }
 
-func buildConfigCerts(st nodeapi.DesiredState, cert proto.Cert, customCerts map[string]proto.Cert, allowPrivate bool, front string) (raw []byte, rejected []nodeapi.ListenerStatus, err error) {
+// buildConfigCerts is buildConfig with the inbounds' own certificates and the state's routing
+// as the node writes it (planRouting).
+func buildConfigCerts(st nodeapi.DesiredState, cert proto.Cert, customCerts map[string]proto.Cert, front string, rt routing) (raw []byte, rejected []nodeapi.ListenerStatus, err error) {
 	listeners := make([]map[string]any, 0, len(st.Inbounds)+1)
 	keep := func(name string, l map[string]any, err error) {
 		if err == nil {
@@ -162,11 +173,15 @@ func buildConfigCerts(st nodeapi.DesiredState, cert proto.Cert, customCerts map[
 		l, err := relayListener(st.Relay, cert, st.SelfStealPort)
 		keep(nodeapi.RelayListener, l, err)
 	}
-	proxies, err := outbounds(st)
+	proxies, err := outbounds(st, rt)
 	if err != nil {
 		return nil, nil, err
 	}
-	rules, sub := routingRules(st, allowPrivate)
+	groups := make([]any, 0, len(rt.groups))
+	for _, g := range rt.groups {
+		groups = append(groups, g)
+	}
+	rules, sub := routingRules(st, rt.env.allowPrivate, rt.rules)
 	cfg := map[string]any{
 		"mode":              "rule",
 		"log-level":         "warning",
@@ -176,12 +191,14 @@ func buildConfigCerts(st nodeapi.DesiredState, cert proto.Cert, customCerts map[
 		"find-process-mode": "off",
 		"profile":           map[string]any{"store-selected": false, "store-fake-ip": false},
 		"dns":               dnsConfig(st.DNS),
-		"sniffer":           snifferConfig(st.DNS),
+		"sniffer":           snifferConfig(st.DNS, rt.sniff),
 		"proxies":           proxies,
+		"proxy-groups":      groups,
 		"rules":             rules,
 		"sub-rules":         sub,
 		"listeners":         listeners,
 	}
+	maps.Copy(cfg, geoConfig())
 	raw, err = json.Marshal(cfg)
 	return raw, rejected, err
 }

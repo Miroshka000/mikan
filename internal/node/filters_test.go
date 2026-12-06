@@ -27,7 +27,7 @@ func TestEgressRules(t *testing.T) {
 		}},
 		Warp: &nodeapi.Warp{Domains: []string{"openai.com"}},
 	}
-	routeRules, _ := routingRules(st, true)
+	routeRules, _ := routingRules(st, true, nil)
 	got := strings.Join(routeRules, "\n")
 	want := strings.Join([]string{
 		"DST-PORT,25,REJECT",
@@ -47,10 +47,10 @@ func TestEgressRules(t *testing.T) {
 		t.Fatalf("rules:\n%s\nwant:\n%s", got, want)
 	}
 	// The rules are part of what swaps the tunnel's routes.
-	if rulesKey(st, true) == rulesKey(nodeapi.DesiredState{Warp: st.Warp}, true) {
+	if open := (routing{env: routeEnv{allowPrivate: true}}); rulesKey(st, open) == rulesKey(nodeapi.DesiredState{Warp: st.Warp}, open) {
 		t.Fatal("the egress filter does not change the routes key")
 	}
-	emptyRules, _ := routingRules(nodeapi.DesiredState{}, true)
+	emptyRules, _ := routingRules(nodeapi.DesiredState{}, true, nil)
 	if strings.Join(emptyRules, "\n") != "DST-PORT,25,REJECT\nMATCH,DIRECT" {
 		t.Fatal("no filters, yet rules changed")
 	}
@@ -224,7 +224,7 @@ func TestScopedEgressRules(t *testing.T) {
 	updated.Egress.Scoped = slices.Clone(st.Filters.Egress.Scoped)
 	updated.Egress.Scoped[0].Slots = []string{"s1", "s3"}
 	changed.Filters = &updated
-	if outboundKey(changed) != outboundKey(st) || rulesKey(changed, false) == rulesKey(st, false) {
+	if outboundKey(changed, routing{}) != outboundKey(st, routing{}) || rulesKey(changed, routing{}) == rulesKey(st, routing{}) {
 		t.Fatal("changing the audience must reload rules without replacing outbounds")
 	}
 

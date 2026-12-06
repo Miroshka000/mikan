@@ -12,25 +12,21 @@ import (
 // the node comes back: the keys alone say who did once, not who does.
 type Cascade struct {
 	on       map[int64]bool           // the enabled nodes
-	inbounds map[int64]map[int64]bool // exit → the nodes with an enabled inbound leaving through it
+	inbounds map[int64]map[int64]bool // exit → the nodes leaving through it themselves: an enabled inbound, the server's routing
 	relays   map[int64][]int64        // exit → the nodes whose relay goes on to it
 }
 
 // NewCascade reads the nodes, all inbounds and all relays, as the caller already has them.
+// The server's routing is the caller's to add (WithRouting); LoadCascade* read it.
 func NewCascade(nodes []db.Node, inbounds []db.Inbound, relays []db.NodeRelay) *Cascade {
 	c := &Cascade{on: map[int64]bool{}, inbounds: map[int64]map[int64]bool{}, relays: map[int64][]int64{}}
 	for _, n := range nodes {
 		c.on[n.ID] = n.Enabled != 0
 	}
 	for _, in := range inbounds {
-		if in.Enabled == 0 || !in.ExitNodeID.Valid {
-			continue
+		if in.Enabled != 0 && in.ExitNodeID.Valid {
+			c.leaves(in.NodeID, in.ExitNodeID.Int64)
 		}
-		x := in.ExitNodeID.Int64
-		if c.inbounds[x] == nil {
-			c.inbounds[x] = map[int64]bool{}
-		}
-		c.inbounds[x][in.NodeID] = true
 	}
 	for _, r := range relays {
 		if r.ExitNodeID.Valid {
@@ -40,7 +36,27 @@ func NewCascade(nodes []db.Node, inbounds []db.Inbound, relays []db.NodeRelay) *
 	return c
 }
 
-// LoadCascade reads what NewCascade needs.
+// WithRouting adds exits, the nodes each node sends traffic out through by the server's
+// routing (RoutingExits): a node leaves through those as through an inbound's exit. It
+// returns c.
+func (c *Cascade) WithRouting(exits map[int64][]int64) *Cascade {
+	for src, xs := range exits {
+		for _, x := range xs {
+			c.leaves(src, x)
+		}
+	}
+	return c
+}
+
+// leaves notes that node src sends traffic of its own out through node x.
+func (c *Cascade) leaves(src, x int64) {
+	if c.inbounds[x] == nil {
+		c.inbounds[x] = map[int64]bool{}
+	}
+	c.inbounds[x][src] = true
+}
+
+// LoadCascade reads what NewCascade needs, and the server's routing.
 func LoadCascade(ctx context.Context, q *db.Queries) (*Cascade, error) {
 	ins, err := q.ListInbounds(ctx)
 	if err != nil {
@@ -59,7 +75,11 @@ func LoadCascadeWith(ctx context.Context, q *db.Queries, inbounds []db.Inbound) 
 	if err != nil {
 		return nil, err
 	}
-	return NewCascade(nodes, inbounds, relays), nil
+	routing, err := RoutingExits(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	return NewCascade(nodes, inbounds, relays).WithRouting(routing), nil
 }
 
 // CurrentRelaySources are the keys at node exit's relay whose nodes leave through it now.

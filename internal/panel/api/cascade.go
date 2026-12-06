@@ -29,6 +29,12 @@ type ProbeView struct {
 	Colo      string    `json:"colo,omitempty"`
 	Error     string    `json:"error,omitempty"`
 	CheckedAt time.Time `json:"checked_at"`
+	LatencyMs int64     `json:"latency_ms,omitempty" doc:"Сколько шёл HTTPS-запрос проверки через выход, мс"`
+}
+
+// probeView is what the pages see of a node's check through one of its outbounds.
+func probeView(p nodeapi.ProbeResult) *ProbeView {
+	return &ProbeView{OK: p.OK, IP: p.IP, Colo: p.Colo, Error: p.Error, CheckedAt: p.CheckedAt, LatencyMs: p.LatencyMs}
 }
 
 type CascadeExit struct {
@@ -180,7 +186,12 @@ func (h *handlers) getCascade(ctx context.Context, in *nodeIDInput) (*cascadeOut
 		if err != nil {
 			return nil, err
 		}
-		users = domain.NewCascade(nodes, ins, relays).RelaySources(in.ID, users)
+		// The routing's rules and groups send other nodes' traffic through this one as well.
+		routing, err := domain.RoutingExits(ctx, q)
+		if err != nil {
+			return nil, err
+		}
+		users = domain.NewCascade(nodes, ins, relays).WithRouting(routing).RelaySources(in.ID, users)
 		live = len(users) > 0
 		var own []db.Inbound
 		for _, i := range ins {
@@ -230,7 +241,7 @@ func (h *handlers) getCascade(ctx context.Context, in *nodeIDInput) (*cascadeOut
 		for i := range out.Body.Exits {
 			e := &out.Body.Exits[i]
 			if p, err := h.d.Nodes.Probe(ctx, in.ID, nodeapi.ExitName(e.NodeID)); err == nil {
-				e.Probe = &ProbeView{OK: p.OK, IP: p.IP, Colo: p.Colo, Error: p.Error, CheckedAt: p.CheckedAt}
+				e.Probe = probeView(p)
 			}
 		}
 	}

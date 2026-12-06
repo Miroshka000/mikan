@@ -34,6 +34,7 @@ import (
 	"mikan/internal/panel/events"
 	"mikan/internal/panel/events/feed"
 	"mikan/internal/panel/filters"
+	"mikan/internal/panel/geo"
 	"mikan/internal/panel/infraalerts"
 	"mikan/internal/panel/ipgeo"
 	"mikan/internal/panel/model"
@@ -85,6 +86,7 @@ type Panel struct {
 	Addons    *addons.Manager
 	AddonsAPI *panelapi.Server
 	lists     *filters.Lists // the ingress filter's lists of scanners: Run downloads them
+	geoBases  *geo.Manager   // the routing's geo bases: Run downloads them; nil without DataDir
 	server    *server.Server
 	subs      *subsrc.Handler // the subscriptions: Run keeps the version its apps wait on
 	address   *addressFollower
@@ -261,6 +263,8 @@ func NewPanel(st *store.Store, o Options) (*Panel, error) {
 	// state, so a new download is a change of it.
 	p.lists = filters.NewLists(filters.ListsDeps{Store: st, Changed: changes.SlotsChanged, Resolve: deps.Resolve, Log: o.Log, Now: o.Now, Version: o.Version})
 	deps.IngressLists = p.lists
+	deps.Routing = p.newRouting(st, set, o, deps.Resolve, changes.SlotsChanged)
+	deps.RoutingGeo = p.geoBases
 	deps.Devices = domain.NewDevices(st, pool, changes, o.Now)
 	deps.Devices.SetEvents(hub)
 	p.st, p.devices, p.users = st, deps.Devices, deps.Users
@@ -584,6 +588,9 @@ func (p *Panel) Run(ctx context.Context) {
 	if p.Tuner != nil {
 		workers = append(workers, p.Tuner.Run)
 	}
+	if p.geoBases != nil {
+		workers = append(workers, p.geoBases.Run)
+	}
 	if p.NodeUpdates != nil {
 		workers = append(workers, p.NodeUpdates.Run)
 	}
@@ -716,6 +723,27 @@ func forgetNodeFiles(o Options) func(id int64) error {
 		}
 		return errors.Join(errs...)
 	}
+}
+
+// newRouting is the server's routing. Its relays keep off what listens on the exit's server,
+// as the cascade's do. Its geo bases live under the data directory, none without one (then a
+// rule naming GEOSITE or GEOIP is refused); the nodes get them from the panel alone, so the
+// nodes' sync has them before it starts, and a base downloaded anew (by the admin's button or
+// the daily run) wakes it: the nodes whose rules name the base take it with their state.
+func (p *Panel) newRouting(st *store.Store, set *settings.Settings, o Options, resolve func(context.Context, string) ([]netip.Addr, error), changed func()) *domain.Routing {
+	r := &domain.Routing{Store: st, Resolve: resolve, Now: o.Now}
+	if p.Nodes != nil {
+		r.Host = p.Nodes.HostPorts
+	}
+	if o.DataDir == "" {
+		return r
+	}
+	p.geoBases = geo.New(geo.Options{Dir: filepath.Join(o.DataDir, "geo"), Settings: set, Log: o.Log, Now: o.Now, Changed: changed})
+	r.Geo = p.geoBases
+	if p.Nodes != nil {
+		p.Nodes.SetGeo(p.geoBases)
+	}
+	return r
 }
 
 // settingsCached is a setting read again only once this process changed a setting

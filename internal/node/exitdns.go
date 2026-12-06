@@ -18,9 +18,12 @@ import (
 
 // snifferConfig reads the name out of a connection made to a bare address and dials the
 // name (override-destination): the node resolves it, not the user's device. Only on the
-// ports of SniffPorts, where the client speaks first.
-func snifferConfig(d *nodeapi.ExitDNS) map[string]any {
-	if d == nil || !d.Sniff {
+// ports of SniffPorts, where the client speaks first. Without that, routing (a rule of the
+// server's routing matches by the names of sites) has the sniffer read the name for the
+// rules alone: the connection goes where the device sent it.
+func snifferConfig(d *nodeapi.ExitDNS, routing bool) map[string]any {
+	override := d != nil && d.Sniff
+	if !override && !routing {
 		return map[string]any{"enable": false}
 	}
 	ports := func(ps []string) []any {
@@ -33,7 +36,7 @@ func snifferConfig(d *nodeapi.ExitDNS) map[string]any {
 	return map[string]any{
 		"enable":               true,
 		"parse-pure-ip":        true,
-		"override-destination": true,
+		"override-destination": override,
 		"sniff": map[string]any{
 			"TLS":  map[string]any{"ports": ports(nodeapi.SniffPorts.TLS)},
 			"HTTP": map[string]any{"ports": ports(nodeapi.SniffPorts.HTTP)},
@@ -68,11 +71,11 @@ func dnsConfig(d *nodeapi.ExitDNS) map[string]any {
 }
 
 // exitDNSKey covers what applyExitDNS depends on.
-func exitDNSKey(d *nodeapi.ExitDNS) string {
+func exitDNSKey(d *nodeapi.ExitDNS, routing bool) string {
 	raw, _ := json.Marshal(struct {
 		S map[string]any
 		D map[string]any
-	}{snifferConfig(d), dnsConfig(d)})
+	}{snifferConfig(d, routing), dnsConfig(d)})
 	return string(raw)
 }
 

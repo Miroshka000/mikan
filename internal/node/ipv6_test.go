@@ -150,7 +150,7 @@ func TestEgressIPVersion(t *testing.T) {
 		}
 	}
 	// A change of the version alone gives the core its outbounds again.
-	if outboundKey(nodeapi.DesiredState{EgressIPVersion: "ipv4"}) == outboundKey(nodeapi.DesiredState{}) {
+	if outboundKey(nodeapi.DesiredState{EgressIPVersion: "ipv4"}, routing{}) == outboundKey(nodeapi.DesiredState{}, routing{}) {
 		t.Fatal("the outbounds' key does not follow the way out")
 	}
 	pay := nodeapi.DesiredState{EgressIPVersion: "ipv4", PaymentAccess: &nodeapi.PaymentAccess{Inbound: "in"}}

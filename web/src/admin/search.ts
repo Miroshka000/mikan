@@ -24,14 +24,22 @@ export type UsersSearch = {
   hidden?: Exclude<(typeof USER_HIDDEN)[number], "hide">;
 };
 
-/** The servers page as a list of node cards or as the topology of their exits. */
-export const NODES_VIEWS = ["list", "topology"] as const;
+/** The servers page as a list of node cards, as the topology of their exits, or as the server's routing. */
+export const NODES_VIEWS = ["list", "topology", "routing"] as const;
 export type NodesView = (typeof NODES_VIEWS)[number];
+/** The tabs of the routing view: the profiles of rules, the groups of ways out, the external proxies, the profiles of each node, the route test. */
+export const ROUTING_TABS = ["profiles", "groups", "outbounds", "nodes", "test"] as const;
+export type RoutingTab = (typeof ROUTING_TABS)[number];
+/**
+ * Where the routing view stands: its tab (the profiles are the default and stay out of the
+ * address), the profile shown, and a rule of it with its form open (the topology's way in).
+ */
+export type RoutingAddress = { rtab?: Exclude<RoutingTab, "profiles">; profile?: number; rule?: number };
 /**
  * A node's card open by its id, or the form of a new one: the command palette's way in.
  * view: the list is the default and stays out of the address.
  */
-export type NodesSearch = { node?: number; add?: true; view?: NodesView };
+export type NodesSearch = { node?: number; add?: true; view?: NodesView } & RoutingAddress;
 
 export const SETTINGS_TABS = ["general", "subscription", "page", "routing", "security", "support", "system", "import"] as const;
 /** The parts of the sections that have them: the subscription (its settings, its apps, how it answers requests, its templates), the subscription page's editor and the routing. */

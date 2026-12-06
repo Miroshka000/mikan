@@ -141,11 +141,30 @@ func Handler(e *Engine, log *slog.Logger) http.Handler {
 		defer cancel()
 		res, ok := e.Probe(ctx, r.URL.Query().Get("proxy"))
 		if !ok {
-			writeJSON(w, http.StatusNotFound, nodeapi.Error{Code: "no_such_outbound", Message: "not an outbound of this node"})
+			writeJSON(w, http.StatusNotFound, nodeapi.Error{Code: nodeapi.CodeNoSuchOutbound, Message: "not an outbound of this node"})
 			return
 		}
 		writeJSON(w, http.StatusOK, res)
 	})
+	mux.HandleFunc("POST /v1/probe/ext", func(w http.ResponseWriter, r *http.Request) {
+		var x nodeapi.ExtOutbound
+		if !decode(w, r, &x) {
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 18*time.Second)
+		defer cancel()
+		res, err := e.ProbeExt(ctx, x)
+		var ne *nodeapi.Error
+		switch {
+		case errors.As(err, &ne):
+			writeJSON(w, http.StatusUnprocessableEntity, ne)
+		case err != nil:
+			fail(w, log, err)
+		default:
+			writeJSON(w, http.StatusOK, res)
+		}
+	})
+	mux.HandleFunc("PUT /v1/geo/{kind}", geoHandler(e, log))
 	mux.HandleFunc("POST /v1/diagnose", diagnoseHandler(e))
 	mux.HandleFunc("GET /v1/logs", logsHandler(e))
 	mux.HandleFunc("POST /v1/doctor", doctorHandler(e))
@@ -283,6 +302,39 @@ func connectTunnel(w http.ResponseWriter, r *http.Request) {
 	conn.Close()
 	up.Close()
 	<-done
+}
+
+// geoHandler takes a geo base the panel sends (Engine.PutGeo). Tens of MiB over the panel's
+// link take a while; a send that stalls must not hold the handler for ever. Where the
+// connection takes no deadline of its own (HTTP/2) the panel's timeout of the send
+// (nodeapi.GeoSendTime) ends the stream instead.
+func geoHandler(e *Engine, log *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(nodeapi.GeoSendTime))
+		err := e.PutGeo(r.PathValue("kind"), r.Header.Get(nodeapi.GeoSHA256Header), http.MaxBytesReader(w, r.Body, nodeapi.MaxGeoSize))
+		var ne *nodeapi.Error
+		switch {
+		case err == nil:
+			w.WriteHeader(http.StatusNoContent)
+		case errors.As(err, &ne):
+			writeJSON(w, geoStatus(ne.Code), ne)
+		default:
+			log.Error("geo base", "kind", r.PathValue("kind"), "err", err)
+			writeJSON(w, http.StatusInternalServerError, nodeapi.Error{Code: "geo_failed", Message: err.Error()})
+		}
+	}
+}
+
+func geoStatus(code string) int {
+	switch code {
+	case errGeoKind.Code:
+		return http.StatusNotFound
+	case errGeoSum.Code:
+		return http.StatusBadRequest
+	case errGeoBig.Code:
+		return http.StatusRequestEntityTooLarge
+	}
+	return http.StatusUnprocessableEntity
 }
 
 // decode reads a request body of at most 64 MiB. Fields the node does not know are

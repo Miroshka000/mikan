@@ -98,6 +98,15 @@ type DesiredState struct {
 	// of the panel's domain or address leaves behind, and with the API lock on it lets in
 	// the addresses the host leads to. "": the key's. Nodes older than it ignore it.
 	PanelURL string `json:"panel_url,omitempty"`
+
+	// The server's routing (routing.go): the external proxies (EXT-<id>) and groups (GRP-<id>)
+	// the node's rules reach, the rules of its profiles in order, and the geo bases the rules
+	// need. Exits also hold the nodes the rules and groups name, with no inbound of their own.
+	// All empty for a node without routing; nodes older than it ignore them.
+	ExtOutbounds []ExtOutbound `json:"ext_outbounds,omitempty"`
+	ProxyGroups  []ProxyGroup  `json:"proxy_groups,omitempty"`
+	RoutingRules []RoutingRule `json:"routing_rules,omitempty"`
+	Geo          *GeoAssets    `json:"geo,omitempty"`
 }
 
 // APILockStale is how long the panel may stay away before a node with APIAllow opens its
@@ -355,6 +364,9 @@ type Health struct {
 	SelfSteal *PortStatus `json:"self_steal,omitempty"`
 	// IPv6 is the node's own IPv6, as it last looked; nil from nodes older than it.
 	IPv6 *IPv6Status `json:"ipv6,omitempty"`
+	// Routing is how the server's routing went (DesiredState.RoutingRules and the rest) and the
+	// geo bases the node holds; nil from nodes older than it.
+	Routing *RoutingStatus `json:"routing,omitempty"`
 }
 
 // IPv6Status is a node's IPv6: Addr, the public IPv6 address on its interfaces ("" none:
@@ -590,6 +602,9 @@ type WarpStatus struct {
 	Error     string    `json:"error,omitempty"`
 	Detail    string    `json:"detail,omitempty"`
 	CheckedAt time.Time `json:"checked_at"`
+	// LatencyMs is how long the check's HTTPS request took through the outbound; 0 when it
+	// failed or the node is older than it.
+	LatencyMs int64 `json:"latency_ms,omitempty"`
 }
 
 // RelayListener names the relay's listener. It cannot clash with an inbound: their
@@ -620,6 +635,14 @@ func ExitName(id int64) string { return "NODE-" + strconv.FormatInt(id, 10) }
 
 // ProbeResult is the internet as seen through one outbound of the node.
 type ProbeResult = WarpStatus
+
+// The codes of a node's refusals of a probe: an outbound its applied config does not have
+// (Probe, 404), an external proxy it does not build (ProbeExt, 422, the field at fault in
+// Message).
+const (
+	CodeNoSuchOutbound = "no_such_outbound"
+	CodeInvalidExt     = "invalid_ext"
+)
 
 // PoolQuota is what is left of one traffic pool (a server group) for a slot, as of the
 // policy's BaseSeq. With Main the group counts to the slot's main quota instead: the

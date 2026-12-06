@@ -5,7 +5,7 @@ import { meQuery } from "../api/hooks";
 import { whoamiQuery } from "../api/support";
 import { useLocale } from "../i18n";
 import { NotFoundPage, PageLoading, RouteError } from "./route-states";
-import { ADDON_KINDS, ADDON_TABS, PAYMENT_TABS, PROMO_TABS, DIAG_TABS, SETTINGS_PARTS, SETTINGS_TABS, TARIFF_TABS, TELEGRAM_TABS, USER_SOURCES, USER_STATES, type AddonsSearch, type DiagSearch, type NodesSearch, type PaymentsSearch, type SettingsSearch, type SupportSearch, type TariffsSearch, type TelegramSearch, type UsersSearch } from "./search";
+import { ADDON_KINDS, ADDON_TABS, PAYMENT_TABS, PROMO_TABS, DIAG_TABS, ROUTING_TABS, SETTINGS_PARTS, SETTINGS_TABS, TARIFF_TABS, TELEGRAM_TABS, USER_SOURCES, USER_STATES, type AddonsSearch, type DiagSearch, type NodesSearch, type PaymentsSearch, type RoutingTab, type SettingsSearch, type SupportSearch, type TariffsSearch, type TelegramSearch, type UsersSearch } from "./search";
 import { Shell } from "./shell";
 
 /**
@@ -23,10 +23,28 @@ function page<M extends Record<string, unknown>, K extends keyof M & string>(loa
   return Object.assign(Page, { preload: Lazy.preload });
 }
 
+/** An id in the address: a whole number from 1; anything else is none. */
+function positiveId(v: unknown): number | undefined {
+  return (typeof v === "number" || typeof v === "string") && Number.isSafeInteger(Number(v)) && Number(v) >= 1 ? Number(v) : undefined;
+}
+
 /** A filter of the users' list that is "none" or an id; anything else is no filter. */
 function noneOrId(v: unknown): number | "none" | undefined {
-  if (v === "none") return "none";
-  return (typeof v === "number" || typeof v === "string") && Number.isSafeInteger(Number(v)) && Number(v) >= 1 ? Number(v) : undefined;
+  return v === "none" ? "none" : positiveId(v);
+}
+
+/** The servers page's address: the view, and the routing's own places only in the routing view. */
+function nodesSearch(s: Record<string, unknown>): NodesSearch {
+  const view = s.view === "topology" || s.view === "routing" ? s.view : undefined;
+  const routing = view === "routing";
+  return {
+    node: positiveId(s.node),
+    add: s.add === true || s.add === "true" ? true : undefined,
+    view,
+    rtab: routing && ROUTING_TABS.includes(s.rtab as RoutingTab) && s.rtab !== "profiles" ? (s.rtab as NodesSearch["rtab"]) : undefined,
+    profile: routing ? positiveId(s.profile) : undefined,
+    rule: routing ? positiveId(s.rule) : undefined,
+  };
 }
 
 export function createAppRouter(queryClient: QueryClient) {
@@ -117,11 +135,7 @@ export function createAppRouter(queryClient: QueryClient) {
     getParentRoute: () => app,
     path: "/nodes",
     component: page(() => import("./pages/nodes"), "NodesPage"),
-    validateSearch: (s: Record<string, unknown>): NodesSearch => ({
-      node: Number.isSafeInteger(Number(s.node)) && Number(s.node) >= 1 ? Number(s.node) : undefined,
-      add: s.add === true || s.add === "true" ? true : undefined,
-      view: s.view === "topology" ? "topology" : undefined,
-    }),
+    validateSearch: nodesSearch,
   });
   const diagnostics = createRoute({
     getParentRoute: () => app,

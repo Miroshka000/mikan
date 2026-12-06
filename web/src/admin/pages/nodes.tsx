@@ -1,6 +1,7 @@
-// «Серверы»: the nodes with their protocols, as a list of node cards or as the topology of where
-// their traffic leaves. The page holds the drawers (a node's, a protocol's, the order of the
-// subscription) and the protocols ticked across the nodes for the bulk exit.
+// «Серверы»: the nodes with their protocols, as a list of node cards, as the topology of where
+// their traffic leaves, or as the server's routing (the rules that send it elsewhere). The page
+// holds the drawers (a node's, a protocol's, the order of the subscription) and the protocols
+// ticked across the nodes for the bulk exit.
 import { useMutation, useQueryClient, type QueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { ArrowUpCircle, ArrowUpDown, Layers, Pencil, Plus, TriangleAlert } from "lucide-react";
@@ -14,7 +15,7 @@ import { useToast } from "../../components/toast";
 import { Button, EmptyState, PageHeader, Segmented, Skeleton } from "../../components/ui";
 import { t } from "../../i18n";
 import { nodeLabel } from "../../lib/node-label";
-import { NODES_VIEWS, type NodesView } from "../search";
+import { NODES_VIEWS, type NodesView, type RoutingAddress } from "../search";
 import { ExitBar } from "./inbound/exit-bar";
 import { CascadeDrawer } from "./node-cascade";
 import { NodeCheckDrawer, type FixActions } from "./node-check";
@@ -38,10 +39,13 @@ export type Node = Schemas["NodeInfo"];
 /** A node's drawer or question open on the page: one at a time. */
 type NodeOpen = NodeAction & { node: Node };
 
-// The topology (@xyflow/react) is a chunk of its own, fetched when the view is first opened.
+// The topology (@xyflow/react) and the routing are chunks of their own, fetched when the view is first opened.
 const TopologyView = lazy(() => import("./topology"));
+const RoutingView = lazy(() => import("./server-routing"));
 /** The topology's canvas (topology.css .topo-canvas) plus about 120px of its card: the page does not jump when the code arrives. */
 const TOPOLOGY_PENDING: CSSProperties = { height: "calc(clamp(480px, calc(100dvh - 320px), 960px) + 120px)", borderRadius: 20 };
+/** The routing's geo bases and its first tab, about. */
+const ROUTING_PENDING: CSSProperties = { height: 420, borderRadius: 20 };
 const NONE: readonly Inbound[] = [];
 /** The prefix of qk.cascade(id): all the cascades. */
 const CASCADES = ["cascade"] as const;
@@ -88,6 +92,7 @@ export function NodesPage() {
     address.setView(v);
   };
   const topology = address.view === "topology" && !ordering;
+  const routing = address.view === "routing" && !ordering;
   // Once opened the topology stays mounted, hidden: its unapplied draft lives in its state and
   // switching to the list or to the order must not throw it away.
   const [topologyOpened, setTopologyOpened] = useState(false);
@@ -108,18 +113,24 @@ export function NodesPage() {
               onEditInbound={protocolActions.edit}
               onAddInbound={protocolActions.add}
               onAddNode={() => setAdding(true)}
+              onRouting={address.toRouting}
             />
           </Suspense>
         </div>
       ) : null}
-      {topology ? null : (
+      {routing ? (
+        <Suspense fallback={<Skeleton style={ROUTING_PENDING} />}>
+          <RoutingView address={address.routing} go={address.toRouting} />
+        </Suspense>
+      ) : null}
+      {topology || routing ? null : (
         <ServerList nodes={nodes} inbounds={inbounds} list={list} ordering={ordering} onOrdered={() => setOrdering(false)} onServers={() => setServersOpen(true)} update={update} onOpen={setOpen} actions={protocolActions} />
       )}
       <NodeDrawers open={open} setOpen={setOpen} nodes={nodes.data} address={address} adding={adding} setAdding={setAdding} update={update} />
       <ProtocolDrawers open={protocol} onClose={() => setProtocol(null)} byNode={list.byNode} />
       <ServerOrderDrawer open={serversOpen} onClose={() => setServersOpen(false)} />
       <NodeProfilesDrawer open={profilesOpen} onClose={() => setProfilesOpen(false)} />
-      <ExitBar chosen={topology || ordering ? [] : list.chosen} nodes={nodes.data ?? []} clear={list.clear} />
+      <ExitBar chosen={topology || routing || ordering ? [] : list.chosen} nodes={nodes.data ?? []} clear={list.clear} />
     </>
   );
 }
@@ -127,14 +138,17 @@ export function NodesPage() {
 type NodesAddress = ReturnType<typeof useNodesAddress>;
 
 /**
- * What the address asks of the page: the view, a node's card (the palette's link) or a new
- * node's form. Closing what it opened keeps the view the admin is on.
+ * What the address asks of the page: the view (with the routing's tab, profile and rule), a
+ * node's card (the palette's link) or a new node's form. Closing what it opened keeps the view
+ * the admin is on; another view leaves the routing's places behind.
  */
 function useNodesAddress(list: Node[] | undefined, setOpen: Dispatch<SetStateAction<NodeOpen | null>>) {
   const search = useSearch({ from: "/_app/nodes" });
   const navigate = useNavigate({ from: "/nodes" });
-  const clear = useCallback(() => void navigate({ search: (s) => ({ view: s.view }), replace: true }), [navigate]);
-  const setView = (v: NodesView) => void navigate({ search: (s) => ({ ...s, view: v === "list" ? undefined : v }), replace: true });
+  const clear = useCallback(() => void navigate({ search: (s) => ({ view: s.view, rtab: s.rtab, profile: s.profile, rule: s.rule }), replace: true }), [navigate]);
+  const setView = (v: NodesView) => void navigate({ search: (s) => ({ node: s.node, add: s.add, view: v === "list" ? undefined : v }), replace: true });
+  const toRouting = useCallback((to: RoutingAddress) => void navigate({ search: (s) => ({ node: s.node, add: s.add, view: "routing" as const, ...to }), replace: true }), [navigate]);
+  const routing: RoutingAddress = useMemo(() => ({ rtab: search.rtab, profile: search.profile, rule: search.rule }), [search.rtab, search.profile, search.rule]);
   // A node named in the address opens once its list is here, as it was then: the card's form
   // is not filled again by every refresh of the list. The address losing it (Back) closes the card.
   const [linked, setLinked] = useState<number | undefined>();
@@ -149,7 +163,7 @@ function useNodesAddress(list: Node[] | undefined, setOpen: Dispatch<SetStateAct
   useEffect(() => {
     if (missing) clear();
   }, [missing, clear]);
-  return { view: search.view ?? "list", setView, clear, add: !!search.add, node: search.node };
+  return { view: search.view ?? "list", setView, clear, add: !!search.add, node: search.node, routing, toRouting };
 }
 
 type NodeUpdate = ReturnType<typeof useNodeUpdate>;

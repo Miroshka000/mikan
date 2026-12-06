@@ -1,9 +1,8 @@
 // The link being drawn on the canvas, for the cards: each one shows whether it takes it.
 import { createContext, useContext } from "react";
-import type { SourceKey } from "./model";
 
-/** While a link is drawn: the source it starts at and the cards it may end on. */
-export type Connecting = { key: SourceKey; valid: ReadonlySet<string> } | null;
+/** While a link is drawn: the row it starts at (a protocol, a transit or a rule) and the cards it may end on. */
+export type Connecting = { key: string; valid: ReadonlySet<string> } | null;
 
 export const ConnectingContext = createContext<Connecting>(null);
 

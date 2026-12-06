@@ -80,7 +80,20 @@ export const qk = {
   nodeClients: (node: number, q: string) => ["node-clients", node, q] as const,
   nodeReports: (node: number, range: string) => ["node-reports", node, range] as const,
   nodeAutoEvents: (node: number) => ["node-auto-events", node] as const,
+  // The server's routing: a change of any part is read again under the one prefix, as the
+  // profiles name the proxies and groups and list the nodes they are assigned to.
+  routing: ["routing"] as const,
+  routingOutbounds: ["routing", "outbounds"] as const,
+  routingGroups: ["routing", "groups"] as const,
+  routingProfiles: ["routing", "profiles"] as const,
+  nodeRouting: (node: number) => ["routing", "node", node] as const,
+  // The geo bases change only by their own refresh: apart from the routing's prefix.
+  routingGeo: ["routing-geo"] as const,
+  routingGeoNames: (kind: GeoKind) => ["routing-geo", "names", kind] as const,
 };
+
+/** The geo bases of the server's routing. */
+export type GeoKind = Schemas["GeoBase"]["kind"];
 
 export const meQuery = {
   queryKey: qk.me,
@@ -193,8 +206,9 @@ export function useUserNodes(id: number) {
   });
 }
 
-export function useTariffs() {
-  return useQuery({ queryKey: qk.tariffs, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/tariffs", { signal })) });
+/** enabled false: nothing is asked (a picker that does not offer tariffs). */
+export function useTariffs(enabled = true) {
+  return useQuery({ queryKey: qk.tariffs, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/tariffs", { signal })), enabled });
 }
 
 export function useInbounds() {
@@ -410,8 +424,9 @@ export const userActions = {
 /** One paid period: a month up to the billing day, or 30 days without one. */
 export const onePeriod = (u: Pick<User, "billing_day">): Schemas["ExtendInputBody"] => (u.billing_day != null ? { months: 1 } : { days: 30 });
 
-export function useFolders() {
-  return useQuery({ queryKey: qk.folders, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/folders", { signal })) });
+/** enabled false: nothing is asked (a picker that does not offer folders). */
+export function useFolders(enabled = true) {
+  return useQuery({ queryKey: qk.folders, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/folders", { signal })), enabled });
 }
 
 /** A folder changes what the list shows and counts: the users' views are refreshed with the folders. */
@@ -474,8 +489,9 @@ export const userTemplateActions = {
 };
 
 /** The groups of clients: each with its clients, tariffs, servers and the addresses shown by it. */
-export function useGroups() {
-  return useQuery({ queryKey: qk.groups, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/groups", { signal })) });
+/** enabled false: nothing is asked (a picker that does not offer groups). */
+export function useGroups(enabled = true) {
+  return useQuery({ queryKey: qk.groups, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/groups", { signal })), enabled });
 }
 
 /** A group decides what its clients see: the users, the tariffs (their groups) and the
@@ -757,6 +773,79 @@ export function useUserSubLog(id: number) {
 export function useNodeProfiles() {
   return useQuery({ queryKey: qk.nodeProfiles, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/node-profiles", { signal })) });
 }
+
+/** The external proxies of the server's routing, their secrets never. */
+export function useRoutingOutbounds() {
+  return useQuery({ queryKey: qk.routingOutbounds, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/routing/outbounds", { signal })) });
+}
+
+/** The groups of ways out a node's core picks from. */
+export function useRoutingGroups() {
+  return useQuery({ queryKey: qk.routingGroups, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/routing/groups", { signal })) });
+}
+
+/** The profiles of rules, each with its rules in order and the nodes it is assigned to. */
+export function useRoutingProfiles() {
+  return useQuery({ queryKey: qk.routingProfiles, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/routing/profiles", { signal })) });
+}
+
+/** A node's profiles in order and how the node applied them, followed as the nodes' list is. */
+export function useNodeRouting(id: number) {
+  return useQuery({
+    queryKey: qk.nodeRouting(id),
+    queryFn: ({ signal }) => unwrap(api.GET("/api/v1/nodes/{id}/routing", { params: { path: { id } }, signal })),
+    refetchInterval: 30_000,
+  });
+}
+
+/** The geo bases the panel holds; followed closely while they download. */
+export function useRoutingGeo() {
+  return useQuery({
+    queryKey: qk.routingGeo,
+    queryFn: ({ signal }) => unwrap(api.GET("/api/v1/routing/geo", { signal })),
+    refetchInterval: (q) => (q.state.data?.refreshing ? 3_000 : false),
+  });
+}
+
+/** The categories (geosite) or codes (geoip) of a loaded base, for a rule's form. */
+export function useRoutingGeoNames(kind: GeoKind, enabled: boolean) {
+  return useQuery({
+    queryKey: qk.routingGeoNames(kind),
+    queryFn: ({ signal }) => unwrap(api.GET("/api/v1/routing/geo/names", { params: { query: { kind } }, signal })),
+    enabled,
+    staleTime: 300_000,
+  });
+}
+
+/** A change of the routing: every part of it is read again after it. */
+export function useRoutingMutation<TArgs, TResult>(fn: (args: TArgs) => Promise<TResult>) {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: fn, onSettled: () => void qc.invalidateQueries({ queryKey: qk.routing }) });
+}
+
+type ProfileRule = { profile: number; rule: number };
+
+export const routingActions = {
+  createOutbound: (body: Schemas["EgressOutboundInput"]) => unwrap(api.POST("/api/v1/routing/outbounds", { body })),
+  updateOutbound: ({ id, body }: { id: number; body: Schemas["EgressOutboundInput"] }) => unwrap(api.PATCH("/api/v1/routing/outbounds/{id}", { params: { path: { id } }, body })),
+  removeOutbound: (id: number) => unwrap(api.DELETE("/api/v1/routing/outbounds/{id}", { params: { path: { id } } })),
+  createGroup: (body: Schemas["EgressGroupInput"]) => unwrap(api.POST("/api/v1/routing/groups", { body })),
+  updateGroup: ({ id, body }: { id: number; body: Schemas["EgressGroupInput"] }) => unwrap(api.PATCH("/api/v1/routing/groups/{id}", { params: { path: { id } }, body })),
+  removeGroup: (id: number) => unwrap(api.DELETE("/api/v1/routing/groups/{id}", { params: { path: { id } } })),
+  createProfile: (body: Schemas["RoutingProfileInput"]) => unwrap(api.POST("/api/v1/routing/profiles", { body })),
+  updateProfile: ({ id, body }: { id: number; body: Schemas["RoutingProfileInput"] }) => unwrap(api.PATCH("/api/v1/routing/profiles/{id}", { params: { path: { id } }, body })),
+  removeProfile: (id: number) => unwrap(api.DELETE("/api/v1/routing/profiles/{id}", { params: { path: { id } } })),
+  createRule: ({ profile, body }: { profile: number; body: Schemas["RoutingRuleInput"] }) => unwrap(api.POST("/api/v1/routing/profiles/{id}/rules", { params: { path: { id: profile } }, body })),
+  updateRule: ({ profile, rule, body, signal }: ProfileRule & { body: Schemas["RoutingRuleInput"]; signal?: AbortSignal }) =>
+    unwrap(api.PATCH("/api/v1/routing/profiles/{id}/rules/{rule_id}", { params: { path: { id: profile, rule_id: rule } }, body, signal })),
+  removeRule: ({ profile, rule }: ProfileRule) => unwrap(api.DELETE("/api/v1/routing/profiles/{id}/rules/{rule_id}", { params: { path: { id: profile, rule_id: rule } } })),
+  orderRules: ({ profile, ids }: { profile: number; ids: number[] }) => unwrap(api.PUT("/api/v1/routing/profiles/{id}/rules/order", { params: { path: { id: profile } }, body: { ids } })),
+  setNodeProfiles: ({ node, profiles }: { node: number; profiles: Schemas["NodeProfile"][] }) => unwrap(api.PUT("/api/v1/nodes/{id}/routing", { params: { path: { id: node } }, body: { profiles } })),
+  probe: ({ node, target }: { node: number; target: string }) => unwrap(api.POST("/api/v1/nodes/{id}/routing/probe", { params: { path: { id: node } }, body: { target } })),
+  test: ({ node, body }: { node: number; body: Schemas["RouteTestInput"] }) => unwrap(api.POST("/api/v1/nodes/{id}/routing/test", { params: { path: { id: node } }, body })),
+  configureGeo: (body: Schemas["GeoConfig"]) => unwrap(api.PATCH("/api/v1/routing/geo", { body })),
+  refreshGeo: (kinds?: GeoKind[]) => unwrap(api.POST("/api/v1/routing/geo/refresh", { body: { kinds } })),
+};
 
 export function useSubSnippets(core?: "all" | "mihomo" | "singbox" | "xray") {
   return useQuery({

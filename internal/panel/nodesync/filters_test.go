@@ -34,7 +34,7 @@ func TestFilterAudiencesResolveToAllClientSlots(t *testing.T) {
 		{UserID: 2, SlotName: "s2"}, {UserID: 3, SlotName: "s3"},
 		{UserID: 4, SlotName: "s4"}, {UserID: 5, SlotName: "s5"},
 	}
-	rules := nodeFilters(cfg, users, slots, domain.ServerBook{}).Egress.Scoped
+	rules := nodeFilters(&snapshot{filters: cfg, users: users, owners: slots}).Egress.Scoped
 	if len(rules) != 3 ||
 		!slices.Equal(rules[0].Slots, []string{"s1", "s1-phone", "s2", "s4"}) ||
 		!slices.Equal(rules[1].Slots, []string{"s5"}) ||
@@ -43,7 +43,7 @@ func TestFilterAudiencesResolveToAllClientSlots(t *testing.T) {
 	}
 
 	cfg.Egress.Enabled = false
-	f := nodeFilters(cfg, users, slots, domain.ServerBook{})
+	f := nodeFilters(&snapshot{filters: cfg, users: users, owners: slots})
 	if f == nil || len(f.Egress.Ports) != 0 || len(f.Egress.Scoped) != 1 || f.Egress.Scoped[0].Scope != "allow" {
 		t.Fatalf("personal filters must stay independent of global filters: %+v", f)
 	}

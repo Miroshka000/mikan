@@ -48,7 +48,8 @@ func TestRunProbe(t *testing.T) {
 
 	t.Run("works", func(t *testing.T) {
 		st := runProbe(context.Background(), base(toServer(trace.URL)))
-		if !st.OK || st.IP != "203.0.113.9" || st.Warp != "on" || st.Colo != "AMS" || st.Error != "" || st.Detail != "" {
+		// The request's time through the outbound: at least a millisecond, 0 says it failed.
+		if !st.OK || st.IP != "203.0.113.9" || st.Warp != "on" || st.Colo != "AMS" || st.Error != "" || st.Detail != "" || st.LatencyMs < 1 {
 			t.Fatalf("%+v", st)
 		}
 	})

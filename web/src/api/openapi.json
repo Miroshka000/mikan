@@ -4373,6 +4373,275 @@
         ],
         "type": "object"
       },
+      "EgressGroup": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "interval_sec": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "lb_strategy": {
+            "enum": [
+              "round-robin",
+              "consistent-hashing",
+              "sticky-sessions"
+            ],
+            "type": "string"
+          },
+          "members": {
+            "description": "По порядку предпочтения: node:\u003cid\u003e, ext:\u003cid\u003e, warp, direct",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "strategy": {
+            "enum": [
+              "fallback",
+              "url-test",
+              "load-balance"
+            ],
+            "type": "string"
+          },
+          "test_url": {
+            "description": "Адрес проверки участников; пусто — https://www.gstatic.com/generate_204",
+            "type": "string"
+          },
+          "tolerance_ms": {
+            "description": "url-test: насколько быстрее должен быть другой участник, чтобы переключиться",
+            "format": "int64",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "strategy",
+          "members",
+          "test_url",
+          "interval_sec",
+          "tolerance_ms",
+          "lb_strategy",
+          "enabled",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "EgressGroupInput": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "interval_sec": {
+            "description": "Как часто проверять, секунд (30–86400); 0 — 300",
+            "format": "int64",
+            "maximum": 86400,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "lb_strategy": {
+            "description": "load-balance; пусто — consistent-hashing",
+            "enum": [
+              "round-robin",
+              "consistent-hashing",
+              "sticky-sessions"
+            ],
+            "type": "string"
+          },
+          "members": {
+            "description": "По порядку предпочтения: node:\u003cid\u003e, ext:\u003cid\u003e, warp, direct",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 32,
+            "type": "array"
+          },
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "strategy": {
+            "enum": [
+              "fallback",
+              "url-test",
+              "load-balance"
+            ],
+            "type": "string"
+          },
+          "test_url": {
+            "description": "http(s) на публичный адрес; пусто — по умолчанию",
+            "maxLength": 512,
+            "type": "string"
+          },
+          "tolerance_ms": {
+            "description": "0 — 50",
+            "format": "int64",
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "strategy",
+          "members",
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "EgressOutbound": {
+        "additionalProperties": false,
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/ExtSettings"
+          },
+          "created_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "has_secret": {
+            "description": "Пароль (socks5, http, shadowsocks) или UUID (vless) сохранён; сам секрет API не отдаёт",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "ip_version": {
+            "description": "Как нода ходит к прокси: пусто — как решит система (dual), ipv4, ipv6, ipv4-prefer, ipv6-prefer",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "port": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "server": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "socks5",
+              "http",
+              "vless",
+              "shadowsocks"
+            ],
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "type",
+          "server",
+          "port",
+          "ip_version",
+          "config",
+          "has_secret",
+          "enabled",
+          "note",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "EgressOutboundInput": {
+        "additionalProperties": false,
+        "properties": {
+          "clear_secret": {
+            "description": "Удалить сохранённый пароль (socks5 и http без входа)",
+            "type": "boolean"
+          },
+          "config": {
+            "$ref": "#/components/schemas/ExtSettings"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "ip_version": {
+            "description": "Пусто, dual, ipv4, ipv6, ipv4-prefer или ipv6-prefer",
+            "maxLength": 16,
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "note": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "port": {
+            "format": "int64",
+            "maximum": 65535,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "secret": {
+            "description": "Пароль (socks5, http, shadowsocks) или UUID (vless). Пусто при изменении — оставить сохранённый (если тип тот же)",
+            "maxLength": 256,
+            "type": "string"
+          },
+          "server": {
+            "description": "Публичный IP или домен прокси; локальные и приватные адреса не принимаются",
+            "maxLength": 253,
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "socks5",
+              "http",
+              "vless",
+              "shadowsocks"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "server",
+          "port",
+          "config",
+          "enabled"
+        ],
+        "type": "object"
+      },
       "Enable-promocodeRequest": {
         "additionalProperties": false,
         "properties": {
@@ -4617,6 +4886,83 @@
         ],
         "type": "object"
       },
+      "ExtSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "alpn": {
+            "description": "vless: ALPN, например h2, http/1.1",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 4,
+            "type": "array"
+          },
+          "cipher": {
+            "description": "shadowsocks: aes-128-gcm, aes-256-gcm, chacha20-ietf-poly1305, 2022-blake3-aes-128-gcm, 2022-blake3-aes-256-gcm, 2022-blake3-chacha20-poly1305",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "fingerprint": {
+            "description": "vless: отпечаток TLS-клиента: chrome, firefox, safari, ios, android, edge, 360, qq, random, randomized или пусто",
+            "maxLength": 16,
+            "type": "string"
+          },
+          "flow": {
+            "description": "vless: xtls-rprx-vision (с TLS или REALITY и tcp) или пусто",
+            "maxLength": 32,
+            "type": "string"
+          },
+          "host": {
+            "description": "vless ws: заголовок Host",
+            "maxLength": 253,
+            "type": "string"
+          },
+          "network": {
+            "description": "vless: транспорт tcp, ws или grpc; пусто — tcp",
+            "maxLength": 8,
+            "type": "string"
+          },
+          "path": {
+            "description": "vless ws: путь",
+            "maxLength": 256,
+            "type": "string"
+          },
+          "reality_public_key": {
+            "description": "vless: публичный ключ REALITY (base64url, 32 байта)",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "reality_short_id": {
+            "description": "vless: short id REALITY, hex",
+            "maxLength": 16,
+            "type": "string"
+          },
+          "service_name": {
+            "description": "vless grpc: имя сервиса",
+            "maxLength": 128,
+            "type": "string"
+          },
+          "sni": {
+            "description": "http, vless: имя сервера в TLS",
+            "maxLength": 253,
+            "type": "string"
+          },
+          "tls": {
+            "description": "http, vless: TLS до прокси (с reality_public_key — REALITY)",
+            "type": "boolean"
+          },
+          "udp": {
+            "description": "Пускать через прокси UDP (socks5, shadowsocks, vless)",
+            "type": "boolean"
+          },
+          "username": {
+            "description": "socks5, http: имя для входа; пароль — в secret",
+            "maxLength": 128,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "ExtendInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -4858,6 +5204,56 @@
         ],
         "type": "object"
       },
+      "GeoBase": {
+        "additionalProperties": false,
+        "properties": {
+          "checked_at": {
+            "description": "Последняя попытка, unix",
+            "format": "int64",
+            "type": "integer"
+          },
+          "entries": {
+            "description": "Категорий geosite или кодов geoip в базе",
+            "format": "int64",
+            "type": "integer"
+          },
+          "error": {
+            "description": "Почему не удалась последняя попытка: routing_geo_timeout, routing_geo_too_big, routing_geo_http, routing_geo_invalid, routing_geo_blocked, routing_geo_failed",
+            "type": "string"
+          },
+          "fetched_at": {
+            "description": "Последняя удачная загрузка, unix",
+            "format": "int64",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "geosite",
+              "geoip"
+            ],
+            "type": "string"
+          },
+          "loaded": {
+            "type": "boolean"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "size": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "url",
+          "loaded"
+        ],
+        "type": "object"
+      },
       "GeoCheck": {
         "additionalProperties": false,
         "properties": {
@@ -4894,6 +5290,26 @@
         ],
         "type": "object"
       },
+      "GeoConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "auto_update": {
+            "description": "Скачивать базы заново раз в сутки; нет — как было",
+            "type": "boolean"
+          },
+          "geoip_url": {
+            "description": "https-адрес geoip.metadb; пусто — MetaCubeX meta-rules-dat",
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "geosite_url": {
+            "description": "https-адрес geosite.dat; пусто — MetaCubeX meta-rules-dat",
+            "maxLength": 2048,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "GeoInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -4905,6 +5321,31 @@
         },
         "required": [
           "host"
+        ],
+        "type": "object"
+      },
+      "GeoStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "auto_update": {
+            "type": "boolean"
+          },
+          "geoip": {
+            "$ref": "#/components/schemas/GeoBase"
+          },
+          "geosite": {
+            "$ref": "#/components/schemas/GeoBase"
+          },
+          "refreshing": {
+            "description": "Базы скачиваются сейчас",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "geosite",
+          "geoip",
+          "auto_update",
+          "refreshing"
         ],
         "type": "object"
       },
@@ -8754,6 +9195,24 @@
         ],
         "type": "object"
       },
+      "NodeProfile": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "profile_id": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "profile_id",
+          "enabled"
+        ],
+        "type": "object"
+      },
       "NodeProfileView": {
         "additionalProperties": false,
         "properties": {
@@ -8789,6 +9248,64 @@
           "items",
           "created_at",
           "updated_at"
+        ],
+        "type": "object"
+      },
+      "NodeRoutingProbeInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "target": {
+            "description": "EXT-\u003cid\u003e — внешний прокси (проверяется с этой ноды, даже если её правила его не используют); GRP-\u003cid\u003e и NODE-\u003cid\u003e — группа и нода выхода, которые уже есть в конфиге ноды",
+            "pattern": "^(NODE|EXT|GRP)-[1-9][0-9]{0,18}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "type": "object"
+      },
+      "NodeRoutingPutInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "profiles": {
+            "description": "Профили ноды в нужном порядке; пустой список снимает все",
+            "items": {
+              "$ref": "#/components/schemas/NodeProfile"
+            },
+            "maxItems": 16,
+            "type": "array"
+          }
+        },
+        "required": [
+          "profiles"
+        ],
+        "type": "object"
+      },
+      "NodeRoutingView": {
+        "additionalProperties": false,
+        "properties": {
+          "profiles": {
+            "description": "Профили ноды по порядку: правила идут профиль за профилем",
+            "items": {
+              "$ref": "#/components/schemas/NodeProfile"
+            },
+            "type": "array"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RoutingStatus",
+            "description": "Как роутинг применился на ноде, по её последнему ответу; нет — нода не ответила или старше роутинга"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/RoutingWarning"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "profiles",
+          "warnings"
         ],
         "type": "object"
       },
@@ -11948,6 +12465,11 @@
             "description": "Адрес, который видят сайты",
             "type": "string"
           },
+          "latency_ms": {
+            "description": "Сколько шёл HTTPS-запрос проверки через выход, мс",
+            "format": "int64",
+            "type": "integer"
+          },
           "ok": {
             "type": "boolean"
           }
@@ -11990,6 +12512,23 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "ProfileNode": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "node_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "node_id",
+          "enabled"
+        ],
         "type": "object"
       },
       "PromoBody": {
@@ -13692,6 +14231,34 @@
         ],
         "type": "object"
       },
+      "RouteStep": {
+        "additionalProperties": false,
+        "properties": {
+          "profile_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "result": {
+            "enum": [
+              "match",
+              "miss",
+              "skip",
+              "unknown_geo"
+            ],
+            "type": "string"
+          },
+          "rule_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "profile_id",
+          "rule_id",
+          "result"
+        ],
+        "type": "object"
+      },
       "RouteStruct": {
         "additionalProperties": false,
         "properties": {
@@ -13717,6 +14284,129 @@
         },
         "required": [
           "mode"
+        ],
+        "type": "object"
+      },
+      "RouteTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "direct",
+              "warp",
+              "node",
+              "ext",
+              "group",
+              "reject"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "name"
+        ],
+        "type": "object"
+      },
+      "RouteTestInput": {
+        "additionalProperties": false,
+        "properties": {
+          "host": {
+            "description": "Домен или IP-адрес, куда идёт клиент",
+            "maxLength": 253,
+            "minLength": 1,
+            "type": "string"
+          },
+          "inbound_id": {
+            "description": "Подключение ноды, через которое пришёл клиент; 0 — любое",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "network": {
+            "enum": [
+              "tcp",
+              "udp"
+            ],
+            "type": "string"
+          },
+          "port": {
+            "format": "int64",
+            "maximum": 65535,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "user_id": {
+            "description": "Клиент; 0 — без клиента",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "host",
+          "port",
+          "network"
+        ],
+        "type": "object"
+      },
+      "RouteTestResult": {
+        "additionalProperties": false,
+        "properties": {
+          "outbound": {
+            "description": "Выход в конфиге ноды: DIRECT, WARP, REJECT, NODE-\u003cid\u003e, EXT-\u003cid\u003e, GRP-\u003cid\u003e",
+            "type": "string"
+          },
+          "profile_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "resolved": {
+            "description": "Адреса домена, как их видит панель, для правил по IP",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rule_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "stage": {
+            "enum": [
+              "private",
+              "smtp",
+              "egress",
+              "routing",
+              "exit",
+              "warp",
+              "default"
+            ],
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/components/schemas/RouteTarget"
+          },
+          "trace": {
+            "description": "Правила роутинга ноды по порядку, до сработавшего",
+            "items": {
+              "$ref": "#/components/schemas/RouteStep"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "stage",
+          "target",
+          "outbound",
+          "trace"
         ],
         "type": "object"
       },
@@ -13832,6 +14522,305 @@
         ],
         "type": "object"
       },
+      "RoutingGeoNamesOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "names": {
+            "description": "Категории geosite или коды geoip загруженной базы, по алфавиту",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "names"
+        ],
+        "type": "object"
+      },
+      "RoutingGeoRefreshInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "kinds": {
+            "description": "geosite, geoip; пусто — обе",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 2,
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "RoutingProfile": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nodes": {
+            "description": "Ноды, которым назначен профиль",
+            "items": {
+              "$ref": "#/components/schemas/ProfileNode"
+            },
+            "type": "array"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/RoutingRule"
+            },
+            "type": "array"
+          },
+          "updated_at": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "rules",
+          "nodes",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "RoutingProfileInput": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "RoutingRule": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "match": {
+            "$ref": "#/components/schemas/RuleMatch"
+          },
+          "name": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "profile_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "sort": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "target_id": {
+            "description": "Нода, внешний прокси или группа для node, ext, group",
+            "format": "int64",
+            "type": "integer"
+          },
+          "target_kind": {
+            "enum": [
+              "direct",
+              "warp",
+              "node",
+              "ext",
+              "group",
+              "reject"
+            ],
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "profile_id",
+          "sort",
+          "enabled",
+          "name",
+          "match",
+          "target_kind",
+          "note",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "RoutingRuleInput": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "match": {
+            "$ref": "#/components/schemas/RuleMatch"
+          },
+          "name": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "note": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "target_id": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "target_kind": {
+            "enum": [
+              "direct",
+              "warp",
+              "node",
+              "ext",
+              "group",
+              "reject"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "match",
+          "target_kind"
+        ],
+        "type": "object"
+      },
+      "RoutingRuleOrderInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "ids": {
+            "description": "Все правила профиля в новом порядке",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "maxItems": 256,
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
+      "RoutingSkip": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "geo_missing",
+              "target_missing",
+              "invalid",
+              "ext_private",
+              "test_url_private"
+            ],
+            "type": "string"
+          },
+          "rule": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
+      "RoutingStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "geo": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "rules": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/RoutingSkip"
+            },
+            "type": "array"
+          },
+          "sniffing": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "rules"
+        ],
+        "type": "object"
+      },
+      "RoutingWarning": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "node_outdated — версия ноды не знает серверный роутинг; node_offline — нода не отвечает; geo_pending — на ноде ещё нет нужной geo-базы",
+            "enum": [
+              "node_outdated",
+              "node_offline",
+              "geo_pending"
+            ],
+            "type": "string"
+          },
+          "kind": {
+            "description": "geo_pending: какой базы нет",
+            "enum": [
+              "geosite",
+              "geoip"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
       "Rule": {
         "additionalProperties": false,
         "properties": {
@@ -13856,6 +14845,114 @@
           "when",
           "do"
         ],
+        "type": "object"
+      },
+      "RuleMatch": {
+        "additionalProperties": false,
+        "properties": {
+          "domain_keywords": {
+            "description": "Части имени: google",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "type": "array"
+          },
+          "domain_suffixes": {
+            "description": "Домены с поддоменами: example.com",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "type": "array"
+          },
+          "domains": {
+            "description": "Точные имена: example.com (без поддоменов)",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "type": "array"
+          },
+          "dst_ports": {
+            "description": "Порты и диапазоны: 443, 1000-2000",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "type": "array"
+          },
+          "geoips": {
+            "description": "Коды geoip: ru, private, telegram",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "type": "array"
+          },
+          "geosites": {
+            "description": "Категории geosite: youtube, category-ads-all, google@cn",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "type": "array"
+          },
+          "group_ids": {
+            "description": "Группы серверов, в которых клиент",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "maxItems": 1000,
+            "type": "array"
+          },
+          "inbound_ids": {
+            "description": "Подключения (протоколы) нод; на ноде правило видит только её подключения",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "maxItems": 1000,
+            "type": "array"
+          },
+          "invert": {
+            "description": "Перевернуть условия по адресу, порту и сети: правило сработает на весь остальной трафик. Подключения и клиенты правило по-прежнему сужают; нужно хотя бы одно условие по адресу, порту или сети",
+            "type": "boolean"
+          },
+          "ip_cidrs": {
+            "description": "Сети и адреса: 203.0.113.0/24, 2001:db8::1",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "type": "array"
+          },
+          "network": {
+            "description": "Только TCP или только UDP; пусто — оба",
+            "enum": [
+              "tcp",
+              "udp"
+            ],
+            "type": "string"
+          },
+          "tariff_ids": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "maxItems": 1000,
+            "type": "array"
+          },
+          "user_ids": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "maxItems": 1000,
+            "type": "array"
+          }
+        },
         "type": "object"
       },
       "RussiaPort": {
@@ -25327,6 +26424,207 @@
         "x-session-only": true
       }
     },
+    "/api/v1/nodes/{id}/routing": {
+      "get": {
+        "operationId": "get-node-routing",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeRoutingView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Профили роутинга ноды и как они применились",
+        "tags": [
+          "routing"
+        ]
+      },
+      "put": {
+        "operationId": "put-node-routing",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NodeRoutingPutInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeRoutingView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Назначить ноде профили роутинга",
+        "tags": [
+          "routing"
+        ],
+        "x-session-only": true
+      }
+    },
+    "/api/v1/nodes/{id}/routing/probe": {
+      "post": {
+        "operationId": "probe-node-routing",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NodeRoutingProbeInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProbeView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Проверить выход роутинга с ноды: IP и задержка",
+        "tags": [
+          "routing"
+        ]
+      }
+    },
+    "/api/v1/nodes/{id}/routing/test": {
+      "post": {
+        "operationId": "test-node-routing",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RouteTestInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RouteTestResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Тест маршрута: какое правило сработает и куда уйдёт трафик",
+        "tags": [
+          "routing"
+        ]
+      }
+    },
     "/api/v1/nodes/{id}/speedtest": {
       "post": {
         "description": "Задержка, разброс и потери по 20 DNS-запросам к 1.1.1.1, затем загрузка и отдача через speed.cloudflare.com: каждое до 8 секунд или до лимита объёма, что наступит раньше, не больше 250 МБ на загрузку и 100 МБ на отдачу. Занимает около 20 секунд; пользователи ноды могут почувствовать нагрузку на время теста. Одновременно на ноде идёт один тест, на одну ноду не чаще раза в 5 минут (иначе 429 speed_test_cooldown).",
@@ -26818,6 +28116,872 @@
         "tags": [
           "promocodes"
         ]
+      }
+    },
+    "/api/v1/routing/geo": {
+      "get": {
+        "operationId": "get-routing-geo",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GeoStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Geo-базы роутинга на панели",
+        "tags": [
+          "routing"
+        ]
+      },
+      "patch": {
+        "operationId": "update-routing-geo",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GeoConfig"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GeoStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Откуда брать geo-базы и обновлять ли их сами",
+        "tags": [
+          "routing"
+        ],
+        "x-session-only": true
+      }
+    },
+    "/api/v1/routing/geo/names": {
+      "get": {
+        "operationId": "list-routing-geo-names",
+        "parameters": [
+          {
+            "explode": false,
+            "in": "query",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "geosite",
+                "geoip"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutingGeoNamesOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Категории geosite или коды geoip загруженной базы",
+        "tags": [
+          "routing"
+        ]
+      }
+    },
+    "/api/v1/routing/geo/refresh": {
+      "post": {
+        "operationId": "refresh-routing-geo",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoutingGeoRefreshInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GeoStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Скачать geo-базы сейчас",
+        "tags": [
+          "routing"
+        ],
+        "x-session-only": true
+      }
+    },
+    "/api/v1/routing/groups": {
+      "get": {
+        "operationId": "list-routing-groups",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/EgressGroup"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Группы выхода",
+        "tags": [
+          "routing"
+        ]
+      },
+      "post": {
+        "operationId": "create-routing-group",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EgressGroupInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EgressGroup"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Добавить группу выхода",
+        "tags": [
+          "routing"
+        ],
+        "x-session-only": true
+      }
+    },
+    "/api/v1/routing/groups/{id}": {
+      "delete": {
+        "operationId": "delete-routing-group",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Удалить группу выхода",
+        "tags": [
+          "routing"
+        ],
+        "x-session-only": true
+      },
+      "patch": {
+        "operationId": "update-routing-group",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EgressGroupInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EgressGroup"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Изменить группу выхода",
+        "tags": [
+          "routing"
+        ],
+        "x-session-only": true
+      }
+    },
+    "/api/v1/routing/outbounds": {
+      "get": {
+        "operationId": "list-routing-outbounds",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/EgressOutbound"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Внешние прокси серверного роутинга",
+        "tags": [
+          "routing"
+        ]
+      },
+      "post": {
+        "operationId": "create-routing-outbound",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EgressOutboundInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EgressOutbound"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Добавить внешний прокси",
+        "tags": [
+          "routing"
+        ],
+        "x-session-only": true
+      }
+    },
+    "/api/v1/routing/outbounds/{id}": {
+      "delete": {
+        "operationId": "delete-routing-outbound",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Удалить внешний прокси",
+        "tags": [
+          "routing"
+        ],
+        "x-session-only": true
+      },
+      "patch": {
+        "operationId": "update-routing-outbound",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EgressOutboundInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EgressOutbound"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Изменить внешний прокси",
+        "tags": [
+          "routing"
+        ],
+        "x-session-only": true
+      }
+    },
+    "/api/v1/routing/profiles": {
+      "get": {
+        "operationId": "list-routing-profiles",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RoutingProfile"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Профили правил с правилами и нодами",
+        "tags": [
+          "routing"
+        ]
+      },
+      "post": {
+        "operationId": "create-routing-profile",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoutingProfileInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutingProfile"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Добавить профиль правил",
+        "tags": [
+          "routing"
+        ],
+        "x-session-only": true
+      }
+    },
+    "/api/v1/routing/profiles/{id}": {
+      "delete": {
+        "operationId": "delete-routing-profile",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Удалить профиль правил",
+        "tags": [
+          "routing"
+        ],
+        "x-session-only": true
+      },
+      "patch": {
+        "operationId": "update-routing-profile",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoutingProfileInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutingProfile"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Переименовать профиль правил",
+        "tags": [
+          "routing"
+        ],
+        "x-session-only": true
+      }
+    },
+    "/api/v1/routing/profiles/{id}/rules": {
+      "post": {
+        "operationId": "create-routing-rule",
+        "parameters": [
+          {
+            "description": "Профиль",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Профиль",
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoutingRuleInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutingRule"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Добавить правило в конец профиля",
+        "tags": [
+          "routing"
+        ],
+        "x-session-only": true
+      }
+    },
+    "/api/v1/routing/profiles/{id}/rules/order": {
+      "put": {
+        "operationId": "order-routing-rules",
+        "parameters": [
+          {
+            "description": "Профиль",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Профиль",
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoutingRuleOrderInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Порядок правил профиля",
+        "tags": [
+          "routing"
+        ],
+        "x-session-only": true
+      }
+    },
+    "/api/v1/routing/profiles/{id}/rules/{rule_id}": {
+      "delete": {
+        "operationId": "delete-routing-rule",
+        "parameters": [
+          {
+            "description": "Профиль",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Профиль",
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Удалить правило",
+        "tags": [
+          "routing"
+        ],
+        "x-session-only": true
+      },
+      "patch": {
+        "operationId": "update-routing-rule",
+        "parameters": [
+          {
+            "description": "Профиль",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Профиль",
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoutingRuleInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutingRule"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Изменить правило",
+        "tags": [
+          "routing"
+        ],
+        "x-session-only": true
       }
     },
     "/api/v1/security/presets": {
