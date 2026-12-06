@@ -16,22 +16,26 @@ import (
 	"mikan/internal/panel/safefetch"
 )
 
-// listServer is a list's server on httptest's 127.0.0.1, and a client that treats that one
-// address as a public one: everything else is judged as the panel judges it.
+// listServer is a list's server on httptest's 127.0.0.1, and a client of it (listClient).
 func listServer(t *testing.T, mux *http.ServeMux, timeout time.Duration) (*httptest.Server, *safefetch.Client) {
 	t.Helper()
 	srv := httptest.NewTLSServer(mux)
 	t.Cleanup(srv.Close)
+	return srv, listClient(srv, timeout)
+}
+
+// listClient is a client of srv that treats its one address as a public one: everything else
+// is judged as the panel judges it.
+func listClient(srv *httptest.Server, timeout time.Duration) *safefetch.Client {
 	roots := x509.NewCertPool()
 	roots.AddCert(srv.Certificate())
 	server := netip.MustParseAddr("127.0.0.1")
-	f := safefetch.New(safefetch.Options{
+	return safefetch.New(safefetch.Options{
 		Allowed: func(a netip.Addr) bool { return a == server || safefetch.PublicAddr(a) },
 		TLS:     &tls.Config{RootCAs: roots},
 		Timeout: timeout,
 		Agent:   "mikan-panel/test",
 	})
-	return srv, f
 }
 
 // The check is on the address a connection is made to: the panel's own client refuses
@@ -114,17 +118,22 @@ func TestFetchLimits(t *testing.T) {
 		case <-time.After(5 * time.Second):
 		}
 	})
-	srv, f := listServer(t, mux, 300*time.Millisecond)
+	// The sizes are judged with time to spare: under the race detector making and unpacking
+	// the bomb alone took longer than the slow answer's timeout below, which then won.
+	srv, f := listServer(t, mux, 30*time.Second)
 	ctx := context.Background()
 	if body, _, err := getList(ctx, f, srv.URL+"/exact"); err != nil || len(body) != maxListBody {
 		t.Fatalf("at the limit: %d bytes, %v", len(body), err)
 	}
-	for path, want := range map[string]string{"/big": FailTooBig, "/bomb": FailTooBig, "/missing": FailStatus, "/slow": FailTimeout} {
+	for path, want := range map[string]string{"/big": FailTooBig, "/bomb": FailTooBig, "/missing": FailStatus} {
 		if _, _, err := getList(ctx, f, srv.URL+path); failCode(err) != want {
 			t.Errorf("%s: %v, want %s", path, err, want)
 		}
 	}
 	if _, status, _ := getList(ctx, f, srv.URL+"/missing"); status != http.StatusNotFound {
 		t.Fatalf("the status of an answer that is not taken: %d", status)
+	}
+	if _, _, err := getList(ctx, listClient(srv, 300*time.Millisecond), srv.URL+"/slow"); failCode(err) != FailTimeout {
+		t.Errorf("/slow: %v, want %s", err, FailTimeout)
 	}
 }
