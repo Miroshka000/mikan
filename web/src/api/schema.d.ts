@@ -15161,7 +15161,10 @@ export interface operations {
     };
     "check-target": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Нода, чей это протокол: она проверяет сайт из своей сети, и только она пускает к своему сайту на loopback. 0 — проверяет панель */
+                node_id?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;

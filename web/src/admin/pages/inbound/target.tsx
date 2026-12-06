@@ -29,16 +29,20 @@ function TargetBadges({ r }: { r: Target }) {
   );
 }
 
-/** Check the camouflage site or pick one next to the server (and the self-steal option). */
+/**
+ * Check the camouflage site or pick one next to the server (and the self-steal option). The node
+ * checks from its own network, and only it reaches its own site on loopback.
+ */
 export function TargetPicker({ dest, sni, nodeId, onPick }: { dest: string; sni: string; nodeId: number; onPick: (dest: string, sni: string) => void }) {
   // An IP dest is checked with the site name clients send: a TLS handshake needs one.
   const name = destIsIP(dest) ? sni.trim() : "";
   const check = useMutation({
-    mutationFn: () => unwrap(api.POST("/api/v1/inbounds/check-target", { body: { dest: dest.trim(), ...(name ? { sni: name } : {}) } })),
+    mutationFn: () =>
+      unwrap(api.POST("/api/v1/inbounds/check-target", { params: { query: { node_id: nodeId } }, body: { dest: dest.trim(), ...(name ? { sni: name } : {}) } })),
   });
   const resetCheck = check.reset;
-  // A result is about what was checked; an edit makes it stale.
-  useEffect(() => resetCheck(), [dest, sni, resetCheck]);
+  // A result is about what was checked and where; an edit or another node makes it stale.
+  useEffect(() => resetCheck(), [dest, sni, nodeId, resetCheck]);
   const scan = useMutation({ mutationFn: () => unwrap(api.POST("/api/v1/inbounds/scan-targets", { params: { query: { node_id: nodeId } } })) });
   const candidates = scan.data ? [...(scan.data.self_steal?.ok ? [scan.data.self_steal] : []), ...scan.data.results] : [];
   return (

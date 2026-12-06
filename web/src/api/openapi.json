@@ -24107,6 +24107,20 @@
     "/api/v1/inbounds/check-target": {
       "post": {
         "operationId": "check-target",
+        "parameters": [
+          {
+            "description": "Нода, чей это протокол: она проверяет сайт из своей сети, и только она пускает к своему сайту на loopback. 0 — проверяет панель",
+            "explode": false,
+            "in": "query",
+            "name": "node_id",
+            "schema": {
+              "description": "Нода, чей это протокол: она проверяет сайт из своей сети, и только она пускает к своему сайту на loopback. 0 — проверяет панель",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {

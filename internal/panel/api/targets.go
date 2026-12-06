@@ -14,7 +14,8 @@ import (
 )
 
 type checkTargetInput struct {
-	Body struct {
+	NodeID int64 `query:"node_id" minimum:"0" doc:"Нода, чей это протокол: она проверяет сайт из своей сети, и только она пускает к своему сайту на loopback. 0 — проверяет панель"`
+	Body   struct {
 		Dest string `json:"dest" maxLength:"255" doc:"host:port"`
 		SNI  string `json:"sni,omitempty" maxLength:"253" doc:"Имя для клиентов; по умолчанию — хост из dest"`
 	}
@@ -39,9 +40,10 @@ func (h *handlers) registerTargets() {
 	huma.Register(h.api, huma.Operation{OperationID: "scan-targets", Method: http.MethodPost, Path: "/api/v1/inbounds/scan-targets", Summary: "Подобрать цели REALITY рядом с сервером", Tags: []string{"inbounds"}}, h.scanTargets)
 }
 
-// targetDeps is what the shared checks need from the panel. The check form is not tied to
-// a node, so the panel dials the site itself; a scan is the node's, when it can, and so
-// are the checks of a scan: the node's own site on loopback only the node reaches.
+// targetDeps is what the shared checks need from the panel. A scan and a check of a node's
+// protocol are the node's, when it can: the round trips are the ones REALITY will see, and
+// the node's own site on loopback only the node reaches. A check with no node (0) the panel
+// dials itself.
 func (h *handlers) targetDeps(nodeID int64) targets.Deps {
 	d := targets.Deps{Settings: h.d.Settings, Resolve: h.d.Resolve}
 	if h.d.Nodes == nil {
@@ -59,7 +61,12 @@ func (h *handlers) targetDeps(nodeID int64) targets.Deps {
 }
 
 func (h *handlers) checkTarget(ctx context.Context, in *checkTargetInput) (*checkTargetOutput, error) {
-	r, err := h.targetDeps(0).Check(ctx, in.Body.Dest, in.Body.SNI)
+	if in.NodeID != 0 {
+		if _, err := h.nodeOf(ctx, in.NodeID); err != nil {
+			return nil, err
+		}
+	}
+	r, err := h.targetDeps(in.NodeID).Check(ctx, in.Body.Dest, in.Body.SNI)
 	switch {
 	case errors.Is(err, targets.ErrBadDest):
 		return nil, huma.Error422UnprocessableEntity("bad_dest", &huma.ErrorDetail{Location: "body.dest", Message: "dest_format"})
