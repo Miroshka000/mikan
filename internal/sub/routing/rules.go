@@ -12,10 +12,12 @@ import (
 )
 
 // The admin's own Clash rules: one per line, TYPE,VALUE,TARGET with no-resolve where mihomo
-// takes it, "#" comments and blank lines allowed. They go before the built-in routing in
-// every profile, read into Rule: each core writes them its own way, and leaves out what it
-// has no counterpart for. One rule mihomo cannot parse fails the whole profile in every
-// app, so each line is checked when saved and again before it is served.
+// takes it, or a logic rule of such conditions (AND, OR, NOT: logic.go), "#" comments and
+// blank lines allowed. A target is a policy, the main or the automatic group, PROXY, or
+// servers of the client's (ServerTarget: a node, an inbound, a protocol). They go before the
+// built-in routing in every profile, read into Rule: each core writes them its own way, and
+// leaves out what it has no counterpart for. One rule mihomo cannot parse fails the whole
+// profile in every app, so each line is checked when saved and again before it is served.
 
 const (
 	MaxRules    = 500
@@ -71,8 +73,32 @@ func RuleTargets(g model.GroupNames) []string {
 }
 
 // ParseRules checks the admin's text line by line and returns the rules: types in upper
-// case, spaces around commas gone, the target as one of RuleTargets.
+// case, spaces around commas gone, the target as one of RuleTargets or of ServerTarget. A
+// node or an inbound a target names need not be there (CheckRules checks that on save): one
+// deleted since goes to the main group in the profiles.
 func ParseRules(text string, g model.GroupNames) ([]Rule, error) {
+	return parseRules(text, g, nil)
+}
+
+// CheckRules is ParseRules with each target of a node or an inbound checked by have as well:
+// one have does not take is refused by its line (rule_node, rule_inbound).
+func CheckRules(text string, g model.GroupNames, have func(Target) bool) ([]Rule, error) {
+	return parseRules(text, g, have)
+}
+
+// refCode is the refusal of a target of a node or an inbound have does not take; "" for any
+// other target, and for any with no have.
+func refCode(t Target, have func(Target) bool) string {
+	if have == nil || t.Kind != ToNode && t.Kind != ToInbound || have(t) {
+		return ""
+	}
+	if t.Kind == ToNode {
+		return "rule_node"
+	}
+	return "rule_inbound"
+}
+
+func parseRules(text string, g model.GroupNames, have func(Target) bool) ([]Rule, error) {
 	var out []Rule
 	for i, raw := range strings.Split(text, "\n") {
 		line := strings.TrimSpace(strings.TrimSuffix(raw, "\r"))
@@ -86,6 +112,9 @@ func ParseRules(text string, g model.GroupNames) ([]Rule, error) {
 			return nil, &RuleError{Line: i + 1, Code: "rules_too_many"}
 		}
 		rule, code := parseRule(line, g)
+		if code == "" {
+			code = refCode(rule.To, have)
+		}
 		if code != "" {
 			return nil, &RuleError{Line: i + 1, Code: code}
 		}
@@ -94,7 +123,34 @@ func ParseRules(text string, g model.GroupNames) ([]Rule, error) {
 	return out, nil
 }
 
+// ServersNamed are the targets of servers the routes (their services and lists) and the rules
+// of text name, a line that does not parse left out: what a save does not check again once
+// they are saved.
+func ServersNamed(r Routes, text string) map[Target]bool {
+	out := map[Target]bool{}
+	for _, t := range r.Services {
+		if st := ServiceTarget(t); st.Servers() {
+			out[st] = true
+		}
+	}
+	for _, l := range r.Lists {
+		if st := ServiceTarget(l.Target); st.Servers() {
+			out[st] = true
+		}
+	}
+	for _, line := range strings.Split(text, "\n") {
+		// The groups' names are of no target of servers.
+		if rule, code := parseRule(strings.TrimSpace(line), model.GroupNames{}); code == "" && rule.To.Servers() {
+			out[rule.To] = true
+		}
+	}
+	return out
+}
+
 func parseRule(line string, g model.GroupNames) (Rule, string) {
+	if typ, _, _ := strings.Cut(line, ","); isLogic(strings.ToUpper(strings.TrimSpace(typ))) {
+		return parseLogicRule(line, g)
+	}
 	f := strings.Split(line, ",")
 	for i := range f {
 		f[i] = strings.TrimSpace(f[i])
@@ -102,30 +158,48 @@ func parseRule(line string, g model.GroupNames) (Rule, string) {
 	if len(f) < 3 || len(f) > 4 {
 		return Rule{}, "rule_format"
 	}
-	typ := strings.ToUpper(f[0])
-	kind, ok := ruleKinds[typ]
-	if !ok {
-		return Rule{}, "rule_type"
-	}
-	if !validValue(kind, typ, f[1]) {
-		return Rule{}, "rule_value"
+	m, code := plain(f[0], f[1])
+	if code != "" {
+		return Rule{}, code
 	}
 	to, ok := ruleTarget(f[2], g)
 	if !ok {
 		return Rule{}, "rule_target"
 	}
-	m := Match{Type: typ, Value: f[1]}
 	if len(f) == 4 {
-		if !strings.EqualFold(f[3], "no-resolve") || !noResolve[typ] {
-			return Rule{}, "rule_option"
+		if m, code = option(m, f[3]); code != "" {
+			return Rule{}, code
 		}
-		m.NoResolve = true
 	}
 	return Rule{When: []Match{m}, To: to}, ""
 }
 
+// plain is the plain condition of the type and the value: the type in upper case, one of
+// ruleKinds, and a value it takes.
+func plain(typ, value string) (Match, string) {
+	typ = strings.ToUpper(typ)
+	kind, ok := ruleKinds[typ]
+	if !ok {
+		return Match{}, "rule_type"
+	}
+	if !validValue(kind, value) {
+		return Match{}, "rule_value"
+	}
+	return Match{Type: typ, Value: value}, ""
+}
+
+// option is m with the option after its value: no-resolve, of a type that resolves.
+func option(m Match, opt string) (Match, string) {
+	if !strings.EqualFold(opt, "no-resolve") || !noResolve[m.Type] {
+		return Match{}, "rule_option"
+	}
+	m.NoResolve = true
+	return m, ""
+}
+
 // ruleTarget is the target the admin typed: a built-in policy in any case, a group by its
-// name as it is, PROXY ahead of the main group so that a rule to PROXY stays to PROXY.
+// name as it is, PROXY ahead of the main group so that a rule to PROXY stays to PROXY, or
+// servers of the client's (ServerTarget).
 func ruleTarget(s string, g model.GroupNames) (Target, bool) {
 	switch {
 	case strings.EqualFold(s, "DIRECT"):
@@ -141,10 +215,10 @@ func ruleTarget(s string, g model.GroupNames) (Target, bool) {
 	case s == g.Auto:
 		return Target{Kind: ToAuto}, true
 	}
-	return Target{}, false
+	return ServerTarget(s)
 }
 
-func validValue(kind ruleKind, typ, v string) bool {
+func validValue(kind ruleKind, v string) bool {
 	if v == "" {
 		return false
 	}

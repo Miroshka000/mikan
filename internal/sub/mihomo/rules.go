@@ -11,10 +11,11 @@ import (
 var ruleSince = map[string]apps.Version{"DOMAIN-REGEX": {1, 18, 2}, "IP-ASN": {1, 18, 2}, "SRC-GEOIP": {1, 18, 4}, "DOMAIN-WILDCARD": {1, 19, 12}}
 
 // RulesFor are the rules an app's core parses. A rule it does not know fails the whole
-// profile, so a younger type goes only to a mihomo app that names a core with it.
+// profile, so a younger type goes only to a mihomo app that names a core with it, a logic
+// rule of one too.
 func RulesFor(rules []routing.Rule, app apps.App) []routing.Rule {
 	ok := func(r routing.Rule) bool {
-		for _, m := range r.When {
+		for _, m := range routing.Leaves(r.When) {
 			if since, young := ruleSince[m.Type]; young && !(app.Family == apps.FamilyMihomo && app.Core.Known() && app.Core.AtLeast(since)) {
 				return false
 			}

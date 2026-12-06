@@ -1,6 +1,7 @@
 package routing
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 
@@ -28,7 +29,7 @@ func TestNewIntent(t *testing.T) {
 	if ads.To.Kind != ToReject || ai.To != (Target{Kind: ToNode, Node: 2}) || in.Routes[3].To.Kind != ToDirect || in.Routes[1].To.Kind != ToMain {
 		t.Fatalf("targets: %+v", in.Routes)
 	}
-	if list.Rules[0] != (Match{Type: "RULE-SET", Value: "own-ip", NoResolve: true}) || list.Lists[0].Since != MRSSince || list.To.Kind != ToReject {
+	if !reflect.DeepEqual(list.Rules[0], Match{Type: "RULE-SET", Value: "own-ip", NoResolve: true}) || list.Lists[0].Since != MRSSince || list.To.Kind != ToReject {
 		t.Fatalf("own list: %+v", list)
 	}
 	if ru.To.Kind != ToDirect || len(ru.Rules) != len(DirectSets[0].Providers) || blocked.To.Kind != ToMain || blocked.Rules[0].Value != BlockedLists[0].Name {
@@ -69,7 +70,7 @@ func TestIntentSequence(t *testing.T) {
 		{Rules: []Match{{Type: "DOMAIN-SUFFIX", Value: "ads.example"}}, To: Target{Kind: ToReject}},
 	}
 	gs := BuildGroups([]model.Proxy{{Name: "US", Node: 2}, {Name: "NL", Node: 1}}, nil, model.GroupNames{Main: "VPN", Auto: "Auto"},
-		Servers{}, Balance{Type: model.URLTest}, routes, "en")
+		Servers{}, Balance{Type: model.URLTest}, routes, in.Own, "en")
 	var asked []int
 	to := func(t Target, route int) Target {
 		asked = append(asked, route)
@@ -172,7 +173,7 @@ func TestReadRule(t *testing.T) {
 		"MATCH,REJECT-DROP":                         {To: Target{Kind: ToDrop}},
 	} {
 		got, ok := ReadRule(in)
-		if !ok || !slices.Equal(got.When, want.When) || got.To != want.To {
+		if !ok || !reflect.DeepEqual(got.When, want.When) || got.To != want.To {
 			t.Errorf("%s: %+v %v", in, got, ok)
 		}
 	}
@@ -181,7 +182,7 @@ func TestReadRule(t *testing.T) {
 			t.Errorf("%s read", bad)
 		}
 	}
-	if m, ok := ReadMatch("IP-CIDR,149.154.160.0/20,no-resolve"); !ok || m[0] != (Match{Type: "IP-CIDR", Value: "149.154.160.0/20", NoResolve: true}) {
+	if m, ok := ReadMatch("IP-CIDR,149.154.160.0/20,no-resolve"); !ok || !reflect.DeepEqual(m, []Match{{Type: "IP-CIDR", Value: "149.154.160.0/20", NoResolve: true}}) {
 		t.Fatalf("a list's line: %+v", m)
 	}
 }

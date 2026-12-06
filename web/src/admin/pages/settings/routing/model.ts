@@ -21,7 +21,8 @@ export const MODES = [
   { id: "blocked", title: "settings.routingBlocked", sub: "settings.routingBlockedSub" },
 ] as const;
 
-// Where a service or a list can go; "node:<id>" ones follow from the nodes (useTargets).
+// Where a service or a list can go; the targets of servers (node:, inbound:, proto:) follow from
+// the panel's nodes and connections (useServerTargets).
 export const TARGETS = [
   { id: "", label: "settings.routesFollow" },
   { id: "vpn", label: "settings.routesVpn" },

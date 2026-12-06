@@ -49,8 +49,9 @@ func Render(p profile.Profile, g model.GroupNames, m routing.Mode, t model.Templ
 
 // Notes are what xray makes of the groups of p's profile it cannot carry as they are
 // (Balance), for the admin panel's preview: of the own Clash profile t, or of the built-in
-// groups. The main group is no select in xray: its choices are the app's list of configs.
-// An own xray template has its balancers as the admin wrote them: no notes.
+// groups, and of the targets of servers among these that xray carries none of (their rules
+// go to the main group). The main group is no select in xray: its choices are the app's list
+// of configs. An own xray template has its balancers as the admin wrote them: no notes.
 func Notes(p profile.Profile, g model.GroupNames, m routing.Mode, t model.Template) []model.Note {
 	if t.Core == model.CoreXray {
 		return nil
@@ -65,7 +66,7 @@ func Notes(p profile.Profile, g model.GroupNames, m routing.Mode, t model.Templa
 			out = append(out, n)
 		}
 	}
-	return out
+	return append(out, pl.empty...)
 }
 
 // Dropped are what xray leaves out of p's profile as Render makes it, for the admin panel's
@@ -129,25 +130,49 @@ type plan struct {
 	picks []string
 	// dropped are the conditions xray has no form of, for the preview (Dropped).
 	dropped []model.Note
+	// empty are the built-in groups' targets of servers the client has none of xray carries
+	// (routing.Groups.Empty), for the preview (Notes).
+	empty []model.Note
 }
 
 // drop tells the preview of the conditions xray left out, once: of the first one it has no
-// form of, a list it has no categories for, a category the usual geodata lacks, or the
-// condition; of none, the conditions together (two on one field).
+// form of (unmatched), a list it has no categories for, a category the usual geodata lacks,
+// the logic condition or the plain one; of none, the conditions together (two on one field).
 func (pl *plan) drop(when []routing.Match) {
 	subject, code := strings.TrimSuffix(routing.Rule{When: when}.Clash(""), ","), "rule_unsupported"
-	if i := slices.IndexFunc(when, func(m routing.Match) bool { return matchOf(m, routing.Common) == nil }); i >= 0 {
-		m := when[i]
+	if m, ok := unmatched(when); ok {
 		switch subject = m.Type + "," + m.Value; m.Type {
 		case "RULE-SET":
 			subject, code = m.Value, "list_unsupported"
 		case "GEOSITE", "GEOIP": // lan is always there
 			subject, code = strings.ToLower(m.Type)+":"+strings.ToLower(strings.TrimSpace(m.Value)), "category_missing"
+		case routing.LogicOr, routing.LogicNot:
+			subject = m.Cond()
 		}
 	}
 	if n := note(subject, code); !slices.Contains(pl.dropped, n) {
 		pl.dropped = append(pl.dropped, n)
 	}
+}
+
+// unmatched is the first of the conditions xray has no form of, an AND looked into: an OR or a
+// NOT, or a plain one matchOf has none for with the usual geodata.
+func unmatched(when []routing.Match) (routing.Match, bool) {
+	for _, m := range when {
+		switch m.Type {
+		case routing.LogicAnd:
+			if x, ok := unmatched(m.Of); ok {
+				return x, true
+			}
+		case routing.LogicOr, routing.LogicNot:
+			return m, true
+		default:
+			if matchOf(m, routing.Common) == nil {
+				return m, true
+			}
+		}
+	}
+	return routing.Match{}, false
 }
 
 // tagged is a proxy with its outbound. Balancers select outbounds by the prefix of their
@@ -229,9 +254,11 @@ func builtin(p profile.Profile, g model.GroupNames, m routing.Mode, outs []tagge
 			routes = append(routes, r)
 		}
 	}
-	gs := routing.BuildGroups(p.Proxies, p.Nodes, g, in.Servers, in.Servers.XrayBalance(), routes, p.Lang)
+	// An own rule xray has no form of makes no group either.
+	own := slices.DeleteFunc(slices.Clone(in.Own), func(r routing.Rule) bool { return fields(r.When, routing.Common) == nil })
+	gs := routing.BuildGroups(p.Proxies, p.Nodes, g, in.Servers, in.Servers.XrayBalance(), routes, own, p.Lang)
 	pl := plan{outbounds: outs, groups: gs.List, dns: in.Resolvers(), servers: in.Servers,
-		choice: map[string]bool{g.Main: true, model.AliasGroup: true}, dropped: left.dropped}
+		choice: map[string]bool{g.Main: true, model.AliasGroup: true}, dropped: left.dropped, empty: gs.EmptyNotes(core)}
 	pre, routed, tail, final := in.Sequence(p.Direct, routes, gs.Resolve)
 	for _, part := range [][]routing.Rule{pre, routed, tail} {
 		for _, r := range part {

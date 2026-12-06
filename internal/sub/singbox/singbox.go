@@ -12,7 +12,7 @@
 // XHTTP and the mihomo-only protocols (build.ForApp leaves them out already), a self-signed
 // certificate pinned by its hash (sing-box pins a public key, from 1.13 on), a Shadowsocks
 // plugin but obfs and v2ray-plugin, smux sing-box has no counterpart for, .mrs lists,
-// rule types of mihomo's own, logic rules but AND.
+// rule types of mihomo's own. The logic rules (AND, OR, NOT) are logical rules.
 package singbox
 
 import (
@@ -83,6 +83,10 @@ type plan struct {
 	// from Russia stalls under TSPU throttling.
 	tunnelDNS bool
 	main      string
+	// pins and empty are the built-in groups' of the targets of servers (routing.Groups):
+	// what the preview tells of the targets the client has no server of (emptyNotes).
+	pins  map[string]routing.Target
+	empty []routing.Target
 }
 
 // planOf is the plan of the own Clash profile t for p, or of the panel's routing when t is
@@ -112,8 +116,8 @@ func builtin(p profile.Profile, g model.GroupNames, m routing.Mode) plan {
 	// A list of a younger mihomo type or format (routing.Provider.Since) has no sing-box
 	// counterpart, and neither have the conditions that read it.
 	routes := routing.Narrow(in.Routes, func(pr routing.Provider) bool { return !pr.Since.Known() })
-	gs := routing.BuildGroups(p.Proxies, p.Nodes, g, in.Servers, in.Servers.SingBoxBalance(), routes, p.Lang)
-	pl := plan{proxies: p.Proxies, groups: gs.List, lists: map[string]routing.Provider{}, dns: in.Resolvers(), main: g.Main}
+	gs := routing.BuildGroups(p.Proxies, p.Nodes, g, in.Servers, in.Servers.SingBoxBalance(), routes, in.Own, p.Lang)
+	pl := plan{proxies: p.Proxies, groups: gs.List, lists: map[string]routing.Provider{}, dns: in.Resolvers(), main: g.Main, pins: gs.Pins, empty: gs.Empty}
 	// The panel's own nameservers only: one the admin gave without "#group" goes as given.
 	pl.tunnelDNS = pl.dns.FakeIP && len(in.DNS.Nameserver) == 0
 	for _, r := range routes {

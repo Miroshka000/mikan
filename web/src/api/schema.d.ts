@@ -8191,10 +8191,10 @@ export interface components {
         };
         Note: {
             /** @enum {string} */
-            code: "fallback_fastest" | "balance_fastest" | "balance_random" | "balance_flat" | "select_first" | "chain_group_hop" | "chain_dialer_taken" | "proxy_unsupported" | "rule_unsupported" | "list_unsupported" | "dns_policy_unsupported" | "category_missing";
+            code: "fallback_fastest" | "balance_fastest" | "balance_random" | "balance_flat" | "select_first" | "chain_group_hop" | "chain_dialer_taken" | "proxy_unsupported" | "rule_unsupported" | "list_unsupported" | "dns_policy_unsupported" | "category_missing" | "target_empty";
             /** @enum {string} */
             core: "mihomo" | "singbox" | "xray";
-            /** @description О чём заметка: группа, условие TYPE,VALUE, список, ключ политики DNS, сервер или geosite:NAME */
+            /** @description О чём заметка: группа, условие TYPE,VALUE или логическое правило, список, ключ политики DNS, сервер, geosite:NAME или цель node:<id>, inbound:<id>, proto:<тип> */
             group: string;
         };
         NoteText: {
@@ -9222,7 +9222,7 @@ export interface components {
             starter?: boolean;
         };
         PreviewSubTemplateOutputBody: {
-            /** @description Что sing-box и Xray делают с шаблоном Clash, которого не могут передать как есть: ближайший вид группы; сервер, правило, список, политика DNS или категория, которые они опускают */
+            /** @description Что sing-box и Xray делают с шаблоном Clash, которого не могут передать как есть: ближайший вид группы; сервер, правило, список, политика DNS или категория, которые они опускают. И цели правил и сервисов, у которых нет серверов (target_empty): они идут в главную группу */
             notes: components["schemas"]["Note"][];
             /** @description Что получит пользователь со всеми подключениями: профиль Clash (YAML), конфиг sing-box или список конфигов Xray (JSON); ключи — заглушки */
             profile: string;
@@ -9969,7 +9969,7 @@ export interface components {
             sub_rules?: string;
         };
         RoutesPreviewOutputBody: {
-            /** @description Что ядра sing-box и Xray делают с профилем, которого не могут передать как есть: ближайший вид группы; сервер, правило, список, политика DNS или категория, которые они опускают */
+            /** @description Что ядра sing-box и Xray делают с профилем, которого не могут передать как есть: ближайший вид группы; сервер, правило, список, политика DNS или категория, которые они опускают. И цели правил и сервисов, у которых нет серверов (target_empty): они идут в главную группу */
             notes: components["schemas"]["Note"][];
             /** @description Профиль Clash (YAML) пользователя со всеми подключениями; ключи — заглушки */
             profile: string;
@@ -10353,14 +10353,14 @@ export interface components {
             sub_port: number;
             /** @description sub_port_busy — сохранённый порт занят на сервере, подписки пока идут через порт панели */
             sub_port_error?: string;
-            /** @description Куда идут сервисы (services: id → vpn, direct, block или node:<id>), какие приложения и сайты идут мимо VPN (direct) и свои DNS (dns). Каталог — GET /api/v1/settings/routes/catalog */
+            /** @description Куда идут сервисы (services: id → vpn, direct, block, node:<id>, inbound:<id> или proto:<тип>), какие приложения и сайты идут мимо VPN (direct) и свои DNS (dns). Каталог — GET /api/v1/settings/routes/catalog */
             sub_routes: components["schemas"]["Routes"];
             /**
              * @description Маршруты в Clash-приложениях: ru_direct — российские сайты и IP напрямую по геобазам mihomo, all — всё через VPN, blocked — через VPN только заблокированное (списки privWL-clash), остальное напрямую
              * @enum {string}
              */
             sub_routing: "ru_direct" | "all" | "blocked";
-            /** @description Свои правила Clash: по строке TYPE,VALUE,TARGET[,no-resolve]; # — комментарий */
+            /** @description Свои правила Clash: по строке TYPE,VALUE,TARGET[,no-resolve] или логическое AND/OR/NOT,((TYPE,VALUE),(TYPE,VALUE)),TARGET; TARGET — DIRECT, REJECT, REJECT-DROP, PROXY, группа, node:<id>, inbound:<id> или proto:<тип>; # — комментарий */
             sub_rules: string;
             /** @description Название подписки в приложениях (заголовок profile-title); пусто — бренд. Переменные: {brand} — бренд, {name} — имя пользователя, {date} — дата окончания (ДД.ММ.ГГГГ, МСК), {days} — дней осталось, {used} — израсходовано, {left} — осталось трафика, {total} — всего, {devices} — привязанные устройства (2/3); без срока или лимита — ∞ */
             sub_title: string;

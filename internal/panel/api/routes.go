@@ -3,11 +3,13 @@ package api
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"mikan/internal/panel/settings"
 	"mikan/internal/panel/subsrc"
 	submodel "mikan/internal/sub/model"
 	"mikan/internal/sub/routing"
@@ -51,7 +53,7 @@ type routesPreviewOutput struct {
 	Body struct {
 		Profile string `json:"profile" doc:"Профиль Clash (YAML) пользователя со всеми подключениями; ключи — заглушки"`
 		// Notes are empty for a starter.
-		Notes []submodel.Note `json:"notes" doc:"Что ядра sing-box и Xray делают с профилем, которого не могут передать как есть: ближайший вид группы; сервер, правило, список, политика DNS или категория, которые они опускают"`
+		Notes []submodel.Note `json:"notes" doc:"Что ядра sing-box и Xray делают с профилем, которого не могут передать как есть: ближайший вид группы; сервер, правило, список, политика DNS или категория, которые они опускают. И цели правил и сервисов, у которых нет серверов (target_empty): они идут в главную группу"`
 	}
 }
 
@@ -73,20 +75,62 @@ func (h *handlers) routesCatalog(context.Context, *struct{}) (*routesCatalogOutp
 	return out, nil
 }
 
-// nodeExists is whether the panel has a node of the id, for routing.Routes.Check: a service
-// or a list sent to one server needs the server to be there.
-func (h *handlers) nodeExists(ctx context.Context) func(int64) bool {
-	return func(id int64) bool {
-		_, err := h.d.Store.Q.GetNode(ctx, id)
-		return err == nil
+// targetsHave is what a save checks a target of a node or an inbound by (routing.Routes.Check,
+// routing.CheckRules): one the panel has, the nodes and the inbounds read once, or one a saved
+// routing names already (savedTargets). Deleted since, that one goes to the main group in the
+// profiles, and a save of something else is not refused for it.
+func (h *handlers) targetsHave(ctx context.Context) (func(routing.Target) bool, error) {
+	have, err := h.savedTargets(ctx)
+	if err != nil {
+		return nil, err
 	}
+	nodes, err := h.d.Store.Q.ListNodes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	inbounds, err := h.d.Store.Q.ListInbounds(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, n := range nodes {
+		have[routing.Target{Kind: routing.ToNode, Node: n.ID}] = true
+	}
+	for _, in := range inbounds {
+		have[routing.Target{Kind: routing.ToInbound, Inbound: in.ID}] = true
+	}
+	return func(t routing.Target) bool { return have[t] }, nil
+}
+
+// savedTargets are the targets of servers the saved routing names: the settings' (sub_routes,
+// sub_rules) and each simple template's.
+func (h *handlers) savedTargets(ctx context.Context) (map[routing.Target]bool, error) {
+	routes, _, err := settings.Get[routing.Routes](ctx, h.d.Settings, settings.KeyRoutes)
+	if err != nil {
+		return nil, err
+	}
+	rules, err := h.d.Settings.String(ctx, settings.KeyRules)
+	if err != nil {
+		return nil, err
+	}
+	out := routing.ServersNamed(routes, rules)
+	templates, err := h.d.Store.Q.ListSimpleSubTemplates(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range templates {
+		r := subsrc.TemplateRoutingOf(t.Routing.String)
+		maps.Copy(out, routing.ServersNamed(r.Routes, r.Rules))
+	}
+	return out, nil
 }
 
 func (h *handlers) routesPreview(ctx context.Context, in *routesPreviewInput) (*routesPreviewOutput, error) {
 	if h.d.RoutesPreview == nil {
 		return nil, huma.Error503ServiceUnavailable("preview_unavailable")
 	}
-	if err := in.Body.SubRoutes.Check(h.nodeExists(ctx)); err != nil {
+	// A node or an inbound that is gone is no refusal here: its routes go to the main group,
+	// and the preview's notes tell of it.
+	if err := in.Body.SubRoutes.Check(nil); err != nil {
 		return nil, fieldErr("body.sub_routes", err.Error())
 	}
 	req := subsrc.PreviewRequest{Mode: routing.ParseMode(in.Body.SubRouting), Routes: in.Body.SubRoutes, Rules: in.Body.SubRules}

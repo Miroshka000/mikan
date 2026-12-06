@@ -2,6 +2,7 @@ package routing
 
 import (
 	"errors"
+	"maps"
 	"strings"
 	"testing"
 
@@ -53,7 +54,7 @@ func TestParseRules(t *testing.T) {
 		"DOMAIN,example.com":                             "rule_format",
 		"DOMAIN,example.com,DIRECT,no-resolve,x":         "rule_format",
 		"RULE-SET,ads,REJECT":                            "rule_type",
-		"AND,((DOMAIN,a.com)),DIRECT":                    "rule_type",
+		"AND,((DOMAIN,a.com)),DIRECT":                    "rule_logic",
 		"MATCH,DIRECT":                                   "rule_format",
 		"DOMAIN,exa mple.com,DIRECT":                     "rule_value",
 		"DOMAIN,a..com,DIRECT":                           "rule_value",
@@ -103,5 +104,33 @@ func TestServedRules(t *testing.T) {
 func TestRuleTargets(t *testing.T) {
 	if got := strings.Join(RuleTargets(testGroups), ","); got != "DIRECT,REJECT,REJECT-DROP,PROXY,Мой VPN,Быстрый" {
 		t.Fatalf("targets: %s", got)
+	}
+}
+
+// On save a rule to a node or an inbound the panel has not is refused by its line, a protocol
+// the routing checks itself; ParseRules, of the served rules, takes them all. The targets the
+// saved routing names are what a save does not check again.
+func TestCheckRules(t *testing.T) {
+	have := func(t Target) bool { return t == Target{Kind: ToNode, Node: 2} }
+	text := "DOMAIN,a.com,node:2\nOR,((DOMAIN,b.com),(DOMAIN,c.com)),proto:vless\n# c\nDOMAIN,d.com,inbound:7"
+	for in, want := range map[string]RuleError{text: {Line: 4, Code: "rule_inbound"}, "DOMAIN,a.com,DIRECT\nDOMAIN,a.com,node:3": {Line: 2, Code: "rule_node"}} {
+		_, err := CheckRules(in, testGroups, have)
+		var re *RuleError
+		if !errors.As(err, &re) || *re != want {
+			t.Errorf("%q: %v, want %+v", in, err, want)
+		}
+	}
+	if _, err := ParseRules(text, testGroups); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CheckRules(text, testGroups, nil); err != nil {
+		t.Fatalf("no have, no check: %v", err)
+	}
+	named := ServersNamed(Routes{Services: map[string]string{"youtube": "node:5", "ai": TargetVPN},
+		Lists: []RouteList{{Name: "wl", Target: "inbound:4"}, {Name: "bl", Target: TargetBlock}}}, text+"\nDOMAIN,e.com,node:bad")
+	want := map[Target]bool{{Kind: ToNode, Node: 5}: true, {Kind: ToInbound, Inbound: 4}: true, {Kind: ToNode, Node: 2}: true,
+		{Kind: ToProto, Proto: "vless"}: true, {Kind: ToInbound, Inbound: 7}: true}
+	if !maps.Equal(named, want) {
+		t.Fatalf("named: %v", named)
 	}
 }

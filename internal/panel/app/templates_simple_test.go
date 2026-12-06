@@ -143,7 +143,10 @@ func TestSimpleSubTemplatesOverHTTP(t *testing.T) {
 	if code != http.StatusOK || !strings.Contains(starter, "include-all-proxies: true") || !strings.Contains(starter, "DOMAIN-SUFFIX,simple.example,DIRECT") {
 		t.Fatalf("the starter of the routing: %d %s", code, raw)
 	}
-	if code, _, raw := preview(map[string]any{"core": "mihomo", "routing": routingOf("", map[string]string{"youtube": "node:999"})}); code != http.StatusUnprocessableEntity || !strings.Contains(string(raw), "routes_target") {
+	// A server nobody has is no refusal of the preview: the service goes to the main group, and
+	// the notes tell of it.
+	if code, _, raw := preview(map[string]any{"core": "mihomo", "routing": routingOf("", map[string]string{"youtube": "node:999"})}); code != http.StatusOK ||
+		!strings.Contains(string(raw), `{"core":"mihomo","group":"node:999","code":"target_empty"}`) {
 		t.Errorf("the preview of a server nobody has: %d %s", code, raw)
 	}
 	if code, _, raw := preview(map[string]any{"core": "mihomo", "body": starter, "routing": good}); code != http.StatusUnprocessableEntity || !strings.Contains(string(raw), "template_body_or_routing") {

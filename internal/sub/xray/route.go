@@ -21,9 +21,11 @@ import (
 // fields are the conditions of a rule as xray's routing rules carry them, nil when xray
 // cannot match them all with the categories geo has. xray takes the fields of a rule
 // together and the values of a field one or another, so several conditions make one rule,
-// and a list of sites and IPs two.
+// and a list of sites and IPs two. xray has no logic rules: an AND is its conditions among
+// the rest (flatAnd), an OR or a NOT none.
 func fields(when []routing.Match, geo routing.Geodata) []map[string]any {
-	if len(when) == 0 {
+	when, ok := flatAnd(when)
+	if !ok || len(when) == 0 {
 		return nil
 	}
 	out := []map[string]any{{}}
@@ -50,10 +52,31 @@ func fields(when []routing.Match, geo routing.Geodata) []map[string]any {
 	return out
 }
 
+// flatAnd are the conditions with each AND among them, at any depth, as its own conditions:
+// what a rule of xray takes all of. False with an OR or a NOT, which xray has no form of.
+func flatAnd(when []routing.Match) ([]routing.Match, bool) {
+	var out []routing.Match
+	for _, m := range when {
+		switch m.Type {
+		case routing.LogicAnd:
+			of, ok := flatAnd(m.Of)
+			if !ok {
+				return nil, false
+			}
+			out = append(out, of...)
+		case routing.LogicOr, routing.LogicNot:
+			return nil, false
+		default:
+			out = append(out, m)
+		}
+	}
+	return out, true
+}
+
 // resolves says whether a rule of the conditions makes the app resolve a name to match an
 // IP: an IP condition without no-resolve.
 func resolves(when []routing.Match, geo routing.Geodata) bool {
-	for _, m := range when {
+	for _, m := range routing.Leaves(when) {
 		if m.NoResolve {
 			continue
 		}

@@ -65,7 +65,7 @@ func TestServersCheck(t *testing.T) {
 		"xray sampling":       {xray(func(x *XrayServers) { x.Sampling = 101 }), "routes_servers_xray"},
 		"xray interval short": {xray(func(x *XrayServers) { x.Interval = 5 }), "routes_servers_xray"},
 	} {
-		if err := (Routes{Servers: c.s}).Check(func(int64) bool { return false }); err == nil || err.Error() != c.code {
+		if err := (Routes{Servers: c.s}).Check(func(Target) bool { return false }); err == nil || err.Error() != c.code {
 			t.Errorf("%s: %v, want %s", name, err, c.code)
 		}
 	}

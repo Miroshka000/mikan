@@ -2,6 +2,8 @@ package mihomo
 
 import (
 	"os"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -122,6 +124,66 @@ func TestFragmentOptsInChainsLoadInCitrus(t *testing.T) {
 	}
 }
 
+// geoInLogic is a condition of geodata inside a logic rule's brackets, its value with it.
+var geoInLogic = regexp.MustCompile(`\((GEOSITE|GEOIP|IP-ASN),[^,()]*`)
+
+// The admin's logic rules and rules to servers load in Citrus as the panel writes them: AND,
+// OR and NOT one in another with no-resolve and geodata inside, the groups of a node, an
+// inbound and a protocol of the own rules and of the services, and a rule to a node the
+// client has nothing of sent to the main group, which the preview tells of.
+func TestLogicRulesLoadInCitrus(t *testing.T) {
+	u := subtest.Multi()
+	u.Rules = subtest.LogicRules
+	u.Routes = routing.Routes{Services: map[string]string{"youtube": "inbound:101", "twitch": "proto:tuic"}}
+	p := profileOf(u)
+	p.App = apps.Detect(citrusUA, "")
+	p.Rules = RulesFor(p.Rules, p.App)
+	raw, err := Render(p, model.GroupNames{}, routing.RUDirect)
+	if err != nil {
+		t.Fatal(err)
+	}
+	coreAccepts(t, raw)
+	var cfg struct {
+		Rules  []string `json:"rules"`
+		Groups []struct {
+			Name    string   `json:"name"`
+			Proxies []string `json:"proxies"`
+		} `json:"proxy-groups"`
+	}
+	if err := unmarshalProfile(raw, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	first := map[int64]string{}
+	for _, x := range slices.Backward(p.Proxies) {
+		first[x.Inbound] = x.Name
+	}
+	for _, want := range []string{
+		"AND,((NETWORK,UDP),(DST-PORT,3478-3479)),📌 🇺🇸 США",
+		"OR,((PROCESS-NAME,Telegram.exe),(GEOSITE,telegram)),📌 Hysteria2",
+		"AND,((DOMAIN-SUFFIX,example.org),(NOT,((NETWORK,UDP)))),📌 " + first[100],
+		"AND,((DOMAIN-KEYWORD,openai),(NETWORK,TCP)),VPN",
+		"OR,((AND,((DOMAIN-SUFFIX,example.com),(NETWORK,TCP))),(IP-CIDR,198.18.0.0/15,no-resolve)),REJECT",
+		"NOT,((OR,((NETWORK,TCP),(NETWORK,UDP)))),REJECT-DROP",
+		"GEOSITE,youtube,📺 YouTube",
+		"GEOSITE,twitch,📡 Twitch",
+	} {
+		if !slices.Contains(cfg.Rules, want) {
+			t.Errorf("no rule %s in %q", want, cfg.Rules)
+		}
+	}
+	groups := map[string][]string{}
+	for _, g := range cfg.Groups {
+		groups[g.Name] = g.Proxies
+	}
+	if us := groups["📌 🇺🇸 США"]; len(us) < 2 || us[len(us)-1] != "VPN" || groups["📺 YouTube"][0] != first[101] {
+		t.Fatalf("groups: %v", groups)
+	}
+	want := []model.Note{{Core: "mihomo", Subject: "node:9", Code: routing.NoteTargetEmpty}}
+	if got := Notes(p, model.GroupNames{}, routing.RUDirect, model.Template{}); !slices.Equal(got, want) {
+		t.Fatalf("notes: %+v", got)
+	}
+}
+
 // TestMain gives the core its process-wide home and log level once, before any test: the
 // core's own goroutines (a proxy closed by its finalizer) read the log level while tests
 // run, so setting it per test is a data race.
@@ -161,6 +223,13 @@ func coreAccepts(t *testing.T, raw []byte) {
 		case "GEOIP", "IP-ASN":
 			rc.Rule[i] = "IP-CIDR,192.0.2.0/24," + rest
 		}
+		// The conditions of a logic rule, in their brackets, the same way.
+		rc.Rule[i] = geoInLogic.ReplaceAllStringFunc(rc.Rule[i], func(c string) string {
+			if strings.HasPrefix(c, "(GEOSITE,") {
+				return "(DOMAIN,geo.invalid"
+			}
+			return "(IP-CIDR,192.0.2.0/24"
+		})
 	}
 	if p := rc.DNS.NameServerPolicy; p != nil {
 		var geo []string

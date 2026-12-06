@@ -6,7 +6,6 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"mikan/internal/sub/apps"
@@ -54,25 +53,6 @@ type Tune struct {
 	RealIP bool `json:"real_ip,omitempty"`
 }
 
-// Targets of a service. "node:<id>" is one server: a group of its own with the node's
-// proxies, and the main group to fall back on.
-const (
-	TargetVPN    = "vpn"
-	TargetDirect = "direct"
-	TargetBlock  = "block"
-	targetNode   = "node:"
-)
-
-// NodeOf is the node a target of "node:<id>" sends to; false for every other target.
-func NodeOf(target string) (int64, bool) {
-	s, ok := strings.CutPrefix(target, targetNode)
-	if !ok {
-		return 0, false
-	}
-	id, err := strconv.ParseInt(s, 10, 64)
-	return id, err == nil && id > 0
-}
-
 // DNS overrides the profile's resolvers (GitHub issue #70); an empty list keeps the
 // panel's own for that key. Servers are as mihomo writes them: an IP, or a URL such as
 // https://dns.alidns.com/dns-query, with "#<group>" to go through a group.
@@ -96,18 +76,74 @@ func (d DNS) Empty() bool {
 }
 
 // Match is one rule without its target: "GEOSITE,youtube" goes to wherever the service goes.
+// A logic one (Logic: Type AND, OR or NOT, as mihomo's logic rules) has no Value and is of
+// its conditions Of: all of them, any of them, or not its one.
 type Match struct {
 	Type, Value string
 	NoResolve   bool // an IP rule that must not make the app resolve the name first
+	Of          []Match
 }
 
-// Rule is the Clash rule of m that sends to target.
+// The types of a logic Match.
+const (
+	LogicAnd = "AND"
+	LogicOr  = "OR"
+	LogicNot = "NOT"
+)
+
+// Logic says whether m is AND, OR or NOT of other conditions (Of).
+func (m Match) Logic() bool { return isLogic(m.Type) }
+
+func isLogic(typ string) bool { return typ == LogicAnd || typ == LogicOr || typ == LogicNot }
+
+// Rule is the Clash rule of m that sends to target: no-resolve after the target, as a rule
+// of its own takes it.
 func (m Match) Rule(target string) string {
+	if m.Logic() {
+		return m.Cond() + "," + target
+	}
 	r := m.Type + "," + m.Value + "," + target
 	if m.NoResolve {
 		r += ",no-resolve"
 	}
 	return r
+}
+
+// Cond is m as a Clash rule writes it without its target: "TYPE,VALUE" with no-resolve where
+// m has it, "OR,((T1,V1),(T2,V2))" for a logic one; mihomo reads no-resolve inside the
+// brackets too.
+func (m Match) Cond() string {
+	if m.Logic() {
+		return m.Type + ",(" + conds(m.Of) + ")"
+	}
+	c := m.Type + "," + m.Value
+	if m.NoResolve {
+		c += ",no-resolve"
+	}
+	return c
+}
+
+// conds are the conditions as a logic rule lists them: "(T1,V1),(T2,V2)".
+func conds(ms []Match) string {
+	parts := make([]string, len(ms))
+	for i, m := range ms {
+		parts[i] = "(" + m.Cond() + ")"
+	}
+	return strings.Join(parts, ",")
+}
+
+// Leaves are the plain conditions of ms and of the logic ones among them, in order: what a
+// core looks at to know whether it takes a rule at all (a type it has none of).
+func Leaves(ms []Match) []Match {
+	var out []Match
+	for _, m := range ms {
+		if m.Logic() {
+			out = append(out, Leaves(m.Of)...)
+		} else {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 // Provider is a rule list the app downloads (a rule-provider), matched by RULE-SET.
@@ -275,17 +311,17 @@ func DirectSetByID(id string) (DirectSet, bool) {
 	return DirectSets[i], true
 }
 
-// Check refuses what would break the profiles: an unknown service, list or target, a node
-// that does not exist, a DNS server or a key of the DNS policy mihomo would not read. The
-// error is a code for the admin panel.
-func (r Routes) Check(nodeExists func(int64) bool) error {
+// Check refuses what would break the profiles: an unknown service, list or target, a node or
+// an inbound have does not take (one the panel has not; nil: any), a DNS server or a key of
+// the DNS policy mihomo would not read. The error is a code for the admin panel.
+func (r Routes) Check(have func(Target) bool) error {
 	target := func(t string) bool {
 		switch t {
 		case TargetVPN, TargetDirect, TargetBlock:
 			return true
 		}
-		n, ok := NodeOf(t)
-		return ok && nodeExists(n)
+		st, ok := ServerTarget(t)
+		return ok && refCode(st, have) == ""
 	}
 	for id, t := range r.Services {
 		if _, ok := serviceByID(id); !ok {

@@ -122,7 +122,7 @@ type previewSubTemplateInput struct {
 type previewSubTemplateOutput struct {
 	Body struct {
 		Profile string          `json:"profile" doc:"Что получит пользователь со всеми подключениями: профиль Clash (YAML), конфиг sing-box или список конфигов Xray (JSON); ключи — заглушки"`
-		Notes   []submodel.Note `json:"notes" doc:"Что sing-box и Xray делают с шаблоном Clash, которого не могут передать как есть: ближайший вид группы; сервер, правило, список, политика DNS или категория, которые они опускают"`
+		Notes   []submodel.Note `json:"notes" doc:"Что sing-box и Xray делают с шаблоном Clash, которого не могут передать как есть: ближайший вид группы; сервер, правило, список, политика DNS или категория, которые они опускают. И цели правил и сервисов, у которых нет серверов (target_empty): они идут в главную группу"`
 	}
 }
 
@@ -327,9 +327,10 @@ func oneContent(body string, r *subsrc.TemplateRouting) error {
 }
 
 // checkTemplateRoutes refuses the routes of a simple template that would break the profiles, as
-// the setting sub_routes is refused (routing.Routes.Check).
-func (h *handlers) checkTemplateRoutes(ctx context.Context, r routing.Routes) error {
-	if err := r.Check(h.nodeExists(ctx)); err != nil {
+// the setting sub_routes is refused (routing.Routes.Check): its nodes and inbounds by have,
+// none for a preview.
+func checkTemplateRoutes(r routing.Routes, have func(routing.Target) bool) error {
+	if err := r.Check(have); err != nil {
 		return fieldErr("body.routing.routes", err.Error())
 	}
 	return nil
@@ -342,7 +343,11 @@ func (h *handlers) templateRouting(ctx context.Context, core submodel.Core, r su
 	if core != submodel.CoreMihomo {
 		return sql.NullString{}, fieldErr("body.core", "template_simple_core")
 	}
-	if err := h.checkTemplateRoutes(ctx, r.Routes); err != nil {
+	have, err := h.targetsHave(ctx)
+	if err != nil {
+		return sql.NullString{}, err
+	}
+	if err := checkTemplateRoutes(r.Routes, have); err != nil {
 		return sql.NullString{}, err
 	}
 	g, err := subsrc.LoadGroups(ctx, h.d.Settings)
@@ -350,7 +355,7 @@ func (h *handlers) templateRouting(ctx context.Context, core submodel.Core, r su
 		return sql.NullString{}, err
 	}
 	r.Rules = strings.TrimRight(r.Rules, " \n\r\t")
-	if _, err := routing.ParseRules(r.Rules, g); err != nil {
+	if _, err := routing.CheckRules(r.Rules, g, have); err != nil {
 		var re *routing.RuleError
 		if !errors.As(err, &re) {
 			return sql.NullString{}, err
@@ -578,13 +583,14 @@ func (h *handlers) previewSubTemplate(ctx context.Context, in *previewSubTemplat
 		return nil, err
 	}
 	// A simple template's routing is checked as it is while it is typed: the routes, which
-	// would break the profile; a rule line that does not parse yet is left out, as the routing
-	// page's preview leaves it.
+	// would break the profile, but for a node or an inbound that is gone (its routes go to the
+	// main group, the notes tell of it); a rule line that does not parse yet is left out, as the
+	// routing page's preview leaves it.
 	if err := oneContent(b.Body, b.Routing); err != nil {
 		return nil, err
 	}
 	if b.Routing != nil {
-		if err := h.checkTemplateRoutes(ctx, b.Routing.Routes); err != nil {
+		if err := checkTemplateRoutes(b.Routing.Routes, nil); err != nil {
 			return nil, err
 		}
 	}

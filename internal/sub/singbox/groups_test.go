@@ -125,14 +125,18 @@ func TestChainInConfig(t *testing.T) {
 // refuse is left out rather than failing the config.
 func TestConditions(t *testing.T) {
 	s := ruleSets{used: map[string]map[string]any{}}
-	for m, want := range map[routing.Match]string{
-		{Type: "DST-PORT", Value: "443/8000-9000"}:   `{"port":[443],"port_range":["8000:9000"]}`,
-		{Type: "SRC-PORT", Value: "53"}:              `{"source_port":[53]}`,
-		{Type: "SRC-IP-CIDR", Value: "10.0.0.0/8"}:   `{"source_ip_cidr":["10.0.0.0/8"]}`,
-		{Type: "PROCESS-PATH", Value: "/usr/bin/x"}:  `{"process_path":["/usr/bin/x"]}`,
-		{Type: "PROCESS-NAME", Value: "ru.sber.app"}: `{"package_name":["ru.sber.app"]}`,
-		{Type: "GEOIP", Value: "LAN"}:                `{"ip_is_private":true}`,
+	for _, x := range []struct {
+		m    routing.Match
+		want string
+	}{
+		{routing.Match{Type: "DST-PORT", Value: "443/8000-9000"}, `{"port":[443],"port_range":["8000:9000"]}`},
+		{routing.Match{Type: "SRC-PORT", Value: "53"}, `{"source_port":[53]}`},
+		{routing.Match{Type: "SRC-IP-CIDR", Value: "10.0.0.0/8"}, `{"source_ip_cidr":["10.0.0.0/8"]}`},
+		{routing.Match{Type: "PROCESS-PATH", Value: "/usr/bin/x"}, `{"process_path":["/usr/bin/x"]}`},
+		{routing.Match{Type: "PROCESS-NAME", Value: "ru.sber.app"}, `{"package_name":["ru.sber.app"]}`},
+		{routing.Match{Type: "GEOIP", Value: "LAN"}, `{"ip_is_private":true}`},
 	} {
+		m, want := x.m, x.want
 		c, ok := s.condition(m)
 		raw, _ := json.Marshal(c)
 		if !ok || string(raw) != want {
