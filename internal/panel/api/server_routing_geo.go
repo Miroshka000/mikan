@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"errors"
-	"slices"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -51,40 +50,22 @@ func (h *handlers) updateRoutingGeo(ctx context.Context, in *routingGeoUpdateInp
 }
 
 func (h *handlers) refreshRoutingGeo(ctx context.Context, in *routingGeoRefreshInput) (*routingGeoOutput, error) {
-	kinds, err := geoRefreshKinds(in.Body.Kinds)
-	if err != nil {
-		return nil, err
-	}
 	if h.d.RoutingGeo == nil {
 		return nil, huma.Error409Conflict("geo_unavailable")
 	}
 	// The download goes on when the page is closed: the base is what it was asked for, and the
-	// manager bounds it by its own timeout.
-	st, err := h.d.RoutingGeo.Refresh(context.WithoutCancel(ctx), kinds)
+	// manager bounds it by its own timeout. The manager refuses a kind it does not know
+	// (routing_geo_kind) and wakes the nodes' sync itself when a base in force changed
+	// (geo.Options.Changed).
+	st, err := h.d.RoutingGeo.Refresh(context.WithoutCancel(ctx), in.Body.Kinds)
 	if errors.Is(err, geo.ErrBusy) {
 		return nil, huma.Error409Conflict("routing_geo_busy")
 	}
 	if err != nil {
-		return nil, err
+		return nil, routingError(err)
 	}
-	// A new base reaches the nodes whose rules name it with their next state.
-	h.d.Changes.SlotsChanged()
-	h.audit(ctx, sessionOf(ctx).AdminID, "routing.geo.refresh", "routing_geo", "", map[string]any{"kinds": kinds})
+	h.audit(ctx, sessionOf(ctx).AdminID, "routing.geo.refresh", "routing_geo", "", map[string]any{"kinds": in.Body.Kinds})
 	return &routingGeoOutput{Body: st}, nil
-}
-
-// geoRefreshKinds are the bases a refresh names, each once; none names both.
-func geoRefreshKinds(kinds []string) ([]string, error) {
-	out := []string{}
-	for _, k := range kinds {
-		if !slices.Contains(geoBaseKinds, k) {
-			return nil, fieldErrValue("body.kinds", "routing_geo_kind", k)
-		}
-		if !slices.Contains(out, k) {
-			out = append(out, k)
-		}
-	}
-	return out, nil
 }
 
 func (h *handlers) listRoutingGeoNames(_ context.Context, in *routingGeoNamesInput) (*routingGeoNamesOutput, error) {

@@ -15,6 +15,7 @@ import (
 
 	"mikan/internal/nodeapi"
 	"mikan/internal/panel/domain"
+	"mikan/internal/panel/geo"
 	"mikan/internal/panel/nodesync"
 	"mikan/internal/panel/store/db"
 )
@@ -68,18 +69,19 @@ type routingFixture struct {
 
 // newRoutingFixture is a panel with the routing on its store: its own node (1), the remote
 // node "far" (2) and the remote node "third" (3). The nodes are faked: none answers yet, and
-// none holds an outbound to check; names are resolved by routingResolve.
-func newRoutingFixture(t *testing.T) *routingFixture {
+// none holds an outbound to check; names are resolved by routingResolve. tweak changes the
+// deps before the panel is made.
+func newRoutingFixture(t *testing.T, tweak ...func(*Deps)) *routingFixture {
 	t.Helper()
 	changed := 0
 	nodes := &routingNodes{health: map[int64]nodesync.HealthView{}, probe: func(string) (nodeapi.ProbeResult, error) {
 		return nodeapi.ProbeResult{}, &nodeapi.Error{Code: noSuchOutbound}
 	}}
 	var routing *domain.Routing
-	f := newHostFixture(t, false, func(d *Deps) {
+	f := newHostFixture(t, false, append([]func(*Deps){func(d *Deps) {
 		routing = &domain.Routing{Store: d.Store, Now: d.Now, Resolve: routingResolve}
 		d.Routing, d.Nodes, d.Changes = routing, nodes, statesChanged{n: &changed}
-	})
+	}}, tweak...)...)
 	if _, err := f.st.CreateNode(context.Background(), db.CreateNodeParams{Name: "third", Address: "203.0.113.6:31234", PublicHost: "203.0.113.6", CreatedAt: 1, UpdatedAt: 1}); err != nil {
 		t.Fatal(err)
 	}
@@ -218,8 +220,7 @@ func TestRoutingChangesNeedTheSession(t *testing.T) {
 	}
 }
 
-// A panel without geo bases (no data directory) shows both missing and downloads nothing; a
-// kind it does not know is refused first.
+// A panel without geo bases (no data directory) shows both missing and downloads nothing.
 func TestRoutingGeoWithoutBases(t *testing.T) {
 	f := newRoutingFixture(t)
 	var st struct {
@@ -236,10 +237,6 @@ func TestRoutingGeoWithoutBases(t *testing.T) {
 	if st.Geosite.Kind != "geosite" || st.GeoIP.Kind != "geoip" || st.Geosite.Loaded || st.GeoIP.Loaded {
 		t.Fatalf("status: %+v", st)
 	}
-	p := f.refused(http.MethodPost, "/api/v1/routing/geo/refresh", map[string]any{"kinds": []string{"geosite", "asn"}}, http.StatusUnprocessableEntity, "routing_geo_kind")
-	if p.Errors[0].Location != "body.kinds" || p.Errors[0].Value != "asn" {
-		t.Fatalf("an unknown kind: %+v", p.Errors)
-	}
 	f.refused(http.MethodPost, "/api/v1/routing/geo/refresh", map[string]any{}, http.StatusConflict, "geo_unavailable")
 	f.refused(http.MethodPatch, "/api/v1/routing/geo", map[string]any{"auto_update": true}, http.StatusConflict, "geo_unavailable")
 	var names struct {
@@ -254,21 +251,50 @@ func TestRoutingGeoWithoutBases(t *testing.T) {
 	}
 }
 
-// geoRefreshKinds takes each base once, in the order asked; none is both.
-func TestGeoRefreshKinds(t *testing.T) {
-	for _, c := range []struct {
-		in, want []string
-	}{
-		{nil, []string{}},
-		{[]string{"geoip"}, []string{"geoip"}},
-		{[]string{"geoip", "geosite", "geoip"}, []string{"geoip", "geosite"}},
-	} {
-		got, err := geoRefreshKinds(c.in)
-		if err != nil || !slices.Equal(got, c.want) {
-			t.Fatalf("%v: %v %v, want %v", c.in, got, err, c.want)
+// The geo bases on a manager of their own: an address that is not https to the internet is
+// refused with its field, a good one is kept and stays out of the journal, a kind the manager
+// does not know is refused, and with nothing downloaded there is nothing to show or to tell
+// the nodes.
+func TestRoutingGeoSettings(t *testing.T) {
+	f := newRoutingFixture(t, func(d *Deps) {
+		d.RoutingGeo = geo.New(geo.Options{Dir: t.TempDir(), Settings: d.Settings, Now: d.Now})
+	})
+	var st geo.GeoStatus
+	f.ok(http.MethodGet, "/api/v1/routing/geo", nil, http.StatusOK, &st)
+	if st.Geosite.Loaded || st.GeoIP.Loaded || st.Geosite.URL != geo.DefaultGeositeURL || st.GeoIP.URL != geo.DefaultGeoIPURL || st.Refreshing {
+		t.Fatalf("a manager with nothing downloaded: %+v", st)
+	}
+	for _, kind := range []string{"geosite", "geoip"} {
+		code, body := f.call(http.MethodGet, "/api/v1/routing/geo/names?kind="+kind, nil)
+		if code != http.StatusOK || strings.TrimSpace(body) != `{"names":[]}` {
+			t.Fatalf("%s names with no base: %d %s", kind, code, body)
 		}
 	}
-	if _, err := geoRefreshKinds([]string{"GEOIP"}); err == nil {
-		t.Fatal("a kind in another case was taken")
+	for _, u := range []string{"http://example.com/geosite.dat", "https://127.0.0.1/geosite.dat", "https://localhost/geosite.dat", "https://user:pass@example.com/geosite.dat"} {
+		p := f.refused(http.MethodPatch, "/api/v1/routing/geo", map[string]any{"geosite_url": u}, http.StatusUnprocessableEntity, "routing_geo_url")
+		if p.Errors[0].Location != "body.geosite_url" || p.Errors[0].Value != u {
+			t.Fatalf("%s: %+v", u, p.Errors)
+		}
+	}
+	const mirror = "https://mirror.example.com/geo/geosite.dat?token=s3cr3t-of-the-mirror"
+	f.ok(http.MethodPatch, "/api/v1/routing/geo", map[string]any{"geosite_url": mirror, "auto_update": false}, http.StatusOK, &st)
+	if st.Geosite.URL != mirror || st.GeoIP.URL != geo.DefaultGeoIPURL || st.AutoUpdate {
+		t.Fatalf("saved: %+v", st)
+	}
+	rows, err := f.st.ListAudit(context.Background(), db.ListAuditParams{BeforeID: 1 << 62, Lim: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rows {
+		if strings.Contains(r.Details.String, "mirror.example.com") {
+			t.Fatalf("the journal keeps the address: %s %s", r.Action, r.Details.String)
+		}
+	}
+	p := f.refused(http.MethodPost, "/api/v1/routing/geo/refresh", map[string]any{"kinds": []string{"geosite", "asn"}}, http.StatusUnprocessableEntity, "routing_geo_kind")
+	if p.Errors[0].Location != "body.kinds" || p.Errors[0].Value != "asn" {
+		t.Fatalf("an unknown kind: %+v", p.Errors)
+	}
+	if f.audited("routing.geo.update") != 1 || f.audited("routing.geo.refresh") != 0 || *f.changed != 0 {
+		t.Fatalf("journal %d/%d, nodes told %d times", f.audited("routing.geo.update"), f.audited("routing.geo.refresh"), *f.changed)
 	}
 }

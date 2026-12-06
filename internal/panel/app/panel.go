@@ -263,7 +263,7 @@ func NewPanel(st *store.Store, o Options) (*Panel, error) {
 	// state, so a new download is a change of it.
 	p.lists = filters.NewLists(filters.ListsDeps{Store: st, Changed: changes.SlotsChanged, Resolve: deps.Resolve, Log: o.Log, Now: o.Now, Version: o.Version})
 	deps.IngressLists = p.lists
-	deps.Routing = p.newRouting(st, set, o, deps.Resolve)
+	deps.Routing = p.newRouting(st, set, o, deps.Resolve, changes.SlotsChanged)
 	deps.RoutingGeo = p.geoBases
 	deps.Devices = domain.NewDevices(st, pool, changes, o.Now)
 	deps.Devices.SetEvents(hub)
@@ -728,8 +728,9 @@ func forgetNodeFiles(o Options) func(id int64) error {
 // newRouting is the server's routing. Its relays keep off what listens on the exit's server,
 // as the cascade's do. Its geo bases live under the data directory, none without one (then a
 // rule naming GEOSITE or GEOIP is refused); the nodes get them from the panel alone, so the
-// nodes' sync has them before it starts.
-func (p *Panel) newRouting(st *store.Store, set *settings.Settings, o Options, resolve func(context.Context, string) ([]netip.Addr, error)) *domain.Routing {
+// nodes' sync has them before it starts, and a base downloaded anew (by the admin's button or
+// the daily run) wakes it: the nodes whose rules name the base take it with their state.
+func (p *Panel) newRouting(st *store.Store, set *settings.Settings, o Options, resolve func(context.Context, string) ([]netip.Addr, error), changed func()) *domain.Routing {
 	r := &domain.Routing{Store: st, Resolve: resolve, Now: o.Now}
 	if p.Nodes != nil {
 		r.Host = p.Nodes.HostPorts
@@ -737,7 +738,7 @@ func (p *Panel) newRouting(st *store.Store, set *settings.Settings, o Options, r
 	if o.DataDir == "" {
 		return r
 	}
-	p.geoBases = geo.New(geo.Options{Dir: filepath.Join(o.DataDir, "geo"), Settings: set, Log: o.Log, Now: o.Now})
+	p.geoBases = geo.New(geo.Options{Dir: filepath.Join(o.DataDir, "geo"), Settings: set, Log: o.Log, Now: o.Now, Changed: changed})
 	r.Geo = p.geoBases
 	if p.Nodes != nil {
 		p.Nodes.SetGeo(p.geoBases)
