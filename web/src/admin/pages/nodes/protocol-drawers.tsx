@@ -16,9 +16,7 @@ type Node = Schemas["NodeInfo"];
 /** The protocol drawer open on the page: one at a time. */
 export type ProtocolOpen = { kind: "add"; node: Node } | { kind: "edit" | "copy" | "remove"; inbound: Inbound };
 
-const NONE: readonly Inbound[] = [];
-
-export function ProtocolDrawers({ open, onClose, byNode }: { open: ProtocolOpen | null; onClose: () => void; byNode: ReadonlyMap<number, readonly Inbound[]> }) {
+export function ProtocolDrawers({ open, onClose }: { open: ProtocolOpen | null; onClose: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
   const remove = useMutation({
@@ -35,8 +33,7 @@ export function ProtocolDrawers({ open, onClose, byNode }: { open: ProtocolOpen 
   const removing = of("remove");
   return (
     <>
-      {/* The node's protocols as they are now: the form picks a free port among them. */}
-      <AddDrawer node={adding} existingInbounds={adding ? (byNode.get(adding.id) ?? NONE) : NONE} onClose={onClose} />
+      <AddDrawer node={adding} onClose={onClose} />
       <EditDrawer inbound={of("edit")} onClose={onClose} />
       <CopyDrawer inbound={of("copy")} onClose={onClose} />
       <Confirm

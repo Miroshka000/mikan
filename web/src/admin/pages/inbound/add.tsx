@@ -1,14 +1,14 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { api, unwrap, type Inbound, type Preset, type ProtocolSchema, type Schemas } from "../../../api/client";
-import { useInboundSchema, useNodes, usePresets, useSettings } from "../../../api/hooks";
+import { useInboundSchema, useNodes, usePresets } from "../../../api/hooks";
 import { Drawer, DrawerFooter } from "../../../components/overlay";
 import { SwitchRow } from "../../../components/switch";
 import { useToast } from "../../../components/toast";
 import { Button, Field, Pill, Segmented } from "../../../components/ui";
 import { t } from "../../../i18n";
 import { useFields } from "../../../lib/draft";
-import { fieldErrors, onFormError } from "../../../lib/fields";
+import { onFormError } from "../../../lib/fields";
 import { destIsIP } from "../../../lib/format";
 import { nodeLabel } from "../../../lib/node-label";
 import { ExitPicker, ExitWarning, exitHint, refreshExits } from "../node-cascade-exit";
@@ -17,8 +17,6 @@ import {
   REALITY_SITE_KEYS,
   SHARED_PORT,
   addPlan,
-  freeInnerPort,
-  nodeTakenPorts,
   presetReality,
   routerPortNote,
   schemaReality,
@@ -38,8 +36,8 @@ type Node = Schemas["NodeInfo"];
 /** The form's fields past the protocol itself: the shared 443 (null: as the node suggests), the REALITY site and the way out. */
 const extrasOf = () => ({ sni443: null as boolean | null, dest: "", sni: "", route: { outbound: "direct" } as ExitRoute });
 
-/** What the add shows in its form: the server's refusals under the fields and the port it tried. */
-type AddFormSink = { setErrors: (errors: Record<string, string>) => void; setPort: (port: string) => void; resetValidate: () => void };
+/** What the add shows in its form: the server's refusals under the fields. */
+type AddFormSink = { setErrors: (errors: Record<string, string>) => void; resetValidate: () => void };
 
 /**
  * The add, and what each end of it does: the drawer closes on a protocol added; on a refusal
@@ -57,21 +55,17 @@ function useAdd(nodeRouter: boolean, onClose: () => void, form: AddFormSink) {
   return useMutation({
     mutationFn: (plan: AddPlan) => unwrap(api.POST("/api/v1/inbounds", { body: plan.post })),
     onSuccess: (inbound, plan) => added(inbound, plan),
-    onError: (e, plan) => {
+    onError: (e) => {
       form.resetValidate();
-      // The spare port the panel picked was refused: shown in the field, for the admin to change.
-      if (plan.inner !== undefined && fieldErrors(e).port) form.setPort(String(plan.inner));
       onFormError(e, toast, form.setErrors);
     },
   });
 }
 
-/** A new protocol on `node` (open while it is set); `existingInbounds` are the node's own. */
-export function AddDrawer({ node, existingInbounds, onClose }: { node: Node | null; existingInbounds: readonly Inbound[]; onClose: () => void }) {
+/** A new protocol on `node` (open while it is set). */
+export function AddDrawer({ node, onClose }: { node: Node | null; onClose: () => void }) {
   const presets = usePresets();
   const schemas = useInboundSchema();
-  // The panel's own ports, which a spare inner port on the panel's node must not take.
-  const settings = useSettings();
   const validate = useValidate();
   const { reset: resetValidate } = validate;
   const open = !!node;
@@ -99,7 +93,6 @@ export function AddDrawer({ node, existingInbounds, onClose }: { node: Node | nu
   // An own config says itself whether it goes behind the router: the form leaves it be.
   const sni443 = kind === "custom" ? undefined : sni443On(possible, nodeRouter, extra.sni443);
   const reality = kind === "preset" ? !!chosenPreset && presetReality(chosenPreset) : kind === "schema" && !!chosenSchema && schemaReality(chosenSchema.type, schemaFields);
-  const free = useMemo(() => freeInnerPort(existingInbounds, node ? nodeTakenPorts(node, settings.data) : []), [existingInbounds, node, settings.data]);
 
   useEffect(() => {
     if (!open) return;
@@ -132,12 +125,12 @@ export function AddDrawer({ node, existingInbounds, onClose }: { node: Node | nu
     validate.reset();
   };
 
-  const create = useAdd(nodeRouter, onClose, { setErrors, setPort, resetValidate });
+  const create = useAdd(nodeRouter, onClose, { setErrors, resetValidate });
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const form = { kind, preset, schema: chosenSchema, fields: schemaFields, config, displayName, port, reality, dest: extra.dest, sni: extra.sni, sni443, route: extra.route };
-    const plan = addPlan(form, nodeId, free);
+    const plan = addPlan(form, nodeId);
     if (!plan) return;
     if ("errors" in plan) {
       setErrors(plan.errors);
@@ -191,7 +184,6 @@ export function AddDrawer({ node, existingInbounds, onClose }: { node: Node | nu
           error={errors.port}
           sni443={!!sni443}
           router={nodeRouter}
-          free={free}
           proto={proto}
         />
         {possible && sni443 !== undefined ? (
@@ -329,37 +321,35 @@ type PortProps = {
   /** The shared 443 is on; `router`: the node's SNI router too, so the port is an inner one now. */
   sni443: boolean;
   router: boolean;
-  free: number | undefined;
   proto: { default_port: string; network: string } | undefined;
 };
 
 /**
- * What the port field says: an own config's port, a protocol's default, the spare port the
- * shared 443 takes in place of none or 443, or, for a protocol of its own, the spare port it
- * takes in place of the 443 the node's router holds and that 443 is the router's.
+ * What the port field says: an own config's port, a protocol's default, the free port the panel
+ * picks behind the shared 443 in place of none or 443, or, for a protocol of its own, the free
+ * port it picks in place of the 443 the node's router holds and that 443 is the router's.
  */
-function portHint({ kind, value, sni443, router, free, proto }: PortProps): string {
+function portHint({ kind, value, sni443, router, proto }: PortProps): string {
   if (kind === "custom") return t("inbounds.portHintCustom");
   const note = routerPortNote(proto, router, sni443, value);
   if (note === "taken") return t("errors.api.port_sni_router");
-  if (note === "spare") return free === undefined ? t("inbounds.portRouterNone") : t("inbounds.innerPortAuto", { port: free });
+  if (note === "spare") return t("inbounds.innerPortAuto");
   const typed = value.trim() !== "" && value.trim() !== SHARED_PORT;
   if (!sni443 || (typed && !router)) return t("inbounds.portHint", { port: proto?.default_port ?? "—", network: proto?.network ?? "" });
-  if (typed) return t("inbounds.portSharedHint");
-  return free === undefined ? t("inbounds.innerPortNone") : t("inbounds.innerPortAuto", { port: free });
+  return typed ? t("inbounds.portSharedHint") : t("inbounds.innerPortAuto");
 }
 
 function PortField(props: PortProps) {
-  const { value, onChange, error, sni443, router, free, proto } = props;
-  // Left empty, the field takes a spare port: behind the shared 443, or in place of the 443 the router holds.
-  const spare = sni443 || routerPortNote(proto, router, sni443, "") === "spare";
+  const { value, onChange, error, sni443, router, proto } = props;
+  // Left empty, the panel picks a free port: behind the shared 443, or in place of the 443 the router holds.
+  const picked = sni443 || routerPortNote(proto, router, sni443, "") === "spare";
   return (
     <Field label={sni443 && router ? t("inbounds.portInner") : t("inbounds.portLabel")} htmlFor="in-port" hint={portHint(props)} error={error}>
       <input
         id="in-port"
         className="input max-w-[200px]"
         inputMode="numeric"
-        placeholder={spare ? free?.toString() : proto?.default_port}
+        placeholder={picked ? undefined : proto?.default_port}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         aria-invalid={!!error}

@@ -2675,9 +2675,7 @@
       "warp_unset": "WARP is not set up on this node: traffic leaves straight from this server for now.",
       "warp_off": "WARP is off on this node: traffic leaves straight from this server for now."
     },
-    "innerPortNone": "Every spare port is taken: enter an inner port",
-    "portRouterNone": "The node's SNI router holds TCP 443 and every spare port is taken: enter a port",
-    "innerPortAuto": "Port {port}, the first free spare one: the SNI router needs 443.",
+    "innerPortAuto": "The panel picks a free port: the SNI router needs 443.",
     "addedShared": "«{name}» added behind the shared port 443 (inner {port})"
   },
   "settings": {

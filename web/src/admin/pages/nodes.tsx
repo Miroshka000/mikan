@@ -127,7 +127,7 @@ export function NodesPage() {
         <ServerList nodes={nodes} inbounds={inbounds} list={list} ordering={ordering} onOrdered={() => setOrdering(false)} onServers={() => setServersOpen(true)} update={update} onOpen={setOpen} actions={protocolActions} />
       )}
       <NodeDrawers open={open} setOpen={setOpen} nodes={nodes.data} address={address} adding={adding} setAdding={setAdding} update={update} />
-      <ProtocolDrawers open={protocol} onClose={() => setProtocol(null)} byNode={list.byNode} />
+      <ProtocolDrawers open={protocol} onClose={() => setProtocol(null)} />
       <ServerOrderDrawer open={serversOpen} onClose={() => setServersOpen(false)} />
       <NodeProfilesDrawer open={profilesOpen} onClose={() => setProfilesOpen(false)} />
       <ExitBar chosen={topology || routing || ordering ? [] : list.chosen} nodes={nodes.data ?? []} clear={list.clear} />

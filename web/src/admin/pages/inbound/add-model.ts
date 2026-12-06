@@ -1,6 +1,6 @@
 // A new protocol without its screen: one POST carries all of it, the REALITY site with the name
 // for one given by IP, the shared 443 and the way out.
-import type { Inbound, Preset, ProtocolSchema, Schemas } from "../../../api/client";
+import type { Preset, ProtocolSchema, Schemas } from "../../../api/client";
 import { t } from "../../../i18n";
 import { destIsIP } from "../../../lib/format";
 import { routeFields, type ExitRoute } from "./exit-state";
@@ -9,13 +9,6 @@ import { normalizeFieldsForSubmit, type FieldValues } from "./schema-model";
 type CreateBody = Schemas["CreateInboundInputBody"];
 
 export type AddKind = "preset" | "schema" | "custom";
-
-/**
- * Where an inner listener behind the node's shared 443 goes: the ports the panel places things
- * on itself (domain.PortPool), in its order. Not 443: the router holds it, and a listener on
- * 127.0.0.1:443 next to it fails with "address already in use".
- */
-export const INNER_PORTS = [2053, 2083, 2087, 2096, 2443, 3443, 4443, 5443, 6443, 7443, 8443, 9443, 10443, 11443, 12443] as const;
 
 /** The port of the node's SNI router: clients of the protocols behind it dial this one. */
 export const SHARED_PORT = "443";
@@ -35,34 +28,6 @@ export function portSpans(spec: string): Span[] {
     if (lo >= 1 && lo <= hi && hi <= MAX_PORT) out.push({ lo, hi });
   }
   return out;
-}
-
-/** The port of a node's API in its address ("host:port", "[v6]:port"); none for the panel's own node, which has no address. */
-export function apiPort(address: string): number | undefined {
-  // An IPv6 address carries a port only in brackets: the last group of a bare one is no port.
-  const m = /^(?:\[[^\]]+\]|[^:[\]]+):(\d{1,5})$/.exec(address);
-  return m ? Number(m[1]) : undefined;
-}
-
-/**
- * Ports of the node's server besides its protocols' that an inner listener keeps off: those the
- * admin opened for clients, the node's API, and on the panel's own node the panel's port and the
- * subscriptions' own one (0: none, they go through the panel's).
- */
-export function nodeTakenPorts(n: Pick<Schemas["NodeInfo"], "own_ports" | "address" | "local">, panel?: Pick<Schemas["SettingsView"], "panel_port" | "sub_port">): number[] {
-  const api = apiPort(n.address);
-  const own = n.local && panel ? [panel.panel_port, panel.sub_port].filter((p) => p > 0) : [];
-  return [...n.own_ports, ...(api === undefined ? [] : [api]), ...own];
-}
-
-/**
- * The first inner port no protocol of the node holds, over either network (a port of a UDP
- * range counts too: the cheap side to err on), and not in `taken` (nodeTakenPorts); none when
- * every one is.
- */
-export function freeInnerPort(existing: readonly Pick<Inbound, "port">[], taken: readonly number[]): number | undefined {
-  const spans = existing.flatMap((i) => portSpans(i.port));
-  return INNER_PORTS.find((p) => !taken.includes(p) && !spans.some((s) => s.lo <= p && p <= s.hi));
 }
 
 const SECURED = new Set(["vless", "trojan"]);
@@ -107,13 +72,14 @@ export const schemaReality = (type: string, f: FieldValues): boolean => SECURED.
 /** The schema's own fields of the REALITY site: the form's site field takes their place, as in the protocol's form. */
 export const REALITY_SITE_KEYS: ReadonlySet<string> = new Set(["reality-config.dest", "reality-config.server-names"]);
 
-/** The port of the POST: as typed, or behind the shared 443 a free inner one in place of none or 443. */
-export type PortPick = { port?: string; inner?: number } | { missing: true };
-
-export function postPort(typed: string, sni443: boolean, free: number | undefined): PortPick {
+/**
+ * The port of the POST: as typed, or none for the panel to pick a free one, which behind the
+ * shared 443 takes the place of 443 too. The panel knows what listens on the node's server,
+ * other programs included; the form does not.
+ */
+export function postPort(typed: string, sni443: boolean): string | undefined {
   const port = typed.trim();
-  if (!sni443 || (port !== "" && port !== SHARED_PORT)) return { port: port || undefined };
-  return free === undefined ? { missing: true } : { port: String(free), inner: free };
+  return port === "" || (sni443 && port === SHARED_PORT) ? undefined : port;
 }
 
 /** The REALITY site of the POST: its address, and for one given by IP the name clients send. */
@@ -142,13 +108,12 @@ export type AddForm = {
   route: ExitRoute;
 };
 
-/** The POST, the way out it asks for, and the inner port the panel picked for it. */
-export type AddPlan = { post: CreateBody; route: ExitRoute; inner?: number };
+/** The POST and the way out it asks for. */
+export type AddPlan = { post: CreateBody; route: ExitRoute };
 
-function formErrors(f: AddForm, pick: PortPick): Record<string, string> {
+function formErrors(f: AddForm, port: string | undefined): Record<string, string> {
   const out: Record<string, string> = {};
-  if ("missing" in pick) out.port = t("inbounds.innerPortNone");
-  else if (f.kind === "custom" && !pick.port) out.port = t("inbounds.portRequired");
+  if (f.kind === "custom" && !port) out.port = t("inbounds.portRequired");
   if (f.route.outbound === "node" && !f.route.exit_node_id) out.exit_node_id = t("inbounds.exitPick");
   if (f.reality && destIsIP(f.dest) && !f.sni.trim()) out.server_name = t("inbounds.sniRequired");
   return out;
@@ -168,10 +133,10 @@ function postBody(f: AddForm, nodeId: number, port: string | undefined): CreateB
 }
 
 /** The POST that adds the form's protocol to node `nodeId`, the form's errors, or null while there is nothing to send. */
-export function addPlan(f: AddForm, nodeId: number, free: number | undefined): AddPlan | { errors: Record<string, string> } | null {
-  const pick = postPort(f.port, !!f.sni443, free);
-  const errors = formErrors(f, pick);
-  if (Object.keys(errors).length || "missing" in pick) return { errors };
-  const post = postBody(f, nodeId, pick.port);
-  return post && { post, route: f.route, inner: pick.inner };
+export function addPlan(f: AddForm, nodeId: number): AddPlan | { errors: Record<string, string> } | null {
+  const port = postPort(f.port, !!f.sni443);
+  const errors = formErrors(f, port);
+  if (Object.keys(errors).length) return { errors };
+  const post = postBody(f, nodeId, port);
+  return post && { post, route: f.route };
 }

@@ -1,11 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ProtocolSchema } from "../../../api/client";
 import {
-  INNER_PORTS,
   addPlan,
-  apiPort,
-  freeInnerPort,
-  nodeTakenPorts,
   portSpans,
   postPort,
   presetReality,
@@ -21,8 +17,6 @@ import {
 // exit-state names exit nodes through node-label, which reaches the API client: it reads the
 // page's address when it loads.
 vi.mock("../../../lib/node-label", () => ({ nodeLabel: (n: { name: string }) => n.name }));
-
-const ports = (...list: string[]) => list.map((port) => ({ port }));
 
 describe("portSpans", () => {
   it("reads a port, a range and a list of them", () => {
@@ -40,42 +34,6 @@ describe("portSpans", () => {
     expect(portSpans("0")).toEqual([]);
     expect(portSpans("70000")).toEqual([]);
     expect(portSpans("3000-2000")).toEqual([]);
-  });
-});
-
-describe("freeInnerPort", () => {
-  it("takes the first spare port nothing holds, never 443", () => {
-    expect(freeInnerPort([], [])).toBe(2053);
-    expect(freeInnerPort(ports("443", "2053"), [])).toBe(2083);
-    expect(INNER_PORTS).not.toContain(443);
-  });
-  it("skips ports inside ranges and lists", () => {
-    expect(freeInnerPort(ports("2000-2090"), [])).toBe(2096);
-    expect(freeInnerPort(ports("2053,2083 2087"), [])).toBe(2096);
-  });
-  it("skips the ports the admin opened and the node's API", () => {
-    expect(freeInnerPort([], nodeTakenPorts({ own_ports: [2053, 2083], address: "", local: false }))).toBe(2087);
-    expect(freeInnerPort(ports("2053"), nodeTakenPorts({ own_ports: [], address: "203.0.113.5:2083", local: false }))).toBe(2087);
-  });
-  it("skips the panel's and the subscriptions' ports on the panel's own node only", () => {
-    const panel = { panel_port: 2053, sub_port: 2083 };
-    expect(freeInnerPort([], nodeTakenPorts({ own_ports: [], address: "", local: true }, panel))).toBe(2087);
-    expect(freeInnerPort([], nodeTakenPorts({ own_ports: [], address: "", local: true }, { panel_port: 2053, sub_port: 0 }))).toBe(2083);
-    expect(freeInnerPort([], nodeTakenPorts({ own_ports: [], address: "203.0.113.5:9000", local: false }, panel))).toBe(2053);
-  });
-  it("finds none when every spare port is taken", () => {
-    expect(freeInnerPort(ports("2000-13000"), [])).toBeUndefined();
-    expect(freeInnerPort([], [...INNER_PORTS])).toBeUndefined();
-  });
-});
-
-describe("apiPort", () => {
-  it("reads the port of a node's address", () => {
-    expect(apiPort("203.0.113.5:8080")).toBe(8080);
-    expect(apiPort("[2001:db8::1]:9090")).toBe(9090);
-    expect(apiPort("node.example.com:443")).toBe(443);
-    expect(apiPort("")).toBeUndefined();
-    expect(apiPort("2001:db8::1")).toBeUndefined();
   });
 });
 
@@ -129,15 +87,14 @@ describe("REALITY", () => {
 });
 
 describe("postPort", () => {
-  it("sends a free inner port behind the shared 443 for none or 443", () => {
-    expect(postPort("", true, 2053)).toEqual({ port: "2053", inner: 2053 });
-    expect(postPort(" 443 ", true, 2083)).toEqual({ port: "2083", inner: 2083 });
-    expect(postPort("", true, undefined)).toEqual({ missing: true });
+  it("leaves the inner port behind the shared 443 to the panel for none or 443: it knows what listens on the server", () => {
+    expect(postPort("", true)).toBeUndefined();
+    expect(postPort(" 443 ", true)).toBeUndefined();
   });
-  it("keeps the admin's own port and the default without the shared 443", () => {
-    expect(postPort("8443", true, 2053)).toEqual({ port: "8443" });
-    expect(postPort("", false, 2053)).toEqual({ port: undefined });
-    expect(postPort("443", false, 2053)).toEqual({ port: "443" });
+  it("keeps the admin's own port, and leaves none to the panel without the shared 443", () => {
+    expect(postPort(" 8443 ", true)).toBe("8443");
+    expect(postPort("", false)).toBeUndefined();
+    expect(postPort("443", false)).toBe("443");
   });
 });
 
@@ -169,25 +126,25 @@ describe("realitySite", () => {
 });
 
 describe("addPlan", () => {
-  it("sends the inner port, the shared 443, the site and the way out in one POST", () => {
-    const p = planOf(addPlan(form({ sni443: true, dest: "www.example.com:443", route: { outbound: "node", exit_node_id: 3 } }), 7, 2053));
-    expect(p.post).toEqual({ preset: "vless_reality_xhttp", node_id: 7, port: "2053", sni443: true, dest: "www.example.com:443", outbound: "node", exit_node_id: 3 });
-    expect(p.inner).toBe(2053);
+  it("sends the shared 443, the site and the way out in one POST, and no inner port for the panel to pick", () => {
+    const p = planOf(addPlan(form({ sni443: true, dest: "www.example.com:443", route: { outbound: "node", exit_node_id: 3 } }), 7));
+    expect(p.post).toEqual({ preset: "vless_reality_xhttp", node_id: 7, sni443: true, dest: "www.example.com:443", outbound: "node", exit_node_id: 3 });
+    expect(p.post.port).toBeUndefined();
     expect(p.route).toEqual({ outbound: "node", exit_node_id: 3 });
   });
   it("sends a site by IP with its name, and the shared 443 off", () => {
-    const p = planOf(addPlan(form({ dest: "1.2.3.4:443", sni: "www.example.com" }), 7, 2053));
+    const p = planOf(addPlan(form({ dest: "1.2.3.4:443", sni: "www.example.com" }), 7));
     expect(p.post).toMatchObject({ sni443: false, dest: "1.2.3.4:443", server_name: "www.example.com", outbound: "direct" });
     expect(p.post.exit_node_id).toBeUndefined();
   });
   it("names the fields that are missing", () => {
-    const r = addPlan(form({ sni443: true, dest: "1.2.3.4:443", route: { outbound: "node", exit_node_id: 0 } }), 7, undefined);
-    expect(r && "errors" in r ? Object.keys(r.errors).sort() : []).toEqual(["exit_node_id", "port", "server_name"]);
-    const custom = addPlan(form({ kind: "custom", reality: false, config: "type: vless" }), 7, 2053);
+    const r = addPlan(form({ sni443: true, dest: "1.2.3.4:443", route: { outbound: "node", exit_node_id: 0 } }), 7);
+    expect(r && "errors" in r ? Object.keys(r.errors).sort() : []).toEqual(["exit_node_id", "server_name"]);
+    const custom = addPlan(form({ kind: "custom", reality: false, config: "type: vless" }), 7);
     expect(custom && "errors" in custom ? Object.keys(custom.errors) : []).toEqual(["port"]);
   });
   it("sends no site and no shared 443 of an own config, only its way out", () => {
-    const p = planOf(addPlan(form({ kind: "custom", reality: false, port: "8443", config: "x", dest: "www.example.com:443", sni443: undefined, route: { outbound: "warp" } }), 7, 2053));
+    const p = planOf(addPlan(form({ kind: "custom", reality: false, port: "8443", config: "x", dest: "www.example.com:443", sni443: undefined, route: { outbound: "warp" } }), 7));
     expect(p.post).toEqual({ preset: "custom", node_id: 7, port: "8443", config: "x", outbound: "warp" });
   });
   it("sends the schema form without its site fields and nothing before the schemas load", () => {
@@ -202,8 +159,8 @@ describe("addPlan", () => {
       ],
     };
     const fields = { security: "reality", "reality-config": { dest: "www.old.com:443", "short-id": ["ab"] } };
-    const p = planOf(addPlan(form({ kind: "schema", schema, fields }), 7, 2053));
+    const p = planOf(addPlan(form({ kind: "schema", schema, fields }), 7));
     expect(p.post.fields).toEqual({ security: "reality", "reality-config": { "short-id": ["ab"] } });
-    expect(addPlan(form({ kind: "schema" }), 7, 2053)).toBeNull();
+    expect(addPlan(form({ kind: "schema" }), 7)).toBeNull();
   });
 });
