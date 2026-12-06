@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"mikan/internal/panel/safefetch"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
 )
@@ -67,7 +68,7 @@ type ListsDeps struct {
 // Lists keeps the ingress lists and downloads them.
 type Lists struct {
 	st      *store.Store
-	fetch   *fetcher
+	fetch   *safefetch.Client
 	changed func()
 	resolve func(ctx context.Context, host string) ([]netip.Addr, error)
 	log     *slog.Logger
@@ -82,10 +83,10 @@ type Lists struct {
 }
 
 func NewLists(d ListsDeps) *Lists {
-	return newLists(d, fetchOptions{agent: "mikan-panel/" + d.Version})
+	return newLists(d, safefetch.Options{Agent: "mikan-panel/" + d.Version})
 }
 
-func newLists(d ListsDeps, o fetchOptions) *Lists {
+func newLists(d ListsDeps, o safefetch.Options) *Lists {
 	changed := d.Changed
 	if changed == nil {
 		changed = func() {}
@@ -96,7 +97,7 @@ func newLists(d ListsDeps, o fetchOptions) *Lists {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 		}
 	}
-	return &Lists{st: d.Store, fetch: newFetcher(o), changed: changed, resolve: resolve, log: d.Log, now: d.Now,
+	return &Lists{st: d.Store, fetch: safefetch.New(o), changed: changed, resolve: resolve, log: d.Log, now: d.Now,
 		wake: make(chan struct{}, 1), slots: make(chan struct{}, fetchParallel), inflight: map[download]chan struct{}{}}
 }
 
@@ -121,7 +122,7 @@ func (l *Lists) normalize(in *ListInput) error {
 		return ErrListName
 	}
 	in.URL = strings.TrimSpace(in.URL)
-	return l.fetch.checkURL(in.URL)
+	return l.fetch.CheckURL(in.URL)
 }
 
 // nodesSee is what the nodes refuse of a list: its download while it is on, nothing otherwise.
@@ -295,7 +296,7 @@ func (l *Lists) fetchList(ctx context.Context, url string) (listDigest, int, err
 		return listDigest{}, 0, ctx.Err()
 	}
 	defer func() { <-l.slots }()
-	body, status, err := l.fetch.get(ctx, url)
+	body, status, err := getList(ctx, l.fetch, url)
 	if err != nil {
 		return listDigest{}, status, err
 	}
