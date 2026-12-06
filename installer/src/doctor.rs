@@ -443,13 +443,48 @@ fn allowed(rules: &[Rule], w: &Want) -> bool {
     })
 }
 
-/// The part of node-state.json the firewall check reads: the ports of the inbounds and of
-/// the relay.
+/// The part of node-state.json the firewall check reads: the ports of the inbounds, of the
+/// relay and of the SNI router.
 #[derive(Deserialize, Default, Debug)]
 struct NodeState {
     #[serde(default)]
     inbounds: Vec<StateInbound>,
     relay: Option<StateRelay>,
+    sni_router: Option<StateRouter>,
+}
+
+/// The SNI router (nodeapi.SNIRouter): clients of the inbounds behind it reach them on its
+/// port. Those listen on loopback, which the state does not say of them: the node puts them
+/// there when it builds its config.
+#[derive(Deserialize, Default, Debug)]
+struct StateRouter {
+    #[serde(default)]
+    listen: String,
+    #[serde(default)]
+    routes: Vec<StateRoute>,
+    #[serde(default)]
+    default: String,
+}
+
+#[derive(Deserialize, Default, Debug)]
+struct StateRoute {
+    #[serde(default)]
+    inbound: String,
+}
+
+impl StateRouter {
+    /// Whether inbound `name` runs behind the router (nodeapi.SNIRouter.Routed).
+    fn routed(&self, name: &str) -> bool {
+        (!self.default.is_empty() && self.default == name) || self.routes.iter().any(|r| r.inbound == name)
+    }
+
+    /// The port the router listens on: its address's, 443 when it names none.
+    fn port(&self) -> Option<u16> {
+        if self.listen.is_empty() {
+            return Some(443);
+        }
+        self.listen.rsplit_once(':').and_then(|(_, p)| p.parse().ok())
+    }
 }
 
 #[derive(Deserialize, Default, Debug)]
@@ -516,10 +551,15 @@ fn wants(api: Option<u16>, panel: Option<u16>, state: Option<&NodeState>) -> Vec
         add("the panel's port".into(), (p, p), Some(Proto::Tcp), true, Level::Error);
     }
     if let Some(state) = state {
-        for i in state.inbounds.iter().filter(|i| !i.local()) {
+        let router = state.sni_router.as_ref();
+        let behind_router = |i: &StateInbound| router.is_some_and(|r| r.routed(&i.name));
+        for i in state.inbounds.iter().filter(|i| !i.local() && !behind_router(i)) {
             if let Some(range) = parse_ports(&i.port) {
                 add(format!("inbound {}", i.name), range, i.proto(), true, Level::Warn);
             }
+        }
+        if let Some(p) = router.and_then(StateRouter::port) {
+            add("the SNI router".into(), (p, p), Some(Proto::Tcp), true, Level::Warn);
         }
         if let Some(range) = state.relay.as_ref().and_then(|r| parse_ports(&r.port)) {
             add("the cascade relay".into(), range, None, true, Level::Warn);
@@ -893,6 +933,25 @@ Anywhere                   ALLOW       10.0.0.0/8
         assert_eq!(parse_ports("20000:20100"), Some((20000, 20100)));
         assert_eq!(parse_ports("20100-20000"), None);
         assert_eq!(parse_ports("0"), None);
+    }
+
+    #[test]
+    fn the_router_wants_its_port_for_the_inbounds_behind_it() {
+        // Behind the router an inbound listens on loopback, which its entry does not say: no
+        // rule for its inner port, the router's 443 in its place.
+        let state: NodeState = serde_json::from_str(
+            r#"{"inbounds":[
+                {"name":"vless-xhttp","port":"20000","config":{"type":"vless"}},
+                {"name":"fallback","port":"20001","config":{"type":"trojan"}},
+                {"name":"own","port":"8443","config":{"type":"vless"}}
+              ],"sni_router":{"routes":[{"inbound":"vless-xhttp","names":["a.example.com"]}],"default":"fallback"}}"#,
+        )
+        .unwrap();
+        let rules: Vec<String> = wants(None, None, Some(&state)).iter().map(Want::rule).collect();
+        assert_eq!(rules, ["8443/tcp", "443/tcp"]);
+        let elsewhere: NodeState = serde_json::from_str(r#"{"sni_router":{"listen":"0.0.0.0:8443","routes":[]}}"#).unwrap();
+        let rules: Vec<String> = wants(None, None, Some(&elsewhere)).iter().map(Want::rule).collect();
+        assert_eq!(rules, ["8443/tcp"]);
     }
 
     #[test]
