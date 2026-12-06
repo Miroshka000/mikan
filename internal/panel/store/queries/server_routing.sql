@@ -80,6 +80,38 @@ SELECT * FROM routing_rules ORDER BY profile_id, sort, id;
 -- name: ListProfileRoutingRules :many
 SELECT * FROM routing_rules WHERE profile_id = $1 ORDER BY sort, id;
 
+-- name: ListNodeRoutingRules :many
+-- The enabled rules of node id's enabled profiles, profile by profile in the node's order:
+-- what the node runs, read without the other nodes' rules.
+SELECT r.* FROM routing_rules r
+JOIN node_routing_profiles np ON np.profile_id = r.profile_id
+WHERE np.node_id = $1 AND np.enabled AND r.enabled
+ORDER BY np.sort, np.profile_id, r.sort, r.id;
+
+-- name: ListRoutingRuleTargets :many
+-- The nodes and groups the enabled rules of every node's enabled profiles send traffic to,
+-- node by node: the routing's ways through other nodes, without the rules' matches.
+SELECT np.node_id, r.id AS rule_id, r.target_kind, r.target_id::bigint AS target_id
+FROM node_routing_profiles np
+JOIN routing_rules r ON r.profile_id = np.profile_id
+WHERE np.enabled AND r.enabled AND r.target_kind IN ('node', 'group')
+ORDER BY np.node_id, np.sort, r.sort, r.id;
+
+-- name: ListRoutingRulesNaming :many
+-- The rules whose target is kind id, with their profiles' names: what still names a node, an
+-- external proxy or a group.
+SELECT r.id, r.sort, r.name, p.name AS profile_name
+FROM routing_rules r
+JOIN routing_profiles p ON p.id = r.profile_id
+WHERE r.target_kind = sqlc.arg(kind) AND r.target_id = sqlc.arg(target_id)::bigint
+ORDER BY r.profile_id, r.sort, r.id;
+
+-- name: RenumberProfileRoutingRules :exec
+-- The profile's rules numbered 1, 2, … in their order again, after one of them went.
+UPDATE routing_rules r SET sort = o.n
+FROM (SELECT x.id, row_number() OVER (ORDER BY x.sort, x.id) AS n FROM routing_rules x WHERE x.profile_id = $1) o
+WHERE r.id = o.id AND r.sort <> o.n;
+
 -- name: ListProfileRoutingRuleIDs :many
 SELECT id FROM routing_rules WHERE profile_id = $1 ORDER BY sort, id;
 
@@ -119,3 +151,20 @@ DELETE FROM node_routing_profiles WHERE node_id = $1;
 
 -- name: AddNodeRoutingProfile :exec
 INSERT INTO node_routing_profiles (node_id, profile_id, sort, enabled) VALUES ($1, $2, $3, $4);
+
+-- name: AddNodeRoutingProfiles :exec
+-- The node's profiles at once, in the order of the arrays.
+INSERT INTO node_routing_profiles (node_id, profile_id, sort, enabled)
+SELECT sqlc.arg(node_id)::bigint, unnest(sqlc.arg(profile_ids)::bigint[]), unnest(sqlc.arg(sorts)::bigint[]), unnest(sqlc.arg(enabled)::boolean[]);
+
+-- name: ListRoutingProfileNodes :many
+-- The nodes profile id is assigned to, with their names.
+SELECT np.node_id, np.enabled, n.name
+FROM node_routing_profiles np
+JOIN nodes n ON n.id = np.node_id
+WHERE np.profile_id = $1
+ORDER BY np.node_id;
+
+-- name: ListInboundIDs :many
+-- The inbounds of ids that exist, which a rule may name.
+SELECT id FROM inbounds WHERE id = ANY(sqlc.arg(ids)::bigint[]) ORDER BY id;

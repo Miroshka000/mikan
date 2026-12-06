@@ -8,6 +8,8 @@ package db
 import (
 	"context"
 	"database/sql"
+
+	"github.com/lib/pq"
 )
 
 const addNodeRoutingProfile = `-- name: AddNodeRoutingProfile :exec
@@ -27,6 +29,29 @@ func (q *Queries) AddNodeRoutingProfile(ctx context.Context, arg AddNodeRoutingP
 		arg.ProfileID,
 		arg.Sort,
 		arg.Enabled,
+	)
+	return err
+}
+
+const addNodeRoutingProfiles = `-- name: AddNodeRoutingProfiles :exec
+INSERT INTO node_routing_profiles (node_id, profile_id, sort, enabled)
+SELECT $1::bigint, unnest($2::bigint[]), unnest($3::bigint[]), unnest($4::boolean[])
+`
+
+type AddNodeRoutingProfilesParams struct {
+	NodeID     int64
+	ProfileIds []int64
+	Sorts      []int64
+	Enabled    []bool
+}
+
+// The node's profiles at once, in the order of the arrays.
+func (q *Queries) AddNodeRoutingProfiles(ctx context.Context, arg AddNodeRoutingProfilesParams) error {
+	_, err := q.db.ExecContext(ctx, addNodeRoutingProfiles,
+		arg.NodeID,
+		pq.Array(arg.ProfileIds),
+		pq.Array(arg.Sorts),
+		pq.Array(arg.Enabled),
 	)
 	return err
 }
@@ -479,6 +504,34 @@ func (q *Queries) ListEgressOutbounds(ctx context.Context) ([]EgressOutbound, er
 	return items, nil
 }
 
+const listInboundIDs = `-- name: ListInboundIDs :many
+SELECT id FROM inbounds WHERE id = ANY($1::bigint[]) ORDER BY id
+`
+
+// The inbounds of ids that exist, which a rule may name.
+func (q *Queries) ListInboundIDs(ctx context.Context, ids []int64) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listInboundIDs, pq.Array(ids))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listNodeRoutingProfiles = `-- name: ListNodeRoutingProfiles :many
 SELECT node_id, profile_id, sort, enabled FROM node_routing_profiles ORDER BY node_id, sort, profile_id
 `
@@ -498,6 +551,50 @@ func (q *Queries) ListNodeRoutingProfiles(ctx context.Context) ([]NodeRoutingPro
 			&i.ProfileID,
 			&i.Sort,
 			&i.Enabled,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listNodeRoutingRules = `-- name: ListNodeRoutingRules :many
+SELECT r.id, r.profile_id, r.sort, r.enabled, r.name, r.match_json, r.target_kind, r.target_id, r.note, r.created_at, r.updated_at FROM routing_rules r
+JOIN node_routing_profiles np ON np.profile_id = r.profile_id
+WHERE np.node_id = $1 AND np.enabled AND r.enabled
+ORDER BY np.sort, np.profile_id, r.sort, r.id
+`
+
+// The enabled rules of node id's enabled profiles, profile by profile in the node's order:
+// what the node runs, read without the other nodes' rules.
+func (q *Queries) ListNodeRoutingRules(ctx context.Context, nodeID int64) ([]RoutingRule, error) {
+	rows, err := q.db.QueryContext(ctx, listNodeRoutingRules, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RoutingRule{}
+	for rows.Next() {
+		var i RoutingRule
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProfileID,
+			&i.Sort,
+			&i.Enabled,
+			&i.Name,
+			&i.MatchJson,
+			&i.TargetKind,
+			&i.TargetID,
+			&i.Note,
+			&i.CreatedAt,
+			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -578,6 +675,44 @@ func (q *Queries) ListProfileRoutingRules(ctx context.Context, profileID int64) 
 	return items, nil
 }
 
+const listRoutingProfileNodes = `-- name: ListRoutingProfileNodes :many
+SELECT np.node_id, np.enabled, n.name
+FROM node_routing_profiles np
+JOIN nodes n ON n.id = np.node_id
+WHERE np.profile_id = $1
+ORDER BY np.node_id
+`
+
+type ListRoutingProfileNodesRow struct {
+	NodeID  int64
+	Enabled bool
+	Name    string
+}
+
+// The nodes profile id is assigned to, with their names.
+func (q *Queries) ListRoutingProfileNodes(ctx context.Context, profileID int64) ([]ListRoutingProfileNodesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listRoutingProfileNodes, profileID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRoutingProfileNodesRow{}
+	for rows.Next() {
+		var i ListRoutingProfileNodesRow
+		if err := rows.Scan(&i.NodeID, &i.Enabled, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRoutingProfiles = `-- name: ListRoutingProfiles :many
 SELECT id, name, description, created_at, updated_at FROM routing_profiles ORDER BY id
 `
@@ -643,6 +778,51 @@ func (q *Queries) ListRoutingProfilesOfNode(ctx context.Context, nodeID int64) (
 	return items, nil
 }
 
+const listRoutingRuleTargets = `-- name: ListRoutingRuleTargets :many
+SELECT np.node_id, r.id AS rule_id, r.target_kind, r.target_id::bigint AS target_id
+FROM node_routing_profiles np
+JOIN routing_rules r ON r.profile_id = np.profile_id
+WHERE np.enabled AND r.enabled AND r.target_kind IN ('node', 'group')
+ORDER BY np.node_id, np.sort, r.sort, r.id
+`
+
+type ListRoutingRuleTargetsRow struct {
+	NodeID     int64
+	RuleID     int64
+	TargetKind string
+	TargetID   int64
+}
+
+// The nodes and groups the enabled rules of every node's enabled profiles send traffic to,
+// node by node: the routing's ways through other nodes, without the rules' matches.
+func (q *Queries) ListRoutingRuleTargets(ctx context.Context) ([]ListRoutingRuleTargetsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listRoutingRuleTargets)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRoutingRuleTargetsRow{}
+	for rows.Next() {
+		var i ListRoutingRuleTargetsRow
+		if err := rows.Scan(
+			&i.NodeID,
+			&i.RuleID,
+			&i.TargetKind,
+			&i.TargetID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRoutingRules = `-- name: ListRoutingRules :many
 SELECT id, profile_id, sort, enabled, name, match_json, target_kind, target_id, note, created_at, updated_at FROM routing_rules ORDER BY profile_id, sort, id
 `
@@ -681,6 +861,68 @@ func (q *Queries) ListRoutingRules(ctx context.Context) ([]RoutingRule, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const listRoutingRulesNaming = `-- name: ListRoutingRulesNaming :many
+SELECT r.id, r.sort, r.name, p.name AS profile_name
+FROM routing_rules r
+JOIN routing_profiles p ON p.id = r.profile_id
+WHERE r.target_kind = $1 AND r.target_id = $2::bigint
+ORDER BY r.profile_id, r.sort, r.id
+`
+
+type ListRoutingRulesNamingParams struct {
+	Kind     string
+	TargetID int64
+}
+
+type ListRoutingRulesNamingRow struct {
+	ID          int64
+	Sort        int64
+	Name        string
+	ProfileName string
+}
+
+// The rules whose target is kind id, with their profiles' names: what still names a node, an
+// external proxy or a group.
+func (q *Queries) ListRoutingRulesNaming(ctx context.Context, arg ListRoutingRulesNamingParams) ([]ListRoutingRulesNamingRow, error) {
+	rows, err := q.db.QueryContext(ctx, listRoutingRulesNaming, arg.Kind, arg.TargetID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRoutingRulesNamingRow{}
+	for rows.Next() {
+		var i ListRoutingRulesNamingRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Sort,
+			&i.Name,
+			&i.ProfileName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const renumberProfileRoutingRules = `-- name: RenumberProfileRoutingRules :exec
+UPDATE routing_rules r SET sort = o.n
+FROM (SELECT x.id, row_number() OVER (ORDER BY x.sort, x.id) AS n FROM routing_rules x WHERE x.profile_id = $1) o
+WHERE r.id = o.id AND r.sort <> o.n
+`
+
+// The profile's rules numbered 1, 2, … in their order again, after one of them went.
+func (q *Queries) RenumberProfileRoutingRules(ctx context.Context, profileID int64) error {
+	_, err := q.db.ExecContext(ctx, renumberProfileRoutingRules, profileID)
+	return err
 }
 
 const setRoutingRuleSort = `-- name: SetRoutingRuleSort :exec
