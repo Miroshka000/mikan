@@ -38,8 +38,10 @@ export function SubInstall({ s, initialDomain, close, onInstalled }: {
 
   const sampleURL = httpsURL(sample.trim());
   const parts = sampleURL?.pathname.split("/");
+  // A name dnsName passes comes out of encodeURIComponent as it went in. CodeQL does not follow
+  // that check and reads the typed domain in the link as markup (js/xss-through-dom).
   const test = command && sampleURL && parts?.length === 3 && parts[1] === path && /^[a-zA-Z\d]{24}$/.test(parts[2] ?? "")
-    ? `https://${domain}${sampleURL.pathname}`
+    ? `https://${encodeURIComponent(domain)}${sampleURL.pathname}`
     : "";
   const alreadyEnabled = s.sub_external && s.sub_domain === domain;
   const domainError = save.variables?.sub_domain === domain ? fieldErrors(save.error).sub_domain : undefined;
