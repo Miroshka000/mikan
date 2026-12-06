@@ -1,13 +1,14 @@
 // The topology's own reads besides the nodes and protocols the page polls: each node's
-// cascade (its transit and the probes of its exits) and the WARP of the nodes that send
-// anything through it. Reading a cascade runs the probes on its node, so a cascade is read
-// when the view opens, by «Обновить пробы» and after a change, never on a timer or a focus.
-// A bulk endpoint of every node's cascade would replace the query per node here.
+// cascade (its transit and the probes of its exits), the WARP of the nodes that send anything
+// through it, and the server's routing. Reading a cascade runs the probes on its node, so a
+// cascade is read when the view opens, by «Обновить пробы» and after a change, never on a
+// timer or a focus. A bulk endpoint of every node's cascade would replace the query per node.
 import { useQueries, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useMemo } from "react";
 import type { Schemas } from "../../../api/client";
-import { qk } from "../../../api/hooks";
+import { qk, useRoutingGroups, useRoutingOutbounds, useRoutingProfiles } from "../../../api/hooks";
 import { cascadeQuery, warpQuery } from "../node-queries";
+import { buildLayer, type Layer } from "./routing";
 
 type Cascade = Schemas["CascadeView"];
 type Warp = Schemas["WarpView"];
@@ -54,4 +55,24 @@ export function useWarps(ids: readonly number[]): ReadonlyMap<number, Warp> {
     combine: combineParts<Warp>,
   });
   return useMemo(() => byId(ids, parts.data), [ids, parts.data]);
+}
+
+export type RoutingRead = {
+  /** The profiles, groups and external proxies once all three are read; null before, or while one cannot be. */
+  layer: Layer | null;
+  /** Why one of them could not be read, while none of it is here. */
+  error: unknown;
+  fetching: boolean;
+  refetch: () => void;
+};
+
+/** The server's routing the canvas draws: the profiles of rules, the groups of ways out and the external proxies. */
+export function useRoutingLayer(): RoutingRead {
+  const profiles = useRoutingProfiles();
+  const groups = useRoutingGroups();
+  const outbounds = useRoutingOutbounds();
+  const layer = useMemo(() => (profiles.data && groups.data && outbounds.data ? buildLayer(profiles.data, groups.data, outbounds.data) : null), [profiles.data, groups.data, outbounds.data]);
+  const error = layer ? null : (profiles.error ?? groups.error ?? outbounds.error);
+  const refetch = () => [profiles, groups, outbounds].forEach((q) => void q.refetch());
+  return { layer, error, fetching: profiles.isFetching || groups.isFetching || outbounds.isFetching, refetch };
 }

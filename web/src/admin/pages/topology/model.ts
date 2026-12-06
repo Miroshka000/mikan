@@ -289,7 +289,7 @@ export type Step = { keys: ChangeKey[]; route: Route; after: ChangeKey[] } & (
 );
 
 /** The transits whose drafted route lies on the chain from node `start` on: a step through them waits for theirs. */
-function chainDeps(g: Graph, d: Draft, start: number | undefined): ChangeKey[] {
+export function chainDeps(g: Graph, d: Draft, start: number | undefined): ChangeKey[] {
   const out: ChangeKey[] = [];
   const seen = new Set<number>();
   for (let cur = start; cur !== undefined && !seen.has(cur); cur = relayNext(g, d, cur)) {
@@ -369,9 +369,11 @@ export function planApply(g: Graph, d: Draft): Step[] {
 export const GRID = 16;
 /** As wide as .topo-server and as tall as .topo-exit in topology.css. */
 const SERVER_WIDTH = 288;
-const EXIT_HEIGHT = 64;
+export const EXIT_HEIGHT = 64;
 const COLUMN_GAP = 112;
-const ROW_GAP = 32;
+export const ROW_GAP = 32;
+/** From one column of the layout to the next. */
+export const COLUMN_STEP = SERVER_WIDTH + COLUMN_GAP;
 /** A server card before it is measured: its head, a row per protocol and the transit row. */
 const SERVER_HEAD = 112;
 const SERVER_ROW = 32;
@@ -427,7 +429,7 @@ export function columns(ids: readonly number[], links: readonly Link[]): Map<num
   return new Map(ids.map((id) => [id, deepest - depthOf(id)]));
 }
 
-const snap = (v: number) => Math.ceil(v / GRID) * GRID;
+export const snap = (v: number) => Math.ceil(v / GRID) * GRID;
 const mean = (xs: readonly number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : undefined);
 
 /** Those with a wish first, by it; those without keep their order after them. */
@@ -464,7 +466,7 @@ export function autoLayout(servers: readonly { id: number; height: number }[], l
     links,
   );
   const feeders = (id: number) => links.filter(([a, b]) => b === id && a !== id).map(([a]) => a);
-  const step = SERVER_WIDTH + COLUMN_GAP;
+  const step = COLUMN_STEP;
   const last = Math.max(0, ...col.values());
   const at = new Map<number, number>();
   const out = new Map<string, XY>();

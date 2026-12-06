@@ -9,11 +9,12 @@ import { t } from "../i18n";
  * the keyboard, where the list is one stop of Tab: the arrows go from item to item, Space
  * picks one up, the arrows move it, Space drops it, Escape puts it back (motion's Reorder).
  * A move made with the keyboard is read out. The order is the caller's draft: onReorder
- * gets every step of a drag.
+ * gets every step of a drag, onDrop the moment the item is let go.
  */
 export function SortableList<T extends number | string>({
   values,
   onReorder,
+  onDrop,
   label,
   nameOf,
   disabled,
@@ -22,6 +23,11 @@ export function SortableList<T extends number | string>({
 }: {
   values: T[];
   onReorder: (next: T[]) => void;
+  /**
+   * The item is put down at its new place (the end of a drag, Space, the focus leaving it): a
+   * list saved at once saves then, not at every step. Escape puts it back: no drop.
+   */
+  onDrop?: () => void;
   /** What the list is, for screen readers. */
   label: string;
   /** An item's name, for screen readers: what tells it from the others. */
@@ -38,6 +44,8 @@ export function SortableList<T extends number | string>({
   const [grabbed, setGrabbed] = useState<string | null>(null);
   // The order when it was picked up, for Escape to put back.
   const from = useRef<T[] | null>(null);
+  // Escape put the item back: the focus leaving it then is no drop at a new place.
+  const putBack = useRef(false);
   // A drag reads nothing out: whoever drags sees where the item goes.
   const byKeys = useRef(false);
   const total = values.length;
@@ -65,13 +73,17 @@ export function SortableList<T extends number | string>({
           byKeys.current = key !== null && !e.altKey && !e.ctrlKey && !e.metaKey && (e.key.startsWith("Arrow") || e.key === "Escape" || e.key === " ");
           if (!byKeys.current || disabled) return;
           if (e.key === " " && !e.repeat) {
-            from.current = grabbed === key ? null : values;
-            setGrabbed(grabbed === key ? null : key);
+            const dropped = grabbed === key;
+            from.current = dropped ? null : values;
+            putBack.current = false;
+            setGrabbed(dropped ? null : key);
+            if (dropped) onDrop?.();
           } else if (e.key === "Escape" && grabbed !== null) {
             // A window around takes Escape first and marks it handled (it stays open for it), and
             // motion skips a handled key: the order goes back here, and leaving the item drops it.
             const back = from.current;
             const item = values.find((v) => String(v) === grabbed);
+            putBack.current = true;
             if (e.defaultPrevented && back && item !== undefined) {
               onReorder(back);
               say(back, item);
@@ -88,6 +100,7 @@ export function SortableList<T extends number | string>({
           if (itemKey(e) === grabbed) {
             from.current = null;
             setGrabbed(null);
+            if (!putBack.current) onDrop?.();
           }
         }}
         onPointerDownCapture={() => {
@@ -106,7 +119,7 @@ export function SortableList<T extends number | string>({
         }}
       >
         {values.map((v, i) => (
-          <SortableItem key={v} value={v} label={t("reorder.item", { name: nameOf(v), n: i + 1, total })} describedBy={keysId} grabbed={grabbed === String(v)} disabled={disabled}>
+          <SortableItem key={v} value={v} label={t("reorder.item", { name: nameOf(v), n: i + 1, total })} describedBy={keysId} grabbed={grabbed === String(v)} disabled={disabled} onDrop={onDrop}>
             {children(v, i)}
           </SortableItem>
         ))}
@@ -144,6 +157,7 @@ function SortableItem<T extends number | string>({
   describedBy,
   grabbed,
   disabled,
+  onDrop,
   children,
 }: {
   value: T;
@@ -151,6 +165,7 @@ function SortableItem<T extends number | string>({
   describedBy: string;
   grabbed: boolean;
   disabled?: boolean;
+  onDrop?: () => void;
   children: ReactNode;
 }) {
   const controls = useDragControls();
@@ -170,7 +185,10 @@ function SortableItem<T extends number | string>({
       aria-disabled={disabled || undefined}
       whileDrag={{ scale: 1.01 }}
       onDragStart={() => setDragging(true)}
-      onDragEnd={() => setDragging(false)}
+      onDragEnd={() => {
+        setDragging(false);
+        onDrop?.();
+      }}
     >
       {/* The handle starts a drag of the mouse or the finger; the keyboard moves the item itself. */}
       <span

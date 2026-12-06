@@ -1,26 +1,18 @@
 // The cards of the canvas: a server with its protocols and its transit, each with the point a
-// link starts from, and the compact internet and WARP a server's traffic leaves by. Every
-// state is said in words or an icon as well as in colour.
-import { Handle, Position, useUpdateNodeInternals, type NodeProps, type NodeTypes } from "@xyflow/react";
+// link starts from, and the compact internet and WARP a server's traffic leaves by; the
+// routing's cards come from routing-nodes.tsx. Every state is said in words or an icon as well
+// as in colour.
+import type { NodeProps, NodeTypes } from "@xyflow/react";
 import clsx from "clsx";
 import { Cloud, Globe, TriangleAlert } from "lucide-react";
-import { useEffect } from "react";
 import { t } from "../../../i18n";
 import { bytes, num } from "../../../lib/format";
 import { NodeStatus } from "../nodes/card";
 import { useDropState } from "./connecting";
+import { InHandle, OutHandle, useHandlesFollow } from "./handles";
 import { NoteIcon } from "./parts";
-import { IN_HANDLE, type ExitFlowNode, type Line, type ServerCard, type ServerFlowNode } from "./view";
-
-/** Links end here: a card takes them, it never starts one. */
-function InHandle({ title }: { title?: string }) {
-  return <Handle type="target" position={Position.Left} id={IN_HANDLE} isConnectableStart={false} className="topo-handle topo-in" title={title} />;
-}
-
-/** Links start here: the route of the row, dragged to another card. */
-function OutHandle({ line }: { line: Line }) {
-  return <Handle type="source" position={Position.Right} id={line.key} isConnectableEnd={false} className="topo-handle topo-out" data-tone={line.tone} />;
-}
+import { routingNodeTypes } from "./routing-nodes";
+import type { ExitFlowNode, Line, ServerCard, ServerFlowNode } from "./view";
 
 function ProtocolRow({ line }: { line: Line }) {
   return (
@@ -33,7 +25,7 @@ function ProtocolRow({ line }: { line: Line }) {
         → {line.exit}
       </span>
       <NoteIcon text={line.note} bad={line.bad} />
-      <OutHandle line={line} />
+      <OutHandle id={line.key} tone={line.tone} />
     </li>
   );
 }
@@ -47,7 +39,7 @@ function RelayRow({ line }: { line: Line | null }) {
       <span className="topo-row-exit">{line ? `→ ${line.exit}` : t("topology.server.relayUnknown")}</span>
       {idle ? <span className="sr-only">{t("topology.server.relayIdle")}</span> : null}
       {line ? <NoteIcon text={line.note} bad={line.bad} /> : null}
-      {line ? <OutHandle line={line} /> : null}
+      {line ? <OutHandle id={line.key} tone={line.tone} /> : null}
     </div>
   );
 }
@@ -71,20 +63,10 @@ function ServerHead({ card }: { card: ServerCard }) {
   );
 }
 
-/**
- * Tells the canvas where a card's points are once they change: the transit's point comes with
- * the node's cascade, read after the card is drawn, and a card that keeps its size is not
- * measured again by itself.
- */
-function useHandlesFollow(id: string, card: ServerCard) {
-  const update = useUpdateNodeInternals();
-  const points = [...card.lines.map((l) => l.key), card.relay?.key ?? ""].join(" ");
-  useEffect(() => update(id), [id, points, update]);
-}
-
 function ServerNode({ id, data: { card }, selected }: NodeProps<ServerFlowNode>) {
   const drop = useDropState(id);
-  useHandlesFollow(id, card);
+  // The transit's point comes with the node's cascade, read after the card is drawn.
+  useHandlesFollow(id, [...card.lines.map((l) => l.key), card.relay?.key ?? ""].join(" "));
   const port = card.relayPort ? t("topology.server.port", { port: card.relayPort }) : undefined;
   return (
     <div className={clsx("topo-card topo-server", selected && "is-selected", !card.node.enabled && "is-off")} data-drop={drop}>
@@ -135,4 +117,4 @@ function ExitNode({ id, data: { card }, selected }: NodeProps<ExitFlowNode>) {
 }
 
 // At module level: the canvas needs the same object on every render.
-export const nodeTypes = { server: ServerNode, exit: ExitNode } satisfies NodeTypes;
+export const nodeTypes = { server: ServerNode, exit: ExitNode, ...routingNodeTypes } satisfies NodeTypes;
