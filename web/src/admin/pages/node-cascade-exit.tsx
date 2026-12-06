@@ -172,7 +172,7 @@ export function ExitWarning({ route, nodes, warp, compact }: { route: ExitRoute;
 }
 
 /** Why the check through an exit node got nothing out, in words; a code with no text as it is. */
-const probeReason = (code: string | undefined): string => (code ? (tMaybe(`cascade.probeErr.${code}`) ?? code) : t("cascade.probeErr.failed"));
+export const probeReason = (code: string | undefined): string => (code ? (tMaybe(`cascade.probeErr.${code}`) ?? code) : t("cascade.probeErr.failed"));
 
 /** What this node's check through an exit node found: the address sites see, or why nothing gets out. */
 export function ProbeLine({ exit, loading }: { exit: CascadeExit | undefined; loading: boolean }) {

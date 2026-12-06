@@ -10,6 +10,7 @@ import { useInbounds, useNodes } from "../../../api/hooks";
 import { StaleNotice } from "../../../components/query";
 import { Button, EmptyState, ErrorState, Skeleton } from "../../../components/ui";
 import { t } from "../../../i18n";
+import type { RoutingAddress } from "../../search";
 import type { NodeTab } from "../nodes/drawers";
 import { Studio } from "./studio";
 
@@ -27,6 +28,8 @@ export type TopologyViewProps = {
   onAddInbound: (node: Node) => void;
   /** A new node: the empty state's way out. */
   onAddNode: () => void;
+  /** The routing view at a tab, a profile or a rule's form. */
+  onRouting: (to: RoutingAddress) => void;
 };
 
 /** One node is no cascade yet: what the view is for, and the way to a second node. */

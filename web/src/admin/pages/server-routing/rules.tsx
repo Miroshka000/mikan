@@ -1,0 +1,155 @@
+// A profile's rules in their order: dragged by the handle or moved a place with the buttons,
+// each move shown at once and sent to the server (PUT …/rules/order). A list that changed
+// meanwhile on the server (routing_rule_order_mismatch) is read again and said so. A row is
+// what the rule takes, where it sends it and its switch.
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { ArrowDown, ArrowUp, Pencil, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ApiError, errorText } from "../../../api/client";
+import { qk, routingActions, useRoutingMutation } from "../../../api/hooks";
+import { SortableList } from "../../../components/sortable";
+import { Switch } from "../../../components/switch";
+import { useToast } from "../../../components/toast";
+import { t } from "../../../i18n";
+import { sameOrder } from "../server-order/model";
+import { focusMoved } from "../settings/sub-page/reorder";
+import { moveId, orderIds } from "../tariffs/reorder";
+import { ruleInput, ruleTarget, withRule, withRuleOrder, type Profile, type Rule } from "./model";
+import { RemoveConfirm, RuleChips } from "./parts";
+import { targetLabel, type Names } from "./text";
+
+const upId = (id: number) => `rule-up-${id}`;
+const downId = (id: number) => `rule-down-${id}`;
+
+/** A rule's name for the admin: its own, or its place. */
+export const ruleName = (r: Rule, place: number) => r.name || t("serverRouting.rules.numbered", { n: place });
+
+/** The order of a profile's rules: the cache takes a move at once, the server after it; a refusal reads the list again. */
+function useRuleOrder(profile: Profile) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  return useMutation({
+    mutationFn: (ids: number[]) => routingActions.orderRules({ profile: profile.id, ids }),
+    onMutate: async (ids) => {
+      await qc.cancelQueries({ queryKey: qk.routingProfiles });
+      qc.setQueryData<Profile[]>(qk.routingProfiles, (old) => old?.map((p) => (p.id === profile.id ? withRuleOrder(p, ids) : p)));
+    },
+    onError: (e) => toast.error(e instanceof ApiError && e.codes.ids === "routing_rule_order_mismatch" ? t("serverRouting.rules.orderChanged") : errorText(e)),
+    onSettled: () => void qc.invalidateQueries({ queryKey: qk.routing }),
+  });
+}
+
+/** A rule switched on or off: the whole rule goes, as the API takes it; the answer replaces it in the cache. */
+function useRuleSwitch() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  return useMutation({
+    mutationFn: ({ rule, enabled }: { rule: Rule; enabled: boolean }) => routingActions.updateRule({ profile: rule.profile_id, rule: rule.id, body: { ...ruleInput(rule), enabled } }),
+    onSuccess: (r) => qc.setQueryData<Profile[]>(qk.routingProfiles, (old) => (old ? withRule(old, r) : old)),
+    onError: (e) => toast.error(errorText(e)),
+    onSettled: () => void qc.invalidateQueries({ queryKey: qk.routing }),
+  });
+}
+
+export function RuleList({ profile, names, onEdit }: { profile: Profile; names: Names; onEdit: (r: Rule) => void }) {
+  const order = useRuleOrder(profile);
+  const switching = useRuleSwitch();
+  const remove = useRoutingMutation((r: Rule) => routingActions.removeRule({ profile: r.profile_id, rule: r.id }));
+  const [removing, setRemoving] = useState<Rule | null>(null);
+  // A drag's order until the rule is let go; null: the order as the cache has it.
+  const [draft, setDraft] = useState<number[] | null>(null);
+  const [said, setSaid] = useState("");
+  const saved = useMemo(() => profile.rules.map((r) => r.id), [profile.rules]);
+  const byId = useMemo(() => new Map(profile.rules.map((r) => [r.id, r])), [profile.rules]);
+  const ids = orderIds(draft, saved);
+  // The order at the moment the rule is let go: the drop reads it after the last step's render.
+  const latest = useRef(ids);
+  useEffect(() => {
+    latest.current = ids;
+  });
+  // The moved order stays on screen until the server answers; the cache has it by then, or the server's own after a refusal.
+  const commit = (next: number[]) => {
+    if (sameOrder(next, saved)) return setDraft(null);
+    setDraft(next);
+    order.mutate(next, { onSettled: () => setDraft(null) });
+  };
+  const move = (i: number, step: -1 | 1) => {
+    const id = ids[i]!;
+    const next = moveId(ids, i, step);
+    commit(next);
+    setSaid(t("reorder.moved", { name: ruleName(byId.get(id)!, i + 1), n: next.indexOf(id) + 1, total: next.length }));
+    focusMoved(step, upId(id), downId(id));
+  };
+  if (ids.length === 0) return <p className="text-[13px] text-[var(--ink-500)]">{t("serverRouting.rules.none")}</p>;
+  return (
+    <>
+      <SortableList values={ids} onReorder={setDraft} onDrop={() => commit(latest.current)} label={t("serverRouting.rules.list")} nameOf={(id) => ruleName(byId.get(id)!, ids.indexOf(id) + 1)} disabled={order.isPending}>
+        {(id, i) => {
+          const r = byId.get(id);
+          return r ? (
+            <RuleRow
+              rule={r}
+              place={i + 1}
+              names={names}
+              canUp={i > 0 && !order.isPending}
+              canDown={i < ids.length - 1 && !order.isPending}
+              switching={switching.isPending && switching.variables?.rule.id === id}
+              onMove={(step) => move(i, step)}
+              onSwitch={(enabled) => switching.mutate({ rule: r, enabled })}
+              onEdit={() => onEdit(r)}
+              onRemove={() => setRemoving(r)}
+            />
+          ) : null;
+        }}
+      </SortableList>
+      <p className="sr-only" role="status" aria-live="polite">
+        {said}
+      </p>
+      <RemoveConfirm item={removing} title={(r) => t("serverRouting.rules.deleteTitle", { name: ruleName(r, saved.indexOf(r.id) + 1) })} text={t("serverRouting.rules.deleteText")} remove={remove} onClose={() => setRemoving(null)} />
+    </>
+  );
+}
+
+type RowProps = {
+  rule: Rule;
+  place: number;
+  names: Names;
+  canUp: boolean;
+  canDown: boolean;
+  switching: boolean;
+  onMove: (step: -1 | 1) => void;
+  onSwitch: (enabled: boolean) => void;
+  onEdit: () => void;
+  onRemove: () => void;
+};
+
+function RuleRow({ rule, place, names, canUp, canDown, switching, onMove, onSwitch, onEdit, onRemove }: RowProps) {
+  const name = ruleName(rule, place);
+  return (
+    <div className="rt-rule" data-off={!rule.enabled || undefined}>
+      <span className="rt-rule-place num" aria-hidden>
+        {place}
+      </span>
+      <button type="button" className="rt-rule-body" onClick={onEdit} aria-label={t("serverRouting.rules.edit", { name })}>
+        {rule.name ? <span className="rt-rule-name">{rule.name}</span> : null}
+        <RuleChips match={rule.match} names={names} />
+        <span className="rt-rule-target">→ {targetLabel(ruleTarget(rule), names)}</span>
+      </button>
+      <div className="rt-rule-tools">
+        <Switch checked={rule.enabled} onChange={onSwitch} disabled={switching} label={t("serverRouting.rules.enabled", { name })} />
+        <button type="button" id={upId(rule.id)} className="icon-btn" disabled={!canUp} aria-label={t("serverRouting.rules.up", { name })} title={t("serverRouting.rules.up", { name })} onClick={() => onMove(-1)}>
+          <ArrowUp size={16} aria-hidden />
+        </button>
+        <button type="button" id={downId(rule.id)} className="icon-btn" disabled={!canDown} aria-label={t("serverRouting.rules.down", { name })} title={t("serverRouting.rules.down", { name })} onClick={() => onMove(1)}>
+          <ArrowDown size={16} aria-hidden />
+        </button>
+        <button type="button" className="icon-btn" aria-label={t("serverRouting.rules.edit", { name })} title={t("serverRouting.rules.edit", { name })} onClick={onEdit}>
+          <Pencil size={16} aria-hidden />
+        </button>
+        <button type="button" className="icon-btn" aria-label={t("serverRouting.rules.delete", { name })} title={t("serverRouting.rules.delete", { name })} onClick={onRemove}>
+          <Trash2 size={16} aria-hidden />
+        </button>
+      </div>
+    </div>
+  );
+}
