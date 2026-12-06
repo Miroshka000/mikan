@@ -2,7 +2,6 @@ package domain
 
 import (
 	"context"
-	"errors"
 	"net/netip"
 	"time"
 
@@ -10,11 +9,6 @@ import (
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
 )
-
-// WF-4 contract: the signatures below are fixed for the API (internal/panel/api), the nodes'
-// sync (internal/panel/nodesync) and the cascade (cascade_sources.go). The bodies are the
-// store's part of the work and replace errRoutingTODO.
-var errRoutingTODO = errors.New("server routing: not implemented yet")
 
 // Routing is the server's routing: external proxies, groups, profiles of rules and the
 // profiles of each node. Every change is checked whole before it is saved: the refusals are
@@ -34,28 +28,64 @@ type Routing struct {
 	Now  func() time.Time
 }
 
+func (r *Routing) now() time.Time {
+	if r.Now == nil {
+		return time.Now()
+	}
+	return r.Now()
+}
+
 func (r *Routing) ListOutbounds(ctx context.Context) ([]EgressOutbound, error) {
-	return []EgressOutbound{}, nil
+	rows, err := r.Store.Q.ListEgressOutbounds(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]EgressOutbound, 0, len(rows))
+	for _, row := range rows {
+		o, err := outboundView(row)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, o)
+	}
+	return out, nil
 }
 
 func (r *Routing) CreateOutbound(ctx context.Context, in EgressOutboundInput) (EgressOutbound, error) {
-	return EgressOutbound{}, errRoutingTODO
+	return r.saveOutbound(ctx, 0, in)
 }
 
 // UpdateOutbound replaces external proxy id; ErrNotFound when there is none.
 func (r *Routing) UpdateOutbound(ctx context.Context, id int64, in EgressOutboundInput) (EgressOutbound, error) {
-	return EgressOutbound{}, errRoutingTODO
+	return r.saveOutbound(ctx, id, in)
 }
 
 // DeleteOutbound deletes external proxy id: *RoutingInUseError while a rule or a group names it.
 func (r *Routing) DeleteOutbound(ctx context.Context, id int64) error {
-	return errRoutingTODO
+	return r.Store.Tx(ctx, func(q *db.Queries) error {
+		refs, err := routingRefs(ctx, q, TargetExt, id)
+		if err != nil {
+			return err
+		}
+		if len(refs) > 0 {
+			return &RoutingInUseError{Refs: refs}
+		}
+		n, err := q.DeleteEgressOutbound(ctx, id)
+		if err == nil && n == 0 {
+			return ErrNotFound
+		}
+		return err
+	})
 }
 
 // OutboundSecret reads external proxy id with its secret, for a node alone (the probe);
 // ErrNotFound when there is none.
 func (r *Routing) OutboundSecret(ctx context.Context, id int64) (EgressOutboundSecret, error) {
-	return EgressOutboundSecret{}, errRoutingTODO
+	row, err := r.Store.Q.GetEgressOutbound(ctx, id)
+	if err != nil {
+		return EgressOutboundSecret{}, notFound(err)
+	}
+	return outboundSecret(row)
 }
 
 // ExtFor is external proxy o as a node gets it (EXT-<id>), its secret included.
@@ -64,92 +94,92 @@ func ExtFor(o EgressOutboundSecret) nodeapi.ExtOutbound {
 		IPVersion: o.IPVersion, Secret: o.Secret, ExtSettings: o.Config})
 }
 
-func (r *Routing) ListGroups(ctx context.Context) ([]EgressGroup, error) {
-	return []EgressGroup{}, nil
+// outboundDraft is an external proxy as the admin gives it, checked but for its secret,
+// which depends on the one saved (outboundDraft.secret).
+type outboundDraft struct {
+	name, note string
+	ext        nodeapi.ExtOutbound
+	clear      bool
+	enabled    bool
 }
 
-func (r *Routing) CreateGroup(ctx context.Context, in EgressGroupInput) (EgressGroup, error) {
-	return EgressGroup{}, errRoutingTODO
+// draftOutbound checks in but for its secret; the server, a name, is looked up here, before
+// any transaction.
+func (r *Routing) draftOutbound(ctx context.Context, in EgressOutboundInput) (outboundDraft, error) {
+	name, err := routingName("name", in.Name, false)
+	if err != nil {
+		return outboundDraft{}, err
+	}
+	note, err := routingNote("note", in.Note)
+	if err != nil {
+		return outboundDraft{}, err
+	}
+	ext := nodeapi.NormalizeExt(nodeapi.ExtOutbound{Type: in.Type, Server: in.Server, Port: in.Port, IPVersion: in.IPVersion,
+		Secret: in.Secret, ExtSettings: in.Config})
+	// CheckExt names the server first: anything else it says waits for the secret.
+	if nodeapi.CheckExt(ext, false) == "server" || !r.leadsPublic(ctx, ext.Server) {
+		return outboundDraft{}, extFieldErr("server", in.Server)
+	}
+	return outboundDraft{name: name, note: note, ext: ext, clear: in.ClearSecret, enabled: in.Enabled}, nil
 }
 
-func (r *Routing) UpdateGroup(ctx context.Context, id int64, in EgressGroupInput) (EgressGroup, error) {
-	return EgressGroup{}, errRoutingTODO
+// secret is what the proxy keeps: none when the admin clears it, a new one, else the one
+// saved for the same type (cur nil: a new proxy).
+func (d outboundDraft) secret(cur *db.EgressOutbound) string {
+	switch {
+	case d.clear:
+		return ""
+	case d.ext.Secret != "":
+		return d.ext.Secret
+	case cur != nil && cur.Type == d.ext.Type:
+		return cur.Secret
+	}
+	return ""
 }
 
-// DeleteGroup deletes group id: *RoutingInUseError while a rule names it.
-func (r *Routing) DeleteGroup(ctx context.Context, id int64) error {
-	return errRoutingTODO
+// saveOutbound creates (id 0) or replaces external proxy id.
+func (r *Routing) saveOutbound(ctx context.Context, id int64, in EgressOutboundInput) (EgressOutbound, error) {
+	d, err := r.draftOutbound(ctx, in)
+	if err != nil {
+		return EgressOutbound{}, err
+	}
+	var out EgressOutbound
+	err = r.Store.Tx(ctx, func(q *db.Queries) error {
+		row, err := r.writeOutbound(ctx, q, id, d)
+		if err != nil {
+			return err
+		}
+		out, err = outboundView(row)
+		return err
+	})
+	return out, err
 }
 
-// ListProfiles are the profiles with their rules in order and their nodes.
-func (r *Routing) ListProfiles(ctx context.Context) ([]RoutingProfile, error) {
-	return []RoutingProfile{}, nil
-}
-
-func (r *Routing) GetProfile(ctx context.Context, id int64) (RoutingProfile, error) {
-	return RoutingProfile{}, errRoutingTODO
-}
-
-func (r *Routing) CreateProfile(ctx context.Context, in RoutingProfileInput) (RoutingProfile, error) {
-	return RoutingProfile{}, errRoutingTODO
-}
-
-func (r *Routing) UpdateProfile(ctx context.Context, id int64, in RoutingProfileInput) (RoutingProfile, error) {
-	return RoutingProfile{}, errRoutingTODO
-}
-
-// DeleteProfile deletes profile id with its rules: *RoutingInUseError while a node runs it.
-func (r *Routing) DeleteProfile(ctx context.Context, id int64) error {
-	return errRoutingTODO
-}
-
-// CreateRule adds a rule at the end of profile id's.
-func (r *Routing) CreateRule(ctx context.Context, profileID int64, in RoutingRuleInput) (RoutingRule, error) {
-	return RoutingRule{}, errRoutingTODO
-}
-
-// UpdateRule replaces rule ruleID of profile profileID; ErrNotFound when the profile has no
-// such rule.
-func (r *Routing) UpdateRule(ctx context.Context, profileID, ruleID int64, in RoutingRuleInput) (RoutingRule, error) {
-	return RoutingRule{}, errRoutingTODO
-}
-
-func (r *Routing) DeleteRule(ctx context.Context, profileID, ruleID int64) error {
-	return errRoutingTODO
-}
-
-// NodeProfiles are the profiles node id runs, in order.
-func (r *Routing) NodeProfiles(ctx context.Context, nodeID int64) ([]NodeProfile, error) {
-	return []NodeProfile{}, nil
-}
-
-// SetNodeProfiles makes ps the profiles node id runs, in that order.
-func (r *Routing) SetNodeProfiles(ctx context.Context, nodeID int64, ps []NodeProfile) ([]NodeProfile, error) {
-	return nil, errRoutingTODO
-}
-
-// EvaluateRoute follows a connection through node id's rules as the node orders them
-// (StagePrivate to StageDefault) and says where it leaves. A rule whose geo base the panel
-// does not hold is StepUnknownGeo, and the test goes on past it.
-func (r *Routing) EvaluateRoute(ctx context.Context, nodeID int64, in RouteTestInput) (RouteTestResult, error) {
-	return RouteTestResult{}, errRoutingTODO
-}
-
-// LoadNodeRouting reads the server's routing of node id (NodeRouting).
-func LoadNodeRouting(ctx context.Context, q *db.Queries, nodeID int64) (NodeRouting, error) {
-	return NodeRouting{}, nil
-}
-
-// RoutingExits are the nodes each node sends traffic out through by the server's routing:
-// source → exits, through the enabled rules of its enabled profiles that name a node and
-// the node members of the enabled groups those rules name. Disabled nodes are left in: the
-// cascade (NewCascade) judges which are on.
-func RoutingExits(ctx context.Context, q *db.Queries) (map[int64][]int64, error) {
-	return map[int64][]int64{}, nil
-}
-
-// RoutingRefsToNode is what in the routing names node id: rules with it as their target and
-// groups with it as a member. Its own assignments of profiles are not refs: they go with it.
-func RoutingRefsToNode(ctx context.Context, q *db.Queries, nodeID int64) ([]RoutingRef, error) {
-	return []RoutingRef{}, nil
+func (r *Routing) writeOutbound(ctx context.Context, q *db.Queries, id int64, d outboundDraft) (db.EgressOutbound, error) {
+	rows, err := q.ListEgressOutbounds(ctx)
+	if err != nil {
+		return db.EgressOutbound{}, err
+	}
+	cur, err := claim(rows, id, d.name, MaxEgressOutbounds, func(o db.EgressOutbound) (int64, string) { return o.ID, o.Name })
+	if err != nil {
+		return db.EgressOutbound{}, err
+	}
+	ext := d.ext
+	ext.Secret = d.secret(cur)
+	ext = nodeapi.NormalizeExt(ext)
+	if field := nodeapi.CheckExt(ext, false); field != "" {
+		return db.EgressOutbound{}, extFieldErr(field, ext.Server)
+	}
+	at, config := r.now().Unix(), mustJSON(ext.ExtSettings)
+	var row db.EgressOutbound
+	if cur == nil {
+		row, err = q.CreateEgressOutbound(ctx, db.CreateEgressOutboundParams{Name: d.name, Type: ext.Type, Server: ext.Server,
+			Port: int32(ext.Port), IpVersion: ext.IPVersion, ConfigJson: config, Secret: ext.Secret, Enabled: d.enabled,
+			Note: d.note, At: at})
+	} else {
+		row, err = q.UpdateEgressOutbound(ctx, db.UpdateEgressOutboundParams{ID: id, Name: d.name, Type: ext.Type, Server: ext.Server,
+			Port: int32(ext.Port), IpVersion: ext.IPVersion, ConfigJson: config, Secret: ext.Secret, Enabled: d.enabled,
+			Note: d.note, At: at})
+	}
+	return row, nameConflict(err)
 }
