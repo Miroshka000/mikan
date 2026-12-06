@@ -305,7 +305,9 @@ func connectTunnel(w http.ResponseWriter, r *http.Request) {
 }
 
 // geoHandler takes a geo base the panel sends (Engine.PutGeo). Tens of MiB over the panel's
-// link take a while; a send that stalls must not hold the handler for ever.
+// link take a while; a send that stalls must not hold the handler for ever. Where the
+// connection takes no deadline of its own (HTTP/2) the panel's timeout of the send
+// (nodeapi.GeoSendTime) ends the stream instead.
 func geoHandler(e *Engine, log *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(nodeapi.GeoSendTime))
