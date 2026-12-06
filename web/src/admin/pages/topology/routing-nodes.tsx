@@ -27,7 +27,7 @@ function RuleRow({ line }: { line: RuleLine }) {
   );
 }
 
-function ProfileNode({ id, data: { card }, selected }: NodeProps<ProfileFlowNode>) {
+function RoutingProfileNode({ id, data: { card }, selected }: NodeProps<ProfileFlowNode>) {
   // A rule added or removed elsewhere moves the points of the rows below it.
   useHandlesFollow(id, card.lines.map((l) => l.key).join(" "));
   return (
@@ -88,7 +88,7 @@ function GroupNode({ id, data: { card }, selected }: NodeProps<GroupFlowNode>) {
   );
 }
 
-function ExtNode({ id, data: { card }, selected }: NodeProps<ExtFlowNode>) {
+function ExtOutboundNode({ id, data: { card }, selected }: NodeProps<ExtFlowNode>) {
   return <SmallCard id={id} kind="ext" icon={Globe2} name={card.label} chip={card.type} sub={card.address} off={!card.outbound.enabled} selected={!!selected} />;
 }
 
@@ -99,4 +99,4 @@ function WayNode({ id, data: { card }, selected }: NodeProps<WayFlowNode>) {
 }
 
 // At module level: the canvas needs the same object on every render.
-export const routingNodeTypes = { profile: ProfileNode, group: GroupNode, ext: ExtNode, way: WayNode };
+export const routingNodeTypes = { profile: RoutingProfileNode, group: GroupNode, ext: ExtOutboundNode, way: WayNode };
