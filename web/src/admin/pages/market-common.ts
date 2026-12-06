@@ -62,6 +62,19 @@ export function installPayment(id: string) {
 /** How the panel's bot is doing; the words are the caller's. */
 export type BotPhase = "off" | "ok" | "reconnecting" | "starting" | "down";
 
+/**
+ * A payment method takes payments when it is on, set up, running and selling is on. Selling off
+ * comes before the method's own setup: the server counts no method as available then
+ * (billing.Available), a set-up one included.
+ */
+export function paymentState(a: Pick<Schemas["AddonView"], "info_error" | "enabled" | "available">, selling: boolean | undefined): State {
+  if (a.info_error) return { tone: "bad", text: t("addons.payUnreachable") };
+  if (!a.enabled) return { tone: "off", text: t("addons.off") };
+  if (selling === false) return { tone: "off", text: t("addons.paySalesOff") };
+  if (!a.available) return { tone: "warn", text: t("addons.payNotSet") };
+  return { tone: "ok", text: t("addons.payAccepts") };
+}
+
 /** The bot of a set-up panel by its connection: on or off, running, reconnecting or down. */
 export function botStatus(tg: Telegram, words: Record<BotPhase, Key>): State {
   const at = (tone: State["tone"], phase: BotPhase): State => ({ tone, text: t(words[phase]) });
