@@ -19,6 +19,7 @@ import (
 	"github.com/metacubex/mihomo/component/egress"
 	C "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/hub/executor"
+	"github.com/metacubex/mihomo/tunnel"
 
 	"mikan/internal/nodeapi"
 )
@@ -64,6 +65,24 @@ func groupState(revision int64, port, interval int) nodeapi.DesiredState {
 	}
 }
 
+// checked waits for the first health check of the applied config to have tried proxy name. The
+// check dials on a goroutine of its own and reads the core's globals, which every apply sets
+// again, and a dial through the group reads its result: its result read here, under the lock
+// it was written with, puts the check before whatever the test does next.
+func checked(t *testing.T, name string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if p, ok := tunnel.Proxies()[name]; ok && len(p.ExtraDelayHistories()[nodeapi.DefaultTestURL].History) > 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no health check has tried %s", name)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 // goroutinesDownTo waits for the process to run at most n goroutines.
 func goroutinesDownTo(t *testing.T, n int) {
 	t.Helper()
@@ -86,6 +105,7 @@ func TestGroupHealthChecksStop(t *testing.T) {
 	base := runtime.NumGoroutine()
 	for i := range 6 {
 		mustApply(t, e, groupState(int64(2+i), port, 60+i))
+		checked(t, "EXT-1")
 	}
 	// One group runs: its health check, and a check in flight at most.
 	goroutinesDownTo(t, base+2)
@@ -98,6 +118,7 @@ func TestGroupHealthChecksStop(t *testing.T) {
 func TestProbeKnowsTheRouting(t *testing.T) {
 	e := startNode(t, true)
 	mustApply(t, e, groupState(1, closedPort(t), 300))
+	checked(t, "EXT-1")
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	for name, want := range map[string]bool{"EXT-1": true, "GRP-1": true, guardedPrefix: false, "EXT-2": false, "DIRECT": false} {
@@ -168,6 +189,7 @@ func TestExternalProxyDialsGuarded(t *testing.T) {
 	st := groupState(1, 1080, 300)
 	st.ExtOutbounds[0].Server = "203.0.113.10" // documentation: public as text, refused by the guard
 	mustApply(t, e, st)
+	checked(t, "EXT-1")
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	r, known := e.Probe(ctx, "EXT-1")

@@ -559,22 +559,17 @@ func (e *Engine) apply(st nodeapi.DesiredState, private map[string]bool) (nodeap
 	return nodeapi.ApplyResult{Revision: st.Revision, Recreated: recreated, Listeners: statuses}, nil
 }
 
-// replaceProxies puts the outbounds of cfg (of st, rt) in place of the core's and starts its
-// groups' health checks; the kept results of the checks through the old ones go. It returns
-// what lets the old ones go once the apply is done: their groups' health checks stop, WARP's
-// WireGuard device closes (it would keep its socket and goroutines), and so does an exit or
-// an external proxy the state dropped or changed, with its transport. One that stayed the same
-// is left to the core, which closes it once its last connection is gone: closing it here would
-// cut the connections it still carries.
+// replaceProxies puts the outbounds of cfg (of st, rt) in place of the core's; the kept results
+// of the checks through the old ones go. It returns what ends the switch once the apply is
+// done: the old groups' health checks stop, WARP's WireGuard device closes (it would keep its
+// socket and goroutines), and so does an exit or an external proxy the state dropped or
+// changed, with its transport; then the new groups' health checks start. One that stayed the
+// same is left to the core, which closes it once its last connection is gone: closing it here
+// would cut the connections it still carries.
 func (e *Engine) replaceProxies(st nodeapi.DesiredState, cfg *config.Config, rt routing) func() {
 	old, oldGroups := tunnel.Proxies(), tunnel.Providers()
 	prev, next := e.proxyCfg, proxyConfigs(st, rt)
 	tunnel.UpdateProxies(cfg.Proxies, cfg.Providers)
-	for name, pd := range cfg.Providers {
-		if err := pd.Initial(); err != nil {
-			e.log.Warn("group health checks", "group", name, "err", err)
-		}
-	}
 	e.proxyCfg = next
 	e.warpMu.Lock()
 	e.warp = nodeapi.WarpStatus{}
@@ -594,6 +589,13 @@ func (e *Engine) replaceProxies(st nodeapi.DesiredState, cfg *config.Config, rt 
 			}
 			if c, ok := p.Adapter().(io.Closer); ok {
 				_ = c.Close()
+			}
+		}
+		// Only now: a check dials at once, and its dial reads the core's resolver, which the
+		// apply sets after the outbounds (applyExitDNS) without a lock.
+		for name, pd := range cfg.Providers {
+			if err := pd.Initial(); err != nil {
+				e.log.Warn("group health checks", "group", name, "err", err)
 			}
 		}
 	}
