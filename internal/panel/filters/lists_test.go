@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"mikan/internal/panel/safefetch"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/store/storetest"
@@ -78,7 +79,7 @@ func newListsKit(t *testing.T) *listsKit {
 	roots.AddCert(k.srv.Certificate())
 	server := netip.MustParseAddr("127.0.0.1")
 	k.lists = newLists(ListsDeps{Store: st, Changed: func() { k.changed.Add(1) }, Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return k.now }},
-		fetchOptions{allowed: func(a netip.Addr) bool { return a == server || publicAddr(a) }, tls: &tls.Config{RootCAs: roots}, timeout: 5 * time.Second, agent: "mikan-panel/test"})
+		safefetch.Options{Allowed: func(a netip.Addr) bool { return a == server || safefetch.PublicAddr(a) }, TLS: &tls.Config{RootCAs: roots}, Timeout: 5 * time.Second, Agent: "mikan-panel/test"})
 	return k
 }
 
@@ -483,7 +484,7 @@ func TestIngressListsDownloadFewAtOnce(t *testing.T) {
 // A node added or given another address wakes the worker, which looks its name up at once: the
 // lists spare it then, not at the next tick. Wakes that pile up are one.
 func TestIngressListsWakeForNodes(t *testing.T) {
-	l := newLists(ListsDeps{Log: slog.New(slog.DiscardHandler), Now: time.Now}, fetchOptions{})
+	l := newLists(ListsDeps{Log: slog.New(slog.DiscardHandler), Now: time.Now}, safefetch.Options{})
 	l.NodesChanged()
 	l.NodesChanged()
 	select {
@@ -501,7 +502,7 @@ func TestIngressListsWakeForNodes(t *testing.T) {
 // A download under way is waited for by a second one of the same list from the same address;
 // one from a new address does not wait for the old one.
 func TestIngressListDownloadsOnceAtATime(t *testing.T) {
-	l := newLists(ListsDeps{Log: slog.New(slog.DiscardHandler), Now: time.Now}, fetchOptions{})
+	l := newLists(ListsDeps{Log: slog.New(slog.DiscardHandler), Now: time.Now}, safefetch.Options{})
 	old := download{id: 1, url: "https://lists.example/a"}
 	done, first := l.begin(old)
 	if again, second := l.begin(old); !first || second || again != done {
