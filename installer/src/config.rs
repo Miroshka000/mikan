@@ -278,9 +278,16 @@ fn plain_dsn(value: &str) -> bool {
     value.bytes().all(|b| b.is_ascii_alphanumeric() || b"._:/@+=,-?&%".contains(&b))
 }
 
-/// Writes a file readable by root only, replacing it at once: a new file under its own
-/// name (never a leftover one, never through a link), synced, then renamed over path.
+/// Writes a file readable by root only, replacing it at once (write_as).
 pub fn write_private(path: &Path, data: &[u8]) -> Result<()> {
+    write_as(path, data, 0o600, None)
+}
+
+/// Replaces path at once with a file of data: a new file under its own name (never a
+/// leftover one, never through a link) gets owner (uid, gid) when given and mode before its
+/// first byte, is synced, then renamed over path. A write that fails half way (a full disk)
+/// leaves path as it was.
+pub fn write_as(path: &Path, data: &[u8], mode: u32, owner: Option<(u32, u32)>) -> Result<()> {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     let tmp = path.with_file_name(format!(".{name}.{}.{nanos}.tmp", std::process::id()));
@@ -291,7 +298,16 @@ pub fn write_private(path: &Path, data: &[u8]) -> Result<()> {
         .custom_flags(libc::O_NOFOLLOW)
         .open(&tmp)
         .with_context(|| format!("create {}", tmp.display()))?;
-    let written = f.write_all(data).and_then(|()| f.sync_all()).and_then(|()| fs::rename(&tmp, path));
+    let written = (|| {
+        if let Some((uid, gid)) = owner {
+            std::os::unix::fs::fchown(&f, Some(uid), Some(gid))?;
+        }
+        // Set, not given at creation, where the umask would take bits off.
+        f.set_permissions(fs::Permissions::from_mode(mode))?;
+        f.write_all(data)?;
+        f.sync_all()?;
+        fs::rename(&tmp, path)
+    })();
     if let Err(e) = written {
         let _ = fs::remove_file(&tmp);
         return Err(e).with_context(|| format!("write {}", path.display()));

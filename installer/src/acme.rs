@@ -6,10 +6,16 @@
 //! config back and leaves the rule for the admin to add, shown on the finish screen.
 
 use std::fs;
+use std::io::ErrorKind;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use anyhow::{Context, Result};
+
+use crate::config;
+use crate::signals;
 use crate::system::{self, Proto};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -200,37 +206,55 @@ fn short(e: &str) -> String {
     line.chars().take(160).collect()
 }
 
-/// A file written in place of what was there; undo puts that back (or removes a new file).
+/// A file the admin's web server reads, replaced (or added where there was none); undo puts
+/// back what was there (or takes the new file away). Each write replaces the whole file at
+/// once (config::write_as): one cut short by a full disk leaves the old file as it was,
+/// where a write in place would leave half a config for the next reload or reboot.
 struct Change {
     path: PathBuf,
-    before: Option<Vec<u8>>,
+    backup: PathBuf,
+    /// What was there, with its mode and owner (uid, gid).
+    before: Option<(Vec<u8>, u32, (u32, u32))>,
 }
 
 impl Change {
-    /// Writes text to path; what was there is copied to backup first, readable by no more
-    /// people than the original (a Caddyfile may hold DNS tokens or password hashes).
-    fn write(path: &Path, text: &str, backup: &Path) -> std::io::Result<Change> {
-        let before = fs::read(path).ok();
-        if let Some(b) = &before {
-            use std::io::Write;
-            use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-            let mode = fs::metadata(path).map(|m| m.permissions().mode() & 0o777).unwrap_or(0o600);
-            let _ = fs::remove_file(backup);
-            let mut f = fs::OpenOptions::new().write(true).create_new(true).mode(mode).open(backup)?;
-            f.write_all(b)?;
-            // The umask may have taken bits off; the original's mode is what it should be.
-            f.set_permissions(fs::Permissions::from_mode(mode))?;
-        }
-        // In place, so the file keeps its owner and mode.
-        fs::write(path, text)?;
-        Ok(Change { path: path.to_owned(), before })
+    /// Writes text to path, with the mode and owner of what was there; that is copied to
+    /// backup first, readable by no more people than the original (a Caddyfile may hold DNS
+    /// tokens or password hashes). A link stays a link: the file it leads to is replaced.
+    fn write(path: &Path, text: &str, backup: &Path) -> Result<Change> {
+        let path = fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+        let before = match fs::metadata(&path) {
+            Ok(m) => Some((fs::read(&path).with_context(|| format!("read {}", path.display()))?, m.mode() & 0o777, (m.uid(), m.gid()))),
+            Err(e) if e.kind() == ErrorKind::NotFound => None,
+            Err(e) => return Err(e).with_context(|| format!("read {}", path.display())),
+        };
+        let (mode, owner) = match &before {
+            Some((data, mode, owner)) => {
+                config::write_as(backup, data, *mode, None)?;
+                (*mode, Some(*owner))
+            }
+            None => (0o644, None),
+        };
+        config::write_as(&path, text.as_bytes(), mode, owner)?;
+        Ok(Change { path, backup: backup.to_owned(), before })
     }
 
-    fn undo(self) {
-        let _ = match &self.before {
-            Some(b) => fs::write(&self.path, b),
-            None => fs::remove_file(&self.path),
-        };
+    /// Puts back what was there, or removes the file that was not; the error says what the
+    /// admin has to do then.
+    fn undo(self) -> Result<()> {
+        match &self.before {
+            Some((data, mode, owner)) => config::write_as(&self.path, data, *mode, Some(*owner))
+                .with_context(|| format!("the old file is in {}", self.backup.display())),
+            None => fs::remove_file(&self.path).with_context(|| format!("remove {} by hand", self.path.display())),
+        }
+    }
+}
+
+/// why, and that change was taken out again (what names it), or that taking it out failed.
+fn taken_out(change: Change, why: String, what: &str) -> String {
+    match change.undo() {
+        Ok(()) => format!("{why}, so {what} was taken out again"),
+        Err(e) => format!("{why}, and taking {what} out again failed: {e:#}"),
     }
 }
 
@@ -510,7 +534,7 @@ fn nginx(run: &mut dyn Run, domain: &str, port: u16, consent: bool) -> Report {
         let written = consent
             && !conf.all_includes.iter().any(|p| glob(p, &path))
             && fs::create_dir_all(dir.join("snippets")).is_ok()
-            && fs::write(&snippet, nginx_location(port, "")).is_ok();
+            && config::write_as(&snippet, nginx_location(port, "").as_bytes(), 0o644, None).is_ok();
         let text = if written { format!("include {path};\n") } else { nginx_location(port, "") };
         return report(Manual { why, place, snippet: text });
     }
@@ -527,17 +551,17 @@ fn nginx(run: &mut dyn Run, domain: &str, port: u16, consent: bool) -> Report {
     let path = dir.join(&name);
     // A dot keeps the copy out of nginx's `*` and `*.conf`.
     let backup = dir.join(format!(".{name}.{}.bak", stamp()));
+    // From the write until the reload or the undo: an untested rule must not stay behind.
+    let _critical = signals::critical();
     let change = match Change::write(&path, &nginx_file(domain, port, conf.ipv6), &backup) {
         Ok(c) => c,
-        Err(e) => return report(own(format!("{} cannot be written ({e})", path.display()))),
+        Err(e) => return report(own(format!("{} cannot be written ({e:#})", path.display()))),
     };
     if let Err(e) = run.run("nginx", &["-t"]) {
-        change.undo();
-        return report(own(format!("nginx -t did not pass with the rule ({}), so it was taken out again", short(&e))));
+        return report(own(taken_out(change, format!("nginx -t did not pass with the rule ({})", short(&e)), "it")));
     }
     if let Err(e) = reload(run, "nginx", &["nginx", "-s", "reload"]) {
-        change.undo();
-        return report(own(format!("nginx did not reload ({}), so the rule was taken out again", short(&e))));
+        return report(own(taken_out(change, format!("nginx did not reload ({})", short(&e)), "the rule")));
     }
     Report { front: "nginx".into(), added: Some(path), manual: None }
 }
@@ -696,17 +720,17 @@ fn caddy(run: &mut dyn Run, domain: &str, port: u16, consent: bool, file: Result
     new.push_str(&caddy_block(domain, port));
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let backup = path.with_file_name(format!("{name}.mikan-{}.bak", stamp()));
+    // From the write until the reload or the undo: an untested site must not stay behind.
+    let _critical = signals::critical();
     let change = match Change::write(&path, &new, &backup) {
         Ok(c) => c,
-        Err(e) => return report(manual(format!("{shown} cannot be written ({e})"), &shown)),
+        Err(e) => return report(manual(format!("{shown} cannot be written ({e:#})"), &shown)),
     };
     if let Err(e) = run.run("caddy", &["validate", "--config", &shown, "--adapter", "caddyfile"]) {
-        change.undo();
-        return report(manual(format!("caddy validate did not pass with the site ({}), so it was taken out again", short(&e)), &shown));
+        return report(manual(taken_out(change, format!("caddy validate did not pass with the site ({})", short(&e)), "it"), &shown));
     }
     if let Err(e) = reload(run, "caddy", &["caddy", "reload", "--config", &shown, "--adapter", "caddyfile"]) {
-        change.undo();
-        return report(manual(format!("Caddy did not reload ({}), so the site was taken out again", short(&e)), &shown));
+        return report(manual(taken_out(change, format!("Caddy did not reload ({})", short(&e)), "the site"), &shown));
     }
     Report { front: "Caddy".into(), added: Some(path), manual: None }
 }
@@ -952,6 +976,40 @@ mod tests {
         let text = fs::read_to_string(&file).unwrap();
         assert_eq!(text.matches("http://vpn.example.com").count(), 1);
         assert!(text.contains("127.0.0.1:18082") && !text.contains("127.0.0.1:18081"));
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    // The admin's file is replaced whole, never written over in place: a reader of the old
+    // file still sees it whole (as the file would stay after a write cut short by a full
+    // disk). Its mode stays, a link stays a link, and undo puts the old text back.
+    #[test]
+    fn a_change_replaces_the_file_whole() {
+        use std::io::Read;
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let d = tmpdir("whole");
+        let real = d.join("Caddyfile.real");
+        fs::write(&real, "old site\n").unwrap();
+        fs::set_permissions(&real, fs::Permissions::from_mode(0o640)).unwrap();
+        let link = d.join("Caddyfile");
+        symlink(&real, &link).unwrap();
+        let mut held = fs::File::open(&real).unwrap();
+        let change = Change::write(&link, "new site\n", &d.join("Caddyfile.bak")).unwrap();
+        let mut seen = String::new();
+        held.read_to_string(&mut seen).unwrap();
+        assert_eq!(seen, "old site\n", "the old file was not written over");
+        assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "the link stays a link");
+        assert_eq!(fs::read_to_string(&link).unwrap(), "new site\n");
+        assert_eq!(fs::metadata(&real).unwrap().permissions().mode() & 0o777, 0o640);
+        assert_eq!(fs::read_to_string(d.join("Caddyfile.bak")).unwrap(), "old site\n");
+        assert_eq!(fs::metadata(d.join("Caddyfile.bak")).unwrap().permissions().mode() & 0o777, 0o640);
+        change.undo().unwrap();
+        assert_eq!(fs::read_to_string(&link).unwrap(), "old site\n");
+        assert_eq!(fs::metadata(&real).unwrap().permissions().mode() & 0o777, 0o640);
+        assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+        // A new file goes away again.
+        let new = d.join("conf.d-mikan.conf");
+        Change::write(&new, "server {}\n", &d.join("new.bak")).unwrap().undo().unwrap();
+        assert!(!new.exists() && !d.join("new.bak").exists());
         fs::remove_dir_all(&d).unwrap();
     }
 
