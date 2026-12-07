@@ -163,27 +163,43 @@ func TestParseResolver(t *testing.T) {
 	}
 }
 
-// A rule of an own profile reads with its target, a group by its name; a list's lines read
-// without one.
+// A rule of an own profile reads with its target, a group by its name, its logic conditions
+// as mihomo reads them (what CheckTemplate lets an own profile have, RuleParts); a list's lines
+// read without one.
 func TestReadRule(t *testing.T) {
+	a, b := Match{Type: "DOMAIN", Value: "a.com"}, Match{Type: "DOMAIN", Value: "b.com"}
+	udp := Match{Type: "NETWORK", Value: "UDP"}
 	for in, want := range map[string]Rule{
 		"IP-CIDR,10.0.0.0/8,DIRECT,no-resolve":      {When: []Match{{Type: "IP-CIDR", Value: "10.0.0.0/8", NoResolve: true}}, To: Target{Kind: ToDirect}},
-		"AND,((NETWORK,UDP),(DST-PORT,443)),REJECT": {When: []Match{{Type: "NETWORK", Value: "UDP"}, {Type: "DST-PORT", Value: "443"}}, To: Target{Kind: ToReject}},
+		"AND,((NETWORK,UDP),(DST-PORT,443)),REJECT": {When: []Match{udp, {Type: "DST-PORT", Value: "443"}}, To: Target{Kind: ToReject}},
 		"RULE-SET,ru,🌍 Сеть":                        {When: []Match{{Type: "RULE-SET", Value: "ru"}}, To: Target{Kind: ToGroup, Group: "🌍 Сеть"}},
 		"MATCH,REJECT-DROP":                         {To: Target{Kind: ToDrop}},
+		"OR,((DOMAIN,a.com),(DOMAIN,b.com)),DIRECT": {When: []Match{{Type: LogicOr, Of: []Match{a, b}}}, To: Target{Kind: ToDirect}},
+		"NOT,((DOMAIN,a.com)),DIRECT":               {When: []Match{{Type: LogicNot, Of: []Match{a}}}, To: Target{Kind: ToDirect}},
+		"AND,((OR,((DOMAIN,a.com),(DOMAIN,b.com))),(NETWORK,UDP)),VPN": {When: []Match{{Type: LogicOr, Of: []Match{a, b}}, udp},
+			To: Target{Kind: ToGroup, Group: "VPN"}},
+		"AND,((AND,((DOMAIN,a.com),(NETWORK,UDP))),(NOT,((DOMAIN,b.com)))),VPN": {When: []Match{{Type: LogicAnd, Of: []Match{a, udp}},
+			{Type: LogicNot, Of: []Match{b}}}, To: Target{Kind: ToGroup, Group: "VPN"}},
 	} {
 		got, ok := ReadRule(in)
 		if !ok || !reflect.DeepEqual(got.When, want.When) || got.To != want.To {
 			t.Errorf("%s: %+v %v", in, got, ok)
 		}
 	}
-	for _, bad := range []string{"OR,((DOMAIN,a.com),(DOMAIN,b.com)),DIRECT", "NOT,((DOMAIN,a.com)),DIRECT", "DOMAIN,a.com", "AND,(NETWORK,UDP),DIRECT"} {
+	for _, bad := range []string{"DOMAIN,a.com", "AND,(NETWORK,UDP),DIRECT", "OR,((DOMAIN,a.com)),DIRECT", "NOT,((DOMAIN,a.com),(DOMAIN,b.com)),DIRECT",
+		"OR,((DOMAIN,a.com),(MATCH)),DIRECT", "OR,((DOMAIN,a.com),()),DIRECT"} {
 		if _, ok := ReadRule(bad); ok {
 			t.Errorf("%s read", bad)
 		}
 	}
-	if m, ok := ReadMatch("IP-CIDR,149.154.160.0/20,no-resolve"); !ok || !reflect.DeepEqual(m, []Match{{Type: "IP-CIDR", Value: "149.154.160.0/20", NoResolve: true}}) {
-		t.Fatalf("a list's line: %+v", m)
+	for in, want := range map[string][]Match{
+		"IP-CIDR,149.154.160.0/20,no-resolve": {{Type: "IP-CIDR", Value: "149.154.160.0/20", NoResolve: true}},
+		"AND,((NETWORK,UDP),(DST-PORT,443))":  {udp, {Type: "DST-PORT", Value: "443"}},
+		"OR,((DOMAIN,a.com),(DOMAIN,b.com))":  {{Type: LogicOr, Of: []Match{a, b}}},
+	} {
+		if m, ok := ReadMatch(in); !ok || !reflect.DeepEqual(m, want) {
+			t.Errorf("a list's line %s: %+v", in, m)
+		}
 	}
 }
 

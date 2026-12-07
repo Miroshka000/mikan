@@ -1,8 +1,6 @@
 package mihomo
 
 import (
-	"strings"
-
 	"mikan/internal/sub/apps"
 	"mikan/internal/sub/profile"
 	"mikan/internal/sub/routing"
@@ -42,13 +40,10 @@ func route(routes []routing.Route, rules []routing.Rule, gs routing.Groups, bloc
 		for _, m := range r.When {
 			out.geodata = out.geodata || m.Type == "GEOSITE" || m.Type == "GEOIP"
 		}
-		out.rules = append(out.rules, r.Clash(targetName(gs, r.To, -1)))
 	}
-	if blocked {
-		// The lists name sites by GEOSITE too.
-		out.geodata = true
-		out.rules = rejectTwins(out.rules)
-	}
+	out.rules = clashRules(rules, gs, blocked)
+	// The lists of the blocked mode name sites by GEOSITE too.
+	out.geodata = out.geodata || blocked
 	return out
 }
 
@@ -66,24 +61,23 @@ func targetName(gs routing.Groups, t routing.Target, i int) string {
 	return gs.Of(t, i)
 }
 
-// rejectTwins follows every rule into the tunnel with the same match to REJECT. mihomo
-// skips a rule whose group cannot carry UDP (a proxy with udp off) and here the profile
-// ends with MATCH,DIRECT: QUIC to a blocked site would go out from the real address. The twin
-// stops it there, and the app falls back to TCP through the tunnel.
-func rejectTwins(rules []string) []string {
-	out := make([]string, 0, 2*len(rules))
+// clashRules are rules as a Clash profile writes them, to their groups (targetName), each
+// rule into the tunnel followed by a REJECT twin when twins says so (the blocked mode). mihomo
+// skips a rule whose group cannot carry UDP (a proxy with udp off), and the profile of the
+// blocked mode ends with MATCH,DIRECT: QUIC to a site sent into the tunnel would go out from
+// the real address. The twin, of the same conditions, a logic rule's too, stops it there,
+// and the app falls back to TCP through the tunnel.
+func clashRules(rules []routing.Rule, gs routing.Groups, twins bool) []string {
+	out := make([]string, 0, len(rules))
 	for _, r := range rules {
-		out = append(out, r)
-		// TYPE,VALUE,TARGET[,no-resolve]: anything else (a comma in the value) stays as it is.
-		parts := strings.Split(r, ",")
-		if len(parts) < 3 || len(parts) > 4 || len(parts) == 4 && parts[3] != "no-resolve" {
-			continue
+		out = append(out, r.Clash(targetName(gs, r.To, -1)))
+		switch r.To.Kind {
+		case routing.ToDirect, routing.ToReject, routing.ToDrop:
+		default:
+			if twins {
+				out = append(out, r.Clash("REJECT"))
+			}
 		}
-		if target := parts[2]; target == "DIRECT" || strings.HasPrefix(target, "REJECT") {
-			continue
-		}
-		parts[2] = "REJECT"
-		out = append(out, strings.Join(parts, ","))
 	}
 	return out
 }

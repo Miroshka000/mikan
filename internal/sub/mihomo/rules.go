@@ -39,8 +39,8 @@ func RulesFor(rules []routing.Rule, app apps.App) []routing.Rule {
 // TemplateRules are the rules of the own Clash profile src as the settings make it, the same
 // for every user, read apart from the core (routing.ReadRule): a placeholder stands for the
 // user's proxies, which the rules do not depend on, and the panel's hosts go first as in
-// every profile. A rule ReadRule cannot read (OR, NOT, SUB-RULE) is left out; false when
-// src does not render.
+// every profile. A rule ReadRule cannot read is left out, and Happ's lists take only the rules
+// of one plain condition (a SUB-RULE is none); false when src does not render.
 func TemplateRules(p profile.Profile, src string) ([]routing.Rule, bool) {
 	p.Proxies = []model.Proxy{{Name: "mikan", Type: "direct"}}
 	t, err := parseProfileTemplate(src)

@@ -19,8 +19,8 @@ type Parts struct {
 	// left out, as a core leaves out a proxy it cannot carry.
 	Unread []string
 	Groups []model.Group
-	// Rules are in order; MATCH reads as a rule of no conditions. A rule ReadRule cannot read
-	// (OR, NOT) is left out.
+	// Rules are in order, the logic ones too; MATCH reads as a rule of no conditions. A rule
+	// ReadRule cannot read is left out.
 	Rules []routing.Rule
 	// Lists are the rule-providers the apps download, by name.
 	Lists map[string]routing.Provider

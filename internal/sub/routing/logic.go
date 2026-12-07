@@ -43,8 +43,13 @@ func parseLogicRule(line string, g model.GroupNames) (Rule, string) {
 	return Rule{When: []Match{m}, To: to}, ""
 }
 
-// logicParser counts the plain conditions of the rule it reads.
-type logicParser struct{ plain int }
+// logicParser counts the plain conditions of the rule it reads. loose reads them as a rule
+// list or an own Clash profile holds them (readPlain: any type and value, the cores leave out
+// what they have no counterpart for); else they are checked as the admin's own rules are.
+type logicParser struct {
+	plain int
+	loose bool
+}
 
 // cond reads the condition s, a logic one at depth (1: the rule's own).
 func (p *logicParser) cond(s string, depth int) (Match, string) {
@@ -104,6 +109,12 @@ func (p *logicParser) list(s string, depth int) ([]Match, string) {
 func (p *logicParser) leaf(s string) (Match, string) {
 	if p.plain++; p.plain > MaxLogicConditions {
 		return Match{}, "rule_logic_limit"
+	}
+	if p.loose {
+		if m, ok := readPlain(s); ok {
+			return m, ""
+		}
+		return Match{}, "rule_format"
 	}
 	f := strings.Split(s, ",")
 	for i := range f {

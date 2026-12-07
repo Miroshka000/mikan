@@ -45,17 +45,13 @@ func renderConfig(p profile.Profile, g model.GroupNames, m routing.Mode) (map[st
 	for i, gr := range gs.List {
 		groups[i] = groupOf(gr)
 	}
-	// The panel and the nodes stay out of the tunnel whatever the admin's rules say.
+	// The panel and the nodes stay out of the tunnel whatever the admin's rules say. In the
+	// blocked mode the admin's rules into the tunnel get REJECT twins as the lists' do.
+	blocked := in.Mode == routing.Blocked
 	pre, routedRules, tail, final := in.Sequence(p.Direct, routes, gs.Resolve)
-	rt := route(routes, routedRules, gs, in.Mode == routing.Blocked)
-	var rules []string
-	for _, r := range pre {
-		rules = append(rules, r.Clash(targetName(gs, r.To, -1)))
-	}
-	rules = append(rules, rt.rules...)
-	for _, r := range tail {
-		rules = append(rules, r.Clash(targetName(gs, r.To, -1)))
-	}
+	rt := route(routes, routedRules, gs, blocked)
+	rules := append(clashRules(pre, gs, blocked), rt.rules...)
+	rules = append(rules, clashRules(tail, gs, false)...)
 	cfg := cloneYAML(base).(map[string]any)
 	dnsOf(cfg["dns"].(map[string]any), in.Resolvers())
 	cfg["proxies"], cfg["proxy-groups"] = proxies, groups
@@ -73,7 +69,7 @@ func renderConfig(p profile.Profile, g model.GroupNames, m routing.Mode) (map[st
 	// mihomo skips a rule whose group can't carry UDP (a proxy with udp off, picked by hand
 	// or by url-test) and sends what falls through to DIRECT: past the tunnel, from the real
 	// address. REJECT makes such apps fall back to TCP instead. In the "blocked" mode the
-	// rest goes direct by design; its tunnel rules get their own REJECT twins (rejectTwins).
+	// rest goes direct by design; its tunnel rules get their own REJECT twins (clashRules).
 	last := []string{"MATCH,DIRECT"}
 	if final.Kind != routing.ToDirect {
 		last = []string{"MATCH," + targetName(gs, final, -1), "MATCH,REJECT"}

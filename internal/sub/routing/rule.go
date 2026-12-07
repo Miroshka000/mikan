@@ -90,48 +90,48 @@ func RuleParts(r string) (typ, target, set string) {
 }
 
 // ReadMatch reads the condition of a Clash rule without its target, as a rule list holds
-// them ("DOMAIN-SUFFIX,example.com", "IP-CIDR,10.0.0.0/8,no-resolve") and AND of plain
-// conditions ("AND,((NETWORK,UDP),(DST-PORT,443))"); false for OR, NOT and what does not
-// read as a condition.
+// them ("DOMAIN-SUFFIX,example.com", "IP-CIDR,10.0.0.0/8,no-resolve"), and a logic one of
+// such conditions as mihomo reads it, logic ones inside it too: an AND as its conditions, an
+// OR or a NOT as one logic condition (Match.Of), within MaxLogicDepth and
+// MaxLogicConditions. Any type and value is taken: each core leaves out what it has no
+// counterpart for. False for MATCH and what does not read as a condition.
 func ReadMatch(s string) ([]Match, bool) {
-	f := SplitRule(s)
-	typ := strings.ToUpper(strings.TrimSpace(f[0]))
-	if len(f) < 2 || typ == "" || typ == "MATCH" || typ == "OR" || typ == "NOT" {
-		return nil, false
-	}
-	value := strings.TrimSpace(f[1])
-	if value == "" {
-		return nil, false
-	}
-	if typ == "AND" {
-		inner, ok := strings.CutPrefix(value, "(")
-		inner, ok2 := strings.CutSuffix(inner, ")")
-		if !ok || !ok2 {
+	if typ, _, _ := strings.Cut(s, ","); !isLogic(strings.ToUpper(strings.TrimSpace(typ))) {
+		m, ok := readPlain(s)
+		if !ok {
 			return nil, false
 		}
-		var out []Match
-		for _, part := range SplitRule(inner) {
-			part = strings.TrimSpace(part)
-			p, ok := strings.CutPrefix(part, "(")
-			p, ok2 := strings.CutSuffix(p, ")")
-			if !ok || !ok2 {
-				return nil, false
-			}
-			m, ok := ReadMatch(p)
-			if !ok || len(m) != 1 {
-				return nil, false
-			}
-			out = append(out, m[0])
-		}
-		return out, len(out) > 0
+		return []Match{m}, true
 	}
-	m := Match{Type: typ, Value: value}
+	p := logicParser{loose: true}
+	m, code := p.cond(strings.TrimSpace(s), 1)
+	switch {
+	case code != "":
+		return nil, false
+	case m.Type == LogicAnd:
+		return m.Of, true
+	}
+	return []Match{m}, true
+}
+
+// readPlain reads a plain condition of a rule list or an own profile: TYPE,VALUE and the
+// options after it, no-resolve among them; false for MATCH, a logic type, and a type or a
+// value left empty.
+func readPlain(s string) (Match, bool) {
+	f := SplitRule(s)
+	m := Match{Type: strings.ToUpper(strings.TrimSpace(f[0]))}
+	if len(f) < 2 || m.Type == "" || m.Type == "MATCH" || isLogic(m.Type) {
+		return Match{}, false
+	}
+	if m.Value = strings.TrimSpace(f[1]); m.Value == "" {
+		return Match{}, false
+	}
 	for _, opt := range f[2:] {
 		if strings.EqualFold(strings.TrimSpace(opt), "no-resolve") {
 			m.NoResolve = true
 		}
 	}
-	return []Match{m}, true
+	return m, true
 }
 
 // ReadRule reads a rule of an own Clash profile: its conditions and where it sends, the
