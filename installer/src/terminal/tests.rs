@@ -1,4 +1,5 @@
 use super::*;
+use crate::testdir::tmpdir;
 
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
@@ -10,13 +11,6 @@ fn is_root() -> bool {
 
 fn euid() -> u32 {
     rustix::process::geteuid().as_raw()
-}
-
-fn tmpdir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("term-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&d);
-    fs::create_dir_all(&d).unwrap();
-    d
 }
 
 /// A server's directories as `mikan update` leaves them, with root's permission for the

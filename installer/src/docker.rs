@@ -774,6 +774,7 @@ pub fn stats(services: &[Service]) -> Vec<Stats> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testdir::tmpdir;
 
     #[test]
     fn postgres_is_private_persistent_and_password_authenticated() {
@@ -861,13 +862,6 @@ mod tests {
         // The node answers the CA for its own certificate, past a web server when told to.
         assert!(NODE_COMPOSE.contains("MIKAN_ACME_LISTEN: \"${MIKAN_ACME_LISTEN:-:80}\""));
         assert!(NODE_COMPOSE.contains("MIKAN_NODE_JOIN_FILE: /run/secrets/node_join") && !NODE_COMPOSE.contains("MIKAN_NODE_JOIN:"));
-    }
-
-    fn tmpdir(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("docker-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(&d).unwrap();
-        d
     }
 
     fn panel_config(d: &Path) -> Config {

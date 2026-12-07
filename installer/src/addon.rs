@@ -1323,6 +1323,7 @@ pub fn resume(say: &mut dyn FnMut(&str)) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testdir::tmpdir;
 
     // `docker load` names what the archive names: nothing outside the marketplace's organization.
     #[test]
@@ -1643,13 +1644,6 @@ fe80::1 21355/tcp on mikan-addons ALLOW       Anywhere (v6)
     /// compose_yaml with every image run by image@digest.
     fn yaml(adapters: &BTreeMap<String, Installed>, panel_api: &str, panel_api_bridge: &str) -> String {
         compose_yaml(adapters, &BTreeMap::new(), panel_api, panel_api_bridge)
-    }
-
-    fn tmpdir(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("addon-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(&d).unwrap();
-        d
     }
 
     // A state written before protocol 2 has no protocol, kind or mode, and the fields since

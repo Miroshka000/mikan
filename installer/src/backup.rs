@@ -831,14 +831,8 @@ pub fn restore(file: &Path, no_db_snapshot: bool, say: &mut dyn FnMut(&str)) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testdir::tmpdir;
     use std::os::unix::fs::symlink;
-
-    fn tmpdir(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("backup-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(&d).unwrap();
-        d
-    }
 
     fn file(root: &Path, rel: &str, text: &str) {
         let p = root.join(rel);

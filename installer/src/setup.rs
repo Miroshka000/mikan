@@ -976,6 +976,7 @@ pub fn mark(l: system::Level) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testdir::tmpdir;
 
     #[test]
     fn tokens() {
@@ -1048,13 +1049,6 @@ mod tests {
         assert!(!SANDBOX.contains(&"--privileged"));
         let cmd = format!("{:?}", sandboxed());
         assert!(cmd.starts_with("\"docker\" \"run\""), "{cmd}");
-    }
-
-    fn tmpdir(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("setup-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(&d).unwrap();
-        d
     }
 
     fn plan() -> Plan {

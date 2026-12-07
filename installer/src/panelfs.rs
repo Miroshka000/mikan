@@ -335,14 +335,8 @@ pub fn write_root(path: &Path, data: &[u8]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testdir::tmpdir;
     use std::os::unix::fs::{MetadataExt, symlink};
-
-    fn tmpdir(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("panelfs-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(&d).unwrap();
-        d
-    }
 
     fn open(root: &Path, rel: &str) -> Dir {
         Dir::open(root, rel, false).unwrap().unwrap()

@@ -1203,6 +1203,7 @@ fn self_update(m: &release::Manifest, say: &mut dyn FnMut(&str)) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testdir::tmpdir;
     use std::os::unix::fs::symlink;
 
     fn footing(node: bool, was_postgres: bool, daily: bool, schema: Option<(u64, u64)>) -> Footing {
@@ -1392,13 +1393,6 @@ mod tests {
         assert!(already_current("0.5.0.0", "0.5.0.1", false));
         assert!(already_current("0.5.0.0", "0.5.0.1", true));
         assert!(!already_current("0.5.0.2", "0.5.0.1", true));
-    }
-
-    fn tmpdir(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("update-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(&d).unwrap();
-        d
     }
 
     fn open(d: &Path) -> Dir {

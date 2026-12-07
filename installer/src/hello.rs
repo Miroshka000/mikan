@@ -227,6 +227,7 @@ pub fn render(lines: &[(Level, String)]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testdir::tmpdir;
     use std::fs;
     use std::time::UNIX_EPOCH;
 
@@ -352,9 +353,7 @@ mod tests {
 
     #[test]
     fn waiting_for_the_file() {
-        let dir = std::env::temp_dir().join(format!("hello-wait-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = tmpdir("wait");
         let file = dir.join("hello.json");
         let since = UNIX_EPOCH + Duration::from_secs(1_790_000_000);
         let t = std::time::Instant::now();

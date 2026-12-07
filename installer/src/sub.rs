@@ -492,6 +492,7 @@ fn verify(domain: &str, path: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testdir::tmpdir;
 
     #[test]
     fn upstream_is_an_https_origin() {
@@ -599,8 +600,7 @@ mod tests {
 
     fn state_dir(name: &str) -> std::path::PathBuf {
         use std::os::unix::fs::PermissionsExt;
-        let d = std::env::temp_dir().join(format!("sub-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
+        let d = tmpdir(name);
         fs::create_dir_all(d.join(ACME)).unwrap();
         fs::set_permissions(&d, fs::Permissions::from_mode(0o700)).unwrap();
         d

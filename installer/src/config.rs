@@ -343,20 +343,14 @@ pub fn leftover_of(name: &str, file: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testdir::tmpdir;
     use std::os::unix::fs::MetadataExt;
-
-    fn dir(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("config-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(&d).unwrap();
-        d
-    }
 
     // A panel's .env moves whole: the plain settings to config.json, the password and the
     // address to their own files of their readers, readable by them alone; .env goes last.
     #[test]
     fn a_legacy_env_moves_and_reads_back() {
-        let d = dir("move");
+        let d = tmpdir("move");
         fs::write(
             d.join(LEGACY),
             "MIKAN_IMAGE=ghcr.io/x@sha256:ab\nPANEL_PORT=\"2053\"\nMIKAN_POSTGRES_PASSWORD=pw123456\nMIKAN_DATABASE_URL=postgresql://mikan:pw123456@localhost/mikan?host=/run/postgresql\n# note\n",
@@ -391,7 +385,7 @@ mod tests {
     // A node writes its join key, empty when unset, as compose mounts every file it names.
     #[test]
     fn a_node_has_its_join_key_file() {
-        let d = dir("node");
+        let d = tmpdir("node");
         let mut c = Config::new(&d);
         c.set("MIKAN_MODE", "node").unwrap();
         c.save().unwrap();
@@ -425,7 +419,7 @@ mod tests {
     // into the settings refuses it, by the key it came with.
     #[test]
     fn a_line_break_never_gets_into_the_settings() {
-        let d = dir("lines");
+        let d = tmpdir("lines");
         fs::write(d.join(FILE), r#"{"MIKAN_MODE":"node","ZZZ":"x\nMIKAN_IMAGE=docker.io/evil/img"}"#).unwrap();
         let e = format!("{:#}", Config::load(&d).err().unwrap());
         assert!(e.contains("config.json") && e.contains("ZZZ"), "{e}");
@@ -454,7 +448,7 @@ mod tests {
 
     #[test]
     fn nothing_installed_is_not_found() {
-        let d = dir("none");
+        let d = tmpdir("none");
         let e = Config::load(&d).err().unwrap();
         assert!(e.root_cause().downcast_ref::<std::io::Error>().is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound));
         fs::remove_dir_all(&d).unwrap();
@@ -463,9 +457,7 @@ mod tests {
     #[test]
     fn private_files_are_private_and_leave_no_tmp() {
         use std::os::unix::fs::{PermissionsExt, symlink};
-        let d = std::env::temp_dir().join(format!("config-file-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(&d).unwrap();
+        let d = tmpdir("file");
         let f = d.join(".env");
         write_private(&f, b"A=1\n").unwrap();
         write_private(&f, b"A=2\n").unwrap();

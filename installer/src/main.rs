@@ -30,6 +30,8 @@ mod sub;
 mod support;
 mod system;
 mod terminal;
+#[cfg(test)]
+mod testdir;
 mod text;
 mod tui;
 mod ufw;

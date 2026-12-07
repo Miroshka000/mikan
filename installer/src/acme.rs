@@ -737,6 +737,7 @@ fn caddy(run: &mut dyn Run, domain: &str, port: u16, consent: bool, file: Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testdir::tmpdir;
 
     // `mikan cert proxy` on a node or a panel: who holds port 80 decides, and a port chosen
     // before stays (the web server's rule points there).
@@ -780,13 +781,6 @@ mod tests {
             self.calls.push(line.clone());
             self.answers.iter().find(|(p, _)| line.starts_with(p)).map(|(_, a)| a.clone()).unwrap_or(Err(format!("{cmd}: not found")))
         }
-    }
-
-    fn tmpdir(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("acme-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(&d).unwrap();
-        d
     }
 
     /// An nginx -T dump of a Debian-like layout under root.

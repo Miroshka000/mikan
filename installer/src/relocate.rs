@@ -596,6 +596,7 @@ pub fn run_move(a: &MoveArgs) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testdir::tmpdir;
     use clap::Parser;
 
     #[derive(Parser)]
@@ -691,13 +692,6 @@ mod tests {
         }
         let out = Command::new("sh").args(["-c", &as_root(false, r#"printf '%s|' "it's" '$HOME' "a b""#)]).output().unwrap();
         assert_eq!(String::from_utf8_lossy(&out.stdout), "it's|$HOME|a b|");
-    }
-
-    fn tmpdir(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("mikan-relocate-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
     }
 
     /// The version probe reads what a server's settings say, in either form.

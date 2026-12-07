@@ -529,6 +529,7 @@ fn systemctl(args: &[&str]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testdir::tmpdir;
 
     // The panel moves a blocked inbound and puts a cascade relay on a port of this pool;
     // the installer must have opened them all.
@@ -571,13 +572,6 @@ mod tests {
             assert!(!valid_rule(bad), "{bad:?}");
         }
         assert!(allow("--help").is_err());
-    }
-
-    fn tmpdir(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("host-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(&d).unwrap();
-        d
     }
 
     // The command is replaced only by a file that runs and is the release meant: a
