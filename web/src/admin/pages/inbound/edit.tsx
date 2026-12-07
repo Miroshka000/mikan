@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { RotateCcw } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
-import { api, unwrap, type ClientFormats, type Inbound, type Schemas } from "../../../api/client";
+import { api, unwrap, type Inbound, type Schemas } from "../../../api/client";
 import { useFields } from "../../../lib/draft";
 import { fieldErrors, onFormError } from "../../../lib/fields";
 import { qk, useInboundSchema, useNodes, usePools, usePresets, useSettings } from "../../../api/hooks";
@@ -9,78 +9,24 @@ import { Disclosure } from "../../../components/layout";
 import { Drawer, DrawerFooter } from "../../../components/overlay";
 import { useToast } from "../../../components/toast";
 import { Button, Field, Segmented } from "../../../components/ui";
-import { XHTTP_DEFAULT, XhttpTuning, type XHTTP } from "./xhttp";
+import { XhttpTuning } from "./xhttp";
 import { SchemaForm } from "./schema-form";
-import { fieldsEqual, normalizeFieldsForPatch, normalizeFieldsForSubmit, type FieldValues } from "./schema-model";
+import { type FieldValues } from "./schema-model";
 import { SwitchRow } from "../../../components/switch";
-import { MAX_TAGS, parseTags } from "../../../components/tags";
 import { t } from "../../../i18n";
 import { FingerprintSelect } from "../../../components/fingerprint-select";
-import { fingerprintLabel, validFingerprint } from "../../../lib/fingerprints";
+import { fingerprintLabel } from "../../../lib/fingerprints";
 import { destIsIP } from "../../../lib/format";
 import { hopPorts, MAX_HOP_PORTS } from "../../../lib/hop";
 import { ExitPicker, ExitWarning, exitHint, refreshExits } from "../node-cascade-exit";
 import { useWarp } from "../node-warp";
 import { exitChangeNodes, inboundRoute } from "./exit-state";
-import { Editor, type ListenAt, ValidateResult, hostPort, listenAt, loopback, preloadEditor, useValidate } from "./shared";
+import { Editor, ValidateResult, hostPort, preloadEditor, useValidate } from "./shared";
 import { TargetPicker } from "./target";
-import { CdnSettings, cdnClient, cdnFormOf, type CdnForm } from "./cdn";
+import { CdnSettings } from "./cdn";
+import { inboundFormOf, inboundPatch, listenOf, omittedSchemaKeys, rawFormatsOf, structuredChanges, type InboundExtras } from "./edit-model";
 import { HostsSettings } from "./hosts";
 import { Select } from "../../../components/select";
-
-/** The inbound form's fields as its inputs hold them. */
-type InboundForm = {
-  port: string;
-  dest: string;
-  sni: string; // the site name clients send when dest is an IP
-  fp: string; // the inbound's own fingerprint, "" for the settings' one
-  obfs: string; // Hysteria2: salamander or gecko
-  xhttp: XHTTP; // the masking tab, XHTTP only
-  outbound: Inbound["outbound"];
-  exitNode: number;
-  poolId: number;
-  inAuto: boolean; // in the subscriptions' automatic choice
-  name: string;
-  config: string;
-  autoPort: boolean;
-  autoSni: boolean;
-  listenMode: ListenAt;
-  listenIP: string; // the address of its own for "custom"
-  clientServer: string; // what clients get: "" = as now
-  clientPort: string;
-  clientSni: string;
-  cdn: CdnForm | null;
-  sni443: boolean;
-  tags: string; // the labels, split by commas
-};
-
-/** The form of inbound i; with none, an empty one. The one place that maps an inbound to the form. */
-function inboundFormOf(i: Inbound | null): InboundForm {
-  return {
-    port: i?.port ?? "",
-    dest: i?.dest ?? "",
-    sni: i?.server_names?.[0] ?? "",
-    fp: i?.fingerprint ?? "",
-    obfs: i?.obfs ?? "",
-    xhttp: { ...XHTTP_DEFAULT, ...i?.xhttp },
-    outbound: i?.outbound ?? "direct",
-    exitNode: i?.exit_node_id ?? 0,
-    poolId: i?.pool_id ?? 0,
-    inAuto: i?.in_auto ?? true,
-    name: i?.display_name ?? "",
-    config: i?.config ?? "",
-    autoPort: i?.auto_port ?? true,
-    autoSni: i?.auto_sni ?? true,
-    listenMode: i ? listenAt(i.listen) : "all",
-    listenIP: i && listenAt(i.listen) === "custom" ? i.listen : "",
-    clientServer: i?.client.server ?? "",
-    clientPort: i?.client.port ? String(i.client.port) : "",
-    clientSni: i?.client.sni ?? "",
-    cdn: i ? cdnFormOf(i) : null,
-    sni443: i?.sni443 ?? false,
-    tags: i?.tags.join(", ") ?? "",
-  };
-}
 
 export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onClose: () => void }) {
   const qc = useQueryClient();
@@ -120,10 +66,11 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
     setCertPem(inbound.cert_pem ?? "");
     setKeyPem("");
     setClearCert(false);
-    setClashRaw(inbound.client_formats?.clash ? JSON.stringify(inbound.client_formats.clash, null, 2) : "");
-    setSingboxRaw(inbound.client_formats?.singbox ? JSON.stringify(inbound.client_formats.singbox, null, 2) : "");
-    setXrayRaw(inbound.client_formats?.xray ? JSON.stringify(inbound.client_formats.xray, null, 2) : "");
-    setUriRaw(inbound.client_formats?.uri ?? "");
+    const formats = rawFormatsOf(inbound);
+    setClashRaw(formats.clash);
+    setSingboxRaw(formats.singbox);
+    setXrayRaw(formats.xray);
+    setUriRaw(formats.uri);
     setErrors({});
     resetValidate();
   }, [inbound, replace, resetValidate]);
@@ -162,172 +109,46 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
   });
   const configChanged = !!inbound && config !== inbound.config;
   const inboundSchema = schemas.data?.find((s) => s.type === inbound?.type);
-  const omitSchemaKeys = new Set<string>();
-  if (inbound?.dest !== undefined) {
-    omitSchemaKeys.add("reality-config.dest");
-    omitSchemaKeys.add("reality-config.server-names");
-  }
-  if (inbound?.obfs !== undefined) {
-    omitSchemaKeys.add("obfs");
-  }
-  if (inbound?.xhttp) {
-    omitSchemaKeys.add("xhttp-config.mode");
-    omitSchemaKeys.add("xhttp-config.path");
-  }
-  const normalizedSchema = inboundSchema ? normalizeFieldsForSubmit(inboundSchema, schemaFields, omitSchemaKeys) : {};
-  const normalizedInitialSchema = inboundSchema ? normalizeFieldsForSubmit(inboundSchema, initialSchemaFields, omitSchemaKeys) : {};
-  const schemaChanged = !!inboundSchema && !fieldsEqual(normalizedSchema, normalizedInitialSchema);
-  const patchSchema = inboundSchema ? normalizeFieldsForPatch(inboundSchema, schemaFields, initialSchemaFields, omitSchemaKeys) : {};
-  const initClash = inbound?.client_formats?.clash ? JSON.stringify(inbound.client_formats.clash, null, 2) : "";
-  const initSingbox = inbound?.client_formats?.singbox ? JSON.stringify(inbound.client_formats.singbox, null, 2) : "";
-  const initXray = inbound?.client_formats?.xray ? JSON.stringify(inbound.client_formats.xray, null, 2) : "";
-  const initUri = inbound?.client_formats?.uri ?? "";
-  const formatsChanged =
-    clashRaw.trim() !== initClash.trim() ||
-    singboxRaw.trim() !== initSingbox.trim() ||
-    xrayRaw.trim() !== initXray.trim() ||
-    uriRaw.trim() !== initUri.trim();
-  const templateConflict = configChanged && (schemaChanged || formatsChanged);
+  const omitSchemaKeys = omittedSchemaKeys(inbound);
+  const extras: InboundExtras = {
+    schema: inboundSchema,
+    schemaFields,
+    initialSchemaFields,
+    certPem,
+    keyPem,
+    clearCert,
+    formats: { clash: clashRaw, singbox: singboxRaw, xray: xrayRaw, uri: uriRaw },
+  };
+  const changes = inbound ? structuredChanges(inbound, extras) : null;
+  const templateConflict = configChanged && !!changes && (changes.schemaChanged || changes.formatsChanged);
   const resetStructuredEdits = () => {
+    const init = rawFormatsOf(inbound);
     setSchemaFields(initialSchemaFields);
-    setClashRaw(initClash);
-    setSingboxRaw(initSingbox);
-    setXrayRaw(initXray);
-    setUriRaw(initUri);
+    setClashRaw(init.clash);
+    setSingboxRaw(init.singbox);
+    setXrayRaw(init.xray);
+    setUriRaw(init.uri);
     clearError("config");
   };
-  // Localhost keeps a loopback address it has (::1), else takes 127.0.0.1.
-  const listen = listenMode === "all" ? "" : listenMode === "local" ? (inbound && loopback(inbound.listen) ? inbound.listen : "127.0.0.1") : listenIP.trim();
+  const listen = listenOf(form, inbound);
   // Behind a proxy the port is what the proxy forwards to: it never moves on its own.
   const behindProxy = listenMode !== "all";
   const clearError = (key: string) => setErrors(({ [key]: _, ...rest }) => rest);
-  // These fields live on the first tab: show it, or Save on the config tab does nothing visible.
-  const reject = (errs: Record<string, string>) => {
-    setErrors(errs);
-    setTab("main");
-  };
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (templateConflict) {
-      setErrors({ config: t("inbounds.templateConflict") });
-      setTab("config");
+    if (!inbound) return;
+    const plan = inboundPatch(inbound, form, extras);
+    // The errors' tab comes up: Save on another tab would do nothing visible.
+    if ("errors" in plan) {
+      setErrors(plan.errors);
+      setTab(plan.tab);
       return;
     }
-    const body: Schemas["PatchInboundInputBody"] = {};
-    if (port !== inbound?.port) body.port = port.trim();
-    if (name.trim() !== inbound?.display_name) body.display_name = name.trim();
-    const tagList = parseTags(tags);
-    if (tagList.length > MAX_TAGS) {
-      reject({ tags: t("tags.many", { n: MAX_TAGS }) });
-      return;
-    }
-    if (inbound && JSON.stringify(tagList) !== JSON.stringify(inbound.tags)) body.tags = tagList;
-    // The config tab rewrites the whole template; the dest field is a shortcut into it.
-    if (configChanged) body.config = config;
-    else if (schemaChanged) body.fields = patchSchema;
-    const switchingFromReality = schemaChanged && inbound?.dest !== undefined && schemaFields.security === "tls";
-    if (!configChanged && !switchingFromReality && inbound?.dest !== undefined) {
-      const ip = destIsIP(dest);
-      if (dest.trim() !== inbound.dest || (ip && sni.trim() !== (inbound.server_names?.[0] ?? ""))) {
-        if (ip && !sni.trim()) {
-          reject({ server_name: t("inbounds.sniRequired") });
-          return;
-        }
-        body.dest = dest.trim();
-        if (ip) body.server_name = sni.trim();
-      }
-    }
-    if (fp !== "" && !validFingerprint(fp)) {
-      reject({ fingerprint: t("settings.fpOwnBad") });
-      return;
-    }
-    if (!configChanged && inbound?.fingerprint !== undefined && fp !== inbound.fingerprint) body.fingerprint = fp;
-    if (!configChanged && inbound?.obfs !== undefined && obfs !== inbound.obfs && (obfs === "salamander" || obfs === "gecko")) body.obfs = obfs;
-    // The whole tuning goes: an emptied field is a value too (back to the default).
-    if (!configChanged && inbound?.xhttp && JSON.stringify(xhttp) !== JSON.stringify(inbound.xhttp)) body.xhttp = xhttp;
-    if (!configChanged && inbound && sni443 !== inbound.sni443) body.sni443 = sni443;
-    if (listenMode === "custom" && !listen) {
-      reject({ listen: t("inbounds.listenRequired") });
-      return;
-    }
-    if (listen !== inbound?.listen) body.listen = listen;
-    const cport = clientPort.trim() === "" ? 0 : Number(clientPort.trim());
-    if (!Number.isInteger(cport) || cport < 0 || cport > 65535) {
-      reject({ "client.port": t("errors.api.config_client_port") });
-      return;
-    }
-    // Without a TLS name of its own to change (REALITY, no TLS) the SNI is not the form's.
-    let client: Schemas["ClientEndpoint"] = { server: clientServer.trim(), port: cport, sni: inbound?.client_sni ? clientSni.trim() : "", host: "" };
-    if (inbound && cdn?.on) {
-      const made = cdnClient(cdn, inbound);
-      if ("errors" in made) {
-        reject(made.errors);
-        return;
-      }
-      client = made.client;
-    }
-    const was = inbound?.client;
-    const clientChanged =
-      !!was &&
-      (client.server !== was.server ||
-        client.port !== was.port ||
-        (inbound.client_sni && client.sni !== was.sni) ||
-        (client.host ?? "") !== (was.host ?? "") ||
-        JSON.stringify(client.cdn ?? null) !== JSON.stringify(was.cdn ?? null));
-    if (!configChanged && clientChanged) body.client = client;
-    if (poolId !== (inbound?.pool_id ?? 0)) body.pool_id = poolId;
-    if (inAuto !== (inbound?.in_auto ?? true)) body.in_auto = inAuto;
-    const autoPortNow = autoPort && !behindProxy;
-    if (autoPortNow !== inbound?.auto_port) body.auto_port = autoPortNow;
-    const autoSniNow = autoSni && !behindProxy;
-    if (autoSniNow !== inbound?.auto_sni) body.auto_sni = autoSniNow;
-    if (outbound === "node" && !exitNode) {
-      reject({ exit_node_id: t("inbounds.exitPick") });
-      return;
-    }
-    if (outbound !== inbound?.outbound || (outbound === "node" && exitNode !== inbound?.exit_node_id)) {
-      body.outbound = outbound;
-      if (outbound === "node") body.exit_node_id = exitNode;
-    }
-    if (clearCert && inbound?.has_custom_cert) {
-      body.clear_cert = true;
-    } else if (certPem.trim() !== (inbound?.cert_pem ?? "") || keyPem.trim() !== "") {
-      if (certPem.trim() !== (inbound?.cert_pem ?? "")) {
-        body.cert_pem = certPem.trim();
-      }
-      if (keyPem.trim() !== "") {
-        body.key_pem = keyPem.trim();
-      }
-    }
-    if (!configChanged && formatsChanged) {
-      const nextFormats: ClientFormats = {};
-      for (const [k, raw] of [
-        ["clash", clashRaw],
-        ["singbox", singboxRaw],
-        ["xray", xrayRaw],
-      ] as const) {
-        if (!raw.trim()) continue;
-        try {
-          const parsed = JSON.parse(raw);
-          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-            reject({ [`formats.${k}`]: t("inbounds.expertFormatsJsonErr") });
-            return;
-          }
-          nextFormats[k] = parsed as Record<string, unknown>;
-        } catch {
-          reject({ [`formats.${k}`]: t("inbounds.expertFormatsJsonErr") });
-          return;
-        }
-      }
-      if (uriRaw.trim()) nextFormats.uri = uriRaw.trim();
-      if (Object.keys(nextFormats).length === 0) body.clear_client_formats = true;
-      else body.client_formats = nextFormats;
-    }
-    if (Object.keys(body).length === 0) {
+    if (Object.keys(plan.body).length === 0) {
       onClose();
       return;
     }
-    save.mutate(body);
+    save.mutate(plan.body);
   };
   return (
     <Drawer
