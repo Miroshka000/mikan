@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+// A slow save must not close, or fill with its refusal, a drawer the admin has opened since.
+// Two ways, by how the drawer is mounted:
+// - mounted anew at each opening (useRecordDrawer): the save shuts it from the mutate call's own
+//   onSuccess, which is dropped with the component of that opening;
+// - mounted once for the page, its form refilled when it opens on another record (the protocols'
+//   drawers of nodes/protocol-drawers.tsx, shared by every node card and the topology, and the
+//   node's settings): the save carries the opening's number (useOpening). Mounting those anew
+//   at each opening would rework their forms and saves (add, copy, edit, delete of a protocol,
+//   a node's save) for the guard they already have.
+
 /**
  * Counts the openings of a drawer: each change of what it is open on (another record, or none
  * when it shuts) is a new one. A mutation carries the number it was made at, and its answer

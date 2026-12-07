@@ -14,6 +14,7 @@ import { t } from "../../../i18n";
 import { useCopy } from "../../../lib/copy";
 import { formErrors, looseErrors, onFormError } from "../../../lib/fields";
 import { nodeLabel } from "../../../lib/node-label";
+import { useOpening } from "../../../lib/opening";
 import { changedFields } from "../custom-fields";
 import { JoinProgress, type FixActions } from "../node-check";
 import { balanceKey } from "../nodes-balance";
@@ -169,8 +170,6 @@ export type { NodeTab } from "./edit-model";
 /** The state of the form while a node is open in it. */
 function useNodeEditor(node: Node | null, tab: NodeTab | undefined) {
   const [start, setStart] = useState<Node | null>(null);
-  // Counts the openings: a save answers only the opening it was made in.
-  const [session, setSession] = useState(0);
   const [form, setForm] = useState<NodeForm | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [shown, setShown] = useState<NodeTab>("main");
@@ -180,7 +179,6 @@ function useNodeEditor(node: Node | null, tab: NodeTab | undefined) {
   // its private key does not stay in state once the drawer shuts.
   if ((node?.id ?? null) !== (start?.id ?? null)) {
     setStart(node);
-    setSession((s) => s + 1);
     setPem(NO_PEM);
     setErrors({});
     if (node) {
@@ -197,12 +195,13 @@ function useNodeEditor(node: Node | null, tab: NodeTab | undefined) {
     setErrors(next);
     setShown((cur) => tabForErrors(next, cur));
   };
-  return { start, session, form, errors, shown, setShown, pem, setPem, edit, showErrors };
+  return { start, form, errors, shown, setShown, pem, setPem, edit, showErrors };
 }
 
-type SaveVars = NodeSave & { id: number; session: number };
+/** A save: the node, what changed and the opening of the drawer it was made in (useOpening). */
+type SaveVars = NodeSave & { id: number; at: number };
 
-function useSaveNode(session: number, onClose: () => void, showErrors: (errors: Record<string, string>) => void) {
+function useSaveNode(opening: { readonly current: number }, onClose: () => void, showErrors: (errors: Record<string, string>) => void) {
   const qc = useQueryClient();
   const toast = useToast();
   return useMutation({
@@ -213,7 +212,7 @@ function useSaveNode(session: number, onClose: () => void, showErrors: (errors: 
     onSuccess: (_, v) => {
       toast.ok(t("nodes.saved"));
       // A save the admin left behind (the drawer shut, or open on another node) closes nothing.
-      if (v.session === session) onClose();
+      if (v.at === opening.current) onClose();
     },
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: qk.nodes });
@@ -221,7 +220,7 @@ function useSaveNode(session: number, onClose: () => void, showErrors: (errors: 
       void qc.invalidateQueries({ queryKey: balanceKey });
     },
     onError: (e, v) => {
-      if (v.session === session) onFormError(e, toast, (fields) => showErrors(formErrors(fields)));
+      if (v.at === opening.current) onFormError(e, toast, (fields) => showErrors(formErrors(fields)));
       else toast.error(errorText(e));
     },
   });
@@ -236,7 +235,9 @@ export function EditNodeDrawer({ node, onClose, tab }: { node: Node | null; onCl
   const editor = useNodeEditor(node, tab);
   const { start, form } = editor;
   const live = useNodes().data?.find((n) => n.id === node?.id) ?? node;
-  const save = useSaveNode(editor.session, onClose, editor.showErrors);
+  // A save answers only the opening it was made in: another node opened since, or none.
+  const opening = useOpening(node?.id ?? null);
+  const save = useSaveNode(opening, onClose, editor.showErrors);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!start || !form) return;
@@ -246,7 +247,7 @@ export function EditNodeDrawer({ node, onClose, tab }: { node: Node | null; onCl
       return;
     }
     editor.showErrors({});
-    save.mutate({ ...made, id: start.id, session: editor.session });
+    save.mutate({ ...made, id: start.id, at: opening.current });
   };
   return (
     <Drawer
