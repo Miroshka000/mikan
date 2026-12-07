@@ -294,7 +294,19 @@ function PemField({
           />
         )}
         <div>
-          <input ref={input} type="file" accept={accept} className="hidden" onChange={(e) => void pick(e.target.files?.[0])} aria-hidden tabIndex={-1} />
+          <input
+            ref={input}
+            type="file"
+            accept={accept}
+            className="hidden"
+            onChange={(e) => {
+              void pick(e.target.files?.[0]);
+              // Emptied, so that the same file picked again (after «Заменить» or an edit by hand) is read again.
+              e.target.value = "";
+            }}
+            aria-hidden
+            tabIndex={-1}
+          />
           <Button size="sm" onClick={() => input.current?.click()}>
             <Upload size={16} aria-hidden /> {t("cert.pick")}
           </Button>
