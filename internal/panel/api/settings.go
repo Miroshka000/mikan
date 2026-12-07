@@ -354,6 +354,9 @@ func (h *handlers) readSettings(ctx context.Context) (SettingsView, error) {
 	get(settings.KeyInactiveText, &v.InactiveText)
 	v.SubLogDays = subsrc.LogDays(ctx, h.d.Settings)
 	get(settings.KeySiteTemplate, &v.SiteTemplate)
+	if err != nil {
+		return v, err
+	}
 	v.SitePage = frontpage.Page(frontpage.Custom) != nil
 	if h.d.DataDir != "" {
 		v.SiteOwn = server.HasOwnSite(filepath.Join(h.d.DataDir, "www"))
