@@ -687,16 +687,25 @@ mod tests {
         }
     }
 
+    /// The docker command a stand-in got, marked when a second Ctrl+C would not have stopped
+    /// it: a command of the way back (signals::steadfast).
+    fn step(args: &[&str]) -> String {
+        let command = args.join(" ");
+        if crate::signals::survives("INT") { format!("{command} (way back)") } else { command }
+    }
+
     #[test]
     fn update_keeps_the_old_container_until_https_passes() {
         // The way back changes the process's signal actions (signals::steadfast).
         let _serial = crate::signals::SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        // As update_relay runs it: Ctrl+C ends a step forward, and none of the way back.
+        let _critical = crate::signals::critical();
         let mut commands = Vec::new();
         let result = replace_relay(
             &["create"],
             true,
             |args| {
-                commands.push(args.join(" "));
+                commands.push(step(args));
                 Ok(())
             },
             || bail!("local HTTPS verification failed"),
@@ -709,11 +718,26 @@ mod tests {
                 "create",
                 "stop mikan-sub-before-update",
                 "start mikan-sub",
-                "rm -f mikan-sub",
-                "rename mikan-sub-before-update mikan-sub",
-                "start mikan-sub",
+                "rm -f mikan-sub (way back)",
+                "rename mikan-sub-before-update mikan-sub (way back)",
+                "start mikan-sub (way back)",
             ]
         );
+    }
+
+    // A relay that does not start goes, whatever a second Ctrl+C says: left there, it would
+    // keep its name from the next try.
+    #[test]
+    fn a_relay_that_does_not_start_goes_whatever_ctrl_c_says() {
+        let _serial = crate::signals::SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _critical = crate::signals::critical();
+        let mut commands = Vec::new();
+        let result = create_relay(&["create"], |args| {
+            commands.push(step(args));
+            if args[0] == "start" { bail!("port 443 is taken") } else { Ok(()) }
+        });
+        assert_eq!(result.unwrap_err().to_string(), "port 443 is taken");
+        assert_eq!(commands, ["create", "start mikan-sub", "rm -f mikan-sub (way back)"]);
     }
 
     #[test]

@@ -22,6 +22,15 @@ unexpected() {
   printf '%s\n' "$*" >>"$TEST_STATE/unexpected"
   exit 99
 }
+# A second Ctrl+C, pressed while the operation goes back: once, the compose command named in
+# $TEST_STATE/sigint gets SIGINT where it would do its work. A command of the way back ignores
+# it (signals::steadfast), goes on and is noted in survived; any other one ends there.
+second_ctrl_c() {
+  if [ ! -f "$TEST_STATE/sigint" ] || [ "$*" != "$(cat "$TEST_STATE/sigint")" ]; then return 0; fi
+  rm "$TEST_STATE/sigint"
+  kill -INT $$
+  printf '%s\n' "$*" >>"$TEST_STATE/survived"
+}
 case "$1" in
   pull)
     [ $# = 2 ] || unexpected "$@"
@@ -68,11 +77,24 @@ case "$*" in
     [ ! -f "$TEST_STATE/start-fail" ] || { echo 'panel startup failed' >&2; exit 1; }
     if [ -f "$TEST_STATE/start-fail-new" ] && new; then echo "new panel startup failed" >&2; exit 1; fi
     if [ -f "$TEST_STATE/start-fail-old" ] && ! new; then echo "old panel refuses the schema" >&2; exit 1; fi
+    # The containers do not start on the compose.yaml this installer writes, only on the one of before.
+    if [ -f "$TEST_STATE/start-fail-compose" ] && ! grep -q '^legacy compose' /opt/mikan/compose.yaml; then
+      echo 'the containers do not start on this compose.yaml' >&2
+      exit 1
+    fi
+    second_ctrl_c "$@"
     touch "$TEST_STATE/healthy" ;;
-  'up -d panel') touch "$TEST_STATE/healthy" ;;
+  'up -d panel')
+    second_ctrl_c "$@"
+    touch "$TEST_STATE/healthy" ;;
   'exec -T panel mikan health')
     [ -f "$TEST_STATE/healthy" ] ;;
+  'ps --all --format json')
+    state=exited
+    [ ! -f "$TEST_STATE/healthy" ] || state=running
+    printf '{"Service":"panel","State":"%s"}\n' "$state" ;;
   'stop panel' | 'stop')
+    second_ctrl_c "$@"
     rm -f "$TEST_STATE/healthy"
     # Once, as Ctrl+C ends it: the panel is down and the command fails.
     if [ -f "$TEST_STATE/stop-fail" ]; then rm "$TEST_STATE/stop-fail"; echo 'context canceled' >&2; exit 130; fi ;;
@@ -103,7 +125,14 @@ fixture() {
   printf 'last WAL transaction\n' >/opt/mikan/data/panel/mikan.db-wal
   rm -f "$tmp/pg" "$tmp/trace" "$tmp/healthy" "$tmp/start-fail" "$tmp/pg-fail" "$tmp/migrate-fail" \
     "$tmp/schema" "$tmp/pg-fail-new" "$tmp/start-fail-new" "$tmp/start-fail-old" "$tmp/dump-fail" "$tmp/restore-fail" \
-    "$tmp/stop-fail"
+    "$tmp/stop-fail" "$tmp/start-fail-compose" "$tmp/sigint" "$tmp/survived"
+}
+
+# The second Ctrl+C of a scenario reached the command of the way back it was meant for, and
+# that command went on.
+outlived() {
+  [ ! -e "$tmp/sigint" ] || { echo "the way back never ran '$1'" >&2; exit 1; }
+  grep -qx -- "$1" "$tmp/survived" || { echo "the way back's '$1' did not outlive a second Ctrl+C" >&2; exit 1; }
 }
 
 # A server already on PostgreSQL (0.5.0.0 and later).
@@ -168,18 +197,22 @@ grep -q 'MIKAN_POSTGRES_PASSWORD=livepassword' /opt/mikan/.env
 if grep -q 'stop postgres' "$tmp/trace"; then echo 'unexpected: stop postgres' >&2; exit 1; fi
 
 # Ctrl+C ends the command that runs: a stop of the panel cut short fails the update, nothing
-# of it is changed, and the panel runs again.
+# of it is changed, and the panel runs again, whatever a second Ctrl+C says.
 pg_fixture
 touch "$tmp/stop-fail"
+echo 'up -d panel' >"$tmp/sigint"
 if "$bin" update new-image >"$tmp/output" 2>&1; then echo 'a stop cut short must fail the update' >&2; exit 1; fi
 grep -q 'the panel runs again' "$tmp/output"
 grep -q 'MIKAN_IMAGE=old-image' /opt/mikan/.env
 [ -e "$tmp/healthy" ]
 [ "$(at 'stop panel')" -lt "$(last 'up -d panel')" ]
+outlived 'up -d panel'
 
-# A migration that fails on PostgreSQL goes back to the previous version, compose and all.
+# A migration that fails on PostgreSQL goes back to the previous version, compose and all,
+# and a second Ctrl+C does not stop it.
 pg_fixture
 touch "$tmp/migrate-fail"
+echo 'up -d' >"$tmp/sigint"
 if "$bin" update new-image >"$tmp/output" 2>&1; then echo 'migration fault must fail' >&2; exit 1; fi
 grep -q 'could not migrate the database' "$tmp/output"
 grep -q 'runs again' "$tmp/output"
@@ -187,6 +220,7 @@ grep -q 'MIKAN_IMAGE=old-image' /opt/mikan/.env
 grep -q 'MIKAN_POSTGRES_PASSWORD=livepassword' /opt/mikan/.env
 grep -q 'legacy compose' /opt/mikan/compose.yaml
 [ -e "$tmp/healthy" ]
+outlived 'up -d'
 # The final dump is taken with the panel stopped; the one before it was only the gate.
 [ "$(at 'stop panel')" -lt "$(last 'database backup')" ]
 [ "$(at 'database backup')" -lt "$(at 'stop panel')" ]
@@ -250,6 +284,18 @@ grep -q 'imported users' "$tmp/pg"
 grep -q 'No automatic database rollback is safe' "$tmp/output"
 [ "$(at 'stop panel')" -lt "$(at 'panel database migrate')" ]
 
+# post-update puts this installer's compose.yaml in place of an older one; when the running
+# containers do not start on it, the one of before comes back and starts, whatever a second
+# Ctrl+C says.
+pg_fixture
+touch "$tmp/healthy" "$tmp/start-fail-compose"
+echo 'up -d' >"$tmp/sigint"
+if "$bin" post-update >"$tmp/output" 2>&1; then echo 'a compose.yaml that does not start must fail post-update' >&2; exit 1; fi
+grep -q 'the new compose.yaml did not start' "$tmp/output"
+grep -q 'legacy compose' /opt/mikan/compose.yaml
+[ -e "$tmp/healthy" ]
+outlived 'up -d'
+
 # A restore puts the dump into PostgreSQL and leaves no copy of it in data/panel.
 pg_fixture
 "$bin" backup >"$tmp/output" 2>&1
@@ -260,12 +306,14 @@ grep -q 'live users, payment77' "$tmp/pg"
 [ ! -e /opt/mikan/data/panel/restore.dump ]
 [ -e "$tmp/healthy" ]
 tar -tzf /opt/mikan/backups/pre-restore-*.tar.gz | grep -qx 'data/panel/backup.dump'
-# ...also when PostgreSQL does not take it.
+# ...also when PostgreSQL does not take it; the panel is stopped then, whatever a second Ctrl+C says.
 touch "$tmp/restore-fail"
+echo 'stop panel' >"$tmp/sigint"
 if "$bin" restore -y "$archive" >"$tmp/output" 2>&1; then echo 'restore fault must fail' >&2; exit 1; fi
 grep -q 'mikan does not start' "$tmp/output"
 [ ! -e /opt/mikan/data/panel/restore.dump ]
-rm "$tmp/restore-fail"
+outlived 'stop panel'
+rm "$tmp/restore-fail" "$tmp/survived"
 # A database that cannot be dumped stops the restore, which names the way past it.
 touch "$tmp/dump-fail"
 if "$bin" restore -y "$archive" >"$tmp/output" 2>&1; then echo 'snapshot fault must fail' >&2; exit 1; fi
@@ -276,14 +324,16 @@ grep -q -- "--no-db-snapshot $archive" "$tmp/output"
 grep -q 'NOT saved' "$tmp/output"
 grep -q 'live users, payment77' "$tmp/pg"
 [ ! -e /opt/mikan/data/panel/restore.dump ]
-# A stop cut short (Ctrl+C) replaces nothing, and mikan starts again.
+# A stop cut short (Ctrl+C) replaces nothing, and mikan starts again, whatever a second Ctrl+C says.
 rm "$tmp/dump-fail"
 echo 'changed after the backup' >"$tmp/pg"
 touch "$tmp/stop-fail"
+echo 'up -d' >"$tmp/sigint"
 if "$bin" restore -y "$archive" >"$tmp/output" 2>&1; then echo 'a stop cut short must fail the restore' >&2; exit 1; fi
 grep -q 'could not be stopped, so nothing was replaced' "$tmp/output"
 grep -q 'changed after the backup' "$tmp/pg"
 [ -e "$tmp/healthy" ]
+outlived 'up -d'
 
 # A database-only archive (what the panel sends to Telegram, after age -d) puts the dump
 # back and keeps the server's own settings (moved from .env to config.json and secrets/ as
@@ -315,4 +365,4 @@ grep -q 'MIKAN_POSTGRES_PASSWORD=kept' /opt/mikan/.env
 if grep -q 'database restore\|postgres' "$tmp/trace"; then echo 'unexpected: PostgreSQL on an SQLite restore' >&2; exit 1; fi
 [ -e "$tmp/healthy" ]
 strict
-echo 'host updater: strict docker, provisioning rollback, kept database password, PostgreSQL image pulled first, final dump after the stop, PostgreSQL rollback on a failed migration and on an unchanged schema, a stop cut short in an update and in a restore, uncertain commit retry, preserved post-import writes and SQLite archive, startup failure and writer-stop order, restore without a dump left behind, restore without a database snapshot, database-only restore, SQLite restore, no SQLite move by 0.5.1.0 passed'
+echo 'host updater: strict docker, provisioning rollback, kept database password, PostgreSQL image pulled first, final dump after the stop, PostgreSQL rollback on a failed migration and on an unchanged schema, a stop cut short in an update and in a restore, ways back that outlive a second Ctrl+C, the previous compose.yaml back after post-update, uncertain commit retry, preserved post-import writes and SQLite archive, startup failure and writer-stop order, restore without a dump left behind, restore without a database snapshot, database-only restore, SQLite restore, no SQLite move by 0.5.1.0 passed'

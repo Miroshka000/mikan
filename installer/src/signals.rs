@@ -195,15 +195,17 @@ impl Drop for RestoreMask {
 #[cfg(test)]
 pub(crate) static SERIAL: Mutex<()> = Mutex::new(());
 
+/// Whether a command this process runs now survives the signal (INT, TERM, HUP) it sends
+/// itself: one of a way back does.
+#[cfg(test)]
+pub(crate) fn survives(sig: &str) -> bool {
+    let out = std::process::Command::new("sh").args(["-c", &format!("kill -{sig} $$; echo alive")]).output().unwrap();
+    out.status.success() && out.stdout == b"alive\n"
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Whether a command run now survives the signal it sends itself.
-    fn survives(sig: &str) -> bool {
-        let out = std::process::Command::new("sh").args(["-c", &format!("kill -{sig} $$; echo alive")]).output().unwrap();
-        out.status.success() && out.stdout == b"alive\n"
-    }
 
     // Without the guard a SIGHUP ends the test process, so passing is the proof. A command
     // run inside gets SIGINT and SIGTERM back (they end it) and still ignores SIGHUP; on the
