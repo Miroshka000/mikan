@@ -1,8 +1,7 @@
 package nodesync
 
 import (
-	"reflect"
-
+	"mikan/internal/keyhash"
 	"mikan/internal/nodeapi"
 	"mikan/internal/panel/filters"
 )
@@ -58,7 +57,7 @@ func routedSlots(rules []nodeapi.RoutingRule) []ruleSlots {
 }
 
 // audienceKey is whom the node's rules decide for: the scoped egress rules' slots and the
-// routing's rules' (keys.go); 0 when no rule names clients. A policy change that moves a
+// routing's rules' (keyhash); 0 when no rule names clients. A policy change that moves a
 // client into or out of one sends the state again (applyPolicyChange).
 func audienceKey(f *nodeapi.Filters, routes []ruleSlots) uint64 {
 	var scoped []nodeapi.ScopedEgress
@@ -68,8 +67,5 @@ func audienceKey(f *nodeapi.Filters, routes []ruleSlots) uint64 {
 	if len(scoped) == 0 && len(routes) == 0 {
 		return 0
 	}
-	k := newKeyHash()
-	k.value(reflect.ValueOf(scoped))
-	k.value(reflect.ValueOf(routes))
-	return k.sum()
+	return keyhash.Of(scoped, routes)
 }

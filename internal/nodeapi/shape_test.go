@@ -1,15 +1,14 @@
-package nodesync
+package nodeapi
 
 import (
 	"bytes"
 	"encoding/json"
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
-	"mikan/internal/nodeapi"
+	"mikan/internal/keyhash"
 )
 
 // leaf is a value with one of its leaves set, the way to it and the same value with the
@@ -95,42 +94,41 @@ func leavesOf(t reflect.Type, depth int) []leaf {
 	return nil
 }
 
-// A change of anything the node is sent changes the state's key, down to the leaves of the
-// nested types: whatever its JSON shows. The revision, the counters' epoch and the
-// policies are not in it.
-func TestStateKeyHoldsEveryField(t *testing.T) {
-	sent := func(st nodeapi.DesiredState) []byte {
+// The key of a state (keyhash, what the panel keys a node's state by) changes with
+// anything in it the node is sent, down to the leaves of the nested types: wherever its JSON
+// changes.
+func TestKeyHoldsEveryLeafOfTheState(t *testing.T) {
+	sent := func(st DesiredState) []byte {
 		t.Helper()
-		st.Revision, st.Epoch, st.Policies = 0, "", nil
 		raw, err := json.Marshal(st)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return raw
 	}
-	leaves := leavesOf(reflect.TypeFor[nodeapi.DesiredState](), 0)
+	leaves := leavesOf(reflect.TypeFor[DesiredState](), 0)
 	if len(leaves) < 200 {
 		t.Fatalf("%d leaves: the walk stops short", len(leaves))
 	}
 	for _, l := range leaves {
-		st, without := l.v.Interface().(nodeapi.DesiredState), l.zero.Interface().(nodeapi.DesiredState)
-		same := stateKey(st) == stateKey(without)
-		switch {
-		case strings.HasPrefix(l.path, ".Revision"), strings.HasPrefix(l.path, ".Epoch"), strings.HasPrefix(l.path, ".Policies"):
-			if stateKey(st) != stateKey(nodeapi.DesiredState{}) {
-				t.Errorf("%s changes the key", l.path)
-			}
-		case same && !bytes.Equal(sent(st), sent(without)):
+		st, without := l.v.Interface().(DesiredState), l.zero.Interface().(DesiredState)
+		if keyhash.Of(st) == keyhash.Of(without) && !bytes.Equal(sent(st), sent(without)) {
 			t.Errorf("%s does not change the key", l.path)
 		}
 	}
 }
 
-// A change of anything in a policy changes the policies' key, but for the quotas left
-// beyond whether there is one, and their base: the node counts those itself.
-func TestPolicyKeyHoldsEveryField(t *testing.T) {
-	sent := func(p nodeapi.Policy) []byte {
+// A policy's shape changes with anything in it, but for the quota left beyond whether there
+// is one, and its base: the node counts those itself.
+func TestPolicyShapeHoldsEveryField(t *testing.T) {
+	sent := func(p Policy) []byte {
 		t.Helper()
+		limited := func(n int64) int64 {
+			if n < 0 {
+				return -1
+			}
+			return 0
+		}
 		p.QuotaRemaining, p.BaseSeq = limited(p.QuotaRemaining), 0
 		p.Pools = slices.Clone(p.Pools)
 		for i := range p.Pools {
@@ -142,27 +140,32 @@ func TestPolicyKeyHoldsEveryField(t *testing.T) {
 		}
 		return raw
 	}
-	leaves := leavesOf(reflect.TypeFor[nodeapi.Policy](), 0)
+	leaves := leavesOf(reflect.TypeFor[Policy](), 0)
 	if len(leaves) < 20 {
 		t.Fatalf("%d leaves: the walk stops short", len(leaves))
 	}
 	for _, l := range leaves {
-		p, without := l.v.Interface().(nodeapi.Policy), l.zero.Interface().(nodeapi.Policy)
-		if policyKey([]nodeapi.Policy{p}) == policyKey([]nodeapi.Policy{without}) && !bytes.Equal(sent(p), sent(without)) {
-			t.Errorf("%s does not change the key", l.path)
+		p, without := l.v.Interface().(Policy), l.zero.Interface().(Policy)
+		if PolicyShape([]Policy{p}) == PolicyShape([]Policy{without}) && !bytes.Equal(sent(p), sent(without)) {
+			t.Errorf("%s does not change the shape", l.path)
 		}
 	}
-	key := func(ps ...nodeapi.Policy) uint64 { return policyKey(ps) }
-	if key(nodeapi.Policy{QuotaRemaining: 5, BaseSeq: 9}) != key(nodeapi.Policy{QuotaRemaining: 7}) {
-		t.Error("the quota's bytes or base change the key")
+}
+
+// What changes with every byte is not in the shape; a quota that ends is, and where one
+// policy ends and the next begins.
+func TestPolicyShapeLeavesOutTheBytes(t *testing.T) {
+	shape := func(ps ...Policy) uint64 { return PolicyShape(ps) }
+	if shape(Policy{QuotaRemaining: 5, BaseSeq: 9}) != shape(Policy{QuotaRemaining: 7}) {
+		t.Error("the quota's bytes or its base change the shape")
 	}
-	if key(nodeapi.Policy{QuotaRemaining: -1}) == key(nodeapi.Policy{}) {
-		t.Error("a quota that ends does not change the key")
+	if shape(Policy{QuotaRemaining: -1}) == shape(Policy{}) {
+		t.Error("a quota that ends does not change the shape")
 	}
-	if key(nodeapi.Policy{Pools: []nodeapi.PoolQuota{{Pool: "1", Remaining: -1}}}) == key(nodeapi.Policy{Pools: []nodeapi.PoolQuota{{Pool: "1", Remaining: 5}}}) {
-		t.Error("a group's quota that ends does not change the key")
+	if shape(Policy{Pools: []PoolQuota{{Pool: "1", Remaining: -1}}}) == shape(Policy{Pools: []PoolQuota{{Pool: "1", Remaining: 5}}}) {
+		t.Error("a group's quota that ends does not change the shape")
 	}
-	if key(nodeapi.Policy{Slot: "ab"}, nodeapi.Policy{}) == key(nodeapi.Policy{Slot: "a"}, nodeapi.Policy{Slot: "b"}) {
+	if shape(Policy{Slot: "ab"}, Policy{}) == shape(Policy{Slot: "a"}, Policy{Slot: "b"}) {
 		t.Error("the policies run together")
 	}
 }

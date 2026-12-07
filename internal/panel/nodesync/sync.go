@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"mikan/internal/frontpage"
+	"mikan/internal/keyhash"
 	"mikan/internal/nodeapi"
 	"mikan/internal/pace"
 	"mikan/internal/panel/domain"
@@ -61,8 +62,8 @@ type Syncer struct {
 	stateDirty    chan struct{}
 
 	mu sync.Mutex
-	// The keys (keys.go) of what the node last took: the state, the policies and whom the
-	// rules name; 0 none.
+	// The keys of what the node last took (stateKey, nodeapi.PolicyShape, audienceKey): the
+	// state, the policies and whom the rules name; 0 none.
 	stateKey    uint64
 	policyKey   uint64
 	filterKey   uint64
@@ -448,7 +449,7 @@ func (s *Syncer) took(key uint64, st nodeapi.DesiredState, res nodeapi.ApplyResu
 	fresh := key != s.stateKey // not the state the node ran: what it refused of it is news
 	s.stateKey = key
 	s.filterKey = audienceKey(st.Filters, routedSlots(st.RoutingRules))
-	s.policyKey = policyKey(st.Policies)
+	s.policyKey = nodeapi.PolicyShape(st.Policies)
 	s.lastPush = now
 	s.lastApplied = res
 	s.ports = ports
@@ -524,7 +525,7 @@ func (s *Syncer) pushPolicies(ctx context.Context, force bool) {
 }
 
 func (s *Syncer) sendPolicies(ctx context.Context, epoch string, ps []nodeapi.Policy, force bool) {
-	key := policyKey(ps)
+	key := nodeapi.PolicyShape(ps)
 	now := s.m.now()
 	s.mu.Lock()
 	unchanged := key == s.policyKey && !force
@@ -1025,6 +1026,15 @@ func downListeners(ls []nodeapi.ListenerStatus) error {
 		return nil
 	}
 	return errors.New(strings.Join(down, "; "))
+}
+
+// stateKey is what the node holds of st besides the policies: the whole state, the
+// revision, the counters' epoch and the policies left out. It is written by reflection
+// (keyhash), so a field added to the state is in the key without being named here (a list
+// of the fields forgot some before).
+func stateKey(st nodeapi.DesiredState) uint64 {
+	st.Revision, st.Epoch, st.Policies = 0, "", nil
+	return keyhash.Of(st)
 }
 
 // warp is the node's WARP outbound, nil when it has none or it is off. Inbounds set to

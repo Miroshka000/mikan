@@ -109,7 +109,7 @@ type Engine struct {
 	ipv6 ipv6Watch
 
 	mu         sync.Mutex // serializes Apply
-	savedShape string     // policyShape of the policies in the state file
+	savedShape uint64     // nodeapi.PolicyShape of the policies in the state file
 	savedAt    time.Time  // when the state file was written
 	applied    nodeapi.DesiredState
 	// saved is the state from before the restart until Restore takes it; appliedAny says a
@@ -694,7 +694,7 @@ func (e *Engine) SetPolicies(req nodeapi.PoliciesRequest) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.Reg.SetPolicies(req.Epoch, req.Policies)
-	shape := policyShape(req.Policies)
+	shape := nodeapi.PolicyShape(req.Policies)
 	changed := shape != e.savedShape || req.Epoch != e.applied.Epoch
 	e.applied.Policies = req.Policies
 	e.applied.Epoch = req.Epoch
@@ -704,21 +704,6 @@ func (e *Engine) SetPolicies(req nodeapi.PoliciesRequest) {
 	if err := e.saveState(e.applied); err != nil {
 		e.log.Error("save state", "err", err)
 	}
-}
-
-// policyShape is who may do what, without the quotas left: those change with every byte.
-func policyShape(ps []nodeapi.Policy) string {
-	h := sha256.New()
-	enc := json.NewEncoder(h)
-	for _, p := range ps {
-		pools := make([]string, 0, len(p.Pools))
-		for _, q := range p.Pools {
-			pools = append(pools, q.Pool+strconv.FormatBool(q.Remaining < 0))
-		}
-		_ = enc.Encode([]any{p.Slot, p.Allowed, p.Inbounds, p.DeviceLimit, p.QuotaRemaining < 0, p.OtherIPs, pools,
-			p.TorrentExempt, p.BannedUntil, p.SpeedMbps, p.Group, p.ExpiresAt})
-	}
-	return hex.EncodeToString(h.Sum(nil))
 }
 
 func (e *Engine) Health() nodeapi.Health {
@@ -785,7 +770,7 @@ func (e *Engine) saveState(st nodeapi.DesiredState) error {
 	if err := fsutil.WriteFileAtomic(filepath.Join(e.dataDir, stateFile), raw, 0o600); err != nil {
 		return err
 	}
-	e.savedShape, e.savedAt = policyShape(st.Policies), time.Now()
+	e.savedShape, e.savedAt = nodeapi.PolicyShape(st.Policies), time.Now()
 	return nil
 }
 
