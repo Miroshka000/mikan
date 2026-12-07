@@ -206,8 +206,7 @@ pub fn setup(front: Front, domain: &str, port: u16, consent: bool) -> Report {
 
 /// The last line of a command's complaint, short enough for a note.
 fn short(e: &str) -> String {
-    let line = e.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
-    line.chars().take(160).collect()
+    system::last_line(e).unwrap_or_default().chars().take(160).collect()
 }
 
 /// A file the admin's web server reads, replaced (or added where there was none); undo puts

@@ -38,11 +38,16 @@ pub fn run_quiet(cmd: &str, args: &[&str]) -> anyhow::Result<()> {
     if out.status.success() {
         return Ok(());
     }
-    let err = String::from_utf8_lossy(&out.stderr);
-    match err.lines().rev().map(str::trim).find(|l| !l.is_empty()) {
+    match last_line(&String::from_utf8_lossy(&out.stderr)) {
         Some(why) => anyhow::bail!("{} failed: {why}", what()),
         None => anyhow::bail!("{} failed ({})", what(), out.status),
     }
+}
+
+/// The last line of a command's output that is not blank, trimmed: where a command that
+/// fails says why. Every caller that reports a command's failure takes its reason here.
+pub fn last_line(text: &str) -> Option<&str> {
+    text.lines().rev().map(str::trim).find(|l| !l.is_empty())
 }
 
 /// Whether a command ran and succeeded, quietly.
@@ -427,6 +432,14 @@ fn port80_check(owner: Option<String>) -> Check {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_reason_is_the_last_line_that_says_something() {
+        assert_eq!(last_line("pulling\nERROR: Bad port  \n\n   \n"), Some("ERROR: Bad port"));
+        assert_eq!(last_line(" \n\t\n"), None);
+        let err = run_quiet("sh", &["-c", "echo one >&2; echo 'two words' >&2; echo; exit 4"]).unwrap_err();
+        assert_eq!(format!("{err}"), "sh -c echo one >&2; echo 'two words' >&2; echo; exit 4 failed: two words");
+    }
 
     #[test]
     fn os_release() {

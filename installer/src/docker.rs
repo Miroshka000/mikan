@@ -704,7 +704,7 @@ pub fn check(out: Output) -> Result<Output> {
         return Ok(out);
     }
     let err = String::from_utf8_lossy(&out.stderr);
-    let msg = err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("failed").trim().trim_start_matches("mikan: ");
+    let msg = crate::system::last_line(&err).unwrap_or("failed").trim_start_matches("mikan: ");
     bail!("{msg}")
 }
 

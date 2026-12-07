@@ -124,7 +124,7 @@ fn check_key(key: &[u8]) -> Result<()> {
         .context("run gpg")?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);
-        bail!("gpg cannot read the key of Docker's repository: {}", err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or_default());
+        bail!("gpg cannot read the key of Docker's repository: {}", crate::system::last_line(&err).unwrap_or_default());
     }
     match only_fingerprint(&String::from_utf8_lossy(&out.stdout)) {
         Some(f) if f == FINGERPRINT => Ok(()),
