@@ -4610,10 +4610,18 @@
       "addItem": "Add connection",
       "replace": "Clear unpinned connections before applying",
       "replaceHint": "Removes existing connections not locked by plans before creating profile items",
+      "replaceTitle": "{n, plural, one {Clear and apply the profile on # node?} other {Clear and apply the profile on # nodes?}}",
+      "replaceText": "On each node ticked, the connections not locked by plans are deleted first, and clients lose them in their subscriptions. Then the profile's connections are added.",
+      "replaceConfirm": "Clear and apply",
       "saved": "Profile saved",
       "deleted": "Profile deleted",
       "applied": "Applied: created {count} connections",
+      "appliedPart": "The profile did not apply on every node",
+      "outcomes": "On each node",
+      "outcome": "created {created}, skipped {skipped}, removed {removed}",
       "deleteProfile": "Delete profile «{name}»",
+      "deleteTitle": "Delete the profile «{name}»?",
+      "deleteText": "The connections already made of the profile on nodes stay.",
       "removeItem": "Remove connection {n} from the profile"
     },
     "edit": {
