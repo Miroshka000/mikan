@@ -93,7 +93,7 @@ func TestFormatFollowsDetectApp(t *testing.T) {
 // pinnedUAs is what the handler makes of a User-Agent today, beside apps' own detectors
 // (apps.TestDetectionIsPinned has the same User-Agents): the format for an app's Accept
 // and for a browser's, the one Resolve gives with the xray JSON switch on, the routing
-// header appHeaders sets for Happ or INCY, and whether the announcement keeps its lines.
+// header routingHeader sets for Happ or INCY, and whether the announcement keeps its lines.
 // It pins the answers, not what they should be: the rows marked "looks wrong" disagree
 // with another detector or with the app.
 var pinnedUAs = []struct {
@@ -228,9 +228,9 @@ func TestFormatIsPinned(t *testing.T) {
 			t.Errorf("Resolve(%q) = %s, want %s", c.ua, got, c.resolved)
 		}
 		h := http.Header{}
-		appHeaders(h, c.ua, Config{Happ: Happ{Routing: "happ://routing/off"}}, "")
+		routingHeader(h, c.ua, Config{Happ: Happ{Routing: "happ://routing/off"}}, "")
 		if got := h.Get("routing"); got != c.routing {
-			t.Errorf("appHeaders(%q): routing %q, want %q", c.ua, got, c.routing)
+			t.Errorf("routingHeader(%q): routing %q, want %q", c.ua, got, c.routing)
 		}
 		if got := fillAppAnnounce("a\nb", nil, c.ua) == "a\nb"; got != c.announceLines {
 			t.Errorf("fillAppAnnounce(%q) keeps the lines: %v", c.ua, got)

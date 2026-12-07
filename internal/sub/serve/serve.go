@@ -368,12 +368,8 @@ func (h *Handler) answer(w http.ResponseWriter, r *http.Request, sub Subscriptio
 	hd := w.Header()
 	userInfoHeaders(hd, u, cfg, vars)
 	h.operatorHeaders(hd, r, sub, u, cfg, count)
-	// Happ's routing profile is the one of the Clash profile the request would get.
-	clashCfg, clash := cfg.Routed(Template(cfg.Templates, FormatClash, dec.Action.Template))
-	appHeaders(hd, ua, clashCfg, clash.Body)
-	ruleHeaders(hd, cfg.Headers)
-	ruleHeaders(hd, dec.Action.Headers)
-	noStore(hd)
+	appHeaders(hd, ua, cfg)
+	answerHeaders(hd, cfg, dec)
 	// The servers' version (conn.go): of none for a stub, of the profile's once it is made.
 	conn := r.Method == http.MethodGet && apps.WantsFeature(r.Header, featureConn)
 	connHeader(hd, conn, cfg.ConnVersion, nil)
@@ -416,11 +412,6 @@ func (h *Handler) answer(w http.ResponseWriter, r *http.Request, sub Subscriptio
 				// mode, which stays the panel's. With ru_direct the Russian checkout and bank
 				// pages go past the tunnel, whose node lets only the listed hosts through.
 				cfg.Routes, cfg.Rules, cfg.Templates = routing.Routes{}, nil, nil
-				if cfg.Happ.Routing == xray.HappRoutingAuto {
-					appHeaders(hd, ua, cfg, "")
-					ruleHeaders(hd, cfg.Headers)
-					ruleHeaders(hd, dec.Action.Headers)
-				}
 			}
 		}
 	}
@@ -434,6 +425,12 @@ func (h *Handler) answer(w http.ResponseWriter, r *http.Request, sub Subscriptio
 	if err != nil {
 		internalError(w)
 		return ""
+	}
+	// Happ's routing profile is the one of the Clash profile the request gets: the renewal
+	// profile's for a renewal. A response rule's own headers stay over it.
+	clashCfg, clash := cfg.Routed(Template(cfg.Templates, FormatClash, dec.Action.Template))
+	if routingHeader(hd, ua, clashCfg, clash.Body) {
+		answerHeaders(hd, cfg, dec)
 	}
 	ex.trace.gave(ins)
 	app := apps.DetectRequest(r.Header)

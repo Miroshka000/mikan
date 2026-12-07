@@ -15,7 +15,7 @@ import (
 // they were before they had templates of their own; a simple one is their built-in profile
 // of its routing. The zero Template is the built-in profile, and so it is for the formats of
 // no core (the links, the page). Happ and INCY read their routing of the Clash one
-// (appHeaders) whatever app asks; the profile itself is made of ProfileTemplate.
+// (routingHeader) whatever app asks; the profile itself is made of ProfileTemplate.
 func Template(ts []model.Template, format string, named int64) model.Template {
 	var c model.Core
 	switch format {
