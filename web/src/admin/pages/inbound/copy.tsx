@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
-import { api, unwrap, type Inbound, type Schemas } from "../../../api/client";
+import { api, errorText, unwrap, type Inbound, type Schemas } from "../../../api/client";
 import { qk, useNodes } from "../../../api/hooks";
 import { Drawer, DrawerFooter } from "../../../components/overlay";
 import { Refusals } from "../../../components/refusals";
@@ -10,6 +10,7 @@ import { t } from "../../../i18n";
 import { looseErrors, onFormError } from "../../../lib/fields";
 import { destIsIP } from "../../../lib/format";
 import { nodeLabel } from "../../../lib/node-label";
+import { useOpening } from "../../../lib/opening";
 import { TargetPicker } from "./target";
 import { Select } from "../../../components/select";
 
@@ -34,14 +35,19 @@ export function CopyDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
     setSni(inbound.server_names?.[0] ?? "");
     setErrors({});
   }, [inbound]);
+  // A slow copy closes, or fills with its refusal, only the opening it was made in.
+  const opening = useOpening(inbound);
   const copy = useMutation({
-    mutationFn: (body: Schemas["CopyInboundInputBody"]) => unwrap(api.POST("/api/v1/inbounds/{id}/copy", { params: { path: { id: inbound!.id } }, body })),
-    onSuccess: (v) => {
+    mutationFn: ({ id, body }: { id: number; body: Schemas["CopyInboundInputBody"]; at: number }) => unwrap(api.POST("/api/v1/inbounds/{id}/copy", { params: { path: { id } }, body })),
+    onSuccess: (v, { at }) => {
       void qc.invalidateQueries({ queryKey: qk.inbounds });
       toast.ok(t("inbounds.copy.done", { name: v.sub_name, port: v.port }));
-      onClose();
+      if (at === opening.current) onClose();
     },
-    onError: (e) => onFormError(e, toast, setErrors),
+    onError: (e, { at }) => {
+      if (at === opening.current) onFormError(e, toast, setErrors);
+      else toast.error(errorText(e));
+    },
   });
   const reality = inbound?.dest !== undefined;
   const sameNode = nodeId === inbound?.node_id;
@@ -59,7 +65,7 @@ export function CopyDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
       body.dest = dest.trim();
       if (destIsIP(dest)) body.server_name = sni.trim();
     }
-    copy.mutate(body);
+    copy.mutate({ id: inbound.id, body, at: opening.current });
   };
   const others = (nodes.data ?? []).length > 1;
   // The refusals the fields show; the others (the template the other node's core refused) go over the form.

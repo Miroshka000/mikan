@@ -1,8 +1,9 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { RotateCcw } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
-import { api, unwrap, type Inbound, type Schemas } from "../../../api/client";
+import { api, errorText, unwrap, type Inbound, type Schemas } from "../../../api/client";
 import { useFields } from "../../../lib/draft";
+import { useOpening } from "../../../lib/opening";
 import { fieldErrors, looseErrors, onFormError } from "../../../lib/fields";
 import { qk, useInboundSchema, useNodes, usePools, usePresets, useSettings } from "../../../api/hooks";
 import { Disclosure } from "../../../components/layout";
@@ -29,8 +30,39 @@ import { editErrorPaths, inboundFormOf, inboundPatch, listenOf, omittedSchemaKey
 import { HostsSettings } from "./hosts";
 import { Select } from "../../../components/select";
 
-export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onClose: () => void }) {
+type PatchBody = Schemas["PatchInboundInputBody"];
+/** A save: the protocol, what changed and the opening of the drawer it was made in. */
+type SaveVars = { inbound: Inbound; body: PatchBody; at: number };
+
+/**
+ * The PATCH of a protocol. Its answer closes the drawer, or gives the refusal to its form, only
+ * while the opening it was made in lasts (useOpening): a slow save leaves alone the drawer the
+ * admin has opened since, and refreshes the protocol it was made for.
+ */
+function useSaveInbound(opening: { readonly current: number }, onClose: () => void, onRefused: (e: unknown) => void) {
   const qc = useQueryClient();
+  const toast = useToast();
+  return useMutation({
+    mutationFn: ({ inbound, body }: SaveVars) => unwrap(api.PATCH("/api/v1/inbounds/{id}", { params: { path: { id: inbound.id } }, body })),
+    onSuccess: (_, { inbound, body, at }) => {
+      // A new way out moves the cascades of the node and of the exit nodes it leaves and takes.
+      if (body.outbound) {
+        const after = { outbound: body.outbound, exit_node_id: body.exit_node_id };
+        void refreshExits(qc, exitChangeNodes([{ node_id: inbound.node_id, before: inboundRoute(inbound), after }]));
+      } else void qc.invalidateQueries({ queryKey: qk.inbounds });
+      // The automatic-fix switches and the listen address change nothing clients get.
+      const autoOnly = Object.keys(body).every((k) => k === "auto_port" || k === "auto_sni" || k === "outbound" || k === "exit_node_id" || k === "pool_id" || k === "listen" || k === "tags");
+      toast.ok(autoOnly ? t("inbounds.savedAuto") : t("inbounds.saved"));
+      if (at === opening.current) onClose();
+    },
+    onError: (e, { at }) => {
+      if (at === opening.current) onRefused(e);
+      else toast.error(errorText(e));
+    },
+  });
+}
+
+export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onClose: () => void }) {
   const toast = useToast();
   const presets = usePresets();
   const schemas = useInboundSchema();
@@ -89,26 +121,13 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
     setErrors(({ config: _, ...rest }) => rest);
     validate.reset();
   };
-  const save = useMutation({
-    mutationFn: (body: Schemas["PatchInboundInputBody"]) => unwrap(api.PATCH("/api/v1/inbounds/{id}", { params: { path: { id: inbound!.id } }, body })),
-    onSuccess: (_, body) => {
-      // A new way out moves the cascades of the node and of the exit nodes it leaves and takes.
-      if (inbound && body.outbound) {
-        const after = { outbound: body.outbound, exit_node_id: body.exit_node_id };
-        void refreshExits(qc, exitChangeNodes([{ node_id: inbound.node_id, before: inboundRoute(inbound), after }]));
-      } else void qc.invalidateQueries({ queryKey: qk.inbounds });
-      // The automatic-fix switches and the listen address change nothing clients get.
-      const autoOnly = Object.keys(body).every((k) => k === "auto_port" || k === "auto_sni" || k === "outbound" || k === "exit_node_id" || k === "pool_id" || k === "listen" || k === "tags");
-      toast.ok(autoOnly ? t("inbounds.savedAuto") : t("inbounds.saved"));
-      onClose();
-    },
-    onError: (e) => {
-      validate.reset();
-      if (onFormError(e, toast, setErrors)) {
-        const fields = fieldErrors(e);
-        setTab(fields.config ? "config" : fields.xhttp ? "xhttp" : "main");
-      }
-    },
+  const opening = useOpening(inbound);
+  const save = useSaveInbound(opening, onClose, (e) => {
+    validate.reset();
+    if (onFormError(e, toast, setErrors)) {
+      const fields = fieldErrors(e);
+      setTab(fields.config ? "config" : fields.xhttp ? "xhttp" : "main");
+    }
   });
   const configChanged = !!inbound && config !== inbound.config;
   const inboundSchema = schemas.data?.find((s) => s.type === inbound?.type);
@@ -151,7 +170,7 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
       onClose();
       return;
     }
-    save.mutate(plan.body);
+    save.mutate({ inbound, body: plan.body, at: opening.current });
   };
   return (
     <Drawer

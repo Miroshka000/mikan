@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { api, unwrap, type Inbound, type Preset, type ProtocolSchema, type Schemas } from "../../../api/client";
+import { api, errorText, unwrap, type Inbound, type Preset, type ProtocolSchema, type Schemas } from "../../../api/client";
 import { useInboundSchema, useNodes, usePresets } from "../../../api/hooks";
 import { Drawer, DrawerFooter } from "../../../components/overlay";
 import { Refusals } from "../../../components/refusals";
@@ -9,6 +9,7 @@ import { useToast } from "../../../components/toast";
 import { Button, Field, Pill, Segmented } from "../../../components/ui";
 import { t } from "../../../i18n";
 import { useFields } from "../../../lib/draft";
+import { useOpening } from "../../../lib/opening";
 import { looseErrors, onFormError } from "../../../lib/fields";
 import { destIsIP } from "../../../lib/format";
 import { nodeLabel } from "../../../lib/node-label";
@@ -42,23 +43,31 @@ const extrasOf = () => ({ sni443: null as boolean | null, dest: "", sni: "", rou
 /** What the add shows in its form: the server's refusals under the fields. */
 type AddFormSink = { setErrors: (errors: Record<string, string>) => void; resetValidate: () => void };
 
+/** An add: the POST, whether the node's SNI router is on, and the opening of the drawer it was made in. */
+type AddVars = { plan: AddPlan; router: boolean; at: number };
+
 /**
  * The add, and what each end of it does: the drawer closes on a protocol added; on a refusal
- * it stays as it was, with the refusal under its fields, to fix and try again.
+ * it stays as it was, with the refusal under its fields, to fix and try again. Only while the
+ * opening it was made in lasts (useOpening): a slow add leaves alone a drawer opened since.
  */
-function useAdd(nodeRouter: boolean, onClose: () => void, form: AddFormSink) {
+function useAdd(opening: { readonly current: number }, onClose: () => void, form: AddFormSink) {
   const qc = useQueryClient();
   const toast = useToast();
-  const added = (inbound: Inbound, plan: AddPlan) => {
+  const added = (inbound: Inbound, { plan, router, at }: AddVars) => {
     void refreshExits(qc, exitChangeNodes([{ node_id: inbound.node_id, after: plan.route }]));
     const vars = { name: inbound.sub_name, port: inbound.port };
-    toast.ok(inbound.sni443 && nodeRouter ? t("inbounds.addedShared", vars) : t("inbounds.addedOn", vars));
-    onClose();
+    toast.ok(inbound.sni443 && router ? t("inbounds.addedShared", vars) : t("inbounds.addedOn", vars));
+    if (at === opening.current) onClose();
   };
   return useMutation({
-    mutationFn: (plan: AddPlan) => unwrap(api.POST("/api/v1/inbounds", { body: plan.post })),
-    onSuccess: (inbound, plan) => added(inbound, plan),
-    onError: (e) => {
+    mutationFn: ({ plan }: AddVars) => unwrap(api.POST("/api/v1/inbounds", { body: plan.post })),
+    onSuccess: added,
+    onError: (e, { at }) => {
+      if (at !== opening.current) {
+        toast.error(errorText(e));
+        return;
+      }
       form.resetValidate();
       onFormError(e, toast, form.setErrors);
     },
@@ -128,7 +137,8 @@ export function AddDrawer({ node, onClose }: { node: Node | null; onClose: () =>
     validate.reset();
   };
 
-  const create = useAdd(nodeRouter, onClose, { setErrors, resetValidate });
+  const opening = useOpening(node);
+  const create = useAdd(opening, onClose, { setErrors, resetValidate });
 
   const form: AddForm = { kind, preset, schema: chosenSchema, fields: schemaFields, config, displayName, port, reality, dest: extra.dest, sni: extra.sni, sni443, route: extra.route };
   const submit = (e: FormEvent) => {
@@ -139,7 +149,7 @@ export function AddDrawer({ node, onClose }: { node: Node | null; onClose: () =>
       setErrors(plan.errors);
       return;
     }
-    create.mutate(plan);
+    create.mutate({ plan, router: nodeRouter, at: opening.current });
   };
 
   return (
