@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { appReportKey } from "./app-reports";
 import type { User } from "./client";
 import { putUser, qk } from "./hooks";
-import { DEVICE_VIEWS, touchedByUser, USER_VIEWS, userIdOf, userOf, withUserRow, type UsersPage } from "./user-cache";
+import { boundaryOf, DEVICE_VIEWS, moreStale, touchedByUser, USER_VIEWS, userIdOf, userOf, withUserRow, type UsersPage } from "./user-cache";
 
 /** A user as the list gives it; only what the tests read is meaningful. */
 const user = (id: number, name = `user-${id}`) => ({ id, name, sub_url: `https://vpn.example.com/sub/${id}`, state: "active" }) as unknown as User;
@@ -59,6 +59,37 @@ describe("a row of the user in the lists kept", () => {
     expect(more.items[0]).toBe(before);
     expect(qc.getQueryData<UsersPage>([...qk.users, "list", filter, 5])!.items[0]).toEqual(renamed);
     expect(qc.getQueryData<UsersPage>(qk.usersHead(filter, 500))!.items.map((u) => u.name)).toEqual(["user-1", "user-2"]);
+  });
+});
+
+describe("the pages after the first page of the users page", () => {
+  // The first page of a list newest first as the tests have it: three rows, the next ones after it.
+  const head = page(601, 9, 8, 7);
+  const after = [{ ...page(601, 6, 5, 4), after: boundaryOf(head) }];
+
+  it("follow a first page that ends where it did, its rows changed or not", () => {
+    expect(moreStale(head, after)).toBe(false);
+    expect(moreStale(page(601, 9, 8, 7), after)).toBe(false);
+    // One added at the top and one gone above the end: the next row is still the one after it.
+    expect(moreStale(page(601, 10, 9, 7), after)).toBe(false);
+  });
+
+  it("are read again once the first page ends elsewhere: a row is skipped, shown twice or gone", () => {
+    // A client added at the top pushes 7 out of the first page and into no page.
+    expect(moreStale(page(602, 10, 9, 8), after)).toBe(true);
+    // One gone from the first page brings 6 into it: it would show twice.
+    expect(moreStale(page(600, 9, 7, 6), after)).toBe(true);
+    // One added at the top and one gone after the first page: the same total, another end.
+    expect(moreStale(page(601, 10, 9, 8), after)).toBe(true);
+    // A page loaded after the end moved, with the pages before it read at the old end.
+    const moved = page(602, 10, 9, 8);
+    expect(moreStale(moved, [...after, { ...page(602, 3, 2), after: boundaryOf(moved) }])).toBe(true);
+  });
+
+  it("are nothing to read again before there are any, or before the first page came", () => {
+    expect(moreStale(head, [])).toBe(false);
+    expect(moreStale(head, undefined)).toBe(false);
+    expect(moreStale(undefined, after)).toBe(false);
   });
 });
 

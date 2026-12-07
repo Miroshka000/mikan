@@ -2,11 +2,31 @@
 // take the user an answer carries, and what is read again is only what the change can move.
 // The keys are qk's (hooks.ts): ["users", view, id] for one user's views, ["users", "list",
 // filter, limit] for a short list, ["users", "pages", filter, limit, "head" | "more"] for the
-// users page's first page and the pages after it.
+// users page's first page and the pages after it, which follow where the first one ends.
 import type { InfiniteData } from "@tanstack/react-query";
 import type { Schemas, User } from "./client";
 
 export type UsersPage = Schemas["ListUsersOutputBody"];
+
+/** A page after the first: `after` is where the first page ended when it was read (boundaryOf). */
+export type MorePage = UsersPage & { after: string };
+
+/** Where the first page of a list ends: how many the filter holds and the last row it shows. */
+export function boundaryOf(head: UsersPage | undefined): string {
+  return head ? `${head.total}:${head.items[head.items.length - 1]?.id ?? 0}` : "";
+}
+
+/**
+ * Whether the pages after the first no longer follow it, so they are read again: a client added
+ * at the top (the list is newest first) moves the end of the first page down, and the row it
+ * pushed over is in no page; one gone moves it up, and a row shows twice or a deleted one stays.
+ * Both change the total or the last row; one added and one gone above the end move nothing.
+ */
+export function moreStale(head: UsersPage | undefined, pages: readonly Pick<MorePage, "after">[] | undefined): boolean {
+  if (!head || !pages?.length) return false;
+  const at = boundaryOf(head);
+  return pages.some((p) => p.after !== at);
+}
 
 /** The views of one user, their key ["users", view, id]. */
 export const USER_VIEWS: ReadonlySet<string> = new Set(["one", "traffic", "devices", "bound", "bans", "online", "nodes", "pools", "grants", "sub-log", "app-reports"]);

@@ -1,10 +1,10 @@
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData, type QueryClient, type QueryKey, type UseMutationOptions, type UseQueryResult } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { UsersSearch } from "../admin/search";
 import { nextOffset, offsetAfter } from "../lib/paging";
 import { withOrder } from "../lib/reorder";
 import { api, setCsrf, unwrap, type Schemas, type User } from "./client";
-import { DEVICE_VIEWS, touchedByUser, USER_VIEWS, userIdOf, userOf, withUserRow, type UsersPage } from "./user-cache";
+import { boundaryOf, DEVICE_VIEWS, moreStale, touchedByUser, USER_VIEWS, userIdOf, userOf, withUserRow, type MorePage, type UsersPage } from "./user-cache";
 
 export const qk = {
   me: ["me"] as const,
@@ -163,9 +163,11 @@ export type UsersPages = {
  * The users page's list, a page at a time. The first page alone is polled and asked again
  * when the tab comes back: it holds the counts and the top of the list, and every page asked
  * again at each poll and each change cost the panel a scan of all its users a page. The pages
- * after it ("show more") are asked again only when who is in the list may have changed (a
- * user added or deleted, a bulk action); a change of one user puts its row in them from the
- * answer (useUserMutation). A picker asks for fewer a page (`limit`) and polls nothing.
+ * after it ("show more") are asked again when who is in the list may have changed: a user
+ * added or deleted here, a bulk action, or a first page that ends elsewhere than when they
+ * were read (a client added or gone in the background, moreStale). A change of one user puts
+ * its row in them from the answer (useUserMutation). A picker asks for fewer a page (`limit`)
+ * and polls nothing.
  */
 export function useUsersPages(f: UsersFilter, opts: { limit?: number; poll?: boolean } = {}): UsersPages {
   const limit = opts.limit ?? USERS_PAGE;
@@ -186,21 +188,32 @@ export function useUsersPages(f: UsersFilter, opts: { limit?: number; poll?: boo
     queryKey: qk.usersMore(f, limit),
     // Where the first page ended: a row it had to leave out is not skipped.
     initialPageParam: head.data?.items.length || limit,
-    queryFn: ({ pageParam, signal }) => ask(pageParam, signal),
+    // Each page keeps where the first page (as the cache has it) ended when it was read.
+    queryFn: async ({ pageParam, signal, client }): Promise<MorePage> => ({ ...(await ask(pageParam, signal)), after: boundaryOf(client.getQueryData<UsersPage>(qk.usersHead(f, limit))) }),
     getNextPageParam: (last, _pages, offset) => offsetAfter(offset, last),
     enabled: wanted,
     staleTime: MORE_FRESH_MS,
     refetchOnWindowFocus: false,
   });
-  const first = head.data;
+  const first = head.isPlaceholderData ? undefined : head.data;
+  // Where the first page ends now, while the pages after it follow another end: they are read
+  // again, once for each new end (a read that fails is not repeated until the next one).
+  const stale = wanted && moreStale(first, more.data?.pages) ? boundaryOf(first) : "";
+  const { refetch: refetchMore } = more;
+  useEffect(() => {
+    if (stale) void refetchMore();
+  }, [stale, refetchMore]);
+  const rereading = stale !== "" && more.isFetching;
   const loaded = wanted ? more.data?.pages : undefined;
   // The same array while no page changed: the list's rows are worked out from it.
-  const pages = useMemo(() => first && [first, ...(loaded ?? [])], [first, loaded]);
+  const pages = useMemo(() => head.data && [head.data, ...(loaded ?? [])], [head.data, loaded]);
   return {
     head,
     pages,
-    hasNextPage: loaded ? more.hasNextPage : !!first && offsetAfter(0, first) !== undefined,
-    isFetchingNextPage: wanted && (more.isFetchingNextPage || (more.isPending && more.isFetching)),
+    // While the pages after the first are read again, the button waits for them: the last one
+    // read before may end before the list does now.
+    hasNextPage: loaded ? more.hasNextPage || rereading : !!first && offsetAfter(0, first) !== undefined,
+    isFetchingNextPage: wanted && (more.isFetchingNextPage || (more.isPending && more.isFetching) || rereading),
     fetchNextPage: () => (wanted ? void more.fetchNextPage() : setMoreOf(filter)),
     nextPageError: wanted && more.isError && !more.isFetching ? more.error : null,
   };
