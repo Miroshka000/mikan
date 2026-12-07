@@ -314,96 +314,128 @@ func (h *handlers) installMarketplace(ctx context.Context, in *marketInstallInpu
 	if err != nil {
 		return nil, err
 	}
-	c, err := h.catalog(ctx)
-	if err != nil {
-		return nil, huma.Error502BadGateway("catalog_unavailable")
-	}
-	var (
-		e    addons.Entry
-		src  *db.AddonSource
-		comm *addons.CommunityAddon
-	)
-	if slices.ContainsFunc(c.Adapters, func(x addons.Entry) bool { return x.ID == in.ID }) {
-		e, err = h.installEntry(ctx, st, in.ID, false)
-	} else if e, src, err = h.installSourceEntry(ctx, st, c, in.ID); errors.Is(err, errNotASource) {
-		board, berr := h.sourceBoard(ctx, st, &c, false)
-		if berr != nil {
-			return nil, berr
-		}
-		var a addons.CommunityAddon
-		if a, err = h.installCommunityEntry(ctx, st, board, in.ID, in.Body.AcceptKey); err == nil {
-			e, comm = a.Entry, &a
-		}
-	}
+	p, err := h.pickInstall(ctx, st, in.ID, in.Body.AcceptKey)
 	if err != nil {
 		return nil, err
 	}
-	// The admin approves what they were shown; an entry that changed in between is shown
-	// again rather than approved blindly.
-	if !addons.SamePermissions(in.Body.Permissions, e.Permissions) {
-		return nil, huma.Error409Conflict("permissions_changed")
+	if err := h.marketInstallAllowed(ctx, st, p, in.Body.Permissions, in.Body.Ack); err != nil {
+		return nil, err
 	}
-	// Code mikan has not looked at, at every install and every update: the admin says so, and
-	// a support operator only in the extended mode (such an addon may be given the
-	// subscribers, and it stays after the grant).
-	if src != nil || comm != nil {
-		if err := requireSession(ctx, "ack"); err != nil {
-			return nil, err
-		}
-		if !in.Body.Ack {
-			return nil, fieldErr("body.ack", "addon_not_confirmed")
-		}
-	}
-	// A permission the host does not know yet would make it drop the addon: mikan update first.
-	if !addons.HostTakes(st.HostVersion, e.Permissions) {
-		return nil, huma.Error409Conflict("host_outdated")
-	}
-	if queued(h.d.Addons, e.ID) {
-		return nil, huma.Error409Conflict("addon_busy")
-	}
-	admin := sessionOf(ctx).AdminID
-	req := addons.Request{Action: "install", ID: e.ID}
-	details := map[string]any{"version": e.Version, "digest": e.Digest, "permissions": e.Permissions}
-	if src != nil || comm != nil {
-		req = addons.Request{Action: "install", ID: e.ID, Source: addons.SourceCustom, Image: e.Image, Digest: e.Digest,
-			Kind: e.Kind, Mode: e.Mode, Permissions: e.Permissions, MemMB: e.Resources.MemMB}
-		details["source"], details["image"], details["ack"] = addons.SourceCustom, e.Image, true
-	}
-	switch {
-	case src != nil:
-		details["source_id"], details["source_url"] = src.ID, src.Url
-	case comm != nil:
-		details["origin"], details["repo"], details["fingerprint"] = originCommunity, comm.Repo, addons.Fingerprint(comm.Key)
-	}
+	req, details := p.request()
 	if err := h.ask(ctx, req, details); err != nil {
 		return nil, err
 	}
 	// The host has the request now: the approval is saved whatever becomes of the admin's own.
-	if err := h.approveMarket(context.WithoutCancel(ctx), e, admin, src, comm); err != nil {
+	if err := h.approveMarket(context.WithoutCancel(ctx), p, sessionOf(ctx).AdminID); err != nil {
 		// The source was removed while the install was on its way: the image the host runs
 		// has no approval and shows as the admin's own, to remove.
 		if store.IsForeignKey(err) {
 			return nil, huma.Error404NotFound("source_unknown")
 		}
-		return nil, fmt.Errorf("addon %s: the host has the install, its approval is not saved: %w", e.ID, err)
+		return nil, fmt.Errorf("addon %s: the host has the install, its approval is not saved: %w", p.e.ID, err)
 	}
 	return h.listMarketplace(ctx, nil)
+}
+
+// installPick is the entry an install takes and where it comes from: a source (src), the
+// registry of community addons (comm), or neither for the signed catalog.
+type installPick struct {
+	e    addons.Entry
+	src  *db.AddonSource
+	comm *addons.CommunityAddon
+}
+
+// unofficial: code mikan has not looked at.
+func (p installPick) unofficial() bool { return p.src != nil || p.comm != nil }
+
+// pickInstall finds the entry an install of id takes: the signed catalog's, the one a source
+// holds under that id, or the registry's (acceptKey: the author's new key the admin checked).
+func (h *handlers) pickInstall(ctx context.Context, st addons.State, id, acceptKey string) (installPick, error) {
+	c, err := h.catalog(ctx)
+	if err != nil {
+		return installPick{}, huma.Error502BadGateway("catalog_unavailable")
+	}
+	if slices.ContainsFunc(c.Adapters, func(x addons.Entry) bool { return x.ID == id }) {
+		e, err := h.installEntry(ctx, st, id, false)
+		return installPick{e: e}, err
+	}
+	e, src, err := h.installSourceEntry(ctx, st, c, id)
+	if !errors.Is(err, errNotASource) {
+		return installPick{e: e, src: src}, err
+	}
+	board, err := h.sourceBoard(ctx, st, &c, false)
+	if err != nil {
+		return installPick{}, err
+	}
+	a, err := h.installCommunityEntry(ctx, st, board, id, acceptKey)
+	if err != nil {
+		return installPick{}, err
+	}
+	return installPick{e: a.Entry, comm: &a}, nil
+}
+
+// marketInstallAllowed refuses an install the admin cannot approve as it stands.
+func (h *handlers) marketInstallAllowed(ctx context.Context, st addons.State, p installPick, perms []string, ack bool) error {
+	// The admin approves what they were shown; an entry that changed in between is shown
+	// again rather than approved blindly.
+	if !addons.SamePermissions(perms, p.e.Permissions) {
+		return huma.Error409Conflict("permissions_changed")
+	}
+	// Code mikan has not looked at, at every install and every update: the admin says so, and
+	// a support operator only in the extended mode (such an addon may be given the
+	// subscribers, and it stays after the grant).
+	if p.unofficial() {
+		if err := requireSession(ctx, "ack"); err != nil {
+			return err
+		}
+		if !ack {
+			return fieldErr("body.ack", "addon_not_confirmed")
+		}
+	}
+	// A permission the host does not know yet would make it drop the addon: mikan update first.
+	if !addons.HostTakes(st.HostVersion, p.e.Permissions) {
+		return huma.Error409Conflict("host_outdated")
+	}
+	if queued(h.d.Addons, p.e.ID) {
+		return huma.Error409Conflict("addon_busy")
+	}
+	return nil
+}
+
+// request is the host's request for the install, and what the audit keeps of it.
+func (p installPick) request() (addons.Request, map[string]any) {
+	e := p.e
+	req := addons.Request{Action: "install", ID: e.ID}
+	details := map[string]any{"version": e.Version, "digest": e.Digest, "permissions": e.Permissions}
+	if p.unofficial() {
+		req = addons.Request{Action: "install", ID: e.ID, Source: addons.SourceCustom, Image: e.Image, Digest: e.Digest,
+			Kind: e.Kind, Mode: e.Mode, Permissions: e.Permissions, MemMB: e.Resources.MemMB}
+		details["source"], details["image"], details["ack"] = addons.SourceCustom, e.Image, true
+	}
+	switch {
+	case p.src != nil:
+		details["source_id"], details["source_url"] = p.src.ID, p.src.Url
+	case p.comm != nil:
+		details["origin"], details["repo"], details["fingerprint"] = originCommunity, p.comm.Repo, addons.Fingerprint(p.comm.Key)
+	}
+	return req, details
 }
 
 // approveMarket saves the approval of an install the host has, on one transaction: the
 // grant, where the addon comes from, and for a bot of the catalog the admin asking for a bot
 // again (the official one is handed the bot once it runs, as on a fresh panel; an unofficial
 // bot is not the official one).
-func (h *handlers) approveMarket(ctx context.Context, e addons.Entry, admin int64, src *db.AddonSource, comm *addons.CommunityAddon) error {
+func (h *handlers) approveMarket(ctx context.Context, p installPick, admin int64) error {
+	e := p.e
 	return h.d.Store.Tx(ctx, func(q *db.Queries) error {
 		if err := q.UpsertAddonGrant(ctx, db.UpsertAddonGrantParams{AddonID: e.ID, Version: e.Version,
 			Permissions: addons.EncodePermissions(e.Permissions), ApprovedBy: sql.NullInt64{Int64: admin, Valid: true}, ApprovedAt: h.d.Now().Unix()}); err != nil {
 			return err
 		}
-		if err := marketOrigin(ctx, q, e.ID, src, comm); err != nil {
+		if err := marketOrigin(ctx, q, e.ID, p.src, p.comm); err != nil {
 			return err
 		}
-		if e.Kind != addons.KindBot || src != nil || comm != nil {
+		if e.Kind != addons.KindBot || p.unofficial() {
 			return nil
 		}
 		return settings.Set(ctx, settings.New(q), panelapi.AutoBotKey, true)
