@@ -1,6 +1,7 @@
 package keyhash
 
 import (
+	"math"
 	"testing"
 	"time"
 )
@@ -63,5 +64,30 @@ func TestOfFollowsWhatIsSent(t *testing.T) {
 	}
 	if Of(sample{M: map[string]int{"a": 1}}) == Of(sample{M: map[string]int{"a": 2}}) {
 		t.Error("a map's value does not count")
+	}
+}
+
+// A value an interface holds is written with its type: values that JSON sends apart are not
+// written alike though their bits are, at the top, in a map or in a field.
+func TestOfTellsTheTypesAnInterfaceHolds(t *testing.T) {
+	type a struct{ X int }
+	type b struct{ Y int }
+	for name, pair := range map[string][2]any{
+		"\"\" and 0":              {"", 0},
+		"-1 and the top uint":     {-1, uint64(math.MaxUint64)},
+		"structs of other fields": {a{1}, b{1}},
+	} {
+		if Of(pair[0]) == Of(pair[1]) {
+			t.Errorf("%s: one key", name)
+		}
+		if Of(map[string]any{"k": pair[0]}) == Of(map[string]any{"k": pair[1]}) {
+			t.Errorf("%s: one key in a map", name)
+		}
+		if Of(struct{ V any }{pair[0]}) == Of(struct{ V any }{pair[1]}) {
+			t.Errorf("%s: one key in a field", name)
+		}
+	}
+	if Of(map[string]any{"k": ""}) != Of(map[string]any{"k": ""}) {
+		t.Error("the same value, two keys")
 	}
 }

@@ -29,11 +29,11 @@ func New() *Hash {
 	return k
 }
 
-// Of is the key of values, each written whole, down to its leaves (Value).
+// Of is the key of values, each written whole, down to its leaves (Value), with its type.
 func Of(values ...any) uint64 {
 	k := New()
-	for _, v := range values {
-		k.Value(reflect.ValueOf(v))
+	for i := range values {
+		k.Value(reflect.ValueOf(&values[i]).Elem())
 	}
 	return k.Sum()
 }
@@ -94,9 +94,17 @@ func (k *Hash) Value(v reflect.Value) {
 		k.Int(int64(v.Uint()))
 	case reflect.Float32, reflect.Float64:
 		k.Int(int64(math.Float64bits(v.Float())))
-	case reflect.Pointer, reflect.Interface:
+	case reflect.Pointer:
 		k.Bool(v.IsNil())
 		if !v.IsNil() {
+			k.Value(v.Elem())
+		}
+	case reflect.Interface:
+		k.Bool(v.IsNil())
+		if !v.IsNil() {
+			// What it holds may be of any type: the type goes first, so that "" and 0, or two
+			// structs of other fields, are not written alike.
+			k.String(v.Elem().Type().String())
 			k.Value(v.Elem())
 		}
 	case reflect.Slice:
