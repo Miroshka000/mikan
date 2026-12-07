@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useState, type KeyboardEvent } from "react";
 import { api, errorText, unwrap, type Inbound, type Schemas } from "../../../api/client";
 import { qk } from "../../../api/hooks";
 import { FingerprintSelect } from "../../../components/fingerprint-select";
@@ -101,6 +101,22 @@ function ownErrorPaths(can: OwnFieldsCan): string[] {
   return ["name", "addresses", "ip_version", "states", "trial", "group_mode", "groups", ...optional];
 }
 
+/** The inputs Enter sends a form from: the ones typed in, not a box or a button. */
+const NOT_TYPED = new Set(["checkbox", "radio", "button", "submit", "reset", "file", "range", "color"]);
+
+/**
+ * Enter in a field of a host's row saves the row. The rows sit inside the protocol's form, which
+ * Enter would send instead: the protocol saved or closed, and a new row's draft lost.
+ */
+function saveOnEnter(save: () => void) {
+  return (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+    if (!(e.target instanceof HTMLInputElement) || NOT_TYPED.has(e.target.type)) return;
+    e.preventDefault();
+    save();
+  };
+}
+
 /** The values of a list, one per line (or comma), as the API takes them. */
 const lines = (s: string) => s.split(/[\s,]+/).filter(Boolean);
 
@@ -193,7 +209,7 @@ function DefaultHostRow({ inbound, host }: { inbound: Inbound; host: Host }) {
     onError: (e) => onFormError(e, toast, setErrors),
   });
   return (
-    <div className="space-y-3 rounded-lg border border-[var(--hairline)] p-3">
+    <div className="space-y-3 rounded-lg border border-[var(--hairline)] p-3" onKeyDown={saveOnEnter(() => !save.isPending && save.mutate())}>
       <div className="text-sm">
         <span className="font-semibold">{t("inbounds.hosts.default")}</span> <span className="mono text-[var(--ink-500)]">{describe(host, inbound)}</span>
         <p className="text-xs text-[var(--ink-500)]">{t("inbounds.hosts.defaultHint")}</p>
@@ -407,7 +423,7 @@ function HostRow({ inbound, initial, defaultFingerprint, onDone }: { inbound: In
     });
   };
   return (
-    <div className="space-y-3 rounded-lg border border-[var(--hairline)] p-3">
+    <div className="space-y-3 rounded-lg border border-[var(--hairline)] p-3" onKeyDown={saveOnEnter(() => fpOK && !save.isPending && submit())}>
       <Refusals list={looseErrors(errors, shown)} className="" />
       <div className="grid gap-3 sm:grid-cols-[1fr_120px]">
         <Field label={t("inbounds.clientServer")} htmlFor={`${uid}-address`} error={errors.address}>
