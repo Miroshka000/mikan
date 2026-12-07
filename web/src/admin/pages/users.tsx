@@ -25,6 +25,7 @@ import { UserDrawer } from "./user-drawer";
 import { FolderBadge, FolderMark, FolderMenuItems, FoldersDrawer, type Folder } from "./user-folders";
 import { GroupBadge } from "./groups/badge";
 import { GroupsDrawer } from "./groups/drawer";
+import { bulkFilter, filterKeyOf, useUsersSelection } from "./users/selection";
 import { GroupMenuItems } from "./groups/menu-items";
 import type { Group } from "./groups/model";
 
@@ -111,19 +112,7 @@ export function UsersPage() {
   const [managing, setManaging] = useState(false);
   const [grouping, setGrouping] = useState(false);
   const [rules, setRules] = useState(false);
-  const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
-  // Everyone the filter matches rather than the rows ticked: the bulk action sends the filter
-  // and the server takes its users by it, loaded here or not.
-  const [matching, setMatching] = useState(false);
-  // Another filter is another set of users: the rows ticked and the choice of everyone
-  // matching end with it, however it changed (a chip, the search, Back, a link).
-  const filterKey = JSON.stringify(bulkFilter(search));
-  const [selectionOf, setSelectionOf] = useState(filterKey);
-  if (selectionOf !== filterKey) {
-    setSelectionOf(filterKey);
-    setSelected(new Set());
-    setMatching(false);
-  }
+  const filterKey = filterKeyOf(search);
   const narrow = useMediaQuery("(max-width: 767px)");
   // With binding a place is a bound device, else an address online (see the drawer). Read
   // once here: a row of its own would be one more subscriber to the settings per user.
@@ -154,27 +143,9 @@ export function UsersPage() {
   const items = useMemo(() => pagedItems(users.pages ?? []), [users.pages]);
   const drawn = useDrawnRows(items.length, filterKey);
   const rows = items.slice(0, drawn.shown);
-  // What a bulk action touches is what the admin sees ticked: a row that left the list (a
-  // search, another filter, a user deleted elsewhere) drops out of the selection with it.
-  const chosen = useMemo(() => items.filter((u) => selected.has(u.id)), [items, selected]);
-  const allSelected = items.length > 0 && chosen.length === items.length;
-  // Once chosen, everyone matching stays chosen until a row, the filter or the search
-  // changes: the list's refresh or another page loaded leaves the choice as it is.
-  const byFilter = matching;
+  const selection = useUsersSelection(filterKey, items);
+  const { clear } = selection;
   const openUser = useCallback((id?: number) => void navigate({ search: (s) => ({ ...s, user: id, create: undefined }) }), [navigate]);
-  const toggle = useCallback((id: number) => {
-    setMatching(false);
-    setSelected((s) => {
-      const n = new Set(s);
-      if (n.has(id)) n.delete(id);
-      else n.add(id);
-      return n;
-    });
-  }, []);
-  const clear = useCallback(() => {
-    setSelected(new Set());
-    setMatching(false);
-  }, []);
   // A filter changes what the list holds: what was ticked may be gone from it.
   const setFilter = (patch: Partial<UsersSearch>) => {
     clear();
@@ -182,7 +153,7 @@ export function UsersPage() {
   };
   // Another search is another set of users: the choice of everyone matching ends with it.
   const typeQ = (text: string) => {
-    setMatching(false);
+    selection.endMatching();
     setQ(text);
   };
   const resetFilters = () => {
@@ -363,9 +334,9 @@ export function UsersPage() {
                 ) : (
                   <>
                     {/* Everyone on the page ticked, and the filter holds more: the way to all of them. */}
-                    {byFilter || (allSelected && data.total > items.length) ? (
+                    {selection.matching || (selection.allSelected && data.total > items.length) ? (
                       <p className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-[var(--hairline)] px-3 py-2 text-[13px]" role="status">
-                        {byFilter ? (
+                        {selection.matching ? (
                           <>
                             <span>{t("users.allMatchingChosen", { n: data.total })}</span>
                             <button type="button" className="link-btn" onClick={clear}>
@@ -375,7 +346,7 @@ export function UsersPage() {
                         ) : (
                           <>
                             <span>{t("users.pageChosen", { n: items.length })}</span>
-                            <button type="button" className="link-btn" onClick={() => setMatching(true)}>
+                            <button type="button" className="link-btn" onClick={selection.chooseMatching}>
                               {t("users.chooseAllMatching", { n: data.total })}
                             </button>
                           </>
@@ -386,7 +357,7 @@ export function UsersPage() {
                       <thead>
                         <tr>
                           <th className="w-10">
-                            <input type="checkbox" className="check" checked={allSelected || byFilter} aria-label={t("users.selectAll")} onChange={() => (allSelected || byFilter ? clear() : setSelected(new Set(items.map((u) => u.id))))} />
+                            <input type="checkbox" className="check" checked={selection.allSelected || selection.matching} aria-label={t("users.selectAll")} onChange={() => (selection.allSelected || selection.matching ? clear() : selection.selectAll())} />
                           </th>
                           <th>{t("users.colUser")}</th>
                           <th>{t("users.colTariff")}</th>
@@ -408,9 +379,9 @@ export function UsersPage() {
                             next={u.next_tariff ? tariffById.get(u.next_tariff.tariff_id) : undefined}
                             folder={u.folder_id ? folderById.get(u.folder_id) : undefined}
                             group={u.effective_group_id ? groupById.get(u.effective_group_id) : undefined}
-                            selected={selected.has(u.id)}
+                            selected={selection.selected.has(u.id)}
                             binding={binding}
-                            onToggle={toggle}
+                            onToggle={selection.toggle}
                             onOpen={openUser}
                           />
                         ))}
@@ -442,7 +413,7 @@ export function UsersPage() {
         </QueryBoundary>
       </section>
 
-      <BulkBar chosen={chosen} matching={byFilter && first ? { filter: bulkFilter(search), total: first.total } : undefined} clear={clear} folders={folderList} groups={groupList} />
+      <BulkBar chosen={selection.chosen} matching={selection.matching && first ? { filter: bulkFilter(search), total: first.total } : undefined} clear={clear} folders={folderList} groups={groupList} />
       <FoldersDrawer open={managing} onOpenChange={setManaging} />
       <GroupsDrawer open={grouping} onOpenChange={setGrouping} />
       <LifecycleDrawer open={rules} onOpenChange={setRules} />
@@ -673,19 +644,6 @@ type BulkAction = "extend" | "reset" | "disable" | "enable" | "delete" | "hide" 
 
 /** Where move and group put the users: a folder, a group of their own; none takes them out. */
 type MoveTo = { folder_id?: number; group_id?: number };
-
-/** The list's filter in the URL as a bulk action by filter takes it: what the list asks for
- * (the page leaves the hidden out unless asked), the defaults written out. */
-function bulkFilter(s: UsersSearch): Schemas["BulkFilter"] {
-  return {
-    state: s.state,
-    q: s.q || undefined,
-    folder: s.folder === undefined ? "all" : String(s.folder),
-    group: s.group === undefined ? "all" : String(s.group),
-    source: s.source ?? "all",
-    hidden: s.hidden ?? "hide",
-  };
-}
 
 /** What the bulk preview found for an action the admin is asked to confirm, and the body the
  * confirmation sends: the ids or the filter previewed, by filter with the preview's digest as
