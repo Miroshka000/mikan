@@ -14,52 +14,24 @@ import { useToast } from "../../../components/toast";
 import { Field } from "../../../components/ui";
 import { t } from "../../../i18n";
 import { errorAt, looseErrors, onFormError } from "../../../lib/fields";
-import { nodeLabel } from "../../../lib/node-label";
 import { useDrawerForm } from "./drawer-form";
-import { entryCount, hasDomains, hasTraffic, MAX_RULE_ENTRIES, parseTarget, ruleBody, ruleForm, ruleMatch, targetValue, withRule, type Profile, type Rule, type RuleForm, type RuleInput } from "./model";
+import { entryCount, hasDomains, hasTraffic, MAX_RULE_ENTRIES, ruleBody, ruleForm, ruleMatch, withRule, type Profile, type Rule, type RuleForm, type RuleInput } from "./model";
 import { useRoutingNames } from "./names";
-import { optionGroup, type Choice } from "./parts";
 import { DestinationFields, RULE_FIELDS, SourceFields, withoutErrorsOf, type SetField } from "./rule-fields";
-import { ruleName, targetLabel, type Names } from "./text";
+import { targetChoices } from "./target-choices";
+import { ruleName, type Names } from "./text";
 
-/** A way out by name, «(выкл.)» after one that is off. */
-const offLabel = (name: string, enabled: boolean) => (enabled ? name : t("serverRouting.target.off", { name }));
-
-/**
- * The ways out a rule may name, in the select's groups; one that is off says so, one that is
- * gone stays shown as it is. A function, not a component: the select reads its options from
- * its children as they are written.
- */
-function targetOptions(names: Names, value: string) {
-  const own: Choice[] = (["direct", "warp", "reject"] as const).map((w) => ({ value: w, label: t(`serverRouting.target.${w}`) }));
-  const nodes = names.nodes.map((n) => ({ value: targetValue({ kind: "node", id: n.id }), label: offLabel(nodeLabel(n), n.enabled) }));
-  const groups = names.groups.map((g) => ({ value: targetValue({ kind: "group", id: g.id }), label: offLabel(g.name, g.enabled) }));
-  const outbounds = names.outbounds.map((o) => ({ value: targetValue({ kind: "ext", id: o.id }), label: offLabel(o.name, o.enabled) }));
-  const current = parseTarget(value);
-  const gone = current?.id !== undefined && ![...nodes, ...groups, ...outbounds].some((c) => c.value === value);
-  return (
-    <>
-      <option value="" disabled>
-        {t("serverRouting.target.choose")}
-      </option>
-      {optionGroup(t("serverRouting.target.own"), own)}
-      {optionGroup(t("serverRouting.target.nodes"), nodes)}
-      {optionGroup(t("serverRouting.target.groups"), groups)}
-      {optionGroup(t("serverRouting.target.outbounds"), outbounds)}
-      {current && gone ? (
-        <option value={value} disabled>
-          {targetLabel(current, names)}
-        </option>
-      ) : null}
-    </>
-  );
-}
-
+// The chains of nodes a way out makes are known to the servers' map, which reads every node's
+// cascade; the form does not, so it offers the ways out without issues and the server's
+// refusal stands under the field.
 function TargetField({ id, form, set, names, error }: { id: string; form: RuleForm; set: SetField; names: Names; error?: string }) {
   return (
     <Field label={t("serverRouting.target.label")} htmlFor={id} hint={t("serverRouting.target.hint")} error={error}>
       <Select id={id} className="input" value={form.target} onChange={(e) => set("target", e.target.value)} aria-invalid={!!error}>
-        {targetOptions(names, form.target)}
+        <option value="" disabled>
+          {t("serverRouting.target.choose")}
+        </option>
+        {targetChoices(names, form.target)}
       </Select>
     </Field>
   );
