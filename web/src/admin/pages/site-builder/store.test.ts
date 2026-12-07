@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { relinkFields, SiteGenerator, type BlockData, type FieldSpec } from "../../../lib/site-builder";
-import { EditorStore } from "./store";
+import { EditorStore, pathRefusal } from "./store";
 
 /** A site of a few pages whose first page links to the second twice: its hero and a CTA. */
 function editor() {
@@ -57,5 +57,17 @@ describe("the links between the pages of a site", () => {
     expect(out).toEqual({ ...block, items: [{ page: "menu", label: "recipes" }, { page: "about", label: "about" }] });
     expect((out.items as unknown[])[1]).toBe((block.items as unknown[])[1]);
     expect(relinkFields(block, fields, "contacts", "menu")).toBe(block);
+  });
+});
+
+describe("the address typed for a page", () => {
+  it("is refused when it leaves no letter or digit, or another page has it; its own or a new one is not", () => {
+    const { store, second, third } = editor();
+    const pages = store.doc.pages;
+    expect(pathRefusal(pages, second.id, "  ")).toBe("pathEmpty");
+    expect(pathRefusal(pages, second.id, "Меню!")).toBe("pathEmpty");
+    expect(pathRefusal(pages, second.id, third.path.toUpperCase())).toBe("pathTaken");
+    expect(pathRefusal(pages, second.id, second.path)).toBeNull();
+    expect(pathRefusal(pages, second.id, "Menu card")).toBeNull();
   });
 });

@@ -18,6 +18,13 @@ export type EditorState = {
 
 const HISTORY = 80;
 
+/** Why what was typed cannot be the address of the page id: it leaves no Latin letter or digit, or another page has it. */
+export function pathRefusal(pages: readonly Page[], id: string, typed: string): "pathEmpty" | "pathTaken" | null {
+  const path = slug(typed);
+  if (!path) return "pathEmpty";
+  return pages.some((p) => p.id !== id && p.path === path) ? "pathTaken" : null;
+}
+
 /**
  * The editor's state and everything that changes it: one object the canvas, the panels and
  * the top bar all hold. A change replaces the document (nothing is edited in place), so the
@@ -144,8 +151,8 @@ export class EditorStore {
   setPage(id: string, patch: { title?: string; path?: string }) {
     const old = this.doc.pages.find((p) => p.id === id);
     if (!old) return;
-    const path = patch.path === undefined || old === this.doc.pages[0] ? old.path : slug(patch.path);
-    const free = path && !this.doc.pages.some((x) => x.id !== id && x.path === path) ? path : old.path;
+    const typed = old === this.doc.pages[0] ? undefined : patch.path;
+    const free = typed === undefined || pathRefusal(this.doc.pages, id, typed) ? old.path : slug(typed);
     const pages = this.doc.pages.map((p) => (p === old ? { ...p, title: patch.title ?? p.title, path: free } : p));
     this.withPages(relinkPages(pages, old.path, free), undefined, { typing: `page:${id}:${Object.keys(patch).join()}` });
   }
