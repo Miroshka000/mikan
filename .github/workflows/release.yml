@@ -25,6 +25,15 @@ name: release
 # that chose beta take it. Every action is pinned to a commit (the comment is
 # the version it was); dependabot (.github/dependabot.yml) proposes the updates. Each job
 # has the permissions it needs and no more.
+#
+# What stays open: a pre-release tag on dev runs dev's own release.yml, cmd/mikan-release and
+# internal/release with RELEASE_SIGNING_KEY, the one key that signs every channel's manifest
+# and the index, so whoever can merge into dev and push a tag can sign a stable release (and
+# goals.yml run by hand from a branch is that branch's file). It closes once the key is a
+# secret of a GitHub environment "release" that only v* tags and main deploy from, with a
+# required reviewer, and the jobs that sign (publish here, index in goals.yml) name it. The
+# environment and its secret come first, in the repository's settings: named here before
+# that, the environment would be made on the fly with no rule, and nothing would change.
 on:
   push:
     tags: ["v*"]
