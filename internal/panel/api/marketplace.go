@@ -325,7 +325,7 @@ func (h *handlers) installMarketplace(ctx context.Context, in *marketInstallInpu
 	if err := h.ask(ctx, req, details); err != nil {
 		return nil, err
 	}
-	// The host has the request now: the approval is saved whatever becomes of the admin's own.
+	// The host has the request now: the approval is saved even if the admin's call is gone.
 	if err := h.approveMarket(context.WithoutCancel(ctx), p, sessionOf(ctx).AdminID); err != nil {
 		// The source was removed while the install was on its way: the image the host runs
 		// has no approval and shows as the admin's own, to remove.
@@ -569,8 +569,8 @@ func (h *handlers) externalInstallAllowed(ctx context.Context, st addons.State, 
 
 // removeMarketplace asks the host first: one that cannot take the request (addons_unavailable,
 // addon_busy, a queue that cannot be written) leaves the addon running with all it had. Once
-// the host has it, the approval goes at once, before the host has even stopped the addon (it
-// takes its queue after this answer), so the addon loses the panel's API.
+// the host has the request, the approval goes at once, in this same call: the addon loses the
+// panel's API without waiting for the host to stop it.
 func (h *handlers) removeMarketplace(ctx context.Context, in *AddonIDInput) (*marketOutput, error) {
 	st, err := h.addonState()
 	if err != nil {
@@ -586,7 +586,7 @@ func (h *handlers) removeMarketplace(ctx context.Context, in *AddonIDInput) (*ma
 	if err := h.ask(ctx, addons.Request{Action: "remove", ID: in.ID}, nil); err != nil {
 		return nil, err
 	}
-	// The host has the request now: the addon is forgotten whatever becomes of the admin's own.
+	// The host has the request now: the addon is forgotten even if the admin's call is gone.
 	if err := h.forgetAddon(context.WithoutCancel(ctx), in.ID, a.KindOf() == addons.KindBot); err != nil {
 		return nil, fmt.Errorf("addon %s: the host has the removal, its approval and data are not cleared: %w", in.ID, err)
 	}
