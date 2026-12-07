@@ -1,9 +1,9 @@
-//! Directories of the tests' own, under the system's temp directory.
+//! Directories and files of the tests' own, under the system's temp directory.
 
 use std::fs;
 use std::io::ErrorKind;
 use std::panic::Location;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// A new empty directory for one test. The calling file's path is part of its name, so two test
 /// modules may both use a name in one run of the suite, and the pid keeps apart two runs at once.
@@ -18,4 +18,11 @@ pub fn tmpdir(name: &str) -> PathBuf {
     }
     fs::create_dir_all(&d).unwrap();
     d
+}
+
+/// A file of text at rel below root, with the directories it needs.
+pub fn file(root: &Path, rel: &str, text: &str) {
+    let p = root.join(rel);
+    fs::create_dir_all(p.parent().unwrap()).unwrap();
+    fs::write(p, text).unwrap();
 }
