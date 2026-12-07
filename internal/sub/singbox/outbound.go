@@ -76,11 +76,7 @@ func singboxOutboundBase(p model.Proxy) (map[string]any, bool) {
 		}
 	case "tuic":
 		o["type"], o["uuid"], o["password"] = "tuic", p.UUID, p.Password
-		relay := p.UDPRelay
-		if relay == "" {
-			relay = "native"
-		}
-		o["congestion_control"], o["udp_relay_mode"] = p.Congestion, relay
+		o["congestion_control"], o["udp_relay_mode"] = p.Congestion, p.UDPRelayMode()
 	case "anytls":
 		o["type"], o["password"] = "anytls", p.Password
 	case "shadowsocks":
@@ -107,14 +103,7 @@ func singboxOutboundBase(p model.Proxy) (map[string]any, bool) {
 		case "tcp":
 		case "ws":
 			t := map[string]any{"type": "ws", "path": tr.Path}
-			h := map[string]any{}
-			for k, v := range tr.Headers {
-				h[k] = v
-			}
-			if tr.Host != "" {
-				h["Host"] = tr.Host
-			}
-			if len(h) > 0 {
+			if h := tr.WSHeaders(); len(h) > 0 {
 				t["headers"] = h
 			}
 			o["transport"] = t

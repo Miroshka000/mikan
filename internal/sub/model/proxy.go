@@ -150,6 +150,14 @@ type Reality struct {
 	MLKEM bool
 }
 
+// UDPRelayMode is how TUIC relays UDP: UDPRelay, native when it is not set.
+func (p Proxy) UDPRelayMode() string {
+	if p.UDPRelay == "" {
+		return "native"
+	}
+	return p.UDPRelay
+}
+
 // Transport is what VLESS and Trojan carry inside TLS.
 type Transport struct {
 	Network string // tcp, ws, grpc or xhttp
@@ -162,6 +170,19 @@ type Transport struct {
 	Headers map[string]string
 	Service string // grpc: the service name
 	XHTTP   *XHTTP // xhttp
+}
+
+// WSHeaders are the HTTP headers the app sends over WebSocket: Headers, and Host when it is
+// set.
+func (tr *Transport) WSHeaders() map[string]any {
+	h := make(map[string]any, len(tr.Headers)+1)
+	for k, v := range tr.Headers {
+		h[k] = v
+	}
+	if tr.Host != "" {
+		h["Host"] = tr.Host
+	}
+	return h
 }
 
 // XHTTP is the client side of an XHTTP transport past its path and host.
