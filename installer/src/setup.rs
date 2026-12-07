@@ -812,7 +812,7 @@ pub fn install(opts: Options) -> Result<()> {
             return crate::tui::menu();
         }
         crate::out(&format!("mikan is already installed in {DIR}: updating it."));
-        let args = crate::update::UpdateArgs { target: opts.image_tar.or(opts.image), ..Default::default() };
+        let args = crate::update::UpdateArgs { image: opts.image, image_tar: opts.image_tar, ..Default::default() };
         crate::update::update(&args, &mut crate::out, &mut |_| {})?;
         // The panel's node command run again on a node (a second try, a new key): the key
         // it carries is the one the panel now waits for, and an update alone would keep the

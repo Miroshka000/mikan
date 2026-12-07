@@ -45,6 +45,12 @@ use crate::{DIR, addon, backup, clock, docker, host, net, release, setup, signal
 pub struct UpdateArgs {
     /// An image (ghcr.io/…@sha256:…) or an image archive (.tar.gz) instead of the latest release
     pub target: Option<String>,
+    /// An image instead of the latest release, never taken for a file
+    #[arg(long, value_name = "IMAGE", conflicts_with_all = ["target", "image_tar"])]
+    pub image: Option<String>,
+    /// An image archive (docker save | gzip) instead of the latest release
+    #[arg(long, value_name = "FILE", conflicts_with = "target")]
+    pub image_tar: Option<String>,
     /// Only when automatic updates are on (the daily timer runs this)
     #[arg(long)]
     pub auto: bool,
@@ -54,6 +60,30 @@ pub struct UpdateArgs {
     /// Say what is out, change nothing
     #[arg(long)]
     pub check: bool,
+}
+
+/// What the admin named instead of the latest release.
+#[derive(Debug, PartialEq, Eq)]
+enum Named<'a> {
+    Image(&'a str),
+    Archive(&'a str),
+}
+
+impl UpdateArgs {
+    /// The image or archive named, by its flag or by what the target is. A target pinned to
+    /// a digest is an image whatever the current directory holds: a file of that name there
+    /// (anyone may make one in /tmp, and the digest of a release is public) would be loaded
+    /// instead of the image whose signature was checked.
+    fn named(&self) -> Option<Named<'_>> {
+        if let Some(image) = &self.image {
+            return Some(Named::Image(image));
+        }
+        if let Some(file) = &self.image_tar {
+            return Some(Named::Archive(file));
+        }
+        let target = self.target.as_deref()?;
+        Some(if !target.contains("@sha256:") && Path::new(target).is_file() { Named::Archive(target) } else { Named::Image(target) })
+    }
 }
 
 /// The directory the panel's container, or a node's, owns for this (below /opt/mikan).
@@ -579,7 +609,8 @@ fn resolve_target(
     at: &mut Attempt,
 ) -> Result<Option<Target>> {
     // What a node's panel asked for (or an earlier hop of that) is only ever a step up.
-    let upto = a.target.is_none().then(|| at.upto.clone()).flatten();
+    let named = a.named();
+    let upto = named.is_none().then(|| at.upto.clone()).flatten();
     if let Some(upto) = &upto {
         match upto_step(current, upto) {
             Step::Refuse(why) => bail!(why),
@@ -590,14 +621,14 @@ fn resolve_target(
             Step::Go => {}
         }
     }
-    let target = match a.target.as_deref() {
-        Some(t) if Path::new(t).is_file() => {
+    let target = match named {
+        Some(Named::Archive(t)) => {
             say(&format!("Loading {t}"));
             let image = docker::load(t)?;
             let version = setup::image_version(&image)?;
             Target { image, version, manifest: None, ahead: None }
         }
-        Some(t) => {
+        Some(Named::Image(t)) => {
             say(&format!("Pulling {t}"));
             docker::pull(t, &mut *progress)?;
             Target { image: t.to_owned(), version: setup::image_version(t)?, manifest: None, ahead: None }
@@ -678,14 +709,8 @@ fn hand_off(target: &Target, daily: bool, at: &mut Attempt, say: &mut dyn FnMut(
     if self_update(m, say) {
         // The new installer must prepare infrastructure before the image starts.
         // The signed image was already verified above; hand off under our lock.
-        let mut child = Command::new(host::BIN);
-        child.args(["update", &target.image]).env(lock::HELD_ENV, "1");
-        if daily {
-            // so that it, too, leaves a move it has no room for to a later night
-            child.arg("--auto");
-        }
         at.handed_off = true;
-        let status = child.status()?;
+        let status = hand_off_command(&target.image, daily).status()?;
         if !status.success() {
             bail!("the upgraded installer could not finish the update; retry mikan update");
         }
@@ -698,6 +723,19 @@ fn hand_off(target: &Target, daily: bool, at: &mut Attempt, say: &mut dyn FnMut(
         );
     }
     Ok(false)
+}
+
+/// The new installer's run of the update to the image checked here: named by its flag, and
+/// from /, so that nothing in the directory the admin ran this in is read for it. The new
+/// installer is this one or newer (self_update never goes back), so it knows the flag.
+fn hand_off_command(image: &str, daily: bool) -> Command {
+    let mut child = Command::new(host::BIN);
+    child.args(["update", "--image", image]).env(lock::HELD_ENV, "1").current_dir("/");
+    if daily {
+        // so that it, too, leaves a move it has no room for to a later night
+        child.arg("--auto");
+    }
+    child
 }
 
 /// Everything that can be refused before anything stops: the room for the move from SQLite
@@ -1260,6 +1298,48 @@ mod tests {
         assert_eq!(schema_change("PostgreSQL schema version: 1 -> 2\n"), Some((1, 2)));
         assert_eq!(schema_change("PostgreSQL schema is ready; no legacy SQLite database\n"), None);
         assert_eq!(schema_change("PostgreSQL schema version: one -> 2\n"), None);
+    }
+
+    // A reference pinned to a digest is an image, whatever file of its name the current
+    // directory holds: the hand-off ran `mikan update <reference>` in the admin's directory,
+    // and a file /tmp/ghcr.io/…@sha256:<digest> anyone could make there was loaded instead of
+    // the image whose signature was checked.
+    #[test]
+    fn a_pinned_image_is_never_a_file() {
+        use clap::Parser;
+        let d = std::env::temp_dir().join(format!("update-named-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("ghcr.io/miroshka000")).unwrap();
+        let pinned = d.join("ghcr.io/miroshka000/mikan@sha256:ab12").display().to_string();
+        let archive = d.join("mikan.tar.gz").display().to_string();
+        for f in [&pinned, &archive] {
+            fs::write(f, "a file").unwrap();
+        }
+        let target = |t: &str| UpdateArgs { target: Some(t.to_owned()), ..Default::default() };
+        assert_eq!(target(&pinned).named(), Some(Named::Image(pinned.as_str())), "a file of the reference's name is not read");
+        assert_eq!(target(&archive).named(), Some(Named::Archive(archive.as_str())));
+        assert_eq!(target("ghcr.io/miroshka000/mikan:0.5.2.0").named(), Some(Named::Image("ghcr.io/miroshka000/mikan:0.5.2.0")));
+        let image = UpdateArgs { image: Some(archive.clone()), ..Default::default() };
+        assert_eq!(image.named(), Some(Named::Image(archive.as_str())), "--image is never a file");
+        let tar = UpdateArgs { image_tar: Some(archive.clone()), ..Default::default() };
+        assert_eq!(tar.named(), Some(Named::Archive(archive.as_str())));
+        assert_eq!(UpdateArgs::default().named(), None);
+
+        // the hand-off names the image by its flag, from /, and the new installer reads it so
+        let child = hand_off_command("ghcr.io/miroshka000/mikan@sha256:ab12", true);
+        assert_eq!(child.get_args().collect::<Vec<_>>(), ["update", "--image", "ghcr.io/miroshka000/mikan@sha256:ab12", "--auto"]);
+        assert_eq!(child.get_current_dir(), Some(Path::new("/")));
+        #[derive(Parser)]
+        struct Cli {
+            #[command(flatten)]
+            args: UpdateArgs,
+        }
+        let parsed = Cli::try_parse_from(["update", "--image", "ghcr.io/miroshka000/mikan@sha256:ab12", "--auto"]).unwrap().args;
+        assert_eq!(parsed.named(), Some(Named::Image("ghcr.io/miroshka000/mikan@sha256:ab12")));
+        assert!(parsed.auto);
+        assert!(Cli::try_parse_from(["update", "x", "--image", "y"]).is_err(), "a target and --image");
+        assert!(Cli::try_parse_from(["update", "--image", "x", "--image-tar", "y"]).is_err());
+        fs::remove_dir_all(&d).unwrap();
     }
 
     // The settings go back in one write, with the password a database volume may already
