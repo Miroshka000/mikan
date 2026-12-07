@@ -1,11 +1,8 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { Schemas } from "../../../api/client";
 import { t } from "../../../i18n";
 import { exitChangeNodes, exitProblem, exitStops, exitTone, routeFields, sameRoute } from "./exit-state";
 import { exitLabel, exitProblemText } from "./exit-text";
-
-// node-label reaches the API client, which reads the page's address when it loads.
-vi.mock("../../../lib/node-label", () => ({ nodeLabel: (n: { name: string }) => n.name }));
 
 type Node = Schemas["NodeInfo"];
 const node = (id: number, name: string, over: Partial<Node> = {}) => ({ id, name, local: false, enabled: true, status: "ok", ...over }) as Node;

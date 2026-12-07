@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { ProtocolSchema } from "../../../api/client";
 import {
   addErrorPaths,
@@ -14,10 +14,6 @@ import {
   type AddForm,
   type AddPlan,
 } from "./add-model";
-
-// exit-state names exit nodes through node-label, which reaches the API client: it reads the
-// page's address when it loads.
-vi.mock("../../../lib/node-label", () => ({ nodeLabel: (n: { name: string }) => n.name }));
 
 describe("portSpans", () => {
   it("reads a port, a range and a list of them", () => {
