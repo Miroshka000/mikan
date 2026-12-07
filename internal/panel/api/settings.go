@@ -235,6 +235,19 @@ func (h *handlers) renewCertificate(ctx context.Context, _ *struct{}) (*certific
 
 func (h *handlers) readSettings(ctx context.Context) (SettingsView, error) {
 	var v SettingsView
+	for _, read := range []func(context.Context, *SettingsView) error{
+		h.readTexts, h.readLangAndPorts, h.readSwitches, h.readSubPages, h.readAddresses, h.readCertificates,
+	} {
+		if err := read(ctx, &v); err != nil {
+			return v, err
+		}
+	}
+	return v, nil
+}
+
+// readTexts reads the settings kept as text, the subscriptions' routing among them, each
+// with the value the page shows when it is not set.
+func (h *handlers) readTexts(ctx context.Context, v *SettingsView) error {
 	var err error
 	get := func(key string, dst *string) {
 		if err == nil {
@@ -272,11 +285,15 @@ func (h *handlers) readSettings(ctx context.Context) (SettingsView, error) {
 	}
 	get(settings.KeyTLSFragment, &v.TLSFragment)
 	v.TLSFragment = cmp.Or(domain.TLSFragment(v.TLSFragment), "off")
-	if err != nil {
-		return v, err
-	}
+	return err
+}
+
+// readLangAndPorts reads the panel's language with the names of the groups it gives, the
+// nodes' default mode, and the ports.
+func (h *handlers) readLangAndPorts(ctx context.Context, v *SettingsView) error {
+	var err error
 	if v.DefaultLang, err = h.d.Settings.Lang(ctx); err != nil {
-		return v, err
+		return err
 	}
 	g := submodel.GroupNames{Main: v.SubGroupMain, Auto: v.SubGroupAuto}.WithDefaults(v.DefaultLang)
 	v.SubGroupMain, v.SubGroupAuto = g.Main, g.Auto
@@ -285,149 +302,167 @@ func (h *handlers) readSettings(ctx context.Context) (SettingsView, error) {
 		v.DefaultLang = "auto"
 	}
 	if v.DefaultNodeMode, err = domain.DefaultNodeMode(ctx, h.d.Store.Q); err != nil {
-		return v, err
+		return err
 	}
 	if v.ModeWizardDone, _, err = settings.Get[bool](ctx, h.d.Settings, settings.KeyModeWizardDone); err != nil {
-		return v, err
+		return err
 	}
 	if v.PanelPort, _, err = settings.Get[int](ctx, h.d.Settings, settings.KeyPanelPort); err != nil {
-		return v, err
+		return err
 	}
 	if v.SubPort, _, err = settings.Get[int](ctx, h.d.Settings, settings.KeySubPort); err != nil {
-		return v, err
+		return err
 	}
 	if v.SubPort > 0 && h.d.SubPortError != nil {
 		v.SubPortError = h.d.SubPortError()
 	}
-	if v.QuietHourUTC, _, err = settings.Get[int](ctx, h.d.Settings, settings.KeyQuietHour); err != nil {
-		return v, err
-	}
-	if v.AutoAddress, err = h.d.Settings.On(ctx, settings.AutoAddress); err != nil {
-		return v, err
-	}
-	if v.AutoNodeAddress, err = h.d.Settings.On(ctx, settings.AutoNodeAddress); err != nil {
-		return v, err
-	}
+	v.QuietHourUTC, _, err = settings.Get[int](ctx, h.d.Settings, settings.KeyQuietHour)
+	return err
+}
+
+// readSwitches reads the automatic fixes and the devices' rules, with the panel's last look
+// at its address.
+func (h *handlers) readSwitches(ctx context.Context, v *SettingsView) error {
 	if h.d.AddressCheck != nil {
 		st := h.d.AddressCheck()
 		v.AddressCheck = &st
 	}
-	if v.AutoPort, err = h.d.Settings.On(ctx, settings.AutoPort); err != nil {
-		return v, err
+	for _, sw := range []struct {
+		dst *bool
+		sw  settings.Switch
+	}{
+		{&v.AutoAddress, settings.AutoAddress}, {&v.AutoNodeAddress, settings.AutoNodeAddress}, {&v.AutoPort, settings.AutoPort},
+		{&v.AutoSNI, settings.AutoSNI}, {&v.DeviceReports, settings.DeviceReports}, {&v.AnyPort, settings.AnyPort},
+		{&v.SupportAccess, settings.SupportAccess}, {&v.WideScan, settings.WideScan}, {&v.DeviceBinding, settings.DeviceBinding},
+		{&v.RequireHWID, settings.RequireHWID},
+	} {
+		on, err := h.d.Settings.On(ctx, sw.sw)
+		if err != nil {
+			return err
+		}
+		*sw.dst = on
 	}
-	if v.AutoSNI, err = h.d.Settings.On(ctx, settings.AutoSNI); err != nil {
-		return v, err
-	}
-	if v.DeviceReports, err = h.d.Settings.On(ctx, settings.DeviceReports); err != nil {
-		return v, err
-	}
-	if v.AnyPort, err = h.d.Settings.On(ctx, settings.AnyPort); err != nil {
-		return v, err
-	}
-	if v.SupportAccess, err = h.d.Settings.On(ctx, settings.SupportAccess); err != nil {
-		return v, err
-	}
-	if v.WideScan, err = h.d.Settings.On(ctx, settings.WideScan); err != nil {
-		return v, err
-	}
-	if v.DeviceBinding, err = h.d.Settings.On(ctx, settings.DeviceBinding); err != nil {
-		return v, err
-	}
-	if v.RequireHWID, err = h.d.Settings.On(ctx, settings.RequireHWID); err != nil {
-		return v, err
-	}
+	var err error
 	if v.DeviceUnbind, err = domain.LoadUnbindRules(ctx, h.d.Settings); err != nil {
-		return v, err
+		return err
 	}
 	if v.LinkReissue, err = domain.LoadReissueRules(ctx, h.d.Settings); err != nil {
-		return v, err
+		return err
 	}
-	if v.PaymentAccess, err = domain.LoadPaymentAccess(ctx, h.d.Settings); err != nil {
-		return v, err
-	}
+	v.PaymentAccess, err = domain.LoadPaymentAccess(ctx, h.d.Settings)
+	return err
+}
+
+// readSubPages reads what the subscriptions give the apps and the pages show: the entry of an
+// inactive subscription, the first page for strangers, the branding.
+func (h *handlers) readSubPages(ctx context.Context, v *SettingsView) error {
+	var err error
 	if v.InactiveServer, err = h.d.Settings.On(ctx, settings.InactiveServer); err != nil {
-		return v, err
+		return err
 	}
 	if v.XrayJSON, err = h.d.Settings.On(ctx, settings.XrayJSON); err != nil {
-		return v, err
+		return err
 	}
-	get(settings.KeyInactiveText, &v.InactiveText)
+	if v.InactiveText, _, err = settings.Get[string](ctx, h.d.Settings, settings.KeyInactiveText); err != nil {
+		return err
+	}
 	v.SubLogDays = subsrc.LogDays(ctx, h.d.Settings)
-	get(settings.KeySiteTemplate, &v.SiteTemplate)
-	if err != nil {
-		return v, err
+	if v.SiteTemplate, _, err = settings.Get[string](ctx, h.d.Settings, settings.KeySiteTemplate); err != nil {
+		return err
 	}
 	v.SitePage = frontpage.Page(frontpage.Custom) != nil
 	if h.d.DataDir != "" {
 		v.SiteOwn = server.HasOwnSite(filepath.Join(h.d.DataDir, "www"))
 	}
 	if v.AppBranding, err = h.d.Settings.On(ctx, settings.AppBranding); err != nil {
-		return v, err
+		return err
 	}
 	if v.HappHideSettings, err = h.d.Settings.On(ctx, settings.HappHide); err != nil {
-		return v, err
+		return err
 	}
 	v.HappCrypt = cmp.Or(v.HappCrypt, "off")
 	if v.Brand == "" {
 		v.Brand = "VPN"
 	}
+	return nil
+}
+
+// readAddresses reads the panel's and the subscriptions' addresses. They carry the secret path
+// segments: not for a key that may only read.
+func (h *handlers) readAddresses(ctx context.Context, v *SettingsView) error {
 	paths, err := h.d.Settings.Paths(ctx)
 	if err != nil {
-		return v, err
+		return err
 	}
-	// The addresses carry the secret path segments: not for a key that may only read.
-	if !hidesSecrets(ctx) {
-		ep, err := h.d.Settings.Endpoint(ctx)
-		if err != nil {
-			return v, err
-		}
-		sub, err := h.d.Settings.SubEndpoint(ctx)
-		if err != nil {
-			return v, err
-		}
-		if u := ep.URL(); u != "" {
-			v.AdminURL = u + "/" + paths.Admin + "/"
-			v.SubInstallCommand = release.SubCommand(h.d.Version, u, paths.Sub)
-		}
-		if u := sub.URL(); u != "" {
-			v.SubBaseURL = u + "/" + paths.Sub + "/"
-		}
+	if hidesSecrets(ctx) {
+		return nil
 	}
+	ep, err := h.d.Settings.Endpoint(ctx)
+	if err != nil {
+		return err
+	}
+	sub, err := h.d.Settings.SubEndpoint(ctx)
+	if err != nil {
+		return err
+	}
+	if u := ep.URL(); u != "" {
+		v.AdminURL = u + "/" + paths.Admin + "/"
+		v.SubInstallCommand = release.SubCommand(h.d.Version, u, paths.Sub)
+	}
+	if u := sub.URL(); u != "" {
+		v.SubBaseURL = u + "/" + paths.Sub + "/"
+	}
+	return nil
+}
+
+// readCertificates reads the certificates of the panel, its former names and the subscription
+// domain, and the certificate authority's account.
+func (h *handlers) readCertificates(ctx context.Context, v *SettingsView) error {
 	v.Certificate = acme.Status{Kind: "self-signed", WantCA: acme.CALetsEncrypt}
 	if h.d.Cert != nil {
 		v.Certificate = h.d.Cert()
 	}
-	v.FormerDomains = []acme.FormerStatus{}
-	if h.d.Formers != nil {
-		v.FormerDomains = append(v.FormerDomains, h.d.Formers()...)
-	} else {
-		list, err := h.d.Settings.Formers(ctx)
-		if err != nil {
-			return v, err
-		}
-		for _, f := range list {
-			v.FormerDomains = append(v.FormerDomains, acme.FormerStatus{Name: f.Name, Sub: f.Sub, Since: time.Unix(f.Since, 0), Kind: "none"})
-		}
+	if err := h.readFormers(ctx, v); err != nil {
+		return err
 	}
 	if h.d.SubCerts != nil && !v.SubExternal {
 		st := h.d.SubCerts.Status()
 		v.SubCertificate = &st
 	}
+	var err error
 	if v.ACMECA, err = acme.ChosenCA(ctx, h.d.Settings); err != nil {
-		return v, err
+		return err
 	}
 	if v.ACMEEmail, err = h.d.Settings.String(ctx, settings.KeyACMEEmail); err != nil {
-		return v, err
+		return err
 	}
 	if v.ACMEEABKID, err = h.d.Settings.String(ctx, settings.KeyACMEEABKID); err != nil {
-		return v, err
+		return err
 	}
 	hmac, err := h.d.Settings.String(ctx, settings.KeyACMEEABHMAC)
 	if err != nil {
-		return v, err
+		return err
 	}
 	v.ACMEEABHMAC = hmac != ""
-	return v, nil
+	return nil
+}
+
+// readFormers reads the panel's former names: with their certificates where the panel keeps
+// them, else as saved.
+func (h *handlers) readFormers(ctx context.Context, v *SettingsView) error {
+	v.FormerDomains = []acme.FormerStatus{}
+	if h.d.Formers != nil {
+		v.FormerDomains = append(v.FormerDomains, h.d.Formers()...)
+		return nil
+	}
+	list, err := h.d.Settings.Formers(ctx)
+	if err != nil {
+		return err
+	}
+	for _, f := range list {
+		v.FormerDomains = append(v.FormerDomains, acme.FormerStatus{Name: f.Name, Sub: f.Sub, Since: time.Unix(f.Since, 0), Kind: "none"})
+	}
+	return nil
 }
 
 func (h *handlers) getSettings(ctx context.Context, _ *struct{}) (*settingsOutput, error) {
@@ -439,18 +474,78 @@ func (h *handlers) getSettings(ctx context.Context, _ *struct{}) (*settingsOutpu
 }
 
 func (h *handlers) updateSettings(ctx context.Context, in *patchSettingsInput) (*settingsOutput, error) {
-	// The admin's own page can be chosen once there is one.
-	if t := in.Body.SiteTemplate; t != nil && *t == frontpage.Custom && frontpage.Page(frontpage.Custom) == nil {
-		return nil, fieldErr("body.site_template", "bad_front_page")
-	}
 	b := &in.Body
+	if err := mayPatchSettings(ctx, b); err != nil {
+		return nil, err
+	}
+	details, err := h.checkSettings(ctx, b)
+	if err != nil {
+		return nil, err
+	}
+	// The address before the change: the names it leaves behind keep working (former names).
+	address := b.SubPort != nil || b.SubExternal != nil || b.SubDomain != nil || b.PublicHost != nil || b.Domain != nil
+	prev, err := h.d.Settings.Address(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// A new name gets its certificate before a link points at it, the old one serves
+	// meanwhile; the admin may save without waiting.
+	if address && len(details) == 0 && (b.ForceDomain == nil || !*b.ForceDomain) {
+		details = append(details, h.stageNewNames(ctx, prev, b)...)
+	}
+	if len(details) > 0 {
+		return nil, fieldErrs(details...)
+	}
+	if err := h.saveSettings(ctx, b, address, prev); err != nil {
+		return nil, err
+	}
+	h.followSettings(ctx, b, address)
+	h.audit(ctx, sessionOf(ctx).AdminID, "settings.update", "", "", settingsAudit(b, prev))
+	v, err := h.readSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &settingsOutput{Body: v}, nil
+}
+
+// mayPatchSettings refuses what the caller may not set: the admin's own page before there
+// is one, and the fields only a session changes to a key.
+func mayPatchSettings(ctx context.Context, b *patchSettingsBody) error {
+	// The admin's own page can be chosen once there is one.
+	if t := b.SiteTemplate; t != nil && *t == frontpage.Custom && frontpage.Page(frontpage.Custom) == nil {
+		return fieldErr("body.site_template", "bad_front_page")
+	}
 	for _, f := range settingFields {
 		if f.session && f.given(b) {
 			if err := requireSession(ctx, f.name); err != nil {
-				return nil, err
+				return err
 			}
 		}
 	}
+	return nil
+}
+
+// checkSettings checks the body's values: their form, what they mean for the subscriptions,
+// then, if all that passed, the names in public DNS. The details are the fields refused.
+func (h *handlers) checkSettings(ctx context.Context, b *patchSettingsBody) ([]error, error) {
+	details, err := h.checkSettingsForm(ctx, b)
+	if err != nil {
+		return nil, err
+	}
+	texts, err := h.checkSettingsTexts(ctx, b)
+	if err != nil {
+		return nil, err
+	}
+	details = append(details, texts...)
+	sub, err := h.checkSettingsSub(ctx, b)
+	if err != nil {
+		return nil, err
+	}
+	return h.checkSettingsNames(ctx, b, append(details, sub...))
+}
+
+// checkSettingsForm checks the access to payments, the addresses and the devices' rules.
+func (h *handlers) checkSettingsForm(ctx context.Context, b *patchSettingsBody) ([]error, error) {
 	var details []error
 	if b.PaymentAccess != nil {
 		cfg := b.PaymentAccess
@@ -490,6 +585,13 @@ func (h *handlers) updateSettings(ctx context.Context, in *patchSettingsInput) (
 			details = append(details, fieldDetail("body.sub_domain", "sub_domain_invalid", nil))
 		}
 	}
+	return details, nil
+}
+
+// checkSettingsTexts checks the links, the texts and the colors the apps and the pages show,
+// and Happ's own settings.
+func (h *handlers) checkSettingsTexts(ctx context.Context, b *patchSettingsBody) ([]error, error) {
+	var details []error
 	if b.SupportURL != nil && strings.TrimSpace(*b.SupportURL) != "" && !textutil.ValidLink(strings.TrimSpace(*b.SupportURL), serve.AppLinks) {
 		details = append(details, fieldDetail("body.support_url", "support_url_invalid", nil))
 	}
@@ -516,18 +618,25 @@ func (h *handlers) updateSettings(ctx context.Context, in *patchSettingsInput) (
 	if b.HappProvider != nil && strings.TrimSpace(*b.HappProvider) != "" && !serve.ValidHappProviderID(strings.TrimSpace(*b.HappProvider)) {
 		details = append(details, fieldDetail("body.happ_provider_id", "happ_provider_id", nil))
 	}
-	if b.HappHide != nil && *b.HappHide {
-		provider, _, err := settings.Get[string](ctx, h.d.Settings, settings.KeyHappProvider)
-		if err != nil {
-			return nil, err
-		}
-		if b.HappProvider != nil {
-			provider = strings.TrimSpace(*b.HappProvider)
-		}
-		if provider == "" {
-			details = append(details, fieldDetail("body.happ_hide_settings", "happ_needs_provider", nil))
-		}
+	if b.HappHide == nil || !*b.HappHide {
+		return details, nil
 	}
+	provider, _, err := settings.Get[string](ctx, h.d.Settings, settings.KeyHappProvider)
+	if err != nil {
+		return nil, err
+	}
+	if b.HappProvider != nil {
+		provider = strings.TrimSpace(*b.HappProvider)
+	}
+	if provider == "" {
+		details = append(details, fieldDetail("body.happ_hide_settings", "happ_needs_provider", nil))
+	}
+	return details, nil
+}
+
+// checkSettingsSub checks what the subscriptions are made of: the groups, the rules and the
+// routes, the subscriptions' port, and the certificate authority.
+func (h *handlers) checkSettingsSub(ctx context.Context, b *patchSettingsBody) ([]error, error) {
 	// What the rules' and the routes' targets of a node or an inbound are checked by, read once.
 	var have func(routing.Target) bool
 	if b.SubRules != nil || b.SubRoutes != nil {
@@ -536,35 +645,9 @@ func (h *handlers) updateSettings(ctx context.Context, in *patchSettingsInput) (
 			return nil, err
 		}
 	}
-	if b.SubGroupMain != nil || b.SubGroupAuto != nil || b.SubRules != nil {
-		cur, err := subsrc.LoadGroups(ctx, h.d.Settings)
-		if err != nil {
-			return nil, err
-		}
-		next := cur
-		if b.SubGroupMain != nil {
-			next.Main = strings.TrimSpace(*b.SubGroupMain)
-		}
-		if b.SubGroupAuto != nil {
-			next.Auto = strings.TrimSpace(*b.SubGroupAuto)
-		}
-		if b.SubGroupMain != nil || b.SubGroupAuto != nil {
-			details = append(details, h.checkGroups(ctx, next)...)
-			d, err := h.groupInTemplateRules(ctx, cur, next, b.SubGroupMain != nil)
-			if err != nil {
-				return nil, err
-			}
-			if d != nil {
-				details = append(details, d)
-			}
-		}
-		d, err := h.checkRules(ctx, b, next, have)
-		if err != nil {
-			return nil, err
-		}
-		if d != nil {
-			details = append(details, d)
-		}
+	details, err := h.checkGroupsAndRules(ctx, b, have)
+	if err != nil {
+		return nil, err
 	}
 	if b.SubPort != nil {
 		if d, err := h.checkSubPort(ctx, *b.SubPort); err != nil {
@@ -585,27 +668,58 @@ func (h *handlers) updateSettings(ctx context.Context, in *patchSettingsInput) (
 		}
 		details = append(details, ds...)
 	}
-	// The domain must lead to this server: checked when it or the server's address changes,
-	// after the cheap checks, since it asks public DNS.
-	if (b.Domain != nil || b.PublicHost != nil) && len(details) == 0 {
-		cur, err := h.d.Settings.String(ctx, settings.KeyDomain)
+	return details, nil
+}
+
+// checkGroupsAndRules checks new group names, the rules of the templates that name them, and
+// the rules against the groups they will meet.
+func (h *handlers) checkGroupsAndRules(ctx context.Context, b *patchSettingsBody, have func(routing.Target) bool) ([]error, error) {
+	if b.SubGroupMain == nil && b.SubGroupAuto == nil && b.SubRules == nil {
+		return nil, nil
+	}
+	cur, err := subsrc.LoadGroups(ctx, h.d.Settings)
+	if err != nil {
+		return nil, err
+	}
+	next := cur
+	if b.SubGroupMain != nil {
+		next.Main = strings.TrimSpace(*b.SubGroupMain)
+	}
+	if b.SubGroupAuto != nil {
+		next.Auto = strings.TrimSpace(*b.SubGroupAuto)
+	}
+	var details []error
+	if b.SubGroupMain != nil || b.SubGroupAuto != nil {
+		details = append(details, h.checkGroups(ctx, next)...)
+		d, err := h.groupInTemplateRules(ctx, cur, next, b.SubGroupMain != nil)
 		if err != nil {
 			return nil, err
 		}
-		dom := cur
-		if b.Domain != nil {
-			dom = strings.TrimSpace(*b.Domain)
+		if d != nil {
+			details = append(details, d)
 		}
-		if dom != "" && (dom != cur || b.PublicHost != nil) {
-			host := ""
-			if b.PublicHost != nil {
-				host = strings.TrimSpace(*b.PublicHost)
-			} else if host, err = h.d.Settings.String(ctx, settings.KeyPublicHost); err != nil {
-				return nil, err
-			}
-			if d := h.domainHere(ctx, "body.domain", dom, dnscheck.Own(host)); d != nil {
-				details = append(details, d)
-			}
+	}
+	d, err := h.checkRules(ctx, b, next, have)
+	if err != nil {
+		return nil, err
+	}
+	if d != nil {
+		details = append(details, d)
+	}
+	return details, nil
+}
+
+// checkSettingsNames checks that the domains lead to this server, once the cheap checks
+// passed (no details yet): it asks public DNS.
+func (h *handlers) checkSettingsNames(ctx context.Context, b *patchSettingsBody, details []error) ([]error, error) {
+	// The domain must lead to this server: checked when it or the server's address changes.
+	if (b.Domain != nil || b.PublicHost != nil) && len(details) == 0 {
+		d, err := h.checkDomainHere(ctx, b)
+		if err != nil {
+			return nil, err
+		}
+		if d != nil {
+			details = append(details, d)
 		}
 	}
 	if (b.SubDomain != nil || b.SubExternal != nil || b.PublicHost != nil || b.Domain != nil) && len(details) == 0 {
@@ -617,39 +731,63 @@ func (h *handlers) updateSettings(ctx context.Context, in *patchSettingsInput) (
 			details = append(details, d)
 		}
 	}
-	// The address before the change: the names it leaves behind keep working (former names).
-	address := b.SubPort != nil || b.SubExternal != nil || b.SubDomain != nil || b.PublicHost != nil || b.Domain != nil
-	prev, err := h.d.Settings.Address(ctx)
+	return details, nil
+}
+
+// checkDomainHere checks the panel's domain, new or on a new address of the server, leads to
+// the server.
+func (h *handlers) checkDomainHere(ctx context.Context, b *patchSettingsBody) (*huma.ErrorDetail, error) {
+	cur, err := h.d.Settings.String(ctx, settings.KeyDomain)
 	if err != nil {
 		return nil, err
 	}
-	// A new name gets its certificate before a link points at it, the old one serves
-	// meanwhile; the admin may save without waiting.
-	if address && len(details) == 0 && (b.ForceDomain == nil || !*b.ForceDomain) {
-		details = append(details, h.stageNewNames(ctx, prev, b)...)
+	dom := cur
+	if b.Domain != nil {
+		dom = strings.TrimSpace(*b.Domain)
 	}
-	if len(details) > 0 {
-		return nil, fieldErrs(details...)
+	if dom == "" || (dom == cur && b.PublicHost == nil) {
+		return nil, nil
 	}
-	// The port opens first: one that cannot be had changes nothing. If the settings then
-	// fail to save, the port is put back, so the server does not listen on one nobody saved.
+	host := ""
+	if b.PublicHost != nil {
+		host = strings.TrimSpace(*b.PublicHost)
+	} else if host, err = h.d.Settings.String(ctx, settings.KeyPublicHost); err != nil {
+		return nil, err
+	}
+	return h.domainHere(ctx, "body.domain", dom, dnscheck.Own(host)), nil
+}
+
+// saveSettings writes the body's settings. The port opens first: one that cannot be had
+// changes nothing. If the settings then fail to save, the port is put back, so the server
+// does not listen on one nobody saved.
+func (h *handlers) saveSettings(ctx context.Context, b *patchSettingsBody, address bool, prev settings.Address) error {
 	var oldPort int
 	if b.SubPort != nil {
 		if h.d.SubPort == nil {
-			return nil, huma.Error503ServiceUnavailable("sub_port_unavailable")
+			return huma.Error503ServiceUnavailable("sub_port_unavailable")
 		}
 		var err error
 		if oldPort, _, err = settings.Get[int](ctx, h.d.Settings, settings.KeySubPort); err != nil {
-			return nil, err
+			return err
 		}
 		if err := h.d.SubPort(*b.SubPort); err != nil {
-			return nil, fieldErrValue("body.sub_port", "sub_port_busy", *b.SubPort)
+			return fieldErrValue("body.sub_port", "sub_port_busy", *b.SubPort)
 		}
 	}
-	// Every setting of the request is written in one transaction: a failure in the middle
-	// leaves the settings as they were, not half changed. The values are written as given,
-	// read from nothing: READ COMMITTED.
-	err = h.d.Store.TxRC(ctx, func(q *db.Queries) error {
+	err := h.writeSettings(ctx, b, address, prev)
+	if err != nil && b.SubPort != nil {
+		if rerr := h.d.SubPort(oldPort); rerr != nil {
+			h.d.Log.Warn("sub port not put back", "port", oldPort, "err", rerr)
+		}
+	}
+	return err
+}
+
+// writeSettings writes every setting of the body in one transaction: a failure in the middle
+// leaves the settings as they were, not half changed. The values are written as given, read
+// from nothing: READ COMMITTED. A new address keeps the one before as a former name.
+func (h *handlers) writeSettings(ctx context.Context, b *patchSettingsBody, address bool, prev settings.Address) error {
+	return h.d.Store.TxRC(ctx, func(q *db.Queries) error {
 		set := settings.New(q)
 		for _, f := range settingFields {
 			if f.given(b) {
@@ -663,14 +801,10 @@ func (h *handlers) updateSettings(ctx context.Context, in *patchSettingsInput) (
 		}
 		return nil
 	})
-	if err != nil {
-		if b.SubPort != nil {
-			if rerr := h.d.SubPort(oldPort); rerr != nil {
-				h.d.Log.Warn("sub port not put back", "port", oldPort, "err", rerr)
-			}
-		}
-		return nil, err
-	}
+}
+
+// followSettings makes what hangs on the settings just saved follow them now.
+func (h *handlers) followSettings(ctx context.Context, b *patchSettingsBody, address bool) {
 	followCtx, cancelFollow := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancelFollow()
 	// What hangs on the address follows it now: the names left behind keep their
@@ -680,20 +814,7 @@ func (h *handlers) updateSettings(ctx context.Context, in *patchSettingsInput) (
 	}
 	// The domain is served at once: its requests, its certificate, ordered now.
 	if (b.SubDomain != nil || b.SubExternal != nil) && h.d.SubDomain != nil {
-		dom, readErr := h.d.Settings.String(followCtx, settings.KeySubDomain)
-		if readErr != nil {
-			h.d.Log.Warn("subscription domain not reloaded", "err", readErr)
-		} else {
-			external, _, readErr := settings.Get[bool](followCtx, h.d.Settings, settings.KeySubExternal)
-			if readErr != nil {
-				h.d.Log.Warn("subscription mode not reloaded", "err", readErr)
-			} else {
-				if external {
-					dom = ""
-				}
-				h.d.SubDomain(dom)
-			}
-		}
+		h.reloadSubDomain(followCtx)
 	}
 	// The panel's own node keeps the subscription port open to its users (nodesync.ownPorts).
 	if b.SubPort != nil || b.PaymentAccess != nil {
@@ -716,35 +837,53 @@ func (h *handlers) updateSettings(ctx context.Context, in *patchSettingsInput) (
 			h.d.Log.Warn("support sweep after the switch", "err", err)
 		}
 	}
-	auditDetails := map[string]any{}
+}
+
+// reloadSubDomain serves the subscription domain as saved: none while an external mikan-sub
+// serves it.
+func (h *handlers) reloadSubDomain(ctx context.Context) {
+	dom, err := h.d.Settings.String(ctx, settings.KeySubDomain)
+	if err != nil {
+		h.d.Log.Warn("subscription domain not reloaded", "err", err)
+		return
+	}
+	external, _, err := settings.Get[bool](ctx, h.d.Settings, settings.KeySubExternal)
+	if err != nil {
+		h.d.Log.Warn("subscription mode not reloaded", "err", err)
+		return
+	}
+	if external {
+		dom = ""
+	}
+	h.d.SubDomain(dom)
+}
+
+// settingsAudit is what the audit log keeps of a change of the settings; the HMAC key never
+// goes there, only the CA.
+func settingsAudit(b *patchSettingsBody, prev settings.Address) map[string]any {
+	details := map[string]any{}
 	if b.SubPort != nil {
-		auditDetails["sub_port"] = *b.SubPort
+		details["sub_port"] = *b.SubPort
 	}
 	if b.SubDomain != nil {
-		auditDetails["sub_domain"] = strings.TrimSpace(*b.SubDomain)
+		details["sub_domain"] = strings.TrimSpace(*b.SubDomain)
 	}
 	if b.Domain != nil && !strings.EqualFold(prev.Domain, strings.TrimSpace(*b.Domain)) {
-		auditDetails["domain"] = map[string]string{"from": prev.Domain, "to": strings.TrimSpace(*b.Domain)}
+		details["domain"] = map[string]string{"from": prev.Domain, "to": strings.TrimSpace(*b.Domain)}
 	}
 	if b.PublicHost != nil && !strings.EqualFold(prev.PublicHost, strings.TrimSpace(*b.PublicHost)) {
-		auditDetails["public_host"] = map[string]string{"from": prev.PublicHost, "to": strings.TrimSpace(*b.PublicHost)}
+		details["public_host"] = map[string]string{"from": prev.PublicHost, "to": strings.TrimSpace(*b.PublicHost)}
 	}
 	if b.SupportAccess != nil {
-		auditDetails["support_access"] = *b.SupportAccess
+		details["support_access"] = *b.SupportAccess
 	}
-	// The HMAC key never goes to the audit log, only the CA.
 	if b.ACMECA != nil {
-		auditDetails["acme_ca"] = *b.ACMECA
+		details["acme_ca"] = *b.ACMECA
 	}
-	if len(auditDetails) == 0 {
-		auditDetails = nil
+	if len(details) == 0 {
+		return nil
 	}
-	h.audit(ctx, sessionOf(ctx).AdminID, "settings.update", "", "", auditDetails)
-	v, err := h.readSettings(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return &settingsOutput{Body: v}, nil
+	return details
 }
 
 // checkRules checks the rules against the groups next they will meet: the body's rules, their
