@@ -24,8 +24,10 @@ export const specFile = (/** @type {'ru' | 'en'} */ lang) => `./generated/openap
 // The order of the sections on the admin's API page (web/src/admin/pages/api-reference.tsx);
 // a section it does not name comes after them, in the order of the spec.
 const sections = ['users', 'tariffs', 'payments', 'inbounds', 'node', 'nodes', 'stats', 'settings', 'telegram', 'api-keys', 'auth'];
-// Tags whose operations no API key reaches (internal/panel/api/apikeys.go, sessionOnlyTags).
-const sessionOnlyTags = ['auth', 'api-keys', 'support'];
+// Tags whose operations no API key reaches: the panel's sessionOnlyTags
+// (internal/panel/api/apikeys.go), which the export does not carry. openapi.test.mjs holds
+// this copy to that list.
+export const sessionOnlyTags = ['auth', 'api-keys', 'support'];
 const methods = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'];
 
 const texts = {
@@ -55,13 +57,14 @@ const texts = {
 
 /**
  * Which key an operation takes: public (no key), session (the admin's session only), read
- * (any key) or full (a key with full access).
+ * (any key) or full (a key with full access). Session only, as the panel decides it: the
+ * operation's mark, or any of its tags.
  * @param {any} op
  * @param {string} method
  */
 function access(op, method) {
 	if (op.security?.every((/** @type {object} */ s) => Object.keys(s).length === 0)) return 'public';
-	if (sessionOnlyTags.includes(op.tags?.[0]) || op['x-session-only']) return 'session';
+	if (op['x-session-only'] || op.tags?.some((/** @type {string} */ tag) => sessionOnlyTags.includes(tag))) return 'session';
 	return method === 'get' ? 'read' : 'full';
 }
 

@@ -78,6 +78,11 @@ jobs:
             echo "::error file=web/src/api/schema.d.ts::schema.d.ts does not follow openapi.json. Run pnpm api in web/ and commit it."
             exit 1
           fi
+      # The docs' API reference marks "session only" by the operation's mark, which the export
+      # carries, and by the panel's sessionOnlyTags, which it does not: the docs keep a copy of
+      # those tags (site/integrations/openapi.mjs), held here to the panel's list.
+      - name: the docs mark session-only operations as the panel does
+        run: node --test site/integrations/openapi.test.mjs
       # The repository key is trusted only with the fingerprint the PostgreSQL project
       # publishes (wiki.postgresql.org/wiki/Apt), and only as the one key in the file.
       - name: PostgreSQL 18 backup tools
