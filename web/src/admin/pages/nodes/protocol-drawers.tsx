@@ -46,7 +46,7 @@ export function ProtocolDrawers({ open, onClose }: { open: ProtocolOpen | null; 
         text={t("inbounds.deleteText")}
         confirm={t("common.delete")}
         danger
-        loading={remove.isPending}
+        loading={remove.isPending && remove.variables?.inbound.id === removing?.id}
         onConfirm={() => removing && remove.mutate({ inbound: removing, at: opening.current })}
       />
     </>

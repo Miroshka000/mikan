@@ -77,7 +77,7 @@ export function CopyDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
       title={t("inbounds.copy.title", { name: inbound?.sub_name ?? "" })}
       meta={inbound ? `${inbound.title} · ${inbound.name}` : undefined}
       footer={
-        <DrawerFooter form="copy-inbound" onCancel={onClose} loading={copy.isPending}>
+        <DrawerFooter form="copy-inbound" onCancel={onClose} loading={copy.isPending && copy.variables?.id === inbound?.id}>
           {t("inbounds.copy.submit")}
         </DrawerFooter>
       }

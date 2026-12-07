@@ -185,7 +185,7 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
         ) : undefined
       }
       footer={
-        <DrawerFooter form="edit-inbound" onCancel={onClose} loading={save.isPending}>
+        <DrawerFooter form="edit-inbound" onCancel={onClose} loading={save.isPending && save.variables?.inbound.id === inbound?.id}>
           {t("common.save")}
         </DrawerFooter>
       }

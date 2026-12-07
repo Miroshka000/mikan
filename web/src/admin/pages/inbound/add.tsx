@@ -159,7 +159,7 @@ export function AddDrawer({ node, onClose }: { node: Node | null; onClose: () =>
       title={t("inbounds.newTitle")}
       meta={node ? t("inbounds.newOn", { name: nodeLabel(node) }) : kind === "custom" ? t("inbounds.customMeta") : t("inbounds.newMeta")}
       footer={
-        <DrawerFooter form="add-inbound" onCancel={onClose} loading={create.isPending}>
+        <DrawerFooter form="add-inbound" onCancel={onClose} loading={create.isPending && create.variables?.plan.post.node_id === nodeId}>
           {t("common.add")}
         </DrawerFooter>
       }
