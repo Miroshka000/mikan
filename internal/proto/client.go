@@ -70,7 +70,7 @@ func SetFingerprint(t Template, fp string) error {
 	if fp != "" && !ValidFingerprint(fp) {
 		return fail("config_fingerprint", extKey+".client.fingerprint")
 	}
-	setClient(t, "fingerprint", fp)
+	setExt(t, fp, extClient, clientFingerprint)
 	return nil
 }
 
@@ -96,10 +96,10 @@ func SetClientEndpoint(t Template, server string, port int, sni, host string) er
 	case host != "" && (!hostname.Name(host) || !ClientHost(t)):
 		return fail("config_client_host", extKey+".client.host")
 	}
-	setClient(t, "server", server)
-	setClient(t, "port", port)
-	setClient(t, "sni", sni)
-	setClient(t, "host", host)
+	setExt(t, server, extClient, clientServer)
+	setExt(t, port, extClient, clientPort)
+	setExt(t, sni, extClient, clientSNI)
+	setExt(t, host, extClient, clientHost)
 	return nil
 }
 
@@ -114,38 +114,6 @@ func ClientHost(t Template) bool {
 	return false
 }
 
-// setClient writes one key of mikan.client; an empty value removes it, and with it the
-// sections it leaves empty.
-func setClient(t Template, key string, v any) {
-	unset := v == "" || v == 0
-	ext, _ := t[extKey].(map[string]any)
-	if ext == nil {
-		if unset {
-			return
-		}
-		ext = map[string]any{}
-		t[extKey] = ext
-	}
-	client, _ := ext["client"].(map[string]any)
-	if client == nil {
-		client = map[string]any{}
-	}
-	if unset {
-		delete(client, key)
-	} else {
-		client[key] = v
-	}
-	switch {
-	case len(client) > 0:
-		ext["client"] = client
-	default:
-		delete(ext, "client")
-	}
-	if len(ext) == 0 {
-		delete(t, extKey)
-	}
-}
-
 func validateClientFormats(cf *ClientFormats) error {
 	if cf == nil {
 		return nil
@@ -158,21 +126,7 @@ func validateClientFormats(cf *ClientFormats) error {
 
 // SetExpert marks whether extra non-managed listener keys are allowed on t when stored.
 func SetExpert(t Template, on bool) {
-	ext, _ := t[extKey].(map[string]any)
-	if !on {
-		if ext != nil {
-			delete(ext, "expert")
-			if len(ext) == 0 {
-				delete(t, extKey)
-			}
-		}
-		return
-	}
-	if ext == nil {
-		ext = map[string]any{}
-		t[extKey] = ext
-	}
-	ext["expert"] = true
+	setExt(t, on, extExpert)
 }
 
 // SetClientFormats writes or clears mikan.client_formats on t.
@@ -180,34 +134,23 @@ func SetClientFormats(t Template, cf *ClientFormats) error {
 	if err := validateClientFormats(cf); err != nil {
 		return err
 	}
-	ext, _ := t[extKey].(map[string]any)
-	empty := cf == nil || (len(cf.Clash) == 0 && len(cf.Singbox) == 0 && len(cf.Xray) == 0 && cf.URI == "")
-	if empty {
-		if ext != nil {
-			delete(ext, "client_formats")
-			if len(ext) == 0 {
-				delete(t, extKey)
-			}
-		}
+	if cf == nil || (len(cf.Clash) == 0 && len(cf.Singbox) == 0 && len(cf.Xray) == 0 && cf.URI == "") {
+		setExt(t, nil, extClientFormats)
 		return nil
-	}
-	if ext == nil {
-		ext = map[string]any{}
-		t[extKey] = ext
 	}
 	m := map[string]any{}
 	if len(cf.Clash) > 0 {
-		m["clash"] = DeepCopy(cf.Clash)
+		m[formatsClash] = DeepCopy(cf.Clash)
 	}
 	if len(cf.Singbox) > 0 {
-		m["singbox"] = DeepCopy(cf.Singbox)
+		m[formatsSingbox] = DeepCopy(cf.Singbox)
 	}
 	if len(cf.Xray) > 0 {
-		m["xray"] = DeepCopy(cf.Xray)
+		m[formatsXray] = DeepCopy(cf.Xray)
 	}
 	if cf.URI != "" {
-		m["uri"] = cf.URI
+		m[formatsURI] = cf.URI
 	}
-	ext["client_formats"] = m
+	setExt(t, m, extClientFormats)
 	return nil
 }

@@ -23,14 +23,10 @@ func SNI443(t Template) bool { return t.Ext().SNI443 }
 
 // SetSNI443 puts the inbound behind the router or takes it out.
 func SetSNI443(t Template, on bool) error {
-	if !on {
-		setExt(t, "sni443", nil)
-		return nil
-	}
-	if !CanSNI443(t) {
+	if on && !CanSNI443(t) {
 		return fail("sni443_type", extKey+".sni443")
 	}
-	setExt(t, "sni443", true)
+	setExt(t, on, extSNI443)
 	return nil
 }
 

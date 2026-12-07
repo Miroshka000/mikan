@@ -214,26 +214,10 @@ func Validate(t Template, o Options) error {
 	if !ok {
 		return &Error{Code: "config_type", Field: "type", Detail: typ}
 	}
-	if raw, ok := t[extKey]; ok {
-		m, isMap := raw.(map[string]any)
-		if !isMap {
-			return fail("config_key", extKey)
-		}
-		for k, v := range m {
-			switch k {
-			case "flow", "tls", "expert", "client", "cdn", "sni443":
-			case "client_formats":
-				// A reader's Hidden with nothing saved to take back stays a string (Restore):
-				// refused here, not dropped unseen by Ext.
-				if _, isMap := v.(map[string]any); !isMap {
-					return fail("config_client_formats", extKey+"."+k)
-				}
-			default:
-				return fail("config_key", extKey+"."+k)
-			}
-		}
+	ext, err := validExt(t)
+	if err != nil {
+		return err
 	}
-	ext := t.Ext()
 	allowExtra := o.AllowExtraKeys || ext.Expert
 	for k := range t {
 		switch {
@@ -324,6 +308,30 @@ func Validate(t Template, o Options) error {
 		return err
 	}
 	return validateExtra(t, o)
+}
+
+// validExt reads t's mikan section as Ext does, refusing a key Ext has no field for and a
+// client_formats that is no map: a reader's Hidden with nothing saved to take back stays a
+// string (Restore), refused here, not dropped unseen.
+func validExt(t Template) (Ext, error) {
+	var e Ext
+	raw, ok := t[extKey]
+	if !ok {
+		return e, nil
+	}
+	sec, isMap := raw.(map[string]any)
+	if !isMap {
+		return e, fail("config_key", extKey)
+	}
+	for k, v := range sec {
+		if !e.take(k, v) {
+			return e, fail("config_key", extKey+"."+k)
+		}
+		if _, isMap := v.(map[string]any); k == extClientFormats && !isMap {
+			return e, fail("config_client_formats", extKey+"."+k)
+		}
+	}
+	return e, nil
 }
 
 // Transport is what a VLESS or Trojan client dials over the secured channel: tcp, xhttp,

@@ -420,15 +420,15 @@ func applySecuredTransport(t Template, typ string, fields map[string]any, fillSe
 		delete(t, "xhttp-config")
 		if typ == "vless" {
 			if flow, ok := fields["flow"].(string); ok {
-				setExtField(t, "flow", flow)
+				setExt(t, flow, extFlow)
 			}
 		} else {
-			setExtField(t, "flow", "")
+			setExt(t, nil, extFlow)
 		}
 	case "ws":
 		delete(t, "grpc-service-name")
 		delete(t, "xhttp-config")
-		setExtField(t, "flow", "")
+		setExt(t, nil, extFlow)
 		// The path is what makes the transport WebSocket (Transport): an edit that picks it
 		// without one gets a path as a new inbound does, not a template left on TCP.
 		p, _ := fields["ws-path"].(string)
@@ -443,7 +443,7 @@ func applySecuredTransport(t Template, typ string, fields map[string]any, fillSe
 	case "grpc":
 		delete(t, "ws-path")
 		delete(t, "xhttp-config")
-		setExtField(t, "flow", "")
+		setExt(t, nil, extFlow)
 		g, _ := fields["grpc-service-name"].(string)
 		if g == "" {
 			if cur, _ := t["grpc-service-name"].(string); cur != "" {
@@ -456,7 +456,7 @@ func applySecuredTransport(t Template, typ string, fields map[string]any, fillSe
 	case "xhttp":
 		delete(t, "ws-path")
 		delete(t, "grpc-service-name")
-		setExtField(t, "flow", "")
+		setExt(t, nil, extFlow)
 		xc := t.section("xhttp-config")
 		if xc == nil {
 			xc = map[string]any{}
@@ -503,9 +503,9 @@ func applySecuredTransport(t Template, typ string, fields map[string]any, fillSe
 	switch sec {
 	case "tls":
 		delete(t, "reality-config")
-		setExtField(t, "tls", "node")
+		setExt(t, "node", extTLS)
 	case "reality":
-		setExtField(t, "tls", "")
+		setExt(t, nil, extTLS)
 		rc, _ := RealityOf(t)
 		if raw, ok := fields[realitySection].(map[string]any); ok {
 			setRealityFields(&rc, raw)
@@ -740,25 +740,6 @@ func toAnyList(list []string) []any {
 		out[i] = s
 	}
 	return out
-}
-
-func setExtField(t Template, key, val string) {
-	ext, _ := t[extKey].(map[string]any)
-	if ext == nil {
-		if val == "" {
-			return
-		}
-		ext = map[string]any{}
-		t[extKey] = ext
-	}
-	if val == "" {
-		delete(ext, key)
-	} else {
-		ext[key] = val
-	}
-	if len(ext) == 0 {
-		delete(t, extKey)
-	}
 }
 
 func genX25519() (string, error) {
