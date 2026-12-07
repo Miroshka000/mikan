@@ -16,9 +16,10 @@ export const cascadeQuery = (id: number) =>
     refetchOnWindowFocus: false,
   });
 
-/** WARP on a node, as the node reports it. */
+/** WARP on a node, as the node reports it. Reading it asks the node, so a return to the tab does not, as for the cascade. */
 export const warpQuery = (id: number) =>
   queryOptions({
     queryKey: qk.warp(id),
     queryFn: ({ signal }) => unwrap(api.GET("/api/v1/nodes/{id}/warp", { params: { path: { id } }, signal })),
+    refetchOnWindowFocus: false,
   });
