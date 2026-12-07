@@ -406,6 +406,8 @@ func (s *Service) GetPaymentRedemption(ctx context.Context, paymentID int64) (db
 	return s.Store.Q.GetPromoRedemptionByPayment(ctx, sql.NullInt64{Int64: paymentID, Valid: paymentID != 0})
 }
 
+// ReleasePayment gives back the use a closed payment's code holds (failed, expired,
+// refunded), on a transaction of its own.
 func (s *Service) ReleasePayment(ctx context.Context, paymentID int64) error {
 	return s.Store.Tx(ctx, func(q *db.Queries) error { return s.ReleaseReserved(ctx, q, paymentID) })
 }
