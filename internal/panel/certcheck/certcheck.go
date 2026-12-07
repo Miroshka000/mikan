@@ -453,6 +453,11 @@ func (c *Checker) port80(ctx context.Context, in Input) (CertCheck, bool) {
 		// Another server answered, with a redirect that led nowhere: no firewall is at fault.
 		ch.Status, ch.Code, ch.Detail = Fail, "port80_foreign", redirect.Err.Error()
 		ch.Params["status"], ch.Params["server"] = strconv.Itoa(redirect.Status), redirect.Server
+	case errors.Is(err, safefetch.ErrBlocked):
+		// The address leads into a private network (a panel on the LAN, a test stand): a CA
+		// does not get there either, and no firewall rule changes that.
+		ch.Status, ch.Code, ch.Detail = Fail, "port80_private", err.Error()
+		ch.Params["host"] = in.Host
 	case err != nil:
 		ch.Status, ch.Code, ch.Detail = Fail, "port80_closed", err.Error()
 		ch.CertFix = &CertFix{Action: FixCopy, Command: "ufw allow 80/tcp"}

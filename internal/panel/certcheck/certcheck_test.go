@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"errors"
+	"fmt"
 	"io"
 	"math/big"
 	"net"
@@ -231,6 +232,15 @@ func TestPort80(t *testing.T) {
 	}
 	if got := find(t, c.Run(context.Background(), in), "port80"); got.Code != "port80_foreign" || got.Params["status"] != "301" || got.Params["server"] != "nginx/1.24" || got.CertFix != nil {
 		t.Fatalf("a redirect that led nowhere: %+v", got)
+	}
+	// The panel's address leads into a private network (a panel on the LAN, a test stand): a
+	// CA does not get there either, and no firewall rule changes that.
+	c.Fetch = func(context.Context, string) (int, string, string, error) {
+		return 0, "", "", fmt.Errorf("dial tcp 10.0.0.5:80: %w: 10.0.0.5", safefetch.ErrBlocked)
+	}
+	if got := find(t, c.Run(context.Background(), in), "port80"); got.Code != "port80_private" || got.Status != Fail || got.CertFix != nil ||
+		got.Params["host"] != in.Host || !strings.Contains(got.Detail, "10.0.0.5") {
+		t.Fatalf("a private address: %+v", got)
 	}
 
 	held, _ := net.Listen("tcp", "127.0.0.1:0")
