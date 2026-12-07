@@ -13,6 +13,7 @@ import { useToast } from "../../components/toast";
 import { Avatar, Bar, Button, EmptyState, Field, PageHeader, Skeleton, StatePill } from "../../components/ui";
 import { t, useLocale } from "../../i18n";
 import { bytes, dateShort, days, expiryText, num, waitingDays } from "../../lib/format";
+import { useDrawnRows } from "../../lib/drawn-rows";
 import { useMediaQuery } from "../../lib/media";
 import { pagedItems } from "../../lib/paging";
 import { useUrlSearchText } from "../../lib/url-search";
@@ -149,6 +150,8 @@ export function UsersPage() {
   const groupById = useMemo(() => new Map(groupList.map((g) => [g.id, g])), [groupList]);
   const counts = first?.counts;
   const items = useMemo(() => pagedItems(users.pages ?? []), [users.pages]);
+  const drawn = useDrawnRows(items.length, filterKey);
+  const rows = items.slice(0, drawn.shown);
   // What a bulk action touches is what the admin sees ticked: a row that left the list (a
   // search, another filter, a user deleted elsewhere) drops out of the selection with it.
   const chosen = useMemo(() => items.filter((u) => selected.has(u.id)), [items, selected]);
@@ -344,7 +347,7 @@ export function UsersPage() {
               <>
                 {narrow ? (
                   <div className="flex flex-col gap-2">
-                    {items.map((u) => (
+                    {rows.map((u) => (
                       <UserCard
                         key={u.id}
                         u={u}
@@ -395,7 +398,7 @@ export function UsersPage() {
                         </tr>
                       </thead>
                       <tbody>
-                        {items.map((u) => (
+                        {rows.map((u) => (
                           <UserRow
                             key={u.id}
                             u={u}
@@ -413,6 +416,8 @@ export function UsersPage() {
                     </table>
                   </>
                 )}
+                {/* The rows loaded and not drawn yet come as this gets near the screen. */}
+                {rows.length < items.length ? <div ref={drawn.endRef} aria-hidden /> : null}
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--hairline)] p-3 text-[13px] text-[var(--ink-500)]">
                   <span className="inline-flex flex-wrap items-center gap-3">
                     {t("users.shown", { n: num(items.length), total: num(data.total) })}
