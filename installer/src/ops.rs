@@ -27,7 +27,12 @@ pub struct Install {
 
 impl Install {
     pub fn load() -> Result<Self> {
-        let config = Config::load(DIR).map_err(|e| {
+        Self::load_in(Path::new(DIR))
+    }
+
+    /// The install in root, which is DIR but in tests.
+    fn load_in(root: &Path) -> Result<Self> {
+        let config = Config::load(root).map_err(|e| {
             let missing = e.root_cause().downcast_ref::<std::io::Error>().is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound);
             // Only missing settings mean "not installed": settings that cannot be read say why.
             if missing { anyhow!("mikan is not installed here: run `mikan install`") } else { e }
@@ -348,17 +353,23 @@ pub fn support_access_on(terminal_for: Option<u64>) -> Result<()> {
     Ok(())
 }
 
-/// `mikan support-access off`: root's permission for the terminal goes first, before the lock
-/// an update may hold for minutes, so that a session that runs ends within a second whatever
-/// comes next; then support access itself.
+/// `mikan support-access off`: root's permission for the terminal goes first (end_terminal),
+/// then support access itself.
 pub fn support_access_off() -> Result<()> {
-    let mut install = Install::load()?;
-    permit::remove(Path::new(DIR))?;
+    let mut install = end_terminal(Path::new(DIR))?;
     let _lock = lock::acquire(lock::Wait::Block, &mut crate::out)?;
     install.config.set(host::SUPPORT_ACCESS, "off")?;
     apply_support_access(&install)?;
     crate::out("Support access is off on this server: the panel opens none, and no support terminal runs here.");
     Ok(())
+}
+
+/// Takes root's permission for the terminal away, then reads the install in root: a session
+/// that runs ends within a second even when the settings cannot be read (that error stops the
+/// rest of `off`) or an update holds the lock for minutes.
+fn end_terminal(root: &Path) -> Result<Install> {
+    permit::remove(root)?;
+    Install::load_in(root)
 }
 
 /// `mikan support-access status`: the setting, and until when the terminal is allowed.
@@ -782,6 +793,19 @@ mod tests {
             assert!(line.starts_with("Support terminal: off") && line.contains("mikan support-access on --for 24h"), "{line}");
         }
         assert_eq!(terminal_line(&Permit::Until(now + 60), now, true), "Support terminal: off, as support access is.");
+    }
+
+    // support-access off with settings that cannot be read (a value typed by hand with a space)
+    // fails, after the terminal's permission is gone: the off switch works whatever they say.
+    #[test]
+    fn off_ends_the_terminal_whatever_the_settings() {
+        let root = crate::testdir::tmpdir("off");
+        permit::allow(&root, u64::from(u32::MAX)).unwrap();
+        fs::write(root.join(crate::config::FILE), r#"{"MIKAN_MODE": "panel x"}"#).unwrap();
+        let Err(e) = end_terminal(&root) else { panic!("the settings were read") };
+        assert!(format!("{e:#}").contains("MIKAN_MODE"), "{e:#}");
+        assert!(!root.join(permit::FILE).exists(), "the permission is still there");
+        fs::remove_dir_all(&root).unwrap();
     }
 
     // The link alone on its line, the login under it; what compose says on stderr is not the
