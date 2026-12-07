@@ -4,6 +4,9 @@
 web/dist/
 installer/target/
 node_modules/
+# Python's bytecode, left by a run of test/subrelay's tests
+__pycache__/
+*.py[cod]
 
 # runtime data and secrets (the release signing key never enters the repo)
 *.pem
