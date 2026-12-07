@@ -91,7 +91,7 @@ func nodeCmd(ctx context.Context, st *store.Store, dataDir string, args []string
 		_ = audit.Write(ctx, st.Q, time.Now(), audit.Entry{Action: "cli.node_create", TargetType: "node", TargetID: strconv.FormatInt(n.ID, 10),
 			Details: map[string]any{"name": n.Name, "address": n.Address}})
 		fmt.Fprintln(stdout, key)
-		fmt.Fprintf(stderr, "Node %d %q added, its API is %s. On the node's server run:\n  %s\n", n.ID, n.Name, n.Address, release.JoinCommand("<the key above>"))
+		fmt.Fprintf(stderr, "Node %d %q added, its API is %s. On the node's server, as root, run this and paste the key above when it asks:\n  %s\n", n.ID, n.Name, n.Address, release.NodeJoinCommand(""))
 		return nil
 	case "key":
 		id, err := nodeID(args)

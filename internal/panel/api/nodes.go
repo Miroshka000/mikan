@@ -139,7 +139,7 @@ type nodeKeyOutput struct {
 	Body struct {
 		Node    NodeInfo `json:"node"`
 		Key     string   `json:"key" doc:"Ключ подключения ноды: показывается один раз"`
-		Command string   `json:"command" doc:"Команда установки на сервере ноды"`
+		Command string   `json:"command" doc:"Команда установки на сервере ноды; ключа в ней нет: установщик спросит его сам"`
 	}
 }
 
@@ -416,7 +416,7 @@ func (h *handlers) createNode(ctx context.Context, in *createNodeInput) (*nodeKe
 		return nil, err
 	}
 	out := &nodeKeyOutput{}
-	out.Body.Node, out.Body.Key, out.Body.Command = h.viewNode(ctx, n, inbounds), key, release.JoinCommand(key)
+	out.Body.Node, out.Body.Key, out.Body.Command = h.viewNode(ctx, n, inbounds), key, release.NodeJoinCommand(h.d.Version)
 	return out, nil
 }
 
@@ -694,7 +694,7 @@ func (h *handlers) rekeyNode(ctx context.Context, in *nodeIDInput) (*nodeKeyOutp
 		return nil, err
 	}
 	out := &nodeKeyOutput{}
-	out.Body.Node, out.Body.Key, out.Body.Command = h.viewNode(ctx, n, inbounds), key, release.JoinCommand(key)
+	out.Body.Node, out.Body.Key, out.Body.Command = h.viewNode(ctx, n, inbounds), key, release.NodeJoinCommand(h.d.Version)
 	if out.Body.Node.CustomFields, err = nodeFieldsOf(ctx, h.d.Store.Q, n.ID); err != nil {
 		return nil, err
 	}

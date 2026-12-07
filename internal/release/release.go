@@ -74,8 +74,17 @@ const Repo = "Miroshka000/mikan"
 // InstallCommand installs mikan from the latest release; run on the server.
 const InstallCommand = "curl -fsSL https://github.com/" + Repo + "/releases/latest/download/install.sh | sudo bash"
 
-// JoinCommand installs a node of an existing panel with the join key the panel issued.
-func JoinCommand(key string) string { return InstallCommand + " -s -- --join " + key }
+// NodeJoinCommand installs a node of a panel of version (a release's, without the "v"). The
+// installer asks for the join key the panel issued, so the key, which holds the node's
+// private key, stays out of the process list and the shell's history. It is the installer
+// of the panel's own release: the latest stable one may be older than a beta panel and need
+// the key in the command. A development build gets the latest release's.
+func NodeJoinCommand(version string) string {
+	if !Valid(version) {
+		return InstallCommand + " -s -- --join"
+	}
+	return "curl -fsSL https://github.com/" + Repo + "/releases/download/v" + version + "/install.sh | sudo bash -s -- --release " + version + " --join"
+}
 
 // SubCommand gives the wizard the bootstrap for the panel's release, including a beta.
 // The wizard appends the relay domain after validating it as a DNS name.
