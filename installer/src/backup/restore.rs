@@ -286,9 +286,6 @@ pub fn restore(file: &Path, no_db_snapshot: bool, say: &mut dyn FnMut(&str)) -> 
     };
 
     let _critical = signals::critical();
-    say("Stopping mikan");
-    crate::addon::down();
-    docker::compose_run(&["stop"])?;
     let again = |say: &mut dyn FnMut(&str)| {
         let _back = signals::steadfast();
         if let Err(e) = docker::compose_run(&["up", "-d"]) {
@@ -300,6 +297,14 @@ pub fn restore(file: &Path, no_db_snapshot: bool, say: &mut dyn FnMut(&str)) -> 
             say(&format!("Payment adapters did not start again: {e:#}"));
         }
     };
+    say("Stopping mikan");
+    crate::addon::down();
+    // A stop that fails (Ctrl+C ends the command that runs, signals.rs) may have stopped a
+    // part of mikan, and the adapters are down: all of it starts again.
+    if let Err(e) = docker::compose_run(&["stop"]) {
+        again(say);
+        return Err(e.context("mikan could not be stopped, so nothing was replaced"));
+    }
     // With the containers down nothing can swap a directory for a link any more: this is
     // the look that counts (the one before it only fails early).
     if let Err(e) = real_data_dirs(root) {

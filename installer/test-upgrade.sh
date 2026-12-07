@@ -72,7 +72,10 @@ case "$*" in
   'up -d panel') touch "$TEST_STATE/healthy" ;;
   'exec -T panel mikan health')
     [ -f "$TEST_STATE/healthy" ] ;;
-  'stop panel' | 'stop') rm -f "$TEST_STATE/healthy" ;;
+  'stop panel' | 'stop')
+    rm -f "$TEST_STATE/healthy"
+    # Once, as Ctrl+C ends it: the panel is down and the command fails.
+    if [ -f "$TEST_STATE/stop-fail" ]; then rm "$TEST_STATE/stop-fail"; echo 'context canceled' >&2; exit 130; fi ;;
   'stop postgres') ;;
   'logs --tail 30') echo 'panel: last log line' ;;
   *) unexpected compose "$@" ;;
@@ -99,7 +102,8 @@ fixture() {
   printf 'original users, payment42\n' >/opt/mikan/data/panel/mikan.db
   printf 'last WAL transaction\n' >/opt/mikan/data/panel/mikan.db-wal
   rm -f "$tmp/pg" "$tmp/trace" "$tmp/healthy" "$tmp/start-fail" "$tmp/pg-fail" "$tmp/migrate-fail" \
-    "$tmp/schema" "$tmp/pg-fail-new" "$tmp/start-fail-new" "$tmp/start-fail-old" "$tmp/dump-fail" "$tmp/restore-fail"
+    "$tmp/schema" "$tmp/pg-fail-new" "$tmp/start-fail-new" "$tmp/start-fail-old" "$tmp/dump-fail" "$tmp/restore-fail" \
+    "$tmp/stop-fail"
 }
 
 # A server already on PostgreSQL (0.5.0.0 and later).
@@ -162,6 +166,16 @@ grep -q 'MIKAN_IMAGE=old-image' /opt/mikan/.env
 grep -q 'MIKAN_POSTGRES_PASSWORD=livepassword' /opt/mikan/.env
 [ -e "$tmp/healthy" ]
 if grep -q 'stop postgres' "$tmp/trace"; then echo 'unexpected: stop postgres' >&2; exit 1; fi
+
+# Ctrl+C ends the command that runs: a stop of the panel cut short fails the update, nothing
+# of it is changed, and the panel runs again.
+pg_fixture
+touch "$tmp/stop-fail"
+if "$bin" update new-image >"$tmp/output" 2>&1; then echo 'a stop cut short must fail the update' >&2; exit 1; fi
+grep -q 'the panel runs again' "$tmp/output"
+grep -q 'MIKAN_IMAGE=old-image' /opt/mikan/.env
+[ -e "$tmp/healthy" ]
+[ "$(at 'stop panel')" -lt "$(last 'up -d panel')" ]
 
 # A migration that fails on PostgreSQL goes back to the previous version, compose and all.
 pg_fixture
@@ -262,6 +276,14 @@ grep -q -- "--no-db-snapshot $archive" "$tmp/output"
 grep -q 'NOT saved' "$tmp/output"
 grep -q 'live users, payment77' "$tmp/pg"
 [ ! -e /opt/mikan/data/panel/restore.dump ]
+# A stop cut short (Ctrl+C) replaces nothing, and mikan starts again.
+rm "$tmp/dump-fail"
+echo 'changed after the backup' >"$tmp/pg"
+touch "$tmp/stop-fail"
+if "$bin" restore -y "$archive" >"$tmp/output" 2>&1; then echo 'a stop cut short must fail the restore' >&2; exit 1; fi
+grep -q 'could not be stopped, so nothing was replaced' "$tmp/output"
+grep -q 'changed after the backup' "$tmp/pg"
+[ -e "$tmp/healthy" ]
 
 # A database-only archive (what the panel sends to Telegram, after age -d) puts the dump
 # back and keeps the server's own settings (moved from .env to config.json and secrets/ as
@@ -293,4 +315,4 @@ grep -q 'MIKAN_POSTGRES_PASSWORD=kept' /opt/mikan/.env
 if grep -q 'database restore\|postgres' "$tmp/trace"; then echo 'unexpected: PostgreSQL on an SQLite restore' >&2; exit 1; fi
 [ -e "$tmp/healthy" ]
 strict
-echo 'host updater: strict docker, provisioning rollback, kept database password, PostgreSQL image pulled first, final dump after the stop, PostgreSQL rollback on a failed migration and on an unchanged schema, uncertain commit retry, preserved post-import writes and SQLite archive, startup failure and writer-stop order, restore without a dump left behind, restore without a database snapshot, database-only restore, SQLite restore, no SQLite move by 0.5.1.0 passed'
+echo 'host updater: strict docker, provisioning rollback, kept database password, PostgreSQL image pulled first, final dump after the stop, PostgreSQL rollback on a failed migration and on an unchanged schema, a stop cut short in an update and in a restore, uncertain commit retry, preserved post-import writes and SQLite archive, startup failure and writer-stop order, restore without a dump left behind, restore without a database snapshot, database-only restore, SQLite restore, no SQLite move by 0.5.1.0 passed'

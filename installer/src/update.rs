@@ -413,8 +413,12 @@ fn apply(install: &mut Install, target: &Target, plan: Plan, say: &mut dyn FnMut
     if !install.node {
         // The archive to go back to holds every payment and bot update accepted until the
         // old process shut down (SQLite with its WAL, PostgreSQL dumped now); the one above
-        // proved a backup can be made while nothing had changed yet, and goes.
-        docker::compose_run(&["stop", "panel"])?;
+        // proved a backup can be made while nothing had changed yet, and goes. A stop that
+        // fails (Ctrl+C ends the command that runs, signals.rs) may have stopped the panel:
+        // it is a failed step like the archive, and the panel runs again.
+        if let Err(e) = docker::compose_run(&["stop", "panel"]) {
+            return Outcome::failed(Failed::Archive, e, None, snapshot);
+        }
         match backup::archive_stopped(root, plan.kind, true) {
             Ok(last) => {
                 let _ = fs::remove_file(&snapshot.saved);

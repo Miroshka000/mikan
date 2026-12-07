@@ -26,7 +26,8 @@ pub(super) struct Snapshot {
 pub(super) enum Failed {
     /// Not enough room for the move from SQLite to PostgreSQL: nothing was touched.
     Room,
-    /// The data of the stopped panel could not be archived (only a panel stops to archive).
+    /// The panel could not be stopped, or its data could not be archived once it was (only a
+    /// panel stops to archive).
     Archive,
     /// The .env, the compose file or the database service could not be made ready.
     Prepare,
@@ -156,7 +157,7 @@ pub(super) fn recover(
             if let Err(e) = docker::compose_run(&["up", "-d", "panel"]) {
                 return e;
             }
-            e.context("the data of the stopped panel could not be saved; the update stopped and the panel runs again")
+            e.context("the panel could not be stopped and its data saved; the update stopped and the panel runs again")
         }
         Recovery::RestorePrevious => {
             match restore_previous(root, &install.config, &snapshot.env, &snapshot.compose, footing.was_postgres) {
