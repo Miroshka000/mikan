@@ -4,6 +4,7 @@ import (
 	"context"
 	"reflect"
 	"testing"
+	"time"
 
 	"mikan/internal/panel/tgbot"
 )
@@ -84,5 +85,32 @@ func TestBotRPCLinkTakesANamedSubscription(t *testing.T) {
 	}
 	if rl := botRPC["Owner"]; len(rl.owner) != 1 || rl.owner[0] != 0 {
 		t.Fatalf("Owner's rule does not ask for the owner: %+v", rl)
+	}
+}
+
+// Past the size the accounts talking to the bot are swept of the ones gone quiet, once a
+// minute at most: a note of every update does not walk all of them each time.
+func TestTalkingIsSweptOnceAMinute(t *testing.T) {
+	start := time.Unix(1_800_000_000, 0)
+	now := start
+	tk := talking{clock: func() time.Time { return now }}
+	for id := range int64(talkKept + 1) {
+		tk.mark(id + 1)
+	}
+	// They go quiet five seconds after the next sweep.
+	now = start.Add(talkWindow - 5*time.Second)
+	tk.mark(-1)
+	now = now.Add(20 * time.Second)
+	tk.mark(-2)
+	if n := len(tk.seen.at); n != talkKept+3 {
+		t.Fatalf("swept within a minute of the last sweep: %d left", n)
+	}
+	if tk.recent(1) {
+		t.Fatal("an account quiet for longer than the window still talks")
+	}
+	now = now.Add(talkSweep)
+	tk.mark(-3)
+	if n := len(tk.seen.at); n != 3 || !tk.recent(-1) || !tk.recent(-3) {
+		t.Fatalf("after a minute: %d left", n)
 	}
 }
