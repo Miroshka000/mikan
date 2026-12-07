@@ -476,60 +476,15 @@ func (h *handlers) installExternal(ctx context.Context, in *marketExternalInput)
 	}
 	b := in.Body
 	r := addons.Request{Action: "install", ID: b.ID, Source: addons.SourceExternal, URL: b.URL, Kind: b.Kind, Mode: b.Mode, Permissions: b.Permissions}
-	var bad []error
-	if !addons.ValidID(b.ID) {
-		bad = append(bad, fieldDetail("body.id", "addon_id_invalid", nil))
-	}
-	if !addons.ValidURL(b.URL) && (b.URL != "" || b.Mode != addons.ModeClient) {
-		bad = append(bad, fieldDetail("body.url", "addon_url_invalid", nil))
-	}
-	seen := map[string]bool{}
-	for _, p := range b.Permissions {
-		if seen[p] || !slices.Contains(addons.Permissions, p) {
-			bad = append(bad, fieldDetail("body.permissions", "addon_permissions_invalid", p))
-			break
-		}
-		seen[p] = true
-	}
-	if !b.Confirm {
-		bad = append(bad, fieldDetail("body.confirm", "addon_not_confirmed", nil))
-	}
-	if len(bad) > 0 {
-		return nil, fieldErrs(bad...)
-	}
-	if !r.Valid() {
-		// What the fields above let through and the host would still refuse.
-		return nil, refusal("addon_request_invalid")
+	if err := externalRequestErr(r, b.Confirm); err != nil {
+		return nil, err
 	}
 	st, err := h.addonHost()
 	if err != nil {
 		return nil, err
 	}
-	if !addons.HostTakes(st.HostVersion, b.Permissions) {
-		return nil, huma.Error409Conflict("host_outdated")
-	}
-	// Without the catalog the id cannot be checked against it: refused rather than guessed.
-	c, err := h.catalog(ctx)
-	if err != nil {
-		return nil, huma.Error502BadGateway("catalog_unavailable")
-	}
-	if slices.ContainsFunc(c.Adapters, func(e addons.Entry) bool { return e.ID == b.ID }) {
-		return nil, fieldErr("body.id", "addon_id_taken")
-	}
-	// Another program under this id (a payment adapter, an addon of a source) goes first: an
-	// install over it would take over its tokens.
-	if a, ok := st.Adapters[b.ID]; ok && a.SourceOf() != addons.SourceExternal {
-		return nil, fieldErr("body.id", "addon_id_taken")
-	}
-	board, err := h.sourceBoard(ctx, st, &c, false)
-	if err != nil {
+	if err := h.externalInstallAllowed(ctx, st, r); err != nil {
 		return nil, err
-	}
-	if _, held := board.owners[b.ID]; held || communityIDs(h.community(ctx))[b.ID] {
-		return nil, fieldErr("body.id", "addon_id_taken")
-	}
-	if queued(h.d.Addons, b.ID) {
-		return nil, huma.Error409Conflict("addon_busy")
 	}
 	// Where the code comes from and what it may do; nothing here is a secret. The host first,
 	// as for installMarketplace.
@@ -547,6 +502,69 @@ func (h *handlers) installExternal(ctx context.Context, in *marketExternalInput)
 		return nil, fmt.Errorf("addon %s: the host has the install, its approval is not saved: %w", b.ID, err)
 	}
 	return h.listMarketplace(ctx, nil)
+}
+
+// externalRequestErr refuses the fields of an external addon the host would not take, all
+// of them at once, and the admin's missing word (confirm).
+func externalRequestErr(r addons.Request, confirm bool) error {
+	var bad []error
+	if !addons.ValidID(r.ID) {
+		bad = append(bad, fieldDetail("body.id", "addon_id_invalid", nil))
+	}
+	if !addons.ValidURL(r.URL) && (r.URL != "" || r.Mode != addons.ModeClient) {
+		bad = append(bad, fieldDetail("body.url", "addon_url_invalid", nil))
+	}
+	seen := map[string]bool{}
+	for _, p := range r.Permissions {
+		if seen[p] || !slices.Contains(addons.Permissions, p) {
+			bad = append(bad, fieldDetail("body.permissions", "addon_permissions_invalid", p))
+			break
+		}
+		seen[p] = true
+	}
+	if !confirm {
+		bad = append(bad, fieldDetail("body.confirm", "addon_not_confirmed", nil))
+	}
+	if len(bad) > 0 {
+		return fieldErrs(bad...)
+	}
+	if !r.Valid() {
+		// What the fields above let through and the host would still refuse.
+		return refusal("addon_request_invalid")
+	}
+	return nil
+}
+
+// externalInstallAllowed refuses an external addon the host cannot run now or whose id
+// another addon has: the catalog's, a source's or the registry's, or another program's.
+func (h *handlers) externalInstallAllowed(ctx context.Context, st addons.State, r addons.Request) error {
+	if !addons.HostTakes(st.HostVersion, r.Permissions) {
+		return huma.Error409Conflict("host_outdated")
+	}
+	// Without the catalog the id cannot be checked against it: refused rather than guessed.
+	c, err := h.catalog(ctx)
+	if err != nil {
+		return huma.Error502BadGateway("catalog_unavailable")
+	}
+	if slices.ContainsFunc(c.Adapters, func(e addons.Entry) bool { return e.ID == r.ID }) {
+		return fieldErr("body.id", "addon_id_taken")
+	}
+	// Another program under this id (a payment adapter, an addon of a source) goes first: an
+	// install over it would take over its tokens.
+	if a, ok := st.Adapters[r.ID]; ok && a.SourceOf() != addons.SourceExternal {
+		return fieldErr("body.id", "addon_id_taken")
+	}
+	board, err := h.sourceBoard(ctx, st, &c, false)
+	if err != nil {
+		return err
+	}
+	if _, held := board.owners[r.ID]; held || communityIDs(h.community(ctx))[r.ID] {
+		return fieldErr("body.id", "addon_id_taken")
+	}
+	if queued(h.d.Addons, r.ID) {
+		return huma.Error409Conflict("addon_busy")
+	}
+	return nil
 }
 
 // removeMarketplace asks the host first: one that cannot take the request (addons_unavailable,
