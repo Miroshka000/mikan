@@ -206,19 +206,30 @@ fn fast_tar(root: &Path, members: &[String], file: File) -> std::io::Result<std:
 fn prune(dir: &Path, kind: &str) {
     let Some(keep) = keep(kind) else { return };
     let prefix = format!("{kind}-");
-    let mut names: Vec<String> = fs::read_dir(dir)
+    let mut archives: Vec<((String, u32), String)> = fs::read_dir(dir)
         .map(|d| {
-            d.flatten()
-                .filter_map(|e| e.file_name().into_string().ok())
-                .filter(|n| n.starts_with(&prefix) && n.ends_with(".tar.gz"))
-                .collect()
+            d.flatten().filter_map(|e| e.file_name().into_string().ok()).filter_map(|n| Some((archive_order(&n, &prefix)?, n))).collect()
         })
         .unwrap_or_default();
-    names.sort();
-    let excess = names.len().saturating_sub(keep);
-    for name in names.into_iter().take(excess) {
+    archives.sort();
+    let excess = archives.len().saturating_sub(keep);
+    for (_, name) in archives.into_iter().take(excess) {
         let _ = fs::remove_file(dir.join(name));
     }
+}
+
+/// When an archive was made, from the name create gave it, <prefix><stamp>[-n].tar.gz: its
+/// time, then n (the names do not sort so: "-1" before ".tar.gz", "-10" before "-9"). None
+/// for a name create does not make, a file renamed by hand, which the rotation leaves alone.
+fn archive_order(name: &str, prefix: &str) -> Option<(String, u32)> {
+    let rest = name.strip_prefix(prefix)?.strip_suffix(".tar.gz")?;
+    let (date, rest) = rest.split_once('-')?;
+    let (time, n) = match rest.split_once('-') {
+        Some((time, n)) => (time, n.parse().ok()?),
+        None => (rest, 0),
+    };
+    let digits = |s: &str, len: usize| s.len() == len && s.bytes().all(|b| b.is_ascii_digit());
+    (digits(date, 8) && digits(time, 6)).then(|| (format!("{date}{time}"), n))
 }
 
 fn exists(root: &Path, rel: &str) -> bool {
@@ -1009,6 +1020,27 @@ mod tests {
         );
         assert!(dir.join("pre-postgres-20260105-000000.tar.gz").exists());
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // Two archives in one second are <stamp> and <stamp>-1, and the second is the newer:
+    // the rotation goes by when they were made, not by how their names sort ("-1" before
+    // ".tar.gz", "-10" before "-9"). A file renamed by hand is not the rotation's.
+    #[test]
+    fn the_rotation_goes_by_when_archives_were_made() {
+        let after = ["20261006-000000", "20261007-000000", "20261008-000000", "20261009-000000"];
+        for (older, newer) in [("20261005-000000", "20261005-000000-1"), ("20261005-000000-9", "20261005-000000-10")] {
+            let dir = tmpdir("prune-order");
+            for stamp in after.iter().chain([&older, &newer]) {
+                fs::write(dir.join(format!("pre-update-{stamp}.tar.gz")), "x").unwrap();
+            }
+            fs::write(dir.join("pre-update-before-the-move.tar.gz"), "mine").unwrap();
+            prune(&dir, PRE_UPDATE);
+            assert!(!dir.join(format!("pre-update-{older}.tar.gz")).exists(), "{older} is the oldest");
+            assert!(dir.join(format!("pre-update-{newer}.tar.gz")).exists(), "{newer} stays");
+            assert!(after.iter().all(|s| dir.join(format!("pre-update-{s}.tar.gz")).exists()));
+            assert!(dir.join("pre-update-before-the-move.tar.gz").exists());
+            fs::remove_dir_all(&dir).unwrap();
+        }
     }
 
     // An archive may be somebody else's file. A line break in a value of its config.json
