@@ -143,6 +143,11 @@ function clientErrorPaths(i: Inbound, f: InboundForm): string[] {
   return ["client.server", "client.port", ...(i.client_sni ? ["client.sni"] : [])];
 }
 
+/** The form shows the expert's section (the protocol's own certificate, the client formats): on a node in the expert mode, or for a protocol that has either. */
+export function expertShown(i: Inbound, nodeIsExpert: boolean): boolean {
+  return nodeIsExpert || !!i.has_custom_cert || !!i.client_formats;
+}
+
 /**
  * The keys of the refusals the protocol's form shows under its fields, on any of its tabs; the
  * others (the shared 443, the group of servers, a switch) go over the form. expert: the form
