@@ -472,9 +472,11 @@ func (h *Handler) answer(w http.ResponseWriter, r *http.Request, sub Subscriptio
 		if err != nil {
 			return h.profileFailed(w, cfg, ex, err)
 		}
-		ex.trace.profile(prof, proxies)
+		// The servers of the answer are those sing-box carries, not the ones it left out.
+		ps := singbox.Carried(proxies)
+		ex.trace.profile(prof, ps)
 		profileHeaders(hd, format, profileTitle(cfg, vars))
-		connHeader(hd, conn, cfg.ConnVersion, proxies)
+		connHeader(hd, conn, cfg.ConnVersion, ps)
 		_, _ = w.Write(body)
 	case FormatXray:
 		prof.App = app // whether its xray splits the TLS hello by a mask (finalmask)
@@ -482,9 +484,10 @@ func (h *Handler) answer(w http.ResponseWriter, r *http.Request, sub Subscriptio
 		if err != nil {
 			return h.profileFailed(w, cfg, ex, err)
 		}
-		ex.trace.profile(prof, proxies)
+		ps := xray.Carried(proxies)
+		ex.trace.profile(prof, ps)
 		profileHeaders(hd, format, "")
-		connHeader(hd, conn, cfg.ConnVersion, proxies)
+		connHeader(hd, conn, cfg.ConnVersion, ps)
 		_, _ = w.Write(body)
 	default:
 		links, ps, err := xray.Links(proxies)

@@ -9,6 +9,18 @@ import (
 	"mikan/internal/sub/model"
 )
 
+// Carried are the proxies of ps sing-box carries (singboxOutbound), in their order: the
+// servers a config made of them holds.
+func Carried(ps []model.Proxy) []model.Proxy {
+	var out []model.Proxy
+	for _, x := range ps {
+		if _, ok := singboxOutbound(x); ok {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
 // singboxOutbound is p as a sing-box outbound; false for one sing-box cannot carry: a
 // protocol of mihomo's own, VLESS Encryption, Gecko, XHTTP, a pinned certificate, a
 // Shadowsocks plugin or multiplexing it has no counterpart for.

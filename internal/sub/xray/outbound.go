@@ -10,6 +10,18 @@ import (
 	"mikan/internal/sub/model"
 )
 
+// Carried are the proxies of ps xray carries (outbound), in their order: the servers the
+// configs made of them hold.
+func Carried(ps []model.Proxy) []model.Proxy {
+	var out []model.Proxy
+	for _, x := range ps {
+		if _, ok := outbound(x, "", false); ok {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
 // outbound is p as an outbound of an xray JSON config, tagged tag; false for what xray
 // cannot carry: TUIC, AnyTLS and the mihomo-only protocols, Hysteria2 with Gecko, and a
 // certificate pinned by anything but its SHA-256, for which xray refuses the whole config.

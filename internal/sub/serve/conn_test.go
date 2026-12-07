@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -165,5 +166,31 @@ func TestConnHeader(t *testing.T) {
 	}
 	if w := fetch(t, sub, ua, apps.FeaturesHeader, "Conn"); !strings.HasPrefix(w.Header().Get(ConnHeader), "0.") {
 		t.Errorf("a source that keeps no version: %q", w.Header().Get(ConnHeader))
+	}
+}
+
+// The servers of a sing-box or Xray answer are the ones its core carries: the trace and
+// X-Mikan-Conn hold the config's servers, not those the core left out (a mihomo app that asks
+// for sing-box keeps its XHTTP server, which sing-box has no form of; Xray has no TUIC).
+func TestServedAreWhatTheCoreCarries(t *testing.T) {
+	const ua = "mihomo/1.19.32 Mikan/1.5.0"
+	for format, gone := range map[string]string{FormatSingBox: "VLESS XHTTP", FormatXray: "TUIC"} {
+		sub := newSub(t, apps.Policy{NoBuiltin: true})
+		target := "/" + testToken + "?format=" + format
+		r := httptest.NewRequest(http.MethodGet, target, nil)
+		r.Header.Set("User-Agent", ua)
+		p := handlerOf(sub).Preview(sub, r)
+		named := func(x model.Proxy) bool { return x.Name == gone }
+		if p.Format != format || len(p.Served) == 0 || !slices.ContainsFunc(p.Proxies, named) || slices.ContainsFunc(p.Served, named) {
+			var served []string
+			for _, x := range p.Served {
+				served = append(served, x.Name)
+			}
+			t.Errorf("%s: served %q of %d servers", format, served, len(p.Proxies))
+		}
+		w := fetchAs(t, sub, http.MethodGet, target, ua, apps.FeaturesHeader, "conn")
+		if got := w.Header().Get(ConnHeader); got != ConnVersion(0, p.Served) {
+			t.Errorf("%s: %q, want the version of the servers carried", format, got)
+		}
 	}
 }
