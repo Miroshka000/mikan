@@ -195,6 +195,14 @@ func (udpSource) LocalAddr() net.Addr {
 	return net.UDPAddrFromAddrPort(netip.MustParseAddrPort("192.0.2.5:1001"))
 }
 
+// A config without rules has nothing to pin, even with a scoped network rule in the state.
+func TestDestinationChecksWithoutRules(t *testing.T) {
+	pin := &subjects{named: map[string]bool{"s1": true}}
+	for _, rules := range [][]C.Rule{nil, {}} {
+		installDestinationChecks(rules, pin)
+	}
+}
+
 // A UDP session per destination for the clients scoped rules decide for, and one per
 // socket (full-cone NAT) for everyone else.
 func TestScopedUDPSessionsPerDestination(t *testing.T) {

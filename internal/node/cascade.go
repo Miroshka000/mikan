@@ -77,9 +77,10 @@ func exitRules(st nodeapi.DesiredState) []string {
 }
 
 // installDestinationChecks pins the destinations of the clients a scoped network rule
-// decides for (pin); without such a rule it leaves the rules as they are.
+// decides for (pin); without such a rule, or with no rules to pin, it leaves the rules as
+// they are.
 func installDestinationChecks(rules []C.Rule, pin *subjects) {
-	if pin == nil {
+	if pin == nil || len(rules) == 0 {
 		return
 	}
 	// Preserve literal destinations from the relay before checking the exit's rules.
