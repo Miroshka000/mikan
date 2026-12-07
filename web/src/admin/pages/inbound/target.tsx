@@ -44,6 +44,10 @@ export function TargetPicker({ dest, sni, nodeId, onPick }: { dest: string; sni:
   // A result is about what was checked and where; an edit or another node makes it stale.
   useEffect(() => resetCheck(), [dest, sni, nodeId, resetCheck]);
   const scan = useMutation({ mutationFn: () => unwrap(api.POST("/api/v1/inbounds/scan-targets", { params: { query: { node_id: nodeId } } })) });
+  const resetScan = scan.reset;
+  // The sites found are another node's neighbours, its own site among them: picked on this
+  // node, they would mask it as a name of that one (the copy changes the node).
+  useEffect(() => resetScan(), [nodeId, resetScan]);
   const candidates = scan.data ? [...(scan.data.self_steal?.ok ? [scan.data.self_steal] : []), ...scan.data.results] : [];
   return (
     <div className="-mt-2 mb-4">
