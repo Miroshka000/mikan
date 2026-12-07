@@ -419,9 +419,17 @@ pub fn units_current(panel: bool) -> bool {
 /// does not have: nothing there can start a shell for an operator.
 const TERMINAL_UNITS: [&str; 2] = ["mikan-terminal-request.service", "mikan-terminal-request.path"];
 
-/// Whether the server's settings turn support access off (MIKAN_SUPPORT_ACCESS=off).
+/// The setting of support access in config.json: "off", or no key for on.
+pub const SUPPORT_ACCESS: &str = "MIKAN_SUPPORT_ACCESS";
+
+/// Whether settings turn support access off (MIKAN_SUPPORT_ACCESS=off).
+pub fn support_off(config: &crate::config::Config) -> bool {
+    config.get(SUPPORT_ACCESS) == Some("off")
+}
+
+/// Whether the server's settings turn support access off.
 fn terminal_off() -> bool {
-    crate::config::Config::load(crate::DIR).is_ok_and(|e| e.get("MIKAN_SUPPORT_ACCESS") == Some("off"))
+    crate::config::Config::load(crate::DIR).is_ok_and(|c| support_off(&c))
 }
 
 /// The units a server should have: all of them, or all but the terminal's (terminal_off); a

@@ -181,19 +181,19 @@ enum Cmd {
     #[command(hide = true)]
     PostUpdate,
     /// Support access on this server: off turns it off for good (no access can be opened in
-    /// the panel, no support terminal on this server), on gives the choice back to the panel
-    SupportAccess {
-        #[arg(value_parser = ["on", "off"])]
-        state: String,
-    },
+    /// the panel, no support terminal on this server), on gives the choice back to the panel,
+    /// and with --for allows the support terminal here for that long
+    #[command(subcommand)]
+    SupportAccess(SupportAccessCmd),
     /// Restart the containers
     Restart {
         /// The panel asked for it (a systemd path unit runs this)
         #[arg(long, hide = true)]
         requested: bool,
     },
-    /// One support terminal session the panel opened for a live grant of the terminal level
-    /// (a systemd path unit runs this; it listens on no port and ends with the grant)
+    /// One support terminal session the panel opened for a live grant of the terminal level,
+    /// while root allows the terminal here (support-access on --for; a systemd path unit runs
+    /// this; it listens on no port and ends with the grant or the permission)
     #[command(hide = true)]
     TerminalAgent,
     /// Stop mikan and remove the command; the data stays in /opt/mikan
@@ -202,6 +202,21 @@ enum Cmd {
         #[arg(long, short = 'y')]
         yes: bool,
     },
+}
+
+#[derive(Subcommand)]
+enum SupportAccessCmd {
+    /// Give the choice back to the panel (Settings, Security, Support access). The support
+    /// terminal, a root shell on this server for a grant of that level, also needs --for
+    On {
+        /// Allow the support terminal on this server for this long: 30m, 24h, 7d (7d at most)
+        #[arg(long = "for", value_name = "DURATION", value_parser = terminal::permit::parse_for)]
+        duration: Option<u64>,
+    },
+    /// No support access and no support terminal on this server
+    Off,
+    /// Whether support access is on, and until when the support terminal is allowed
+    Status,
 }
 
 #[derive(Subcommand)]
@@ -318,7 +333,11 @@ fn main() -> ExitCode {
         Some(Cmd::ApiLockdown { state, .. }) if state.as_deref() == Some("off") => apilock::off(),
         Some(Cmd::ApiLockdown { .. }) => apilock::show(),
         Some(Cmd::PostUpdate) => update::converge(&mut out),
-        Some(Cmd::SupportAccess { state }) => ops::support_access(state == "on"),
+        Some(Cmd::SupportAccess(c)) => match c {
+            SupportAccessCmd::On { duration } => ops::support_access_on(duration),
+            SupportAccessCmd::Off => ops::support_access_off(),
+            SupportAccessCmd::Status => ops::support_access_status(),
+        },
         Some(Cmd::Restart { requested: true }) => ops::restart_requested(),
         Some(Cmd::Restart { requested: false }) => ops::restart(),
         Some(Cmd::TerminalAgent) => terminal::agent(),
@@ -381,6 +400,44 @@ fn progress_line() -> impl FnMut(f64) {
         if q != last {
             last = q;
             out(&format!("  {}%", q * 25));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::CommandFactory;
+
+    use super::*;
+
+    fn parse(args: &[&str]) -> Result<Option<Cmd>, clap::Error> {
+        Cli::try_parse_from(std::iter::once("mikan").chain(args.iter().copied())).map(|c| c.cmd)
+    }
+
+    #[test]
+    fn the_commands_are_well_formed() {
+        Cli::command().debug_assert();
+    }
+
+    // on and off as before; the terminal only with a time of a week at most, and only for on.
+    #[test]
+    fn support_access_allows_the_terminal_for_a_time() {
+        assert!(matches!(parse(&["support-access", "on"]), Ok(Some(Cmd::SupportAccess(SupportAccessCmd::On { duration: None })))));
+        assert!(matches!(
+            parse(&["support-access", "on", "--for", "24h"]),
+            Ok(Some(Cmd::SupportAccess(SupportAccessCmd::On { duration: Some(86_400) })))
+        ));
+        assert!(matches!(parse(&["support-access", "off"]), Ok(Some(Cmd::SupportAccess(SupportAccessCmd::Off)))));
+        assert!(matches!(parse(&["support-access", "status"]), Ok(Some(Cmd::SupportAccess(SupportAccessCmd::Status)))));
+        for bad in [
+            &["support-access"][..],
+            &["support-access", "on", "--for", "8d"],
+            &["support-access", "on", "--for"],
+            &["support-access", "off", "--for", "1h"],
+            &["support-access", "status", "--for", "1h"],
+            &["support-access", "maybe"],
+        ] {
+            assert!(parse(bad).is_err(), "{bad:?}");
         }
     }
 }

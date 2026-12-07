@@ -9,6 +9,7 @@ use std::ffi::{CStr, CString};
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::os::fd::OwnedFd;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -112,6 +113,22 @@ impl Dir {
     /// Reads a small regular file; None when it is not there. A link, a directory, a FIFO
     /// and a file larger than limit are errors.
     pub fn read(&self, name: &str, limit: u64) -> Result<Option<Vec<u8>>> {
+        self.read_checked(name, limit, |_| Ok(()))
+    }
+
+    /// Reads a small regular file as read does, and only one that is this user's own (root's)
+    /// with no bit for the group or others: a file the host keeps for itself, which nobody
+    /// but root wrote. Any other file is an error.
+    pub fn read_private(&self, name: &str, limit: u64) -> Result<Option<Vec<u8>>> {
+        self.read_checked(name, limit, |meta| {
+            if meta.uid() != rustix::process::geteuid().as_raw() || meta.mode() & 0o077 != 0 {
+                bail!("{} is not root's alone (owner {}, mode {:o})", self.path.join(name).display(), meta.uid(), meta.mode() & 0o7777);
+            }
+            Ok(())
+        })
+    }
+
+    fn read_checked(&self, name: &str, limit: u64, check: impl FnOnce(&fs::Metadata) -> Result<()>) -> Result<Option<Vec<u8>>> {
         check_name(name)?;
         let shown = || format!("{}", self.path.join(name).display());
         let fd =
@@ -123,9 +140,11 @@ impl Dir {
                 Err(e) => return Err(errno(e, || format!("open {}", shown()))),
             };
         let file = File::from(fd);
-        if !file.metadata()?.is_file() {
+        let meta = file.metadata()?;
+        if !meta.is_file() {
             bail!("{} is not a regular file", shown());
         }
+        check(&meta)?;
         let mut data = Vec::new();
         file.take(limit + 1).read_to_end(&mut data)?;
         if data.len() as u64 > limit {
@@ -149,6 +168,16 @@ impl Dir {
     /// through a link) owned by the panel, then renamed over name, which replaces a link
     /// at name instead of following it.
     pub fn write(&self, name: &str, data: &[u8], mode: u32) -> Result<()> {
+        self.put(name, data, mode, true)
+    }
+
+    /// Writes name as write does, but as the writer's (root's) own: in a directory of root's
+    /// (support/) the panel reads such a file and can neither change nor replace it.
+    pub fn write_own(&self, name: &str, data: &[u8], mode: u32) -> Result<()> {
+        self.put(name, data, mode, false)
+    }
+
+    fn put(&self, name: &str, data: &[u8], mode: u32, to_panel: bool) -> Result<()> {
         check_name(name)?;
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
         let tmp = format!(".{name}.{}.{nanos}", std::process::id());
@@ -164,7 +193,9 @@ impl Dir {
             let mut file = File::from(fd);
             file.write_all(data)?;
             file.sync_all()?;
-            hand_over(&file)?;
+            if to_panel {
+                hand_over(&file)?;
+            }
             rustix::fs::fchmod(&file, Mode::from_raw_mode(mode))?;
             rustix::fs::renameat(&self.fd, tmp.as_str(), &self.fd, name)?;
             Ok(())
@@ -399,6 +430,52 @@ mod tests {
         assert!(dir.read("zero", 10).is_err());
         assert!(dir.read("a/b", 10).is_err());
         assert!(dir.read("..", 10).is_err());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    // A file the host keeps for itself is read only when nobody but root could have written
+    // it, and nobody else reads it: root's own, no bit for the group or others.
+    #[test]
+    fn a_private_file_is_roots_alone() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tmpdir("private");
+        let dir = open(&d, ".");
+        let path = d.join("permit");
+        fs::write(&path, b"{}").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(dir.read_private("permit", 10).unwrap().unwrap(), b"{}");
+        assert!(dir.read_private("missing", 10).unwrap().is_none());
+        for mode in [0o644, 0o640, 0o604, 0o620, 0o602] {
+            fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+            assert!(dir.read_private("permit", 10).is_err(), "mode {mode:o}");
+        }
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o400)).unwrap();
+        assert!(dir.read_private("permit", 10).is_ok());
+        // A link to a good file is no file of root's: it is not followed.
+        symlink(&path, d.join("link")).unwrap();
+        assert!(dir.read_private("link", 10).is_err());
+        fs::write(d.join("big"), vec![b'x'; 11]).unwrap();
+        fs::set_permissions(d.join("big"), fs::Permissions::from_mode(0o600)).unwrap();
+        assert!(dir.read_private("big", 10).is_err());
+        if system_is_root() {
+            std::os::unix::fs::chown(&path, Some(PANEL_UID), Some(0)).unwrap();
+            assert!(dir.read_private("permit", 10).is_err(), "another user's file");
+        }
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    // write_own leaves the file to its writer: in root's support/ the panel cannot change it.
+    #[test]
+    fn an_own_file_stays_the_writers() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tmpdir("own-file");
+        let dir = open(&d, ".");
+        symlink("/etc/passwd", d.join("answer")).unwrap();
+        dir.write_own("answer", b"{}", 0o644).unwrap();
+        let m = fs::symlink_metadata(d.join("answer")).unwrap();
+        assert!(m.is_file(), "the link was replaced, not followed");
+        assert_eq!((m.uid(), m.permissions().mode() & 0o777), (rustix::process::geteuid().as_raw(), 0o644));
+        assert_ne!(fs::read(d.join("answer")).unwrap(), fs::read("/etc/passwd").unwrap());
         fs::remove_dir_all(&d).unwrap();
     }
 

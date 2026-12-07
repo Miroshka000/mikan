@@ -13,6 +13,7 @@ use anyhow::{Context, Result, anyhow, bail};
 
 use crate::config::Config;
 use crate::setup;
+use crate::terminal::{self, permit, permit::Permit};
 use crate::{DIR, acme, addon, docker, hello, host, lock, release, system};
 
 pub struct Install {
@@ -309,17 +310,67 @@ pub fn restart() -> Result<()> {
     Ok(())
 }
 
-/// `mikan support-access on|off`: MIKAN_SUPPORT_ACCESS in config.json, the support terminal's units
-/// (host.rs keeps them away while it is off) and, on a panel, its container, which reads the
-/// variable when it is created.
-pub fn support_access(on: bool) -> Result<()> {
+/// `mikan support-access on [--for D]`: support access is the panel's to give again, and with
+/// --for root allows the support terminal on this server until D from now (terminal/permit.rs).
+/// Without --for the terminal stays as it is, and the last line says how it stands.
+pub fn support_access_on(terminal_for: Option<u64>) -> Result<()> {
     let mut install = Install::load()?;
     let _lock = lock::acquire(lock::Wait::Block, &mut crate::out)?;
-    if on {
-        install.config.remove("MIKAN_SUPPORT_ACCESS");
-    } else {
-        install.config.set("MIKAN_SUPPORT_ACCESS", "off")?;
+    install.config.remove(host::SUPPORT_ACCESS);
+    apply_support_access(&install)?;
+    crate::out("Support access is back in the panel's hands: Settings, Security, Support access.");
+    let root = Path::new(DIR);
+    let now = terminal::now_unix();
+    if let Some(secs) = terminal_for {
+        permit::allow(root, now + secs)?;
     }
+    crate::out(&terminal_line(&permit::read(&permit::host_dir(root)?), now, false));
+    Ok(())
+}
+
+/// `mikan support-access off`: root's permission for the terminal goes first, so that a session
+/// that runs ends within a second whatever comes next; then support access itself.
+pub fn support_access_off() -> Result<()> {
+    let mut install = Install::load()?;
+    let _lock = lock::acquire(lock::Wait::Block, &mut crate::out)?;
+    permit::remove(Path::new(DIR))?;
+    install.config.set(host::SUPPORT_ACCESS, "off")?;
+    apply_support_access(&install)?;
+    crate::out("Support access is off on this server: the panel opens none, and no support terminal runs here.");
+    Ok(())
+}
+
+/// `mikan support-access status`: the setting, and until when the terminal is allowed.
+pub fn support_access_status() -> Result<()> {
+    let install = Install::load()?;
+    let off = host::support_off(&install.config);
+    crate::out(if off {
+        "Support access: off on this server; mikan support-access on gives it back to the panel."
+    } else {
+        "Support access: on; the panel gives it (Settings, Security, Support access)."
+    });
+    let permit = permit::read(&permit::host_dir(Path::new(DIR))?);
+    crate::out(&terminal_line(&permit, terminal::now_unix(), off));
+    Ok(())
+}
+
+/// The support terminal's line, with what to run when it is off.
+fn terminal_line(permit: &Permit, now: u64, access_off: bool) -> String {
+    if access_off {
+        return "Support terminal: off, as support access is.".into();
+    }
+    let state = permit.state(now);
+    match permit {
+        _ if permit.open_until(now).is_some() => format!("Support terminal: {state}; mikan support-access off ends it at once."),
+        Permit::Broken(_) => format!("Support terminal: {state}. mikan support-access on --for 24h writes a good permission."),
+        _ => format!("Support terminal: {state}. To allow it for a while: mikan support-access on --for 24h (7d at most)."),
+    }
+}
+
+/// Puts the setting of support access in force: config.json, the support terminal's units
+/// (host.rs keeps them away while it is off) and, on a panel, its container, which reads the
+/// variable when it is created.
+fn apply_support_access(install: &Install) -> Result<()> {
     docker::ensure_compose(Path::new(DIR), &install.config)?;
     if Path::new("/run/systemd/system").exists() {
         host::install_units(!install.node)?;
@@ -328,11 +379,6 @@ pub fn support_access(on: bool) -> Result<()> {
         docker::compose_run(&["up", "-d"])?;
         setup::wait_ready(None, Duration::from_secs(90))?;
     }
-    crate::out(if on {
-        "Support access is back in the panel's hands: Settings, Security, Support access."
-    } else {
-        "Support access is off on this server: the panel opens none, and no support terminal runs here."
-    });
     Ok(())
 }
 
@@ -486,6 +532,8 @@ pub fn uninstall() -> Result<bool> {
     addon::down();
     addon::drop_network();
     host::remove_units();
+    // A mikan installed here again starts with the terminal off, as any new install does.
+    permit::remove(Path::new(DIR))?;
     crate::apilock::remove();
     if fs::remove_file(host::SYSCTL).is_ok() {
         let _ = system::succeeds("sysctl", &["--system"]);
@@ -507,6 +555,20 @@ mod tests {
         assert!(!shows_link(true, true), "-y: a script, or mikan move");
         assert!(!shows_link(false, false), "a pipe or a log");
         assert!(!shows_link(false, true));
+    }
+
+    // The terminal's line says how it stands and what to run; with support access off there is
+    // no terminal, whatever the permission says.
+    #[test]
+    fn the_terminal_line_says_what_to_run() {
+        let now = 1_800_000_000;
+        let open = terminal_line(&Permit::Until(now + 60), now, false);
+        assert!(open.starts_with("Support terminal: allowed until") && open.contains("mikan support-access off"), "{open}");
+        for off in [Permit::Absent, Permit::Until(now), Permit::Broken("broken".into())] {
+            let line = terminal_line(&off, now, false);
+            assert!(line.starts_with("Support terminal: off") && line.contains("mikan support-access on --for 24h"), "{line}");
+        }
+        assert_eq!(terminal_line(&Permit::Until(now + 60), now, true), "Support terminal: off, as support access is.");
     }
 
     // The link alone on its line, the login under it; what compose says on stderr is not the

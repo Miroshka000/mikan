@@ -1,7 +1,9 @@
 //! The support terminal's host side: `mikan terminal-agent`, which a systemd path unit starts
 //! when the panel, or a node, writes data/<panel|node>/support/terminal/request. This is the
 //! admin's "terminal" level of the support access: a shell on this server, for whoever holds
-//! a live grant that names it. It is not an ssh daemon and listens on no network port.
+//! a live grant that names it, and only while root allows it here (permit.rs: the container
+//! that writes the request cannot write the permission). It is not an ssh daemon and listens
+//! on no network port.
 //!
 //!   request    {"grant_id": N, "target": "panel" | "node:<id>", "expires_at": <unix seconds>,
 //!              "socket": "<name>.sock"}: one request is one session. The panel writes it
@@ -10,6 +12,10 @@
 //!              target of the shape the panel uses and a plain file name.
 //!   revoked    names the grants that ended (ids, whitespace apart; "*" or an empty file: all).
 //!              The panel writes it when a grant is revoked; the session of that grant ends.
+//!   terminal-refused   {"socket": "<name>.sock", "reason": "terminal_off", "at": <unix
+//!              seconds>} in support/, root's: the request named that socket and root has not
+//!              allowed the terminal here, so no socket comes. The panel, which waits for the
+//!              socket, tells the operator at once (internal/hostchan, ErrTerminalOff).
 //!   <socket>   a unix socket in support/, made by the agent for the panel's user alone (0600),
 //!              the one way into the shell. The session is the stream on it: frames of
 //!              `type:u8 length:u32 (big endian) payload`, D data both ways (what the operator
@@ -22,10 +28,12 @@
 //!
 //! The shell runs in its own session, so its process group is killed whole when the session
 //! ends: at the panel's letting go of the socket, 15 minutes without a byte in either
-//! direction, the end of the grant (the time in the request) or its revocation. Whatever
-//! escaped the group (a daemon started with setsid) is killed by the unit: it runs in its own
-//! cgroup and systemd kills the cgroup when the agent ends. Nothing else is left behind: no
-//! user, no key, no cron entry; the socket is removed when it has been used.
+//! direction, the end of the grant (the time in the request) or its revocation, and the end
+//! of root's permission ("expired") or its removal ("revoked"): the agent reads it again on
+//! every tick. Whatever escaped the group (a daemon started with setsid) is killed by the
+//! unit: it runs in its own cgroup and systemd kills the cgroup when the agent ends. Nothing
+//! else is left behind: no user, no key, no cron entry; the socket is removed when it has
+//! been used.
 //!
 //! support/ itself is root's (the panel cannot swap the recordings or the socket for its own);
 //! only terminal/, where the panel writes its request, is the panel's. `prepare` makes the
@@ -50,10 +58,16 @@ use crate::hostreq;
 use crate::ops::Install;
 use crate::panelfs::{Dir, PANEL_UID};
 
+pub mod permit;
+
+use permit::Permit;
+
 /// support/ below data/panel or data/node, root's; terminal/ and recordings/ below it.
 pub const SUPPORT_DIR: &str = "support";
 const TERMINAL_DIR: &str = "terminal";
 const RECORDINGS_DIR: &str = "recordings";
+/// The answer in support/ to a request on a server whose root has not allowed the terminal.
+const REFUSED: &str = "terminal-refused";
 
 /// A session ends after this long without a byte either way.
 const IDLE: Duration = Duration::from_secs(15 * 60);
@@ -185,9 +199,9 @@ pub enum End {
     /// revoked and the panel noticed first, the panel went down).
     Closed,
     Idle,
-    /// The time in the request.
+    /// The time in the request, or the end of root's permission.
     Expired,
-    /// `revoked` named the grant.
+    /// `revoked` named the grant, or root took the permission away.
     Revoked,
     /// The shell ended.
     Exited,
@@ -261,7 +275,7 @@ struct RawRequest {
     socket: String,
 }
 
-fn now_unix() -> u64 {
+pub(crate) fn now_unix() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
@@ -328,36 +342,28 @@ fn check_private(support: &Dir) -> Result<()> {
     Ok(())
 }
 
-/// Takes the request and runs the session it asks for. None: nothing was asked or what was
-/// is no request (it is gone either way and no shell started).
+/// Where a session runs: support/ and terminal/ of the server's data, and /opt/mikan, where
+/// root's permission is (permit.rs).
+struct Place {
+    support: Dir,
+    term: Dir,
+    host: Dir,
+}
+
+/// Takes the request and runs the session it asks for. None: nothing was asked, what was is
+/// no request, or no session may run for it (it is gone either way and no shell started).
 pub fn run(p: &Params) -> Result<Option<Outcome>> {
-    let kind = if p.node { "node" } else { "panel" };
-    let Some(data) = Dir::open(&p.root, &format!("data/{kind}"), false)? else { return Ok(None) };
-    let Some(support) = data.sub(SUPPORT_DIR)? else { return Ok(None) };
-    let Some(term) = support.sub(TERMINAL_DIR)? else { return Ok(None) };
-    let Some(raw) = hostreq::take_bytes(&term)? else { return Ok(None) };
-    check_private(&support)?;
-    let req = match parse_request(&raw, now_unix()) {
-        Ok(r) => r,
-        Err(why) => {
-            crate::out(&format!("support terminal: the request is refused: {why}"));
-            return Ok(None);
-        }
-    };
-    if revoked(&term, req.grant_id) {
-        crate::out(&format!("support terminal: grant {} was revoked before its session began", req.grant_id));
-        return Ok(None);
-    }
-    let rec_fd = make_dir(support.fd(), RECORDINGS_DIR, 0o750, Owner::RootGroupPanel)?;
+    let Some((place, req)) = take(p)? else { return Ok(None) };
+    let rec_fd = make_dir(place.support.fd(), RECORDINGS_DIR, 0o750, Owner::RootGroupPanel)?;
     prune(&rec_fd, now_unix());
-    remove_stale_sockets(&support);
+    remove_stale_sockets(&place.support);
 
     let started = Instant::now();
-    let listener = listen(&support, &req.socket)?;
-    let accepted = accept(&listener, &term, &req, p);
+    let listener = listen(&place.support, &req.socket)?;
+    let accepted = accept(&listener, &place, &req, p);
     drop(listener);
     // One session: the socket goes with the connection.
-    let _ = rustix::fs::unlinkat(support.fd(), req.socket.as_str(), AtFlags::empty());
+    let _ = rustix::fs::unlinkat(place.support.fd(), req.socket.as_str(), AtFlags::empty());
     let mut outcome = Outcome {
         grant_id: req.grant_id,
         target: req.target.clone(),
@@ -375,9 +381,68 @@ pub fn run(p: &Params) -> Result<Option<Outcome>> {
             return Ok(Some(outcome));
         }
     };
-    session(p, &req, &term, &rec_fd, conn, &mut outcome)?;
+    session(p, &req, &place, &rec_fd, conn, &mut outcome)?;
     outcome.seconds = started.elapsed().as_secs();
     Ok(Some(outcome))
+}
+
+/// Takes the request and checks it: the place and the request of a session that may begin,
+/// None otherwise. A request on a server whose root has not allowed the terminal is answered
+/// in support/ (refuse_off), so that the panel need not wait for a socket that never comes.
+fn take(p: &Params) -> Result<Option<(Place, Request)>> {
+    let kind = if p.node { "node" } else { "panel" };
+    let Some(data) = Dir::open(&p.root, &format!("data/{kind}"), false)? else { return Ok(None) };
+    let Some(support) = data.sub(SUPPORT_DIR)? else { return Ok(None) };
+    let Some(term) = support.sub(TERMINAL_DIR)? else { return Ok(None) };
+    let Some(raw) = hostreq::take_bytes(&term)? else { return Ok(None) };
+    check_private(&support)?;
+    let now = now_unix();
+    let req = match parse_request(&raw, now) {
+        Ok(r) => r,
+        Err(why) => {
+            crate::out(&format!("support terminal: the request is refused: {why}"));
+            return Ok(None);
+        }
+    };
+    let host = permit::host_dir(&p.root)?;
+    let allowed = permit::read(&host);
+    if allowed.open_until(now).is_none() {
+        refuse_off(&support, &req.socket, now)?;
+        crate::out(&format!(
+            "support terminal: the request of grant {} is refused, the terminal is {}. As root, mikan support-access on --for 24h allows it.",
+            req.grant_id,
+            allowed.state(now)
+        ));
+        return Ok(None);
+    }
+    if revoked(&term, req.grant_id) {
+        crate::out(&format!("support terminal: grant {} was revoked before its session began", req.grant_id));
+        return Ok(None);
+    }
+    Ok(Some((Place { support, term, host }, req)))
+}
+
+/// Tells the panel that no socket comes for its request: root has not allowed the terminal
+/// on this server. The answer is root's, in root's support/: the panel reads it and cannot
+/// write one.
+fn refuse_off(support: &Dir, socket: &str, now: u64) -> Result<()> {
+    let answer = serde_json::json!({"socket": socket, "reason": "terminal_off", "at": now});
+    support.write_own(REFUSED, answer.to_string().as_bytes(), 0o644)
+}
+
+/// Why the session must end now, if it must: the end of the grant, root's permission over or
+/// taken away, the grant revoked. Read again on every tick.
+fn stop(place: &Place, req: &Request) -> Option<End> {
+    let now = now_unix();
+    if now >= req.expires_at {
+        return Some(End::Expired);
+    }
+    match permit::read(&place.host) {
+        Permit::Until(until) if until > now => {}
+        Permit::Until(_) => return Some(End::Expired),
+        Permit::Absent | Permit::Broken(_) => return Some(End::Revoked),
+    }
+    revoked(&place.term, req.grant_id).then_some(End::Revoked)
 }
 
 /// The socket, made for the panel's user: root's while it is made (nobody else may connect
@@ -413,7 +478,7 @@ enum Accepted {
 }
 
 /// Waits for the panel to connect, for as long as the request is good.
-fn accept(listener: &UnixListener, term: &Dir, req: &Request, p: &Params) -> Accepted {
+fn accept(listener: &UnixListener, place: &Place, req: &Request, p: &Params) -> Accepted {
     let _ = listener.set_nonblocking(true);
     let deadline = Instant::now() + p.accept_wait;
     loop {
@@ -426,11 +491,8 @@ fn accept(listener: &UnixListener, term: &Dir, req: &Request, p: &Params) -> Acc
             Err(e) if e.kind() == ErrorKind::WouldBlock => {}
             Err(_) => return Accepted::End(End::NoClient),
         }
-        if now_unix() >= req.expires_at {
-            return Accepted::End(End::Expired);
-        }
-        if revoked(term, req.grant_id) {
-            return Accepted::End(End::Revoked);
+        if let Some(end) = stop(place, req) {
+            return Accepted::End(end);
         }
         if Instant::now() >= deadline {
             return Accepted::End(End::NoClient);
@@ -842,7 +904,7 @@ fn refuse(conn: &mut UnixStream) {
 
 /// The session: the shell, the recording and the stream to the panel, until one of the ways
 /// it ends.
-fn session(p: &Params, req: &Request, term: &Dir, rec_fd: &OwnedFd, conn: UnixStream, out: &mut Outcome) -> Result<()> {
+fn session(p: &Params, req: &Request, place: &Place, rec_fd: &OwnedFd, conn: UnixStream, out: &mut Outcome) -> Result<()> {
     let mut conn = conn;
     // No recording, no shell: a session that cannot be written down does not begin.
     let (mut rec, rec_name) = match Recording::create(rec_fd, req.grant_id, &req.target, &p.shell[0], (80, 24), p.max_recording) {
@@ -959,11 +1021,8 @@ fn session(p: &Params, req: &Request, term: &Dir, rec_fd: &OwnedFd, conn: UnixSt
             }
             break 'run End::Exited;
         }
-        if now_unix() >= req.expires_at {
-            break 'run End::Expired;
-        }
-        if revoked(term, req.grant_id) {
-            break 'run End::Revoked;
+        if let Some(end) = stop(place, req) {
+            break 'run end;
         }
         if last.elapsed() >= p.idle {
             break 'run End::Idle;
