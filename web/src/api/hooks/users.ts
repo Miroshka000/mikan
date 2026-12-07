@@ -1,0 +1,276 @@
+// The users (clients): the lists, a user's card and its views, and what a change of them reads
+// again (user-cache.ts says how).
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData, type QueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import type { UsersSearch } from "../../admin/search";
+import { offsetAfter } from "../../lib/paging";
+import { api, unwrap, type Schemas, type User } from "../client";
+import { boundaryOf, DEVICE_VIEWS, moreStale, touchedByUser, USER_VIEWS, userIdOf, userOf, withUserRow, type MorePage, type UsersPage } from "../user-cache";
+import { qk } from "./keys";
+
+/** What the list is asked for: left out, a part of the filter is "any" (hidden: everyone, as
+ * the API has it; the Users page asks for "hide"). */
+type UsersFilter = Pick<UsersSearch, "q" | "folder" | "group" | "source"> & {
+  /** "attention": out of traffic, expiring and expired in that order, for the overview. */
+  state: UsersSearch["state"] | "attention";
+  hidden?: "hide" | "show" | "only";
+};
+
+const usersQuery = (f: UsersFilter) => ({
+  state: f.state,
+  q: f.q || undefined,
+  folder: f.folder === undefined ? undefined : String(f.folder),
+  group: f.group === undefined ? undefined : String(f.group),
+  source: f.source,
+  hidden: f.hidden,
+});
+
+/** A card or a picker that shows a few users asks for just those; `refetchInterval` false: no poll. */
+export function useUsers(f: UsersFilter, o: { limit: number; refetchInterval?: number | false }) {
+  return useQuery({
+    queryKey: [...qk.users, "list", f, o.limit],
+    queryFn: ({ signal }) => unwrap(api.GET("/api/v1/users", { params: { query: { ...usersQuery(f), limit: o.limit } }, signal })),
+    placeholderData: keepPreviousData,
+    // Who is online is the only thing in the list that moves on its own; edits refresh it at once.
+    refetchInterval: o.refetchInterval ?? 30_000,
+  });
+}
+
+// The users page asks for as many as the API gives at once, then the next ones ("show more").
+const USERS_PAGE = 500;
+// How long the pages after the first are taken as they are when asked for again.
+const MORE_FRESH_MS = 60_000;
+
+/** The users page's list: its first page and the pages loaded after it. */
+export type UsersPages = {
+  /** The first page: the counts, and what QueryBoundary shows (pending, failed, stale). */
+  head: UseQueryResult<UsersPage>;
+  /** Every page loaded, the first one first; undefined until it came. */
+  pages: UsersPage[] | undefined;
+  hasNextPage: boolean;
+  isFetchingNextPage: boolean;
+  fetchNextPage: () => void;
+  /** The last ask for the pages after the first failed: why. */
+  nextPageError: unknown;
+};
+
+/**
+ * The users page's list, a page at a time. The first page alone is polled and asked again
+ * when the tab comes back: it holds the counts and the top of the list, and every page asked
+ * again at each poll and each change cost the panel a scan of all its users a page. The pages
+ * after it ("show more") are asked again when who is in the list may have changed: a user
+ * added or deleted here, a bulk action, or a first page that ends elsewhere than when they
+ * were read (a client added or gone in the background, moreStale). A change of one user puts
+ * its row in them from the answer (useUserMutation). A picker asks for fewer a page (`limit`)
+ * and polls nothing.
+ */
+export function useUsersPages(f: UsersFilter, opts: { limit?: number; poll?: boolean } = {}): UsersPages {
+  const limit = opts.limit ?? USERS_PAGE;
+  const ask = (offset: number, signal: AbortSignal) => unwrap(api.GET("/api/v1/users", { params: { query: { ...usersQuery(f), limit, offset } }, signal }));
+  const head = useQuery({
+    queryKey: qk.usersHead(f, limit),
+    queryFn: ({ signal }) => ask(0, signal),
+    placeholderData: keepPreviousData,
+    refetchInterval: opts.poll === false ? false : 30_000,
+  });
+  // The pages after the first are loaded once asked for, for this filter only: another one
+  // starts with its first page. Asked for again after a minute (the filter left and taken
+  // again), they come anew.
+  const filter = JSON.stringify(f);
+  const [moreOf, setMoreOf] = useState<string | null>(null);
+  const wanted = moreOf === filter;
+  const more = useInfiniteQuery({
+    queryKey: qk.usersMore(f, limit),
+    // Where the first page ended: a row it had to leave out is not skipped.
+    initialPageParam: head.data?.items.length || limit,
+    // Each page keeps where the first page (as the cache has it) ended when it was read.
+    queryFn: async ({ pageParam, signal, client }): Promise<MorePage> => ({ ...(await ask(pageParam, signal)), after: boundaryOf(client.getQueryData<UsersPage>(qk.usersHead(f, limit))) }),
+    getNextPageParam: (last, _pages, offset) => offsetAfter(offset, last),
+    enabled: wanted,
+    staleTime: MORE_FRESH_MS,
+    refetchOnWindowFocus: false,
+  });
+  const first = head.isPlaceholderData ? undefined : head.data;
+  // Where the first page ends now, while the pages after it follow another end: they are read
+  // again, once for each new end (a read that fails is not repeated until the next one).
+  const stale = wanted && moreStale(first, more.data?.pages) ? boundaryOf(first) : "";
+  const { refetch: refetchMore } = more;
+  useEffect(() => {
+    if (stale) void refetchMore();
+  }, [stale, refetchMore]);
+  const rereading = stale !== "" && more.isFetching;
+  const loaded = wanted ? more.data?.pages : undefined;
+  // The same array while no page changed: the list's rows are worked out from it.
+  const pages = useMemo(() => head.data && [head.data, ...(loaded ?? [])], [head.data, loaded]);
+  return {
+    head,
+    pages,
+    // While the pages after the first are read again, the button waits for them: the last one
+    // read before may end before the list does now.
+    hasNextPage: loaded ? more.hasNextPage || rereading : !!first && offsetAfter(0, first) !== undefined,
+    isFetchingNextPage: wanted && (more.isFetchingNextPage || (more.isPending && more.isFetching) || rereading),
+    fetchNextPage: () => (wanted ? void more.fetchNextPage() : setMoreOf(filter)),
+    nextPageError: wanted && more.isError && !more.isFetching ? more.error : null,
+  };
+}
+
+export function useUser(id: number | undefined) {
+  return useQuery({
+    queryKey: qk.user(id ?? 0),
+    queryFn: ({ signal }) => unwrap(api.GET("/api/v1/users/{id}", { params: { path: { id: id! } }, signal })),
+    enabled: !!id,
+    refetchInterval: 15_000,
+  });
+}
+
+export function useUserTraffic(id: number) {
+  return useQuery({
+    queryKey: qk.userTraffic(id),
+    queryFn: ({ signal }) => unwrap(api.GET("/api/v1/users/{id}/traffic", { params: { path: { id }, query: { range: "30d" } }, signal })),
+  });
+}
+
+export function useDevices(id: number) {
+  return useQuery({
+    queryKey: qk.devices(id),
+    queryFn: ({ signal }) => unwrap(api.GET("/api/v1/users/{id}/devices", { params: { path: { id } }, signal })),
+    refetchInterval: 30_000,
+  });
+}
+
+/** Devices bound to the subscription (each with keys of its own). */
+export function useBoundDevices(id: number) {
+  return useQuery({
+    queryKey: qk.boundDevices(id),
+    queryFn: ({ signal }) => unwrap(api.GET("/api/v1/users/{id}/bound-devices", { params: { path: { id } }, signal })),
+    refetchInterval: 30_000,
+  });
+}
+
+/** Devices banned from a user's subscription; they change only from the card. */
+export function useDeviceBans(id: number) {
+  return useQuery({
+    queryKey: qk.deviceBans(id),
+    queryFn: ({ signal }) => unwrap(api.GET("/api/v1/users/{id}/device-bans", { params: { path: { id } }, signal })),
+  });
+}
+
+/** Where a user is online now, by node and by device: the nodes report every few seconds. */
+export function useUserOnline(id: number) {
+  return useQuery({
+    queryKey: qk.userOnline(id),
+    queryFn: ({ signal }) => unwrap(api.GET("/api/v1/users/{id}/online", { params: { path: { id } }, signal })),
+    refetchInterval: 15_000,
+  });
+}
+
+/** The nodes a user went through: last seen and traffic on each, and where online now. */
+export function useUserNodes(id: number) {
+  return useQuery({
+    queryKey: qk.userNodes(id),
+    queryFn: ({ signal }) => unwrap(api.GET("/api/v1/users/{id}/nodes", { params: { path: { id } }, signal })),
+    refetchInterval: 60_000,
+  });
+}
+
+/**
+ * What a user mutation changes, so that only that is asked again:
+ * - "user": one user (its id in the arguments); the answer that carries the user goes to its
+ *   card and its rows, its own views and the lists' first pages are read again;
+ * - "devices": one user's devices (renaming, unbinding, banning): their views of that user and
+ *   the lists' first pages (the device count), not the traffic, the dashboard or the folders;
+ * - "users": who is in the lists (a user added or deleted, a bulk action): every view of the users.
+ */
+type UserScope = "user" | "devices" | "users";
+
+/**
+ * The card and every row of the user show it as the server answered. A read of the card under
+ * way may have left before the change: its late answer would put the user as it was back over
+ * the card, which is not read again after the change, so it is called off first. The lists'
+ * first pages are read again after any change (refreshUser), which calls off theirs.
+ */
+export async function putUser(qc: QueryClient, u: User) {
+  await qc.cancelQueries({ queryKey: qk.user(u.id), exact: true });
+  qc.setQueryData(qk.user(u.id), u);
+  qc.setQueriesData<UsersPage | InfiniteData<UsersPage, number>>({ queryKey: [...qk.users, "list"] }, (d) => d && withUserRow(d, u));
+  qc.setQueriesData<UsersPage | InfiniteData<UsersPage, number>>({ queryKey: [...qk.users, "pages"] }, (d) => d && withUserRow(d, u));
+}
+
+/** Every view of the users read again, with the counts of the dashboard, the folders and the groups. */
+function refreshUsers(qc: QueryClient) {
+  void qc.invalidateQueries({ queryKey: qk.users });
+  void qc.invalidateQueries({ queryKey: qk.overview });
+  void qc.invalidateQueries({ queryKey: qk.folders });
+  void qc.invalidateQueries({ queryKey: qk.groups });
+}
+
+/**
+ * What a change of one user moves, read again: its own views (`views`; the card left out when
+ * the answer gave it), the first page of every list and the counts: the dashboard's, the
+ * folders', the groups' and whom the removal of the inactive reaches.
+ */
+export function refreshUser(qc: QueryClient, id: number, opts: { views?: ReadonlySet<string>; cardTold?: boolean } = {}) {
+  const views = opts.views ?? USER_VIEWS;
+  void qc.invalidateQueries({ queryKey: qk.users, predicate: (q) => touchedByUser(q.queryKey, id, views, !!opts.cardTold) });
+  if (views === DEVICE_VIEWS) return;
+  void qc.invalidateQueries({ queryKey: [...qk.users, "inactive"] });
+  void qc.invalidateQueries({ queryKey: qk.overview });
+  void qc.invalidateQueries({ queryKey: qk.folders });
+  void qc.invalidateQueries({ queryKey: qk.groups });
+}
+
+/** Mutations that change users refresh the views of them they change (see UserScope). */
+export function useUserMutation<TArgs, TResult>(fn: (args: TArgs) => Promise<TResult>, scope: UserScope = "user") {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: async (answer) => {
+      const u = scope === "user" ? userOf(answer) : undefined;
+      if (u) await putUser(qc, u);
+    },
+    onSettled: (answer, _error, args) => {
+      const id = userIdOf(args);
+      if (scope === "users" || id === undefined) return refreshUsers(qc);
+      refreshUser(qc, id, { views: scope === "devices" ? DEVICE_VIEWS : USER_VIEWS, cardTold: scope === "user" && userOf(answer) !== undefined });
+    },
+  });
+}
+
+export const userActions = {
+  create: (body: Schemas["CreateUserInputBody"]) => unwrap(api.POST("/api/v1/users", { body })),
+  update: ({ id, body }: { id: number; body: Schemas["PatchUserInputBody"] }) =>
+    unwrap(api.PATCH("/api/v1/users/{id}", { params: { path: { id } }, body })),
+  extend: ({ id, ...body }: { id: number } & Schemas["ExtendInputBody"]) => unwrap(api.POST("/api/v1/users/{id}/extend", { params: { path: { id } }, body })),
+  reset: (id: number) => unwrap(api.POST("/api/v1/users/{id}/reset-traffic", { params: { path: { id } } })),
+  /** A new link; notify_telegram asks the bot to send it to the client. */
+  reissue: ({ id, notify_telegram }: { id: number; notify_telegram: boolean }) =>
+    unwrap(api.POST("/api/v1/users/{id}/reissue", { params: { path: { id } }, body: { notify_telegram } })),
+  remove: (id: number) => unwrap(api.DELETE("/api/v1/users/{id}", { params: { path: { id } } })),
+  batch: (body: Schemas["CreateUsersBatchInputBody"]) => unwrap(api.POST("/api/v1/users/batch", { body })),
+  bulk: (body: Schemas["BulkInputBody"]) => unwrap(api.POST("/api/v1/users/bulk", { body })),
+  bulkPreview: (body: Schemas["BulkInputBody"]) => unwrap(api.POST("/api/v1/users/bulk/preview", { body })),
+  setNextTariff: ({ id, ...body }: { id: number } & Schemas["NextTariffInputBody"]) =>
+    unwrap(api.PUT("/api/v1/users/{id}/next-tariff", { params: { path: { id } }, body })),
+  clearNextTariff: (id: number) => unwrap(api.DELETE("/api/v1/users/{id}/next-tariff", { params: { path: { id } } })),
+  unbindDevice: ({ id, device }: { id: number; device: number }) =>
+    unwrap(api.DELETE("/api/v1/users/{id}/bound-devices/{device}", { params: { path: { id, device } } })),
+  renameDevice: ({ id, device, name }: { id: number; device: number; name: string }) =>
+    unwrap(api.PATCH("/api/v1/users/{id}/bound-devices/{device}", { params: { path: { id, device } }, body: { name } })),
+  banDevice: ({ id, device }: { id: number; device: number }) => unwrap(api.POST("/api/v1/users/{id}/bound-devices/{device}/ban", { params: { path: { id, device } } })),
+  unbanDevice: ({ id, ban }: { id: number; ban: number }) => unwrap(api.DELETE("/api/v1/users/{id}/device-bans/{ban}", { params: { path: { id, ban } } })),
+  /** Close the user's open connections and keep the access: on every node, or one node's of one set of keys. */
+  resetConnections: ({ id, ...body }: { id: number } & Schemas["ResetConnectionsInputBody"]) =>
+    unwrap(api.POST("/api/v1/users/{id}/reset-connections", { params: { path: { id } }, body })),
+};
+
+/** One paid period: a month up to the billing day, or 30 days without one. */
+export const onePeriod = (u: Pick<User, "billing_day">): Schemas["ExtendInputBody"] => (u.billing_day != null ? { months: 1 } : { days: 30 });
+
+export function useUserGrants(id: number) {
+  return useQuery({ queryKey: qk.userGrants(id), queryFn: ({ signal }) => unwrap(api.GET("/api/v1/users/{id}/grants", { params: { path: { id } }, signal })) });
+}
+
+/** The latest requests of a user's subscription, newest first. */
+export function useUserSubLog(id: number) {
+  return useQuery({ queryKey: qk.userSubLog(id), queryFn: ({ signal }) => unwrap(api.GET("/api/v1/users/{id}/sub-log", { params: { path: { id }, query: { limit: 50 } }, signal })) });
+}
