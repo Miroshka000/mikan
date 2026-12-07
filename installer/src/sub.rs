@@ -312,15 +312,7 @@ fn start_relay(args: &[&str], new_token: Option<&str>) -> Result<()> {
             chown(state.join(ACME), Some(PANEL_UID), Some(PANEL_UID))?;
             write_token(state, token)?;
         }
-        relay_docker(args)?;
-        if let Err(e) = relay_docker(&["start", CONTAINER]) {
-            let _back = crate::signals::steadfast();
-            if relay_docker(&["rm", "-f", CONTAINER]).is_err() {
-                return Err(e.context("the failed container could not be removed; its configuration was kept"));
-            }
-            return Err(e);
-        }
-        Ok(())
+        create_relay(args, relay_docker)
     })();
     if new_token.is_some() && result.is_err() && !system::succeeds("docker", &["container", "inspect", CONTAINER]) {
         let _ = fs::remove_file(state.join(TOKEN_FILE));
@@ -328,6 +320,19 @@ fn start_relay(args: &[&str], new_token: Option<&str>) -> Result<()> {
         let _ = fs::remove_dir(state);
     }
     result
+}
+
+/// Creates the relay's container and starts it; one that does not start is removed.
+fn create_relay(args: &[&str], mut docker: impl FnMut(&[&str]) -> Result<()>) -> Result<()> {
+    docker(args)?;
+    if let Err(e) = docker(&["start", CONTAINER]) {
+        let _back = crate::signals::steadfast();
+        if docker(&["rm", "-f", CONTAINER]).is_err() {
+            return Err(e.context("the failed container could not be removed; its configuration was kept"));
+        }
+        return Err(e);
+    }
+    Ok(())
 }
 
 fn update_relay(args: &[&str], verify_https: impl FnOnce() -> Result<()>) -> Result<()> {
