@@ -178,7 +178,8 @@ export function useUsersPages(f: UsersFilter, opts: { limit?: number; poll?: boo
   const wanted = moreOf === filter;
   const more = useInfiniteQuery({
     queryKey: qk.usersMore(f, limit),
-    initialPageParam: limit,
+    // Where the first page ended: a row it had to leave out is not skipped.
+    initialPageParam: head.data?.items.length || limit,
     queryFn: ({ pageParam, signal }) => ask(pageParam, signal),
     getNextPageParam: (last, _pages, offset) => offsetAfter(offset, last),
     enabled: wanted,
