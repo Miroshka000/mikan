@@ -140,17 +140,38 @@ func SetClientFormats(t Template, cf *ClientFormats) error {
 	}
 	m := map[string]any{}
 	if len(cf.Clash) > 0 {
-		m[formatsClash] = DeepCopy(cf.Clash)
+		m[formatsClash] = integers(DeepCopy(cf.Clash))
 	}
 	if len(cf.Singbox) > 0 {
-		m[formatsSingbox] = DeepCopy(cf.Singbox)
+		m[formatsSingbox] = integers(DeepCopy(cf.Singbox))
 	}
 	if len(cf.Xray) > 0 {
-		m[formatsXray] = DeepCopy(cf.Xray)
+		m[formatsXray] = integers(DeepCopy(cf.Xray))
 	}
 	if cf.URI != "" {
 		m[formatsURI] = cf.URI
 	}
 	setExt(t, m, extClientFormats)
 	return nil
+}
+
+// integers is v, a copy of its own of a value JSON decoded, with its whole numbers made
+// integers in place: JSON's numbers are float64, and YAML writes a float64 from a million on
+// with an exponent (8.388608e+06), which is no integer to an app.
+func integers(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		for k, e := range x {
+			x[k] = integers(e)
+		}
+	case []any:
+		for i, e := range x {
+			x[i] = integers(e)
+		}
+	case float64:
+		if n, ok := toInt(x); ok {
+			return n
+		}
+	}
+	return v
 }

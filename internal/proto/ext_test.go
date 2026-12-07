@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -124,6 +125,31 @@ func TestExtKeepsTheNumbersOfClientFormats(t *testing.T) {
 	cf.Clash["initial-stream-receive-window"] = 1
 	if v := tpl.Ext().ClientFormats.Clash["initial-stream-receive-window"]; v != 8388608 {
 		t.Fatalf("the template changed with the copy: %#v", v)
+	}
+}
+
+// The panel's API takes an expert's own client config as JSON, whose numbers are float64: the
+// template keeps the whole ones as integers, which YAML wrote from a million on as floats
+// (8.388608e+06), and the others as they are.
+func TestClientFormatsFromJSONKeepTheirIntegers(t *testing.T) {
+	var cf ClientFormats
+	if err := json.Unmarshal([]byte(`{"clash":{"initial-stream-receive-window":8388608,"ratio":1.5,"opts":{"list":[1,2.5]}}}`), &cf); err != nil {
+		t.Fatal(err)
+	}
+	tpl := mustParse(t, "type: hysteria2\n")
+	if err := SetClientFormats(tpl, &cf); err != nil {
+		t.Fatal(err)
+	}
+	src := Marshal(tpl)
+	if !strings.Contains(src, "initial-stream-receive-window: 8388608\n") {
+		t.Fatalf("the window is not the integer:\n%s", src)
+	}
+	want := map[string]any{"initial-stream-receive-window": 8388608, "ratio": 1.5, "opts": map[string]any{"list": []any{1, 2.5}}}
+	if got := mustParse(t, src).Ext().ClientFormats; got == nil || !reflect.DeepEqual(got.Clash, want) {
+		t.Fatalf("stored %#v", got)
+	}
+	if cf.Clash["initial-stream-receive-window"] != float64(8388608) {
+		t.Fatalf("the caller's config changed: %#v", cf.Clash)
 	}
 }
 
