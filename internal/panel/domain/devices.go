@@ -409,10 +409,10 @@ func (d *Devices) ForgetIdle(ctx context.Context) (int, error) {
 	total := 0
 	var err error
 	for {
-		var n int
-		n, err = d.forgetIdleBatch(ctx, now)
+		var chosen, n int
+		chosen, n, err = d.forgetIdleBatch(ctx, now)
 		total += n
-		if err != nil || n < idleBatch {
+		if err != nil || chosen < idleBatch {
 			break
 		}
 	}
@@ -424,13 +424,18 @@ func (d *Devices) ForgetIdle(ctx context.Context) (int, error) {
 	return total, err
 }
 
-// forgetIdleBatch forgets up to idleBatch of the idle devices, the longest unseen first, on
-// one transaction, and says how many.
-func (d *Devices) forgetIdleBatch(ctx context.Context, now time.Time) (int, error) {
-	n := 0
-	err := d.st.Tx(ctx, func(q *db.Queries) error {
-		n = 0
-		devs, err := q.ListIdleBoundDevices(ctx, db.ListIdleBoundDevicesParams{Before: now.Add(-DeviceIdle).Unix(), Lim: idleBatch})
+// forgetIdleBatch forgets up to idleBatch of the idle devices and says how many it chose and
+// how many it forgot. They are chosen before the transaction: last_seen has no index, and
+// a scan of the table on a serializable transaction would lock all of it against the devices
+// bound meanwhile. The transaction forgets the chosen ones still idle, by their ids.
+func (d *Devices) forgetIdleBatch(ctx context.Context, now time.Time) (chosen, forgotten int, err error) {
+	before := now.Add(-DeviceIdle).Unix()
+	ids, err := d.st.Q.ListIdleBoundDeviceIDs(ctx, db.ListIdleBoundDeviceIDsParams{Before: before, Lim: idleBatch})
+	if err != nil || len(ids) == 0 {
+		return 0, 0, err
+	}
+	err = d.st.Tx(ctx, func(q *db.Queries) error {
+		devs, err := q.DeleteIdleBoundDevices(ctx, db.DeleteIdleBoundDevicesParams{Ids: ids, Before: before})
 		if err != nil {
 			return err
 		}
@@ -441,20 +446,17 @@ func (d *Devices) forgetIdleBatch(ctx context.Context, now time.Time) (int, erro
 					return err
 				}
 			}
-			if err := q.DeleteBoundDevice(ctx, dev.ID); err != nil {
-				return err
-			}
 			if err := emitDevice(ctx, q, now, events.DeviceUnbound, dev.UserID, dev, events.UnboundIdle); err != nil {
 				return err
 			}
-			n++
 		}
+		forgotten = len(devs)
 		return nil
 	})
 	if err != nil {
-		return 0, err
+		return len(ids), 0, err
 	}
-	return n, nil
+	return len(ids), forgotten, nil
 }
 
 // burnDevices burns the slots of a user's devices with ids and forgets all devices, telling

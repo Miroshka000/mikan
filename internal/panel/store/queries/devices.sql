@@ -7,10 +7,16 @@ SELECT * FROM bound_devices WHERE id = $1 AND user_id = $2;
 -- name: ListBoundDevices :many
 SELECT * FROM bound_devices WHERE user_id = $1 ORDER BY created_at, id;
 
--- name: ListIdleBoundDevices :many
--- The devices last seen before `before`, the longest unseen first, lim at most: a backlog is
--- forgotten over a few short transactions.
-SELECT * FROM bound_devices WHERE last_seen < sqlc.arg(before)::bigint ORDER BY last_seen LIMIT sqlc.arg(lim)::int;
+-- name: ListIdleBoundDeviceIDs :many
+-- Up to lim of the devices last seen before `before`, in no order: a backlog is forgotten
+-- over a few short transactions. last_seen has no index (a device's every visit writes it), so
+-- this scan runs before the transaction, where it takes no lock on the whole table.
+SELECT id FROM bound_devices WHERE last_seen < sqlc.arg(before)::bigint LIMIT sqlc.arg(lim)::int;
+
+-- name: DeleteIdleBoundDevices :many
+-- The devices of ids still last seen before `before`: one seen since it was chosen stays.
+DELETE FROM bound_devices WHERE id = ANY(sqlc.arg(ids)::bigint[]) AND last_seen < sqlc.arg(before)::bigint
+RETURNING *;
 
 -- name: CountBoundDevices :one
 SELECT count(*) FROM bound_devices WHERE user_id = $1;

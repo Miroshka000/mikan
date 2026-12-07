@@ -229,6 +229,53 @@ func (q *Queries) DeleteExpiredBans(ctx context.Context, until sql.NullInt64) er
 	return err
 }
 
+const deleteIdleBoundDevices = `-- name: DeleteIdleBoundDevices :many
+DELETE FROM bound_devices WHERE id = ANY($1::bigint[]) AND last_seen < $2::bigint
+RETURNING id, user_id, hwid, slot_id, os, os_version, model, app, last_ip, created_at, last_seen, name
+`
+
+type DeleteIdleBoundDevicesParams struct {
+	Ids    []int64
+	Before int64
+}
+
+// The devices of ids still last seen before `before`: one seen since it was chosen stays.
+func (q *Queries) DeleteIdleBoundDevices(ctx context.Context, arg DeleteIdleBoundDevicesParams) ([]BoundDevice, error) {
+	rows, err := q.db.QueryContext(ctx, deleteIdleBoundDevices, pq.Array(arg.Ids), arg.Before)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []BoundDevice{}
+	for rows.Next() {
+		var i BoundDevice
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Hwid,
+			&i.SlotID,
+			&i.Os,
+			&i.OsVersion,
+			&i.Model,
+			&i.App,
+			&i.LastIp,
+			&i.CreatedAt,
+			&i.LastSeen,
+			&i.Name,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deleteLinkReissuesBefore = `-- name: DeleteLinkReissuesBefore :exec
 DELETE FROM link_reissues WHERE at < $1
 `
@@ -502,43 +549,31 @@ func (q *Queries) ListDeviceSlots(ctx context.Context) ([]ListDeviceSlotsRow, er
 	return items, nil
 }
 
-const listIdleBoundDevices = `-- name: ListIdleBoundDevices :many
-SELECT id, user_id, hwid, slot_id, os, os_version, model, app, last_ip, created_at, last_seen, name FROM bound_devices WHERE last_seen < $1::bigint ORDER BY last_seen LIMIT $2::int
+const listIdleBoundDeviceIDs = `-- name: ListIdleBoundDeviceIDs :many
+SELECT id FROM bound_devices WHERE last_seen < $1::bigint LIMIT $2::int
 `
 
-type ListIdleBoundDevicesParams struct {
+type ListIdleBoundDeviceIDsParams struct {
 	Before int64
 	Lim    int32
 }
 
-// The devices last seen before `before`, the longest unseen first, lim at most: a backlog is
-// forgotten over a few short transactions.
-func (q *Queries) ListIdleBoundDevices(ctx context.Context, arg ListIdleBoundDevicesParams) ([]BoundDevice, error) {
-	rows, err := q.db.QueryContext(ctx, listIdleBoundDevices, arg.Before, arg.Lim)
+// Up to lim of the devices last seen before `before`, in no order: a backlog is forgotten
+// over a few short transactions. last_seen has no index (a device's every visit writes it), so
+// this scan runs before the transaction, where it takes no lock on the whole table.
+func (q *Queries) ListIdleBoundDeviceIDs(ctx context.Context, arg ListIdleBoundDeviceIDsParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listIdleBoundDeviceIDs, arg.Before, arg.Lim)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []BoundDevice{}
+	items := []int64{}
 	for rows.Next() {
-		var i BoundDevice
-		if err := rows.Scan(
-			&i.ID,
-			&i.UserID,
-			&i.Hwid,
-			&i.SlotID,
-			&i.Os,
-			&i.OsVersion,
-			&i.Model,
-			&i.App,
-			&i.LastIp,
-			&i.CreatedAt,
-			&i.LastSeen,
-			&i.Name,
-		); err != nil {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
 			return nil, err
 		}
-		items = append(items, i)
+		items = append(items, id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
