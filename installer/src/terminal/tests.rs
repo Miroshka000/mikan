@@ -1,3 +1,4 @@
+use super::recording::{is_recording_name, utf8_chunk};
 use super::*;
 use crate::testdir::tmpdir;
 

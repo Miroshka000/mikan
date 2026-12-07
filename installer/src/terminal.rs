@@ -39,17 +39,14 @@
 //! only terminal/, where the panel writes its request, is the panel's. `prepare` makes the
 //! three and `mikan update` runs it (panelfs::own_dirs).
 
-use std::fs::File;
 use std::io::{ErrorKind, Read, Write};
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
-use rustix::fs::{AtFlags, FileType, Gid, Mode, OFlags, Uid};
+use rustix::fs::{AtFlags, Gid, Mode, OFlags, Uid};
 use rustix::io::Errno;
 use serde::Deserialize;
 
@@ -58,9 +55,17 @@ use crate::hostreq;
 use crate::ops::Install;
 use crate::panelfs::{Dir, PANEL_UID};
 
+mod frame;
 pub mod permit;
+mod recording;
+mod shell;
 
+pub use recording::sweep;
+
+use frame::{DATA, EXIT, FrameReader, HELLO, RESIZE, exit_payload, frame, hello_payload};
 use permit::Permit;
+use recording::{MAX_RECORDING, Recording, prune};
+use shell::Shell;
 
 /// support/ below data/panel or data/node, root's; terminal/ and recordings/ below it.
 pub const SUPPORT_DIR: &str = "support";
@@ -77,11 +82,6 @@ const TICK: Duration = Duration::from_millis(500);
 /// How long the agent waits for the panel to connect before it gives up (no shell is
 /// started for nobody).
 const ACCEPT_WAIT: Duration = Duration::from_secs(60);
-/// Recordings are kept this long.
-const KEEP: Duration = Duration::from_secs(30 * 24 * 3600);
-/// A recording stops the session here: the panel hands the file to the admin in one answer,
-/// which is capped (nodeapi.MaxResponse, 8 MiB).
-const MAX_RECORDING: u64 = 7 << 20;
 /// A grant lasts 24 hours at most; the request may not name a later end than that and a
 /// little slack.
 const MAX_LIFE: u64 = 24 * 3600 + 300;
@@ -92,11 +92,6 @@ pub const FRAME_MAX: usize = 64 << 10;
 /// Output waiting for the panel beyond this makes the agent stop reading the shell until
 /// the panel catches up.
 const OUT_LIMIT: usize = 1 << 20;
-
-const DATA: u8 = b'D';
-const RESIZE: u8 = b'R';
-const HELLO: u8 = b'H';
-const EXIT: u8 = b'X';
 
 const DIR_FLAGS: OFlags = OFlags::RDONLY.union(OFlags::DIRECTORY).union(OFlags::NOFOLLOW).union(OFlags::CLOEXEC);
 
@@ -530,335 +525,6 @@ fn poll(fds: &mut [libc::pollfd], timeout: Duration) -> std::io::Result<usize> {
 }
 
 // ---- frames -------------------------------------------------------------------------
-
-/// One frame, ready to send.
-fn frame(kind: u8, payload: &[u8]) -> Vec<u8> {
-    let mut f = Vec::with_capacity(5 + payload.len());
-    f.push(kind);
-    f.extend_from_slice(&(payload.len() as u32).to_be_bytes());
-    f.extend_from_slice(payload);
-    f
-}
-
-/// The payload of the hello frame: the recording of this session and the end of its grant.
-/// internal/hostchan (TerminalHello) reads it; tests.rs and terminal_test.go hold the same
-/// sample so that the two stay one format.
-fn hello_payload(recording: &str, expires_at: u64) -> String {
-    serde_json::json!({"recording": recording, "expires_at": expires_at}).to_string()
-}
-
-/// The payload of the exit frame: why the session ended and the shell's exit code, if it had
-/// one (internal/hostchan TerminalEnd).
-fn exit_payload(end: End, code: Option<i32>) -> String {
-    serde_json::json!({"reason": end.as_str(), "code": code}).to_string()
-}
-
-/// The frames the panel sends, put together from what arrives in pieces.
-#[derive(Default)]
-struct FrameReader {
-    buf: Vec<u8>,
-}
-
-impl FrameReader {
-    /// Adds bytes and returns the frames they complete. Err: a frame that is no frame of the
-    /// panel's (a type it never sends, a payload beyond FRAME_MAX): the session ends.
-    fn feed(&mut self, data: &[u8]) -> std::result::Result<Vec<(u8, Vec<u8>)>, &'static str> {
-        self.buf.extend_from_slice(data);
-        let mut out = Vec::new();
-        let mut at = 0;
-        loop {
-            let rest = &self.buf[at..];
-            if rest.len() < 5 {
-                break;
-            }
-            let kind = rest[0];
-            if kind != DATA && kind != RESIZE {
-                return Err("a frame the panel does not send");
-            }
-            let len = u32::from_be_bytes([rest[1], rest[2], rest[3], rest[4]]) as usize;
-            if len > FRAME_MAX {
-                return Err("a frame too large");
-            }
-            if rest.len() < 5 + len {
-                break;
-            }
-            out.push((kind, rest[5..5 + len].to_vec()));
-            at += 5 + len;
-        }
-        self.buf.drain(..at);
-        Ok(out)
-    }
-}
-
-// ---- the recording ----------------------------------------------------------------
-
-/// An asciicast v2 file: a header line, then `[seconds, "o"|"i"|"r", data]` lines.
-struct Recording {
-    file: File,
-    started: Instant,
-    size: u64,
-    max: u64,
-    carry_in: Vec<u8>,
-    carry_out: Vec<u8>,
-}
-
-impl Recording {
-    /// Makes the file in recordings/ (never over another, never through a link) and writes
-    /// the header. Returns it with its name.
-    fn create(rec_fd: &OwnedFd, grant: u64, target: &str, shell: &str, size: (u16, u16), max: u64) -> Result<(Self, String)> {
-        let now = now_unix();
-        let mut last = None;
-        for step in 0..8 {
-            let name = format!("{grant}-{}.cast", now + step);
-            match rustix::fs::openat(
-                rec_fd,
-                name.as_str(),
-                OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-                Mode::from_raw_mode(0o640),
-            ) {
-                Ok(fd) => {
-                    let file = File::from(fd);
-                    if rustix::process::geteuid().is_root() {
-                        rustix::fs::fchown(&file, Some(Uid::from_raw(0)), Some(Gid::from_raw(PANEL_UID))).context("chown the recording")?;
-                    }
-                    rustix::fs::fchmod(&file, Mode::from_raw_mode(0o640)).context("chmod the recording")?;
-                    let mut rec = Self { file, started: Instant::now(), size: 0, max, carry_in: Vec::new(), carry_out: Vec::new() };
-                    let header = serde_json::json!({
-                        "version": 2, "width": size.0, "height": size.1, "timestamp": now,
-                        "title": format!("mikan support, grant {grant}, {target}"),
-                        "env": {"TERM": TERM, "SHELL": shell},
-                    });
-                    rec.line(&format!("{header}\n"))?;
-                    return Ok((rec, name));
-                }
-                Err(Errno::EXIST) => last = Some(Errno::EXIST),
-                Err(e) => return Err(errno(e, || format!("create the recording {name}"))),
-            }
-        }
-        bail!("the recording's name is taken: {:?}", last)
-    }
-
-    fn line(&mut self, text: &str) -> Result<()> {
-        if self.size + text.len() as u64 > self.max {
-            bail!("the recording is full");
-        }
-        self.file.write_all(text.as_bytes()).context("write the recording")?;
-        self.size += text.len() as u64;
-        Ok(())
-    }
-
-    fn event(&mut self, kind: &str, text: &str) -> Result<()> {
-        let t = (self.started.elapsed().as_secs_f64() * 1e6).round() / 1e6;
-        let line = serde_json::to_string(&(t, kind, text))?;
-        self.line(&format!("{line}\n"))
-    }
-
-    /// Bytes the operator typed ("i") or the shell printed ("o"): text as far as it is text.
-    fn data(&mut self, input: bool, bytes: &[u8]) -> Result<()> {
-        let carry = if input { &mut self.carry_in } else { &mut self.carry_out };
-        let text = utf8_chunk(carry, bytes);
-        if text.is_empty() {
-            return Ok(());
-        }
-        self.event(if input { "i" } else { "o" }, &text)
-    }
-
-    fn finish(self) {
-        let _ = self.file.sync_all();
-    }
-}
-
-/// The text in a chunk of bytes: what is not UTF-8 becomes U+FFFD, and the start of a
-/// character that continues in the next chunk waits in carry.
-fn utf8_chunk(carry: &mut Vec<u8>, data: &[u8]) -> String {
-    carry.extend_from_slice(data);
-    let mut out = String::new();
-    let mut at = 0;
-    loop {
-        match std::str::from_utf8(&carry[at..]) {
-            Ok(s) => {
-                out.push_str(s);
-                carry.clear();
-                return out;
-            }
-            Err(e) => {
-                let good = e.valid_up_to();
-                out.push_str(std::str::from_utf8(&carry[at..at + good]).unwrap_or_default());
-                at += good;
-                match e.error_len() {
-                    Some(n) => {
-                        out.push('\u{FFFD}');
-                        at += n;
-                    }
-                    None => {
-                        // Cut in the middle of a character: it is finished by the next chunk.
-                        carry.drain(..at);
-                        return out;
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// Removes recordings older than KEEP: files of the recordings' own name only, never
-/// through a link.
-fn prune(rec_fd: &OwnedFd, now: u64) {
-    let Ok(dir) = rustix::fs::Dir::read_from(rec_fd) else { return };
-    let cut = now as i64 - KEEP.as_secs() as i64;
-    for entry in dir.flatten() {
-        let name = entry.file_name().to_owned();
-        let Ok(text) = name.to_str() else { continue };
-        if !is_recording_name(text) {
-            continue;
-        }
-        let Ok(st) = rustix::fs::statat(rec_fd, name.as_c_str(), AtFlags::SYMLINK_NOFOLLOW) else { continue };
-        if FileType::from_raw_mode(st.st_mode) == FileType::RegularFile && st.st_mtime < cut {
-            let _ = rustix::fs::unlinkat(rec_fd, name.as_c_str(), AtFlags::empty());
-        }
-    }
-}
-
-/// The daily sweep of old recordings, for a server that has had no terminal session since:
-/// `mikan update` (its timer runs every day, whether or not an update is due) calls it for
-/// the panel's and the node's data. Nothing is made here: no support/recordings, no sweep.
-pub fn sweep(root: &Path) {
-    for kind in ["panel", "node"] {
-        if let Err(e) = sweep_kind(root, kind) {
-            crate::out(&format!("support recordings of data/{kind} are not swept: {e:#}"));
-        }
-    }
-}
-
-fn sweep_kind(root: &Path, kind: &str) -> Result<()> {
-    let Some(data) = Dir::open(root, &format!("data/{kind}"), false)? else { return Ok(()) };
-    let Some(support) = data.sub(SUPPORT_DIR)? else { return Ok(()) };
-    let Some(rec) = support.sub(RECORDINGS_DIR)? else { return Ok(()) };
-    prune(rec.fd(), now_unix());
-    Ok(())
-}
-
-/// `<grant>-<unix time>.cast`: what the agent names a recording, and the only names the panel
-/// lists.
-fn is_recording_name(n: &str) -> bool {
-    let Some(base) = n.strip_suffix(".cast") else { return false };
-    let Some((a, b)) = base.split_once('-') else { return false };
-    let digits = |s: &str| !s.is_empty() && s.len() <= 20 && s.bytes().all(|c| c.is_ascii_digit());
-    digits(a) && digits(b)
-}
-
-// ---- the shell --------------------------------------------------------------------
-
-const TERM: &str = "xterm-256color";
-
-/// The shell on a pty, in its own session and so its own process group.
-struct Shell {
-    master: File,
-    child: Child,
-    pgid: libc::pid_t,
-}
-
-fn set_flag(fd: RawFd, flag: libc::c_int) -> std::io::Result<()> {
-    // SAFETY: fcntl on a descriptor this process owns.
-    unsafe {
-        let cur = libc::fcntl(fd, libc::F_GETFL);
-        if cur < 0 || libc::fcntl(fd, libc::F_SETFL, cur | flag) < 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-    }
-    Ok(())
-}
-
-fn winsize(cols: u16, rows: u16) -> libc::winsize {
-    libc::winsize { ws_row: rows, ws_col: cols, ws_xpixel: 0, ws_ypixel: 0 }
-}
-
-impl Shell {
-    fn spawn(argv: &[String], grant: u64) -> Result<Self> {
-        let Some((prog, args)) = argv.split_first() else { bail!("no shell") };
-        let (mut m, mut s): (libc::c_int, libc::c_int) = (-1, -1);
-        let ws = winsize(80, 24);
-        // SAFETY: openpty fills two descriptors; the window size is a valid struct.
-        if unsafe { libc::openpty(&mut m, &mut s, std::ptr::null_mut(), std::ptr::null_mut(), &ws) } != 0 {
-            return Err(std::io::Error::last_os_error()).context("open a pty");
-        }
-        // SAFETY: both are fresh descriptors nobody else owns.
-        let (master, slave) = unsafe { (OwnedFd::from_raw_fd(m), OwnedFd::from_raw_fd(s)) };
-        for fd in [master.as_raw_fd(), slave.as_raw_fd()] {
-            // SAFETY: fcntl on descriptors owned here.
-            unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) };
-        }
-        let mut cmd = Command::new(prog);
-        cmd.args(args)
-            .env_clear()
-            .env("TERM", TERM)
-            .env("HOME", "/root")
-            .env("USER", "root")
-            .env("LOGNAME", "root")
-            .env("SHELL", prog)
-            .env("LANG", "C.UTF-8")
-            .env("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
-            .env("MIKAN_SUPPORT_GRANT", grant.to_string())
-            .current_dir(if Path::new("/root").read_dir().is_ok() { "/root" } else { "/" })
-            .stdin(Stdio::from(slave.try_clone()?))
-            .stdout(Stdio::from(slave.try_clone()?))
-            .stderr(Stdio::from(slave));
-        // SAFETY: only async-signal-safe calls (setsid, ioctl) between fork and exec. The
-        // shell becomes the leader of a session of its own, with the pty as its terminal.
-        unsafe {
-            cmd.pre_exec(|| {
-                if libc::setsid() < 0 {
-                    return Err(std::io::Error::last_os_error());
-                }
-                if libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0 {
-                    return Err(std::io::Error::last_os_error());
-                }
-                Ok(())
-            });
-        }
-        let child = cmd.spawn().with_context(|| format!("start {prog}"))?;
-        // Our copies of the slave end go: the master reads end-of-file when the shell's do.
-        drop(cmd);
-        let pgid = child.id() as libc::pid_t;
-        set_flag(master.as_raw_fd(), libc::O_NONBLOCK)?;
-        Ok(Self { master: File::from(master), child, pgid })
-    }
-
-    fn resize(&self, cols: u16, rows: u16) {
-        let ws = winsize(cols, rows);
-        // SAFETY: the master is a pty and ws is a valid winsize.
-        unsafe { libc::ioctl(self.master.as_raw_fd(), libc::TIOCSWINSZ as _, &ws) };
-    }
-
-    /// Whether the shell has ended, without reaping it: its pid, and so its process group's
-    /// number, stays ours until the last kill has been sent.
-    fn ended(&self) -> bool {
-        // SAFETY: waitid with WNOWAIT only looks; info is plain data.
-        unsafe {
-            let mut info: libc::siginfo_t = std::mem::zeroed();
-            let r = libc::waitid(libc::P_PID, self.pgid as libc::id_t, &mut info, libc::WEXITED | libc::WNOHANG | libc::WNOWAIT);
-            r == 0 && info.si_pid() != 0
-        }
-    }
-
-    fn killpg(&self, sig: libc::c_int) {
-        // SAFETY: kill of the process group the shell leads.
-        unsafe { libc::kill(-self.pgid, sig) };
-    }
-
-    /// Ends the whole group: a hangup and a moment to leave, then a kill for whatever is
-    /// left. Returns the shell's exit code (None: killed by a signal).
-    fn kill(&mut self) -> Option<i32> {
-        self.killpg(libc::SIGHUP);
-        self.killpg(libc::SIGCONT);
-        let until = Instant::now() + Duration::from_secs(1);
-        while Instant::now() < until && !self.ended() {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        self.killpg(libc::SIGKILL);
-        self.child.wait().ok().and_then(|s| s.code())
-    }
-}
 
 /// How much one read takes from the shell or the panel.
 const CHUNK: usize = 16 << 10;
