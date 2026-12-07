@@ -3,7 +3,10 @@ use std::sync::mpsc;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 
+use super::actions::{Act, new_node_text};
 use super::*;
+use crate::config::Config;
+use crate::tui::clipboard::{self, Mux};
 
 /// A panel's link with a domain, longer than the content of a 100-column menu.
 const LINK: &str = "https://panel.a-rather-long-company-domain.example.org:21707/Kq7vN2xTg4mRz8pLw3YbC5dE/";
