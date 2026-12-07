@@ -405,27 +405,27 @@ func (s *Service) GetPaymentRedemption(ctx context.Context, paymentID int64) (db
 }
 
 func (s *Service) ReleasePayment(ctx context.Context, paymentID int64) error {
-	return s.Store.Tx(ctx, func(q *db.Queries) error {
-		r, err := q.GetPromoRedemptionByPayment(ctx, sql.NullInt64{Int64: paymentID, Valid: paymentID != 0})
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if r.Status != RedemptionReserved {
-			return nil
-		}
-		n, err := q.ReleasePromoRedemptionForClosedPayment(ctx, r.ID)
-		if err != nil {
-			return err
-		}
-		if n == 0 {
-			return nil
-		}
-		_, err = q.DecrementPromoUse(ctx, r.PromoID)
+	return s.Store.Tx(ctx, func(q *db.Queries) error { return s.ReleaseReserved(ctx, q, paymentID) })
+}
+
+// ReleaseReserved is ReleasePayment on q's transaction: the one that closes the payment.
+func (s *Service) ReleaseReserved(ctx context.Context, q *db.Queries, paymentID int64) error {
+	r, err := q.GetPromoRedemptionByPayment(ctx, sql.NullInt64{Int64: paymentID, Valid: paymentID != 0})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
 		return err
-	})
+	}
+	if r.Status != RedemptionReserved {
+		return nil
+	}
+	n, err := q.ReleasePromoRedemptionForClosedPayment(ctx, r.ID)
+	if err != nil || n == 0 {
+		return err
+	}
+	_, err = q.DecrementPromoUse(ctx, r.PromoID)
+	return err
 }
 
 // ReleaseApplied gives back the use of a code whose payment was applied and then refunded,

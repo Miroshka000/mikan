@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"mikan/internal/panel/domain"
+	"mikan/internal/panel/promo"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store/db"
 )
@@ -114,6 +116,51 @@ func TestPayFromBalance(t *testing.T) {
 	ops, _ := e.s.BalanceHistory(ctx, 555, 10)
 	if len(ops) != 3 || ops[0].Kind != OpRefund || ops[1].Kind != OpSpend || ops[2].Kind != OpAdjust {
 		t.Fatalf("history: %+v", ops)
+	}
+}
+
+// A balance payment that comes after its discount ran out buys nothing: its money goes back
+// on the balance, once, however many passes meet the payment again.
+func TestLatePromoPaymentGoesBackOnTheBalance(t *testing.T) {
+	e := balanceEnv(t)
+	ctx := context.Background()
+	pc, err := e.st.Q.CreatePromoCode(ctx, db.CreatePromoCodeParams{Code: "LATE", Type: "percent", Value: 10,
+		PerUserLimit: 1, DiscountTtl: 30, TariffIds: "[]", Enabled: 1, CreatedAt: e.now.Unix()})
+	must(t, err)
+	e.s.d.Promo = promo.New(e.st, func() time.Time { return e.now })
+	must(t, firstErr(e.s.AdjustBalance(ctx, 555, 500, 1, "gift")))
+	// The discount is reserved at e.now; the balance is charged after the reservation ran out.
+	reserved := e.now
+	e.s.d.Now = func() time.Time { return reserved.Add(31 * time.Second) }
+	p, err := e.s.Invoice(ctx, InvoiceRequest{TgID: 555, TariffID: e.sale.ID, Provider: Balance, PromoCode: pc.Code})
+	must(t, err)
+	if p.Status != PaymentPaid || p.Amount != 189 {
+		t.Fatalf("charged late: %+v", p)
+	}
+	if n, _ := e.s.BalanceOf(ctx, 555); n != 311 {
+		t.Fatalf("charged: %d", n)
+	}
+	e.s.Reconcile(ctx)
+	if got := e.payment(p.ID); got.Status != PaymentRefunded {
+		t.Fatalf("late payment: %q %q", got.Status, got.Error)
+	}
+	if n, _ := e.s.BalanceOf(ctx, 555); n != 500 {
+		t.Fatalf("after the late refund: %d", n)
+	}
+	e.s.Reconcile(ctx)
+	if handled, err := e.s.refundLatePromoPayment(ctx, p.ID, p.ExternalID.String); err != nil || !handled {
+		t.Fatalf("met again: %v %v", handled, err)
+	}
+	if n, _ := e.s.BalanceOf(ctx, 555); n != 500 {
+		t.Fatalf("given back twice: %d", n)
+	}
+	ops, err := e.s.BalanceHistory(ctx, 555, 10)
+	must(t, err)
+	if len(ops) != 3 || ops[0].Kind != OpRefund || ops[0].Amount != 189 || ops[1].Kind != OpSpend {
+		t.Fatalf("history: %+v", ops)
+	}
+	if e.users() != 0 {
+		t.Fatal("a late payment made a subscription")
 	}
 }
 
