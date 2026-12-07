@@ -10,6 +10,7 @@ import { dateLong } from "../lib/format";
 import { Confirm, Drawer, DrawerFooter } from "./overlay";
 import { useToast } from "./toast";
 import { Button, Field, Pill } from "./ui";
+import { serverNow } from "../lib/now";
 
 export type CertInfo = { names?: string[]; issuer?: string; not_after?: string; trusted?: boolean; error?: string };
 
@@ -33,7 +34,7 @@ export function certUntil(iso?: string): string {
 
 /** Days left, negative once expired. */
 function certDaysLeft(iso?: string): number {
-  return iso ? Math.floor((new Date(iso).getTime() - Date.now()) / 86_400_000) : 0;
+  return iso ? Math.floor((new Date(iso).getTime() - serverNow()) / 86_400_000) : 0;
 }
 
 /** Both halves are there: the pair can go to the panel. */

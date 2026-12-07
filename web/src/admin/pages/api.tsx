@@ -16,6 +16,7 @@ import { fieldErrors } from "../../lib/fields";
 import { ago, dateShort } from "../../lib/format";
 import { CardHead } from "../../components/layout";
 import { Select } from "../../components/select";
+import { serverNow } from "../../lib/now";
 
 // The reference parses the whole OpenAPI spec: loaded only when the page opens.
 const ApiReference = lazy(() => import("./api-reference"));
@@ -99,7 +100,7 @@ function KeysCard() {
 }
 
 function KeyRow({ k, onRevoke }: { k: APIKey; onRevoke: () => void }) {
-  const expired = !!k.expires_at && new Date(k.expires_at).getTime() <= Date.now();
+  const expired = !!k.expires_at && new Date(k.expires_at).getTime() <= serverNow();
   return (
     <li className="flex flex-wrap items-center justify-between gap-3 py-3">
       <div className="min-w-0">

@@ -1,6 +1,7 @@
 // Support access from both sides of it: the admin's grant (what the panel is open to, the
 // operator's journal) and what an operator sees of their own session (whoami).
 import { useQuery } from "@tanstack/react-query";
+import { serverNow } from "../lib/now";
 import { api, unwrap, type Schemas } from "./client";
 
 export type SupportGrant = Schemas["SupportGrantView"];
@@ -45,7 +46,7 @@ export function useSupportGrants(enabled = true) {
   });
 }
 
-/** The grant is live: not ended by its time or by the admin. */
+/** The grant is live: the server called it active, and its time is not up since by the server's clock. */
 export function isLive(g: SupportGrant | null | undefined): g is SupportGrant {
-  return !!g && g.status === "active" && new Date(g.expires_at).getTime() > Date.now();
+  return !!g && g.status === "active" && new Date(g.expires_at).getTime() > serverNow();
 }

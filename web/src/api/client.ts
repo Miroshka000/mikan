@@ -1,5 +1,6 @@
 import createClient, { type Middleware } from "openapi-fetch";
 import { t, tMaybe } from "../i18n";
+import { noteServerDate } from "../lib/now";
 import type { components, paths } from "./schema";
 
 export type Schemas = components["schemas"];
@@ -92,8 +93,16 @@ const session: Middleware = {
   },
 };
 
+// The server's clock, from the Date of its answers: its times are compared with it (lib/now.ts).
+const clock: Middleware = {
+  onResponse({ response }) {
+    noteServerDate(response.headers.get("Date"));
+    return response;
+  },
+};
+
 export const api = createClient<paths>({ baseUrl: base.origin + basePath });
-api.use(session);
+api.use(session, clock);
 
 type Result<T> = { data?: T; error?: unknown; response: Response };
 

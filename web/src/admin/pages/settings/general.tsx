@@ -19,6 +19,7 @@ import { useSaveSettings } from "./shared";
 import { certRefusal } from "./cert-refusal";
 import { CertRefusalNote, FormerDomains } from "./former-domains";
 import { Select } from "../../../components/select";
+import { serverNow } from "../../../lib/now";
 
 const serviceForm = (s: Schemas["SettingsView"]) => ({ brand: s.brand, public_host: s.public_host, domain: s.domain, support_url: s.support_url, quiet_hour_utc: s.quiet_hour_utc });
 
@@ -352,7 +353,8 @@ export function UpdatesCard() {
   const notes = v.notes[getLocale()] || v.notes.en || "";
   const running = v.host?.state === "running";
   const waiting = v.requested_at > 0 || running;
-  const stale = v.requested_at > 0 && !running && Date.now() / 1000 - v.requested_at > 120;
+  // requested_at is the server's time: its clock says whether the request is two minutes old.
+  const stale = v.requested_at > 0 && !running && serverNow() / 1000 - v.requested_at > 120;
   const lastAt = v.host?.at ? ago(v.host.at) : "";
   return (
     <section id="updates" className="card glass reveal">
