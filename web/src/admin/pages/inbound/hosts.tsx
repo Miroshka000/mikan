@@ -14,6 +14,7 @@ import { t } from "../../../i18n";
 import { fingerprintLabel } from "../../../lib/fingerprints";
 import { formErrors, looseErrors, onFormError } from "../../../lib/fields";
 import { TITLE_VARS, unknownVars } from "../../../lib/title-vars";
+import { typedPort } from "../../../lib/validate";
 import { hostGroupsBody, HostGroupsField, type HostGroups } from "./host-groups";
 
 type Host = Schemas["HostView"];
@@ -408,8 +409,8 @@ function HostRow({ inbound, initial, defaultFingerprint, onDone }: { inbound: In
   // The address fields of the row, and its own fields.
   const shown = ["address", "port", ...(inbound.client_sni ? ["sni"] : []), ...(inbound.client_host ? ["host"] : []), ...(inbound.fingerprint !== undefined ? ["fingerprint"] : []), ...ownErrorPaths(can)];
   const submit = () => {
-    const port = f.port.trim() === "" ? 0 : Number(f.port.trim());
-    if (!Number.isInteger(port) || port < 0 || port > 65535) {
+    const port = typedPort(f.port, 0);
+    if (port === null) {
       setErrors({ port: t("errors.api.config_client_port") });
       return;
     }

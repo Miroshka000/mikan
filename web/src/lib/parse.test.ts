@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { cleanCSS } from "../sub/page";
 import { same } from "./draft";
 import { splitList } from "./list";
-import { isKopecks, isStars, parseDecimal, parseHundredths } from "./validate";
+import { isKopecks, isStars, parseDecimal, parseHundredths, typedPort } from "./validate";
 
 describe("numbers as typed", () => {
   it("take a comma for the decimal point", () => {
@@ -51,5 +51,16 @@ describe("cleanCSS", () => {
   });
   it("keeps dropping until nothing is left to drop", () => {
     expect(cleanCSS("@imp@importort x")).toBe("x");
+  });
+});
+
+describe("typedPort", () => {
+  it("is a port of 1–65535 as typed, empty being the form's own", () => {
+    expect(typedPort(" 8443 ", 0)).toBe(8443);
+    expect(typedPort("", 0)).toBe(0);
+    expect(typedPort("", 443)).toBe(443);
+  });
+  it("is none for what Number() takes but is no port", () => {
+    for (const text of ["0", "1e3", "-1", "70000", "443.0", "0x1bb", "abc"]) expect(typedPort(text, 0)).toBeNull();
   });
 });

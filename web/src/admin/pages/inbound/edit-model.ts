@@ -5,6 +5,7 @@ import { MAX_TAGS, parseTags } from "../../../components/tags";
 import { t } from "../../../i18n";
 import { validFingerprint } from "../../../lib/fingerprints";
 import { destIsIP } from "../../../lib/format";
+import { typedPort } from "../../../lib/validate";
 import { cdnClient, cdnFormOf, type CdnForm } from "./cdn";
 import { fieldsEqual, normalizeFieldsForPatch, normalizeFieldsForSubmit, schemaErrorPaths, type FieldValues } from "./schema-model";
 import { listenAt, loopback, type ListenAt } from "./shared";
@@ -199,8 +200,8 @@ function listenPart({ i, f }: Ctx): Part {
 
 /** Where clients connect: the address, port and name they get, or the CDN in front of the node. */
 function clientPart({ i, f, configChanged }: Ctx): Part {
-  const cport = f.clientPort.trim() === "" ? 0 : Number(f.clientPort.trim());
-  if (!Number.isInteger(cport) || cport < 0 || cport > 65535) return { errors: { "client.port": t("errors.api.config_client_port") } };
+  const cport = typedPort(f.clientPort, 0);
+  if (cport === null) return { errors: { "client.port": t("errors.api.config_client_port") } };
   // Without a TLS name of its own to change (REALITY, no TLS) the SNI is not the form's.
   let client: Schemas["ClientEndpoint"] = { server: f.clientServer.trim(), port: cport, sni: i.client_sni ? f.clientSni.trim() : "", host: "" };
   if (f.cdn?.on) {

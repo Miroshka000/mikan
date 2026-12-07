@@ -20,6 +20,21 @@ const LIFETIME_DAYS_MAX = 3650;
 /** The days offered as one-tap choices beside that field. */
 export const LIFETIME_DAYS_PRESETS = [7, 30, 90] as const;
 
+/** A port clients connect to. */
+const PORT_MIN = 1;
+const PORT_MAX = 65_535;
+
+/**
+ * A port as typed, digits only; empty is `empty`, the form's own (0: none of its own, the
+ * CDN's 443). null when it is no port: "0", "1e3", "-1" or "70000", which Number() takes.
+ */
+export function typedPort(text: string, empty: number): number | null {
+  const s = text.trim();
+  if (s === "") return empty;
+  const n = Number(s);
+  return /^\d{1,5}$/.test(s) && n >= PORT_MIN && n <= PORT_MAX ? n : null;
+}
+
 /** A number as people type it: the comma of "12,5" is a decimal point too. NaN when it is not one. */
 export function parseDecimal(text: string): number {
   return Number(text.replace(",", "."));
