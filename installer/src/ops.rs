@@ -332,12 +332,13 @@ pub fn support_access_on(terminal_for: Option<u64>) -> Result<()> {
     Ok(())
 }
 
-/// `mikan support-access off`: root's permission for the terminal goes first, so that a session
-/// that runs ends within a second whatever comes next; then support access itself.
+/// `mikan support-access off`: root's permission for the terminal goes first, before the lock
+/// an update may hold for minutes, so that a session that runs ends within a second whatever
+/// comes next; then support access itself.
 pub fn support_access_off() -> Result<()> {
     let mut install = Install::load()?;
-    let _lock = lock::acquire(lock::Wait::Block, &mut crate::out)?;
     permit::remove(Path::new(DIR))?;
+    let _lock = lock::acquire(lock::Wait::Block, &mut crate::out)?;
     install.config.set(host::SUPPORT_ACCESS, "off")?;
     apply_support_access(&install)?;
     crate::out("Support access is off on this server: the panel opens none, and no support terminal runs here.");
@@ -469,11 +470,11 @@ pub fn link_after_restore(yes: bool) {
 }
 
 /// Gives a node's join key without the command line.
-pub const JOIN_ENV: &str = "MIKAN_JOIN_KEY";
+const JOIN_ENV: &str = "MIKAN_JOIN_KEY";
 
 /// Where a join key comes from.
 #[derive(Debug, PartialEq, Eq)]
-pub enum KeyFrom {
+enum KeyFrom {
     /// The command line, which keeps it in the shell's history and shows it in the process list.
     Line(String),
     Env(String),
@@ -482,7 +483,7 @@ pub enum KeyFrom {
 
 /// The source of a join key: arg (empty is none, as `--join` alone gives it), else env, else
 /// the prompt.
-pub fn key_from(arg: Option<String>, env: Option<String>) -> KeyFrom {
+fn key_from(arg: Option<String>, env: Option<String>) -> KeyFrom {
     let given = |k: Option<String>| k.map(|k| k.trim().to_owned()).filter(|k| !k.is_empty());
     match (given(arg), given(env)) {
         (Some(k), _) => KeyFrom::Line(k),
