@@ -12,7 +12,6 @@ import { useToast } from "../../components/toast";
 import { Button, EmptyState, Field, PageHeader, StatePill } from "../../components/ui";
 import { t } from "../../i18n";
 import { bytes, dateShort, num } from "../../lib/format";
-import { useDrawnRows } from "../../lib/drawn-rows";
 import { useMediaQuery } from "../../lib/media";
 import { useRecordDrawer } from "../../lib/opening";
 import { pagedItems } from "../../lib/paging";
@@ -119,8 +118,6 @@ export function UsersPage() {
   const groupById = useMemo(() => new Map(groupList.map((g) => [g.id, g])), [groupList]);
   const counts = first?.counts;
   const items = useMemo(() => pagedItems(users.pages ?? []), [users.pages]);
-  const drawn = useDrawnRows(items.length, filterKey);
-  const rows = items.slice(0, drawn.shown);
   const selection = useUsersSelection(filterKey, items);
   const { clear } = selection;
   const openUser = useCallback((id?: number) => void navigate({ search: (s) => ({ ...s, user: id, create: undefined }) }), [navigate]);
@@ -297,7 +294,7 @@ export function UsersPage() {
             ) : (
               <>
                 {narrow ? (
-                  <UserCards rows={rows} lookups={{ tariffById, folderById, groupById }} onOpen={openUser} />
+                  <UserCards rows={items} lookups={{ tariffById, folderById, groupById }} onOpen={openUser} />
                 ) : (
                   <>
                     {/* Everyone on the page ticked, and the filter holds more: the way to all of them. */}
@@ -320,11 +317,9 @@ export function UsersPage() {
                         )}
                       </p>
                     ) : null}
-                    <UsersTable rows={rows} lookups={{ tariffById, folderById, groupById }} choice={selection} binding={binding} onOpen={openUser} />
+                    <UsersTable rows={items} lookups={{ tariffById, folderById, groupById }} choice={selection} binding={binding} onOpen={openUser} />
                   </>
                 )}
-                {/* The rows loaded and not drawn yet come as this gets near the screen. */}
-                {rows.length < items.length ? <div ref={drawn.endRef} aria-hidden /> : null}
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--hairline)] p-3 text-[13px] text-[var(--ink-500)]">
                   <span className="inline-flex flex-wrap items-center gap-3">
                     {t("users.shown", { n: num(items.length), total: num(data.total) })}

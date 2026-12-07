@@ -17,44 +17,52 @@ export type RowLookups = { tariffById: Map<number, Tariff>; folderById: Map<numb
 /** What the table shows of the page's choice of users and changes in it (useUsersSelection). */
 export type TableChoice = { selected: ReadonlySet<number>; allSelected: boolean; matching: boolean; toggle: (id: number) => void; clear: () => void; selectAll: () => void };
 
-/** The users loaded, a row each, on a wider screen. */
+/**
+ * The users loaded, a row each, on a wider screen. Every row loaded is in the page, so the
+ * browser's search and a screen reader find them all; a row off the screen skips its layout
+ * and paint, as the styles lay rows out as grids (.utable in app.css). Some browsers drop a
+ * table's meaning from table elements laid out as blocks and grids, so the roles say it.
+ * Below the columns' least widths the table scrolls sideways.
+ */
 export function UsersTable({ rows, lookups, choice, binding, onOpen }: { rows: User[]; lookups: RowLookups; choice: TableChoice; binding: boolean; onOpen: (id: number) => void }) {
   const { tariffById, folderById, groupById } = lookups;
   return (
-    <table className="utable">
-      <thead>
-        <tr>
-          <th className="w-10">
-            <input type="checkbox" className="check" checked={choice.allSelected || choice.matching} aria-label={t("users.selectAll")} onChange={() => (choice.allSelected || choice.matching ? choice.clear() : choice.selectAll())} />
-          </th>
-          <th>{t("users.colUser")}</th>
-          <th>{t("users.colTariff")}</th>
-          <th>{t("users.colTraffic")}</th>
-          <th>{t("users.colExpiry")}</th>
-          <th>{t("users.colDevices")}</th>
-          <th>{t("users.colStatus")}</th>
-          <th className="w-12">
-            <span className="sr-only">{t("common.open")}</span>
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((u) => (
-          <UserRow
-            key={u.id}
-            u={u}
-            tariff={u.tariff_id ? tariffById.get(u.tariff_id) : undefined}
-            next={u.next_tariff ? tariffById.get(u.next_tariff.tariff_id) : undefined}
-            folder={u.folder_id ? folderById.get(u.folder_id) : undefined}
-            group={u.effective_group_id ? groupById.get(u.effective_group_id) : undefined}
-            selected={choice.selected.has(u.id)}
-            binding={binding}
-            onToggle={choice.toggle}
-            onOpen={onOpen}
-          />
-        ))}
-      </tbody>
-    </table>
+    <div className="overflow-x-auto">
+      <table className="utable" role="table">
+        <thead role="rowgroup">
+          <tr role="row">
+            <th role="columnheader">
+              <input type="checkbox" className="check" checked={choice.allSelected || choice.matching} aria-label={t("users.selectAll")} onChange={() => (choice.allSelected || choice.matching ? choice.clear() : choice.selectAll())} />
+            </th>
+            <th role="columnheader">{t("users.colUser")}</th>
+            <th role="columnheader">{t("users.colTariff")}</th>
+            <th role="columnheader">{t("users.colTraffic")}</th>
+            <th role="columnheader">{t("users.colExpiry")}</th>
+            <th role="columnheader">{t("users.colDevices")}</th>
+            <th role="columnheader">{t("users.colStatus")}</th>
+            <th role="columnheader">
+              <span className="sr-only">{t("common.open")}</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody role="rowgroup">
+          {rows.map((u) => (
+            <UserRow
+              key={u.id}
+              u={u}
+              tariff={u.tariff_id ? tariffById.get(u.tariff_id) : undefined}
+              next={u.next_tariff ? tariffById.get(u.next_tariff.tariff_id) : undefined}
+              folder={u.folder_id ? folderById.get(u.folder_id) : undefined}
+              group={u.effective_group_id ? groupById.get(u.effective_group_id) : undefined}
+              selected={choice.selected.has(u.id)}
+              binding={binding}
+              onToggle={choice.toggle}
+              onOpen={onOpen}
+            />
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -200,12 +208,12 @@ const UserRow = memo(function UserRow({
   // The row is clickable for the mouse; the keyboard and screen readers use the link in
   // the name cell and the checkbox, each a control of its own.
   return (
-    <tr className={selected ? "sel" : undefined} onClick={() => onOpen(u.id)}>
-      <td onClick={(e) => e.stopPropagation()}>
+    <tr role="row" className={selected ? "sel" : undefined} onClick={() => onOpen(u.id)}>
+      <td role="cell" onClick={(e) => e.stopPropagation()}>
         <input type="checkbox" className="check" checked={selected} onChange={() => onToggle(u.id)} aria-label={t("users.select", { name: u.name })} />
       </td>
-      <td>
-        <div className="flex min-w-[200px] items-center gap-3">
+      <td role="cell">
+        <div className="flex items-center gap-3">
           <Avatar name={u.name} seed={u.id} />
           <div className="min-w-0">
             <div className="truncate font-medium">
@@ -226,27 +234,27 @@ const UserRow = memo(function UserRow({
           </div>
         </div>
       </td>
-      <td>
+      <td role="cell">
         <div className="font-medium">{tariff?.name ?? "—"}</div>
         <div className="mt-0.5 text-xs text-[var(--ink-500)]">{u.traffic_limit != null ? bytes(u.traffic_limit) : t("users.unlimited")}</div>
         {u.next_tariff ? <div className="mt-0.5 text-xs text-[var(--ink-500)]">{t("users.nextTariff", { name: next?.name ?? `#${u.next_tariff.tariff_id}` })}</div> : null}
       </td>
-      <td>
+      <td role="cell">
         <Usage u={u} />
       </td>
-      <td>
+      <td role="cell">
         <Expiry u={u} />
       </td>
-      <td>
+      <td role="cell">
         <span className={clsx("num font-medium", u.device_limit != null && devices >= u.device_limit && devices > 0 && "text-[var(--honey-600)]")}>
           {devices}
           <small className="font-normal text-[var(--ink-500)]"> {t("users.of", { total: u.device_limit ?? "∞" })}</small>
         </span>
       </td>
-      <td>
+      <td role="cell">
         <StatePill state={u.state} />
       </td>
-      <td className="text-right">
+      <td role="cell" className="text-right">
         <span className="icon-btn" aria-hidden>
           <ChevronRight size={18} />
         </span>
