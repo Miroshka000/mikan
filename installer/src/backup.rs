@@ -513,50 +513,91 @@ fn fit_to_node(archived: &mut Config, current: &Config) -> Result<()> {
     Ok(())
 }
 
+/// How a swap that failed left the data.
+#[derive(Debug)]
+enum SwapFailed {
+    /// Everything that moved went back: the server is what it was.
+    Undone(anyhow::Error),
+    /// Not everything went back: what did not is still aside, in a directory that stays, and
+    /// the error names it.
+    Stranded(anyhow::Error),
+}
+
 /// Moves the items in, each current one aside first; when one step fails, everything that
-/// moved goes back.
-fn swap(root: &Path, items: &[(PathBuf, &str)]) -> Result<()> {
+/// moved goes back. The directory aside is removed only when nothing of the current data
+/// is left in it.
+fn swap(root: &Path, items: &[(PathBuf, &str)]) -> Result<(), SwapFailed> {
     let aside = root.join(format!(".restore-old-{}", std::process::id()));
     let _ = fs::remove_dir_all(&aside);
-    fs::DirBuilder::new().mode(0o700).create(&aside)?;
-    let mut parked: Vec<(PathBuf, PathBuf)> = Vec::new();
-    let mut placed: Vec<PathBuf> = Vec::new();
-    let result = (|| -> Result<()> {
-        let mut away = |rel: &str| -> Result<()> {
-            let to = root.join(rel);
-            if fs::symlink_metadata(&to).is_ok() {
-                let spot = aside.join(rel.replace('/', "__"));
-                fs::rename(&to, &spot).with_context(|| format!("move {} aside", to.display()))?;
-                parked.push((to, spot));
-            }
-            Ok(())
-        };
-        for (from, rel) in items {
-            away(rel)?;
-            if *rel == SQLITE {
-                // The journal of the old database does not belong to the new one.
-                away(SQLITE_WAL)?;
-                away(SQLITE_SHM)?;
-            }
-            let to = root.join(rel);
-            if let Some(parent) = to.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            fs::rename(from, &to).with_context(|| format!("put {} in place", to.display()))?;
-            placed.push(to);
+    fs::DirBuilder::new().mode(0o700).create(&aside).map_err(|e| SwapFailed::Undone(e.into()))?;
+    let (mut parked, mut placed) = (Vec::new(), Vec::new());
+    let Err(e) = move_in(root, &aside, items, &mut parked, &mut placed) else {
+        let _ = fs::remove_dir_all(&aside);
+        return Ok(());
+    };
+    let failed = put_back(&placed, &parked);
+    if failed.is_empty() {
+        // Empty again: remove_dir takes nothing with it.
+        let _ = fs::remove_dir(&aside);
+        return Err(SwapFailed::Undone(e));
+    }
+    Err(SwapFailed::Stranded(e.context(format!("not everything went back ({}): it is in {}", failed.join("; "), aside.display()))))
+}
+
+/// The moves of swap: each current item to aside (into parked, with where it was), then the
+/// new one in its place (into placed).
+fn move_in(
+    root: &Path,
+    aside: &Path,
+    items: &[(PathBuf, &str)],
+    parked: &mut Vec<(PathBuf, PathBuf)>,
+    placed: &mut Vec<PathBuf>,
+) -> Result<()> {
+    let mut away = |rel: &str| -> Result<()> {
+        let to = root.join(rel);
+        if fs::symlink_metadata(&to).is_ok() {
+            let spot = aside.join(rel.replace('/', "__"));
+            fs::rename(&to, &spot).with_context(|| format!("move {} aside", to.display()))?;
+            parked.push((to, spot));
         }
         Ok(())
-    })();
-    if result.is_err() {
-        for p in placed.iter().rev() {
-            let _ = if fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()) { fs::remove_dir_all(p) } else { fs::remove_file(p) };
+    };
+    for (from, rel) in items {
+        away(rel)?;
+        if *rel == SQLITE {
+            // The journal of the old database does not belong to the new one.
+            away(SQLITE_WAL)?;
+            away(SQLITE_SHM)?;
         }
-        for (orig, spot) in parked.iter().rev() {
-            let _ = fs::rename(spot, orig);
+        let to = root.join(rel);
+        if let Some(parent) = to.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::rename(from, &to).with_context(|| format!("put {} in place", to.display()))?;
+        placed.push(to);
+    }
+    Ok(())
+}
+
+/// Takes out what a failed swap placed and moves the parked items back, last first; what
+/// could not be done.
+fn put_back(placed: &[PathBuf], parked: &[(PathBuf, PathBuf)]) -> Vec<String> {
+    let mut failed = Vec::new();
+    for p in placed.iter().rev() {
+        let removed = if fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()) { fs::remove_dir_all(p) } else { fs::remove_file(p) };
+        // Gone already: a later item took it aside with its directory.
+        if let Err(e) = removed
+            && e.kind() != ErrorKind::NotFound
+        {
+            failed.push(format!("remove {}: {e}", p.display()));
         }
     }
-    let _ = fs::remove_dir_all(&aside);
-    result
+    for (orig, spot) in parked.iter().rev() {
+        if let Err(e) = fs::rename(spot, orig) {
+            failed.push(format!("move {} back: {e}", orig.display()));
+        }
+    }
+    failed
 }
 
 /// The data as they are once the panel has stopped, in a kind archive: nothing it wrote
@@ -715,9 +756,19 @@ pub fn restore(file: &Path, no_db_snapshot: bool, say: &mut dyn FnMut(&str)) -> 
         }
     };
     say(&format!("The current data are saved in {}", snap.display()));
-    if let Err(e) = swap(root, &items) {
-        again(say);
-        return Err(e.context("the data were not replaced"));
+    match swap(root, &items) {
+        Ok(()) => {}
+        Err(SwapFailed::Undone(e)) => {
+            again(say);
+            return Err(e.context("the data were not replaced"));
+        }
+        // Part old, part new: mikan does not start on that.
+        Err(SwapFailed::Stranded(e)) => {
+            return Err(e.context(format!(
+                "the data are half replaced and mikan stays stopped: put the current ones back with mikan restore {}",
+                snap.display()
+            )));
+        }
     }
     let started = (|| -> Result<()> {
         if postgres {
@@ -1244,11 +1295,37 @@ mod tests {
         file(&stage, "data/node/new", "new node");
         let mut items = plan(&stage).unwrap();
         items.push((stage.join("gone"), "data/panel/tls"));
-        assert!(swap(&root, &items).is_err());
+        assert!(matches!(swap(&root, &items), Err(SwapFailed::Undone(_))));
         assert_eq!(fs::read_to_string(root.join(".env")).unwrap(), "OLD=1\n");
         assert_eq!(fs::read_to_string(root.join("data/node/old")).unwrap(), "old node");
         assert!(!root.join("data/node/new").exists());
         assert_eq!(fs::read_to_string(root.join("data/panel/tls/stale.key")).unwrap(), "stale");
+        assert_eq!(fs::read_to_string(root.join("data/panel/mikan.db")).unwrap(), "old db");
+        assert!(!aside_of(&root).exists(), "nothing is left aside");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    fn aside_of(root: &Path) -> PathBuf {
+        root.join(format!(".restore-old-{}", std::process::id()))
+    }
+
+    // A step back that fails leaves the current data aside, never removes them with it, and
+    // says where they are.
+    #[test]
+    fn a_swap_that_cannot_go_back_keeps_what_is_aside() {
+        let root = tmpdir("stranded");
+        server(&root);
+        let stage = root.join("stage");
+        file(&stage, "tls/fresh.key", "fresh");
+        file(&stage, "panel/backup.db", "new db");
+        // data/panel/tls goes in, then data/panel over it, and the third item is not there.
+        // Going back, data/panel returns with the new tls in it, so the old tls cannot.
+        let items = [(stage.join("tls"), "data/panel/tls"), (stage.join("panel"), "data/panel"), (stage.join("gone"), "data/node")];
+        let Err(SwapFailed::Stranded(e)) = swap(&root, &items) else { panic!("the old tls cannot go back") };
+        let aside = aside_of(&root);
+        assert!(format!("{e:#}").contains(&aside.display().to_string()), "{e:#}");
+        assert_eq!(fs::read_to_string(aside.join("data__panel__tls/stale.key")).unwrap(), "stale");
+        assert_eq!(fs::read_to_string(root.join("data/node/old")).unwrap(), "old node", "what could go back did");
         assert_eq!(fs::read_to_string(root.join("data/panel/mikan.db")).unwrap(), "old db");
         fs::remove_dir_all(&root).unwrap();
     }
