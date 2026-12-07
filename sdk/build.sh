@@ -26,12 +26,9 @@ case "$target" in
     exit 2
     ;;
 esac
-# A panel release: 0.5.2.0, or 0.4.5 on the older tags with three numbers, or a beta of one
-# (0.5.2.1-rc.2), whose SDK is a pre-release.
-if ! printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?(-rc\.[0-9]+)?$'; then
-  echo "sdk: $version is not a release version (like 0.5.2.0 or 0.5.2.1-rc.2)" >&2
-  exit 2
-fi
+# The spec first: spec.mjs takes a panel release (0.5.2.0, or 0.4.5 on the older tags with
+# three numbers) or a beta of one (0.5.2.1-rc.2), whose SDK is a pre-release, and nothing else.
+node "$here/spec.mjs" "$version" "$build/openapi.json"
 release="${version%%-*}"
 rc=""
 case "$version" in
@@ -134,7 +131,6 @@ build_python() {
   MIKAN_SDK_SPEC="$build/openapi.json" python -I -m unittest discover -s "$here/python/tests" -v
 }
 
-node "$here/spec.mjs" "$version" "$build/openapi.json"
 mkdir -p "$dist"
 case "$target" in
   typescript) build_typescript ;;

@@ -150,6 +150,8 @@ jobs:
           python-version: "3.13"
           cache: pip
           cache-dependency-path: sdk/python/requirements.txt
+      - name: The SDKs' versions are release versions of testdata/versions.json
+        run: node --test sdk/spec.test.mjs
       - run: sh sdk/build.sh typescript
       - run: sh sdk/build.sh python
 
