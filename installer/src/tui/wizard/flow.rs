@@ -13,7 +13,7 @@ use crate::setup::{self, Step};
 use crate::sites;
 use crate::system::{self, Level};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Page {
     Lang,
     Checks,
@@ -30,15 +30,55 @@ pub(super) enum Page {
     Done,
 }
 
+/// What the way through the pages depends on besides the page: a node takes the short way, a
+/// language given on the command line has no page, and the email and proxy pages come only
+/// with a domain (the proxy page only with a web server on port 80).
+#[derive(Clone, Copy)]
+struct Way {
+    node: bool,
+    lang_given: bool,
+    domain: bool,
+    front: bool,
+}
+
+/// The page's number on the way and how many pages the way counts; None for a page it does not
+/// count. The email and proxy pages count as the domain's.
+fn page_number(page: Page, node: bool) -> Option<(usize, usize)> {
+    let pages: &[Page] = if node {
+        &[Page::Checks, Page::Confirm]
+    } else {
+        &[Page::Lang, Page::Checks, Page::Address, Page::Domain, Page::Options, Page::Mode, Page::Confirm]
+    };
+    let page = if matches!(page, Page::Email | Page::Proxy) { Page::Domain } else { page };
+    pages.iter().position(|p| *p == page).map(|i| (i + 1, pages.len()))
+}
+
+/// The page Esc leads back to; a page with none before it stays.
+fn previous(page: Page, way: Way) -> Page {
+    match page {
+        Page::Docker => Page::Checks,
+        Page::Checks if !way.node && !way.lang_given => Page::Lang,
+        Page::Address => Page::Checks,
+        Page::Domain => Page::Address,
+        Page::Email => Page::Domain,
+        Page::Proxy => Page::Email,
+        Page::Options if !way.domain => Page::Domain,
+        Page::Options if way.front => Page::Proxy,
+        Page::Options => Page::Email,
+        Page::Confirm if way.node => Page::Checks,
+        Page::Mode => Page::Options,
+        Page::Confirm => Page::Mode,
+        p => p,
+    }
+}
+
 impl Wizard {
+    fn way(&self) -> Way {
+        Way { node: self.node(), lang_given: self.plan_lang_given, domain: !self.plan.domain.is_empty(), front: self.front.is_some() }
+    }
+
     pub(super) fn numbered(&self) -> Option<(usize, usize)> {
-        let pages: &[Page] = if self.node() {
-            &[Page::Checks, Page::Confirm]
-        } else {
-            &[Page::Lang, Page::Checks, Page::Address, Page::Domain, Page::Options, Page::Mode, Page::Confirm]
-        };
-        let page = if matches!(self.page, Page::Email | Page::Proxy) { Page::Domain } else { self.page };
-        pages.iter().position(|p| *p == page).map(|i| (i + 1, pages.len()))
+        page_number(self.page, self.node())
     }
 
     pub(super) fn after_checks(&self) -> Page {
@@ -46,27 +86,7 @@ impl Wizard {
     }
 
     pub(super) fn back(&mut self) {
-        self.page = match self.page {
-            Page::Docker => Page::Checks,
-            Page::Checks if !self.node() && !self.plan_lang_given => Page::Lang,
-            Page::Address => Page::Checks,
-            Page::Domain => Page::Address,
-            Page::Email => Page::Domain,
-            Page::Proxy => Page::Email,
-            Page::Options => {
-                if self.plan.domain.is_empty() {
-                    Page::Domain
-                } else if self.front.is_some() {
-                    Page::Proxy
-                } else {
-                    Page::Email
-                }
-            }
-            Page::Confirm if self.node() => Page::Checks,
-            Page::Mode => Page::Options,
-            Page::Confirm => Page::Mode,
-            p => p,
-        };
+        self.page = previous(self.page, self.way());
     }
 
     pub(super) fn next(&mut self) {
@@ -202,5 +222,67 @@ impl Wizard {
         let site = self.rows[self.pick].clone();
         let own = self.own.clone();
         self.apply = Task::start(move || sites::apply(&site, own.as_ref()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PANEL: Way = Way { node: false, lang_given: false, domain: false, front: false };
+    const PANEL_PAGES: [Page; 7] = [Page::Lang, Page::Checks, Page::Address, Page::Domain, Page::Options, Page::Mode, Page::Confirm];
+
+    // Esc walks a panel's numbered pages back one at a time, in the order they are numbered.
+    #[test]
+    fn a_panel_goes_back_page_by_page() {
+        for pair in PANEL_PAGES.windows(2) {
+            assert_eq!(previous(pair[1], PANEL), pair[0]);
+        }
+        assert_eq!(previous(Page::Lang, PANEL), Page::Lang);
+        for (i, page) in PANEL_PAGES.iter().enumerate() {
+            assert_eq!(page_number(*page, false), Some((i + 1, PANEL_PAGES.len())), "{page:?}");
+        }
+        assert_eq!(previous(Page::Docker, PANEL), Page::Checks);
+    }
+
+    // A language given on the command line has no page to go back to.
+    #[test]
+    fn a_given_language_has_no_page() {
+        assert_eq!(previous(Page::Checks, Way { lang_given: true, ..PANEL }), Page::Checks);
+    }
+
+    // With a domain the options go back through the email, and through the proxy question
+    // when a web server holds port 80; both count as the domain's page.
+    #[test]
+    fn a_domain_goes_back_through_its_email_and_proxy() {
+        let domain = Way { domain: true, ..PANEL };
+        assert_eq!(previous(Page::Options, domain), Page::Email);
+        assert_eq!(previous(Page::Email, domain), Page::Domain);
+        let front = Way { front: true, ..domain };
+        assert_eq!(previous(Page::Options, front), Page::Proxy);
+        assert_eq!(previous(Page::Proxy, front), Page::Email);
+        for page in [Page::Email, Page::Proxy] {
+            assert_eq!(page_number(page, false), page_number(Page::Domain, false));
+        }
+    }
+
+    // A node has two pages: its checks and the confirmation.
+    #[test]
+    fn a_node_has_the_short_way() {
+        let node = Way { node: true, ..PANEL };
+        assert_eq!(previous(Page::Confirm, node), Page::Checks);
+        assert_eq!(previous(Page::Checks, node), Page::Checks);
+        assert_eq!(page_number(Page::Checks, true), Some((1, 2)));
+        assert_eq!(page_number(Page::Confirm, true), Some((2, 2)));
+        assert_eq!(page_number(Page::Address, true), None);
+    }
+
+    // Once the install has begun there is no way back.
+    #[test]
+    fn no_way_back_from_the_install() {
+        for page in [Page::Install, Page::Sites, Page::Done] {
+            assert_eq!(previous(page, PANEL), page);
+            assert_eq!(page_number(page, false), None);
+        }
     }
 }
