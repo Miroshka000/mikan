@@ -23,7 +23,7 @@ import type { TopologyViewProps } from "./index";
 import { Inspector } from "./inspector";
 import { buildGraph, draftSize, EMPTY_DRAFT, ipKey, judge, prune, serverNodeId, warpServers, withIPVersion, withoutApplied, withRoute, type Change, type Draft, type Graph, type Route, type SourceKey, type XY } from "./model";
 import type { InspectorCtx } from "./parts";
-import { loadPlaced, savePlaced, type Placed } from "./positions";
+import { livePlaced, loadPlaced, savePlaced, type Placed } from "./positions";
 import { judgeRules, layerShown, NO_RULES, pruneRules, ruleChanges, ruleKey, withoutAppliedRules, withRuleTarget, type Layer, type RuleDraft } from "./routing";
 import type { RuleVerdicts } from "./routing-view";
 import { DraftBar } from "./savebar";
@@ -33,9 +33,13 @@ type Node = Schemas["NodeInfo"];
 
 const NO_VERDICTS: RuleVerdicts = new Map();
 
-/** Where the admin put the cards, kept in the browser; a reset puts every card back to the auto layout. */
-function usePlaced() {
-  const [placed, setPlaced] = useState<Placed>(loadPlaced);
+/**
+ * Where the admin put the cards, kept in the browser; a reset puts every card back to the auto
+ * layout. The place of a card whose node, profile, group or proxy was deleted is not kept.
+ */
+function usePlaced(nodes: readonly Node[], layer: Layer | null) {
+  const [stored, setPlaced] = useState<Placed>(loadPlaced);
+  const placed = useMemo(() => livePlaced(stored, nodes, layer), [stored, nodes, layer]);
   const [epoch, setEpoch] = useState(0);
   useEffect(() => savePlaced(placed), [placed]);
   const onPlace = useCallback((id: string, at: XY) => setPlaced((p) => ({ ...p, [id]: at })), []);
@@ -192,7 +196,7 @@ const inspectorCtx = (m: Model, busy: boolean, select: (s: Selection) => void, a
 
 /** The canvas's card: how to read and change it, what could not be read, the canvas and its legend. */
 function CanvasCard({ m, selection, setSelection, busy }: { m: Model; selection: Selection; setSelection: Dispatch<SetStateAction<Selection>>; busy: boolean }) {
-  const layout = usePlaced();
+  const layout = usePlaced(m.graph.servers, m.routing.layer);
   const routing = layerShown(m.routing.layer);
   return (
     <section className="card glass topo-main">
