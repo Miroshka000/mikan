@@ -731,7 +731,13 @@ func (t *Tuner) movePort(ctx context.Context, w *world, n db.Node, x db.Inbound,
 		return
 	}
 	port := free[t.pick(len(free))]
-	prev, next, err := t.inbounds.Update(ctx, x.ID, domain.InboundPatch{Port: &port})
+	// The admin or a move off a busy port may have moved it since the round read it: then
+	// their port stands.
+	prev, next, err := t.inbounds.Update(ctx, x.ID, domain.InboundPatch{Port: &port, FromPort: &x.Port})
+	if errors.Is(err, domain.ErrInboundChanged) {
+		t.log.Info("autotune: move port: the inbound changed meanwhile, left as it is", "node", n.ID, "inbound", x.Name)
+		return
+	}
 	if err != nil {
 		t.log.Error("autotune: move port", "node", n.ID, "inbound", x.Name, "err", err)
 		return
