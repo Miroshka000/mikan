@@ -6,10 +6,8 @@ package nodesync
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -62,16 +60,18 @@ type Syncer struct {
 	policiesDirty chan struct{}
 	stateDirty    chan struct{}
 
-	mu          sync.Mutex
-	stateKey    string
-	policyKey   string
-	filterKey   string
+	mu sync.Mutex
+	// The keys (keys.go) of what the node last took: the state, the policies and whom the
+	// rules name; 0 none.
+	stateKey    uint64
+	policyKey   uint64
+	filterKey   uint64
 	lastApplied nodeapi.ApplyResult
 	// ports are the inbounds' ports in the state of lastApplied, by name; replaced, never
 	// changed in place: health views share it.
 	ports       map[string]string
 	lastPush    time.Time // when the policies last reached the node
-	failedKey   string    // the state key the last failed Apply was for
+	failedKey   uint64    // the state key the last failed Apply was for; 0 none
 	retry       retry     // the pace of attempts at a node that does not answer
 	badInbounds string    // the inbounds left out of the state, as last logged
 	nodeVersion string    // the version the node last reported; "" until it did
@@ -435,7 +435,7 @@ func (s *Syncer) syncState(ctx context.Context, forcePolicies bool) bool {
 
 // took records that the node runs st (of key) as res says, and the listeners of it that did
 // not start, to try them again (relisten).
-func (s *Syncer) took(key string, st nodeapi.DesiredState, res nodeapi.ApplyResult, now time.Time) {
+func (s *Syncer) took(key uint64, st nodeapi.DesiredState, res nodeapi.ApplyResult, now time.Time) {
 	ports := make(map[string]string, len(st.Inbounds)+1)
 	for _, in := range st.Inbounds {
 		ports[in.Name] = in.Port
@@ -452,7 +452,7 @@ func (s *Syncer) took(key string, st nodeapi.DesiredState, res nodeapi.ApplyResu
 	s.lastPush = now
 	s.lastApplied = res
 	s.ports = ports
-	s.failedKey = ""
+	s.failedKey = 0
 	recovered := s.retry.ok()
 	relog := false
 	if down != nil {
@@ -987,7 +987,7 @@ func (s *Syncer) refreshHealth(ctx context.Context) {
 	// that version did not know, at the same revision.
 	if updated || h.Revision < applied || (applied == 0 && h.Revision == 0) {
 		s.mu.Lock()
-		s.stateKey = ""
+		s.stateKey = 0
 		s.mu.Unlock()
 		signal(s.stateDirty)
 	}
@@ -1025,42 +1025,6 @@ func downListeners(ls []nodeapi.ListenerStatus) error {
 		return nil
 	}
 	return errors.New(strings.Join(down, "; "))
-}
-
-// stateKey is what the node holds of st besides the policies: the whole state, the
-// revision, the counters' epoch and the policies left out, so a field added to the state is
-// in the key without being named here (a list of the fields forgot some before).
-func stateKey(st nodeapi.DesiredState) string {
-	st.Revision, st.Epoch, st.Policies = 0, "", nil
-	raw, _ := json.Marshal(st)
-	sum := sha256.Sum256(raw)
-	return hex.EncodeToString(sum[:])
-}
-
-// policyKey is the policies whole, but for what changes with every byte, which the node
-// tracks itself between pushes: the quotas left (only whether there is one) and their base.
-func policyKey(ps []nodeapi.Policy) string {
-	h := sha256.New()
-	for _, p := range ps {
-		p.QuotaRemaining, p.BaseSeq = limited(p.QuotaRemaining), 0
-		pools := make([]nodeapi.PoolQuota, len(p.Pools))
-		for i, q := range p.Pools {
-			q.Remaining = limited(q.Remaining)
-			pools[i] = q
-		}
-		p.Pools = pools
-		raw, _ := json.Marshal(p)
-		h.Write(raw)
-	}
-	return hex.EncodeToString(h.Sum(nil))
-}
-
-// limited is what a key keeps of a quota left: -1 for none, 0 for one.
-func limited(n int64) int64 {
-	if n < 0 {
-		return -1
-	}
-	return 0
 }
 
 // warp is the node's WARP outbound, nil when it has none or it is off. Inbounds set to
