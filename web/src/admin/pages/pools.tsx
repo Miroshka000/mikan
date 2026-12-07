@@ -236,7 +236,7 @@ export function PoolsCard({ creating, onCreateClose }: { creating: boolean; onCr
     },
     onError: (e) => toast.error(errorText(e)),
   });
-  const live = (tariffs.data ?? []).filter(Boolean);
+  const tariffList = tariffs.data ?? [];
 
   return (
     <>
@@ -281,11 +281,11 @@ export function PoolsCard({ creating, onCreateClose }: { creating: boolean; onCr
                             />
                           </dd>
                         </div>
-                        {live.length ? (
+                        {tariffList.length ? (
                           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                             <dt className="text-[var(--ink-500)]">{t("pools.limits")}</dt>
                             <dd className="flex min-w-0 flex-wrap gap-1.5">
-                              {live.map((tr) => (
+                              {tariffList.map((tr) => (
                                 <span key={tr.id} className="inline-flex items-center gap-1">
                                   <span className="text-[var(--ink-700)]">{tr.name}</span>
                                   <GroupModeChip tariff={tr} group={p.id} />
@@ -312,7 +312,7 @@ export function PoolsCard({ creating, onCreateClose }: { creating: boolean; onCr
         </QueryBoundary>
         <p className="mt-3 text-xs text-[var(--ink-500)]">{t("pools.hint")}</p>
       </section>
-      {pools.data?.length && live.length ? <GroupsOverview pools={pools.data} tariffs={live} onOpen={setEdit} /> : null}
+      {pools.data?.length && tariffList.length ? <GroupsOverview pools={pools.data} tariffs={tariffList} onOpen={setEdit} /> : null}
       <GroupDrawer
         group={creating ? "new" : edit}
         onClose={() => {

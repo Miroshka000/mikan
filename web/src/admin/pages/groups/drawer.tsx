@@ -2,27 +2,20 @@
 // in its own group or else its tariff's; a group's servers stand in for the tariff's, and its
 // appearance goes over the panel's settings. One group opens in its own editor (GroupEditor).
 import { useState } from "react";
-import { ApiError, errorText } from "../../../api/client";
+import { errorText } from "../../../api/client";
 import { groupActions, useGroupMutation, useGroups } from "../../../api/hooks";
 import { Confirm, Drawer } from "../../../components/overlay";
 import { QueryBoundary } from "../../../components/query";
 import { useToast } from "../../../components/toast";
 import { Skeleton } from "../../../components/ui";
 import { t } from "../../../i18n";
+import { fieldErrors, onFormError } from "../../../lib/fields";
 import { GroupEditor } from "./editor";
 import { GroupForm, type GroupDraft } from "./form";
 import { groupServersDraft, type Group } from "./model";
 import { GroupRow } from "./row";
 
 const EMPTY: GroupDraft = { name: "", emoji: "", color: "gray", servers: groupServersDraft() };
-
-/** The API's refusals of a form by field: the name taken, the servers chosen. */
-function fieldErrors(e: unknown): Record<string, string | undefined> {
-  return e instanceof ApiError ? e.fields : {};
-}
-
-/** A refusal the form shows by its fields; anything else is a toast. */
-const byField = (e: unknown) => Object.keys(fieldErrors(e)).length > 0;
 
 export function GroupsDrawer({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
   const groups = useGroups();
@@ -67,9 +60,8 @@ export function GroupsDrawer({ open, onOpenChange }: { open: boolean; onOpenChan
                   setFresh((n) => n + 1);
                   toast.ok(t("groups.created", { name: g.name }));
                 },
-                onError: (e) => {
-                  if (!byField(e)) toast.error(errorText(e));
-                },
+                // A refusal of a field (the name taken, the servers chosen) shows under it; any other is a toast.
+                onError: (e) => onFormError(e, toast),
               })
             }
           />

@@ -4,13 +4,14 @@ import * as Menu from "@radix-ui/react-dropdown-menu";
 import clsx from "clsx";
 import { ArrowDown, ArrowUp, Check, Pencil, Trash2 } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
-import { ApiError, errorText, type Schemas } from "../../api/client";
+import { errorText, type Schemas } from "../../api/client";
 import { folderActions, useFolderMutation, useFolders } from "../../api/hooks";
 import { Confirm, Drawer } from "../../components/overlay";
 import { QueryBoundary } from "../../components/query";
 import { useToast } from "../../components/toast";
 import { Button, Field, Skeleton } from "../../components/ui";
 import { t } from "../../i18n";
+import { fieldErrors } from "../../lib/fields";
 
 export type Folder = Schemas["FolderView"];
 
@@ -163,7 +164,7 @@ export function FoldersDrawer({ open, onOpenChange }: { open: boolean; onOpenCha
   const [fresh, setFresh] = useState(0);
   const [removing, setRemoving] = useState<Folder | null>(null);
   // A form's own mistake (a name already taken) stands under its field; the rest is a toast.
-  const nameError = (e: unknown) => (e instanceof ApiError && e.fields.name ? e.fields.name : undefined);
+  const nameError = (e: unknown): string | undefined => fieldErrors(e).name;
   const move = (list: Folder[], idx: number, by: -1 | 1) => {
     const ids = list.map((f) => f.id);
     const to = idx + by;
