@@ -305,11 +305,7 @@ func (s *Service) openPayment(ctx context.Context, p db.Payment, title, desc str
 		if !charged {
 			// Nothing was taken (too little money, or the charge failed): the payment fails,
 			// and the buyer is not told it is paid.
-			_, _ = q.SetPaymentStatus(context.WithoutCancel(ctx), db.SetPaymentStatusParams{NewStatus: PaymentFailed, ID: p.ID, OldStatus: PaymentPending})
-			if s.d.Promo != nil {
-				_ = s.d.Promo.ReleasePayment(context.WithoutCancel(ctx), p.ID)
-			}
-			_ = q.SetPaymentError(context.WithoutCancel(ctx), db.SetPaymentErrorParams{Error: errCode(err), ID: p.ID})
+			s.failPayment(ctx, p.ID, err)
 			if !errors.Is(err, ErrBalanceLow) {
 				s.d.Log.Warn("billing: charge a balance payment", "payment", p.ID, "err", err)
 			}
@@ -325,14 +321,34 @@ func (s *Service) openPayment(ctx context.Context, p db.Payment, title, desc str
 	return s.recordInvoice(ctx, p, ext, url, err)
 }
 
+// failPayment fails a payment that was never paid: the status, its promo code's use given
+// back, why for the admin's Payments page. Each step runs even when the request went away; a
+// step that fails is logged, and the payment's own error stands.
+func (s *Service) failPayment(ctx context.Context, id int64, cause error) {
+	ctx = context.WithoutCancel(ctx)
+	if _, err := s.d.Store.Q.SetPaymentStatus(ctx, db.SetPaymentStatusParams{NewStatus: PaymentFailed, ID: id, OldStatus: PaymentPending}); err != nil {
+		s.d.Log.Warn("billing: payment not marked failed", "payment", id, "err", err)
+	}
+	if s.d.Promo != nil {
+		if err := s.d.Promo.ReleasePayment(ctx, id); err != nil {
+			s.d.Log.Warn("billing: promo code use not given back", "payment", id, "err", err)
+		}
+	}
+	s.keepPaymentError(ctx, id, cause)
+}
+
+// keepPaymentError keeps why a payment failed for the admin's Payments page; one that is not
+// kept is logged.
+func (s *Service) keepPaymentError(ctx context.Context, id int64, cause error) {
+	if err := s.d.Store.Q.SetPaymentError(ctx, db.SetPaymentErrorParams{Error: errCode(cause), ID: id}); err != nil {
+		s.d.Log.Warn("billing: payment error not saved", "payment", id, "err", err)
+	}
+}
+
 func (s *Service) recordInvoice(ctx context.Context, p db.Payment, ext sql.NullString, url string, err error) (db.Payment, error) {
 	q := s.d.Store.Q
 	if err != nil {
-		_, _ = q.SetPaymentStatus(ctx, db.SetPaymentStatusParams{NewStatus: PaymentFailed, ID: p.ID, OldStatus: PaymentPending})
-		if s.d.Promo != nil {
-			_ = s.d.Promo.ReleasePayment(ctx, p.ID)
-		}
-		_ = q.SetPaymentError(ctx, db.SetPaymentErrorParams{Error: errCode(err), ID: p.ID})
+		s.failPayment(ctx, p.ID, err)
 		s.d.Log.Warn("billing: invoice", "provider", p.Provider, "payment", p.ID, "err", err)
 		return db.Payment{}, fmt.Errorf("%w: %s", ErrProviderOff, errCode(err))
 	}

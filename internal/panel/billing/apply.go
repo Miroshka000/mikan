@@ -51,7 +51,7 @@ func (s *Service) Apply(ctx context.Context, id int64) error {
 	}
 	if err != nil {
 		// Paid but not applied: the reconcile pass tries again, the admin sees why.
-		_ = s.d.Store.Q.SetPaymentError(ctx, db.SetPaymentErrorParams{Error: errCode(err), ID: id})
+		s.keepPaymentError(ctx, id, err)
 		s.d.Log.Error("billing: apply", "payment", id, "err", err)
 		return err
 	}
@@ -217,7 +217,7 @@ func (s *Service) refundUsedTrial(ctx context.Context, id int64, pay db.Payment)
 	// The admin sees why on the Payments page, as for an apply that failed; a refund the
 	// provider refused has said so already (trial_refund_failed).
 	if cur, qerr := s.d.Store.Q.GetPayment(ctx, id); qerr == nil && cur.Error == "" {
-		_ = s.d.Store.Q.SetPaymentError(ctx, db.SetPaymentErrorParams{Error: errCode(err), ID: id})
+		s.keepPaymentError(ctx, id, err)
 	}
 	s.d.Log.Error("billing: refund of a trial", "payment", id, "err", err)
 	return err

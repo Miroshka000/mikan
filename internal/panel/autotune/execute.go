@@ -123,6 +123,14 @@ func (t *Tuner) changed(ctx context.Context, w *world, n db.Node, next db.Inboun
 	w.events = append(w.events, ev)
 }
 
+// journal writes an automatic change into the admin's journal. The change is made: a journal
+// that does not take it is told in the log.
+func (t *Tuner) journal(ctx context.Context, now time.Time, e audit.Entry) {
+	if err := audit.Write(ctx, t.st.Q, now, e); err != nil {
+		t.log.Warn("autotune: journal not written", "action", e.Action, "target", e.TargetID, "err", err)
+	}
+}
+
 // record writes down an automatic change (the event the admin's alerts read, the audit
 // entry) and pushes it to the node. Clients get it with their next subscription update;
 // until then the url-test groups route around.
@@ -131,7 +139,7 @@ func (t *Tuner) record(ctx context.Context, now time.Time, n db.Node, next db.In
 	if err := t.st.Q.AddInboundEvent(ctx, e); err != nil {
 		t.log.Error("autotune: record event", "err", err)
 	}
-	_ = audit.Write(ctx, t.st.Q, now, audit.Entry{Action: "auto.inbound_" + e.Kind, TargetType: "inbound", TargetID: next.Name,
+	t.journal(ctx, now, audit.Entry{Action: "auto.inbound_" + e.Kind, TargetType: "inbound", TargetID: next.Name,
 		Details: map[string]any{"node": n.ID, "old": e.OldValue, "new": e.NewValue, "reason": e.Reason}})
 	t.log.Warn("autotune: inbound changed", "node", n.ID, "inbound", next.Name, "kind", e.Kind, "old", e.OldValue, "new", e.NewValue, "reason", e.Reason)
 	t.mu.Lock()

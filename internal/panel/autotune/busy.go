@@ -233,7 +233,7 @@ func (t *Tuner) moveBusyRelay(ctx context.Context, n db.Node, failed string, por
 	}
 	t.relayLeft[n.ID][failed] = now
 	t.mu.Unlock()
-	_ = audit.Write(ctx, t.st.Q, now, audit.Entry{Action: "auto.relay_port", TargetType: "node", TargetID: strconv.FormatInt(n.ID, 10),
+	t.journal(ctx, now, audit.Entry{Action: "auto.relay_port", TargetType: "node", TargetID: strconv.FormatInt(n.ID, 10),
 		Details: map[string]any{"node": n.ID, "old": failed, "new": port, "reason": ReasonBusy}})
 	t.log.Warn("autotune: relay port changed", "node", n.ID, "old", failed, "new", port, "reason", ReasonBusy)
 	// Every node reads the port from the row: the sources of the relay follow.
