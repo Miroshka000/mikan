@@ -4,7 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { api, errorText, unwrap, type Inbound, type Schemas } from "../../../api/client";
 import { useFields } from "../../../lib/draft";
 import { useOpening } from "../../../lib/opening";
-import { fieldErrors, looseErrors, onFormError } from "../../../lib/fields";
+import { fieldErrors, formErrors, looseErrors, onFormError } from "../../../lib/fields";
 import { qk, useInboundSchema, useNodes, usePools, usePresets, useSettings } from "../../../api/hooks";
 import { Disclosure } from "../../../components/layout";
 import { Drawer, DrawerFooter } from "../../../components/overlay";
@@ -124,7 +124,7 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
   const opening = useOpening(inbound);
   const save = useSaveInbound(opening, onClose, (e) => {
     validate.reset();
-    if (onFormError(e, toast, setErrors)) {
+    if (onFormError(e, toast, (fields) => setErrors(formErrors(fields)))) {
       const fields = fieldErrors(e);
       setTab(fields.config ? "config" : fields.xhttp ? "xhttp" : "main");
     }

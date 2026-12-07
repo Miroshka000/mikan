@@ -12,7 +12,7 @@ import { Switch, SwitchRow } from "../../components/switch";
 import { useToast } from "../../components/toast";
 import { Button, EmptyState, Field, Pill, Segmented, Skeleton } from "../../components/ui";
 import { t, tMaybe } from "../../i18n";
-import { looseErrors, onFormError } from "../../lib/fields";
+import { formErrors, looseErrors, onFormError } from "../../lib/fields";
 import { dateShort, GiB, money, time } from "../../lib/format";
 import { PROMO_TABS } from "../search";
 import { Select } from "../../components/select";
@@ -371,7 +371,7 @@ function PromoForm({ value, onSave, onSaving, onBlocked }: { value: PromoCode; o
       });
     } catch (err) {
       // A refusal of a field goes under it; any other is said over the form.
-      onFormError(err, { error: setRefusal }, setErrors);
+      onFormError(err, { error: setRefusal }, (fields) => setErrors(formErrors(fields)));
     } finally {
       onSaving(false);
     }

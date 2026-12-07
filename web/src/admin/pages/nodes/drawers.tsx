@@ -12,7 +12,7 @@ import { useToast } from "../../../components/toast";
 import { Button, Field, Segmented } from "../../../components/ui";
 import { t } from "../../../i18n";
 import { useCopy } from "../../../lib/copy";
-import { looseErrors, onFormError } from "../../../lib/fields";
+import { formErrors, looseErrors, onFormError } from "../../../lib/fields";
 import { nodeLabel } from "../../../lib/node-label";
 import { changedFields } from "../custom-fields";
 import { JoinProgress, type FixActions } from "../node-check";
@@ -20,7 +20,7 @@ import { balanceKey } from "../nodes-balance";
 import { CertTab } from "./cert-tab";
 import { BalanceTab } from "./edit-balance";
 import { MainTab } from "./edit-main";
-import { errorTabs, formErrors, MODE_OPTIONS, NODE_FIELDS, NODE_TABS, nodeForm, nodeSave, tabForErrors, withoutErrors, type NodeForm, type NodeSave, type NodeTab, type TabProps } from "./edit-model";
+import { errorTabs, MODE_OPTIONS, NODE_FIELDS, NODE_TABS, nodeForm, nodeSave, tabForErrors, withoutErrors, type NodeForm, type NodeSave, type NodeTab, type TabProps } from "./edit-model";
 import { NetworkTab } from "./edit-network";
 
 type Node = Schemas["NodeInfo"];

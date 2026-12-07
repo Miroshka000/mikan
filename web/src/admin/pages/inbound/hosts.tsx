@@ -12,7 +12,7 @@ import { useToast } from "../../../components/toast";
 import { Button, Field } from "../../../components/ui";
 import { t } from "../../../i18n";
 import { fingerprintLabel } from "../../../lib/fingerprints";
-import { looseErrors, onFormError } from "../../../lib/fields";
+import { formErrors, looseErrors, onFormError } from "../../../lib/fields";
 import { TITLE_VARS, unknownVars } from "../../../lib/title-vars";
 import { hostGroupsBody, HostGroupsField, type HostGroups } from "./host-groups";
 
@@ -206,7 +206,7 @@ function DefaultHostRow({ inbound, host }: { inbound: Inbound; host: Host }) {
       toast.ok(t("inbounds.hosts.saved"));
       void qc.invalidateQueries({ queryKey: qk.inbounds });
     },
-    onError: (e) => onFormError(e, toast, setErrors),
+    onError: (e) => onFormError(e, toast, (fields) => setErrors(formErrors(fields))),
   });
   return (
     <div className="space-y-3 rounded-lg border border-[var(--hairline)] p-3" onKeyDown={saveOnEnter(() => !save.isPending && save.mutate())}>
@@ -392,7 +392,7 @@ function HostRow({ inbound, initial, defaultFingerprint, onDone }: { inbound: In
       toast.ok(t("inbounds.hosts.saved"));
       done();
     },
-    onError: (e) => onFormError(e, toast, setErrors),
+    onError: (e) => onFormError(e, toast, (fields) => setErrors(formErrors(fields))),
   });
   const remove = useMutation({
     mutationFn: () => unwrap(api.DELETE("/api/v1/inbounds/{id}/hosts/{host_id}", { params: { path: { id: inbound.id, host_id: f.id } } })),

@@ -10,7 +10,7 @@ import { Button, Field, Pill, Segmented } from "../../../components/ui";
 import { t } from "../../../i18n";
 import { useFields } from "../../../lib/draft";
 import { useOpening } from "../../../lib/opening";
-import { looseErrors, onFormError } from "../../../lib/fields";
+import { formErrors, looseErrors, onFormError } from "../../../lib/fields";
 import { destIsIP } from "../../../lib/format";
 import { nodeLabel } from "../../../lib/node-label";
 import { ExitPicker, ExitWarning, exitHint, refreshExits } from "../node-cascade-exit";
@@ -69,7 +69,7 @@ function useAdd(opening: { readonly current: number }, onClose: () => void, form
         return;
       }
       form.resetValidate();
-      onFormError(e, toast, form.setErrors);
+      onFormError(e, toast, (fields) => form.setErrors(formErrors(fields)));
     },
   });
 }

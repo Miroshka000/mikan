@@ -25,6 +25,17 @@ export function onFormError(e: unknown, toast: { error: (text: string) => void }
   return true;
 }
 
+/**
+ * The API's field errors keyed as a form keys its fields: an entry's index dropped ("tags[2]" is
+ * tags, "own_ports[1]" own_ports), the first error of a field kept. A form that shows errors[key]
+ * under its fields takes them so: an entry's refusal shows under its list.
+ */
+export function formErrors(fields: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(fields)) out[k.replace(/\[\d+\]/g, "")] ??= v;
+  return out;
+}
+
 /** A refusal's field is the path or one of its entries: "match.domains[2]" is under "match.domains", "billing.pay_date" under "billing". */
 export const under = (key: string, path: string): boolean => key === path || key.startsWith(`${path}[`) || key.startsWith(`${path}.`);
 

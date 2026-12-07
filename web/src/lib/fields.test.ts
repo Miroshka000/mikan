@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../api/client";
-import { errorAt, fieldErrors, looseErrors, onFormError, under } from "./fields";
+import { errorAt, fieldErrors, formErrors, looseErrors, onFormError, under } from "./fields";
 
 const refusal = (errors: { location?: string; message: string }[]) => new ApiError(422, { detail: "x", errors });
 
@@ -12,6 +12,10 @@ describe("the refusals of a form", () => {
     expect(under("match.domains_x", "match.domains")).toBe(false);
     expect(errorAt({ "match.domains[2]": "bad" }, "match.domains")).toBe("bad");
     expect(errorAt({ name: "taken" }, "match.domains")).toBeUndefined();
+  });
+
+  it("keys an entry's refusal by its list, the first of a field kept", () => {
+    expect(formErrors({ "own_ports[1]": "bad", "own_ports[3]": "worse", name: "taken", "fields.server-names[0]": "name" })).toEqual({ own_ports: "bad", name: "taken", "fields.server-names": "name" });
   });
 
   it("says the refusals no field of the form shows", () => {

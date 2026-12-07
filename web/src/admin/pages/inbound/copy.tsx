@@ -7,7 +7,7 @@ import { Refusals } from "../../../components/refusals";
 import { useToast } from "../../../components/toast";
 import { Field } from "../../../components/ui";
 import { t } from "../../../i18n";
-import { looseErrors, onFormError } from "../../../lib/fields";
+import { formErrors, looseErrors, onFormError } from "../../../lib/fields";
 import { destIsIP } from "../../../lib/format";
 import { nodeLabel } from "../../../lib/node-label";
 import { useOpening } from "../../../lib/opening";
@@ -45,7 +45,7 @@ export function CopyDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
       if (at === opening.current) onClose();
     },
     onError: (e, { at }) => {
-      if (at === opening.current) onFormError(e, toast, setErrors);
+      if (at === opening.current) onFormError(e, toast, (fields) => setErrors(formErrors(fields)));
       else toast.error(errorText(e));
     },
   });

@@ -139,13 +139,6 @@ export function fieldTab(key: string): NodeTab | null {
   return FIELD_TABS.get(key.split(/[.[]/, 1)[0] ?? key) ?? null;
 }
 
-/** The API's field errors keyed as the form keys them: an item's index dropped ("own_ports[2]" is own_ports), the first error of a field kept. */
-export function formErrors(fields: Record<string, string>): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(fields)) out[k.replace(/\[\d+\]/g, "")] ??= v;
-  return out;
-}
-
 /** The tabs with an error, in their order. */
 export function errorTabs(errors: Record<string, string>): NodeTab[] {
   const marked = new Set(Object.keys(errors).map(fieldTab));
