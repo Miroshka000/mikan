@@ -494,36 +494,56 @@ func (m *Manager) parseSourceDoc(data []byte, sig []byte, fallbackTitle, pinKey 
 		doc.Title = fallbackTitle
 	}
 	if sig != nil {
-		// A signature names no key: it is checked against the one the admin holds (given on
-		// add, or pinned), else the one the file declares. A file signed by another key than
-		// the pinned one comes out with that key, for FetchSource to call it a change.
-		var pub ed25519.PublicKey
-		for _, k := range []string{pinKey, f.Key} {
-			if p, ok := ParseSourceKey(k); ok && release.Verify(data, string(sig), p) == nil {
-				pub = p
-				break
-			}
+		key, err := sourceSigner(data, sig, pinKey, f.Key)
+		if err != nil {
+			return SourceDoc{}, err
 		}
-		switch {
-		case pub == nil && pinKey == "" && f.Key == "":
-			return SourceDoc{}, ErrSourceKeyNeeded
-		case pub == nil:
-			return SourceDoc{}, ErrSourceSignature
-		}
-		doc.Key = base64.StdEncoding.EncodeToString(pub)
+		doc.Key = key
 	}
-	var entries []Entry
+	entries, err := sourceEntries(data, f)
+	if err != nil {
+		return SourceDoc{}, err
+	}
+	m.takeEntries(&doc, entries)
+	return doc, nil
+}
+
+// sourceSigner is the key, in base64, that signed data with sig. A signature names no key: it
+// is checked against the one the admin holds (pinKey: given on add, or pinned), else the one
+// the file declares (fileKey). A file signed by another key than the pinned one comes out with
+// that key, for FetchSource to call it a change.
+func sourceSigner(data, sig []byte, pinKey, fileKey string) (string, error) {
+	for _, k := range []string{pinKey, fileKey} {
+		if p, ok := ParseSourceKey(k); ok && release.Verify(data, string(sig), p) == nil {
+			return base64.StdEncoding.EncodeToString(p), nil
+		}
+	}
+	if pinKey == "" && fileKey == "" {
+		return "", ErrSourceKeyNeeded
+	}
+	return "", ErrSourceSignature
+}
+
+// sourceEntries are the entries of a source file: its list of adapters, or the file itself as
+// its one entry.
+func sourceEntries(data []byte, f sourceFile) ([]Entry, error) {
 	if f.Adapters != nil {
+		var entries []Entry
 		if err := json.Unmarshal(f.Adapters, &entries); err != nil {
-			return SourceDoc{}, fmt.Errorf("%w: adapters: %v", ErrSourceBadAnswer, err)
+			return nil, fmt.Errorf("%w: adapters: %v", ErrSourceBadAnswer, err)
 		}
-	} else {
-		var e Entry
-		if err := json.Unmarshal(data, &e); err != nil {
-			return SourceDoc{}, fmt.Errorf("%w: %v", ErrSourceBadAnswer, err)
-		}
-		entries = []Entry{e}
+		return entries, nil
 	}
+	var e Entry
+	if err := json.Unmarshal(data, &e); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrSourceBadAnswer, err)
+	}
+	return []Entry{e}, nil
+}
+
+// takeEntries puts into doc the entries that can be installed, MaxSourceEntries at most and
+// each id once; the others go among the skipped with the reason.
+func (m *Manager) takeEntries(doc *SourceDoc, entries []Entry) {
 	seen := map[string]bool{}
 	for _, e := range entries {
 		if len(doc.Entries) >= MaxSourceEntries {
@@ -541,7 +561,6 @@ func (m *Manager) parseSourceDoc(data []byte, sig []byte, fallbackTitle, pinKey 
 		seen[e.ID] = true
 		doc.Entries = append(doc.Entries, e)
 	}
-	return doc, nil
 }
 
 // skipID is an id as shown in a skipped list: short and printable, whatever the source wrote.
