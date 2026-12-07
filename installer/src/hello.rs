@@ -183,7 +183,7 @@ pub fn lines(h: &Hello, api_port: Option<u16>) -> Vec<(Level, String)> {
         ),
         "pin_mismatch" => (
             Level::Error,
-            "The panel's key for this node does not match: on the Nodes page use Reissue key, then mikan join <new key>".to_owned(),
+            "The panel's key for this node does not match: on the Nodes page use Reissue key, then run mikan join here and paste the new key when it asks".to_owned(),
         ),
         "tls" => (Level::Error, format!("Something else answers on {at}: free the port or add the node again with another API port")),
         "http_status" => {
@@ -324,7 +324,7 @@ mod tests {
 
         let pin = lines(&failed("pin_mismatch", "{}"), None);
         assert_eq!(pin[0].0, Level::Error);
-        assert!(pin[0].1.contains("Reissue key") && pin[0].1.contains("mikan join <new key>"));
+        assert!(pin[0].1.contains("Reissue key") && pin[0].1.contains("run mikan join here and paste the new key"));
 
         let gone = texts(&failed("unreachable", r#"{"host":"198.51.100.9"}"#));
         assert!(gone[0].contains("no route to 198.51.100.9"), "{gone:?}");
