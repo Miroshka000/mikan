@@ -2,10 +2,9 @@
 //! to do about it. The checks that wait for the network (DNS, GitHub, GHCR) run beside the
 //! local ones, so that the whole run stays short.
 
-use std::io::Read;
 use std::net::ToSocketAddrs;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -796,26 +795,8 @@ fn contact(port: Option<u16>, engine: bool) -> Vec<Item> {
 
 /// A command's stdout; None when it cannot be run or does not finish in time. Its exit
 /// status does not matter.
-fn capture(mut cmd: Command, limit: Duration) -> Option<String> {
-    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
-    let mut pipe = child.stdout.take()?;
-    let reader = thread::spawn(move || {
-        let mut text = String::new();
-        let _ = pipe.read_to_string(&mut text);
-        text
-    });
-    let start = Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => return reader.join().ok(),
-            Ok(None) if start.elapsed() < limit => thread::sleep(Duration::from_millis(100)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-        }
-    }
+fn capture(cmd: Command, limit: Duration) -> Option<String> {
+    docker::output_within(cmd, limit).ok().map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
 }
 
 #[cfg(test)]
