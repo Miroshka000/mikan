@@ -10,7 +10,6 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"mikan/internal/sub/memo"
 	"mikan/internal/sub/model"
 	"mikan/internal/sub/profile"
 	"mikan/internal/sub/routing"
@@ -157,25 +156,8 @@ func fillGroup(g map[string]any, nodes []model.Node, ps []model.Proxy, providers
 			return templateErr("template_ask", str(g["name"]))
 		}
 	}
-	re := func(key string) ([]*regexp.Regexp, bool) {
-		s := str(g[key])
-		if s == "" {
-			return nil, true
-		}
-		var out []*regexp.Regexp
-		// mihomo takes several patterns separated by backticks.
-		for _, part := range strings.Split(s, "`") {
-			r, err := memo.Regexp(part)
-			if err != nil {
-				return nil, false
-			}
-			out = append(out, r)
-		}
-		return out, true
-	}
-	keep, ok1 := re("filter")
-	drop, ok2 := re("exclude-filter")
-	if !ok1 || !ok2 {
+	f, ok := filterOf(g)
+	if !ok {
 		// A pattern Go cannot read (mihomo's regexp2 knows more): mihomo applies it itself,
 		// but then it cannot know which nodes "mikan" picked, and the group would take every
 		// server of the user.
@@ -184,23 +166,20 @@ func fillGroup(g map[string]any, nodes []model.Node, ps []model.Proxy, providers
 		}
 		return nil
 	}
-	dropTypes := map[string]bool{}
-	for _, t := range strings.Split(str(g["exclude-type"]), "|") {
-		if t = strings.ToLower(strings.TrimSpace(t)); t != "" {
-			dropTypes[t] = true
-		}
-	}
 	members, _ := g["proxies"].([]any)
 	list := append([]any{}, members...)
 	for _, x := range pick {
-		if len(keep) > 0 && !slices.ContainsFunc(keep, func(r *regexp.Regexp) bool { return r.MatchString(x.Name) }) {
-			continue
+		if f.takes(x) {
+			list = append(list, x.Name)
 		}
-		if slices.ContainsFunc(drop, func(r *regexp.Regexp) bool { return r.MatchString(x.Name) }) || dropTypes[strings.ToLower(typeOf(x))] {
-			continue
-		}
-		list = append(list, x.Name)
 	}
+	g["proxies"] = settled(g, list, providers)
+	return nil
+}
+
+// settled takes the asks out of the group g once the panel listed its proxies, and is the
+// list of members g keeps, of which list has the panel's.
+func settled(g map[string]any, list []any, providers bool) []any {
 	delete(g, "mikan")
 	delete(g, "include-all-proxies")
 	switch {
@@ -223,8 +202,7 @@ func fillGroup(g map[string]any, nodes []model.Node, ps []model.Proxy, providers
 			list = []any{"REJECT"}
 		}
 	}
-	g["proxies"] = list
-	return nil
+	return list
 }
 
 // asked are the proxies of ps the group's "mikan" v takes (model.Ask: the nodes, the types as
