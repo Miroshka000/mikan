@@ -11,7 +11,7 @@ import { formErrors, looseErrors, onFormError } from "../../../lib/fields";
 import { destIsIP } from "../../../lib/format";
 import { nodeLabel } from "../../../lib/node-label";
 import { useOpening } from "../../../lib/opening";
-import { TargetPicker } from "./target";
+import { RealitySite } from "./reality-site";
 import { Select } from "../../../components/select";
 
 /**
@@ -114,25 +114,19 @@ export function CopyDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
           />
         </Field>
         {reality && inbound ? (
-          <>
-            <Field label={t("inbounds.dest")} htmlFor="cp-dest" hint={t("inbounds.copy.destHint")} error={errors.dest}>
-              <input id="cp-dest" className="input mono" value={dest} onChange={(e) => setDest(e.target.value)} placeholder="www.microsoft.com:443" aria-invalid={!!errors.dest} spellCheck={false} />
-            </Field>
-            {destIsIP(dest) ? (
-              <Field label={t("inbounds.sniLabel")} htmlFor="cp-sni" error={errors.server_name} hint={t("inbounds.sniHint")}>
-                <input id="cp-sni" className="input mono" value={sni} onChange={(e) => setSni(e.target.value)} placeholder="example.com" spellCheck={false} autoComplete="off" />
-              </Field>
-            ) : null}
-            <TargetPicker
-              dest={dest}
-              sni={sni}
-              nodeId={nodeId}
-              onPick={(d, s) => {
-                setDest(d);
-                setSni(s);
-              }}
-            />
-          </>
+          <RealitySite
+            id="cp"
+            nodeId={nodeId}
+            dest={dest}
+            sni={sni}
+            errors={errors}
+            setErrors={setErrors}
+            destHint={t("inbounds.copy.destHint")}
+            onChange={(d, s) => {
+              setDest(d);
+              setSni(s);
+            }}
+          />
         ) : null}
         <p className="text-xs text-[var(--ink-500)]">{sameNode ? t("inbounds.copy.noteSame") : t("inbounds.copy.noteOther")}</p>
       </form>

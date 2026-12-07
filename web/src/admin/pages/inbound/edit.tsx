@@ -18,13 +18,12 @@ import { SwitchRow } from "../../../components/switch";
 import { t } from "../../../i18n";
 import { FingerprintSelect } from "../../../components/fingerprint-select";
 import { fingerprintLabel } from "../../../lib/fingerprints";
-import { destIsIP } from "../../../lib/format";
 import { hopPorts, MAX_HOP_PORTS } from "../../../lib/hop";
 import { ExitPicker, ExitWarning, exitHint, refreshExits } from "../node-cascade-exit";
 import { useWarp } from "../node-warp";
 import { exitChangeNodes, inboundRoute } from "./exit-state";
 import { Editor, ValidateResult, hostPort, preloadEditor, useValidate } from "./shared";
-import { TargetPicker } from "./target";
+import { RealitySite, Sni443Switch } from "./reality-site";
 import { CdnSettings } from "./cdn";
 import { editErrorPaths, inboundFormOf, inboundPatch, listenOf, omittedSchemaKeys, rawFormatsOf, structuredChanges, type InboundExtras } from "./edit-model";
 import { HostsSettings } from "./hosts";
@@ -249,54 +248,19 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
                 </p>
               ) : null}
               {inbound?.dest !== undefined ? (
-                <>
-                  <Field
-                    label={t("inbounds.dest")}
-                    htmlFor="ed-dest"
-                    error={errors.dest}
-                    hint={configChanged ? t("inbounds.destLocked") : destIsIP(dest) ? t("inbounds.destHintIP") : t("inbounds.destHint")}
-                  >
-                    <input
-                      id="ed-dest"
-                      className="input mono"
-                      value={dest}
-                      onChange={(e) => set.dest(e.target.value)}
-                      placeholder="www.microsoft.com:443"
-                      aria-invalid={!!errors.dest}
-                      spellCheck={false}
-                      disabled={configChanged}
-                    />
-                  </Field>
-                  {destIsIP(dest) ? (
-                    <Field label={t("inbounds.sniLabel")} htmlFor="ed-sni" error={errors.server_name} hint={t("inbounds.sniHint")}>
-                      <input
-                        id="ed-sni"
-                        className="input mono"
-                        value={sni}
-                        onChange={(e) => {
-                          set.sni(e.target.value);
-                          setErrors(({ server_name: _, ...rest }) => rest);
-                        }}
-                        placeholder="example.com"
-                        aria-invalid={!!errors.server_name}
-                        spellCheck={false}
-                        autoComplete="off"
-                        disabled={configChanged}
-                      />
-                    </Field>
-                  ) : null}
-                  {!configChanged ? (
-                    <TargetPicker
-                      dest={dest}
-                      sni={sni}
-                      nodeId={inbound.node_id}
-                      onPick={(d, s) => {
-                        set.dest(d);
-                        set.sni(s);
-                      }}
-                    />
-                  ) : null}
-                </>
+                <RealitySite
+                  id="ed"
+                  nodeId={inbound.node_id}
+                  dest={dest}
+                  sni={sni}
+                  errors={errors}
+                  setErrors={setErrors}
+                  locked={configChanged ? t("inbounds.destLocked") : undefined}
+                  onChange={(d, s) => {
+                    set.dest(d);
+                    set.sni(s);
+                  }}
+                />
               ) : null}
               {inbound?.obfs !== undefined ? (
                 <Field label={t("inbounds.obfs")} error={errors.obfs} hint={configChanged ? t("inbounds.fingerprintLocked") : obfs === "gecko" ? t("inbounds.obfsGeckoHint") : t("inbounds.obfsHint")}>
@@ -361,16 +325,7 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
                 </Field>
               ) : null}
               <SwitchRow label={t("inbounds.inAuto")} sub={t("inbounds.inAutoHint")} checked={inAuto} onChange={set.inAuto} />
-              {inbound?.sni443_possible ? (
-                <SwitchRow
-                  label={t("inbounds.sni443.title")}
-                  sub={sni443 && !nodeRouter ? t("inbounds.sni443.routerOff") : t("inbounds.sni443.sub")}
-                  warn={sni443 && !nodeRouter}
-                  checked={sni443}
-                  disabled={configChanged}
-                  onChange={set.sni443}
-                />
-              ) : null}
+              {inbound?.sni443_possible ? <Sni443Switch on={sni443} router={nodeRouter} disabled={configChanged} setErrors={setErrors} onChange={set.sni443} /> : null}
               {inbound?.cdn_possible && cdn ? (
                 <Disclosure title={t("inbounds.cdn.title")} sub={t("inbounds.cdn.sub")} open={cdn.on || Object.keys(errors).some((k) => k.startsWith("client.cdn"))}>
                   <CdnSettings value={cdn} onChange={set.cdn} errors={errors} clearError={clearError} inbound={inbound} disabled={configChanged} />

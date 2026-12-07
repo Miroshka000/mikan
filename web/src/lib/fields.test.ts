@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../api/client";
-import { errorAt, fieldErrors, formErrors, looseErrors, onFormError, under } from "./fields";
+import { errorAt, fieldErrors, formErrors, looseErrors, onFormError, under, withoutErrors } from "./fields";
 
 const refusal = (errors: { location?: string; message: string }[]) => new ApiError(422, { detail: "x", errors });
 
@@ -35,5 +35,13 @@ describe("the refusals of a form", () => {
     expect(shown).toHaveLength(1);
     expect(onFormError(new ApiError(500, { detail: "boom" }), toast)).toBe(false);
     expect(toasts).toHaveLength(1);
+  });
+});
+
+describe("the refusals left once fields change", () => {
+  it("are all but those of the fields named, as a setter takes them", () => {
+    const errors = { dest: "bad_dest", server_name: "required", port: "taken" };
+    expect(withoutErrors("dest", "server_name")(errors)).toEqual({ port: "taken" });
+    expect(withoutErrors("sni443")(errors)).toEqual(errors);
   });
 });

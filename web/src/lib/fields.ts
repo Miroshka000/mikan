@@ -52,3 +52,9 @@ export function errorAt(errors: Readonly<Record<string, string>>, path: string):
 export function looseErrors(errors: Readonly<Record<string, string>>, paths: readonly string[]): string[] {
   return Object.entries(errors).flatMap(([k, v]) => (paths.some((p) => under(k, p)) ? [] : [v]));
 }
+
+/** The errors without those of keys, for a setter: a refusal of a field goes once the field changes. */
+export const withoutErrors =
+  (...keys: string[]) =>
+  (errors: Readonly<Record<string, string>>): Record<string, string> =>
+    Object.fromEntries(Object.entries(errors).filter(([k]) => !keys.includes(k)));

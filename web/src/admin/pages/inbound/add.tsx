@@ -4,14 +4,12 @@ import { api, errorText, unwrap, type Inbound, type Preset, type ProtocolSchema,
 import { useInboundSchema, useNodes, usePresets } from "../../../api/hooks";
 import { Drawer, DrawerFooter } from "../../../components/overlay";
 import { Refusals } from "../../../components/refusals";
-import { SwitchRow } from "../../../components/switch";
 import { useToast } from "../../../components/toast";
 import { Button, Field, Pill, Segmented } from "../../../components/ui";
 import { t } from "../../../i18n";
 import { useFields } from "../../../lib/draft";
 import { useOpening } from "../../../lib/opening";
-import { formErrors, looseErrors, onFormError } from "../../../lib/fields";
-import { destIsIP } from "../../../lib/format";
+import { formErrors, looseErrors, onFormError, withoutErrors } from "../../../lib/fields";
 import { nodeLabel } from "../../../lib/node-label";
 import { ExitPicker, ExitWarning, exitHint, refreshExits } from "../node-cascade-exit";
 import { useWarp } from "../node-warp";
@@ -33,7 +31,7 @@ import { exitChangeNodes, type ExitRoute } from "./exit-state";
 import { SchemaForm } from "./schema-form";
 import { defaultFieldsForSchema, type FieldValues } from "./schema-model";
 import { Editor, LimitBadges, LimitNotes, ValidateResult, preloadEditor, presetSummary, presetTitle, useValidate } from "./shared";
-import { TargetPicker } from "./target";
+import { RealitySite, Sni443Switch } from "./reality-site";
 
 type Node = Schemas["NodeInfo"];
 
@@ -123,7 +121,7 @@ export function AddDrawer({ node, onClose }: { node: Node | null; onClose: () =>
     if (kind === "custom" && open) preloadEditor();
   }, [kind, open]);
 
-  const clearErrors = (...keys: string[]) => setErrors((all) => Object.fromEntries(Object.entries(all).filter(([k]) => !keys.includes(k))));
+  const clearErrors = (...keys: string[]) => setErrors(withoutErrors(...keys));
 
   const selectProtoType = (typ: string) => {
     setPickedType(typ);
@@ -201,28 +199,19 @@ export function AddDrawer({ node, onClose }: { node: Node | null; onClose: () =>
           proto={proto}
         />
         {possible && sni443 !== undefined ? (
-          <SwitchRow
-            className="mb-2"
-            label={t("inbounds.sni443.title")}
-            sub={sni443 && !nodeRouter ? t("inbounds.sni443.routerOff") : t("inbounds.sni443.sub")}
-            warn={sni443 && !nodeRouter}
-            checked={sni443}
-            onChange={(v) => {
-              setExtra.sni443(v);
-              clearErrors("port");
-            }}
-          />
+          <Sni443Switch className="mb-2" on={sni443} router={nodeRouter} setErrors={setErrors} onChange={setExtra.sni443} />
         ) : null}
         {reality ? (
           <RealitySite
+            id="in"
             nodeId={nodeId}
             dest={extra.dest}
             sni={extra.sni}
             errors={errors}
+            setErrors={setErrors}
             onChange={(dest, sni) => {
               setExtra.dest(dest);
               setExtra.sni(sni);
-              clearErrors("dest", "server_name");
             }}
           />
         ) : null}
@@ -369,42 +358,6 @@ function PortField(props: PortProps) {
         aria-invalid={!!error}
       />
     </Field>
-  );
-}
-
-/** The REALITY site of the new protocol: empty takes the server's default, an IP needs the name clients send. */
-function RealitySite({ nodeId, dest, sni, errors, onChange }: { nodeId: number; dest: string; sni: string; errors: Record<string, string>; onChange: (dest: string, sni: string) => void }) {
-  const ip = destIsIP(dest);
-  return (
-    <>
-      <Field label={t("inbounds.dest")} htmlFor="in-dest" hint={ip ? t("inbounds.destHintIP") : t("inbounds.destHint")} error={errors.dest}>
-        <input
-          id="in-dest"
-          className="input mono"
-          value={dest}
-          onChange={(e) => onChange(e.target.value, sni)}
-          placeholder="www.microsoft.com:443"
-          aria-invalid={!!errors.dest}
-          spellCheck={false}
-          autoComplete="off"
-        />
-      </Field>
-      {ip ? (
-        <Field label={t("inbounds.sniLabel")} htmlFor="in-sni" hint={t("inbounds.sniHint")} error={errors.server_name}>
-          <input
-            id="in-sni"
-            className="input mono"
-            value={sni}
-            onChange={(e) => onChange(dest, e.target.value)}
-            placeholder="example.com"
-            aria-invalid={!!errors.server_name}
-            spellCheck={false}
-            autoComplete="off"
-          />
-        </Field>
-      ) : null}
-      <TargetPicker dest={dest} sni={sni} nodeId={nodeId} onPick={onChange} />
-    </>
   );
 }
 
