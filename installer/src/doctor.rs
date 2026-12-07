@@ -611,14 +611,10 @@ fn firewall(install: &Install) -> Vec<Item> {
     items
 }
 
-/// What the node's container last wrote of its inbounds and relay. The container writes
-/// the file: read as panelfs reads it, no link, FIFO or huge file.
+/// What the node's container last wrote of its inbounds and relay; a state that cannot be
+/// read leaves the firewall check with the ports it knows of itself.
 fn node_state() -> Option<NodeState> {
-    crate::panelfs::Dir::open(Path::new(DIR), "data/node", false)
-        .ok()
-        .flatten()
-        .and_then(|d| d.read("node-state.json", 16 << 20).ok().flatten())
-        .and_then(|raw| serde_json::from_slice(&raw).ok())
+    crate::panelip::node_state().ok().flatten().and_then(|raw| serde_json::from_slice(&raw).ok())
 }
 
 /// The public ports mikan's own processes listen on, in the text of `ss -Hlntup`: the

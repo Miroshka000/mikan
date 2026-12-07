@@ -12,9 +12,25 @@ use std::path::Path;
 use anyhow::Result;
 
 use crate::DIR;
+use crate::panelfs::Dir;
 
-/// The node's last state, as the node saves it.
-const STATE: &str = "data/node/node-state.json";
+/// The node's last state, as the node saves it in data/node.
+const STATE: &str = "node-state.json";
+
+/// The largest state read: the node's inbounds and relay, far below this.
+const STATE_LIMIT: u64 = 16 << 20;
+
+/// The node's last state; None when it has saved none. The node's container writes it, and
+/// root reads it as panelfs reads such a file: a link, a FIFO or a huge file is an error,
+/// not followed, waited on or read whole.
+pub fn node_state() -> Result<Option<Vec<u8>>> {
+    state_in(Path::new(DIR))
+}
+
+fn state_in(root: &Path) -> Result<Option<Vec<u8>>> {
+    let Some(dir) = Dir::open(root, "data/node", false)? else { return Ok(None) };
+    dir.read(STATE, STATE_LIMIT)
+}
 
 /// How long the panel may stay away before the rule is looked at: one that reaches the node
 /// is let in by the rule as it is.
@@ -115,7 +131,7 @@ pub fn follow(port: u16) -> Result<Option<String>> {
     if allowed.is_empty() {
         return Ok(None);
     }
-    let Ok(state) = std::fs::read(Path::new(DIR).join(STATE)) else { return Ok(None) };
+    let Some(state) = node_state()? else { return Ok(None) };
     let Some(host) = panel_host(&state) else { return Ok(None) };
     let (add, remove) = plan(&allowed, &resolve(&host));
     if add.is_empty() {
@@ -166,6 +182,32 @@ To                         Action      From
         assert_eq!(panel_host(br#"{"inbounds":[]}"#), None);
         assert_eq!(panel_host(br#"{"panel_url":"http://plain.example.com"}"#), None);
         assert_eq!(panel_host(b"not json"), None);
+    }
+
+    // The apilock timer runs as root every minute and the node's container writes the file:
+    // a link to /dev/zero, a FIFO or a link in place of data/node is refused, not read until
+    // memory runs out or waited on until the unit times out.
+    #[test]
+    fn the_state_is_read_as_panelfs_reads_it() {
+        use std::os::unix::fs::symlink;
+        let root = std::env::temp_dir().join(format!("panelip-state-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let node = root.join("data/node");
+        std::fs::create_dir_all(&node).unwrap();
+        assert_eq!(state_in(&root).unwrap(), None, "no state yet");
+        std::fs::write(node.join(STATE), br#"{"panel_url":"https://203.0.113.9:2053"}"#).unwrap();
+        assert_eq!(panel_host(&state_in(&root).unwrap().unwrap()).as_deref(), Some("203.0.113.9"));
+        std::fs::remove_file(node.join(STATE)).unwrap();
+        symlink("/dev/zero", node.join(STATE)).unwrap();
+        assert!(state_in(&root).is_err(), "a link");
+        std::fs::remove_file(node.join(STATE)).unwrap();
+        assert!(std::process::Command::new("mkfifo").arg(node.join(STATE)).status().unwrap().success());
+        assert!(state_in(&root).is_err(), "a FIFO");
+        std::fs::remove_dir_all(&node).unwrap();
+        std::fs::create_dir_all(root.join("elsewhere")).unwrap();
+        symlink(root.join("elsewhere"), &node).unwrap();
+        assert!(state_in(&root).is_err(), "data/node a link");
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
