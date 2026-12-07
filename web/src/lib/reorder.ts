@@ -1,5 +1,5 @@
-// How the lists of the subscription page's editor move a row a place up or down: the blocks, the
-// guides, a platform's apps and an app's download buttons.
+// How a list of the panel moves a row a place up or down with its arrow buttons: the new order,
+// and the focus that follows the row.
 
 /** list with the item at i moved by step. */
 export function moved<T>(list: readonly T[], i: number, step: -1 | 1): T[] {

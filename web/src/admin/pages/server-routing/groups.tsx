@@ -15,7 +15,7 @@ import { useToast } from "../../../components/toast";
 import { Button, EmptyState, Field, Pill, Segmented, Skeleton } from "../../../components/ui";
 import { t } from "../../../i18n";
 import { errorAt, looseErrors, onFormError } from "../../../lib/fields";
-import { moved } from "../settings/sub-page/reorder";
+import { moved } from "../../../lib/reorder";
 import { openedOf, useDrawerForm } from "./drawer-form";
 import { groupBody, groupForm, groupNumbers, INTERVAL, MAX_GROUP_MEMBERS, memberValue, parseMember, TOLERANCE, type Balance, type Group, type GroupForm, type Strategy } from "./model";
 import { useRoutingNames } from "./names";

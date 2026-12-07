@@ -11,7 +11,7 @@ import { SortableList } from "../../../components/sortable";
 import { Switch } from "../../../components/switch";
 import { useToast } from "../../../components/toast";
 import { t } from "../../../i18n";
-import { focusMoved } from "../settings/sub-page/reorder";
+import { focusMoved } from "../../../lib/reorder";
 import { draftOrder, moveId, orderIds } from "../tariffs/reorder";
 import { ruleInput, ruleTarget, withRule, withRuleOrder, type Profile, type Rule } from "./model";
 import { RemoveConfirm, RuleChips } from "./parts";

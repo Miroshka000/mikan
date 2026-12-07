@@ -1,6 +1,6 @@
 // The order of the tariffs as the order panel keeps it: a draft of ids over the list the panel has.
 import { sameOrder } from "../server-order/model";
-import { moved } from "../settings/sub-page/reorder";
+import { moved } from "../../../lib/reorder";
 
 /** The tariffs' ids in the order buyers see them: by sort, then by id. The input is not changed. */
 export function tariffOrder(tariffs: readonly { id: number; sort: number }[]): number[] {

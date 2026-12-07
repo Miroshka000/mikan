@@ -9,7 +9,7 @@ import { t } from "../../../../i18n";
 import { downloadLabel, type AppDownload, type Platform } from "../../../../sub/apps";
 import type { TextLang } from "../../../../sub/texts";
 import type { useSubDocs } from "../sub-docs";
-import { focusMoved, moved } from "./reorder";
+import { focusMoved, moved } from "../../../../lib/reorder";
 import { textOf, textPath, withTextOf } from "./text-edits";
 import { textLabel } from "./text-lang";
 

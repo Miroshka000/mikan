@@ -20,7 +20,7 @@ import { textIn, type TextLang } from "../../../sub/texts";
 import { CardHead } from "../../../components/layout";
 import { Select } from "../../../components/select";
 import { useDiscardGuard, type LangProps } from "./sub-page/parts";
-import { focusMoved, moved } from "./sub-page/reorder";
+import { focusMoved, moved } from "../../../lib/reorder";
 import { cleanTexts, docLacks, textOf, textPath, withTextOf } from "./sub-page/text-edits";
 import { NoTranslation, showRefusal, TextLangBar, TextLangSwitch, textHint, textLabel } from "./sub-page/text-lang";
 
