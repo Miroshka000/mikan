@@ -34,6 +34,7 @@ use anyhow::{Context, Result, bail};
 use serde::Serialize;
 
 use crate::config::Config;
+use crate::hostreq::{self, Taken};
 use crate::lock::{self, Wait};
 use crate::ops::Install;
 use crate::panelfs::{self, Dir};
@@ -255,31 +256,23 @@ enum Asked {
     Garbage(String),
 }
 
-/// The largest request: what the panel writes is a dozen bytes, a node's a few dozen.
-const REQUEST_LIMIT: u64 = 4096;
-
 /// Takes the request: whatever it is, it goes first, so the unit that watches for it does
 /// not fire again and again. node says whose request it is: a node's must name a release,
 /// {"version": "X"}, the only thing taken from it, and is nothing else; the panel's is any
 /// small file except the adapters' {"do": "addons"}, and the release it names, when it names
 /// a valid one, is the one its page showed.
 fn take_request(dir: &Dir, node: bool) -> Result<Asked> {
-    if !dir.exists("request") {
-        return Ok(Asked::Nothing);
-    }
-    let read = dir.read("request", REQUEST_LIMIT);
-    dir.discard("request")?;
-    Ok(match read {
-        Ok(Some(data)) if node => match requested_version(&data) {
+    Ok(match hostreq::take_file(dir)? {
+        Taken::Bytes(data) if node => match requested_version(&data) {
             Ok(v) => Asked::Version(v),
             Err(why) => Asked::Garbage(why),
         },
-        Ok(Some(data)) => match serde_json::from_slice::<serde_json::Value>(&data) {
+        Taken::Bytes(data) => match serde_json::from_slice::<serde_json::Value>(&data) {
             Ok(v) if v["do"] == "addons" => Asked::Addons,
             _ => requested_version(&data).map_or(Asked::Update, Asked::Version),
         },
-        Ok(None) => Asked::Nothing,
-        Err(e) => Asked::Garbage(format!("{e:#}")),
+        Taken::Nothing => Asked::Nothing,
+        Taken::Bad(why) => Asked::Garbage(why),
     })
 }
 
