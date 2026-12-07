@@ -37,8 +37,9 @@ type fakeSub struct {
 	keysErr     error
 	keys        []Device
 	inboundsErr error
-	pool        int64        // the group of the first inbound; 0: the main traffic
-	hosts       []model.Host // the first inbound's
+	inbounds    []model.Inbound // in place of the default user's when set
+	pool        int64           // the group of the first inbound; 0: the main traffic
+	hosts       []model.Host    // the first inbound's
 	bound       int64
 	boundErr    error
 	boundCalls  int
@@ -65,7 +66,10 @@ func (f *fakeSub) Inbounds(context.Context) ([]model.Inbound, error) {
 	if f.inboundsErr != nil {
 		return nil, f.inboundsErr
 	}
-	ins := subtest.Defaults("").Build.Inbounds
+	ins := f.inbounds
+	if ins == nil {
+		ins = subtest.Defaults("").Build.Inbounds
+	}
 	ins[0].Pool, ins[0].Hosts = f.pool, f.hosts
 	return ins, nil
 }

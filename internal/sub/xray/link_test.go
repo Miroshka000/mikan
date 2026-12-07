@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -95,6 +96,37 @@ func TestDefaultFingerprint(t *testing.T) {
 		if fp := u.Query().Get("fp"); fp != want[u.Fragment] {
 			t.Errorf("%s: fp=%q, want %q", u.Fragment, fp, want[u.Fragment])
 		}
+	}
+}
+
+// A REALITY server that lets in only the post-quantum key exchange gets chrome in its link in
+// place of another fingerprint of the list, as in the Xray and sing-box configs: the apps that
+// take links run those cores. An own fingerprint stays, and so does one without the exchange;
+// the preview tells of what it replaced, not of an own link.
+func TestRealityLinkPostQuantumFingerprint(t *testing.T) {
+	reality := func(fp string, mlkem bool) model.Proxy {
+		return model.Proxy{Name: fp, Type: "vless", Server: "203.0.113.7", Port: 443, UUID: subtest.Keys.UUID, Transport: &model.Transport{Network: "tcp"},
+			TLS: &model.TLS{SNI: "www.example.com", Fingerprint: fp, Reality: &model.Reality{PublicKey: "pbk", ShortID: "a1b2", MLKEM: mlkem}}}
+	}
+	for _, c := range []struct {
+		p    model.Proxy
+		want string
+	}{
+		{reality("firefox", true), "chrome"},
+		{reality("safari", true), "chrome"},
+		{reality("chrome120", true), "chrome120"},
+		{reality("firefox", false), "firefox"},
+	} {
+		u, err := url.Parse(Link(c.p))
+		if err != nil || u.Query().Get("fp") != c.want {
+			t.Errorf("%s (MLKEM %v): %v %v, want fp=%s", c.p.Name, c.p.TLS.Reality.MLKEM, u, err, c.want)
+		}
+	}
+	own := reality("ios", true)
+	own.Name, own.RawFormats = "own", &model.RawClientFormats{URI: "vless://{uuid}@{server}:{port}?fp=ios#{name}"}
+	notes := LinkNotes([]model.Proxy{reality("firefox", true), reality("chrome120", true), reality("safari", false), own})
+	if want := []model.Note{{Core: "xray", Subject: "firefox", Code: "fingerprint_mlkem"}}; !slices.Equal(notes, want) {
+		t.Fatalf("notes: %+v, want %+v", notes, want)
 	}
 }
 

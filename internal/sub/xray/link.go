@@ -31,6 +31,23 @@ func Links(ps []model.Proxy) (string, []model.Proxy, error) {
 	return strings.Join(lines, "\n"), in, nil
 }
 
+// LinkNotes are what the links of ps write their own way, for the admin panel's preview: the
+// fingerprint they replace for a REALITY server that lets in only the post-quantum key
+// exchange (fingerprint_mlkem, proto.RealityFingerprint). An own link (RawFormats.URI) is as
+// the admin wrote it.
+func LinkNotes(ps []model.Proxy) []model.Note {
+	var out []model.Note
+	for _, p := range ps {
+		if p.RawFormats != nil && p.RawFormats.URI != "" {
+			continue
+		}
+		if _, replaced := p.TLS.RealityFingerprint(); replaced {
+			out = append(out, note(p.Name, "fingerprint_mlkem"))
+		}
+	}
+	return out
+}
+
 // Stub is the link of one placeholder server named after why there are no others: the app
 // shows it where the servers would be.
 func Stub(name string) string {
@@ -101,7 +118,9 @@ func Link(p model.Proxy) string {
 func security(q url.Values, p model.Proxy) {
 	t := p.TLS
 	if r := t.Reality; r != nil {
-		for k, v := range map[string]string{"security": "reality", "sni": t.SNI, "fp": t.Fingerprint, "pbk": r.PublicKey, "sid": r.ShortID} {
+		// The apps that take links dial REALITY through uTLS, as in their configs.
+		fp, _ := t.RealityFingerprint()
+		for k, v := range map[string]string{"security": "reality", "sni": t.SNI, "fp": fp, "pbk": r.PublicKey, "sid": r.ShortID} {
 			q.Set(k, v)
 		}
 		return

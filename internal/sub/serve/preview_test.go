@@ -9,8 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"mikan/internal/proto"
 	"mikan/internal/sub/apps"
 	"mikan/internal/sub/model"
+	"mikan/internal/sub/subtest"
 )
 
 // previewOf is the preview of a GET of target by an app with the User-Agent ua and the
@@ -54,6 +56,35 @@ func TestPreviewIsTheAnswer(t *testing.T) {
 		if len(p.Inbounds) == 0 || len(p.Kept) != len(p.Inbounds) || len(p.Served) == 0 || len(p.Skipped) != 0 || p.Stub != "" {
 			t.Errorf("%s: %d inbounds, %d kept, %d served, skipped %v, stub %q", c.target, len(p.Inbounds), len(p.Kept), len(p.Served), p.Skipped, p.Stub)
 		}
+	}
+}
+
+// The preview of share links tells of the server whose link gets chrome in place of the
+// panel's fingerprint: its REALITY lets in only the post-quantum key exchange.
+func TestLinksPreviewTellsTheFingerprintReplaced(t *testing.T) {
+	sub := newSub(t, apps.Policy{NoBuiltin: true})
+	sub.cfg.Fingerprint = "firefox"
+	sub.inbounds = subtest.Defaults("").Build.Inbounds
+	for i, in := range sub.inbounds {
+		tpl, err := proto.Parse(in.Config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rc, ok := tpl["reality-config"].(map[string]any); ok {
+			rc["require-x25519mlkem768"] = true
+			sub.inbounds[i].Config = proto.Marshal(tpl)
+			break
+		}
+	}
+	p := previewOf(sub, "/"+testToken+"?format=uri", "v2rayNG/1.9.0")
+	var want []model.Note
+	for _, x := range p.Served {
+		if x.TLS != nil && x.TLS.Reality != nil && x.TLS.Reality.MLKEM {
+			want = append(want, model.Note{Core: "xray", Subject: x.Name, Code: "fingerprint_mlkem"})
+		}
+	}
+	if p.Format != FormatURI || len(want) != 1 || !slices.Equal(p.Notes, want) {
+		t.Fatalf("%s: notes %+v, want %+v", p.Format, p.Notes, want)
 	}
 }
 
