@@ -523,6 +523,40 @@ func TestListenerDownAfterTheNodesRestartIsAppliedAgain(t *testing.T) {
 	}
 }
 
+// A node that refuses the state it runs when it goes again for a listener that did not start
+// runs it all the same: while the tries wait, longer and longer, its policies go on at their
+// pace, and after the pause the state is tried again.
+func TestPoliciesGoOnWhileTheRunningStateIsRefused(t *testing.T) {
+	s, fake, st, _, now := setup(t)
+	ctx := context.Background()
+	ins, err := st.Q.ListInbounds(ctx)
+	if err != nil || len(ins) == 0 {
+		t.Fatal(ins, err)
+	}
+	s.node = &downNode{fakeNode: fake, down: map[string]nodeapi.ListenerStatus{ins[0].Name: busyPort}}
+	s.applyState(ctx)
+	refusing := &flaky{fakeNode: fake, applyErr: errors.New("state refused")}
+	s.node = refusing
+	// Refused at every try, until the pause after one is longer than the policies' pace.
+	pause := retryFirst
+	for k := 0; pause <= 5*time.Minute; k++ {
+		*now = now.Add(pause + time.Second)
+		s.applyState(ctx)
+		pause = retryPace.Next(k)
+	}
+	tries, pushed := refusing.applyCalls, len(fake.policies)
+	*now = now.Add(time.Minute) // within the pause; the policies are older than their pace
+	s.applyState(ctx)
+	if refusing.applyCalls != tries || len(fake.policies) != pushed+1 {
+		t.Fatalf("within the pause: %d tries more, %d policy pushes more, want 0 and 1", refusing.applyCalls-tries, len(fake.policies)-pushed)
+	}
+	*now = now.Add(pause)
+	s.applyState(ctx)
+	if refusing.applyCalls != tries+1 {
+		t.Fatalf("not tried again after the pause: %d tries more", refusing.applyCalls-tries)
+	}
+}
+
 // A listener the node refused by its config is not sent again, after an apply or the node's
 // own restart: the same state is refused the same way, and only a change of it can start the
 // listener. The refusal is still said in the log.

@@ -189,12 +189,15 @@ func (s *Syncer) syncState(ctx context.Context, forcePolicies bool) bool {
 	key := stateKey(st)
 	now := s.m.now()
 	s.mu.Lock()
-	same := key == s.stateKey && !s.relisten.due(now)
+	running := key == s.stateKey
 	// A node that refused this very state is not asked again at once: the pause grows
 	// while it keeps refusing, and a different state is tried straight away.
 	paused := key == s.failedKey && s.retry.waiting(now)
+	// The state the node runs goes again for the listeners it could not start, not while
+	// the node refuses it: it runs the state all the same, and the policies go on.
+	again := running && s.relisten.due(now) && !paused
 	s.mu.Unlock()
-	if same {
+	if running && !again {
 		s.sendPolicies(ctx, st.Epoch, st.Policies, forcePolicies || s.policiesStale(now))
 		return true
 	}
