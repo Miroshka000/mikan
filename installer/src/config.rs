@@ -199,14 +199,7 @@ impl Config {
                 let _ = fs::remove_file(&path);
                 continue;
             }
-            let value = self.get(s.key).unwrap_or_default();
-            write_private(&path, value.as_bytes())?;
-            // Only root can give the file to its reader: the installer is root, a test run by
-            // anyone else keeps it.
-            if rustix::process::geteuid().is_root() {
-                std::os::unix::fs::chown(&path, Some(s.owner), Some(s.owner)).with_context(|| format!("chown {}", path.display()))?;
-            }
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o400))?;
+            write_secret(&path, self.get(s.key).unwrap_or_default().as_bytes(), s.owner)?;
         }
         write_private(&self.root.join(FILE), json.as_bytes())
     }
@@ -308,6 +301,17 @@ pub fn write_private(path: &Path, data: &[u8]) -> Result<()> {
         let _ = dir.sync_all();
     }
     Ok(())
+}
+
+/// Writes a secret file for the one user that reads it, the user of a container that mounts
+/// it: write_private's file, given to owner and left readable by it alone (0400). Only root
+/// can give the file away: the installer is root, a test run by anyone else keeps it.
+pub fn write_secret(path: &Path, data: &[u8], owner: u32) -> Result<()> {
+    write_private(path, data)?;
+    if rustix::process::geteuid().is_root() {
+        std::os::unix::fs::chown(path, Some(owner), Some(owner)).with_context(|| format!("chown {}", path.display()))?;
+    }
+    fs::set_permissions(path, fs::Permissions::from_mode(0o400)).with_context(|| format!("chmod {}", path.display()))
 }
 
 /// Whether name is the temporary file write_private makes for file, `.<file>.<pid>.<nanos>.tmp`:
