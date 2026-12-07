@@ -585,8 +585,10 @@ export const userTemplateActions = {
   remove: (id: number) => unwrap(api.DELETE("/api/v1/user-templates/{id}", { params: { path: { id } } })),
 };
 
-/** The groups of clients: each with its clients, tariffs, servers and the addresses shown by it. */
-/** enabled false: nothing is asked (a picker that does not offer groups). */
+/**
+ * The groups of clients: each with its clients, tariffs, servers and the addresses shown by it.
+ * enabled false: nothing is asked (a picker that does not offer groups).
+ */
 export function useGroups(enabled = true) {
   return useQuery({ queryKey: qk.groups, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/groups", { signal })), enabled });
 }

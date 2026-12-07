@@ -267,7 +267,6 @@ export function FormActions({ dirty, saving, onReset, disabled, label, note, chi
   );
 }
 
-/** The bar of a page's unsaved draft, under the content and kept in view while it scrolls. */
 /** A bar that rises from the bottom while it has something to offer: a selection to act on,
  * changes to save. With reduced motion it only fades. */
 export function FloatingBar({ open, className, label, children }: { open: boolean; className: string; label: string; children: ReactNode }) {
@@ -291,6 +290,7 @@ export function FloatingBar({ open, className, label, children }: { open: boolea
   );
 }
 
+/** The bar of a page's unsaved draft, under the content and kept in view while it scrolls. */
 export function SaveBar({ dirty, saving, onSave, onReset, label }: { dirty: boolean; saving?: boolean; onSave: () => void; onReset: () => void; label?: string }) {
   return (
     <FloatingBar open={dirty} className="savebar" label={label ?? t("common.unsaved")}>

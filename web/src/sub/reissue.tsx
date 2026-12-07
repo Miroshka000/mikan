@@ -7,8 +7,6 @@ import { initData, postJSON, subRoot, tokenOf } from "./net";
 import type { Info } from "./types";
 import { serverNow } from "../lib/now";
 
-/** The reissue window in words: "сутки", "неделю", "10 дней". */
-
 /**
  * The subscriber's own new link (the Mini App only): the old one stops working at once and
  * the apps need the new one, so a tap asks first. Telegram's launch data proves who asks;

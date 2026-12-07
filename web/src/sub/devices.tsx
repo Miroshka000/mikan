@@ -80,8 +80,6 @@ function RenameForm({ d, subURL, onDone }: { d: Device; subURL: string; onDone: 
   );
 }
 
-/** The unbind window in words: "сутки", "неделю", "10 дней". */
-
 /** A pause in hours, whole days as days. */
 function pause(hours: number): string {
   return hours % 24 === 0 ? t("sub.periodDays", { n: hours / 24 }) : t("sub.pauseHours", { n: hours });
