@@ -1,6 +1,7 @@
 package addons
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
@@ -90,6 +91,53 @@ func (f *fileServer) del(path string) {
 	f.mu.Lock()
 	delete(f.files, path)
 	f.mu.Unlock()
+}
+
+// The registry of an unofficial image is looked up right before the host pulls it: every
+// address it leads to must be public, a name that leads nowhere is refused too, Docker Hub
+// (no registry named) is nobody's to look up here, and a literal address is judged as it is.
+func TestCheckRegistry(t *testing.T) {
+	var asked []string
+	resolve := func(_ context.Context, host string) ([]netip.Addr, error) {
+		asked = append(asked, host)
+		switch host {
+		case "registry.example.com":
+			return []netip.Addr{netip.MustParseAddr("198.51.100.7"), netip.MustParseAddr("2606:4700::1111")}, nil
+		case "inside.example.com":
+			return []netip.Addr{netip.MustParseAddr("198.51.100.7"), netip.MustParseAddr("10.0.0.5")}, nil
+		case "meta.example.com":
+			return []netip.Addr{netip.MustParseAddr("169.254.169.254")}, nil
+		case "azure.example.com":
+			return []netip.Addr{netip.MustParseAddr("168.63.129.16")}, nil
+		case "empty.example.com":
+			return nil, nil
+		}
+		return nil, errors.New("no such host")
+	}
+	for image, want := range map[string]error{
+		"me/hub":                         nil,
+		"library/redis":                  nil,
+		"registry.example.com/me/x":      nil,
+		"registry.example.com:5000/me/x": nil,
+		"203.0.113.9:5000/me/x":          nil,
+		"inside.example.com/me/x":        ErrSourceAddress,
+		"meta.example.com/me/x":          ErrSourceAddress,
+		"azure.example.com/me/x":         ErrSourceAddress,
+		"10.0.0.5:5000/me/x":             ErrSourceAddress,
+		"empty.example.com/me/x":         ErrSourceUnreachable,
+		"gone.example.com/me/x":          ErrSourceUnreachable,
+		"localhost/me/x":                 ErrSourceAddress, // refused as written, never looked up
+		"127.1:5000/me/x":                ErrSourceAddress,
+	} {
+		if err := CheckRegistry(t.Context(), image, resolve); !errors.Is(err, want) || (want == nil) != (err == nil) {
+			t.Errorf("%s: %v, want %v", image, err, want)
+		}
+	}
+	for _, host := range asked {
+		if !strings.HasSuffix(host, ".example.com") {
+			t.Errorf("looked up %q: Docker Hub, a literal address and what is refused as written are not", host)
+		}
+	}
 }
 
 func TestSourceAddressesAllowed(t *testing.T) {
@@ -476,6 +524,10 @@ func TestSourceEntriesAreChecked(t *testing.T) {
 		mod("localimg", func(e map[string]any) { e["image"] = "localhost/x" }),
 		mod("lanimg", func(e map[string]any) { e["image"] = "10.0.0.5:5000/x" }),
 		mod("bareimg", func(e map[string]any) { e["image"] = "registry:5000/x" }),
+		// 127.0.0.1 to the resolver the host pulls with, however netip reads it.
+		mod("shortimg", func(e map[string]any) { e["image"] = "127.1:5000/x" }),
+		mod("octimg", func(e map[string]any) { e["image"] = "0177.0.0.1:5000/x" }),
+		mod("heximg", func(e map[string]any) { e["image"] = "0x7f.1/x" }),
 	}
 	f.put("/index.json", mustJSON(t, map[string]any{"adapters": entries}))
 	doc, err := m.FetchSource(t.Context(), f.srv.URL+"/index.json", SourcePin{})
@@ -496,7 +548,8 @@ func TestSourceEntriesAreChecked(t *testing.T) {
 	for id, want := range map[string]string{"tagged": "image_invalid", "digestinimage": "image_invalid", "digestless": "digest_invalid", "shortdigest": "digest_invalid", "pay": "payment", "pay1": "payment",
 		"proto3": "invalid", "badperm": "invalid", "dupperm": "invalid", "badkind": "invalid", "bigmem": "invalid", "Bad_ID": "id_invalid", "future": "min_panel",
 		"badversion": "version_invalid", "goodtwice": "duplicate", "badimage": "image_invalid",
-		"telegram": "id_taken", "loopimg": "image_invalid", "localimg": "image_invalid", "lanimg": "image_invalid", "bareimg": "image_invalid"} {
+		"telegram": "id_taken", "loopimg": "image_invalid", "localimg": "image_invalid", "lanimg": "image_invalid", "bareimg": "image_invalid",
+		"shortimg": "image_invalid", "octimg": "image_invalid", "heximg": "image_invalid"} {
 		if reasons[id] != want {
 			t.Errorf("%s: %q, want %q (all: %v)", id, reasons[id], want, reasons)
 		}

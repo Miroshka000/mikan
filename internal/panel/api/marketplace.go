@@ -399,6 +399,14 @@ func (h *handlers) marketInstallAllowed(ctx context.Context, st addons.State, p 
 	if queued(h.d.Addons, p.e.ID) {
 		return huma.Error409Conflict("addon_busy")
 	}
+	if !p.unofficial() {
+		return nil
+	}
+	// The root host pulls the image right after: where its registry leads is looked at now,
+	// not when the source was read.
+	if err := addons.CheckRegistry(ctx, p.e.Image, h.d.Resolve); err != nil {
+		return sourceErr(err)
+	}
 	return nil
 }
 
