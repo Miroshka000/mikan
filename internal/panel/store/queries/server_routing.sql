@@ -130,6 +130,31 @@ UPDATE routing_rules SET sort = $3 WHERE id = $1 AND profile_id = $2;
 -- name: DeleteRoutingRule :execrows
 DELETE FROM routing_rules WHERE id = $1 AND profile_id = $2;
 
+-- name: DropRoutingRuleInbounds :many
+-- Takes the inbounds of ids, which are going, out of every rule whose match names them. A
+-- rule left with none is switched off and loses the list: an empty one would match every
+-- inbound. The profiles of the rules changed are changed too; the rules come back.
+WITH kept AS (
+  SELECT r.id, COALESCE(jsonb_agg(e.v ORDER BY e.n) FILTER (WHERE NOT e.v::bigint = ANY(sqlc.arg(ids)::bigint[])), '[]'::jsonb) AS ids
+  FROM routing_rules r
+  CROSS JOIN LATERAL jsonb_array_elements(r.match_json::jsonb -> 'inbound_ids') WITH ORDINALITY AS e(v, n)
+  WHERE jsonb_typeof(r.match_json::jsonb -> 'inbound_ids') = 'array'
+  GROUP BY r.id
+  HAVING bool_or(e.v::bigint = ANY(sqlc.arg(ids)::bigint[]))
+), changed AS (
+  UPDATE routing_rules r
+  SET match_json = (CASE WHEN k.ids = '[]'::jsonb THEN r.match_json::jsonb - 'inbound_ids'
+                         ELSE jsonb_set(r.match_json::jsonb, '{inbound_ids}', k.ids) END)::text,
+      enabled = r.enabled AND k.ids <> '[]'::jsonb,
+      updated_at = sqlc.arg(at)
+  FROM kept k
+  WHERE r.id = k.id
+  RETURNING r.id, r.profile_id
+), touched AS (
+  UPDATE routing_profiles p SET updated_at = sqlc.arg(at) WHERE p.id IN (SELECT c.profile_id FROM changed c)
+)
+SELECT c.id FROM changed c ORDER BY c.id;
+
 -- name: ListNodeRoutingProfiles :many
 -- Every node's profiles, node by node in their order.
 SELECT * FROM node_routing_profiles ORDER BY node_id, sort, profile_id;

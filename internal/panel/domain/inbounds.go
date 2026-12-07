@@ -1277,9 +1277,9 @@ func (s *Inbounds) ClearDefaultInbounds(ctx context.Context, nodeID int64) (int,
 			defaults[p.ID] = true
 		}
 	}
-	removed := 0
+	var removed []int64
 	err = s.st.Tx(ctx, func(q *db.Queries) error {
-		removed = 0 // the transaction may run again (Store.Tx): only the committed one counts
+		removed = nil // the transaction may run again (Store.Tx): only the committed one counts
 		rows, err := q.ListNodeInbounds(ctx, node.ID)
 		if err != nil {
 			return err
@@ -1296,12 +1296,13 @@ func (s *Inbounds) ClearDefaultInbounds(ctx context.Context, nodeID int64) (int,
 			if err := q.DeleteInbound(ctx, r.ID); err != nil {
 				return err
 			}
-			removed++
+			removed = append(removed, r.ID)
 		}
-		return nil
+		_, err = DropRoutingInbounds(ctx, q, removed, s.now().Unix())
+		return err
 	})
 	if err != nil {
 		return 0, err
 	}
-	return removed, nil
+	return len(removed), nil
 }

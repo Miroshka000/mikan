@@ -283,6 +283,9 @@ func (p profilePlan) write(ctx context.Context, st *store.Store, inbounds *Inbou
 			}
 			removed++
 		}
+		if _, err := DropRoutingInbounds(ctx, q, p.remove, inbounds.now().Unix()); err != nil {
+			return err
+		}
 		for _, prep := range p.create {
 			if _, err := inbounds.writeInbound(ctx, q, prep); err != nil {
 				return err

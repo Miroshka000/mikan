@@ -735,6 +735,21 @@ func (h *handlers) seedNodeDefaults(ctx context.Context, in *nodeIDInput) (*seed
 	return out, nil
 }
 
+// dropNodeInbounds takes the inbounds of node id, which go with the node, out of the server
+// routing's rules that name them (domain.DropRoutingInbounds).
+func (h *handlers) dropNodeInbounds(ctx context.Context, q *db.Queries, id int64) error {
+	ins, err := q.ListNodeInbounds(ctx, id)
+	if err != nil {
+		return err
+	}
+	ids := make([]int64, 0, len(ins))
+	for _, in := range ins {
+		ids = append(ids, in.ID)
+	}
+	_, err = domain.DropRoutingInbounds(ctx, q, ids, h.d.Now().Unix())
+	return err
+}
+
 // nodeUnused refuses to delete the node the bot goes to Telegram through: it would lose
 // its way there. What else leaves through the node moves on first (domain.MoveExits).
 func (h *handlers) nodeUnused(ctx context.Context, q *db.Queries, id int64) error {
@@ -795,6 +810,9 @@ func (h *handlers) deleteNode(ctx context.Context, in *nodeIDInput) (*struct{}, 
 			return err
 		}
 		if err := h.nodeUnused(ctx, q, n.ID); err != nil {
+			return err
+		}
+		if err := h.dropNodeInbounds(ctx, q, n.ID); err != nil {
 			return err
 		}
 		if err := q.DeleteNode(ctx, n.ID); err != nil {

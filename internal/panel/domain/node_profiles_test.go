@@ -113,6 +113,49 @@ func TestApplyingAProfileKeepsAnInboundPinnedMeanwhile(t *testing.T) {
 	}
 }
 
+// The inbounds a profile replaces, and the default ones a node in manual mode clears, leave
+// the server routing's rules that named them as a deleted inbound does.
+func TestRemovedInboundsLeaveTheRoutingsRules(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	st, s := inbounds(t, &now, nil)
+	ctx := context.Background()
+	r := &Routing{Store: st, Now: func() time.Time { return now }}
+	p, err := r.CreateProfile(ctx, RoutingProfileInput{Name: "Main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule := func(ids ...int64) RoutingRule {
+		t.Helper()
+		x, err := r.CreateRule(ctx, p.ID, RoutingRuleInput{Enabled: true, Match: RuleMatch{InboundIDs: ids}, TargetKind: TargetDirect})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return x
+	}
+	cleared := rule(find(t, s, 1, "tuic").ID)
+	if n, err := s.ClearDefaultInbounds(ctx, 1); err != nil || n == 0 {
+		t.Fatalf("cleared %d: %v", n, err)
+	}
+	added, err := s.Create(ctx, NewInbound{Preset: "anytls"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	replaced := rule(added.ID)
+	res, err := ApplyNodeProfile(ctx, st, s, saveProfile(t, st, now, ProfileItem{Preset: "mieru"}), []int64{1}, true)
+	if err != nil || len(res) != 1 || res[0].Err != nil || res[0].Removed != 1 {
+		t.Fatalf("replaced: %+v %v", res, err)
+	}
+	got, err := r.GetProfile(ctx, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range got.Rules {
+		if (x.ID == replaced.ID || x.ID == cleared.ID) && (x.Enabled || len(x.Match.InboundIDs) != 0) {
+			t.Errorf("rule %d: enabled %v, inbounds %v", x.ID, x.Enabled, x.Match.InboundIDs)
+		}
+	}
+}
+
 // A node whose inbounds keep changing under the checks gets nothing of the profile: it is
 // refused, not written over what changed.
 func TestApplyingAProfileGivesUpOnANodeThatKeepsChanging(t *testing.T) {

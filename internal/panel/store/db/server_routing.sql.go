@@ -276,6 +276,60 @@ func (q *Queries) DeleteRoutingRule(ctx context.Context, arg DeleteRoutingRulePa
 	return result.RowsAffected()
 }
 
+const dropRoutingRuleInbounds = `-- name: DropRoutingRuleInbounds :many
+WITH kept AS (
+  SELECT r.id, COALESCE(jsonb_agg(e.v ORDER BY e.n) FILTER (WHERE NOT e.v::bigint = ANY($1::bigint[])), '[]'::jsonb) AS ids
+  FROM routing_rules r
+  CROSS JOIN LATERAL jsonb_array_elements(r.match_json::jsonb -> 'inbound_ids') WITH ORDINALITY AS e(v, n)
+  WHERE jsonb_typeof(r.match_json::jsonb -> 'inbound_ids') = 'array'
+  GROUP BY r.id
+  HAVING bool_or(e.v::bigint = ANY($1::bigint[]))
+), changed AS (
+  UPDATE routing_rules r
+  SET match_json = (CASE WHEN k.ids = '[]'::jsonb THEN r.match_json::jsonb - 'inbound_ids'
+                         ELSE jsonb_set(r.match_json::jsonb, '{inbound_ids}', k.ids) END)::text,
+      enabled = r.enabled AND k.ids <> '[]'::jsonb,
+      updated_at = $2
+  FROM kept k
+  WHERE r.id = k.id
+  RETURNING r.id, r.profile_id
+), touched AS (
+  UPDATE routing_profiles p SET updated_at = $2 WHERE p.id IN (SELECT c.profile_id FROM changed c)
+)
+SELECT c.id FROM changed c ORDER BY c.id
+`
+
+type DropRoutingRuleInboundsParams struct {
+	Ids []int64
+	At  int64
+}
+
+// Takes the inbounds of ids, which are going, out of every rule whose match names them. A
+// rule left with none is switched off and loses the list: an empty one would match every
+// inbound. The profiles of the rules changed are changed too; the rules come back.
+func (q *Queries) DropRoutingRuleInbounds(ctx context.Context, arg DropRoutingRuleInboundsParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, dropRoutingRuleInbounds, pq.Array(arg.Ids), arg.At)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getEgressGroup = `-- name: GetEgressGroup :one
 SELECT id, name, strategy, members_json, test_url, interval_sec, tolerance_ms, lb_strategy, enabled, created_at, updated_at FROM egress_groups WHERE id = $1
 `

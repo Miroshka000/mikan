@@ -939,16 +939,26 @@ func (h *handlers) deleteInbound(ctx context.Context, in *userIDInput) (*struct{
 	if err != nil {
 		return nil, err
 	}
+	var rules []int64
 	if err := h.d.Store.Tx(ctx, func(q *db.Queries) error {
 		if err := serversLeft(ctx, q, 0, in.ID); err != nil {
+			return err
+		}
+		var err error
+		if rules, err = domain.DropRoutingInbounds(ctx, q, []int64{in.ID}, h.d.Now().Unix()); err != nil {
 			return err
 		}
 		return q.DeleteInbound(ctx, in.ID)
 	}); err != nil {
 		return nil, err
 	}
+	// The nodes take the routing's rules that named it along with the rest.
 	h.d.Changes.SlotsChanged()
-	h.audit(ctx, sessionOf(ctx).AdminID, "inbound.delete", "inbound", row.Name, nil)
+	var details any
+	if len(rules) > 0 {
+		details = map[string]any{"routing_rules": rules}
+	}
+	h.audit(ctx, sessionOf(ctx).AdminID, "inbound.delete", "inbound", row.Name, details)
 	return nil, nil
 }
 
