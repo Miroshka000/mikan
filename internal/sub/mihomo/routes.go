@@ -72,7 +72,7 @@ func clashRules(rules []routing.Rule, gs routing.Groups, twins bool) []string {
 	for _, r := range rules {
 		out = append(out, r.Clash(targetName(gs, r.To, -1)))
 		switch r.To.Kind {
-		case routing.ToDirect, routing.ToReject, routing.ToDrop:
+		case routing.ToDirect, routing.ToReject, routing.ToDrop: // past the tunnel or nowhere
 		default:
 			if twins {
 				out = append(out, r.Clash("REJECT"))

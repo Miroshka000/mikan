@@ -29,12 +29,12 @@ func KnownFingerprint(s string) bool { return slices.Contains(Fingerprints, s) }
 // (uTLS 1.7). firefox, safari and the others of the list offer none, a random one not always.
 const postQuantumFingerprint = "chrome"
 
-// RealityFingerprint is the uTLS profile Xray and sing-box dial a REALITY server with, of the
-// client's own fp, and whether it is another than fp would have it: DefaultFingerprint for
-// none, as REALITY dials with uTLS or not at all; for a server that lets in only the clients
-// that offer the post-quantum key exchange (mlkem: require-x25519mlkem768) chrome in place of
-// another of Fingerprints, whose hello the server would turn away. An own fingerprint stays,
-// the admin's call. mihomo is told to offer the exchange whatever its fingerprint.
+// RealityFingerprint is the uTLS profile Xray and sing-box dial a REALITY server with, given
+// the client's own fp, and whether it replaces fp: fp, or DefaultFingerprint for none, as
+// REALITY dials with uTLS or not at all; for a server that lets in only the clients that offer
+// the post-quantum key exchange (mlkem: require-x25519mlkem768) chrome in place of another of
+// Fingerprints, whose hello the server would turn away. An own fingerprint stays, the admin's
+// call. mihomo is told to offer the exchange whatever its fingerprint.
 func RealityFingerprint(fp string, mlkem bool) (string, bool) {
 	fp = cmp.Or(fp, DefaultFingerprint)
 	if mlkem && KnownFingerprint(fp) && fp != postQuantumFingerprint {
