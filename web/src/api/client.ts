@@ -166,7 +166,6 @@ function unansweredWhy(e: unknown): "timeout" | "aborted" | "network" {
   return name === "AbortError" ? "aborted" : "network";
 }
 
-/** Human-readable message for errors the UI does not handle specially. */
 /**
  * Whether a failed read is asked again (the queries' retry): twice at most, and never one the
  * panel refused for the request itself (4xx). Asked again, a 400 or 422 is refused the same,
@@ -177,6 +176,7 @@ export function worthRetry(failures: number, e: unknown): boolean {
   return failures < 2;
 }
 
+/** Human-readable message for errors the UI does not handle specially. */
 export function errorText(e: unknown): string {
   if (!(e instanceof ApiError)) return t("errors.generic");
   if (e.status === 0) return e.detail === "timeout" ? t("errors.timeout") : e.detail === "aborted" ? t("errors.aborted") : t("errors.network");
