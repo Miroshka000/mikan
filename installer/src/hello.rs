@@ -66,23 +66,31 @@ impl Hello {
     }
 }
 
-/// The node's container writes the file: what it says is printed only without control
-/// characters, so it cannot move the cursor or retitle the admin's terminal.
+/// The node's container writes the file: every text in it is printed only without control
+/// characters, so it cannot move the cursor or retitle the admin's terminal, and only the
+/// error keeps its line breaks (its first line is shown): one in an address or a time would
+/// print a line of its own, a "✓ …" the node made up.
 pub fn parse(text: &str) -> Option<Hello> {
     let mut h: Hello = serde_json::from_str(text).ok()?;
-    for f in [&mut h.code, &mut h.seen_ip, &mut h.host, &mut h.error].into_iter().flatten() {
-        *f = printable(f);
+    for f in [&mut h.at, &mut h.started] {
+        *f = printable(f, false);
+    }
+    for f in [&mut h.code, &mut h.seen_ip, &mut h.host].into_iter().flatten() {
+        *f = printable(f, false);
+    }
+    if let Some(e) = &mut h.error {
+        *e = printable(e, true);
     }
     for v in h.params.values_mut() {
         if let serde_json::Value::String(s) = v {
-            *s = printable(s);
+            *s = printable(s, false);
         }
     }
     Some(h)
 }
 
-fn printable(s: &str) -> String {
-    s.chars().filter(|c| !c.is_control() || *c == '\n').collect()
+fn printable(s: &str, lines: bool) -> String {
+    s.chars().filter(|&c| !c.is_control() || lines && c == '\n').collect()
 }
 
 /// The largest hello.json read: a few hundred bytes in practice.
@@ -224,12 +232,24 @@ mod tests {
 
     const TIMEOUT: &str = r#"{"at":"2026-10-10T12:01:00Z","started":"2026-10-10T12:00:00Z","attempt":2,"final":true,"ok":false,"code":"timeout","params":{"port":"31234","host":"203.0.113.10"},"seen_ip":"203.0.113.5","host":"203.0.113.10","error":"dial tcp 203.0.113.10:31234: i/o timeout"}"#;
 
-    // What the container wrote is printed without control characters.
+    // What the container wrote is printed without control characters, every field of it;
+    // only the error keeps its line breaks.
     #[test]
     fn control_characters_are_dropped() {
         let h = parse(r#"{"at":"a","started":"s","final":true,"ok":false,"code":"x","host":"evil\u001b]0;pwned\u0007.example","error":"one\u001b[2Jtwo\nthree"}"#).unwrap();
         assert_eq!(h.host.as_deref(), Some("evil]0;pwned.example"));
         assert_eq!(h.error.as_deref(), Some("one[2Jtwo\nthree"));
+        let h = parse(
+            r#"{"at":"2026-10-10T12:00:00Z\u001b]0;pwned\u0007\n✓ The panel connected to this node.","started":"2026-10-10T12:00:00Z\u001b[2J","final":true,"ok":false,"code":"x\ny","seen_ip":"203.0.113.5\r\n✓ fine","host":"node\n✓ fine","params":{"url":"https://p\n✓ fine","port":31234}}"#,
+        )
+        .unwrap();
+        assert_eq!(h.at, "2026-10-10T12:00:00Z]0;pwned✓ The panel connected to this node.");
+        assert_eq!(h.started, "2026-10-10T12:00:00Z[2J");
+        assert_eq!((h.code(), h.seen_ip.as_deref(), h.host.as_deref()), ("xy", Some("203.0.113.5✓ fine"), Some("node✓ fine")));
+        assert_eq!(h.param("url").as_deref(), Some("https://p✓ fine"));
+        for (_, line) in lines(&h, None) {
+            assert!(!line.chars().any(char::is_control), "{line:?}");
+        }
     }
 
     fn hello(json: &str) -> Hello {
