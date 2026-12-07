@@ -106,9 +106,10 @@ func Global(a netip.Addr) bool {
 }
 
 // PublicHost is the syntax of a host that may be dialed on behalf of the admin: DNS names
-// and public addresses pass, literal private addresses, localhost in any spelling and bare
-// names do not. It does not resolve: a name that leads to a private address passes here,
-// and whoever dials it checks the address it gets (scan.Check, Inbounds.CheckTemplate).
+// and public addresses pass, literal private addresses, localhost in any spelling, bare
+// names and what is no DNS name (127.1, 0x7f.1: an address to a resolver) do not. It does
+// not resolve: a name that leads to a private address passes here, and whoever dials it
+// checks the address it gets (scan.Check, Inbounds.CheckTemplate).
 func PublicHost(h string) bool { return judgeHost(h, IsPublic) }
 
 // GlobalHost is PublicHost with a literal address held to Global: a host the Citrus core
@@ -123,9 +124,28 @@ func judgeHost(h string, public func(netip.Addr) bool) bool {
 	if h == "localhost" || strings.HasSuffix(h, ".localhost") || !strings.Contains(h, ".") && !strings.Contains(h, ":") {
 		return false
 	}
-	a, err := netip.ParseAddr(h)
-	if err != nil {
-		return true
+	if a, err := netip.ParseAddr(h); err == nil {
+		return public(a)
 	}
-	return public(a)
+	return dnsName(h)
+}
+
+// dnsName: labels none of which is empty, no colon (that is an IPv6 address netip did not
+// take), and a last label that is no number. A resolver reads a host that ends in a number as
+// an IPv4 address in inet_aton's forms (127.1, 0177.0.0.1, 0x7f.1 are 127.0.0.1), and no TLD
+// is a number, so such a host is an address in disguise or nothing.
+func dnsName(h string) bool {
+	if strings.Contains(h, ":") {
+		return false
+	}
+	labels := strings.Split(h, ".")
+	return !slices.Contains(labels, "") && !numeric(labels[len(labels)-1])
+}
+
+// numeric: a label inet_aton takes for a number: decimal or octal digits, or 0x and hex ones.
+func numeric(label string) bool {
+	if hex, ok := strings.CutPrefix(label, "0x"); ok {
+		return strings.Trim(hex, "0123456789abcdef") == ""
+	}
+	return strings.Trim(label, "0123456789") == ""
 }

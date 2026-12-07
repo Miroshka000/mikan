@@ -100,6 +100,44 @@ func TestClassify(t *testing.T) {
 	}
 }
 
+// A resolver reads a host of numbers alone the way inet_aton does: 127.1, 0177.0.0.1 and
+// 0x7f.1 are 127.0.0.1, whatever netip makes of them. No TLD is a number, so a host that ends
+// in one is an address in disguise or nothing, never a DNS name; nor is one with an empty
+// label or a colon outside an IPv6 address.
+func TestNumericHostsAreNoNames(t *testing.T) {
+	for host, want := range map[string]bool{
+		"127.1":              false,
+		"127.1.":             false,
+		"0177.0.0.1":         false,
+		"0x7f.1":             false,
+		"0X7F.0.0.1":         false,
+		"0x7f000001.":        false,
+		"10.0.0.010":         false,
+		"0300.0250.0.1":      false, // 192.168.0.1 in octal
+		"2130706433.":        false,
+		"1.2.3.4.5":          false,
+		"example.123":        false,
+		"example.0x1f":       false,
+		"a..example.com":     false,
+		".example.com":       false,
+		"example.com..":      false,
+		"::ffff:127.1":       false,
+		"1:2":                false,
+		"123.example.com":    true,
+		"0x7f.example.org":   true,
+		"8.8.8.8.nip.io":     true, // a name: where it leads is the dialer's to check
+		"xn--80ak6aa92e.com": true,
+		"example.c0m":        true,
+	} {
+		if got := PublicHost(host); got != want {
+			t.Errorf("PublicHost(%q) = %v, want %v", host, got, want)
+		}
+		if got := GlobalHost(host); got != want {
+			t.Errorf("GlobalHost(%q) = %v, want %v", host, got, want)
+		}
+	}
+}
+
 func TestPublicHost(t *testing.T) {
 	for host, want := range map[string]bool{
 		"www.example.org":     true,
