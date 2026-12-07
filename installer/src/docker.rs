@@ -1,9 +1,9 @@
 //! Docker and compose, through the docker command: what the server's admin would run by
 //! hand, so nothing here needs the Docker socket's API.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::path::Path;
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::mpsc;
@@ -13,10 +13,10 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 
-use crate::DIR;
 use crate::config::{Config, write_private};
 use crate::dockerrepo::Repo;
 use crate::system::output;
+use crate::{DIR, text};
 
 /// The database's image, pinned to the multi-arch index: compose.yaml and the pull before
 /// an update name the same bytes, and a moved tag never starts another PostgreSQL.
@@ -287,9 +287,12 @@ pub fn stream_with(mut cmd: Command, stdin: Option<Vec<u8>>, idle: Option<Durati
             let _ = pipe.write_all(&data);
         });
     }
-    let (tx, rx) = mpsc::channel::<String>();
-    let readers = [forward(child.stdout.take().context("stdout")?, tx.clone()), forward(child.stderr.take().context("stderr")?, tx)];
-    let mut tail = Vec::new();
+    let (tx, rx) = mpsc::channel::<(bool, String)>();
+    let readers = [
+        forward(child.stdout.take().context("stdout")?, tx.clone(), |l| (false, l)),
+        forward(child.stderr.take().context("stderr")?, tx, |l| (true, l)),
+    ];
+    let mut tail = Tail::default();
     let mut silent = false;
     loop {
         let next = match idle {
@@ -297,12 +300,9 @@ pub fn stream_with(mut cmd: Command, stdin: Option<Vec<u8>>, idle: Option<Durati
             None => rx.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected),
         };
         match next {
-            Ok(l) => {
+            Ok((err, l)) => {
                 line(&l);
-                tail.push(l);
-                if tail.len() > 20 {
-                    tail.remove(0);
-                }
+                tail.push(err, &l);
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 silent = true;
@@ -325,12 +325,49 @@ pub fn stream_with(mut cmd: Command, stdin: Option<Vec<u8>>, idle: Option<Durati
     if !status.success() {
         // The panel shows an update's error by its first line: the command's last word goes
         // there ("Error response from daemon: ..."), the tail of its output after it.
-        match tail.iter().rev().map(|l| l.trim()).find(|l| !l.is_empty()) {
-            Some(why) => bail!("{name} failed ({status}): {why}\n{}", tail.join("\n")),
+        match tail.why() {
+            Some(why) => bail!("{name} failed ({status}): {why}\n{}", tail.text()),
             None => bail!("{name} failed ({status})"),
         }
     }
     Ok(())
+}
+
+/// How many of a command's last lines its error keeps.
+const TAIL_LINES: usize = 20;
+/// The longest line in an error: the panel reads an update's status.json, the error in it,
+/// up to 64 KiB.
+const ERROR_LINE_MAX: usize = 512;
+
+/// What a failed command's error keeps of its output: the last lines of both streams, and
+/// the last line on stderr, where a command says why it failed (docker pull prints its
+/// progress on stdout, and that may come last).
+#[derive(Default)]
+struct Tail {
+    lines: VecDeque<String>,
+    last_err: Option<String>,
+}
+
+impl Tail {
+    fn push(&mut self, err: bool, line: &str) {
+        let line = text::head(line, ERROR_LINE_MAX);
+        if err && !line.trim().is_empty() {
+            self.last_err = Some(line.trim().to_owned());
+        }
+        self.lines.push_back(line.to_owned());
+        if self.lines.len() > TAIL_LINES {
+            self.lines.pop_front();
+        }
+    }
+
+    /// The command's last word: its last line on stderr, else its last line.
+    fn why(&self) -> Option<&str> {
+        self.last_err.as_deref().or_else(|| self.lines.iter().rev().map(|l| l.trim()).find(|l| !l.is_empty()))
+    }
+
+    fn text(&self) -> String {
+        self.lines.iter().map(String::as_str).collect::<Vec<_>>().join("\n")
+    }
 }
 
 /// Starts a command whose output lines come through the receiver; stopping the child is
@@ -338,21 +375,59 @@ pub fn stream_with(mut cmd: Command, stdin: Option<Vec<u8>>, idle: Option<Durati
 pub fn follow(mut cmd: Command) -> Result<(Child, mpsc::Receiver<String>)> {
     let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
     let (tx, rx) = mpsc::channel();
-    forward(child.stdout.take().context("stdout")?, tx.clone());
-    forward(child.stderr.take().context("stderr")?, tx);
+    forward(child.stdout.take().context("stdout")?, tx.clone(), |l| l);
+    forward(child.stderr.take().context("stderr")?, tx, |l| l);
     Ok((child, rx))
 }
 
-/// Sends the lines of a pipe to tx; bytes that are not UTF-8 do not stop it.
-fn forward(r: impl Read + Send + 'static, tx: mpsc::Sender<String>) -> thread::JoinHandle<()> {
-    thread::spawn(move || {
-        let mut r = BufReader::new(r);
-        let mut buf = Vec::new();
-        while r.read_until(b'\n', &mut buf).is_ok_and(|n| n > 0) {
-            let _ = tx.send(String::from_utf8_lossy(&buf).trim_end().to_owned());
-            buf.clear();
+/// The longest line of a command's output that is kept whole; the rest of a longer one is
+/// dropped, so output with no line break (a binary dump) cannot fill the memory.
+const LINE_MAX: usize = 4096;
+
+/// Sends the lines of a pipe to tx, each made a message by wrap (see each_line).
+fn forward<T: Send + 'static>(r: impl Read + Send + 'static, tx: mpsc::Sender<T>, wrap: fn(String) -> T) -> thread::JoinHandle<()> {
+    thread::spawn(move || each_line(BufReader::new(r), |l| tx.send(wrap(l)).is_ok()))
+}
+
+/// Hands each line of r to each until r ends or each says stop. A line ends at \n or at \r
+/// (a progress bar draws itself again after \r, with no \n for minutes); it is cut to
+/// LINE_MAX bytes between characters, and bytes that are not UTF-8 do not stop it.
+fn each_line(mut r: impl BufRead, mut each: impl FnMut(String) -> bool) {
+    let mut line = Vec::new();
+    let mut after_cr = false;
+    loop {
+        let chunk = match r.fill_buf() {
+            Ok([]) => break,
+            Ok(chunk) => chunk,
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        };
+        for &b in chunk {
+            // \r\n is one line break, not two.
+            let crlf = after_cr && b == b'\n';
+            after_cr = b == b'\r';
+            if b != b'\n' && b != b'\r' {
+                // A character cut at LINE_MAX still has its bytes for the lossy decoding.
+                if line.len() < LINE_MAX + 3 {
+                    line.push(b);
+                }
+            } else if !crlf && !each(line_text(&mut line)) {
+                return;
+            }
         }
-    })
+        let used = chunk.len();
+        r.consume(used);
+    }
+    if !line.is_empty() {
+        each(line_text(&mut line));
+    }
+}
+
+/// The text of a line's bytes, at most LINE_MAX of them; the buffer is left empty.
+fn line_text(line: &mut Vec<u8>) -> String {
+    let text = text::head(String::from_utf8_lossy(line).trim_end(), LINE_MAX).to_owned();
+    line.clear();
+    text
 }
 
 /// What a distribution ships as Docker (Ubuntu's and Debian's docker.io, often without
@@ -866,6 +941,55 @@ services:
         quiet.args(["-c", "exit 3"]);
         let err = format!("{}", stream(quiet, |_| {}).unwrap_err());
         assert!(err.ends_with("failed (exit status: 3)"), "{err}");
+    }
+
+    // docker pull says why on stderr and may print its progress on stdout after it: the
+    // reason is stderr's last line, whatever came later, and it is short.
+    #[test]
+    fn the_reason_is_the_last_line_on_stderr_cut_short() {
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "echo 'Error response from daemon: manifest unknown' >&2; sleep 0.3; echo 'abc123: Download complete'; exit 1"]);
+        let err = format!("{}", stream(cmd, |_| {}).unwrap_err());
+        let first = err.lines().next().unwrap_or_default();
+        assert!(first.ends_with("): Error response from daemon: manifest unknown"), "{err}");
+        assert!(err.contains("\nabc123: Download complete"), "the tail keeps both streams: {err}");
+
+        let mut long = Command::new("sh");
+        long.args(["-c", "i=0; while [ $i -lt 400 ]; do printf 'ошибка '; i=$((i+1)); done >&2; echo >&2; exit 1"]);
+        let err = format!("{}", stream(long, |_| {}).unwrap_err());
+        let first = err.lines().next().unwrap_or_default();
+        assert!(first.len() < ERROR_LINE_MAX + 200, "{} bytes", first.len());
+        assert!(first.contains("): ошибка ошибка"), "{first}");
+        assert!(err.len() < 2 * ERROR_LINE_MAX + 200, "{} bytes", err.len());
+    }
+
+    fn lines_of(bytes: &[u8]) -> Vec<String> {
+        let mut out = Vec::new();
+        each_line(bytes, |l| {
+            out.push(l);
+            true
+        });
+        out
+    }
+
+    // A progress bar redraws itself after \r with no \n for minutes: every \r ends a line,
+    // \r\n is one break, and a line with no end is kept to LINE_MAX bytes.
+    #[test]
+    fn output_lines_end_at_cr_and_have_a_size() {
+        assert_eq!(lines_of(b"10%\r50%\r100%\r\ndone\n"), ["10%", "50%", "100%", "done"]);
+        assert_eq!(lines_of(b"a\n\nb"), ["a", "", "b"]);
+        assert_eq!(lines_of(b"\xff\xfeok\n"), ["\u{fffd}\u{fffd}ok"]);
+        let endless = [b'x'; 3 * LINE_MAX];
+        assert_eq!(lines_of(&endless), ["x".repeat(LINE_MAX)]);
+        // Two-byte characters after one byte: the cut falls before the character it splits.
+        let mut wide = b"x".to_vec();
+        wide.extend("я".repeat(LINE_MAX).as_bytes());
+        wide.extend(b"\nnext\n");
+        let got = lines_of(&wide);
+        assert_eq!(got.len(), 2, "{got:?}");
+        assert_eq!(got[0].len(), LINE_MAX - 1);
+        assert!(got[0].chars().skip(1).all(|c| c == 'я'));
+        assert_eq!(got[1], "next");
     }
 
     #[test]

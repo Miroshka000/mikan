@@ -30,6 +30,7 @@ mod sub;
 mod support;
 mod system;
 mod terminal;
+mod text;
 mod tui;
 mod update;
 
