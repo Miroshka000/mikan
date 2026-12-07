@@ -140,4 +140,12 @@ describe("the front page builder", () => {
     expect(parseDoc(JSON.stringify(doc))?.brand).toBe(doc.brand);
     for (const bad of ["", "{", "{}", `{"v":1,"blocks":[],"theme":{"palette":{}},"kind":"notes"}`, `{"v":2,"pages":[],"theme":{"palette":{},"layout":{}},"kind":"notes"}`, `{"v":2,"pages":[{"path":"","blocks":[]}],"theme":{"palette":{},"layout":{}},"kind":"shop"}`]) expect(parseDoc(bad)).toBeNull();
   });
+
+  it("does not read back a document whose language or texts the renderer cannot take", () => {
+    // The language goes into <html lang="…"> unescaped and picks the texts of the 404 page.
+    const doc = make("x", "ru");
+    for (const edit of [{ lang: '"><script>alert(1)</script>' }, { lang: "de" }, { brand: 7 }, { brand: null }, { tag: [] }, { foot: {} }]) {
+      expect(parseDoc(JSON.stringify({ ...doc, ...edit }))).toBeNull();
+    }
+  });
 });
