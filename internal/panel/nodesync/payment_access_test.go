@@ -55,7 +55,7 @@ func TestPaymentAccessAccounting(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := domain.PaymentSlot(u, base.Secret)
-	desired, _, err := s.desiredPin(ctx)
+	desired, err := s.desired(ctx)
 	if err != nil || desired.PaymentAccess == nil || len(desired.PaymentAccess.Slots) != 1 || desired.PaymentAccess.Slots[0] != key {
 		t.Fatalf("missing payment key: %v", err)
 	}

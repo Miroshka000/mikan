@@ -75,6 +75,7 @@ type Syncer struct {
 	retry       retry     // the pace of attempts at a node that does not answer
 	badInbounds string    // the inbounds left out of the state, as last logged
 	nodeVersion string    // the version the node last reported; "" until it did
+	nodeStarted time.Time // when the node last said it started; zero until it did
 	// relisten paces new applies of a state the node runs with listeners that did not start
 	// (a port another program held): the same state goes again, so one whose port is free by
 	// then starts without waiting for a change of the state.
@@ -224,14 +225,11 @@ func (s *Syncer) run(ctx context.Context) {
 	}
 }
 
-// desiredPin builds the node's full state from the database, with the pin of the certificate in it.
-func (s *Syncer) desiredPin(ctx context.Context) (st nodeapi.DesiredState, pin string, err error) {
+// desiredPin builds the node's full state from snap and the database, with the pin of the
+// certificate in it.
+func (s *Syncer) desiredPin(ctx context.Context, snap *snapshot) (st nodeapi.DesiredState, pin string, err error) {
 	q := s.m.st.Q
 	n, err := q.GetNode(ctx, s.id)
-	if err != nil {
-		return st, "", err
-	}
-	snap, err := s.m.snapshot(ctx, s.id)
 	if err != nil {
 		return st, "", err
 	}
@@ -364,6 +362,7 @@ func (s *Syncer) applyState(ctx context.Context) {
 func (s *Syncer) applyPolicyChange(ctx context.Context) {
 	if snap, err := s.m.snapshot(ctx, s.id); err == nil {
 		key := audienceKey(nodeFilters(snap), s.routedAudience(snap))
+		s.m.unpin(s.id)
 		s.mu.Lock()
 		changed := key != s.filterKey
 		s.mu.Unlock()
@@ -377,7 +376,13 @@ func (s *Syncer) applyPolicyChange(ctx context.Context) {
 }
 
 func (s *Syncer) syncState(ctx context.Context, forcePolicies bool) bool {
-	st, pin, err := s.desiredPin(ctx)
+	snap, err := s.m.snapshot(ctx, s.id)
+	if err != nil {
+		s.log.Error("build node state", "err", err)
+		return false
+	}
+	defer s.m.unpin(s.id)
+	st, pin, err := s.desiredPin(ctx, snap)
 	if err != nil {
 		s.log.Error("build node state", "err", err)
 		return false
@@ -508,11 +513,13 @@ func (s *Syncer) policiesStale(now time.Time) bool {
 
 // pushPolicies sends the policies when they changed (or force says so).
 func (s *Syncer) pushPolicies(ctx context.Context, force bool) {
-	epoch, ps, _, err := s.policies(ctx)
+	snap, err := s.m.snapshot(ctx, s.id)
 	if err != nil {
 		s.log.Error("build policies", "err", err)
 		return
 	}
+	defer s.m.unpin(s.id)
+	epoch, ps, _, _ := s.policiesFrom(snap)
 	s.sendPolicies(ctx, epoch, ps, force)
 }
 
@@ -542,21 +549,11 @@ func (s *Syncer) sendPolicies(ctx context.Context, epoch string, ps []nodeapi.Po
 	s.mu.Unlock()
 }
 
-// policies are the same slots on every node; what differs is the counter position the
-// quota refers to, the inbounds that exist here and the devices seen elsewhere. A user
-// has the own slot and one per bound device: all of them get the user's rules, and the
-// device limit counts the user's devices under all of them.
-func (s *Syncer) policies(ctx context.Context) (epoch string, out []nodeapi.Policy, slotUser map[string]int64, err error) {
-	snap, err := s.m.snapshot(ctx, s.id)
-	if err != nil {
-		return "", nil, nil, err
-	}
-	epoch, out, slotUser, _ = s.policiesFrom(snap)
-	return epoch, out, slotUser, nil
-}
-
 // policiesFrom builds the policies from one snapshot: the quotas refer to the counters
-// position read with them.
+// position read with them. They are the same slots on every node; what differs is the
+// counter position the quota refers to, the inbounds that exist here and the devices seen
+// elsewhere. A user has the own slot and one per bound device: all of them get the user's
+// rules, and the device limit counts the user's devices under all of them.
 func (s *Syncer) policiesFrom(snap *snapshot) (epoch string, out []nodeapi.Policy, slotUser map[string]int64, payment *nodeapi.PaymentAccess) {
 	pos := snap.counters[s.id]
 	epoch, seq := pos.epoch, pos.seq
@@ -709,10 +706,11 @@ func (s *Syncer) pullCounters(ctx context.Context) {
 	// Until then the node keeps offering it and cuts nothing new, so what comes meanwhile
 	// adds up on the node and goes to PostgreSQL in one batch as soon as it is cut: at most
 	// about one interval late, nothing lost or counted twice. The node enforces the quotas
-	// itself, the batch it holds included.
+	// itself, the batch it holds included; it is not told to drop it while a state or
+	// policies built without it are on their way to it (Manager.mayAck).
 	ackDue := now.Sub(s.lastStored) >= s.m.storeInterval
 	if c.Epoch == epoch && c.Seq <= seq {
-		if ackDue || s.lastStored.IsZero() {
+		if (ackDue || s.lastStored.IsZero()) && s.m.mayAck(s.id) {
 			_ = s.node.Ack(ctx, c.Epoch, c.Seq)
 		}
 		return
@@ -814,7 +812,7 @@ func (s *Syncer) pullCounters(ctx context.Context) {
 	// An idle reply has no batch behind it: there is nothing for the node to drop, and it
 	// would answer the acknowledgement with stale_ack. A stored batch otherwise waits for
 	// its acknowledgement until storeInterval is over (above); with none, it goes at once.
-	if !c.Idle && s.m.storeInterval <= 0 {
+	if !c.Idle && s.m.storeInterval <= 0 && s.m.mayAck(s.id) {
 		if err := s.node.Ack(ctx, c.Epoch, c.Seq); err != nil {
 			s.log.Warn("ack counters", "err", err)
 		}
@@ -979,6 +977,7 @@ func (s *Syncer) refreshHealth(ctx context.Context) {
 	}
 	s.mu.Unlock()
 	s.observe(ctx, view)
+	s.noteStart(h.StartedAt)
 	if back {
 		signal(s.stateDirty)
 		signal(s.policiesDirty)
@@ -991,6 +990,23 @@ func (s *Syncer) refreshHealth(ctx context.Context) {
 		s.stateKey = ""
 		s.mu.Unlock()
 		signal(s.stateDirty)
+	}
+}
+
+// noteStart records when the node says it started. A node that restarted may have lost the
+// batch it held (a crash before its counters file was written): its next quotas come from
+// a snapshot that holds every batch stored, and go out at once.
+func (s *Syncer) noteStart(at time.Time) {
+	if at.IsZero() {
+		return
+	}
+	s.mu.Lock()
+	restarted := !s.nodeStarted.IsZero() && !at.Equal(s.nodeStarted)
+	s.nodeStarted = at
+	s.mu.Unlock()
+	if restarted {
+		s.m.mayHaveLost(s.id)
+		signal(s.policiesDirty)
 	}
 }
 

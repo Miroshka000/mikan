@@ -518,7 +518,12 @@ func TestPolicyCarriesSpeedCap(t *testing.T) {
 
 // desired is the node's full state without the pin of its certificate.
 func (s *Syncer) desired(ctx context.Context) (nodeapi.DesiredState, error) {
-	st, _, err := s.desiredPin(ctx)
+	snap, err := s.m.snapshot(ctx, s.id)
+	if err != nil {
+		return nodeapi.DesiredState{}, err
+	}
+	defer s.m.unpin(s.id)
+	st, _, err := s.desiredPin(ctx, snap)
 	return st, err
 }
 
