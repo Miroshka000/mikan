@@ -181,6 +181,8 @@ func (h *handlers) terminalOpenError(err error, target string) string {
 	switch {
 	case errors.Is(err, hostchan.ErrTerminalBusy):
 		return "terminal_busy"
+	case errors.Is(err, hostchan.ErrTerminalOff):
+		return "terminal_off"
 	case errors.Is(err, hostchan.ErrTerminalTimeout):
 		return "terminal_timeout"
 	case errors.Is(err, hostchan.ErrUnavailable):
@@ -189,6 +191,8 @@ func (h *handlers) terminalOpenError(err error, target string) string {
 		switch ne.Code {
 		case nodeapi.CodeTerminalBusy:
 			return "terminal_busy"
+		case nodeapi.CodeTerminalOff:
+			return "terminal_off"
 		case nodeapi.CodeTerminalTimeout:
 			return "terminal_timeout"
 		case nodeapi.CodeHostUnavailable:
