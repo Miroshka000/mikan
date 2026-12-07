@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"slices"
@@ -302,11 +303,12 @@ func (h *handlers) listMarketplace(ctx context.Context, _ *struct{}) (*marketOut
 	return &marketOutput{Body: v}, nil
 }
 
-// installMarketplace records the approval first and then asks the host: an addon never runs
-// with permissions the admin has not seen. The entry is the signed catalog's, the one a source
-// holds under that id, or the registry of community addons'; an unofficial one runs as an
-// image by its digest on the bridge network, and is installed or updated only with the
-// admin's word that they take the risk (ack).
+// installMarketplace asks the host and then records the approval: a host that cannot take the
+// request leaves the approval and the addon's origin as they were, and the addon never runs
+// with permissions the admin has not seen (until the approval is in, it has what it had). The
+// entry is the signed catalog's, the one a source holds under that id, or the registry of
+// community addons'; an unofficial one runs as an image by its digest on the bridge network,
+// and is installed or updated only with the admin's word that they take the risk (ack).
 func (h *handlers) installMarketplace(ctx context.Context, in *marketInstallInput) (*marketOutput, error) {
 	st, err := h.addonHost()
 	if err != nil {
@@ -373,44 +375,58 @@ func (h *handlers) installMarketplace(ctx context.Context, in *marketInstallInpu
 	case comm != nil:
 		details["origin"], details["repo"], details["fingerprint"] = originCommunity, comm.Repo, addons.Fingerprint(comm.Key)
 	}
-	if err := h.d.Store.Tx(ctx, func(q *db.Queries) error {
+	if err := h.ask(ctx, req, details); err != nil {
+		return nil, err
+	}
+	// The host has the request now: the approval is saved whatever becomes of the admin's own.
+	if err := h.approveMarket(context.WithoutCancel(ctx), e, admin, src, comm); err != nil {
+		// The source was removed while the install was on its way: the image the host runs
+		// has no approval and shows as the admin's own, to remove.
+		if store.IsForeignKey(err) {
+			return nil, huma.Error404NotFound("source_unknown")
+		}
+		return nil, fmt.Errorf("addon %s: the host has the install, its approval is not saved: %w", e.ID, err)
+	}
+	return h.listMarketplace(ctx, nil)
+}
+
+// approveMarket saves the approval of an install the host has, on one transaction: the
+// grant, where the addon comes from, and for a bot of the catalog the admin asking for a bot
+// again (the official one is handed the bot once it runs, as on a fresh panel; an unofficial
+// bot is not the official one).
+func (h *handlers) approveMarket(ctx context.Context, e addons.Entry, admin int64, src *db.AddonSource, comm *addons.CommunityAddon) error {
+	return h.d.Store.Tx(ctx, func(q *db.Queries) error {
 		if err := q.UpsertAddonGrant(ctx, db.UpsertAddonGrantParams{AddonID: e.ID, Version: e.Version,
 			Permissions: addons.EncodePermissions(e.Permissions), ApprovedBy: sql.NullInt64{Int64: admin, Valid: true}, ApprovedAt: h.d.Now().Unix()}); err != nil {
 			return err
 		}
-		// Where the addon comes from is one row at most: a row left by an install that never
-		// happened must not make this one a source's or the registry's.
-		if comm != nil {
-			if err := q.DeleteAddonOrigin(ctx, e.ID); err != nil {
-				return err
-			}
-			return q.UpsertAddonCommunity(ctx, db.UpsertAddonCommunityParams{AddonID: e.ID, Repo: comm.Repo, Key: comm.Key})
-		}
-		if err := q.DeleteAddonCommunity(ctx, e.ID); err != nil {
+		if err := marketOrigin(ctx, q, e.ID, src, comm); err != nil {
 			return err
 		}
-		if src != nil {
-			return q.UpsertAddonOrigin(ctx, db.UpsertAddonOriginParams{AddonID: e.ID, SourceID: src.ID})
+		if e.Kind != addons.KindBot || src != nil || comm != nil {
+			return nil
 		}
-		return q.DeleteAddonOrigin(ctx, e.ID)
-	}); err != nil {
-		// The source was removed while the install was on its way.
-		if store.IsForeignKey(err) {
-			return nil, huma.Error404NotFound("source_unknown")
+		return settings.Set(ctx, settings.New(q), panelapi.AutoBotKey, true)
+	})
+}
+
+// marketOrigin keeps where the addon comes from, one row at most: a source, the registry of
+// community addons, or neither (the catalog, the admin's own process). A row left by an
+// install that never happened must not make this one a source's or the registry's.
+func marketOrigin(ctx context.Context, q *db.Queries, id string, src *db.AddonSource, comm *addons.CommunityAddon) error {
+	if comm != nil {
+		if err := q.DeleteAddonOrigin(ctx, id); err != nil {
+			return err
 		}
-		return nil, err
+		return q.UpsertAddonCommunity(ctx, db.UpsertAddonCommunityParams{AddonID: id, Repo: comm.Repo, Key: comm.Key})
 	}
-	if err := h.ask(ctx, req, details); err != nil {
-		return nil, err
+	if err := q.DeleteAddonCommunity(ctx, id); err != nil {
+		return err
 	}
-	// A bot from the catalog is the admin asking for a bot again: the official one is handed
-	// the bot once it runs, as on a fresh panel. An unofficial bot is not the official one.
-	if e.Kind == addons.KindBot && src == nil && comm == nil {
-		if err := settings.Set(ctx, h.d.Settings, panelapi.AutoBotKey, true); err != nil {
-			return nil, err
-		}
+	if src != nil {
+		return q.UpsertAddonOrigin(ctx, db.UpsertAddonOriginParams{AddonID: id, SourceID: src.ID})
 	}
-	return h.listMarketplace(ctx, nil)
+	return q.DeleteAddonOrigin(ctx, id)
 }
 
 // externalGrantVersion is the grant's version of a process of the admin's own: no build
@@ -483,30 +499,28 @@ func (h *handlers) installExternal(ctx context.Context, in *marketExternalInput)
 	if queued(h.d.Addons, b.ID) {
 		return nil, huma.Error409Conflict("addon_busy")
 	}
-	admin := sessionOf(ctx).AdminID
-	if err := h.d.Store.Tx(ctx, func(q *db.Queries) error {
-		if err := q.UpsertAddonGrant(ctx, db.UpsertAddonGrantParams{AddonID: b.ID, Version: externalGrantVersion,
+	// Where the code comes from and what it may do; nothing here is a secret. The host first,
+	// as for installMarketplace.
+	if err := h.ask(ctx, r, map[string]any{"source": addons.SourceExternal, "url": r.URL, "kind": b.Kind, "mode": b.Mode, "permissions": listOrEmpty(b.Permissions)}); err != nil {
+		return nil, err
+	}
+	admin, bg := sessionOf(ctx).AdminID, context.WithoutCancel(ctx)
+	if err := h.d.Store.Tx(bg, func(q *db.Queries) error {
+		if err := q.UpsertAddonGrant(bg, db.UpsertAddonGrantParams{AddonID: b.ID, Version: externalGrantVersion,
 			Permissions: addons.EncodePermissions(b.Permissions), ApprovedBy: sql.NullInt64{Int64: admin, Valid: true}, ApprovedAt: h.d.Now().Unix()}); err != nil {
 			return err
 		}
-		// A row of an install from a source or the registry that never happened must not
-		// claim this one.
-		if err := q.DeleteAddonCommunity(ctx, b.ID); err != nil {
-			return err
-		}
-		return q.DeleteAddonOrigin(ctx, b.ID)
+		return marketOrigin(bg, q, b.ID, nil, nil)
 	}); err != nil {
-		return nil, err
-	}
-	// Where the code comes from and what it may do; nothing here is a secret.
-	if err := h.ask(ctx, r, map[string]any{"source": addons.SourceExternal, "url": r.URL, "kind": b.Kind, "mode": b.Mode, "permissions": listOrEmpty(b.Permissions)}); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("addon %s: the host has the install, its approval is not saved: %w", b.ID, err)
 	}
 	return h.listMarketplace(ctx, nil)
 }
 
-// removeMarketplace takes the approval back at once: the addon loses the panel's API before
-// the host has even stopped it.
+// removeMarketplace asks the host first: one that cannot take the request (addons_unavailable,
+// addon_busy, a queue that cannot be written) leaves the addon running with all it had. Once
+// the host has it, the approval goes at once, before the host has even stopped the addon (it
+// takes its queue after this answer), so the addon loses the panel's API.
 func (h *handlers) removeMarketplace(ctx context.Context, in *AddonIDInput) (*marketOutput, error) {
 	st, err := h.addonState()
 	if err != nil {
@@ -519,49 +533,42 @@ func (h *handlers) removeMarketplace(ctx context.Context, in *AddonIDInput) (*ma
 	if queued(h.d.Addons, in.ID) {
 		return nil, huma.Error409Conflict("addon_busy")
 	}
-	// The grant goes first, and the addon's store, its place in the feed and its grant keys
-	// with it: another addon installed later under the same id starts with nothing of this
-	// one's (a grant key of the old one would answer the new one with the old result).
-	if err := h.d.Store.Tx(ctx, func(q *db.Queries) error {
-		if err := q.DeleteAddonGrant(ctx, in.ID); err != nil {
-			return err
+	if err := h.ask(ctx, addons.Request{Action: "remove", ID: in.ID}, nil); err != nil {
+		return nil, err
+	}
+	// The host has the request now: the addon is forgotten whatever becomes of the admin's own.
+	if err := h.forgetAddon(context.WithoutCancel(ctx), in.ID, a.KindOf() == addons.KindBot); err != nil {
+		return nil, fmt.Errorf("addon %s: the host has the removal, its approval and data are not cleared: %w", in.ID, err)
+	}
+	return h.listMarketplace(ctx, nil)
+}
+
+// forgetAddon takes an addon's approval back, and its store, its place in the feed and its
+// grant keys with it: another addon installed later under the same id starts with nothing of
+// this one's (a grant key of the old one would answer the new one with the old result). A bot
+// frees the slot, and the panel does not put the official bot back by itself
+// (app/botaddon.go) until the admin asks for a bot again.
+func (h *handlers) forgetAddon(ctx context.Context, id string, bot bool) error {
+	return h.d.Store.Tx(ctx, func(q *db.Queries) error {
+		for _, del := range []func(context.Context, string) error{q.DeleteAddonGrant, q.DeleteAddonOrigin, q.DeleteAddonCommunity,
+			q.DeleteAddonData, q.DeleteAddonCursor, q.DeleteAddonGrantKeys} {
+			if err := del(ctx, id); err != nil {
+				return err
+			}
 		}
-		if err := q.DeleteAddonOrigin(ctx, in.ID); err != nil {
-			return err
-		}
-		if err := q.DeleteAddonCommunity(ctx, in.ID); err != nil {
-			return err
-		}
-		if err := q.DeleteAddonData(ctx, in.ID); err != nil {
-			return err
-		}
-		if err := q.DeleteAddonCursor(ctx, in.ID); err != nil {
-			return err
-		}
-		if err := q.DeleteAddonGrantKeys(ctx, in.ID); err != nil {
-			return err
-		}
-		if a.KindOf() != addons.KindBot {
+		if !bot {
 			return nil
 		}
-		// The admin took a bot away: the slot is free, and the panel does not put the
-		// official bot back by itself (app/botaddon.go) until the admin asks for a bot again.
 		set := settings.New(q)
 		if slot, _, err := settings.Get[string](ctx, set, panelapi.SlotKey); err != nil {
 			return err
-		} else if slot == in.ID {
+		} else if slot == id {
 			if err := settings.Set(ctx, set, panelapi.SlotKey, ""); err != nil {
 				return err
 			}
 		}
 		return settings.Set(ctx, set, panelapi.AutoBotKey, false)
-	}); err != nil {
-		return nil, err
-	}
-	if err := h.ask(ctx, addons.Request{Action: "remove", ID: in.ID}, nil); err != nil {
-		return nil, err
-	}
-	return h.listMarketplace(ctx, nil)
+	})
 }
 
 // queued: a request for the addon still waits for the host; the grant is not touched under
