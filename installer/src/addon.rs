@@ -18,7 +18,6 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Read;
 use std::net::Ipv4Addr;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -31,13 +30,20 @@ use serde::{Deserialize, Serialize};
 
 use crate::lock::{self, Wait};
 use crate::panelfs::Dir;
-use crate::{clock, docker, panelfs, release, setup};
+use crate::{clock, docker, panelfs, setup};
 
+mod archive;
 mod catalog;
+mod firewall;
 mod validate;
 
-use catalog::{Entry, catalog};
-use validate::{IMAGE_PREFIX, bridge_api, external_listen, gateway_ok, loopback, port_of, sound, valid_digest, valid_id};
+pub use archive::load;
+pub use firewall::{allow_command, door, parse_doors};
+
+use archive::loaded;
+use catalog::catalog;
+use firewall::sync_firewall;
+use validate::{bridge_api, external_listen, gateway_ok, loopback, port_of, sound, valid_id};
 
 /// The payment adapters' protocol (internal/panel/addons).
 const PROTOCOL: u32 = 1;
@@ -61,8 +67,6 @@ const REQUESTS_PER_RUN: usize = 64;
 const COMPOSE_DIR: &str = "/opt/mikan/addons";
 /// The state root trusts: the panel cannot see or change it.
 const ROOT_STATE: &str = "/opt/mikan/addons/state.json";
-/// What `mikan addon load` took: digest → the image ID to run it by. root's own.
-const LOADED: &str = "/opt/mikan/addons/loaded.json";
 const PROJECT: &str = "mikan-addons";
 /// The bridge network of custom addons, also the name of its interface (≤ 15 characters).
 const NETWORK: &str = "mikan-addons";
@@ -407,97 +411,6 @@ fn parse_network(s: &str) -> Result<Ipv4Addr> {
         .with_context(|| format!("the network {NETWORK} has no IPv4 gateway"))
 }
 
-/// The panel's API on the bridge as ufw sees it: the gateway and the port.
-type Door = (Ipv4Addr, u16);
-
-/// The door from the panel's address on the bridge as the state holds it; None if it is no
-/// sound address.
-pub fn door(panel_api_bridge: &str) -> Option<Door> {
-    if !bridge_api(panel_api_bridge) {
-        return None;
-    }
-    let (ip, port) = panel_api_bridge.rsplit_once(':')?;
-    Some((ip.parse().ok()?, port.parse().ok()?))
-}
-
-/// The comment on our rule, for whoever reads `ufw show added`.
-const RULE_COMMENT: &str = "mikan-addons";
-
-/// The arguments of ufw for a rule that lets the bridge's containers reach the panel and
-/// nothing else of the host. Without it the default `deny incoming` drops their traffic to the
-/// gateway, where the panel listens for them. The values come from door(), so they are an
-/// IPv4 address and a number; each goes as an argument of its own, never through a shell.
-fn rule_args((ip, port): Door) -> Vec<String> {
-    ["allow", "in", "on", NETWORK, "to", &ip.to_string(), "port", &port.to_string(), "proto", "tcp"].map(str::to_owned).to_vec()
-}
-
-fn allow_args(door: Door) -> Vec<String> {
-    let mut args = rule_args(door);
-    args.extend(["comment".to_owned(), RULE_COMMENT.to_owned()]);
-    args
-}
-
-/// `--force` because ufw asks before it deletes; the comment is no part of what it matches.
-fn delete_args(door: Door) -> Vec<String> {
-    let mut args = vec!["--force".to_owned(), "delete".to_owned()];
-    args.extend(rule_args(door));
-    args
-}
-
-/// What an admin types to open the door by hand (mikan doctor).
-pub fn allow_command(door: Door) -> String {
-    format!("ufw {}", allow_args(door).join(" "))
-}
-
-/// The doors `ufw status` lists for the bridge: an allow rule from anywhere, into one IPv4
-/// address and a TCP port, on mikan-addons. Nothing else is read, so what the admin wrote for
-/// other interfaces is never touched, and a value that is no sound door is not taken.
-pub fn parse_doors(status: &str) -> Vec<Door> {
-    let on_bridge = |w: &[&str]| w.windows(2).any(|p| p[0] == "on" && p[1] == NETWORK);
-    crate::ufw::rules(status)
-        // ufw writes the interface of an incoming rule with its destination.
-        .filter(|l| l.action == "ALLOW" && l.to.len() >= 2 && (on_bridge(&l.to) || on_bridge(&l.from)))
-        .filter(|l| l.incoming() && l.anyone())
-        .filter_map(|l| door(&format!("{}:{}", l.to[0], l.to[1].strip_suffix("/tcp")?)))
-        .collect()
-}
-
-/// What to run so that the bridge has the door that is wanted (None: no custom addon) and no
-/// other: an old one goes when the gateway or the port moved, the new one comes.
-fn firewall_plan(have: &[Door], want: Option<Door>) -> Vec<Vec<String>> {
-    let mut plan: Vec<Vec<String>> = Vec::new();
-    for d in have.iter().filter(|d| Some(**d) != want) {
-        let args = delete_args(*d);
-        if !plan.contains(&args) {
-            plan.push(args);
-        }
-    }
-    if let Some(w) = want
-        && !have.contains(&w)
-    {
-        plan.push(allow_args(w));
-    }
-    plan
-}
-
-/// Opens the panel's API on the bridge in ufw while a custom addon runs (panel_api_bridge is
-/// set), closes it when none does, and replaces it when the gateway or the port moved. Does
-/// nothing without an active ufw, or when the install keeps mikan out of it (MIKAN_UFW=0).
-/// A rule that cannot be made is told, not fatal: the addons run and only cannot call the
-/// panel, which doctor says.
-fn sync_firewall(panel_api_bridge: &str, say: &mut dyn FnMut(&str)) {
-    if crate::ops::Install::load().is_ok_and(|i| !i.ufw()) {
-        return;
-    }
-    let Some(status) = crate::system::ufw_status() else { return };
-    for args in firewall_plan(&parse_doors(&status), door(panel_api_bridge)) {
-        let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        if let Err(e) = crate::system::run_quiet("ufw", &args) {
-            say(&format!("The firewall rule for the addons' bridge was not changed: {e:#}"));
-        }
-    }
-}
-
 /// Waits for the addon to come up: one serving HTTP answers its info as itself (/v1/info for
 /// a payment adapter, /v2/info for the rest); a client of the panel keeps running. An
 /// external addon is not waited for: its process learns its tokens from the panel only now.
@@ -840,168 +753,6 @@ pub fn apply(panel: &str, say: &mut dyn FnMut(&str)) -> Result<()> {
     })
 }
 
-/// The largest JSON taken out of an image archive (an index, a manifest).
-const MEMBER_LIMIT: u64 = 4 << 20;
-
-/// What an image archive holds, checked link by link from the digest its index.json names:
-/// that blob hashes to it, and so does the manifest of this server's platform it leads to,
-/// which names the config (the image's ID on the classic image store).
-#[derive(Debug, PartialEq)]
-struct Archived {
-    digest: String,
-    config: String,
-}
-
-fn archive_image(tar: &Path) -> Result<Archived> {
-    let index: serde_json::Value =
-        serde_json::from_slice(&tar_member(tar, "index.json")?).context("index.json in the archive is malformed")?;
-    // `docker load` loads and names every image of the archive: one image, named only under
-    // the marketplace's organization, so that it cannot put its own image under the name of
-    // the panel's, the database's or another addon's.
-    if index["manifests"].as_array().map_or(0, Vec::len) != 1 {
-        bail!("the archive must hold exactly one image");
-    }
-    if !names_ours(&index["manifests"][0]["annotations"]) {
-        bail!("the archive names its image outside {IMAGE_PREFIX}");
-    }
-    if let Ok(raw) = tar_member(tar, "manifest.json") {
-        let docker: serde_json::Value = serde_json::from_slice(&raw).context("manifest.json in the archive is malformed")?;
-        let entries = docker.as_array().map_or(&[][..], Vec::as_slice);
-        let tags_ours = entries.iter().all(|e| {
-            e["RepoTags"].as_array().is_none_or(|tags| tags.iter().all(|t| t.as_str().is_some_and(|t| t.starts_with(IMAGE_PREFIX))))
-        });
-        if entries.len() > 1 || !tags_ours {
-            bail!("the archive must hold exactly one image, named only under {IMAGE_PREFIX}");
-        }
-    }
-    let digest = index["manifests"][0]["digest"]
-        .as_str()
-        .filter(|d| valid_digest(d))
-        .context("index.json in the archive names no image")?
-        .to_owned();
-    let top = blob(tar, &digest)?;
-    let manifest = match top["manifests"].as_array() {
-        // An index of platforms: the archive carries this server's only.
-        Some(list) => {
-            let arch = arch();
-            let d = list
-                .iter()
-                .find(|m| m["platform"]["os"] == "linux" && m["platform"]["architecture"] == arch)
-                .and_then(|m| m["digest"].as_str())
-                .filter(|d| valid_digest(d))
-                .with_context(|| format!("the archive has no image for linux/{arch}"))?;
-            blob(tar, d)?
-        }
-        None => top,
-    };
-    let config =
-        manifest["config"]["digest"].as_str().filter(|d| valid_digest(d)).context("the archive's manifest names no config")?.to_owned();
-    Ok(Archived { digest, config })
-}
-
-/// A JSON blob of the archive, refused unless it hashes to its digest.
-fn blob(tar: &Path, digest: &str) -> Result<serde_json::Value> {
-    let hex = &digest["sha256:".len()..];
-    let data = tar_member(tar, &format!("blobs/sha256/{hex}"))?;
-    if release::sha256_hex(&data) != hex {
-        bail!("{digest} in the archive does not match its content");
-    }
-    serde_json::from_slice(&data).with_context(|| format!("{digest} in the archive is not JSON"))
-}
-
-/// The names an archive's index gives its image, if any, are all under the marketplace's
-/// organization (a bare tag, as `org.opencontainers.image.ref.name` may be, names nothing;
-/// `postgres:18` would name an image).
-fn names_ours(annotations: &serde_json::Value) -> bool {
-    ["io.containerd.image.name", "org.opencontainers.image.ref.name"].iter().all(|k| match annotations[k].as_str() {
-        None => true,
-        Some(n) if !n.contains(['/', ':']) => *k == "org.opencontainers.image.ref.name",
-        Some(n) => n.starts_with(IMAGE_PREFIX),
-    })
-}
-
-/// One member of a tar (GNU tar reads a gzipped one too), at most MEMBER_LIMIT bytes.
-fn tar_member(tar: &Path, name: &str) -> Result<Vec<u8>> {
-    let mut child = Command::new("tar")
-        .arg("-xOf")
-        .arg(tar)
-        .arg(name)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .context("tar")?;
-    let mut data = Vec::new();
-    child.stdout.take().context("tar has no output")?.take(MEMBER_LIMIT + 1).read_to_end(&mut data)?;
-    if data.len() as u64 > MEMBER_LIMIT {
-        let _ = child.kill();
-        let _ = child.wait();
-        bail!("{name} in the archive is larger than {MEMBER_LIMIT} bytes");
-    }
-    let out = child.wait_with_output()?;
-    if !out.status.success() {
-        bail!("no {name} in {}: {}", tar.display(), String::from_utf8_lossy(&out.stderr).trim());
-    }
-    Ok(data)
-}
-
-/// This server's platform as images name it.
-fn arch() -> &'static str {
-    match std::env::consts::ARCH {
-        "x86_64" => "amd64",
-        "aarch64" => "arm64",
-        a => a,
-    }
-}
-
-/// The catalog's addon an archive holds: the one pinned to the digest its index.json names.
-fn pick(entries: Vec<Entry>, digest: &str, id: Option<&str>) -> Result<Entry> {
-    entries.into_iter().find(|e| e.digest == digest && id.is_none_or(|id| e.id == id)).with_context(|| match id {
-        Some(id) => format!("the archive holds {digest}: not the build of {id} the marketplace pins"),
-        None => format!("the archive holds {digest}: no addon of the marketplace is pinned to it"),
-    })
-}
-
-fn loaded(digest: &str) -> Option<String> {
-    let m: BTreeMap<String, String> = serde_json::from_slice(&fs::read(LOADED).ok()?).ok()?;
-    m.get(digest).filter(|id| valid_digest(id)).cloned()
-}
-
-fn remember_loaded(digest: &str, id: &str) -> Result<()> {
-    let mut m: BTreeMap<String, String> = fs::read(LOADED).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    m.insert(digest.to_owned(), id.to_owned());
-    panelfs::write_root(Path::new(LOADED), serde_json::to_string_pretty(&m)?.as_bytes())
-}
-
-/// `mikan addon load <tar>`: an addon's image from an archive (`docker save image@digest`;
-/// the mikan release carries the official bot's) for a server that cannot reach the registry.
-/// Taken only when the archive's index.json names the digest the signed catalog pins.
-pub fn load(tar: &Path, id: Option<&str>, panel: &str, say: &mut dyn FnMut(&str)) -> Result<()> {
-    if let Some(id) = id
-        && !valid_id(id)
-    {
-        bail!("no addon {id:?}");
-    }
-    let _lock = lock::acquire(Wait::Block, say)?;
-    let image = archive_image(tar)?;
-    let entry = pick(catalog(panel)?, &image.digest, id)?;
-    say(&format!("Loading {} {}", entry.id, entry.version));
-    docker(&["load", "-i", &tar.to_string_lossy()])?;
-    // The containerd image store knows a loaded image by the digest the archive names, the
-    // classic one by its config only, and keeps no digest for it.
-    let local = [&image.digest, &image.config]
-        .into_iter()
-        .find(|i| docker::image_present(i))
-        .cloned()
-        .context("docker load took the archive, but its image is not there under the digests the archive names")?;
-    // A name keeps it from `docker image prune`; on the containerd store image@digest works then.
-    let tag = format!("{}:loaded-{}", entry.image, &image.digest["sha256:".len()..][..12]);
-    docker(&["tag", &local, &tag])?;
-    remember_loaded(&image.digest, &local)?;
-    say(&format!("{} {} is loaded: installed now, it does not need the registry.", entry.id, entry.version));
-    Ok(())
-}
-
 /// `mikan addon list`: what runs here and what the marketplace offers.
 pub fn list(panel: &str) -> Result<()> {
     let state = load_state()?;
@@ -1073,109 +824,9 @@ pub fn resume(say: &mut dyn FnMut(&str)) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::catalog::{CATALOG_URL, Resources};
+    use super::catalog::CATALOG_URL;
     use super::*;
     use crate::testdir::tmpdir;
-
-    // `docker load` names what the archive names: nothing outside the marketplace's organization.
-    #[test]
-    fn archive_names() {
-        use serde_json::json;
-        for ok in [
-            json!({}),
-            json!({"org.opencontainers.image.ref.name": "0.5.1.0-rc.6"}),
-            json!({"io.containerd.image.name": "ghcr.io/getmikan/tool-telegram:0.5.1.0"}),
-        ] {
-            assert!(names_ours(&ok), "{ok}");
-        }
-        for bad in [
-            json!({"io.containerd.image.name": "postgres:18-alpine"}),
-            json!({"io.containerd.image.name": "ghcr.io/miroshka000/mikan:latest"}),
-            json!({"org.opencontainers.image.ref.name": "postgres:18"}),
-            json!({"org.opencontainers.image.ref.name": "docker.io/library/postgres"}),
-        ] {
-            assert!(!names_ours(&bad), "{bad}");
-        }
-    }
-
-    const STATUS: &str = "Status: active
-
-To                         Action      From
---                         ------      ----
-22/tcp                     ALLOW       Anywhere
-172.18.0.1 21355/tcp on mikan-addons ALLOW       Anywhere
-172.18.0.1 21355/tcp on mikan-addons ALLOW       Anywhere # mikan-addons
-fe80::1 21355/tcp on mikan-addons ALLOW       Anywhere (v6)
-172.18.0.1 80/udp on mikan-addons ALLOW       Anywhere
-172.18.0.1 22/tcp on mikan-addons ALLOW       Anywhere
-172.18.0.1 9000/tcp on mikan-addons DENY       Anywhere
-172.18.0.1 9001/tcp on mikan-addons ALLOW OUT   Anywhere
-172.18.0.1 9002/tcp on docker0 ALLOW       Anywhere
-172.18.0.1 9003/tcp on mikan-addons ALLOW       203.0.113.5
-10.0.0.1 9004/tcp ALLOW IN    Anywhere on mikan-addons
-";
-
-    #[test]
-    fn the_door_is_the_state_address() {
-        assert_eq!(door("172.18.0.1:21355"), Some((Ipv4Addr::new(172, 18, 0, 1), 21355)));
-        for bad in [
-            "",
-            "172.18.0.1",
-            "172.18.0.1:80",
-            "172.18.0.1:021355",
-            "0.0.0.0:21355",
-            "127.0.0.1:21355",
-            "fe80::1:21355",
-            "x; ufw reset:21355",
-        ] {
-            assert_eq!(door(bad), None, "{bad}");
-        }
-    }
-
-    #[test]
-    fn the_rule_goes_as_separate_arguments() {
-        let d = door("172.18.0.1:21355").unwrap();
-        assert_eq!(
-            allow_args(d),
-            ["allow", "in", "on", "mikan-addons", "to", "172.18.0.1", "port", "21355", "proto", "tcp", "comment", "mikan-addons"]
-        );
-        assert_eq!(
-            delete_args(d),
-            ["--force", "delete", "allow", "in", "on", "mikan-addons", "to", "172.18.0.1", "port", "21355", "proto", "tcp"]
-        );
-        assert_eq!(allow_command(d), "ufw allow in on mikan-addons to 172.18.0.1 port 21355 proto tcp comment mikan-addons");
-    }
-
-    #[test]
-    fn only_our_doors_are_read_from_ufw_status() {
-        // allow rules from anywhere into an address and a TCP port on the bridge, nothing else:
-        // not other interfaces, denials, outgoing rules, rules for one address, IPv6, UDP, or
-        // a port that is not unprivileged
-        assert_eq!(
-            parse_doors(STATUS),
-            [(Ipv4Addr::new(172, 18, 0, 1), 21355), (Ipv4Addr::new(172, 18, 0, 1), 21355), (Ipv4Addr::new(10, 0, 0, 1), 9004)]
-        );
-        assert_eq!(parse_doors("Status: inactive\n"), Vec::new());
-    }
-
-    #[test]
-    fn the_firewall_follows_the_bridge() {
-        let a = (Ipv4Addr::new(172, 18, 0, 1), 21355);
-        let moved = (Ipv4Addr::new(172, 19, 0, 1), 21355);
-        let rerouted = (Ipv4Addr::new(172, 18, 0, 1), 31000);
-        // a custom addon starts: the door opens
-        assert_eq!(firewall_plan(&[], Some(a)), [allow_args(a)]);
-        // another run: nothing to do (idempotent)
-        assert!(firewall_plan(&[a], Some(a)).is_empty());
-        // the gateway or the port changed: the old rule goes, the new comes
-        assert_eq!(firewall_plan(&[a], Some(moved)), [delete_args(a), allow_args(moved)]);
-        assert_eq!(firewall_plan(&[a], Some(rerouted)), [delete_args(a), allow_args(rerouted)]);
-        // the last custom addon is gone: the door closes, once however many copies there are
-        assert_eq!(firewall_plan(&[a, a], None), [delete_args(a)]);
-        assert!(firewall_plan(&[], None).is_empty());
-        // a stale rule beside the right one is removed, the right one stays
-        assert_eq!(firewall_plan(&[moved, a], Some(a)), [delete_args(moved)]);
-    }
 
     // The panel (Go) reads the same state: the field names are the contract.
     #[test]
@@ -1663,77 +1314,6 @@ fe80::1 21355/tcp on mikan-addons ALLOW       Anywhere (v6)
         left.sort();
         assert_eq!(left, [".0000000006-e.json.1.tmp"], "everything else is taken or removed");
         assert!(said.iter().any(|l| l.contains("junk")), "{said:?}");
-        fs::remove_dir_all(&d).unwrap();
-    }
-
-    // An archive as `docker save image@digest` writes it, built here: index.json names the
-    // digest, the blobs hash to theirs.
-    fn archive(d: &Path, platforms: &[&str], corrupt: bool) -> (std::path::PathBuf, String, String) {
-        let root = d.join("oci");
-        let _ = fs::remove_dir_all(&root);
-        fs::create_dir_all(root.join("blobs/sha256")).unwrap();
-        let put = |data: &str| {
-            let sum = release::sha256_hex(data.as_bytes());
-            fs::write(root.join(format!("blobs/sha256/{sum}")), if corrupt { format!("{data} ") } else { data.to_owned() }).unwrap();
-            format!("sha256:{sum}")
-        };
-        let config = put(r#"{"architecture":"amd64","os":"linux","rootfs":{"type":"layers","diff_ids":[]}}"#);
-        let manifest = put(&format!(
-            r#"{{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":{{"mediaType":"application/vnd.oci.image.config.v1+json","digest":"{config}","size":1}},"layers":[]}}"#
-        ));
-        let top = if platforms.is_empty() {
-            manifest
-        } else {
-            let list: Vec<String> = platforms
-                .iter()
-                .map(|a| format!(r#"{{"mediaType":"application/vnd.oci.image.manifest.v1+json","digest":"{manifest}","size":1,"platform":{{"architecture":"{a}","os":"linux"}}}}"#))
-                .collect();
-            put(&format!(r#"{{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[{}]}}"#, list.join(",")))
-        };
-        fs::write(root.join("index.json"), format!(r#"{{"schemaVersion":2,"manifests":[{{"digest":"{top}","size":1}}]}}"#)).unwrap();
-        fs::write(root.join("oci-layout"), r#"{"imageLayoutVersion":"1.0.0"}"#).unwrap();
-        let tar = d.join("image.tar");
-        let ok =
-            Command::new("tar").arg("-cf").arg(&tar).arg("-C").arg(&root).args(["index.json", "oci-layout", "blobs"]).status().unwrap();
-        assert!(ok.success());
-        (tar, top, config)
-    }
-
-    // `mikan addon load` takes an archive only for the digest the signed catalog pins, and
-    // only when every link from that digest to the config hashes right.
-    #[test]
-    fn an_archive_is_checked_against_the_catalog() {
-        let d = tmpdir("archive");
-        let (tar, digest, config) = archive(&d, &[], false);
-        assert_eq!(archive_image(&tar).unwrap(), Archived { digest: digest.clone(), config: config.clone() });
-        let (tar, index, config2) = archive(&d, &["s390x", arch()], false);
-        assert_eq!(archive_image(&tar).unwrap(), Archived { digest: index.clone(), config: config2 }, "the manifest of this platform");
-        let (tar, ..) = archive(&d, &["s390x"], false);
-        assert!(archive_image(&tar).is_err(), "no image for this platform");
-        let (tar, ..) = archive(&d, &[arch()], true);
-        assert!(archive_image(&tar).unwrap_err().to_string().contains("does not match"), "a blob changed after its digest was taken");
-        fs::write(d.join("not.tar"), "x").unwrap();
-        assert!(archive_image(&d.join("not.tar")).is_err());
-
-        let e = |id: &str, digest: &str| Entry {
-            id: id.into(),
-            version: "1.0.0".into(),
-            protocol: 2,
-            kind: "bot".into(),
-            mode: "http".into(),
-            permissions: vec![],
-            resources: Resources::default(),
-            image: format!("ghcr.io/getmikan/{id}"),
-            digest: digest.into(),
-            min_panel: String::new(),
-            name: BTreeMap::new(),
-        };
-        let other = format!("sha256:{}", "c".repeat(64));
-        let entries = || vec![e("other", &other), e("telegram", &index)];
-        assert_eq!(pick(entries(), &index, None).unwrap().id, "telegram");
-        assert_eq!(pick(entries(), &index, Some("telegram")).unwrap().id, "telegram");
-        assert!(pick(entries(), &index, Some("other")).is_err(), "the archive is not that addon's pinned build");
-        assert!(pick(entries(), &digest, None).is_err(), "a digest the catalog does not pin");
         fs::remove_dir_all(&d).unwrap();
     }
 }
