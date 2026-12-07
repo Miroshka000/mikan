@@ -241,10 +241,44 @@ pub fn inbound(args: &[String]) -> Result<()> {
 }
 
 pub fn status() -> Result<()> {
-    status_to(&Install::load()?, &mut crate::out)
+    let install = Install::load()?;
+    status_to(&install, &mut crate::out)?;
+    release_line(&install, &mut crate::out);
+    Ok(())
 }
 
-/// `mikan status`, said line by line to say (`mikan support` keeps the lines).
+/// How long `mikan status` waits for GitHub, all its questions together, as doctor does: on
+/// a server where GitHub is cut off without an answer, the updater's patient downloads
+/// (two minutes a try, three tries a file) would hold the status for many minutes.
+const RELEASE_DEADLINE: Duration = Duration::from_secs(12);
+
+/// The line of `mikan status` about the releases: is there a newer one to update to.
+fn release_line(install: &Install, say: &mut dyn FnMut(&str)) {
+    let version = install.version();
+    let deadline = std::time::Instant::now() + RELEASE_DEADLINE;
+    let fetch = |url: &str, limit: u64| crate::net::get_until(url, limit, deadline);
+    let found = release::keys().and_then(|keys| release::find_with(Some(&version), crate::update::channel(install), &keys, &fetch));
+    match found {
+        Ok(found) => {
+            // Where the answer came from is worth a line only when it is not the index.
+            if let Some(why) = &found.fallback {
+                say(&format!("The release index is unavailable ({why}): the latest release on GitHub answers instead."));
+            }
+            let m = &found.manifest;
+            match &found.newest {
+                Some(newest) if found.unreachable => say(&format!("mikan {newest} is out, but this version cannot update to it directly.")),
+                Some(newest) => say(&format!("mikan {newest} is out: mikan update (through mikan {} first)", m.version)),
+                None if release::newer(&m.version, &version) => say(&format!("mikan {} is out: mikan update", m.version)),
+                None => say("This is the latest release."),
+            }
+        }
+        Err(e) => say(&format!("Cannot check for updates: {e:#}")),
+    }
+}
+
+/// `mikan status` without the releases, said line by line to say: the containers and
+/// whether the panel or the node answers (`mikan support` keeps the lines; GitHub has
+/// nothing to tell support).
 pub fn status_to(install: &Install, say: &mut dyn FnMut(&str)) -> Result<()> {
     let version = install.version();
     say(&format!("mikan {version}, {}", if install.node { "node" } else { "panel" }));
@@ -273,22 +307,6 @@ pub fn status_to(install: &Install, say: &mut dyn FnMut(&str)) -> Result<()> {
     }
     if wrong {
         say("Run mikan doctor for a full check with fixes.");
-    }
-    match release::find(Some(&version), crate::update::channel(install)) {
-        Ok(found) => {
-            // Where the answer came from is worth a line only when it is not the index.
-            if let Some(why) = &found.fallback {
-                say(&format!("The release index is unavailable ({why}): the latest release on GitHub answers instead."));
-            }
-            let m = &found.manifest;
-            match &found.newest {
-                Some(newest) if found.unreachable => say(&format!("mikan {newest} is out, but this version cannot update to it directly.")),
-                Some(newest) => say(&format!("mikan {newest} is out: mikan update (through mikan {} first)", m.version)),
-                None if release::newer(&m.version, &version) => say(&format!("mikan {} is out: mikan update", m.version)),
-                None => say("This is the latest release."),
-            }
-        }
-        Err(e) => say(&format!("Cannot check for updates: {e:#}")),
     }
     Ok(())
 }
