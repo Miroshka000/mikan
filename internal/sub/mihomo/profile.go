@@ -36,7 +36,7 @@ func renderConfig(p profile.Profile, g model.GroupNames, m routing.Mode) (map[st
 		// Groups with no proxies in them are a profile mihomo may refuse whole.
 		return nil, model.ErrNoProxies
 	}
-	in, routes, gs := built(p, g.WithDefaults(""), m)
+	in, routes, gs := built(p, g.WithDefaults(p.Lang), m)
 	proxies := make([]map[string]any, len(p.Proxies))
 	for i, x := range p.Proxies {
 		proxies[i] = proxy(p, x)
@@ -104,7 +104,7 @@ func Notes(p profile.Profile, g model.GroupNames, m routing.Mode, t model.Templa
 	if t.Core == model.CoreMihomo || len(p.Proxies) == 0 {
 		return nil
 	}
-	_, _, gs := built(p, g.WithDefaults(""), m)
+	_, _, gs := built(p, g.WithDefaults(p.Lang), m)
 	return gs.EmptyNotes(core)
 }
 

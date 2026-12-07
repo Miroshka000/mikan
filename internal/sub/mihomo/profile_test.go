@@ -105,6 +105,30 @@ func TestCustomNames(t *testing.T) {
 	}
 }
 
+// On a panel in English the automatic group is "Auto", as the other cores and the served
+// rules name it: a server named "Авто" there is no twin of a group, which mihomo refuses.
+func TestEnglishAutoGroup(t *testing.T) {
+	u := subtest.Defaults("")
+	u.Lang = "en"
+	u.Build.Inbounds[0].Name, u.Build.Inbounds[0].Named = "Авто", true
+	raw, err := Render(profileOf(u), model.GroupNames{}, routing.All)
+	if err != nil {
+		t.Fatal(err)
+	}
+	coreAccepts(t, raw)
+	var cfg struct {
+		Groups []struct {
+			Name string `json:"name"`
+		} `json:"proxy-groups"`
+	}
+	if err := unmarshalProfile(raw, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Groups) < 2 || cfg.Groups[1].Name != "Auto" {
+		t.Fatalf("groups: %+v", cfg.Groups)
+	}
+}
+
 func TestRouting(t *testing.T) {
 	type dns struct {
 		Nameserver  []string            `json:"nameserver"`
