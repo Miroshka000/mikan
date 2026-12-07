@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/netip"
 	"strings"
 	"testing"
@@ -158,5 +159,23 @@ func TestTargetsApplyLooksTheNameUp(t *testing.T) {
 	}
 	if errOut, err := run("shop.example.org:443"); err != nil || !strings.Contains(errOut, "→ shop.example.org:443") {
 		t.Fatalf("a public site: %v %s", err, errOut)
+	}
+}
+
+// A site on a node's loopback the node did not judge is no verdict on the site: the shell
+// says the node did not answer or is too old, and the installer reads the code apart.
+func TestTargetCheckTheNodeDidNotJudge(t *testing.T) {
+	for _, c := range []struct {
+		err        error
+		code, text string
+	}{
+		{fmt.Errorf("%w: dial tcp: i/o timeout", targets.ErrNodeNoAnswer), "node_no_answer", "the node did not answer"},
+		{fmt.Errorf("%w: status 404", targets.ErrNodeTooOld), "node_too_old", "update the node"},
+		{targets.ErrPrivateDest, "private", "an internal address"},
+	} {
+		r := checkResult("127.0.0.1:32767", "b.example.com", scan.Result{}, c.err)
+		if r.OK || r.Error != c.code || r.Dest != "127.0.0.1:32767" || !strings.Contains(targetProblem(r), c.text) {
+			t.Errorf("%v: %+v, %q", c.err, r, targetProblem(r))
+		}
 	}
 }

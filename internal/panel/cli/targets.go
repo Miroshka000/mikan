@@ -201,15 +201,28 @@ func scanTargets(ctx context.Context, st *store.Store, set *settings.Settings, c
 }
 
 // checkTarget tests a site from the node that would dial it, or from here when the node
-// cannot tell. A destination the panel must not dial is a result like any other, with the
-// check's own error code.
+// cannot tell.
 func checkTarget(ctx context.Context, set *settings.Settings, cfg config.Config, n db.Node, dest, sni string) scan.Result {
 	r, err := targetDeps(set, cfg, n).Check(ctx, dest, sni)
-	switch {
-	case errors.Is(err, targets.ErrBadDest):
-		return scan.Result{Dest: dest, SNI: sni, Error: "bad_dest"}
-	case errors.Is(err, targets.ErrPrivateDest):
-		return scan.Result{Dest: dest, SNI: sni, Error: "private"}
+	return checkResult(dest, sni, r, err)
+}
+
+// checkResult is what a check found as a result. A destination the panel must not dial, or
+// one on a node's loopback the node did not judge (too old, no answer), is a result like any
+// other, with a code of its own.
+func checkResult(dest, sni string, r scan.Result, err error) scan.Result {
+	for _, c := range []struct {
+		err  error
+		code string
+	}{
+		{targets.ErrBadDest, "bad_dest"},
+		{targets.ErrPrivateDest, "private"},
+		{targets.ErrNodeTooOld, "node_too_old"},
+		{targets.ErrNodeNoAnswer, "node_no_answer"},
+	} {
+		if errors.Is(err, c.err) {
+			return scan.Result{Dest: dest, SNI: sni, Error: c.code}
+		}
 	}
 	return r
 }
@@ -246,6 +259,7 @@ var problemText = map[string]string{
 	"timeout": "no answer", "refused": "connection refused", "no_tls13": "no TLS 1.3", "dns": "the name does not resolve",
 	"sni_required": "an IP needs --sni", "bad_dest": "want host:port", "handshake": "the TLS handshake failed",
 	"no_x25519": "no X25519", "no_h2": "no HTTP/2", "private": "an internal address: only public sites suit",
+	"node_too_old": "the node is too old to check a site on its loopback: update the node", "node_no_answer": "the node did not answer",
 }
 
 // targetProblem says why a site does not suit REALITY.

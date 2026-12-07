@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"net/netip"
 	"strconv"
 	"time"
@@ -41,7 +42,16 @@ var (
 	ErrPrivateDest = errors.New("reality_dest_private")
 	// ErrNoAddress: the server's address is not set, so there is nothing to scan around.
 	ErrNoAddress = errors.New("the server's address is not set")
+	// ErrNodeTooOld: the node predates the check of a site on its loopback.
+	ErrNodeTooOld = errors.New("node_too_old")
+	// ErrNodeNoAnswer: the node did not check a site on its loopback: out of reach, out of
+	// time, or failed.
+	ErrNodeNoAnswer = errors.New("node_no_answer")
 )
+
+// nodeRefusal is the code a node refuses a site it will not dial with (POST
+// /v1/targets/check of internal/node): on its loopback, one that is not its own site.
+const nodeRefusal = "bad_target"
 
 // NoIPError: there is no IPv4 address to scan around. Err says why: ErrNoAddress,
 // scan.ErrNotIPv4, scan.ErrNoIPv4, or the scan's refusal of a non-public address.
@@ -96,7 +106,8 @@ func (d Deps) options(ctx context.Context) scan.Options {
 // check dials from the server, so internal addresses are not its business, except a node's
 // own site on loopback (self-steal): the panel's own port, and on a node that can be asked
 // (CheckTarget) the port of that node's own site, which the node alone dials and judges.
-// Others are ErrPrivateDest, a malformed dest ErrBadDest.
+// Others are ErrPrivateDest, a malformed dest ErrBadDest; a node that cannot judge its
+// loopback is ErrNodeTooOld or ErrNodeNoAnswer (nodeCheckError).
 func (d Deps) Check(ctx context.Context, dest, sni string) (scan.Result, error) {
 	host, port, err := net.SplitHostPort(dest)
 	if err != nil || host == "" {
@@ -119,9 +130,25 @@ func (d Deps) Check(ctx context.Context, dest, sni string) (scan.Result, error) 
 	}
 	r, err := d.CheckTarget(ctx, nodeapi.TargetCheckRequest{Dest: dest, SNI: sni})
 	if err != nil {
-		return scan.Result{}, ErrPrivateDest
+		return scan.Result{}, nodeCheckError(err)
 	}
 	return r, nil
+}
+
+// nodeCheckError is why the node did not check a site on its loopback: its refusal of the
+// site is ErrPrivateDest; the 404 of a node older than the check is ErrNodeTooOld; anything
+// else, the node out of reach, out of time or failed, is ErrNodeNoAnswer, the node's own
+// error kept for the log. Only the refusal says anything about the site.
+func nodeCheckError(err error) error {
+	var ne *nodeapi.Error
+	var se *nodeapi.StatusError
+	switch {
+	case errors.As(err, &ne) && ne.Code == nodeRefusal:
+		return ErrPrivateDest
+	case errors.As(err, &se) && (se.Status == http.StatusNotFound || se.Status == http.StatusMethodNotAllowed):
+		return fmt.Errorf("%w: %w", ErrNodeTooOld, err)
+	}
+	return fmt.Errorf("%w: %w", ErrNodeNoAnswer, err)
 }
 
 // check asks the node to test the site, or tests it from here when the node cannot tell.
