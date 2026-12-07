@@ -95,7 +95,8 @@ type TerminalHello struct {
 }
 
 // TerminalEnd is the agent's last frame: why the session ended (closed, idle, expired,
-// revoked, exit, recording, error) and the shell's exit code when it had one.
+// revoked, exit, recording, error; terminal_off when root on the server took back what it
+// allowed or its time ran out) and the shell's exit code when it had one.
 type TerminalEnd struct {
 	Reason string `json:"reason"`
 	Code   *int   `json:"code"`
