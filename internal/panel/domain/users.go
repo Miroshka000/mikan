@@ -49,9 +49,13 @@ func State(u db.User, grants int64, now time.Time) string {
 
 func CanConnect(state string) bool { return state == StateActive || state == StateExpiring }
 
+// ExpiringWithin is model.ExpiringWindow in seconds: the expiring_within of the queries that
+// work State out in the database.
+const ExpiringWithin = int64(model.ExpiringWindow / time.Second)
+
 // CountStates counts the users in each State in the database, without loading them.
 func CountStates(ctx context.Context, q *db.Queries, now time.Time) (db.CountUserStatesRow, error) {
-	return q.CountUserStates(ctx, db.CountUserStatesParams{Now: now.Unix(), ExpiringWithin: int64(model.ExpiringWindow / time.Second)})
+	return q.CountUserStates(ctx, db.CountUserStatesParams{Now: now.Unix(), ExpiringWithin: ExpiringWithin})
 }
 
 // NextReset is when the traffic counter of the current period drops to zero (model.NextReset).

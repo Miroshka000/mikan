@@ -271,14 +271,14 @@ type listUsersOutput struct {
 	Body struct {
 		Items  []UserView `json:"items"`
 		Total  int        `json:"total" doc:"Сколько подходит под фильтр"`
-		Counts UserCounts `json:"counts" doc:"Пользователи по состояниям среди подходящих под папку, группу, источник и скрытых; состояние и поиск не учитываются"`
+		Counts UserCounts `json:"counts" doc:"Пользователи по состояниям среди подходящих под папку, группу, источник и скрытых; состояние и поиск не учитываются. Только на первой странице (offset = 0), на следующих — нули"`
 		// Each facet is counted with the other filters applied and its own left out, so a
 		// chip says how many users it would show.
-		FolderCounts map[string]int `json:"folder_counts" doc:"Пользователи по папкам (ключ — id папки, none — вне папок) среди подходящих под группу, источник и скрытых"`
-		GroupCounts  map[string]int `json:"group_counts" doc:"Пользователи по группам (ключ — id группы, none — ни в какой) среди подходящих под папку, источник и скрытых"`
-		SourceCounts map[string]int `json:"source_counts" doc:"Пользователи по источникам (admin, bot, web, trial, free, import) среди подходящих под папку, группу и скрытых"`
-		UsersTotal   int            `json:"users_total" doc:"Все пользователи панели, как бы ни был задан фильтр"`
-		HiddenTotal  int            `json:"hidden_total" doc:"Сколько из них скрыто"`
+		FolderCounts map[string]int `json:"folder_counts" doc:"Пользователи по папкам (ключ — id папки, none — вне папок) среди подходящих под группу, источник и скрытых. Только на первой странице (offset = 0), на следующих — пустой объект"`
+		GroupCounts  map[string]int `json:"group_counts" doc:"Пользователи по группам (ключ — id группы, none — ни в какой) среди подходящих под папку, источник и скрытых. Только на первой странице (offset = 0), на следующих — пустой объект"`
+		SourceCounts map[string]int `json:"source_counts" doc:"Пользователи по источникам (admin, bot, web, trial, free, import) среди подходящих под папку, группу и скрытых. Только на первой странице (offset = 0), на следующих — пустой объект"`
+		UsersTotal   int            `json:"users_total" doc:"Все пользователи панели, как бы ни был задан фильтр. Только на первой странице (offset = 0), на следующих — 0"`
+		HiddenTotal  int            `json:"hidden_total" doc:"Сколько из них скрыто. Только на первой странице (offset = 0), на следующих — 0"`
 	}
 }
 
@@ -518,59 +518,32 @@ func parseFolderFilter(s, location string) (folderFilter, error) {
 	return folderFilter{id: sql.NullInt64{Int64: id, Valid: true}}, nil
 }
 
-func (f folderFilter) matches(u db.User) bool { return f.any || f.id == u.FolderID }
-
-// folderKey is the key of a user's folder in folder_counts.
-func folderKey(u db.User) string {
-	if !u.FolderID.Valid {
-		return "none"
-	}
-	return strconv.FormatInt(u.FolderID.Int64, 10)
+// has tells whether f takes the folder (or the group) id, 0 being none.
+func (f folderFilter) has(id int64) bool {
+	return f.any || f.id == sql.NullInt64{Int64: id, Valid: id != 0}
 }
 
-// hiddenMatches: "hide" lists the users that are not hidden, "show" all, "only" the hidden.
-func hiddenMatches(mode string, u db.User) bool {
-	switch mode {
-	case "show":
-		return true
-	case "only":
-		return u.Hidden != 0
+// facetKey is the key of a folder or a group in folder_counts and group_counts, 0 being none.
+func facetKey(id int64) string {
+	if id == 0 {
+		return "none"
 	}
-	return u.Hidden == 0
+	return strconv.FormatInt(id, 10)
 }
 
 // stateAttention lists what the overview asks the admin to look at: users out of traffic,
-// then those about to expire, then the expired; one pass over the users instead of three.
+// then those about to expire, then the expired; one request instead of three.
 const stateAttention = "attention"
 
-func attentionRank(state string) int {
-	switch state {
-	case domain.StateLimited:
-		return 0
-	case domain.StateExpiring:
-		return 1
-	case domain.StateExpired:
-		return 2
-	}
-	return -1
-}
-
 // userFilter is the users list's filter, and what a bulk action by filter takes its users
-// by: the same code on both sides, so "the users that match" are the same users.
-//
-// The filters stay in Go: the search lowercases as Go does (PostgreSQL's lower() follows the
-// database's locale, and a C locale leaves Cyrillic as it is), and the states are
-// domain.State.
+// by: the same query on both sides (ListUserIDsMatching), so "the users that match" are the
+// same users. PostgreSQL does the matching: a page reads its own users, not all of them.
 type userFilter struct {
 	state, source, hidden string
 	query                 string // lowercased and trimmed; empty: no search
 	folder                folderFilter
-	// fields are the values of the users' own fields the search looks through too (searchText).
-	fields map[int64][]string
-	// group is the group a user is in (its own, or its tariff's: env.groupOf), as the folder
-	// filter reads it: invalid is none.
+	// group is the group a user is in (its own, or its tariff's), read as the folder is.
 	group folderFilter
-	env   userEnv // every user's own group and every tariff's, for the group a user is in
 }
 
 // userFilterIn is what newUserFilter reads, every field as the list's parameter of its name.
@@ -583,7 +556,7 @@ type userFilterIn struct {
 // or tag tells with its total and the ids it finds whether the text is in a subscriber,
 // however the answer is masked: an operator who may not see the subscribers does not search
 // them.
-func newUserFilter(ctx context.Context, q *db.Queries, at string, in userFilterIn) (userFilter, error) {
+func newUserFilter(ctx context.Context, at string, in userFilterIn) (userFilter, error) {
 	f := userFilter{state: cmp.Or(in.State, "all"), source: cmp.Or(in.Source, "all"), hidden: cmp.Or(in.Hidden, "show"), query: strings.ToLower(strings.TrimSpace(in.Query))}
 	if f.query != "" && hidesPeople(ctx) {
 		return userFilter{}, huma.Error403Forbidden("support_denied")
@@ -595,195 +568,265 @@ func newUserFilter(ctx context.Context, q *db.Queries, at string, in userFilterI
 	if f.group, err = parseFolderFilter(in.Group, at+"group"); err != nil {
 		return f, fieldErrValue(at+"group", "bad_group", in.Group)
 	}
-	if f.env.members, err = domain.UserGroupIDs(ctx, q); err != nil {
-		return f, err
-	}
-	f.env.tariffGroups, err = domain.TariffGroupIDs(ctx, q)
-	return f, err
+	return f, nil
 }
 
-// groupKey is the key of the group u is in in group_counts.
-func (f userFilter) groupKey(u db.User) string {
-	if g := f.env.groupOf(u); g != 0 {
-		return strconv.FormatInt(g, 10)
-	}
-	return "none"
-}
-
-// facets are the parts of f the list counts users by, each on its own.
-func (f userFilter) facets(u db.User) (okHidden, okFolder, okGroup, okSource bool) {
-	g := f.env.groupOf(u)
-	okGroup = f.group.any || f.group.id == sql.NullInt64{Int64: g, Valid: g != 0}
-	return hiddenMatches(f.hidden, u), f.folder.matches(u), okGroup, f.source == "all" || f.source == u.Source
-}
-
-// wants is the rest of f, for a user whose facets match and whose state is st: the state
-// and the search.
-func (f userFilter) wants(u db.User, st string) bool {
-	if f.state == stateAttention {
-		if attentionRank(st) < 0 {
-			return false
-		}
-	} else if f.state != "all" && !(st == f.state || (f.state == domain.StateActive && st == domain.StateExpiring)) {
-		return false
-	}
-	return f.query == "" || strings.Contains(strings.ToLower(u.Name+" "+u.Contact+" "+u.Note+" "+u.Tags), f.query) ||
-		slices.ContainsFunc(f.fields[u.ID], func(v string) bool { return strings.Contains(v, f.query) })
-}
-
-// searchFields reads the users' own fields into f when it searches.
-func (h *handlers) searchFields(ctx context.Context, f *userFilter) error {
-	if f.query == "" {
+// states are the states f takes, nil for any: active takes the expiring too, attention its
+// three.
+func (f userFilter) states() []string {
+	switch f.state {
+	case "all":
 		return nil
+	case stateAttention:
+		return []string{domain.StateLimited, domain.StateExpiring, domain.StateExpired}
+	case domain.StateActive:
+		return []string{domain.StateActive, domain.StateExpiring}
 	}
-	all, err := userFields(ctx, h.d.Store.Q, nil)
-	if err != nil {
-		return err
-	}
-	f.fields = searchText(all)
-	return nil
+	return []string{f.state}
 }
 
-// matchingIDs are the ids of the users f matches now: the users the list shows for it,
-// whatever their number.
-func (h *handlers) matchingIDs(ctx context.Context, f userFilter) ([]int64, error) {
-	users, err := h.d.Store.Q.ListUsers(ctx)
+// takesState tells whether f takes a user in state st.
+func (f userFilter) takesState(st string) bool {
+	s := f.states()
+	return len(s) == 0 || slices.Contains(s, st)
+}
+
+// hiddenArg is f's hidden as the queries take it: NULL for any ("show"), else whether the
+// user is hidden ("only"; "hide" takes the users that are not).
+func (f userFilter) hiddenArg() sql.NullBool {
+	if f.hidden == "show" {
+		return sql.NullBool{}
+	}
+	return sql.NullBool{Bool: f.hidden == "only", Valid: true}
+}
+
+// takesHidden tells whether f takes a user that is hidden or not.
+func (f userFilter) takesHidden(hidden bool) bool {
+	h := f.hiddenArg()
+	return !h.Valid || h.Bool == hidden
+}
+
+// sourceArg is f's source as the queries take it: NULL for any.
+func (f userFilter) sourceArg() sql.NullString {
+	if f.source == "all" {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: f.source, Valid: true}
+}
+
+// takesSource tells whether f takes a user from source.
+func (f userFilter) takesSource(source string) bool {
+	s := f.sourceArg()
+	return !s.Valid || s.String == source
+}
+
+// matchArgs are CountUsersMatching's arguments: f at now.
+func (f userFilter) matchArgs(now time.Time) db.CountUsersMatchingParams {
+	return db.CountUsersMatchingParams{Now: now.Unix(), ExpiringWithin: domain.ExpiringWithin, Q: []byte(f.query),
+		AnyFolder: f.folder.any, FolderID: f.folder.id, AnyGroup: f.group.any, GroupID: f.group.id,
+		Source: f.sourceArg(), Hidden: f.hiddenArg(), States: f.states()}
+}
+
+// pageArgs are ListUserIDsMatching's: f at now, limit users from offset on.
+func (f userFilter) pageArgs(now time.Time, limit, offset int) db.ListUserIDsMatchingParams {
+	a := f.matchArgs(now)
+	return db.ListUserIDsMatchingParams{Now: a.Now, ExpiringWithin: a.ExpiringWithin, Q: a.Q,
+		AnyFolder: a.AnyFolder, FolderID: a.FolderID, AnyGroup: a.AnyGroup, GroupID: a.GroupID,
+		Source: a.Source, Hidden: a.Hidden, States: a.States,
+		Attention: f.state == stateAttention, Lim: int64(limit), Off: int64(offset)}
+}
+
+// matchingIDs are the ids of the users f matches now, up to limit of them: the users the
+// list shows for it.
+func (h *handlers) matchingIDs(ctx context.Context, f userFilter, limit int) ([]int64, error) {
+	return h.d.Store.Q.ListUserIDsMatching(ctx, f.pageArgs(h.d.Now(), limit, 0))
+}
+
+// userFacets are the counts of the list's first page (listUsersOutput says what each counts).
+type userFacets struct {
+	counts                   UserCounts
+	folders, groups, sources map[string]int
+	users, hidden            int
+	// matched is how many users f matches whole, but for its search, which is not counted by.
+	matched int
+}
+
+// facets counts the users by f from one read of how many there are of each kind
+// (CountUserFacets).
+func (h *handlers) facets(ctx context.Context, f userFilter, now time.Time) (userFacets, error) {
+	c := userFacets{folders: map[string]int{"none": 0}, groups: map[string]int{"none": 0}, sources: map[string]int{}}
+	for _, o := range domain.UserOrigins {
+		c.sources[o] = 0
+	}
+	folders, err := h.d.Store.Q.ListFolders(ctx)
 	if err != nil {
-		return nil, err
+		return c, err
 	}
-	now := h.d.Now()
-	grants, err := domain.LoadGrantsLeft(ctx, h.d.Store.Q, now)
+	for _, fo := range folders {
+		c.folders[facetKey(fo.ID)] = 0
+	}
+	groups, err := h.d.Store.Q.ListGroups(ctx)
 	if err != nil {
-		return nil, err
+		return c, err
 	}
-	ids := []int64{}
-	for _, u := range users {
-		if okHidden, okFolder, okGroup, okSource := f.facets(u); okHidden && okFolder && okGroup && okSource && f.wants(u, domain.State(u, grants.Main(u.ID), now)) {
-			ids = append(ids, u.ID)
-		}
+	for _, g := range groups {
+		c.groups[facetKey(g.ID)] = 0
 	}
-	return ids, nil
+	kinds, err := h.d.Store.Q.CountUserFacets(ctx, db.CountUserFacetsParams{Now: now.Unix(), ExpiringWithin: domain.ExpiringWithin})
+	if err != nil {
+		return c, err
+	}
+	for _, k := range kinds {
+		c.add(f, k)
+	}
+	return c, nil
+}
+
+// add counts the users of kind k into c: each count with the other parts of f and without
+// its own, the states without the state and the search.
+func (c *userFacets) add(f userFilter, k db.CountUserFacetsRow) {
+	n := int(k.N)
+	c.users += n
+	if k.Hidden {
+		c.hidden += n
+	}
+	okHidden, okFolder, okGroup, okSource := f.takesHidden(k.Hidden), f.folder.has(k.FolderID), f.group.has(k.GroupID), f.takesSource(k.Source)
+	if okHidden && okGroup && okSource {
+		c.folders[facetKey(k.FolderID)] += n
+	}
+	if okHidden && okFolder && okSource {
+		c.groups[facetKey(k.GroupID)] += n
+	}
+	if okHidden && okFolder && okGroup {
+		c.sources[k.Source] += n
+	}
+	if !okHidden || !okFolder || !okGroup || !okSource {
+		return
+	}
+	c.counts.add(k.State, n)
+	if f.takesState(k.State) {
+		c.matched += n
+	}
+}
+
+// add counts n users in state st: the expiring are active too.
+func (c *UserCounts) add(st string, n int) {
+	c.All += n
+	switch st {
+	case domain.StateActive:
+		c.Active += n
+	case domain.StateExpiring:
+		c.Expiring += n
+		c.Active += n
+	case domain.StateLimited:
+		c.Limited += n
+	case domain.StateExpired:
+		c.Expired += n
+	case domain.StateDisabled:
+		c.Disabled += n
+	}
 }
 
 func (h *handlers) listUsers(ctx context.Context, in *listUsersInput) (*listUsersOutput, error) {
-	// Only the page's users get their slots read.
-	f, err := newUserFilter(ctx, h.d.Store.Q, "query.", userFilterIn{State: in.State, Query: in.Query, Folder: in.Folder, Group: in.Group, Source: in.Source, Hidden: in.Hidden})
-	if err != nil {
-		return nil, err
-	}
-	if err := h.searchFields(ctx, &f); err != nil {
-		return nil, err
-	}
-	users, err := h.d.Store.Q.ListUsers(ctx)
+	f, err := newUserFilter(ctx, "query.", userFilterIn{State: in.State, Query: in.Query, Folder: in.Folder, Group: in.Group, Source: in.Source, Hidden: in.Hidden})
 	if err != nil {
 		return nil, err
 	}
 	now := h.d.Now()
-	grants, err := domain.LoadGrantsLeft(ctx, h.d.Store.Q, now)
+	ids, err := h.d.Store.Q.ListUserIDsMatching(ctx, f.pageArgs(now, in.Limit, in.Offset))
 	if err != nil {
 		return nil, err
 	}
 	out := &listUsersOutput{}
 	b := &out.Body
-	b.FolderCounts = map[string]int{"none": 0}
-	b.SourceCounts = map[string]int{}
-	for _, o := range domain.UserOrigins {
-		b.SourceCounts[o] = 0
-	}
-	folders, err := h.d.Store.Q.ListFolders(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for _, f := range folders {
-		b.FolderCounts[strconv.FormatInt(f.ID, 10)] = 0
-	}
-	b.GroupCounts = map[string]int{"none": 0}
-	groups, err := h.d.Store.Q.ListGroups(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for _, g := range groups {
-		b.GroupCounts[strconv.FormatInt(g.ID, 10)] = 0
-	}
-	var matched []db.User
-	for _, u := range users {
-		b.UsersTotal++
-		if u.Hidden != 0 {
-			b.HiddenTotal++
-		}
-		// Each part of the filter on its own; a count leaves out only its own part.
-		okHidden, okFolder, okGroup, okSource := f.facets(u)
-		if okHidden && okGroup && okSource {
-			b.FolderCounts[folderKey(u)]++
-		}
-		if okHidden && okFolder && okSource {
-			b.GroupCounts[f.groupKey(u)]++
-		}
-		if okHidden && okFolder && okGroup {
-			b.SourceCounts[u.Source]++
-		}
-		if !okHidden || !okFolder || !okGroup || !okSource {
-			continue
-		}
-		st := domain.State(u, grants.Main(u.ID), now)
-		c := &b.Counts
-		c.All++
-		switch st {
-		case domain.StateActive:
-			c.Active++
-		case domain.StateExpiring:
-			c.Expiring++
-			c.Active++
-		case domain.StateLimited:
-			c.Limited++
-		case domain.StateExpired:
-			c.Expired++
-		case domain.StateDisabled:
-			c.Disabled++
-		}
-		if !f.wants(u, st) {
-			continue
-		}
-		matched = append(matched, u)
-	}
-	if f.state == stateAttention {
-		slices.SortStableFunc(matched, func(a, b db.User) int {
-			return attentionRank(domain.State(a, grants.Main(a.ID), now)) - attentionRank(domain.State(b, grants.Main(b.ID), now))
-		})
-	}
-	out.Body.Total = len(matched)
-	end := min(in.Offset+in.Limit, len(matched))
-	out.Body.Items = []UserView{}
-	if in.Offset < len(matched) {
-		page := matched[in.Offset:end]
-		ids := make([]int64, len(page))
-		for i, u := range page {
-			ids[i] = u.ID
-		}
-		names, err := h.userSlots(ctx, ids)
+	// The counts are the first page's: the pages after it come as the admin scrolls, and each
+	// would read every user again for the same numbers.
+	var c *userFacets
+	if in.Offset == 0 {
+		fc, err := h.facets(ctx, f, now)
 		if err != nil {
 			return nil, err
 		}
-		counts, err := h.d.Store.Q.CountBoundDevicesOf(ctx, ids)
-		if err != nil {
-			return nil, err
-		}
-		bound := make(map[int64]int64, len(counts))
-		for _, c := range counts {
-			bound[c.UserID] = c.N
-		}
-		env := h.userEnv(ctx)
-		if err := h.lifecycleOf(ctx, &env, ids); err != nil {
-			return nil, err
-		}
-		if err := h.groupsOf(ctx, &env, ids); err != nil {
-			return nil, err
-		}
-		for _, u := range page {
-			out.Body.Items = append(out.Body.Items, h.viewUser(u, names[u.ID], bound[u.ID], grants, env))
-		}
+		c = &fc
+		b.Counts, b.FolderCounts, b.GroupCounts, b.SourceCounts, b.UsersTotal, b.HiddenTotal = fc.counts, fc.folders, fc.groups, fc.sources, fc.users, fc.hidden
+	} else {
+		b.FolderCounts, b.GroupCounts, b.SourceCounts = map[string]int{}, map[string]int{}, map[string]int{}
+	}
+	if b.Total, err = h.listTotal(ctx, f, now, in, len(ids), c); err != nil {
+		return nil, err
+	}
+	if b.Items, err = h.pageViews(ctx, ids); err != nil {
+		return nil, err
 	}
 	return out, nil
+}
+
+// listTotal is how many users f matches: a page short of its limit tells it, so do the first
+// page's counts when there is no search (c); else they are counted.
+func (h *handlers) listTotal(ctx context.Context, f userFilter, now time.Time, in *listUsersInput, page int, c *userFacets) (int, error) {
+	switch {
+	case page < in.Limit && (page > 0 || in.Offset == 0):
+		return in.Offset + page, nil
+	case c != nil && f.query == "":
+		return c.matched, nil
+	}
+	n, err := h.d.Store.Q.CountUsersMatching(ctx, f.matchArgs(now))
+	return int(n), err
+}
+
+// pageViews are the users of ids as the list shows them, in the order of ids; a user deleted
+// since the ids were read is left out.
+func (h *handlers) pageViews(ctx context.Context, ids []int64) ([]UserView, error) {
+	views := make([]UserView, 0, len(ids))
+	if len(ids) == 0 {
+		return views, nil
+	}
+	users, err := h.d.Store.Q.ListUsersByIDs(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	names, err := h.userSlots(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	bound, err := h.boundOf(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	grants, err := domain.GrantsLeftOf(ctx, h.d.Store.Q, ids, h.d.Now())
+	if err != nil {
+		return nil, err
+	}
+	env := h.userEnv(ctx)
+	if err := h.lifecycleOf(ctx, &env, ids); err != nil {
+		return nil, err
+	}
+	if err := h.groupsOf(ctx, &env, ids); err != nil {
+		return nil, err
+	}
+	byID := make(map[int64]db.User, len(users))
+	for _, u := range users {
+		byID[u.ID] = u
+	}
+	for _, id := range ids {
+		if u, ok := byID[id]; ok {
+			views = append(views, h.viewUser(u, names[id], bound[id], grants, env))
+		}
+	}
+	return views, nil
+}
+
+// boundOf is how many devices are bound to each of the users of ids.
+func (h *handlers) boundOf(ctx context.Context, ids []int64) (map[int64]int64, error) {
+	counts, err := h.d.Store.Q.CountBoundDevicesOf(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	bound := make(map[int64]int64, len(counts))
+	for _, c := range counts {
+		bound[c.UserID] = c.N
+	}
+	return bound, nil
 }
 
 func (h *handlers) userResult(ctx context.Context, u db.User, err error) (*userOutput, error) {
@@ -1200,14 +1243,12 @@ func (h *handlers) bulkTargets(ctx context.Context, in *bulkInput) ([]int64, err
 		return b.IDs, nil
 	}
 	f := b.Filter
-	uf, err := newUserFilter(ctx, h.d.Store.Q, "body.filter.", userFilterIn{State: f.State, Query: f.Query, Folder: f.Folder, Group: f.Group, Source: f.Source, Hidden: f.Hidden})
+	uf, err := newUserFilter(ctx, "body.filter.", userFilterIn{State: f.State, Query: f.Query, Folder: f.Folder, Group: f.Group, Source: f.Source, Hidden: f.Hidden})
 	if err != nil {
 		return nil, err
 	}
-	if err := h.searchFields(ctx, &uf); err != nil {
-		return nil, err
-	}
-	ids, err := h.matchingIDs(ctx, uf)
+	// One past the limit is enough to tell a filter that takes too many.
+	ids, err := h.matchingIDs(ctx, uf, maxBulkFilterUsers+1)
 	if err == nil && len(ids) > maxBulkFilterUsers {
 		return nil, fieldErrValue("body.filter", "too_many_users", maxBulkFilterUsers)
 	}

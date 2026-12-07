@@ -30,9 +30,9 @@ SELECT field_id, count(*) AS n FROM (
 ) v GROUP BY field_id;
 
 -- name: UserFieldValues :many
--- The values of the users of ids; all users when ids is NULL.
+-- The values of the users of ids.
 SELECT v.user_id, f.key, v.value FROM user_field_values v JOIN custom_fields f ON f.id = v.field_id
-WHERE sqlc.narg(ids)::bigint[] IS NULL OR v.user_id = ANY(sqlc.narg(ids)::bigint[]);
+WHERE v.user_id = ANY(sqlc.arg(ids)::bigint[]);
 
 -- name: NodeFieldValues :many
 SELECT v.node_id, f.key, v.value FROM node_field_values v JOIN custom_fields f ON f.id = v.field_id;

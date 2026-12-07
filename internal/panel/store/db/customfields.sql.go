@@ -346,7 +346,7 @@ func (q *Queries) SetUserFieldValue(ctx context.Context, arg SetUserFieldValuePa
 
 const userFieldValues = `-- name: UserFieldValues :many
 SELECT v.user_id, f.key, v.value FROM user_field_values v JOIN custom_fields f ON f.id = v.field_id
-WHERE $1::bigint[] IS NULL OR v.user_id = ANY($1::bigint[])
+WHERE v.user_id = ANY($1::bigint[])
 `
 
 type UserFieldValuesRow struct {
@@ -355,7 +355,7 @@ type UserFieldValuesRow struct {
 	Value  string
 }
 
-// The values of the users of ids; all users when ids is NULL.
+// The values of the users of ids.
 func (q *Queries) UserFieldValues(ctx context.Context, ids []int64) ([]UserFieldValuesRow, error) {
 	rows, err := q.db.QueryContext(ctx, userFieldValues, pq.Array(ids))
 	if err != nil {
