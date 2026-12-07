@@ -114,6 +114,44 @@ func TestMetricsScrapersShareARenderAndLeaveOnTheirOwn(t *testing.T) {
 	}
 }
 
+// A scraper that found the text stale but reached the shared render only after the render it
+// would have waited for had finished takes that render's text: no second render for it.
+func TestMetricsScraperLateForARenderTakesItsText(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	clock := func() time.Time { return now }
+	var c metricsCache
+	r := newBlockingRender()
+	close(r.release)
+	if body, err := c.text(context.Background(), clock, r.render); err != nil || string(body) != "text" {
+		t.Fatalf("the first scrape: %q %v", body, err)
+	}
+	// Past its own look at the cache, as when the look came before the render above was kept.
+	if body, err := c.shared(context.Background(), clock, r.render); err != nil || string(body) != "text" {
+		t.Fatalf("the late scrape: %q %v", body, err)
+	}
+	if n := r.calls.Load(); n != 1 {
+		t.Fatalf("%d renders, want one for both", n)
+	}
+}
+
+// A render that panics fails the scrape, not the panel: it runs on singleflight's goroutine,
+// out of net/http's reach, where a panic would end the process. The next scrape renders anew.
+func TestMetricsRenderPanicFailsTheScrapeAlone(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	clock := func() time.Time { return now }
+	var c metricsCache
+	_, err := c.text(context.Background(), clock, func(context.Context, time.Time) ([]byte, error) {
+		panic("a bug in the render")
+	})
+	if err == nil || !strings.Contains(err.Error(), "a bug in the render") {
+		t.Fatalf("the scrape of a render that panicked: %v", err)
+	}
+	body, err := c.text(context.Background(), clock, func(context.Context, time.Time) ([]byte, error) { return []byte("text"), nil })
+	if err != nil || string(body) != "text" {
+		t.Fatalf("the next scrape: %q %v", body, err)
+	}
+}
+
 // listeningNodes answers every node's health as up, with the same listeners on each.
 type listeningNodes struct {
 	NodeRuntime

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"runtime"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -64,23 +65,27 @@ func (h *handlers) metrics(ctx context.Context, _ *struct{}) (*metricsOutput, er
 	return &metricsOutput{ContentType: "text/plain; version=0.0.4; charset=utf-8", Body: body}, nil
 }
 
+// metricsRender makes the text of a scrape.
+type metricsRender func(context.Context, time.Time) ([]byte, error)
+
 // text is the cached text while it is fresh, a new render otherwise. A scraper waits for the
 // render while its own request lasts.
-func (c *metricsCache) text(ctx context.Context, clock func() time.Time, render func(context.Context, time.Time) ([]byte, error)) ([]byte, error) {
+func (c *metricsCache) text(ctx context.Context, clock func() time.Time, render metricsRender) ([]byte, error) {
 	if body, ok := c.fresh(clock()); ok {
 		return body, nil
 	}
+	return c.shared(ctx, clock, render)
+}
+
+// shared is the render the scrapers that found the text stale share. One that looked at the
+// cache before a render kept its text may get here after singleflight let that render go: it
+// takes the text kept meanwhile instead of starting another render.
+func (c *metricsCache) shared(ctx context.Context, clock func() time.Time, render metricsRender) ([]byte, error) {
 	done := c.render.DoChan("", func() (any, error) {
-		ctx, cancel := context.WithTimeout(context.Background(), metricsRenderTimeout)
-		defer cancel()
-		now := clock()
-		body, err := render(ctx, now)
-		if err == nil {
-			c.mu.Lock()
-			c.at, c.body = now, body
-			c.mu.Unlock()
+		if body, ok := c.fresh(clock()); ok {
+			return body, nil
 		}
-		return body, err
+		return c.renderAndKeep(clock, render)
 	})
 	select {
 	case <-ctx.Done():
@@ -91,6 +96,27 @@ func (c *metricsCache) text(ctx context.Context, clock func() time.Time, render 
 		}
 		return r.Val.([]byte), nil
 	}
+}
+
+// renderAndKeep makes the text on a context of its own and keeps it. It runs on singleflight's
+// goroutine, out of net/http's reach: a panic there would end the panel, so it fails this
+// render alone, with its stack for the log.
+func (c *metricsCache) renderAndKeep(clock func() time.Time, render metricsRender) (body []byte, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			body, err = nil, fmt.Errorf("metrics render: panic: %v\n%s", p, debug.Stack())
+		}
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), metricsRenderTimeout)
+	defer cancel()
+	now := clock()
+	if body, err = render(ctx, now); err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	c.at, c.body = now, body
+	c.mu.Unlock()
+	return body, nil
 }
 
 func (c *metricsCache) fresh(now time.Time) ([]byte, bool) {
