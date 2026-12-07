@@ -45,20 +45,31 @@ describe("a row of the user in the lists kept", () => {
     expect(withUserRow(more, user(9))).toBe(more);
   });
 
-  it("goes to the card and to every list of the users page from one answer", () => {
+  it("goes to the card and to every list of the users page from one answer", async () => {
     const qc = new QueryClient();
     qc.setQueryData(qk.usersHead(filter, 500), page(1200, 1, 2));
     qc.setQueryData(qk.usersMore(filter, 500), { pages: [page(1200, 3, 4)], pageParams: [500] });
     qc.setQueryData([...qk.users, "list", filter, 5], page(2, 4, 8));
     const renamed = user(4, "renamed");
     const before = qc.getQueryData<InfiniteData<UsersPage, number>>(qk.usersMore(filter, 500))!.pages[0]!.items[0];
-    putUser(qc, renamed);
+    await putUser(qc, renamed);
     expect(qc.getQueryData(qk.user(4))).toEqual(renamed);
     const more = qc.getQueryData<InfiniteData<UsersPage, number>>(qk.usersMore(filter, 500))!.pages[0]!;
     expect(more.items[1]).toEqual(renamed);
     expect(more.items[0]).toBe(before);
     expect(qc.getQueryData<UsersPage>([...qk.users, "list", filter, 5])!.items[0]).toEqual(renamed);
     expect(qc.getQueryData<UsersPage>(qk.usersHead(filter, 500))!.items.map((u) => u.name)).toEqual(["user-1", "user-2"]);
+  });
+
+  it("is not put back as it was by a read of the card that left before the change", async () => {
+    const qc = new QueryClient();
+    let answerRead!: (u: User) => void;
+    // The card's poll, under way while the change is saved: it answers after the change's answer.
+    const read = qc.fetchQuery({ queryKey: qk.user(4), queryFn: () => new Promise<User>((resolve) => (answerRead = resolve)) });
+    await putUser(qc, user(4, "renamed"));
+    answerRead(user(4, "as it was"));
+    await read.catch(() => undefined);
+    expect(qc.getQueryData<User>(qk.user(4))?.name).toBe("renamed");
   });
 });
 

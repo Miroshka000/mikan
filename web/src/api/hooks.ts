@@ -449,8 +449,14 @@ export function useUpdates() {
  */
 type UserScope = "user" | "devices" | "users";
 
-/** The card and every row of the user show it as the server answered. */
-export function putUser(qc: QueryClient, u: User) {
+/**
+ * The card and every row of the user show it as the server answered. A read of the card under
+ * way may have left before the change: its late answer would put the user as it was back over
+ * the card, which is not read again after the change, so it is called off first. The lists'
+ * first pages are read again after any change (refreshUser), which calls off theirs.
+ */
+export async function putUser(qc: QueryClient, u: User) {
+  await qc.cancelQueries({ queryKey: qk.user(u.id), exact: true });
   qc.setQueryData(qk.user(u.id), u);
   qc.setQueriesData<UsersPage | InfiniteData<UsersPage, number>>({ queryKey: [...qk.users, "list"] }, (d) => d && withUserRow(d, u));
   qc.setQueriesData<UsersPage | InfiniteData<UsersPage, number>>({ queryKey: [...qk.users, "pages"] }, (d) => d && withUserRow(d, u));
@@ -484,9 +490,9 @@ export function useUserMutation<TArgs, TResult>(fn: (args: TArgs) => Promise<TRe
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,
-    onSuccess: (answer) => {
+    onSuccess: async (answer) => {
       const u = scope === "user" ? userOf(answer) : undefined;
-      if (u) putUser(qc, u);
+      if (u) await putUser(qc, u);
     },
     onSettled: (answer, _error, args) => {
       const id = userIdOf(args);
