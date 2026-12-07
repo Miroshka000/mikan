@@ -19,7 +19,8 @@ net.core.wmem_max = 16777216
 ";
 
 pub fn tune() -> Result<()> {
-    fs::write(SYSCTL, SYSCTL_CONF)?;
+    // Replaced whole, as the units: a write cut short would leave the boot half a file.
+    crate::config::write_as(Path::new(SYSCTL), SYSCTL_CONF.as_bytes(), 0o644, None)?;
     crate::system::run_quiet("sysctl", &["--system"])
 }
 
@@ -502,7 +503,9 @@ fn write_units(dir: &Path, panel: bool, terminal_off: bool) -> Result<usize> {
         if fs::read_to_string(&path).is_ok_and(|have| have == text) {
             continue;
         }
-        fs::write(&path, text).with_context(|| format!("write {}", path.display()))?;
+        // Replaced whole: systemd may read a unit while it is written, and a write cut short
+        // (a full disk) would leave the update timer broken.
+        crate::config::write_as(&path, text.as_bytes(), 0o644, None)?;
         written += 1;
     }
     Ok(written)

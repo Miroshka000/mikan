@@ -6,7 +6,7 @@
 
 use std::fs;
 use std::io::ErrorKind;
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::fs::DirBuilderExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -189,8 +189,7 @@ fn write_public(path: &Path, data: &[u8]) -> Result<()> {
     if let Some(dir) = path.parent() {
         fs::DirBuilder::new().recursive(true).mode(0o755).create(dir).with_context(|| format!("create {}", dir.display()))?;
     }
-    crate::config::write_private(path, data)?;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o644)).with_context(|| format!("chmod {}", path.display()))
+    crate::config::write_as(path, data, 0o644, None)
 }
 
 #[cfg(test)]
