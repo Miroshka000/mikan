@@ -295,16 +295,16 @@ func Validate(t Template, o Options) error {
 	if ext.SNI443 && !CanSNI443(t) {
 		return fail("sni443_type", extKey+".sni443")
 	}
-	reality := t.section("reality-config")
+	reality, isReality := RealityOf(t)
 	if r.secured {
-		if reality == nil && ext.TLS != "node" {
-			return fail("config_insecure", "reality-config")
+		if !isReality && ext.TLS != "node" {
+			return fail("config_insecure", realitySection)
 		}
-		if reality != nil && ext.TLS == "node" {
+		if isReality && ext.TLS == "node" {
 			return fail("config_both_tls", extKey+".tls")
 		}
 	}
-	if reality != nil {
+	if isReality {
 		if err := validateReality(reality, o); err != nil {
 			return err
 		}

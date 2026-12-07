@@ -15,8 +15,7 @@ func CanSNI443(t Template) bool {
 	if t.Network() != "tcp" {
 		return false
 	}
-	_, reality := t["reality-config"].(map[string]any)
-	return reality || t.Ext().TLS == "node" || t.Type() == "anytls"
+	return Reality(t) || t.Ext().TLS == "node" || t.Type() == "anytls"
 }
 
 // SNI443 says whether the inbound is behind the router.
@@ -38,8 +37,8 @@ func SetSNI443(t Template, on bool) error {
 // SNINames are the names the router sends to the inbound: a REALITY inbound's server
 // names, else the name its clients send (the client SNI set for it, or the node's domain).
 func SNINames(t Template, nodeDomain string) []string {
-	if rc, ok := t["reality-config"].(map[string]any); ok {
-		return strings1(rc["server-names"])
+	if r, ok := RealityOf(t); ok {
+		return r.Names()
 	}
 	if sni := t.Ext().Client.SNI; sni != "" {
 		return []string{sni}
@@ -52,26 +51,18 @@ func SNINames(t Template, nodeDomain string) []string {
 
 // Reality says whether the template is a REALITY inbound.
 func Reality(t Template) bool {
-	_, ok := t["reality-config"].(map[string]any)
+	_, ok := t[realitySection].(map[string]any)
 	return ok
 }
 
 // RealityDest is the REALITY target of a template and the names its clients send ("" and
 // none when it is no REALITY inbound).
 func RealityDest(t Template) (dest string, serverNames []string) {
-	r := t.section("reality-config")
-	if r == nil {
+	r, ok := RealityOf(t)
+	if !ok {
 		return "", nil
 	}
-	dest, _ = r["dest"].(string)
-	if names, ok := r["server-names"].([]any); ok {
-		for _, n := range names {
-			if s, ok := n.(string); ok {
-				serverNames = append(serverNames, s)
-			}
-		}
-	}
-	return dest, serverNames
+	return r.Dest, r.Names()
 }
 
 // Silent says whether the template is a protocol with no handshake a stranger could read:

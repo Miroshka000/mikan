@@ -57,7 +57,7 @@ func ValidFingerprint(s string) bool { return KnownFingerprint(s) || fingerprint
 func UsesFingerprint(t Template) bool {
 	switch t.Type() {
 	case "vless", "trojan": // REALITY or the node certificate, never plain
-		return t.section("reality-config") != nil || t.Ext().TLS == "node"
+		return Reality(t) || t.Ext().TLS == "node"
 	case "anytls", "trusttunnel":
 		return true
 	}
@@ -78,7 +78,7 @@ func SetFingerprint(t Template, fp string) error {
 // certificate's protocols. A REALITY client sends the target's name, which the node
 // checks against server-names, so another name would not get through.
 func ClientSNI(t Template) bool {
-	return t.section("reality-config") == nil && (rules[t.Type()].cert || t.Ext().TLS == "node")
+	return !Reality(t) && (rules[t.Type()].cert || t.Ext().TLS == "node")
 }
 
 // SetClientEndpoint writes where clients connect when it is not the node itself, e.g. a

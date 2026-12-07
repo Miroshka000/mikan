@@ -33,7 +33,7 @@ func relayListener(r *nodeapi.Relay, cert proto.Cert, selfSteal int) (map[string
 	if err != nil {
 		return nil, err
 	}
-	if t.Type() != "vless" || t["reality-config"] == nil {
+	if t.Type() != "vless" || !proto.Reality(t) {
 		return nil, fmt.Errorf("the relay is VLESS REALITY")
 	}
 	return proto.Listener(t, nodeapi.RelayListener, relayListen(), r.Port, r.Users, cert, proto.Options{SelfStealPort: selfSteal})
