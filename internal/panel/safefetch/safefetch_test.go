@@ -6,10 +6,12 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -39,10 +41,83 @@ func TestAddressPolicy(t *testing.T) {
 		"::":                 false,
 		"255.255.255.255":    false,
 		"2001:db8::1%eth0":   false,
+		"168.63.129.16":      false, // Azure's WireServer: public to Classify
+		"192.0.0.192":        false, // Oracle's metadata
+		"64:ff9b::a83f:8110": false, // the WireServer over NAT64
 	} {
 		if got := PublicAddr(netip.MustParseAddr(s)); got != want {
 			t.Errorf("%s: %v, want %v", s, got, want)
 		}
+		if err := PublicOnly(netip.MustParseAddr(s)); (err == nil) != want || err != nil && !errors.Is(err, ErrBlocked) {
+			t.Errorf("PublicOnly(%s): %v, want allowed=%v", s, err, want)
+		}
+	}
+}
+
+// AllowPrivate is the policy of what the admin runs next to the panel: this server, its
+// network, a carrier's NAT; never link-local, a metadata service or what no unicast
+// connection reaches.
+func TestAllowPrivate(t *testing.T) {
+	for s, want := range map[string]bool{
+		"8.8.8.8":            true,
+		"127.0.0.1":          true,
+		"::1":                true,
+		"10.1.2.3":           true,
+		"192.168.1.1":        true,
+		"100.64.0.1":         true,
+		"fd00::1":            true,
+		"169.254.169.254":    false,
+		"64:ff9b::a9fe:a9fe": false,
+		"fe80::1":            false,
+		"fd00:ec2::254":      false,
+		"fd20:ce::254":       false,
+		"100.100.100.200":    false,
+		"168.63.129.16":      false,
+		"192.0.0.192":        false,
+		"0.0.0.0":            false,
+		"224.0.0.1":          false,
+		"255.255.255.255":    false,
+	} {
+		if err := AllowPrivate(netip.MustParseAddr(s)); (err == nil) != want || err != nil && !errors.Is(err, ErrBlocked) {
+			t.Errorf("AllowPrivate(%s): %v, want allowed=%v", s, err, want)
+		}
+	}
+	for name, p := range map[string]Policy{"PublicOnly": PublicOnly, "AllowPrivate": AllowPrivate} {
+		if p(netip.Addr{}) == nil {
+			t.Errorf("%s lets a connection go to no address", name)
+		}
+	}
+}
+
+// The transport goes to the server itself, never through a proxy of the environment: a
+// proxy would be dialled instead, and the policy would judge the proxy's address alone.
+func TestTransportTakesNoProxy(t *testing.T) {
+	var proxied atomic.Int32
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		proxied.Add(1)
+		_, _ = io.WriteString(w, "from the proxy")
+	}))
+	defer proxy.Close()
+	for _, k := range []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy"} {
+		t.Setenv(k, proxy.URL)
+	}
+	t.Setenv("NO_PROXY", "")
+	loopback := netip.MustParseAddr("127.0.0.1")
+	tr := Transport(func(a netip.Addr) error {
+		if a == loopback {
+			return nil // the proxy's address: the only one a proxied request would dial
+		}
+		return PublicOnly(a)
+	}, time.Second)
+	if tr.Proxy != nil || !tr.DisableKeepAlives {
+		t.Fatal("the transport takes a proxy or keeps connections")
+	}
+	resp, err := (&http.Client{Transport: tr, Timeout: 5 * time.Second}).Get("http://169.254.169.254/latest/meta-data/")
+	if err == nil {
+		resp.Body.Close()
+	}
+	if !errors.Is(err, ErrBlocked) || proxied.Load() != 0 {
+		t.Fatalf("the request: %v, the proxy was asked %d times", err, proxied.Load())
 	}
 }
 

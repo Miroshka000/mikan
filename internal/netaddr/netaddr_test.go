@@ -100,6 +100,32 @@ func TestClassify(t *testing.T) {
 	}
 }
 
+// The metadata services outside the link-local range, however the address is written.
+func TestMetadata(t *testing.T) {
+	for s, want := range map[string]bool{
+		"fd00:ec2::254":          true,
+		"fd00:ec2::254%eth0":     true,
+		"fd20:ce::254":           true,
+		"100.100.100.200":        true,
+		"168.63.129.16":          true,
+		"::ffff:168.63.129.16":   true,
+		"64:ff9b::a83f:8110":     true, // 168.63.129.16 over NAT64
+		"192.0.0.192":            true,
+		"169.254.169.254":        false, // link-local: Classify's to tell
+		"8.8.8.8":                false,
+		"168.63.129.17":          false,
+		"fd00:ec2::253":          false,
+		"::ffff:100.100.100.201": false,
+	} {
+		if got := Metadata(netip.MustParseAddr(s)); got != want {
+			t.Errorf("Metadata(%s) = %v, want %v", s, got, want)
+		}
+	}
+	if Metadata(netip.Addr{}) {
+		t.Error("the zero Addr is a metadata service")
+	}
+}
+
 // A resolver reads a host of numbers alone the way inet_aton does: 127.1, 0177.0.0.1 and
 // 0x7f.1 are 127.0.0.1, whatever netip makes of them. No TLD is a number, so a host that ends
 // in one is an address in disguise or nothing, never a DNS name; nor is one with an empty

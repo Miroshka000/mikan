@@ -51,6 +51,21 @@ var reserved = []netip.Prefix{
 	netip.MustParsePrefix("fec0::/10"),       // site-local, deprecated
 }
 
+// metadata are the clouds' metadata services outside the link-local range, which Classify
+// already tells apart: a panel's server may sit in a cloud, and an address a policy otherwise
+// lets through (a public one, one of the server's network) must still not be one of these.
+var metadata = []netip.Addr{
+	netip.MustParseAddr("fd00:ec2::254"),   // AWS, over IPv6
+	netip.MustParseAddr("fd20:ce::254"),    // Google Cloud, over IPv6
+	netip.MustParseAddr("100.100.100.200"), // Alibaba Cloud
+	netip.MustParseAddr("168.63.129.16"),   // Azure's WireServer
+	netip.MustParseAddr("192.0.0.192"),     // Oracle Cloud, the older service
+}
+
+// Metadata says whether a is a cloud's metadata service outside the link-local range, judged
+// as Unwrap has it and without its zone.
+func Metadata(a netip.Addr) bool { return slices.Contains(metadata, Unwrap(a).WithZone("")) }
+
 // Unwrap is the address a dial judges: an IPv4-mapped one as IPv4, and an IPv4 address inside
 // the NAT64 prefix as itself, so 64:ff9b::a9fe:a9fe does not reach 169.254.169.254.
 func Unwrap(a netip.Addr) netip.Addr {
