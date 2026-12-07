@@ -145,6 +145,15 @@ func TestCheckTemplate(t *testing.T) {
 		"proxy-groups:\n  - {name: A, type: relay, proxies: [DIRECT]}\n":    "template_group_type",
 		"proxy-groups:\n  - {name: A, type: url_test, proxies: [DIRECT]}\n": "template_group_type",
 		"proxy-groups:\n  - {name: A, proxies: [DIRECT]}\n":                 "template_group_type",
+		// A proxy of the template's own needs a name of its own: mihomo refuses the profile.
+		"proxies:\n  - {type: socks5, server: 127.0.0.1, port: 1}\n":                                                                   "template_proxy_name",
+		"proxies:\n  - {name: DIRECT, type: socks5, server: 127.0.0.1, port: 1}\n":                                                     "template_group_dup",
+		"proxies:\n  - {name: o, type: socks5, server: 127.0.0.1, port: 1}\n  - {name: o, type: socks5, server: 127.0.0.1, port: 2}\n": "template_group_dup",
+		// mikan is an ask of nodes, types and filter, as in the JSON templates: a typo of a key
+		// or a value that is no ask must not give the group every server.
+		"proxy-groups:\n  - {name: G, type: select, mikan: {node: [1]}}\n":     "template_ask",
+		"proxy-groups:\n  - {name: G, type: select, mikan: all}\n":             "template_ask",
+		"proxy-groups:\n  - {name: G, type: select, mikan: {types: [true]}}\n": "template_ask",
 	} {
 		err := CheckTemplate(prof, src)
 		var te *model.TemplateError
@@ -296,6 +305,40 @@ func TestTemplateIncludeAllNextToProviders(t *testing.T) {
 				t.Errorf("group: %s, want %s\n%s", got, c.want, raw)
 			}
 		})
+	}
+}
+
+// mikan takes a node by its id as YAML reads a number, and narrows by types and a filter.
+func TestTemplateAskOfNodeID(t *testing.T) {
+	prof := profileOf(subtest.TwoNodes())
+	src := "proxy-groups:\n  - {name: G, type: select, mikan: {nodes: [2], types: vless, filter: \"XHTTP\"}}\nrules:\n  - MATCH,G\n"
+	raw, _, err := Template(prof, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range readProfile(t, raw).Groups {
+		if g.Name == "G" && (len(g.Proxies) != 1 || !strings.HasPrefix(g.Proxies[0], "🇺🇸") || !strings.Contains(g.Proxies[0], "XHTTP")) {
+			t.Fatalf("G: %v\n%s", g.Proxies, raw)
+		}
+	}
+}
+
+// The DNS of a template resolves IPv6 addresses for sing-box and Xray as mihomo does: only
+// with dns.ipv6 on, and not with IPv6 off for the whole profile.
+func TestTemplatePartsIPv6(t *testing.T) {
+	for _, c := range []struct {
+		src  string
+		want bool
+	}{
+		{"dns:\n  enable: true\n", false},
+		{"dns:\n  enable: true\n  ipv6: true\n", true},
+		{"ipv6: false\ndns:\n  enable: true\n  ipv6: true\n", false},
+		{"ipv6: true\ndns:\n  enable: true\n  ipv6: false\n", false},
+	} {
+		parts, err := TemplateParts(profileOf(subtest.Defaults("")), c.src)
+		if err != nil || parts.DNS.IPv6 != c.want {
+			t.Errorf("%q: IPv6 %v %v, want %v", c.src, parts.DNS.IPv6, err, c.want)
+		}
 	}
 }
 

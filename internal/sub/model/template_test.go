@@ -82,6 +82,10 @@ func TestReadAsk(t *testing.T) {
 	if !ok || !slices.Equal(a.Nodes, []string{"🇺🇸 США", "2"}) || !slices.Equal(a.Types, []string{"vless"}) || a.Filter != "🇺🇸" {
 		t.Fatalf("%+v %v", a, ok)
 	}
+	// A Clash template's YAML reads a node's id as an int.
+	if a, ok := ReadAsk(map[string]any{"nodes": []any{2, "🇺🇸 США"}}, nil); !ok || !slices.Equal(a.Nodes, []string{"2", "🇺🇸 США"}) {
+		t.Fatalf("YAML: %+v %v", a, ok)
+	}
 	if _, ok := ReadAsk(map[string]any{"node": "1"}, nil); ok {
 		t.Fatal("a typo is taken")
 	}

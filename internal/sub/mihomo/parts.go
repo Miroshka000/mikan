@@ -61,7 +61,7 @@ func TemplateParts(p profile.Profile, src string) (Parts, error) {
 			out.Lists[name] = routing.Provider{Name: name, Behavior: str(m["behavior"]), Format: str(m["format"]), URL: u, Interval: number(m["interval"])}
 		}
 	}
-	out.DNS = resolversOf(cfg["dns"])
+	out.DNS = resolversOf(cfg)
 	return out, nil
 }
 
@@ -89,12 +89,13 @@ func number(v any) int {
 	return 0
 }
 
-// resolversOf reads the DNS of a template: the policy's servers in the order of its names,
-// as the profile writes them.
-func resolversOf(v any) routing.Resolvers {
-	d, _ := v.(map[string]any)
+// resolversOf reads the DNS of the template cfg: the policy's servers in the order of its
+// names, as the profile writes them. IPv6 addresses are resolved as mihomo resolves them: with
+// dns.ipv6 on, which is off when not given, and IPv6 not turned off for the whole profile.
+func resolversOf(cfg map[string]any) routing.Resolvers {
+	d, _ := cfg["dns"].(map[string]any)
 	r := routing.Resolvers{Nameserver: list(d["nameserver"]), Default: list(d["default-nameserver"]), ProxyServer: list(d["proxy-server-nameserver"]),
-		FakeIP: str(d["enhanced-mode"]) != "redir-host", IPv6: d["ipv6"] != false}
+		FakeIP: str(d["enhanced-mode"]) != "redir-host", IPv6: d["ipv6"] == true && cfg["ipv6"] != false}
 	policy, _ := d["nameserver-policy"].(map[string]any)
 	keys := make([]string, 0, len(policy))
 	for k := range policy {

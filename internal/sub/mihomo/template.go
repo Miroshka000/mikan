@@ -1,6 +1,7 @@
 package mihomo
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -20,8 +21,10 @@ import (
 //
 //   - include-all-proxies: true (or include-all) takes every proxy of the user; filter,
 //     exclude-filter and exclude-type narrow them, as mihomo itself does;
-//   - mikan: {nodes: [...], types: [...]} takes the proxies of those nodes (by the name the
-//     panel shows, or the id) and of those types (vless, hysteria2…).
+//   - mikan: {nodes: [...], types: [...], filter: ...} takes the proxies of those nodes (by the
+//     name the panel shows, or the id), of those types (vless, hysteria2…) and of the names
+//     the filter matches, as a JSON template's group does (model.Ask); a key it does not know
+//     is refused.
 //
 // Next to proxy-providers, include-all in a group the panel fills leaves mihomo only the
 // providers (include-all-providers), and a group that keeps providers (that or use) keeps
@@ -140,13 +143,16 @@ func fillTemplate(cfg map[string]any, p profile.Profile) ([]model.Proxy, error) 
 // fillGroup puts the user's proxies the group asks for into it.
 func fillGroup(g map[string]any, nodes []model.Node, ps []model.Proxy, providers bool) error {
 	all := g["include-all-proxies"] == true || g["include-all"] == true && !providers
-	ext, _ := g["mikan"].(map[string]any)
-	if !all && ext == nil {
+	v, asks := g["mikan"]
+	if !all && !asks {
 		return nil
 	}
 	pick := ps
-	if ext != nil {
-		pick = byNodeAndType(ps, nodes, ext)
+	if asks {
+		var err error
+		if pick, err = asked(v, nodes, ps); err != nil {
+			return templateErr("template_ask", str(g["name"]))
+		}
 	}
 	re := func(key string) ([]*regexp.Regexp, bool) {
 		s := str(g[key])
@@ -170,7 +176,7 @@ func fillGroup(g map[string]any, nodes []model.Node, ps []model.Proxy, providers
 		// A pattern Go cannot read (mihomo's regexp2 knows more): mihomo applies it itself,
 		// but then it cannot know which nodes "mikan" picked, and the group would take every
 		// server of the user.
-		if ext != nil {
+		if asks {
 			return templateErr("template_filter", str(g["name"]))
 		}
 		return nil
@@ -218,11 +224,16 @@ func fillGroup(g map[string]any, nodes []model.Node, ps []model.Proxy, providers
 	return nil
 }
 
-// byNodeAndType are the proxies of ps on the nodes and of the types (mihomo's names) that
-// ext names; a list left out takes every one.
-func byNodeAndType(ps []model.Proxy, nodes []model.Node, ext map[string]any) []model.Proxy {
-	out, _ := model.Ask{Nodes: list(ext["nodes"]), Types: list(ext["types"])}.Take(ps, nodes) // no filter: no error
-	return out
+// asked are the proxies of ps the group's "mikan" v takes (model.Ask: the nodes, the types as
+// mihomo names them, a filter; a list left out takes every one). An error for one that is no
+// Ask, as the JSON templates' are read: a typo in a key must not widen the group to every
+// server.
+func asked(v any, nodes []model.Node, ps []model.Proxy) ([]model.Proxy, error) {
+	ask, ok := model.ReadAsk(v, nil)
+	if !ok {
+		return nil, errors.New("not an ask")
+	}
+	return ask.Take(ps, nodes)
 }
 
 func list(v any) []string {
@@ -256,10 +267,10 @@ func str(v any) string {
 var policies = []string{"DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE"}
 
 // CheckTemplate finds what would break the profiles made of src for p: YAML that does
-// not parse, a group that lists a member nobody defines, a rule that sends traffic to a
-// group that does not exist or uses a rule list that is not there. When p has no proxies
-// to check the groups and rules with, src is only read, and model.ErrNoProxies is what
-// is left, as with xray.
+// not parse, a proxy without a name or with one taken, a group that lists a member nobody
+// defines, a rule that sends traffic to a group that does not exist or uses a rule list that
+// is not there. When p has no proxies to check the groups and rules with, src is only read,
+// and model.ErrNoProxies is what is left, as with xray.
 //
 // A group of a type the core does not know (relay, url_test, a fork's smart) is refused
 // here, on saving, and not with each profile: a template saved before keeps being served,
@@ -303,10 +314,16 @@ func checkFilled(cfg map[string]any, p profile.Profile) error {
 		known[x] = true
 	}
 	proxies, _ := cfg["proxies"].([]any)
-	for _, x := range proxies {
-		if m, ok := x.(map[string]any); ok {
-			known[str(m["name"])] = true
+	for i, x := range proxies {
+		m, _ := x.(map[string]any)
+		name := str(m["name"])
+		switch {
+		case name == "":
+			return templateErr("template_proxy_name", strconv.Itoa(i+1))
+		case known[name]:
+			return templateErr("template_group_dup", name)
 		}
+		known[name] = true
 	}
 	rawGroups, ok := cfg["proxy-groups"].([]any)
 	if !ok && cfg["proxy-groups"] != nil {

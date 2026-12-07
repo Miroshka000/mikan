@@ -95,10 +95,10 @@ func (a Ask) Take(ps []Proxy, nodes []Node) ([]Proxy, error) {
 	return out, nil
 }
 
-// ReadAsk reads the "mikan" of a group of a JSON template: an object of nodes, types (each a
-// list, or one word) and filter. more takes a key of a core's own and says whether it is
-// good; false for anything else, and for a key nobody knows: a typo must not widen a group
-// to every server.
+// ReadAsk reads the "mikan" of a group of a template, JSON or a Clash one's YAML: an object of
+// nodes, types (each a list, or one word) and filter. more takes a key of a core's own and
+// says whether it is good; false for anything else, and for a key nobody knows: a typo must
+// not widen a group to every server.
 func ReadAsk(v any, more func(key string, v any) bool) (Ask, bool) {
 	m, ok := v.(map[string]any)
 	if !ok {
@@ -123,13 +123,16 @@ func ReadAsk(v any, more func(key string, v any) bool) (Ask, bool) {
 	return a, true
 }
 
-// words are a list of words and numbers (a node's id), or one of them.
+// words are a list of words and numbers (a node's id, as JSON or YAML reads it), or one of
+// them.
 func words(v any) ([]string, bool) {
 	switch x := v.(type) {
 	case string:
 		return []string{x}, true
 	case json.Number:
 		return []string{x.String()}, true
+	case int:
+		return []string{strconv.Itoa(x)}, true
 	case []any:
 		out := make([]string, 0, len(x))
 		for _, e := range x {
