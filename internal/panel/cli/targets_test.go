@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -112,5 +114,49 @@ func TestTargetsScanAndApply(t *testing.T) {
 		if _, _, err := run(c.args...); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%v: %v, want %q", c.args, err, c.want)
 		}
+	}
+}
+
+// The shell looks up a REALITY target given by name as the admin panel does, --force or
+// not: the node dials it for every probe of the port, past the rules that fence its users
+// in, so a name that leads inside is refused, and so is one that does not resolve.
+func TestTargetsApplyLooksTheNameUp(t *testing.T) {
+	ctx := context.Background()
+	st, err := storetest.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := domain.Seed(ctx, st, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	was := resolveTarget
+	resolveTarget = func(_ context.Context, host string) ([]netip.Addr, error) {
+		switch host {
+		case "inside.example.org":
+			return []netip.Addr{netip.MustParseAddr("10.0.0.5")}, nil
+		case "shop.example.org":
+			return []netip.Addr{netip.MustParseAddr("8.8.8.8")}, nil
+		}
+		return nil, errors.New("no such host")
+	}
+	defer func() { resolveTarget = was }()
+	run := func(dest string) (string, error) {
+		var out, errOut bytes.Buffer
+		err := targetsCmd(ctx, st, settings.New(st.Q), config.Config{}, []string{"apply", "--inbound", "vless-xhttp", "--dest", dest, "--force"}, &out, &errOut)
+		return errOut.String(), err
+	}
+
+	if _, err := run("inside.example.org:443"); err == nil || !strings.Contains(err.Error(), "inside.example.org leads to this server or a private network") {
+		t.Fatalf("a name that leads inside: %v", err)
+	}
+	if _, err := run("nowhere.example.org:443"); err == nil || !strings.Contains(err.Error(), "nowhere.example.org does not resolve") {
+		t.Fatalf("a name that does not resolve: %v", err)
+	}
+	if now, err := realityTargets(ctx, st, 1); err != nil || now[0].Dest != presets.DefaultDest {
+		t.Fatalf("a refused site was applied: %+v %v", now, err)
+	}
+	if errOut, err := run("shop.example.org:443"); err != nil || !strings.Contains(errOut, "→ shop.example.org:443") {
+		t.Fatalf("a public site: %v %s", err, errOut)
 	}
 }

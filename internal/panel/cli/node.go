@@ -163,7 +163,7 @@ func nodeCmd(ctx context.Context, st *store.Store, dataDir string, args []string
 		fmt.Fprintf(stderr, "Node %d %q saved. The panel applies the changes within 30 seconds.\n", n.ID, n.Name)
 		// The inbounds that show the node's own site follow its domain, or leave the site when
 		// the domain is gone (domain.FollowNodeDomain), as from the admin panel.
-		changed, err := domain.NewInbounds(st, nil, time.Now).FollowNodeDomain(ctx, n, formerDomain)
+		changed, err := newInbounds(st).FollowNodeDomain(ctx, n, formerDomain)
 		for _, in := range changed {
 			fmt.Fprintf(stderr, "Inbound %q follows the node's own site.\n", in.Name)
 		}

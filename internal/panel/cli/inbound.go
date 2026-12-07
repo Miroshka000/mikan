@@ -54,7 +54,7 @@ func inboundCmd(ctx context.Context, st *store.Store, args []string, stdout, std
 		if args[1] == presets.Custom {
 			return fmt.Errorf("no preset %q. Presets: %s", args[1], presetIDs())
 		}
-		row, err := domain.NewInbounds(st, nil, time.Now).Create(ctx, domain.NewInbound{NodeID: *node, Preset: args[1], Port: *port})
+		row, err := newInbounds(st).Create(ctx, domain.NewInbound{NodeID: *node, Preset: args[1], Port: *port})
 		var busy *domain.PortInUseError
 		var pe *proto.Error
 		switch {
@@ -91,7 +91,7 @@ func inboundCmd(ctx context.Context, st *store.Store, args []string, stdout, std
 			return errors.New("--port is required")
 		}
 		// Keys and the REALITY target stay: clients only need to refresh the subscription.
-		ins := domain.NewInbounds(st, nil, time.Now)
+		ins := newInbounds(st)
 		var prev, row db.Inbound
 		in, err := ins.Find(ctx, *node, args[1])
 		if err == nil {
@@ -120,6 +120,20 @@ func inboundCmd(ctx context.Context, st *store.Store, args []string, stdout, std
 	default:
 		return fmt.Errorf("unknown inbound subcommand %q\n\n%s", args[0], usage)
 	}
+}
+
+// resolveTarget looks up a REALITY target given by name, as the admin panel does; the tests
+// put a fake here.
+var resolveTarget = domain.SystemResolve
+
+// newInbounds is the inbounds' rules as the shell has them. The running panel is another
+// process: it tries a listener on the node, and it alone knows what listens on the nodes'
+// servers. A REALITY target given by name is looked up here as there: the node dials it
+// past the rules that fence its users in.
+func newInbounds(st *store.Store) *domain.Inbounds {
+	ins := domain.NewInbounds(st, nil, time.Now)
+	ins.SetResolver(resolveTarget)
+	return ins
 }
 
 // portRangeWide refuses a hopping range wider than the panel takes.

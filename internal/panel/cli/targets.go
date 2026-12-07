@@ -140,7 +140,7 @@ func targetsCmd(ctx context.Context, st *store.Store, set *settings.Settings, cf
 			}
 			fmt.Fprintf(stderr, "%s (%s): TLS 1.3, HTTP/2, X25519, valid certificate, %d ms.\n", *dest, r.SNI, r.RTTms)
 		}
-		ins := domain.NewInbounds(st, nil, time.Now)
+		ins := newInbounds(st)
 		for _, name := range names {
 			// The keys stay: clients keep working once they refresh the subscription.
 			var prev, next db.Inbound
@@ -266,6 +266,10 @@ func targetError(e *proto.Error) string {
 		return "--dest must be host:port"
 	case "reality_sni":
 		return "--dest is an IP: pass the site's name with --sni"
+	case "reality_dest_private":
+		return e.Detail + " leads to this server or a private network: the node would show it to anyone who probes the port"
+	case "dest_unresolved":
+		return e.Detail + " does not resolve here: check the name, or give --dest IP:PORT with --sni NAME"
 	}
 	if e.Detail != "" {
 		return e.Code + ": " + e.Detail
