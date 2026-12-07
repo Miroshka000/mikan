@@ -207,16 +207,27 @@ func (g *Gateway) Reload() {
 	}
 }
 
+// settingsRetry is how soon the bot's settings are read again after a read failed.
+const settingsRetry = 30 * time.Second
+
 // Run keeps the bot polling while it is on.
 func (g *Gateway) Run(ctx context.Context) {
 	var stop context.CancelFunc
+	var retry <-chan time.Time
 	start := func() {
+		retry = nil
+		on, token, err := g.wanted(ctx)
+		if err != nil {
+			// A read that failed says nothing of the admin's switch: the bot stays as it is
+			// and the settings are read again a little later.
+			g.d.Log.Error("telegram: the bot's settings not read", "err", err)
+			retry = time.After(settingsRetry)
+			return
+		}
 		if stop != nil {
 			stop()
 			stop = nil
 		}
-		on, _ := g.d.Settings.On(ctx, Enabled)
-		token, _ := g.d.Settings.String(ctx, KeyToken)
 		if !on || token == "" {
 			g.setStatus(func(s *Status) { *s = Status{} })
 			return
@@ -242,8 +253,19 @@ func (g *Gateway) Run(ctx context.Context) {
 			return
 		case <-g.reload:
 			start()
+		case <-retry:
+			start()
 		}
 	}
+}
+
+// wanted is whether the admin has the bot on, and its token.
+func (g *Gateway) wanted(ctx context.Context) (on bool, token string, err error) {
+	if on, err = g.d.Settings.On(ctx, Enabled); err != nil || !on {
+		return false, "", err
+	}
+	token, err = g.d.Settings.String(ctx, KeyToken)
+	return on, token, err
 }
 
 // view is the part of the bot's setup (KeyConfig) the gateway reads itself: the language
