@@ -3,7 +3,6 @@
 
 use std::fs;
 use std::io::ErrorKind;
-use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -16,7 +15,7 @@ use crate::config::{self, Config};
 use crate::lock::{self, Wait};
 use crate::ops::Install;
 use crate::panelfs::{self, Dir};
-use crate::{DIR, docker, setup, signals};
+use crate::{DIR, docker, scratch, setup, signals};
 
 /// What an unpacked archive puts back: (where it is, where it goes below /opt/mikan).
 pub(super) fn plan(stage: &Path) -> Result<Vec<(PathBuf, &'static str)>> {
@@ -143,12 +142,11 @@ enum SwapFailed {
 }
 
 /// Moves the items in, each current one aside first; when one step fails, everything that
-/// moved goes back. The directory aside is removed only when nothing of the current data
+/// moved goes back. The directory aside is new each time (one an earlier restore left holds
+/// data its error named, and stays), and is removed only when nothing of the current data
 /// is left in it.
 fn swap(root: &Path, items: &[(PathBuf, &str)]) -> Result<(), SwapFailed> {
-    let aside = root.join(format!(".restore-old-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&aside);
-    fs::DirBuilder::new().mode(0o700).create(&aside).map_err(|e| SwapFailed::Undone(e.into()))?;
+    let aside = scratch::make(root, ".restore-old").map_err(SwapFailed::Undone)?;
     let (mut parked, mut placed) = (Vec::new(), Vec::new());
     let Err(e) = move_in(root, &aside, items, &mut parked, &mut placed) else {
         let _ = fs::remove_dir_all(&aside);
@@ -591,10 +589,7 @@ mod tests {
         assert!(root.join("data/panel/tls/fresh.key").exists() && !root.join("data/panel/tls/stale.key").exists(), "no stale certificate");
         assert!(root.join("data/node/new").exists() && !root.join("data/node/old").exists());
         assert!(root.join("data/panel/update/status.json").exists(), "what the backup does not hold stays");
-        assert!(
-            fs::read_dir(&root).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().starts_with(".restore-old")),
-            "the parked files are cleaned"
-        );
+        assert!(asides(&root).is_empty(), "the parked files are cleaned");
         fs::remove_dir_all(&root).unwrap();
     }
 
@@ -614,12 +609,41 @@ mod tests {
         assert!(!root.join("data/node/new").exists());
         assert_eq!(fs::read_to_string(root.join("data/panel/tls/stale.key")).unwrap(), "stale");
         assert_eq!(fs::read_to_string(root.join("data/panel/mikan.db")).unwrap(), "old db");
-        assert!(!aside_of(&root).exists(), "nothing is left aside");
+        assert!(asides(&root).is_empty(), "nothing is left aside");
         fs::remove_dir_all(&root).unwrap();
     }
 
-    fn aside_of(root: &Path) -> PathBuf {
-        root.join(format!(".restore-old-{}", std::process::id()))
+    /// The directories aside in root, of this swap or an earlier one.
+    fn asides(root: &Path) -> Vec<PathBuf> {
+        let mut found: Vec<PathBuf> = fs::read_dir(root)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with(".restore-old-"))
+            .map(|e| e.path())
+            .collect();
+        found.sort();
+        found
+    }
+
+    // What an earlier restore left aside, which its error named, stays as it is: a later swap
+    // makes a directory of its own, also under the same pid (pids come round after a reboot).
+    #[test]
+    fn a_swap_leaves_what_an_earlier_one_left_aside() {
+        let root = tmpdir("earlier");
+        server(&root);
+        let earlier = root.join(format!(".restore-old-{}", std::process::id()));
+        file(&earlier, "data__panel__tls/stale.key", "the admin's");
+        let stage = root.join("stage");
+        file(&stage, ".env", "NEW=1\n");
+        swap(&root, &plan(&stage).unwrap()).unwrap();
+        file(&stage, ".env", "NEW=2\n");
+        let mut items = plan(&stage).unwrap();
+        items.push((stage.join("gone"), "data/node"));
+        assert!(matches!(swap(&root, &items), Err(SwapFailed::Undone(_))));
+        assert_eq!(fs::read_to_string(root.join(".env")).unwrap(), "NEW=1\n", "the failed swap put it back");
+        assert_eq!(fs::read_to_string(earlier.join("data__panel__tls/stale.key")).unwrap(), "the admin's");
+        assert_eq!(asides(&root), [earlier], "the swaps' own directories are gone");
+        fs::remove_dir_all(&root).unwrap();
     }
 
     // A step back that fails leaves the current data aside, never removes them with it, and
@@ -635,7 +659,7 @@ mod tests {
         // Going back, data/panel returns with the new tls in it, so the old tls cannot.
         let items = [(stage.join("tls"), "data/panel/tls"), (stage.join("panel"), "data/panel"), (stage.join("gone"), "data/node")];
         let Err(SwapFailed::Stranded(e)) = swap(&root, &items) else { panic!("the old tls cannot go back") };
-        let aside = aside_of(&root);
+        let [aside] = &asides(&root)[..] else { panic!("one directory aside: {:?}", asides(&root)) };
         assert!(format!("{e:#}").contains(&aside.display().to_string()), "{e:#}");
         assert_eq!(fs::read_to_string(aside.join("data__panel__tls/stale.key")).unwrap(), "stale");
         assert_eq!(fs::read_to_string(root.join("data/node/old")).unwrap(), "old node", "what could go back did");
