@@ -46,9 +46,19 @@ and retry a subscription URL after fixing connectivity.
 After updating the panel, reopen the wizard and run the newly generated command
 on the same subscription server. The same `install.sh --sub --release VERSION`
 command replaces the managed container and reuses the saved API key in
-`/etc/mikan-sub/relay.env` and the certificates in `/etc/mikan-sub/acme/`. If the
+`/etc/mikan-sub/token` and the certificates in `/etc/mikan-sub/acme/`. If the
 new container fails to start or pass the local HTTPS check, the installer
 restores the previous container.
+
+The key file is readable only by the relay's user (UID 65532, mode 0400). The
+installer mounts it read-only at `/run/secrets/mikan_sub_token` and gives the
+container only `MIKAN_SUB_TOKEN_FILE` with that path, so `docker inspect mikan-sub`
+does not show the key. A relay set up before 0.5.2.1-rc.17 kept the key in
+`/etc/mikan-sub/relay.env` and in the container's environment: the next run of
+the command moves the key into `/etc/mikan-sub/token` and removes `relay.env`
+once the new container runs on the file. An installer of 0.5.2.1-rc.17 or later
+refuses to set up an older relay, which cannot read a key file; the panel's
+command of an older release runs that release's own installer.
 
 To replace the saved key, for example after revoking it, add `--new-key` to the
 command: the installer asks for a new Subscriptions key, checks it with the panel
