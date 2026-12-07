@@ -487,81 +487,102 @@ func (h *handlers) viewInbound(ctx context.Context, in db.Inbound, last map[int6
 		id := in.ExitNodeID.Int64
 		v.Outbound, v.ExitNodeID = "node", &id
 	}
-	if e, ok := last[in.ID]; ok {
-		v.Auto.Last = &AutoEvent{Kind: e.Kind, Old: e.OldValue, New: e.NewValue, Reason: e.Reason, At: store.Time(e.CreatedAt), Why: autoWhy(autotune.ParseWhy(e.Evidence))}
-	}
-	if h.d.Tuner != nil {
-		if s, ok := h.d.Tuner.Status(in.ID); ok {
-			v.Auto.CutOff, v.Auto.Blocked, v.Auto.Reached, v.Auto.Stuck = s.CutOff, s.Blocked, s.Reached, s.Stuck
-			if s.CutOff {
-				since := s.Since.UTC()
-				v.Auto.Since = &since
-			}
-			if !s.TargetAt.IsZero() {
-				ok := s.TargetOK
-				v.Auto.TargetOK, v.Auto.TargetError = &ok, s.TargetError
-			}
-			if r := s.Reports; r.OK+r.Blocked > 0 {
-				v.Auto.Reports = &AutoReports{OK: r.OK, Blocked: r.Blocked, Networks: r.Networks, CutOff: r.CutOff()}
-			}
-		}
-	}
+	h.autoView(&v.Auto, in.ID, last)
 	v.Apps, v.HostALPN = []string{}, []string{}
 	if t, err := proto.Parse(in.Config); err == nil {
-		v.Type, v.Network = t.Type(), t.Network()
-		v.Shared = proto.Shared(t)
-		v.NodeCert = t.NodeCert()
-		v.HostALPN, v.HostFragment = domain.HostALPNOf(t), domain.HostFragmentOf(t)
-		for _, f := range apps.For(proto.NeedsOf(t)) {
-			v.Apps = append(v.Apps, string(f))
-		}
-		v.Dest, v.ServerNames = presets.Dest(t)
-		c := t.Ext().Client
-		v.Client, v.ClientSNI, v.ClientHost = ClientEndpoint{Server: c.Server, Port: c.Port, SNI: c.SNI, Host: c.Host}, proto.ClientSNI(t), proto.ClientHost(t)
-		if cdn := proto.CDNOf(t); cdn != nil {
-			v.Client.CDN = &ClientCDN{Header: cdn.Header, Trusted: cdn.Trusted}
-		}
-		v.CDNPossible = proto.CanCDN(t)
-		v.SNI443, v.SNI443Possible = proto.SNI443(t), proto.CanSNI443(t)
-		if proto.UsesFingerprint(t) {
-			fp := c.Fingerprint
-			v.Fingerprint = &fp
-		}
-		if t.Type() == "hysteria2" {
-			obfs := proto.Obfs(t)
-			v.Obfs = &obfs
-		}
-		if x, ok := proto.XHTTPOf(t); ok {
-			v.XHTTP = &x
-		}
-		if in.Preset == presets.Custom {
-			v.Title = t.Type()
-		}
-		if rt, err := proto.Parse(config); err == nil {
-			v.Fields = proto.SchemaFieldsOf(rt)
-		} else {
-			v.Fields = proto.SchemaFieldsOf(t)
-		}
-		if !hidesSecrets(ctx) {
-			v.ClientFormats = t.Ext().ClientFormats
-		}
+		viewTemplate(ctx, &v, in, t, config)
 	}
 	v.HasCustomCert = in.CertPem != ""
 	if in.CertPem != "" {
 		v.CertPEM = in.CertPem
 	}
 	if h.d.Nodes != nil {
-		hv, _ := h.d.Nodes.Health(in.NodeID)
-		for _, l := range hv.Listeners {
-			if l.Name == in.Name {
-				v.Status, v.Error = "ok", ""
-				if !l.OK {
-					v.Status, v.Error = "error", l.Error
-				}
+		v.Status, v.Error = h.listenerStatus(in, v.Status, v.Error)
+	}
+	return v
+}
+
+// autoView fills in what the automatic moves did to inbound id last and what the tuner sees.
+func (h *handlers) autoView(a *AutoView, id int64, last map[int64]db.InboundEvent) {
+	if e, ok := last[id]; ok {
+		a.Last = &AutoEvent{Kind: e.Kind, Old: e.OldValue, New: e.NewValue, Reason: e.Reason, At: store.Time(e.CreatedAt), Why: autoWhy(autotune.ParseWhy(e.Evidence))}
+	}
+	if h.d.Tuner == nil {
+		return
+	}
+	s, ok := h.d.Tuner.Status(id)
+	if !ok {
+		return
+	}
+	a.CutOff, a.Blocked, a.Reached, a.Stuck = s.CutOff, s.Blocked, s.Reached, s.Stuck
+	if s.CutOff {
+		since := s.Since.UTC()
+		a.Since = &since
+	}
+	if !s.TargetAt.IsZero() {
+		ok := s.TargetOK
+		a.TargetOK, a.TargetError = &ok, s.TargetError
+	}
+	if r := s.Reports; r.OK+r.Blocked > 0 {
+		a.Reports = &AutoReports{OK: r.OK, Blocked: r.Blocked, Networks: r.Networks, CutOff: r.CutOff()}
+	}
+}
+
+// viewTemplate fills in what the inbound's template t says; config is the template as the
+// reader gets it (viewInbound).
+func viewTemplate(ctx context.Context, v *InboundView, in db.Inbound, t proto.Template, config string) {
+	v.Type, v.Network = t.Type(), t.Network()
+	v.Shared = proto.Shared(t)
+	v.NodeCert = t.NodeCert()
+	v.HostALPN, v.HostFragment = domain.HostALPNOf(t), domain.HostFragmentOf(t)
+	for _, f := range apps.For(proto.NeedsOf(t)) {
+		v.Apps = append(v.Apps, string(f))
+	}
+	v.Dest, v.ServerNames = presets.Dest(t)
+	c := t.Ext().Client
+	v.Client, v.ClientSNI, v.ClientHost = ClientEndpoint{Server: c.Server, Port: c.Port, SNI: c.SNI, Host: c.Host}, proto.ClientSNI(t), proto.ClientHost(t)
+	if cdn := proto.CDNOf(t); cdn != nil {
+		v.Client.CDN = &ClientCDN{Header: cdn.Header, Trusted: cdn.Trusted}
+	}
+	v.CDNPossible = proto.CanCDN(t)
+	v.SNI443, v.SNI443Possible = proto.SNI443(t), proto.CanSNI443(t)
+	if proto.UsesFingerprint(t) {
+		fp := c.Fingerprint
+		v.Fingerprint = &fp
+	}
+	if t.Type() == "hysteria2" {
+		obfs := proto.Obfs(t)
+		v.Obfs = &obfs
+	}
+	if x, ok := proto.XHTTPOf(t); ok {
+		v.XHTTP = &x
+	}
+	if in.Preset == presets.Custom {
+		v.Title = t.Type()
+	}
+	if rt, err := proto.Parse(config); err == nil {
+		v.Fields = proto.SchemaFieldsOf(rt)
+	} else {
+		v.Fields = proto.SchemaFieldsOf(t)
+	}
+	if !hidesSecrets(ctx) {
+		v.ClientFormats = t.Ext().ClientFormats
+	}
+}
+
+// listenerStatus is how the inbound's listener is on its node, as its node last said; status
+// and reason stay as they are when the node said nothing of it.
+func (h *handlers) listenerStatus(in db.Inbound, status, reason string) (string, string) {
+	hv, _ := h.d.Nodes.Health(in.NodeID)
+	for _, l := range hv.Listeners {
+		if l.Name == in.Name {
+			status, reason = "ok", ""
+			if !l.OK {
+				status, reason = "error", l.Error
 			}
 		}
 	}
-	return v
+	return status, reason
 }
 
 func (h *handlers) listInbounds(ctx context.Context, in *listInboundsInput) (*inboundsOutput, error) {
@@ -752,21 +773,9 @@ func (h *handlers) updateInbound(ctx context.Context, in *patchInboundInput) (*i
 			}
 		}
 	}
-	p := domain.InboundPatch{Port: b.Port, Enabled: b.Enabled, Config: b.Config, SchemaFields: b.Fields,
-		ClientFormats: b.ClientFormats, ClearFormats: b.ClearClientFormats != nil && *b.ClearClientFormats,
-		Dest: b.Dest, ServerName: b.ServerName, Fingerprint: b.Fingerprint, Obfs: b.Obfs, XHTTP: b.XHTTP,
-		DisplayName: b.DisplayName, CertPEM: b.CertPEM, KeyPEM: b.KeyPEM, ClearCert: b.ClearCert != nil && *b.ClearCert,
-		Listen: b.Listen, AutoPort: b.AutoPort, AutoSNI: b.AutoSNI, Outbound: b.Outbound, ExitNodeID: b.ExitNodeID, PoolID: b.PoolID,
-		SNI443: b.SNI443, InAuto: b.InAuto, Tags: b.Tags, KeepClient: keepsClient(ctx)}
-	if c := b.Client; c != nil {
-		// The address clients connect to: like the panel's public host, not for a key.
-		if err := requireSession(ctx, "client"); err != nil {
-			return nil, err
-		}
-		p.Client = &domain.ClientEndpoint{Server: c.Server, Port: c.Port, SNI: c.SNI, Host: c.Host}
-		if c.CDN != nil {
-			p.Client.CDN = &proto.CDN{Header: c.CDN.Header, Trusted: c.CDN.Trusted}
-		}
+	p, err := inboundPatchOf(ctx, in)
+	if err != nil {
+		return nil, err
 	}
 	prev, row, err := h.d.Inbounds.Update(ctx, in.ID, p)
 	if errors.Is(err, domain.ErrClientEndpoint) {
@@ -775,6 +784,44 @@ func (h *handlers) updateInbound(ctx context.Context, in *patchInboundInput) (*i
 	if err != nil {
 		return nil, inboundError(err, b.Dest != nil)
 	}
+	h.inboundUpdated(ctx, in, p, prev, row)
+	last, err := h.lastAuto(ctx)
+	if err != nil {
+		return nil, err
+	}
+	v := h.viewInbound(ctx, row, last)
+	h.withSNIClash(ctx, &v)
+	return &inboundOutput{Body: v}, nil
+}
+
+// inboundPatchOf is the domain's patch of the request. The address clients connect to, like
+// the panel's public host, is not for a key (requireSession).
+func inboundPatchOf(ctx context.Context, in *patchInboundInput) (domain.InboundPatch, error) {
+	b := in.Body
+	p := domain.InboundPatch{Port: b.Port, Enabled: b.Enabled, Config: b.Config, SchemaFields: b.Fields,
+		ClientFormats: b.ClientFormats, ClearFormats: b.ClearClientFormats != nil && *b.ClearClientFormats,
+		Dest: b.Dest, ServerName: b.ServerName, Fingerprint: b.Fingerprint, Obfs: b.Obfs, XHTTP: b.XHTTP,
+		DisplayName: b.DisplayName, CertPEM: b.CertPEM, KeyPEM: b.KeyPEM, ClearCert: b.ClearCert != nil && *b.ClearCert,
+		Listen: b.Listen, AutoPort: b.AutoPort, AutoSNI: b.AutoSNI, Outbound: b.Outbound, ExitNodeID: b.ExitNodeID, PoolID: b.PoolID,
+		SNI443: b.SNI443, InAuto: b.InAuto, Tags: b.Tags, KeepClient: keepsClient(ctx)}
+	c := b.Client
+	if c == nil {
+		return p, nil
+	}
+	if err := requireSession(ctx, "client"); err != nil {
+		return domain.InboundPatch{}, err
+	}
+	p.Client = &domain.ClientEndpoint{Server: c.Server, Port: c.Port, SNI: c.SNI, Host: c.Host}
+	if c.CDN != nil {
+		p.Client.CDN = &proto.CDN{Header: c.CDN.Header, Trusted: c.CDN.Trusted}
+	}
+	return p, nil
+}
+
+// inboundUpdated audits the change of an inbound, prev before it and row after, and tells
+// whom it concerns.
+func (h *handlers) inboundUpdated(ctx context.Context, in *patchInboundInput, p domain.InboundPatch, prev, row db.Inbound) {
+	b := in.Body
 	admin := sessionOf(ctx).AdminID
 	if b.PoolID != nil {
 		h.d.Changes.PoliciesChanged()
@@ -797,13 +844,6 @@ func (h *handlers) updateInbound(ctx context.Context, in *patchInboundInput) (*i
 	if p.ForClients() || moved || b.PoolID != nil || b.Outbound != nil {
 		h.d.Changes.SlotsChanged()
 	}
-	last, err := h.lastAuto(ctx)
-	if err != nil {
-		return nil, err
-	}
-	v := h.viewInbound(ctx, row, last)
-	h.withSNIClash(ctx, &v)
-	return &inboundOutput{Body: v}, nil
 }
 
 // keepsClient: the caller may not change where clients connect (requireSession refuses it
@@ -862,37 +902,42 @@ func inboundError(err error, dest bool) error {
 	case errors.As(err, &name):
 		return huma.Error409Conflict("name_in_use", &huma.ErrorDetail{Location: "body.display_name", Message: "name_in_use", Value: name.Owner})
 	case errors.As(err, &edit):
-		if edit.Field == "fields" {
-			return huma.Error422UnprocessableEntity("invalid_config", &huma.ErrorDetail{Location: "body.fields." + edit.Err.Field, Message: edit.Err.Code, Value: edit.Err.Field})
-		}
-		if edit.Field == "client_formats" {
-			return huma.Error422UnprocessableEntity("invalid_config", &huma.ErrorDetail{Location: "body.client_formats", Message: edit.Err.Code, Value: edit.Err.Field})
-		}
-		// The client endpoint names its part: body.client.sni.
-		location := "body." + edit.Field
-		if part, ok := strings.CutPrefix(edit.Err.Field, "mikan.client."); ok && edit.Field == "client" {
-			location += "." + part
-		}
-		// And the CDN behind it: body.client.cdn.trusted.
-		if part, ok := strings.CutPrefix(edit.Err.Field, "mikan.cdn"); ok && edit.Field == "client" {
-			location += ".cdn" + part
-		}
-		// The XHTTP form names the setting: one location holds all of them.
-		var value any
-		if edit.Field == "xhttp" {
-			key := edit.Err.Field
-			for _, p := range []string{"xhttp-config.", "mikan.client.xhttp.xmux.", "mikan.client.xhttp."} {
-				key = strings.TrimPrefix(key, p)
-			}
-			value = key
-		}
-		return huma.Error422UnprocessableEntity("bad_"+edit.Field, &huma.ErrorDetail{Location: location, Message: edit.Err.Code, Value: value})
+		return editError(edit)
 	case dest && errors.As(err, &pe):
 		return huma.Error422UnprocessableEntity("bad_dest", &huma.ErrorDetail{Location: "body.dest", Message: pe.Code})
 	case dest && errors.As(err, &ne):
 		return huma.Error422UnprocessableEntity("bad_dest", &huma.ErrorDetail{Location: "body.dest", Message: "config_mihomo"})
 	}
 	return configError(portError(cascadeError(err, "exit_node_id")))
+}
+
+// editError maps a form field the template does not take to the field of the request.
+func editError(edit *domain.EditError) error {
+	if edit.Field == "fields" {
+		return huma.Error422UnprocessableEntity("invalid_config", &huma.ErrorDetail{Location: "body.fields." + edit.Err.Field, Message: edit.Err.Code, Value: edit.Err.Field})
+	}
+	if edit.Field == "client_formats" {
+		return huma.Error422UnprocessableEntity("invalid_config", &huma.ErrorDetail{Location: "body.client_formats", Message: edit.Err.Code, Value: edit.Err.Field})
+	}
+	// The client endpoint names its part: body.client.sni.
+	location := "body." + edit.Field
+	if part, ok := strings.CutPrefix(edit.Err.Field, "mikan.client."); ok && edit.Field == "client" {
+		location += "." + part
+	}
+	// And the CDN behind it: body.client.cdn.trusted.
+	if part, ok := strings.CutPrefix(edit.Err.Field, "mikan.cdn"); ok && edit.Field == "client" {
+		location += ".cdn" + part
+	}
+	// The XHTTP form names the setting: one location holds all of them.
+	var value any
+	if edit.Field == "xhttp" {
+		key := edit.Err.Field
+		for _, p := range []string{"xhttp-config.", "mikan.client.xhttp.xmux.", "mikan.client.xhttp."} {
+			key = strings.TrimPrefix(key, p)
+		}
+		value = key
+	}
+	return huma.Error422UnprocessableEntity("bad_"+edit.Field, &huma.ErrorDetail{Location: location, Message: edit.Err.Code, Value: value})
 }
 
 // configError maps a template's refusal, mikan's own or the node's mihomo's, to the
