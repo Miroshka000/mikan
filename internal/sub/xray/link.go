@@ -118,7 +118,7 @@ func Link(p model.Proxy) string {
 func security(q url.Values, p model.Proxy) {
 	t := p.TLS
 	if r := t.Reality; r != nil {
-		// The apps that take links dial REALITY through uTLS, as in their configs.
+		// As in the configs: chrome for a server that requires the post-quantum key exchange.
 		fp, _ := t.RealityFingerprint()
 		for k, v := range map[string]string{"security": "reality", "sni": t.SNI, "fp": fp, "pbk": r.PublicKey, "sid": r.ShortID} {
 			q.Set(k, v)

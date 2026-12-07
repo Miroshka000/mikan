@@ -26,7 +26,7 @@ import (
 const rejectTag = "REJECT"
 
 // Template renders the own sing-box template src for p, and the panel's proxies in it: those
-// sing-box carries, but of a name the template keeps for an outbound of its own.
+// sing-box carries, less those of a name the template keeps for an outbound of its own.
 func Template(p profile.Profile, src string) ([]byte, []model.Proxy, error) {
 	cfg, carried, err := templateConfig(p, src)
 	if err != nil {

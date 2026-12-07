@@ -44,8 +44,8 @@ func Render(ctx context.Context, p profile.Profile, g model.GroupNames, m routin
 }
 
 // RenderServed is Render's config and the panel's proxies in it, the servers of the answer:
-// those sing-box carries, but of an own template the ones whose name it keeps for an outbound
-// or a proxy of its own.
+// those sing-box carries, less those whose name an own template keeps for an outbound or a
+// proxy of its own.
 func RenderServed(ctx context.Context, p profile.Profile, g model.GroupNames, m routing.Mode, t model.Template) ([]byte, []model.Proxy, error) {
 	if t.Core == model.CoreSingBox {
 		return Template(p, t.Body)
