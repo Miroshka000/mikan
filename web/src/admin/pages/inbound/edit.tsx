@@ -3,10 +3,11 @@ import { RotateCcw } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { api, unwrap, type Inbound, type Schemas } from "../../../api/client";
 import { useFields } from "../../../lib/draft";
-import { fieldErrors, onFormError } from "../../../lib/fields";
+import { fieldErrors, looseErrors, onFormError } from "../../../lib/fields";
 import { qk, useInboundSchema, useNodes, usePools, usePresets, useSettings } from "../../../api/hooks";
 import { Disclosure } from "../../../components/layout";
 import { Drawer, DrawerFooter } from "../../../components/overlay";
+import { Refusals } from "../../../components/refusals";
 import { useToast } from "../../../components/toast";
 import { Button, Field, Segmented } from "../../../components/ui";
 import { XhttpTuning } from "./xhttp";
@@ -24,7 +25,7 @@ import { exitChangeNodes, inboundRoute } from "./exit-state";
 import { Editor, ValidateResult, hostPort, preloadEditor, useValidate } from "./shared";
 import { TargetPicker } from "./target";
 import { CdnSettings } from "./cdn";
-import { inboundFormOf, inboundPatch, listenOf, omittedSchemaKeys, rawFormatsOf, structuredChanges, type InboundExtras } from "./edit-model";
+import { editErrorPaths, inboundFormOf, inboundPatch, listenOf, omittedSchemaKeys, rawFormatsOf, structuredChanges, type InboundExtras } from "./edit-model";
 import { HostsSettings } from "./hosts";
 import { Select } from "../../../components/select";
 
@@ -49,6 +50,8 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
   const currentNode = allNodes.data?.find((n) => n.id === inbound?.node_id);
   const nodeRouter = !!currentNode?.sni_router;
   const nodeIsExpert = currentNode?.mode === "expert";
+  // The section of the protocol's own certificate and client formats.
+  const expert = nodeIsExpert || !!inbound?.has_custom_cert || !!inbound?.client_formats;
   const [certPem, setCertPem] = useState("");
   const [keyPem, setKeyPem] = useState("");
   const [clearCert, setClearCert] = useState(false);
@@ -169,6 +172,7 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
       }
     >
       <form id="edit-inbound" onSubmit={submit} className="pt-5" noValidate>
+        {inbound ? <Refusals list={looseErrors(errors, editErrorPaths(inbound, form, extras, expert))} /> : null}
         <Segmented
           block
           label={t("inbounds.tabs")}
@@ -485,7 +489,7 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
                   />
                 </Disclosure>
               ) : null}
-              {nodeIsExpert || inbound?.has_custom_cert || inbound?.client_formats ? (
+              {expert ? (
                 <Disclosure
                   title={t("inbounds.expertSection")}
                   sub={t("inbounds.expertSectionSub")}

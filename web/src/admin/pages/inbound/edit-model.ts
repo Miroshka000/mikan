@@ -6,7 +6,7 @@ import { t } from "../../../i18n";
 import { validFingerprint } from "../../../lib/fingerprints";
 import { destIsIP } from "../../../lib/format";
 import { cdnClient, cdnFormOf, type CdnForm } from "./cdn";
-import { fieldsEqual, normalizeFieldsForPatch, normalizeFieldsForSubmit, type FieldValues } from "./schema-model";
+import { fieldsEqual, normalizeFieldsForPatch, normalizeFieldsForSubmit, schemaErrorPaths, type FieldValues } from "./schema-model";
 import { listenAt, loopback, type ListenAt } from "./shared";
 import { XHTTP_DEFAULT, type XHTTP } from "./xhttp";
 
@@ -122,6 +122,25 @@ export function listenOf(f: Pick<InboundForm, "listenMode" | "listenIP">, i: Inb
   if (f.listenMode === "all") return "";
   if (f.listenMode === "local") return i && loopback(i.listen) ? i.listen : "127.0.0.1";
   return f.listenIP.trim();
+}
+
+/** Where clients connect, as the form edits it: through the CDN block, or the proxy block's own fields. */
+function clientErrorPaths(i: Inbound, f: InboundForm): string[] {
+  if (f.cdn?.on) return ["client.server", "client.port", ...(i.client_host ? ["client.host"] : []), ...(f.cdn.realIP ? ["client.cdn"] : [])];
+  return ["client.server", "client.port", ...(i.client_sni ? ["client.sni"] : [])];
+}
+
+/**
+ * The keys of the refusals the protocol's form shows under its fields, on any of its tabs; the
+ * others (the shared 443, the group of servers, a switch) go over the form. expert: the form
+ * shows the expert's section (the protocol's own certificate, the client formats).
+ */
+export function editErrorPaths(i: Inbound, f: InboundForm, x: Pick<InboundExtras, "schema" | "schemaFields">, expert: boolean): string[] {
+  const site = i.dest !== undefined ? ["dest", ...(destIsIP(f.dest) ? ["server_name"] : [])] : [];
+  const wire = [...(i.obfs !== undefined ? ["obfs"] : []), ...(i.fingerprint !== undefined ? ["fingerprint"] : []), ...(i.xhttp ? ["xhttp"] : [])];
+  const schema = x.schema ? schemaErrorPaths(x.schema, x.schemaFields, omittedSchemaKeys(i)) : [];
+  const own = expert ? ["cert_pem", "key_pem", "client_formats", "formats"] : [];
+  return ["display_name", "tags", "port", "config", "exit_node_id", "listen", ...site, ...wire, ...clientErrorPaths(i, f), ...schema, ...own];
 }
 
 /** The form's tabs: the main fields, the XHTTP tuning, the template. */

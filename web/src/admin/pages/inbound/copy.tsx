@@ -3,10 +3,11 @@ import { useEffect, useState, type FormEvent } from "react";
 import { api, unwrap, type Inbound, type Schemas } from "../../../api/client";
 import { qk, useNodes } from "../../../api/hooks";
 import { Drawer, DrawerFooter } from "../../../components/overlay";
+import { Refusals } from "../../../components/refusals";
 import { useToast } from "../../../components/toast";
 import { Field } from "../../../components/ui";
 import { t } from "../../../i18n";
-import { fieldErrors, onFormError } from "../../../lib/fields";
+import { looseErrors, onFormError } from "../../../lib/fields";
 import { destIsIP } from "../../../lib/format";
 import { nodeLabel } from "../../../lib/node-label";
 import { TargetPicker } from "./target";
@@ -40,9 +41,7 @@ export function CopyDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
       toast.ok(t("inbounds.copy.done", { name: v.sub_name, port: v.port }));
       onClose();
     },
-    onError: (e) => {
-      if (onFormError(e, toast, setErrors)) setErrors(fieldErrors(e));
-    },
+    onError: (e) => onFormError(e, toast, setErrors),
   });
   const reality = inbound?.dest !== undefined;
   const sameNode = nodeId === inbound?.node_id;
@@ -63,6 +62,8 @@ export function CopyDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
     copy.mutate(body);
   };
   const others = (nodes.data ?? []).length > 1;
+  // The refusals the fields show; the others (the template the other node's core refused) go over the form.
+  const shown = ["port", ...(others ? ["node_id"] : []), ...(reality ? ["dest", ...(destIsIP(dest) ? ["server_name"] : [])] : [])];
   return (
     <Drawer
       open={!!inbound}
@@ -76,6 +77,7 @@ export function CopyDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
       }
     >
       <form id="copy-inbound" onSubmit={submit} className="pt-5" noValidate>
+        <Refusals list={looseErrors(errors, shown)} />
         <p className="banner info mb-4" role="note">
           {t("inbounds.copy.lead")}
         </p>

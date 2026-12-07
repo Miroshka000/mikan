@@ -3,12 +3,13 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { api, unwrap, type Inbound, type Preset, type ProtocolSchema, type Schemas } from "../../../api/client";
 import { useInboundSchema, useNodes, usePresets } from "../../../api/hooks";
 import { Drawer, DrawerFooter } from "../../../components/overlay";
+import { Refusals } from "../../../components/refusals";
 import { SwitchRow } from "../../../components/switch";
 import { useToast } from "../../../components/toast";
 import { Button, Field, Pill, Segmented } from "../../../components/ui";
 import { t } from "../../../i18n";
 import { useFields } from "../../../lib/draft";
-import { onFormError } from "../../../lib/fields";
+import { looseErrors, onFormError } from "../../../lib/fields";
 import { destIsIP } from "../../../lib/format";
 import { nodeLabel } from "../../../lib/node-label";
 import { ExitPicker, ExitWarning, exitHint, refreshExits } from "../node-cascade-exit";
@@ -16,12 +17,14 @@ import { useWarp } from "../node-warp";
 import {
   REALITY_SITE_KEYS,
   SHARED_PORT,
+  addErrorPaths,
   addPlan,
   presetReality,
   routerPortNote,
   schemaReality,
   sni443On,
   sni443Possible,
+  type AddForm,
   type AddKind,
   type AddPlan,
 } from "./add-model";
@@ -127,9 +130,9 @@ export function AddDrawer({ node, onClose }: { node: Node | null; onClose: () =>
 
   const create = useAdd(nodeRouter, onClose, { setErrors, resetValidate });
 
+  const form: AddForm = { kind, preset, schema: chosenSchema, fields: schemaFields, config, displayName, port, reality, dest: extra.dest, sni: extra.sni, sni443, route: extra.route };
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const form = { kind, preset, schema: chosenSchema, fields: schemaFields, config, displayName, port, reality, dest: extra.dest, sni: extra.sni, sni443, route: extra.route };
     const plan = addPlan(form, nodeId);
     if (!plan) return;
     if ("errors" in plan) {
@@ -152,6 +155,7 @@ export function AddDrawer({ node, onClose }: { node: Node | null; onClose: () =>
       }
     >
       <form id="add-inbound" onSubmit={submit} className="pt-5" noValidate>
+        <Refusals list={looseErrors(errors, addErrorPaths(form))} />
         <div className="mb-4">
           <Segmented<AddKind>
             block

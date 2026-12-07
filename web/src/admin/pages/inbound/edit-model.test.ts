@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Inbound } from "../../../api/client";
-import { inboundFormOf, inboundPatch, listenOf, rawFormatsOf, type InboundExtras, type InboundForm } from "./edit-model";
+import { editErrorPaths, inboundFormOf, inboundPatch, listenOf, rawFormatsOf, type InboundExtras, type InboundForm } from "./edit-model";
 
 /** A VLESS REALITY protocol on TCP as the panel sends it. */
 const reality = (over: Partial<Inbound> = {}): Inbound => ({
@@ -162,5 +162,22 @@ describe("the PATCH of a protocol's form", () => {
   it("sends the protocol's own certificate, or drops it", () => {
     expect(patch(reality({ has_custom_cert: true, cert_pem: "A" }), {}, { clearCert: true })).toEqual({ body: { clear_cert: true } });
     expect(patch(reality(), {}, { certPem: " B ", keyPem: "K" })).toEqual({ body: { cert_pem: "B", key_pem: "K" } });
+  });
+});
+
+describe("the refusals of a protocol's form", () => {
+  const paths = (i: Inbound, edit: Partial<InboundForm> = {}, expert = false) => editErrorPaths(i, { ...inboundFormOf(i), ...edit }, { schemaFields: {} }, expert);
+
+  it("leaves to the banner over the form what no field of it shows", () => {
+    const shown = paths(reality());
+    for (const field of ["display_name", "port", "config", "dest", "fingerprint", "listen", "client.port"]) expect(shown).toContain(field);
+    for (const loose of ["sni443", "pool_id", "in_auto", "auto_port", "server_name", "obfs", "xhttp", "client.sni", "cert_pem", "formats.clash"]) expect(shown).not.toContain(loose);
+  });
+
+  it("follows what the form draws: the name for an IP, the CDN, the expert's section", () => {
+    expect(paths(reality(), { dest: "203.0.113.5:443" })).toContain("server_name");
+    const cdn = { on: true, domain: "cdn.example.com", port: "", host: "", realIP: true, header: "CF-Connecting-IP", cloudflare: true, nets: "" };
+    expect(paths(reality({ cdn_possible: true, client_host: true }), { cdn })).toEqual(expect.arrayContaining(["client.host", "client.cdn"]));
+    expect(paths(reality(), {}, true)).toEqual(expect.arrayContaining(["cert_pem", "key_pem", "client_formats", "formats"]));
   });
 });

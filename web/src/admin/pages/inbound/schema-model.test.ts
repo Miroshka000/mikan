@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ProtocolSchema } from "../../../api/client";
-import { defaultFieldsForSchema, fieldsEqual, isFieldVisible, normalizeFieldsForPatch, normalizeFieldsForSubmit, parseStringList } from "./schema-model";
+import { defaultFieldsForSchema, fieldsEqual, isFieldVisible, normalizeFieldsForPatch, normalizeFieldsForSubmit, parseStringList, schemaErrorPaths } from "./schema-model";
 
 const vlessSchema: ProtocolSchema = {
   type: "vless",
@@ -51,6 +51,14 @@ describe("schema-model", () => {
     expect(isFieldVisible(flowField, def)).toBe(true);
     expect(isFieldVisible(wsField, def)).toBe(false);
     expect(isFieldVisible(wsField, { ...def, transport: "ws" })).toBe(true);
+  });
+
+  it("names the refusals the form shows under its fields: the ones drawn, not the hidden", () => {
+    const def = defaultFieldsForSchema(vlessSchema);
+    const omit = new Set(["reality-config.dest", "reality-config.server-names"]);
+    const paths = schemaErrorPaths(vlessSchema, def, omit);
+    expect(paths).toEqual(["transport", "fields.transport", "security", "fields.security", "flow", "fields.flow", "reality-config.max-time-difference", "fields.reality-config.max-time-difference"]);
+    expect(schemaErrorPaths(vlessSchema, { ...def, transport: "ws" })).toContain("fields.ws-path");
   });
 
   it("forces security=tls for ws transport and normalizes lists/ints", () => {
