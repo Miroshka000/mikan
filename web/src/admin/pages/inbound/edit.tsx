@@ -1,80 +1,37 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { RotateCcw } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
-import { api, errorText, unwrap, type Inbound, type Schemas } from "../../../api/client";
-import { useFields } from "../../../lib/draft";
-import { useOpening } from "../../../lib/opening";
-import { fieldErrors, formErrors, looseErrors, onFormError } from "../../../lib/fields";
-import { qk, useInboundSchema, useNodes, usePools, usePresets, useSettings } from "../../../api/hooks";
+import { useEffect } from "react";
+import { type Inbound } from "../../../api/client";
+import { looseErrors } from "../../../lib/fields";
+import { useNodes, usePools, usePresets, useSettings } from "../../../api/hooks";
 import { Disclosure } from "../../../components/layout";
 import { Drawer, DrawerFooter } from "../../../components/overlay";
 import { Refusals } from "../../../components/refusals";
-import { useToast } from "../../../components/toast";
 import { Button, Field, Segmented } from "../../../components/ui";
 import { XhttpTuning } from "./xhttp";
 import { SchemaForm } from "./schema-form";
-import { type FieldValues } from "./schema-model";
 import { SwitchRow } from "../../../components/switch";
 import { t } from "../../../i18n";
 import { FingerprintSelect } from "../../../components/fingerprint-select";
 import { fingerprintLabel } from "../../../lib/fingerprints";
 import { hopPorts, MAX_HOP_PORTS } from "../../../lib/hop";
-import { ExitPicker, ExitWarning, exitHint, refreshExits } from "../node-cascade-exit";
+import { ExitPicker, ExitWarning, exitHint } from "../node-cascade-exit";
 import { useWarp } from "../node-warp";
-import { exitChangeNodes, inboundRoute } from "./exit-state";
-import { Editor, ValidateResult, hostPort, preloadEditor, useValidate } from "./shared";
+import { Editor, ValidateResult, hostPort, preloadEditor } from "./shared";
 import { RealitySite, Sni443Switch } from "./reality-site";
 import { CdnSettings } from "./cdn";
-import { editErrorPaths, inboundFormOf, inboundPatch, listenOf, omittedSchemaKeys, rawFormatsOf, structuredChanges, type InboundExtras } from "./edit-model";
+import { editErrorPaths, listenOf, omittedSchemaKeys } from "./edit-model";
+import { useInboundEditor } from "./edit-state";
 import { HostsSettings } from "./hosts";
 import { Select } from "../../../components/select";
 
-type PatchBody = Schemas["PatchInboundInputBody"];
-/** A save: the protocol, what changed and the opening of the drawer it was made in. */
-type SaveVars = { inbound: Inbound; body: PatchBody; at: number };
-
-/**
- * The PATCH of a protocol. Its answer closes the drawer, or gives the refusal to its form, only
- * while the opening it was made in lasts (useOpening): a slow save leaves alone the drawer the
- * admin has opened since, and refreshes the protocol it was made for.
- */
-function useSaveInbound(opening: { readonly current: number }, onClose: () => void, onRefused: (e: unknown) => void) {
-  const qc = useQueryClient();
-  const toast = useToast();
-  return useMutation({
-    mutationFn: ({ inbound, body }: SaveVars) => unwrap(api.PATCH("/api/v1/inbounds/{id}", { params: { path: { id: inbound.id } }, body })),
-    onSuccess: (_, { inbound, body, at }) => {
-      // A new way out moves the cascades of the node and of the exit nodes it leaves and takes.
-      if (body.outbound) {
-        const after = { outbound: body.outbound, exit_node_id: body.exit_node_id };
-        void refreshExits(qc, exitChangeNodes([{ node_id: inbound.node_id, before: inboundRoute(inbound), after }]));
-      } else void qc.invalidateQueries({ queryKey: qk.inbounds });
-      // The automatic-fix switches and the listen address change nothing clients get.
-      const autoOnly = Object.keys(body).every((k) => k === "auto_port" || k === "auto_sni" || k === "outbound" || k === "exit_node_id" || k === "pool_id" || k === "listen" || k === "tags");
-      toast.ok(autoOnly ? t("inbounds.savedAuto") : t("inbounds.saved"));
-      if (at === opening.current) onClose();
-    },
-    onError: (e, { at }) => {
-      if (at === opening.current) onRefused(e);
-      else toast.error(errorText(e));
-    },
-  });
-}
-
 export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onClose: () => void }) {
-  const toast = useToast();
   const presets = usePresets();
-  const schemas = useInboundSchema();
-  const validate = useValidate();
-  const { reset: resetValidate } = validate;
-  const [tab, setTab] = useState<"main" | "xhttp" | "config">("main");
-  const [form, set, replace] = useFields(() => inboundFormOf(null));
+  const { form, set, extra, setExtra, extras, schema: inboundSchema, errors, setErrors, clearError, tab, setTab, validate, save, configChanged, templateConflict, editConfig, resetStructuredEdits, submit } = useInboundEditor(inbound, onClose);
   const { port, dest, sni, fp, obfs, xhttp, outbound, exitNode, poolId, inAuto, name, config, autoPort, autoSni, listenMode, listenIP, clientServer, clientPort, clientSni, cdn, sni443, tags } = form;
-  const [schemaFields, setSchemaFields] = useState<FieldValues>({});
-  const [initialSchemaFields, setInitialSchemaFields] = useState<FieldValues>({});
+  const { schemaFields, certPem, keyPem, clearCert } = extra;
+  const { clash: clashRaw, singbox: singboxRaw, xray: xrayRaw, uri: uriRaw } = extra.formats;
   const pools = usePools();
   const allNodes = useNodes();
-  const [errors, setErrors] = useState<Record<string, string>>({});
   const settings = useSettings();
   // Asking for WARP asks the node: only for the warning of the way out through it.
   const warp = useWarp(inbound?.node_id ?? null, !!inbound && outbound === "warp");
@@ -83,31 +40,6 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
   const nodeIsExpert = currentNode?.mode === "expert";
   // The section of the protocol's own certificate and client formats.
   const expert = nodeIsExpert || !!inbound?.has_custom_cert || !!inbound?.client_formats;
-  const [certPem, setCertPem] = useState("");
-  const [keyPem, setKeyPem] = useState("");
-  const [clearCert, setClearCert] = useState(false);
-  const [clashRaw, setClashRaw] = useState("");
-  const [singboxRaw, setSingboxRaw] = useState("");
-  const [xrayRaw, setXrayRaw] = useState("");
-  const [uriRaw, setUriRaw] = useState("");
-  useEffect(() => {
-    if (!inbound) return;
-    setTab("main");
-    replace(inboundFormOf(inbound));
-    const init = (inbound.fields ?? {}) as FieldValues;
-    setSchemaFields(init);
-    setInitialSchemaFields(init);
-    setCertPem(inbound.cert_pem ?? "");
-    setKeyPem("");
-    setClearCert(false);
-    const formats = rawFormatsOf(inbound);
-    setClashRaw(formats.clash);
-    setSingboxRaw(formats.singbox);
-    setXrayRaw(formats.xray);
-    setUriRaw(formats.uri);
-    setErrors({});
-    resetValidate();
-  }, [inbound, replace, resetValidate]);
   // The config tab is a click away: have its editor on the way once the drawer has settled.
   useEffect(() => {
     if (!inbound) return;
@@ -115,62 +47,10 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
     return () => window.clearTimeout(id);
   }, [inbound]);
   const defaultName = presets.data?.find((p) => p.id === inbound?.preset)?.sub_name ?? "";
-  const editConfig = (v: string) => {
-    set.config(v);
-    setErrors(({ config: _, ...rest }) => rest);
-    validate.reset();
-  };
-  const opening = useOpening(inbound);
-  const save = useSaveInbound(opening, onClose, (e) => {
-    validate.reset();
-    if (onFormError(e, toast, (fields) => setErrors(formErrors(fields)))) {
-      const fields = fieldErrors(e);
-      setTab(fields.config ? "config" : fields.xhttp ? "xhttp" : "main");
-    }
-  });
-  const configChanged = !!inbound && config !== inbound.config;
-  const inboundSchema = schemas.data?.find((s) => s.type === inbound?.type);
   const omitSchemaKeys = omittedSchemaKeys(inbound);
-  const extras: InboundExtras = {
-    schema: inboundSchema,
-    schemaFields,
-    initialSchemaFields,
-    certPem,
-    keyPem,
-    clearCert,
-    formats: { clash: clashRaw, singbox: singboxRaw, xray: xrayRaw, uri: uriRaw },
-  };
-  const changes = inbound ? structuredChanges(inbound, extras) : null;
-  const templateConflict = configChanged && !!changes && (changes.schemaChanged || changes.formatsChanged);
-  const resetStructuredEdits = () => {
-    const init = rawFormatsOf(inbound);
-    setSchemaFields(initialSchemaFields);
-    setClashRaw(init.clash);
-    setSingboxRaw(init.singbox);
-    setXrayRaw(init.xray);
-    setUriRaw(init.uri);
-    clearError("config");
-  };
   const listen = listenOf(form, inbound);
   // Behind a proxy the port is what the proxy forwards to: it never moves on its own.
   const behindProxy = listenMode !== "all";
-  const clearError = (key: string) => setErrors(({ [key]: _, ...rest }) => rest);
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!inbound) return;
-    const plan = inboundPatch(inbound, form, extras);
-    // The errors' tab comes up: Save on another tab would do nothing visible.
-    if ("errors" in plan) {
-      setErrors(plan.errors);
-      setTab(plan.tab);
-      return;
-    }
-    if (Object.keys(plan.body).length === 0) {
-      onClose();
-      return;
-    }
-    save.mutate({ inbound, body: plan.body, at: opening.current });
-  };
   return (
     <Drawer
       open={!!inbound}
@@ -270,7 +150,7 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
                     onChange={(v) => {
                       if (configChanged) return;
                       set.obfs(v);
-                      setSchemaFields((sf) => ({ ...sf, obfs: v }));
+                      setExtra.schemaFields((sf) => ({ ...sf, obfs: v }));
                       setErrors(({ obfs: _, ...rest }) => rest);
                     }}
                     options={[
@@ -456,7 +336,7 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
                   <SchemaForm
                     schema={inboundSchema}
                     values={schemaFields}
-                    onChange={setSchemaFields}
+                    onChange={setExtra.schemaFields}
                     errors={errors}
                     disabled={configChanged}
                     omitKeys={omitSchemaKeys}
@@ -474,7 +354,7 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
                       <div className="text-[13px] font-semibold text-[var(--ink-700)]">{t("inbounds.expertCertTitle")}</div>
                       <p className="text-xs text-[var(--ink-500)]">{t("inbounds.expertCertHint")}</p>
                       {inbound?.has_custom_cert ? (
-                        <SwitchRow label={t("inbounds.expertCertClear")} checked={clearCert} onChange={setClearCert} />
+                        <SwitchRow label={t("inbounds.expertCertClear")} checked={clearCert} onChange={setExtra.clearCert} />
                       ) : null}
                       {!clearCert && (nodeIsExpert || inbound?.has_custom_cert) ? (
                         <>
@@ -485,7 +365,7 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
                               value={certPem}
                               disabled={!nodeIsExpert}
                               onChange={(e) => {
-                                setCertPem(e.target.value);
+                                setExtra.certPem(e.target.value);
                                 clearError("cert_pem");
                               }}
                               placeholder="-----BEGIN CERTIFICATE-----"
@@ -499,7 +379,7 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
                               value={keyPem}
                               disabled={!nodeIsExpert}
                               onChange={(e) => {
-                                setKeyPem(e.target.value);
+                                setExtra.keyPem(e.target.value);
                                 clearError("key_pem");
                               }}
                               placeholder="-----BEGIN PRIVATE KEY-----"
@@ -514,16 +394,16 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
                     <div className="text-[13px] font-semibold text-[var(--ink-700)]">{t("inbounds.expertFormatsTitle")}</div>
                     <p className="text-xs text-[var(--ink-500)]">{t("inbounds.expertFormatsHint")}</p>
                     <Field label="Clash / Mihomo (JSON)" htmlFor="ed-fmt-clash" error={errors["formats.clash"]}>
-                      <textarea id="ed-fmt-clash" className="input mono min-h-[72px]" value={clashRaw} disabled={configChanged || !nodeIsExpert} onChange={(e) => { setClashRaw(e.target.value); clearError("formats.clash"); }} placeholder='{"tfo": true}' spellCheck={false} />
+                      <textarea id="ed-fmt-clash" className="input mono min-h-[72px]" value={clashRaw} disabled={configChanged || !nodeIsExpert} onChange={(e) => { setExtra.formats((f) => ({ ...f, clash: e.target.value })); clearError("formats.clash"); }} placeholder='{"tfo": true}' spellCheck={false} />
                     </Field>
                     <Field label="sing-box (JSON)" htmlFor="ed-fmt-sb" error={errors["formats.singbox"]}>
-                      <textarea id="ed-fmt-sb" className="input mono min-h-[72px]" value={singboxRaw} disabled={configChanged || !nodeIsExpert} onChange={(e) => { setSingboxRaw(e.target.value); clearError("formats.singbox"); }} placeholder='{"tcp_fast_open": true}' spellCheck={false} />
+                      <textarea id="ed-fmt-sb" className="input mono min-h-[72px]" value={singboxRaw} disabled={configChanged || !nodeIsExpert} onChange={(e) => { setExtra.formats((f) => ({ ...f, singbox: e.target.value })); clearError("formats.singbox"); }} placeholder='{"tcp_fast_open": true}' spellCheck={false} />
                     </Field>
                     <Field label="Xray (JSON)" htmlFor="ed-fmt-xray" error={errors["formats.xray"]}>
-                      <textarea id="ed-fmt-xray" className="input mono min-h-[72px]" value={xrayRaw} disabled={configChanged || !nodeIsExpert} onChange={(e) => { setXrayRaw(e.target.value); clearError("formats.xray"); }} placeholder='{"mux": {"enabled": false}}' spellCheck={false} />
+                      <textarea id="ed-fmt-xray" className="input mono min-h-[72px]" value={xrayRaw} disabled={configChanged || !nodeIsExpert} onChange={(e) => { setExtra.formats((f) => ({ ...f, xray: e.target.value })); clearError("formats.xray"); }} placeholder='{"mux": {"enabled": false}}' spellCheck={false} />
                     </Field>
                     <Field label={t("inbounds.expertFormatsUri")} htmlFor="ed-fmt-uri" hint={t("inbounds.expertFormatsUriHint")} error={errors.client_formats}>
-                      <input id="ed-fmt-uri" className="input mono" value={uriRaw} disabled={configChanged || !nodeIsExpert} onChange={(e) => { setUriRaw(e.target.value); clearError("client_formats"); }} placeholder="vless://{uuid}@{server}:{port}?security=tls#{name}" spellCheck={false} autoComplete="off" />
+                      <input id="ed-fmt-uri" className="input mono" value={uriRaw} disabled={configChanged || !nodeIsExpert} onChange={(e) => { setExtra.formats((f) => ({ ...f, uri: e.target.value })); clearError("client_formats"); }} placeholder="vless://{uuid}@{server}:{port}?security=tls#{name}" spellCheck={false} autoComplete="off" />
                     </Field>
                   </div>
                 </Disclosure>

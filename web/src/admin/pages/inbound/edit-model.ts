@@ -93,6 +93,18 @@ export type InboundExtras = {
   formats: RawFormats;
 };
 
+/** The parts of the form beside its fields as the form keeps them: the schema is the schemas' list's. */
+export type EditorExtras = Omit<InboundExtras, "schema">;
+
+/**
+ * The parts beside the fields as inbound i starts them; with none, empty ones. The schema's
+ * fields are kept twice: as edited, and as they started, for the PATCH of what changed.
+ */
+export function extrasOf(i: Inbound | null): EditorExtras {
+  const fields = (i?.fields ?? {}) as FieldValues;
+  return { schemaFields: fields, initialSchemaFields: fields, certPem: i?.cert_pem ?? "", keyPem: "", clearCert: false, formats: rawFormatsOf(i) };
+}
+
 /** The schema's keys the form's own fields stand for: the REALITY site, the obfuscation, the XHTTP mode and path. */
 export function omittedSchemaKeys(i: Inbound | null): Set<string> {
   const keys = new Set<string>();
