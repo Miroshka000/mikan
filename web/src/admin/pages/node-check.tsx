@@ -274,8 +274,9 @@ export function NodeCheckDrawer({ node, onClose, actions }: { node: Node | null;
             <CheckList items={check.data.items} actions={actions} />
           ) : null}
         </div>
-        {node ? <RussiaCheck node={node} /> : null}
-        {node ? <NodeGeoCheck node={node} /> : null}
+        {/* Keyed by the node: a check under way or done for another node does not show here. */}
+        {node ? <RussiaCheck key={node.id} node={node} /> : null}
+        {node ? <NodeGeoCheck key={node.id} node={node} /> : null}
       </div>
     </Drawer>
   );

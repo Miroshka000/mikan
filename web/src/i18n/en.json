@@ -6931,6 +6931,7 @@
       "agree": "Every service sees the node in {country}",
       "disagree": "The services disagree; mostly {country}",
       "noV6": "The node has no IPv6",
+      "fromNode": "Node {node}",
       "noNodesTitle": "No nodes yet",
       "noNodesText": "A node runs the check: add one under Servers.",
       "error": {
