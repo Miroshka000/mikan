@@ -19,7 +19,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
@@ -190,14 +190,17 @@ fn save_state(s: &mut State) -> Result<()> {
     dir.write("state.json", data.as_bytes(), 0o600)
 }
 
-/// `docker`, whatever it answers.
+/// `docker`, whatever it answers. Each command for the addons has a time limit: a restore
+/// takes them down in its critical section, and an update brings them up after it.
 fn docker_output(args: &[&str]) -> Result<Output> {
-    Command::new("docker").args(args).stdin(Stdio::null()).output().with_context(|| format!("docker {}", args.join(" ")))
+    let mut cmd = Command::new("docker");
+    cmd.args(args);
+    docker::output_within(cmd, docker::COMPOSE_LIMIT)
 }
 
 /// `docker`; fails naming the command and what it said on stderr.
 fn docker(args: &[&str]) -> Result<Output> {
-    docker::check(docker_output(args)?).with_context(|| format!("docker {}", args.join(" ")))
+    docker::run(args, docker::COMPOSE_LIMIT)
 }
 
 /// `docker compose` for the addons' project; what it wrote to stdout.
@@ -455,7 +458,8 @@ pub fn down() {
 
 /// The bridge goes with mikan (mikan uninstall), after the addons are down.
 pub fn drop_network() {
-    let _ = crate::system::succeeds("docker", &["network", "rm", NETWORK]);
+    // A network that is not there, or still in use, stays: uninstall goes on either way.
+    let _ = docker_output(&["network", "rm", NETWORK]);
 }
 
 /// Writes this command's version into the state the panel reads when it is not there yet:

@@ -282,7 +282,19 @@ pub fn version() -> Option<String> {
 }
 
 pub fn compose_ok() -> bool {
-    output("docker", &["compose", "version"]).is_some()
+    ask(docker(&["compose", "version"]), ASK_LIMIT).is_some_and(|o| o.status.success())
+}
+
+/// `docker args`, to be run.
+fn docker(args: &[&str]) -> Command {
+    let mut cmd = Command::new("docker");
+    cmd.args(args);
+    cmd
+}
+
+/// `docker args` for up to limit; fails naming the command and what it said last on stderr.
+pub fn run(args: &[&str], limit: Duration) -> Result<Output> {
+    check(output_within(docker(args), limit)?).with_context(|| format!("docker {}", args.join(" ")))
 }
 
 /// Runs a command and hands each line of its output (stdout and stderr) to line.
@@ -545,9 +557,10 @@ pub fn pull(reference: &str, mut progress: impl FnMut(f64)) -> Result<()> {
     })
 }
 
-/// Whether the engine has the image already (a pulled one, or one loaded from an archive).
+/// Whether the engine has the image already (a pulled one, or one loaded from an archive);
+/// an engine that does not answer in time has not.
 pub fn image_present(reference: &str) -> bool {
-    crate::system::succeeds("docker", &["image", "inspect", reference])
+    ask(docker(&["image", "inspect", reference]), ASK_LIMIT).is_some_and(|o| o.status.success())
 }
 
 /// The longest `docker load` of an image archive: tens of megabytes from the disk.
@@ -578,7 +591,7 @@ pub fn compose(args: &[&str]) -> Command {
 
 /// The longest compose command: a stop waits out the containers' grace periods, an up may
 /// pull an image that is not there yet.
-const COMPOSE_LIMIT: Duration = Duration::from_secs(30 * 60);
+pub const COMPOSE_LIMIT: Duration = Duration::from_secs(30 * 60);
 
 /// Runs a compose command and fails with its output.
 pub fn compose_run(args: &[&str]) -> Result<Output> {
@@ -629,8 +642,8 @@ fn database_within(args: &[&str], limit: Duration) -> Result<Output> {
         Some(out) if out.status.success() => Ok(out),
         Some(out) => bail!("{what}: {}", String::from_utf8_lossy(&out.stderr).trim()),
         None => {
-            let _ =
-                Command::new("docker").args(["rm", "-f", &name]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+            // Whatever it answers: the error below says what happened.
+            let _ = ask(docker(&["rm", "-f", &name]), ASK_LIMIT);
             bail!("{what} did not finish in {} minutes and was stopped", limit.as_secs() / 60)
         }
     }
@@ -678,10 +691,12 @@ pub fn pull_postgres(progress: impl FnMut(f64)) -> Result<()> {
     pull(POSTGRES_IMAGE, progress)
 }
 
-/// Where a volume of the engine keeps its files; None when there is no such volume.
+/// Where a volume of the engine keeps its files; None when there is no such volume, or the
+/// engine does not answer in time.
 pub fn volume_mountpoint(name: &str) -> Option<std::path::PathBuf> {
-    output("docker", &["volume", "inspect", "--format", "{{.Mountpoint}}", name])
-        .map(|s| s.trim().to_owned())
+    ask(docker(&["volume", "inspect", "--format", "{{.Mountpoint}}", name]), ASK_LIMIT)
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
         .filter(|s| !s.is_empty())
         .map(std::path::PathBuf::from)
 }
@@ -691,10 +706,14 @@ fn with_stdin(mut cmd: Command, stdin: Option<&str>, limit: Duration) -> Result<
     let what = command_line(&cmd);
     let mut child =
         cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().with_context(|| format!("run {what}"))?;
-    if let Some(s) = stdin {
-        child.stdin.take().context("stdin")?.write_all(s.as_bytes())?;
-    }
-    drop(child.stdin.take());
+    let mut pipe = child.stdin.take().context("stdin")?;
+    let data = stdin.unwrap_or_default().as_bytes().to_vec();
+    // From a thread, so the limit holds for the write too: a command that reads nothing (a
+    // wedged dockerd) blocks a write past the pipe's buffer for good. A write that fails
+    // shows in what the command does with too little input.
+    thread::spawn(move || {
+        let _ = pipe.write_all(&data);
+    });
     wait_within(child, limit)?.with_context(|| format!("{what} did not finish in {} s and was stopped", limit.as_secs()))
 }
 
@@ -828,6 +847,23 @@ mod tests {
         assert_eq!(out.stdout, b"piped");
         let out = output_within(sh("read line || echo no-stdin"), Duration::from_secs(10)).unwrap();
         assert_eq!(out.stdout, b"no-stdin\n");
+        let out = with_stdin(sh("read line || echo no-stdin"), None, Duration::from_secs(10)).unwrap();
+        assert_eq!(out.stdout, b"no-stdin\n", "no text is an empty stdin");
+    }
+
+    // A command that reads nothing (a wedged dockerd) cannot hold the write of its stdin past
+    // the limit, however much there is: more than a pipe holds blocks the write.
+    #[test]
+    fn stdin_that_is_not_read_does_not_outlive_the_limit() {
+        let mut cmd = Command::new("sleep");
+        cmd.arg("30");
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || {
+            let big = "x".repeat(1 << 20);
+            let _ = tx.send(with_stdin(cmd, Some(&big), Duration::from_millis(300)).map_err(|e| format!("{e:#}")));
+        });
+        let got = rx.recv_timeout(Duration::from_secs(10)).expect("the write of stdin outlived the limit");
+        assert!(got.unwrap_err().contains("did not finish"));
     }
 
     #[test]

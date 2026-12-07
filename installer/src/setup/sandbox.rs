@@ -67,10 +67,9 @@ pub(super) fn node_host(image: &str, key: &str) -> Option<String> {
 /// The image checks a node's join key and names the port the panel will connect to. The
 /// key goes through the environment, not the command line.
 pub fn node_port(image: &str, key: &str) -> Result<u16> {
-    let out = sandboxed()
-        .env("MIKAN_NODE_JOIN", key)
-        .args(["-e", "MIKAN_NODE_JOIN", "--entrypoint", "/usr/local/bin/mikan-node", image, "key-port"])
-        .output()?;
+    let mut cmd = sandboxed();
+    cmd.env("MIKAN_NODE_JOIN", key).args(["-e", "MIKAN_NODE_JOIN", "--entrypoint", "/usr/local/bin/mikan-node", image, "key-port"]);
+    let out = docker::output_within(cmd, SANDBOX_LIMIT)?;
     let port = String::from_utf8_lossy(&out.stdout).trim().parse().ok();
     match port {
         Some(p) if out.status.success() => Ok(p),

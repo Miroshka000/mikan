@@ -312,10 +312,10 @@ fn start_relay(args: &[&str], new_token: Option<&str>) -> Result<()> {
             chown(state.join(ACME), Some(PANEL_UID), Some(PANEL_UID))?;
             write_token(state, token)?;
         }
-        run_quiet("docker", args)?;
-        if let Err(e) = run_quiet("docker", &["start", CONTAINER]) {
+        relay_docker(args)?;
+        if let Err(e) = relay_docker(&["start", CONTAINER]) {
             let _back = crate::signals::steadfast();
-            if run_quiet("docker", &["rm", "-f", CONTAINER]).is_err() {
+            if relay_docker(&["rm", "-f", CONTAINER]).is_err() {
                 return Err(e.context("the failed container could not be removed; its configuration was kept"));
             }
             return Err(e);
@@ -335,7 +335,17 @@ fn update_relay(args: &[&str], verify_https: impl FnOnce() -> Result<()>) -> Res
     let running = system::output("docker", &["container", "inspect", "--format", "{{.State.Running}}", CONTAINER])
         .context("inspect the running state of mikan-sub")?;
     let was_running = running.trim() == "true";
-    replace_relay(args, was_running, |args| run_quiet("docker", args), verify_https)
+    replace_relay(args, was_running, relay_docker, verify_https)
+}
+
+/// The longest one docker command of the relay may take: a create, start, stop, rename or rm
+/// of one container. The way back of a replace ignores Ctrl+C (signals::steadfast), so a
+/// wedged dockerd must not hold it for good.
+const DOCKER_LIMIT: Duration = Duration::from_secs(5 * 60);
+
+/// `docker args` within DOCKER_LIMIT.
+fn relay_docker(args: &[&str]) -> Result<()> {
+    docker::run(args, DOCKER_LIMIT).map(drop)
 }
 
 fn replace_relay(
