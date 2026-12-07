@@ -142,20 +142,20 @@ func (s *subscription) Inbounds(ctx context.Context) ([]submodel.Inbound, error)
 	if err != nil {
 		return nil, err
 	}
-	hosts, err := s.h.hosts(ctx, r.inbounds)
-	if err != nil {
-		return nil, err
+	hosts := r.hosts
+	if hosts == nil {
+		read, err := s.h.userHosts(ctx, s.u, r.inbounds, r.grants, r.group)
+		if err != nil {
+			return nil, err
+		}
+		hosts = &read
 	}
-	hidden, err := s.h.hidden(ctx, s.u, hosts, r.grants, r.group)
-	if err != nil {
-		return nil, err
-	}
-	out := inbounds(r.inbounds, hosts)
+	out := inbounds(r.inbounds, hosts.byInbound)
 	for i, in := range r.inbounds {
 		out[i].Override = s.cfg.addressOf(r.group, in.ID)
 		for j := range out[i].Hosts {
 			host := &out[i].Hosts[j]
-			why := hidden[host.ID]
+			why := hosts.hidden[host.ID]
 			host.Hidden = why != ""
 			if why != "" {
 				r.left = append(r.left, Left{Inbound: in, Host: host.ID, Address: host.Address, HostName: host.Name, Reason: why})
@@ -164,6 +164,26 @@ func (s *subscription) Inbounds(ctx context.Context) ([]submodel.Inbound, error)
 	}
 	s.reach = r
 	return out, nil
+}
+
+// userHosts are the hosts of a user's inbounds by inbound id, and those of them the user is
+// not shown by host id, with why (Handler.hidden).
+type userHosts struct {
+	byInbound map[int64][]db.InboundHost
+	hidden    map[int64]string
+}
+
+// userHosts reads the hosts of ins and which of them u, of group, is not shown.
+func (h *Handler) userHosts(ctx context.Context, u db.User, ins []db.Inbound, grants domain.GrantsLeft, group int64) (userHosts, error) {
+	byInbound, err := h.hosts(ctx, ins)
+	if err != nil {
+		return userHosts{}, err
+	}
+	hidden, err := h.hidden(ctx, u, byInbound, grants, group)
+	if err != nil {
+		return userHosts{}, err
+	}
+	return userHosts{byInbound: byInbound, hidden: hidden}, nil
 }
 
 // hidden are the hosts the user is not shown, by id, with why (Left*): by the state of the
@@ -240,6 +260,10 @@ type reach struct {
 	// left are the inbounds of all the user does not get, with why, and, once Inbounds read
 	// them, the hosts of its inbounds it is not shown: what a preview tells.
 	left []Left
+	// hosts are those of the inbounds the user may use on the nodes it could be placed on,
+	// read to place it in its balance groups (dropHidden): all of inbounds' among them, as
+	// the balancer only takes nodes away. nil when reach did not read them.
+	hosts *userHosts
 }
 
 // reach lists what u may use. grants is what is left of u's grants when the caller read it
@@ -290,7 +314,7 @@ func (h *Handler) reach(ctx context.Context, u db.User, cfg Config, grants domai
 		// groups) gives it nothing: no candidate either, or the group could place the client
 		// on it and leave it without the group's servers. A client placed on such a node is
 		// placed anew, and stays there once the node shows it something again.
-		if dark, err = h.dropHidden(ctx, u, all, serves, nodes, grants, group); err != nil {
+		if dark, out.hosts, err = h.dropHidden(ctx, u, all, serves, nodes, grants, group); err != nil {
 			return reach{}, err
 		}
 		place := h.balance.Nodes
@@ -314,30 +338,26 @@ func (h *Handler) reach(ctx context.Context, u db.User, cfg Config, grants domai
 }
 
 // dropHidden takes out of nodes those where u, of group, is shown no host of an inbound it
-// may use (serves), and says which it took; an inbound without hosts is reached at its
-// template's.
-func (h *Handler) dropHidden(ctx context.Context, u db.User, all []db.Inbound, serves func(db.Inbound) bool, nodes map[int64]bool, grants domain.GrantsLeft, group int64) (map[int64]bool, error) {
+// may use (serves), and says which it took, with the hosts it read for that; an inbound
+// without hosts is reached at its template's.
+func (h *Handler) dropHidden(ctx context.Context, u db.User, all []db.Inbound, serves func(db.Inbound) bool, nodes map[int64]bool, grants domain.GrantsLeft, group int64) (map[int64]bool, *userHosts, error) {
 	var ins []db.Inbound
 	for _, in := range all {
 		if nodes[in.NodeID] && serves(in) {
 			ins = append(ins, in)
 		}
 	}
-	hosts, err := h.hosts(ctx, ins)
+	hosts, err := h.userHosts(ctx, u, ins, grants, group)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	hidden, err := h.hidden(ctx, u, hosts, grants, group)
-	if err != nil {
-		return nil, err
-	}
-	if len(hidden) == 0 {
-		return nil, nil
+	if len(hosts.hidden) == 0 {
+		return nil, &hosts, nil
 	}
 	shows := map[int64]bool{}
 	for _, in := range ins {
-		list := hosts[in.ID]
-		if len(list) == 0 || slices.ContainsFunc(list, func(x db.InboundHost) bool { return hidden[x.ID] == "" }) {
+		list := hosts.byInbound[in.ID]
+		if len(list) == 0 || slices.ContainsFunc(list, func(x db.InboundHost) bool { return hosts.hidden[x.ID] == "" }) {
 			shows[in.NodeID] = true
 		}
 	}
@@ -348,7 +368,7 @@ func (h *Handler) dropHidden(ctx context.Context, u db.User, all []db.Inbound, s
 			dropped[id] = true
 		}
 	}
-	return dropped, nil
+	return dropped, &hosts, nil
 }
 
 // Inbound is in as the subscription module sees it, reached at hosts.
