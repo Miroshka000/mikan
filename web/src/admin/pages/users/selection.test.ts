@@ -10,8 +10,8 @@ describe("the choice of the users page", () => {
 
   it("stays as it is while the filter does", () => {
     expect(selectionFor(ticked, of)).toBe(ticked);
-    // The hidden left out are the page's default: written out or not, the same filter.
-    expect(selectionFor(ticked, filterKeyOf(search({ hidden: "hide" })))).toBe(ticked);
+    // Another page of the same filter, or its refresh, keeps it too: the key is the filter's.
+    expect(selectionFor(ticked, filterKeyOf(search()))).toBe(ticked);
   });
 
   it("ends once the filter changes, however: the rows ticked and everyone matching", () => {
