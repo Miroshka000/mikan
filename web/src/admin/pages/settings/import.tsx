@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, apiCodeText, errorText, unwrap, type Schemas } from "../../../api/client";
 import { useTariffs } from "../../../api/hooks";
 import { CardHead, FormActions } from "../../../components/layout";
@@ -26,13 +26,23 @@ const TOKEN: Partial<Record<Source, [Key, Key]>> = {
   "3xui": ["settings.import.xuiToken", "settings.import.xuiTokenHint"],
 };
 
+/** The other panel the users come from, and how to sign in to it. */
+type SourceForm = { kind: Source; url: string; username: string; password: string; token: string };
+
 /** Users from another panel: a preview first, then the import onto a chosen plan; both run
  * in the background and the card follows them. */
 export function ImportCard() {
   const qc = useQueryClient();
   const toast = useToast();
   const tariffs = useTariffs();
-  const [src, setSrc] = useState({ kind: "marzban" as Source, url: "", username: "", password: "", token: "" });
+  const [src, setSrc] = useState<SourceForm>({ kind: "marzban", url: "", username: "", password: "", token: "" });
+  // Grows with every change of the source: what a check is of, without the password and the
+  // token in the check's variables or in the state.
+  const [revision, setRevision] = useState(0);
+  const editSrc = useCallback((f: (s: SourceForm) => SourceForm) => {
+    setSrc(f);
+    setRevision((n) => n + 1);
+  }, []);
   const [tariff, setTariff] = useState<number | "">("");
   const job = useQuery({
     queryKey: ["import-status"],
@@ -44,28 +54,27 @@ export function ImportCard() {
   // Once an import is over the credentials are not kept, and lists of users are refreshed.
   useEffect(() => {
     if (st?.finished && st.mode === "import") {
-      setSrc((s) => ({ ...s, password: "", token: "" }));
+      editSrc((s) => ({ ...s, password: "", token: "" }));
       void qc.invalidateQueries({ queryKey: ["users"] });
       void qc.invalidateQueries({ queryKey: ["legacy-links"] });
     }
-  }, [st?.finished, st?.mode, qc]);
+  }, [st?.finished, st?.mode, qc, editSrc]);
   const body = () => ({ kind: src.kind, url: src.url.trim(), username: src.username.trim(), password: src.password, token: src.token.trim() });
   const started = (s: Schemas["JobState"]) => qc.setQueryData(["import-status"], s);
-  // A preview is of the source it was asked for: the key is kept once the panel took the check, and
-  // after the source changes (or while a check is on its way, or when it failed) nothing is
-  // brought over until it is checked again.
-  const sourceKey = [src.kind, src.url.trim(), src.username.trim(), src.password, src.token.trim()].join("\n");
-  const [checkedKey, setCheckedKey] = useState("");
+  // A preview is of the source it was asked for: its revision is kept once the panel took the
+  // check, and after the source changes (or while a check is on its way, or when it failed)
+  // nothing is brought over until it is checked again.
+  const [checkedRevision, setCheckedRevision] = useState(-1);
   const check = useMutation({
-    mutationFn: (_key: string) => unwrap(api.POST("/api/v1/import/preview", { body: body() })),
-    onMutate: () => setCheckedKey(""),
-    onSuccess: (s, key) => {
+    mutationFn: (_revision: number) => unwrap(api.POST("/api/v1/import/preview", { body: body() })),
+    onMutate: () => setCheckedRevision(-1),
+    onSuccess: (s, checked) => {
       started(s);
-      setCheckedKey(key);
+      setCheckedRevision(checked);
     },
     onError: (e) => toast.error(errorText(e)),
   });
-  const stale = check.isPending || checkedKey !== sourceKey;
+  const stale = check.isPending || checkedRevision !== revision;
   const run = useMutation({
     mutationFn: () => {
       const { kind, ...rest } = body();
@@ -80,10 +89,10 @@ export function ImportCard() {
   });
   const cancel = useMutation({ mutationFn: () => unwrap(api.DELETE("/api/v1/import", {})), onSuccess: () => void job.refetch(), onError: (e) => toast.error(errorText(e)) });
   const errors = fieldErrors(run.error);
-  const set = (k: keyof typeof src) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setSrc((s) => ({ ...s, [k]: e.target.value }));
+  const set = (k: keyof typeof src) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => editSrc((s) => ({ ...s, [k]: e.target.value }));
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    check.mutate(sourceKey);
+    check.mutate(revision);
   };
   const preview = st?.mode === "preview" && st.state === "done" ? st.preview : undefined;
   const report = st?.mode === "import" ? st.report : undefined;
