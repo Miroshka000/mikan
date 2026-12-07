@@ -67,7 +67,7 @@ pub enum Taken {
 }
 
 /// Takes the request file of dir, whatever it is: it goes first, so that the unit watching
-/// for it does not fire again and again (update.rs's request too, which tells the panel why
+/// for it does not fire again and again (the update's request too, update/exchange.rs, which tells the panel why
 /// a bad one is refused).
 pub fn take_file(dir: &Dir) -> Result<Taken> {
     if !dir.exists("request") {

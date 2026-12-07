@@ -34,7 +34,7 @@ const REMOTE_MIKAN: &str = "/usr/local/bin/mikan";
 /// with the node keys the new panel holds now.
 const UPDATE_TIMER: &str = "mikan-update.timer";
 
-/// The payment adapters' compose file (addon.rs).
+/// The payment adapters' compose file (addon/project.rs).
 const ADDONS_COMPOSE: &str = "/opt/mikan/addons/compose.yml";
 
 #[derive(clap::Args, Debug, Clone)]
