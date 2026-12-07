@@ -7364,7 +7364,10 @@
       "blocked": "Fix what is marked to apply.",
       "applied": "{n, plural, one {# change applied} other {# changes applied}}",
       "partial": "Applied {ok} of {n}: the rest stays in the changes",
-      "failed": "The changes did not apply: {error}"
+      "failed": "The changes did not apply: {error}",
+      "leaveTitle": "Leave without applying the changes?",
+      "leaveText": "The map's changes are not applied yet: leaving the page drops them.",
+      "leaveConfirm": "Leave"
     },
     "a11y": {
       "node": "Enter or Space picks a node, the arrows move the picked one, Escape lets it go.",

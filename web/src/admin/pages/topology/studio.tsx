@@ -2,10 +2,12 @@
 // the bar of the draft. It holds the draft (only what differs from the saved routes and from
 // the rules' saved ways out), checks it as it changes and applies it in an order the server
 // takes.
+import { useBlocker } from "@tanstack/react-router";
 import { ReactFlowProvider } from "@xyflow/react";
 import { TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import { errorText, type Inbound, type Schemas } from "../../../api/client";
+import { Confirm } from "../../../components/overlay";
 import { useToast } from "../../../components/toast";
 import { Button } from "../../../components/ui";
 import { t } from "../../../i18n";
@@ -219,6 +221,25 @@ function CanvasCard({ m, selection, setSelection, busy }: { m: Model; selection:
   );
 }
 
+/**
+ * The draft lives in the studio, which the page keeps while its view switches: leaving the
+ * page (or the tab) drops it, so that asks first while there is something not applied.
+ */
+function LeaveGuard({ pending }: { pending: boolean }) {
+  const leave = useBlocker({ shouldBlockFn: ({ current, next }) => pending && current.pathname !== next.pathname, enableBeforeUnload: () => pending, withResolver: true });
+  return (
+    <Confirm
+      open={leave.status === "blocked"}
+      onOpenChange={(open) => !open && leave.reset?.()}
+      title={t("topology.draft.leaveTitle")}
+      text={t("topology.draft.leaveText")}
+      confirm={t("topology.draft.leaveConfirm")}
+      danger
+      onConfirm={() => leave.proceed?.()}
+    />
+  );
+}
+
 export function Studio({ nodes, inbounds, actions }: { nodes: readonly Node[]; inbounds: readonly Inbound[]; actions: TopologyViewProps }) {
   const m = useTopologyModel(nodes, inbounds);
   const layer = m.routing.layer;
@@ -226,6 +247,7 @@ export function Studio({ nodes, inbounds, actions }: { nodes: readonly Node[]; i
   const apply = useApplyToast(m.settle);
   const busy = apply.isPending;
   const pick = (c: Change) => setSelection(c.kind === "route" ? { kind: "source", key: c.key } : { kind: "node", id: serverNodeId(c.node) });
+  const pending = draftSize(m.draft) + m.rules.size > 0;
   return (
     <ReactFlowProvider>
       <div className="topo">
@@ -247,6 +269,7 @@ export function Studio({ nodes, inbounds, actions }: { nodes: readonly Node[]; i
           onPick={pick}
           onPickRule={(id) => setSelection({ kind: "rule", id })}
         />
+        <LeaveGuard pending={pending} />
       </div>
     </ReactFlowProvider>
   );
