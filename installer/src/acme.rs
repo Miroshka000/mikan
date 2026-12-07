@@ -49,7 +49,7 @@ pub fn front() -> Option<Front> {
 
 /// The local port the panel answers the challenge on: the first free one from 18080.
 pub fn free_port() -> u16 {
-    (18080..18180).find(|&p| system::port_owner(p, Proto::Tcp).is_none()).unwrap_or(18080)
+    system::free_tcp_port(18080..18180).unwrap_or(18080)
 }
 
 /// What MIKAN_ACME_LISTEN is set to for port.

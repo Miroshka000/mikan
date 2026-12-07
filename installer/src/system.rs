@@ -241,17 +241,33 @@ fn proc_owner(port: u16, proto: Proto) -> Option<String> {
     tables.iter().filter_map(|t| fs::read_to_string(t).ok()).any(|text| proc_listening(&text, port, proto)).then(|| "?".into())
 }
 
-/// Whether /proc/net/{tcp,udp}[6] text has a socket listening on port: state 0A for TCP,
-/// 07 (the only one a bound UDP socket has) for UDP.
+/// Whether /proc/net/{tcp,udp}[6] text has a socket listening on port.
 fn proc_listening(table: &str, port: u16, proto: Proto) -> bool {
+    listening_in(table, proto).any(|p| p == port)
+}
+
+/// The ports of /proc/net/{tcp,udp}[6] text that a socket listens on: state 0A for TCP, 07
+/// (the only one a bound UDP socket has) for UDP.
+fn listening_in(table: &str, proto: Proto) -> impl Iterator<Item = u16> + '_ {
     let state = match proto {
         Proto::Tcp => "0A",
         Proto::Udp => "07",
     };
-    table.lines().skip(1).any(|l| {
+    table.lines().skip(1).filter_map(move |l| {
         let f: Vec<&str> = l.split_whitespace().collect();
-        f.len() > 3 && f[3] == state && f[1].rsplit(':').next().and_then(|p| u16::from_str_radix(p, 16).ok()) == Some(port)
+        (f.len() > 3 && f[3] == state).then(|| f[1].rsplit(':').next().and_then(|p| u16::from_str_radix(p, 16).ok())).flatten()
     })
+}
+
+/// The first of candidates no TCP socket listens on, from one read of the kernel's tables
+/// (port_owner runs ss for each port it is asked about).
+pub fn free_tcp_port(candidates: impl IntoIterator<Item = u16>) -> Option<u16> {
+    let used: std::collections::HashSet<u16> = ["/proc/net/tcp", "/proc/net/tcp6"]
+        .iter()
+        .filter_map(|t| fs::read_to_string(t).ok())
+        .flat_map(|text| listening_in(&text, Proto::Tcp).collect::<Vec<_>>())
+        .collect();
+    candidates.into_iter().find(|p| *p != 0 && !used.contains(p))
 }
 
 /// The first process of a line of `ss -p`.

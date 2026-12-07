@@ -815,7 +815,7 @@ fn running_services() -> Result<Vec<String>> {
     Ok(compose(&["ps", "--status", "running", "--services"])?.lines().map(str::to_owned).collect())
 }
 
-fn new_token() -> String {
+fn new_token() -> Result<String> {
     setup::token(48, b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
 }
 
@@ -923,12 +923,12 @@ fn put(id: &str, mut next: Installed, say: &mut dyn FnMut(&str)) -> Result<()> {
     }
     next.token = match same {
         Some(b) if !b.token.is_empty() => b.token.clone(),
-        _ => new_token(),
+        _ => new_token()?,
     };
     if next.v2() {
         next.panel_token = match same {
             Some(b) if !b.panel_token.is_empty() => b.panel_token.clone(),
-            _ => new_token(),
+            _ => new_token()?,
         };
         if state.panel_api.is_empty() {
             state.panel_api = free_listen(&state);
