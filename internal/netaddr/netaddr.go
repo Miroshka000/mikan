@@ -63,13 +63,16 @@ var metadata = []netip.Addr{
 }
 
 // Metadata says whether a is a cloud's metadata service outside the link-local range, judged
-// as Unwrap has it and without its zone.
-func Metadata(a netip.Addr) bool { return slices.Contains(metadata, Unwrap(a).WithZone("")) }
+// as Unwrap has it.
+func Metadata(a netip.Addr) bool { return slices.Contains(metadata, Unwrap(a)) }
 
-// Unwrap is the address a dial judges: an IPv4-mapped one as IPv4, and an IPv4 address inside
-// the NAT64 prefix as itself, so 64:ff9b::a9fe:a9fe does not reach 169.254.169.254.
+// Unwrap is the address a dial judges: an IPv4-mapped one as IPv4, an IPv4 address inside
+// the NAT64 prefix as itself, so 64:ff9b::a9fe:a9fe does not reach 169.254.169.254, and none
+// with a zone. No prefix holds an address with a zone (netip), while Linux dials one that is
+// not link-local the same with a zone or without: 64:ff9b::a9fe:a9fe%eth0 is the metadata
+// service all the same.
 func Unwrap(a netip.Addr) netip.Addr {
-	a = a.Unmap()
+	a = a.WithZone("").Unmap()
 	if nat64.Contains(a) {
 		b := a.As16()
 		return netip.AddrFrom4([4]byte{b[12], b[13], b[14], b[15]})

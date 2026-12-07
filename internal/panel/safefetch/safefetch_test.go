@@ -21,29 +21,30 @@ import (
 // however the address is written.
 func TestAddressPolicy(t *testing.T) {
 	for s, want := range map[string]bool{
-		"8.8.8.8":            true,
-		"2606:4700::1111":    true,
-		"203.0.113.20":       true,
-		"127.0.0.1":          false,
-		"::1":                false,
-		"::ffff:127.0.0.1":   false,
-		"10.1.2.3":           false,
-		"172.16.0.1":         false,
-		"192.168.1.1":        false,
-		"100.64.0.1":         false,
-		"169.254.169.254":    false,
-		"64:ff9b::a9fe:a9fe": false,
-		"fe80::1":            false,
-		"fd00::1":            false,
-		"224.0.0.1":          false,
-		"ff02::1":            false,
-		"0.0.0.0":            false,
-		"::":                 false,
-		"255.255.255.255":    false,
-		"2001:db8::1%eth0":   false,
-		"168.63.129.16":      false, // Azure's WireServer: public to Classify
-		"192.0.0.192":        false, // Oracle's metadata
-		"64:ff9b::a83f:8110": false, // the WireServer over NAT64
+		"8.8.8.8":                 true,
+		"2606:4700::1111":         true,
+		"203.0.113.20":            true,
+		"127.0.0.1":               false,
+		"::1":                     false,
+		"::ffff:127.0.0.1":        false,
+		"10.1.2.3":                false,
+		"172.16.0.1":              false,
+		"192.168.1.1":             false,
+		"100.64.0.1":              false,
+		"169.254.169.254":         false,
+		"64:ff9b::a9fe:a9fe":      false,
+		"fe80::1":                 false,
+		"fd00::1":                 false,
+		"224.0.0.1":               false,
+		"ff02::1":                 false,
+		"0.0.0.0":                 false,
+		"::":                      false,
+		"255.255.255.255":         false,
+		"2001:db8::1%eth0":        false,
+		"168.63.129.16":           false, // Azure's WireServer: public to Classify
+		"192.0.0.192":             false, // Oracle's metadata
+		"64:ff9b::a83f:8110":      false, // the WireServer over NAT64
+		"64:ff9b::a9fe:a9fe%eth0": false,
 	} {
 		if got := PublicAddr(netip.MustParseAddr(s)); got != want {
 			t.Errorf("%s: %v, want %v", s, got, want)
@@ -59,24 +60,29 @@ func TestAddressPolicy(t *testing.T) {
 // connection reaches.
 func TestAllowPrivate(t *testing.T) {
 	for s, want := range map[string]bool{
-		"8.8.8.8":            true,
-		"127.0.0.1":          true,
-		"::1":                true,
-		"10.1.2.3":           true,
-		"192.168.1.1":        true,
-		"100.64.0.1":         true,
-		"fd00::1":            true,
-		"169.254.169.254":    false,
-		"64:ff9b::a9fe:a9fe": false,
-		"fe80::1":            false,
-		"fd00:ec2::254":      false,
-		"fd20:ce::254":       false,
-		"100.100.100.200":    false,
-		"168.63.129.16":      false,
-		"192.0.0.192":        false,
-		"0.0.0.0":            false,
-		"224.0.0.1":          false,
-		"255.255.255.255":    false,
+		"8.8.8.8":         true,
+		"127.0.0.1":       true,
+		"::1":             true,
+		"10.1.2.3":        true,
+		"192.168.1.1":     true,
+		"100.64.0.1":      true,
+		"fd00::1":         true,
+		"169.254.169.254": false,
+		// A zone means a link's scope: no address the panel goes to carries one, and NAT64
+		// does not hide what is behind it.
+		"64:ff9b::a9fe:a9fe%eth0": false,
+		"64:ff9b::7f00:1%1":       false,
+		"fd00::1%eth0":            false,
+		"64:ff9b::a9fe:a9fe":      false,
+		"fe80::1":                 false,
+		"fd00:ec2::254":           false,
+		"fd20:ce::254":            false,
+		"100.100.100.200":         false,
+		"168.63.129.16":           false,
+		"192.0.0.192":             false,
+		"0.0.0.0":                 false,
+		"224.0.0.1":               false,
+		"255.255.255.255":         false,
 	} {
 		if err := AllowPrivate(netip.MustParseAddr(s)); (err == nil) != want || err != nil && !errors.Is(err, ErrBlocked) {
 			t.Errorf("AllowPrivate(%s): %v, want allowed=%v", s, err, want)

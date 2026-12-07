@@ -72,6 +72,8 @@ func TestCheckURL(t *testing.T) {
 		{"http://[fe80::1%25eth0]/x", ErrBlockedAddress, ErrBlockedAddress},
 		{"http://[::ffff:169.254.169.254]/x", ErrBlockedAddress, ErrBlockedAddress},
 		{"http://[64:ff9b::a9fe:a9fe]/x", ErrBlockedAddress, ErrBlockedAddress}, // 169.254.169.254 over NAT64
+		{"http://[64:ff9b::a9fe:a9fe%25eth0]/hook", ErrBlockedAddress, ErrBlockedAddress},
+		{"http://[64:ff9b::a83f:8110%25eth0]/x", ErrBlockedAddress, ErrBlockedAddress}, // the WireServer
 		{"http://[fd00:ec2::254]/latest/", ErrBlockedAddress, ErrBlockedAddress},
 		{"http://[fd20:ce::254]/", ErrBlockedAddress, ErrBlockedAddress},
 		{"http://100.100.100.200/latest/meta-data/", ErrBlockedAddress, ErrBlockedAddress},
@@ -133,28 +135,30 @@ func TestCheckURL(t *testing.T) {
 // address behind the form.
 func TestCheckAddr(t *testing.T) {
 	for addr, c := range map[string][2]error{ // [public only, allow local]
-		"8.8.8.8":                {nil, nil},
-		"2606:4700::1111":        {nil, nil},
-		"127.0.0.1":              {ErrLocalAddress, nil},
-		"::1":                    {ErrLocalAddress, nil},
-		"::ffff:127.0.0.1":       {ErrLocalAddress, nil},
-		"10.1.2.3":               {ErrLocalAddress, nil},
-		"::ffff:192.168.0.1":     {ErrLocalAddress, nil},
-		"fd12:3456::1":           {ErrLocalAddress, nil},
-		"100.64.0.1":             {ErrLocalAddress, nil},
-		"64:ff9b::a00:1":         {ErrLocalAddress, nil}, // 10.0.0.1 over NAT64
-		"169.254.169.254":        {ErrBlockedAddress, ErrBlockedAddress},
-		"::ffff:169.254.169.254": {ErrBlockedAddress, ErrBlockedAddress},
-		"64:ff9b::a9fe:a9fe":     {ErrBlockedAddress, ErrBlockedAddress},
-		"fe80::1":                {ErrBlockedAddress, ErrBlockedAddress},
-		"fe80::1%eth0":           {ErrBlockedAddress, ErrBlockedAddress},
-		"fd00:ec2::254":          {ErrBlockedAddress, ErrBlockedAddress},
-		"::ffff:100.100.100.200": {ErrBlockedAddress, ErrBlockedAddress},
-		"fd00:ec2::254%eth0":     {ErrBlockedAddress, ErrBlockedAddress},
-		"0.0.0.0":                {ErrBlockedAddress, ErrBlockedAddress},
-		"::":                     {ErrBlockedAddress, ErrBlockedAddress},
-		"224.0.0.251":            {ErrBlockedAddress, ErrBlockedAddress},
-		"255.255.255.255":        {ErrBlockedAddress, ErrBlockedAddress},
+		"8.8.8.8":                 {nil, nil},
+		"2606:4700::1111":         {nil, nil},
+		"127.0.0.1":               {ErrLocalAddress, nil},
+		"::1":                     {ErrLocalAddress, nil},
+		"::ffff:127.0.0.1":        {ErrLocalAddress, nil},
+		"10.1.2.3":                {ErrLocalAddress, nil},
+		"::ffff:192.168.0.1":      {ErrLocalAddress, nil},
+		"fd12:3456::1":            {ErrLocalAddress, nil},
+		"100.64.0.1":              {ErrLocalAddress, nil},
+		"64:ff9b::a00:1":          {ErrLocalAddress, nil}, // 10.0.0.1 over NAT64
+		"169.254.169.254":         {ErrBlockedAddress, ErrBlockedAddress},
+		"::ffff:169.254.169.254":  {ErrBlockedAddress, ErrBlockedAddress},
+		"64:ff9b::a9fe:a9fe":      {ErrBlockedAddress, ErrBlockedAddress},
+		"64:ff9b::a9fe:a9fe%eth0": {ErrBlockedAddress, ErrBlockedAddress},
+		"64:ff9b::7f00:1%1":       {ErrLocalAddress, nil},
+		"fe80::1":                 {ErrBlockedAddress, ErrBlockedAddress},
+		"fe80::1%eth0":            {ErrBlockedAddress, ErrBlockedAddress},
+		"fd00:ec2::254":           {ErrBlockedAddress, ErrBlockedAddress},
+		"::ffff:100.100.100.200":  {ErrBlockedAddress, ErrBlockedAddress},
+		"fd00:ec2::254%eth0":      {ErrBlockedAddress, ErrBlockedAddress},
+		"0.0.0.0":                 {ErrBlockedAddress, ErrBlockedAddress},
+		"::":                      {ErrBlockedAddress, ErrBlockedAddress},
+		"224.0.0.251":             {ErrBlockedAddress, ErrBlockedAddress},
+		"255.255.255.255":         {ErrBlockedAddress, ErrBlockedAddress},
 	} {
 		a := netip.MustParseAddr(addr)
 		for i, local := range []bool{false, true} {
@@ -175,17 +179,18 @@ func TestControl(t *testing.T) {
 		return safefetch.Dialer(policy(allowLocal), dialTimeout).Control
 	}
 	for address, c := range map[string][2]error{
-		"8.8.8.8:443":                 {nil, nil},
-		"[2606:4700::1111]:443":       {nil, nil},
-		"127.0.0.1:8080":              {ErrLocalAddress, nil},
-		"[::1]:8080":                  {ErrLocalAddress, nil},
-		"10.0.0.5:80":                 {ErrLocalAddress, nil},
-		"169.254.169.254:80":          {ErrBlockedAddress, ErrBlockedAddress},
-		"[fe80::1%eth0]:80":           {ErrBlockedAddress, ErrBlockedAddress},
-		"[fd00:ec2::254]:80":          {ErrBlockedAddress, ErrBlockedAddress},
-		"not-an-address:80":           {ErrBlockedAddress, ErrBlockedAddress},
-		"example.com:80":              {ErrBlockedAddress, ErrBlockedAddress}, // a name never reaches the dialer's check
-		"[::ffff:169.254.169.254]:80": {ErrBlockedAddress, ErrBlockedAddress},
+		"8.8.8.8:443":                  {nil, nil},
+		"[2606:4700::1111]:443":        {nil, nil},
+		"127.0.0.1:8080":               {ErrLocalAddress, nil},
+		"[::1]:8080":                   {ErrLocalAddress, nil},
+		"10.0.0.5:80":                  {ErrLocalAddress, nil},
+		"169.254.169.254:80":           {ErrBlockedAddress, ErrBlockedAddress},
+		"[fe80::1%eth0]:80":            {ErrBlockedAddress, ErrBlockedAddress},
+		"[fd00:ec2::254]:80":           {ErrBlockedAddress, ErrBlockedAddress},
+		"not-an-address:80":            {ErrBlockedAddress, ErrBlockedAddress},
+		"example.com:80":               {ErrBlockedAddress, ErrBlockedAddress}, // a name never reaches the dialer's check
+		"[::ffff:169.254.169.254]:80":  {ErrBlockedAddress, ErrBlockedAddress},
+		"[64:ff9b::a9fe:a9fe%eth0]:80": {ErrBlockedAddress, ErrBlockedAddress},
 	} {
 		for i, local := range []bool{false, true} {
 			got := control(local)("tcp", address, nil)

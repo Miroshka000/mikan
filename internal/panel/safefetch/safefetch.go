@@ -86,8 +86,12 @@ func PublicOnly(a netip.Addr) error {
 // AllowPrivate lets a connection go to this server, its network and a carrier's NAT as well
 // (an old panel on the same server, a receiver on the LAN, a Tailscale peer), still never to
 // a link-local address, a cloud's metadata service or one no unicast connection reaches:
-// ErrBlocked for those.
+// ErrBlocked for those. Nor to an address with a zone, as PublicAddr: a zone is a link's
+// scope, which a name never resolves to and none of those servers needs.
 func AllowPrivate(a netip.Addr) error {
+	if a.Zone() != "" {
+		return ErrBlocked
+	}
 	switch netaddr.Classify(a) {
 	case netaddr.Public, netaddr.Loopback, netaddr.Private, netaddr.Shared:
 		if !netaddr.Metadata(a) {
