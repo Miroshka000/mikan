@@ -81,7 +81,7 @@ export function rawFormatsOf(i: Inbound | null): RawFormats {
   };
 }
 
-/** What the form keeps beside its fields: the schema's form, the protocol's own certificate and the client formats. */
+/** What the PATCH reads beside the form's fields: the protocol's schema and the parts the form keeps beside its fields (EditorParts). */
 export type InboundExtras = {
   /** The protocol's schema; none for a type without one or before the schemas load. */
   schema?: ProtocolSchema;
@@ -93,14 +93,14 @@ export type InboundExtras = {
   formats: RawFormats;
 };
 
-/** The parts of the form beside its fields as the form keeps them: the schema is the schemas' list's. */
-export type EditorExtras = Omit<InboundExtras, "schema">;
+/** The parts beside the form's fields as the form keeps them: the schema's form, the protocol's own certificate and the client formats; the schema itself is the schemas' list's. */
+export type EditorParts = Omit<InboundExtras, "schema">;
 
 /**
  * The parts beside the fields as inbound i starts them; with none, empty ones. The schema's
  * fields are kept twice: as edited, and as they started, for the PATCH of what changed.
  */
-export function extrasOf(i: Inbound | null): EditorExtras {
+export function partsOf(i: Inbound | null): EditorParts {
   const fields = (i?.fields ?? {}) as FieldValues;
   return { schemaFields: fields, initialSchemaFields: fields, certPem: i?.cert_pem ?? "", keyPem: "", clearCert: false, formats: rawFormatsOf(i) };
 }

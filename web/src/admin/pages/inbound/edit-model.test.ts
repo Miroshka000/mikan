@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Inbound } from "../../../api/client";
 import { looseErrors } from "../../../lib/fields";
-import { editErrorPaths, extrasOf, inboundFormOf, inboundPatch, listenOf, type InboundExtras, type InboundForm } from "./edit-model";
+import { editErrorPaths, inboundFormOf, inboundPatch, listenOf, partsOf, type InboundExtras, type InboundForm } from "./edit-model";
 
 /** A VLESS REALITY protocol on TCP as the panel sends it. */
 const reality = (over: Partial<Inbound> = {}): Inbound => ({
@@ -42,7 +42,7 @@ const reality = (over: Partial<Inbound> = {}): Inbound => ({
 });
 
 /** The PATCH of the form of i with `edit` made, or its errors. */
-const patch = (i: Inbound, edit: Partial<InboundForm> = {}, extras: Partial<InboundExtras> = {}) => inboundPatch(i, { ...inboundFormOf(i), ...edit }, { ...extrasOf(i), ...extras });
+const patch = (i: Inbound, edit: Partial<InboundForm> = {}, extras: Partial<InboundExtras> = {}) => inboundPatch(i, { ...inboundFormOf(i), ...edit }, { ...partsOf(i), ...extras });
 
 /** The XHTTP tuning as the panel sends it: in the order of proto.XHTTPTuning's fields, not of the form's defaults. */
 const SERVER_XHTTP: NonNullable<Inbound["xhttp"]> = {
@@ -159,7 +159,7 @@ describe("the PATCH of a protocol's form", () => {
 describe("the parts of a protocol's form beside its fields", () => {
   it("start from the protocol: its schema's fields twice, its certificate without the key, its formats", () => {
     const i = reality({ fields: { flow: "xtls-rprx-vision" }, cert_pem: "CERT", client_formats: { clash: { tfo: true }, uri: "vless://{uuid}@{server}" } });
-    const x = extrasOf(i);
+    const x = partsOf(i);
     expect(x.schemaFields).toEqual({ flow: "xtls-rprx-vision" });
     expect(x.initialSchemaFields).toEqual(x.schemaFields);
     expect([x.certPem, x.keyPem, x.clearCert]).toEqual(["CERT", "", false]);
@@ -167,9 +167,9 @@ describe("the parts of a protocol's form beside its fields", () => {
   });
 
   it("are empty with no protocol, and make no PATCH of a protocol as it was", () => {
-    expect(extrasOf(null)).toEqual({ schemaFields: {}, initialSchemaFields: {}, certPem: "", keyPem: "", clearCert: false, formats: { clash: "", singbox: "", xray: "", uri: "" } });
+    expect(partsOf(null)).toEqual({ schemaFields: {}, initialSchemaFields: {}, certPem: "", keyPem: "", clearCert: false, formats: { clash: "", singbox: "", xray: "", uri: "" } });
     const i = reality({ cert_pem: "CERT", client_formats: { xray: { mux: { enabled: false } } } });
-    expect(inboundPatch(i, inboundFormOf(i), extrasOf(i))).toEqual({ body: {} });
+    expect(inboundPatch(i, inboundFormOf(i), partsOf(i))).toEqual({ body: {} });
   });
 });
 

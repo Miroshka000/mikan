@@ -19,7 +19,6 @@ import { XhttpTuning } from "./xhttp";
 export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onClose: () => void }) {
   const ed = useInboundEditor(inbound, onClose);
   const reads = useMainReads(inbound, ed.form.outbound);
-  const nodeIsExpert = reads.nodes?.find((n) => n.id === inbound?.node_id)?.mode === "expert";
   // The config tab is a click away: have its editor on the way once the drawer has settled.
   useEffect(() => {
     if (!inbound) return;
@@ -46,7 +45,7 @@ export function EditDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
       }
     >
       <form id="edit-inbound" onSubmit={ed.submit} className="pt-5" noValidate>
-        {inbound ? <Refusals list={looseErrors(errors, editErrorPaths(inbound, ed.form, ed.extras, expertShown(inbound, nodeIsExpert)))} /> : null}
+        {inbound ? <Refusals list={looseErrors(errors, editErrorPaths(inbound, ed.form, ed.extras, expertShown(inbound, reads.nodeIsExpert)))} /> : null}
         <Segmented
           block
           label={t("inbounds.tabs")}
@@ -90,8 +89,11 @@ function useMainReads(inbound: Inbound | null, outbound: Inbound["outbound"]): M
   const settings = useSettings();
   // Asking for WARP asks the node: only for the warning of the way out through it.
   const warp = useWarp(inbound?.node_id ?? null, !!inbound && outbound === "warp");
+  const node = nodes.data?.find((n) => n.id === inbound?.node_id);
   return {
     nodes: nodes.data,
+    node,
+    nodeIsExpert: node?.mode === "expert",
     pools: pools.data,
     fingerprint: settings.data?.client_fingerprint ?? "chrome",
     autoOff: { port: settings.data?.auto_port === false, sni: settings.data?.auto_sni === false },

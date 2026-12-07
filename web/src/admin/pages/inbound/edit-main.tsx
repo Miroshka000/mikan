@@ -24,6 +24,9 @@ import { SchemaForm } from "./schema-form";
 /** What the main tab shows beside the protocol, read by the drawer once for all its tabs. */
 export type MainReads = {
   nodes: Schemas["NodeInfo"][] | undefined;
+  /** The protocol's node, and whether it is in the expert mode. */
+  node: Schemas["NodeInfo"] | undefined;
+  nodeIsExpert: boolean;
   pools: Schemas["PoolView"][] | undefined;
   /** The settings' fingerprint: a protocol without its own goes with it. */
   fingerprint: string;
@@ -39,8 +42,7 @@ type Props = { inbound: Inbound; ed: InboundEditor; reads: MainReads };
 
 export function MainTab({ inbound, ed, reads }: Props) {
   const { form, set, errors, clearError, configChanged } = ed;
-  const node = reads.nodes?.find((n) => n.id === inbound.node_id);
-  const nodeIsExpert = node?.mode === "expert";
+  const { node, nodeIsExpert } = reads;
   return (
     <>
       <p className="banner info mb-4" role="note">
@@ -76,7 +78,7 @@ export function MainTab({ inbound, ed, reads }: Props) {
       </Disclosure>
       {ed.schema ? (
         <Disclosure title={t("inbounds.schemaSection")} sub={t("inbounds.schemaSectionSub")} open={inbound.preset === "custom" || Object.keys(errors).some((k) => k.startsWith("fields."))}>
-          <SchemaForm schema={ed.schema} values={ed.extra.schemaFields} onChange={ed.setExtra.schemaFields} errors={errors} disabled={configChanged} omitKeys={omittedSchemaKeys(inbound)} />
+          <SchemaForm schema={ed.schema} values={ed.parts.schemaFields} onChange={ed.setParts.schemaFields} errors={errors} disabled={configChanged} omitKeys={omittedSchemaKeys(inbound)} />
         </Disclosure>
       ) : null}
       {expertShown(inbound, nodeIsExpert) ? <ExpertSection inbound={inbound} ed={ed} nodeIsExpert={nodeIsExpert} /> : null}
@@ -116,7 +118,7 @@ function NameFields({ inbound, ed, reads, sharedPort }: Props & { sharedPort: bo
 
 /** How clients greet the node: Hysteria2's obfuscation and the TLS fingerprint, both part of the template. */
 function WireFields({ inbound, ed, reads }: Props) {
-  const { form, set, setExtra, errors, clearError, configChanged } = ed;
+  const { form, set, setParts, errors, clearError, configChanged } = ed;
   return (
     <>
       {inbound.obfs !== undefined ? (
@@ -127,7 +129,7 @@ function WireFields({ inbound, ed, reads }: Props) {
             onChange={(v) => {
               if (configChanged) return;
               set.obfs(v);
-              setExtra.schemaFields((sf) => ({ ...sf, obfs: v }));
+              setParts.schemaFields((sf) => ({ ...sf, obfs: v }));
               clearError("obfs");
             }}
             options={[

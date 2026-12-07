@@ -10,7 +10,7 @@ import { useFields } from "../../../lib/draft";
 import { fieldErrors, formErrors, onFormError } from "../../../lib/fields";
 import { useOpening } from "../../../lib/opening";
 import { refreshExits } from "../node-cascade-exit";
-import { extrasOf, inboundFormOf, inboundPatch, rawFormatsOf, structuredChanges, type EditTab, type InboundExtras } from "./edit-model";
+import { inboundFormOf, inboundPatch, partsOf, rawFormatsOf, structuredChanges, type EditTab, type InboundExtras } from "./edit-model";
 import { exitChangeNodes, inboundRoute } from "./exit-state";
 import { useValidate } from "./shared";
 
@@ -47,40 +47,81 @@ function useSaveInbound(opening: { readonly current: number }, onClose: () => vo
 }
 
 /**
- * The editor of protocol inbound, none while the drawer is shut: the form and the parts beside
- * it (extrasOf), started anew whenever the drawer opens on a protocol; the refusals by field and
- * the tab they are on; the check of the template; and the save of what changed (inboundPatch).
+ * The editor's state, none while the drawer is shut: the form and the parts beside it (partsOf),
+ * the refusals by field and the tab they are on, and the check of the template; all started anew
+ * whenever the drawer opens on a protocol.
  */
-export function useInboundEditor(inbound: Inbound | null, onClose: () => void) {
-  const toast = useToast();
-  const schemas = useInboundSchema();
+function useEditorState(inbound: Inbound | null) {
   const validate = useValidate();
   const { reset: resetValidate } = validate;
   const [tab, setTab] = useState<EditTab>("main");
   const [form, set, replace] = useFields(() => inboundFormOf(null));
-  const [extra, setExtra, replaceExtra] = useFields(() => extrasOf(null));
+  const [parts, setParts, replaceParts] = useFields(() => partsOf(null));
   const [errors, setErrors] = useState<Record<string, string>>({});
   useEffect(() => {
     if (!inbound) return;
     setTab("main");
     replace(inboundFormOf(inbound));
-    replaceExtra(extrasOf(inbound));
+    replaceParts(partsOf(inbound));
     setErrors({});
     resetValidate();
-  }, [inbound, replace, replaceExtra, resetValidate]);
+  }, [inbound, replace, replaceParts, resetValidate]);
   const clearError = (key: string) => setErrors(({ [key]: _, ...rest }) => rest);
+  return { validate, tab, setTab, form, set, parts, setParts, errors, setErrors, clearError };
+}
+
+type EditorState = ReturnType<typeof useEditorState>;
+
+/**
+ * What the editor sends: the PATCH of what changed (inboundPatch) with the protocol's schema,
+ * and its save, which closes only the drawer it was made in; the template typed over against
+ * the structured parts.
+ */
+function useEditorSubmit(inbound: Inbound | null, s: EditorState, onClose: () => void) {
+  const toast = useToast();
+  const schemas = useInboundSchema();
   const opening = useOpening(inbound);
   const save = useSaveInbound(opening, onClose, (e) => {
-    validate.reset();
-    if (onFormError(e, toast, (fields) => setErrors(formErrors(fields)))) {
-      const fields = fieldErrors(e);
-      setTab(fields.config ? "config" : fields.xhttp ? "xhttp" : "main");
-    }
+    s.validate.reset();
+    if (!onFormError(e, toast, (fields) => s.setErrors(formErrors(fields)))) return;
+    const fields = fieldErrors(e);
+    s.setTab(fields.config ? "config" : fields.xhttp ? "xhttp" : "main");
   });
-  const schema = schemas.data?.find((s) => s.type === inbound?.type);
-  const extras: InboundExtras = { schema, ...extra };
-  const configChanged = !!inbound && form.config !== inbound.config;
+  const schema = schemas.data?.find((x) => x.type === inbound?.type);
+  const extras: InboundExtras = { schema, ...s.parts };
+  const configChanged = !!inbound && s.form.config !== inbound.config;
   const changes = inbound ? structuredChanges(inbound, extras) : null;
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!inbound) return;
+    const plan = inboundPatch(inbound, s.form, extras);
+    // The errors' tab comes up: Save on another tab would do nothing visible.
+    if ("errors" in plan) {
+      s.setErrors(plan.errors);
+      s.setTab(plan.tab);
+    } else if (Object.keys(plan.body).length === 0) onClose();
+    else save.mutate({ inbound, body: plan.body, at: opening.current });
+  };
+  return {
+    schema,
+    extras,
+    save,
+    configChanged,
+    /** The template typed over on the config tab, and a structured part changed too: one of them has to go. */
+    templateConflict: configChanged && !!changes && (changes.schemaChanged || changes.formatsChanged),
+    submit,
+  };
+}
+
+/**
+ * The editor of protocol inbound, none while the drawer is shut: its state (useEditorState), the
+ * PATCH of what changed and its save (useEditorSubmit), and the template's edits against the
+ * structured parts.
+ */
+export function useInboundEditor(inbound: Inbound | null, onClose: () => void) {
+  const state = useEditorState(inbound);
+  const sending = useEditorSubmit(inbound, state, onClose);
+  const { set, setParts, parts, clearError, validate } = state;
   const editConfig = (v: string) => {
     set.config(v);
     clearError("config");
@@ -88,47 +129,11 @@ export function useInboundEditor(inbound: Inbound | null, onClose: () => void) {
   };
   // The template as typed wins over the structured parts: they go back to how they started.
   const resetStructuredEdits = () => {
-    setExtra.schemaFields(extra.initialSchemaFields);
-    setExtra.formats(rawFormatsOf(inbound));
+    setParts.schemaFields(parts.initialSchemaFields);
+    setParts.formats(rawFormatsOf(inbound));
     clearError("config");
   };
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!inbound) return;
-    const plan = inboundPatch(inbound, form, extras);
-    // The errors' tab comes up: Save on another tab would do nothing visible.
-    if ("errors" in plan) {
-      setErrors(plan.errors);
-      setTab(plan.tab);
-      return;
-    }
-    if (Object.keys(plan.body).length === 0) {
-      onClose();
-      return;
-    }
-    save.mutate({ inbound, body: plan.body, at: opening.current });
-  };
-  return {
-    form,
-    set,
-    extra,
-    setExtra,
-    extras,
-    schema,
-    errors,
-    setErrors,
-    clearError,
-    tab,
-    setTab,
-    validate,
-    save,
-    configChanged,
-    /** The template typed over on the config tab, and a structured part changed too: one of them has to go. */
-    templateConflict: configChanged && !!changes && (changes.schemaChanged || changes.formatsChanged),
-    editConfig,
-    resetStructuredEdits,
-    submit,
-  };
+  return { ...state, ...sending, editConfig, resetStructuredEdits };
 }
 
 export type InboundEditor = ReturnType<typeof useInboundEditor>;

@@ -30,22 +30,22 @@ export function ExpertSection({ inbound, ed, nodeIsExpert }: Props) {
 
 /** The protocol's own certificate and key: one kept can be dropped; a key typed replaces the kept one. */
 function CertFields({ inbound, ed, nodeIsExpert }: Props) {
-  const { extra, setExtra, errors, clearError } = ed;
+  const { parts, setParts, errors, clearError } = ed;
   return (
     <div className="mb-4 space-y-2 border-b border-[var(--hairline)] pb-4">
       <div className="text-[13px] font-semibold text-[var(--ink-700)]">{t("inbounds.expertCertTitle")}</div>
       <p className="text-xs text-[var(--ink-500)]">{t("inbounds.expertCertHint")}</p>
-      {inbound.has_custom_cert ? <SwitchRow label={t("inbounds.expertCertClear")} checked={extra.clearCert} onChange={setExtra.clearCert} /> : null}
-      {!extra.clearCert && (nodeIsExpert || inbound.has_custom_cert) ? (
+      {inbound.has_custom_cert ? <SwitchRow label={t("inbounds.expertCertClear")} checked={parts.clearCert} onChange={setParts.clearCert} /> : null}
+      {!parts.clearCert && (nodeIsExpert || inbound.has_custom_cert) ? (
         <>
           <Field label={t("inbounds.expertCertPem")} htmlFor="ed-cert-pem" error={errors.cert_pem}>
             <textarea
               id="ed-cert-pem"
               className="input mono min-h-[84px]"
-              value={extra.certPem}
+              value={parts.certPem}
               disabled={!nodeIsExpert}
               onChange={(e) => {
-                setExtra.certPem(e.target.value);
+                setParts.certPem(e.target.value);
                 clearError("cert_pem");
               }}
               placeholder="-----BEGIN CERTIFICATE-----"
@@ -56,10 +56,10 @@ function CertFields({ inbound, ed, nodeIsExpert }: Props) {
             <textarea
               id="ed-key-pem"
               className="input mono min-h-[84px]"
-              value={extra.keyPem}
+              value={parts.keyPem}
               disabled={!nodeIsExpert}
               onChange={(e) => {
-                setExtra.keyPem(e.target.value);
+                setParts.keyPem(e.target.value);
                 clearError("key_pem");
               }}
               placeholder="-----BEGIN PRIVATE KEY-----"
@@ -74,10 +74,10 @@ function CertFields({ inbound, ed, nodeIsExpert }: Props) {
 
 /** What each client format adds to the entry, and the link's template; the config tab rewriting the template locks them. */
 function FormatFields({ ed, nodeIsExpert }: Omit<Props, "inbound">) {
-  const { extra, setExtra, errors, clearError, configChanged } = ed;
+  const { parts, setParts, errors, clearError, configChanged } = ed;
   const locked = configChanged || !nodeIsExpert;
   const edit = (key: keyof RawFormats, errorKey: string) => (e: { target: { value: string } }) => {
-    setExtra.formats((f) => ({ ...f, [key]: e.target.value }));
+    setParts.formats((f) => ({ ...f, [key]: e.target.value }));
     clearError(errorKey);
   };
   return (
@@ -86,11 +86,11 @@ function FormatFields({ ed, nodeIsExpert }: Omit<Props, "inbound">) {
       <p className="text-xs text-[var(--ink-500)]">{t("inbounds.expertFormatsHint")}</p>
       {JSON_FORMATS.map((f) => (
         <Field key={f.key} label={f.label} htmlFor={f.id} error={errors[`formats.${f.key}`]}>
-          <textarea id={f.id} className="input mono min-h-[72px]" value={extra.formats[f.key]} disabled={locked} onChange={edit(f.key, `formats.${f.key}`)} placeholder={f.example} spellCheck={false} />
+          <textarea id={f.id} className="input mono min-h-[72px]" value={parts.formats[f.key]} disabled={locked} onChange={edit(f.key, `formats.${f.key}`)} placeholder={f.example} spellCheck={false} />
         </Field>
       ))}
       <Field label={t("inbounds.expertFormatsUri")} htmlFor="ed-fmt-uri" hint={t("inbounds.expertFormatsUriHint")} error={errors.client_formats}>
-        <input id="ed-fmt-uri" className="input mono" value={extra.formats.uri} disabled={locked} onChange={edit("uri", "client_formats")} placeholder="vless://{uuid}@{server}:{port}?security=tls#{name}" spellCheck={false} autoComplete="off" />
+        <input id="ed-fmt-uri" className="input mono" value={parts.formats.uri} disabled={locked} onChange={edit("uri", "client_formats")} placeholder="vless://{uuid}@{server}:{port}?security=tls#{name}" spellCheck={false} autoComplete="off" />
       </Field>
     </div>
   );
