@@ -4,9 +4,15 @@ import (
 	"context"
 	"database/sql"
 	"encoding/base64"
+	"encoding/json"
 	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,9 +23,13 @@ import (
 
 type fakeStore struct {
 	sessions map[int64][]db.Session
+	grants   map[string]db.AddonGrant
 }
 
-func (f *fakeStore) GetAddonGrant(context.Context, string) (db.AddonGrant, error) {
+func (f *fakeStore) GetAddonGrant(_ context.Context, id string) (db.AddonGrant, error) {
+	if g, ok := f.grants[id]; ok {
+		return g, nil
+	}
 	return db.AddonGrant{}, sql.ErrNoRows
 }
 
@@ -96,5 +106,48 @@ func TestSignature(t *testing.T) {
 	now = now.Add(TTL)
 	if p.Verify(ctx, "pager", sig) {
 		t.Fatal("an expired signature is accepted")
+	}
+}
+
+// A signed address serves files under the addon's /ui/ alone: a name that climbs out of it
+// (a router in front that did not clean it) is the bare 404, and the addon is asked nothing.
+func TestServeStaysUnderUI(t *testing.T) {
+	var mu sync.Mutex
+	var asked []string
+	addon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		asked = append(asked, r.URL.Path)
+		mu.Unlock()
+		_, _ = io.WriteString(w, "<html>")
+	}))
+	defer addon.Close()
+	dir := t.TempDir()
+	state, _ := json.Marshal(addons.State{Adapters: map[string]addons.Installed{"pager": {Protocol: addons.Protocol2, Kind: addons.KindUI,
+		Listen: addon.Listener.Addr().String(), Token: "t", Status: "running"}}})
+	if err := os.MkdirAll(filepath.Join(dir, "addons"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "addons", "state.json"), state, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	session := db.Session{IDHash: "mine", AdminID: 1, ExpiresAt: now.Add(auth.MaxTTL).Unix(), LastSeenAt: now.Unix()}
+	st := &fakeStore{sessions: map[int64][]db.Session{1: {session}}, grants: map[string]db.AddonGrant{"pager": {AddonID: "pager", Permissions: `["ui"]`}}}
+	log := slog.New(slog.DiscardHandler)
+	p := New(Deps{Addons: addons.New(dir, "", "dev", log, time.Now), Store: st, Log: log, Now: time.Now})
+	url, _ := p.URL("pager", addons.UI{Entry: "/ui/index.html"}, session)
+	base := "/" + strings.TrimSuffix(url, "index.html")
+	for name, want := range map[string]int{"../v2/info": http.StatusNotFound, "app/../../v2/events": http.StatusNotFound, "/v2/info": http.StatusNotFound,
+		"index.html": http.StatusOK} {
+		w := httptest.NewRecorder()
+		p.ServeHTTP(w, httptest.NewRequest(http.MethodGet, base+name, nil))
+		if w.Code != want {
+			t.Errorf("%q: %d, want %d", name, w.Code, want)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(asked) != 1 || asked[0] != "/ui/index.html" {
+		t.Fatalf("the addon was asked for %v", asked)
 	}
 }
