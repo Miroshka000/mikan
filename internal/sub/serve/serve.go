@@ -465,12 +465,14 @@ func (h *Handler) answer(w http.ResponseWriter, r *http.Request, sub Subscriptio
 		connHeader(hd, conn, cfg.ConnVersion, ps)
 		_, _ = w.Write(body)
 	case FormatSingBox:
-		body, err := h.render(ex, tpl, func(t model.Template) ([]byte, error) { return singbox.Render(ctx, prof, cfg.Groups, cfg.Mode, t) })
+		var ps []model.Proxy
+		body, err := h.render(ex, tpl, func(t model.Template) (body []byte, err error) {
+			body, ps, err = singbox.RenderServed(ctx, prof, cfg.Groups, cfg.Mode, t)
+			return body, err
+		})
 		if err != nil {
 			return h.profileFailed(w, cfg, ex, err)
 		}
-		// The servers of the answer are those sing-box carries, not the ones it left out.
-		ps := singbox.Carried(proxies)
 		ex.trace.profile(prof, ps)
 		profileHeaders(hd, format, profileTitle(cfg, vars))
 		connHeader(hd, conn, cfg.ConnVersion, ps)
@@ -481,6 +483,7 @@ func (h *Handler) answer(w http.ResponseWriter, r *http.Request, sub Subscriptio
 		if err != nil {
 			return h.profileFailed(w, cfg, ex, err)
 		}
+		// Every server xray carries gets a config of its own, of an own template too.
 		ps := xray.Carried(proxies)
 		ex.trace.profile(prof, ps)
 		profileHeaders(hd, format, "")

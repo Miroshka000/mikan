@@ -13,8 +13,11 @@ import (
 // a core that writes them its own way (sing-box), as it writes the panel's routing.
 type Parts struct {
 	// Proxies are the profile's in its order: the template's own the model holds
-	// (ReadProxy), then the panel's that went in.
+	// (ReadProxy), then the panel's that went in (Panel).
 	Proxies []model.Proxy
+	// Panel are the panel's proxies that went in: those of a name the template keeps for a
+	// proxy of its own stay out (Template).
+	Panel []model.Proxy
 	// Unread are the names of the template's own proxies the model cannot hold (ReadProxy):
 	// left out, as a core leaves out a proxy it cannot carry.
 	Unread []string
@@ -46,7 +49,7 @@ func TemplateParts(p profile.Profile, src string) (Parts, error) {
 			}
 		}
 	}
-	out.Proxies = append(out.Proxies, in...)
+	out.Proxies, out.Panel = append(out.Proxies, in...), in
 	for _, x := range anyList(cfg["proxy-groups"]) {
 		if g, ok := groupOfMap(x); ok {
 			out.Groups = append(out.Groups, g)

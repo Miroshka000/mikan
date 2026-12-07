@@ -25,45 +25,47 @@ import (
 // on: every connection through it is refused at once.
 const rejectTag = "REJECT"
 
-// Template renders the own sing-box template src for p.
-func Template(p profile.Profile, src string) ([]byte, error) {
-	cfg, err := templateConfig(p, src)
+// Template renders the own sing-box template src for p, and the panel's proxies in it: those
+// sing-box carries, but of a name the template keeps for an outbound of its own.
+func Template(p profile.Profile, src string) ([]byte, []model.Proxy, error) {
+	cfg, carried, err := templateConfig(p, src)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return json.MarshalIndent(cfg, "", "  ")
+	body, err := json.MarshalIndent(cfg, "", "  ")
+	return body, carried, err
 }
 
 // CheckTemplate finds what would break the configs made of src for p: JSON that does not
 // parse, outbounds without a tag or with one tag twice, a group that asks for servers in a
 // way the panel does not read, and what names an outbound or a rule set that is not there.
 func CheckTemplate(p profile.Profile, src string) error {
-	_, err := templateConfig(p, src)
+	_, _, err := templateConfig(p, src)
 	return err
 }
 
-// templateConfig is the config src makes for p, checked.
-func templateConfig(p profile.Profile, src string) (map[string]any, error) {
+// templateConfig is the config src makes for p, checked, and the panel's proxies in it.
+func templateConfig(p profile.Profile, src string) (map[string]any, []model.Proxy, error) {
 	cfg, err := model.ParseJSONTemplate(src)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if len(p.Proxies) == 0 {
-		return nil, model.ErrNoProxies
+		return nil, nil, model.ErrNoProxies
 	}
 	own, err := readOwnOutbounds(cfg)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	servers, carried := serversOf(p.Proxies, own.tags)
 	if len(servers) == 0 {
-		return nil, model.ErrNoProxies // nothing of the user's sing-box can carry
+		return nil, nil, model.ErrNoProxies // nothing of the user's sing-box can carry
 	}
 	reject := false
 	for _, x := range own.list {
 		rejected, err := fillAsk(x.(map[string]any), carried, p.Nodes)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		reject = reject || rejected
 	}
@@ -81,10 +83,10 @@ func templateConfig(p profile.Profile, src string) (map[string]any, error) {
 	// Checked before the panel's own rule goes in, for a refusal to name the admin's rules
 	// by their places.
 	if err := checkConfig(cfg); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	hostsDirect(cfg, p.Direct, direct)
-	return cfg, nil
+	return cfg, carried, nil
 }
 
 // ownOutbounds are a template's own outbounds: in its order, their tags, and the tag of the
