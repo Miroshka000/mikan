@@ -104,7 +104,7 @@ func TestSNIRouter(t *testing.T) {
 	r := &sniRouter{ln: ln, log: slog.New(slog.DiscardHandler)}
 	r.set(&nodeapi.SNIRouter{Routes: []nodeapi.SNIRoute{{Inbound: "a", Names: []string{"A.example.com."}}}, Default: "b"},
 		[]nodeapi.Inbound{{Name: "a", Port: aPort}, {Name: "b", Port: bPort}})
-	go r.serve(nil)
+	r.start(nil)
 	defer r.close()
 	c := helloTo(t, ln.Addr().String(), "a.example.com")
 	hitBy(t, aHits, c, "a routed name")
@@ -178,7 +178,7 @@ func TestFrontPageOnTheRouter(t *testing.T) {
 	r := &sniRouter{ln: ln, log: slog.New(slog.DiscardHandler), front: front}
 	r.set(&nodeapi.SNIRouter{Routes: []nodeapi.SNIRoute{{Inbound: "a", Names: []string{"a.example.com"}}}, Default: "a", Stub: []string{"node.example.com", ""}},
 		[]nodeapi.Inbound{{Name: "a", Port: aPort}})
-	go r.serve(nil)
+	r.start(nil)
 	defer r.close()
 
 	pool := x509.NewCertPool()

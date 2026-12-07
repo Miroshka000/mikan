@@ -158,7 +158,7 @@ func pageRouter(t *testing.T, tlsState *nodeapi.TLSFiles, stub ...string) string
 	front.set("cats", tlsState)
 	r := &sniRouter{ln: ln, log: slog.New(slog.DiscardHandler), front: front}
 	r.set(&nodeapi.SNIRouter{Stub: stub}, nil)
-	go r.serve(nil)
+	r.start(nil)
 	t.Cleanup(r.close)
 	return ln.Addr().String()
 }
