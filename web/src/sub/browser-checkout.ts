@@ -1,7 +1,20 @@
 import type { BrowserOrder } from "./shop";
 
+// A web purchase is kept in this browser while it is of use: its key asks the panel for the
+// outcome and, once applied, for the link of the subscription bought, so a return from the
+// payment page or a reload finds it again. Kept longer, it would open that subscription to
+// whoever uses the browser next (a shared computer).
+
 export type Checkout = { key: string; subToken: string; order?: BrowserOrder; reference?: string };
-type SavedCheckout = Checkout & { startedAt?: number };
+type SavedCheckout = Checkout & { startedAt?: number; doneAt?: number };
+
+/** The outcomes after which nothing is paid or applied any more. */
+export const ENDED_STATUSES: readonly string[] = ["failed", "expired", "refunded", "missing"];
+/** How long a checkout is kept from its start: the panel expires an unpaid invoice after a day. */
+const KEEP_MS = 48 * 3_600_000;
+/** How long an applied one is kept after its link first showed: enough to come back after a reload. */
+const KEEP_DONE_MS = 15 * 60_000;
+
 const storageKey = (root: string) => "mikan-checkout:" + root;
 const recordKey = (root: string, key: string) => storageKey(root) + ":order:" + key;
 
@@ -16,11 +29,21 @@ function readCheckout(key: string): SavedCheckout | null {
   }
 }
 
-export function remember(root: string, checkout: Checkout, operation: "start" | "update" | "clear" = "start"): boolean {
+/** Whether a saved checkout is past its use; one without its start is too. */
+function outdated(c: SavedCheckout, now: number): boolean {
+  if (c.startedAt === undefined || now - c.startedAt > KEEP_MS) return true;
+  return c.doneAt !== undefined && now - c.doneAt > KEEP_DONE_MS;
+}
+
+/**
+ * Saves a checkout as it starts, its reference as the panel gives it ("update"), that its
+ * link showed ("done": the first time counts) or that it is over ("clear").
+ */
+export function remember(root: string, checkout: Checkout, operation: "start" | "update" | "done" | "clear" = "start", now = Date.now()): boolean {
   try {
     const key = recordKey(root, checkout.key);
     if (operation === "start") {
-      localStorage.setItem(key, JSON.stringify({ ...checkout, startedAt: Date.now() }));
+      localStorage.setItem(key, JSON.stringify({ ...checkout, startedAt: now }));
       return true;
     }
     if (operation === "clear") {
@@ -29,16 +52,34 @@ export function remember(root: string, checkout: Checkout, operation: "start" | 
     }
     const current = readCheckout(key);
     if (!current) return false;
-    if (current.reference === checkout.reference) return true;
-    localStorage.setItem(key, JSON.stringify({ ...current, reference: checkout.reference ?? current.reference }));
+    const next = operation === "done" ? { ...current, doneAt: current.doneAt ?? now } : { ...current, reference: checkout.reference ?? current.reference };
+    if (next.reference !== current.reference || next.doneAt !== current.doneAt) localStorage.setItem(key, JSON.stringify(next));
     return true;
   } catch {
     return false;
   }
 }
 
-export function savedCheckout(root: string, subToken: string, reference?: string | null): Checkout | null {
+/** What a status of the checkout leaves of it: an applied one is kept a while for its link, one ended otherwise goes. */
+export function settle(root: string, checkout: Checkout, result: { status?: string; retryable?: boolean }, now = Date.now()): void {
+  if (result.status === "applied") remember(root, checkout, "done", now);
+  // A failed invoice that never opened can be asked again with the same key.
+  else if (ENDED_STATUSES.includes(result.status ?? "") && !result.retryable) remember(root, checkout, "clear");
+}
+
+/** Removes the checkouts of root that are past their use, and those that cannot be read. */
+function forgetOutdated(root: string, now: number) {
+  const prefix = storageKey(root) + ":order:";
+  const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)).filter((k): k is string => !!k?.startsWith(prefix));
+  for (const key of keys) {
+    const checkout = readCheckout(key);
+    if (!checkout || outdated(checkout, now)) localStorage.removeItem(key);
+  }
+}
+
+export function savedCheckout(root: string, subToken: string, reference?: string | null, now = Date.now()): Checkout | null {
   try {
+    forgetOutdated(root, now);
     let latest: SavedCheckout | null = null;
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);

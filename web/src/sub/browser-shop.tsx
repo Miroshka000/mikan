@@ -4,7 +4,7 @@ import { t, useLocale } from "../i18n";
 import { safeHref } from "../lib/url";
 import { checkoutRoot, hashAnchor, postJSON } from "./net";
 import { Shop, type ShopData } from "./shop";
-import { remember, savedCheckout, type Checkout } from "./browser-checkout";
+import { ENDED_STATUSES, remember, savedCheckout, settle, type Checkout } from "./browser-checkout";
 
 type Result = { status: string; token?: string; url?: string; code?: string; retryable?: boolean; reference?: string };
 
@@ -64,6 +64,7 @@ export function BrowserShop({ subToken = "", title, onRenewed }: { subToken?: st
         if (ctl.signal.aborted) return;
         if (r.status === 404 && ++missing >= 3) {
           setResult({ status: "missing" });
+          settle(checkoutRoot, checkout, { status: "missing" });
           return;
         }
         if (r.ok) {
@@ -72,6 +73,8 @@ export function BrowserShop({ subToken = "", title, onRenewed }: { subToken?: st
           }
           setPollFailed(false);
           setResult(r.data);
+          // The card shows the outcome until «Назад»; the browser keeps it only while it is of use.
+          settle(checkoutRoot, checkout, r.data);
           if (r.data.status !== "pending" && r.data.status !== "paid") return;
         } else if (r.status !== 404) setPollFailed(true);
       } catch {
@@ -107,7 +110,7 @@ export function BrowserShop({ subToken = "", title, onRenewed }: { subToken?: st
     const href = result.url && safeHref(result.url);
     const token = result.token || checkout.subToken;
     const sub = token ? checkoutRoot.slice(0, -"/shop".length) + "/" + encodeURIComponent(token) : "";
-    const failed = ["expired", "failed", "refunded", "missing"].includes(result.status ?? "");
+    const failed = ENDED_STATUSES.includes(result.status ?? "");
     const pending = !finished && !failed;
     const canRetry = result.retryable && checkout.order;
     const retry = async () => {
