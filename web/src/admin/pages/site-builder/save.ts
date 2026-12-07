@@ -30,6 +30,15 @@ function saveErrorText(e: unknown): string {
 }
 
 /**
+ * Makes the site the page of each node, all at once: a node that refuses is named with its
+ * reason, and does not keep the others from it.
+ */
+async function setOnNodes(nodes: SaveTarget["nodes"]): Promise<string[]> {
+  const settled = await Promise.allSettled(nodes.map((n) => unwrap(api.PATCH("/api/v1/nodes/{id}", { params: { path: { id: n.id } }, body: { front_page: "custom" } }))));
+  return settled.flatMap((r, i) => (r.status === "rejected" ? [`${nodes[i]!.name}: ${errorText(r.reason)}`] : []));
+}
+
+/**
  * Saves the site on the canvas: packs its files, keeps them in the panel and, when asked,
  * makes the site the page of the panel and of every node. A node that refuses is named; the
  * rest stay set.
@@ -49,21 +58,12 @@ export function useSaveSite(store: EditorStore) {
       if (singleSize > SITE_HTML_MAX_BYTES) throw new TooLarge(singleSize, SITE_HTML_MAX_BYTES, "single");
       await unwrap(api.PUT("/api/v1/settings/site-page", { body: { doc: JSON.stringify(doc), html: single, files } }));
       store.markSaved(editing);
-      const failed: string[] = [];
-      if (!target.everywhere) return { failed, dropped };
+      if (!target.everywhere) return { failed: [], dropped };
       if (!target.panelHas) await unwrap(api.PATCH("/api/v1/settings", { body: { site_template: "custom" } }));
-      for (const n of target.nodes) {
-        if (n.has) continue;
-        try {
-          await unwrap(api.PATCH("/api/v1/nodes/{id}", { params: { path: { id: n.id } }, body: { front_page: "custom" } }));
-        } catch {
-          failed.push(n.name);
-        }
-      }
-      return { failed, dropped };
+      return { failed: await setOnNodes(target.nodes.filter((n) => !n.has)), dropped };
     },
     onSuccess: ({ failed, dropped }, target) => {
-      if (failed.length) toast.error(t("siteBuilder.failedNodes", { names: failed.join(", ") }));
+      if (failed.length) toast.error(t("siteBuilder.failedNodes", { names: failed.join("; ") }));
       else toast.ok(target.everywhere ? t("siteBuilder.savedEverywhere") : t("siteBuilder.saved"));
       if (dropped) toast.ok(t("siteBuilder.singleDropped", { n: dropped }));
       for (const key of [sitePageKey, qk.settings, qk.nodes]) void qc.invalidateQueries({ queryKey: key });
