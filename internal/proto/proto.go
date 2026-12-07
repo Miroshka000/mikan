@@ -172,21 +172,23 @@ func normalize(v any) any {
 
 // Clone is a deep copy: the maps and lists of a template are its own.
 func (t Template) Clone() Template {
-	return Template(deepCopy(map[string]any(t)).(map[string]any))
+	return Template(DeepCopy(map[string]any(t)).(map[string]any))
 }
 
-func deepCopy(v any) any {
+// DeepCopy is v, a value as YAML or JSON decode it, with maps and lists of its own: the
+// maps and lists a decoder makes and []string are copied, other values kept as they are.
+func DeepCopy(v any) any {
 	switch x := v.(type) {
 	case map[string]any:
 		m := make(map[string]any, len(x))
 		for k, e := range x {
-			m[k] = deepCopy(e)
+			m[k] = DeepCopy(e)
 		}
 		return m
 	case []any:
 		l := make([]any, len(x))
 		for i, e := range x {
-			l[i] = deepCopy(e)
+			l[i] = DeepCopy(e)
 		}
 		return l
 	case []string:

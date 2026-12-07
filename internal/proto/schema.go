@@ -324,7 +324,7 @@ func SchemaFieldsOf(t Template) map[string]any {
 			if typ == "vless" || typ == "trojan" {
 				out["transport"] = Transport(t)
 			} else if v, exists := t[f.Key]; exists {
-				out[f.Key] = clone(v)
+				out[f.Key] = DeepCopy(v)
 			}
 		case "security":
 			if t.Ext().TLS == "node" {
@@ -338,7 +338,7 @@ func SchemaFieldsOf(t Template) map[string]any {
 			}
 		default:
 			if v, exists := t[f.Key]; exists {
-				out[f.Key] = clone(v)
+				out[f.Key] = DeepCopy(v)
 			}
 		}
 	}
@@ -461,7 +461,7 @@ func applySecuredTransport(t Template, typ string, fields map[string]any, fillSe
 		if xc == nil {
 			xc = map[string]any{}
 		} else {
-			xc = clone(xc).(map[string]any)
+			xc = DeepCopy(xc).(map[string]any)
 		}
 		if raw, ok := fields["xhttp-config"].(map[string]any); ok {
 			if mode, has := raw["mode"].(string); has {
@@ -510,7 +510,7 @@ func applySecuredTransport(t Template, typ string, fields map[string]any, fillSe
 		if rc == nil {
 			rc = map[string]any{}
 		} else {
-			rc = clone(rc).(map[string]any)
+			rc = DeepCopy(rc).(map[string]any)
 		}
 		if raw, ok := fields["reality-config"].(map[string]any); ok {
 			for _, k := range []string{"dest", "private-key"} {

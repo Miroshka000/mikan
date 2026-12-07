@@ -1,7 +1,6 @@
 package proto
 
 import (
-	"encoding/json"
 	"errors"
 	"net"
 
@@ -40,7 +39,7 @@ func Listener(t Template, name, listen, port string, slots []Slot, cert Cert, o 
 	l := make(map[string]any, len(t)+5)
 	for k, v := range t {
 		if k != extKey {
-			l[k] = clone(v)
+			l[k] = DeepCopy(v)
 		}
 	}
 	if listen == "" {
@@ -118,16 +117,4 @@ func users(t Template, slots []Slot, ext Ext) any {
 		}
 		return m
 	}
-}
-
-func clone(v any) any {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return v
-	}
-	var out any
-	if json.Unmarshal(b, &out) != nil {
-		return v
-	}
-	return out
 }

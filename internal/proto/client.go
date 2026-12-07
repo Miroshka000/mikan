@@ -197,13 +197,13 @@ func SetClientFormats(t Template, cf *ClientFormats) error {
 	}
 	m := map[string]any{}
 	if len(cf.Clash) > 0 {
-		m["clash"] = clone(cf.Clash)
+		m["clash"] = DeepCopy(cf.Clash)
 	}
 	if len(cf.Singbox) > 0 {
-		m["singbox"] = clone(cf.Singbox)
+		m["singbox"] = DeepCopy(cf.Singbox)
 	}
 	if len(cf.Xray) > 0 {
-		m["xray"] = clone(cf.Xray)
+		m["xray"] = DeepCopy(cf.Xray)
 	}
 	if cf.URI != "" {
 		m["uri"] = cf.URI
