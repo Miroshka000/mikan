@@ -376,6 +376,11 @@ pub fn out(l: &str) {
     let _ = writeln!(std::io::stdout(), "{l}");
 }
 
+/// out for stderr: a warning of an update (or of the menu's thread that runs one).
+pub fn warn(l: &str) {
+    let _ = writeln!(std::io::stderr(), "{l}");
+}
+
 fn addon_cmd(c: AddonCmd) -> anyhow::Result<()> {
     let panel = addon::panel_version()?;
     let mut say = out;

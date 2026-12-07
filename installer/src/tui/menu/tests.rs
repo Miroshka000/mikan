@@ -134,3 +134,27 @@ fn a_new_node_gets_the_command_and_the_key_apart() {
     assert!(!command.contains(key) && command.contains("--release 0.5.2.1 --join"), "{command}");
     assert!(text.starts_with("Node de-1 is added."));
 }
+
+// An update's thread that ends without its last word (a panic) ends the update for the
+// menu: otherwise busy() would hold the menu open for good, and after a dropped ssh session
+// the process would wait for it forever.
+#[test]
+fn an_update_thread_gone_without_a_word_ends_the_update() {
+    let mut m = menu_at(Section::Update);
+    let (tx, rx) = mpsc::channel();
+    tx.send(Upd::Line("Pulling".into())).unwrap();
+    drop(tx);
+    m.updating = Some(rx);
+    assert!(m.busy());
+    m.tick();
+    assert!(!m.busy());
+    assert_eq!(m.upd_lines, ["Pulling"]);
+    assert!(matches!(&m.upd_result, Some(Err(e)) if e.contains("stopped half way")), "{:?}", m.upd_result);
+    // One that said Done ends with what it said.
+    let (tx, rx) = mpsc::channel();
+    tx.send(Upd::Done(Ok(()))).unwrap();
+    drop(tx);
+    m.updating = Some(rx);
+    m.tick();
+    assert!(!m.busy() && matches!(m.upd_result, Some(Ok(()))));
+}

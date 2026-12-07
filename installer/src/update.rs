@@ -113,7 +113,7 @@ fn report(install: &Install, phase: Phase, version: &str, from: &str, error: &st
         d.with_context(|| format!("{} is not there", update_rel(install.node)))?.write("status.json", body.to_string().as_bytes(), 0o644)
     });
     if let Err(e) = sent {
-        eprintln!("mikan: cannot tell the panel how the update went: {e:#}");
+        crate::warn(&format!("mikan: cannot tell the panel how the update went: {e:#}"));
     }
 }
 

@@ -379,11 +379,11 @@ fn load_from(root_state: &Path) -> Result<State> {
     };
     let mut s: State = serde_json::from_slice(&raw).context("the adapters' state is malformed")?;
     if !s.panel_api.is_empty() && !loopback(&s.panel_api) {
-        eprintln!("mikan: the panel's API address {:?} in the state is not sound: ignored", s.panel_api);
+        crate::warn(&format!("mikan: the panel's API address {:?} in the state is not sound: ignored", s.panel_api));
         s.panel_api.clear();
     }
     if !s.panel_api_bridge.is_empty() && !bridge_api(&s.panel_api_bridge) {
-        eprintln!("mikan: the panel's API address on the bridge {:?} in the state is not sound: ignored", s.panel_api_bridge);
+        crate::warn(&format!("mikan: the panel's API address on the bridge {:?} in the state is not sound: ignored", s.panel_api_bridge));
         s.panel_api_bridge.clear();
     }
     for a in s.adapters.values_mut().filter(|a| a.protocol == 0) {
@@ -398,7 +398,7 @@ fn load_from(root_state: &Path) -> Result<State> {
     s.adapters.retain(|id, a| {
         let ok = sound(id, a);
         if !ok {
-            eprintln!("mikan: the adapter {id:?} in the state is not sound: ignored");
+            crate::warn(&format!("mikan: the adapter {id:?} in the state is not sound: ignored"));
         }
         ok
     });

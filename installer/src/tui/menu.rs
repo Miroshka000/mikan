@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::Child;
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -109,6 +109,24 @@ type Job = Task<Result<String, String>>;
 
 fn job(f: impl FnOnce() -> anyhow::Result<String> + Send + 'static) -> Job {
     Task::start(move || f().map_err(|e| format!("{e:#}")))
+}
+
+/// What the update's thread said since the last look. A thread that ended without its Done
+/// (a panic) gets one, so the menu does not wait for it for good.
+fn update_messages(rx: &Receiver<Upd>) -> Vec<Upd> {
+    let mut msgs = Vec::new();
+    loop {
+        match rx.try_recv() {
+            Ok(m) => msgs.push(m),
+            Err(TryRecvError::Empty) => return msgs,
+            Err(TryRecvError::Disconnected) => {
+                if !msgs.iter().any(|m| matches!(m, Upd::Done(_))) {
+                    msgs.push(Upd::Done(Err("the update stopped half way: see mikan status, then run mikan update".into())));
+                }
+                return msgs;
+            }
+        }
+    }
 }
 
 /// What to do on a new node's server: the command apart from the key, which the installer
@@ -257,12 +275,6 @@ impl Menu {
 
     fn section(&self) -> Section {
         self.sections[self.at]
-    }
-
-    /// Whether an update, a backup, a restore or another change is running: the menu does
-    /// not close on it, because the process would end with it half done.
-    fn busy(&self) -> bool {
-        self.updating.is_some() || self.job.running()
     }
 
     /// Quits unless something is running; then it says why not.
@@ -621,8 +633,7 @@ impl Screen for Menu {
             }
         }
         if let Some(rx) = &self.updating {
-            let msgs: Vec<Upd> = rx.try_iter().collect();
-            for m in msgs {
+            for m in update_messages(rx) {
                 match m {
                     Upd::Line(l) => self.upd_lines.push(l),
                     Upd::Progress(p) => self.upd_progress = Some(p),
@@ -645,6 +656,12 @@ impl Screen for Menu {
         if let Some(Prompt::Text { input, .. }) = &mut self.prompt {
             input.paste(text);
         }
+    }
+
+    /// Whether an update, a backup, a restore or another change is running: the menu does
+    /// not close on it, because the process would end with it half done.
+    fn busy(&self) -> bool {
+        self.updating.is_some() || self.job.running()
     }
 
     fn key(&mut self, k: KeyEvent) -> bool {
