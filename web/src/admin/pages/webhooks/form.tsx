@@ -2,7 +2,7 @@
 // shows a new secret once, and the question before a secret is replaced or an address deleted.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, ExternalLink, KeyRound, RefreshCw, Trash2 } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { api, errorText, unwrap } from "../../../api/client";
 import { Drawer, DrawerFooter, useConfirmAction } from "../../../components/overlay";
 import { Button, Field, Segmented, Skeleton } from "../../../components/ui";
@@ -27,36 +27,23 @@ function useEventTypes(enabled: boolean) {
   });
 }
 
-/** Makes an address, or changes one: its name, where it goes, which events, and its two switches. */
-export function WebhookDrawer({ target, onClose, onSecret }: { target: Webhook | "new" | null; onClose: () => void; onSecret: (s: MadeSecret) => void }) {
-  const open = target !== null;
+/**
+ * Makes an address, or changes one: its name, where it goes, which events, and its two switches.
+ * Mounted anew at each opening (useRecordDrawer): the form starts from the address as the list had
+ * it then, so a refresh of the list does not take the form from under the hand that types, and
+ * neither what was typed nor a refusal waits for the next opening.
+ */
+export function WebhookDrawer({ target, open, onClose, onClosed, onSecret }: { target: Webhook | "new"; open: boolean; onClose: () => void; onClosed: () => void; onSecret: (s: MadeSecret) => void }) {
   const edited = target === "new" ? null : target;
   const types = useEventTypes(open);
-  const [name, setName] = useState("");
-  const [url, setUrl] = useState("");
-  const [all, setAll] = useState(true);
-  const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [enabled, setEnabled] = useState(true);
-  const [allowLocal, setAllowLocal] = useState(false);
+  const [name, setName] = useState(edited?.name ?? "");
+  const [url, setUrl] = useState(edited?.url ?? "");
+  const [all, setAll] = useState(!edited || edited.events.length === 0);
+  const [picked, setPicked] = useState<Set<string>>(() => new Set(edited?.events ?? []));
+  const [enabled, setEnabled] = useState(edited?.enabled ?? true);
+  const [allowLocal, setAllowLocal] = useState(edited?.allow_local ?? false);
 
   const save = useSaveWebhook(edited, onClose, onSecret);
-  // The form starts from the address it was opened for, and from nothing when it is closed: what
-  // was typed does not wait in a closed form, and a refusal from before is not carried over. The
-  // address is the one the list had when the form was opened, so a refresh of the list does not
-  // take the form from under the hand that types.
-  const { reset: resetSave } = save;
-  // By the target, not the address: closing and opening a new form again leaves the address
-  // null both times, and the new form must still start empty.
-  useEffect(() => {
-    const from = target === "new" ? null : target;
-    setName(from?.name ?? "");
-    setUrl(from?.url ?? "");
-    setAll(!from || from.events.length === 0);
-    setPicked(new Set(from?.events ?? []));
-    setEnabled(from?.enabled ?? true);
-    setAllowLocal(from?.allow_local ?? false);
-    resetSave();
-  }, [target, resetSave]);
 
   const errors = fieldErrors(save.error);
   const submit = (e: FormEvent) => {
@@ -99,6 +86,7 @@ export function WebhookDrawer({ target, onClose, onSecret }: { target: Webhook |
       <Drawer
         open={open}
         onOpenChange={(v) => !v && onClose()}
+        onClosed={onClosed}
         title={edited ? t("webhooks.editTitle") : t("webhooks.newTitle")}
         footer={
           <DrawerFooter form="webhook-form" onCancel={onClose} loading={save.isPending} disabled={!canSave}>

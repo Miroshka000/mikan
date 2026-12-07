@@ -15,6 +15,7 @@ import { useToast } from "../../components/toast";
 import { Button, EmptyState, PageHeader, Pill, Skeleton } from "../../components/ui";
 import { t } from "../../i18n";
 import { ago } from "../../lib/format";
+import { useRecordDrawer } from "../../lib/opening";
 import { ClosedForSupport } from "../support-closed";
 import { docsPage, failureText, shortAddress, stateOf, STATE_TONE, webhookKeys, type Webhook } from "./webhooks/common";
 import { SecretDrawer, WebhookDrawer, type MadeSecret } from "./webhooks/form";
@@ -43,6 +44,7 @@ function AddressesCard() {
   });
   // The address a drawer was opened for is the one the list had then; the list refreshes under it.
   const [form, setForm] = useState<Webhook | "new" | null>(null);
+  const editor = useRecordDrawer(form);
   const [log, setLog] = useState<Webhook | null>(null);
   const [made, setMade] = useState<MadeSecret | null>(null);
   const full = !!list.data && list.data.items.length >= list.data.limit;
@@ -92,7 +94,7 @@ function AddressesCard() {
           {t("webhooks.docs")} <ExternalLink size={14} aria-hidden />
         </a>
       </div>
-      <WebhookDrawer target={form} onClose={() => setForm(null)} onSecret={setMade} />
+      {editor.record ? <WebhookDrawer key={editor.key} target={editor.record} open={editor.open} onClose={() => setForm(null)} onClosed={editor.onClosed} onSecret={setMade} /> : null}
       <LogDrawer target={log} onClose={() => setLog(null)} />
       <SecretDrawer made={made} onClose={() => setMade(null)} />
     </section>

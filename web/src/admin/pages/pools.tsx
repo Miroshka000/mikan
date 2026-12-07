@@ -5,7 +5,7 @@
 // sets its groups in its own form too, a client's card per client.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Plus, Server, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { api, ApiError, errorText, unwrap, type Inbound, type Schemas, type Tariff } from "../../api/client";
 import { invalidatePoolRelated, useInbounds, useNodes, usePools, useTariffs } from "../../api/hooks";
 import { Drawer, DrawerFooter, useConfirmAction } from "../../components/overlay";
@@ -15,6 +15,7 @@ import { Button, EmptyState, Field, Pill, Skeleton } from "../../components/ui";
 import { t } from "../../i18n";
 import { bytes, GiB } from "../../lib/format";
 import { nodeLabel } from "../../lib/node-label";
+import { useRecordDrawer } from "../../lib/opening";
 import { parseDecimal } from "../../lib/validate";
 import { byNode, ServersTree } from "./servers-tree";
 import { CardHead } from "../../components/layout";
@@ -225,6 +226,7 @@ export function PoolsCard({ creating, onCreateClose }: { creating: boolean; onCr
   const tariffs = useTariffs();
   const qc = useQueryClient();
   const [edit, setEdit] = useState<Pool | "new" | null>(null);
+  const editor = useRecordDrawer(creating ? "new" : edit);
   const removing = useConfirmAction({
     mutationFn: (p: Pool) => unwrap(api.DELETE("/api/v1/pools/{id}", { params: { path: { id: p.id } } })),
     onDone: () => invalidatePoolRelated(qc),
@@ -311,13 +313,18 @@ export function PoolsCard({ creating, onCreateClose }: { creating: boolean; onCr
         <p className="mt-3 text-xs text-[var(--ink-500)]">{t("pools.hint")}</p>
       </section>
       {pools.data?.length && tariffList.length ? <GroupsOverview pools={pools.data} tariffs={tariffList} onOpen={setEdit} /> : null}
-      <GroupDrawer
-        group={creating ? "new" : edit}
-        onClose={() => {
-          setEdit(null);
-          onCreateClose();
-        }}
-      />
+      {editor.record ? (
+        <GroupDrawer
+          key={editor.key}
+          group={editor.record}
+          open={editor.open}
+          onClosed={editor.onClosed}
+          onClose={() => {
+            setEdit(null);
+            onCreateClose();
+          }}
+        />
+      ) : null}
       {removing.dialog}
     </>
   );
@@ -374,33 +381,27 @@ function GroupsOverview({ pools, tariffs, onOpen }: { pools: Pool[]; tariffs: Ta
   );
 }
 
-/** A new group, or one to change: its name, its protocols by server, and its mode in each tariff. */
-function GroupDrawer({ group, onClose }: { group: Pool | "new" | null; onClose: () => void }) {
+/**
+ * A new group, or one to change: its name, its protocols by server, and its mode in each tariff.
+ * Mounted anew at each opening (useRecordDrawer): its form starts from group.
+ */
+function GroupDrawer({ group, open, onClose, onClosed }: { group: Pool | "new"; open: boolean; onClose: () => void; onClosed: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
   const inbounds = useInbounds();
   const tariffs = useTariffs();
   const pools = usePools();
   const isNew = group === "new";
-  const [name, setName] = useState("");
-  const [picked, setPicked] = useState<Set<number>>(new Set());
+  const opened = isNew ? null : group;
+  const [name, setName] = useState(opened?.name ?? "");
+  const [picked, setPicked] = useState<Set<number>>(() => new Set(opened?.inbound_ids ?? []));
   // The modes the admin changed, by tariff; one not changed is the tariff's own (modeOf).
   const [modes, setModes] = useState<Record<number, GroupDraft>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   // A new group the first step of a save made: a save after a later step failed changes it
   // instead of making another of the same name.
   const [made, setMade] = useState<Pool | null>(null);
-  const current = made ?? (group === "new" ? null : group);
-
-  useEffect(() => {
-    if (!group) return;
-    const g = group === "new" ? null : group;
-    setName(g?.name ?? "");
-    setPicked(new Set(g?.inbound_ids ?? []));
-    setModes({});
-    setMade(null);
-    setErrors({});
-  }, [group]);
+  const current = made ?? opened;
 
   /** How tariff tr has the group: as the admin set it here, else as the tariff has it now. */
   const modeOf = (tr: Tariff) => modes[tr.id] ?? draftOf(current ? tr.pools.find((x) => x.pool_id === current.id) : undefined);
@@ -433,7 +434,6 @@ function GroupDrawer({ group, onClose }: { group: Pool | "new" | null; onClose: 
     onSuccess: () => {
       invalidatePoolRelated(qc);
       toast.ok(isNew ? t("pools.created") : t("pools.saved"));
-      onClose();
     },
     onError: (e) => {
       if (e instanceof ApiError && e.fields.name) setErrors({ name: e.fields.name });
@@ -455,7 +455,8 @@ function GroupDrawer({ group, onClose }: { group: Pool | "new" | null; onClose: 
     if (!name.trim()) errs.name = t("errors.api.name_blank");
     if (Object.values(modes).some((d) => d.mode === "own" && !Number.isFinite(limitOf(d)))) errs.tariffs = t("pools.errLimit");
     setErrors(errs);
-    if (!Object.keys(errs).length) save.mutate();
+    // The drawer shuts by the mutate's own callback: a late answer of an opening gone shuts nothing.
+    if (!Object.keys(errs).length) save.mutate(undefined, { onSuccess: onClose });
   };
 
   const toggle = (ids: number[], on: boolean) =>
@@ -470,13 +471,9 @@ function GroupDrawer({ group, onClose }: { group: Pool | "new" | null; onClose: 
 
   return (
     <Drawer
-      open={!!group}
-      onOpenChange={(v) => {
-        if (!v) {
-          save.reset();
-          onClose();
-        }
-      }}
+      open={open}
+      onOpenChange={(v) => !v && onClose()}
+      onClosed={onClosed}
       title={isNew ? t("pools.new") : t("pools.edit")}
       meta={t("pools.drawerMeta")}
       footer={

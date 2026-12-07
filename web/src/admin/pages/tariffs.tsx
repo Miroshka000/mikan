@@ -12,6 +12,7 @@ import { Button, EmptyState, PageHeader, Pill, Skeleton } from "../../components
 import { t } from "../../i18n";
 import { bytes, days, months, rubles, termMonths } from "../../lib/format";
 import { nodeLabel } from "../../lib/node-label";
+import { useRecordDrawer } from "../../lib/opening";
 import { TARIFF_TABS } from "../search";
 import { LifecycleDrawer } from "./lifecycle";
 import { PackagesCard } from "./packages";
@@ -71,6 +72,7 @@ export function TariffsPage() {
   const tariffs = useTariffs();
   const selling = usePaymentSettings().data?.enabled === true;
   const [edit, setEdit] = useState<Tariff | "new" | null>(null);
+  const editor = useRecordDrawer(edit);
   const [applying, setApplying] = useState<Tariff | null>(null);
   // The parts start as the defaults for every tariff: what was ticked for one is not applied
   // to the next by surprise.
@@ -276,7 +278,7 @@ export function TariffsPage() {
           </QueryBoundary>
         )}
       </Tabs>
-      <TariffDrawer tariff={edit} onClose={() => setEdit(null)} />
+      {editor.record ? <TariffDrawer key={editor.key} tariff={editor.record} open={editor.open} onClose={() => setEdit(null)} onClosed={editor.onClosed} /> : null}
       <LifecycleDrawer open={rules} onOpenChange={setRules} />
       {archive.dialog}
       <Confirm

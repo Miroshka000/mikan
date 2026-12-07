@@ -12,6 +12,7 @@ import { Button, Field } from "./ui";
 export function Drawer({
   open,
   onOpenChange,
+  onClosed,
   title,
   meta,
   lead,
@@ -23,6 +24,8 @@ export function Drawer({
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
+  /** The drawer has slid shut: what it showed may go (useRecordDrawer). */
+  onClosed?: () => void;
   title: string;
   /** A small button beside the title, such as renaming the record. */
   titleAction?: ReactNode;
@@ -38,7 +41,7 @@ export function Drawer({
   const reduce = useReducedMotion();
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
-      <AnimatePresence>
+      <AnimatePresence onExitComplete={onClosed}>
         {open ? (
           <Dialog.Portal forceMount>
             <Dialog.Overlay asChild forceMount>

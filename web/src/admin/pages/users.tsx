@@ -15,6 +15,7 @@ import { t, useLocale } from "../../i18n";
 import { bytes, dateShort, days, expiryText, num, waitingDays } from "../../lib/format";
 import { useDrawnRows } from "../../lib/drawn-rows";
 import { useMediaQuery } from "../../lib/media";
+import { useRecordDrawer } from "../../lib/opening";
 import { pagedItems } from "../../lib/paging";
 import { useUrlSearchText } from "../../lib/url-search";
 import { USER_HIDDEN, USER_SOURCES, USER_STATES, type UsersSearch } from "../search";
@@ -95,6 +96,7 @@ function Labels({ u, folder, group }: { u: User; folder?: Folder; group?: Group 
 export function UsersPage() {
   const search = useSearch({ from: "/_app/users" });
   const navigate = useNavigate({ from: "/users" });
+  const creator = useRecordDrawer(search.create || null);
   // What is typed reaches the URL after a pause; another search in the URL (Back, a link)
   // replaces it.
   const { text: q, setText: setQ, clear: clearQ } = useUrlSearchText(search.q, (next) => void navigate({ search: (s) => ({ ...s, q: next }), replace: true }));
@@ -444,11 +446,15 @@ export function UsersPage() {
       <FoldersDrawer open={managing} onOpenChange={setManaging} />
       <GroupsDrawer open={grouping} onOpenChange={setGrouping} />
       <LifecycleDrawer open={rules} onOpenChange={setRules} />
-      <CreateUserDrawer
-        open={!!search.create}
-        onOpenChange={(v) => void navigate({ search: (s) => ({ ...s, create: v ? true : undefined }) })}
-        onCreated={(id) => void navigate({ search: (s) => ({ ...s, create: undefined, user: id }) })}
-      />
+      {creator.record ? (
+        <CreateUserDrawer
+          key={creator.key}
+          open={creator.open}
+          onClose={() => void navigate({ search: (s) => ({ ...s, create: undefined }) })}
+          onClosed={creator.onClosed}
+          onCreated={(id) => void navigate({ search: (s) => ({ ...s, create: undefined, user: id }) })}
+        />
+      ) : null}
       <UserDrawer id={search.user} onClose={() => openUser(undefined)} />
     </>
   );

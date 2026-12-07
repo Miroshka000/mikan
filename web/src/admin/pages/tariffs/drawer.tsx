@@ -2,7 +2,7 @@
 // buyer sees of it in the bot.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check, Gift, Plus, X } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { api, errorText, unwrap, type Schemas, type Tariff } from "../../../api/client";
 import { qk, useGroups, useInbounds, usePackages, usePaymentSettings, usePools } from "../../../api/hooks";
 import { Drawer, DrawerFooter } from "../../../components/overlay";
@@ -24,10 +24,12 @@ import { DeviceModePicker } from "../user/device-mode";
 import { ClientGroupField } from "./client-group";
 import { DESCRIPTION_MAX, formOf, newTerm, tariffBody, termEnds, type ExtraTerm } from "./model";
 
-export function TariffDrawer({ tariff, onClose }: { tariff: Tariff | "new" | null; onClose: () => void }) {
+/** A new tariff, or one to change: mounted anew at each opening (useRecordDrawer), its form starts from tariff. */
+export function TariffDrawer({ tariff, open, onClose, onClosed }: { tariff: Tariff | "new"; open: boolean; onClose: () => void; onClosed: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
-  const [form, set, replace] = useFields(() => formOf(null));
+  const saved = tariff === "new" ? null : tariff;
+  const [form, set] = useFields(() => formOf(saved));
   const { name, gb, unlimited, duration, term, monthsN, billingDay, devices, devicesUnlimited, deviceMode, speed, speedUnlimited, reset, price, description, onSale, servers, groups, gifts, clientGroup, stars, rub, more, devMax, devStars, devRub, carry, waits } =
     form;
   // A term with an end is one a subscription can wait to start.
@@ -48,24 +50,17 @@ export function TariffDrawer({ tariff, onClose }: { tariff: Tariff | "new" | nul
   // When to reset is asked while a period has traffic to give anew: the main traffic with a
   // limit, or a group with a limit of its own (with the main traffic unlimited, only these).
   const renews = renewsTraffic(draft);
-  const tariffId = tariff && tariff !== "new" ? tariff.id : 0;
+  const tariffId = saved?.id ?? 0;
   const giftable = (allPackages.data ?? []).filter((p) => fitsTariff(p, draft));
   const buyable = (allPackages.data ?? []).filter((p) => canBuy(p, fitsTariff(p, draft), tariffId));
 
-  useEffect(() => {
-    if (!tariff) return;
-    replace(formOf(tariff === "new" ? null : tariff));
-    setErrors({});
-  }, [tariff, replace]);
-
   const save = useMutation({
     mutationFn: (body: Schemas["TariffBody"]) =>
-      tariff === "new" || !tariff ? unwrap(api.POST("/api/v1/tariffs", { body })) : unwrap(api.PUT("/api/v1/tariffs/{id}", { params: { path: { id: tariff.id } }, body })),
+      saved ? unwrap(api.PUT("/api/v1/tariffs/{id}", { params: { path: { id: saved.id } }, body })) : unwrap(api.POST("/api/v1/tariffs", { body })),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: qk.tariffs });
       void qc.invalidateQueries({ queryKey: qk.paymentSettings });
-      toast.ok(tariff === "new" ? t("tariffs.created") : t("tariffs.saved"));
-      onClose();
+      toast.ok(saved ? t("tariffs.saved") : t("tariffs.created"));
     },
     onError: (e) => {
       onFormError(e, toast, setErrors);
@@ -78,21 +73,23 @@ export function TariffDrawer({ tariff, onClose }: { tariff: Tariff | "new" | nul
       pools: allPools.isSuccess ? allPools.data : undefined,
       packages: allPackages.isSuccess ? allPackages.data : undefined,
       draft,
-      savedGroup: tariff && tariff !== "new" ? (tariff.group_id ?? 0) : 0,
+      savedGroup: saved?.group_id ?? 0,
     });
     if ("errors" in made) {
       setErrors(made.errors);
       return;
     }
     setErrors({});
-    save.mutate(made.body);
+    // The drawer shuts by the mutate's own callback: a late answer of an opening gone shuts nothing.
+    save.mutate(made.body, { onSuccess: onClose });
   };
 
   return (
     <Drawer
-      open={!!tariff}
+      open={open}
       onOpenChange={(v) => !v && onClose()}
-      title={tariff === "new" ? t("tariffs.new") : t("users.colTariff")}
+      onClosed={onClosed}
+      title={saved ? t("users.colTariff") : t("tariffs.new")}
       meta={t("tariffs.drawerMeta")}
       footer={
         <DrawerFooter form="tariff-form" onCancel={onClose} loading={save.isPending}>
