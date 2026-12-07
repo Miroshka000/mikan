@@ -1,15 +1,46 @@
-import { QueryClient, type InfiniteData } from "@tanstack/react-query";
+import { InfiniteQueryObserver, QueryClient, type InfiniteData } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import { appReportKey } from "./app-reports";
 import type { User } from "./client";
 import { putUser, qk, usersMoreOptions } from "./hooks";
-import { boundaryOf, DEVICE_VIEWS, moreStale, touchedByUser, USER_VIEWS, userIdOf, userOf, withUserRow, type UsersPage } from "./user-cache";
+import { boundaryOf, DEVICE_VIEWS, moreStale, touchedByUser, USER_VIEWS, userIdOf, userOf, withUserRow, type MorePage, type UsersPage } from "./user-cache";
 
 /** A user as the list gives it; only what the tests read is meaningful. */
 const user = (id: number, name = `user-${id}`) => ({ id, name, sub_url: `https://vpn.example.com/sub/${id}`, state: "active" }) as unknown as User;
 const page = (total: number, ...ids: number[]): UsersPage =>
   ({ items: ids.map((id) => user(id)), total, counts: { active: 0, all: 0, disabled: 0, expired: 0, expiring: 0, limited: 0 }, folder_counts: {}, group_counts: {}, source_counts: {}, users_total: total, hidden_total: 0 }) as UsersPage;
 const filter = { state: "all", q: "" } as const;
+// The promises of the cache and of the reads settle in microtasks and timeouts of 0.
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+/**
+ * The pages after the first one of a list of nine as the users page reads them, three a page
+ * (the first page 16, 15, 14): each read takes the rows as the panel has them when it is asked
+ * for, and comes when told (answer: every read asked so far, in order). rename: the change of
+ * client 12 is saved.
+ */
+function morePages(qc: QueryClient) {
+  let name = "user-12";
+  let asked = 0;
+  const reads: (() => void)[] = [];
+  const rowsAt = (offset: number) => (offset === 3 ? [user(13), user(12, name), user(11)] : [user(10), user(9), user(8)]);
+  const ask = (offset: number) => {
+    const items = rowsAt(offset);
+    asked++;
+    return new Promise<UsersPage>((resolve) => reads.push(() => resolve({ ...page(9), items })));
+  };
+  qc.setQueryData(qk.usersHead(filter, 3), page(9, 16, 15, 14));
+  const observer = new InfiniteQueryObserver(qc, usersMoreOptions(filter, 3, 3, ask));
+  const stop = observer.subscribe(() => undefined);
+  return {
+    observer,
+    stop,
+    asked: () => asked,
+    answer: () => reads.splice(0).forEach((come) => come()),
+    rename: () => (name = "renamed"),
+    nameOf12: () => (qc.getQueryData<InfiniteData<MorePage, number>>(qk.usersMore(filter, 3))?.pages ?? []).flatMap((p) => p.items).find((u) => u.id === 12)?.name,
+  };
+}
 
 describe("the user an answer carries", () => {
   it("is the answer itself, a new link's without how the bot sent it, or a next tariff's", () => {
@@ -70,6 +101,56 @@ describe("a row of the user in the lists kept", () => {
     answerRead(user(4, "as it was"));
     await read.catch(() => undefined);
     expect(qc.getQueryData<User>(qk.user(4))?.name).toBe("renamed");
+  });
+
+  // A read of the pages after the first that left before the change and comes after its answer
+  // would replace every page, the row the answer put there too: it is read again instead.
+  describe("is not put back as it was by a read of the pages after the first under way", () => {
+    /** The change of client 12 saved while `more` reads, then every read asked comes in order. */
+    async function changeWhileRead(qc: QueryClient, more: ReturnType<typeof morePages>) {
+      await settle();
+      more.rename();
+      await putUser(qc, user(12, "renamed"));
+      await settle();
+      more.answer();
+      await settle();
+    }
+
+    it("their first read", async () => {
+      const qc = new QueryClient();
+      const more = morePages(qc);
+      await changeWhileRead(qc, more);
+      expect(more.nameOf12()).toBe("renamed");
+      expect(more.asked()).toBe(2);
+      more.stop();
+    });
+
+    it("a read of them again", async () => {
+      const qc = new QueryClient();
+      const more = morePages(qc);
+      await settle();
+      more.answer();
+      await settle();
+      void more.observer.refetch();
+      await changeWhileRead(qc, more);
+      expect(more.nameOf12()).toBe("renamed");
+      expect(more.asked()).toBe(3);
+      more.stop();
+    });
+
+    it("the read of the next page, which comes with the pages as they were when it was asked for", async () => {
+      const qc = new QueryClient();
+      const more = morePages(qc);
+      await settle();
+      more.answer();
+      await settle();
+      void more.observer.fetchNextPage();
+      await changeWhileRead(qc, more);
+      expect(more.nameOf12()).toBe("renamed");
+      // The next page is asked for again by the button, which stays.
+      expect(more.observer.getCurrentResult().hasNextPage).toBe(true);
+      more.stop();
+    });
   });
 });
 

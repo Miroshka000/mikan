@@ -1,6 +1,6 @@
 // The users (clients): the lists, a user's card and its views, and what a change of them reads
 // again (user-cache.ts says how).
-import { infiniteQueryOptions, keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData, type QueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { infiniteQueryOptions, keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData, type QueryClient, type QueryFilters, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import type { UsersSearch } from "../../admin/search";
 import { offsetAfter } from "../../lib/paging";
@@ -84,8 +84,8 @@ export function usersMoreOptions(f: UsersFilter, limit: number, firstEnd: number
  * after it ("show more") are asked again when who is in the list may have changed: a user
  * added or deleted here, a bulk action, or a first page that ends elsewhere than when they
  * were asked for (a client added or gone in the background, moreStale). A change of one user
- * puts its row in them from the answer (useUserMutation). A picker asks for fewer a page
- * (`limit`) and polls nothing.
+ * puts its row in them from the answer, and reads them again if a read of them was under way
+ * (putUser). A picker asks for fewer a page (`limit`) and polls nothing.
  */
 export function useUsersPages(f: UsersFilter, opts: { limit?: number; poll?: boolean } = {}): UsersPages {
   const limit = opts.limit ?? USERS_PAGE;
@@ -201,17 +201,24 @@ export function useUserNodes(id: number) {
  */
 type UserScope = "user" | "devices" | "users";
 
+/** The reads of the pages after the first under way: the answer of one replaces all its pages. */
+const MORE_READS: QueryFilters = { queryKey: [...qk.users, "pages"], fetchStatus: "fetching", predicate: (q) => q.queryKey[4] === "more" };
+
 /**
- * The card and every row of the user show it as the server answered. A read of the card under
- * way may have left before the change: its late answer would put the user as it was back over
- * the card, which is not read again after the change, so it is called off first. The lists'
- * first pages are read again after any change (refreshUser), which calls off theirs.
+ * The card and every row of the user show it as the server answered. Reads under way may have
+ * left before the change, and their late answer would put the user as it was back, so they are
+ * called off first. The card is not read again after the change: the answer gave it. The pages
+ * after the first are, at once: called off alone, they would keep following the end they did
+ * (moreStale would not ask again), and a first read of them would never come. The lists' first
+ * pages are read again after any change (refreshUser), which calls off theirs.
  */
 export async function putUser(qc: QueryClient, u: User) {
-  await qc.cancelQueries({ queryKey: qk.user(u.id), exact: true });
+  const moreReads = qc.getQueryCache().findAll(MORE_READS);
+  await Promise.all([qc.cancelQueries({ queryKey: qk.user(u.id), exact: true }), qc.cancelQueries(MORE_READS)]);
   qc.setQueryData(qk.user(u.id), u);
   qc.setQueriesData<UsersPage | InfiniteData<UsersPage, number>>({ queryKey: [...qk.users, "list"] }, (d) => d && withUserRow(d, u));
   qc.setQueriesData<UsersPage | InfiniteData<UsersPage, number>>({ queryKey: [...qk.users, "pages"] }, (d) => d && withUserRow(d, u));
+  void qc.refetchQueries({ predicate: (q) => moreReads.includes(q) });
 }
 
 /** Every view of the users read again, with the counts of the dashboard, the folders and the groups. */
