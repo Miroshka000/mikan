@@ -917,153 +917,35 @@ func (s *Service) secondCharge(ctx context.Context, p db.Payment, externalID str
 // Apply turns a paid payment into the subscription. It runs once per payment: the status
 // moves to applied on the transaction that creates or renews the user.
 func (s *Service) Apply(ctx context.Context, id int64) error {
-	var (
-		pay     db.Payment
-		u       db.User
-		created bool
-		done    bool
-	)
 	// A payment is applied with the settings as they are; unreadable, it waits for the
 	// next attempt rather than guessing.
 	cfg, err := s.LoadConfig(ctx)
 	if err != nil {
 		return err
 	}
-	reset := cfg.RenewResetsTraffic
 	lang, _ := s.d.Settings.Lang(ctx)
-	run := func(q *db.Queries) error {
-		// A conflict runs this again: nothing from an attempt that rolled back may stay.
-		pay, u, created, done = db.Payment{}, db.User{}, false, false
-		var err error
-		if pay, err = q.GetPayment(ctx, id); err != nil {
-			return err
-		}
-		if pay.Status != PaymentPaid {
-			done = true
-			return nil
-		}
-		if pay.Kind == KindPackage {
-			if u, err = s.applyPackage(ctx, q, pay); err != nil {
-				return err
-			}
-			if s.d.Promo != nil {
-				if err := s.d.Promo.ApplyPayment(ctx, q, id, u.ID); err != nil {
-					return err
-				}
-			}
-			return markApplied(ctx, q, id, u.ID, s.d.Now())
-		}
-		if pay.Kind == KindDevice {
-			if u, err = s.applyDevice(ctx, q, pay); err != nil {
-				return err
-			}
-			return markApplied(ctx, q, id, u.ID, s.d.Now())
-		}
-		if pay.Kind == KindTrial {
-			if u, err = s.applyTrial(ctx, q, pay); err != nil {
-				return err
-			}
-			created = true
-			if err := markApplied(ctx, q, id, u.ID, s.d.Now()); err != nil {
-				return err
-			}
-			return q.SetPaymentRevert(ctx, db.SetPaymentRevertParams{Revert: purchaseRevert(true, false, db.User{}, u), ID: id})
-		}
-		var userID int64
-		var prior db.User
-		hadPrior := false
-		if pay.Kind == "renew" && pay.UserID.Valid {
-			userID = pay.UserID.Int64
-			// What the renewal changes is recorded for a refund; a user gone since the
-			// invoice is made anew.
-			if prior, err = q.GetUser(ctx, userID); err == nil {
-				hadPrior = true
-			} else if !errors.Is(err, sql.ErrNoRows) {
-				return err
-			}
-		}
-		web := strings.HasPrefix(pay.Payload, webPayloadPrefix)
-		in := domain.PurchaseInput{UserID: userID, TariffID: pay.TariffID.Int64, Term: pay.TermDays,
-			TgID: pay.TgID, ResetTraffic: reset, KeepExtraDevices: cfg.ExtraDevicesKeep, PaymentID: pay.ID}
-		if web {
-			checkout, err := q.GetWebCheckout(ctx, id)
-			if err != nil {
-				return err
-			}
-			in.Contact = checkout.ReceiptEmail
-			in.Name, in.Note, in.Source = fmt.Sprintf("Web order %d", pay.ID), "Web checkout", domain.UserFromWeb
-			if lang == "ru" {
-				in.Name, in.Note = fmt.Sprintf("Заказ с сайта %d", pay.ID), "Покупка на сайте"
-			}
-		} else {
-			in.Name = buyerName(ctx, q, pay.TgID)
-		}
-		if u, created, err = s.d.Users.Purchase(ctx, q, in); err != nil {
-			return err
-		}
-		// The tariff's gifts come with every payment for it, on its transaction: a refund
-		// takes them back with it (takeBack).
-		if _, err := domain.GrantGifts(ctx, q, u, pay.TariffID.Int64, pay.ID, s.d.Now()); err != nil {
-			return err
-		}
-		if web {
-			complete := db.CompleteWebCheckoutParams{PaymentID: id}
-			if created {
-				complete.TokenHash = tokenHash(u.SubToken)
-			}
-			if err := q.CompleteWebCheckout(ctx, complete); err != nil {
-				return err
-			}
-		}
-		if created && !web {
-			if err := q.LinkTg(ctx, db.LinkTgParams{UserID: u.ID, TgID: pay.TgID, CreatedAt: s.d.Now().Unix()}); err != nil {
-				return err
-			}
-			// Not ignored: a failed statement aborts the whole PostgreSQL transaction anyway.
-			if err := q.SetTgCurrent(ctx, db.SetTgCurrentParams{Current: u.ID, TgID: pay.TgID}); err != nil {
-				return err
-			}
-		}
-		if s.d.Promo != nil {
-			if err := s.d.Promo.ApplyPayment(ctx, q, id, u.ID); err != nil {
-				return err
-			}
-		}
-		if err := markApplied(ctx, q, id, u.ID, s.d.Now()); err != nil {
-			return err
-		}
-		return q.SetPaymentRevert(ctx, db.SetPaymentRevertParams{Revert: purchaseRevert(created, hadPrior, prior, u), ID: id})
-	}
+	var a applied
 	// The addons hear of it in the same transaction: never of a payment that rolled back.
 	told := func(q *db.Queries) error {
-		if err := run(q); err != nil || done {
+		// A conflict runs this again: nothing from an attempt that rolled back may stay.
+		a = applied{}
+		if err := s.applyOn(ctx, q, id, cfg, lang, &a); err != nil || a.done {
 			return err
 		}
-		if err := emitPayment(ctx, q, s.d.Now(), events.PaymentPaid, pay, u.ID, created, false); err != nil {
+		if err := emitPayment(ctx, q, s.d.Now(), events.PaymentPaid, a.pay, a.user.ID, a.created, false); err != nil {
 			return err
 		}
-		if pay.Kind == KindTrial {
-			return emitTrialStarted(ctx, q, s.d.Now(), u.ID, pay.TgID, pay.TariffID.Int64, pay.ID)
+		if a.pay.Kind == KindTrial {
+			return emitTrialStarted(ctx, q, s.d.Now(), a.user.ID, a.pay.TgID, a.pay.TariffID.Int64, a.pay.ID)
 		}
 		return nil
 	}
 	err = s.d.Users.WithSlots(ctx, func() error { return s.d.Store.Tx(ctx, told) })
-	if err == nil && !done {
+	if err == nil && !a.done {
 		s.d.Events.Kick()
 	}
 	if errors.Is(err, ErrTrialUsed) {
-		// The account may no longer be given the trial it paid for: nothing was made, so
-		// the money goes back instead of the payment waiting for an apply that never comes.
-		if err := s.refundTrial(ctx, pay); err != nil {
-			// The admin sees why on the Payments page, as for an apply that failed; a
-			// refund the provider refused has said so already (trial_refund_failed).
-			if cur, qerr := s.d.Store.Q.GetPayment(ctx, id); qerr == nil && cur.Error == "" {
-				_ = s.d.Store.Q.SetPaymentError(ctx, db.SetPaymentErrorParams{Error: errCode(err), ID: id})
-			}
-			s.d.Log.Error("billing: refund of a trial", "payment", id, "err", err)
-			return err
-		}
-		return nil
+		return s.refundUsedTrial(ctx, id, a.pay)
 	}
 	if err != nil {
 		// Paid but not applied: the reconcile pass tries again, the admin sees why.
@@ -1071,13 +953,172 @@ func (s *Service) Apply(ctx context.Context, id int64) error {
 		s.d.Log.Error("billing: apply", "payment", id, "err", err)
 		return err
 	}
-	if done {
+	if a.done {
 		return nil
 	}
 	s.d.Users.Changed()
-	pay.Status, pay.UserID = PaymentApplied, sql.NullInt64{Int64: u.ID, Valid: true}
-	s.d.Log.Info("billing: applied", "payment", id, "user", u.ID, "created", created)
+	s.d.Log.Info("billing: applied", "payment", id, "user", a.user.ID, "created", a.created)
 	return nil
+}
+
+// applied is what an attempt of Apply did.
+type applied struct {
+	pay     db.Payment // as the attempt read it
+	user    db.User    // the user the payment made or changed
+	created bool       // the payment made the user
+	done    bool       // the payment is not paid (any more): nothing to apply
+}
+
+// applyOn applies payment id on q's transaction, by its kind, into a.
+func (s *Service) applyOn(ctx context.Context, q *db.Queries, id int64, cfg Config, lang string, a *applied) error {
+	var err error
+	if a.pay, err = q.GetPayment(ctx, id); err != nil {
+		return err
+	}
+	if a.pay.Status != PaymentPaid {
+		a.done = true
+		return nil
+	}
+	switch a.pay.Kind {
+	case KindPackage:
+		if a.user, err = s.applyPackage(ctx, q, a.pay); err != nil {
+			return err
+		}
+		if err := s.applyPromo(ctx, q, id, a.user.ID); err != nil {
+			return err
+		}
+		return markApplied(ctx, q, id, a.user.ID, s.d.Now())
+	case KindDevice:
+		if a.user, err = s.applyDevice(ctx, q, a.pay); err != nil {
+			return err
+		}
+		return markApplied(ctx, q, id, a.user.ID, s.d.Now())
+	case KindTrial:
+		if a.user, err = s.applyTrial(ctx, q, a.pay); err != nil {
+			return err
+		}
+		a.created = true
+		if err := markApplied(ctx, q, id, a.user.ID, s.d.Now()); err != nil {
+			return err
+		}
+		return q.SetPaymentRevert(ctx, db.SetPaymentRevertParams{Revert: purchaseRevert(true, false, db.User{}, a.user), ID: id})
+	}
+	return s.applyPurchase(ctx, q, cfg, lang, a)
+}
+
+// applyPurchase applies the purchase or renewal of a tariff: the user made or renewed with
+// the tariff's gifts, the order finished, and what it changed recorded for a refund.
+func (s *Service) applyPurchase(ctx context.Context, q *db.Queries, cfg Config, lang string, a *applied) error {
+	pay := a.pay
+	userID, prior, hadPrior, err := renewal(ctx, q, pay)
+	if err != nil {
+		return err
+	}
+	web := strings.HasPrefix(pay.Payload, webPayloadPrefix)
+	in, err := purchaseInput(ctx, q, pay, userID, cfg, lang, web)
+	if err != nil {
+		return err
+	}
+	if a.user, a.created, err = s.d.Users.Purchase(ctx, q, in); err != nil {
+		return err
+	}
+	// The tariff's gifts come with every payment for it, on its transaction: a refund
+	// takes them back with it (takeBack).
+	if _, err := domain.GrantGifts(ctx, q, a.user, pay.TariffID.Int64, pay.ID, s.d.Now()); err != nil {
+		return err
+	}
+	if err := s.finishOrder(ctx, q, pay, a.user, a.created, web); err != nil {
+		return err
+	}
+	if err := s.applyPromo(ctx, q, pay.ID, a.user.ID); err != nil {
+		return err
+	}
+	if err := markApplied(ctx, q, pay.ID, a.user.ID, s.d.Now()); err != nil {
+		return err
+	}
+	return q.SetPaymentRevert(ctx, db.SetPaymentRevertParams{Revert: purchaseRevert(a.created, hadPrior, prior, a.user), ID: pay.ID})
+}
+
+// renewal is the user a renewal is for, and the user as it was (hadPrior), whose change is
+// recorded for a refund; a user gone since the invoice is made anew.
+func renewal(ctx context.Context, q *db.Queries, pay db.Payment) (userID int64, prior db.User, hadPrior bool, err error) {
+	if pay.Kind != "renew" || !pay.UserID.Valid {
+		return 0, db.User{}, false, nil
+	}
+	userID = pay.UserID.Int64
+	prior, err = q.GetUser(ctx, userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return userID, db.User{}, false, nil
+	}
+	if err != nil {
+		return 0, db.User{}, false, err
+	}
+	return userID, prior, true, nil
+}
+
+// purchaseInput is what a paid tariff makes of the user: a web order's user is named by
+// the order in the panel's language, a Telegram buyer's by the account (buyerName).
+func purchaseInput(ctx context.Context, q *db.Queries, pay db.Payment, userID int64, cfg Config, lang string, web bool) (domain.PurchaseInput, error) {
+	in := domain.PurchaseInput{UserID: userID, TariffID: pay.TariffID.Int64, Term: pay.TermDays,
+		TgID: pay.TgID, ResetTraffic: cfg.RenewResetsTraffic, KeepExtraDevices: cfg.ExtraDevicesKeep, PaymentID: pay.ID}
+	if !web {
+		in.Name = buyerName(ctx, q, pay.TgID)
+		return in, nil
+	}
+	checkout, err := q.GetWebCheckout(ctx, pay.ID)
+	if err != nil {
+		return domain.PurchaseInput{}, err
+	}
+	in.Contact = checkout.ReceiptEmail
+	in.Name, in.Note, in.Source = fmt.Sprintf("Web order %d", pay.ID), "Web checkout", domain.UserFromWeb
+	if lang == "ru" {
+		in.Name, in.Note = fmt.Sprintf("Заказ с сайта %d", pay.ID), "Покупка на сайте"
+	}
+	return in, nil
+}
+
+// finishOrder completes a web order, with the token of the user it made for the order's
+// page, or links the user a Telegram account bought to that account.
+func (s *Service) finishOrder(ctx context.Context, q *db.Queries, pay db.Payment, u db.User, created, web bool) error {
+	if web {
+		complete := db.CompleteWebCheckoutParams{PaymentID: pay.ID}
+		if created {
+			complete.TokenHash = tokenHash(u.SubToken)
+		}
+		return q.CompleteWebCheckout(ctx, complete)
+	}
+	if !created {
+		return nil
+	}
+	if err := q.LinkTg(ctx, db.LinkTgParams{UserID: u.ID, TgID: pay.TgID, CreatedAt: s.d.Now().Unix()}); err != nil {
+		return err
+	}
+	// Not ignored: a failed statement aborts the whole PostgreSQL transaction anyway.
+	return q.SetTgCurrent(ctx, db.SetTgCurrentParams{Current: u.ID, TgID: pay.TgID})
+}
+
+// applyPromo spends the promo code a payment holds, if promo codes are on.
+func (s *Service) applyPromo(ctx context.Context, q *db.Queries, id, userID int64) error {
+	if s.d.Promo == nil {
+		return nil
+	}
+	return s.d.Promo.ApplyPayment(ctx, q, id, userID)
+}
+
+// refundUsedTrial gives the money back for a trial the account may no longer be given:
+// nothing was made, so the payment does not wait for an apply that never comes.
+func (s *Service) refundUsedTrial(ctx context.Context, id int64, pay db.Payment) error {
+	err := s.refundTrial(ctx, pay)
+	if err == nil {
+		return nil
+	}
+	// The admin sees why on the Payments page, as for an apply that failed; a refund the
+	// provider refused has said so already (trial_refund_failed).
+	if cur, qerr := s.d.Store.Q.GetPayment(ctx, id); qerr == nil && cur.Error == "" {
+		_ = s.d.Store.Q.SetPaymentError(ctx, db.SetPaymentErrorParams{Error: errCode(err), ID: id})
+	}
+	s.d.Log.Error("billing: refund of a trial", "payment", id, "err", err)
+	return err
 }
 
 // markApplied moves a paid payment to applied on the transaction that applied it: the
@@ -1180,18 +1221,33 @@ func (s *Service) Run(ctx context.Context) {
 // Reconcile is one pass of Run.
 func (s *Service) Reconcile(ctx context.Context) {
 	now := s.d.Now()
-	q := s.d.Store.Q
-	// Paid but not applied payments are tried for as long as they stay so: the buyer
-	// paid, and the admin sees why on the Payments page. Pending ones are asked about while
-	// they are open (pendingTTL).
-	paid, err := q.ListPaidPayments(ctx)
+	if !s.applyPaid(ctx) || !s.retryLatePromoRefunds(ctx) || !s.checkOpenInvoices(ctx, now) {
+		return
+	}
+	if _, err := s.d.Store.Q.ExpirePayments(ctx, now.Add(-pendingTTL).Unix()); err != nil {
+		s.d.Log.Error("billing: expire", "err", err)
+	}
+	s.expireWebInvoices(ctx, now)
+	if s.d.Promo != nil {
+		// Unreleased, the uses those invoices hold stay taken until a pass gets through.
+		if err := s.d.Promo.ReleaseExpired(ctx, now.Unix()); err != nil {
+			s.d.Log.Error("billing: release expired promo reservations", "err", err)
+		}
+	}
+}
+
+// applyPaid applies the payments paid but not applied: they are tried for as long as they
+// stay so, the buyer paid, and the admin sees why on the Payments page. false: the pass
+// stops here.
+func (s *Service) applyPaid(ctx context.Context) bool {
+	paid, err := s.d.Store.Q.ListPaidPayments(ctx)
 	if err != nil {
 		s.d.Log.Error("billing: reconcile", "err", err)
-		return
+		return false
 	}
 	for _, p := range paid {
 		if ctx.Err() != nil {
-			return
+			return false
 		}
 		if p.Error == TrialRefundByHand {
 			continue // the admin's now: nothing a pass can do (RefundedByHand closes it)
@@ -1202,38 +1258,54 @@ func (s *Service) Reconcile(ctx context.Context) {
 			}
 		}
 	}
+	return true
+}
+
+// retryLatePromoRefunds tries again the refunds of late promo payments that failed. false:
+// the pass stops here.
+func (s *Service) retryLatePromoRefunds(ctx context.Context) bool {
+	q := s.d.Store.Q
 	failedRefunds, err := q.ListLatePromoRefunds(ctx)
 	if err != nil {
 		s.d.Log.Error("billing: reconcile late promo refunds", "err", err)
-	} else if s.d.Promo != nil {
-		for _, id := range failedRefunds {
-			if ctx.Err() != nil {
-				return
-			}
-			p, err := q.GetPayment(ctx, id)
-			if err != nil {
-				s.d.Log.Error("billing: load late promo refund", "payment", id, "err", err)
-				continue
-			}
-			if !p.ExternalID.Valid {
-				continue
-			}
-			if _, err := s.refundLatePromoPayment(ctx, p.ID, p.ExternalID.String); err != nil {
-				s.d.Log.Error("billing: retry late promo refund", "payment", p.ID, "err", err)
-			}
+		return true
+	}
+	if s.d.Promo == nil {
+		return true
+	}
+	for _, id := range failedRefunds {
+		if ctx.Err() != nil {
+			return false
+		}
+		p, err := q.GetPayment(ctx, id)
+		if err != nil {
+			s.d.Log.Error("billing: load late promo refund", "payment", id, "err", err)
+			continue
+		}
+		if !p.ExternalID.Valid {
+			continue
+		}
+		if _, err := s.refundLatePromoPayment(ctx, p.ID, p.ExternalID.String); err != nil {
+			s.d.Log.Error("billing: retry late promo refund", "payment", p.ID, "err", err)
 		}
 	}
-	open, err := q.ListPendingPayments(ctx, now.Add(-pendingTTL).Unix())
+	return true
+}
+
+// checkOpenInvoices asks the adapters about their pending invoices while they are open
+// (pendingTTL). false: the pass stops here.
+func (s *Service) checkOpenInvoices(ctx context.Context, now time.Time) bool {
+	open, err := s.d.Store.Q.ListPendingPayments(ctx, now.Add(-pendingTTL).Unix())
 	if err != nil {
 		s.d.Log.Error("billing: reconcile", "err", err)
-		return
+		return false
 	}
 	// A provider that failed to answer is not asked about its other invoices this pass:
 	// each call may take AdapterTimeout, and the next pass comes in a minute.
 	down := map[string]bool{}
 	for _, p := range open {
 		if ctx.Err() != nil {
-			return
+			return false
 		}
 		if model.AddonID(p.Provider) == "" || !p.ExternalID.Valid || !dueCheck(p, now) || down[p.Provider] {
 			continue
@@ -1250,16 +1322,7 @@ func (s *Service) Reconcile(ctx context.Context) {
 			down[p.Provider] = true
 		}
 	}
-	if _, err := q.ExpirePayments(ctx, now.Add(-pendingTTL).Unix()); err != nil {
-		s.d.Log.Error("billing: expire", "err", err)
-	}
-	s.expireWebInvoices(ctx, now)
-	if s.d.Promo != nil {
-		// Unreleased, the uses those invoices hold stay taken until a pass gets through.
-		if err := s.d.Promo.ReleaseExpired(ctx, now.Unix()); err != nil {
-			s.d.Log.Error("billing: release expired promo reservations", "err", err)
-		}
-	}
+	return true
 }
 
 // dueCheck spreads the asking out: an invoice is asked about every minute while the buyer
