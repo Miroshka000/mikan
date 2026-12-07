@@ -26,59 +26,18 @@ import (
 // desiredPin builds the node's full state from snap and the database, with the pin of the
 // certificate in it.
 func (s *Syncer) desiredPin(ctx context.Context, snap *snapshot) (st nodeapi.DesiredState, pin string, err error) {
-	q := s.m.st.Q
-	n, err := q.GetNode(ctx, s.id)
+	n, err := s.m.st.Q.GetNode(ctx, s.id)
 	if err != nil {
 		return st, "", err
 	}
-	inbounds := snap.inbounds
-	st.Inbounds = []nodeapi.Inbound{}
-	cas, err := domain.LoadCascadeWith(ctx, q, inbounds)
-	if err != nil {
+	if err := s.desiredWays(ctx, n, snap.inbounds, &st); err != nil {
 		return st, "", err
 	}
-	if st.Relay, st.Exits, err = s.cascade(ctx, n, inbounds, cas); err != nil {
-		return st, "", err
-	}
-	if st.Warp, err = s.warp(ctx, n, inbounds, st.Relay != nil); err != nil {
-		return st, "", err
-	}
-	// The REALITY target on the node's own domain: the panel's HTTPS next to its own node, a
-	// remote node's own site on loopback (selfsteal.go).
-	if st.SelfStealPort, st.SelfStealServe, err = s.selfSteal(ctx, n); err != nil {
-		return st, "", err
-	}
-	st.EgressIPVersion = n.EgressIpVersion
 	endpoint, err := domain.EndpointName(ctx, s.m.set, n)
 	if err != nil {
 		return st, "", err
 	}
-	var bad []string
-	for _, in := range inbounds {
-		// A disabled node keeps running but serves nothing.
-		if in.NodeID != s.id || in.Enabled == 0 || n.Enabled == 0 {
-			continue
-		}
-		// Saved configs were validated when they were saved, but what holds then may not
-		// later: the panel's port moved (REALITY self-steal), or the rules got stricter. The
-		// node refuses such a state as a whole, so the inbound stays out of it, and the
-		// others, the new users and the policies still reach the node.
-		t, err := proto.Parse(in.Config)
-		if err == nil {
-			err = proto.Validate(t, proto.Options{SelfStealPort: st.SelfStealPort})
-		}
-		if err != nil {
-			bad = append(bad, in.Name+": "+err.Error())
-			continue
-		}
-		ni := nodeapi.Inbound{Name: in.Name, Listen: in.Listen, Port: in.Port, Config: t.JSON(), TLSCertPEM: in.CertPem, TLSKeyPEM: in.KeyPem,
-			ServerNames: snap.addresses.serverNames(t, in, endpoint)}
-		if in.PoolID.Valid {
-			ni.Pool = strconv.FormatInt(in.PoolID.Int64, 10)
-		}
-		st.Inbounds = append(st.Inbounds, ni)
-	}
-	s.noteBadInbounds(bad)
+	st.Inbounds = s.desiredInbounds(n, snap, st.SelfStealPort, endpoint)
 	for _, sl := range snap.slots {
 		st.Slots = append(st.Slots, nodeapi.Slot{Name: sl.Name, UUID: sl.Uuid, Secret: sl.Secret})
 	}
@@ -92,54 +51,12 @@ func (s *Syncer) desiredPin(ctx context.Context, snap *snapshot) (st nodeapi.Des
 	}
 	st.DNS = snap.exitDNS.State()
 	st.Detail = snap.detail
-	st.HTTPRedirect = n.HttpRedirect != 0 && n.Address != ""
-	st.APIAllow = s.apiAllow(ctx, n)
-	if n.Address != "" {
-		// Where the node says hello: the panel's address now, not the one in its join key.
-		if ep, err := s.m.set.Endpoint(ctx); err == nil {
-			st.PanelURL = ep.URL()
-		}
-	}
-	if st.OwnPorts, err = s.ownPorts(ctx, n); err != nil {
+	if err := s.desiredAccess(ctx, n, &st); err != nil {
 		return st, "", err
 	}
-	// The front page: what the inbounds on an HTTP transport give a stranger's request, and
-	// with the shared 443 what the node's own domain gives.
-	st.FrontPage = n.FrontPage
-	if n.FrontPage == frontpage.Custom {
-		// The admin's own page goes whole. A node from before it knows only the built-in
-		// ones and would show nothing: it gets the built-in page of this installation.
-		page := frontpage.Page(frontpage.Custom)
-		version := s.version()
-		switch {
-		case page == nil:
-			st.FrontPage = ""
-		case nodeapi.VersionLacks(version, nodeapi.CustomPageSince):
-			st.FrontPage = frontpage.Pick(s.m.frontSeed)
-		default:
-			st.FrontHTML = string(page)
-			// The site's files go to a node that answers addresses with them; one from
-			// before them shows the first page alone.
-			if !nodeapi.VersionLacks(version, nodeapi.SiteFilesSince) {
-				for _, f := range frontpage.Site() {
-					st.FrontFiles = append(st.FrontFiles, nodeapi.FrontFile{Path: f.Path, Type: f.Type, Data: f.Data})
-				}
-				slices.SortFunc(st.FrontFiles, func(a, b nodeapi.FrontFile) int { return strings.Compare(a.Path, b.Path) })
-			}
-		}
-	}
-	if st.FrontPage != "" {
-		st.FrontSeed = s.m.frontSeed
-	}
-	if n.SniRouter != 0 {
-		own, err := s.ownNames(ctx)
-		if err != nil {
-			return st, "", err
-		}
-		st.Router = sniRouter(st.Inbounds, endpoint, st.FrontPage != "", own...)
-		if st.Router != nil && n.SniByKey != 0 {
-			st.Router.ByKey = true
-		}
+	s.frontPage(n, &st)
+	if err := s.desiredRouter(ctx, n, endpoint, &st); err != nil {
+		return st, "", err
 	}
 	if n.FairShare != 0 && n.ChannelMbps.Valid {
 		st.Shaping = &nodeapi.Shaping{ChannelMbps: int(n.ChannelMbps.Int64)}
@@ -149,6 +66,129 @@ func (s *Syncer) desiredPin(ctx context.Context, snap *snapshot) (st nodeapi.Des
 		st.PaymentAccess = nil
 	}
 	return st, pin, nil
+}
+
+// desiredWays fills the ways out of node n that st carries besides its inbounds: the
+// cascade's relay and exits, WARP, the REALITY target on the node's own domain and the IP
+// version of its egress.
+func (s *Syncer) desiredWays(ctx context.Context, n db.Node, inbounds []db.Inbound, st *nodeapi.DesiredState) (err error) {
+	cas, err := domain.LoadCascadeWith(ctx, s.m.st.Q, inbounds)
+	if err != nil {
+		return err
+	}
+	if st.Relay, st.Exits, err = s.cascade(ctx, n, inbounds, cas); err != nil {
+		return err
+	}
+	if st.Warp, err = s.warp(ctx, n, inbounds, st.Relay != nil); err != nil {
+		return err
+	}
+	// The REALITY target on the node's own domain: the panel's HTTPS next to its own node, a
+	// remote node's own site on loopback (selfsteal.go).
+	if st.SelfStealPort, st.SelfStealServe, err = s.selfSteal(ctx, n); err != nil {
+		return err
+	}
+	st.EgressIPVersion = n.EgressIpVersion
+	return nil
+}
+
+// desiredInbounds are the inbounds of snap node n runs, endpoint its name for the clients.
+func (s *Syncer) desiredInbounds(n db.Node, snap *snapshot, selfStealPort int, endpoint string) []nodeapi.Inbound {
+	out := []nodeapi.Inbound{}
+	var bad []string
+	for _, in := range snap.inbounds {
+		// A disabled node keeps running but serves nothing.
+		if in.NodeID != s.id || in.Enabled == 0 || n.Enabled == 0 {
+			continue
+		}
+		// Saved configs were validated when they were saved, but what holds then may not
+		// later: the panel's port moved (REALITY self-steal), or the rules got stricter. The
+		// node refuses such a state as a whole, so the inbound stays out of it, and the
+		// others, the new users and the policies still reach the node.
+		t, err := proto.Parse(in.Config)
+		if err == nil {
+			err = proto.Validate(t, proto.Options{SelfStealPort: selfStealPort})
+		}
+		if err != nil {
+			bad = append(bad, in.Name+": "+err.Error())
+			continue
+		}
+		ni := nodeapi.Inbound{Name: in.Name, Listen: in.Listen, Port: in.Port, Config: t.JSON(), TLSCertPEM: in.CertPem, TLSKeyPEM: in.KeyPem,
+			ServerNames: snap.addresses.serverNames(t, in, endpoint)}
+		if in.PoolID.Valid {
+			ni.Pool = strconv.FormatInt(in.PoolID.Int64, 10)
+		}
+		out = append(out, ni)
+	}
+	s.noteBadInbounds(bad)
+	return out
+}
+
+// desiredAccess fills how node n is reached and what of its own it keeps: the redirect of
+// plain HTTP, who may call its API, the panel's address for its hello and its own ports.
+func (s *Syncer) desiredAccess(ctx context.Context, n db.Node, st *nodeapi.DesiredState) (err error) {
+	st.HTTPRedirect = n.HttpRedirect != 0 && n.Address != ""
+	st.APIAllow = s.apiAllow(ctx, n)
+	if n.Address != "" {
+		// Where the node says hello: the panel's address now, not the one in its join key.
+		if ep, err := s.m.set.Endpoint(ctx); err == nil {
+			st.PanelURL = ep.URL()
+		}
+	}
+	st.OwnPorts, err = s.ownPorts(ctx, n)
+	return err
+}
+
+// frontPage fills the front page of node n: what the inbounds on an HTTP transport give a
+// stranger's request, and with the shared 443 what the node's own domain gives.
+func (s *Syncer) frontPage(n db.Node, st *nodeapi.DesiredState) {
+	st.FrontPage = n.FrontPage
+	if n.FrontPage == frontpage.Custom {
+		s.customFrontPage(st)
+	}
+	if st.FrontPage != "" {
+		st.FrontSeed = s.m.frontSeed
+	}
+}
+
+// customFrontPage fills the admin's own page, which goes whole. A node from before it knows
+// only the built-in ones and would show nothing: it gets the built-in page of this
+// installation.
+func (s *Syncer) customFrontPage(st *nodeapi.DesiredState) {
+	page := frontpage.Page(frontpage.Custom)
+	version := s.version()
+	switch {
+	case page == nil:
+		st.FrontPage = ""
+	case nodeapi.VersionLacks(version, nodeapi.CustomPageSince):
+		st.FrontPage = frontpage.Pick(s.m.frontSeed)
+	default:
+		st.FrontHTML = string(page)
+		// The site's files go to a node that answers addresses with them; one from
+		// before them shows the first page alone.
+		if !nodeapi.VersionLacks(version, nodeapi.SiteFilesSince) {
+			for _, f := range frontpage.Site() {
+				st.FrontFiles = append(st.FrontFiles, nodeapi.FrontFile{Path: f.Path, Type: f.Type, Data: f.Data})
+			}
+			slices.SortFunc(st.FrontFiles, func(a, b nodeapi.FrontFile) int { return strings.Compare(a.Path, b.Path) })
+		}
+	}
+}
+
+// desiredRouter fills the SNI router of node n, when it has it on: by the names of st's
+// inbounds, endpoint and the panel's own.
+func (s *Syncer) desiredRouter(ctx context.Context, n db.Node, endpoint string, st *nodeapi.DesiredState) error {
+	if n.SniRouter == 0 {
+		return nil
+	}
+	own, err := s.ownNames(ctx)
+	if err != nil {
+		return err
+	}
+	st.Router = sniRouter(st.Inbounds, endpoint, st.FrontPage != "", own...)
+	if st.Router != nil && n.SniByKey != 0 {
+		st.Router.ByKey = true
+	}
+	return nil
 }
 
 func (s *Syncer) applyState(ctx context.Context) {
