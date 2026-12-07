@@ -5918,7 +5918,7 @@
     "updatesWider": "{n, plural, one {# of them waits for a review: open it in the menu of its row.} other {# of them wait for a review: open them in the menus of their rows.}}",
     "updateAll": "Update all",
     "updateRest": "Update the rest",
-    "updateFailed": "{n, plural, one {# update was not sent} other {# updates were not sent}}",
+    "updateFailed": "{n, plural, one {# update was not sent} other {# updates were not sent}}: {list}",
     "emptyInstalled": "The bot, payment methods and pages in the admin panel install from the catalog. The built-in tools below work without them.",
     "loadMarketFailed": "Could not load the marketplace's addons",
     "loadPaymentsFailed": "Could not load the payment methods",
