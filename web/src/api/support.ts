@@ -2,7 +2,7 @@
 // operator's journal) and what an operator sees of their own session (whoami).
 import { useQuery } from "@tanstack/react-query";
 import { serverNow } from "../lib/now";
-import { api, unwrap, type Schemas } from "./client";
+import { api, setCsrf, unwrap, type Schemas } from "./client";
 
 export type SupportGrant = Schemas["SupportGrantView"];
 export type SupportWhoami = Schemas["SupportWhoami"];
@@ -18,7 +18,12 @@ export const supportKey = {
 /** An operator's own session. A panel that answers it is being used as support; an admin gets a 403. */
 export const whoamiQuery = {
   queryKey: supportKey.whoami,
-  queryFn: ({ signal }: { signal: AbortSignal }) => unwrap(api.GET("/api/v1/support/whoami", { signal })),
+  // Each read takes the session's CSRF token, as the admin's own does (meQuery).
+  queryFn: async ({ signal }: { signal: AbortSignal }) => {
+    const who = await unwrap(api.GET("/api/v1/support/whoami", { signal }));
+    setCsrf(who.csrf_token ?? "");
+    return who;
+  },
   staleTime: 15_000,
   retry: false,
 };

@@ -2,7 +2,7 @@ import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClie
 import { useMemo, useState } from "react";
 import type { UsersSearch } from "../admin/search";
 import { nextOffset, offsetAfter } from "../lib/paging";
-import { api, unwrap, type Schemas, type User } from "./client";
+import { api, setCsrf, unwrap, type Schemas, type User } from "./client";
 import { DEVICE_VIEWS, touchedByUser, USER_VIEWS, userIdOf, userOf, withUserRow, type UsersPage } from "./user-cache";
 
 export const qk = {
@@ -102,7 +102,12 @@ export type GeoKind = Schemas["GeoBase"]["kind"];
 
 export const meQuery = {
   queryKey: qk.me,
-  queryFn: ({ signal }: { signal: AbortSignal }) => unwrap(api.GET("/api/v1/auth/me", { signal })),
+  // Each read takes the session's CSRF token: a sign-in in another tab gives the browser a new one.
+  queryFn: async ({ signal }: { signal: AbortSignal }) => {
+    const me = await unwrap(api.GET("/api/v1/auth/me", { signal }));
+    setCsrf(me.csrf_token, me.admin.id);
+    return me;
+  },
   staleTime: 60_000,
   retry: false,
 };

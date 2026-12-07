@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { createRootRouteWithContext, createRoute, createRouter, lazyRouteComponent, Outlet, redirect, type AsyncRouteComponent } from "@tanstack/react-router";
-import { ApiError, basePath, setCsrf } from "../api/client";
+import { ApiError, basePath } from "../api/client";
 import { meQuery } from "../api/hooks";
 import { whoamiQuery } from "../api/support";
 import { useLocale } from "../i18n";
@@ -73,9 +73,9 @@ export function createAppRouter(queryClient: QueryClient) {
     beforeLoad: async ({ context, location }) => {
       // Known as a support operator already: the admin's own data is not asked again.
       if (context.queryClient.getQueryData(whoamiQuery.queryKey)) return;
+      // The reads set the session's CSRF token; the cached data may hold an older one than the page has.
       try {
-        const me =await context.queryClient.ensureQueryData(meQuery);
-        setCsrf(me.csrf_token);
+        await context.queryClient.ensureQueryData(meQuery);
       } catch (e) {
         if (e instanceof ApiError && e.status === 401) {
           throw redirect({ to: "/login", search: { next: location.href } });
@@ -84,8 +84,7 @@ export function createAppRouter(queryClient: QueryClient) {
         // own session, which says what they may do.
         if (e instanceof ApiError && e.status === 403) {
           try {
-            const who = await context.queryClient.ensureQueryData(whoamiQuery);
-            setCsrf(who.csrf_token ?? "");
+            await context.queryClient.ensureQueryData(whoamiQuery);
             return;
           } catch (e2) {
             if (e2 instanceof ApiError && e2.status === 401) throw redirect({ to: "/support", search: { ended: true } });
