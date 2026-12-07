@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Inbound } from "../../../api/client";
+import { looseErrors } from "../../../lib/fields";
 import { editErrorPaths, extrasOf, inboundFormOf, inboundPatch, listenOf, type InboundExtras, type InboundForm } from "./edit-model";
 
 /** A VLESS REALITY protocol on TCP as the panel sends it. */
@@ -181,10 +182,27 @@ describe("the refusals of a protocol's form", () => {
     for (const loose of ["sni443", "pool_id", "in_auto", "auto_port", "server_name", "obfs", "xhttp", "client.sni", "cert_pem", "formats.clash"]) expect(shown).not.toContain(loose);
   });
 
+  const cdn = { on: true, domain: "cdn.example.com", port: "", host: "", realIP: true, header: "CF-Connecting-IP", cloudflare: true, nets: "" };
+
   it("follows what the form draws: the name for an IP, the CDN, the expert's section", () => {
     expect(paths(reality(), { dest: "203.0.113.5:443" })).toContain("server_name");
-    const cdn = { on: true, domain: "cdn.example.com", port: "", host: "", realIP: true, header: "CF-Connecting-IP", cloudflare: true, nets: "" };
-    expect(paths(reality({ cdn_possible: true, client_host: true }), { cdn })).toEqual(expect.arrayContaining(["client.host", "client.cdn"]));
+    expect(paths(reality({ cdn_possible: true, client_host: true }), { cdn })).toEqual(expect.arrayContaining(["client.server", "client.host", "client.cdn.header", "client.cdn.trusted"]));
     expect(paths(reality(), {}, true)).toEqual(expect.arrayContaining(["cert_pem", "key_pem", "client_formats", "formats"]));
+  });
+
+  const shown =(i: Inbound, errors: Record<string, string>, edit: Partial<InboundForm>) => looseErrors(errors, paths(i, edit));
+
+  it("says a refusal of the whole CDN section over the form, the real IP on or off", () => {
+    const behindCdn = reality({ cdn_possible: true, client_host: true });
+    // cdn_type, cdn_transport: the panel names the section, not one of its fields.
+    expect(shown(behindCdn, { "client.cdn": "cdn_transport" }, { cdn })).toEqual(["cdn_transport"]);
+    expect(shown(behindCdn, { "client.cdn": "cdn_type" }, { cdn: { ...cdn, realIP: false } })).toEqual(["cdn_type"]);
+    expect(shown(behindCdn, { "client.cdn.trusted": "cdn_trusted_needed", "client.host": "bad_host" }, { cdn })).toEqual([]);
+    // The header and the networks are not drawn with the real IP off.
+    expect(shown(behindCdn, { "client.cdn.header": "cdn_header" }, { cdn: { ...cdn, realIP: false } })).toEqual(["cdn_header"]);
+  });
+
+  it("says the client's refusals over the form while the CDN is on and its block is not drawn", () => {
+    expect(shown(reality(), { "client.server": "bad_server", "client.port": "bad_port" }, { cdn })).toEqual(["bad_server", "bad_port"]);
   });
 });

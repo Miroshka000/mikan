@@ -137,10 +137,16 @@ export function listenOf(f: Pick<InboundForm, "listenMode" | "listenIP">, i: Inb
   return f.listenIP.trim();
 }
 
-/** Where clients connect, as the form edits it: through the CDN block, or the proxy block's own fields. */
+/**
+ * Where clients connect, as the form draws it: the proxy block's own fields, or, with the CDN on,
+ * the CDN block's, which takes their place and shows only for a protocol that can stand behind
+ * one. The fields are named one by one: a refusal of the whole CDN section (client.cdn: the
+ * protocol's type or transport cannot have one) is under none of them and goes over the form.
+ */
 function clientErrorPaths(i: Inbound, f: InboundForm): string[] {
-  if (f.cdn?.on) return ["client.server", "client.port", ...(i.client_host ? ["client.host"] : []), ...(f.cdn.realIP ? ["client.cdn"] : [])];
-  return ["client.server", "client.port", ...(i.client_sni ? ["client.sni"] : [])];
+  if (!f.cdn?.on) return ["client.server", "client.port", ...(i.client_sni ? ["client.sni"] : [])];
+  if (!i.cdn_possible) return [];
+  return ["client.server", "client.port", ...(i.client_host ? ["client.host"] : []), ...(f.cdn.realIP ? ["client.cdn.header", "client.cdn.trusted"] : [])];
 }
 
 /** The form shows the expert's section (the protocol's own certificate, the client formats): on a node in the expert mode, or for a protocol that has either. */
