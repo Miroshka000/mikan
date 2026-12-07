@@ -37,6 +37,31 @@ func TestSitePageCopyOverTheBound(t *testing.T) {
 	}
 }
 
+// A copy of exactly the bound is the builder's to send: it counts bytes as the panel does, so
+// the bound itself must pass.
+func TestSitePageCopyOfTheBoundIsSaved(t *testing.T) {
+	f := newHostFixture(t, false, func(d *Deps) { d.Nodes = nil })
+	t.Cleanup(func() { frontpage.SetCustom(nil); frontpage.SetSite(nil) })
+	head, tail := "<!DOCTYPE html><html><head><title>Bakery</title></head><body>", "</body></html>"
+	for name, letter := range map[string]string{"letters": "x", "two-byte ones": "ж"} {
+		fill := frontpage.MaxCustom - len(head) - len(tail)
+		html := head + strings.Repeat(letter, fill/len(letter)) + strings.Repeat("x", fill%len(letter)) + tail
+		if len(html) != frontpage.MaxCustom {
+			t.Fatalf("%s: the copy is %d bytes", name, len(html))
+		}
+		req, err := json.Marshal(map[string]string{"doc": "{}", "html": html})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if code, body := f.send(http.MethodPut, "/api/v1/settings/site-page", string(req)); code != http.StatusOK {
+			t.Fatalf("%s: %d %.300s", name, code, body)
+		}
+		if got := frontpage.Page(frontpage.Custom); len(got) != frontpage.MaxCustom {
+			t.Fatalf("%s: the page shown is %d bytes", name, len(got))
+		}
+	}
+}
+
 // The site is saved whole or not at all: a write that fails leaves the document and the
 // page that were there.
 func TestSitePageSavedWhole(t *testing.T) {
