@@ -89,21 +89,7 @@ pub fn install(opts: Options) -> Result<()> {
 
     let interactive = std::io::stdin().is_terminal();
     let fresh = saved_token.is_none();
-    let (token, new_key) = match key_source(saved_token, std::env::var(TOKEN_VAR).ok(), opts.new_key) {
-        Key::Saved(token) => (token, false),
-        Key::New(Some(token)) => (token, true),
-        Key::New(None) => (read_key(interactive)?, true),
-    };
-    let token = token.trim();
-    ensure!(valid_key(token), "paste a Subscriptions API key or set MIKAN_SUB_TOKEN");
-    check_key(upstream, &opts.path, token).map_err(|e| {
-        if new_key {
-            e
-        } else {
-            e.context("checking the saved key failed; if it was revoked, add --new-key to the command to enter a new one")
-        }
-    })?;
-    crate::out("The panel accepted the subscription key.");
+    let (token, new_key) = relay_key(saved_token, opts.new_key, interactive, upstream, &opts.path)?;
 
     let email = match opts.email.or(existing_email) {
         Some(email) => email,
@@ -118,19 +104,7 @@ pub fn install(opts: Options) -> Result<()> {
     let acme_mount = format!("type=bind,src={ACME_DIR},dst={ACME_MOUNT}");
     let args = relay_args(&image, &domain, email, upstream, &opts.path, &acme_mount);
     let check = || verify(&domain, &format!("/{}/tg", opts.path));
-    if new_key && !fresh {
-        // The key the panel just accepted replaces the saved one before the new container
-        // reads it. A rollback restores the old container with the key it was made with.
-        config::write_private(Path::new(ENV_FILE), format!("{TOKEN_VAR}={token}\n").as_bytes())?;
-    }
-    if has_container {
-        update_relay(&args, check)?;
-    } else {
-        start_relay(&args, fresh.then_some(token))?;
-        check().context(
-            "mikan-sub remains running. Check DNS, TCP ports 80 and 443, and 'docker logs mikan-sub', then retry the subscription URL.",
-        )?;
-    }
+    put_relay(&args, &token, Here { has_container, fresh, new_key }, check)?;
     crate::out(&format!("HTTPS and the relay are working locally on {domain}."));
     if interactive {
         let sample = ops::read_install_input("Test subscription URL from this panel (Enter to skip): ")?;
@@ -141,6 +115,52 @@ pub fn install(opts: Options) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The key the relay is to run with, accepted by the panel, and whether it is a new one.
+fn relay_key(saved: Option<String>, ask_new: bool, interactive: bool, upstream: &str, path: &str) -> Result<(String, bool)> {
+    let (token, new_key) = match key_source(saved, std::env::var(TOKEN_VAR).ok(), ask_new) {
+        Key::Saved(token) => (token, false),
+        Key::New(Some(token)) => (token, true),
+        Key::New(None) => (read_key(interactive)?, true),
+    };
+    let token = token.trim().to_owned();
+    ensure!(valid_key(&token), "paste a Subscriptions API key or set MIKAN_SUB_TOKEN");
+    check_key(upstream, path, &token).map_err(|e| {
+        if new_key {
+            e
+        } else {
+            e.context("checking the saved key failed; if it was revoked, add --new-key to the command to enter a new one")
+        }
+    })?;
+    crate::out("The panel accepted the subscription key.");
+    Ok((token, new_key))
+}
+
+/// What there is of a relay on this server before the run.
+#[derive(Clone, Copy)]
+struct Here {
+    has_container: bool,
+    /// No saved key: nothing of a relay here.
+    fresh: bool,
+    /// The key is not the saved one.
+    new_key: bool,
+}
+
+/// Starts the relay with args, or replaces the one there; check says whether it serves.
+fn put_relay(args: &[&str], token: &str, here: Here, check: impl FnOnce() -> Result<()>) -> Result<()> {
+    if here.new_key && !here.fresh {
+        // The key the panel just accepted replaces the saved one before the new container
+        // reads it. A rollback restores the old container with the key it was made with.
+        config::write_private(Path::new(ENV_FILE), format!("{TOKEN_VAR}={token}\n").as_bytes())?;
+    }
+    if here.has_container {
+        return update_relay(args, check);
+    }
+    start_relay(args, here.fresh.then_some(token))?;
+    check().context(
+        "mikan-sub remains running. Check DNS, TCP ports 80 and 443, and 'docker logs mikan-sub', then retry the subscription URL.",
+    )
 }
 
 fn https_uri(input: &str) -> Option<ureq::http::Uri> {
