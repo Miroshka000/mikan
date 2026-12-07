@@ -36,6 +36,15 @@ describe("the body of a tariff's form", () => {
     expect(bodyOf(form({ term: "day", monthsN: "0", billingDay: "1" })).duration_days).toBe(0);
   });
 
+  it("takes an empty term for a mistake, never for no expiry", () => {
+    // A term left empty went as 0, no expiry: the bot sold it forever at the price of a short one.
+    expect(Object.keys(errorsOf(form({ more: [{ ...newTerm(), rub: "499" }] })))).toEqual(["terms[1].days"]);
+    expect(Object.keys(errorsOf(form({ more: [{ ...newTerm(), days: " ", rub: "499" }] })))).toEqual(["terms[1].days"]);
+    expect(Object.keys(errorsOf(form({ duration: "" })))).toEqual(["duration_days"]);
+    expect(Object.keys(errorsOf(form({ term: "day", monthsN: "", billingDay: "1" })))).toEqual(["duration_days"]);
+    expect(Object.keys(errorsOf(form({ term: "day", monthsN: "1", billingDay: "" })))).toEqual(["billing_day"]);
+  });
+
   it("sends the terms after the first with their prices", () => {
     const body = bodyOf(form({ duration: "30", more: [{ ...newTerm(), days: "90", rub: "499" }] }));
     expect(body.terms).toEqual([

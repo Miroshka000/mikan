@@ -20,6 +20,12 @@ export const DESCRIPTION_LINES = 5;
 const MAX_DAYS = 3650;
 const MAX_MONTHS = 120;
 
+/**
+ * A number of a term as typed; NaN for a field left empty, which Number() would read as 0: 0 days
+ * is no expiry, and only a 0 typed says so.
+ */
+const termNumber = (s: string): number => (s.trim() === "" ? NaN : Number(s));
+
 /** A term after the first: its days (or months up to the billing day) and prices as typed; the key keeps its row. */
 export type ExtraTerm = { key: number; days: string; stars: string; rub: string };
 
@@ -143,13 +149,13 @@ function limitErrors(f: TariffForm): Errors {
 function firstTerm(f: TariffForm): { days: number; errors: Errors } {
   const errors: Errors = {};
   if (f.term === "day") {
-    const months = Number(f.monthsN);
-    const day = Number(f.billingDay);
+    const months = termNumber(f.monthsN);
+    const day = termNumber(f.billingDay);
     if (!Number.isInteger(months) || months < 0 || months > MAX_MONTHS) errors.duration_days = t("tariffs.errMonths");
     if (!Number.isInteger(day) || day < 1 || day > 31) errors.billing_day = t("tariffs.errBillingDay");
     return { days: months * 30, errors };
   }
-  const days = Number(f.duration);
+  const days = termNumber(f.duration);
   if (!Number.isInteger(days) || days < 0 || days > MAX_DAYS) errors.duration_days = t("tariffs.errDuration");
   return { days, errors };
 }
@@ -178,7 +184,7 @@ function termsOf(f: TariffForm, firstDays: number): { terms: Schemas["TermBody"]
   const terms: Schemas["TermBody"][] = [{ days: firstDays, ...pricesOf(f.stars, f.rub) }];
   f.more.forEach((m, i) => {
     const at = `terms[${i + 1}]`;
-    const n = Number(m.days);
+    const n = termNumber(m.days);
     const d = toDay ? n * 30 : n;
     if (!Number.isInteger(n) || n < 0 || n > (toDay ? MAX_MONTHS : MAX_DAYS)) errors[`${at}.days`] = t(toDay ? "tariffs.errMonths" : "tariffs.errDuration");
     else if (seen.has(d)) errors[`${at}.days`] = t("errors.api.term_days_repeat");
