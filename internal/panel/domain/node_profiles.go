@@ -40,7 +40,13 @@ type NodeApplyOutcome struct {
 	Created  int    `json:"created"`
 	Skipped  int    `json:"skipped"`
 	Removed  int    `json:"removed,omitempty"`
-	Error    string `json:"error,omitempty"`
+	// Error is why the node got nothing: the code the API refuses the same inbound alone
+	// with, or internal for a failure of the panel's own, whose text stays in its log.
+	// ErrorValue is what the code's text names, when it names something.
+	Error      string `json:"error,omitempty"`
+	ErrorValue string `json:"error_value,omitempty"`
+	// Err is the error itself, for the API to word as Error: it is never sent.
+	Err error `json:"-"`
 }
 
 // DecodeProfileItems parses stored JSON profile items.
@@ -120,11 +126,44 @@ func EncodeProfileItems(items []ProfileItem) (json.RawMessage, error) {
 	return b, nil
 }
 
-// ApplyNodeProfile applies a saved connection profile to the given node IDs.
-// Non-replace mode adds each profile item that does not yet exist (by preset or display_name/type)
-// on each node, picking free ports when defaults conflict.
+// ApplyNodeProfile applies a saved connection profile to the given node IDs, each node on a
+// transaction of its own. Non-replace mode adds each profile item that does not yet exist (by
+// preset or display_name/type) on each node, picking free ports when defaults conflict;
+// replace mode first removes the inbounds no tariff holds on to. An outcome's Err says why
+// its node got nothing.
 func ApplyNodeProfile(ctx context.Context, st *store.Store, inbounds *Inbounds, profileID int64, nodeIDs []int64, replace bool) ([]NodeApplyOutcome, error) {
-	prof, err := st.Q.GetNodeProfile(ctx, profileID)
+	items, err := profileItems(ctx, st.Q, profileID)
+	if err != nil {
+		return nil, err
+	}
+	nodes, err := st.Q.ListNodes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[int64]db.Node, len(nodes))
+	for _, n := range nodes {
+		byID[n.ID] = n
+	}
+	seen := map[int64]bool{}
+	var results []NodeApplyOutcome
+	for _, nid := range nodeIDs {
+		if nid <= 0 || seen[nid] {
+			continue
+		}
+		seen[nid] = true
+		node, ok := byID[nid]
+		if !ok {
+			results = append(results, NodeApplyOutcome{NodeID: nid, Err: ErrUnknownNode})
+			continue
+		}
+		results = append(results, applyProfileTo(ctx, st, inbounds, node, items, replace))
+	}
+	return results, nil
+}
+
+// profileItems are the items of profile id; a profile without any is ErrProfileEmpty.
+func profileItems(ctx context.Context, q *db.Queries, id int64) ([]ProfileItem, error) {
+	prof, err := q.GetNodeProfile(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrUnknownProfile
 	}
@@ -138,111 +177,124 @@ func ApplyNodeProfile(ctx context.Context, st *store.Store, inbounds *Inbounds, 
 	if len(items) == 0 {
 		return nil, ErrProfileEmpty
 	}
+	return items, nil
+}
 
-	seen := map[int64]bool{}
-	var results []NodeApplyOutcome
-	for _, nid := range nodeIDs {
-		if nid <= 0 || seen[nid] {
-			continue
-		}
-		seen[nid] = true
-		node, err := st.Q.GetNode(ctx, nid)
-		if errors.Is(err, sql.ErrNoRows) {
-			results = append(results, NodeApplyOutcome{NodeID: nid, Error: ErrUnknownNode.Error()})
-			continue
-		}
+// applyProfileTo applies items to node. The new inbounds are checked by the node over the
+// network, so they are planned before the transaction, on the node's inbounds as they are
+// then; the transaction writes only while they are still those, and the plan is made again
+// on what another admin, the CLI or the automatic moves changed meanwhile.
+func applyProfileTo(ctx context.Context, st *store.Store, inbounds *Inbounds, node db.Node, items []ProfileItem, replace bool) NodeApplyOutcome {
+	res := NodeApplyOutcome{NodeID: node.ID, NodeName: node.Name, Err: ErrInboundChanged}
+	for range updateTries {
+		p, err := planProfile(ctx, st.Q, inbounds, node, items, replace)
 		if err != nil {
-			results = append(results, NodeApplyOutcome{NodeID: nid, Error: err.Error()})
+			res.Err = err
+			return res
+		}
+		res.Removed, res.Created, err = p.write(ctx, st, inbounds)
+		if errors.Is(err, errStale) {
 			continue
 		}
-		res := NodeApplyOutcome{NodeID: node.ID, NodeName: node.Name}
-		existing, err := st.Q.ListNodeInbounds(ctx, node.ID)
-		if err != nil {
-			res.Error = err.Error()
-			results = append(results, res)
-			continue
+		if res.Err = err; err == nil {
+			res.Skipped = p.skipped
 		}
-		var removeIDs []int64
-		ignoreIDs := map[int64]bool{}
-		if replace {
-			removeIDs, err = unpinnedInboundIDs(ctx, st.Q, existing)
-			if err != nil {
-				res.Error = err.Error()
-				results = append(results, res)
-				continue
-			}
-			for _, id := range removeIDs {
-				ignoreIDs[id] = true
-			}
-		}
-		var prepared []preparedInbound
-		skipped := 0
-		var prepErr error
-		for _, it := range items {
-			if !replace && profileItemExists(existing, it) {
-				skipped++
-				continue
-			}
-			prep, err := inbounds.prepareInbound(ctx, NewInbound{
-				NodeID:      node.ID,
-				Preset:      it.Preset,
-				Type:        it.Type,
-				Fields:      it.Fields,
-				DisplayName: it.DisplayName,
-				Port:        it.Port,
-				Dest:        it.Dest,
-				Config:      it.Config,
-				Tags:        slices.Clone(it.Tags),
-			}, prepared, ignoreIDs)
-			if err != nil {
-				prepErr = err
-				break
-			}
-			prepared = append(prepared, prep)
-		}
-		if prepErr != nil {
-			res.Error = prepErr.Error()
-			results = append(results, res)
-			continue
-		}
-		removed := 0
-		created := 0
-		if err := st.Tx(ctx, func(q *db.Queries) error {
-			removed, created = 0, 0 // the transaction may run again (Store.Tx): only the committed one counts
-			if replace {
-				curExisting, err := q.ListNodeInbounds(ctx, node.ID)
-				if err != nil {
-					return err
-				}
-				txRemoveIDs, err := unpinnedInboundIDs(ctx, q, curExisting)
-				if err != nil {
-					return err
-				}
-				for _, id := range txRemoveIDs {
-					if err := q.DeleteInbound(ctx, id); err != nil {
-						return err
-					}
-					removed++
-				}
-			}
-			for _, prep := range prepared {
-				if _, err := inbounds.writeInbound(ctx, q, prep); err != nil {
-					return err
-				}
-				created++
-			}
-			return nil
-		}); err != nil {
-			res.Error = err.Error()
-			results = append(results, res)
-			continue
-		}
-		res.Removed = removed
-		res.Created = created
-		res.Skipped = skipped
-		results = append(results, res)
+		return res
 	}
-	return results, nil
+	return res
+}
+
+// profilePlan is what applying a profile does to a node, planned on the node's inbounds as
+// they were (existing): the inbounds to remove (replace mode) and the ones to create.
+type profilePlan struct {
+	node     db.Node
+	replace  bool
+	existing []db.Inbound
+	remove   []int64
+	create   []preparedInbound
+	skipped  int
+}
+
+func planProfile(ctx context.Context, q *db.Queries, inbounds *Inbounds, node db.Node, items []ProfileItem, replace bool) (profilePlan, error) {
+	p := profilePlan{node: node, replace: replace}
+	var err error
+	if p.existing, err = q.ListNodeInbounds(ctx, node.ID); err != nil {
+		return p, err
+	}
+	leaving := map[int64]bool{}
+	if replace {
+		if p.remove, err = unpinnedInboundIDs(ctx, q, p.existing); err != nil {
+			return p, err
+		}
+		for _, id := range p.remove {
+			leaving[id] = true
+		}
+	}
+	for _, it := range items {
+		if !replace && profileItemExists(p.existing, it) {
+			p.skipped++
+			continue
+		}
+		prep, err := inbounds.prepareInbound(ctx, NewInbound{
+			NodeID:      node.ID,
+			Preset:      it.Preset,
+			Type:        it.Type,
+			Fields:      it.Fields,
+			DisplayName: it.DisplayName,
+			Port:        it.Port,
+			Dest:        it.Dest,
+			Config:      it.Config,
+			Tags:        slices.Clone(it.Tags),
+		}, p.create, leaving)
+		if err != nil {
+			return p, err
+		}
+		p.create = append(p.create, prep)
+	}
+	return p, nil
+}
+
+// write carries p out on one transaction. The ports and names of the new inbounds were
+// chosen on the node's inbounds p was planned on, and around the ones it removes: while the
+// node has other inbounds now, or replace mode would remove others, it is errStale and
+// writes nothing.
+func (p profilePlan) write(ctx context.Context, st *store.Store, inbounds *Inbounds) (removed, created int, err error) {
+	err = st.Tx(ctx, func(q *db.Queries) error {
+		removed, created = 0, 0 // the transaction may run again (Store.Tx): only the committed one counts
+		cur, err := q.ListNodeInbounds(ctx, p.node.ID)
+		if err != nil {
+			return err
+		}
+		if !slices.Equal(cur, p.existing) {
+			return errStale
+		}
+		if p.replace {
+			remove, err := unpinnedInboundIDs(ctx, q, cur)
+			if err != nil {
+				return err
+			}
+			if !slices.Equal(remove, p.remove) {
+				return errStale
+			}
+		}
+		for _, id := range p.remove {
+			if err := q.DeleteInbound(ctx, id); err != nil {
+				return err
+			}
+			removed++
+		}
+		for _, prep := range p.create {
+			if _, err := inbounds.writeInbound(ctx, q, prep); err != nil {
+				return err
+			}
+			created++
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, 0, err
+	}
+	return removed, created, nil
 }
 
 func unpinnedInboundIDs(ctx context.Context, q *db.Queries, existing []db.Inbound) ([]int64, error) {
