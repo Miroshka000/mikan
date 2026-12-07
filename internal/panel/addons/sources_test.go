@@ -112,6 +112,9 @@ func TestSourceAddressesAllowed(t *testing.T) {
 		"64:ff9b::a00:1":       false, // 10.0.0.1 behind NAT64
 		"64:ff9b::7f00:1":      false, // 127.0.0.1 behind NAT64
 		"64:ff9b::808:808":     true,  // 8.8.8.8 behind NAT64
+		"168.63.129.16":        false, // Azure's WireServer, public to the eye
+		"192.0.0.192":          false, // Oracle's metadata
+		"fd00:ec2::254":        false,
 	} {
 		if got := prod.allowed(netip.MustParseAddr(addr)); got != want {
 			t.Errorf("%s: allowed = %v, want %v", addr, got, want)

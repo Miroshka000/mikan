@@ -17,6 +17,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"mikan/internal/panel/safefetch"
 )
 
 // What an address may be, by what the endpoint allows: public addresses always; this server's
@@ -169,6 +171,9 @@ func TestCheckAddr(t *testing.T) {
 // The dialer's check runs on what it is given, "ip:port" in any form, and refuses what it
 // cannot read as an address.
 func TestControl(t *testing.T) {
+	control := func(allowLocal bool) func(network, address string, c syscall.RawConn) error {
+		return safefetch.Dialer(policy(allowLocal), dialTimeout).Control
+	}
 	for address, c := range map[string][2]error{
 		"8.8.8.8:443":                 {nil, nil},
 		"[2606:4700::1111]:443":       {nil, nil},

@@ -26,16 +26,15 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"strings"
-	"syscall"
 	"time"
 
 	"mikan/internal/httpjson"
 	"mikan/internal/netaddr"
+	"mikan/internal/panel/safefetch"
 )
 
 // Kind is the panel users come from.
@@ -125,54 +124,34 @@ const (
 	maxNoteBytes = 4 * maxNote
 )
 
-// Client is the HTTP client for old panels: it follows no redirect (a 307 would carry the
-// admin's password to another host), and Dial checks the address actually dialled, after
-// the name was looked up, so a name cannot be turned into another address meanwhile.
-// Loopback and the LAN are allowed (the old panel often runs on this very server); the
-// link-local range (cloud metadata), unspecified and multicast addresses are not, and
-// plain http only to loopback or a private address.
+// Client is the HTTP client for old panels, on safefetch.Transport: it follows no redirect (a
+// 307 would carry the admin's password to another host), and checks the address actually
+// dialled, after the name was looked up, so a name cannot be turned into another address
+// meanwhile (importPolicy). Plain http goes only to loopback or a private address (plainOnly).
 func Client() *http.Client {
 	return &http.Client{
 		Timeout:       2 * time.Minute,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		Transport: &http.Transport{
-			Proxy:               nil,
-			DialContext:         (&net.Dialer{Timeout: 15 * time.Second, Control: dialControl}).DialContext,
-			TLSHandshakeTimeout: 15 * time.Second,
-			ForceAttemptHTTP2:   true,
-		},
+		Transport:     safefetch.Transport(importPolicy, dialTimeout),
 	}
 }
 
-func dialControl(network, address string, _ syscall.RawConn) error {
-	host, _, err := net.SplitHostPort(address)
-	if err != nil {
-		return err
-	}
-	a, err := netip.ParseAddr(host)
-	if err != nil {
-		return fmt.Errorf("%w: %s", ErrAddress, host)
-	}
+// dialTimeout bounds connecting to an old panel and its TLS handshake.
+const dialTimeout = 15 * time.Second
+
+// importPolicy refuses a connection to what AddressOK does not take.
+func importPolicy(a netip.Addr) error {
 	if !AddressOK(a) {
-		return fmt.Errorf("%w: %s", ErrAddress, a)
+		return ErrAddress
 	}
 	return nil
 }
 
-// imdsV6 is the cloud metadata service's IPv6 address (AWS), outside the link-local range.
-var imdsV6 = netip.MustParseAddr("fd00:ec2::254")
-
-// AddressOK says whether the import may connect to a. Loopback, private and CGNAT
-// (100.64.0.0/10, where Tailscale and similar overlays put their peers) are allowed: the
-// old panel often runs on this server or next to it. Link-local (the metadata service),
-// the AWS IPv6 metadata address, unspecified, multicast and broadcast are not.
-func AddressOK(a netip.Addr) bool {
-	switch netaddr.Classify(a) {
-	case netaddr.LinkLocal, netaddr.Unspecified, netaddr.Multicast, netaddr.Broadcast, netaddr.Invalid:
-		return false
-	}
-	return netaddr.Unwrap(a) != imdsV6
-}
+// AddressOK says whether the import may connect to a (safefetch.AllowPrivate). Loopback,
+// private and CGNAT (100.64.0.0/10, where Tailscale and similar overlays put their peers) are
+// allowed: the old panel often runs on this server or next to it. Link-local (the metadata
+// service), the other clouds' metadata services, unspecified, multicast and broadcast are not.
+func AddressOK(a netip.Addr) bool { return safefetch.AllowPrivate(a) == nil }
 
 // privateOK says whether plain http may go to a: loopback or a private address.
 func privateOK(a netip.Addr) bool {
@@ -203,7 +182,7 @@ func Fetch(ctx context.Context, hc *http.Client, src Source) ([]User, error) {
 
 // checkedClient checks the address of an old panel or a bot and gives the client to reach it
 // with: a literal address is judged at once, a name on the address it leads to
-// (dialControl); plain http only to this server or the LAN.
+// (importPolicy); plain http only to this server or the LAN.
 func checkedClient(hc *http.Client, raw string) (*http.Client, error) {
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil {
@@ -231,20 +210,21 @@ func plainOnly(hc *http.Client) *http.Client {
 		return hc
 	}
 	t = t.Clone()
-	d := &net.Dialer{Timeout: 15 * time.Second, Control: func(network, address string, c syscall.RawConn) error {
-		if err := dialControl(network, address, c); err != nil {
-			return err
-		}
-		host, _, _ := net.SplitHostPort(address)
-		if a, err := netip.ParseAddr(host); err != nil || !privateOK(a) {
-			return fmt.Errorf("%w: plain http only to this server or the LAN, not %s", ErrAddress, host)
-		}
-		return nil
-	}}
-	t.DialContext = d.DialContext
+	t.DialContext = safefetch.Dialer(plainPolicy, dialTimeout).DialContext
 	c := *hc
 	c.Transport = t
 	return &c
+}
+
+// plainPolicy is importPolicy, and this server or the LAN alone.
+func plainPolicy(a netip.Addr) error {
+	if err := importPolicy(a); err != nil {
+		return err
+	}
+	if !privateOK(a) {
+		return fmt.Errorf("%w: plain http only to this server or the LAN", ErrAddress)
+	}
+	return nil
 }
 
 // getJSON does a request and decodes a JSON answer into out.

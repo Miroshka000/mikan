@@ -18,12 +18,12 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"mikan/internal/netaddr"
+	"mikan/internal/panel/safefetch"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/release"
 )
@@ -156,41 +156,24 @@ func newSourceNet(dev bool) *sourceNet {
 		ghHosts: map[string]bool{"github.com": true, "api.github.com": true},
 		assetHosts: map[string]bool{"github.com": true, "objects.githubusercontent.com": true, "release-assets.githubusercontent.com": true,
 			"github-releases.githubusercontent.com": true}}
-	n.client = &http.Client{
-		Timeout:       SourceTimeout,
-		CheckRedirect: n.checkRedirect,
-		Transport: &http.Transport{
-			Proxy:                 nil, // an environment proxy would be dialled instead of the source
-			DialContext:           (&net.Dialer{Timeout: SourceTimeout, Control: n.control}).DialContext,
-			TLSHandshakeTimeout:   SourceTimeout,
-			ResponseHeaderTimeout: SourceTimeout,
-			ForceAttemptHTTP2:     true,
-			DisableKeepAlives:     true,
-		},
-	}
+	n.client = &http.Client{Timeout: SourceTimeout, CheckRedirect: n.checkRedirect, Transport: safefetch.Transport(n.policy, SourceTimeout)}
 	return n
 }
 
-// allowed says whether the panel may connect to a: public addresses only, and in development
-// 127.0.0.1 too.
+// allowed says whether the panel may connect to a: public addresses only (safefetch.PublicAddr),
+// and in development 127.0.0.1 too.
 func (n *sourceNet) allowed(a netip.Addr) bool {
-	a = netaddr.Unwrap(a)
-	if n.dev && a == netip.MustParseAddr("127.0.0.1") {
+	if n.dev && netaddr.Unwrap(a) == netip.MustParseAddr("127.0.0.1") {
 		return true
 	}
-	return netaddr.IsPublic(a)
+	return safefetch.PublicAddr(a)
 }
 
-// control runs on the address actually dialled, after the name was looked up, so a name
+// policy is allowed on the address actually dialled, after the name was looked up, so a name
 // cannot be turned into a private address between the check and the connection.
-func (n *sourceNet) control(network, address string, _ syscall.RawConn) error {
-	host, _, err := net.SplitHostPort(address)
-	if err != nil {
-		return err
-	}
-	a, err := netip.ParseAddr(host)
-	if err != nil || !n.allowed(a) {
-		return fmt.Errorf("%w: %s", ErrSourceAddress, host)
+func (n *sourceNet) policy(a netip.Addr) error {
+	if !n.allowed(a) {
+		return ErrSourceAddress
 	}
 	return nil
 }
