@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -51,13 +53,13 @@ type PromoBody struct {
 	Value             int64   `json:"value" minimum:"1" doc:"days: дни; traffic: байты (минимум 1 GiB); percent: проценты 1-100; fixed: сумма в минимальных единицах оплаты"`
 	Currency          string  `json:"currency" doc:"Для fixed: RUB или XTR; RUB — копейки, XTR — Stars. Для percent: пусто — любая валюта, тогда min_order и max_discount равны 0. Для остальных типов не используется."`
 	StartsAt          *int64  `json:"starts_at,omitempty" doc:"Unix time в секундах"`
-	EndsAt            *int64  `json:"ends_at,omitempty" doc:"Unix time в секундах; значение не может быть в прошлом"`
+	EndsAt            *int64  `json:"ends_at,omitempty" doc:"Unix time в секундах; новое значение не может быть в прошлом, прошедшее у кода можно оставить как есть"`
 	MaxUses           *int64  `json:"max_uses,omitempty" minimum:"1"`
 	PerUserLimit      int64   `json:"per_user_limit" minimum:"1"`
 	DiscountTtl       int64   `json:"discount_ttl" minimum:"0" doc:"Срок действия резерва скидки в секундах; 0 = 30 минут"`
 	MinOrder          int64   `json:"min_order" minimum:"0" doc:"Минимальная сумма заказа в минимальных единицах оплаты: RUB — копейки, XTR — Stars"`
 	MaxDiscount       int64   `json:"max_discount" minimum:"0" doc:"Максимальная скидка в минимальных единицах оплаты: RUB — копейки, XTR — Stars"`
-	TariffIDs         []int64 `json:"tariff_ids"`
+	TariffIDs         []int64 `json:"tariff_ids" maxItems:"1000" doc:"Тарифы, на которые действует код (архивные тоже); пусто — на любой"`
 	PoolID            *int64  `json:"pool_id,omitempty" minimum:"1" doc:"Группа серверов для бонусного трафика; без значения — основной трафик"`
 	FirstPurchaseOnly bool    `json:"first_purchase_only"`
 	NewUsersOnly      bool    `json:"new_users_only"`
@@ -159,96 +161,147 @@ func promoView(p db.PromoCode, now time.Time) PromoCodeView {
 		return nil
 	}()}
 }
-func validatePromoBody(in PromoBody, now time.Time, usedCount int64) error {
+
+// validatePromoBody checks a promo code's body against itself and against the code it
+// changes (old; the zero value for a new code). A refusal is the 422 of the field at fault,
+// so the form shows it there.
+func validatePromoBody(in PromoBody, now time.Time, old db.PromoCode) error {
 	if promo.Normalize(in.Code) == "" {
-		return errors.New("bad_code")
+		return fieldErr("body.code", "bad_code")
 	}
+	if err := promoTypeErr(in); err != nil {
+		return err
+	}
+	if err := promoDatesErr(in, now, old.EndsAt); err != nil {
+		return err
+	}
+	return promoLimitsErr(in, old.UsedCount)
+}
+
+// promoTypeErr checks the value and the currency against the code's type.
+func promoTypeErr(in PromoBody) error {
 	switch in.Type {
 	case "days":
-		if in.Value > 36500 {
-			return errors.New("bad_promo_days")
+		if in.Value > promo.MaxDays {
+			return fieldErr("body.value", "bad_promo_days")
 		}
 	case "traffic":
 		if in.Value < domain.MinGrantBytes || in.Value > domain.MaxGrantBytes {
-			return errors.New("bad_traffic")
+			return fieldErr("body.value", "bad_traffic")
 		}
 	case "percent":
 		if in.Value < 1 || in.Value > 100 {
-			return errors.New("bad_percent")
+			return fieldErr("body.value", "bad_percent")
 		}
 		if in.Currency != "" && in.Currency != "RUB" && in.Currency != "XTR" {
-			return errors.New("bad_currency")
+			return fieldErr("body.currency", "bad_currency")
 		}
 		// Sums are in the currency's smallest unit: kopecks and Stars do not compare.
 		if in.Currency == "" && (in.MinOrder > 0 || in.MaxDiscount > 0) {
-			return errors.New("promo_sum_needs_currency")
+			return fieldErr("body.currency", "promo_sum_needs_currency")
 		}
 	case "fixed":
 		if in.Currency != "RUB" && in.Currency != "XTR" {
-			return errors.New("bad_currency")
+			return fieldErr("body.currency", "bad_currency")
 		}
 	default:
-		return errors.New("bad_type")
-	}
-	if in.StartsAt != nil && in.EndsAt != nil && *in.StartsAt >= *in.EndsAt {
-		return errors.New("bad_dates")
-	}
-	if in.EndsAt != nil && *in.EndsAt <= now.Unix() {
-		return errors.New("ends_at_past")
-	}
-	if in.MaxUses != nil && *in.MaxUses < usedCount {
-		return errors.New("max_uses_below_used")
-	}
-	if in.PerUserLimit < 1 || in.DiscountTtl < 0 || in.DiscountTtl > 30*24*60*60 || in.MinOrder < 0 || in.MaxDiscount < 0 || in.Value < 1 {
-		return errors.New("bad_value")
-	}
-	if in.PoolID != nil && (in.Type != "traffic" || *in.PoolID < 1) {
-		return errors.New("bad_pool")
-	}
-	if in.NewUsersOnly && (in.Type == "days" || in.Type == "traffic") {
-		return errors.New("new_users_only_not_supported_for_bonus")
-	}
-	for _, id := range in.TariffIDs {
-		if id <= 0 {
-			return errors.New("bad_tariff_ids")
-		}
+		return fieldErr("body.type", "bad_type")
 	}
 	return nil
 }
 
-func (h *handlers) promoInput(in PromoBody, createdBy sql.NullInt64, usedCount int64) (db.CreatePromoCodeParams, error) {
-	if err := validatePromoBody(in, h.d.Now(), usedCount); err != nil {
-		return db.CreatePromoCodeParams{}, err
+// promoDatesErr checks the dates. An end in the past is refused only when it is being set:
+// a code that ended keeps its end through any other change (renamed, switched off).
+func promoDatesErr(in PromoBody, now time.Time, end sql.NullInt64) error {
+	if in.StartsAt != nil && in.EndsAt != nil && *in.StartsAt >= *in.EndsAt {
+		return fieldErr("body.ends_at", "bad_dates")
 	}
-	code := promo.Normalize(in.Code)
-	if in.PerUserLimit < 1 {
-		in.PerUserLimit = 1
+	kept := in.EndsAt != nil && end.Valid && *in.EndsAt == end.Int64
+	if in.EndsAt != nil && !kept && *in.EndsAt <= now.Unix() {
+		return fieldErr("body.ends_at", "ends_at_past")
 	}
+	return nil
+}
+
+// promoLimitsErr checks the limits, used being the uses the code has already counted.
+func promoLimitsErr(in PromoBody, used int64) error {
+	switch {
+	case in.MaxUses != nil && *in.MaxUses < used:
+		return fieldErr("body.max_uses", "max_uses_below_used")
+	case in.Value < 1:
+		return fieldErr("body.value", "bad_value")
+	case in.PerUserLimit < 1:
+		return fieldErr("body.per_user_limit", "bad_value")
+	case in.DiscountTtl < 0 || in.DiscountTtl > promo.MaxDiscountTTL:
+		return fieldErr("body.discount_ttl", "bad_value")
+	case in.MinOrder < 0:
+		return fieldErr("body.min_order", "bad_value")
+	case in.MaxDiscount < 0:
+		return fieldErr("body.max_discount", "bad_value")
+	case in.PoolID != nil && (in.Type != "traffic" || *in.PoolID < 1):
+		return fieldErr("body.pool_id", "bad_pool")
+	case in.NewUsersOnly && (in.Type == "days" || in.Type == "traffic"):
+		return fieldErr("body.new_users_only", "new_users_only_not_supported_for_bonus")
+	case slices.ContainsFunc(in.TariffIDs, func(id int64) bool { return id <= 0 }):
+		return fieldErr("body.tariff_ids", "bad_tariff_ids")
+	}
+	return nil
+}
+
+// promoReferencesErr checks, on q's transaction, that the group and the plans the code
+// names exist, archived plans too; the group stays until the transaction ends. A missing
+// one is its field's 422; a database that failed to answer is its own error (500).
+func promoReferencesErr(ctx context.Context, q *db.Queries, in PromoBody) error {
+	if in.PoolID != nil {
+		found, err := q.LockTrafficPools(ctx, []int64{*in.PoolID})
+		if err != nil {
+			return err
+		}
+		if len(found) == 0 {
+			return fieldErr("body.pool_id", "pool_not_found")
+		}
+	}
+	ids := slices.Compact(slices.Sorted(slices.Values(in.TariffIDs)))
+	if len(ids) == 0 {
+		return nil
+	}
+	found, err := q.ListTariffIDs(ctx, ids)
+	if err != nil {
+		return err
+	}
+	if len(found) != len(ids) {
+		return fieldErr("body.tariff_ids", "bad_tariff_ids")
+	}
+	return nil
+}
+
+// promoParams is the row of a promo code as its checked body sets it.
+func promoParams(in PromoBody, now time.Time, createdBy sql.NullInt64) db.CreatePromoCodeParams {
 	if in.Type != "fixed" && in.Type != "percent" {
 		in.Currency = ""
 	}
-	ids, _ := json.Marshal(in.TariffIDs)
-	if len(in.TariffIDs) == 0 {
-		ids = []byte("[]")
-	}
-	return db.CreatePromoCodeParams{Code: code, Name: strings.TrimSpace(in.Name), Description: strings.TrimSpace(in.Description), Type: in.Type, Value: in.Value, Currency: in.Currency, StartsAt: domain.NullInt(in.StartsAt), EndsAt: domain.NullInt(in.EndsAt), MaxUses: domain.NullInt(in.MaxUses), PerUserLimit: in.PerUserLimit, DiscountTtl: in.DiscountTtl, MinOrder: in.MinOrder, MaxDiscount: in.MaxDiscount, TariffIds: string(ids), PoolID: domain.NullInt(in.PoolID), FirstPurchaseOnly: domain.Flag(in.FirstPurchaseOnly), NewUsersOnly: domain.Flag(in.NewUsersOnly), Enabled: domain.Flag(in.Enabled), CreatedAt: h.d.Now().Unix(), CreatedBy: createdBy}, nil
+	return db.CreatePromoCodeParams{Code: promo.Normalize(in.Code), Name: strings.TrimSpace(in.Name), Description: strings.TrimSpace(in.Description), Type: in.Type, Value: in.Value, Currency: in.Currency, StartsAt: domain.NullInt(in.StartsAt), EndsAt: domain.NullInt(in.EndsAt), MaxUses: domain.NullInt(in.MaxUses), PerUserLimit: in.PerUserLimit, DiscountTtl: in.DiscountTtl, MinOrder: in.MinOrder, MaxDiscount: in.MaxDiscount, TariffIds: promoTariffIDs(in.TariffIDs), PoolID: domain.NullInt(in.PoolID), FirstPurchaseOnly: domain.Flag(in.FirstPurchaseOnly), NewUsersOnly: domain.Flag(in.NewUsersOnly), Enabled: domain.Flag(in.Enabled), CreatedAt: now.Unix(), CreatedBy: createdBy}
 }
 
-func (h *handlers) validatePromoReferences(ctx context.Context, in PromoBody) error {
-	if in.PoolID != nil {
-		if in.Type != "traffic" {
-			return errors.New("bad_pool")
-		}
-		if _, err := h.d.Store.Q.GetTrafficPool(ctx, *in.PoolID); err != nil {
-			return errors.New("pool_not_found")
-		}
+// promoTariffIDs is the JSON array promo_codes.tariff_ids keeps: [] for a code of any plan.
+func promoTariffIDs(ids []int64) string {
+	parts := make([]string, len(ids))
+	for i, id := range ids {
+		parts[i] = strconv.FormatInt(id, 10)
 	}
-	for _, id := range in.TariffIDs {
-		if _, err := h.d.Store.Q.GetTariff(ctx, id); err != nil {
-			return errors.New("bad_tariff_ids")
-		}
+	return "[" + strings.Join(parts, ",") + "]"
+}
+
+// promoSaveErr is the answer to a promo code that failed to save: a code another one has
+// is its field's 422; the rest is as it came (a refusal, a database error).
+func promoSaveErr(err error) error {
+	switch {
+	case store.IsUnique(err):
+		return fieldErr("body.code", "duplicate_code")
+	case errors.Is(err, sql.ErrNoRows):
+		return huma.Error404NotFound("not_found")
 	}
-	return nil
+	return err
 }
 func (h *handlers) listPromocodes(ctx context.Context, in *promoListInput) (*promoListOutput, error) {
 	xs, e := h.d.Store.Q.ListPromoCodes(ctx, db.ListPromoCodesParams{Lim: in.Limit, RowOffset: in.Offset})
@@ -269,54 +322,60 @@ func (h *handlers) listPromocodes(ctx context.Context, in *promoListInput) (*pro
 	return o, nil
 }
 func (h *handlers) createPromocode(ctx context.Context, in *struct{ Body PromoBody }) (*promoOneOutput, error) {
-	if e := h.validatePromoReferences(ctx, in.Body); e != nil {
-		return nil, huma.Error400BadRequest(e.Error())
+	now := h.d.Now()
+	if err := validatePromoBody(in.Body, now, db.PromoCode{}); err != nil {
+		return nil, err
 	}
-	p, e := h.promoInput(in.Body, sql.NullInt64{Int64: sessionOf(ctx).AdminID, Valid: true}, 0)
-	if e != nil {
-		return nil, huma.Error400BadRequest(e.Error())
+	admin := sessionOf(ctx).AdminID
+	p := promoParams(in.Body, now, sql.NullInt64{Int64: admin, Valid: true})
+	var x db.PromoCode
+	err := h.d.Store.Tx(ctx, func(q *db.Queries) error {
+		if err := promoReferencesErr(ctx, q, in.Body); err != nil {
+			return err
+		}
+		var err error
+		x, err = q.CreatePromoCode(ctx, p)
+		return err
+	})
+	if err != nil {
+		return nil, promoSaveErr(err)
 	}
-	x, e := h.d.Store.Q.CreatePromoCode(ctx, p)
-	if store.IsUnique(e) {
-		return nil, huma.Error409Conflict("duplicate_code")
-	}
-	if e != nil {
-		return nil, e
-	}
-	h.audit(ctx, sessionOf(ctx).AdminID, "promocode.create", "promocode", strconv64(x.ID), map[string]any{"code": x.Code})
-	return &promoOneOutput{Body: promoView(x, h.d.Now())}, nil
+	h.audit(ctx, admin, "promocode.create", "promocode", strconv64(x.ID), map[string]any{"code": x.Code})
+	return &promoOneOutput{Body: promoView(x, now)}, nil
 }
 func strconv64(v int64) string { return fmt.Sprintf("%d", v) }
+
+// updatePromocode checks the change against the code as its transaction reads it: the uses
+// counted meanwhile and the end it has cannot slip between the check and the write.
 func (h *handlers) updatePromocode(ctx context.Context, in *struct {
 	ID   int64 `path:"id"`
 	Body PromoBody
 }) (*promoOneOutput, error) {
-	if e := h.validatePromoReferences(ctx, in.Body); e != nil {
-		return nil, huma.Error400BadRequest(e.Error())
-	}
-	old, e := h.d.Store.Q.GetPromoCode(ctx, in.ID)
-	if errors.Is(e, sql.ErrNoRows) {
-		return nil, huma.Error404NotFound("not_found")
-	}
-	if e != nil {
-		return nil, e
-	}
-	p, e := h.promoInput(in.Body, old.CreatedBy, old.UsedCount)
-	if e != nil {
-		return nil, huma.Error400BadRequest(e.Error())
-	}
-	u, e := h.d.Store.Q.UpdatePromoCode(ctx, db.UpdatePromoCodeParams{Code: p.Code, Name: p.Name, Description: p.Description, Type: p.Type, Value: p.Value, Currency: p.Currency, StartsAt: p.StartsAt, EndsAt: p.EndsAt, MaxUses: p.MaxUses, PerUserLimit: p.PerUserLimit, DiscountTtl: p.DiscountTtl, MinOrder: p.MinOrder, MaxDiscount: p.MaxDiscount, TariffIds: p.TariffIds, PoolID: p.PoolID, FirstPurchaseOnly: p.FirstPurchaseOnly, NewUsersOnly: p.NewUsersOnly, Enabled: p.Enabled, ID: in.ID})
-	if store.IsUnique(e) {
-		return nil, huma.Error409Conflict("duplicate_code")
-	}
-	if errors.Is(e, sql.ErrNoRows) {
-		return nil, huma.Error404NotFound("not_found")
-	}
-	if e != nil {
-		return nil, e
+	now := h.d.Now()
+	var u db.PromoCode
+	err := h.d.Store.Tx(ctx, func(q *db.Queries) error {
+		old, err := q.GetPromoCode(ctx, in.ID)
+		if err != nil {
+			return err
+		}
+		if old.Deleted != 0 {
+			return sql.ErrNoRows
+		}
+		if err := validatePromoBody(in.Body, now, old); err != nil {
+			return err
+		}
+		if err := promoReferencesErr(ctx, q, in.Body); err != nil {
+			return err
+		}
+		p := promoParams(in.Body, now, old.CreatedBy)
+		u, err = q.UpdatePromoCode(ctx, db.UpdatePromoCodeParams{Code: p.Code, Name: p.Name, Description: p.Description, Type: p.Type, Value: p.Value, Currency: p.Currency, StartsAt: p.StartsAt, EndsAt: p.EndsAt, MaxUses: p.MaxUses, PerUserLimit: p.PerUserLimit, DiscountTtl: p.DiscountTtl, MinOrder: p.MinOrder, MaxDiscount: p.MaxDiscount, TariffIds: p.TariffIds, PoolID: p.PoolID, FirstPurchaseOnly: p.FirstPurchaseOnly, NewUsersOnly: p.NewUsersOnly, Enabled: p.Enabled, ID: in.ID})
+		return err
+	})
+	if err != nil {
+		return nil, promoSaveErr(err)
 	}
 	h.audit(ctx, sessionOf(ctx).AdminID, "promocode.update", "promocode", strconv64(in.ID), nil)
-	return &promoOneOutput{Body: promoView(u, h.d.Now())}, nil
+	return &promoOneOutput{Body: promoView(u, now)}, nil
 }
 func (h *handlers) enablePromocode(ctx context.Context, in *struct {
 	ID   int64 `path:"id"`

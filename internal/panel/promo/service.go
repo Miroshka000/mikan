@@ -71,10 +71,12 @@ var (
 	ErrNotBonus           = refuse("promo_not_bonus")
 )
 
+// MaxDays bounds a days bonus, MaxDiscountTTL (seconds) how long a discount stays reserved
+// for its invoice.
 const (
-	maxPromoDays          int64 = 36500
-	maxDiscountTTLSeconds int64 = 30 * 24 * 60 * 60
-	defaultDiscountTTL          = 30 * time.Minute
+	MaxDays            int64 = 36500
+	MaxDiscountTTL     int64 = 30 * 24 * 60 * 60
+	defaultDiscountTTL       = 30 * time.Minute
 )
 
 type Service struct {
@@ -210,7 +212,7 @@ func (s *Service) Validate(ctx context.Context, tgID, userID, tariffID, amount i
 }
 
 func validateDiscount(p db.PromoCode, tariffID, amount int64, currency string) error {
-	if (p.Type == "percent" && (p.Value < 1 || p.Value > 100)) || (p.Type == "fixed" && p.Value < 1) || p.DiscountTtl > maxDiscountTTLSeconds {
+	if (p.Type == "percent" && (p.Value < 1 || p.Value > 100)) || (p.Type == "fixed" && p.Value < 1) || p.DiscountTtl > MaxDiscountTTL {
 		return ErrInvalidValue
 	}
 	ids, err := tariffs(p)
@@ -330,7 +332,7 @@ func (s *Service) RedeemBonus(ctx context.Context, tgID, userID int64, code stri
 		if p.Type != "days" && p.Type != "traffic" {
 			return ErrNotBonus
 		}
-		if p.Type == "days" && (p.Value < 1 || p.Value > maxPromoDays) {
+		if p.Type == "days" && (p.Value < 1 || p.Value > MaxDays) {
 			return ErrInvalidValue
 		}
 		u, err := q.GetUser(ctx, userID)
