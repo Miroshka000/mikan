@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -155,7 +156,7 @@ func targetsCmd(ctx context.Context, st *store.Store, set *settings.Settings, cf
 			case errors.As(err, &pe) && pe.Code == "dest_no_reality":
 				return fmt.Errorf("inbound %s has no REALITY camouflage", name)
 			case errors.As(err, &pe):
-				return fmt.Errorf("%s: %s", name, targetError(pe))
+				return fmt.Errorf("%s: %s", name, targetError(pe, *dest))
 			case err != nil:
 				return err
 			}
@@ -274,16 +275,18 @@ func targetProblem(r scan.Result) string {
 	return code
 }
 
-func targetError(e *proto.Error) string {
+// targetError words a refusal of dest. The name a lookup refused is the detail; an address
+// refused by its text alone comes with none, so dest is named instead.
+func targetError(e *proto.Error, dest string) string {
 	switch e.Code {
 	case "dest_format":
 		return "--dest must be host:port"
 	case "reality_sni":
 		return "--dest is an IP: pass the site's name with --sni"
 	case "reality_dest_private":
-		return e.Detail + " leads to this server or a private network: the node would show it to anyone who probes the port"
+		return cmp.Or(e.Detail, dest) + " leads to this server or a private network: the node would show it to anyone who probes the port"
 	case "dest_unresolved":
-		return e.Detail + " does not resolve here: check the name, or give --dest IP:PORT with --sni NAME"
+		return cmp.Or(e.Detail, dest) + " does not resolve here: check the name, or give --dest IP:PORT with --sni NAME"
 	}
 	if e.Detail != "" {
 		return e.Code + ": " + e.Detail

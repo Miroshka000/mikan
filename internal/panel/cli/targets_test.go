@@ -142,9 +142,10 @@ func TestTargetsApplyLooksTheNameUp(t *testing.T) {
 		return nil, errors.New("no such host")
 	}
 	defer func() { resolveTarget = was }()
-	run := func(dest string) (string, error) {
+	run := func(dest string, more ...string) (string, error) {
 		var out, errOut bytes.Buffer
-		err := targetsCmd(ctx, st, settings.New(st.Q), config.Config{}, []string{"apply", "--inbound", "vless-xhttp", "--dest", dest, "--force"}, &out, &errOut)
+		args := append([]string{"apply", "--inbound", "vless-xhttp", "--dest", dest, "--force"}, more...)
+		err := targetsCmd(ctx, st, settings.New(st.Q), config.Config{}, args, &out, &errOut)
 		return errOut.String(), err
 	}
 
@@ -153,6 +154,12 @@ func TestTargetsApplyLooksTheNameUp(t *testing.T) {
 	}
 	if _, err := run("nowhere.example.org:443"); err == nil || !strings.Contains(err.Error(), "nowhere.example.org does not resolve") {
 		t.Fatalf("a name that does not resolve: %v", err)
+	}
+	// An address written out is judged by its text, with no name to tell: the target is named.
+	for _, dest := range []string{"10.0.0.5:443", "127.1:443"} {
+		if _, err := run(dest, "--sni", "a.example.org"); err == nil || !strings.Contains(err.Error(), "vless-xhttp: "+dest+" leads to this server or a private network") {
+			t.Fatalf("%s: %v", dest, err)
+		}
 	}
 	if now, err := realityTargets(ctx, st, 1); err != nil || now[0].Dest != presets.DefaultDest {
 		t.Fatalf("a refused site was applied: %+v %v", now, err)
