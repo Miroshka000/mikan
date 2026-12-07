@@ -943,4 +943,32 @@ mod tests {
             assert!(semver(v).is_none(), "{v:?} accepted");
         }
     }
+
+    // A release is tagged only with a version the panel and the installer take: the pattern
+    // release.yml checks a tag with runs, after the tag's v, on the table of release versions.
+    // A pattern sees a version's shape, not its numbers: one past 2^64-1 has the shape.
+    #[test]
+    fn a_release_tag_is_a_release_version() {
+        let workflow = include_str!("../../.github/workflows/release.yml");
+        let pattern = workflow
+            .lines()
+            .find_map(|l| l.split_once("\"$GITHUB_REF_NAME\" =~ "))
+            .and_then(|(_, rest)| rest.split_once(" ]]"))
+            .map(|(pattern, _)| pattern)
+            .expect("release.yml checks the tag with =~");
+        // Unquoted after =~, bash reads $2 as a pattern.
+        let taken = |v: &str| {
+            std::process::Command::new("bash").args(["-c", r#"[[ "v$1" =~ $2 ]]"#, "tag", v, pattern]).status().unwrap().success()
+        };
+        let table: serde_json::Value = serde_json::from_str(include_str!("../../testdata/versions.json")).unwrap();
+        let list = |name: &str| -> Vec<String> { table[name].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_owned()).collect() };
+        let past_u64 = |v: &str| v.as_bytes().windows(20).any(|w| w.iter().all(u8::is_ascii_digit));
+        assert!(taken("0.5.2.1-rc.17"), "{pattern}");
+        for v in list("valid") {
+            assert!(taken(&v), "the tag v{v:?} is refused by {pattern}");
+        }
+        for v in list("invalid").iter().filter(|v| !past_u64(v)) {
+            assert!(!taken(v), "the tag v{v:?} is taken by {pattern}");
+        }
+    }
 }
