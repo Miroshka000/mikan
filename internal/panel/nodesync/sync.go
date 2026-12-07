@@ -502,6 +502,11 @@ func (s *Syncer) noteBadInbounds(bad []string) {
 // policiesStale says whether it is time to send the policies although nothing in them
 // changed. What the node holds goes out of date by itself, as the user's traffic on the
 // other nodes counts against the same quota, and a node sums only its own.
+//
+// The list goes whole, not what changed in it: each push sets every policy the node keeps,
+// so one lost or refused is mended by the next, and the node takes policies one way only.
+// What changed in the meantime is the quota of everyone with traffic on any node, which a
+// list of changes would carry as well.
 func (s *Syncer) policiesStale(now time.Time) bool {
 	every := 5 * time.Minute
 	if len(s.m.Syncers()) > 1 {
