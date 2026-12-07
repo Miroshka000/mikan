@@ -79,14 +79,14 @@ fn run(s: &mut dyn Screen) -> Result<()> {
     // Without it a pasted line break reads as Enter.
     let _ = ratatui::crossterm::execute!(std::io::stdout(), EnableBracketedPaste);
     let r = settle(drive(&mut t, s), s, OUTLAST_TICK);
-    if r.is_err() {
-        // The terminal is gone: restoring it fails, and ratatui::restore would print that to
-        // it and panic on the print.
-        let _ = ratatui::try_restore();
-        return r;
-    }
     let _ = ratatui::crossterm::execute!(std::io::stdout(), DisableBracketedPaste);
-    ratatui::restore();
+    if r.is_err() {
+        // The terminal may be gone: ratatui::restore would print its own failure to it and
+        // panic on the print.
+        let _ = ratatui::try_restore();
+    } else {
+        ratatui::restore();
+    }
     r
 }
 
