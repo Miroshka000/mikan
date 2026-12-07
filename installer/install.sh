@@ -164,7 +164,9 @@ for arg do
 done
 if [ "$seen" = 1 ]; then
   case "$pinned" in *[!A-Za-z0-9.-]*) fail "invalid --release" ;; esac
-  [ "${#pinned}" -le 64 ] && printf '%s\n' "$pinned" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?(-[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*)?' || fail "invalid --release"
+  if [ "${#pinned}" -gt 64 ] || ! printf '%s\n' "$pinned" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?(-[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*)?'; then
+    fail "invalid --release"
+  fi
 fi
 # The index first; whatever goes wrong with it, the latest release.
 if [ -n "$pinned" ]; then

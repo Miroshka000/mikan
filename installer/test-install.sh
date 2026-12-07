@@ -202,6 +202,9 @@ args_refused 'invalid --release' --release v0.5.0.1 --join
 args_refused 'invalid --release' --release '0.5.0.1;id' --join
 args_refused 'invalid --release' --join --release
 args_refused 'invalid --release' --release= --join
+# Past 64 characters, as the panel and the installer refuse a version, though the shape
+# would take it.
+args_refused 'invalid --release' --release "0.5.0.1-$(printf '%060d' 0)" --join
 # The manifest must be of the release asked for.
 release 0.5.0.9 0.5.0.10
 install_fails 'the manifest is for another release' --release 0.5.0.9 --join
