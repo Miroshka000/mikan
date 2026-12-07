@@ -37,7 +37,6 @@ export function AddonAppPage() {
     gcTime: 0,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
-    retry: (n, e) => !(e instanceof ApiError && e.status > 0 && e.status < 500) && n < 2,
   });
   const title = q.data ? localized(q.data.title, id) : id;
   return (

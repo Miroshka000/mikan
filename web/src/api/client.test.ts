@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { t } from "../i18n";
-import { api, ApiError, errorText, setCsrf, unwrap } from "./client";
+import { api, ApiError, errorText, setCsrf, unwrap, worthRetry } from "./client";
 
 // The client takes fetch when it is made: the panel's answers are given before it is imported.
 const panel = vi.hoisted(() => {
@@ -83,5 +83,14 @@ describe("a request the panel did not answer", () => {
     const e = await refused(new TypeError("Failed to fetch"));
     expect((e as ApiError).status).toBe(0);
     expect(errorText(e)).toBe(t("errors.network"));
+  });
+});
+
+describe("a failed read asked again", () => {
+  it("is one the panel did not refuse for the request itself, twice at most", () => {
+    expect(worthRetry(0, new ApiError(503, {}))).toBe(true);
+    expect(worthRetry(1, new ApiError(0, { detail: "timeout" }))).toBe(true);
+    expect(worthRetry(2, new ApiError(502, {}))).toBe(false);
+    for (const status of [400, 401, 403, 404, 409, 422, 429]) expect(worthRetry(0, new ApiError(status, {}))).toBe(false);
   });
 });

@@ -5,7 +5,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import { MotionConfig } from "motion/react";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { ApiError } from "../api/client";
+import { worthRetry } from "../api/client";
 import { whoamiQuery } from "../api/support";
 import { Atmosphere } from "../components/atmosphere";
 import { getTheme, setTheme } from "../components/theme";
@@ -25,7 +25,7 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 5_000,
-      retry: (count, e) => !(e instanceof ApiError && [401, 403, 404].includes(e.status)) && count < 2,
+      retry: worthRetry,
       refetchOnWindowFocus: true,
     },
   },

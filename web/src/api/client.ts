@@ -167,6 +167,16 @@ function unansweredWhy(e: unknown): "timeout" | "aborted" | "network" {
 }
 
 /** Human-readable message for errors the UI does not handle specially. */
+/**
+ * Whether a failed read is asked again (the queries' retry): twice at most, and never one the
+ * panel refused for the request itself (4xx). Asked again, a 400 or 422 is refused the same,
+ * and a 429 only waits less than the Retry-After it was given.
+ */
+export function worthRetry(failures: number, e: unknown): boolean {
+  if (e instanceof ApiError && e.status >= 400 && e.status < 500) return false;
+  return failures < 2;
+}
+
 export function errorText(e: unknown): string {
   if (!(e instanceof ApiError)) return t("errors.generic");
   if (e.status === 0) return e.detail === "timeout" ? t("errors.timeout") : e.detail === "aborted" ? t("errors.aborted") : t("errors.network");
