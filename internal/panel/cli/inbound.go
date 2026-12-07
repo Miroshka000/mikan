@@ -141,23 +141,24 @@ func portRangeWide(spec string) error {
 	return fmt.Errorf("range %s is %d ports, at most %d: the node opens a socket on each of them", spec, domain.HopPorts(spec), domain.MaxHopPorts)
 }
 
+// portTexts say what holds a port the admin asked for, by kind; another inbound is named.
+// Every kind of domain.PortKinds has one (TestEveryPortKindHasAText).
+var portTexts = map[string]string{
+	domain.PortInbound:   "the port is taken by inbound ",
+	domain.PortRelay:     "the cascade relay of the node listens on this port",
+	domain.PortSub:       "the panel serves subscriptions on this port",
+	domain.PortPanel:     "the panel itself listens on this port",
+	domain.PortNodeAPI:   "the node API listens on this port",
+	domain.PortSelfSteal: "the node's own site (the REALITY target of its domain) listens on this port on loopback",
+	domain.PortSNIRouter: "the node's SNI router holds TCP 443 for the protocols behind it",
+}
+
 // portHolder says what holds a port the admin asked for.
 func portHolder(h domain.PortHolder) string {
-	switch h.Kind {
-	case domain.PortRelay:
-		return "the cascade relay of the node listens on this port"
-	case domain.PortSub:
-		return "the panel serves subscriptions on this port"
-	case domain.PortPanel:
-		return "the panel itself listens on this port"
-	case domain.PortNodeAPI:
-		return "the node API listens on this port"
-	case domain.PortSelfSteal:
-		return "the node's own site (the REALITY target of its domain) listens on this port on loopback"
-	case domain.PortSNIRouter:
-		return "the node's SNI router holds TCP 443 for the protocols behind it"
+	if h.Kind == domain.PortInbound {
+		return portTexts[h.Kind] + h.Name
 	}
-	return "the port is taken by inbound " + h.Name
+	return portTexts[h.Kind]
 }
 
 // openPort prints "port/network" on stdout for the server script, which opens it in ufw.

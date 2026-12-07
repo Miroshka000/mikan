@@ -98,6 +98,19 @@ func TestInboundSetPrintsPortOnlyForOwnNode(t *testing.T) {
 	}
 }
 
+// A port the admin asks for is refused with what holds it, whatever the kind: a kind added to
+// the panel says what it is here too, not that some nameless inbound holds the port.
+func TestEveryPortKindHasAText(t *testing.T) {
+	for _, k := range domain.PortKinds() {
+		if portTexts[k] == "" {
+			t.Errorf("no text for a port held by %q", k)
+		}
+	}
+	if got := portHolder(domain.PortHolder{Kind: domain.PortInbound, Name: "vless-xhttp"}); got != "the port is taken by inbound vless-xhttp" {
+		t.Fatalf("another inbound: %q", got)
+	}
+}
+
 // The host `mikan` script of every installed version waits for the panel after an update
 // with path=$(admin url | sed -E 's#https?://[^/]+/##'); 0.1.2 broke it by printing
 // "Адрес: ..." and the login on stdout, and every update rolled back.

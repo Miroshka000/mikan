@@ -799,17 +799,14 @@ func (h *handlers) checkSubPort(ctx context.Context, port int) (*huma.ErrorDetai
 			return nil, err
 		}
 		owner, busy := ports.Busy(strconv.Itoa(port), "tcp", domain.PortHolder{Kind: domain.PortSub})
-		switch {
-		case !busy:
-		case owner.Kind == domain.PortPanel:
-			return fieldDetail("body.sub_port", "sub_port_panel", port), nil
-		case owner.Kind == domain.PortRelay:
-			return fieldDetail("body.sub_port", "sub_port_relay", port), nil
-		case owner.Kind == domain.PortSNIRouter:
-			return fieldDetail("body.sub_port", "sub_port_sni_router", port), nil
-		default:
-			return fieldDetail("body.sub_port", "sub_port_inbound", owner.Name), nil
+		if !busy {
+			continue
 		}
+		var value any = port
+		if owner.Kind == domain.PortInbound {
+			value = owner.Name
+		}
+		return fieldDetail("body.sub_port", owner.SubCode(), value), nil
 	}
 	return nil, nil
 }

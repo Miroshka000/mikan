@@ -924,21 +924,11 @@ func portError(err error) error {
 	if !errors.As(err, &busy) {
 		return err
 	}
-	switch busy.Kind {
-	case domain.PortRelay:
-		return huma.Error409Conflict("port_in_use", &huma.ErrorDetail{Location: "body.port", Message: "port_relay"})
-	case domain.PortSub:
-		return huma.Error409Conflict("port_in_use", &huma.ErrorDetail{Location: "body.port", Message: "port_sub"})
-	case domain.PortPanel:
-		return huma.Error409Conflict("port_in_use", &huma.ErrorDetail{Location: "body.port", Message: "port_panel"})
-	case domain.PortNodeAPI:
-		return huma.Error409Conflict("port_in_use", &huma.ErrorDetail{Location: "body.port", Message: "port_node_api"})
-	case domain.PortSelfSteal:
-		return huma.Error409Conflict("port_in_use", &huma.ErrorDetail{Location: "body.port", Message: "port_self_steal"})
-	case domain.PortSNIRouter:
-		return huma.Error409Conflict("port_in_use", &huma.ErrorDetail{Location: "body.port", Message: "port_sni_router"})
+	var name any // another inbound's, for the text
+	if busy.Kind == domain.PortInbound {
+		name = busy.Name
 	}
-	return huma.Error409Conflict("port_in_use", &huma.ErrorDetail{Location: "body.port", Message: "port_in_use", Value: busy.Name})
+	return huma.Error409Conflict("port_in_use", &huma.ErrorDetail{Location: "body.port", Message: busy.Code(), Value: name})
 }
 
 func (h *handlers) deleteInbound(ctx context.Context, in *userIDInput) (*struct{}, error) {
