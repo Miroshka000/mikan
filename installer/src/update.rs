@@ -583,17 +583,22 @@ fn update_to(a: &UpdateArgs, say: &mut dyn FnMut(&str), progress: &mut dyn FnMut
         return next_hop(target.ahead.as_deref(), daily, at, say);
     }
     let Some(plan) = preflight(&install, daily, at, say, progress)? else { return Ok(()) };
-
-    // From here until the new version is up or the old one is back, nothing may cut it short.
-    let _critical = signals::critical();
     let was_postgres = plan.was_postgres;
-    match apply(&mut install, &target, plan, say)? {
-        Outcome::Running => finish(&install, target, daily, at, say),
-        Outcome::Failed(failure) => {
-            let footing = Footing { node: install.node, was_postgres, daily, schema: failure.schema };
-            Err(recover(&mut install, &target.version, &current, failure, &footing, say))
+    let outcome = {
+        // From here until the new version is up or the old one is back, nothing may cut it
+        // short; finish runs after it, so its new command, units and next hop are stopped
+        // as any command is.
+        let _critical = signals::critical();
+        match apply(&mut install, &target, plan, say)? {
+            Outcome::Running => Ok(()),
+            Outcome::Failed(failure) => {
+                let footing = Footing { node: install.node, was_postgres, daily, schema: failure.schema };
+                Err(recover(&mut install, &target.version, &current, failure, &footing, say))
+            }
         }
-    }
+    };
+    outcome?;
+    finish(&install, target, daily, at, say)
 }
 
 /// Settles what the update goes to: a signed release found in the index (or the newest one
