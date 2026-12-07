@@ -27,36 +27,22 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
-use ed25519_dalek::VerifyingKey;
 use serde::{Deserialize, Serialize};
 
 use crate::lock::{self, Wait};
 use crate::panelfs::Dir;
-use crate::{clock, docker, net, panelfs, release, setup};
+use crate::{clock, docker, panelfs, release, setup};
 
-pub const CATALOG_URL: &str = "https://github.com/getmikan/marketplace/releases/latest/download/index.json";
+mod catalog;
+mod validate;
+
+use catalog::{Entry, catalog};
+use validate::{IMAGE_PREFIX, bridge_api, external_listen, gateway_ok, loopback, port_of, sound, valid_digest, valid_id};
+
 /// The payment adapters' protocol (internal/panel/addons).
 const PROTOCOL: u32 = 1;
 /// That of every other kind.
 const PROTOCOL_2: u32 = 2;
-const KINDS_2: [&str; 3] = ["bot", "ui", "generic"];
-const MODES: [&str; 2] = ["http", "client"];
-const PERMISSIONS: [&str; 12] = [
-    "bot",
-    "users:read",
-    "users:write",
-    "users:all",
-    "users:grant",
-    "nodes:read",
-    "inbounds:read",
-    "inbounds:write",
-    "billing:invoice",
-    "events",
-    "kv",
-    "ui",
-];
-/// What an addon may ask for, in MiB; 0 is DEFAULT_MEM_MB.
-const MEM_MB: std::ops::RangeInclusive<u32> = 64..=256;
 const DEFAULT_MEM_MB: u32 = 128;
 /// Sources besides the catalog ("" in the state): an image the admin named, a process of
 /// theirs. Protocol 2 only: a payment adapter decides where the money goes.
@@ -90,79 +76,6 @@ fn panel_dir(create: bool) -> Result<Option<Dir>> {
 /// The panel's queue of requests; None while it has queued nothing.
 fn queue_dir() -> Result<Option<Dir>> {
     Dir::open(Path::new(crate::DIR), &format!("{PANEL_DIR}/{REQUESTS}"), false)
-}
-
-#[derive(Deserialize, Debug, Clone)]
-pub struct Entry {
-    pub id: String,
-    pub version: String,
-    pub protocol: u32,
-    /// Protocol 2: bot | ui | generic; protocol 1 is a payment adapter.
-    #[serde(default)]
-    pub kind: String,
-    /// Protocol 2: http (serves /v2/*) | client (only calls the panel).
-    #[serde(default)]
-    pub mode: String,
-    #[serde(default)]
-    pub permissions: Vec<String>,
-    #[serde(default)]
-    pub resources: Resources,
-    pub image: String,
-    pub digest: String,
-    #[serde(default)]
-    pub min_panel: String,
-    #[serde(default)]
-    pub name: BTreeMap<String, String>,
-}
-
-#[derive(Deserialize, Debug, Clone, Default)]
-pub struct Resources {
-    #[serde(default)]
-    pub mem_mb: u32,
-}
-
-impl Entry {
-    /// Fills what protocol 1 leaves out and tells whether this host can run the entry: the
-    /// right kind for its protocol, a known mode, known permissions, sane memory. The panel
-    /// checks the same (Entry.normalize in internal/panel/addons).
-    fn normalize(&mut self) -> bool {
-        match self.protocol {
-            PROTOCOL => {
-                let plain = plain_payment(&self.kind, &self.mode, &self.permissions, self.resources.mem_mb);
-                self.kind = "payment".into();
-                self.mode = "http".into();
-                plain
-            }
-            PROTOCOL_2 => {
-                if self.mode.is_empty() {
-                    self.mode = "http".into();
-                }
-                shape_2_ok(&self.kind, &self.mode, &self.permissions, self.resources.mem_mb)
-            }
-            _ => false,
-        }
-    }
-}
-
-/// A payment adapter (protocol 1) carries nothing of protocol 2: an empty or its own kind and
-/// mode, no permissions, no memory of its own.
-fn plain_payment(kind: &str, mode: &str, permissions: &[String], mem_mb: u32) -> bool {
-    (kind.is_empty() || kind == "payment") && (mode.is_empty() || mode == "http") && permissions.is_empty() && mem_mb == 0
-}
-
-/// What protocol 2 allows, whoever names it (the catalog, the state): a known kind and mode,
-/// known permissions each once, sane memory.
-fn shape_2_ok(kind: &str, mode: &str, permissions: &[String], mem_mb: u32) -> bool {
-    let mut seen = std::collections::BTreeSet::new();
-    KINDS_2.contains(&kind)
-        && MODES.contains(&mode)
-        && permissions.iter().all(|p| PERMISSIONS.contains(&p.as_str()) && seen.insert(p.as_str()))
-        && (mem_mb == 0 || MEM_MB.contains(&mem_mb))
-}
-
-#[derive(Deserialize)]
-struct Catalog {
-    adapters: Vec<Entry>,
 }
 
 /// An addon this host runs. `token` is what the panel calls the addon with; `panel_token`
@@ -259,113 +172,6 @@ struct Request {
     mem_mb: u32,
 }
 
-/// Adapter ids are path, YAML and provider-name safe (internal/panel/addons.ValidID).
-pub fn valid_id(id: &str) -> bool {
-    let b = id.as_bytes();
-    !b.is_empty() && b.len() <= 32 && b[0] != b'-' && b.iter().all(|&c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
-}
-
-fn valid_digest(d: &str) -> bool {
-    d.strip_prefix("sha256:").is_some_and(release::is_sha256_hex)
-}
-
-/// Where the marketplace's adapters live. A signed catalog could name another registry, but
-/// what root runs from a state the panel once wrote must come from this organization.
-const IMAGE_PREFIX: &str = "ghcr.io/getmikan/";
-
-fn valid_image(i: &str) -> bool {
-    i.strip_prefix(IMAGE_PREFIX).is_some_and(|r| {
-        !r.is_empty()
-            && !r.contains("..")
-            && !r.contains("//")
-            && r.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._/-".contains(&b))
-    })
-}
-
-/// An image the admin named: any registry, but docker's own grammar and nothing more,
-/// lowercase and without a tag (the digest goes apart): [host[:port]/]path/name, so no value
-/// can carry YAML. The panel checks the same (ValidImage in internal/panel/addons).
-fn valid_reference(r: &str) -> bool {
-    if r.is_empty() || r.len() > 255 {
-        return false;
-    }
-    let parts: Vec<&str> = r.split('/').collect();
-    // The first part is a registry when it looks like a host, as docker reads it.
-    let path = match parts.split_first() {
-        Some((host, rest)) if !rest.is_empty() && (host.contains(['.', ':']) || *host == "localhost") => {
-            if !valid_host(host) {
-                return false;
-            }
-            rest
-        }
-        _ => &parts[..],
-    };
-    path.iter().all(|p| valid_component(p))
-}
-
-fn valid_host(h: &str) -> bool {
-    let (name, port) = match h.split_once(':') {
-        Some((n, p)) => (n, Some(p)),
-        None => (h, None),
-    };
-    port.is_none_or(|p| !p.is_empty() && p.len() <= 5 && p.bytes().all(|b| b.is_ascii_digit()))
-        && !name.is_empty()
-        && name.split('.').all(|l| {
-            !l.is_empty()
-                && !l.starts_with('-')
-                && !l.ends_with('-')
-                && l.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-        })
-}
-
-/// A path component: runs of a-z0-9 joined by ".", "_", "__" or any number of "-".
-fn valid_component(c: &str) -> bool {
-    let alnum = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit();
-    let b = c.as_bytes();
-    if b.is_empty() || !alnum(b[0]) || !alnum(b[b.len() - 1]) {
-        return false;
-    }
-    let mut sep = String::new();
-    for &x in b {
-        if alnum(x) {
-            if !(sep.is_empty() || sep == "." || sep == "_" || sep == "__" || sep.bytes().all(|s| s == b'-')) {
-                return false;
-            }
-            sep.clear();
-        } else if b"._-".contains(&x) {
-            sep.push(x as char);
-        } else {
-            return false;
-        }
-    }
-    true
-}
-
-/// Checks the signature of the catalog's key over its exact bytes, in the catalog's context,
-/// then keeps what this panel can run: a protocol it knows, an image by digest on ghcr.io, a
-/// panel new enough.
-pub fn parse_catalog(data: &[u8], sig: &str, key: &VerifyingKey, panel: &str) -> Result<Vec<Entry>> {
-    release::verify_in(release::CATALOG_CONTEXT, data, sig, key, "catalog")?;
-    let c: Catalog = serde_json::from_slice(data).context("the catalog is malformed")?;
-    Ok(c.adapters
-        .into_iter()
-        .filter_map(|mut e| e.normalize().then_some(e))
-        .filter(|e| valid_id(&e.id) && valid_image(&e.image) && valid_digest(&e.digest))
-        .filter(|e| e.min_panel.is_empty() || panel == "dev" || !release::newer(&e.min_panel, panel))
-        .collect())
-}
-
-pub fn catalog(panel: &str) -> Result<Vec<Entry>> {
-    let data = net::get(CATALOG_URL, 1 << 20).context("download the marketplace catalog")?;
-    let sig = net::get(&format!("{CATALOG_URL}{}", release::SIG_SUFFIX), 4096).context("download the catalog's signature")?;
-    let entries = parse_catalog(&data, &String::from_utf8_lossy(&sig), &release::catalog_key()?, panel)?;
-    release::not_older(Path::new(CATALOG_SEEN), &data, "updated", "the marketplace's catalog")?;
-    Ok(entries)
-}
-
-/// The newest catalog this server has accepted ("updated" of the signed index).
-const CATALOG_SEEN: &str = "/opt/mikan/addons/catalog-updated";
-
 /// The adapters as root keeps them: only entries that pass sound() survive.
 pub fn load_state() -> Result<State> {
     load_from(Path::new(ROOT_STATE))
@@ -412,61 +218,6 @@ fn save_state(s: &mut State) -> Result<()> {
     panelfs::write_root(Path::new(ROOT_STATE), data.as_bytes())?;
     let dir = panel_dir(true)?.context("the panel's directory for the adapters is not there")?;
     dir.write("state.json", data.as_bytes(), 0o600)
-}
-
-/// An unprivileged port, written as a number is (no sign, no leading zero).
-fn port_ok(p: &str) -> bool {
-    p.parse::<u16>().is_ok_and(|n| n >= 1024 && n.to_string() == p)
-}
-
-fn port_of(addr: &str) -> &str {
-    addr.rsplit_once(':').map(|(_, p)| p).unwrap_or_default()
-}
-
-/// A loopback address on an unprivileged port.
-fn loopback(addr: &str) -> bool {
-    addr.strip_prefix("127.0.0.1:").is_some_and(port_ok)
-}
-
-/// A gateway the panel can listen on for the bridge: a plain IPv4 address of a network.
-fn gateway_ok(ip: Ipv4Addr) -> bool {
-    !(ip.is_unspecified() || ip.is_loopback() || ip.is_multicast() || ip.is_broadcast())
-}
-
-/// The panel's API on the bridge's gateway: <IPv4>:<port>.
-fn bridge_api(addr: &str) -> bool {
-    addr.rsplit_once(':').is_some_and(|(ip, p)| port_ok(p) && ip.parse::<Ipv4Addr>().is_ok_and(gateway_ok))
-}
-
-/// An external addon's address: http://127.0.0.1:<port> and nothing more, as a listen address.
-fn external_listen(url: &str) -> Option<String> {
-    let addr = url.strip_prefix("http://")?;
-    let addr = addr.strip_suffix('/').unwrap_or(addr);
-    loopback(addr).then(|| addr.to_owned())
-}
-
-fn plain_token(t: &str) -> bool {
-    (16..=128).contains(&t.len()) && t.bytes().all(|b| b.is_ascii_alphanumeric())
-}
-
-/// Everything that goes into the compose file is checked here: an id, an image by digest (on
-/// ghcr.io for the catalog's, docker's plain grammar for the admin's), a loopback listen
-/// address, plain tokens and known words, so no value can carry YAML. A payment adapter
-/// (protocol 1) carries nothing of protocol 2 and comes from the catalog only.
-fn sound(id: &str, a: &Installed) -> bool {
-    let version_ok = a.version.len() <= 32 && a.version.bytes().all(|b| b.is_ascii_alphanumeric() || b".-+".contains(&b));
-    let protocol_ok = match a.protocol {
-        PROTOCOL => plain_payment(&a.kind, &a.mode, &a.permissions, a.mem_mb) && a.panel_token.is_empty() && a.source.is_empty(),
-        PROTOCOL_2 => shape_2_ok(&a.kind, &a.mode, &a.permissions, a.mem_mb) && plain_token(&a.panel_token),
-        _ => false,
-    };
-    let source_ok = match a.source.as_str() {
-        "" => valid_image(&a.image) && valid_digest(&a.digest),
-        CUSTOM => valid_reference(&a.image) && valid_digest(&a.digest),
-        EXTERNAL => a.image.is_empty() && a.digest.is_empty(),
-        _ => false,
-    };
-    valid_id(id) && source_ok && loopback(&a.listen) && plain_token(&a.token) && version_ok && protocol_ok && a.status == "running"
 }
 
 /// The compose project of the adapters, hardened like the panel and with even less: no
@@ -1322,6 +1073,7 @@ pub fn resume(say: &mut dyn FnMut(&str)) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use super::catalog::{CATALOG_URL, Resources};
     use super::*;
     use crate::testdir::tmpdir;
 
@@ -1344,62 +1096,6 @@ mod tests {
         ] {
             assert!(!names_ours(&bad), "{bad}");
         }
-    }
-    use base64::Engine;
-    use base64::engine::general_purpose::STANDARD;
-    use ed25519_dalek::{Signer, SigningKey};
-
-    fn entry(id: &str, protocol: u32, image: &str, digest: &str, min: &str) -> String {
-        format!(
-            r#"{{"id":"{id}","version":"1.0.0","protocol":{protocol},"image":"{image}","digest":"{digest}","min_panel":"{min}","name":{{"en":"X"}},"homepage":"h"}}"#
-        )
-    }
-
-    /// A catalog of these entries and its signature.
-    fn signed(signer: &SigningKey, entries: &[String]) -> (Vec<u8>, String) {
-        let data = format!(r#"{{"version":1,"updated":"2026-10-11T00:00:00Z","adapters":[{}]}}"#, entries.join(",")).into_bytes();
-        let sig = STANDARD.encode(signer.sign(&[release::CATALOG_CONTEXT.as_bytes(), &data].concat()).to_bytes());
-        (data, sig)
-    }
-
-    #[test]
-    fn signed_catalog_only() {
-        let signer = SigningKey::from_bytes(&[9; 32]);
-        let key = signer.verifying_key();
-        let d = format!("sha256:{}", "c".repeat(64));
-        let (data, sig) = signed(
-            &signer,
-            &[
-                entry("yookassa", 1, "ghcr.io/getmikan/adapter-yookassa", &d, "0.4.3"),
-                entry("future", 2, "ghcr.io/getmikan/adapter-future", &d, ""),
-                entry("hub", 1, "docker.io/someone/adapter", &d, ""),
-                entry("tagged", 1, "ghcr.io/getmikan/adapter-x", "latest", ""),
-                entry("Bad", 1, "ghcr.io/getmikan/adapter-x", &d, ""),
-                entry("newer", 1, "ghcr.io/getmikan/adapter-x", &d, "9.0.0"),
-            ],
-        );
-        let got = parse_catalog(&data, &format!("{sig}\n"), &key, "0.4.3").unwrap();
-        assert_eq!(got.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["yookassa"]);
-        assert!(parse_catalog(&data, &sig, &key, "0.4.2").unwrap().is_empty());
-        let mut tampered = data.clone();
-        tampered[20] ^= 1;
-        assert!(parse_catalog(&tampered, &sig, &key, "0.4.3").is_err());
-        assert!(parse_catalog(&data, &sig, &SigningKey::from_bytes(&[8; 32]).verifying_key(), "0.4.3").is_err());
-    }
-
-    #[test]
-    fn an_old_catalog_is_not_taken_again() {
-        let d = tmpdir("catalog-seen");
-        let seen = d.join("addons/catalog-updated");
-        let cat = |u: &str| format!(r#"{{"version":1,"updated":"{u}","adapters":[]}}"#).into_bytes();
-        let not_older = |doc: &[u8]| release::not_older(&seen, doc, "updated", "the catalog");
-        not_older(&cat("2026-10-01T17:01:18Z")).unwrap();
-        not_older(&cat("2026-10-01T17:01:18Z")).unwrap();
-        not_older(&cat("2026-10-02T00:00:00Z")).unwrap();
-        assert!(not_older(&cat("2026-10-01T17:01:18Z")).is_err(), "a rollback to a catalog of the day before");
-        assert_eq!(fs::read_to_string(&seen).unwrap(), "2026-10-02T00:00:00Z");
-        not_older(b"{}").unwrap();
-        fs::remove_dir_all(&d).unwrap();
     }
 
     const STATUS: &str = "Status: active
@@ -1479,16 +1175,6 @@ fe80::1 21355/tcp on mikan-addons ALLOW       Anywhere (v6)
         assert!(firewall_plan(&[], None).is_empty());
         // a stale rule beside the right one is removed, the right one stays
         assert_eq!(firewall_plan(&[moved, a], Some(a)), [delete_args(moved)]);
-    }
-
-    #[test]
-    fn ids() {
-        for ok in ["yookassa", "a", "pay-2"] {
-            assert!(valid_id(ok), "{ok}");
-        }
-        for bad in ["", "-x", "Yoo", "a/b", "a b", "../x", &"x".repeat(33)] {
-            assert!(!valid_id(bad), "{bad}");
-        }
     }
 
     // The panel (Go) reads the same state: the field names are the contract.
@@ -1712,39 +1398,6 @@ fe80::1 21355/tcp on mikan-addons ALLOW       Anywhere (v6)
         assert!(!y.contains("cap_add"), "an adapter needs no capability");
     }
 
-    // Protocol 2 brings the other kinds, each with a mode, known permissions and sane memory;
-    // a payment adapter stays protocol 1 and carries none of it. Same rules as the panel's
-    // TestParseCatalogProtocol2.
-    #[test]
-    fn protocol_2_entries() {
-        let signer = SigningKey::from_bytes(&[9; 32]);
-        let d = format!("sha256:{}", "c".repeat(64));
-        let e = |id: &str, protocol: u32, extra: &str| {
-            format!(r#"{{"id":"{id}","version":"1.0.0","protocol":{protocol},"image":"ghcr.io/getmikan/{id}","digest":"{d}"{extra}}}"#)
-        };
-        let entries = [
-            e("telegram", 2, r#","kind":"bot","mode":"http","permissions":["bot","kv"],"resources":{"mem_mb":128}"#),
-            e("script", 2, r#","kind":"bot","mode":"client""#),
-            e("page", 2, r#","kind":"ui""#),
-            e("yookassa", 1, ""),
-            e("no-kind", 2, ""),
-            e("pay-v2", 2, r#","kind":"payment""#),
-            e("odd-mode", 2, r#","kind":"bot","mode":"socket""#),
-            e("root", 2, r#","kind":"bot","permissions":["admin"]"#),
-            e("twice", 2, r#","kind":"bot","permissions":["kv","kv"]"#),
-            e("greedy", 2, r#","kind":"bot","resources":{"mem_mb":4096}"#),
-            e("tiny", 2, r#","kind":"bot","resources":{"mem_mb":8}"#),
-            e("v1-bot", 1, r#","kind":"bot""#),
-            e("v1-perms", 1, r#","permissions":["kv"]"#),
-            e("v3", 3, r#","kind":"bot""#),
-        ];
-        let (data, sig) = signed(&signer, &entries);
-        let got = parse_catalog(&data, &sig, &signer.verifying_key(), "dev").unwrap();
-        assert_eq!(got.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["telegram", "script", "page", "yookassa"]);
-        assert_eq!(got[2].mode, "http", "a protocol 2 entry without a mode serves HTTP");
-        assert_eq!((got[3].kind.as_str(), got[3].mode.as_str()), ("payment", "http"));
-    }
-
     fn bot() -> Installed {
         Installed {
             version: "1.0.0".into(),
@@ -1822,46 +1475,6 @@ fe80::1 21355/tcp on mikan-addons ALLOW       Anywhere (v6)
         fs::write(&root_state, r#"{"adapters":{},"panel_api":"127.0.0.1:41990"}"#).unwrap();
         assert_eq!(load_from(&root_state).unwrap().panel_api, "127.0.0.1:41990");
         fs::remove_dir_all(&d).unwrap();
-    }
-
-    // An image the admin names is any registry's, but in docker's plain grammar only: no tag,
-    // no uppercase, nothing YAML could read as syntax.
-    #[test]
-    fn references_of_custom_images() {
-        for ok in [
-            "alpine",
-            "someone/bot",
-            "docker.io/library/alpine",
-            "ghcr.io/someone/my-bot",
-            "localhost:5000/bot",
-            "registry.example.com:443/a/b_c/d__e/f.g",
-            "a--b",
-        ] {
-            assert!(valid_reference(ok), "{ok}");
-        }
-        for bad in [
-            "",
-            "Alpine",
-            "alpine:latest",
-            "ghcr.io/someone/bot:1.0",
-            "x/../y",
-            "a//b",
-            "/a",
-            "a/",
-            "-a",
-            "a-",
-            "a..b",
-            "a___b",
-            "a._b",
-            "host:abc/x",
-            "Host.io/x",
-            "a b",
-            "x\"\n    privileged: true",
-            "x@sha256:aa",
-            &"a".repeat(256),
-        ] {
-            assert!(!valid_reference(bad), "{bad:?}");
-        }
     }
 
     fn custom() -> Installed {
@@ -1970,32 +1583,6 @@ fe80::1 21355/tcp on mikan-addons ALLOW       Anywhere (v6)
         let loaded = BTreeMap::from([("telegram".to_owned(), format!("sha256:{}", "e".repeat(64)))]);
         let y = compose_yaml(&m, &loaded, "127.0.0.1:41990", "");
         assert!(service(&y, "telegram").contains(&format!("image: \"sha256:{}\"", "e".repeat(64))), "{y}");
-    }
-
-    #[test]
-    fn addresses() {
-        assert_eq!(external_listen("http://127.0.0.1:45618").as_deref(), Some("127.0.0.1:45618"));
-        assert_eq!(external_listen("http://127.0.0.1:45618/").as_deref(), Some("127.0.0.1:45618"));
-        for bad in [
-            "",
-            "127.0.0.1:45618",
-            "https://127.0.0.1:45618",
-            "http://localhost:45618",
-            "http://0.0.0.0:45618",
-            "http://127.0.0.1:22",
-            "http://127.0.0.1:45618/path",
-            "http://127.0.0.1:+45618",
-            "http://127.0.0.1:045618",
-            "http://127.0.0.1:45618\"\n    privileged: true",
-        ] {
-            assert_eq!(external_listen(bad), None, "{bad:?}");
-        }
-        assert!(bridge_api("172.18.0.1:41990"));
-        for bad in ["", "172.18.0.1", "0.0.0.0:41990", "127.0.0.1:41990", "224.0.0.1:41990", "172.18.0.1:80", "[fd00::1]:41990", "x:41990"]
-        {
-            assert!(!bridge_api(bad), "{bad:?}");
-        }
-        assert!(!loopback("127.0.0.1:+8080") && !loopback("127.0.0.1:08080") && loopback("127.0.0.1:8080"));
     }
 
     // A network called mikan-addons is used only when it is the bridge mikan makes.
