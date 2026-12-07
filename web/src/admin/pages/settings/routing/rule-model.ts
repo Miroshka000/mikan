@@ -200,7 +200,9 @@ type ProtoOf = { type: string; title: string };
 /**
  * The panel's targets of servers: each node by its name (thisServer for the panel's own one
  * without a name), each connection as "node · connection (protocol)", each protocol the
- * connections have, by its title, in the order of protos (the panel's schema).
+ * connections have, by its title, in the order of protos (the panel's schema). A protocol the
+ * schema does not name (not read yet, not readable) is the connections' all the same: it
+ * follows by its type, never shown as gone.
  */
 export function serverTargets(nodes: NodeOf[], inbounds: InboundOf[], protos: ProtoOf[], thisServer: string): ServerTargets {
   const nodeName = (id: number) => {
@@ -209,10 +211,12 @@ export function serverTargets(nodes: NodeOf[], inbounds: InboundOf[], protos: Pr
   };
   const title = (type: string) => protos.find((p) => p.type === type)?.title ?? type;
   const used = new Set(inbounds.map((x) => x.type));
+  const named = protos.map((p) => p.type).filter((type) => used.has(type));
+  const types = [...named, ...[...used].filter((type) => !named.includes(type))];
   return {
     nodes: nodes.map((n) => ({ id: `node:${n.id}`, label: nodeName(n.id) })),
     inbounds: inbounds.map((x) => ({ id: `inbound:${x.id}`, label: `${nodeName(x.node_id)} · ${x.name} (${title(x.type)})` })),
-    protos: protos.filter((p) => used.has(p.type)).map((p) => ({ id: `proto:${p.type}`, label: p.title })),
+    protos: types.map((type) => ({ id: `proto:${type}`, label: title(type) })),
   };
 }
 
