@@ -91,10 +91,10 @@ func RuleParts(r string) (typ, target, set string) {
 
 // ReadMatch reads the condition of a Clash rule without its target, as a rule list holds
 // them ("DOMAIN-SUFFIX,example.com", "IP-CIDR,10.0.0.0/8,no-resolve"), and a logic one of
-// such conditions as mihomo reads it, logic ones inside it too: an AND as its conditions, an
-// OR or a NOT as one logic condition (Match.Of), within MaxLogicDepth and
-// MaxLogicConditions. Any type and value is taken: each core leaves out what it has no
-// counterpart for. False for MATCH and what does not read as a condition.
+// such conditions as mihomo reads it (logicParser.loose), logic ones inside it too: an AND as
+// its conditions, an OR or a NOT as one logic condition (Match.Of), within MaxLogicDepth. Any
+// type and value is taken: each core leaves out what it has no counterpart for. False for
+// MATCH and what does not read as a condition.
 func ReadMatch(s string) ([]Match, bool) {
 	if typ, _, _ := strings.Cut(s, ","); !isLogic(strings.ToUpper(strings.TrimSpace(typ))) {
 		m, ok := readPlain(s)

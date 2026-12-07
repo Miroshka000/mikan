@@ -3,6 +3,8 @@ package routing
 import (
 	"reflect"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 
 	"mikan/internal/sub/apps"
@@ -181,27 +183,54 @@ func TestReadRule(t *testing.T) {
 			To: Target{Kind: ToGroup, Group: "VPN"}},
 		"AND,((AND,((DOMAIN,a.com),(NETWORK,UDP))),(NOT,((DOMAIN,b.com)))),VPN": {When: []Match{{Type: LogicAnd, Of: []Match{a, udp}},
 			{Type: LogicNot, Of: []Match{b}}}, To: Target{Kind: ToGroup, Group: "VPN"}},
+		// mihomo takes an AND or an OR of one condition, and of any number of them.
+		"AND,((DOMAIN,a.com)),DIRECT":                        {When: []Match{a}, To: Target{Kind: ToDirect}},
+		"OR,((DOMAIN,a.com)),DIRECT":                         {When: []Match{a}, To: Target{Kind: ToDirect}},
+		"NOT,((OR,((DOMAIN,a.com)))),DIRECT":                 {When: []Match{{Type: LogicNot, Of: []Match{a}}}, To: Target{Kind: ToDirect}},
+		manyConditions("AND", MaxLogicConditions+1) + ",VPN": {When: manyMatches(MaxLogicConditions + 1), To: Target{Kind: ToGroup, Group: "VPN"}},
+		manyConditions("OR", MaxLogicConditions+1) + ",VPN": {When: []Match{{Type: LogicOr, Of: manyMatches(MaxLogicConditions + 1)}},
+			To: Target{Kind: ToGroup, Group: "VPN"}},
 	} {
 		got, ok := ReadRule(in)
 		if !ok || !reflect.DeepEqual(got.When, want.When) || got.To != want.To {
 			t.Errorf("%s: %+v %v", in, got, ok)
 		}
 	}
-	for _, bad := range []string{"DOMAIN,a.com", "AND,(NETWORK,UDP),DIRECT", "OR,((DOMAIN,a.com)),DIRECT", "NOT,((DOMAIN,a.com),(DOMAIN,b.com)),DIRECT",
-		"OR,((DOMAIN,a.com),(MATCH)),DIRECT", "OR,((DOMAIN,a.com),()),DIRECT"} {
+	for _, bad := range []string{"DOMAIN,a.com", "AND,(NETWORK,UDP),DIRECT", "NOT,((DOMAIN,a.com),(DOMAIN,b.com)),DIRECT",
+		"OR,((DOMAIN,a.com),(MATCH)),DIRECT", "OR,((DOMAIN,a.com),()),DIRECT", "AND,(),DIRECT"} {
 		if _, ok := ReadRule(bad); ok {
 			t.Errorf("%s read", bad)
 		}
 	}
 	for in, want := range map[string][]Match{
-		"IP-CIDR,149.154.160.0/20,no-resolve": {{Type: "IP-CIDR", Value: "149.154.160.0/20", NoResolve: true}},
-		"AND,((NETWORK,UDP),(DST-PORT,443))":  {udp, {Type: "DST-PORT", Value: "443"}},
-		"OR,((DOMAIN,a.com),(DOMAIN,b.com))":  {{Type: LogicOr, Of: []Match{a, b}}},
+		"IP-CIDR,149.154.160.0/20,no-resolve":       {{Type: "IP-CIDR", Value: "149.154.160.0/20", NoResolve: true}},
+		"AND,((NETWORK,UDP),(DST-PORT,443))":        {udp, {Type: "DST-PORT", Value: "443"}},
+		"OR,((DOMAIN,a.com),(DOMAIN,b.com))":        {{Type: LogicOr, Of: []Match{a, b}}},
+		"AND,((NETWORK,UDP))":                       {udp},
+		manyConditions("AND", MaxLogicConditions+1): manyMatches(MaxLogicConditions + 1),
 	} {
 		if m, ok := ReadMatch(in); !ok || !reflect.DeepEqual(m, want) {
 			t.Errorf("a list's line %s: %+v", in, m)
 		}
 	}
+}
+
+// manyConditions is a logic condition op of n plain ones: DOMAIN,1.example.com and on.
+func manyConditions(op string, n int) string {
+	parts := make([]string, n)
+	for i := range parts {
+		parts[i] = "(DOMAIN," + strconv.Itoa(i+1) + ".example.com)"
+	}
+	return op + ",(" + strings.Join(parts, ",") + ")"
+}
+
+// manyMatches are the conditions of manyConditions.
+func manyMatches(n int) []Match {
+	out := make([]Match, n)
+	for i := range out {
+		out[i] = Match{Type: "DOMAIN", Value: strconv.Itoa(i+1) + ".example.com"}
+	}
+	return out
 }
 
 func TestHostRules(t *testing.T) {
