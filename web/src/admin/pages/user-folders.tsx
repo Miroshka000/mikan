@@ -5,13 +5,14 @@ import clsx from "clsx";
 import { ArrowDown, ArrowUp, Check, Pencil, Trash2 } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
 import { errorText, type Schemas } from "../../api/client";
-import { folderActions, useFolderMutation, useFolders } from "../../api/hooks";
+import { folderActions, qk, useFolderMutation, useFolders, useOrderMutation } from "../../api/hooks";
 import { Confirm, Drawer } from "../../components/overlay";
 import { QueryBoundary } from "../../components/query";
 import { useToast } from "../../components/toast";
 import { Button, Field, Skeleton } from "../../components/ui";
 import { t } from "../../i18n";
 import { fieldErrors } from "../../lib/fields";
+import { focusMoved, moved } from "../../lib/reorder";
 
 export type Folder = Schemas["FolderView"];
 
@@ -20,6 +21,9 @@ const FOLDER_COLORS = ["gray", "red", "orange", "yellow", "green", "teal", "blue
 type FolderColor = (typeof FOLDER_COLORS)[number];
 
 const colorOf = (c: string): FolderColor => ((FOLDER_COLORS as readonly string[]).includes(c) ? (c as FolderColor) : "gray");
+
+const upId = (id: number) => `folder-up-${id}`;
+const downId = (id: number) => `folder-down-${id}`;
 
 /** The folder's emoji, or a dot in its colour. */
 export function FolderMark({ folder }: { folder: Pick<Folder, "color" | "emoji"> }) {
@@ -159,18 +163,18 @@ export function FoldersDrawer({ open, onOpenChange }: { open: boolean; onOpenCha
   const create = useFolderMutation(folderActions.create, { users: false });
   const update = useFolderMutation(folderActions.update, { users: false });
   const remove = useFolderMutation(folderActions.remove);
-  const order = useFolderMutation(folderActions.order, { users: false });
+  const order = useOrderMutation({ keys: [qk.folders], save: folderActions.order, ids: (ids: number[]) => ids, onError: (e) => toast.error(errorText(e)) });
   const [editing, setEditing] = useState<number | null>(null);
   const [fresh, setFresh] = useState(0);
   const [removing, setRemoving] = useState<Folder | null>(null);
+  const [said, setSaid] = useState("");
   // A form's own mistake (a name already taken) stands under its field; the rest is a toast.
   const nameError = (e: unknown): string | undefined => fieldErrors(e).name;
-  const move = (list: Folder[], idx: number, by: -1 | 1) => {
-    const ids = list.map((f) => f.id);
-    const to = idx + by;
-    if (order.isPending || to < 0 || to >= ids.length) return;
-    [ids[idx], ids[to]] = [ids[to]!, ids[idx]!];
-    order.mutate(ids, { onError: (e) => toast.error(errorText(e)) });
+  const move = (list: Folder[], i: number, step: -1 | 1) => {
+    const f = list[i]!;
+    order.mutate(moved(list, i, step).map((x) => x.id));
+    setSaid(t("reorder.moved", { name: f.name, n: i + step + 1, total: list.length }));
+    focusMoved(step, upId(f.id), downId(f.id));
   };
   return (
     <Drawer open={open} onOpenChange={onOpenChange} title={t("folders.title")} meta={t("folders.meta")}>
@@ -250,10 +254,10 @@ export function FoldersDrawer({ open, onOpenChange }: { open: boolean; onOpenCha
                         <div className="flex items-center gap-1">
                           {list.length > 1 ? (
                             <>
-                              <button type="button" className="icon-btn" disabled={order.isPending || idx === 0} aria-label={t("folders.moveUp", { name: f.name })} title={t("folders.moveUp", { name: f.name })} onClick={() => move(list, idx, -1)}>
+                              <button type="button" id={upId(f.id)} className="icon-btn" disabled={idx === 0} aria-label={t("folders.moveUp", { name: f.name })} title={t("folders.moveUp", { name: f.name })} onClick={() => move(list, idx, -1)}>
                                 <ArrowUp size={16} aria-hidden />
                               </button>
-                              <button type="button" className="icon-btn" disabled={order.isPending || idx === list.length - 1} aria-label={t("folders.moveDown", { name: f.name })} title={t("folders.moveDown", { name: f.name })} onClick={() => move(list, idx, 1)}>
+                              <button type="button" id={downId(f.id)} className="icon-btn" disabled={idx === list.length - 1} aria-label={t("folders.moveDown", { name: f.name })} title={t("folders.moveDown", { name: f.name })} onClick={() => move(list, idx, 1)}>
                                 <ArrowDown size={16} aria-hidden />
                               </button>
                             </>
@@ -273,6 +277,9 @@ export function FoldersDrawer({ open, onOpenChange }: { open: boolean; onOpenCha
             )
           }
         </QueryBoundary>
+        <p className="sr-only" role="status" aria-live="polite">
+          {said}
+        </p>
       </div>
       <Confirm
         open={!!removing}

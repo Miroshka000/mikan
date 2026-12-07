@@ -4,7 +4,7 @@
 import { ArrowDown, ArrowUp, Pencil, Plus, Tags, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { ApiError, errorText, type Schemas, type User } from "../../api/client";
-import { customFieldActions, useCustomFieldMutation, useCustomFields, userActions, useUserMutation } from "../../api/hooks";
+import { customFieldActions, qk, useCustomFieldMutation, useCustomFields, useOrderMutation, userActions, useUserMutation } from "../../api/hooks";
 import { CardHead } from "../../components/layout";
 import { Confirm, NameDialog } from "../../components/overlay";
 import { QueryBoundary } from "../../components/query";
@@ -14,6 +14,7 @@ import { useToast } from "../../components/toast";
 import { Button, Field, Skeleton } from "../../components/ui";
 import { t } from "../../i18n";
 import { fieldErrors } from "../../lib/fields";
+import { focusMoved, moved } from "../../lib/reorder";
 import { Section } from "./user/section";
 
 export type CustomField = Schemas["CustomFieldView"];
@@ -21,6 +22,9 @@ type Scope = CustomField["scope"];
 type Kind = CustomField["kind"];
 const KINDS: Kind[] = ["text", "number", "bool", "date", "url"];
 const SCOPES: Scope[] = ["user", "node"];
+
+const upId = (id: number) => `field-up-${id}`;
+const downId = (id: number) => `field-down-${id}`;
 
 /** A key from a label: Latin letters, digits and _, from a letter; empty when nothing Latin is left. */
 function keyFrom(label: string): string {
@@ -191,7 +195,6 @@ export function CustomFieldsCard() {
   const create = useCustomFieldMutation(customFieldActions.create, { values: false });
   const rename = useCustomFieldMutation(customFieldActions.rename, { values: false });
   const remove = useCustomFieldMutation(customFieldActions.remove);
-  const order = useCustomFieldMutation(customFieldActions.order, { values: false });
   const [scope, setScope] = useState<Scope>("user");
   const [label, setLabel] = useState("");
   const [key, setKey] = useState<string | null>(null); // null: from the label
@@ -201,10 +204,13 @@ export function CustomFieldsCard() {
   const shownKey = key ?? keyFrom(label);
   const errors = fieldErrors(create.error);
   const fail = (e: unknown) => toast.error(errorText(e));
-  const move = (list: CustomField[], i: number, by: number) => {
-    const ids = list.map((f) => f.id);
-    [ids[i], ids[i + by]] = [ids[i + by]!, ids[i]!];
-    order.mutate({ scope: list[0]!.scope, ids }, { onError: fail });
+  const order = useOrderMutation({ keys: [qk.customFields], save: customFieldActions.order, ids: (body: Schemas["OrderCustomFieldsInputBody"]) => body.ids, onError: fail });
+  const [said, setSaid] = useState("");
+  const move = (list: CustomField[], i: number, step: -1 | 1) => {
+    const f = list[i]!;
+    order.mutate({ scope: f.scope, ids: moved(list, i, step).map((x) => x.id) });
+    setSaid(t("reorder.moved", { name: f.label, n: i + step + 1, total: list.length }));
+    focusMoved(step, upId(f.id), downId(f.id));
   };
   return (
     <section className="card glass">
@@ -230,10 +236,10 @@ export function CustomFieldsCard() {
                             </div>
                           </div>
                           <div className="flex shrink-0 gap-1">
-                            <button type="button" className="icon-btn" aria-label={t("customFields.up")} disabled={i === 0 || order.isPending} onClick={() => move(list, i, -1)}>
+                            <button type="button" id={upId(f.id)} className="icon-btn" aria-label={t("customFields.up", { name: f.label })} disabled={i === 0} onClick={() => move(list, i, -1)}>
                               <ArrowUp size={16} aria-hidden />
                             </button>
-                            <button type="button" className="icon-btn" aria-label={t("customFields.down")} disabled={i === list.length - 1 || order.isPending} onClick={() => move(list, i, 1)}>
+                            <button type="button" id={downId(f.id)} className="icon-btn" aria-label={t("customFields.down", { name: f.label })} disabled={i === list.length - 1} onClick={() => move(list, i, 1)}>
                               <ArrowDown size={16} aria-hidden />
                             </button>
                             <button type="button" className="icon-btn" aria-label={t("customFields.rename")} onClick={() => setRenaming(f)}>
@@ -253,6 +259,9 @@ export function CustomFieldsCard() {
           </div>
         )}
       </QueryBoundary>
+      <p className="sr-only" role="status" aria-live="polite">
+        {said}
+      </p>
 
       <form
         className="mt-4 border-t border-[var(--hairline)] pt-4"

@@ -3,17 +3,18 @@
 // appearance goes over the panel's settings. One group opens in its own editor (GroupEditor).
 import { useState } from "react";
 import { errorText } from "../../../api/client";
-import { groupActions, useGroupMutation, useGroups } from "../../../api/hooks";
+import { groupActions, qk, useGroupMutation, useGroups, useOrderMutation } from "../../../api/hooks";
 import { Confirm, Drawer } from "../../../components/overlay";
 import { QueryBoundary } from "../../../components/query";
 import { useToast } from "../../../components/toast";
 import { Skeleton } from "../../../components/ui";
 import { t } from "../../../i18n";
 import { fieldErrors, onFormError } from "../../../lib/fields";
+import { focusMoved, moved } from "../../../lib/reorder";
 import { GroupEditor } from "./editor";
 import { GroupForm, type GroupDraft } from "./form";
 import { groupServersDraft, type Group } from "./model";
-import { GroupRow } from "./row";
+import { groupDownId, GroupRow, groupUpId } from "./row";
 
 const EMPTY: GroupDraft = { name: "", emoji: "", color: "gray", servers: groupServersDraft() };
 
@@ -22,16 +23,17 @@ export function GroupsDrawer({ open, onOpenChange }: { open: boolean; onOpenChan
   const toast = useToast();
   const create = useGroupMutation(groupActions.create, { users: false });
   const remove = useGroupMutation(groupActions.remove);
-  const order = useGroupMutation(groupActions.order, { users: false });
+  // What a change of the groups reads again (useGroupMutation), the clients aside: an order moves none.
+  const order = useOrderMutation({ keys: [qk.groups, qk.tariffs, qk.inbounds], save: groupActions.order, ids: (ids: number[]) => ids, onError: (e) => toast.error(errorText(e)) });
   const [editing, setEditing] = useState<number | null>(null);
   const [fresh, setFresh] = useState(0);
   const [removing, setRemoving] = useState<Group | null>(null);
-  const move = (list: Group[], idx: number, by: -1 | 1) => {
-    const ids = list.map((g) => g.id);
-    const to = idx + by;
-    if (order.isPending || to < 0 || to >= ids.length) return;
-    [ids[idx], ids[to]] = [ids[to]!, ids[idx]!];
-    order.mutate(ids, { onError: (e) => toast.error(errorText(e)) });
+  const [said, setSaid] = useState("");
+  const move = (list: Group[], i: number, step: -1 | 1) => {
+    const g = list[i]!;
+    order.mutate(moved(list, i, step).map((x) => x.id));
+    setSaid(t("reorder.moved", { name: g.name, n: i + step + 1, total: list.length }));
+    focusMoved(step, groupUpId(g.id), groupDownId(g.id));
   };
   const only = removing ? removing.hosts.filter((h) => h.mode === "only").length : 0;
   // The group open in its editor, as the list has it now: a save shows at once, a group
@@ -87,7 +89,6 @@ export function GroupsDrawer({ open, onOpenChange }: { open: boolean; onOpenChan
                       group={g}
                       first={idx === 0}
                       last={idx === list.length - 1}
-                      ordering={order.isPending}
                       onMove={list.length > 1 ? (by) => move(list, idx, by) : undefined}
                       onEdit={() => setEditing(g.id)}
                       onDelete={() => setRemoving(g)}
@@ -98,6 +99,9 @@ export function GroupsDrawer({ open, onOpenChange }: { open: boolean; onOpenChan
             )
           }
         </QueryBoundary>
+        <p className="sr-only" role="status" aria-live="polite">
+          {said}
+        </p>
       </div>
       )}
       <Confirm

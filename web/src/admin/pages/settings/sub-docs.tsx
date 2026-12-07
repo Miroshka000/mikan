@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, FileText, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { api, errorText, unwrap, type Schemas } from "../../../api/client";
-import { qk } from "../../../api/hooks";
+import { qk, useOrderMutation } from "../../../api/hooks";
 import { Confirm, Drawer, DrawerFooter } from "../../../components/overlay";
 import { QueryBoundary } from "../../../components/query";
 import { SwitchRow } from "../../../components/switch";
@@ -40,13 +40,11 @@ export function DocsSection({ announce, lang, setLang }: { announce: (text: stri
   const toast = useToast();
   const [editing, setEditing] = useState<SubDoc | "new" | null>(null);
   const [removing, setRemoving] = useState<SubDoc | null>(null);
-  const order = useMutation({
-    mutationFn: (ids: number[]) => unwrap(api.PUT("/api/v1/sub-docs/order", { body: { ids } })).then((d) => d.items),
-    onSuccess: (items) => qc.setQueryData(qk.subDocs, items),
-    onError: (e) => {
-      toast.error(errorText(e));
-      void qc.invalidateQueries({ queryKey: qk.subDocs });
-    },
+  const order = useOrderMutation({
+    keys: [qk.subDocs],
+    save: (ids: number[]) => unwrap(api.PUT("/api/v1/sub-docs/order", { body: { ids } })),
+    ids: (ids) => ids,
+    onError: (e) => toast.error(errorText(e)),
   });
   const remove = useMutation({
     mutationFn: (id: number) => unwrap(api.DELETE("/api/v1/sub-docs/{id}", { params: { path: { id } } })),
@@ -63,7 +61,6 @@ export function DocsSection({ announce, lang, setLang }: { announce: (text: stri
   const move = (i: number, step: -1 | 1) => {
     const d = items[i]!;
     const next = moved(items, i, step);
-    qc.setQueryData(qk.subDocs, next);
     order.mutate(next.map((x) => x.id));
     announce(t("settings.page.moved", { name: d.title, n: i + step + 1, total: next.length }));
     focusMoved(step, `doc-up-${d.id}`, `doc-down-${d.id}`);
@@ -121,10 +118,10 @@ export function DocsSection({ announce, lang, setLang }: { announce: (text: stri
                       {lang && docLacks(d, lang) ? <NoTranslation /> : null}
                     </div>
                   </div>
-                  <button type="button" id={`doc-up-${d.id}`} className="icon-btn" disabled={i === 0 || order.isPending} onClick={() => move(i, -1)} aria-label={t("settings.page.moveUp", { name: d.title })}>
+                  <button type="button" id={`doc-up-${d.id}`} className="icon-btn" disabled={i === 0} onClick={() => move(i, -1)} aria-label={t("settings.page.moveUp", { name: d.title })}>
                     <ArrowUp size={16} />
                   </button>
-                  <button type="button" id={`doc-down-${d.id}`} className="icon-btn" disabled={i === items.length - 1 || order.isPending} onClick={() => move(i, 1)} aria-label={t("settings.page.moveDown", { name: d.title })}>
+                  <button type="button" id={`doc-down-${d.id}`} className="icon-btn" disabled={i === items.length - 1} onClick={() => move(i, 1)} aria-label={t("settings.page.moveDown", { name: d.title })}>
                     <ArrowDown size={16} />
                   </button>
                   <button type="button" className="icon-btn" onClick={() => setEditing(d)} aria-label={t("settings.page.docEdit", { name: d.title })}>

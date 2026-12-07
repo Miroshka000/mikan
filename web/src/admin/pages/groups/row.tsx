@@ -15,12 +15,15 @@ function summary(g: Group): string {
   return parts.join(" · ");
 }
 
+/** The ids of a group's buttons that move it up and down: the focus follows the group they moved. */
+export const groupUpId = (id: number) => `group-up-${id}`;
+export const groupDownId = (id: number) => `group-down-${id}`;
+
 /** A group in the list: its mark, name and summary, with its order, edit and delete buttons. */
 export function GroupRow({
   group,
   first,
   last,
-  ordering,
   onMove,
   onEdit,
   onDelete,
@@ -28,7 +31,6 @@ export function GroupRow({
   group: Group;
   first: boolean;
   last: boolean;
-  ordering: boolean;
   onMove?: (by: -1 | 1) => void;
   onEdit: () => void;
   onDelete: () => void;
@@ -46,10 +48,10 @@ export function GroupRow({
       <div className="flex items-center gap-1">
         {onMove ? (
           <>
-            <button type="button" className="icon-btn" disabled={ordering || first} aria-label={t("folders.moveUp", { name: g.name })} title={t("folders.moveUp", { name: g.name })} onClick={() => onMove(-1)}>
+            <button type="button" id={groupUpId(g.id)} className="icon-btn" disabled={first} aria-label={t("folders.moveUp", { name: g.name })} title={t("folders.moveUp", { name: g.name })} onClick={() => onMove(-1)}>
               <ArrowUp size={16} aria-hidden />
             </button>
-            <button type="button" className="icon-btn" disabled={ordering || last} aria-label={t("folders.moveDown", { name: g.name })} title={t("folders.moveDown", { name: g.name })} onClick={() => onMove(1)}>
+            <button type="button" id={groupDownId(g.id)} className="icon-btn" disabled={last} aria-label={t("folders.moveDown", { name: g.name })} title={t("folders.moveDown", { name: g.name })} onClick={() => onMove(1)}>
               <ArrowDown size={16} aria-hidden />
             </button>
           </>
