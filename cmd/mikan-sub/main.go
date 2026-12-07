@@ -74,7 +74,11 @@ func run() error {
 	if *offlineTTL < 0 {
 		return fmt.Errorf("-offline-ttl must not be negative")
 	}
-	p, err := subrelay.New(*upstream, os.Getenv("MIKAN_SUB_TOKEN"), *prefix)
+	token, err := relayToken(os.Getenv)
+	if err != nil {
+		return err
+	}
+	p, err := subrelay.New(*upstream, token, *prefix)
 	if err != nil {
 		return err
 	}
