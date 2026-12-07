@@ -213,8 +213,39 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+  # The installer's checks, the same as ci.yml's job installer: commits reach dev without a
+  # pull request, and a pre-release from dev must not ship a root updater whose tests,
+  # clippy and fault-injection runs never ran.
+  installer-test:
+    needs: guard
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: installer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: installer
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      - run: cargo build --locked
+      # The updater takes its lock in /run, as on a server: the stand runs as root.
+      - run: sudo env MIKAN_INSTALLER_TEST=1 sh test-upgrade.sh
+      # The one-line install against a stand-in GitHub: the release index and its fallback.
+      - run: sudo env MIKAN_INSTALLER_TEST=1 sh test-install.sh
+
   installer:
-    needs: test
+    needs: [test, installer-test]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
