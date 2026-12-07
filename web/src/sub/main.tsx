@@ -3,10 +3,11 @@ import "../styles/fonts-mono.css";
 import "./look.css";
 import { StrictMode, createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { startWithTexts } from "../components/boot";
 import { ErrorBoundary } from "../components/error-boundary";
 import { LangSwitch } from "../components/lang";
 import { Button, Skeleton } from "../components/ui";
-import { initI18n, t, useLocale } from "../i18n";
+import { t, useLocale } from "../i18n";
 import { subDicts } from "../i18n/sub";
 import { appLink, type IconSource } from "./apps";
 import { hashParams, initData, json, okData, openOutside, pageURL, postJSON, request, subRoot, tgEvent, tgMode, tokenOf, webShopMode } from "./net";
@@ -550,10 +551,10 @@ function Root() {
 }
 
 // Dictionaries load before the first render: t() stays synchronous everywhere.
-void initI18n(subDicts).then(() => {
+startWithTexts(subDicts, (root) => {
   // The tab's title until the subscription says its brand (sub.html's own is Russian).
   document.title = t("sub.pageTitle");
-  createRoot(document.getElementById("root")!).render(
+  createRoot(root).render(
     <StrictMode>
       <ErrorBoundary>
         <Root />

@@ -11,7 +11,7 @@ import { Atmosphere } from "../components/atmosphere";
 import { getTheme, setTheme } from "../components/theme";
 import { ErrorBoundary } from "../components/error-boundary";
 import { ToastProvider } from "../components/toast";
-import { initI18n } from "../i18n";
+import { startWithTexts } from "../components/boot";
 import { adminDicts } from "../i18n/admin";
 import { registerWorker, watchInstall } from "../lib/pwa";
 import { createAppRouter } from "./router";
@@ -51,8 +51,8 @@ window.addEventListener("mikan:unauthorized", () => {
 // Dictionaries load before the first render: t() stays synchronous everywhere. Pages read
 // their texts at render time and subscribe to the language themselves (see page() in
 // router.tsx), so a switch redraws them without remounting anything.
-void initI18n(adminDicts).then(() => {
-  createRoot(document.getElementById("root")!).render(
+startWithTexts(adminDicts, (root) => {
+  createRoot(root).render(
     <StrictMode>
       <ErrorBoundary>
         <QueryClientProvider client={queryClient}>
