@@ -269,7 +269,13 @@ func (s *Syncer) took(key uint64, st nodeapi.DesiredState, res nodeapi.ApplyResu
 	}
 	// The same failure at every try is said once, and every ten minutes while it lasts; a
 	// listener the node refused by its config, once for each state that has it.
-	for _, l := range res.Listeners {
+	s.logListeners(res.Listeners, relog, fresh)
+}
+
+// logListeners says in the log which listeners of ls did not start: every one when relog,
+// else those the node refused by their config in a state that is news to it (fresh).
+func (s *Syncer) logListeners(ls []nodeapi.ListenerStatus, relog, fresh bool) {
+	for _, l := range ls {
 		if !l.OK && (relog || fresh && l.Code == nodeapi.ListenerRejected) {
 			s.log.Error("listener failed", "name", l.Name, "err", l.Error)
 		}

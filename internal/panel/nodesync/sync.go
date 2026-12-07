@@ -235,6 +235,9 @@ func (s *Syncer) refreshHealth(ctx context.Context) {
 		view.Skew = &d
 	}
 	a := s.answered(view, h)
+	if a.relog {
+		s.logListeners(h.Listeners, true, false)
+	}
 	s.observe(ctx, view)
 	s.noteStart(h.StartedAt)
 	if a.back {
@@ -270,6 +273,9 @@ type healthAnswer struct {
 	applied int64 // the revision of the last state the node took from this process
 	updated bool  // the node runs another version than at the check before
 	back    bool  // the node answers again after it did not
+	// relog: listeners its own restart could not start are worth a log line, which the run of
+	// tries counts as said (retry.fail).
+	relog bool
 }
 
 // answered records the health h the node answered with, in view.
@@ -282,7 +288,7 @@ func (s *Syncer) answered(view *HealthView, h nodeapi.Health) healthAnswer {
 		// A listener the node's own restart could not start (it applied its saved state)
 		// is tried again as one an apply could not start.
 		if down := downListeners(h.Listeners); down != nil && s.relisten.n == 0 {
-			s.relisten.fail(view.CheckedAt, down)
+			a.relog = s.relisten.fail(view.CheckedAt, down)
 		}
 	}
 	a.updated = s.nodeVersion != "" && h.Version != s.nodeVersion

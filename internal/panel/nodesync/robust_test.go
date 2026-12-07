@@ -493,18 +493,33 @@ func TestStateWithAListenerDownIsAppliedAgain(t *testing.T) {
 }
 
 // A listener the node's own restart could not start (it ran its saved state again, the
-// panel's revision) is tried again the same way.
+// panel's revision) is tried again the same way, and said in the log once: when the panel
+// learns of it, not again at the tries that fail the same way.
 func TestListenerDownAfterTheNodesRestartIsAppliedAgain(t *testing.T) {
-	s, fake, _, _, now := setup(t)
+	s, fake, st, _, now := setup(t)
+	var logged bytes.Buffer
+	s.log = slog.New(slog.NewTextHandler(&logged, nil))
 	ctx := context.Background()
+	ins, err := st.Q.ListInbounds(ctx)
+	if err != nil || len(ins) == 0 {
+		t.Fatal(ins, err)
+	}
 	s.applyState(ctx)
-	fake.health = nodeapi.Health{Revision: fake.applied[0].Revision,
-		Listeners: []nodeapi.ListenerStatus{{Name: "vless", Error: "bind: address already in use", Code: nodeapi.ListenerAddrInUse}}}
+	down := busyPort
+	down.Name = ins[0].Name
+	fake.health = nodeapi.Health{Revision: fake.applied[0].Revision, Listeners: []nodeapi.ListenerStatus{down}}
 	s.refreshHealth(ctx)
+	if n := strings.Count(logged.String(), "listener failed"); n != 1 {
+		t.Fatalf("the listener down is said %d times: %s", n, logged.String())
+	}
+	s.node = &downNode{fakeNode: fake, down: map[string]nodeapi.ListenerStatus{ins[0].Name: busyPort}}
 	*now = now.Add(6 * time.Second)
 	s.applyState(ctx)
 	if len(fake.applied) != 2 {
 		t.Fatalf("the state was not sent again: %d applies", len(fake.applied))
+	}
+	if n := strings.Count(logged.String(), "listener failed"); n != 1 {
+		t.Fatalf("the same failure is said again at the try: %d times", n)
 	}
 }
 
