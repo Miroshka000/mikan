@@ -9,9 +9,12 @@ import type { Schemas, User } from "./client";
 export type UsersPage = Schemas["ListUsersOutputBody"];
 
 /** The views of one user, their key ["users", view, id]. */
-export const USER_VIEWS: ReadonlySet<string> = new Set(["one", "traffic", "devices", "bound", "bans", "online", "nodes", "pools", "grants", "sub-log"]);
-/** Of them, what a change of the user's devices moves: the card (its device count), the device lists and where it is online. */
-export const DEVICE_VIEWS: ReadonlySet<string> = new Set(["one", "devices", "bound", "bans", "online"]);
+export const USER_VIEWS: ReadonlySet<string> = new Set(["one", "traffic", "devices", "bound", "bans", "online", "nodes", "pools", "grants", "sub-log", "app-reports"]);
+/**
+ * Of them, what a change of the user's devices moves: the card (its device count), the device
+ * lists, where it is online and the app reports (each names the device it came from).
+ */
+export const DEVICE_VIEWS: ReadonlySet<string> = new Set(["one", "devices", "bound", "bans", "online", "app-reports"]);
 
 /** The page with the user's row as given; a page without the user is the same object. */
 export function withRow(page: UsersPage, u: User): UsersPage {

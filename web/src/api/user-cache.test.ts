@@ -1,5 +1,6 @@
 import { QueryClient, type InfiniteData } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
+import { appReportKey } from "./app-reports";
 import type { User } from "./client";
 import { putUser, qk } from "./hooks";
 import { DEVICE_VIEWS, touchedByUser, USER_VIEWS, userIdOf, userOf, withUserRow, type UsersPage } from "./user-cache";
@@ -82,5 +83,11 @@ describe("what a change of one user reads again", () => {
     expect(touched(qk.userTraffic(7), DEVICE_VIEWS)).toBe(false);
     expect(touched(qk.boundDevices(7), DEVICE_VIEWS)).toBe(true);
     expect(touched(qk.inactive(7))).toBe(false);
+  });
+
+  it("is the user's app reports, which name the device a report came from", () => {
+    expect(touched(appReportKey.user(7), DEVICE_VIEWS)).toBe(true);
+    expect(touched(appReportKey.user(7))).toBe(true);
+    expect(touched(appReportKey.user(8), DEVICE_VIEWS)).toBe(false);
   });
 });
