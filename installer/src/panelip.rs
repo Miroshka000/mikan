@@ -41,14 +41,8 @@ pub const SILENT: i64 = 180;
 pub fn sources(status: &str, port: u16) -> Option<Vec<IpAddr>> {
     let want = format!("{port}/tcp");
     let mut out = Vec::new();
-    for line in status.lines() {
-        let words: Vec<&str> = line.split_whitespace().collect();
-        if words.first() != Some(&want.as_str()) {
-            continue;
-        }
-        let Some(at) = words.iter().position(|w| *w == "ALLOW") else { continue };
-        let from: Vec<&str> = words[at + 1..].iter().copied().filter(|w| *w != "IN").collect();
-        match from.first() {
+    for line in crate::ufw::rules(status).filter(|l| l.to.first() == Some(&want.as_str()) && l.action == "ALLOW" && l.incoming()) {
+        match line.from.first() {
             Some(w) if w.starts_with("Anywhere") => return None,
             Some(w) => {
                 if let Ok(ip) = w.parse::<IpAddr>()

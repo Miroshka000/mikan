@@ -32,6 +32,7 @@ mod system;
 mod terminal;
 mod text;
 mod tui;
+mod ufw;
 mod update;
 
 use std::io::Write;

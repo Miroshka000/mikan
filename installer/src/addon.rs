@@ -703,25 +703,12 @@ pub fn allow_command(door: Door) -> String {
 /// other interfaces is never touched, and a value that is no sound door is not taken.
 pub fn parse_doors(status: &str) -> Vec<Door> {
     let on_bridge = |w: &[&str]| w.windows(2).any(|p| p[0] == "on" && p[1] == NETWORK);
-    let mut doors = Vec::new();
-    for line in status.lines() {
-        let words: Vec<&str> = line.split_whitespace().collect();
-        let Some(at) = words.iter().position(|w| *w == "ALLOW") else { continue };
-        let (to, rest) = (&words[..at], &words[at + 1..]);
+    crate::ufw::rules(status)
         // ufw writes the interface of an incoming rule with its destination.
-        if to.len() < 2 || !(on_bridge(to) || on_bridge(rest)) {
-            continue;
-        }
-        let rest = rest.strip_prefix(&["IN"]).unwrap_or(rest);
-        if !rest.first().is_some_and(|f| f.eq_ignore_ascii_case("anywhere")) {
-            continue;
-        }
-        let Some(port) = to[1].strip_suffix("/tcp") else { continue };
-        if let Some(d) = door(&format!("{}:{port}", to[0])) {
-            doors.push(d);
-        }
-    }
-    doors
+        .filter(|l| l.action == "ALLOW" && l.to.len() >= 2 && (on_bridge(&l.to) || on_bridge(&l.from)))
+        .filter(|l| l.incoming() && l.anyone())
+        .filter_map(|l| door(&format!("{}:{}", l.to[0], l.to[1].strip_suffix("/tcp")?)))
+        .collect()
 }
 
 /// What to run so that the bridge has the door that is wanted (None: no custom addon) and no

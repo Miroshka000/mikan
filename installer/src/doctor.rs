@@ -385,25 +385,13 @@ struct Rule {
 /// The allow rules in the text of `ufw status`. Deny rules, rules for outgoing traffic and
 /// application profiles are left out.
 fn parse_ufw(text: &str) -> Vec<Rule> {
-    let mut rules = Vec::new();
-    for line in text.lines() {
-        let words: Vec<&str> = line.split_whitespace().collect();
-        let Some(at) = words.iter().position(|w| matches!(*w, "ALLOW" | "LIMIT" | "DENY" | "REJECT")) else { continue };
-        if at == 0 || matches!(words[at], "DENY" | "REJECT") {
-            continue;
-        }
-        let mut from = &words[at + 1..];
-        match from.first() {
-            Some(&"OUT") => continue,
-            Some(&("IN" | "FWD")) => from = &from[1..],
-            _ => {}
-        }
-        let anywhere = from.first().is_some_and(|f| f.eq_ignore_ascii_case("anywhere"));
-        for (lo, hi, proto) in parse_to(words[0]) {
-            rules.push(Rule { lo, hi, proto, anywhere });
-        }
-    }
-    rules
+    crate::ufw::rules(text)
+        .filter(|l| matches!(l.action, "ALLOW" | "LIMIT") && l.direction != Some("OUT"))
+        .flat_map(|l| {
+            let anywhere = l.anyone();
+            parse_to(l.to[0]).into_iter().map(move |(lo, hi, proto)| Rule { lo, hi, proto, anywhere })
+        })
+        .collect()
 }
 
 /// The "To" column: 443, 443/tcp, 20000:20100/udp, 80,443/tcp, or Anywhere for every port.
