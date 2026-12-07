@@ -3,6 +3,7 @@ package domain
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"strconv"
 	"time"
 
@@ -73,71 +74,72 @@ func (s *Users) Inactive(ctx context.Context, rules RemovalRules) ([]InactiveUse
 	return out, nil
 }
 
-// RemoveInactive removes up to max of the subscriptions the rules reach and nothing keeps,
+// RemoveInactive removes up to limit of the subscriptions the rules reach and nothing keeps,
 // the longest over first; none while the rules are off. Each goes in a transaction of its
-// own that checks it again under its lock (a payment may have come meanwhile), with its line
-// in the journal and its event (events.UserRemoved). It returns how many went.
-func (s *Users) RemoveInactive(ctx context.Context, rules RemovalRules, max int) (int, error) {
-	if !rules.On || max <= 0 {
+// own (removeInactive). It returns how many went.
+func (s *Users) RemoveInactive(ctx context.Context, rules RemovalRules, limit int) (int, error) {
+	if !rules.On || limit <= 0 {
 		return 0, nil
 	}
 	now := s.now()
-	par := db.ListInactiveUsersParams{Now: now.Unix(), Before: removalBefore(rules, now)}
-	rows, err := s.st.Q.ListInactiveUsers(ctx, par)
+	rows, err := s.st.Q.ListInactiveUsers(ctx, db.ListInactiveUsersParams{Now: now.Unix(), Before: removalBefore(rules, now), Removable: true,
+		Lim: sql.NullInt32{Int32: int32(limit), Valid: true}})
 	if err != nil {
 		return 0, err
 	}
 	n := 0
 	for _, r := range rows {
-		if n >= max {
+		var removed bool
+		if removed, err = s.removeInactive(ctx, rules, now, r.ID); err != nil {
 			break
-		}
-		if inactiveOf(r).Keep != "" {
-			continue
-		}
-		removed := false
-		err := s.st.Tx(ctx, func(q *db.Queries) error {
-			removed = false
-			if _, err := q.LockUserRowsForDelete(ctx, []int64{r.ID}); err != nil {
-				return err
-			}
-			one := par
-			one.UserID = r.ID
-			again, err := q.ListInactiveUsers(ctx, one)
-			if err != nil || len(again) == 0 {
-				return err
-			}
-			u := inactiveOf(again[0])
-			if u.Keep != "" {
-				return nil
-			}
-			if err := deleteUsers(ctx, q, []int64{u.ID}, now.Unix()); err != nil {
-				return err
-			}
-			id := strconv.FormatInt(u.ID, 10)
-			// The line names the subscription: it is gone, and the journal is where the admin
-			// finds who it was.
-			details := map[string]any{"name": u.Name, "expired_at": u.ExpiresAt.Unix(), "days": rules.Days}
-			if u.OnlineAt.Valid {
-				details["online_at"] = u.OnlineAt.Int64
-			}
-			if err := audit.Write(ctx, q, now, audit.Entry{Action: "user.remove_inactive", TargetType: "user", TargetID: id, Details: details}); err != nil {
-				return err
-			}
-			removed = true
-			return feed.Emit(ctx, q, now, events.UserRemoved, u.ID, u.TgID,
-				events.Removed{By: events.RemovedInactive, ExpiredAt: u.ExpiresAt.Unix(), OnlineAt: u.OnlineAt.Int64, Days: rules.Days}, "")
-		})
-		if err != nil {
-			return n, err
 		}
 		if removed {
 			n++
 		}
 	}
+	// The ones gone before a failure are gone all the same: the nodes drop them now.
 	if n > 0 {
 		s.hub.Kick()
 		s.changes.PoliciesChanged()
 	}
-	return n, nil
+	return n, err
+}
+
+// removeInactive removes the subscription id if the rules still reach it and nothing keeps
+// it, as its transaction sees it under its lock (a payment may have come since the list),
+// with its line in the journal and its event (events.UserRemoved). It says whether it went.
+func (s *Users) removeInactive(ctx context.Context, rules RemovalRules, now time.Time, id int64) (bool, error) {
+	removed := false
+	err := s.st.Tx(ctx, func(q *db.Queries) error {
+		removed = false
+		if _, err := q.LockUserRowsForDelete(ctx, []int64{id}); err != nil {
+			return err
+		}
+		row, err := q.GetInactiveUser(ctx, db.GetInactiveUserParams{Now: now.Unix(), Before: removalBefore(rules, now), UserID: id})
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		u := inactiveOf(db.ListInactiveUsersRow(row))
+		if u.Keep != "" {
+			return nil
+		}
+		if err := deleteUsers(ctx, q, []int64{u.ID}, now.Unix()); err != nil {
+			return err
+		}
+		// The line names the subscription: it is gone, and the journal is where the admin
+		// finds who it was.
+		details := map[string]any{"name": u.Name, "expired_at": u.ExpiresAt.Unix(), "days": rules.Days}
+		if u.OnlineAt.Valid {
+			details["online_at"] = u.OnlineAt.Int64
+		}
+		if err := audit.Write(ctx, q, now, audit.Entry{Action: "user.remove_inactive", TargetType: "user", TargetID: strconv.FormatInt(u.ID, 10), Details: details}); err != nil {
+			return err
+		}
+		removed = true
+		return feed.Emit(ctx, q, now, events.UserRemoved, u.ID, u.TgID,
+			events.Removed{By: events.RemovedInactive, ExpiredAt: u.ExpiresAt.Unix(), OnlineAt: u.OnlineAt.Int64, Days: rules.Days}, "")
+	})
+	return removed, err
 }

@@ -129,3 +129,47 @@ func TestIdleDevicesAreForgotten(t *testing.T) {
 		t.Fatalf("a second run forgot %d", n)
 	}
 }
+
+// A backlog of idle devices longer than a transaction's batch is forgotten in one round, a
+// batch after another, and the nodes are told once; a device seen lately stays.
+func TestIdleBacklogIsForgottenInOneRound(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	st, users, ch := setup(t, &now)
+	ctx := context.Background()
+	clock := func() time.Time { return now }
+	devs := NewDevices(st, NewPool(st, clock), ch, clock)
+	tariffs, _ := st.Q.ListTariffs(ctx)
+	u, err := users.Create(ctx, CreateInput{Name: "a", TariffID: tariffs[1].ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const backlog = 2*idleBatch + 3
+	idle, seen := now.Add(-DeviceIdle-time.Hour).Unix(), now.Add(-time.Hour).Unix()
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{"INSERT INTO slots (name, uuid, secret, state, created_at) SELECT 'device-' || g, 'uuid-' || g, 's', 'assigned', 1 FROM generate_series(0, $1) g", []any{backlog}},
+		{"INSERT INTO bound_devices (user_id, hwid, slot_id, created_at, last_seen) SELECT $1, 'hwid-' || s.name, s.id, 1, CASE WHEN s.name = 'device-0' THEN $2::bigint ELSE $3::bigint END FROM slots s WHERE s.name LIKE 'device-%'",
+			[]any{u.ID, seen, idle}},
+	} {
+		if _, err := st.DB.ExecContext(ctx, q.sql, q.args...); err != nil {
+			t.Fatalf("%s: %v", q.sql, err)
+		}
+	}
+	pushes := ch.policies
+	if n, err := devs.ForgetIdle(ctx); err != nil || n != backlog {
+		t.Fatalf("forgotten %d %v, want %d", n, err, backlog)
+	}
+	if ch.policies != pushes+1 {
+		t.Fatalf("the nodes were told %d times, want once", ch.policies-pushes)
+	}
+	left, err := st.Q.ListBoundDevices(ctx, u.ID)
+	if err != nil || len(left) != 1 || left[0].LastSeen != seen {
+		t.Fatalf("devices left: %+v %v", left, err)
+	}
+	var burned int
+	if err := st.DB.QueryRowContext(ctx, "SELECT count(*) FROM slots WHERE name LIKE 'device-%' AND state = 'burned'").Scan(&burned); err != nil || burned != backlog {
+		t.Fatalf("burned %d %v, want %d", burned, err, backlog)
+	}
+}

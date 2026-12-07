@@ -9,8 +9,69 @@ import (
 	"time"
 
 	"mikan/internal/panel/events"
+	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
 )
+
+// inactiveEnv makes subscriptions whose term ended and whose last connection were days ago,
+// and what keeps them.
+type inactiveEnv struct {
+	t       *testing.T
+	ctx     context.Context
+	now     time.Time
+	st      *store.Store
+	users   *Users
+	ch      *changes
+	tariffs []db.Tariff
+	ids     map[string]int64
+}
+
+func newInactiveEnv(t *testing.T) *inactiveEnv {
+	e := &inactiveEnv{t: t, ctx: context.Background(), now: time.Unix(1_800_000_000, 0), ids: map[string]int64{}}
+	e.st, e.users, e.ch = setup(t, &e.now)
+	e.tariffs, _ = e.st.Q.ListTariffs(e.ctx)
+	return e
+}
+
+func (e *inactiveEnv) at(daysAgo int64) sql.NullInt64 {
+	return sql.NullInt64{Int64: e.now.Unix() - daysAgo*24*3600, Valid: true}
+}
+
+func (e *inactiveEnv) exec(query string, args ...any) {
+	e.t.Helper()
+	if _, err := e.st.DB.ExecContext(e.ctx, query, args...); err != nil {
+		e.t.Fatalf("%s: %v", query, err)
+	}
+}
+
+func (e *inactiveEnv) mk(name string, expires, online sql.NullInt64) int64 {
+	e.t.Helper()
+	u, err := e.users.Create(e.ctx, CreateInput{Name: name, TariffID: e.tariffs[1].ID})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	e.exec("UPDATE users SET expires_at = $1, online_at = $2 WHERE id = $3", expires, online, u.ID)
+	e.ids[name] = u.ID
+	return u.ID
+}
+
+func (e *inactiveEnv) link(id, tg int64) {
+	e.t.Helper()
+	if err := e.st.Q.LinkTg(e.ctx, db.LinkTgParams{UserID: id, TgID: tg, CreatedAt: e.now.Unix()}); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func (e *inactiveEnv) payment(id int64, status string) {
+	e.t.Helper()
+	e.exec(`INSERT INTO payments (provider, payload, tg_id, kind, user_id, tariff_id, tariff_name, amount, currency, status, created_at)
+		VALUES ('stars', $1, 555, 'renew', $2, $3, 'Standard', 100, 'XTR', $4, $5)`, "payload-"+strconv.FormatInt(id, 10), id, e.tariffs[1].ID, status, e.now.Unix())
+}
+
+func (e *inactiveEnv) gone(id int64) bool {
+	_, err := e.users.Get(e.ctx, id)
+	return err != nil
+}
 
 // The removal reaches a subscription the rules' days after both its end and its last
 // connection, and keeps one that holds something of its subscriber's: money on the linked
@@ -20,40 +81,10 @@ import (
 // only on do they remove, oldest first, at most so many a round, each with its line in the
 // journal and its event.
 func TestRemoveInactive(t *testing.T) {
-	now := time.Unix(1_800_000_000, 0)
-	st, users, ch := setup(t, &now)
-	ctx := context.Background()
-	tariffs, _ := st.Q.ListTariffs(ctx)
+	e := newInactiveEnv(t)
+	st, users, ch, ctx, now, tariffs, ids := e.st, e.users, e.ch, e.ctx, e.now, e.tariffs, e.ids
 	day := int64(24 * 3600)
-	at := func(daysAgo int64) sql.NullInt64 { return sql.NullInt64{Int64: now.Unix() - daysAgo*day, Valid: true} }
-	exec := func(query string, args ...any) {
-		t.Helper()
-		if _, err := st.DB.ExecContext(ctx, query, args...); err != nil {
-			t.Fatalf("%s: %v", query, err)
-		}
-	}
-	ids := map[string]int64{}
-	mk := func(name string, expires, online sql.NullInt64) int64 {
-		t.Helper()
-		u, err := users.Create(ctx, CreateInput{Name: name, TariffID: tariffs[1].ID})
-		if err != nil {
-			t.Fatal(err)
-		}
-		exec("UPDATE users SET expires_at = $1, online_at = $2 WHERE id = $3", expires, online, u.ID)
-		ids[name] = u.ID
-		return u.ID
-	}
-	link := func(id, tg int64) {
-		t.Helper()
-		if err := st.Q.LinkTg(ctx, db.LinkTgParams{UserID: id, TgID: tg, CreatedAt: now.Unix()}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	payment := func(id int64, status string) {
-		t.Helper()
-		exec(`INSERT INTO payments (provider, payload, tg_id, kind, user_id, tariff_id, tariff_name, amount, currency, status, created_at)
-			VALUES ('stars', $1, 555, 'renew', $2, $3, 'Standard', 100, 'XTR', $4, $5)`, "payload-"+strconv.FormatInt(id, 10), id, tariffs[1].ID, status, now.Unix())
-	}
+	at, exec, mk, link, payment := e.at, e.exec, e.mk, e.link, e.payment
 
 	mk("due", at(40), sql.NullInt64{})
 	mk("seen long ago", at(40), at(35))
@@ -164,5 +195,47 @@ func TestRemoveInactive(t *testing.T) {
 	// What is kept stays kept round after round.
 	if n, err := users.RemoveInactive(ctx, rules, 100); err != nil || n != 0 {
 		t.Fatalf("again: %d %v", n, err)
+	}
+}
+
+// A round removes the subscriptions nothing keeps, so many at most: the kept ones before
+// them, however many, do not take the round's places.
+func TestKeptSubscriptionsDoNotHoldTheRemovalBack(t *testing.T) {
+	e := newInactiveEnv(t)
+	for i := range 3 {
+		e.payment(e.mk("kept "+strconv.Itoa(i), e.at(60), sql.NullInt64{}), "pending")
+	}
+	first, second := e.mk("due first", e.at(50), sql.NullInt64{}), e.mk("due second", e.at(45), sql.NullInt64{})
+	e.mk("due third", e.at(40), sql.NullInt64{})
+	rules := RemovalRules{On: true, Days: 30}
+	if n, err := e.users.RemoveInactive(e.ctx, rules, 2); err != nil || n != 2 {
+		t.Fatalf("a round of two: %d %v", n, err)
+	}
+	for name, id := range e.ids {
+		if want := id == first || id == second; e.gone(id) != want {
+			t.Errorf("%s: gone %v, want %v", name, e.gone(id), want)
+		}
+	}
+}
+
+// The removal's own transaction looks at the subscription again: one that came to be kept,
+// or renewed, since the round listed it stays.
+func TestRemovalChecksTheSubscriptionAgain(t *testing.T) {
+	e := newInactiveEnv(t)
+	rules := RemovalRules{On: true, Days: 30}
+	paid := e.mk("paid meanwhile", e.at(40), sql.NullInt64{})
+	renewed := e.mk("renewed meanwhile", e.at(40), sql.NullInt64{})
+	due := e.mk("due", e.at(40), sql.NullInt64{})
+	listed, err := e.users.Inactive(e.ctx, rules)
+	if err != nil || len(listed) != 3 {
+		t.Fatalf("listed %+v %v", listed, err)
+	}
+	e.payment(paid, "pending")
+	e.exec("UPDATE users SET expires_at = $1 WHERE id = $2", e.now.Add(30*24*time.Hour).Unix(), renewed)
+	for id, want := range map[int64]bool{paid: false, renewed: false, due: true} {
+		removed, err := e.users.removeInactive(e.ctx, rules, e.now, id)
+		if err != nil || removed != want || e.gone(id) != want {
+			t.Errorf("%d: removed %v (gone %v) %v, want %v", id, removed, e.gone(id), err, want)
+		}
 	}
 }

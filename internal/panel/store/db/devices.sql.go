@@ -503,11 +503,18 @@ func (q *Queries) ListDeviceSlots(ctx context.Context) ([]ListDeviceSlotsRow, er
 }
 
 const listIdleBoundDevices = `-- name: ListIdleBoundDevices :many
-SELECT id, user_id, hwid, slot_id, os, os_version, model, app, last_ip, created_at, last_seen, name FROM bound_devices WHERE last_seen < $1
+SELECT id, user_id, hwid, slot_id, os, os_version, model, app, last_ip, created_at, last_seen, name FROM bound_devices WHERE last_seen < $1::bigint ORDER BY last_seen LIMIT $2::int
 `
 
-func (q *Queries) ListIdleBoundDevices(ctx context.Context, lastSeen int64) ([]BoundDevice, error) {
-	rows, err := q.db.QueryContext(ctx, listIdleBoundDevices, lastSeen)
+type ListIdleBoundDevicesParams struct {
+	Before int64
+	Lim    int32
+}
+
+// The devices last seen before `before`, the longest unseen first, lim at most: a backlog is
+// forgotten over a few short transactions.
+func (q *Queries) ListIdleBoundDevices(ctx context.Context, arg ListIdleBoundDevicesParams) ([]BoundDevice, error) {
+	rows, err := q.db.QueryContext(ctx, listIdleBoundDevices, arg.Before, arg.Lim)
 	if err != nil {
 		return nil, err
 	}

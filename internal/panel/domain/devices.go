@@ -397,15 +397,40 @@ func (d *Devices) Banned(ctx context.Context, userID int64, hwid string) (bool, 
 	return err == nil && !until.Valid, err
 }
 
+// idleBatch bounds the idle devices one transaction forgets: a backlog goes over a few short
+// transactions, not one serializable transaction over every idle device at once.
+const idleBatch = 100
+
 // ForgetIdle forgets the devices not seen for DeviceIdle and burns their keys: nobody
 // frees the places of devices that were sold, lost or reinstalled, and each took a slot of
 // the pool. It returns how many it forgot.
 func (d *Devices) ForgetIdle(ctx context.Context) (int, error) {
 	now := d.now()
+	total := 0
+	var err error
+	for {
+		var n int
+		n, err = d.forgetIdleBatch(ctx, now)
+		total += n
+		if err != nil || n < idleBatch {
+			break
+		}
+	}
+	// The batches forgotten before a failure are forgotten all the same.
+	if total > 0 {
+		d.hub.Kick()
+		d.changes.PoliciesChanged()
+	}
+	return total, err
+}
+
+// forgetIdleBatch forgets up to idleBatch of the idle devices, the longest unseen first, on
+// one transaction, and says how many.
+func (d *Devices) forgetIdleBatch(ctx context.Context, now time.Time) (int, error) {
 	n := 0
 	err := d.st.Tx(ctx, func(q *db.Queries) error {
 		n = 0
-		devs, err := q.ListIdleBoundDevices(ctx, now.Add(-DeviceIdle).Unix())
+		devs, err := q.ListIdleBoundDevices(ctx, db.ListIdleBoundDevicesParams{Before: now.Add(-DeviceIdle).Unix(), Lim: idleBatch})
 		if err != nil {
 			return err
 		}
@@ -426,11 +451,10 @@ func (d *Devices) ForgetIdle(ctx context.Context) (int, error) {
 		}
 		return nil
 	})
-	if err == nil && n > 0 {
-		d.hub.Kick()
-		d.changes.PoliciesChanged()
+	if err != nil {
+		return 0, err
 	}
-	return n, err
+	return n, nil
 }
 
 // burnDevices burns the slots of a user's devices with ids and forgets all devices, telling

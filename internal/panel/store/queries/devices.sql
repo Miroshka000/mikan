@@ -8,7 +8,9 @@ SELECT * FROM bound_devices WHERE id = $1 AND user_id = $2;
 SELECT * FROM bound_devices WHERE user_id = $1 ORDER BY created_at, id;
 
 -- name: ListIdleBoundDevices :many
-SELECT * FROM bound_devices WHERE last_seen < $1;
+-- The devices last seen before `before`, the longest unseen first, lim at most: a backlog is
+-- forgotten over a few short transactions.
+SELECT * FROM bound_devices WHERE last_seen < sqlc.arg(before)::bigint ORDER BY last_seen LIMIT sqlc.arg(lim)::int;
 
 -- name: CountBoundDevices :one
 SELECT count(*) FROM bound_devices WHERE user_id = $1;
