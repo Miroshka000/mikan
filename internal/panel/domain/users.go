@@ -598,24 +598,67 @@ func (s *Users) updateOn(ctx context.Context, q *db.Queries, id int64, p Patch) 
 	par := UserParams(u, now)
 	mode := u.DeviceMode
 	if p.TariffID != nil {
-		t, err := q.GetTariff(ctx, *p.TariffID)
-		if errors.Is(err, sql.ErrNoRows) || (err == nil && t.Archived != 0) {
-			return db.User{}, fmt.Errorf("tariff %d: %w", *p.TariffID, ErrNotFound)
-		}
-		if err != nil {
-			return db.User{}, err
-		}
-		par.TariffID = sql.NullInt64{Int64: t.ID, Valid: true}
-		par.TrafficLimit, par.DeviceLimit, par.ResetStrategy, par.BillingDay = t.TrafficLimit, t.DeviceLimit, t.ResetStrategy, t.BillingDay
-		par.SpeedLimit, mode = t.SpeedLimit, t.DeviceMode
-		par.ExpiresAt = tariffExpiry(time.Unix(now, 0), durationTariff{t.DurationDays, t.BillingDay})
-		if err := ApplyTariffPools(ctx, q, u.ID, t.ID); err != nil {
+		if mode, err = patchTariff(ctx, q, u.ID, *p.TariffID, now, &par); err != nil {
 			return db.User{}, err
 		}
 	}
+	if mode, err = s.patchFields(&par, p, mode); err != nil {
+		return db.User{}, err
+	}
+	out, err := q.UpdateUser(ctx, par)
+	if err != nil {
+		return out, err
+	}
+	if err := setDeviceMode(ctx, q, &out, mode, now); err != nil {
+		return out, err
+	}
+	// Where the user is listed is not one of the fields above: it changes on its own
+	// statements, and the row returned follows.
+	if out, err = placeUser(ctx, q, id, out, p, now); err != nil {
+		return out, err
+	}
+	return s.waitOn(ctx, q, out, p)
+}
+
+// patchTariff gives par the limits of tariff id and a term of it from now, and the user its
+// pools; it returns the tariff's device mode. An archived tariff is not taken.
+func patchTariff(ctx context.Context, q *db.Queries, userID, tariffID, now int64, par *db.UpdateUserParams) (string, error) {
+	t, err := liveTariff(ctx, q, tariffID, false)
+	if err != nil {
+		return "", err
+	}
+	par.TariffID = sql.NullInt64{Int64: t.ID, Valid: true}
+	par.TrafficLimit, par.DeviceLimit, par.ResetStrategy, par.BillingDay = t.TrafficLimit, t.DeviceLimit, t.ResetStrategy, t.BillingDay
+	par.SpeedLimit = t.SpeedLimit
+	par.ExpiresAt = tariffExpiry(time.Unix(now, 0), durationTariff{t.DurationDays, t.BillingDay})
+	return t.DeviceMode, ApplyTariffPools(ctx, q, userID, t.ID)
+}
+
+// patchFields applies the patch's own fields to par in the order they are checked; mode is
+// the device mode so far, and the one after comes back.
+func (s *Users) patchFields(par *db.UpdateUserParams, p Patch, mode string) (string, error) {
+	if err := patchTerms(par, p); err != nil {
+		return "", err
+	}
+	if err := patchProfile(par, p); err != nil {
+		return "", err
+	}
+	mode, err := patchLimits(par, p, mode)
+	if err != nil {
+		return "", err
+	}
+	if err := s.patchExpiry(par, p); err != nil {
+		return "", err
+	}
+	patchInbounds(par, p)
+	return mode, nil
+}
+
+// patchTerms applies when the user's traffic is reset and the day its terms end on.
+func patchTerms(par *db.UpdateUserParams, p Patch) error {
 	if p.ResetStrategy != nil {
 		if !ValidResetStrategy(*p.ResetStrategy) {
-			return db.User{}, fieldErr("reset_strategy", "bad_reset_strategy")
+			return fieldErr("reset_strategy", "bad_reset_strategy")
 		}
 		par.ResetStrategy = *p.ResetStrategy
 	}
@@ -624,14 +667,20 @@ func (s *Users) updateOn(ctx context.Context, q *db.Queries, id int64, p Patch) 
 		par.BillingDay = sql.NullInt64{}
 	case p.BillingDay != nil:
 		if !ValidBillingDay(*p.BillingDay) {
-			return db.User{}, ErrBadBillingDay
+			return ErrBadBillingDay
 		}
 		par.BillingDay = NullInt(p.BillingDay)
 	}
+	return nil
+}
+
+// patchProfile applies the user's name, contact, note, labels and switch.
+func patchProfile(par *db.UpdateUserParams, p Patch) error {
+	var err error
 	if p.Name != nil {
 		// A rename changes only the name: the link, the slots and the keys stay.
 		if par.Name, err = CleanUserName(*p.Name); err != nil {
-			return db.User{}, err
+			return err
 		}
 	}
 	if p.Contact != nil {
@@ -642,7 +691,7 @@ func (s *Users) updateOn(ctx context.Context, q *db.Queries, id int64, p Patch) 
 	}
 	if p.Tags != nil {
 		if par.Tags, err = EncodeTags(*p.Tags); err != nil {
-			return db.User{}, err
+			return err
 		}
 	}
 	if p.Disabled != nil {
@@ -651,6 +700,12 @@ func (s *Users) updateOn(ctx context.Context, q *db.Queries, id int64, p Patch) 
 			par.Status = "disabled"
 		}
 	}
+	return nil
+}
+
+// patchLimits applies the user's traffic, device and speed limits and how its devices count;
+// mode is the device mode so far, and the one after comes back.
+func patchLimits(par *db.UpdateUserParams, p Patch, mode string) (string, error) {
 	switch {
 	case p.ClearTrafficLimit:
 		par.TrafficLimit = sql.NullInt64{}
@@ -665,7 +720,7 @@ func (s *Users) updateOn(ctx context.Context, q *db.Queries, id int64, p Patch) 
 	}
 	if p.DeviceMode != nil {
 		if !ValidDeviceMode(*p.DeviceMode) {
-			return db.User{}, fieldErr("device_mode", "bad_device_mode")
+			return "", fieldErr("device_mode", "bad_device_mode")
 		}
 		mode = *p.DeviceMode
 	}
@@ -674,10 +729,16 @@ func (s *Users) updateOn(ctx context.Context, q *db.Queries, id int64, p Patch) 
 		par.SpeedLimit = sql.NullInt64{}
 	case p.SpeedLimit != nil:
 		if !ValidSpeedLimit(*p.SpeedLimit) {
-			return db.User{}, ErrBadSpeedLimit
+			return "", ErrBadSpeedLimit
 		}
 		par.SpeedLimit = NullInt(p.SpeedLimit)
 	}
+	return mode, nil
+}
+
+// patchExpiry applies an end given by hand, then an extension of the term, which turns the
+// user on.
+func (s *Users) patchExpiry(par *db.UpdateUserParams, p Patch) error {
 	switch {
 	case p.ClearExpiry:
 		par.ExpiresAt = sql.NullInt64{}
@@ -687,30 +748,32 @@ func (s *Users) updateOn(ctx context.Context, q *db.Queries, id int64, p Patch) 
 	}
 	if p.Extend != nil {
 		if p.Extend.Days < 0 || p.Extend.Days > MaxExtendDays {
-			return db.User{}, fieldErr("days", "bad_days")
+			return fieldErr("days", "bad_days")
 		}
 		res := p.Extend.until(s.now(), par.ExpiresAt, par.BillingDay)
 		sec := store.ClampUnix(res.Unix())
 		par.ExpiresAt = sql.NullInt64{Int64: sec, Valid: true}
 		par.Status = "active"
 	}
-	if p.Inbounds != nil {
-		if len(*p.Inbounds) == 0 {
-			par.Inbounds = sql.NullString{}
-		} else {
-			raw, _ := json.Marshal(*p.Inbounds)
-			par.Inbounds = sql.NullString{String: string(raw), Valid: true}
-		}
+	return nil
+}
+
+// patchInbounds applies the inbounds the user may use; an empty list is all of them.
+func patchInbounds(par *db.UpdateUserParams, p Patch) {
+	if p.Inbounds == nil {
+		return
 	}
-	out, err := q.UpdateUser(ctx, par)
-	if err != nil {
-		return out, err
+	if len(*p.Inbounds) == 0 {
+		par.Inbounds = sql.NullString{}
+		return
 	}
-	if err := setDeviceMode(ctx, q, &out, mode, now); err != nil {
-		return out, err
-	}
-	// Where the user is listed is not one of the fields above: it changes on its own
-	// statements, and the row returned follows.
+	raw, _ := json.Marshal(*p.Inbounds)
+	par.Inbounds = sql.NullString{String: string(raw), Valid: true}
+}
+
+// placeUser writes where user id is listed: hidden or not, its folder and its own group.
+// out, the row just written, follows.
+func placeUser(ctx context.Context, q *db.Queries, id int64, out db.User, p Patch, now int64) (db.User, error) {
 	if p.Hidden != nil {
 		out.Hidden = Flag(*p.Hidden)
 		if err := q.SetUserHidden(ctx, db.SetUserHiddenParams{Hidden: out.Hidden, UpdatedAt: now, ID: id}); err != nil {
@@ -726,18 +789,13 @@ func (s *Users) updateOn(ctx context.Context, q *db.Queries, id int64, p Patch) 
 			return out, err
 		}
 	}
-	if p.GroupID != nil || p.ClearGroup {
-		var err error
-		if p.GroupID != nil && !p.ClearGroup {
-			err = q.SetUserGroup(ctx, db.SetUserGroupParams{UserID: id, GroupID: *p.GroupID})
-		} else {
-			err = q.ClearUserGroup(ctx, id)
-		}
-		if err != nil {
-			return out, err
-		}
+	if p.GroupID == nil && !p.ClearGroup {
+		return out, nil
 	}
-	return s.waitOn(ctx, q, out, p)
+	if p.GroupID != nil && !p.ClearGroup {
+		return out, q.SetUserGroup(ctx, db.SetUserGroupParams{UserID: id, GroupID: *p.GroupID})
+	}
+	return out, q.ClearUserGroup(ctx, id)
 }
 
 // waitOn applies what p says of the wait for the first connection to out, just written on
@@ -974,17 +1032,8 @@ func (s *Users) Bulk(ctx context.Context, ids []int64, action string, opt BulkOp
 	done := 0
 	err := s.st.TxRC(ctx, func(q *db.Queries) error {
 		done = 0
-		// The folder first, then the users: the order a deleted folder takes its own. The group
-		// too.
-		if action == BulkMove && opt.Folder != nil {
-			if err := LockFolder(ctx, q, *opt.Folder); err != nil {
-				return err
-			}
-		}
-		if action == BulkGroup && opt.Group != nil {
-			if err := LockGroups(ctx, q, "group_id", *opt.Group); err != nil {
-				return err
-			}
+		if err := lockBulkTargets(ctx, q, action, opt); err != nil {
+			return err
 		}
 		lock := q.LockUserRows
 		if action == BulkDelete {
@@ -998,38 +1047,7 @@ func (s *Users) Bulk(ctx context.Context, ids []int64, action string, opt BulkOp
 		for i, u := range users {
 			found[i] = u.ID
 		}
-		now := s.now()
-		switch action {
-		case BulkExtend:
-			ext := opt.extension()
-			p := db.SetUsersExpiryParams{UpdatedAt: now.Unix(), Ids: found, ExpiresAt: make([]int64, len(users))}
-			for i, u := range users {
-				p.ExpiresAt[i] = ext.until(now, u.ExpiresAt, u.BillingDay).Unix()
-			}
-			err = q.SetUsersExpiry(ctx, p)
-		case BulkReset:
-			err = startPeriods(ctx, q, found, now)
-		case BulkDisable, BulkEnable:
-			status := "active"
-			if action == BulkDisable {
-				status = "disabled"
-			}
-			err = q.SetUsersStatus(ctx, db.SetUsersStatusParams{Status: status, UpdatedAt: now.Unix(), Ids: found})
-		case BulkDelete:
-			err = deleteUsers(ctx, q, found, now.Unix())
-		case BulkHide, BulkUnhide:
-			err = q.SetUsersHidden(ctx, db.SetUsersHiddenParams{Hidden: Flag(action == BulkHide), UpdatedAt: now.Unix(), Ids: found})
-		case BulkMove:
-			folder := NullInt(opt.Folder)
-			err = q.SetUsersFolder(ctx, db.SetUsersFolderParams{FolderID: folder, UpdatedAt: now.Unix(), Ids: found})
-		case BulkGroup:
-			if opt.Group != nil {
-				err = q.SetUsersGroup(ctx, db.SetUsersGroupParams{Ids: found, GroupID: *opt.Group})
-			} else {
-				err = q.ClearUsersGroup(ctx, found)
-			}
-		}
-		if err != nil {
+		if err := applyBulk(ctx, q, action, opt, users, found, s.now()); err != nil {
 			return err
 		}
 		done = len(found)
@@ -1042,6 +1060,54 @@ func (s *Users) Bulk(ctx context.Context, ids []int64, action string, opt BulkOp
 		s.changes.PoliciesChanged()
 	}
 	return done, nil
+}
+
+// lockBulkTargets locks the folder or the group the users go into before the users: the
+// order a deleted folder takes its own. The group too.
+func lockBulkTargets(ctx context.Context, q *db.Queries, action string, opt BulkOpt) error {
+	if action == BulkMove && opt.Folder != nil {
+		if err := LockFolder(ctx, q, *opt.Folder); err != nil {
+			return err
+		}
+	}
+	if action == BulkGroup && opt.Group != nil {
+		return LockGroups(ctx, q, "group_id", *opt.Group)
+	}
+	return nil
+}
+
+// applyBulk does action to users, locked on q's transaction; found are their ids.
+func applyBulk(ctx context.Context, q *db.Queries, action string, opt BulkOpt, users []db.User, found []int64, now time.Time) error {
+	switch action {
+	case BulkExtend:
+		ext := opt.extension()
+		p := db.SetUsersExpiryParams{UpdatedAt: now.Unix(), Ids: found, ExpiresAt: make([]int64, len(users))}
+		for i, u := range users {
+			p.ExpiresAt[i] = ext.until(now, u.ExpiresAt, u.BillingDay).Unix()
+		}
+		return q.SetUsersExpiry(ctx, p)
+	case BulkReset:
+		return startPeriods(ctx, q, found, now)
+	case BulkDisable, BulkEnable:
+		status := "active"
+		if action == BulkDisable {
+			status = "disabled"
+		}
+		return q.SetUsersStatus(ctx, db.SetUsersStatusParams{Status: status, UpdatedAt: now.Unix(), Ids: found})
+	case BulkDelete:
+		return deleteUsers(ctx, q, found, now.Unix())
+	case BulkHide, BulkUnhide:
+		return q.SetUsersHidden(ctx, db.SetUsersHiddenParams{Hidden: Flag(action == BulkHide), UpdatedAt: now.Unix(), Ids: found})
+	case BulkMove:
+		folder := NullInt(opt.Folder)
+		return q.SetUsersFolder(ctx, db.SetUsersFolderParams{FolderID: folder, UpdatedAt: now.Unix(), Ids: found})
+	case BulkGroup:
+		if opt.Group != nil {
+			return q.SetUsersGroup(ctx, db.SetUsersGroupParams{Ids: found, GroupID: *opt.Group})
+		}
+		return q.ClearUsersGroup(ctx, found)
+	}
+	return nil
 }
 
 // EncodeTags is how labels are kept (users.tags, nodes.tags, inbounds.tags): trimmed, the
