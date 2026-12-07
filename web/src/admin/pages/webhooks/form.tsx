@@ -43,12 +43,14 @@ export function WebhookDrawer({ target, open, onClose, onClosed, onSecret }: { t
   const [enabled, setEnabled] = useState(edited?.enabled ?? true);
   const [allowLocal, setAllowLocal] = useState(edited?.allow_local ?? false);
 
-  const save = useSaveWebhook(edited, onClose, onSecret);
+  const save = useSaveWebhook(edited, onSecret);
 
   const errors = fieldErrors(save.error);
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (canSave && !save.isPending) save.mutate({ name: name.trim(), url: url.trim(), events: all ? [] : [...picked], enabled, allow_local: allowLocal });
+    // The call's own onSuccess shuts the drawer: it is dropped with this opening, so a late answer
+    // leaves alone a drawer opened since.
+    if (canSave && !save.isPending) save.mutate({ name: name.trim(), url: url.trim(), events: all ? [] : [...picked], enabled, allow_local: allowLocal }, { onSuccess: onClose });
   };
   const canSave = name.trim() !== "" && url.trim() !== "" && (all || picked.size > 0);
   const toggle = (type: string) =>
@@ -61,10 +63,9 @@ export function WebhookDrawer({ target, open, onClose, onClosed, onSecret }: { t
   const rotating = useConfirmAction({
     mutationFn: (w: Webhook) => unwrap(api.POST("/api/v1/webhooks/{id}/secret", { params: { path: { id: w.id } } })),
     invalidate: [webhookKeys.all],
-    onDone: (_, r) => {
-      onClose();
-      onSecret({ secret: r.secret, name: r.name });
-    },
+    // The new secret is shown once, whatever is open by then.
+    onDone: (_, r) => onSecret({ secret: r.secret, name: r.name }),
+    onDoneHere: onClose,
     title: (w) => t("webhooks.rotateTitle", { name: w.name }),
     text: () => t("webhooks.rotateText"),
     confirm: t("webhooks.rotate"),
@@ -73,7 +74,7 @@ export function WebhookDrawer({ target, open, onClose, onClosed, onSecret }: { t
   const deleting = useConfirmAction({
     mutationFn: (w: Webhook) => unwrap(api.DELETE("/api/v1/webhooks/{id}", { params: { path: { id: w.id } } })),
     invalidate: [webhookKeys.all],
-    onDone: onClose,
+    onDoneHere: onClose,
     okText: () => t("webhooks.deleted"),
     title: (w) => t("webhooks.deleteTitle", { name: w.name }),
     text: () => t("webhooks.deleteText"),
@@ -165,8 +166,8 @@ export function WebhookDrawer({ target, open, onClose, onClosed, onSecret }: { t
 
 type Body = { name: string; url: string; events: string[]; enabled: boolean; allow_local: boolean };
 
-/** The save of the form: a new address is made (its secret is shown), an old one changed. */
-function useSaveWebhook(edited: Webhook | null, onClose: () => void, onSecret: (s: MadeSecret) => void) {
+/** The save of the form: a new address is made (its secret is shown, whatever is open by then), an old one changed. */
+function useSaveWebhook(edited: Webhook | null, onSecret: (s: MadeSecret) => void) {
   const qc = useQueryClient();
   const toast = useToast();
   return useMutation({
@@ -176,7 +177,6 @@ function useSaveWebhook(edited: Webhook | null, onClose: () => void, onSecret: (
         : unwrap(api.POST("/api/v1/webhooks", { body })),
     onSuccess: (r, body) => {
       void qc.invalidateQueries({ queryKey: webhookKeys.all });
-      onClose();
       if (r.secret) onSecret({ secret: r.secret, name: body.name });
       else toast.ok(t("webhooks.saved"));
     },

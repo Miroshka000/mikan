@@ -303,6 +303,12 @@ export function Confirm({
 
 /** What useConfirmAction asks and does: the texts of its dialog are an item's. */
 type ConfirmAction<T, R> = ConfirmDone<T, R> & {
+  /**
+   * What follows once it is done while the component that asked is still there: its drawer
+   * shut. A drawer mounted anew at each opening (useRecordDrawer) is another component once the
+   * admin opens another, so the late answer of a question asked in the last one leaves it alone.
+   */
+  onDoneHere?: (item: T) => void;
   title: (item: T) => string;
   text: (item: T) => ReactNode;
   confirm: string;
@@ -315,7 +321,7 @@ type ConfirmAction<T, R> = ConfirmDone<T, R> & {
  * answers. Done, the dialog shuts; refused, the reason is said and the dialog stays open for
  * another try or Cancel (confirmActionOptions). `dialog` goes once into the page.
  */
-export function useConfirmAction<T, R = unknown>({ title, text, confirm, danger, ...done }: ConfirmAction<T, R>) {
+export function useConfirmAction<T, R = unknown>({ title, text, confirm, danger, onDoneHere, ...done }: ConfirmAction<T, R>) {
   const qc = useQueryClient();
   const toast = useToast();
   const [item, setItem] = useState<T | null>(null);
@@ -329,7 +335,8 @@ export function useConfirmAction<T, R = unknown>({ title, text, confirm, danger,
       confirm={confirm}
       danger={danger}
       loading={action.isPending && action.variables === item}
-      onConfirm={() => item !== null && action.mutate(item)}
+      // The call's own onSuccess is dropped with the component that made it.
+      onConfirm={() => item !== null && action.mutate(item, onDoneHere && { onSuccess: () => onDoneHere(item) })}
     />
   );
   return { ask: (next: T) => setItem(() => next), dialog };
