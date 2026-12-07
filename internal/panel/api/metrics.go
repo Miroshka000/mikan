@@ -112,6 +112,7 @@ func (h *handlers) renderMetrics(ctx context.Context, now time.Time) ([]byte, er
 		return nil, err
 	}
 	type liveNode struct {
+		nodeID   int64
 		id, name string
 		hv       nodesync.HealthView
 	}
@@ -126,7 +127,7 @@ func (h *handlers) renderMetrics(ctx context.Context, now time.Time) ([]byte, er
 		if h.d.Nodes != nil {
 			if hv, found := h.d.Nodes.Health(n.ID); found && hv.OK {
 				ok = true
-				live = append(live, liveNode{id, n.Name, hv})
+				live = append(live, liveNode{n.ID, id, n.Name, hv})
 			}
 		}
 		m.sample("mikan_node_up", b2f(ok), "node_id", id, "node", n.Name)
@@ -157,16 +158,20 @@ func (h *handlers) renderMetrics(ctx context.Context, now time.Time) ([]byte, er
 				m.sample(f.name, f.v(n.hv), "node_id", n.id, "node", n.name)
 			}
 		}
-		// A listener is named after its inbound, and inbound names are unique; the id goes
-		// along all the same, and a name seen twice on a node is written once: one duplicate
-		// series makes Prometheus drop the whole scrape.
+		// A listener is named after its inbound, and inbound names are unique on a node, not
+		// across nodes: the id is the listener's own node's. A name seen twice on a node is
+		// written once: one duplicate series makes Prometheus drop the whole scrape.
 		inbounds, err := h.d.Store.Q.ListInbounds(ctx)
 		if err != nil {
 			return nil, err
 		}
-		ids := make(map[string]string, len(inbounds))
+		type nodeInbound struct {
+			node int64
+			name string
+		}
+		ids := make(map[nodeInbound]string, len(inbounds))
 		for _, in := range inbounds {
-			ids[in.Name] = strconv.FormatInt(in.ID, 10)
+			ids[nodeInbound{in.NodeID, in.Name}] = strconv.FormatInt(in.ID, 10)
 		}
 		m.help("mikan_inbound_up", "1 when the inbound listens on its node.", "gauge")
 		for _, n := range live {
@@ -176,7 +181,7 @@ func (h *handlers) renderMetrics(ctx context.Context, now time.Time) ([]byte, er
 					continue
 				}
 				seen[l.Name] = true
-				m.sample("mikan_inbound_up", b2f(l.OK), "node_id", n.id, "node", n.name, "inbound_id", ids[l.Name], "inbound", l.Name)
+				m.sample("mikan_inbound_up", b2f(l.OK), "node_id", n.id, "node", n.name, "inbound_id", ids[nodeInbound{n.nodeID, l.Name}], "inbound", l.Name)
 			}
 		}
 	}
