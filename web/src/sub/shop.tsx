@@ -46,9 +46,9 @@ const FAIL: Record<string, Key> = {
   trial_off: "sub.trialOff",
 };
 
-/** What the account can buy; with token, the traffic packages of that subscription too. */
-export function loadShop(subRoot: string, initData: string, token = ""): Promise<ShopData> {
-  return postJSON<ShopData>(subRoot + "/tg/shop", { init_data: initData, token }).then(okData);
+/** What the account can buy; with token, the traffic packages of that subscription too. `signal` cancels the ask. */
+export function loadShop(subRoot: string, initData: string, token = "", signal?: AbortSignal): Promise<ShopData> {
+  return postJSON<ShopData>(subRoot + "/tg/shop", { init_data: initData, token }, signal).then(okData);
 }
 
 /**
