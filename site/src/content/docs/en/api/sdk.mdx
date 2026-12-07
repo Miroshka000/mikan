@@ -74,12 +74,15 @@ for (const user of data.items) console.log(user.id, user.name);
 
 Every call returns `{ data, error, response }`: `data` on success, `error` with the problem document on a refusal, and the `response` itself. The compiler checks the path, the method, the parameters and the body of the request, so a misspelled parameter or a value outside its list does not build. The types of the schemas are available as `components["schemas"]["UserView"]`.
 
+A request the panel does not answer in 30 seconds is aborted with a `TimeoutError`. `timeoutMs` of `createClient` sets that limit in milliseconds for every request of the client, `0` lifts it, and a call's own `signal` can abort a request sooner.
+
 </TabItem>
 <TabItem label="Python">
 
 ```python
 import os
 
+import httpx
 from mikan_sdk import AuthenticatedClient
 from mikan_sdk.api.users import list_users
 from mikan_sdk.models import ListUsersState
@@ -87,6 +90,8 @@ from mikan_sdk.models import ListUsersState
 client = AuthenticatedClient(
     base_url="https://vpn.example.com:8443/SECRET-PATH/api/v1",
     token=os.environ["MIKAN_API_KEY"],
+    # Without it a request waits for the panel without a limit.
+    timeout=httpx.Timeout(30.0),
 )
 
 with client as client:
