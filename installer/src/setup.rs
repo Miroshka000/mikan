@@ -600,9 +600,14 @@ fn sandboxed() -> Command {
     cmd
 }
 
+/// How long a sandboxed run of a pulled image may take: it starts and prints one line.
+const SANDBOX_LIMIT: Duration = Duration::from_secs(120);
+
 /// The version the image reports.
 pub fn image_version(image: &str) -> Result<String> {
-    let out = sandboxed().args([image, "version"]).output()?;
+    let mut cmd = sandboxed();
+    cmd.args([image, "version"]);
+    let out = docker::output_within(cmd, SANDBOX_LIMIT)?;
     let v = String::from_utf8_lossy(&out.stdout).trim().to_owned();
     if !out.status.success() || v.is_empty() {
         bail!("the image does not start: {}", String::from_utf8_lossy(&out.stderr).trim());
@@ -613,11 +618,9 @@ pub fn image_version(image: &str) -> Result<String> {
 /// The node's address as the panel has it, from the join key; None for a key of an older
 /// panel, or an image that does not tell.
 fn node_host(image: &str, key: &str) -> Option<String> {
-    let out = sandboxed()
-        .env("MIKAN_NODE_JOIN", key)
-        .args(["-e", "MIKAN_NODE_JOIN", "--entrypoint", "/usr/local/bin/mikan-node", image, "key-host"])
-        .output()
-        .ok()?;
+    let mut cmd = sandboxed();
+    cmd.env("MIKAN_NODE_JOIN", key).args(["-e", "MIKAN_NODE_JOIN", "--entrypoint", "/usr/local/bin/mikan-node", image, "key-host"]);
+    let out = docker::output_within(cmd, SANDBOX_LIMIT).ok()?;
     let host = String::from_utf8_lossy(&out.stdout).trim().to_owned();
     (out.status.success() && !host.is_empty() && !host.contains(char::is_whitespace)).then_some(host)
 }

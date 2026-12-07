@@ -239,13 +239,28 @@ pub fn put_compose(root: &Path, text: &str) -> Result<()> {
 
 /// How long a question to the engine may take (a version, the containers, a health check):
 /// a wedged dockerd must not hang `mikan doctor`, the menu's status or a wait for the panel.
-const ASK_LIMIT: Duration = Duration::from_secs(20);
+pub const ASK_LIMIT: Duration = Duration::from_secs(20);
 
-/// Runs a short docker command for up to limit; None when it failed to start, failed, or
-/// ran out of time (then it is killed).
-fn ask(mut cmd: Command, limit: Duration) -> Option<Output> {
-    let child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().ok()?;
-    wait_within(child, limit).ok().flatten()
+/// Runs a short docker command for up to limit; None when it failed to start or ran out of
+/// time (then it is killed).
+fn ask(cmd: Command, limit: Duration) -> Option<Output> {
+    output_within(cmd, limit).ok()
+}
+
+/// Runs a command with no stdin and its output read, for up to limit; an error when it does
+/// not start, or does not end in time (it is killed then). Every docker command on the way
+/// of an update or of a task of the menu has a limit: a wedged dockerd would otherwise keep
+/// the update's lock for hours, and the menu, which waits for its task, open.
+pub fn output_within(mut cmd: Command, limit: Duration) -> Result<Output> {
+    let what = command_line(&cmd);
+    let child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().with_context(|| format!("run {what}"))?;
+    wait_within(child, limit)?.with_context(|| format!("{what} did not finish in {} s and was stopped", limit.as_secs()))
+}
+
+/// The program and its arguments, for a message: not the environment, which may carry a
+/// key (setup's node_host).
+fn command_line(cmd: &Command) -> String {
+    std::iter::once(cmd.get_program()).chain(cmd.get_args()).map(|a| a.to_string_lossy()).collect::<Vec<_>>().join(" ")
 }
 
 /// The last lines the containers wrote, as compose prints them (each line starts with its
@@ -530,9 +545,14 @@ pub fn image_present(reference: &str) -> bool {
     crate::system::succeeds("docker", &["image", "inspect", reference])
 }
 
+/// The longest `docker load` of an image archive: tens of megabytes from the disk.
+const LOAD_LIMIT: Duration = Duration::from_secs(30 * 60);
+
 /// Loads an image archive (docker save | gzip) and returns the image's name.
 pub fn load(archive: &str) -> Result<String> {
-    let out = Command::new("docker").args(["load", "-i", archive]).output()?;
+    let mut cmd = Command::new("docker");
+    cmd.args(["load", "-i", archive]);
+    let out = output_within(cmd, LOAD_LIMIT)?;
     if !out.status.success() {
         bail!("docker load: {}", String::from_utf8_lossy(&out.stderr).trim());
     }
@@ -551,9 +571,13 @@ pub fn compose(args: &[&str]) -> Command {
     cmd
 }
 
+/// The longest compose command: a stop waits out the containers' grace periods, an up may
+/// pull an image that is not there yet.
+const COMPOSE_LIMIT: Duration = Duration::from_secs(30 * 60);
+
 /// Runs a compose command and fails with its output.
 pub fn compose_run(args: &[&str]) -> Result<Output> {
-    let out = compose(args).stdin(Stdio::null()).output().with_context(|| format!("docker compose {}", args.join(" ")))?;
+    let out = output_within(compose(args), COMPOSE_LIMIT)?;
     if !out.status.success() {
         let msg = String::from_utf8_lossy(&out.stderr);
         bail!("docker compose {}: {}", args.first().unwrap_or(&""), msg.trim());
@@ -561,18 +585,22 @@ pub fn compose_run(args: &[&str]) -> Result<Output> {
     Ok(out)
 }
 
+/// The longest `mikan admin …`: most answer at once; the longest are a scan of the REALITY
+/// sites and the copy of a large SQLite database for a backup.
+const ADMIN_LIMIT: Duration = Duration::from_secs(30 * 60);
+
 /// `mikan admin …` in the running panel. stdin is fed to the command when given.
 pub fn admin(args: &[&str], stdin: Option<&str>) -> Result<Output> {
     let mut full = vec!["exec", "-T", "panel", "mikan", "admin"];
     full.extend_from_slice(args);
-    with_stdin(compose(&full), stdin)
+    with_stdin(compose(&full), stdin, ADMIN_LIMIT)
 }
 
 /// `mikan admin …` in a one-off panel container, before the panel runs (bootstrap).
 pub fn admin_once(args: &[&str], stdin: Option<&str>) -> Result<Output> {
     let mut full = vec!["run", "--rm", "--no-deps", "-T", "panel", "admin"];
     full.extend_from_slice(args);
-    with_stdin(compose(&full), stdin)
+    with_stdin(compose(&full), stdin, ADMIN_LIMIT)
 }
 
 /// The longest a database command may take: importing a large SQLite or dumping a large
@@ -653,13 +681,16 @@ pub fn volume_mountpoint(name: &str) -> Option<std::path::PathBuf> {
         .map(std::path::PathBuf::from)
 }
 
-fn with_stdin(mut cmd: Command, stdin: Option<&str>) -> Result<Output> {
-    let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+/// output_within with text for the command's stdin.
+fn with_stdin(mut cmd: Command, stdin: Option<&str>, limit: Duration) -> Result<Output> {
+    let what = command_line(&cmd);
+    let mut child =
+        cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().with_context(|| format!("run {what}"))?;
     if let Some(s) = stdin {
         child.stdin.take().context("stdin")?.write_all(s.as_bytes())?;
     }
     drop(child.stdin.take());
-    Ok(child.wait_with_output()?)
+    wait_within(child, limit)?.with_context(|| format!("{what} did not finish in {} s and was stopped", limit.as_secs()))
 }
 
 /// Fails with what the command said on stderr.
@@ -769,6 +800,28 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(10));
         let out = wait_within(child("echo out; echo err >&2; exit 3"), Duration::from_secs(10)).unwrap().unwrap();
         assert_eq!((out.status.code(), out.stdout.as_slice(), out.stderr.as_slice()), (Some(3), &b"out\n"[..], &b"err\n"[..]));
+    }
+
+    // A docker command that hangs (a wedged dockerd) is stopped at its limit with an error
+    // that names it, stdin or not; one that answers in time gives its output.
+    #[test]
+    fn commands_with_a_limit_are_stopped_at_it() {
+        let sh = |script: &str| {
+            let mut cmd = Command::new("sh");
+            cmd.args(["-c", script]).env("SECRET_KEY", "hidden");
+            cmd
+        };
+        let started = Instant::now();
+        let err = format!("{:#}", output_within(sh("sleep 30"), Duration::from_millis(300)).unwrap_err());
+        assert!(err.contains("sh -c sleep 30 did not finish in 0 s and was stopped"), "{err}");
+        assert!(!err.contains("hidden"), "no environment in the message: {err}");
+        let err = format!("{:#}", with_stdin(sh("cat >/dev/null; sleep 30"), Some("x"), Duration::from_millis(300)).unwrap_err());
+        assert!(err.contains("did not finish"), "{err}");
+        assert!(started.elapsed() < Duration::from_secs(10));
+        let out = with_stdin(sh("cat"), Some("piped"), Duration::from_secs(10)).unwrap();
+        assert_eq!(out.stdout, b"piped");
+        let out = output_within(sh("read line || echo no-stdin"), Duration::from_secs(10)).unwrap();
+        assert_eq!(out.stdout, b"no-stdin\n");
     }
 
     #[test]

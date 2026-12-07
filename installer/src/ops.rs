@@ -43,9 +43,7 @@ impl Install {
         }
         let service = if self.node { "node" } else { "panel" };
         let bin = if self.node { "/usr/local/bin/mikan-node" } else { "mikan" };
-        docker::compose(&["exec", "-T", service, bin, "version"])
-            .stderr(Stdio::null())
-            .output()
+        docker::output_within(docker::compose(&["exec", "-T", service, bin, "version"]), docker::ASK_LIMIT)
             .ok()
             .filter(|o| o.status.success())
             .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
