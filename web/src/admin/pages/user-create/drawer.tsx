@@ -25,8 +25,8 @@ type Errors = Partial<Record<string, string>>;
 export function CreateUserDrawer({ open, onOpenChange, onCreated }: { open: boolean; onOpenChange: (v: boolean) => void; onCreated: (id: number) => void }) {
   const tariffs = useTariffs();
   const toast = useToast();
-  const create = useUserMutation(userActions.create);
-  const batch = useUserMutation(userActions.batch);
+  const create = useUserMutation(userActions.create, "users");
+  const batch = useUserMutation(userActions.batch, "users");
   const { reset: resetCreate } = create;
   const { reset: resetBatch } = batch;
   const [mode, setMode] = useState<Mode>("one");

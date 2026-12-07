@@ -18,8 +18,8 @@ import type { Group } from "../model";
 export function PageCard({ group }: { group: Group }) {
   const page = useGroupPage(group.id);
   const toast = useToast();
-  const put = useGroupMutation(groupActions.putPage);
-  const remove = useGroupMutation(groupActions.removePage);
+  const put = useGroupMutation(groupActions.putPage, { users: false });
+  const remove = useGroupMutation(groupActions.removePage, { users: false });
   const [resetting, setResetting] = useState(false);
   const own = group.appearance.page;
   return (

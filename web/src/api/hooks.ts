@@ -1,13 +1,18 @@
-import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData, type QueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
 import type { UsersSearch } from "../admin/search";
-import { nextOffset } from "../lib/paging";
+import { nextOffset, offsetAfter } from "../lib/paging";
 import { api, unwrap, type Schemas, type User } from "./client";
+import { DEVICE_VIEWS, touchedByUser, USER_VIEWS, userIdOf, userOf, withUserRow, type UsersPage } from "./user-cache";
 
 export const qk = {
   me: ["me"] as const,
   users: ["users"] as const,
   user: (id: number) => ["users", "one", id] as const,
+  // The users page's list (useUsersPages): its first page, polled, with the counts, and the
+  // pages loaded after it. user-cache.ts reads the last part of the key.
+  usersHead: (f: object, limit: number) => ["users", "pages", f, limit, "head"] as const,
+  usersMore: (f: object, limit: number) => ["users", "pages", f, limit, "more"] as const,
   userTraffic: (id: number) => ["users", "traffic", id] as const,
   devices: (id: number) => ["users", "devices", id] as const,
   boundDevices: (id: number) => ["users", "bound", id] as const,
@@ -119,8 +124,8 @@ const usersQuery = (f: UsersFilter) => ({
   hidden: f.hidden,
 });
 
-/** A card that shows a few users asks for just those. */
-export function useUsers(f: UsersFilter, o: { limit: number; refetchInterval?: number }) {
+/** A card or a picker that shows a few users asks for just those; `refetchInterval` false: no poll. */
+export function useUsers(f: UsersFilter, o: { limit: number; refetchInterval?: number | false }) {
   return useQuery({
     queryKey: [...qk.users, "list", f, o.limit],
     queryFn: ({ signal }) => unwrap(api.GET("/api/v1/users", { params: { query: { ...usersQuery(f), limit: o.limit } }, signal })),
@@ -132,19 +137,66 @@ export function useUsers(f: UsersFilter, o: { limit: number; refetchInterval?: n
 
 // The users page asks for as many as the API gives at once, then the next ones ("show more").
 const USERS_PAGE = 500;
+// How long the pages after the first are taken as they are when asked for again.
+const MORE_FRESH_MS = 60_000;
 
-/** The users page's list, a page at a time. The poll asks every page loaded again, so it
- * slows down with them. */
-export function useUsersPages(f: UsersFilter, opts?: { limit?: number; poll?: boolean }) {
-  const limit = opts?.limit ?? USERS_PAGE;
-  return useInfiniteQuery({
-    queryKey: [...qk.users, "pages", f, limit],
-    initialPageParam: 0,
-    queryFn: ({ pageParam, signal }) => unwrap(api.GET("/api/v1/users", { params: { query: { ...usersQuery(f), limit, offset: pageParam } }, signal })),
-    getNextPageParam: nextOffset,
+/** The users page's list: its first page and the pages loaded after it. */
+export type UsersPages = {
+  /** The first page: the counts, and what QueryBoundary shows (pending, failed, stale). */
+  head: UseQueryResult<UsersPage>;
+  /** Every page loaded, the first one first; undefined until it came. */
+  pages: UsersPage[] | undefined;
+  hasNextPage: boolean;
+  isFetchingNextPage: boolean;
+  fetchNextPage: () => void;
+  /** The last ask for the pages after the first failed: why. */
+  nextPageError: unknown;
+};
+
+/**
+ * The users page's list, a page at a time. The first page alone is polled and asked again
+ * when the tab comes back: it holds the counts and the top of the list, and every page asked
+ * again at each poll and each change cost the panel a scan of all its users a page. The pages
+ * after it ("show more") are asked again only when who is in the list may have changed (a
+ * user added or deleted, a bulk action); a change of one user puts its row in them from the
+ * answer (useUserMutation). A picker asks for fewer a page (`limit`) and polls nothing.
+ */
+export function useUsersPages(f: UsersFilter, opts: { limit?: number; poll?: boolean } = {}): UsersPages {
+  const limit = opts.limit ?? USERS_PAGE;
+  const ask = (offset: number, signal: AbortSignal) => unwrap(api.GET("/api/v1/users", { params: { query: { ...usersQuery(f), limit, offset } }, signal }));
+  const head = useQuery({
+    queryKey: qk.usersHead(f, limit),
+    queryFn: ({ signal }) => ask(0, signal),
     placeholderData: keepPreviousData,
-    refetchInterval: opts?.poll === false ? false : (q) => 30_000 * Math.max(1, q.state.data?.pages.length ?? 1),
+    refetchInterval: opts.poll === false ? false : 30_000,
   });
+  // The pages after the first are loaded once asked for, for this filter only: another one
+  // starts with its first page. Asked for again after a minute (the filter left and taken
+  // again), they come anew.
+  const filter = JSON.stringify(f);
+  const [moreOf, setMoreOf] = useState<string | null>(null);
+  const wanted = moreOf === filter;
+  const more = useInfiniteQuery({
+    queryKey: qk.usersMore(f, limit),
+    initialPageParam: limit,
+    queryFn: ({ pageParam, signal }) => ask(pageParam, signal),
+    getNextPageParam: (last, _pages, offset) => offsetAfter(offset, last),
+    enabled: wanted,
+    staleTime: MORE_FRESH_MS,
+    refetchOnWindowFocus: false,
+  });
+  const first = head.data;
+  const loaded = wanted ? more.data?.pages : undefined;
+  // The same array while no page changed: the list's rows are worked out from it.
+  const pages = useMemo(() => first && [first, ...(loaded ?? [])], [first, loaded]);
+  return {
+    head,
+    pages,
+    hasNextPage: loaded ? more.hasNextPage : !!first && offsetAfter(0, first) !== undefined,
+    isFetchingNextPage: wanted && (more.isFetchingNextPage || (more.isPending && more.isFetching)),
+    fetchNextPage: () => (wanted ? void more.fetchNextPage() : setMoreOf(filter)),
+    nextPageError: wanted && more.isError && !more.isFetching ? more.error : null,
+  };
 }
 
 export function useUser(id: number | undefined) {
@@ -367,29 +419,59 @@ export function useUpdates() {
   });
 }
 
-/** What a user mutation can change: "devices" touches only the user's devices (renaming,
- * unbinding, banning), so the traffic, the dashboard and the folders are not asked again. */
-type UserScope = "all" | "devices";
+/**
+ * What a user mutation changes, so that only that is asked again:
+ * - "user": one user (its id in the arguments); the answer that carries the user goes to its
+ *   card and its rows, its own views and the lists' first pages are read again;
+ * - "devices": one user's devices (renaming, unbinding, banning): their views of that user and
+ *   the lists' first pages (the device count), not the traffic, the dashboard or the folders;
+ * - "users": who is in the lists (a user added or deleted, a bulk action): every view of the users.
+ */
+type UserScope = "user" | "devices" | "users";
 
-/** The user views a devices mutation changes: the user (its device count), the list (the
- * same count), the device lists and where the user is online. */
-const DEVICE_VIEWS = new Set(["one", "list", "pages", "devices", "bound", "bans", "online"]);
+/** The card and every row of the user show it as the server answered. */
+export function putUser(qc: QueryClient, u: User) {
+  qc.setQueryData(qk.user(u.id), u);
+  qc.setQueriesData<UsersPage | InfiniteData<UsersPage, number>>({ queryKey: [...qk.users, "list"] }, (d) => d && withUserRow(d, u));
+  qc.setQueriesData<UsersPage | InfiniteData<UsersPage, number>>({ queryKey: [...qk.users, "pages"] }, (d) => d && withUserRow(d, u));
+}
 
-/** Mutations that change a user refresh the user-related views they change. */
-export function useUserMutation<TArgs, TResult>(fn: (args: TArgs) => Promise<TResult>, scope: UserScope = "all") {
+/** Every view of the users read again, with the counts of the dashboard, the folders and the groups. */
+function refreshUsers(qc: QueryClient) {
+  void qc.invalidateQueries({ queryKey: qk.users });
+  void qc.invalidateQueries({ queryKey: qk.overview });
+  void qc.invalidateQueries({ queryKey: qk.folders });
+  void qc.invalidateQueries({ queryKey: qk.groups });
+}
+
+/**
+ * What a change of one user moves, read again: its own views (`views`; the card left out when
+ * the answer gave it), the first page of every list and the counts: the dashboard's, the
+ * folders', the groups' and whom the removal of the inactive reaches.
+ */
+export function refreshUser(qc: QueryClient, id: number, opts: { views?: ReadonlySet<string>; cardTold?: boolean } = {}) {
+  const views = opts.views ?? USER_VIEWS;
+  void qc.invalidateQueries({ queryKey: qk.users, predicate: (q) => touchedByUser(q.queryKey, id, views, !!opts.cardTold) });
+  if (views === DEVICE_VIEWS) return;
+  void qc.invalidateQueries({ queryKey: [...qk.users, "inactive"] });
+  void qc.invalidateQueries({ queryKey: qk.overview });
+  void qc.invalidateQueries({ queryKey: qk.folders });
+  void qc.invalidateQueries({ queryKey: qk.groups });
+}
+
+/** Mutations that change users refresh the views of them they change (see UserScope). */
+export function useUserMutation<TArgs, TResult>(fn: (args: TArgs) => Promise<TResult>, scope: UserScope = "user") {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,
-    onSettled: () => {
-      if (scope === "devices") {
-        void qc.invalidateQueries({ queryKey: qk.users, predicate: (q) => DEVICE_VIEWS.has(String(q.queryKey[1])) });
-        return;
-      }
-      void qc.invalidateQueries({ queryKey: qk.users });
-      void qc.invalidateQueries({ queryKey: qk.overview });
-      // A user moved in or out of a folder or a group changes its count.
-      void qc.invalidateQueries({ queryKey: qk.folders });
-      void qc.invalidateQueries({ queryKey: qk.groups });
+    onSuccess: (answer) => {
+      const u = scope === "user" ? userOf(answer) : undefined;
+      if (u) putUser(qc, u);
+    },
+    onSettled: (answer, _error, args) => {
+      const id = userIdOf(args);
+      if (scope === "users" || id === undefined) return refreshUsers(qc);
+      refreshUser(qc, id, { views: scope === "devices" ? DEVICE_VIEWS : USER_VIEWS, cardTold: scope === "user" && userOf(answer) !== undefined });
     },
   });
 }
@@ -429,14 +511,18 @@ export function useFolders(enabled = true) {
   return useQuery({ queryKey: qk.folders, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/folders", { signal })), enabled });
 }
 
-/** A folder changes what the list shows and counts: the users' views are refreshed with the folders. */
-export function useFolderMutation<TArgs, TResult>(fn: (args: TArgs) => Promise<TResult>) {
+/**
+ * A folder's change, the folders read again with it; `users` false: it moves no user (a new
+ * folder, its name, colour or place: the rows show folders by the folders' list), and the
+ * users' views, every page of every list among them, are not asked again.
+ */
+export function useFolderMutation<TArgs, TResult>(fn: (args: TArgs) => Promise<TResult>, opts: { users?: boolean } = {}) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: qk.folders });
-      void qc.invalidateQueries({ queryKey: qk.users });
+      if (opts.users !== false) void qc.invalidateQueries({ queryKey: qk.users });
     },
   });
 }
@@ -445,13 +531,18 @@ export function useCustomFields() {
   return useQuery({ queryKey: qk.customFields, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/custom-fields", { signal })) });
 }
 
-/** A field's change shows on every card: the users and the nodes are asked again with the fields. */
-export function useCustomFieldMutation<TArgs, TResult>(fn: (args: TArgs) => Promise<TResult>) {
+/**
+ * A field's change, the fields read again with it; one that takes values off the users and the
+ * nodes (a field deleted) asks them again too. `values` false: a new field, its name or place:
+ * the cards show the fields by the fields' list.
+ */
+export function useCustomFieldMutation<TArgs, TResult>(fn: (args: TArgs) => Promise<TResult>, opts: { values?: boolean } = {}) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: qk.customFields });
+      if (opts.values === false) return;
       void qc.invalidateQueries({ queryKey: qk.users });
       void qc.invalidateQueries({ queryKey: qk.nodes });
     },
@@ -494,15 +585,18 @@ export function useGroups(enabled = true) {
   return useQuery({ queryKey: qk.groups, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/groups", { signal })), enabled });
 }
 
-/** A group decides what its clients see: the users, the tariffs (their groups) and the
- * addresses' audiences are read again with the groups. */
-export function useGroupMutation<TArgs, TResult>(fn: (args: TArgs) => Promise<TResult>) {
+/**
+ * A group decides what its clients see: the users, the tariffs (their groups) and the
+ * addresses' audiences are read again with the groups. `users` false: a change that moves no
+ * client's view (a new group, its place, its own page): the users are not asked again.
+ */
+export function useGroupMutation<TArgs, TResult>(fn: (args: TArgs) => Promise<TResult>, opts: { users?: boolean } = {}) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: qk.groups });
-      void qc.invalidateQueries({ queryKey: qk.users });
+      if (opts.users !== false) void qc.invalidateQueries({ queryKey: qk.users });
       void qc.invalidateQueries({ queryKey: qk.tariffs });
       void qc.invalidateQueries({ queryKey: qk.inbounds });
     },

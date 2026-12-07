@@ -155,10 +155,10 @@ function FolderForm({
 export function FoldersDrawer({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
   const folders = useFolders();
   const toast = useToast();
-  const create = useFolderMutation(folderActions.create);
-  const update = useFolderMutation(folderActions.update);
+  const create = useFolderMutation(folderActions.create, { users: false });
+  const update = useFolderMutation(folderActions.update, { users: false });
   const remove = useFolderMutation(folderActions.remove);
-  const order = useFolderMutation(folderActions.order);
+  const order = useFolderMutation(folderActions.order, { users: false });
   const [editing, setEditing] = useState<number | null>(null);
   const [fresh, setFresh] = useState(0);
   const [removing, setRemoving] = useState<Folder | null>(null);

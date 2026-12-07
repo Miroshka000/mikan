@@ -34,13 +34,13 @@ export function AudiencePickers({
   const users = useUsersPages({ state: "all", q: query, hidden: "show" }, { limit: 50, poll: false });
   const id = useId();
   const options = {
-    users: users.data?.pages.flatMap((page) => page.items) ?? [],
+    users: users.pages?.flatMap((page) => page.items) ?? [],
     folders: folders.data ?? [],
     groups: groups.data ?? [],
     tariffs: tariffs.data ?? [],
   };
-  const failed = { users: users.isError, folders: folders.isError, groups: groups.isError, tariffs: tariffs.isError };
-  const pending = { users: users.isPending || users.isPlaceholderData || query !== q.trim(), folders: folders.isPending, groups: groups.isPending, tariffs: tariffs.isPending };
+  const failed = { users: users.head.isError, folders: folders.isError, groups: groups.isError, tariffs: tariffs.isError };
+  const pending = { users: users.head.isPending || users.head.isPlaceholderData || query !== q.trim(), folders: folders.isPending, groups: groups.isPending, tariffs: tariffs.isPending };
 
   return (
     <div className="space-y-2">

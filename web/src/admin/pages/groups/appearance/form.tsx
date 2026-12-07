@@ -24,7 +24,8 @@ const MAX_HEADERS = 10;
  */
 export function AppearanceForm({ group }: { group: Group }) {
   const toast = useToast();
-  const update = useGroupMutation(groupActions.update);
+  // The look of the group's subscriptions moves no client of it in the panel's views.
+  const update = useGroupMutation(groupActions.update, { users: false });
   const { draft, setDraft, dirty, reset } = useDraft(appearanceDraft(group.appearance));
   const errors = fieldErrors(update.error);
   const set = (patch: Partial<AppearanceDraft>) => setDraft((d) => ({ ...d, ...patch }));

@@ -27,9 +27,9 @@ const byField = (e: unknown) => Object.keys(fieldErrors(e)).length > 0;
 export function GroupsDrawer({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
   const groups = useGroups();
   const toast = useToast();
-  const create = useGroupMutation(groupActions.create);
+  const create = useGroupMutation(groupActions.create, { users: false });
   const remove = useGroupMutation(groupActions.remove);
-  const order = useGroupMutation(groupActions.order);
+  const order = useGroupMutation(groupActions.order, { users: false });
   const [editing, setEditing] = useState<number | null>(null);
   const [fresh, setFresh] = useState(0);
   const [removing, setRemoving] = useState<Group | null>(null);

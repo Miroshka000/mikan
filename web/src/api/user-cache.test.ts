@@ -1,0 +1,86 @@
+import { QueryClient, type InfiniteData } from "@tanstack/react-query";
+import { describe, expect, it } from "vitest";
+import type { User } from "./client";
+import { putUser, qk } from "./hooks";
+import { DEVICE_VIEWS, touchedByUser, USER_VIEWS, userIdOf, userOf, withUserRow, type UsersPage } from "./user-cache";
+
+/** A user as the list gives it; only what the tests read is meaningful. */
+const user = (id: number, name = `user-${id}`) => ({ id, name, sub_url: `https://vpn.example.com/sub/${id}`, state: "active" }) as unknown as User;
+const page = (total: number, ...ids: number[]): UsersPage =>
+  ({ items: ids.map((id) => user(id)), total, counts: { active: 0, all: 0, disabled: 0, expired: 0, expiring: 0, limited: 0 }, folder_counts: {}, group_counts: {}, source_counts: {}, users_total: total, hidden_total: 0 }) as UsersPage;
+const filter = { state: "all", q: "" };
+
+describe("the user an answer carries", () => {
+  it("is the answer itself, a new link's without how the bot sent it, or a next tariff's", () => {
+    const u = user(7);
+    expect(userOf(u)).toEqual(u);
+    expect(userOf({ ...u, telegram_error: "blocked", telegram_notified: false })).toEqual(u);
+    expect(userOf({ user: u, switched: true })).toEqual(u);
+  });
+
+  it("is none in an answer without one", () => {
+    expect(userOf({})).toBeUndefined();
+    expect(userOf(undefined)).toBeUndefined();
+    expect(userOf({ affected: 3 })).toBeUndefined();
+  });
+
+  it("is named by the id of the mutation's arguments", () => {
+    expect(userIdOf(7)).toBe(7);
+    expect(userIdOf({ id: 7, body: {} })).toBe(7);
+    expect(userIdOf({ ids: [1, 2], action: "hide" })).toBeUndefined();
+  });
+});
+
+describe("a row of the user in the lists kept", () => {
+  it("takes the answer in a page and in the pages loaded after the first, and leaves the rest as it was", () => {
+    const first = page(1200, 1, 2, 3);
+    const more: InfiniteData<UsersPage, number> = { pages: [page(1200, 4, 5), page(1200, 6)], pageParams: [500, 1000] };
+    const renamed = user(5, "renamed");
+    expect(withUserRow(first, renamed)).toBe(first);
+    const next = withUserRow(more, renamed);
+    expect(next.pages[0]!.items.map((u) => u.name)).toEqual(["user-4", "renamed"]);
+    expect(next.pages[0]!.items[0]).toBe(more.pages[0]!.items[0]);
+    expect(next.pages[1]).toBe(more.pages[1]);
+    expect(withUserRow(more, user(9))).toBe(more);
+  });
+
+  it("goes to the card and to every list of the users page from one answer", () => {
+    const qc = new QueryClient();
+    qc.setQueryData(qk.usersHead(filter, 500), page(1200, 1, 2));
+    qc.setQueryData(qk.usersMore(filter, 500), { pages: [page(1200, 3, 4)], pageParams: [500] });
+    qc.setQueryData([...qk.users, "list", filter, 5], page(2, 4, 8));
+    const renamed = user(4, "renamed");
+    const before = qc.getQueryData<InfiniteData<UsersPage, number>>(qk.usersMore(filter, 500))!.pages[0]!.items[0];
+    putUser(qc, renamed);
+    expect(qc.getQueryData(qk.user(4))).toEqual(renamed);
+    const more = qc.getQueryData<InfiniteData<UsersPage, number>>(qk.usersMore(filter, 500))!.pages[0]!;
+    expect(more.items[1]).toEqual(renamed);
+    expect(more.items[0]).toBe(before);
+    expect(qc.getQueryData<UsersPage>([...qk.users, "list", filter, 5])!.items[0]).toEqual(renamed);
+    expect(qc.getQueryData<UsersPage>(qk.usersHead(filter, 500))!.items.map((u) => u.name)).toEqual(["user-1", "user-2"]);
+  });
+});
+
+describe("what a change of one user reads again", () => {
+  const touched = (key: readonly unknown[], views = USER_VIEWS, cardTold = false) => touchedByUser(key, 7, views, cardTold);
+
+  it("is the first page of every list, not the pages loaded after it", () => {
+    expect(touched(qk.usersHead(filter, 500))).toBe(true);
+    expect(touched([...qk.users, "list", filter, 5])).toBe(true);
+    expect(touched(qk.usersMore(filter, 500))).toBe(false);
+  });
+
+  it("is the user's own views, the card left out when the answer gave it", () => {
+    expect(touched(qk.user(7))).toBe(true);
+    expect(touched(qk.userTraffic(7))).toBe(true);
+    expect(touched(qk.user(7), USER_VIEWS, true)).toBe(false);
+    expect(touched(qk.userTraffic(7), USER_VIEWS, true)).toBe(true);
+  });
+
+  it("is none of another user's views, nor of the views a change of devices does not move", () => {
+    expect(touched(qk.user(8))).toBe(false);
+    expect(touched(qk.userTraffic(7), DEVICE_VIEWS)).toBe(false);
+    expect(touched(qk.boundDevices(7), DEVICE_VIEWS)).toBe(true);
+    expect(touched(qk.inactive(7))).toBe(false);
+  });
+});

@@ -188,10 +188,10 @@ export function UserFieldsSection({ u }: { u: User }) {
 export function CustomFieldsCard() {
   const fields = useCustomFields();
   const toast = useToast();
-  const create = useCustomFieldMutation(customFieldActions.create);
-  const rename = useCustomFieldMutation(customFieldActions.rename);
+  const create = useCustomFieldMutation(customFieldActions.create, { values: false });
+  const rename = useCustomFieldMutation(customFieldActions.rename, { values: false });
   const remove = useCustomFieldMutation(customFieldActions.remove);
-  const order = useCustomFieldMutation(customFieldActions.order);
+  const order = useCustomFieldMutation(customFieldActions.order, { values: false });
   const [scope, setScope] = useState<Scope>("user");
   const [label, setLabel] = useState("");
   const [key, setKey] = useState<string | null>(null); // null: from the label

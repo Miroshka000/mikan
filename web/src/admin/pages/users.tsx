@@ -99,8 +99,8 @@ export function UsersPage() {
   const { text: q, setText: setQ, clear: clearQ } = useUrlSearchText(search.q, (next) => void navigate({ search: (s) => ({ ...s, q: next }), replace: true }));
   // The list hides the hidden unless asked: the API's own default shows everyone.
   const users = useUsersPages({ state: search.state, q: search.q, folder: search.folder, group: search.group, source: search.source, hidden: search.hidden ?? "hide" });
-  // Every page tells the same counts of the whole filter: the first one's are shown.
-  const first = users.data?.pages[0];
+  // The counts of the whole filter come with the first page.
+  const first = users.head.data;
   const tariffs = useTariffs();
   const folders = useFolders();
   const groups = useGroups();
@@ -148,7 +148,7 @@ export function UsersPage() {
   const groupList = useMemo(() => groups.data ?? [], [groups.data]);
   const groupById = useMemo(() => new Map(groupList.map((g) => [g.id, g])), [groupList]);
   const counts = first?.counts;
-  const items = useMemo(() => pagedItems(users.data?.pages ?? []), [users.data]);
+  const items = useMemo(() => pagedItems(users.pages ?? []), [users.pages]);
   // What a bulk action touches is what the admin sees ticked: a row that left the list (a
   // search, another filter, a user deleted elsewhere) drops out of the selection with it.
   const chosen = useMemo(() => items.filter((u) => selected.has(u.id)), [items, selected]);
@@ -326,10 +326,9 @@ export function UsersPage() {
           </div>
         ) : null}
       </div>
-      <section className="card glass reveal overflow-hidden !p-2 md:!pb-0" style={{ "--i": 1 } as React.CSSProperties} aria-label={t("users.listLabel")} aria-busy={users.isPlaceholderData}>
-        <QueryBoundary query={users} pending={<TableSkeleton />} title={t("users.loadFailed")}>
-          {({ pages }) => {
-            const data = pages[0]!;
+      <section className="card glass reveal overflow-hidden !p-2 md:!pb-0" style={{ "--i": 1 } as React.CSSProperties} aria-label={t("users.listLabel")} aria-busy={users.head.isPlaceholderData}>
+        <QueryBoundary query={users.head} pending={<TableSkeleton />} title={t("users.loadFailed")}>
+          {(data) => {
             return data.users_total === 0 ? (
               <EmptyState title={t("users.emptyTitle")} text={t("users.emptyText")}>
                 <Button variant="primary" onClick={() => void navigate({ search: (s) => ({ ...s, create: true }) })}>
@@ -418,9 +417,14 @@ export function UsersPage() {
                   <span className="inline-flex flex-wrap items-center gap-3">
                     {t("users.shown", { n: num(items.length), total: num(data.total) })}
                     {users.hasNextPage ? (
-                      <Button size="sm" loading={users.isFetchingNextPage} onClick={() => void users.fetchNextPage()}>
+                      <Button size="sm" loading={users.isFetchingNextPage} onClick={users.fetchNextPage}>
                         {t("payments.more")}
                       </Button>
+                    ) : null}
+                    {users.nextPageError ? (
+                      <span className="text-[var(--berry-600)]" role="alert">
+                        {errorText(users.nextPageError)}
+                      </span>
                     ) : null}
                   </span>
                   <span className="max-md:hidden">{t("users.keyboardHint")}</span>
@@ -682,7 +686,7 @@ type Matching = { filter: Schemas["BulkFilter"]; total: number };
 
 function BulkBar({ chosen, matching, clear, folders, groups }: { chosen: User[]; matching?: Matching; clear: () => void; folders: Folder[]; groups: Group[] }) {
   const toast = useToast();
-  const bulk = useUserMutation(userActions.bulk);
+  const bulk = useUserMutation(userActions.bulk, "users");
   // What changes a subscription is shown before it is done: the server says how many it
   // changes and who the first of them are, and the admin confirms. Where a user is listed
   // (hide, move) changes nothing of the subscription and is undone with one click: at once,
