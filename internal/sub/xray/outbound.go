@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strings"
 
-	"mikan/internal/proto"
 	"mikan/internal/sub/apps"
 	"mikan/internal/sub/model"
 )
@@ -245,10 +244,7 @@ func secure(ss map[string]any, p model.Proxy) bool {
 		return true
 	}
 	if r := t.Reality; r != nil {
-		fp := t.Fingerprint
-		if fp == "" {
-			fp = proto.DefaultFingerprint // REALITY dials with uTLS or not at all
-		}
+		fp, _ := t.RealityFingerprint()
 		ss["security"] = "reality"
 		ss["realitySettings"] = map[string]any{"serverName": t.SNI, "fingerprint": fp, "publicKey": r.PublicKey, "shortId": r.ShortID}
 		return true

@@ -650,3 +650,25 @@ func TestJSONChainShapes(t *testing.T) {
 		}
 	}
 }
+
+// A REALITY server that lets in only the post-quantum key exchange gets the fingerprint whose
+// hello offers it in xray, chrome, in place of firefox, and the preview says so; a server that
+// does not require it keeps the fingerprint as chosen.
+func TestRealityPostQuantumFingerprint(t *testing.T) {
+	proxy := func(name string, mlkem bool) model.Proxy {
+		return model.Proxy{Name: name, Type: "vless", Server: "203.0.113.7", Port: 443, UUID: subtest.Keys.UUID, Transport: &model.Transport{Network: "tcp"},
+			TLS: &model.TLS{SNI: "www.example.com", Fingerprint: "firefox", Reality: &model.Reality{PublicKey: x25519, ShortID: "a1b2", MLKEM: mlkem}}}
+	}
+	for name, want := range map[string]string{"PQ": "chrome", "Plain": "firefox"} {
+		o, ok := outbound(proxy(name, name == "PQ"), "proxy-1", false)
+		r, _ := o["streamSettings"].(map[string]any)["realitySettings"].(map[string]any)
+		if !ok || r["fingerprint"] != want {
+			t.Errorf("%s: %v", name, o["streamSettings"])
+		}
+	}
+	notes := Dropped(profile.Profile{Proxies: []model.Proxy{proxy("PQ", true), proxy("Plain", false)}}, model.GroupNames{}, routing.All, model.Template{})
+	if !slices.Contains(notes, model.Note{Core: "xray", Subject: "PQ", Code: "fingerprint_mlkem"}) ||
+		slices.Contains(notes, model.Note{Core: "xray", Subject: "Plain", Code: "fingerprint_mlkem"}) {
+		t.Fatalf("notes: %+v", notes)
+	}
+}

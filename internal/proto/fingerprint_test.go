@@ -55,3 +55,27 @@ func TestSetFingerprint(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A REALITY client of Xray and sing-box dials with its own fingerprint, the default for none;
+// for a server that requires X25519MLKEM768 another of the list becomes chrome, the only one
+// whose hello offers it there, and an own one stays.
+func TestRealityFingerprint(t *testing.T) {
+	for _, c := range []struct {
+		fp       string
+		mlkem    bool
+		want     string
+		replaced bool
+	}{
+		{"", false, DefaultFingerprint, false},
+		{"firefox", false, "firefox", false},
+		{"chrome", true, "chrome", false},
+		{"", true, "chrome", false},
+		{"firefox", true, "chrome", true},
+		{"randomized", true, "chrome", true},
+		{"chrome120", true, "chrome120", false},
+	} {
+		if got, replaced := RealityFingerprint(c.fp, c.mlkem); got != c.want || replaced != c.replaced {
+			t.Errorf("%q, mlkem %v: %q %v, want %q %v", c.fp, c.mlkem, got, replaced, c.want, c.replaced)
+		}
+	}
+}

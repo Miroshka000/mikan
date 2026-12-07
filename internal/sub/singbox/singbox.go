@@ -139,11 +139,15 @@ func config(pl plan, sets *ruleSets) map[string]any {
 		sets.drop("proxy_unsupported", name)
 	}
 	for _, x := range pl.proxies {
-		if o, ok := singboxOutbound(x); ok {
-			outbounds = append(outbounds, o)
-			tags[str(o["tag"])] = true
-		} else {
+		o, ok := singboxOutbound(x)
+		if !ok {
 			sets.drop("proxy_unsupported", x.Name)
+			continue
+		}
+		outbounds = append(outbounds, o)
+		tags[str(o["tag"])] = true
+		if _, replaced := x.TLS.RealityFingerprint(); replaced {
+			sets.drop("fingerprint_mlkem", x.Name)
 		}
 	}
 	if len(outbounds) == 0 {

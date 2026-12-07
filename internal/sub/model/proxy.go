@@ -4,6 +4,8 @@
 // can take it, and an app that cannot is told so by its own renderer.
 package model
 
+import "mikan/internal/proto"
+
 // Proxy is one connection of a subscription: a user's keys on one inbound of one node, as
 // the apps dial it.
 type Proxy struct {
@@ -128,6 +130,16 @@ type TLS struct {
 	// Reality is the REALITY the server runs in place of a certificate of its own; nil: TLS
 	// on the node's certificate.
 	Reality *Reality
+}
+
+// RealityFingerprint is the uTLS profile Xray and sing-box dial the REALITY server of t with,
+// and whether it is another than t's own (proto.RealityFingerprint); "" and false for a t of
+// no REALITY.
+func (t *TLS) RealityFingerprint() (string, bool) {
+	if t == nil || t.Reality == nil {
+		return "", false
+	}
+	return proto.RealityFingerprint(t.Fingerprint, t.Reality.MLKEM)
 }
 
 // Reality is what a REALITY client needs of the server.

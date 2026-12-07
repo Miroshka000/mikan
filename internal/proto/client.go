@@ -1,6 +1,7 @@
 package proto
 
 import (
+	"cmp"
 	"regexp"
 	"slices"
 	"strings"
@@ -22,6 +23,25 @@ const DefaultFingerprint = "chrome"
 
 // KnownFingerprint says whether s is one of Fingerprints.
 func KnownFingerprint(s string) bool { return slices.Contains(Fingerprints, s) }
+
+// postQuantumFingerprint is the one of Fingerprints whose hello offers the post-quantum key
+// exchange (X25519MLKEM768) in Xray and sing-box: their chrome is Chrome 131 and later
+// (uTLS 1.7). firefox, safari and the others of the list offer none, a random one not always.
+const postQuantumFingerprint = "chrome"
+
+// RealityFingerprint is the uTLS profile Xray and sing-box dial a REALITY server with, of the
+// client's own fp, and whether it is another than fp would have it: DefaultFingerprint for
+// none, as REALITY dials with uTLS or not at all; for a server that lets in only the clients
+// that offer the post-quantum key exchange (mlkem: require-x25519mlkem768) chrome in place of
+// another of Fingerprints, whose hello the server would turn away. An own fingerprint stays,
+// the admin's call. mihomo is told to offer the exchange whatever its fingerprint.
+func RealityFingerprint(fp string, mlkem bool) (string, bool) {
+	fp = cmp.Or(fp, DefaultFingerprint)
+	if mlkem && KnownFingerprint(fp) && fp != postQuantumFingerprint {
+		return postQuantumFingerprint, true
+	}
+	return fp, false
+}
 
 // fingerprintPattern is the shape of an own fingerprint the admin types: a uTLS profile
 // name of mihomo or Xray that the list leaves out (chrome120, randomizednoalpn, …).

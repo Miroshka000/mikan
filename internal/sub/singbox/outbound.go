@@ -5,7 +5,6 @@ import (
 	"strconv"
 	"strings"
 
-	"mikan/internal/proto"
 	"mikan/internal/sub/model"
 )
 
@@ -302,9 +301,7 @@ func singboxTLS(p model.Proxy) (map[string]any, bool) {
 	fp := tls.Fingerprint
 	if r := tls.Reality; r != nil {
 		t["reality"] = map[string]any{"enabled": true, "public_key": r.PublicKey, "short_id": r.ShortID}
-		if fp == "" {
-			fp = proto.DefaultFingerprint // REALITY needs uTLS in sing-box
-		}
+		fp, _ = tls.RealityFingerprint() // REALITY needs uTLS in sing-box
 	}
 	if fp != "" && p.Type != "hysteria2" && p.Type != "tuic" {
 		t["utls"] = map[string]any{"enabled": true, "fingerprint": fp}
