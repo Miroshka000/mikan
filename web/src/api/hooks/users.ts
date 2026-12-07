@@ -92,24 +92,24 @@ export function useUsersPages(f: UsersFilter, opts: { limit?: number; poll?: boo
   });
   const first = head.isPlaceholderData ? undefined : head.data;
   // Where the first page ends now, while the pages after it follow another end: they are read
-  // again, once for each new end (a read that fails is not repeated until the next one).
+  // again, once for each new end; a read that failed waits for the button or the next end.
   const stale = wanted && moreStale(first, more.data?.pages) ? boundaryOf(first) : "";
   const { refetch: refetchMore } = more;
   useEffect(() => {
     if (stale) void refetchMore();
   }, [stale, refetchMore]);
-  const rereading = stale !== "" && more.isFetching;
   const loaded = wanted ? more.data?.pages : undefined;
   // The same array while no page changed: the list's rows are worked out from it.
   const pages = useMemo(() => head.data && [head.data, ...(loaded ?? [])], [head.data, loaded]);
   return {
     head,
     pages,
-    // While the pages after the first are read again, the button waits for them: the last one
-    // read before may end before the list does now.
-    hasNextPage: loaded ? more.hasNextPage || rereading : !!first && offsetAfter(0, first) !== undefined,
-    isFetchingNextPage: wanted && (more.isFetchingNextPage || (more.isPending && more.isFetching) || rereading),
-    fetchNextPage: () => (wanted ? void more.fetchNextPage() : setMoreOf(filter)),
+    // While the pages after the first follow another end, the last one read may end before the
+    // list does now: the button stays, waits while they are read again, and reads them again
+    // if that failed.
+    hasNextPage: loaded ? more.hasNextPage || stale !== "" : !!first && offsetAfter(0, first) !== undefined,
+    isFetchingNextPage: wanted && (more.isFetchingNextPage || (more.isPending && more.isFetching) || (stale !== "" && more.isFetching)),
+    fetchNextPage: () => (!wanted ? setMoreOf(filter) : stale ? void refetchMore() : void more.fetchNextPage()),
     nextPageError: wanted && more.isError && !more.isFetching ? more.error : null,
   };
 }
