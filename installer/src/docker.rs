@@ -570,10 +570,7 @@ const LOAD_LIMIT: Duration = Duration::from_secs(30 * 60);
 pub fn load(archive: &str) -> Result<String> {
     let mut cmd = Command::new("docker");
     cmd.args(["load", "-i", archive]);
-    let out = output_within(cmd, LOAD_LIMIT)?;
-    if !out.status.success() {
-        bail!("docker load: {}", String::from_utf8_lossy(&out.stderr).trim());
-    }
+    let out = succeeded("docker load", output_within(cmd, LOAD_LIMIT)?)?;
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|l| l.strip_prefix("Loaded image: "))
@@ -595,12 +592,25 @@ pub const COMPOSE_LIMIT: Duration = Duration::from_secs(30 * 60);
 
 /// Runs a compose command and fails with its output.
 pub fn compose_run(args: &[&str]) -> Result<Output> {
-    let out = output_within(compose(args), COMPOSE_LIMIT)?;
-    if !out.status.success() {
-        let msg = String::from_utf8_lossy(&out.stderr);
-        bail!("docker compose {}: {}", args.first().unwrap_or(&""), msg.trim());
+    succeeded(&format!("docker compose {}", args.first().unwrap_or(&"")), output_within(compose(args), COMPOSE_LIMIT)?)
+}
+
+/// out when its command succeeded; else an error that says why on its first line, where the
+/// panel shows an update's error: the last line on stderr (compose prints its progress there
+/// before the reason), the last lines after it. Each line is cut short.
+fn succeeded(what: &str, out: Output) -> Result<Output> {
+    if out.status.success() {
+        return Ok(out);
     }
-    Ok(out)
+    let mut tail = Tail::default();
+    each_line(out.stderr.as_slice(), |l| {
+        tail.push(true, &l);
+        true
+    });
+    match tail.why() {
+        Some(why) => bail!("{what}: {why}\n{}", tail.text()),
+        None => bail!("{what} failed ({})", out.status),
+    }
 }
 
 /// The longest `mikan admin …`: most answer at once; the longest are a scan of the REALITY
@@ -639,8 +649,7 @@ fn database_within(args: &[&str], limit: Duration) -> Result<Output> {
     let what = format!("docker compose run panel database {}", args.join(" "));
     let child = compose(&full).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().with_context(|| what.clone())?;
     match wait_within(child, limit)? {
-        Some(out) if out.status.success() => Ok(out),
-        Some(out) => bail!("{what}: {}", String::from_utf8_lossy(&out.stderr).trim()),
+        Some(out) => succeeded(&what, out),
         None => {
             // Whatever it answers: the error below says what happened.
             let _ = ask(docker(&["rm", "-f", &name]), ASK_LIMIT);
@@ -1056,6 +1065,26 @@ services:
         assert!(first.len() < ERROR_LINE_MAX + 200, "{} bytes", first.len());
         assert!(first.contains("): ошибка ошибка"), "{first}");
         assert!(err.len() < 2 * ERROR_LINE_MAX + 200, "{} bytes", err.len());
+    }
+
+    // compose up prints its progress on stderr before the reason: the error's first line is the
+    // reason, the tail of the output follows, and every line is cut short.
+    #[test]
+    fn a_failed_compose_says_why_on_its_first_line() {
+        let script = "i=0; while [ $i -lt 50 ]; do echo \" Container mikan-panel-$i  Starting\" >&2; i=$((i+1)); done; \
+                      printf 'Error response from daemon: %0600d\\n' 0 >&2; exit 1";
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", script]);
+        let err = format!("{}", succeeded("docker compose up", output_within(cmd, Duration::from_secs(10)).unwrap()).unwrap_err());
+        let first = err.lines().next().unwrap_or_default();
+        assert!(first.starts_with("docker compose up: Error response from daemon: 000"), "{err}");
+        assert!(first.len() <= "docker compose up: ".len() + ERROR_LINE_MAX, "{} bytes", first.len());
+        assert!(err.lines().count() <= TAIL_LINES + 1, "{err}");
+        assert!(err.contains("mikan-panel-49 ") && !err.contains("mikan-panel-30 "), "the last lines only: {err}");
+        let mut quiet = Command::new("sh");
+        quiet.args(["-c", "exit 3"]);
+        let err = succeeded("docker load", output_within(quiet, Duration::from_secs(10)).unwrap()).unwrap_err();
+        assert_eq!(format!("{err}"), "docker load failed (exit status: 3)");
     }
 
     fn lines_of(bytes: &[u8]) -> Vec<String> {

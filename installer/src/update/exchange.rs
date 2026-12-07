@@ -9,11 +9,11 @@ use anyhow::{Context, Result};
 use serde::Serialize;
 
 use crate::DIR;
-use crate::clock;
 use crate::hostreq::{self, Taken};
 use crate::ops::Install;
 use crate::panelfs::Dir;
 use crate::release::{self, Channel};
+use crate::{clock, text};
 
 /// The directory the panel's container, or a node's, owns for this (below /opt/mikan).
 fn update_rel(node: bool) -> &'static str {
@@ -37,12 +37,32 @@ pub(super) enum Phase {
 
 /// Tells the panel how the update went; a node's panel reads it through the node API.
 pub(super) fn report(install: &Install, phase: Phase, version: &str, from: &str, error: &str) {
-    let body = serde_json::json!({"state": phase, "version": version, "from": from, "error": error, "at": clock::rfc3339()});
+    let body = status(phase, version, from, error);
     let sent = update_dir(install.node, true).and_then(|d| {
-        d.with_context(|| format!("{} is not there", update_rel(install.node)))?.write("status.json", body.to_string().as_bytes(), 0o644)
+        d.with_context(|| format!("{} is not there", update_rel(install.node)))?.write("status.json", body.as_bytes(), 0o644)
     });
     if let Err(e) = sent {
         crate::warn(&format!("mikan: cannot tell the panel how the update went: {e:#}"));
+    }
+}
+
+/// The most of status.json a node reads for its panel (internal/node: maxUpdateStatus); a
+/// larger file is no status at all.
+const STATUS_MAX: usize = 16 << 10;
+
+/// status.json, with the error cut between characters until the whole fits STATUS_MAX: an
+/// error of any length from any command (the panel shows its first line).
+fn status(phase: Phase, version: &str, from: &str, error: &str) -> String {
+    let at = clock::rfc3339();
+    let mut keep = error.len();
+    loop {
+        let error = text::head(error, keep);
+        let body = serde_json::json!({"state": phase, "version": version, "from": from, "error": error, "at": at}).to_string();
+        if body.len() <= STATUS_MAX || error.is_empty() {
+            return body;
+        }
+        // In proportion, and by a byte at least: JSON writes some characters longer.
+        keep = (error.len() * STATUS_MAX / body.len()).min(error.len() - 1);
     }
 }
 
@@ -251,11 +271,10 @@ mod tests {
         fs::write(&target, "root:x:0:0").unwrap();
         symlink(&target, d.join("status.json")).unwrap();
         let dir = open(&d);
-        let body = serde_json::json!({"state": Phase::Failed, "version": "0.4.4", "from": "0.4.3", "error": "x", "at": clock::rfc3339()});
-        dir.write("status.json", body.to_string().as_bytes(), 0o644).unwrap();
+        dir.write("status.json", status(Phase::Failed, "0.4.4", "0.4.3", "x").as_bytes(), 0o644).unwrap();
         assert_eq!(fs::read_to_string(&target).unwrap(), "root:x:0:0", "the link's target stays");
         let v: serde_json::Value = serde_json::from_slice(&fs::read(d.join("status.json")).unwrap()).unwrap();
-        assert_eq!((v["state"].as_str(), v["from"].as_str()), (Some("failed"), Some("0.4.3")));
+        assert_eq!((v["state"].as_str(), v["from"].as_str(), v["error"].as_str()), (Some("failed"), Some("0.4.3"), Some("x")));
         for p in [Phase::Running, Phase::Ok] {
             assert!(serde_json::to_string(&p).unwrap().chars().all(|c| c == '"' || c.is_ascii_lowercase()));
         }
@@ -272,6 +291,22 @@ mod tests {
         }
         assert!(node.contains("enum:\"running,ok,failed\""));
         fs::remove_dir_all(&d).unwrap();
+    }
+
+    // A node gives its panel status.json of STATUS_MAX bytes at most: an error of any length,
+    // control characters that JSON writes six bytes long included, is cut to fit, between
+    // characters, and keeps its start (the panel shows the first line).
+    #[test]
+    fn the_status_fits_what_a_node_reads() {
+        let node = fs::read_to_string("../internal/node/update.go").unwrap();
+        assert!(node.contains("maxUpdateStatus = 16 << 10"), "the node reads another size");
+        for error in ["ошибка \"x\"\n".repeat(10_000), "\u{1}".repeat(20_000), "y".repeat(STATUS_MAX)] {
+            let body = status(Phase::Failed, "0.5.2.1", "0.5.2.0", &error);
+            assert!(body.len() <= STATUS_MAX, "{} bytes", body.len());
+            let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+            let kept = v["error"].as_str().unwrap();
+            assert!(kept.len() > STATUS_MAX / 8 && error.starts_with(kept), "{} bytes kept", kept.len());
+        }
     }
 
     // The node's request is {"version": "X"} with X a release version, and nothing else of
