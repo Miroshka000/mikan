@@ -6664,6 +6664,7 @@
       "noteHint": "For example a ticket number. It stays in your journal.",
       "termTitle": "Terminal",
       "termWarn": "This is full access to the server: the operator can do everything root can. Every session is recorded and you can watch the recording, but with root rights the operator can change the server (add a key, a cron job, a user) and the recording itself, so check it after the session. Open the terminal only to someone you trust, and only for the time of the request.",
+      "termHost": "The support terminal is off on every server until it is turned on there as root. On each server picked run, for a day:",
       "targets": "Servers",
       "targetsHint": "Where the terminal is allowed. Pick at least one.",
       "passwordHint": "The password confirms that it is you.",
@@ -6796,6 +6797,7 @@
         "terminal_busy": "A terminal session is already open on this server.",
         "terminal_timeout": "The server did not answer. Its mikan installer is probably old: run mikan update there.",
         "host_unavailable": "The terminal is not available on this server in this mode.",
+        "terminal_off": "The support terminal is off on this server. As root there: sudo mikan support-access on --for 24h",
         "node_too_old": "The node is of an old version: update it to open the terminal.",
         "node_no_answer": "The node does not answer.",
         "grant_ended": "The access ended or was revoked.",
@@ -6806,6 +6808,7 @@
         "idle": "The session is closed: 15 minutes with no input or output.",
         "expired": "The session is closed: the access ran out.",
         "revoked": "The session is closed: the admin revoked the access.",
+        "terminal_off": "The session is closed: the support terminal was turned off on the server.",
         "exit": "The shell exited.",
         "recording": "The session is closed: the recording is full.",
         "error": "The session is closed because of an error on the server."
