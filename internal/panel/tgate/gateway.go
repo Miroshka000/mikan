@@ -212,37 +212,7 @@ const settingsRetry = 30 * time.Second
 
 // Run keeps the bot polling while it is on.
 func (g *Gateway) Run(ctx context.Context) {
-	var stop context.CancelFunc
-	var retry <-chan time.Time
-	start := func() {
-		retry = nil
-		on, token, err := g.wanted(ctx)
-		if err != nil {
-			// A read that failed says nothing of the admin's switch: the bot stays as it is
-			// and the settings are read again a little later.
-			g.d.Log.Error("telegram: the bot's settings not read", "err", err)
-			retry = time.After(settingsRetry)
-			return
-		}
-		if stop != nil {
-			stop()
-			stop = nil
-		}
-		if !on || token == "" {
-			g.setStatus(func(s *Status) { *s = Status{} })
-			return
-		}
-		rt, err := g.transport(g.Route(ctx))
-		if err != nil {
-			g.setStatus(func(s *Status) { *s = Status{Error: "route_invalid"} })
-			return
-		}
-		pctx, cancel := context.WithCancel(ctx)
-		stop = cancel
-		c := tgapi.NewClient(g.d.API, token, rt)
-		g.running.Go(func() { g.poll(pctx, c) })
-	}
-	start()
+	stop, retry := g.start(ctx, nil)
 	for {
 		select {
 		case <-ctx.Done():
@@ -252,11 +222,40 @@ func (g *Gateway) Run(ctx context.Context) {
 			g.running.Wait()
 			return
 		case <-g.reload:
-			start()
+			stop, retry = g.start(ctx, stop)
 		case <-retry:
-			start()
+			stop, retry = g.start(ctx, stop)
 		}
 	}
+}
+
+// start polls as the bot's settings say, in place of the polling that stop ends; next ends
+// its own. A read of the settings that failed says nothing of the admin's switch: the bot
+// stays as it is, and retry says when to read them again.
+func (g *Gateway) start(ctx context.Context, stop context.CancelFunc) (next context.CancelFunc, retry <-chan time.Time) {
+	on, token, err := g.wanted(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			g.d.Log.Error("telegram: the bot's settings not read", "err", err)
+		}
+		return stop, time.After(settingsRetry)
+	}
+	if stop != nil {
+		stop()
+	}
+	if !on || token == "" {
+		g.setStatus(func(s *Status) { *s = Status{} })
+		return nil, nil
+	}
+	rt, err := g.transport(g.Route(ctx))
+	if err != nil {
+		g.setStatus(func(s *Status) { *s = Status{Error: "route_invalid"} })
+		return nil, nil
+	}
+	pctx, cancel := context.WithCancel(ctx)
+	c := tgapi.NewClient(g.d.API, token, rt)
+	g.running.Go(func() { g.poll(pctx, c) })
+	return cancel, nil
 }
 
 // wanted is whether the admin has the bot on, and its token.
