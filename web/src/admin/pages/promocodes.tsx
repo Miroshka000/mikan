@@ -6,11 +6,13 @@ import { pagedItems } from "../../lib/paging";
 import { useDebounced } from "../../lib/debounce";
 import { Disclosure } from "../../components/layout";
 import { Confirm, Drawer, DrawerFooter } from "../../components/overlay";
+import { Refusals } from "../../components/refusals";
 import { QueryBoundary } from "../../components/query";
 import { Switch, SwitchRow } from "../../components/switch";
 import { useToast } from "../../components/toast";
 import { Button, EmptyState, Field, Pill, Segmented, Skeleton } from "../../components/ui";
 import { t, tMaybe } from "../../i18n";
+import { looseErrors, onFormError } from "../../lib/fields";
 import { dateShort, GiB, money, time } from "../../lib/format";
 import { PROMO_TABS } from "../search";
 import { Select } from "../../components/select";
@@ -60,6 +62,27 @@ function badDate(value: string) {
   if (!value) return false;
   const d = new Date(value);
   return Number.isNaN(d.getTime()) || d.getFullYear() > 9999;
+}
+
+/** The fields of the limits, folded under «Ограничения»: an error in one of them opens the fold. */
+const LIMIT_FIELDS = ["starts_at", "ends_at", "max_uses", "per_user_limit", "min_order", "max_discount", "discount_ttl", "tariff_ids", "first_purchase_only", "new_users_only", "description"];
+
+/**
+ * The keys of the refusals the promo code's form shows under its fields (body.<field> of the
+ * panel's fieldErr); the others go over the form. The currency, the sums and the lifetime of a
+ * discount show for a discount only, the group for a traffic bonus only.
+ */
+export function promoErrorPaths(type: PromoCode["type"], currency: string): string[] {
+  const discount = type === "percent" || type === "fixed";
+  return [
+    "code",
+    "type",
+    "value",
+    "name",
+    ...LIMIT_FIELDS.filter((k) => (k === "min_order" || k === "max_discount" ? discount && !!currency : k === "discount_ttl" ? discount : true)),
+    ...(discount ? ["currency"] : []),
+    ...(type === "traffic" ? ["pool_id"] : []),
+  ];
 }
 
 function epoch(value?: string) {
@@ -306,22 +329,31 @@ function PromoForm({ value, onSave, onSaving, onBlocked }: { value: PromoCode; o
     max_uses: value.max_uses,
     tariff_ids: [...value.tariff_ids],
   }));
-  const [error, setError] = useState("");
-  const [dateErrors, setDateErrors] = useState<{ starts_at?: string; ends_at?: string }>({});
-  const set = (key: keyof Draft) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setP((x) => ({ ...x, [key]: e.target.value }));
-  const flag = (key: "first_purchase_only" | "new_users_only" | "enabled") => (on: boolean) => setP((x) => ({ ...x, [key]: on }));
+  // The panel's refusals by field (and the dates the form refuses itself); a refusal of no field.
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [refusal, setRefusal] = useState("");
+  // A field changed: its refusal is no longer about what it holds.
+  const drop = (key: string) => setErrors(({ [key]: _, ...rest }) => rest);
+  const set = (key: keyof Draft) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+    setP((x) => ({ ...x, [key]: e.target.value }));
+    drop(key);
+  };
+  const flag = (key: "first_purchase_only" | "new_users_only" | "enabled") => (on: boolean) => {
+    setP((x) => ({ ...x, [key]: on }));
+    drop(key);
+  };
   // What the form needs to be saved is missing: the sheet's save button waits.
   const blocked = tariffs.isError || (p.type === "traffic" && pools.isError);
   useEffect(() => onBlocked(blocked), [blocked, onBlocked]);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    setError("");
+    setRefusal("");
     const dates = {
-      starts_at: badDate(p.starts_at) ? t("promocodes.badDate") : undefined,
-      ends_at: badDate(p.ends_at) ? t("promocodes.badDate") : undefined,
+      ...(badDate(p.starts_at) ? { starts_at: t("promocodes.badDate") } : {}),
+      ...(badDate(p.ends_at) ? { ends_at: t("promocodes.badDate") } : {}),
     };
-    setDateErrors(dates);
-    if (dates.starts_at || dates.ends_at) return;
+    setErrors(dates);
+    if (Object.keys(dates).length) return;
     onSaving(true);
     try {
       await onSave({
@@ -338,26 +370,24 @@ function PromoForm({ value, onSave, onSaving, onBlocked }: { value: PromoCode; o
         ends_at: p.ends_at || undefined,
       });
     } catch (err) {
-      setError(errorText(err));
+      // A refusal of a field goes under it; any other is said over the form.
+      onFormError(err, { error: setRefusal }, setErrors);
     } finally {
       onSaving(false);
     }
   };
   const discount = p.type === "percent" || p.type === "fixed";
   const step = p.type === "fixed" && p.currency === "RUB" ? "0.01" : "1";
+  const refused = [...(refusal ? [refusal] : []), ...looseErrors(errors, promoErrorPaths(p.type, p.currency))];
   return (
     <form id="promo-form" className="pt-4" onSubmit={(e) => void submit(e)} noValidate>
       <p className="mb-4 text-[13px] text-[var(--ink-500)]">{t("promocodes.createHint")}</p>
-      {error ? (
-        <div className="banner err mb-4" role="alert">
-          {error}
-        </div>
-      ) : null}
-      <Field label={t("promocodes.code")} htmlFor="pc-code">
-        <input id="pc-code" className="input mono" value={p.code} onChange={set("code")} maxLength={64} autoComplete="off" spellCheck={false} />
+      <Refusals list={refused} />
+      <Field label={t("promocodes.code")} htmlFor="pc-code" error={errors.code}>
+        <input id="pc-code" className="input mono" value={p.code} onChange={set("code")} maxLength={64} autoComplete="off" spellCheck={false} aria-invalid={!!errors.code} />
       </Field>
       <div className="grid gap-x-3 sm:grid-cols-2">
-        <Field label={t("promocodes.type")} htmlFor="pc-type">
+        <Field label={t("promocodes.type")} htmlFor="pc-type" error={errors.type}>
           <Select id="pc-type" className="input" value={p.type} onChange={set("type")}>
             <option value="days">{t("promocodes.days")}</option>
             <option value="traffic">{t("promocodes.traffic")}</option>
@@ -365,12 +395,12 @@ function PromoForm({ value, onSave, onSaving, onBlocked }: { value: PromoCode; o
             <option value="fixed">{t("promocodes.fixed")}</option>
           </Select>
         </Field>
-        <Field label={p.type === "fixed" && p.currency ? `${t("promocodes.value")}, ${unitOf(p.currency)}` : t("promocodes.value")} htmlFor="pc-value">
-          <input id="pc-value" className="input" type="number" inputMode="decimal" min={step === "0.01" ? "0.01" : "1"} step={step} max={p.type === "days" ? 36500 : undefined} value={p.value} onChange={set("value")} />
+        <Field label={p.type === "fixed" && p.currency ? `${t("promocodes.value")}, ${unitOf(p.currency)}` : t("promocodes.value")} htmlFor="pc-value" error={errors.value}>
+          <input id="pc-value" className="input" type="number" inputMode="decimal" min={step === "0.01" ? "0.01" : "1"} step={step} max={p.type === "days" ? 36500 : undefined} value={p.value} onChange={set("value")} aria-invalid={!!errors.value} />
         </Field>
       </div>
       {discount ? (
-        <Field label={t("promocodes.currency")} htmlFor="pc-currency" hint={p.type === "percent" && !p.currency ? t("promocodes.anyCurrencyHint") : undefined}>
+        <Field label={t("promocodes.currency")} htmlFor="pc-currency" hint={p.type === "percent" && !p.currency ? t("promocodes.anyCurrencyHint") : undefined} error={errors.currency}>
           <Select id="pc-currency" className="input" value={p.currency} onChange={set("currency")}>
             {p.type === "percent" || !p.currency ? <option value="">{t("promocodes.anyCurrency")}</option> : null}
             <option value="RUB">RUB</option>
@@ -379,8 +409,17 @@ function PromoForm({ value, onSave, onSaving, onBlocked }: { value: PromoCode; o
         </Field>
       ) : null}
       {p.type === "traffic" ? (
-        <Field label={t("promocodes.trafficPool")} htmlFor="pc-pool" error={pools.isError ? errorText(pools.error) : undefined}>
-          <Select id="pc-pool" className="input" value={p.pool_id ?? ""} disabled={pools.isError} onChange={(e) => setP((x) => ({ ...x, pool_id: e.target.value ? Number(e.target.value) : undefined }))}>
+        <Field label={t("promocodes.trafficPool")} htmlFor="pc-pool" error={pools.isError ? errorText(pools.error) : errors.pool_id}>
+          <Select
+            id="pc-pool"
+            className="input"
+            value={p.pool_id ?? ""}
+            disabled={pools.isError}
+            onChange={(e) => {
+              setP((x) => ({ ...x, pool_id: e.target.value ? Number(e.target.value) : undefined }));
+              drop("pool_id");
+            }}
+          >
             <option value="">{t("promocodes.mainTraffic")}</option>
             {(pools.data ?? []).map((pool) => (
               <option key={pool.id} value={pool.id}>
@@ -390,13 +429,13 @@ function PromoForm({ value, onSave, onSaving, onBlocked }: { value: PromoCode; o
           </Select>
         </Field>
       ) : null}
-      <Field label={t("promocodes.name")} htmlFor="pc-name">
-        <input id="pc-name" className="input" value={p.name} onChange={set("name")} />
+      <Field label={t("promocodes.name")} htmlFor="pc-name" error={errors.name}>
+        <input id="pc-name" className="input" value={p.name} onChange={set("name")} aria-invalid={!!errors.name} />
       </Field>
       <SwitchRow label={t("promocodes.enabled")} checked={p.enabled} onChange={flag("enabled")} />
-      <Disclosure title={t("promocodes.limits")} sub={t("promocodes.limitsSub")}>
+      <Disclosure title={t("promocodes.limits")} sub={t("promocodes.limitsSub")} open={LIMIT_FIELDS.some((k) => errors[k] !== undefined)}>
         <div className="grid gap-x-3 sm:grid-cols-2">
-          <Field label={t("promocodes.startsAt")} htmlFor="pc-start" error={dateErrors.starts_at}>
+          <Field label={t("promocodes.startsAt")} htmlFor="pc-start" error={errors.starts_at}>
             <input
               id="pc-start"
               className="input"
@@ -405,10 +444,10 @@ function PromoForm({ value, onSave, onSaving, onBlocked }: { value: PromoCode; o
               max={DATE_MAX}
               value={p.starts_at}
               onChange={set("starts_at")}
-              aria-invalid={!!dateErrors.starts_at}
+              aria-invalid={!!errors.starts_at}
             />
           </Field>
-          <Field label={t("promocodes.endsAt")} htmlFor="pc-end" error={dateErrors.ends_at}>
+          <Field label={t("promocodes.endsAt")} htmlFor="pc-end" error={errors.ends_at}>
             <input
               id="pc-end"
               className="input"
@@ -417,32 +456,32 @@ function PromoForm({ value, onSave, onSaving, onBlocked }: { value: PromoCode; o
               max={DATE_MAX}
               value={p.ends_at}
               onChange={set("ends_at")}
-              aria-invalid={!!dateErrors.ends_at}
+              aria-invalid={!!errors.ends_at}
             />
           </Field>
-          <Field label={t("promocodes.maxUses")} htmlFor="pc-max">
-            <input id="pc-max" className="input" type="number" min="1" placeholder={t("promocodes.noLimit")} value={p.max_uses ?? ""} onChange={set("max_uses")} />
+          <Field label={t("promocodes.maxUses")} htmlFor="pc-max" error={errors.max_uses}>
+            <input id="pc-max" className="input" type="number" min="1" placeholder={t("promocodes.noLimit")} value={p.max_uses ?? ""} onChange={set("max_uses")} aria-invalid={!!errors.max_uses} />
           </Field>
-          <Field label={t("promocodes.perUserLimit")} htmlFor="pc-per-user">
-            <input id="pc-per-user" className="input" type="number" min="1" value={p.per_user_limit} onChange={set("per_user_limit")} />
+          <Field label={t("promocodes.perUserLimit")} htmlFor="pc-per-user" error={errors.per_user_limit}>
+            <input id="pc-per-user" className="input" type="number" min="1" value={p.per_user_limit} onChange={set("per_user_limit")} aria-invalid={!!errors.per_user_limit} />
           </Field>
         </div>
         {discount && p.currency ? (
           <div className="grid gap-x-3 sm:grid-cols-2">
-            <Field label={`${t("promocodes.minOrder")}, ${unitOf(p.currency)}`} htmlFor="pc-min" hint={t("promocodes.zeroNoLimit")}>
-              <input id="pc-min" className="input" type="number" min="0" step={p.currency === "RUB" ? "0.01" : "1"} value={p.min_order} onChange={set("min_order")} />
+            <Field label={`${t("promocodes.minOrder")}, ${unitOf(p.currency)}`} htmlFor="pc-min" hint={t("promocodes.zeroNoLimit")} error={errors.min_order}>
+              <input id="pc-min" className="input" type="number" min="0" step={p.currency === "RUB" ? "0.01" : "1"} value={p.min_order} onChange={set("min_order")} aria-invalid={!!errors.min_order} />
             </Field>
-            <Field label={`${t("promocodes.maxDiscount")}, ${unitOf(p.currency)}`} htmlFor="pc-max-discount" hint={t("promocodes.zeroNoLimit")}>
-              <input id="pc-max-discount" className="input" type="number" min="0" step={p.currency === "RUB" ? "0.01" : "1"} value={p.max_discount} onChange={set("max_discount")} />
+            <Field label={`${t("promocodes.maxDiscount")}, ${unitOf(p.currency)}`} htmlFor="pc-max-discount" hint={t("promocodes.zeroNoLimit")} error={errors.max_discount}>
+              <input id="pc-max-discount" className="input" type="number" min="0" step={p.currency === "RUB" ? "0.01" : "1"} value={p.max_discount} onChange={set("max_discount")} aria-invalid={!!errors.max_discount} />
             </Field>
           </div>
         ) : null}
         {discount ? (
-          <Field label={t("promocodes.discountTtl")} htmlFor="pc-ttl" hint={t("promocodes.discountTtlHint")}>
-            <input id="pc-ttl" className="input max-w-[200px]" type="number" min="0" max={30 * 24 * 60 * 60} value={p.discount_ttl} onChange={set("discount_ttl")} />
+          <Field label={t("promocodes.discountTtl")} htmlFor="pc-ttl" hint={t("promocodes.discountTtlHint")} error={errors.discount_ttl}>
+            <input id="pc-ttl" className="input max-w-[200px]" type="number" min="0" max={30 * 24 * 60 * 60} value={p.discount_ttl} onChange={set("discount_ttl")} aria-invalid={!!errors.discount_ttl} />
           </Field>
         ) : null}
-        <Field label={t("promocodes.tariffsLabel")} hint={t("promocodes.allTariffsHint")}>
+        <Field label={t("promocodes.tariffsLabel")} hint={t("promocodes.allTariffsHint")} error={errors.tariff_ids}>
           {tariffs.isError ? (
             <p className="text-[13px] text-[var(--berry-600)]" role="alert">
               {errorText(tariffs.error)}
@@ -455,7 +494,10 @@ function PromoForm({ value, onSave, onSaving, onBlocked }: { value: PromoCode; o
                     type="checkbox"
                     className="check"
                     checked={p.tariff_ids.includes(tariff.id)}
-                    onChange={(e) => setP((x) => ({ ...x, tariff_ids: e.target.checked ? [...x.tariff_ids, tariff.id] : x.tariff_ids.filter((id) => id !== tariff.id) }))}
+                    onChange={(e) => {
+                      setP((x) => ({ ...x, tariff_ids: e.target.checked ? [...x.tariff_ids, tariff.id] : x.tariff_ids.filter((id) => id !== tariff.id) }));
+                      drop("tariff_ids");
+                    }}
                   />
                   {tariff.name}
                 </label>
@@ -464,11 +506,11 @@ function PromoForm({ value, onSave, onSaving, onBlocked }: { value: PromoCode; o
           )}
         </Field>
         <div className="row-list">
-          <SwitchRow label={t("promocodes.firstPurchaseOnly")} checked={p.first_purchase_only} onChange={flag("first_purchase_only")} />
-          <SwitchRow label={t("promocodes.newUsersOnly")} checked={p.new_users_only} onChange={flag("new_users_only")} />
+          <SwitchRow label={t("promocodes.firstPurchaseOnly")} sub={errors.first_purchase_only} warn={!!errors.first_purchase_only} checked={p.first_purchase_only} onChange={flag("first_purchase_only")} />
+          <SwitchRow label={t("promocodes.newUsersOnly")} sub={errors.new_users_only} warn={!!errors.new_users_only} checked={p.new_users_only} onChange={flag("new_users_only")} />
         </div>
-        <Field label={t("promocodes.description")} htmlFor="pc-description">
-          <input id="pc-description" className="input" value={p.description} onChange={set("description")} />
+        <Field label={t("promocodes.description")} htmlFor="pc-description" error={errors.description}>
+          <input id="pc-description" className="input" value={p.description} onChange={set("description")} aria-invalid={!!errors.description} />
         </Field>
       </Disclosure>
     </form>
