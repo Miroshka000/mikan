@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"slices"
+	"sync"
 	"testing"
 )
 
@@ -56,4 +58,44 @@ func localLists(t *testing.T) {
 	old := listAddressOK
 	listAddressOK = func(netip.Addr) bool { return true }
 	t.Cleanup(func() { listAddressOK = old })
+}
+
+// Behind a proxy of the environment the proxy makes the connection: a list's host that is no
+// public address, or leads to none, is refused before the proxy is asked for it, the host of
+// a redirect too, and the download is bounded in time as without a proxy.
+func TestProxiedListChecksTheHost(t *testing.T) {
+	var mu sync.Mutex
+	var asked []string
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		asked = append(asked, r.URL.String())
+		mu.Unlock()
+		if r.URL.Path == "/moved.yaml" {
+			http.Redirect(w, r, "https://127.0.0.1:1/list.yaml", http.StatusFound)
+			return
+		}
+		_, _ = w.Write([]byte("payload:\n  - ya.ru\n"))
+	}))
+	defer proxy.Close()
+	old := listProxy
+	listProxy = func(*http.Request) (*url.URL, error) { return url.Parse(proxy.URL) }
+	t.Cleanup(func() { listProxy = old })
+
+	if got, err := fetchList(t.Context(), "http://203.0.113.10/list.yaml"); err != nil || !slices.Equal(got, []string{"ya.ru"}) {
+		t.Fatalf("through the proxy: %q %v", got, err)
+	}
+	for _, src := range []string{"http://127.0.0.1:1/list.yaml", "http://10.0.0.1/list.yaml", "http://[fd00::1]/list.yaml",
+		"http://localhost/list.yaml", "http://203.0.113.10/moved.yaml"} {
+		if _, err := fetchList(t.Context(), src); !errors.Is(err, errListAddress) {
+			t.Errorf("%s: %v", src, err)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if want := []string{"http://203.0.113.10/list.yaml", "http://203.0.113.10/moved.yaml"}; !slices.Equal(asked, want) {
+		t.Fatalf("the proxy was asked for %q", asked)
+	}
+	if tr := proxiedLists.Transport.(*http.Transport); tr.TLSHandshakeTimeout == 0 || tr.ResponseHeaderTimeout == 0 || tr.IdleConnTimeout == 0 {
+		t.Fatalf("a proxied download is not bounded: %+v", tr)
+	}
 }

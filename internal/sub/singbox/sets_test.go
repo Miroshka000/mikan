@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -95,17 +96,11 @@ func cachedSrc(t *testing.T, l *listServer) (src string, age func(d time.Duratio
 	srv := httptest.NewServer(l)
 	t.Cleanup(srv.Close)
 	src = srv.URL + "/ru.yaml"
-	t.Cleanup(func() {
-		listCache.Lock()
-		delete(listCache.m, src)
-		listCache.Unlock()
-	})
+	t.Cleanup(func() { listCache.Remove(src) })
 	return src, func(d time.Duration) {
-		listCache.Lock()
-		e := listCache.m[src]
+		e, _ := listCache.Peek(src)
 		e.at = e.at.Add(-d)
-		listCache.m[src] = e
-		listCache.Unlock()
+		listCache.Add(src, e)
 	}
 }
 
@@ -148,26 +143,16 @@ func TestCachedList(t *testing.T) {
 func TestCachedListFailureAfterFetch(t *testing.T) {
 	localLists(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		listCache.Lock()
-		listCache.m["http://"+r.Host+r.URL.Path] = listEntry{payload: []string{"vk.com"}, at: time.Now()}
-		listCache.Unlock()
+		listCache.Add("http://"+r.Host+r.URL.Path, listEntry{payload: []string{"vk.com"}, at: time.Now()})
 		w.WriteHeader(http.StatusBadGateway)
 	}))
 	defer srv.Close()
 	src := srv.URL + "/ru.yaml"
-	listCache.Lock()
-	listCache.m[src] = listEntry{payload: []string{"ya.ru"}, at: time.Now().Add(-25 * time.Hour)}
-	listCache.Unlock()
-	t.Cleanup(func() {
-		listCache.Lock()
-		delete(listCache.m, src)
-		listCache.Unlock()
-	})
+	listCache.Add(src, listEntry{payload: []string{"ya.ru"}, at: time.Now().Add(-25 * time.Hour)})
+	t.Cleanup(func() { listCache.Remove(src) })
 
 	got, err := cachedList(t.Context(), src, listTTL)
-	listCache.Lock()
-	e := listCache.m[src]
-	listCache.Unlock()
+	e, _ := listCache.Peek(src)
 	if err != nil || !slices.Equal(got, []string{"vk.com"}) || e.err != nil || !slices.Equal(e.payload, []string{"vk.com"}) {
 		t.Fatalf("got %q %v, cached %q %v; want vk.com, no error", got, err, e.payload, e.err)
 	}
@@ -317,4 +302,70 @@ func TestClassicalListNetworkAndLogic(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Run("sing-box", func(t *testing.T) { corecheck.SingBox(t, cfg) })
+}
+
+// Requests that find a list stale at once wait for one download of it: a list that runs out
+// is asked for by every sing-box app's fetch.
+func TestCachedListOneDownloadAtATime(t *testing.T) {
+	localLists(t)
+	release := make(chan struct{})
+	var fetches atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fetches.Add(1)
+		<-release
+		_, _ = w.Write([]byte("payload:\n  - ya.ru\n"))
+	}))
+	t.Cleanup(srv.Close)
+	src := srv.URL + "/ru.yaml"
+	t.Cleanup(func() { listCache.Remove(src) })
+	const n = 20
+	errs := make(chan error, n)
+	var wg sync.WaitGroup
+	for range n {
+		wg.Go(func() {
+			got, err := cachedList(context.Background(), src, listTTL)
+			if err == nil && !slices.Equal(got, []string{"ya.ru"}) {
+				err = fmt.Errorf("got %q", got)
+			}
+			errs <- err
+		})
+	}
+	// The download is held until the others have had time to ask for the list as well.
+	for fetches.Load() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(100 * time.Millisecond)
+	close(release)
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := fetches.Load(); got != 1 {
+		t.Fatalf("%d downloads of one list", got)
+	}
+}
+
+// The cache keeps listsKept lists, the one used longest ago going first: the links the
+// admin has dropped since do not pile up.
+func TestListCacheIsBounded(t *testing.T) {
+	localLists(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("payload:\n  - ya.ru\n"))
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(listCache.Purge)
+	for i := range listsKept + 10 {
+		if _, err := cachedList(t.Context(), fmt.Sprintf("%s/%d.yaml", srv.URL, i), listTTL); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := listCache.Len(); n != listsKept {
+		t.Fatalf("%d lists kept", n)
+	}
+	if _, ok := listCache.Peek(srv.URL + "/0.yaml"); ok {
+		t.Fatal("the list used longest ago stays")
+	}
 }

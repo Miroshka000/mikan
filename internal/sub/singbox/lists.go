@@ -8,14 +8,16 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
 	"go.yaml.in/yaml/v3"
+	"golang.org/x/sync/singleflight"
 
 	"mikan/internal/netaddr"
+	"mikan/internal/sub/memo"
 	"mikan/internal/sub/routing"
 )
 
@@ -55,30 +57,40 @@ func listTTLOf(lists map[string]routing.Provider, src string) time.Duration {
 	return ttl
 }
 
+// cachedList is singboxList. The requests that find a list stale while it is fetched wait
+// for that one download (listFetches) instead of making their own: a list that runs out is
+// asked for by every sing-box app's fetch at once.
 func cachedList(ctx context.Context, src string, ttl time.Duration) ([]string, error) {
-	listCache.Lock()
-	e, ok := listCache.m[src]
-	listCache.Unlock()
-	if !ok || time.Since(e.at) >= e.ttl(ttl) {
-		seen := e.at
-		payload, err := fetchList(ctx, src)
-		listCache.Lock()
-		cur, ok := listCache.m[src]
-		if err != nil && ok && !cur.at.Equal(seen) {
-			e = cur // a fetch that ended while ours ran stands: a failure does not undo it
-		} else {
-			if err != nil && ok {
-				payload = cur.payload
-			}
-			e = listEntry{payload: payload, err: err, at: time.Now()}
-			listCache.m[src] = e
-		}
-		listCache.Unlock()
+	e, ok := listCache.Get(src)
+	if ok && time.Since(e.at) < e.ttl(ttl) {
+		return e.result()
 	}
-	if e.payload != nil {
-		return e.payload, nil
+	// The download is the waiters' as much as this request's: a request that goes away does
+	// not cancel it for them (fetchList bounds it in time).
+	payload, err, _ := listFetches.Do(src, func() (any, error) {
+		return refreshList(context.WithoutCancel(ctx), src, e.at).result()
+	})
+	if err != nil {
+		return nil, err
 	}
-	return nil, e.err
+	return payload.([]string), nil
+}
+
+// refreshList fetches the list at src and keeps what came of it; seen is when the entry the
+// fetch was made for was fetched. A failure keeps the payload fetched last, and does not undo
+// a fetch that ended while this one ran.
+func refreshList(ctx context.Context, src string, seen time.Time) listEntry {
+	payload, err := fetchList(ctx, src)
+	cur, ok := listCache.Peek(src)
+	if err != nil && ok && !cur.at.Equal(seen) {
+		return cur
+	}
+	if err != nil && ok {
+		payload = cur.payload
+	}
+	e := listEntry{payload: payload, err: err, at: time.Now()}
+	listCache.Add(src, e)
+	return e
 }
 
 // listEntry is the payload fetched last and the error of the last fetch, if it failed.
@@ -96,10 +108,22 @@ func (e listEntry) ttl(fresh time.Duration) time.Duration {
 	return fresh
 }
 
-var listCache = struct {
-	sync.Mutex
-	m map[string]listEntry
-}{m: map[string]listEntry{}}
+// result is the payload of e, or the error of its fetch when none was ever fetched.
+func (e listEntry) result() ([]string, error) {
+	if e.payload != nil {
+		return e.payload, nil
+	}
+	return nil, e.err
+}
+
+// listCache keeps listsKept lists by their address: the settings' and those of every own
+// profile, with room for the ones the admin has dropped since, which go first.
+var listCache = memo.New[string, listEntry](listsKept)
+
+const listsKept = 128
+
+// listFetches makes one download of a list at a time.
+var listFetches singleflight.Group
 
 // errListAddress: a list's link led to an address that is not a public one.
 var errListAddress = errors.New("a rule list is fetched from public addresses only")
@@ -120,37 +144,86 @@ var listAddressOK = netaddr.IsPublic
 // publicDial refuses a connection to an address that is not public, as it is dialled: the
 // name was resolved by then, so a name or a redirect that leads into this server or its
 // network (loopback, a private range, the cloud's metadata address) is caught too.
-var publicDial = (&net.Dialer{Timeout: 10 * time.Second, Control: func(_, address string, _ syscall.RawConn) error {
+var publicDial = (&net.Dialer{Timeout: listTimeout, Control: func(_, address string, _ syscall.RawConn) error {
 	host, _, err := net.SplitHostPort(address)
 	if err != nil {
 		return err
 	}
-	if a, err := netip.ParseAddr(host); err != nil || !listAddressOK(a.Unmap()) {
+	a, err := netip.ParseAddr(host)
+	if err != nil {
+		return errListAddress
+	}
+	return checkListAddress(a)
+}}).DialContext
+
+// checkListAddress refuses an address a list may not be fetched from (listAddressOK).
+func checkListAddress(a netip.Addr) error {
+	if !listAddressOK(a.Unmap()) {
 		return errListAddress
 	}
 	return nil
-}}).DialContext
+}
+
+// listTimeout bounds each step of a list's download: the connection, the TLS handshake, the
+// answer's headers, and the whole download (fetchList).
+const listTimeout = 10 * time.Second
 
 var guardedLists = &http.Client{CheckRedirect: listRedirect, Transport: &http.Transport{
 	DialContext: publicDial, ForceAttemptHTTP2: true, MaxIdleConns: 8, IdleConnTimeout: 30 * time.Second,
-	TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 10 * time.Second,
+	TLSHandshakeTimeout: listTimeout, ResponseHeaderTimeout: listTimeout,
 }}
 
-var proxiedLists = &http.Client{CheckRedirect: listRedirect}
+// listProxy is the proxy of the environment (HTTPS_PROXY, HTTP_PROXY, NO_PROXY) a list's
+// request goes through, nil for none. Tests replace it.
+var listProxy = http.ProxyFromEnvironment
+
+// proxiedLists fetches through the proxy of the environment, which makes the connection: the
+// address a list's host leads to is checked before the proxy is asked for it, the host of
+// every redirect's request too (publicHost).
+var proxiedLists = &http.Client{CheckRedirect: listRedirect, Transport: &http.Transport{
+	Proxy: func(r *http.Request) (*url.URL, error) {
+		if err := publicHost(r.Context(), r.URL.Hostname()); err != nil {
+			return nil, err
+		}
+		return listProxy(r)
+	},
+	DialContext: (&net.Dialer{Timeout: listTimeout}).DialContext, ForceAttemptHTTP2: true, MaxIdleConns: 8,
+	IdleConnTimeout: 30 * time.Second, TLSHandshakeTimeout: listTimeout, ResponseHeaderTimeout: listTimeout,
+}}
+
+// publicHost refuses a list's host that is no public address, or a name that resolves here
+// to one that is not. The proxy resolves the name again, and what it reaches past that is its
+// own to say; a name that leads inside is not asked of it at all.
+func publicHost(ctx context.Context, host string) error {
+	if a, err := netip.ParseAddr(host); err == nil {
+		return checkListAddress(a)
+	}
+	addrs, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	if err != nil {
+		return err
+	}
+	for _, a := range addrs {
+		if err := checkListAddress(a); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // listClient is the client that fetches req, a rule list the admin named. The panel itself
 // makes the request, so it must not be led inside: the connection goes to public addresses
-// only. Behind a proxy of the environment the proxy makes the connection, and what it may
-// reach is its own to say.
+// only (guardedLists), or behind a proxy of the environment the address of the host
+// (proxiedLists).
 func listClient(req *http.Request) *http.Client {
-	if p, err := http.ProxyFromEnvironment(req); err == nil && p != nil {
+	if p, err := listProxy(req); err == nil && p != nil {
 		return proxiedLists
 	}
 	return guardedLists
 }
 
+// fetchList downloads the list at src, in listTimeout at most, and reads it (parseList).
 func fetchList(ctx context.Context, src string) ([]string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, listTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, src, nil)
 	if err != nil {
