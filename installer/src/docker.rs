@@ -800,6 +800,21 @@ services:
         fs::remove_dir_all(&d).unwrap();
     }
 
+    // The panel's tests run in CI and before a release on the PostgreSQL the installer runs,
+    // pinned to the same digest: a new one here is a new one there.
+    #[test]
+    fn the_tests_run_on_the_installers_postgres() {
+        let want = format!("image: mirror.gcr.io/library/{POSTGRES_IMAGE}");
+        for (name, text) in [
+            ("ci.yml", include_str!("../../.github/workflows/ci.yml")),
+            ("release.yml", include_str!("../../.github/workflows/release.yml")),
+        ] {
+            let images: Vec<&str> =
+                text.lines().map(str::trim).filter(|l| l.starts_with("image: mirror.gcr.io/library/postgres")).collect();
+            assert_eq!(images, [want.as_str()], "{name}");
+        }
+    }
+
     // A restore takes the settings it knows from an archive and no other: every one the
     // compose files read is one of them.
     #[test]
