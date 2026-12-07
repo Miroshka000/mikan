@@ -329,17 +329,21 @@ func (h *handlers) checkSubPort(ctx context.Context, port int) (*huma.ErrorDetai
 		if err != nil {
 			return nil, err
 		}
-		owner, busy := ports.Busy(strconv.Itoa(port), "tcp", domain.PortHolder{Kind: domain.PortSub})
-		if !busy {
-			continue
+		if owner, busy := ports.Busy(strconv.Itoa(port), "tcp", domain.PortHolder{Kind: domain.PortSub}); busy {
+			return subPortTaken(owner, port), nil
 		}
-		var value any = port
-		if owner.Kind == domain.PortInbound {
-			value = owner.Name
-		}
-		return fieldDetail("body.sub_port", owner.SubCode(), value), nil
 	}
 	return nil, nil
+}
+
+// subPortTaken is the refusal of port for the subscription, held by owner: an inbound is
+// named, anything else goes with the port.
+func subPortTaken(owner domain.PortHolder, port int) *huma.ErrorDetail {
+	var value any = port
+	if owner.Kind == domain.PortInbound {
+		value = owner.Name
+	}
+	return fieldDetail("body.sub_port", owner.SubCode(), value)
 }
 
 // checkGroups: a profile with a group named like a proxy, a built-in policy or the
