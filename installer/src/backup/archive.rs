@@ -38,7 +38,8 @@ const MARGIN: u64 = 256 << 20;
 /// indexes) must fit with a margin.
 fn ensure_room(root: &Path, postgres: bool) -> Result<()> {
     let Some(free) = system::disk_free_bytes(root) else { return Ok(()) };
-    let db = if postgres { docker::volume_mountpoint(docker::PG_VOLUME).map_or(0, |p| system::tree_bytes(&p)) } else { 0 };
+    // An engine that does not answer leaves the database out: its dump would fail anyway.
+    let db = if postgres { docker::volume_mountpoint(docker::PG_VOLUME).ok().flatten().map_or(0, |p| system::tree_bytes(&p)) } else { 0 };
     let need = system::tree_bytes(&root.join("data")) + db + MARGIN;
     if free < need {
         bail!(

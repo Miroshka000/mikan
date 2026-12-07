@@ -282,7 +282,7 @@ pub fn version() -> Option<String> {
 }
 
 pub fn compose_ok() -> bool {
-    ask(docker(&["compose", "version"]), ASK_LIMIT).is_some_and(|o| o.status.success())
+    output("docker", &["compose", "version"]).is_some()
 }
 
 /// `docker args`, to be run.
@@ -700,14 +700,12 @@ pub fn pull_postgres(progress: impl FnMut(f64)) -> Result<()> {
     pull(POSTGRES_IMAGE, progress)
 }
 
-/// Where a volume of the engine keeps its files; None when there is no such volume, or the
-/// engine does not answer in time.
-pub fn volume_mountpoint(name: &str) -> Option<std::path::PathBuf> {
-    ask(docker(&["volume", "inspect", "--format", "{{.Mountpoint}}", name]), ASK_LIMIT)
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
-        .filter(|s| !s.is_empty())
-        .map(std::path::PathBuf::from)
+/// Where a volume of the engine keeps its files; None when there is no such volume. An error
+/// when the engine does not answer in time: a volume it did not tell of may be there.
+pub fn volume_mountpoint(name: &str) -> Result<Option<std::path::PathBuf>> {
+    let out = output_within(docker(&["volume", "inspect", "--format", "{{.Mountpoint}}", name]), ASK_LIMIT)?;
+    let path = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    Ok((out.status.success() && !path.is_empty()).then(|| path.into()))
 }
 
 /// output_within with text for the command's stdin.
