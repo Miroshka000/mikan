@@ -39,8 +39,11 @@ function applyInsets() {
   root.setProperty("--tg-bottom", `${sum("bottom")}px`);
 }
 
-// What the admin made of the page, in its HTML: the look goes on before the first paint.
+// What the admin made of the page, in its HTML: the look goes on before the first paint. Its
+// CSS is the server's <style id="mikan-css">: the Mini App puts it back when the subscriber's
+// own page does not come.
 const page = readPage();
+const pageCSS = document.getElementById("mikan-css")?.textContent ?? "";
 // The subscription path, as the server's <base> gives it: the images and instructions are
 // under it, whether the page is opened by its token or as the Mini App (/tg).
 const pageRoot = new URL(".", document.baseURI).href.replace(/\/$/, "");
@@ -240,20 +243,25 @@ function SubPage({ onPage }: { onPage: (p: PagePublic) => void }) {
 
   // The Mini App opens with the page for everyone: the subscriber's own (a group's own page
   // and brand) takes its place once their subscription is on screen. One that does not come
-  // leaves the page for everyone, which serves every subscriber.
+  // puts back the page for everyone, which serves every subscriber: not the look, the CSS and
+  // the instructions of the subscription shown before.
   const [pageFor, setPageFor] = useState("");
   useEffect(() => {
     if (!tgMode || !subURL) return;
     const ctl = new AbortController();
+    const show = (p: PagePublic, css: string) => {
+      applyLook(p, asset);
+      applyCSS(css);
+      onPage(p);
+    };
     request(subURL + "/page", { signal: ctl.signal })
       .then((r) => json<{ page: PagePublic; css?: string }>(r))
       .then((d) => {
-        if (ctl.signal.aborted) return;
-        applyLook(d.page, asset);
-        applyCSS(d.css ?? "");
-        onPage(d.page);
+        if (!ctl.signal.aborted) show(d.page, d.css ?? "");
       })
-      .catch(() => undefined)
+      .catch(() => {
+        if (!ctl.signal.aborted) show(page, pageCSS);
+      })
       .finally(() => {
         if (!ctl.signal.aborted) setPageFor(subURL);
       });
