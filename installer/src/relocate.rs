@@ -8,17 +8,18 @@
 //! password and keeps none. A step that fails stops the move, and what is left is printed
 //! as commands to run by hand.
 
-use std::fs::File;
-use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
-use sha2::{Digest, Sha256};
 
 use crate::ops::Install;
-use crate::release::REPO;
-use crate::{DIR, docker, lock, release, system};
+use crate::{DIR, release, system};
+
+mod runner;
+mod scripts;
+
+use runner::System;
+use scripts::{VERSION_PROBE, as_root, copy_script, parse_probe, parse_version, probe_script, valid_backup_name};
 
 /// The page with the move by hand.
 pub const GUIDE: &str = "https://miroshka000.github.io/mikan/en/start/migrate/#moving-mikan-to-another-server";
@@ -105,69 +106,6 @@ fn host_of(target: &str) -> &str {
     target.rsplit_once('@').map_or(target, |(_, h)| h)
 }
 
-/// Whether name is one of the archives a backup makes: it goes into a shell line.
-fn valid_backup_name(name: &str) -> bool {
-    name.ends_with(".tar.gz")
-        && !name.starts_with(['.', '-'])
-        && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
-}
-
-/// s in single quotes, for sh.
-fn quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', r"'\''"))
-}
-
-/// A script for the new server's sh, as root: through sudo when the user is not.
-fn as_root(sudo: bool, script: &str) -> String {
-    if sudo { format!("sudo -n sh -c {}", quote(script)) } else { format!("sh -c {}", quote(script)) }
-}
-
-/// The release of the panel installed on the new server, as `version=X` (config.json, or
-/// the .env of an older one).
-const VERSION_PROBE: &str = "sed -n 's/^ *\"MIKAN_VERSION\": *\"\\([^\"]*\\)\".*/version=\\1/p' /opt/mikan/config.json 2>/dev/null; \
-sed -n 's/^MIKAN_VERSION=\\(.*\\)/version=\\1/p' /opt/mikan/.env 2>/dev/null; true";
-
-/// What the check reads on the new server: one word a line, and its panel's release.
-fn probe_script() -> String {
-    format!(
-        "if [ -e /opt/mikan/config.json ] || [ -e /opt/mikan/.env ]; then echo installed; fi; \
-if grep -qs '\"MIKAN_MODE\": *\"node\"' /opt/mikan/config.json || grep -qs '^MIKAN_MODE=node' /opt/mikan/.env; then echo node; fi; \
-command -v curl >/dev/null 2>&1 || echo no-curl; {VERSION_PROBE}"
-    )
-}
-
-/// Takes the backup on stdin into the new server's backups, private: it is checked against
-/// want (its sha256 here) before it takes its name, and removed when it differs.
-fn copy_script(name: &str, want: &str) -> String {
-    copy_script_in(REMOTE_BACKUPS, name, want)
-}
-
-fn copy_script_in(dir: &str, name: &str, want: &str) -> String {
-    let part = format!("{dir}/.{name}.part");
-    format!(
-        "umask 077 && mkdir -p {dir} && {{ cat > {part} || {{ rm -f {part}; exit 1; }}; }} && \
-if [ \"$(sha256sum {part} | cut -d' ' -f1)\" = {want} ]; then mv -f {part} {dir}/{name} && echo copy-ok; else rm -f {part}; echo copy-damaged; fi"
-    )
-}
-
-#[derive(Debug, Default, PartialEq)]
-struct Probe {
-    installed: bool,
-    node: bool,
-    curl: bool,
-    /// The release of the mikan installed there.
-    version: Option<String>,
-}
-
-fn parse_probe(out: &str) -> Probe {
-    let has = |w: &str| out.lines().any(|l| l.trim() == w);
-    Probe { installed: has("installed"), node: has("node"), curl: !has("no-curl"), version: parse_version(out) }
-}
-
-fn parse_version(out: &str) -> Option<String> {
-    out.lines().find_map(|l| l.trim().strip_prefix("version=")).map(str::to_owned).filter(|v| !v.is_empty())
-}
-
 impl Plan {
     /// The plan for this server: a panel, run as root.
     pub fn load(a: &MoveArgs) -> Result<Self> {
@@ -201,35 +139,6 @@ impl Plan {
         s
     }
 
-    fn install_flags(&self) -> String {
-        let mut f = format!("--yes --port {}", self.panel_port);
-        if !self.firewall {
-            f.push_str(" --no-firewall");
-        }
-        f
-    }
-
-    /// The one-line install with this panel's port, as root.
-    fn install_script(&self) -> String {
-        format!(
-            "f=$(mktemp) && curl -fsSL --proto '=https' https://github.com/{REPO}/releases/latest/download/install.sh -o \"$f\" && bash \"$f\" {}; s=$?; rm -f \"$f\"; exit $s",
-            self.install_flags()
-        )
-    }
-
-    /// What the new server's ufw opens: the panel's port always (an install over a mikan
-    /// that was there keeps its old port, and the restore brings this one), then the rest.
-    fn ufw_rules(&self) -> Vec<String> {
-        let panel = format!("{}/tcp", self.panel_port);
-        let rest = self.rules.iter().filter(|x| **x != panel).cloned();
-        std::iter::once(panel.clone()).chain(rest).collect()
-    }
-
-    fn ufw_script(&self) -> String {
-        let allow: Vec<String> = self.ufw_rules().iter().map(|r| format!("ufw allow {r} >/dev/null")).collect();
-        format!("if ufw status 2>/dev/null | grep -q 'Status: active'; then {} && echo ufw-on; else echo ufw-off; fi", allow.join(" && "))
-    }
-
     fn ssh_hint(&self) -> String {
         match self.ssh_port {
             Some(p) => format!("ssh -p {p} {}", self.target),
@@ -256,40 +165,6 @@ impl Plan {
                 format!("Open in the new server's ufw the panel's port and what this one lets in for mikan: {}", self.ufw_rules().join(" "))
             }
             Step::StopOld => "Stop the panel here, its payment adapters and its daily update".into(),
-        }
-    }
-
-    /// The step as commands to run by hand. sudo: the user there is not root; copied: the
-    /// backup is on the new server already.
-    fn by_hand(&self, step: Step, name: Option<&str>, sudo: bool, copied: bool) -> Vec<String> {
-        let file = name.unwrap_or("<the backup>");
-        let su = if sudo { "sudo " } else { "" };
-        let on_new = |c: &str| format!("on the new server ({}): {c}", self.ssh_hint());
-        match step {
-            Step::Check => vec![self.ssh_hint()],
-            Step::Backup => vec!["mikan backup".into()],
-            Step::Install => vec![on_new(&format!(
-                "curl -fsSL https://github.com/{REPO}/releases/latest/download/install.sh | {su}bash -s -- {}",
-                self.install_flags()
-            ))],
-            Step::Copy => {
-                let port = self.ssh_port.map(|p| format!("-P {p} ")).unwrap_or_default();
-                // scp reads the colon of an IPv6 address as the path's.
-                let to = match self.target.rsplit_once('@') {
-                    Some((u, h)) if h.contains(':') => format!("{u}@[{h}]"),
-                    None if self.target.contains(':') => format!("[{}]", self.target),
-                    _ => self.target.clone(),
-                };
-                vec![format!("scp {port}{DIR}/backups/{file} {to}:")]
-            }
-            Step::Restore if copied => vec![on_new(&format!("{su}mikan restore {REMOTE_BACKUPS}/{file}"))],
-            Step::Restore => vec![on_new(&format!("{su}mikan restore ~/{file}"))],
-            Step::Firewall => vec![on_new(&self.ufw_rules().iter().map(|r| format!("{su}ufw allow {r}")).collect::<Vec<_>>().join("; "))],
-            Step::StopOld => vec![
-                format!("[ -e {ADDONS_COMPOSE} ] && docker compose -p mikan-addons -f {ADDONS_COMPOSE} down"),
-                format!("docker compose --project-directory {DIR} stop"),
-                format!("systemctl disable --now {UPDATE_TIMER}"),
-            ],
         }
     }
 
@@ -491,85 +366,6 @@ fn run(plan: &Plan, step: Step, st: &mut State, r: &mut dyn Runner) -> Result<()
     Ok(())
 }
 
-/// The move through the system's ssh and this server.
-struct System {
-    target: String,
-    ssh_port: Option<u16>,
-}
-
-impl System {
-    fn ssh(&self) -> Command {
-        let mut c = Command::new("ssh");
-        // Never a password prompt: the key, the agent or nothing. A dead connection ends
-        // in two minutes, a long install with no output keeps it.
-        c.args(["-o", "BatchMode=yes", "-o", "ConnectTimeout=20", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=8"]);
-        if let Some(p) = self.ssh_port {
-            c.args(["-p", &p.to_string()]);
-        }
-        c.arg("--").arg(&self.target);
-        c
-    }
-}
-
-impl Runner for System {
-    fn remote(&mut self, command: &str, input: Option<&Path>, capture: bool) -> Result<String> {
-        let mut c = self.ssh();
-        c.arg(command);
-        c.stdin(match input {
-            Some(f) => Stdio::from(File::open(f).with_context(|| format!("open {}", f.display()))?),
-            None => Stdio::null(),
-        });
-        if capture {
-            let out = c.stderr(Stdio::inherit()).output().context("ssh")?;
-            if !out.status.success() {
-                bail!("ssh: exit status {}", out.status.code().unwrap_or(-1));
-            }
-            return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
-        }
-        let status = c.status().context("ssh")?;
-        if !status.success() {
-            bail!("exit status {}", status.code().unwrap_or(-1));
-        }
-        Ok(String::new())
-    }
-
-    fn backup(&mut self) -> Result<PathBuf> {
-        crate::backup::backup(&mut crate::out)
-    }
-
-    fn sha256(&mut self, file: &Path) -> Result<String> {
-        let mut f = File::open(file).with_context(|| format!("open {}", file.display()))?;
-        let mut h = Sha256::new();
-        let mut buf = vec![0u8; 1 << 16];
-        loop {
-            let n = f.read(&mut buf)?;
-            if n == 0 {
-                break;
-            }
-            h.update(&buf[..n]);
-        }
-        Ok(h.finalize().iter().map(|x| format!("{x:02x}")).collect())
-    }
-
-    fn stop_old(&mut self) -> Result<()> {
-        let _lock = lock::acquire(lock::Wait::Block, &mut crate::out)?;
-        crate::addon::down();
-        docker::compose_run(&["stop"])?;
-        if Path::new("/etc/systemd/system").join(UPDATE_TIMER).exists() {
-            system::run_quiet("systemctl", &["disable", "--now", UPDATE_TIMER]).context("turn the daily update off")?;
-        }
-        Ok(())
-    }
-
-    fn latest_stable(&mut self) -> Result<String> {
-        Ok(release::find(None, release::Channel::Stable)?.manifest.version)
-    }
-
-    fn say(&mut self, line: &str) {
-        crate::out(line);
-    }
-}
-
 /// `mikan move`.
 pub fn run_move(a: &MoveArgs) -> Result<()> {
     if !system::is_root() {
@@ -596,7 +392,9 @@ pub fn run_move(a: &MoveArgs) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testdir::tmpdir;
+    use crate::release::REPO;
+    use std::process::Command;
+
     use clap::Parser;
 
     #[derive(Parser)]
@@ -666,88 +464,6 @@ mod tests {
         p.rules.insert(0, "21355/tcp".into());
         assert_eq!(p.ufw_rules(), ["21355/tcp", "2097/tcp", "20000:20100/udp"], "the panel's port once");
         assert!(p.describe(Step::Install, None).contains("port 21355"));
-    }
-
-    #[test]
-    fn quoting_for_sh() {
-        assert_eq!(quote("a b"), "'a b'");
-        assert_eq!(quote("it's"), r"'it'\''s'");
-        assert_eq!(as_root(false, "id"), "sh -c 'id'");
-        assert_eq!(as_root(true, "echo 'x'"), r"sudo -n sh -c 'echo '\''x'\'''");
-        assert!(valid_backup_name("mikan-20261028-101500.tar.gz"));
-        assert!(!valid_backup_name("x;reboot.tar.gz") && !valid_backup_name(".x.tar.gz") && !valid_backup_name("mikan.tar"));
-    }
-
-    /// The scripts as the new server's shell reads them: each one parses, and the line ssh
-    /// carries gives sh the script as it was.
-    #[test]
-    fn the_scripts_parse_in_sh() {
-        let p = plan(&["root@new"]);
-        for s in [probe_script(), VERSION_PROBE.to_owned(), p.install_script(), p.ufw_script(), copy_script("mikan-1.tar.gz", SUM)] {
-            let line = as_root(false, &s);
-            for check in [&s, &line] {
-                let ok = Command::new("sh").args(["-n", "-c", check]).status().unwrap().success();
-                assert!(ok, "sh does not take: {check}");
-            }
-        }
-        let out = Command::new("sh").args(["-c", &as_root(false, r#"printf '%s|' "it's" '$HOME' "a b""#)]).output().unwrap();
-        assert_eq!(String::from_utf8_lossy(&out.stdout), "it's|$HOME|a b|");
-    }
-
-    /// The version probe reads what a server's settings say, in either form.
-    #[test]
-    fn the_version_probe_reads_the_settings() {
-        let d = tmpdir("version");
-        let script = VERSION_PROBE.replace("/opt/mikan", d.to_str().unwrap());
-        let run = || String::from_utf8(Command::new("sh").args(["-c", &script]).output().unwrap().stdout).unwrap();
-        assert_eq!(parse_version(&run()), None);
-        std::fs::write(
-            d.join("config.json"),
-            "{\n  \"MIKAN_MODE\": \"panel\",\n  \"MIKAN_VERSION\": \"0.5.2.1-rc.2\",\n  \"PANEL_PORT\": \"1\"\n}\n",
-        )
-        .unwrap();
-        assert_eq!(parse_version(&run()).as_deref(), Some("0.5.2.1-rc.2"));
-        std::fs::remove_file(d.join("config.json")).unwrap();
-        std::fs::write(d.join(".env"), "PANEL_PORT=1\nMIKAN_VERSION=0.4.9\n").unwrap();
-        assert_eq!(parse_version(&run()).as_deref(), Some("0.4.9"));
-        let _ = std::fs::remove_dir_all(&d);
-    }
-
-    /// The copy takes its name only when its sha256 is the one sent along, and a damaged one
-    /// leaves nothing behind.
-    #[test]
-    fn the_copy_is_checked_before_it_takes_its_name() {
-        let d = tmpdir("copy");
-        let dir = d.join("backups");
-        let data = b"the archive";
-        let want = release::sha256_hex(data);
-        let copy = |want: &str| {
-            let mut c = Command::new("sh")
-                .args(["-c", &copy_script_in(dir.to_str().unwrap(), "mikan-1.tar.gz", want)])
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .spawn()
-                .unwrap();
-            std::io::Write::write_all(&mut c.stdin.take().unwrap(), data).unwrap();
-            String::from_utf8(c.wait_with_output().unwrap().stdout).unwrap()
-        };
-        let left = || std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect::<Vec<_>>();
-        assert_eq!(copy(&"0".repeat(64)).trim(), "copy-damaged");
-        assert!(left().is_empty(), "a damaged copy is removed: {:?}", left());
-        assert_eq!(copy(&want).trim(), "copy-ok");
-        assert_eq!(left(), ["mikan-1.tar.gz"]);
-        assert_eq!(std::fs::read(dir.join("mikan-1.tar.gz")).unwrap(), data);
-        let _ = std::fs::remove_dir_all(&d);
-    }
-
-    #[test]
-    fn the_probe() {
-        assert_eq!(parse_probe(""), Probe { installed: false, node: false, curl: true, version: None });
-        assert_eq!(
-            parse_probe("installed\nnode\nno-curl\nversion=0.5.2.0\n"),
-            Probe { installed: true, node: true, curl: false, version: Some("0.5.2.0".into()) }
-        );
-        assert_eq!(parse_probe("version=\n").version, None);
     }
 
     /// The new server and this one as the test says they answer.
@@ -1001,5 +717,21 @@ mod tests {
         let e = execute(&plan(&["root@new"]), &mut f).unwrap_err();
         assert!(format!("{e:#}").contains("damaged on the way and removed"), "{e:#}");
         assert!(!f.restored());
+    }
+
+    /// The scripts as the new server's shell reads them: each one parses, and the line ssh
+    /// carries gives sh the script as it was.
+    #[test]
+    fn the_scripts_parse_in_sh() {
+        let p = plan(&["root@new"]);
+        for s in [probe_script(), VERSION_PROBE.to_owned(), p.install_script(), p.ufw_script(), copy_script("mikan-1.tar.gz", SUM)] {
+            let line = as_root(false, &s);
+            for check in [&s, &line] {
+                let ok = Command::new("sh").args(["-n", "-c", check]).status().unwrap().success();
+                assert!(ok, "sh does not take: {check}");
+            }
+        }
+        let out = Command::new("sh").args(["-c", &as_root(false, r#"printf '%s|' "it's" '$HOME' "a b""#)]).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "it's|$HOME|a b|");
     }
 }
