@@ -49,6 +49,11 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		{"DELETE FROM tariff_pools WHERE pool_id = 1", "tariff_pools", "tariff_pools_pool"},
 		{"SELECT id FROM slots WHERE state = 'free' ORDER BY id LIMIT 1", "slots", "slots_free"},
 		{"SELECT user_id, sum(remaining) FROM traffic_grants WHERE remaining > 0 GROUP BY user_id", "traffic_grants", "traffic_grants_spendable"},
+		// Migration 0097: the housekeeping's rounds of ten minutes.
+		{"SELECT * FROM bound_devices WHERE last_seen < 1 ORDER BY last_seen LIMIT 100", "bound_devices", "bound_devices_last_seen"},
+		{"DELETE FROM device_bans WHERE until IS NOT NULL AND until <= 1", "device_bans", "device_bans_until"},
+		{"DELETE FROM payment_access_traffic WHERE expired_at < 1", "payment_access_traffic", "payment_access_traffic_expired"},
+		{"SELECT user_id, expired_at, bytes FROM payment_access_traffic WHERE expired_at >= 1", "payment_access_traffic", "payment_access_traffic_expired"},
 	} {
 		rows, err := conn.QueryContext(ctx, "EXPLAIN "+c.sql)
 		if err != nil {
