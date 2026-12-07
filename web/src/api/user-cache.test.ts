@@ -2,14 +2,14 @@ import { QueryClient, type InfiniteData } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import { appReportKey } from "./app-reports";
 import type { User } from "./client";
-import { putUser, qk } from "./hooks";
+import { putUser, qk, usersMoreOptions } from "./hooks";
 import { boundaryOf, DEVICE_VIEWS, moreStale, touchedByUser, USER_VIEWS, userIdOf, userOf, withUserRow, type UsersPage } from "./user-cache";
 
 /** A user as the list gives it; only what the tests read is meaningful. */
 const user = (id: number, name = `user-${id}`) => ({ id, name, sub_url: `https://vpn.example.com/sub/${id}`, state: "active" }) as unknown as User;
 const page = (total: number, ...ids: number[]): UsersPage =>
   ({ items: ids.map((id) => user(id)), total, counts: { active: 0, all: 0, disabled: 0, expired: 0, expiring: 0, limited: 0 }, folder_counts: {}, group_counts: {}, source_counts: {}, users_total: total, hidden_total: 0 }) as UsersPage;
-const filter = { state: "all", q: "" };
+const filter = { state: "all", q: "" } as const;
 
 describe("the user an answer carries", () => {
   it("is the answer itself, a new link's without how the bot sent it, or a next tariff's", () => {
@@ -95,6 +95,21 @@ describe("the pages after the first page of the users page", () => {
     // A page loaded after the end moved, with the pages before it read at the old end.
     const moved = page(602, 10, 9, 8);
     expect(moreStale(moved, [...after, { ...page(602, 3, 2), after: boundaryOf(moved) }])).toBe(true);
+  });
+
+  it("keep where the first page ended when they were asked for: a poll of it that comes meanwhile reads them again", async () => {
+    const qc = new QueryClient();
+    const first = qk.usersHead(filter, 3);
+    qc.setQueryData(first, page(6, 16, 15, 14));
+    const ask = async () => {
+      // Client 17 is added after the panel read this page, and a poll of the first page sent
+      // after this page came back before it: 14 is pushed out of the first page, into no page.
+      qc.setQueryData(first, page(7, 17, 16, 15));
+      return page(6, 13, 12, 11);
+    };
+    const more = await qc.fetchInfiniteQuery(usersMoreOptions(filter, 3, 3, ask));
+    expect(more.pages[0]!.after).toBe(boundaryOf(page(6, 16, 15, 14)));
+    expect(moreStale(qc.getQueryData(first), more.pages)).toBe(true);
   });
 
   it("are nothing to read again before there are any, or before the first page came", () => {

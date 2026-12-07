@@ -1,6 +1,6 @@
 // The users (clients): the lists, a user's card and its views, and what a change of them reads
 // again (user-cache.ts says how).
-import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData, type QueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { infiniteQueryOptions, keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData, type QueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import type { UsersSearch } from "../../admin/search";
 import { offsetAfter } from "../../lib/paging";
@@ -54,19 +54,42 @@ export type UsersPages = {
   nextPageError: unknown;
 };
 
+/** A page of a list of users `offset` rows in, as the panel gives it. */
+type UsersAsk = (offset: number, signal: AbortSignal) => Promise<UsersPage>;
+
+/**
+ * The pages after the first one of the users page's list, from `firstEnd` rows in: where the
+ * first page ended, so a row it had to leave out is not skipped.
+ */
+export function usersMoreOptions(f: UsersFilter, limit: number, firstEnd: number, ask: UsersAsk) {
+  return infiniteQueryOptions({
+    queryKey: qk.usersMore(f, limit),
+    initialPageParam: firstEnd,
+    // Each page keeps where the first page (as the cache has it) ended when the page was asked
+    // for, not when it came: a poll of the first page that comes meanwhile may count a client
+    // added after the page was read, and the page would seem to follow it (moreStale). At worst
+    // the pages are read once more, never with a row left out.
+    queryFn: async ({ pageParam, signal, client }): Promise<MorePage> => {
+      const after = boundaryOf(client.getQueryData<UsersPage>(qk.usersHead(f, limit)));
+      return { ...(await ask(pageParam, signal)), after };
+    },
+    getNextPageParam: (last, _pages, offset) => offsetAfter(offset, last),
+  });
+}
+
 /**
  * The users page's list, a page at a time. The first page alone is polled and asked again
  * when the tab comes back: it holds the counts and the top of the list, and every page asked
  * again at each poll and each change cost the panel a scan of all its users a page. The pages
  * after it ("show more") are asked again when who is in the list may have changed: a user
  * added or deleted here, a bulk action, or a first page that ends elsewhere than when they
- * were read (a client added or gone in the background, moreStale). A change of one user puts
- * its row in them from the answer (useUserMutation). A picker asks for fewer a page (`limit`)
- * and polls nothing.
+ * were asked for (a client added or gone in the background, moreStale). A change of one user
+ * puts its row in them from the answer (useUserMutation). A picker asks for fewer a page
+ * (`limit`) and polls nothing.
  */
 export function useUsersPages(f: UsersFilter, opts: { limit?: number; poll?: boolean } = {}): UsersPages {
   const limit = opts.limit ?? USERS_PAGE;
-  const ask = (offset: number, signal: AbortSignal) => unwrap(api.GET("/api/v1/users", { params: { query: { ...usersQuery(f), limit, offset } }, signal }));
+  const ask: UsersAsk = (offset, signal) => unwrap(api.GET("/api/v1/users", { params: { query: { ...usersQuery(f), limit, offset } }, signal }));
   const head = useQuery({
     queryKey: qk.usersHead(f, limit),
     queryFn: ({ signal }) => ask(0, signal),
@@ -80,12 +103,7 @@ export function useUsersPages(f: UsersFilter, opts: { limit?: number; poll?: boo
   const [moreOf, setMoreOf] = useState<string | null>(null);
   const wanted = moreOf === filter;
   const more = useInfiniteQuery({
-    queryKey: qk.usersMore(f, limit),
-    // Where the first page ended: a row it had to leave out is not skipped.
-    initialPageParam: head.data?.items.length || limit,
-    // Each page keeps where the first page (as the cache has it) ended when it was read.
-    queryFn: async ({ pageParam, signal, client }): Promise<MorePage> => ({ ...(await ask(pageParam, signal)), after: boundaryOf(client.getQueryData<UsersPage>(qk.usersHead(f, limit))) }),
-    getNextPageParam: (last, _pages, offset) => offsetAfter(offset, last),
+    ...usersMoreOptions(f, limit, head.data?.items.length || limit, ask),
     enabled: wanted,
     staleTime: MORE_FRESH_MS,
     refetchOnWindowFocus: false,
