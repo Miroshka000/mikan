@@ -456,7 +456,7 @@ const DISTRO_PACKAGES: [&str; 7] =
 /// repository is not set up for.
 pub fn replace(mut line: impl FnMut(&str)) -> Result<()> {
     let repo = repo_here()?;
-    let snap = which("docker").is_some_and(|p| p.starts_with("/snap/"));
+    let snap = which("docker").is_some_and(|p| p.starts_with("/snap"));
     if snap {
         // snap keeps a snapshot of its data on removal.
         let mut cmd = Command::new("snap");
@@ -476,8 +476,13 @@ fn package_installed(name: &str) -> bool {
     output("dpkg-query", &["-W", "-f=${Status}", name]).is_some_and(|s| s.contains("install ok installed"))
 }
 
-fn which(cmd: &str) -> Option<String> {
-    output("sh", &["-c", &format!("command -v {cmd}")]).map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())
+/// Where cmd is on PATH, as `command -v` finds it: the first directory with an executable
+/// file of that name.
+fn which(cmd: &str) -> Option<std::path::PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        .map(|dir| dir.join(cmd))
+        .find(|p| fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0))
 }
 
 /// Installs Docker CE with compose v2 from Docker's apt repository (Ubuntu and Debian).
@@ -994,6 +999,13 @@ services:
         quiet.args(["-c", "exit 3"]);
         let err = format!("{}", stream(quiet, |_| {}).unwrap_err());
         assert!(err.ends_with("failed (exit status: 3)"), "{err}");
+    }
+
+    #[test]
+    fn a_command_is_found_on_the_path() {
+        let sh = which("sh").expect("sh is on PATH");
+        assert!(sh.is_absolute() && sh.ends_with("sh"), "{}", sh.display());
+        assert_eq!(which("mikan-no-such-command"), None);
     }
 
     // docker pull says why on stderr and may print its progress on stdout after it: the
