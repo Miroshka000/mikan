@@ -158,8 +158,9 @@ enum Cmd {
     /// Payment adapters of the marketplace: list, install, remove
     #[command(subcommand)]
     Addon(AddonCmd),
-    /// Node: take a new join key from the panel's Nodes page (asked for when not given;
-    /// MIKAN_JOIN_KEY works too: the key holds the node's private key, keep it out of ps)
+    /// Node: take a new join key from the panel's Nodes page, asked for unseen (MIKAN_JOIN_KEY
+    /// works too). The key holds the node's private key: written after join it stays in the
+    /// shell's history
     Join {
         key: Option<String>,
         /// Open the node's API port in ufw for this address only, the panel's
@@ -417,6 +418,24 @@ mod tests {
     #[test]
     fn the_commands_are_well_formed() {
         Cli::command().debug_assert();
+    }
+
+    // The panel's command gives --join alone and the key is asked for; a key after it, as older
+    // panels give it, still parses, and so does a flag after --join.
+    #[test]
+    fn install_takes_join_with_or_without_a_key() {
+        let install = |args: &[&str]| match parse(&[&["install"][..], args].concat()) {
+            Ok(Some(Cmd::Install(o))) => o,
+            _ => panic!("{args:?} does not parse"),
+        };
+        assert_eq!(install(&["--join"]).join.as_deref(), Some(""));
+        assert_eq!(install(&["--join", "mk1.key"]).join.as_deref(), Some("mk1.key"));
+        assert_eq!(install(&["--join=mk1.key"]).join.as_deref(), Some("mk1.key"));
+        let o = install(&["--join", "--yes", "--panel-ip", "203.0.113.7"]);
+        assert_eq!((o.join.as_deref(), o.yes), (Some(""), true));
+        assert!(o.panel_ip.is_some());
+        assert_eq!(install(&["--yes"]).join, None, "a panel");
+        assert!(parse(&["install", "--join", "a", "b"]).is_err(), "one key at most");
     }
 
     // on and off as before; the terminal only with a time of a week at most, and only for on.

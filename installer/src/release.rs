@@ -36,9 +36,17 @@ pub const REPO: &str = "Miroshka000/mikan";
 /// as internal/release checks it.
 const IMAGE_PREFIX: &str = "ghcr.io/miroshka000/";
 
-/// Installs a node of an existing panel on a fresh server (internal/release.JoinCommand).
-pub fn join_command(key: &str) -> String {
-    format!("curl -fsSL https://github.com/{REPO}/releases/latest/download/install.sh | sudo bash -s -- --join {key}")
+/// Installs a node of a panel of this version on a fresh server (internal/release.NodeJoinCommand,
+/// byte for byte: testdata/join-commands.json holds both to it). The key is not in it: the
+/// installer asks for it, so it stays out of the process list and the shell's history. The
+/// installer is the panel's own release, beta or not (the stable one may not ask for the key
+/// yet); a build that is no release takes the latest one.
+pub fn join_command(version: &str) -> String {
+    if valid_version(version) {
+        format!("curl -fsSL https://github.com/{REPO}/releases/download/v{version}/install.sh | sudo bash -s -- --release {version} --join")
+    } else {
+        format!("curl -fsSL https://github.com/{REPO}/releases/latest/download/install.sh | sudo bash -s -- --join")
+    }
 }
 
 pub fn latest_url() -> String {
@@ -671,10 +679,6 @@ mod tests {
         );
         let owner = REPO.split('/').next().unwrap().to_lowercase();
         assert_eq!(IMAGE_PREFIX, format!("ghcr.io/{owner}/"), "the image namespace is not the repository owner's");
-        assert!(
-            go.contains("/releases/latest/download/install.sh | sudo bash\"") && go.contains("\" -s -- --join \""),
-            "internal/release.JoinCommand differs"
-        );
         assert_eq!(keys().unwrap().len(), RELEASE_KEYS.len());
         catalog_key().unwrap();
     }
@@ -886,6 +890,28 @@ mod tests {
         fallback("a manifest of another version");
         f.files.borrow_mut().clear();
         assert!(f.find(Some("0.4.5"), Channel::Stable).is_err(), "nothing at all");
+    }
+
+    // testdata/join-commands.json is run by the panel's tests as well (internal/release,
+    // NodeJoinCommand): the panel's Nodes page and this menu give the same command, byte for
+    // byte. It never carries the key, and a version is put into it only when it is one.
+    #[test]
+    fn join_commands() {
+        #[derive(Deserialize)]
+        struct Case {
+            version: String,
+            command: String,
+        }
+        #[derive(Deserialize)]
+        struct Table {
+            commands: Vec<Case>,
+        }
+        let table: Table = serde_json::from_str(include_str!("../../testdata/join-commands.json")).unwrap();
+        assert!(table.commands.iter().any(|c| valid_version(&c.version)) && table.commands.iter().any(|c| !valid_version(&c.version)));
+        for c in &table.commands {
+            assert_eq!(join_command(&c.version), c.command, "join_command({:?})", c.version);
+            assert!(c.command.ends_with(" --join"), "{:?}: the key goes after --join, asked for", c.version);
+        }
     }
 
     // testdata/versions.json is run by the panel's tests as well (internal/release): both

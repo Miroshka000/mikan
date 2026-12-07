@@ -468,19 +468,59 @@ pub fn link_after_restore(yes: bool) {
     }
 }
 
-/// The join key: from the command line, or from the environment (MIKAN_JOIN_KEY), or typed
-/// or piped in. The key holds the node's private key, so the last two keep it out of the
-/// process list and the shell's history.
+/// Gives a node's join key without the command line.
+pub const JOIN_ENV: &str = "MIKAN_JOIN_KEY";
+
+/// Where a join key comes from.
+#[derive(Debug, PartialEq, Eq)]
+pub enum KeyFrom {
+    /// The command line, which keeps it in the shell's history and shows it in the process list.
+    Line(String),
+    Env(String),
+    Prompt,
+}
+
+/// The source of a join key: arg (empty is none, as `--join` alone gives it), else env, else
+/// the prompt.
+pub fn key_from(arg: Option<String>, env: Option<String>) -> KeyFrom {
+    let given = |k: Option<String>| k.map(|k| k.trim().to_owned()).filter(|k| !k.is_empty());
+    match (given(arg), given(env)) {
+        (Some(k), _) => KeyFrom::Line(k),
+        (None, Some(k)) => KeyFrom::Env(k),
+        (None, None) => KeyFrom::Prompt,
+    }
+}
+
+/// MIKAN_JOIN_KEY, when it holds a key.
+pub fn join_env() -> Option<String> {
+    match key_from(None, std::env::var(JOIN_ENV).ok()) {
+        KeyFrom::Env(k) => Some(k),
+        _ => None,
+    }
+}
+
+/// The join key: from the command line, from MIKAN_JOIN_KEY, or typed (unseen) or piped in.
+/// The key holds the node's private key: the last three keep it out of the process list and
+/// the shell's history, and a key on the command line gets a warning.
 pub fn join_key(arg: Option<String>) -> Result<String> {
-    let key = match arg.or_else(|| std::env::var("MIKAN_JOIN_KEY").ok()) {
-        Some(k) => k,
-        None => read_install_input("Join key (from the panel's Nodes page): ").context("read the join key")?,
+    let key = match key_from(arg, std::env::var(JOIN_ENV).ok()) {
+        KeyFrom::Line(k) => {
+            warn("the join key on the command line stays in the shell's history: next time leave it out and paste it when asked");
+            k
+        }
+        KeyFrom::Env(k) => k,
+        KeyFrom::Prompt => read_join_key()?.trim().to_owned(),
     };
-    let key = key.trim().to_owned();
     if key.is_empty() {
-        bail!("no join key: pass it, set MIKAN_JOIN_KEY, or paste it when asked");
+        bail!("no join key: paste it when asked, or set MIKAN_JOIN_KEY");
     }
     Ok(key)
+}
+
+fn read_join_key() -> Result<String> {
+    const PROMPT: &str = "Join key (from the panel's Nodes page): ";
+    let key = if std::io::stdin().is_terminal() { read_secret(PROMPT, "join key") } else { read_install_input(PROMPT) };
+    key.context("read the join key")
 }
 
 pub fn read_install_input(prompt: &str) -> Result<String> {
@@ -698,6 +738,19 @@ mod tests {
         assert!(!shows_link(true, true), "-y: a script, or mikan move");
         assert!(!shows_link(false, false), "a pipe or a log");
         assert!(!shows_link(false, true));
+    }
+
+    // A key after --join (or after join) is taken, with a warning; --join alone, as the panel's
+    // command gives it, reads MIKAN_JOIN_KEY or asks.
+    #[test]
+    fn where_the_join_key_comes_from() {
+        let s = |v: &str| Some(v.to_owned());
+        assert_eq!(key_from(s(" mk1.line\n"), s("mk1.env")), KeyFrom::Line("mk1.line".into()));
+        assert_eq!(key_from(s(""), s(" mk1.env ")), KeyFrom::Env("mk1.env".into()));
+        assert_eq!(key_from(None, s("mk1.env")), KeyFrom::Env("mk1.env".into()));
+        assert_eq!(key_from(s("  "), None), KeyFrom::Prompt);
+        assert_eq!(key_from(None, s("")), KeyFrom::Prompt);
+        assert_eq!(key_from(None, None), KeyFrom::Prompt);
     }
 
     // The terminal's line says how it stands and what to run; with support access off there is

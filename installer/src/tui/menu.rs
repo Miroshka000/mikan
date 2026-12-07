@@ -111,6 +111,15 @@ fn job(f: impl FnOnce() -> anyhow::Result<String> + Send + 'static) -> Job {
     Task::start(move || f().map_err(|e| format!("{e:#}")))
 }
 
+/// What to do on a new node's server: the command apart from the key, which the installer
+/// asks for, so the key stays out of the command line and the shell's history.
+fn new_node_text(name: &str, version: &str, key: &str) -> String {
+    format!(
+        "Node {name} is added. On its server, as root:\n\n1. Run this command:\n{}\n\n2. When it asks for the join key, paste this one:\n{key}",
+        release::join_command(version)
+    )
+}
+
 /// Runs `mikan admin …` in the panel and returns what it printed.
 fn admin_text(args: &[&str]) -> anyhow::Result<String> {
     let out = docker::check(docker::admin(args, None)?)?;
@@ -504,14 +513,17 @@ impl Menu {
                 });
                 return;
             }
-            Act::NodeHost(name) => (
-                "New node",
-                job(move || {
-                    let out = docker::check(docker::admin(&["node", "add", "--name", name.as_str(), "--host", value.as_str()], None)?)?;
-                    let key = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-                    Ok(format!("Node {name} is added. On its server, as root, run:\n\n{}", release::join_command(&key)))
-                }),
-            ),
+            Act::NodeHost(name) => {
+                let version = self.version.clone();
+                (
+                    "New node",
+                    job(move || {
+                        let out = docker::check(docker::admin(&["node", "add", "--name", name.as_str(), "--host", value.as_str()], None)?)?;
+                        let key = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+                        Ok(new_node_text(&name, &version, &key))
+                    }),
+                )
+            }
             Act::NodeKey => (
                 "New node key",
                 job(move || {

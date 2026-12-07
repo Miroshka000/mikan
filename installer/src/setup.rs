@@ -56,12 +56,13 @@ pub struct Options {
     /// rule for Let's Encrypt instead (with --yes it is added, tested and reloaded)
     #[arg(long)]
     pub no_proxy_rule: bool,
-    /// Install a node of another panel with the key from its Nodes page. The key holds the
-    /// node's private key: MIKAN_JOIN_KEY keeps it out of the process list.
-    #[arg(long, value_name = "KEY", env = "MIKAN_JOIN_KEY", hide_env_values = true)]
+    /// Install a node of another panel: the key from its Nodes page is asked for, unseen (or
+    /// taken from MIKAN_JOIN_KEY). It holds the node's private key: a key written after --join
+    /// still works, but stays in the shell's history and the process list
+    #[arg(long, value_name = "KEY", num_args = 0..=1, default_missing_value = "")]
     pub join: Option<String>,
     /// A node: open its API port in ufw for this address only, the panel's (all by default)
-    #[arg(long, value_name = "IP", requires = "join")]
+    #[arg(long, value_name = "IP")]
     pub panel_ip: Option<IpAddr>,
     /// An image instead of the latest release, for tests
     #[arg(long, value_name = "IMAGE", conflicts_with = "image_tar")]
@@ -795,21 +796,24 @@ pub fn unfinished_install() -> bool {
 /// an installed server it opens the menu, or with --yes updates: the one-line install
 /// is also how a server of 0.3.8 and before moves to this installer. An install that
 /// stopped half way is continued, in the plain mode, from what its settings say.
-pub fn install(opts: Options) -> Result<()> {
+pub fn install(mut opts: Options) -> Result<()> {
     let root = Path::new(DIR);
     if unfinished(root) {
         crate::out("An earlier install did not finish: continuing it.");
-        return plain(opts, Some(Config::load(root)?));
+        let earlier = Config::load(root)?;
+        // A node's install that stopped has its key in its settings: it is not asked again.
+        if earlier.get("MIKAN_NODE_JOIN").is_none() {
+            resolve_join(&mut opts)?;
+        }
+        return plain(opts, Some(earlier));
     }
     if crate::config::installed(root) {
-        let join = match &opts.join {
-            Some(_) => Some(crate::ops::Install::load()?.node),
-            None => None,
-        };
-        if join == Some(false) {
+        let joining = opts.join.is_some() || crate::ops::join_env().is_some();
+        if joining && !crate::ops::Install::load()?.node {
             bail!("this server runs a mikan panel: a node of another panel needs a server of its own");
         }
-        if join.is_none() && crate::tui::interactive() && !opts.yes {
+        resolve_join(&mut opts)?;
+        if opts.join.is_none() && crate::tui::interactive() && !opts.yes {
             return crate::tui::menu();
         }
         crate::out(&format!("mikan is already installed in {DIR}: updating it."));
@@ -823,10 +827,25 @@ pub fn install(opts: Options) -> Result<()> {
             None => Ok(()),
         };
     }
+    resolve_join(&mut opts)?;
     if crate::tui::interactive() && !opts.yes {
         return crate::tui::wizard(opts);
     }
     plain(opts, None)
+}
+
+/// The key of a node's install, asked for before anything runs: `--join` alone (the panel's
+/// command) asks for it unseen or takes MIKAN_JOIN_KEY, a key after it is taken with a
+/// warning (ops::join_key), and MIKAN_JOIN_KEY without --join makes a node as it did.
+fn resolve_join(opts: &mut Options) -> Result<()> {
+    opts.join = match opts.join.take() {
+        Some(arg) => Some(crate::ops::join_key(Some(arg))?),
+        None => crate::ops::join_env(),
+    };
+    if opts.panel_ip.is_some() && opts.join.is_none() {
+        bail!("--panel-ip is for a node: add --join");
+    }
+    Ok(())
 }
 
 /// The install without the TUI: every step as a line.

@@ -120,3 +120,17 @@ fn a_restore_forgets_what_was_read_from_the_panel() {
     assert!(m.url.idle() && m.nodes.idle() && m.scan.idle() && m.rows.is_empty(), "read again when their sections open");
     assert!(m.farewell().is_none(), "the link of before the restore is not printed");
 }
+
+// A new node's steps give the command and the key apart: the command is the panel's own
+// release's and holds no key, which the installer asks for.
+#[test]
+fn a_new_node_gets_the_command_and_the_key_apart() {
+    let key = "mk1.AbCdEfGhIjKlMnOpQrStUvWxYz0123456789";
+    let text = new_node_text("de-1", "0.5.2.1", key);
+    let lines: Vec<&str> = text.lines().collect();
+    let command = release::join_command("0.5.2.1");
+    assert!(lines.contains(&command.as_str()), "the command alone on its line: {text}");
+    assert!(lines.contains(&key), "the key alone on its line: {text}");
+    assert!(!command.contains(key) && command.contains("--release 0.5.2.1 --join"), "{command}");
+    assert!(text.starts_with("Node de-1 is added."));
+}

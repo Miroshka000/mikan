@@ -50,7 +50,7 @@ sign() { openssl pkeyutl -sign -inkey "$tmp/key.pem" -rawin -in "$1" | base64 | 
 release() {
   d="$releases/download/v$1"
   mkdir -p "$d"
-  printf '#!/bin/sh\nif [ "${1:-}" = sub ] && [ "${2:-}" = --help ]; then exit %s; fi\necho "mikan %s $*" >"$TEST_STATE/ran"\n' "${3:-0}" "$1" >"$d/mikan-$arch"
+  printf '#!/bin/sh\nif [ "${1:-}" = sub ] && [ "${2:-}" = --help ]; then exit %s; fi\necho "mikan %s $*" >"$TEST_STATE/ran"\nif [ -n "${READ_STDIN:-}" ]; then cat >"$TEST_STATE/stdin"; fi\n' "${3:-0}" "$1" >"$d/mikan-$arch"
   sum=$(sha256sum "$d/mikan-$arch" | cut -d' ' -f1)
   printf '{\n  "version": "%s",\n  "installer": {\n    "%s": {\n      "url": "https://github.com/Miroshka000/mikan/releases/download/v%s/mikan-%s",\n      "sha256": "%s"\n    }\n  }\n}\n' \
     "${2:-$1}" "$arch" "$1" "$arch" "$sum" >"$d/manifest.json"
@@ -151,4 +151,58 @@ rm -f /usr/local/bin/mikan "$tmp/ran"
 if sh "$tmp/install.sh" >"$tmp/output" 2>&1; then echo 'a bad signature must fail' >&2; exit 1; fi
 grep -q 'nothing is installed' "$tmp/output"
 [ ! -e /usr/local/bin/mikan ] && [ ! -e "$tmp/ran" ]
+
+# A panel's join command names its own release: that release's installer runs, beta or not,
+# without the index, and `mikan install` gets the other arguments in their order, without
+# --release.
+pinned_run() {
+  want=$1
+  shift
+  rm -f /usr/local/bin/mikan "$tmp/ran"
+  : >"$tmp/urls"
+  sh "$tmp/install.sh" "$@" >"$tmp/output" 2>&1 || { cat "$tmp/output" >&2; echo "install.sh $* failed" >&2; exit 1; }
+  [ "$(cat "$tmp/ran")" = "$want" ] || { echo "install.sh $*: ran $(cat "$tmp/ran"), want $want" >&2; exit 1; }
+  if grep -Eq 'updates/index|latest/download' "$tmp/urls"; then echo "install.sh $*: the release asked for was not the one taken" >&2; exit 1; fi
+}
+pinned_run 'mikan 0.5.0.2-rc.1 install --join' --release 0.5.0.2-rc.1 --join
+pinned_run 'mikan 0.5.0.1 install --join --yes' --join --release=0.5.0.1 --yes
+pinned_run 'mikan 0.5.0.1 install --join KEY' --join KEY --release 0.5.0.1
+pinned_run 'mikan 0.5.0.1 install --yes -- --release 0.4.5' --release 0.5.0.1 --yes -- --release 0.4.5
+# Piped to bash as the one-line command is, with no terminal (CI has none): the installer reads
+# nothing of the rest of the script, which would be the join key it asks for.
+if ! (exec </dev/tty) 2>/dev/null; then
+  rm -f /usr/local/bin/mikan "$tmp/ran" "$tmp/stdin"
+  cat "$tmp/install.sh" | READ_STDIN=1 bash -s -- --release 0.5.0.1 --join >"$tmp/output" 2>&1 || { cat "$tmp/output" >&2; exit 1; }
+  [ "$(cat "$tmp/ran")" = 'mikan 0.5.0.1 install --join' ]
+  if [ ! -e "$tmp/stdin" ] || [ -s "$tmp/stdin" ]; then
+    echo "the installer was given the rest of the script on stdin: $(cat "$tmp/stdin" 2>/dev/null)" >&2
+    exit 1
+  fi
+fi
+# A refused install installs and starts nothing.
+install_fails() {
+  want=$1
+  shift
+  rm -f /usr/local/bin/mikan "$tmp/ran"
+  : >"$tmp/urls"
+  if sh "$tmp/install.sh" "$@" >"$tmp/output" 2>&1; then
+    echo "install.sh $* should fail with: $want" >&2
+    exit 1
+  fi
+  grep -qF "$want" "$tmp/output" || { cat "$tmp/output" >&2; exit 1; }
+  [ ! -e /usr/local/bin/mikan ] && [ ! -e "$tmp/ran" ]
+}
+# What is not one release is refused before anything is downloaded.
+args_refused() {
+  install_fails "$@"
+  [ ! -s "$tmp/urls" ] || { echo "install.sh $*: downloaded before it refused its arguments" >&2; exit 1; }
+}
+args_refused 'pass --release once' --release 0.5.0.1 --join --release 0.5.0.1
+args_refused 'invalid --release' --release v0.5.0.1 --join
+args_refused 'invalid --release' --release '0.5.0.1;id' --join
+args_refused 'invalid --release' --join --release
+args_refused 'invalid --release' --release= --join
+# The manifest must be of the release asked for.
+release 0.5.0.9 0.5.0.10
+install_fails 'the manifest is for another release' --release 0.5.0.9 --join
 echo 'install.sh: ok'
