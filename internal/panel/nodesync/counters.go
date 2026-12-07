@@ -25,6 +25,37 @@ const failedPullsBlank = 3
 
 func (s *Syncer) pullCounters(ctx context.Context) {
 	c, err := s.node.Counters(ctx)
+	if !s.liveView(c, err) {
+		return
+	}
+	epoch, seq, err := s.countersPos(ctx)
+	if err != nil {
+		s.log.Error("counters position", "err", err)
+		return
+	}
+	if c.Idle && c.Epoch == epoch {
+		return // no traffic, nothing cut: only the live view above was of use
+	}
+	now := s.m.now()
+	if !s.batchDue(ctx, c, epoch, seq, now) {
+		return
+	}
+	c = s.vet(c, now)
+	// See domain.CountTraffic for why READ COMMITTED is enough: batches of different nodes
+	// take turns on the users' rows instead of aborting each other.
+	err = s.m.st.TxRC(ctx, func(q *db.Queries) error { return s.storeBatch(ctx, q, c, epoch, now) })
+	if err != nil {
+		s.posKnown = false // read it again: the transaction may have committed after all
+		s.log.Error("store counters", "err", err)
+		return
+	}
+	s.stored(ctx, c, epoch, now)
+}
+
+// liveView keeps who the node's counters c say is online, for the live view; false when the
+// node did not answer (err). A node that has not answered failedPullsBlank times in a row
+// shows nobody.
+func (s *Syncer) liveView(c nodeapi.Counters, err error) bool {
 	if err != nil {
 		if s.counterFails++; s.counterFails >= failedPullsBlank {
 			none := map[string]nodeapi.Online{}
@@ -32,7 +63,7 @@ func (s *Syncer) pullCounters(ctx context.Context) {
 			noRelay := map[string]int{}
 			s.relayOnline.Store(&noRelay)
 		}
-		return
+		return false
 	}
 	s.counterFails = 0
 	online := c.Online
@@ -45,16 +76,12 @@ func (s *Syncer) pullCounters(ctx context.Context) {
 		relayOnline = map[string]int{}
 	}
 	s.relayOnline.Store(&relayOnline)
+	return true
+}
 
-	epoch, seq, err := s.countersPos(ctx)
-	if err != nil {
-		s.log.Error("counters position", "err", err)
-		return
-	}
-	if c.Idle && c.Epoch == epoch {
-		return // no traffic, nothing cut: only the live view above was of use
-	}
-	now := s.m.now()
+// batchDue says whether the batch c goes to PostgreSQL now, epoch and seq being the position
+// of the one stored last; one stored already is acknowledged when its time comes.
+func (s *Syncer) batchDue(ctx context.Context, c nodeapi.Counters, epoch string, seq int64, now time.Time) bool {
 	// A stored batch is acknowledged once storeInterval has passed since it was stored.
 	// Until then the node keeps offering it and cuts nothing new, so what comes meanwhile
 	// adds up on the node and goes to PostgreSQL in one batch as soon as it is cut: at most
@@ -66,12 +93,49 @@ func (s *Syncer) pullCounters(ctx context.Context) {
 		if (ackDue || s.lastStored.IsZero()) && s.m.mayAck(s.id) {
 			_ = s.node.Ack(ctx, c.Epoch, c.Seq)
 		}
-		return
+		return false
 	}
-	if c.Epoch == epoch && !s.lastStored.IsZero() && !ackDue {
-		return // a node that cut a batch anyway (an older one): it keeps it until then
+	// A node that cut a batch anyway (an older one) keeps it until then.
+	return c.Epoch != epoch || s.lastStored.IsZero() || ackDue
+}
+
+// storeBatch writes the batch c, which follows the position at epoch, in q.
+func (s *Syncer) storeBatch(ctx context.Context, q *db.Queries, c nodeapi.Counters, epoch string, now time.Time) error {
+	rows, err := q.SlotOwners(ctx, slotNames(c))
+	if err != nil {
+		return err
 	}
-	c = s.vet(c, now)
+	owner := make(map[string]int64, len(rows))
+	for _, r := range rows {
+		owner[r.SlotName] = r.UserID
+	}
+	b, renewal := s.trafficBatch(c, owner)
+	if err := domain.CountTraffic(ctx, q, b, now); err != nil {
+		return err
+	}
+	if err := addPaymentTraffic(ctx, q, renewal); err != nil {
+		return err
+	}
+	// Each slot's own total, main and pools: what every bound device used.
+	if err := countSlots(ctx, q, c, owner); err != nil {
+		return err
+	}
+	if err := countSites(ctx, q, c, owner, now); err != nil {
+		return err
+	}
+	if err := s.countRelay(ctx, q, c, now); err != nil {
+		return err
+	}
+	if c.Epoch != epoch {
+		if err := q.SetNodeState(ctx, db.SetNodeStateParams{Key: stateKeyOf("counters_epoch", s.id), Value: c.Epoch}); err != nil {
+			return err
+		}
+	}
+	return q.SetNodeState(ctx, db.SetNodeStateParams{Key: stateKeyOf("counters_seq", s.id), Value: strconv.FormatInt(c.Seq, 10)})
+}
+
+// slotNames are the slots of the batch c: of the main traffic and of the pools.
+func slotNames(c nodeapi.Counters) []string {
 	names := make([]string, 0, len(c.Slots)+len(c.Pools))
 	for slot := range c.Slots {
 		names = append(names, slot)
@@ -81,90 +145,67 @@ func (s *Syncer) pullCounters(ctx context.Context) {
 			names = append(names, slot)
 		}
 	}
-	// See domain.CountTraffic for why READ COMMITTED is enough: batches of different nodes
-	// take turns on the users' rows instead of aborting each other.
-	err = s.m.st.TxRC(ctx, func(q *db.Queries) error {
-		rows, err := q.SlotOwners(ctx, names)
-		if err != nil {
-			return err
+	return names
+}
+
+// trafficBatch adds the batch c up by user (owner: slot → user), and the renewal keys' by
+// user and expiry. Slots of the same user add up. Traffic past the base quota is taken from
+// the grants on the batch's transaction: a batch delivered again is skipped before it,
+// grants included.
+func (s *Syncer) trafficBatch(c nodeapi.Counters, owner map[string]int64) (domain.TrafficBatch, map[[2]int64]int64) {
+	b := domain.TrafficBatch{Main: map[int64]domain.Bytes{}, Pools: map[[2]int64]domain.Bytes{}, Node: s.id}
+	renewal := map[[2]int64]int64{} // user, expiry → bytes of the renewal keys
+	for slot, t := range c.Slots {
+		if id, expired, ok := domain.ParsePaymentSlot(slot); ok {
+			renewal[[2]int64{id, expired}] += t.Up + t.Down
+			continue
 		}
-		owner := make(map[string]int64, len(rows))
-		for _, r := range rows {
-			owner[r.SlotName] = r.UserID
+		if uid, ok := owner[slot]; ok {
+			cur := b.Main[uid]
+			b.Main[uid] = domain.Bytes{Up: cur.Up + t.Up, Down: cur.Down + t.Down}
 		}
-		// Slots of the same user add up. Traffic past the base quota is taken from the
-		// grants on the batch's transaction: a batch delivered again is skipped above,
-		// grants included.
-		b := domain.TrafficBatch{Main: map[int64]domain.Bytes{}, Pools: map[[2]int64]domain.Bytes{}, Node: s.id}
-		renewal := map[[2]int64]int64{} // user, expiry → bytes of the renewal keys
-		for slot, t := range c.Slots {
-			if id, expired, ok := domain.ParsePaymentSlot(slot); ok {
-				renewal[[2]int64{id, expired}] += t.Up + t.Down
-				continue
-			}
-			if uid, ok := owner[slot]; ok {
-				cur := b.Main[uid]
-				b.Main[uid] = domain.Bytes{Up: cur.Up + t.Up, Down: cur.Down + t.Down}
-			}
-		}
-		// Pool traffic counts to the pool, not to the main quota; the statistics take all.
-		for slot, pools := range c.Pools {
-			uid, ok := owner[slot]
-			if !ok {
-				continue
-			}
-			for pool, t := range pools {
-				id, err := strconv.ParseInt(pool, 10, 64)
-				if err != nil {
-					continue
-				}
-				k := [2]int64{uid, id}
-				cur := b.Pools[k]
-				b.Pools[k] = domain.Bytes{Up: cur.Up + t.Up, Down: cur.Down + t.Down}
-			}
-		}
-		if err := domain.CountTraffic(ctx, q, b, now); err != nil {
-			return err
-		}
-		if err := addPaymentTraffic(ctx, q, renewal); err != nil {
-			return err
-		}
-		// Each slot's own total, main and pools: what every bound device used.
-		if err := countSlots(ctx, q, c, owner); err != nil {
-			return err
-		}
-		if err := countSites(ctx, q, c, owner, now); err != nil {
-			return err
-		}
-		// What the relay carried for the other nodes' cascades is this node's load alone:
-		// the source nodes counted it for their users.
-		var relayUp, relayDown int64
-		for _, t := range c.Relay {
-			relayUp, relayDown = relayUp+t.Up, relayDown+t.Down
-		}
-		if relayUp != 0 || relayDown != 0 {
-			if err := q.AddNodeRelayTraffic(ctx, db.AddNodeRelayTrafficParams{NodeID: s.id, Hour: now.Unix() / 3600, Day: now.Unix() / 86400, Up: relayUp, Down: relayDown}); err != nil {
-				return err
-			}
-		}
-		if c.Epoch != epoch {
-			if err := q.SetNodeState(ctx, db.SetNodeStateParams{Key: stateKeyOf("counters_epoch", s.id), Value: c.Epoch}); err != nil {
-				return err
-			}
-		}
-		return q.SetNodeState(ctx, db.SetNodeStateParams{Key: stateKeyOf("counters_seq", s.id), Value: strconv.FormatInt(c.Seq, 10)})
-	})
-	if err != nil {
-		s.posKnown = false // read it again: the transaction may have committed after all
-		s.log.Error("store counters", "err", err)
-		return
 	}
+	// Pool traffic counts to the pool, not to the main quota; the statistics take all.
+	for slot, pools := range c.Pools {
+		uid, ok := owner[slot]
+		if !ok {
+			continue
+		}
+		for pool, t := range pools {
+			id, err := strconv.ParseInt(pool, 10, 64)
+			if err != nil {
+				continue
+			}
+			k := [2]int64{uid, id}
+			cur := b.Pools[k]
+			b.Pools[k] = domain.Bytes{Up: cur.Up + t.Up, Down: cur.Down + t.Down}
+		}
+	}
+	return b, renewal
+}
+
+// countRelay adds what the relay of the batch c carried for the other nodes' cascades: this
+// node's load alone, as the source nodes counted it for their users.
+func (s *Syncer) countRelay(ctx context.Context, q *db.Queries, c nodeapi.Counters, now time.Time) error {
+	var relayUp, relayDown int64
+	for _, t := range c.Relay {
+		relayUp, relayDown = relayUp+t.Up, relayDown+t.Down
+	}
+	if relayUp == 0 && relayDown == 0 {
+		return nil
+	}
+	return q.AddNodeRelayTraffic(ctx, db.AddNodeRelayTrafficParams{NodeID: s.id, Hour: now.Unix() / 3600, Day: now.Unix() / 86400, Up: relayUp, Down: relayDown})
+}
+
+// stored records that the batch c, which followed the position at epoch, is stored: it is
+// acknowledged at once when nothing holds it, and a new counter epoch re-bases the quotas.
+func (s *Syncer) stored(ctx context.Context, c nodeapi.Counters, epoch string, now time.Time) {
 	s.pos, s.posKnown = counterPos{epoch: c.Epoch, seq: c.Seq}, true
 	s.lastStored = now
 	s.m.noteBatch(s.id)
 	// An idle reply has no batch behind it: there is nothing for the node to drop, and it
 	// would answer the acknowledgement with stale_ack. A stored batch otherwise waits for
-	// its acknowledgement until storeInterval is over (above); with none, it goes at once.
+	// its acknowledgement until storeInterval is over (batchDue); with none, it goes at once.
 	if !c.Idle && s.m.storeInterval <= 0 && s.m.mayAck(s.id) {
 		if err := s.node.Ack(ctx, c.Epoch, c.Seq); err != nil {
 			s.log.Warn("ack counters", "err", err)
