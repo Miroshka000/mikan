@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -28,6 +29,10 @@ const (
 	reportSlots = 8
 	reportRetry = "60"
 )
+
+// bodyWait is how long a client has to send a request's body (1 MiB at most) while it holds
+// an upload or report slot.
+const bodyWait = 10 * time.Second
 
 // Proxy normally validates every profile with the panel. Bounded saved profiles
 // are used only when the panel cannot answer, never in place of an explicit refusal.
@@ -59,7 +64,12 @@ type Proxy struct {
 	authWarning             sync.Once
 	revokedWarning          sync.Once
 	offlineTTL              time.Duration
-	now                     func() time.Time
+	bodyWait                time.Duration // bodyWait, unless a test shortens it
+	// The last revocation check (credentialsRejected): until when its verdict stands, and
+	// whether it found the key revoked.
+	authCheckedUntil time.Time
+	authRevoked      bool
+	now              func() time.Time
 }
 
 func New(upstream, token, prefix string) (*Proxy, error) {
@@ -75,7 +85,7 @@ func New(upstream, token, prefix string) (*Proxy, error) {
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.MaxResponseHeaderBytes = 64 << 10
-	return &Proxy{upstream: u, token: token, prefix: "/" + prefix, client: &http.Client{Transport: transport, Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, cache: map[string]entry{}, profiles: map[string]savedProfile{}, profilePaths: map[string]map[string]struct{}{}, invalidated: map[string]uint64{}, activeProfiles: map[string]int{}, profileLimit: maxProfiles, byteLimit: maxProfileBytes, inflight: make(chan struct{}, 16), uploads: make(chan struct{}, 16), reports: make(chan struct{}, reportSlots), offlineTTL: time.Hour, breaker: breaker{threshold: 3, cooldown: 10 * time.Second}, now: time.Now}, nil
+	return &Proxy{upstream: u, token: token, prefix: "/" + prefix, client: &http.Client{Transport: transport, Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, cache: map[string]entry{}, profiles: map[string]savedProfile{}, profilePaths: map[string]map[string]struct{}{}, invalidated: map[string]uint64{}, activeProfiles: map[string]int{}, profileLimit: maxProfiles, byteLimit: maxProfileBytes, inflight: make(chan struct{}, 16), uploads: make(chan struct{}, 16), reports: make(chan struct{}, reportSlots), offlineTTL: time.Hour, bodyWait: bodyWait, breaker: breaker{threshold: 3, cooldown: 10 * time.Second}, now: time.Now}, nil
 }
 
 func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -133,15 +143,8 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		var err error
-		requestBody, err = io.ReadAll(http.MaxBytesReader(w, bodyReader, 1<<20))
-		if err != nil {
-			var tooLarge *http.MaxBytesError
-			if errors.As(err, &tooLarge) {
-				http.Error(w, "request too large", 413)
-			} else {
-				http.Error(w, "bad request", 400)
-			}
+		var ok bool
+		if requestBody, ok = p.readBody(w, bodyReader); !ok {
 			return
 		}
 	}
@@ -305,6 +308,31 @@ func write(w http.ResponseWriter, e entry) {
 		w.Header()[name] = values
 	}
 	_, _ = w.Write(e.body)
+}
+
+// readBody reads a request's body, at most 1 MiB and within bodyWait; when it cannot, it
+// answers the client itself and says false.
+func (p *Proxy) readBody(w http.ResponseWriter, body io.ReadCloser) ([]byte, bool) {
+	// A client that sent its body slowly would hold its slot until the server's ReadTimeout
+	// and keep the others' unbind or app state out. A writer with no deadlines (a test's
+	// recorder) leaves that to the server.
+	err := http.NewResponseController(w).SetReadDeadline(time.Now().Add(p.bodyWait))
+	if err != nil && !errors.Is(err, http.ErrNotSupported) {
+		slog.Debug("subscription relay: request body deadline", "err", err)
+	}
+	raw, err := io.ReadAll(http.MaxBytesReader(w, body, 1<<20))
+	var tooLarge *http.MaxBytesError
+	switch {
+	case err == nil:
+		return raw, true
+	case errors.As(err, &tooLarge):
+		http.Error(w, "request too large", 413)
+	case errors.Is(err, os.ErrDeadlineExceeded):
+		http.Error(w, "request timeout", 408)
+	default:
+		http.Error(w, "bad request", 400)
+	}
+	return nil, false
 }
 
 // busy turns a request away for want of a slot; retry says in how many seconds to come again.
