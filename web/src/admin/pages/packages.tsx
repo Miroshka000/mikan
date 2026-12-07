@@ -15,7 +15,7 @@ import { Field, Pill, Segmented, Skeleton } from "../../components/ui";
 import { SwitchRow } from "../../components/switch";
 import { t } from "../../i18n";
 import { bytes, days as daysText, GiB, rubles } from "../../lib/format";
-import { isKopecks, isLifetimeDays, isStars, isTrafficGB, LIFETIME_DAYS_PRESETS, parseDecimal, rubKopecks } from "../../lib/validate";
+import { isKopecks, isLifetimeDays, isStars, isTrafficGB, LIFETIME_DAYS_PRESETS, parseDecimal, parseHundredths } from "../../lib/validate";
 import { canBuy, fitsTariff, quotasOf } from "./sale-rules";
 import { CardHead } from "../../components/layout";
 import { Select } from "../../components/select";
@@ -212,7 +212,7 @@ function PackageDrawer({
     const gbN = parseDecimal(gb);
     const daysN = Number(days);
     const starsN = Number(stars);
-    const rubN = rubKopecks(rub);
+    const rubN = parseHundredths(rub);
     if (!name.trim()) errs.name = t("packages.errName");
     if (!isTrafficGB(gbN)) errs.bytes = t("errors.api.bad_bytes");
     if (lifetime === "days" && !isLifetimeDays(daysN)) errs.days = t("errors.api.bad_days");
@@ -229,7 +229,7 @@ function PackageDrawer({
       lifetime,
       days: lifetime === "days" ? daysN : undefined,
       price_stars: stars.trim() ? starsN : undefined,
-      price_rub: rub.trim() ? rubN : undefined,
+      price_rub: rubN ?? undefined,
       on_sale: onSale,
       tariffs: some ? [...chosen] : [],
       // PUT replaces the package: keep its place in the list.

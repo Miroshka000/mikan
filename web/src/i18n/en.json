@@ -6047,6 +6047,7 @@
     "startsAt": "Starts",
     "endsAt": "Ends",
     "badDate": "Not a date: the year takes four digits, e.g. 10/08/2026 12:00",
+    "badSum": "A sum as a number: rubles with up to two decimals, Stars whole",
     "maxUses": "Total limit",
     "noLimit": "no limit",
     "perUserLimit": "Per-client limit",

@@ -15,7 +15,7 @@ import { Button, EmptyState, Field, PageHeader, Pill, Skeleton } from "../../com
 import { t } from "../../i18n";
 import { commit, useDraft } from "../../lib/draft";
 import { dateShort, days, money, num, time } from "../../lib/format";
-import { isKopecks, isStars, rubKopecks } from "../../lib/validate";
+import { isKopecks, isStars, parseHundredths } from "../../lib/validate";
 import { PAYMENT_TABS, type PaymentsSearch } from "../search";
 import { addonName } from "./payment-addons";
 import { PromoSection } from "./promocodes";
@@ -370,7 +370,7 @@ function RulesCard({ s }: { s: Settings }) {
     // The trial's price as a tariff's: empty is no price, both empty a free trial.
     const errs: Record<string, string> = {};
     const starsN = Number(form.trialStars);
-    const rubN = rubKopecks(form.trialRub);
+    const rubN = parseHundredths(form.trialRub);
     if (form.trialStars.trim() && !isStars(starsN)) errs.trial_stars = t("tariffs.errStars");
     if (form.trialRub.trim() && !isKopecks(rubN)) errs.trial_rub = t("tariffs.errRub");
     setErrors(errs);
@@ -384,7 +384,7 @@ function RulesCard({ s }: { s: Settings }) {
         trial_tariff_id: form.trial,
         // No trial, no price: a price left in the hidden fields does not come back later.
         trial_stars: form.trial && form.trialStars.trim() ? starsN : 0,
-        trial_rub: form.trial && form.trialRub.trim() ? rubN : 0,
+        trial_rub: form.trial ? (rubN ?? 0) : 0,
         free_tariff_id: form.free,
         // Sent only when changed: a channel removed from the bot since does not block saving the rest.
         ...(form.freeCondition !== s.free_condition ? { free_condition: form.freeCondition } : {}),
@@ -499,13 +499,8 @@ function Provider({ title, sub, on, onChange, live, selling, offline, error, chi
 const BALANCE_CURRENCIES = ["RUB", "USD", "EUR", "UAH", "BYN", "KZT", "UZS", "USDT"] as const;
 type BalanceCurrency = (typeof BALANCE_CURRENCIES)[number];
 
-/** Hundredths as the admin types them ("750", "750,50"); null when it is not a sum. */
-function hundredths(text: string): number | null {
-  const s = text.trim().replace(/\s/g, "").replace(",", ".");
-  if (s === "") return 0;
-  if (!/^\d{1,9}(\.\d{1,2})?$/.test(s)) return null;
-  return Math.round(Number(s) * 100);
-}
+/** A bound of the balance as the admin types it ("750", "750,50"): empty is none (0), null is not a sum. */
+const bound = (text: string) => (text.trim() ? parseHundredths(text) : 0);
 
 const units = (n: number) => (n ? String(n / 100).replace(".", ",") : "");
 
@@ -535,8 +530,8 @@ function BalanceCard({ s }: { s: Settings }) {
     e.preventDefault();
     const next: Record<string, string> = {};
     const rate = Number(form.rate.replace(",", "."));
-    const min = hundredths(form.min);
-    const max = hundredths(form.max);
+    const min = bound(form.min);
+    const max = bound(form.max);
     if (form.currency !== "RUB" && !(rate > 0 && rate <= 1_000_000)) next.rate = t("payments.balance.rateErr");
     if (min === null) next.min = t("payments.balance.sumErr");
     if (max === null) next.max = t("payments.balance.sumErr");

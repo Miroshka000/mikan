@@ -3,7 +3,7 @@
 import type { Schemas, Tariff } from "../../../api/client";
 import { t } from "../../../i18n";
 import { GiB, termMonths } from "../../../lib/format";
-import { isKopecks, isStars, rubKopecks } from "../../../lib/validate";
+import { isKopecks, isStars, parseHundredths } from "../../../lib/validate";
 import { draftOf, settingsOf, type GroupDraft } from "../pools";
 import { resetToSave, startReset } from "../reset-rules";
 import { fitsTariff, quotasOf, type TariffQuotas } from "../sale-rules";
@@ -160,17 +160,16 @@ function firstTerm(f: TariffForm): { days: number; errors: Errors } {
   return { days, errors };
 }
 
-/** A price in Stars and in rubles as typed: undefined where it is empty. */
+/** A price in Stars and in rubles as typed: undefined where it is empty, or no sum (priceErrors says so). */
 function pricesOf(stars: string, rub: string): { price_stars?: number; price_rub?: number } {
-  return { price_stars: stars.trim() ? Number(stars) : undefined, price_rub: rub.trim() ? rubKopecks(rub) : undefined };
+  return { price_stars: stars.trim() ? Number(stars) : undefined, price_rub: parseHundredths(rub) ?? undefined };
 }
 
 /** The errors of a price in Stars and in rubles, under the keys at (the first term's: price_stars, price_rub). */
 function priceErrors(stars: string, rub: string, at: string): Errors {
-  const p = pricesOf(stars, rub);
   const errs: Errors = {};
-  if (p.price_stars !== undefined && !isStars(p.price_stars)) errs[`${at}price_stars`] = t("tariffs.errStars");
-  if (p.price_rub !== undefined && !isKopecks(p.price_rub)) errs[`${at}price_rub`] = t("tariffs.errRub");
+  if (stars.trim() && !isStars(Number(stars))) errs[`${at}price_stars`] = t("tariffs.errStars");
+  if (rub.trim() && !isKopecks(parseHundredths(rub))) errs[`${at}price_rub`] = t("tariffs.errRub");
   return errs;
 }
 

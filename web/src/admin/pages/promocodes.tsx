@@ -14,6 +14,7 @@ import { Button, EmptyState, Field, Pill, Segmented, Skeleton } from "../../comp
 import { t, tMaybe } from "../../i18n";
 import { formErrors, looseErrors, onFormError } from "../../lib/fields";
 import { dateShort, GiB, money, time } from "../../lib/format";
+import { parseHundredths } from "../../lib/validate";
 import { PROMO_TABS } from "../search";
 import { Select } from "../../components/select";
 
@@ -34,9 +35,22 @@ function fromUnits(n: number, currency: string) {
   return currency === "RUB" ? n / 100 : n;
 }
 
-function toUnits(v: string | number, currency: string) {
-  const n = Number(v) || 0;
-  return Math.round(currency === "RUB" ? n * 100 : n);
+/** A sum as typed, in the payment's smallest unit: empty is 0, null is no sum (rubles to two decimals, Stars whole). */
+function toUnits(v: string | number, currency: string): number | null {
+  const text = String(v).trim();
+  if (!text) return 0;
+  if (currency === "RUB") return parseHundredths(text);
+  return /^\d{1,9}$/.test(text) ? Number(text) : null;
+}
+
+/** The form's sums in the payment's smallest unit; null where the text is no sum. */
+function sumsOf(p: Draft): Record<"value" | "min_order" | "max_discount", number | null> {
+  return {
+    value: p.type === "fixed" ? toUnits(p.value, p.currency) : 0,
+    // Sums mean nothing without a currency: a code for any currency has none.
+    min_order: p.currency ? toUnits(p.min_order, p.currency) : 0,
+    max_discount: p.currency ? toUnits(p.max_discount, p.currency) : 0,
+  };
 }
 
 function unitOf(currency: string) {
@@ -348,22 +362,23 @@ function PromoForm({ value, onSave, onSaving, onBlocked }: { value: PromoCode; o
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setRefusal("");
-    const dates = {
+    const sums = sumsOf(p);
+    const typed = {
       ...(badDate(p.starts_at) ? { starts_at: t("promocodes.badDate") } : {}),
       ...(badDate(p.ends_at) ? { ends_at: t("promocodes.badDate") } : {}),
+      ...Object.fromEntries(Object.entries(sums).flatMap(([k, n]) => (n === null ? [[k, t("promocodes.badSum")]] : []))),
     };
-    setErrors(dates);
-    if (Object.keys(dates).length) return;
+    setErrors(typed);
+    if (Object.keys(typed).length) return;
     onSaving(true);
     try {
       await onSave({
         ...p,
-        value: p.type === "traffic" ? Math.round(Number(p.value) * GiB) : p.type === "fixed" ? toUnits(p.value, p.currency) : Number(p.value),
+        value: p.type === "traffic" ? Math.round(Number(p.value) * GiB) : p.type === "fixed" ? (sums.value ?? 0) : Number(p.value),
         per_user_limit: Number(p.per_user_limit),
         discount_ttl: Number(p.discount_ttl),
-        // Sums mean nothing without a currency: a code for any currency has none.
-        min_order: p.currency ? toUnits(p.min_order, p.currency) : 0,
-        max_discount: p.currency ? toUnits(p.max_discount, p.currency) : 0,
+        min_order: sums.min_order ?? 0,
+        max_discount: sums.max_discount ?? 0,
         max_uses: p.max_uses ? Number(p.max_uses) : undefined,
         tariff_ids: p.tariff_ids,
         starts_at: p.starts_at || undefined,

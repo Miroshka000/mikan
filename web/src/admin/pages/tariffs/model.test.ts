@@ -60,6 +60,11 @@ describe("the body of a tariff's form", () => {
     expect(Object.keys(errorsOf(form({ rub: "", onSale: true })))).toEqual(["on_sale"]);
   });
 
+  it("takes a price in rubles only as a sum: no exponent, hex or third decimal", () => {
+    for (const rub of ["1e3", "0x64", "199,505"]) expect(Object.keys(errorsOf(form({ rub })))).toEqual(["price_rub"]);
+    expect(bodyOf(form({ rub: "1 500,5" })).price_rub).toBe(150050);
+  });
+
   it("keeps what has not loaded out of the body", () => {
     const made = tariffBody(form(), { ...ctx, pools: undefined, packages: undefined });
     expect("body" in made && made.body.pools).toBeUndefined();

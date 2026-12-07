@@ -25,12 +25,17 @@ export function parseDecimal(text: string): number {
   return Number(text.replace(",", "."));
 }
 
-/** Rubles as typed ("199,50") to kopecks. */
-export function rubKopecks(text: string): number {
-  return Math.round(parseDecimal(text) * 100);
+/**
+ * A sum as people type it ("199", "199,50", "1 500") in hundredths: kopecks of rubles, cents.
+ * null when it is no sum: empty, a sign, an exponent ("1e3"), a hex number ("0x64") or more
+ * than two decimals ("1,005"), all of which Number() takes, and rounding would hide the last.
+ */
+export function parseHundredths(text: string): number | null {
+  const s = text.replace(/\s/g, "").replace(",", ".");
+  return /^\d{1,9}(\.\d{1,2})?$/.test(s) ? Math.round(Number(s) * 100) : null;
 }
 
 export const isStars = (n: number) => Number.isInteger(n) && n >= STARS_MIN && n <= STARS_MAX;
-export const isKopecks = (n: number) => Number.isFinite(n) && n >= RUB_KOPECKS_MIN && n <= RUB_KOPECKS_MAX;
+export const isKopecks = (n: number | null): n is number => n !== null && Number.isFinite(n) && n >= RUB_KOPECKS_MIN && n <= RUB_KOPECKS_MAX;
 export const isTrafficGB = (gb: number) => Number.isFinite(gb) && gb >= TRAFFIC_GB_MIN && gb <= TRAFFIC_GB_MAX;
 export const isLifetimeDays = (n: number) => Number.isInteger(n) && n >= LIFETIME_DAYS_MIN && n <= LIFETIME_DAYS_MAX;
