@@ -266,20 +266,14 @@ func (c *Channel) OpenTerminal(ctx context.Context, r TerminalRequest) (net.Conn
 // names the socket of the request, so one of an earlier request says nothing of this one. A
 // refusal that cannot be read is none: the wait then ends as the host's silence does.
 func (c *Channel) refused(sock string) bool {
-	path := c.terminalPath(refusedFile)
-	if fi, err := os.Lstat(path); err != nil || !fi.Mode().IsRegular() || fi.Size() > maxRefusal {
+	raw, ok := readSmall(c.terminalPath(refusedFile), maxRefusal)
+	if !ok {
 		return false
 	}
-	f, err := os.Open(path)
-	if err != nil {
-		return false
-	}
-	defer f.Close()
 	var refusal struct {
 		Socket string `json:"socket"`
 	}
-	err = json.NewDecoder(io.LimitReader(f, maxRefusal)).Decode(&refusal)
-	return err == nil && refusal.Socket == sock
+	return json.Unmarshal(raw, &refusal) == nil && refusal.Socket == sock
 }
 
 func socketName() (string, error) {
