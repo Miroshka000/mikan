@@ -10,7 +10,7 @@ import { t } from "../../../i18n";
 import { AudiencePickers, type Audience } from "../audience-pickers";
 import { byNode, ServersTree } from "../servers-tree";
 import { errorAt, under } from "../../../lib/fields";
-import { parseEntries, type Network, type RuleForm } from "./model";
+import { goneInbounds, parseEntries, type Network, type RuleForm } from "./model";
 
 export type SetField = <K extends keyof RuleForm>(key: K, value: RuleForm[K]) => void;
 type Errors = Record<string, string>;
@@ -146,7 +146,28 @@ function InboundsField({ value, onChange, error }: { value: number[]; onChange: 
           nodeHint={t("serverRouting.rule.allInbounds")}
         />
       )}
+      <GoneInbounds ids={goneInbounds(value, inbounds.data)} onRemove={(id) => put([id], false)} />
     </Field>
+  );
+}
+
+/** The protocols the rule names that were deleted: the tree has no box for them, so each is a chip to take out. */
+function GoneInbounds({ ids, onRemove }: { ids: number[]; onRemove: (id: number) => void }) {
+  if (ids.length === 0) return null;
+  return (
+    <div className="mt-2 flex flex-wrap gap-1">
+      {ids.map((id) => {
+        const name = t("serverRouting.rule.inboundGone", { id });
+        return (
+          <span key={id} className="rt-chip is-picked">
+            {name}
+            <button type="button" className="rt-chip-x" aria-label={t("filters.rules.removeName", { name })} onClick={() => onRemove(id)}>
+              <X size={12} aria-hidden />
+            </button>
+          </span>
+        );
+      })}
+    </div>
   );
 }
 

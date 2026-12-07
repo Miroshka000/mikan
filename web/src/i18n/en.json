@@ -7533,6 +7533,7 @@
       "inbounds": "Protocols",
       "inboundsHint": "On a node the rule sees that node's protocols alone.",
       "allInbounds": "All the node's protocols",
+      "inboundGone": "#{id} (deleted)",
       "out": "Way out",
       "invert": "All but this",
       "invertHint": "The rule takes the rest of the traffic: the addresses, ports and network are turned around, while the inbounds and clients still limit the rule.",

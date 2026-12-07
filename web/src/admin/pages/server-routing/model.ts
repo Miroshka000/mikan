@@ -52,6 +52,16 @@ export function numberField(s: string, min: number, max: number): number | undef
   return n >= min && n <= max ? n : null;
 }
 
+/**
+ * The protocols a rule names that are gone (deleted since it was saved): the panel refuses a rule
+ * that names one, so the form shows them to take out. None while the protocols load.
+ */
+export function goneInbounds(ids: readonly number[], inbounds: readonly { id: number }[] | undefined): number[] {
+  if (!inbounds) return [];
+  const present = new Set(inbounds.map((i) => i.id));
+  return ids.filter((id) => !present.has(id));
+}
+
 // ---------- targets and members ----------
 
 /** Where a rule sends traffic: a way out of the node itself, or a node, a proxy or a group by id. */
