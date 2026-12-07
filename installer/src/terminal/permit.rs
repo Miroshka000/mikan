@@ -21,7 +21,7 @@ use crate::panelfs::Dir;
 /// The file, in /opt/mikan.
 pub const FILE: &str = "support-terminal.json";
 /// The longest the terminal is allowed for at once: a week.
-pub const MAX_FOR: u64 = 7 * 24 * 3600;
+const MAX_FOR: u64 = 7 * 24 * 3600;
 /// What the file may hold; it holds about twenty bytes.
 const LIMIT: u64 = 4096;
 
@@ -118,7 +118,7 @@ pub fn parse_for(text: &str) -> Result<u64> {
     }
     let secs = number.parse::<u64>().ok().and_then(|n| n.checked_mul(unit)).ok_or_else(bad)?;
     if secs == 0 {
-        bail!("the support terminal is allowed for some time: 0 is none");
+        bail!("{text:?} is no time: the support terminal is allowed for a minute at least");
     }
     if secs > MAX_FOR {
         bail!("the support terminal is allowed for 7d at most");
@@ -127,7 +127,7 @@ pub fn parse_for(text: &str) -> Result<u64> {
 }
 
 /// What is left of a permission, roughly: 6d 23h, 23h 59m, 59m, or less than a minute.
-pub fn left(secs: u64) -> String {
+fn left(secs: u64) -> String {
     let (days, hours, minutes) = (secs / 86_400, secs % 86_400 / 3600, secs % 3600 / 60);
     match (days, hours, minutes) {
         (0, 0, 0) => "less than a minute".into(),
