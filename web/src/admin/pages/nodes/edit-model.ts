@@ -158,8 +158,8 @@ export function tabForErrors(errors: Record<string, string>, current: NodeTab): 
   return tabs.includes(current) ? current : (tabs[0] ?? current);
 }
 
-/** The fields whose errors the tabs show under them. */
-const INLINE = new Set([
+/** The fields whose errors the tabs show under them, the admin's own fields too (custom_fields.<key>); the others go over the tabs (lib/fields looseErrors), so none is lost. */
+export const NODE_FIELDS: readonly string[] = [
   "name",
   "public_name",
   "tags",
@@ -180,12 +180,8 @@ const INLINE = new Set([
   "billing.traffic_limit",
   "billing.reset_day",
   "billing.traffic_alert",
-]);
-
-/** The errors no field shows (a switch's, a field the form does not have): the banner over the tabs says them, so none is lost. */
-export function looseErrors(errors: Record<string, string>): string[] {
-  return Object.entries(errors).flatMap(([k, v]) => (INLINE.has(k) || k.startsWith(CUSTOM_FIELDS) ? [] : [v]));
-}
+  "custom_fields",
+];
 
 /** The errors under a prefix, by the rest of their key: custom_fields.ram is ram. */
 export function errorsUnder(errors: Record<string, string>, prefix: string): Record<string, string> {

@@ -6,16 +6,16 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, type FormEvent } from "react";
 import { qk, routingActions } from "../../../api/hooks";
 import { Drawer, DrawerFooter } from "../../../components/overlay";
+import { Refusals } from "../../../components/refusals";
 import { Select } from "../../../components/select";
 import { SwitchRow } from "../../../components/switch";
 import { useToast } from "../../../components/toast";
 import { Field, Segmented } from "../../../components/ui";
 import { t } from "../../../i18n";
 import { FINGERPRINTS, fingerprintLabel } from "../../../lib/fingerprints";
-import { onFormError } from "../../../lib/fields";
+import { errorAt, looseErrors, onFormError } from "../../../lib/fields";
 import { openedOf, useDrawerForm } from "./drawer-form";
-import { errorAt, EXT_TYPES, IP_VERSIONS, outboundBody, outboundForm, outboundReady, secretNeed, SS_CIPHERS, takesLogin, takesUDP, unplaced, VLESS_FLOW, type ExtType, type IPVersion, type Outbound, type OutboundForm, type Security, type Transport } from "./model";
-import { ErrorNotes } from "./parts";
+import { EXT_TYPES, IP_VERSIONS, outboundBody, outboundForm, outboundReady, secretNeed, SS_CIPHERS, takesLogin, takesUDP, VLESS_FLOW, type ExtType, type IPVersion, type Outbound, type OutboundForm, type Security, type Transport } from "./model";
 
 type Errors = Record<string, string>;
 type Patch = (p: Partial<OutboundForm>) => void;
@@ -211,7 +211,7 @@ export function OutboundDrawer({ editing, onClose }: { editing: Outbound | "new"
       }
     >
       <form id={id} onSubmit={submit} className="pt-5" noValidate>
-        <ErrorNotes list={unplaced(errors, FIELDS)} />
+        <Refusals list={looseErrors(errors, FIELDS)} />
         <TextField id={`${id}-name`} label={t("serverRouting.outbounds.name")} value={form.name} onChange={(v) => set({ name: v })} error={errors.name} mono={false} max={64} />
         <Field label={t("serverRouting.outbounds.typeLabel")} error={errors.type}>
           <Segmented<ExtType> label={t("serverRouting.outbounds.typeLabel")} value={form.type} onChange={(v) => set({ type: v, security: v === "http" && form.security === "reality" ? "tls" : form.security })} options={EXT_TYPES.map((v) => ({ value: v, label: t(`serverRouting.outbounds.type.${v}`) }))} />

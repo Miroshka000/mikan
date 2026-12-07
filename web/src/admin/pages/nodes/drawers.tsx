@@ -1,17 +1,18 @@
 // Adding a node, its key and the command to join it, and the form of a node's settings in tabs.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Copy, KeyRound, TriangleAlert } from "lucide-react";
+import { Copy, KeyRound } from "lucide-react";
 import { useEffect, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import { api, errorText, unwrap, type NodeMode, type Schemas } from "../../../api/client";
 import { qk, useNodes, useSettings } from "../../../api/hooks";
 import { NO_PEM, type PemPair } from "../../../components/cert-drawer";
 import { Drawer, DrawerFooter } from "../../../components/overlay";
+import { Refusals } from "../../../components/refusals";
 import { Tabs } from "../../../components/tabs";
 import { useToast } from "../../../components/toast";
 import { Button, Field, Segmented } from "../../../components/ui";
 import { t } from "../../../i18n";
 import { useCopy } from "../../../lib/copy";
-import { onFormError } from "../../../lib/fields";
+import { looseErrors, onFormError } from "../../../lib/fields";
 import { nodeLabel } from "../../../lib/node-label";
 import { changedFields } from "../custom-fields";
 import { JoinProgress, type FixActions } from "../node-check";
@@ -19,7 +20,7 @@ import { balanceKey } from "../nodes-balance";
 import { CertTab } from "./cert-tab";
 import { BalanceTab } from "./edit-balance";
 import { MainTab } from "./edit-main";
-import { errorTabs, formErrors, looseErrors, MODE_OPTIONS, NODE_TABS, nodeForm, nodeSave, tabForErrors, withoutErrors, type NodeForm, type NodeSave, type NodeTab, type TabProps } from "./edit-model";
+import { errorTabs, formErrors, MODE_OPTIONS, NODE_FIELDS, NODE_TABS, nodeForm, nodeSave, tabForErrors, withoutErrors, type NodeForm, type NodeSave, type NodeTab, type TabProps } from "./edit-model";
 import { NetworkTab } from "./edit-network";
 
 type Node = Schemas["NodeInfo"];
@@ -252,7 +253,7 @@ function EditForm({ editor, start, form, node, onSubmit }: { editor: ReturnType<
   const marked = errorTabs(errors);
   return (
     <form id="edit-node" onSubmit={onSubmit} className="pt-5" noValidate>
-      <Refused errors={looseErrors(errors)} />
+      <Refusals list={looseErrors(errors, NODE_FIELDS)} />
       <Tabs
         id="node-edit"
         label={t("nodes.edit.tabs.label")}
@@ -284,22 +285,4 @@ function TabPanel({ tab, pem, onPem, ...p }: TabProps & { tab: NodeTab; pem: Pem
     case "balance":
       return <BalanceTab {...p} />;
   }
-}
-
-/** The refusals no field shows (a switch's, a field the form does not have): said over the tabs, so none is lost. */
-function Refused({ errors }: { errors: string[] }) {
-  if (errors.length === 0) return null;
-  return (
-    <div className="banner err mb-4 items-start" role="alert">
-      <TriangleAlert size={18} className="shrink-0" aria-hidden />
-      <div className="min-w-0">
-        <p>{t("nodes.edit.refused")}</p>
-        <ul className="mt-1 list-disc pl-4">
-          {errors.map((text, i) => (
-            <li key={i}>{text}</li>
-          ))}
-        </ul>
-      </div>
-    </div>
-  );
 }

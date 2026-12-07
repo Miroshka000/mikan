@@ -320,6 +320,7 @@
     "pageNotFoundTitle": "No such page",
     "pageNotFoundText": "The address is wrong or the page has moved.",
     "toOverview": "To the overview",
+    "refused": "The panel did not take the changes:",
     "api": {
       "addon_no_pages": "The addon is not installed, not running or shows no pages in the panel.",
       "addon_ui_forbidden": "The addon is not approved to show pages in the panel (ui).",
@@ -4626,7 +4627,6 @@
         "balance": "Balancing and billing"
       },
       "tabErrors": "has errors",
-      "refused": "The panel did not take the changes:",
       "country": "Server country",
       "countryHint": "Optional. The country's two-letter code, such as NL: the filter of sites by their domain zone needs it.",
       "countryErr": "Two Latin letters, such as NL",

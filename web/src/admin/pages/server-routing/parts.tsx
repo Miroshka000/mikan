@@ -28,19 +28,6 @@ export function optionGroup(label: string, items: readonly Choice[]) {
   ) : null;
 }
 
-/** What the server refused with no field of the form to put it under, above the form. */
-export function ErrorNotes({ list }: { list: readonly string[] }) {
-  return (
-    <>
-      {list.map((n) => (
-        <p key={n} className="banner err mt-4" role="alert">
-          <TriangleAlert size={16} className="shrink-0" aria-hidden /> {n}
-        </p>
-      ))}
-    </>
-  );
-}
-
 /** A rule's conditions, each a chip; «кроме» first when they are turned around, «все соединения» when there are none. */
 export function RuleChips({ match, names, shown }: { match: RuleMatch; names: Names; shown?: number }) {
   const chips = ruleChips(match, shown);

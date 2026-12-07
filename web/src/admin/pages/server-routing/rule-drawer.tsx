@@ -7,18 +7,19 @@ import { Info, TriangleAlert } from "lucide-react";
 import { useId, type FormEvent } from "react";
 import { qk, routingActions, useExitDns, useRoutingGeo } from "../../../api/hooks";
 import { Drawer, DrawerFooter } from "../../../components/overlay";
+import { Refusals } from "../../../components/refusals";
 import { Select } from "../../../components/select";
 import { SwitchRow } from "../../../components/switch";
 import { useToast } from "../../../components/toast";
 import { Field } from "../../../components/ui";
 import { t } from "../../../i18n";
-import { onFormError } from "../../../lib/fields";
+import { errorAt, looseErrors, onFormError } from "../../../lib/fields";
 import { nodeLabel } from "../../../lib/node-label";
 import { useDrawerForm } from "./drawer-form";
-import { entryCount, errorAt, hasDomains, hasTraffic, MAX_RULE_ENTRIES, parseTarget, ruleBody, ruleForm, ruleMatch, targetValue, withRule, type Profile, type Rule, type RuleForm, type RuleInput } from "./model";
+import { entryCount, hasDomains, hasTraffic, MAX_RULE_ENTRIES, parseTarget, ruleBody, ruleForm, ruleMatch, targetValue, withRule, type Profile, type Rule, type RuleForm, type RuleInput } from "./model";
 import { useRoutingNames } from "./names";
-import { ErrorNotes, optionGroup, type Choice } from "./parts";
-import { DestinationFields, SourceFields, unplacedErrors, withoutErrorsOf, type SetField } from "./rule-fields";
+import { optionGroup, type Choice } from "./parts";
+import { DestinationFields, RULE_FIELDS, SourceFields, withoutErrorsOf, type SetField } from "./rule-fields";
 import { ruleName, targetLabel, type Names } from "./text";
 
 /** A way out by name, «(выкл.)» after one that is off. */
@@ -88,7 +89,7 @@ function FormNotes({ form, errors }: { form: RuleForm; errors: Record<string, st
   const count = entryCount(match);
   return (
     <>
-      <ErrorNotes list={unplacedErrors(errors)} />
+      <Refusals list={looseErrors(errors, RULE_FIELDS)} className="mt-4" />
       {count > MAX_RULE_ENTRIES ? (
         <p className="banner err mt-4" role="alert">
           <TriangleAlert size={16} className="shrink-0" aria-hidden /> {t("errors.api.routing_match_entries", { value: MAX_RULE_ENTRIES })}
