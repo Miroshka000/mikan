@@ -41,8 +41,21 @@ describe("the server's clock", () => {
 });
 
 describe("a support access", () => {
-  const grant = (endsIn: number): SupportGrant =>
-    ({ id: 1, level: "view", show_people: false, extended: false, terminal_targets: [], note: "", status: "active", created_at: new Date(serverNow()).toISOString(), expires_at: new Date(serverNow() + endsIn).toISOString(), last_ip: "" }) as SupportGrant;
+  const grant = (endsIn: number): SupportGrant => ({
+    id: 1,
+    level: "view",
+    show_people: false,
+    extended: false,
+    terminal_targets: [],
+    note: "",
+    status: "active",
+    created_at: new Date(serverNow()).toISOString(),
+    expires_at: new Date(serverNow() + endsIn).toISOString(),
+    entered_at: null,
+    last_used_at: null,
+    last_ip: "",
+    revoked_at: null,
+  });
 
   it("is live for its time on the server's clock, the device's three hours ahead", () => {
     deviceAhead(3 * HOUR);
