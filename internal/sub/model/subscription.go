@@ -187,6 +187,18 @@ func ValidName(s string) error {
 // NameBadChars are the characters no name has (ValidName).
 const NameBadChars = ",\"'\\"
 
+// WithoutControls is s without its control characters (line breaks, NUL…), which ValidName
+// refuses: what a name written to the database past the panel can still be shown as, on one
+// line of a profile or of a list of links.
+func WithoutControls(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, s)
+}
+
 // Reserved says whether s is one of mihomo's built-in policies, in any case.
 func Reserved(s string) bool {
 	for _, x := range reserved {

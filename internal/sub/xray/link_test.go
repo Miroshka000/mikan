@@ -149,6 +149,33 @@ func TestCustomURIBracketsIPv6(t *testing.T) {
 	}
 }
 
+// A proxy made past build, TUIC without an ALPN or XHTTP without its settings, still gets a
+// link: a panic would fail the whole subscription.
+func TestLinkOfAProxyWithoutOptionalParts(t *testing.T) {
+	tuic := Link(model.Proxy{Name: "T", Type: "tuic", Server: "203.0.113.10", Port: 443, UUID: subtest.Keys.UUID, Password: "p", Congestion: "bbr"})
+	u, err := url.Parse(tuic)
+	if err != nil || u.Scheme != "tuic" || u.Query().Has("alpn") {
+		t.Fatalf("tuic: %s %v", tuic, err)
+	}
+	xhttp := Link(model.Proxy{Name: "X", Type: "vless", Server: "203.0.113.10", Port: 443, UUID: subtest.Keys.UUID,
+		Transport: &model.Transport{Network: "xhttp", Path: "/p"}})
+	u, err = url.Parse(xhttp)
+	if q := u.Query(); err != nil || q.Get("type") != "xhttp" || q.Get("path") != "/p" || q.Has("mode") || q.Has("extra") {
+		t.Fatalf("xhttp: %s %v", xhttp, err)
+	}
+}
+
+// An own share link's {raw_name} is the name on one line: a line break in a name written to
+// the database past the panel adds no link of its own to the list.
+func TestCustomURIRawNameStaysOnItsLine(t *testing.T) {
+	p := model.Proxy{Name: "N\r\nvless://evil@198.51.100.1:443#x\x00", Type: "vless", Server: "203.0.113.10", Port: 443, UUID: subtest.Keys.UUID,
+		RawFormats: &model.RawClientFormats{URI: "vless://{uuid}@{server}:{port}#{raw_name}"}}
+	s, _, err := Links([]model.Proxy{p})
+	if want := "vless://" + subtest.Keys.UUID + "@203.0.113.10:443#Nvless://evil@198.51.100.1:443#x"; err != nil || s != want {
+		t.Fatalf("links: %q %v, want %q", s, err, want)
+	}
+}
+
 func TestRawClientFormatsPreserveTag(t *testing.T) {
 	p := model.Proxy{
 		Name:   "UniqueVLESS",

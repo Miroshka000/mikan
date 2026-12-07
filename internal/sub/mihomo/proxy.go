@@ -195,18 +195,22 @@ func tls(y map[string]any, p model.Proxy) {
 func transport(y map[string]any, tr *model.Transport) {
 	switch tr.Network {
 	case "xhttp":
+		x := tr.XHTTP
+		if x == nil {
+			x = &model.XHTTP{} // a proxy made past build: the path and host alone
+		}
 		opts := map[string]any{"reuse-settings": maps.Clone(defaultReuse)}
-		for k, v := range map[string]string{"path": tr.Path, "mode": tr.XHTTP.Mode, "host": tr.Host} {
+		for k, v := range map[string]string{"path": tr.Path, "mode": x.Mode, "host": tr.Host} {
 			if v != "" {
 				opts[k] = v
 			}
 		}
-		for _, s := range tr.XHTTP.Settings {
+		for _, s := range x.Settings {
 			opts[s.Mihomo] = s.Value
 		}
-		if tr.XHTTP.Reuse != nil {
+		if x.Reuse != nil {
 			reuse := map[string]any{}
-			for _, s := range tr.XHTTP.Reuse {
+			for _, s := range x.Reuse {
 				reuse[s.Mihomo] = s.Value
 			}
 			opts["reuse-settings"] = reuse

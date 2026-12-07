@@ -65,3 +65,14 @@ func TestHostFragmentOpts(t *testing.T) {
 		}
 	}
 }
+
+// A VLESS XHTTP proxy made past build, without its XHTTP settings, is written with its path
+// and the default reuse: a panic would fail the whole profile.
+func TestXHTTPWithoutSettings(t *testing.T) {
+	y := Proxy(model.Proxy{Name: "X", Type: "vless", Server: "203.0.113.10", Port: 443, UUID: subtest.Keys.UUID,
+		Transport: &model.Transport{Network: "xhttp", Path: "/p"}})
+	opts, _ := y["xhttp-opts"].(map[string]any)
+	if y["network"] != "xhttp" || opts["path"] != "/p" || opts["mode"] != nil || opts["reuse-settings"] == nil {
+		t.Fatalf("proxy: %v", y)
+	}
+}

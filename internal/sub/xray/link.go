@@ -81,7 +81,9 @@ func Link(p model.Proxy) string {
 	case "tuic":
 		// TUIC relays UDP packet by packet ("native"), not over a stream.
 		q.Set("congestion_control", p.Congestion)
-		q.Set("alpn", p.ALPN[0])
+		if len(p.ALPN) > 0 {
+			q.Set("alpn", p.ALPN[0])
+		}
 		q.Set("udp_relay_mode", "native")
 		return "tuic://" + p.UUID + ":" + url.PathEscape(p.Password) + "@" + addr + "?" + q.Encode() + "#" + name
 	case "anytls":
@@ -137,7 +139,11 @@ func security(q url.Values, p model.Proxy) {
 func transport(q url.Values, tr *model.Transport) {
 	switch tr.Network {
 	case "xhttp":
-		for k, v := range map[string]string{"path": tr.Path, "mode": tr.XHTTP.Mode, "host": tr.Host} {
+		mode := ""
+		if tr.XHTTP != nil {
+			mode = tr.XHTTP.Mode
+		}
+		for k, v := range map[string]string{"path": tr.Path, "mode": mode, "host": tr.Host} {
 			if v != "" {
 				q.Set(k, v)
 			}
@@ -185,6 +191,8 @@ func xhttpExtra(x *model.XHTTP) map[string]any {
 
 // renderCustomURI fills an expert's own share link. {server} is the host as a link's
 // authority takes it: an IPv6 address in brackets, as net.JoinHostPort writes it for ours.
+// {raw_name} goes in without its control characters: the links are a line each, and a line
+// break in a name would add a link of its own.
 func renderCustomURI(tmpl string, p model.Proxy) string {
 	sni := ""
 	if p.TLS != nil {
@@ -202,7 +210,7 @@ func renderCustomURI(tmpl string, p model.Proxy) string {
 		"{password}", url.PathEscape(p.Password),
 		"{sni}", url.QueryEscape(sni),
 		"{name}", url.PathEscape(p.Name),
-		"{raw_name}", p.Name,
+		"{raw_name}", model.WithoutControls(p.Name),
 	)
 	return r.Replace(tmpl)
 }

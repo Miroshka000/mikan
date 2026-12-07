@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"strconv"
 	"strings"
-	"unicode"
 
 	"mikan/internal/proto"
 	"mikan/internal/sub/apps"
@@ -249,14 +248,7 @@ func NodePrefix(name string) string {
 // panel never saves them, but a name written to the database past it must not fail the
 // profile: the YAML encoder cannot write a name that starts with a line break. Only proxy
 // names are cleaned here, not the group names.
-func shownName(s string) string {
-	return strings.TrimSpace(strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return -1
-		}
-		return r
-	}, s))
-}
+func shownName(s string) string { return strings.TrimSpace(model.WithoutControls(s)) }
 
 func isRegional(r rune) bool { return r >= 0x1F1E6 && r <= 0x1F1FF }
 
