@@ -3935,6 +3935,7 @@
       "removeCond": "Remove the condition",
       "removeGroup": "Remove the group",
       "condsFull": "There are {n} conditions already.",
+      "groupsFull": "There are {n} groups already.",
       "respond": "Answer",
       "respondHint": {
         "403": "A 403 with no content: the app shows an error.",
