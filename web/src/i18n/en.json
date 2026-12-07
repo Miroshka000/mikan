@@ -51,7 +51,7 @@
     "untitled": "Untitled",
     "pageTitle": "The page's name in the menu",
     "pagePath": "The page's address",
-    "pathEmpty": "An address needs Latin letters or digits, menu say. The page kept the one it had.",
+    "pathEmpty": "An address needs Latin letters or digits, for example menu. The page kept the one it had.",
     "pathTaken": "Another page has this address. The page kept the one it had.",
     "pageFirst": "The first page of the site: its address is /",
     "newPage": "New page",
