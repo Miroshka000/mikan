@@ -686,7 +686,7 @@ impl Wizard {
         let mut lines = field("Found", format!("Docker {}", found.unwrap_or_default()), w);
         lines.push(Line::from(""));
         for text in [
-            "The installer removes it (docker.io, containerd, runc and the old compose) and installs the current Docker from get.docker.com.",
+            "The installer removes it (docker.io, containerd, runc and the old compose) and installs Docker CE from Docker's apt repository (download.docker.com), checked against Docker's key.",
             "Images, volumes and containers stay in /var/lib/docker and run again on the new Docker; running containers restart once.",
             "Say no (esc) to keep it: then install Docker with compose v2 yourself and run the installer again.",
         ] {
@@ -878,7 +878,7 @@ impl Wizard {
         };
         lines.extend(field("Image", image, w));
         if p.replace_docker {
-            lines.extend(field("Docker", "replace the system's one from get.docker.com", w));
+            lines.extend(field("Docker", "replace the system's one with Docker CE from Docker's apt repository", w));
         }
         lines.push(Line::from(""));
         lines.push(Line::from(dim("Docker is installed if missing; mikan goes to /opt/mikan.")));

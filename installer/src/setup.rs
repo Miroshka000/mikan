@@ -72,8 +72,9 @@ pub struct Options {
     /// Ask nothing: take the flags and the defaults
     #[arg(long, short = 'y')]
     pub yes: bool,
-    /// Replace a Docker without compose v2 (the distribution's docker.io) with Docker from
-    /// get.docker.com; images, volumes and containers stay. The interactive installer asks.
+    /// Replace a Docker without compose v2 (the distribution's docker.io) with Docker CE from
+    /// Docker's apt repository (Ubuntu and Debian); images, volumes and containers stay. The
+    /// interactive installer asks.
     #[arg(long)]
     pub replace_docker: bool,
     /// The old installer's flag; --join is enough now
@@ -351,11 +352,11 @@ fn run(plan: &Plan, tx: &Sender<Event>) -> StepResult<()> {
                 if !plan.replace_docker {
                     bail!("Docker {v} has no compose v2: agree to replace it in the installer, or add --replace-docker");
                 }
-                note(tx, Step::Docker, format!("Docker {v} has no compose v2: replacing it from get.docker.com"));
+                note(tx, Step::Docker, format!("Docker {v} has no compose v2: replacing it with Docker CE from Docker's apt repository"));
                 docker::replace(log)?;
             }
             None => {
-                note(tx, Step::Docker, "installing from get.docker.com");
+                note(tx, Step::Docker, "installing Docker CE from Docker's apt repository");
                 docker::install(log)?;
             }
         }
@@ -842,7 +843,9 @@ fn plain(opts: Options, earlier: Option<Config>) -> Result<()> {
         bail!("fix the problems above and run the installer again");
     }
     if system::docker_to_replace(&checks).is_some() && !plan.replace_docker {
-        bail!("this Docker has no compose v2: add --replace-docker to replace it from get.docker.com (images and containers stay)");
+        bail!(
+            "this Docker has no compose v2: add --replace-docker to replace it with Docker CE from Docker's apt repository (images and containers stay)"
+        );
     }
     if !plan.node() {
         if plan.host.is_empty() {

@@ -21,6 +21,7 @@ use crate::config::{self, Config};
 use crate::lock::{self, Wait};
 use crate::ops::Install;
 use crate::panelfs::{self, Dir};
+use crate::scratch::Scratch;
 use crate::{DIR, docker, setup, signals, system};
 
 /// The kinds of archive mikan makes on its own; the admin's are "mikan".
@@ -345,22 +346,9 @@ fn check_archive(file: &Path) -> Result<()> {
     check_listing(&list("-tzf")?, &list("-tvzf")?)
 }
 
-/// A directory of its own for unpacking, removed when done.
-struct Stage(PathBuf);
-
-impl Stage {
-    fn new(root: &Path) -> Result<Self> {
-        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-        let path = root.join(format!(".restore-{}-{nanos}", std::process::id()));
-        fs::DirBuilder::new().mode(0o700).create(&path).with_context(|| format!("create {}", path.display()))?;
-        Ok(Self(path))
-    }
-}
-
-impl Drop for Stage {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
+/// Where an archive is unpacked: a directory of its own below /opt/mikan, removed when done.
+fn new_stage(root: &Path) -> Result<Scratch> {
+    Scratch::new(root, ".restore")
 }
 
 fn extract(file: &Path, into: &Path) -> Result<()> {
@@ -646,7 +634,7 @@ pub fn restore(file: &Path, no_db_snapshot: bool, say: &mut dyn FnMut(&str)) -> 
     }
     say("Checking the archive");
     check_archive(file)?;
-    let stage = Stage::new(root)?;
+    let stage = new_stage(root)?;
     extract(file, &stage.0)?;
     verify_tree(&stage.0, 0)?;
     drop_leftovers(&stage.0)?;
@@ -867,7 +855,7 @@ mod tests {
         members.push(DUMP.into());
         let a = pack(&root, &backups_dir(&root).unwrap(), "mikan", &members, Squeeze::Normal).unwrap();
         check_archive(&a).unwrap();
-        let stage = Stage::new(&root).unwrap();
+        let stage = new_stage(&root).unwrap();
         extract(&a, &stage.0).unwrap();
         verify_tree(&stage.0, 0).unwrap();
         let to: Vec<&str> = plan(&stage.0).unwrap().iter().map(|(_, r)| *r).collect();
@@ -908,7 +896,7 @@ mod tests {
         tar.arg("-czf").arg(&old).arg("-C").arg(&root).args(&members);
         assert!(tar.status().unwrap().success());
         check_archive(&old).unwrap();
-        let stage = Stage::new(&root).unwrap();
+        let stage = new_stage(&root).unwrap();
         extract(&old, &stage.0).unwrap();
         verify_tree(&stage.0, 0).unwrap();
         assert!(stage.0.join(&leftover).exists());

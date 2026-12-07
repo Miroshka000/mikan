@@ -15,6 +15,7 @@ use serde::Deserialize;
 
 use crate::DIR;
 use crate::config::{Config, write_private};
+use crate::dockerrepo::Repo;
 use crate::system::output;
 
 /// The database's image, pinned to the multi-arch index: compose.yaml and the pull before
@@ -359,10 +360,12 @@ fn forward(r: impl Read + Send + 'static, tx: mpsc::Sender<String>) -> thread::J
 const DISTRO_PACKAGES: [&str; 7] =
     ["docker.io", "docker-compose", "docker-compose-v2", "docker-doc", "podman-docker", "containerd", "runc"];
 
-/// Replaces a Docker that cannot run mikan (no compose v2) with Docker CE from
-/// get.docker.com. The packages are removed, not purged: images, volumes and containers
-/// stay in /var/lib/docker and come back with the new engine.
+/// Replaces a Docker that cannot run mikan (no compose v2) with Docker CE from Docker's apt
+/// repository. The packages are removed, not purged: images, volumes and containers stay in
+/// /var/lib/docker and come back with the new engine. Nothing is removed on a system the
+/// repository is not set up for.
 pub fn replace(mut line: impl FnMut(&str)) -> Result<()> {
+    let repo = repo_here()?;
     let snap = which("docker").is_some_and(|p| p.starts_with("/snap/"));
     if snap {
         // snap keeps a snapshot of its data on removal.
@@ -376,7 +379,7 @@ pub fn replace(mut line: impl FnMut(&str)) -> Result<()> {
         cmd.args(["remove", "-y"]).args(&installed).env("DEBIAN_FRONTEND", "noninteractive");
         stream(cmd, &mut line).context("remove the old Docker")?;
     }
-    install(line)
+    install_from(&repo, line)
 }
 
 fn package_installed(name: &str) -> bool {
@@ -387,15 +390,23 @@ fn which(cmd: &str) -> Option<String> {
     output("sh", &["-c", &format!("command -v {cmd}")]).map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())
 }
 
-/// Installs Docker with its official script, get.docker.com. The script goes to the shell
-/// on its stdin, the way the documented `curl | sh` does, so there is no file in /tmp for
-/// anyone to swap between the download and the run.
+/// Installs Docker CE with compose v2 from Docker's apt repository (Ubuntu and Debian).
 pub fn install(line: impl FnMut(&str)) -> Result<()> {
-    let script = crate::net::get("https://get.docker.com", 1 << 20).context("download get.docker.com")?;
-    let mut cmd = Command::new("sh");
-    cmd.arg("-s").env("DEBIAN_FRONTEND", "noninteractive");
-    stream_with(cmd, Some(script), Some(INSTALL_IDLE), line)?;
-    let _ = Command::new("systemctl").args(["enable", "--now", "docker"]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    install_from(&repo_here()?, line)
+}
+
+/// Docker's repository for this server; on another system the admin installs Docker.
+fn repo_here() -> Result<Repo> {
+    Repo::here().with_context(|| format!("this installer sets Docker up on Ubuntu and Debian only: {}", crate::dockerrepo::BY_HAND))
+}
+
+fn install_from(repo: &Repo, mut line: impl FnMut(&str)) -> Result<()> {
+    crate::dockerrepo::install(repo, &mut line)?;
+    // The package starts the engine on a system with systemd; this makes sure it comes up
+    // with the server too.
+    if let Err(e) = crate::system::run_quiet("systemctl", &["enable", "--now", "docker"]) {
+        line(&format!("{e:#}"));
+    }
     if !compose_ok() {
         bail!("Docker is installed without compose v2");
     }
@@ -427,7 +438,6 @@ impl PullProgress {
 /// docker prints a line per layer, not a progress bar): without a limit it would hold the
 /// update unit, and every update after it, for good.
 const PULL_IDLE: Duration = Duration::from_secs(20 * 60);
-const INSTALL_IDLE: Duration = Duration::from_secs(15 * 60);
 
 pub fn pull(reference: &str, mut progress: impl FnMut(f64)) -> Result<()> {
     let mut p = PullProgress::default();
