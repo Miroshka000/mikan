@@ -115,10 +115,7 @@ func newUpdRig(t *testing.T, version string) *updRig {
 		}
 	}
 	go h.p.Nodes.Run(ctx)
-	if resp, _ := h.login(password, ""); resp.StatusCode != http.StatusOK {
-		t.Fatal("login")
-	}
-	r.csrf = map[string]string{"X-CSRF-Token": h.csrf}
+	r.login()
 	key := func(scope string) map[string]string {
 		resp, body := h.do(http.MethodPost, r.api+"/api-keys", map[string]any{"name": scope, "scope": scope, "password": password}, r.csrf)
 		var c struct {
@@ -171,6 +168,15 @@ func (r *updRig) refused(id int64, hdr map[string]string, status int, code strin
 
 func (r *updRig) anonymous() { r.h.client.Jar, _ = cookiejar.New(nil) }
 
+// login opens the admin's session, again after anonymous.
+func (r *updRig) login() {
+	r.t.Helper()
+	if resp, _ := r.h.login(password, ""); resp.StatusCode != http.StatusOK {
+		r.t.Fatal("login")
+	}
+	r.csrf = map[string]string{"X-CSRF-Token": r.h.csrf}
+}
+
 func waitFor(t *testing.T, ok func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(20 * time.Second)
@@ -184,7 +190,8 @@ func waitFor(t *testing.T, ok func() bool) {
 
 // The Nodes page and its Update button: each node's version against the panel's, who can be
 // updated from here, what is refused (the panel's own node, a node that is not behind, an
-// old one, a node that is gone), and who may ask: an admin with a session, or a full key.
+// old one, a node that is gone), and who may ask: an admin with a session, no API key (an
+// update restarts the node).
 func TestUpdatingNodesFromThePanel(t *testing.T) {
 	r := newUpdRig(t, "0.5.0.3")
 	for id, want := range map[int64]nodeView{
@@ -210,7 +217,7 @@ func TestUpdatingNodesFromThePanel(t *testing.T) {
 		}
 	}
 
-	// nobody without a login, and a key that may only read
+	// nobody without a login, and no key: not even a full one
 	r.anonymous()
 	if got, _ := r.ask(2, nil); got != http.StatusUnauthorized {
 		t.Errorf("anonymous: %d", got)
@@ -218,19 +225,24 @@ func TestUpdatingNodesFromThePanel(t *testing.T) {
 	if got, _ := r.ask(2, r.read); got != http.StatusForbidden {
 		t.Errorf("a read key: %d", got)
 	}
+	r.refused(2, r.full, http.StatusForbidden, "session_only")
+	if resp, body := r.h.do(http.MethodPost, r.api+"/nodes/update-all", nil, r.full); resp.StatusCode != http.StatusForbidden || !strings.Contains(string(body), "session_only") {
+		t.Errorf("update all with a full key: %d %s", resp.StatusCode, body)
+	}
 	if len(r.fakes[2].requests()) != 0 {
-		t.Fatal("a read key updated a node")
+		t.Fatal("a key updated a node")
 	}
 
-	// a full key may: the node is asked for the panel's own version, never another
-	if got, body := r.ask(2, r.full); got != http.StatusAccepted {
-		t.Fatalf("a full key: %d %s", got, body)
+	// the admin may: the node is asked for the panel's own version, never another
+	r.login()
+	if got, body := r.ask(2, r.csrf); got != http.StatusAccepted {
+		t.Fatalf("the session: %d %s", got, body)
 	}
 	if got := r.fakes[2].requests(); len(got) != 1 || got[0] != "0.5.0.3" {
 		t.Fatalf("node 2 was asked for %v", got)
 	}
 	// the request is remembered: the page says it runs, and a second one is refused meanwhile
-	r.refused(2, r.full, http.StatusConflict, "update_running")
+	r.refused(2, r.csrf, http.StatusConflict, "update_running")
 	if v := r.nodes(r.full)[2]; v.Update == nil || v.Update.State != "running" || v.Update.Version != "0.5.0.3" || v.Update.From != "0.5.0.2" {
 		t.Errorf("the node's update: %+v", v.Update)
 	}
@@ -240,21 +252,21 @@ func TestUpdatingNodesFromThePanel(t *testing.T) {
 		v := r.nodes(r.full)[2]
 		return v.Update != nil && v.Update.State == "failed" && strings.Contains(v.Update.Error, "going back") && v.Behind && v.CanUpdate
 	})
-	// the audit trail has what was asked, and by which key
+	// the audit trail has what was asked, by the session
 	var audit string
 	if err := r.h.st.DB.QueryRow("SELECT details FROM audit_log WHERE action = 'node.update_version'").Scan(&audit); err != nil ||
-		!strings.Contains(audit, `"version":"0.5.0.3"`) || !strings.Contains(audit, `"api_key"`) {
+		!strings.Contains(audit, `"version":"0.5.0.3"`) || strings.Contains(audit, `"api_key"`) {
 		t.Fatalf("audit: %q, %v", audit, err)
 	}
 	// the node is back as it was, and the next try goes out
 	r.fakes[2].set("0.5.0.2", nil)
-	if got, body := r.ask(2, r.full); got != http.StatusAccepted {
+	if got, body := r.ask(2, r.csrf); got != http.StatusAccepted {
 		t.Fatalf("second try: %d %s", got, body)
 	}
 	// it comes up on the new version: nothing is behind there any more
 	r.fakes[2].set("0.5.0.3", nil)
 	waitFor(t, func() bool { v := r.nodes(r.full)[2]; return !v.Behind && v.Version == "0.5.0.3" })
-	r.refused(2, r.full, http.StatusConflict, "node_not_behind")
+	r.refused(2, r.csrf, http.StatusConflict, "node_not_behind")
 
 	// a node that does not answer cannot be asked
 	r.fakes[2].set("0.5.0.2", nil)
