@@ -107,10 +107,24 @@ export function AddNodeDrawer({ open, onOpenChange, onJoined }: { open: boolean;
   );
 }
 
-/** The join key is shown once: the panel keeps only its fingerprint. */
-export function KeyDrawer({ joined, onClose, actions }: { joined: Joined | null; onClose: () => void; actions: FixActions }) {
+/** A value to copy: the command or the key, each on its own, so the key never goes in a shell's history. */
+function CopyValue({ value, label, done }: { value: string; label: string; done: string }) {
   const copyText = useCopy();
-  const copy = () => joined && copyText(joined.command, t("nodes.commandCopied"));
+  return (
+    <div className="link-field mt-2">
+      <span className="mono break-all text-xs">{value}</span>
+      <button type="button" className="icon-btn" onClick={() => void copyText(value, done)} aria-label={label}>
+        <Copy size={18} aria-hidden />
+      </button>
+    </div>
+  );
+}
+
+/**
+ * The join key is shown once: the panel keeps only its fingerprint. The command holds no key:
+ * the installer asks for it, so the key stays out of the shell's history and the process list.
+ */
+export function KeyDrawer({ joined, onClose, actions }: { joined: Joined | null; onClose: () => void; actions: FixActions }) {
   return (
     <Drawer
       open={!!joined}
@@ -128,17 +142,22 @@ export function KeyDrawer({ joined, onClose, actions }: { joined: Joined | null;
           <KeyRound size={18} className="shrink-0" aria-hidden />
           <span>{t("nodes.keyOnce")}</span>
         </div>
-        <ol className="mb-4 list-decimal space-y-2 pl-5 text-[13px]">
-          <li>{t("nodes.keyStep1")}</li>
-          <li>{t("nodes.keyStep2")}</li>
-        </ol>
-        <div className="link-field">
-          <span className="mono break-all text-xs">{joined?.command}</span>
-          <button type="button" className="icon-btn" onClick={() => void copy()} aria-label={t("nodes.copyCommand")}>
-            <Copy size={18} />
-          </button>
-        </div>
-        {joined ? <JoinProgress id={joined.id} actions={actions} /> : null}
+        {joined ? (
+          <>
+            <ol className="mb-4 list-decimal space-y-4 pl-5 text-[13px]">
+              <li>
+                {t("nodes.keyStep1")}
+                <CopyValue value={joined.command} label={t("nodes.copyCommand")} done={t("nodes.commandCopied")} />
+              </li>
+              <li>
+                {t("nodes.keyStep2")}
+                <CopyValue value={joined.key} label={t("nodes.copyKey")} done={t("nodes.keyCopied")} />
+              </li>
+              <li>{t("nodes.keyStep3")}</li>
+            </ol>
+            <JoinProgress id={joined.id} actions={actions} />
+          </>
+        ) : null}
       </div>
     </Drawer>
   );
