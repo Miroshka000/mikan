@@ -287,8 +287,6 @@ pub(super) fn nginx(run: &mut dyn Run, domain: &str, port: u16, consent: bool) -
     Report { front: "nginx".into(), added: Some(path), manual: None }
 }
 
-// ---- Caddy ----
-
 #[cfg(test)]
 mod tests {
     use super::*;

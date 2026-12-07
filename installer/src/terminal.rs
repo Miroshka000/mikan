@@ -524,8 +524,6 @@ fn poll(fds: &mut [libc::pollfd], timeout: Duration) -> std::io::Result<usize> {
     }
 }
 
-// ---- frames -------------------------------------------------------------------------
-
 /// How much one read takes from the shell or the panel.
 const CHUNK: usize = 16 << 10;
 

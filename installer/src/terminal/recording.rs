@@ -174,5 +174,3 @@ pub(super) fn is_recording_name(n: &str) -> bool {
     let digits = |s: &str| !s.is_empty() && s.len() <= 20 && s.bytes().all(|c| c.is_ascii_digit());
     digits(a) && digits(b)
 }
-
-// ---- the shell --------------------------------------------------------------------

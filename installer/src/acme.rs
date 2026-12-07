@@ -281,8 +281,6 @@ fn reload(run: &mut dyn Run, unit: &str, own: &[&str]) -> Result<(), String> {
     run.run(own[0], &own[1..]).map(drop)
 }
 
-// ---- nginx ----
-
 /// Whether an nginx server_name covers domain: the name itself, `*.example.com` or
 /// `.example.com`. Regular expressions are not read.
 fn name_covers(name: &str, domain: &str) -> bool {
