@@ -8,6 +8,7 @@ import rawSpec from "../../api/openapi.json";
 import { Button, EmptyState } from "../../components/ui";
 import { t, tMaybe } from "../../i18n";
 import { useCopy } from "../../lib/copy";
+import { saveText } from "../../lib/download";
 import { CardHead } from "../../components/layout";
 
 type Schema = {
@@ -117,12 +118,7 @@ export default function ApiReference() {
 // client generators work with it as is. The address has the secret admin path in it.
 function download(version: string | undefined) {
   const doc = { ...rawSpec, info: { ...rawSpec.info, version: version ?? rawSpec.info.version }, servers: [{ url: apiBase() }] };
-  const url = URL.createObjectURL(new Blob([JSON.stringify(doc, null, 2)], { type: "application/json" }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = "mikan-openapi.json";
-  a.click();
-  URL.revokeObjectURL(url);
+  saveText("mikan-openapi.json", JSON.stringify(doc, null, 2), "application/json");
 }
 
 function Intro() {

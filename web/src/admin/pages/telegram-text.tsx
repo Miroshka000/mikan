@@ -3,25 +3,17 @@
 // HTML, so it is the very message the bot sends, and builds it here as React nodes with
 // only the tags the bot can send: a text cannot put other markup on the admin's page.
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { api, errorText, unwrap } from "../../api/client";
 import { Skeleton } from "../../components/ui";
 import { t } from "../../i18n";
+import { useDebounced } from "../../lib/debounce";
 import { safeHref } from "../../lib/url";
-
-/** text after the admin stopped typing for a moment: the preview does not ask per key. */
-function useSettled<T>(value: T, ms = 300): T {
-  const [settled, setSettled] = useState(value);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setSettled(value), ms);
-    return () => window.clearTimeout(timer);
-  }, [value, ms]);
-  return settled;
-}
 
 /** The message the bot would send for text, with vars filled in. */
 export function useTgPreview(text: string, vars?: Record<string, string>) {
-  const settled = useSettled(text);
+  // Asked once the admin stopped typing for a moment, not per key.
+  const settled = useDebounced(text);
   return useQuery({
     queryKey: ["telegram", "preview", settled, vars ?? null],
     queryFn: ({ signal }) => unwrap(api.POST("/api/v1/telegram/preview", { body: { text: settled, vars }, signal })),
