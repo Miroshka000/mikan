@@ -106,6 +106,23 @@ describe("the front page builder", () => {
     expect(single).not.toMatch(/src="\//);
   });
 
+  it("fetches the fonts at once, each with a time to come", async () => {
+    const calls: { url: string; signal: unknown }[] = [];
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      calls.push({ url, signal: init?.signal });
+      await gate;
+      return { ok: true, arrayBuffer: async () => new Uint8Array([1]).buffer };
+    });
+    const built = new SiteBundle(make("installation-a", "ru", "recipes")).build();
+    // One after another, the second would wait for the first, held at the gate.
+    await vi.waitFor(() => expect(calls.length).toBeGreaterThanOrEqual(2));
+    release();
+    await built;
+    expect(calls.every((c) => c.signal instanceof AbortSignal)).toBe(true);
+  });
+
   it("keeps the one-file copy within the panel's limit: pictures past it are left out", async () => {
     vi.stubGlobal("fetch", async () => ({ ok: true, arrayBuffer: async () => new Uint8Array([1, 2, 3, 4]).buffer }));
     const doc = make("installation-a", "ru", "gallery");

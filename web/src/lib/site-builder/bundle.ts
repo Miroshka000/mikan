@@ -25,6 +25,16 @@ function base64(bytes: Uint8Array): string {
 }
 const textBase64 = (text: string) => base64(new TextEncoder().encode(text));
 
+/** How long a font of the panel's may take to come: one that does not stops the save, never hangs it. */
+const FONT_TIMEOUT_MS = 30_000;
+
+/** A font the site is set in, fetched from the panel; the fonts of a site come at once. */
+async function fontFile(path: string, url: string): Promise<SiteFile> {
+  const res = await fetch(url, { signal: AbortSignal.timeout(FONT_TIMEOUT_MS) });
+  if (!res.ok) throw new Error(`font ${url}: ${res.status}`);
+  return { path, type: "font/woff2", data: base64(new Uint8Array(await res.arrayBuffer())) };
+}
+
 /**
  * The files of a site as the panel and its nodes serve them: a page an address, the fonts
  * and the pictures beside them, and a page for an address that is not there. The names of
@@ -72,11 +82,7 @@ export class SiteBundle {
     const site = new SiteRenderer(this.doc, { assets: served });
     const files: SiteFile[] = this.doc.pages.map((p) => ({ path: p.path === "" ? "index.html" : `${p.path}.html`, type: "text/html", data: textBase64(site.page(p)) }));
     files.push({ path: "404.html", type: "text/html", data: textBase64(site.notFound()) });
-    for (const [path, url] of this.fonts) {
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`font ${url}: ${res.status}`);
-      files.push({ path, type: "font/woff2", data: base64(new Uint8Array(await res.arrayBuffer())) });
-    }
+    files.push(...(await Promise.all([...this.fonts].map(([path, url]) => fontFile(path, url)))));
     for (const id of used) {
       const image = this.doc.images[id]!;
       files.push({ path: this.imagePath(id, image), type: image.type, data: image.data });
