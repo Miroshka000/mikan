@@ -6675,7 +6675,7 @@
       "noteHint": "For example a ticket number. It stays in your journal.",
       "termTitle": "Terminal",
       "termWarn": "This is full access to the server: the operator can do everything root can. Every session is recorded and you can watch the recording, but with root rights the operator can change the server (add a key, a cron job, a user) and the recording itself, so check it after the session. Open the terminal only to someone you trust, and only for the time of the request.",
-      "termHost": "The support terminal is off on every server until it is turned on there as root. On each server picked run, for a day:",
+      "termHost": "The support terminal is off on every server until it is turned on there as root. Run this as root on each chosen server to turn it on for a day:",
       "targets": "Servers",
       "targetsHint": "Where the terminal is allowed. Pick at least one.",
       "passwordHint": "The password confirms that it is you.",
