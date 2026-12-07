@@ -79,6 +79,34 @@ func TestTopup(t *testing.T) {
 	}
 }
 
+// A top-up is decided against the balance's settings as the decision's transaction reads
+// them: settings that cannot be read fail it with that reason, not as a currency the
+// balances are no longer kept in, and the top-up waits for the admin. A currency changed
+// since the top-up was asked refuses its approval.
+func TestTopupDecisionReadsTheSettingsItDecidesBy(t *testing.T) {
+	e := balanceEnv(t)
+	ctx := context.Background()
+	must(t, firstErr(e.s.StartTopup(ctx, 555, 2500)))
+	sent, err := e.s.SubmitTopup(ctx, 555, "photo-1")
+	must(t, err)
+	c := e.s.Config(ctx)
+	must(t, e.st.Q.SetSetting(ctx, db.SetSettingParams{Key: KeyConfig, Value: "{"}))
+	if _, _, err := e.s.DecideTopup(ctx, sent.ID, true, 1, ""); err == nil || errors.Is(err, ErrTopupCurrency) {
+		t.Fatalf("unreadable settings: %v", err)
+	}
+	if got, err := e.st.Q.GetTopup(ctx, sent.ID); err != nil || got.Status != TopupPending {
+		t.Fatalf("after a failed decision: %+v %v", got, err)
+	}
+	c.Balance.Currency = "EUR"
+	must(t, settings.Set(ctx, settings.New(e.st.Q), KeyConfig, c))
+	if _, _, err := e.s.DecideTopup(ctx, sent.ID, true, 1, ""); !errors.Is(err, ErrTopupCurrency) {
+		t.Fatalf("another currency now: %v", err)
+	}
+	if n, _ := e.s.BalanceOf(ctx, 555); n != 0 {
+		t.Fatalf("credited: %d", n)
+	}
+}
+
 // The balance pays a tariff at its ruble price in its own currency, at once; without
 // enough the payment fails and nothing is taken. A refund puts the money back.
 func TestPayFromBalance(t *testing.T) {
