@@ -256,7 +256,6 @@ impl Wizard {
     }
 }
 
-/// A port the panel can take: not the protocols' ports, free on the server.
 impl Screen for Wizard {
     fn tick(&mut self) {
         self.tick = self.tick.wrapping_add(1);
