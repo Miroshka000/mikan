@@ -431,3 +431,73 @@ func TestRecordDevicesWritesEveryFewMinutes(t *testing.T) {
 		t.Fatalf("after %s both are written again: online_at %d, devices %v", touchOnline, at, ls)
 	}
 }
+
+// downNode is a node on which the listeners named in down do not start.
+type downNode struct {
+	*fakeNode
+	down map[string]string // listener → why it did not start
+}
+
+func (d *downNode) Apply(ctx context.Context, st nodeapi.DesiredState) (nodeapi.ApplyResult, error) {
+	res, err := d.fakeNode.Apply(ctx, st)
+	for _, in := range st.Inbounds {
+		ls := nodeapi.ListenerStatus{Name: in.Name, OK: true}
+		if why, ok := d.down[in.Name]; ok {
+			ls = nodeapi.ListenerStatus{Name: in.Name, Error: why, Code: nodeapi.ListenerAddrInUse}
+		}
+		res.Listeners = append(res.Listeners, ls)
+	}
+	return res, err
+}
+
+// A listener the node could not start (another program held its port) is not left down
+// until the state changes: the same state goes again, at a pace that grows, until it starts.
+func TestStateWithAListenerDownIsAppliedAgain(t *testing.T) {
+	s, fake, st, _, now := setup(t)
+	ctx := context.Background()
+	ins, err := st.Q.ListInbounds(ctx)
+	if err != nil || len(ins) == 0 {
+		t.Fatal(ins, err)
+	}
+	n := &downNode{fakeNode: fake, down: map[string]string{ins[0].Name: "listen tcp :443: bind: address already in use"}}
+	s.node = n
+	s.applyState(ctx)
+	s.applyState(ctx)
+	if len(fake.applied) != 1 {
+		t.Fatalf("tried again at once: %d applies", len(fake.applied))
+	}
+	*now = now.Add(6 * time.Second)
+	s.applyState(ctx)
+	if len(fake.applied) != 2 {
+		t.Fatalf("not tried again after the pause: %d applies", len(fake.applied))
+	}
+	*now = now.Add(6 * time.Second)
+	s.applyState(ctx)
+	if len(fake.applied) != 2 {
+		t.Fatalf("the second pause is longer than the first: %d applies", len(fake.applied))
+	}
+	clear(n.down) // the other program let the port go
+	*now = now.Add(time.Minute)
+	s.applyState(ctx)
+	*now = now.Add(time.Hour)
+	s.applyState(ctx)
+	if len(fake.applied) != 3 || fake.applied[2].Revision <= fake.applied[1].Revision {
+		t.Fatalf("once every listener runs, the state is not sent again: %d applies", len(fake.applied))
+	}
+}
+
+// A listener the node's own restart could not start (it ran its saved state again, the
+// panel's revision) is tried again the same way.
+func TestListenerDownAfterTheNodesRestartIsAppliedAgain(t *testing.T) {
+	s, fake, _, _, now := setup(t)
+	ctx := context.Background()
+	s.applyState(ctx)
+	fake.health = nodeapi.Health{Revision: fake.applied[0].Revision,
+		Listeners: []nodeapi.ListenerStatus{{Name: "vless", Error: "bind: address already in use", Code: nodeapi.ListenerAddrInUse}}}
+	s.refreshHealth(ctx)
+	*now = now.Add(6 * time.Second)
+	s.applyState(ctx)
+	if len(fake.applied) != 2 {
+		t.Fatalf("the state was not sent again: %d applies", len(fake.applied))
+	}
+}

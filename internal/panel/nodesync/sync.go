@@ -75,6 +75,10 @@ type Syncer struct {
 	retry       retry     // the pace of attempts at a node that does not answer
 	badInbounds string    // the inbounds left out of the state, as last logged
 	nodeVersion string    // the version the node last reported; "" until it did
+	// relisten paces new applies of a state the node runs with listeners that did not start
+	// (a port another program held): the same state goes again, so one whose port is free by
+	// then starts without waiting for a change of the state.
+	relisten retry
 	// routeAudiences are the clients the routing's rules of the last state built name
 	// (routing.go), for applyPolicyChange.
 	routeAudiences []routeAudience
@@ -382,7 +386,7 @@ func (s *Syncer) syncState(ctx context.Context, forcePolicies bool) bool {
 	key := stateKey(st)
 	now := s.m.now()
 	s.mu.Lock()
-	same := key == s.stateKey
+	same := key == s.stateKey && !s.relisten.due(now)
 	// A node that refused this very state is not asked again at once: the pause grows
 	// while it keeps refusing, and a different state is tried straight away.
 	paused := key == s.failedKey && s.retry.waiting(now)
@@ -414,11 +418,19 @@ func (s *Syncer) syncState(ctx context.Context, forcePolicies bool) bool {
 	if err := s.saveRevision(ctx, rev); err != nil {
 		s.log.Error("revision", "err", err)
 	}
-	for _, l := range res.Listeners {
-		if !l.OK {
-			s.log.Error("listener failed", "name", l.Name, "err", l.Error)
-		}
+	s.took(key, st, res, now)
+	s.log.Info("node state applied", "revision", rev, "recreated", res.Recreated)
+	// The node serves this certificate now: links may follow it (drop the pin for a public
+	// one, or pin a self-signed one again).
+	if old := s.served.Swap(&pin); old == nil || *old != pin {
+		s.m.tlsGen.Add(1)
 	}
+	return true
+}
+
+// took records that the node runs st (of key) as res says, and the listeners of it that did
+// not start, to try them again (relisten).
+func (s *Syncer) took(key string, st nodeapi.DesiredState, res nodeapi.ApplyResult, now time.Time) {
 	ports := make(map[string]string, len(st.Inbounds)+1)
 	for _, in := range st.Inbounds {
 		ports[in.Name] = in.Port
@@ -426,6 +438,7 @@ func (s *Syncer) syncState(ctx context.Context, forcePolicies bool) bool {
 	if st.Relay != nil {
 		ports[nodeapi.RelayListener] = st.Relay.Port
 	}
+	down := downListeners(res.Listeners)
 	s.mu.Lock()
 	s.stateKey = key
 	s.filterKey = audienceKey(st.Filters, routedSlots(st.RoutingRules))
@@ -435,17 +448,22 @@ func (s *Syncer) syncState(ctx context.Context, forcePolicies bool) bool {
 	s.ports = ports
 	s.failedKey = ""
 	recovered := s.retry.ok()
+	relog := false
+	if down != nil {
+		relog = s.relisten.fail(now, down)
+	} else {
+		s.relisten.ok()
+	}
 	s.mu.Unlock()
 	if recovered {
 		s.log.Info("node answers again")
 	}
-	s.log.Info("node state applied", "revision", rev, "recreated", res.Recreated)
-	// The node serves this certificate now: links may follow it (drop the pin for a public
-	// one, or pin a self-signed one again).
-	if old := s.served.Swap(&pin); old == nil || *old != pin {
-		s.m.tlsGen.Add(1)
+	// The same failure at every try is said once, and every ten minutes while it lasts.
+	for _, l := range res.Listeners {
+		if relog && !l.OK {
+			s.log.Error("listener failed", "name", l.Name, "err", l.Error)
+		}
 	}
-	return true
 }
 
 // ServedPin is the pin of the certificate the node serves, as of the last state it took;
@@ -943,6 +961,11 @@ func (s *Syncer) refreshHealth(ctx context.Context) {
 	applied := s.lastApplied.Revision
 	if applied != 0 && h.Revision == applied {
 		view.Ports = s.ports
+		// A listener the node's own restart could not start (it applied its saved state)
+		// is tried again as one an apply could not start.
+		if down := downListeners(h.Listeners); down != nil && s.relisten.n == 0 {
+			s.relisten.fail(view.CheckedAt, down)
+		}
 	}
 	updated := s.nodeVersion != "" && h.Version != s.nodeVersion
 	s.nodeVersion = h.Version
@@ -967,6 +990,21 @@ func (s *Syncer) refreshHealth(ctx context.Context) {
 		s.mu.Unlock()
 		signal(s.stateDirty)
 	}
+}
+
+// downListeners is the listeners of a state the node runs that did not start, as one error
+// for the pace of the tries (Syncer.relisten); nil when every one did.
+func downListeners(ls []nodeapi.ListenerStatus) error {
+	var down []string
+	for _, l := range ls {
+		if !l.OK {
+			down = append(down, l.Name+": "+l.Error)
+		}
+	}
+	if down == nil {
+		return nil
+	}
+	return errors.New(strings.Join(down, "; "))
 }
 
 // stateKey is what the node holds of st besides the policies: the whole state, the
