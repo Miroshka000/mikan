@@ -4,6 +4,7 @@ import { Drawer } from "../../../../components/overlay";
 import { QueryBoundary } from "../../../../components/query";
 import { Button, Pill, Skeleton } from "../../../../components/ui";
 import { t, useLocale } from "../../../../i18n";
+import { safeHref } from "../../../../lib/url";
 import { coreName, readyName, readySummary, type Core } from "./model";
 
 /** The ready templates of a core, each with its author, license and source: picking one puts
@@ -40,9 +41,12 @@ export function ReadyTemplates({
                   <p className="text-xs text-[var(--ink-500)]">{readySummary(r)}</p>
                   <p className="text-xs break-words text-[var(--ink-500)]">
                     {t("settings.subTemplates.ready.meta", { author: r.author, license: r.license })}{" "}
-                    <a className="link-btn inline-flex items-center gap-1" href={r.source} target="_blank" rel="noreferrer noopener">
-                      {t("settings.subTemplates.ready.source")} <ExternalLink size={12} aria-hidden />
-                    </a>
+                    {/* A link of the catalog's, but a page's link goes out only as http(s). */}
+                    {safeHref(r.source) ? (
+                      <a className="link-btn inline-flex items-center gap-1" href={safeHref(r.source)} target="_blank" rel="noreferrer noopener">
+                        {t("settings.subTemplates.ready.source")} <ExternalLink size={12} aria-hidden />
+                      </a>
+                    ) : null}
                   </p>
                   <div>
                     <Button size="sm" variant="ghost" loading={loading === r.id} disabled={loading !== undefined && loading !== r.id} onClick={() => onPick(r.id)}>
