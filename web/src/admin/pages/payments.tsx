@@ -13,7 +13,7 @@ import { CardHead, FormActions } from "../../components/layout";
 import { Tabs } from "../../components/tabs";
 import { Button, EmptyState, Field, PageHeader, Pill, Skeleton } from "../../components/ui";
 import { t } from "../../i18n";
-import { useDraft } from "../../lib/draft";
+import { commit, useDraft } from "../../lib/draft";
 import { dateShort, days, money, num, time } from "../../lib/format";
 import { isKopecks, isStars, rubKopecks } from "../../lib/validate";
 import { PAYMENT_TABS, type PaymentsSearch } from "../search";
@@ -389,7 +389,7 @@ function RulesCard({ s }: { s: Settings }) {
         // Sent only when changed: a channel removed from the bot since does not block saving the rest.
         ...(form.freeCondition !== s.free_condition ? { free_condition: form.freeCondition } : {}),
       },
-      { onSuccess: (v) => setForm(rulesForm(v)) },
+      { onSuccess: (v) => setForm(commit(rulesForm(v), form)) },
     );
   };
   return (
@@ -547,7 +547,7 @@ function BalanceCard({ s }: { s: Settings }) {
     // The draft takes what the server keeps ("500.50" is 500,5 there), or the card stayed unsaved.
     save.mutate(
       { balance: { enabled: form.enabled, currency: form.currency, rate: form.currency === "RUB" ? 1 : rate, details: form.details.trim(), min: min ?? 0, max: max ?? 0 } },
-      { onSuccess: (v) => setForm(balanceForm(v.balance)) },
+      { onSuccess: (v) => setForm(commit(balanceForm(v.balance), form)) },
     );
   };
   return (

@@ -18,7 +18,7 @@ import { QueryBoundary } from "../../../components/query";
 import { useToast } from "../../../components/toast";
 import { Button, Skeleton } from "../../../components/ui";
 import { t } from "../../../i18n";
-import { useDraft } from "../../../lib/draft";
+import { commit, useDraft } from "../../../lib/draft";
 import { fieldErrors } from "../../../lib/fields";
 import type { Platform } from "../../../sub/apps";
 import { PLATFORMS } from "../../../sub/page";
@@ -128,7 +128,7 @@ function Editor({ v, section, setSection, group }: { v: View; section: Section; 
       const saved = await unwrap(api.PUT("/api/v1/sub-page", { body }));
       return { saved, next: { config: saved.config, brand_accent: saved.brand_accent, brand: saved.brand } };
     },
-    onSuccess: ({ saved, next }) => {
+    onSuccess: ({ saved, next }, sent) => {
       if (group) {
         qc.setQueryData(qk.groupPage(group.id), saved);
         void qc.invalidateQueries({ queryKey: qk.groups });
@@ -138,7 +138,7 @@ function Editor({ v, section, setSection, group }: { v: View; section: Section; 
       }
       // The draft as the server keeps it (the colour in capitals, the name trimmed): else the
       // bar and the question on leaving stayed after the save.
-      setDraft(next);
+      setDraft(commit(next, sent));
       toast.ok(group ? t("settings.page.groupSaved", { name: group.name }) : t("settings.page.saved"));
     },
     onError: (e) => {

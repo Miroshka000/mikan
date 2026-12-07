@@ -6,7 +6,7 @@ import { CardHead, FormActions } from "../../../components/layout";
 import { useToast } from "../../../components/toast";
 import { Button, Field } from "../../../components/ui";
 import { t, type Key } from "../../../i18n";
-import { useDraft } from "../../../lib/draft";
+import { commit, useDraft } from "../../../lib/draft";
 import { fieldErrors, onFormError } from "../../../lib/fields";
 import { Select } from "../../../components/select";
 import { money } from "../../../lib/format";
@@ -218,6 +218,8 @@ const signedKind = (k: string) => k === "marzban" || k === "pasarguard";
 /** The old links open: they have a path, and a signing panel's links a secret. */
 const legacyActive = (v: Schemas["LegacyView"]) => v.path !== "" && (!signedKind(v.kind) || v.secret_set);
 
+const legacyForm = (v?: Schemas["LegacyView"]) => ({ path: v?.path ?? "", kind: (v?.kind || "") as Kind | "" });
+
 /** A long list of names: the first ones, and how many there are in all. */
 function Names({ label, list, bad }: { label: Key; list: { names: string[]; count: number }; bad?: boolean }) {
   if (!list.count) return null;
@@ -240,13 +242,12 @@ export function LegacyLinksCard() {
   const toast = useToast();
   const q = useQuery({ queryKey: ["legacy-links"], queryFn: ({ signal }) => unwrap(api.GET("/api/v1/import/legacy", { signal })) });
   const v = q.data;
-  const { draft, setDraft, dirty, reset } = useDraft({ path: v?.path ?? "", kind: (v?.kind || "") as Kind | "" });
+  const { draft, setDraft, dirty, reset } = useDraft(legacyForm(v));
   const [secret, setSecret] = useState("");
   const save = useMutation({
     mutationFn: (body: { path?: string; kind?: Kind | ""; secret?: string }) => unwrap(api.PATCH("/api/v1/import/legacy", { body })),
     onSuccess: (r) => {
       qc.setQueryData(["legacy-links"], r);
-      setSecret("");
       toast.ok(t("settings.import.legacySaved"));
     },
     onError: (e) => {
@@ -265,7 +266,16 @@ export function LegacyLinksCard() {
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
-          save.mutate({ path: draft.path.trim(), kind: draft.kind, ...(signed && secret ? { secret } : {}) });
+          // The path as the panel keeps it (trimmed); what is typed while it saves stays.
+          save.mutate(
+            { path: draft.path.trim(), kind: draft.kind, ...(signed && secret ? { secret } : {}) },
+            {
+              onSuccess: (r) => {
+                setDraft(commit(legacyForm(r), draft));
+                setSecret(commit("", secret));
+              },
+            },
+          );
         }}
       >
       <CardHead title={t("settings.import.legacy")} sub={t("settings.import.legacySub")} />

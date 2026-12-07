@@ -9,7 +9,7 @@ import { ManifestForm, manifestInitial, manifestPayload, type ManifestValues } f
 import { SwitchRow } from "../../components/switch";
 import { t } from "../../i18n";
 import { useCopy } from "../../lib/copy";
-import { useDraft } from "../../lib/draft";
+import { commit, useDraft } from "../../lib/draft";
 import { fieldErrors } from "../../lib/fields";
 import { localized } from "../../lib/localized";
 
@@ -91,7 +91,7 @@ function PaymentForm({ a, id }: { a: Addon; id: string }) {
       {
         onSuccess: (v) => {
           const now = v.installed.find((x) => x.id === a.id);
-          if (now) setDraft({ enabled: now.enabled, values: manifestInitial(now.settings) });
+          if (now) setDraft(commit({ enabled: now.enabled, values: manifestInitial(now.settings) }, draft));
         },
       },
     );

@@ -12,7 +12,7 @@ import { Switch, SwitchRow } from "../../../components/switch";
 import { useToast } from "../../../components/toast";
 import { Button, Field, Pill, Skeleton } from "../../../components/ui";
 import { t, tMaybe } from "../../../i18n";
-import { useDraft } from "../../../lib/draft";
+import { commit, useDraft } from "../../../lib/draft";
 import { fieldErrors, onFormError } from "../../../lib/fields";
 import { cleanRule } from "../../../lib/sub-rules";
 import { ResponseHeaders } from "./response-headers";
@@ -69,9 +69,9 @@ function ResponsesForm({ v }: { v: Schemas["SubRulesView"] }) {
   const [fired, setFired] = useState(0);
   const save = useMutation({
     mutationFn: (d: Draft) => unwrap(api.PUT("/api/v1/sub-rules", { body: { rules: d.rules.map(cleanRule), builtin: d.builtin } })),
-    onSuccess: (next) => {
+    onSuccess: (next, sent) => {
       qc.setQueryData(qk.subRules, next);
-      setDraft({ rules: next.rules, builtin: next.builtin });
+      setDraft(commit({ rules: next.rules, builtin: next.builtin }, sent));
       toast.ok(t("settings.subRules.saved"));
     },
     // The rule a refusal is about opens, so that the message is in sight.

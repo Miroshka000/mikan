@@ -11,7 +11,7 @@ import { CardHead, Disclosure, FormActions } from "../../../components/layout";
 import { Button, Field, Pill, Skeleton } from "../../../components/ui";
 import { SwitchRow } from "../../../components/switch";
 import { getLocale, LOCALES, t } from "../../../i18n";
-import { useDraft } from "../../../lib/draft";
+import { commit, useDraft } from "../../../lib/draft";
 import { fieldErrors } from "../../../lib/fields";
 import { inlineMarkdown } from "../../../lib/inline-md";
 import { ago, utcHourLabel } from "../../../lib/format";
@@ -48,7 +48,7 @@ export function ServiceCard({ s }: { s: Schemas["SettingsView"] }) {
     // The server trims what it keeps: the draft takes it back, or the card stayed unsaved.
     save.mutate(
       { brand: form.brand, public_host: form.public_host, domain: form.domain, support_url: form.support_url, quiet_hour_utc: form.quiet_hour_utc, ...(force ? { force_domain: true } : {}) },
-      { onSuccess: (v) => setForm(serviceForm(v)) },
+      { onSuccess: (v) => setForm(commit(serviceForm(v), form)) },
     );
   const submit = (e: FormEvent) => {
     e.preventDefault();

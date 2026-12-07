@@ -4,7 +4,7 @@ import { CardHead, FormActions } from "../../../components/layout";
 import { Field, Segmented } from "../../../components/ui";
 import { SwitchRow } from "../../../components/switch";
 import { t } from "../../../i18n";
-import { useDraft } from "../../../lib/draft";
+import { commit, useDraft } from "../../../lib/draft";
 import { fieldErrors } from "../../../lib/fields";
 import { useSaveSettings } from "./shared";
 
@@ -33,7 +33,7 @@ export function HappCard({ s }: { s: Schemas["SettingsView"] }) {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const routing = form.mode === "auto" ? "auto" : form.mode === "off" ? "" : form.happ_routing.trim();
-    save.mutate({ happ_routing: routing, happ_provider_id: provider, happ_crypt: form.happ_crypt }, { onSuccess: (v) => setForm(happForm(v)) });
+    save.mutate({ happ_routing: routing, happ_provider_id: provider, happ_crypt: form.happ_crypt }, { onSuccess: (v) => setForm(commit(happForm(v), form)) });
   };
   // The switch saves at once, like the other switches; it needs the saved provider id.
   const canHide = !!s.happ_provider_id;

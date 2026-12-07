@@ -8,7 +8,7 @@ import { Switch } from "../../../components/switch";
 import { useToast } from "../../../components/toast";
 import { Field, Skeleton } from "../../../components/ui";
 import { t } from "../../../i18n";
-import { useDraft } from "../../../lib/draft";
+import { commit, useDraft } from "../../../lib/draft";
 import { fieldErrors, onFormError } from "../../../lib/fields";
 
 type App = Schemas["SubAppView"];
@@ -50,7 +50,7 @@ function ClientsCard({ v }: { v: Schemas["SubAppsView"] }) {
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    save.mutate({ blocked: v.apps.filter((a) => a.blocked).map((a) => a.id), text: text.trim() }, { onSuccess: (next) => setText(next.text) });
+    save.mutate({ blocked: v.apps.filter((a) => a.blocked).map((a) => a.id), text: text.trim() }, { onSuccess: (next) => setText(commit(next.text, text)) });
   };
   const blockedCount = v.apps.filter((a) => a.blocked).length;
   return (

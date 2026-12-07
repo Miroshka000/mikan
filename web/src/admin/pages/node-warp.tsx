@@ -12,7 +12,7 @@ import { QueryBoundary } from "../../components/query";
 import { Button, Field, Pill, Segmented, Skeleton } from "../../components/ui";
 import { SwitchRow } from "../../components/switch";
 import { t, tMaybe } from "../../i18n";
-import { useDraft } from "../../lib/draft";
+import { commit, useDraft } from "../../lib/draft";
 import { fieldErrors } from "../../lib/fields";
 import { ago } from "../../lib/format";
 import { warpQuery } from "./node-queries";
@@ -125,6 +125,9 @@ function Setup({ nodeId }: { nodeId: number }) {
   );
 }
 
+/** A save of WARP's form: the draft and the license sent, which the answer replaces only while they are still in the form. */
+type WarpSave = { sent: { enabled: boolean; routes: string }; key: string };
+
 function Configured({ nodeId, w, onCheck, checking, onClose }: { nodeId: number; w: Warp; onCheck: () => void; checking: boolean; onClose: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
@@ -138,18 +141,18 @@ function Configured({ nodeId, w, onCheck, checking, onClose }: { nodeId: number;
   const [license, setLicense] = useState("");
   const [remove, setRemove] = useState(false);
   const save = useMutation({
-    mutationFn: () =>
+    mutationFn: ({ sent, key }: WarpSave) =>
       unwrap(
         api.PATCH("/api/v1/nodes/{id}/warp", {
           params: { path: { id: nodeId } },
-          body: { enabled, routes: routes.split(/\n/).map((s) => s.trim()).filter(Boolean), ...(license.trim() ? { license: license.trim() } : {}) },
+          body: { enabled: sent.enabled, routes: sent.routes.split(/\n/).map((s) => s.trim()).filter(Boolean), ...(key.trim() ? { license: key.trim() } : {}) },
         }),
       ),
-    onSuccess: (v) => {
+    onSuccess: (v, { sent, key }) => {
       qc.setQueryData(qk.warp(nodeId), v);
       // The routes as the node keeps them (blank lines out): else the form stayed unsaved.
-      setDraft({ enabled: v.enabled, routes: v.routes.join("\n") });
-      setLicense("");
+      setDraft(commit({ enabled: v.enabled, routes: v.routes.join("\n") }, sent));
+      setLicense(commit("", key));
       toast.ok(t("warp.saved"));
     },
   });
@@ -259,7 +262,7 @@ function Configured({ nodeId, w, onCheck, checking, onClose }: { nodeId: number;
         <Button variant="danger" className="mr-auto" onClick={() => setRemove(true)}>
           <Trash2 size={16} aria-hidden /> {t("warp.delete")}
         </Button>
-        <Button variant="primary" loading={save.isPending} onClick={() => save.mutate()}>
+        <Button variant="primary" loading={save.isPending} onClick={() => save.mutate({ sent: { enabled, routes }, key: license })}>
           {t("common.save")}
         </Button>
       </div>
