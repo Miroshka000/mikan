@@ -152,10 +152,20 @@ func describe(w io.Writer, target string, i tlscert.Info) {
 	fmt.Fprintf(w, "Own certificate of %s: %s, by %s, until %s (%s).\n", target, strings.Join(i.Names, ", "), i.Issuer, i.NotAfter.Format("2006-01-02"), trust)
 }
 
-// reloadPanel asks the running panel (process 1 of the container) to serve the files
-// now; without it the panel notices them within half a minute anyway.
+// signalPanel asks the running panel, process 1 of its container, to serve the files now. A
+// variable for the tests: where they run as process 1 (in a container), that is go test.
+var signalPanel = func() error {
+	p, err := os.FindProcess(1)
+	if err != nil {
+		return err
+	}
+	return p.Signal(syscall.SIGHUP)
+}
+
+// reloadPanel has the panel serve the files now; without it the panel notices them within
+// half a minute anyway.
 func reloadPanel(w io.Writer) {
-	if p, err := os.FindProcess(1); err == nil && p.Signal(syscall.SIGHUP) == nil {
+	if signalPanel() == nil {
 		fmt.Fprintln(w, "The panel serves it now.")
 		return
 	}

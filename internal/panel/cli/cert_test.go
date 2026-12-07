@@ -46,6 +46,11 @@ func TestCertCommand(t *testing.T) {
 		kd, _ := x509.MarshalPKCS8PrivateKey(k)
 		return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})) + string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: kd}))
 	}
+	// The panel is told of its new files; process 1 here may be go test itself.
+	told := 0
+	was := signalPanel
+	signalPanel = func() error { told++; return nil }
+	defer func() { signalPanel = was }()
 	run := func(stdin string, args ...string) (string, error) {
 		var out bytes.Buffer
 		err := certCmd(ctx, st, set, dataDir, args, strings.NewReader(stdin), &out)
@@ -77,5 +82,8 @@ func TestCertCommand(t *testing.T) {
 	}
 	if out, _ := run("", "show"); !strings.Contains(out, "no own certificate") {
 		t.Fatalf("show after clear: %q", out)
+	}
+	if told != 2 {
+		t.Fatalf("the panel was told %d times, want after the set and the clear of its own", told)
 	}
 }
