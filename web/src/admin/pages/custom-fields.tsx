@@ -6,7 +6,7 @@ import { useState } from "react";
 import { ApiError, errorText, type Schemas, type User } from "../../api/client";
 import { customFieldActions, qk, useCustomFieldMutation, useCustomFields, useOrderMutation, userActions, useUserMutation } from "../../api/hooks";
 import { CardHead } from "../../components/layout";
-import { Confirm, NameDialog } from "../../components/overlay";
+import { NameDialog, useConfirmAction } from "../../components/overlay";
 import { QueryBoundary } from "../../components/query";
 import { Select } from "../../components/select";
 import { SwitchRow } from "../../components/switch";
@@ -194,16 +194,24 @@ export function CustomFieldsCard() {
   const toast = useToast();
   const create = useCustomFieldMutation(customFieldActions.create, { values: false });
   const rename = useCustomFieldMutation(customFieldActions.rename, { values: false });
-  const remove = useCustomFieldMutation(customFieldActions.remove);
   const [scope, setScope] = useState<Scope>("user");
   const [label, setLabel] = useState("");
   const [key, setKey] = useState<string | null>(null); // null: from the label
   const [kind, setKind] = useState<Kind>("text");
   const [renaming, setRenaming] = useState<CustomField | null>(null);
-  const [deleting, setDeleting] = useState<CustomField | null>(null);
   const shownKey = key ?? keyFrom(label);
   const errors = fieldErrors(create.error);
   const fail = (e: unknown) => toast.error(errorText(e));
+  const deleting = useConfirmAction({
+    mutationFn: (f: CustomField) => customFieldActions.remove(f.id),
+    // The field's values go off the users and the nodes with it.
+    invalidate: [qk.customFields, qk.users, qk.nodes],
+    okText: () => t("customFields.deleted"),
+    title: (f) => t("customFields.deleteTitle", { label: f.label }),
+    text: (f) => (f.values > 0 ? t("customFields.deleteText", { n: f.values }) : t("customFields.deleteEmpty")),
+    confirm: t("common.delete"),
+    danger: true,
+  });
   const order = useOrderMutation({ keys: [qk.customFields], save: customFieldActions.order, ids: (body: Schemas["OrderCustomFieldsInputBody"]) => body.ids, onError: fail });
   const [said, setSaid] = useState("");
   const move = (list: CustomField[], i: number, step: -1 | 1) => {
@@ -245,7 +253,7 @@ export function CustomFieldsCard() {
                             <button type="button" className="icon-btn" aria-label={t("customFields.rename")} onClick={() => setRenaming(f)}>
                               <Pencil size={16} aria-hidden />
                             </button>
-                            <button type="button" className="icon-btn" aria-label={t("common.delete")} onClick={() => setDeleting(f)}>
+                            <button type="button" className="icon-btn" aria-label={t("common.delete")} onClick={() => deleting.ask(f)}>
                               <Trash2 size={16} aria-hidden />
                             </button>
                           </div>
@@ -341,25 +349,7 @@ export function CustomFieldsCard() {
           )
         }
       />
-      <Confirm
-        open={!!deleting}
-        onOpenChange={(v) => !v && setDeleting(null)}
-        title={t("customFields.deleteTitle", { label: deleting?.label ?? "" })}
-        text={deleting && deleting.values > 0 ? t("customFields.deleteText", { n: deleting.values }) : t("customFields.deleteEmpty")}
-        confirm={t("common.delete")}
-        danger
-        loading={remove.isPending}
-        onConfirm={() =>
-          deleting &&
-          remove.mutate(deleting.id, {
-            onSuccess: () => {
-              setDeleting(null);
-              toast.ok(t("customFields.deleted"));
-            },
-            onError: fail,
-          })
-        }
-      />
+      {deleting.dialog}
     </section>
   );
 }

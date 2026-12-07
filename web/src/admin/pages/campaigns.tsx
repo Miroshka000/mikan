@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Archive, ArchiveRestore, Copy, Megaphone, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { api, errorText, unwrap, type Schemas } from "../../api/client";
-import { Confirm, Drawer, DrawerFooter } from "../../components/overlay";
+import { Drawer, DrawerFooter, useConfirmAction } from "../../components/overlay";
 import { QueryBoundary } from "../../components/query";
 import { useToast } from "../../components/toast";
 import { Button, EmptyState, Field, Pill, Segmented, Skeleton } from "../../components/ui";
@@ -26,7 +26,6 @@ export function CampaignsSection() {
   const copy = useCopy();
   const [period, setPeriod] = useState<Period>("30");
   const [creating, setCreating] = useState(false);
-  const [removing, setRemoving] = useState<Campaign | null>(null);
   const list = useQuery({
     queryKey: campaignsKey(period),
     queryFn: ({ signal }) => unwrap(api.GET("/api/v1/campaigns", { params: { query: { days: Number(period) } }, signal })),
@@ -37,13 +36,13 @@ export function CampaignsSection() {
     onSuccess: refresh,
     onError: (e) => toast.error(errorText(e)),
   });
-  const remove = useMutation({
-    mutationFn: (id: number) => unwrap(api.DELETE("/api/v1/campaigns/{id}", { params: { path: { id } } })),
-    onSuccess: () => {
-      setRemoving(null);
-      refresh();
-    },
-    onError: (e) => toast.error(errorText(e)),
+  const removing = useConfirmAction({
+    mutationFn: (c: Campaign) => unwrap(api.DELETE("/api/v1/campaigns/{id}", { params: { path: { id: c.id } } })),
+    onDone: refresh,
+    title: (c) => t("campaigns.deleteTitle", { name: c.name }),
+    text: () => t("campaigns.deleteText"),
+    confirm: t("common.delete"),
+    danger: true,
   });
   return (
     <section className="card glass reveal">
@@ -99,7 +98,7 @@ export function CampaignsSection() {
                     <Button size="sm" variant="ghost" loading={archive.isPending && archive.variables?.id === c.id} onClick={() => archive.mutate(c)}>
                       {c.archived ? <ArchiveRestore size={16} aria-hidden /> : <Archive size={16} aria-hidden />} {c.archived ? t("campaigns.restore") : t("campaigns.archive")}
                     </Button>
-                    <Button size="sm" variant="danger" onClick={() => setRemoving(c)}>
+                    <Button size="sm" variant="danger" onClick={() => removing.ask(c)}>
                       <Trash2 size={16} aria-hidden /> {t("common.delete")}
                     </Button>
                   </div>
@@ -111,16 +110,7 @@ export function CampaignsSection() {
         }
       </QueryBoundary>
       <CreateCampaign open={creating} onClose={() => setCreating(false)} onCreated={refresh} />
-      <Confirm
-        open={!!removing}
-        onOpenChange={(v) => !v && setRemoving(null)}
-        title={t("campaigns.deleteTitle", { name: removing?.name ?? "" })}
-        text={t("campaigns.deleteText")}
-        confirm={t("common.delete")}
-        danger
-        loading={remove.isPending}
-        onConfirm={() => removing && remove.mutate(removing.id)}
-      />
+      {removing.dialog}
     </section>
   );
 }

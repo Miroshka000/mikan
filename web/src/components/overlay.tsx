@@ -1,8 +1,11 @@
 import * as Dialog from "@radix-ui/react-dialog";
+import { useMutation, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
+import { errorText } from "../api/client";
 import { t } from "../i18n";
+import { useToast } from "./toast";
 import { Button, Field } from "./ui";
 
 /** Side sheet on desktop, full-height sheet on phones. Title is required for screen readers. */
@@ -293,6 +296,57 @@ export function Confirm({
       </AnimatePresence>
     </Dialog.Root>
   );
+}
+
+/** What useConfirmAction asks and does: the texts of its dialog are an item's. */
+type ConfirmAction<T, R> = {
+  mutationFn: (item: T) => Promise<R>;
+  /** The lists the action changes: read again once it is done. */
+  invalidate?: readonly QueryKey[];
+  /** What is said once it is done; none: the list that changes says it. */
+  okText?: (item: T) => string;
+  /** What else follows once it is done, with the panel's answer: the cache set, a drawer shut. */
+  onDone?: (item: T, answer: R) => void;
+  title: (item: T) => string;
+  text: (item: T) => ReactNode;
+  confirm: string;
+  danger?: boolean;
+};
+
+/**
+ * The question before an action on one item (a delete, an archive, a revoke): ask(item) opens
+ * it, and its button runs mutationFn on that item, with the dialog's spinner on until the panel
+ * answers. Done, the dialog shuts; refused, the reason is said and the dialog stays open for
+ * another try or Cancel. `dialog` goes once into the page.
+ */
+export function useConfirmAction<T, R = unknown>({ mutationFn, invalidate = [], okText, onDone, title, text, confirm, danger }: ConfirmAction<T, R>) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [item, setItem] = useState<T | null>(null);
+  const action = useMutation({
+    mutationFn,
+    onSuccess: (answer, done) => {
+      for (const key of invalidate) void qc.invalidateQueries({ queryKey: key });
+      onDone?.(done, answer);
+      if (okText) toast.ok(okText(done));
+      // A late answer shuts only the question it was the answer to, not one asked since.
+      setItem((asked) => (asked === done ? null : asked));
+    },
+    onError: (e) => toast.error(errorText(e)),
+  });
+  const dialog = (
+    <Confirm
+      open={item !== null}
+      onOpenChange={(open) => !open && setItem(null)}
+      title={item === null ? "" : title(item)}
+      text={item === null ? "" : text(item)}
+      confirm={confirm}
+      danger={danger}
+      loading={action.isPending && action.variables === item}
+      onConfirm={() => item !== null && action.mutate(item)}
+    />
+  );
+  return { ask: (next: T) => setItem(() => next), dialog };
 }
 
 /**

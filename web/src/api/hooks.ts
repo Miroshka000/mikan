@@ -791,12 +791,12 @@ export function usePromoMutations() {
     mutationFn: ({ id, enabled }: { id: number; enabled: boolean }) => unwrap(api.POST("/api/v1/promocodes/{id}/enabled", { params: { path: { id } }, body: { enabled } })),
     onSuccess: refresh,
   });
-  const remove = useMutation({
-    mutationFn: (id: number) => unwrap(api.DELETE("/api/v1/promocodes/{id}", { params: { path: { id } } })),
-    onSuccess: refresh,
-  });
-  return { create, update, toggle, remove };
+  return { create, update, toggle };
 }
+
+export const promoActions = {
+  remove: (id: number) => unwrap(api.DELETE("/api/v1/promocodes/{id}", { params: { path: { id } } })),
+};
 
 /**
  * A pool changed or went: everything that shows pools is asked again - the tariffs' limits

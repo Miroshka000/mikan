@@ -6,7 +6,7 @@ import { ArrowDown, ArrowUp, Check, Pencil, Trash2 } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
 import { errorText, type Schemas } from "../../api/client";
 import { folderActions, qk, useFolderMutation, useFolders, useOrderMutation } from "../../api/hooks";
-import { Confirm, Drawer } from "../../components/overlay";
+import { Drawer, useConfirmAction } from "../../components/overlay";
 import { QueryBoundary } from "../../components/query";
 import { useToast } from "../../components/toast";
 import { Button, Field, Skeleton } from "../../components/ui";
@@ -162,11 +162,18 @@ export function FoldersDrawer({ open, onOpenChange }: { open: boolean; onOpenCha
   const toast = useToast();
   const create = useFolderMutation(folderActions.create, { users: false });
   const update = useFolderMutation(folderActions.update, { users: false });
-  const remove = useFolderMutation(folderActions.remove);
   const order = useOrderMutation({ keys: [qk.folders], save: folderActions.order, ids: (ids: number[]) => ids, onError: (e) => toast.error(errorText(e)) });
   const [editing, setEditing] = useState<number | null>(null);
   const [fresh, setFresh] = useState(0);
-  const [removing, setRemoving] = useState<Folder | null>(null);
+  const removing = useConfirmAction({
+    mutationFn: (f: Folder) => folderActions.remove(f.id),
+    invalidate: [qk.folders, qk.users],
+    okText: (f) => t("folders.deleted", { name: f.name }),
+    title: (f) => t("folders.deleteTitle", { name: f.name }),
+    text: (f) => t("folders.deleteText", { n: f.users }),
+    confirm: t("common.delete"),
+    danger: true,
+  });
   const [said, setSaid] = useState("");
   // A form's own mistake (a name already taken) stands under its field; the rest is a toast.
   const nameError = (e: unknown): string | undefined => fieldErrors(e).name;
@@ -265,7 +272,7 @@ export function FoldersDrawer({ open, onOpenChange }: { open: boolean; onOpenCha
                           <button type="button" className="icon-btn" aria-label={t("folders.edit", { name: f.name })} title={t("folders.edit", { name: f.name })} onClick={() => setEditing(f.id)}>
                             <Pencil size={16} aria-hidden />
                           </button>
-                          <button type="button" className="icon-btn" aria-label={t("folders.delete", { name: f.name })} title={t("folders.delete", { name: f.name })} onClick={() => setRemoving(f)}>
+                          <button type="button" className="icon-btn" aria-label={t("folders.delete", { name: f.name })} title={t("folders.delete", { name: f.name })} onClick={() => removing.ask(f)}>
                             <Trash2 size={16} aria-hidden />
                           </button>
                         </div>
@@ -281,28 +288,7 @@ export function FoldersDrawer({ open, onOpenChange }: { open: boolean; onOpenCha
           {said}
         </p>
       </div>
-      <Confirm
-        open={!!removing}
-        onOpenChange={(v) => !v && setRemoving(null)}
-        title={t("folders.deleteTitle", { name: removing?.name ?? "" })}
-        text={t("folders.deleteText", { n: removing?.users ?? 0 })}
-        confirm={t("common.delete")}
-        danger
-        loading={remove.isPending}
-        onConfirm={() =>
-          removing &&
-          remove.mutate(removing.id, {
-            onSuccess: () => {
-              setRemoving(null);
-              toast.ok(t("folders.deleted", { name: removing.name }));
-            },
-            onError: (e) => {
-              setRemoving(null);
-              toast.error(errorText(e));
-            },
-          })
-        }
-      />
+      {removing.dialog}
     </Drawer>
   );
 }

@@ -6,9 +6,8 @@ import { api, errorText, unwrap, type Schemas } from "../../api/client";
 import { meQuery, qk } from "../../api/hooks";
 import { useSupportMode } from "../../api/support";
 import { ClosedForSupport } from "../support-closed";
-import { Confirm, Drawer, DrawerFooter } from "../../components/overlay";
+import { Drawer, DrawerFooter, useConfirmAction } from "../../components/overlay";
 import { QueryBoundary } from "../../components/query";
-import { useToast } from "../../components/toast";
 import { Button, EmptyState, Field, PageHeader, Segmented, Skeleton } from "../../components/ui";
 import { t } from "../../i18n";
 import { useCopy } from "../../lib/copy";
@@ -46,20 +45,17 @@ export function ApiPage() {
 const expiries = [0, 30, 90, 365] as const;
 
 function KeysCard() {
-  const qc = useQueryClient();
-  const toast = useToast();
   const keys = useQuery({ queryKey: qk.apiKeys, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/api-keys", { signal })) });
   const [adding, setAdding] = useState(false);
   const [made, setMade] = useState<string | null>(null);
-  const [revoking, setRevoking] = useState<APIKey | null>(null);
-  const revoke = useMutation({
-    mutationFn: (id: number) => unwrap(api.DELETE("/api/v1/api-keys/{id}", { params: { path: { id } } })),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk.apiKeys });
-      setRevoking(null);
-      toast.ok(t("apiPage.revoked"));
-    },
-    onError: (e) => toast.error(errorText(e)),
+  const revoking = useConfirmAction({
+    mutationFn: (k: APIKey) => unwrap(api.DELETE("/api/v1/api-keys/{id}", { params: { path: { id: k.id } } })),
+    invalidate: [qk.apiKeys],
+    okText: () => t("apiPage.revoked"),
+    title: (k) => t("apiPage.revokeTitle", { name: k.name }),
+    text: () => t("apiPage.revokeText"),
+    confirm: t("apiPage.revoke"),
+    danger: true,
   });
   return (
     <section className="card glass reveal">
@@ -77,7 +73,7 @@ function KeysCard() {
           ) : (
             <ul className="row-list">
               {list.map((k) => (
-                <KeyRow key={k.id} k={k} onRevoke={() => setRevoking(k)} />
+                <KeyRow key={k.id} k={k} onRevoke={() => revoking.ask(k)} />
               ))}
             </ul>
           )
@@ -85,16 +81,7 @@ function KeysCard() {
       </QueryBoundary>
       <NewKeyDrawer open={adding} onOpenChange={setAdding} onMade={setMade} />
       <MadeKeyDrawer apiKey={made} onClose={() => setMade(null)} />
-      <Confirm
-        open={!!revoking}
-        onOpenChange={(v) => !v && setRevoking(null)}
-        title={t("apiPage.revokeTitle", { name: revoking?.name ?? "" })}
-        text={t("apiPage.revokeText")}
-        confirm={t("apiPage.revoke")}
-        danger
-        loading={revoke.isPending}
-        onConfirm={() => revoking && revoke.mutate(revoking.id)}
-      />
+      {revoking.dialog}
     </section>
   );
 }

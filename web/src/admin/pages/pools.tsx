@@ -8,7 +8,7 @@ import { Pencil, Plus, Server, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { api, ApiError, errorText, unwrap, type Inbound, type Schemas, type Tariff } from "../../api/client";
 import { invalidatePoolRelated, useInbounds, useNodes, usePools, useTariffs } from "../../api/hooks";
-import { Confirm, Drawer, DrawerFooter } from "../../components/overlay";
+import { Drawer, DrawerFooter, useConfirmAction } from "../../components/overlay";
 import { QueryBoundary } from "../../components/query";
 import { useToast } from "../../components/toast";
 import { Button, EmptyState, Field, Pill, Skeleton } from "../../components/ui";
@@ -224,17 +224,15 @@ export function PoolsCard({ creating, onCreateClose }: { creating: boolean; onCr
   const pools = usePools();
   const tariffs = useTariffs();
   const qc = useQueryClient();
-  const toast = useToast();
   const [edit, setEdit] = useState<Pool | "new" | null>(null);
-  const [removing, setRemoving] = useState<Pool | null>(null);
-  const remove = useMutation({
-    mutationFn: (id: number) => unwrap(api.DELETE("/api/v1/pools/{id}", { params: { path: { id } } })),
-    onSuccess: () => {
-      setRemoving(null);
-      invalidatePoolRelated(qc);
-      toast.ok(t("pools.deleted"));
-    },
-    onError: (e) => toast.error(errorText(e)),
+  const removing = useConfirmAction({
+    mutationFn: (p: Pool) => unwrap(api.DELETE("/api/v1/pools/{id}", { params: { path: { id: p.id } } })),
+    onDone: () => invalidatePoolRelated(qc),
+    okText: () => t("pools.deleted"),
+    title: (p) => t("pools.deleteTitle", { name: p.name }),
+    text: () => t("pools.deleteText"),
+    confirm: t("common.delete"),
+    danger: true,
   });
   const tariffList = tariffs.data ?? [];
 
@@ -300,7 +298,7 @@ export function PoolsCard({ creating, onCreateClose }: { creating: boolean; onCr
                       <button type="button" className="icon-btn" aria-label={t("pools.rename", { name: p.name })} onClick={() => setEdit(p)}>
                         <Pencil size={16} />
                       </button>
-                      <button type="button" className="icon-btn" aria-label={t("pools.delete", { name: p.name })} onClick={() => setRemoving(p)}>
+                      <button type="button" className="icon-btn" aria-label={t("pools.delete", { name: p.name })} onClick={() => removing.ask(p)}>
                         <Trash2 size={16} />
                       </button>
                     </div>
@@ -320,16 +318,7 @@ export function PoolsCard({ creating, onCreateClose }: { creating: boolean; onCr
           onCreateClose();
         }}
       />
-      <Confirm
-        open={!!removing}
-        onOpenChange={(v) => !v && setRemoving(null)}
-        title={t("pools.deleteTitle", { name: removing?.name ?? "" })}
-        text={t("pools.deleteText")}
-        confirm={t("common.delete")}
-        danger
-        loading={remove.isPending}
-        onConfirm={() => removing && remove.mutate(removing.id)}
-      />
+      {removing.dialog}
     </>
   );
 }

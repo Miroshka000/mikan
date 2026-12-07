@@ -6,7 +6,7 @@ import { ArrowDown, ArrowUp, FileText, Pencil, Plus, Trash2 } from "lucide-react
 import { useState, type FormEvent } from "react";
 import { api, errorText, unwrap, type Schemas } from "../../../api/client";
 import { qk, useOrderMutation } from "../../../api/hooks";
-import { Confirm, Drawer, DrawerFooter } from "../../../components/overlay";
+import { Drawer, DrawerFooter, useConfirmAction } from "../../../components/overlay";
 import { QueryBoundary } from "../../../components/query";
 import { SwitchRow } from "../../../components/switch";
 import { useToast } from "../../../components/toast";
@@ -39,23 +39,22 @@ export function DocsSection({ announce, lang, setLang }: { announce: (text: stri
   const qc = useQueryClient();
   const toast = useToast();
   const [editing, setEditing] = useState<SubDoc | "new" | null>(null);
-  const [removing, setRemoving] = useState<SubDoc | null>(null);
   const order = useOrderMutation({
     keys: [qk.subDocs],
     save: (ids: number[]) => unwrap(api.PUT("/api/v1/sub-docs/order", { body: { ids } })),
     ids: (ids) => ids,
     onError: (e) => toast.error(errorText(e)),
   });
-  const remove = useMutation({
-    mutationFn: (id: number) => unwrap(api.DELETE("/api/v1/sub-docs/{id}", { params: { path: { id } } })),
-    onSuccess: (_, id) => {
-      qc.setQueryData<SubDoc[]>(qk.subDocs, (list) => list?.filter((d) => d.id !== id));
-      // An app that opened it has no instruction now.
-      void qc.invalidateQueries({ queryKey: qk.subPageApps });
-      setRemoving(null);
-      toast.ok(t("settings.page.docDeleted"));
-    },
-    onError: (e) => toast.error(errorText(e)),
+  const removing = useConfirmAction({
+    mutationFn: (d: SubDoc) => unwrap(api.DELETE("/api/v1/sub-docs/{id}", { params: { path: { id: d.id } } })),
+    onDone: (d) => qc.setQueryData<SubDoc[]>(qk.subDocs, (list) => list?.filter((x) => x.id !== d.id)),
+    // An app that opened it has no instruction now.
+    invalidate: [qk.subPageApps],
+    okText: () => t("settings.page.docDeleted"),
+    title: (d) => t("settings.page.docDeleteTitle", { name: d.title }),
+    text: () => t("settings.page.docDeleteText"),
+    confirm: t("common.delete"),
+    danger: true,
   });
   const items = docs.data ?? [];
   const move = (i: number, step: -1 | 1) => {
@@ -127,7 +126,7 @@ export function DocsSection({ announce, lang, setLang }: { announce: (text: stri
                   <button type="button" className="icon-btn" onClick={() => setEditing(d)} aria-label={t("settings.page.docEdit", { name: d.title })}>
                     <Pencil size={16} />
                   </button>
-                  <button type="button" className="icon-btn" onClick={() => setRemoving(d)} aria-label={t("settings.page.docDelete", { name: d.title })}>
+                  <button type="button" className="icon-btn" onClick={() => removing.ask(d)} aria-label={t("settings.page.docDelete", { name: d.title })}>
                     <Trash2 size={16} />
                   </button>
                 </li>
@@ -138,16 +137,7 @@ export function DocsSection({ announce, lang, setLang }: { announce: (text: stri
       </QueryBoundary>
       {items.length >= MAX_DOCS ? <p className="mt-3 text-xs text-[var(--ink-500)]">{t("errors.api.too_many_docs", { value: MAX_DOCS })}</p> : null}
       {editing !== null ? <DocEditor key={editing === "new" ? "new" : editing.id} doc={editing === "new" ? null : editing} lang={lang} onClose={() => setEditing(null)} /> : null}
-      <Confirm
-        open={removing !== null}
-        onOpenChange={(open) => !open && setRemoving(null)}
-        title={t("settings.page.docDeleteTitle", { name: removing?.title ?? "" })}
-        text={t("settings.page.docDeleteText")}
-        confirm={t("common.delete")}
-        danger
-        loading={remove.isPending}
-        onConfirm={() => removing && remove.mutate(removing.id)}
-      />
+      {removing.dialog}
     </section>
   );
 }

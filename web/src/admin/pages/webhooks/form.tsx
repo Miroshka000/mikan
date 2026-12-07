@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, ExternalLink, KeyRound, RefreshCw, Trash2 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { api, errorText, unwrap } from "../../../api/client";
-import { Confirm, Drawer, DrawerFooter } from "../../../components/overlay";
+import { Drawer, DrawerFooter, useConfirmAction } from "../../../components/overlay";
 import { Button, Field, Segmented, Skeleton } from "../../../components/ui";
 import { SwitchRow } from "../../../components/switch";
 import { useToast } from "../../../components/toast";
@@ -29,8 +29,6 @@ function useEventTypes(enabled: boolean) {
 
 /** Makes an address, or changes one: its name, where it goes, which events, and its two switches. */
 export function WebhookDrawer({ target, onClose, onSecret }: { target: Webhook | "new" | null; onClose: () => void; onSecret: (s: MadeSecret) => void }) {
-  const qc = useQueryClient();
-  const toast = useToast();
   const open = target !== null;
   const edited = target === "new" ? null : target;
   const types = useEventTypes(open);
@@ -40,8 +38,6 @@ export function WebhookDrawer({ target, onClose, onSecret }: { target: Webhook |
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [enabled, setEnabled] = useState(true);
   const [allowLocal, setAllowLocal] = useState(false);
-  const [rotating, setRotating] = useState(false);
-  const [deleting, setDeleting] = useState(false);
 
   const save = useSaveWebhook(edited, onClose, onSecret);
   // The form starts from the address it was opened for, and from nothing when it is closed: what
@@ -59,8 +55,6 @@ export function WebhookDrawer({ target, onClose, onSecret }: { target: Webhook |
     setPicked(new Set(from?.events ?? []));
     setEnabled(from?.enabled ?? true);
     setAllowLocal(from?.allow_local ?? false);
-    setRotating(false);
-    setDeleting(false);
     resetSave();
   }, [target, resetSave]);
 
@@ -77,25 +71,27 @@ export function WebhookDrawer({ target, onClose, onSecret }: { target: Webhook |
       return next;
     });
 
-  const rotate = useMutation({
-    mutationFn: (id: number) => unwrap(api.POST("/api/v1/webhooks/{id}/secret", { params: { path: { id } } })),
-    onSuccess: (r) => {
-      void qc.invalidateQueries({ queryKey: webhookKeys.all });
-      setRotating(false);
+  const rotating = useConfirmAction({
+    mutationFn: (w: Webhook) => unwrap(api.POST("/api/v1/webhooks/{id}/secret", { params: { path: { id: w.id } } })),
+    invalidate: [webhookKeys.all],
+    onDone: (_, r) => {
       onClose();
       onSecret({ secret: r.secret, name: r.name });
     },
-    onError: (e) => toast.error(errorText(e)),
+    title: (w) => t("webhooks.rotateTitle", { name: w.name }),
+    text: () => t("webhooks.rotateText"),
+    confirm: t("webhooks.rotate"),
+    danger: true,
   });
-  const remove = useMutation({
-    mutationFn: (id: number) => unwrap(api.DELETE("/api/v1/webhooks/{id}", { params: { path: { id } } })),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: webhookKeys.all });
-      setDeleting(false);
-      onClose();
-      toast.ok(t("webhooks.deleted"));
-    },
-    onError: (e) => toast.error(errorText(e)),
+  const deleting = useConfirmAction({
+    mutationFn: (w: Webhook) => unwrap(api.DELETE("/api/v1/webhooks/{id}", { params: { path: { id: w.id } } })),
+    invalidate: [webhookKeys.all],
+    onDone: onClose,
+    okText: () => t("webhooks.deleted"),
+    title: (w) => t("webhooks.deleteTitle", { name: w.name }),
+    text: () => t("webhooks.deleteText"),
+    confirm: t("webhooks.delete"),
+    danger: true,
   });
 
   return (
@@ -160,39 +156,21 @@ export function WebhookDrawer({ target, onClose, onSecret }: { target: Webhook |
                   <div className="mono">{t("webhooks.secretNow", { hint: edited.secret_hint, date: dateShort(edited.secret_at) })}</div>
                   <p className="mt-1 text-xs text-[var(--ink-500)]">{t("webhooks.secretNote")}</p>
                 </div>
-                <Button size="sm" onClick={() => setRotating(true)}>
+                <Button size="sm" onClick={() => rotating.ask(edited)}>
                   <RefreshCw size={16} aria-hidden /> {t("webhooks.rotate")}
                 </Button>
               </div>
             </div>
             <div>
-              <Button variant="danger" size="sm" onClick={() => setDeleting(true)}>
+              <Button variant="danger" size="sm" onClick={() => deleting.ask(edited)}>
                 <Trash2 size={16} aria-hidden /> {t("webhooks.delete")}
               </Button>
             </div>
           </div>
         ) : null}
       </Drawer>
-      <Confirm
-        open={rotating}
-        onOpenChange={setRotating}
-        title={t("webhooks.rotateTitle", { name: edited?.name ?? "" })}
-        text={t("webhooks.rotateText")}
-        confirm={t("webhooks.rotate")}
-        danger
-        loading={rotate.isPending}
-        onConfirm={() => edited && rotate.mutate(edited.id)}
-      />
-      <Confirm
-        open={deleting}
-        onOpenChange={setDeleting}
-        title={t("webhooks.deleteTitle", { name: edited?.name ?? "" })}
-        text={t("webhooks.deleteText")}
-        confirm={t("webhooks.delete")}
-        danger
-        loading={remove.isPending}
-        onConfirm={() => edited && remove.mutate(edited.id)}
-      />
+      {rotating.dialog}
+      {deleting.dialog}
     </>
   );
 }

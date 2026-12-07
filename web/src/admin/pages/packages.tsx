@@ -5,10 +5,10 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Archive, Pencil } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
-import { api, errorText, unwrap, type Inbound, type Schemas } from "../../api/client";
+import { api, unwrap, type Inbound, type Schemas } from "../../api/client";
 import { onFormError } from "../../lib/fields";
 import { qk, useInbounds, usePackages, usePaymentSettings, usePools, useTariffs } from "../../api/hooks";
-import { Confirm, Drawer, DrawerFooter } from "../../components/overlay";
+import { Drawer, DrawerFooter, useConfirmAction } from "../../components/overlay";
 import { QueryBoundary } from "../../components/query";
 import { useToast } from "../../components/toast";
 import { Field, Pill, Segmented, Skeleton } from "../../components/ui";
@@ -59,18 +59,15 @@ export function PackagesCard({ creating, onCreateClose }: { creating: boolean; o
   const tariffs = useTariffs();
   const inbounds = useInbounds();
   const selling = usePaymentSettings().data?.enabled === true;
-  const qc = useQueryClient();
-  const toast = useToast();
   const [edit, setEdit] = useState<Package | "new" | null>(null);
-  const [archive, setArchive] = useState<Package | null>(null);
-  const remove = useMutation({
-    mutationFn: (id: number) => unwrap(api.DELETE("/api/v1/packages/{id}", { params: { path: { id } } })),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk.packages });
-      setArchive(null);
-      toast.ok(t("packages.archived"));
-    },
-    onError: (e) => toast.error(errorText(e)),
+  const archive = useConfirmAction({
+    mutationFn: (p: Package) => unwrap(api.DELETE("/api/v1/packages/{id}", { params: { path: { id: p.id } } })),
+    invalidate: [qk.packages],
+    okText: () => t("packages.archived"),
+    title: (p) => t("packages.archiveTitle", { name: p.name }),
+    // Archiving takes the package off the tariffs' gifts too (Packages.Archive): say whose.
+    text: (p) => [t("packages.archiveText"), ...(giftIn(p, tariffs.data).length ? [t("packages.archiveGifts", { names: giftIn(p, tariffs.data).join(", ") })] : [])].join(" "),
+    confirm: t("tariffs.archiveConfirm"),
   });
 
   return (
@@ -107,7 +104,7 @@ export function PackagesCard({ creating, onCreateClose }: { creating: boolean; o
                     <button type="button" className="icon-btn" aria-label={t("packages.editLabel", { name: p.name })} onClick={() => setEdit(p)}>
                       <Pencil size={16} />
                     </button>
-                    <button type="button" className="icon-btn" aria-label={t("packages.archiveLabel", { name: p.name })} onClick={() => setArchive(p)}>
+                    <button type="button" className="icon-btn" aria-label={t("packages.archiveLabel", { name: p.name })} onClick={() => archive.ask(p)}>
                       <Archive size={16} />
                     </button>
                   </div>
@@ -128,16 +125,7 @@ export function PackagesCard({ creating, onCreateClose }: { creating: boolean; o
           onCreateClose();
         }}
       />
-      <Confirm
-        open={!!archive}
-        onOpenChange={(v) => !v && setArchive(null)}
-        title={t("packages.archiveTitle", { name: archive?.name ?? "" })}
-        // Archiving takes the package off the tariffs' gifts too (Packages.Archive): say whose.
-        text={[t("packages.archiveText"), ...(archive && giftIn(archive, tariffs.data).length ? [t("packages.archiveGifts", { names: giftIn(archive, tariffs.data).join(", ") })] : [])].join(" ")}
-        confirm={t("tariffs.archiveConfirm")}
-        loading={remove.isPending}
-        onConfirm={() => archive && remove.mutate(archive.id)}
-      />
+      {archive.dialog}
     </section>
   );
 }

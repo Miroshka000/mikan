@@ -1,11 +1,11 @@
 import { Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { errorText } from "../../api/client";
-import { usePools, usePromoMutations, usePromoRedemptions, usePromocodes, useTariffs, type PromoCode } from "../../api/hooks";
+import { promoActions, qk, usePools, usePromoMutations, usePromoRedemptions, usePromocodes, useTariffs, type PromoCode } from "../../api/hooks";
 import { pagedItems } from "../../lib/paging";
 import { useDebounced } from "../../lib/debounce";
 import { Disclosure } from "../../components/layout";
-import { Confirm, Drawer, DrawerFooter } from "../../components/overlay";
+import { Drawer, DrawerFooter, useConfirmAction } from "../../components/overlay";
 import { Refusals } from "../../components/refusals";
 import { QueryBoundary } from "../../components/query";
 import { Switch, SwitchRow } from "../../components/switch";
@@ -167,8 +167,15 @@ export function PromoSection({ sub, onSub }: { sub: PromoTab; onSub: (next: Prom
 function Codes({ onEdit, onCreate }: { onEdit: (p: PromoCode) => void; onCreate: () => void }) {
   const toast = useToast();
   const codes = usePromocodes();
-  const { toggle, remove } = usePromoMutations();
-  const [removing, setRemoving] = useState<PromoCode | null>(null);
+  const { toggle } = usePromoMutations();
+  const removing = useConfirmAction({
+    mutationFn: (p: PromoCode) => promoActions.remove(p.id),
+    invalidate: [qk.promocodes],
+    title: (p) => t("promocodes.deleteTitle", { code: p.code }),
+    text: () => t("promocodes.deleteText"),
+    confirm: t("common.delete"),
+    danger: true,
+  });
   return (
     <section className="card glass reveal" aria-busy={codes.isFetching}>
       <QueryBoundary
@@ -214,7 +221,7 @@ function Codes({ onEdit, onCreate }: { onEdit: (p: PromoCode) => void; onCreate:
                       <button type="button" className="icon-btn ml-2" aria-label={t("promocodes.editLabel", { code: p.code })} title={t("promocodes.edit")} onClick={() => onEdit(p)}>
                         <Pencil size={16} aria-hidden />
                       </button>
-                      <button type="button" className="icon-btn" aria-label={t("promocodes.deleteLabel", { code: p.code })} title={t("common.delete")} onClick={() => setRemoving(p)}>
+                      <button type="button" className="icon-btn" aria-label={t("promocodes.deleteLabel", { code: p.code })} title={t("common.delete")} onClick={() => removing.ask(p)}>
                         <Trash2 size={16} aria-hidden />
                       </button>
                     </div>
@@ -230,22 +237,7 @@ function Codes({ onEdit, onCreate }: { onEdit: (p: PromoCode) => void; onCreate:
           );
         }}
       </QueryBoundary>
-      <Confirm
-        open={!!removing}
-        onOpenChange={(v) => !v && setRemoving(null)}
-        title={t("promocodes.deleteTitle", { code: removing?.code ?? "" })}
-        text={t("promocodes.deleteText")}
-        confirm={t("common.delete")}
-        danger
-        loading={remove.isPending}
-        onConfirm={() =>
-          removing &&
-          remove.mutate(removing.id, {
-            onSuccess: () => setRemoving(null),
-            onError: (e) => toast.error(errorText(e)),
-          })
-        }
-      />
+      {removing.dialog}
     </section>
   );
 }
