@@ -120,10 +120,11 @@ func formatsOf(v any) *ClientFormats {
 	return f
 }
 
-// objectOf is a copy of v when it is a map, nil when it is not.
+// objectOf is a copy of v when it is a map, its whole numbers as integers (a template the
+// panel stored from JSON may hold 8.388608e+06), nil when v is no map.
 func objectOf(v any) map[string]any {
 	if m, ok := v.(map[string]any); ok {
-		return DeepCopy(m).(map[string]any)
+		return integers(DeepCopy(m)).(map[string]any)
 	}
 	return nil
 }

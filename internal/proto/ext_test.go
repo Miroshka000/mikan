@@ -105,14 +105,19 @@ func TestExtReadsAsJSONDid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := tpl.Ext(), jsonExt(tpl); !reflect.DeepEqual(got, want) {
+	if got, want := asJSON(tpl.Ext()), asJSON(jsonExt(tpl)); !reflect.DeepEqual(got, want) {
 		t.Errorf("from JSON:\n got %#v\nwant %#v", got, want)
 	}
 }
 
-// An expert's own client config keeps the numbers the template holds: an integer went out to
-// a Clash profile as a float, 8388608 written as 8.388608e+06.
+// An expert's own client config gives its whole numbers as integers: one went out to a Clash
+// profile as a float, 8388608 written as 8.388608e+06, whether the template held it as the
+// integer or, stored from the panel's API, as the float.
 func TestExtKeepsTheNumbersOfClientFormats(t *testing.T) {
+	stored := mustParse(t, "type: hysteria2\nmikan: {client_formats: {clash: {initial-stream-receive-window: 8.388608e+06, ratio: 1.5}}}\n")
+	if cf := stored.Ext().ClientFormats; cf == nil || cf.Clash["initial-stream-receive-window"] != 8388608 || cf.Clash["ratio"] != 1.5 {
+		t.Fatalf("stored as a float: %#v", cf)
+	}
 	tpl := mustParse(t, "type: hysteria2\nmikan: {client_formats: {clash: {initial-stream-receive-window: 8388608}}}\n")
 	cf := tpl.Ext().ClientFormats
 	if cf == nil {

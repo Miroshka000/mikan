@@ -155,9 +155,9 @@ func SetClientFormats(t Template, cf *ClientFormats) error {
 	return nil
 }
 
-// integers is v, a copy of its own of a value JSON decoded, with its whole numbers made
-// integers in place: JSON's numbers are float64, and YAML writes a float64 from a million on
-// with an exponent (8.388608e+06), which is no integer to an app.
+// integers is v, a decoded value the caller has a copy of its own of, with its whole float64
+// numbers made integers in place: JSON gives every number as float64, and YAML writes one
+// from a million on with an exponent (8.388608e+06), which is no integer to an app.
 func integers(v any) any {
 	switch x := v.(type) {
 	case map[string]any:
