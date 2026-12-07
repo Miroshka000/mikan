@@ -11,6 +11,32 @@ import (
 	"mikan/internal/panel/settings"
 )
 
+// The copy of the first page in one file is bounded in bytes, as a node's state carries it:
+// one over the bound, in letters of two bytes too, is refused with a code of its own, which
+// the builder answers by taking pictures out of the copy.
+func TestSitePageCopyOverTheBound(t *testing.T) {
+	f := newHostFixture(t, false, func(d *Deps) { d.Nodes = nil })
+	head := "<!DOCTYPE html><html><head><title>Bakery</title></head><body>"
+	for name, html := range map[string]string{
+		"a MiB of letters":       head + strings.Repeat("x", frontpage.MaxCustom),
+		"a MiB of two-byte ones": head + strings.Repeat("ж", frontpage.MaxCustom/2),
+	} {
+		req, err := json.Marshal(map[string]string{"doc": "{}", "html": html})
+		if err != nil {
+			t.Fatal(err)
+		}
+		code, body := f.send(http.MethodPut, "/api/v1/settings/site-page", string(req))
+		var p routingProblem
+		_ = json.Unmarshal([]byte(body), &p)
+		if code != http.StatusUnprocessableEntity || len(p.Errors) != 1 || p.Errors[0].Location != "body.html" || p.Errors[0].Message != "site_html_too_large" {
+			t.Errorf("%s: %d %.300s", name, code, body)
+		}
+	}
+	if frontpage.Page(frontpage.Custom) != nil {
+		t.Fatal("a refused page was kept")
+	}
+}
+
 // The site is saved whole or not at all: a write that fails leaves the document and the
 // page that were there.
 func TestSitePageSavedWhole(t *testing.T) {

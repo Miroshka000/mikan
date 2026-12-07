@@ -41,7 +41,7 @@ type SiteFileBody struct {
 type putSitePageInput struct {
 	Body struct {
 		Doc   string         `json:"doc" maxLength:"4194304" doc:"Документ конструктора (JSON)"`
-		HTML  string         `json:"html" minLength:"64" maxLength:"1048576" doc:"Первая страница одним файлом без внешних запросов: её показывают протоколы нод и ноды старых версий"`
+		HTML  string         `json:"html" minLength:"64" doc:"Первая страница одним файлом без внешних запросов: её показывают протоколы нод и ноды старых версий. Не больше 1 МиБ (1048576 байт в UTF-8), больше — 422 site_html_too_large"`
 		Files []SiteFileBody `json:"files,omitempty" maxItems:"64" doc:"Файлы сайта: страницы, шрифты, картинки"`
 	}
 }
@@ -130,10 +130,13 @@ func (h *handlers) putSitePage(ctx context.Context, in *putSitePageInput) (*site
 	if err := requireSession(ctx, "html"); err != nil {
 		return nil, err
 	}
-	page := strings.TrimSpace(in.Body.HTML)
-	if len(page) > frontpage.MaxCustom {
-		return nil, fieldErr("body.html", "page_too_large")
+	// The bound is in bytes, as the builder counts the copy it sends (a schema maxLength
+	// counts characters, and its refusal names no reason): over it the builder takes the
+	// pictures out of the copy.
+	if len(in.Body.HTML) > frontpage.MaxCustom {
+		return nil, fieldErr("body.html", "site_html_too_large")
 	}
+	page := strings.TrimSpace(in.Body.HTML)
 	if !isPage(page) {
 		return nil, fieldErr("body.html", "page_not_html")
 	}
