@@ -1,11 +1,22 @@
 import { useMutation } from "@tanstack/react-query";
 import { useEffect } from "react";
-import { api, errorText, unwrap, type Schemas } from "../../../api/client";
+import { api, ApiError, errorText, unwrap, type Schemas } from "../../../api/client";
 import { Button, Pill, Skeleton } from "../../../components/ui";
 import { t, tMaybe } from "../../../i18n";
 import { destIsIP } from "../../../lib/format";
 
 type Target = Schemas["Result"];
+
+/** The node could not be asked about its own site: it did not answer, or is too old to check one. */
+const NODE_CODES = new Set(["node_no_answer", "node_too_old"]);
+
+/**
+ * What a failed check says by its button when the node could not be asked: nothing about the
+ * site, so a notice, not an error of the site. null for a refusal of the site itself.
+ */
+export function checkNotice(e: unknown): string | null {
+  return e instanceof ApiError && NODE_CODES.has(e.detail) ? t(`inbounds.targetNode.${e.detail as "node_no_answer" | "node_too_old"}`) : null;
+}
 
 function TargetBadges({ r }: { r: Target }) {
   if (r.error) {
@@ -65,9 +76,7 @@ export function TargetPicker({ dest, sni, nodeId, onPick }: { dest: string; sni:
           <TargetBadges r={check.data} />
         </div>
       ) : check.isError ? (
-        <p className="mt-2 text-[13px] text-[var(--berry-600)]" role="alert">
-          {errorText(check.error)}
-        </p>
+        <CheckFailed error={check.error} />
       ) : null}
       {scan.isPending ? (
         <div className="mt-2 flex flex-col gap-2" aria-busy>
@@ -104,5 +113,19 @@ export function TargetPicker({ dest, sni, nodeId, onPick }: { dest: string; sni:
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** A check that failed: a notice when the node could not be asked, else what the panel refused. */
+function CheckFailed({ error }: { error: unknown }) {
+  const notice = checkNotice(error);
+  return notice ? (
+    <p className="banner warn mt-2 text-[13px]" role="status">
+      {notice}
+    </p>
+  ) : (
+    <p className="mt-2 text-[13px] text-[var(--berry-600)]" role="alert">
+      {errorText(error)}
+    </p>
   );
 }

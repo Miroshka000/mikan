@@ -2252,6 +2252,10 @@
       "no_h2": "No HTTP/2",
       "cert": "The certificate does not match the name"
     },
+    "targetNode": {
+      "node_no_answer": "The node did not answer, so the site is not checked. Try again later.",
+      "node_too_old": "The node's version cannot check its own site: update the node."
+    },
     "nodeEmptyTitle": "This node has no protocols",
     "nodeEmptyText": "Add protocols: they appear in the subscription with the node's flag.",
     "newOn": "Node «{name}»",
