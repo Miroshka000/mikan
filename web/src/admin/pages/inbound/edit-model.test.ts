@@ -53,6 +53,62 @@ const extrasOf = (i: Inbound, over: Partial<InboundExtras> = {}): InboundExtras 
 /** The PATCH of the form of i with `edit` made, or its errors. */
 const patch = (i: Inbound, edit: Partial<InboundForm> = {}, extras: Partial<InboundExtras> = {}) => inboundPatch(i, { ...inboundFormOf(i), ...edit }, extrasOf(i, extras));
 
+/** The XHTTP tuning as the panel sends it: in the order of proto.XHTTPTuning's fields, not of the form's defaults. */
+const SERVER_XHTTP: NonNullable<Inbound["xhttp"]> = {
+  mode: "",
+  x_padding_bytes: "100-1000",
+  x_padding_obfs_mode: false,
+  x_padding_placement: "",
+  x_padding_key: "",
+  x_padding_header: "",
+  x_padding_method: "",
+  uplink_http_method: "",
+  uplink_chunk_size: "",
+  sc_max_each_post_bytes: "",
+  session_placement: "",
+  session_key: "",
+  seq_placement: "",
+  seq_key: "",
+  uplink_data_placement: "",
+  uplink_data_key: "",
+  sc_stream_up_server_secs: "",
+  sc_max_buffered_posts: "",
+  no_sse_header: false,
+  xmux_max_concurrency: "",
+  xmux_max_connections: "",
+  xmux_c_max_reuse_times: "",
+  xmux_h_max_request_times: "",
+  xmux_h_max_reusable_secs: "",
+  sc_min_posts_interval_ms: "",
+  session_table: "",
+  session_length: "",
+  client_uplink_http_method: "",
+  client_uplink_data_placement: "",
+  client_uplink_data_key: "",
+  client_uplink_chunk_size: "",
+};
+
+describe("the PATCH of an XHTTP protocol", () => {
+  const xhttp = (over: Partial<Inbound> = {}) => reality({ name: "vless-reality-xhttp", preset: "vless_reality_xhttp", xhttp: SERVER_XHTTP, ...over });
+
+  it("sends no tuning when it did not change, whatever the order of its keys", () => {
+    expect(patch(xhttp())).toEqual({ body: {} });
+    expect(patch(xhttp(), { name: "Amsterdam" })).toEqual({ body: { display_name: "Amsterdam" } });
+    expect(patch(xhttp(), { poolId: 2 })).toEqual({ body: { pool_id: 2 } });
+  });
+
+  it("sends the whole tuning when a field of it changed, an emptied one too", () => {
+    const form = inboundFormOf(xhttp());
+    const edited = { ...form.xhttp, x_padding_bytes: "" };
+    expect(patch(xhttp(), { xhttp: edited })).toEqual({ body: { xhttp: edited } });
+  });
+
+  it("takes a tuning the panel sent without a key as that key's default", () => {
+    const { session_table: _, ...partial } = SERVER_XHTTP;
+    expect(patch(xhttp({ xhttp: partial }))).toEqual({ body: {} });
+  });
+});
+
 describe("the PATCH of a protocol's form", () => {
   it("sends nothing when nothing changed", () => {
     expect(patch(reality())).toEqual({ body: {} });

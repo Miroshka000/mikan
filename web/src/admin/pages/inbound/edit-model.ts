@@ -164,8 +164,9 @@ function wirePart({ i, f, configChanged }: Ctx): Part {
   return {
     ...(i.fingerprint !== undefined && f.fp !== i.fingerprint ? { fingerprint: f.fp } : {}),
     ...(i.obfs !== undefined && f.obfs !== i.obfs && (f.obfs === "salamander" || f.obfs === "gecko") ? { obfs: f.obfs } : {}),
-    // The whole tuning goes: an emptied field is a value too (back to the default).
-    ...(i.xhttp && JSON.stringify(f.xhttp) !== JSON.stringify(i.xhttp) ? { xhttp: f.xhttp } : {}),
+    // The whole tuning goes: an emptied field is a value too (back to the default). Compared by
+    // its keys: the panel sends them in the order of its own fields, not of XHTTP_DEFAULT's.
+    ...(i.xhttp && !fieldsEqual({ ...XHTTP_DEFAULT, ...f.xhttp }, { ...XHTTP_DEFAULT, ...i.xhttp }) ? { xhttp: f.xhttp } : {}),
     ...(f.sni443 !== i.sni443 ? { sni443: f.sni443 } : {}),
   };
 }
