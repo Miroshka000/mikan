@@ -483,28 +483,88 @@ func appID(s string) (string, bool) {
 
 var (
 	cssImport = regexp.MustCompile(`(?i)@import`)
+	// A comment, or one left open to the end: a browser reads past it, and it would keep a
+	// url( or an address from the checks below.
+	cssComment = regexp.MustCompile(`(?s)/\*.*?(\*/|$)`)
 	// A url() or image-set() that leaves the panel: every subscriber's app would fetch it,
-	// telling another site their address.
-	cssRemote = regexp.MustCompile(`(?i)(url|image-set|image)\(\s*['"]?\s*(https?:|//)[^)]*\)`)
+	// telling another site their address. One left open at the end of the CSS counts too: a
+	// browser closes it there.
+	cssRemote = regexp.MustCompile(`(?i)(url|image-set|image)\(\s*['"]?\s*(https?:|//)[^)]*(\)|$)`)
 )
 
 // CleanCSS keeps the admin's CSS inside its <style> and the subscribers to the panel: no
 // "<" at all (so no "</style>" either; CSS needs it nowhere but in strings), no @import,
-// no escapes (they spell @import or url( so that the checks miss them) and no url() of
-// another site, which would let it count the visitors. Local and data: images stay.
+// no escapes (they spell @import or url( so that the checks miss them), no comments and no
+// address of another site in a url() or a string, which would let it count the visitors.
+// Local and data: images stay.
 func CleanCSS(css string) string {
 	css = strings.ReplaceAll(css, "<", "")
 	css = strings.ReplaceAll(css, "\x00", "")
 	css = strings.ReplaceAll(css, `\`, "")
 	for {
-		next := cssImport.ReplaceAllString(css, "")
+		next := cssComment.ReplaceAllString(css, "")
+		next = cssImport.ReplaceAllString(next, "")
 		next = cssRemote.ReplaceAllString(next, "none")
+		next = emptyRemoteStrings(next)
 		if next == css {
 			break
 		}
 		css = next
 	}
 	return strings.TrimSpace(css)
+}
+
+// emptyRemoteStrings empties each quoted string that starts with an address of another site:
+// image-set() fetches them past its first one, src() and a custom property passed on with
+// var() anywhere. Every quote is checked, closing ones too: a string the check took for no
+// string costs only its text.
+func emptyRemoteStrings(css string) string {
+	var b strings.Builder
+	for i := 0; i < len(css); {
+		q := css[i]
+		if q != '"' && q != '\'' || !remoteAddress(css[i+1:]) {
+			b.WriteByte(q)
+			i++
+			continue
+		}
+		b.WriteByte(q)
+		b.WriteByte(q)
+		i = stringEnd(css, i)
+	}
+	return b.String()
+}
+
+// stringEnd is where the string that opens at css[open] ends: past its closing quote, at a
+// line break (which ends a CSS string too) or at the end of css.
+func stringEnd(css string, open int) int {
+	for j := open + 1; j < len(css); j++ {
+		switch css[j] {
+		case css[open]:
+			return j + 1
+		case '\n', '\r', '\f':
+			return j
+		}
+	}
+	return len(css)
+}
+
+// remoteAddress says whether the address at the start of v leads off the panel: http:,
+// https: or // in front, read as a browser's URL parser reads it, with tabs and line breaks
+// dropped and controls and spaces in front trimmed.
+func remoteAddress(v string) bool {
+	head := make([]byte, 0, len("https:"))
+	for i := 0; i < len(v) && len(head) < cap(head); i++ {
+		c := v[i]
+		if c == '\t' || c == '\n' || c == '\r' || len(head) == 0 && c <= ' ' {
+			continue
+		}
+		if 'A' <= c && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		head = append(head, c)
+	}
+	h := string(head)
+	return strings.HasPrefix(h, "http:") || strings.HasPrefix(h, "https:") || strings.HasPrefix(h, "//")
 }
 
 // HasControl says whether s holds a control character other than a line break or a tab:
