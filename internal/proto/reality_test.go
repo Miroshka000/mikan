@@ -36,9 +36,9 @@ func TestRealityConfigRoundTrip(t *testing.T) {
 	}
 }
 
-// The lists are read as the core reads them: one value alone is a list of one, a whole
-// number is its digits; a value the core does not read is kept as it is, its field left
-// empty for the checks to refuse.
+// The lists are read as the core takes them: one string alone is a list of one. A value of
+// another form, a number among them, is kept as it is, its field left empty for the checks to
+// refuse.
 func TestRealityConfigForms(t *testing.T) {
 	read := func(sec map[string]any) RealityConfig {
 		r, ok := RealityOf(Template{"type": "vless", "reality-config": sec})
@@ -47,29 +47,53 @@ func TestRealityConfigForms(t *testing.T) {
 		}
 		return r
 	}
-	r := read(map[string]any{"server-names": "www.example.com", "short-id": []any{"a1b2", 1234}})
-	if !reflect.DeepEqual(r.ServerNames, []string{"www.example.com"}) || !reflect.DeepEqual(r.ShortIDs, []string{"a1b2", "1234"}) {
+	r := read(map[string]any{"server-names": "www.example.com", "short-id": "a1b2"})
+	if !reflect.DeepEqual(r.ServerNames, []string{"www.example.com"}) || !reflect.DeepEqual(r.ShortIDs, []string{"a1b2"}) {
 		t.Fatalf("lists: %v %v", r.ServerNames, r.ShortIDs)
 	}
 	if got := r.Section()["server-names"]; !reflect.DeepEqual(got, []any{"www.example.com"}) {
 		t.Fatalf("one name goes back as a list: %#v", got)
 	}
-	odd := map[string]any{"dest": 443, "short-id": []any{"a1b2", map[string]any{}}, "require-x25519mlkem768": "yes"}
-	r = read(odd)
-	if r.Dest != "" || r.ShortIDs != nil || r.RequireMLKEM || !reflect.DeepEqual(r.Extra, odd) || !reflect.DeepEqual(r.Section(), odd) {
-		t.Fatalf("values of another form: %#v", r)
+	for _, odd := range []map[string]any{
+		{"dest": 443, "short-id": []any{"a1b2", map[string]any{}}, "require-x25519mlkem768": "yes"},
+		{"server-names": 1234, "short-id": []any{"a1b2", 1234}},
+		{"server-names": []any{1234.0}, "short-id": 1234},
+	} {
+		r = read(odd)
+		if r.Dest != "" || r.ServerNames != nil || r.ShortIDs != nil || r.RequireMLKEM || !reflect.DeepEqual(r.Extra, odd) || !reflect.DeepEqual(r.Section(), odd) {
+			t.Errorf("values of another form %v: %#v", odd, r)
+		}
 	}
 	if _, ok := RealityOf(Template{"type": "vless", "reality-config": "on"}); ok {
 		t.Fatal("a reality-config that is no mapping was read")
 	}
 }
 
+// A short ID or a server name written as a YAML number is refused, as before 0.5.2.1: the core
+// would take digits YAML may have changed (0012 reads as 10), and earlier nodes refuse it.
+func TestRealityNumbersAreRefused(t *testing.T) {
+	priv, _ := realityKey(t)
+	for lists, want := range map[string]string{
+		"server-names: [www.example.com]\n  short-id: [1234]":       "reality_sid",
+		"server-names: [www.example.com]\n  short-id: [0012]":       "reality_sid",
+		"server-names: [www.example.com]\n  short-id: 1234":         "reality_sid",
+		"server-names: [www.example.com]\n  short-id: [a1b2, 1234]": "reality_sid",
+		"server-names: [1234]\n  short-id: [a1b2]":                  "reality_sni",
+		"server-names: 1234\n  short-id: [a1b2]":                    "reality_sni",
+		"server-names: [www.example.com]\n  short-id: ['0012']":     "",
+	} {
+		tpl := mustParse(t, "type: vless\nreality-config:\n  dest: www.example.com:443\n  private-key: "+priv+"\n  "+lists+"\n")
+		if got := code(Validate(tpl, Options{})); got != want {
+			t.Errorf("%q: %q, want %q", lists, got, want)
+		}
+	}
+}
+
 // Every reader of a REALITY template reads it as the checks do: the names of a template that
-// names one without a list are its target's names too, and a short ID written as a number
-// counts as the core counts it.
+// names one without a list are its target's names too.
 func TestRealityReadersAgree(t *testing.T) {
 	priv, _ := realityKey(t)
-	tpl := mustParse(t, "type: vless\nreality-config:\n  dest: www.example.com:443\n  private-key: "+priv+"\n  server-names: www.example.com\n  short-id: [1234]\n")
+	tpl := mustParse(t, "type: vless\nreality-config:\n  dest: www.example.com:443\n  private-key: "+priv+"\n  server-names: www.example.com\n  short-id: [a1b2]\n")
 	if err := Validate(tpl, Options{}); err != nil {
 		t.Fatalf("the core's form refused: %v", err)
 	}

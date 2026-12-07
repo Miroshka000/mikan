@@ -15,10 +15,11 @@ const (
 // keys mikan reads typed, every other key in Extra as it is, so that Section writes back
 // what it read.
 //
-// A list (server-names, short-id) holds its values as the core reads them: strings, an empty
-// one too, and whole numbers as their digits; one value alone is a list of one, and Section
-// writes it as a list. A value of a form the core does not read (a list holding a map, a dest
-// that is a number) stays in Extra, and its field is empty: the checks then refuse it.
+// A list (server-names, short-id) is read when it holds strings, an empty one too; one string
+// alone is a list of one, and Section writes it as a list. A value of another form stays in
+// Extra, and its field is empty: the checks then refuse it. So does a number, alone or in a
+// list, as before 0.5.2.1: the core would take its digits, but YAML may have changed them
+// (0012 reads as 10), and the nodes of earlier releases refuse the inbound.
 type RealityConfig struct {
 	Dest       string
 	PrivateKey string
@@ -67,8 +68,8 @@ func (r *RealityConfig) take(k string, v any) bool {
 	return ok
 }
 
-// realityList reads a list of the section as the core reads it: its strings and whole
-// numbers, one value alone as a list of one; false for anything else.
+// realityList reads a list of the section: its strings, one string alone as a list of one;
+// false for anything else, a number among them (RealityConfig).
 func realityList(v any) ([]string, bool) {
 	switch x := v.(type) {
 	case []any:
@@ -76,9 +77,7 @@ func realityList(v any) ([]string, bool) {
 		for _, e := range x {
 			s, ok := e.(string)
 			if !ok {
-				if s = scalar(e); s == "" {
-					return nil, false
-				}
+				return nil, false
 			}
 			out = append(out, s)
 		}
@@ -90,9 +89,6 @@ func realityList(v any) ([]string, bool) {
 			return nil, true
 		}
 		return []string{x}, true
-	}
-	if s := scalar(v); s != "" {
-		return []string{s}, true
 	}
 	return nil, false
 }
