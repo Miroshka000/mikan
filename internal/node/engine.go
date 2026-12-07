@@ -287,6 +287,10 @@ func Start(o Options) (*Engine, error) {
 	// device keeps its place as long.
 	statistic.DefaultManager.Users().IPRelease = o.DeviceRelease
 	e.Reg = NewRegistry(cs.Epoch, cs.Seq, o.DeviceRelease, time.Now, citrus{})
+	// The counters come back before the API answers: a batch the panel took before them
+	// would get a seq it may have stored already, and they would then overwrite the batch
+	// and the seq. Quotas set later take the restored bytes in (Registry.unseen).
+	e.Reg.restore(cs)
 	e.tun = &Tunnel{inner: tunnel.Tunnel, reg: e.Reg}
 	reg := e.Reg
 	statistic.DefaultManager.SetOnLeave(func(c statistic.Tracker) {
@@ -304,7 +308,7 @@ func Start(o Options) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	e.saved = &savedState{state: st, ok: ok, counters: cs}
+	e.saved = &savedState{state: st, ok: ok}
 	go e.sys.run()
 	go e.Reg.Run(context.Background())
 	return e, nil
@@ -337,48 +341,34 @@ func applyBase() error {
 	return baseErr
 }
 
-// savedState is what the node had before its restart, brought back by Restore.
+// savedState is the state the node had before its restart, brought back by Restore.
 type savedState struct {
-	state    nodeapi.DesiredState
-	ok       bool
-	counters counterState
+	state nodeapi.DesiredState
+	ok    bool
 }
 
-// Restore brings back the state and the counters saved before the restart. It runs once
-// the API is up: listeners that take long to start (a port to free, a WARP endpoint to
-// resolve) must not keep the panel out for half a minute, and a state the panel sent in
-// the meantime is newer than the saved one, which is then left out. Only the first call
-// does anything.
+// Restore brings back the state saved before the restart (Start brought the counters back).
+// It runs once the API is up: listeners that take long to start (a port to free, a WARP
+// endpoint to resolve) must not keep the panel out for half a minute, and a state the panel
+// sent in the meantime is newer than the saved one, which is then left out. Only the first
+// call does anything.
 func (e *Engine) Restore() {
 	e.mu.Lock()
 	saved := e.saved
 	e.saved = nil
 	e.mu.Unlock()
-	if saved == nil {
+	if saved == nil || !saved.ok {
 		return
 	}
-	if saved.ok {
-		private := e.lookupRouting(saved.state)
-		e.mu.Lock()
-		if !e.appliedAny {
-			if _, err := e.apply(saved.state, private); err != nil {
-				e.log.Error("restore saved state", "err", err)
-			}
-		}
-		e.mu.Unlock()
-	}
-	e.restoreCounters(saved.counters)
-}
-
-// restoreCounters brings back what the slots had counted before the restart. Apply ran
-// first, so the quotas it set leave that out: they are set again with the counters in
-// place, or users close to their limit would get the traffic counted since the last push
-// on top of it.
-func (e *Engine) restoreCounters(cs counterState) {
-	e.Reg.restore(cs)
+	private := e.lookupRouting(saved.state)
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.Reg.SetPolicies(e.applied.Epoch, e.applied.Policies)
+	if e.appliedAny {
+		return
+	}
+	if _, err := e.apply(saved.state, private); err != nil {
+		e.log.Error("restore saved state", "err", err)
+	}
 }
 
 // Apply renders the desired state into mihomo listeners. Unchanged listeners keep their

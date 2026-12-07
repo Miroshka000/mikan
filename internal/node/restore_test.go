@@ -166,17 +166,57 @@ func TestIdleCountersCutNoBatch(t *testing.T) {
 	}
 }
 
-// Apply runs before the counters are restored, so after a restart the quotas are set once
-// more with the counters in place.
-func TestRestoreRebasesQuotas(t *testing.T) {
-	e := &Engine{dataDir: t.TempDir(), log: quiet(), Reg: NewRegistry("e1", 0, time.Minute, time.Now, &fakeCore{})}
-	e.Reg.SetSlots([]nodeapi.Slot{{Name: "s1", UUID: "u1"}})
-	policies := []nodeapi.Policy{{Slot: "s1", Allowed: true, QuotaRemaining: 1000}}
-	e.applied = nodeapi.DesiredState{Epoch: "e1", Policies: policies}
-	e.Reg.SetPolicies("e1", policies) // what Apply does on start
-	e.restoreCounters(counterState{Epoch: "e1", Seq: 2, Current: map[string]nodeapi.Traffic{"s1": {Up: 400, Down: 200}}})
-	if got := e.Reg.lookup("s1").remaining.Load(); got != 400 {
+// The counters are back before any state or policy is applied, so the quotas set after a
+// restart take the bytes counted before it in.
+func TestRestoredCountersCountAgainstQuotas(t *testing.T) {
+	r := NewRegistry("e1", 0, time.Minute, time.Now, &fakeCore{})
+	r.restore(counterState{Epoch: "e1", Seq: 2, Current: map[string]nodeapi.Traffic{"s1": {Up: 400, Down: 200}}})
+	r.SetSlots([]nodeapi.Slot{{Name: "s1", UUID: "u1"}})
+	r.SetPolicies("e1", []nodeapi.Policy{{Slot: "s1", Allowed: true, QuotaRemaining: 1000}})
+	if got := r.lookup("s1").remaining.Load(); got != 400 {
 		t.Fatalf("remaining quota %d, want 400 (1000 minus the restored 600)", got)
+	}
+}
+
+// The panel takes counters as soon as the API answers, while Restore may still wait on the
+// names of the saved state. The counters of the file are back by then: the batch it held
+// goes out first, a new one skips ahead of the seqs a crash may have lost, and Restore does
+// not put the file back over what the panel took meanwhile.
+func TestCountersAreBackBeforeTheAPIAnswers(t *testing.T) {
+	dir := t.TempDir()
+	file := counterState{Epoch: "e1", Seq: 5, Pending: &nodeapi.Counters{Epoch: "e1", Seq: 5, Slots: map[string]nodeapi.Traffic{"s1": {Up: 10}}}}
+	raw, err := json.Marshal(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, countersFile), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e, err := Start(Options{DataDir: dir, Version: "test", Log: quiet()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(e.Close)
+	if b := e.Reg.Counters(); b.Seq != 5 || b.Idle || b.Slots["s1"].Up != 10 {
+		t.Fatalf("the batch of the file goes out first: %+v", b)
+	}
+	if !e.Reg.Ack("e1", 5) {
+		t.Fatal("ack of the file's batch")
+	}
+	e.Reg.SetSlots([]nodeapi.Slot{{Name: "s1", UUID: "u1"}})
+	counted(e.Reg, "s1", 7, 0)
+	first := e.Reg.Counters()
+	if first.Seq <= file.Seq+1 || first.Slots["s1"].Up != 7 {
+		t.Fatalf("a batch cut before Restore must skip ahead of the crash: %+v", first)
+	}
+	if !e.Reg.Ack("e1", first.Seq) {
+		t.Fatal("ack of the new batch")
+	}
+	e.Restore()
+	counted(e.Reg, "s1", 3, 0)
+	next := e.Reg.Counters()
+	if next.Seq != first.Seq+1 || next.Slots["s1"].Up != 3 {
+		t.Fatalf("Restore put the file back over the batches the panel took: %+v after %d", next, first.Seq)
 	}
 }
 
