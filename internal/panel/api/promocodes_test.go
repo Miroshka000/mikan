@@ -182,3 +182,67 @@ func TestPromoCodeDatabaseErrorIsNotAField(t *testing.T) {
 		t.Fatalf("tariffs unreadable: %d %s", status, resp)
 	}
 }
+
+// A use counted while a change is on its way is the one the change is checked against: the
+// total limit cannot go below the uses after all.
+func TestPromoCodeLimitCheckedAgainstUsesCountedMeanwhile(t *testing.T) {
+	f := newPromoFixture(t)
+	ctx := context.Background()
+	p, err := f.st.CreatePromoCode(ctx, db.CreatePromoCodeParams{Code: "BUSY", Type: "percent", Value: 10, PerUserLimit: 1,
+		MaxUses: sql.NullInt64{Int64: 5, Valid: true}, TariffIds: "[]", Enabled: 1, CreatedAt: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.deps.Store.DB.ExecContext(ctx, "UPDATE promo_codes SET used_count = 2 WHERE id = $1", p.ID); err != nil {
+		t.Fatal(err)
+	}
+	// A redemption holds the code's row while the admin lowers the limit to the two uses.
+	hold, err := f.deps.Store.DB.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hold.Rollback()
+	var holder int
+	if err := hold.QueryRowContext(ctx, "SELECT pg_backend_pid() FROM promo_codes WHERE id = $1 FOR UPDATE", p.ID).Scan(&holder); err != nil {
+		t.Fatal(err)
+	}
+	type answer struct {
+		status int
+		body   string
+	}
+	done := make(chan answer, 1)
+	go func() {
+		status, body := f.save(http.MethodPut, "/api/v1/promocodes/"+strconv.FormatInt(p.ID, 10), promoBody(func(b map[string]any) {
+			b["code"], b["max_uses"] = "BUSY", 2
+		}))
+		done <- answer{status, body}
+	}()
+	waitBlockedBy(t, f.deps.Store.DB, holder)
+	if _, err := hold.ExecContext(ctx, "UPDATE promo_codes SET used_count = used_count + 1 WHERE id = $1", p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := hold.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	a := <-done
+	f.refusedAt(a.status, a.body, "body.max_uses", "max_uses_below_used")
+	if got, err := f.st.GetPromoCode(ctx, p.ID); err != nil || got.MaxUses.Int64 != 5 || got.UsedCount != 3 {
+		t.Fatalf("after the refused change: %+v %v", got, err)
+	}
+}
+
+// waitBlockedBy waits until a statement waits for a lock the backend holder holds.
+func waitBlockedBy(t *testing.T, conn *sql.DB, holder int) {
+	t.Helper()
+	for range 1000 {
+		var n int
+		if err := conn.QueryRowContext(context.Background(), "SELECT count(*) FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))", holder).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n > 0 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("nothing waited for the lock")
+}
