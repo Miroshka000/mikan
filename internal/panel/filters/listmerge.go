@@ -99,7 +99,7 @@ func (k *ListsCache) forget() {
 // read gives the lists' networks together, each read from the database only when its download
 // changed since the last time; the lists no longer in force are forgotten.
 func (k *ListsCache) read(ctx context.Context, q *db.Queries, rows []db.ListAppliedIngressListsRow) (netSet, error) {
-	var all netSet
+	sets := make([]netSet, 0, len(rows))
 	inForce := make(map[int64]bool, len(rows))
 	for _, r := range rows {
 		inForce[r.ID] = true
@@ -116,11 +116,10 @@ func (k *ListsCache) read(ctx context.Context, q *db.Queries, rows []db.ListAppl
 			c = cachedList{sum: r.Sha256, nets: newNetSet(parseStored(text))}
 			k.lists[r.ID] = c
 		}
-		all.v4 = append(all.v4, c.nets.v4...)
-		all.v6 = append(all.v6, c.nets.v6...)
+		sets = append(sets, c.nets)
 	}
 	maps.DeleteFunc(k.lists, func(id int64, _ cachedList) bool { return !inForce[id] })
-	return netSet{merge(all.v4), merge(all.v6)}, nil
+	return unionAll(sets...), nil
 }
 
 // parseStored reads the networks of a download as digestList wrote them. A line that is no
