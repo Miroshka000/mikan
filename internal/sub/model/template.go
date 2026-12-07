@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"mikan/internal/sub/memo"
 )
 
 // Core is a core the apps run, as a subscription template is written for it.
@@ -65,7 +67,7 @@ func (a Ask) Take(ps []Proxy, nodes []Node) ([]Proxy, error) {
 	var re *regexp.Regexp
 	if a.Filter != "" {
 		var err error
-		if re, err = regexp.Compile(a.Filter); err != nil {
+		if re, err = memo.Regexp(a.Filter); err != nil {
 			return nil, err
 		}
 	}

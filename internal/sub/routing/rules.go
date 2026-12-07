@@ -231,7 +231,7 @@ func validValue(kind ruleKind, v string) bool {
 		return printable(v)
 	case kindRegex:
 		// mihomo's engine takes more than Go's; what Go compiles it compiles too.
-		_, err := regexp.Compile(v)
+		_, err := memo.Regexp(v)
 		return err == nil && printable(v)
 	case kindGeo:
 		return geoCode.MatchString(v)

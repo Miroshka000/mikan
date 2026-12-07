@@ -2,10 +2,10 @@ package singbox
 
 import (
 	"net/netip"
-	"regexp"
 	"strconv"
 	"strings"
 
+	"mikan/internal/sub/memo"
 	"mikan/internal/sub/routing"
 )
 
@@ -94,7 +94,7 @@ func (s *ruleSets) condition(m routing.Match) (map[string]any, bool) {
 	case "DOMAIN-KEYWORD":
 		return one("domain_keyword", []string{v})
 	case "DOMAIN-REGEX":
-		if _, err := regexp.Compile(v); err == nil {
+		if _, err := memo.Regexp(v); err == nil {
 			return one("domain_regex", []string{v})
 		}
 	case "IP-CIDR", "IP-CIDR6", "SRC-IP-CIDR":
@@ -117,7 +117,7 @@ func (s *ruleSets) condition(m routing.Match) (map[string]any, bool) {
 	case "PROCESS-PATH":
 		return one("process_path", []string{v})
 	case "PROCESS-NAME-REGEX":
-		if _, err := regexp.Compile(v); err == nil {
+		if _, err := memo.Regexp(v); err == nil {
 			return one("process_path_regex", []string{v})
 		}
 	case "DST-PORT", "SRC-PORT":

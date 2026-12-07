@@ -10,6 +10,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"mikan/internal/sub/memo"
 	"mikan/internal/sub/model"
 	"mikan/internal/sub/profile"
 	"mikan/internal/sub/routing"
@@ -51,11 +52,13 @@ func parseProfileTemplate(src string) (map[string]any, error) {
 // yamlLine keeps the line of a YAML error, the part an admin can act on.
 func yamlLine(err error) string {
 	s := err.Error()
-	if m := regexp.MustCompile(`line (\d+)`).FindStringSubmatch(s); m != nil {
+	if m := yamlErrorLine.FindStringSubmatch(s); m != nil {
 		return m[1]
 	}
 	return s
 }
+
+var yamlErrorLine = regexp.MustCompile(`line (\d+)`)
 
 // Template renders the admin's template for p, and the panel's proxies in it.
 func Template(p profile.Profile, src string) ([]byte, []model.Proxy, error) {
@@ -162,7 +165,7 @@ func fillGroup(g map[string]any, nodes []model.Node, ps []model.Proxy, providers
 		var out []*regexp.Regexp
 		// mihomo takes several patterns separated by backticks.
 		for _, part := range strings.Split(s, "`") {
-			r, err := regexp.Compile(part)
+			r, err := memo.Regexp(part)
 			if err != nil {
 				return nil, false
 			}
