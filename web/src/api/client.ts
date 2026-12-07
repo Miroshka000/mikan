@@ -110,8 +110,8 @@ export async function unwrap<T>(p: Promise<Result<T>>): Promise<T> {
   let res: Result<T>;
   try {
     res = await p;
-  } catch {
-    throw new ApiError(0, { detail: "network" });
+  } catch (e) {
+    throw new ApiError(0, { detail: unansweredWhy(e) });
   }
   if (!res.response.ok) {
     throw new ApiError(res.response.status, res.error, Number(res.response.headers.get("Retry-After") ?? 0));
@@ -119,10 +119,21 @@ export async function unwrap<T>(p: Promise<Result<T>>): Promise<T> {
   return res.data as T;
 }
 
+/**
+ * Why a request got no answer: its time ran out (AbortSignal.timeout), it was called off, or
+ * the panel could not be reached. Told apart because a change whose time ran out may still
+ * have been made, while one that never reached the panel was not.
+ */
+function unansweredWhy(e: unknown): "timeout" | "aborted" | "network" {
+  const name = e instanceof Error ? e.name : "";
+  if (name === "TimeoutError") return "timeout";
+  return name === "AbortError" ? "aborted" : "network";
+}
+
 /** Human-readable message for errors the UI does not handle specially. */
 export function errorText(e: unknown): string {
   if (!(e instanceof ApiError)) return t("errors.generic");
-  if (e.status === 0) return t("errors.network");
+  if (e.status === 0) return e.detail === "timeout" ? t("errors.timeout") : e.detail === "aborted" ? t("errors.aborted") : t("errors.network");
   if (e.status === 503 && e.detail === "no_free_slots") return t("errors.noSlots");
   if (e.status === 503) return t("errors.nodeDown");
   // A support operator is refused with a code that says why (read-only access, a closed part).

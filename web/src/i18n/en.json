@@ -312,6 +312,8 @@
   "errors": {
     "generic": "Something went wrong. Please try again.",
     "network": "No connection to the panel. Check your internet.",
+    "timeout": "The panel did not answer in time. A change may still have been made: check before trying again.",
+    "aborted": "The request was stopped before the panel answered.",
     "noSlots": "No free places left, the panel is adding more. Try again in a minute.",
     "nodeDown": "The node is not responding. Clients' VPN may still work.",
     "forbidden": "Your session is out of date. Reload the page.",
