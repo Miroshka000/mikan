@@ -328,7 +328,8 @@ func TestBrokenInboundIsRejectedAlone(t *testing.T) {
 	if err != nil {
 		t.Fatalf("one bad inbound failed the whole state: %v", err)
 	}
-	if len(rejected) != 1 || rejected[0].Name != "mystery" || rejected[0].OK || rejected[0].Error == "" {
+	// Its own code: the panel does not send the same state again for it (nodesync).
+	if len(rejected) != 1 || rejected[0].Name != "mystery" || rejected[0].OK || rejected[0].Error == "" || rejected[0].Code != nodeapi.ListenerRejected {
 		t.Fatalf("rejected: %+v", rejected)
 	}
 	var cfg struct {

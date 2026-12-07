@@ -491,13 +491,19 @@ type ListenerStatus struct {
 	Name  string `json:"name"`
 	OK    bool   `json:"ok"`
 	Error string `json:"error,omitempty"`
-	// Code names a failure the panel acts on: ListenerAddrInUse. Nodes before 0.5 send none;
-	// AddrInUse reads their Error instead.
+	// Code names a failure the panel acts on: ListenerAddrInUse or ListenerRejected. Nodes
+	// before 0.5 send none; AddrInUse reads their Error instead.
 	Code string `json:"code,omitempty"`
 }
 
-// ListenerAddrInUse: the listener's address is already taken on the node's server.
-const ListenerAddrInUse = "addr_in_use"
+const (
+	// ListenerAddrInUse: the listener's address is already taken on the node's server.
+	ListenerAddrInUse = "addr_in_use"
+	// ListenerRejected: the node refused the listener's config. The same state is refused the
+	// same way, so the panel does not send it again for this (nodes before 0.5.2.1 send no
+	// code for it).
+	ListenerRejected = "rejected"
+)
 
 // AddrInUse says whether a listen error is "address already in use": the text Go gives
 // EADDRINUSE on Linux, the BSDs and macOS, and WSAEADDRINUSE on Windows.

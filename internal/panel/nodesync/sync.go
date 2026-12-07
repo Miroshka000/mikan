@@ -440,6 +440,7 @@ func (s *Syncer) took(key string, st nodeapi.DesiredState, res nodeapi.ApplyResu
 	}
 	down := downListeners(res.Listeners)
 	s.mu.Lock()
+	fresh := key != s.stateKey // not the state the node ran: what it refused of it is news
 	s.stateKey = key
 	s.filterKey = audienceKey(st.Filters, routedSlots(st.RoutingRules))
 	s.policyKey = policyKey(st.Policies)
@@ -458,9 +459,10 @@ func (s *Syncer) took(key string, st nodeapi.DesiredState, res nodeapi.ApplyResu
 	if recovered {
 		s.log.Info("node answers again")
 	}
-	// The same failure at every try is said once, and every ten minutes while it lasts.
+	// The same failure at every try is said once, and every ten minutes while it lasts; a
+	// listener the node refused by its config, once for each state that has it.
 	for _, l := range res.Listeners {
-		if relog && !l.OK {
+		if !l.OK && (relog || fresh && l.Code == nodeapi.ListenerRejected) {
 			s.log.Error("listener failed", "name", l.Name, "err", l.Error)
 		}
 	}
@@ -992,12 +994,14 @@ func (s *Syncer) refreshHealth(ctx context.Context) {
 	}
 }
 
-// downListeners is the listeners of a state the node runs that did not start, as one error
-// for the pace of the tries (Syncer.relisten); nil when every one did.
+// downListeners is the listeners of a state the node runs that did not start and may on
+// another try (a port another program held), as one error for the pace of the tries
+// (Syncer.relisten); nil when there is none. One the node refused by its config is not
+// among them: the same state is refused the same way.
 func downListeners(ls []nodeapi.ListenerStatus) error {
 	var down []string
 	for _, l := range ls {
-		if !l.OK {
+		if !l.OK && l.Code != nodeapi.ListenerRejected {
 			down = append(down, l.Name+": "+l.Error)
 		}
 	}
