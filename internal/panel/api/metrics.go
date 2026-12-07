@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"golang.org/x/sync/singleflight"
 
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/nodesync"
@@ -42,27 +43,61 @@ func (h *handlers) registerMetrics() {
 // servers scraping one panel make one set of queries.
 const metricsTTL = 5 * time.Second
 
-// metricsCache is the text of the last scrape and when it was made.
+// metricsRenderTimeout bounds a render. It runs on a context of its own: the scraper that
+// started it may go away, the scrapers waiting for the same render stay.
+const metricsRenderTimeout = 30 * time.Second
+
+// metricsCache is the text of the last scrape and when it was made. The scrapes that find it
+// stale share one render; mu guards the text alone, never the queries.
 type metricsCache struct {
-	mu   sync.Mutex
-	at   time.Time
-	body []byte
+	render singleflight.Group
+	mu     sync.Mutex
+	at     time.Time
+	body   []byte
 }
 
 func (h *handlers) metrics(ctx context.Context, _ *struct{}) (*metricsOutput, error) {
-	c := &h.metricsCache
+	body, err := h.metricsCache.text(ctx, h.d.Now, h.renderMetrics)
+	if err != nil {
+		return nil, err
+	}
+	return &metricsOutput{ContentType: "text/plain; version=0.0.4; charset=utf-8", Body: body}, nil
+}
+
+// text is the cached text while it is fresh, a new render otherwise. A scraper waits for the
+// render while its own request lasts.
+func (c *metricsCache) text(ctx context.Context, clock func() time.Time, render func(context.Context, time.Time) ([]byte, error)) ([]byte, error) {
+	if body, ok := c.fresh(clock()); ok {
+		return body, nil
+	}
+	done := c.render.DoChan("", func() (any, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), metricsRenderTimeout)
+		defer cancel()
+		now := clock()
+		body, err := render(ctx, now)
+		if err == nil {
+			c.mu.Lock()
+			c.at, c.body = now, body
+			c.mu.Unlock()
+		}
+		return body, err
+	})
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case r := <-done:
+		if r.Err != nil {
+			return nil, r.Err
+		}
+		return r.Val.([]byte), nil
+	}
+}
+
+func (c *metricsCache) fresh(now time.Time) ([]byte, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	now := h.d.Now()
 	// A clock moved back does not keep an old text forever.
-	if c.body == nil || now.Sub(c.at) >= metricsTTL || now.Before(c.at) {
-		body, err := h.renderMetrics(ctx, now)
-		if err != nil {
-			return nil, err
-		}
-		c.at, c.body = now, body
-	}
-	return &metricsOutput{ContentType: "text/plain; version=0.0.4; charset=utf-8", Body: c.body}, nil
+	return c.body, c.body != nil && now.Sub(c.at) < metricsTTL && !now.Before(c.at)
 }
 
 func (h *handlers) renderMetrics(ctx context.Context, now time.Time) ([]byte, error) {
