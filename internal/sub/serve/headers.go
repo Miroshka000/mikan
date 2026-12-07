@@ -281,10 +281,10 @@ func happHeaders(h http.Header, c Happ) {
 }
 
 // routingHeader is the routing profile Happ and INCY take beside the servers ("routing"), of
-// the own Clash profile clash when there is one: only an answer with the servers carries it,
-// so a HEAD or a stub does not make it. INCY reads Happ's profile from the same header in a
-// scheme of its own (docs.incy.cc/en/routing), and the panel's own keeps the geodata whole
-// for it. False when hd gets none.
+// the own Clash profile clash when there is one: only an answer the servers are made for
+// carries it, and a HEAD or a stub that goes out before them does not make it. INCY reads
+// Happ's profile from the same header in a scheme of its own (docs.incy.cc/en/routing), and
+// the panel's own keeps the geodata whole for it. False when hd gets none.
 func routingHeader(hd http.Header, ua string, cfg Config, clash string) bool {
 	r, incy := cfg.Happ.Routing, apps.Named("incy", ua)
 	if r == "" || !incy && !apps.Named("happ", ua) {
