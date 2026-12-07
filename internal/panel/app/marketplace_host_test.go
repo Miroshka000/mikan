@@ -15,6 +15,35 @@ import (
 	"mikan/internal/panel/store/db"
 )
 
+// A request is queued, then the host woken: an install whose wake cannot be written is taken
+// back out of the queue and leaves no approval, so the host never runs an install the admin
+// was told failed.
+func TestMarketplaceTakesBackARequestTheHostIsNotWokenFor(t *testing.T) {
+	l := newSrcLab(t)
+	update := filepath.Join(l.dir, "update")
+	if err := os.RemoveAll(update); err != nil {
+		t.Fatal(err)
+	}
+	// A file where the host's update directory goes: no wake can be written.
+	if err := os.WriteFile(update, []byte("not a directory"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l.call(http.MethodPost, "/marketplace/telegram/install", approve("bot"), http.StatusInternalServerError)
+	if _, ok := l.grant("telegram"); ok {
+		t.Fatal("an install the host is not woken for left an approval")
+	}
+	if q := l.h.p.Addons.Pending(); len(q) != 0 {
+		t.Fatalf("left in line for the host's next wake: %+v", q)
+	}
+	if err := os.Remove(update); err != nil {
+		t.Fatal(err)
+	}
+	l.call(http.MethodPost, "/marketplace/telegram/install", approve("bot"), http.StatusAccepted)
+	if q := l.h.p.Addons.Pending(); len(q) != 1 || q[0].ID != "telegram" {
+		t.Fatalf("the host is not asked: %+v", q)
+	}
+}
+
 // The host is asked first. One that cannot take the request changes nothing: an install
 // leaves no approval behind, a removal leaves the addon its approval, store, place in the
 // feed, grant keys and the bot. Once it has the request, the install's approval is saved,
