@@ -112,6 +112,15 @@ export function UsersPage() {
   // Everyone the filter matches rather than the rows ticked: the bulk action sends the filter
   // and the server takes its users by it, loaded here or not.
   const [matching, setMatching] = useState(false);
+  // Another filter is another set of users: the rows ticked and the choice of everyone
+  // matching end with it, however it changed (a chip, the search, Back, a link).
+  const filterKey = JSON.stringify(bulkFilter(search));
+  const [selectionOf, setSelectionOf] = useState(filterKey);
+  if (selectionOf !== filterKey) {
+    setSelectionOf(filterKey);
+    setSelected(new Set());
+    setMatching(false);
+  }
   const narrow = useMediaQuery("(max-width: 767px)");
   // With binding a place is a bound device, else an address online (see the drawer). Read
   // once here: a row of its own would be one more subscriber to the settings per user.
