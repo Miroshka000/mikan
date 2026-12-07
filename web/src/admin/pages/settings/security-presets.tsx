@@ -26,7 +26,7 @@ const presetKey = ["security-presets"] as const;
  * the panel first shows what the preset changes, node by node, and the admin applies it.
  */
 export function SecurityPresetsCard() {
-  const state = useQuery({ queryKey: presetKey, queryFn: () => unwrap(api.GET("/api/v1/security/presets")) });
+  const state = useQuery({ queryKey: presetKey, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/security/presets", { signal })) });
   const [open, setOpen] = useState<Preset | null>(null);
   const current = state.data?.current;
   return (
@@ -86,7 +86,7 @@ function PlanDrawer({ preset, onClose }: { preset: Preset; onClose: () => void }
   const [neighbors, setNeighbors] = useState(false);
   const plan = useQuery({
     queryKey: [...presetKey, "plan", preset, neighbors],
-    queryFn: () => unwrap(api.POST("/api/v1/security/presets/{preset}/plan", { params: { path: { preset }, query: { neighbors } } })),
+    queryFn: ({ signal }) => unwrap(api.POST("/api/v1/security/presets/{preset}/plan", { params: { path: { preset }, query: { neighbors } }, signal })),
     gcTime: 0,
     staleTime: Infinity,
     retry: false,

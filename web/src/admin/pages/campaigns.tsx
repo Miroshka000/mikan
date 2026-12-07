@@ -29,7 +29,7 @@ export function CampaignsSection() {
   const [removing, setRemoving] = useState<Campaign | null>(null);
   const list = useQuery({
     queryKey: campaignsKey(period),
-    queryFn: () => unwrap(api.GET("/api/v1/campaigns", { params: { query: { days: Number(period) } } })),
+    queryFn: ({ signal }) => unwrap(api.GET("/api/v1/campaigns", { params: { query: { days: Number(period) } }, signal })),
   });
   const refresh = () => void qc.invalidateQueries({ queryKey: ["campaigns"] });
   const archive = useMutation({
