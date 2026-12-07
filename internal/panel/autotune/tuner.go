@@ -301,32 +301,66 @@ const reachKeep = 30 * 24 * time.Hour
 // detector needs "reached before", not the exact time.
 const reachStep = time.Hour
 
+// load reads the world a round sees.
 func (t *Tuner) load(ctx context.Context) (*world, error) {
 	w := &world{now: t.now(), inbounds: map[int64][]db.Inbound{}, users: map[string]User{}, ownNames: map[string]bool{},
 		eventsWindow: max(t.o.ChangesWindow, t.o.Abandon, t.o.Cooldown)}
 	q := t.st.Q
+	if err := t.loadSwitches(ctx, w); err != nil {
+		return nil, err
+	}
+	inbounds, err := loadNodes(ctx, q, w)
+	if err != nil {
+		return nil, err
+	}
+	if err := t.loadUsers(ctx, q, w, inbounds); err != nil {
+		return nil, err
+	}
+	if err := loadReach(ctx, q, w); err != nil {
+		return nil, err
+	}
+	if w.events, err = q.ListInboundEventsSince(ctx, w.now.Add(-w.eventsWindow).Unix()); err != nil {
+		return nil, err
+	}
+	if err = t.loadReports(ctx, w); err != nil {
+		return nil, err
+	}
+	if err := t.loadPanel(ctx, w); err != nil {
+		return nil, err
+	}
+	return w, nil
+}
+
+// own notes one of the panel's and the nodes' own names, never a REALITY target.
+func (w *world) own(name string) {
+	if name = strings.ToLower(strings.TrimSpace(name)); name != "" {
+		w.ownNames[name] = true
+	}
+}
+
+// loadSwitches reads which automatic moves are on.
+func (t *Tuner) loadSwitches(ctx context.Context, w *world) error {
 	var err error
 	if w.portOn, err = t.set.On(ctx, settings.AutoPort); err != nil {
-		return nil, err
+		return err
 	}
 	if w.anyPort, err = t.set.On(ctx, settings.AnyPort); err != nil {
-		return nil, err
+		return err
 	}
-	if w.sniOn, err = t.set.On(ctx, settings.AutoSNI); err != nil {
-		return nil, err
-	}
-	own := func(name string) {
-		if name = strings.ToLower(strings.TrimSpace(name)); name != "" {
-			w.ownNames[name] = true
-		}
-	}
+	w.sniOn, err = t.set.On(ctx, settings.AutoSNI)
+	return err
+}
+
+// loadNodes reads the nodes, the enabled ones into w, and every inbound by its node; the
+// inbounds come back as one list too.
+func loadNodes(ctx context.Context, q *db.Queries, w *world) ([]db.Inbound, error) {
 	nodes, err := q.ListNodes(ctx)
 	if err != nil {
 		return nil, err
 	}
 	for _, n := range nodes {
-		own(n.Domain)
-		own(n.PublicHost)
+		w.own(n.Domain)
+		w.own(n.PublicHost)
 		if n.Enabled != 0 {
 			w.nodes = append(w.nodes, n)
 		}
@@ -338,6 +372,44 @@ func (t *Tuner) load(ctx context.Context) (*world, error) {
 	for _, in := range inbounds {
 		w.inbounds[in.NodeID] = append(w.inbounds[in.NodeID], in)
 	}
+	return inbounds, nil
+}
+
+// loadUsers reads the slots into w: the users' own and their bound devices', each with the
+// inbounds its profile holds and when it took the profile.
+func (t *Tuner) loadUsers(ctx context.Context, q *db.Queries, w *world, inbounds []db.Inbound) error {
+	slotName, err := slotNames(ctx, q)
+	if err != nil {
+		return err
+	}
+	fetched, err := subFetches(ctx, q, w.now.Add(-fetchesKeep).Unix())
+	if err != nil {
+		return err
+	}
+	users, err := q.ListUsers(ctx)
+	if err != nil {
+		return err
+	}
+	servers, err := domain.LoadServerBook(ctx, q)
+	if err != nil {
+		return err
+	}
+	spent, err := t.spentPools(ctx, q)
+	if err != nil {
+		return err
+	}
+	allowed := make(map[int64][]int64, len(users))
+	for _, u := range users {
+		allowed[u.ID] = allowedInbounds(u, servers, spent[u.ID], inbounds)
+		if u.SlotID.Valid {
+			w.users[slotName[u.SlotID.Int64]] = User{Inbounds: allowed[u.ID], SubFetched: fetched[u.ID]}
+		}
+	}
+	return loadDevices(ctx, q, w, allowed, fetched)
+}
+
+// slotNames are the slots' names by id.
+func slotNames(ctx context.Context, q *db.Queries) (map[int64]string, error) {
 	slots, err := q.ListSlots(ctx)
 	if err != nil {
 		return nil, err
@@ -346,7 +418,13 @@ func (t *Tuner) load(ctx context.Context) (*world, error) {
 	for _, s := range slots {
 		slotName[s.ID] = s.Name
 	}
-	fetches, err := q.ListSubFetchesSince(ctx, w.now.Add(-fetchesKeep).Unix())
+	return slotName, nil
+}
+
+// subFetches are when each user's profile last went out to each address since since: by
+// user id, then by address.
+func subFetches(ctx context.Context, q *db.Queries, since int64) (map[int64]map[string]int64, error) {
+	fetches, err := q.ListSubFetchesSince(ctx, since)
 	if err != nil {
 		return nil, err
 	}
@@ -357,17 +435,14 @@ func (t *Tuner) load(ctx context.Context) (*world, error) {
 		}
 		fetched[f.UserID][f.Ip] = f.FetchedAt
 	}
-	users, err := q.ListUsers(ctx)
-	if err != nil {
-		return nil, err
-	}
-	servers, err := domain.LoadServerBook(ctx, q)
-	if err != nil {
-		return nil, err
-	}
-	// A group closed for a user, or one with a limit of its own run out, is out of the user's
-	// profile as the subscription leaves it out: a device that reached it before is no proof
-	// its port or SNI is blocked now.
+	return fetched, nil
+}
+
+// spentPools are the groups out of each user's profile, by user id, then by group id. A
+// group closed for a user, or one with a limit of its own run out, is out of the user's
+// profile as the subscription leaves it out: a device that reached it before is no proof
+// its port or SNI is blocked now.
+func (t *Tuner) spentPools(ctx context.Context, q *db.Queries) (map[int64]map[int64]bool, error) {
 	groups, err := q.ListAllUserPools(ctx)
 	if err != nil {
 		return nil, err
@@ -385,31 +460,34 @@ func (t *Tuner) load(ctx context.Context) (*world, error) {
 			spent[g.UserID][g.PoolID] = true
 		}
 	}
-	allowed := make(map[int64][]int64, len(users))
-	for _, u := range users {
-		access := domain.AccessOf(u, servers.Of(u))
-		if out := spent[u.ID]; len(out) > 0 {
-			ids := []int64{}
-			for _, in := range inbounds {
-				if access.Allows(in) && !(in.PoolID.Valid && out[in.PoolID.Int64]) {
-					ids = append(ids, in.ID)
-				}
-			}
-			allowed[u.ID] = ids
-		} else {
-			allowed[u.ID] = access.IDs(inbounds)
-		}
-		if u.SlotID.Valid {
-			w.users[slotName[u.SlotID.Int64]] = User{Inbounds: allowed[u.ID], SubFetched: fetched[u.ID]}
+	return spent, nil
+}
+
+// allowedInbounds are the ids of the inbounds u's profile holds: what its access allows,
+// but for those of the groups spent for it (out).
+func allowedInbounds(u db.User, servers domain.ServerBook, out map[int64]bool, inbounds []db.Inbound) []int64 {
+	access := domain.AccessOf(u, servers.Of(u))
+	if len(out) == 0 {
+		return access.IDs(inbounds)
+	}
+	ids := []int64{}
+	for _, in := range inbounds {
+		if access.Allows(in) && !(in.PoolID.Valid && out[in.PoolID.Int64]) {
+			ids = append(ids, in.ID)
 		}
 	}
-	// Bound devices use keys of their own: the same profile as their user's, fetched on
-	// their own schedule. A device is seen as it asks for its keys, before the profile is
-	// made: one turned away with a notice, or left without a profile by an error, took
-	// nothing. Its last visit counts only if the profile went out to its address then.
+	return ids
+}
+
+// loadDevices reads the bound devices' slots into w. Bound devices use keys of their own: the
+// same profile as their user's, fetched on their own schedule. A device is seen as it asks for
+// its keys, before the profile is made: one turned away with a notice, or left without a
+// profile by an error, took nothing. Its last visit counts only if the profile went out to its
+// address then.
+func loadDevices(ctx context.Context, q *db.Queries, w *world, allowed map[int64][]int64, fetched map[int64]map[string]int64) error {
 	devices, err := q.ListDeviceSlots(ctx)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	for _, d := range devices {
 		u := User{Inbounds: allowed[d.UserID]}
@@ -418,9 +496,14 @@ func (t *Tuner) load(ctx context.Context) (*world, error) {
 		}
 		w.users[d.SlotName] = u
 	}
+	return nil
+}
+
+// loadReach reads which slot got through to which inbound, and when, within reachKeep.
+func loadReach(ctx context.Context, q *db.Queries, w *world) error {
 	reach, err := q.ListInboundReachSince(ctx, w.now.Add(-reachKeep).Unix())
 	if err != nil {
-		return nil, err
+		return err
 	}
 	w.reach = make(map[string]map[int64]int64)
 	for _, r := range reach {
@@ -429,25 +512,22 @@ func (t *Tuner) load(ctx context.Context) (*world, error) {
 		}
 		w.reach[r.Slot][r.InboundID] = r.At
 	}
-	if w.events, err = q.ListInboundEventsSince(ctx, w.now.Add(-w.eventsWindow).Unix()); err != nil {
-		return nil, err
-	}
-	if err = t.loadReports(ctx, w); err != nil {
-		return nil, err
-	}
-	var panelDomain string
-	if panelDomain, err = t.set.String(ctx, settings.KeyDomain); err != nil {
-		return nil, err
+	return nil
+}
+
+// loadPanel reads the panel's own names and its address.
+func (t *Tuner) loadPanel(ctx context.Context, w *world) error {
+	panelDomain, err := t.set.String(ctx, settings.KeyDomain)
+	if err != nil {
+		return err
 	}
 	if w.panelHost, err = t.set.String(ctx, settings.KeyPublicHost); err != nil {
-		return nil, err
+		return err
 	}
-	own(panelDomain)
-	own(w.panelHost)
-	if w.panelPort, _, err = settings.Get[int](ctx, t.set, settings.KeyPanelPort); err != nil {
-		return nil, err
-	}
-	return w, nil
+	w.own(panelDomain)
+	w.own(w.panelHost)
+	w.panelPort, _, err = settings.Get[int](ctx, t.set, settings.KeyPanelPort)
+	return err
 }
 
 // loadReports reads the mikan apps' reports of the window into w, unless the panel does not
@@ -786,57 +866,11 @@ func (t *Tuner) checkTarget(ctx context.Context, nodeID int64, x db.Inbound, tpl
 // only its own checks), and a site shared by several inbounds of a node is asked about
 // once; the replacements, which read what the checks found, follow in the nodes' order.
 func (t *Tuner) checkTargets(ctx context.Context, w *world) {
-	type candidate struct {
-		n   db.Node
-		x   db.Inbound
-		tpl proto.Template
-	}
-	found := make([][]candidate, len(w.nodes))
-	stock := make([][]candidate, len(w.nodes)) // on the site a fresh inbound starts with, and it answers
+	found := make([][]targetCandidate, len(w.nodes))
+	stock := make([][]targetCandidate, len(w.nodes)) // on the site a fresh inbound starts with, and it answers
 	var wg sync.WaitGroup
 	for i, n := range w.nodes {
-		wg.Go(func() {
-			seen := map[string]*nodeapi.TargetResult{} // dest/sni → the answer, nil: it failed to be asked
-			for _, x := range w.inbounds[n.ID] {
-				if x.Enabled == 0 || ctx.Err() != nil {
-					continue
-				}
-				tpl, err := proto.Parse(x.Config)
-				if err != nil {
-					continue
-				}
-				dest, names := presets.Dest(tpl)
-				if dest == "" {
-					continue
-				}
-				key := strings.ToLower(dest)
-				if len(names) > 0 {
-					key += "/" + strings.ToLower(names[0])
-				}
-				if prev, ok := seen[key]; ok {
-					if prev != nil {
-						t.noteTarget(x.ID, dest, *prev)
-						if !prev.OK {
-							found[i] = append(found[i], candidate{n, x, tpl})
-						} else if dest == presets.DefaultDest {
-							stock[i] = append(stock[i], candidate{n, x, tpl})
-						}
-					}
-					continue
-				}
-				r, err := t.checkTarget(ctx, n.ID, x, tpl, true)
-				if err != nil {
-					seen[key] = nil
-					continue
-				}
-				seen[key] = &r
-				if !r.OK {
-					found[i] = append(found[i], candidate{n, x, tpl})
-				} else if dest == presets.DefaultDest {
-					stock[i] = append(stock[i], candidate{n, x, tpl})
-				}
-			}
-		})
+		wg.Go(func() { found[i], stock[i] = t.checkNodeTargets(ctx, w, n) })
 	}
 	wg.Wait()
 	for _, list := range found {
@@ -844,13 +878,7 @@ func (t *Tuner) checkTargets(ctx context.Context, w *world) {
 			if ctx.Err() != nil {
 				return
 			}
-			t.mu.Lock()
-			fails := t.stateLocked(c.x.ID).fails
-			t.mu.Unlock()
-			h := t.history(w, c.x.ID)
-			if fails >= t.o.TargetFails && w.sniOn && c.x.AutoSni != 0 && !domain.ListenPinsSNI(c.x.Listen) && w.now.Sub(h.lastSNI) >= t.o.Cooldown && h.recent < t.o.MaxChanges {
-				t.replaceTarget(ctx, w, c.n, c.x, c.tpl, "target_down", Why{})
-			}
+			t.replaceFailedTarget(ctx, w, c)
 		}
 	}
 	for _, list := range stock {
@@ -860,6 +888,72 @@ func (t *Tuner) checkTargets(ctx context.Context, w *world) {
 			}
 			t.leaveStockSite(ctx, w, c.n, c.x, c.tpl)
 		}
+	}
+}
+
+// targetCandidate is an inbound of node n whose REALITY target a round may change.
+type targetCandidate struct {
+	n   db.Node
+	x   db.Inbound
+	tpl proto.Template
+}
+
+// checkNodeTargets checks the REALITY targets of node n's enabled inbounds, a site shared by
+// several of them once: found are the inbounds whose target failed, stock those on the site a
+// fresh inbound starts with, which answers.
+func (t *Tuner) checkNodeTargets(ctx context.Context, w *world, n db.Node) (found, stock []targetCandidate) {
+	seen := map[string]*nodeapi.TargetResult{} // dest/sni → the answer, nil: it failed to be asked
+	for _, x := range w.inbounds[n.ID] {
+		if x.Enabled == 0 || ctx.Err() != nil {
+			continue
+		}
+		tpl, err := proto.Parse(x.Config)
+		if err != nil {
+			continue
+		}
+		dest, names := presets.Dest(tpl)
+		if dest == "" {
+			continue
+		}
+		key := strings.ToLower(dest)
+		if len(names) > 0 {
+			key += "/" + strings.ToLower(names[0])
+		}
+		if prev, ok := seen[key]; ok {
+			if prev != nil {
+				t.noteTarget(x.ID, dest, *prev)
+				if !prev.OK {
+					found = append(found, targetCandidate{n, x, tpl})
+				} else if dest == presets.DefaultDest {
+					stock = append(stock, targetCandidate{n, x, tpl})
+				}
+			}
+			continue
+		}
+		r, err := t.checkTarget(ctx, n.ID, x, tpl, true)
+		if err != nil {
+			seen[key] = nil
+			continue
+		}
+		seen[key] = &r
+		if !r.OK {
+			found = append(found, targetCandidate{n, x, tpl})
+		} else if dest == presets.DefaultDest {
+			stock = append(stock, targetCandidate{n, x, tpl})
+		}
+	}
+	return found, stock
+}
+
+// replaceFailedTarget replaces c's REALITY target once it failed TargetFails checks in a row,
+// if the automatic site moves may change the inbound now.
+func (t *Tuner) replaceFailedTarget(ctx context.Context, w *world, c targetCandidate) {
+	t.mu.Lock()
+	fails := t.stateLocked(c.x.ID).fails
+	t.mu.Unlock()
+	h := t.history(w, c.x.ID)
+	if fails >= t.o.TargetFails && w.sniOn && c.x.AutoSni != 0 && !domain.ListenPinsSNI(c.x.Listen) && w.now.Sub(h.lastSNI) >= t.o.Cooldown && h.recent < t.o.MaxChanges {
+		t.replaceTarget(ctx, w, c.n, c.x, c.tpl, "target_down", Why{})
 	}
 }
 
