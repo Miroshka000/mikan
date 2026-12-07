@@ -26,9 +26,6 @@ import (
 	"mikan/internal/sub/routing"
 )
 
-// Since is the first sing-box with the config's shape.
-var Since = apps.Version{1, 12, 0}
-
 // The keepalive of a gRPC transport: an idle connection is pinged after grpcIdleTimeout and
 // given up when no answer comes within grpcPingTimeout, so that the app does not go on
 // sending into one a middlebox cut while it was silent.

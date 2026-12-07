@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"mikan/internal/sub/apps"
 	"mikan/internal/sub/model"
 )
 
@@ -29,7 +30,7 @@ func TestNewIntent(t *testing.T) {
 	if ads.To.Kind != ToReject || ai.To != (Target{Kind: ToNode, Node: 2}) || in.Routes[3].To.Kind != ToDirect || in.Routes[1].To.Kind != ToMain {
 		t.Fatalf("targets: %+v", in.Routes)
 	}
-	if !reflect.DeepEqual(list.Rules[0], Match{Type: "RULE-SET", Value: "own-ip", NoResolve: true}) || list.Lists[0].Since != MRSSince || list.To.Kind != ToReject {
+	if !reflect.DeepEqual(list.Rules[0], Match{Type: "RULE-SET", Value: "own-ip", NoResolve: true}) || list.Lists[0].Since != apps.MRSSince || list.To.Kind != ToReject {
 		t.Fatalf("own list: %+v", list)
 	}
 	if ru.To.Kind != ToDirect || len(ru.Rules) != len(DirectSets[0].Providers) || blocked.To.Kind != ToMain || blocked.Rules[0].Value != BlockedLists[0].Name {

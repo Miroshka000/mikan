@@ -1,16 +1,14 @@
 package mihomo
 
 import (
-	"mikan/internal/sub/apps"
 	"mikan/internal/sub/profile"
 	"mikan/internal/sub/routing"
 )
 
-// takes says whether the app's core reads a list: a mihomo core known to (App.Core of
-// another family is that core's version, Happ's xray).
+// takes says whether the app's core reads a list: any core one of no younger format or
+// type (Provider.Since), a mihomo known to have it (App.MihomoHas) the others.
 func takes(p profile.Profile, pr routing.Provider) bool {
-	mihomo := p.App.Family == "" || p.App.Family == apps.FamilyMihomo
-	return !pr.Since.Known() || mihomo && p.App.Core.Known() && p.App.Core.AtLeast(pr.Since)
+	return !pr.Since.Known() || p.App.MihomoHas(pr.Since)
 }
 
 // routed is what the routes add to a profile.

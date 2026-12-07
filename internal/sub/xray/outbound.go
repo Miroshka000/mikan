@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strings"
 
-	"mikan/internal/sub/apps"
 	"mikan/internal/sub/model"
 )
 
@@ -57,18 +56,6 @@ func outbound(p model.Proxy, tag string, mask bool) (map[string]any, bool) {
 		o["tag"] = tag
 	}
 	return o, true
-}
-
-// finalmaskSince is the first xray with the fragment mask of a TCP connection
-// (streamSettings.finalmask.tcp). The releases from 26.1 know finalmask but not this mask,
-// and refuse the whole config that has it, as they refuse an unknown key nowhere else.
-var finalmaskSince = apps.Version{26, 7, 11}
-
-// masks says whether the app's xray is known to take the fragment mask (finalmaskSince).
-// An app that does not tell its core gets the freedom outbound, which every xray from 1.8
-// takes until it is removed.
-func masks(a apps.App) bool {
-	return a.Family == apps.FamilyXray && a.Core.Known() && a.Core.AtLeast(finalmaskSince)
 }
 
 // fragmentMask is the mask that splits the TLS hello of a connection into records of 100

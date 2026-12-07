@@ -217,10 +217,10 @@ func planOf(p profile.Profile, g model.GroupNames, m routing.Mode, t model.Templ
 }
 
 // outboundsOf are the outbounds of the proxies xray carries, tagged, and those proxies,
-// for the app a (masks).
+// for the app a (App.TakesFragmentMask).
 func outboundsOf(ps []model.Proxy, a apps.App) (outs []tagged, carried []model.Proxy) {
 	width := len(strconv.Itoa(len(ps)))
-	mask := masks(a)
+	mask := a.TakesFragmentMask()
 	for _, x := range ps {
 		tag := fmt.Sprintf("proxy-%0*d", width, len(outs)+1)
 		if o, ok := outbound(x, tag, mask); ok {
