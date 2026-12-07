@@ -51,78 +51,29 @@ func templateConfig(p profile.Profile, src string) (map[string]any, error) {
 	if len(p.Proxies) == 0 {
 		return nil, model.ErrNoProxies
 	}
-	raw, ok := cfg["outbounds"].([]any)
-	if !ok && cfg["outbounds"] != nil {
-		return nil, model.TemplateErr("template_shape", "outbounds")
+	own, err := readOwnOutbounds(cfg)
+	if err != nil {
+		return nil, err
 	}
-	tags := map[string]bool{}
-	own := make([]any, 0, len(raw))
-	direct := ""
-	for i, x := range raw {
-		o, _ := x.(map[string]any)
-		tag := str(o["tag"])
-		switch {
-		case tag == "":
-			return nil, model.TemplateErr("template_tag", strconv.Itoa(i+1))
-		case tags[tag]:
-			return nil, model.TemplateErr("template_tag_dup", tag)
-		}
-		tags[tag] = true
-		if direct == "" && str(o["type"]) == "direct" {
-			direct = tag
-		}
-		own = append(own, o)
-	}
-	var servers []any
-	var carried []model.Proxy
-	for _, x := range p.Proxies {
-		if tags[x.Name] {
-			continue // the template's own outbound of that name stays
-		}
-		if o, ok := singboxOutbound(x); ok {
-			servers = append(servers, o)
-			carried = append(carried, x)
-		}
-	}
+	servers, carried := serversOf(p.Proxies, own.tags)
 	if len(servers) == 0 {
 		return nil, model.ErrNoProxies // nothing of the user's sing-box can carry
 	}
 	reject := false
-	for _, x := range own {
-		o := x.(map[string]any)
-		v, asks := o["mikan"]
-		if !asks {
-			continue
+	for _, x := range own.list {
+		rejected, err := fillAsk(x.(map[string]any), carried, p.Nodes)
+		if err != nil {
+			return nil, err
 		}
-		tag := str(o["tag"])
-		if typ := str(o["type"]); typ != "selector" && typ != "urltest" {
-			return nil, model.TemplateErr("template_ask", tag)
-		}
-		ask, ok := model.ReadAsk(v, nil)
-		picked, err := ask.Take(carried, p.Nodes)
-		if !ok || err != nil {
-			return nil, model.TemplateErr("template_ask", tag)
-		}
-		members, ok := o["outbounds"].([]any)
-		if !ok && o["outbounds"] != nil {
-			return nil, model.TemplateErr("template_shape", tag+".outbounds")
-		}
-		members = slices.Clone(members)
-		for _, x := range picked {
-			members = append(members, x.Name)
-		}
-		if len(members) == 0 {
-			members, reject = []any{rejectTag}, true
-		}
-		o["outbounds"] = members
-		delete(o, "mikan")
+		reject = reject || rejected
 	}
-	outs := append(own, servers...)
-	if reject && !tags[rejectTag] {
+	outs := append(own.list, servers...)
+	if reject && !own.tags[rejectTag] {
 		outs = append(outs, map[string]any{"type": "socks", "tag": rejectTag, "server": "127.0.0.1", "server_port": 1})
 	}
+	direct := own.direct
 	if direct == "" {
-		direct = model.FreeTag("direct", tags)
+		direct = model.FreeTag("direct", own.tags)
 		outs = append(outs, map[string]any{"type": "direct", "tag": direct})
 	}
 	resolveWith(servers, defaultResolver(cfg))
@@ -134,6 +85,87 @@ func templateConfig(p profile.Profile, src string) (map[string]any, error) {
 	}
 	hostsDirect(cfg, p.Direct, direct)
 	return cfg, nil
+}
+
+// ownOutbounds are a template's own outbounds: in its order, their tags, and the tag of the
+// first direct one ("" for none).
+type ownOutbounds struct {
+	list   []any
+	tags   map[string]bool
+	direct string
+}
+
+// readOwnOutbounds reads the outbounds of the template cfg, each of a tag of its own.
+func readOwnOutbounds(cfg map[string]any) (ownOutbounds, error) {
+	raw, ok := cfg["outbounds"].([]any)
+	if !ok && cfg["outbounds"] != nil {
+		return ownOutbounds{}, model.TemplateErr("template_shape", "outbounds")
+	}
+	own := ownOutbounds{list: make([]any, 0, len(raw)), tags: map[string]bool{}}
+	for i, x := range raw {
+		o, _ := x.(map[string]any)
+		tag := str(o["tag"])
+		switch {
+		case tag == "":
+			return ownOutbounds{}, model.TemplateErr("template_tag", strconv.Itoa(i+1))
+		case own.tags[tag]:
+			return ownOutbounds{}, model.TemplateErr("template_tag_dup", tag)
+		}
+		own.tags[tag] = true
+		if own.direct == "" && str(o["type"]) == "direct" {
+			own.direct = tag
+		}
+		own.list = append(own.list, o)
+	}
+	return own, nil
+}
+
+// serversOf are the outbounds of the proxies of ps sing-box carries, and those proxies; one of
+// a name taken by the template's own outbounds stays out.
+func serversOf(ps []model.Proxy, taken map[string]bool) (servers []any, carried []model.Proxy) {
+	for _, x := range ps {
+		if taken[x.Name] {
+			continue // the template's own outbound of that name stays
+		}
+		if o, ok := singboxOutbound(x); ok {
+			servers = append(servers, o)
+			carried = append(carried, x)
+		}
+	}
+	return servers, carried
+}
+
+// fillAsk gives the template's outbound o, when it is a group that asks for servers (mikan),
+// those of carried it asks for after its own members; rejected: it was left with none and
+// got rejectTag.
+func fillAsk(o map[string]any, carried []model.Proxy, nodes []model.Node) (rejected bool, err error) {
+	v, asks := o["mikan"]
+	if !asks {
+		return false, nil
+	}
+	tag := str(o["tag"])
+	if typ := str(o["type"]); typ != "selector" && typ != "urltest" {
+		return false, model.TemplateErr("template_ask", tag)
+	}
+	ask, ok := model.ReadAsk(v, nil)
+	picked, err := ask.Take(carried, nodes)
+	if !ok || err != nil {
+		return false, model.TemplateErr("template_ask", tag)
+	}
+	members, ok := o["outbounds"].([]any)
+	if !ok && o["outbounds"] != nil {
+		return false, model.TemplateErr("template_shape", tag+".outbounds")
+	}
+	members = slices.Clone(members)
+	for _, x := range picked {
+		members = append(members, x.Name)
+	}
+	if len(members) == 0 {
+		members, rejected = []any{rejectTag}, true
+	}
+	o["outbounds"] = members
+	delete(o, "mikan")
+	return rejected, nil
 }
 
 // defaultResolver is the DNS server tag of the template's route.default_domain_resolver,
