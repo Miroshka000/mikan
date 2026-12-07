@@ -539,7 +539,9 @@ fn taking_the_permission_away_ends_the_session() {
 #[test]
 fn the_end_of_the_permission_ends_the_session() {
     let rig = Rig::new("permit-end", &["sh", "-c", "echo up; exec sleep 300"]);
-    permit::allow(&rig.root, now_unix() + 2).unwrap();
+    // Whole seconds: + 2 could leave the agent little more than one to take the request, which
+    // a loaded test run does not always give it.
+    permit::allow(&rig.root, now_unix() + 4).unwrap();
     rig.ask(3, "panel", 600, "t-pend.sock");
     let h = rig.start();
     let mut c = rig.connect("t-pend.sock");
