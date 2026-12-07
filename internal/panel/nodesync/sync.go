@@ -29,7 +29,6 @@ import (
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/warp"
 	"mikan/internal/proto"
-	"mikan/internal/release"
 	"mikan/internal/sub/build"
 	"mikan/internal/sub/mihomo"
 )
@@ -317,13 +316,13 @@ func (s *Syncer) desiredPin(ctx context.Context, snap *snapshot) (st nodeapi.Des
 		switch {
 		case page == nil:
 			st.FrontPage = ""
-		case version != "" && release.Valid(version) && !release.AtLeast(version, customPageSince):
+		case nodeapi.VersionLacks(version, nodeapi.CustomPageSince):
 			st.FrontPage = frontpage.Pick(s.m.frontSeed)
 		default:
 			st.FrontHTML = string(page)
 			// The site's files go to a node that answers addresses with them; one from
 			// before them shows the first page alone.
-			if version == "" || !release.Valid(version) || release.AtLeast(version, siteFilesSince) {
+			if !nodeapi.VersionLacks(version, nodeapi.SiteFilesSince) {
 				for _, f := range frontpage.Site() {
 					st.FrontFiles = append(st.FrontFiles, nodeapi.FrontFile{Path: f.Path, Type: f.Type, Data: f.Data})
 				}
@@ -1304,32 +1303,15 @@ func countSites(ctx context.Context, q *db.Queries, c nodeapi.Counters, owner ma
 	return nil
 }
 
-// customPageSince is the first node version that shows the admin's own front page.
-const customPageSince = "0.5.2.1-rc.10"
-
-// siteFilesSince is the first node version that answers the addresses of a site of several files.
-const siteFilesSince = "0.5.2.1-rc.11"
-
-// byKeySince is the first node version whose SNI router tells REALITY inbounds that share a
-// name apart by key (nodeapi.SNIRouter.ByKey).
-const byKeySince = "0.5.2.1-rc.12"
-
 // RoutesByKey says whether a node that reported version v tells REALITY inbounds that share a
-// name apart by key (since).
-func RoutesByKey(v string) bool { return since(v, byKeySince) }
+// name apart by key.
+func RoutesByKey(v string) bool { return nodeapi.VersionHas(v, nodeapi.ByKeySince) }
 
 // mayRouteByKey says whether the panel may put REALITY inbounds that share a name behind the
 // router of a node that reported version v, as the node's setting asks: not on a node known to
-// be older than byKeySince, which ignores the setting and hands the name to one inbound alone.
-// A node that has not reported yet (right after the panel starts) is left to its setting.
-func mayRouteByKey(v string) bool { return v == "" || RoutesByKey(v) }
-
-// since says whether a node that reported version v has what came with version first: a build
-// with no release number (a developer's) has it all, a node that has not reported yet is not
-// counted on.
-func since(v, first string) bool {
-	return v != "" && (!release.Valid(v) || release.AtLeast(v, first))
-}
+// be older than nodeapi.ByKeySince, which ignores the setting and hands the name to one inbound
+// alone. A node that has not reported yet (right after the panel starts) is left to its setting.
+func mayRouteByKey(v string) bool { return !nodeapi.VersionLacks(v, nodeapi.ByKeySince) }
 
 // sniRouter is the node's SNI router for the inbounds marked for it: each by the names its
 // clients ask for, the first REALITY one taking any other name (it passes a stranger on to
