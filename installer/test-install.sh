@@ -206,9 +206,9 @@ args_refused 'invalid --release' --release= --join
 release 0.5.0.9 0.5.0.10
 install_fails 'the manifest is for another release' --release 0.5.0.9 --join
 # The release versions the panel and the installer read (testdata/versions.json, which both
-# run): --release takes every valid one and refuses every invalid one before it downloads.
-# A shell sees a version's shape, not its numbers: one past 2^64-1 has the shape, names no
-# release, and its download fails.
+# run): --release takes every valid one, asks for that release's manifest, and refuses every
+# invalid one before it downloads. A shell sees a version's shape, not its numbers: one past
+# 2^64-1 has the shape, names no release, and its download fails.
 versions() {
   python3 -c 'import base64, json, sys
 for v in json.load(open(sys.argv[1]))[sys.argv[2]]:
@@ -216,21 +216,52 @@ for v in json.load(open(sys.argv[1]))[sys.argv[2]]:
 }
 versions valid >"$tmp/valid"
 versions invalid >"$tmp/invalid"
-[ -s "$tmp/valid" ] && [ -s "$tmp/invalid" ]
-while read -r line; do
-  # x keeps a line break at the end of a version.
-  v=$(printf '%s' "$line" | base64 -d && echo x)
+[ -s "$tmp/valid" ]
+[ -s "$tmp/invalid" ]
+# decode LINE: v is the version a line of versions stands for (x keeps a line break at its end).
+decode() {
+  v=$(printf '%s' "$1" | base64 -d && echo x)
   v=${v%x}
-  sh "$tmp/install.sh" --release "$v" --join >"$tmp/output" 2>&1 || true
-  if grep -qF 'invalid --release' "$tmp/output"; then echo "install.sh refused --release $v" >&2; exit 1; fi
+}
+# The release whose manifest the last run asked for.
+asked() {
+  sed -n 's|^https://github.com/Miroshka000/mikan/releases/download/v\(.*\)/manifest.json$|\1|p' "$tmp/urls"
+}
+past_u64() {
+  printf '%s' "$1" | grep -Eq '[0-9]{20}'
+}
+while read -r line; do
+  decode "$line"
+  : >"$tmp/urls"
+  sh "$tmp/install.sh" --release "$v" --join </dev/null >"$tmp/output" 2>&1 || true
+  [ "$(asked)" = "$v" ] || { cat "$tmp/output" >&2; echo "install.sh --release $v did not ask for the manifest of $v" >&2; exit 1; }
 done <"$tmp/valid"
 while read -r line; do
-  v=$(printf '%s' "$line" | base64 -d && echo x)
-  v=${v%x}
-  if printf '%s' "$v" | grep -Eq '[0-9]{20}'; then
-    install_fails 'cannot download the release manifest' --release "$v" --join
+  decode "$line"
+  if past_u64 "$v"; then
+    install_fails 'cannot download the release manifest' --release "$v" --join </dev/null
   else
-    args_refused 'invalid --release' --release "$v" --join
+    args_refused 'invalid --release' --release "$v" --join </dev/null
   fi
 done <"$tmp/invalid"
+# The release index hands on no version the table refuses: each one of the table alone in a
+# signed index, as a stable release, is passed over or is the release whose manifest is asked
+# for, and then a valid one (or one past 2^64-1, as above).
+stable_index() {
+  python3 -c 'import json, sys
+print(json.dumps({"releases": [{"version": sys.argv[1], "channel": "stable", "from": "0.4.5", "manifest": "https://x/m.json"}]}))' "$1"
+}
+for list in valid invalid; do
+  while read -r line; do
+    decode "$line"
+    index "$(stable_index "$v")"
+    : >"$tmp/urls"
+    sh "$tmp/install.sh" --join KEY </dev/null >"$tmp/output" 2>&1 || true
+    got=$(asked)
+    if [ -n "$got" ] && { [ "$got" != "$v" ] || { [ "$list" = invalid ] && ! past_u64 "$v"; }; }; then
+      echo "the release index's $list version $v was taken as release $got" >&2
+      exit 1
+    fi
+  done <"$tmp/$list"
+done
 echo 'install.sh: ok'

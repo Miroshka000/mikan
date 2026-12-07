@@ -115,11 +115,12 @@ signed() {
 # The newest stable release the index lists (internal/release/index.go): entries are flat
 # objects, so each is one line once split at "{"; one this script cannot read is skipped.
 # Only "stable" release versions count, and the manifest comes from that version's own
-# release in this project, whatever else the entry says.
+# release in this project, whatever else the entry says. Line breaks go (JSON has none in a
+# string), blanks stay: in a string they are the string's, so " 0.4.4" is no version.
 newest_stable() {
-  { tr -d ' \t\r\n' <"$1" | tr '{' '\n' && echo; } | while IFS= read -r e; do
-    v=$(printf '%s' "$e" | sed -n 's/.*"version":"\([0-9.]*\)".*/\1/p')
-    c=$(printf '%s' "$e" | sed -n 's/.*"channel":"\([a-z]*\)".*/\1/p')
+  { tr -d '\r\n' <"$1" | tr '{' '\n' && echo; } | while IFS= read -r e; do
+    v=$(printf '%s' "$e" | sed -n 's/.*"version"[[:blank:]]*:[[:blank:]]*"\([0-9.]*\)".*/\1/p')
+    c=$(printf '%s' "$e" | sed -n 's/.*"channel"[[:blank:]]*:[[:blank:]]*"\([a-z]*\)".*/\1/p')
     if [ "$c" = stable ] && printf '%s\n' "$v" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?'; then
       printf '%s\n' "$v"
     fi
