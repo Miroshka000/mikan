@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { freshSeed, kindByType, newId, SiteGenerator, slug, type BlockData, type Kind, type Lang, type Page, type SiteDoc, type SiteImage } from "../../../lib/site-builder";
+import { freshSeed, kindByType, newId, relinkPages, SiteGenerator, slug, type BlockData, type Kind, type Lang, type Page, type SiteDoc, type SiteImage } from "../../../lib/site-builder";
 import { setAt } from "./paths";
 
 export type EditorState = {
@@ -140,19 +140,21 @@ export class EditorStore {
     const page: Page = { id: newId("p"), path, title, blocks: [] };
     this.withPages([...this.doc.pages, page], { pageId: page.id, selected: null });
   }
-  /** A page's name in the menu, or its address: the first page keeps the address "". */
+  /** A page's name in the menu, or its address: the first page keeps the address "". The links to the page follow its new address. */
   setPage(id: string, patch: { title?: string; path?: string }) {
-    const pages = this.doc.pages.map((p, i) => {
-      if (p.id !== id) return p;
-      const path = patch.path === undefined || i === 0 ? p.path : slug(patch.path);
-      const free = path && !this.doc.pages.some((x) => x.id !== id && x.path === path) ? path : p.path;
-      return { ...p, title: patch.title ?? p.title, path: free };
-    });
-    this.withPages(pages, undefined, { typing: `page:${id}:${Object.keys(patch).join()}` });
+    const old = this.doc.pages.find((p) => p.id === id);
+    if (!old) return;
+    const path = patch.path === undefined || old === this.doc.pages[0] ? old.path : slug(patch.path);
+    const free = path && !this.doc.pages.some((x) => x.id !== id && x.path === path) ? path : old.path;
+    const pages = this.doc.pages.map((p) => (p === old ? { ...p, title: patch.title ?? p.title, path: free } : p));
+    this.withPages(relinkPages(pages, old.path, free), undefined, { typing: `page:${id}:${Object.keys(patch).join()}` });
   }
+  /** The first page stays; the links to a page removed lead to the first one. */
   removePage(id: string) {
-    if (this.doc.pages[0]!.id === id) return;
-    this.withPages(this.doc.pages.filter((p) => p.id !== id), { pageId: this.doc.pages[0]!.id, selected: null });
+    const gone = this.doc.pages.find((p) => p.id === id);
+    if (!gone || gone === this.doc.pages[0]) return;
+    const pages = relinkPages(this.doc.pages.filter((p) => p !== gone), gone.path, "");
+    this.withPages(pages, { pageId: this.doc.pages[0]!.id, selected: null });
   }
   movePage(id: string, by: number) {
     const pages = [...this.doc.pages];
