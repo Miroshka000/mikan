@@ -11,7 +11,7 @@ import { Drawer } from "../../components/overlay";
 import { Button, Skeleton } from "../../components/ui";
 import { getLocale, t, tMaybe } from "../../i18n";
 import { useCopy } from "../../lib/copy";
-import { ago, bytes } from "../../lib/format";
+import { ago, bytes, portOf } from "../../lib/format";
 import { nodeLabel } from "../../lib/node-label";
 import { NodeGeoCheck } from "./geo-check";
 import { CardHead } from "../../components/layout";
@@ -26,9 +26,6 @@ export type FixActions = { rekey?: () => void; update?: () => void; edit?: () =>
 
 /** The link failures after the port opened: something answered on it, the node or not. */
 const ANSWER_CODES = ["pin_mismatch", "tls", "http_status"];
-
-/** The node's API port, from its host:port. */
-const apiPort = (n: Node) => n.address.slice(n.address.lastIndexOf(":") + 1);
 
 /** Commands of the fixes that only the server can do, filled with the item's facts. */
 function commands(fix: string | undefined, p: Params): string[] {
@@ -509,7 +506,7 @@ export function JoinProgress({ id, actions }: { id: number; actions: FixActions 
   const code = n.error_code ?? "";
   const hello = n.hello;
   const ok = n.status === "ok";
-  const port = apiPort(n);
+  const port = portOf(n.address);
   const answered = ANSWER_CODES.includes(code);
   const installed = ok || !!hello || answered;
   const reached = ok || answered;

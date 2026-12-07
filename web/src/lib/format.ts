@@ -185,6 +185,11 @@ export function destIsIP(dest: string): boolean {
   return /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(":");
 }
 
+/** The port of a host:port, an IPv6 host in brackets; "" when there is none (a bare IPv6 address too, whose last group is no port). */
+export function portOf(addr: string): string {
+  return /^(?:\[[^\]]*\]|[^:]*):(\d+)$/.exec(addr.trim())?.[1] ?? "";
+}
+
 /** The site an inbound looks like from outside: the name clients send, not the IP the node relays probes to. */
 export function maskedAs(i: { dest?: string; server_names?: string[] }): string {
   return i.server_names?.[0] || (i.dest ?? "").replace(/:443$/, "");
