@@ -205,4 +205,32 @@ args_refused 'invalid --release' --release= --join
 # The manifest must be of the release asked for.
 release 0.5.0.9 0.5.0.10
 install_fails 'the manifest is for another release' --release 0.5.0.9 --join
+# The release versions the panel and the installer read (testdata/versions.json, which both
+# run): --release takes every valid one and refuses every invalid one before it downloads.
+# A shell sees a version's shape, not its numbers: one past 2^64-1 has the shape, names no
+# release, and its download fails.
+versions() {
+  python3 -c 'import base64, json, sys
+for v in json.load(open(sys.argv[1]))[sys.argv[2]]:
+    print(base64.b64encode(v.encode()).decode())' "$here/../testdata/versions.json" "$1"
+}
+versions valid >"$tmp/valid"
+versions invalid >"$tmp/invalid"
+[ -s "$tmp/valid" ] && [ -s "$tmp/invalid" ]
+while read -r line; do
+  # x keeps a line break at the end of a version.
+  v=$(printf '%s' "$line" | base64 -d && echo x)
+  v=${v%x}
+  sh "$tmp/install.sh" --release "$v" --join >"$tmp/output" 2>&1 || true
+  if grep -qF 'invalid --release' "$tmp/output"; then echo "install.sh refused --release $v" >&2; exit 1; fi
+done <"$tmp/valid"
+while read -r line; do
+  v=$(printf '%s' "$line" | base64 -d && echo x)
+  v=${v%x}
+  if printf '%s' "$v" | grep -Eq '[0-9]{20}'; then
+    install_fails 'cannot download the release manifest' --release "$v" --join
+  else
+    args_refused 'invalid --release' --release "$v" --join
+  fi
+done <"$tmp/invalid"
 echo 'install.sh: ok'
