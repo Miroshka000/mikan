@@ -4619,6 +4619,7 @@
       "nameLabel": "Profile name",
       "descLabel": "Description",
       "itemsLabel": "Profile connections",
+      "portDefault": "default",
       "addItem": "Add connection",
       "replace": "Clear unpinned connections before applying",
       "replaceHint": "Removes existing connections not locked by plans before creating profile items",

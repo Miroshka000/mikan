@@ -278,7 +278,7 @@ function ProfileEditor({ profile, onDone }: { profile?: NodeProfile; onDone: () 
               )}
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label={t("inbounds.portLabel")}>
-                  <input className="input" value={it.port} onChange={(e) => updateItem(idx, { port: e.target.value })} placeholder="auto" />
+                  <input className="input" value={it.port} onChange={(e) => updateItem(idx, { port: e.target.value })} placeholder={t("nodes.profiles.portDefault")} />
                 </Field>
                 <Field label={t("inbounds.displayName")}>
                   <input className="input" value={it.displayName} onChange={(e) => updateItem(idx, { displayName: e.target.value })} />
