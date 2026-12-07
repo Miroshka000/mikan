@@ -146,9 +146,10 @@ type SNIRoute struct {
 	Names   []string `json:"names"`
 }
 
-// Routed says whether inbound name runs behind the router.
+// Routed says whether inbound name runs behind the router. No inbound has the empty name:
+// a router without a default inbound has an empty Default, which names none.
 func (r *SNIRouter) Routed(name string) bool {
-	if r == nil {
+	if r == nil || name == "" {
 		return false
 	}
 	if r.Default == name {
