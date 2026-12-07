@@ -27,9 +27,10 @@ RETURNING *;
 -- name: DeleteWebhook :execrows
 DELETE FROM webhook_endpoints WHERE id = $1;
 
--- name: AckWebhook :exec
+-- name: AckWebhook :one
 -- The cursor only moves forward: a late ack of an older event does not send the rest again.
-UPDATE webhook_endpoints SET last_id = GREATEST(last_id, sqlc.arg(last_id)::BIGINT) WHERE id = sqlc.arg(id);
+-- The endpoint comes back as it is now, for the next event of the batch.
+UPDATE webhook_endpoints SET last_id = GREATEST(last_id, sqlc.arg(last_id)::BIGINT) WHERE id = sqlc.arg(id) RETURNING *;
 
 -- name: SkipWebhookHistory :exec
 -- For an endpoint about to be told of more types: when nothing waits for it under the choice

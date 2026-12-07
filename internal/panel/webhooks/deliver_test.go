@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -636,5 +637,85 @@ func TestNarrowingEndsTheRetriesOfAType(t *testing.T) {
 	}
 	if row, _ := w.row(ep.ID, paid); row.Status != "failed" {
 		t.Fatalf("the payment's row %+v", row)
+	}
+}
+
+// What the admin changes while a batch is on its way holds from the next event of it: an
+// endpoint turned off is sent nothing more, a rotated secret signs the next event alone.
+func TestAChangeHoldsFromTheNextEventOfABatch(t *testing.T) {
+	type post struct {
+		header http.Header
+		body   []byte
+	}
+	for name, check := range map[string]func(t *testing.T, w *world, id int64, posts []post, before db.WebhookEndpoint){
+		"turned off": func(t *testing.T, _ *world, _ int64, posts []post, _ db.WebhookEndpoint) {
+			if len(posts) != 1 {
+				t.Fatalf("%d requests, want the one before the change", len(posts))
+			}
+		},
+		"secret rotated": func(t *testing.T, w *world, id int64, posts []post, before db.WebhookEndpoint) {
+			rotated := w.get(id)
+			if len(posts) != 3 || verify(before.Secret, posts[0].header, posts[0].body, time.Now()) != nil {
+				t.Fatalf("%d requests, the first by the old secret: %v", len(posts), verify(before.Secret, posts[0].header, posts[0].body, time.Now()))
+			}
+			for _, p := range posts[1:] {
+				if verify(rotated.Secret, p.header, p.body, time.Now()) != nil {
+					t.Fatal("an event after the rotation is not signed by the new secret")
+				}
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			var (
+				mu    sync.Mutex
+				posts []post
+				id    int64
+			)
+			srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+				body, _ := io.ReadAll(req.Body)
+				mu.Lock()
+				posts = append(posts, post{req.Header.Clone(), body})
+				first := len(posts) == 1
+				mu.Unlock()
+				if first {
+					var err error
+					if name == "turned off" {
+						off := false
+						_, err = w.s.Update(context.Background(), id, Patch{Enabled: &off})
+					} else {
+						_, err = w.s.Rotate(context.Background(), id)
+					}
+					if err != nil {
+						t.Error(err)
+					}
+				}
+				rw.WriteHeader(http.StatusNoContent)
+			}))
+			t.Cleanup(srv.Close)
+			ep := w.endpointIn(Input{Name: "n", URL: srv.URL, Enabled: true, AllowLocal: true})
+			id = ep.ID
+			for user := range int64(3) {
+				w.emit(events.PaymentPaid, user+1)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			t.Cleanup(cancel)
+			done := make(chan struct{})
+			go func() { defer close(done); w.s.follow(ctx, id) }()
+			if name == "turned off" {
+				select {
+				case <-done:
+				case <-time.After(10 * time.Second):
+					t.Fatal("the worker went on with an endpoint turned off")
+				}
+			} else {
+				eventually(t, "the batch", func() bool { mu.Lock(); defer mu.Unlock(); return len(posts) == 3 })
+				cancel()
+				<-done
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			check(t, w, id, posts, ep)
+		})
 	}
 }
