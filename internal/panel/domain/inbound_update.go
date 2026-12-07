@@ -151,6 +151,9 @@ func (s *Inbounds) update(ctx context.Context, id int64, p InboundPatch) (prev, 
 		return fail(err)
 	}
 	client := p.ForClients()
+	// The transaction may run again (Store.Tx): it reads next, the checked row, and keeps
+	// what it wrote in saved, so a failed last read leaves the next run nothing to lose.
+	var saved db.Inbound
 	err = s.st.Tx(ctx, func(q *db.Queries) error {
 		if err := lockUnchanged(ctx, q, prev, p.defaultHost); err != nil {
 			return err
@@ -167,14 +170,14 @@ func (s *Inbounds) update(ctx context.Context, id int64, p InboundPatch) (prev, 
 		if err := s.writePatch(ctx, q, prev, next, p, client); err != nil {
 			return err
 		}
-		var rerr error
-		next, rerr = q.GetInbound(ctx, id)
-		return rerr
+		row, err := q.GetInbound(ctx, id)
+		saved = row
+		return err
 	})
 	if err != nil {
 		return fail(err)
 	}
-	return prev, next, nil
+	return prev, saved, nil
 }
 
 // patchRow applies the patch's fields that are columns of their own, the template aside.
