@@ -249,6 +249,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The standalone relay is built with the Go of the release image, where the relay a
+      # server runs comes from: the two FROM lines are one.
+      - name: The relay's Go is the release image's
+        run: |
+          main=$(sed -n 's/^FROM .*\(golang:[^ ]*\).*/\1/p' Dockerfile)
+          relay=$(sed -n 's/^FROM .*\(golang:[^ ]*\).*/\1/p' cmd/mikan-sub/Dockerfile)
+          if [ -z "$main" ] || [ "$main" != "$relay" ]; then
+            echo "::error::Dockerfile builds with ${main:-no golang}, cmd/mikan-sub/Dockerfile with ${relay:-no golang}"
+            exit 1
+          fi
       - name: Check certificate test controls
         run: python3 -m unittest discover -s test/subrelay -p '*_test.py'
       - name: Build standalone subscription edge
