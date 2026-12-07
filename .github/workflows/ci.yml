@@ -164,17 +164,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Pinned by commit, an action that takes its toolchain from the ref needs it said.
+      # Pinned by commit, an action that takes its toolchain from the ref needs it said. One Rust
+      # for every job of both workflows (installer/src/main.rs tests it): a new one, with its new
+      # lints, comes in a change of its own, never on the day of a release.
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
         with:
-          toolchain: stable
+          toolchain: 1.100.1
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: installer
       - run: cargo fmt --check
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
       - run: cargo build --locked
       # The updater takes its lock in /run, as on a server: the stand runs as root.
       - run: sudo env MIKAN_INSTALLER_TEST=1 sh test-upgrade.sh
@@ -194,7 +196,7 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
         with:
-          toolchain: stable
+          toolchain: 1.100.1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: installer

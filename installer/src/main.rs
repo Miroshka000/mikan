@@ -429,6 +429,35 @@ mod tests {
         Cli::command().debug_assert();
     }
 
+    // Every job of both workflows builds the installer with one Rust, named by its version: a
+    // new one, with new lints, comes in a change of its own and never stops a release. A cargo
+    // command there that could write Cargo.lock is --locked, so a stale lock fails it.
+    #[test]
+    fn the_workflows_build_with_one_rust_and_the_lock() {
+        let mut toolchains = Vec::new();
+        let mut steps = 0;
+        for (name, text) in [
+            ("ci.yml", include_str!("../../.github/workflows/ci.yml")),
+            ("release.yml", include_str!("../../.github/workflows/release.yml")),
+        ] {
+            for line in text.lines().map(str::trim) {
+                steps += usize::from(line.starts_with("- uses: dtolnay/rust-toolchain@"));
+                if let Some(t) = line.strip_prefix("toolchain: ") {
+                    toolchains.push(t);
+                }
+                let command = line.strip_prefix("- run: ").unwrap_or(line);
+                if ["cargo clippy", "cargo test", "cargo build", "cargo zigbuild"].iter().any(|c| command.starts_with(c)) {
+                    assert!(command.contains(" --locked"), "{name}: {command}");
+                }
+            }
+        }
+        assert_eq!(toolchains.len(), steps, "a toolchain step without its toolchain: {toolchains:?}");
+        assert!(steps >= 4, "{toolchains:?}");
+        let rust = toolchains[0];
+        assert!(rust.split('.').count() == 3 && rust.split('.').all(|n| n.parse::<u32>().is_ok()), "{rust} is not a version of Rust");
+        assert!(toolchains.iter().all(|t| *t == rust), "{toolchains:?}");
+    }
+
     // The panel's command gives --join alone and the key is asked for; a key after it, as older
     // panels give it, still parses, and so does a flag after --join.
     #[test]
