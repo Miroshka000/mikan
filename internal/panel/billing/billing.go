@@ -1255,7 +1255,10 @@ func (s *Service) Reconcile(ctx context.Context) {
 	}
 	s.expireWebInvoices(ctx, now)
 	if s.d.Promo != nil {
-		_ = s.d.Promo.ReleaseExpired(ctx, now.Unix())
+		// Unreleased, the uses those invoices hold stay taken until a pass gets through.
+		if err := s.d.Promo.ReleaseExpired(ctx, now.Unix()); err != nil {
+			s.d.Log.Error("billing: release expired promo reservations", "err", err)
+		}
 	}
 }
 
@@ -1268,14 +1271,35 @@ func dueCheck(p db.Payment, now time.Time) bool {
 	return (now.Unix()/60+p.ID)%10 == 0
 }
 
-// WebhookToken is the secret path part of the webhook URLs, made once.
+// webhookTokenLen is the length of the webhook URLs' secret part.
+const webhookTokenLen = 32
+
+// WebhookToken is the secret path part of the webhook URLs, made once. Callers that find
+// none at the same moment (two pages of the panel, a webhook) agree on one: it is made in
+// a serializable transaction, and the one that would write second fails to serialize and,
+// run again, reads the first one's.
 func (s *Service) WebhookToken(ctx context.Context) (string, error) {
 	tok, err := s.d.Settings.String(ctx, KeyWebhookToken)
-	if err != nil || len(tok) == 32 {
+	if err != nil || len(tok) == webhookTokenLen {
 		return tok, err
 	}
-	tok = secure.Token(32)
-	return tok, settings.Set(ctx, s.d.Settings, KeyWebhookToken, tok)
+	err = s.d.Store.Tx(ctx, func(q *db.Queries) error {
+		set := settings.New(q)
+		saved, err := set.String(ctx, KeyWebhookToken)
+		if err != nil {
+			return err
+		}
+		if len(saved) == webhookTokenLen {
+			tok = saved
+			return nil
+		}
+		tok = secure.Token(webhookTokenLen)
+		return settings.Set(ctx, set, KeyWebhookToken, tok)
+	})
+	if err != nil {
+		return "", err
+	}
+	return tok, nil
 }
 
 // errCode keeps provider errors short and free of secrets for the payments list.
