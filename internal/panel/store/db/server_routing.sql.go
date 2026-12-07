@@ -12,27 +12,6 @@ import (
 	"github.com/lib/pq"
 )
 
-const addNodeRoutingProfile = `-- name: AddNodeRoutingProfile :exec
-INSERT INTO node_routing_profiles (node_id, profile_id, sort, enabled) VALUES ($1, $2, $3, $4)
-`
-
-type AddNodeRoutingProfileParams struct {
-	NodeID    int64
-	ProfileID int64
-	Sort      int64
-	Enabled   bool
-}
-
-func (q *Queries) AddNodeRoutingProfile(ctx context.Context, arg AddNodeRoutingProfileParams) error {
-	_, err := q.db.ExecContext(ctx, addNodeRoutingProfile,
-		arg.NodeID,
-		arg.ProfileID,
-		arg.Sort,
-		arg.Enabled,
-	)
-	return err
-}
-
 const addNodeRoutingProfiles = `-- name: AddNodeRoutingProfiles :exec
 INSERT INTO node_routing_profiles (node_id, profile_id, sort, enabled)
 SELECT $1::bigint, unnest($2::bigint[]), unnest($3::bigint[]), unnest($4::boolean[])
@@ -56,45 +35,12 @@ func (q *Queries) AddNodeRoutingProfiles(ctx context.Context, arg AddNodeRouting
 	return err
 }
 
-const countEgressGroups = `-- name: CountEgressGroups :one
-SELECT count(*) FROM egress_groups
-`
-
-func (q *Queries) CountEgressGroups(ctx context.Context) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countEgressGroups)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
-const countEgressOutbounds = `-- name: CountEgressOutbounds :one
-SELECT count(*) FROM egress_outbounds
-`
-
-func (q *Queries) CountEgressOutbounds(ctx context.Context) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countEgressOutbounds)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const countProfileRoutingRules = `-- name: CountProfileRoutingRules :one
 SELECT count(*) FROM routing_rules WHERE profile_id = $1
 `
 
 func (q *Queries) CountProfileRoutingRules(ctx context.Context, profileID int64) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countProfileRoutingRules, profileID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
-const countRoutingProfiles = `-- name: CountRoutingProfiles :one
-SELECT count(*) FROM routing_profiles
-`
-
-func (q *Queries) CountRoutingProfiles(ctx context.Context) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countRoutingProfiles)
 	var count int64
 	err := row.Scan(&count)
 	return count, err

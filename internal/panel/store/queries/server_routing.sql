@@ -7,9 +7,6 @@ SELECT * FROM egress_outbounds ORDER BY id;
 -- name: GetEgressOutbound :one
 SELECT * FROM egress_outbounds WHERE id = $1;
 
--- name: CountEgressOutbounds :one
-SELECT count(*) FROM egress_outbounds;
-
 -- name: CreateEgressOutbound :one
 INSERT INTO egress_outbounds (name, type, server, port, ip_version, config_json, secret, enabled, note, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, sqlc.arg(at), sqlc.arg(at))
@@ -30,9 +27,6 @@ SELECT * FROM egress_groups ORDER BY id;
 -- name: GetEgressGroup :one
 SELECT * FROM egress_groups WHERE id = $1;
 
--- name: CountEgressGroups :one
-SELECT count(*) FROM egress_groups;
-
 -- name: CreateEgressGroup :one
 INSERT INTO egress_groups (name, strategy, members_json, test_url, interval_sec, tolerance_ms, lb_strategy, enabled, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, sqlc.arg(at), sqlc.arg(at))
@@ -52,9 +46,6 @@ SELECT * FROM routing_profiles ORDER BY id;
 
 -- name: GetRoutingProfile :one
 SELECT * FROM routing_profiles WHERE id = $1;
-
--- name: CountRoutingProfiles :one
-SELECT count(*) FROM routing_profiles;
 
 -- name: CreateRoutingProfile :one
 INSERT INTO routing_profiles (name, description, created_at, updated_at)
@@ -148,9 +139,6 @@ SELECT * FROM node_routing_profiles WHERE node_id = $1 ORDER BY sort, profile_id
 
 -- name: DeleteNodeRoutingProfiles :exec
 DELETE FROM node_routing_profiles WHERE node_id = $1;
-
--- name: AddNodeRoutingProfile :exec
-INSERT INTO node_routing_profiles (node_id, profile_id, sort, enabled) VALUES ($1, $2, $3, $4);
 
 -- name: AddNodeRoutingProfiles :exec
 -- The node's profiles at once, in the order of the arrays.
