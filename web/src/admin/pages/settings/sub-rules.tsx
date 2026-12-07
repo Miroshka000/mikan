@@ -97,6 +97,8 @@ function ResponsesForm({ v }: { v: Schemas["SubRulesView"] }) {
     setFired(0);
   };
   const setRule = (i: number, rule: Rule) => edit((d) => ({ ...d, rules: d.rules.map((r, j) => (j === i ? rule : r)) }));
+  // A refusal names a rule by its place in the rules sent (rules[2].name): a move or a removal
+  // puts other rules in those places, so it goes; an edit in place keeps it.
   const move = (i: number, by: -1 | 1) => {
     edit((d) => {
       const rules = [...d.rules];
@@ -104,10 +106,12 @@ function ResponsesForm({ v }: { v: Schemas["SubRulesView"] }) {
       return { ...d, rules };
     });
     setOpen((o) => (o === i ? i + by : o === i + by ? i : o));
+    save.reset();
   };
   const remove = (i: number) => {
     edit((d) => ({ ...d, rules: d.rules.filter((_, j) => j !== i) }));
     setOpen(null);
+    save.reset();
   };
   const add = (rule: Rule) => {
     edit((d) => ({ ...d, rules: [...d.rules, rule] }));
