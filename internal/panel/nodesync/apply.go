@@ -201,6 +201,11 @@ func (s *Syncer) syncState(ctx context.Context, forcePolicies bool) bool {
 	if paused {
 		return false
 	}
+	return s.sendState(ctx, key, st, pin, now)
+}
+
+// sendState sends st, of key, to the node as the next revision; false when it was not taken.
+func (s *Syncer) sendState(ctx context.Context, key uint64, st nodeapi.DesiredState, pin string, now time.Time) bool {
 	rev, err := s.nextRevision(ctx)
 	if err != nil {
 		s.log.Error("revision", "err", err)

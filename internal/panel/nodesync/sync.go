@@ -225,15 +225,7 @@ func (s *Syncer) refreshHealth(ctx context.Context) {
 	prev := s.health.Load()
 	view.LastOK = prev.LastOK
 	if err != nil {
-		view.Error, view.Code = err.Error(), nodeapi.Classify(err)
-		view.Params = nodeapi.LinkParams(view.Code, s.address, err)
-		// A failure that goes on keeps its start; a new one, or another kind, starts now.
-		view.Since = view.CheckedAt
-		if !prev.OK && prev.Code == view.Code && !prev.Since.IsZero() {
-			view.Since = prev.Since
-		}
-		s.health.Store(view)
-		s.observe(ctx, view)
+		s.healthFailed(ctx, view, prev, err)
 		return
 	}
 	view.OK, view.Health, view.Listeners, view.LastOK = true, h, h.Listeners, view.CheckedAt
@@ -242,9 +234,50 @@ func (s *Syncer) refreshHealth(ctx context.Context) {
 		d := h.Time.Sub(sent.Add(view.CheckedAt.Sub(sent) / 2))
 		view.Skew = &d
 	}
+	a := s.answered(view, h)
+	s.observe(ctx, view)
+	s.noteStart(h.StartedAt)
+	if a.back {
+		signal(s.stateDirty)
+		signal(s.policiesDirty)
+	}
+	// A node that lost its state (new volume, crash before saving) reports an older revision.
+	// One that was updated holds the state as its old version saved it, without the fields
+	// that version did not know, at the same revision.
+	if a.updated || h.Revision < a.applied || (a.applied == 0 && h.Revision == 0) {
+		s.mu.Lock()
+		s.stateKey = 0
+		s.mu.Unlock()
+		signal(s.stateDirty)
+	}
+}
+
+// healthFailed records a health check the node did not answer in view.
+func (s *Syncer) healthFailed(ctx context.Context, view, prev *HealthView, err error) {
+	view.Error, view.Code = err.Error(), nodeapi.Classify(err)
+	view.Params = nodeapi.LinkParams(view.Code, s.address, err)
+	// A failure that goes on keeps its start; a new one, or another kind, starts now.
+	view.Since = view.CheckedAt
+	if !prev.OK && prev.Code == view.Code && !prev.Since.IsZero() {
+		view.Since = prev.Since
+	}
+	s.health.Store(view)
+	s.observe(ctx, view)
+}
+
+// healthAnswer is what a health check the node answered comes to (Syncer.answered).
+type healthAnswer struct {
+	applied int64 // the revision of the last state the node took from this process
+	updated bool  // the node runs another version than at the check before
+	back    bool  // the node answers again after it did not
+}
+
+// answered records the health h the node answered with, in view.
+func (s *Syncer) answered(view *HealthView, h nodeapi.Health) healthAnswer {
 	s.mu.Lock()
-	applied := s.lastApplied.Revision
-	if applied != 0 && h.Revision == applied {
+	defer s.mu.Unlock()
+	a := healthAnswer{applied: s.lastApplied.Revision}
+	if a.applied != 0 && h.Revision == a.applied {
 		view.Ports = s.ports
 		// A listener the node's own restart could not start (it applied its saved state)
 		// is tried again as one an apply could not start.
@@ -252,30 +285,14 @@ func (s *Syncer) refreshHealth(ctx context.Context) {
 			s.relisten.fail(view.CheckedAt, down)
 		}
 	}
-	updated := s.nodeVersion != "" && h.Version != s.nodeVersion
+	a.updated = s.nodeVersion != "" && h.Version != s.nodeVersion
 	s.nodeVersion = h.Version
 	s.health.Store(view)
 	// The node is back: what was held off for it goes out now.
-	back := s.retry.down
-	if back {
+	if a.back = s.retry.down; a.back {
 		s.retry.ok()
 	}
-	s.mu.Unlock()
-	s.observe(ctx, view)
-	s.noteStart(h.StartedAt)
-	if back {
-		signal(s.stateDirty)
-		signal(s.policiesDirty)
-	}
-	// A node that lost its state (new volume, crash before saving) reports an older revision.
-	// One that was updated holds the state as its old version saved it, without the fields
-	// that version did not know, at the same revision.
-	if updated || h.Revision < applied || (applied == 0 && h.Revision == 0) {
-		s.mu.Lock()
-		s.stateKey = 0
-		s.mu.Unlock()
-		signal(s.stateDirty)
-	}
+	return a
 }
 
 // noteStart records when the node says it started. A node that restarted may have lost the
