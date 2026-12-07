@@ -463,6 +463,20 @@ fn plan_items(stage: &Path) -> Vec<(PathBuf, &'static str)> {
     items
 }
 
+/// The settings an unpacked archive brings back: the ones this installer knows, each as
+/// set() takes it. The archive may be somebody else's file, and nothing else in it goes
+/// into .env, config.json or compose.yaml.
+fn archived_settings(stage: &Path) -> Result<Config> {
+    let read = Config::load(stage).context("the archive's settings")?;
+    let mut archived = Config::new(stage);
+    for key in config::KEYS {
+        if let Some(v) = read.get(key) {
+            archived.set(key, v)?;
+        }
+    }
+    Ok(archived)
+}
+
 /// Fits what a panel's archive puts back to this server: its database credentials and
 /// image stay (POSTGRES_PASSWORD on an existing volume does not change the role's
 /// password, and an image runs the database it was made for). A server that went back to
@@ -638,7 +652,7 @@ pub fn restore(file: &Path, no_db_snapshot: bool, say: &mut dyn FnMut(&str)) -> 
     drop_leftovers(&stage.0)?;
     let items = if config::installed(&stage.0) {
         let mut items = plan(&stage.0)?;
-        let mut archived = Config::load(&stage.0)?;
+        let mut archived = archived_settings(&stage.0)?;
         if (archived.get("MIKAN_MODE") == Some("node")) != install.node {
             bail!(
                 "the backup is a {}'s, this server is a {}",
@@ -958,13 +972,43 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
     }
 
+    // An archive may be somebody else's file. A line break in a value of its config.json
+    // (or of a secret's file) would put a MIKAN_IMAGE of its own into .env after the one the
+    // restore pinned, and the last one wins: such an archive is refused. Of the rest only the
+    // settings this installer knows come back.
+    #[test]
+    fn an_archive_brings_back_known_plain_settings_only() {
+        let d = tmpdir("hostile-settings");
+        file(&d, config::FILE, r#"{"MIKAN_MODE":"node","NODE_API_PORT":"25305","ZZZ":"x\nMIKAN_IMAGE=docker.io/evil/img"}"#);
+        let e = format!("{:#}", archived_settings(&d).err().unwrap());
+        assert!(e.contains("the archive's settings") && e.contains("ZZZ"), "{e}");
+        file(&d, config::FILE, r#"{"MIKAN_MODE":"node","NODE_API_PORT":"25305"}"#);
+        file(&d, "secrets/node_join", "mk1.abcdef\nMIKAN_IMAGE=docker.io/evil/img\n");
+        assert!(archived_settings(&d).is_err(), "a line break in a secret's file");
+        file(&d, "secrets/node_join", "mk1.abcdef\n");
+        file(&d, config::FILE, r#"{"MIKAN_MODE":"node","NODE_API_PORT":"25305","MIKAN_IMAGE":"evil.example/x","ZZZ":"x"}"#);
+        let mut archived = archived_settings(&d).unwrap();
+        assert_eq!(archived.get("ZZZ"), None, "a key nobody reads stays out");
+        assert_eq!((archived.get("NODE_API_PORT"), archived.get("MIKAN_NODE_JOIN")), (Some("25305"), Some("mk1.abcdef")));
+        let current = Config::from_env_text("x", "MIKAN_MODE=node\nMIKAN_IMAGE=ghcr.io/miroshka000/mikan@sha256:aa\n").unwrap();
+        fit_to_node(&mut archived, &current).unwrap();
+        archived.save().unwrap();
+        archived.write_legacy().unwrap();
+        let env = fs::read_to_string(d.join(config::LEGACY)).unwrap();
+        assert_eq!(env.matches("MIKAN_IMAGE=").count(), 1, "{env}");
+        assert!(env.contains("MIKAN_IMAGE=ghcr.io/miroshka000/mikan@sha256:aa\n") && !env.contains("ZZZ"), "{env}");
+        fs::remove_dir_all(&d).unwrap();
+    }
+
     // A node's archive keeps this server's image: one it names would run outside the
     // signed releases.
     #[test]
     fn a_node_archive_keeps_the_image() {
-        let mut archived = Config::from_env_text("x", "MIKAN_MODE=node\nMIKAN_IMAGE=evil.example/x\nMIKAN_VERSION=9.9.9\nNODE_PORT=1\n");
+        let mut archived =
+            Config::from_env_text("x", "MIKAN_MODE=node\nMIKAN_IMAGE=evil.example/x\nMIKAN_VERSION=9.9.9\nNODE_PORT=1\n").unwrap();
         let current =
-            Config::from_env_text("x", "MIKAN_MODE=node\nMIKAN_IMAGE=ghcr.io/miroshka000/mikan@sha256:aa\nMIKAN_VERSION=0.5.0.5\n");
+            Config::from_env_text("x", "MIKAN_MODE=node\nMIKAN_IMAGE=ghcr.io/miroshka000/mikan@sha256:aa\nMIKAN_VERSION=0.5.0.5\n")
+                .unwrap();
         fit_to_node(&mut archived, &current).unwrap();
         assert_eq!(archived.get("MIKAN_IMAGE"), current.get("MIKAN_IMAGE"));
         assert_eq!(archived.get("MIKAN_VERSION"), current.get("MIKAN_VERSION"));
@@ -986,7 +1030,7 @@ mod tests {
         let current = Config::from_env_text(
             "x",
             "MIKAN_IMAGE=live\nMIKAN_VERSION=0.5.0.1\nMIKAN_POSTGRES_PASSWORD=live\nMIKAN_DATABASE_URL=postgresql://mikan:live@localhost/mikan?host=/run/postgresql\n",
-        );
+        ).unwrap();
         let mut items = plan(&d).unwrap();
         let mut archived = Config::load(&d).unwrap();
         fit_to_panel(&mut items, &mut archived, &current).unwrap();
@@ -997,7 +1041,7 @@ mod tests {
         assert!(items.iter().any(|(_, r)| *r == "compose.yaml") && items.iter().any(|(_, r)| *r == RESTORE_DUMP));
 
         // back on SQLite, with the password of a volume an update initialized
-        let sqlite = Config::from_env_text("x", "MIKAN_IMAGE=old\nMIKAN_VERSION=0.4.4\nMIKAN_POSTGRES_PASSWORD=kept\n");
+        let sqlite = Config::from_env_text("x", "MIKAN_IMAGE=old\nMIKAN_VERSION=0.4.4\nMIKAN_POSTGRES_PASSWORD=kept\n").unwrap();
         let mut archived = Config::load(&d).unwrap();
         let err = fit_to_panel(&mut plan(&d).unwrap(), &mut archived, &sqlite).unwrap_err();
         assert!(format!("{err}").contains("mikan update first"), "{err}");
@@ -1016,7 +1060,7 @@ mod tests {
         let newer = Config::from_env_text(
             "x",
             "MIKAN_IMAGE=live\nMIKAN_VERSION=0.5.1.0\nMIKAN_POSTGRES_PASSWORD=live\nMIKAN_DATABASE_URL=postgresql://mikan:live@localhost/mikan?host=/run/postgresql\n",
-        );
+        ).unwrap();
         let mut archived = Config::load(&d).unwrap();
         let err = fit_to_panel(&mut plan(&d).unwrap(), &mut archived, &newer).unwrap_err();
         assert!(format!("{err}").contains(crate::release::LAST_SQLITE_MOVE), "{err}");

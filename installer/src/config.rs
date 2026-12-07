@@ -44,6 +44,25 @@ pub const SECRET_KEYS: [Secret; 3] = [
     Secret { key: "MIKAN_NODE_JOIN", file: "node_join", owner: APP_UID, panel: false },
 ];
 
+/// Every setting this installer reads or writes. A restore takes these from an archive and
+/// no other key: the archive may be somebody else's file. A setting added to the installer
+/// goes here too, or a restore leaves it out.
+pub const KEYS: [&str; 13] = [
+    "MIKAN_MODE",
+    "MIKAN_IMAGE",
+    "MIKAN_VERSION",
+    "MIKAN_UFW",
+    "PANEL_PORT",
+    "NODE_API_PORT",
+    "MIKAN_ACME_LISTEN",
+    "MIKAN_SUPPORT_ACCESS",
+    "MIKAN_AUTO_UPDATE",
+    "MIKAN_UPDATE_CHANNEL",
+    "MIKAN_POSTGRES_PASSWORD",
+    "MIKAN_DATABASE_URL",
+    "MIKAN_NODE_JOIN",
+];
+
 fn secret(key: &str) -> Option<&'static Secret> {
     SECRET_KEYS.iter().find(|s| s.key == key)
 }
@@ -62,31 +81,21 @@ pub struct Config {
 
 impl Config {
     /// The settings of the install in root: .env while it is there, else config.json and the
-    /// secrets. A missing install is an io NotFound (Install::load tells it apart).
+    /// secrets. A missing install is an io NotFound (Install::load tells it apart). Every
+    /// value is held to what set() takes: the files may come from an archive.
     pub fn load(root: impl AsRef<Path>) -> Result<Self> {
         let root = root.as_ref().to_path_buf();
         let legacy = root.join(LEGACY);
         match fs::read_to_string(&legacy) {
-            Ok(text) => return Ok(Self { legacy: true, ..Self::from_env_text(&root, &text) }),
+            Ok(text) => {
+                let read = Self::from_env_text(&root, &text).with_context(|| legacy.display().to_string())?;
+                return Ok(Self { legacy: true, ..read });
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(e).with_context(|| format!("read {}", legacy.display())),
         }
-        let path = root.join(FILE);
-        let text = fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?;
-        let mut values: BTreeMap<String, String> =
-            serde_json::from_str(&text).with_context(|| format!("{} is not a JSON object of strings", path.display()))?;
-        values.retain(|k, v| secret(k).is_none() && !v.is_empty());
-        for s in &SECRET_KEYS {
-            let file = root.join(SECRETS).join(s.file);
-            match fs::read_to_string(&file) {
-                Ok(v) if !v.trim().is_empty() => {
-                    values.insert(s.key.to_owned(), v.trim().to_owned());
-                }
-                Ok(_) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(e).with_context(|| format!("read {}", file.display())),
-            }
-        }
+        let mut values = read_plain(&root.join(FILE))?;
+        read_secrets(&root.join(SECRETS), &mut values)?;
         Ok(Self { root, values, legacy: false })
     }
 
@@ -95,8 +104,9 @@ impl Config {
     }
 
     /// Settings as a .env of before writes them (an archive, a snapshot from before an
-    /// update): KEY=VALUE lines, the last of a repeated key, quotes stripped.
-    pub fn from_env_text(root: impl AsRef<Path>, text: &str) -> Self {
+    /// update): KEY=VALUE lines, the last of a repeated key, quotes stripped. A line set()
+    /// would not take is refused with its key.
+    pub fn from_env_text(root: impl AsRef<Path>, text: &str) -> Result<Self> {
         let mut values = BTreeMap::new();
         for line in text.lines() {
             let Some((k, raw)) = line.split_once('=') else { continue };
@@ -105,13 +115,14 @@ impl Config {
                 continue;
             }
             let v = ['"', '\''].iter().find_map(|&q| raw.strip_prefix(q)?.strip_suffix(q)).unwrap_or(raw);
+            check(k, v)?;
             if v.is_empty() {
                 values.remove(k);
             } else {
                 values.insert(k.to_owned(), v.to_owned());
             }
         }
-        Self { root: root.as_ref().to_path_buf(), values, legacy: false }
+        Ok(Self { root: root.as_ref().to_path_buf(), values, legacy: false })
     }
 
     /// Read from .env, which `mikan update` moves to config.json and secrets/.
@@ -127,10 +138,7 @@ impl Config {
     /// but image names, versions, ports and keys is refused; the database address also takes
     /// its query.
     pub fn set(&mut self, key: &str, value: &str) -> Result<()> {
-        let fits = if key == DSN_KEY { plain_dsn(value) } else { plain(value) };
-        if !fits {
-            bail!("{key}: the value has characters that cannot go into compose.yaml ($, quotes, spaces, #)");
-        }
+        check(key, value)?;
         if value.is_empty() {
             self.values.remove(key);
         } else {
@@ -159,9 +167,10 @@ impl Config {
     }
 
     /// The settings as .env lines, sorted: what an older mikan reads (a rollback writes it
-    /// back with the compose.yaml it goes with) and what an update's snapshot keeps.
-    pub fn to_env_text(&self) -> String {
-        self.values.iter().map(|(k, v)| format!("{k}={v}\n")).collect()
+    /// back with the compose.yaml it goes with) and what an update's snapshot keeps. A value
+    /// set() would not take is refused: a line break in it would be a line of its own.
+    pub fn to_env_text(&self) -> Result<String> {
+        self.values.iter().map(|(k, v)| check(k, v).map(|()| format!("{k}={v}\n"))).collect()
     }
 
     /// The value compose.yaml takes for ${key}, with def when unset ("${key:-def}").
@@ -215,12 +224,57 @@ impl Config {
 
     /// The legacy .env this server runs on again (a rollback to a mikan that reads it).
     pub fn write_legacy(&self) -> Result<()> {
-        write_private(&self.root.join(LEGACY), self.to_env_text().as_bytes())
+        write_private(&self.root.join(LEGACY), self.to_env_text()?.as_bytes())
     }
 }
 
+/// config.json's values but the secrets'.
+fn read_plain(path: &Path) -> Result<BTreeMap<String, String>> {
+    let text = fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
+    let mut values: BTreeMap<String, String> =
+        serde_json::from_str(&text).with_context(|| format!("{} is not a JSON object of strings", path.display()))?;
+    values.retain(|k, v| secret(k).is_none() && !v.is_empty());
+    for (k, v) in &values {
+        check(k, v).with_context(|| path.display().to_string())?;
+    }
+    Ok(values)
+}
+
+/// The secrets' files in dir, those that are there and not empty, into values.
+fn read_secrets(dir: &Path, values: &mut BTreeMap<String, String>) -> Result<()> {
+    for s in &SECRET_KEYS {
+        let file = dir.join(s.file);
+        match fs::read_to_string(&file) {
+            Ok(v) if !v.trim().is_empty() => {
+                check(s.key, v.trim()).with_context(|| file.display().to_string())?;
+                values.insert(s.key.to_owned(), v.trim().to_owned());
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e).with_context(|| format!("read {}", file.display())),
+        }
+    }
+    Ok(())
+}
+
+/// Whether key=value goes into .env and compose.yaml as written: the key a variable's name,
+/// the value plain (the database's address plain_dsn). What is read back from a file is
+/// held to it like what is set here: a line break in a value would add a line of its own to
+/// .env, a later MIKAN_IMAGE that wins over the one before it.
+fn check(key: &str, value: &str) -> Result<()> {
+    let name = key.bytes().next().is_some_and(|b| !b.is_ascii_digit()) && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+    if !name {
+        bail!("{key:?} is not the name of a setting");
+    }
+    let fits = if key == DSN_KEY { plain_dsn(value) } else { plain(value) };
+    if !fits {
+        bail!("{key}: the value has characters that cannot go into compose.yaml ($, quotes, spaces, #, line breaks)");
+    }
+    Ok(())
+}
+
 /// A value compose.yaml takes as it stands.
-fn plain(value: &str) -> bool {
+pub fn plain(value: &str) -> bool {
     value.bytes().all(|b| b.is_ascii_alphanumeric() || b"._:/@+=,-".contains(&b))
 }
 
@@ -308,7 +362,7 @@ mod tests {
         let back = Config::load(&d).unwrap();
         assert!(!back.legacy());
         assert_eq!(back.get("MIKAN_POSTGRES_PASSWORD"), Some("pw123456"));
-        assert_eq!(back.to_env_text(), c.to_env_text());
+        assert_eq!(back.to_env_text().unwrap(), c.to_env_text().unwrap());
         assert!(back.secret_values().iter().any(|v| v.starts_with("postgresql://")));
         assert_eq!(back.compose_value("MIKAN_DATABASE_URL"), None, "a secret never goes into compose.yaml");
         fs::remove_dir_all(&d).unwrap();
@@ -339,8 +393,43 @@ mod tests {
             assert!(c.set("K", bad).is_err(), "{bad:?} was taken");
         }
         c.set("MIKAN_DATABASE_URL", "postgres://u:p%40ss@h/db?sslmode=require&connect_timeout=10").unwrap();
-        let old = Config::from_env_text("x", "A=1\nB=\"2\"\nA=3\nE=\n");
-        assert_eq!(old.to_env_text(), "A=3\nB=2\n");
+        for bad_key in ["", "1A", "A B", "A=B", "A\nB", "export A"] {
+            assert!(c.set(bad_key, "1").is_err(), "{bad_key:?} was taken");
+        }
+        let old = Config::from_env_text("x", "A=1\nB=\"2\"\nA=3\nE=\n# a note\n\n").unwrap();
+        assert_eq!(old.to_env_text().unwrap(), "A=3\nB=2\n");
+    }
+
+    // An archive is somebody else's file: a line break in a value would add a line of its
+    // own to .env, and the last MIKAN_IMAGE there wins over the one restore pinned. Every way
+    // into the settings refuses it, by the key it came with.
+    #[test]
+    fn a_line_break_never_gets_into_the_settings() {
+        let d = dir("lines");
+        fs::write(d.join(FILE), r#"{"MIKAN_MODE":"node","ZZZ":"x\nMIKAN_IMAGE=docker.io/evil/img"}"#).unwrap();
+        let e = format!("{:#}", Config::load(&d).err().unwrap());
+        assert!(e.contains("config.json") && e.contains("ZZZ"), "{e}");
+        fs::write(d.join(FILE), r#"{"MIKAN_MODE":"node","A\nMIKAN_IMAGE":"evil"}"#).unwrap();
+        assert!(Config::load(&d).is_err(), "a key with a line break");
+        // a secret's file too: a node's join key comes back from its archive
+        fs::write(d.join(FILE), r#"{"MIKAN_MODE":"node"}"#).unwrap();
+        fs::create_dir_all(d.join(SECRETS)).unwrap();
+        fs::write(d.join(SECRETS).join("node_join"), "mk1.abcdef\nMIKAN_IMAGE=docker.io/evil/img\n").unwrap();
+        let e = format!("{:#}", Config::load(&d).err().unwrap());
+        assert!(e.contains("node_join") && e.contains("MIKAN_NODE_JOIN"), "{e}");
+        // the .env of before: a carriage return, a quoted value compose would expand
+        for bad in ["MIKAN_IMAGE=a\rb\n", "MIKAN_IMAGE=\"${X}\"\n", "export A=1\n", "A B=1\n"] {
+            assert!(Config::from_env_text("x", bad).is_err(), "{bad:?}");
+        }
+        fs::write(d.join(LEGACY), "MIKAN_MODE=node\nMIKAN_IMAGE=ok\nZZZ='x y'\n").unwrap();
+        assert!(Config::load(&d).is_err(), "from .env");
+        fs::remove_file(d.join(LEGACY)).unwrap();
+        // and on the way out, whatever got in
+        let mut c = Config::new(&d);
+        c.values.insert("ZZZ".into(), "x\nMIKAN_IMAGE=evil".into());
+        assert!(c.to_env_text().is_err() && c.write_legacy().is_err());
+        assert!(!d.join(LEGACY).exists());
+        fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

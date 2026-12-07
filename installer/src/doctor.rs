@@ -1109,7 +1109,7 @@ tcp LISTEN 0 4096 0.0.0.0:21355 0.0.0.0:* users:(("mikan",pid=901,fd=10))
     }
 
     fn install(node: bool) -> Install {
-        Install { config: crate::config::Config::from_env_text("/nonexistent", "MIKAN_VERSION=0.5.1.1\n"), node }
+        Install { config: crate::config::Config::from_env_text("/nonexistent", "MIKAN_VERSION=0.5.1.1\n").unwrap(), node }
     }
 
     fn report(items: Vec<Item>) -> Report {

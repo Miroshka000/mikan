@@ -924,7 +924,7 @@ mod tests {
     fn postgres_credentials_survive_resumes_and_updates() {
         let mut env = Config::new("unused");
         postgres_env(&mut env).unwrap();
-        let before = env.to_env_text();
+        let before = env.to_env_text().unwrap();
         let password = env.get("MIKAN_POSTGRES_PASSWORD").unwrap();
         assert_eq!(password.len(), 48);
         assert!(password.bytes().all(|b| b.is_ascii_alphanumeric()));
@@ -933,7 +933,7 @@ mod tests {
             Some(format!("postgresql://mikan:{password}@localhost/mikan?host=/run/postgresql").as_str())
         );
         postgres_env(&mut env).unwrap();
-        assert_eq!(env.to_env_text(), before, "live credentials must never rotate");
+        assert_eq!(env.to_env_text().unwrap(), before, "live credentials must never rotate");
     }
 
     #[test]

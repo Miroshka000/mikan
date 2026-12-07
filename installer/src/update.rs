@@ -744,7 +744,7 @@ fn preflight(
 fn apply(install: &mut Install, target: &Target, plan: Plan, say: &mut dyn FnMut(&str)) -> Result<Outcome> {
     let root = Path::new(DIR);
     let old_compose = fs::read_to_string(root.join("compose.yaml")).context("read the current compose file")?;
-    let old_env = install.config.to_env_text();
+    let old_env = install.config.to_env_text()?;
     let mut snapshot = Snapshot { env: old_env, compose: old_compose, saved: plan.gate };
     if !install.node {
         // The archive to go back to holds every payment and bot update accepted until the
@@ -963,7 +963,7 @@ fn schema_change(out: &str) -> Option<(u64, u64)> {
 /// meanwhile stays: its volume may already be initialized with it, and another one on the
 /// next attempt would lock the panel out of its own database.
 fn previous_env(root: &Path, now: &Config, old_env: &str) -> Result<Config> {
-    let mut env = Config::from_env_text(root, old_env);
+    let mut env = Config::from_env_text(root, old_env)?;
     if let Some(password) = now.get("MIKAN_POSTGRES_PASSWORD") {
         env.set("MIKAN_POSTGRES_PASSWORD", password)?;
     }
@@ -1270,11 +1270,14 @@ mod tests {
         let now = Config::from_env_text(
             "x",
             "MIKAN_IMAGE=new-image\nMIKAN_VERSION=0.5.0.1\nPANEL_PORT=21355\nMIKAN_POSTGRES_PASSWORD=made\nMIKAN_DATABASE_URL=postgresql://mikan:made@localhost/mikan?host=/run/postgresql\n",
-        );
+        ).unwrap();
         let env = previous_env(Path::new("/opt/mikan"), &now, old).unwrap();
-        assert_eq!(env.to_env_text(), "MIKAN_IMAGE=old-image\nMIKAN_POSTGRES_PASSWORD=made\nMIKAN_VERSION=0.4.4\nPANEL_PORT=21355\n");
-        let unchanged = previous_env(Path::new("/opt/mikan"), &Config::from_env_text("x", ""), old).unwrap();
-        assert_eq!(unchanged.to_env_text(), old);
+        assert_eq!(
+            env.to_env_text().unwrap(),
+            "MIKAN_IMAGE=old-image\nMIKAN_POSTGRES_PASSWORD=made\nMIKAN_VERSION=0.4.4\nPANEL_PORT=21355\n"
+        );
+        let unchanged = previous_env(Path::new("/opt/mikan"), &Config::from_env_text("x", "").unwrap(), old).unwrap();
+        assert_eq!(unchanged.to_env_text().unwrap(), old);
         assert_eq!(unchanged.get("MIKAN_DATABASE_URL"), None);
     }
 
@@ -1285,11 +1288,11 @@ mod tests {
         let d = std::env::temp_dir().join(format!("put-previous-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
-        let config = Config::from_env_text(&d, "MIKAN_IMAGE=old\nPANEL_PORT=21355\nMIKAN_POSTGRES_PASSWORD=pw123456\n");
+        let config = Config::from_env_text(&d, "MIKAN_IMAGE=old\nPANEL_PORT=21355\nMIKAN_POSTGRES_PASSWORD=pw123456\n").unwrap();
         put_previous(&config, "services:\n  panel:\n    image: x\n").unwrap();
         assert!(!d.join(crate::config::LEGACY).exists() && d.join(crate::config::FILE).exists());
         put_previous(&config, "services:\n  panel:\n    image: ${MIKAN_IMAGE}\n").unwrap();
-        assert_eq!(fs::read_to_string(d.join(crate::config::LEGACY)).unwrap(), config.to_env_text());
+        assert_eq!(fs::read_to_string(d.join(crate::config::LEGACY)).unwrap(), config.to_env_text().unwrap());
         fs::remove_dir_all(&d).unwrap();
     }
 
@@ -1523,11 +1526,15 @@ mod tests {
         assert_eq!(upto_channel(Channel::Stable, "0.5.0.3"), Channel::Stable);
         assert_eq!(upto_channel(Channel::Beta, "0.5.0.3"), Channel::Beta);
 
-        let node = |env: &str| Install { config: Config::from_env_text("x", &format!("MIKAN_MODE=node\n{env}")), node: true };
+        let node = |env: &str| Install { config: Config::from_env_text("x", &format!("MIKAN_MODE=node\n{env}")).unwrap(), node: true };
         assert!(!auto_on(&node("")), "a node follows its panel unless its .env says otherwise");
         assert!(!auto_on(&node("MIKAN_AUTO_UPDATE=0\n")));
-        for not_one in ["true", "yes", "on", "2", " 1", "1 "] {
+        for not_one in ["true", "yes", "on", "2"] {
             assert!(!auto_on(&node(&format!("MIKAN_AUTO_UPDATE={not_one}\n"))), "{not_one:?}");
+        }
+        // with a space round it, it is not a setting at all
+        for spaced in [" 1", "1 "] {
+            assert!(Config::from_env_text("x", &format!("MIKAN_AUTO_UPDATE={spaced}\n")).is_err(), "{spaced:?}");
         }
         assert!(auto_on(&node("MIKAN_AUTO_UPDATE=1\n")));
     }
@@ -1664,7 +1671,7 @@ mod tests {
     // A node has no panel: its .env says, stable unless it says beta exactly.
     #[test]
     fn a_node_takes_its_channel_from_its_env() {
-        let node = |env: &str| Install { config: Config::from_env_text("x", &format!("MIKAN_MODE=node\n{env}")), node: true };
+        let node = |env: &str| Install { config: Config::from_env_text("x", &format!("MIKAN_MODE=node\n{env}")).unwrap(), node: true };
         assert_eq!(channel(&node("")), Channel::Stable);
         assert_eq!(channel(&node("MIKAN_UPDATE_CHANNEL=beta\n")), Channel::Beta);
         assert_eq!(channel(&node("MIKAN_UPDATE_CHANNEL=Beta\n")), Channel::Stable);

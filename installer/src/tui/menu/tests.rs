@@ -11,7 +11,7 @@ const _: () = assert!(LINK.len() > 80);
 
 /// The menu of a panel with nothing read, at section.
 fn menu_at(section: Section) -> Menu {
-    let config = Config::from_env_text("/nonexistent", "MIKAN_VERSION=0.5.2.1\n");
+    let config = Config::from_env_text("/nonexistent", "MIKAN_VERSION=0.5.2.1\n").unwrap();
     let mut m = Menu::with(Install { config, node: false });
     m.at = m.sections.iter().position(|s| *s == section).expect("a section of a panel");
     m

@@ -195,8 +195,10 @@ fn fill(template: &str, config: &Config) -> Result<String> {
             Some((k, d)) => (k, Some(d)),
             None => (inner, None),
         };
+        // Config takes nothing else, and a value that ever got past it would be YAML of its own here.
         match config.compose_value(key).or(def) {
-            Some(v) => out.push_str(v),
+            Some(v) if crate::config::plain(v) => out.push_str(v),
+            Some(_) => bail!("{key}: the value cannot go into compose.yaml"),
             None => bail!("{key} is not set in {}", crate::config::FILE),
         }
         rest = &rest[end + 1..];
@@ -733,7 +735,8 @@ PANEL_PORT=2053
 MIKAN_POSTGRES_PASSWORD=pw123456
 MIKAN_DATABASE_URL=postgresql://mikan:pw123456@localhost/mikan?host=/run/postgresql
 ",
-        );
+        )
+        .unwrap();
         c.set("MIKAN_VERSION", "0.5.1.1").unwrap();
         c
     }
@@ -791,7 +794,22 @@ services:
         let mut bare = Config::new(&d);
         bare.set("MIKAN_IMAGE", "x").unwrap();
         assert!(compose_text(&bare).unwrap_err().to_string().contains("PANEL_PORT"));
+        // what goes in is plain whatever it came from, a default of the template too
+        let e = fill("a: ${A:-x\n  b: y}\n", &bare).unwrap_err();
+        assert!(e.to_string().contains("A: the value cannot go into compose.yaml"), "{e}");
         fs::remove_dir_all(&d).unwrap();
+    }
+
+    // A restore takes the settings it knows from an archive and no other: every one the
+    // compose files read is one of them.
+    #[test]
+    fn the_compose_files_read_known_settings() {
+        for template in [PANEL_COMPOSE, NODE_COMPOSE] {
+            for part in template.split("${").skip(1) {
+                let key = part.split(['}', ':']).next().unwrap();
+                assert!(crate::config::KEYS.contains(&key), "{key} is not in config::KEYS");
+            }
+        }
     }
 
     #[test]
