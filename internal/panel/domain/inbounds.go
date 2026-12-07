@@ -1279,24 +1279,19 @@ func (s *Inbounds) ClearDefaultInbounds(ctx context.Context, nodeID int64) (int,
 	}
 	var removed []int64
 	err = s.st.Tx(ctx, func(q *db.Queries) error {
-		removed = nil // the transaction may run again (Store.Tx): only the committed one counts
 		rows, err := q.ListNodeInbounds(ctx, node.ID)
 		if err != nil {
 			return err
 		}
-		for _, r := range rows {
-			if !defaults[r.Preset] {
-				continue
-			}
-			if left, err := q.TariffsLeftWithoutServers(ctx, db.TariffsLeftWithoutServersParams{InboundID: r.ID}); err != nil {
-				return err
-			} else if len(left) > 0 {
-				continue
-			}
-			if err := q.DeleteInbound(ctx, r.ID); err != nil {
+		rows = slices.DeleteFunc(rows, func(r db.Inbound) bool { return !defaults[r.Preset] })
+		// The transaction may run again (Store.Tx): only the committed one counts.
+		if removed, err = removableInbounds(ctx, q, rows); err != nil {
+			return err
+		}
+		for _, id := range removed {
+			if err := q.DeleteInbound(ctx, id); err != nil {
 				return err
 			}
-			removed = append(removed, r.ID)
 		}
 		_, err = DropRoutingInbounds(ctx, q, removed, s.now().Unix())
 		return err

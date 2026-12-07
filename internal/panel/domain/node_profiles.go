@@ -129,8 +129,8 @@ func EncodeProfileItems(items []ProfileItem) (json.RawMessage, error) {
 // ApplyNodeProfile applies a saved connection profile to the given node IDs, each node on a
 // transaction of its own. Non-replace mode adds each profile item that does not yet exist (by
 // preset or display_name/type) on each node, picking free ports when defaults conflict;
-// replace mode first removes the inbounds no tariff holds on to. An outcome's Err says why
-// its node got nothing.
+// replace mode first removes the inbounds whose going leaves every tariff a server
+// (removableInbounds). An outcome's Err says why its node got nothing.
 func ApplyNodeProfile(ctx context.Context, st *store.Store, inbounds *Inbounds, profileID int64, nodeIDs []int64, replace bool) ([]NodeApplyOutcome, error) {
 	items, err := profileItems(ctx, st.Q, profileID)
 	if err != nil {
@@ -223,7 +223,7 @@ func planProfile(ctx context.Context, q *db.Queries, inbounds *Inbounds, node db
 	}
 	leaving := map[int64]bool{}
 	if replace {
-		if p.remove, err = unpinnedInboundIDs(ctx, q, p.existing); err != nil {
+		if p.remove, err = removableInbounds(ctx, q, p.existing); err != nil {
 			return p, err
 		}
 		for _, id := range p.remove {
@@ -269,7 +269,7 @@ func (p profilePlan) write(ctx context.Context, st *store.Store, inbounds *Inbou
 			return errStale
 		}
 		if p.replace {
-			remove, err := unpinnedInboundIDs(ctx, q, cur)
+			remove, err := removableInbounds(ctx, q, cur)
 			if err != nil {
 				return err
 			}
@@ -300,16 +300,29 @@ func (p profilePlan) write(ctx context.Context, st *store.Store, inbounds *Inbou
 	return removed, created, nil
 }
 
-func unpinnedInboundIDs(ctx context.Context, q *db.Queries, existing []db.Inbound) ([]int64, error) {
+// removableInbounds are the inbounds of existing that may go together: those whose going
+// leaves every tariff of chosen servers a server. They are taken in order, each against the
+// ones taken before it: a tariff that keeps to two of them would lose both at once.
+func removableInbounds(ctx context.Context, q *db.Queries, existing []db.Inbound) ([]int64, error) {
+	pins, err := q.ListTariffInboundPins(ctx)
+	if err != nil {
+		return nil, err
+	}
+	left := map[int64]int{}        // tariff → its inbounds that stay
+	keepers := map[int64][]int64{} // inbound → the tariffs that keep to it
+	for _, p := range pins {
+		left[p.TariffID]++
+		keepers[p.InboundID] = append(keepers[p.InboundID], p.TariffID)
+	}
 	var ids []int64
-	for _, r := range existing {
-		left, err := q.TariffsLeftWithoutServers(ctx, db.TariffsLeftWithoutServersParams{InboundID: r.ID})
-		if err != nil {
-			return nil, err
+	for _, in := range existing {
+		if slices.ContainsFunc(keepers[in.ID], func(t int64) bool { return left[t] == 1 }) {
+			continue // a tariff's last server
 		}
-		if len(left) == 0 {
-			ids = append(ids, r.ID)
+		for _, t := range keepers[in.ID] {
+			left[t]--
 		}
+		ids = append(ids, in.ID)
 	}
 	return ids, nil
 }

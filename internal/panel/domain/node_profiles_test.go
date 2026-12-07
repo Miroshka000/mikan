@@ -156,6 +156,37 @@ func TestRemovedInboundsLeaveTheRoutingsRules(t *testing.T) {
 	}
 }
 
+// A tariff of chosen servers that keeps to two inbounds of the node is not left with none
+// by a replace: the two go together, so the second is its last server and stays.
+func TestReplacingAProfileLeavesEveryTariffAServer(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	st, s := inbounds(t, &now, nil)
+	ctx := context.Background()
+	tariffs, err := st.Q.ListTariffs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tid := tariffs[0].ID
+	if err := st.Q.SetTariffChosenServers(ctx, db.SetTariffChosenServersParams{ID: tid, ChosenServers: 1}); err != nil {
+		t.Fatal(err)
+	}
+	xhttp, hy := find(t, s, 1, "vless-xhttp"), find(t, s, 1, "hysteria2")
+	for _, id := range []int64{xhttp.ID, hy.ID} {
+		if err := st.Q.AddTariffInbound(ctx, db.AddTariffInboundParams{TariffID: tid, InboundID: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	res, err := ApplyNodeProfile(ctx, st, s, saveProfile(t, st, now, ProfileItem{Preset: "anytls"}), []int64{1}, true)
+	if err != nil || len(res) != 1 || res[0].Err != nil || res[0].Removed != 3 {
+		t.Fatalf("outcome: %+v %v", res, err)
+	}
+	left, err := st.Q.ListTariffInbounds(ctx, tid)
+	if err != nil || len(left) != 1 {
+		t.Fatalf("the tariff keeps %v: %v", left, err)
+	}
+}
+
 // A node whose inbounds keep changing under the checks gets nothing of the profile: it is
 // refused, not written over what changed.
 func TestApplyingAProfileGivesUpOnANodeThatKeepsChanging(t *testing.T) {

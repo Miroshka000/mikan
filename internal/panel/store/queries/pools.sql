@@ -184,6 +184,15 @@ FROM users u JOIN tariff_pools tp ON tp.tariff_id = u.tariff_id
 WHERE u.tariff_id = sqlc.arg(tariff_id)::BIGINT AND tp.mode <> 'main'
 ON CONFLICT (user_id, pool_id) DO UPDATE SET mode = excluded.mode, traffic_limit = excluded.traffic_limit;
 
+-- name: ListTariffInboundPins :many
+-- The inbounds each tariff of chosen servers keeps to when it chose no node: they are all the
+-- servers it has, and it is left with none once the last of them goes.
+SELECT ti.tariff_id, ti.inbound_id
+FROM tariff_inbounds ti
+JOIN tariffs t ON t.id = ti.tariff_id
+WHERE t.chosen_servers = 1 AND NOT EXISTS (SELECT 1 FROM tariff_nodes tn WHERE tn.tariff_id = t.id)
+ORDER BY ti.tariff_id, ti.inbound_id;
+
 -- name: TariffsLeftWithoutServers :many
 -- The tariffs that choose their servers and would have none left without node node_id, or
 -- without inbound inbound_id (0: none of either): what a deletion must not do to them, since
