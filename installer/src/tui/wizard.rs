@@ -22,7 +22,7 @@ use crate::acme;
 use crate::net::{self, DomainCheck};
 use crate::setup::{self, Event, Options, Outcome, Plan, Step};
 use crate::sites::{self, Site};
-use crate::system::{self, Check, Level, Proto};
+use crate::system::{self, Check, Level};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
@@ -240,9 +240,8 @@ impl Wizard {
             }
             Page::Address => {
                 let h = self.host.text();
-                let ok = h.parse::<Ipv4Addr>().is_ok() || net::valid_domain(&h);
-                self.host_err = if ok { String::new() } else { "an IPv4 address like 203.0.113.10, or a host name".into() };
-                if ok {
+                self.host_err = setup::check_host(&h).err().unwrap_or_default();
+                if self.host_err.is_empty() {
                     self.plan.host = h;
                     self.page = Page::Domain;
                 }
@@ -264,11 +263,14 @@ impl Wizard {
                 self.page = Page::Options;
             }
             Page::Options => {
-                let p = self.port.text();
-                self.port_err = check_port(&p);
-                if self.port_err.is_empty() {
-                    self.plan.port = p.parse().unwrap_or(self.plan.port);
-                    self.page = Page::Mode;
+                let port = self.port.text().parse::<u16>().map_err(|_| "a number from 1024 to 65535".to_owned());
+                match port.and_then(|n| setup::check_port(n).map(|()| n)) {
+                    Ok(n) => {
+                        self.port_err.clear();
+                        self.plan.port = n;
+                        self.page = Page::Mode;
+                    }
+                    Err(why) => self.port_err = why,
                 }
             }
             Page::Mode => {
@@ -462,20 +464,6 @@ fn snippet_lines(text: &str, width: usize) -> Vec<Line<'static>> {
 }
 
 /// A port the panel can take: not the protocols' ports, free on the server.
-fn check_port(p: &str) -> String {
-    let Ok(n) = p.parse::<u16>() else { return "a number from 1024 to 65535".into() };
-    if n < 1024 {
-        return "a number from 1024 to 65535".into();
-    }
-    if n == 8443 || crate::host::POOL.contains(&n) {
-        return format!("{n} is kept for the VPN protocols");
-    }
-    match system::port_owner(n, Proto::Tcp) {
-        Some(who) => format!("{n} is taken ({who})"),
-        None => String::new(),
-    }
-}
-
 impl Screen for Wizard {
     fn tick(&mut self) {
         self.tick = self.tick.wrapping_add(1);

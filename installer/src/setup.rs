@@ -152,6 +152,31 @@ impl Plan {
     }
 }
 
+/// Whether h can be the server's address the panel gives out: an IPv4 address or a host
+/// name; why not otherwise. The installer asks the same of the wizard's page and of --host.
+pub fn check_host(h: &str) -> Result<(), String> {
+    if h.parse::<std::net::Ipv4Addr>().is_ok() || crate::net::valid_domain(h) {
+        return Ok(());
+    }
+    Err("an IPv4 address like 203.0.113.10, or a host name".into())
+}
+
+/// Whether the panel may take port n (it runs on the host network); why not otherwise: the
+/// VPN keeps 443, 8443 and the pool, and a port another program holds is taken. The
+/// wizard's page and --port ask the same.
+pub fn check_port(n: u16) -> Result<(), String> {
+    if n < 1024 {
+        return Err("a number from 1024 to 65535".into());
+    }
+    if n == 8443 || host::POOL.contains(&n) {
+        return Err(format!("{n} is kept for the VPN protocols"));
+    }
+    match system::port_owner(n, Proto::Tcp) {
+        Some(who) => Err(format!("{n} is taken ({who})")),
+        None => Ok(()),
+    }
+}
+
 /// A free port for the panel, from 20000–60000.
 pub fn free_port() -> u16 {
     loop {
@@ -873,6 +898,12 @@ fn plain(opts: Options, earlier: Option<Config>) -> Result<()> {
         if plan.host.is_empty() {
             plan.host = crate::net::public_ipv4().context("cannot tell the server's IP: pass --host")?.to_string();
         }
+        check_host(&plan.host).map_err(|why| anyhow!("--host {:?} is not {why}", plan.host))?;
+        // An install that continues has its port from the first run, where it was checked
+        // (and the panel may hold it now).
+        if !plan.resume {
+            check_port(plan.port).map_err(|why| anyhow!("--port {}: {why}", plan.port))?;
+        }
         crate::out(&format!("Server address: {}", plan.host));
         if !plan.domain.is_empty() {
             if !crate::net::valid_domain(&plan.domain) {
@@ -959,6 +990,21 @@ mod tests {
         );
         postgres_env(&mut env).unwrap();
         assert_eq!(env.to_env_text().unwrap(), before, "live credentials must never rotate");
+    }
+
+    // The wizard's pages and `mikan install --yes --host --port` refuse the same: the
+    // panel on the host network must not take a port of the VPN.
+    #[test]
+    fn the_panels_port_and_address_are_checked_alike() {
+        for vpn in [80, 443, 1023, 8443, 2053, 12443] {
+            assert!(check_port(vpn).is_err(), "{vpn}");
+        }
+        assert_eq!(check_port(8443).unwrap_err(), "8443 is kept for the VPN protocols");
+        assert_eq!(check_port(443).unwrap_err(), "a number from 1024 to 65535");
+        assert!(check_host("203.0.113.10").is_ok() && check_host("vpn.example.com").is_ok());
+        for bad in ["", "203.0.113.10:443", "https://vpn.example.com", "2001:db8::1", "a b"] {
+            assert!(check_host(bad).is_err(), "{bad:?}");
+        }
     }
 
     #[test]
