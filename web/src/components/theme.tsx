@@ -86,6 +86,14 @@ export function setTheme(choice: ThemeChoice, opts: { animate?: boolean; keep?: 
   }
 }
 
+// Another tab's choice is followed on every page, not only while the theme card is open
+// (as lib/density.ts follows the density).
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (e) => {
+    if (e.key === KEY) setTheme(getTheme(), { keep: false });
+  });
+}
+
 type Option = { id: ThemeChoice; label: string };
 
 /** A tile's least width and the gap between tiles: .theme-tiles in app.css. */
@@ -172,18 +180,12 @@ export function ThemeCard() {
     requestAnimationFrame(() => refs.current.get(to)?.focus());
   };
 
-  // Another tab may change the theme: follow it here too.
+  // Another tab may change the theme or the density: the page follows them by itself (the
+  // listeners of this module and of lib/density.ts), the card shows the choice.
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
-      // The page itself follows in lib/density.ts; the card shows the choice.
-      if (e.key === DENSITY_KEY) {
-        setDensityState(getDensity());
-        return;
-      }
-      if (e.key !== KEY) return;
-      const next = getTheme();
-      set(next);
-      setTheme(next, { keep: false });
+      if (e.key === DENSITY_KEY) setDensityState(getDensity());
+      else if (e.key === KEY) set(getTheme());
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
