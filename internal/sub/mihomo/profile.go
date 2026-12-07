@@ -3,6 +3,7 @@ package mihomo
 import (
 	_ "embed"
 
+	"mikan/internal/proto"
 	"mikan/internal/sub/model"
 	"mikan/internal/sub/profile"
 	"mikan/internal/sub/routing"
@@ -52,7 +53,7 @@ func renderConfig(p profile.Profile, g model.GroupNames, m routing.Mode) (map[st
 	rt := route(routes, routedRules, gs, blocked)
 	rules := append(clashRules(pre, gs, blocked), rt.rules...)
 	rules = append(rules, clashRules(tail, gs, false)...)
-	cfg := cloneYAML(base).(map[string]any)
+	cfg := proto.DeepCopy(base).(map[string]any)
 	dnsOf(cfg["dns"].(map[string]any), in.Resolvers())
 	cfg["proxies"], cfg["proxy-groups"] = proxies, groups
 	if len(rt.providers) > 0 {
@@ -64,7 +65,7 @@ func renderConfig(p profile.Profile, g model.GroupNames, m routing.Mode) (map[st
 		delete(cfg, "geox-url")
 	}
 	if in.Tune.Sniffer {
-		cfg["sniffer"] = cloneYAML(sniffer)
+		cfg["sniffer"] = proto.DeepCopy(sniffer)
 	}
 	// mihomo skips a rule whose group can't carry UDP (a proxy with udp off, picked by hand
 	// or by url-test) and sends what falls through to DIRECT: past the tunnel, from the real

@@ -514,7 +514,7 @@ func TestBaseSkeleton(t *testing.T) {
 					}
 				}
 				if got = fixed; tune.RealIP {
-					w = cloneYAML(w)
+					w = proto.DeepCopy(w)
 					w.(map[string]any)["enhanced-mode"] = "redir-host"
 					delete(w.(map[string]any), "fake-ip-range")
 				}
