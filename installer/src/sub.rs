@@ -1,16 +1,13 @@
 //! Install the external subscription relay with its own HTTPS listener.
 
-use std::fs::{self, DirBuilder, OpenOptions};
+use std::fs::{self, DirBuilder};
 use std::io::{ErrorKind, IsTerminal, Write};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, chown};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, chown};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
-use rustix::event::{PollFd, PollFlags, poll};
-use rustix::io::{Errno, retry_on_intr};
-use rustix::termios::{LocalModes, OptionalActions, tcgetattr, tcsetattr};
 
 use crate::panelfs::PANEL_UID;
 use crate::system::{self, Proto, run_quiet};
@@ -181,47 +178,7 @@ fn read_key(interactive: bool) -> Result<String> {
     if !interactive {
         return ops::read_install_input(prompt);
     }
-
-    crate::signals::with_cancellation(|signal| {
-        // A separate descriptor lets the read stay nonblocking even if Ctrl+C
-        // flushes pending input between poll and read. The shell's stdin is untouched.
-        let stdin = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
-            .open("/proc/self/fd/0")
-            .context("open the terminal for key entry")?;
-        let original = tcgetattr(&stdin).context("read terminal settings")?;
-        let mut hidden = original.clone();
-        hidden.local_modes.remove(LocalModes::ECHO | LocalModes::ECHONL);
-        hidden.local_modes.insert(LocalModes::ICANON | LocalModes::ISIG);
-        tcsetattr(&stdin, OptionalActions::Now, &hidden).context("disable terminal echo")?;
-
-        let key = (|| {
-            write!(std::io::stderr(), "{prompt}")?;
-            let mut fds = [PollFd::new(signal, PollFlags::IN), PollFd::new(&stdin, PollFlags::IN)];
-            // Linux's canonical terminal input delivers a whole line (up to 4096 bytes).
-            let mut line = [0; 4096];
-            let len = loop {
-                retry_on_intr(|| poll(&mut fds, None))?;
-                if fds[0].revents().contains(PollFlags::IN) {
-                    let mut info = [0; std::mem::size_of::<libc::signalfd_siginfo>()];
-                    retry_on_intr(|| rustix::io::read(signal, &mut info[..]))?;
-                    bail!("subscription key entry cancelled");
-                }
-                match retry_on_intr(|| rustix::io::read(&stdin, &mut line[..])) {
-                    Err(Errno::AGAIN) => continue,
-                    len => break len.context("read subscription key")?,
-                }
-            };
-            Ok(std::str::from_utf8(&line[..len]).context("read subscription key as UTF-8")?.to_owned())
-        })();
-
-        let action = if key.is_ok() { OptionalActions::Now } else { OptionalActions::Flush };
-        let restored = retry_on_intr(|| tcsetattr(&stdin, action, &original));
-        let _ = writeln!(std::io::stderr());
-        restored.context("restore terminal settings")?;
-        key
-    })
+    ops::read_secret(prompt, "subscription key")
 }
 
 fn check_ports() -> Result<()> {
@@ -445,94 +402,6 @@ fn verify(domain: &str, path: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Read;
-    use std::os::fd::FromRawFd;
-    use std::os::unix::process::CommandExt;
-    use std::time::Instant;
-
-    #[test]
-    fn key_prompt_restores_terminal_on_entry_and_cancellation() {
-        const CHILD: &str = "MIKAN_TEST_KEY_PROMPT";
-        const KEY: &str = "mk_1234567890123456789012345678901234567890";
-        let signals = crate::signals::cancellation_set();
-        if let Some(mode) = std::env::var_os(CHILD) {
-            // SAFETY: only the prompt's thread needs the CLI's unblocked starting mask.
-            assert_eq!(unsafe { libc::pthread_sigmask(libc::SIG_UNBLOCK, &signals, std::ptr::null_mut()) }, 0);
-            let result = read_key(true);
-            if mode == "entry" {
-                assert!(result.unwrap().trim() == KEY);
-            } else {
-                assert_eq!(result.unwrap_err().to_string(), "subscription key entry cancelled");
-            }
-            return;
-        }
-
-        for mode in ["entry", "ctrl-c", "hangup", "terminate"] {
-            let (mut master, mut slave) = (-1, -1);
-            // SAFETY: openpty returns two new owned descriptors, with default terminal settings.
-            let (mut master, slave) = unsafe {
-                assert_eq!(libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null(), std::ptr::null()), 0);
-                (fs::File::from_raw_fd(master), fs::File::from_raw_fd(slave))
-            };
-            let original = tcgetattr(&slave).unwrap();
-            let mut command = Command::new(std::env::current_exe().unwrap());
-            command
-                .args(["--exact", "sub::tests::key_prompt_restores_terminal_on_entry_and_cancellation", "--nocapture"])
-                .env(CHILD, mode)
-                .stdin(Stdio::from(slave.try_clone().unwrap()))
-                .stderr(Stdio::from(slave.try_clone().unwrap()))
-                .stdout(Stdio::null());
-            // SAFETY: the child creates its own session and uses its PTY as the controlling terminal.
-            // Keep the process's signals away from the test harness threads after exec.
-            unsafe {
-                command.pre_exec(move || {
-                    if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0 {
-                        return Err(std::io::Error::last_os_error());
-                    }
-                    let result = libc::pthread_sigmask(libc::SIG_BLOCK, &signals, std::ptr::null_mut());
-                    if result == 0 { Ok(()) } else { Err(std::io::Error::from_raw_os_error(result)) }
-                });
-            }
-            let mut child = command.spawn().unwrap();
-            let mut output = Vec::new();
-            let timeout = rustix::event::Timespec { tv_sec: 5, tv_nsec: 0 };
-            let result = (|| -> Result<()> {
-                while !output.ends_with(b"Mikan API key (Subscriptions): ") {
-                    let mut fds = [PollFd::new(&master, PollFlags::IN)];
-                    ensure!(retry_on_intr(|| poll(&mut fds, Some(&timeout)))? > 0, "key prompt did not appear");
-                    let mut chunk = [0; 128];
-                    let count = master.read(&mut chunk)?;
-                    ensure!(count > 0, "terminal closed before the prompt appeared");
-                    output.extend_from_slice(&chunk[..count]);
-                }
-                ensure!(!tcgetattr(&slave)?.local_modes.contains(LocalModes::ECHO), "the key would be echoed");
-                match mode {
-                    "entry" => writeln!(master, "{KEY}")?,
-                    "ctrl-c" => master.write_all(b"unfinished\x03")?,
-                    _ => {
-                        let signal = if mode == "hangup" { libc::SIGHUP } else { libc::SIGTERM };
-                        // SAFETY: this is our child process, which we have not reaped.
-                        ensure!(unsafe { libc::kill(child.id() as libc::pid_t, signal) } == 0, "could not signal key prompt");
-                    }
-                }
-                let deadline = Instant::now() + Duration::from_secs(5);
-                while Instant::now() < deadline {
-                    if let Some(status) = child.try_wait()? {
-                        ensure!(status.success(), "key prompt child exited with {status}");
-                        ensure!(tcgetattr(&slave)?.local_modes == original.local_modes, "terminal settings were not restored");
-                        return Ok(());
-                    }
-                    std::thread::sleep(Duration::from_millis(10));
-                }
-                bail!("key prompt did not finish")
-            })();
-            if result.is_err() {
-                let _ = child.kill();
-            }
-            let _ = child.wait();
-            result.unwrap_or_else(|error| panic!("{mode}: {error:#}"));
-        }
-    }
 
     #[test]
     fn upstream_is_an_https_origin() {
