@@ -190,6 +190,14 @@ func TestLatePromoPaymentGoesBackOnTheBalance(t *testing.T) {
 	if e.users() != 0 {
 		t.Fatal("a late payment made a subscription")
 	}
+	// The code's use comes back with the money, on the same transaction.
+	r, err := e.s.d.Promo.GetPaymentRedemption(ctx, p.ID)
+	must(t, err)
+	code, err := e.st.Q.GetPromoCode(ctx, pc.ID)
+	must(t, err)
+	if r.Status != promo.RedemptionReleased || code.UsedCount != 0 {
+		t.Fatalf("the code after the refund: %q, %d uses", r.Status, code.UsedCount)
+	}
 }
 
 func TestFromRub(t *testing.T) {
