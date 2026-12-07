@@ -1,5 +1,5 @@
-//! The Runner a move runs on for real: ssh and scp to the new server, the backup and the old
-//! panel's stop here.
+//! The Runner a move runs on for real: ssh to the new server (the backup goes over its stdin),
+//! the backup and the old panel's stop here.
 
 use std::fs::File;
 use std::io::Read;
