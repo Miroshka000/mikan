@@ -243,13 +243,14 @@ fn update_to(a: &UpdateArgs, say: &mut dyn FnMut(&str), progress: &mut dyn FnMut
     let Some(plan) = preflight(&install, daily, at, say, progress)? else { return Ok(()) };
     let was_postgres = plan.was_postgres;
     let outcome = {
-        // From here until the new version is up or the old one is back, nothing may cut it
-        // short; finish runs after it, so its new command, units and next hop are stopped
-        // as any command is.
+        // From here until the new version is up or the old one is back, a signal stops at
+        // most the command that runs (its step fails) and never the way back; finish runs
+        // after it, so its new command, units and next hop are stopped as any command is.
         let _critical = signals::critical();
         match apply(&mut install, &target, plan, say)? {
             Outcome::Running => Ok(()),
             Outcome::Failed(failure) => {
+                let _back = signals::steadfast();
                 let footing = Footing { node: install.node, was_postgres, daily, schema: failure.schema };
                 Err(recover(&mut install, &target.version, &current, failure, &footing, say))
             }
@@ -580,6 +581,7 @@ pub fn converge(say: &mut dyn FnMut(&str)) -> Result<()> {
     let _critical = signals::critical();
     let started = start(&install, root);
     if let Err(e) = started {
+        let _back = signals::steadfast();
         say(&format!("The containers do not start with the new compose.yaml: {e:#}; putting the previous one back"));
         docker::put_compose(root, &old)?;
         start(&install, root).context("the previous compose.yaml does not start either")?;

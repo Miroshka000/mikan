@@ -292,6 +292,7 @@ pub fn restore(file: &Path, no_db_snapshot: bool, say: &mut dyn FnMut(&str)) -> 
     crate::addon::down();
     docker::compose_run(&["stop"])?;
     let again = |say: &mut dyn FnMut(&str)| {
+        let _back = signals::steadfast();
         if let Err(e) = docker::compose_run(&["up", "-d"]) {
             say(&format!("mikan did not start again: {e:#}"));
         }
@@ -368,6 +369,7 @@ pub fn restore(file: &Path, no_db_snapshot: bool, say: &mut dyn FnMut(&str)) -> 
         say(&format!("Remove {} by hand: {e:#}", root.join(RESTORE_DUMP).display()));
     }
     if let Err(e) = started {
+        let _back = signals::steadfast();
         let _ = docker::compose_run(&["stop", "panel"]);
         return Err(e.context(format!(
             "the backup is in place but mikan does not start; the data before it are in {}: mikan restore {}",

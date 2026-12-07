@@ -314,6 +314,7 @@ fn start_relay(args: &[&str], new_token: Option<&str>) -> Result<()> {
         }
         run_quiet("docker", args)?;
         if let Err(e) = run_quiet("docker", &["start", CONTAINER]) {
+            let _back = crate::signals::steadfast();
             if run_quiet("docker", &["rm", "-f", CONTAINER]).is_err() {
                 return Err(e.context("the failed container could not be removed; its configuration was kept"));
             }
@@ -357,6 +358,8 @@ fn replace_relay(
         verify_https()
     })();
     if let Err(update_error) = result {
+        // The old relay comes back whatever Ctrl+C says: one press more would leave none.
+        let _back = crate::signals::steadfast();
         let rollback: Result<()> = (|| {
             if created {
                 docker(&["rm", "-f", CONTAINER])?;
@@ -671,6 +674,8 @@ mod tests {
 
     #[test]
     fn update_keeps_the_old_container_until_https_passes() {
+        // The way back changes the process's signal actions (signals::steadfast).
+        let _serial = crate::signals::SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut commands = Vec::new();
         let result = replace_relay(
             &["create"],
