@@ -5,7 +5,7 @@ import { meQuery } from "../api/hooks";
 import { whoamiQuery } from "../api/support";
 import { useLocale } from "../i18n";
 import { NotFoundPage, PageLoading, RouteError } from "./route-states";
-import { ADDON_KINDS, ADDON_TABS, PAYMENT_TABS, PROMO_TABS, DIAG_TABS, ROUTING_TABS, SETTINGS_PARTS, SETTINGS_TABS, TARIFF_TABS, TELEGRAM_TABS, USER_SOURCES, USER_STATES, type AddonsSearch, type DiagSearch, type NodesSearch, type PaymentsSearch, type RoutingTab, type SettingsSearch, type SupportSearch, type TariffsSearch, type TelegramSearch, type UsersSearch } from "./search";
+import { ADDON_KINDS, ADDON_TABS, PAYMENT_TABS, PROMO_TABS, DIAG_TABS, ROUTING_TABS, SETTINGS_PARTS, SETTINGS_TABS, TARIFF_TABS, TELEGRAM_TABS, USER_SOURCES, USER_STATES, noneOrId, positiveId, type AddonsSearch, type DiagSearch, type NodesSearch, type PaymentsSearch, type RoutingTab, type SettingsSearch, type SupportSearch, type TariffsSearch, type TelegramSearch, type UsersSearch } from "./search";
 import { Shell } from "./shell";
 
 /**
@@ -23,15 +23,6 @@ function page<M extends Record<string, unknown>, K extends keyof M & string>(loa
   return Object.assign(Page, { preload: Lazy.preload });
 }
 
-/** An id in the address: a whole number from 1; anything else is none. */
-function positiveId(v: unknown): number | undefined {
-  return (typeof v === "number" || typeof v === "string") && Number.isSafeInteger(Number(v)) && Number(v) >= 1 ? Number(v) : undefined;
-}
-
-/** A filter of the users' list that is "none" or an id; anything else is no filter. */
-function noneOrId(v: unknown): number | "none" | undefined {
-  return v === "none" ? "none" : positiveId(v);
-}
 
 /** The servers page's address: the view, and the routing's own places only in the routing view. */
 function nodesSearch(s: Record<string, unknown>): NodesSearch {
@@ -104,7 +95,7 @@ export function createAppRouter(queryClient: QueryClient) {
     validateSearch: (s: Record<string, unknown>): UsersSearch => ({
       state: USER_STATES.includes(s.state as (typeof USER_STATES)[number]) ? (s.state as UsersSearch["state"]) : "all",
       q: typeof s.q === "string" ? s.q : "",
-      user: typeof s.user === "number" ? s.user : Number(s.user) || undefined,
+      user: positiveId(s.user),
       create: s.create === true || s.create === "true" ? true : undefined,
       // A folder or a group is "none" or an id; anything else in a hand-made link is dropped.
       folder: noneOrId(s.folder),
