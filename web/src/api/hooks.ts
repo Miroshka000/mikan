@@ -739,10 +739,9 @@ export function usePromoRedemptions(q: string) {
 
 export function usePromoMutations() {
   const queryClient = useQueryClient();
-  const refresh = () => Promise.all([
-    queryClient.invalidateQueries({ queryKey: qk.promocodes }),
-    queryClient.invalidateQueries({ queryKey: qk.promocodeRedemptions }),
-  ]);
+  // The codes and their activations, both under qk.promocodes: one call, as a second one on the
+  // activations would call off the read of them the first had started and start it again.
+  const refresh = () => queryClient.invalidateQueries({ queryKey: qk.promocodes });
   const create = useMutation({
     mutationFn: (body: PromoBody) => unwrap(api.POST("/api/v1/promocodes", { body })),
     onSuccess: refresh,
