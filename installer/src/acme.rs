@@ -194,6 +194,10 @@ impl Run for Host {
 /// Passes the challenge for domain to the local port through front; changes nothing
 /// without consent.
 pub fn setup(front: Front, domain: &str, port: u16, consent: bool) -> Report {
+    // A change is written, tested, then reloaded or taken out: an untested rule must not
+    // stay behind. Here and not around the write alone, so the tests of nginx() and caddy()
+    // leave the process's signals be.
+    let _critical = signals::critical();
     match front {
         Front::Nginx => nginx(&mut Host, domain, port, consent),
         Front::Caddy => caddy(&mut Host, domain, port, consent, caddyfile()),
@@ -551,8 +555,6 @@ fn nginx(run: &mut dyn Run, domain: &str, port: u16, consent: bool) -> Report {
     let path = dir.join(&name);
     // A dot keeps the copy out of nginx's `*` and `*.conf`.
     let backup = dir.join(format!(".{name}.{}.bak", stamp()));
-    // From the write until the reload or the undo: an untested rule must not stay behind.
-    let _critical = signals::critical();
     let change = match Change::write(&path, &nginx_file(domain, port, conf.ipv6), &backup) {
         Ok(c) => c,
         Err(e) => return report(own(format!("{} cannot be written ({e:#})", path.display()))),
@@ -720,8 +722,6 @@ fn caddy(run: &mut dyn Run, domain: &str, port: u16, consent: bool, file: Result
     new.push_str(&caddy_block(domain, port));
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let backup = path.with_file_name(format!("{name}.mikan-{}.bak", stamp()));
-    // From the write until the reload or the undo: an untested site must not stay behind.
-    let _critical = signals::critical();
     let change = match Change::write(&path, &new, &backup) {
         Ok(c) => c,
         Err(e) => return report(manual(format!("{shown} cannot be written ({e:#})"), &shown)),
