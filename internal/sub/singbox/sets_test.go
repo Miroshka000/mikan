@@ -2,6 +2,7 @@ package singbox
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -10,7 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"mikan/internal/sub/model"
 	"mikan/internal/sub/routing"
+	"mikan/internal/sub/subtest"
+	"mikan/internal/sub/subtest/corecheck"
 )
 
 // A Clash rule list is YAML with a payload or a line per entry, comments and blank lines
@@ -277,4 +281,40 @@ func TestCachedListTTL(t *testing.T) {
 	get(week, "ok.ru", 4) // the fetch failed: the last payload stays
 	age(5 * time.Minute)
 	get(week, "ok.ru", 5) // and is tried again five minutes later, not a week
+}
+
+// A classical list's NETWORK lines and its lines of several conditions (AND, OR, NOT) reach
+// the inline rule set as sing-box writes them: a rule of the networks next to the other
+// kinds, and a logical rule for each such line. A line of a rule set or of geodata is left
+// out whole, and makes no rule set of its own to download. The config loads in sing-box.
+func TestClassicalListNetworkAndLogic(t *testing.T) {
+	old := singboxList
+	singboxList = func(context.Context, string, time.Duration) ([]string, error) {
+		return []string{"DOMAIN-SUFFIX,c.com", "NETWORK,udp", "AND,((NETWORK,UDP),(DST-PORT,443))", "OR,((DOMAIN,a.com),(DOMAIN-SUFFIX,b.com))",
+			"NOT,((DOMAIN-KEYWORD,ru))", "GEOSITE,youtube", "AND,((GEOIP,ru),(NETWORK,UDP))", "IP-ASN,13335"}, nil
+	}
+	t.Cleanup(func() { singboxList = old })
+	s := &ruleSets{ctx: t.Context(), used: map[string]map[string]any{}, lists: map[string]routing.Provider{
+		"own": {Name: "own", Behavior: "classical", URL: "https://example.com/own.yaml"}}}
+	tag, ok := s.list("own")
+	if !ok {
+		t.Fatal("no rule set")
+	}
+	raw, _ := json.Marshal(s.used[tag]["rules"])
+	want := `[{"domain_suffix":["c.com"]},{"network":["udp"]},{"mode":"and","rules":[{"network":["udp"]},{"port":[443]}],"type":"logical"},` +
+		`{"mode":"or","rules":[{"domain":["a.com"]},{"domain_suffix":["b.com"]}],"type":"logical"},` +
+		`{"invert":true,"mode":"and","rules":[{"domain_keyword":["ru"]}],"type":"logical"}]`
+	if string(raw) != want {
+		t.Fatalf("rules:\n%s\nwant\n%s", raw, want)
+	}
+	if !slices.Equal(s.order, []string{tag}) {
+		t.Fatalf("rule sets: %v", s.order)
+	}
+	prof := profileOf(subtest.Defaults(""))
+	prof.Routes = routing.Routes{Lists: []routing.RouteList{{Name: "own", URL: "https://example.com/own.yaml", Behavior: "classical", Format: "yaml", Target: routing.TargetVPN}}}
+	cfg, err := Render(context.Background(), prof, model.GroupNames{}, routing.All, model.Template{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Run("sing-box", func(t *testing.T) { corecheck.SingBox(t, cfg) })
 }

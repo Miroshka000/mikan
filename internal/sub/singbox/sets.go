@@ -108,43 +108,73 @@ func (s *ruleSets) list(name string) (string, bool) {
 		}
 		rules = headless(map[string][]any{"ip_cidr": anys(cidrs)})
 	default:
-		byField := map[string][]any{}
-		for _, line := range payload {
-			m, ok := routing.ReadMatch(line)
-			if !ok || len(m) != 1 {
-				continue
-			}
-			c, ok := s.condition(m[0])
-			if !ok {
-				continue
-			}
-			for k, v := range c {
-				switch l := v.(type) {
-				case []string:
-					byField[k] = append(byField[k], anys(l)...)
-				case []int:
-					for _, n := range l {
-						byField[k] = append(byField[k], n)
-					}
-				}
-			}
-		}
-		// Fields of one kind are OR'ed in a rule; kinds are AND'ed, so each kind is a
-		// rule of its own.
-		for _, kinds := range [][]string{{"domain", "domain_suffix", "domain_keyword", "domain_regex"}, {"ip_cidr"}, {"source_ip_cidr"},
-			{"process_name"}, {"package_name"}, {"process_path"}, {"process_path_regex"}, {"port", "port_range"}, {"source_port", "source_port_range"}} {
-			r := map[string][]any{}
-			for _, k := range kinds {
-				r[k] = byField[k]
-			}
-			rules = append(rules, headless(r)...)
-		}
+		rules = s.classical(payload)
 	}
 	if len(rules) == 0 {
 		return "", false
 	}
 	s.add(tag, map[string]any{"type": "inline", "tag": tag, "rules": rules})
 	return tag, true
+}
+
+// listTypes are the conditions of a classical list that a rule of an inline rule set can
+// hold: none that reads a rule set (RULE-SET, the geodata) or the private ranges (GEOIP,LAN).
+var listTypes = map[string]bool{"DOMAIN": true, "DOMAIN-SUFFIX": true, "DOMAIN-KEYWORD": true, "DOMAIN-REGEX": true, "IP-CIDR": true,
+	"IP-CIDR6": true, "SRC-IP-CIDR": true, "PROCESS-NAME": true, "PROCESS-PATH": true, "PROCESS-NAME-REGEX": true, "DST-PORT": true,
+	"SRC-PORT": true, "NETWORK": true}
+
+// listKinds are the fields of the plain lines of a classical list by kind. Fields of one kind
+// are OR'ed in a rule; kinds are AND'ed, so each kind is a rule of its own.
+var listKinds = [][]string{{"domain", "domain_suffix", "domain_keyword", "domain_regex"}, {"ip_cidr"}, {"source_ip_cidr"},
+	{"process_name"}, {"package_name"}, {"process_path"}, {"process_path_regex"}, {"port", "port_range"},
+	{"source_port", "source_port_range"}, {"network"}}
+
+// classical are the rules of an inline rule set of a classical list's lines: the plain
+// conditions merged by kind (listKinds), and a logical rule for each line of several
+// conditions or a logic one (AND, OR, NOT). A line of a condition outside listTypes is left
+// out, whole.
+func (s *ruleSets) classical(payload []string) []map[string]any {
+	byField := map[string][]any{}
+	var logic []map[string]any
+	for _, line := range payload {
+		m, ok := routing.ReadMatch(line)
+		if !ok || slices.ContainsFunc(routing.Leaves(m), func(x routing.Match) bool { return !listTypes[x.Type] }) {
+			continue
+		}
+		cs, ok := s.conditions(m)
+		switch {
+		case !ok:
+		case len(m) == 1 && !m[0].Logic():
+			mergeFields(byField, cs[0])
+		case len(cs) == 1:
+			logic = append(logic, cs[0])
+		default:
+			logic = append(logic, logical(routing.LogicAnd, cs))
+		}
+	}
+	var rules []map[string]any
+	for _, kinds := range listKinds {
+		r := map[string][]any{}
+		for _, k := range kinds {
+			r[k] = byField[k]
+		}
+		rules = append(rules, headless(r)...)
+	}
+	return append(rules, logic...)
+}
+
+// mergeFields adds the values of the condition c to byField, field by field.
+func mergeFields(byField map[string][]any, c map[string]any) {
+	for k, v := range c {
+		switch l := v.(type) {
+		case []string:
+			byField[k] = append(byField[k], anys(l)...)
+		case []int:
+			for _, n := range l {
+				byField[k] = append(byField[k], n)
+			}
+		}
+	}
 }
 
 // headless is a rule of the fields that hold something; none when none does.
