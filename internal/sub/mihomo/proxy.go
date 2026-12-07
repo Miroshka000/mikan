@@ -233,12 +233,12 @@ func proxy(p profile.Profile, x model.Proxy) map[string]any {
 		delete(o, "ping-interval")
 	}
 	if d, ok := fragmentDelay[x.Fragment]; ok && p.App.Fragment {
-		y["fragment-opts"] = map[string]any{"packets": "tlshello", "length": "100-200", "delay": d}
+		y["fragment-opts"] = map[string]any{"packets": model.FragmentPackets, "length": model.FragmentLength, "delay": d}
 	}
 	return y
 }
 
 // fragmentDelay is the pause between the records of a split TLS hello in fragment-opts, in
 // ms, by the way of splitting: none, they go in one write, or each record in a write of its
-// own. The records are of 100 to 200 bytes, as in xray's configs (internal/sub/xray).
-var fragmentDelay = map[string]any{model.FragmentRecord: 0, model.FragmentTCP: "10-20"}
+// own.
+var fragmentDelay = map[string]any{model.FragmentRecord: 0, model.FragmentTCP: model.FragmentTCPDelay}

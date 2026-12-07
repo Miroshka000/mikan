@@ -114,6 +114,15 @@ const (
 	FragmentOff = "off"
 )
 
+// The split of the TLS hello, the same in every core's config that spells it out: the hello
+// alone (FragmentPackets) in records of 100 to 200 bytes (FragmentLength), and with
+// FragmentTCP a pause of 10 to 20 ms between their packets (FragmentTCPDelay).
+const (
+	FragmentPackets  = "tlshello"
+	FragmentLength   = "100-200"
+	FragmentTCPDelay = "10-20"
+)
+
 // TLS is a connection's TLS as the app sends it.
 type TLS struct {
 	// SNI is the name the app asks for; "" on a node with no domain, reached by address.

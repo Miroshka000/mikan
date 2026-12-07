@@ -62,7 +62,7 @@ func outbound(p model.Proxy, tag string, mask bool) (map[string]any, bool) {
 // to 200 bytes, delay ms apart: what the freedom outbound (fragmentOutbound) does, as
 // xray names it in finalmask; 0, the records go in one write.
 func fragmentMask(delay string) map[string]any {
-	return map[string]any{"type": "fragment", "settings": map[string]any{"packets": "tlshello", "length": "100-200", "delay": delay}}
+	return map[string]any{"type": "fragment", "settings": map[string]any{"packets": model.FragmentPackets, "length": model.FragmentLength, "delay": delay}}
 }
 
 // sockopt is the socket options of the outbound o, put in when it has none.
@@ -89,7 +89,7 @@ var ipStrategy = map[string]string{"ipv4": "ForceIPv4", "ipv6": "ForceIPv6", "ip
 // ms, 0 for none: then xray writes them at once.
 var fragments = map[string]struct{ tag, interval string }{
 	model.FragmentRecord: {"fragment-record", "0"},
-	model.FragmentTCP:    {"fragment-tcp", "10-20"},
+	model.FragmentTCP:    {"fragment-tcp", model.FragmentTCPDelay},
 }
 
 // fragmentOutbound is the freedom outbound tagged tag that splits the TLS hello of the
@@ -98,7 +98,7 @@ var fragments = map[string]struct{ tag, interval string }{
 // takes the outbound.
 func fragmentOutbound(tag, interval string) map[string]any {
 	return map[string]any{"tag": tag, "protocol": "freedom", "settings": map[string]any{
-		"fragment": map[string]any{"packets": "tlshello", "length": "100-200", "interval": interval}}}
+		"fragment": map[string]any{"packets": model.FragmentPackets, "length": model.FragmentLength, "interval": interval}}}
 }
 
 // withFragments is the servers of a config and, after them, the outbounds that split the
