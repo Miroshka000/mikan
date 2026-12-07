@@ -22,6 +22,7 @@ import (
 	"mikan/internal/acmechallenge"
 	"mikan/internal/panel/acme"
 	"mikan/internal/panel/dnscheck"
+	"mikan/internal/panel/safefetch"
 )
 
 type pki struct {
@@ -238,6 +239,31 @@ func TestPort80(t *testing.T) {
 	in.Challenge = busy
 	if got := find(t, c.Run(context.Background(), in), "port80"); got.Code != "port80_busy" || got.CertFix == nil || got.CertFix.Action != FixCopy {
 		t.Fatalf("busy: %+v", got)
+	}
+}
+
+// The token is fetched as a CA fetches it: from the internet, so never from this server or its
+// network, and a server that answers may not send the fetch there with a redirect.
+func TestFetchGoesWhereACAGoes(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Server", "nginx/1.26.3")
+		http.Redirect(w, r, "http://169.254.169.254/latest/meta-data/", http.StatusFound)
+	}))
+	defer srv.Close()
+	if _, _, _, err := New(nil).Fetch(t.Context(), srv.URL+acmechallenge.Prefix+"t"); !errors.Is(err, safefetch.ErrBlocked) {
+		t.Fatalf("a loopback address: %v", err)
+	}
+	loopback := netip.MustParseAddr("127.0.0.1")
+	fetch := fetcher(func(a netip.Addr) error {
+		if a == loopback {
+			return nil // this test's server stands for one on the internet
+		}
+		return safefetch.PublicOnly(a)
+	})
+	_, _, _, err := fetch(t.Context(), srv.URL+acmechallenge.Prefix+"t")
+	var redirect *acmechallenge.RedirectError
+	if !errors.As(err, &redirect) || redirect.Status != http.StatusFound || redirect.Server != "nginx/1.26.3" || !errors.Is(err, safefetch.ErrBlocked) {
+		t.Fatalf("a redirect to the metadata service: %v", err)
 	}
 }
 
