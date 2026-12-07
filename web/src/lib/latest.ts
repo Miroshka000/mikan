@@ -17,3 +17,24 @@ export function onlyLatest() {
     },
   };
 }
+
+/**
+ * Loads of the one of several things that is on screen (a subscription, by its address): only
+ * its own start, and only its latest lands. show(key) names the one on screen; next(key) is
+ * onlyLatest's next() for it and null for any other, which loads nothing: a reload made for a
+ * subscription switched from (a device renamed after the switch) neither calls off the load of
+ * the one on screen nor puts its own answer in its place.
+ */
+export function onlyLatestOf<K>() {
+  const loads = onlyLatest();
+  let shown: K | undefined;
+  return {
+    show(key: K) {
+      shown = key;
+    },
+    next(key: K): AbortSignal | null {
+      return key === shown ? loads.next() : null;
+    },
+    stop: loads.stop,
+  };
+}

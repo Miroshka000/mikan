@@ -10,7 +10,7 @@ import { Button, Skeleton } from "../components/ui";
 import { t, useLocale } from "../i18n";
 import { subDicts } from "../i18n/sub";
 import { appLink, type IconSource } from "./apps";
-import { onlyLatest } from "../lib/latest";
+import { onlyLatest, onlyLatestOf } from "../lib/latest";
 import { hashParams, initData, json, okData, openOutside, pageURL, postJSON, request, subRoot, tgEvent, tgMode, tokenOf, webShopMode } from "./net";
 import { applyCSS, applyLook, PLATFORMS, readPage, titleOf, type DocView, type PagePublic } from "./page";
 import { FreePlan, loadShop, Shop, type ShopData } from "./shop";
@@ -87,14 +87,18 @@ function SubPage({ onPage }: { onPage: (p: PagePublic) => void }) {
   // Each of these is loaded on its own (the first time, a switch of the subscription, a
   // refresh after a payment, a retry) and only its latest load lands: a late answer of the
   // subscription switched from, or an older one of this, never takes a fresher one's place.
-  const [loads] = useState(() => ({ info: onlyLatest(), session: onlyLatest(), offers: onlyLatest(), packages: onlyLatest() }));
+  // A subscription's info and packages load only while it is the one on screen: a reload made
+  // for the one switched from (a device renamed after the switch) would call off the load of
+  // the one on screen and leave it on the skeleton.
+  const [loads] = useState(() => ({ info: onlyLatestOf<string>(), session: onlyLatest(), offers: onlyLatest(), packages: onlyLatestOf<string>() }));
   useEffect(() => () => Object.values(loads).forEach((l) => l.stop()), [loads]);
 
   // A failure shows only while nothing of that address is on screen: a refresh that fails
   // leaves what is there.
   const loadInfo = useCallback(
-    (url: string) => {
-      const signal = loads.info.next();
+    async (url: string) => {
+      const signal = loads.info.next(url);
+      if (!signal) return;
       return request(url + "/info", { signal })
         .then((r) => json<Info>(r))
         .then((d) => {
@@ -144,8 +148,9 @@ function SubPage({ onPage }: { onPage: (p: PagePublic) => void }) {
   // The traffic packages and the device on sale for a subscription: a load that fails keeps
   // those of the same subscription and drops another's.
   const loadPackages = useCallback(
-    (url: string) => {
-      const signal = loads.packages.next();
+    async (url: string) => {
+      const signal = loads.packages.next(url);
+      if (!signal) return;
       const tok = tokenOf(url);
       return loadShop(subRoot, initData, tok, signal)
         .then((data) => {
@@ -237,9 +242,11 @@ function SubPage({ onPage }: { onPage: (p: PagePublic) => void }) {
   // loads of a switch cancel what the previous one still waits for.
   useEffect(() => {
     if (!subURL) return;
+    loads.info.show(subURL);
+    loads.packages.show(subURL);
     void loadInfo(subURL);
     if (tgMode) void loadPackages(subURL);
-  }, [subURL, loadInfo, loadPackages]);
+  }, [subURL, loads, loadInfo, loadPackages]);
 
   // The Mini App opens with the page for everyone: the subscriber's own (a group's own page
   // and brand) takes its place once their subscription is on screen. One that does not come
