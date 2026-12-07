@@ -1,4 +1,11 @@
 //! Install the external subscription relay with its own HTTPS listener.
+//!
+//! What it keeps in STATE (root's, 0700): acme/, the relay user's certificates, mounted at
+//! ACME_MOUNT; and token, the Subscriptions key, a file the relay's user alone reads (0400),
+//! mounted read-only at TOKEN_MOUNT, which MIKAN_SUB_TOKEN_FILE names in the container:
+//! `docker inspect` shows the path, not the key. A relay set up before the key file had the
+//! key in relay.env, passed with --env-file into its environment; a rerun reads the key from
+//! there once and removes the file when the relay runs on the key file.
 
 use std::fs::{self, DirBuilder};
 use std::io::{ErrorKind, IsTerminal, Write};
@@ -16,11 +23,20 @@ use crate::{config, docker, lock, net, ops, release};
 const CONTAINER: &str = "mikan-sub";
 const BACKUP_CONTAINER: &str = "mikan-sub-before-update";
 const STATE: &str = "/etc/mikan-sub";
-const ACME_DIR: &str = "/etc/mikan-sub/acme";
-const ENV_FILE: &str = "/etc/mikan-sub/relay.env";
+/// The names in STATE.
+const ACME: &str = "acme";
+const TOKEN_FILE: &str = "token";
+const LEGACY_ENV: &str = "relay.env";
 const ACME_MOUNT: &str = "/data/acme";
+const TOKEN_MOUNT: &str = "/run/secrets/mikan_sub_token";
 const ENTRYPOINT: &str = "/usr/local/bin/mikan-sub";
+/// The key given to this installer, and the key in a relay's environment of before.
 const TOKEN_VAR: &str = "MIKAN_SUB_TOKEN";
+/// Where the relay reads its key.
+const TOKEN_FILE_VAR: &str = "MIKAN_SUB_TOKEN_FILE";
+/// The first release whose relay reads its key from a file (TOKEN_FILE_VAR): an older one
+/// takes it from its environment only, which this installer does not write any more.
+const TOKEN_FILE_SINCE: &str = "0.5.2.1-rc.17";
 
 #[derive(clap::Args)]
 pub struct Options {
@@ -69,6 +85,10 @@ pub fn install(opts: Options) -> Result<()> {
     ensure!(valid_path(&opts.path), "--path must be the first segment of a subscription link");
     let version = opts.release.as_deref().unwrap_or_else(|| crate::version());
     ensure!(release::valid_version(version), "use a published Mikan release for --release");
+    ensure!(
+        reads_token_file(version),
+        "the relay of mikan {version} takes its key only from its environment, where docker inspect shows it: install a relay of mikan {TOKEN_FILE_SINCE} or later (the panel's settings give the command of its own release)"
+    );
 
     let _lock = lock::acquire(lock::Wait::Block, &mut crate::out)?;
     run_quiet("curl", &["--version"]).context("install curl to verify the relay over HTTPS")?;
@@ -78,7 +98,7 @@ pub fn install(opts: Options) -> Result<()> {
         !system::succeeds("docker", &["container", "inspect", BACKUP_CONTAINER]),
         "Check 'docker ps -a': {BACKUP_CONTAINER} still exists from an earlier update. Recover or remove the backup before retrying."
     );
-    let saved_token = saved_token()?;
+    let saved_token = saved_token(Path::new(STATE))?;
     let existing_email = if has_container {
         ensure!(saved_token.is_some(), "the installed relay configuration is missing");
         inspect_relay_email()?
@@ -89,7 +109,7 @@ pub fn install(opts: Options) -> Result<()> {
 
     let interactive = std::io::stdin().is_terminal();
     let fresh = saved_token.is_none();
-    let (token, new_key) = relay_key(saved_token, opts.new_key, interactive, upstream, &opts.path)?;
+    let token = relay_key(saved_token, opts.new_key, interactive, upstream, &opts.path)?;
 
     let email = match opts.email.or(existing_email) {
         Some(email) => email,
@@ -101,10 +121,10 @@ pub fn install(opts: Options) -> Result<()> {
     let image = release::at_version(version)?.reference();
     crate::out(&format!("Pulling the signed release image for mikan {version}."));
     docker::pull(&image, |_| {})?;
-    let acme_mount = format!("type=bind,src={ACME_DIR},dst={ACME_MOUNT}");
-    let args = relay_args(&image, &domain, email, upstream, &opts.path, &acme_mount);
+    let args = relay_args(&image, &domain, email, upstream, &opts.path);
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let check = || verify(&domain, &format!("/{}/tg", opts.path));
-    put_relay(&args, &token, Here { has_container, fresh, new_key }, check)?;
+    put_relay(&args, &token, Here { has_container, fresh }, check)?;
     crate::out(&format!("HTTPS and the relay are working locally on {domain}."));
     if interactive {
         let sample = ops::read_install_input("Test subscription URL from this panel (Enter to skip): ")?;
@@ -117,8 +137,8 @@ pub fn install(opts: Options) -> Result<()> {
     Ok(())
 }
 
-/// The key the relay is to run with, accepted by the panel, and whether it is a new one.
-fn relay_key(saved: Option<String>, ask_new: bool, interactive: bool, upstream: &str, path: &str) -> Result<(String, bool)> {
+/// The key the relay is to run with, accepted by the panel.
+fn relay_key(saved: Option<String>, ask_new: bool, interactive: bool, upstream: &str, path: &str) -> Result<String> {
     let (token, new_key) = match key_source(saved, std::env::var(TOKEN_VAR).ok(), ask_new) {
         Key::Saved(token) => (token, false),
         Key::New(Some(token)) => (token, true),
@@ -134,7 +154,7 @@ fn relay_key(saved: Option<String>, ask_new: bool, interactive: bool, upstream: 
         }
     })?;
     crate::out("The panel accepted the subscription key.");
-    Ok((token, new_key))
+    Ok(token)
 }
 
 /// What there is of a relay on this server before the run.
@@ -143,24 +163,46 @@ struct Here {
     has_container: bool,
     /// No saved key: nothing of a relay here.
     fresh: bool,
-    /// The key is not the saved one.
-    new_key: bool,
 }
 
 /// Starts the relay with args, or replaces the one there; check says whether it serves.
 fn put_relay(args: &[&str], token: &str, here: Here, check: impl FnOnce() -> Result<()>) -> Result<()> {
-    if here.new_key && !here.fresh {
-        // The key the panel just accepted replaces the saved one before the new container
-        // reads it. A rollback restores the old container with the key it was made with.
-        config::write_private(Path::new(ENV_FILE), format!("{TOKEN_VAR}={token}\n").as_bytes())?;
+    let state = Path::new(STATE);
+    if !here.fresh {
+        // The new container reads its key from the key file: the key the panel just accepted
+        // replaces the saved one, and a relay of before the file gets one. A rollback brings
+        // back the old container, which reads the file too, or has its key in its environment.
+        write_token(state, token)?;
     }
     if here.has_container {
-        return update_relay(args, check);
+        update_relay(args, check)?;
+    } else {
+        start_relay(args, here.fresh.then_some(token))?;
+        check().context(
+            "mikan-sub remains running. Check DNS, TCP ports 80 and 443, and 'docker logs mikan-sub', then retry the subscription URL.",
+        )?;
     }
-    start_relay(args, here.fresh.then_some(token))?;
-    check().context(
-        "mikan-sub remains running. Check DNS, TCP ports 80 and 443, and 'docker logs mikan-sub', then retry the subscription URL.",
-    )
+    retire_legacy_env(state)
+}
+
+/// Whether the relay of version reads its key from the key file.
+fn reads_token_file(version: &str) -> bool {
+    !release::newer(TOKEN_FILE_SINCE, version)
+}
+
+/// The key file in state, for the relay's user alone.
+fn write_token(state: &Path, token: &str) -> Result<()> {
+    config::write_secret(&state.join(TOKEN_FILE), token.as_bytes(), PANEL_UID)
+}
+
+/// Removes the environment file of a relay set up before the key file, with the key in it,
+/// once the relay runs on the key file.
+fn retire_legacy_env(state: &Path) -> Result<()> {
+    let env = state.join(LEGACY_ENV);
+    match fs::remove_file(&env) {
+        Err(e) if e.kind() != ErrorKind::NotFound => Err(e).with_context(|| format!("remove {}", env.display())),
+        _ => Ok(()),
+    }
 }
 
 fn https_uri(input: &str) -> Option<ureq::http::Uri> {
@@ -210,22 +252,39 @@ fn check_ports() -> Result<()> {
     Ok(())
 }
 
-fn saved_token() -> Result<Option<String>> {
-    let state = match fs::symlink_metadata(STATE) {
-        Ok(state) => state,
+/// The key of the relay set up on this server: its key file, or the environment file of a
+/// relay set up before it. None when there is no relay here. state is this user's (root's)
+/// and closed to others, and so are the files read from it.
+fn saved_token(state: &Path) -> Result<Option<String>> {
+    let meta = match fs::symlink_metadata(state) {
+        Ok(meta) => meta,
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e).context("read relay state directory"),
     };
-    ensure!(state.is_dir() && state.uid() == 0 && state.mode() & 0o077 == 0, "{STATE} must be a private root-owned directory");
-    let env = fs::symlink_metadata(ENV_FILE).context("read relay environment file metadata")?;
-    ensure!(env.is_file() && env.uid() == 0 && env.mode() & 0o077 == 0, "{ENV_FILE} must be a private root-owned file");
-    ensure!(fs::symlink_metadata(ACME_DIR)?.is_dir(), "{ACME_DIR} must be a directory");
-    let data = fs::read_to_string(ENV_FILE).context("read saved subscription key")?;
+    let me = rustix::process::geteuid().as_raw();
+    ensure!(meta.is_dir() && meta.uid() == me && meta.mode() & 0o077 == 0, "{} must be a private root-owned directory", state.display());
+    let acme = state.join(ACME);
+    ensure!(fs::symlink_metadata(&acme)?.is_dir(), "{} must be a directory", acme.display());
+    if let Some(token) = read_private(&state.join(TOKEN_FILE))? {
+        return Ok(Some(token.trim().to_owned()));
+    }
+    let data = read_private(&state.join(LEGACY_ENV))?.context("the relay's subscription key is missing")?;
     let token = data
         .lines()
-        .find_map(|line| line.strip_prefix("MIKAN_SUB_TOKEN="))
+        .find_map(|line| line.strip_prefix(TOKEN_VAR)?.strip_prefix('='))
         .context("the relay environment file has no subscription key")?;
     Ok(Some(token.to_owned()))
+}
+
+/// A plain file nobody but its owner reads; None when it is not there.
+fn read_private(path: &Path) -> Result<Option<String>> {
+    let meta = match fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e).with_context(|| format!("read {}", path.display())),
+    };
+    ensure!(meta.is_file() && meta.mode() & 0o077 == 0, "{} must be a private file", path.display());
+    fs::read_to_string(path).map(Some).with_context(|| format!("read {}", path.display()))
 }
 
 fn inspect_relay_email() -> Result<Option<String>> {
@@ -235,7 +294,7 @@ fn inspect_relay_email() -> Result<Option<String>> {
     let config = system::output("docker", &["container", "inspect", "--format", &template, CONTAINER])
         .context("inspect the installed mikan-sub container")?;
     let (layout, args) = config.split_once('\n').context("read installed relay arguments")?;
-    ensure!(layout.trim_end() == format!("{ENTRYPOINT} {ACME_DIR}"), "{CONTAINER} was not created by this installer");
+    ensure!(layout.trim_end() == format!("{ENTRYPOINT} {STATE}/{ACME}"), "{CONTAINER} was not created by this installer");
     let args: Vec<String> = serde_json::from_str(args).context("decode installed relay arguments")?;
     let (pairs, _) = args.as_chunks::<2>();
     Ok(pairs.iter().find(|pair| pair[0] == "-email").map(|pair| pair[1].clone()))
@@ -243,14 +302,15 @@ fn inspect_relay_email() -> Result<Option<String>> {
 
 fn start_relay(args: &[&str], new_token: Option<&str>) -> Result<()> {
     let _critical = crate::signals::critical();
+    let state = Path::new(STATE);
     if new_token.is_some() {
-        DirBuilder::new().mode(0o700).create(STATE)?;
+        DirBuilder::new().mode(0o700).create(state)?;
     }
     let result = (|| {
         if let Some(token) = new_token {
-            DirBuilder::new().mode(0o700).create(ACME_DIR)?;
-            chown(ACME_DIR, Some(PANEL_UID), Some(PANEL_UID))?;
-            config::write_private(Path::new(ENV_FILE), format!("{TOKEN_VAR}={token}\n").as_bytes())?;
+            DirBuilder::new().mode(0o700).create(state.join(ACME))?;
+            chown(state.join(ACME), Some(PANEL_UID), Some(PANEL_UID))?;
+            write_token(state, token)?;
         }
         run_quiet("docker", args)?;
         if let Err(e) = run_quiet("docker", &["start", CONTAINER]) {
@@ -262,9 +322,9 @@ fn start_relay(args: &[&str], new_token: Option<&str>) -> Result<()> {
         Ok(())
     })();
     if new_token.is_some() && result.is_err() && !system::succeeds("docker", &["container", "inspect", CONTAINER]) {
-        let _ = fs::remove_file(ENV_FILE);
-        let _ = fs::remove_dir(ACME_DIR);
-        let _ = fs::remove_dir(STATE);
+        let _ = fs::remove_file(state.join(TOKEN_FILE));
+        let _ = fs::remove_dir(state.join(ACME));
+        let _ = fs::remove_dir(state);
     }
     result
 }
@@ -315,9 +375,14 @@ fn replace_relay(
     docker(&["rm", BACKUP_CONTAINER]).context("mikan-sub was updated; could not remove the stopped backup container")
 }
 
-fn relay_args<'a>(image: &'a str, domain: &'a str, email: &'a str, upstream: &'a str, path: &'a str, acme_mount: &'a str) -> Vec<&'a str> {
+/// `docker create` of the relay. Its key is a read-only file and the container's environment
+/// holds the file's path only.
+fn relay_args(image: &str, domain: &str, email: &str, upstream: &str, path: &str) -> Vec<String> {
+    let acme_mount = format!("type=bind,src={STATE}/{ACME},dst={ACME_MOUNT}");
+    let token_mount = format!("type=bind,src={STATE}/{TOKEN_FILE},dst={TOKEN_MOUNT},readonly");
+    let token_env = format!("{TOKEN_FILE_VAR}={TOKEN_MOUNT}");
     // Inside the bridge namespace the relay can bind low ports as an unprivileged user.
-    vec![
+    [
         "create",
         "--name",
         CONTAINER,
@@ -347,9 +412,11 @@ fn relay_args<'a>(image: &'a str, domain: &'a str, email: &'a str, upstream: &'a
         "--memory",
         "512m",
         "--mount",
-        acme_mount,
-        "--env-file",
-        ENV_FILE,
+        acme_mount.as_str(),
+        "--mount",
+        token_mount.as_str(),
+        "--env",
+        token_env.as_str(),
         "--entrypoint",
         ENTRYPOINT,
         image,
@@ -364,6 +431,9 @@ fn relay_args<'a>(image: &'a str, domain: &'a str, email: &'a str, upstream: &'a
         "-data",
         ACME_MOUNT,
     ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect()
 }
 
 fn check_key(upstream: &str, path: &str, key: &str) -> Result<()> {
@@ -490,29 +560,113 @@ mod tests {
 
     #[test]
     fn relay_uses_native_acme_with_resource_limits() {
-        let mount = format!("type=bind,src={ACME_DIR},dst={ACME_MOUNT}");
-        let args = relay_args("mikan:ci", "sub.example", "", "https://panel.example:8443", "subscriptions", &mount);
+        let args = relay_args("mikan:ci", "sub.example", "", "https://panel.example:8443", "subscriptions");
         for pair in [
             ["--network", "bridge"],
             ["--publish", "80:80"],
             ["--publish", "443:443"],
             ["--pids-limit", "64"],
             ["--memory", "512m"],
-            ["--mount", mount.as_str()],
+            ["--mount", "type=bind,src=/etc/mikan-sub/acme,dst=/data/acme"],
             ["--log-driver", "json-file"],
             ["--log-opt", "max-size=10m"],
             ["--log-opt", "max-file=3"],
             ["--cap-drop", "ALL"],
             ["--security-opt", "no-new-privileges:true"],
-            ["--env-file", ENV_FILE],
             ["-domain", "sub.example"],
             ["-data", "/data/acme"],
         ] {
             assert!(args.windows(2).any(|window| window == pair), "{pair:?}");
         }
-        assert!(args.contains(&"--read-only"));
-        assert!(!args.contains(&"-http"));
-        assert!(!args.contains(&"--privileged"));
+        assert!(args.iter().any(|a| a == "--read-only"));
+        assert!(!args.iter().any(|a| a == "-http"));
+        assert!(!args.iter().any(|a| a == "--privileged"));
+    }
+
+    // docker inspect shows where the relay reads its key, never the key: the file is mounted
+    // read-only, and nothing of the environment file of before is passed.
+    #[test]
+    fn the_relays_key_is_a_read_only_file() {
+        let args = relay_args("mikan:ci", "sub.example", "", "https://panel.example:8443", "subscriptions");
+        for pair in [
+            ["--mount", "type=bind,src=/etc/mikan-sub/token,dst=/run/secrets/mikan_sub_token,readonly"],
+            ["--env", "MIKAN_SUB_TOKEN_FILE=/run/secrets/mikan_sub_token"],
+        ] {
+            assert!(args.windows(2).any(|window| window == pair), "{pair:?}");
+        }
+        assert!(!args.iter().any(|a| a == "--env-file" || a.contains("MIKAN_SUB_TOKEN=") || a.contains(LEGACY_ENV)), "{args:?}");
+    }
+
+    fn state_dir(name: &str) -> std::path::PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("sub-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join(ACME)).unwrap();
+        fs::set_permissions(&d, fs::Permissions::from_mode(0o700)).unwrap();
+        d
+    }
+
+    // The key file is the relay's user's alone; a rerun writes it again.
+    #[test]
+    fn the_key_file_is_the_relay_users_alone() {
+        use std::os::unix::fs::PermissionsExt;
+        let state = state_dir("token");
+        let key = format!("mk_{}", "Ab12".repeat(10));
+        write_token(&state, &key).unwrap();
+        write_token(&state, &key).unwrap();
+        let meta = fs::metadata(state.join(TOKEN_FILE)).unwrap();
+        assert_eq!(meta.permissions().mode() & 0o777, 0o400);
+        if system::is_root() {
+            assert_eq!((meta.uid(), meta.gid()), (PANEL_UID, PANEL_UID), "the relay runs as {PANEL_UID}");
+        }
+        assert_eq!(fs::read_to_string(state.join(TOKEN_FILE)).unwrap(), key);
+        fs::remove_dir_all(&state).unwrap();
+    }
+
+    // A relay set up before the key file has its key in relay.env: a rerun takes it from there,
+    // and the file goes once the relay runs on the key file. Only private files are read.
+    #[test]
+    fn the_saved_key_moves_from_the_environment_file_to_the_key_file() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let state = state_dir("saved");
+        assert!(saved_token(&state.join("none")).unwrap().is_none(), "no relay here");
+        assert!(saved_token(&state).is_err(), "a state with neither file");
+        let env = state.join(LEGACY_ENV);
+        config::write_private(&env, b"MIKAN_SUB_TOKEN=mk_old\n").unwrap();
+        assert_eq!(saved_token(&state).unwrap().as_deref(), Some("mk_old"));
+        write_token(&state, "mk_old").unwrap();
+        retire_legacy_env(&state).unwrap();
+        retire_legacy_env(&state).unwrap();
+        assert!(!env.exists());
+        assert_eq!(saved_token(&state).unwrap().as_deref(), Some("mk_old"), "from the key file now");
+
+        // Not a private plain file: refused, whatever it holds.
+        let token = state.join(TOKEN_FILE);
+        fs::set_permissions(&token, fs::Permissions::from_mode(0o444)).unwrap();
+        assert!(saved_token(&state).is_err(), "readable by others");
+        fs::remove_file(&token).unwrap();
+        let elsewhere = std::env::temp_dir().join(format!("sub-elsewhere-{}", std::process::id()));
+        config::write_private(&elsewhere, b"mk_link").unwrap();
+        symlink(&elsewhere, &token).unwrap();
+        assert!(saved_token(&state).is_err(), "a link");
+        fs::remove_file(&elsewhere).unwrap();
+        fs::remove_file(&token).unwrap();
+        fs::set_permissions(&state, fs::Permissions::from_mode(0o755)).unwrap();
+        write_token(&state, "mk_old").unwrap();
+        assert!(saved_token(&state).is_err(), "a state directory others may read");
+        fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::remove_dir_all(&state).unwrap();
+    }
+
+    // An older relay reads its key from its environment only: this installer does not make one.
+    #[test]
+    fn a_relay_older_than_the_key_file_is_not_installed() {
+        for ok in [TOKEN_FILE_SINCE, "0.5.2.1", "0.5.3.0", "1.0.0-rc.1"] {
+            assert!(reads_token_file(ok), "{ok}");
+        }
+        for old in ["0.5.2.1-rc.16", "0.5.2.0", "0.5.1.3", "0.4.5"] {
+            assert!(!reads_token_file(old), "{old}");
+        }
     }
 
     #[test]
