@@ -180,7 +180,53 @@ type noChanges struct{}
 func (noChanges) PoliciesChanged() {}
 func (noChanges) SlotsChanged()    {}
 
+// NewPanel wires the panel: its services, the API's dependencies, the subscriptions and the
+// server, one subsystem after another.
 func NewPanel(st *store.Store, o Options) (*Panel, error) {
+	w := newWiring(st, o)
+	w.support()
+	w.nodes()
+	w.users()
+	w.inbounds()
+	w.domain()
+	w.certs()
+	w.addons()
+	w.billing()
+	w.telegram()
+	w.upkeep()
+	w.importer()
+	w.subPreviews()
+	w.address()
+	apiHandler, _, err := api.New(w.deps)
+	if err != nil {
+		return nil, err
+	}
+	if err := w.subscriptions(); err != nil {
+		return nil, err
+	}
+	w.server(apiHandler)
+	return w.p, nil
+}
+
+// wiring is what NewPanel's steps share: the panel made so far and the API's dependencies.
+type wiring struct {
+	p       *Panel
+	st      *store.Store
+	o       Options
+	set     *settings.Settings
+	pool    *domain.Pool
+	hub     *events.Hub
+	changes domain.Changes
+	deps    api.Deps
+	// subBase is the subscriptions' address, panelSubBase the one on the panel's own port.
+	subBase, panelSubBase func(ctx context.Context) string
+	promos                *promo.Service
+	addonPages            *addonpages.Pages
+	// subHandler is made last: the previews reach it once it is there.
+	subHandler *subsrc.Handler
+}
+
+func newWiring(st *store.Store, o Options) *wiring {
 	set := settings.New(st.Q)
 	p := &Panel{
 		Settings:  set,
@@ -192,17 +238,43 @@ func NewPanel(st *store.Store, o Options) (*Panel, error) {
 		log:       o.Log,
 	}
 	pool := domain.NewPool(st, o.Now)
-	// The feed of events for addons: what changes users, devices, nodes and payments is
-	// written in its own transaction, and the hub wakes the addons reading it.
-	hub := events.NewHub()
-	var changes domain.Changes = noChanges{}
-	deps := api.Deps{
-		Version: o.Version, Store: st, Settings: set, Sessions: p.sessions,
-		IPLimit: p.ipLimit, UserLimit: p.userLimit, TOTP: auth.NewTOTPGuard(),
-		TrustProxy: o.TrustProxy, Log: o.Log, Now: o.Now, Pool: pool,
+	return &wiring{
+		p: p, st: st, o: o, set: set, pool: pool,
+		// The feed of events for addons: what changes users, devices, nodes and payments is
+		// written in its own transaction, and the hub wakes the addons reading it.
+		hub:     events.NewHub(),
+		changes: noChanges{},
+		deps: api.Deps{
+			Version: o.Version, Store: st, Settings: set, Sessions: p.sessions,
+			IPLimit: p.ipLimit, UserLimit: p.userLimit, TOTP: auth.NewTOTPGuard(),
+			TrustProxy: o.TrustProxy, Log: o.Log, Now: o.Now, Pool: pool,
+		},
+		subBase:      subBaseOf(set, set.SubEndpoint),
+		panelSubBase: subBaseOf(set, set.PanelSubEndpoint),
 	}
-	p.Support = support.New(st, o.Now, o.Log)
-	p.Support.SetSwitch(func(ctx context.Context) (string, error) {
+}
+
+// subBaseOf is the subscriptions' address at the endpoint end gives, with their secret path;
+// "" while there is none.
+func subBaseOf(set *settings.Settings, end func(context.Context) (settings.Endpoint, error)) func(ctx context.Context) string {
+	return func(ctx context.Context) string {
+		ep, err := end(ctx)
+		if err != nil || ep.URL() == "" {
+			return ""
+		}
+		paths, err := set.Paths(ctx)
+		if err != nil {
+			return ""
+		}
+		return ep.URL() + "/" + paths.Sub
+	}
+}
+
+// support wires the support access: off whatever the setting says with SupportOff.
+func (w *wiring) support() {
+	o, set := w.o, w.set
+	w.p.Support = support.New(w.st, o.Now, o.Log)
+	w.p.Support.SetSwitch(func(ctx context.Context) (string, error) {
 		if o.SupportOff {
 			return support.OffEnv, nil
 		}
@@ -212,40 +284,57 @@ func NewPanel(st *store.Store, o Options) (*Panel, error) {
 		}
 		return support.OffSetting, nil
 	})
-	p.Support.SetBot(o.SupportBot)
-	deps.Support = p.Support
-	if o.Connect != nil {
-		p.Nodes = nodesync.NewManager(st, set, pool, o.Connect, o.Log, o.Now)
-		p.Nodes.SetEvents(hub)
-		changes = p.Nodes
-		deps.Online = p.Nodes.Online
-		deps.NodeOnline = p.Nodes.OnlineByNode
-		deps.ResetSlots = p.Nodes.ResetSlots
-		deps.Nodes = p.Nodes
-		p.NodeUpdates = nodeupdate.New(st, set, p.Nodes, o.Version, o.Log, o.Now)
-		deps.NodeUpdates = p.NodeUpdates
-		tune := o.Autotune
-		if tune == (autotune.Options{}) {
-			tune = autotune.DefaultOptions()
-		}
-		p.Tuner = autotune.New(st, set, p.Nodes, p.Nodes, o.Log, o.Now, tune)
-		deps.Tuner = p.Tuner
+	w.p.Support.SetBot(o.SupportBot)
+	w.deps.Support = w.p.Support
+}
+
+// nodes wires the nodes' syncer, their updates and the automatic moves, when the panel runs
+// nodes (Connect): the syncer is then what the changes are told to.
+func (w *wiring) nodes() {
+	o, p := w.o, w.p
+	if o.Connect == nil {
+		return
 	}
+	p.Nodes = nodesync.NewManager(w.st, w.set, w.pool, o.Connect, o.Log, o.Now)
+	p.Nodes.SetEvents(w.hub)
+	w.changes = p.Nodes
+	w.deps.Online = p.Nodes.Online
+	w.deps.NodeOnline = p.Nodes.OnlineByNode
+	w.deps.ResetSlots = p.Nodes.ResetSlots
+	w.deps.Nodes = p.Nodes
+	p.NodeUpdates = nodeupdate.New(w.st, w.set, p.Nodes, o.Version, o.Log, o.Now)
+	w.deps.NodeUpdates = p.NodeUpdates
+	tune := o.Autotune
+	if tune == (autotune.Options{}) {
+		tune = autotune.DefaultOptions()
+	}
+	p.Tuner = autotune.New(w.st, w.set, p.Nodes, p.Nodes, o.Log, o.Now, tune)
+	w.deps.Tuner = p.Tuner
+}
+
+// users wires the users and what the subscriptions' port and domain hang on.
+func (w *wiring) users() {
+	o, deps := w.o, &w.deps
 	deps.PanelCert = o.PanelCert
 	deps.SubPort, deps.SubPortError = o.SubPort, o.SubPortError
 	deps.SubDomain = o.SubDomain
 	if o.SubCerts != nil {
 		deps.SubCerts = o.SubCerts
 	}
-	deps.Changes = changes
-	deps.Users = domain.NewUsers(st, pool, changes, o.Now)
-	deps.Users.SetEvents(hub)
-	// The nodes try a new listener before it is saved, when the panel runs them.
+	deps.Changes = w.changes
+	deps.Users = domain.NewUsers(w.st, w.pool, w.changes, o.Now)
+	deps.Users.SetEvents(w.hub)
+}
+
+// inbounds wires the inbounds' rules: the nodes try a new listener before it is saved, when
+// the panel runs them.
+func (w *wiring) inbounds() {
+	o, p, deps := w.o, w.p, &w.deps
 	var dryRun domain.DryRun
 	if p.Nodes != nil {
 		dryRun = p.Nodes
 	}
-	deps.Inbounds = domain.NewInbounds(st, dryRun, o.Now)
+	deps.Inbounds = domain.NewInbounds(w.st, dryRun, o.Now)
 	if p.Nodes != nil {
 		// A relay made for a new exit keeps off the ports other programs hold on its server.
 		deps.Inbounds.SetHostLookup(p.Nodes.HostPorts)
@@ -259,18 +348,28 @@ func NewPanel(st *store.Store, o Options) (*Panel, error) {
 		deps.Resolve = domain.SystemResolve
 	}
 	deps.Inbounds.SetResolver(deps.Resolve)
+}
+
+// domain wires the ingress lists, the routing, the devices and the rest of the business rules.
+func (w *wiring) domain() {
+	o, p, deps := w.o, w.p, &w.deps
 	// The panel alone downloads the ingress lists; the nodes get their networks with their
 	// state, so a new download is a change of it.
-	p.lists = filters.NewLists(filters.ListsDeps{Store: st, Changed: changes.SlotsChanged, Resolve: deps.Resolve, Log: o.Log, Now: o.Now, Version: o.Version})
+	p.lists = filters.NewLists(filters.ListsDeps{Store: w.st, Changed: w.changes.SlotsChanged, Resolve: deps.Resolve, Log: o.Log, Now: o.Now, Version: o.Version})
 	deps.IngressLists = p.lists
-	deps.Routing = p.newRouting(st, set, o, deps.Resolve, changes.SlotsChanged)
+	deps.Routing = p.newRouting(w.st, w.set, o, deps.Resolve, w.changes.SlotsChanged)
 	deps.RoutingGeo = p.geoBases
-	deps.Devices = domain.NewDevices(st, pool, changes, o.Now)
-	deps.Devices.SetEvents(hub)
-	p.st, p.devices, p.users = st, deps.Devices, deps.Users
-	deps.Packages = domain.NewPackages(st, o.Now)
-	deps.Campaigns = domain.NewCampaigns(st, o.Now)
-	deps.Balancer = domain.NewBalancer(st, o.Now, o.Log)
+	deps.Devices = domain.NewDevices(w.st, w.pool, w.changes, o.Now)
+	deps.Devices.SetEvents(w.hub)
+	p.st, p.devices, p.users = w.st, deps.Devices, deps.Users
+	deps.Packages = domain.NewPackages(w.st, o.Now)
+	deps.Campaigns = domain.NewCampaigns(w.st, o.Now)
+	deps.Balancer = domain.NewBalancer(w.st, o.Now, o.Log)
+}
+
+// certs wires the certificates: the panel's, the nodes' and their checks.
+func (w *wiring) certs() {
+	o, p, deps := w.o, w.p, &w.deps
 	if o.Certs != nil {
 		deps.Cert, deps.RenewCert, deps.RenewCertNow = o.Certs.Status, o.Certs.Renew, o.Certs.RenewNow
 		deps.SetCert, deps.ClearCert = o.Certs.SetCustom, o.Certs.ClearCustom
@@ -285,69 +384,63 @@ func NewPanel(st *store.Store, o Options) (*Panel, error) {
 			if dns == nil {
 				dns = dnscheck.New()
 			}
-			deps.CheckCerts = checkCerts(st, set, o.Certs, o.SubCerts, o.TLS, p.Nodes, o.NodesACME, dns)
+			deps.CheckCerts = checkCerts(w.st, w.set, o.Certs, o.SubCerts, o.TLS, p.Nodes, o.NodesACME, dns)
 		}
 	}
 	deps.NodeCerts = o.NodeCerts
 	deps.ForgetNode = forgetNodeFiles(o)
-	subBase := func(ctx context.Context) string {
-		ep, err := set.SubEndpoint(ctx)
-		if err != nil || ep.URL() == "" {
-			return ""
-		}
-		paths, err := set.Paths(ctx)
-		if err != nil {
-			return ""
-		}
-		return ep.URL() + "/" + paths.Sub
-	}
-	panelSubBase := func(ctx context.Context) string {
-		ep, err := set.PanelSubEndpoint(ctx)
-		if err != nil || ep.URL() == "" {
-			return ""
-		}
-		paths, err := set.Paths(ctx)
-		if err != nil {
-			return ""
-		}
-		return ep.URL() + "/" + paths.Sub
-	}
+}
+
+// addons wires the addons with their pages, the webhooks and the host's channel.
+func (w *wiring) addons() {
+	o, p, deps := w.o, w.p, &w.deps
 	p.Addons = addons.New(o.DataDir, o.AddonsCatalog, o.Version, o.Log, o.Now)
 	if o.AddonsCommunity != "" {
 		p.Addons.SetCommunityURL(o.AddonsCommunity)
 	}
 	p.Addons.SetDev(o.Dev)
 	deps.Addons = p.Addons
-	addonPages := addonpages.New(addonpages.Deps{Addons: p.Addons, Store: st.Q, Log: o.Log, Now: o.Now})
-	deps.Pages = addonPages
-	p.Webhooks = webhooks.New(webhooks.Deps{Store: st, Hub: hub, Log: o.Log, Now: o.Now, Version: o.Version})
+	w.addonPages = addonpages.New(addonpages.Deps{Addons: p.Addons, Store: w.st.Q, Log: o.Log, Now: o.Now})
+	deps.Pages = w.addonPages
+	p.Webhooks = webhooks.New(webhooks.Deps{Store: w.st, Hub: w.hub, Log: o.Log, Now: o.Now, Version: o.Version})
 	deps.Webhooks = p.Webhooks
 	deps.DNS = o.DNS
 	deps.Reach, deps.Geo = o.Reach, o.Geo
 	deps.DataDir = o.DataDir
 	deps.Logs, deps.Host = o.Logs, hostchan.New(o.DataDir)
-	promos := promo.New(st, o.Now)
-	promos.Changed = deps.Users.Changed
-	p.Billing = billing.New(billing.Deps{Store: st, Settings: set, Users: deps.Users, Log: o.Log, Now: o.Now, TrustProxy: o.TrustProxy,
+}
+
+// billing wires the sales with the promo codes.
+func (w *wiring) billing() {
+	o, p, deps := w.o, w.p, &w.deps
+	w.promos = promo.New(w.st, o.Now)
+	w.promos.Changed = deps.Users.Changed
+	p.Billing = billing.New(billing.Deps{Store: w.st, Settings: w.set, Users: deps.Users, Log: o.Log, Now: o.Now, TrustProxy: o.TrustProxy,
 		MaxLinks: model.MaxLinks,
-		Addons:   deps.Addons, SubBase: panelSubBase, CheckoutBase: subBase, Promo: promos, Events: hub,
+		Addons:   deps.Addons, SubBase: w.panelSubBase, CheckoutBase: w.subBase, Promo: w.promos, Events: w.hub,
 		TopupWaiting: func(ctx context.Context, t db.Topup) { p.tellAdminOfTopup(ctx, t) }})
-	deps.Billing, deps.SubBase = p.Billing, subBase
+	deps.Billing, deps.SubBase = p.Billing, w.subBase
+}
+
+// telegram wires the gateway to Telegram, the API for addons with the bot's backend, and the
+// admin's side of the bot.
+func (w *wiring) telegram() {
+	o, p, deps, st, hub := w.o, w.p, &w.deps, w.st, w.hub
 	// The bot may reach Telegram through a node when the panel's server cannot.
 	var tunnel func(ctx context.Context, nodeID int64, addr string) (net.Conn, error)
 	if p.Nodes != nil {
 		tunnel = p.Nodes.Tunnel
 	}
-	p.Gateway = tgate.New(tgate.Deps{Store: st, Settings: set, API: o.TelegramAPI, Log: o.Log, Now: o.Now, Billing: p.Billing, Tunnel: tunnel})
+	p.Gateway = tgate.New(tgate.Deps{Store: st, Settings: w.set, API: o.TelegramAPI, Log: o.Log, Now: o.Now, Billing: p.Billing, Tunnel: tunnel})
 	// The bot's screens, which run as an addon, see the panel through the Panel API: Local
 	// answers their calls (botpanel.RPCHandler).
-	backend := &botpanel.Local{Store: st, Settings: set, Binder: deps.Devices, Users: deps.Users, Billing: p.Billing, Gateway: p.Gateway, SubBase: subBase, Now: o.Now,
+	backend := &botpanel.Local{Store: st, Settings: w.set, Binder: deps.Devices, Users: deps.Users, Billing: p.Billing, Gateway: p.Gateway, SubBase: w.subBase, Now: o.Now,
 		// Telegram apps refuse a Mini App on a self-signed certificate.
 		MiniApp: func() bool { return o.Certs != nil && o.Certs.Trusted() }}
 	// The panel's API for addons, with the Bot API proxy over the gateway for the addon that
 	// holds the bot.
 	p.AddonsAPI = panelapi.New(panelapi.Deps{Addons: p.Addons, Store: st, Hub: hub, Log: o.Log, Now: o.Now,
-		Telegram: p.Gateway, Settings: set, SubBase: subBase, Bot: botpanel.RPCHandler(backend), Users: deps.Users,
+		Telegram: p.Gateway, Settings: w.set, SubBase: w.subBase, Bot: botpanel.RPCHandler(backend), Users: deps.Users,
 		Inbounds: deps.Inbounds, Changes: deps.Changes, NodeState: nodeState(p.Nodes)})
 	// What the bot says comes from the bot addon (the official one is installed by itself,
 	// botaddon.go): the panel tells it through events, and keeps the broadcasts and the
@@ -365,13 +458,18 @@ func NewPanel(st *store.Store, o Options) (*Panel, error) {
 	deps.Telegram, deps.Gateway = p.Telegram, p.Gateway
 	p.Support.SetNotifier(p.tellAdminOfSupport)
 	p.Billing.SetTelegram(p.Gateway)
+}
+
+// upkeep wires the panel's updates, the infrastructure alerts, the backups and WARP.
+func (w *wiring) upkeep() {
+	o, p, deps, set := w.o, w.p, &w.deps, w.set
 	p.Updates = updates.New(o.DataDir, o.Version, o.Releases, o.Log, o.Now)
 	deps.Updates = p.Updates
 	var certStatus infraalerts.CertificateSource
 	if o.Certs != nil {
 		certStatus = o.Certs.Status
 	}
-	p.Alerts = infraalerts.New(st, settings.Cached(st.Q, loopSettingsTTL), p.Nodes, p.Tuner, certStatus, p.Updates, p.Gateway, o.Log, o.Now)
+	p.Alerts = infraalerts.New(w.st, settings.Cached(w.st.Q, loopSettingsTTL), p.Nodes, p.Tuner, certStatus, p.Updates, p.Gateway, o.Log, o.Now)
 	if p.NodeUpdates != nil {
 		p.Alerts.WatchNodeUpdates(p.NodeUpdates)
 	}
@@ -386,7 +484,12 @@ func NewPanel(st *store.Store, o Options) (*Panel, error) {
 	p.Backups = tgbackup.New(selfDump, set, p.Gateway, o.DataDir, serverName, o.Now, o.Log)
 	deps.Backups = p.Backups
 	deps.Warp = warp.Client{API: o.WarpAPI}
-	importer := panelimport.NewImporter(st, deps.Users, nil, o.Now, o.Log)
+}
+
+// importer wires the import from other panels.
+func (w *wiring) importer() {
+	o, set := w.o, w.set
+	importer := panelimport.NewImporter(w.st, w.deps.Users, nil, o.Now, o.Log)
 	// The old links are checked as the panel the users came from signs them.
 	importer.Done = func(ctx context.Context, kind panelimport.Kind) {
 		// Only the panels whose links need the secret; Remnawave's are looked up as they are.
@@ -402,26 +505,34 @@ func NewPanel(st *store.Store, o Options) (*Panel, error) {
 		c, err := billing.LoadConfig(ctx, settings.New(q))
 		return model.BalanceConfig(c.Balance), err
 	}
-	deps.Importer = importer
-	p.Importer = importer
-	// The subscriptions' handler comes later; the preview reaches it once it is there.
-	var subHandler *subsrc.Handler
+	w.deps.Importer = importer
+	w.p.Importer = importer
+}
+
+// subPreviews wires the API's previews to the subscriptions' handler, which comes later: they
+// reach it once it is there.
+func (w *wiring) subPreviews() {
+	deps := &w.deps
 	deps.RoutesPreview = func(ctx context.Context, req subsrc.PreviewRequest) (subsrc.Preview, error) {
-		return subHandler.Preview(ctx, req)
+		return w.subHandler.Preview(ctx, req)
 	}
 	deps.CheckTemplate = func(ctx context.Context, core submodel.Core, src string) error {
-		return subHandler.CheckTemplate(ctx, core, src)
+		return w.subHandler.CheckTemplate(ctx, core, src)
 	}
 	deps.TemplatePreview = func(ctx context.Context, req subsrc.TemplatePreview) (subsrc.Preview, error) {
-		return subHandler.PreviewTemplate(ctx, req)
+		return w.subHandler.PreviewTemplate(ctx, req)
 	}
-	deps.HappLink = func(ctx context.Context, u db.User) (string, error) { return subHandler.HappLink(ctx, u) }
-	deps.ServerNames = func(ctx context.Context) (map[int64]string, error) { return subHandler.ServerNames(ctx) }
+	deps.HappLink = func(ctx context.Context, u db.User) (string, error) { return w.subHandler.HappLink(ctx, u) }
+	deps.ServerNames = func(ctx context.Context) (map[int64]string, error) { return w.subHandler.ServerNames(ctx) }
 	deps.SubPreview = func(ctx context.Context, u db.User, in subsrc.PreviewInput) (subsrc.UserPreview, error) {
-		return subHandler.PreviewUser(ctx, u, in)
+		return w.subHandler.PreviewUser(ctx, u, in)
 	}
-	// What hangs on the panel's address follows it, whoever changed it.
-	p.address = &addressFollower{set: set, formers: o.Formers, certs: o.Certs, subCerts: o.SubCerts, names: o.Names, nodes: p.Nodes,
+}
+
+// address wires what hangs on the panel's address: it follows the address, whoever changed it.
+func (w *wiring) address() {
+	o, p, deps := w.o, w.p, &w.deps
+	p.address = &addressFollower{set: w.set, formers: o.Formers, certs: o.Certs, subCerts: o.SubCerts, names: o.Names, nodes: p.Nodes,
 		inbounds: deps.Inbounds, gateway: p.Gateway, log: o.Log, now: o.Now}
 	deps.AddressChanged = func(ctx context.Context) {
 		if err := p.address.Check(ctx); err != nil {
@@ -449,20 +560,46 @@ func NewPanel(st *store.Store, o Options) (*Panel, error) {
 		}
 		p.address.formerDropped(ctx, name)
 	}
-	apiHandler, _, err := api.New(deps)
-	if err != nil {
-		return nil, err
-	}
+}
+
+// subscriptions makes the web bundle's pages and the subscriptions' handler.
+func (w *wiring) subscriptions() error {
+	o, p, deps := w.o, w.p, &w.deps
+	var err error
 	p.spa, err = server.NewSPA(o.Web, "index.html")
 	if err != nil {
-		return nil, fmt.Errorf("web bundle: %w", err)
+		return fmt.Errorf("web bundle: %w", err)
 	}
 	var subPageHandler http.Handler
 	if sp, err := server.NewSPA(o.Web, "sub.html"); err == nil {
 		p.subPage, subPageHandler = sp, sp
 	}
-	pages := subpage.NewService(st.Q)
-	cfgDeps := subsrc.ConfigDeps{Settings: set, Q: st.Q, Pages: pages, Log: o.Log, Now: o.Now, SubBase: subBase}
+	pages := subpage.NewService(w.st.Q)
+	subHandler := subsrc.NewHandler(w.st, w.subConfig(pages), subPageHandler, o.Now, deps.Devices, o.TrustProxy)
+	w.subHandler = subHandler
+	subHandler.SetBalancer(deps.Balancer)
+	subHandler.SetLogger(o.Log)
+	subHandler.SetTelegram(p.Gateway)
+	subHandler.SetReissuer(deps.Users)
+	subHandler.SetShop(p.Billing)
+	subHandler.SetPromo(w.promos)
+	subHandler.SetPages(pages)
+	subHandler.SetReportNotice(p.tellAdminOfReport)
+	p.subs = subHandler
+	// What the mikan apps report of their servers: the nodes' view and the automatic moves
+	// read it from the database (device_reports).
+	subHandler.SetReports(devreport.New(w.st, o.Now))
+	return nil
+}
+
+// subConfig is the subscriptions' config. A subscription is fetched by every app of every
+// user every hour or so, and building its config reads some twenty settings and every node
+// and takes a node's certificate from disk. It is kept for a few seconds, and dropped at once
+// when this process changes a setting, a node or a node's certificate, or anyone changes what
+// the clients connect to (the connections' version moved).
+func (w *wiring) subConfig(pages *subpage.Service) func(ctx context.Context) (subsrc.Config, error) {
+	o, p := w.o, w.p
+	cfgDeps := subsrc.ConfigDeps{Settings: w.set, Q: w.st.Q, Pages: pages, Log: o.Log, Now: o.Now, SubBase: w.subBase}
 	if p.Nodes != nil {
 		cfgDeps.Nodes = subNodes{p.Nodes}
 	}
@@ -470,11 +607,6 @@ func NewPanel(st *store.Store, o Options) (*Panel, error) {
 		cfgDeps.TLS = tlsPins{o.TLS}
 	}
 	buildSubCfg := func(ctx context.Context) (subsrc.Config, error) { return subsrc.LoadConfig(ctx, cfgDeps) }
-	// A subscription is fetched by every app of every user every hour or so, and building
-	// its config reads some twenty settings and every node and takes a node's certificate
-	// from disk. It is kept for a few seconds, and dropped at once when this process changes
-	// a setting, a node or a node's certificate, or anyone changes what the clients connect
-	// to (the connections' version moved).
 	cache := &configCache{now: o.Now, gen: func() uint64 {
 		g := settings.Generation()
 		if p.Nodes != nil {
@@ -484,25 +616,17 @@ func NewPanel(st *store.Store, o Options) (*Panel, error) {
 			g += o.NodeCerts.Generation()
 		}
 		return g
-	}, version: st.Q.GetSubConnVersion}
-	subCfg := func(ctx context.Context) (subsrc.Config, error) { return cache.get(ctx, buildSubCfg) }
-	subHandler = subsrc.NewHandler(st, subCfg, subPageHandler, o.Now, deps.Devices, o.TrustProxy)
-	subHandler.SetBalancer(deps.Balancer)
-	subHandler.SetLogger(o.Log)
-	subHandler.SetTelegram(p.Gateway)
-	subHandler.SetReissuer(deps.Users)
-	subHandler.SetShop(p.Billing)
-	subHandler.SetPromo(promos)
-	subHandler.SetPages(pages)
-	subHandler.SetReportNotice(p.tellAdminOfReport)
-	p.subs = subHandler
-	// What the mikan apps report of their servers: the nodes' view and the automatic moves
-	// read it from the database (device_reports).
-	subHandler.SetReports(devreport.New(st, o.Now))
+	}, version: w.st.Q.GetSubConnVersion}
+	return func(ctx context.Context) (subsrc.Config, error) { return cache.get(ctx, buildSubCfg) }
+}
 
+// server makes the server: the admin's API and pages, the subscriptions, the site strangers
+// see, the nodes' hello and the address probe.
+func (w *wiring) server(apiHandler http.Handler) {
+	o, p, set, st := w.o, w.p, w.set, w.st
 	adminMux := http.NewServeMux()
 	adminMux.Handle("/api/", apiHandler)
-	adminMux.Handle(addonpages.Prefix, addonPages)
+	adminMux.Handle(addonpages.Prefix, w.addonPages)
 	// What a browser installs the panel as (Settings → General → App on this device).
 	adminMux.Handle("/manifest.webmanifest", server.Manifest(func(ctx context.Context) (server.ManifestInfo, error) {
 		name, err := set.String(ctx, settings.KeyPanelAppName)
@@ -517,9 +641,9 @@ func NewPanel(st *store.Store, o Options) (*Panel, error) {
 		return server.ManifestInfo{Name: server.AppName(name, brand), Lang: lang}, err
 	}))
 	adminMux.Handle("/", p.spa)
-	p.server = server.New(adminMux, subHandler)
-	p.server.SetSubscriptionRelay(api.SubscriptionRelay(deps, subHandler))
-	p.server.SetLegacy(subHandler.Legacy())
+	p.server = server.New(adminMux, w.subHandler)
+	p.server.SetSubscriptionRelay(api.SubscriptionRelay(w.deps, w.subHandler))
+	p.server.SetLegacy(w.subHandler.Legacy())
 	if o.DataDir != "" {
 		set := settings.New(st.Q)
 		p.server.SetSite(server.OwnSite(filepath.Join(o.DataDir, "www"), settingsCached(func(ctx context.Context) (string, error) {
@@ -534,7 +658,6 @@ func NewPanel(st *store.Store, o Options) (*Panel, error) {
 		p.server.SetSelf(p.selfAddr.Prober.Serve)
 	}
 	p.Handler = p.server
-	return p, nil
 }
 
 // SubOnly is what the subscription port serves: the subscription path alone.
