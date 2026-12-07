@@ -3,7 +3,7 @@ import { api, errorText, unwrap } from "../../../api/client";
 import { qk } from "../../../api/hooks";
 import { useToast } from "../../../components/toast";
 import { t } from "../../../i18n";
-import { bundleSize, SiteBundle } from "../../../lib/site-builder";
+import { bundleSize, SITE_HTML_MAX_BYTES, SiteBundle, textBytes } from "../../../lib/site-builder";
 import { pruneImages } from "./images";
 import type { EditorStore } from "./store";
 
@@ -11,14 +11,22 @@ export const sitePageKey = ["site-page"] as const;
 
 export type SaveTarget = { everywhere: boolean; max: number; panelHas: boolean; nodes: { id: number; name: string; has: boolean }[] };
 
-/** The site is larger than the panel keeps. */
+/** The site is larger than the panel keeps: its files, or its first page in one file even with no picture inside. */
 export class TooLarge extends Error {
   constructor(
     readonly size: number,
     readonly max: number,
+    readonly part: "files" | "single" = "files",
   ) {
     super("too large");
   }
+}
+
+/** What the error of a save says: the site's size against the panel's limit, or the panel's own word. */
+function saveErrorText(e: unknown): string {
+  if (!(e instanceof TooLarge)) return errorText(e);
+  const kb = (n: number) => Math.ceil(n / 1024);
+  return e.part === "single" ? t("siteBuilder.singleTooLarge") : t("siteBuilder.tooLarge", { size: kb(e.size), max: kb(e.max) });
 }
 
 /**
@@ -33,13 +41,16 @@ export function useSaveSite(store: EditorStore) {
     mutationFn: async (target: SaveTarget) => {
       const editing = store.doc;
       const doc = pruneImages(editing);
-      const { files, single } = await new SiteBundle(doc).build();
+      const { files, single, dropped } = await new SiteBundle(doc).build();
       const size = bundleSize(files);
       if (size > target.max) throw new TooLarge(size, target.max);
+      // The bundle leaves pictures out of the copy to fit; a page too big without any is the text's.
+      const singleSize = textBytes(single);
+      if (singleSize > SITE_HTML_MAX_BYTES) throw new TooLarge(singleSize, SITE_HTML_MAX_BYTES, "single");
       await unwrap(api.PUT("/api/v1/settings/site-page", { body: { doc: JSON.stringify(doc), html: single, files } }));
       store.markSaved(editing);
       const failed: string[] = [];
-      if (!target.everywhere) return failed;
+      if (!target.everywhere) return { failed, dropped };
       if (!target.panelHas) await unwrap(api.PATCH("/api/v1/settings", { body: { site_template: "custom" } }));
       for (const n of target.nodes) {
         if (n.has) continue;
@@ -49,16 +60,14 @@ export function useSaveSite(store: EditorStore) {
           failed.push(n.name);
         }
       }
-      return failed;
+      return { failed, dropped };
     },
-    onSuccess: (failed, target) => {
+    onSuccess: ({ failed, dropped }, target) => {
       if (failed.length) toast.error(t("siteBuilder.failedNodes", { names: failed.join(", ") }));
       else toast.ok(target.everywhere ? t("siteBuilder.savedEverywhere") : t("siteBuilder.saved"));
+      if (dropped) toast.ok(t("siteBuilder.singleDropped", { n: dropped }));
       for (const key of [sitePageKey, qk.settings, qk.nodes]) void qc.invalidateQueries({ queryKey: key });
     },
-    onError: (e) => {
-      const kb = (n: number) => Math.ceil(n / 1024);
-      toast.error(e instanceof TooLarge ? t("siteBuilder.tooLarge", { size: kb(e.size), max: kb(e.max) }) : errorText(e));
-    },
+    onError: (e) => toast.error(saveErrorText(e)),
   });
 }

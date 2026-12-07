@@ -176,7 +176,9 @@
     "saved": "The site is saved",
     "savedEverywhere": "The site stands on the panel and on every node",
     "failedNodes": "The site is saved, but was not set on the nodes: {names}",
-    "tooLarge": "The site takes {size} KB and {max} KB fit: remove some pictures"
+    "tooLarge": "The site takes {size} KB and {max} KB fit: remove some pictures",
+    "singleTooLarge": "The first page in one file, which the nodes' protocols show, is over 1 MB even without pictures: shorten its text",
+    "singleDropped": "Pictures left out of the first page in one file for the nodes' protocols: {n}. With them it is over 1 MB."
   },
   "common": {
     "add": "Add",
@@ -883,6 +885,7 @@
       "page_bad_path": "A site cannot have such a file",
       "page_not_html": "This is not an HTML page",
       "page_too_large": "The site is larger than it may be",
+      "site_html_too_large": "The first page in one file is over 1 MB: take some pictures off the first page",
       "bad_billing": "Check the server billing fields",
       "balance_currency_in_use": "The balance currency cannot change while balances hold money, top-ups wait or balance payments may still be refunded",
       "topup_currency": "The top-up was in another balance currency: it cannot be approved, reject it and ask the client to top up again",

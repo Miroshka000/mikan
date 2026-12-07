@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BLOCK_KINDS, bundleSize, KINDS, parseDoc, SiteBundle, SiteGenerator, SiteRenderer, type Assets, type SiteDoc } from "./index";
+import { BLOCK_KINDS, bundleSize, KINDS, parseDoc, SITE_HTML_MAX_BYTES, SiteBundle, SiteGenerator, SiteRenderer, textBytes, type Assets, type SiteDoc } from "./index";
 
 const served: Assets = { font: (family, file) => `/fonts/${family.id}-${file.script}.woff2`, image: (id) => `/img/${id}.jpg` };
 const make = (seed: string, lang: "ru" | "en", kind?: (typeof KINDS)[number]) => new SiteGenerator().random(seed, lang, kind);
@@ -104,6 +104,35 @@ describe("the front page builder", () => {
     expect(single).toContain("data:image/jpeg;base64,AAAA");
     expect(single).not.toContain("@font-face");
     expect(single).not.toMatch(/src="\//);
+  });
+
+  it("keeps the one-file copy within the panel's limit: pictures past it are left out", async () => {
+    vi.stubGlobal("fetch", async () => ({ ok: true, arrayBuffer: async () => new Uint8Array([1, 2, 3, 4]).buffer }));
+    const doc = make("installation-a", "ru", "gallery");
+    // About 900 KB of picture inside the copy: two of them do not fit in 1 MiB, one does.
+    const big = "A".repeat(900_000);
+    doc.images.first = { type: "image/jpeg", data: big, w: 4, h: 3 };
+    doc.images.second = { type: "image/png", data: big, w: 4, h: 3 };
+    doc.pages[0]!.blocks[0]!.image = "first";
+    doc.pages[0]!.blocks.push({ id: "g1", t: "gallery", title: "Работы", works: [{ title: "Вторая", image: "second" }] });
+    const { files, single, dropped } = await new SiteBundle(doc).build();
+    expect(textBytes(single)).toBeLessThanOrEqual(SITE_HTML_MAX_BYTES);
+    expect(dropped).toBe(1);
+    // The first picture of the page stays; the gallery's work gets its own drawing instead.
+    expect(single).toContain("data:image/jpeg;base64,");
+    expect(single).not.toContain("data:image/png;base64,");
+    expect(single).toMatch(/<svg[^>]*aria-label="Вторая"/);
+    // The site's own files keep every picture.
+    expect(files.filter((f) => f.type.startsWith("image/"))).toHaveLength(2);
+  });
+
+  it("keeps every picture of a copy within the limit, and counts bytes as UTF-8", async () => {
+    vi.stubGlobal("fetch", async () => ({ ok: true, arrayBuffer: async () => new Uint8Array([1]).buffer }));
+    const doc = make("installation-a", "ru", "recipes");
+    doc.images.pic = { type: "image/jpeg", data: "AAAA", w: 4, h: 3 };
+    doc.pages[0]!.blocks[0]!.image = "pic";
+    expect((await new SiteBundle(doc).build()).dropped).toBe(0);
+    expect(textBytes("ё")).toBe(2);
   });
 
   it("reads back only a document of its own", () => {
