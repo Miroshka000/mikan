@@ -25,3 +25,8 @@ export function moveId(ids: readonly number[], i: number, step: -1 | 1): number[
 export function orderChanged(ids: readonly number[], saved: readonly number[]): boolean {
   return !sameOrder(ids, saved);
 }
+
+/** An order to keep as a draft over the saved one: none when it is the saved order itself. */
+export function draftOrder(next: number[], saved: readonly number[]): number[] | null {
+  return sameOrder(next, saved) ? null : next;
+}

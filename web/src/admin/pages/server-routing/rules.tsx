@@ -11,9 +11,8 @@ import { SortableList } from "../../../components/sortable";
 import { Switch } from "../../../components/switch";
 import { useToast } from "../../../components/toast";
 import { t } from "../../../i18n";
-import { sameOrder } from "../server-order/model";
 import { focusMoved } from "../settings/sub-page/reorder";
-import { moveId, orderIds } from "../tariffs/reorder";
+import { draftOrder, moveId, orderIds } from "../tariffs/reorder";
 import { ruleInput, ruleTarget, withRule, withRuleOrder, type Profile, type Rule } from "./model";
 import { RemoveConfirm, RuleChips } from "./parts";
 import { ruleName, targetLabel, type Names } from "./text";
@@ -69,9 +68,11 @@ function useRuleMoves(profile: Profile, byId: ReadonlyMap<number, Rule>) {
   const ids = orderIds(draft, saved);
   // The drag's last order, kept as it comes: the drop may come before a render shows it.
   const dragged = useRef<number[] | null>(null);
+  // An order back where it was saved is no draft (Escape puts the rule back with no drop):
+  // the list follows the server again, and neither a later drop nor an arrow sends it.
   const reorder = (next: number[]) => {
-    dragged.current = next;
-    setDraft(next);
+    dragged.current = draftOrder(next, saved);
+    setDraft(dragged.current);
   };
   const drop = () => {
     const next = dragged.current;
@@ -79,9 +80,9 @@ function useRuleMoves(profile: Profile, byId: ReadonlyMap<number, Rule>) {
     if (next) commit(next);
   };
   const commit = (next: number[]) => {
-    if (sameOrder(next, saved)) return setDraft(null);
-    setDraft(next);
-    order.mutate(next, { onSettled: () => setDraft(null) });
+    const changed = draftOrder(next, saved);
+    setDraft(changed);
+    if (changed) order.mutate(changed, { onSettled: () => setDraft(null) });
   };
   const move = (i: number, step: -1 | 1) => {
     const id = ids[i]!;
