@@ -2,45 +2,49 @@
 // in its own group or else its tariff's; a group's servers stand in for the tariff's, and its
 // appearance goes over the panel's settings. One group opens in its own editor (GroupEditor).
 import { useState } from "react";
-import { ApiError, errorText } from "../../../api/client";
-import { groupActions, useGroupMutation, useGroups } from "../../../api/hooks";
-import { Confirm, Drawer } from "../../../components/overlay";
+import { errorText } from "../../../api/client";
+import { groupActions, qk, useGroupMutation, useGroups, useOrderMutation } from "../../../api/hooks";
+import { Drawer, useConfirmAction } from "../../../components/overlay";
 import { QueryBoundary } from "../../../components/query";
 import { useToast } from "../../../components/toast";
 import { Skeleton } from "../../../components/ui";
 import { t } from "../../../i18n";
+import { fieldErrors, onFormError } from "../../../lib/fields";
+import { focusMoved, moved } from "../../../lib/reorder";
 import { GroupEditor } from "./editor";
 import { GroupForm, type GroupDraft } from "./form";
 import { groupServersDraft, type Group } from "./model";
-import { GroupRow } from "./row";
+import { groupDownId, GroupRow, groupUpId } from "./row";
 
 const EMPTY: GroupDraft = { name: "", emoji: "", color: "gray", servers: groupServersDraft() };
-
-/** The API's refusals of a form by field: the name taken, the servers chosen. */
-function fieldErrors(e: unknown): Record<string, string | undefined> {
-  return e instanceof ApiError ? e.fields : {};
-}
-
-/** A refusal the form shows by its fields; anything else is a toast. */
-const byField = (e: unknown) => Object.keys(fieldErrors(e)).length > 0;
 
 export function GroupsDrawer({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
   const groups = useGroups();
   const toast = useToast();
-  const create = useGroupMutation(groupActions.create);
-  const remove = useGroupMutation(groupActions.remove);
-  const order = useGroupMutation(groupActions.order);
+  const create = useGroupMutation(groupActions.create, { users: false });
+  // What a change of the groups reads again (useGroupMutation), the clients aside: an order moves none.
+  const order = useOrderMutation({ keys: [qk.groups, qk.tariffs, qk.inbounds], save: groupActions.order, ids: (ids: number[]) => ids, onError: (e) => toast.error(errorText(e)) });
   const [editing, setEditing] = useState<number | null>(null);
   const [fresh, setFresh] = useState(0);
-  const [removing, setRemoving] = useState<Group | null>(null);
-  const move = (list: Group[], idx: number, by: -1 | 1) => {
-    const ids = list.map((g) => g.id);
-    const to = idx + by;
-    if (order.isPending || to < 0 || to >= ids.length) return;
-    [ids[idx], ids[to]] = [ids[to]!, ids[idx]!];
-    order.mutate(ids, { onError: (e) => toast.error(errorText(e)) });
+  const removing = useConfirmAction({
+    mutationFn: (g: Group) => groupActions.remove(g.id),
+    invalidate: [qk.groups, qk.users, qk.tariffs, qk.inbounds],
+    okText: (g) => t("groups.deleted", { name: g.name }),
+    title: (g) => t("groups.deleteTitle", { name: g.name }),
+    text: (g) => {
+      const only = g.hosts.filter((h) => h.mode === "only").length;
+      return only > 0 ? `${t("groups.deleteText", { n: g.users })} ${t("groups.deleteHosts", { n: only })}` : t("groups.deleteText", { n: g.users });
+    },
+    confirm: t("common.delete"),
+    danger: true,
+  });
+  const [said, setSaid] = useState("");
+  const move = (list: Group[], i: number, step: -1 | 1) => {
+    const g = list[i]!;
+    order.mutate(moved(list, i, step).map((x) => x.id));
+    setSaid(t("reorder.moved", { name: g.name, n: i + step + 1, total: list.length }));
+    focusMoved(step, groupUpId(g.id), groupDownId(g.id));
   };
-  const only = removing ? removing.hosts.filter((h) => h.mode === "only").length : 0;
   // The group open in its editor, as the list has it now: a save shows at once, a group
   // deleted elsewhere closes the editor.
   const current = editing === null ? undefined : groups.data?.find((g) => g.id === editing);
@@ -67,9 +71,8 @@ export function GroupsDrawer({ open, onOpenChange }: { open: boolean; onOpenChan
                   setFresh((n) => n + 1);
                   toast.ok(t("groups.created", { name: g.name }));
                 },
-                onError: (e) => {
-                  if (!byField(e)) toast.error(errorText(e));
-                },
+                // A refusal of a field (the name taken, the servers chosen) shows under it; any other is a toast.
+                onError: (e) => onFormError(e, toast),
               })
             }
           />
@@ -95,10 +98,9 @@ export function GroupsDrawer({ open, onOpenChange }: { open: boolean; onOpenChan
                       group={g}
                       first={idx === 0}
                       last={idx === list.length - 1}
-                      ordering={order.isPending}
                       onMove={list.length > 1 ? (by) => move(list, idx, by) : undefined}
                       onEdit={() => setEditing(g.id)}
-                      onDelete={() => setRemoving(g)}
+                      onDelete={() => removing.ask(g)}
                     />
                   </li>
                 ))}
@@ -106,30 +108,12 @@ export function GroupsDrawer({ open, onOpenChange }: { open: boolean; onOpenChan
             )
           }
         </QueryBoundary>
+        <p className="sr-only" role="status" aria-live="polite">
+          {said}
+        </p>
       </div>
       )}
-      <Confirm
-        open={!!removing}
-        onOpenChange={(v) => !v && setRemoving(null)}
-        title={t("groups.deleteTitle", { name: removing?.name ?? "" })}
-        text={only > 0 ? `${t("groups.deleteText", { n: removing?.users ?? 0 })} ${t("groups.deleteHosts", { n: only })}` : t("groups.deleteText", { n: removing?.users ?? 0 })}
-        confirm={t("common.delete")}
-        danger
-        loading={remove.isPending}
-        onConfirm={() =>
-          removing &&
-          remove.mutate(removing.id, {
-            onSuccess: () => {
-              setRemoving(null);
-              toast.ok(t("groups.deleted", { name: removing.name }));
-            },
-            onError: (e) => {
-              setRemoving(null);
-              toast.error(errorText(e));
-            },
-          })
-        }
-      />
+      {removing.dialog}
     </Drawer>
   );
 }

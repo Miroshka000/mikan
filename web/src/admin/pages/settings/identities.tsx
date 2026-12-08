@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, ApiError, errorText, unwrap, type Schemas } from "../../../api/client";
 import { meQuery, qk } from "../../../api/hooks";
 import { CardHead, FormActions } from "../../../components/layout";
-import { Confirm } from "../../../components/overlay";
+import { useConfirmAction } from "../../../components/overlay";
 import { QueryBoundary } from "../../../components/query";
 import { useToast } from "../../../components/toast";
 import { Button, Field, Skeleton } from "../../../components/ui";
@@ -45,7 +45,6 @@ export function IdentitiesCard({ bare }: { bare?: boolean }) {
   const copy = useCopy();
   const [pw, setPw] = useState("");
   const [code, setCode] = useState("");
-  const [deleting, setDeleting] = useState<Schemas["IdentityView"] | null>(null);
   const [clientID, setClientID] = useState<string | null>(null);
   const [secret, setSecret] = useState("");
   const totp = !!me.data?.admin.totp_enabled;
@@ -89,14 +88,14 @@ export function IdentitiesCard({ bare }: { bare?: boolean }) {
     },
     onError: (e) => (e instanceof ApiError ? onFormError(e, toast) : toast.error(errorText(e))),
   });
-  const remove = useMutation({
-    mutationFn: (id: number) => unwrap(api.DELETE("/api/v1/auth/identities/{id}", { params: { path: { id } } })),
-    onSuccess: () => {
-      setDeleting(null);
-      void qc.invalidateQueries({ queryKey: qk.identities });
-      toast.ok(t("settings.identityDeleted"));
-    },
-    onError: (e) => toast.error(errorText(e)),
+  const deleting = useConfirmAction({
+    mutationFn: (i: Schemas["IdentityView"]) => unwrap(api.DELETE("/api/v1/auth/identities/{id}", { params: { path: { id: i.id } } })),
+    invalidate: [qk.identities],
+    okText: () => t("settings.identityDeleted"),
+    title: () => t("settings.identityDeleteTitle"),
+    text: () => t("settings.identityDeleteText"),
+    confirm: t("settings.identityUnlink"),
+    danger: true,
   });
   const saveApp = useMutation({
     mutationFn: () =>
@@ -143,7 +142,7 @@ export function IdentitiesCard({ bare }: { bare?: boolean }) {
                       {t("settings.passkeyAddedOn", { date: dateShort(r.created_at) })} · {r.last_used_at ? t("settings.passkeyUsed", { ago: ago(r.last_used_at) }) : t("settings.passkeyNeverUsed")}
                     </div>
                   </div>
-                  <Button size="sm" variant="danger" onClick={() => setDeleting(r)}>
+                  <Button size="sm" variant="danger" onClick={() => deleting.ask(r)}>
                     {t("settings.identityUnlink")}
                   </Button>
                 </li>
@@ -233,18 +232,7 @@ export function IdentitiesCard({ bare }: { bare?: boolean }) {
         </QueryBoundary>
       </details>
 
-      <Confirm
-        open={!!deleting}
-        onOpenChange={(open) => {
-          if (!open) setDeleting(null);
-        }}
-        title={t("settings.identityDeleteTitle")}
-        text={t("settings.identityDeleteText")}
-        confirm={t("settings.identityUnlink")}
-        danger
-        loading={remove.isPending}
-        onConfirm={() => deleting && remove.mutate(deleting.id)}
-      />
+      {deleting.dialog}
     </Part>
   );
 }

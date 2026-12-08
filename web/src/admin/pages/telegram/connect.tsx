@@ -9,7 +9,7 @@ import { Confirm } from "../../../components/overlay";
 import { useToast } from "../../../components/toast";
 import { Button, Field, Segmented, Skeleton } from "../../../components/ui";
 import { t } from "../../../i18n";
-import { useDraft } from "../../../lib/draft";
+import { commit, useDraft } from "../../../lib/draft";
 import { ownBotDocs } from "../market-common";
 import { rise, usePatchTelegram, type View } from "./shared";
 import { Select } from "../../../components/select";
@@ -145,7 +145,7 @@ export function RouteCard({ v }: { v: View }) {
       { route },
       {
         onSuccess: (r) => {
-          setProxy("");
+          setProxy(commit("", proxy));
           const how = r.route.mode === "node" ? nodeName(r.route.node_id) : r.route.mode === "proxy" ? (r.route.proxy ?? "") : t("telegram.routeDirectShort");
           toast.ok(t("telegram.routeSaved", { how }));
         },

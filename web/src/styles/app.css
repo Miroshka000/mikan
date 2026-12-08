@@ -281,19 +281,35 @@
   .search-field { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--hairline); min-width: 280px; color: var(--ink-500); transition: border-color 0.2s, box-shadow 0.2s; }
   .search-field:focus-within { border-color: var(--mikan-600); box-shadow: 0 0 0 3px var(--ring); }
   .search-field input { flex: 1; border: 0; outline: 0; background: none; min-width: 0; color: var(--ink-900); }
-  .utable { width: 100%; border-collapse: separate; border-spacing: 0; }
+  /* The users' table (users/table.tsx) lays each row out as a grid of the same columns, not as a
+     table row: a table row cannot skip its rendering, and the list holds every client loaded, a
+     few thousand after «Показать ещё». A row off the screen skips its layout and paint
+     (content-visibility), and a change of one row lays out that row, not the whole table; the
+     roles in the markup keep it a table for screen readers. The columns do not follow the
+     longest name (a long one is cut with an ellipsis). The least widths fit the table beside the
+     full sidebar on a 1280 px screen; below their sum the table scrolls sideways in its card
+     (a row clips what overflows it). */
+  .utable {
+    --col-tick: 42px; --col-user: 176px; --col-tariff: 116px; --col-traffic: 184px;
+    --col-term: 112px; --col-devices: 92px; --col-state: 146px; --col-open: 60px;
+    display: block;
+    min-width: calc(var(--col-tick) + var(--col-user) + var(--col-tariff) + var(--col-traffic) + var(--col-term) + var(--col-devices) + var(--col-state) + var(--col-open));
+  }
+  .utable :is(thead, tbody) { display: block; }
+  .utable tr {
+    display: grid; align-items: center;
+    grid-template-columns: var(--col-tick) minmax(var(--col-user), 3fr) minmax(var(--col-tariff), 1.4fr) minmax(var(--col-traffic), 1.8fr) minmax(var(--col-term), 1.2fr) minmax(var(--col-devices), 0.5fr) minmax(var(--col-state), 0.8fr) var(--col-open);
+  }
   .utable th { text-align: left; font-size: 12px; font-weight: 500; color: var(--ink-500); padding: 8px 12px 12px; white-space: nowrap; }
-  .utable td { padding: 12px; border-top: 1px solid var(--hairline); vertical-align: middle; }
-  .utable tbody tr { cursor: pointer; transition: background-color 0.15s; }
-  .utable tbody tr:hover td { background: var(--surface-soft); }
-  .utable tbody tr.sel td { background: var(--mikan-50); }
+  .utable td { padding: 12px; overflow-wrap: anywhere; }
+  .utable tbody tr { border-top: 1px solid var(--hairline); border-radius: 12px; cursor: pointer; transition: background-color 0.15s; content-visibility: auto; contain-intrinsic-size: auto 73px; }
+  .utable tbody tr:hover { background: var(--surface-soft); }
+  .utable tbody tr.sel { background: var(--mikan-50); }
   .card.sel { box-shadow: 0 0 0 2px var(--mikan-500); }
-  .utable tbody tr:has(.row-link:focus-visible) td { background: var(--surface-soft); }
+  .utable tbody tr:has(.row-link:focus-visible) { background: var(--surface-soft); }
   .cv-auto { content-visibility: auto; contain-intrinsic-size: auto 128px; }
   .row-link { color: inherit; }
   .row-link:hover { text-decoration: underline; text-underline-offset: 3px; }
-  .utable td:first-child { border-radius: 12px 0 0 12px; }
-  .utable td:last-child { border-radius: 0 12px 12px 0; }
   .check { appearance: none; width: 18px; height: 18px; border-radius: 6px; border: 1.5px solid var(--ink-400); background: var(--surface); display: grid; place-items: center; cursor: pointer; margin: 0; transition: background-color 0.15s, border-color 0.15s; }
   .check:checked { background: var(--fill); border-color: var(--fill); }
   .check:checked::after { content: ""; width: 9px; height: 5px; border: 2px solid var(--on-fill); border-top: 0; border-right: 0; transform: translateY(-1px) rotate(-45deg); }

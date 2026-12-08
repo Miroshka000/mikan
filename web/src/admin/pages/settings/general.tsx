@@ -11,7 +11,7 @@ import { CardHead, Disclosure, FormActions } from "../../../components/layout";
 import { Button, Field, Pill, Skeleton } from "../../../components/ui";
 import { SwitchRow } from "../../../components/switch";
 import { getLocale, LOCALES, t } from "../../../i18n";
-import { useDraft } from "../../../lib/draft";
+import { commit, useDraft } from "../../../lib/draft";
 import { fieldErrors } from "../../../lib/fields";
 import { inlineMarkdown } from "../../../lib/inline-md";
 import { ago, utcHourLabel } from "../../../lib/format";
@@ -19,6 +19,7 @@ import { useSaveSettings } from "./shared";
 import { certRefusal } from "./cert-refusal";
 import { CertRefusalNote, FormerDomains } from "./former-domains";
 import { Select } from "../../../components/select";
+import { serverNow } from "../../../lib/now";
 
 const serviceForm = (s: Schemas["SettingsView"]) => ({ brand: s.brand, public_host: s.public_host, domain: s.domain, support_url: s.support_url, quiet_hour_utc: s.quiet_hour_utc });
 
@@ -48,7 +49,7 @@ export function ServiceCard({ s }: { s: Schemas["SettingsView"] }) {
     // The server trims what it keeps: the draft takes it back, or the card stayed unsaved.
     save.mutate(
       { brand: form.brand, public_host: form.public_host, domain: form.domain, support_url: form.support_url, quiet_hour_utc: form.quiet_hour_utc, ...(force ? { force_domain: true } : {}) },
-      { onSuccess: (v) => setForm(serviceForm(v)) },
+      { onSuccess: (v) => setForm(commit(serviceForm(v), form)) },
     );
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -321,16 +322,18 @@ export function UpdatesCard() {
   const put = (d: Schemas["UpdatesView"]) => qc.setQueryData(qk.updates, d);
   const fail = (e: unknown) => toast.error(errorText(e));
   const check = useMutation({ mutationFn: () => unwrap(api.POST("/api/v1/updates/check")), onSuccess: put, onError: fail });
-  // The card's switches save at once, each its own field of one PATCH.
+  // The card's switches save at once, each its own field of one PATCH. One at a time: each answer is
+  // the whole view, so a late answer of the first switch would put the second back; a read of the
+  // view under way is called off for the same reason.
   const patch = useMutation({
     mutationFn: (body: Schemas["PatchUpdatesInputBody"]) => unwrap(api.PATCH("/api/v1/updates", { body })),
+    onMutate: () => qc.cancelQueries({ queryKey: qk.updates }),
     onSuccess: (d) => {
       put(d);
       toast.ok(t("settings.saved"));
     },
     onError: fail,
   });
-  const saving = (k: keyof Schemas["PatchUpdatesInputBody"]) => patch.isPending && patch.variables?.[k] !== undefined;
   const request = useMutation({
     mutationFn: () => unwrap(api.POST("/api/v1/updates/request")),
     onSuccess: (d) => {
@@ -352,7 +355,8 @@ export function UpdatesCard() {
   const notes = v.notes[getLocale()] || v.notes.en || "";
   const running = v.host?.state === "running";
   const waiting = v.requested_at > 0 || running;
-  const stale = v.requested_at > 0 && !running && Date.now() / 1000 - v.requested_at > 120;
+  // requested_at is the server's time: its clock says whether the request is two minutes old.
+  const stale = v.requested_at > 0 && !running && serverNow() / 1000 - v.requested_at > 120;
   const lastAt = v.host?.at ? ago(v.host.at) : "";
   return (
     <section id="updates" className="card glass reveal">
@@ -406,16 +410,16 @@ export function UpdatesCard() {
       ) : null}
       <ul className="row-list mt-4 border-t border-[var(--hairline)]">
         <li>
-          <SwitchRow label={t("settings.updatesAuto")} sub={t("settings.updatesAutoSub")} checked={v.auto} disabled={saving("auto")} onChange={(on) => patch.mutate({ auto: on })} />
+          <SwitchRow label={t("settings.updatesAuto")} sub={t("settings.updatesAutoSub")} checked={v.auto} disabled={patch.isPending} onChange={(on) => patch.mutate({ auto: on })} />
         </li>
         <li>
-          <SwitchRow label={t("settings.updatesNodes")} sub={t("settings.updatesNodesSub")} checked={v.nodes_follow} disabled={saving("nodes_follow")} onChange={(on) => patch.mutate({ nodes_follow: on })} />
+          <SwitchRow label={t("settings.updatesNodes")} sub={t("settings.updatesNodesSub")} checked={v.nodes_follow} disabled={patch.isPending} onChange={(on) => patch.mutate({ nodes_follow: on })} />
         </li>
         <li>
-          <SwitchRow label={t("settings.updatesBeta")} sub={t("settings.updatesBetaSub")} checked={v.channel === "beta"} disabled={saving("channel")} onChange={(on) => patch.mutate({ channel: on ? "beta" : "stable" })} />
+          <SwitchRow label={t("settings.updatesBeta")} sub={t("settings.updatesBetaSub")} checked={v.channel === "beta"} disabled={patch.isPending} onChange={(on) => patch.mutate({ channel: on ? "beta" : "stable" })} />
         </li>
         <li>
-          <SwitchRow label={t("settings.updatesGoals")} sub={t("settings.updatesGoalsSub")} checked={v.show_goals} disabled={saving("show_goals")} onChange={(on) => patch.mutate({ show_goals: on })} />
+          <SwitchRow label={t("settings.updatesGoals")} sub={t("settings.updatesGoalsSub")} checked={v.show_goals} disabled={patch.isPending} onChange={(on) => patch.mutate({ show_goals: on })} />
         </li>
       </ul>
       <Confirm

@@ -7,6 +7,7 @@ import { CardHead } from "../../../components/layout";
 import { Switch, SwitchRow } from "../../../components/switch";
 import { Field, Segmented } from "../../../components/ui";
 import { t, tMaybe, type Key } from "../../../i18n";
+import { focusMoved, moved } from "../../../lib/reorder";
 import { MarkdownHint, TgTextPreview } from "../telegram-text";
 import { useSampleVars } from "./preview";
 import { rise, slide, type Config, type MenuButton, type TextKey, type View } from "./shared";
@@ -56,6 +57,9 @@ export function ChannelCard({ draft, setDraft, v }: { draft: Config; setDraft: (
 
 const ACTIONS = ["sub", "devices", "connect", "renew", "support", "app"] as const;
 
+const upId = (id: string) => `tg-button-up-${id}`;
+const downId = (id: string) => `tg-button-down-${id}`;
+
 function actionLabel(a: string): string {
   return tMaybe(`telegram.action.${a}`) ?? a;
 }
@@ -63,10 +67,12 @@ function actionLabel(a: string): string {
 export function MenuCard({ draft, setDraft }: { draft: Config; setDraft: (c: Config) => void }) {
   const sample = useSampleVars();
   const set = (i: number, patch: Partial<MenuButton>) => setDraft({ ...draft, buttons: draft.buttons.map((b, j) => (j === i ? { ...b, ...patch } : b)) });
-  const move = (i: number, d: -1 | 1) => {
-    const list = [...draft.buttons];
-    [list[i], list[i + d]] = [list[i + d]!, list[i]!];
-    setDraft({ ...draft, buttons: list });
+  const [said, setSaid] = useState("");
+  const move = (i: number, step: -1 | 1) => {
+    const b = draft.buttons[i]!;
+    setDraft({ ...draft, buttons: moved(draft.buttons, i, step) });
+    setSaid(t("reorder.moved", { name: b.label, n: i + step + 1, total: draft.buttons.length }));
+    focusMoved(step, upId(b.id), downId(b.id));
   };
   const add = (action: "url" | "page") => {
     setDraft({
@@ -94,10 +100,10 @@ export function MenuCard({ draft, setDraft }: { draft: Config; setDraft: (c: Con
               <div className="flex items-center gap-2">
                 <Switch checked={b.on} label={t("telegram.showButton", { name: b.label })} onChange={(on) => set(i, { on })} />
                 <input className="input h-10 min-w-0 flex-1" value={b.label} maxLength={40} onChange={(e) => set(i, { label: e.target.value })} aria-label={t("telegram.buttonLabel")} />
-                <button type="button" className="icon-btn" disabled={i === 0} onClick={() => move(i, -1)} aria-label={t("telegram.moveUp")}>
+                <button type="button" id={upId(b.id)} className="icon-btn" disabled={i === 0} onClick={() => move(i, -1)} aria-label={t("telegram.moveUp", { name: b.label })}>
                   <ArrowUp size={16} />
                 </button>
-                <button type="button" className="icon-btn" disabled={i === draft.buttons.length - 1} onClick={() => move(i, 1)} aria-label={t("telegram.moveDown")}>
+                <button type="button" id={downId(b.id)} className="icon-btn" disabled={i === draft.buttons.length - 1} onClick={() => move(i, 1)} aria-label={t("telegram.moveDown", { name: b.label })}>
                   <ArrowDown size={16} />
                 </button>
                 {custom(b) ? (
@@ -128,6 +134,9 @@ export function MenuCard({ draft, setDraft }: { draft: Config; setDraft: (c: Con
           ))}
         </AnimatePresence>
       </ul>
+      <p className="sr-only" role="status" aria-live="polite">
+        {said}
+      </p>
       <div className="mt-3 flex flex-wrap gap-2">
         <button type="button" className="chip-btn" onClick={() => add("url")} disabled={draft.buttons.length >= 20}>
           <Plus size={14} className="mr-1 inline" aria-hidden />

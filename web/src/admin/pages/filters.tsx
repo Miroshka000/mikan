@@ -9,7 +9,7 @@ import { SwitchRow } from "../../components/switch";
 import { useToast } from "../../components/toast";
 import { Field, PageHeader, Segmented, Skeleton } from "../../components/ui";
 import { t } from "../../i18n";
-import { same, useDraft } from "../../lib/draft";
+import { commit, same, useDraft } from "../../lib/draft";
 import { fieldErrors } from "../../lib/fields";
 import { splitList } from "../../lib/list";
 import { BackToAddons } from "./addon-row";
@@ -76,11 +76,9 @@ function EgressCard({ v }: { v: View }) {
   const edit = (k: "ports" | "networks" | "domains") => (ev: ChangeEvent<HTMLTextAreaElement>) => setDraft((d) => ({ ...d, [k]: ev.target.value }));
   const submit = (ev: FormEvent) => {
     ev.preventDefault();
-    // The panel puts the lists in order: the form takes them as saved.
-    save.mutate({ egress: { enabled: draft.enabled, mail: draft.mail, ports: splitList(draft.ports), networks: splitList(draft.networks), domains: splitList(draft.domains), rules: draft.rules } }, { onSuccess: (nv) => {
-      setDraft(egressDraft(nv));
-      setEditorSession((n) => n + 1);
-    } });
+    // The panel puts the lists in order: the form takes them as saved. A rule's editor open
+    // meanwhile stays with what is typed in it; one the answer moved the rules under shuts itself.
+    save.mutate({ egress: { enabled: draft.enabled, mail: draft.mail, ports: splitList(draft.ports), networks: splitList(draft.networks), domains: splitList(draft.domains), rules: draft.rules } }, { onSuccess: (nv) => setDraft(commit(egressDraft(nv), draft)) });
   };
   return (
     <section className="card glass reveal" style={{ "--i": 1 } as React.CSSProperties}>
@@ -129,7 +127,7 @@ function IngressCard({ v }: { v: View }) {
   const errors = save.variables?.ingress ? fieldErrors(save.error) : {};
   const submit = (ev: FormEvent) => {
     ev.preventDefault();
-    save.mutate({ ingress: { enabled: draft.enabled, allow: draft.mode === "allow", networks: splitList(draft.networks) } }, { onSuccess: (nv) => setDraft(ingressDraft(nv)) });
+    save.mutate({ ingress: { enabled: draft.enabled, allow: draft.mode === "allow", networks: splitList(draft.networks) } }, { onSuccess: (nv) => setDraft(commit(ingressDraft(nv), draft)) });
   };
   return (
     <section className="card glass reveal" style={{ "--i": 2 } as React.CSSProperties}>

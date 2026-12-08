@@ -6,7 +6,7 @@ import { Button, Field, Pill } from "../../../components/ui";
 import { Select } from "../../../components/select";
 import { SwitchRow } from "../../../components/switch";
 import { t } from "../../../i18n";
-import { same, useDraft } from "../../../lib/draft";
+import { commit, useDraft } from "../../../lib/draft";
 import { safeHref } from "../../../lib/url";
 import { fieldErrors } from "../../../lib/fields";
 import { FingerprintSelect } from "../../../components/fingerprint-select";
@@ -113,7 +113,7 @@ export function SubscriptionCard({ s }: { s: Schemas["SettingsView"] }) {
   const errors = fieldErrors(save.error);
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    save.mutate({ sub_group_main: form.sub_group_main.trim(), sub_group_auto: form.sub_group_auto.trim(), client_fingerprint: form.client_fingerprint }, { onSuccess: (v) => setForm(profileForm(v)) });
+    save.mutate({ sub_group_main: form.sub_group_main.trim(), sub_group_auto: form.sub_group_auto.trim(), client_fingerprint: form.client_fingerprint }, { onSuccess: (v) => setForm(commit(profileForm(v), form)) });
   };
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const proxies = (inbounds.data ?? []).filter((i) => i.enabled).map((i) => i.sub_name);
@@ -161,7 +161,7 @@ export function InactiveCard({ s }: { s: Schemas["SettingsView"] }) {
   const unknown = unknownVars(text);
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    save.mutate({ sub_inactive_text: text.trim() }, { onSuccess: (v) => setText(v.sub_inactive_text) });
+    save.mutate({ sub_inactive_text: text.trim() }, { onSuccess: (v) => setText(commit(v.sub_inactive_text, text)) });
   };
   return (
     <section className="card glass reveal" style={{ "--i": 2 } as React.CSSProperties}>
@@ -210,7 +210,7 @@ export function AppsCard({ s }: { s: Schemas["SettingsView"] }) {
     e.preventDefault();
     save.mutate(
       { sub_title: form.sub_title.trim(), sub_announce: form.sub_announce.trim(), sub_announce_url: form.sub_announce_url.trim(), brand_accent: form.brand_accent.trim(), brand_logo_url: form.brand_logo_url.trim() },
-      { onSuccess: (v) => setForm(appsForm(v)) },
+      { onSuccess: (v) => setForm(commit(appsForm(v), form)) },
     );
   };
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -358,7 +358,7 @@ export function PaymentAccessCard({ s }: { s: Schemas["SettingsView"] }) {
       ? { ...s.sub_payment_access, inbound_id: 0 }
       : { ...submitted, domains: submitted.domains.split("\n").map((host) => host.trim()).filter(Boolean) };
     save.mutate({ sub_payment_access: value }, {
-      onSuccess: (v) => setDraft((current) => same(current, submitted) ? paymentForm(v) : current),
+      onSuccess: (v) => setDraft(commit(paymentForm(v), submitted)),
     });
   };
   const fields = [

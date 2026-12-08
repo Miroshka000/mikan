@@ -5,7 +5,7 @@ import { Plus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { api, unwrap, type Schemas, type User } from "../../../api/client";
 import { onFormError } from "../../../lib/fields";
-import { qk, usePools, useUserGrants } from "../../../api/hooks";
+import { refreshUser, usePools, useUserGrants } from "../../../api/hooks";
 import { QueryBoundary } from "../../../components/query";
 import { useToast } from "../../../components/toast";
 import { Button, Field, Pill, Segmented, Skeleton } from "../../../components/ui";
@@ -87,9 +87,8 @@ function GrantForm({ u, pools, onDone }: { u: User; pools: Schemas["PoolView"][]
   const grant = useMutation({
     mutationFn: (body: Schemas["GrantInputBody"]) => unwrap(api.POST("/api/v1/users/{id}/grants", { params: { path: { id: u.id } }, body })),
     onSuccess: (g) => {
-      // The user's state, traffic and pools change with it.
-      void qc.invalidateQueries({ queryKey: qk.users });
-      void qc.invalidateQueries({ queryKey: qk.overview });
+      // The user's state, traffic and pools change with it, and the counts.
+      refreshUser(qc, u.id);
       toast.ok(t("grants.added", { bytes: bytes(g.bytes) }));
       onDone();
     },

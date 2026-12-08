@@ -6,7 +6,7 @@ import { useMutation } from "@tanstack/react-query";
 import { ArrowRight, FlaskConical, Info } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
 import { errorText, type Schemas } from "../../../api/client";
-import { routingActions, useInbounds, useNodes, useRoutingProfiles, useUsersPages } from "../../../api/hooks";
+import { routingActions, useInbounds, useNodes, useRoutingProfiles, useUsers } from "../../../api/hooks";
 import { Select } from "../../../components/select";
 import { Button, EmptyState, Field, Segmented } from "../../../components/ui";
 import { t } from "../../../i18n";
@@ -26,8 +26,8 @@ function ClientPick({ value, onChange }: { value: number; onChange: (id: number)
   const id = useId();
   const [q, setQ] = useState("");
   const query = useDebounced(q.trim());
-  const users = useUsersPages({ state: "all", q: query, hidden: "show" }, { limit: 20, poll: false });
-  const list = users.data?.pages.flatMap((p) => p.items) ?? [];
+  const users = useUsers({ state: "all", q: query, hidden: "show" }, { limit: 20, refetchInterval: false });
+  const list = users.data?.items ?? [];
   return (
     <Field label={t("serverRouting.test.client")} htmlFor={`${id}-q`} hint={t("serverRouting.test.clientHint")}>
       <input id={`${id}-q`} className="input" type="search" value={q} placeholder={t("filters.rules.search")} onChange={(e) => setQ(e.target.value)} />

@@ -14,7 +14,7 @@ type Node = Schemas["NodeInfo"];
 export const balanceKey = ["balance"] as const;
 
 export function useBalance() {
-  return useQuery({ queryKey: balanceKey, queryFn: () => unwrap(api.GET("/api/v1/balance")) });
+  return useQuery({ queryKey: balanceKey, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/balance", { signal })) });
 }
 
 /** The balance groups of the panel with their nodes' load; nothing without groups. */

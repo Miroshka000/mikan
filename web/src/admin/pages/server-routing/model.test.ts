@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { moveId } from "../tariffs/reorder";
 import {
   entryCount,
+  goneInbounds,
   extConfig,
   firstCondition,
   groupBody,
@@ -290,5 +291,13 @@ describe("the route test", () => {
     expect(testBody({ host: " youtube.com ", port: "443", network: "tcp", inbound: 0, user: 7 })).toEqual({ host: "youtube.com", port: 443, network: "tcp", user_id: 7 });
     expect(testBody({ host: "", port: "443", network: "tcp", inbound: 0, user: 0 })).toBeNull();
     expect(testBody({ host: "a.com", port: "0", network: "udp", inbound: 0, user: 0 })).toBeNull();
+  });
+});
+
+describe("a rule's protocols that are gone", () => {
+  it("names the ids no protocol has, and none while the protocols load", () => {
+    expect(goneInbounds([3, 12, 7], [{ id: 3 }, { id: 7 }])).toEqual([12]);
+    expect(goneInbounds([3], [{ id: 3 }])).toEqual([]);
+    expect(goneInbounds([12], undefined)).toEqual([]);
   });
 });

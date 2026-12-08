@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { remember, savedCheckout } from "./browser-checkout";
+import { remember, savedCheckout, settle } from "./browser-checkout";
 
 const root = "https://store.example/sub/shop";
 const purchase = { key: "a".repeat(64), subToken: "", reference: "c".repeat(64) };
@@ -48,4 +48,39 @@ test("concurrent purchases keep separate keys and provider return references", (
 test("a blocked storage write is reported to the caller without throwing", () => {
   vi.spyOn(localStorage, "setItem").mockImplementation(() => { throw new Error("storage denied"); });
   expect(remember(root, purchase)).toBe(false);
+});
+
+const HOUR = 3_600_000;
+const start = Date.UTC(2026, 11, 7, 12);
+const stored = () => Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i));
+
+test("a checkout is forgotten two days after it started, even one never paid", () => {
+  remember(root, purchase, "start", start);
+  expect(savedCheckout(root, "", null, start + 47 * HOUR)).toMatchObject(purchase);
+  expect(savedCheckout(root, "", purchase.reference, start + 49 * HOUR)).toBeNull();
+  expect(stored()).toEqual([]);
+});
+
+test("an applied checkout is kept a quarter of an hour after its link first showed, not longer", () => {
+  remember(root, purchase, "start", start);
+  const done = start + HOUR;
+  settle(root, purchase, { status: "applied" }, done);
+  // Shown again (a reload) it is not kept longer.
+  settle(root, purchase, { status: "applied" }, done + 10 * 60_000);
+  expect(savedCheckout(root, "", purchase.reference, done + 14 * 60_000)).toMatchObject(purchase);
+  expect(savedCheckout(root, "", purchase.reference, done + 16 * 60_000)).toBeNull();
+  expect(stored()).toEqual([]);
+});
+
+test("a checkout that ended otherwise is forgotten at once; one whose invoice can be asked again stays", () => {
+  remember(root, purchase, "start", start);
+  remember(root, renewal, "start", start);
+  settle(root, renewal, { status: "failed", retryable: true }, start + HOUR);
+  settle(root, renewal, { status: "pending" }, start + HOUR);
+  expect(savedCheckout(root, renewal.subToken, null, start + HOUR)).toMatchObject(renewal);
+  for (const status of ["failed", "expired", "refunded", "missing"]) {
+    remember(root, purchase, "start", start);
+    settle(root, purchase, { status }, start + HOUR);
+    expect(savedCheckout(root, "", purchase.reference, start + HOUR)).toBeNull();
+  }
 });

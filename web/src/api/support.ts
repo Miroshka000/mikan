@@ -1,7 +1,8 @@
 // Support access from both sides of it: the admin's grant (what the panel is open to, the
 // operator's journal) and what an operator sees of their own session (whoami).
 import { useQuery } from "@tanstack/react-query";
-import { api, unwrap, type Schemas } from "./client";
+import { serverNow } from "../lib/now";
+import { api, setCsrf, unwrap, type Schemas } from "./client";
 
 export type SupportGrant = Schemas["SupportGrantView"];
 export type SupportWhoami = Schemas["SupportWhoami"];
@@ -17,7 +18,12 @@ export const supportKey = {
 /** An operator's own session. A panel that answers it is being used as support; an admin gets a 403. */
 export const whoamiQuery = {
   queryKey: supportKey.whoami,
-  queryFn: ({ signal }: { signal: AbortSignal }) => unwrap(api.GET("/api/v1/support/whoami", { signal })),
+  // Each read takes the session's CSRF token, as the admin's own does (meQuery).
+  queryFn: async ({ signal }: { signal: AbortSignal }) => {
+    const who = await unwrap(api.GET("/api/v1/support/whoami", { signal }));
+    setCsrf(who.csrf_token ?? "");
+    return who;
+  },
   staleTime: 15_000,
   retry: false,
 };
@@ -45,7 +51,7 @@ export function useSupportGrants(enabled = true) {
   });
 }
 
-/** The grant is live: not ended by its time or by the admin. */
+/** The grant is live: the server called it active, and its time is not up since by the server's clock. */
 export function isLive(g: SupportGrant | null | undefined): g is SupportGrant {
-  return !!g && g.status === "active" && new Date(g.expires_at).getTime() > Date.now();
+  return !!g && g.status === "active" && new Date(g.expires_at).getTime() > serverNow();
 }

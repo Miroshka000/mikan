@@ -54,7 +54,7 @@ export function LoginPage() {
   }, [step]);
 
   const signedIn = (me: Schemas["MeBody"]) => {
-    setCsrf(me.csrf_token);
+    setCsrf(me.csrf_token, me.admin.id);
     qc.setQueryData(qk.me, me);
     // Only a path of this panel: a link made to send the admin elsewhere after signing in goes to the overview.
     const target = localPath(next);

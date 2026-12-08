@@ -21,6 +21,7 @@ import {
 import { useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { t, tMaybe, useLocale } from "../../../i18n";
+import { same } from "../../../lib/draft";
 import { useMediaQuery } from "../../../lib/media";
 import type { Target } from "../server-routing/model";
 import type { Names } from "../server-routing/text";
@@ -112,7 +113,10 @@ function useCardNodes(cards: readonly AnyCard[], graph: Graph, placed: Placed, e
       return cards.map((c) => {
         const was = old.get(c.id);
         if (!was) return toNode(c, place(c.id));
-        return { ...toNode(c, was.dragging ? was.position : place(c.id)), measured: was.measured, dragging: was.dragging } as CanvasNode;
+        const position = was.dragging ? was.position : place(c.id);
+        // A card a refetch left as it was keeps its node: the canvas draws again only the cards that changed.
+        if (was.position.x === position.x && was.position.y === position.y && same((was.data as { card: AnyCard }).card, c)) return was;
+        return { ...toNode(c, position), measured: was.measured, dragging: was.dragging } as CanvasNode;
       });
     });
   }

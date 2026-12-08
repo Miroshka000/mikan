@@ -4,7 +4,7 @@ import { Archive, ArrowUpDown, CalendarClock, Layers, Package, Pencil, Plus, Ref
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, errorText, unwrap, type Tariff } from "../../api/client";
 import { qk, useInbounds, useNodes, usePackages, usePaymentSettings, usePools, useTariffs } from "../../api/hooks";
-import { Confirm } from "../../components/overlay";
+import { Confirm, useConfirmAction } from "../../components/overlay";
 import { QueryBoundary } from "../../components/query";
 import { Tabs } from "../../components/tabs";
 import { useToast } from "../../components/toast";
@@ -12,6 +12,7 @@ import { Button, EmptyState, PageHeader, Pill, Skeleton } from "../../components
 import { t } from "../../i18n";
 import { bytes, days, months, rubles, termMonths } from "../../lib/format";
 import { nodeLabel } from "../../lib/node-label";
+import { useRecordDrawer } from "../../lib/opening";
 import { TARIFF_TABS } from "../search";
 import { LifecycleDrawer } from "./lifecycle";
 import { PackagesCard } from "./packages";
@@ -71,7 +72,7 @@ export function TariffsPage() {
   const tariffs = useTariffs();
   const selling = usePaymentSettings().data?.enabled === true;
   const [edit, setEdit] = useState<Tariff | "new" | null>(null);
-  const [archive, setArchive] = useState<Tariff | null>(null);
+  const editor = useRecordDrawer(edit);
   const [applying, setApplying] = useState<Tariff | null>(null);
   // The parts start as the defaults for every tariff: what was ticked for one is not applied
   // to the next by surprise.
@@ -100,15 +101,13 @@ export function TariffsPage() {
   }, [many]);
   const qc = useQueryClient();
   const toast = useToast();
-  const remove = useMutation({
-    mutationFn: (id: number) => unwrap(api.DELETE("/api/v1/tariffs/{id}", { params: { path: { id } } })),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk.tariffs });
-      void qc.invalidateQueries({ queryKey: qk.paymentSettings });
-      toast.ok(t("tariffs.archived"));
-      setArchive(null);
-    },
-    onError: (e) => toast.error(errorText(e)),
+  const archive = useConfirmAction({
+    mutationFn: (tr: Tariff) => unwrap(api.DELETE("/api/v1/tariffs/{id}", { params: { path: { id: tr.id } } })),
+    invalidate: [qk.tariffs, qk.paymentSettings],
+    okText: () => t("tariffs.archived"),
+    title: (tr) => t("tariffs.archiveTitle", { name: tr.name }),
+    text: () => t("tariffs.archiveText"),
+    confirm: t("tariffs.archiveConfirm"),
   });
   // A tariff changed after it was given out reaches its subscriptions in the parts chosen.
   const apply = useMutation({
@@ -242,7 +241,7 @@ export function TariffsPage() {
                           >
                             <RefreshCcw size={16} aria-hidden />
                           </button>
-                          <button type="button" className="icon-btn" aria-label={t("tariffs.archiveLabel", { name: tr.name })} onClick={() => setArchive(tr)}>
+                          <button type="button" className="icon-btn" aria-label={t("tariffs.archiveLabel", { name: tr.name })} onClick={() => archive.ask(tr)}>
                             <Archive size={16} />
                           </button>
                         </div>
@@ -279,17 +278,9 @@ export function TariffsPage() {
           </QueryBoundary>
         )}
       </Tabs>
-      <TariffDrawer tariff={edit} onClose={() => setEdit(null)} />
+      {editor.record ? <TariffDrawer key={editor.key} tariff={editor.record} open={editor.open} onClose={() => setEdit(null)} onClosed={editor.onClosed} /> : null}
       <LifecycleDrawer open={rules} onOpenChange={setRules} />
-      <Confirm
-        open={!!archive}
-        onOpenChange={(v) => !v && setArchive(null)}
-        title={t("tariffs.archiveTitle", { name: archive?.name ?? "" })}
-        text={t("tariffs.archiveText")}
-        confirm={t("tariffs.archiveConfirm")}
-        loading={remove.isPending}
-        onConfirm={() => archive && remove.mutate(archive.id)}
-      />
+      {archive.dialog}
       <Confirm
         open={!!applying}
         onOpenChange={(v) => !v && setApplying(null)}

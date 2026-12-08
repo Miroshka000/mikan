@@ -36,9 +36,9 @@ export type Info = {
   binding: boolean;
   devices?: Device[];
   unbind_after?: string;
-  /** The admin's unbind rules: so many per unbind_days (0: no limit), so many left now (-1: no limit). */
   /** Only the admin unbinds devices. */
   unbind_off?: boolean;
+  /** The admin's unbind rules: so many per unbind_days (0: no limit), so many left now (-1: no limit). */
   unbind_limit?: number;
   unbind_days?: number;
   unbinds_left?: number;

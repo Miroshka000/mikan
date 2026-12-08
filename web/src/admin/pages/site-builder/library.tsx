@@ -1,11 +1,11 @@
 import { ArrowDown, ArrowUp, Dices, Plus, Search, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Select } from "../../../components/select";
 import { Button, Field, Segmented } from "../../../components/ui";
 import { t } from "../../../i18n";
-import { BLOCK_KINDS, kindOf, KINDS, type BlockGroup, type Kind, type Lang } from "../../../lib/site-builder";
+import { BLOCK_KINDS, kindOf, KINDS, slug, type BlockGroup, type Kind, type Lang, type Page } from "../../../lib/site-builder";
 import { IconButton } from "./fields-form";
-import { useEditor, type EditorStore } from "./store";
+import { pathRefusal, useEditor, type EditorStore } from "./store";
 
 type Tab = "blocks" | "structure" | "pages" | "site";
 const TABS: Tab[] = ["blocks", "structure", "pages", "site"];
@@ -90,6 +90,50 @@ function Structure({ store }: { store: EditorStore }) {
   );
 }
 
+/**
+ * A page's address, taken when the field is left or on Enter. One that cannot be its address
+ * stays in the field with the reason, to be fixed; the page keeps the address it had.
+ */
+function PagePath({ store, page }: { store: EditorStore; page: Page }) {
+  const [typed, setTyped] = useState(page.path);
+  const [refusal, setRefusal] = useState<ReturnType<typeof pathRefusal>>(null);
+  const noteId = useId();
+  const take = () => {
+    const why = pathRefusal(store.doc.pages, page.id, typed);
+    setRefusal(why);
+    if (why) return;
+    // The same address written otherwise ("Menu" for menu) shows as the page has it.
+    if (slug(typed) === page.path) setTyped(page.path);
+    else store.setPage(page.id, { path: typed });
+  };
+  return (
+    <div className="flex flex-col gap-1">
+      <label className="flex items-center gap-1 text-[13px] text-[var(--ink-500)]">
+        /
+        <input
+          className="input mono"
+          aria-label={t("siteBuilder.pagePath")}
+          aria-invalid={!!refusal}
+          aria-describedby={refusal ? noteId : undefined}
+          value={typed}
+          maxLength={40}
+          onChange={(e) => {
+            setTyped(e.target.value);
+            setRefusal(null);
+          }}
+          onBlur={take}
+          onKeyDown={(e) => e.key === "Enter" && take()}
+        />
+      </label>
+      {refusal ? (
+        <span id={noteId} role="alert" className="text-xs text-[var(--berry-600)]">
+          {t(`siteBuilder.${refusal}`)}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 /** The pages of the site: the one on the canvas, each one's name and address, a new one. */
 function Pages({ store }: { store: EditorStore }) {
   const { doc, pageId } = useEditor(store);
@@ -119,10 +163,8 @@ function Pages({ store }: { store: EditorStore }) {
                 {i === 0 ? (
                   <span className="text-xs text-[var(--ink-500)]">{t("siteBuilder.pageFirst")}</span>
                 ) : (
-                  <label className="flex items-center gap-1 text-[13px] text-[var(--ink-500)]">
-                    /
-                    <input className="input mono" aria-label={t("siteBuilder.pagePath")} defaultValue={p.path} key={p.path} maxLength={40} onBlur={(e) => store.setPage(p.id, { path: e.target.value })} />
-                  </label>
+                  // Mounted anew when the address changes (taken, undone): it shows the page's own.
+                  <PagePath key={p.path} store={store} page={p} />
                 )}
               </div>
             ) : (

@@ -5,8 +5,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, FileText, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { api, errorText, unwrap, type Schemas } from "../../../api/client";
-import { qk } from "../../../api/hooks";
-import { Confirm, Drawer, DrawerFooter } from "../../../components/overlay";
+import { qk, useOrderMutation } from "../../../api/hooks";
+import { Drawer, DrawerFooter, useConfirmAction } from "../../../components/overlay";
 import { QueryBoundary } from "../../../components/query";
 import { SwitchRow } from "../../../components/switch";
 import { useToast } from "../../../components/toast";
@@ -20,7 +20,7 @@ import { textIn, type TextLang } from "../../../sub/texts";
 import { CardHead } from "../../../components/layout";
 import { Select } from "../../../components/select";
 import { useDiscardGuard, type LangProps } from "./sub-page/parts";
-import { focusMoved, moved } from "./sub-page/reorder";
+import { focusMoved, moved } from "../../../lib/reorder";
 import { cleanTexts, docLacks, textOf, textPath, withTextOf } from "./sub-page/text-edits";
 import { NoTranslation, showRefusal, TextLangBar, TextLangSwitch, textHint, textLabel } from "./sub-page/text-lang";
 
@@ -39,31 +39,27 @@ export function DocsSection({ announce, lang, setLang }: { announce: (text: stri
   const qc = useQueryClient();
   const toast = useToast();
   const [editing, setEditing] = useState<SubDoc | "new" | null>(null);
-  const [removing, setRemoving] = useState<SubDoc | null>(null);
-  const order = useMutation({
-    mutationFn: (ids: number[]) => unwrap(api.PUT("/api/v1/sub-docs/order", { body: { ids } })).then((d) => d.items),
-    onSuccess: (items) => qc.setQueryData(qk.subDocs, items),
-    onError: (e) => {
-      toast.error(errorText(e));
-      void qc.invalidateQueries({ queryKey: qk.subDocs });
-    },
-  });
-  const remove = useMutation({
-    mutationFn: (id: number) => unwrap(api.DELETE("/api/v1/sub-docs/{id}", { params: { path: { id } } })),
-    onSuccess: (_, id) => {
-      qc.setQueryData<SubDoc[]>(qk.subDocs, (list) => list?.filter((d) => d.id !== id));
-      // An app that opened it has no instruction now.
-      void qc.invalidateQueries({ queryKey: qk.subPageApps });
-      setRemoving(null);
-      toast.ok(t("settings.page.docDeleted"));
-    },
+  const order = useOrderMutation({
+    keys: [qk.subDocs],
+    save: (ids: number[]) => unwrap(api.PUT("/api/v1/sub-docs/order", { body: { ids } })),
+    ids: (ids) => ids,
     onError: (e) => toast.error(errorText(e)),
+  });
+  const removing = useConfirmAction({
+    mutationFn: (d: SubDoc) => unwrap(api.DELETE("/api/v1/sub-docs/{id}", { params: { path: { id: d.id } } })),
+    onDone: (d) => qc.setQueryData<SubDoc[]>(qk.subDocs, (list) => list?.filter((x) => x.id !== d.id)),
+    // An app that opened it has no instruction now.
+    invalidate: [qk.subPageApps],
+    okText: () => t("settings.page.docDeleted"),
+    title: (d) => t("settings.page.docDeleteTitle", { name: d.title }),
+    text: () => t("settings.page.docDeleteText"),
+    confirm: t("common.delete"),
+    danger: true,
   });
   const items = docs.data ?? [];
   const move = (i: number, step: -1 | 1) => {
     const d = items[i]!;
     const next = moved(items, i, step);
-    qc.setQueryData(qk.subDocs, next);
     order.mutate(next.map((x) => x.id));
     announce(t("settings.page.moved", { name: d.title, n: i + step + 1, total: next.length }));
     focusMoved(step, `doc-up-${d.id}`, `doc-down-${d.id}`);
@@ -121,16 +117,16 @@ export function DocsSection({ announce, lang, setLang }: { announce: (text: stri
                       {lang && docLacks(d, lang) ? <NoTranslation /> : null}
                     </div>
                   </div>
-                  <button type="button" id={`doc-up-${d.id}`} className="icon-btn" disabled={i === 0 || order.isPending} onClick={() => move(i, -1)} aria-label={t("settings.page.moveUp", { name: d.title })}>
+                  <button type="button" id={`doc-up-${d.id}`} className="icon-btn" disabled={i === 0} onClick={() => move(i, -1)} aria-label={t("settings.page.moveUp", { name: d.title })}>
                     <ArrowUp size={16} />
                   </button>
-                  <button type="button" id={`doc-down-${d.id}`} className="icon-btn" disabled={i === items.length - 1 || order.isPending} onClick={() => move(i, 1)} aria-label={t("settings.page.moveDown", { name: d.title })}>
+                  <button type="button" id={`doc-down-${d.id}`} className="icon-btn" disabled={i === items.length - 1} onClick={() => move(i, 1)} aria-label={t("settings.page.moveDown", { name: d.title })}>
                     <ArrowDown size={16} />
                   </button>
                   <button type="button" className="icon-btn" onClick={() => setEditing(d)} aria-label={t("settings.page.docEdit", { name: d.title })}>
                     <Pencil size={16} />
                   </button>
-                  <button type="button" className="icon-btn" onClick={() => setRemoving(d)} aria-label={t("settings.page.docDelete", { name: d.title })}>
+                  <button type="button" className="icon-btn" onClick={() => removing.ask(d)} aria-label={t("settings.page.docDelete", { name: d.title })}>
                     <Trash2 size={16} />
                   </button>
                 </li>
@@ -141,16 +137,7 @@ export function DocsSection({ announce, lang, setLang }: { announce: (text: stri
       </QueryBoundary>
       {items.length >= MAX_DOCS ? <p className="mt-3 text-xs text-[var(--ink-500)]">{t("errors.api.too_many_docs", { value: MAX_DOCS })}</p> : null}
       {editing !== null ? <DocEditor key={editing === "new" ? "new" : editing.id} doc={editing === "new" ? null : editing} lang={lang} onClose={() => setEditing(null)} /> : null}
-      <Confirm
-        open={removing !== null}
-        onOpenChange={(open) => !open && setRemoving(null)}
-        title={t("settings.page.docDeleteTitle", { name: removing?.title ?? "" })}
-        text={t("settings.page.docDeleteText")}
-        confirm={t("common.delete")}
-        danger
-        loading={remove.isPending}
-        onConfirm={() => removing && remove.mutate(removing.id)}
-      />
+      {removing.dialog}
     </section>
   );
 }

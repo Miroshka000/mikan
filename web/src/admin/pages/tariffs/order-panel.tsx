@@ -7,7 +7,7 @@ import { SortableList } from "../../../components/sortable";
 import { useToast } from "../../../components/toast";
 import { Button, Pill } from "../../../components/ui";
 import { t } from "../../../i18n";
-import { focusMoved } from "../settings/sub-page/reorder";
+import { focusMoved } from "../../../lib/reorder";
 import { moveId, orderChanged, orderIds, tariffOrder } from "./reorder";
 
 // The ids of a row's buttons, for the focus after a move.

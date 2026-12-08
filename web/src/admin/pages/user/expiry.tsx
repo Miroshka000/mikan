@@ -8,6 +8,7 @@ import { useDraft } from "../../../lib/draft";
 import { dateLong, dateShort, days, expiryText, fromInputDate, inputDate, months, waitingDays } from "../../../lib/format";
 import { Section } from "./section";
 import { Select } from "../../../components/select";
+import { serverNow } from "../../../lib/now";
 
 export function ExpirySection({ u }: { u: User }) {
   const toast = useToast();
@@ -90,7 +91,7 @@ function WaitOption({ u }: { u: User }) {
   const toast = useToast();
   const update = useUserMutation(userActions.update);
   const never = !u.online_at && u.total_up + u.total_down === 0;
-  if (!never || !u.expires_at || new Date(u.expires_at).getTime() <= Date.now()) return null;
+  if (!never || !u.expires_at || new Date(u.expires_at).getTime() <= serverNow()) return null;
   return (
     <button
       type="button"

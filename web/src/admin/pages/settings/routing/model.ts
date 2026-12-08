@@ -15,6 +15,20 @@ export type RoutingPart = (typeof ROUTING_PARTS)[number];
 // As many own lists as the server takes (routing.MaxLists).
 export const MAX_LISTS = 30;
 
+/** The name of a list added: the first "list-N" no list has (the panel refuses a name twice, routes_list_name). */
+export function freeListName(lists: readonly List[]): string {
+  const taken = new Set(lists.map((l) => l.name));
+  let n = 1;
+  while (taken.has(`list-${n}`)) n++;
+  return `list-${n}`;
+}
+
+/** A list with patch: one of rules of any kind (classical) leaves MRS, which holds only domains or addresses (routes_list_format). */
+export function withListPatch(l: List, patch: Partial<List>): List {
+  const next = { ...l, ...patch };
+  return next.behavior === "classical" && next.format === "mrs" ? { ...next, format: "yaml" } : next;
+}
+
 export const MODES = [
   { id: "ru_direct", title: "settings.routingRuDirect", sub: "settings.routingRuDirectSub" },
   { id: "all", title: "settings.routingAll", sub: "settings.routingAllSub" },

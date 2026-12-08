@@ -5,14 +5,13 @@ import type { Inbound, Schemas, Tariff } from "../../api/client";
 import { useNodes } from "../../api/hooks";
 import { t } from "../../i18n";
 import { nodeLabel } from "../../lib/node-label";
+import { groupByNode } from "./nodes/protocols-model";
 
 /** A node's id and its protocols, nodes in the order the protocols come. */
 export type NodeInbounds = [number, Inbound[]];
 
-export function byNode(inbounds: Inbound[] | undefined): NodeInbounds[] {
-  const out = new Map<number, Inbound[]>();
-  for (const i of inbounds ?? []) out.set(i.node_id, [...(out.get(i.node_id) ?? []), i]);
-  return [...out.entries()];
+export function byNode(inbounds: readonly Inbound[] | undefined): NodeInbounds[] {
+  return Array.from(groupByNode(inbounds ?? []), ([id, list]) => [id, [...list]]);
 }
 
 /** How a node's own checkbox stands. */

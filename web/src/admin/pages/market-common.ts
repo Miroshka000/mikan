@@ -65,12 +65,15 @@ export type BotPhase = "off" | "ok" | "reconnecting" | "starting" | "down";
 /**
  * A payment method takes payments when it is on, set up, running and selling is on. Selling off
  * comes before the method's own setup: the server counts no method as available then
- * (billing.Available), a set-up one included.
+ * (billing.Available), a set-up one included. While whether selling is on is not known (the
+ * settings of payments not read, or not readable), an unavailable method is only said to take
+ * no payments.
  */
 export function paymentState(a: Pick<Schemas["AddonView"], "info_error" | "enabled" | "available">, selling: boolean | undefined): State {
   if (a.info_error) return { tone: "bad", text: t("addons.payUnreachable") };
   if (!a.enabled) return { tone: "off", text: t("addons.off") };
   if (selling === false) return { tone: "off", text: t("addons.paySalesOff") };
+  if (!a.available && selling === undefined) return { tone: "off", text: t("addons.payNotTaking") };
   if (!a.available) return { tone: "warn", text: t("addons.payNotSet") };
   return { tone: "ok", text: t("addons.payAccepts") };
 }

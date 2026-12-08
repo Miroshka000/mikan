@@ -5,16 +5,17 @@
 // sets its groups in its own form too, a client's card per client.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Plus, Server, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { api, ApiError, errorText, unwrap, type Inbound, type Schemas, type Tariff } from "../../api/client";
 import { invalidatePoolRelated, useInbounds, useNodes, usePools, useTariffs } from "../../api/hooks";
-import { Confirm, Drawer, DrawerFooter } from "../../components/overlay";
+import { Drawer, DrawerFooter, useConfirmAction } from "../../components/overlay";
 import { QueryBoundary } from "../../components/query";
 import { useToast } from "../../components/toast";
 import { Button, EmptyState, Field, Pill, Skeleton } from "../../components/ui";
 import { t } from "../../i18n";
 import { bytes, GiB } from "../../lib/format";
 import { nodeLabel } from "../../lib/node-label";
+import { useRecordDrawer } from "../../lib/opening";
 import { parseDecimal } from "../../lib/validate";
 import { byNode, ServersTree } from "./servers-tree";
 import { CardHead } from "../../components/layout";
@@ -224,19 +225,18 @@ export function PoolsCard({ creating, onCreateClose }: { creating: boolean; onCr
   const pools = usePools();
   const tariffs = useTariffs();
   const qc = useQueryClient();
-  const toast = useToast();
   const [edit, setEdit] = useState<Pool | "new" | null>(null);
-  const [removing, setRemoving] = useState<Pool | null>(null);
-  const remove = useMutation({
-    mutationFn: (id: number) => unwrap(api.DELETE("/api/v1/pools/{id}", { params: { path: { id } } })),
-    onSuccess: () => {
-      setRemoving(null);
-      invalidatePoolRelated(qc);
-      toast.ok(t("pools.deleted"));
-    },
-    onError: (e) => toast.error(errorText(e)),
+  const editor = useRecordDrawer(creating ? "new" : edit);
+  const removing = useConfirmAction({
+    mutationFn: (p: Pool) => unwrap(api.DELETE("/api/v1/pools/{id}", { params: { path: { id: p.id } } })),
+    onDone: () => invalidatePoolRelated(qc),
+    okText: () => t("pools.deleted"),
+    title: (p) => t("pools.deleteTitle", { name: p.name }),
+    text: () => t("pools.deleteText"),
+    confirm: t("common.delete"),
+    danger: true,
   });
-  const live = (tariffs.data ?? []).filter(Boolean);
+  const tariffList = tariffs.data ?? [];
 
   return (
     <>
@@ -281,11 +281,11 @@ export function PoolsCard({ creating, onCreateClose }: { creating: boolean; onCr
                             />
                           </dd>
                         </div>
-                        {live.length ? (
+                        {tariffList.length ? (
                           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                             <dt className="text-[var(--ink-500)]">{t("pools.limits")}</dt>
                             <dd className="flex min-w-0 flex-wrap gap-1.5">
-                              {live.map((tr) => (
+                              {tariffList.map((tr) => (
                                 <span key={tr.id} className="inline-flex items-center gap-1">
                                   <span className="text-[var(--ink-700)]">{tr.name}</span>
                                   <GroupModeChip tariff={tr} group={p.id} />
@@ -300,7 +300,7 @@ export function PoolsCard({ creating, onCreateClose }: { creating: boolean; onCr
                       <button type="button" className="icon-btn" aria-label={t("pools.rename", { name: p.name })} onClick={() => setEdit(p)}>
                         <Pencil size={16} />
                       </button>
-                      <button type="button" className="icon-btn" aria-label={t("pools.delete", { name: p.name })} onClick={() => setRemoving(p)}>
+                      <button type="button" className="icon-btn" aria-label={t("pools.delete", { name: p.name })} onClick={() => removing.ask(p)}>
                         <Trash2 size={16} />
                       </button>
                     </div>
@@ -312,24 +312,20 @@ export function PoolsCard({ creating, onCreateClose }: { creating: boolean; onCr
         </QueryBoundary>
         <p className="mt-3 text-xs text-[var(--ink-500)]">{t("pools.hint")}</p>
       </section>
-      {pools.data?.length && live.length ? <GroupsOverview pools={pools.data} tariffs={live} onOpen={setEdit} /> : null}
-      <GroupDrawer
-        group={creating ? "new" : edit}
-        onClose={() => {
-          setEdit(null);
-          onCreateClose();
-        }}
-      />
-      <Confirm
-        open={!!removing}
-        onOpenChange={(v) => !v && setRemoving(null)}
-        title={t("pools.deleteTitle", { name: removing?.name ?? "" })}
-        text={t("pools.deleteText")}
-        confirm={t("common.delete")}
-        danger
-        loading={remove.isPending}
-        onConfirm={() => removing && remove.mutate(removing.id)}
-      />
+      {pools.data?.length && tariffList.length ? <GroupsOverview pools={pools.data} tariffs={tariffList} onOpen={setEdit} /> : null}
+      {editor.record ? (
+        <GroupDrawer
+          key={editor.key}
+          group={editor.record}
+          open={editor.open}
+          onClosed={editor.onClosed}
+          onClose={() => {
+            setEdit(null);
+            onCreateClose();
+          }}
+        />
+      ) : null}
+      {removing.dialog}
     </>
   );
 }
@@ -385,33 +381,27 @@ function GroupsOverview({ pools, tariffs, onOpen }: { pools: Pool[]; tariffs: Ta
   );
 }
 
-/** A new group, or one to change: its name, its protocols by server, and its mode in each tariff. */
-function GroupDrawer({ group, onClose }: { group: Pool | "new" | null; onClose: () => void }) {
+/**
+ * A new group, or one to change: its name, its protocols by server, and its mode in each tariff.
+ * Mounted anew at each opening (useRecordDrawer): its form starts from group.
+ */
+function GroupDrawer({ group, open, onClose, onClosed }: { group: Pool | "new"; open: boolean; onClose: () => void; onClosed: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
   const inbounds = useInbounds();
   const tariffs = useTariffs();
   const pools = usePools();
   const isNew = group === "new";
-  const [name, setName] = useState("");
-  const [picked, setPicked] = useState<Set<number>>(new Set());
+  const opened = isNew ? null : group;
+  const [name, setName] = useState(opened?.name ?? "");
+  const [picked, setPicked] = useState<Set<number>>(() => new Set(opened?.inbound_ids ?? []));
   // The modes the admin changed, by tariff; one not changed is the tariff's own (modeOf).
   const [modes, setModes] = useState<Record<number, GroupDraft>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   // A new group the first step of a save made: a save after a later step failed changes it
   // instead of making another of the same name.
   const [made, setMade] = useState<Pool | null>(null);
-  const current = made ?? (group === "new" ? null : group);
-
-  useEffect(() => {
-    if (!group) return;
-    const g = group === "new" ? null : group;
-    setName(g?.name ?? "");
-    setPicked(new Set(g?.inbound_ids ?? []));
-    setModes({});
-    setMade(null);
-    setErrors({});
-  }, [group]);
+  const current = made ?? opened;
 
   /** How tariff tr has the group: as the admin set it here, else as the tariff has it now. */
   const modeOf = (tr: Tariff) => modes[tr.id] ?? draftOf(current ? tr.pools.find((x) => x.pool_id === current.id) : undefined);
@@ -444,7 +434,6 @@ function GroupDrawer({ group, onClose }: { group: Pool | "new" | null; onClose: 
     onSuccess: () => {
       invalidatePoolRelated(qc);
       toast.ok(isNew ? t("pools.created") : t("pools.saved"));
-      onClose();
     },
     onError: (e) => {
       if (e instanceof ApiError && e.fields.name) setErrors({ name: e.fields.name });
@@ -466,7 +455,8 @@ function GroupDrawer({ group, onClose }: { group: Pool | "new" | null; onClose: 
     if (!name.trim()) errs.name = t("errors.api.name_blank");
     if (Object.values(modes).some((d) => d.mode === "own" && !Number.isFinite(limitOf(d)))) errs.tariffs = t("pools.errLimit");
     setErrors(errs);
-    if (!Object.keys(errs).length) save.mutate();
+    // The drawer shuts by the mutate's own callback: a late answer of an opening gone shuts nothing.
+    if (!Object.keys(errs).length) save.mutate(undefined, { onSuccess: onClose });
   };
 
   const toggle = (ids: number[], on: boolean) =>
@@ -481,13 +471,9 @@ function GroupDrawer({ group, onClose }: { group: Pool | "new" | null; onClose: 
 
   return (
     <Drawer
-      open={!!group}
-      onOpenChange={(v) => {
-        if (!v) {
-          save.reset();
-          onClose();
-        }
-      }}
+      open={open}
+      onOpenChange={(v) => !v && onClose()}
+      onClosed={onClosed}
       title={isNew ? t("pools.new") : t("pools.edit")}
       meta={t("pools.drawerMeta")}
       footer={

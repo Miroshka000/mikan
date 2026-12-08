@@ -3,6 +3,7 @@
 // (SiteRenderer, SiteBundle).
 
 export type Lang = "ru" | "en";
+const LANGS: readonly string[] = ["ru", "en"] satisfies Lang[];
 export type Kind = "notes" | "tool" | "recipes" | "club" | "studio" | "gallery";
 export const KINDS: Kind[] = ["notes", "tool", "recipes", "club", "studio", "gallery"];
 
@@ -58,6 +59,9 @@ export function parseDoc(raw: string): SiteDoc | null {
     const d = JSON.parse(raw) as SiteDoc;
     if (d?.v !== 2 || !Array.isArray(d.pages) || d.pages.length === 0 || !d.theme?.palette || !d.theme.layout || !KINDS.includes(d.kind)) return null;
     if (!d.pages.every((p) => typeof p.path === "string" && Array.isArray(p.blocks))) return null;
+    // The renderer puts the language into <html lang> as it is and picks texts by it, and
+    // reads the brand, the tagline and the footer as text.
+    if (!LANGS.includes(d.lang) || ![d.brand, d.tag, d.foot].every((s) => typeof s === "string")) return null;
     d.images ??= {};
     return d;
   } catch {

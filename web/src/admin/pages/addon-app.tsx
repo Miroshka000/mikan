@@ -14,6 +14,7 @@ import { getLocale, t } from "../../i18n";
 import { localized } from "../../lib/localized";
 import { BackToAddons } from "./addon-row";
 import { ADDON_ID_RE } from "./market-common";
+import { serverNow } from "../../lib/now";
 
 type Page = Schemas["AddonPageView"];
 
@@ -36,7 +37,6 @@ export function AddonAppPage() {
     gcTime: 0,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
-    retry: (n, e) => !(e instanceof ApiError && e.status > 0 && e.status < 500) && n < 2,
   });
   const title = q.data ? localized(q.data.title, id) : id;
   return (
@@ -113,7 +113,7 @@ function AddonFrame({ id, page, title, reloading, onReload }: { id: string; page
   useBridge(frame, loads, id);
   useEffect(() => {
     // The server's clock decides; a client clock far off still gets a sane wait.
-    const left = Math.min(Math.max(page.expires_at * 1000 - Date.now(), 60_000), ADDRESS_TTL);
+    const left = Math.min(Math.max(page.expires_at * 1000 - serverNow(), 60_000), ADDRESS_TTL);
     const timer = window.setTimeout(() => setExpired(true), left);
     return () => window.clearTimeout(timer);
   }, [page.expires_at]);

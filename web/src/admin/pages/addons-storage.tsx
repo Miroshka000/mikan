@@ -1,14 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Database } from "lucide-react";
-import { useEffect, useId, useState, type FormEvent } from "react";
-import { api, errorText, unwrap } from "../../api/client";
+import { useId, useState, type FormEvent } from "react";
+import { api, errorText, unwrap, type Schemas } from "../../api/client";
 import { qk } from "../../api/hooks";
 import { Drawer, DrawerFooter } from "../../components/overlay";
 import { SwitchRow } from "../../components/switch";
 import { useToast } from "../../components/toast";
 import { Button, Field } from "../../components/ui";
 import { t } from "../../i18n";
+import { useRecordDrawer } from "../../lib/opening";
 import { Row } from "./addon-row";
+
+type Storage = Schemas["AddonStorageView"];
 
 function useAddonStorage() {
   return useQuery({ queryKey: qk.addonStorage, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/addon-storage", { signal })) });
@@ -20,7 +23,9 @@ function useAddonStorage() {
  */
 export function StorageRow() {
   const q = useAddonStorage();
-  const [open, setOpen] = useState(false);
+  // The bound as it was when the drawer opened: a read of it meanwhile leaves the form as typed.
+  const [editing, setEditing] = useState<Storage | null>(null);
+  const editor = useRecordDrawer(editing);
   const v = q.data;
   const state = !v
     ? q.isError
@@ -37,36 +42,30 @@ export function StorageRow() {
         sub={t("addons.storage.sub")}
         state={state}
         actions={
-          <Button size="sm" variant="glass" onClick={() => setOpen(true)} disabled={!v}>
+          <Button size="sm" variant="glass" onClick={() => setEditing(v ?? null)} disabled={!v}>
             {t("addons.configure")}
           </Button>
         }
       />
-      {v ? <StorageDrawer open={open} onOpenChange={setOpen} unlimited={v.unlimited} limit={v.limit_mib} fallback={v.default_mib} /> : null}
+      {editor.record ? <StorageDrawer key={editor.key} storage={editor.record} open={editor.open} onClose={() => setEditing(null)} onClosed={editor.onClosed} /> : null}
     </>
   );
 }
 
-function StorageDrawer({ open, onOpenChange, unlimited, limit, fallback }: { open: boolean; onOpenChange: (v: boolean) => void; unlimited: boolean; limit: number; fallback: number }) {
+/** The bound of the addons' stores: mounted anew at each opening (useRecordDrawer), its form starts from storage. */
+function StorageDrawer({ storage, open, onClose, onClosed }: { storage: Storage; open: boolean; onClose: () => void; onClosed: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
   const form = useId();
-  const [free, setFree] = useState(unlimited);
-  const [mib, setMib] = useState(String(limit));
+  const [free, setFree] = useState(storage.unlimited);
+  const [mib, setMib] = useState(String(storage.limit_mib));
   const [error, setError] = useState("");
-  useEffect(() => {
-    if (open) {
-      setFree(unlimited);
-      setMib(String(limit));
-      setError("");
-    }
-  }, [open, unlimited, limit]);
+  const fallback = storage.default_mib;
   const save = useMutation({
     mutationFn: () => unwrap(api.PUT("/api/v1/addon-storage", { body: free ? { unlimited: true } : { limit_mib: Number(mib) } })),
     onSuccess: (v) => {
       qc.setQueryData(qk.addonStorage, v);
       toast.ok(t("addons.storage.saved"));
-      onOpenChange(false);
     },
     onError: (e) => setError(errorText(e)),
   });
@@ -78,16 +77,18 @@ function StorageDrawer({ open, onOpenChange, unlimited, limit, fallback }: { ope
       return;
     }
     setError("");
-    save.mutate();
+    // The drawer shuts by the mutate's own callback: a late answer of an opening gone shuts nothing.
+    save.mutate(undefined, { onSuccess: onClose });
   };
   return (
     <Drawer
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(v) => !v && onClose()}
+      onClosed={onClosed}
       title={t("addons.storage.title")}
       meta={t("addons.storage.lead", { mib: fallback })}
       footer={
-        <DrawerFooter form={form} onCancel={() => onOpenChange(false)} loading={save.isPending}>
+        <DrawerFooter form={form} onCancel={onClose} loading={save.isPending}>
           {t("common.save")}
         </DrawerFooter>
       }

@@ -3,6 +3,16 @@
 // first chunk.
 import type { User } from "../api/client";
 
+/** An id in the address: a whole number from 1; anything else is none. */
+export function positiveId(v: unknown): number | undefined {
+  return (typeof v === "number" || typeof v === "string") && Number.isSafeInteger(Number(v)) && Number(v) >= 1 ? Number(v) : undefined;
+}
+
+/** A filter of the users' list that is "none" or an id; anything else is no filter. */
+export function noneOrId(v: unknown): number | "none" | undefined {
+  return v === "none" ? "none" : positiveId(v);
+}
+
 export const USER_STATES = ["all", "active", "expiring", "limited", "expired", "disabled"] as const;
 export const USER_SOURCES = ["all", "admin", "bot", "web", "trial", "free", "import"] as const;
 /** Hidden users: left off the list, listed with the rest, or the only ones listed. */

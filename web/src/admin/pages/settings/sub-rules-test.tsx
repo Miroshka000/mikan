@@ -5,6 +5,7 @@ import { useSubTemplates } from "../../../api/hooks";
 import { Card } from "../../../components/layout";
 import { Button, Field, Pill } from "../../../components/ui";
 import { t } from "../../../i18n";
+import { same } from "../../../lib/draft";
 import { cleanRule, namedHeaders, ruleLabel } from "../../../lib/sub-rules";
 import { RequestHeaders } from "./request-headers";
 import { choiceName } from "./sub-templates/model";
@@ -19,19 +20,23 @@ type Result = Schemas["SubRuleTest"];
 export function RuleTester({ rules, builtin, onResult }: { rules: Schemas["Rule"][]; builtin: boolean; onResult: (position: number) => void }) {
   const [agent, setAgent] = useState("");
   const [headers, setHeaders] = useState<Header[]>([]);
+  // The answer is of the rules as they were run: an edit of them since (the form resets the
+  // rule it marks) leaves it out, and a late one marks nothing. The callbacks are this render's.
+  const isRun = (tested: { rules: Schemas["Rule"][]; builtin: boolean } | undefined) => !!tested && tested.builtin === builtin && same(tested.rules, rules);
   const run = useMutation({
-    mutationFn: () =>
+    mutationFn: (tested: { rules: Schemas["Rule"][]; builtin: boolean }) =>
       unwrap(
         api.POST("/api/v1/sub-rules/test", {
-          body: { user_agent: agent.trim(), headers: namedHeaders(headers), rules: rules.map(cleanRule), builtin },
+          body: { user_agent: agent.trim(), headers: namedHeaders(headers), rules: tested.rules.map(cleanRule), builtin: tested.builtin },
         }),
       ),
-    onSuccess: (r) => onResult(r.position),
+    onSuccess: (r, tested) => onResult(isRun(tested) ? r.position : 0),
     onError: () => onResult(0),
   });
+  const asRun = isRun(run.variables);
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    run.mutate();
+    run.mutate({ rules, builtin });
   };
   return (
     <Card title={t("settings.subRules.test.title")} sub={t("settings.subRules.test.sub")} i={3}>
@@ -45,12 +50,12 @@ export function RuleTester({ rules, builtin, onResult }: { rules: Schemas["Rule"
         </Button>
       </form>
       <div aria-live="polite">
-        {run.isError ? (
+        {run.isError && asRun ? (
           <div className="banner err mt-4" role="alert">
             {errorText(run.error)}
           </div>
         ) : null}
-        {run.data ? <Answer r={run.data} /> : null}
+        {run.data && asRun ? <Answer r={run.data} /> : null}
       </div>
     </Card>
   );

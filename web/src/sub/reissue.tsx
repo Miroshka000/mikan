@@ -5,8 +5,7 @@ import { t } from "../i18n";
 import { dateShort, period, time } from "../lib/format";
 import { initData, postJSON, subRoot, tokenOf } from "./net";
 import type { Info } from "./types";
-
-/** The reissue window in words: "сутки", "неделю", "10 дней". */
+import { serverNow } from "../lib/now";
 
 /**
  * The subscriber's own new link (the Mini App only): the old one stops working at once and
@@ -22,7 +21,7 @@ export function ReissueSection({ info, subURL, title, onDone }: { info: Info; su
   useEffect(() => {
     setWait(info.reissue_after);
   }, [info.reissue_after]);
-  const waiting = wait && new Date(wait).getTime() > Date.now() ? wait : "";
+  const waiting = wait && new Date(wait).getTime() > serverNow() ? wait : "";
   const limit = info.reissue_limit ?? 0;
   const off = !!info.reissue_off;
 

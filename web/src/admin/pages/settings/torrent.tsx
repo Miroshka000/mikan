@@ -11,6 +11,7 @@ import { t } from "../../../i18n";
 import { dateShort, num, time } from "../../../lib/format";
 import { CardHead } from "../../../components/layout";
 import { Select } from "../../../components/select";
+import { serverNow } from "../../../lib/now";
 
 type Hit = Schemas["TorrentHitView"];
 
@@ -139,7 +140,7 @@ export function TorrentHitsCard() {
 }
 
 export function HitRow({ h, showUser }: { h: Hit; showUser?: boolean }) {
-  const banned = h.banned_until && !h.lifted_at && new Date(h.banned_until).getTime() > Date.now();
+  const banned = h.banned_until && !h.lifted_at && new Date(h.banned_until).getTime() > serverNow();
   return (
     <li className="py-2.5">
       <div className="flex flex-wrap items-center gap-2 text-[13px]">

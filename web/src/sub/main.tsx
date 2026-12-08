@@ -3,12 +3,14 @@ import "../styles/fonts-mono.css";
 import "./look.css";
 import { StrictMode, createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { startWithTexts } from "../components/boot";
 import { ErrorBoundary } from "../components/error-boundary";
 import { LangSwitch } from "../components/lang";
 import { Button, Skeleton } from "../components/ui";
-import { initI18n, t, useLocale } from "../i18n";
+import { t, useLocale } from "../i18n";
 import { subDicts } from "../i18n/sub";
 import { appLink, type IconSource } from "./apps";
+import { onlyLatest, onlyLatestOf } from "../lib/latest";
 import { hashParams, initData, json, okData, openOutside, pageURL, postJSON, request, subRoot, tgEvent, tgMode, tokenOf, webShopMode } from "./net";
 import { applyCSS, applyLook, PLATFORMS, readPage, titleOf, type DocView, type PagePublic } from "./page";
 import { FreePlan, loadShop, Shop, type ShopData } from "./shop";
@@ -37,8 +39,11 @@ function applyInsets() {
   root.setProperty("--tg-bottom", `${sum("bottom")}px`);
 }
 
-// What the admin made of the page, in its HTML: the look goes on before the first paint.
+// What the admin made of the page, in its HTML: the look goes on before the first paint. Its
+// CSS is the server's <style id="mikan-css">: the Mini App puts it back when the subscriber's
+// own page does not come.
 const page = readPage();
+const pageCSS = document.getElementById("mikan-css")?.textContent ?? "";
 // The subscription path, as the server's <base> gives it: the images and instructions are
 // under it, whether the page is opened by its token or as the Mini App (/tg).
 const pageRoot = new URL(".", document.baseURI).href.replace(/\/$/, "");
@@ -79,46 +84,93 @@ function SubPage({ onPage }: { onPage: (p: PagePublic) => void }) {
   const current = info && info.url === subURL ? info.data : null;
   const failed = !current && failedURL === subURL;
 
-  const loadInfo = useCallback(async (url: string, signal?: AbortSignal) => {
-    const d = await request(url + "/info", { signal }).then((r) => json<Info>(r));
-    setInfo({ url, data: d });
-    setFailedURL(null);
-    document.title = d.brand;
-  }, []);
+  // Each of these is loaded on its own (the first time, a switch of the subscription, a
+  // refresh after a payment, a retry) and only its latest load lands: a late answer of the
+  // subscription switched from, or an older one of this, never takes a fresher one's place.
+  // A subscription's info and packages load only while it is the one on screen: a reload made
+  // for the one switched from (a device renamed after the switch) would call off the load of
+  // the one on screen and leave it on the skeleton.
+  const [loads] = useState(() => ({ info: onlyLatestOf<string>(), session: onlyLatest(), offers: onlyLatest(), packages: onlyLatestOf<string>() }));
+  useEffect(() => () => Object.values(loads).forEach((l) => l.stop()), [loads]);
+
+  // A failure shows only while nothing of that address is on screen: a refresh that fails
+  // leaves what is there.
+  const loadInfo = useCallback(
+    async (url: string) => {
+      const signal = loads.info.next(url);
+      if (!signal) return;
+      return request(url + "/info", { signal })
+        .then((r) => json<Info>(r))
+        .then((d) => {
+          if (signal.aborted) return;
+          setInfo({ url, data: d });
+          setFailedURL(null);
+          document.title = d.brand;
+        })
+        .catch(() => {
+          if (!signal.aborted) setFailedURL(url);
+        });
+    },
+    [loads],
+  );
 
   // The Mini App signs in with the launch data Telegram puts after the #.
-  const session = useCallback(
-    () =>
-      postJSON<{ subs: TgSub[] }>(subRoot + "/tg/session", { init_data: initData })
-        .then(okData)
-        .then((d) => {
-          if (d.subs.length === 0) {
-            setTg({ state: "none", subs: [] });
-            return;
-          }
-          setTg({ state: "ok", subs: d.subs });
-          // A new subscription bought here shows at once; the one on screen stays otherwise.
-          setSubURL((cur) => (cur && d.subs.some((s) => cur.endsWith("/" + s.token)) ? cur : subRoot + "/" + d.subs[0]!.token));
+  const session = useCallback(() => {
+    const signal = loads.session.next();
+    return postJSON<{ subs: TgSub[] }>(subRoot + "/tg/session", { init_data: initData }, signal)
+      .then(okData)
+      .then((d) => {
+        if (signal.aborted) return;
+        if (d.subs.length === 0) {
+          setTg({ state: "none", subs: [] });
+          return;
+        }
+        setTg({ state: "ok", subs: d.subs });
+        // A new subscription bought here shows at once; the one on screen stays otherwise.
+        setSubURL((cur) => (cur && d.subs.some((s) => cur.endsWith("/" + s.token)) ? cur : subRoot + "/" + d.subs[0]!.token));
+      })
+      // A refresh that fails leaves what is on screen; only a first sign-in shows the error.
+      .catch(() => {
+        if (!signal.aborted) setTg((cur) => (cur.state === "ok" && cur.subs.length ? cur : { state: "failed", subs: [] }));
+      });
+  }, [loads]);
+
+  // The plans on sale. None is offered while they do not load; a refresh that fails keeps them.
+  const loadOffers = useCallback(() => {
+    const signal = loads.offers.next();
+    return loadShop(subRoot, initData, "", signal)
+      .then((data) => {
+        if (!signal.aborted) setShop(data);
+      })
+      .catch(() => undefined);
+  }, [loads]);
+
+  // The traffic packages and the device on sale for a subscription: a load that fails keeps
+  // those of the same subscription and drops another's.
+  const loadPackages = useCallback(
+    async (url: string) => {
+      const signal = loads.packages.next(url);
+      if (!signal) return;
+      const tok = tokenOf(url);
+      return loadShop(subRoot, initData, tok, signal)
+        .then((data) => {
+          if (!signal.aborted) setPackages({ token: tok, data });
         })
-        // A refresh that fails leaves what is on screen; only a first sign-in shows the error.
-        .catch(() => setTg((cur) => (cur.state === "ok" && cur.subs.length ? cur : { state: "failed", subs: [] }))),
-    [],
+        .catch(() => {
+          if (!signal.aborted) setPackages((cur) => (cur?.token === tok ? cur : null));
+        });
+    },
+    [loads],
   );
 
   const token = tokenOf(subURL);
   // What a refresh reloads: the session, the subscription's info and the shop.
   const refresh = () => {
     void session();
-    if (subURL) void loadInfo(subURL).catch(() => undefined);
+    if (subURL) void loadInfo(subURL);
     if (tgMode) {
-      loadShop(subRoot, initData)
-        .then(setShop)
-        .catch(() => undefined);
-      if (subURL) {
-        loadShop(subRoot, initData, token)
-          .then((data) => setPackages({ token, data }))
-          .catch(() => undefined);
-      }
+      void loadOffers();
+      if (subURL) void loadPackages(subURL);
     }
   };
   const refreshRef = useRef(refresh);
@@ -133,10 +185,8 @@ function SubPage({ onPage }: { onPage: (p: PagePublic) => void }) {
     tgEvent("web_app_request_safe_area");
     tgEvent("web_app_request_content_safe_area");
     void session();
-    loadShop(subRoot, initData)
-      .then(setShop)
-      .catch(() => setShop(null));
-  }, [session]);
+    void loadOffers();
+  }, [session, loadOffers]);
 
   // Telegram tells the Mini App when its payment sheet closes; a paid one is applied by
   // the panel within seconds, so the page reloads a few times, a little later each time.
@@ -188,39 +238,37 @@ function SubPage({ onPage }: { onPage: (p: PagePublic) => void }) {
     };
   }, []);
 
-  // One subscription's info (and, in the Mini App, its traffic packages) at a time: a
-  // switch cancels what the previous one still waits for.
+  // One subscription's info (and, in the Mini App, its traffic packages) at a time: the
+  // loads of a switch cancel what the previous one still waits for.
   useEffect(() => {
     if (!subURL) return;
-    const ctl = new AbortController();
-    loadInfo(subURL, ctl.signal).catch(() => {
-      if (!ctl.signal.aborted) setFailedURL(subURL);
-    });
-    if (tgMode) {
-      const tok = tokenOf(subURL);
-      loadShop(subRoot, initData, tok)
-        .then((data) => !ctl.signal.aborted && setPackages({ token: tok, data }))
-        .catch(() => !ctl.signal.aborted && setPackages(null));
-    }
-    return () => ctl.abort();
-  }, [subURL, loadInfo]);
+    loads.info.show(subURL);
+    loads.packages.show(subURL);
+    void loadInfo(subURL);
+    if (tgMode) void loadPackages(subURL);
+  }, [subURL, loads, loadInfo, loadPackages]);
 
   // The Mini App opens with the page for everyone: the subscriber's own (a group's own page
   // and brand) takes its place once their subscription is on screen. One that does not come
-  // leaves the page for everyone, which serves every subscriber.
+  // puts back the page for everyone, which serves every subscriber: not the look, the CSS and
+  // the instructions of the subscription shown before.
   const [pageFor, setPageFor] = useState("");
   useEffect(() => {
     if (!tgMode || !subURL) return;
     const ctl = new AbortController();
+    const show = (p: PagePublic, css: string) => {
+      applyLook(p, asset);
+      applyCSS(css);
+      onPage(p);
+    };
     request(subURL + "/page", { signal: ctl.signal })
       .then((r) => json<{ page: PagePublic; css?: string }>(r))
       .then((d) => {
-        if (ctl.signal.aborted) return;
-        applyLook(d.page, asset);
-        applyCSS(d.css ?? "");
-        onPage(d.page);
+        if (!ctl.signal.aborted) show(d.page, d.css ?? "");
       })
-      .catch(() => undefined)
+      .catch(() => {
+        if (!ctl.signal.aborted) show(page, pageCSS);
+      })
       .finally(() => {
         if (!ctl.signal.aborted) setPageFor(subURL);
       });
@@ -420,7 +468,7 @@ function SubPage({ onPage }: { onPage: (p: PagePublic) => void }) {
             className="mt-4"
             onClick={() => {
               setFailedURL(null);
-              loadInfo(subURL).catch(() => setFailedURL(subURL));
+              void loadInfo(subURL);
             }}
           >
             {t("common.retry")}
@@ -497,7 +545,7 @@ function SubPage({ onPage }: { onPage: (p: PagePublic) => void }) {
               {freePlan}
             </>
           ) : (
-            <BrowserShop subToken={token} title={titleOf(config, "shop", locale) || t("sub.shop")} onRenewed={() => loadInfo(subURL).catch(() => undefined)} />
+            <BrowserShop subToken={token} title={titleOf(config, "shop", locale) || t("sub.shop")} onRenewed={() => void loadInfo(subURL)} />
           )
         }
         reissue={
@@ -516,7 +564,7 @@ function SubPage({ onPage }: { onPage: (p: PagePublic) => void }) {
             />
           ) : null
         }
-        reload={() => loadInfo(subURL).catch(() => undefined)}
+        reload={() => loadInfo(subURL)}
         onOpenDoc={openDoc}
       />
     </Shell>
@@ -550,10 +598,10 @@ function Root() {
 }
 
 // Dictionaries load before the first render: t() stays synchronous everywhere.
-void initI18n(subDicts).then(() => {
+startWithTexts(subDicts, (root) => {
   // The tab's title until the subscription says its brand (sub.html's own is Russian).
   document.title = t("sub.pageTitle");
-  createRoot(document.getElementById("root")!).render(
+  createRoot(root).render(
     <StrictMode>
       <ErrorBoundary>
         <Root />

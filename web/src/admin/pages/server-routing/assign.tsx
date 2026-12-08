@@ -17,7 +17,7 @@ import { t } from "../../../i18n";
 import { nodeLabel } from "../../../lib/node-label";
 import type { RoutingAddress } from "../../search";
 import { NodeStatus } from "../nodes/card";
-import { moved } from "../settings/sub-page/reorder";
+import { moved } from "../../../lib/reorder";
 import { MAX_NODE_PROFILES, routeTarget, ruleIndex, switchedAssigned, withAssigned, withoutAssigned, type Assigned, type Profile } from "./model";
 import { useRoutingNames } from "./names";
 import { ruleName, targetLabel, type Names } from "./text";

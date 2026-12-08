@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { ProtocolSchema } from "../../../api/client";
 import {
+  addErrorPaths,
   addPlan,
   portSpans,
   postPort,
@@ -13,10 +14,6 @@ import {
   type AddForm,
   type AddPlan,
 } from "./add-model";
-
-// exit-state names exit nodes through node-label, which reaches the API client: it reads the
-// page's address when it loads.
-vi.mock("../../../lib/node-label", () => ({ nodeLabel: (n: { name: string }) => n.name }));
 
 describe("portSpans", () => {
   it("reads a port, a range and a list of them", () => {
@@ -162,5 +159,19 @@ describe("addPlan", () => {
     const p = planOf(addPlan(form({ kind: "schema", schema, fields }), 7));
     expect(p.post.fields).toEqual({ security: "reality", "reality-config": { "short-id": ["ab"] } });
     expect(addPlan(form({ kind: "schema" }), 7)).toBeNull();
+  });
+});
+
+describe("addErrorPaths", () => {
+  it("leaves the refusals of what the form has no field of to the banner over it", () => {
+    expect(addErrorPaths(form())).toEqual(["port", "exit_node_id", "dest"]);
+    expect(addErrorPaths(form({ dest: "1.2.3.4:443" }))).toContain("server_name");
+    // The shared 443, the node and a template of a preset are none of the form's fields.
+    for (const loose of ["sni443", "node_id", "config", "display_name"]) expect(addErrorPaths(form())).not.toContain(loose);
+    expect(addErrorPaths(form({ kind: "custom", reality: false }))).toEqual(["port", "exit_node_id", "config"]);
+  });
+  it("names the schema's fields the form draws", () => {
+    const schema: ProtocolSchema = { type: "trojan", title: "Trojan", network: "tcp", default_port: "443", fields: [{ key: "password", kind: "secret" }] };
+    expect(addErrorPaths(form({ kind: "schema", schema, reality: false }))).toEqual(["port", "exit_node_id", "display_name", "password", "fields.password"]);
   });
 });

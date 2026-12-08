@@ -43,23 +43,6 @@ export const entriesText = (list: readonly string[] | undefined): string => (lis
 /** A list for a body: only with entries, as the API reads a missing list as none. */
 const some = <T>(list: readonly T[]): T[] | undefined => (list.length ? [...list] : undefined);
 
-// ---------- the API's refusals by field ----------
-
-/** A refusal's field is the path or one of its entries: "match.domains[2]" is under "match.domains". */
-export const under = (key: string, path: string): boolean => key === path || key.startsWith(`${path}[`) || key.startsWith(`${path}.`);
-
-/** The API's word on a field of the body (ApiError.fields), its own or one of its entries'. */
-export function errorAt(errors: Readonly<Record<string, string>>, path: string): string | undefined {
-  const key = Object.keys(errors).find((k) => under(k, path));
-  return key === undefined ? undefined : errors[key];
-}
-
-/** The refusals no field of a form shows, given the paths its fields show: said above the form. */
-export const unplaced = (errors: Readonly<Record<string, string>>, paths: readonly string[]): string[] =>
-  Object.entries(errors)
-    .filter(([k]) => !paths.some((p) => under(k, p)))
-    .map(([, v]) => v);
-
 /** A whole number of a field: undefined when it is empty (the API's default), null when it is no number in [min, max]. */
 export function numberField(s: string, min: number, max: number): number | undefined | null {
   const v = s.trim();
@@ -67,6 +50,16 @@ export function numberField(s: string, min: number, max: number): number | undef
   if (!/^\d{1,9}$/.test(v)) return null;
   const n = Number(v);
   return n >= min && n <= max ? n : null;
+}
+
+/**
+ * The protocols a rule names that are gone (deleted since it was saved): the panel refuses a rule
+ * that names one, so the form shows them to take out. None while the protocols load.
+ */
+export function goneInbounds(ids: readonly number[], inbounds: readonly { id: number }[] | undefined): number[] {
+  if (!inbounds) return [];
+  const present = new Set(inbounds.map((i) => i.id));
+  return ids.filter((id) => !present.has(id));
 }
 
 // ---------- targets and members ----------
