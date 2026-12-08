@@ -7683,14 +7683,14 @@
         "properties": {
           "counts": {
             "$ref": "#/components/schemas/UserCounts",
-            "description": "Пользователи по состояниям среди подходящих под папку, группу, источник и скрытых; состояние и поиск не учитываются"
+            "description": "Пользователи по состояниям среди подходящих под папку, группу, источник и скрытых; состояние и поиск не учитываются. Только на первой странице (offset = 0), на следующих — нули"
           },
           "folder_counts": {
             "additionalProperties": {
               "format": "int64",
               "type": "integer"
             },
-            "description": "Пользователи по папкам (ключ — id папки, none — вне папок) среди подходящих под группу, источник и скрытых",
+            "description": "Пользователи по папкам (ключ — id папки, none — вне папок) среди подходящих под группу, источник и скрытых. Только на первой странице (offset = 0), на следующих — пустой объект",
             "type": "object"
           },
           "group_counts": {
@@ -7698,11 +7698,11 @@
               "format": "int64",
               "type": "integer"
             },
-            "description": "Пользователи по группам (ключ — id группы, none — ни в какой) среди подходящих под папку, источник и скрытых",
+            "description": "Пользователи по группам (ключ — id группы, none — ни в какой) среди подходящих под папку, источник и скрытых. Только на первой странице (offset = 0), на следующих — пустой объект",
             "type": "object"
           },
           "hidden_total": {
-            "description": "Сколько из них скрыто",
+            "description": "Сколько из них скрыто. Только на первой странице (offset = 0), на следующих — 0",
             "format": "int64",
             "type": "integer"
           },
@@ -7717,7 +7717,7 @@
               "format": "int64",
               "type": "integer"
             },
-            "description": "Пользователи по источникам (admin, bot, web, trial, free, import) среди подходящих под папку, группу и скрытых",
+            "description": "Пользователи по источникам (admin, bot, web, trial, free, import) среди подходящих под папку, группу и скрытых. Только на первой странице (offset = 0), на следующих — пустой объект",
             "type": "object"
           },
           "total": {
@@ -7726,7 +7726,7 @@
             "type": "integer"
           },
           "users_total": {
-            "description": "Все пользователи панели, как бы ни был задан фильтр",
+            "description": "Все пользователи панели, как бы ни был задан фильтр. Только на первой странице (offset = 0), на следующих — 0",
             "format": "int64",
             "type": "integer"
           }
@@ -8411,6 +8411,9 @@
             "type": "integer"
           },
           "error": {
+            "type": "string"
+          },
+          "error_value": {
             "type": "string"
           },
           "node_id": {
@@ -9177,7 +9180,7 @@
         "additionalProperties": false,
         "properties": {
           "command": {
-            "description": "Команда установки на сервере ноды",
+            "description": "Команда установки на сервере ноды; ключа в ней нет: установщик спросит его сам",
             "type": "string"
           },
           "key": {
@@ -9610,6 +9613,7 @@
               "chain_group_hop",
               "chain_dialer_taken",
               "proxy_unsupported",
+              "fingerprint_mlkem",
               "rule_unsupported",
               "list_unsupported",
               "dns_policy_unsupported",
@@ -12558,7 +12562,7 @@
             "type": "boolean"
           },
           "ends_at": {
-            "description": "Unix time в секундах; значение не может быть в прошлом",
+            "description": "Unix time в секундах; новое значение не может быть в прошлом, прошедшее у кода можно оставить как есть",
             "format": "int64",
             "type": "integer"
           },
@@ -12606,10 +12610,12 @@
             "type": "integer"
           },
           "tariff_ids": {
+            "description": "Тарифы, на которые действует код (архивные тоже); пусто — на любой",
             "items": {
               "format": "int64",
               "type": "integer"
             },
+            "maxItems": 1000,
             "type": "array"
           },
           "type": {
@@ -13063,8 +13069,7 @@
             "type": "array"
           },
           "html": {
-            "description": "Первая страница одним файлом без внешних запросов: её показывают протоколы нод и ноды старых версий",
-            "maxLength": 1048576,
+            "description": "Первая страница одним файлом без внешних запросов: её показывают протоколы нод и ноды старых версий. Не больше 1 МиБ (1048576 байт в UTF-8), больше — 422 site_html_too_large",
             "minLength": 64,
             "type": "string"
           }
@@ -25501,7 +25506,8 @@
         "summary": "Порядок нод в подписке",
         "tags": [
           "node"
-        ]
+        ],
+        "x-session-only": true
       }
     },
     "/api/v1/nodes/update-all": {
@@ -25535,7 +25541,8 @@
         "summary": "Обновить отстающие ноды до версии панели, по одной",
         "tags": [
           "node"
-        ]
+        ],
+        "x-session-only": true
       }
     },
     "/api/v1/nodes/{id}": {
@@ -25571,7 +25578,8 @@
         "summary": "Удалить ноду",
         "tags": [
           "node"
-        ]
+        ],
+        "x-session-only": true
       },
       "patch": {
         "operationId": "update-node",
@@ -26840,7 +26848,8 @@
         "summary": "Обновить ноду до версии панели",
         "tags": [
           "node"
-        ]
+        ],
+        "x-session-only": true
       }
     },
     "/api/v1/nodes/{id}/warp": {

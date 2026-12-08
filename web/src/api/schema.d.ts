@@ -7436,23 +7436,23 @@ export interface components {
             names: string[];
         };
         ListUsersOutputBody: {
-            /** @description Пользователи по состояниям среди подходящих под папку, группу, источник и скрытых; состояние и поиск не учитываются */
+            /** @description Пользователи по состояниям среди подходящих под папку, группу, источник и скрытых; состояние и поиск не учитываются. Только на первой странице (offset = 0), на следующих — нули */
             counts: components["schemas"]["UserCounts"];
-            /** @description Пользователи по папкам (ключ — id папки, none — вне папок) среди подходящих под группу, источник и скрытых */
+            /** @description Пользователи по папкам (ключ — id папки, none — вне папок) среди подходящих под группу, источник и скрытых. Только на первой странице (offset = 0), на следующих — пустой объект */
             folder_counts: {
                 [key: string]: number;
             };
-            /** @description Пользователи по группам (ключ — id группы, none — ни в какой) среди подходящих под папку, источник и скрытых */
+            /** @description Пользователи по группам (ключ — id группы, none — ни в какой) среди подходящих под папку, источник и скрытых. Только на первой странице (offset = 0), на следующих — пустой объект */
             group_counts: {
                 [key: string]: number;
             };
             /**
              * Format: int64
-             * @description Сколько из них скрыто
+             * @description Сколько из них скрыто. Только на первой странице (offset = 0), на следующих — 0
              */
             hidden_total: number;
             items: components["schemas"]["UserView"][];
-            /** @description Пользователи по источникам (admin, bot, web, trial, free, import) среди подходящих под папку, группу и скрытых */
+            /** @description Пользователи по источникам (admin, bot, web, trial, free, import) среди подходящих под папку, группу и скрытых. Только на первой странице (offset = 0), на следующих — пустой объект */
             source_counts: {
                 [key: string]: number;
             };
@@ -7463,7 +7463,7 @@ export interface components {
             total: number;
             /**
              * Format: int64
-             * @description Все пользователи панели, как бы ни был задан фильтр
+             * @description Все пользователи панели, как бы ни был задан фильтр. Только на первой странице (offset = 0), на следующих — 0
              */
             users_total: number;
         };
@@ -7717,6 +7717,7 @@ export interface components {
             /** Format: int64 */
             created: number;
             error?: string;
+            error_value?: string;
             /** Format: int64 */
             node_id: number;
             node_name: string;
@@ -8040,7 +8041,7 @@ export interface components {
             vps_traffic?: components["schemas"]["VPSTraffic"];
         };
         NodeKeyOutputBody: {
-            /** @description Команда установки на сервере ноды */
+            /** @description Команда установки на сервере ноды; ключа в ней нет: установщик спросит его сам */
             command: string;
             /** @description Ключ подключения ноды: показывается один раз */
             key: string;
@@ -8191,7 +8192,7 @@ export interface components {
         };
         Note: {
             /** @enum {string} */
-            code: "fallback_fastest" | "balance_fastest" | "balance_random" | "balance_flat" | "select_first" | "chain_group_hop" | "chain_dialer_taken" | "proxy_unsupported" | "rule_unsupported" | "list_unsupported" | "dns_policy_unsupported" | "category_missing" | "target_empty";
+            code: "fallback_fastest" | "balance_fastest" | "balance_random" | "balance_flat" | "select_first" | "chain_group_hop" | "chain_dialer_taken" | "proxy_unsupported" | "fingerprint_mlkem" | "rule_unsupported" | "list_unsupported" | "dns_policy_unsupported" | "category_missing" | "target_empty";
             /** @enum {string} */
             core: "mihomo" | "singbox" | "xray";
             /** @description О чём заметка: группа, условие TYPE,VALUE или логическое правило, список, ключ политики DNS, сервер, geosite:NAME или цель node:<id>, inbound:<id>, proto:<тип> */
@@ -9271,7 +9272,7 @@ export interface components {
             enabled: boolean;
             /**
              * Format: int64
-             * @description Unix time в секундах; значение не может быть в прошлом
+             * @description Unix time в секундах; новое значение не может быть в прошлом, прошедшее у кода можно оставить как есть
              */
             ends_at?: number;
             first_purchase_only: boolean;
@@ -9301,6 +9302,7 @@ export interface components {
              * @description Unix time в секундах
              */
             starts_at?: number;
+            /** @description Тарифы, на которые действует код (архивные тоже); пусто — на любой */
             tariff_ids: number[];
             /** @enum {string} */
             type: "days" | "traffic" | "percent" | "fixed";
@@ -9444,7 +9446,7 @@ export interface components {
             doc: string;
             /** @description Файлы сайта: страницы, шрифты, картинки */
             files?: components["schemas"]["SiteFileBody"][];
-            /** @description Первая страница одним файлом без внешних запросов: её показывают протоколы нод и ноды старых версий */
+            /** @description Первая страница одним файлом без внешних запросов: её показывают протоколы нод и ноды старых версий. Не больше 1 МиБ (1048576 байт в UTF-8), больше — 422 site_html_too_large */
             html: string;
         };
         PutSubAppsInputBody: {
