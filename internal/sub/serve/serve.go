@@ -331,179 +331,272 @@ func (h *Handler) Serve(w http.ResponseWriter, r *http.Request, token string) {
 // answer writes the answer to the request and says what it came to, for the request log;
 // an empty outcome is a request that is not logged (a HEAD, a failure of the panel's own).
 func (h *Handler) answer(w http.ResponseWriter, r *http.Request, sub Subscription, cfg Config, ex *exchange) Outcome {
-	ctx := r.Context()
-	dec := ex.dec
-	switch dec.Responds() {
+	switch ex.dec.Responds() {
 	case apps.Respond403, apps.Respond404, apps.RespondHTML, apps.RespondDrop:
 		return h.refuse(w, r, ex)
 	}
-	ua := r.Header.Get("User-Agent")
-	format := Resolve(r.Header, r.URL.Query().Get("format"), dec, cfg.XrayJSON)
-	// A messenger that builds a preview of a pasted link gets the page, which has the
-	// preview's title and picture and nothing of the user's.
-	if (format == FormatHTML || LinkPreview(ua) && r.URL.Query().Get("format") == "") && h.page != nil {
+	if h.sendPage(w, r, cfg, ex) {
+		return OutcomeServed
+	}
+	u, err := sub.User(r.Context())
+	if err != nil {
+		internalError(w)
+		return ""
+	}
+	f := &profileFetch{w: w, r: r, sub: sub, cfg: cfg, ex: ex, u: u, ua: r.Header.Get("User-Agent")}
+	h.setHeaders(f)
+	if r.Method == http.MethodHead {
+		return "" // apps peek at the traffic headers; the keys go only with a real fetch
+	}
+	return h.serveProfile(f)
+}
+
+// profileFetch is a request for a profile once its user is read: what the steps of its
+// answer share.
+type profileFetch struct {
+	w   http.ResponseWriter
+	r   *http.Request
+	sub Subscription
+	cfg Config
+	ex  *exchange
+	u   User
+	ua  string
+	// count is the devices bound to the subscription, counted once for the texts and the
+	// branding, which both may show them.
+	count func() (int64, error)
+	vars  map[string]string // the user's values (Values) when a title or an announcement uses them
+	conn  bool              // the app asks for the version of its servers (conn.go)
+}
+
+// sendPage sends the subscription page, and says so, when the request is for it and there is
+// one; otherwise it sets the format the answer takes (Resolve). A messenger that builds a
+// preview of a pasted link gets the page, which has the preview's title and picture and
+// nothing of the user's.
+func (h *Handler) sendPage(w http.ResponseWriter, r *http.Request, cfg Config, ex *exchange) bool {
+	asked := r.URL.Query().Get("format")
+	format := Resolve(r.Header, asked, ex.dec, cfg.XrayJSON)
+	if (format == FormatHTML || LinkPreview(r.Header.Get("User-Agent")) && asked == "") && h.page != nil {
 		ex.format = FormatHTML
 		h.page(w, r, cfg)
-		return OutcomeServed
+		return true
 	}
 	if format == FormatHTML {
 		format = FormatURI // no page to send: a browser gets the links
 	}
 	ex.format = format
-	u, err := sub.User(ctx)
-	if err != nil {
-		internalError(w)
-		return ""
-	}
-	// The devices are counted once for the texts and the branding, which both may show them.
-	count := sync.OnceValues(func() (int64, error) { return sub.Bound(ctx) })
+	return false
+}
+
+// setHeaders sets the headers every answer to f carries, a HEAD's too: the user's traffic, the
+// operator's, the app's and the response rules' own.
+func (h *Handler) setHeaders(f *profileFetch) {
+	ctx, cfg := f.r.Context(), f.cfg
+	f.count = sync.OnceValues(func() (int64, error) { return f.sub.Bound(ctx) })
 	// The values are worked out only when a title or an announcement can use them.
-	var vars map[string]string
 	if cfg.Title != "" || cfg.Announce != "" || cfg.InactiveServer && cfg.InactiveText != "" {
-		vars = Values(u, bound(cfg, count, cfg.Title, cfg.Announce), cfg, h.now())
+		f.vars = Values(f.u, bound(cfg, f.count, cfg.Title, cfg.Announce), cfg, h.now())
 		if cfg.Announce != "" {
-			cfg.Announce = fillAppAnnounce(cfg.Announce, vars, ua)
+			f.cfg.Announce = fillAppAnnounce(cfg.Announce, f.vars, f.ua)
 		}
 	}
-	hd := w.Header()
-	userInfoHeaders(hd, u, cfg, vars)
-	h.operatorHeaders(hd, r, sub, u, cfg, count)
-	appHeaders(hd, ua, cfg)
-	answerHeaders(hd, cfg, dec)
+	hd := f.w.Header()
+	userInfoHeaders(hd, f.u, f.cfg, f.vars)
+	h.operatorHeaders(hd, f.r, f.sub, f.u, f.cfg, f.count)
+	appHeaders(hd, f.ua, f.cfg)
+	answerHeaders(hd, f.cfg, f.ex.dec)
 	// The servers' version (conn.go): of none for a stub, of the profile's once it is made.
-	conn := r.Method == http.MethodGet && apps.WantsFeature(r.Header, featureConn)
-	connHeader(hd, conn, cfg.ConnVersion, nil)
-	if r.Method == http.MethodHead {
-		return "" // apps peek at the traffic headers; the keys go only with a real fetch
-	}
+	f.conn = f.r.Method == http.MethodGet && apps.WantsFeature(f.r.Header, featureConn)
+	connHeader(hd, f.conn, f.cfg.ConnVersion, nil)
+}
+
+// serveProfile hands the device its keys and answers with its profile, or with the stub that
+// says why there is none.
+func (h *Handler) serveProfile(f *profileFetch) Outcome {
+	r, dec := f.r, f.ex.dec
 	if dec.Responds() == apps.RespondStub {
 		// An app that is turned away gets no keys: it must not take a place of the
 		// subscriber's devices.
-		h.stub(w, cfg, ex, &unsupportedError{text: StubText(cfg.Lang, dec)})
+		h.stub(f.w, f.cfg, f.ex, &unsupportedError{text: StubText(f.cfg.Lang, dec)})
 		return OutcomeStub
 	}
-	keys, err := sub.Keys(ctx, Device{HWID: r.Header.Get("X-Hwid"), OS: r.Header.Get("X-Device-Os"), OSVersion: r.Header.Get("X-Ver-Os"),
-		Model: r.Header.Get("X-Device-Model"), App: ua, IP: h.ip(r), SkipHWID: dec.Action.SkipHWID})
+	keys, err := f.sub.Keys(r.Context(), Device{HWID: r.Header.Get("X-Hwid"), OS: r.Header.Get("X-Device-Os"), OSVersion: r.Header.Get("X-Ver-Os"),
+		Model: r.Header.Get("X-Device-Model"), App: f.ua, IP: h.ip(r), SkipHWID: dec.Action.SkipHWID})
 	switch {
 	case errors.Is(err, ErrDeviceLimit), errors.Is(err, ErrNoHWID), errors.Is(err, ErrDeviceBanned), errors.As(err, new(*UnboundError)):
-		h.stub(w, cfg, ex, err)
+		h.stub(f.w, f.cfg, f.ex, err)
 		return OutcomeStub
 	case err != nil:
-		internalError(w)
+		internalError(f.w)
 		return ""
 	}
-	var ins []model.Inbound
-	payment := false
-	if u.State == StateExpired {
-		if s, ok := sub.(interface {
+	keys, ins, err := f.inbounds(keys)
+	var notice *inactiveError
+	switch {
+	case errors.As(err, &notice):
+		h.stub(f.w, f.cfg, f.ex, notice)
+		return OutcomeStub
+	case err != nil:
+		internalError(f.w)
+		return ""
+	}
+	f.happRouting()
+	app := apps.DetectRequest(r.Header)
+	return h.writeProfile(f, app, h.proxies(f, app, keys, ins))
+}
+
+// inbounds are the inbounds of f's profile and the keys to them: the renewal profile's for a
+// subscription that ended and has one, with f's routing left to the mode; the user's own
+// otherwise. An *inactiveError: the subscription cannot connect, and the panel says so in place
+// of the servers (inactiveNotice).
+func (f *profileFetch) inbounds(keys proto.Slot) (proto.Slot, []model.Inbound, error) {
+	ctx := f.r.Context()
+	if f.u.State == StateExpired {
+		if s, ok := f.sub.(interface {
 			PaymentProfile(context.Context) (proto.Slot, []model.Inbound, error)
 		}); ok {
-			var payKeys proto.Slot
-			payKeys, ins, err = s.PaymentProfile(ctx)
+			payKeys, ins, err := s.PaymentProfile(ctx)
 			if err != nil {
-				internalError(w)
-				return ""
+				return keys, nil, err
 			}
-			if payment = len(ins) > 0; payment {
+			if len(ins) > 0 {
 				if payKeys.UUID != "" {
 					keys = payKeys
 				}
 				// The renewal profile has one server: what was routed to the others goes by the
 				// mode, which stays the panel's. With ru_direct the Russian checkout and bank
 				// pages go past the tunnel, whose node lets only the listed hosts through.
-				cfg.Routes, cfg.Rules, cfg.Templates = routing.Routes{}, nil, nil
+				f.cfg.Routes, f.cfg.Rules, f.cfg.Templates = routing.Routes{}, nil, nil
+				return keys, ins, nil
 			}
 		}
 	}
-	if !payment {
-		if notice := inactiveNotice(cfg, u.State, vars); notice != nil {
-			h.stub(w, cfg, ex, notice)
-			return OutcomeStub
-		}
-		ins, err = sub.Inbounds(ctx)
+	if notice := inactiveNotice(f.cfg, f.u.State, f.vars); notice != nil {
+		return keys, nil, notice
 	}
-	if err != nil {
-		internalError(w)
-		return ""
-	}
-	// Happ's routing profile is the one of the Clash profile the request gets: the renewal
-	// profile's for a renewal. A response rule's own headers stay over it.
+	ins, err := f.sub.Inbounds(ctx)
+	return keys, ins, err
+}
+
+// happRouting puts Happ's routing profile on the answer: the one of the Clash profile the
+// request gets, the renewal profile's for a renewal. A response rule's own headers stay over it.
+func (f *profileFetch) happRouting() {
+	cfg, dec := f.cfg, f.ex.dec
 	clashCfg, clash := cfg.Routed(Template(cfg.Templates, FormatClash, dec.Action.Template))
-	if routingHeader(hd, ua, clashCfg, clash.Body) {
+	if hd := f.w.Header(); routingHeader(hd, f.ua, clashCfg, clash.Body) {
 		answerHeaders(hd, cfg, dec)
 	}
+}
+
+// proxies are the servers of f's profile: of those of the inbounds ins that app takes, with
+// keys.
+func (h *Handler) proxies(f *profileFetch, app apps.App, keys proto.Slot, ins []model.Inbound) []model.Proxy {
+	cfg, ex := f.cfg, f.ex
 	ex.trace.gave(ins)
-	app := apps.DetectRequest(r.Header)
-	ins = build.ForApp(ins, app, u.State.CanConnect())
+	ins = build.ForApp(ins, app, f.u.State.CanConnect())
 	ex.trace.keep(ins)
 	// The names of hosts may have the variables too.
 	var names map[string]string
 	if texts := build.HostNames(ins); len(texts) > 0 {
-		names = Values(u, bound(cfg, count, texts...), cfg, h.now())
+		names = Values(f.u, bound(cfg, f.count, texts...), cfg, h.now())
 	}
-	proxies := build.Proxies(build.Profile{Keys: keys, Inbounds: ins, Nodes: cfg.Nodes, Fingerprint: cfg.Fingerprint, Fragment: cfg.Fragment, Vars: names, Seed: u.Token, Groups: cfg.Groups.WithDefaults(cfg.Lang),
+	proxies := build.Proxies(build.Profile{Keys: keys, Inbounds: ins, Nodes: cfg.Nodes, Fingerprint: cfg.Fingerprint, Fragment: cfg.Fragment, Vars: names, Seed: f.u.Token, Groups: cfg.Groups.WithDefaults(cfg.Lang),
 		Skip: func(in model.Inbound, err error) {
 			ex.trace.skip(in, err)
 			h.Warn("skip/"+strconv.FormatInt(in.ID, 10)+"/"+err.Error(), "subscription: an inbound is left out of the profiles", "inbound", in.Label, "err", err)
 		}})
 	ex.trace.made(proxies)
-	tpl := ProfileTemplate(cfg.Templates, format, dec.Action.Template, app)
-	ex.trace.template(tpl)
+	return proxies
+}
+
+// writeProfile writes the profile of proxies in the request's format, made of the template the
+// request gets, and records the fetch once it went out.
+func (h *Handler) writeProfile(f *profileFetch, app apps.App, proxies []model.Proxy) Outcome {
+	tpl := ProfileTemplate(f.cfg.Templates, f.ex.format, f.ex.dec.Action.Template, app)
+	f.ex.trace.template(tpl)
 	// A simple template is the built-in profile made by its own routing.
-	cfg, tpl = cfg.Routed(tpl)
-	prof := cfg.Profile(proxies)
-	switch format {
+	f.cfg, tpl = f.cfg.Routed(tpl)
+	prof := f.cfg.Profile(proxies)
+	var err error
+	switch f.ex.format {
 	case FormatClash:
-		prof.Rules, prof.App = mihomo.RulesFor(cfg.Rules, app), app
-		body, ps, err := h.clashProfile(ex, prof, cfg, tpl)
-		if err != nil {
-			return h.profileFailed(w, cfg, ex, err)
-		}
-		ex.trace.profile(prof, ps)
-		h.groupsHeader(ctx, hd, r, sub, ps)
-		profileHeaders(hd, format, profileTitle(cfg, vars))
-		connHeader(hd, conn, cfg.ConnVersion, ps)
-		_, _ = w.Write(body)
+		err = h.writeClash(f, app, prof, tpl)
 	case FormatSingBox:
-		var ps []model.Proxy
-		body, err := h.render(ex, tpl, func(t model.Template) (body []byte, err error) {
-			body, ps, err = singbox.RenderServed(ctx, prof, cfg.Groups, cfg.Mode, t)
-			return body, err
-		})
-		if err != nil {
-			return h.profileFailed(w, cfg, ex, err)
-		}
-		ex.trace.profile(prof, ps)
-		profileHeaders(hd, format, profileTitle(cfg, vars))
-		connHeader(hd, conn, cfg.ConnVersion, ps)
-		_, _ = w.Write(body)
+		err = h.writeSingBox(f, prof, tpl)
 	case FormatXray:
-		prof.App = app // whether its xray splits the TLS hello by a mask (finalmask)
-		body, err := h.render(ex, tpl, func(t model.Template) ([]byte, error) { return xray.Render(prof, cfg.Groups, cfg.Mode, t) })
-		if err != nil {
-			return h.profileFailed(w, cfg, ex, err)
-		}
-		// Every server xray carries gets a config of its own, of an own template too.
-		ps := xray.Carried(proxies)
-		ex.trace.profile(prof, ps)
-		profileHeaders(hd, format, "")
-		connHeader(hd, conn, cfg.ConnVersion, ps)
-		_, _ = w.Write(body)
+		err = h.writeXray(f, app, prof, tpl)
 	default:
-		links, ps, err := xray.Links(proxies)
-		if err != nil {
-			return h.profileFailed(w, cfg, ex, err)
-		}
-		ex.trace.profile(prof, ps)
-		h.groupsHeader(ctx, hd, r, sub, ps)
-		profileHeaders(hd, format, "")
-		connHeader(hd, conn, cfg.ConnVersion, ps)
-		_, _ = w.Write(xray.Encode(links))
+		err = h.writeLinks(f, prof)
+	}
+	if err != nil {
+		return h.profileFailed(f.w, f.cfg, f.ex, err)
 	}
 	// The profile went out. A client that hung up as it was written does not take the
 	// record with it: the request's context may be cancelled by now.
-	sub.Fetched(context.WithoutCancel(ctx), h.ip(r))
+	f.sub.Fetched(context.WithoutCancel(f.r.Context()), h.ip(f.r))
 	return OutcomeServed
+}
+
+// writeClash writes the Clash profile of prof made of t, with the rules app's core parses.
+func (h *Handler) writeClash(f *profileFetch, app apps.App, prof profile.Profile, t model.Template) error {
+	prof.Rules, prof.App = mihomo.RulesFor(f.cfg.Rules, app), app
+	body, ps, err := h.clashProfile(f.ex, prof, f.cfg, t)
+	if err != nil {
+		return err
+	}
+	f.ex.trace.profile(prof, ps)
+	h.groupsHeader(f.r.Context(), f.w.Header(), f.r, f.sub, ps)
+	f.send(body, ps, profileTitle(f.cfg, f.vars))
+	return nil
+}
+
+// writeSingBox writes the sing-box config of prof made of t.
+func (h *Handler) writeSingBox(f *profileFetch, prof profile.Profile, t model.Template) error {
+	var ps []model.Proxy
+	body, err := h.render(f.ex, t, func(t model.Template) (body []byte, err error) {
+		body, ps, err = singbox.RenderServed(f.r.Context(), prof, f.cfg.Groups, f.cfg.Mode, t)
+		return body, err
+	})
+	if err != nil {
+		return err
+	}
+	f.ex.trace.profile(prof, ps)
+	f.send(body, ps, profileTitle(f.cfg, f.vars))
+	return nil
+}
+
+// writeXray writes the Xray configs of prof made of t: every server xray carries gets a
+// config of its own, of an own template too.
+func (h *Handler) writeXray(f *profileFetch, app apps.App, prof profile.Profile, t model.Template) error {
+	prof.App = app // whether its xray splits the TLS hello by a mask (finalmask)
+	body, err := h.render(f.ex, t, func(t model.Template) ([]byte, error) { return xray.Render(prof, f.cfg.Groups, f.cfg.Mode, t) })
+	if err != nil {
+		return err
+	}
+	ps := xray.Carried(prof.Proxies)
+	f.ex.trace.profile(prof, ps)
+	f.send(body, ps, "")
+	return nil
+}
+
+// writeLinks writes the share links of prof's servers.
+func (h *Handler) writeLinks(f *profileFetch, prof profile.Profile) error {
+	links, ps, err := xray.Links(prof.Proxies)
+	if err != nil {
+		return err
+	}
+	f.ex.trace.profile(prof, ps)
+	h.groupsHeader(f.r.Context(), f.w.Header(), f.r, f.sub, ps)
+	f.send(xray.Encode(links), ps, "")
+	return nil
+}
+
+// send writes body, a profile whose servers are ps, under the headers of its format; title
+// names the file of a format that is one.
+func (f *profileFetch) send(body []byte, ps []model.Proxy, title string) {
+	hd := f.w.Header()
+	profileHeaders(hd, f.ex.format, title)
+	connHeader(hd, f.conn, f.cfg.ConnVersion, ps)
+	_, _ = f.w.Write(body)
 }
 
 // clashProfile is the Clash profile of prof made of t (render), and the panel's proxies in
