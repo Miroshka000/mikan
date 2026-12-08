@@ -393,6 +393,14 @@ type Manager struct {
 
 // New: dataDir is the panel's data directory ("" turns the host side off); catalogURL ""
 // is the marketplace's own.
+// peerTransport talks to the addons directly: they are on the panel's own loopback or bridge
+// address, and a proxy from the panel's environment would carry each addon's Bearer token out.
+func peerTransport() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.Proxy = nil
+	return t
+}
+
 func New(dataDir, catalogURL, panelVersion string, log *slog.Logger, now func() time.Time) *Manager {
 	if catalogURL == "" {
 		catalogURL = CatalogURL
@@ -403,7 +411,7 @@ func New(dataDir, catalogURL, panelVersion string, log *slog.Logger, now func() 
 		infos: map[string]described[Info]{}, infos2: map[string]described[InfoV2]{}, noInfo: map[string]noInfo{},
 		src: newSourceNet(false), sources: map[int64]SourceState{}, flights: map[int64]*sourceFlight{},
 		// The panel fetches what the addon names and nothing it points elsewhere to.
-		peer: &http.Client{Timeout: AdapterTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+		peer: &http.Client{Timeout: AdapterTimeout, Transport: peerTransport(), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	m.catalog = signedCache[Catalog]{name: "catalog", updated: func(c Catalog) time.Time { return c.Updated }}
 	m.community = signedCache[Community]{name: "community", updated: func(c Community) time.Time { return c.Updated }}
 	if dataDir != "" {
