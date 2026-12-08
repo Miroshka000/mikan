@@ -202,6 +202,7 @@ func TestSupportTerminalNodeFailures(t *testing.T) {
 		"a busy host":                {&nodeapi.Error{Code: nodeapi.CodeTerminalBusy}, "terminal_busy"},
 		"no agent":                   {&nodeapi.Error{Code: nodeapi.CodeTerminalTimeout}, "terminal_timeout"},
 		"no directory":               {&nodeapi.Error{Code: nodeapi.CodeHostUnavailable}, "host_unavailable"},
+		"a host that does not allow": {&nodeapi.Error{Code: nodeapi.CodeTerminalOff}, "terminal_off"},
 		"no answer":                  {errors.Join(nodeapi.ErrUnavailable, errors.New("connection refused to 198.51.100.7")), "node_no_answer"},
 	} {
 		f.nodes.mu.Lock()

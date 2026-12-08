@@ -470,6 +470,15 @@ func TestSupportTerminalWhereItCannotOpen(t *testing.T) {
 		t.Error("the request waits for a unit that is not there")
 	}
 	s.agent.Pause(false)
+	// Root on the server has not allowed the terminal (mikan support-access on): the agent
+	// turns the request down at once, and no session begins.
+	s.agent.TerminalOff(true)
+	off := open()
+	if e := off.control("error"); e == nil || e["code"] != "terminal_off" {
+		t.Fatalf("a host that does not allow it: %v", e)
+	}
+	_ = off.closeCode()
+	s.agent.TerminalOff(false)
 	// The directory is not there at all (a server that was not updated).
 	if err := os.RemoveAll(filepath.Join(s.dir, "support")); err != nil {
 		t.Fatal(err)
