@@ -6,9 +6,9 @@
 import type { Lang, ListStyle } from "../model";
 
 /** title, text, a short note beside the title (a date, a time, a level) */
-export type Item = [string, string, string?];
+type Item = [string, string, string?];
 /** name, note, value */
-export type Row = [string, string, string];
+type Row = [string, string, string];
 
 export type SectionBank =
   | { t: "list"; title: string[]; style: ListStyle; take: [number, number]; pool: Item[]; dated?: boolean }
@@ -27,7 +27,7 @@ export type Bank = {
 };
 
 /** A page of a kind: its address ("" is the first page), its name in the menu, and the bank's sections it holds. */
-export type PagePlan = { path: string; title: Record<Lang, string>; sections: number[] };
+type PagePlan = { path: string; title: Record<Lang, string>; sections: number[] };
 
 export type KindContent = { pages: PagePlan[] } & Record<Lang, Bank>;
 

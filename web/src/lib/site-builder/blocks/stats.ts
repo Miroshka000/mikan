@@ -2,7 +2,7 @@ import { esc } from "../html";
 import type { BlockData, Lang } from "../model";
 import { arr, BlockKind, type FieldSpec, type RenderContext, type StyleContext } from "./block";
 
-export type Stat = { value: string; label: string };
+type Stat = { value: string; label: string };
 export type Stats = BlockData & { title: string; items: Stat[] };
 
 /** A row of numbers with what each counts. The numbers are the admin's: the random site writes none. */

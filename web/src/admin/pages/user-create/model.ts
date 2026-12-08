@@ -28,7 +28,7 @@ export type Draft = {
 };
 
 /** The pattern a batch is named by when its template has none. */
-export const DEFAULT_PATTERN = "client-{n}";
+const DEFAULT_PATTERN = "client-{n}";
 
 export const emptyDraft = (tariffId?: number): Draft => ({
   tariffId,

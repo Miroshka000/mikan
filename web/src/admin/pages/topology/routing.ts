@@ -176,7 +176,7 @@ export type RuleVerdict = {
 };
 
 /** A way out the nodes fail closed on: an external proxy or a group switched off. */
-export function targetOff(layer: Layer, t: Target): boolean {
+function targetOff(layer: Layer, t: Target): boolean {
   if (t.kind === "ext") return layer.outbound.get(t.id ?? 0)?.enabled === false;
   if (t.kind === "group") return layer.group.get(t.id ?? 0)?.enabled === false;
   return false;
@@ -238,7 +238,7 @@ const GROUP_HEIGHT = 80;
 /** Between the servers and the routing's band below them. */
 const BAND_GAP = 96;
 
-export const profileHeight = (rules: number) => PROFILE_HEAD + Math.max(1, rules) * RULE_ROW;
+const profileHeight = (rules: number) => PROFILE_HEAD + Math.max(1, rules) * RULE_ROW;
 
 export type RoutingSpot = { id: string; kind: "profile" | "group" | "ext" | "way"; height: number };
 

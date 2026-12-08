@@ -15,7 +15,7 @@ type Errors = Record<string, string>;
 
 /** What the server accepts of a description for buyers (domain.CleanDescription). */
 export const DESCRIPTION_MAX = 300;
-export const DESCRIPTION_LINES = 5;
+const DESCRIPTION_LINES = 5;
 /** The longest term in days and in months (catalog.go). */
 const MAX_DAYS = 3650;
 const MAX_MONTHS = 120;

@@ -33,7 +33,7 @@ function when(iso?: string): string {
 }
 
 /** The toast after "Get now": why the certificate was not issued, still being ordered, or got. */
-export function renewToast(toast: { ok: (text: string) => void; error: (text: string) => void }, st: { error?: string; ordering?: boolean } | undefined) {
+function renewToast(toast: { ok: (text: string) => void; error: (text: string) => void }, st: { error?: string; ordering?: boolean } | undefined) {
   if (st?.error) toast.error(tMaybe(`errors.acme.${st.error}`) ?? t("errors.acme.acme_failed"));
   else if (st?.ordering) toast.ok(t("certs.stillRunning"));
   else toast.ok(t("certs.got"));
@@ -287,7 +287,7 @@ function checkText(c: Check): string {
 }
 
 /** "Check the certificate": what apps see from outside, with a fix for each problem. */
-export function CertCheckDrawer({ open, onClose, onUseZeroSSL }: { open: boolean; onClose: () => void; onUseZeroSSL?: () => void }) {
+function CertCheckDrawer({ open, onClose, onUseZeroSSL }: { open: boolean; onClose: () => void; onUseZeroSSL?: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
   const run = useMutation({ mutationFn: () => unwrap(api.POST("/api/v1/settings/certificate/check")) });

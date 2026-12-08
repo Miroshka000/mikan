@@ -31,10 +31,10 @@ export type RuleLine = {
   bad: boolean;
 };
 
-export type ProfileCard = { id: string; kind: "profile"; profile: Profile; label: string; nodes: string; lines: RuleLine[]; aria: string };
-export type GroupCard = { id: string; kind: "group"; group: Group; label: string; strategy: string; members: string; aria: string };
-export type ExtCard = { id: string; kind: "ext"; outbound: Outbound; label: string; type: string; address: string; aria: string };
-export type WayCard = { id: string; kind: "way"; way: Way; label: string; aria: string };
+type ProfileCard = { id: string; kind: "profile"; profile: Profile; label: string; nodes: string; lines: RuleLine[]; aria: string };
+type GroupCard = { id: string; kind: "group"; group: Group; label: string; strategy: string; members: string; aria: string };
+type ExtCard = { id: string; kind: "ext"; outbound: Outbound; label: string; type: string; address: string; aria: string };
+type WayCard = { id: string; kind: "way"; way: Way; label: string; aria: string };
 export type RoutingCard = ProfileCard | GroupCard | ExtCard | WayCard;
 
 export type ProfileFlowNode = FlowNode<{ card: ProfileCard }, "profile">;
@@ -43,7 +43,7 @@ export type ExtFlowNode = FlowNode<{ card: ExtCard }, "ext">;
 export type WayFlowNode = FlowNode<{ card: WayCard }, "way">;
 export type RoutingFlowNode = ProfileFlowNode | GroupFlowNode | ExtFlowNode | WayFlowNode;
 
-export type RouteData = { tone: Tone; badge: string; member: boolean };
+type RouteData = { tone: Tone; badge: string; member: boolean };
 export type RouteEdge = Edge<RouteData, "route">;
 
 const ARROW = { width: 16, height: 16, markerUnits: "userSpaceOnUse" } as const;

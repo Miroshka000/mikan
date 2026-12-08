@@ -38,7 +38,7 @@ export function parseEntries(text: string): string[] {
   return [...new Set(text.split(/[\s,;]+/).filter(Boolean))];
 }
 
-export const entriesText = (list: readonly string[] | undefined): string => (list ?? []).join("\n");
+const entriesText = (list: readonly string[] | undefined): string => (list ?? []).join("\n");
 
 /** A list for a body: only with entries, as the API reads a missing list as none. */
 const some = <T>(list: readonly T[]): T[] | undefined => (list.length ? [...list] : undefined);

@@ -33,7 +33,7 @@ function defaultObjectValues(fields: SchemaField[]): FieldValues {
   return out;
 }
 
-export function matchesWhen(when: NonNullable<SchemaField["when"]>, values: FieldValues): boolean {
+function matchesWhen(when: NonNullable<SchemaField["when"]>, values: FieldValues): boolean {
   const raw = values[when.field];
   const val = typeof raw === "string" ? raw : "";
   if (when.not_empty) return val !== "";

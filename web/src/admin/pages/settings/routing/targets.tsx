@@ -22,7 +22,7 @@ export function useServerTargets(): ServerTargets & { loading: boolean } {
 }
 
 /** How a saved target of servers the panel has not is shown: a node or a connection deleted since, a protocol no connection has. */
-export const goneLabel = (kind: keyof ServerTargets, id: string) => t(`settings.routesGone.${kind}`, { id });
+const goneLabel = (kind: keyof ServerTargets, id: string) => t(`settings.routesGone.${kind}`, { id });
 
 /** A target of servers as a column or a menu of the board names it: its kind and label, or as gone. */
 export function serverLabel(servers: ServerTargets, id: string): string {

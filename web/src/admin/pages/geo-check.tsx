@@ -25,7 +25,7 @@ function flag(code: string): string {
 }
 
 /** The verdict, then each base's answer, a disagreeing one marked. */
-export function GeoView({ res }: { res: Geo }) {
+function GeoView({ res }: { res: Geo }) {
   const answered = res.answers.filter((a) => a.country);
   return (
     <div className="flex flex-col gap-3">
@@ -93,7 +93,7 @@ function AnswerCell({ a, access }: { a: Answer; access: boolean }) {
 }
 
 /** What each site makes of the node's address, over IPv4 and IPv6; `node` names it where a node is picked. */
-export function RegionsView({ res, node }: { res: Regions; node?: string }) {
+function RegionsView({ res, node }: { res: Regions; node?: string }) {
   const countries = res.services.flatMap((s) => (s.access ? [] : [s.v4.country, s.v6.country])).filter(Boolean) as string[];
   const counts = new Map<string, number>();
   for (const c of countries) counts.set(c, (counts.get(c) ?? 0) + 1);

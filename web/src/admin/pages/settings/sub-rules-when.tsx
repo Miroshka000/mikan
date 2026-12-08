@@ -12,7 +12,7 @@ type Limits = Schemas["SubRuleLimits"];
 const OPS = ["equals", "contains", "regex"] as const;
 const HEADERS = ["User-Agent", "X-Device-Os", "X-Hwid", "X-Device-Model", "X-Ver-Os", "Accept"] as const;
 
-export const HEADER_LIST = "sub-rule-headers";
+const HEADER_LIST = "sub-rule-headers";
 
 /** The headers a condition is most often about, offered by the header fields (they take any name). */
 export function HeaderNames({ id = HEADER_LIST }: { id?: string }) {

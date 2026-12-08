@@ -55,7 +55,7 @@ const EXIT_HINTS = { direct: "inbounds.outboundDirectHint", warp: "inbounds.outb
 export const exitHint = (o: Outbound): string => t(EXIT_HINTS[o]);
 
 /** What a change of the way out of n protocols did, for its toast. */
-export function exitDoneText(n: number, route: ExitRoute, nodes: readonly Node[] | undefined): string {
+function exitDoneText(n: number, route: ExitRoute, nodes: readonly Node[] | undefined): string {
   if (route.outbound !== "node") return t(`inbounds.exitBulk.done.${route.outbound}`, { n });
   return t("inbounds.exitBulk.doneNode", { n, node: exitLabel(route, nodes) });
 }

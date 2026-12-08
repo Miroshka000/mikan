@@ -2,7 +2,7 @@ import { esc } from "../html";
 import type { BlockData, Lang } from "../model";
 import { arr, BlockKind, str, type FieldSpec, type RenderContext, type StyleContext } from "./block";
 
-export type Quote = { text: string; who: string };
+type Quote = { text: string; who: string };
 export type Quotes = BlockData & { title: string; items: Quote[] };
 
 /** What people said, with who said it. The words are the admin's: the random site writes none. */

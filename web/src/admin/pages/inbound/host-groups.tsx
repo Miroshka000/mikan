@@ -7,7 +7,7 @@ import { t } from "../../../i18n";
 import { FolderMark } from "../user-folders";
 
 /** The modes besides "to everyone" (""), as the API names them. */
-export const HOST_GROUP_MODES = ["only", "never"] as const;
+const HOST_GROUP_MODES = ["only", "never"] as const;
 
 export type HostGroups = { groupMode: string; groups: number[] };
 

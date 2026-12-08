@@ -38,7 +38,7 @@ function keyFrom(label: string): string {
 }
 
 /** One field's input, in its kind; "" is no value. */
-export function FieldInput({ field, id, value, onChange, onBlur, error }: { field: CustomField; id: string; value: string; onChange: (v: string) => void; onBlur?: () => void; error?: string }) {
+function FieldInput({ field, id, value, onChange, onBlur, error }: { field: CustomField; id: string; value: string; onChange: (v: string) => void; onBlur?: () => void; error?: string }) {
   if (field.kind === "bool") {
     return <SwitchRow label={field.label} checked={value === "true"} onChange={(v) => onChange(v ? "true" : "")} />;
   }
@@ -89,7 +89,7 @@ function FieldsFailed({ retry }: { retry: () => void }) {
 }
 
 /** The errors of custom_fields.<key> by key. */
-export function customFieldErrors(error: unknown): Record<string, string> {
+function customFieldErrors(error: unknown): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(fieldErrors(error))) {
     if (k.startsWith("custom_fields.")) out[k.slice("custom_fields.".length)] = v;

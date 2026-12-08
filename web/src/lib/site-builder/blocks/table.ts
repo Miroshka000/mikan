@@ -2,7 +2,7 @@ import { esc } from "../html";
 import type { BlockData, Lang } from "../model";
 import { arr, BlockKind, str, type FieldSpec, type RenderContext, type StyleContext } from "./block";
 
-export type TableRow = { name: string; note: string; value: string };
+type TableRow = { name: string; note: string; value: string };
 export type Table = BlockData & { title: string; rows: TableRow[] };
 
 /** Rows of a name, a note under it and a value at the right: prices, a schedule, a list of versions. */

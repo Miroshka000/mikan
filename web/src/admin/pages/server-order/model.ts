@@ -6,7 +6,7 @@ type Node = Schemas["NodeInfo"];
 export type OrderItem = Schemas["SubOrderItem"];
 
 /** Why clients get no server now: its protocol is off, its node is, or it does not build. */
-export type Off = "inbound" | "node" | "other";
+type Off = "inbound" | "node" | "other";
 
 /** A server of the list with its protocol and node, as the page knows them. */
 export type ServerRow = {

@@ -4,7 +4,7 @@ import { SiteRenderer, type Assets } from "./renderer";
 import { Rng } from "./rng";
 
 /** A file of a saved site: its address inside the site, its type and its bytes in base64. */
-export type SiteFileType = "text/html" | "font/woff2" | ImageType;
+type SiteFileType = "text/html" | "font/woff2" | ImageType;
 export type SiteFile = { path: string; type: SiteFileType; data: string };
 
 const EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
