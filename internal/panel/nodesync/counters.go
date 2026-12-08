@@ -340,24 +340,44 @@ func countSlots(ctx context.Context, q *db.Queries, c nodeapi.Counters, owner ma
 	return q.AddSlotsTraffic(ctx, p)
 }
 
-// countSites keeps a batch's bytes by site, by subscription and day. What a node could not
-// have sent (too many sites, a name past the DNS bound, a negative or absurd amount) is
-// dropped; the rest of the batch counts as ever.
+// countSites keeps a batch's bytes by site, by subscription and day, in one statement. What
+// a node could not have sent (too many sites, a name past the DNS bound, a negative or
+// absurd amount) is dropped; the rest of the batch counts as ever.
 func countSites(ctx context.Context, q *db.Queries, c nodeapi.Counters, owner map[string]int64, now time.Time) error {
-	day := domain.SiteDay(now)
+	type userSite struct {
+		user int64
+		site string
+	}
+	sum := map[userSite]nodeapi.Traffic{}
 	for slot, sites := range c.Sites {
 		uid, ok := owner[slot]
 		if !ok || len(sites) > domain.MaxSitesPerSlot {
 			continue
 		}
 		for site, t := range sites {
-			if site == "" || len(site) > 253 || t.Up < 0 || t.Down < 0 || t.Up > maxBytesPerSecond*86400 || t.Down > maxBytesPerSecond*86400 {
+			if !siteCountable(site, t) {
 				continue
 			}
-			if err := q.AddUserSite(ctx, db.AddUserSiteParams{Day: day, UserID: uid, Site: site, Up: t.Up, Down: t.Down}); err != nil {
-				return err
-			}
+			k := userSite{uid, site}
+			s := sum[k]
+			s.Up, s.Down = s.Up+t.Up, s.Down+t.Down
+			sum[k] = s
 		}
 	}
-	return nil
+	if len(sum) == 0 {
+		return nil
+	}
+	p := db.AddUserSitesParams{Day: domain.SiteDay(now)}
+	for k, t := range sum {
+		p.UserIds, p.Sites = append(p.UserIds, k.user), append(p.Sites, k.site)
+		p.Up, p.Down = append(p.Up, t.Up), append(p.Down, t.Down)
+	}
+	return q.AddUserSites(ctx, p)
+}
+
+// siteCountable says whether a node could have sent this site's count: a name within the DNS
+// bound and amounts a day of the fastest link could carry.
+func siteCountable(site string, t nodeapi.Traffic) bool {
+	const maxDay = maxBytesPerSecond * 86400
+	return site != "" && len(site) <= 253 && t.Up >= 0 && t.Down >= 0 && t.Up <= maxDay && t.Down <= maxDay
 }
