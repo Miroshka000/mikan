@@ -12,7 +12,7 @@ import { QueryBoundary } from "../../components/query";
 import { Button, Field, Pill, Segmented, Skeleton } from "../../components/ui";
 import { SwitchRow } from "../../components/switch";
 import { t, tMaybe } from "../../i18n";
-import { useDraft } from "../../lib/draft";
+import { commit, useDraft } from "../../lib/draft";
 import { fieldErrors } from "../../lib/fields";
 import { ago } from "../../lib/format";
 import { warpQuery } from "./node-queries";
@@ -24,29 +24,37 @@ export function useWarp(nodeId: number | null, enabled = true) {
 }
 
 export function WarpDrawer({ node, onClose }: { node: { id: number; name: string } | null; onClose: () => void }) {
+  return (
+    <Drawer open={!!node} onOpenChange={(v) => !v && onClose()} title={t("warp.title")} meta={node?.name}>
+      {/* A node of its own: a check or a save of another node, still under way, is none of this one's. */}
+      {node ? <WarpBody key={node.id} nodeId={node.id} onClose={onClose} /> : null}
+    </Drawer>
+  );
+}
+
+function WarpBody({ nodeId, onClose }: { nodeId: number; onClose: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
-  const warp = useWarp(node?.id ?? null);
+  const warp = useWarp(nodeId);
   // The button asks the node for a new look: a plain refetch would get its minute-old answer.
+  // The node's id travels with it: the answer goes to that node's WARP, whatever is open then.
   const check = useMutation({
-    mutationFn: () => unwrap(api.GET("/api/v1/nodes/{id}/warp", { params: { path: { id: node!.id }, query: { force: true } } })),
-    onSuccess: (w) => qc.setQueryData(qk.warp(node!.id), w),
+    mutationFn: (id: number) => unwrap(api.GET("/api/v1/nodes/{id}/warp", { params: { path: { id }, query: { force: true } } })),
+    onSuccess: (w, id) => qc.setQueryData(qk.warp(id), w),
     onError: (e) => toast.error(errorText(e)),
   });
   return (
-    <Drawer open={!!node} onOpenChange={(v) => !v && onClose()} title={t("warp.title")} meta={node?.name}>
-      <div className="pt-5">
-        <QueryBoundary query={warp} pending={<Skeleton style={{ height: 240, borderRadius: 16 }} />}>
-          {(w) =>
-            w.configured ? (
-              <Configured key={node!.id} nodeId={node!.id} w={w} onCheck={() => check.mutate()} checking={warp.isFetching || check.isPending} onClose={onClose} />
-            ) : (
-              <Setup key={node!.id} nodeId={node!.id} />
-            )
-          }
-        </QueryBoundary>
-      </div>
-    </Drawer>
+    <div className="pt-5">
+      <QueryBoundary query={warp} pending={<Skeleton style={{ height: 240, borderRadius: 16 }} />}>
+        {(w) =>
+          w.configured ? (
+            <Configured nodeId={nodeId} w={w} onCheck={() => check.mutate(nodeId)} checking={warp.isFetching || check.isPending} onClose={onClose} />
+          ) : (
+            <Setup nodeId={nodeId} />
+          )
+        }
+      </QueryBoundary>
+    </div>
   );
 }
 
@@ -117,6 +125,9 @@ function Setup({ nodeId }: { nodeId: number }) {
   );
 }
 
+/** A save of WARP's form: the draft and the license sent, which the answer replaces only while they are still in the form. */
+type WarpSave = { sent: { enabled: boolean; routes: string }; key: string };
+
 function Configured({ nodeId, w, onCheck, checking, onClose }: { nodeId: number; w: Warp; onCheck: () => void; checking: boolean; onClose: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
@@ -130,18 +141,18 @@ function Configured({ nodeId, w, onCheck, checking, onClose }: { nodeId: number;
   const [license, setLicense] = useState("");
   const [remove, setRemove] = useState(false);
   const save = useMutation({
-    mutationFn: () =>
+    mutationFn: ({ sent, key }: WarpSave) =>
       unwrap(
         api.PATCH("/api/v1/nodes/{id}/warp", {
           params: { path: { id: nodeId } },
-          body: { enabled, routes: routes.split(/\n/).map((s) => s.trim()).filter(Boolean), ...(license.trim() ? { license: license.trim() } : {}) },
+          body: { enabled: sent.enabled, routes: sent.routes.split(/\n/).map((s) => s.trim()).filter(Boolean), ...(key.trim() ? { license: key.trim() } : {}) },
         }),
       ),
-    onSuccess: (v) => {
+    onSuccess: (v, { sent, key }) => {
       qc.setQueryData(qk.warp(nodeId), v);
       // The routes as the node keeps them (blank lines out): else the form stayed unsaved.
-      setDraft({ enabled: v.enabled, routes: v.routes.join("\n") });
-      setLicense("");
+      setDraft(commit({ enabled: v.enabled, routes: v.routes.join("\n") }, sent));
+      setLicense(commit("", key));
       toast.ok(t("warp.saved"));
     },
   });
@@ -149,12 +160,19 @@ function Configured({ nodeId, w, onCheck, checking, onClose }: { nodeId: number;
     mutationFn: () => unwrap(api.DELETE("/api/v1/nodes/{id}/warp", { params: { path: { id: nodeId } } })),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: qk.warp(nodeId) });
-      setRemove(false);
       toast.ok(t("warp.deleted"));
-      onClose();
     },
     onError: (e) => toast.error(errorText(e)),
   });
+  // The drawer closes only while it is still this node's: the callbacks of mutate() die with the
+  // body, which another node's opening replaces.
+  const removeWarp = () =>
+    del.mutate(undefined, {
+      onSuccess: () => {
+        setRemove(false);
+        onClose();
+      },
+    });
   const fields = fieldErrors(save.error);
   const s = w.status;
   // The panel could not ask: that says nothing about WARP itself.
@@ -244,11 +262,11 @@ function Configured({ nodeId, w, onCheck, checking, onClose }: { nodeId: number;
         <Button variant="danger" className="mr-auto" onClick={() => setRemove(true)}>
           <Trash2 size={16} aria-hidden /> {t("warp.delete")}
         </Button>
-        <Button variant="primary" loading={save.isPending} onClick={() => save.mutate()}>
+        <Button variant="primary" loading={save.isPending} onClick={() => save.mutate({ sent: { enabled, routes }, key: license })}>
           {t("common.save")}
         </Button>
       </div>
-      <Confirm open={remove} onOpenChange={setRemove} title={t("warp.deleteTitle")} text={t("warp.deleteText")} confirm={t("warp.delete")} danger loading={del.isPending} onConfirm={() => del.mutate()} />
+      <Confirm open={remove} onOpenChange={setRemove} title={t("warp.deleteTitle")} text={t("warp.deleteText")} confirm={t("warp.delete")} danger loading={del.isPending} onConfirm={removeWarp} />
     </>
   );
 }

@@ -1,8 +1,7 @@
 package nodesync
 
 import (
-	"encoding/json"
-
+	"mikan/internal/keyhash"
 	"mikan/internal/nodeapi"
 	"mikan/internal/panel/filters"
 )
@@ -58,19 +57,15 @@ func routedSlots(rules []nodeapi.RoutingRule) []ruleSlots {
 }
 
 // audienceKey is whom the node's rules decide for: the scoped egress rules' slots and the
-// routing's rules'. A policy change that moves a client into or out of one sends the state
-// again (applyPolicyChange).
-func audienceKey(f *nodeapi.Filters, routes []ruleSlots) string {
+// routing's rules' (keyhash); 0 when no rule names clients. A policy change that moves a
+// client into or out of one sends the state again (applyPolicyChange).
+func audienceKey(f *nodeapi.Filters, routes []ruleSlots) uint64 {
 	var scoped []nodeapi.ScopedEgress
 	if f != nil {
 		scoped = f.Egress.Scoped
 	}
 	if len(scoped) == 0 && len(routes) == 0 {
-		return ""
+		return 0
 	}
-	raw, _ := json.Marshal(struct {
-		Scoped []nodeapi.ScopedEgress
-		Routes []ruleSlots
-	}{scoped, routes})
-	return string(raw)
+	return keyhash.Of(scoped, routes)
 }

@@ -83,6 +83,65 @@ func (q *Queries) FreezeUserStarts(ctx context.Context, arg FreezeUserStartsPara
 	return err
 }
 
+const getInactiveUser = `-- name: GetInactiveUser :one
+SELECT u.id, u.name, u.tariff_id, u.status, CAST(u.expires_at AS BIGINT) AS expires_at, u.online_at,
+       CAST(COALESCE(l.tg_id, 0) AS BIGINT) AS tg_id,
+       CAST(COALESCE(b.amount, 0) > 0 AS BOOLEAN) AS has_balance,
+       EXISTS (SELECT 1 FROM payments p WHERE p.user_id = u.id AND p.status IN ('pending', 'paid')) AS paying,
+       CAST(l.tg_id IS NOT NULL AND EXISTS (SELECT 1 FROM topups t WHERE t.tg_id = l.tg_id AND t.status = 'pending') AS BOOLEAN) AS topping_up,
+       EXISTS (SELECT 1 FROM traffic_grants g WHERE g.user_id = u.id AND g.remaining > 0
+               AND (g.expires_at IS NULL OR g.expires_at > $1::bigint)) AS granted
+FROM users u
+LEFT JOIN tg_links l ON l.user_id = u.id
+LEFT JOIN balances b ON b.tg_id = l.tg_id
+WHERE u.id = $2::bigint
+  AND u.expires_at IS NOT NULL AND u.expires_at <= $3::bigint
+  AND COALESCE(u.online_at, 0) <= $3::bigint
+  AND NOT EXISTS (SELECT 1 FROM user_starts s WHERE s.user_id = u.id)
+  AND NOT EXISTS (SELECT 1 FROM user_next_tariffs n WHERE n.user_id = u.id)
+`
+
+type GetInactiveUserParams struct {
+	Now    int64
+	UserID int64
+	Before int64
+}
+
+type GetInactiveUserRow struct {
+	ID         int64
+	Name       string
+	TariffID   sql.NullInt64
+	Status     string
+	ExpiresAt  int64
+	OnlineAt   sql.NullInt64
+	TgID       int64
+	HasBalance bool
+	Paying     bool
+	ToppingUp  bool
+	Granted    bool
+}
+
+// ListInactiveUsers for one subscription, by its key: the removal's transaction checks it
+// again under its lock. No row: the rules do not reach it (any more).
+func (q *Queries) GetInactiveUser(ctx context.Context, arg GetInactiveUserParams) (GetInactiveUserRow, error) {
+	row := q.db.QueryRowContext(ctx, getInactiveUser, arg.Now, arg.UserID, arg.Before)
+	var i GetInactiveUserRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.TariffID,
+		&i.Status,
+		&i.ExpiresAt,
+		&i.OnlineAt,
+		&i.TgID,
+		&i.HasBalance,
+		&i.Paying,
+		&i.ToppingUp,
+		&i.Granted,
+	)
+	return i, err
+}
+
 const getNextTariff = `-- name: GetNextTariff :one
 SELECT user_id, tariff_id, term_days, created_at FROM user_next_tariffs WHERE user_id = $1
 `
@@ -157,28 +216,32 @@ func (q *Queries) ListDueNextTariffs(ctx context.Context, before int64) ([]int64
 }
 
 const listInactiveUsers = `-- name: ListInactiveUsers :many
-SELECT u.id, u.name, u.tariff_id, u.status, CAST(u.expires_at AS BIGINT) AS expires_at, u.online_at,
-       CAST(COALESCE(l.tg_id, 0) AS BIGINT) AS tg_id,
-       CAST(COALESCE(b.amount, 0) > 0 AS BOOLEAN) AS has_balance,
-       EXISTS (SELECT 1 FROM payments p WHERE p.user_id = u.id AND p.status IN ('pending', 'paid')) AS paying,
-       CAST(l.tg_id IS NOT NULL AND EXISTS (SELECT 1 FROM topups t WHERE t.tg_id = l.tg_id AND t.status = 'pending') AS BOOLEAN) AS topping_up,
-       EXISTS (SELECT 1 FROM traffic_grants g WHERE g.user_id = u.id AND g.remaining > 0
-               AND (g.expires_at IS NULL OR g.expires_at > $1::bigint)) AS granted
-FROM users u
-LEFT JOIN tg_links l ON l.user_id = u.id
-LEFT JOIN balances b ON b.tg_id = l.tg_id
-WHERE u.expires_at IS NOT NULL AND u.expires_at <= $2::bigint
-  AND COALESCE(u.online_at, 0) <= $2::bigint
-  AND NOT EXISTS (SELECT 1 FROM user_starts s WHERE s.user_id = u.id)
-  AND NOT EXISTS (SELECT 1 FROM user_next_tariffs n WHERE n.user_id = u.id)
-  AND ($3::bigint = 0 OR u.id = $3::bigint)
-ORDER BY u.expires_at, u.id
+SELECT id, name, tariff_id, status, expires_at, online_at, tg_id, has_balance, paying, topping_up, granted FROM (
+  SELECT u.id, u.name, u.tariff_id, u.status, CAST(u.expires_at AS BIGINT) AS expires_at, u.online_at,
+         CAST(COALESCE(l.tg_id, 0) AS BIGINT) AS tg_id,
+         CAST(COALESCE(b.amount, 0) > 0 AS BOOLEAN) AS has_balance,
+         EXISTS (SELECT 1 FROM payments p WHERE p.user_id = u.id AND p.status IN ('pending', 'paid')) AS paying,
+         CAST(l.tg_id IS NOT NULL AND EXISTS (SELECT 1 FROM topups t WHERE t.tg_id = l.tg_id AND t.status = 'pending') AS BOOLEAN) AS topping_up,
+         EXISTS (SELECT 1 FROM traffic_grants g WHERE g.user_id = u.id AND g.remaining > 0
+                 AND (g.expires_at IS NULL OR g.expires_at > $1::bigint)) AS granted
+  FROM users u
+  LEFT JOIN tg_links l ON l.user_id = u.id
+  LEFT JOIN balances b ON b.tg_id = l.tg_id
+  WHERE u.expires_at IS NOT NULL AND u.expires_at <= $2::bigint
+    AND COALESCE(u.online_at, 0) <= $2::bigint
+    AND NOT EXISTS (SELECT 1 FROM user_starts s WHERE s.user_id = u.id)
+    AND NOT EXISTS (SELECT 1 FROM user_next_tariffs n WHERE n.user_id = u.id)
+) i
+WHERE NOT ($3::boolean AND (i.has_balance OR i.paying OR i.topping_up OR i.granted))
+ORDER BY i.expires_at, i.id
+LIMIT $4
 `
 
 type ListInactiveUsersParams struct {
-	Now    int64
-	Before int64
-	UserID int64
+	Now       int64
+	Before    int64
+	Removable bool
+	Lim       sql.NullInt32
 }
 
 type ListInactiveUsersRow struct {
@@ -199,10 +262,16 @@ type ListInactiveUsersRow struct {
 // `before` (now less the removal rules' days), oldest first, with what keeps each of them:
 // money on the linked account's balance, a payment not applied yet or a top-up waiting for
 // the admin, traffic packages still running. A term that waits for its first connection
-// has not ended, and one a next tariff follows is not over. user_id 0 lists every one; any
-// other the one alone, as the removal's own transaction checks it again.
+// has not ended, and one a next tariff follows is not over. With removable only those
+// nothing keeps, the first lim of them (NULL: all): a round of the removal, which does not
+// read the kept ones again and again. GetInactiveUser is the same for one subscription.
 func (q *Queries) ListInactiveUsers(ctx context.Context, arg ListInactiveUsersParams) ([]ListInactiveUsersRow, error) {
-	rows, err := q.db.QueryContext(ctx, listInactiveUsers, arg.Now, arg.Before, arg.UserID)
+	rows, err := q.db.QueryContext(ctx, listInactiveUsers,
+		arg.Now,
+		arg.Before,
+		arg.Removable,
+		arg.Lim,
+	)
 	if err != nil {
 		return nil, err
 	}

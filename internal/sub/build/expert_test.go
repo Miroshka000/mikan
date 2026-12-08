@@ -1,7 +1,10 @@
 package build_test
 
 import (
+	"strings"
 	"testing"
+
+	"go.yaml.in/yaml/v3"
 
 	"mikan/internal/proto"
 	"mikan/internal/sub/build"
@@ -51,13 +54,35 @@ mikan:
 		t.Fatalf("custom cert TLS mismatch: %+v", p.TLS)
 	}
 	clash := mihomo.Proxy(p)
-	if clash["tfo"] != true || (clash["idle-session-check-interval"] != float64(30) && clash["idle-session-check-interval"] != 30) {
+	if clash["tfo"] != true || clash["idle-session-check-interval"] != 30 {
 		t.Fatalf("clash raw format override missing: %+v", clash)
 	}
 	uri := xray.Link(p)
 	want := "anytls://sec123@203.0.113.10:443?sni=edge.example.com&custom=1#CustomAnyTLS"
 	if uri != want {
 		t.Fatalf("custom URI = %q, want %q", uri, want)
+	}
+}
+
+// An expert's own Clash setting reaches the profile as written: an integer of a million and
+// more went out as a float, 8388608 as 8.388608e+06.
+func TestRawClientFormatsKeepTheirIntegers(t *testing.T) {
+	in := model.Inbound{ID: 15, Node: 1, Label: "hy2", Name: "Hy2", Named: true, Port: 443, PortSpec: "443",
+		Config: "type: hysteria2\nmikan:\n  expert: true\n  client_formats:\n    clash: {initial-stream-receive-window: 8388608}\n"}
+	ps := build.Proxies(build.Profile{
+		Keys:     proto.Slot{Name: "u1", UUID: "00000000-0000-4000-8000-000000000001", Secret: "sec123"},
+		Inbounds: []model.Inbound{in},
+		Nodes:    []model.Node{{ID: 1, Name: "EU", Endpoint: model.Endpoint{Host: "203.0.113.10"}}},
+	})
+	if len(ps) != 1 {
+		t.Fatalf("expected 1 proxy, got %d", len(ps))
+	}
+	out, err := yaml.Marshal(mihomo.Proxy(ps[0]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(out), "initial-stream-receive-window: 8388608\n") {
+		t.Fatalf("the window is not the integer:\n%s", out)
 	}
 }
 

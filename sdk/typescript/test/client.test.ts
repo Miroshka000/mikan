@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, beforeEach, describe, it } from "node:test";
-import { createClient } from "../dist/index.js";
+import { createClient, DEFAULT_TIMEOUT_MS } from "../dist/index.js";
 
 interface Seen {
   method?: string;
@@ -19,6 +19,8 @@ let server: Server;
 let baseUrl: string;
 let seen: Seen;
 let reply: { status: number; type: string; body: unknown };
+// Whether the stand-in leaves the requests without an answer, as a panel that is down does.
+let hold = false;
 
 async function read(req: IncomingMessage): Promise<string> {
   let body = "";
@@ -35,6 +37,7 @@ before(async () => {
       contentType: req.headers["content-type"],
       body: await read(req),
     };
+    if (hold) return;
     res.writeHead(reply.status, { "content-type": reply.type });
     res.end(JSON.stringify(reply.body));
   });
@@ -44,6 +47,8 @@ before(async () => {
 });
 
 after(() => {
+  // The requests left without an answer would hold close() open.
+  server.closeAllConnections();
   server.close();
 });
 
@@ -100,5 +105,30 @@ describe("createClient", () => {
   it("needs an address and a key", () => {
     assert.throws(() => createClient({ baseUrl: "", apiKey: "mk_test_key" }), /baseUrl/);
     assert.throws(() => createClient({ baseUrl, apiKey: "" }), /apiKey/);
+    assert.throws(() => createClient({ baseUrl, apiKey: "mk_test_key", timeoutMs: -1 }), /timeoutMs/);
+  });
+
+  it("gives up on a panel that does not answer, and a call's own signal still aborts", async () => {
+    hold = true;
+    try {
+      const client = createClient({ baseUrl, apiKey: "mk_test_key", timeoutMs: 200 });
+      const started = Date.now();
+      await assert.rejects(client.GET("/users", {}), { name: "TimeoutError" });
+      assert.ok(Date.now() - started < 5_000);
+      const mine = new AbortController();
+      const call = client.POST("/users/{id}/extend", { params: { path: { id: 42 } }, body: { days: 30 }, signal: mine.signal });
+      mine.abort();
+      await assert.rejects(call, { name: "AbortError" });
+    } finally {
+      hold = false;
+    }
+  });
+
+  it("has a limit by default and none with 0", async () => {
+    assert.equal(DEFAULT_TIMEOUT_MS, 30_000);
+    reply.body = { items: [], total: 0 };
+    const unlimited = createClient({ baseUrl, apiKey: "mk_test_key", timeoutMs: 0 });
+    const { response } = await unlimited.GET("/users", {});
+    assert.equal(response.status, 200);
   });
 });

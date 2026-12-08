@@ -38,11 +38,16 @@ pub fn run_quiet(cmd: &str, args: &[&str]) -> anyhow::Result<()> {
     if out.status.success() {
         return Ok(());
     }
-    let err = String::from_utf8_lossy(&out.stderr);
-    match err.lines().rev().map(str::trim).find(|l| !l.is_empty()) {
+    match last_line(&String::from_utf8_lossy(&out.stderr)) {
         Some(why) => anyhow::bail!("{} failed: {why}", what()),
         None => anyhow::bail!("{} failed ({})", what(), out.status),
     }
+}
+
+/// The last line of a command's output that is not blank, trimmed: where a command that
+/// fails says why. Every caller that reports a command's failure takes its reason here.
+pub fn last_line(text: &str) -> Option<&str> {
+    text.lines().rev().map(str::trim).find(|l| !l.is_empty())
 }
 
 /// Whether a command ran and succeeded, quietly.
@@ -67,17 +72,20 @@ pub struct Os {
     pub id: String,
     pub version: String,
     pub pretty: String,
+    /// The release's code name ("noble", "bookworm"): Ubuntu's, also on a system built on it.
+    pub codename: String,
 }
 
 pub fn os() -> Option<Os> {
     parse_os_release(&fs::read_to_string("/etc/os-release").ok()?)
 }
 
-fn parse_os_release(text: &str) -> Option<Os> {
+pub fn parse_os_release(text: &str) -> Option<Os> {
     let get = |key: &str| {
         text.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix('=')).map(|v| v.trim_matches('"').to_owned()).unwrap_or_default()
     };
-    let os = Os { id: get("ID"), version: get("VERSION_ID"), pretty: get("PRETTY_NAME") };
+    let codename = Some(get("UBUNTU_CODENAME")).filter(|c| !c.is_empty()).unwrap_or_else(|| get("VERSION_CODENAME"));
+    let os = Os { id: get("ID"), version: get("VERSION_ID"), pretty: get("PRETTY_NAME"), codename };
     (!os.id.is_empty()).then_some(os)
 }
 
@@ -238,17 +246,33 @@ fn proc_owner(port: u16, proto: Proto) -> Option<String> {
     tables.iter().filter_map(|t| fs::read_to_string(t).ok()).any(|text| proc_listening(&text, port, proto)).then(|| "?".into())
 }
 
-/// Whether /proc/net/{tcp,udp}[6] text has a socket listening on port: state 0A for TCP,
-/// 07 (the only one a bound UDP socket has) for UDP.
+/// Whether /proc/net/{tcp,udp}[6] text has a socket listening on port.
 fn proc_listening(table: &str, port: u16, proto: Proto) -> bool {
+    listening_in(table, proto).any(|p| p == port)
+}
+
+/// The ports of /proc/net/{tcp,udp}[6] text that a socket listens on: state 0A for TCP, 07
+/// (the only one a bound UDP socket has) for UDP.
+fn listening_in(table: &str, proto: Proto) -> impl Iterator<Item = u16> + '_ {
     let state = match proto {
         Proto::Tcp => "0A",
         Proto::Udp => "07",
     };
-    table.lines().skip(1).any(|l| {
+    table.lines().skip(1).filter_map(move |l| {
         let f: Vec<&str> = l.split_whitespace().collect();
-        f.len() > 3 && f[3] == state && f[1].rsplit(':').next().and_then(|p| u16::from_str_radix(p, 16).ok()) == Some(port)
+        (f.len() > 3 && f[3] == state).then(|| f[1].rsplit(':').next().and_then(|p| u16::from_str_radix(p, 16).ok())).flatten()
     })
+}
+
+/// The first of candidates no TCP socket listens on, from one read of the kernel's tables
+/// (port_owner runs ss for each port it is asked about).
+pub fn free_tcp_port(candidates: impl IntoIterator<Item = u16>) -> Option<u16> {
+    let used: std::collections::HashSet<u16> = ["/proc/net/tcp", "/proc/net/tcp6"]
+        .iter()
+        .filter_map(|t| fs::read_to_string(t).ok())
+        .flat_map(|text| listening_in(&text, Proto::Tcp).collect::<Vec<_>>())
+        .collect();
+    candidates.into_iter().find(|p| *p != 0 && !used.contains(p))
 }
 
 /// The first process of a line of `ss -p`.
@@ -310,14 +334,15 @@ pub fn checks(node: bool) -> Vec<Check> {
 /// The checks of an install that continues (resume): the VPN ports are held by the
 /// containers of the attempt before, which is no problem.
 pub fn checks_for(node: bool, resume: bool) -> Vec<Check> {
+    let os = os();
     let mut out = Vec::new();
     out.push(if is_root() {
         Check::new("Root", Level::Ok, "running as root")
     } else {
         Check::new("Root", Level::Error, "run as root: sudo mikan install")
     });
-    out.push(match os() {
-        Some(o) if os_supported(&o) => Check::new("System", Level::Ok, o.pretty),
+    out.push(match &os {
+        Some(o) if os_supported(o) => Check::new("System", Level::Ok, o.pretty.clone()),
         Some(o) => Check::new("System", Level::Warn, format!("{}: tested on Ubuntu 22.04+ and Debian 12+", o.pretty)),
         None => Check::new("System", Level::Warn, "unknown: tested on Ubuntu 22.04+ and Debian 12+"),
     });
@@ -350,15 +375,37 @@ pub fn checks_for(node: bool, resume: bool) -> Vec<Check> {
     if !node && !resume {
         out.push(port80_check(port_owner(80, Proto::Tcp)));
     }
-    out.push(match crate::docker::version() {
-        Some(v) if crate::docker::compose_ok() => Check::new(DOCKER, Level::Ok, format!("{v} with compose")),
-        Some(v) => Check::new(DOCKER, Level::Warn, format!("{v} without compose v2: replace it from get.docker.com? You are asked first")),
-        None => Check::new(DOCKER, Level::Ok, "not installed: the installer sets it up (get.docker.com)"),
-    });
+    let found = crate::docker::version().map(|v| (v, crate::docker::compose_ok()));
+    out.push(docker_check(found, os.as_ref().and_then(crate::dockerrepo::Repo::of).is_some()));
     if let Some(who) = dpkg_holder() {
         out.push(Check::new("Packages", Level::Warn, format!("busy, {who}: the installer waits for it")));
     }
     out
+}
+
+/// What the installer does about the Docker it found (its version, and whether compose v2
+/// is there): it puts Docker CE in from Docker's apt repository only where that is set up
+/// for the system (repo), and stops elsewhere with what to do instead.
+fn docker_check(found: Option<(String, bool)>, repo: bool) -> Check {
+    match found {
+        Some((v, true)) => Check::new(DOCKER, Level::Ok, format!("{v} with compose")),
+        Some((v, false)) if repo => Check::new(
+            DOCKER,
+            Level::Warn,
+            format!("{v} without compose v2: replace it with Docker CE from Docker's apt repository? You are asked first"),
+        ),
+        Some((v, false)) => Check::new(
+            DOCKER,
+            Level::Error,
+            format!("{v} without compose v2: add the compose plugin (docs.docker.com/compose/install/linux) and run the installer again"),
+        ),
+        None if repo => Check::new(DOCKER, Level::Ok, "not installed: the installer sets it up from Docker's apt repository"),
+        None => Check::new(
+            DOCKER,
+            Level::Error,
+            format!("not installed; the installer sets it up on Ubuntu and Debian only: {}", crate::dockerrepo::BY_HAND),
+        ),
+    }
 }
 
 /// The protocols' usual ports. Taken ones do not stop the install: the panel moves an
@@ -387,12 +434,47 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_reason_is_the_last_line_that_says_something() {
+        assert_eq!(last_line("pulling\nERROR: Bad port  \n\n   \n"), Some("ERROR: Bad port"));
+        assert_eq!(last_line(" \n\t\n"), None);
+        let err = run_quiet("sh", &["-c", "echo one >&2; echo 'two words' >&2; echo; exit 4"]).unwrap_err();
+        assert_eq!(format!("{err}"), "sh -c echo one >&2; echo 'two words' >&2; echo; exit 4 failed: two words");
+    }
+
+    #[test]
     fn os_release() {
         let os = parse_os_release("PRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\nNAME=\"Ubuntu\"\nVERSION_ID=\"24.04\"\nID=ubuntu\n").unwrap();
         assert_eq!((os.id.as_str(), os.version.as_str(), os.pretty.as_str()), ("ubuntu", "24.04", "Ubuntu 24.04.1 LTS"));
         assert!(os_supported(&os));
-        let old = Os { id: "debian".into(), version: "11".into(), pretty: String::new() };
+        let old = Os { id: "debian".into(), version: "11".into(), pretty: String::new(), codename: "bullseye".into() };
         assert!(!os_supported(&old));
+        // Ubuntu's code name wins on a system built on it: Docker's repository has Ubuntu's
+        let mint = parse_os_release("ID=linuxmint\nVERSION_CODENAME=wilma\nUBUNTU_CODENAME=noble\n").unwrap();
+        assert_eq!(mint.codename, "noble");
+        assert_eq!(parse_os_release("ID=debian\nVERSION_ID=\"12\"\nVERSION_CODENAME=bookworm\n").unwrap().codename, "bookworm");
+    }
+
+    // Docker CE comes from Docker's apt repository where that is set up for the system; on
+    // another one the install stops before anything is removed or installed.
+    #[test]
+    fn what_is_done_about_docker() {
+        let level = |found: Option<(&str, bool)>, repo: bool| docker_check(found.map(|(v, c)| (v.to_owned(), c)), repo).level;
+        assert_eq!(level(Some(("28.5.1", true)), false), Level::Ok, "with compose it is used anywhere");
+        let replace = docker_check(Some(("24.0.7".into(), false)), true);
+        assert_eq!(replace.level, Level::Warn);
+        assert!(replace.detail.starts_with("24.0.7 ") && replace.detail.contains("Docker's apt repository"), "{}", replace.detail);
+        assert_eq!(docker_to_replace(std::slice::from_ref(&replace)).map(|c| c.level), Some(Level::Warn));
+        let elsewhere = docker_check(Some(("24.0.7".into(), false)), false);
+        assert_eq!(elsewhere.level, Level::Error);
+        assert!(docker_to_replace(&[elsewhere]).is_none(), "nothing is replaced where Docker CE cannot come from");
+        assert_eq!(level(None, true), Level::Ok);
+        let none = docker_check(None, false);
+        assert_eq!(none.level, Level::Error);
+        assert!(
+            none.detail.contains("docs.docker.com/engine/install") && none.detail.contains("run the installer again"),
+            "{}",
+            none.detail
+        );
     }
 
     #[test]

@@ -4,6 +4,8 @@
 // can take it, and an app that cannot is told so by its own renderer.
 package model
 
+import "mikan/internal/proto"
+
 // Proxy is one connection of a subscription: a user's keys on one inbound of one node, as
 // the apps dial it.
 type Proxy struct {
@@ -112,6 +114,15 @@ const (
 	FragmentOff = "off"
 )
 
+// The split of the TLS hello, the same in every core's config that spells it out: the hello
+// alone (FragmentPackets) in records of 100 to 200 bytes (FragmentLength), and with
+// FragmentTCP a pause of 10 to 20 ms between their packets (FragmentTCPDelay).
+const (
+	FragmentPackets  = "tlshello"
+	FragmentLength   = "100-200"
+	FragmentTCPDelay = "10-20"
+)
+
 // TLS is a connection's TLS as the app sends it.
 type TLS struct {
 	// SNI is the name the app asks for; "" on a node with no domain, reached by address.
@@ -130,12 +141,30 @@ type TLS struct {
 	Reality *Reality
 }
 
+// RealityFingerprint is the uTLS profile Xray and sing-box dial the REALITY server of t with,
+// and whether it is another than t's own (proto.RealityFingerprint); "" and false for a t of
+// no REALITY.
+func (t *TLS) RealityFingerprint() (string, bool) {
+	if t == nil || t.Reality == nil {
+		return "", false
+	}
+	return proto.RealityFingerprint(t.Fingerprint, t.Reality.MLKEM)
+}
+
 // Reality is what a REALITY client needs of the server.
 type Reality struct {
 	PublicKey, ShortID string
 	// MLKEM: the server lets in only clients that offer the post-quantum key exchange
 	// (X25519MLKEM768), so the app must offer it.
 	MLKEM bool
+}
+
+// UDPRelayMode is how TUIC relays UDP: UDPRelay, native when it is not set.
+func (p Proxy) UDPRelayMode() string {
+	if p.UDPRelay == "" {
+		return "native"
+	}
+	return p.UDPRelay
 }
 
 // Transport is what VLESS and Trojan carry inside TLS.
@@ -150,6 +179,19 @@ type Transport struct {
 	Headers map[string]string
 	Service string // grpc: the service name
 	XHTTP   *XHTTP // xhttp
+}
+
+// WSHeaders are the HTTP headers the app sends over WebSocket: Headers, and Host when it is
+// set.
+func (tr *Transport) WSHeaders() map[string]any {
+	h := make(map[string]any, len(tr.Headers)+1)
+	for k, v := range tr.Headers {
+		h[k] = v
+	}
+	if tr.Host != "" {
+		h["Host"] = tr.Host
+	}
+	return h
 }
 
 // XHTTP is the client side of an XHTTP transport past its path and host.

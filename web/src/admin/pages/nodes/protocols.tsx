@@ -155,14 +155,13 @@ function ProtocolList({
 /**
  * What a protocol that goes or stops moves: the nodes and the protocols, and when it left through
  * another node, the cascades of both ends (the exit node's relay sources count the enabled ones).
+ * Resolves once the protocols are back: a mutation that returns it from onSettled stays pending
+ * until then, so its switch does not show the old state in between.
  */
-export function refreshAfterProtocol(qc: QueryClient, i: Inbound) {
-  if (i.outbound === "node") {
-    void refreshExits(qc, exitChangeNodes([{ node_id: i.node_id, before: inboundRoute(i), after: { outbound: "direct" } }]));
-    return;
-  }
+export function refreshAfterProtocol(qc: QueryClient, i: Inbound): Promise<void> {
+  if (i.outbound === "node") return refreshExits(qc, exitChangeNodes([{ node_id: i.node_id, before: inboundRoute(i), after: { outbound: "direct" } }]));
   void qc.invalidateQueries({ queryKey: qk.nodes });
-  void qc.invalidateQueries({ queryKey: qk.inbounds });
+  return qc.invalidateQueries({ queryKey: qk.inbounds });
 }
 
 /** A protocol on or off: the whole list of the node waits for the answer, as one switch at a time. */

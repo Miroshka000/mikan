@@ -23,8 +23,9 @@ import (
 )
 
 // nodeCmd manages the panel's nodes from the server shell. Join keys go to stdout alone,
-// so a script can pass them to the node's installer; they are shown once.
-func nodeCmd(ctx context.Context, st *store.Store, dataDir string, args []string, stdout, stderr io.Writer) error {
+// so a script can pass them to the node's installer; they are shown once. version is the
+// panel's: the node's install command takes the installer of that release.
+func nodeCmd(ctx context.Context, st *store.Store, dataDir, version string, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		return errors.New("node needs list, add, key or set\n\n" + usage)
 	}
@@ -88,10 +89,10 @@ func nodeCmd(ctx context.Context, st *store.Store, dataDir string, args []string
 		if err != nil {
 			return nodeError(err)
 		}
-		_ = audit.Write(ctx, st.Q, time.Now(), audit.Entry{Action: "cli.node_create", TargetType: "node", TargetID: strconv.FormatInt(n.ID, 10),
-			Details: map[string]any{"name": n.Name, "address": n.Address}})
+		journal(ctx, st, audit.Entry{Action: "cli.node_create", TargetType: "node", TargetID: strconv.FormatInt(n.ID, 10),
+			Details: map[string]any{"name": n.Name, "address": n.Address}}, stderr)
 		fmt.Fprintln(stdout, key)
-		fmt.Fprintf(stderr, "Node %d %q added, its API is %s. On the node's server run:\n  %s\n", n.ID, n.Name, n.Address, release.JoinCommand("<the key above>"))
+		fmt.Fprintf(stderr, "Node %d %q added, its API is %s. On the node's server, as root, run this and paste the key above when it asks:\n  %s\n", n.ID, n.Name, n.Address, release.NodeJoinCommand(version))
 		return nil
 	case "key":
 		id, err := nodeID(args)
@@ -111,7 +112,7 @@ func nodeCmd(ctx context.Context, st *store.Store, dataDir string, args []string
 		case err != nil:
 			return err
 		}
-		_ = audit.Write(ctx, st.Q, time.Now(), audit.Entry{Action: "cli.node_rekey", TargetType: "node", TargetID: strconv.FormatInt(id, 10)})
+		journal(ctx, st, audit.Entry{Action: "cli.node_rekey", TargetType: "node", TargetID: strconv.FormatInt(id, 10)}, stderr)
 		fmt.Fprintln(stdout, key)
 		fmt.Fprintln(stderr, "The node's old key no longer works.")
 		return nil
@@ -158,12 +159,12 @@ func nodeCmd(ctx context.Context, st *store.Store, dataDir string, args []string
 		if err != nil {
 			return nodeError(err)
 		}
-		_ = audit.Write(ctx, st.Q, time.Now(), audit.Entry{Action: "cli.node_update", TargetType: "node", TargetID: strconv.FormatInt(id, 10),
-			Details: map[string]any{"name": n.Name, "enabled": n.Enabled != 0}})
+		journal(ctx, st, audit.Entry{Action: "cli.node_update", TargetType: "node", TargetID: strconv.FormatInt(id, 10),
+			Details: map[string]any{"name": n.Name, "enabled": n.Enabled != 0}}, stderr)
 		fmt.Fprintf(stderr, "Node %d %q saved. The panel applies the changes within 30 seconds.\n", n.ID, n.Name)
 		// The inbounds that show the node's own site follow its domain, or leave the site when
 		// the domain is gone (domain.FollowNodeDomain), as from the admin panel.
-		changed, err := domain.NewInbounds(st, nil, time.Now).FollowNodeDomain(ctx, n, formerDomain)
+		changed, err := newInbounds(st).FollowNodeDomain(ctx, n, formerDomain)
 		for _, in := range changed {
 			fmt.Fprintf(stderr, "Inbound %q follows the node's own site.\n", in.Name)
 		}

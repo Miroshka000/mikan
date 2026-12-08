@@ -30,7 +30,7 @@ func TestNodeSetDomainTakesItsOwnSite(t *testing.T) {
 	nodeDNS = nil // the domains of this test lead nowhere: no DNS asked
 	defer func() { nodeDNS = prev }()
 	var out, errOut bytes.Buffer
-	if err := nodeCmd(ctx, st, t.TempDir(), []string{"add", "--name", "B", "--host", "198.51.100.20", "--api-port", "40000", "--domain", "a.example.com"}, &out, &errOut); err != nil {
+	if err := nodeCmd(ctx, st, t.TempDir(), "", []string{"add", "--name", "B", "--host", "198.51.100.20", "--api-port", "40000", "--domain", "a.example.com"}, &out, &errOut); err != nil {
 		t.Fatal(err)
 	}
 	nodes, err := st.Q.ListNodes(ctx)
@@ -46,7 +46,7 @@ func TestNodeSetDomainTakesItsOwnSite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := nodeCmd(ctx, st, t.TempDir(), []string{"set", strconv.FormatInt(b.ID, 10), "--domain", "b.example.com"}, &out, &errOut); err != nil {
+	if err := nodeCmd(ctx, st, t.TempDir(), "", []string{"set", strconv.FormatInt(b.ID, 10), "--domain", "b.example.com"}, &out, &errOut); err != nil {
 		t.Fatalf("%v: %s", err, errOut.String())
 	}
 	got, err := st.Q.GetInbound(ctx, in.ID)

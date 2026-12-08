@@ -11,17 +11,21 @@ type LinkProps = (href: string) => AnchorHTMLAttributes<HTMLAnchorElement>;
 const IMAGE = /!\[([^\]]*)\]\(\s*(https:\/\/[^\s)]+)(?:\s+"[^"]*")?\s*\)/g;
 const ITALIC = /(^|[^*\w])\*([^*\s][^*\n]*?)\*(?![*\w])|(^|[^_\w])_([^_\s][^_\n]*?)_(?![_\w])/g;
 
+// Each function below keys its own list from 0 or by offsets in its own text, so a list made
+// of the lists of several calls keeps each in a Fragment keyed by where its text starts:
+// spread into one, their keys would repeat, which React cannot match between renders.
+
 function inline(text: string, link?: LinkProps): ReactNode[] {
   const out: ReactNode[] = [];
   let last = 0;
   // Images first: their alt text is not marked up, their link is not a link.
   for (const m of text.matchAll(IMAGE)) {
     const at = m.index ?? 0;
-    if (at > last) out.push(...italics(text.slice(last, at), link));
+    if (at > last) out.push(<Fragment key={`t${last}`}>{italics(text.slice(last, at), link)}</Fragment>);
     out.push(<img key={`i${at}`} src={m[2]} alt={m[1] ?? ""} loading="lazy" decoding="async" referrerPolicy="no-referrer" />);
     last = at + m[0].length;
   }
-  if (last < text.length) out.push(...italics(text.slice(last), link));
+  if (last < text.length) out.push(<Fragment key={`t${last}`}>{italics(text.slice(last), link)}</Fragment>);
   return out;
 }
 
@@ -31,11 +35,11 @@ function italics(text: string, link?: LinkProps): ReactNode[] {
   for (const m of text.matchAll(ITALIC)) {
     const lead = m[1] ?? m[3] ?? "";
     const at = (m.index ?? 0) + lead.length;
-    if (at > last) out.push(...marks(text.slice(last, at), link));
+    if (at > last) out.push(<Fragment key={`t${last}`}>{marks(text.slice(last, at), link)}</Fragment>);
     out.push(<em key={`e${at}`}>{marks(m[2] ?? m[4] ?? "", link)}</em>);
     last = (m.index ?? 0) + m[0].length;
   }
-  if (last < text.length) out.push(...marks(text.slice(last), link));
+  if (last < text.length) out.push(<Fragment key={`t${last}`}>{marks(text.slice(last), link)}</Fragment>);
   return out;
 }
 
@@ -52,7 +56,12 @@ function marks(text: string, link?: LinkProps): ReactNode[] {
 
 /** Lines joined as typed: a line break in the text is one on the page. */
 function lines(ls: string[], link?: LinkProps): ReactNode[] {
-  return ls.flatMap((l, i) => (i === 0 ? inline(l, link) : [<br key={`b${i}`} />, ...inline(l, link)]));
+  return ls.map((l, i) => (
+    <Fragment key={i}>
+      {i > 0 && <br />}
+      {inline(l, link)}
+    </Fragment>
+  ));
 }
 
 const HEADING = /^(#{1,6})\s+(.*)$/;

@@ -1,7 +1,6 @@
 package proto
 
 import (
-	"encoding/json"
 	"errors"
 	"net"
 
@@ -40,15 +39,19 @@ func Listener(t Template, name, listen, port string, slots []Slot, cert Cert, o 
 	l := make(map[string]any, len(t)+5)
 	for k, v := range t {
 		if k != extKey {
-			l[k] = clone(v)
+			l[k] = DeepCopy(v)
 		}
 	}
 	if listen == "" {
 		listen = "0.0.0.0"
 	}
-	if rc, ok := l["reality-config"].(map[string]any); ok {
-		if _, set := rc["max-time-difference"]; !set {
-			rc["max-time-difference"] = RealityMaxTimeDiff
+	if r, ok := RealityOf(t); ok {
+		// The section as the core reads it: the lists as lists, which it takes alone, where
+		// the template may name one value without one.
+		rc := r.Section()
+		l[realitySection] = rc
+		if _, set := rc[realityMaxTimeDiff]; !set {
+			rc[realityMaxTimeDiff] = RealityMaxTimeDiff
 		}
 		// A dest given by name is dialed at the address it resolves to there and then, which
 		// must be public: the panel checked the name when it was saved, and a name that leads
@@ -57,7 +60,7 @@ func Listener(t Template, name, listen, port string, slots []Slot, cert Cert, o 
 		// bare name. The core refuses a listener that has both, and it dials dest for every
 		// connection, its own clients included; an address the core does not take for one on
 		// the internet (a documentation or a reserved range) goes without it as well.
-		if host, _, err := net.SplitHostPort(str(rc["dest"])); err == nil && netaddr.GlobalHost(host) {
+		if host, _, err := net.SplitHostPort(r.Dest); err == nil && netaddr.GlobalHost(host) {
 			rc["public-dest"] = true
 		}
 	}
@@ -118,16 +121,4 @@ func users(t Template, slots []Slot, ext Ext) any {
 		}
 		return m
 	}
-}
-
-func clone(v any) any {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return v
-	}
-	var out any
-	if json.Unmarshal(b, &out) != nil {
-		return v
-	}
-	return out
 }

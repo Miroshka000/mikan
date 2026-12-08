@@ -3,6 +3,7 @@ package node
 import (
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -35,50 +36,63 @@ func terminalHandler(e *Engine) http.HandlerFunc {
 			return
 		}
 		host, err := e.hostChan().OpenTerminal(r.Context(), req)
-		switch {
-		case errors.Is(err, hostchan.ErrTerminalBusy):
-			writeJSON(w, http.StatusConflict, nodeapi.Error{Code: nodeapi.CodeTerminalBusy, Message: "a terminal session is open on this server"})
-			return
-		case errors.Is(err, hostchan.ErrTerminalTimeout):
-			writeJSON(w, http.StatusGatewayTimeout, nodeapi.Error{Code: nodeapi.CodeTerminalTimeout, Message: "the host did not answer: run mikan update on the server"})
-			return
-		case errors.Is(err, hostchan.ErrUnavailable):
-			writeJSON(w, http.StatusConflict, nodeapi.Error{Code: nodeapi.CodeHostUnavailable, Message: "this node has no directory its host watches"})
-			return
-		case err != nil:
-			e.log.Error("host terminal", "err", err)
-			writeJSON(w, http.StatusInternalServerError, nodeapi.Error{Code: "terminal_failed", Message: "the session could not be opened"})
-			return
-		}
-		hj, ok := w.(http.Hijacker)
-		if !ok {
-			host.Close()
-			writeJSON(w, http.StatusInternalServerError, nodeapi.Error{Code: "terminal_unsupported"})
-			return
-		}
-		conn, buf, err := hj.Hijack()
 		if err != nil {
-			host.Close()
+			terminalNotOpened(w, e, err)
 			return
 		}
-		// A session lasts as long as the grant: no deadlines from here on.
-		_ = conn.SetDeadline(time.Time{})
-		if _, err := conn.Write([]byte("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: " + nodeapi.TerminalProtocol + "\r\n\r\n")); err != nil {
-			conn.Close()
-			host.Close()
-			return
-		}
-		e.log.Info("support terminal opened", "grant", grant, "target", req.Target)
-		done := make(chan struct{}, 2)
-		go func() { _, _ = io.Copy(host, buf.Reader); done <- struct{}{} }()
-		go func() { _, _ = io.Copy(conn, host); done <- struct{}{} }()
-		<-done
-		// One side went: both do, and the agent ends the session on its closed socket.
+		relayTerminal(w, e, host, req)
+	}
+}
+
+// terminalNotOpened answers a session the host did not open with the code the panel tells
+// its admin by.
+func terminalNotOpened(w http.ResponseWriter, e *Engine, err error) {
+	switch {
+	case errors.Is(err, hostchan.ErrTerminalBusy):
+		writeJSON(w, http.StatusConflict, nodeapi.Error{Code: nodeapi.CodeTerminalBusy, Message: "a terminal session is open on this server"})
+	case errors.Is(err, hostchan.ErrTerminalOff):
+		writeJSON(w, http.StatusConflict, nodeapi.Error{Code: nodeapi.CodeTerminalOff, Message: "the support terminal is off on this server: as root there, mikan support-access on --for 24h"})
+	case errors.Is(err, hostchan.ErrTerminalTimeout):
+		writeJSON(w, http.StatusGatewayTimeout, nodeapi.Error{Code: nodeapi.CodeTerminalTimeout, Message: "the host did not answer: run mikan update on the server"})
+	case errors.Is(err, hostchan.ErrUnavailable):
+		writeJSON(w, http.StatusConflict, nodeapi.Error{Code: nodeapi.CodeHostUnavailable, Message: "this node has no directory its host watches"})
+	default:
+		e.log.Error("host terminal", "err", err)
+		writeJSON(w, http.StatusInternalServerError, nodeapi.Error{Code: "terminal_failed", Message: "the session could not be opened"})
+	}
+}
+
+// relayTerminal takes the panel's connection over and passes the stream between it and the
+// host's session of req until either side goes.
+func relayTerminal(w http.ResponseWriter, e *Engine, host net.Conn, req hostchan.TerminalRequest) {
+	hj, ok := w.(http.Hijacker)
+	if !ok {
+		host.Close()
+		writeJSON(w, http.StatusInternalServerError, nodeapi.Error{Code: "terminal_unsupported"})
+		return
+	}
+	conn, buf, err := hj.Hijack()
+	if err != nil {
+		host.Close()
+		return
+	}
+	// A session lasts as long as the grant: no deadlines from here on.
+	_ = conn.SetDeadline(time.Time{})
+	if _, err := conn.Write([]byte("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: " + nodeapi.TerminalProtocol + "\r\n\r\n")); err != nil {
 		conn.Close()
 		host.Close()
-		<-done
-		e.log.Info("support terminal closed", "grant", grant, "target", req.Target)
+		return
 	}
+	e.log.Info("support terminal opened", "grant", req.GrantID, "target", req.Target)
+	done := make(chan struct{}, 2)
+	go func() { _, _ = io.Copy(host, buf.Reader); done <- struct{}{} }()
+	go func() { _, _ = io.Copy(conn, host); done <- struct{}{} }()
+	<-done
+	// One side went: both do, and the agent ends the session on its closed socket.
+	conn.Close()
+	host.Close()
+	<-done
+	e.log.Info("support terminal closed", "grant", req.GrantID, "target", req.Target)
 }
 
 func recordingsHandler(e *Engine) http.HandlerFunc {

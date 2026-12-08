@@ -4,8 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
+
+	"mikan/internal/panel/store/db"
+	"mikan/internal/panel/store/storetest"
 )
 
 func newDevices(t *testing.T, now *time.Time) (*Devices, *Users, func(name string) int64) {
@@ -127,5 +131,115 @@ func TestIdleDevicesAreForgotten(t *testing.T) {
 	}
 	if n, _ := devs.ForgetIdle(ctx); n != 0 {
 		t.Fatalf("a second run forgot %d", n)
+	}
+}
+
+// The idle devices are chosen before the transaction that forgets them: one seen in between
+// is no longer idle and stays, with its keys, and only the forgotten ones are told of.
+func TestDeviceSeenAfterItWasChosenStays(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	st, users, ch := setup(t, &now)
+	ctx := context.Background()
+	tariffs, _ := st.Q.ListTariffs(ctx)
+	u, err := users.Create(ctx, CreateInput{Name: "a", TariffID: tariffs[1].ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	idle := now.Add(-DeviceIdle - time.Hour).Unix()
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{"INSERT INTO slots (name, uuid, secret, state, created_at) SELECT 'device-' || g, 'uuid-' || g, 's', 'assigned', 1 FROM generate_series(1, 3) g", nil},
+		{"INSERT INTO bound_devices (user_id, hwid, slot_id, created_at, last_seen) SELECT $1, 'hwid-' || s.name, s.id, 1, $2 FROM slots s WHERE s.name LIKE 'device-%'",
+			[]any{u.ID, idle}},
+	} {
+		if _, err := st.DB.ExecContext(ctx, q.sql, q.args...); err != nil {
+			t.Fatalf("%s: %v", q.sql, err)
+		}
+	}
+	var seen db.BoundDevice
+	if err := st.DB.QueryRowContext(ctx, "SELECT id, slot_id FROM bound_devices WHERE hwid = 'hwid-device-2'").Scan(&seen.ID, &seen.SlotID); err != nil {
+		t.Fatal(err)
+	}
+	// The phone comes back while the round is between its choice and its transaction.
+	touched := false
+	faulty, err := storetest.WithFault(ctx, st, func(query string) error {
+		if touched || !strings.HasPrefix(query, "-- name: DeleteIdleBoundDevices ") {
+			return nil
+		}
+		touched = true
+		return st.Q.TouchBoundDevice(ctx, db.TouchBoundDeviceParams{LastSeen: now.Unix(), ID: seen.ID})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer faulty.Close()
+	clock := func() time.Time { return now }
+	events := func() int {
+		t.Helper()
+		var n int
+		if err := st.DB.QueryRowContext(ctx, "SELECT count(*) FROM addon_events WHERE type = 'device.unbound'").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := events()
+	if n, err := NewDevices(faulty, NewPool(faulty, clock), ch, clock).ForgetIdle(ctx); err != nil || n != 2 || !touched {
+		t.Fatalf("forgotten %d %v (the phone came back: %v), want the two still idle", n, err, touched)
+	}
+	left, err := st.Q.ListBoundDevices(ctx, u.ID)
+	if err != nil || len(left) != 1 || left[0].ID != seen.ID {
+		t.Fatalf("devices left: %+v %v", left, err)
+	}
+	if s, _ := st.Q.GetSlot(ctx, seen.SlotID); s.State != "assigned" {
+		t.Fatalf("the keys of the phone that came back: %s", s.State)
+	}
+	if told := events() - before; told != 2 {
+		t.Fatalf("%d devices told of as unbound, want 2", told)
+	}
+}
+
+// A backlog of idle devices longer than a transaction's batch is forgotten in one round, a
+// batch after another, and the nodes are told once; a device seen lately stays.
+func TestIdleBacklogIsForgottenInOneRound(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	st, users, ch := setup(t, &now)
+	ctx := context.Background()
+	clock := func() time.Time { return now }
+	devs := NewDevices(st, NewPool(st, clock), ch, clock)
+	tariffs, _ := st.Q.ListTariffs(ctx)
+	u, err := users.Create(ctx, CreateInput{Name: "a", TariffID: tariffs[1].ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const backlog = 2*idleBatch + 3
+	idle, seen := now.Add(-DeviceIdle-time.Hour).Unix(), now.Add(-time.Hour).Unix()
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{"INSERT INTO slots (name, uuid, secret, state, created_at) SELECT 'device-' || g, 'uuid-' || g, 's', 'assigned', 1 FROM generate_series(0, $1) g", []any{backlog}},
+		{"INSERT INTO bound_devices (user_id, hwid, slot_id, created_at, last_seen) SELECT $1, 'hwid-' || s.name, s.id, 1, CASE WHEN s.name = 'device-0' THEN $2::bigint ELSE $3::bigint END FROM slots s WHERE s.name LIKE 'device-%'",
+			[]any{u.ID, seen, idle}},
+	} {
+		if _, err := st.DB.ExecContext(ctx, q.sql, q.args...); err != nil {
+			t.Fatalf("%s: %v", q.sql, err)
+		}
+	}
+	pushes := ch.policies
+	if n, err := devs.ForgetIdle(ctx); err != nil || n != backlog {
+		t.Fatalf("forgotten %d %v, want %d", n, err, backlog)
+	}
+	if ch.policies != pushes+1 {
+		t.Fatalf("the nodes were told %d times, want once", ch.policies-pushes)
+	}
+	left, err := st.Q.ListBoundDevices(ctx, u.ID)
+	if err != nil || len(left) != 1 || left[0].LastSeen != seen {
+		t.Fatalf("devices left: %+v %v", left, err)
+	}
+	var burned int
+	if err := st.DB.QueryRowContext(ctx, "SELECT count(*) FROM slots WHERE name LIKE 'device-%' AND state = 'burned'").Scan(&burned); err != nil || burned != backlog {
+		t.Fatalf("burned %d %v, want %d", burned, err, backlog)
 	}
 }

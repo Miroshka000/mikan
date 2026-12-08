@@ -10,7 +10,7 @@ import { QueryBoundary } from "../../components/query";
 import { useToast } from "../../components/toast";
 import { Button, Field, Pill, Segmented, Skeleton } from "../../components/ui";
 import { t } from "../../i18n";
-import { useDraft } from "../../lib/draft";
+import { commit, useDraft } from "../../lib/draft";
 import { fieldErrors } from "../../lib/fields";
 import { destIsIP } from "../../lib/format";
 import { exitOf, relayActive, relayDraftOf, relayPatch, relayRoute, type RelayDraft } from "./cascade-model";
@@ -47,8 +47,8 @@ export function RelayBlock({ nodeId, cascade }: { nodeId: number; cascade: UseQu
   );
 }
 
-/** A save of the relay form: the body, and the route it leaves and takes. */
-type RelaySave = { body: Schemas["CascadePatchInputBody"]; before: ExitRoute; after: ExitRoute };
+/** A save of the relay form: the body, the route it leaves and the draft sent, whose route it takes. */
+type RelaySave = { body: Schemas["CascadePatchInputBody"]; before: ExitRoute; sent: RelayDraft };
 
 function RelayForm({ nodeId, c }: { nodeId: number; c: Cascade }) {
   const qc = useQueryClient();
@@ -63,11 +63,11 @@ function RelayForm({ nodeId, c }: { nodeId: number; c: Cascade }) {
   const patch = relayPatch(relay, draft);
   const save = useMutation({
     mutationFn: ({ body }: RelaySave) => unwrap(api.PATCH("/api/v1/nodes/{id}/cascade", { params: { path: { id: nodeId } }, body })),
-    onSuccess: (view, { before, after }) => {
+    onSuccess: (view, { before, sent }) => {
       // The answer is this node's cascade, fresh; the exits it left and took are stale.
       qc.setQueryData(qk.cascade(nodeId), view);
-      setDraft(relayDraftOf(view.relay));
-      void refreshExits(qc, exitChangeNodes([{ node_id: nodeId, before, after }]).filter((id) => id !== nodeId));
+      setDraft(commit(relayDraftOf(view.relay), sent));
+      void refreshExits(qc, exitChangeNodes([{ node_id: nodeId, before, after: sent.route }]).filter((id) => id !== nodeId));
       toast.ok(t("cascade.saved"));
     },
   });
@@ -90,7 +90,7 @@ function RelayForm({ nodeId, c }: { nodeId: number; c: Cascade }) {
       ) : null}
       <RelayRoute nodeId={nodeId} c={c} draft={draft} set={set} nodes={nodes.data} warp={warp.data} error={fields.exit_node_id} />
       <div className="form-actions">
-        <Button variant="primary" loading={save.isPending} disabled={blocked} onClick={() => save.mutate({ body: patch.body, before: relayRoute(relay), after: draft.route })}>
+        <Button variant="primary" loading={save.isPending} disabled={blocked} onClick={() => save.mutate({ body: patch.body, before: relayRoute(relay), sent: draft })}>
           {t("common.save")}
         </Button>
       </div>

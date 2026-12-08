@@ -15,6 +15,7 @@ import (
 	"github.com/metacubex/mihomo/component/sniffer"
 
 	"mikan/internal/nodeapi"
+	"mikan/internal/pace"
 )
 
 // The SNI router: the node's TCP 443 shared by several inbounds (REALITY, VLESS and Trojan
@@ -43,9 +44,13 @@ type sniRouter struct {
 	stub   map[string]bool      // names that get the front page instead ("": no name)
 	front  *frontPage           // the node's front page; nil: none
 	gate   helloGate            // how many connections wait for their ClientHello
-	wg     sync.WaitGroup
-	err    error
+	stop   context.CancelFunc   // cuts the accept loop's pause short (close)
+	done   chan struct{}        // closed once the accept loop is out
 }
+
+// acceptPause is the wait before the next Accept after a failed one (out of descriptors,
+// say): it doubles while they keep failing, so the loop takes no core meanwhile.
+var acceptPause = pace.Backoff{Base: 5 * time.Millisecond, Max: time.Second}
 
 // How many connections may wait for their ClientHello at once: all of them, and from one
 // source (an IPv4 address, an IPv6 /64). A client's hello comes with its first packet, so
@@ -149,21 +154,35 @@ func (r *sniRouter) set(rt *nodeapi.SNIRouter, inbounds []nodeapi.Inbound) {
 	r.mu.Unlock()
 }
 
-func (r *sniRouter) serve(admit func(netip.Addr) bool) {
+// start serves ln until close; admit, when set, says which sources may connect.
+func (r *sniRouter) start(admit func(netip.Addr) bool) {
+	ctx, stop := context.WithCancel(context.Background())
+	r.stop, r.done = stop, make(chan struct{})
+	go func() {
+		defer close(r.done)
+		r.serve(ctx, admit)
+	}()
+}
+
+func (r *sniRouter) serve(ctx context.Context, admit func(netip.Addr) bool) {
+	failed := 0
 	for {
 		c, err := r.ln.Accept()
 		if err != nil {
-			if errors.Is(err, net.ErrClosed) {
+			if errors.Is(err, net.ErrClosed) || ctx.Err() != nil {
 				return
 			}
-			time.Sleep(50 * time.Millisecond)
+			if failed == 0 {
+				r.log.Warn("sni router: accept", "err", err)
+			}
+			if !pace.Sleep(ctx, acceptPause.Next(failed)) {
+				return
+			}
+			failed++
 			continue
 		}
-		r.wg.Add(1)
-		go func() {
-			defer r.wg.Done()
-			r.handle(c, admit)
-		}()
+		failed = 0
+		go r.handle(c, admit)
 	}
 }
 
@@ -315,9 +334,15 @@ func relay(a, b net.Conn) {
 	<-done
 }
 
-// close stops accepting and waits for nothing: the relays end with their connections.
+// close stops accepting and returns once the accept loop is out. The connections it handed
+// on end with their clients: waiting for them would hold the Apply that closes the router
+// for as long as a client stays connected.
 func (r *sniRouter) close() {
-	_ = r.ln.Close()
+	r.stop()
+	if err := r.ln.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+		r.log.Warn("sni router: close", "err", err)
+	}
+	<-r.done
 }
 
 // setRouter starts, changes or stops the router as the state says, by the inbounds' ports
@@ -356,5 +381,5 @@ func (e *Engine) setRouter(rt *nodeapi.SNIRouter, inbounds []nodeapi.Inbound) {
 	r.set(rt, inbounds)
 	e.router, e.routerAddr = r, listen
 	e.routerStatus.Store(&nodeapi.PortStatus{OK: true})
-	go r.serve(e.Reg.admitFrom)
+	r.start(e.Reg.admitFrom)
 }

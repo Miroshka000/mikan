@@ -426,3 +426,27 @@ func TestRecordingsAreListedAndOpenedSafely(t *testing.T) {
 		t.Errorf("a recording past the limit: %v", err)
 	}
 }
+
+// A host that does not allow the terminal turns the request down, naming its socket: the
+// caller hears it at once, not after the wait for an agent, and the channel is free again. A
+// refusal of an earlier request says nothing of the next one.
+func TestOpenTerminalTurnedDownByTheHost(t *testing.T) {
+	dir := t.TempDir()
+	agent := hosttest.Start(t, dir)
+	agent.TerminalOff(true)
+	c := hostchan.New(dir)
+	began := time.Now()
+	if _, err := open(t, c, 7, "panel"); !errors.Is(err, hostchan.ErrTerminalOff) {
+		t.Fatalf("a host without the terminal allowed: %v", err)
+	}
+	if d := time.Since(began); d > hostchan.TerminalWait/2 {
+		t.Errorf("the refusal took %s to be heard", d)
+	}
+	if reqs := agent.Requests(); len(reqs) != 1 {
+		t.Fatalf("requests: %+v", reqs)
+	}
+	agent.TerminalOff(false)
+	if _, err := open(t, c, 8, "panel"); err != nil {
+		t.Fatalf("once allowed, past the old refusal: %v", err)
+	}
+}

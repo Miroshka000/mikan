@@ -1,11 +1,13 @@
 package serve
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -165,5 +167,73 @@ func TestConnHeader(t *testing.T) {
 	}
 	if w := fetch(t, sub, ua, apps.FeaturesHeader, "Conn"); !strings.HasPrefix(w.Header().Get(ConnHeader), "0.") {
 		t.Errorf("a source that keeps no version: %q", w.Header().Get(ConnHeader))
+	}
+}
+
+// The servers of a sing-box or Xray answer are the ones its core carries: the trace and
+// X-Mikan-Conn hold the config's servers, not those the core left out (a mihomo app that asks
+// for sing-box keeps its XHTTP server, which sing-box has no form of; Xray has no TUIC).
+func TestServedAreWhatTheCoreCarries(t *testing.T) {
+	const ua = "mihomo/1.19.32 Mikan/1.5.0"
+	for format, gone := range map[string]string{FormatSingBox: "VLESS XHTTP", FormatXray: "TUIC"} {
+		sub := newSub(t, apps.Policy{NoBuiltin: true})
+		target := "/" + testToken + "?format=" + format
+		r := httptest.NewRequest(http.MethodGet, target, nil)
+		r.Header.Set("User-Agent", ua)
+		p := handlerOf(sub).Preview(sub, r)
+		named := func(x model.Proxy) bool { return x.Name == gone }
+		if p.Format != format || len(p.Served) == 0 || !slices.ContainsFunc(p.Proxies, named) || slices.ContainsFunc(p.Served, named) {
+			var served []string
+			for _, x := range p.Served {
+				served = append(served, x.Name)
+			}
+			t.Errorf("%s: served %q of %d servers", format, served, len(p.Proxies))
+		}
+		w := fetchAs(t, sub, http.MethodGet, target, ua, apps.FeaturesHeader, "conn")
+		if got := w.Header().Get(ConnHeader); got != ConnVersion(0, p.Served) {
+			t.Errorf("%s: %q, want the version of the servers carried", format, got)
+		}
+	}
+}
+
+// An own template that keeps a server's name for an outbound or a proxy of its own leaves
+// that server out of the sing-box config, and so out of the servers the answer holds and its
+// X-Mikan-Conn. Xray gives every server it carries a config of its own, of an own Clash
+// profile too.
+func TestServedLeaveOutWhatATemplateTakes(t *testing.T) {
+	const ua = "mihomo/1.19.32 Mikan/1.5.0"
+	sub := newSub(t, apps.Policy{NoBuiltin: true})
+	all := previewOf(sub, "/"+testToken+"?format=singbox", ua).Served
+	if len(all) < 2 {
+		t.Fatalf("served %d servers", len(all))
+	}
+	name, err := json.Marshal(all[0].Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ownSingBox := `{"outbounds": [{"type": "direct", "tag": ` + string(name) + `}, {"type": "selector", "tag": "VPN", "outbounds": [], "mikan": {}}]}`
+	ownClash := "proxies:\n  - {name: " + string(name) + ", type: socks5, server: 198.51.100.1, port: 1080}\n" +
+		"proxy-groups:\n  - {name: VPN, type: select, include-all-proxies: true}\nrules:\n  - MATCH,VPN\n"
+	for _, c := range []struct {
+		core   model.Core
+		format string
+		body   string
+		served bool
+	}{
+		{model.CoreSingBox, FormatSingBox, ownSingBox, false},
+		{model.CoreMihomo, FormatSingBox, ownClash, false},
+		{model.CoreMihomo, FormatXray, ownClash, true},
+	} {
+		sub.cfg.Templates = []model.Template{{ID: 5, Core: c.core, Default: true, Body: c.body}}
+		target := "/" + testToken + "?format=" + c.format
+		p := previewOf(sub, target, ua)
+		served := slices.ContainsFunc(p.Served, func(x model.Proxy) bool { return x.Name == all[0].Name })
+		if p.TemplateFailed || p.Template.ID != 5 || len(p.Served) == 0 || served != c.served {
+			t.Errorf("%s of a %s template: failed %v, %s served: %v", c.format, c.core, p.TemplateFailed, all[0].Name, served)
+		}
+		w := fetchAs(t, sub, http.MethodGet, target, ua, apps.FeaturesHeader, "conn")
+		if got := w.Header().Get(ConnHeader); got != ConnVersion(0, p.Served) {
+			t.Errorf("%s of a %s template: %q, want the version of the servers served", c.format, c.core, got)
+		}
 	}
 }

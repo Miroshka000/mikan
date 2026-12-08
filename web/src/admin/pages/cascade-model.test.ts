@@ -1,10 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { Schemas } from "../../api/client";
 import { exitOf, ipVersionBody, relayActive, relayDraftOf, relayPatch, relayRoute, sharedRoute } from "./cascade-model";
-
-// exit-state names exit nodes through node-label, which reaches the API client: it reads the
-// page's address when it loads.
-vi.mock("../../lib/node-label", () => ({ nodeLabel: (n: { name: string }) => n.name }));
 
 type Cascade = Schemas["CascadeView"];
 type Relay = NonNullable<Cascade["relay"]>;

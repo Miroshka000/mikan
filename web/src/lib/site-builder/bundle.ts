@@ -9,6 +9,14 @@ export type SiteFile = { path: string; type: SiteFileType; data: string };
 
 const EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 
+/** The largest one-file copy the panel keeps, in bytes (internal/frontpage.MaxCustom): it refuses a bigger one with site_html_too_large. */
+export const SITE_HTML_MAX_BYTES = 1048576;
+
+const utf8 = new TextEncoder();
+
+/** The size of a text in bytes, as the panel counts it: UTF-8. */
+export const textBytes = (text: string): number => utf8.encode(text).byteLength;
+
 /** Bytes as base64, in pieces a browser's btoa can take. */
 function base64(bytes: Uint8Array): string {
   let out = "";
@@ -17,13 +25,24 @@ function base64(bytes: Uint8Array): string {
 }
 const textBase64 = (text: string) => base64(new TextEncoder().encode(text));
 
+/** How long a font of the panel's may take to come: one that does not stops the save, never hangs it. */
+const FONT_TIMEOUT_MS = 30_000;
+
+/** A font the site is set in, fetched from the panel; the fonts of a site come at once. */
+async function fontFile(path: string, url: string): Promise<SiteFile> {
+  const res = await fetch(url, { signal: AbortSignal.timeout(FONT_TIMEOUT_MS) });
+  if (!res.ok) throw new Error(`font ${url}: ${res.status}`);
+  return { path, type: "font/woff2", data: base64(new Uint8Array(await res.arrayBuffer())) };
+}
+
 /**
  * The files of a site as the panel and its nodes serve them: a page an address, the fonts
  * and the pictures beside them, and a page for an address that is not there. The names of
  * the folders and of the files come from the site's seed, as everything else of it does.
  *
  * `single` is the first page alone, with its pictures inside and no font to fetch: what a
- * server that can hold one file shows (a node's protocol answering a stranger).
+ * server that can hold one file shows (a node's protocol answering a stranger). `dropped` counts
+ * the pictures left out of it to keep it within SITE_HTML_MAX_BYTES.
  */
 export class SiteBundle {
   private readonly fontDir: string;
@@ -48,7 +67,7 @@ export class SiteBundle {
   }
 
   /** The files and the one-file copy; fetches the fonts the site is set in from the panel. */
-  async build(): Promise<{ files: SiteFile[]; single: string }> {
+  async build(): Promise<{ files: SiteFile[]; single: string; dropped: number }> {
     const used = new Set<string>();
     const served: Assets = {
       font: (family, file) => {
@@ -63,17 +82,44 @@ export class SiteBundle {
     const site = new SiteRenderer(this.doc, { assets: served });
     const files: SiteFile[] = this.doc.pages.map((p) => ({ path: p.path === "" ? "index.html" : `${p.path}.html`, type: "text/html", data: textBase64(site.page(p)) }));
     files.push({ path: "404.html", type: "text/html", data: textBase64(site.notFound()) });
-    for (const [path, url] of this.fonts) {
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`font ${url}: ${res.status}`);
-      files.push({ path, type: "font/woff2", data: base64(new Uint8Array(await res.arrayBuffer())) });
-    }
+    files.push(...(await Promise.all([...this.fonts].map(([path, url]) => fontFile(path, url)))));
     for (const id of used) {
       const image = this.doc.images[id]!;
       files.push({ path: this.imagePath(id, image), type: image.type, data: image.data });
     }
-    const alone = new SiteRenderer(this.doc, { assets: { font: () => null, image: (_, image) => `data:${image.type};base64,${image.data}` } });
-    return { files, single: alone.page(this.doc.pages[0]!) };
+    return { files, ...this.single() };
+  }
+
+  /**
+   * The first page in one file within SITE_HTML_MAX_BYTES. With every picture inside it is too
+   * big when the page has several photos: the pictures then go in in the page's order while the
+   * copy fits, and each one left out gives way to its block's own drawing or to none.
+   */
+  private single(): { single: string; dropped: number } {
+    const page = this.doc.pages[0]!;
+    const order: string[] = [];
+    const kept = new Set<string>();
+    let every = true;
+    const alone = new SiteRenderer(this.doc, {
+      assets: {
+        font: () => null,
+        image: (id, image) => {
+          if (!order.includes(id)) order.push(id);
+          return every || kept.has(id) ? `data:${image.type};base64,${image.data}` : null;
+        },
+      },
+    });
+    const whole = alone.page(page);
+    if (textBytes(whole) <= SITE_HTML_MAX_BYTES) return { single: whole, dropped: 0 };
+    every = false;
+    let single = alone.page(page);
+    for (const id of [...order]) {
+      kept.add(id);
+      const tried = alone.page(page);
+      if (textBytes(tried) <= SITE_HTML_MAX_BYTES) single = tried;
+      else kept.delete(id);
+    }
+    return { single, dropped: order.length - kept.size };
   }
 }
 

@@ -86,12 +86,18 @@ func TestFullKeyCannotTakeOverThePanel(t *testing.T) {
 		"create-node":        {http.MethodPost, "/nodes", map[string]any{"name": "N", "host": "198.51.100.1"}},
 		"update-node":        {http.MethodPatch, "/nodes/1", map[string]any{"name": "N"}},
 		"rekey-node":         {http.MethodPost, "/nodes/1/key", nil},
-		"request-update":     {http.MethodPost, "/updates/request", map[string]any{}},
-		"update-updates":     {http.MethodPatch, "/updates", map[string]any{"auto": true}},
-		"reset-admin-path":   {http.MethodPost, "/settings/reset-admin-path", nil},
-		"warp-register":      {http.MethodPost, "/nodes/1/warp/register", map[string]any{}},
-		"warp-import":        {http.MethodPost, "/nodes/1/warp/import", map[string]any{"config": "x"}},
-		"cascade":            {http.MethodPatch, "/nodes/1/cascade", map[string]any{"outbound": "direct"}},
+		// Deleting a node moves its cascades to direct and wipes its keys; an update restarts
+		// every remote node; the order is where clients connect first.
+		"delete-node":         {http.MethodDelete, "/nodes/1", nil},
+		"update-node-version": {http.MethodPost, "/nodes/1/update", nil},
+		"update-nodes":        {http.MethodPost, "/nodes/update-all", nil},
+		"order-nodes":         {http.MethodPut, "/nodes/order", map[string]any{"ids": []int64{1}}},
+		"request-update":      {http.MethodPost, "/updates/request", map[string]any{}},
+		"update-updates":      {http.MethodPatch, "/updates", map[string]any{"auto": true}},
+		"reset-admin-path":    {http.MethodPost, "/settings/reset-admin-path", nil},
+		"warp-register":       {http.MethodPost, "/nodes/1/warp/register", map[string]any{}},
+		"warp-import":         {http.MethodPost, "/nodes/1/warp/import", map[string]any{"config": "x"}},
+		"cascade":             {http.MethodPatch, "/nodes/1/cascade", map[string]any{"outbound": "direct"}},
 		// A code field is a script an addon runs.
 		"update-addon": {http.MethodPatch, "/addons/telegram", map[string]any{"settings": map[string]any{"script": "print(1)"}}},
 		// Code nothing signed vouches for, run on the server.

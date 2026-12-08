@@ -2,6 +2,7 @@ import { useId, useMemo, useRef, useState } from "react";
 import type { TrafficPoint } from "../api/client";
 import { t } from "../i18n";
 import { bytes, dateShort, time } from "../lib/format";
+import { serverNow } from "../lib/now";
 
 type Pt = { x: number; y: number };
 
@@ -53,7 +54,7 @@ function niceMax(v: number): number {
 export type Range = "24h" | "7d" | "30d";
 
 /** Fills gaps with zero buckets so quiet hours are drawn as zero, not interpolated. */
-export function buckets(points: TrafficPoint[], range: Range, now = Date.now()): TrafficPoint[] {
+export function buckets(points: TrafficPoint[], range: Range, now = serverNow()): TrafficPoint[] {
   const step = range === "30d" ? 86_400_000 : 3_600_000;
   const count = range === "24h" ? 24 : range === "7d" ? 168 : 30;
   const end = Math.floor(now / step) * step;

@@ -4,17 +4,16 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
-	"fmt"
 	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
-	"slices"
 	"strconv"
 	"syscall"
 	"time"
 
 	"mikan/internal/netaddr"
+	"mikan/internal/panel/safefetch"
 )
 
 // What is wrong with an address the admin gave, or one it led to. The API words each of them
@@ -32,22 +31,13 @@ var (
 	ErrBlockedAddress = errors.New("webhooks: an address deliveries never go to")
 )
 
-// metadata are the cloud metadata services outside the link-local range (169.254.0.0/16 is
-// refused whole): the panel's server may sit in a cloud, and an address of its own network
-// that an endpoint with allow_local may reach must not be one of these.
-var metadata = []netip.Addr{
-	netip.MustParseAddr("fd00:ec2::254"),   // AWS, over IPv6
-	netip.MustParseAddr("fd20:ce::254"),    // Google Cloud, over IPv6
-	netip.MustParseAddr("100.100.100.200"), // Alibaba Cloud
-	netip.MustParseAddr("168.63.129.16"),   // Azure's WireServer
-	netip.MustParseAddr("192.0.0.192"),     // Oracle Cloud, the older service
-}
-
 // checkAddr says whether a delivery may connect to a: a public address always, an address of
-// this server or its network only with allowLocal, anything else never.
+// this server or its network only with allowLocal, anything else never; nor a cloud's
+// metadata service outside the link-local range (netaddr.Metadata): the panel's server may sit
+// in a cloud, and an address of its own network an endpoint with allow_local reaches must not
+// be one of these.
 func checkAddr(a netip.Addr, allowLocal bool) error {
-	a = netaddr.Unwrap(a).WithZone("")
-	if slices.Contains(metadata, a) {
+	if netaddr.Metadata(a) {
 		return ErrBlockedAddress
 	}
 	switch netaddr.Classify(a) {
@@ -101,25 +91,12 @@ func CheckURL(raw string, allowLocal bool) error {
 	return nil
 }
 
-// control runs on the address a connection is about to be made to, after the name was looked
-// up, so DNS cannot answer a public address to the check and a private one to the connection:
-// the check is on the one that is dialled. It runs for every address a name leads to, so the
-// connection goes only to the allowed ones.
-func control(allowLocal bool) func(network, address string, c syscall.RawConn) error {
-	return func(_, address string, _ syscall.RawConn) error {
-		host, _, err := net.SplitHostPort(address)
-		if err != nil {
-			return err
-		}
-		a, err := netip.ParseAddr(host)
-		if err != nil {
-			return fmt.Errorf("%w: %s", ErrBlockedAddress, host)
-		}
-		if err := checkAddr(a, allowLocal); err != nil {
-			return fmt.Errorf("%w: %s", err, a)
-		}
-		return nil
-	}
+// policy is checkAddr on the address a connection is about to be made to, after the name was
+// looked up (safefetch.Dialer), so DNS cannot answer a public address to the check and a
+// private one to the connection. It runs for every address a name leads to, so the connection
+// goes only to the allowed ones.
+func policy(allowLocal bool) safefetch.Policy {
+	return func(a netip.Addr) error { return checkAddr(a, allowLocal) }
 }
 
 // Limits of one delivery: a receiver that is slow or talks on must not hold a worker or fill
@@ -131,22 +108,17 @@ const (
 	maxHeaderBytes = 16 << 10
 )
 
-// newClient is the HTTP client for deliveries: no proxy (a proxy would be dialled instead of
-// the receiver, past the check), no redirect (the answer is the redirect itself: a POST sent
-// on to a place the admin did not name is no delivery), a connection each time (so every
-// delivery is judged on the address it connects to), and the limits above.
+// newClient is the HTTP client for deliveries, on safefetch.Transport (no proxy, the policy on
+// every address dialled, a connection each time so every delivery is judged on the address it
+// connects to): no redirect (the answer is the redirect itself: a POST sent on to a place the
+// admin did not name is no delivery), and the limits above.
 func newClient(allowLocal bool, timeout time.Duration) *http.Client {
+	t := safefetch.Transport(policy(allowLocal), dialTimeout)
+	t.MaxResponseHeaderBytes = maxHeaderBytes // an answer is read only to know the event got there
 	return &http.Client{
 		Timeout:       timeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		Transport: &http.Transport{
-			Proxy:                  nil,
-			DialContext:            (&net.Dialer{Timeout: dialTimeout, Control: control(allowLocal)}).DialContext,
-			TLSHandshakeTimeout:    dialTimeout,
-			ResponseHeaderTimeout:  timeout,
-			MaxResponseHeaderBytes: maxHeaderBytes,
-			DisableKeepAlives:      true,
-		},
+		Transport:     t,
 	}
 }
 

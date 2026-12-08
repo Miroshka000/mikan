@@ -9,13 +9,13 @@ Running `mikan` with no arguments opens a menu in the terminal: status, updates,
 
 | Command | What it does |
 |---|---|
-| `mikan status` | containers, CPU and memory, panel state, available update |
+| `mikan status` | containers, CPU and memory, panel state, available update (GitHub gets 12 seconds at most to answer) |
 | `mikan doctor [--json]` | check the panel's or node's server, a hint on every line, see below. `--json` prints the report as JSON, secrets cut out |
 | `mikan support <code> [--dry-run]` | send support the check, the status and the last log lines (secrets cut out) with the code from your ticket, see below |
 | `mikan logs [panel\|node]` | live logs, <kbd>Ctrl</kbd>+<kbd>C</kbd> stops |
 | `mikan restart` | restart the containers |
 | `mikan api-lockdown [status\|off]` | on a node's server: the state of the firewall rule "Node API from the panel's IP only", or lift it at once, see [Hardening a node](/mikan/en/nodes/hardening/) |
-| `mikan support-access on\|off` | allow or forbid [support access](/mikan/en/operations/support-access/) on this server; `off` holds whatever the panel says |
+| `mikan support-access on [--for TIME]\|off\|status` | [support access](/mikan/en/operations/support-access/) on this server. `off` forbids it whatever the panel says and closes the support terminal at once; `on` gives the choice back to the panel; `on --for 24h` also allows the support terminal here for that long, from `1m` to `7d`; `status` says whether the access is on and until when the terminal is allowed |
 | `mikan update [--check]` | update now, a backup first, rollback on failure. `--check` only checks |
 | `mikan install [flags]` | install; on an installed server it opens the menu |
 | `mikan uninstall [-y]` | stop and remove the command, data stays in `/opt/mikan` |
@@ -49,7 +49,7 @@ To change a plain setting by hand, edit `config.json` and run `mikan restart`. F
 }
 ```
 
-(together with the file's other lines, separated by commas). The values go into `compose.yaml` as they are, so they cannot hold `$`, quotes, spaces or `#`. Secrets are changed only through the panel and mikan's commands: `mikan join KEY` on a node changes `node_join`. The `mikan cert proxy <domain>` command sets `MIKAN_ACME_LISTEN` and restarts the node itself.
+(together with the file's other lines, separated by commas). The values go into `compose.yaml` as they are, so they cannot hold `$`, quotes, spaces, `#` or line breaks: with such a value mikan's commands stop with an error that names the setting. Secrets are changed only through the panel and mikan's commands: `mikan join` on a node changes `node_join`. The `mikan cert proxy <domain>` command sets `MIKAN_ACME_LISTEN` and restarts the node itself.
 
 ## Access
 
@@ -75,10 +75,10 @@ To change a plain setting by hand, edit `config.json` and run `mikan restart`. F
 | Command | What it does |
 |---|---|
 | `mikan node list` | the panel's nodes |
-| `mikan node add --name NAME --host IP [--domain D] [--api-port P]` | add a node and get a key |
+| `mikan node add --name NAME --host IP [--domain D] [--api-port P]` | add a node: prints the key and, apart, the command for the node's server |
 | `mikan node key NODE` | a new node key, the old one stops working |
 | `mikan node set NODE [--name] [--host] [--domain] [--enabled=true\|false]` | change a node |
-| `mikan join [KEY] [--panel-ip IP]` | on a node: accept a new key from the panel |
+| `mikan join [KEY] [--panel-ip IP]` | on a node: accept a new key from the panel. Without KEY it asks for the key and does not show it as you type; a KEY in the command is taken too, but stays in the shell's history |
 | `mikan inbound list` | connections |
 | `mikan inbound add PRESET [--port PORT] [--node N]` | add a connection; without a preset it shows the list |
 | `mikan inbound set NAME --port PORT [--node N]` | change the port, keys and masking stay |

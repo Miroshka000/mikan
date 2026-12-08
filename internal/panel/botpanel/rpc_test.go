@@ -91,7 +91,7 @@ func TestRPCErrorsAndMethods(t *testing.T) {
 	}
 	// Not a method of the interfaces: refused, whatever the backend has.
 	h := RPCHandler(stubBackend{})
-	for _, m := range []string{"Shop", "Shop.Close", "store", "Owners", "String", "Notices", "NoticeSent", "NoticeDelivered", "PruneNotices", "BroadcastTargets"} {
+	for _, m := range []string{"Shop", "Shop.Close", "store", "Owners", "String", "Notices", "NoticesTold", "NoticeDelivered", "PruneNotices", "BroadcastTargets"} {
 		if code, msg := rpcCall(h, m); code == "" || !strings.Contains(code, "no_method") && !strings.Contains(msg, "no method") {
 			t.Fatalf("%s: %q %q", m, code, msg)
 		}

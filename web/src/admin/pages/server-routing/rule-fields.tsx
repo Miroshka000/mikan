@@ -9,7 +9,8 @@ import { Button, Field, Segmented, Skeleton } from "../../../components/ui";
 import { t } from "../../../i18n";
 import { AudiencePickers, type Audience } from "../audience-pickers";
 import { byNode, ServersTree } from "../servers-tree";
-import { errorAt, parseEntries, unplaced, under, type Network, type RuleForm } from "./model";
+import { errorAt, under } from "../../../lib/fields";
+import { goneInbounds, parseEntries, type Network, type RuleForm } from "./model";
 
 export type SetField = <K extends keyof RuleForm>(key: K, value: RuleForm[K]) => void;
 type Errors = Record<string, string>;
@@ -38,8 +39,8 @@ const ERROR_PATHS: Record<keyof RuleForm, string[]> = {
 /** The refusals without the field the admin just changed: its old word is no longer about it. */
 export const withoutErrorsOf = (errors: Errors, field: keyof RuleForm): Errors => Object.fromEntries(Object.entries(errors).filter(([k]) => !ERROR_PATHS[field].some((p) => under(k, p))));
 
-/** The refusals no field of the form shows (the entries of the whole rule, a field the form has not). */
-export const unplacedErrors = (errors: Errors): string[] => unplaced(errors, Object.values(ERROR_PATHS).flat());
+/** The paths the form's fields show the refusals of; the others (the entries of the whole rule, a field the form has not) go over the form. */
+export const RULE_FIELDS: readonly string[] = Object.values(ERROR_PATHS).flat();
 
 /** A list typed one entry a line. */
 function ListField({ id, label, hint, placeholder, value, onChange, error }: { id: string; label: string; hint: string; placeholder: string; value: string; onChange: (v: string) => void; error?: string }) {
@@ -145,7 +146,28 @@ function InboundsField({ value, onChange, error }: { value: number[]; onChange: 
           nodeHint={t("serverRouting.rule.allInbounds")}
         />
       )}
+      <GoneInbounds ids={goneInbounds(value, inbounds.data)} onRemove={(id) => put([id], false)} />
     </Field>
+  );
+}
+
+/** The protocols the rule names that were deleted: the tree has no box for them, so each is a chip to take out. */
+function GoneInbounds({ ids, onRemove }: { ids: number[]; onRemove: (id: number) => void }) {
+  if (ids.length === 0) return null;
+  return (
+    <div className="mt-2 flex flex-wrap gap-1">
+      {ids.map((id) => {
+        const name = t("serverRouting.rule.inboundGone", { id });
+        return (
+          <span key={id} className="rt-chip is-picked">
+            {name}
+            <button type="button" className="rt-chip-x" aria-label={t("filters.rules.removeName", { name })} onClick={() => onRemove(id)}>
+              <X size={12} aria-hidden />
+            </button>
+          </span>
+        );
+      })}
+    </div>
   );
 }
 

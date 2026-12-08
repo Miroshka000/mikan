@@ -1,3 +1,4 @@
+import { noteServerDate } from "../lib/now";
 import { safeHref } from "../lib/url";
 
 // The same subscription URL serves the config to apps; the page only links to it. In
@@ -42,7 +43,13 @@ export function request(url: string, init: RequestInit & { signal?: AbortSignal 
   const ctl = new AbortController();
   const timer = window.setTimeout(() => ctl.abort(), TIMEOUT_MS);
   init.signal?.addEventListener("abort", () => ctl.abort(), { once: true });
-  return fetch(url, { cache: "no-store", ...init, signal: ctl.signal }).finally(() => window.clearTimeout(timer));
+  return fetch(url, { cache: "no-store", ...init, signal: ctl.signal })
+    .then((r) => {
+      // The server's clock: the times the page shows are its (lib/now.ts).
+      noteServerDate(r.headers.get("Date"));
+      return r;
+    })
+    .finally(() => window.clearTimeout(timer));
 }
 
 export function json<T>(r: Response): Promise<T> {

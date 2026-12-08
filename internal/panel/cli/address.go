@@ -54,7 +54,7 @@ func domainCmd(ctx context.Context, st *store.Store, set *settings.Settings, arg
 		}
 	}
 	if next.Identifier() == "" {
-		return errors.New("the panel needs an address without a domain: set it first with `mikan address IP`")
+		return errors.New("the panel needs an address without a domain: set it first with `mikan admin address IP`")
 	}
 	return saveAddress(ctx, st, set, prev, next, "cli.domain", stdout)
 }

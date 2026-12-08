@@ -129,7 +129,7 @@ func TestHostFragmentMask(t *testing.T) {
 	}
 	// An app that does not tell its xray gets the freedom outbound (TestHostFragment).
 	for _, ua := range []string{"Happ/4.7.0/iOS/1", "Happ/4.6.0/Android/1", "INCY/2.1 Happ", "v2RayTun/5.0"} {
-		if masks(apps.Detect(ua, "")) {
+		if apps.Detect(ua, "").TakesFragmentMask() {
 			t.Errorf("%q: masked", ua)
 		}
 	}

@@ -75,8 +75,32 @@ ORDER BY n.user_id;
 -- `before` (now less the removal rules' days), oldest first, with what keeps each of them:
 -- money on the linked account's balance, a payment not applied yet or a top-up waiting for
 -- the admin, traffic packages still running. A term that waits for its first connection
--- has not ended, and one a next tariff follows is not over. user_id 0 lists every one; any
--- other the one alone, as the removal's own transaction checks it again.
+-- has not ended, and one a next tariff follows is not over. With removable only those
+-- nothing keeps, the first lim of them (NULL: all): a round of the removal, which does not
+-- read the kept ones again and again. GetInactiveUser is the same for one subscription.
+SELECT * FROM (
+  SELECT u.id, u.name, u.tariff_id, u.status, CAST(u.expires_at AS BIGINT) AS expires_at, u.online_at,
+         CAST(COALESCE(l.tg_id, 0) AS BIGINT) AS tg_id,
+         CAST(COALESCE(b.amount, 0) > 0 AS BOOLEAN) AS has_balance,
+         EXISTS (SELECT 1 FROM payments p WHERE p.user_id = u.id AND p.status IN ('pending', 'paid')) AS paying,
+         CAST(l.tg_id IS NOT NULL AND EXISTS (SELECT 1 FROM topups t WHERE t.tg_id = l.tg_id AND t.status = 'pending') AS BOOLEAN) AS topping_up,
+         EXISTS (SELECT 1 FROM traffic_grants g WHERE g.user_id = u.id AND g.remaining > 0
+                 AND (g.expires_at IS NULL OR g.expires_at > sqlc.arg(now)::bigint)) AS granted
+  FROM users u
+  LEFT JOIN tg_links l ON l.user_id = u.id
+  LEFT JOIN balances b ON b.tg_id = l.tg_id
+  WHERE u.expires_at IS NOT NULL AND u.expires_at <= sqlc.arg(before)::bigint
+    AND COALESCE(u.online_at, 0) <= sqlc.arg(before)::bigint
+    AND NOT EXISTS (SELECT 1 FROM user_starts s WHERE s.user_id = u.id)
+    AND NOT EXISTS (SELECT 1 FROM user_next_tariffs n WHERE n.user_id = u.id)
+) i
+WHERE NOT (sqlc.arg(removable)::boolean AND (i.has_balance OR i.paying OR i.topping_up OR i.granted))
+ORDER BY i.expires_at, i.id
+LIMIT sqlc.narg(lim);
+
+-- name: GetInactiveUser :one
+-- ListInactiveUsers for one subscription, by its key: the removal's transaction checks it
+-- again under its lock. No row: the rules do not reach it (any more).
 SELECT u.id, u.name, u.tariff_id, u.status, CAST(u.expires_at AS BIGINT) AS expires_at, u.online_at,
        CAST(COALESCE(l.tg_id, 0) AS BIGINT) AS tg_id,
        CAST(COALESCE(b.amount, 0) > 0 AS BOOLEAN) AS has_balance,
@@ -87,12 +111,11 @@ SELECT u.id, u.name, u.tariff_id, u.status, CAST(u.expires_at AS BIGINT) AS expi
 FROM users u
 LEFT JOIN tg_links l ON l.user_id = u.id
 LEFT JOIN balances b ON b.tg_id = l.tg_id
-WHERE u.expires_at IS NOT NULL AND u.expires_at <= sqlc.arg(before)::bigint
+WHERE u.id = sqlc.arg(user_id)::bigint
+  AND u.expires_at IS NOT NULL AND u.expires_at <= sqlc.arg(before)::bigint
   AND COALESCE(u.online_at, 0) <= sqlc.arg(before)::bigint
   AND NOT EXISTS (SELECT 1 FROM user_starts s WHERE s.user_id = u.id)
-  AND NOT EXISTS (SELECT 1 FROM user_next_tariffs n WHERE n.user_id = u.id)
-  AND (sqlc.arg(user_id)::bigint = 0 OR u.id = sqlc.arg(user_id)::bigint)
-ORDER BY u.expires_at, u.id;
+  AND NOT EXISTS (SELECT 1 FROM user_next_tariffs n WHERE n.user_id = u.id);
 
 -- name: CountUsersAtStake :one
 -- Of these users, how many hold what deleting them takes along, as the removal of inactive

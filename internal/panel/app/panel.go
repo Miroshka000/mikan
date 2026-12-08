@@ -3,10 +3,8 @@ package app
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io/fs"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/netip"
 	"os"
@@ -15,49 +13,39 @@ import (
 	"sync"
 	"time"
 
-	"mikan/internal/hostchan"
 	"mikan/internal/logbuf"
 	"mikan/internal/nodetls"
 	"mikan/internal/pace"
 	"mikan/internal/panel/acme"
 	"mikan/internal/panel/addons"
-	addonpages "mikan/internal/panel/addons/pages"
 	"mikan/internal/panel/addons/panelapi"
 	"mikan/internal/panel/api"
 	"mikan/internal/panel/auth"
 	"mikan/internal/panel/autotune"
 	"mikan/internal/panel/billing"
 	"mikan/internal/panel/botpanel"
-	"mikan/internal/panel/devreport"
 	"mikan/internal/panel/dnscheck"
 	"mikan/internal/panel/domain"
-	"mikan/internal/panel/events"
-	"mikan/internal/panel/events/feed"
 	"mikan/internal/panel/filters"
 	"mikan/internal/panel/geo"
 	"mikan/internal/panel/infraalerts"
 	"mikan/internal/panel/ipgeo"
-	"mikan/internal/panel/model"
 	"mikan/internal/panel/nodesync"
 	"mikan/internal/panel/nodeupdate"
 	"mikan/internal/panel/panelimport"
-	"mikan/internal/panel/promo"
 	"mikan/internal/panel/reach"
 	"mikan/internal/panel/selfaddr"
 	"mikan/internal/panel/server"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
-	"mikan/internal/panel/subpage"
 	"mikan/internal/panel/subsrc"
 	"mikan/internal/panel/support"
 	"mikan/internal/panel/tgate"
 	"mikan/internal/panel/tgbackup"
 	"mikan/internal/panel/tlscert"
 	"mikan/internal/panel/updates"
-	"mikan/internal/panel/warp"
 	"mikan/internal/panel/webhooks"
-	submodel "mikan/internal/sub/model"
 )
 
 // Panel is the fully wired HTTP side of the panel, without the listener.
@@ -180,361 +168,32 @@ type noChanges struct{}
 func (noChanges) PoliciesChanged() {}
 func (noChanges) SlotsChanged()    {}
 
+// NewPanel wires the panel: its services, the API's dependencies, the subscriptions and the
+// server, one subsystem after another.
 func NewPanel(st *store.Store, o Options) (*Panel, error) {
-	set := settings.New(st.Q)
-	p := &Panel{
-		Settings:  set,
-		reload:    settings.Cached(st.Q, loopSettingsTTL),
-		sessions:  auth.NewSessions(st.Q, o.Now, o.Log),
-		ipLimit:   auth.NewLimiter(10, 10*time.Minute, 15*time.Minute, 24*time.Hour),
-		userLimit: auth.NewLimiter(30, 10*time.Minute, 15*time.Minute, 24*time.Hour),
-		now:       o.Now,
-		log:       o.Log,
-	}
-	pool := domain.NewPool(st, o.Now)
-	// The feed of events for addons: what changes users, devices, nodes and payments is
-	// written in its own transaction, and the hub wakes the addons reading it.
-	hub := events.NewHub()
-	var changes domain.Changes = noChanges{}
-	deps := api.Deps{
-		Version: o.Version, Store: st, Settings: set, Sessions: p.sessions,
-		IPLimit: p.ipLimit, UserLimit: p.userLimit, TOTP: auth.NewTOTPGuard(),
-		TrustProxy: o.TrustProxy, Log: o.Log, Now: o.Now, Pool: pool,
-	}
-	p.Support = support.New(st, o.Now, o.Log)
-	p.Support.SetSwitch(func(ctx context.Context) (string, error) {
-		if o.SupportOff {
-			return support.OffEnv, nil
-		}
-		on, err := set.On(ctx, settings.SupportAccess)
-		if err != nil || on {
-			return "", err
-		}
-		return support.OffSetting, nil
-	})
-	p.Support.SetBot(o.SupportBot)
-	deps.Support = p.Support
-	if o.Connect != nil {
-		p.Nodes = nodesync.NewManager(st, set, pool, o.Connect, o.Log, o.Now)
-		p.Nodes.SetEvents(hub)
-		changes = p.Nodes
-		deps.Online = p.Nodes.Online
-		deps.NodeOnline = p.Nodes.OnlineByNode
-		deps.ResetSlots = p.Nodes.ResetSlots
-		deps.Nodes = p.Nodes
-		p.NodeUpdates = nodeupdate.New(st, set, p.Nodes, o.Version, o.Log, o.Now)
-		deps.NodeUpdates = p.NodeUpdates
-		tune := o.Autotune
-		if tune == (autotune.Options{}) {
-			tune = autotune.DefaultOptions()
-		}
-		p.Tuner = autotune.New(st, set, p.Nodes, p.Nodes, o.Log, o.Now, tune)
-		deps.Tuner = p.Tuner
-	}
-	deps.PanelCert = o.PanelCert
-	deps.SubPort, deps.SubPortError = o.SubPort, o.SubPortError
-	deps.SubDomain = o.SubDomain
-	if o.SubCerts != nil {
-		deps.SubCerts = o.SubCerts
-	}
-	deps.Changes = changes
-	deps.Users = domain.NewUsers(st, pool, changes, o.Now)
-	deps.Users.SetEvents(hub)
-	// The nodes try a new listener before it is saved, when the panel runs them.
-	var dryRun domain.DryRun
-	if p.Nodes != nil {
-		dryRun = p.Nodes
-	}
-	deps.Inbounds = domain.NewInbounds(st, dryRun, o.Now)
-	if p.Nodes != nil {
-		// A relay made for a new exit keeps off the ports other programs hold on its server.
-		deps.Inbounds.SetHostLookup(p.Nodes.HostPorts)
-		// A new inbound shares a name behind the router only on a node new enough to tell them apart.
-		deps.Inbounds.SetByKeyLookup(p.Nodes.MayRouteByKey)
-	}
-	// A REALITY target given by name is looked up when it is saved: the node dials it past the
-	// rules that fence its users in.
-	deps.Resolve = o.Resolve
-	if deps.Resolve == nil {
-		deps.Resolve = domain.SystemResolve
-	}
-	deps.Inbounds.SetResolver(deps.Resolve)
-	// The panel alone downloads the ingress lists; the nodes get their networks with their
-	// state, so a new download is a change of it.
-	p.lists = filters.NewLists(filters.ListsDeps{Store: st, Changed: changes.SlotsChanged, Resolve: deps.Resolve, Log: o.Log, Now: o.Now, Version: o.Version})
-	deps.IngressLists = p.lists
-	deps.Routing = p.newRouting(st, set, o, deps.Resolve, changes.SlotsChanged)
-	deps.RoutingGeo = p.geoBases
-	deps.Devices = domain.NewDevices(st, pool, changes, o.Now)
-	deps.Devices.SetEvents(hub)
-	p.st, p.devices, p.users = st, deps.Devices, deps.Users
-	deps.Packages = domain.NewPackages(st, o.Now)
-	deps.Campaigns = domain.NewCampaigns(st, o.Now)
-	deps.Balancer = domain.NewBalancer(st, o.Now, o.Log)
-	if o.Certs != nil {
-		deps.Cert, deps.RenewCert, deps.RenewCertNow = o.Certs.Status, o.Certs.Renew, o.Certs.RenewNow
-		deps.SetCert, deps.ClearCert = o.Certs.SetCustom, o.Certs.ClearCustom
-	}
-	if o.NodesACME != nil {
-		deps.RenewNodeCert, deps.WakeNodeCerts = o.NodesACME.Renew, o.NodesACME.Wake
-	}
-	if o.TLS != nil {
-		deps.NodeTLS = nodeTLSView(o.TLS, p.Nodes, o.NodesACME, o.Now)
-		if o.Certs != nil {
-			dns := o.DNS
-			if dns == nil {
-				dns = dnscheck.New()
-			}
-			deps.CheckCerts = checkCerts(st, set, o.Certs, o.SubCerts, o.TLS, p.Nodes, o.NodesACME, dns)
-		}
-	}
-	deps.NodeCerts = o.NodeCerts
-	deps.ForgetNode = forgetNodeFiles(o)
-	subBase := func(ctx context.Context) string {
-		ep, err := set.SubEndpoint(ctx)
-		if err != nil || ep.URL() == "" {
-			return ""
-		}
-		paths, err := set.Paths(ctx)
-		if err != nil {
-			return ""
-		}
-		return ep.URL() + "/" + paths.Sub
-	}
-	panelSubBase := func(ctx context.Context) string {
-		ep, err := set.PanelSubEndpoint(ctx)
-		if err != nil || ep.URL() == "" {
-			return ""
-		}
-		paths, err := set.Paths(ctx)
-		if err != nil {
-			return ""
-		}
-		return ep.URL() + "/" + paths.Sub
-	}
-	p.Addons = addons.New(o.DataDir, o.AddonsCatalog, o.Version, o.Log, o.Now)
-	if o.AddonsCommunity != "" {
-		p.Addons.SetCommunityURL(o.AddonsCommunity)
-	}
-	p.Addons.SetDev(o.Dev)
-	deps.Addons = p.Addons
-	addonPages := addonpages.New(addonpages.Deps{Addons: p.Addons, Store: st.Q, Log: o.Log, Now: o.Now})
-	deps.Pages = addonPages
-	p.Webhooks = webhooks.New(webhooks.Deps{Store: st, Hub: hub, Log: o.Log, Now: o.Now, Version: o.Version})
-	deps.Webhooks = p.Webhooks
-	deps.DNS = o.DNS
-	deps.Reach, deps.Geo = o.Reach, o.Geo
-	deps.DataDir = o.DataDir
-	deps.Logs, deps.Host = o.Logs, hostchan.New(o.DataDir)
-	promos := promo.New(st, o.Now)
-	promos.Changed = deps.Users.Changed
-	p.Billing = billing.New(billing.Deps{Store: st, Settings: set, Users: deps.Users, Log: o.Log, Now: o.Now, TrustProxy: o.TrustProxy,
-		MaxLinks: model.MaxLinks,
-		Addons:   deps.Addons, SubBase: panelSubBase, CheckoutBase: subBase, Promo: promos, Events: hub,
-		TopupWaiting: func(ctx context.Context, t db.Topup) { p.tellAdminOfTopup(ctx, t) }})
-	deps.Billing, deps.SubBase = p.Billing, subBase
-	// The bot may reach Telegram through a node when the panel's server cannot.
-	var tunnel func(ctx context.Context, nodeID int64, addr string) (net.Conn, error)
-	if p.Nodes != nil {
-		tunnel = p.Nodes.Tunnel
-	}
-	p.Gateway = tgate.New(tgate.Deps{Store: st, Settings: set, API: o.TelegramAPI, Log: o.Log, Now: o.Now, Billing: p.Billing, Tunnel: tunnel})
-	// The bot's screens, which run as an addon, see the panel through the Panel API: Local
-	// answers their calls (botpanel.RPCHandler).
-	backend := &botpanel.Local{Store: st, Settings: set, Binder: deps.Devices, Users: deps.Users, Billing: p.Billing, Gateway: p.Gateway, SubBase: subBase, Now: o.Now,
-		// Telegram apps refuse a Mini App on a self-signed certificate.
-		MiniApp: func() bool { return o.Certs != nil && o.Certs.Trusted() }}
-	// The panel's API for addons, with the Bot API proxy over the gateway for the addon that
-	// holds the bot.
-	p.AddonsAPI = panelapi.New(panelapi.Deps{Addons: p.Addons, Store: st, Hub: hub, Log: o.Log, Now: o.Now,
-		Telegram: p.Gateway, Settings: set, SubBase: subBase, Bot: botpanel.RPCHandler(backend), Users: deps.Users,
-		Inbounds: deps.Inbounds, Changes: deps.Changes, NodeState: nodeState(p.Nodes)})
-	// What the bot says comes from the bot addon (the official one is installed by itself,
-	// botaddon.go): the panel tells it through events, and keeps the broadcasts and the
-	// previews of the admin's texts.
-	emit := func(ctx context.Context, typ string, userID, tgID int64, data any, dedupe string) error {
-		err := st.Tx(ctx, func(q *db.Queries) error { return feed.Emit(ctx, q, o.Now(), typ, userID, tgID, data, dedupe) })
-		if err == nil {
-			hub.Kick()
-		}
-		return err
-	}
-	p.Telegram = botpanel.New(botpanel.Deps{Backend: backend, Outbox: p.Gateway.Outbox, Emit: emit, Log: o.Log, Now: o.Now})
-	// The updates wait in the buffer for the addon that holds the bot.
-	p.Gateway.SetHandler(p.AddonsAPI.BotSlot())
-	deps.Telegram, deps.Gateway = p.Telegram, p.Gateway
-	p.Support.SetNotifier(p.tellAdminOfSupport)
-	p.Billing.SetTelegram(p.Gateway)
-	p.Updates = updates.New(o.DataDir, o.Version, o.Releases, o.Log, o.Now)
-	deps.Updates = p.Updates
-	var certStatus infraalerts.CertificateSource
-	if o.Certs != nil {
-		certStatus = o.Certs.Status
-	}
-	p.Alerts = infraalerts.New(st, settings.Cached(st.Q, loopSettingsTTL), p.Nodes, p.Tuner, certStatus, p.Updates, p.Gateway, o.Log, o.Now)
-	if p.NodeUpdates != nil {
-		p.Alerts.WatchNodeUpdates(p.NodeUpdates)
-	}
-	// The server's name in a backup's file name: its domain, else its address.
-	serverName := func(ctx context.Context) string {
-		if d, err := set.String(ctx, settings.KeyDomain); err == nil && d != "" {
-			return d
-		}
-		h, _ := set.String(ctx, settings.KeyPublicHost)
-		return h
-	}
-	p.Backups = tgbackup.New(selfDump, set, p.Gateway, o.DataDir, serverName, o.Now, o.Log)
-	deps.Backups = p.Backups
-	deps.Warp = warp.Client{API: o.WarpAPI}
-	importer := panelimport.NewImporter(st, deps.Users, nil, o.Now, o.Log)
-	// The old links are checked as the panel the users came from signs them.
-	importer.Done = func(ctx context.Context, kind panelimport.Kind) {
-		// Only the panels whose links need the secret; Remnawave's are looked up as they are.
-		if kind != panelimport.Marzban && kind != panelimport.PasarGuard {
-			return
-		}
-		if err := settings.Set(ctx, set, settings.KeyLegacySubKind, string(kind)); err != nil {
-			o.Log.Warn("import: the old links' kind is not saved", "err", err)
-		}
-	}
-	// A sales bot's balances go into the accounts' balance, in its currency.
-	importer.Balance = func(ctx context.Context, q *db.Queries) (model.BalanceConfig, error) {
-		c, err := billing.LoadConfig(ctx, settings.New(q))
-		return model.BalanceConfig(c.Balance), err
-	}
-	deps.Importer = importer
-	p.Importer = importer
-	// The subscriptions' handler comes later; the preview reaches it once it is there.
-	var subHandler *subsrc.Handler
-	deps.RoutesPreview = func(ctx context.Context, req subsrc.PreviewRequest) (subsrc.Preview, error) {
-		return subHandler.Preview(ctx, req)
-	}
-	deps.CheckTemplate = func(ctx context.Context, core submodel.Core, src string) error {
-		return subHandler.CheckTemplate(ctx, core, src)
-	}
-	deps.TemplatePreview = func(ctx context.Context, req subsrc.TemplatePreview) (subsrc.Preview, error) {
-		return subHandler.PreviewTemplate(ctx, req)
-	}
-	deps.HappLink = func(ctx context.Context, u db.User) (string, error) { return subHandler.HappLink(ctx, u) }
-	deps.ServerNames = func(ctx context.Context) (map[int64]string, error) { return subHandler.ServerNames(ctx) }
-	deps.SubPreview = func(ctx context.Context, u db.User, in subsrc.PreviewInput) (subsrc.UserPreview, error) {
-		return subHandler.PreviewUser(ctx, u, in)
-	}
-	// What hangs on the panel's address follows it, whoever changed it.
-	p.address = &addressFollower{set: set, formers: o.Formers, certs: o.Certs, subCerts: o.SubCerts, names: o.Names, nodes: p.Nodes,
-		inbounds: deps.Inbounds, gateway: p.Gateway, log: o.Log, now: o.Now}
-	deps.AddressChanged = func(ctx context.Context) {
-		if err := p.address.Check(ctx); err != nil {
-			o.Log.Warn("address: not followed", "err", err)
-		}
-	}
-	if o.Certs != nil {
-		deps.StageCert = o.Certs.Stage
-	}
-	if o.SubCerts != nil {
-		deps.StageSubCert = o.SubCerts.Stage
-	}
-	if o.Formers != nil {
-		deps.Formers = o.Formers.Status
-		o.Formers.OnDrop(p.address.formerDropped)
-	}
-	if o.SelfAddr != nil {
-		p.selfAddr = o.SelfAddr
-		o.SelfAddr.Moved = p.addressMoved
-		deps.AddressCheck = o.SelfAddr.Status
-	}
-	deps.FormerRemoved = func(ctx context.Context, name string) {
-		if o.Formers != nil {
-			o.Formers.Reconcile(ctx, false)
-		}
-		p.address.formerDropped(ctx, name)
-	}
-	apiHandler, _, err := api.New(deps)
+	w := newWiring(st, o)
+	w.support()
+	w.nodes()
+	w.users()
+	w.inbounds()
+	w.domain()
+	w.certs()
+	w.addons()
+	w.billing()
+	w.telegram()
+	w.upkeep()
+	w.importer()
+	w.subPreviews()
+	w.address()
+	apiHandler, _, err := api.New(w.deps)
 	if err != nil {
 		return nil, err
 	}
-	p.spa, err = server.NewSPA(o.Web, "index.html")
-	if err != nil {
-		return nil, fmt.Errorf("web bundle: %w", err)
+	if err := w.subscriptions(); err != nil {
+		return nil, err
 	}
-	var subPageHandler http.Handler
-	if sp, err := server.NewSPA(o.Web, "sub.html"); err == nil {
-		p.subPage, subPageHandler = sp, sp
-	}
-	pages := subpage.NewService(st.Q)
-	cfgDeps := subsrc.ConfigDeps{Settings: set, Q: st.Q, Pages: pages, Log: o.Log, Now: o.Now, SubBase: subBase}
-	if p.Nodes != nil {
-		cfgDeps.Nodes = subNodes{p.Nodes}
-	}
-	if o.TLS != nil {
-		cfgDeps.TLS = tlsPins{o.TLS}
-	}
-	buildSubCfg := func(ctx context.Context) (subsrc.Config, error) { return subsrc.LoadConfig(ctx, cfgDeps) }
-	// A subscription is fetched by every app of every user every hour or so, and building
-	// its config reads some twenty settings and every node and takes a node's certificate
-	// from disk. It is kept for a few seconds, and dropped at once when this process changes
-	// a setting, a node or a node's certificate, or anyone changes what the clients connect
-	// to (the connections' version moved).
-	cache := &configCache{now: o.Now, gen: func() uint64 {
-		g := settings.Generation()
-		if p.Nodes != nil {
-			g += p.Nodes.Generation()
-		}
-		if o.NodeCerts != nil {
-			g += o.NodeCerts.Generation()
-		}
-		return g
-	}, version: st.Q.GetSubConnVersion}
-	subCfg := func(ctx context.Context) (subsrc.Config, error) { return cache.get(ctx, buildSubCfg) }
-	subHandler = subsrc.NewHandler(st, subCfg, subPageHandler, o.Now, deps.Devices, o.TrustProxy)
-	subHandler.SetBalancer(deps.Balancer)
-	subHandler.SetLogger(o.Log)
-	subHandler.SetTelegram(p.Gateway)
-	subHandler.SetReissuer(deps.Users)
-	subHandler.SetShop(p.Billing)
-	subHandler.SetPromo(promos)
-	subHandler.SetPages(pages)
-	subHandler.SetReportNotice(p.tellAdminOfReport)
-	p.subs = subHandler
-	// What the mikan apps report of their servers: the nodes' view and the automatic moves
-	// read it from the database (device_reports).
-	subHandler.SetReports(devreport.New(st, o.Now))
-
-	adminMux := http.NewServeMux()
-	adminMux.Handle("/api/", apiHandler)
-	adminMux.Handle(addonpages.Prefix, addonPages)
-	// What a browser installs the panel as (Settings → General → App on this device).
-	adminMux.Handle("/manifest.webmanifest", server.Manifest(func(ctx context.Context) (server.ManifestInfo, error) {
-		name, err := set.String(ctx, settings.KeyPanelAppName)
-		if err != nil {
-			return server.ManifestInfo{}, err
-		}
-		brand, err := set.String(ctx, settings.KeyBrand)
-		if err != nil {
-			return server.ManifestInfo{}, err
-		}
-		lang, err := set.Lang(ctx)
-		return server.ManifestInfo{Name: server.AppName(name, brand), Lang: lang}, err
-	}))
-	adminMux.Handle("/", p.spa)
-	p.server = server.New(adminMux, subHandler)
-	p.server.SetSubscriptionRelay(api.SubscriptionRelay(deps, subHandler))
-	p.server.SetLegacy(subHandler.Legacy())
-	if o.DataDir != "" {
-		set := settings.New(st.Q)
-		p.server.SetSite(server.OwnSite(filepath.Join(o.DataDir, "www"), settingsCached(func(ctx context.Context) (string, error) {
-			return set.String(ctx, settings.KeySiteTemplate)
-		})))
-	}
-	p.server.SetHSTS(o.HSTS)
-	if p.Nodes != nil && o.PanelCert != nil {
-		p.server.SetHello(nodeHello(st, p.Nodes, o, p.nodeMoved).Serve)
-	}
-	if p.selfAddr != nil {
-		p.server.SetSelf(p.selfAddr.Prober.Serve)
-	}
-	p.Handler = p.server
-	return p, nil
+	w.server(apiHandler)
+	return w.p, nil
 }
 
 // SubOnly is what the subscription port serves: the subscription path alone.

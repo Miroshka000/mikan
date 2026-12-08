@@ -40,8 +40,8 @@ func TestDomainAndAddressCommands(t *testing.T) {
 		return out
 	}
 	var out bytes.Buffer
-	if err := domainCmd(ctx, st, set, []string{"--clear"}, nil, &out); err == nil {
-		t.Fatal("a panel with no address at all")
+	if err := domainCmd(ctx, st, set, []string{"--clear"}, nil, &out); err == nil || !strings.Contains(err.Error(), "`mikan admin address IP`") {
+		t.Fatalf("a panel with no address at all: %v", err)
 	}
 	if err := addressCmd(ctx, st, set, []string{"203.0.113.10"}, nil, &out); err != nil {
 		t.Fatal(err)

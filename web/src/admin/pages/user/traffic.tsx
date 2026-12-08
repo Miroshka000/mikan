@@ -2,7 +2,7 @@ import * as Menu from "@radix-ui/react-dropdown-menu";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, errorText, unwrap, type Schemas, type Tariff, type User } from "../../../api/client";
-import { qk, userActions, usePools, useTariffs, useUserMutation, useUserTraffic } from "../../../api/hooks";
+import { qk, refreshUser, userActions, usePools, useTariffs, useUserMutation, useUserTraffic } from "../../../api/hooks";
 import { Confirm } from "../../../components/overlay";
 import { Select } from "../../../components/select";
 import { useToast } from "../../../components/toast";
@@ -300,7 +300,7 @@ export function PoolsSection({ u }: { u: User }) {
     // A reset sent changes the client and its next reset in the card and the lists, whatever
     // came of the groups after it.
     onSettled: (_v, _e, sent) => {
-      if (sent.reset) void qc.invalidateQueries({ queryKey: qk.users });
+      if (sent.reset) refreshUser(qc, u.id);
     },
   });
   if (!pools.data?.length) return null;

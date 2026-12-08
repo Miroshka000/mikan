@@ -18,6 +18,9 @@ import (
 // pool and the all-time totals but not to the main quota, and a main reset resets pools.
 func TestTrafficPoolsOnThePanel(t *testing.T) {
 	s, node, st, users, _ := setup(t)
+	// Each batch acknowledged at once: the policies hold it from then on (until then the
+	// node counts it against the quotas itself).
+	s.m.storeInterval = 0
 	ctx := context.Background()
 	q := st.Q
 	pool, err := q.CreateTrafficPool(ctx, db.CreateTrafficPoolParams{Name: "WL", CreatedAt: 1})

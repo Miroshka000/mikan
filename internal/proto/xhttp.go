@@ -164,8 +164,8 @@ func scalar(v any) string {
 // xhttpClient is mikan.client.xhttp of t (nil when unset).
 func xhttpClient(t Template) map[string]any {
 	ext, _ := t[extKey].(map[string]any)
-	cl, _ := ext["client"].(map[string]any)
-	x, _ := cl["xhttp"].(map[string]any)
+	cl, _ := ext[extClient].(map[string]any)
+	x, _ := cl[clientXHTTP].(map[string]any)
 	return x
 }
 
@@ -300,28 +300,10 @@ func SetXHTTP(t Template, x XHTTPTuning) error {
 			client["session-length"] = l
 		}
 	}
-	ext, _ := t[extKey].(map[string]any)
-	if ext == nil {
-		ext = map[string]any{}
-	}
-	cl, _ := ext["client"].(map[string]any)
-	if cl == nil {
-		cl = map[string]any{}
-	}
 	if len(client) > 0 {
-		cl["xhttp"] = client
+		setExt(t, client, extClient, clientXHTTP)
 	} else {
-		delete(cl, "xhttp")
-	}
-	if len(cl) > 0 {
-		ext["client"] = cl
-	} else {
-		delete(ext, "client")
-	}
-	if len(ext) > 0 {
-		t[extKey] = ext
-	} else {
-		delete(t, extKey)
+		setExt(t, nil, extClient, clientXHTTP)
 	}
 	return nil
 }

@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+
+	"mikan/internal/sub/memo"
 )
 
 // Policy is what the admin decided about the requests for subscriptions.
@@ -187,7 +189,7 @@ func compileGroup(op string, conds []Cond) (group, error) {
 	for _, c := range conds {
 		k := cond{header: canonical(c.Header), op: c.Op, value: strings.ToLower(c.Value), not: c.Not}
 		if c.Op == OpRegex {
-			re, err := regexp.Compile(c.Value)
+			re, err := memo.Regexp(c.Value)
 			if err != nil {
 				return group{}, err
 			}

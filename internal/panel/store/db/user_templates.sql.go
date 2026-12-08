@@ -10,17 +10,6 @@ import (
 	"database/sql"
 )
 
-const countUserTemplates = `-- name: CountUserTemplates :one
-SELECT count(*) FROM user_templates
-`
-
-func (q *Queries) CountUserTemplates(ctx context.Context) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countUserTemplates)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const createUserTemplate = `-- name: CreateUserTemplate :one
 INSERT INTO user_templates (name, tariff_id, traffic_limit, device_limit, speed_limit, term_days, starts_on_connect,
   folder_id, group_id, tags, note, name_pattern, created_at, updated_at)

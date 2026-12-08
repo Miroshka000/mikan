@@ -10,12 +10,15 @@ export type Target = { id: string; label: string };
 
 const KINDS = ["nodes", "inbounds", "protos"] as const;
 
-/** The panel's targets of servers: its nodes, connections and the protocols they have (rule-model.serverTargets). */
+/**
+ * The panel's targets of servers: its nodes, connections and the protocols they have
+ * (rule-model.serverTargets). Loading until the schema too is read: it titles the protocols.
+ */
 export function useServerTargets(): ServerTargets & { loading: boolean } {
   const nodes = useNodes();
   const inbounds = useInbounds();
   const schema = useInboundSchema();
-  return { ...serverTargets(nodes.data ?? [], inbounds.data ?? [], schema.data ?? [], t("settings.routesThisServer")), loading: nodes.isPending || inbounds.isPending };
+  return { ...serverTargets(nodes.data ?? [], inbounds.data ?? [], schema.data ?? [], t("settings.routesThisServer")), loading: nodes.isPending || inbounds.isPending || schema.isPending };
 }
 
 /** How a saved target of servers the panel has not is shown: a node or a connection deleted since, a protocol no connection has. */

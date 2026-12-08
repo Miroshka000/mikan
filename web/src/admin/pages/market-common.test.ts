@@ -20,4 +20,10 @@ describe("paymentState", () => {
     expect(paymentState({ enabled: false, available: false }, false)).toEqual({ tone: "off", text: t("addons.off") });
     expect(paymentState({ ...ready, info_error: "unreachable" }, true)).toEqual({ tone: "bad", text: t("addons.payUnreachable") });
   });
+  it("blames neither the method nor selling while it is not known whether selling is on", () => {
+    // The settings of payments not read yet, or not read at all: selling off also leaves the method unavailable.
+    expect(paymentState({ enabled: true, available: false }, undefined)).toEqual({ tone: "off", text: t("addons.payNotTaking") });
+    expect(paymentState(ready, undefined)).toEqual({ tone: "ok", text: t("addons.payAccepts") });
+    expect(paymentState({ enabled: false, available: false }, undefined)).toEqual({ tone: "off", text: t("addons.off") });
+  });
 });

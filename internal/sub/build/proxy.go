@@ -205,19 +205,19 @@ func fingerprint(in Input) string {
 // security is the TLS the apps send: REALITY, or the node's certificate for the protocols
 // on it, pinned when it is self-signed.
 func security(p *model.Proxy, t proto.Template, ext proto.Ext, in Input) error {
-	if r, ok := t["reality-config"].(map[string]any); ok {
-		pbk, err := proto.RealityPublicKey(str(r["private-key"]))
+	if r, ok := proto.RealityOf(t); ok {
+		pbk, err := proto.RealityPublicKey(r.PrivateKey)
 		if err != nil {
 			return err
 		}
 		sni := in.Client.SNI
-		if sni == "" {
-			sni = strs(r["server-names"])[0]
+		if names := r.Names(); sni == "" && len(names) > 0 {
+			sni = names[0]
 		}
 		// A server that requires the post-quantum key exchange lets in only clients that
 		// offer it, and mihomo does only when told.
 		p.TLS = &model.TLS{SNI: sni, Fingerprint: fingerprint(in),
-			Reality: &model.Reality{PublicKey: pbk, ShortID: strs(r["short-id"])[0], MLKEM: r["require-x25519mlkem768"] == true}}
+			Reality: &model.Reality{PublicKey: pbk, ShortID: r.ClientShortID(), MLKEM: r.RequireMLKEM}}
 		return nil
 	}
 	if !t.NodeCert() {

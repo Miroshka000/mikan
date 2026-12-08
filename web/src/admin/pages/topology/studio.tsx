@@ -2,10 +2,12 @@
 // the bar of the draft. It holds the draft (only what differs from the saved routes and from
 // the rules' saved ways out), checks it as it changes and applies it in an order the server
 // takes.
+import { useBlocker } from "@tanstack/react-router";
 import { ReactFlowProvider } from "@xyflow/react";
 import { TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import { errorText, type Inbound, type Schemas } from "../../../api/client";
+import { Confirm } from "../../../components/overlay";
 import { useToast } from "../../../components/toast";
 import { Button } from "../../../components/ui";
 import { t } from "../../../i18n";
@@ -21,7 +23,7 @@ import type { TopologyViewProps } from "./index";
 import { Inspector } from "./inspector";
 import { buildGraph, draftSize, EMPTY_DRAFT, ipKey, judge, prune, serverNodeId, warpServers, withIPVersion, withoutApplied, withRoute, type Change, type Draft, type Graph, type Route, type SourceKey, type XY } from "./model";
 import type { InspectorCtx } from "./parts";
-import { loadPlaced, savePlaced, type Placed } from "./positions";
+import { livePlaced, loadPlaced, savePlaced, type Placed } from "./positions";
 import { judgeRules, layerShown, NO_RULES, pruneRules, ruleChanges, ruleKey, withoutAppliedRules, withRuleTarget, type Layer, type RuleDraft } from "./routing";
 import type { RuleVerdicts } from "./routing-view";
 import { DraftBar } from "./savebar";
@@ -31,9 +33,13 @@ type Node = Schemas["NodeInfo"];
 
 const NO_VERDICTS: RuleVerdicts = new Map();
 
-/** Where the admin put the cards, kept in the browser; a reset puts every card back to the auto layout. */
-function usePlaced() {
-  const [placed, setPlaced] = useState<Placed>(loadPlaced);
+/**
+ * Where the admin put the cards, kept in the browser; a reset puts every card back to the auto
+ * layout. The place of a card whose node, profile, group or proxy was deleted is not kept.
+ */
+function usePlaced(nodes: readonly Node[], layer: Layer | null) {
+  const [stored, setPlaced] = useState<Placed>(loadPlaced);
+  const placed = useMemo(() => livePlaced(stored, nodes, layer), [stored, nodes, layer]);
   const [epoch, setEpoch] = useState(0);
   useEffect(() => savePlaced(placed), [placed]);
   const onPlace = useCallback((id: string, at: XY) => setPlaced((p) => ({ ...p, [id]: at })), []);
@@ -190,7 +196,7 @@ const inspectorCtx = (m: Model, busy: boolean, select: (s: Selection) => void, a
 
 /** The canvas's card: how to read and change it, what could not be read, the canvas and its legend. */
 function CanvasCard({ m, selection, setSelection, busy }: { m: Model; selection: Selection; setSelection: Dispatch<SetStateAction<Selection>>; busy: boolean }) {
-  const layout = usePlaced();
+  const layout = usePlaced(m.graph.servers, m.routing.layer);
   const routing = layerShown(m.routing.layer);
   return (
     <section className="card glass topo-main">
@@ -219,6 +225,25 @@ function CanvasCard({ m, selection, setSelection, busy }: { m: Model; selection:
   );
 }
 
+/**
+ * The draft lives in the studio, which the page keeps while its view switches: leaving the
+ * page (or the tab) drops it, so that asks first while there is something not applied.
+ */
+function LeaveGuard({ pending }: { pending: boolean }) {
+  const leave = useBlocker({ shouldBlockFn: ({ current, next }) => pending && current.pathname !== next.pathname, enableBeforeUnload: () => pending, withResolver: true });
+  return (
+    <Confirm
+      open={leave.status === "blocked"}
+      onOpenChange={(open) => !open && leave.reset?.()}
+      title={t("topology.draft.leaveTitle")}
+      text={t("topology.draft.leaveText")}
+      confirm={t("topology.draft.leaveConfirm")}
+      danger
+      onConfirm={() => leave.proceed?.()}
+    />
+  );
+}
+
 export function Studio({ nodes, inbounds, actions }: { nodes: readonly Node[]; inbounds: readonly Inbound[]; actions: TopologyViewProps }) {
   const m = useTopologyModel(nodes, inbounds);
   const layer = m.routing.layer;
@@ -226,6 +251,7 @@ export function Studio({ nodes, inbounds, actions }: { nodes: readonly Node[]; i
   const apply = useApplyToast(m.settle);
   const busy = apply.isPending;
   const pick = (c: Change) => setSelection(c.kind === "route" ? { kind: "source", key: c.key } : { kind: "node", id: serverNodeId(c.node) });
+  const pending = draftSize(m.draft) + m.rules.size > 0;
   return (
     <ReactFlowProvider>
       <div className="topo">
@@ -247,6 +273,7 @@ export function Studio({ nodes, inbounds, actions }: { nodes: readonly Node[]; i
           onPick={pick}
           onPickRule={(id) => setSelection({ kind: "rule", id })}
         />
+        <LeaveGuard pending={pending} />
       </div>
     </ReactFlowProvider>
   );

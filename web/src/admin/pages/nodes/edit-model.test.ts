@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Schemas } from "../../../api/client";
-import { errorTabs, errorsUnder, fieldTab, formErrors, looseErrors, nodeForm, nodeSave, sniPlan, tabForErrors, withoutErrors, type NodeForm } from "./edit-model";
+import { looseErrors } from "../../../lib/fields";
+import { errorTabs, errorsUnder, fieldTab, NODE_FIELDS, nodeForm, nodeSave, sniPlan, tabForErrors, withoutErrors, type NodeForm } from "./edit-model";
 
 type Node = Schemas["NodeInfo"];
 type Inbound = Schemas["InboundView"];
@@ -75,11 +76,8 @@ describe("which tab a field is on", () => {
 });
 
 describe("errors", () => {
-  it("drops an item's index and keeps a field's first error", () => {
-    expect(formErrors({ "own_ports[1]": "bad", "own_ports[3]": "worse", name: "taken" })).toEqual({ own_ports: "bad", name: "taken" });
-  });
   it("says the errors no field shows", () => {
-    expect(looseErrors({ name: "a", "custom_fields.ram": "b", "billing.pay_date": "c", sni_router: "d", body: "e" })).toEqual(["d", "e"]);
+    expect(looseErrors({ name: "a", "custom_fields.ram": "b", "billing.pay_date": "c", sni_router: "d", body: "e" }, NODE_FIELDS)).toEqual(["d", "e"]);
   });
   it("takes the errors under a prefix and drops a field with those under it", () => {
     const errors = { "custom_fields.ram": "a", "billing.pay_date": "b", "billing.reset_day": "c", billing_x: "d" };

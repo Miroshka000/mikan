@@ -43,7 +43,7 @@ func validateServerNames(t Template) error {
 	default:
 		return fail("config_server_names", field)
 	}
-	if !isList || !t.NodeCert() || t.section("reality-config") != nil {
+	if !isList || !t.NodeCert() || Reality(t) {
 		return fail("config_server_names", field)
 	}
 	for _, v := range list {

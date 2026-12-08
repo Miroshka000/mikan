@@ -3,19 +3,22 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
-use std::process::{Child, Command, Output, Stdio};
-use std::sync::mpsc;
-use std::thread;
-use std::time::{Duration, Instant};
+use std::process::{Command, Output, Stdio};
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 
 use crate::DIR;
 use crate::config::{Config, write_private};
+use crate::dockerrepo::Repo;
 use crate::system::output;
+
+mod exec;
+
+use exec::{ask, succeeded, wait_within, with_stdin};
+pub use exec::{check, follow, output_within, stream, stream_with};
 
 /// The database's image, pinned to the multi-arch index: compose.yaml and the pull before
 /// an update name the same bytes, and a moved tag never starts another PostgreSQL.
@@ -195,8 +198,10 @@ fn fill(template: &str, config: &Config) -> Result<String> {
             Some((k, d)) => (k, Some(d)),
             None => (inner, None),
         };
+        // Config takes nothing else, and a value that ever got past it would be YAML of its own here.
         match config.compose_value(key).or(def) {
-            Some(v) => out.push_str(v),
+            Some(v) if crate::config::plain(v) => out.push_str(v),
+            Some(_) => bail!("{key}: the value cannot go into compose.yaml"),
             None => bail!("{key} is not set in {}", crate::config::FILE),
         }
         rest = &rest[end + 1..];
@@ -236,14 +241,7 @@ pub fn put_compose(root: &Path, text: &str) -> Result<()> {
 
 /// How long a question to the engine may take (a version, the containers, a health check):
 /// a wedged dockerd must not hang `mikan doctor`, the menu's status or a wait for the panel.
-const ASK_LIMIT: Duration = Duration::from_secs(20);
-
-/// Runs a short docker command for up to limit; None when it failed to start, failed, or
-/// ran out of time (then it is killed).
-fn ask(mut cmd: Command, limit: Duration) -> Option<Output> {
-    let child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().ok()?;
-    wait_within(child, limit).ok().flatten()
-}
+pub const ASK_LIMIT: Duration = Duration::from_secs(20);
 
 /// The last lines the containers wrote, as compose prints them (each line starts with its
 /// service); None when Docker does not answer in time. Not cleaned of anything: whoever
@@ -267,89 +265,16 @@ pub fn compose_ok() -> bool {
     output("docker", &["compose", "version"]).is_some()
 }
 
-/// Runs a command and hands each line of its output (stdout and stderr) to line.
-pub fn stream(cmd: Command, line: impl FnMut(&str)) -> Result<()> {
-    stream_with(cmd, None, None, line)
+/// `docker args`, to be run.
+fn docker(args: &[&str]) -> Command {
+    let mut cmd = Command::new("docker");
+    cmd.args(args);
+    cmd
 }
 
-/// As stream, with text for the command's stdin and a limit on the silence: a command
-/// that prints nothing for idle (a pull on a dead connection) is killed.
-pub fn stream_with(mut cmd: Command, stdin: Option<Vec<u8>>, idle: Option<Duration>, mut line: impl FnMut(&str)) -> Result<()> {
-    let name = format!("{cmd:?}");
-    let input = if stdin.is_some() { Stdio::piped() } else { Stdio::null() };
-    let mut child = cmd.stdin(input).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().with_context(|| format!("run {name}"))?;
-    if let (Some(data), Some(mut pipe)) = (stdin, child.stdin.take()) {
-        // From a thread: a command that does not read it yet must not stall this one.
-        thread::spawn(move || {
-            let _ = pipe.write_all(&data);
-        });
-    }
-    let (tx, rx) = mpsc::channel::<String>();
-    let readers = [forward(child.stdout.take().context("stdout")?, tx.clone()), forward(child.stderr.take().context("stderr")?, tx)];
-    let mut tail = Vec::new();
-    let mut silent = false;
-    loop {
-        let next = match idle {
-            Some(limit) => rx.recv_timeout(limit),
-            None => rx.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected),
-        };
-        match next {
-            Ok(l) => {
-                line(&l);
-                tail.push(l);
-                if tail.len() > 20 {
-                    tail.remove(0);
-                }
-            }
-            Err(mpsc::RecvTimeoutError::Timeout) => {
-                silent = true;
-                let _ = child.kill();
-                break;
-            }
-            Err(mpsc::RecvTimeoutError::Disconnected) => break,
-        }
-    }
-    // After a kill the grandchildren may still hold the pipes: do not wait for them.
-    if !silent {
-        for r in readers {
-            let _ = r.join();
-        }
-    }
-    let status = child.wait()?;
-    if silent {
-        bail!("{name} printed nothing for {} minutes and was stopped", idle.map_or(0, |d| d.as_secs() / 60));
-    }
-    if !status.success() {
-        // The panel shows an update's error by its first line: the command's last word goes
-        // there ("Error response from daemon: ..."), the tail of its output after it.
-        match tail.iter().rev().map(|l| l.trim()).find(|l| !l.is_empty()) {
-            Some(why) => bail!("{name} failed ({status}): {why}\n{}", tail.join("\n")),
-            None => bail!("{name} failed ({status})"),
-        }
-    }
-    Ok(())
-}
-
-/// Starts a command whose output lines come through the receiver; stopping the child is
-/// the caller's.
-pub fn follow(mut cmd: Command) -> Result<(Child, mpsc::Receiver<String>)> {
-    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
-    let (tx, rx) = mpsc::channel();
-    forward(child.stdout.take().context("stdout")?, tx.clone());
-    forward(child.stderr.take().context("stderr")?, tx);
-    Ok((child, rx))
-}
-
-/// Sends the lines of a pipe to tx; bytes that are not UTF-8 do not stop it.
-fn forward(r: impl Read + Send + 'static, tx: mpsc::Sender<String>) -> thread::JoinHandle<()> {
-    thread::spawn(move || {
-        let mut r = BufReader::new(r);
-        let mut buf = Vec::new();
-        while r.read_until(b'\n', &mut buf).is_ok_and(|n| n > 0) {
-            let _ = tx.send(String::from_utf8_lossy(&buf).trim_end().to_owned());
-            buf.clear();
-        }
-    })
+/// `docker args` for up to limit; fails naming the command and what it said last on stderr.
+pub fn run(args: &[&str], limit: Duration) -> Result<Output> {
+    check(output_within(docker(args), limit)?).with_context(|| format!("docker {}", args.join(" ")))
 }
 
 /// What a distribution ships as Docker (Ubuntu's and Debian's docker.io, often without
@@ -357,11 +282,13 @@ fn forward(r: impl Read + Send + 'static, tx: mpsc::Sender<String>) -> thread::J
 const DISTRO_PACKAGES: [&str; 7] =
     ["docker.io", "docker-compose", "docker-compose-v2", "docker-doc", "podman-docker", "containerd", "runc"];
 
-/// Replaces a Docker that cannot run mikan (no compose v2) with Docker CE from
-/// get.docker.com. The packages are removed, not purged: images, volumes and containers
-/// stay in /var/lib/docker and come back with the new engine.
+/// Replaces a Docker that cannot run mikan (no compose v2) with Docker CE from Docker's apt
+/// repository. The packages are removed, not purged: images, volumes and containers stay in
+/// /var/lib/docker and come back with the new engine. Nothing is removed on a system the
+/// repository is not set up for.
 pub fn replace(mut line: impl FnMut(&str)) -> Result<()> {
-    let snap = which("docker").is_some_and(|p| p.starts_with("/snap/"));
+    let repo = repo_here()?;
+    let snap = which("docker").is_some_and(|p| p.starts_with("/snap"));
     if snap {
         // snap keeps a snapshot of its data on removal.
         let mut cmd = Command::new("snap");
@@ -374,26 +301,39 @@ pub fn replace(mut line: impl FnMut(&str)) -> Result<()> {
         cmd.args(["remove", "-y"]).args(&installed).env("DEBIAN_FRONTEND", "noninteractive");
         stream(cmd, &mut line).context("remove the old Docker")?;
     }
-    install(line)
+    install_from(&repo, line)
 }
 
 fn package_installed(name: &str) -> bool {
     output("dpkg-query", &["-W", "-f=${Status}", name]).is_some_and(|s| s.contains("install ok installed"))
 }
 
-fn which(cmd: &str) -> Option<String> {
-    output("sh", &["-c", &format!("command -v {cmd}")]).map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())
+/// Where cmd is on PATH, as `command -v` finds it: the first directory with an executable
+/// file of that name.
+fn which(cmd: &str) -> Option<std::path::PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        .map(|dir| dir.join(cmd))
+        .find(|p| fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0))
 }
 
-/// Installs Docker with its official script, get.docker.com. The script goes to the shell
-/// on its stdin, the way the documented `curl | sh` does, so there is no file in /tmp for
-/// anyone to swap between the download and the run.
+/// Installs Docker CE with compose v2 from Docker's apt repository (Ubuntu and Debian).
 pub fn install(line: impl FnMut(&str)) -> Result<()> {
-    let script = crate::net::get("https://get.docker.com", 1 << 20).context("download get.docker.com")?;
-    let mut cmd = Command::new("sh");
-    cmd.arg("-s").env("DEBIAN_FRONTEND", "noninteractive");
-    stream_with(cmd, Some(script), Some(INSTALL_IDLE), line)?;
-    let _ = Command::new("systemctl").args(["enable", "--now", "docker"]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    install_from(&repo_here()?, line)
+}
+
+/// Docker's repository for this server; on another system the admin installs Docker.
+fn repo_here() -> Result<Repo> {
+    Repo::here().with_context(|| format!("this installer sets Docker up on Ubuntu and Debian only: {}", crate::dockerrepo::BY_HAND))
+}
+
+fn install_from(repo: &Repo, mut line: impl FnMut(&str)) -> Result<()> {
+    crate::dockerrepo::install(repo, &mut line)?;
+    // The package starts the engine on a system with systemd; this makes sure it comes up
+    // with the server too.
+    if let Err(e) = crate::system::run_quiet("systemctl", &["enable", "--now", "docker"]) {
+        line(&format!("{e:#}"));
+    }
     if !compose_ok() {
         bail!("Docker is installed without compose v2");
     }
@@ -425,7 +365,6 @@ impl PullProgress {
 /// docker prints a line per layer, not a progress bar): without a limit it would hold the
 /// update unit, and every update after it, for good.
 const PULL_IDLE: Duration = Duration::from_secs(20 * 60);
-const INSTALL_IDLE: Duration = Duration::from_secs(15 * 60);
 
 pub fn pull(reference: &str, mut progress: impl FnMut(f64)) -> Result<()> {
     let mut p = PullProgress::default();
@@ -438,17 +377,20 @@ pub fn pull(reference: &str, mut progress: impl FnMut(f64)) -> Result<()> {
     })
 }
 
-/// Whether the engine has the image already (a pulled one, or one loaded from an archive).
+/// Whether the engine has the image already (a pulled one, or one loaded from an archive);
+/// an engine that does not answer in time has not.
 pub fn image_present(reference: &str) -> bool {
-    crate::system::succeeds("docker", &["image", "inspect", reference])
+    ask(docker(&["image", "inspect", reference]), ASK_LIMIT).is_some_and(|o| o.status.success())
 }
+
+/// The longest `docker load` of an image archive: tens of megabytes from the disk.
+const LOAD_LIMIT: Duration = Duration::from_secs(30 * 60);
 
 /// Loads an image archive (docker save | gzip) and returns the image's name.
 pub fn load(archive: &str) -> Result<String> {
-    let out = Command::new("docker").args(["load", "-i", archive]).output()?;
-    if !out.status.success() {
-        bail!("docker load: {}", String::from_utf8_lossy(&out.stderr).trim());
-    }
+    let mut cmd = Command::new("docker");
+    cmd.args(["load", "-i", archive]);
+    let out = succeeded("docker load", output_within(cmd, LOAD_LIMIT)?)?;
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|l| l.strip_prefix("Loaded image: "))
@@ -464,28 +406,31 @@ pub fn compose(args: &[&str]) -> Command {
     cmd
 }
 
+/// The longest compose command: a stop waits out the containers' grace periods, an up may
+/// pull an image that is not there yet.
+pub const COMPOSE_LIMIT: Duration = Duration::from_secs(30 * 60);
+
 /// Runs a compose command and fails with its output.
 pub fn compose_run(args: &[&str]) -> Result<Output> {
-    let out = compose(args).stdin(Stdio::null()).output().with_context(|| format!("docker compose {}", args.join(" ")))?;
-    if !out.status.success() {
-        let msg = String::from_utf8_lossy(&out.stderr);
-        bail!("docker compose {}: {}", args.first().unwrap_or(&""), msg.trim());
-    }
-    Ok(out)
+    succeeded(&format!("docker compose {}", args.first().unwrap_or(&"")), output_within(compose(args), COMPOSE_LIMIT)?)
 }
+
+/// The longest `mikan admin …`: most answer at once; the longest are a scan of the REALITY
+/// sites and the copy of a large SQLite database for a backup.
+const ADMIN_LIMIT: Duration = Duration::from_secs(30 * 60);
 
 /// `mikan admin …` in the running panel. stdin is fed to the command when given.
 pub fn admin(args: &[&str], stdin: Option<&str>) -> Result<Output> {
     let mut full = vec!["exec", "-T", "panel", "mikan", "admin"];
     full.extend_from_slice(args);
-    with_stdin(compose(&full), stdin)
+    with_stdin(compose(&full), stdin, ADMIN_LIMIT)
 }
 
 /// `mikan admin …` in a one-off panel container, before the panel runs (bootstrap).
 pub fn admin_once(args: &[&str], stdin: Option<&str>) -> Result<Output> {
     let mut full = vec!["run", "--rm", "--no-deps", "-T", "panel", "admin"];
     full.extend_from_slice(args);
-    with_stdin(compose(&full), stdin)
+    with_stdin(compose(&full), stdin, ADMIN_LIMIT)
 }
 
 /// The longest a database command may take: importing a large SQLite or dumping a large
@@ -506,41 +451,12 @@ fn database_within(args: &[&str], limit: Duration) -> Result<Output> {
     let what = format!("docker compose run panel database {}", args.join(" "));
     let child = compose(&full).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().with_context(|| what.clone())?;
     match wait_within(child, limit)? {
-        Some(out) if out.status.success() => Ok(out),
-        Some(out) => bail!("{what}: {}", String::from_utf8_lossy(&out.stderr).trim()),
+        Some(out) => succeeded(&what, out),
         None => {
-            let _ =
-                Command::new("docker").args(["rm", "-f", &name]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+            // Whatever it answers: the error below says what happened.
+            let _ = ask(docker(&["rm", "-f", &name]), ASK_LIMIT);
             bail!("{what} did not finish in {} minutes and was stopped", limit.as_secs() / 60)
         }
-    }
-}
-
-/// Waits for a child with piped output for up to limit; None when it was killed for it.
-fn wait_within(mut child: Child, limit: Duration) -> Result<Option<Output>> {
-    let collect = |mut r: Box<dyn Read + Send>| {
-        thread::spawn(move || {
-            let mut buf = Vec::new();
-            let _ = r.read_to_end(&mut buf);
-            buf
-        })
-    };
-    let stdout = collect(Box::new(child.stdout.take().context("stdout")?));
-    let stderr = collect(Box::new(child.stderr.take().context("stderr")?));
-    let start = Instant::now();
-    loop {
-        if let Some(status) = child.try_wait()? {
-            let stdout = stdout.join().unwrap_or_default();
-            let stderr = stderr.join().unwrap_or_default();
-            return Ok(Some(Output { status, stdout, stderr }));
-        }
-        if start.elapsed() > limit {
-            // Its children may still hold the pipes: the readers are not waited for.
-            let _ = child.kill();
-            let _ = child.wait();
-            return Ok(None);
-        }
-        thread::sleep(Duration::from_millis(200));
     }
 }
 
@@ -558,31 +474,12 @@ pub fn pull_postgres(progress: impl FnMut(f64)) -> Result<()> {
     pull(POSTGRES_IMAGE, progress)
 }
 
-/// Where a volume of the engine keeps its files; None when there is no such volume.
-pub fn volume_mountpoint(name: &str) -> Option<std::path::PathBuf> {
-    output("docker", &["volume", "inspect", "--format", "{{.Mountpoint}}", name])
-        .map(|s| s.trim().to_owned())
-        .filter(|s| !s.is_empty())
-        .map(std::path::PathBuf::from)
-}
-
-fn with_stdin(mut cmd: Command, stdin: Option<&str>) -> Result<Output> {
-    let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
-    if let Some(s) = stdin {
-        child.stdin.take().context("stdin")?.write_all(s.as_bytes())?;
-    }
-    drop(child.stdin.take());
-    Ok(child.wait_with_output()?)
-}
-
-/// Fails with what the command said on stderr.
-pub fn check(out: Output) -> Result<Output> {
-    if out.status.success() {
-        return Ok(out);
-    }
-    let err = String::from_utf8_lossy(&out.stderr);
-    let msg = err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("failed").trim().trim_start_matches("mikan: ");
-    bail!("{msg}")
+/// Where a volume of the engine keeps its files; None when there is no such volume. An error
+/// when the engine does not answer in time: a volume it did not tell of may be there.
+pub fn volume_mountpoint(name: &str) -> Result<Option<std::path::PathBuf>> {
+    let out = output_within(docker(&["volume", "inspect", "--format", "{{.Mountpoint}}", name]), ASK_LIMIT)?;
+    let path = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    Ok((out.status.success() && !path.is_empty()).then(|| path.into()))
 }
 
 /// The panel answers on its port (the container's own health check).
@@ -651,6 +548,7 @@ pub fn stats(services: &[Service]) -> Vec<Stats> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testdir::tmpdir;
 
     #[test]
     fn postgres_is_private_persistent_and_password_authenticated() {
@@ -670,18 +568,6 @@ mod tests {
         assert!(pg.contains("stop_grace_period: 120s"), "a SIGKILL mid-checkpoint means crash recovery");
         let panel = PANEL_COMPOSE.split("\n  panel:").nth(1).unwrap().split("\n  postgres:").next().unwrap();
         assert!(panel.contains("pg-run:/run/postgresql:ro") && panel.contains("stop_grace_period: 45s"));
-    }
-
-    #[test]
-    fn a_command_past_its_limit_is_stopped_and_one_within_it_answers() {
-        let child = |script: &str| {
-            Command::new("sh").args(["-c", script]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap()
-        };
-        let started = Instant::now();
-        assert!(wait_within(child("sleep 30"), Duration::from_millis(300)).unwrap().is_none());
-        assert!(started.elapsed() < Duration::from_secs(10));
-        let out = wait_within(child("echo out; echo err >&2; exit 3"), Duration::from_secs(10)).unwrap().unwrap();
-        assert_eq!((out.status.code(), out.stdout.as_slice(), out.stderr.as_slice()), (Some(3), &b"out\n"[..], &b"err\n"[..]));
     }
 
     #[test]
@@ -718,13 +604,6 @@ mod tests {
         assert!(NODE_COMPOSE.contains("MIKAN_NODE_JOIN_FILE: /run/secrets/node_join") && !NODE_COMPOSE.contains("MIKAN_NODE_JOIN:"));
     }
 
-    fn tmpdir(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("docker-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(&d).unwrap();
-        d
-    }
-
     fn panel_config(d: &Path) -> Config {
         let mut c = Config::from_env_text(
             d,
@@ -733,7 +612,8 @@ PANEL_PORT=2053
 MIKAN_POSTGRES_PASSWORD=pw123456
 MIKAN_DATABASE_URL=postgresql://mikan:pw123456@localhost/mikan?host=/run/postgresql
 ",
-        );
+        )
+        .unwrap();
         c.set("MIKAN_VERSION", "0.5.1.1").unwrap();
         c
     }
@@ -791,38 +671,44 @@ services:
         let mut bare = Config::new(&d);
         bare.set("MIKAN_IMAGE", "x").unwrap();
         assert!(compose_text(&bare).unwrap_err().to_string().contains("PANEL_PORT"));
+        // what goes in is plain whatever it came from, a default of the template too
+        let e = fill("a: ${A:-x\n  b: y}\n", &bare).unwrap_err();
+        assert!(e.to_string().contains("A: the value cannot go into compose.yaml"), "{e}");
         fs::remove_dir_all(&d).unwrap();
     }
 
+    // The panel's tests run in CI and before a release on the PostgreSQL the installer runs,
+    // pinned to the same digest: a new one here is a new one there.
     #[test]
-    fn a_silent_command_is_stopped_and_stdin_reaches_a_command() {
-        let mut cmd = Command::new("sleep");
-        cmd.arg("30");
-        let started = std::time::Instant::now();
-        let err = stream_with(cmd, None, Some(Duration::from_millis(300)), |_| {}).unwrap_err();
-        assert!(format!("{err}").contains("printed nothing"), "{err}");
-        assert!(started.elapsed() < Duration::from_secs(10));
-        let mut cmd = Command::new("sh");
-        cmd.args(["-c", "cat"]);
-        let mut got = Vec::new();
-        stream_with(cmd, Some(b"one\ntwo\n".to_vec()), Some(Duration::from_secs(10)), |l| got.push(l.to_owned())).unwrap();
-        assert_eq!(got, ["one", "two"]);
+    fn the_tests_run_on_the_installers_postgres() {
+        let want = format!("image: mirror.gcr.io/library/{POSTGRES_IMAGE}");
+        for (name, text) in [
+            ("ci.yml", include_str!("../../.github/workflows/ci.yml")),
+            ("release.yml", include_str!("../../.github/workflows/release.yml")),
+        ] {
+            let images: Vec<&str> =
+                text.lines().map(str::trim).filter(|l| l.starts_with("image: mirror.gcr.io/library/postgres")).collect();
+            assert_eq!(images, [want.as_str()], "{name}");
+        }
+    }
+
+    // A restore takes the settings it knows from an archive and no other: every one the
+    // compose files read is one of them.
+    #[test]
+    fn the_compose_files_read_known_settings() {
+        for template in [PANEL_COMPOSE, NODE_COMPOSE] {
+            for part in template.split("${").skip(1) {
+                let key = part.split(['}', ':']).next().unwrap();
+                assert!(crate::config::KEYS.contains(&key), "{key} is not in config::KEYS");
+            }
+        }
     }
 
     #[test]
-    fn a_failed_command_says_why_on_its_first_line() {
-        // The panel shows an update's error by its first line alone: the command's last word
-        // goes there, its output's tail after it. One stream: two arrive in either order.
-        let mut cmd = Command::new("sh");
-        cmd.args(["-c", "exec >&2; echo pulling; echo 'Error response from daemon: no space left on device'; echo; exit 1"]);
-        let err = format!("{}", stream(cmd, |_| {}).unwrap_err());
-        let first = err.lines().next().unwrap_or_default();
-        assert!(first.ends_with("failed (exit status: 1): Error response from daemon: no space left on device"), "{err}");
-        assert!(err.contains("\npulling\n"), "{err}");
-        let mut quiet = Command::new("sh");
-        quiet.args(["-c", "exit 3"]);
-        let err = format!("{}", stream(quiet, |_| {}).unwrap_err());
-        assert!(err.ends_with("failed (exit status: 3)"), "{err}");
+    fn a_command_is_found_on_the_path() {
+        let sh = which("sh").expect("sh is on PATH");
+        assert!(sh.is_absolute() && sh.ends_with("sh"), "{}", sh.display());
+        assert_eq!(which("mikan-no-such-command"), None);
     }
 
     #[test]

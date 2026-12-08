@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"mikan/internal/sub/memo"
 	"mikan/internal/sub/routing"
 )
 
@@ -107,7 +108,7 @@ func matchOf(m routing.Match, geo routing.Geodata) []map[string]any {
 	case "DOMAIN-KEYWORD":
 		return one("domain", []string{"keyword:" + v})
 	case "DOMAIN-REGEX":
-		if _, err := regexp.Compile(v); err == nil {
+		if _, err := memo.Regexp(v); err == nil {
 			return one("domain", []string{"regexp:" + v})
 		}
 	case "DOMAIN-WILDCARD":

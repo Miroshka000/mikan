@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { t } from "../i18n";
-import { bytes, days, daysUntil, expiryText, period, periodLabel, waitingDays } from "./format";
+import { bytes, days, daysUntil, expiryText, period, periodLabel, portOf, waitingDays } from "./format";
 
 describe("bytes", () => {
   it("names the unit the number is in", () => {
@@ -60,5 +60,18 @@ describe("waitingDays", () => {
   });
   it("is zero for a term that is over", () => {
     expect(waitingDays(new Date(2026, 9, 21, 11, 0).toISOString(), new Date(2026, 9, 21, 12, 0).getTime())).toBe(0);
+  });
+});
+
+describe("portOf", () => {
+  it("is the port of a host:port, an IPv6 host in brackets", () => {
+    expect(portOf("203.0.113.7:2096")).toBe("2096");
+    expect(portOf("[2001:db8::1]:2096")).toBe("2096");
+    expect(portOf("node.example.com:443")).toBe("443");
+  });
+  it("is none for a host without a port, a bare IPv6 address too", () => {
+    expect(portOf("2001:db8::1")).toBe("");
+    expect(portOf("node.example.com")).toBe("");
+    expect(portOf("")).toBe("");
   });
 });

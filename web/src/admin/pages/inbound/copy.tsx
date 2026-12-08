@@ -1,15 +1,17 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
-import { api, unwrap, type Inbound, type Schemas } from "../../../api/client";
+import { api, errorText, unwrap, type Inbound, type Schemas } from "../../../api/client";
 import { qk, useNodes } from "../../../api/hooks";
 import { Drawer, DrawerFooter } from "../../../components/overlay";
+import { Refusals } from "../../../components/refusals";
 import { useToast } from "../../../components/toast";
 import { Field } from "../../../components/ui";
 import { t } from "../../../i18n";
-import { fieldErrors, onFormError } from "../../../lib/fields";
+import { formErrors, looseErrors, onFormError } from "../../../lib/fields";
 import { destIsIP } from "../../../lib/format";
 import { nodeLabel } from "../../../lib/node-label";
-import { TargetPicker } from "./target";
+import { useOpening } from "../../../lib/opening";
+import { RealitySite } from "./reality-site";
 import { Select } from "../../../components/select";
 
 /**
@@ -33,15 +35,18 @@ export function CopyDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
     setSni(inbound.server_names?.[0] ?? "");
     setErrors({});
   }, [inbound]);
+  // A slow copy closes, or fills with its refusal, only the opening it was made in.
+  const opening = useOpening(inbound);
   const copy = useMutation({
-    mutationFn: (body: Schemas["CopyInboundInputBody"]) => unwrap(api.POST("/api/v1/inbounds/{id}/copy", { params: { path: { id: inbound!.id } }, body })),
-    onSuccess: (v) => {
+    mutationFn: ({ id, body }: { id: number; body: Schemas["CopyInboundInputBody"]; at: number }) => unwrap(api.POST("/api/v1/inbounds/{id}/copy", { params: { path: { id } }, body })),
+    onSuccess: (v, { at }) => {
       void qc.invalidateQueries({ queryKey: qk.inbounds });
       toast.ok(t("inbounds.copy.done", { name: v.sub_name, port: v.port }));
-      onClose();
+      if (at === opening.current) onClose();
     },
-    onError: (e) => {
-      if (onFormError(e, toast, setErrors)) setErrors(fieldErrors(e));
+    onError: (e, { at }) => {
+      if (at === opening.current) onFormError(e, toast, (fields) => setErrors(formErrors(fields)));
+      else toast.error(errorText(e));
     },
   });
   const reality = inbound?.dest !== undefined;
@@ -60,9 +65,11 @@ export function CopyDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
       body.dest = dest.trim();
       if (destIsIP(dest)) body.server_name = sni.trim();
     }
-    copy.mutate(body);
+    copy.mutate({ id: inbound.id, body, at: opening.current });
   };
   const others = (nodes.data ?? []).length > 1;
+  // The refusals the fields show; the others (the template the other node's core refused) go over the form.
+  const shown = ["port", ...(others ? ["node_id"] : []), ...(reality ? ["dest", ...(destIsIP(dest) ? ["server_name"] : [])] : [])];
   return (
     <Drawer
       open={!!inbound}
@@ -70,12 +77,13 @@ export function CopyDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
       title={t("inbounds.copy.title", { name: inbound?.sub_name ?? "" })}
       meta={inbound ? `${inbound.title} · ${inbound.name}` : undefined}
       footer={
-        <DrawerFooter form="copy-inbound" onCancel={onClose} loading={copy.isPending}>
+        <DrawerFooter form="copy-inbound" onCancel={onClose} loading={copy.isPending && copy.variables?.id === inbound?.id}>
           {t("inbounds.copy.submit")}
         </DrawerFooter>
       }
     >
       <form id="copy-inbound" onSubmit={submit} className="pt-5" noValidate>
+        <Refusals list={looseErrors(errors, shown)} />
         <p className="banner info mb-4" role="note">
           {t("inbounds.copy.lead")}
         </p>
@@ -106,25 +114,19 @@ export function CopyDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
           />
         </Field>
         {reality && inbound ? (
-          <>
-            <Field label={t("inbounds.dest")} htmlFor="cp-dest" hint={t("inbounds.copy.destHint")} error={errors.dest}>
-              <input id="cp-dest" className="input mono" value={dest} onChange={(e) => setDest(e.target.value)} placeholder="www.microsoft.com:443" aria-invalid={!!errors.dest} spellCheck={false} />
-            </Field>
-            {destIsIP(dest) ? (
-              <Field label={t("inbounds.sniLabel")} htmlFor="cp-sni" error={errors.server_name} hint={t("inbounds.sniHint")}>
-                <input id="cp-sni" className="input mono" value={sni} onChange={(e) => setSni(e.target.value)} placeholder="example.com" spellCheck={false} autoComplete="off" />
-              </Field>
-            ) : null}
-            <TargetPicker
-              dest={dest}
-              sni={sni}
-              nodeId={nodeId}
-              onPick={(d, s) => {
-                setDest(d);
-                setSni(s);
-              }}
-            />
-          </>
+          <RealitySite
+            id="cp"
+            nodeId={nodeId}
+            dest={dest}
+            sni={sni}
+            errors={errors}
+            setErrors={setErrors}
+            destHint={t("inbounds.copy.destHint")}
+            onChange={(d, s) => {
+              setDest(d);
+              setSni(s);
+            }}
+          />
         ) : null}
         <p className="text-xs text-[var(--ink-500)]">{sameNode ? t("inbounds.copy.noteSame") : t("inbounds.copy.noteOther")}</p>
       </form>

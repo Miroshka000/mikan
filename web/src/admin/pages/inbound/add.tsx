@@ -1,27 +1,29 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { api, unwrap, type Inbound, type Preset, type ProtocolSchema, type Schemas } from "../../../api/client";
+import { api, errorText, unwrap, type Inbound, type Preset, type ProtocolSchema, type Schemas } from "../../../api/client";
 import { useInboundSchema, useNodes, usePresets } from "../../../api/hooks";
 import { Drawer, DrawerFooter } from "../../../components/overlay";
-import { SwitchRow } from "../../../components/switch";
+import { Refusals } from "../../../components/refusals";
 import { useToast } from "../../../components/toast";
 import { Button, Field, Pill, Segmented } from "../../../components/ui";
 import { t } from "../../../i18n";
 import { useFields } from "../../../lib/draft";
-import { onFormError } from "../../../lib/fields";
-import { destIsIP } from "../../../lib/format";
+import { useOpening } from "../../../lib/opening";
+import { formErrors, looseErrors, onFormError, withoutErrors } from "../../../lib/fields";
 import { nodeLabel } from "../../../lib/node-label";
 import { ExitPicker, ExitWarning, exitHint, refreshExits } from "../node-cascade-exit";
 import { useWarp } from "../node-warp";
 import {
   REALITY_SITE_KEYS,
   SHARED_PORT,
+  addErrorPaths,
   addPlan,
   presetReality,
   routerPortNote,
   schemaReality,
   sni443On,
   sni443Possible,
+  type AddForm,
   type AddKind,
   type AddPlan,
 } from "./add-model";
@@ -29,7 +31,7 @@ import { exitChangeNodes, type ExitRoute } from "./exit-state";
 import { SchemaForm } from "./schema-form";
 import { defaultFieldsForSchema, type FieldValues } from "./schema-model";
 import { Editor, LimitBadges, LimitNotes, ValidateResult, preloadEditor, presetSummary, presetTitle, useValidate } from "./shared";
-import { TargetPicker } from "./target";
+import { RealitySite, Sni443Switch } from "./reality-site";
 
 type Node = Schemas["NodeInfo"];
 
@@ -39,25 +41,33 @@ const extrasOf = () => ({ sni443: null as boolean | null, dest: "", sni: "", rou
 /** What the add shows in its form: the server's refusals under the fields. */
 type AddFormSink = { setErrors: (errors: Record<string, string>) => void; resetValidate: () => void };
 
+/** An add: the POST, whether the node's SNI router is on, and the opening of the drawer it was made in. */
+type AddVars = { plan: AddPlan; router: boolean; at: number };
+
 /**
  * The add, and what each end of it does: the drawer closes on a protocol added; on a refusal
- * it stays as it was, with the refusal under its fields, to fix and try again.
+ * it stays as it was, with the refusal under its fields, to fix and try again. Only while the
+ * opening it was made in lasts (useOpening): a slow add leaves alone a drawer opened since.
  */
-function useAdd(nodeRouter: boolean, onClose: () => void, form: AddFormSink) {
+function useAdd(opening: { readonly current: number }, onClose: () => void, form: AddFormSink) {
   const qc = useQueryClient();
   const toast = useToast();
-  const added = (inbound: Inbound, plan: AddPlan) => {
+  const added = (inbound: Inbound, { plan, router, at }: AddVars) => {
     void refreshExits(qc, exitChangeNodes([{ node_id: inbound.node_id, after: plan.route }]));
     const vars = { name: inbound.sub_name, port: inbound.port };
-    toast.ok(inbound.sni443 && nodeRouter ? t("inbounds.addedShared", vars) : t("inbounds.addedOn", vars));
-    onClose();
+    toast.ok(inbound.sni443 && router ? t("inbounds.addedShared", vars) : t("inbounds.addedOn", vars));
+    if (at === opening.current) onClose();
   };
   return useMutation({
-    mutationFn: (plan: AddPlan) => unwrap(api.POST("/api/v1/inbounds", { body: plan.post })),
-    onSuccess: (inbound, plan) => added(inbound, plan),
-    onError: (e) => {
+    mutationFn: ({ plan }: AddVars) => unwrap(api.POST("/api/v1/inbounds", { body: plan.post })),
+    onSuccess: added,
+    onError: (e, { at }) => {
+      if (at !== opening.current) {
+        toast.error(errorText(e));
+        return;
+      }
       form.resetValidate();
-      onFormError(e, toast, form.setErrors);
+      onFormError(e, toast, (fields) => form.setErrors(formErrors(fields)));
     },
   });
 }
@@ -111,7 +121,7 @@ export function AddDrawer({ node, onClose }: { node: Node | null; onClose: () =>
     if (kind === "custom" && open) preloadEditor();
   }, [kind, open]);
 
-  const clearErrors = (...keys: string[]) => setErrors((all) => Object.fromEntries(Object.entries(all).filter(([k]) => !keys.includes(k))));
+  const clearErrors = (...keys: string[]) => setErrors(withoutErrors(...keys));
 
   const selectProtoType = (typ: string) => {
     setPickedType(typ);
@@ -125,18 +135,19 @@ export function AddDrawer({ node, onClose }: { node: Node | null; onClose: () =>
     validate.reset();
   };
 
-  const create = useAdd(nodeRouter, onClose, { setErrors, resetValidate });
+  const opening = useOpening(node);
+  const create = useAdd(opening, onClose, { setErrors, resetValidate });
 
+  const form: AddForm = { kind, preset, schema: chosenSchema, fields: schemaFields, config, displayName, port, reality, dest: extra.dest, sni: extra.sni, sni443, route: extra.route };
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const form = { kind, preset, schema: chosenSchema, fields: schemaFields, config, displayName, port, reality, dest: extra.dest, sni: extra.sni, sni443, route: extra.route };
     const plan = addPlan(form, nodeId);
     if (!plan) return;
     if ("errors" in plan) {
       setErrors(plan.errors);
       return;
     }
-    create.mutate(plan);
+    create.mutate({ plan, router: nodeRouter, at: opening.current });
   };
 
   return (
@@ -146,12 +157,13 @@ export function AddDrawer({ node, onClose }: { node: Node | null; onClose: () =>
       title={t("inbounds.newTitle")}
       meta={node ? t("inbounds.newOn", { name: nodeLabel(node) }) : kind === "custom" ? t("inbounds.customMeta") : t("inbounds.newMeta")}
       footer={
-        <DrawerFooter form="add-inbound" onCancel={onClose} loading={create.isPending}>
+        <DrawerFooter form="add-inbound" onCancel={onClose} loading={create.isPending && create.variables?.plan.post.node_id === nodeId}>
           {t("common.add")}
         </DrawerFooter>
       }
     >
       <form id="add-inbound" onSubmit={submit} className="pt-5" noValidate>
+        <Refusals list={looseErrors(errors, addErrorPaths(form))} />
         <div className="mb-4">
           <Segmented<AddKind>
             block
@@ -187,28 +199,19 @@ export function AddDrawer({ node, onClose }: { node: Node | null; onClose: () =>
           proto={proto}
         />
         {possible && sni443 !== undefined ? (
-          <SwitchRow
-            className="mb-2"
-            label={t("inbounds.sni443.title")}
-            sub={sni443 && !nodeRouter ? t("inbounds.sni443.routerOff") : t("inbounds.sni443.sub")}
-            warn={sni443 && !nodeRouter}
-            checked={sni443}
-            onChange={(v) => {
-              setExtra.sni443(v);
-              clearErrors("port");
-            }}
-          />
+          <Sni443Switch className="mb-2" on={sni443} router={nodeRouter} setErrors={setErrors} onChange={setExtra.sni443} />
         ) : null}
         {reality ? (
           <RealitySite
+            id="in"
             nodeId={nodeId}
             dest={extra.dest}
             sni={extra.sni}
             errors={errors}
+            setErrors={setErrors}
             onChange={(dest, sni) => {
               setExtra.dest(dest);
               setExtra.sni(sni);
-              clearErrors("dest", "server_name");
             }}
           />
         ) : null}
@@ -355,42 +358,6 @@ function PortField(props: PortProps) {
         aria-invalid={!!error}
       />
     </Field>
-  );
-}
-
-/** The REALITY site of the new protocol: empty takes the server's default, an IP needs the name clients send. */
-function RealitySite({ nodeId, dest, sni, errors, onChange }: { nodeId: number; dest: string; sni: string; errors: Record<string, string>; onChange: (dest: string, sni: string) => void }) {
-  const ip = destIsIP(dest);
-  return (
-    <>
-      <Field label={t("inbounds.dest")} htmlFor="in-dest" hint={ip ? t("inbounds.destHintIP") : t("inbounds.destHint")} error={errors.dest}>
-        <input
-          id="in-dest"
-          className="input mono"
-          value={dest}
-          onChange={(e) => onChange(e.target.value, sni)}
-          placeholder="www.microsoft.com:443"
-          aria-invalid={!!errors.dest}
-          spellCheck={false}
-          autoComplete="off"
-        />
-      </Field>
-      {ip ? (
-        <Field label={t("inbounds.sniLabel")} htmlFor="in-sni" hint={t("inbounds.sniHint")} error={errors.server_name}>
-          <input
-            id="in-sni"
-            className="input mono"
-            value={sni}
-            onChange={(e) => onChange(dest, e.target.value)}
-            placeholder="example.com"
-            aria-invalid={!!errors.server_name}
-            spellCheck={false}
-            autoComplete="off"
-          />
-        </Field>
-      ) : null}
-      <TargetPicker dest={dest} sni={sni} nodeId={nodeId} onPick={onChange} />
-    </>
   );
 }
 

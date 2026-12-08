@@ -4,7 +4,7 @@ import type { Preset, ProtocolSchema, Schemas } from "../../../api/client";
 import { t } from "../../../i18n";
 import { destIsIP } from "../../../lib/format";
 import { routeFields, type ExitRoute } from "./exit-state";
-import { normalizeFieldsForSubmit, type FieldValues } from "./schema-model";
+import { normalizeFieldsForSubmit, schemaErrorPaths, type FieldValues } from "./schema-model";
 
 type CreateBody = Schemas["CreateInboundInputBody"];
 
@@ -130,6 +130,16 @@ function postBody(f: AddForm, nodeId: number, port: string | undefined): CreateB
   if (!f.schema) return null;
   const fields = normalizeFieldsForSubmit(f.schema, f.fields, f.reality ? REALITY_SITE_KEYS : undefined);
   return { type: f.schema.type as CreateBody["type"], fields, ...common };
+}
+
+/**
+ * The keys of the refusals the add form shows under its fields. The others (the shared 443, the
+ * node, a template the node's core refused when the form has no editor of it) go over the form.
+ */
+export function addErrorPaths(f: AddForm): string[] {
+  const site = f.reality ? ["dest", ...(destIsIP(f.dest) ? ["server_name"] : [])] : [];
+  const schema = f.kind === "schema" ? ["display_name", ...(f.schema ? schemaErrorPaths(f.schema, f.fields, f.reality ? REALITY_SITE_KEYS : undefined) : [])] : [];
+  return ["port", "exit_node_id", ...site, ...schema, ...(f.kind === "custom" ? ["config"] : [])];
 }
 
 /** The POST that adds the form's protocol to node `nodeId`, the form's errors, or null while there is nothing to send. */

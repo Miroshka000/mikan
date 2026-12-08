@@ -104,7 +104,8 @@ export function RoutingSection({ s, part, onPart }: { s: Schemas["SettingsView"]
           value={draft.rules}
           onChange={(f) => setDraft((d) => ({ ...d, rules: f(d.rules) }))}
           error={errors.sub_rules}
-          badLine={errors.sub_rules && typeof apiErr?.values.sub_rules === "number" ? apiErr.values.sub_rules : 0}
+          // The line a refusal names is of the rules as they were sent: once they change, another rule may be on it.
+          badLine={errors.sub_rules && typeof apiErr?.values.sub_rules === "number" && save.variables?.sub_rules === draft.rules ? apiErr.values.sub_rules : 0}
           targets={s.rule_targets}
           sub={t("settings.routingPartsSub.rules")}
         />

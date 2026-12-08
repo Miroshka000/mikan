@@ -181,4 +181,20 @@ describe("targets of servers", () => {
     expect(withValue(targets, "DIRECT", gone)).toBe(targets);
     expect([serverKind("node:1"), serverKind("Inbound:2"), serverKind("proto:vless"), serverKind("PROXY")]).toEqual(["nodes", "inbounds", "protos", null]);
   });
+  it("has the protocols of the connections by their type while the panel's schema is not read", () => {
+    const inbounds = [
+      { id: 7, node_id: 1, name: "Reality", type: "vless" },
+      { id: 8, node_id: 1, name: "Hy2", type: "hysteria2" },
+      { id: 9, node_id: 1, name: "Reality 2", type: "vless" },
+    ];
+    expect(serverTargets([{ id: 1, name: "NL", local: false }], inbounds, [], "").protos).toEqual([
+      { id: "proto:vless", label: "vless" },
+      { id: "proto:hysteria2", label: "hysteria2" },
+    ]);
+    // A type the schema does not name is the connection's all the same.
+    expect(serverTargets([], inbounds, [{ type: "hysteria2", title: "Hysteria2" }], "").protos).toEqual([
+      { id: "proto:hysteria2", label: "Hysteria2" },
+      { id: "proto:vless", label: "vless" },
+    ]);
+  });
 });

@@ -8,6 +8,7 @@ import { Drawer } from "../../../components/overlay";
 import { useToast } from "../../../components/toast";
 import { Button, ErrorState, Pill, Segmented, Skeleton } from "../../../components/ui";
 import { t, tMaybe } from "../../../i18n";
+import { presetErrorText } from "./preset-errors";
 import { useSaveSettings } from "./shared";
 
 type Change = Schemas["PostureChange"];
@@ -25,7 +26,7 @@ const presetKey = ["security-presets"] as const;
  * the panel first shows what the preset changes, node by node, and the admin applies it.
  */
 export function SecurityPresetsCard() {
-  const state = useQuery({ queryKey: presetKey, queryFn: () => unwrap(api.GET("/api/v1/security/presets")) });
+  const state = useQuery({ queryKey: presetKey, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/security/presets", { signal })) });
   const [open, setOpen] = useState<Preset | null>(null);
   const current = state.data?.current;
   return (
@@ -85,7 +86,7 @@ function PlanDrawer({ preset, onClose }: { preset: Preset; onClose: () => void }
   const [neighbors, setNeighbors] = useState(false);
   const plan = useQuery({
     queryKey: [...presetKey, "plan", preset, neighbors],
-    queryFn: () => unwrap(api.POST("/api/v1/security/presets/{preset}/plan", { params: { path: { preset }, query: { neighbors } } })),
+    queryFn: ({ signal }) => unwrap(api.POST("/api/v1/security/presets/{preset}/plan", { params: { path: { preset }, query: { neighbors } }, signal })),
     gcTime: 0,
     staleTime: Infinity,
     retry: false,
@@ -164,7 +165,7 @@ function PlanDrawer({ preset, onClose }: { preset: Preset; onClose: () => void }
                     ) : null}
                     <div className="min-w-0">
                       <div className="text-[13px]">{changeText(c)}</div>
-                      {c.error ? <div className="mt-1 text-xs text-[var(--berry-600)]">{tMaybe(`errors.${c.error}`) ?? c.error}</div> : null}
+                      {c.error ? <div className="mt-1 text-xs text-[var(--berry-600)]">{presetErrorText(c.error)}</div> : null}
                     </div>
                   </li>
                 ))}
@@ -196,7 +197,7 @@ function PlanDrawer({ preset, onClose }: { preset: Preset; onClose: () => void }
                       <span className="min-w-0">
                         <span className="font-medium">{c.node_name || t("nodes.localName")}</span>
                         <span className="mt-1 block text-[var(--ink-600)]">{changeText(c)}</span>
-                        {c.error ? <span className="mt-1 block text-xs text-[var(--berry-600)]">{tMaybe(`errors.api.${c.error}`) ?? c.error}</span> : null}
+                        {c.error ? <span className="mt-1 block text-xs text-[var(--berry-600)]">{presetErrorText(c.error)}</span> : null}
                       </span>
                     </label>
                   </li>

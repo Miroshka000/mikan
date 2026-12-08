@@ -193,6 +193,25 @@ func TestCleanCSS(t *testing.T) {
 		"a{background:url(data:image/png;base64,AAAA)}":         "a{background:url(data:image/png;base64,AAAA)}",
 		".x::after{content:'<'}":                                ".x::after{content:''}",
 		"  @media (max-width: 400px){.a{color:red}}  \n\n":      "@media (max-width: 400px){.a{color:red}}",
+		// Comments are no way around the checks: they go first, and one left open runs to
+		// the end.
+		"a{background:image-set(/*x*/'https://t.example/p.gif' 1x)}": "a{background:none}",
+		"a{background:url(/*x*/https://t.example/p.gif)}":            "a{background:none}",
+		"@im/**/port url(x.css); a{}":                                "url(x.css); a{}",
+		"a{color:red}/* the rest":                                    "a{color:red}",
+		// An address of another site in any string: image-set() past its first image, src(),
+		// a custom property var() passes on; tabs inside and controls in front are dropped by
+		// the browser, so they hide nothing.
+		`a{background:image-set("a.png" 1x, "https://t.example/b.png" 2x)}`:          `a{background:image-set("a.png" 1x, "" 2x)}`,
+		`a{background:src('//t.example/p.gif')}`:                                     `a{background:src('')}`,
+		`:root{--bg:"https://t.example/p.gif"}a{background:image-set(var(--bg) 1x)}`: `:root{--bg:""}a{background:image-set(var(--bg) 1x)}`,
+		"a{background:image-set(\"ht\ttps://t.example/p.gif\" 1x)}":                  `a{background:image-set("" 1x)}`,
+		"a{background:image-set(\"\x01 HTTP://t.example/p.gif\" 1x)}":                `a{background:image-set("" 1x)}`,
+		// A url() left open at the end: the browser closes it.
+		"a{background:url(https://t.example/p.gif": "a{background:none",
+		// A data: image keeps its // and an address that is only text stays.
+		`a{background:url("data:image/png;base64,AB//CD")}`: `a{background:url("data:image/png;base64,AB//CD")}`,
+		`a::after{content:"see the http: page"}`:            `a::after{content:"see the http: page"}`,
 	} {
 		if got := CleanCSS(in); got != want {
 			t.Errorf("CleanCSS(%q) = %q, want %q", in, got, want)

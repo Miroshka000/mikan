@@ -299,9 +299,13 @@ func (q *Queries) ListBalanceOps(ctx context.Context, arg ListBalanceOpsParams) 
 }
 
 const listTopups = `-- name: ListTopups :many
-SELECT id, tg_id, amount, currency, photo, status, created_at, decided_at, admin_id, reason FROM topups WHERE status <> 'draft' AND ($1::text = '' OR status = $1::text)
-  AND ($2::bigint = 0 OR id < $2::bigint)
-ORDER BY id DESC LIMIT $3
+SELECT t.id, t.tg_id, t.amount, t.currency, t.photo, t.status, t.created_at, t.decided_at, t.admin_id, t.reason, CAST(COALESCE(c.username, '') AS TEXT) AS tg_username, CAST(COALESCE(b.amount, 0) AS BIGINT) AS balance
+FROM topups t
+LEFT JOIN tg_chats c ON c.tg_id = t.tg_id
+LEFT JOIN balances b ON b.tg_id = t.tg_id
+WHERE t.status <> 'draft' AND ($1::text = '' OR t.status = $1::text)
+  AND ($2::bigint = 0 OR t.id < $2::bigint)
+ORDER BY t.id DESC LIMIT $3
 `
 
 type ListTopupsParams struct {
@@ -310,27 +314,36 @@ type ListTopupsParams struct {
 	Lim    int32
 }
 
-// before: the page after the one that ended with that id; 0: the first.
-func (q *Queries) ListTopups(ctx context.Context, arg ListTopupsParams) ([]Topup, error) {
+type ListTopupsRow struct {
+	Topup      Topup
+	TgUsername string
+	Balance    int64
+}
+
+// before: the page after the one that ended with that id; 0: the first. Each with its
+// account's name in Telegram (”: unknown) and balance now, in the same read.
+func (q *Queries) ListTopups(ctx context.Context, arg ListTopupsParams) ([]ListTopupsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listTopups, arg.Status, arg.Before, arg.Lim)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Topup{}
+	items := []ListTopupsRow{}
 	for rows.Next() {
-		var i Topup
+		var i ListTopupsRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.TgID,
-			&i.Amount,
-			&i.Currency,
-			&i.Photo,
-			&i.Status,
-			&i.CreatedAt,
-			&i.DecidedAt,
-			&i.AdminID,
-			&i.Reason,
+			&i.Topup.ID,
+			&i.Topup.TgID,
+			&i.Topup.Amount,
+			&i.Topup.Currency,
+			&i.Topup.Photo,
+			&i.Topup.Status,
+			&i.Topup.CreatedAt,
+			&i.Topup.DecidedAt,
+			&i.Topup.AdminID,
+			&i.Topup.Reason,
+			&i.TgUsername,
+			&i.Balance,
 		); err != nil {
 			return nil, err
 		}

@@ -21,3 +21,24 @@ func TestListenerBusy(t *testing.T) {
 		}
 	}
 }
+
+// An inbound runs behind the router when a route or the default names it; the empty name is
+// none, also for a router with no default inbound.
+func TestSNIRouterRouted(t *testing.T) {
+	var none *SNIRouter
+	if none.Routed("a") {
+		t.Fatal("no router routes nothing")
+	}
+	r := &SNIRouter{Routes: []SNIRoute{{Inbound: "a", Names: []string{"a.example.com"}}}}
+	for name, want := range map[string]bool{"a": true, "b": false, "": false} {
+		if got := r.Routed(name); got != want {
+			t.Errorf("no default: Routed(%q) = %v, want %v", name, got, want)
+		}
+	}
+	r.Default = "b"
+	for name, want := range map[string]bool{"a": true, "b": true, "": false} {
+		if got := r.Routed(name); got != want {
+			t.Errorf("default b: Routed(%q) = %v, want %v", name, got, want)
+		}
+	}
+}

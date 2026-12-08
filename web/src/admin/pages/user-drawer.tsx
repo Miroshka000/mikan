@@ -119,7 +119,7 @@ function UserBody({ u, onDeleted, onRename }: { u: User; onDeleted: () => void; 
   const reset = useUserMutation(userActions.reset);
   const update = useUserMutation(userActions.update);
   const reissue = useUserMutation(userActions.reissue);
-  const remove = useUserMutation(userActions.remove);
+  const remove = useUserMutation(userActions.remove, "users");
   const [confirm, setConfirm] = useState<"reissue" | "delete" | null>(null);
   // Each opening of the reissue's confirmation is a new one: its box is ticked again.
   const [reissueOpening, setReissueOpening] = useState(0);

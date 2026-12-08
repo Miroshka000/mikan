@@ -1,11 +1,11 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { createRootRouteWithContext, createRoute, createRouter, lazyRouteComponent, Outlet, redirect, type AsyncRouteComponent } from "@tanstack/react-router";
-import { ApiError, basePath, setCsrf } from "../api/client";
+import { ApiError, basePath } from "../api/client";
 import { meQuery } from "../api/hooks";
 import { whoamiQuery } from "../api/support";
 import { useLocale } from "../i18n";
 import { NotFoundPage, PageLoading, RouteError } from "./route-states";
-import { ADDON_KINDS, ADDON_TABS, PAYMENT_TABS, PROMO_TABS, DIAG_TABS, ROUTING_TABS, SETTINGS_PARTS, SETTINGS_TABS, TARIFF_TABS, TELEGRAM_TABS, USER_SOURCES, USER_STATES, type AddonsSearch, type DiagSearch, type NodesSearch, type PaymentsSearch, type RoutingTab, type SettingsSearch, type SupportSearch, type TariffsSearch, type TelegramSearch, type UsersSearch } from "./search";
+import { ADDON_KINDS, ADDON_TABS, PAYMENT_TABS, PROMO_TABS, DIAG_TABS, ROUTING_TABS, SETTINGS_PARTS, SETTINGS_TABS, TARIFF_TABS, TELEGRAM_TABS, USER_SOURCES, USER_STATES, noneOrId, positiveId, type AddonsSearch, type DiagSearch, type NodesSearch, type PaymentsSearch, type RoutingTab, type SettingsSearch, type SupportSearch, type TariffsSearch, type TelegramSearch, type UsersSearch } from "./search";
 import { Shell } from "./shell";
 
 /**
@@ -23,15 +23,6 @@ function page<M extends Record<string, unknown>, K extends keyof M & string>(loa
   return Object.assign(Page, { preload: Lazy.preload });
 }
 
-/** An id in the address: a whole number from 1; anything else is none. */
-function positiveId(v: unknown): number | undefined {
-  return (typeof v === "number" || typeof v === "string") && Number.isSafeInteger(Number(v)) && Number(v) >= 1 ? Number(v) : undefined;
-}
-
-/** A filter of the users' list that is "none" or an id; anything else is no filter. */
-function noneOrId(v: unknown): number | "none" | undefined {
-  return v === "none" ? "none" : positiveId(v);
-}
 
 /** The servers page's address: the view, and the routing's own places only in the routing view. */
 function nodesSearch(s: Record<string, unknown>): NodesSearch {
@@ -73,9 +64,9 @@ export function createAppRouter(queryClient: QueryClient) {
     beforeLoad: async ({ context, location }) => {
       // Known as a support operator already: the admin's own data is not asked again.
       if (context.queryClient.getQueryData(whoamiQuery.queryKey)) return;
+      // The reads set the session's CSRF token; the cached data may hold an older one than the page has.
       try {
-        const me =await context.queryClient.ensureQueryData(meQuery);
-        setCsrf(me.csrf_token);
+        await context.queryClient.ensureQueryData(meQuery);
       } catch (e) {
         if (e instanceof ApiError && e.status === 401) {
           throw redirect({ to: "/login", search: { next: location.href } });
@@ -84,8 +75,7 @@ export function createAppRouter(queryClient: QueryClient) {
         // own session, which says what they may do.
         if (e instanceof ApiError && e.status === 403) {
           try {
-            const who = await context.queryClient.ensureQueryData(whoamiQuery);
-            setCsrf(who.csrf_token ?? "");
+            await context.queryClient.ensureQueryData(whoamiQuery);
             return;
           } catch (e2) {
             if (e2 instanceof ApiError && e2.status === 401) throw redirect({ to: "/support", search: { ended: true } });
@@ -105,7 +95,7 @@ export function createAppRouter(queryClient: QueryClient) {
     validateSearch: (s: Record<string, unknown>): UsersSearch => ({
       state: USER_STATES.includes(s.state as (typeof USER_STATES)[number]) ? (s.state as UsersSearch["state"]) : "all",
       q: typeof s.q === "string" ? s.q : "",
-      user: typeof s.user === "number" ? s.user : Number(s.user) || undefined,
+      user: positiveId(s.user),
       create: s.create === true || s.create === "true" ? true : undefined,
       // A folder or a group is "none" or an id; anything else in a hand-made link is dropped.
       folder: noneOrId(s.folder),

@@ -12,6 +12,7 @@ import (
 
 	"mikan/internal/frontpage"
 	"mikan/internal/panel/settings"
+	"mikan/internal/panel/store/db"
 )
 
 // The admin's own front page (frontpage.Custom): a site made in the panel's builder, kept
@@ -40,7 +41,7 @@ type SiteFileBody struct {
 type putSitePageInput struct {
 	Body struct {
 		Doc   string         `json:"doc" maxLength:"4194304" doc:"Документ конструктора (JSON)"`
-		HTML  string         `json:"html" minLength:"64" maxLength:"1048576" doc:"Первая страница одним файлом без внешних запросов: её показывают протоколы нод и ноды старых версий"`
+		HTML  string         `json:"html" minLength:"64" doc:"Первая страница одним файлом без внешних запросов: её показывают протоколы нод и ноды старых версий. Не больше 1 МиБ (1048576 байт в UTF-8), больше — 422 site_html_too_large"`
 		Files []SiteFileBody `json:"files,omitempty" maxItems:"64" doc:"Файлы сайта: страницы, шрифты, картинки"`
 	}
 }
@@ -129,10 +130,13 @@ func (h *handlers) putSitePage(ctx context.Context, in *putSitePageInput) (*site
 	if err := requireSession(ctx, "html"); err != nil {
 		return nil, err
 	}
-	page := strings.TrimSpace(in.Body.HTML)
-	if len(page) > frontpage.MaxCustom {
-		return nil, fieldErr("body.html", "page_too_large")
+	// The bound is in bytes, as the builder counts the copy it sends (a schema maxLength
+	// counts characters, and its refusal names no reason): over it the builder takes the
+	// pictures out of the copy.
+	if len(in.Body.HTML) > frontpage.MaxCustom {
+		return nil, fieldErr("body.html", "site_html_too_large")
 	}
+	page := strings.TrimSpace(in.Body.HTML)
 	if !isPage(page) {
 		return nil, fieldErr("body.html", "page_not_html")
 	}
@@ -143,21 +147,7 @@ func (h *handlers) putSitePage(ctx context.Context, in *putSitePageInput) (*site
 	if code != "" {
 		return nil, fieldErr("body.files", code)
 	}
-	if err := settings.Set(ctx, h.d.Settings, settings.KeySiteDoc, in.Body.Doc); err != nil {
-		return nil, err
-	}
-	if err := settings.Set(ctx, h.d.Settings, settings.KeySiteHTML, page); err != nil {
-		return nil, err
-	}
-	raw := ""
-	if len(files) > 0 {
-		b, err := json.Marshal(files)
-		if err != nil {
-			return nil, err
-		}
-		raw = string(b)
-	}
-	if err := settings.Set(ctx, h.d.Settings, settings.KeySiteFiles, raw); err != nil {
+	if err := h.saveSite(ctx, in.Body.Doc, page, files); err != nil {
 		return nil, err
 	}
 	frontpage.SetCustom([]byte(page))
@@ -167,4 +157,28 @@ func (h *handlers) putSitePage(ctx context.Context, in *putSitePageInput) (*site
 	h.d.Changes.SlotsChanged()
 	h.audit(ctx, sessionOf(ctx).AdminID, "settings.site_page", "settings", "site_page", map[string]any{"size": len(page), "files": len(files)})
 	return h.sitePage(ctx)
+}
+
+// saveSite writes the builder's document, the first page in one file and the site's files
+// on one transaction: a write that fails leaves the site that was there, not a document of
+// one site with the page of another.
+func (h *handlers) saveSite(ctx context.Context, doc, page string, files []frontpage.SiteFile) error {
+	raw := ""
+	if len(files) > 0 {
+		b, err := json.Marshal(files)
+		if err != nil {
+			return err
+		}
+		raw = string(b)
+	}
+	return h.d.Store.TxRC(ctx, func(q *db.Queries) error {
+		set := settings.New(q)
+		if err := settings.Set(ctx, set, settings.KeySiteDoc, doc); err != nil {
+			return err
+		}
+		if err := settings.Set(ctx, set, settings.KeySiteHTML, page); err != nil {
+			return err
+		}
+		return settings.Set(ctx, set, settings.KeySiteFiles, raw)
+	})
 }

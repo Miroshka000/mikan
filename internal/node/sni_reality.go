@@ -39,12 +39,11 @@ func realityKeyOf(config []byte) *realityKey {
 	if err != nil {
 		return nil
 	}
-	rc, ok := t["reality-config"].(map[string]any)
+	rc, ok := proto.RealityOf(t)
 	if !ok {
 		return nil
 	}
-	s, _ := rc["private-key"].(string)
-	raw, err := base64.RawURLEncoding.DecodeString(s)
+	raw, err := base64.RawURLEncoding.DecodeString(rc.PrivateKey)
 	if err != nil {
 		return nil
 	}
@@ -53,18 +52,7 @@ func realityKeyOf(config []byte) *realityKey {
 		return nil
 	}
 	k := &realityKey{priv: priv, shorts: map[[8]byte]bool{}}
-	var ids []string
-	switch v := rc["short-id"].(type) {
-	case []any:
-		for _, x := range v {
-			if s, ok := x.(string); ok {
-				ids = append(ids, s)
-			}
-		}
-	case []string:
-		ids = v
-	}
-	for _, s := range ids {
+	for _, s := range rc.ShortIDs {
 		var id [8]byte
 		if len(s) > 2*len(id) {
 			continue

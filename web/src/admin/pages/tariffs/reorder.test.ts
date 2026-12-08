@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { moveId, orderChanged, orderIds, tariffOrder } from "./reorder";
+import { draftOrder, moveId, orderChanged, orderIds, tariffOrder } from "./reorder";
 
 describe("tariffOrder", () => {
   it("puts the tariffs by their place, then by id", () => {
@@ -108,5 +108,16 @@ describe("orderChanged", () => {
   it("is true when any place differs", () => {
     expect(orderChanged([2, 1, 3], [1, 2, 3])).toBe(true);
     expect(orderChanged([1, 3, 2], [1, 2, 3])).toBe(true);
+  });
+});
+
+describe("draftOrder", () => {
+  it("keeps an order that differs from the saved one", () => {
+    const next = [2, 1, 3];
+    expect(draftOrder(next, [1, 2, 3])).toBe(next);
+  });
+
+  it("drops an order put back where it was saved", () => {
+    expect(draftOrder([1, 2, 3], [1, 2, 3])).toBeNull();
   });
 });

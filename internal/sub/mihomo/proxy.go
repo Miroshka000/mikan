@@ -60,12 +60,8 @@ func Proxy(p model.Proxy) map[string]any {
 		}
 	case "tuic":
 		// TUIC relays UDP packet by packet ("native"), not over a stream, unless asked.
-		relay := p.UDPRelay
-		if relay == "" {
-			relay = "native"
-		}
 		y["uuid"], y["password"], y["alpn"] = p.UUID, p.Password, p.ALPN
-		y["congestion-controller"], y["udp-relay-mode"] = p.Congestion, relay
+		y["congestion-controller"], y["udp-relay-mode"] = p.Congestion, p.UDPRelayMode()
 	case "trusttunnel":
 		y["username"], y["password"] = p.Username, p.Password
 	case "shadowquic":
@@ -195,18 +191,22 @@ func tls(y map[string]any, p model.Proxy) {
 func transport(y map[string]any, tr *model.Transport) {
 	switch tr.Network {
 	case "xhttp":
+		x := tr.XHTTP
+		if x == nil {
+			x = &model.XHTTP{} // a proxy made past build: the path and host alone
+		}
 		opts := map[string]any{"reuse-settings": maps.Clone(defaultReuse)}
-		for k, v := range map[string]string{"path": tr.Path, "mode": tr.XHTTP.Mode, "host": tr.Host} {
+		for k, v := range map[string]string{"path": tr.Path, "mode": x.Mode, "host": tr.Host} {
 			if v != "" {
 				opts[k] = v
 			}
 		}
-		for _, s := range tr.XHTTP.Settings {
+		for _, s := range x.Settings {
 			opts[s.Mihomo] = s.Value
 		}
-		if tr.XHTTP.Reuse != nil {
+		if x.Reuse != nil {
 			reuse := map[string]any{}
-			for _, s := range tr.XHTTP.Reuse {
+			for _, s := range x.Reuse {
 				reuse[s.Mihomo] = s.Value
 			}
 			opts["reuse-settings"] = reuse
@@ -216,25 +216,13 @@ func transport(y map[string]any, tr *model.Transport) {
 		y["network"], y["grpc-opts"] = "grpc", map[string]any{"grpc-service-name": tr.Service, "ping-interval": grpcPingInterval}
 	case "ws":
 		opts := map[string]any{"path": tr.Path}
-		if h := wsHeaders(tr); len(h) > 0 {
+		if h := tr.WSHeaders(); len(h) > 0 {
 			opts["headers"] = h
 		}
 		y["network"], y["ws-opts"] = "ws", opts
 	default:
 		y["network"] = "tcp"
 	}
-}
-
-// wsHeaders are the HTTP headers of a WebSocket transport: Host and the others.
-func wsHeaders(tr *model.Transport) map[string]any {
-	h := map[string]any{}
-	for k, v := range tr.Headers {
-		h[k] = v
-	}
-	if tr.Host != "" {
-		h["Host"] = tr.Host
-	}
-	return h
 }
 
 // proxy is x as the app of p takes it: Proxy, without the gRPC ping interval for Stash,
@@ -245,12 +233,12 @@ func proxy(p profile.Profile, x model.Proxy) map[string]any {
 		delete(o, "ping-interval")
 	}
 	if d, ok := fragmentDelay[x.Fragment]; ok && p.App.Fragment {
-		y["fragment-opts"] = map[string]any{"packets": "tlshello", "length": "100-200", "delay": d}
+		y["fragment-opts"] = map[string]any{"packets": model.FragmentPackets, "length": model.FragmentLength, "delay": d}
 	}
 	return y
 }
 
 // fragmentDelay is the pause between the records of a split TLS hello in fragment-opts, in
 // ms, by the way of splitting: none, they go in one write, or each record in a write of its
-// own. The records are of 100 to 200 bytes, as in xray's configs (internal/sub/xray).
-var fragmentDelay = map[string]any{model.FragmentRecord: 0, model.FragmentTCP: "10-20"}
+// own.
+var fragmentDelay = map[string]any{model.FragmentRecord: 0, model.FragmentTCP: model.FragmentTCPDelay}

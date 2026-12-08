@@ -1,0 +1,158 @@
+package billing
+
+import (
+	"context"
+
+	"mikan/internal/panel/domain"
+	"mikan/internal/panel/store/db"
+)
+
+// What the bot and the Mini App offer: the tariffs on sale with their terms, gifts and groups.
+
+// Offer is a tariff on sale with the terms a buyer can pay for now. Stars and Rub are
+// those of the first of Terms.
+type Offer struct {
+	Tariff db.Tariff
+	Terms  []OfferTerm // at least one
+	First  int64       // days of the tariff's first term, which Terms may not hold
+	Stars  int64       // 0: not for Stars
+	Rub    int64       // kopecks; 0: not for rubles
+	// Groups are the server groups with servers in them, as the tariff has each; Gifts the
+	// packages it gives with every payment. Both say what the tariff is made of.
+	Groups []OfferGroup
+	Gifts  []OfferGift
+}
+
+// OfferGroup is a server group as a tariff on sale has it.
+// OfferGroup is a server group of a tariff on sale, as the bot and the Mini App list it.
+type OfferGroup struct {
+	Name  string `json:"name"`
+	Mode  string `json:"mode"`            // domain.PoolMain, PoolOwn, PoolUnlimited, PoolClosed
+	Limit int64  `json:"limit,omitempty"` // bytes, with PoolOwn
+}
+
+// OfferGift is a traffic package a tariff on sale gives with every payment.
+type OfferGift struct {
+	Package db.TrafficPackage
+	Pool    string // the group's name; "" for the main traffic
+}
+
+// OfferTerm is a term of a tariff on sale with the prices the available providers take.
+type OfferTerm struct {
+	Days  int64
+	Stars int64 // 0: not for Stars
+	Rub   int64 // kopecks; 0: not for rubles
+}
+
+// Offers lists the tariffs a buyer can pay for now, each with the terms that have a price
+// an available provider takes.
+func (s *Service) Offers(ctx context.Context) ([]Offer, Available, error) {
+	av := s.Available(ctx)
+	out, err := s.offers(ctx, av)
+	return out, av, err
+}
+
+func (s *Service) offers(ctx context.Context, av Available) ([]Offer, error) {
+	if !av.Any() {
+		return nil, nil
+	}
+	ts, err := s.d.Store.Q.ListTariffsOnSale(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.d.Store.Q.ListAllTariffTerms(ctx)
+	if err != nil {
+		return nil, err
+	}
+	groups, gifts, err := s.contents(ctx, ts)
+	if err != nil {
+		return nil, err
+	}
+	var out []Offer
+	for _, t := range ts {
+		o := Offer{Tariff: t, Groups: groups[t.ID], Gifts: gifts[t.ID]}
+		terms := domain.TariffTerms(t, rows)
+		o.First = terms[0].Days
+		for _, term := range terms {
+			ot := OfferTerm{Days: term.Days}
+			ot.Stars, ot.Rub = av.prices(term.PriceStars, term.PriceRub)
+			if ot.Stars > 0 || ot.Rub > 0 {
+				o.Terms = append(o.Terms, ot)
+			}
+		}
+		if len(o.Terms) > 0 {
+			o.Stars, o.Rub = o.Terms[0].Stars, o.Terms[0].Rub
+			out = append(out, o)
+		}
+	}
+	return out, nil
+}
+
+// contents reads what the tariffs ts are made of, by tariff id: their groups (only a group
+// with a server of the tariff in it says anything to a buyer) and their gifts (only one that
+// adds to a quota the tariff gives, domain.PackageForTariff: what a payment will grant). Each
+// table is read once, whatever the number of tariffs.
+func (s *Service) contents(ctx context.Context, ts []db.Tariff) (map[int64][]OfferGroup, map[int64][]OfferGift, error) {
+	q := s.d.Store.Q
+	pools, err := q.ListTrafficPools(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	ins, err := q.ListInbounds(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	servers, err := domain.LoadServerBook(ctx, q)
+	if err != nil {
+		return nil, nil, err
+	}
+	tps, err := q.ListAllTariffPools(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	byTariff := map[int64][]db.TariffPool{}
+	for _, r := range tps {
+		byTariff[r.TariffID] = append(byTariff[r.TariffID], r)
+	}
+	packages, err := q.ListTrafficPackages(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	byID := make(map[int64]db.TrafficPackage, len(packages))
+	for _, p := range packages {
+		byID[p.ID] = p
+	}
+	giftIDs, err := domain.TariffGifts(ctx, q)
+	if err != nil {
+		return nil, nil, err
+	}
+	names := map[int64]string{}
+	for _, p := range pools {
+		names[p.ID] = p.Name
+	}
+	groups, gifts := map[int64][]OfferGroup{}, map[int64][]OfferGift{}
+	for _, t := range ts {
+		serves := servers.OfTariff(t.ID).Groups(ins)
+		for _, p := range pools {
+			if serves[p.ID] {
+				mode, limit := domain.TariffPoolMode(byTariff[t.ID], p.ID)
+				groups[t.ID] = append(groups[t.ID], OfferGroup{Name: p.Name, Mode: mode, Limit: limit.Int64})
+			}
+		}
+		for _, id := range giftIDs[t.ID] {
+			p, ok := byID[id]
+			if !ok || p.Archived != 0 || !domain.PackageForTariff(t, byTariff[t.ID], p, serves) {
+				continue
+			}
+			gifts[t.ID] = append(gifts[t.ID], OfferGift{Package: p, Pool: names[p.PoolID.Int64]})
+		}
+	}
+	return groups, gifts, nil
+}
+
+// Term is the offer's term of so many days; nil days: the tariff's first term, the one an
+// invoice without days is for (not there when no available provider takes its price).
+func (o Offer) Term(days *int64) (OfferTerm, bool) {
+	t, ok := o.Model().Term(days)
+	return OfferTerm(t), ok
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -196,11 +197,37 @@ func (h *handlers) applyNodeProfile(ctx context.Context, in *applyNodeProfileInp
 	if err != nil {
 		return nil, profileError(err)
 	}
+	for i := range results {
+		h.wordOutcome(&results[i])
+	}
 	h.d.Changes.SlotsChanged()
 	h.audit(ctx, sessionOf(ctx).AdminID, "node_profile.apply", "node_profile", strconv.FormatInt(in.ID, 10), map[string]any{"node_ids": in.Body.NodeIDs, "replace": in.Body.Replace})
 	out := &applyNodeProfileOutput{}
 	out.Body.Results = results
 	return out, nil
+}
+
+// wordOutcome says why a node got nothing of a profile as the API refuses the same inbound
+// alone: the code, and the value its text names. What is no refusal (the store, the network)
+// goes to the log and to the admin as internal: its text may hold what the panel does not
+// show, as hideInternal keeps it out of a 500.
+func (h *handlers) wordOutcome(r *domain.NodeApplyOutcome) {
+	if r.Err == nil {
+		return
+	}
+	var m *huma.ErrorModel
+	if !errors.As(inboundError(r.Err, false), &m) || m.Status >= http.StatusInternalServerError {
+		h.d.Log.Error("node profile: apply", "node", r.NodeID, "err", r.Err)
+		r.Error = "internal"
+		return
+	}
+	r.Error = m.Detail
+	if len(m.Errors) > 0 && m.Errors[0].Message != "" {
+		r.Error = m.Errors[0].Message
+		if v := m.Errors[0].Value; v != nil {
+			r.ErrorValue = fmt.Sprint(v)
+		}
+	}
 }
 
 func profileError(err error) error {

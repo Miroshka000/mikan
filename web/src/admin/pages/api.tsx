@@ -1,21 +1,22 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronLeft, Copy, KeyRound, Plus, Trash2 } from "lucide-react";
-import { lazy, Suspense, useEffect, useState, type FormEvent } from "react";
+import { lazy, Suspense, useState, type FormEvent } from "react";
 import { api, errorText, unwrap, type Schemas } from "../../api/client";
 import { meQuery, qk } from "../../api/hooks";
 import { useSupportMode } from "../../api/support";
 import { ClosedForSupport } from "../support-closed";
-import { Confirm, Drawer, DrawerFooter } from "../../components/overlay";
+import { Drawer, DrawerFooter, useConfirmAction } from "../../components/overlay";
 import { QueryBoundary } from "../../components/query";
-import { useToast } from "../../components/toast";
 import { Button, EmptyState, Field, PageHeader, Segmented, Skeleton } from "../../components/ui";
 import { t } from "../../i18n";
 import { useCopy } from "../../lib/copy";
+import { useRecordDrawer } from "../../lib/opening";
 import { fieldErrors } from "../../lib/fields";
 import { ago, dateShort } from "../../lib/format";
 import { CardHead } from "../../components/layout";
 import { Select } from "../../components/select";
+import { serverNow } from "../../lib/now";
 
 // The reference parses the whole OpenAPI spec: loaded only when the page opens.
 const ApiReference = lazy(() => import("./api-reference"));
@@ -45,20 +46,18 @@ export function ApiPage() {
 const expiries = [0, 30, 90, 365] as const;
 
 function KeysCard() {
-  const qc = useQueryClient();
-  const toast = useToast();
   const keys = useQuery({ queryKey: qk.apiKeys, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/api-keys", { signal })) });
   const [adding, setAdding] = useState(false);
+  const adder = useRecordDrawer(adding || null);
   const [made, setMade] = useState<string | null>(null);
-  const [revoking, setRevoking] = useState<APIKey | null>(null);
-  const revoke = useMutation({
-    mutationFn: (id: number) => unwrap(api.DELETE("/api/v1/api-keys/{id}", { params: { path: { id } } })),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk.apiKeys });
-      setRevoking(null);
-      toast.ok(t("apiPage.revoked"));
-    },
-    onError: (e) => toast.error(errorText(e)),
+  const revoking = useConfirmAction({
+    mutationFn: (k: APIKey) => unwrap(api.DELETE("/api/v1/api-keys/{id}", { params: { path: { id: k.id } } })),
+    invalidate: [qk.apiKeys],
+    okText: () => t("apiPage.revoked"),
+    title: (k) => t("apiPage.revokeTitle", { name: k.name }),
+    text: () => t("apiPage.revokeText"),
+    confirm: t("apiPage.revoke"),
+    danger: true,
   });
   return (
     <section className="card glass reveal">
@@ -76,30 +75,21 @@ function KeysCard() {
           ) : (
             <ul className="row-list">
               {list.map((k) => (
-                <KeyRow key={k.id} k={k} onRevoke={() => setRevoking(k)} />
+                <KeyRow key={k.id} k={k} onRevoke={() => revoking.ask(k)} />
               ))}
             </ul>
           )
         }
       </QueryBoundary>
-      <NewKeyDrawer open={adding} onOpenChange={setAdding} onMade={setMade} />
+      {adder.record ? <NewKeyDrawer key={adder.key} open={adder.open} onClose={() => setAdding(false)} onClosed={adder.onClosed} onMade={setMade} /> : null}
       <MadeKeyDrawer apiKey={made} onClose={() => setMade(null)} />
-      <Confirm
-        open={!!revoking}
-        onOpenChange={(v) => !v && setRevoking(null)}
-        title={t("apiPage.revokeTitle", { name: revoking?.name ?? "" })}
-        text={t("apiPage.revokeText")}
-        confirm={t("apiPage.revoke")}
-        danger
-        loading={revoke.isPending}
-        onConfirm={() => revoking && revoke.mutate(revoking.id)}
-      />
+      {revoking.dialog}
     </section>
   );
 }
 
 function KeyRow({ k, onRevoke }: { k: APIKey; onRevoke: () => void }) {
-  const expired = !!k.expires_at && new Date(k.expires_at).getTime() <= Date.now();
+  const expired = !!k.expires_at && new Date(k.expires_at).getTime() <= serverNow();
   return (
     <li className="flex flex-wrap items-center justify-between gap-3 py-3">
       <div className="min-w-0">
@@ -129,7 +119,12 @@ function KeyRow({ k, onRevoke }: { k: APIKey; onRevoke: () => void }) {
   );
 }
 
-function NewKeyDrawer({ open, onOpenChange, onMade }: { open: boolean; onOpenChange: (v: boolean) => void; onMade: (key: string) => void }) {
+/**
+ * A new key: mounted anew at each opening (useRecordDrawer) and let go once shut, so the admin's
+ * password and code stay no longer than the drawer, and a wider scope or a refusal from before
+ * is not carried over.
+ */
+function NewKeyDrawer({ open, onClose, onClosed, onMade }: { open: boolean; onClose: () => void; onClosed: () => void; onMade: (key: string) => void }) {
   const qc = useQueryClient();
   const [name, setName] = useState("");
   const [scope, setScope] = useState<Scope>("read");
@@ -140,35 +135,26 @@ function NewKeyDrawer({ open, onOpenChange, onMade }: { open: boolean; onOpenCha
   const totp = !!me.data?.admin.totp_enabled;
   const create = useMutation({
     mutationFn: () => unwrap(api.POST("/api/v1/api-keys", { body: { name: name.trim(), scope, expire_days: days, password, totp: code || undefined } })),
+    // The key is shown once: it is shown even when the answer comes after the drawer shut.
     onSuccess: (r) => {
       void qc.invalidateQueries({ queryKey: qk.apiKeys });
-      onOpenChange(false);
       onMade(r.key);
     },
   });
-  // Blank whenever the drawer opens or shuts, however it was closed: the admin's password and code
-  // stay in state no longer than the drawer, and a wider scope or a refusal from before is not carried over.
-  const { reset: resetCreate } = create;
-  useEffect(() => {
-    setName("");
-    setScope("read");
-    setDays(0);
-    setPassword("");
-    setCode("");
-    resetCreate();
-  }, [open, resetCreate]);
   const errors = fieldErrors(create.error);
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    create.mutate();
+    // The drawer shuts by the mutate's own callback: a late answer of an opening gone shuts nothing.
+    create.mutate(undefined, { onSuccess: onClose });
   };
   return (
     <Drawer
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(v) => !v && onClose()}
+      onClosed={onClosed}
       title={t("apiPage.newKey")}
       footer={
-        <DrawerFooter form="new-key" onCancel={() => onOpenChange(false)} loading={create.isPending} disabled={!name.trim() || !password || (totp && code.length !== 6)}>
+        <DrawerFooter form="new-key" onCancel={onClose} loading={create.isPending} disabled={!name.trim() || !password || (totp && code.length !== 6)}>
           {t("apiPage.create")}
         </DrawerFooter>
       }

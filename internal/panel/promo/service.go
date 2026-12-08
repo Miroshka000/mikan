@@ -71,10 +71,12 @@ var (
 	ErrNotBonus           = refuse("promo_not_bonus")
 )
 
+// MaxDays bounds a days bonus, MaxDiscountTTL (seconds) how long a discount stays reserved
+// for its invoice.
 const (
-	maxPromoDays          int64 = 36500
-	maxDiscountTTLSeconds int64 = 30 * 24 * 60 * 60
-	defaultDiscountTTL          = 30 * time.Minute
+	MaxDays            int64 = 36500
+	MaxDiscountTTL     int64 = 30 * 24 * 60 * 60
+	defaultDiscountTTL       = 30 * time.Minute
 )
 
 type Service struct {
@@ -210,7 +212,7 @@ func (s *Service) Validate(ctx context.Context, tgID, userID, tariffID, amount i
 }
 
 func validateDiscount(p db.PromoCode, tariffID, amount int64, currency string) error {
-	if (p.Type == "percent" && (p.Value < 1 || p.Value > 100)) || (p.Type == "fixed" && p.Value < 1) || p.DiscountTtl > maxDiscountTTLSeconds {
+	if (p.Type == "percent" && (p.Value < 1 || p.Value > 100)) || (p.Type == "fixed" && p.Value < 1) || p.DiscountTtl > MaxDiscountTTL {
 		return ErrInvalidValue
 	}
 	ids, err := tariffs(p)
@@ -264,7 +266,9 @@ func discountAmount(p db.PromoCode, original int64) int64 {
 // same amount with integer-safe percentage arithmetic and maximum-discount handling.
 func DiscountAmount(p db.PromoCode, original int64) int64 { return discountAmount(p, original) }
 
-// ReserveDiscount atomically reserves one use and records the discount alongside the payment.
+// ReserveDiscount reserves one use and records the discount alongside the payment, on q:
+// the caller's transaction that creates the payment. A failure there rolls the use back
+// with the payment, so nothing here gives it back by hand.
 func (s *Service) ReserveDiscount(ctx context.Context, q *db.Queries, tgID, userID, tariffID, amount int64, currency, code string, paymentID int64) (Discount, error) {
 	if strings.TrimSpace(code) == "" {
 		return Discount{}, nil
@@ -304,7 +308,6 @@ func (s *Service) ReserveDiscount(ctx context.Context, q *db.Queries, tgID, user
 		Status: RedemptionReserved, RedeemedAt: s.Now().Unix(), ExpiresAt: expires, DiscountAmount: d, OriginalAmount: amount, FinalAmount: amount - d, Currency: currency, Note: p.Description,
 	})
 	if err != nil {
-		_, _ = q.DecrementPromoUse(ctx, p.ID)
 		return Discount{}, err
 	}
 	return Discount{PromoID: p.ID, Code: p.Code, Amount: d, Final: amount - d, Currency: currency}, nil
@@ -330,7 +333,7 @@ func (s *Service) RedeemBonus(ctx context.Context, tgID, userID int64, code stri
 		if p.Type != "days" && p.Type != "traffic" {
 			return ErrNotBonus
 		}
-		if p.Type == "days" && (p.Value < 1 || p.Value > maxPromoDays) {
+		if p.Type == "days" && (p.Value < 1 || p.Value > MaxDays) {
 			return ErrInvalidValue
 		}
 		u, err := q.GetUser(ctx, userID)
@@ -404,28 +407,30 @@ func (s *Service) GetPaymentRedemption(ctx context.Context, paymentID int64) (db
 	return s.Store.Q.GetPromoRedemptionByPayment(ctx, sql.NullInt64{Int64: paymentID, Valid: paymentID != 0})
 }
 
+// ReleasePayment gives back the use a closed payment's code holds (failed, expired,
+// refunded), on a transaction of its own.
 func (s *Service) ReleasePayment(ctx context.Context, paymentID int64) error {
-	return s.Store.Tx(ctx, func(q *db.Queries) error {
-		r, err := q.GetPromoRedemptionByPayment(ctx, sql.NullInt64{Int64: paymentID, Valid: paymentID != 0})
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if r.Status != RedemptionReserved {
-			return nil
-		}
-		n, err := q.ReleasePromoRedemptionForClosedPayment(ctx, r.ID)
-		if err != nil {
-			return err
-		}
-		if n == 0 {
-			return nil
-		}
-		_, err = q.DecrementPromoUse(ctx, r.PromoID)
+	return s.Store.Tx(ctx, func(q *db.Queries) error { return s.ReleaseReserved(ctx, q, paymentID) })
+}
+
+// ReleaseReserved is ReleasePayment on q's transaction: the one that closes the payment.
+func (s *Service) ReleaseReserved(ctx context.Context, q *db.Queries, paymentID int64) error {
+	r, err := q.GetPromoRedemptionByPayment(ctx, sql.NullInt64{Int64: paymentID, Valid: paymentID != 0})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
 		return err
-	})
+	}
+	if r.Status != RedemptionReserved {
+		return nil
+	}
+	n, err := q.ReleasePromoRedemptionForClosedPayment(ctx, r.ID)
+	if err != nil || n == 0 {
+		return err
+	}
+	_, err = q.DecrementPromoUse(ctx, r.PromoID)
+	return err
 }
 
 // ReleaseApplied gives back the use of a code whose payment was applied and then refunded,

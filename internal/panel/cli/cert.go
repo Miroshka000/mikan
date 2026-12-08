@@ -22,7 +22,7 @@ import (
 // certCmd installs the admin's own certificate from the server (GitHub issue #9): the
 // host's `mikan cert set` pipes the chain and the key in, which suits a certbot or
 // acme.sh renewal hook. The running panel is told to serve it at once.
-func certCmd(ctx context.Context, st *store.Store, set *settings.Settings, dataDir string, args []string, stdin io.Reader, stdout io.Writer) error {
+func certCmd(ctx context.Context, st *store.Store, set *settings.Settings, dataDir string, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		return errors.New("mikan admin cert set|clear|show [--node NODE]; set reads the chain and the key (PEM) on stdin")
 	}
@@ -84,7 +84,7 @@ func certCmd(ctx context.Context, st *store.Store, set *settings.Settings, dataD
 			describe(stdout, target, tlscert.Describe(cert, host, now))
 			reloadPanel(stdout)
 		}
-		_ = audit.Write(ctx, st.Q, now, audit.Entry{Action: "cli.certificate", TargetType: "certificate", TargetID: target, Details: map[string]any{"kind": "custom"}})
+		journal(ctx, st, audit.Entry{Action: "cli.certificate", TargetType: "certificate", TargetID: target, Details: map[string]any{"kind": "custom"}}, stderr)
 		return nil
 	case "clear":
 		var err error
@@ -100,7 +100,7 @@ func certCmd(ctx context.Context, st *store.Store, set *settings.Settings, dataD
 		if *node == 0 {
 			reloadPanel(stdout)
 		}
-		_ = audit.Write(ctx, st.Q, now, audit.Entry{Action: "cli.certificate", TargetType: "certificate", TargetID: target, Details: map[string]any{"kind": "automatic"}})
+		journal(ctx, st, audit.Entry{Action: "cli.certificate", TargetType: "certificate", TargetID: target, Details: map[string]any{"kind": "automatic"}}, stderr)
 		return nil
 	case "show":
 		var (
@@ -152,10 +152,20 @@ func describe(w io.Writer, target string, i tlscert.Info) {
 	fmt.Fprintf(w, "Own certificate of %s: %s, by %s, until %s (%s).\n", target, strings.Join(i.Names, ", "), i.Issuer, i.NotAfter.Format("2006-01-02"), trust)
 }
 
-// reloadPanel asks the running panel (process 1 of the container) to serve the files
-// now; without it the panel notices them within half a minute anyway.
+// signalPanel asks the running panel, process 1 of its container, to serve the files now. A
+// variable for the tests: where they run as process 1 (in a container), that is go test.
+var signalPanel = func() error {
+	p, err := os.FindProcess(1)
+	if err != nil {
+		return err
+	}
+	return p.Signal(syscall.SIGHUP)
+}
+
+// reloadPanel has the panel serve the files now; without it the panel notices them within
+// half a minute anyway.
 func reloadPanel(w io.Writer) {
-	if p, err := os.FindProcess(1); err == nil && p.Signal(syscall.SIGHUP) == nil {
+	if signalPanel() == nil {
 		fmt.Fprintln(w, "The panel serves it now.")
 		return
 	}

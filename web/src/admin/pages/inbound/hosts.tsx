@@ -1,18 +1,20 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
-import { api, unwrap, type Inbound, type Schemas } from "../../../api/client";
+import { useState, type KeyboardEvent } from "react";
+import { api, errorText, unwrap, type Inbound, type Schemas } from "../../../api/client";
 import { qk } from "../../../api/hooks";
 import { FingerprintSelect } from "../../../components/fingerprint-select";
 import { Confirm } from "../../../components/overlay";
+import { Refusals } from "../../../components/refusals";
 import { Select } from "../../../components/select";
 import { SwitchRow } from "../../../components/switch";
 import { useToast } from "../../../components/toast";
 import { Button, Field } from "../../../components/ui";
 import { t } from "../../../i18n";
 import { fingerprintLabel } from "../../../lib/fingerprints";
-import { onFormError } from "../../../lib/fields";
+import { formErrors, looseErrors, onFormError } from "../../../lib/fields";
 import { TITLE_VARS, unknownVars } from "../../../lib/title-vars";
+import { typedPort } from "../../../lib/validate";
 import { hostGroupsBody, HostGroupsField, type HostGroups } from "./host-groups";
 
 type Host = Schemas["HostView"];
@@ -91,6 +93,28 @@ function ownFieldsOf(inbound: Inbound): OwnFieldsCan {
     cdn: inbound.cdn_possible,
     // The panel's word: TLS on the node's certificate; REALITY's hello carries another site's name.
     fragment: inbound.host_fragment,
+  };
+}
+
+/** The keys of the refusals the own fields show under them; mux covers its protocol too. */
+function ownErrorPaths(can: OwnFieldsCan): string[] {
+  const optional = [can.sni && "snis", can.alpn && "alpn", can.mux && "mux", can.cdn && "cdn", can.fragment && "fragment"].filter((p): p is string => !!p);
+  return ["name", "addresses", "ip_version", "states", "trial", "group_mode", "groups", ...optional];
+}
+
+/** The inputs Enter sends a form from: the ones typed in, not a box or a button. */
+const NOT_TYPED = new Set(["checkbox", "radio", "button", "submit", "reset", "file", "range", "color"]);
+
+/**
+ * Enter in a field of a host's row saves the row. The rows sit inside the protocol's form, which
+ * Enter would send instead: the protocol saved or closed, and a new row's draft lost.
+ */
+function saveOnEnter(save: () => void) {
+  return (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+    if (!(e.target instanceof HTMLInputElement) || NOT_TYPED.has(e.target.type)) return;
+    e.preventDefault();
+    save();
   };
 }
 
@@ -183,14 +207,15 @@ function DefaultHostRow({ inbound, host }: { inbound: Inbound; host: Host }) {
       toast.ok(t("inbounds.hosts.saved"));
       void qc.invalidateQueries({ queryKey: qk.inbounds });
     },
-    onError: (e) => onFormError(e, toast, setErrors),
+    onError: (e) => onFormError(e, toast, (fields) => setErrors(formErrors(fields))),
   });
   return (
-    <div className="space-y-3 rounded-lg border border-[var(--hairline)] p-3">
+    <div className="space-y-3 rounded-lg border border-[var(--hairline)] p-3" onKeyDown={saveOnEnter(() => !save.isPending && save.mutate())}>
       <div className="text-sm">
         <span className="font-semibold">{t("inbounds.hosts.default")}</span> <span className="mono text-[var(--ink-500)]">{describe(host, inbound)}</span>
         <p className="text-xs text-[var(--ink-500)]">{t("inbounds.hosts.defaultHint")}</p>
       </div>
+      <Refusals list={looseErrors(errors, ownErrorPaths(can))} className="" />
       <OwnFields
         uid={`host-${inbound.id}-default`}
         f={f}
@@ -368,7 +393,7 @@ function HostRow({ inbound, initial, defaultFingerprint, onDone }: { inbound: In
       toast.ok(t("inbounds.hosts.saved"));
       done();
     },
-    onError: (e) => onFormError(e, toast, setErrors),
+    onError: (e) => onFormError(e, toast, (fields) => setErrors(formErrors(fields))),
   });
   const remove = useMutation({
     mutationFn: () => unwrap(api.DELETE("/api/v1/inbounds/{id}/hosts/{host_id}", { params: { path: { id: inbound.id, host_id: f.id } } })),
@@ -377,11 +402,15 @@ function HostRow({ inbound, initial, defaultFingerprint, onDone }: { inbound: In
       toast.ok(t("inbounds.hosts.deleted"));
       done();
     },
-    onError: (e) => onFormError(e, toast),
+    // A refusal of the delete is not of a field of the row: a toast says it.
+    onError: (e) => toast.error(errorText(e)),
   });
+  const can = ownFieldsOf(inbound);
+  // The address fields of the row, and its own fields.
+  const shown = ["address", "port", ...(inbound.client_sni ? ["sni"] : []), ...(inbound.client_host ? ["host"] : []), ...(inbound.fingerprint !== undefined ? ["fingerprint"] : []), ...ownErrorPaths(can)];
   const submit = () => {
-    const port = f.port.trim() === "" ? 0 : Number(f.port.trim());
-    if (!Number.isInteger(port) || port < 0 || port > 65535) {
+    const port = typedPort(f.port, 0);
+    if (port === null) {
       setErrors({ port: t("errors.api.config_client_port") });
       return;
     }
@@ -391,11 +420,12 @@ function HostRow({ inbound, initial, defaultFingerprint, onDone }: { inbound: In
       sni: inbound.client_sni ? f.sni.trim() : "",
       host: inbound.client_host ? f.host.trim() : "",
       fingerprint: inbound.fingerprint !== undefined ? f.fingerprint.trim() : "",
-      ...ownBody(f, ownFieldsOf(inbound)),
+      ...ownBody(f, can),
     });
   };
   return (
-    <div className="space-y-3 rounded-lg border border-[var(--hairline)] p-3">
+    <div className="space-y-3 rounded-lg border border-[var(--hairline)] p-3" onKeyDown={saveOnEnter(() => fpOK && !save.isPending && submit())}>
+      <Refusals list={looseErrors(errors, shown)} className="" />
       <div className="grid gap-3 sm:grid-cols-[1fr_120px]">
         <Field label={t("inbounds.clientServer")} htmlFor={`${uid}-address`} error={errors.address}>
           <input
@@ -462,7 +492,7 @@ function HostRow({ inbound, initial, defaultFingerprint, onDone }: { inbound: In
           />
         </Field>
       ) : null}
-      <OwnFields uid={uid} f={f} set={set} can={ownFieldsOf(inbound)} errors={errors} inbound={inbound} />
+      <OwnFields uid={uid} f={f} set={set} can={can} errors={errors} inbound={inbound} />
       <div className="flex flex-wrap gap-2">
         <Button type="button" size="sm" variant="primary" loading={save.isPending} disabled={!fpOK} onClick={submit}>
           {t("common.save")}

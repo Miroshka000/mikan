@@ -4,15 +4,15 @@ import { Select } from "../../../../components/select";
 import { Button, ErrorState, Skeleton } from "../../../../components/ui";
 import { t, useLocale } from "../../../../i18n";
 import { useCatalog } from "./catalog";
-import { MAX_LISTS, type List, type Routes, type SetRoutes } from "./model";
+import { freeListName, MAX_LISTS, withListPatch, type List, type Routes, type SetRoutes } from "./model";
 import { TargetSelect } from "./targets";
 
 /** The own rule lists by link, and the apps that go past the tunnel. error is the refusal of the lists. */
 export function ListsPart({ routes, setRoutes, error }: { routes: Routes; setRoutes: SetRoutes; error?: string }) {
   const catalog = useCatalog();
   const locale = useLocale();
-  const setList = (i: number, patch: Partial<List>) => setRoutes((r) => ({ ...r, lists: (r.lists ?? []).map((l, j) => (j === i ? { ...l, ...patch } : l)) }));
-  const addList = () => setRoutes((r) => ({ ...r, lists: [...(r.lists ?? []), { name: `list-${(r.lists?.length ?? 0) + 1}`, url: "", behavior: "classical", format: "yaml", target: "vpn" }] }));
+  const setList = (i: number, patch: Partial<List>) => setRoutes((r) => ({ ...r, lists: (r.lists ?? []).map((l, j) => (j === i ? withListPatch(l, patch) : l)) }));
+  const addList = () => setRoutes((r) => ({ ...r, lists: [...(r.lists ?? []), { name: freeListName(r.lists ?? []), url: "", behavior: "classical", format: "yaml", target: "vpn" }] }));
   const dropList = (i: number) => setRoutes((r) => ({ ...r, lists: (r.lists ?? []).filter((_, j) => j !== i) }));
   const toggleDirect = (id: string) =>
     setRoutes((r) => {
@@ -37,7 +37,10 @@ export function ListsPart({ routes, setRoutes, error }: { routes: Routes; setRou
                 <Select className="input max-w-[110px]" value={l.format} onChange={(e) => setList(i, { format: e.target.value })} aria-label={t("settings.routesListFormat")}>
                   <option value="yaml">YAML</option>
                   <option value="text">TXT</option>
-                  <option value="mrs">MRS</option>
+                  {/* MRS holds only domains or addresses: not a list of rules of any kind. */}
+                  <option value="mrs" disabled={l.behavior === "classical"}>
+                    MRS
+                  </option>
                 </Select>
                 <TargetSelect id={`s-list-${i}`} value={l.target} onChange={(v) => setList(i, { target: v })} follow={false} label={t("settings.routesListTarget")} />
                 <Button variant="ghost" className="ml-auto" onClick={() => dropList(i)} aria-label={t("settings.routesListRemoveNamed", { name: l.name })}>

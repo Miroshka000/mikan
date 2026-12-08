@@ -1,6 +1,6 @@
 // The order of the tariffs as the order panel keeps it: a draft of ids over the list the panel has.
 import { sameOrder } from "../server-order/model";
-import { moved } from "../settings/sub-page/reorder";
+import { moved } from "../../../lib/reorder";
 
 /** The tariffs' ids in the order buyers see them: by sort, then by id. The input is not changed. */
 export function tariffOrder(tariffs: readonly { id: number; sort: number }[]): number[] {
@@ -24,4 +24,9 @@ export function moveId(ids: readonly number[], i: number, step: -1 | 1): number[
 /** The order differs from the saved one: another length or any place. */
 export function orderChanged(ids: readonly number[], saved: readonly number[]): boolean {
   return !sameOrder(ids, saved);
+}
+
+/** An order to keep as a draft over the saved one: none when it is the saved order itself. */
+export function draftOrder(next: number[], saved: readonly number[]): number[] | null {
+  return sameOrder(next, saved) ? null : next;
 }

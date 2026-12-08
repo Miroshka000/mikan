@@ -6,6 +6,16 @@ export function same(a: unknown, b: unknown): boolean {
 }
 
 /**
+ * The updater of a draft for the server's answer to its save: the draft becomes `saved`, the
+ * value the server keeps for `sent` (trimmed, in capitals), only while it is still what was
+ * sent. The save bar leaves the fields open, and an edit typed while the save was under way
+ * stays an edit, with the bar to save it: setDraft(commit(formOf(answer), sent)).
+ */
+export function commit<T>(saved: T, sent: T): (cur: T) => T {
+  return (cur) => (same(cur, sent) ? saved : cur);
+}
+
+/**
  * A form's draft next to the value the server holds.
  *
  * `source` is what the form starts from, rebuilt on every render from the query's data

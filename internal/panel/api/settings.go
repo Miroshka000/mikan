@@ -1,36 +1,20 @@
 package api
 
 import (
-	"cmp"
 	"context"
-	"database/sql"
-	"errors"
 	"net/http"
-	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"mikan/internal/frontpage"
-	"mikan/internal/hostname"
 	"mikan/internal/panel/acme"
-	"mikan/internal/panel/dnscheck"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/secure"
 	"mikan/internal/panel/selfaddr"
-	"mikan/internal/panel/server"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store/db"
-	"mikan/internal/panel/subsrc"
-	"mikan/internal/proto"
-	"mikan/internal/release"
-	submodel "mikan/internal/sub/model"
 	"mikan/internal/sub/routing"
-	"mikan/internal/sub/serve"
-	"mikan/internal/sub/xray"
-	"mikan/internal/textutil"
 )
 
 type SettingsView struct {
@@ -233,200 +217,6 @@ func (h *handlers) renewCertificate(ctx context.Context, _ *struct{}) (*certific
 	return &certificateOutput{Body: st}, nil
 }
 
-func (h *handlers) readSettings(ctx context.Context) (SettingsView, error) {
-	var v SettingsView
-	var err error
-	get := func(key string, dst *string) {
-		if err == nil {
-			*dst, _, err = settings.Get[string](ctx, h.d.Settings, key)
-		}
-	}
-	get(settings.KeyBrand, &v.Brand)
-	get(settings.KeyPanelAppName, &v.PanelAppName)
-	get(settings.KeySupportURL, &v.SupportURL)
-	get(settings.KeySubTitle, &v.SubTitle)
-	get(settings.KeyAnnounce, &v.Announce)
-	get(settings.KeyAnnounceURL, &v.AnnounceURL)
-	get(settings.KeyBrandAccent, &v.BrandAccent)
-	get(settings.KeyBrandLogo, &v.BrandLogoURL)
-	get(settings.KeyHappRouting, &v.HappRouting)
-	get(settings.KeyHappProvider, &v.HappProviderID)
-	get(settings.KeyHappCrypt, &v.HappCrypt)
-	get(settings.KeyPublicHost, &v.PublicHost)
-	get(settings.KeyDomain, &v.Domain)
-	get(settings.KeySubDomain, &v.SubDomain)
-	if err == nil {
-		v.SubExternal, _, err = settings.Get[bool](ctx, h.d.Settings, settings.KeySubExternal)
-	}
-	get(settings.KeyGroupMain, &v.SubGroupMain)
-	get(settings.KeyGroupAuto, &v.SubGroupAuto)
-	get(settings.KeyRouting, &v.SubRouting)
-	get(settings.KeyRules, &v.SubRules)
-	v.SubRouting = string(routing.ParseMode(v.SubRouting))
-	if err == nil {
-		v.SubRoutes, _, err = settings.Get[routing.Routes](ctx, h.d.Settings, settings.KeyRoutes)
-	}
-	get(settings.KeyFingerprint, &v.Fingerprint)
-	if !proto.ValidFingerprint(v.Fingerprint) {
-		v.Fingerprint = proto.DefaultFingerprint
-	}
-	get(settings.KeyTLSFragment, &v.TLSFragment)
-	v.TLSFragment = cmp.Or(domain.TLSFragment(v.TLSFragment), "off")
-	if err != nil {
-		return v, err
-	}
-	if v.DefaultLang, err = h.d.Settings.Lang(ctx); err != nil {
-		return v, err
-	}
-	g := submodel.GroupNames{Main: v.SubGroupMain, Auto: v.SubGroupAuto}.WithDefaults(v.DefaultLang)
-	v.SubGroupMain, v.SubGroupAuto = g.Main, g.Auto
-	v.RuleTargets = routing.RuleTargets(g)
-	if v.DefaultLang == "" {
-		v.DefaultLang = "auto"
-	}
-	if v.DefaultNodeMode, err = domain.DefaultNodeMode(ctx, h.d.Store.Q); err != nil {
-		return v, err
-	}
-	if v.ModeWizardDone, _, err = settings.Get[bool](ctx, h.d.Settings, settings.KeyModeWizardDone); err != nil {
-		return v, err
-	}
-	if v.PanelPort, _, err = settings.Get[int](ctx, h.d.Settings, settings.KeyPanelPort); err != nil {
-		return v, err
-	}
-	if v.SubPort, _, err = settings.Get[int](ctx, h.d.Settings, settings.KeySubPort); err != nil {
-		return v, err
-	}
-	if v.SubPort > 0 && h.d.SubPortError != nil {
-		v.SubPortError = h.d.SubPortError()
-	}
-	if v.QuietHourUTC, _, err = settings.Get[int](ctx, h.d.Settings, settings.KeyQuietHour); err != nil {
-		return v, err
-	}
-	if v.AutoAddress, err = h.d.Settings.On(ctx, settings.AutoAddress); err != nil {
-		return v, err
-	}
-	if v.AutoNodeAddress, err = h.d.Settings.On(ctx, settings.AutoNodeAddress); err != nil {
-		return v, err
-	}
-	if h.d.AddressCheck != nil {
-		st := h.d.AddressCheck()
-		v.AddressCheck = &st
-	}
-	if v.AutoPort, err = h.d.Settings.On(ctx, settings.AutoPort); err != nil {
-		return v, err
-	}
-	if v.AutoSNI, err = h.d.Settings.On(ctx, settings.AutoSNI); err != nil {
-		return v, err
-	}
-	if v.DeviceReports, err = h.d.Settings.On(ctx, settings.DeviceReports); err != nil {
-		return v, err
-	}
-	if v.AnyPort, err = h.d.Settings.On(ctx, settings.AnyPort); err != nil {
-		return v, err
-	}
-	if v.SupportAccess, err = h.d.Settings.On(ctx, settings.SupportAccess); err != nil {
-		return v, err
-	}
-	if v.WideScan, err = h.d.Settings.On(ctx, settings.WideScan); err != nil {
-		return v, err
-	}
-	if v.DeviceBinding, err = h.d.Settings.On(ctx, settings.DeviceBinding); err != nil {
-		return v, err
-	}
-	if v.RequireHWID, err = h.d.Settings.On(ctx, settings.RequireHWID); err != nil {
-		return v, err
-	}
-	if v.DeviceUnbind, err = domain.LoadUnbindRules(ctx, h.d.Settings); err != nil {
-		return v, err
-	}
-	if v.LinkReissue, err = domain.LoadReissueRules(ctx, h.d.Settings); err != nil {
-		return v, err
-	}
-	if v.PaymentAccess, err = domain.LoadPaymentAccess(ctx, h.d.Settings); err != nil {
-		return v, err
-	}
-	if v.InactiveServer, err = h.d.Settings.On(ctx, settings.InactiveServer); err != nil {
-		return v, err
-	}
-	if v.XrayJSON, err = h.d.Settings.On(ctx, settings.XrayJSON); err != nil {
-		return v, err
-	}
-	get(settings.KeyInactiveText, &v.InactiveText)
-	v.SubLogDays = subsrc.LogDays(ctx, h.d.Settings)
-	get(settings.KeySiteTemplate, &v.SiteTemplate)
-	v.SitePage = frontpage.Page(frontpage.Custom) != nil
-	if h.d.DataDir != "" {
-		v.SiteOwn = server.HasOwnSite(filepath.Join(h.d.DataDir, "www"))
-	}
-	if v.AppBranding, err = h.d.Settings.On(ctx, settings.AppBranding); err != nil {
-		return v, err
-	}
-	if v.HappHideSettings, err = h.d.Settings.On(ctx, settings.HappHide); err != nil {
-		return v, err
-	}
-	v.HappCrypt = cmp.Or(v.HappCrypt, "off")
-	if v.Brand == "" {
-		v.Brand = "VPN"
-	}
-	paths, err := h.d.Settings.Paths(ctx)
-	if err != nil {
-		return v, err
-	}
-	// The addresses carry the secret path segments: not for a key that may only read.
-	if !hidesSecrets(ctx) {
-		ep, err := h.d.Settings.Endpoint(ctx)
-		if err != nil {
-			return v, err
-		}
-		sub, err := h.d.Settings.SubEndpoint(ctx)
-		if err != nil {
-			return v, err
-		}
-		if u := ep.URL(); u != "" {
-			v.AdminURL = u + "/" + paths.Admin + "/"
-			v.SubInstallCommand = release.SubCommand(h.d.Version, u, paths.Sub)
-		}
-		if u := sub.URL(); u != "" {
-			v.SubBaseURL = u + "/" + paths.Sub + "/"
-		}
-	}
-	v.Certificate = acme.Status{Kind: "self-signed", WantCA: acme.CALetsEncrypt}
-	if h.d.Cert != nil {
-		v.Certificate = h.d.Cert()
-	}
-	v.FormerDomains = []acme.FormerStatus{}
-	if h.d.Formers != nil {
-		v.FormerDomains = append(v.FormerDomains, h.d.Formers()...)
-	} else {
-		list, err := h.d.Settings.Formers(ctx)
-		if err != nil {
-			return v, err
-		}
-		for _, f := range list {
-			v.FormerDomains = append(v.FormerDomains, acme.FormerStatus{Name: f.Name, Sub: f.Sub, Since: time.Unix(f.Since, 0), Kind: "none"})
-		}
-	}
-	if h.d.SubCerts != nil && !v.SubExternal {
-		st := h.d.SubCerts.Status()
-		v.SubCertificate = &st
-	}
-	if v.ACMECA, err = acme.ChosenCA(ctx, h.d.Settings); err != nil {
-		return v, err
-	}
-	if v.ACMEEmail, err = h.d.Settings.String(ctx, settings.KeyACMEEmail); err != nil {
-		return v, err
-	}
-	if v.ACMEEABKID, err = h.d.Settings.String(ctx, settings.KeyACMEEABKID); err != nil {
-		return v, err
-	}
-	hmac, err := h.d.Settings.String(ctx, settings.KeyACMEEABHMAC)
-	if err != nil {
-		return v, err
-	}
-	v.ACMEEABHMAC = hmac != ""
-	return v, nil
-}
-
 func (h *handlers) getSettings(ctx context.Context, _ *struct{}) (*settingsOutput, error) {
 	v, err := h.readSettings(ctx)
 	if err != nil {
@@ -436,183 +226,13 @@ func (h *handlers) getSettings(ctx context.Context, _ *struct{}) (*settingsOutpu
 }
 
 func (h *handlers) updateSettings(ctx context.Context, in *patchSettingsInput) (*settingsOutput, error) {
-	// The admin's own page can be chosen once there is one.
-	if t := in.Body.SiteTemplate; t != nil && *t == frontpage.Custom && frontpage.Page(frontpage.Custom) == nil {
-		return nil, fieldErr("body.site_template", "bad_front_page")
-	}
 	b := &in.Body
-	for _, f := range settingFields {
-		if f.session && f.given(b) {
-			if err := requireSession(ctx, f.name); err != nil {
-				return nil, err
-			}
-		}
+	if err := mayPatchSettings(ctx, b); err != nil {
+		return nil, err
 	}
-	var details []error
-	if b.PaymentAccess != nil {
-		cfg := b.PaymentAccess
-		if err := cfg.Validate(); err != nil {
-			details = append(details, fieldDetail("body.sub_payment_access", err.Error(), nil))
-		} else if cfg.InboundID != 0 {
-			in, err := h.d.Store.Q.GetInbound(ctx, cfg.InboundID)
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return nil, err
-			}
-			if !cfg.Matches(in) {
-				details = append(details, fieldDetail("body.sub_payment_access.inbound_id", "payment_access_inbound", nil))
-			}
-		}
-	}
-	if b.PublicHost != nil && !hostname.Valid(*b.PublicHost) {
-		details = append(details, fieldDetail("body.public_host", "public_host_invalid", nil))
-	}
-	if b.DeviceUnbind != nil {
-		var fe *domain.FieldError
-		if err := b.DeviceUnbind.Validate(); errors.As(err, &fe) {
-			details = append(details, fieldDetail("body.device_unbind."+fe.Field, fe.Code, nil))
-		}
-	}
-	if b.LinkReissue != nil {
-		var fe *domain.FieldError
-		if err := b.LinkReissue.Validate(); errors.As(err, &fe) {
-			details = append(details, fieldDetail("body.link_reissue."+fe.Field, fe.Code, nil))
-		}
-	}
-	if b.Domain != nil && *b.Domain != "" && !hostname.Valid(*b.Domain) {
-		details = append(details, fieldDetail("body.domain", "domain_invalid", nil))
-	}
-	// The subscription domain is a name of its own: a CA certifies it apart from the panel's.
-	if b.SubDomain != nil {
-		if d := strings.TrimSpace(*b.SubDomain); d != "" && (!hostname.Name(d) || hostname.Reserved(d)) {
-			details = append(details, fieldDetail("body.sub_domain", "sub_domain_invalid", nil))
-		}
-	}
-	if b.SupportURL != nil && strings.TrimSpace(*b.SupportURL) != "" && !textutil.ValidLink(strings.TrimSpace(*b.SupportURL), serve.AppLinks) {
-		details = append(details, fieldDetail("body.support_url", "support_url_invalid", nil))
-	}
-	if b.AnnounceURL != nil && *b.AnnounceURL != "" && !textutil.ValidLink(strings.TrimSpace(*b.AnnounceURL), serve.AppLinks) {
-		details = append(details, fieldDetail("body.sub_announce_url", "support_url_invalid", nil))
-	}
-	// A {word} that is no variable stays as text: an old announcement may hold one.
-	if b.SubTitle != nil && strings.ContainsAny(*b.SubTitle, "\r\n") {
-		details = append(details, fieldDetail("body.sub_title", "one_line", nil))
-	}
-	// The announcement keeps its lines on the page and in the Mini App, a few of them.
-	if b.Announce != nil && strings.Count(*b.Announce, "\n") >= serve.AnnounceLines {
-		details = append(details, fieldDetail("body.sub_announce", "announce_lines", nil))
-	}
-	if b.BrandAccent != nil && *b.BrandAccent != "" && !serve.ValidAccent(strings.TrimSpace(*b.BrandAccent)) {
-		details = append(details, fieldDetail("body.brand_accent", "color_invalid", nil))
-	}
-	if b.BrandLogoURL != nil && *b.BrandLogoURL != "" && !textutil.ValidLink(strings.TrimSpace(*b.BrandLogoURL), serve.LogoLinks) {
-		details = append(details, fieldDetail("body.brand_logo_url", "url_invalid", nil))
-	}
-	if b.HappRouting != nil && strings.TrimSpace(*b.HappRouting) != "" && !xray.ValidHappRouting(strings.TrimSpace(*b.HappRouting)) {
-		details = append(details, fieldDetail("body.happ_routing", "happ_routing", nil))
-	}
-	if b.HappProvider != nil && strings.TrimSpace(*b.HappProvider) != "" && !serve.ValidHappProviderID(strings.TrimSpace(*b.HappProvider)) {
-		details = append(details, fieldDetail("body.happ_provider_id", "happ_provider_id", nil))
-	}
-	if b.HappHide != nil && *b.HappHide {
-		provider, _, err := settings.Get[string](ctx, h.d.Settings, settings.KeyHappProvider)
-		if err != nil {
-			return nil, err
-		}
-		if b.HappProvider != nil {
-			provider = strings.TrimSpace(*b.HappProvider)
-		}
-		if provider == "" {
-			details = append(details, fieldDetail("body.happ_hide_settings", "happ_needs_provider", nil))
-		}
-	}
-	// What the rules' and the routes' targets of a node or an inbound are checked by, read once.
-	var have func(routing.Target) bool
-	if b.SubRules != nil || b.SubRoutes != nil {
-		var err error
-		if have, err = h.targetsHave(ctx); err != nil {
-			return nil, err
-		}
-	}
-	if b.SubGroupMain != nil || b.SubGroupAuto != nil || b.SubRules != nil {
-		cur, err := subsrc.LoadGroups(ctx, h.d.Settings)
-		if err != nil {
-			return nil, err
-		}
-		next := cur
-		if b.SubGroupMain != nil {
-			next.Main = strings.TrimSpace(*b.SubGroupMain)
-		}
-		if b.SubGroupAuto != nil {
-			next.Auto = strings.TrimSpace(*b.SubGroupAuto)
-		}
-		if b.SubGroupMain != nil || b.SubGroupAuto != nil {
-			details = append(details, h.checkGroups(ctx, next)...)
-			d, err := h.groupInTemplateRules(ctx, cur, next, b.SubGroupMain != nil)
-			if err != nil {
-				return nil, err
-			}
-			if d != nil {
-				details = append(details, d)
-			}
-		}
-		d, err := h.checkRules(ctx, b, next, have)
-		if err != nil {
-			return nil, err
-		}
-		if d != nil {
-			details = append(details, d)
-		}
-	}
-	if b.SubPort != nil {
-		if d, err := h.checkSubPort(ctx, *b.SubPort); err != nil {
-			return nil, err
-		} else if d != nil {
-			details = append(details, d)
-		}
-	}
-	if b.SubRoutes != nil {
-		if err := b.SubRoutes.Check(have); err != nil {
-			details = append(details, fieldDetail("body.sub_routes", err.Error(), nil))
-		}
-	}
-	if b.ACMECA != nil || b.ACMEEmail != nil || b.ACMEEABKID != nil || b.ACMEEABHMAC != nil {
-		ds, err := h.checkCA(ctx, b.ACMECA, b.ACMEEmail, b.ACMEEABKID, b.ACMEEABHMAC)
-		if err != nil {
-			return nil, err
-		}
-		details = append(details, ds...)
-	}
-	// The domain must lead to this server: checked when it or the server's address changes,
-	// after the cheap checks, since it asks public DNS.
-	if (b.Domain != nil || b.PublicHost != nil) && len(details) == 0 {
-		cur, err := h.d.Settings.String(ctx, settings.KeyDomain)
-		if err != nil {
-			return nil, err
-		}
-		dom := cur
-		if b.Domain != nil {
-			dom = strings.TrimSpace(*b.Domain)
-		}
-		if dom != "" && (dom != cur || b.PublicHost != nil) {
-			host := ""
-			if b.PublicHost != nil {
-				host = strings.TrimSpace(*b.PublicHost)
-			} else if host, err = h.d.Settings.String(ctx, settings.KeyPublicHost); err != nil {
-				return nil, err
-			}
-			if d := h.domainHere(ctx, "body.domain", dom, dnscheck.Own(host)); d != nil {
-				details = append(details, d)
-			}
-		}
-	}
-	if (b.SubDomain != nil || b.SubExternal != nil || b.PublicHost != nil || b.Domain != nil) && len(details) == 0 {
-		ds, err := h.checkSubDomain(ctx, b)
-		if err != nil {
-			return nil, err
-		}
-		for _, d := range ds {
-			details = append(details, d)
-		}
+	details, err := h.checkSettings(ctx, b)
+	if err != nil {
+		return nil, err
 	}
 	// The address before the change: the names it leaves behind keep working (former names).
 	address := b.SubPort != nil || b.SubExternal != nil || b.SubDomain != nil || b.PublicHost != nil || b.Domain != nil
@@ -628,25 +248,49 @@ func (h *handlers) updateSettings(ctx context.Context, in *patchSettingsInput) (
 	if len(details) > 0 {
 		return nil, fieldErrs(details...)
 	}
-	// The port opens first: one that cannot be had changes nothing. If the settings then
-	// fail to save, the port is put back, so the server does not listen on one nobody saved.
+	if err := h.saveSettings(ctx, b, address, prev); err != nil {
+		return nil, err
+	}
+	h.followSettings(ctx, b, address)
+	h.audit(ctx, sessionOf(ctx).AdminID, "settings.update", "", "", settingsAudit(b, prev))
+	v, err := h.readSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &settingsOutput{Body: v}, nil
+}
+
+// saveSettings writes the body's settings. The port opens first: one that cannot be had
+// changes nothing. If the settings then fail to save, the port is put back, so the server
+// does not listen on one nobody saved.
+func (h *handlers) saveSettings(ctx context.Context, b *patchSettingsBody, address bool, prev settings.Address) error {
 	var oldPort int
 	if b.SubPort != nil {
 		if h.d.SubPort == nil {
-			return nil, huma.Error503ServiceUnavailable("sub_port_unavailable")
+			return huma.Error503ServiceUnavailable("sub_port_unavailable")
 		}
 		var err error
 		if oldPort, _, err = settings.Get[int](ctx, h.d.Settings, settings.KeySubPort); err != nil {
-			return nil, err
+			return err
 		}
 		if err := h.d.SubPort(*b.SubPort); err != nil {
-			return nil, fieldErrValue("body.sub_port", "sub_port_busy", *b.SubPort)
+			return fieldErrValue("body.sub_port", "sub_port_busy", *b.SubPort)
 		}
 	}
-	// Every setting of the request is written in one transaction: a failure in the middle
-	// leaves the settings as they were, not half changed. The values are written as given,
-	// read from nothing: READ COMMITTED.
-	err = h.d.Store.TxRC(ctx, func(q *db.Queries) error {
+	err := h.writeSettings(ctx, b, address, prev)
+	if err != nil && b.SubPort != nil {
+		if rerr := h.d.SubPort(oldPort); rerr != nil {
+			h.d.Log.Warn("sub port not put back", "port", oldPort, "err", rerr)
+		}
+	}
+	return err
+}
+
+// writeSettings writes every setting of the body in one transaction: a failure in the middle
+// leaves the settings as they were, not half changed. The values are written as given, read
+// from nothing: READ COMMITTED. A new address keeps the one before as a former name.
+func (h *handlers) writeSettings(ctx context.Context, b *patchSettingsBody, address bool, prev settings.Address) error {
+	return h.d.Store.TxRC(ctx, func(q *db.Queries) error {
 		set := settings.New(q)
 		for _, f := range settingFields {
 			if f.given(b) {
@@ -660,14 +304,10 @@ func (h *handlers) updateSettings(ctx context.Context, in *patchSettingsInput) (
 		}
 		return nil
 	})
-	if err != nil {
-		if b.SubPort != nil {
-			if rerr := h.d.SubPort(oldPort); rerr != nil {
-				h.d.Log.Warn("sub port not put back", "port", oldPort, "err", rerr)
-			}
-		}
-		return nil, err
-	}
+}
+
+// followSettings makes what hangs on the settings just saved follow them now.
+func (h *handlers) followSettings(ctx context.Context, b *patchSettingsBody, address bool) {
 	followCtx, cancelFollow := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancelFollow()
 	// What hangs on the address follows it now: the names left behind keep their
@@ -677,20 +317,7 @@ func (h *handlers) updateSettings(ctx context.Context, in *patchSettingsInput) (
 	}
 	// The domain is served at once: its requests, its certificate, ordered now.
 	if (b.SubDomain != nil || b.SubExternal != nil) && h.d.SubDomain != nil {
-		dom, readErr := h.d.Settings.String(followCtx, settings.KeySubDomain)
-		if readErr != nil {
-			h.d.Log.Warn("subscription domain not reloaded", "err", readErr)
-		} else {
-			external, _, readErr := settings.Get[bool](followCtx, h.d.Settings, settings.KeySubExternal)
-			if readErr != nil {
-				h.d.Log.Warn("subscription mode not reloaded", "err", readErr)
-			} else {
-				if external {
-					dom = ""
-				}
-				h.d.SubDomain(dom)
-			}
-		}
+		h.reloadSubDomain(followCtx)
 	}
 	// The panel's own node keeps the subscription port open to its users (nodesync.ownPorts).
 	if b.SubPort != nil || b.PaymentAccess != nil {
@@ -713,151 +340,53 @@ func (h *handlers) updateSettings(ctx context.Context, in *patchSettingsInput) (
 			h.d.Log.Warn("support sweep after the switch", "err", err)
 		}
 	}
-	auditDetails := map[string]any{}
+}
+
+// reloadSubDomain serves the subscription domain as saved: none while an external mikan-sub
+// serves it.
+func (h *handlers) reloadSubDomain(ctx context.Context) {
+	dom, err := h.d.Settings.String(ctx, settings.KeySubDomain)
+	if err != nil {
+		h.d.Log.Warn("subscription domain not reloaded", "err", err)
+		return
+	}
+	external, _, err := settings.Get[bool](ctx, h.d.Settings, settings.KeySubExternal)
+	if err != nil {
+		h.d.Log.Warn("subscription mode not reloaded", "err", err)
+		return
+	}
+	if external {
+		dom = ""
+	}
+	h.d.SubDomain(dom)
+}
+
+// settingsAudit is what the audit log keeps of a change of the settings; the HMAC key never
+// goes there, only the CA.
+func settingsAudit(b *patchSettingsBody, prev settings.Address) map[string]any {
+	details := map[string]any{}
 	if b.SubPort != nil {
-		auditDetails["sub_port"] = *b.SubPort
+		details["sub_port"] = *b.SubPort
 	}
 	if b.SubDomain != nil {
-		auditDetails["sub_domain"] = strings.TrimSpace(*b.SubDomain)
+		details["sub_domain"] = strings.TrimSpace(*b.SubDomain)
 	}
 	if b.Domain != nil && !strings.EqualFold(prev.Domain, strings.TrimSpace(*b.Domain)) {
-		auditDetails["domain"] = map[string]string{"from": prev.Domain, "to": strings.TrimSpace(*b.Domain)}
+		details["domain"] = map[string]string{"from": prev.Domain, "to": strings.TrimSpace(*b.Domain)}
 	}
 	if b.PublicHost != nil && !strings.EqualFold(prev.PublicHost, strings.TrimSpace(*b.PublicHost)) {
-		auditDetails["public_host"] = map[string]string{"from": prev.PublicHost, "to": strings.TrimSpace(*b.PublicHost)}
+		details["public_host"] = map[string]string{"from": prev.PublicHost, "to": strings.TrimSpace(*b.PublicHost)}
 	}
 	if b.SupportAccess != nil {
-		auditDetails["support_access"] = *b.SupportAccess
+		details["support_access"] = *b.SupportAccess
 	}
-	// The HMAC key never goes to the audit log, only the CA.
 	if b.ACMECA != nil {
-		auditDetails["acme_ca"] = *b.ACMECA
+		details["acme_ca"] = *b.ACMECA
 	}
-	if len(auditDetails) == 0 {
-		auditDetails = nil
+	if len(details) == 0 {
+		return nil
 	}
-	h.audit(ctx, sessionOf(ctx).AdminID, "settings.update", "", "", auditDetails)
-	v, err := h.readSettings(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return &settingsOutput{Body: v}, nil
-}
-
-// checkRules checks the rules against the groups next they will meet: the body's rules, their
-// targets of a node or an inbound by have too (targetsHave), or the saved ones when only a
-// group is renamed, which must not leave a rule pointing nowhere (group_in_rules). nil when
-// they read.
-func (h *handlers) checkRules(ctx context.Context, b *patchSettingsBody, next submodel.GroupNames, have func(routing.Target) bool) (*huma.ErrorDetail, error) {
-	var err error
-	if b.SubRules != nil {
-		_, err = routing.CheckRules(*b.SubRules, next, have)
-	} else {
-		saved, serr := h.d.Settings.String(ctx, settings.KeyRules)
-		if serr != nil {
-			return nil, serr
-		}
-		_, err = routing.ParseRules(saved, next)
-	}
-	var re *routing.RuleError
-	if err == nil || !errors.As(err, &re) {
-		return nil, err
-	}
-	field := "body.sub_rules"
-	if b.SubRules == nil {
-		field, re.Code = "body.sub_group_main", "group_in_rules"
-		if b.SubGroupMain == nil {
-			field = "body.sub_group_auto"
-		}
-	}
-	return fieldDetail(field, re.Code, re.Line), nil
-}
-
-// subPortReserved can never serve subscriptions: SSH, and 80 that Let's Encrypt needs.
-var subPortReserved = map[int]bool{22: true, 80: true}
-
-// checkSubPort says what is wrong with port as the subscription port, or nil: it has to
-// differ from the panel's port and stay clear of what the panel's own node listens on
-// over TCP (an inbound or the cascade relay), which shares the panel's server.
-func (h *handlers) checkSubPort(ctx context.Context, port int) (*huma.ErrorDetail, error) {
-	if port == 0 {
-		return nil, nil
-	}
-	if subPortReserved[port] {
-		return fieldDetail("body.sub_port", "sub_port_reserved", port), nil
-	}
-	nodes, err := h.d.Store.Q.ListNodes(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for _, n := range nodes {
-		if n.Address != "" {
-			continue
-		}
-		ports, err := domain.NodePorts(ctx, h.d.Store.Q, n)
-		if err != nil {
-			return nil, err
-		}
-		owner, busy := ports.Busy(strconv.Itoa(port), "tcp", domain.PortHolder{Kind: domain.PortSub})
-		switch {
-		case !busy:
-		case owner.Kind == domain.PortPanel:
-			return fieldDetail("body.sub_port", "sub_port_panel", port), nil
-		case owner.Kind == domain.PortRelay:
-			return fieldDetail("body.sub_port", "sub_port_relay", port), nil
-		case owner.Kind == domain.PortSNIRouter:
-			return fieldDetail("body.sub_port", "sub_port_sni_router", port), nil
-		default:
-			return fieldDetail("body.sub_port", "sub_port_inbound", owner.Name), nil
-		}
-	}
-	return nil, nil
-}
-
-// checkGroups: a profile with a group named like a proxy, a built-in policy or the
-// other group does not load in any Clash app.
-func (h *handlers) checkGroups(ctx context.Context, g submodel.GroupNames) []error {
-	var out []error
-	if err := submodel.ValidName(g.Main); err != nil {
-		out = append(out, fieldDetail("body.sub_group_main", err.Error(), nil))
-	}
-	if err := submodel.ValidName(g.Auto); err != nil {
-		out = append(out, fieldDetail("body.sub_group_auto", err.Error(), nil))
-	}
-	if strings.EqualFold(g.Auto, submodel.AliasGroup) {
-		out = append(out, fieldDetail("body.sub_group_auto", "group_alias_taken", submodel.AliasGroup))
-	}
-	if strings.EqualFold(g.Main, g.Auto) {
-		out = append(out, fieldDetail("body.sub_group_auto", "groups_same", nil))
-	}
-	if inbounds, err := h.d.Store.Q.ListInbounds(ctx); err == nil {
-		for _, in := range inbounds {
-			name := domain.ProxyName(in)
-			if strings.EqualFold(name, g.Main) {
-				out = append(out, fieldDetail("body.sub_group_main", "group_is_proxy", in.Name))
-			}
-			if strings.EqualFold(name, g.Auto) {
-				out = append(out, fieldDetail("body.sub_group_auto", "group_is_proxy", in.Name))
-			}
-		}
-	}
-	return out
-}
-
-// checkSubName validates an inbound's name in the subscription and returns an error
-// code, "" when the name is fine.
-func (h *handlers) checkSubName(ctx context.Context, name string) string {
-	if err := submodel.ValidName(name); err != nil {
-		return err.Error()
-	}
-	g, err := subsrc.LoadGroups(ctx, h.d.Settings)
-	if err != nil {
-		return ""
-	}
-	if err := g.CheckName(name); err != nil {
-		return err.Error()
-	}
-	return ""
+	return details
 }
 
 func (h *handlers) resetAdminPath(ctx context.Context, _ *struct{}) (*resetPathOutput, error) {
@@ -872,104 +401,4 @@ func (h *handlers) resetAdminPath(ctx context.Context, _ *struct{}) (*resetPathO
 	out := &resetPathOutput{}
 	out.Body.AdminURL = v.AdminURL
 	return out, nil
-}
-
-// checkCA: ZeroSSL needs an e-mail, Google an EAB key; what is given is checked for form.
-// What the request leaves out is the saved value.
-func (h *handlers) checkCA(ctx context.Context, ca, email, kid, hmac *string) ([]error, error) {
-	cur := func(v *string, key string) (string, error) {
-		if v != nil {
-			return strings.TrimSpace(*v), nil
-		}
-		return h.d.Settings.String(ctx, key)
-	}
-	chosen, err := acme.ChosenCA(ctx, h.d.Settings)
-	if err != nil {
-		return nil, err
-	}
-	if ca != nil {
-		chosen = *ca
-	}
-	e, err := cur(email, settings.KeyACMEEmail)
-	if err != nil {
-		return nil, err
-	}
-	k, err := cur(kid, settings.KeyACMEEABKID)
-	if err != nil {
-		return nil, err
-	}
-	m, err := cur(hmac, settings.KeyACMEEABHMAC)
-	if err != nil {
-		return nil, err
-	}
-	var out []error
-	if e != "" && !acme.ValidEmail(e) {
-		out = append(out, fieldDetail("body.acme_email", "email_invalid", nil))
-	}
-	if k != "" && !acme.ValidEABKID(k) {
-		out = append(out, fieldDetail("body.acme_eab_kid", "eab_kid_invalid", nil))
-	}
-	if m != "" && !acme.ValidEABKey(m) {
-		out = append(out, fieldDetail("body.acme_eab_hmac", "eab_hmac_invalid", nil))
-	}
-	switch chosen {
-	case acme.CAZeroSSL:
-		if e == "" {
-			out = append(out, fieldDetail("body.acme_email", "zerossl_email_required", nil))
-		}
-	case acme.CAGoogle:
-		if k == "" {
-			out = append(out, fieldDetail("body.acme_eab_kid", "google_eab_required", nil))
-		}
-		if m == "" {
-			out = append(out, fieldDetail("body.acme_eab_hmac", "google_eab_required", nil))
-		}
-	}
-	return out, nil
-}
-
-// stageNewNames gets the certificates of the names a change of the address brings ready
-// before it is saved: the panel's new name (its domain, or its address without one) and the
-// new subscription domain. A name that cannot have one yet is a field's error, with the
-// code of the CA's refusal as its value; cert_ordering when the order is still running.
-func (h *handlers) stageNewNames(ctx context.Context, prev settings.Address, b *patchSettingsBody) []error {
-	next := prev
-	if b.Domain != nil {
-		next.Domain = strings.TrimSpace(*b.Domain)
-	}
-	if b.PublicHost != nil {
-		next.PublicHost = strings.TrimSpace(*b.PublicHost)
-	}
-	if b.SubExternal != nil {
-		next.SubExternal = *b.SubExternal
-	}
-	if b.SubDomain != nil {
-		next.SubDomain = strings.TrimSpace(*b.SubDomain)
-	}
-	var out []error
-	field := "body.domain"
-	if b.Domain == nil {
-		field = "body.public_host"
-	}
-	if h.d.StageCert != nil && next.Identifier() != "" && !strings.EqualFold(prev.Identifier(), next.Identifier()) {
-		if d := stagedDetail(field, h.d.StageCert(ctx, next.Identifier(), renewWait)); d != nil {
-			out = append(out, d)
-		}
-	}
-	if h.d.StageSubCert != nil && !next.SubExternal && next.SubDomain != "" && (prev.SubExternal || !strings.EqualFold(prev.SubDomain, next.SubDomain)) {
-		if d := stagedDetail("body.sub_domain", h.d.StageSubCert(ctx, next.SubDomain, renewWait)); d != nil {
-			out = append(out, d)
-		}
-	}
-	return out
-}
-
-func stagedDetail(field string, s acme.Staged) *huma.ErrorDetail {
-	switch {
-	case s.OK:
-		return nil
-	case s.Ordering:
-		return fieldDetail(field, "cert_ordering", nil)
-	}
-	return fieldDetail(field, "cert_not_ready", s.Code)
 }

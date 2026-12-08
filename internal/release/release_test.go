@@ -11,6 +11,35 @@ import (
 	"time"
 )
 
+// The command to install a node holds no key: the installer asks for it. A release panel's
+// is its own release's installer (the latest stable one may predate a beta's --join without
+// a key); a development build's is the latest release's. testdata/join-commands.json is
+// run by the installer's tests too (join_command in installer/src/release.rs), so the
+// panel and the installer give the same text for the same version.
+func TestNodeJoinCommand(t *testing.T) {
+	raw, err := os.ReadFile("../../testdata/join-commands.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var table struct {
+		Commands []struct {
+			Version string `json:"version"`
+			Command string `json:"command"`
+		} `json:"commands"`
+	}
+	if err := json.Unmarshal(raw, &table); err != nil {
+		t.Fatal(err)
+	}
+	if len(table.Commands) == 0 {
+		t.Fatal("testdata/join-commands.json has no commands")
+	}
+	for _, c := range table.Commands {
+		if got := NodeJoinCommand(c.Version); got != c.Command {
+			t.Errorf("NodeJoinCommand(%q) = %q, the table says %q", c.Version, got, c.Command)
+		}
+	}
+}
+
 func TestSubCommand(t *testing.T) {
 	got := SubCommand("v0.5.2.1-rc.13", "https://[2001:db8::1]:8443", "subscriptions")
 	want := "curl -fsSL https://github.com/" + Repo + "/releases/download/v0.5.2.1-rc.13/install.sh | sudo bash -s -- --sub" +

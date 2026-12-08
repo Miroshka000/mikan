@@ -1,6 +1,7 @@
 package mihomo
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -20,8 +21,10 @@ import (
 //
 //   - include-all-proxies: true (or include-all) takes every proxy of the user; filter,
 //     exclude-filter and exclude-type narrow them, as mihomo itself does;
-//   - mikan: {nodes: [...], types: [...]} takes the proxies of those nodes (by the name the
-//     panel shows, or the id) and of those types (vless, hysteria2…).
+//   - mikan: {nodes: [...], types: [...], filter: ...} takes the proxies of those nodes (by the
+//     name the panel shows, or the id), of those types (vless, hysteria2…) and of the names
+//     the filter matches, as a JSON template's group does (model.Ask); a key it does not know
+//     is refused.
 //
 // Next to proxy-providers, include-all in a group the panel fills leaves mihomo only the
 // providers (include-all-providers), and a group that keeps providers (that or use) keeps
@@ -48,11 +51,13 @@ func parseProfileTemplate(src string) (map[string]any, error) {
 // yamlLine keeps the line of a YAML error, the part an admin can act on.
 func yamlLine(err error) string {
 	s := err.Error()
-	if m := regexp.MustCompile(`line (\d+)`).FindStringSubmatch(s); m != nil {
+	if m := yamlErrorLine.FindStringSubmatch(s); m != nil {
 		return m[1]
 	}
 	return s
 }
+
+var yamlErrorLine = regexp.MustCompile(`line (\d+)`)
 
 // Template renders the admin's template for p, and the panel's proxies in it.
 func Template(p profile.Profile, src string) ([]byte, []model.Proxy, error) {
@@ -140,58 +145,41 @@ func fillTemplate(cfg map[string]any, p profile.Profile) ([]model.Proxy, error) 
 // fillGroup puts the user's proxies the group asks for into it.
 func fillGroup(g map[string]any, nodes []model.Node, ps []model.Proxy, providers bool) error {
 	all := g["include-all-proxies"] == true || g["include-all"] == true && !providers
-	ext, _ := g["mikan"].(map[string]any)
-	if !all && ext == nil {
+	v, asks := g["mikan"]
+	if !all && !asks {
 		return nil
 	}
 	pick := ps
-	if ext != nil {
-		pick = byNodeAndType(ps, nodes, ext)
-	}
-	re := func(key string) ([]*regexp.Regexp, bool) {
-		s := str(g[key])
-		if s == "" {
-			return nil, true
+	if asks {
+		var err error
+		if pick, err = asked(v, nodes, ps); err != nil {
+			return templateErr("template_ask", str(g["name"]))
 		}
-		var out []*regexp.Regexp
-		// mihomo takes several patterns separated by backticks.
-		for _, part := range strings.Split(s, "`") {
-			r, err := regexp.Compile(part)
-			if err != nil {
-				return nil, false
-			}
-			out = append(out, r)
-		}
-		return out, true
 	}
-	keep, ok1 := re("filter")
-	drop, ok2 := re("exclude-filter")
-	if !ok1 || !ok2 {
+	f, ok := filterOf(g)
+	if !ok {
 		// A pattern Go cannot read (mihomo's regexp2 knows more): mihomo applies it itself,
 		// but then it cannot know which nodes "mikan" picked, and the group would take every
 		// server of the user.
-		if ext != nil {
+		if asks {
 			return templateErr("template_filter", str(g["name"]))
 		}
 		return nil
 	}
-	dropTypes := map[string]bool{}
-	for _, t := range strings.Split(str(g["exclude-type"]), "|") {
-		if t = strings.ToLower(strings.TrimSpace(t)); t != "" {
-			dropTypes[t] = true
-		}
-	}
 	members, _ := g["proxies"].([]any)
 	list := append([]any{}, members...)
 	for _, x := range pick {
-		if len(keep) > 0 && !slices.ContainsFunc(keep, func(r *regexp.Regexp) bool { return r.MatchString(x.Name) }) {
-			continue
+		if f.takes(x) {
+			list = append(list, x.Name)
 		}
-		if slices.ContainsFunc(drop, func(r *regexp.Regexp) bool { return r.MatchString(x.Name) }) || dropTypes[strings.ToLower(typeOf(x))] {
-			continue
-		}
-		list = append(list, x.Name)
 	}
+	g["proxies"] = settled(g, list, providers)
+	return nil
+}
+
+// settled takes the asks out of the group g once the panel listed its proxies, and is the
+// list of members g keeps, of which list has the panel's.
+func settled(g map[string]any, list []any, providers bool) []any {
 	delete(g, "mikan")
 	delete(g, "include-all-proxies")
 	switch {
@@ -214,15 +202,19 @@ func fillGroup(g map[string]any, nodes []model.Node, ps []model.Proxy, providers
 			list = []any{"REJECT"}
 		}
 	}
-	g["proxies"] = list
-	return nil
+	return list
 }
 
-// byNodeAndType are the proxies of ps on the nodes and of the types (mihomo's names) that
-// ext names; a list left out takes every one.
-func byNodeAndType(ps []model.Proxy, nodes []model.Node, ext map[string]any) []model.Proxy {
-	out, _ := model.Ask{Nodes: list(ext["nodes"]), Types: list(ext["types"])}.Take(ps, nodes) // no filter: no error
-	return out
+// asked are the proxies of ps the group's "mikan" v takes (model.Ask: the nodes, the types as
+// mihomo names them, a filter; a list left out takes every one). An error for one that is no
+// Ask, as the JSON templates' are read: a typo in a key must not widen the group to every
+// server.
+func asked(v any, nodes []model.Node, ps []model.Proxy) ([]model.Proxy, error) {
+	ask, ok := model.ReadAsk(v, nil)
+	if !ok {
+		return nil, errors.New("not an ask")
+	}
+	return ask.Take(ps, nodes)
 }
 
 func list(v any) []string {
@@ -256,10 +248,10 @@ func str(v any) string {
 var policies = []string{"DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE"}
 
 // CheckTemplate finds what would break the profiles made of src for p: YAML that does
-// not parse, a group that lists a member nobody defines, a rule that sends traffic to a
-// group that does not exist or uses a rule list that is not there. When p has no proxies
-// to check the groups and rules with, src is only read, and model.ErrNoProxies is what
-// is left, as with xray.
+// not parse, a proxy without a name or with one taken, a group that lists a member nobody
+// defines, a rule that sends traffic to a group that does not exist or uses a rule list that
+// is not there. When p has no proxies to check the groups and rules with, src is only read,
+// and model.ErrNoProxies is what is left, as with xray.
 //
 // A group of a type the core does not know (relay, url_test, a fork's smart) is refused
 // here, on saving, and not with each profile: a template saved before keeps being served,
@@ -302,12 +294,36 @@ func checkFilled(cfg map[string]any, p profile.Profile) error {
 	for _, x := range policies {
 		known[x] = true
 	}
-	proxies, _ := cfg["proxies"].([]any)
-	for _, x := range proxies {
-		if m, ok := x.(map[string]any); ok {
-			known[str(m["name"])] = true
-		}
+	if err := checkProxyNames(cfg, known); err != nil {
+		return err
 	}
+	if err := checkGroups(cfg, known); err != nil {
+		return err
+	}
+	return checkRules(cfg, p, known)
+}
+
+// checkProxyNames checks that every proxy has a name no policy or proxy before it has, and
+// adds the names to known.
+func checkProxyNames(cfg map[string]any, known map[string]bool) error {
+	proxies, _ := cfg["proxies"].([]any)
+	for i, x := range proxies {
+		m, _ := x.(map[string]any)
+		name := str(m["name"])
+		switch {
+		case name == "":
+			return templateErr("template_proxy_name", strconv.Itoa(i+1))
+		case known[name]:
+			return templateErr("template_group_dup", name)
+		}
+		known[name] = true
+	}
+	return nil
+}
+
+// checkGroups checks that every group has a name nothing before it has, added to known, and
+// that every member of a group is a known name.
+func checkGroups(cfg map[string]any, known map[string]bool) error {
 	rawGroups, ok := cfg["proxy-groups"].([]any)
 	if !ok && cfg["proxy-groups"] != nil {
 		return templateErr("template_groups", "")
@@ -332,6 +348,12 @@ func checkFilled(cfg map[string]any, p profile.Profile) error {
 			}
 		}
 	}
+	return nil
+}
+
+// checkRules checks the template's own rules, those after the panel's (directRules): each
+// leads to a known name or to a sub-rule there is, and reads a list the template has.
+func checkRules(cfg map[string]any, p profile.Profile, known map[string]bool) error {
 	providers, _ := cfg["rule-providers"].(map[string]any)
 	subRules, _ := cfg["sub-rules"].(map[string]any)
 	rules, _ := cfg["rules"].([]any)

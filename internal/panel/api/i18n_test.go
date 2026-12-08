@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"mikan/internal/panel/domain"
 	"mikan/internal/panel/events"
 )
 
@@ -134,6 +135,11 @@ func TestErrorCodesHaveTexts(t *testing.T) {
 	}
 	for _, e := range cascadeRefusals {
 		where[e.Error()] = "cascadeError"
+	}
+	// What holds a port, as portError and checkSubPort tell it.
+	for _, k := range domain.PortKinds() {
+		h := domain.PortHolder{Kind: k}
+		where[h.Code()], where[h.SubCode()] = "domain.PortHolder.Code", "domain.PortHolder.SubCode"
 	}
 	for _, code := range codesByText {
 		where[code] = "codesByText"

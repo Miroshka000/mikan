@@ -18,7 +18,11 @@ import (
 // other: e passed nodeapi.NormalizeExt and CheckExt. way, when set, is the outbound it dials
 // its server through (guardedWay); the proxy keeps its IP version for the UDP it relays.
 func extProxy(e nodeapi.ExtOutbound, way string) map[string]any {
-	p := map[string]any{"name": e.Name, "server": e.Server, "port": e.Port, "udp": e.UDP}
+	p := map[string]any{"name": e.Name, "server": e.Server, "port": e.Port}
+	if e.UDP {
+		// Not for an HTTP proxy (NormalizeExt), whose options have no such key.
+		p["udp"] = true
+	}
 	if way != "" {
 		p["dialer-proxy"] = way
 	}

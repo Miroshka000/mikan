@@ -1,7 +1,7 @@
 [
   {
     "dns": {
-      "queryStrategy": "UseIP",
+      "queryStrategy": "UseIPv4",
       "servers": [
         "localhost"
       ],
@@ -311,7 +311,7 @@
   },
   {
     "dns": {
-      "queryStrategy": "UseIP",
+      "queryStrategy": "UseIPv4",
       "servers": [
         "localhost"
       ],
@@ -446,7 +446,7 @@
   },
   {
     "dns": {
-      "queryStrategy": "UseIP",
+      "queryStrategy": "UseIPv4",
       "servers": [
         "localhost"
       ],
@@ -582,7 +582,7 @@
   },
   {
     "dns": {
-      "queryStrategy": "UseIP",
+      "queryStrategy": "UseIPv4",
       "servers": [
         "localhost"
       ],
@@ -714,7 +714,7 @@
   },
   {
     "dns": {
-      "queryStrategy": "UseIP",
+      "queryStrategy": "UseIPv4",
       "servers": [
         "localhost"
       ],
@@ -840,7 +840,7 @@
   },
   {
     "dns": {
-      "queryStrategy": "UseIP",
+      "queryStrategy": "UseIPv4",
       "servers": [
         "localhost"
       ],
@@ -976,7 +976,7 @@
   },
   {
     "dns": {
-      "queryStrategy": "UseIP",
+      "queryStrategy": "UseIPv4",
       "servers": [
         "localhost"
       ],
@@ -1111,7 +1111,7 @@
   },
   {
     "dns": {
-      "queryStrategy": "UseIP",
+      "queryStrategy": "UseIPv4",
       "servers": [
         "localhost"
       ],
@@ -1248,7 +1248,7 @@
   },
   {
     "dns": {
-      "queryStrategy": "UseIP",
+      "queryStrategy": "UseIPv4",
       "servers": [
         "localhost"
       ],

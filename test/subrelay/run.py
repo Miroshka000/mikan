@@ -16,6 +16,8 @@ import uuid
 PEBBLE = "ghcr.io/letsencrypt/pebble@sha256:0c81f05db371f436c97fb894bd6d2ab8fc9c8e2ce40f8bef8a8e15941bcd75ef"
 PYTHON = "python@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57015b960e"
 TOKEN = "abcdefghijklmnopqrstuvwx"
+# The key the relays sign in to the panel with; panel.py takes this one only.
+RELAY_KEY = "ci-subscription-token"
 
 
 def tls_handshake(number, context, name="sub.test", timeout=8):
@@ -134,6 +136,12 @@ def main():
             copy_fixture(origin, Path(__file__).with_name("panel.py"), "/tmp/panel.py")
             docker("start", origin)
             copy_fixture(origin, cert, "/trust/test-ca.pem")
+            # The first edge reads its key from a file mounted read-only, as the installer sets
+            # it up; the second from the variable that installers before it set.
+            relay_key = directory / "relay-key"
+            relay_key.write_text(RELAY_KEY + "\n")
+            relay_key.chmod(0o644)
+            copy_fixture(origin, relay_key, "/trust/relay-key")
             edges = []
             for index in range(1 if args.break_http_01 else 2):
                 name, volume = prefix + "-edge-" + str(index), prefix + "-acme-" + str(index)
@@ -141,9 +149,11 @@ def main():
                 options = ["--network", network]
                 if index == 0:
                     options += ["--network-alias", "sub.test"]
-                create(name, *options, "--read-only", "--cap-drop=ALL", "--cap-add=NET_BIND_SERVICE", "-p", "127.0.0.1::443", "-v", volume + ":/data/acme", "-e", "MIKAN_SUB_TOKEN=ci-subscription-token", "-v", trust_volume + ":/test-ca:ro", "-e", "SSL_CERT_FILE=/test-ca/test-ca.pem", args.image, "-upstream", "https://panel.test:8443", "-path", "sub", "-domain", "sub.test", "-acme-directory", "https://pebble:14000/dir", "-failure-threshold", "1", "-retry-delay", "30s", "-metrics-listen", "127.0.0.1:9091")
+                key = "MIKAN_SUB_TOKEN_FILE=/test-ca/relay-key" if index == 0 else "MIKAN_SUB_TOKEN=" + RELAY_KEY
+                create(name, *options, "--read-only", "--cap-drop=ALL", "--cap-add=NET_BIND_SERVICE", "-p", "127.0.0.1::443", "-v", volume + ":/data/acme", "-e", key, "-v", trust_volume + ":/test-ca:ro", "-e", "SSL_CERT_FILE=/test-ca/test-ca.pem", args.image, "-upstream", "https://panel.test:8443", "-path", "sub", "-domain", "sub.test", "-acme-directory", "https://pebble:14000/dir", "-failure-threshold", "1", "-retry-delay", "30s", "-metrics-listen", "127.0.0.1:9091")
                 docker("start", name)
                 edges.append((name, port(name, 443)))
+            assert RELAY_KEY not in docker("inspect", edges[0][0]), "docker inspect shows the relay's key"
             def profile(number):
                 status, headers, body = fetch(number, issued_trust)
                 assert status == 200 and body == b"proxies: []\n", (status, body)
@@ -186,7 +196,7 @@ def main():
                     assert profile(number).get("X-Mikan-Offline") == "true"
                 metrics = docker("exec", name, "wget", "-Y", "off", "-qO-", "http://127.0.0.1:9091/metrics")
                 assert "mikan_sub_circuit_skipped_total 2" in metrics
-                assert "ci-subscription-token" not in metrics and TOKEN not in metrics and "ci-device" not in metrics
+                assert RELAY_KEY not in metrics and TOKEN not in metrics and "ci-device" not in metrics
             docker("start", origin)
             time.sleep(30.1)
             for _, number in edges:

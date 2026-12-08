@@ -14,7 +14,8 @@ import (
 // there. A comma in a value is refused, as in a rule of its own.
 
 // The bounds of a logic rule: logic conditions one in another at most MaxLogicDepth deep (the
-// rule's own the first), plain conditions in all at most MaxLogicConditions.
+// rule's own the first), plain conditions in all at most MaxLogicConditions. A rule of a list
+// or an own Clash profile is held to the depth alone (logicParser.loose).
 const (
 	MaxLogicDepth      = 4
 	MaxLogicConditions = 16
@@ -43,8 +44,14 @@ func parseLogicRule(line string, g model.GroupNames) (Rule, string) {
 	return Rule{When: []Match{m}, To: to}, ""
 }
 
-// logicParser counts the plain conditions of the rule it reads.
-type logicParser struct{ plain int }
+// logicParser reads a logic rule as the admin's own rules are checked, its plain conditions
+// counted. loose reads it as a rule list or an own Clash profile holds it, as mihomo does: any
+// type and value (readPlain, the cores leave out what they have no counterpart for), any
+// number of conditions, and an AND or an OR of one condition as that condition.
+type logicParser struct {
+	plain int
+	loose bool
+}
 
 // cond reads the condition s, a logic one at depth (1: the rule's own).
 func (p *logicParser) cond(s string, depth int) (Match, string) {
@@ -57,10 +64,12 @@ func (p *logicParser) cond(s string, depth int) (Match, string) {
 		return Match{}, "rule_logic_limit"
 	}
 	of, code := p.list(strings.TrimSpace(rest), depth)
-	if code != "" {
+	switch {
+	case code != "":
 		return Match{}, code
-	}
-	if typ == LogicNot && len(of) != 1 || typ != LogicNot && len(of) < 2 {
+	case typ != LogicNot && len(of) == 1 && p.loose:
+		return of[0], ""
+	case typ == LogicNot && len(of) != 1 || typ != LogicNot && len(of) < 2:
 		return Match{}, "rule_logic"
 	}
 	return Match{Type: typ, Of: of}, ""
@@ -102,6 +111,12 @@ func (p *logicParser) list(s string, depth int) ([]Match, string) {
 
 // leaf reads a plain condition of a logic one: TYPE,VALUE[,no-resolve].
 func (p *logicParser) leaf(s string) (Match, string) {
+	if p.loose {
+		if m, ok := readPlain(s); ok {
+			return m, ""
+		}
+		return Match{}, "rule_format"
+	}
 	if p.plain++; p.plain > MaxLogicConditions {
 		return Match{}, "rule_logic_limit"
 	}

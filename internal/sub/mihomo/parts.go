@@ -13,14 +13,17 @@ import (
 // a core that writes them its own way (sing-box), as it writes the panel's routing.
 type Parts struct {
 	// Proxies are the profile's in its order: the template's own the model holds
-	// (ReadProxy), then the panel's that went in.
+	// (ReadProxy), then the panel's that went in (Panel).
 	Proxies []model.Proxy
+	// Panel are the panel's proxies that went in: those of a name the template keeps for a
+	// proxy of its own stay out (Template).
+	Panel []model.Proxy
 	// Unread are the names of the template's own proxies the model cannot hold (ReadProxy):
 	// left out, as a core leaves out a proxy it cannot carry.
 	Unread []string
 	Groups []model.Group
-	// Rules are in order; MATCH reads as a rule of no conditions. A rule ReadRule cannot read
-	// (OR, NOT) is left out.
+	// Rules are in order, the logic ones too; MATCH reads as a rule of no conditions. A rule
+	// ReadRule cannot read is left out.
 	Rules []routing.Rule
 	// Lists are the rule-providers the apps download, by name.
 	Lists map[string]routing.Provider
@@ -46,7 +49,7 @@ func TemplateParts(p profile.Profile, src string) (Parts, error) {
 			}
 		}
 	}
-	out.Proxies = append(out.Proxies, in...)
+	out.Proxies, out.Panel = append(out.Proxies, in...), in
 	for _, x := range anyList(cfg["proxy-groups"]) {
 		if g, ok := groupOfMap(x); ok {
 			out.Groups = append(out.Groups, g)
@@ -61,7 +64,7 @@ func TemplateParts(p profile.Profile, src string) (Parts, error) {
 			out.Lists[name] = routing.Provider{Name: name, Behavior: str(m["behavior"]), Format: str(m["format"]), URL: u, Interval: number(m["interval"])}
 		}
 	}
-	out.DNS = resolversOf(cfg["dns"])
+	out.DNS = resolversOf(cfg)
 	return out, nil
 }
 
@@ -89,12 +92,13 @@ func number(v any) int {
 	return 0
 }
 
-// resolversOf reads the DNS of a template: the policy's servers in the order of its names,
-// as the profile writes them.
-func resolversOf(v any) routing.Resolvers {
-	d, _ := v.(map[string]any)
+// resolversOf reads the DNS of the template cfg: the policy's servers in the order of its
+// names, as the profile writes them. IPv6 addresses are resolved as mihomo resolves them: with
+// dns.ipv6 on, which is off when not given, and IPv6 not turned off for the whole profile.
+func resolversOf(cfg map[string]any) routing.Resolvers {
+	d, _ := cfg["dns"].(map[string]any)
 	r := routing.Resolvers{Nameserver: list(d["nameserver"]), Default: list(d["default-nameserver"]), ProxyServer: list(d["proxy-server-nameserver"]),
-		FakeIP: str(d["enhanced-mode"]) != "redir-host", IPv6: d["ipv6"] != false}
+		FakeIP: str(d["enhanced-mode"]) != "redir-host", IPv6: d["ipv6"] == true && cfg["ipv6"] != false}
 	policy, _ := d["nameserver-policy"].(map[string]any)
 	keys := make([]string, 0, len(policy))
 	for k := range policy {

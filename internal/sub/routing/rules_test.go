@@ -96,6 +96,14 @@ func TestServedRules(t *testing.T) {
 	if again := ServedRules(text, testGroups); &again[0] != &rules[0] {
 		t.Fatal("the same text is parsed again instead of cached")
 	}
+	// The settings' rules and a simple template's are served by turns, each config made.
+	other := ServedRules("DOMAIN-SUFFIX,vk.com,DIRECT", testGroups)
+	if again := ServedRules(text, testGroups); &again[0] != &rules[0] {
+		t.Fatal("a text is parsed again after another one was served")
+	}
+	if again := ServedRules("DOMAIN-SUFFIX,vk.com,DIRECT", testGroups); &again[0] != &other[0] {
+		t.Fatal("the other text is parsed again")
+	}
 	if ServedRules(" \n", testGroups) != nil {
 		t.Fatal("no text, no rules")
 	}

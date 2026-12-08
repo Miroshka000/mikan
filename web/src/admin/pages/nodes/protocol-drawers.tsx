@@ -6,6 +6,7 @@ import { api, errorText, unwrap, type Inbound, type Schemas } from "../../../api
 import { Confirm } from "../../../components/overlay";
 import { useToast } from "../../../components/toast";
 import { t } from "../../../i18n";
+import { useOpening } from "../../../lib/opening";
 import { AddDrawer } from "../inbound/add";
 import { CopyDrawer } from "../inbound/copy";
 import { EditDrawer } from "../inbound/edit";
@@ -19,18 +20,20 @@ export type ProtocolOpen = { kind: "add"; node: Node } | { kind: "edit" | "copy"
 export function ProtocolDrawers({ open, onClose }: { open: ProtocolOpen | null; onClose: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
-  const remove = useMutation({
-    mutationFn: (inbound: Inbound) => unwrap(api.DELETE("/api/v1/inbounds/{id}", { params: { path: { id: inbound.id } } })),
-    onSuccess: () => {
-      toast.ok(t("inbounds.deleted"));
-      onClose();
-    },
-    onSettled: (_, __, inbound) => refreshAfterProtocol(qc, inbound),
-    onError: (e) => toast.error(errorText(e)),
-  });
   const adding = open?.kind === "add" ? open.node : null;
   const of = (kind: "edit" | "copy" | "remove") => (open && open.kind === kind ? open.inbound : null);
   const removing = of("remove");
+  // A slow delete closes its own question only, not a drawer opened since.
+  const opening = useOpening(removing);
+  const remove = useMutation({
+    mutationFn: ({ inbound }: { inbound: Inbound; at: number }) => unwrap(api.DELETE("/api/v1/inbounds/{id}", { params: { path: { id: inbound.id } } })),
+    onSuccess: (_, { at }) => {
+      toast.ok(t("inbounds.deleted"));
+      if (at === opening.current) onClose();
+    },
+    onSettled: (_, __, { inbound }) => refreshAfterProtocol(qc, inbound),
+    onError: (e) => toast.error(errorText(e)),
+  });
   return (
     <>
       <AddDrawer node={adding} onClose={onClose} />
@@ -43,8 +46,8 @@ export function ProtocolDrawers({ open, onClose }: { open: ProtocolOpen | null; 
         text={t("inbounds.deleteText")}
         confirm={t("common.delete")}
         danger
-        loading={remove.isPending}
-        onConfirm={() => removing && remove.mutate(removing)}
+        loading={remove.isPending && remove.variables?.inbound.id === removing?.id}
+        onConfirm={() => removing && remove.mutate({ inbound: removing, at: opening.current })}
       />
     </>
   );

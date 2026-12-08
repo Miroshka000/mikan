@@ -5,10 +5,20 @@ import (
 	"slices"
 	"strings"
 
-	"mikan/internal/proto"
-	"mikan/internal/sub/apps"
 	"mikan/internal/sub/model"
 )
+
+// Carried are the proxies of ps xray carries (outbound), in their order: the servers the
+// configs made of them hold.
+func Carried(ps []model.Proxy) []model.Proxy {
+	var out []model.Proxy
+	for _, x := range ps {
+		if _, ok := outbound(x, "", false); ok {
+			out = append(out, x)
+		}
+	}
+	return out
+}
 
 // outbound is p as an outbound of an xray JSON config, tagged tag; false for what xray
 // cannot carry: TUIC, AnyTLS and the mihomo-only protocols, Hysteria2 with Gecko, and a
@@ -48,23 +58,11 @@ func outbound(p model.Proxy, tag string, mask bool) (map[string]any, bool) {
 	return o, true
 }
 
-// finalmaskSince is the first xray with the fragment mask of a TCP connection
-// (streamSettings.finalmask.tcp). The releases from 26.1 know finalmask but not this mask,
-// and refuse the whole config that has it, as they refuse an unknown key nowhere else.
-var finalmaskSince = apps.Version{26, 7, 11}
-
-// masks says whether the app's xray is known to take the fragment mask (finalmaskSince).
-// An app that does not tell its core gets the freedom outbound, which every xray from 1.8
-// takes until it is removed.
-func masks(a apps.App) bool {
-	return a.Family == apps.FamilyXray && a.Core.Known() && a.Core.AtLeast(finalmaskSince)
-}
-
 // fragmentMask is the mask that splits the TLS hello of a connection into records of 100
 // to 200 bytes, delay ms apart: what the freedom outbound (fragmentOutbound) does, as
 // xray names it in finalmask; 0, the records go in one write.
 func fragmentMask(delay string) map[string]any {
-	return map[string]any{"type": "fragment", "settings": map[string]any{"packets": "tlshello", "length": "100-200", "delay": delay}}
+	return map[string]any{"type": "fragment", "settings": map[string]any{"packets": model.FragmentPackets, "length": model.FragmentLength, "delay": delay}}
 }
 
 // sockopt is the socket options of the outbound o, put in when it has none.
@@ -91,7 +89,7 @@ var ipStrategy = map[string]string{"ipv4": "ForceIPv4", "ipv6": "ForceIPv6", "ip
 // ms, 0 for none: then xray writes them at once.
 var fragments = map[string]struct{ tag, interval string }{
 	model.FragmentRecord: {"fragment-record", "0"},
-	model.FragmentTCP:    {"fragment-tcp", "10-20"},
+	model.FragmentTCP:    {"fragment-tcp", model.FragmentTCPDelay},
 }
 
 // fragmentOutbound is the freedom outbound tagged tag that splits the TLS hello of the
@@ -100,7 +98,7 @@ var fragments = map[string]struct{ tag, interval string }{
 // takes the outbound.
 func fragmentOutbound(tag, interval string) map[string]any {
 	return map[string]any{"tag": tag, "protocol": "freedom", "settings": map[string]any{
-		"fragment": map[string]any{"packets": "tlshello", "length": "100-200", "interval": interval}}}
+		"fragment": map[string]any{"packets": model.FragmentPackets, "length": model.FragmentLength, "interval": interval}}}
 }
 
 // withFragments is the servers of a config and, after them, the outbounds that split the
@@ -233,10 +231,7 @@ func secure(ss map[string]any, p model.Proxy) bool {
 		return true
 	}
 	if r := t.Reality; r != nil {
-		fp := t.Fingerprint
-		if fp == "" {
-			fp = proto.DefaultFingerprint // REALITY dials with uTLS or not at all
-		}
+		fp, _ := t.RealityFingerprint()
 		ss["security"] = "reality"
 		ss["realitySettings"] = map[string]any{"serverName": t.SNI, "fingerprint": fp, "publicKey": r.PublicKey, "shortId": r.ShortID}
 		return true

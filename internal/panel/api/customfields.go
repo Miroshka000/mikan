@@ -387,7 +387,7 @@ func setNodeFields(ctx context.Context, q *db.Queries, nodeID int64, changes []f
 	return nil
 }
 
-// userFields are the values of the users of ids by user and key; ids nil: every user's.
+// userFields are the values of the users of ids by user and key.
 func userFields(ctx context.Context, q *db.Queries, ids []int64) (map[int64]map[string]string, error) {
 	rows, err := q.UserFieldValues(ctx, ids)
 	if err != nil {
@@ -437,17 +437,4 @@ func fieldsOrEmpty(m map[string]string) map[string]string {
 		return map[string]string{}
 	}
 	return m
-}
-
-// searchText is the users' values, lowercased, by user: what the list's search looks
-// through besides the name, contact, note and tags. Each value is matched on its own, so the
-// answer does not depend on the order a map gives them in.
-func searchText(fields map[int64]map[string]string) map[int64][]string {
-	out := make(map[int64][]string, len(fields))
-	for id, kv := range fields {
-		for _, v := range kv {
-			out[id] = append(out[id], strings.ToLower(v))
-		}
-	}
-	return out
 }

@@ -15,10 +15,12 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"mikan/internal/panel/dnscheck"
+	"mikan/internal/panel/safefetch"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store/storetest"
 )
@@ -45,6 +47,51 @@ func routed(routes map[string]string) *http.Client {
 		return (&net.Dialer{}).DialContext(ctx, network, to)
 	}}
 	return &http.Client{Timeout: 5 * time.Second, Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
+// A probe leaves no connection open behind it, with a name or without: the watcher probes
+// every few minutes, and the address it probes may be another server's. Its own client goes
+// to the addresses the policy lets through alone.
+func TestProbesLeaveNoConnectionOpen(t *testing.T) {
+	loopback := netip.MustParseAddr("127.0.0.1")
+	p := &Prober{}
+	var open atomic.Int32
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !p.Serve(w, r) {
+			http.NotFound(w, r)
+		}
+	}))
+	srv.Config.ConnState = func(_ net.Conn, s http.ConnState) {
+		switch s {
+		case http.StateNew:
+			open.Add(1)
+		case http.StateClosed, http.StateHijacked:
+			open.Add(-1)
+		}
+	}
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	port := srv.Listener.Addr().(*net.TCPAddr).Port
+	if p.Reaches(t.Context(), loopback, port, "") || open.Load() != 0 {
+		t.Fatal("the probe went to a loopback address")
+	}
+	defer func(old safefetch.Policy) { probePolicy = old }(probePolicy)
+	probePolicy = func(a netip.Addr) error {
+		if a == loopback {
+			return nil // the test's panel stands for one on a public address
+		}
+		return safefetch.PublicOnly(a)
+	}
+	for _, sni := range []string{"", "panel.example.com"} {
+		if !p.Reaches(t.Context(), loopback, port, sni) {
+			t.Fatalf("sni %q: the panel is not reached", sni)
+		}
+	}
+	for deadline := time.Now().Add(3 * time.Second); open.Load() != 0; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d connections of the probes are still open", open.Load())
+		}
+	}
 }
 
 var (

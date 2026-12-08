@@ -37,6 +37,8 @@ const placeholder = (op: Cond["op"]) => (op === "regex" ? "^Happ/\\d" : op === "
 export function WhenEditor({ when, onChange, errors, at, limits }: { when: Group; onChange: (g: Group) => void; errors: Record<string, string>; at: string; limits: Limits }) {
   const total = when.conds.length + when.groups.reduce((n, g) => n + g.conds.length, 0);
   const full = total >= limits.conds;
+  // The panel takes no more groups than limits.groups (resp_groups): the button stops there.
+  const groupsFull = when.groups.length >= limits.groups;
   const setGroup = (i: number, g: Inner) => onChange({ ...when, groups: when.groups.map((x, j) => (j === i ? g : x)) });
   const empty = when.conds.length + when.groups.length === 0;
   return (
@@ -79,9 +81,10 @@ export function WhenEditor({ when, onChange, errors, at, limits }: { when: Group
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" disabled={full} onClick={() => onChange({ ...when, groups: [...when.groups, { op: "or", conds: [blankCond()] }] })} aria-label={t("settings.subRules.addGroup")} title={when.groups.length >= limits.groups ? undefined : t("settings.subRules.addGroupHint")}>
+        <Button size="sm" disabled={full || groupsFull} onClick={() => onChange({ ...when, groups: [...when.groups, { op: "or", conds: [blankCond()] }] })} aria-label={t("settings.subRules.addGroup")} title={groupsFull ? undefined : t("settings.subRules.addGroupHint")}>
           <Plus size={16} aria-hidden /> {t("settings.subRules.addGroup")}
         </Button>
+        {groupsFull && !full ? <span className="text-xs text-[var(--ink-500)]">{t("settings.subRules.groupsFull", { n: limits.groups })}</span> : null}
         {empty ? <span className="text-xs text-[var(--ink-500)]">{t("settings.subRules.everyRequestNote")}</span> : null}
       </div>
     </div>

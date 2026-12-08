@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useBlockedAppIds, useNodes, useSettings, useSubPageApps } from "../../../../api/hooks";
 import { Segmented } from "../../../../components/ui";
 import { t, useLocale } from "../../../../i18n";
+import { GiB } from "../../../../lib/format";
 import { NO_APPS, withoutDownloads, type Platform } from "../../../../sub/apps";
 import type { ShopData } from "../../../../sub/shop";
 import type { Info } from "../../../../sub/types";
@@ -12,8 +13,6 @@ import { useSubDocs } from "../sub-docs";
 import { PagePreview, type PreviewDevice } from "../sub-page-preview";
 import { COLOR, iconSourceOf, imageURL, SAMPLE_SUB_URL, type Form, type LangProps, type View } from "./parts";
 import { TextLangSwitch } from "./text-lang";
-
-const SAMPLE_GB = 1024 ** 3;
 
 type Props = { v: View; draft: Form; platform?: Platform; bare?: boolean } & LangProps;
 
@@ -41,9 +40,9 @@ export function Preview({ v, draft, platform: editing, bare, lang, setLang }: Pr
       blocked_apps: blocked,
       support_url: s?.support_url || "https://t.me/",
       state: "active",
-      used_up: 1.6 * SAMPLE_GB,
-      used_down: 10.8 * SAMPLE_GB,
-      limit: 50 * SAMPLE_GB,
+      used_up: 1.6 * GiB,
+      used_down: 10.8 * GiB,
+      limit: 50 * GiB,
       expires_at: new Date(now + 23 * 86_400_000).toISOString(),
       device_limit: 3,
       protocols: [],

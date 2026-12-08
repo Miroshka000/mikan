@@ -54,7 +54,7 @@ func inboundCmd(ctx context.Context, st *store.Store, args []string, stdout, std
 		if args[1] == presets.Custom {
 			return fmt.Errorf("no preset %q. Presets: %s", args[1], presetIDs())
 		}
-		row, err := domain.NewInbounds(st, nil, time.Now).Create(ctx, domain.NewInbound{NodeID: *node, Preset: args[1], Port: *port})
+		row, err := newInbounds(st).Create(ctx, domain.NewInbound{NodeID: *node, Preset: args[1], Port: *port})
 		var busy *domain.PortInUseError
 		var pe *proto.Error
 		switch {
@@ -73,8 +73,8 @@ func inboundCmd(ctx context.Context, st *store.Store, args []string, stdout, std
 		case err != nil:
 			return err
 		}
-		_ = audit.Write(ctx, st.Q, time.Now(), audit.Entry{Action: "cli.inbound_create", TargetType: "inbound", TargetID: row.Name,
-			Details: map[string]any{"preset": row.Preset, "port": row.Port}})
+		journal(ctx, st, audit.Entry{Action: "cli.inbound_create", TargetType: "inbound", TargetID: row.Name,
+			Details: map[string]any{"preset": row.Preset, "port": row.Port}}, stderr)
 		fmt.Fprintf(stderr, "Inbound %s added on %s/%s. The node gets it within 30 seconds.\n", row.Name, row.Port, domain.InboundNetwork(row))
 		return openPort(ctx, st, row, stdout, stderr)
 	case "set":
@@ -91,7 +91,7 @@ func inboundCmd(ctx context.Context, st *store.Store, args []string, stdout, std
 			return errors.New("--port is required")
 		}
 		// Keys and the REALITY target stay: clients only need to refresh the subscription.
-		ins := domain.NewInbounds(st, nil, time.Now)
+		ins := newInbounds(st)
 		var prev, row db.Inbound
 		in, err := ins.Find(ctx, *node, args[1])
 		if err == nil {
@@ -112,8 +112,8 @@ func inboundCmd(ctx context.Context, st *store.Store, args []string, stdout, std
 		case err != nil:
 			return err
 		}
-		_ = audit.Write(ctx, st.Q, time.Now(), audit.Entry{Action: "cli.inbound_update", TargetType: "inbound", TargetID: row.Name,
-			Details: map[string]any{"node": row.NodeID, "port": row.Port, "old_port": prev.Port}})
+		journal(ctx, st, audit.Entry{Action: "cli.inbound_update", TargetType: "inbound", TargetID: row.Name,
+			Details: map[string]any{"node": row.NodeID, "port": row.Port, "old_port": prev.Port}}, stderr)
 		fmt.Fprintf(stderr, "Inbound %s: port %s → %s/%s. The node gets the change within 30 seconds; clients need to refresh their subscription.\n",
 			row.Name, prev.Port, row.Port, domain.InboundNetwork(row))
 		return openPort(ctx, st, row, stdout, stderr)
@@ -122,28 +122,43 @@ func inboundCmd(ctx context.Context, st *store.Store, args []string, stdout, std
 	}
 }
 
+// resolveTarget looks up a REALITY target given by name, as the admin panel does; the tests
+// put a fake here.
+var resolveTarget = domain.SystemResolve
+
+// newInbounds is the inbounds' rules as the shell has them. The running panel is another
+// process: it tries a listener on the node, and it alone knows what listens on the nodes'
+// servers. A REALITY target given by name is looked up here as there: the node dials it
+// past the rules that fence its users in.
+func newInbounds(st *store.Store) *domain.Inbounds {
+	ins := domain.NewInbounds(st, nil, time.Now)
+	ins.SetResolver(resolveTarget)
+	return ins
+}
+
 // portRangeWide refuses a hopping range wider than the panel takes.
 func portRangeWide(spec string) error {
 	return fmt.Errorf("range %s is %d ports, at most %d: the node opens a socket on each of them", spec, domain.HopPorts(spec), domain.MaxHopPorts)
 }
 
+// portTexts say what holds a port the admin asked for, by kind; another inbound is named.
+// Every kind of domain.PortKinds has one (TestEveryPortKindHasAText).
+var portTexts = map[string]string{
+	domain.PortInbound:   "the port is taken by inbound ",
+	domain.PortRelay:     "the cascade relay of the node listens on this port",
+	domain.PortSub:       "the panel serves subscriptions on this port",
+	domain.PortPanel:     "the panel itself listens on this port",
+	domain.PortNodeAPI:   "the node API listens on this port",
+	domain.PortSelfSteal: "the node's own site (the REALITY target of its domain) listens on this port on loopback",
+	domain.PortSNIRouter: "the node's SNI router holds TCP 443 for the protocols behind it",
+}
+
 // portHolder says what holds a port the admin asked for.
 func portHolder(h domain.PortHolder) string {
-	switch h.Kind {
-	case domain.PortRelay:
-		return "the cascade relay of the node listens on this port"
-	case domain.PortSub:
-		return "the panel serves subscriptions on this port"
-	case domain.PortPanel:
-		return "the panel itself listens on this port"
-	case domain.PortNodeAPI:
-		return "the node API listens on this port"
-	case domain.PortSelfSteal:
-		return "the node's own site (the REALITY target of its domain) listens on this port on loopback"
-	case domain.PortSNIRouter:
-		return "the node's SNI router holds TCP 443 for the protocols behind it"
+	if h.Kind == domain.PortInbound {
+		return portTexts[h.Kind] + h.Name
 	}
-	return "the port is taken by inbound " + h.Name
+	return portTexts[h.Kind]
 }
 
 // openPort prints "port/network" on stdout for the server script, which opens it in ufw.

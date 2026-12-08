@@ -46,6 +46,17 @@ export function isFieldVisible(field: SchemaField, values: FieldValues, omitKeys
   return matchesWhen(field.when, values);
 }
 
+/**
+ * The keys of the refusals the schema's form shows under its fields: each field it draws, by its
+ * path and by the API's fields.<path> (SchemaForm reads both). A refusal of a field it hides is
+ * not among them: the form says it over its fields.
+ */
+export function schemaErrorPaths(schema: ProtocolSchema, values: FieldValues, omitKeys?: ReadonlySet<string>): string[] {
+  const paths = (f: SchemaField, path: string): string[] =>
+    f.kind === "object" && f.fields ? f.fields.filter((sub) => !omitKeys?.has(`${path}.${sub.key}`)).flatMap((sub) => paths(sub, `${path}.${sub.key}`)) : [path, `fields.${path}`];
+  return schema.fields.filter((f) => isFieldVisible(f, values, omitKeys)).flatMap((f) => paths(f, f.key));
+}
+
 /** Formats a string_list value (array or string) for a comma-separated input. */
 export function formatStringList(v: unknown): string {
   if (Array.isArray(v)) return v.map((x) => String(x)).join(", ");

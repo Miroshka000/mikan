@@ -2,7 +2,7 @@
 // buyer sees of it in the bot.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check, Gift, Plus, X } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { api, errorText, unwrap, type Schemas, type Tariff } from "../../../api/client";
 import { qk, useGroups, useInbounds, usePackages, usePaymentSettings, usePools } from "../../../api/hooks";
 import { Drawer, DrawerFooter } from "../../../components/overlay";
@@ -12,109 +12,28 @@ import { Button, Field, Pill, Segmented, Skeleton } from "../../../components/ui
 import { t } from "../../../i18n";
 import { useFields } from "../../../lib/draft";
 import { onFormError } from "../../../lib/fields";
-import { bytes, days, GiB, months, termMonths } from "../../../lib/format";
-import { isKopecks, isStars, parseDecimal, rubKopecks } from "../../../lib/validate";
+import { bytes, days, GiB, months } from "../../../lib/format";
+import { parseDecimal } from "../../../lib/validate";
 import { packageLine } from "../packages";
-import { canBuy, fitsTariff, quotasOf, servedGroups, serversHas, type TariffQuotas } from "../sale-rules";
-import { draftOf, GroupModesField, settingsOf, type GroupDraft } from "../pools";
+import { canBuy, fitsTariff, servedGroups, serversHas, type TariffQuotas } from "../sale-rules";
+import { draftOf, GroupModesField, type GroupDraft } from "../pools";
 import { ResetPicker } from "../reset-picker";
-import { renewsTraffic, resetToSave, startReset } from "../reset-rules";
-import { byNode, serversBody, serversDraftOf, TariffServersTree, type ServersDraft } from "../servers-tree";
-import { DeviceModePicker, modeOf, type DeviceMode } from "../user/device-mode";
+import { renewsTraffic } from "../reset-rules";
+import { byNode, TariffServersTree } from "../servers-tree";
+import { DeviceModePicker } from "../user/device-mode";
 import { ClientGroupField } from "./client-group";
+import { DESCRIPTION_MAX, formOf, newTerm, tariffBody, termEnds, type ExtraTerm } from "./model";
 
-/** What the server accepts of a description for buyers (domain.CleanDescription). */
-const DESCRIPTION_MAX = 300;
-const DESCRIPTION_LINES = 5;
-
-/** The tariff form's fields as its inputs hold them. */
-type TariffForm = {
-  name: string;
-  gb: string;
-  unlimited: boolean;
-  duration: string;
-  term: "days" | "day";
-  monthsN: string;
-  billingDay: string;
-  devices: string;
-  devicesUnlimited: boolean;
-  deviceMode: DeviceMode;
-  speed: string;
-  speedUnlimited: boolean;
-  reset: Tariff["reset_strategy"];
-  price: string;
-  description: string;
-  onSale: boolean;
-  // The servers the tariff includes, how it has each server group, and the packages it
-  // gives with every payment.
-  servers: ServersDraft;
-  groups: Record<number, GroupDraft>;
-  gifts: Set<number>;
-  // The group of the tariff's clients without one of their own (0: none).
-  clientGroup: number;
-  stars: string;
-  rub: string;
-  // The terms after the first: days, or months with a billing day, and their prices.
-  more: ExtraTerm[];
-  // One more device bought in the bot: its price and how many a subscription may buy.
-  devMax: string;
-  devStars: string;
-  devRub: string;
-  // The tariff's own part of the lifecycle: the carry-over over the panel's rule, and a term
-  // that starts at the first connection.
-  carry: Tariff["carry_over"];
-  waits: boolean;
-};
-
-/** The form of tariff tr; a new one's without. The one place that maps a tariff to the form. */
-function formOf(tr: Tariff | null): TariffForm {
-  return {
-    name: tr?.name ?? "",
-    unlimited: tr ? tr.traffic_limit == null : false,
-    // Parts of a gigabyte as they are: a round number would save 1.5 GB as 2.
-    gb: tr?.traffic_limit != null ? String(Math.round((tr.traffic_limit / GiB) * 100) / 100) : "150",
-    duration: String(tr?.duration_days ?? 30),
-    term: tr?.billing_day != null ? "day" : "days",
-    monthsN: tr?.billing_day != null && !tr.duration_days ? "0" : String(termMonths(tr?.duration_days ?? 30)),
-    billingDay: String(tr?.billing_day ?? new Date().getDate()),
-    devicesUnlimited: tr ? tr.device_limit == null : false,
-    devices: String(tr?.device_limit ?? 3),
-    deviceMode: tr ? modeOf(tr) : "bound",
-    speedUnlimited: tr?.speed_limit == null,
-    speed: String(tr?.speed_limit ?? 100),
-    reset: tr ? startReset(quotasOf(tr), tr.reset_strategy) : "period",
-    price: tr?.price_label ?? "",
-    description: tr?.description ?? "",
-    onSale: tr?.on_sale ?? false,
-    servers: serversDraftOf(tr?.servers),
-    // The view lists every group with the tariff's mode; a new tariff has them all on the main traffic.
-    groups: Object.fromEntries((tr?.pools ?? []).map((p) => [p.pool_id, draftOf(p)])),
-    gifts: new Set(tr?.gifts ?? []),
-    clientGroup: tr?.group_id ?? 0,
-    stars: tr?.price_stars != null ? String(tr.price_stars) : "",
-    rub: tr?.price_rub != null ? String(tr.price_rub / 100) : "",
-    devMax: String(tr?.extra_devices.max ?? 0),
-    devStars: tr?.extra_devices.price_stars != null ? String(tr.extra_devices.price_stars) : "",
-    devRub: tr?.extra_devices.price_rub != null ? String(tr.extra_devices.price_rub / 100) : "",
-    carry: tr?.carry_over ?? "inherit",
-    waits: tr?.starts_on_connect ?? false,
-    more: (tr?.terms ?? []).slice(1).map((x) => ({
-      key: nextKey++,
-      days: tr?.billing_day != null ? (x.days ? String(termMonths(x.days)) : "0") : String(x.days),
-      stars: x.price_stars != null ? String(x.price_stars) : "",
-      rub: x.price_rub != null ? String(x.price_rub / 100) : "",
-    })),
-  };
-}
-
-export function TariffDrawer({ tariff, onClose }: { tariff: Tariff | "new" | null; onClose: () => void }) {
+/** A new tariff, or one to change: mounted anew at each opening (useRecordDrawer), its form starts from tariff. */
+export function TariffDrawer({ tariff, open, onClose, onClosed }: { tariff: Tariff | "new"; open: boolean; onClose: () => void; onClosed: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
-  const [form, set, replace] = useFields(() => formOf(null));
+  const saved = tariff === "new" ? null : tariff;
+  const [form, set] = useFields(() => formOf(saved));
   const { name, gb, unlimited, duration, term, monthsN, billingDay, devices, devicesUnlimited, deviceMode, speed, speedUnlimited, reset, price, description, onSale, servers, groups, gifts, clientGroup, stars, rub, more, devMax, devStars, devRub, carry, waits } =
     form;
   // A term with an end is one a subscription can wait to start.
-  const ends = term === "day" ? Number(monthsN) > 0 : Number(duration) > 0;
+  const ends = termEnds(form);
   const allPools = usePools();
   // With selling off the sale block is hidden; its values stay as they were.
   const selling = usePaymentSettings().data?.enabled === true;
@@ -131,24 +50,17 @@ export function TariffDrawer({ tariff, onClose }: { tariff: Tariff | "new" | nul
   // When to reset is asked while a period has traffic to give anew: the main traffic with a
   // limit, or a group with a limit of its own (with the main traffic unlimited, only these).
   const renews = renewsTraffic(draft);
-  const tariffId = tariff && tariff !== "new" ? tariff.id : 0;
+  const tariffId = saved?.id ?? 0;
   const giftable = (allPackages.data ?? []).filter((p) => fitsTariff(p, draft));
   const buyable = (allPackages.data ?? []).filter((p) => canBuy(p, fitsTariff(p, draft), tariffId));
 
-  useEffect(() => {
-    if (!tariff) return;
-    replace(formOf(tariff === "new" ? null : tariff));
-    setErrors({});
-  }, [tariff, replace]);
-
   const save = useMutation({
     mutationFn: (body: Schemas["TariffBody"]) =>
-      tariff === "new" || !tariff ? unwrap(api.POST("/api/v1/tariffs", { body })) : unwrap(api.PUT("/api/v1/tariffs/{id}", { params: { path: { id: tariff.id } }, body })),
+      saved ? unwrap(api.PUT("/api/v1/tariffs/{id}", { params: { path: { id: saved.id } }, body })) : unwrap(api.POST("/api/v1/tariffs", { body })),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: qk.tariffs });
       void qc.invalidateQueries({ queryKey: qk.paymentSettings });
-      toast.ok(tariff === "new" ? t("tariffs.created") : t("tariffs.saved"));
-      onClose();
+      toast.ok(saved ? t("tariffs.saved") : t("tariffs.created"));
     },
     onError: (e) => {
       onFormError(e, toast, setErrors);
@@ -157,101 +69,27 @@ export function TariffDrawer({ tariff, onClose }: { tariff: Tariff | "new" | nul
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const errs: Record<string, string> = {};
-    const gbN = Number(gb.replace(",", "."));
-    const durN = Number(duration);
-    const monN = Number(monthsN);
-    const dayN = Number(billingDay);
-    const devN = Number(devices);
-    const speedN = Number(speed);
-    const groupSettings = settingsOf(allPools.data ?? [], groups);
-    if (groupSettings.error) errs.pools = groupSettings.error;
-    const toDay = term === "day";
-    if (!servers.all && servers.nodes.size === 0 && servers.inbounds.size === 0) errs.servers = t("errors.api.servers_empty");
-    if (!name.trim()) errs.name = t("tariffs.errName");
-    if ([...description.trim()].length > DESCRIPTION_MAX) errs.description = t("errors.api.description_too_long");
-    else if (description.trim().split("\n").length > DESCRIPTION_LINES) errs.description = t("errors.api.description_too_many_lines");
-    if (!unlimited && (!Number.isFinite(gbN) || gbN <= 0)) errs.traffic_limit = t("tariffs.errTraffic");
-    if (!toDay && (!Number.isInteger(durN) || durN < 0 || durN > 3650)) errs.duration_days = t("tariffs.errDuration");
-    if (toDay && (!Number.isInteger(monN) || monN < 0 || monN > 120)) errs.duration_days = t("tariffs.errMonths");
-    if (toDay && (!Number.isInteger(dayN) || dayN < 1 || dayN > 31)) errs.billing_day = t("tariffs.errBillingDay");
-    if (!devicesUnlimited && (!Number.isInteger(devN) || devN < 1 || devN > 100)) errs.device_limit = t("tariffs.errDevices");
-    if (!speedUnlimited && (!Number.isInteger(speedN) || speedN < 1 || speedN > 100000)) errs.speed_limit = t("tariffs.errSpeed");
-    const starsN = Number(stars);
-    const rubN = rubKopecks(rub);
-    if (stars.trim() && !isStars(starsN)) errs.price_stars = t("tariffs.errStars");
-    if (rub.trim() && !isKopecks(rubN)) errs.price_rub = t("tariffs.errRub");
-    if (onSale && !stars.trim() && !rub.trim()) errs.on_sale = t("errors.api.on_sale_no_price");
-    const devMaxN = Number(devMax || "0");
-    const devStarsN = Number(devStars);
-    const devRubN = rubKopecks(devRub);
-    if (!Number.isInteger(devMaxN) || devMaxN < 0 || devMaxN > 50) errs["extra_devices.max"] = t("tariffs.extraDevices.errMax");
-    if (devStars.trim() && !isStars(devStarsN)) errs["extra_devices.price_stars"] = t("tariffs.errStars");
-    if (devRub.trim() && !isKopecks(devRubN)) errs["extra_devices.price_rub"] = t("tariffs.errRub");
-    if (devMaxN > 0 && !devStars.trim() && !devRub.trim()) errs["extra_devices.price_rub"] = t("errors.api.extra_devices_price");
-    const firstDays = toDay ? monN * 30 : durN;
-    const seen = new Set([firstDays]);
-    const terms: Schemas["TermBody"][] = [{ days: firstDays, price_stars: stars.trim() ? starsN : undefined, price_rub: rub.trim() ? rubN : undefined }];
-    if (more.length && !stars.trim() && !rub.trim()) errs.price_rub = t("errors.api.term_no_price");
-    more.forEach((m, i) => {
-      const at = `terms[${i + 1}]`;
-      const n = Number(m.days);
-      const d = toDay ? n * 30 : n;
-      if (!Number.isInteger(n) || n < 0 || (toDay ? n > 120 : n > 3650)) errs[`${at}.days`] = t(toDay ? "tariffs.errMonths" : "tariffs.errDuration");
-      else if (seen.has(d)) errs[`${at}.days`] = t("errors.api.term_days_repeat");
-      seen.add(d);
-      const s = Number(m.stars);
-      const r = rubKopecks(m.rub);
-      if (m.stars.trim() && !isStars(s)) errs[`${at}.price_stars`] = t("tariffs.errStars");
-      if (m.rub.trim() && !isKopecks(r)) errs[`${at}.price_rub`] = t("tariffs.errRub");
-      if (!m.stars.trim() && !m.rub.trim()) errs[`${at}.price_rub`] = t("errors.api.term_no_price");
-      terms.push({ days: d, price_stars: m.stars.trim() ? s : undefined, price_rub: m.rub.trim() ? r : undefined });
+    const made = tariffBody(form, {
+      pools: allPools.isSuccess ? allPools.data : undefined,
+      packages: allPackages.isSuccess ? allPackages.data : undefined,
+      draft,
+      savedGroup: saved?.group_id ?? 0,
     });
-    setErrors(errs);
-    if (Object.keys(errs).length) return;
-    save.mutate({
-      name: name.trim(),
-      traffic_limit: unlimited ? undefined : Math.round(gbN * GiB),
-      // The server turns 30 days into one month up to the billing day.
-      duration_days: toDay ? monN * 30 : durN,
-      billing_day: toDay ? dayN : undefined,
-      device_limit: devicesUnlimited ? undefined : devN,
-      device_mode: deviceMode,
-      speed_limit: speedUnlimited ? undefined : speedN,
-      reset_strategy: resetToSave(draft, reset),
-      price_label: price.trim() || undefined,
-      description: description.trim() || undefined,
-      price_stars: stars.trim() ? starsN : undefined,
-      price_rub: rub.trim() ? rubN : undefined,
-      terms,
-      on_sale: onSale,
-      servers: serversBody(servers),
-      // Sent when it changes: the nodes are told of every group a tariff is given.
-      group_id: clientGroup !== (tariff && tariff !== "new" ? (tariff.group_id ?? 0) : 0) ? clientGroup : undefined,
-      // What has not loaded is not sent: a missing field keeps the tariff's own, an empty
-      // list would wipe its groups and gifts (and open its closed groups to everyone).
-      pools: allPools.isSuccess ? groupSettings.settings : undefined,
-      // A gift that no longer fits what the form gives (a limit taken off) is not sent.
-      gifts: allPackages.isSuccess
-        ? [...gifts].filter((id) => {
-            const p = allPackages.data.find((x) => x.id === id);
-            return p != null && fitsTariff(p, draft);
-          })
-        : undefined,
-      extra_devices: devicesUnlimited
-        ? { max: 0, price_stars: null, price_rub: null }
-        : { max: devMaxN, price_stars: devStars.trim() ? devStarsN : null, price_rub: devRub.trim() ? devRubN : null },
-      // No sort: the server keeps the tariff's place (an order saved meanwhile included) and puts a new one last.
-      carry_over: carry,
-      starts_on_connect: waits && ends,
-    });
+    if ("errors" in made) {
+      setErrors(made.errors);
+      return;
+    }
+    setErrors({});
+    // The drawer shuts by the mutate's own callback: a late answer of an opening gone shuts nothing.
+    save.mutate(made.body, { onSuccess: onClose });
   };
 
   return (
     <Drawer
-      open={!!tariff}
+      open={open}
       onOpenChange={(v) => !v && onClose()}
-      title={tariff === "new" ? t("tariffs.new") : t("users.colTariff")}
+      onClosed={onClosed}
+      title={saved ? t("users.colTariff") : t("tariffs.new")}
       meta={t("tariffs.drawerMeta")}
       footer={
         <DrawerFooter form="tariff-form" onCancel={onClose} loading={save.isPending}>
@@ -536,10 +374,6 @@ export function TariffDrawer({ tariff, onClose }: { tariff: Tariff | "new" | nul
   );
 }
 
-type ExtraTerm = { key: number; days: string; stars: string; rub: string };
-
-let nextKey = 0;
-
 /** The terms a tariff is sold for after its first: each its own days (or months up to the
  * billing day) and prices. The bot and the Mini App let the buyer pick one. */
 function MoreTerms({ value, onChange, toDay, errors }: { value: ExtraTerm[]; onChange: (v: ExtraTerm[]) => void; toDay: boolean; errors: Record<string, string> }) {
@@ -586,7 +420,7 @@ function MoreTerms({ value, onChange, toDay, errors }: { value: ExtraTerm[]; onC
         );
       })}
       {value.length < 11 ? (
-        <Button type="button" size="sm" variant="ghost" onClick={() => onChange([...value, { key: nextKey++, days: "", stars: "", rub: "" }])}>
+        <Button type="button" size="sm" variant="ghost" onClick={() => onChange([...value, newTerm()])}>
           <Plus size={16} aria-hidden /> {t("tariffs.addTerm")}
         </Button>
       ) : null}

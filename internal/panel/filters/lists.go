@@ -434,10 +434,12 @@ func fitsSpan(ctx context.Context, q *db.Queries, id int64, set netSet) error {
 	if err != nil {
 		return err
 	}
+	sets := make([]netSet, 0, len(others)+1)
+	sets = append(sets, set)
 	for _, text := range others {
-		set = set.union(newNetSet(parseStored(text)))
+		sets = append(sets, newNetSet(parseStored(text)))
 	}
-	if set.size4() > maxTotalSpan4 || set.size6() > maxTotalSpan6 {
+	if set = unionAll(sets...); set.size4() > maxTotalSpan4 || set.size6() > maxTotalSpan6 {
 		return ErrListWide
 	}
 	return nil

@@ -9,12 +9,12 @@ import { useId } from "react";
 import { Select } from "../../../components/select";
 import { Button, Field, Pill } from "../../../components/ui";
 import { t } from "../../../i18n";
-import { nodeLabel } from "../../../lib/node-label";
 import { parseTarget, ruleTarget, sameTarget, targetValue, type Group, type Outbound, type Profile, type Rule, type Target } from "../server-routing/model";
-import { optionGroup, RuleChips, type Choice } from "../server-routing/parts";
+import { RuleChips } from "../server-routing/parts";
+import { targetChoices } from "../server-routing/target-choices";
 import { extAddress, membersText, nodeName, ruleLabel, ruleName, targetLabel } from "../server-routing/text";
 import { Fact, NoteIcon, OutcomeNote, PanelHead, type InspectorCtx } from "./parts";
-import { ruleIssue, ruleKey, ruleTargetOf, runsOn, WAYS, type Layer, type RoutingId, type Way } from "./routing";
+import { ruleIssue, ruleKey, ruleTargetOf, runsOn, type Layer, type RoutingId, type Way } from "./routing";
 import { issueWord, ruleNote, ruleTone, wayLabel } from "./routing-view";
 import { TONE_COLOR } from "./view";
 
@@ -73,27 +73,14 @@ export function RulesTo({ target, ctx }: { target: Target; ctx: InspectorCtx }) 
   return <RulePicks title={t("topology.routing.rulesTo")} list={list} ctx={ctx} empty={t("topology.routing.noRulesTo")} />;
 }
 
-/**
- * The ways out a select offers a rule, by group; one the server would refuse is there but
- * disabled, with why. A function, not a component: the select reads its options from its
- * children as they are written.
- */
-function targetOptions(layer: Layer, profile: Profile, ctx: InspectorCtx) {
-  const choice = (to: Target, label: string): Choice => {
-    const issue = ruleIssue(ctx.graph, ctx.draft, layer, profile, to);
-    return { value: targetValue(to), label: issue ? `${label} · ${issueWord(issue)}` : label, disabled: !!issue };
-  };
-  return [
-    optionGroup(t("serverRouting.target.own"), WAYS.map((w) => choice({ kind: w }, wayLabel(w)))),
-    optionGroup(t("serverRouting.target.nodes"), ctx.graph.servers.map((n) => choice({ kind: "node", id: n.id }, nodeLabel(n)))),
-    optionGroup(t("serverRouting.target.groups"), layer.groups.map((g) => choice({ kind: "group", id: g.id }, g.name))),
-    optionGroup(t("serverRouting.target.outbounds"), layer.outbounds.map((o) => choice({ kind: "ext", id: o.id }, o.name))),
-  ];
-}
-
 function TargetField({ layer, rule, profile, ctx }: { layer: Layer; rule: Rule; profile: Profile; ctx: InspectorCtx }) {
   const id = useId();
   const now = ruleTargetOf(ctx.rules, rule);
+  // A way out the server would refuse under the map's draft is offered, disabled, with why.
+  const issueOf = (to: Target) => {
+    const issue = ruleIssue(ctx.graph, ctx.draft, layer, profile, to);
+    return issue ? issueWord(issue) : null;
+  };
   return (
     <Field label={t("serverRouting.target.label")} htmlFor={id}>
       <Select
@@ -106,7 +93,7 @@ function TargetField({ layer, rule, profile, ctx }: { layer: Layer; rule: Rule; 
           if (next) ctx.onRuleTarget(rule.id, next);
         }}
       >
-        {targetOptions(layer, profile, ctx)}
+        {targetChoices(ctx.names, targetValue(now), issueOf)}
       </Select>
     </Field>
   );

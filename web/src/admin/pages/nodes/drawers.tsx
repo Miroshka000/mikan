@@ -1,25 +1,27 @@
 // Adding a node, its key and the command to join it, and the form of a node's settings in tabs.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Copy, KeyRound, TriangleAlert } from "lucide-react";
+import { Copy, KeyRound } from "lucide-react";
 import { useEffect, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import { api, errorText, unwrap, type NodeMode, type Schemas } from "../../../api/client";
 import { qk, useNodes, useSettings } from "../../../api/hooks";
 import { NO_PEM, type PemPair } from "../../../components/cert-drawer";
 import { Drawer, DrawerFooter } from "../../../components/overlay";
+import { Refusals } from "../../../components/refusals";
 import { Tabs } from "../../../components/tabs";
 import { useToast } from "../../../components/toast";
 import { Button, Field, Segmented } from "../../../components/ui";
 import { t } from "../../../i18n";
 import { useCopy } from "../../../lib/copy";
-import { onFormError } from "../../../lib/fields";
+import { formErrors, looseErrors, onFormError } from "../../../lib/fields";
 import { nodeLabel } from "../../../lib/node-label";
+import { useOpening } from "../../../lib/opening";
 import { changedFields } from "../custom-fields";
 import { JoinProgress, type FixActions } from "../node-check";
 import { balanceKey } from "../nodes-balance";
 import { CertTab } from "./cert-tab";
 import { BalanceTab } from "./edit-balance";
 import { MainTab } from "./edit-main";
-import { errorTabs, formErrors, looseErrors, MODE_OPTIONS, NODE_TABS, nodeForm, nodeSave, tabForErrors, withoutErrors, type NodeForm, type NodeSave, type NodeTab, type TabProps } from "./edit-model";
+import { errorTabs, MODE_OPTIONS, NODE_FIELDS, NODE_TABS, nodeForm, nodeSave, tabForErrors, withoutErrors, type NodeForm, type NodeSave, type NodeTab, type TabProps } from "./edit-model";
 import { NetworkTab } from "./edit-network";
 
 type Node = Schemas["NodeInfo"];
@@ -106,10 +108,24 @@ export function AddNodeDrawer({ open, onOpenChange, onJoined }: { open: boolean;
   );
 }
 
-/** The join key is shown once: the panel keeps only its fingerprint. */
-export function KeyDrawer({ joined, onClose, actions }: { joined: Joined | null; onClose: () => void; actions: FixActions }) {
+/** A value to copy: the command or the key, each on its own, so the key never goes in a shell's history. */
+function CopyValue({ value, label, done }: { value: string; label: string; done: string }) {
   const copyText = useCopy();
-  const copy = () => joined && copyText(joined.command, t("nodes.commandCopied"));
+  return (
+    <div className="link-field mt-2">
+      <span className="mono break-all text-xs">{value}</span>
+      <button type="button" className="icon-btn" onClick={() => void copyText(value, done)} aria-label={label}>
+        <Copy size={18} aria-hidden />
+      </button>
+    </div>
+  );
+}
+
+/**
+ * The join key is shown once: the panel keeps only its fingerprint. The command holds no key:
+ * the installer asks for it, so the key stays out of the shell's history and the process list.
+ */
+export function KeyDrawer({ joined, onClose, actions }: { joined: Joined | null; onClose: () => void; actions: FixActions }) {
   return (
     <Drawer
       open={!!joined}
@@ -127,17 +143,22 @@ export function KeyDrawer({ joined, onClose, actions }: { joined: Joined | null;
           <KeyRound size={18} className="shrink-0" aria-hidden />
           <span>{t("nodes.keyOnce")}</span>
         </div>
-        <ol className="mb-4 list-decimal space-y-2 pl-5 text-[13px]">
-          <li>{t("nodes.keyStep1")}</li>
-          <li>{t("nodes.keyStep2")}</li>
-        </ol>
-        <div className="link-field">
-          <span className="mono break-all text-xs">{joined?.command}</span>
-          <button type="button" className="icon-btn" onClick={() => void copy()} aria-label={t("nodes.copyCommand")}>
-            <Copy size={18} />
-          </button>
-        </div>
-        {joined ? <JoinProgress id={joined.id} actions={actions} /> : null}
+        {joined ? (
+          <>
+            <ol className="mb-4 list-decimal space-y-4 pl-5 text-[13px]">
+              <li>
+                {t("nodes.keyStep1")}
+                <CopyValue value={joined.command} label={t("nodes.copyCommand")} done={t("nodes.commandCopied")} />
+              </li>
+              <li>
+                {t("nodes.keyStep2")}
+                <CopyValue value={joined.key} label={t("nodes.copyKey")} done={t("nodes.keyCopied")} />
+              </li>
+              <li>{t("nodes.keyStep3")}</li>
+            </ol>
+            <JoinProgress id={joined.id} actions={actions} />
+          </>
+        ) : null}
       </div>
     </Drawer>
   );
@@ -149,8 +170,6 @@ export type { NodeTab } from "./edit-model";
 /** The state of the form while a node is open in it. */
 function useNodeEditor(node: Node | null, tab: NodeTab | undefined) {
   const [start, setStart] = useState<Node | null>(null);
-  // Counts the openings: a save answers only the opening it was made in.
-  const [session, setSession] = useState(0);
   const [form, setForm] = useState<NodeForm | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [shown, setShown] = useState<NodeTab>("main");
@@ -160,7 +179,6 @@ function useNodeEditor(node: Node | null, tab: NodeTab | undefined) {
   // its private key does not stay in state once the drawer shuts.
   if ((node?.id ?? null) !== (start?.id ?? null)) {
     setStart(node);
-    setSession((s) => s + 1);
     setPem(NO_PEM);
     setErrors({});
     if (node) {
@@ -177,12 +195,13 @@ function useNodeEditor(node: Node | null, tab: NodeTab | undefined) {
     setErrors(next);
     setShown((cur) => tabForErrors(next, cur));
   };
-  return { start, session, form, errors, shown, setShown, pem, setPem, edit, showErrors };
+  return { start, form, errors, shown, setShown, pem, setPem, edit, showErrors };
 }
 
-type SaveVars = NodeSave & { id: number; session: number };
+/** A save: the node, what changed and the opening of the drawer it was made in (useOpening). */
+type SaveVars = NodeSave & { id: number; at: number };
 
-function useSaveNode(session: number, onClose: () => void, showErrors: (errors: Record<string, string>) => void) {
+function useSaveNode(opening: { readonly current: number }, onClose: () => void, showErrors: (errors: Record<string, string>) => void) {
   const qc = useQueryClient();
   const toast = useToast();
   return useMutation({
@@ -193,7 +212,7 @@ function useSaveNode(session: number, onClose: () => void, showErrors: (errors: 
     onSuccess: (_, v) => {
       toast.ok(t("nodes.saved"));
       // A save the admin left behind (the drawer shut, or open on another node) closes nothing.
-      if (v.session === session) onClose();
+      if (v.at === opening.current) onClose();
     },
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: qk.nodes });
@@ -201,7 +220,7 @@ function useSaveNode(session: number, onClose: () => void, showErrors: (errors: 
       void qc.invalidateQueries({ queryKey: balanceKey });
     },
     onError: (e, v) => {
-      if (v.session === session) onFormError(e, toast, (fields) => showErrors(formErrors(fields)));
+      if (v.at === opening.current) onFormError(e, toast, (fields) => showErrors(formErrors(fields)));
       else toast.error(errorText(e));
     },
   });
@@ -216,7 +235,9 @@ export function EditNodeDrawer({ node, onClose, tab }: { node: Node | null; onCl
   const editor = useNodeEditor(node, tab);
   const { start, form } = editor;
   const live = useNodes().data?.find((n) => n.id === node?.id) ?? node;
-  const save = useSaveNode(editor.session, onClose, editor.showErrors);
+  // A save answers only the opening it was made in: another node opened since, or none.
+  const opening = useOpening(node?.id ?? null);
+  const save = useSaveNode(opening, onClose, editor.showErrors);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!start || !form) return;
@@ -226,7 +247,7 @@ export function EditNodeDrawer({ node, onClose, tab }: { node: Node | null; onCl
       return;
     }
     editor.showErrors({});
-    save.mutate({ ...made, id: start.id, session: editor.session });
+    save.mutate({ ...made, id: start.id, at: opening.current });
   };
   return (
     <Drawer
@@ -252,7 +273,7 @@ function EditForm({ editor, start, form, node, onSubmit }: { editor: ReturnType<
   const marked = errorTabs(errors);
   return (
     <form id="edit-node" onSubmit={onSubmit} className="pt-5" noValidate>
-      <Refused errors={looseErrors(errors)} />
+      <Refusals list={looseErrors(errors, NODE_FIELDS)} />
       <Tabs
         id="node-edit"
         label={t("nodes.edit.tabs.label")}
@@ -284,22 +305,4 @@ function TabPanel({ tab, pem, onPem, ...p }: TabProps & { tab: NodeTab; pem: Pem
     case "balance":
       return <BalanceTab {...p} />;
   }
-}
-
-/** The refusals no field shows (a switch's, a field the form does not have): said over the tabs, so none is lost. */
-function Refused({ errors }: { errors: string[] }) {
-  if (errors.length === 0) return null;
-  return (
-    <div className="banner err mb-4 items-start" role="alert">
-      <TriangleAlert size={18} className="shrink-0" aria-hidden />
-      <div className="min-w-0">
-        <p>{t("nodes.edit.refused")}</p>
-        <ul className="mt-1 list-disc pl-4">
-          {errors.map((text, i) => (
-            <li key={i}>{text}</li>
-          ))}
-        </ul>
-      </div>
-    </div>
-  );
 }

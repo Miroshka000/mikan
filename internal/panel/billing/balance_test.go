@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"mikan/internal/panel/domain"
+	"mikan/internal/panel/promo"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store/db"
 )
@@ -77,6 +79,34 @@ func TestTopup(t *testing.T) {
 	}
 }
 
+// A top-up is decided against the balance's settings as the decision's transaction reads
+// them: settings that cannot be read fail it with that reason, not as a currency the
+// balances are no longer kept in, and the top-up waits for the admin. A currency changed
+// since the top-up was asked refuses its approval.
+func TestTopupDecisionReadsTheSettingsItDecidesBy(t *testing.T) {
+	e := balanceEnv(t)
+	ctx := context.Background()
+	must(t, firstErr(e.s.StartTopup(ctx, 555, 2500)))
+	sent, err := e.s.SubmitTopup(ctx, 555, "photo-1")
+	must(t, err)
+	c := e.s.Config(ctx)
+	must(t, e.st.Q.SetSetting(ctx, db.SetSettingParams{Key: KeyConfig, Value: "{"}))
+	if _, _, err := e.s.DecideTopup(ctx, sent.ID, true, 1, ""); err == nil || errors.Is(err, ErrTopupCurrency) {
+		t.Fatalf("unreadable settings: %v", err)
+	}
+	if got, err := e.st.Q.GetTopup(ctx, sent.ID); err != nil || got.Status != TopupPending {
+		t.Fatalf("after a failed decision: %+v %v", got, err)
+	}
+	c.Balance.Currency = "EUR"
+	must(t, settings.Set(ctx, settings.New(e.st.Q), KeyConfig, c))
+	if _, _, err := e.s.DecideTopup(ctx, sent.ID, true, 1, ""); !errors.Is(err, ErrTopupCurrency) {
+		t.Fatalf("another currency now: %v", err)
+	}
+	if n, _ := e.s.BalanceOf(ctx, 555); n != 0 {
+		t.Fatalf("credited: %d", n)
+	}
+}
+
 // The balance pays a tariff at its ruble price in its own currency, at once; without
 // enough the payment fails and nothing is taken. A refund puts the money back.
 func TestPayFromBalance(t *testing.T) {
@@ -114,6 +144,59 @@ func TestPayFromBalance(t *testing.T) {
 	ops, _ := e.s.BalanceHistory(ctx, 555, 10)
 	if len(ops) != 3 || ops[0].Kind != OpRefund || ops[1].Kind != OpSpend || ops[2].Kind != OpAdjust {
 		t.Fatalf("history: %+v", ops)
+	}
+}
+
+// A balance payment that comes after its discount ran out buys nothing: its money goes back
+// on the balance, once, however many passes meet the payment again.
+func TestLatePromoPaymentGoesBackOnTheBalance(t *testing.T) {
+	e := balanceEnv(t)
+	ctx := context.Background()
+	pc, err := e.st.Q.CreatePromoCode(ctx, db.CreatePromoCodeParams{Code: "LATE", Type: "percent", Value: 10,
+		PerUserLimit: 1, DiscountTtl: 30, TariffIds: "[]", Enabled: 1, CreatedAt: e.now.Unix()})
+	must(t, err)
+	e.s.d.Promo = promo.New(e.st, func() time.Time { return e.now })
+	must(t, firstErr(e.s.AdjustBalance(ctx, 555, 500, 1, "gift")))
+	// The discount is reserved at e.now; the balance is charged after the reservation ran out.
+	reserved := e.now
+	e.s.d.Now = func() time.Time { return reserved.Add(31 * time.Second) }
+	p, err := e.s.Invoice(ctx, InvoiceRequest{TgID: 555, TariffID: e.sale.ID, Provider: Balance, PromoCode: pc.Code})
+	must(t, err)
+	if p.Status != PaymentPaid || p.Amount != 189 {
+		t.Fatalf("charged late: %+v", p)
+	}
+	if n, _ := e.s.BalanceOf(ctx, 555); n != 311 {
+		t.Fatalf("charged: %d", n)
+	}
+	e.s.Reconcile(ctx)
+	if got := e.payment(p.ID); got.Status != PaymentRefunded {
+		t.Fatalf("late payment: %q %q", got.Status, got.Error)
+	}
+	if n, _ := e.s.BalanceOf(ctx, 555); n != 500 {
+		t.Fatalf("after the late refund: %d", n)
+	}
+	e.s.Reconcile(ctx)
+	if handled, err := e.s.refundLatePromoPayment(ctx, p.ID, p.ExternalID.String); err != nil || !handled {
+		t.Fatalf("met again: %v %v", handled, err)
+	}
+	if n, _ := e.s.BalanceOf(ctx, 555); n != 500 {
+		t.Fatalf("given back twice: %d", n)
+	}
+	ops, err := e.s.BalanceHistory(ctx, 555, 10)
+	must(t, err)
+	if len(ops) != 3 || ops[0].Kind != OpRefund || ops[0].Amount != 189 || ops[1].Kind != OpSpend {
+		t.Fatalf("history: %+v", ops)
+	}
+	if e.users() != 0 {
+		t.Fatal("a late payment made a subscription")
+	}
+	// The code's use comes back with the money, on the same transaction.
+	r, err := e.s.d.Promo.GetPaymentRedemption(ctx, p.ID)
+	must(t, err)
+	code, err := e.st.Q.GetPromoCode(ctx, pc.ID)
+	must(t, err)
+	if r.Status != promo.RedemptionReleased || code.UsedCount != 0 {
+		t.Fatalf("the code after the refund: %q, %d uses", r.Status, code.UsedCount)
 	}
 }
 

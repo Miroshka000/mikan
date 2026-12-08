@@ -7,18 +7,19 @@ import { useId, useState, type FormEvent } from "react";
 import { errorText } from "../../../api/client";
 import { qk, routingActions, useRoutingGroups, useRoutingMutation } from "../../../api/hooks";
 import { Drawer, DrawerFooter } from "../../../components/overlay";
+import { Refusals } from "../../../components/refusals";
 import { QueryBoundary } from "../../../components/query";
 import { Select } from "../../../components/select";
 import { Switch, SwitchRow } from "../../../components/switch";
 import { useToast } from "../../../components/toast";
 import { Button, EmptyState, Field, Pill, Segmented, Skeleton } from "../../../components/ui";
 import { t } from "../../../i18n";
-import { onFormError } from "../../../lib/fields";
-import { moved } from "../settings/sub-page/reorder";
+import { errorAt, looseErrors, onFormError } from "../../../lib/fields";
+import { moved } from "../../../lib/reorder";
 import { openedOf, useDrawerForm } from "./drawer-form";
-import { errorAt, groupBody, groupForm, groupNumbers, INTERVAL, MAX_GROUP_MEMBERS, memberValue, parseMember, TOLERANCE, unplaced, type Balance, type Group, type GroupForm, type Strategy } from "./model";
+import { groupBody, groupForm, groupNumbers, INTERVAL, MAX_GROUP_MEMBERS, memberValue, parseMember, TOLERANCE, type Balance, type Group, type GroupForm, type Strategy } from "./model";
 import { useRoutingNames } from "./names";
-import { ErrorNotes, optionGroup, RemoveConfirm, type Choice } from "./parts";
+import { optionGroup, RemoveConfirm, type Choice } from "./parts";
 import { memberLabel, membersText, type Names } from "./text";
 
 const STRATEGIES: Strategy[] = ["fallback", "url-test", "load-balance"];
@@ -209,7 +210,7 @@ function GroupDrawer({ editing, names, onClose }: { editing: Group | "new" | nul
       }
     >
       <form id={id} onSubmit={submit} className="pt-5" noValidate>
-        <ErrorNotes list={unplaced(errors, GROUP_FIELDS)} />
+        <Refusals list={looseErrors(errors, GROUP_FIELDS)} />
         <Field label={t("serverRouting.groups.name")} htmlFor={`${id}-name`} error={errors.name}>
           <input id={`${id}-name`} className="input" value={form.name} maxLength={64} autoComplete="off" onChange={(e) => set({ name: e.target.value })} aria-invalid={!!errors.name} />
         </Field>

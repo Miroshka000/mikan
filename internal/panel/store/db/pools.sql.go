@@ -502,6 +502,39 @@ func (q *Queries) ListTariffGifts(ctx context.Context, tariffID int64) ([]Tariff
 	return items, nil
 }
 
+const listTariffInboundPins = `-- name: ListTariffInboundPins :many
+SELECT ti.tariff_id, ti.inbound_id
+FROM tariff_inbounds ti
+JOIN tariffs t ON t.id = ti.tariff_id
+WHERE t.chosen_servers = 1 AND NOT EXISTS (SELECT 1 FROM tariff_nodes tn WHERE tn.tariff_id = t.id)
+ORDER BY ti.tariff_id, ti.inbound_id
+`
+
+// The inbounds each tariff of chosen servers keeps to when it chose no node: they are all the
+// servers it has, and it is left with none once the last of them goes.
+func (q *Queries) ListTariffInboundPins(ctx context.Context) ([]TariffInbound, error) {
+	rows, err := q.db.QueryContext(ctx, listTariffInboundPins)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TariffInbound{}
+	for rows.Next() {
+		var i TariffInbound
+		if err := rows.Scan(&i.TariffID, &i.InboundID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTariffInbounds = `-- name: ListTariffInbounds :many
 SELECT inbound_id FROM tariff_inbounds WHERE tariff_id = $1 ORDER BY inbound_id
 `

@@ -71,12 +71,12 @@ type Manager struct {
 	tlsGen     atomic.Uint64 // moves whenever a node took a certificate with another pin
 
 	// The snapshot the syncers share (snapshot.go): changes moves with every change it
-	// may not hold any more, batches counts the traffic batches stored per node.
+	// may not hold any more, batches is each node's traffic batches.
 	changes atomic.Uint64
 	snapMu  sync.Mutex
 	snap    *snapshot
 	batchMu sync.Mutex
-	batches map[int64]uint64
+	batches map[int64]*nodeBatches
 
 	// The torrent blocker's settings for the pullers (torrent.go), read again only after
 	// a change: the whole snapshot for one flag every few seconds kept PostgreSQL busy.
@@ -113,7 +113,7 @@ type running struct {
 
 func NewManager(st *store.Store, set *settings.Settings, pool *domain.Pool, connect Connect, log *slog.Logger, now func() time.Time) *Manager {
 	return &Manager{st: st, set: set, pool: pool, connect: connect, log: log, now: now,
-		nodesDirty: make(chan struct{}, 1), running: map[int64]*running{}, batches: map[int64]uint64{}, storeInterval: storeEvery}
+		nodesDirty: make(chan struct{}, 1), running: map[int64]*running{}, batches: map[int64]*nodeBatches{}, storeInterval: storeEvery}
 }
 
 // SetEvents connects the hub that wakes the addons reading the feed; call it before Run.

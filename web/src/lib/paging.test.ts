@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextOffset, pagedItems } from "./paging";
+import { nextOffset, offsetAfter, pagedItems } from "./paging";
 
 const page = (total: number, ...ids: number[]) => ({ total, items: ids.map((id) => ({ id })) });
 
@@ -30,5 +30,16 @@ describe("pagedItems", () => {
   });
   it("is empty before any page", () => {
     expect(pagedItems([])).toEqual([]);
+  });
+});
+
+describe("offsetAfter", () => {
+  it("asks for the rows after a page while the list goes on", () => {
+    expect(offsetAfter(0, page(1200, 1, 2))).toBe(2);
+    expect(offsetAfter(500, page(1200, 3, 4))).toBe(502);
+  });
+  it("stops at the end of the list, and at a page that came empty", () => {
+    expect(offsetAfter(500, page(502, 3, 4))).toBeUndefined();
+    expect(offsetAfter(500, page(900))).toBeUndefined();
   });
 });

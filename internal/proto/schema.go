@@ -324,7 +324,7 @@ func SchemaFieldsOf(t Template) map[string]any {
 			if typ == "vless" || typ == "trojan" {
 				out["transport"] = Transport(t)
 			} else if v, exists := t[f.Key]; exists {
-				out[f.Key] = clone(v)
+				out[f.Key] = DeepCopy(v)
 			}
 		case "security":
 			if t.Ext().TLS == "node" {
@@ -338,7 +338,7 @@ func SchemaFieldsOf(t Template) map[string]any {
 			}
 		default:
 			if v, exists := t[f.Key]; exists {
-				out[f.Key] = clone(v)
+				out[f.Key] = DeepCopy(v)
 			}
 		}
 	}
@@ -420,15 +420,15 @@ func applySecuredTransport(t Template, typ string, fields map[string]any, fillSe
 		delete(t, "xhttp-config")
 		if typ == "vless" {
 			if flow, ok := fields["flow"].(string); ok {
-				setExtField(t, "flow", flow)
+				setExt(t, flow, extFlow)
 			}
 		} else {
-			setExtField(t, "flow", "")
+			setExt(t, nil, extFlow)
 		}
 	case "ws":
 		delete(t, "grpc-service-name")
 		delete(t, "xhttp-config")
-		setExtField(t, "flow", "")
+		setExt(t, nil, extFlow)
 		// The path is what makes the transport WebSocket (Transport): an edit that picks it
 		// without one gets a path as a new inbound does, not a template left on TCP.
 		p, _ := fields["ws-path"].(string)
@@ -443,7 +443,7 @@ func applySecuredTransport(t Template, typ string, fields map[string]any, fillSe
 	case "grpc":
 		delete(t, "ws-path")
 		delete(t, "xhttp-config")
-		setExtField(t, "flow", "")
+		setExt(t, nil, extFlow)
 		g, _ := fields["grpc-service-name"].(string)
 		if g == "" {
 			if cur, _ := t["grpc-service-name"].(string); cur != "" {
@@ -456,12 +456,12 @@ func applySecuredTransport(t Template, typ string, fields map[string]any, fillSe
 	case "xhttp":
 		delete(t, "ws-path")
 		delete(t, "grpc-service-name")
-		setExtField(t, "flow", "")
+		setExt(t, nil, extFlow)
 		xc := t.section("xhttp-config")
 		if xc == nil {
 			xc = map[string]any{}
 		} else {
-			xc = clone(xc).(map[string]any)
+			xc = DeepCopy(xc).(map[string]any)
 		}
 		if raw, ok := fields["xhttp-config"].(map[string]any); ok {
 			if mode, has := raw["mode"].(string); has {
@@ -503,66 +503,72 @@ func applySecuredTransport(t Template, typ string, fields map[string]any, fillSe
 	switch sec {
 	case "tls":
 		delete(t, "reality-config")
-		setExtField(t, "tls", "node")
+		setExt(t, "node", extTLS)
 	case "reality":
-		setExtField(t, "tls", "")
-		rc := t.section("reality-config")
-		if rc == nil {
-			rc = map[string]any{}
-		} else {
-			rc = clone(rc).(map[string]any)
-		}
-		if raw, ok := fields["reality-config"].(map[string]any); ok {
-			for _, k := range []string{"dest", "private-key"} {
-				if v, has := raw[k]; has {
-					if s, ok := v.(string); ok && s != "" {
-						rc[k] = s
-					} else if s == "" {
-						delete(rc, k)
-					}
-				}
-			}
-			for _, k := range []string{"server-names", "short-id"} {
-				if v, has := raw[k]; has {
-					if list := cleanStringList(v); len(list) > 0 {
-						rc[k] = toAnyList(list)
-					} else {
-						delete(rc, k)
-					}
-				}
-			}
-			if v, has := raw["max-time-difference"]; has {
-				if n, ok := toInt(v); ok && n > 0 {
-					rc["max-time-difference"] = n
-				} else {
-					delete(rc, "max-time-difference")
-				}
-			}
+		setExt(t, nil, extTLS)
+		rc, _ := RealityOf(t)
+		if raw, ok := fields[realitySection].(map[string]any); ok {
+			setRealityFields(&rc, raw)
 		}
 		if fillSecrets {
-			if str(rc["dest"]) == "" {
-				rc["dest"] = "www.microsoft.com:443"
-			}
-			if len(strings1(rc["server-names"])) == 0 {
-				host := strings.Split(str(rc["dest"]), ":")[0]
-				if host != "" {
-					rc["server-names"] = []any{host}
-				}
-			}
-			if str(rc["private-key"]) == "" {
-				k, err := genX25519()
-				if err != nil {
-					return err
-				}
-				rc["private-key"] = k
-			}
-			if len(strings1(rc["short-id"])) == 0 {
-				rc["short-id"] = []any{randomHex(4)}
+			if err := fillRealitySecrets(&rc); err != nil {
+				return err
 			}
 		}
-		t["reality-config"] = rc
+		t[realitySection] = rc.Section()
 	default:
 		return fail("config_tls", "security")
+	}
+	return nil
+}
+
+// setRealityFields writes the form's REALITY fields over r: a field the form sends empty
+// goes, and so does a value of another form the template had under its key.
+func setRealityFields(r *RealityConfig, raw map[string]any) {
+	if r.Extra == nil {
+		r.Extra = map[string]any{}
+	}
+	for key, field := range map[string]*string{realityDest: &r.Dest, realityPrivateKey: &r.PrivateKey} {
+		if v, has := raw[key]; has {
+			*field = str(v)
+			delete(r.Extra, key)
+		}
+	}
+	for key, field := range map[string]*[]string{realityServerNames: &r.ServerNames, realityShortIDs: &r.ShortIDs} {
+		if v, has := raw[key]; has {
+			*field = cleanStringList(v)
+			delete(r.Extra, key)
+		}
+	}
+	if v, has := raw[realityMaxTimeDiff]; has {
+		if n, ok := toInt(v); ok && n > 0 {
+			r.Extra[realityMaxTimeDiff] = n
+		} else {
+			delete(r.Extra, realityMaxTimeDiff)
+		}
+	}
+}
+
+// fillRealitySecrets gives a REALITY inbound what it lacks: a target, the name clients send
+// for it, a key and a short ID.
+func fillRealitySecrets(r *RealityConfig) error {
+	if r.Dest == "" {
+		r.Dest = "www.microsoft.com:443"
+	}
+	if len(r.Names()) == 0 {
+		if host := strings.Split(r.Dest, ":")[0]; host != "" {
+			r.ServerNames = []string{host}
+		}
+	}
+	if r.PrivateKey == "" {
+		k, err := genX25519()
+		if err != nil {
+			return err
+		}
+		r.PrivateKey = k
+	}
+	if r.ClientShortID() == "" {
+		r.ShortIDs = []string{randomHex(4)}
 	}
 	return nil
 }
@@ -734,25 +740,6 @@ func toAnyList(list []string) []any {
 		out[i] = s
 	}
 	return out
-}
-
-func setExtField(t Template, key, val string) {
-	ext, _ := t[extKey].(map[string]any)
-	if ext == nil {
-		if val == "" {
-			return
-		}
-		ext = map[string]any{}
-		t[extKey] = ext
-	}
-	if val == "" {
-		delete(ext, key)
-	} else {
-		ext[key] = val
-	}
-	if len(ext) == 0 {
-		delete(t, extKey)
-	}
 }
 
 func genX25519() (string, error) {

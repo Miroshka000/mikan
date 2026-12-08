@@ -70,11 +70,13 @@ func Notes(p profile.Profile, g model.GroupNames, m routing.Mode, t model.Templa
 }
 
 // Dropped are what xray leaves out of p's profile as Render makes it, for the admin panel's
-// preview: the proxies it cannot carry (proxy_unsupported), the conditions it has no form of
-// or that go to a group it has none of (rule_unsupported), the lists it has no categories for (list_unsupported), the categories
-// the usual geodata lacks (category_missing, routing.Common) and the DNS policies of no name
-// it can read (dns_policy_unsupported). A policy's key that loses only some of its names is
-// not told. An own xray template is as the admin wrote it: none.
+// preview: the proxies it cannot carry (proxy_unsupported), the fingerprint it replaces for a
+// REALITY server that lets in only the post-quantum key exchange (fingerprint_mlkem,
+// proto.RealityFingerprint), the conditions it has no form of or that go to a group it has
+// none of (rule_unsupported), the lists it has no categories for (list_unsupported), the
+// categories the usual geodata lacks (category_missing, routing.Common) and the DNS policies
+// of no name it can read (dns_policy_unsupported). A policy's key that loses only some of its
+// names is not told. An own xray template is as the admin wrote it: none.
 func Dropped(p profile.Profile, g model.GroupNames, m routing.Mode, t model.Template) []model.Note {
 	if t.Core == model.CoreXray {
 		return nil
@@ -83,6 +85,8 @@ func Dropped(p profile.Profile, g model.GroupNames, m routing.Mode, t model.Temp
 	for _, x := range p.Proxies {
 		if _, ok := outbound(x, "", false); !ok {
 			out = append(out, note(x.Name, "proxy_unsupported"))
+		} else if _, replaced := x.TLS.RealityFingerprint(); replaced {
+			out = append(out, note(x.Name, "fingerprint_mlkem"))
 		}
 	}
 	// Of none xray carries (model.ErrNoProxies) the proxies are all there is to tell.
@@ -213,10 +217,10 @@ func planOf(p profile.Profile, g model.GroupNames, m routing.Mode, t model.Templ
 }
 
 // outboundsOf are the outbounds of the proxies xray carries, tagged, and those proxies,
-// for the app a (masks).
+// for the app a (App.TakesFragmentMask).
 func outboundsOf(ps []model.Proxy, a apps.App) (outs []tagged, carried []model.Proxy) {
 	width := len(strconv.Itoa(len(ps)))
-	mask := masks(a)
+	mask := a.TakesFragmentMask()
 	for _, x := range ps {
 		tag := fmt.Sprintf("proxy-%0*d", width, len(outs)+1)
 		if o, ok := outbound(x, tag, mask); ok {

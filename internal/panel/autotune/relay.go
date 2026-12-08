@@ -175,7 +175,7 @@ func (t *Tuner) moveBlockedRelay(ctx context.Context, w *world, n db.Node, port 
 	t.relayMoved[n.ID] = w.now
 	delete(t.relayBlocked, n.ID)
 	t.mu.Unlock()
-	_ = audit.Write(ctx, t.st.Q, w.now, audit.Entry{Action: "auto.relay_port", TargetType: "node", TargetID: strconv.FormatInt(n.ID, 10),
+	t.journal(ctx, w.now, audit.Entry{Action: "auto.relay_port", TargetType: "node", TargetID: strconv.FormatInt(n.ID, 10),
 		Details: map[string]any{"node": n.ID, "old": port, "new": next, "reason": ReasonBlocked}})
 	t.log.Warn("autotune: relay port changed", "node", n.ID, "old", port, "new", next, "reason", ReasonBlocked)
 	// Every node reads the port from the row: the sources of the relay follow.
@@ -326,7 +326,7 @@ func (t *Tuner) setRelayTarget(ctx context.Context, w *world, n db.Node, oldSNI,
 	t.mu.Lock()
 	t.relayFails[n.ID] = 0
 	t.mu.Unlock()
-	_ = audit.Write(ctx, t.st.Q, w.now, audit.Entry{Action: "auto.relay_sni", TargetType: "node", TargetID: strconv.FormatInt(n.ID, 10),
+	t.journal(ctx, w.now, audit.Entry{Action: "auto.relay_sni", TargetType: "node", TargetID: strconv.FormatInt(n.ID, 10),
 		Details: map[string]any{"node": n.ID, "old": oldSNI, "new": sni, "reason": reason}})
 	t.log.Warn("autotune: relay site changed", "node", n.ID, "old", oldSNI, "new", sni, "reason", reason)
 	t.changes.SlotsChanged()

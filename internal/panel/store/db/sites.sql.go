@@ -7,28 +7,37 @@ package db
 
 import (
 	"context"
+
+	"github.com/lib/pq"
 )
 
-const addUserSite = `-- name: AddUserSite :exec
-INSERT INTO user_sites (day, user_id, site, up, down) VALUES ($1, $2, $3, $4, $5)
+const addUserSites = `-- name: AddUserSites :exec
+INSERT INTO user_sites (day, user_id, site, up, down)
+SELECT $1::bigint, v.user_id, v.site, v.up, v.down
+FROM (SELECT unnest($2::bigint[]) AS user_id, unnest($3::text[]) AS site,
+             unnest($4::bigint[]) AS up, unnest($5::bigint[]) AS down) AS v
+ORDER BY v.user_id, v.site
 ON CONFLICT (user_id, day, site) DO UPDATE SET up = user_sites.up + EXCLUDED.up, down = user_sites.down + EXCLUDED.down
 `
 
-type AddUserSiteParams struct {
-	Day    int64
-	UserID int64
-	Site   string
-	Up     int64
-	Down   int64
+type AddUserSitesParams struct {
+	Day     int64
+	UserIds []int64
+	Sites   []string
+	Up      []int64
+	Down    []int64
 }
 
-func (q *Queries) AddUserSite(ctx context.Context, arg AddUserSiteParams) error {
-	_, err := q.db.ExecContext(ctx, addUserSite,
+// Adds a batch's bytes by site, a row per subscription and site: the caller sums the sites
+// two slots of a subscription share, as one INSERT cannot update a row twice. In user and
+// site order, so two nodes' batches take the rows' locks in turn.
+func (q *Queries) AddUserSites(ctx context.Context, arg AddUserSitesParams) error {
+	_, err := q.db.ExecContext(ctx, addUserSites,
 		arg.Day,
-		arg.UserID,
-		arg.Site,
-		arg.Up,
-		arg.Down,
+		pq.Array(arg.UserIds),
+		pq.Array(arg.Sites),
+		pq.Array(arg.Up),
+		pq.Array(arg.Down),
 	)
 	return err
 }

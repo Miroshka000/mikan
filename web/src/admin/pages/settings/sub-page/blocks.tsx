@@ -10,7 +10,7 @@ import { safeHref } from "../../../../lib/url";
 import { CUSTOM_TYPES, MINI_APP_ONLY, type BlockType } from "../../../../sub/page";
 import type { TextLang } from "../../../../sub/texts";
 import { Card, MAX_CUSTOM, type Block, type Config, type LangProps, type Set } from "./parts";
-import { focusMoved, moved } from "./reorder";
+import { focusMoved, moved } from "../../../../lib/reorder";
 import { blockLacks, textOf, textPath, withTextOf } from "./text-edits";
 import { NoTranslation, TextLangNote, TextLangSwitch, textHint, textLabel } from "./text-lang";
 

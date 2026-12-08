@@ -37,8 +37,9 @@ type Preview struct {
 	// Proxies are the servers made for the profile, Served the ones the answer holds (an own
 	// Clash template's choice of them).
 	Proxies, Served []model.Proxy
-	// Notes are what the format's core writes in its own way or leaves out (sing-box, Xray),
-	// and the targets of servers the client has none of (mihomo.Notes and the others').
+	// Notes are what the format's core writes in its own way or leaves out (sing-box, Xray,
+	// the links), and the targets of servers the client has none of (mihomo.Notes and the
+	// others').
 	Notes []model.Note
 }
 
@@ -84,6 +85,8 @@ func (h *Handler) Preview(sub Subscription, r *http.Request) Preview {
 			p.Notes = append(singbox.Notes(tr.prof, rc.Groups, rc.Mode, t), singbox.Dropped(tr.prof, rc.Groups, rc.Mode, t)...)
 		case FormatXray:
 			p.Notes = append(xray.Notes(tr.prof, rc.Groups, rc.Mode, t), xray.Dropped(tr.prof, rc.Groups, rc.Mode, t)...)
+		case FormatURI:
+			p.Notes = xray.LinkNotes(tr.served)
 		}
 	}
 	return p

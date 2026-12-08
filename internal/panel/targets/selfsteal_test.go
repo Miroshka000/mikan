@@ -3,6 +3,7 @@ package targets
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"mikan/internal/nodeapi"
@@ -31,6 +32,31 @@ func TestCheckOfARemoteNodesOwnSite(t *testing.T) {
 	}
 	if _, err := d.Check(ctx, "127.0.0.1:22", "b.example.com"); !errors.Is(err, ErrPrivateDest) {
 		t.Fatalf("a port the node refuses: %v", err)
+	}
+}
+
+// Only the node's refusal says the site on its loopback is no target: a node that is out of
+// reach, out of time or failing did not answer, and one older than the check is too old.
+func TestCheckOfARemoteNodesOwnSiteTheNodeDidNotJudge(t *testing.T) {
+	d := newDeps(t, map[string]any{settings.KeyPanelPort: 1})
+	ctx := context.Background()
+	for _, c := range []struct {
+		node error
+		want error
+	}{
+		{fmt.Errorf("%w: %w", nodeapi.ErrUnavailable, context.DeadlineExceeded), ErrNodeNoAnswer},
+		{fmt.Errorf("%w: dial tcp: connection refused", nodeapi.ErrUnavailable), ErrNodeNoAnswer},
+		{&nodeapi.StatusError{Method: "POST", Path: "/v1/targets/check", Status: 502}, ErrNodeNoAnswer},
+		{&nodeapi.Error{Code: "bad_request", Message: "json: cannot unmarshal"}, ErrNodeNoAnswer},
+		{&nodeapi.StatusError{Method: "POST", Path: "/v1/targets/check", Status: 404}, ErrNodeTooOld},
+		{&nodeapi.Error{Code: "bad_target", Message: "dest must be a public host:port"}, ErrPrivateDest},
+	} {
+		d.CheckTarget = func(context.Context, nodeapi.TargetCheckRequest) (nodeapi.TargetResult, error) {
+			return nodeapi.TargetResult{}, c.node
+		}
+		if _, err := d.Check(ctx, "127.0.0.1:32767", "b.example.com"); !errors.Is(err, c.want) {
+			t.Errorf("the node said %v: got %v, want %v", c.node, err, c.want)
+		}
 	}
 }
 

@@ -12,8 +12,9 @@ import { Switch, SwitchRow } from "../../../components/switch";
 import { useToast } from "../../../components/toast";
 import { Button, Field, Pill, Skeleton } from "../../../components/ui";
 import { t, tMaybe } from "../../../i18n";
-import { useDraft } from "../../../lib/draft";
+import { commit, useDraft } from "../../../lib/draft";
 import { fieldErrors, onFormError } from "../../../lib/fields";
+import { focusMoved, moved } from "../../../lib/reorder";
 import { cleanRule } from "../../../lib/sub-rules";
 import { ResponseHeaders } from "./response-headers";
 import { RuleTester } from "./sub-rules-test";
@@ -27,6 +28,9 @@ type Limits = Schemas["SubRuleLimits"];
 type Draft = { rules: Rule[]; builtin: boolean };
 
 const RESPONDS = ["serve", "stub", "403", "404", "html", "drop"] as const;
+
+// A rule's card is the place's (the rules have no ids): its buttons are named by the place.
+const cardId = (i: number) => `sub-rule-${i}`;
 
 /**
  * What the subscription answers a request by its headers, before anything is made for it:
@@ -67,11 +71,12 @@ function ResponsesForm({ v }: { v: Schemas["SubRulesView"] }) {
   const [open, setOpen] = useState<number | null>(null);
   // The place (from 1) of the rule the tester found; any edit makes it stale.
   const [fired, setFired] = useState(0);
+  const [said, setSaid] = useState("");
   const save = useMutation({
     mutationFn: (d: Draft) => unwrap(api.PUT("/api/v1/sub-rules", { body: { rules: d.rules.map(cleanRule), builtin: d.builtin } })),
-    onSuccess: (next) => {
+    onSuccess: (next, sent) => {
       qc.setQueryData(qk.subRules, next);
-      setDraft({ rules: next.rules, builtin: next.builtin });
+      setDraft(commit({ rules: next.rules, builtin: next.builtin }, sent));
       toast.ok(t("settings.subRules.saved"));
     },
     // The rule a refusal is about opens, so that the message is in sight.
@@ -97,17 +102,21 @@ function ResponsesForm({ v }: { v: Schemas["SubRulesView"] }) {
     setFired(0);
   };
   const setRule = (i: number, rule: Rule) => edit((d) => ({ ...d, rules: d.rules.map((r, j) => (j === i ? rule : r)) }));
-  const move = (i: number, by: -1 | 1) => {
-    edit((d) => {
-      const rules = [...d.rules];
-      [rules[i], rules[i + by]] = [rules[i + by]!, rules[i]!];
-      return { ...d, rules };
-    });
-    setOpen((o) => (o === i ? i + by : o === i + by ? i : o));
+  // A refusal names a rule by its place in the rules sent (rules[2].name): a move or a removal
+  // puts other rules in those places, so it goes; an edit in place keeps it.
+  const move = (i: number, step: -1 | 1) => {
+    const rule = draft.rules[i]!;
+    const to = i + step;
+    edit((d) => ({ ...d, rules: moved(d.rules, i, step) }));
+    setOpen((o) => (o === i ? to : o === to ? i : o));
+    save.reset();
+    setSaid(t("reorder.moved", { name: rule.name || t("settings.subRules.unnamed"), n: to + 1, total: draft.rules.length }));
+    focusMoved(step, `${cardId(to)}-up`, `${cardId(to)}-down`);
   };
   const remove = (i: number) => {
     edit((d) => ({ ...d, rules: d.rules.filter((_, j) => j !== i) }));
     setOpen(null);
+    save.reset();
   };
   const add = (rule: Rule) => {
     edit((d) => ({ ...d, rules: [...d.rules, rule] }));
@@ -159,6 +168,9 @@ function ResponsesForm({ v }: { v: Schemas["SubRulesView"] }) {
             ))}
           </ol>
         )}
+        <p className="sr-only" role="status" aria-live="polite">
+          {said}
+        </p>
         {full ? <p className="mt-3 text-xs text-[var(--ink-500)]">{t("settings.subRules.full", { n: v.limits.rules })}</p> : null}
         <p className="mt-3 text-xs text-[var(--ink-500)]">{t("settings.subRules.order")}</p>
       </Card>
@@ -222,7 +234,7 @@ function RuleCard({
   onMove: (by: -1 | 1) => void;
   onRemove: () => void;
 }) {
-  const id = `sub-rule-${i}`;
+  const id = cardId(i);
   const at = `rules[${i}]`;
   const wrong = Object.keys(errors).some((k) => k === at || k.startsWith(`${at}.`));
   return (
@@ -236,10 +248,10 @@ function RuleCard({
         {fires ? <Pill tone="ok">{t("settings.subRules.fires")}</Pill> : null}
         {wrong && !open ? <Pill tone="bad">{t("settings.subRules.hasError")}</Pill> : null}
         <div className="flex items-center">
-          <Button size="sm" variant="ghost" aria-label={t("settings.subRules.up", { name: rule.name })} title={t("settings.subRules.up", { name: rule.name })} disabled={i === 0} onClick={() => onMove(-1)}>
+          <Button id={`${id}-up`} size="sm" variant="ghost" aria-label={t("settings.subRules.up", { name: rule.name })} title={t("settings.subRules.up", { name: rule.name })} disabled={i === 0} onClick={() => onMove(-1)}>
             <ChevronUp size={16} aria-hidden />
           </Button>
-          <Button size="sm" variant="ghost" aria-label={t("settings.subRules.down", { name: rule.name })} title={t("settings.subRules.down", { name: rule.name })} disabled={i === n - 1} onClick={() => onMove(1)}>
+          <Button id={`${id}-down`} size="sm" variant="ghost" aria-label={t("settings.subRules.down", { name: rule.name })} title={t("settings.subRules.down", { name: rule.name })} disabled={i === n - 1} onClick={() => onMove(1)}>
             <ChevronDown size={16} aria-hidden />
           </Button>
           <Button size="sm" variant="danger" aria-label={t("settings.subRules.remove", { name: rule.name })} title={t("settings.subRules.remove", { name: rule.name })} onClick={onRemove}>

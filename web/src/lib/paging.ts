@@ -6,6 +6,12 @@ export const nextOffset = <P extends { total: number; items: unknown[] }>(last: 
   return n < last.total ? n : undefined;
 };
 
+/** The offset of the page after one asked at `offset`, or none once the list ends with it (or it came empty). */
+export const offsetAfter = (offset: number, page: { total: number; items: unknown[] }) => {
+  const next = offset + page.items.length;
+  return page.items.length > 0 && next < page.total ? next : undefined;
+};
+
 /** The rows of the pages loaded so far, each once: an offset moves when rows come meanwhile. */
 export function pagedItems<T extends { id: number }>(pages: { items: T[] }[]): T[] {
   return [...new Map(pages.flatMap((p) => p.items).map((x) => [x.id, x])).values()];

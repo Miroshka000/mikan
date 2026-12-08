@@ -31,6 +31,14 @@ if (error) throw new Error(error.detail);
 for (const user of data.items) console.log(user.id, user.name);
 ```
 
+A request that gets no answer in 30 seconds is aborted with a `TimeoutError`. `timeoutMs` sets the limit of every request of a client (`0`: none), and a call's own `signal` can stop it sooner:
+
+```ts
+// A scan of the REALITY sites near the server takes minutes.
+const patient = createClient({ baseUrl, apiKey, timeoutMs: 5 * 60_000 });
+await patient.POST("/inbounds/scan-targets");
+```
+
 Every call gives `{ data, error, response }`: `data` on success, `error` as the problem document of RFC 9457 (`detail` holds the code of the error) on a refusal, and the `response` itself. The types of the API are exported too: `components["schemas"]["UserView"]`, `paths`, `operations`.
 
 A key with "Read" access calls only GET, and the operations marked "session only" (sign-in, keys, balance changes) refuse every key with 403 `session_only`. The API page of the docs has the rest: <https://miroshka000.github.io/mikan/api/>.

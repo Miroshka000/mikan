@@ -1,5 +1,5 @@
 import { Check } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { ApiError, errorText } from "../../../api/client";
 import { userActions, useTariffs, useUserMutation } from "../../../api/hooks";
 import { Drawer, DrawerFooter } from "../../../components/overlay";
@@ -21,14 +21,13 @@ type Errors = Partial<Record<string, string>>;
  * A new client, or a batch of them under one name pattern: a template of clients fills the
  * form, and what the form holds is saved as a template. One client is opened as soon as it is
  * made, its link copied; a batch shows every client it made with the links to hand out.
+ * Mounted anew at each opening (useRecordDrawer): the form starts empty.
  */
-export function CreateUserDrawer({ open, onOpenChange, onCreated }: { open: boolean; onOpenChange: (v: boolean) => void; onCreated: (id: number) => void }) {
+export function CreateUserDrawer({ open, onClose, onClosed, onCreated }: { open: boolean; onClose: () => void; onClosed: () => void; onCreated: (id: number) => void }) {
   const tariffs = useTariffs();
   const toast = useToast();
-  const create = useUserMutation(userActions.create);
-  const batch = useUserMutation(userActions.batch);
-  const { reset: resetCreate } = create;
-  const { reset: resetBatch } = batch;
+  const create = useUserMutation(userActions.create, "users");
+  const batch = useUserMutation(userActions.batch, "users");
   const [mode, setMode] = useState<Mode>("one");
   const [picked, setPicked] = useState<Template | null>(null);
   const [draft, setDraft] = useState<Draft>(() => emptyDraft());
@@ -41,21 +40,6 @@ export function CreateUserDrawer({ open, onOpenChange, onCreated }: { open: bool
   // Until a tariff is picked the form holds the usual one (defaultTariffId).
   const form = draft.tariffId !== undefined ? draft : { ...draft, tariffId: defaultTariffId(tariffs.data) };
   const tariff = tariffs.data?.find((tr) => tr.id === form.tariffId);
-
-  useEffect(() => {
-    if (!open) return;
-    setMode("one");
-    setPicked(null);
-    setDraft(emptyDraft());
-    setName("");
-    setContact("");
-    setCount("10");
-    setStart("1");
-    setErrors({});
-    setMade(null);
-    resetCreate();
-    resetBatch();
-  }, [open, resetCreate, resetBatch]);
 
   const pick = (tpl: Template | null) => {
     setPicked(tpl);
@@ -118,19 +102,20 @@ export function CreateUserDrawer({ open, onOpenChange, onCreated }: { open: bool
       <Button variant="ghost" onClick={() => setMade(null)}>
         {t("userCreate.batchAgain")}
       </Button>
-      <Button variant="primary" onClick={() => onOpenChange(false)}>
+      <Button variant="primary" onClick={onClose}>
         {t("userCreate.batchClose")}
       </Button>
     </>
   ) : (
-    <DrawerFooter form="create-user" onCancel={() => onOpenChange(false)} loading={create.isPending || batch.isPending}>
+    <DrawerFooter form="create-user" onCancel={onClose} loading={create.isPending || batch.isPending}>
       <Check size={18} aria-hidden /> {mode === "one" ? t("userCreate.submit") : t("userCreate.submitMany", { n: countOk ? n : 0 })}
     </DrawerFooter>
   );
   return (
     <Drawer
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(v) => !v && onClose()}
+      onClosed={onClosed}
       title={made ? t("userCreate.batchTitle") : t("userCreate.title")}
       meta={made ? undefined : mode === "one" ? t("userCreate.meta") : t("userCreate.metaMany")}
       footer={footer}

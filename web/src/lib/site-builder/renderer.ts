@@ -14,7 +14,8 @@ import { palettesOf } from "./themes";
 export interface Assets {
   /** The address of a font file, or null to leave the family to the visitor's own fonts. */
   font(family: FontFamily, file: FontFile): string | null;
-  image(id: string, image: SiteImage): string;
+  /** The address of a picture, or null to leave it out: its block draws without it. */
+  image(id: string, image: SiteImage): string | null;
 }
 
 export type RenderOptions = {
@@ -73,7 +74,8 @@ export class SiteRenderer {
       href: (path) => this.href(path),
       image: (id) => {
         const image = typeof id === "string" && id ? this.doc.images[id] : undefined;
-        return image ? { src: this.opts.assets.image(id as string, image), w: image.w, h: image.h } : null;
+        const src = image ? this.opts.assets.image(id as string, image) : null;
+        return image && src !== null ? { src, w: image.w, h: image.h } : null;
       },
       rng: (key) => new Rng(`block:${this.doc.seed}:${block.id}:${key}`),
     };

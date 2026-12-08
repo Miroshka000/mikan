@@ -136,8 +136,17 @@ func (s netSet) size6() uint64 {
 	return n
 }
 
-func (s netSet) union(o netSet) netSet {
-	return netSet{merge(slices.Concat(s.v4, o.v4)), merge(slices.Concat(s.v6, o.v6))}
+func (s netSet) union(o netSet) netSet { return unionAll(s, o) }
+
+// unionAll is the sets merged at once: their spans sorted together a single time, not once
+// for each set taken in.
+func unionAll(sets ...netSet) netSet {
+	var all netSet
+	for _, s := range sets {
+		all.v4 = append(all.v4, s.v4...)
+		all.v6 = append(all.v6, s.v6...)
+	}
+	return netSet{merge(all.v4), merge(all.v6)}
 }
 
 func (s netSet) minus(o netSet) netSet {

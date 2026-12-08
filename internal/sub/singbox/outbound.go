@@ -5,9 +5,20 @@ import (
 	"strconv"
 	"strings"
 
-	"mikan/internal/proto"
 	"mikan/internal/sub/model"
 )
+
+// Carried are the proxies of ps sing-box carries (singboxOutbound), in their order: the
+// servers a config made of them holds.
+func Carried(ps []model.Proxy) []model.Proxy {
+	var out []model.Proxy
+	for _, x := range ps {
+		if _, ok := singboxOutbound(x); ok {
+			out = append(out, x)
+		}
+	}
+	return out
+}
 
 // singboxOutbound is p as a sing-box outbound; false for one sing-box cannot carry: a
 // protocol of mihomo's own, VLESS Encryption, Gecko, XHTTP, a pinned certificate, a
@@ -65,11 +76,7 @@ func singboxOutboundBase(p model.Proxy) (map[string]any, bool) {
 		}
 	case "tuic":
 		o["type"], o["uuid"], o["password"] = "tuic", p.UUID, p.Password
-		relay := p.UDPRelay
-		if relay == "" {
-			relay = "native"
-		}
-		o["congestion_control"], o["udp_relay_mode"] = p.Congestion, relay
+		o["congestion_control"], o["udp_relay_mode"] = p.Congestion, p.UDPRelayMode()
 	case "anytls":
 		o["type"], o["password"] = "anytls", p.Password
 	case "shadowsocks":
@@ -96,14 +103,7 @@ func singboxOutboundBase(p model.Proxy) (map[string]any, bool) {
 		case "tcp":
 		case "ws":
 			t := map[string]any{"type": "ws", "path": tr.Path}
-			h := map[string]any{}
-			for k, v := range tr.Headers {
-				h[k] = v
-			}
-			if tr.Host != "" {
-				h["Host"] = tr.Host
-			}
-			if len(h) > 0 {
+			if h := tr.WSHeaders(); len(h) > 0 {
 				t["headers"] = h
 			}
 			o["transport"] = t
@@ -290,9 +290,7 @@ func singboxTLS(p model.Proxy) (map[string]any, bool) {
 	fp := tls.Fingerprint
 	if r := tls.Reality; r != nil {
 		t["reality"] = map[string]any{"enabled": true, "public_key": r.PublicKey, "short_id": r.ShortID}
-		if fp == "" {
-			fp = proto.DefaultFingerprint // REALITY needs uTLS in sing-box
-		}
+		fp, _ = tls.RealityFingerprint() // REALITY needs uTLS in sing-box
 	}
 	if fp != "" && p.Type != "hysteria2" && p.Type != "tuic" {
 		t["utls"] = map[string]any{"enabled": true, "fingerprint": fp}

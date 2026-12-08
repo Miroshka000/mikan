@@ -210,7 +210,7 @@ var Services = []Service{
 		Providers: []Provider{{Name: "mikan-telegram-ip", Behavior: "classical", Format: "yaml", URL: privWL + "tgprx.yaml"}}},
 	{ID: "discord", Icon: "🎧", Name: "Discord", NameEN: "Discord",
 		Rules: []Match{{Type: "GEOSITE", Value: "discord"}, {Type: "PROCESS-NAME-REGEX", Value: "(?i).*discord.*"}, {Type: "RULE-SET", Value: "mikan-discord-voice", NoResolve: true}},
-		Providers: []Provider{{Name: "mikan-discord-voice", Behavior: "ipcidr", Format: "mrs", Since: MRSSince,
+		Providers: []Provider{{Name: "mikan-discord-voice", Behavior: "ipcidr", Format: "mrs", Since: apps.MRSSince,
 			URL: legiz + "other/discord-voice-ip-list.mrs"}}},
 	{ID: "messengers", Icon: "💬", Name: "WhatsApp и Signal", NameEN: "WhatsApp and Signal", Rules: []Match{{Type: "GEOSITE", Value: "whatsapp"}, {Type: "GEOSITE", Value: "signal"}}},
 	{ID: "meta", Icon: "📷", Name: "Instagram и Facebook", NameEN: "Instagram and Facebook",
@@ -245,7 +245,7 @@ var DirectSets = []DirectSet{
 	{ID: "ru", Name: "Российские приложения и сайты: банки, госуслуги, маркетплейсы", NameEN: "Russian apps and sites: banks, state services, marketplaces",
 		Providers: []Provider{
 			{Name: "mikan-ru-apps", Behavior: "classical", Format: "yaml", URL: privWL + "ru/process-direct-apk.yaml"},
-			{Name: "mikan-ru-apps-wildcard", Behavior: "classical", Format: "yaml", URL: privWL + "ru/process-direct-apk-wildcard.yaml", Since: apps.Version{1, 19, 12}},
+			{Name: "mikan-ru-apps-wildcard", Behavior: "classical", Format: "yaml", URL: privWL + "ru/process-direct-apk-wildcard.yaml", Since: apps.RuAppsWildcardSince},
 			{Name: "mikan-ru-pc", Behavior: "classical", Format: "yaml", URL: privWL + "ru/process-direct-pc.yaml"},
 			{Name: "mikan-ru-sites", Behavior: "classical", Format: "yaml", URL: privWL + "ru/domain-direct-suffix.yaml"},
 			{Name: "mikan-ru-keywords", Behavior: "classical", Format: "yaml", URL: privWL + "ru/domain-direct-keyword.yaml"},
@@ -259,9 +259,6 @@ var BlockedLists = []Provider{
 	{Name: "mikan-blocked", Behavior: "classical", Format: "yaml", URL: privWL + "clV2_provider.yaml"},
 	{Name: "mikan-blocked-apps", Behavior: "classical", Format: "yaml", URL: privWL + "process-core.yaml"},
 }
-
-// MRSSince is the first mihomo with binary rule lists (.mrs).
-var MRSSince = apps.Version{1, 18, 7}
 
 // ListProvider is the profile's name of an own list: apart from the panel's ("mikan-").
 func ListProvider(name string) string { return "own-" + name }

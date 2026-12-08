@@ -75,7 +75,7 @@ Only administrators see a template's text and a simple template's routing: API k
 
 ## Clash template
 
-The panel inserts the user's servers itself, so don't write a `proxies` section. A group picks them up like this:
+The panel inserts the user's servers itself, so they need no place in `proxies`. A group picks them up like this:
 
 ```yaml
 proxy-groups:
@@ -88,13 +88,17 @@ proxy-groups:
     mikan:
       nodes: [Germany]               # nodes by name or id
       types: [vless, hysteria2]      # protocol types
+      filter: "XHTTP"                # a regular expression on the server's name
 rules:
   - MATCH,VPN
 ```
 
+- `mikan` is an object of `nodes`, `types` and `filter`, each a list or one word. A template with a typo in a key, a `mikan` that is no object or a `filter` that is no regular expression is not saved; a template saved before with such a group gives the apps the built-in profile.
+- A server of the template's own in `proxies`, such as an external proxy, needs a name that no other server, group or policy (`DIRECT`, `REJECT` and the others) has: otherwise the template is not saved.
 - A group that ends up with no servers for this app gets REJECT.
 - After your `MATCH,<group>` the panel adds `MATCH,REJECT`, and before your rules it puts direct routes to the addresses of the panel and nodes.
 - While Clash has a default template, the **Routing** settings (mode, services, DNS, custom rules) don't reach Clash apps.
+- sing-box and Xray made of a Clash template resolve IPv6 addresses as mihomo does: only with `dns.ipv6: true` and without `ipv6: false` for the whole profile. OR, NOT and nested AND rules reach sing-box as its logical rules; Xray has no such rules, and the preview says so.
 
 ## sing-box template
 

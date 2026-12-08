@@ -4,7 +4,7 @@
 // support bot; the panel hands the link to the bot itself and never shows it), shows who came
 // in and what they did, ends it at once, and keeps the recordings of terminal sessions.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleCheck, ChevronRight, ClipboardCopy, ExternalLink, FileVideo, LifeBuoy, Plus, ShieldAlert, Trash2 } from "lucide-react";
+import { CircleCheck, ChevronRight, ClipboardCopy, Copy, ExternalLink, FileVideo, LifeBuoy, Plus, ShieldAlert, Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { api, errorText, unwrap, type Schemas } from "../../../api/client";
 import { meQuery, useNodes } from "../../../api/hooks";
@@ -27,6 +27,8 @@ import { Select } from "../../../components/select";
 
 /** The support desk's bot: it gives the code, and the panel hands it the link. */
 const SUPPORT_BOT = "https://t.me/MikanSup_bot";
+/** What lets the support terminal in on a server for a day: the server's own root decides, off by default. */
+const TERMINAL_ON = "sudo mikan support-access on --for 24h";
 
 type Level = SupportGrant["level"];
 type Hours = 2 | 6 | 24;
@@ -501,6 +503,7 @@ function GrantDrawer({ open, replacing, onClose, onMade }: { open: boolean; repl
               <ShieldAlert size={18} className="shrink-0" aria-hidden />
               <span>{t("support.form.termWarn")}</span>
             </div>
+            <TerminalOnHost />
             <Field label={t("support.form.targets")} hint={t("support.form.targetsHint")} error={errors.terminal_targets}>
               <div className="flex flex-col gap-2">
                 {servers.map((s) => (
@@ -520,6 +523,22 @@ function GrantDrawer({ open, replacing, onClose, onMade }: { open: boolean; repl
         ) : null}
       </form>
     </Drawer>
+  );
+}
+
+/** The terminal is off on every server until its root lets it in: the command to run there. */
+function TerminalOnHost() {
+  const copyText = useCopy();
+  return (
+    <div className="mb-4">
+      <p className="mb-2 text-[13px] text-[var(--ink-700)]">{t("support.form.termHost")}</p>
+      <div className="link-field">
+        <span className="mono break-all text-xs">{TERMINAL_ON}</span>
+        <button type="button" className="icon-btn" onClick={() => void copyText(TERMINAL_ON, t("nodes.commandCopied"))} aria-label={t("nodes.copyCommand")}>
+          <Copy size={18} aria-hidden />
+        </button>
+      </div>
+    </div>
   );
 }
 

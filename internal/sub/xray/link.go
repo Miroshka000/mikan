@@ -31,6 +31,23 @@ func Links(ps []model.Proxy) (string, []model.Proxy, error) {
 	return strings.Join(lines, "\n"), in, nil
 }
 
+// LinkNotes are what the links of ps write their own way, for the admin panel's preview: the
+// fingerprint they replace for a REALITY server that lets in only the post-quantum key
+// exchange (fingerprint_mlkem, proto.RealityFingerprint). An own link (RawFormats.URI) is as
+// the admin wrote it.
+func LinkNotes(ps []model.Proxy) []model.Note {
+	var out []model.Note
+	for _, p := range ps {
+		if p.RawFormats != nil && p.RawFormats.URI != "" {
+			continue
+		}
+		if _, replaced := p.TLS.RealityFingerprint(); replaced {
+			out = append(out, note(p.Name, "fingerprint_mlkem"))
+		}
+	}
+	return out
+}
+
 // Stub is the link of one placeholder server named after why there are no others: the app
 // shows it where the servers would be.
 func Stub(name string) string {
@@ -81,7 +98,9 @@ func Link(p model.Proxy) string {
 	case "tuic":
 		// TUIC relays UDP packet by packet ("native"), not over a stream.
 		q.Set("congestion_control", p.Congestion)
-		q.Set("alpn", p.ALPN[0])
+		if len(p.ALPN) > 0 {
+			q.Set("alpn", p.ALPN[0])
+		}
 		q.Set("udp_relay_mode", "native")
 		return "tuic://" + p.UUID + ":" + url.PathEscape(p.Password) + "@" + addr + "?" + q.Encode() + "#" + name
 	case "anytls":
@@ -99,7 +118,9 @@ func Link(p model.Proxy) string {
 func security(q url.Values, p model.Proxy) {
 	t := p.TLS
 	if r := t.Reality; r != nil {
-		for k, v := range map[string]string{"security": "reality", "sni": t.SNI, "fp": t.Fingerprint, "pbk": r.PublicKey, "sid": r.ShortID} {
+		// As in the configs: chrome for a server that requires the post-quantum key exchange.
+		fp, _ := t.RealityFingerprint()
+		for k, v := range map[string]string{"security": "reality", "sni": t.SNI, "fp": fp, "pbk": r.PublicKey, "sid": r.ShortID} {
 			q.Set(k, v)
 		}
 		return
@@ -137,7 +158,11 @@ func security(q url.Values, p model.Proxy) {
 func transport(q url.Values, tr *model.Transport) {
 	switch tr.Network {
 	case "xhttp":
-		for k, v := range map[string]string{"path": tr.Path, "mode": tr.XHTTP.Mode, "host": tr.Host} {
+		mode := ""
+		if tr.XHTTP != nil {
+			mode = tr.XHTTP.Mode
+		}
+		for k, v := range map[string]string{"path": tr.Path, "mode": mode, "host": tr.Host} {
 			if v != "" {
 				q.Set(k, v)
 			}
@@ -185,6 +210,8 @@ func xhttpExtra(x *model.XHTTP) map[string]any {
 
 // renderCustomURI fills an expert's own share link. {server} is the host as a link's
 // authority takes it: an IPv6 address in brackets, as net.JoinHostPort writes it for ours.
+// {raw_name} goes in without its control characters: the links are a line each, and a line
+// break in a name would add a link of its own.
 func renderCustomURI(tmpl string, p model.Proxy) string {
 	sni := ""
 	if p.TLS != nil {
@@ -202,7 +229,7 @@ func renderCustomURI(tmpl string, p model.Proxy) string {
 		"{password}", url.PathEscape(p.Password),
 		"{sni}", url.QueryEscape(sni),
 		"{name}", url.PathEscape(p.Name),
-		"{raw_name}", p.Name,
+		"{raw_name}", model.WithoutControls(p.Name),
 	)
 	return r.Replace(tmpl)
 }

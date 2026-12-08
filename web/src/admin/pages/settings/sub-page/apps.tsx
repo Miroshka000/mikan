@@ -21,7 +21,7 @@ import { newOwnId } from "./app-edits";
 import { hiddenWith } from "./app-list";
 import { OwnAppEditor } from "./own-app-editor";
 import { Card, iconSourceOf, type Config, type LangProps, type Set } from "./parts";
-import { focusMoved, moved } from "./reorder";
+import { focusMoved, moved } from "../../../../lib/reorder";
 import { downloadsLack, lacksText } from "./text-edits";
 import { NoTranslation, TextLangSwitch } from "./text-lang";
 

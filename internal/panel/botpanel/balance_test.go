@@ -80,11 +80,11 @@ func TestBalanceTopupAndPay(t *testing.T) {
 		return false
 	})
 	tops, _ := q.ListTopups(e.ctx, db.ListTopupsParams{Status: billing.TopupPending, Lim: 10})
-	if len(tops) != 1 || tops[0].Photo != "big" || tops[0].Amount != 75000 {
+	if len(tops) != 1 || tops[0].Topup.Photo != "big" || tops[0].Topup.Amount != 75000 {
 		t.Fatalf("the request: %+v", tops)
 	}
 	n = e.tg.count()
-	if _, _, err := svc.DecideTopup(e.ctx, tops[0].ID, true, 1, ""); err != nil {
+	if _, _, err := svc.DecideTopup(e.ctx, tops[0].Topup.ID, true, 1, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.drain(); err != nil {

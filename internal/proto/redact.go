@@ -11,7 +11,7 @@ const Hidden = "<hidden>"
 // user, Hysteria2's obfuscation password, and an expert's own client configs
 // (mikan.client_formats), which may write any of them out. The rest (paths, short ids,
 // server names) goes to every subscriber anyway and lets nobody in.
-var secrets = [][]string{{"reality-config", "private-key"}, {"decryption"}, {"password"}, {"psk"}, {"key"}, {"obfs-password"}, {extKey, "client_formats"}}
+var secrets = [][]string{{"reality-config", "private-key"}, {"decryption"}, {"password"}, {"psk"}, {"key"}, {"obfs-password"}, {extKey, extClientFormats}}
 
 // at is the map holding the last key of path in t, and that key; false when the path is
 // not there.

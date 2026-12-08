@@ -89,15 +89,6 @@ var (
 	features = regexp.MustCompile(`\(([^()]*)\)`)
 )
 
-// citrusBase is the oldest mihomo a Citrus release is built on: v0.0.0 and v1.0.0-beta.1
-// came off 1.19.32. Citrus puts its own version after "clash.meta/" too, which reads as a
-// mihomo older than every gate.
-var citrusBase = Version{1, 19, 32}
-
-// citrusFragmentSince is the first Citrus release whose VLESS, Trojan and AnyTLS take
-// fragment-opts. An older Citrus skips the key, as stock mihomo does.
-const citrusFragmentSince = "1.0.0-beta.4"
-
 // happCore is the xray release Happ bundles, by its version on a platform (os, lowercase):
 // the release notes of happ-android and happ-desktop. Unknown where they do not say, or the
 // version does not tell the build: on iOS, and on macOS, whose desktop and App Store builds
@@ -211,39 +202,11 @@ func mihomoApp(ua string) App {
 	if m := citrusVersion.FindStringSubmatch(ua); m != nil && release.AtLeast(m[1], citrusFragmentSince) {
 		a.Fragment = true
 	}
-	if m := slothclashVersion.FindStringSubmatch(ua); m != nil && versionOf(m).AtLeast(Version{0, 10, 1}) {
+	if m := slothclashVersion.FindStringSubmatch(ua); m != nil && versionOf(m).AtLeast(slothclashFragmentSince) {
 		a.Fragment = true
 	}
 	return a
 }
-
-// mihomoSince is the first mihomo release with a proxy type. The ones not in the core
-// of 2024 (needKnown) go only to a core known to have them: an unknown type fails the
-// profile.
-var mihomoSince = map[string]struct {
-	since     Version
-	needKnown bool
-}{
-	"anytls":      {Version{1, 19, 3}, false},
-	"mieru":       {Version{1, 19, 0}, true},
-	"sudoku":      {Version{1, 19, 17}, true},
-	"trusttunnel": {Version{1, 19, 21}, true},
-	"shadowquic":  {Version{1, 19, 29}, true},
-}
-
-// xhttpSince is the first mihomo with the XHTTP transport.
-var xhttpSince = Version{1, 19, 22}
-
-// encryptionSince is the first mihomo with VLESS Encryption.
-var encryptionSince = Version{1, 19, 13}
-
-// geckoSince is the first mihomo with Hysteria2's Gecko obfuscation. Xray and sing-box
-// got it later than the apps on them can be told apart, so only mihomo apps that name
-// their core get a Gecko inbound.
-var geckoSince = Version{1, 19, 26}
-
-// getUplinkSince is the first mihomo client that uploads over XHTTP with GET.
-var getUplinkSince = Version{1, 19, 32}
 
 // Supports says whether the app can use an inbound.
 func (a App) Supports(n proto.Needs) bool {
