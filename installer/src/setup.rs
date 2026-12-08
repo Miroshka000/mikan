@@ -101,6 +101,7 @@ fn note(tx: &Sender<Event>, s: Step, text: impl Into<String>) {
     let _ = tx.send(Event::Note(s, text.into()));
 }
 
+#[expect(clippy::too_many_lines, reason = "the install's steps in their order, each reporting to the wizard as it goes")]
 fn run(plan: &Plan, tx: &Sender<Event>) -> StepResult<()> {
     let node = plan.node();
     step(tx, Step::Packages, || {

@@ -34,7 +34,10 @@ pub fn get_opt(url: &str, limit: u64) -> Result<Option<Vec<u8>>> {
             Err(e) => return Err(e).with_context(|| format!("GET {url}")),
         }
     }
-    Err(last.expect("an attempt was made")).with_context(|| format!("GET {url}"))
+    match last {
+        Some(e) => Err(e).with_context(|| format!("GET {url}")),
+        None => bail!("GET {url}: no attempt was made"),
+    }
 }
 
 /// Whether trying again may help: not for a refused request or a body over the limit.
@@ -161,8 +164,9 @@ pub fn check_domain(domain: &str, server: Ipv4Addr) -> DomainCheck {
             })
             .collect();
         let aaaa = s.spawn(|| doh(RESOLVERS[0].1, domain, AAAA).map(|ips| v6(&ips)).unwrap_or_default());
-        let answers: Vec<_> = asks.into_iter().map(|h| h.join().expect("a DNS lookup panicked")).collect();
-        (answers, aaaa.join().expect("a DNS lookup panicked"))
+        // A lookup that panicked passes its panic on, as an unjoined thread of the scope would.
+        let answers: Vec<_> = asks.into_iter().map(|h| h.join().unwrap_or_else(|p| std::panic::resume_unwind(p))).collect();
+        (answers, aaaa.join().unwrap_or_else(|p| std::panic::resume_unwind(p)))
     });
     judge(domain, server, &crate::system::global_ipv6(), &answers, &aaaa)
 }

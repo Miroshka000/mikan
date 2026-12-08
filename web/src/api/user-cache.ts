@@ -37,7 +37,7 @@ export const USER_VIEWS: ReadonlySet<string> = new Set(["one", "traffic", "devic
 export const DEVICE_VIEWS: ReadonlySet<string> = new Set(["one", "devices", "bound", "bans", "online", "app-reports"]);
 
 /** The page with the user's row as given; a page without the user is the same object. */
-export function withRow(page: UsersPage, u: User): UsersPage {
+function withRow(page: UsersPage, u: User): UsersPage {
   return page.items.some((x) => x.id === u.id) ? { ...page, items: page.items.map((x) => (x.id === u.id ? u : x)) } : page;
 }
 

@@ -1,8 +1,10 @@
+# shellcheck shell=sh
 # Sourced by guard.sh and payment.sh: the stack of the panel beside its own node, on
 # addresses the core takes for public (the guard profile of compose.yaml), and the driver's
 # phases each script runs on it. KEEP=1 leaves the stack running.
 export MSYS_NO_PATHCONV=1
-export MIKAN_TEST_POSTGRES_PASSWORD=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
+MIKAN_TEST_POSTGRES_PASSWORD=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
+export MIKAN_TEST_POSTGRES_PASSWORD
 GUARD="docker compose --profile guard"
 status=0
 

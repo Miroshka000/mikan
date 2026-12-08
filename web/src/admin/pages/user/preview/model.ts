@@ -12,7 +12,7 @@ export const PREVIEW_FORMATS = ["", "clash", "singbox", "xray", "uri", "html"] a
 
 /** The reasons the panel leaves a server out, in the order the card lists them: why the client
  * does not have it at all first, then why this request does not get it. */
-export const LEFT_ORDER: PreviewLeft["reason"][] = [
+const LEFT_ORDER: PreviewLeft["reason"][] = [
   "not_own",
   "not_in_group",
   "not_in_tariff",

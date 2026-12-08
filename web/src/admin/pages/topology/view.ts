@@ -67,13 +67,13 @@ export type ServerCard = {
   aria: string;
 };
 
-export type ExitCard = { id: string; kind: ExitKind; server: Node; label: string; badge: "v4" | "v6" | ""; note: string; aria: string };
+type ExitCard = { id: string; kind: ExitKind; server: Node; label: string; badge: "v4" | "v6" | ""; note: string; aria: string };
 export type Card = ServerCard | ExitCard;
 
 export type ServerFlowNode = FlowNode<{ card: ServerCard }, "server">;
 export type ExitFlowNode = FlowNode<{ card: ExitCard }, "exit">;
 export type TopoNode = ServerFlowNode | ExitFlowNode;
-export type LinkData = { tone: Tone; badge: string };
+type LinkData = { tone: Tone; badge: string };
 export type LinkEdge = Edge<LinkData, "link">;
 
 const statusText = (n: Node) => (!n.enabled ? t("nodes.disabled") : n.status === "ok" ? t("nodes.online") : n.status === "error" ? t("nodes.offline") : t("nodes.checking"));

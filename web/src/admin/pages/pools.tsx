@@ -23,7 +23,7 @@ import { Select } from "../../components/select";
 
 type Pool = Schemas["PoolView"];
 export type GroupMode = Schemas["PoolSetting"]["mode"];
-export const GROUP_MODES: GroupMode[] = ["main", "own", "unlimited", "closed"];
+const GROUP_MODES: GroupMode[] = ["main", "own", "unlimited", "closed"];
 
 /** How a form holds a group's setting: its mode, and its limit in GB with the mode own. */
 export type GroupDraft = { mode: GroupMode; gb: string };

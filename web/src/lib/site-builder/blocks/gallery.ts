@@ -3,7 +3,7 @@ import { esc } from "../html";
 import type { BlockData, Lang } from "../model";
 import { arr, BlockKind, str, type FieldSpec, type RenderContext, type StyleContext } from "./block";
 
-export type Work = { title: string; image?: string };
+type Work = { title: string; image?: string };
 export type Gallery = BlockData & { title: string; works: Work[] };
 
 /** A grid of pictures with captions: the admin's own, or a line drawing of the site's where there is none. */

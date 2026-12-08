@@ -200,6 +200,7 @@ const WATCHES: [&str; 5] = [
 /// the request of the one the server runs (the panel's Update button, or the panel asking
 /// a node over its API: data/panel/update/request and data/node/update/request; the same
 /// for a doctor run and a restart, hostreq.rs).
+#[expect(clippy::too_many_lines, reason = "the unit files' texts, one entry each")]
 fn units(panel: bool) -> Vec<(&'static str, String)> {
     let (dir, from) = if panel { ("panel", "the panel") } else { ("node", "the panel this node belongs to") };
     vec![

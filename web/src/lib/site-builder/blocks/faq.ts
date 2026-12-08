@@ -2,7 +2,7 @@ import { esc } from "../html";
 import type { BlockData, Lang } from "../model";
 import { arr, BlockKind, type FieldSpec, type RenderContext, type StyleContext } from "./block";
 
-export type Question = { q: string; a: string };
+type Question = { q: string; a: string };
 export type Faq = BlockData & { title: string; items: Question[] };
 
 /** Questions that open to their answers: the browser's own details element, no script. */

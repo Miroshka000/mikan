@@ -83,7 +83,7 @@ build_typescript() {
   rm -rf "$stage"
   mkdir -p "$stage"
   cp package.json "$stage/"
-  cp -r dist "$stage/dist"
+  cp -R dist "$stage/dist"
   stage_docs . "$stage"
   (
     cd "$stage"

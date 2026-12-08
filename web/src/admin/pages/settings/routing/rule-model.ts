@@ -159,7 +159,7 @@ export function lineOf(row: RuleRow): string {
 export const textOf = (rows: RuleRow[]) => rows.map(lineOf).join("\n");
 
 /** A new condition: a site, the commonest. */
-export const newCond = (): Cond => ({ type: "DOMAIN-SUFFIX", value: "", noResolve: false });
+const newCond = (): Cond => ({ type: "DOMAIN-SUFFIX", value: "", noResolve: false });
 
 /** A new rule of the rows: a site sent past the tunnel, the commonest. */
 export const newRule = (target: string): RuleLine => ({ key: rowKey(), kind: "rule", ...newCond(), target });
@@ -190,7 +190,7 @@ export const withOp = (row: LogicLine, op: LogicOp): LogicLine => (takesOp(row, 
  * protocol. The selects list the panel's own, and show one a saved rule names that is gone
  * apart, so that it is not dropped without a word.
  */
-export type ServerTarget = { id: string; label: string };
+type ServerTarget = { id: string; label: string };
 export type ServerTargets = { nodes: ServerTarget[]; inbounds: ServerTarget[]; protos: ServerTarget[] };
 
 type NodeOf = { id: number; name: string; local: boolean };

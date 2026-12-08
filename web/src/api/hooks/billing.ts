@@ -25,7 +25,6 @@ export function usePackages() {
 
 /** Promo codes and their history are what the API's schema says they are. */
 export type PromoCode = Schemas["PromoCodeView"];
-export type PromoRedemption = Schemas["PromoRedemptionView"];
 type PromoBody = Schemas["PromoBody"];
 
 // The promo lists come a page at a time, the next one by its offset ("show more").

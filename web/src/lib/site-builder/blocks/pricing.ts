@@ -2,7 +2,7 @@ import { esc } from "../html";
 import type { BlockData, Lang } from "../model";
 import { arr, BlockKind, str, type FieldSpec, type RenderContext, type StyleContext } from "./block";
 
-export type Plan = { name: string; price: string; note: string; points: string[] };
+type Plan = { name: string; price: string; note: string; points: string[] };
 export type Pricing = BlockData & { title: string; plans: Plan[] };
 
 /** Plans side by side: a name, a price, and what the price holds. */

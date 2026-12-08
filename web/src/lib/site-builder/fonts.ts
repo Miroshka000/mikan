@@ -53,7 +53,7 @@ const SANS = 'system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,s
 const SERIF = 'Georgia,"Times New Roman",serif';
 const MONO = 'ui-monospace,"SF Mono","Cascadia Mono",Consolas,Menlo,monospace';
 
-export const FONTS: Record<FontId, FontFamily> = {
+const FONTS: Record<FontId, FontFamily> = {
   inter: new FontFamily("inter", "Inter", SANS, "100 900", interLat, interCyr),
   manrope: new FontFamily("manrope", "Manrope", SANS, "200 800", manropeLat, manropeCyr),
   rubik: new FontFamily("rubik", "Rubik", SANS, "300 900", rubikLat, rubikCyr),

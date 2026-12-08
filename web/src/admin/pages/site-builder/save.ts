@@ -12,7 +12,7 @@ export const sitePageKey = ["site-page"] as const;
 export type SaveTarget = { everywhere: boolean; max: number; panelHas: boolean; nodes: { id: number; name: string; has: boolean }[] };
 
 /** The site is larger than the panel keeps: its files, or its first page in one file even with no picture inside. */
-export class TooLarge extends Error {
+class TooLarge extends Error {
   constructor(
     readonly size: number,
     readonly max: number,

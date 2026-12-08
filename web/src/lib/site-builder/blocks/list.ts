@@ -2,7 +2,7 @@ import { esc } from "../html";
 import type { BlockData, Lang, ListStyle } from "../model";
 import { arr, BlockKind, str, type FieldSpec, type RenderContext, type StyleContext } from "./block";
 
-export type ListItem = { title: string; text: string; meta?: string };
+type ListItem = { title: string; text: string; meta?: string };
 export type List = BlockData & { title: string; style: ListStyle; items: ListItem[] };
 
 /** A list of things with a name and a few words each: as cards, as rows with a note beside, or as numbered steps. */

@@ -25,7 +25,7 @@ export function failureText(code: string | undefined, status: number): string {
 export const eventLabel = (type: string) => tMaybe(`webhooks.events.${type}`) ?? type;
 
 /** The sections of the picker of events, in the order they are shown. */
-export const GROUPS = ["payments", "subscribers", "devices", "nodes", "other"] as const;
+const GROUPS = ["payments", "subscribers", "devices", "nodes", "other"] as const;
 export type Group = (typeof GROUPS)[number];
 
 const GROUP_OF: Record<string, Group> = { payment: "payments", balance: "payments", user: "subscribers", traffic: "subscribers", trial: "subscribers", device: "devices", node: "nodes" };

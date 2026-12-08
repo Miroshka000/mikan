@@ -39,7 +39,7 @@ export function ipv6Form(n: Node): IPv6Form {
 }
 
 /** A country as it is saved: two letters, upper case, or empty. */
-export const countryCode = (s: string) => s.trim().toUpperCase();
+const countryCode = (s: string) => s.trim().toUpperCase();
 export const countryValid = (s: string) => countryCode(s) === "" || /^[A-Z]{2}$/.test(countryCode(s));
 
 /** The part of PATCH /nodes/{id} for these fields: only what changed. */

@@ -1,0 +1,57 @@
+version: "2"
+
+# lint.yml runs this on new code only (--new-from-rev, scripts/lint/base.sh): what the code
+# had when a linter came is reported once someone touches it. Locally:
+#   golangci-lint run --new-from-rev=origin/dev ./...
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - contextcheck
+    - dupl
+    - durationcheck
+    - errorlint
+    - funlen
+    - gocognit
+    - gocritic
+    - gosec
+    - makezero
+    - nestif
+    - nilerr
+    - noctx
+    - rowserrcheck
+    - sqlclosecheck
+    - unparam
+    - wastedassign
+  settings:
+    dupl:
+      threshold: 100
+    funlen:
+      lines: 60
+      statements: 40
+      ignore-comments: true
+    gocognit:
+      min-complexity: 20
+    nestif:
+      min-complexity: 5
+    gocritic:
+      enabled-tags: [diagnostic, performance]
+      disabled-checks:
+        # A struct passed or ranged by value: 1300 reports on the code as it was, nearly all
+        # copies of a few hundred bytes beside a database round trip.
+        - hugeParam
+        - rangeValCopy
+    gosec:
+      excludes:
+        - G104 # errcheck reports the same
+        - G115 # integer conversions: hundreds of reports on bounded values
+        - G304 # a file opened by a path in a variable: nearly every file the panel opens
+    staticcheck:
+      checks: ["all", "-QF*", "-ST1000", "-ST1003", "-ST1016", "-ST1020", "-ST1021", "-ST1022"]
+  exclusions:
+    generated: strict
+    presets:
+      - std-error-handling
+    rules:
+      - path: _test\.go
+        linters: [bodyclose, dupl, funlen, gocognit, gosec, nestif, noctx, unparam]

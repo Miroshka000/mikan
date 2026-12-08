@@ -197,7 +197,7 @@ export function LoginCard({ s }: { s: Schemas["SettingsView"] }) {
   );
 }
 
-export function PasswordCard({ bare }: { bare?: boolean }) {
+function PasswordCard({ bare }: { bare?: boolean }) {
   const qc = useQueryClient();
   const toast = useToast();
   const [current, setCurrent] = useState("");
@@ -245,7 +245,7 @@ export function PasswordCard({ bare }: { bare?: boolean }) {
   );
 }
 
-export function TwoFactorCard({ bare }: { bare?: boolean }) {
+function TwoFactorCard({ bare }: { bare?: boolean }) {
   const me = useQuery(meQuery);
   const qc = useQueryClient();
   const toast = useToast();
@@ -378,7 +378,7 @@ export function TwoFactorCard({ bare }: { bare?: boolean }) {
  * Passkeys: a way in beside the password. Adding one asks for the password (and the code when
  * 2FA is on) before the browser makes the key; the panel needs its domain for them.
  */
-export function PasskeysCard({ s, bare }: { s: Schemas["SettingsView"]; bare?: boolean }) {
+function PasskeysCard({ s, bare }: { s: Schemas["SettingsView"]; bare?: boolean }) {
   const me = useQuery(meQuery);
   const qc = useQueryClient();
   const toast = useToast();

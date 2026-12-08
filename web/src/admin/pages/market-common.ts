@@ -150,7 +150,7 @@ export function sortPermissions(perms: string[]): string[] {
  * Talking to the clients for the panel, giving them days (any of them, for users:grant) or
  * reading all of them (users:all): the addon is as good as an admin.
  */
-export const DANGEROUS_PERMISSIONS = ["bot", "users:write", "users:all", "users:grant", "inbounds:write"];
+const DANGEROUS_PERMISSIONS = ["bot", "users:write", "users:all", "users:grant", "inbounds:write"];
 
 export function actsAsAdmin(perms: string[]): boolean {
   return perms.some((p) => DANGEROUS_PERMISSIONS.includes(p));

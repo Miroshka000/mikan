@@ -145,6 +145,14 @@ pg_fixture() {
 
 # The line of the first trace entry that contains $1.
 at() { grep -n -- "$1" "$tmp/trace" | head -1 | cut -d: -f1; }
+# backups PREFIX: how many archives in /opt/mikan/backups have a name that starts with it.
+backups() {
+	n=0
+	for f in /opt/mikan/backups/"$1"*; do
+		[ -e "$f" ] && n=$((n + 1))
+	done
+	echo "$n"
+}
 last() { grep -n -- "$1" "$tmp/trace" | tail -1 | cut -d: -f1; }
 
 # 0.5.1.0 and later no longer move SQLite: named by hand, it is refused before anything stops.
@@ -183,7 +191,7 @@ grep -q "postgresql://mikan:${password}@" /opt/mikan/secrets/database_url
 pull=$(at 'pull postgres:18-alpine@sha256:')
 [ -n "$pull" ] && [ "$pull" -lt "$(at 'admin backup')" ] && [ "$pull" -lt "$(at 'stop panel')" ]
 # One archive per attempt, of the move's own kind: the stopped SQLite with its WAL.
-[ "$(ls /opt/mikan/backups | grep -c '^pre-postgres-')" = 2 ]
+[ "$(backups pre-postgres-)" = 2 ]
 for f in /opt/mikan/backups/pre-postgres-*; do tar -tzf "$f" | grep -qx 'data/panel/mikan.db-wal'; done
 
 # PostgreSQL to PostgreSQL: a database that cannot start brings the previous version back.
@@ -224,7 +232,7 @@ outlived 'up -d'
 # The final dump is taken with the panel stopped; the one before it was only the gate.
 [ "$(at 'stop panel')" -lt "$(last 'database backup')" ]
 [ "$(at 'database backup')" -lt "$(at 'stop panel')" ]
-[ "$(ls /opt/mikan/backups | grep -c '^pre-update-')" = 1 ]
+[ "$(backups pre-update-)" = 1 ]
 
 # ...and when the previous version refuses what the migration left, the panel stays stopped.
 pg_fixture
@@ -271,8 +279,8 @@ grep -q 'payment43' "$tmp/pg"
 grep -q 'original users' /opt/mikan/data/panel/mikan.db
 [ -e "$tmp/healthy" ]
 # The retry is an update of PostgreSQL: the archive of the original SQLite stays apart.
-ls /opt/mikan/backups | grep -q '^pre-postgres-'
-ls /opt/mikan/backups | grep -q '^pre-update-'
+[ "$(backups pre-postgres-)" -gt 0 ]
+[ "$(backups pre-update-)" -gt 0 ]
 
 fixture
 touch "$tmp/start-fail"

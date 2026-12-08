@@ -33,3 +33,12 @@ lto = true
 codegen-units = 1
 strip = true
 opt-level = "s"
+
+# No unwrap, expect or panic outside tests: the installer reports a failure instead of
+# stopping halfway through a change to the server. An invariant proven where it holds takes
+# #[expect(clippy::expect_used, reason = "...")]. CI runs clippy with -D warnings.
+[lints.clippy]
+expect_used = "warn"
+panic = "warn"
+too_many_lines = "warn"
+unwrap_used = "warn"

@@ -50,7 +50,7 @@ export function useDraft<T>(source: T) {
 }
 
 /** The setters of a form's fields, each taking a value or an updater of the field's own. */
-export type FieldSetters<T> = { [K in keyof T]-?: (v: SetStateAction<T[K]>) => void };
+type FieldSetters<T> = { [K in keyof T]-?: (v: SetStateAction<T[K]>) => void };
 
 /**
  * A form of many fields in one state, instead of a useState a field: set.name(v) changes one

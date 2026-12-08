@@ -41,7 +41,7 @@ fn scan(s: &str, rule: Rule) -> String {
             i += n;
             continue;
         }
-        let c = rest.chars().next().expect("a character is left");
+        let Some(c) = rest.chars().next() else { break };
         out.push(c);
         prev = Some(c);
         i += c.len_utf8();
