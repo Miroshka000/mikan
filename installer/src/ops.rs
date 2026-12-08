@@ -2,17 +2,22 @@
 //! `mikan` of 0.3.8 and before had the same names). Updates are in update.rs, backups in
 //! backup.rs.
 
-use std::fs;
+use std::fs::{self, OpenOptions};
 use std::io::{BufRead, IsTerminal, Write};
 use std::net::IpAddr;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::process::Stdio;
 use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result, anyhow, bail};
+use rustix::event::{PollFd, PollFlags, poll};
+use rustix::io::{Errno, retry_on_intr};
+use rustix::termios::{LocalModes, OptionalActions, tcgetattr, tcsetattr};
 
 use crate::config::Config;
 use crate::setup;
+use crate::terminal::{self, permit, permit::Permit};
 use crate::{DIR, acme, addon, docker, hello, host, lock, release, system};
 
 pub struct Install {
@@ -22,7 +27,12 @@ pub struct Install {
 
 impl Install {
     pub fn load() -> Result<Self> {
-        let config = Config::load(DIR).map_err(|e| {
+        Self::load_in(Path::new(DIR))
+    }
+
+    /// The install in root, which is DIR but in tests.
+    fn load_in(root: &Path) -> Result<Self> {
+        let config = Config::load(root).map_err(|e| {
             let missing = e.root_cause().downcast_ref::<std::io::Error>().is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound);
             // Only missing settings mean "not installed": settings that cannot be read say why.
             if missing { anyhow!("mikan is not installed here: run `mikan install`") } else { e }
@@ -38,9 +48,7 @@ impl Install {
         }
         let service = if self.node { "node" } else { "panel" };
         let bin = if self.node { "/usr/local/bin/mikan-node" } else { "mikan" };
-        docker::compose(&["exec", "-T", service, bin, "version"])
-            .stderr(Stdio::null())
-            .output()
+        docker::output_within(docker::compose(&["exec", "-T", service, bin, "version"]), docker::ASK_LIMIT)
             .ok()
             .filter(|o| o.status.success())
             .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
@@ -236,10 +244,44 @@ pub fn inbound(args: &[String]) -> Result<()> {
 }
 
 pub fn status() -> Result<()> {
-    status_to(&Install::load()?, &mut crate::out)
+    let install = Install::load()?;
+    status_to(&install, &mut crate::out)?;
+    release_line(&install, &mut crate::out);
+    Ok(())
 }
 
-/// `mikan status`, said line by line to say (`mikan support` keeps the lines).
+/// How long `mikan status` waits for GitHub, all its questions together, as doctor does: on
+/// a server where GitHub is cut off without an answer, the updater's patient downloads
+/// (two minutes a try, three tries a file) would hold the status for many minutes.
+const RELEASE_DEADLINE: Duration = Duration::from_secs(12);
+
+/// The line of `mikan status` about the releases: is there a newer one to update to.
+fn release_line(install: &Install, say: &mut dyn FnMut(&str)) {
+    let version = install.version();
+    let deadline = std::time::Instant::now() + RELEASE_DEADLINE;
+    let fetch = |url: &str, limit: u64| crate::net::get_until(url, limit, deadline);
+    let found = release::keys().and_then(|keys| release::find_with(Some(&version), crate::update::channel(install), &keys, &fetch));
+    match found {
+        Ok(found) => {
+            // Where the answer came from is worth a line only when it is not the index.
+            if let Some(why) = &found.fallback {
+                say(&format!("The release index is unavailable ({why}): the latest release on GitHub answers instead."));
+            }
+            let m = &found.manifest;
+            match &found.newest {
+                Some(newest) if found.unreachable => say(&format!("mikan {newest} is out, but this version cannot update to it directly.")),
+                Some(newest) => say(&format!("mikan {newest} is out: mikan update (through mikan {} first)", m.version)),
+                None if release::newer(&m.version, &version) => say(&format!("mikan {} is out: mikan update", m.version)),
+                None => say("This is the latest release."),
+            }
+        }
+        Err(e) => say(&format!("Cannot check for updates: {e:#}")),
+    }
+}
+
+/// `mikan status` without the releases, said line by line to say: the containers and
+/// whether the panel or the node answers (`mikan support` keeps the lines; GitHub has
+/// nothing to tell support).
 pub fn status_to(install: &Install, say: &mut dyn FnMut(&str)) -> Result<()> {
     let version = install.version();
     say(&format!("mikan {version}, {}", if install.node { "node" } else { "panel" }));
@@ -269,22 +311,6 @@ pub fn status_to(install: &Install, say: &mut dyn FnMut(&str)) -> Result<()> {
     if wrong {
         say("Run mikan doctor for a full check with fixes.");
     }
-    match release::find(Some(&version), crate::update::channel(install)) {
-        Ok(found) => {
-            // Where the answer came from is worth a line only when it is not the index.
-            if let Some(why) = &found.fallback {
-                say(&format!("The release index is unavailable ({why}): the latest release on GitHub answers instead."));
-            }
-            let m = &found.manifest;
-            match &found.newest {
-                Some(newest) if found.unreachable => say(&format!("mikan {newest} is out, but this version cannot update to it directly.")),
-                Some(newest) => say(&format!("mikan {newest} is out: mikan update (through mikan {} first)", m.version)),
-                None if release::newer(&m.version, &version) => say(&format!("mikan {} is out: mikan update", m.version)),
-                None => say("This is the latest release."),
-            }
-        }
-        Err(e) => say(&format!("Cannot check for updates: {e:#}")),
-    }
     Ok(())
 }
 
@@ -309,17 +335,74 @@ pub fn restart() -> Result<()> {
     Ok(())
 }
 
-/// `mikan support-access on|off`: MIKAN_SUPPORT_ACCESS in config.json, the support terminal's units
-/// (host.rs keeps them away while it is off) and, on a panel, its container, which reads the
-/// variable when it is created.
-pub fn support_access(on: bool) -> Result<()> {
+/// `mikan support-access on [--for D]`: support access is the panel's to give again, and with
+/// --for root allows the support terminal on this server until D from now (terminal/permit.rs).
+/// Without --for the terminal stays as it is, and the last line says how it stands.
+pub fn support_access_on(terminal_for: Option<u64>) -> Result<()> {
     let mut install = Install::load()?;
     let _lock = lock::acquire(lock::Wait::Block, &mut crate::out)?;
-    if on {
-        install.config.remove("MIKAN_SUPPORT_ACCESS");
-    } else {
-        install.config.set("MIKAN_SUPPORT_ACCESS", "off")?;
+    install.config.remove(host::SUPPORT_ACCESS);
+    apply_support_access(&install)?;
+    crate::out("Support access is back in the panel's hands: Settings, Security, Support access.");
+    let root = Path::new(DIR);
+    let now = terminal::now_unix();
+    if let Some(secs) = terminal_for {
+        permit::allow(root, now + secs)?;
     }
+    crate::out(&terminal_line(&permit::read(&permit::host_dir(root)?), now, false));
+    Ok(())
+}
+
+/// `mikan support-access off`: root's permission for the terminal goes first (end_terminal),
+/// then support access itself.
+pub fn support_access_off() -> Result<()> {
+    let mut install = end_terminal(Path::new(DIR))?;
+    let _lock = lock::acquire(lock::Wait::Block, &mut crate::out)?;
+    install.config.set(host::SUPPORT_ACCESS, "off")?;
+    apply_support_access(&install)?;
+    crate::out("Support access is off on this server: the panel opens none, and no support terminal runs here.");
+    Ok(())
+}
+
+/// Takes root's permission for the terminal away, then reads the install in root: a session
+/// that runs ends within a second even when the settings cannot be read (that error stops the
+/// rest of `off`) or an update holds the lock for minutes.
+fn end_terminal(root: &Path) -> Result<Install> {
+    permit::remove(root)?;
+    Install::load_in(root)
+}
+
+/// `mikan support-access status`: the setting, and until when the terminal is allowed.
+pub fn support_access_status() -> Result<()> {
+    let install = Install::load()?;
+    let off = host::support_off(&install.config);
+    crate::out(if off {
+        "Support access: off on this server; mikan support-access on gives it back to the panel."
+    } else {
+        "Support access: on; the panel gives it (Settings, Security, Support access)."
+    });
+    let permit = permit::read(&permit::host_dir(Path::new(DIR))?);
+    crate::out(&terminal_line(&permit, terminal::now_unix(), off));
+    Ok(())
+}
+
+/// The support terminal's line, with what to run when it is off.
+fn terminal_line(permit: &Permit, now: u64, access_off: bool) -> String {
+    if access_off {
+        return "Support terminal: off, as support access is.".into();
+    }
+    let state = permit.state(now);
+    match permit {
+        _ if permit.open_until(now).is_some() => format!("Support terminal: {state}; mikan support-access off ends it at once."),
+        Permit::Broken(_) => format!("Support terminal: {state}. mikan support-access on --for 24h writes a good permission."),
+        _ => format!("Support terminal: {state}. To allow it for a while: mikan support-access on --for 24h (7d at most)."),
+    }
+}
+
+/// Puts the setting of support access in force: config.json, the support terminal's units
+/// (host.rs keeps them away while it is off) and, on a panel, its container, which reads the
+/// variable when it is created.
+fn apply_support_access(install: &Install) -> Result<()> {
     docker::ensure_compose(Path::new(DIR), &install.config)?;
     if Path::new("/run/systemd/system").exists() {
         host::install_units(!install.node)?;
@@ -328,11 +411,6 @@ pub fn support_access(on: bool) -> Result<()> {
         docker::compose_run(&["up", "-d"])?;
         setup::wait_ready(None, Duration::from_secs(90))?;
     }
-    crate::out(if on {
-        "Support access is back in the panel's hands: Settings, Security, Support access."
-    } else {
-        "Support access is off on this server: the panel opens none, and no support terminal runs here."
-    });
     Ok(())
 }
 
@@ -418,19 +496,59 @@ pub fn link_after_restore(yes: bool) {
     }
 }
 
-/// The join key: from the command line, or from the environment (MIKAN_JOIN_KEY), or typed
-/// or piped in. The key holds the node's private key, so the last two keep it out of the
-/// process list and the shell's history.
+/// Gives a node's join key without the command line.
+const JOIN_ENV: &str = "MIKAN_JOIN_KEY";
+
+/// Where a join key comes from.
+#[derive(Debug, PartialEq, Eq)]
+enum KeyFrom {
+    /// The command line, which keeps it in the shell's history and shows it in the process list.
+    Line(String),
+    Env(String),
+    Prompt,
+}
+
+/// The source of a join key: arg (empty is none, as `--join` alone gives it), else env, else
+/// the prompt.
+fn key_from(arg: Option<String>, env: Option<String>) -> KeyFrom {
+    let given = |k: Option<String>| k.map(|k| k.trim().to_owned()).filter(|k| !k.is_empty());
+    match (given(arg), given(env)) {
+        (Some(k), _) => KeyFrom::Line(k),
+        (None, Some(k)) => KeyFrom::Env(k),
+        (None, None) => KeyFrom::Prompt,
+    }
+}
+
+/// MIKAN_JOIN_KEY, when it holds a key.
+pub fn join_env() -> Option<String> {
+    match key_from(None, std::env::var(JOIN_ENV).ok()) {
+        KeyFrom::Env(k) => Some(k),
+        _ => None,
+    }
+}
+
+/// The join key: from the command line, from MIKAN_JOIN_KEY, or typed (unseen) or piped in.
+/// The key holds the node's private key: the last three keep it out of the process list and
+/// the shell's history, and a key on the command line gets a warning.
 pub fn join_key(arg: Option<String>) -> Result<String> {
-    let key = match arg.or_else(|| std::env::var("MIKAN_JOIN_KEY").ok()) {
-        Some(k) => k,
-        None => read_install_input("Join key (from the panel's Nodes page): ").context("read the join key")?,
+    let key = match key_from(arg, std::env::var(JOIN_ENV).ok()) {
+        KeyFrom::Line(k) => {
+            warn("the join key on the command line stays in the shell's history: next time leave it out and paste it when asked");
+            k
+        }
+        KeyFrom::Env(k) => k,
+        KeyFrom::Prompt => read_join_key()?.trim().to_owned(),
     };
-    let key = key.trim().to_owned();
     if key.is_empty() {
-        bail!("no join key: pass it, set MIKAN_JOIN_KEY, or paste it when asked");
+        bail!("no join key: paste it when asked, or set MIKAN_JOIN_KEY");
     }
     Ok(key)
+}
+
+fn read_join_key() -> Result<String> {
+    const PROMPT: &str = "Join key (from the panel's Nodes page): ";
+    let key = if std::io::stdin().is_terminal() { read_secret(PROMPT, "join key") } else { read_install_input(PROMPT) };
+    key.context("read the join key")
 }
 
 pub fn read_install_input(prompt: &str) -> Result<String> {
@@ -441,6 +559,52 @@ pub fn read_install_input(prompt: &str) -> Result<String> {
     let mut line = String::new();
     std::io::stdin().lock().read_line(&mut line)?;
     Ok(line)
+}
+
+/// Reads a secret typed at the terminal, which shows nothing of it. Ctrl+C, a hangup or
+/// SIGTERM ends the prompt, and the terminal's settings are put back either way. what names
+/// the secret in the errors ("subscription key").
+pub fn read_secret(prompt: &str, what: &str) -> Result<String> {
+    crate::signals::with_cancellation(|signal| {
+        // A separate descriptor lets the read stay nonblocking even if Ctrl+C
+        // flushes pending input between poll and read. The shell's stdin is untouched.
+        let stdin = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
+            .open("/proc/self/fd/0")
+            .context("open the terminal for key entry")?;
+        let original = tcgetattr(&stdin).context("read terminal settings")?;
+        let mut hidden = original.clone();
+        hidden.local_modes.remove(LocalModes::ECHO | LocalModes::ECHONL);
+        hidden.local_modes.insert(LocalModes::ICANON | LocalModes::ISIG);
+        tcsetattr(&stdin, OptionalActions::Now, &hidden).context("disable terminal echo")?;
+
+        let key = (|| {
+            write!(std::io::stderr(), "{prompt}")?;
+            let mut fds = [PollFd::new(signal, PollFlags::IN), PollFd::new(&stdin, PollFlags::IN)];
+            // Linux's canonical terminal input delivers a whole line (up to 4096 bytes).
+            let mut line = [0; 4096];
+            let len = loop {
+                retry_on_intr(|| poll(&mut fds, None))?;
+                if fds[0].revents().contains(PollFlags::IN) {
+                    let mut info = [0; std::mem::size_of::<libc::signalfd_siginfo>()];
+                    retry_on_intr(|| rustix::io::read(signal, &mut info[..]))?;
+                    bail!("{what} entry cancelled");
+                }
+                match retry_on_intr(|| rustix::io::read(&stdin, &mut line[..])) {
+                    Err(Errno::AGAIN) => continue,
+                    len => break len.with_context(|| format!("read {what}"))?,
+                }
+            };
+            Ok(std::str::from_utf8(&line[..len]).with_context(|| format!("read {what} as UTF-8"))?.to_owned())
+        })();
+
+        let action = if key.is_ok() { OptionalActions::Now } else { OptionalActions::Flush };
+        let restored = retry_on_intr(|| tcsetattr(&stdin, action, &original));
+        let _ = writeln!(std::io::stderr());
+        restored.context("restore terminal settings")?;
+        key
+    })
 }
 
 /// A node takes a new join key from its panel. The firewall opens the node's API port for
@@ -486,6 +650,8 @@ pub fn uninstall() -> Result<bool> {
     addon::down();
     addon::drop_network();
     host::remove_units();
+    // A mikan installed here again starts with the terminal off, as any new install does.
+    permit::remove(Path::new(DIR))?;
     crate::apilock::remove();
     if fs::remove_file(host::SYSCTL).is_ok() {
         let _ = system::succeeds("sysctl", &["--system"]);
@@ -496,7 +662,100 @@ pub fn uninstall() -> Result<bool> {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Read;
+    use std::os::fd::FromRawFd;
+    use std::os::unix::process::CommandExt;
+    use std::process::Command;
+    use std::time::Instant;
+
+    use anyhow::ensure;
+
     use super::*;
+
+    #[test]
+    fn secret_prompt_restores_terminal_on_entry_and_cancellation() {
+        const CHILD: &str = "MIKAN_TEST_KEY_PROMPT";
+        const KEY: &str = "mk_1234567890123456789012345678901234567890";
+        const PROMPT: &str = "Test key: ";
+        let signals = crate::signals::cancellation_set();
+        if let Some(mode) = std::env::var_os(CHILD) {
+            // SAFETY: only the prompt's thread needs the CLI's unblocked starting mask.
+            assert_eq!(unsafe { libc::pthread_sigmask(libc::SIG_UNBLOCK, &signals, std::ptr::null_mut()) }, 0);
+            let result = read_secret(PROMPT, "test key");
+            if mode == "entry" {
+                assert!(result.unwrap().trim() == KEY);
+            } else {
+                assert_eq!(result.unwrap_err().to_string(), "test key entry cancelled");
+            }
+            return;
+        }
+
+        for mode in ["entry", "ctrl-c", "hangup", "terminate"] {
+            let (mut master, mut slave) = (-1, -1);
+            // SAFETY: openpty returns two new owned descriptors, with default terminal settings.
+            let (mut master, slave) = unsafe {
+                assert_eq!(libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null(), std::ptr::null()), 0);
+                (fs::File::from_raw_fd(master), fs::File::from_raw_fd(slave))
+            };
+            let original = tcgetattr(&slave).unwrap();
+            let mut command = Command::new(std::env::current_exe().unwrap());
+            command
+                .args(["--exact", "ops::tests::secret_prompt_restores_terminal_on_entry_and_cancellation", "--nocapture"])
+                .env(CHILD, mode)
+                .stdin(Stdio::from(slave.try_clone().unwrap()))
+                .stderr(Stdio::from(slave.try_clone().unwrap()))
+                .stdout(Stdio::null());
+            // SAFETY: the child creates its own session and uses its PTY as the controlling terminal.
+            // Keep the process's signals away from the test harness threads after exec.
+            unsafe {
+                command.pre_exec(move || {
+                    if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0 {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                    let result = libc::pthread_sigmask(libc::SIG_BLOCK, &signals, std::ptr::null_mut());
+                    if result == 0 { Ok(()) } else { Err(std::io::Error::from_raw_os_error(result)) }
+                });
+            }
+            let mut child = command.spawn().unwrap();
+            let mut output = Vec::new();
+            let timeout = rustix::event::Timespec { tv_sec: 5, tv_nsec: 0 };
+            let result = (|| -> Result<()> {
+                while !output.ends_with(PROMPT.as_bytes()) {
+                    let mut fds = [PollFd::new(&master, PollFlags::IN)];
+                    ensure!(retry_on_intr(|| poll(&mut fds, Some(&timeout)))? > 0, "key prompt did not appear");
+                    let mut chunk = [0; 128];
+                    let count = master.read(&mut chunk)?;
+                    ensure!(count > 0, "terminal closed before the prompt appeared");
+                    output.extend_from_slice(&chunk[..count]);
+                }
+                ensure!(!tcgetattr(&slave)?.local_modes.contains(LocalModes::ECHO), "the key would be echoed");
+                match mode {
+                    "entry" => writeln!(master, "{KEY}")?,
+                    "ctrl-c" => master.write_all(b"unfinished\x03")?,
+                    _ => {
+                        let signal = if mode == "hangup" { libc::SIGHUP } else { libc::SIGTERM };
+                        // SAFETY: this is our child process, which we have not reaped.
+                        ensure!(unsafe { libc::kill(child.id() as libc::pid_t, signal) } == 0, "could not signal key prompt");
+                    }
+                }
+                let deadline = Instant::now() + Duration::from_secs(5);
+                while Instant::now() < deadline {
+                    if let Some(status) = child.try_wait()? {
+                        ensure!(status.success(), "key prompt child exited with {status}");
+                        ensure!(tcgetattr(&slave)?.local_modes == original.local_modes, "terminal settings were not restored");
+                        return Ok(());
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                bail!("key prompt did not finish")
+            })();
+            if result.is_err() {
+                let _ = child.kill();
+            }
+            let _ = child.wait();
+            result.unwrap_or_else(|error| panic!("{mode}: {error:#}"));
+        }
+    }
 
     // The link holds the panel's secret path: it is printed for a person at a terminal who
     // was asked, never into a pipe or a log, and never with -y, which `mikan move` passes
@@ -507,6 +766,46 @@ mod tests {
         assert!(!shows_link(true, true), "-y: a script, or mikan move");
         assert!(!shows_link(false, false), "a pipe or a log");
         assert!(!shows_link(false, true));
+    }
+
+    // A key after --join (or after join) is taken, with a warning; --join alone, as the panel's
+    // command gives it, reads MIKAN_JOIN_KEY or asks.
+    #[test]
+    fn where_the_join_key_comes_from() {
+        let s = |v: &str| Some(v.to_owned());
+        assert_eq!(key_from(s(" mk1.line\n"), s("mk1.env")), KeyFrom::Line("mk1.line".into()));
+        assert_eq!(key_from(s(""), s(" mk1.env ")), KeyFrom::Env("mk1.env".into()));
+        assert_eq!(key_from(None, s("mk1.env")), KeyFrom::Env("mk1.env".into()));
+        assert_eq!(key_from(s("  "), None), KeyFrom::Prompt);
+        assert_eq!(key_from(None, s("")), KeyFrom::Prompt);
+        assert_eq!(key_from(None, None), KeyFrom::Prompt);
+    }
+
+    // The terminal's line says how it stands and what to run; with support access off there is
+    // no terminal, whatever the permission says.
+    #[test]
+    fn the_terminal_line_says_what_to_run() {
+        let now = 1_800_000_000;
+        let open = terminal_line(&Permit::Until(now + 60), now, false);
+        assert!(open.starts_with("Support terminal: allowed until") && open.contains("mikan support-access off"), "{open}");
+        for off in [Permit::Absent, Permit::Until(now), Permit::Broken("broken".into())] {
+            let line = terminal_line(&off, now, false);
+            assert!(line.starts_with("Support terminal: off") && line.contains("mikan support-access on --for 24h"), "{line}");
+        }
+        assert_eq!(terminal_line(&Permit::Until(now + 60), now, true), "Support terminal: off, as support access is.");
+    }
+
+    // support-access off with settings that cannot be read (a value typed by hand with a space)
+    // fails, after the terminal's permission is gone: the off switch works whatever they say.
+    #[test]
+    fn off_ends_the_terminal_whatever_the_settings() {
+        let root = crate::testdir::tmpdir("off");
+        permit::allow(&root, u64::from(u32::MAX)).unwrap();
+        fs::write(root.join(crate::config::FILE), r#"{"MIKAN_MODE": "panel x"}"#).unwrap();
+        let Err(e) = end_terminal(&root) else { panic!("the settings were read") };
+        assert!(format!("{e:#}").contains("MIKAN_MODE"), "{e:#}");
+        assert!(!root.join(permit::FILE).exists(), "the permission is still there");
+        fs::remove_dir_all(&root).unwrap();
     }
 
     // The link alone on its line, the login under it; what compose says on stderr is not the

@@ -19,7 +19,8 @@ net.core.wmem_max = 16777216
 ";
 
 pub fn tune() -> Result<()> {
-    fs::write(SYSCTL, SYSCTL_CONF)?;
+    // Replaced whole, as the units: a write cut short would leave the boot half a file.
+    crate::config::write_as(Path::new(SYSCTL), SYSCTL_CONF.as_bytes(), 0o644, None)?;
     crate::system::run_quiet("sysctl", &["--system"])
 }
 
@@ -419,9 +420,30 @@ pub fn units_current(panel: bool) -> bool {
 /// does not have: nothing there can start a shell for an operator.
 const TERMINAL_UNITS: [&str; 2] = ["mikan-terminal-request.service", "mikan-terminal-request.path"];
 
-/// Whether the server's settings turn support access off (MIKAN_SUPPORT_ACCESS=off).
+/// The setting of support access in config.json: "off", or no key for on.
+pub const SUPPORT_ACCESS: &str = "MIKAN_SUPPORT_ACCESS";
+
+/// Whether settings turn support access off (MIKAN_SUPPORT_ACCESS=off).
+pub fn support_off(config: &crate::config::Config) -> bool {
+    config.get(SUPPORT_ACCESS) == Some("off")
+}
+
+/// Whether the server's settings turn support access off (terminal_off_in).
 fn terminal_off() -> bool {
-    crate::config::Config::load(crate::DIR).is_ok_and(|e| e.get("MIKAN_SUPPORT_ACCESS") == Some("off"))
+    terminal_off_in(Path::new(crate::DIR))
+}
+
+/// Whether the settings in root turn support access off. Settings that cannot be read (a value
+/// typed in by hand that config.rs refuses) turn it off too, and say so: they may say off, and
+/// the terminal's units are what starts a shell.
+fn terminal_off_in(root: &Path) -> bool {
+    match crate::config::Config::load(root) {
+        Ok(config) => support_off(&config),
+        Err(e) => {
+            crate::warn(&format!("mikan: the settings cannot be read, so the support terminal's units stay away: {e:#}"));
+            true
+        }
+    }
 }
 
 /// The units a server should have: all of them, or all but the terminal's (terminal_off); a
@@ -494,7 +516,9 @@ fn write_units(dir: &Path, panel: bool, terminal_off: bool) -> Result<usize> {
         if fs::read_to_string(&path).is_ok_and(|have| have == text) {
             continue;
         }
-        fs::write(&path, text).with_context(|| format!("write {}", path.display()))?;
+        // Replaced whole: systemd may read a unit while it is written, and a write cut short
+        // (a full disk) would leave the update timer broken.
+        crate::config::write_as(&path, text.as_bytes(), 0o644, None)?;
         written += 1;
     }
     Ok(written)
@@ -518,6 +542,7 @@ fn systemctl(args: &[&str]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testdir::tmpdir;
 
     // The panel moves a blocked inbound and puts a cascade relay on a port of this pool;
     // the installer must have opened them all.
@@ -560,13 +585,6 @@ mod tests {
             assert!(!valid_rule(bad), "{bad:?}");
         }
         assert!(allow("--help").is_err());
-    }
-
-    fn tmpdir(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("host-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(&d).unwrap();
-        d
     }
 
     // The command is replaced only by a file that runs and is the release meant: a
@@ -788,5 +806,21 @@ mod tests {
         assert!(!units_current_in(&d, true, false), "turned on again: the terminal's units come back");
         assert_eq!(write_units(&d, true, false).unwrap(), 2);
         let _ = fs::remove_dir_all(&d);
+    }
+
+    // Settings that cannot be read may say MIKAN_SUPPORT_ACCESS=off: the terminal's units stay
+    // away, as they do for off, and only readable settings without it bring them.
+    #[test]
+    fn unread_settings_keep_the_terminal_units_away() {
+        let d = crate::testdir::tmpdir("unread");
+        let settings = |text: &str| fs::write(d.join(crate::config::FILE), text).unwrap();
+        settings(r#"{"MIKAN_SUPPORT_ACCESS": "off", "PANEL_PORT": "2053 x"}"#);
+        assert!(terminal_off_in(&d));
+        assert!(wanted(true, terminal_off_in(&d)).iter().all(|(name, _)| !TERMINAL_UNITS.contains(name)));
+        settings(r#"{"MIKAN_SUPPORT_ACCESS": "off"}"#);
+        assert!(terminal_off_in(&d));
+        settings(r#"{"PANEL_PORT": "2053"}"#);
+        assert!(!terminal_off_in(&d), "on unless the settings say off");
+        fs::remove_dir_all(&d).unwrap();
     }
 }

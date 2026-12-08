@@ -10,15 +10,19 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { release } from "./version.mjs";
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const prefix = "/api/v1";
-// A panel release: 0.5.2.0, or 0.4.5 for the older tags with three numbers, or a beta of
-// one (0.5.2.1-rc.2).
-const release = /^\d+\.\d+\.\d+(\.\d+)?(-rc\.\d+)?$/;
 
 const [version, out] = process.argv.slice(2);
-if (!release.test(version ?? "") || !out) {
+if (!out) {
   console.error("usage: node sdk/spec.mjs <version, like 0.5.2.0> <output file>");
+  process.exit(2);
+}
+// The one check of the version: build.sh runs this script first.
+if (!release.test(version)) {
+  console.error(`sdk: ${JSON.stringify(version)} is not a release version (like 0.5.2.0 or 0.5.2.1-rc.2)`);
   process.exit(2);
 }
 

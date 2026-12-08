@@ -399,7 +399,8 @@ mod tests {
             let got = text(&line);
             assert!(!got.contains("AbCdEfGhIjKl"), "{got}");
         }
-        assert_eq!(text("fix: mikan join <new key from the panel's Nodes page>"), "fix: mikan join <new key from the panel's Nodes page>");
+        let hint = "fix: mikan join (paste the new key from the panel's Nodes page when it asks)";
+        assert_eq!(text(hint), hint);
     }
 
     // Multi-byte text passes through whole.

@@ -37,6 +37,10 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    # One pull request for both Dockerfiles: CI holds their Go to one line.
+    groups:
+      images:
+        patterns: ["*"]
   - package-ecosystem: npm
     directory: /web
     target-branch: dev

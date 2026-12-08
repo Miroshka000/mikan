@@ -1,4 +1,6 @@
+use super::recording::{is_recording_name, utf8_chunk};
 use super::*;
+use crate::testdir::tmpdir;
 
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
@@ -12,15 +14,9 @@ fn euid() -> u32 {
     rustix::process::geteuid().as_raw()
 }
 
-fn tmpdir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("term-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&d);
-    fs::create_dir_all(&d).unwrap();
-    d
-}
-
-/// A server's directories as `mikan update` leaves them, and the parameters of a run over
-/// them with a fake shell, a short idle time and no wait worth the name.
+/// A server's directories as `mikan update` leaves them, with root's permission for the
+/// terminal for an hour, and the parameters of a run over them with a fake shell, a short
+/// idle time and no wait worth the name.
 struct Rig {
     root: PathBuf,
     p: Params,
@@ -32,6 +28,7 @@ impl Rig {
         fs::create_dir_all(root.join("data/panel")).unwrap();
         let data = Dir::open(&root, "data/panel", false).unwrap().unwrap();
         prepare(&data).unwrap();
+        permit::allow(&root, now_unix() + 3600).unwrap();
         let p = Params {
             root: root.clone(),
             node: false,
@@ -51,6 +48,10 @@ impl Rig {
 
     fn request_path(&self) -> PathBuf {
         self.support().join("terminal/request")
+    }
+
+    fn permit_path(&self) -> PathBuf {
+        self.root.join(permit::FILE)
     }
 
     fn ask(&self, grant: u64, target: &str, lives: i64, socket: &str) {
@@ -450,6 +451,109 @@ fn a_request_that_is_no_good_starts_no_shell() {
     assert!(fs::metadata("/etc/passwd").is_ok());
     // And when there is no request at all, nothing happens either.
     assert!(run(&rig.p).unwrap().is_none());
+}
+
+// The panel's request is not enough: while root has not allowed the terminal on this server
+// (no permission, one that ended, a file that is not root's alone or no permission at all), no
+// shell, socket or recording is made, and the panel is told so in support/, for its socket.
+#[test]
+fn the_terminal_is_off_until_root_allows_it() {
+    let rig = Rig::new("off", &["sh", "-c", "touch {root}/ran; exec cat"]);
+    let ran = || rig.root.join("ran").exists();
+    let path = rig.permit_path();
+    let elsewhere = rig.root.join("elsewhere.json");
+    let set_mode = |p: &Path, mode| fs::set_permissions(p, fs::Permissions::from_mode(mode)).unwrap();
+    let cases: Vec<Case> = vec![
+        ("no permission", Box::new(|| {})),
+        ("a permission that ended", Box::new(|| permit::allow(&rig.root, now_unix() - 1).unwrap())),
+        (
+            "a permission others may write",
+            Box::new(|| {
+                permit::allow(&rig.root, now_unix() + 600).unwrap();
+                set_mode(&path, 0o666);
+            }),
+        ),
+        (
+            "no permission at all",
+            Box::new(|| {
+                fs::write(&path, "yes").unwrap();
+                set_mode(&path, 0o600);
+            }),
+        ),
+        (
+            "a link to a permission",
+            Box::new(|| {
+                fs::write(&elsewhere, format!(r#"{{"until":{}}}"#, now_unix() + 600)).unwrap();
+                set_mode(&elsewhere, 0o600);
+                symlink(&elsewhere, &path).unwrap();
+            }),
+        ),
+    ];
+    for (what, make) in cases {
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(rig.support().join(REFUSED));
+        make();
+        rig.ask(5, "panel", 600, "t-off.sock");
+        let at = now_unix();
+        assert!(run(&rig.p).unwrap().is_none(), "{what}: a session ran");
+        assert!(!ran(), "{what}: the shell ran");
+        assert!(!rig.support().join("t-off.sock").exists(), "{what}: a socket was made");
+        assert!(!rig.request_path().exists(), "{what}: the request stays");
+        assert!(rig.recordings().is_empty(), "{what}: a recording was made");
+        let answer_path = rig.support().join(REFUSED);
+        let answer: serde_json::Value = serde_json::from_slice(&fs::read(&answer_path).unwrap()).unwrap();
+        assert_eq!((answer["socket"].as_str(), answer["reason"].as_str()), (Some("t-off.sock"), Some("terminal_off")), "{what}");
+        assert!(answer["at"].as_u64().is_some_and(|t| t >= at && t <= now_unix()), "{what}: {answer}");
+        let meta = fs::metadata(&answer_path).unwrap();
+        assert_eq!((meta.uid(), meta.permissions().mode() & 0o777), (euid(), 0o644), "{what}: root's, the panel reads it");
+    }
+    if is_root() {
+        // A permission of another user's is none of root's.
+        permit::allow(&rig.root, now_unix() + 600).unwrap();
+        std::os::unix::fs::chown(&path, Some(PANEL_UID), Some(PANEL_UID)).unwrap();
+        rig.ask(5, "panel", 600, "t-off.sock");
+        assert!(run(&rig.p).unwrap().is_none() && !ran(), "the panel's user wrote the permission");
+    }
+}
+
+// Root takes the permission away: the session that runs ends within a tick, as a revoked one.
+#[test]
+fn taking_the_permission_away_ends_the_session() {
+    let rig = Rig::new("permit-off", &["sh", "-c", "echo up; exec cat"]);
+    rig.ask(9, "panel", 600, "t-poff.sock");
+    let h = rig.start();
+    let mut c = rig.connect("t-poff.sock");
+    assert!(c.until("up"));
+    let t = Instant::now();
+    permit::remove(&rig.root).unwrap();
+    c.drain();
+    assert_eq!(c.ended.as_deref(), Some("revoked"), "the panel is told why");
+    assert!(t.elapsed() < Duration::from_secs(5));
+    let out = join(h);
+    assert_eq!(out.end, End::Revoked);
+    assert!(wait_dead(out.pid.unwrap()));
+    assert_nothing_left(&rig);
+}
+
+// The session ends at the earlier of the grant's end and the end of root's permission.
+#[test]
+fn the_end_of_the_permission_ends_the_session() {
+    let rig = Rig::new("permit-end", &["sh", "-c", "echo up; exec sleep 300"]);
+    // Whole seconds: + 2 could leave the agent little more than one to take the request, which
+    // a loaded test run does not always give it.
+    permit::allow(&rig.root, now_unix() + 4).unwrap();
+    rig.ask(3, "panel", 600, "t-pend.sock");
+    let h = rig.start();
+    let mut c = rig.connect("t-pend.sock");
+    assert!(c.until("up"));
+    let t = Instant::now();
+    c.drain();
+    assert_eq!(c.ended.as_deref(), Some("expired"));
+    assert!(t.elapsed() < Duration::from_secs(10), "it ended at the permission's end, not at the grant's");
+    let out = join(h);
+    assert_eq!(out.end, End::Expired);
+    assert!(wait_dead(out.pid.unwrap()));
+    assert_nothing_left(&rig);
 }
 
 #[test]

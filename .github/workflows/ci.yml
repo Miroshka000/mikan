@@ -20,8 +20,10 @@ jobs:
     runs-on: ubuntu-24.04
     services:
       postgres:
-        # Google's Docker Hub mirror: Docker Hub limits anonymous pulls and has outages.
-        image: mirror.gcr.io/library/postgres:18-alpine
+        # Google's Docker Hub mirror: Docker Hub limits anonymous pulls and has outages. The
+        # PostgreSQL the installer runs (POSTGRES_IMAGE in installer/src/docker.rs, 18.6), by
+        # its digest: a test of the installer holds this line to it.
+        image: mirror.gcr.io/library/postgres:18-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
         env:
           POSTGRES_USER: mikan_test
           POSTGRES_PASSWORD: mikan_test
@@ -76,6 +78,11 @@ jobs:
             echo "::error file=web/src/api/schema.d.ts::schema.d.ts does not follow openapi.json. Run pnpm api in web/ and commit it."
             exit 1
           fi
+      # The docs' API reference marks "session only" by the operation's mark, which the export
+      # carries, and by the panel's sessionOnlyTags, which it does not: the docs keep a copy of
+      # those tags (site/integrations/openapi.mjs), held here to the panel's list.
+      - name: the docs mark session-only operations as the panel does
+        run: node --test site/integrations/openapi.test.mjs
       # The repository key is trusted only with the fingerprint the PostgreSQL project
       # publishes (wiki.postgresql.org/wiki/Apt), and only as the one key in the file.
       - name: PostgreSQL 18 backup tools
@@ -143,6 +150,8 @@ jobs:
           python-version: "3.13"
           cache: pip
           cache-dependency-path: sdk/python/requirements.txt
+      - name: The SDKs' versions are release versions of testdata/versions.json
+        run: node --test sdk/spec.test.mjs
       - run: sh sdk/build.sh typescript
       - run: sh sdk/build.sh python
 
@@ -155,17 +164,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Pinned by commit, an action that takes its toolchain from the ref needs it said.
+      # Pinned by commit, an action that takes its toolchain from the ref needs it said. One Rust
+      # for every job of both workflows (installer/src/main.rs tests it): a new one, with its new
+      # lints, comes in a change of its own, never on the day of a release.
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
         with:
-          toolchain: stable
+          toolchain: 1.100.1
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: installer
       - run: cargo fmt --check
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
       - run: cargo build --locked
       # The updater takes its lock in /run, as on a server: the stand runs as root.
       - run: sudo env MIKAN_INSTALLER_TEST=1 sh test-upgrade.sh
@@ -185,7 +196,7 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
         with:
-          toolchain: stable
+          toolchain: 1.100.1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: installer
@@ -211,12 +222,17 @@ jobs:
           username: ${{ env.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
       # arm64 too: a wrong-architecture binary fails the build (see the Dockerfile).
+      # binfmt runs privileged and buildkit builds the image: both by digest, the version
+      # beside it. dependabot does not look into `with:`, so a new one is pinned here by
+      # hand (docker buildx imagetools inspect <image>:<tag>). binfmt does not come from the
+      # GitHub cache either: it is pulled by its digest each time.
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         with:
-          image: mirror.gcr.io/tonistiigi/binfmt:latest
+          image: mirror.gcr.io/tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+          cache-image: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
-          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
+          driver-opts: image=mirror.gcr.io/moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
           # Base images through Google's Docker Hub mirror, Docker Hub itself when it fails.
           buildkitd-config-inline: |
             [registry."docker.io"]
@@ -237,6 +253,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The standalone relay is built with the Go of the release image, where the relay a
+      # server runs comes from: the two FROM lines are one.
+      - name: The relay's Go is the release image's
+        run: |
+          main=$(sed -n 's/^FROM .*\(golang:[^ ]*\).*/\1/p' Dockerfile)
+          relay=$(sed -n 's/^FROM .*\(golang:[^ ]*\).*/\1/p' cmd/mikan-sub/Dockerfile)
+          if [ -z "$main" ] || [ "$main" != "$relay" ]; then
+            echo "::error::Dockerfile builds with ${main:-no golang}, cmd/mikan-sub/Dockerfile with ${relay:-no golang}"
+            exit 1
+          fi
       - name: Check certificate test controls
         run: python3 -m unittest discover -s test/subrelay -p '*_test.py'
       - name: Build standalone subscription edge

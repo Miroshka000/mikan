@@ -1,0 +1,389 @@
+//! What follows a failed step of an update: the policy in one place (decide_recovery), and
+//! putting things right as it says, back to the configuration from before when it is safe.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use anyhow::Result;
+
+use super::start;
+use crate::config::Config;
+use crate::ops::Install;
+use crate::{DIR, docker, setup};
+
+/// What an update goes back to, owned: the files as they were and the archive of the data.
+pub(super) struct Snapshot {
+    /// The settings (as .env lines) and compose.yaml as they were.
+    pub(super) env: String,
+    pub(super) compose: String,
+    /// The newest archive of the data from before: the stopped panel's once that was made,
+    /// the backup before the update stopped anything until then.
+    pub(super) saved: PathBuf,
+}
+
+/// The steps of an update after which a failure has a policy of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Failed {
+    /// Not enough room for the move from SQLite to PostgreSQL: nothing was touched.
+    Room,
+    /// The panel could not be stopped, or its data could not be archived once it was (only a
+    /// panel stops to archive).
+    Archive,
+    /// The .env, the compose file or the database service could not be made ready.
+    Prepare,
+    /// `database migrate` failed (only a panel has a database to migrate).
+    Migrate,
+    /// The new containers did not come up and answer.
+    Start,
+}
+
+/// What follows a failed step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Recovery {
+    /// The daily check leaves the update for a later night, and tells the panel why.
+    Skip,
+    /// The admin is told there is not enough room, and nothing was changed.
+    Refuse,
+    /// The panel, stopped for its archive, runs again as it was.
+    RestartPanel,
+    /// The error is returned as it is and nothing of the update is undone (a node's .env
+    /// and compose file stay at the new release).
+    Keep,
+    /// The .env and compose file from before come back and the previous version starts.
+    RestorePrevious,
+    /// The configuration from before comes back and the previous version starts on what the
+    /// update left in the database (roll_back); if it does not start, a panel stays stopped.
+    RollBack,
+    /// The panel is stopped already and stays so: the database may have changed in a way
+    /// nothing can undo, and the admin retries the update.
+    LeaveStopped,
+    /// The panel is stopped, with its data preserved: no automatic rollback is safe.
+    StopPanel,
+}
+
+/// What decide_recovery needs to know besides the step: plain values, no files or commands.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Footing {
+    /// This server is a node.
+    pub(super) node: bool,
+    /// The panel ran on PostgreSQL before the update.
+    pub(super) was_postgres: bool,
+    /// The daily timer runs this (the admin and the panel's button do not).
+    pub(super) daily: bool,
+    /// The schema versions `database migrate` reported, before and after, when it did.
+    pub(super) schema: Option<(u64, u64)>,
+}
+
+/// What to do about a failed step: the policy of the whole update in one place.
+///
+/// - No room for the move from SQLite: the daily check waits for a later night, the admin
+///   is refused at once.
+/// - The panel could not be archived: it runs again.
+/// - The environment could not be prepared: a node leaves it, a panel puts the previous
+///   configuration back.
+/// - The database could not migrate: a panel on PostgreSQL already tries the previous
+///   version on what the migration left (each of its steps commits whole or not at all);
+///   the move from SQLite never goes back, because the import may have committed before
+///   losing its response.
+/// - The new version did not start: a node always goes back. A panel goes back only when it
+///   was on PostgreSQL already and the migration left the schema where it was: going back
+///   from SQLite would lose every write since the import, and an older binary refuses a
+///   newer schema. Otherwise it stays stopped.
+///
+/// The daily timer matters for the room alone. A step a node or a panel never takes (a
+/// node has no database to migrate or archive) is answered as a panel's would be.
+pub(super) fn decide_recovery(failed: Failed, at: &Footing) -> Recovery {
+    match failed {
+        Failed::Room if at.daily => Recovery::Skip,
+        Failed::Room => Recovery::Refuse,
+        Failed::Archive => Recovery::RestartPanel,
+        Failed::Prepare if at.node => Recovery::Keep,
+        Failed::Prepare => Recovery::RestorePrevious,
+        Failed::Migrate if at.was_postgres => Recovery::RollBack,
+        Failed::Migrate => Recovery::LeaveStopped,
+        Failed::Start if !at.node && !(at.was_postgres && at.schema.is_some_and(|(from, to)| from == to)) => Recovery::StopPanel,
+        Failed::Start => Recovery::RollBack,
+    }
+}
+
+/// A step that failed after the update began to change things, with what is needed to
+/// undo it as far as decide_recovery says.
+pub(super) struct Failure {
+    pub(super) step: Failed,
+    pub(super) error: anyhow::Error,
+    /// The schema versions `database migrate` reported, when it got that far.
+    pub(super) schema: Option<(u64, u64)>,
+    pub(super) snapshot: Snapshot,
+}
+
+/// How the changes went.
+pub(super) enum Outcome {
+    /// The new version is up.
+    Running,
+    Failed(Failure),
+}
+
+impl Outcome {
+    pub(super) fn failed(step: Failed, error: anyhow::Error, schema: Option<(u64, u64)>, snapshot: Snapshot) -> Result<Outcome> {
+        Ok(Outcome::Failed(Failure { step, error, schema, snapshot }))
+    }
+}
+
+/// A panel left at the new release after a failure runs on config.json and secrets/, which
+/// the update wrote before it migrated: a .env from before goes (the update's archive keeps
+/// it). Left there, it is what the next update reads, and a move from SQLite whose import
+/// committed would be taken for one not made and imported again over the newer data.
+fn leave_new(install: &mut Install, say: &mut dyn FnMut(&str)) {
+    if let Err(e) = install.config.retire_legacy() {
+        say(&format!("Remove {} by hand: {e:#}", Path::new(DIR).join(crate::config::LEGACY).display()));
+    }
+}
+
+/// Puts things right after a failed step as decide_recovery says, and returns the error the
+/// update ends with.
+pub(super) fn recover(
+    install: &mut Install,
+    version: &str,
+    current: &str,
+    failure: Failure,
+    footing: &Footing,
+    say: &mut dyn FnMut(&str),
+) -> anyhow::Error {
+    let root = Path::new(DIR);
+    let Failure { step, error: e, snapshot, .. } = failure;
+    let saved = snapshot.saved.display();
+    match decide_recovery(step, footing) {
+        Recovery::RestartPanel => {
+            if let Err(e) = docker::compose_run(&["up", "-d", "panel"]) {
+                return e;
+            }
+            e.context("the panel could not be stopped and its data saved; the update stopped and the panel runs again")
+        }
+        Recovery::RestorePrevious => {
+            match restore_previous(root, &install.config, &snapshot.env, &snapshot.compose, footing.was_postgres) {
+                Ok(()) => e.context(format!("the update could not prepare the database; mikan {current} runs again")),
+                Err(back) => e.context(format!(
+                    "the update could not prepare the database, and mikan {current} did not start again ({back:#}); backup: {saved}"
+                )),
+            }
+        }
+        // The previous version is tried on what this update left: on PostgreSQL already
+        // (each migration step commits whole or not at all), and for a panel that did not
+        // start only when the schema did not move.
+        Recovery::RollBack => {
+            let what = if step == Failed::Migrate { "could not migrate the database" } else { "did not start" };
+            say(&format!("mikan {version} {what}: going back to {current}"));
+            let before = Before { env: &snapshot.env, compose: &snapshot.compose, saved: &snapshot.saved, current };
+            roll_back(install, &before, &format!("mikan {version} {what}: {e:#}"))
+        }
+        // A failed import may have committed before losing its response. Never fall
+        // back to stale SQLite or restore a snapshot implicitly after this.
+        Recovery::LeaveStopped => {
+            leave_new(install, say);
+            e.context(format!(
+                "database migration did not finish; panel stays stopped, original SQLite and PostgreSQL preserved. Run mikan update again; backup: {saved}"
+            ))
+        }
+        // Going back from SQLite would lose every write since the import, and an older
+        // binary refuses a newer schema.
+        Recovery::StopPanel => {
+            let _ = docker::compose_run(&["stop", "panel"]);
+            leave_new(install, say);
+            e.context(format!("PostgreSQL is preserved and the panel is stopped. No automatic database rollback is safe; retry mikan update after fixing startup. Backup: {saved}"))
+        }
+        // Decided before anything changed (preflight), or nothing to undo.
+        Recovery::Keep | Recovery::Skip | Recovery::Refuse => e,
+    }
+}
+
+/// The settings from before the update, to be written once. A PostgreSQL password made
+/// meanwhile stays: its volume may already be initialized with it, and another one on the
+/// next attempt would lock the panel out of its own database.
+fn previous_env(root: &Path, now: &Config, old_env: &str) -> Result<Config> {
+    let mut env = Config::from_env_text(root, old_env)?;
+    if let Some(password) = now.get("MIKAN_POSTGRES_PASSWORD") {
+        env.set("MIKAN_POSTGRES_PASSWORD", password)?;
+    }
+    Ok(env)
+}
+
+/// Writes the settings from before back in the form the compose.yaml from before reads:
+/// .env for one of a mikan before config.json (its ${...} come from it), the files always.
+fn put_previous(config: &Config, old_compose: &str) -> Result<()> {
+    config.save()?;
+    if old_compose.contains("${") { config.write_legacy() } else { Ok(()) }
+}
+
+/// Puts the configuration from before the update back, starts it and waits for it.
+fn restore_previous(root: &Path, now: &Config, old_env: &str, old_compose: &str, was_postgres: bool) -> Result<()> {
+    put_previous(&previous_env(root, now, old_env)?, old_compose)?;
+    if !was_postgres {
+        // The compose file from before has no database service to stop it by later.
+        let _ = docker::compose_run(&["stop", "postgres"]);
+    }
+    docker::put_compose(root, old_compose)?;
+    docker::compose_run(&["up", "-d"])?;
+    setup::wait_ready(None, Duration::from_secs(90))
+}
+
+/// The configuration from before comes back: a node's always, a panel's when its database
+/// is one the previous version may run on. A panel that does not start on it stays
+/// stopped. why says what failed.
+fn roll_back(install: &mut Install, before: &Before, why: &str) -> anyhow::Error {
+    let root = Path::new(DIR);
+    let (current, saved) = (before.current, before.saved.display());
+    let back = (|| -> Result<()> {
+        install.config = previous_env(root, &install.config, before.env)?;
+        put_previous(&install.config, before.compose)?;
+        docker::put_compose(root, before.compose)?;
+        start(install, root)
+    })();
+    match back {
+        Ok(()) => anyhow::anyhow!("{why}; mikan {current} runs again (backup: {saved})"),
+        Err(e) => {
+            let stopped = if install.node {
+                ""
+            } else {
+                let _ = docker::compose_run(&["stop", "panel"]);
+                ", so the panel is stopped (an older mikan refuses a schema a newer one moved forward)"
+            };
+            anyhow::anyhow!(
+                "{why}; and mikan {current} does not start either ({e:#}){stopped}. The data from before the update are in {saved}: mikan restore {saved}"
+            )
+        }
+    }
+}
+
+/// What an update goes back to.
+struct Before<'a> {
+    /// The settings (as .env lines) and compose.yaml as they were.
+    env: &'a str,
+    compose: &'a str,
+    /// The archive of the data from before.
+    saved: &'a Path,
+    current: &'a str,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn footing(node: bool, was_postgres: bool, daily: bool, schema: Option<(u64, u64)>) -> Footing {
+        Footing { node, was_postgres, daily, schema }
+    }
+
+    /// Every combination of the plain values a decision may read.
+    fn all_footings() -> Vec<Footing> {
+        let mut all = Vec::new();
+        for node in [false, true] {
+            for was_postgres in [false, true] {
+                for daily in [false, true] {
+                    for schema in [None, Some((7, 7)), Some((7, 8)), Some((0, 0))] {
+                        all.push(footing(node, was_postgres, daily, schema));
+                    }
+                }
+            }
+        }
+        all
+    }
+
+    #[test]
+    fn no_room_waits_for_a_night_or_refuses_the_admin() {
+        // Only the move from SQLite checks room, and only a panel makes it.
+        assert_eq!(decide_recovery(Failed::Room, &footing(false, false, true, None)), Recovery::Skip);
+        assert_eq!(decide_recovery(Failed::Room, &footing(false, false, false, None)), Recovery::Refuse);
+    }
+
+    #[test]
+    fn a_panel_that_could_not_be_archived_runs_again() {
+        for f in all_footings().into_iter().filter(|f| !f.node) {
+            assert_eq!(decide_recovery(Failed::Archive, &f), Recovery::RestartPanel, "{f:?}");
+        }
+    }
+
+    #[test]
+    fn a_node_that_could_not_prepare_keeps_the_error_a_panel_restores() {
+        for f in all_footings() {
+            let want = if f.node { Recovery::Keep } else { Recovery::RestorePrevious };
+            assert_eq!(decide_recovery(Failed::Prepare, &f), want, "{f:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_panel_on_postgres_goes_back_when_the_migration_fails() {
+        // A node never migrates, so only panels are in the table.
+        for f in all_footings().into_iter().filter(|f| !f.node) {
+            let want = if f.was_postgres { Recovery::RollBack } else { Recovery::LeaveStopped };
+            assert_eq!(decide_recovery(Failed::Migrate, &f), want, "{f:?}");
+        }
+    }
+
+    #[test]
+    fn a_node_always_goes_back_when_it_does_not_start() {
+        for f in all_footings().into_iter().filter(|f| f.node) {
+            assert_eq!(decide_recovery(Failed::Start, &f), Recovery::RollBack, "{f:?}");
+        }
+    }
+
+    #[test]
+    fn a_panel_goes_back_from_a_failed_start_only_on_postgres_with_the_schema_unmoved() {
+        for daily in [false, true] {
+            // PostgreSQL already, schema where it was: the previous image can run on it.
+            assert_eq!(decide_recovery(Failed::Start, &footing(false, true, daily, Some((7, 7)))), Recovery::RollBack);
+            assert_eq!(decide_recovery(Failed::Start, &footing(false, true, daily, Some((0, 0)))), Recovery::RollBack);
+            // The schema moved forward, or nobody knows whether it did: an older binary
+            // would refuse it, the panel stays stopped.
+            assert_eq!(decide_recovery(Failed::Start, &footing(false, true, daily, Some((7, 8)))), Recovery::StopPanel);
+            assert_eq!(decide_recovery(Failed::Start, &footing(false, true, daily, None)), Recovery::StopPanel);
+            // From SQLite never, whatever the migration reported: the import is not undone.
+            for schema in [None, Some((7, 7)), Some((7, 8))] {
+                assert_eq!(decide_recovery(Failed::Start, &footing(false, false, daily, schema)), Recovery::StopPanel);
+            }
+        }
+    }
+
+    #[test]
+    fn the_daily_timer_changes_the_room_and_nothing_else() {
+        for f in all_footings() {
+            for step in [Failed::Archive, Failed::Prepare, Failed::Migrate, Failed::Start] {
+                let other = Footing { daily: !f.daily, ..f };
+                assert_eq!(decide_recovery(step, &f), decide_recovery(step, &other), "{step:?} {f:?}");
+            }
+        }
+    }
+
+    // The settings go back in one write, with the password a database volume may already
+    // have been initialized with, and without the address of a database it never used.
+    #[test]
+    fn the_previous_env_keeps_a_new_database_password() {
+        let old = "MIKAN_IMAGE=old-image\nMIKAN_VERSION=0.4.4\nPANEL_PORT=21355\n";
+        let now = Config::from_env_text(
+            "x",
+            "MIKAN_IMAGE=new-image\nMIKAN_VERSION=0.5.0.1\nPANEL_PORT=21355\nMIKAN_POSTGRES_PASSWORD=made\nMIKAN_DATABASE_URL=postgresql://mikan:made@localhost/mikan?host=/run/postgresql\n",
+        ).unwrap();
+        let env = previous_env(Path::new("/opt/mikan"), &now, old).unwrap();
+        assert_eq!(
+            env.to_env_text().unwrap(),
+            "MIKAN_IMAGE=old-image\nMIKAN_POSTGRES_PASSWORD=made\nMIKAN_VERSION=0.4.4\nPANEL_PORT=21355\n"
+        );
+        let unchanged = previous_env(Path::new("/opt/mikan"), &Config::from_env_text("x", "").unwrap(), old).unwrap();
+        assert_eq!(unchanged.to_env_text().unwrap(), old);
+        assert_eq!(unchanged.get("MIKAN_DATABASE_URL"), None);
+    }
+
+    // A rollback to a mikan of before config.json writes .env back for its compose.yaml; one
+    // to a mikan that reads the files leaves no .env with secrets on disk.
+    #[test]
+    fn a_rollback_writes_env_only_for_a_compose_that_reads_it() {
+        let d = std::env::temp_dir().join(format!("put-previous-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        let config = Config::from_env_text(&d, "MIKAN_IMAGE=old\nPANEL_PORT=21355\nMIKAN_POSTGRES_PASSWORD=pw123456\n").unwrap();
+        put_previous(&config, "services:\n  panel:\n    image: x\n").unwrap();
+        assert!(!d.join(crate::config::LEGACY).exists() && d.join(crate::config::FILE).exists());
+        put_previous(&config, "services:\n  panel:\n    image: ${MIKAN_IMAGE}\n").unwrap();
+        assert_eq!(fs::read_to_string(d.join(crate::config::LEGACY)).unwrap(), config.to_env_text().unwrap());
+        fs::remove_dir_all(&d).unwrap();
+    }
+}

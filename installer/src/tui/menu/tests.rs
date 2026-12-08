@@ -3,7 +3,10 @@ use std::sync::mpsc;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 
+use super::actions::{Act, new_node_text};
 use super::*;
+use crate::config::Config;
+use crate::tui::clipboard::{self, Mux};
 
 /// A panel's link with a domain, longer than the content of a 100-column menu.
 const LINK: &str = "https://panel.a-rather-long-company-domain.example.org:21707/Kq7vN2xTg4mRz8pLw3YbC5dE/";
@@ -11,7 +14,7 @@ const _: () = assert!(LINK.len() > 80);
 
 /// The menu of a panel with nothing read, at section.
 fn menu_at(section: Section) -> Menu {
-    let config = Config::from_env_text("/nonexistent", "MIKAN_VERSION=0.5.2.1\n");
+    let config = Config::from_env_text("/nonexistent", "MIKAN_VERSION=0.5.2.1\n").unwrap();
     let mut m = Menu::with(Install { config, node: false });
     m.at = m.sections.iter().position(|s| *s == section).expect("a section of a panel");
     m
@@ -119,4 +122,42 @@ fn a_restore_forgets_what_was_read_from_the_panel() {
     finish(&mut m, true, Ok("Restored from /opt/mikan/backups/mikan-1.tar.gz".into()));
     assert!(m.url.idle() && m.nodes.idle() && m.scan.idle() && m.rows.is_empty(), "read again when their sections open");
     assert!(m.farewell().is_none(), "the link of before the restore is not printed");
+}
+
+// A new node's steps give the command and the key apart: the command is the panel's own
+// release's and holds no key, which the installer asks for.
+#[test]
+fn a_new_node_gets_the_command_and_the_key_apart() {
+    let key = "mk1.AbCdEfGhIjKlMnOpQrStUvWxYz0123456789";
+    let text = new_node_text("de-1", "0.5.2.1", key);
+    let lines: Vec<&str> = text.lines().collect();
+    let command = release::join_command("0.5.2.1");
+    assert!(lines.contains(&command.as_str()), "the command alone on its line: {text}");
+    assert!(lines.contains(&key), "the key alone on its line: {text}");
+    assert!(!command.contains(key) && command.contains("--release 0.5.2.1 --join"), "{command}");
+    assert!(text.starts_with("Node de-1 is added."));
+}
+
+// An update's thread that ends without its last word (a panic) ends the update for the
+// menu: otherwise busy() would hold the menu open for good, and after a dropped ssh session
+// the process would wait for it forever.
+#[test]
+fn an_update_thread_gone_without_a_word_ends_the_update() {
+    let mut m = menu_at(Section::Update);
+    let (tx, rx) = mpsc::channel();
+    tx.send(Upd::Line("Pulling".into())).unwrap();
+    drop(tx);
+    m.updating = Some(rx);
+    assert!(m.busy());
+    m.tick();
+    assert!(!m.busy());
+    assert_eq!(m.upd_lines, ["Pulling"]);
+    assert!(matches!(&m.upd_result, Some(Err(e)) if e.contains("stopped half way")), "{:?}", m.upd_result);
+    // One that said Done ends with what it said.
+    let (tx, rx) = mpsc::channel();
+    tx.send(Upd::Done(Ok(()))).unwrap();
+    drop(tx);
+    m.updating = Some(rx);
+    m.tick();
+    assert!(!m.busy() && matches!(m.upd_result, Some(Ok(()))));
 }
