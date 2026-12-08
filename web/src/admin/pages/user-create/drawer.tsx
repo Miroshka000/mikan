@@ -83,14 +83,16 @@ export function CreateUserDrawer({ open, onClose, onClosed, onCreated }: { open:
     create.mutate(
       { ...spec, name: name.trim(), contact: contact.trim() || undefined },
       {
-        onSuccess: async (u) => {
-          try {
-            await navigator.clipboard.writeText(u.sub_url);
-            toast.ok(t("userCreate.createdCopied", { name: u.name }));
-          } catch {
-            toast.ok(t("userCreate.created", { name: u.name }));
-          }
-          onCreated(u.id);
+        // mutate does not wait for a promise its callback returns: the copy is chained here,
+        // and the drawer hears of the client once the toast says whether the link was copied.
+        onSuccess: (u) => {
+          void navigator.clipboard
+            .writeText(u.sub_url)
+            .then(
+              () => toast.ok(t("userCreate.createdCopied", { name: u.name })),
+              () => toast.ok(t("userCreate.created", { name: u.name })),
+            )
+            .finally(() => onCreated(u.id));
         },
         onError: fail,
       },
