@@ -6,7 +6,7 @@ export const links = {
 	releases: 'https://github.com/Miroshka000/mikan/releases',
 	issues: 'https://github.com/Miroshka000/mikan/issues',
 	license: 'https://github.com/Miroshka000/mikan/blob/main/LICENSE',
-	sponsor: 'https://web.tribute.tg/d/REA',
+	sponsor: 'https://web.tribute.tg/d/U6e',
 	mihomo: 'https://github.com/MetaCubeX/mihomo',
 	citrus: 'https://github.com/getmikan/Citrus',
 };
