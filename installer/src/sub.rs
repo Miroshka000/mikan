@@ -92,6 +92,12 @@ pub fn install(opts: Options) -> Result<()> {
 
     let _lock = lock::acquire(lock::Wait::Block, &mut crate::out)?;
     run_quiet("curl", &["--version"]).context("install curl to verify the relay over HTTPS")?;
+    // A server for the relay alone often has no Docker yet: it gets Docker CE the way the
+    // panel's server does (Ubuntu and Debian; elsewhere install() says to set it up by hand).
+    if !system::succeeds("docker", &["--version"]) {
+        crate::out("Installing Docker CE from Docker's apt repository.");
+        docker::install(crate::out)?;
+    }
     run_quiet("docker", &["info"]).context("a running Docker installation is required")?;
     let has_container = system::succeeds("docker", &["container", "inspect", CONTAINER]);
     ensure!(
