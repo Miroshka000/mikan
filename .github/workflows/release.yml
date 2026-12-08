@@ -233,10 +233,10 @@ jobs:
         with:
           persist-credentials: false
       # The Rust of ci.yml (installer/src/main.rs tests that the two agree).
-      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
-        with:
-          toolchain: 1.100.1
-          components: rustfmt, clippy
+      # The runner's rustup installs the Rust named here: dtolnay/rust-toolchain rebuilds
+      # its branches, so a pinned commit leaves the repository's history (zizmor
+      # impostor-commit).
+      - run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy && rustup default 1.100.1
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
@@ -262,10 +262,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
-        with:
-          toolchain: 1.100.1
-          targets: ${{ matrix.target }}
+      # The runner's rustup installs the Rust named here: dtolnay/rust-toolchain rebuilds
+      # its branches, so a pinned commit leaves the repository's history (zizmor
+      # impostor-commit).
+      - env:
+          TARGET: ${{ matrix.target }}
+        run: rustup toolchain install 1.100.1 --profile minimal --target "$TARGET" && rustup default 1.100.1
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
         with:
           use-cache: false

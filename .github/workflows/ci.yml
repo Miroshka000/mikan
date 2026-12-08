@@ -167,10 +167,10 @@ jobs:
       # Pinned by commit, an action that takes its toolchain from the ref needs it said. One Rust
       # for every job of both workflows (installer/src/main.rs tests it): a new one, with its new
       # lints, comes in a change of its own, never on the day of a release.
-      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
-        with:
-          toolchain: 1.100.1
-          components: rustfmt, clippy
+      # The runner's rustup installs the Rust named here: dtolnay/rust-toolchain rebuilds
+      # its branches, so a pinned commit leaves the repository's history (zizmor
+      # impostor-commit).
+      - run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy && rustup default 1.100.1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: installer
@@ -194,9 +194,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
-        with:
-          toolchain: 1.100.1
+      # The runner's rustup installs the Rust named here: dtolnay/rust-toolchain rebuilds
+      # its branches, so a pinned commit leaves the repository's history (zizmor
+      # impostor-commit).
+      - run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: installer

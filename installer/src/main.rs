@@ -435,24 +435,24 @@ mod tests {
     #[test]
     fn the_workflows_build_with_one_rust_and_the_lock() {
         let mut toolchains = Vec::new();
-        let mut steps = 0;
         for (name, text) in [
             ("ci.yml", include_str!("../../.github/workflows/ci.yml")),
             ("release.yml", include_str!("../../.github/workflows/release.yml")),
         ] {
+            assert!(!text.contains("uses: dtolnay/rust-toolchain"), "{name}: Rust comes from the runner's rustup");
             for line in text.lines().map(str::trim) {
-                steps += usize::from(line.starts_with("- uses: dtolnay/rust-toolchain@"));
-                if let Some(t) = line.strip_prefix("toolchain: ") {
-                    toolchains.push(t);
+                let command = line.strip_prefix("- run: ").or_else(|| line.strip_prefix("run: ")).unwrap_or(line);
+                if let Some(rest) = command.strip_prefix("rustup toolchain install ") {
+                    let version = rest.split_whitespace().next().unwrap_or_default();
+                    assert!(command.ends_with(&format!("&& rustup default {version}")), "{name}: {command}");
+                    toolchains.push(version);
                 }
-                let command = line.strip_prefix("- run: ").unwrap_or(line);
                 if ["cargo clippy", "cargo test", "cargo build", "cargo zigbuild"].iter().any(|c| command.starts_with(c)) {
                     assert!(command.contains(" --locked"), "{name}: {command}");
                 }
             }
         }
-        assert_eq!(toolchains.len(), steps, "a toolchain step without its toolchain: {toolchains:?}");
-        assert!(steps >= 4, "{toolchains:?}");
+        assert!(toolchains.len() >= 4, "{toolchains:?}");
         let rust = toolchains[0];
         assert!(rust.split('.').count() == 3 && rust.split('.').all(|n| n.parse::<u32>().is_ok()), "{rust} is not a version of Rust");
         assert!(toolchains.iter().all(|t| *t == rust), "{toolchains:?}");
