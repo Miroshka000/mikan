@@ -59,7 +59,8 @@ func TestOfFollowsWhatIsSent(t *testing.T) {
 	for i := range 50 {
 		m[string(rune('a'+i%26))+string(rune('a'+i/26))] = i
 	}
-	if Of(m) != Of(m) {
+	// Go walks a map in a new order each time: two keys of one map must still agree.
+	if first, again := Of(m), Of(m); first != again {
 		t.Error("a map's order counts")
 	}
 	if Of(sample{M: map[string]int{"a": 1}}) == Of(sample{M: map[string]int{"a": 2}}) {
@@ -87,7 +88,7 @@ func TestOfTellsTheTypesAnInterfaceHolds(t *testing.T) {
 			t.Errorf("%s: one key in a field", name)
 		}
 	}
-	if Of(map[string]any{"k": ""}) != Of(map[string]any{"k": ""}) {
+	if one, other := map[string]any{"k": ""}, map[string]any{"k": ""}; Of(one) != Of(other) {
 		t.Error("the same value, two keys")
 	}
 }

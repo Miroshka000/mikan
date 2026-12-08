@@ -32,8 +32,9 @@ func (s *Syncer) policiesStale(now time.Time) bool {
 	return now.Sub(s.lastPush) >= every
 }
 
-// pushPolicies sends the policies when they changed (or force says so).
-func (s *Syncer) pushPolicies(ctx context.Context, force bool) {
+// pushPolicies sends the policies now, changed or not: a state applied or a policy changed
+// wants them on the node at once.
+func (s *Syncer) pushPolicies(ctx context.Context) {
 	snap, err := s.m.snapshot(ctx, s.id)
 	if err != nil {
 		s.log.Error("build policies", "err", err)
@@ -41,7 +42,7 @@ func (s *Syncer) pushPolicies(ctx context.Context, force bool) {
 	}
 	defer s.m.unpin(s.id)
 	epoch, ps, _, _ := s.policiesFrom(snap)
-	s.sendPolicies(ctx, epoch, ps, force)
+	s.sendPolicies(ctx, epoch, ps, true)
 }
 
 func (s *Syncer) sendPolicies(ctx context.Context, epoch string, ps []nodeapi.Policy, force bool) {

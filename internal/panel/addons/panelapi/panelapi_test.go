@@ -181,7 +181,7 @@ func TestListenerKnowsItsAddressFirst(t *testing.T) {
 	a := ln.Addr().String()
 	ln.Close()
 	var wg sync.WaitGroup
-	srv, err := s.listen(a, &wg)
+	srv, err := s.listen(context.Background(), a, &wg)
 	if err != nil {
 		t.Fatal(err)
 	}

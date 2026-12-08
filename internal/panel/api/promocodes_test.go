@@ -201,7 +201,7 @@ func TestPromoCodeLimitCheckedAgainstUsesCountedMeanwhile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer hold.Rollback()
+	defer func() { _ = hold.Rollback() }() // done by the test, or rolled back here
 	var holder int
 	if err := hold.QueryRowContext(ctx, "SELECT pg_backend_pid() FROM promo_codes WHERE id = $1 FOR UPDATE", p.ID).Scan(&holder); err != nil {
 		t.Fatal(err)

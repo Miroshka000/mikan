@@ -210,7 +210,7 @@ func TestAckWaitsForThePushOnItsWay(t *testing.T) {
 	pushed := make(chan struct{})
 	go func() {
 		defer close(pushed)
-		s1.pushPolicies(ctx, true)
+		s1.pushPolicies(ctx)
 	}()
 	<-gate.entered
 	node1.batch = nodeapi.Counters{Epoch: "e1", Seq: 1, Slots: map[string]nodeapi.Traffic{slot: {Down: 1000}}}
@@ -241,7 +241,7 @@ func TestHeldBackAckGoesWithTheNextTurn(t *testing.T) {
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			s1.pushPolicies(ctx, true)
+			s1.pushPolicies(ctx)
 		}()
 		<-gate.entered
 		return done
@@ -363,7 +363,7 @@ func TestPushesKeepUpWithTheBatchesOfTwoNodes(t *testing.T) {
 					return
 				default:
 				}
-				s.pushPolicies(ctx, true)
+				s.pushPolicies(ctx)
 				time.Sleep(time.Millisecond)
 			}
 		}()

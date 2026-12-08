@@ -128,7 +128,7 @@ func TestUnreachableNodeIsLeftAloneUntilItIsBack(t *testing.T) {
 	n := &flaky{fakeNode: fake, applyErr: fmt.Errorf("%w: dial tcp: refused", nodeapi.ErrUnavailable)}
 	s.node = n
 	s.applyState(ctx)
-	s.pushPolicies(ctx, true)
+	s.pushPolicies(ctx)
 	if len(fake.policies) != 0 {
 		t.Fatalf("policies were pushed at a node that is down: %d", len(fake.policies))
 	}

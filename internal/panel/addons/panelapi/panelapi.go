@@ -333,8 +333,8 @@ func wanted(st addons.State) map[string]bool {
 
 // listen serves the API on a, on a goroutine of wg. The address is a Host requests may name
 // before the server takes the first one: with none known yet, ServeHTTP would let any Host in.
-func (s *Server) listen(a string, wg *sync.WaitGroup) (*http.Server, error) {
-	ln, err := net.Listen("tcp", a)
+func (s *Server) listen(ctx context.Context, a string, wg *sync.WaitGroup) (*http.Server, error) {
+	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", a)
 	if err != nil {
 		return nil, err
 	}
@@ -397,7 +397,7 @@ func (s *Server) Run(ctx context.Context) {
 			if servers[a] != nil {
 				continue
 			}
-			srv, err := s.listen(a, &wg)
+			srv, err := s.listen(ctx, a, &wg)
 			if err != nil {
 				if !failed[a] {
 					s.d.Log.Warn("addons api: listen", "addr", a, "err", err)

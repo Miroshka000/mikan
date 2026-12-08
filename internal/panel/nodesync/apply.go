@@ -210,7 +210,7 @@ func (s *Syncer) applyPolicyChange(ctx context.Context) {
 	}
 	// A rejected routing update must not prevent policy changes on the listeners
 	// that are already running.
-	s.pushPolicies(ctx, true)
+	s.pushPolicies(ctx)
 }
 
 func (s *Syncer) syncState(ctx context.Context, forcePolicies bool) bool {

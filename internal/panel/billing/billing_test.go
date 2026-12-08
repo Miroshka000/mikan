@@ -689,7 +689,7 @@ func TestWebhookTokenMadeOnceAtOnce(t *testing.T) {
 	// Writes to the settings wait while every caller looks and finds no token; reads do not.
 	hold, err := e.st.DB.BeginTx(ctx, nil)
 	must(t, err)
-	defer hold.Rollback()
+	defer func() { _ = hold.Rollback() }() // done by the test, or rolled back here
 	_, err = hold.ExecContext(ctx, "LOCK TABLE settings IN SHARE ROW EXCLUSIVE MODE")
 	must(t, err)
 	const callers = 4

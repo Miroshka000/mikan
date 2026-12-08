@@ -101,7 +101,7 @@ func TestTouchingADeviceWritesNoIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }() // done by the test, or rolled back here
 	if err := st.Q.WithTx(tx).TouchBoundDevice(ctx, db.TouchBoundDeviceParams{Os: "Android", OsVersion: "15", Model: "Pixel", App: "happ", LastIp: "203.0.113.5", LastSeen: 1_800_000_000, ID: 3}); err != nil {
 		t.Fatal(err)
 	}
