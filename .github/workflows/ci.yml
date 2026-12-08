@@ -1,7 +1,8 @@
 name: ci
 
 # Pull requests only: dev is where work happens, a pull request into main is where it is
-# checked. Nothing here publishes; releases come from tags (release.yml).
+# checked. Nothing here publishes; releases come from tags (release.yml). The linters,
+# ESLint included, run in lint.yml, on pull requests and on every push to dev.
 #
 # Every action is pinned to a commit (the comment is the version it was), so that a moved
 # tag cannot change what runs; dependabot (.github/dependabot.yml) proposes the updates.
@@ -54,7 +55,6 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm exec tsc -b
-          pnpm lint
           pnpm test
           pnpm build
       # web/src/api/openapi.json is what the admin's types (schema.d.ts), the SDKs (sdk/) and
