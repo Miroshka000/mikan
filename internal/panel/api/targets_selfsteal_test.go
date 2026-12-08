@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -19,6 +20,7 @@ type targetNodes struct {
 	NodeRuntime
 	checked []int64
 	req     nodeapi.TargetCheckRequest
+	err     error // what the node answers a check with; nil: the site suits
 }
 
 func (n *targetNodes) ScanTargets(context.Context, int64, nodeapi.TargetScanRequest) (nodeapi.TargetScan, error) {
@@ -27,6 +29,9 @@ func (n *targetNodes) ScanTargets(context.Context, int64, nodeapi.TargetScanRequ
 
 func (n *targetNodes) CheckTarget(_ context.Context, id int64, req nodeapi.TargetCheckRequest) (nodeapi.TargetResult, error) {
 	n.checked, n.req = append(n.checked, id), req
+	if n.err != nil {
+		return nodeapi.TargetResult{}, n.err
+	}
 	return nodeapi.TargetResult{Dest: req.Dest, SNI: req.SNI, CertValid: true, OK: true}, nil
 }
 
@@ -88,5 +93,39 @@ func TestCheckTargetOfARemoteNodesOwnSite(t *testing.T) {
 	}
 	if code, out := f.send(http.MethodPost, "/api/v1/inbounds/check-target?node_id=999", body); code != http.StatusUnprocessableEntity || !strings.Contains(out, "unknown_node") {
 		t.Fatalf("an unknown node: %d %s", code, out)
+	}
+}
+
+// A node that did not judge its own site says so at the check's button, not that the site is
+// internal: one out of reach or failing did not answer, one older than the check is too old.
+// Only its refusal is about the site.
+func TestCheckTargetTheNodeDidNotJudge(t *testing.T) {
+	nodes := &targetNodes{}
+	f := newHostFixture(t, false, func(d *Deps) { d.Nodes = nodes })
+	ctx := context.Background()
+	n, err := f.st.CreateNode(ctx, db.CreateNodeParams{Name: "own", Address: "203.0.113.6:31234", PublicHost: "203.0.113.6", Domain: "own.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := domain.ClaimSelfStealPort(ctx, f.deps.Store, n.ID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := `{"dest":"` + domain.SelfStealDest(port) + `","sni":"own.example.com"}`
+	for _, c := range []struct {
+		node   error
+		status int
+		code   string
+	}{
+		{fmt.Errorf("%w: %w", nodeapi.ErrUnavailable, context.DeadlineExceeded), http.StatusBadGateway, `"detail":"node_no_answer"`},
+		{&nodeapi.StatusError{Method: http.MethodPost, Path: "/v1/targets/check", Status: http.StatusInternalServerError}, http.StatusBadGateway, `"detail":"node_no_answer"`},
+		{&nodeapi.StatusError{Method: http.MethodPost, Path: "/v1/targets/check", Status: http.StatusNotFound}, http.StatusConflict, `"detail":"node_too_old"`},
+		{&nodeapi.Error{Code: "bad_target", Message: "dest must be a public host:port"}, http.StatusUnprocessableEntity, `"message":"reality_dest_private"`},
+	} {
+		nodes.err = c.node
+		code, out := f.send(http.MethodPost, "/api/v1/inbounds/check-target?node_id="+strconv.FormatInt(n.ID, 10), body)
+		if code != c.status || !strings.Contains(out, c.code) {
+			t.Errorf("the node said %v: %d %s, want %d %s", c.node, code, out, c.status, c.code)
+		}
 	}
 }

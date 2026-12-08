@@ -17,8 +17,8 @@ import (
 )
 
 func (h *handlers) registerNodeUpdates() {
-	huma.Register(h.api, huma.Operation{OperationID: "update-node-version", Method: http.MethodPost, Path: "/api/v1/nodes/{id}/update", Summary: "Обновить ноду до версии панели", Tags: []string{"node"}, DefaultStatus: http.StatusAccepted}, h.updateNodeVersion)
-	huma.Register(h.api, huma.Operation{OperationID: "update-nodes", Method: http.MethodPost, Path: "/api/v1/nodes/update-all", Summary: "Обновить отстающие ноды до версии панели, по одной", Tags: []string{"node"}, DefaultStatus: http.StatusAccepted}, h.updateAllNodes)
+	huma.Register(h.api, huma.Operation{OperationID: "update-node-version", Metadata: sessionOnly, Extensions: sessionOnlyExt, Method: http.MethodPost, Path: "/api/v1/nodes/{id}/update", Summary: "Обновить ноду до версии панели", Tags: []string{"node"}, DefaultStatus: http.StatusAccepted}, h.updateNodeVersion)
+	huma.Register(h.api, huma.Operation{OperationID: "update-nodes", Metadata: sessionOnly, Extensions: sessionOnlyExt, Method: http.MethodPost, Path: "/api/v1/nodes/update-all", Summary: "Обновить отстающие ноды до версии панели, по одной", Tags: []string{"node"}, DefaultStatus: http.StatusAccepted}, h.updateAllNodes)
 }
 
 // nodeUpdateStatus is what the Nodes page shows of a node's update: the updater's own

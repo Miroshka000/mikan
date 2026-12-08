@@ -98,18 +98,20 @@ func eventOf(r db.AddonEvent) events.Event {
 }
 
 // send makes one attempt at a feed event and writes it to the log; after a 2xx, in the same
-// transaction, the endpoint's cursor moves to the event. An error is not the receiver's
-// refusal (that is in the Result) but what stopped the attempt being written down, or ctx: the
-// event is then sent again, which delivery being at least once allows.
-func (s *Service) send(ctx context.Context, ep db.WebhookEndpoint, ev events.Event) (Result, error) {
+// transaction, the endpoint's cursor moves to the event. It returns the endpoint as that
+// transaction left it, which the next event of the batch goes by. An error is not the
+// receiver's refusal (that is in the Result) but what stopped the attempt being written down,
+// or ctx: the event is then sent again, which delivery being at least once allows.
+func (s *Service) send(ctx context.Context, ep db.WebhookEndpoint, ev events.Event) (Result, db.WebhookEndpoint, error) {
 	res := s.post(ctx, ep, ev)
 	if ctx.Err() != nil {
-		return res, ctx.Err()
+		return res, ep, ctx.Err()
 	}
 	status := statusRetrying
 	if res.OK {
 		status = statusDelivered
 	}
+	var cur db.WebhookEndpoint
 	err := s.d.Store.Tx(ctx, func(q *db.Queries) error {
 		err := q.RecordWebhookAttempt(ctx, db.RecordWebhookAttemptParams{EndpointID: ep.ID, EventID: sql.NullInt64{Int64: ev.ID, Valid: true},
 			Type: ev.Type, Status: status, ResponseCode: int64(res.Status), Error: res.Failure, CreatedAt: s.d.Now().Unix()})
@@ -118,13 +120,13 @@ func (s *Service) send(ctx context.Context, ep db.WebhookEndpoint, ev events.Eve
 		}
 		if res.OK {
 			// Only now: an event the receiver did not take is still ahead of the cursor.
-			return q.AckWebhook(ctx, db.AckWebhookParams{ID: ep.ID, LastID: ev.ID})
+			cur, err = q.AckWebhook(ctx, db.AckWebhookParams{ID: ep.ID, LastID: ev.ID})
+			return err
 		}
 		// The admin may have narrowed the endpoint's choice while the request was out, after
 		// the edit ended the retries it knew of: the row of an event the endpoint no longer asks
 		// for is not one that will be tried again.
-		cur, err := q.GetWebhook(ctx, ep.ID)
-		if err != nil {
+		if cur, err = q.GetWebhook(ctx, ep.ID); err != nil {
 			return err
 		}
 		_, err = q.FailWebhookRetriesOutside(ctx, db.FailWebhookRetriesOutsideParams{EndpointID: ep.ID, Types: cur.Events})
@@ -133,7 +135,10 @@ func (s *Service) send(ctx context.Context, ep db.WebhookEndpoint, ev events.Eve
 	if store.IsForeignKey(err) || errors.Is(err, sql.ErrNoRows) {
 		err = errGone
 	}
-	return res, err
+	if err != nil {
+		return res, ep, err
+	}
+	return res, cur, nil
 }
 
 // Test sends the test event to an endpoint once, whether it is on or not and whatever events
@@ -253,18 +258,18 @@ func (s *Service) follow(ctx context.Context, id int64) {
 			continue
 		}
 		for _, row := range rows {
-			// The endpoint as it is now: an address fixed, a secret rotated, or the endpoint
-			// turned off, since the last event.
-			if ep, ok = s.live(ctx, id); !ok {
-				return
-			}
 			ev := eventOf(row)
-			res, err := s.send(ctx, ep, ev)
+			res, cur, err := s.send(ctx, ep, ev)
 			if errors.Is(err, errGone) || ctx.Err() != nil {
 				return
 			}
 			if err == nil && res.OK {
 				fails = 0
+				// The endpoint as the ack left it: an address fixed, a secret rotated, or the
+				// endpoint turned off, since the event before; no read of its own per event.
+				if ep = cur; !ep.Enabled {
+					return
+				}
 				continue
 			}
 			pause := failed()

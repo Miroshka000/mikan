@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -39,6 +42,37 @@ func TestFetchMarzbanCappedLimit(t *testing.T) {
 	}
 	if _, err := Fetch(context.Background(), Client(), Source{Kind: Marzban, URL: serve(t, serveUsers(7)).URL, Username: "a", Password: "b"}); !errors.Is(err, ErrIncomplete) {
 		t.Fatalf("users missing: %v", err)
+	}
+}
+
+// An import leaves no connection to the old panel behind it: each page has its own, closed
+// with it, over plain http too (its client is made for that import alone).
+func TestFetchLeavesNoConnectionOpen(t *testing.T) {
+	var open atomic.Int32
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/admin/token" {
+			_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "tok"})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"users": []map[string]any{{"username": "u", "status": "active"}}, "total": 1})
+	}))
+	srv.Config.ConnState = func(_ net.Conn, s http.ConnState) {
+		switch s {
+		case http.StateNew:
+			open.Add(1)
+		case http.StateClosed, http.StateHijacked:
+			open.Add(-1)
+		}
+	}
+	srv.Start()
+	t.Cleanup(srv.Close)
+	if _, err := Fetch(context.Background(), Client(), Source{Kind: Marzban, URL: srv.URL, Username: "a", Password: "b"}); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(3 * time.Second); open.Load() != 0; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d connections to the old panel are still open", open.Load())
+		}
 	}
 }
 
@@ -77,6 +111,12 @@ func TestAddressOKSpecial(t *testing.T) {
 		"64:ff9b::a00:1":         true,  // NAT64 of 10.0.0.1
 		"100.64.0.1":             true,  // CGNAT: Tailscale and similar overlays
 		"::ffff:169.254.169.254": false,
+		// The other clouds' metadata services: one of them sits in the carriers' range the
+		// import otherwise reaches, one looks public.
+		"fd20:ce::254":    false,
+		"100.100.100.200": false,
+		"168.63.129.16":   false,
+		"192.0.0.192":     false,
 	} {
 		if AddressOK(netip.MustParseAddr(addr)) != ok {
 			t.Errorf("%s: want %v", addr, ok)

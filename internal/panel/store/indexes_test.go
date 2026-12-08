@@ -49,6 +49,10 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		{"DELETE FROM tariff_pools WHERE pool_id = 1", "tariff_pools", "tariff_pools_pool"},
 		{"SELECT id FROM slots WHERE state = 'free' ORDER BY id LIMIT 1", "slots", "slots_free"},
 		{"SELECT user_id, sum(remaining) FROM traffic_grants WHERE remaining > 0 GROUP BY user_id", "traffic_grants", "traffic_grants_spendable"},
+		// Migration 0097: the housekeeping's rounds of ten minutes.
+		{"DELETE FROM device_bans WHERE until IS NOT NULL AND until <= 1", "device_bans", "device_bans_until"},
+		{"DELETE FROM payment_access_traffic WHERE expired_at < 1", "payment_access_traffic", "payment_access_traffic_expired"},
+		{"SELECT user_id, expired_at, bytes FROM payment_access_traffic WHERE expired_at >= 1", "payment_access_traffic", "payment_access_traffic_expired"},
 	} {
 		rows, err := conn.QueryContext(ctx, "EXPLAIN "+c.sql)
 		if err != nil {
@@ -70,6 +74,43 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		if strings.Contains(text, "SCAN "+c.table) && !strings.Contains(text, c.index) {
 			t.Errorf("%s scans %s: %s", c.sql, c.table, text)
 		}
+	}
+}
+
+// A device's visit (TouchBoundDevice, on the subscription's every fetch) changes no column an
+// index holds, so PostgreSQL updates the row in place (HOT) and writes none of the table's
+// indexes. An index on last_seen would make every visit write them all; the housekeeping
+// chooses the idle devices outside its transaction instead (Devices.ForgetIdle).
+func TestTouchingADeviceWritesNoIndex(t *testing.T) {
+	ctx := context.Background()
+	st, err := OpenTest(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	for _, q := range []string{
+		"INSERT INTO users(id,name,sub_token,period_start,created_at,updated_at) VALUES(41,'u','tok',1,1,1)",
+		"INSERT INTO slots(id,name,uuid,secret,state,created_at) VALUES(7,'s','uuid','x','assigned',1)",
+		"INSERT INTO bound_devices(id,user_id,hwid,slot_id,created_at,last_seen) VALUES(3,41,'phone-0123456789',7,1,1)",
+	} {
+		if _, err := st.DB.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	tx, err := st.DB.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if err := st.Q.WithTx(tx).TouchBoundDevice(ctx, db.TouchBoundDeviceParams{Os: "Android", OsVersion: "15", Model: "Pixel", App: "happ", LastIp: "203.0.113.5", LastSeen: 1_800_000_000, ID: 3}); err != nil {
+		t.Fatal(err)
+	}
+	var hot int64
+	if err := tx.QueryRowContext(ctx, "SELECT pg_stat_get_xact_tuples_hot_updated('bound_devices'::regclass)").Scan(&hot); err != nil {
+		t.Fatal(err)
+	}
+	if hot != 1 {
+		t.Fatalf("%d HOT updates of the visit, want 1: an index holds a column it writes", hot)
 	}
 }
 

@@ -4,8 +4,6 @@ import (
 	"slices"
 	"strings"
 
-	"mikan/internal/panel/domain"
-	"mikan/internal/panel/presets"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/proto"
 	"mikan/internal/scan"
@@ -117,237 +115,71 @@ func (p posture) secure() []PostureChange {
 		out = append(out, PostureChange{Code: "fragment", Params: map[string]string{"mode": submodel.FragmentRecord}})
 	}
 	for _, pn := range p.nodes {
-		n := pn.node
-		if n.Enabled == 0 {
+		if pn.node.Enabled == 0 {
 			continue
 		}
-		add := func(c PostureChange) {
-			c.Node, c.NodeName = n.ID, n.Name
-			out = append(out, c)
-		}
-		local := n.Address == ""
-		type entry struct {
-			in db.Inbound
-			t  proto.Template
-		}
-		var routable []entry
-		holder := "" // an inbound the router cannot take holds TCP 443
-		for _, in := range pn.inbounds {
-			t, err := proto.Parse(in.Config)
-			if err != nil || in.Enabled == 0 {
-				continue
-			}
-			if proto.CanSNI443(t) && !domain.ListenPinsPort(in.Listen) {
-				routable = append(routable, entry{in, t})
-			} else if in.Port == "443" && t.Network() != "udp" {
-				holder = in.Name
-			}
-		}
-		if local && p.panelPort == 443 && len(routable) > 0 {
-			// The panel itself listens on 443 of this server: the node's router has no port.
-			add(PostureChange{Code: "port_443_panel", Manual: true})
-		} else if holder != "" {
-			add(PostureChange{Inbound: holder, Code: "port_443_busy", Manual: true})
-		} else if len(routable) > 0 {
-			// The node's own names and the port of the site they stand for: the panel's on the
-			// panel's node, a remote node's own site on another.
-			own, selfSteal := pn.own, pn.selfSteal
-			if local && p.panelPort > 0 {
-				own, selfSteal = p.own, p.panelPort
-			}
-			// The names that stay: an inbound keeps its site while no other has it and it
-			// is a site worth showing. One that keeps a stranger's site is noted apart:
-			// it moves to a name of the panel's own while there is one free.
-			const (
-				needs    = iota // no name it can keep
-				keeps           // its name stays
-				stranger        // its name stays, and is somebody else's site
-			)
-			// With the router telling REALITY protocols apart by key (router_by_key) they
-			// share names: a REALITY one is never in another's way, and one that is no
-			// REALITY one only of another such.
-			share := pn.byKey
-			taken := map[string]bool{} // the names protocols keep or get
-			plain := map[string]bool{} // of them, the names a protocol that is no REALITY one holds
-			inWay := func(name string, reality bool) bool {
-				switch {
-				case !share:
-					return taken[name]
-				case reality:
-					return false
-				}
-				return plain[name]
-			}
-			hold := func(name string, reality bool) {
-				taken[name] = true
-				if !reality {
-					plain[name] = true
-				}
-			}
-			state := make([]int, len(routable))
-			for i, e := range routable {
-				names := lowerNames(proto.SNINames(e.t, pn.endpoint))
-				reality := proto.Reality(e.t)
-				ok, foreign := true, false
-				if reality {
-					dest, _ := presets.Dest(e.t)
-					ok = len(names) > 0 && dest != presets.DefaultDest
-				}
-				for _, name := range names {
-					ok = ok && !inWay(name, reality) && !(reality && scan.Weak(name))
-					foreign = foreign || !slices.Contains(own, name)
-				}
-				if !ok {
-					continue
-				}
-				for _, name := range names {
-					hold(name, reality)
-				}
-				if state[i] = keeps; reality && foreign {
-					state[i] = stranger
-				}
-			}
-			// The panel's own names nobody has yet: first to the protocols with no name to
-			// keep, then to those on a stranger's site, in the order of the list. When they
-			// run out and the protocols share names, the first that no other kind holds.
-			picks := map[int]string{}
-			for _, want := range []int{needs, stranger} {
-				for i, e := range routable {
-					if state[i] != want || !proto.Reality(e.t) {
-						continue
-					}
-					pick := ""
-					for _, name := range own {
-						if !taken[name] {
-							pick = name
-							break
-						}
-					}
-					for _, name := range own {
-						if pick == "" && share && !plain[name] {
-							pick = name
-						}
-					}
-					if pick != "" {
-						picks[i] = pick
-						hold(pick, true)
-					}
-				}
-			}
-			spare := pn.spare
-			behind, blocked := 0, false
-			for i, e := range routable {
-				c := PostureChange{InboundID: e.in.ID, Inbound: e.in.Name}
-				// stays: the inbound is left as it is, with a line for the admin; on port
-				// 443 it leaves the router no port.
-				stays := func(code string, params map[string]string) {
-					m := c
-					m.Code, m.Params, m.Manual = code, params, true
-					add(m)
-					blocked = blocked || e.in.Port == "443"
-				}
-				names := lowerNames(proto.SNINames(e.t, pn.endpoint))
-				if name, ok := picks[i]; ok {
-					s := c
-					s.Code, s.Params = "site", map[string]string{"from": strings.Join(names, ", "), "dest": domain.SelfStealDest(selfSteal), "sni": name}
-					add(s)
-				} else if state[i] == stranger && len(own) > 0 {
-					// It keeps somebody else's site only because the panel's own names ran
-					// out: said, so the admin can add one more.
-					m := c
-					m.Code, m.Params, m.Manual = "stranger_site", map[string]string{"sni": strings.Join(names, ", ")}, true
-					add(m)
-				} else if state[i] == needs {
-					if !proto.Reality(e.t) {
-						stays("same_name", map[string]string{"name": strings.Join(names, ", ")})
-						continue
-					}
-					// No name of the panel's own is left for it. A stranger's site is the
-					// admin's call: without it the protocol stays where it is.
-					if !p.neighbors {
-						stays("no_site", map[string]string{"from": strings.Join(names, ", ")})
-						continue
-					}
-					dest, sni := "", ""
-					for _, r := range pn.sites {
-						if name := strings.ToLower(r.SNI); dest == "" && r.OK && name != "" && !scan.Weak(name) && !taken[name] {
-							dest, sni = r.Dest, name
-						}
-					}
-					if dest == "" && pn.scanned {
-						stays("no_site", map[string]string{"from": strings.Join(names, ", ")})
-						continue
-					}
-					s := c
-					s.Code, s.Params = "site", map[string]string{"from": strings.Join(names, ", ")}
-					if dest != "" {
-						s.Params["dest"], s.Params["sni"] = dest, sni
-						taken[sni] = true
-					}
-					add(s)
-				}
-				if e.in.Port == "443" {
-					if len(spare) == 0 {
-						stays("no_port", nil)
-						continue
-					}
-					m := c
-					m.Code, m.Params = "port", map[string]string{"from": e.in.Port, "to": spare[0]}
-					spare = spare[1:]
-					add(m)
-				}
-				if !proto.SNI443(e.t) {
-					m := c
-					m.Code, m.Params = "through_443", map[string]string{"port": e.in.Port}
-					add(m)
-				}
-				behind++
-			}
-			if behind > 0 && !blocked && n.SniRouter == 0 {
-				add(PostureChange{Code: "router_on"})
-			}
-			if behind > 0 && !blocked && share && n.SniByKey == 0 {
-				add(PostureChange{Code: "router_by_key"})
-			}
-		}
-		// What cannot go behind 443. A protocol with no handshake to read keeps a TCP port
-		// that answers nothing: turning it off is offered and is the admin's call, since
-		// its clients lose it. The ones over UDP are named: no TCP scan finds them, and
-		// nothing puts them behind a TCP port.
-		var udp []string
-		for _, in := range pn.inbounds {
-			t, err := proto.Parse(in.Config)
-			if err != nil || in.Enabled == 0 {
-				continue
-			}
-			// The automatic moves are off: a port the panel picks by itself is a new port
-			// outside, and a site it picks by itself may be a stranger's again.
-			if in.AutoPort != 0 || in.AutoSni != 0 {
-				add(PostureChange{InboundID: in.ID, Inbound: in.Name, Code: "auto_off"})
-			}
-			switch {
-			case proto.Silent(t):
-				add(PostureChange{InboundID: in.ID, Inbound: in.Name, Code: "disable", Optional: true, Params: map[string]string{"port": in.Port, "type": t.Type()}})
-			case t.Network() == "udp":
-				udp = append(udp, in.Name)
-			}
-		}
-		if len(udp) > 0 {
-			add(PostureChange{Code: "udp_ports", Manual: true, Params: map[string]string{"inbounds": strings.Join(udp, ", ")}})
-		}
-		if !local && n.ApiLockdown == 0 {
-			add(PostureChange{Code: "api_lockdown"})
-		}
-		if n.FrontPage == "" {
-			add(PostureChange{Code: "front_page", Params: map[string]string{"page": page}})
-		}
-		// SSH among the ports the server answers on by itself is the admin's own way in: the
-		// preset names it and leaves it.
-		if slices.Contains(n.OwnPorts, 22) {
-			add(PostureChange{Code: "ssh_open", Manual: true})
-		}
+		out = append(out, p.secureNode(pn, page)...)
 	}
 	return out
+}
+
+// nodeChanges collects the changes of one node.
+type nodeChanges struct {
+	n   db.Node
+	out []PostureChange
+}
+
+func (c *nodeChanges) add(ch PostureChange) {
+	ch.Node, ch.NodeName = c.n.ID, c.n.Name
+	c.out = append(c.out, ch)
+}
+
+// secureNode is what makes node pn show the least; page is the front page it gets.
+func (p posture) secureNode(pn postureNode, page string) []PostureChange {
+	n := pn.node
+	nc := &nodeChanges{n: n}
+	p.secureRouter(pn, nc)
+	secureRest(pn, nc)
+	if n.Address != "" && n.ApiLockdown == 0 {
+		nc.add(PostureChange{Code: "api_lockdown"})
+	}
+	if n.FrontPage == "" {
+		nc.add(PostureChange{Code: "front_page", Params: map[string]string{"page": page}})
+	}
+	// SSH among the ports the server answers on by itself is the admin's own way in: the
+	// preset names it and leaves it.
+	if slices.Contains(n.OwnPorts, 22) {
+		nc.add(PostureChange{Code: "ssh_open", Manual: true})
+	}
+	return nc.out
+}
+
+// secureRest is what cannot go behind 443. A protocol with no handshake to read keeps a TCP
+// port that answers nothing: turning it off is offered and is the admin's call, since its
+// clients lose it. The ones over UDP are named: no TCP scan finds them, and nothing puts them
+// behind a TCP port.
+func secureRest(pn postureNode, nc *nodeChanges) {
+	var udp []string
+	for _, in := range pn.inbounds {
+		t, err := proto.Parse(in.Config)
+		if err != nil || in.Enabled == 0 {
+			continue
+		}
+		// The automatic moves are off: a port the panel picks by itself is a new port
+		// outside, and a site it picks by itself may be a stranger's again.
+		if in.AutoPort != 0 || in.AutoSni != 0 {
+			nc.add(PostureChange{InboundID: in.ID, Inbound: in.Name, Code: "auto_off"})
+		}
+		switch {
+		case proto.Silent(t):
+			nc.add(PostureChange{InboundID: in.ID, Inbound: in.Name, Code: "disable", Optional: true, Params: map[string]string{"port": in.Port, "type": t.Type()}})
+		case t.Network() == "udp":
+			udp = append(udp, in.Name)
+		}
+	}
+	if len(udp) > 0 {
+		nc.add(PostureChange{Code: "udp_ports", Manual: true, Params: map[string]string{"inbounds": strings.Join(udp, ", ")}})
+	}
 }
 
 func lowerNames(names []string) []string {

@@ -152,7 +152,7 @@ func adminCmd(ctx context.Context, args []string) error {
 		if err := settings.Set(ctx, set, settings.KeyAdminPath, secure.Token(24)); err != nil {
 			return err
 		}
-		_ = audit.Write(ctx, st.Q, time.Now(), audit.Entry{Action: "cli.reset_path"})
+		journal(ctx, st, audit.Entry{Action: "cli.reset_path"}, os.Stderr)
 		u, err := panelURL(ctx, set)
 		if err != nil {
 			return err
@@ -161,7 +161,7 @@ func adminCmd(ctx context.Context, args []string) error {
 		fmt.Println(u)
 		return nil
 	case "cert":
-		return certCmd(ctx, st, set, cfg.DataDir, args[1:], os.Stdin, os.Stdout)
+		return certCmd(ctx, st, set, cfg.DataDir, args[1:], os.Stdin, os.Stdout, os.Stderr)
 	case "node":
 		return nodeCmd(ctx, st, cfg.DataDir, args[1:], os.Stdout, os.Stderr)
 	case "inbound":
@@ -181,7 +181,7 @@ func adminCmd(ctx context.Context, args []string) error {
 		if err := st.Q.SetAdminTOTP(ctx, db.SetAdminTOTPParams{ID: a.ID}); err != nil {
 			return err
 		}
-		_ = audit.Write(ctx, st.Q, time.Now(), audit.Entry{Action: "cli.disable_2fa", TargetType: "admin", TargetID: a.Username})
+		journal(ctx, st, audit.Entry{Action: "cli.disable_2fa", TargetType: "admin", TargetID: a.Username}, os.Stderr)
 		fmt.Printf("2FA is off for %s.\n", a.Username)
 		return nil
 	default:

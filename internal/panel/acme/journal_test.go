@@ -1,16 +1,23 @@
 package acme
 
 import (
+	"bytes"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
 
+var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
+
 // The latest attempt comes first, the list stays short, a long answer of the CA is cut,
 // and a restart of the panel finds the list again.
 func TestJournalKeepsTheLatestAttempts(t *testing.T) {
 	dir := t.TempDir()
-	j := newJournal(dir)
+	j := newJournal(dir, quiet)
 	if got := j.List(); len(got) != 0 {
 		t.Fatalf("a new journal lists %d", len(got))
 	}
@@ -20,7 +27,7 @@ func TestJournalKeepsTheLatestAttempts(t *testing.T) {
 	}
 	j.Add(Attempt{At: at.Add(time.Hour), CA: CALetsEncrypt, Detail: strings.Repeat("x", detailMax+50)})
 
-	got := newJournal(dir).List()
+	got := newJournal(dir, quiet).List()
 	if len(got) != journalLen {
 		t.Fatalf("%d attempts kept, want %d", len(got), journalLen)
 	}
@@ -32,5 +39,36 @@ func TestJournalKeepsTheLatestAttempts(t *testing.T) {
 	}
 	if got[1].Holder != "nginx" || got[1].Error != CodePort80Busy {
 		t.Fatalf("the failure is not kept: %+v", got[1])
+	}
+}
+
+// A journal that cannot be written keeps the attempt in memory and the log says why; a file
+// that cannot be read is an empty list, said in the log too. A journal never written is no
+// fault.
+func TestJournalSaysWhatItCouldNotKeep(t *testing.T) {
+	var log bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&log, nil))
+	newJournal(t.TempDir(), logger).List()
+	if log.Len() != 0 {
+		t.Fatalf("no file yet is no fault: %s", log.String())
+	}
+
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, []byte("not a directory"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	j := newJournal(filepath.Join(file, "acme"), logger)
+	j.Add(Attempt{At: time.Now(), CA: CALetsEncrypt})
+	if len(j.List()) != 1 || !strings.Contains(log.String(), "acme: attempts not saved") {
+		t.Fatalf("the attempt: %+v, the log: %s", j.List(), log.String())
+	}
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, journalFile), []byte("{broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	log.Reset()
+	if got := newJournal(dir, logger).List(); len(got) != 0 || !strings.Contains(log.String(), "acme: attempts not read") {
+		t.Fatalf("a broken file: %+v, the log: %s", got, log.String())
 	}
 }

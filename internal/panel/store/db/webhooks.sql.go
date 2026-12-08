@@ -12,8 +12,8 @@ import (
 	"github.com/lib/pq"
 )
 
-const ackWebhook = `-- name: AckWebhook :exec
-UPDATE webhook_endpoints SET last_id = GREATEST(last_id, $1::BIGINT) WHERE id = $2
+const ackWebhook = `-- name: AckWebhook :one
+UPDATE webhook_endpoints SET last_id = GREATEST(last_id, $1::BIGINT) WHERE id = $2 RETURNING id, name, url, secret, events, enabled, allow_local, last_id, created_at, secret_at
 `
 
 type AckWebhookParams struct {
@@ -22,9 +22,23 @@ type AckWebhookParams struct {
 }
 
 // The cursor only moves forward: a late ack of an older event does not send the rest again.
-func (q *Queries) AckWebhook(ctx context.Context, arg AckWebhookParams) error {
-	_, err := q.db.ExecContext(ctx, ackWebhook, arg.LastID, arg.ID)
-	return err
+// The endpoint comes back as it is now, for the next event of the batch.
+func (q *Queries) AckWebhook(ctx context.Context, arg AckWebhookParams) (WebhookEndpoint, error) {
+	row := q.db.QueryRowContext(ctx, ackWebhook, arg.LastID, arg.ID)
+	var i WebhookEndpoint
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Url,
+		&i.Secret,
+		pq.Array(&i.Events),
+		&i.Enabled,
+		&i.AllowLocal,
+		&i.LastID,
+		&i.CreatedAt,
+		&i.SecretAt,
+	)
+	return i, err
 }
 
 const countWebhooks = `-- name: CountWebhooks :one

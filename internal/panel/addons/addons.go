@@ -530,7 +530,8 @@ func (m *Manager) Pending() []Request {
 }
 
 // Ask queues a request for the host: install or remove an addon. Requests for different
-// addons wait in line; a second one for an addon still in line is refused.
+// addons wait in line; a second one for an addon still in line is refused. An error leaves
+// nothing in line.
 func (m *Manager) Ask(r Request) error {
 	if m.dir == "" {
 		return ErrUnavailable
@@ -544,13 +545,23 @@ func (m *Manager) Ask(r Request) error {
 	if slices.ContainsFunc(q, func(p Request) bool { return p.ID == r.ID }) {
 		return ErrBusy
 	}
-	at := m.now().UTC().Format(time.RFC3339)
-	r.At = at
-	if err := writeFile(filepath.Join(m.dir, "requests"), fmt.Sprintf("%010d-%s.json", next, r.ID), r); err != nil {
+	r.At = m.now().UTC().Format(time.RFC3339)
+	requests, name := filepath.Join(m.dir, "requests"), fmt.Sprintf("%010d-%s.json", next, r.ID)
+	if err := writeFile(requests, name, r); err != nil {
 		return err
 	}
-	// The host's update request unit wakes up on this file: no unit of its own needed. An
-	// update the admin asked for stays asked: the host takes the adapters after it.
+	if err := m.wakeHost(r.At); err != nil {
+		// The caller tells the admin nothing changed: the host must not find the request
+		// at its next wake either.
+		return errors.Join(err, os.Remove(filepath.Join(requests, name)))
+	}
+	return nil
+}
+
+// wakeHost has the host take the queue: its update request unit wakes up on this file, so
+// the addons need no unit of their own. An update the admin asked for stays asked: the host
+// takes the adapters after it.
+func (m *Manager) wakeHost(at string) error {
 	if _, err := os.Stat(filepath.Join(m.updateDir, "request")); err == nil {
 		return nil
 	}

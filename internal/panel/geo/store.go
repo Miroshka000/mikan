@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"mikan/internal/fsutil"
 	"mikan/internal/nodeapi"
@@ -42,6 +43,11 @@ type base struct {
 	sites map[string]span // geosite: each list, by its name in lower case, and where it lies
 	codes map[string]bool // geoip
 	ip    *ipDB           // geoip: the open base
+
+	// parsed are geosite lists a match read, by name (siteList); the readers of a base share
+	// it under the manager's lock held shared, so these have a lock of their own.
+	parsedMu sync.Mutex
+	parsed   map[string][]siteDomain
 }
 
 // openBase reads the file at path as a base of kind: its hash, its size and its index. A

@@ -115,41 +115,84 @@ func (p *Panel) Notify(ctx context.Context) {
 		p.d.Log.Error("telegram: notices", "err", err)
 		return
 	}
-	for _, l := range subs {
-		u := l.User
-		for _, n := range due(u, l.GrantsLeft, now, cfg.Notify) {
-			sent, err := p.d.Backend.NoticeSent(ctx, u.ID, n.kind, n.period)
-			if err != nil || sent {
-				continue
-			}
-			typ, data := events.UserExpiring, events.Notice{ExpiresAt: u.ExpiresAt.Int64}
-			switch n.kind {
-			case "expire_3d":
-				data.Days = 3
-			case "expire_1d":
-				data.Days = 1
-			case "expired":
-				typ = events.UserExpired
-			case "traffic_90":
-				typ, data = events.Traffic90, events.Notice{PeriodFrom: n.period}
-			case "traffic_100":
-				typ, data = events.Traffic100, events.Notice{PeriodFrom: n.period}
-			}
-			dedupe := "notice:" + n.kind + ":" + strconv.FormatInt(u.ID, 10) + ":" + strconv.FormatInt(n.period, 10)
-			if err := p.d.Emit(ctx, typ, u.ID, l.TgID, data, dedupe); err != nil {
-				p.d.Log.Error("telegram: notice event", "user", u.ID, "err", err)
-				continue
-			}
-			if err := p.d.Backend.NoticeDelivered(ctx, u.ID, n.kind, n.period, now); err != nil {
-				p.d.Log.Error("telegram: notices", "err", err)
-			}
-		}
+	if err := p.tellDue(ctx, subs, now, cfg.Notify); err != nil {
+		p.d.Log.Error("telegram: notices", "err", err)
 	}
 	// A round comes every ten minutes: this hour's first one prunes.
 	if now.Hour() == 3 && now.Minute() < 10 {
 		if err := p.d.Backend.PruneNotices(ctx, now.Add(-noticesKept)); err != nil {
 			p.d.Log.Error("telegram: prune notices", "err", err)
 		}
+	}
+}
+
+// toldNotice is a notice of a subscription, as tg_notices keeps it.
+type toldNotice struct {
+	user int64
+	notice
+}
+
+// tellDue tells the notices of subs that are due and were not told yet, which one read finds
+// for the whole round.
+func (p *Panel) tellDue(ctx context.Context, subs []db.ListNoticeSubscriptionsRow, now time.Time, switches tgbot.Notify) error {
+	type dueNotice struct {
+		sub db.ListNoticeSubscriptionsRow
+		n   notice
+	}
+	var pending []dueNotice
+	var ids []int64
+	for _, l := range subs {
+		ns := due(l.User, l.GrantsLeft, now, switches)
+		if len(ns) > 0 {
+			ids = append(ids, l.User.ID)
+		}
+		for _, n := range ns {
+			pending = append(pending, dueNotice{l, n})
+		}
+	}
+	if len(pending) == 0 {
+		return nil
+	}
+	rows, err := p.d.Backend.NoticesTold(ctx, ids)
+	if err != nil {
+		return err
+	}
+	told := make(map[toldNotice]bool, len(rows))
+	for _, r := range rows {
+		told[toldNotice{r.UserID, notice{r.Kind, r.Period}}] = true
+	}
+	for _, d := range pending {
+		if !told[toldNotice{d.sub.User.ID, d.n}] {
+			p.tell(ctx, d.sub, d.n, now)
+		}
+	}
+	return nil
+}
+
+// tell hands one notice to the feed and records it as told; one the feed did not take is not
+// recorded, and comes again at the next round.
+func (p *Panel) tell(ctx context.Context, l db.ListNoticeSubscriptionsRow, n notice, now time.Time) {
+	u := l.User
+	typ, data := events.UserExpiring, events.Notice{ExpiresAt: u.ExpiresAt.Int64}
+	switch n.kind {
+	case "expire_3d":
+		data.Days = 3
+	case "expire_1d":
+		data.Days = 1
+	case "expired":
+		typ = events.UserExpired
+	case "traffic_90":
+		typ, data = events.Traffic90, events.Notice{PeriodFrom: n.period}
+	case "traffic_100":
+		typ, data = events.Traffic100, events.Notice{PeriodFrom: n.period}
+	}
+	dedupe := "notice:" + n.kind + ":" + strconv.FormatInt(u.ID, 10) + ":" + strconv.FormatInt(n.period, 10)
+	if err := p.d.Emit(ctx, typ, u.ID, l.TgID, data, dedupe); err != nil {
+		p.d.Log.Error("telegram: notice event", "user", u.ID, "err", err)
+		return
+	}
+	if err := p.d.Backend.NoticeDelivered(ctx, u.ID, n.kind, n.period, now); err != nil {
+		p.d.Log.Error("telegram: notices", "err", err)
 	}
 }
 

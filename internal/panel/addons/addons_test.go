@@ -294,6 +294,33 @@ func TestQueue(t *testing.T) {
 	}
 }
 
+// A request the host cannot be woken for is taken back: the panel tells the admin nothing
+// changed, so the host must not find it at its next wake either.
+func TestAskThatCannotWakeTheHostLeavesNothingInLine(t *testing.T) {
+	dir := t.TempDir()
+	m := New(dir, "", "dev", slog.New(slog.DiscardHandler), time.Now)
+	update := filepath.Join(dir, "update")
+	// A file where the host's update directory goes: no wake can be written.
+	if err := os.WriteFile(update, []byte("not a directory"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Ask(Request{Action: "install", ID: "telegram"}); err == nil {
+		t.Fatal("the host was asked with no way to wake it")
+	}
+	if q := m.Pending(); len(q) != 0 {
+		t.Fatalf("left in line: %+v", q)
+	}
+	if err := os.Remove(update); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Ask(Request{Action: "install", ID: "telegram"}); err != nil {
+		t.Fatal(err)
+	}
+	if q := m.Pending(); len(q) != 1 || q[0].ID != "telegram" {
+		t.Fatalf("pending once the host can be woken: %+v", q)
+	}
+}
+
 // What the panel queues for an addon of the admin's own is checked as the host checks it.
 func TestRequestValid(t *testing.T) {
 	custom := Request{Action: "install", ID: "my-bot", Source: SourceCustom, Image: "registry.example.com:5000/a/b_c", Digest: digest, Kind: KindBot}

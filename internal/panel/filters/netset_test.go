@@ -175,3 +175,41 @@ func TestNetSetUnion(t *testing.T) {
 		t.Fatal("a union with nothing is the set itself")
 	}
 }
+
+// Merged at once, any number of sets are what taking them in one at a time made: the lists'
+// total (fitsSpan) and the deny list (ListsCache.read) weigh the same addresses as before.
+func TestUnionAllIsTheUnionsOneByOne(t *testing.T) {
+	rng := rand.New(rand.NewPCG(3, 4))
+	random := func() netSet {
+		var ps []netip.Prefix
+		for range rng.IntN(40) {
+			if rng.IntN(4) == 0 {
+				b := [16]byte{0x20, 0x01, 0x0d, 0xb8, byte(rng.IntN(4)), byte(rng.IntN(256))}
+				ps = append(ps, netip.PrefixFrom(netip.AddrFrom16(b), 24+rng.IntN(40)).Masked())
+				continue
+			}
+			b := [4]byte{10, byte(rng.IntN(4)), byte(rng.IntN(256)), byte(rng.IntN(256))}
+			ps = append(ps, netip.PrefixFrom(netip.AddrFrom4(b), 14+rng.IntN(19)).Masked())
+		}
+		return newNetSet(ps)
+	}
+	for round := range 300 {
+		sets := make([]netSet, rng.IntN(8))
+		kept := make([][]string, len(sets))
+		var one netSet
+		for i := range sets {
+			sets[i] = random()
+			kept[i] = prefixStrings(sets[i].prefixes())
+			one = one.union(sets[i])
+		}
+		all := unionAll(sets...)
+		if !all.equal(one) || all.size4() != one.size4() || all.size6() != one.size6() {
+			t.Fatalf("round %d: at once %v, one by one %v", round, all.prefixes(), one.prefixes())
+		}
+		for i, s := range sets {
+			if !slices.Equal(prefixStrings(s.prefixes()), kept[i]) {
+				t.Fatalf("round %d: set %d was changed by the merge", round, i)
+			}
+		}
+	}
+}

@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"net/http"
 	"runtime"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"golang.org/x/sync/singleflight"
 
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/nodesync"
@@ -42,27 +44,86 @@ func (h *handlers) registerMetrics() {
 // servers scraping one panel make one set of queries.
 const metricsTTL = 5 * time.Second
 
-// metricsCache is the text of the last scrape and when it was made.
+// metricsRenderTimeout bounds a render. It runs on a context of its own: the scraper that
+// started it may go away, the scrapers waiting for the same render stay.
+const metricsRenderTimeout = 30 * time.Second
+
+// metricsCache is the text of the last scrape and when it was made. The scrapes that find it
+// stale share one render; mu guards the text alone, never the queries.
 type metricsCache struct {
-	mu   sync.Mutex
-	at   time.Time
-	body []byte
+	render singleflight.Group
+	mu     sync.Mutex
+	at     time.Time
+	body   []byte
 }
 
 func (h *handlers) metrics(ctx context.Context, _ *struct{}) (*metricsOutput, error) {
-	c := &h.metricsCache
+	body, err := h.metricsCache.text(ctx, h.d.Now, h.renderMetrics)
+	if err != nil {
+		return nil, err
+	}
+	return &metricsOutput{ContentType: "text/plain; version=0.0.4; charset=utf-8", Body: body}, nil
+}
+
+// metricsRender makes the text of a scrape.
+type metricsRender func(context.Context, time.Time) ([]byte, error)
+
+// text is the cached text while it is fresh, a new render otherwise. A scraper waits for the
+// render while its own request lasts.
+func (c *metricsCache) text(ctx context.Context, clock func() time.Time, render metricsRender) ([]byte, error) {
+	if body, ok := c.fresh(clock()); ok {
+		return body, nil
+	}
+	return c.shared(ctx, clock, render)
+}
+
+// shared is the render the scrapers that found the text stale share. One that looked at the
+// cache before a render kept its text may get here after singleflight let that render go: it
+// takes the text kept meanwhile instead of starting another render.
+func (c *metricsCache) shared(ctx context.Context, clock func() time.Time, render metricsRender) ([]byte, error) {
+	done := c.render.DoChan("", func() (any, error) {
+		if body, ok := c.fresh(clock()); ok {
+			return body, nil
+		}
+		return c.renderAndKeep(clock, render)
+	})
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case r := <-done:
+		if r.Err != nil {
+			return nil, r.Err
+		}
+		return r.Val.([]byte), nil
+	}
+}
+
+// renderAndKeep makes the text on a context of its own and keeps it. It runs on singleflight's
+// goroutine, out of net/http's reach: a panic there would end the panel, so it fails this
+// render alone, with its stack for the log.
+func (c *metricsCache) renderAndKeep(clock func() time.Time, render metricsRender) (body []byte, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			body, err = nil, fmt.Errorf("metrics render: panic: %v\n%s", p, debug.Stack())
+		}
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), metricsRenderTimeout)
+	defer cancel()
+	now := clock()
+	if body, err = render(ctx, now); err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	c.at, c.body = now, body
+	c.mu.Unlock()
+	return body, nil
+}
+
+func (c *metricsCache) fresh(now time.Time) ([]byte, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	now := h.d.Now()
 	// A clock moved back does not keep an old text forever.
-	if c.body == nil || now.Sub(c.at) >= metricsTTL || now.Before(c.at) {
-		body, err := h.renderMetrics(ctx, now)
-		if err != nil {
-			return nil, err
-		}
-		c.at, c.body = now, body
-	}
-	return &metricsOutput{ContentType: "text/plain; version=0.0.4; charset=utf-8", Body: c.body}, nil
+	return c.body, c.body != nil && now.Sub(c.at) < metricsTTL && !now.Before(c.at)
 }
 
 func (h *handlers) renderMetrics(ctx context.Context, now time.Time) ([]byte, error) {
@@ -112,6 +173,7 @@ func (h *handlers) renderMetrics(ctx context.Context, now time.Time) ([]byte, er
 		return nil, err
 	}
 	type liveNode struct {
+		nodeID   int64
 		id, name string
 		hv       nodesync.HealthView
 	}
@@ -126,7 +188,7 @@ func (h *handlers) renderMetrics(ctx context.Context, now time.Time) ([]byte, er
 		if h.d.Nodes != nil {
 			if hv, found := h.d.Nodes.Health(n.ID); found && hv.OK {
 				ok = true
-				live = append(live, liveNode{id, n.Name, hv})
+				live = append(live, liveNode{n.ID, id, n.Name, hv})
 			}
 		}
 		m.sample("mikan_node_up", b2f(ok), "node_id", id, "node", n.Name)
@@ -157,16 +219,20 @@ func (h *handlers) renderMetrics(ctx context.Context, now time.Time) ([]byte, er
 				m.sample(f.name, f.v(n.hv), "node_id", n.id, "node", n.name)
 			}
 		}
-		// A listener is named after its inbound, and inbound names are unique; the id goes
-		// along all the same, and a name seen twice on a node is written once: one duplicate
-		// series makes Prometheus drop the whole scrape.
+		// A listener is named after its inbound, and inbound names are unique on a node, not
+		// across nodes: the id is the listener's own node's. A name seen twice on a node is
+		// written once: one duplicate series makes Prometheus drop the whole scrape.
 		inbounds, err := h.d.Store.Q.ListInbounds(ctx)
 		if err != nil {
 			return nil, err
 		}
-		ids := make(map[string]string, len(inbounds))
+		type nodeInbound struct {
+			node int64
+			name string
+		}
+		ids := make(map[nodeInbound]string, len(inbounds))
 		for _, in := range inbounds {
-			ids[in.Name] = strconv.FormatInt(in.ID, 10)
+			ids[nodeInbound{in.NodeID, in.Name}] = strconv.FormatInt(in.ID, 10)
 		}
 		m.help("mikan_inbound_up", "1 when the inbound listens on its node.", "gauge")
 		for _, n := range live {
@@ -176,7 +242,7 @@ func (h *handlers) renderMetrics(ctx context.Context, now time.Time) ([]byte, er
 					continue
 				}
 				seen[l.Name] = true
-				m.sample("mikan_inbound_up", b2f(l.OK), "node_id", n.id, "node", n.name, "inbound_id", ids[l.Name], "inbound", l.Name)
+				m.sample("mikan_inbound_up", b2f(l.OK), "node_id", n.id, "node", n.name, "inbound_id", ids[nodeInbound{n.nodeID, l.Name}], "inbound", l.Name)
 			}
 		}
 	}

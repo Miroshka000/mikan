@@ -16,9 +16,10 @@ var direct422 = []struct{ file, title, why string }{
 	{"certs.go", `"bad_certificate"`, "the detail is the certificate check's text, with the host"},
 	{"warp.go", `"warp"`, "the details are built by warpDetail from the WARP account's errors"},
 	{"inbounds.go", `"bad_name"`, "a subscription name; the detail says which rule"},
-	{"inbounds.go", `"bad_"+edit.Field`, "the part of a protocol the form edits (bad_port, bad_xhttp…); the detail says why"},
-	{"inbounds.go", `"bad_dest"`, "the camouflage site; the detail says why"},
-	{"inbounds.go", `"invalid_config"`, "the template; the detail says why, with the line"},
+	{"inbound_hosts.go", `"bad_name"`, "a host's subscription name; the detail says which rule"},
+	{"inbound_errors.go", `"bad_"+edit.Field`, "the part of a protocol the form edits (bad_port, bad_xhttp…); the detail says why"},
+	{"inbound_errors.go", `"bad_dest"`, "the camouflage site; the detail says why"},
+	{"inbound_errors.go", `"invalid_config"`, "the template; the detail says why, with the line"},
 	{"targets.go", `"bad_dest"`, "the camouflage site; the detail says why"},
 }
 

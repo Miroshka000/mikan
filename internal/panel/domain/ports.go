@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"maps"
 	"net"
 	"slices"
 	"strconv"
@@ -117,6 +118,30 @@ func InboundHolder(in db.Inbound) PortHolder {
 func (h PortHolder) is(o PortHolder) bool {
 	return h.Kind == o.Kind && h.ID == o.ID
 }
+
+// portCodes are the API's codes for what holds a port, by kind. inbound is what an inbound
+// that asks for the port is told: port_in_use for another inbound, whose name goes with it.
+// sub is what the subscription port is told. It lives on the panel's own node, where no node
+// API, node's own site or second subscription port listens: those keep the inbound's words.
+// Every kind has both (TestEveryPortKindHasCodes).
+var portCodes = map[string]struct{ inbound, sub string }{
+	PortInbound:   {"port_in_use", "sub_port_inbound"},
+	PortRelay:     {"port_relay", "sub_port_relay"},
+	PortPanel:     {"port_panel", "sub_port_panel"},
+	PortSub:       {"port_sub", "port_sub"},
+	PortNodeAPI:   {"port_node_api", "port_node_api"},
+	PortSelfSteal: {"port_self_steal", "port_self_steal"},
+	PortSNIRouter: {"port_sni_router", "sub_port_sni_router"},
+}
+
+// PortKinds are the kinds of PortHolder, sorted.
+func PortKinds() []string { return slices.Sorted(maps.Keys(portCodes)) }
+
+// Code is the API's code for the port h holds, as an inbound that asks for it is told.
+func (h PortHolder) Code() string { return portCodes[h.Kind].inbound }
+
+// SubCode is the API's code for the port h holds, as the subscription port is told.
+func (h PortHolder) SubCode() string { return portCodes[h.Kind].sub }
 
 // PortInUseError names what already listens on the port.
 type PortInUseError struct{ PortHolder }

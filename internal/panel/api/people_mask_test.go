@@ -224,6 +224,17 @@ func TestSupportGateOfTheRegisteredOperations(t *testing.T) {
 			t.Errorf("%s at change: %s, want support_extended", id, code)
 		}
 	}
+	// Closed to API keys, the nodes' order, removal and updates stay an operator's work at the
+	// change level, as before: they hand out nothing that outlasts the grant.
+	for _, id := range []string{"order-nodes", "delete-node", "update-node-version", "update-nodes"} {
+		op := ops[id]
+		if only, _ := op.Metadata["sessionOnly"].(bool); !only {
+			t.Errorf("%s is open to an API key", id)
+		}
+		if status, code := supportGate(op, true, change); status != 0 {
+			t.Errorf("%s at change: %d %s, want through", id, status, code)
+		}
+	}
 }
 
 // By field: an API key is refused, an operator unless its grant is extended; requireOwner

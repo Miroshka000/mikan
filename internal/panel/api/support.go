@@ -46,8 +46,9 @@ const (
 //
 // supportSessionOps are the operations only a session may call (sessionOnly: an API key
 // cannot) that an operator still reaches at its level without the extended mode: restarts, a
-// node's own switches, the official addons, the way back to an automatic certificate, an
-// import's progress, the updates. The other sessionOnly ones decide where money goes or
+// node's own switches, its place and removal, the official addons, the way back to an
+// automatic certificate, an import's progress, the updates of the panel and the nodes. The
+// other sessionOnly ones decide where money goes or
 // outlast the grant (a node's key, an own WireGuard exit or certificate, the payment details
 // and the balances, the bot, an addon from outside mikan's catalog, the page every subscriber
 // opens): the extended mode only. A new sessionOnly operation stays closed until it is named
@@ -59,10 +60,10 @@ var (
 		"update-telegram", "telegram-infrastructure-connect", "telegram-infrastructure-disconnect"}
 	supportSessionOps = []string{
 		"restart-server", "restart-node",
-		"update-node", "update-node-cascade", "register-node-warp",
+		"update-node", "update-node-cascade", "register-node-warp", "order-nodes", "delete-node",
 		"clear-certificate", "clear-node-certificate", "clear-sub-certificate",
 		"import-status", "import-cancel", "get-legacy-links",
-		"update-updates", "request-update",
+		"update-updates", "request-update", "update-node-version", "update-nodes",
 		"list-addons", "install-addon", "remove-addon", "update-addon",
 		"list-marketplace", "install-marketplace", "remove-marketplace",
 		"list-addon-sources", "delete-addon-source",

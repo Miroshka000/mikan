@@ -4,9 +4,6 @@ SELECT * FROM user_templates ORDER BY lower(name), id;
 -- name: GetUserTemplate :one
 SELECT * FROM user_templates WHERE id = $1;
 
--- name: CountUserTemplates :one
-SELECT count(*) FROM user_templates;
-
 -- name: CreateUserTemplate :one
 INSERT INTO user_templates (name, tariff_id, traffic_limit, device_limit, speed_limit, term_days, starts_on_connect,
   folder_id, group_id, tags, note, name_pattern, created_at, updated_at)

@@ -207,31 +207,12 @@ func (g *Gateway) Reload() {
 	}
 }
 
+// settingsRetry is how soon the bot's settings are read again after a read failed.
+const settingsRetry = 30 * time.Second
+
 // Run keeps the bot polling while it is on.
 func (g *Gateway) Run(ctx context.Context) {
-	var stop context.CancelFunc
-	start := func() {
-		if stop != nil {
-			stop()
-			stop = nil
-		}
-		on, _ := g.d.Settings.On(ctx, Enabled)
-		token, _ := g.d.Settings.String(ctx, KeyToken)
-		if !on || token == "" {
-			g.setStatus(func(s *Status) { *s = Status{} })
-			return
-		}
-		rt, err := g.transport(g.Route(ctx))
-		if err != nil {
-			g.setStatus(func(s *Status) { *s = Status{Error: "route_invalid"} })
-			return
-		}
-		pctx, cancel := context.WithCancel(ctx)
-		stop = cancel
-		c := tgapi.NewClient(g.d.API, token, rt)
-		g.running.Go(func() { g.poll(pctx, c) })
-	}
-	start()
+	stop, retry := g.start(ctx, nil)
 	for {
 		select {
 		case <-ctx.Done():
@@ -241,9 +222,49 @@ func (g *Gateway) Run(ctx context.Context) {
 			g.running.Wait()
 			return
 		case <-g.reload:
-			start()
+			stop, retry = g.start(ctx, stop)
+		case <-retry:
+			stop, retry = g.start(ctx, stop)
 		}
 	}
+}
+
+// start polls as the bot's settings say, in place of the polling that stop ends; next ends
+// its own. A read of the settings that failed says nothing of the admin's switch: the bot
+// stays as it is, and retry says when to read them again.
+func (g *Gateway) start(ctx context.Context, stop context.CancelFunc) (next context.CancelFunc, retry <-chan time.Time) {
+	on, token, err := g.wanted(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			g.d.Log.Error("telegram: the bot's settings not read", "err", err)
+		}
+		return stop, time.After(settingsRetry)
+	}
+	if stop != nil {
+		stop()
+	}
+	if !on || token == "" {
+		g.setStatus(func(s *Status) { *s = Status{} })
+		return nil, nil
+	}
+	rt, err := g.transport(g.Route(ctx))
+	if err != nil {
+		g.setStatus(func(s *Status) { *s = Status{Error: "route_invalid"} })
+		return nil, nil
+	}
+	pctx, cancel := context.WithCancel(ctx)
+	c := tgapi.NewClient(g.d.API, token, rt)
+	g.running.Go(func() { g.poll(pctx, c) })
+	return cancel, nil
+}
+
+// wanted is whether the admin has the bot on, and its token.
+func (g *Gateway) wanted(ctx context.Context) (on bool, token string, err error) {
+	if on, err = g.d.Settings.On(ctx, Enabled); err != nil || !on {
+		return false, "", err
+	}
+	token, err = g.d.Settings.String(ctx, KeyToken)
+	return on, token, err
 }
 
 // view is the part of the bot's setup (KeyConfig) the gateway reads itself: the language

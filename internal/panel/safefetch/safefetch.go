@@ -2,7 +2,9 @@
 // ingress lists of the filters, the geo bases of the routing. https from public addresses
 // alone, every address checked as it is dialled and every redirect judged again, no proxy,
 // the answer bounded in time and size. Only the panel downloads them: the nodes never reach
-// out for them.
+// out for them. Its Transport and policies (PublicOnly, AllowPrivate) are every other way out
+// of the panel to a server it does not trust: addon sources, webhooks, an old panel's import,
+// the certificate check, the panel's look at its own address.
 package safefetch
 
 import (
@@ -61,8 +63,75 @@ type StatusError struct {
 func (e *StatusError) Error() string { return "safefetch: the server answered " + e.Status }
 
 // PublicAddr is where the panel downloads from: public addresses alone, as netaddr judges
-// them (an address wrapped in NAT64 or mapped to IPv6 as the one inside).
-func PublicAddr(a netip.Addr) bool { return a.Zone() == "" && netaddr.IsPublic(a) }
+// them (an address wrapped in NAT64 or mapped to IPv6 as the one inside), and none of a
+// cloud's metadata services.
+func PublicAddr(a netip.Addr) bool {
+	return a.Zone() == "" && netaddr.IsPublic(a) && !netaddr.Metadata(a)
+}
+
+// A Policy judges an address a connection is about to be made to, after the name was looked
+// up: nil lets the connection go, an error says why not. A host that is no address comes to
+// it as the zero Addr, which a policy refuses.
+type Policy func(netip.Addr) error
+
+// PublicOnly lets a connection go to a public address alone (PublicAddr); ErrBlocked for the
+// rest.
+func PublicOnly(a netip.Addr) error {
+	if !PublicAddr(a) {
+		return ErrBlocked
+	}
+	return nil
+}
+
+// AllowPrivate lets a connection go to this server, its network and a carrier's NAT as well
+// (an old panel on the same server, a receiver on the LAN, a Tailscale peer), still never to
+// a link-local address, a cloud's metadata service or one no unicast connection reaches:
+// ErrBlocked for those. Nor to an address with a zone, as PublicAddr: a zone is a link's
+// scope, which a name never resolves to and none of those servers needs.
+func AllowPrivate(a netip.Addr) error {
+	if a.Zone() != "" {
+		return ErrBlocked
+	}
+	switch netaddr.Classify(a) {
+	case netaddr.Public, netaddr.Loopback, netaddr.Private, netaddr.Shared:
+		if !netaddr.Metadata(a) {
+			return nil
+		}
+	}
+	return ErrBlocked
+}
+
+// Dialer connects where policy lets it alone. The check runs on the address a connection is
+// about to be made to, after the name was looked up, so DNS cannot answer a public address to
+// a check and a private one to the connection; a refusal wraps the policy's error.
+func Dialer(policy Policy, timeout time.Duration) *net.Dialer {
+	return &net.Dialer{Timeout: timeout, Control: func(_, address string, _ syscall.RawConn) error {
+		host, _, err := net.SplitHostPort(address)
+		if err != nil {
+			return err
+		}
+		a, _ := netip.ParseAddr(host) // the zero Addr for none: the policy refuses it
+		if err := policy(a); err != nil {
+			return fmt.Errorf("%w: %s", err, host)
+		}
+		return nil
+	}}
+}
+
+// Transport is the way out to a server the panel does not trust: no proxy (one from the
+// environment would be dialled instead of the server, past the check), policy judged on every
+// address dialled, a redirect's too, a connection per request (each judged on its own, none
+// left idle behind), the handshake bounded by timeout and the answer's headers in size. The
+// caller adds its own roots, and its client the whole request's timeout and redirect rule.
+func Transport(policy Policy, timeout time.Duration) *http.Transport {
+	return &http.Transport{
+		Proxy:                  nil,
+		DialContext:            Dialer(policy, timeout).DialContext,
+		TLSHandshakeTimeout:    timeout,
+		MaxResponseHeaderBytes: maxHeaderBytes,
+		DisableKeepAlives:      true,
+	}
+}
 
 // Timeout says whether a download ran out of time.
 func Timeout(err error) bool {
@@ -85,29 +154,26 @@ type Client struct {
 	client  *http.Client
 }
 
-// New builds the client: no proxy (a proxy would be dialled instead of the server, past the
-// check), every address checked as it is dialled, every redirect judged again, a connection
-// each time so that each download is judged on its own.
+// New builds the client on Transport: every address checked as it is dialled, every redirect
+// judged again.
 func New(o Options) *Client {
 	c := &Client{allowed: o.Allowed, agent: o.Agent}
 	if c.allowed == nil {
 		c.allowed = PublicAddr
 	}
 	timeout := cmp.Or(o.Timeout, DefaultTimeout)
-	c.client = &http.Client{
-		Timeout:       timeout,
-		CheckRedirect: c.checkRedirect,
-		Transport: &http.Transport{
-			Proxy:                  nil,
-			DialContext:            (&net.Dialer{Timeout: min(dialTimeout, timeout), Control: c.control}).DialContext,
-			TLSClientConfig:        o.TLS,
-			TLSHandshakeTimeout:    min(dialTimeout, timeout),
-			ResponseHeaderTimeout:  timeout,
-			MaxResponseHeaderBytes: maxHeaderBytes,
-			DisableKeepAlives:      true,
-		},
-	}
+	t := Transport(c.policy, min(dialTimeout, timeout))
+	t.TLSClientConfig = o.TLS
+	c.client = &http.Client{Timeout: timeout, CheckRedirect: c.checkRedirect, Transport: t}
 	return c
+}
+
+// policy is the client's allowed as a Policy.
+func (c *Client) policy(a netip.Addr) error {
+	if !c.allowed(a) {
+		return ErrBlocked
+	}
+	return nil
 }
 
 // HostAllowed says whether host may be downloaded from: an address the policy allows, or a
@@ -142,19 +208,6 @@ func (c *Client) CheckURL(raw string) error {
 	}
 	if !c.HostAllowed(u.Hostname()) {
 		return ErrURLLocal
-	}
-	return nil
-}
-
-// control runs on the address a connection is about to be made to, after the name was looked
-// up: DNS cannot answer a public address to a check and a private one to the connection.
-func (c *Client) control(_, address string, _ syscall.RawConn) error {
-	host, _, err := net.SplitHostPort(address)
-	if err != nil {
-		return err
-	}
-	if a, err := netip.ParseAddr(host); err != nil || !c.allowed(a) {
-		return fmt.Errorf("%w: %s", ErrBlocked, host)
 	}
 	return nil
 }

@@ -322,10 +322,10 @@ func TestList(t *testing.T) {
 	ids := w.feedIDs()
 	r.answer(500)
 	ev := events.Event{ID: ids[0], Type: events.PaymentPaid}
-	if res, err := w.s.send(ctx, w.get(all.ID), ev); err != nil || res.OK {
+	if res, _, err := w.s.send(ctx, w.get(all.ID), ev); err != nil || res.OK {
 		t.Fatalf("the failing delivery: %+v %v", res, err)
 	}
-	if res, err := w.s.send(ctx, w.get(all.ID), ev); err != nil || !res.OK {
+	if res, _, err := w.s.send(ctx, w.get(all.ID), ev); err != nil || !res.OK {
 		t.Fatalf("the delivery: %+v %v", res, err)
 	}
 	list, _ = w.s.List(ctx)
@@ -425,7 +425,7 @@ func TestLogHasARowPerEvent(t *testing.T) {
 		code            int
 		ok              bool
 	}{{"retrying", FailStatus, 500, false}, {"retrying", FailStatus, 404, false}, {"retrying", FailRedirect, 302, false}, {"delivered", "", 204, true}} {
-		res, err := w.s.send(ctx, w.get(ep.ID), ev)
+		res, _, err := w.s.send(ctx, w.get(ep.ID), ev)
 		if err != nil || res.OK != want.ok || res.Status != want.code || res.Failure != want.failure {
 			t.Fatalf("attempt %d: %+v %v", i, res, err)
 		}
@@ -439,10 +439,10 @@ func TestLogHasARowPerEvent(t *testing.T) {
 	}
 	// The event is sent once more (the panel stopped between the answer and the cursor):
 	// one row, one attempt more, and the cursor does not go back.
-	if _, err := w.s.send(ctx, w.get(ep.ID), events.Event{ID: older, Type: events.PaymentPaid}); err != nil {
+	if _, _, err := w.s.send(ctx, w.get(ep.ID), events.Event{ID: older, Type: events.PaymentPaid}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.s.send(ctx, w.get(ep.ID), ev); err != nil {
+	if _, _, err := w.s.send(ctx, w.get(ep.ID), ev); err != nil {
 		t.Fatal(err)
 	}
 	if row, _ := w.row(ep.ID, id); row.Attempts != 5 || row.Status != "delivered" {

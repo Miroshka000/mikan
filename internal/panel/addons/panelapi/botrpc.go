@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"sync"
 	"time"
@@ -90,58 +91,78 @@ var botRPC = map[string]rpcRule{
 // talkWindow: how long an account counts as talking to the bot after its last message.
 const talkWindow = 30 * time.Minute
 
+// Past talkKept noted ids the ones gone quiet are swept, once a talkSweep at most: a note comes
+// with every update, and a sweep walks every id under the lock.
+const (
+	talkKept  = 50000
+	talkSweep = time.Minute
+)
+
 // talking keeps the accounts the bot addon got updates or events about lately, and the
 // subscriptions the panel named to it by a code or an address (named).
 type talking struct {
 	mu    sync.Mutex
-	seen  map[int64]time.Time
-	named map[int64]time.Time
+	seen  recentIDs
+	named recentIDs
+	clock func() time.Time // time.Now when nil
+}
+
+func (t *talking) now() time.Time {
+	if t.clock != nil {
+		return t.clock()
+	}
+	return time.Now()
 }
 
 func (t *talking) mark(tg int64) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	note(&t.seen, tg)
+	t.seen.note(tg, t.now())
 }
 
 // name notes a subscription the panel named to the addon.
 func (t *talking) name(user int64) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	note(&t.named, user)
-}
-
-// note keeps id in m as seen now; past a size, what is older than the window goes.
-func note(m *map[int64]time.Time, id int64) {
-	if id == 0 {
-		return
-	}
-	now := time.Now()
-	if *m == nil {
-		*m = map[int64]time.Time{}
-	}
-	(*m)[id] = now
-	if len(*m) > 50000 {
-		for k, at := range *m {
-			if now.Sub(at) > talkWindow {
-				delete(*m, k)
-			}
-		}
-	}
+	t.named.note(user, t.now())
 }
 
 func (t *talking) recent(tg int64) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	at, ok := t.seen[tg]
-	return ok && time.Since(at) <= talkWindow
+	return t.seen.has(tg, t.now())
 }
 
 func (t *talking) wasNamed(user int64) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	at, ok := t.named[user]
-	return ok && time.Since(at) <= talkWindow
+	return t.named.has(user, t.now())
+}
+
+// recentIDs are the ids noted lately, each with when.
+type recentIDs struct {
+	at    map[int64]time.Time
+	swept time.Time // the last sweep
+}
+
+// note keeps id as seen at now; past talkKept ids, those older than the window go.
+func (r *recentIDs) note(id int64, now time.Time) {
+	if id == 0 {
+		return
+	}
+	if r.at == nil {
+		r.at = map[int64]time.Time{}
+	}
+	r.at[id] = now
+	if len(r.at) > talkKept && now.Sub(r.swept) >= talkSweep {
+		r.swept = now
+		maps.DeleteFunc(r.at, func(_ int64, at time.Time) bool { return now.Sub(at) > talkWindow })
+	}
+}
+
+func (r *recentIDs) has(id int64, now time.Time) bool {
+	at, ok := r.at[id]
+	return ok && now.Sub(at) <= talkWindow
 }
 
 // noteNamed reads the answer of a call that names a subscription by a code or an address

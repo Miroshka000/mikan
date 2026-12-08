@@ -34,6 +34,7 @@ import (
 	"mikan/internal/httpjson"
 	"mikan/internal/netaddr"
 	"mikan/internal/panel/dnscheck"
+	"mikan/internal/panel/safefetch"
 	"mikan/internal/panel/settings"
 )
 
@@ -55,12 +56,19 @@ type Prober struct {
 	challenges map[string]time.Time // challenge → until when it is answered
 }
 
+// probePolicy is where a probe of the panel's own client may connect: public addresses alone,
+// as the ones the watcher looks at are (tests let their loopback servers in).
+var probePolicy safefetch.Policy = safefetch.PublicOnly
+
+// client is the Client, or the prober's own on safefetch.Transport: no proxy, probePolicy on
+// the address dialled, a connection per probe so none is left open behind it.
 func (p *Prober) client() *http.Client {
 	if p.Client != nil {
 		return p.Client
 	}
-	return &http.Client{Timeout: 6 * time.Second,
-		Transport:     &http.Transport{Proxy: nil, TLSClientConfig: &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}, TLSHandshakeTimeout: 4 * time.Second},
+	t := safefetch.Transport(probePolicy, 4*time.Second)
+	t.TLSClientConfig = &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}
+	return &http.Client{Timeout: 6 * time.Second, Transport: t,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 
@@ -350,12 +358,13 @@ func (w *Watcher) find(ctx context.Context, saved netip.Addr, port int, domain s
 var EchoServices = []string{"https://api.ipify.org", "https://ipv4.icanhazip.com", "https://ifconfig.me/ip"}
 
 // Egress asks the echo services in turn for the IPv4 address the server's connections
-// leave from.
+// leave from: over safefetch.Transport, to public addresses alone and with no connection left
+// open, and over IPv4.
 func Egress(ctx context.Context) (netip.Addr, error) {
-	c := &http.Client{Timeout: 6 * time.Second, Transport: &http.Transport{Proxy: nil, ForceAttemptHTTP2: true,
-		DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
-			return (&net.Dialer{Timeout: 4 * time.Second}).DialContext(ctx, "tcp4", addr)
-		}}}
+	d := safefetch.Dialer(safefetch.PublicOnly, 4*time.Second)
+	t := safefetch.Transport(safefetch.PublicOnly, 4*time.Second)
+	t.DialContext = func(ctx context.Context, _, addr string) (net.Conn, error) { return d.DialContext(ctx, "tcp4", addr) }
+	c := &http.Client{Timeout: 6 * time.Second, Transport: t}
 	last := errors.New("no echo service answered")
 	for _, u := range EchoServices {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)

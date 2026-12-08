@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -88,14 +89,14 @@ func (h *handlers) torrentView(ctx context.Context) (TorrentView, error) {
 	if len(c.Exempt) == 0 {
 		return v, nil
 	}
-	users, err := h.d.Store.Q.ListUsers(ctx)
+	// The exempt users alone: a user deleted since is no longer there to name.
+	users, err := h.d.Store.Q.ListUsersByIDs(ctx, c.Exempt)
 	if err != nil {
 		return v, err
 	}
-	for _, u := range users {
-		if c.IsExempt(u.ID) {
-			v.Exempt = append(v.Exempt, TorrentUser{ID: u.ID, Name: u.Name})
-		}
+	// Newest first, as the users' list shows them.
+	for _, u := range slices.Backward(users) {
+		v.Exempt = append(v.Exempt, TorrentUser{ID: u.ID, Name: u.Name})
 	}
 	return v, nil
 }

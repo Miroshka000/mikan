@@ -397,15 +397,45 @@ func (d *Devices) Banned(ctx context.Context, userID int64, hwid string) (bool, 
 	return err == nil && !until.Valid, err
 }
 
+// idleBatch bounds the idle devices one transaction forgets: a backlog goes over a few short
+// transactions, not one serializable transaction over every idle device at once.
+const idleBatch = 100
+
 // ForgetIdle forgets the devices not seen for DeviceIdle and burns their keys: nobody
 // frees the places of devices that were sold, lost or reinstalled, and each took a slot of
 // the pool. It returns how many it forgot.
 func (d *Devices) ForgetIdle(ctx context.Context) (int, error) {
 	now := d.now()
-	n := 0
-	err := d.st.Tx(ctx, func(q *db.Queries) error {
-		n = 0
-		devs, err := q.ListIdleBoundDevices(ctx, now.Add(-DeviceIdle).Unix())
+	total := 0
+	var err error
+	for {
+		var chosen, n int
+		chosen, n, err = d.forgetIdleBatch(ctx, now)
+		total += n
+		if err != nil || chosen < idleBatch {
+			break
+		}
+	}
+	// The batches forgotten before a failure are forgotten all the same.
+	if total > 0 {
+		d.hub.Kick()
+		d.changes.PoliciesChanged()
+	}
+	return total, err
+}
+
+// forgetIdleBatch forgets up to idleBatch of the idle devices and says how many it chose and
+// how many it forgot. They are chosen before the transaction: last_seen has no index, and
+// a scan of the table on a serializable transaction would lock all of it against the devices
+// bound meanwhile. The transaction forgets the chosen ones still idle, by their ids.
+func (d *Devices) forgetIdleBatch(ctx context.Context, now time.Time) (chosen, forgotten int, err error) {
+	before := now.Add(-DeviceIdle).Unix()
+	ids, err := d.st.Q.ListIdleBoundDeviceIDs(ctx, db.ListIdleBoundDeviceIDsParams{Before: before, Lim: idleBatch})
+	if err != nil || len(ids) == 0 {
+		return 0, 0, err
+	}
+	err = d.st.Tx(ctx, func(q *db.Queries) error {
+		devs, err := q.DeleteIdleBoundDevices(ctx, db.DeleteIdleBoundDevicesParams{Ids: ids, Before: before})
 		if err != nil {
 			return err
 		}
@@ -416,21 +446,17 @@ func (d *Devices) ForgetIdle(ctx context.Context) (int, error) {
 					return err
 				}
 			}
-			if err := q.DeleteBoundDevice(ctx, dev.ID); err != nil {
-				return err
-			}
 			if err := emitDevice(ctx, q, now, events.DeviceUnbound, dev.UserID, dev, events.UnboundIdle); err != nil {
 				return err
 			}
-			n++
 		}
+		forgotten = len(devs)
 		return nil
 	})
-	if err == nil && n > 0 {
-		d.hub.Kick()
-		d.changes.PoliciesChanged()
+	if err != nil {
+		return len(ids), 0, err
 	}
-	return n, err
+	return len(ids), forgotten, nil
 }
 
 // burnDevices burns the slots of a user's devices with ids and forgets all devices, telling

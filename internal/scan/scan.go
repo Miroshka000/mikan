@@ -178,6 +178,11 @@ func resolvesTo(ctx context.Context, name, ip string, o Options) bool {
 	return false
 }
 
+// classify names why a dial or a handshake failed. A refused connection is told by its words:
+// the error of the dial is ECONNREFUSED on Linux and WSAECONNREFUSED on Windows, which
+// errors.Is does not take for it, and "refused" is in both texts. A site without TLS 1.3
+// is too: crypto/tls words the peer's protocol_version alert and its own refusal of an older
+// version alike, and gives neither a type over TCP.
 func classify(err error) string {
 	var ne net.Error
 	switch {

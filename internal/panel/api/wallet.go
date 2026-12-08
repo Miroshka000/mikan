@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"net/http"
 	"strconv"
@@ -113,14 +114,10 @@ func (h *handlers) registerWallet() {
 		Tags: tags, Responses: map[string]*huma.Response{"200": {Description: "Картинка", Content: map[string]*huma.MediaType{"image/*": {}}}}}, h.topupPhoto)
 }
 
-func (h *handlers) viewTopup(ctx context.Context, t db.Topup) TopupView {
-	v := TopupView{ID: t.ID, TgID: t.TgID, Amount: t.Amount, Currency: t.Currency, Status: t.Status, Photo: t.Photo != "", Reason: t.Reason,
-		CreatedAt: store.Time(t.CreatedAt), DecidedAt: store.TimePtr(t.DecidedAt)}
-	if c, err := h.d.Store.Q.GetTgChat(ctx, t.TgID); err == nil {
-		v.TgUsername = c.Username
-	}
-	v.Balance, _ = h.d.Billing.BalanceOf(ctx, t.TgID)
-	return v
+// topupView is a top-up beside its account's name in Telegram and balance now.
+func topupView(t db.Topup, username string, balance int64) TopupView {
+	return TopupView{ID: t.ID, TgID: t.TgID, TgUsername: username, Amount: t.Amount, Currency: t.Currency, Status: t.Status, Photo: t.Photo != "",
+		Reason: t.Reason, CreatedAt: store.Time(t.CreatedAt), DecidedAt: store.TimePtr(t.DecidedAt), Balance: balance}
 }
 
 func (h *handlers) listTopups(ctx context.Context, in *listTopupsInput) (*topupsOutput, error) {
@@ -130,8 +127,8 @@ func (h *handlers) listTopups(ctx context.Context, in *listTopupsInput) (*topups
 	}
 	out := &topupsOutput{}
 	out.Body.Items = make([]TopupView, 0, len(rows))
-	for _, t := range rows {
-		out.Body.Items = append(out.Body.Items, h.viewTopup(ctx, t))
+	for _, r := range rows {
+		out.Body.Items = append(out.Body.Items, topupView(r.Topup, r.TgUsername, r.Balance))
 	}
 	if out.Body.Pending, err = h.d.Store.Q.CountPendingTopups(ctx); err != nil {
 		return nil, err
@@ -153,7 +150,14 @@ func (h *handlers) decideTopup(ctx context.Context, in *decideTopupInput) (*topu
 	}
 	h.audit(ctx, admin, "balance.topup", "tg", strconv.FormatInt(t.TgID, 10), map[string]any{"topup": t.ID, "status": t.Status, "amount": t.Amount,
 		"currency": t.Currency, "balance": balance, "reason": reason})
-	return &topupOutput{Body: h.viewTopup(ctx, t)}, nil
+	// The decision stands: a name that does not read only leaves the answer without it.
+	var username string
+	if c, err := h.d.Store.Q.GetTgChat(ctx, t.TgID); err == nil {
+		username = c.Username
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		h.d.Log.Warn("topups: the account's chat", "tg", t.TgID, "err", err)
+	}
+	return &topupOutput{Body: topupView(t, username, balance)}, nil
 }
 
 func (h *handlers) balanceView(ctx context.Context, tgID int64) (BalanceView, error) {

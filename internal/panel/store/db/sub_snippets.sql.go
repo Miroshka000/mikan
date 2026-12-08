@@ -81,26 +81,6 @@ func (q *Queries) GetSubSnippet(ctx context.Context, id int64) (SubSnippet, erro
 	return i, err
 }
 
-const getSubSnippetBySlug = `-- name: GetSubSnippetBySlug :one
-SELECT id, slug, name, core, description, body, created_at, updated_at FROM sub_snippets WHERE slug = $1
-`
-
-func (q *Queries) GetSubSnippetBySlug(ctx context.Context, slug string) (SubSnippet, error) {
-	row := q.db.QueryRowContext(ctx, getSubSnippetBySlug, slug)
-	var i SubSnippet
-	err := row.Scan(
-		&i.ID,
-		&i.Slug,
-		&i.Name,
-		&i.Core,
-		&i.Description,
-		&i.Body,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
 const listSubSnippets = `-- name: ListSubSnippets :many
 SELECT id, slug, name, core, description, body, created_at, updated_at FROM sub_snippets ORDER BY core, name, id
 `

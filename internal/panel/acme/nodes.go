@@ -153,7 +153,7 @@ func (n *Nodes) journal(id int64) *journal {
 func (n *Nodes) journalLocked(id int64) *journal {
 	j := n.journals[id]
 	if j == nil {
-		j = newJournal(n.dir(id))
+		j = newJournal(n.dir(id), n.log)
 		n.journals[id] = j
 	}
 	return j

@@ -19,7 +19,8 @@ import (
 // geosite.dat is v2ray's GeoSiteList, which the core reads: a GeoSite per list (field 1),
 // each a name (country_code, field 1) and its domains (field 2), each a Domain of a type
 // (field 1), a value (field 2) and attributes (field 3, their key in field 1). The panel
-// keeps where each list lies and reads one when a route test asks for it.
+// keeps where each list lies and reads one the first time a route test asks for it, then keeps
+// it parsed beside the base (siteList).
 
 var errFormat = errors.New("geo: the file is not a base of its kind")
 
@@ -42,7 +43,8 @@ type span struct{ off, size int64 }
 type siteDomain struct {
 	kind  uint64
 	value string
-	attrs []string // in lower case
+	attrs []string       // in lower case
+	re    *regexp.Regexp // a regular expression's, once prepared; nil when it does not compile
 }
 
 // indexSites reads the file a list at a time, every list checked whole.
@@ -206,21 +208,51 @@ func attributeKey(msg []byte) string {
 // domain of it that counts must have ("google@cn").
 func (b *base) matchSite(name, host string) (bool, error) {
 	parts := strings.Split(strings.ToLower(name), "@")
-	sp, ok := b.sites[strings.TrimSpace(parts[0])]
-	if !ok {
-		return false, nil
-	}
-	msg, err := readSpan(b.path, sp)
+	list, err := b.siteList(strings.TrimSpace(parts[0]))
 	if err != nil {
 		return false, err
 	}
-	attrs := slices.DeleteFunc(parts[1:], func(a string) bool { return strings.TrimSpace(a) == "" })
+	var attrs []string
+	for _, a := range parts[1:] {
+		if a = strings.TrimSpace(a); a != "" {
+			attrs = append(attrs, a)
+		}
+	}
 	host = strings.ToLower(strings.TrimSuffix(host, "."))
-	matched := false
-	_, err = readSite(msg, func(d siteDomain) {
-		matched = matched || d.hasAll(attrs) && d.matches(host)
-	})
-	return matched, err
+	return slices.ContainsFunc(list, func(d siteDomain) bool { return d.hasAll(attrs) && d.matches(host) }), nil
+}
+
+// maxParsedLists bounds the lists a base keeps parsed: a route test names a few, and a base
+// holds a thousand and more.
+const maxParsedLists = 32
+
+// siteList is the list of the name, read from the file and parsed once for as long as the base
+// is in force (a newer download is a base of its own); nil when the base has none of the name.
+func (b *base) siteList(name string) ([]siteDomain, error) {
+	sp, ok := b.sites[name]
+	if !ok {
+		return nil, nil
+	}
+	b.parsedMu.Lock()
+	list, ok := b.parsed[name]
+	b.parsedMu.Unlock()
+	if ok {
+		return list, nil
+	}
+	msg, err := readSpan(b.path, sp)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := readSite(msg, func(d siteDomain) { list = append(list, d.prepared()) }); err != nil {
+		return nil, err
+	}
+	b.parsedMu.Lock()
+	defer b.parsedMu.Unlock()
+	if b.parsed == nil || len(b.parsed) >= maxParsedLists {
+		b.parsed = map[string][]siteDomain{}
+	}
+	b.parsed[name] = list
+	return list, nil
 }
 
 func readSpan(path string, sp span) ([]byte, error) {
@@ -236,28 +268,37 @@ func readSpan(path string, sp span) ([]byte, error) {
 
 func (d siteDomain) hasAll(attrs []string) bool {
 	for _, a := range attrs {
-		if !slices.Contains(d.attrs, strings.TrimSpace(a)) {
+		if !slices.Contains(d.attrs, a) {
 			return false
 		}
 	}
 	return true
 }
 
-// matches says whether host is d, as the core matches a domain of its type.
+// prepared is d as a match takes it: a name in lower case, a regular expression compiled. A
+// pattern longer than maxRegexp, or one Go's regexp does not take, matches nothing.
+func (d siteDomain) prepared() siteDomain {
+	if d.kind != domainRegex {
+		d.value = strings.ToLower(d.value)
+	} else if len(d.value) <= maxRegexp {
+		if re, err := regexp.Compile(d.value); err == nil {
+			d.re = re
+		}
+	}
+	return d
+}
+
+// matches says whether host, in lower case, is d (prepared), as the core matches a domain of
+// its type.
 func (d siteDomain) matches(host string) bool {
-	v := d.value
 	switch d.kind {
 	case domainPlain:
-		return strings.Contains(host, strings.ToLower(v))
+		return strings.Contains(host, d.value)
 	case domainSuffix:
-		v = strings.ToLower(v)
-		return host == v || strings.HasSuffix(host, "."+v)
+		rest, ok := strings.CutSuffix(host, d.value)
+		return ok && (rest == "" || strings.HasSuffix(rest, "."))
 	case domainFull:
-		return host == strings.ToLower(v)
+		return host == d.value
 	}
-	if len(v) > maxRegexp {
-		return false
-	}
-	re, err := regexp.Compile(v)
-	return err == nil && re.MatchString(host)
+	return d.re != nil && d.re.MatchString(host)
 }

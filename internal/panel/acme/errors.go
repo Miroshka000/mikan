@@ -98,9 +98,12 @@ func Classify(err error, own []netip.Addr, now time.Time) Problem {
 	case errors.As(err, &pd):
 		p.Code = problemCode(pd, own, errors.As(err, &reg))
 	case errors.As(err, &reg) && strings.Contains(err.Error(), "eab"):
-		// lego could not sign the binding: the HMAC key is not one.
+		// lego could not sign the binding: the HMAC key is not one. lego says so in words
+		// alone ("error signing eab content"), around go-jose's errors, which have no type.
 		p.Code = CodeEABInvalid
 	default:
+		// What is left has no type to tell it by: lego's own words (a rate limit it read off
+		// a page, its requests to the CA), with the network's error inside as text.
 		s := err.Error()
 		switch {
 		case strings.Contains(s, "address already in use"):

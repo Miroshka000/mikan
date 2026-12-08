@@ -478,6 +478,41 @@ func (q *Queries) ListNoticeSubscriptions(ctx context.Context, now int64) ([]Lis
 	return items, nil
 }
 
+const listTgNoticesOf = `-- name: ListTgNoticesOf :many
+SELECT user_id, kind, period FROM tg_notices WHERE user_id = ANY($1::bigint[])
+`
+
+type ListTgNoticesOfRow struct {
+	UserID int64
+	Kind   string
+	Period int64
+}
+
+// The notices told to these subscriptions, as long as they are remembered: one read for a
+// round of notices.
+func (q *Queries) ListTgNoticesOf(ctx context.Context, userIds []int64) ([]ListTgNoticesOfRow, error) {
+	rows, err := q.db.QueryContext(ctx, listTgNoticesOf, pq.Array(userIds))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTgNoticesOfRow{}
+	for rows.Next() {
+		var i ListTgNoticesOfRow
+		if err := rows.Scan(&i.UserID, &i.Kind, &i.Period); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockBuyerInvoices = `-- name: LockBuyerInvoices :exec
 SELECT pg_advisory_xact_lock(hashtextextended('mikan-invoice:' || CAST($1 AS BIGINT), 0))
 `
@@ -921,23 +956,6 @@ func (q *Queries) SumUserTraffic(ctx context.Context) (SumUserTrafficRow, error)
 	var i SumUserTrafficRow
 	err := row.Scan(&i.Up, &i.Down)
 	return i, err
-}
-
-const tgNoticeSent = `-- name: TgNoticeSent :one
-SELECT EXISTS (SELECT 1 FROM tg_notices WHERE user_id = $1 AND kind = $2 AND period = $3)
-`
-
-type TgNoticeSentParams struct {
-	UserID int64
-	Kind   string
-	Period int64
-}
-
-func (q *Queries) TgNoticeSent(ctx context.Context, arg TgNoticeSentParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, tgNoticeSent, arg.UserID, arg.Kind, arg.Period)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
 }
 
 const upsertDevices = `-- name: UpsertDevices :exec

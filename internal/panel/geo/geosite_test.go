@@ -2,10 +2,12 @@ package geo
 
 import (
 	"errors"
+	"fmt"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 
 	"mikan/internal/nodeapi"
@@ -126,5 +128,66 @@ func TestGeoIP(t *testing.T) {
 		if _, err := openBase(nodeapi.GeoIP, writeBase(t, "geoip.metadb", raw)); !errors.Is(err, errFormat) {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+// A list is read from the file and parsed once for as long as its base is in force: the
+// next match of it reads nothing, and a base keeps so many lists parsed at most.
+func TestGeositeListIsParsedOnce(t *testing.T) {
+	lists := slices.Clone(testSites)
+	for i := range maxParsedLists + 8 {
+		lists = append(lists, testList{fmt.Sprintf("list-%d", i), []siteDomain{{kind: domainFull, value: fmt.Sprintf("site-%d.example", i)}}})
+	}
+	raw := geositeFile(lists...)
+	path := writeBase(t, "geosite.dat", raw)
+	b, err := openBase(nodeapi.GeoSite, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := b.matchSite("google", "ads7.example.com"); err != nil || !ok {
+		t.Fatalf("first match: %v %v", ok, err)
+	}
+	// The list's bytes no longer read as a list: a match that read them again would fail.
+	sp := b.sites["google"]
+	broken := slices.Clone(raw)
+	clear(broken[sp.off : sp.off+sp.size])
+	if err := os.WriteFile(path, broken, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		host string
+		want bool
+	}{{"ads7.example.com", true}, {"Maps.Google.com.", true}, {"notgoogle.com", false}} {
+		if ok, err := b.matchSite("google", c.host); err != nil || ok != c.want {
+			t.Fatalf("%s from the parsed list: %v %v, want %v", c.host, ok, err, c.want)
+		}
+	}
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for i := range maxParsedLists + 8 {
+		if ok, err := b.matchSite(fmt.Sprintf("list-%d", i), fmt.Sprintf("site-%d.example", i)); err != nil || !ok {
+			t.Fatalf("list-%d: %v %v", i, ok, err)
+		}
+	}
+	if n := len(b.parsed); n > maxParsedLists {
+		t.Fatalf("%d lists kept parsed, at most %d", n, maxParsedLists)
+	}
+}
+
+// A new download is a base of its own: what the old one parsed of a list does not answer for it.
+func TestGeositeNewBaseParsesAfresh(t *testing.T) {
+	k := newGeoKit(t)
+	m := k.configured()
+	k.refresh(m, nodeapi.GeoSite)
+	if !m.MatchSite("google", "google.com") {
+		t.Fatal("the first base")
+	}
+	moved := slices.Clone(testSites)
+	moved[0] = testList{"GOOGLE", []siteDomain{{kind: domainSuffix, value: "google.example"}}}
+	k.serve("/geosite.dat", geositeFile(moved...))
+	k.refresh(m, nodeapi.GeoSite)
+	if m.MatchSite("google", "google.com") || !m.MatchSite("google", "www.google.example") {
+		t.Fatal("the new base answers by the old one's list")
 	}
 }

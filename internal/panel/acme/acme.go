@@ -100,7 +100,7 @@ func New(dataDir string, holder *tlscert.Holder, fallback *tls.Certificate, set 
 	root := filepath.Join(dataDir, "tls", "acme")
 	m := &Manager{dir: root, iss: newIssuer(root, set), holder: holder, fallback: fallback,
 		set: set, log: log, now: now, wake: make(chan struct{}, 1), challenge: acmechallenge.New(listen), customDir: filepath.Join(dataDir, "tls", "custom"),
-		journal: newJournal(root), ownChallenge: true}
+		journal: newJournal(root, log), ownChallenge: true}
 	m.status.Store(&Status{Kind: "self-signed", WantCA: CALetsEncrypt, CheckedAt: now()})
 	return m
 }
@@ -112,7 +112,7 @@ func New(dataDir string, holder *tlscert.Holder, fallback *tls.Certificate, set 
 func NewSub(dataDir string, holder *tlscert.Holder, set *settings.Settings, challenge *acmechallenge.Server, log *slog.Logger, now func() time.Time) *Manager {
 	root := filepath.Join(dataDir, "tls", "sub", "acme")
 	m := &Manager{dir: root, iss: newIssuer(root, set), holder: holder, set: set, log: log, now: now, wake: make(chan struct{}, 1),
-		challenge: challenge, customDir: filepath.Join(dataDir, "tls", "sub", "custom"), journal: newJournal(root), sub: true}
+		challenge: challenge, customDir: filepath.Join(dataDir, "tls", "sub", "custom"), journal: newJournal(root, log), sub: true}
 	m.status.Store(&Status{Kind: "off", WantCA: CALetsEncrypt, CheckedAt: now()})
 	return m
 }

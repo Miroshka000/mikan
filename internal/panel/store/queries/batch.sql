@@ -194,8 +194,10 @@ WHERE COALESCE(c.blocked, 0) = 0
   AND NOT EXISTS (SELECT 1 FROM user_starts s WHERE s.user_id = users.id)
 ORDER BY users.id;
 
--- name: TgNoticeSent :one
-SELECT EXISTS (SELECT 1 FROM tg_notices WHERE user_id = $1 AND kind = $2 AND period = $3);
+-- name: ListTgNoticesOf :many
+-- The notices told to these subscriptions, as long as they are remembered: one read for a
+-- round of notices.
+SELECT user_id, kind, period FROM tg_notices WHERE user_id = ANY(sqlc.arg(user_ids)::bigint[]);
 
 -- name: InboundEventsAfter :many
 -- The automatic changes after a cursor, oldest first, a page at a time.

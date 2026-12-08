@@ -72,6 +72,11 @@ func (h *handlers) checkTarget(ctx context.Context, in *checkTargetInput) (*chec
 		return nil, huma.Error422UnprocessableEntity("bad_dest", &huma.ErrorDetail{Location: "body.dest", Message: "dest_format"})
 	case errors.Is(err, targets.ErrPrivateDest):
 		return nil, huma.Error422UnprocessableEntity("bad_dest", &huma.ErrorDetail{Location: "body.dest", Message: "reality_dest_private"})
+	case errors.Is(err, targets.ErrNodeTooOld):
+		return nil, huma.Error409Conflict("node_too_old")
+	case errors.Is(err, targets.ErrNodeNoAnswer):
+		h.d.Log.Warn("target check", "node", in.NodeID, "err", err)
+		return nil, huma.Error502BadGateway("node_no_answer")
 	case err != nil:
 		return nil, err
 	}

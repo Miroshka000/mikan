@@ -32,7 +32,8 @@ type Backend interface {
 	tgbot.Backend
 	// Notices are the subscriptions that may get a notice now.
 	Notices(ctx context.Context, now time.Time) ([]db.ListNoticeSubscriptionsRow, error)
-	NoticeSent(ctx context.Context, userID int64, kind string, period int64) (bool, error)
+	// NoticesTold are the notices these subscriptions were told, as long as they are remembered.
+	NoticesTold(ctx context.Context, userIDs []int64) ([]db.ListTgNoticesOfRow, error)
 	NoticeDelivered(ctx context.Context, userID int64, kind string, period int64, at time.Time) error
 	PruneNotices(ctx context.Context, before time.Time) error
 	// BroadcastTargets are the accounts a broadcast goes to.
@@ -363,8 +364,8 @@ func (l *Local) Notices(ctx context.Context, now time.Time) ([]db.ListNoticeSubs
 	return l.Store.Q.ListNoticeSubscriptions(ctx, now.Unix())
 }
 
-func (l *Local) NoticeSent(ctx context.Context, userID int64, kind string, period int64) (bool, error) {
-	return l.Store.Q.TgNoticeSent(ctx, db.TgNoticeSentParams{UserID: userID, Kind: kind, Period: period})
+func (l *Local) NoticesTold(ctx context.Context, userIDs []int64) ([]db.ListTgNoticesOfRow, error) {
+	return l.Store.Q.ListTgNoticesOf(ctx, userIDs)
 }
 
 func (l *Local) NoticeDelivered(ctx context.Context, userID int64, kind string, period int64, at time.Time) error {

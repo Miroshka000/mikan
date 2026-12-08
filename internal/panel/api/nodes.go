@@ -18,12 +18,12 @@ import (
 
 	"mikan/internal/nodeapi"
 	"mikan/internal/panel/domain"
+	"mikan/internal/panel/nodesync"
 	"mikan/internal/panel/nodeupdate"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/subsrc"
-	"mikan/internal/panel/tgate"
 	"mikan/internal/release"
 )
 
@@ -198,57 +198,14 @@ type nodeIDInput struct {
 	ID int64 `path:"id" minimum:"1"`
 }
 
-type orderNodesInput struct {
-	Body struct {
-		IDs []int64 `json:"ids" minItems:"1" maxItems:"1000" doc:"Все ноды панели, каждая один раз. Их серверы встают в подписках блоками в этом порядке, серверы одной ноды — как шли"`
-	}
-}
-
 func (h *handlers) registerNodes() {
 	huma.Register(h.api, huma.Operation{OperationID: "list-nodes", Method: http.MethodGet, Path: "/api/v1/nodes", Summary: "Ноды", Tags: []string{"node"}}, h.listNodes)
 	huma.Register(h.api, huma.Operation{OperationID: "create-node", Metadata: sessionOnly, Extensions: sessionOnlyExt, Method: http.MethodPost, Path: "/api/v1/nodes", Summary: "Добавить ноду", Tags: []string{"node"}, DefaultStatus: http.StatusCreated}, h.createNode)
 	huma.Register(h.api, huma.Operation{OperationID: "update-node", Metadata: sessionOnly, Extensions: sessionOnlyExt, Method: http.MethodPatch, Path: "/api/v1/nodes/{id}", Summary: "Изменить ноду", Tags: []string{"node"}}, h.updateNode)
 	huma.Register(h.api, huma.Operation{OperationID: "rekey-node", Metadata: sessionOnly, Extensions: sessionOnlyExt, Method: http.MethodPost, Path: "/api/v1/nodes/{id}/key", Summary: "Выпустить новый ключ ноды (старый перестаёт работать)", Tags: []string{"node"}}, h.rekeyNode)
 	huma.Register(h.api, huma.Operation{OperationID: "seed-node-defaults", Metadata: sessionOnly, Extensions: sessionOnlyExt, Method: http.MethodPost, Path: "/api/v1/nodes/{id}/defaults", Summary: "Досоздать подключения по умолчанию на ноде", Tags: []string{"node"}}, h.seedNodeDefaults)
-	huma.Register(h.api, huma.Operation{OperationID: "order-nodes", Method: http.MethodPut, Path: "/api/v1/nodes/order", Summary: "Порядок нод в подписке", Tags: []string{"node"}, DefaultStatus: http.StatusNoContent}, h.orderNodes)
-	huma.Register(h.api, huma.Operation{OperationID: "delete-node", Method: http.MethodDelete, Path: "/api/v1/nodes/{id}", Summary: "Удалить ноду", Tags: []string{"node"}, DefaultStatus: http.StatusNoContent}, h.deleteNode)
-}
-
-// orderNodes sets the order of the nodes, and their servers go with them in the
-// subscriptions, a node's as they were: the list must be every node once, so a stale page of
-// the admin cannot silently drop or duplicate one.
-func (h *handlers) orderNodes(ctx context.Context, in *orderNodesInput) (*struct{}, error) {
-	ids := in.Body.IDs
-	err := h.d.Store.Tx(ctx, func(q *db.Queries) error {
-		if err := q.LockSubOrder(ctx); err != nil {
-			return err
-		}
-		nodes, err := q.ListNodes(ctx)
-		if err != nil {
-			return err
-		}
-		have := make([]int64, len(nodes))
-		for i, n := range nodes {
-			have[i] = n.ID
-		}
-		if err := setOrder(ids, have, "node_order_mismatch", func(id, place int64) error {
-			return q.SetNodeSort(ctx, db.SetNodeSortParams{Sort: place, ID: id})
-		}); err != nil {
-			return err
-		}
-		rows, err := q.ListHostsInOrder(ctx)
-		if err != nil {
-			return err
-		}
-		return moveServers(ctx, q, rows, ids)
-	})
-	if err != nil {
-		return nil, err
-	}
-	// The subscription's server list is built again from the new order.
-	h.nodesChanged()
-	h.audit(ctx, sessionOf(ctx).AdminID, "node.order", "node", "", map[string]any{"ids": ids})
-	return nil, nil
+	huma.Register(h.api, huma.Operation{OperationID: "order-nodes", Metadata: sessionOnly, Extensions: sessionOnlyExt, Method: http.MethodPut, Path: "/api/v1/nodes/order", Summary: "Порядок нод в подписке", Tags: []string{"node"}, DefaultStatus: http.StatusNoContent}, h.orderNodes)
+	huma.Register(h.api, huma.Operation{OperationID: "delete-node", Metadata: sessionOnly, Extensions: sessionOnlyExt, Method: http.MethodDelete, Path: "/api/v1/nodes/{id}", Summary: "Удалить ноду", Tags: []string{"node"}, DefaultStatus: http.StatusNoContent}, h.deleteNode)
 }
 
 func (h *handlers) viewNode(ctx context.Context, n db.Node, inbounds []db.Inbound) NodeInfo {
@@ -283,12 +240,17 @@ func (h *handlers) viewNode(ctx context.Context, n db.Node, inbounds []db.Inboun
 	v.EgressIPVersion, v.Country = n.EgressIpVersion, n.Country
 	v.Certificate = h.nodeCertView(n.ID, v.Host)
 	v.TLS = h.nodeTLSView(ctx, n)
-	if h.d.Nodes == nil {
-		return v
+	if h.d.Nodes != nil {
+		h.nodeHealthView(ctx, &v, n.ID)
 	}
-	hv, ok := h.d.Nodes.Health(n.ID)
+	return v
+}
+
+// nodeHealthView fills in how node id answered the panel's last check, if it was checked.
+func (h *handlers) nodeHealthView(ctx context.Context, v *NodeInfo, id int64) {
+	hv, ok := h.d.Nodes.Health(id)
 	if !ok || hv.CheckedAt.IsZero() {
-		return v
+		return
 	}
 	t := hv.CheckedAt
 	v.CheckedAt = &t
@@ -296,7 +258,7 @@ func (h *handlers) viewNode(ctx context.Context, n db.Node, inbounds []db.Inboun
 		last := hv.LastOK
 		v.LastOKAt = &last
 	}
-	if hello, ok := h.d.Nodes.Hello(n.ID); ok {
+	if hello, ok := h.d.Nodes.Hello(id); ok {
 		v.Hello = helloView(hello)
 	}
 	if !hv.OK {
@@ -305,7 +267,7 @@ func (h *handlers) viewNode(ctx context.Context, n db.Node, inbounds []db.Inboun
 			since := hv.Since
 			v.ErrorSince = &since
 		}
-		return v
+		return
 	}
 	if hv.Skew != nil {
 		s := int64(math.Round(hv.Skew.Seconds()))
@@ -323,6 +285,13 @@ func (h *handlers) viewNode(ctx context.Context, n db.Node, inbounds []db.Inboun
 			v.ListenersOK++
 		}
 	}
+	nodeHealthErrors(v, hv)
+	h.nodeUpdateView(ctx, v, nodeupdate.Reported(hv.Health.Update))
+}
+
+// nodeHealthErrors fills in why the node could not do what it was told: close its API, take
+// port 80 or 443, or serve its own site.
+func nodeHealthErrors(v *NodeInfo, hv nodesync.HealthView) {
 	if l := hv.Health.APILock; v.APILockdown && !v.Local && l != nil && !l.OK {
 		v.APILockError = l.Error
 	}
@@ -335,8 +304,6 @@ func (h *handlers) viewNode(ctx context.Context, n db.Node, inbounds []db.Inboun
 	if s := hv.Health.SelfSteal; s != nil && !s.OK {
 		v.SelfStealError = s.Error
 	}
-	h.nodeUpdateView(ctx, &v, nodeupdate.Reported(hv.Health.Update))
-	return v
 }
 
 func (h *handlers) listNodes(ctx context.Context, in *listNodesInput) (*nodesOutput, error) {
@@ -440,43 +407,8 @@ func (h *handlers) getNode(ctx context.Context, id int64) (db.Node, error) {
 
 func (h *handlers) updateNode(ctx context.Context, in *patchNodeInput) (*nodeInfoOutput, error) {
 	b := in.Body
-	// A node's address and domain are where its clients go, its IPv6 address where the other
-	// nodes' cascades go, and its open ports what they reach on the server itself: the admin's
-	// alone, or an operator's in the extended mode. The form sends them as they are, so only
-	// a change is refused.
-	if _, ok := supportGrantOf(ctx); ok && (b.Host != nil || b.Domain != nil || b.OwnPorts != nil || b.IPv6Host != nil) {
-		cur, err := h.d.Store.Q.GetNode(ctx, in.ID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, huma.Error404NotFound("not_found")
-		}
-		if err != nil {
-			return nil, err
-		}
-		if b.Host != nil && strings.TrimSpace(*b.Host) != cur.PublicHost {
-			if err := requireSession(ctx, "host"); err != nil {
-				return nil, err
-			}
-		}
-		if b.Domain != nil && strings.TrimSpace(*b.Domain) != cur.Domain {
-			if err := requireSession(ctx, "domain"); err != nil {
-				return nil, err
-			}
-		}
-		if b.OwnPorts != nil {
-			ports, err := domain.NormalizeOwnPorts(*b.OwnPorts)
-			if err != nil || !slices.Equal(ports, cur.OwnPorts) {
-				if err := requireSession(ctx, "own_ports"); err != nil {
-					return nil, err
-				}
-			}
-		}
-		if b.IPv6Host != nil {
-			if host, err := domain.NormalizeIPv6Host(*b.IPv6Host); err != nil || host != cur.Ipv6Host {
-				if err := requireSession(ctx, "ipv6_host"); err != nil {
-					return nil, err
-				}
-			}
-		}
+	if err := h.mayChangeNodeReach(ctx, in); err != nil {
+		return nil, err
 	}
 	var billing *domain.NodeBilling
 	if b.Billing != nil {
@@ -494,44 +426,17 @@ func (h *handlers) updateNode(ctx context.Context, in *patchNodeInput) (*nodeInf
 	rest := b
 	rest.CustomFields = nil
 	if reflect.ValueOf(rest).IsZero() && b.CustomFields != nil {
-		if _, err := h.getNode(ctx, in.ID); err != nil {
-			return nil, err
-		}
-		if err := h.d.Store.Tx(ctx, func(q *db.Queries) error { return setNodeFields(ctx, q, in.ID, fields) }); err != nil {
-			return nil, err
-		}
-		h.audit(ctx, sessionOf(ctx).AdminID, "node.update", "node", strconv.FormatInt(in.ID, 10), map[string]any{"custom_fields": slices.Sorted(maps.Keys(b.CustomFields))})
-		return h.nodeInfo(ctx, in.ID)
+		return h.updateNodeFields(ctx, in.ID, b.CustomFields, fields)
 	}
-	rules, err := h.nodeRules(ctx)
+	n, err := h.patchNode(ctx, in, billing)
 	if err != nil {
 		return nil, err
 	}
-	if err := h.checkEgress(ctx, in.ID, b.EgressIPVersion); err != nil {
-		return nil, err
-	}
-	formerDomain := ""
-	if b.Domain != nil {
-		cur, err := h.getNode(ctx, in.ID)
-		if err != nil {
-			return nil, err
-		}
-		formerDomain = cur.Domain
-	}
-	n, err := domain.UpdateNode(ctx, h.d.Store, in.ID, domain.NodePatch{Name: b.Name, PublicName: b.PublicName, Host: b.Host, Domain: b.Domain,
-		Enabled: b.Enabled, FairShare: b.FairShare, ChannelMbps: b.ChannelMbps, HTTPRedirect: b.HTTPRedirect, SNIRouter: b.SNIRouter, SNIByKey: b.SNIByKey, FrontPage: b.FrontPage, InAuto: b.InAuto, Billing: billing, APILockdown: b.APILockdown, APIAllow: b.APIAllow, OwnPorts: b.OwnPorts, Tags: b.Tags, Mode: b.Mode,
-		IPv6Host: b.IPv6Host, EgressIPVersion: b.EgressIPVersion, Country: b.Country, Rules: rules}, h.d.Now())
-	if err != nil {
-		return nil, h.nodeErr(err)
-	}
-	h.followNodeDomain(ctx, n, formerDomain)
 	// The node's change is stored: it is told and audited before the defaults it asks for,
 	// which may fail on their own.
 	h.nodesChanged()
 	h.d.Changes.SlotsChanged()
-	h.audit(ctx, sessionOf(ctx).AdminID, "node.update", "node", strconv.FormatInt(n.ID, 10), map[string]any{"name": n.Name, "mode": n.Mode, "public_name": n.PublicName, "enabled": n.Enabled != 0,
-		"fair_share": n.FairShare != 0, "channel_mbps": n.ChannelMbps.Int64, "http_redirect": n.HttpRedirect != 0, "sni_router": n.SniRouter != 0, "sni_by_key": n.SniByKey != 0, "front_page": n.FrontPage, "in_auto": n.NoAuto == 0, "api_lockdown": n.ApiLockdown != 0, "api_allow": n.ApiAllow, "own_ports": n.OwnPorts, "tags": domain.DecodeTags(n.Tags),
-		"billing": billingView(domain.BillingOf(n)), "custom_fields": slices.Sorted(maps.Keys(b.CustomFields)), "ipv6_host": n.Ipv6Host, "egress_ip_version": n.EgressIpVersion, "country": n.Country})
+	h.audit(ctx, sessionOf(ctx).AdminID, "node.update", "node", strconv.FormatInt(n.ID, 10), nodeUpdateAudit(n, b.CustomFields))
 	create := b.CreateDefaults != nil && *b.CreateDefaults && n.Mode == domain.NodeModeAuto
 	if err := h.nodeDefaults(ctx, n.ID, create, b.ClearDefaults != nil && *b.ClearDefaults); err != nil {
 		return nil, err
@@ -545,30 +450,102 @@ func (h *handlers) updateNode(ctx context.Context, in *patchNodeInput) (*nodeInf
 	return h.nodeInfo(ctx, n.ID)
 }
 
-// nodeDefaults creates the default inbounds a node lacks (create) and removes the ones no
-// tariff holds (clear). What each one did is told and audited before its error, if any,
-// comes back: SeedDefaults keeps the inbounds it made before one failed.
-func (h *handlers) nodeDefaults(ctx context.Context, nodeID int64, create, clear bool) error {
-	admin, node := sessionOf(ctx).AdminID, strconv.FormatInt(nodeID, 10)
-	if create {
-		created, err := h.d.Inbounds.SeedDefaults(ctx, nodeID)
-		if len(created) > 0 {
-			h.d.Changes.SlotsChanged()
-			h.audit(ctx, admin, "node.seed_defaults", "node", node, map[string]any{"count": len(created)})
-		}
-		if err != nil {
-			return inboundError(err, false)
-		}
-	}
-	if !clear {
+// mayChangeNodeReach refuses a support operator a change of where the node is reached
+// (changedReach): the admin's alone, or an operator's in the extended mode (requireSession).
+// The form sends those fields as they are, so only a change is refused.
+func (h *handlers) mayChangeNodeReach(ctx context.Context, in *patchNodeInput) error {
+	b := in.Body
+	if _, ok := supportGrantOf(ctx); !ok || (b.Host == nil && b.Domain == nil && b.OwnPorts == nil && b.IPv6Host == nil) {
 		return nil
 	}
-	removed, err := h.d.Inbounds.ClearDefaultInbounds(ctx, nodeID)
-	if removed > 0 {
-		h.d.Changes.SlotsChanged()
-		h.audit(ctx, admin, "node.clear_defaults", "node", node, map[string]any{"count": removed})
+	cur, err := h.d.Store.Q.GetNode(ctx, in.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return huma.Error404NotFound("not_found")
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	for _, field := range changedReach(in, cur) {
+		if err := requireSession(ctx, field); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// changedReach names the fields of the patch that change where node cur is reached: its
+// address and domain are where its clients go, its IPv6 address where the other nodes'
+// cascades go, and its open ports what they reach on the server itself.
+func changedReach(in *patchNodeInput, cur db.Node) []string {
+	b := in.Body
+	var fields []string
+	if b.Host != nil && strings.TrimSpace(*b.Host) != cur.PublicHost {
+		fields = append(fields, "host")
+	}
+	if b.Domain != nil && strings.TrimSpace(*b.Domain) != cur.Domain {
+		fields = append(fields, "domain")
+	}
+	if b.OwnPorts != nil {
+		if ports, err := domain.NormalizeOwnPorts(*b.OwnPorts); err != nil || !slices.Equal(ports, cur.OwnPorts) {
+			fields = append(fields, "own_ports")
+		}
+	}
+	if b.IPv6Host != nil {
+		if host, err := domain.NormalizeIPv6Host(*b.IPv6Host); err != nil || host != cur.Ipv6Host {
+			fields = append(fields, "ipv6_host")
+		}
+	}
+	return fields
+}
+
+// updateNodeFields stores the admin's own fields of node id alone: nothing the node carries
+// changes, so nothing is told to the nodes. given are the fields as the request named them.
+func (h *handlers) updateNodeFields(ctx context.Context, id int64, given map[string]string, fields []fieldChange) (*nodeInfoOutput, error) {
+	if _, err := h.getNode(ctx, id); err != nil {
+		return nil, err
+	}
+	if err := h.d.Store.Tx(ctx, func(q *db.Queries) error { return setNodeFields(ctx, q, id, fields) }); err != nil {
+		return nil, err
+	}
+	h.audit(ctx, sessionOf(ctx).AdminID, "node.update", "node", strconv.FormatInt(id, 10), map[string]any{"custom_fields": slices.Sorted(maps.Keys(given))})
+	return h.nodeInfo(ctx, id)
+}
+
+// patchNode stores the change of the node, checked by the node's rules, and lets the node's
+// own site follow a new domain.
+func (h *handlers) patchNode(ctx context.Context, in *patchNodeInput, billing *domain.NodeBilling) (db.Node, error) {
+	b := in.Body
+	rules, err := h.nodeRules(ctx)
+	if err != nil {
+		return db.Node{}, err
+	}
+	if err := h.checkEgress(ctx, in.ID, b.EgressIPVersion); err != nil {
+		return db.Node{}, err
+	}
+	formerDomain := ""
+	if b.Domain != nil {
+		cur, err := h.getNode(ctx, in.ID)
+		if err != nil {
+			return db.Node{}, err
+		}
+		formerDomain = cur.Domain
+	}
+	n, err := domain.UpdateNode(ctx, h.d.Store, in.ID, domain.NodePatch{Name: b.Name, PublicName: b.PublicName, Host: b.Host, Domain: b.Domain,
+		Enabled: b.Enabled, FairShare: b.FairShare, ChannelMbps: b.ChannelMbps, HTTPRedirect: b.HTTPRedirect, SNIRouter: b.SNIRouter, SNIByKey: b.SNIByKey, FrontPage: b.FrontPage, InAuto: b.InAuto, Billing: billing, APILockdown: b.APILockdown, APIAllow: b.APIAllow, OwnPorts: b.OwnPorts, Tags: b.Tags, Mode: b.Mode,
+		IPv6Host: b.IPv6Host, EgressIPVersion: b.EgressIPVersion, Country: b.Country, Rules: rules}, h.d.Now())
+	if err != nil {
+		return db.Node{}, h.nodeErr(err)
+	}
+	h.followNodeDomain(ctx, n, formerDomain)
+	return n, nil
+}
+
+// nodeUpdateAudit is what the audit log keeps of a change of node n; customFields are the
+// admin's own fields the request named.
+func nodeUpdateAudit(n db.Node, customFields map[string]string) map[string]any {
+	return map[string]any{"name": n.Name, "mode": n.Mode, "public_name": n.PublicName, "enabled": n.Enabled != 0,
+		"fair_share": n.FairShare != 0, "channel_mbps": n.ChannelMbps.Int64, "http_redirect": n.HttpRedirect != 0, "sni_router": n.SniRouter != 0, "sni_by_key": n.SniByKey != 0, "front_page": n.FrontPage, "in_auto": n.NoAuto == 0, "api_lockdown": n.ApiLockdown != 0, "api_allow": n.ApiAllow, "own_ports": n.OwnPorts, "tags": domain.DecodeTags(n.Tags),
+		"billing": billingView(domain.BillingOf(n)), "custom_fields": slices.Sorted(maps.Keys(customFields)), "ipv6_host": n.Ipv6Host, "egress_ip_version": n.EgressIpVersion, "country": n.Country}
 }
 
 // nodeRules are what a node's name and domain are checked against: the subscription's
@@ -585,7 +562,6 @@ func (h *handlers) nodeRules(ctx context.Context) (domain.NodeRules, error) {
 // none of theirs comes back as it is.
 func (h *handlers) nodeErr(err error) error {
 	var name *domain.NameError
-	var dom *domain.DomainError
 	switch {
 	case errors.As(err, &name):
 		return fieldErr("body.name", name.Code)
@@ -623,6 +599,12 @@ func (h *handlers) nodeErr(err error) error {
 	if errors.As(err, &badPort) {
 		return fieldErrValue("body.own_ports", "own_port_invalid", badPort.Value)
 	}
+	return h.nodeAddressErr(err)
+}
+
+// nodeAddressErr says what was refused of the node's address and domain; an error that is
+// none of theirs comes back as it is.
+func (h *handlers) nodeAddressErr(err error) error {
 	var details []error
 	if errors.Is(err, domain.ErrBadHost) {
 		details = append(details, fieldDetail("body.host", "public_host_invalid", nil))
@@ -630,6 +612,7 @@ func (h *handlers) nodeErr(err error) error {
 	if errors.Is(err, domain.ErrBadDomain) {
 		details = append(details, fieldDetail("body.domain", "domain_invalid", nil))
 	}
+	var dom *domain.DomainError
 	if errors.As(err, &dom) {
 		details = append(details, h.domainDetail("body.domain", dom))
 	}
@@ -699,177 +682,4 @@ func (h *handlers) rekeyNode(ctx context.Context, in *nodeIDInput) (*nodeKeyOutp
 		return nil, err
 	}
 	return out, nil
-}
-
-type seedNodeDefaultsOutput struct {
-	Body struct {
-		Node    NodeInfo      `json:"node"`
-		Created []InboundView `json:"created"`
-	}
-}
-
-func (h *handlers) seedNodeDefaults(ctx context.Context, in *nodeIDInput) (*seedNodeDefaultsOutput, error) {
-	n, err := h.getNode(ctx, in.ID)
-	if err != nil {
-		return nil, err
-	}
-	created, err := h.d.Inbounds.SeedDefaults(ctx, n.ID)
-	if len(created) > 0 {
-		h.nodesChanged()
-		h.d.Changes.SlotsChanged()
-		h.audit(ctx, sessionOf(ctx).AdminID, "node.seed_defaults", "node", strconv.FormatInt(n.ID, 10), map[string]any{"count": len(created)})
-	}
-	if err != nil {
-		return nil, inboundError(err, false)
-	}
-	info, err := h.nodeInfo(ctx, n.ID)
-	if err != nil {
-		return nil, err
-	}
-	out := &seedNodeDefaultsOutput{}
-	out.Body.Node = info.Body
-	out.Body.Created = make([]InboundView, 0, len(created))
-	for _, r := range created {
-		out.Body.Created = append(out.Body.Created, h.viewInbound(ctx, r, nil))
-	}
-	return out, nil
-}
-
-// nodeUnused refuses to delete the node the bot goes to Telegram through: it would lose
-// its way there. What else leaves through the node moves on first (domain.MoveExits).
-func (h *handlers) nodeUnused(ctx context.Context, q *db.Queries, id int64) error {
-	route, _, err := settings.Get[tgate.Route](ctx, settings.New(q), tgate.KeyRoute)
-	if err != nil {
-		return err
-	}
-	if route.Mode == tgate.RouteNode && route.NodeID == id {
-		return huma.Error409Conflict("node_in_use", &huma.ErrorDetail{Location: "path.id", Message: "node_in_use_telegram"})
-	}
-	return serversLeft(ctx, q, id, 0)
-}
-
-// routingUnused refuses to delete a node the server's routing names, as a rule's target or a
-// group's member: the answer names them, as for anything else the routing still uses.
-func routingUnused(ctx context.Context, q *db.Queries, id int64) error {
-	refs, err := domain.RoutingRefsToNode(ctx, q, id)
-	if err != nil || len(refs) == 0 {
-		return err
-	}
-	return routingInUse(refs)
-}
-
-// serversLeft refuses a deletion (of node nodeID, or of inbound inboundID) that would leave a
-// tariff of chosen servers with none: its users would have nothing to connect to. The answer
-// names the tariffs, to choose other servers for first.
-func serversLeft(ctx context.Context, q *db.Queries, nodeID, inboundID int64) error {
-	rows, err := q.TariffsLeftWithoutServers(ctx, db.TariffsLeftWithoutServersParams{NodeID: nodeID, InboundID: inboundID})
-	if err != nil || len(rows) == 0 {
-		return err
-	}
-	names := make([]string, 0, len(rows))
-	for _, r := range rows {
-		names = append(names, r.Name)
-	}
-	return huma.Error409Conflict("tariff_servers", &huma.ErrorDetail{Location: "path.id", Message: "tariff_servers", Value: strings.Join(names, ", ")})
-}
-
-func (h *handlers) deleteNode(ctx context.Context, in *nodeIDInput) (*struct{}, error) {
-	n, err := h.getNode(ctx, in.ID)
-	if err != nil {
-		return nil, err
-	}
-	if n.Address == "" {
-		return nil, huma.Error409Conflict("local_node")
-	}
-	var moved []domain.MovedExit
-	err = h.d.Store.Tx(ctx, func(q *db.Queries) error {
-		// The server's routing does not move on by itself: its rules and groups that name the
-		// node go first, by the admin's hand, before anything here changes.
-		if err := routingUnused(ctx, q, n.ID); err != nil {
-			return err
-		}
-		// What went out through the node goes through another one, or straight out: the
-		// cascade does not keep the node from going.
-		var err error
-		if moved, err = domain.MoveExits(ctx, q, n.ID, h.d.Now(), h.hostOf); err != nil {
-			return err
-		}
-		if err := h.nodeUnused(ctx, q, n.ID); err != nil {
-			return err
-		}
-		if err := q.DeleteNode(ctx, n.ID); err != nil {
-			return err
-		}
-		// The bot's route may still name it from when it went through it: the admin
-		// panel would offer a node that is gone.
-		set := settings.New(q)
-		if route, ok, err := settings.Get[tgate.Route](ctx, set, tgate.KeyRoute); err != nil {
-			return err
-		} else if ok && route.NodeID == n.ID {
-			route.NodeID = 0
-			if err := settings.Set(ctx, set, tgate.KeyRoute, route); err != nil {
-				return err
-			}
-		}
-		return q.DeleteNodeStateOf(ctx, strconv.FormatInt(n.ID, 10))
-	})
-	if err != nil {
-		return nil, err
-	}
-	if h.d.Nodes != nil {
-		// Best effort: an unreachable node keeps serving until it is reinstalled.
-		if err := h.d.Nodes.Retire(ctx, n.ID); err != nil {
-			h.d.Log.Warn("retire node", "node", n.ID, "err", err)
-		}
-		h.d.Nodes.NodesChanged()
-	}
-	// The row is gone: its certificates and private keys go from disk too, and no node
-	// that gets this id later (see forgetNode) inherits them.
-	h.forgetNode(n.ID)
-	h.d.Changes.SlotsChanged()
-	h.audit(ctx, sessionOf(ctx).AdminID, "node.delete", "node", strconv.FormatInt(n.ID, 10), map[string]any{"name": n.Name, "exits_moved": moved})
-	return nil, nil
-}
-
-// followNodeDomain lets the inbounds and the relay that show node n's own site follow its
-// domain, formerly from (domain.FollowNodeDomain). The node's change is stored already, so an
-// inbound that could not follow is logged rather than refused: its site fails the tuner's
-// checks, which then moves it.
-func (h *handlers) followNodeDomain(ctx context.Context, n db.Node, from string) {
-	changed, err := h.d.Inbounds.FollowNodeDomain(ctx, n, from)
-	if err != nil {
-		h.d.Log.Warn("node domain: the node's own site not followed", "node", n.ID, "err", err)
-	}
-	for _, in := range changed {
-		h.d.Log.Info("node domain: an inbound follows the node's own site", "node", n.ID, "inbound", in.Name, "domain", n.Domain)
-	}
-}
-
-// nodesChanged tells the node syncer to look at the nodes again; the panel may run
-// without nodes (tests, development).
-func (h *handlers) nodesChanged() {
-	if h.d.Nodes != nil {
-		h.d.Nodes.NodesChanged()
-	}
-	// A new node, address or domain gets its public certificate now, not at the next round.
-	if h.d.WakeNodeCerts != nil {
-		h.d.WakeNodeCerts()
-	}
-	// And the scanner lists spare a node given by name once its name is looked up: now.
-	if h.d.IngressLists != nil {
-		h.d.IngressLists.NodesChanged()
-	}
-}
-
-// forgetNode drops the certificates and keys the panel keeps for a node id: the admin's
-// own certificate and the node's self-signed pair. PostgreSQL does not hand an id out
-// twice, but files may outlive their row (a restored older backup winds the ids back, a
-// SQLite panel reused them), so a new node also clears what its id left behind.
-func (h *handlers) forgetNode(id int64) {
-	if h.d.ForgetNode == nil {
-		return
-	}
-	if err := h.d.ForgetNode(id); err != nil {
-		h.d.Log.Warn("remove node certificates", "node", id, "err", err)
-	}
 }

@@ -5,10 +5,14 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strconv"
 	"time"
 
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/events"
+	"mikan/internal/panel/model"
+	"mikan/internal/panel/promo"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
 )
@@ -347,4 +351,70 @@ func (s *Service) refunded(ctx context.Context, id int64) (Reverted, error) {
 	s.d.Users.Changed()
 	s.d.Log.Info("billing: refunded", "payment", id, "action", rv.Action, "exact", rv.Exact)
 	return rv, nil
+}
+
+// Refund returns a payment to the buyer and takes back what it gave (revert.go): Stars
+// through Telegram, the balance onto the balance, an adapter's payment through the adapter
+// when it can refund (else ErrNotRefunable: the admin refunds in the dashboard and marks it,
+// RefundedByHand). A failure after the money went back leaves the payment applied:
+// refunding again finishes it, Telegram and the adapters answer a repeated refund as done. A payment paid but never applied (its subscription
+// or package deleted since the invoice) is refunded too: it gave nothing to take back.
+func (s *Service) Refund(ctx context.Context, id int64) (Reverted, error) {
+	p, err := s.d.Store.Q.GetPayment(ctx, id)
+	if err != nil {
+		return Reverted{}, err
+	}
+	if p.Provider != Stars && p.Provider != Balance && model.AddonID(p.Provider) == "" || p.Status != PaymentApplied && p.Status != PaymentPaid || !p.ExternalID.Valid {
+		return Reverted{}, ErrNotRefunable
+	}
+	if p.Provider == Balance {
+		// The money goes back on the balance, on the transaction of the refund (refunded).
+		return s.refunded(ctx, id)
+	}
+	if model.AddonID(p.Provider) != "" {
+		// An adapter that can give money back does, with a key of its own per payment so a
+		// retry does not refund twice; one that cannot leaves it to the admin's dashboard
+		// (RefundedByHand).
+		if err := s.validatePromoProvider(ctx, p.Provider); errors.Is(err, promo.ErrRefundUnsupported) {
+			return Reverted{}, ErrNotRefunable
+		} else if err != nil {
+			return Reverted{}, err
+		}
+		if err := s.refundCharge(ctx, p, p.ExternalID.String, "mikan-refund-"+strconv.FormatInt(p.ID, 10)); err != nil {
+			return Reverted{}, err
+		}
+		rv, err := s.refunded(ctx, id)
+		if err != nil {
+			return Reverted{}, fmt.Errorf("%w: %w", ErrRefundNotApplied, err)
+		}
+		return rv, nil
+	}
+	tg := s.telegram()
+	if tg == nil {
+		return Reverted{}, ErrProviderOff
+	}
+	if err := tg.RefundStars(ctx, p.TgID, p.ExternalID.String); err != nil {
+		return Reverted{}, err
+	}
+	rv, err := s.refunded(ctx, id)
+	if err != nil {
+		return Reverted{}, fmt.Errorf("%w: %w", ErrRefundNotApplied, err)
+	}
+	return rv, nil
+}
+
+// StarsRefunded takes Telegram's word that a Stars payment was refunded (refunded_payment:
+// the buyer asked Telegram, or the refund above came back as an update). A charge that is
+// not a payment of ours, or one already refunded, changes nothing.
+func (s *Service) StarsRefunded(ctx context.Context, tgID int64, chargeID string) error {
+	p, err := s.d.Store.Q.GetPaymentByExternal(ctx, db.GetPaymentByExternalParams{Provider: Stars, ExternalID: sql.NullString{String: chargeID, Valid: chargeID != ""}})
+	if errors.Is(err, sql.ErrNoRows) || err == nil && p.TgID != tgID {
+		s.d.Log.Warn("billing: stars refund does not match a payment", "tg", tgID)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	_, err = s.refunded(ctx, p.ID)
+	return err
 }

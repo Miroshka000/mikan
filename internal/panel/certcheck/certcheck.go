@@ -27,6 +27,7 @@ import (
 	"mikan/internal/acmechallenge"
 	"mikan/internal/panel/acme"
 	"mikan/internal/panel/dnscheck"
+	"mikan/internal/panel/safefetch"
 )
 
 // The outcomes of a check: ok, info (worth knowing, nothing broken), warn (works, but not
@@ -136,7 +137,7 @@ type Checker struct {
 
 // New checks with the system's resolver, roots and network.
 func New(dns *dnscheck.Checker) *Checker {
-	return &Checker{DNS: dns, Dial: dialChain, Fetch: fetch, Now: time.Now}
+	return &Checker{DNS: dns, Dial: dialChain, Fetch: fetcher(safefetch.PublicOnly), Now: time.Now}
 }
 
 // Run checks everything; it takes up to some ten seconds.
@@ -452,6 +453,11 @@ func (c *Checker) port80(ctx context.Context, in Input) (CertCheck, bool) {
 		// Another server answered, with a redirect that led nowhere: no firewall is at fault.
 		ch.Status, ch.Code, ch.Detail = Fail, "port80_foreign", redirect.Err.Error()
 		ch.Params["status"], ch.Params["server"] = strconv.Itoa(redirect.Status), redirect.Server
+	case errors.Is(err, safefetch.ErrBlocked):
+		// The address leads into a private network (a panel on the LAN, a test stand): a CA
+		// does not get there either, and no firewall rule changes that.
+		ch.Status, ch.Code, ch.Detail = Fail, "port80_private", err.Error()
+		ch.Params["host"] = in.Host
 	case err != nil:
 		ch.Status, ch.Code, ch.Detail = Fail, "port80_closed", err.Error()
 		ch.CertFix = &CertFix{Action: FixCopy, Command: "ufw allow 80/tcp"}
@@ -620,9 +626,14 @@ func dialChain(ctx context.Context, addr, sni string) ([]*x509.Certificate, erro
 	return chain, nil
 }
 
-// httpClient fetches the test token: a CA follows up to ten redirects and gives up soon.
-var httpClient = &http.Client{Timeout: 8 * time.Second}
-
-func fetch(ctx context.Context, url string) (int, string, string, error) {
-	return acmechallenge.Fetch(ctx, httpClient, url)
+// fetcher fetches the test token as a CA does (acmechallenge.Fetch: a plain GET, up to ten
+// redirects, soon given up), and like a CA from outside: no proxy of the environment, and a
+// connection only to the addresses policy lets through, a redirect's too. A CA connects to
+// public addresses alone, so a server that answers port 80 cannot send the panel into its
+// own network.
+func fetcher(policy safefetch.Policy) func(ctx context.Context, url string) (int, string, string, error) {
+	client := &http.Client{Timeout: 8 * time.Second, Transport: safefetch.Transport(policy, 5*time.Second)}
+	return func(ctx context.Context, url string) (int, string, string, error) {
+		return acmechallenge.Fetch(ctx, client, url)
+	}
 }
