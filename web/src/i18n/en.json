@@ -6485,6 +6485,7 @@
     "port80_error": "Port 80 did not open for the check",
     "port80_closed": "Port 80 does not answer from outside: it is closed in the hoster's firewall or in ufw",
     "port80_private": "{host} leads into a private network: a certificate authority cannot reach port 80 there. A public certificate needs a public address",
+    "node_outdated": "The node is older than the panel and cannot get a public certificate: update the node",
     "port80_foreign": "Another server answers on port 80 ({server}, HTTP {status}) and does not let the check through",
     "acme_ok": "Certificate from {ca}, renewed by itself",
     "acme_ordering": "Ordering the certificate",
