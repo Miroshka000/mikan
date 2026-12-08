@@ -111,6 +111,33 @@ func TestRoutingBlocked(t *testing.T) {
 	}
 }
 
+// In the blocked mode a rule of the admin's into the tunnel gets a REJECT twin as the lists'
+// do, a logic one too: UDP its group cannot carry stops there instead of going out from the
+// real address at MATCH,DIRECT. A rule past the tunnel or nowhere gets none, nor does any rule
+// in the other modes, which end in the tunnel.
+func TestBlockedTwinsOfOwnRules(t *testing.T) {
+	prof := profileOf(subtest.Multi())
+	prof.Rules = subtest.ParseRules("AND,((NETWORK,UDP),(DST-PORT,3478-3479)),node:2", "DOMAIN-SUFFIX,example.org,VPN",
+		"OR,((DOMAIN,a.example),(DOMAIN,b.example)),PROXY", "DOMAIN-SUFFIX,sber.ru,DIRECT", "NETWORK,UDP,REJECT")
+	cfg, _ := renderRouted(t, prof, routing.Blocked)
+	for _, r := range []string{"AND,((NETWORK,UDP),(DST-PORT,3478-3479)),📌 🇺🇸 США", "DOMAIN-SUFFIX,example.org,VPN", "OR,((DOMAIN,a.example),(DOMAIN,b.example)),PROXY"} {
+		i := slices.Index(cfg.Rules, r)
+		twin := r[:strings.LastIndexByte(r, ',')] + ",REJECT"
+		if i < 0 || i+1 >= len(cfg.Rules) || cfg.Rules[i+1] != twin {
+			t.Errorf("%s has no twin %s:\n%s", r, twin, strings.Join(cfg.Rules, "\n"))
+		}
+	}
+	for _, r := range []string{"DOMAIN-SUFFIX,sber.ru,REJECT", "NETWORK,UDP,REJECT"} {
+		if n := strings.Count(strings.Join(cfg.Rules, "\n")+"\n", r+"\n"); n > 1 || n == 1 && r != "NETWORK,UDP,REJECT" {
+			t.Errorf("%s: %d times:\n%s", r, n, strings.Join(cfg.Rules, "\n"))
+		}
+	}
+	all, _ := renderRouted(t, prof, routing.All)
+	if slices.Contains(all.Rules, "DOMAIN-SUFFIX,example.org,REJECT") {
+		t.Fatalf("a twin in the mode All:\n%s", strings.Join(all.Rules, "\n"))
+	}
+}
+
 // A service on a node this app has nothing of goes to the main group.
 func TestServiceOnAMissingNode(t *testing.T) {
 	prof := profileOf(subtest.Defaults(""))

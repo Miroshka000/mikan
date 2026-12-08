@@ -510,15 +510,20 @@ func TestPolicyCarriesSpeedCap(t *testing.T) {
 	if p := userPolicy(u, 0, "s2", 1, now, nil, domain.AccessOf(u, domain.AllServers), nil, nil); p.SpeedMbps != 0 || p.Group != "42" {
 		t.Fatalf("no cap: %+v", p)
 	}
-	a := policyKey([]nodeapi.Policy{{Slot: "s1", SpeedMbps: 30}})
-	if a == policyKey([]nodeapi.Policy{{Slot: "s1", SpeedMbps: 40}}) {
+	a := nodeapi.PolicyShape([]nodeapi.Policy{{Slot: "s1", SpeedMbps: 30}})
+	if a == nodeapi.PolicyShape([]nodeapi.Policy{{Slot: "s1", SpeedMbps: 40}}) {
 		t.Fatal("a changed cap must be pushed to the node")
 	}
 }
 
 // desired is the node's full state without the pin of its certificate.
 func (s *Syncer) desired(ctx context.Context) (nodeapi.DesiredState, error) {
-	st, _, err := s.desiredPin(ctx)
+	snap, err := s.m.snapshot(ctx, s.id)
+	if err != nil {
+		return nodeapi.DesiredState{}, err
+	}
+	defer s.m.unpin(s.id)
+	st, _, err := s.desiredPin(ctx, snap)
 	return st, err
 }
 
@@ -657,5 +662,14 @@ func TestStateKeyHoldsTheNodeSwitches(t *testing.T) {
 		if stateKey(st) == stateKey(base) {
 			t.Errorf("%s does not change the state's key", name)
 		}
+	}
+}
+
+// The revision, the counters' epoch and the policies move with every turn or byte: they are
+// not in the state's key.
+func TestStateKeyLeavesOutWhatMovesEveryTurn(t *testing.T) {
+	moved := nodeapi.DesiredState{Revision: 7, Epoch: "e", Policies: []nodeapi.Policy{{Slot: "s"}}}
+	if stateKey(moved) != stateKey(nodeapi.DesiredState{}) {
+		t.Fatal("the revision, the epoch or the policies change the state's key")
 	}
 }

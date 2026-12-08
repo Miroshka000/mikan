@@ -35,25 +35,6 @@ func embeddedYAML(src []byte) (map[string]any, []string) {
 	return m, keys
 }
 
-// cloneYAML is a copy of v, a decoded YAML value, that shares no map or list with it.
-func cloneYAML(v any) any {
-	switch v := v.(type) {
-	case map[string]any:
-		m := make(map[string]any, len(v))
-		for k, x := range v {
-			m[k] = cloneYAML(x)
-		}
-		return m
-	case []any:
-		s := make([]any, len(v))
-		for i, x := range v {
-			s[i] = cloneYAML(x)
-		}
-		return s
-	}
-	return v
-}
-
 // marshalYAML writes a profile as YAML, which the apps show to people who open it; JSON
 // worked for mihomo but read as a config of another program.
 func marshalYAML(v any) ([]byte, error) {

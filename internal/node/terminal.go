@@ -39,6 +39,9 @@ func terminalHandler(e *Engine) http.HandlerFunc {
 		case errors.Is(err, hostchan.ErrTerminalBusy):
 			writeJSON(w, http.StatusConflict, nodeapi.Error{Code: nodeapi.CodeTerminalBusy, Message: "a terminal session is open on this server"})
 			return
+		case errors.Is(err, hostchan.ErrTerminalOff):
+			writeJSON(w, http.StatusConflict, nodeapi.Error{Code: nodeapi.CodeTerminalOff, Message: "the support terminal is off on this server: as root there, mikan support-access on --for 24h"})
+			return
 		case errors.Is(err, hostchan.ErrTerminalTimeout):
 			writeJSON(w, http.StatusGatewayTimeout, nodeapi.Error{Code: nodeapi.CodeTerminalTimeout, Message: "the host did not answer: run mikan update on the server"})
 			return

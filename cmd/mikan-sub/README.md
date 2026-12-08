@@ -61,7 +61,8 @@ Build with Go 1.27 (or use `/usr/local/bin/mikan-sub` from the project's Docker 
 
 ```sh
 go build -o mikan-sub ./cmd/mikan-sub
-# Load MIKAN_SUB_TOKEN from a protected environment file or secret manager.
+# MIKAN_SUB_TOKEN_FILE names a file with the key, readable only by the service account;
+# MIKAN_SUB_TOKEN, the key itself, works too. With both set the file wins.
 ./mikan-sub -upstream 'https://panel.example.com:2053' \
   -path YOUR_EXISTING_SUB_PATH -domain sub.example.com \
   -email admin@example.com -data /var/lib/mikan-sub/acme
@@ -87,20 +88,24 @@ instance separately. Moving the edge requires changing DNS, not subscription lin
 ## Small standalone container
 
 This image builds only the edge: no panel, web build, PostgreSQL client, or database.
-Build from the repository root and provide the token via a protected environment file:
+Build from the repository root and give the container the key as a read-only file:
 
 ```sh
 docker build -f cmd/mikan-sub/Dockerfile -t mikan-sub .
+# /etc/mikan-sub/key holds the key on one line; only the container's user reads it.
+chown 65532:65532 /etc/mikan-sub/key && chmod 0400 /etc/mikan-sub/key
 docker run -d --name mikan-sub --restart unless-stopped \
-  --env-file /etc/mikan-sub.env -p 80:80 -p 443:443 \
+  -v /etc/mikan-sub/key:/run/secrets/mikan-sub-key:ro \
+  -e MIKAN_SUB_TOKEN_FILE=/run/secrets/mikan-sub-key -p 80:80 -p 443:443 \
   -v mikan-sub-acme:/data/acme mikan-sub \
   -upstream 'https://panel.example.com:2053' \
   -path YOUR_EXISTING_SUB_PATH -domain sub.example.com -email admin@example.com
 ```
 
-The environment file contains `MIKAN_SUB_TOKEN=...` and should be readable only by
-its owner. The container runs as UID 65532; keep `NET_BIND_SERVICE` available for
-its low ports. Use a separate ACME volume for each independent instance.
+The key file is a regular file of at most 4 KiB. `MIKAN_SUB_TOKEN` in an environment
+file works too, but `docker inspect` shows a container's variables, the key among
+them. The container runs as UID 65532; keep `NET_BIND_SERVICE` available for its low
+ports. Use a separate ACME volume for each independent instance.
 
 ## Behind a CDN or reverse proxy
 

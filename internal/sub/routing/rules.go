@@ -5,9 +5,9 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"unicode"
 
+	"mikan/internal/sub/memo"
 	"mikan/internal/sub/model"
 )
 
@@ -231,7 +231,7 @@ func validValue(kind ruleKind, v string) bool {
 		return printable(v)
 	case kindRegex:
 		// mihomo's engine takes more than Go's; what Go compiles it compiles too.
-		_, err := regexp.Compile(v)
+		_, err := memo.Regexp(v)
 		return err == nil && printable(v)
 	case kindGeo:
 		return geoCode.MatchString(v)
@@ -278,25 +278,22 @@ func printable(s string) bool {
 	return true
 }
 
-// ruleCache keeps the rules of the text last served: every Clash profile needs them, and
-// the text changes only when the admin saves it.
-var ruleCache struct {
-	sync.Mutex
-	key   string
-	rules []Rule
-}
+// servedRules keeps the rules of the texts served lately, by the group names and the text:
+// the subscriptions' config is made again every few seconds with the settings' rules and those
+// of each simple template, and a text changes only when the admin saves it. Room for the
+// settings', a template's of each of 20 and the admin panel's previews.
+var servedRules = memo.New[string, []Rule](64)
 
 // ServedRules are the saved rules as profiles carry them. Lines that no longer parse (a
-// group renamed since) are left out rather than failing every profile.
+// group renamed since) are left out rather than failing every profile. The rules are shared
+// by every caller of the same text: none changes them.
 func ServedRules(text string, g model.GroupNames) []Rule {
 	if strings.TrimSpace(text) == "" {
 		return nil
 	}
 	key := g.Main + "\x00" + g.Auto + "\x00" + text
-	ruleCache.Lock()
-	defer ruleCache.Unlock()
-	if ruleCache.key == key {
-		return ruleCache.rules
+	if rules, ok := servedRules.Get(key); ok {
+		return rules
 	}
 	var out []Rule
 	for _, line := range strings.Split(text, "\n") {
@@ -304,6 +301,6 @@ func ServedRules(text string, g model.GroupNames) []Rule {
 			out = append(out, rules...)
 		}
 	}
-	ruleCache.key, ruleCache.rules = key, out
+	servedRules.Add(key, out)
 	return out
 }

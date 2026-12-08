@@ -606,9 +606,6 @@ func (h *Handler) sample(ctx context.Context, groups *submodel.GroupNames) (prof
 	prof := cfg.Profile(ps)
 	// A current mihomo: the preview shows every list, and a template started from it keeps
 	// the ones a younger core reads (an app that does not name its core still gets none).
-	prof.App = apps.App{Family: apps.FamilyMihomo, Core: previewCore}
+	prof.App = apps.App{Family: apps.FamilyMihomo, Core: apps.NewestMihomo}
 	return prof, cfg, nil
 }
-
-// previewCore is the mihomo the nodes run (go.mod), the newest an app may have.
-var previewCore = apps.Version{1, 19, 32}

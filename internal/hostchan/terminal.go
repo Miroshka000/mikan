@@ -32,20 +32,27 @@ import (
 //	support/terminal/request   {"grant_id", "target", "expires_at" (unix seconds), "socket"}:
 //	                           a path unit starts the agent, which takes it away, makes the
 //	                           socket and waits for the connection OpenTerminal makes
+//	support/terminal-refused   {"socket", "reason", "at" (unix seconds)}: the agent turned
+//	                           down the request of that socket, as the host does not allow
+//	                           the terminal now (root's `mikan support-access on --for`);
+//	                           OpenTerminal says ErrTerminalOff and the shell never starts
 //	support/terminal/revoked   the ids of grants that ended; the agent ends their sessions
 //	support/recordings/        what the agent recorded, read here and never written
 //
 // The directories are made by mikan on the host (support/ is root's, so the panel cannot
-// replace the recordings or the socket); the container does not make them: a support/ it made
-// itself would be refused by the agent.
+// replace the recordings, the refusal or the socket); the container does not make them: a
+// support/ it made itself would be refused by the agent.
 
 const (
 	supportDir    = "support"
 	terminalDir   = "terminal"
 	recordingsDir = "recordings"
 	revokedFile   = "revoked"
+	refusedFile   = "terminal-refused"
 	// revokedKeep is how many grant ids `revoked` holds: the newest.
 	revokedKeep = 32
+	// maxRefusal bounds what is read of the agent's refusal: one short JSON object.
+	maxRefusal = 4 << 10
 	// MaxRecording is the biggest recording the panel hands out; the agent stops a session
 	// before its recording gets there.
 	MaxRecording = nodeapi.MaxResponse
@@ -64,6 +71,9 @@ var (
 	// ErrTerminalTimeout: the host's agent did not come up: its unit is not installed (a
 	// server updated by an older installer: mikan update brings it) or the host refused.
 	ErrTerminalTimeout = errors.New("terminal_timeout")
+	// ErrTerminalOff: the host's agent turned the session down, as root on the server has not
+	// allowed the terminal (`mikan support-access on --for 24h`) or the time it allowed is over.
+	ErrTerminalOff = errors.New("terminal_off")
 	// ErrNoRecording: there is no such recording.
 	ErrNoRecording = errors.New("no_recording")
 )
@@ -85,7 +95,8 @@ type TerminalHello struct {
 }
 
 // TerminalEnd is the agent's last frame: why the session ended (closed, idle, expired,
-// revoked, exit, recording, error) and the shell's exit code when it had one.
+// revoked, exit, recording, error; terminal_off when root on the server took back what it
+// allowed or its time ran out) and the shell's exit code when it had one.
 type TerminalEnd struct {
 	Reason string `json:"reason"`
 	Code   *int   `json:"code"`
@@ -187,9 +198,10 @@ func (t *termConn) Close() error {
 }
 
 // OpenTerminal asks the host for a terminal session and returns its stream, a frame stream
-// (ReadFrame, WriteFrame). One session at a time (ErrTerminalBusy); ErrTerminalTimeout when
-// the host's agent does not answer, ErrUnavailable when there is no directory it watches.
-// Closing the stream ends the session. The caller has checked the grant.
+// (ReadFrame, WriteFrame). One session at a time (ErrTerminalBusy); ErrTerminalOff when the
+// host does not allow the terminal, ErrTerminalTimeout when its agent does not answer,
+// ErrUnavailable when there is no directory it watches. Closing the stream ends the session.
+// The caller has checked the grant.
 func (c *Channel) OpenTerminal(ctx context.Context, r TerminalRequest) (net.Conn, error) {
 	if c == nil || c.dir == "" {
 		return nil, ErrUnavailable
@@ -235,6 +247,9 @@ func (c *Channel) OpenTerminal(ctx context.Context, r TerminalRequest) (net.Conn
 			opened = true
 			return &termConn{Conn: conn, c: c}, nil
 		}
+		if c.refused(sock) {
+			return nil, ErrTerminalOff
+		}
 		select {
 		case <-ctx.Done():
 			// Gone if the host never took it; nothing to remove if it did.
@@ -246,6 +261,20 @@ func (c *Channel) OpenTerminal(ctx context.Context, r TerminalRequest) (net.Conn
 		case <-t.C:
 		}
 	}
+}
+
+// refused says whether the host's agent turned down the request of socket sock: its refusal
+// names the socket of the request, so one of an earlier request says nothing of this one. A
+// refusal that cannot be read is none: the wait then ends as the host's silence does.
+func (c *Channel) refused(sock string) bool {
+	raw, ok := readSmall(c.terminalPath(refusedFile), maxRefusal)
+	if !ok {
+		return false
+	}
+	var refusal struct {
+		Socket string `json:"socket"`
+	}
+	return json.Unmarshal(raw, &refusal) == nil && refusal.Socket == sock
 }
 
 func socketName() (string, error) {

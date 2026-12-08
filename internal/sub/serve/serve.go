@@ -368,12 +368,8 @@ func (h *Handler) answer(w http.ResponseWriter, r *http.Request, sub Subscriptio
 	hd := w.Header()
 	userInfoHeaders(hd, u, cfg, vars)
 	h.operatorHeaders(hd, r, sub, u, cfg, count)
-	// Happ's routing profile is the one of the Clash profile the request would get.
-	clashCfg, clash := cfg.Routed(Template(cfg.Templates, FormatClash, dec.Action.Template))
-	appHeaders(hd, ua, clashCfg, clash.Body)
-	ruleHeaders(hd, cfg.Headers)
-	ruleHeaders(hd, dec.Action.Headers)
-	noStore(hd)
+	appHeaders(hd, ua, cfg)
+	answerHeaders(hd, cfg, dec)
 	// The servers' version (conn.go): of none for a stub, of the profile's once it is made.
 	conn := r.Method == http.MethodGet && apps.WantsFeature(r.Header, featureConn)
 	connHeader(hd, conn, cfg.ConnVersion, nil)
@@ -416,11 +412,6 @@ func (h *Handler) answer(w http.ResponseWriter, r *http.Request, sub Subscriptio
 				// mode, which stays the panel's. With ru_direct the Russian checkout and bank
 				// pages go past the tunnel, whose node lets only the listed hosts through.
 				cfg.Routes, cfg.Rules, cfg.Templates = routing.Routes{}, nil, nil
-				if cfg.Happ.Routing == xray.HappRoutingAuto {
-					appHeaders(hd, ua, cfg, "")
-					ruleHeaders(hd, cfg.Headers)
-					ruleHeaders(hd, dec.Action.Headers)
-				}
 			}
 		}
 	}
@@ -434,6 +425,12 @@ func (h *Handler) answer(w http.ResponseWriter, r *http.Request, sub Subscriptio
 	if err != nil {
 		internalError(w)
 		return ""
+	}
+	// Happ's routing profile is the one of the Clash profile the request gets: the renewal
+	// profile's for a renewal. A response rule's own headers stay over it.
+	clashCfg, clash := cfg.Routed(Template(cfg.Templates, FormatClash, dec.Action.Template))
+	if routingHeader(hd, ua, clashCfg, clash.Body) {
+		answerHeaders(hd, cfg, dec)
 	}
 	ex.trace.gave(ins)
 	app := apps.DetectRequest(r.Header)
@@ -468,13 +465,17 @@ func (h *Handler) answer(w http.ResponseWriter, r *http.Request, sub Subscriptio
 		connHeader(hd, conn, cfg.ConnVersion, ps)
 		_, _ = w.Write(body)
 	case FormatSingBox:
-		body, err := h.render(ex, tpl, func(t model.Template) ([]byte, error) { return singbox.Render(ctx, prof, cfg.Groups, cfg.Mode, t) })
+		var ps []model.Proxy
+		body, err := h.render(ex, tpl, func(t model.Template) (body []byte, err error) {
+			body, ps, err = singbox.RenderServed(ctx, prof, cfg.Groups, cfg.Mode, t)
+			return body, err
+		})
 		if err != nil {
 			return h.profileFailed(w, cfg, ex, err)
 		}
-		ex.trace.profile(prof, proxies)
+		ex.trace.profile(prof, ps)
 		profileHeaders(hd, format, profileTitle(cfg, vars))
-		connHeader(hd, conn, cfg.ConnVersion, proxies)
+		connHeader(hd, conn, cfg.ConnVersion, ps)
 		_, _ = w.Write(body)
 	case FormatXray:
 		prof.App = app // whether its xray splits the TLS hello by a mask (finalmask)
@@ -482,9 +483,11 @@ func (h *Handler) answer(w http.ResponseWriter, r *http.Request, sub Subscriptio
 		if err != nil {
 			return h.profileFailed(w, cfg, ex, err)
 		}
-		ex.trace.profile(prof, proxies)
+		// Every server xray carries gets a config of its own, of an own template too.
+		ps := xray.Carried(proxies)
+		ex.trace.profile(prof, ps)
 		profileHeaders(hd, format, "")
-		connHeader(hd, conn, cfg.ConnVersion, proxies)
+		connHeader(hd, conn, cfg.ConnVersion, ps)
 		_, _ = w.Write(body)
 	default:
 		links, ps, err := xray.Links(proxies)

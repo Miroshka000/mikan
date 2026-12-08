@@ -1,10 +1,13 @@
 package nodesync
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -429,5 +432,157 @@ func TestRecordDevicesWritesEveryFewMinutes(t *testing.T) {
 	record()
 	if at, ls := seen(); at != now.Unix() || ls["203.0.113.9"] != now.Unix() {
 		t.Fatalf("after %s both are written again: online_at %d, devices %v", touchOnline, at, ls)
+	}
+}
+
+// downNode is a node on which the listeners named in down do not start.
+type downNode struct {
+	*fakeNode
+	down map[string]nodeapi.ListenerStatus // listener → why it did not start (Error, Code)
+}
+
+func (d *downNode) Apply(ctx context.Context, st nodeapi.DesiredState) (nodeapi.ApplyResult, error) {
+	res, err := d.fakeNode.Apply(ctx, st)
+	for _, in := range st.Inbounds {
+		ls := nodeapi.ListenerStatus{Name: in.Name, OK: true}
+		if why, ok := d.down[in.Name]; ok {
+			ls = nodeapi.ListenerStatus{Name: in.Name, Error: why.Error, Code: why.Code}
+		}
+		res.Listeners = append(res.Listeners, ls)
+	}
+	return res, err
+}
+
+// busyPort is how a node reports a listener whose port another program holds.
+var busyPort = nodeapi.ListenerStatus{Error: "listen tcp :443: bind: address already in use", Code: nodeapi.ListenerAddrInUse}
+
+// A listener the node could not start (another program held its port) is not left down
+// until the state changes: the same state goes again, at a pace that grows, until it starts.
+func TestStateWithAListenerDownIsAppliedAgain(t *testing.T) {
+	s, fake, st, _, now := setup(t)
+	ctx := context.Background()
+	ins, err := st.Q.ListInbounds(ctx)
+	if err != nil || len(ins) == 0 {
+		t.Fatal(ins, err)
+	}
+	n := &downNode{fakeNode: fake, down: map[string]nodeapi.ListenerStatus{ins[0].Name: busyPort}}
+	s.node = n
+	s.applyState(ctx)
+	s.applyState(ctx)
+	if len(fake.applied) != 1 {
+		t.Fatalf("tried again at once: %d applies", len(fake.applied))
+	}
+	*now = now.Add(6 * time.Second)
+	s.applyState(ctx)
+	if len(fake.applied) != 2 {
+		t.Fatalf("not tried again after the pause: %d applies", len(fake.applied))
+	}
+	*now = now.Add(6 * time.Second)
+	s.applyState(ctx)
+	if len(fake.applied) != 2 {
+		t.Fatalf("the second pause is longer than the first: %d applies", len(fake.applied))
+	}
+	clear(n.down) // the other program let the port go
+	*now = now.Add(time.Minute)
+	s.applyState(ctx)
+	*now = now.Add(time.Hour)
+	s.applyState(ctx)
+	if len(fake.applied) != 3 || fake.applied[2].Revision <= fake.applied[1].Revision {
+		t.Fatalf("once every listener runs, the state is not sent again: %d applies", len(fake.applied))
+	}
+}
+
+// A listener the node's own restart could not start (it ran its saved state again, the
+// panel's revision) is tried again the same way, and said in the log once: when the panel
+// learns of it, not again at the tries that fail the same way.
+func TestListenerDownAfterTheNodesRestartIsAppliedAgain(t *testing.T) {
+	s, fake, st, _, now := setup(t)
+	var logged bytes.Buffer
+	s.log = slog.New(slog.NewTextHandler(&logged, nil))
+	ctx := context.Background()
+	ins, err := st.Q.ListInbounds(ctx)
+	if err != nil || len(ins) == 0 {
+		t.Fatal(ins, err)
+	}
+	s.applyState(ctx)
+	down := busyPort
+	down.Name = ins[0].Name
+	fake.health = nodeapi.Health{Revision: fake.applied[0].Revision, Listeners: []nodeapi.ListenerStatus{down}}
+	s.refreshHealth(ctx)
+	if n := strings.Count(logged.String(), "listener failed"); n != 1 {
+		t.Fatalf("the listener down is said %d times: %s", n, logged.String())
+	}
+	s.node = &downNode{fakeNode: fake, down: map[string]nodeapi.ListenerStatus{ins[0].Name: busyPort}}
+	*now = now.Add(6 * time.Second)
+	s.applyState(ctx)
+	if len(fake.applied) != 2 {
+		t.Fatalf("the state was not sent again: %d applies", len(fake.applied))
+	}
+	if n := strings.Count(logged.String(), "listener failed"); n != 1 {
+		t.Fatalf("the same failure is said again at the try: %d times", n)
+	}
+}
+
+// A node that refuses the state it runs when it goes again for a listener that did not start
+// runs it all the same: while the tries wait, longer and longer, its policies go on at their
+// pace, and after the pause the state is tried again.
+func TestPoliciesGoOnWhileTheRunningStateIsRefused(t *testing.T) {
+	s, fake, st, _, now := setup(t)
+	ctx := context.Background()
+	ins, err := st.Q.ListInbounds(ctx)
+	if err != nil || len(ins) == 0 {
+		t.Fatal(ins, err)
+	}
+	s.node = &downNode{fakeNode: fake, down: map[string]nodeapi.ListenerStatus{ins[0].Name: busyPort}}
+	s.applyState(ctx)
+	refusing := &flaky{fakeNode: fake, applyErr: errors.New("state refused")}
+	s.node = refusing
+	// Refused at every try, until the pause after one is longer than the policies' pace.
+	pause := retryFirst
+	for k := 0; pause <= 5*time.Minute; k++ {
+		*now = now.Add(pause + time.Second)
+		s.applyState(ctx)
+		pause = retryPace.Next(k)
+	}
+	tries, pushed := refusing.applyCalls, len(fake.policies)
+	*now = now.Add(time.Minute) // within the pause; the policies are older than their pace
+	s.applyState(ctx)
+	if refusing.applyCalls != tries || len(fake.policies) != pushed+1 {
+		t.Fatalf("within the pause: %d tries more, %d policy pushes more, want 0 and 1", refusing.applyCalls-tries, len(fake.policies)-pushed)
+	}
+	*now = now.Add(pause)
+	s.applyState(ctx)
+	if refusing.applyCalls != tries+1 {
+		t.Fatalf("not tried again after the pause: %d tries more", refusing.applyCalls-tries)
+	}
+}
+
+// A listener the node refused by its config is not sent again, after an apply or the node's
+// own restart: the same state is refused the same way, and only a change of it can start the
+// listener. The refusal is still said in the log.
+func TestListenerRefusedByItsConfigIsNotAppliedAgain(t *testing.T) {
+	s, fake, st, _, now := setup(t)
+	var logged bytes.Buffer
+	s.log = slog.New(slog.NewTextHandler(&logged, nil))
+	ctx := context.Background()
+	ins, err := st.Q.ListInbounds(ctx)
+	if err != nil || len(ins) == 0 {
+		t.Fatal(ins, err)
+	}
+	refused := nodeapi.ListenerStatus{Error: "unknown transport", Code: nodeapi.ListenerRejected}
+	s.node = &downNode{fakeNode: fake, down: map[string]nodeapi.ListenerStatus{ins[0].Name: refused}}
+	s.applyState(ctx)
+	if !strings.Contains(logged.String(), "listener failed") {
+		t.Fatalf("the refusal is not in the log: %s", logged.String())
+	}
+	*now = now.Add(time.Hour)
+	s.applyState(ctx)
+	refused.Name = ins[0].Name
+	fake.health = nodeapi.Health{Revision: fake.applied[0].Revision, Listeners: []nodeapi.ListenerStatus{refused}}
+	s.refreshHealth(ctx)
+	*now = now.Add(time.Hour)
+	s.applyState(ctx)
+	if len(fake.applied) != 1 {
+		t.Fatalf("a state the node refused a listener of went again: %d applies", len(fake.applied))
 	}
 }

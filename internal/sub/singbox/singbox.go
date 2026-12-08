@@ -26,9 +26,6 @@ import (
 	"mikan/internal/sub/routing"
 )
 
-// Since is the first sing-box with the config's shape.
-var Since = apps.Version{1, 12, 0}
-
 // The keepalive of a gRPC transport: an idle connection is pinged after grpcIdleTimeout and
 // given up when no answer comes within grpcPingTimeout, so that the app does not go on
 // sending into one a middlebox cut while it was silent.
@@ -42,18 +39,27 @@ const (
 // template that does not render for p is a *model.TemplateError: the caller decides what
 // goes out in its place.
 func Render(ctx context.Context, p profile.Profile, g model.GroupNames, m routing.Mode, t model.Template) ([]byte, error) {
+	body, _, err := RenderServed(ctx, p, g, m, t)
+	return body, err
+}
+
+// RenderServed is Render's config and the panel's proxies in it, the servers of the answer:
+// those sing-box carries, less those whose name an own template keeps for an outbound or a
+// proxy of its own.
+func RenderServed(ctx context.Context, p profile.Profile, g model.GroupNames, m routing.Mode, t model.Template) ([]byte, []model.Proxy, error) {
 	if t.Core == model.CoreSingBox {
 		return Template(p, t.Body)
 	}
 	pl, err := planOf(p, g, m, t)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	out := config(pl, &ruleSets{ctx: ctx})
 	if out == nil {
-		return nil, model.ErrNoProxies // nothing of the profile sing-box can carry
+		return nil, nil, model.ErrNoProxies // nothing of the profile sing-box can carry
 	}
-	return json.MarshalIndent(out, "", "  ")
+	body, err := json.MarshalIndent(out, "", "  ")
+	return body, Carried(pl.panel), err
 }
 
 // Stub is a config of one placeholder outbound named after why there are no others: the
@@ -70,6 +76,9 @@ func Stub(name, main string) []byte {
 // plan is what a config is made of, whether of the panel's routing or of an own profile.
 type plan struct {
 	proxies []model.Proxy
+	// panel are the panel's among proxies: all of them, of an own Clash profile those it took
+	// (mihomo.Parts.Panel).
+	panel []model.Proxy
 	// unread are an own Clash profile's proxies the model cannot hold (mihomo.ReadProxy).
 	unread []string
 	groups []model.Group
@@ -106,7 +115,7 @@ func planOf(p profile.Profile, g model.GroupNames, m routing.Mode, t model.Templ
 	if err != nil {
 		return plan{}, err
 	}
-	return plan{proxies: parts.Proxies, unread: parts.Unread, groups: parts.Groups, rules: parts.Rules, lists: parts.Lists, dns: parts.DNS, main: g.Main}, nil
+	return plan{proxies: parts.Proxies, panel: parts.Panel, unread: parts.Unread, groups: parts.Groups, rules: parts.Rules, lists: parts.Lists, dns: parts.DNS, main: g.Main}, nil
 }
 
 // builtin is the plan of the panel's routing: the intent with the lists sing-box can read,
@@ -117,7 +126,7 @@ func builtin(p profile.Profile, g model.GroupNames, m routing.Mode) plan {
 	// counterpart, and neither have the conditions that read it.
 	routes := routing.Narrow(in.Routes, func(pr routing.Provider) bool { return !pr.Since.Known() })
 	gs := routing.BuildGroups(p.Proxies, p.Nodes, g, in.Servers, in.Servers.SingBoxBalance(), routes, in.Own, p.Lang)
-	pl := plan{proxies: p.Proxies, groups: gs.List, lists: map[string]routing.Provider{}, dns: in.Resolvers(), main: g.Main, pins: gs.Pins, empty: gs.Empty}
+	pl := plan{proxies: p.Proxies, panel: p.Proxies, groups: gs.List, lists: map[string]routing.Provider{}, dns: in.Resolvers(), main: g.Main, pins: gs.Pins, empty: gs.Empty}
 	// The panel's own nameservers only: one the admin gave without "#group" goes as given.
 	pl.tunnelDNS = pl.dns.FakeIP && len(in.DNS.Nameserver) == 0
 	for _, r := range routes {
@@ -139,11 +148,15 @@ func config(pl plan, sets *ruleSets) map[string]any {
 		sets.drop("proxy_unsupported", name)
 	}
 	for _, x := range pl.proxies {
-		if o, ok := singboxOutbound(x); ok {
-			outbounds = append(outbounds, o)
-			tags[str(o["tag"])] = true
-		} else {
+		o, ok := singboxOutbound(x)
+		if !ok {
 			sets.drop("proxy_unsupported", x.Name)
+			continue
+		}
+		outbounds = append(outbounds, o)
+		tags[str(o["tag"])] = true
+		if _, replaced := x.TLS.RealityFingerprint(); replaced {
+			sets.drop("fingerprint_mlkem", x.Name)
 		}
 	}
 	if len(outbounds) == 0 {

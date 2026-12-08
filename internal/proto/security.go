@@ -24,9 +24,8 @@ type Options struct {
 	AllowExtraKeys bool
 }
 
-func validateReality(r map[string]any, o Options) error {
-	dest, _ := r["dest"].(string)
-	host, port, err := net.SplitHostPort(dest)
+func validateReality(r RealityConfig, o Options) error {
+	host, port, err := net.SplitHostPort(r.Dest)
 	if err != nil || host == "" {
 		return fail("reality_dest", "reality-config.dest")
 	}
@@ -38,18 +37,17 @@ func validateReality(r map[string]any, o Options) error {
 	if !o.AnyDest && !netaddr.PublicHost(host) && !(o.SelfStealPort > 0 && (host == "127.0.0.1" || host == "localhost") && port == strconv.Itoa(o.SelfStealPort)) {
 		return fail("reality_dest_private", "reality-config.dest")
 	}
-	if _, err := RealityPublicKey(str(r["private-key"])); err != nil {
+	if _, err := RealityPublicKey(r.PrivateKey); err != nil {
 		return fail("reality_key", "reality-config.private-key")
 	}
-	names := strings1(r["server-names"])
-	if len(names) == 0 {
+	if len(r.Names()) == 0 {
 		return fail("reality_sni", "reality-config.server-names")
 	}
-	sids := strings1(r["short-id"])
-	if len(sids) == 0 {
+	if r.ClientShortID() == "" {
 		return fail("reality_sid", "reality-config.short-id")
 	}
-	for _, s := range sids {
+	// An empty short ID passes: the core takes a client that sends none.
+	for _, s := range r.ShortIDs {
 		if len(s) > 16 || len(s)%2 != 0 {
 			return fail("reality_sid", "reality-config.short-id")
 		}
@@ -57,7 +55,7 @@ func validateReality(r map[string]any, o Options) error {
 			return fail("reality_sid", "reality-config.short-id")
 		}
 	}
-	if _, ok := r["proxy"]; ok {
+	if _, ok := r.Extra["proxy"]; ok {
 		return fail("config_key", "reality-config.proxy")
 	}
 	return nil
@@ -100,26 +98,4 @@ func publicHTTPS(s string) bool {
 func str(v any) string {
 	s, _ := v.(string)
 	return s
-}
-
-// strings1 accepts a YAML list or a single string.
-func strings1(v any) []string {
-	switch x := v.(type) {
-	case string:
-		if x == "" {
-			return nil
-		}
-		return []string{x}
-	case []any:
-		out := make([]string, 0, len(x))
-		for _, e := range x {
-			if s, ok := e.(string); ok && s != "" {
-				out = append(out, s)
-			}
-		}
-		return out
-	case []string:
-		return x
-	}
-	return nil
 }

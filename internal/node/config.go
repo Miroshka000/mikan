@@ -138,7 +138,7 @@ func buildConfigCerts(st nodeapi.DesiredState, cert proto.Cert, customCerts map[
 			_, err = listener.ParseListener(l)
 		}
 		if err != nil {
-			rejected = append(rejected, nodeapi.ListenerStatus{Name: name, Error: err.Error()})
+			rejected = append(rejected, nodeapi.ListenerStatus{Name: name, Error: err.Error(), Code: nodeapi.ListenerRejected})
 			return
 		}
 		listeners = append(listeners, l)

@@ -208,7 +208,7 @@ func TestSNIRouterTellsASharedNameByKey(t *testing.T) {
 	}
 	r := &sniRouter{ln: ln, log: slog.New(slog.DiscardHandler)}
 	r.set(&nodeapi.SNIRouter{Routes: routes, ByKey: true}, inbounds)
-	go r.serve(nil)
+	r.start(nil)
 	defer r.close()
 	send := func(records []byte) net.Conn {
 		c, err := net.Dial("tcp", ln.Addr().String())

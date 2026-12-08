@@ -11,6 +11,26 @@ import (
 	"time"
 )
 
+// The command to install a node holds no key: the installer asks for it. A release panel's
+// is its own release's installer (the latest stable one may predate a beta's --join without
+// a key); a development build's is the latest release's. The installer's join_command
+// (installer/src/release.rs) gives the same text for the same version.
+func TestNodeJoinCommand(t *testing.T) {
+	for version, want := range map[string]string{
+		"0.5.2.1-rc.17": "curl -fsSL https://github.com/Miroshka000/mikan/releases/download/v0.5.2.1-rc.17/install.sh | sudo bash -s -- --release 0.5.2.1-rc.17 --join",
+		"0.5.2.1":       "curl -fsSL https://github.com/Miroshka000/mikan/releases/download/v0.5.2.1/install.sh | sudo bash -s -- --release 0.5.2.1 --join",
+		"0.6.0":         "curl -fsSL https://github.com/Miroshka000/mikan/releases/download/v0.6.0/install.sh | sudo bash -s -- --release 0.6.0 --join",
+		"dev":           "curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install.sh | sudo bash -s -- --join",
+		"":              "curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install.sh | sudo bash -s -- --join",
+		"v0.5.2.1":      "curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install.sh | sudo bash -s -- --join",
+		"0.5.2.1; rm":   "curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install.sh | sudo bash -s -- --join",
+	} {
+		if got := NodeJoinCommand(version); got != want {
+			t.Errorf("NodeJoinCommand(%q) = %q, want %q", version, got, want)
+		}
+	}
+}
+
 func TestSubCommand(t *testing.T) {
 	got := SubCommand("v0.5.2.1-rc.13", "https://[2001:db8::1]:8443", "subscriptions")
 	want := "curl -fsSL https://github.com/" + Repo + "/releases/download/v0.5.2.1-rc.13/install.sh | sudo bash -s -- --sub" +

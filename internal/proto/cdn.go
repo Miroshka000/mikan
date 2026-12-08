@@ -48,7 +48,7 @@ func CDNOf(t Template) *CDN { return t.Ext().CDN }
 // SetCDN puts the inbound behind a CDN (c) or takes it out (nil).
 func SetCDN(t Template, c *CDN) error {
 	if c == nil {
-		setExt(t, "cdn", nil)
+		setExt(t, nil, extCDN)
 		return nil
 	}
 	n := CDN{Header: strings.TrimSpace(c.Header)}
@@ -62,16 +62,12 @@ func SetCDN(t Template, c *CDN) error {
 	}
 	m := map[string]any{}
 	if n.Header != "" {
-		m["header"] = n.Header
+		m[cdnHeader] = n.Header
 	}
 	if len(n.Trusted) > 0 {
-		list := make([]any, len(n.Trusted))
-		for i, s := range n.Trusted {
-			list[i] = s
-		}
-		m["trusted"] = list
+		m[cdnTrusted] = toAnyList(n.Trusted)
 	}
-	setExt(t, "cdn", m)
+	setExt(t, m, extCDN)
 	return nil
 }
 
@@ -138,25 +134,4 @@ func cdnListener(t Template, l map[string]any) {
 		trusted = append(trusted, s)
 	}
 	l["trusted-proxy-header"], l["trusted-proxies"] = c.Header, trusted
-}
-
-// setExt writes one key of the mikan section; nil removes it, and the section when it is
-// left empty.
-func setExt(t Template, key string, v any) {
-	ext, _ := t[extKey].(map[string]any)
-	if v == nil {
-		if ext == nil {
-			return
-		}
-		delete(ext, key)
-		if len(ext) == 0 {
-			delete(t, extKey)
-		}
-		return
-	}
-	if ext == nil {
-		ext = map[string]any{}
-		t[extKey] = ext
-	}
-	ext[key] = v
 }

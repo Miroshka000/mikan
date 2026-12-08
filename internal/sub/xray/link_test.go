@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -98,6 +99,37 @@ func TestDefaultFingerprint(t *testing.T) {
 	}
 }
 
+// A REALITY server that lets in only the post-quantum key exchange gets chrome in its link in
+// place of another fingerprint of the list, as in the Xray and sing-box configs: the apps that
+// take links run those cores. An own fingerprint stays, and so does one without the exchange;
+// the preview tells of what it replaced, not of an own link.
+func TestRealityLinkPostQuantumFingerprint(t *testing.T) {
+	reality := func(fp string, mlkem bool) model.Proxy {
+		return model.Proxy{Name: fp, Type: "vless", Server: "203.0.113.7", Port: 443, UUID: subtest.Keys.UUID, Transport: &model.Transport{Network: "tcp"},
+			TLS: &model.TLS{SNI: "www.example.com", Fingerprint: fp, Reality: &model.Reality{PublicKey: "pbk", ShortID: "a1b2", MLKEM: mlkem}}}
+	}
+	for _, c := range []struct {
+		p    model.Proxy
+		want string
+	}{
+		{reality("firefox", true), "chrome"},
+		{reality("safari", true), "chrome"},
+		{reality("chrome120", true), "chrome120"},
+		{reality("firefox", false), "firefox"},
+	} {
+		u, err := url.Parse(Link(c.p))
+		if err != nil || u.Query().Get("fp") != c.want {
+			t.Errorf("%s (MLKEM %v): %v %v, want fp=%s", c.p.Name, c.p.TLS.Reality.MLKEM, u, err, c.want)
+		}
+	}
+	own := reality("ios", true)
+	own.Name, own.RawFormats = "own", &model.RawClientFormats{URI: "vless://{uuid}@{server}:{port}?fp=ios#{name}"}
+	notes := LinkNotes([]model.Proxy{reality("firefox", true), reality("chrome120", true), reality("safari", false), own})
+	if want := []model.Note{{Core: "xray", Subject: "firefox", Code: "fingerprint_mlkem"}}; !slices.Equal(notes, want) {
+		t.Fatalf("notes: %+v, want %+v", notes, want)
+	}
+}
+
 // The mihomo-only protocols have no link: they stay out, and a subscription of nothing else
 // has nothing to give.
 func TestLinksOfWhatHasOne(t *testing.T) {
@@ -146,6 +178,33 @@ func TestCustomURIBracketsIPv6(t *testing.T) {
 		if u.Hostname() != server || u.Port() != "443" {
 			t.Errorf("%s: parsed host %q port %q", server, u.Hostname(), u.Port())
 		}
+	}
+}
+
+// A proxy made past build, TUIC without an ALPN or XHTTP without its settings, still gets a
+// link: a panic would fail the whole subscription.
+func TestLinkOfAProxyWithoutOptionalParts(t *testing.T) {
+	tuic := Link(model.Proxy{Name: "T", Type: "tuic", Server: "203.0.113.10", Port: 443, UUID: subtest.Keys.UUID, Password: "p", Congestion: "bbr"})
+	u, err := url.Parse(tuic)
+	if err != nil || u.Scheme != "tuic" || u.Query().Has("alpn") {
+		t.Fatalf("tuic: %s %v", tuic, err)
+	}
+	xhttp := Link(model.Proxy{Name: "X", Type: "vless", Server: "203.0.113.10", Port: 443, UUID: subtest.Keys.UUID,
+		Transport: &model.Transport{Network: "xhttp", Path: "/p"}})
+	u, err = url.Parse(xhttp)
+	if q := u.Query(); err != nil || q.Get("type") != "xhttp" || q.Get("path") != "/p" || q.Has("mode") || q.Has("extra") {
+		t.Fatalf("xhttp: %s %v", xhttp, err)
+	}
+}
+
+// An own share link's {raw_name} is the name on one line: a line break in a name written to
+// the database past the panel adds no link of its own to the list.
+func TestCustomURIRawNameStaysOnItsLine(t *testing.T) {
+	p := model.Proxy{Name: "N\r\nvless://evil@198.51.100.1:443#x\x00", Type: "vless", Server: "203.0.113.10", Port: 443, UUID: subtest.Keys.UUID,
+		RawFormats: &model.RawClientFormats{URI: "vless://{uuid}@{server}:{port}#{raw_name}"}}
+	s, _, err := Links([]model.Proxy{p})
+	if want := "vless://" + subtest.Keys.UUID + "@203.0.113.10:443#Nvless://evil@198.51.100.1:443#x"; err != nil || s != want {
+		t.Fatalf("links: %q %v, want %q", s, err, want)
 	}
 }
 

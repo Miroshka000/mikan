@@ -33,7 +33,7 @@ func relayListener(r *nodeapi.Relay, cert proto.Cert, selfSteal int) (map[string
 	if err != nil {
 		return nil, err
 	}
-	if t.Type() != "vless" || t["reality-config"] == nil {
+	if t.Type() != "vless" || !proto.Reality(t) {
 		return nil, fmt.Errorf("the relay is VLESS REALITY")
 	}
 	return proto.Listener(t, nodeapi.RelayListener, relayListen(), r.Port, r.Users, cert, proto.Options{SelfStealPort: selfSteal})
@@ -77,9 +77,10 @@ func exitRules(st nodeapi.DesiredState) []string {
 }
 
 // installDestinationChecks pins the destinations of the clients a scoped network rule
-// decides for (pin); without such a rule it leaves the rules as they are.
+// decides for (pin); without such a rule, or with no rules to pin, it leaves the rules as
+// they are.
 func installDestinationChecks(rules []C.Rule, pin *subjects) {
-	if pin == nil {
+	if pin == nil || len(rules) == 0 {
 		return
 	}
 	// Preserve literal destinations from the relay before checking the exit's rules.

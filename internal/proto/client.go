@@ -1,6 +1,7 @@
 package proto
 
 import (
+	"cmp"
 	"regexp"
 	"slices"
 	"strings"
@@ -23,6 +24,25 @@ const DefaultFingerprint = "chrome"
 // KnownFingerprint says whether s is one of Fingerprints.
 func KnownFingerprint(s string) bool { return slices.Contains(Fingerprints, s) }
 
+// postQuantumFingerprint is the one of Fingerprints whose hello offers the post-quantum key
+// exchange (X25519MLKEM768) in Xray and sing-box: their chrome is Chrome 131 and later
+// (uTLS 1.7). firefox, safari and the others of the list offer none, a random one not always.
+const postQuantumFingerprint = "chrome"
+
+// RealityFingerprint is the uTLS profile Xray and sing-box dial a REALITY server with, given
+// the client's own fp, and whether it replaces fp: fp, or DefaultFingerprint for none, as
+// REALITY dials with uTLS or not at all; for a server that lets in only the clients that offer
+// the post-quantum key exchange (mlkem: require-x25519mlkem768) chrome in place of another of
+// Fingerprints, whose hello the server would turn away. An own fingerprint stays, the admin's
+// call. mihomo is told to offer the exchange whatever its fingerprint.
+func RealityFingerprint(fp string, mlkem bool) (string, bool) {
+	fp = cmp.Or(fp, DefaultFingerprint)
+	if mlkem && KnownFingerprint(fp) && fp != postQuantumFingerprint {
+		return postQuantumFingerprint, true
+	}
+	return fp, false
+}
+
 // fingerprintPattern is the shape of an own fingerprint the admin types: a uTLS profile
 // name of mihomo or Xray that the list leaves out (chrome120, randomizednoalpn, …).
 // Nothing else fits, so the value cannot break a link or a profile.
@@ -37,7 +57,7 @@ func ValidFingerprint(s string) bool { return KnownFingerprint(s) || fingerprint
 func UsesFingerprint(t Template) bool {
 	switch t.Type() {
 	case "vless", "trojan": // REALITY or the node certificate, never plain
-		return t.section("reality-config") != nil || t.Ext().TLS == "node"
+		return Reality(t) || t.Ext().TLS == "node"
 	case "anytls", "trusttunnel":
 		return true
 	}
@@ -50,7 +70,7 @@ func SetFingerprint(t Template, fp string) error {
 	if fp != "" && !ValidFingerprint(fp) {
 		return fail("config_fingerprint", extKey+".client.fingerprint")
 	}
-	setClient(t, "fingerprint", fp)
+	setExt(t, fp, extClient, clientFingerprint)
 	return nil
 }
 
@@ -58,7 +78,7 @@ func SetFingerprint(t Template, fp string) error {
 // certificate's protocols. A REALITY client sends the target's name, which the node
 // checks against server-names, so another name would not get through.
 func ClientSNI(t Template) bool {
-	return t.section("reality-config") == nil && (rules[t.Type()].cert || t.Ext().TLS == "node")
+	return !Reality(t) && (rules[t.Type()].cert || t.Ext().TLS == "node")
 }
 
 // SetClientEndpoint writes where clients connect when it is not the node itself, e.g. a
@@ -76,10 +96,10 @@ func SetClientEndpoint(t Template, server string, port int, sni, host string) er
 	case host != "" && (!hostname.Name(host) || !ClientHost(t)):
 		return fail("config_client_host", extKey+".client.host")
 	}
-	setClient(t, "server", server)
-	setClient(t, "port", port)
-	setClient(t, "sni", sni)
-	setClient(t, "host", host)
+	setExt(t, server, extClient, clientServer)
+	setExt(t, port, extClient, clientPort)
+	setExt(t, sni, extClient, clientSNI)
+	setExt(t, host, extClient, clientHost)
 	return nil
 }
 
@@ -94,38 +114,6 @@ func ClientHost(t Template) bool {
 	return false
 }
 
-// setClient writes one key of mikan.client; an empty value removes it, and with it the
-// sections it leaves empty.
-func setClient(t Template, key string, v any) {
-	unset := v == "" || v == 0
-	ext, _ := t[extKey].(map[string]any)
-	if ext == nil {
-		if unset {
-			return
-		}
-		ext = map[string]any{}
-		t[extKey] = ext
-	}
-	client, _ := ext["client"].(map[string]any)
-	if client == nil {
-		client = map[string]any{}
-	}
-	if unset {
-		delete(client, key)
-	} else {
-		client[key] = v
-	}
-	switch {
-	case len(client) > 0:
-		ext["client"] = client
-	default:
-		delete(ext, "client")
-	}
-	if len(ext) == 0 {
-		delete(t, extKey)
-	}
-}
-
 func validateClientFormats(cf *ClientFormats) error {
 	if cf == nil {
 		return nil
@@ -138,21 +126,7 @@ func validateClientFormats(cf *ClientFormats) error {
 
 // SetExpert marks whether extra non-managed listener keys are allowed on t when stored.
 func SetExpert(t Template, on bool) {
-	ext, _ := t[extKey].(map[string]any)
-	if !on {
-		if ext != nil {
-			delete(ext, "expert")
-			if len(ext) == 0 {
-				delete(t, extKey)
-			}
-		}
-		return
-	}
-	if ext == nil {
-		ext = map[string]any{}
-		t[extKey] = ext
-	}
-	ext["expert"] = true
+	setExt(t, on, extExpert)
 }
 
 // SetClientFormats writes or clears mikan.client_formats on t.
@@ -160,34 +134,44 @@ func SetClientFormats(t Template, cf *ClientFormats) error {
 	if err := validateClientFormats(cf); err != nil {
 		return err
 	}
-	ext, _ := t[extKey].(map[string]any)
-	empty := cf == nil || (len(cf.Clash) == 0 && len(cf.Singbox) == 0 && len(cf.Xray) == 0 && cf.URI == "")
-	if empty {
-		if ext != nil {
-			delete(ext, "client_formats")
-			if len(ext) == 0 {
-				delete(t, extKey)
-			}
-		}
+	if cf == nil || (len(cf.Clash) == 0 && len(cf.Singbox) == 0 && len(cf.Xray) == 0 && cf.URI == "") {
+		setExt(t, nil, extClientFormats)
 		return nil
-	}
-	if ext == nil {
-		ext = map[string]any{}
-		t[extKey] = ext
 	}
 	m := map[string]any{}
 	if len(cf.Clash) > 0 {
-		m["clash"] = clone(cf.Clash)
+		m[formatsClash] = integers(DeepCopy(cf.Clash))
 	}
 	if len(cf.Singbox) > 0 {
-		m["singbox"] = clone(cf.Singbox)
+		m[formatsSingbox] = integers(DeepCopy(cf.Singbox))
 	}
 	if len(cf.Xray) > 0 {
-		m["xray"] = clone(cf.Xray)
+		m[formatsXray] = integers(DeepCopy(cf.Xray))
 	}
 	if cf.URI != "" {
-		m["uri"] = cf.URI
+		m[formatsURI] = cf.URI
 	}
-	ext["client_formats"] = m
+	setExt(t, m, extClientFormats)
 	return nil
+}
+
+// integers is v, a decoded value the caller has a copy of its own of, with its whole float64
+// numbers made integers in place: JSON gives every number as float64, and YAML writes one
+// from a million on with an exponent (8.388608e+06), which is no integer to an app.
+func integers(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		for k, e := range x {
+			x[k] = integers(e)
+		}
+	case []any:
+		for i, e := range x {
+			x[i] = integers(e)
+		}
+	case float64:
+		if n, ok := toInt(x); ok {
+			return n
+		}
+	}
+	return v
 }

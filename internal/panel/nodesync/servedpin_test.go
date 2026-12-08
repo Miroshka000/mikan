@@ -52,7 +52,7 @@ func TestLinksFollowTheCertificateTheNodeServes(t *testing.T) {
 	node.down = false
 	s.retry = retry{}
 	s.mu.Lock()
-	s.failedKey = ""
+	s.failedKey = 0
 	s.mu.Unlock()
 	s.applyState(ctx)
 	if got, ok := s.m.ServedPin(s.id); !ok || got != "" || s.m.Generation() == gen {

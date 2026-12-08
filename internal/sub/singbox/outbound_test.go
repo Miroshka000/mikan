@@ -409,3 +409,24 @@ func TestRawClientFormatsPreserveTag(t *testing.T) {
 		t.Fatalf("singboxOutbound = %+v (ok=%v), want tag UniqueVLESS", o, ok)
 	}
 }
+
+// A REALITY server that lets in only the post-quantum key exchange gets the fingerprint whose
+// hello offers it in sing-box, chrome, in place of firefox, and the preview says so; a server
+// that does not require it keeps the fingerprint as chosen.
+func TestRealityPostQuantumFingerprint(t *testing.T) {
+	proxy := func(name string, mlkem bool) model.Proxy {
+		return model.Proxy{Name: name, Type: "vless", Server: "203.0.113.7", Port: 443, UUID: subtest.Keys.UUID, Transport: &model.Transport{Network: "tcp"},
+			TLS: &model.TLS{SNI: "www.example.com", Fingerprint: "firefox", Reality: &model.Reality{PublicKey: "k", ShortID: "ab", MLKEM: mlkem}}}
+	}
+	for name, want := range map[string]string{"PQ": "chrome", "Plain": "firefox"} {
+		o, ok := singboxOutbound(proxy(name, name == "PQ"))
+		if u, _ := o["tls"].(map[string]any)["utls"].(map[string]any); !ok || u["fingerprint"] != want {
+			t.Errorf("%s: %v", name, o["tls"])
+		}
+	}
+	notes := Dropped(profile.Profile{Proxies: []model.Proxy{proxy("PQ", true), proxy("Plain", false)}}, model.GroupNames{}, routing.All, model.Template{})
+	if !slices.Contains(notes, model.Note{Core: "singbox", Subject: "PQ", Code: "fingerprint_mlkem"}) ||
+		slices.Contains(notes, model.Note{Core: "singbox", Subject: "Plain", Code: "fingerprint_mlkem"}) {
+		t.Fatalf("notes: %+v", notes)
+	}
+}

@@ -260,33 +260,17 @@ var happProvider = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 // "-" and "_"; anything else would not survive a header.
 func ValidHappProviderID(s string) bool { return happProvider.MatchString(s) }
 
-// appHeaders are what Happ and INCY take beside the profile: the routing profile, of the
-// own Clash profile clash when there is one, and Happ's provider headers. Other apps never
-// get them. INCY is asked first: a User-Agent that names both is INCY's.
-func appHeaders(hd http.Header, ua string, cfg Config, clash string) {
-	switch {
-	case apps.Named("incy", ua):
-		// INCY reads Happ's routing profile from the same header (docs.incy.cc/en/routing),
-		// and none of Happ's provider headers. The panel's own keeps the geodata whole.
-		if routing := cfg.Happ.Routing; routing == xray.HappRoutingAuto {
-			hd.Set("routing", incyAutoRouting(cfg, clash))
-		} else if routing != "" {
-			hd.Set("routing", xray.IncyLink(routing))
-		}
-	case apps.Named("happ", ua):
-		happ := cfg.Happ
-		if happ.Routing == xray.HappRoutingAuto {
-			happ.Routing = happAutoRouting(cfg, clash)
-		}
-		happHeaders(hd, happ)
+// appHeaders are Happ's provider headers, which every answer to Happ carries, a HEAD's and
+// a stub's too. Other apps never get them; INCY reads none of them, and a User-Agent that
+// names both apps is INCY's.
+func appHeaders(hd http.Header, ua string, cfg Config) {
+	if !apps.Named("incy", ua) && apps.Named("happ", ua) {
+		happHeaders(hd, cfg.Happ)
 	}
 }
 
 // happHeaders are the provider headers Happ reads.
 func happHeaders(h http.Header, c Happ) {
-	if c.Routing != "" {
-		h.Set("routing", c.Routing)
-	}
 	if c.ProviderID == "" {
 		return
 	}
@@ -294,6 +278,28 @@ func happHeaders(h http.Header, c Happ) {
 	if c.HideSettings {
 		h.Set("hide-settings", "1")
 	}
+}
+
+// routingHeader is the routing profile Happ and INCY take beside the servers ("routing"), of
+// the own Clash profile clash when there is one: only an answer the servers are made for
+// carries it, and a HEAD or a stub that goes out before them does not make it. INCY reads
+// Happ's profile from the same header in a scheme of its own (docs.incy.cc/en/routing), and
+// the panel's own keeps the geodata whole for it. False when hd gets none.
+func routingHeader(hd http.Header, ua string, cfg Config, clash string) bool {
+	r, incy := cfg.Happ.Routing, apps.Named("incy", ua)
+	if r == "" || !incy && !apps.Named("happ", ua) {
+		return false
+	}
+	switch {
+	case r == xray.HappRoutingAuto && incy:
+		r = incyAutoRouting(cfg, clash)
+	case r == xray.HappRoutingAuto:
+		r = happAutoRouting(cfg, clash)
+	case incy:
+		r = xray.IncyLink(r)
+	}
+	hd.Set("routing", r)
+	return true
 }
 
 // The server groups as the Mikan app (getmikan/MikanApp) shows them: the app asks with
@@ -358,6 +364,14 @@ func ruleHeaders(hd http.Header, headers []apps.Header) {
 	for _, h := range headers {
 		hd.Set(h.Name, h.Value)
 	}
+}
+
+// answerHeaders go over the panel's own headers of an answer: the settings' own and those of
+// the deciding response rule (ruleHeaders), then no-store, which none of them undoes.
+func answerHeaders(hd http.Header, cfg Config, dec apps.Decision) {
+	ruleHeaders(hd, cfg.Headers)
+	ruleHeaders(hd, dec.Action.Headers)
+	noStore(hd)
 }
 
 // htmlPolicy keeps the admin's page what it is, a page to read: no script runs, nothing is

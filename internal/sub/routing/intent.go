@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"mikan/internal/sub/apps"
 	"mikan/internal/sub/model"
 )
 
@@ -51,7 +52,7 @@ func NewIntent(m Mode, own []Rule, r Routes) Intent {
 	for _, l := range r.Lists {
 		pr := Provider{Name: ListProvider(l.Name), Behavior: l.Behavior, Format: l.Format, URL: l.URL}
 		if l.Format == "mrs" {
-			pr.Since = MRSSince
+			pr.Since = apps.MRSSince
 		}
 		in.Routes = append(in.Routes, Route{Icon: "📋", Name: l.Name, NameEN: l.Name,
 			Rules: []Match{{Type: "RULE-SET", Value: pr.Name, NoResolve: l.Behavior == "ipcidr"}}, Lists: []Provider{pr}, To: ServiceTarget(l.Target)})

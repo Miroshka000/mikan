@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"mikan/internal/sub/apps"
-	"mikan/internal/sub/singbox"
 )
 
 // The formats of an answer.
@@ -44,7 +43,7 @@ func Resolve(h http.Header, query string, dec apps.Decision, xrayJSON bool) stri
 // makes of it, so the two never disagree about an app.
 func uaFormat(userAgent, accept string) string {
 	app := apps.DetectApp(userAgent)
-	if app.Whole && app.Core.AtLeast(singbox.Since) {
+	if app.RunsSingBoxConfig() {
 		return FormatSingBox
 	}
 	switch app.Family {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"mikan/internal/sub/model"
@@ -78,4 +79,35 @@ func TestLogicRulesConfig(t *testing.T) {
 	if !slices.Equal(empty, []string{"node:9", "inbound:101", "proto:tuic", "proto:hysteria2", "inbound:100"}) {
 		t.Fatalf("targets of no server: %q", empty)
 	}
+}
+
+// An own Clash profile's logic rules reach sing-box as the panel's own do: an OR and a NOT,
+// with an AND inside, are logical rules, not left out.
+func TestTemplateLogicRules(t *testing.T) {
+	lists(t)
+	src := "proxy-groups:\n  - {name: G, type: select, include-all-proxies: true}\nrules:\n" +
+		"  - OR,((DOMAIN,a.com),(AND,((NETWORK,UDP),(DST-PORT,443)))),DIRECT\n  - NOT,((DOMAIN-KEYWORD,ru)),REJECT\n  - MATCH,G\n"
+	raw, err := Render(context.Background(), profileOf(subtest.Defaults("")), model.GroupNames{}, routing.All, subtest.Clash(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c sbConfig
+	if err := json.Unmarshal(raw, &c); err != nil {
+		t.Fatal(err)
+	}
+	var logical []string
+	for _, r := range c.Route.Rules {
+		if r["type"] == "logical" {
+			b, _ := json.Marshal(r)
+			logical = append(logical, string(b))
+		}
+	}
+	want := []string{
+		`{"mode":"or","outbound":"direct","rules":[{"domain":["a.com"]},{"mode":"and","rules":[{"network":["udp"]},{"port":[443]}],"type":"logical"}],"type":"logical"}`,
+		`{"action":"reject","invert":true,"mode":"and","rules":[{"domain_keyword":["ru"]}],"type":"logical"}`,
+	}
+	if !slices.Equal(logical, want) {
+		t.Fatalf("logical rules:\n%s\nwant\n%s", strings.Join(logical, "\n"), strings.Join(want, "\n"))
+	}
+	t.Run("sing-box", func(t *testing.T) { corecheck.SingBox(t, raw) })
 }

@@ -161,8 +161,8 @@ func TestRoutedAudienceFollowsTheClients(t *testing.T) {
 	s := &Syncer{routeAudiences: []routeAudience{{rule: 13, tariffs: []int64{7}}, {rule: 21, users: []int64{44}}}}
 	before := &snapshot{users: []db.User{{ID: 43, TariffID: sql.NullInt64{Int64: 7, Valid: true}}}, owners: []db.ListSlotUsersRow{{UserID: 43, SlotName: "u43"}}}
 	key := audienceKey(nil, s.routedAudience(before))
-	if want := audienceKey(nil, []ruleSlots{{13, []string{"u43"}}}); key != want || key == "" {
-		t.Fatalf("key %s, want %s", key, want)
+	if want := audienceKey(nil, []ruleSlots{{13, []string{"u43"}}}); key != want || key == 0 {
+		t.Fatalf("key %x, want %x", key, want)
 	}
 	after := &snapshot{users: append(before.users, db.User{ID: 44}), owners: append(before.owners, db.ListSlotUsersRow{UserID: 44, SlotName: "u44"})}
 	if audienceKey(nil, s.routedAudience(after)) == key {

@@ -3,7 +3,6 @@ package nodesync
 import (
 	"context"
 	"database/sql"
-	"maps"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,7 +21,7 @@ import (
 // "as of BaseSeq" then holds exactly the batches up to BaseSeq, none twice, none missing.
 type snapshot struct {
 	changes uint64           // Manager.changes when it was read
-	batches map[int64]uint64 // Manager.batches when it was read
+	batches map[int64]uint64 // each node's stored batches when it was read: it holds at least these
 
 	users       []db.User
 	owners      []db.ListSlotUsersRow
@@ -63,23 +62,31 @@ type counterPos struct {
 }
 
 // snapshot returns the shared snapshot for node's syncer, reading a new one when anything
-// it holds may have changed: a change the API or the upkeep announced, or a traffic batch
-// of this node stored since. A batch of another node does not matter here: that node's
-// traffic reaches this node's quotas with the next snapshot, as it always did.
+// it holds may have changed: a change the API or the upkeep announced, or a batch of this
+// node the node may have dropped since, or is to drop (nodeBatches). A batch the node
+// still holds needs no new read, as the node counts what came after BaseSeq against the
+// quotas itself; the batches of the other nodes reach this node's quotas with the next
+// snapshot, as they always did. So the nodes' batches, stored every few seconds, leave the
+// snapshot to all.
+//
+// The snapshot comes pinned for node: until unpin, the node is not told to drop a batch the
+// snapshot does not hold, so what is built on it stays exact on its way to the node.
 func (m *Manager) snapshot(ctx context.Context, node int64) (*snapshot, error) {
 	m.snapMu.Lock()
 	defer m.snapMu.Unlock()
-	if s := m.snap; s != nil && s.changes == m.changes.Load() && s.batches[node] == m.batchesOf(node) {
+	if s := m.snap; s != nil && s.changes == m.changes.Load() && m.pin(node, s.batches[node]) {
 		return s, nil
 	}
-	// Taken before the read: what moves during it makes the next caller read again.
-	changes, batches := m.changes.Load(), m.batchesCopy()
+	// Taken before the read, the node pinned at what it stored by then: what moves during
+	// the read makes the next caller read again, and the node keeps what the read may miss.
+	changes, batches := m.changes.Load(), m.storedPinning(node)
 	lists := filters.NewListsCache()
 	if m.snap != nil {
 		lists = m.snap.lists
 	}
 	s, err := m.readSnapshot(ctx, lists)
 	if err != nil {
+		m.unpin(node)
 		return nil, err
 	}
 	s.changes, s.batches = changes, batches
@@ -185,22 +192,97 @@ func (m *Manager) readSnapshot(ctx context.Context, lists *filters.ListsCache) (
 	return s, tx.Commit()
 }
 
-// noteBatch records that a traffic batch of node was stored: its next policies need a
-// snapshot that holds it.
+// nodeBatches is what the panel knows of one node's traffic batches, as counts of the
+// batches stored since the panel started, the measure of what a snapshot holds
+// (snapshot.batches).
+//
+// The node counts a batch against the quotas until it is told to drop it (Ack): a quota as
+// of an older BaseSeq is still exact while the node holds every batch after it. So a
+// snapshot stays good for the node as long as it holds the batches the node may have
+// dropped, and while a state or policies built on one are on their way (pinned), the node
+// is not told to drop a batch the snapshot does not hold.
+type nodeBatches struct {
+	stored uint64 // batches stored
+	acked  uint64 // stored when the node was last told to drop its batch: it may hold none of these
+	// waiting is stored when the pin kept an acknowledgement back: the node's next snapshot
+	// holds that batch, so its next turn lets the acknowledgement go.
+	waiting uint64
+	pin     uint64 // what the pinned snapshot holds
+	pinned  bool
+}
+
+// batchesLocked is node's entry; the caller holds batchMu.
+func (m *Manager) batchesLocked(node int64) *nodeBatches {
+	b := m.batches[node]
+	if b == nil {
+		b = &nodeBatches{}
+		m.batches[node] = b
+	}
+	return b
+}
+
+// noteBatch records that a traffic batch of node was stored.
 func (m *Manager) noteBatch(node int64) {
 	m.batchMu.Lock()
-	m.batches[node]++
+	m.batchesLocked(node).stored++
 	m.batchMu.Unlock()
 }
 
-func (m *Manager) batchesOf(node int64) uint64 {
+// storedPinning is every node's stored batches, node pinned at its own: a snapshot read
+// from now holds them.
+func (m *Manager) storedPinning(node int64) map[int64]uint64 {
 	m.batchMu.Lock()
 	defer m.batchMu.Unlock()
-	return m.batches[node]
+	out := make(map[int64]uint64, len(m.batches))
+	for id, b := range m.batches {
+		out[id] = b.stored
+	}
+	b := m.batchesLocked(node)
+	b.pin, b.pinned = b.stored, true
+	return out
 }
 
-func (m *Manager) batchesCopy() map[int64]uint64 {
+// pin pins a snapshot that holds n of node's batches for node, if it holds every batch the
+// node may have dropped or is waiting to drop; false if it does not.
+func (m *Manager) pin(node int64, n uint64) bool {
 	m.batchMu.Lock()
 	defer m.batchMu.Unlock()
-	return maps.Clone(m.batches)
+	b := m.batchesLocked(node)
+	if max(b.acked, b.waiting) > n {
+		return false
+	}
+	b.pin, b.pinned = n, true
+	return true
+}
+
+// unpin ends the pin of the snapshot node's state or policies were built on, once they
+// went to the node or will not.
+func (m *Manager) unpin(node int64) {
+	m.batchMu.Lock()
+	m.batchesLocked(node).pinned = false
+	m.batchMu.Unlock()
+}
+
+// mayAck says whether node may be told to drop its stored batch now: not while the
+// snapshot pinned for it does not hold the batch. When it may, the batch counts as dropped
+// from here on, whether the node gets the word or not.
+func (m *Manager) mayAck(node int64) bool {
+	m.batchMu.Lock()
+	defer m.batchMu.Unlock()
+	b := m.batchesLocked(node)
+	if b.pinned && b.stored > b.pin {
+		b.waiting = b.stored
+		return false
+	}
+	b.acked = b.stored
+	return true
+}
+
+// mayHaveLost records that node restarted and may have lost the batches it held: its next
+// state and policies come from a snapshot that holds every batch stored.
+func (m *Manager) mayHaveLost(node int64) {
+	m.batchMu.Lock()
+	b := m.batchesLocked(node)
+	b.acked = b.stored
+	m.batchMu.Unlock()
 }

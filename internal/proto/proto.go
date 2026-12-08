@@ -17,39 +17,6 @@ import (
 // Template is a parsed listener template: mihomo keys plus the "mikan" section.
 type Template map[string]any
 
-const extKey = "mikan"
-
-// Ext is the "mikan" section.
-type Ext struct {
-	Flow          string          `json:"flow,omitempty" yaml:"flow,omitempty"` // vless: xtls-rprx-vision
-	TLS           string          `json:"tls,omitempty" yaml:"tls,omitempty"`   // "node": use the node certificate
-	Expert        bool            `json:"expert,omitempty" yaml:"expert,omitempty"`
-	Client        ClientOverrides `json:"client,omitzero" yaml:"client,omitempty"`
-	ClientFormats *ClientFormats  `json:"client_formats,omitempty" yaml:"client_formats,omitempty"`
-	CDN           *CDN            `json:"cdn,omitempty" yaml:"cdn,omitempty"` // apps reach it through a CDN (cdn.go)
-	// SNI443: behind the node's SNI router on 443 (sni443.go).
-	SNI443 bool `json:"sni443,omitempty" yaml:"sni443,omitempty"`
-}
-
-// ClientFormats holds expert per-format client configuration overrides for Clash, sing-box,
-// Xray (JSON objects merged onto the generated proxy/outbound) and raw share URI.
-type ClientFormats struct {
-	Clash   map[string]any `json:"clash,omitempty" yaml:"clash,omitempty"`
-	Singbox map[string]any `json:"singbox,omitempty" yaml:"singbox,omitempty"`
-	Xray    map[string]any `json:"xray,omitempty" yaml:"xray,omitempty"`
-	URI     string         `json:"uri,omitempty" yaml:"uri,omitempty"`
-}
-
-// ClientOverrides change what clients get without touching the server side, e.g. a CDN
-// address in front of the node.
-type ClientOverrides struct {
-	Server      string `json:"server,omitempty" yaml:"server,omitempty"`
-	Port        int    `json:"port,omitempty" yaml:"port,omitempty"`
-	SNI         string `json:"sni,omitempty" yaml:"sni,omitempty"`
-	Host        string `json:"host,omitempty" yaml:"host,omitempty"`               // HTTP Host of WebSocket and XHTTP; the server's when empty
-	Fingerprint string `json:"fingerprint,omitempty" yaml:"fingerprint,omitempty"` // uTLS profile (Fingerprints); the panel's default when empty
-}
-
 // Error is a validation failure: Code is stable (the UI translates it), Field names the
 // offending key.
 type Error struct {
@@ -172,21 +139,23 @@ func normalize(v any) any {
 
 // Clone is a deep copy: the maps and lists of a template are its own.
 func (t Template) Clone() Template {
-	return Template(deepCopy(map[string]any(t)).(map[string]any))
+	return Template(DeepCopy(map[string]any(t)).(map[string]any))
 }
 
-func deepCopy(v any) any {
+// DeepCopy is v, a value as YAML or JSON decode it, with maps and lists of its own: the
+// maps and lists a decoder makes and []string are copied, other values kept as they are.
+func DeepCopy(v any) any {
 	switch x := v.(type) {
 	case map[string]any:
 		m := make(map[string]any, len(x))
 		for k, e := range x {
-			m[k] = deepCopy(e)
+			m[k] = DeepCopy(e)
 		}
 		return m
 	case []any:
 		l := make([]any, len(x))
 		for i, e := range x {
-			l[i] = deepCopy(e)
+			l[i] = DeepCopy(e)
 		}
 		return l
 	case []string:
@@ -210,15 +179,6 @@ func (t Template) Network() string {
 // AnyTLS, TrustTunnel, and VLESS with TLS on the node certificate.
 func (t Template) NodeCert() bool {
 	return rules[t.Type()].cert || t.Ext().TLS == "node"
-}
-
-func (t Template) Ext() Ext {
-	var e Ext
-	if raw, ok := t[extKey]; ok {
-		b, _ := json.Marshal(raw)
-		_ = json.Unmarshal(b, &e)
-	}
-	return e
 }
 
 func (t Template) section(key string) map[string]any {
@@ -254,26 +214,10 @@ func Validate(t Template, o Options) error {
 	if !ok {
 		return &Error{Code: "config_type", Field: "type", Detail: typ}
 	}
-	if raw, ok := t[extKey]; ok {
-		m, isMap := raw.(map[string]any)
-		if !isMap {
-			return fail("config_key", extKey)
-		}
-		for k, v := range m {
-			switch k {
-			case "flow", "tls", "expert", "client", "cdn", "sni443":
-			case "client_formats":
-				// A reader's Hidden with nothing saved to take back stays a string (Restore):
-				// refused here, not dropped unseen by Ext.
-				if _, isMap := v.(map[string]any); !isMap {
-					return fail("config_client_formats", extKey+"."+k)
-				}
-			default:
-				return fail("config_key", extKey+"."+k)
-			}
-		}
+	ext, err := validExt(t)
+	if err != nil {
+		return err
 	}
-	ext := t.Ext()
 	allowExtra := o.AllowExtraKeys || ext.Expert
 	for k := range t {
 		switch {
@@ -293,16 +237,16 @@ func Validate(t Template, o Options) error {
 	if ext.SNI443 && !CanSNI443(t) {
 		return fail("sni443_type", extKey+".sni443")
 	}
-	reality := t.section("reality-config")
+	reality, isReality := RealityOf(t)
 	if r.secured {
-		if reality == nil && ext.TLS != "node" {
-			return fail("config_insecure", "reality-config")
+		if !isReality && ext.TLS != "node" {
+			return fail("config_insecure", realitySection)
 		}
-		if reality != nil && ext.TLS == "node" {
+		if isReality && ext.TLS == "node" {
 			return fail("config_both_tls", extKey+".tls")
 		}
 	}
-	if reality != nil {
+	if isReality {
 		if err := validateReality(reality, o); err != nil {
 			return err
 		}
@@ -364,6 +308,30 @@ func Validate(t Template, o Options) error {
 		return err
 	}
 	return validateExtra(t, o)
+}
+
+// validExt reads t's mikan section as Ext does, refusing a key Ext has no field for and a
+// client_formats that is no map: a reader's Hidden with nothing saved to take back stays a
+// string (Restore), refused here, not dropped unseen.
+func validExt(t Template) (Ext, error) {
+	var e Ext
+	raw, ok := t[extKey]
+	if !ok {
+		return e, nil
+	}
+	sec, isMap := raw.(map[string]any)
+	if !isMap {
+		return e, fail("config_key", extKey)
+	}
+	for k, v := range sec {
+		if !e.take(k, v) {
+			return e, fail("config_key", extKey+"."+k)
+		}
+		if _, isMap := v.(map[string]any); k == extClientFormats && !isMap {
+			return e, fail("config_client_formats", extKey+"."+k)
+		}
+	}
+	return e, nil
 }
 
 // Transport is what a VLESS or Trojan client dials over the secured channel: tcp, xhttp,

@@ -204,14 +204,21 @@ func TestStubHeaders(t *testing.T) {
 
 func TestHappHeaders(t *testing.T) {
 	h := http.Header{}
-	happHeaders(h, Happ{Routing: "happ://routing/off", HideSettings: true})
-	if h.Get("routing") != "happ://routing/off" || h.Get("providerid") != "" || h.Get("hide-settings") != "" {
-		t.Fatalf("without a provider id Happ takes no provider headers: %v", h)
+	appHeaders(h, "Happ/3.4.1", Config{Happ: Happ{Routing: "happ://routing/off", HideSettings: true}})
+	if len(h) != 0 {
+		t.Fatalf("without a provider id Happ takes no provider headers, and the routing goes with the servers: %v", h)
+	}
+	routingHeader(h, "Happ/3.4.1", Config{Happ: Happ{Routing: "happ://routing/off", HideSettings: true}}, "")
+	if h.Get("routing") != "happ://routing/off" || len(h) != 1 {
+		t.Fatalf("routing: %v", h)
 	}
 	h = http.Header{}
-	happHeaders(h, Happ{ProviderID: "p1", HideSettings: true})
+	appHeaders(h, "Happ/3.4.1", Config{Happ: Happ{ProviderID: "p1", HideSettings: true}})
 	if h.Get("providerid") != "p1" || h.Get("hide-settings") != "1" || h.Get("routing") != "" {
 		t.Fatalf("provider headers: %v", h)
+	}
+	if routingHeader(h, "Happ/3.4.1", Config{Happ: Happ{ProviderID: "p1"}}, "") || h.Get("routing") != "" {
+		t.Fatalf("no routing set: %v", h)
 	}
 	for s, want := range map[string]bool{"abc-123_X": true, "": false, "a b": false, "a\nb": false, strings.Repeat("a", 65): false} {
 		if got := ValidHappProviderID(s); got != want {
@@ -220,13 +227,15 @@ func TestHappHeaders(t *testing.T) {
 	}
 	// INCY takes the routing in its own scheme and none of Happ's provider headers.
 	h = http.Header{}
-	appHeaders(h, "INCY/2.0.8/iOS", Config{Happ: Happ{Routing: "happ://routing/off", ProviderID: "p1"}}, "")
+	incy := Config{Happ: Happ{Routing: "happ://routing/off", ProviderID: "p1"}}
+	appHeaders(h, "INCY/2.0.8/iOS", incy)
+	routingHeader(h, "INCY/2.0.8/iOS", incy, "")
 	if h.Get("routing") != "incy://routing/off" || h.Get("providerid") != "" {
 		t.Fatalf("INCY: %v", h)
 	}
 	// The panel's own profile: INCY's, which keeps the geodata whole and replaces the one saved.
 	h = http.Header{}
-	appHeaders(h, "INCY/3.8.1/Android", Config{Brand: "Mikan", Happ: Happ{Routing: "auto"}}, "")
+	routingHeader(h, "INCY/3.8.1/Android", Config{Brand: "Mikan", Happ: Happ{Routing: "auto"}}, "")
 	payload, ok := strings.CutPrefix(h.Get("routing"), "incy://routing/onadd/")
 	raw, _ := base64.StdEncoding.DecodeString(payload)
 	var p map[string]any
@@ -234,8 +243,9 @@ func TestHappHeaders(t *testing.T) {
 		t.Fatalf("INCY's own profile: %v %s", h, raw)
 	}
 	h = http.Header{}
-	appHeaders(h, "v2RayTun/5.1", Config{Happ: Happ{Routing: "happ://routing/off", ProviderID: "p1"}}, "")
-	if len(h) != 0 {
+	other := Config{Happ: Happ{Routing: "happ://routing/off", ProviderID: "p1"}}
+	appHeaders(h, "v2RayTun/5.1", other)
+	if routingHeader(h, "v2RayTun/5.1", other, "") || len(h) != 0 {
 		t.Fatalf("another app: %v", h)
 	}
 }

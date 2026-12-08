@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"sync"
 	"testing"
 	"time"
 )
@@ -61,7 +62,7 @@ func TestRouterTurnsAwayAFloodOfSilentConnections(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := &sniRouter{ln: ln, log: slog.New(slog.DiscardHandler)}
-	go r.serve(nil)
+	r.start(nil)
 	defer r.close()
 	dial := func() net.Conn {
 		c, err := net.Dial("tcp", ln.Addr().String())
@@ -103,5 +104,62 @@ func TestRouterTurnsAwayAFloodOfSilentConnections(t *testing.T) {
 	}
 	if closed(dial(), 300*time.Millisecond) {
 		t.Fatal("a freed place was not given to the next connection")
+	}
+}
+
+// failingListener fails every Accept until it is closed, as a listener out of descriptors
+// does, and counts the tries.
+type failingListener struct {
+	mu     sync.Mutex
+	closed bool
+	tries  int
+}
+
+func (l *failingListener) Accept() (net.Conn, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.tries++
+	if l.closed {
+		return nil, net.ErrClosed
+	}
+	return nil, errors.New("accept: too many open files")
+}
+
+func (l *failingListener) Close() error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.closed = true
+	return nil
+}
+
+func (l *failingListener) Addr() net.Addr { return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 443} }
+
+func (l *failingListener) count() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.tries
+}
+
+// Accept that keeps failing is tried again after a pause that grows, not every 50 ms for as
+// long as it fails; close cuts the pause short and returns once the loop is out, so nothing
+// accepts on the old router after it.
+func TestRouterBacksOffFailedAccepts(t *testing.T) {
+	ln := &failingListener{}
+	r := &sniRouter{ln: ln, log: slog.New(slog.DiscardHandler)}
+	r.start(nil)
+	time.Sleep(time.Second)
+	// 5 ms doubling to a second: 8 tries in the first second; at 50 ms apart, 20.
+	if n := ln.count(); n > 12 {
+		t.Fatalf("%d tries in a second", n)
+	}
+	began := time.Now()
+	r.close()
+	if d := time.Since(began); d > 500*time.Millisecond {
+		t.Fatalf("close waited %s for the pause", d)
+	}
+	closed := ln.count()
+	time.Sleep(100 * time.Millisecond)
+	if n := ln.count(); n != closed {
+		t.Fatalf("the loop accepted %d more times after close", n-closed)
 	}
 }

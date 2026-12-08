@@ -7,12 +7,12 @@ import (
 	"log/slog"
 	"time"
 
+	"mikan/internal/nodeapi"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/panelimport"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/subpage"
-	"mikan/internal/release"
 	"mikan/internal/sub/apps"
 	submodel "mikan/internal/sub/model"
 	"mikan/internal/sub/routing"
@@ -57,9 +57,6 @@ type NodeHealth struct {
 type TLSPicker interface {
 	Pick(n db.Node) (pin string, err error)
 }
-
-// ssUsersSince is the first release whose nodes run Shadowsocks-2022 with a key per user.
-const ssUsersSince = "0.5.1.1-rc.11"
 
 // nodeDownForAuto is how long a node may not answer the panel before its servers leave the
 // subscriptions' automatic choice: a restart or a short outage does not move them.
@@ -219,7 +216,7 @@ func LoadConfig(ctx context.Context, d ConfigDeps) (Config, error) {
 		// A node older than the Shadowsocks-2022 key per user runs one key for everyone: its
 		// links carry that one until it is updated. A version that is not a release (a
 		// build of the source) is taken as new.
-		if known && release.Valid(hv.Version) && release.Newer(ssUsersSince, hv.Version) {
+		if known && nodeapi.VersionLacks(hv.Version, nodeapi.SSUsersSince) {
 			sn.SSOneKey = true
 		}
 		if payment.NodeID == n.ID && cfg.PaymentAccess.Matches(payment) && (n.Address == "" || hv.OK && hv.PaymentAccess) {
