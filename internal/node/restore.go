@@ -35,14 +35,20 @@ func (e *Engine) Restore() {
 		return
 	}
 	private := e.lookupRouting(saved.state)
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.appliedAny {
-		return
-	}
-	if _, err := e.apply(saved.state, private); err != nil {
-		e.log.Error("restore saved state", "err", err)
-	}
+	closeFilter := func() cascadeCloseFilter {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		if e.appliedAny {
+			return cascadeCloseFilter{}
+		}
+		_, cf, err := e.apply(saved.state, private)
+		if err != nil {
+			e.log.Error("restore saved state", "err", err)
+			return cascadeCloseFilter{}
+		}
+		return cf
+	}()
+	closeFilter.close()
 }
 
 // PersistCounters is called periodically and on shutdown; at most the last interval
