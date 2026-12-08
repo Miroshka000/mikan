@@ -170,29 +170,75 @@ func (g *Gateway) Go(f func()) { g.running.Go(f) }
 // the subscriptions' address changed, and the bot sets the button only when it starts.
 // moved is false when there was nothing to move, the bot being off included.
 func (g *Gateway) MoveMenuButton(ctx context.Context, from, to string) (moved bool, err error) {
-	normalize := func(raw string) string {
-		u, err := url.Parse(raw)
-		if err == nil && u.Scheme == "https" && u.Port() == "443" {
-			u.Host = strings.TrimSuffix(u.Host, ":443")
-			return u.String()
-		}
-		return raw
+	from, to = normalizeMenuURL(from), normalizeMenuURL(to)
+	if from == "" || to == "" || from == to {
+		return false, nil
 	}
-	from, to = normalize(from), normalize(to)
+	return g.moveMenu(ctx, to, func(current string) (string, bool) {
+		rest, ok := strings.CutPrefix(normalizeMenuURL(current), from)
+		return rest, ok && pageRest(rest)
+	})
+}
+
+// ReturnMenuButton points the chats' Mini App button at to when it opens a page under path
+// on a host left reports as one the panel had before: a move the panel missed (the bot off,
+// Telegram refusing) left it there. The page, the query and the fragment stay. A button on
+// another host, or on another page of that host, stays as it is. moved is false when there
+// was nothing to move, the bot being off included.
+func (g *Gateway) ReturnMenuButton(ctx context.Context, left func(host string) bool, path, to string) (moved bool, err error) {
+	return g.moveMenu(ctx, normalizeMenuURL(to), func(current string) (string, bool) {
+		u, err := url.Parse(current)
+		if err != nil || u.Scheme != "https" || !left(u.Hostname()) {
+			return "", false
+		}
+		rest, ok := strings.CutPrefix(u.EscapedPath(), path)
+		if !ok || rest != "" && !strings.HasPrefix(rest, "/") {
+			return "", false
+		}
+		if u.RawQuery != "" {
+			rest += "?" + u.RawQuery
+		}
+		if u.Fragment != "" {
+			rest += "#" + u.EscapedFragment()
+		}
+		return rest, true
+	})
+}
+
+// moveMenu points the chats' Mini App button at to+rest when match takes the address it
+// opens now and gives the rest of it (the page, the query, the fragment). The button keeps
+// its text.
+func (g *Gateway) moveMenu(ctx context.Context, to string, match func(current string) (rest string, ok bool)) (moved bool, err error) {
 	c := g.Client()
-	if c == nil || from == "" || to == "" || from == to {
+	if c == nil {
 		return false, nil
 	}
 	text, current, err := c.MenuButton(ctx)
-	current = normalize(current)
-	if err != nil || current == "" || !strings.HasPrefix(current, from) {
+	if err != nil || current == "" {
 		return false, err
 	}
-	rest := strings.TrimPrefix(current, from)
-	if rest != "" && !strings.HasPrefix(rest, "/") && !strings.HasPrefix(rest, "?") && !strings.HasPrefix(rest, "#") {
-		return false, nil // another path that only begins like the old one
+	rest, ok := match(current)
+	if !ok {
+		return false, nil
 	}
 	return true, c.SetMenuButton(ctx, text, to+rest)
+}
+
+// normalizeMenuURL drops the default port of an https address, so an address written with
+// it and one without are the same.
+func normalizeMenuURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err == nil && u.Scheme == "https" && u.Port() == "443" {
+		u.Host = strings.TrimSuffix(u.Host, ":443")
+		return u.String()
+	}
+	return raw
+}
+
+// pageRest says whether rest, what follows an address in a longer one, starts a page, a
+// query or a fragment of it, and not a path that only begins like that address.
+func pageRest(rest string) bool {
+	return rest == "" || strings.HasPrefix(rest, "/") || strings.HasPrefix(rest, "?") || strings.HasPrefix(rest, "#")
 }
 
 // Reload restarts the bot with the settings as they are now.

@@ -142,3 +142,30 @@ func TestAddressFollowerRetriesRefusedMenuMove(t *testing.T) {
 	h.advance(menuRetryEvery)
 	check("https://sub.example/"+subPath+"/tg?start=1", "finished move retried")
 }
+
+// A Mini App button left on a name the panel had before (a move missed while the bot was
+// off, or taken after the panel had gone on to another address) comes back to the current
+// address once the bot runs: the bot addon sets the button only when it starts itself. A
+// button the panel did not put there stays: another host, or another page of a former name.
+func TestAddressFollowerBringsMenuBackFromFormerName(t *testing.T) {
+	formers := []settings.Former{{Name: "old-sub.example", Sub: true, Since: 1}, {Name: "old-panel.example", Since: 1}}
+	for _, c := range []struct{ button, want string }{
+		{"https://old-sub.example:2053/" + subPath + "/tg?start=1", "https://sub.example:2053/" + subPath + "/tg?start=1"},
+		{"https://old-panel.example/" + subPath + "/tg", "https://sub.example:2053/" + subPath + "/tg"},
+		{"https://elsewhere.example/" + subPath + "/tg", "https://elsewhere.example/" + subPath + "/tg"},
+		{"https://old-sub.example:2053/app", "https://old-sub.example:2053/app"},
+		{"https://old-sub.example:2053/" + subPath + "x/tg", "https://old-sub.example:2053/" + subPath + "x/tg"},
+	} {
+		api, menu := menuBot(t, c.button, nil)
+		h, set := menuPanel(t, api)
+		if err := settings.Set(t.Context(), set, settings.KeyFormerDomains, formers); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.p.address.Check(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if got := menu.Load().(string); got != c.want {
+			t.Errorf("button %s: menu=%s want=%s", c.button, got, c.want)
+		}
+	}
+}

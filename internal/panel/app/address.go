@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/tgate"
 	"mikan/internal/panel/tlscert"
+	"mikan/internal/tgapi"
 )
 
 // addressFollower keeps what hangs on the panel's address (settings.Address) in step with
@@ -43,6 +45,10 @@ type addressFollower struct {
 	// change of the address does not wait for it. Under mu.
 	menu      *menuMove
 	menuRetry time.Time
+	// homed is the run of the bot the Mini App button was looked at for (homeMenuButton): each
+	// start of the bot gets one look. A look that failed waits for homeRetry. Under mu.
+	homed     *tgapi.Client
+	homeRetry time.Time
 }
 
 // menuMove points the Mini App button opening one subscription address at another.
@@ -81,6 +87,7 @@ func (a *addressFollower) Check(ctx context.Context) error {
 	}
 	if ok && applied.Same(cur) {
 		a.retryMenuButton(ctx)
+		a.homeMenuButton(ctx, cur)
 		return nil
 	}
 	if ok {
@@ -185,6 +192,53 @@ func (a *addressFollower) retryMenuButton(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, menuRetryTimeout)
 	defer cancel()
 	a.tryMenuMove(ctx, *a.menu)
+}
+
+// homeMenuButton brings the Mini App button back to the subscriptions' address now from a
+// name the panel left behind (settings.Formers), once for each start of the bot: a move
+// missed while the bot was off, or one Telegram took only after the panel had gone on, left
+// it there, and the bot addon sets the button only when it starts itself.
+func (a *addressFollower) homeMenuButton(ctx context.Context, cur settings.Address) {
+	if a.gateway == nil || a.menu != nil || a.now().Before(a.homeRetry) {
+		return
+	}
+	bot := a.gateway.Client()
+	if bot == nil || bot == a.homed {
+		return
+	}
+	moved, err := a.returnMenuButton(ctx, cur)
+	if err != nil {
+		a.log.Warn("address: the bot's Mini App button not looked at, it is tried again", "err", err)
+		a.homeRetry = a.now().Add(menuRetryEvery)
+		return
+	}
+	a.homed = bot
+	if moved {
+		a.log.Info("address: the bot's Mini App button came back from a name the panel left")
+	}
+}
+
+// returnMenuButton moves the Mini App button from a former name of the panel's to the
+// subscriptions' address cur gives; a panel that never changed its names asks Telegram nothing.
+func (a *addressFollower) returnMenuButton(ctx context.Context, cur settings.Address) (bool, error) {
+	formers, err := a.set.Formers(ctx)
+	if err != nil {
+		return false, err
+	}
+	paths, err := a.set.Paths(ctx)
+	if err != nil {
+		return false, err
+	}
+	to := cur.SubEndpoint().URL()
+	if len(formers) == 0 || paths.Sub == "" || to == "" {
+		return false, nil
+	}
+	left := func(host string) bool {
+		return slices.ContainsFunc(formers, func(f settings.Former) bool { return settings.FormerName(f.Name) == settings.FormerName(host) })
+	}
+	ctx, cancel := context.WithTimeout(ctx, menuRetryTimeout)
+	defer cancel()
+	return a.gateway.ReturnMenuButton(ctx, left, "/"+paths.Sub, to+"/"+paths.Sub)
 }
 
 // tryMenuMove moves the Mini App button; a move that fails stays to be tried again.
