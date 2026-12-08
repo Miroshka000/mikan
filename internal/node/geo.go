@@ -168,7 +168,7 @@ func (e *Engine) PutGeo(kind, sum string, body io.Reader) error {
 	e.geo.Store(e.geo.Load().with(kind, sum, names))
 	e.log.Info("geo base taken", "kind", kind, "sha256", sum)
 	if want := wantedGeo(e.applied, kind); e.appliedAny && want != nil && want.SHA256 == sum {
-		if _, err := e.apply(e.applied, e.private); err != nil {
+		if _, _, err := e.apply(e.applied, e.private); err != nil {
 			e.log.Error("apply the state with the new geo base", "kind", kind, "err", err)
 		}
 	}

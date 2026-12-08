@@ -55,26 +55,32 @@ func outboundKey(st nodeapi.DesiredState, rt routing) string {
 // connections; policies and slots are updated in place.
 func (e *Engine) Apply(st nodeapi.DesiredState) (nodeapi.ApplyResult, error) {
 	private := e.lookupRouting(st)
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return e.apply(st, private)
+	res, closeFilter, err := func() (nodeapi.ApplyResult, cascadeCloseFilter, error) {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		return e.apply(st, private)
+	}()
+	if err == nil {
+		closeFilter.close()
+	}
+	return res, err
 }
 
 // apply is Apply with e.mu held; private are the routing's names that led to a private
 // address (lookupRouting).
-func (e *Engine) apply(st nodeapi.DesiredState, private map[string]bool) (nodeapi.ApplyResult, error) {
+func (e *Engine) apply(st nodeapi.DesiredState, private map[string]bool) (nodeapi.ApplyResult, cascadeCloseFilter, error) {
 	cert, customCerts, err := e.writeCerts(st)
 	if err != nil {
-		return nodeapi.ApplyResult{}, err
+		return nodeapi.ApplyResult{}, cascadeCloseFilter{}, err
 	}
 	front, err := e.writeFrontPage(st)
 	if err != nil {
-		return nodeapi.ApplyResult{}, err
+		return nodeapi.ApplyResult{}, cascadeCloseFilter{}, err
 	}
 	rt := planRouting(st, routeEnv{allowPrivate: e.allowPrivate, geo: e.geo.Load(), private: private})
 	cfg, rejected, err := e.coreConfig(st, cert, customCerts, front, rt)
 	if err != nil {
-		return nodeapi.ApplyResult{}, err
+		return nodeapi.ApplyResult{}, cascadeCloseFilter{}, err
 	}
 
 	// Listeners are patched below; the way out (WARP and the rules that pick it) is
@@ -92,9 +98,12 @@ func (e *Engine) apply(st nodeapi.DesiredState, private map[string]bool) (nodeap
 	e.setGuard(st.OwnPorts)
 	e.tun.setPaymentHosts(st.PaymentAccess)
 	e.applyAccess(st)
+	closeFilter := diffCascadeClose(e.applied, st)
+	closeFilter.captureRekeyed()
 	statuses, recreated := e.listen(st, cfg, rejected)
 	e.serveOwn(st)
 
+	closeFilter.collect()
 	e.applied, e.appliedAny = st, true
 	e.listeners = map[string]nodeapi.ListenerStatus{}
 	for _, s := range statuses {
@@ -104,7 +113,7 @@ func (e *Engine) apply(st nodeapi.DesiredState, private map[string]bool) (nodeap
 	if err := e.saveState(st); err != nil {
 		e.log.Error("save state", "err", err)
 	}
-	return nodeapi.ApplyResult{Revision: st.Revision, Recreated: recreated, Listeners: statuses}, nil
+	return nodeapi.ApplyResult{Revision: st.Revision, Recreated: recreated, Listeners: statuses}, closeFilter, nil
 }
 
 // writeCerts writes the node's certificate of st, for the inbounds that run on it, and the
