@@ -29,6 +29,7 @@ var samples = map[string]string{
 	"v2raytun":     "v2RayTun/Android",
 	"v2rayng":      "v2rayNG/1.10.20",
 	"v2rayn":       "v2rayN/7.0.0",
+	"smproxy":      "SMProxy/2.0.75/",
 	"xray":         "OneXray/1.0",
 	"hiddify":      "HiddifyNext/4.1.1 (android) like ClashMeta v2ray sing-box",
 	"karing":       "Karing/1.2.26 platform/tvos sing-box 1.14.0",

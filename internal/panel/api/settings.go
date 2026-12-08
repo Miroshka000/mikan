@@ -110,7 +110,7 @@ type patchSettingsBody = struct {
 	PanelAppName *string `json:"panel_app_name,omitempty" maxLength:"30" doc:"Пусто — по бренду"`
 	SupportURL   *string `json:"support_url,omitempty" maxLength:"200" doc:"https://… или tg://…"`
 	SubTitle     *string `json:"sub_title,omitempty" maxLength:"200" doc:"Переменные — см. SettingsView.sub_title"`
-	Announce     *string `json:"sub_announce,omitempty" maxLength:"1000" doc:"До 10 строк: страница подписки и Mini App показывают их с переносами, приложения получают одну строку до 200 символов"`
+	Announce     *string `json:"sub_announce,omitempty" maxLength:"1000" doc:"До 10 строк: страница подписки и Mini App показывают их с переносами; INCY, Mikan, Kabosu и SMProxy получают до 5 строк, другие приложения одну строку; в приложения уходит до 200 символов"`
 	AnnounceURL  *string `json:"sub_announce_url,omitempty" maxLength:"200" doc:"https://… или tg://…"`
 	AppBranding  *bool   `json:"app_branding,omitempty"`
 

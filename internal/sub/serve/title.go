@@ -1,6 +1,7 @@
 package serve
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -95,15 +96,20 @@ func FillAnnounce(s string, vars map[string]string) string {
 	return fillLines(s, vars, AnnounceLines, AnnounceMax)
 }
 
-// IncyAnnounceLines: INCY shows an announcement of up to five lines (docs.incy.cc,
-// Announce); it gets them, with their indents, within the TitleMax of an app's header.
-const IncyAnnounceLines = 5
+// linesApps show an announcement's line breaks: INCY up to five lines (docs.incy.cc,
+// Announce), mikan's own Mikan and Kabosu, and SMProxy (its author says so) as they come.
+// They get up to appAnnounceLines, with their indents, within the TitleMax of an app's
+// header.
+var linesApps = []string{"incy", "mikan", "kabosu", "smproxy"}
 
-// fillAppAnnounce is the announcement for the app at hand: INCY's with its lines, any other
-// one line, as the apps that do not say they show more would run the lines together.
+const appAnnounceLines = 5
+
+// fillAppAnnounce is the announcement for the app at hand: with its lines for linesApps, one
+// line for any other, as the apps that do not say they show more would run the lines
+// together (Happ and v2RayTun do).
 func fillAppAnnounce(s string, vars map[string]string, ua string) string {
-	if apps.Named("incy", ua) {
-		return fillLines(s, vars, IncyAnnounceLines, TitleMax)
+	if slices.ContainsFunc(linesApps, func(id string) bool { return apps.Named(id, ua) }) {
+		return fillLines(s, vars, appAnnounceLines, TitleMax)
 	}
 	return fillTitle(s, vars)
 }

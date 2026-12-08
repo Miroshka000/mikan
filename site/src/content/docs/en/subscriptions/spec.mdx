@@ -147,7 +147,7 @@ The fields of `Subscription-Userinfo`:
 
 `Profile-Web-Page-Url` is the subscription link without parameters. If the panel has an address for links (a domain of its own for subscriptions, or the panel's address), it is built from that address and the subscription's token; otherwise the address the request came to is taken.
 
-`Announce` is the **Announcement** field with the same variables as the title. Apps get it as one line of up to 200 characters: line breaks turn into spaces. INCY is the exception: it gets up to 5 lines with their indents, up to 200 characters in all. On the subscription page and in the Mini App the announcement is longer: up to 10 lines and 1000 characters. Without an announcement there is neither `Announce` nor `Announce-Url`.
+`Announce` is the **Announcement** field with the same variables as the title. Apps get it as one line of up to 200 characters: line breaks turn into spaces. INCY, Mikan, Kabosu and SMProxy are the exception: they get up to 5 lines with their indents, up to 200 characters in all. On the subscription page and in the Mini App the announcement is longer: up to 10 lines and 1000 characters. Without an announcement there is neither `Announce` nor `Announce-Url`.
 
 `Announce-Url` is the **Announcement link**: `https://` or `tg://`, by the same rules as `Support-Url`.
 

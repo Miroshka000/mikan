@@ -52,6 +52,7 @@ var Catalog = []Known{
 	// v2rayNG holds "v2rayn": it is told first.
 	{ID: "v2rayng", Name: "v2rayNG", Family: FamilyXray, Words: []string{"v2rayng"}},
 	{ID: "v2rayn", Name: "v2rayN", Family: FamilyXray, Words: []string{"v2rayn"}},
+	{ID: "smproxy", Name: "SMProxy", Family: FamilyXray, Words: []string{"smproxy"}},
 	{ID: "xray", Name: "Xray", Family: FamilyXray, Generic: true, Words: []string{"onexray", "v2box", "simplexray", "renoarx"}},
 
 	{ID: "hiddify", Name: "Hiddify", Family: FamilySingBox, Words: []string{"hiddify"}},

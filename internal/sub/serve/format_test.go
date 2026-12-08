@@ -115,9 +115,9 @@ var pinnedUAs = []struct {
 	{"Stash/2.8.0 Clash/1.11.0", FormatClash, FormatClash, FormatClash, "", false},
 	// The Mikan app asks as "mihomo[/core] Mikan/x" and gets Clash; a bare "Mikan/x" (its
 	// update check, a user's own User-Agent) is the Clash app too.
-	{"Mikan/0.1.3", FormatClash, FormatClash, FormatClash, "", false},
-	{"mihomo/1.19.32 Mikan/0.1.3", FormatClash, FormatClash, FormatClash, "", false},
-	{"mihomo Mikan/1.1.1", FormatClash, FormatClash, FormatClash, "", false},
+	{"Mikan/0.1.3", FormatClash, FormatClash, FormatClash, "", true},
+	{"mihomo/1.19.32 Mikan/0.1.3", FormatClash, FormatClash, FormatClash, "", true},
+	{"mihomo Mikan/1.1.1", FormatClash, FormatClash, FormatClash, "", true},
 	// Looks wrong: the discontinued Clash apps get mihomo's profile; the built-in rule turns
 	// them away before the format is asked.
 	{"ClashforWindows/0.20.39", FormatClash, FormatClash, FormatClash, "", false},
@@ -135,6 +135,7 @@ var pinnedUAs = []struct {
 	{"INCY/2.0.8/iOS", FormatURI, FormatURI, FormatXray, "incy://routing/off", true},
 	{"v2rayNG/1.10.20", FormatURI, FormatURI, FormatURI, "", false},
 	{"v2RayTun/5.1", FormatURI, FormatURI, FormatURI, "", false},
+	{"SMProxy/2.0.75/", FormatURI, FormatURI, FormatURI, "", true},
 	{"koala-clash/1.4.1", FormatClash, FormatClash, FormatClash, "", false},
 	{"clash-verge/v2.2.3", FormatClash, FormatClash, FormatClash, "", false},
 	{"HiddifyNext/2.5.7 (android) like ClashMeta v2ray sing-box", FormatURI, FormatURI, FormatURI, "", false},
@@ -155,8 +156,11 @@ var pinnedUAs = []struct {
 	{"v2RayTun/Android", FormatURI, FormatURI, FormatURI, "", false},
 
 	// A row for every word and prefix of apps.Catalog, as word+"/1.0".
-	{"mikan/1.0", FormatClash, FormatClash, FormatClash, "", false},
-	{"kabosu/1.0", FormatClash, FormatClash, FormatClash, "", false},
+	{"mikan/1.0", FormatClash, FormatClash, FormatClash, "", true},
+	{"kabosu/1.0", FormatClash, FormatClash, FormatClash, "", true},
+	// Kabosu's own User-Agent (its subscription_user_agent.go): no version, no core.
+	{"kabosu://", FormatClash, FormatClash, FormatClash, "", true},
+	{"smproxy/1.0", FormatURI, FormatURI, FormatURI, "", true},
 	{"koala/1.0", FormatClash, FormatClash, FormatClash, "", false},
 	{"clashfest/1.0", FormatClash, FormatClash, FormatClash, "", false},
 	{"slothclash/1.0", FormatClash, FormatClash, FormatClash, "", false},
