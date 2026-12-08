@@ -391,9 +391,9 @@ func (p *Proxy) readBody(w http.ResponseWriter, body io.ReadCloser) ([]byte, boo
 	case err == nil:
 		return raw, true
 	case errors.As(err, &tooLarge):
-		http.Error(w, "request too large", 413)
+		http.Error(w, "request too large", http.StatusRequestEntityTooLarge)
 	case errors.Is(err, os.ErrDeadlineExceeded):
-		http.Error(w, "request timeout", 408)
+		http.Error(w, "request timeout", http.StatusRequestTimeout)
 	default:
 		http.Error(w, "bad request", 400)
 	}

@@ -266,7 +266,7 @@ func (h *handlers) checkDomainHere(ctx context.Context, b *patchSettingsBody) (*
 	if dom == "" || (dom == cur && b.PublicHost == nil) {
 		return nil, nil
 	}
-	host := ""
+	var host string
 	if b.PublicHost != nil {
 		host = strings.TrimSpace(*b.PublicHost)
 	} else if host, err = h.d.Settings.String(ctx, settings.KeyPublicHost); err != nil {

@@ -139,11 +139,8 @@ func (s *Inbounds) checkResolves(ctx context.Context, hostPort, field, private s
 	return nil
 }
 
-// tryOnNode runs a saved template through the node's mihomo on another port.
-func (s *Inbounds) tryOnNode(ctx context.Context, node db.Node, config, port string) error {
-	return s.tryOnNodeCert(ctx, node, config, port, "", "")
-}
-
+// tryOnNodeCert runs a saved template through the node's mihomo on another port, with the
+// certificate of a TLS inbound when it has its own.
 func (s *Inbounds) tryOnNodeCert(ctx context.Context, node db.Node, config, port, certPEM, keyPEM string) error {
 	t, err := proto.Parse(config)
 	if err != nil {
@@ -154,10 +151,6 @@ func (s *Inbounds) tryOnNodeCert(ctx context.Context, node db.Node, config, port
 		return err
 	}
 	return s.dryRunCert(ctx, node, t, port, selfSteal, certPEM, keyPEM)
-}
-
-func (s *Inbounds) dryRun(ctx context.Context, node db.Node, t proto.Template, port string, selfSteal int) error {
-	return s.dryRunCert(ctx, node, t, port, selfSteal, "", "")
 }
 
 func (s *Inbounds) dryRunCert(ctx context.Context, node db.Node, t proto.Template, port string, selfSteal int, certPEM, keyPEM string) error {
