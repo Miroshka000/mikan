@@ -142,6 +142,10 @@ export function BrowserShop({ subToken = "", title, onRenewed }: { subToken?: st
         {canRetry ? <Button disabled={retrying} onClick={() => void retry()}>{t("sub.webRetryInvoice")}</Button> : null}
         {canRetry && retryFailed ? <p role="alert" className="text-sm">{t("sub.shopFail")}</p> : null}
         {pending && !canRetry ? <Button variant="ghost" onClick={() => setAttempt((n) => n + 1)}>{t("sub.shopRefresh")}</Button> : null}
+        {/* A renewal the buyer changed their mind about goes back to the tariffs: its invoice,
+            if paid after all, still renews the subscription. A new subscription's order stays,
+            as its link may show nowhere but here. */}
+        {pending && !canRetry && checkout.subToken ? <Button variant="ghost" onClick={clear}>{t("sub.webBack")}</Button> : null}
         {!pending || canRetry ? <Button variant="ghost" disabled={retrying} onClick={clear}>{t(finished || canRetry ? "sub.webBack" : "common.retry")}</Button> : null}
       </section>
     );
