@@ -266,7 +266,9 @@ func discountAmount(p db.PromoCode, original int64) int64 {
 // same amount with integer-safe percentage arithmetic and maximum-discount handling.
 func DiscountAmount(p db.PromoCode, original int64) int64 { return discountAmount(p, original) }
 
-// ReserveDiscount atomically reserves one use and records the discount alongside the payment.
+// ReserveDiscount reserves one use and records the discount alongside the payment, on q:
+// the caller's transaction that creates the payment. A failure there rolls the use back
+// with the payment, so nothing here gives it back by hand.
 func (s *Service) ReserveDiscount(ctx context.Context, q *db.Queries, tgID, userID, tariffID, amount int64, currency, code string, paymentID int64) (Discount, error) {
 	if strings.TrimSpace(code) == "" {
 		return Discount{}, nil
@@ -306,7 +308,6 @@ func (s *Service) ReserveDiscount(ctx context.Context, q *db.Queries, tgID, user
 		Status: RedemptionReserved, RedeemedAt: s.Now().Unix(), ExpiresAt: expires, DiscountAmount: d, OriginalAmount: amount, FinalAmount: amount - d, Currency: currency, Note: p.Description,
 	})
 	if err != nil {
-		_, _ = q.DecrementPromoUse(ctx, p.ID)
 		return Discount{}, err
 	}
 	return Discount{PromoID: p.ID, Code: p.Code, Amount: d, Final: amount - d, Currency: currency}, nil
