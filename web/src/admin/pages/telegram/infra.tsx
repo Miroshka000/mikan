@@ -253,7 +253,8 @@ export function BackupCard() {
         <div className="text-sm font-medium">{t("telegram.infra.backupOn")}</div>
         <Switch checked={b.enabled} label={t("telegram.infra.backupOn")} disabled={patch.isPending} onChange={(on) => patch.mutate(on && password ? { enabled: on, password } : { enabled: on })} />
       </div>
-      <div className="grid gap-x-3 sm:grid-cols-[120px_1fr]">
+      {/* The hour's column is as wide as its label: a label in two lines put the select below the password. */}
+      <div className="grid gap-x-3 sm:grid-cols-[auto_1fr]">
         <Field label={t("telegram.infra.backupHour")} htmlFor="backup-hour">
           <Select id="backup-hour" className="input" value={b.hour} disabled={patch.isPending} onChange={(e) => patch.mutate({ hour: Number(e.target.value) })}>
             {Array.from({ length: 24 }, (_, h) => (

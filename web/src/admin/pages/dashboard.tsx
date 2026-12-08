@@ -14,6 +14,7 @@ import { getLocale, t } from "../../i18n";
 import { bits, bytes, dateShort, expiryText, maskedAs, num, uptime } from "../../lib/format";
 import { nodeLabel } from "../../lib/node-label";
 import { CardHead } from "../../components/layout";
+import { NodeTrafficDrawer } from "./node-traffic";
 
 export function Dashboard() {
   const node = useNode();
@@ -411,11 +412,12 @@ function ServerCard() {
 
 /**
  * What each node carried and its share of the whole. With one node there is nothing to
- * compare, and the card is not there.
+ * compare, and the card is not there. A node opens its own chart, the one the Servers page shows.
  */
 function NodeTrafficCard() {
   const nodes = useNodes();
   const [range, setRange] = useState<Range>("24h");
+  const [chart, setChart] = useState<{ id: number; name: string } | null>(null);
   const several = (nodes.data?.length ?? 0) >= 2;
   const shares = useNodeShares(range, several);
   if (!several) return null;
@@ -458,11 +460,19 @@ function NodeTrafficCard() {
             <ul className="row-list" aria-busy={shares.isPlaceholderData}>
               {data.items.map((n) => {
                 const pct = (n.bytes / total) * 100;
+                // The row is clickable for the mouse; the keyboard and screen readers use the
+                // button of its name, whose click comes up to the row.
                 return (
-                  <li key={n.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]">
+                  <li
+                    key={n.id}
+                    className="grid cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]"
+                    onClick={() => setChart({ id: n.id, name: nodeLabel(n) })}
+                  >
                     {/* What it carried for other nodes' cascades is its load, not its share: their source counts those users. */}
                     <span className="min-w-0">
-                      <span className="block truncate text-[13px] font-medium">{nodeLabel(n)}</span>
+                      <button type="button" className="row-link block max-w-full truncate text-left text-[13px] font-medium" aria-label={t("dashboard.nodeChart", { name: nodeLabel(n) })}>
+                        {nodeLabel(n)}
+                      </button>
                       {n.cascade > 0 ? <span className="num block text-xs text-[var(--ink-500)]">{t("dashboard.nodeCascade", { bytes: bytes(n.cascade) })}</span> : null}
                     </span>
                     <span className="num text-right text-[13px] sm:order-3 sm:min-w-[132px]">
@@ -476,6 +486,7 @@ function NodeTrafficCard() {
           )
         }
       </QueryBoundary>
+      <NodeTrafficDrawer node={chart} onClose={() => setChart(null)} />
     </section>
   );
 }
