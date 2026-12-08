@@ -137,9 +137,10 @@ func listRedirect(req *http.Request, via []*http.Request) error {
 	return nil
 }
 
-// listAddressOK says whether a rule list may be fetched from a: a public address. Tests that
+// listAddressOK says whether a rule list may be fetched from a: a public address that is no
+// cloud's metadata service (Azure's and Oracle's sit among public addresses). Tests that
 // serve lists from loopback replace it.
-var listAddressOK = netaddr.IsPublic
+var listAddressOK = func(a netip.Addr) bool { return netaddr.IsPublic(a) && !netaddr.Metadata(a) }
 
 // publicDial refuses a connection to an address that is not public, as it is dialled: the
 // name was resolved by then, so a name or a redirect that leads into this server or its

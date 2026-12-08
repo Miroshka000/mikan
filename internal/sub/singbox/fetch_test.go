@@ -32,6 +32,25 @@ func TestFetchListRefusesAnAddressInside(t *testing.T) {
 	}
 }
 
+// A list comes from a public address alone: not this server, its network, or a cloud's
+// metadata service, including the ones among public addresses (Azure's, Oracle's).
+func TestCheckListAddress(t *testing.T) {
+	for addr, ok := range map[string]bool{
+		"1.1.1.1":              true,
+		"2606:4700::1111":      true,
+		"127.0.0.1":            false,
+		"10.0.0.1":             false,
+		"169.254.169.254":      false,
+		"168.63.129.16":        false,
+		"192.0.0.192":          false,
+		"::ffff:168.63.129.16": false,
+	} {
+		if err := checkListAddress(netip.MustParseAddr(addr)); (err == nil) != ok {
+			t.Errorf("%s: %v", addr, err)
+		}
+	}
+}
+
 // A redirect is followed over https alone and a few times at most.
 func TestListRedirect(t *testing.T) {
 	at := func(raw string) *http.Request {
