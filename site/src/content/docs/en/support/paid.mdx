@@ -120,7 +120,8 @@ If the panel is not enough, you can turn on the **Terminal** level. It is full a
 
 - it is off by default and only you can turn it on, confirming with your password and a two-factor code;
 - you mark the servers where it is allowed: the panel server or chosen nodes;
-- it works only for the length of the access and closes on revoke, on expiry and after 15 minutes of idling;
+- on each of those servers you also allow it yourself, as root: `sudo mikan support-access on --for 24h`, for 7 days at most; `sudo mikan support-access off` closes it at once and turns support access off on that server;
+- it works only for the length of the access and closes on revoke, when the access or the server's permission expires and after 15 minutes of idling;
 - the whole session is recorded, input and output with timestamps, and you can watch the recording in the panel. Recordings are kept for 30 days and then deleted;
 - the terminal itself leaves nothing behind when it ends: its processes are stopped, it opens no ports, and SSH is not needed.
 

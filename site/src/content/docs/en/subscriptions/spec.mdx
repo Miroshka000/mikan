@@ -99,7 +99,7 @@ curl -sS -D - -o /dev/null \
 
 ## Answer
 
-The headers of the term and traffic, page and announcement, binding, branding and Happ go with a profile and with a notice in place of the servers (see [A notice in place of the servers](#a-notice-in-place-of-the-servers)), and `Content-Disposition` and `X-Mikan-Groups` go with a profile only. On `HEAD` all go except `Content-Type`, `Content-Disposition`, `X-Mikan-Groups`, `X-Mikan-Conn` and the reason headers of the binding table. An example answer to the request above with binding, support and an announcement turned on:
+The headers of the term and traffic, page and announcement, binding, branding and Happ go with a profile and with a notice in place of the servers (see [A notice in place of the servers](#a-notice-in-place-of-the-servers)), and `Content-Disposition` and `X-Mikan-Groups` go with a profile only; for `routing` see [Happ and INCY](#happ-and-incy). On `HEAD` all go except `Content-Type`, `Content-Disposition`, `X-Mikan-Groups`, `X-Mikan-Conn`, `routing` and the reason headers of the binding table. An example answer to the request above with binding, support and an announcement turned on:
 
 ```http
 HTTP/1.1 200 OK
@@ -279,8 +279,9 @@ Only Happ and INCY get these headers; they are told by `User-Agent` (it has `hap
 | `hide-settings` | Happ | `1`: hide the server settings |
 
 - `routing` for Happ is a link `happ://routing/onadd/…` (the profile is added and turned on), `happ://routing/add/…` (only added) or `happ://routing/off`. After the prefix comes the base64 of a JSON profile, as Happ itself exports it. If "From the routing settings" is chosen, the panel makes the profile itself from the rules of **Settings → Routing**: the sites and IPs that go direct, through the proxy or nowhere, with no groups and no process names. INCY gets the same link with the `incy://` scheme, and `providerid` and `hide-settings` do not go to it. "From the routing settings" has `UseChunkFiles: "false"` (the app does not cut the geo files down to the profile's categories, since the Xray configs need others too; INCY also gets its own spelling `useChunkFiles: false`) and `LastUpdated` (without a newer one INCY does not replace a profile it saved before, and Happ loads the geo files again once a week at most).
+- `routing` goes with an answer that has servers, and with a notice in place of the servers when no server was found for the app. The answer to `HEAD` and a notice given before the servers (a response rule or an app not taken, no place for the device, no device ID, a device blocked or unbound, an inactive subscription) go without it: the app keeps the routing it has.
 - `providerid`: Latin letters, digits, `-` and `_`, 1 to 64 characters.
-- `hide-settings` goes only together with `providerid`: without a provider ID Happ would not accept hiding.
+- `hide-settings` goes only together with `providerid`: without a provider ID Happ would not accept hiding. `providerid` and `hide-settings` go with every answer to Happ, `HEAD` and a notice in place of the servers included.
 
 An example for Happ:
 
@@ -292,7 +293,7 @@ hide-settings: 1
 
 ### A notice in place of the servers
 
-When there are no keys or the profile is empty, the panel answers `200` with a profile in the same format (links, for the Xray format) that holds one placeholder server: its name explains the reason (in the panel's language) and shows where the servers would be. The headers of the term, traffic, page, announcement, branding and Happ are the same as in an ordinary answer, `Content-Type` follows the format, and `Content-Disposition` and `X-Mikan-Groups` are absent. The binding headers of the table above are added to them.
+When there are no keys or the profile is empty, the panel answers `200` with a profile in the same format (links, for the Xray format) that holds one placeholder server: its name explains the reason (in the panel's language) and shows where the servers would be. The headers of the term, traffic, page, announcement, branding and Happ are the same as in an ordinary answer (`routing` only with the notice that the app has nothing to run), `Content-Type` follows the format, and `Content-Disposition` and `X-Mikan-Groups` are absent. The binding headers of the table above are added to them.
 
 | Reason | Additional headers |
 |---|---|

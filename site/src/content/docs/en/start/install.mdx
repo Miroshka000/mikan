@@ -7,7 +7,7 @@ import { Steps } from '@astrojs/starlight/components';
 
 ## Requirements
 
-- **OS:** Ubuntu 22.04+ or Debian 12+. On other distributions the installer warns you but does not stop.
+- **OS:** Ubuntu 22.04+ or Debian 12+. On other distributions the installer warns you and goes on when Docker with compose v2 is there already: it installs Docker itself only on Ubuntu and Debian.
 - **Architecture:** amd64 or arm64. A Raspberry Pi 4 works if it runs a 64-bit system.
 - **Memory:** 400 MB or more, less only with a warning. Docker takes about 300 MB and mikan about 60 MB more.
 - **Disk:** at least 1 GB of free space where Docker lives, ideally 3 GB or more.
@@ -21,7 +21,7 @@ import { Steps } from '@astrojs/starlight/components';
 curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install.sh | sudo bash
 ```
 
-`install.sh` first checks the release signature and the installer hash, and only then installs anything. If Docker is missing, it is installed from get.docker.com. Docker without compose v2 (the `docker.io` package from Ubuntu 22.04 and Debian) is replaced by the installer, but only with your consent: images, volumes and containers stay.
+`install.sh` first checks the release signature and the installer hash, and only then installs anything. If Docker is missing, the installer adds Docker's official apt repository, takes its key only with Docker's fingerprint `9DC8 5822 9FC7 DD38 854A E2D8 8D81 803C 0EBF CD88`, and installs Docker CE with compose v2 from it. It does so on Ubuntu and Debian only: on another system install [Docker Engine](https://docs.docker.com/engine/install/) with compose v2 yourself and run the installer again. When apt cannot use Docker's repository (a release of the system Docker has no packages for yet), the installer takes its files out again and stops. Docker without compose v2 (the `docker.io` package from Ubuntu 22.04 and Debian) is replaced by the installer, but only with your consent: images, volumes and containers stay.
 
 ## What the installer asks
 
@@ -67,16 +67,16 @@ curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install
 | Flag | What it does |
 |---|---|
 | `--lang en\|ru` | default panel language |
-| `--host IP` | the server's public IPv4, detected automatically by default |
+| `--host IP` | the server's public IPv4 or a host name, the IPv4 is detected automatically by default |
 | `--domain DOMAIN` | a domain that points to the server, for the Let's Encrypt certificate |
 | `--email EMAIL` | email for Let's Encrypt |
-| `--port N` | panel port, random from 20000 to 60000 by default |
+| `--port N` | panel port, random from 20000 to 60000 by default. As in the wizard, the port must be free, from 1024 to 65535, and neither 8443 nor a spare port of the protocols (listed below) |
 | `--no-firewall` | do not touch ufw |
 | `--no-tune` | do not change kernel settings (BBR, UDP buffers) |
 | `--no-proxy-rule` | with a domain and nginx or Caddy on port 80: do not change their config, print the rule instead |
-| `--join KEY` | install a node for another panel, the key comes from the Servers page |
+| `--join` | install a node for another panel: the installer asks for the key from the Servers page and does not show it as you type; without a terminal it takes it from `MIKAN_JOIN_KEY` |
 | `--panel-ip IP` | for a node: open its API port only to the panel's address |
-| `--replace-docker` | replace Docker without compose v2 with Docker from get.docker.com |
+| `--replace-docker` | replace Docker without compose v2 with Docker CE from Docker's apt repository (Ubuntu and Debian) |
 | `-y`, `--yes` | ask nothing |
 
 Full list: `mikan install --help`.
@@ -101,7 +101,7 @@ Run `mikan install` again and the installer continues from where it stopped. On 
 
 ## A node for another panel
 
-If the panel is already installed and you need one more exit point, only the node is installed on the new server. The command with a key comes from the **Servers** page, more in the [Nodes](/mikan/en/nodes/nodes/) section.
+If the panel is already installed and you need one more exit point, only the node is installed on the new server. The command and its key come from the **Servers** page, more in the [Nodes](/mikan/en/nodes/nodes/) section.
 
 ## Uninstalling
 

@@ -32,6 +32,8 @@ The **Beta versions** switch adds release candidates. They can have bugs, so tur
 
 If the new version did not come up and the database schema did not change, the panel returns to the previous version by itself. If the schema has already been updated, the panel stays stopped with its data saved, and the message points you to the backup path: run `mikan update` again. A node always rolls back by itself. A server never installs a version older than the current one.
 
+Ctrl+C or `systemctl stop` during an update stops the command that runs: the step fails, and the update goes back as after any failed step. A dropped SSH session does not stop a step, and an update started in the `mikan` menu runs to its end after the drop. The docker commands have time limits (30 minutes for `docker load` and the compose commands, 2 minutes for the check of a pulled image), and a step that does not fit in one ends with an error that names the command.
+
 ## Signed releases
 
 Servers read a signed list of releases, not "latest" on GitHub. Each release has a signed manifest, its signature is checked with a key built into the installer, and the binary's hash is verified. If the target version cannot be reached directly, the server goes through the intermediate ones by itself.

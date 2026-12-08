@@ -74,12 +74,15 @@ for (const user of data.items) console.log(user.id, user.name);
 
 Каждый вызов возвращает `{ data, error, response }`: `data` при успехе, `error` с документом ошибки при отказе и сам `response`. Компилятор проверяет путь, метод, параметры и тело запроса, поэтому опечатка в имени параметра или значение вне списка не пройдут сборку. Типы схем доступны так: `components["schemas"]["UserView"]`.
 
+Запрос, на который панель не ответила за 30 секунд, прерывается с `TimeoutError`. `timeoutMs` в `createClient` задаёт этот предел в миллисекундах для всех запросов клиента, `0` снимает его, а свой `signal` вызова может прервать запрос раньше.
+
 </TabItem>
 <TabItem label="Python">
 
 ```python
 import os
 
+import httpx
 from mikan_sdk import AuthenticatedClient
 from mikan_sdk.api.users import list_users
 from mikan_sdk.models import ListUsersState
@@ -87,6 +90,8 @@ from mikan_sdk.models import ListUsersState
 client = AuthenticatedClient(
     base_url="https://vpn.example.com:8443/SECRET-PATH/api/v1",
     token=os.environ["MIKAN_API_KEY"],
+    # Без него запрос ждёт панель без предела.
+    timeout=httpx.Timeout(30.0),
 )
 
 with client as client:
