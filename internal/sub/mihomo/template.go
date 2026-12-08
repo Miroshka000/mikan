@@ -294,6 +294,18 @@ func checkFilled(cfg map[string]any, p profile.Profile) error {
 	for _, x := range policies {
 		known[x] = true
 	}
+	if err := checkProxyNames(cfg, known); err != nil {
+		return err
+	}
+	if err := checkGroups(cfg, known); err != nil {
+		return err
+	}
+	return checkRules(cfg, p, known)
+}
+
+// checkProxyNames checks that every proxy has a name no policy or proxy before it has, and
+// adds the names to known.
+func checkProxyNames(cfg map[string]any, known map[string]bool) error {
 	proxies, _ := cfg["proxies"].([]any)
 	for i, x := range proxies {
 		m, _ := x.(map[string]any)
@@ -306,6 +318,12 @@ func checkFilled(cfg map[string]any, p profile.Profile) error {
 		}
 		known[name] = true
 	}
+	return nil
+}
+
+// checkGroups checks that every group has a name nothing before it has, added to known, and
+// that every member of a group is a known name.
+func checkGroups(cfg map[string]any, known map[string]bool) error {
 	rawGroups, ok := cfg["proxy-groups"].([]any)
 	if !ok && cfg["proxy-groups"] != nil {
 		return templateErr("template_groups", "")
@@ -330,6 +348,12 @@ func checkFilled(cfg map[string]any, p profile.Profile) error {
 			}
 		}
 	}
+	return nil
+}
+
+// checkRules checks the template's own rules, those after the panel's (directRules): each
+// leads to a known name or to a sub-rule there is, and reads a list the template has.
+func checkRules(cfg map[string]any, p profile.Profile, known map[string]bool) error {
 	providers, _ := cfg["rule-providers"].(map[string]any)
 	subRules, _ := cfg["sub-rules"].(map[string]any)
 	rules, _ := cfg["rules"].([]any)
