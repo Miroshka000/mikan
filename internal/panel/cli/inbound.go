@@ -73,8 +73,8 @@ func inboundCmd(ctx context.Context, st *store.Store, args []string, stdout, std
 		case err != nil:
 			return err
 		}
-		_ = audit.Write(ctx, st.Q, time.Now(), audit.Entry{Action: "cli.inbound_create", TargetType: "inbound", TargetID: row.Name,
-			Details: map[string]any{"preset": row.Preset, "port": row.Port}})
+		journal(ctx, st, audit.Entry{Action: "cli.inbound_create", TargetType: "inbound", TargetID: row.Name,
+			Details: map[string]any{"preset": row.Preset, "port": row.Port}}, stderr)
 		fmt.Fprintf(stderr, "Inbound %s added on %s/%s. The node gets it within 30 seconds.\n", row.Name, row.Port, domain.InboundNetwork(row))
 		return openPort(ctx, st, row, stdout, stderr)
 	case "set":
@@ -112,8 +112,8 @@ func inboundCmd(ctx context.Context, st *store.Store, args []string, stdout, std
 		case err != nil:
 			return err
 		}
-		_ = audit.Write(ctx, st.Q, time.Now(), audit.Entry{Action: "cli.inbound_update", TargetType: "inbound", TargetID: row.Name,
-			Details: map[string]any{"node": row.NodeID, "port": row.Port, "old_port": prev.Port}})
+		journal(ctx, st, audit.Entry{Action: "cli.inbound_update", TargetType: "inbound", TargetID: row.Name,
+			Details: map[string]any{"node": row.NodeID, "port": row.Port, "old_port": prev.Port}}, stderr)
 		fmt.Fprintf(stderr, "Inbound %s: port %s → %s/%s. The node gets the change within 30 seconds; clients need to refresh their subscription.\n",
 			row.Name, prev.Port, row.Port, domain.InboundNetwork(row))
 		return openPort(ctx, st, row, stdout, stderr)

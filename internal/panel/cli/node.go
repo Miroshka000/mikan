@@ -88,8 +88,8 @@ func nodeCmd(ctx context.Context, st *store.Store, dataDir string, args []string
 		if err != nil {
 			return nodeError(err)
 		}
-		_ = audit.Write(ctx, st.Q, time.Now(), audit.Entry{Action: "cli.node_create", TargetType: "node", TargetID: strconv.FormatInt(n.ID, 10),
-			Details: map[string]any{"name": n.Name, "address": n.Address}})
+		journal(ctx, st, audit.Entry{Action: "cli.node_create", TargetType: "node", TargetID: strconv.FormatInt(n.ID, 10),
+			Details: map[string]any{"name": n.Name, "address": n.Address}}, stderr)
 		fmt.Fprintln(stdout, key)
 		fmt.Fprintf(stderr, "Node %d %q added, its API is %s. On the node's server run:\n  %s\n", n.ID, n.Name, n.Address, release.JoinCommand("<the key above>"))
 		return nil
@@ -111,7 +111,7 @@ func nodeCmd(ctx context.Context, st *store.Store, dataDir string, args []string
 		case err != nil:
 			return err
 		}
-		_ = audit.Write(ctx, st.Q, time.Now(), audit.Entry{Action: "cli.node_rekey", TargetType: "node", TargetID: strconv.FormatInt(id, 10)})
+		journal(ctx, st, audit.Entry{Action: "cli.node_rekey", TargetType: "node", TargetID: strconv.FormatInt(id, 10)}, stderr)
 		fmt.Fprintln(stdout, key)
 		fmt.Fprintln(stderr, "The node's old key no longer works.")
 		return nil
@@ -158,8 +158,8 @@ func nodeCmd(ctx context.Context, st *store.Store, dataDir string, args []string
 		if err != nil {
 			return nodeError(err)
 		}
-		_ = audit.Write(ctx, st.Q, time.Now(), audit.Entry{Action: "cli.node_update", TargetType: "node", TargetID: strconv.FormatInt(id, 10),
-			Details: map[string]any{"name": n.Name, "enabled": n.Enabled != 0}})
+		journal(ctx, st, audit.Entry{Action: "cli.node_update", TargetType: "node", TargetID: strconv.FormatInt(id, 10),
+			Details: map[string]any{"name": n.Name, "enabled": n.Enabled != 0}}, stderr)
 		fmt.Fprintf(stderr, "Node %d %q saved. The panel applies the changes within 30 seconds.\n", n.ID, n.Name)
 		// The inbounds that show the node's own site follow its domain, or leave the site when
 		// the domain is gone (domain.FollowNodeDomain), as from the admin panel.

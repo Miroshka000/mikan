@@ -53,7 +53,7 @@ func TestCertCommand(t *testing.T) {
 	defer func() { signalPanel = was }()
 	run := func(stdin string, args ...string) (string, error) {
 		var out bytes.Buffer
-		err := certCmd(ctx, st, set, dataDir, args, strings.NewReader(stdin), &out)
+		err := certCmd(ctx, st, set, dataDir, args, strings.NewReader(stdin), &out, &out)
 		return out.String(), err
 	}
 

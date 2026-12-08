@@ -10,7 +10,6 @@ import (
 	"io"
 	"strings"
 	"text/tabwriter"
-	"time"
 
 	"mikan/internal/panel/app"
 	"mikan/internal/panel/audit"
@@ -161,8 +160,8 @@ func targetsCmd(ctx context.Context, st *store.Store, set *settings.Settings, cf
 				return err
 			}
 			before, after := targetOf(prev), targetOf(next)
-			_ = audit.Write(ctx, st.Q, time.Now(), audit.Entry{Action: "cli.inbound_target", TargetType: "inbound", TargetID: next.Name,
-				Details: map[string]any{"node": n.ID, "old": before.Dest, "new": after.Dest, "sni": after.SNI}})
+			journal(ctx, st, audit.Entry{Action: "cli.inbound_target", TargetType: "inbound", TargetID: next.Name,
+				Details: map[string]any{"node": n.ID, "old": before.Dest, "new": after.Dest, "sni": after.SNI}}, stderr)
 			fmt.Fprintf(stderr, "Inbound %s: %s → %s (%s)\n", name, before.Dest, after.Dest, after.SNI)
 		}
 		fmt.Fprintln(stderr, "The node gets the change within 30 seconds; clients need to refresh their subscription.")
