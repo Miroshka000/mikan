@@ -133,7 +133,16 @@ func (b *Bot) topupMessage(ctx context.Context, w *words, m *tgapi.Message) (not
 	shop := b.d.Backend.Shop()
 	t, open := shop.TopupDraft(ctx, chat)
 	if !open {
-		return "", false
+		// A picture with no top-up open is most likely the transfer's screenshot sent too
+		// early: the clean chat would drop it without a word, so the balance screen says
+		// where a top-up starts. A text asks the panel nothing more.
+		if m.Picture() == "" {
+			return "", false
+		}
+		if _, on := b.balanceOn(ctx); !on {
+			return "", false
+		}
+		return w.topupFirst, true
 	}
 	if t.Amount == 0 {
 		amount, valid := parseAmount(m.Text)
