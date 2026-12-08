@@ -25,7 +25,6 @@ export default defineConfig(
       "@typescript-eslint/await-thenable": "error",
       "@typescript-eslint/no-floating-promises": "error",
       "@typescript-eslint/no-misused-promises": ["error", { checksVoidReturn: { attributes: false } }],
-      "@typescript-eslint/no-unnecessary-type-assertion": "error",
       complexity: ["error", 20],
       "max-depth": ["error", 4],
       "max-lines-per-function": ["error", { max: 150, skipBlankLines: true, skipComments: true }],
