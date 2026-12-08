@@ -254,6 +254,7 @@ pub fn execute(plan: &Plan, r: &mut dyn Runner) -> Result<()> {
     Ok(())
 }
 
+#[expect(clippy::too_many_lines, reason = "the move's steps in their order, each resumable from the state it saves")]
 fn run(plan: &Plan, step: Step, st: &mut State, r: &mut dyn Runner) -> Result<()> {
     let t = &plan.target;
     match step {

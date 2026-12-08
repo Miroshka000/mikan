@@ -156,7 +156,7 @@ fn fast_tar(root: &Path, members: &[String], file: File) -> std::io::Result<std:
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
-    let piped = tar.stdout.take().expect("tar's stdout is piped");
+    let piped = tar.stdout.take().ok_or_else(|| std::io::Error::other("tar's stdout is not piped"))?;
     let gzip = Command::new("gzip").arg("-1").stdin(Stdio::from(piped)).stdout(Stdio::from(file)).stderr(Stdio::piped()).spawn();
     let out = tar.wait_with_output()?;
     let gz = gzip?.wait_with_output()?;

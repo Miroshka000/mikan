@@ -568,6 +568,7 @@ fn refuse(conn: &mut UnixStream) {
 
 /// The session: the shell, the recording and the stream to the panel, until one of the ways
 /// it ends.
+#[expect(clippy::too_many_lines, reason = "the session's one loop over the shell, the recording and the panel's stream")]
 fn session(p: &Params, req: &Request, place: &Place, rec_fd: &OwnedFd, conn: UnixStream, out: &mut Outcome) -> Result<()> {
     let mut conn = conn;
     // No recording, no shell: a session that cannot be written down does not begin.

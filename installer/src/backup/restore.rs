@@ -231,6 +231,7 @@ fn real_data_dirs(root: &Path) -> Result<()> {
 /// current data go to a pre-restore archive before anything changes, and a restore that
 /// fails half way puts them back. no_db_snapshot leaves the current PostgreSQL data out of
 /// that archive: a database too broken to dump can still be replaced.
+#[expect(clippy::too_many_lines, reason = "every step of the restore goes back through the one rollback below it")]
 pub fn restore(file: &Path, no_db_snapshot: bool, say: &mut dyn FnMut(&str)) -> Result<()> {
     let _lock = lock::acquire(Wait::Block, say)?;
     let install = Install::load()?;
