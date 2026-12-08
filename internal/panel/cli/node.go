@@ -23,8 +23,9 @@ import (
 )
 
 // nodeCmd manages the panel's nodes from the server shell. Join keys go to stdout alone,
-// so a script can pass them to the node's installer; they are shown once.
-func nodeCmd(ctx context.Context, st *store.Store, dataDir string, args []string, stdout, stderr io.Writer) error {
+// so a script can pass them to the node's installer; they are shown once. version is the
+// panel's: the node's install command takes the installer of that release.
+func nodeCmd(ctx context.Context, st *store.Store, dataDir, version string, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		return errors.New("node needs list, add, key or set\n\n" + usage)
 	}
@@ -91,7 +92,7 @@ func nodeCmd(ctx context.Context, st *store.Store, dataDir string, args []string
 		journal(ctx, st, audit.Entry{Action: "cli.node_create", TargetType: "node", TargetID: strconv.FormatInt(n.ID, 10),
 			Details: map[string]any{"name": n.Name, "address": n.Address}}, stderr)
 		fmt.Fprintln(stdout, key)
-		fmt.Fprintf(stderr, "Node %d %q added, its API is %s. On the node's server, as root, run this and paste the key above when it asks:\n  %s\n", n.ID, n.Name, n.Address, release.NodeJoinCommand(""))
+		fmt.Fprintf(stderr, "Node %d %q added, its API is %s. On the node's server, as root, run this and paste the key above when it asks:\n  %s\n", n.ID, n.Name, n.Address, release.NodeJoinCommand(version))
 		return nil
 	case "key":
 		id, err := nodeID(args)

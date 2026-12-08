@@ -84,7 +84,7 @@ func Run(ctx context.Context, args []string, version string, web fs.FS) error {
 		}
 		return app.Serve(ctx, cfg, version, web)
 	case "admin":
-		return adminCmd(ctx, args[1:])
+		return adminCmd(ctx, args[1:], version)
 	case "database":
 		return databaseCmd(ctx, args[1:])
 	case "openapi":
@@ -111,7 +111,7 @@ func Run(ctx context.Context, args []string, version string, web fs.FS) error {
 	}
 }
 
-func adminCmd(ctx context.Context, args []string) error {
+func adminCmd(ctx context.Context, args []string, version string) error {
 	if len(args) == 0 {
 		return errors.New("admin needs a subcommand\n\n" + usage)
 	}
@@ -163,7 +163,7 @@ func adminCmd(ctx context.Context, args []string) error {
 	case "cert":
 		return certCmd(ctx, st, set, cfg.DataDir, args[1:], os.Stdin, os.Stdout, os.Stderr)
 	case "node":
-		return nodeCmd(ctx, st, cfg.DataDir, args[1:], os.Stdout, os.Stderr)
+		return nodeCmd(ctx, st, cfg.DataDir, version, args[1:], os.Stdout, os.Stderr)
 	case "inbound":
 		return inboundCmd(ctx, st, args[1:], os.Stdout, os.Stderr)
 	case "targets":

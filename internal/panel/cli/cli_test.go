@@ -19,7 +19,11 @@ import (
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/store/storetest"
+	"mikan/internal/release"
 )
+
+// panelVersion is the panel's release the tests run as.
+const panelVersion = "0.5.2.1-rc.17"
 
 // The host script opens the new inbound's port in ufw from stdout, so it must be bare.
 func TestInboundAddPrintsPortForHostScript(t *testing.T) {
@@ -207,15 +211,22 @@ func TestHostsAreChecked(t *testing.T) {
 		{[]string{"add", "--name", "C", "--host", "198.51.100.30", "--domain", "other.example.com"}, "does not lead to the node"},
 		{[]string{"add", "--name", "proxy", "--host", "198.51.100.30"}, "--name: this is the name of a group"},
 	} {
-		if err := nodeCmd(ctx, st, data, c.args, &out, &errOut); err == nil || !strings.Contains(err.Error(), c.want) {
+		if err := nodeCmd(ctx, st, data, panelVersion, c.args, &out, &errOut); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("node %v: %v", c.args, err)
 		}
 	}
-	if err := nodeCmd(ctx, st, data, []string{"add", "--name", "B", "--host", "198.51.100.20", "--api-port", "40000", "--domain", "b.example.com"}, &out, &errOut); err != nil {
+	out.Reset()
+	errOut.Reset()
+	if err := nodeCmd(ctx, st, data, panelVersion, []string{"add", "--name", "B", "--host", "198.51.100.20", "--api-port", "40000", "--domain", "b.example.com"}, &out, &errOut); err != nil {
 		t.Fatal(err)
 	}
+	// The node's install command is the panel's release, and the key is not in it: the
+	// installer asks for it.
+	if key := strings.TrimSpace(out.String()); key == "" || !strings.Contains(errOut.String(), release.NodeJoinCommand(panelVersion)) || strings.Contains(errOut.String(), key) {
+		t.Errorf("node add said %q", errOut.String())
+	}
 	// A name is one node's: the panel compares them without regard to case.
-	if err := nodeCmd(ctx, st, data, []string{"add", "--name", "b", "--host", "198.51.100.30"}, &out, &errOut); err == nil || !strings.Contains(err.Error(), "--name: another node has this name") {
+	if err := nodeCmd(ctx, st, data, panelVersion, []string{"add", "--name", "b", "--host", "198.51.100.30"}, &out, &errOut); err == nil || !strings.Contains(err.Error(), "--name: another node has this name") {
 		t.Errorf("a second B: %v", err)
 	}
 	nodes, err := st.Q.ListNodes(ctx)
@@ -235,11 +246,11 @@ func TestHostsAreChecked(t *testing.T) {
 		{[]string{"set", id, "--name", "PROXY"}, "--name: this is the name of a group"},
 		{[]string{"set", id, "--host", "198.51.100.99"}, "does not lead to the node"},
 	} {
-		if err := nodeCmd(ctx, st, data, c.args, &out, &errOut); err == nil || !strings.Contains(err.Error(), c.want) {
+		if err := nodeCmd(ctx, st, data, panelVersion, c.args, &out, &errOut); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("node %v: %v", c.args, err)
 		}
 	}
-	if err := nodeCmd(ctx, st, data, []string{"set", id, "--host", " 198.51.100.21 ", "--domain", ""}, &out, &errOut); err != nil {
+	if err := nodeCmd(ctx, st, data, panelVersion, []string{"set", id, "--host", " 198.51.100.21 ", "--domain", ""}, &out, &errOut); err != nil {
 		t.Fatal(err)
 	}
 	if n, err := st.Q.GetNode(ctx, b.ID); err != nil || n.PublicHost != "198.51.100.21" || n.Address != "198.51.100.21:40000" {
