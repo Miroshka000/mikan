@@ -12,7 +12,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -344,7 +343,3 @@ func (r Routes) Check() error {
 
 // All is the list as the admin sees it: domains, then networks.
 func (r Routes) All() []string { return append(append([]string{}, r.Domains...), r.CIDRs...) }
-
-func (r Routes) String() string {
-	return fmt.Sprintf("%d domains, %d networks", len(r.Domains), len(r.CIDRs))
-}

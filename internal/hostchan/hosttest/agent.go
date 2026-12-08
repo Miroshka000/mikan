@@ -153,20 +153,12 @@ type Session struct {
 	Req Request
 	// Typed collects what arrived as data frames.
 	mu      sync.Mutex
-	typed   strings.Builder
 	sizes   [][2]int
 	conn    net.Conn
 	closed  chan struct{}
 	endWith chan string
 	// Recording is the name the agent said in its hello.
 	Recording string
-}
-
-// Typed is everything the other side typed so far.
-func (s *Session) Typed() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.typed.String()
 }
 
 // Sizes are the window sizes it was told, cols and rows.
@@ -185,13 +177,6 @@ func (s *Session) End(reason string) {
 	case s.endWith <- reason:
 	default:
 	}
-}
-
-// Say sends the other side a data frame, as the shell's output.
-func (s *Session) Say(text string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	_ = hostchan.WriteFrame(s.conn, hostchan.FrameData, []byte(text))
 }
 
 func (a *Agent) serve(ln net.Listener, r Request, stop <-chan struct{}) {
@@ -248,7 +233,6 @@ func (a *Agent) serve(ln net.Listener, r Request, stop <-chan struct{}) {
 			switch f.kind {
 			case hostchan.FrameData:
 				s.mu.Lock()
-				s.typed.Write(f.payload)
 				_ = hostchan.WriteFrame(conn, hostchan.FrameData, append([]byte("echo:"), f.payload...))
 				s.mu.Unlock()
 			case hostchan.FrameResize:

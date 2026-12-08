@@ -43,7 +43,6 @@ type fakeTelegram struct {
 	calls   []call
 	nextID  int64
 	blocked map[int64]bool // chats that blocked the bot
-	broken  map[string]bool
 	stall   map[string]time.Duration
 	// refuse: Telegram answers a method with this error code
 	refuse map[string]int
@@ -62,16 +61,6 @@ func (f *fakeTelegram) join(id int64, status string) {
 		f.members = map[int64]string{}
 	}
 	f.members[id] = status
-	f.mu.Unlock()
-}
-
-// set breaks (answers with something that is no Bot API reply) or fixes a method.
-func (f *fakeTelegram) set(method string, broken bool) {
-	f.mu.Lock()
-	if f.broken == nil {
-		f.broken = map[string]bool{}
-	}
-	f.broken[method] = broken
 	f.mu.Unlock()
 }
 
@@ -129,17 +118,13 @@ func (f *fakeTelegram) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	blocked := f.blocked[int64(chat)]
 	f.nextID++
 	id := f.nextID
-	broken, stall, refuse := f.broken[method], f.stall[method], f.refuse[method]
+	stall, refuse := f.stall[method], f.refuse[method]
 	f.mu.Unlock()
 	if stall > 0 {
 		select {
 		case <-time.After(stall):
 		case <-r.Context().Done():
 		}
-	}
-	if broken {
-		_, _ = w.Write([]byte("<html>bad gateway</html>"))
-		return
 	}
 	if blocked {
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error_code": 403, "description": "Forbidden: bot was blocked by the user"})

@@ -78,9 +78,6 @@ func NewImporter(st *store.Store, users *domain.Users, hc *http.Client, now func
 	return &Importer{st: st, users: users, hc: hc, now: now, log: log, state: JobState{State: "idle"}, base: context.Background()}
 }
 
-// HTTP is the client the importer reads old panels with.
-func (im *Importer) HTTP() *http.Client { return im.hc }
-
 // Run keeps the jobs within ctx, the panel's life: when it ends, a running job is stopped
 // and Run returns once it has.
 func (im *Importer) Run(ctx context.Context) {
