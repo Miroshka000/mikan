@@ -107,8 +107,12 @@ func (s *Service) refundLatePromoPayment(ctx context.Context, paymentID int64, e
 		return true, nil
 	}
 	if err := s.refundPromoPayment(ctx, pay, externalID); err != nil {
-		_ = s.markLatePromoRefundFailed(ctx, paymentID, err)
-		_ = s.d.Store.Q.ReleaseLatePromoRefundClaim(ctx, sql.NullInt64{Int64: paymentID, Valid: true})
+		err = s.markLatePromoRefundFailed(ctx, paymentID, err)
+		// A claim not let go only holds the retry back until its lease runs out
+		// (ClaimLatePromoRefund's retry_after).
+		if rerr := s.d.Store.Q.ReleaseLatePromoRefundClaim(ctx, sql.NullInt64{Int64: paymentID, Valid: true}); rerr != nil {
+			s.d.Log.Warn("billing: late promo refund claim not released", "payment", paymentID, "err", rerr)
+		}
 		return true, err
 	}
 	if err := s.closeLatePromoPayment(ctx, pay); err != nil {
@@ -145,9 +149,12 @@ func (s *Service) closeLatePromoPayment(ctx context.Context, pay db.Payment) err
 	})
 }
 
+// markLatePromoRefundFailed marks a late refund that failed for the reconcile pass to try
+// again (ListLatePromoRefunds picks payments by this mark) and returns cause. A mark the
+// database did not take is logged: that refund is not tried again, and only the log says so.
 func (s *Service) markLatePromoRefundFailed(ctx context.Context, paymentID int64, cause error) error {
 	if err := s.d.Store.Q.SetPaymentError(ctx, db.SetPaymentErrorParams{Error: "promo_late_refund_failed", ID: paymentID}); err != nil {
-		return errors.Join(cause, err)
+		s.d.Log.Warn("billing: late promo refund not marked failed", "payment", paymentID, "err", err)
 	}
 	return cause
 }
