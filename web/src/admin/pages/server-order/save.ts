@@ -1,24 +1,37 @@
 // The save of «Порядок в подписке»: the sections' order, then the servers' with their sections,
 // each sent only when it moved (savePlan).
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { api, ApiError, errorText, unwrap } from "../../../api/client";
+import { useMutation, useQueryClient, type QueryClient, type UseMutationOptions } from "@tanstack/react-query";
+import { api, ApiError, errorText, unwrap, type Schemas } from "../../../api/client";
 import { qk, sectionActions } from "../../../api/hooks";
 import { useToast } from "../../../components/toast";
 import { t } from "../../../i18n";
 import { staleOrder, type OrderSave } from "./model";
+
+/** What a save sends the two orders with, and what follows it. */
+export type OrderSaveDone = {
+  /** PUT /api/v1/sections/order. */
+  orderSections: (ids: number[]) => Promise<unknown>;
+  /** PUT /api/v1/inbounds/order. */
+  orderServers: (body: Schemas["OrderServersInputBody"]) => Promise<unknown>;
+  onSaved: () => void;
+  /** The panel refused an order made on lists that changed meanwhile (staleOrder). */
+  onStale: () => void;
+};
 
 /**
  * The order's save. The sections' order goes first: refused (a section came or went meanwhile),
  * the servers stay as they were. Done: onSaved; refused as made on lists that changed meanwhile:
  * onStale, and the lists are read again.
  */
-export function useOrderSave({ onSaved, onStale }: { onSaved: () => void; onStale: () => void }) {
-  const qc = useQueryClient();
-  const toast = useToast();
-  return useMutation({
-    mutationFn: async ({ sections, servers }: OrderSave) => {
-      if (sections) await sectionActions.order(sections);
-      if (servers) await unwrap(api.PUT("/api/v1/inbounds/order", { body: servers }));
+export function orderSaveOptions(
+  qc: QueryClient,
+  toast: { ok: (text: string) => void; error: (text: string) => void },
+  { orderSections, orderServers, onSaved, onStale }: OrderSaveDone,
+): UseMutationOptions<void, Error, OrderSave> {
+  return {
+    mutationFn: async ({ sections, servers }) => {
+      if (sections) await orderSections(sections);
+      if (servers) await orderServers(servers);
     },
     onSuccess: () => {
       toast.ok(t("serverOrder.saved"));
@@ -42,5 +55,19 @@ export function useOrderSave({ onSaved, onStale }: { onSaved: () => void; onStal
       void qc.invalidateQueries({ queryKey: plan.servers?.section_ids ? qk.inbounds : qk.serverOrder });
       void qc.invalidateQueries({ queryKey: qk.nodes });
     },
-  });
+  };
+}
+
+/** The order's save as the window makes it (orderSaveOptions). */
+export function useOrderSave({ onSaved, onStale }: Pick<OrderSaveDone, "onSaved" | "onStale">) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  return useMutation(
+    orderSaveOptions(qc, toast, {
+      orderSections: sectionActions.order,
+      orderServers: (body) => unwrap(api.PUT("/api/v1/inbounds/order", { body })),
+      onSaved,
+      onStale,
+    }),
+  );
 }
