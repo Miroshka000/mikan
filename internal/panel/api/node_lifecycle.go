@@ -82,7 +82,10 @@ func (h *handlers) nodeDefaults(ctx context.Context, nodeID int64, create, clear
 		h.d.Changes.SlotsChanged()
 		h.audit(ctx, admin, "node.clear_defaults", "node", node, map[string]any{"count": removed})
 	}
-	return err
+	if err != nil {
+		return inboundError(err, false)
+	}
+	return nil
 }
 
 type seedNodeDefaultsOutput struct {

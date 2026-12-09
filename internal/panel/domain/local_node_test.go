@@ -3,6 +3,7 @@ package domain
 import (
 	"context"
 	"crypto/x509"
+	"errors"
 	"testing"
 	"time"
 
@@ -100,6 +101,43 @@ func TestOwnNodeWithoutInboundsStaysEmpty(t *testing.T) {
 	}
 	if absent, _, err := settings.Get[bool](ctx, settings.New(st.Q), settings.KeyLocalNodeAbsent); err != nil || absent {
 		t.Errorf("a panel with its node counts as one without: %v %v", absent, err)
+	}
+}
+
+// On a panel installed alone an inbound has no default node, and none goes to or changes on
+// an own node the database has all the same (a backup's): the admin is told to name a node.
+func TestInboundsWithoutLocalNode(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	st, s := inbounds(t, &now, nil)
+	ctx := context.Background()
+	if err := Seed(ctx, st, now); err != nil {
+		t.Fatal(err)
+	}
+	own := nodeInbounds(t, st, store.LocalNode)
+	if len(own) == 0 {
+		t.Fatal("no inbounds on the own node to try")
+	}
+	remote, err := st.Q.CreateNode(ctx, db.CreateNodeParams{Name: "NL", Address: "198.51.100.10:2222", PublicHost: "198.51.100.10", CreatedAt: 1, UpdatedAt: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.SetLocalNodeOff(true)
+	for _, id := range []int64{0, store.LocalNode} {
+		if _, err := s.Create(ctx, NewInbound{NodeID: id, Type: "anytls"}); !errors.Is(err, ErrNoLocalNode) {
+			t.Errorf("an inbound on node %d: %v", id, err)
+		}
+	}
+	if _, err := s.SeedDefaults(ctx, store.LocalNode); !errors.Is(err, ErrNoLocalNode) {
+		t.Errorf("defaults on the own node: %v", err)
+	}
+	if _, err := s.Copy(ctx, own[0].ID, CopyInbound{}); !errors.Is(err, ErrNoLocalNode) {
+		t.Errorf("a copy on the own node: %v", err)
+	}
+	if _, err := s.Create(ctx, NewInbound{NodeID: remote.ID, Type: "anytls"}); err != nil {
+		t.Errorf("an inbound on a remote node: %v", err)
+	}
+	if after := nodeInbounds(t, st, store.LocalNode); len(after) != len(own) {
+		t.Errorf("the own node's inbounds went from %d to %d", len(own), len(after))
 	}
 }
 

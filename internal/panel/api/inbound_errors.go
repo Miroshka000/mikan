@@ -29,6 +29,8 @@ func inboundError(err error, dest bool) error {
 		return refusal("unknown_preset")
 	case errors.Is(err, domain.ErrUnknownNode):
 		return fieldErr("body.node_id", "unknown_node")
+	case errors.Is(err, domain.ErrNoLocalNode):
+		return noLocalNode()
 	case errors.Is(err, domain.ErrBadPort):
 		return fieldErr("body.port", "bad_port")
 	case errors.Is(err, domain.ErrPortRangeWide):

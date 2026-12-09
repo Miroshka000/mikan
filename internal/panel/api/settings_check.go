@@ -317,6 +317,10 @@ func (h *handlers) checkSubPort(ctx context.Context, port int) (*huma.ErrorDetai
 	if subPortReserved[port] {
 		return fieldDetail("body.sub_port", "sub_port_reserved", port), nil
 	}
+	// Only the panel's own node shares its server, and a panel installed alone runs none.
+	if h.d.LocalNodeOff {
+		return nil, nil
+	}
 	nodes, err := h.d.Store.Q.ListNodes(ctx)
 	if err != nil {
 		return nil, err

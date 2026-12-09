@@ -28,6 +28,9 @@ const (
 var (
 	ErrUnknownNode = errors.New("unknown_node")
 	ErrLocalNode   = errors.New("local_node")
+	// ErrNoLocalNode: something would go to the panel's own node, the default one, and the
+	// panel is installed without it (MIKAN_LOCAL_NODE=off).
+	ErrNoLocalNode = errors.New("no_local_node")
 	ErrBadHost     = errors.New("bad_host")
 	ErrBadDomain   = errors.New("bad_domain")
 	ErrBadNodeMode = errors.New("bad_node_mode")

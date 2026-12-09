@@ -8233,11 +8233,16 @@
           },
           "csrf_token": {
             "type": "string"
+          },
+          "local_node": {
+            "description": "На сервере панели работает своя нода (установка «Панель и нода»). false: установлена только панель (MIKAN_LOCAL_NODE=off), VPN работает на удалённых нодах. Своей ноды (id 1) тогда нет, а оставшаяся в базе от бэкапа не запускается и не попадает в подписки; то, что ушло бы на неё (подключение без node_id, GET /api/v1/node без id), отклоняется с кодом no_local_node",
+            "type": "boolean"
           }
         },
         "required": [
           "admin",
-          "csrf_token"
+          "csrf_token",
+          "local_node"
         ],
         "type": "object"
       },
@@ -17371,6 +17376,10 @@
             ],
             "type": "string"
           },
+          "local_node": {
+            "description": "На сервере панели работает своя нода (установка «Панель и нода»). false: установлена только панель (MIKAN_LOCAL_NODE=off), VPN работает на удалённых нодах. Своей ноды (id 1) тогда нет, а оставшаяся в базе от бэкапа не запускается и не попадает в подписки; то, что ушло бы на неё (подключение без node_id, GET /api/v1/node без id), отклоняется с кодом no_local_node",
+            "type": "boolean"
+          },
           "nodes": {
             "items": {
               "$ref": "#/components/schemas/SupportNode"
@@ -17402,7 +17411,8 @@
           "panel_version",
           "release_key",
           "nodes",
-          "terminal_targets"
+          "terminal_targets",
+          "local_node"
         ],
         "type": "object"
       },
@@ -24280,13 +24290,13 @@
         "operationId": "scan-targets",
         "parameters": [
           {
-            "description": "Нода, рядом с которой искать",
+            "description": "Нода, рядом с которой искать; по умолчанию своя нода панели (у панели без своей ноды её нет: 409 no_local_node)",
             "explode": false,
             "in": "query",
             "name": "node_id",
             "schema": {
               "default": 1,
-              "description": "Нода, рядом с которой искать",
+              "description": "Нода, рядом с которой искать; по умолчанию своя нода панели (у панели без своей ноды её нет: 409 no_local_node)",
               "format": "int64",
               "minimum": 1,
               "type": "integer"
@@ -25130,13 +25140,13 @@
         "operationId": "node-health",
         "parameters": [
           {
-            "description": "Нода; 1 — своя нода панели",
+            "description": "Нода; 1 — своя нода панели (у панели без своей ноды её нет: 409 no_local_node)",
             "explode": false,
             "in": "query",
             "name": "id",
             "schema": {
               "default": 1,
-              "description": "Нода; 1 — своя нода панели",
+              "description": "Нода; 1 — своя нода панели (у панели без своей ноды её нет: 409 no_local_node)",
               "format": "int64",
               "minimum": 1,
               "type": "integer"

@@ -442,6 +442,7 @@
       "nodes_disabled": "Nodes are unavailable: the panel runs without nodes",
       "local_node_update": "The panel's own node updates together with the panel",
       "local_node_lockdown": "The panel's own node works over a socket: there is no API port to close",
+      "no_local_node": "The panel is installed without a node of its own: pick a node",
       "api_allow_invalid": "Not an address or a network: {value}",
       "api_allow_many": "16 addresses at most",
       "own_port_invalid": "Not a port: {value}",

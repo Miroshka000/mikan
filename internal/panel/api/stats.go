@@ -141,10 +141,13 @@ func (h *handlers) serverTraffic(ctx context.Context, in *rangeInput) (*trafficO
 }
 
 type nodeHealthInput struct {
-	ID int64 `query:"id" default:"1" minimum:"1" doc:"Нода; 1 — своя нода панели"`
+	ID int64 `query:"id" default:"1" minimum:"1" doc:"Нода; 1 — своя нода панели (у панели без своей ноды её нет: 409 no_local_node)"`
 }
 
 func (h *handlers) nodeHealth(ctx context.Context, in *nodeHealthInput) (*nodeOutput, error) {
+	if in.ID == store.LocalNode && h.d.LocalNodeOff {
+		return nil, noLocalNode()
+	}
 	out := &nodeOutput{}
 	if h.d.Nodes == nil {
 		out.Body = NodeView{Error: "node sync disabled", Listeners: []nodeapi.ListenerStatus{}}

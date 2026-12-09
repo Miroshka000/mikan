@@ -369,6 +369,7 @@ type SupportWhoami struct {
 	Nodes           []SupportNode `json:"nodes"`
 	TerminalTargets []string      `json:"terminal_targets"`
 	CSRFToken       string        `json:"csrf_token,omitempty" doc:"Для изменяющих запросов сессии оператора; у ключа ms_… нет"`
+	PanelSetup
 }
 
 type supportWhoamiOutput struct{ Body SupportWhoami }
@@ -594,7 +595,7 @@ func (h *handlers) supportWhoamiBody(ctx context.Context, g db.SupportGrant, csr
 		targets = []string{}
 	}
 	w := SupportWhoami{Level: g.Level, ExpiresAt: support.Expires(g), ShowPeople: g.ShowPeople, Extended: g.Extended, PanelVersion: h.d.Version, ReleaseKey: release.KeyFingerprint(),
-		Nodes: make([]SupportNode, 0, len(nodes)), TerminalTargets: targets, CSRFToken: csrf}
+		Nodes: make([]SupportNode, 0, len(nodes)), TerminalTargets: targets, CSRFToken: csrf, PanelSetup: h.panelSetup()}
 	for _, n := range nodes {
 		w.Nodes = append(w.Nodes, SupportNode{ID: n.ID, Name: n.Name})
 	}

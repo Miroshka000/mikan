@@ -27,6 +27,24 @@ type AdminView struct {
 type MeBody struct {
 	Admin     AdminView `json:"admin"`
 	CSRFToken string    `json:"csrf_token"`
+	PanelSetup
+}
+
+// PanelSetup is how the panel is installed, which the admin's me and the operator's whoami
+// both carry: the UI reads it before any page.
+type PanelSetup struct {
+	LocalNode bool `json:"local_node" doc:"На сервере панели работает своя нода (установка «Панель и нода»). false: установлена только панель (MIKAN_LOCAL_NODE=off), VPN работает на удалённых нодах. Своей ноды (id 1) тогда нет, а оставшаяся в базе от бэкапа не запускается и не попадает в подписки; то, что ушло бы на неё (подключение без node_id, GET /api/v1/node без id), отклоняется с кодом no_local_node"`
+}
+
+// panelSetup is the panel's PanelSetup.
+func (h *handlers) panelSetup() PanelSetup {
+	return PanelSetup{LocalNode: !h.d.LocalNodeOff}
+}
+
+// meBody is what a signed-in admin is told of themselves and of the panel: by me and by
+// each way of signing in.
+func (h *handlers) meBody(admin db.Admin, csrf string) MeBody {
+	return MeBody{Admin: viewAdmin(admin), CSRFToken: csrf, PanelSetup: h.panelSetup()}
 }
 
 func viewAdmin(a db.Admin) AdminView {
@@ -226,7 +244,7 @@ func (h *handlers) login(ctx context.Context, in *loginInput) (*loginOutput, err
 		return nil, err
 	}
 	h.audit(ctx, admin.ID, "auth.login", "admin", admin.Username, nil)
-	return &loginOutput{SetCookie: sessionCookie(token, auth.MaxTTL), Body: MeBody{Admin: viewAdmin(admin), CSRFToken: sess.CsrfToken}}, nil
+	return &loginOutput{SetCookie: sessionCookie(token, auth.MaxTTL), Body: h.meBody(admin, sess.CsrfToken)}, nil
 }
 
 // loginFailed writes the audit entry of a refused login (the attempt itself was counted
@@ -303,7 +321,7 @@ func (h *handlers) me(ctx context.Context, _ *struct{}) (*meOutput, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &meOutput{Body: MeBody{Admin: viewAdmin(admin), CSRFToken: sess.CsrfToken}}, nil
+	return &meOutput{Body: h.meBody(admin, sess.CsrfToken)}, nil
 }
 
 func (h *handlers) changePassword(ctx context.Context, in *passwordInput) (*struct{}, error) {

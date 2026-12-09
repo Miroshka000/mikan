@@ -84,7 +84,7 @@ func (h *handlers) checkTarget(ctx context.Context, in *checkTargetInput) (*chec
 }
 
 type scanTargetsInput struct {
-	NodeID int64 `query:"node_id" default:"1" minimum:"1" doc:"Нода, рядом с которой искать"`
+	NodeID int64 `query:"node_id" default:"1" minimum:"1" doc:"Нода, рядом с которой искать; по умолчанию своя нода панели (у панели без своей ноды её нет: 409 no_local_node)"`
 }
 
 func (h *handlers) scanTargets(ctx context.Context, in *scanTargetsInput) (*scanTargetsOutput, error) {
