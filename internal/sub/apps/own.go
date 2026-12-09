@@ -14,7 +14,8 @@ import (
 const OwnHeader = "X-Mikan-App"
 
 // FeaturesHeader lists, comma-separated, what mikan's own app takes from the panel: the
-// extensions it shows (server groups, the connections' version) and what its core can do.
+// extensions it shows (server groups, the sections of the servers, the connections' version:
+// serve's "groups", "sections" and "conn") and what its core can do.
 const FeaturesHeader = "X-Mikan-Features"
 
 // FeatureFragment in FeaturesHeader: the app's Citrus takes fragment-opts (Citrus 1.0.0-beta.4
