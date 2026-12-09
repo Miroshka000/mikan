@@ -2527,7 +2527,7 @@
         "tcp": "into TCP packets (sturdier)",
         "off": "don't split"
       },
-      "fragmentHint": "The app cuts its ClientHello so that a DPI cannot read the server name in it. TCP packets go with a pause: sturdier, but the connection takes longer to start. \"As in the settings\" takes the default from Settings → Security. Xray configs (Happ, INCY), sing-box apps (but for REALITY) and Clash apps whose core has fragment-opts (ClashFest, SlothClash from 0.10.1, the Citrus core from 1.0.0-beta.4: Mikan, Kabosu) get it; other Clash apps and links do not.",
+      "fragmentHint": "The app cuts its ClientHello so that a DPI cannot read the server name in it. TCP packets go with a pause: sturdier, but the connection takes longer to start. \"As in the settings\" takes the default from Settings → Security. Xray configs (Happ, INCY), the official sing-box apps (but for REALITY) and Clash apps whose core has fragment-opts (ClashFest, SlothClash from 0.10.1, the Citrus core from 1.0.0-beta.4: Mikan, Kabosu) get it; other Clash apps and links do not.",
       "states": "Shown by status",
       "statesHint": "None or all: to everyone. An expiring subscription counts as active. Expired and other inactive ones get the address only when the notice in place of servers is off in the subscription settings.",
       "trial": "Trial",
@@ -3124,7 +3124,7 @@
       "off": "Off",
       "record": "Into TLS records",
       "tcp": "Into TCP packets",
-      "note": "The app cuts its ClientHello so that a DPI cannot read the server name in it. TLS records go in one packet and cost nothing; TCP packets go with a pause, sturdier, but the connection takes longer to start. VLESS, Trojan and AnyTLS on the node's certificate and REALITY are split. Xray configs (Happ, INCY), sing-box apps (but for REALITY) and Clash apps whose core has fragment-opts (ClashFest, SlothClash from 0.10.1, the Citrus core from 1.0.0-beta.4: Mikan, Kabosu) get it. An address can set its own in its protocol's settings under Servers."
+      "note": "The app cuts its ClientHello so that a DPI cannot read the server name in it. TLS records go in one packet and cost nothing; TCP packets go with a pause, sturdier, but the connection takes longer to start. VLESS, Trojan and AnyTLS on the node's certificate and REALITY are split. Xray configs (Happ, INCY), the official sing-box apps (but for REALITY) and Clash apps whose core has fragment-opts (ClashFest, SlothClash from 0.10.1, the Citrus core from 1.0.0-beta.4: Mikan, Kabosu) get it. An address can set its own in its protocol's settings under Servers."
     },
     "adminLink": "Panel link",
     "adminLinkSub": "The panel opens only through this link. Keep it like a password.",
@@ -4263,7 +4263,7 @@
     "bound": "Bound devices",
     "online": "Online at once",
     "boundHint": "Each device with an ID takes a place; no more than the limit can be bound.",
-    "onlineHint": "Any number of devices may be bound; only the ones connected at once count, and the server turns the extra ones away.",
+    "onlineHint": "Up to 50 devices may be bound; only the ones connected at once count, and the server turns the extra ones away.",
     "shortOnline": "{n} online"
   },
   "goals": {
