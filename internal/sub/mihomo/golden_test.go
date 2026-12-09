@@ -84,3 +84,29 @@ func TestGoldenTemplate(t *testing.T) {
 		})
 	}
 }
+
+// The profile of a user with servers in sections (#347), and the starter the admin edits from,
+// in the mode All alone: the sections do not change with the mode.
+func TestGoldenSections(t *testing.T) {
+	for _, v := range subtest.SectionVariants {
+		t.Run(v.Name, func(t *testing.T) {
+			prof := goldenProfile(v)
+			raw, err := Render(prof, v.Groups.WithDefaults("en"), routing.All)
+			if err != nil {
+				t.Fatal(err)
+			}
+			coreAccepts(t, raw)
+			subtest.Golden(t, v.Name+"_"+string(routing.All)+".clash.yaml", raw)
+			starter, err := Starter(prof, v.Groups, routing.All)
+			if err != nil {
+				t.Fatal(err)
+			}
+			subtest.Golden(t, v.Name+"_"+string(routing.All)+".starter.yaml", starter)
+			own, _, err := Template(prof, string(starter))
+			if err != nil {
+				t.Fatal(err)
+			}
+			coreAccepts(t, own)
+		})
+	}
+}

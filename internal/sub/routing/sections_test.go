@@ -34,11 +34,11 @@ func TestSectionGroups(t *testing.T) {
 		t.Fatalf("groups: %q", names)
 	}
 	for name, members := range map[string][]string{
-		"VPN":                          {"Авто", "🇳🇱 Нидерланды", "🇺🇸 США", "🇳🇱 VLESS", "🇺🇸 VLESS", "🇺🇸 Hysteria2", "Быстрые", "Резерв"},
-		"Авто":                         {"🇳🇱 VLESS", "🇺🇸 VLESS", "🇳🇱 TUIC", "🇺🇸 TUIC", "🇳🇱 Hysteria2", "🇺🇸 Hysteria2"},
-		"🇺🇸 США":                       {"🇺🇸 VLESS", "🇺🇸 TUIC", "🇺🇸 Hysteria2"},
-		"Быстрые":                      {"🇳🇱 TUIC", "🇺🇸 TUIC"},
-		"Резерв":                       {"🇳🇱 Hysteria2"},
+		"VPN":                         {"Авто", "🇳🇱 Нидерланды", "🇺🇸 США", "🇳🇱 VLESS", "🇺🇸 VLESS", "🇺🇸 Hysteria2", "Быстрые", "Резерв"},
+		"Авто":                        {"🇳🇱 VLESS", "🇺🇸 VLESS", "🇳🇱 TUIC", "🇺🇸 TUIC", "🇳🇱 Hysteria2", "🇺🇸 Hysteria2"},
+		"🇺🇸 США":                      {"🇺🇸 VLESS", "🇺🇸 TUIC", "🇺🇸 Hysteria2"},
+		"Быстрые":                     {"🇳🇱 TUIC", "🇺🇸 TUIC"},
+		"Резерв":                      {"🇳🇱 Hysteria2"},
 		"🤖 ChatGPT · Claude · Gemini": {"🇺🇸 VLESS", "🇺🇸 TUIC", "🇺🇸 Hysteria2", "VPN"},
 	} {
 		if !slices.Equal(byName[name].Members, members) {
