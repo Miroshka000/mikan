@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useInboundSchema, useInbounds, useNodes } from "../../../../api/hooks";
+import { useInboundSchema, useInbounds, useLocalNode, useNodes } from "../../../../api/hooks";
 import { Select } from "../../../../components/select";
 import { t } from "../../../../i18n";
 import { TARGETS } from "./model";
@@ -18,7 +18,8 @@ export function useServerTargets(): ServerTargets & { loading: boolean } {
   const nodes = useNodes();
   const inbounds = useInbounds();
   const schema = useInboundSchema();
-  return { ...serverTargets(nodes.data ?? [], inbounds.data ?? [], schema.data ?? [], t("settings.routesThisServer")), loading: nodes.isPending || inbounds.isPending || schema.isPending };
+  const localNode = useLocalNode();
+  return { ...serverTargets(nodes.data ?? [], inbounds.data ?? [], schema.data ?? [], t("settings.routesThisServer"), localNode), loading: nodes.isPending || inbounds.isPending || schema.isPending };
 }
 
 /** How a saved target of servers the panel has not is shown: a node or a connection deleted since, a protocol no connection has. */

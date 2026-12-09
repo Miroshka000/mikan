@@ -155,6 +155,7 @@ describe("targets of servers", () => {
       { type: "hysteria2", title: "Hysteria2" },
     ],
     "сервер панели",
+    true,
   );
   it("names the nodes, the connections by their node and protocol, and the protocols the connections have", () => {
     expect(targets).toEqual({
@@ -187,14 +188,32 @@ describe("targets of servers", () => {
       { id: 8, node_id: 1, name: "Hy2", type: "hysteria2" },
       { id: 9, node_id: 1, name: "Reality 2", type: "vless" },
     ];
-    expect(serverTargets([{ id: 1, name: "NL", local: false }], inbounds, [], "").protos).toEqual([
+    expect(serverTargets([{ id: 1, name: "NL", local: false }], inbounds, [], "", true).protos).toEqual([
       { id: "proto:vless", label: "vless" },
       { id: "proto:hysteria2", label: "hysteria2" },
     ]);
     // A type the schema does not name is the connection's all the same.
-    expect(serverTargets([], inbounds, [{ type: "hysteria2", title: "Hysteria2" }], "").protos).toEqual([
+    expect(serverTargets([], inbounds, [{ type: "hysteria2", title: "Hysteria2" }], "", true).protos).toEqual([
       { id: "proto:hysteria2", label: "Hysteria2" },
       { id: "proto:vless", label: "vless" },
     ]);
+  });
+  it("leaves out an own node a panel installed alone does not run, with its connections and their protocols", () => {
+    const nodes = [
+      { id: 1, name: "", local: true },
+      { id: 2, name: "NL", local: false },
+    ];
+    const inbounds = [
+      { id: 7, node_id: 1, name: "Hy2", type: "hysteria2" },
+      { id: 8, node_id: 2, name: "Reality", type: "vless" },
+    ];
+    expect(serverTargets(nodes, inbounds, [], "сервер панели", false)).toEqual({
+      nodes: [{ id: "node:2", label: "NL" }],
+      inbounds: [{ id: "inbound:8", label: "NL · Reality (vless)" }],
+      protos: [{ id: "proto:vless", label: "vless" }],
+    });
+    // A saved rule that names it shows it apart, as one that is gone.
+    const gone = (kind: string, id: string) => `${kind} #${id}`;
+    expect(withValue(serverTargets(nodes, inbounds, [], "", false), "node:1", gone).nodes.at(-1)).toEqual({ id: "node:1", label: "nodes #1" });
   });
 });

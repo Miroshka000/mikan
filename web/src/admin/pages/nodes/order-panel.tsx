@@ -10,7 +10,7 @@ import { Button } from "../../../components/ui";
 import { t } from "../../../i18n";
 import { nodeLabel } from "../../../lib/node-label";
 import { inBlocks, sameOrder } from "../server-order/model";
-import { NodeStatus } from "./card";
+import { NodeStatus } from "./status";
 
 type Node = Schemas["NodeInfo"];
 

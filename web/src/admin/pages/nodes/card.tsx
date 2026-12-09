@@ -4,12 +4,13 @@ import * as Menu from "@radix-ui/react-dropdown-menu";
 import clsx from "clsx";
 import { Activity, ArrowUpCircle, ChevronRight, Cloud, Copy, Gauge, KeyRound, LoaderCircle, MoreHorizontal, Pencil, Radar, Stethoscope, Trash2, UsersRound, Waypoints } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
-import { useNodes } from "../../../api/hooks";
+import { useLocalNode, useNodes } from "../../../api/hooks";
 import { TagChips } from "../../../components/tags";
 import { Bar, Button, Pill } from "../../../components/ui";
 import { t } from "../../../i18n";
 import { useCopy } from "../../../lib/copy";
 import { bytes, num } from "../../../lib/format";
+import { ADD_LOCAL_NODE_COMMAND, idleOwn } from "../../../lib/local-node";
 import { nodeLabel } from "../../../lib/node-label";
 import { HelloLine, NodeProblem, SkewLine } from "../node-check";
 import type { Node } from "../nodes";
@@ -17,6 +18,7 @@ import { BillingRows } from "./billing";
 import { nodeCertSummary } from "./cert-summary";
 import type { NodeTab } from "./drawers";
 import { nodeIPv6 } from "./ipv6-fields";
+import { NodeStatus } from "./status";
 
 /** What a server before 0.5.0.2 runs once by hand: from then on the panel updates it. */
 const OLD_NODE_COMMAND = "mikan update";
@@ -57,6 +59,7 @@ export function NodeCard({
   return (
     <section className="card glass reveal flex min-w-0 flex-col" style={{ "--i": idx } as CSSProperties}>
       <NodeHead n={n} />
+      <IdleOwnNode n={n} />
       {n.status === "error" && n.enabled ? <NodeProblem n={n} onCheck={() => onOpen({ kind: "check" })} actions={{ rekey: () => onOpen({ kind: "rekey" }), update: updatable(n) ? onUpdate : undefined, edit }} /> : null}
       {n.status === "ok" ? <SkewLine n={n} /> : null}
       <HelloLine n={n} actions={{ edit }} />
@@ -264,8 +267,33 @@ function NodeUpdate({ n }: { n: Node }) {
   );
 }
 
-/** The node's other drawers; its key and its removal only for a node on a server of its own. */
+/**
+ * An own node a panel installed alone does not run (a backup brought it along): why its
+ * protocols are in no subscription, and the installer's command that runs a node there.
+ */
+function IdleOwnNode({ n }: { n: Node }) {
+  const copyText = useCopy();
+  const localNode = useLocalNode();
+  if (!idleOwn(n, localNode)) return null;
+  return (
+    <div className="mt-3" role="status">
+      <p className="mb-2 text-[13px] text-[var(--honey-600)]">{t("nodes.localIdle")}</p>
+      <div className="link-field">
+        <span className="mono break-all text-xs">{ADD_LOCAL_NODE_COMMAND}</span>
+        <button type="button" className="icon-btn" onClick={() => void copyText(ADD_LOCAL_NODE_COMMAND, t("nodes.commandCopied"))} aria-label={t("nodes.copyCommand")}>
+          <Copy size={18} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The node's other drawers; its key and its removal only for a node on a server of its own,
+ * and what asks the node itself only of one that runs.
+ */
 function NodeMenu({ n, onOpen }: { n: Node; onOpen: (a: NodeAction) => void }) {
+  const runs = !idleOwn(n, useLocalNode());
   return (
     <Menu.Root>
       <Menu.Trigger asChild>
@@ -281,18 +309,24 @@ function NodeMenu({ n, onOpen }: { n: Node; onOpen: (a: NodeAction) => void }) {
           <Menu.Item className="menu-item" onSelect={() => onOpen({ kind: "reports" })}>
             <Radar size={16} aria-hidden /> {t("nodeReports.button")}
           </Menu.Item>
-          <Menu.Item className="menu-item" onSelect={() => onOpen({ kind: "check" })}>
-            <Stethoscope size={16} aria-hidden /> {t("nodeCheck.button")}
-          </Menu.Item>
-          <Menu.Item className="menu-item" onSelect={() => onOpen({ kind: "warp" })}>
-            <Cloud size={16} aria-hidden /> WARP
-          </Menu.Item>
+          {runs ? (
+            <>
+              <Menu.Item className="menu-item" onSelect={() => onOpen({ kind: "check" })}>
+                <Stethoscope size={16} aria-hidden /> {t("nodeCheck.button")}
+              </Menu.Item>
+              <Menu.Item className="menu-item" onSelect={() => onOpen({ kind: "warp" })}>
+                <Cloud size={16} aria-hidden /> WARP
+              </Menu.Item>
+            </>
+          ) : null}
           <Menu.Item className="menu-item" onSelect={() => onOpen({ kind: "cascade" })}>
             <Waypoints size={16} aria-hidden /> {t("cascade.title")}
           </Menu.Item>
-          <Menu.Item className="menu-item" onSelect={() => onOpen({ kind: "speed" })}>
-            <Gauge size={16} aria-hidden /> {t("speed.button")}
-          </Menu.Item>
+          {runs ? (
+            <Menu.Item className="menu-item" onSelect={() => onOpen({ kind: "speed" })}>
+              <Gauge size={16} aria-hidden /> {t("speed.button")}
+            </Menu.Item>
+          ) : null}
           {!n.local ? (
             <>
               <Menu.Item className="menu-item" onSelect={() => onOpen({ kind: "rekey" })}>
@@ -308,12 +342,4 @@ function NodeMenu({ n, onOpen }: { n: Node; onOpen: (a: NodeAction) => void }) {
       </Menu.Portal>
     </Menu.Root>
   );
-}
-
-/** Whether a node is on and answers the panel. */
-export function NodeStatus({ n }: { n: Node }) {
-  if (!n.enabled) return <Pill tone="off">{t("nodes.disabled")}</Pill>;
-  if (n.status === "ok") return <Pill tone="ok">{t("nodes.online")}</Pill>;
-  if (n.status === "error") return <Pill tone="bad">{t("nodes.offline")}</Pill>;
-  return <Pill tone="off">{t("nodes.checking")}</Pill>;
 }

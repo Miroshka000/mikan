@@ -3,7 +3,7 @@ import clsx from "clsx";
 import { ChevronDown, RefreshCw } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { api, errorText, unwrap, type NodeMode, type Schemas } from "../../../api/client";
-import { qk, useNodes, useUpdates } from "../../../api/hooks";
+import { qk, useLocalNode, useNodes, useUpdates } from "../../../api/hooks";
 import { Confirm } from "../../../components/overlay";
 import { QueryBoundary, StaleNotice } from "../../../components/query";
 import { useToast } from "../../../components/toast";
@@ -15,6 +15,7 @@ import { commit, useDraft } from "../../../lib/draft";
 import { fieldErrors } from "../../../lib/fields";
 import { inlineMarkdown } from "../../../lib/inline-md";
 import { ago, utcHourLabel } from "../../../lib/format";
+import { ownNode } from "../../../lib/local-node";
 import { useSaveSettings } from "./shared";
 import { certRefusal } from "./cert-refusal";
 import { CertRefusalNote, FormerDomains } from "./former-domains";
@@ -142,13 +143,16 @@ export function LanguageCard({ s }: { s: Schemas["SettingsView"] }) {
 
 const NODE_MODES: readonly NodeMode[] = ["auto", "manual", "expert"];
 
-/** Default mode for new nodes plus switching the local node between Auto, Manual and Expert. */
+/**
+ * Default mode for new nodes plus switching the local node between Auto, Manual and Expert;
+ * a panel installed alone has the default mode alone.
+ */
 export function NodeModeCard({ s }: { s: Schemas["SettingsView"] }) {
   const save = useSaveSettings();
   const nodes = useNodes();
   const qc = useQueryClient();
   const toast = useToast();
-  const localNode = nodes.data?.find((n) => n.local);
+  const localNode = ownNode(nodes.data, useLocalNode());
 
   const switchLocal = useMutation({
     mutationFn: (mode: NodeMode) =>

@@ -11,7 +11,7 @@ import { t } from "../../../i18n";
 import { bytes, num } from "../../../lib/format";
 import { nodeLabel } from "../../../lib/node-label";
 import { exitLabel } from "../inbound/exit-text";
-import { NodeStatus } from "../nodes/card";
+import { NodeStatus } from "../nodes/status";
 import { nodeCertSummary } from "../nodes/cert-summary";
 import { nodeIPv6 } from "../nodes/ipv6-fields";
 import type { Selection } from "./canvas";

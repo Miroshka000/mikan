@@ -22,8 +22,9 @@ export function useInboundSchema() {
   return useQuery({ queryKey: qk.inboundSchema, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/inbounds/schema", { signal })), staleTime: Infinity });
 }
 
-export function useNode() {
-  return useQuery({ queryKey: qk.node, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/node", { signal })), refetchInterval: 10_000 });
+/** The panel's own node; `enabled` false on a panel installed alone, which has none (useLocalNode). */
+export function useNode(enabled = true) {
+  return useQuery({ queryKey: qk.node, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/node", { signal })), refetchInterval: 10_000, enabled });
 }
 
 /** The nodes; `watch` polls closely while something waits for a node (a new one joining). */

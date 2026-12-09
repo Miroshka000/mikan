@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import type { Schemas } from "../../../api/client";
-import { useInbounds, useNodes, usePaymentSettings } from "../../../api/hooks";
+import { useInbounds, useLocalNode, useNodes, usePaymentSettings } from "../../../api/hooks";
 import { CardHead, Disclosure, FormActions } from "../../../components/layout";
 import { Button, Field, Pill } from "../../../components/ui";
 import { Select } from "../../../components/select";
@@ -14,6 +14,7 @@ import { ReissueRules } from "./reissue-rules";
 import { UnbindRulesEditor } from "./unbind-rules";
 import { useSaveSettings } from "./shared";
 import { TITLE_VARS, unknownVars } from "../../../lib/title-vars";
+import { ownNode } from "../../../lib/local-node";
 
 // Ports the installer opens in the firewall (443 and the HTTPS pool): a subscription
 // port among them needs nothing else on the server.
@@ -28,7 +29,8 @@ export function SubPortCard({ s }: { s: Schemas["SettingsView"] }) {
   const payments = usePaymentSettings().data;
   const { draft: port, setDraft: setPort } = useDraft(s.sub_port ? String(s.sub_port) : "");
   const error = fieldErrors(save.error).sub_port;
-  const own = nodes.data?.find((n) => n.local)?.id;
+  // A panel installed alone runs no node on its server: nothing of a node holds its ports.
+  const own = ownNode(nodes.data, useLocalNode())?.id;
   // Who holds a port over TCP on the panel's own server.
   const holder = (p: number) => (inbounds.data ?? []).find((i) => i.node_id === own && i.enabled && i.network === "tcp" && i.port === String(p))?.name;
   const value = Number(port);
