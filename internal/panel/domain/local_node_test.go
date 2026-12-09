@@ -70,6 +70,45 @@ func TestLocalNodeAddedLater(t *testing.T) {
 	}
 }
 
+// A panel installed alone may listen on a port of the default inbounds (the installer lets
+// it take 443 and 8443): the own node it gets later puts those inbounds on free ports of the
+// pool, or the node would take the panel's port or the subscription's.
+func TestLateOwnNodeKeepsOffThePanelsPorts(t *testing.T) {
+	ctx := context.Background()
+	now := time.Unix(1_800_000_000, 0)
+	st := openWithoutLocalNode(t)
+	set := settings.New(st.Q)
+	for k, v := range map[string]any{settings.KeyDefaultNodeMode: NodeModeAuto, settings.KeyPanelPort: 443, settings.KeySubPort: 8443} {
+		if err := settings.Set(ctx, set, k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := Seed(ctx, st, now); err != nil {
+		t.Fatal(err)
+	}
+	addLocalNodeRow(t, st, now)
+	if err := Seed(ctx, st, now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	n1, err := st.Q.GetNode(ctx, store.LocalNode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := NodePorts(ctx, st.Q, n1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := nodeInbounds(t, st, store.LocalNode)
+	if len(own) != len(MissingDefaultPresets(nil)) {
+		t.Fatalf("the own node got %d inbounds", len(own))
+	}
+	for _, in := range own {
+		if h, busy := m.Busy(in.Port, InboundNetwork(in), InboundHolder(in)); busy {
+			t.Errorf("%s on %s/%s, which %s %q holds", in.Name, in.Port, InboundNetwork(in), h.Kind, h.Name)
+		}
+	}
+}
+
 // A panel that always had its own node is seeded as before: an own node left without
 // inbounds by its admin gets none back on a start, whatever the other nodes have.
 func TestOwnNodeWithoutInboundsStaysEmpty(t *testing.T) {

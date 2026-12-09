@@ -148,7 +148,7 @@ func AddNode(ctx context.Context, st *store.Store, panel nodetls.Pair, in NodeIn
 			}
 		}
 		if mode == NodeModeAuto {
-			if err := createDefaultInbounds(ctx, q, node.ID, now); err != nil {
+			if err := createDefaultInbounds(ctx, q, node, now); err != nil {
 				return err
 			}
 		}

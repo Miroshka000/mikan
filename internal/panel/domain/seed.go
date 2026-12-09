@@ -112,7 +112,7 @@ func seedLateOwnNode(ctx context.Context, st *store.Store, n1 db.Node, now time.
 			return err
 		}
 		if mode == NodeModeAuto && len(own) == 0 {
-			if err := createDefaultInbounds(ctx, q, n1.ID, now); err != nil {
+			if err := createDefaultInbounds(ctx, q, n1, now); err != nil {
 				return err
 			}
 		}
@@ -147,12 +147,19 @@ func seedFreshOwnNode(ctx context.Context, st *store.Store, set *settings.Settin
 	if n1.Mode != NodeModeAuto {
 		return nil
 	}
-	return createDefaultInbounds(ctx, st.Q, n1.ID, now)
+	return createDefaultInbounds(ctx, st.Q, n1, now)
 }
 
-// createDefaultInbounds gives node id the inbounds of the default presets on their own ports,
-// as a node in auto mode starts with them.
-func createDefaultInbounds(ctx context.Context, q *db.Queries, id int64, now time.Time) error {
+// createDefaultInbounds gives node the inbounds of the default presets, as a node in auto mode
+// starts with them: each on its preset's port, or on the first free port of the pool where
+// something on the node's server holds that one. The panel of a panel installed alone may
+// listen on 443 or 8443 when its own node comes later, and a remote node's API on a port the
+// admin chose.
+func createDefaultInbounds(ctx context.Context, q *db.Queries, node db.Node, now time.Time) error {
+	m, err := NodePorts(ctx, q, node)
+	if err != nil {
+		return err
+	}
 	for _, p := range presets.All {
 		if !p.Default {
 			continue
@@ -161,11 +168,26 @@ func createDefaultInbounds(ctx context.Context, q *db.Queries, id int64, now tim
 		if err != nil {
 			return err
 		}
-		if _, err := createInbound(ctx, q, db.CreateInboundParams{NodeID: id, Name: p.Name, Preset: p.ID, Port: p.Port, Config: config, CreatedAt: now.Unix(), UpdatedAt: now.Unix()}); err != nil {
+		port := defaultInboundPort(m, p)
+		m.Reserve(port, p.Network)
+		if _, err := createInbound(ctx, q, db.CreateInboundParams{NodeID: node.ID, Name: p.Name, Preset: p.ID, Port: port, Config: config, CreatedAt: now.Unix(), UpdatedAt: now.Unix()}); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// defaultInboundPort is p's port on a node whose ports are m, or the first free one of the
+// pool while something holds it. A node gets the defaults before any inbound of its own, so
+// the pool always has one.
+func defaultInboundPort(m PortMap, p presets.Info) string {
+	if _, busy := m.Busy(p.Port, p.Network, PortHolder{}); !busy {
+		return p.Port
+	}
+	if free := m.PickPorts(p.Network, false, nil); len(free) > 0 {
+		return free[0]
+	}
+	return p.Port
 }
 
 func nullInt(v int64) sql.NullInt64 { return sql.NullInt64{Int64: v, Valid: true} }
