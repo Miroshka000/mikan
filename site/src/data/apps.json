@@ -1,0 +1,623 @@
+{
+  "$comment": "The documentation's list of compatible apps (subscriptions/compatible-apps). Made by go test ./internal/sub/apps -run TestAppsDoc -update of the catalog and Docs (internal/sub/apps: catalog.go, docs.go), the panel's answers and the subscription page's apps: change those, not this file.",
+  "apps": [
+    {
+      "id": "mikan",
+      "name": "Mikan",
+      "family": "mihomo",
+      "generic": false,
+      "words": [
+        "mikan"
+      ],
+      "prefixes": [],
+      "platforms": [
+        "android"
+      ],
+      "format": "clash",
+      "refused": false,
+      "announce": 5,
+      "term": true,
+      "support": true,
+      "hwid": "always",
+      "features": [
+        "groups",
+        "conn"
+      ],
+      "fragment": "own",
+      "sources": [
+        "https://github.com/getmikan/MikanApp"
+      ]
+    },
+    {
+      "id": "kabosu",
+      "name": "Kabosu",
+      "family": "mihomo",
+      "generic": false,
+      "words": [
+        "kabosu"
+      ],
+      "prefixes": [],
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "format": "clash",
+      "refused": false,
+      "announce": 5,
+      "term": true,
+      "support": true,
+      "hwid": "default",
+      "brand": "X-Brand-Desktop-*",
+      "features": [
+        "groups",
+        "conn"
+      ],
+      "fragment": "own",
+      "sources": [
+        "https://github.com/getmikan/Kabosu"
+      ]
+    },
+    {
+      "id": "koala",
+      "name": "Koala Clash",
+      "family": "mihomo",
+      "generic": false,
+      "words": [
+        "koala"
+      ],
+      "prefixes": [],
+      "platforms": [
+        "windows"
+      ],
+      "format": "clash",
+      "refused": false,
+      "announce": 1,
+      "term": true,
+      "support": true,
+      "hwid": "always",
+      "sources": [
+        "https://github.com/coolcoala/koala-clash/blob/main/src/main/config/profile.ts"
+      ]
+    },
+    {
+      "id": "clashfest",
+      "name": "ClashFest",
+      "family": "mihomo",
+      "generic": false,
+      "words": [
+        "clashfest"
+      ],
+      "prefixes": [],
+      "platforms": [
+        "android"
+      ],
+      "format": "clash",
+      "refused": false,
+      "announce": 1,
+      "term": true,
+      "support": true,
+      "hwid": "always",
+      "brand": "X-Brand-*",
+      "fragment": "clash",
+      "sources": [
+        "https://github.com/Nemu-x/ClashFest/blob/feat/init-clashfest/docs/supported-headers.md"
+      ]
+    },
+    {
+      "id": "slothclash",
+      "name": "SlothClash",
+      "family": "mihomo",
+      "generic": false,
+      "words": [
+        "slothclash"
+      ],
+      "prefixes": [],
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "format": "clash",
+      "refused": false,
+      "announce": 0,
+      "term": true,
+      "support": true,
+      "hwid": "default",
+      "brand": "X-Brand-Desktop-*",
+      "fragment": "clash",
+      "fragment_since": "0.10.1",
+      "sources": [
+        "https://github.com/Nemu-x/SlothClash"
+      ]
+    },
+    {
+      "id": "flclash",
+      "name": "FlClash",
+      "family": "mihomo",
+      "generic": false,
+      "words": [
+        "flclash"
+      ],
+      "prefixes": [],
+      "platforms": [],
+      "format": "clash",
+      "refused": false,
+      "announce": 0,
+      "variant": "FlClashX",
+      "term": false,
+      "support": false,
+      "hwid": "always",
+      "sources": [
+        "https://github.com/pluralplay/FlClashX"
+      ]
+    },
+    {
+      "id": "verge",
+      "name": "Clash Verge",
+      "family": "mihomo",
+      "generic": false,
+      "words": [
+        "verge"
+      ],
+      "prefixes": [],
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "format": "clash",
+      "refused": false,
+      "announce": 0,
+      "term": false,
+      "support": false
+    },
+    {
+      "id": "clashmeta",
+      "name": "Clash Meta for Android",
+      "family": "mihomo",
+      "generic": false,
+      "words": [
+        "clashmetaforandroid"
+      ],
+      "prefixes": [],
+      "platforms": [],
+      "format": "clash",
+      "refused": false,
+      "announce": 0,
+      "term": false,
+      "support": false
+    },
+    {
+      "id": "clashxmeta",
+      "name": "ClashX Meta",
+      "family": "mihomo",
+      "generic": false,
+      "words": [
+        "clashxmeta",
+        "clashx meta",
+        "clashx-meta",
+        "clashx.meta",
+        "clashx%20meta"
+      ],
+      "prefixes": [],
+      "platforms": [],
+      "format": "clash",
+      "refused": false,
+      "announce": 0,
+      "term": false,
+      "support": false
+    },
+    {
+      "id": "cfw",
+      "name": "Clash for Windows",
+      "family": "mihomo",
+      "generic": false,
+      "words": [
+        "clashforwindows",
+        "clash for windows",
+        "clash-for-windows",
+        "clash.for.windows",
+        "clash%20for%20windows"
+      ],
+      "prefixes": [],
+      "platforms": [],
+      "format": "clash",
+      "refused": true,
+      "announce": 0,
+      "term": false,
+      "support": false
+    },
+    {
+      "id": "cfa",
+      "name": "Clash for Android",
+      "family": "mihomo",
+      "generic": false,
+      "words": [
+        "clashforandroid",
+        "clash for android",
+        "clash-for-android",
+        "clash.for.android",
+        "clash%20for%20android"
+      ],
+      "prefixes": [],
+      "platforms": [],
+      "format": "clash",
+      "refused": true,
+      "announce": 0,
+      "term": false,
+      "support": false
+    },
+    {
+      "id": "clashx",
+      "name": "ClashX",
+      "family": "mihomo",
+      "generic": false,
+      "words": [
+        "clashx"
+      ],
+      "prefixes": [],
+      "platforms": [],
+      "format": "clash",
+      "refused": true,
+      "announce": 0,
+      "term": false,
+      "support": false
+    },
+    {
+      "id": "mihomo",
+      "name": "mihomo",
+      "family": "mihomo",
+      "generic": true,
+      "words": [
+        "mihomo",
+        "clash",
+        "prizrak",
+        "flowvy",
+        "murge",
+        "rabbit"
+      ],
+      "prefixes": [],
+      "platforms": [],
+      "format": "clash",
+      "refused": false,
+      "announce": 0,
+      "term": false,
+      "support": false
+    },
+    {
+      "id": "happ",
+      "name": "Happ",
+      "family": "xray",
+      "generic": false,
+      "words": [
+        "happ"
+      ],
+      "prefixes": [],
+      "platforms": [
+        "ios",
+        "android",
+        "macos"
+      ],
+      "format": "xray",
+      "format_off": "uri",
+      "refused": false,
+      "announce": 1,
+      "happ": [
+        "routing",
+        "providerid",
+        "hide-settings"
+      ],
+      "term": true,
+      "support": true,
+      "hwid": "default",
+      "fragment": "xray",
+      "sources": [
+        "https://www.happ.su/main/dev-docs/app-management"
+      ]
+    },
+    {
+      "id": "incy",
+      "name": "INCY",
+      "family": "xray",
+      "generic": false,
+      "words": [
+        "incy"
+      ],
+      "prefixes": [],
+      "platforms": [
+        "ios",
+        "android"
+      ],
+      "format": "xray",
+      "format_off": "uri",
+      "refused": false,
+      "announce": 5,
+      "happ": [
+        "routing"
+      ],
+      "term": true,
+      "support": true,
+      "hwid": "setting",
+      "fragment": "xray",
+      "sources": [
+        "https://docs.incy.cc/en/subscription-format/",
+        "https://docs.incy.cc/en/hwid/"
+      ]
+    },
+    {
+      "id": "v2raytun",
+      "name": "v2RayTun",
+      "family": "xray",
+      "generic": false,
+      "words": [
+        "v2raytun"
+      ],
+      "prefixes": [],
+      "platforms": [
+        "ios",
+        "android"
+      ],
+      "format": "uri",
+      "refused": false,
+      "announce": 1,
+      "term": true,
+      "support": false,
+      "hwid": "always",
+      "sources": [
+        "https://docs.v2raytun.com/overview/supported-headers",
+        "https://docs.v2raytun.com/overview/device-limit"
+      ]
+    },
+    {
+      "id": "v2rayng",
+      "name": "v2rayNG",
+      "family": "xray",
+      "generic": false,
+      "words": [
+        "v2rayng"
+      ],
+      "prefixes": [],
+      "platforms": [],
+      "format": "uri",
+      "refused": false,
+      "announce": 0,
+      "term": false,
+      "support": false
+    },
+    {
+      "id": "v2rayn",
+      "name": "v2rayN",
+      "family": "xray",
+      "generic": false,
+      "words": [
+        "v2rayn"
+      ],
+      "prefixes": [],
+      "platforms": [],
+      "format": "uri",
+      "refused": false,
+      "announce": 0,
+      "term": false,
+      "support": false
+    },
+    {
+      "id": "smproxy",
+      "name": "SMProxy",
+      "family": "xray",
+      "generic": false,
+      "words": [
+        "smproxy"
+      ],
+      "prefixes": [],
+      "platforms": [],
+      "format": "uri",
+      "refused": false,
+      "announce": 5,
+      "term": false,
+      "support": false
+    },
+    {
+      "id": "xray",
+      "name": "Xray",
+      "family": "xray",
+      "generic": true,
+      "words": [
+        "onexray",
+        "v2box",
+        "simplexray",
+        "renoarx"
+      ],
+      "prefixes": [],
+      "platforms": [],
+      "format": "uri",
+      "refused": false,
+      "announce": 0,
+      "term": false,
+      "support": false
+    },
+    {
+      "id": "hiddify",
+      "name": "Hiddify",
+      "family": "singbox",
+      "generic": false,
+      "words": [
+        "hiddify"
+      ],
+      "prefixes": [],
+      "platforms": [
+        "android",
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "format": "uri",
+      "refused": false,
+      "announce": 0,
+      "term": true,
+      "support": true,
+      "hwid": "default",
+      "hwid_since": "6.0.0",
+      "sources": [
+        "https://github.com/hiddify/hiddify-app/blob/main/lib/features/profile/data/profile_parser.dart",
+        "https://github.com/hiddify/hiddify-app/blob/main/lib/features/profile/data/subscription_identity.dart"
+      ]
+    },
+    {
+      "id": "karing",
+      "name": "Karing",
+      "family": "singbox",
+      "generic": false,
+      "words": [
+        "karing"
+      ],
+      "prefixes": [],
+      "platforms": [],
+      "format": "uri",
+      "refused": false,
+      "announce": 0,
+      "term": false,
+      "support": false,
+      "hwid": "opt_in",
+      "sources": [
+        "https://github.com/KaringX/karing"
+      ]
+    },
+    {
+      "id": "nekobox",
+      "name": "NekoBox",
+      "family": "singbox",
+      "generic": false,
+      "words": [
+        "nekobox",
+        "nekoray",
+        "throne"
+      ],
+      "prefixes": [],
+      "platforms": [],
+      "format": "uri",
+      "refused": false,
+      "announce": 0,
+      "variant": "Throne",
+      "term": false,
+      "support": false,
+      "hwid": "opt_in",
+      "sources": [
+        "https://github.com/throneproj/Throne"
+      ]
+    },
+    {
+      "id": "husi",
+      "name": "Husi",
+      "family": "singbox",
+      "generic": false,
+      "words": [
+        "husi"
+      ],
+      "prefixes": [],
+      "platforms": [],
+      "format": "uri",
+      "refused": false,
+      "announce": 0,
+      "term": false,
+      "support": false
+    },
+    {
+      "id": "singbox",
+      "name": "sing-box",
+      "family": "singbox",
+      "generic": true,
+      "words": [
+        "sing-box",
+        "singbox",
+        "deskbox",
+        "inhive"
+      ],
+      "prefixes": [
+        "sfa",
+        "sfi",
+        "sfm",
+        "sft"
+      ],
+      "platforms": [],
+      "format": "uri",
+      "whole": [
+        "sfa",
+        "sfi",
+        "sfm",
+        "sft"
+      ],
+      "refused": false,
+      "announce": 0,
+      "term": false,
+      "support": false,
+      "fragment": "singbox"
+    },
+    {
+      "id": "stash",
+      "name": "Stash",
+      "family": "stash",
+      "generic": false,
+      "words": [],
+      "prefixes": [
+        "stash"
+      ],
+      "platforms": [],
+      "format": "clash",
+      "refused": false,
+      "announce": 0,
+      "term": false,
+      "support": false
+    },
+    {
+      "id": "streisand",
+      "name": "Streisand",
+      "family": "other",
+      "generic": false,
+      "words": [
+        "streisand"
+      ],
+      "prefixes": [],
+      "platforms": [
+        "ios"
+      ],
+      "format": "uri",
+      "refused": false,
+      "announce": 0,
+      "term": false,
+      "support": false
+    },
+    {
+      "id": "shadowrocket",
+      "name": "Shadowrocket",
+      "family": "other",
+      "generic": false,
+      "words": [
+        "shadowrocket"
+      ],
+      "prefixes": [],
+      "platforms": [],
+      "format": "uri",
+      "refused": false,
+      "announce": 0,
+      "term": false,
+      "support": false
+    },
+    {
+      "id": "foxray",
+      "name": "FoxRay",
+      "family": "other",
+      "generic": false,
+      "words": [
+        "foxray"
+      ],
+      "prefixes": [],
+      "platforms": [],
+      "format": "uri",
+      "refused": false,
+      "announce": 0,
+      "term": false,
+      "support": false
+    }
+  ]
+}

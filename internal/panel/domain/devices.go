@@ -19,10 +19,10 @@ import (
 )
 
 // Devices binds a subscription to the devices that use it, against resale: a device
-// that sends its hardware id (x-hwid, sent by Happ, Koala Clash, INCY, v2RayTun,
-// FlClashX…) gets keys of its own, so it can be unbound — and cut off — alone. Apps
-// without an id share the user's own keys as one device. The user's device limit is
-// the number of places.
+// that sends its hardware id (X-Hwid; the apps that send it and when are apps.Docs)
+// gets keys of its own, so it can be unbound, and cut off, alone. Apps without an id
+// share the user's own keys as one device. The user's device limit is the number of
+// places.
 type Devices struct {
 	st      *store.Store
 	set     *settings.Settings
