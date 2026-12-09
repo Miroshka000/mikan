@@ -2531,6 +2531,10 @@
         "only": "Trial only",
         "never": "Everyone but the trial"
       },
+      "section": "Section",
+      "sectionHint": "Clients see the server under the section's heading. Sections and their order are set in the Subscription order window on the Servers page.",
+      "sectionNone": "No sections yet. They are made in the Subscription order window on the Servers page: clients see a section's servers under its heading.",
+      "sectionNoneOption": "No section",
       "groups": "Groups",
       "groupsHint": "A client's group: its own from the card, or its plan's.",
       "groupsNone": "To give an address to some clients only, make groups: Clients, the Groups button.",

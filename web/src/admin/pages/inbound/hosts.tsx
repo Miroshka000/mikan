@@ -16,11 +16,31 @@ import { formErrors, looseErrors, onFormError } from "../../../lib/fields";
 import { TITLE_VARS, unknownVars } from "../../../lib/title-vars";
 import { typedPort } from "../../../lib/validate";
 import { hostGroupsBody, HostGroupsField, type HostGroups } from "./host-groups";
+import { HostSectionField } from "./host-section";
 
 type Host = Schemas["HostView"];
 
-/** A host's own fields as its inputs hold them: those no template holds, the default host's too. */
-type OwnForm = HostGroups & { name: string; addresses: string; snis: string; alpn: string[]; ipVersion: string; mux: boolean; muxProtocol: string; muxPadding: boolean; cdn: boolean; fragment: string; states: string[]; trial: string };
+/**
+ * A host's own fields as its inputs hold them: those no template holds, the default host's too.
+ * section is the section the admin picked here; none picked, the field shows the host's as the
+ * list has it and the save leaves it alone, so a change made in «Порядок в подписке» since the
+ * form opened stays.
+ */
+type OwnForm = HostGroups & {
+  name: string;
+  addresses: string;
+  snis: string;
+  alpn: string[];
+  ipVersion: string;
+  mux: boolean;
+  muxProtocol: string;
+  muxPadding: boolean;
+  cdn: boolean;
+  fragment: string;
+  states: string[];
+  trial: string;
+  section?: number;
+};
 
 /** A host as its inputs hold it; id 0 is one not saved yet. */
 type HostForm = OwnForm & { id: number; address: string; port: string; sni: string; host: string; fingerprint: string };
@@ -99,7 +119,7 @@ function ownFieldsOf(inbound: Inbound): OwnFieldsCan {
 /** The keys of the refusals the own fields show under them; mux covers its protocol too. */
 function ownErrorPaths(can: OwnFieldsCan): string[] {
   const optional = [can.sni && "snis", can.alpn && "alpn", can.mux && "mux", can.cdn && "cdn", can.fragment && "fragment"].filter((p): p is string => !!p);
-  return ["name", "addresses", "ip_version", "states", "trial", "group_mode", "groups", ...optional];
+  return ["name", "addresses", "ip_version", "states", "trial", "group_mode", "groups", "section_id", ...optional];
 }
 
 /** The inputs Enter sends a form from: the ones typed in, not a box or a button. */
@@ -122,9 +142,10 @@ function saveOnEnter(save: () => void) {
 const lines = (s: string) => s.split(/[\s,]+/).filter(Boolean);
 
 /** The own fields of a form as the API takes them. */
-function ownBody(f: OwnForm, can: OwnFieldsCan): Pick<Schemas["HostInput"], "name" | "addresses" | "snis" | "alpn" | "ip_version" | "mux" | "cdn" | "fragment" | "states" | "trial" | "group_mode" | "groups"> {
+function ownBody(f: OwnForm, can: OwnFieldsCan): Pick<Schemas["HostInput"], "name" | "addresses" | "snis" | "alpn" | "ip_version" | "mux" | "cdn" | "fragment" | "states" | "trial" | "group_mode" | "groups" | "section_id"> {
   return {
     ...hostGroupsBody(f),
+    ...(f.section === undefined ? {} : { section_id: f.section }),
     name: f.name.trim(),
     addresses: lines(f.addresses),
     snis: can.sni ? lines(f.snis) : [],
@@ -163,9 +184,9 @@ export function HostsSettings({ inbound, defaultFingerprint }: { inbound: Inboun
       {list
         .filter((h) => !h.default)
         .map((h) => (
-          <HostRow key={h.id} inbound={inbound} initial={formOf(h)} defaultFingerprint={defaultFingerprint} />
+          <HostRow key={h.id} inbound={inbound} initial={formOf(h)} section={h.section_id} defaultFingerprint={defaultFingerprint} />
         ))}
-      {adding ? <HostRow inbound={inbound} initial={emptyForm} defaultFingerprint={defaultFingerprint} onDone={() => setAdding(false)} /> : null}
+      {adding ? <HostRow inbound={inbound} initial={emptyForm} section={0} defaultFingerprint={defaultFingerprint} onDone={() => setAdding(false)} /> : null}
       {!adding ? (
         <Button type="button" size="sm" onClick={() => setAdding(true)} disabled={!hosts.data}>
           <Plus size={14} aria-hidden /> {t("inbounds.hosts.add")}
@@ -226,6 +247,7 @@ function DefaultHostRow({ inbound, host }: { inbound: Inbound; host: Host }) {
         can={can}
         errors={errors}
         inbound={inbound}
+        section={host.section_id}
       />
       <Button type="button" size="sm" variant="primary" loading={save.isPending} onClick={() => save.mutate()}>
         {t("common.save")}
@@ -243,8 +265,24 @@ function ChoicesField({ uid, label, hint, value, onChange, error }: { uid: strin
   );
 }
 
-/** The inputs of a host's own fields; those the protocol cannot use are not shown. */
-function OwnFields({ uid, f, set, can, errors, inbound }: { uid: string; f: OwnForm; set: (patch: Partial<OwnForm>) => void; can: OwnFieldsCan; errors: Record<string, string>; inbound: Inbound }) {
+/** The inputs of a host's own fields; those the protocol cannot use are not shown. section is the host's as the list has it. */
+function OwnFields({
+  uid,
+  f,
+  set,
+  can,
+  errors,
+  inbound,
+  section,
+}: {
+  uid: string;
+  f: OwnForm;
+  set: (patch: Partial<OwnForm>) => void;
+  can: OwnFieldsCan;
+  errors: Record<string, string>;
+  inbound: Inbound;
+  section: number;
+}) {
   const unknown = unknownVars(f.name);
   return (
     <>
@@ -275,6 +313,7 @@ function OwnFields({ uid, f, set, can, errors, inbound }: { uid: string; f: OwnF
           </button>
         ))}
       </div>
+      <HostSectionField uid={uid} value={f.section ?? section} onChange={(id) => set({ section: id })} error={errors.section_id} />
       {can.alpn ? (
         <Field label={t("inbounds.hosts.alpn")} hint={t("inbounds.hosts.alpnHint")} error={errors.alpn}>
           <div className="flex flex-wrap gap-4">
@@ -367,8 +406,8 @@ function OwnFields({ uid, f, set, can, errors, inbound }: { uid: string; f: OwnF
   );
 }
 
-/** One host other than the default one, saved (initial.id) or new; onDone closes a new one. */
-function HostRow({ inbound, initial, defaultFingerprint, onDone }: { inbound: Inbound; initial: HostForm; defaultFingerprint: string; onDone?: () => void }) {
+/** One host other than the default one, saved (initial.id) or new; onDone closes a new one. section is its section as the list has it. */
+function HostRow({ inbound, initial, section, defaultFingerprint, onDone }: { inbound: Inbound; initial: HostForm; section: number; defaultFingerprint: string; onDone?: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
   const [f, setF] = useState(initial);
@@ -492,7 +531,7 @@ function HostRow({ inbound, initial, defaultFingerprint, onDone }: { inbound: In
           />
         </Field>
       ) : null}
-      <OwnFields uid={uid} f={f} set={set} can={can} errors={errors} inbound={inbound} />
+      <OwnFields uid={uid} f={f} set={set} can={can} errors={errors} inbound={inbound} section={section} />
       <div className="flex flex-wrap gap-2">
         <Button type="button" size="sm" variant="primary" loading={save.isPending} disabled={!fpOK} onClick={submit}>
           {t("common.save")}
