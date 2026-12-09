@@ -3000,7 +3000,7 @@
     "binding": "Bind subscriptions to devices",
     "bindingSub": "Each device takes a place in the limit. When places run out, a new device sees a message instead of servers.",
     "requireHwid": "Only allow apps that identify the device",
-    "requireHwidSub": "Happ, Koala Clash, v2RayTun and a few more. Other apps will not open the subscription.",
+    "requireHwidSub": "Mikan, Happ, Koala Clash, ClashFest, v2RayTun and others send a device ID; the docs list them all in Compatible apps. An app without one will not open the subscription.",
     "devicesNote": "The client unbinds devices themselves under the rules above, you on the client's card without limits. A device gets its keys at its next subscription update.",
     "support": "Support",
     "supportHint": "A Telegram or website link for the «Contact support» button on the subscription page.",

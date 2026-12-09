@@ -26,11 +26,11 @@ The panel counts a subscription fetch with a valid `X-Mikan-App` from an app on 
 
 REALITY with the post-quantum key exchange needs nothing to turn on: the panel writes `support-x25519mlkem768` for apps on mihomo, and Citrus offers X25519MLKEM768 by default.
 
-The header changes neither the answer's format nor `fragment-opts`: `User-Agent` still decides them, and Citrus has no `fragment-opts`. Without the header nothing changes, because older builds of the apps may run a stock mihomo older than 1.19.32.
+The header does not change the answer's format: `User-Agent` still decides it. Citrus takes the TLS handshake split (`fragment-opts`) from 1.0.0-beta.4, but neither Mikan's nor Kabosu's `User-Agent` names the Citrus release. So `fragment-opts` go to a build that asks for `fragment` in `X-Mikan-Features` along with `X-Mikan-App`, see [Splitting the TLS handshake](/mikan/en/subscriptions/spec/#splitting-the-tls-handshake). Without the `X-Mikan-App` header nothing changes, because older builds of the apps may run a stock mihomo older than 1.19.32.
 
-### Server groups
+### Server groups and sections
 
-An app that sends `X-Mikan-Features: groups` shows the client's server groups with traffic of their own and their servers, see [Server groups for the Mikan app](/mikan/en/subscriptions/spec/#server-groups-for-the-mikan-app).
+An app that sends `X-Mikan-Features: groups` shows the client's server groups with traffic of their own and their servers, see [Server groups for the Mikan app](/mikan/en/subscriptions/spec/#server-groups-for-the-mikan-app). With the word `sections` the app gets the server sections the administrator made and may show the servers under their headings, see [Server sections](/mikan/en/subscriptions/spec/#server-sections).
 
 ### Term, balance and renewal
 
@@ -86,7 +86,7 @@ The app asks the panel whether its servers changed and fetches the subscription 
 
 This goes for the automatic changes too: moving a blocked port and replacing a REALITY site. It does not matter who made the change: the administrator, the automatic fixes, the server's console or a restore from a backup.
 
-These reach the app with the usual subscription update (hourly by default): a plan's or a client's servers, where the balancer places the client, a node's health in the automatic choice, names, templates and routing, the device's own keys.
+These reach the app with the usual subscription update (hourly by default): a plan's or a client's servers, where the balancer places the client, a node's health in the automatic choice, names, server sections, templates and routing, the device's own keys. Moving a server to another section reaches the app as fast as the changes of the list above when the servers come in another order after it.
 
 ## For the apps' developers
 
@@ -99,7 +99,7 @@ The app sends them with every request to the panel, the subscription fetch inclu
 | `X-Mikan-App` | `<app>/<version>`, for example `mikan/1.5.0` or `kabosu/0.3.0`. The app is `mikan` or `kabosu`; the version starts with a digit and has up to 32 of Latin letters, digits, `.`, `+` and `-`. Case and spaces at the ends do not matter |
 | `User-Agent`, `X-Hwid`, `X-Device-Os`, `X-Ver-Os`, `X-Device-Model` | the same as in the subscription fetch, see [the specification](/mikan/en/subscriptions/spec/#request) |
 
-The subscription fetch also carries `X-Mikan-Features: groups, conn`: the server groups and the connection version, see [Connection version](/mikan/en/subscriptions/spec/#connection-version).
+The subscription fetch also carries `X-Mikan-Features` with the words the app asks for: `groups` (the server groups), `conn` (the connection version, see [Connection version](/mikan/en/subscriptions/spec/#connection-version)), `sections` (the server sections, see [Server sections](/mikan/en/subscriptions/spec/#server-sections)) and `fragment` when its Citrus takes `fragment-opts` (see [Splitting the TLS handshake](/mikan/en/subscriptions/spec/#splitting-the-tls-handshake)). The words are comma-separated, for example `X-Mikan-Features: groups, conn, sections`.
 
 ### Addresses and common rules
 

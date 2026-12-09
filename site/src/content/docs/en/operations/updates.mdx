@@ -7,7 +7,7 @@ Once a day the panel checks whether a new release is out and shows what changed.
 
 ## How to update
 
-- **With the button**: **Settings → General → Updates → Update to X**. If the server does not pick up the task within 2 minutes, the panel suggests running `mikan update` by hand.
+- **With the button**: **Settings → System → Updates → Update to X**. If the server does not pick up the task within 2 minutes, the panel suggests running `mikan update` by hand.
 - **Automatically**: the "Update automatically" switch. Once a day at night (at 3:00 plus a random delay of up to three hours): a backup first, and if the new version does not start, a return to the current one.
 - **With a command** on the server:
 
@@ -17,7 +17,7 @@ mikan update --check   # only check whether a new version is out
 mikan status           # containers, versions, available update
 ```
 
-The same card has the "Nodes follow the panel" switch, see [Nodes](/mikan/en/nodes/nodes/#updating-nodes-from-the-panel).
+The same card has the "Update the other servers too" switch: the nodes follow the panel, see [Nodes](/mikan/en/nodes/nodes/#updating-nodes-from-the-panel).
 
 ## Beta versions
 
