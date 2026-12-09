@@ -33,6 +33,7 @@ func TestPanelWithoutLocalNode(t *testing.T) {
 		{http.MethodPost, "/api/v1/inbounds/validate", `{"config": "type: anytls"}`},
 		{http.MethodPost, "/api/v1/inbounds/scan-targets", ""},
 		{http.MethodPost, "/api/v1/nodes/1/defaults", ""},
+		{http.MethodPost, "/api/v1/nodes/1/check", ""},
 	} {
 		code, body := f.send(c.method, c.path, c.body)
 		if code != http.StatusConflict || !strings.Contains(body, `"no_local_node"`) {

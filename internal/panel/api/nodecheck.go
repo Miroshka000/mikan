@@ -121,6 +121,10 @@ func (h *handlers) checkNode(ctx context.Context, in *nodeIDInput) (*checkOutput
 	if err != nil {
 		return nil, err
 	}
+	// An own node a panel installed alone has from a backup runs nowhere: nothing to check.
+	if n.Address == "" && h.d.LocalNodeOff {
+		return nil, noLocalNode()
+	}
 	if h.d.Nodes == nil {
 		return nil, huma.Error409Conflict("nodes_disabled")
 	}
