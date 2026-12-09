@@ -3,6 +3,7 @@ package subsrc
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -11,27 +12,28 @@ import (
 
 	"mikan/internal/panel/store/db"
 	submodel "mikan/internal/sub/model"
+
+	"go.yaml.in/yaml/v3"
 )
 
 // The page's blocks: the servers in no section first, then each section that has some in the
 // sections' order, every block in the profile's order; a section the config does not have is
-// none, a server without a host of the panel's is in none, and with no server in a section
-// there are no blocks.
+// none, and with no server in a section there are no blocks.
 func TestSectionBlocks(t *testing.T) {
-	ps := []submodel.Proxy{{Name: "a", Host: 1}, {Name: "b", Host: 2}, {Name: "c", Host: 3}, {Name: "d", Host: 4}, {Name: "e", Host: 5}, {Name: "f"}}
+	ps := []submodel.Proxy{{Name: "a"}, {Name: "b", Section: 5}, {Name: "c", Section: 7}, {Name: "d", Section: 5}, {Name: "e", Section: 9}, {Name: "f"}}
 	sections := []submodel.Section{{ID: 7, Name: "Игры"}, {ID: 5, Name: "Быстрые"}, {ID: 8, Name: "Пустой"}}
-	got := sectionBlocks(ps, map[int64]int64{2: 5, 3: 7, 4: 5, 5: 9}, sections)
+	got := sectionBlocks(ps, sections)
 	want := []SectionInfo{{Name: "", Servers: []string{"a", "e", "f"}}, {Name: "Игры", Servers: []string{"c"}}, {Name: "Быстрые", Servers: []string{"b", "d"}}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("blocks:\n%+v\nwant %+v", got, want)
 	}
-	if got := sectionBlocks(ps[:2], map[int64]int64{1: 7, 2: 7}, sections); !reflect.DeepEqual(got, []SectionInfo{{Name: "Игры", Servers: []string{"a", "b"}}}) {
+	if got := sectionBlocks(ps[2:3], sections); !reflect.DeepEqual(got, []SectionInfo{{Name: "Игры", Servers: []string{"c"}}}) {
 		t.Errorf("every server in a section, no block without a heading: %+v", got)
 	}
-	if got := sectionBlocks(ps, map[int64]int64{5: 9}, sections); got != nil {
+	if got := sectionBlocks(ps[4:], sections); got != nil {
 		t.Errorf("no server in a section: %+v", got)
 	}
-	if got := sectionBlocks(nil, map[int64]int64{1: 7}, sections); got != nil {
+	if got := sectionBlocks(nil, sections); got != nil {
 		t.Errorf("no servers: %+v", got)
 	}
 }
@@ -118,5 +120,55 @@ func TestInfoSections(t *testing.T) {
 	}
 	if len(got.Locations) == 0 || strings.Contains(raw, "⚡") {
 		t.Fatalf("the locations stay and no prefix is shown: %s", raw)
+	}
+}
+
+// The panel's own views of the servers take their sections as the profiles do: the order of
+// the servers names a repeated name as the profile numbers it, the servers of no section
+// first, and the start of an own Clash template gives each section a group that asks for its
+// servers.
+func TestSamplesKeepTheSections(t *testing.T) {
+	e := reachSetup(t)
+	served := e.served(e.user)
+	first, second := served[0], served[1]
+	if _, err := e.st.DB.ExecContext(e.ctx, "UPDATE inbound_hosts SET name = 'Общий' WHERE id IN ($1, $2)", first.Host, second.Host); err != nil {
+		t.Fatal(err)
+	}
+	fast, err := e.st.Q.CreateServerSection(e.ctx, db.CreateServerSectionParams{Name: "Быстрые", Prefix: "⚡ ", CreatedAt: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The first server goes to the section, after the second one, which is in none.
+	if _, err := e.st.DB.ExecContext(e.ctx, "UPDATE inbound_hosts SET section_id = $1 WHERE id = $2", fast.ID, first.Host); err != nil {
+		t.Fatal(err)
+	}
+
+	names, err := e.h.ServerNames(e.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if names[second.Host] != "Общий" || names[first.Host] != "Общий 2" {
+		t.Fatalf("the names of the order: %q and %q, want the one of no section unnumbered", names[second.Host], names[first.Host])
+	}
+
+	p, err := e.h.PreviewTemplate(e.ctx, TemplatePreview{Core: submodel.CoreMihomo, Starter: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var starter struct {
+		Groups []struct {
+			Name  string         `yaml:"name"`
+			Mikan map[string]any `yaml:"mikan"`
+		} `yaml:"proxy-groups"`
+	}
+	if err := yaml.Unmarshal(p.Profile, &starter); err != nil {
+		t.Fatal(err)
+	}
+	asks := map[string]string{}
+	for _, g := range starter.Groups {
+		asks[g.Name] = fmt.Sprint(g.Mikan["sections"])
+	}
+	if asks["Быстрые"] != "[Быстрые]" || asks["VPN"] != "[0]" {
+		t.Fatalf("the starter's asks of sections: %q\n%s", asks, p.Profile)
 	}
 }

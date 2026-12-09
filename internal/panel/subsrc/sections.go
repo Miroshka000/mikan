@@ -38,39 +38,42 @@ type SectionInfo struct {
 // nil when none of its servers is in a section: the page lists the locations then.
 func (h *Handler) infoSections(sub *subscription, user serve.User, ins []submodel.Inbound, devices int64) []SectionInfo {
 	cfg := sub.cfg
-	if len(cfg.Sections) == 0 {
+	if len(cfg.Sections) == 0 || !inSections(ins) {
 		return nil
 	}
-	sectionOf := map[int64]int64{}
+	// The names and the order as the profile gives them to this subscriber: its values in the
+	// names, its pick of a host's more addresses, a repeated name numbered in the order of the
+	// sections. The keys play no part in either.
+	ps := build.Proxies(build.Profile{Keys: previewKeys, Inbounds: ins, Nodes: cfg.Nodes, Fingerprint: cfg.Fingerprint, Fragment: cfg.Fragment,
+		Vars: serve.Values(user, devices, cfg.Config, h.now()), Seed: sub.u.SubToken, Groups: cfg.Groups.WithDefaults(cfg.Lang), Sections: cfg.Sections})
+	return sectionBlocks(ps, cfg.Sections)
+}
+
+// inSections says whether a host of ins the user is shown is in a section: without one the
+// profile need not be made for the blocks.
+func inSections(ins []submodel.Inbound) bool {
 	for _, in := range ins {
 		for _, host := range in.Hosts {
 			if host.Section != 0 && !host.Hidden {
-				sectionOf[host.ID] = host.Section
+				return true
 			}
 		}
 	}
-	if len(sectionOf) == 0 {
-		return nil
-	}
-	// The names as the profile gives them to this subscriber: its values in them, its pick of
-	// a host's more addresses, a repeated name numbered. The keys play no part in a name.
-	ps := build.Proxies(build.Profile{Keys: previewKeys, Inbounds: ins, Nodes: cfg.Nodes, Fingerprint: cfg.Fingerprint, Fragment: cfg.Fragment,
-		Vars: serve.Values(user, devices, cfg.Config, h.now()), Seed: sub.u.SubToken, Groups: cfg.Groups.WithDefaults(cfg.Lang)})
-	return sectionBlocks(ps, sectionOf, cfg.Sections)
+	return false
 }
 
-// sectionBlocks are the servers ps, in the profile's order, in blocks by the sections of their
-// hosts (sectionOf, by host id): the ones in no section first, then each section of sections
-// that has some, in that order. A section sections does not have is none, as the profiles
-// take it. nil when no server is in a section.
-func sectionBlocks(ps []submodel.Proxy, sectionOf map[int64]int64, sections []submodel.Section) []SectionInfo {
+// sectionBlocks are the servers ps, in the profile's order, in blocks by their sections
+// (model.Proxy.Section): the ones in no section first, then each section of sections that has
+// some, in that order. A section sections does not have is none, as the profiles take it. nil
+// when no server is in a section.
+func sectionBlocks(ps []submodel.Proxy, sections []submodel.Section) []SectionInfo {
 	rank := make(map[int64]int, len(sections))
 	for i, s := range sections {
 		rank[s.ID] = i + 1
 	}
 	blocks := make([][]string, len(sections)+1)
 	for _, p := range ps {
-		r := rank[sectionOf[p.Host]]
+		r := rank[p.Section]
 		blocks[r] = append(blocks[r], p.Name)
 	}
 	if len(blocks[0]) == len(ps) {
