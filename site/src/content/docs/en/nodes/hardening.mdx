@@ -11,7 +11,7 @@ Two settings in **Servers → the node → Configure → Network** make a node's
 
 ## Node API from the panel's IP only
 
-The **Node API from the panel's IP only** switch. On a node added since 0.5.2.1 it is on from the start; on one added earlier it stays as it was. The node's API port is needed only by the panel, but scanners find any open port. The pinned certificate and the key keep them out, yet they still reach the TLS handshake. With this setting the node answers on the API port to the panel's addresses only.
+The **Node API from the panel's IP only** switch. On a node added since 0.5.3.0 it is on from the start; on one added earlier it stays as it was. The node's API port is needed only by the panel, but scanners find any open port. The pinned certificate and the key keep them out, yet they still reach the TLS handshake. With this setting the node answers on the API port to the panel's addresses only.
 
 It works in two layers:
 
@@ -59,7 +59,7 @@ Do not turn it on if another web server on this server needs port 80. If the por
 
 ## Open ports of the server
 
-:::note[New in 0.5.2.1]
+:::note[New in 0.5.3.0]
 Exists on every node, the panel's own node included.
 :::
 
@@ -76,11 +76,11 @@ If clients need a service on the node's server, such as your own DNS, put its po
 
 The core learns the server's addresses from its network interfaces. On a server behind NAT the public address is not on an interface, and this protection does not refuse those connections: they go out into the hoster's network and come back from outside, like any other.
 
-A node older than 0.5.2.1, or a node under a panel older than 0.5.2.1, does not turn this protection on.
+A node older than 0.5.3.0, or a node under a panel older than 0.5.3.0, does not turn this protection on.
 
 ## How the server looks from outside
 
-:::note[New in 0.5.2.1]
+:::note[New in 0.5.3.0]
 The line "How the server looks from outside" is in the check of every node.
 :::
 

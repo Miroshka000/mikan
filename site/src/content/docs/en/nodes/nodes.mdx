@@ -18,10 +18,10 @@ A node accepts client connections, and a core runs inside it: Citrus (mihomo bef
    - **API port**, random by default.
    - **Name in status channel**, optional: see [Notifications](/mikan/en/operations/alerts/).
 
-2. Click "Add and get the key". The "Join key" window shows the command and the key apart, each with its own copy button. The command holds no key, and it takes the installer of the panel's own release, for example on a panel of 0.5.2.1:
+2. Click "Add and get the key". The "Join key" window shows the command and the key apart, each with its own copy button. The command holds no key, and it takes the installer of the panel's own release, for example on a panel of 0.5.3.0:
 
    ```bash
-   curl -fsSL https://github.com/Miroshka000/mikan/releases/download/v0.5.2.1/install.sh | sudo bash -s -- --release 0.5.2.1 --join
+   curl -fsSL https://github.com/Miroshka000/mikan/releases/download/v0.5.3.0/install.sh | sudo bash -s -- --release 0.5.3.0 --join
    ```
 
 3. Run the command as root on the node's server. The installer asks for the key (`Join key (from the panel's Nodes page):`): paste the key from the window, it is not shown as you type. Then the installer sets up Docker and the node and opens the ports, including 80/tcp, which is needed for the node's certificate check. After that it waits up to 75 seconds for the panel to reach the node and prints the result in the terminal, for example "✓ The panel connected to this node." If it did not work, it names the reason and the fix, for example: "✗ The panel could not reach port 31234 here: timed out. Open the port in the hoster's firewall panel; ufw: ufw allow 31234/tcp". A failed check does not fail the install.
@@ -65,9 +65,9 @@ The card shows the state, address, how many protocols are running, connections, 
 
 The **Certificate** row shows which certificate is in use right now: a public one (with the authority and the expiry), the panel's, your own, or a self-signed one. If there is no public certificate yet, it says why in plain words. The "Get now" button requests it at once and waits up to 90 seconds for the result. More in [Node certificate](#node-certificate). Buttons:
 
-- **Configure**: name, address, domain, and the "Serves clients" switch. A node that is turned off does not accept connections and disappears from subscriptions. Since 0.5.2.0 it also holds [load balancing](/mikan/en/nodes/balancing/), the [shared port 443](/mikan/en/nodes/shared-443/), "HTTP → HTTPS" and "Node API from the panel's IP only", and since 0.5.2.1 "Open ports of the server", see [Hardening a node](/mikan/en/nodes/hardening/).
+- **Configure**: name, address, domain, and the "Serves clients" switch. A node that is turned off does not accept connections and disappears from subscriptions. Since 0.5.2.0 it also holds [load balancing](/mikan/en/nodes/balancing/), the [shared port 443](/mikan/en/nodes/shared-443/), "HTTP → HTTPS" and "Node API from the panel's IP only", and since 0.5.3.0 "Open ports of the server", see [Hardening a node](/mikan/en/nodes/hardening/).
 - **Check node**: a full check with a list and hints, see [If a node does not connect](#if-a-node-does-not-connect).
-- **Clients** (since 0.5.2.1): who went through the node — when they were last seen on it, their traffic on it and who is online there now, with whose keys (a bound device's or the shared ones) and from which addresses. The latest seen come first, with a search by name and "Show more"; a name opens the client's card. Traffic is counted by client and node since 0.5.2.1, the totals since then; "seen" is the last stored batch of the client's traffic on that node (the panel stores them about every 10 seconds). A support operator who may not see the clients gets them as `#id`, without addresses and without the search. In the API: `GET /api/v1/nodes/{id}/clients` with `q`, `limit` and `offset`. A cascade exit node does not list the traffic it relays for other nodes here: those clients are listed on the source node.
+- **Clients** (since 0.5.3.0): who went through the node — when they were last seen on it, their traffic on it and who is online there now, with whose keys (a bound device's or the shared ones) and from which addresses. The latest seen come first, with a search by name and "Show more"; a name opens the client's card. Traffic is counted by client and node since 0.5.3.0, the totals since then; "seen" is the last stored batch of the client's traffic on that node (the panel stores them about every 10 seconds). A support operator who may not see the clients gets them as `#id`, without addresses and without the search. In the API: `GET /api/v1/nodes/{id}/clients` with `q`, `limit` and `offset`. A cascade exit node does not list the traffic it relays for other nodes here: those clients are listed on the source node.
 - **WARP**: exit to the internet through Cloudflare, see [WARP](/mikan/en/nodes/warp/).
 - **Cascade**: where the node sends other nodes' traffic, see [Cascades](/mikan/en/nodes/cascades/).
 - **Speed**: a check of the node's connection.
@@ -105,7 +105,7 @@ The exit of several protocols at once is changed with the **Way out to the inter
 
 ## Server order
 
-Since 0.5.2.1. **Servers → Subscription order** (with several nodes, the **Server order** button there) opens one window with every server clients get: each address for clients of each protocol, of all the nodes at once, in the order they appear in the apps. Drag a server by the handle on its left, or move it with the keyboard: Space picks it up, the arrows move it, Space drops it, Esc puts it back. **Save order** keeps it. Each client gets the servers its plan and group allow in this same order, in every app.
+Since 0.5.3.0. **Servers → Subscription order** (with several nodes, the **Server order** button there) opens one window with every server clients get: each address for clients of each protocol, of all the nodes at once, in the order they appear in the apps. Drag a server by the handle on its left, or move it with the keyboard: Space picks it up, the arrows move it, Space drops it, Esc puts it back. **Save order** keeps it. Each client gets the servers its plan and group allow in this same order, in every app.
 
 - **By node** puts each node's servers together, the nodes in their order.
 - **By exit country** (there when [cascades](/mikan/en/nodes/cascades/) are set up) puts a cascade next to the servers of the node it leaves to the internet through: for example, first everything that exits in the Netherlands, then everything that exits in Germany.
@@ -203,13 +203,13 @@ A provider may count traffic its own way (outgoing only, or with its overhead), 
 
 ## Tags
 
-Since 0.5.2.1. In the node's settings, on the **General** tab, the **Tags** field: your own words split by commas, such as `germany, whitelist`, as a client's tags. The node's card shows them, and the row of tags above the list of nodes shows only the nodes with the tag you pick (while you order the nodes, all of them show). Clients do not see tags. Protocols have tags of their own, see [Protocol presets](/mikan/en/protocols/presets/#connection-settings).
+Since 0.5.3.0. In the node's settings, on the **General** tab, the **Tags** field: your own words split by commas, such as `germany, whitelist`, as a client's tags. The node's card shows them, and the row of tags above the list of nodes shows only the nodes with the tag you pick (while you order the nodes, all of them show). Clients do not see tags. Protocols have tags of their own, see [Protocol presets](/mikan/en/protocols/presets/#connection-settings).
 
 In the API a node has `tags` (up to 20, on create and change), and `GET /api/v1/nodes?tag=hetzner` lists only the nodes with that tag, in any letter case.
 
 ## Front page for strangers
 
-In the node's settings, **Network** tab → **Front page for strangers**: "Maintenance", "Cats clicker" or, since 0.5.2.1, "Your own site" from the builder, the same pages as the panel's first page. A stranger who opens the server in a browser sees it instead of a bare 404:
+In the node's settings, **Network** tab → **Front page for strangers**: "Maintenance", "Cats clicker" or, since 0.5.3.0, "Your own site" from the builder, the same pages as the panel's first page. A stranger who opens the server in a browser sees it instead of a bare 404:
 
 - VLESS and Trojan on XHTTP, WebSocket or gRPC give it to any request that is not theirs, on any domain of theirs;
 - with the **shared port 443**, the node's own domain and a request with no name (by IP) get it too: on the node's real certificate, TLS 1.2 or later, with HSTS. A domain a protocol on the shared 443 takes stays with the protocol.
@@ -218,7 +218,7 @@ Protocols without HTTP (REALITY, Vision, Trojan over TCP, Hysteria2 and the othe
 
 ### Your own site from the builder
 
-Since 0.5.2.1, **Settings** → **Security** → **Front page for strangers** has a **Front page builder** button. It is an editor over the whole window:
+Since 0.5.3.0, **Settings** → **Security** → **Front page for strangers** has a **Front page builder** button. It is an editor over the whole window:
 
 - **at the left** the tabs "Blocks" (what to add to the page), "Outline" (the page's blocks and their order), "Pages" (the pages of the site, their names and addresses) and "Site" (the kind, the language and "Random site");
 - **in the middle** the page itself: a click selects a block, a text is typed in place, the menu's items open the pages;
@@ -233,7 +233,7 @@ A site is pages at addresses of their own (`/`, `/about`), fonts and your pictur
 **Save and set everywhere** sets the site on the panel and on every node; **Save** only keeps it, to be chosen later with the "Your own site" tile. What is seen where:
 
 - at the panel's address and on the shared port 443 of a node of this version: the whole site, each page at its address;
-- on the ports of protocols with XHTTP, WebSocket or gRPC and on nodes older than 0.5.2.1: the first page alone.
+- on the ports of protocols with XHTTP, WebSocket or gRPC and on nodes older than 0.5.3.0: the first page alone.
 
 ## Speed check
 

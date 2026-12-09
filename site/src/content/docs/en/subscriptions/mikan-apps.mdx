@@ -3,8 +3,8 @@ title: Mikan and Kabosu apps
 description: "What the panel gives its own apps Mikan and Kabosu: the Citrus protocols, the term, the balance and renewal, unbinding devices, problem reports and connection changes without waiting for an update. For the administrator and for the apps' developers."
 ---
 
-:::note[Since 0.5.2.1]
-The special mode of the Mikan and Kabosu apps and their API appeared in 0.5.2.1.
+:::note[Since 0.5.3.0]
+The special mode of the Mikan and Kabosu apps and their API appeared in 0.5.3.0.
 :::
 
 Mikan (Android) and Kabosu (desktop) are mikan's own apps on the Citrus core. Each of their requests to the panel, the subscription fetch included, carries the `X-Mikan-App` header with the app's name and version. By it the panel knows its own apps and answers them so:
@@ -113,7 +113,7 @@ The API lives under the subscription link: `<link>/app/<name>`, where `<link>` i
 | `POST <link>/app/report` | a problem report: the words and the logs |
 | `POST <link>/app/reach` | which servers of the profile opened, see [Device reports](/mikan/en/nodes/device-reports/#for-app-developers) |
 
-- The ordinary `404` with a short plain text, as for any unknown address: another method (`HEAD` too) or name, no `X-Mikan-App` or an invalid one, a token that is not among the subscriptions, a request a browser marks as coming from another site. A panel or a mikan-sub without this API (before 0.5.2.1) gives the same `404`.
+- The ordinary `404` with a short plain text, as for any unknown address: another method (`HEAD` too) or name, no `X-Mikan-App` or an invalid one, a token that is not among the subscriptions, a request a browser marks as coming from another site. A panel or a mikan-sub without this API (before 0.5.3.0) gives the same `404`.
 - Every answer has `Cache-Control: no-store`, and its body is JSON, except `204` and `404`.
 - A refusal is JSON `{"code": "<code>"}` with the status. The common codes: `429` `too_many_requests` with a `Retry-After` header in seconds, and `500` `internal` when the panel could not answer. If the panel could not read the subscription, the answer is `500` with the text `internal error`.
 - A `POST` body is JSON with `Content-Type: application/json`, otherwise `400` `bad_request`. A body that is not JSON: `400` `bad_request`; over the limit: `413` `too_large`. Fields the panel does not know are skipped.
@@ -226,4 +226,4 @@ The panel takes the secrets out of the words and the logs (see [Problem reports]
 
 ### Through mikan-sub
 
-mikan-sub from 0.5.2.1 on passes these five addresses and the `X-Mikan-App` header to the panel. An older one answers `404` on `/app/` and drops `X-Mikan-App` from the subscription fetch, so the subscription is served by `User-Agent` alone. A `changes` request through mikan-sub does not wait: the answer comes at once with `next: 30`. After a device is unbound, mikan-sub forgets the subscription's saved profiles.
+mikan-sub from 0.5.3.0 on passes these five addresses and the `X-Mikan-App` header to the panel. An older one answers `404` on `/app/` and drops `X-Mikan-App` from the subscription fetch, so the subscription is served by `User-Agent` alone. A `changes` request through mikan-sub does not wait: the answer comes at once with `next: 30`. After a device is unbound, mikan-sub forgets the subscription's saved profiles.

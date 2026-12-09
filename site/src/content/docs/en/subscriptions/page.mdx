@@ -13,8 +13,8 @@ A [group of clients](/mikan/en/billing/groups/#appearance) may have a page of it
 
 ### Texts in two languages
 
-:::note[New in 0.5.2.1]
-Translations of your own texts are new in 0.5.2.1.
+:::note[New in 0.5.3.0]
+Translations of your own texts are new in 0.5.3.0.
 :::
 
 The subscription page comes in Russian and English, and the visitor picks the language with the RU/EN switch in its header. The page's own words follow it by themselves, and your texts can have a translation into each of these languages: block headings, text and button blocks, the line under the name, the apps' captions and download buttons, the guides' titles and texts. A visitor sees the translation into their language, and the base text where there is none.
@@ -48,8 +48,8 @@ The subscription recognizes the app by its User-Agent header and serves the matc
 - **Other Xray apps** (v2RayTun, v2rayNG) and **sing-box apps** (Hiddify, Karing) get a list of links.
 - A browser gets the subscription page.
 
-:::note[New in 0.5.2.1]
-Xray configs for Happ and INCY, and the `xray` value of the `?format=` parameter, are new in 0.5.2.1.
+:::note[New in 0.5.3.0]
+Xray configs for Happ and INCY, and the `xray` value of the `?format=` parameter, are new in 0.5.3.0.
 :::
 
 Each app gets only the protocols it can run, see [the table in presets](/mikan/en/protocols/presets/#who-gets-what). You can also set the format by hand with the parameter `?format=clash`, `singbox`, `xray`, `uri` or `html`. Every header and field the subscription reads and sends is described in the [Subscription specification](/mikan/en/subscriptions/spec/), and which apps show what of them in [Compatible apps](/mikan/en/subscriptions/compatible-apps/).
@@ -58,8 +58,8 @@ Apps refresh the subscription hourly, which is how new ports and keys reach clie
 
 ### Order, download buttons and guides
 
-:::note[New in 0.5.2.1]
-Download buttons, guides, icons and own apps are new in 0.5.2.1.
+:::note[New in 0.5.3.0]
+Download buttons, guides, icons and own apps are new in 0.5.3.0.
 :::
 
 In **Settings → Subscription page → Apps** each platform has a list of its own. A switch shows or hides an app, the arrows change the order, and the page marks the first app "Recommended". Each page has its own order and hidden apps, a group's page too. A page doesn't send its visitors the apps it hides: an app only a group's page shows reaches only that group's clients. An app blocked in **Settings → Subscription → Apps** is marked "Blocked" in the list: the page doesn't offer it, and neither does the preview.
