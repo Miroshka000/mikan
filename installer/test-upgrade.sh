@@ -403,15 +403,26 @@ grep -qx 'compose --project-directory /opt/mikan up -d --remove-orphans' "$tmp/t
 [ -e "$tmp/healthy" ]
 
 # Its backup holds no node's data, not even what an earlier node left; restored on a panel with
-# its node, it makes that server a panel alone, whose node's container goes.
+# its node, it makes that server a panel alone, whose node's container goes and whose node's
+# ports close in ufw (on here: a stand-in that notes what it is told), the panel's own port aside.
 mkdir -p /opt/mikan/data/node && echo 'an earlier node' >/opt/mikan/data/node/old
 "$bin" backup >"$tmp/output" 2>&1
 cp /opt/mikan/backups/mikan-*.tar.gz "$tmp/alone.tar.gz"
 if tar -tzf "$tmp/alone.tar.gz" | grep -q '^data/node'; then echo "a panel alone's backup holds data/node" >&2; exit 1; fi
 pg_fixture
 echo 'the panel with its node' >"$tmp/pg"
+cat >"$tmp/bin/ufw" <<'UFW'
+#!/bin/sh
+if [ "$1" = status ]; then echo 'Status: active'; else printf '%s\n' "$*" >>"$TEST_STATE/ufw"; fi
+UFW
+chmod +x "$tmp/bin/ufw"
 "$bin" restore -y "$tmp/alone.tar.gz" >"$tmp/output" 2>&1
 grep -q 'The backup is of a panel alone' "$tmp/output"
+grep -q 'Closed in ufw: 443, 8443' "$tmp/output"
+grep -qx -- '--force delete allow 443/udp' "$tmp/ufw"
+grep -qx -- '--force delete allow 12443/tcp' "$tmp/ufw"
+if grep -q 'allow 21355/tcp\|allow 80/tcp' "$tmp/ufw"; then echo 'a panel alone closed its own port' >&2; exit 1; fi
+rm "$tmp/bin/ufw" "$tmp/ufw"
 alone
 grep -q 'live users, payment77' "$tmp/pg"
 [ "$(last 'up -d --remove-orphans')" -gt "$(at 'database restore')" ]

@@ -72,6 +72,29 @@ pub fn open(rules: &[String]) -> Result<bool> {
     Ok(true)
 }
 
+/// The rules a panel that runs alone again closes (a restore of a panel alone's backup over a
+/// panel with its node): 443 and the pool, all but the panel's own port, which a panel alone
+/// may have among them.
+pub fn node_rules(panel_port: Option<u16>) -> Vec<String> {
+    let panel = panel_port.map(|p| format!("{p}/tcp"));
+    pool_rules().into_iter().filter(|r| panel.as_ref() != Some(r)).collect()
+}
+
+/// Closes the rules when ufw is on; returns whether it was. ufw takes a rule it does not have
+/// for no failure.
+pub fn close(rules: &[String]) -> Result<bool> {
+    if !system::ufw_active() {
+        return Ok(false);
+    }
+    for rule in rules {
+        if !valid_rule(rule) {
+            bail!("{rule:?} is not a firewall rule like 8443/tcp");
+        }
+        ufw(&["--force", "delete", "allow", rule])?;
+    }
+    Ok(true)
+}
+
 /// Whether a rule is a port or a range of ports over tcp or udp, like 8443/tcp or
 /// 20000:20010/udp: all `ufw allow` takes from here, so that nothing a container printed
 /// can become an option or another command.
@@ -799,6 +822,17 @@ mod tests {
         // A panel alone answers on its port and gets its certificate on 80: nothing of the VPN's.
         assert_eq!(rules(Kind::PanelAlone, Some(443)), ["443/tcp", "80/tcp"]);
         assert_eq!(rules(Kind::PanelAlone, None), ["80/tcp"]);
+    }
+
+    // A panel that runs alone again closes what its node took, but its own port and 80.
+    #[test]
+    fn a_panel_alone_closes_the_node_rules() {
+        assert_eq!(node_rules(Some(21355)), pool_rules());
+        assert_eq!(node_rules(None), pool_rules());
+        let on_443 = node_rules(Some(443));
+        assert!(!on_443.contains(&"443/tcp".to_string()) && on_443.contains(&"443/udp".to_string()), "{on_443:?}");
+        assert_eq!(on_443.len(), pool_rules().len() - 1);
+        assert!(node_rules(Some(8443)).iter().all(|r| r != "8443/tcp" && r != ACME_RULE && valid_rule(r)));
     }
 
     // MIKAN_SUPPORT_ACCESS=off: the terminal's units are neither written nor left behind.

@@ -228,17 +228,21 @@ fn real_data_dirs(root: &Path) -> Result<()> {
 }
 
 /// What a restore whose settings brought the panel's own node back, or took it away, says of
-/// it; a node that came back gets its ports in ufw, as an install opens them.
+/// it; a node that came back gets its ports in ufw, as an install opens them, and one that went
+/// leaves them closed.
 fn changed_kind(before: Kind, restored: &Install, say: &mut dyn FnMut(&str)) {
     match (before, restored.kind()) {
         (Kind::PanelAlone, Kind::Panel) => {
             say("The backup is of a panel with its own node: the node runs on this server now.");
             crate::localnode::open_ports(restored, say);
         }
-        (Kind::Panel, Kind::PanelAlone) => say(&format!(
-            "The backup is of a panel alone: the node of this server is stopped and its container removed. A node here again: {}",
-            crate::localnode::COMMAND
-        )),
+        (Kind::Panel, Kind::PanelAlone) => {
+            say(&format!(
+                "The backup is of a panel alone: the node of this server is stopped and its container removed. A node here again: {}",
+                crate::localnode::COMMAND
+            ));
+            crate::localnode::close_ports(restored, say);
+        }
         _ => {}
     }
 }
@@ -476,8 +480,8 @@ mod tests {
     }
 
     // MIKAN_LOCAL_NODE is the archive's, as every setting it knows: a panel alone comes back
-    // alone. A restore that changes what the server runs says so, and a node that came back
-    // gets its ports as the settings let it.
+    // alone. A restore that changes what the server runs says so, and the ports of a node that
+    // came back or went are opened or closed as the settings let it.
     #[test]
     fn a_panel_alone_comes_back_alone() {
         let d = tmpdir("alone-settings");
@@ -486,7 +490,14 @@ mod tests {
         assert_eq!(archived.kind(), Kind::PanelAlone);
         let mut said = Vec::new();
         changed_kind(Kind::Panel, &Install { config: archived, node: false }, &mut |l| said.push(l.to_owned()));
-        assert!(said.len() == 1 && said[0].contains("a panel alone") && said[0].ends_with(crate::localnode::COMMAND), "{said:?}");
+        assert!(
+            said.len() == 2
+                && said[0].contains("a panel alone")
+                && said[0].ends_with(crate::localnode::COMMAND)
+                && said[1].starts_with("ufw is left alone")
+                && said[1].contains("443, 8443"),
+            "{said:?}"
+        );
         let with_node = Install { config: Config::from_env_text("x", "PANEL_PORT=2053\nMIKAN_UFW=0\n").unwrap(), node: false };
         said.clear();
         changed_kind(Kind::PanelAlone, &with_node, &mut |l| said.push(l.to_owned()));

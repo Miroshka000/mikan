@@ -137,6 +137,27 @@ pub fn open_ports(install: &Install, say: &mut dyn FnMut(&str)) {
     }
 }
 
+/// Closes in ufw the VPN's ports a node that is gone took (a restore of a panel alone's backup),
+/// when ufw is mikan's and on, as open_ports opened them; the panel's own port stays open.
+pub fn close_ports(install: &Install, say: &mut dyn FnMut(&str)) {
+    if !install.ufw() {
+        say(&format!("ufw is left alone, as at the install: nothing of mikan listens on {NODE_PORTS} any more."));
+        return;
+    }
+    let kept = install
+        .panel_port()
+        .filter(|p| host::kept_for_vpn(*p))
+        .map(|p| format!(" The panel's port {p}/tcp stays open."))
+        .unwrap_or_default();
+    match host::close(&host::node_rules(install.panel_port())) {
+        Ok(true) => say(&format!("Closed in ufw: {NODE_PORTS}.{kept}")),
+        Ok(false) => say(&format!("ufw is off: if the hoster has a firewall, {NODE_PORTS} may be closed there.")),
+        Err(e) => {
+            say(&format!("ufw did not close the rules ({e:#}): close {NODE_PORTS} yourself (ufw delete allow 443/tcp, and so on).{kept}"))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
