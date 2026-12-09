@@ -1,5 +1,5 @@
-//! The first run: language, checks, address, domain, options, then the install itself,
-//! the REALITY site and the admin's login.
+//! The first run: language, the panel with its node or alone, checks, address, domain,
+//! options, then the install itself, the REALITY site and the admin's login.
 
 use std::collections::VecDeque;
 use std::net::Ipv4Addr;
@@ -32,6 +32,26 @@ const MODES: [(&str, &str, &str); 3] = [
     ("expert", "Expert", "starts without default connections; extended protocol keys and formats"),
 ];
 
+/// What goes on the server: (the panel alone, name, hint, what it means).
+const PARTS: [(bool, &str, &str, &str); 2] = [
+    (
+        false,
+        "Panel and node",
+        "the VPN runs on this server too",
+        "The panel and its own node run here. Other servers can join the panel as its nodes later.",
+    ),
+    (
+        true,
+        "Panel only",
+        "the VPN runs on other servers",
+        concat!(
+            "Only the panel and its database run here: no node, and none of the VPN's ports are taken or opened. The VPN runs on the servers added on the panel's Servers page. A node here later: ",
+            crate::localnode::command!(),
+            "."
+        ),
+    ),
+];
+
 struct StepView {
     step: Step,
     state: Level,
@@ -45,6 +65,8 @@ pub struct Wizard {
     page: Page,
     tick: usize,
     lang: usize,
+    /// The choice of PARTS.
+    parts: usize,
     mode: usize,
     checks: Task<Vec<Check>>,
     detect: Task<Option<Ipv4Addr>>,
@@ -79,18 +101,21 @@ pub struct Wizard {
     quit_armed: bool,
     finished: bool,
     plan_lang_given: bool,
+    /// --panel-only made the choice of PARTS.
+    parts_given: bool,
 }
 
 impl Wizard {
     pub fn new(opts: Options) -> Self {
         let plan = Plan::from(&opts);
-        let node = plan.node();
         let lang = LANGS.iter().position(|l| l.0 == plan.lang).unwrap_or(0);
+        let parts = PARTS.iter().position(|p| p.0 == plan.alone).unwrap_or(0);
         let mode = plan.mode.as_deref().and_then(|m| MODES.iter().position(|x| x.0 == m)).unwrap_or(0);
         let mut w = Self {
-            page: if node || opts.lang.is_some() { Page::Checks } else { Page::Lang },
+            page: Page::Lang,
             tick: 0,
             lang,
+            parts,
             mode,
             checks: Task::Idle,
             detect: Task::Idle,
@@ -124,8 +149,10 @@ impl Wizard {
             quit_armed: false,
             finished: false,
             plan_lang_given: opts.lang.is_some(),
+            parts_given: opts.panel_only,
             plan,
         };
+        w.page = w.first_page();
         if w.page == Page::Checks {
             w.start_checks();
         }
@@ -347,9 +374,13 @@ impl Screen for Wizard {
         match (self.page, k.code) {
             (Page::Lang, KeyCode::Up | KeyCode::Char('k')) => self.lang = self.lang.saturating_sub(1),
             (Page::Lang, KeyCode::Down | KeyCode::Char('j')) => self.lang = (self.lang + 1).min(LANGS.len() - 1),
+            (Page::Parts, KeyCode::Up | KeyCode::Char('k')) => self.parts = self.parts.saturating_sub(1),
+            (Page::Parts, KeyCode::Down | KeyCode::Char('j')) => self.parts = (self.parts + 1).min(PARTS.len() - 1),
             (Page::Mode, KeyCode::Up | KeyCode::Char('k')) => self.mode = self.mode.saturating_sub(1),
             (Page::Mode, KeyCode::Down | KeyCode::Char('j')) => self.mode = (self.mode + 1).min(MODES.len() - 1),
-            (Page::Lang | Page::Checks | Page::Docker | Page::Proxy | Page::Mode | Page::Confirm, KeyCode::Char('q')) => return true,
+            (Page::Lang | Page::Parts | Page::Checks | Page::Docker | Page::Proxy | Page::Mode | Page::Confirm, KeyCode::Char('q')) => {
+                return true;
+            }
             (Page::Proxy, KeyCode::Char('n')) => {
                 self.plan.proxy_rule = false;
                 self.page = Page::Options;
@@ -381,6 +412,7 @@ impl Screen for Wizard {
     fn draw(&mut self, f: &mut Frame) {
         match self.page {
             Page::Lang => self.draw_lang(f),
+            Page::Parts => self.draw_parts(f),
             Page::Checks => self.draw_checks(f),
             Page::Docker => self.draw_docker(f),
             Page::Address => self.draw_address(f),

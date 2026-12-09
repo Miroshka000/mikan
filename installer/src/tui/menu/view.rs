@@ -39,7 +39,7 @@ impl Menu {
 
     pub(super) fn draw_content(&self, f: &mut Frame, area: Rect) {
         let s = self.section();
-        let lead = wrap(s.lead(), area.width as usize);
+        let lead = wrap(s.lead(self.install.kind()), area.width as usize);
         let head_h = 2 + lead.len() as u16;
         let [head, body] = Layout::vertical([Constraint::Length(head_h), Constraint::Min(0)]).areas(area);
         let mut lines = vec![Line::from(s.label().bold())];
@@ -175,7 +175,7 @@ impl Menu {
     }
 
     fn draw_logs(&self, f: &mut Frame, area: Rect) {
-        let filter = ["all", "panel", "node"][self.log_filter];
+        let filter = self.log_filters().get(self.log_filter).copied().unwrap_or("all");
         let [bar, body] = Layout::vertical([Constraint::Length(2), Constraint::Min(0)]).areas(area);
         let follow = if self.log_back == 0 { "following" } else { "scrolled back" };
         f.render_widget(Paragraph::new(Line::from(vec![dim("showing "), filter.bold(), dim(format!(" · {follow}"))])), bar);
@@ -246,10 +246,7 @@ impl Menu {
             Some(Err(e)) => vec![Line::from(Span::styled(e.clone(), Style::new().fg(ERR)))],
         };
         lines.push(Line::from(""));
-        lines.extend(self.actions(
-            &[("Add a node", "prints the install command with its key"), ("New key", "for a node whose key leaked")],
-            area.width as usize,
-        ));
+        lines.extend(self.actions(self.node_actions(), area.width as usize));
         self.draw_job(f, area, lines);
     }
 
