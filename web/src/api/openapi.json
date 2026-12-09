@@ -25140,13 +25140,13 @@
         "operationId": "node-health",
         "parameters": [
           {
-            "description": "Нода; 1 — своя нода панели (у панели без своей ноды её нет: 409 no_local_node)",
+            "description": "Нода; по умолчанию 1, своя нода панели (у панели без своей ноды её нет: 409 no_local_node)",
             "explode": false,
             "in": "query",
             "name": "id",
             "schema": {
               "default": 1,
-              "description": "Нода; 1 — своя нода панели (у панели без своей ноды её нет: 409 no_local_node)",
+              "description": "Нода; по умолчанию 1, своя нода панели (у панели без своей ноды её нет: 409 no_local_node)",
               "format": "int64",
               "minimum": 1,
               "type": "integer"

@@ -141,7 +141,7 @@ func (h *handlers) serverTraffic(ctx context.Context, in *rangeInput) (*trafficO
 }
 
 type nodeHealthInput struct {
-	ID int64 `query:"id" default:"1" minimum:"1" doc:"Нода; 1 — своя нода панели (у панели без своей ноды её нет: 409 no_local_node)"`
+	ID int64 `query:"id" default:"1" minimum:"1" doc:"Нода; по умолчанию 1, своя нода панели (у панели без своей ноды её нет: 409 no_local_node)"`
 }
 
 func (h *handlers) nodeHealth(ctx context.Context, in *nodeHealthInput) (*nodeOutput, error) {

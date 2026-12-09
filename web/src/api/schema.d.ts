@@ -15908,7 +15908,7 @@ export interface operations {
     "node-health": {
         parameters: {
             query?: {
-                /** @description Нода; 1 — своя нода панели (у панели без своей ноды её нет: 409 no_local_node) */
+                /** @description Нода; по умолчанию 1, своя нода панели (у панели без своей ноды её нет: 409 no_local_node) */
                 id?: number;
             };
             header?: never;
