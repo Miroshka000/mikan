@@ -38,6 +38,7 @@ type HostView struct {
 	Trial     string   `json:"trial" doc:"only — только пробным, never — всем, кроме пробных; пусто — всем"`
 	GroupMode string   `json:"group_mode" doc:"Кому адрес выдаётся по группе клиента: only — только клиентам групп groups, never — всем, кроме них; пусто — всем"`
 	Groups    []int64  `json:"groups" doc:"Группы для group_mode, по id; при only без групп (все удалены) адрес не выдаётся никому"`
+	SectionID int64    `json:"section_id" doc:"Раздел, в котором сервер у клиентов (id); 0: без раздела"`
 }
 
 // HostMux is the multiplexing of a host's clients: sing-mux, over one connection of the
@@ -68,12 +69,15 @@ type HostInput struct {
 	Trial       string   `json:"trial,omitempty" maxLength:"8" doc:"only — только пробным (пришли с пробного и ничего не оплатили сверх него), never — всем, кроме пробных; пусто — всем"`
 	GroupMode   string   `json:"group_mode,omitempty" maxLength:"8" doc:"only — только клиентам групп groups, never — всем, кроме них; пусто — всем. Группа клиента — своя или его тарифа"`
 	Groups      []int64  `json:"groups,omitempty" maxItems:"100" doc:"Группы для group_mode, по id; с режимом нужна хотя бы одна"`
+	// SectionID is a pointer: a page that does not know the sections saves a host without one,
+	// and the host stays in its section.
+	SectionID *int64 `json:"section_id,omitempty" minimum:"0" doc:"Раздел, в котором сервер у клиентов: id раздела или 0, если без раздела. Не передан: раздел не меняется, у нового адреса раздела нет"`
 }
 
 func (b HostInput) host() domain.Host {
 	return domain.Host{Address: b.Address, Port: b.Port, SNI: b.SNI, Host: b.Host, Fingerprint: b.Fingerprint,
 		ALPN: b.ALPN, IPVersion: b.IPVersion, Mux: b.Mux.Enabled, MuxProtocol: b.Mux.Protocol, MuxPadding: b.Mux.Padding, CDN: b.CDN, Fragment: b.Fragment, Name: b.Name, Addresses: b.Addresses, SNIs: b.SNIs, States: b.States, Trial: b.Trial,
-		GroupMode: b.GroupMode, Groups: b.Groups}
+		GroupMode: b.GroupMode, Groups: b.Groups, Section: b.SectionID}
 }
 
 // int64sOrEmpty is list, an empty one for none: the API shows [] rather than null.
@@ -118,7 +122,7 @@ func viewHost(r db.InboundHost) HostView {
 	}
 	return HostView{Addresses: strsOrEmpty(r.Addresses), SNIs: strsOrEmpty(r.Snis), ID: r.ID, Default: r.Position == 0, Address: r.Address, Port: int(r.Port), SNI: r.Sni, Host: r.Host, Fingerprint: r.Fingerprint,
 		ALPN: alpn, IPVersion: r.IpVersion, Mux: HostMux{Enabled: r.Mux, Protocol: r.MuxProtocol, Padding: r.MuxPadding}, CDN: r.Cdn, Fragment: r.Fragment, Name: r.Name, States: strsOrEmpty(r.States), Trial: r.Trial,
-		GroupMode: r.GroupMode, Groups: int64sOrEmpty(r.Groups)}
+		GroupMode: r.GroupMode, Groups: int64sOrEmpty(r.Groups), SectionID: r.SectionID.Int64}
 }
 
 func (h *handlers) listInboundHosts(ctx context.Context, in *userIDInput) (*hostsOutput, error) {
@@ -202,7 +206,7 @@ func (h *handlers) auditHost(ctx context.Context, action string, inboundID int64
 	h.audit(ctx, sessionOf(ctx).AdminID, action, "inbound", name, map[string]any{"host_id": r.ID, "default": r.Position == 0,
 		"address": r.Address, "port": r.Port, "sni": r.Sni, "host": r.Host, "fingerprint": r.Fingerprint,
 		"alpn": r.Alpn, "ip_version": r.IpVersion, "mux": r.Mux, "mux_protocol": r.MuxProtocol, "mux_padding": r.MuxPadding, "cdn": r.Cdn, "fragment": r.Fragment,
-		"group_mode": r.GroupMode, "groups": r.Groups})
+		"group_mode": r.GroupMode, "groups": r.Groups, "section_id": r.SectionID.Int64})
 }
 
 // hostError maps the domain's refusals of a host to the API's codes: a field the inbound's

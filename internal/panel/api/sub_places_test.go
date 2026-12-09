@@ -1,6 +1,7 @@
 package api
 
 import (
+	"database/sql"
 	"slices"
 	"testing"
 
@@ -22,6 +23,26 @@ func TestNodesByServers(t *testing.T) {
 		if got := nodesByServers(c.servers, nodes); !slices.Equal(got, c.want) {
 			t.Errorf("servers %v: %v, want %v", c.servers, got, c.want)
 		}
+	}
+}
+
+// The servers in no section go first, then the sections' in the sections' order, each block as
+// it was; a section the list does not have is none.
+func TestServersBySections(t *testing.T) {
+	row := func(host, section int64) db.ListHostsInOrderRow {
+		return db.ListHostsInOrderRow{InboundHost: db.InboundHost{ID: host, SectionID: sql.NullInt64{Int64: section, Valid: section != 0}}}
+	}
+	rows := []db.ListHostsInOrderRow{row(10, 5), row(11, 0), row(12, 7), row(13, 5), row(14, 9), row(15, 0)}
+	sorted := serversBySections(rows, []db.ServerSection{{ID: 7}, {ID: 5}})
+	got := make([]int64, len(sorted))
+	for i, r := range sorted {
+		got[i] = r.InboundHost.ID
+	}
+	if want := []int64{11, 14, 15, 12, 10, 13}; !slices.Equal(got, want) {
+		t.Errorf("by sections: %v, want %v", got, want)
+	}
+	if rows[0].InboundHost.ID != 10 {
+		t.Error("the rows given are not moved")
 	}
 }
 

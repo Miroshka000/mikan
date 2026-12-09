@@ -76,6 +76,21 @@ func nodesByServers(servers []int64, nodes []db.Node) []int64 {
 	return out
 }
 
+// serversBySections are rows (in the subscription's order) as the clients get them (#347): the
+// servers in no section first, then those of sections (ListServerSections') in their order, each
+// block in the order it had. A section the list does not have is none, as the profiles take it.
+func serversBySections(rows []db.ListHostsInOrderRow, sections []db.ServerSection) []db.ListHostsInOrderRow {
+	rank := make(map[int64]int, len(sections))
+	for i, s := range sections {
+		rank[s.ID] = i + 1
+	}
+	out := slices.Clone(rows)
+	slices.SortStableFunc(out, func(a, b db.ListHostsInOrderRow) int {
+		return cmp.Compare(rank[a.InboundHost.SectionID.Int64], rank[b.InboundHost.SectionID.Int64])
+	})
+	return out
+}
+
 // serversByNodes are the ids of the hosts of rows (in the subscription's order) as the
 // nodes' order puts them: node by node as order lists them, a node's in the order they had.
 // A node order does not list goes last.
