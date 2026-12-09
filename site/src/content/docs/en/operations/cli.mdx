@@ -82,9 +82,9 @@ To change a plain setting by hand, edit `config.json` and run `mikan restart`. F
 | `mikan inbound list` | connections |
 | `mikan inbound add PRESET [--port PORT] [--node N]` | add a connection; without a preset it shows the list |
 | `mikan inbound set NAME --port PORT [--node N]` | change the port, keys and masking stay |
-| `mikan local-node` | on the server of a panel without its own node: put the node there, see [Panel without its own node](/mikan/en/nodes/nodes/#panel-without-its-own-node) |
+| `mikan local-node add` | on the server of a panel without its own node: put the node there, see [Panel without its own node](/mikan/en/nodes/nodes/#panel-without-its-own-node) |
 
-The panel's own node has number 1, and its address and domain are changed in the panel settings. Since 0.5.3.0 the panel can be installed without its own node ("Panel only"): `mikan inbound` and `mikan targets` then ask for a node in `--node`.
+The panel's own node has number 1, and its address and domain are changed in the panel settings. Since 0.5.3.0 the panel can be installed without its own node (`mikan install --panel-only`): `mikan inbound` and `mikan targets` then ask for a node in `--node`.
 
 ## Certificates
 

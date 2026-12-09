@@ -6,7 +6,7 @@ type Local = { local: boolean };
 type Health = Local & { enabled: boolean; status: string };
 
 /** The installer's command that adds a node on the panel's server to a panel installed alone. */
-export const ADD_LOCAL_NODE_COMMAND = "mikan local-node";
+export const ADD_LOCAL_NODE_COMMAND = "mikan local-node add";
 
 /** The panel's own node when it runs; none on a panel installed alone. */
 export function ownNode<T extends Local>(nodes: readonly T[] | undefined, localNode: boolean): T | undefined {

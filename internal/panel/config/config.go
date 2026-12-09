@@ -20,7 +20,7 @@ const (
 	DefaultNodeSocket = "/run/mikan/node.sock"
 	// AddLocalNodeCommand is the installer's command that gives a panel installed alone
 	// (MIKAN_LOCAL_NODE=off) a node on its server: what the panel tells the admin to run.
-	AddLocalNodeCommand = "mikan local-node"
+	AddLocalNodeCommand = "mikan local-node add"
 )
 
 type Config struct {
