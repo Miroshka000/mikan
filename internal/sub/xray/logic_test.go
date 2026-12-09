@@ -28,7 +28,7 @@ func TestLogicRules(t *testing.T) {
 	)
 	prof := profileOf(u)
 	configs := render(t, prof, routing.All, model.Template{})
-	outs, _ := outboundsOf(prof.Proxies, prof.App)
+	outs, _ := outboundsOf(prof)
 	us := ""
 	for _, o := range outs {
 		if i := slices.IndexFunc(prof.Proxies, func(x model.Proxy) bool { return x.Name == o.name }); us == "" && prof.Proxies[i].Node == 2 {

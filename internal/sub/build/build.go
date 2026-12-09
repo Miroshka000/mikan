@@ -217,24 +217,31 @@ func HostNames(ins []model.Inbound) []string {
 }
 
 // NameMax bounds a host's name filled for a user: the admin's is at most 48 letters
-// (model.ValidName), the values may make it longer.
+// (model.ValidName), the values may make it longer. It bounds a name with its section's
+// prefix too (Prefixed).
 const NameMax = 64
 
 // fillName is a host's name with the user's values in it: one line without the marks a name
 // may not have (model.ValidName), at most NameMax letters. "" when it is no name to give a
 // proxy, blank or one of mihomo's own policies: the inbound's is used.
 func fillName(name string, vars map[string]string) string {
-	s := shownName(strings.Map(func(r rune) rune {
+	s := withinNameMax(shownName(strings.Map(func(r rune) rune {
 		if strings.ContainsRune(model.NameBadChars, r) {
 			return ' '
 		}
 		return r
-	}, textutil.Fill(name, vars, nil)))
-	if rs := []rune(s); len(rs) > NameMax {
-		s = strings.TrimSpace(string(rs[:NameMax]))
-	}
+	}, textutil.Fill(name, vars, nil))))
 	if s == "" || model.Reserved(s) {
 		return ""
+	}
+	return s
+}
+
+// withinNameMax is s cut to its first NameMax letters, without the spaces the cut leaves at
+// its end.
+func withinNameMax(s string) string {
+	if rs := []rune(s); len(rs) > NameMax {
+		return strings.TrimSpace(string(rs[:NameMax]))
 	}
 	return s
 }

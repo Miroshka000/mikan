@@ -568,22 +568,22 @@ func (h *Handler) writeSingBox(f *profileFetch, prof profile.Profile, t model.Te
 }
 
 // writeXray writes the Xray configs of prof made of t: every server xray carries gets a
-// config of its own, of an own template too.
+// config of its own, of an own template too, named with its section's prefix.
 func (h *Handler) writeXray(f *profileFetch, app apps.App, prof profile.Profile, t model.Template) error {
 	prof.App = app // whether its xray splits the TLS hello by a mask (finalmask)
 	body, err := h.render(f.ex, t, func(t model.Template) ([]byte, error) { return xray.Render(prof, f.cfg.Groups, f.cfg.Mode, t) })
 	if err != nil {
 		return err
 	}
-	ps := xray.Carried(prof.Proxies)
+	ps := xray.Carried(build.Prefixed(prof.Proxies, prof.Sections))
 	f.ex.trace.profile(prof, ps)
 	f.send(body, ps, "")
 	return nil
 }
 
-// writeLinks writes the share links of prof's servers.
+// writeLinks writes the share links of prof's servers, named with their sections' prefixes.
 func (h *Handler) writeLinks(f *profileFetch, prof profile.Profile) error {
-	links, ps, err := xray.Links(prof.Proxies)
+	links, ps, err := xray.Links(build.Prefixed(prof.Proxies, prof.Sections))
 	if err != nil {
 		return err
 	}
