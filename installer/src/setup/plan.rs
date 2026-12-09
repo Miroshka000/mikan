@@ -169,10 +169,11 @@ pub fn check_host(h: &str) -> Result<(), String> {
 /// and --port ask the same.
 pub fn check_port(n: u16, kind: Kind) -> Result<(), String> {
     let vpn = kind.runs_node();
-    if n < 1024 && (vpn || n != HTTPS) {
+    // 443 is the one port below 1024 a panel alone may take: links to it need no port.
+    if n < 1024 && (vpn || n != host::HTTPS) {
         return Err(ports_allowed(kind).into());
     }
-    if vpn && (n == 8443 || host::POOL.contains(&n)) {
+    if vpn && host::kept_for_vpn(n) {
         return Err(format!("{n} is kept for the VPN protocols"));
     }
     match system::port_owner(n, Proto::Tcp) {
@@ -180,9 +181,6 @@ pub fn check_port(n: u16, kind: Kind) -> Result<(), String> {
         None => Ok(()),
     }
 }
-
-/// The one port below 1024 a panel alone may take: links to it need no port.
-const HTTPS: u16 = 443;
 
 /// The numbers the panel's port may be, as the wizard's page and --port say it.
 pub fn ports_allowed(kind: Kind) -> &'static str {

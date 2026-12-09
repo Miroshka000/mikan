@@ -29,6 +29,14 @@ pub fn tune() -> Result<()> {
 /// Pool): the node cannot open them in the firewall itself.
 pub const POOL: [u16; 15] = [2053, 2083, 2087, 2096, 2443, 3443, 4443, 5443, 6443, 7443, 8443, 9443, 10443, 11443, 12443];
 
+/// The protocols' own port.
+pub const HTTPS: u16 = 443;
+
+/// Whether the protocols take port p where a node runs: 443 or a port of the pool.
+pub fn kept_for_vpn(p: u16) -> bool {
+    p == HTTPS || POOL.contains(&p)
+}
+
 /// The ufw rules of a server of kind: the port it answers on (the panel's, or a node's API
 /// port; none for an API port opened for the panel's address alone), 80 for the certificate
 /// authority's HTTP-01 check, and where a node runs, 443 and the pool over TCP and UDP. A node
@@ -50,7 +58,7 @@ pub const ACME_RULE: &str = "80/tcp";
 
 /// 443 and the pool over TCP and UDP: what the protocols and the panel's moves need open.
 pub fn pool_rules() -> Vec<String> {
-    std::iter::once(443).chain(POOL).flat_map(|p| [format!("{p}/tcp"), format!("{p}/udp")]).collect()
+    std::iter::once(HTTPS).chain(POOL).flat_map(|p| [format!("{p}/tcp"), format!("{p}/udp")]).collect()
 }
 
 /// Opens the rules when ufw is on; returns whether it was.

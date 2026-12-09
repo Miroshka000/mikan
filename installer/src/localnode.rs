@@ -13,7 +13,7 @@ use anyhow::{Result, bail};
 use crate::config::{Kind, LOCAL_NODE};
 use crate::lock::{self, Wait};
 use crate::ops::Install;
-use crate::{DIR, docker, host, panelfs, setup, signals, system};
+use crate::{DIR, docker, host, panelfs, setup, signals};
 
 /// The command, for the texts that name it (concat! takes no const).
 macro_rules! command {
@@ -80,7 +80,7 @@ pub fn add_here(say: &mut dyn FnMut(&str)) -> Result<()> {
         say(&format!("Remove {} by hand: {e:#}", root.join(crate::config::LEGACY).display()));
     }
     open_ports(&install, say);
-    if let Some(p) = install.panel_port().filter(|p| held_by_vpn(*p)) {
+    if let Some(p) = install.panel_port().filter(|p| host::kept_for_vpn(*p)) {
         say(&format!("The panel holds port {p}, which the protocols use too: a protocol that would take it gets another free port."));
     }
     say(
@@ -120,25 +120,21 @@ fn wait_node(limit: Duration) -> Result<()> {
     }
 }
 
+/// The ports the node takes, as the texts name them.
+const NODE_PORTS: &str = "443, 8443 and the spare ports of the protocols, over TCP and UDP";
+
 /// Opens the VPN's ports in ufw when it is mikan's and on, as an install does; a firewall that
 /// does not take them is said, and the node runs either way.
 pub fn open_ports(install: &Install, say: &mut dyn FnMut(&str)) {
     if !install.ufw() {
-        say(
-            "ufw is left alone, as at the install: open 443, 8443 and the spare ports of the protocols over TCP and UDP where the firewall is.",
-        );
+        say(&format!("ufw is left alone, as at the install: open {NODE_PORTS} where the firewall is."));
         return;
     }
     match host::open(&host::rules(Kind::Panel, install.panel_port())) {
-        Ok(true) => say("Opened in ufw: 443, 8443 and the spare ports of the protocols, over TCP and UDP."),
-        Ok(false) => say("ufw is off: if the hoster has a firewall, open 443, 8443 and the spare ports of the protocols there."),
-        Err(e) => say(&format!("ufw did not take the rules ({e:#}): open 443, 8443 and the spare ports of the protocols yourself.")),
+        Ok(true) => say(&format!("Opened in ufw: {NODE_PORTS}.")),
+        Ok(false) => say(&format!("ufw is off: if the hoster has a firewall, open {NODE_PORTS} there.")),
+        Err(e) => say(&format!("ufw did not take the rules ({e:#}): open {NODE_PORTS} yourself.")),
     }
-}
-
-/// Whether port p is one the protocols take: 443, 8443 or the pool.
-fn held_by_vpn(p: u16) -> bool {
-    system::VPN_PORTS.iter().any(|(v, _)| *v == p) || host::POOL.contains(&p)
 }
 
 #[cfg(test)]
@@ -158,10 +154,10 @@ mod tests {
     #[test]
     fn the_ports_the_protocols_take() {
         for p in [443, 8443, 2053, 12443] {
-            assert!(held_by_vpn(p), "{p}");
+            assert!(host::kept_for_vpn(p), "{p}");
         }
         for p in [21355, 80, 2054] {
-            assert!(!held_by_vpn(p), "{p}");
+            assert!(!host::kept_for_vpn(p), "{p}");
         }
         assert_eq!(COMMAND, "mikan local-node add");
         assert!(QUESTION.contains("443") && QUESTION.contains("restarts the panel"));
