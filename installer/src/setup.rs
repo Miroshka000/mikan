@@ -624,8 +624,11 @@ mod tests {
         assert!(after_tui.starts_with("mikan 0.4.4 is running.\n") && !after_tui.contains("Servers page"));
         // a panel alone is told where its nodes go, and how one comes on this server
         let alone = summary(&Outcome { alone: true, ..shown.clone() }, false);
-        assert!(alone.starts_with("mikan 0.4.4 is running: the panel alone, with no node on this server.\n"), "{alone}");
-        assert!(alone.contains(&format!("{ALONE_NODES}Commands on this server")) && alone.contains(crate::localnode::COMMAND), "{alone}");
+        assert!(alone.starts_with("mikan 0.4.4 is running: the panel alone, with no node on this server.\n"), "a panel alone is not said");
+        assert!(
+            alone.contains(&format!("{ALONE_NODES}Commands on this server")) && alone.contains(crate::localnode::COMMAND),
+            "no word on the nodes or on the node of this server"
+        );
         // a rule for Let's Encrypt left to the admin comes last
         let report = acme::Report::other("apache2");
         let with_acme = summary(&Outcome { acme: Some(report.clone()), ..shown }, false);
