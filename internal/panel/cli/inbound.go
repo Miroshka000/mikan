@@ -72,7 +72,7 @@ func addInbound(ctx context.Context, st *store.Store, ins *domain.Inbounds, args
 	}
 	// The shell has no way to pass a template: presets only.
 	if preset == presets.Custom {
-		return fmt.Errorf("no preset %q. Presets: %s", preset, presetIDs())
+		return unknownPreset(preset)
 	}
 	row, err := ins.Create(ctx, domain.NewInbound{NodeID: *node, Preset: preset, Port: *port})
 	if err != nil {
@@ -100,11 +100,11 @@ func moveInbound(ctx context.Context, st *store.Store, ins *domain.Inbounds, arg
 	if *port == "" {
 		return errors.New("--port is required")
 	}
-	var prev, row db.Inbound
 	in, err := ins.Find(ctx, *node, name)
-	if err == nil {
-		prev, row, err = ins.Update(ctx, in.ID, domain.InboundPatch{Port: port})
+	if err != nil {
+		return moveRefusal(err, name, *node, *port)
 	}
+	prev, row, err := ins.Update(ctx, in.ID, domain.InboundPatch{Port: port})
 	if err != nil {
 		return moveRefusal(err, name, *node, *port)
 	}
@@ -117,27 +117,21 @@ func moveInbound(ctx context.Context, st *store.Store, ins *domain.Inbounds, arg
 
 // addRefusal says why adding an inbound of preset on node at port failed with err.
 func addRefusal(err error, preset string, node int64, port string) error {
-	if r := inboundRefusal(err, node, port); r != nil {
-		return r
-	}
 	var busy *domain.PortInUseError
 	var pe *proto.Error
 	switch {
 	case errors.Is(err, domain.ErrUnknownPreset):
-		return fmt.Errorf("no preset %q. Presets: %s", preset, presetIDs())
+		return unknownPreset(preset)
 	case errors.As(err, &busy):
 		return fmt.Errorf("%s, choose another: --port", portHolder(busy.PortHolder))
 	case errors.As(err, &pe):
 		return fmt.Errorf("preset %s: %w", preset, err)
 	}
-	return err
+	return inboundRefusal(err, node, port)
 }
 
 // moveRefusal says why moving inbound name of node to port failed with err.
 func moveRefusal(err error, name string, node int64, port string) error {
-	if r := inboundRefusal(err, node, port); r != nil {
-		return r
-	}
 	var busy *domain.PortInUseError
 	switch {
 	case errors.Is(err, domain.ErrUnknownInbound):
@@ -145,11 +139,11 @@ func moveRefusal(err error, name string, node int64, port string) error {
 	case errors.As(err, &busy):
 		return fmt.Errorf("%s, choose another", portHolder(busy.PortHolder))
 	}
-	return err
+	return inboundRefusal(err, node, port)
 }
 
 // inboundRefusal says why adding or moving an inbound failed with err, for the refusals the
-// two share; nil for any other error.
+// two share; any other error as it is.
 func inboundRefusal(err error, node int64, port string) error {
 	switch {
 	case errors.Is(err, domain.ErrUnknownNode):
@@ -161,7 +155,7 @@ func inboundRefusal(err error, node int64, port string) error {
 	case errors.Is(err, domain.ErrPortRangeWide):
 		return portRangeWide(port)
 	}
-	return nil
+	return err
 }
 
 // resolveTarget looks up a REALITY target given by name, as the admin panel does; the tests
@@ -222,6 +216,12 @@ func openPort(ctx context.Context, st *store.Store, in db.Inbound, stdout, stder
 	}
 	fmt.Fprintln(stdout, rule)
 	return nil
+}
+
+// unknownPreset refuses a preset the shell does not add: an unknown one, or custom, which needs
+// a template the shell cannot pass.
+func unknownPreset(id string) error {
+	return fmt.Errorf("no preset %q. Presets: %s", id, presetIDs())
 }
 
 func presetIDs() string {

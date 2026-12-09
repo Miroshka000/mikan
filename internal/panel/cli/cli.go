@@ -228,7 +228,6 @@ func bootstrap(ctx context.Context, st *store.Store, set *settings.Settings, cfg
 	return nil
 }
 
-// bootstrapFlags are the flags of admin bootstrap.
 type bootstrapFlags struct {
 	username, host, domain, email, adminPath, subPath, lang, nodeMode string
 	port                                                              int
