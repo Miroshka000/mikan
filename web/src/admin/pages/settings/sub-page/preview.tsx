@@ -1,7 +1,7 @@
 // The page as a subscriber sees it, from the draft being edited.
 import { Monitor, Moon, Smartphone, Sun } from "lucide-react";
 import { useMemo, useState } from "react";
-import { useBlockedAppIds, useNodes, useSettings, useSubPageApps } from "../../../../api/hooks";
+import { useBlockedAppIds, useNodes, useSections, useServerOrder, useSettings, useSubPageApps } from "../../../../api/hooks";
 import { Segmented } from "../../../../components/ui";
 import { t, useLocale } from "../../../../i18n";
 import { GiB } from "../../../../lib/format";
@@ -9,6 +9,7 @@ import { NO_APPS, withoutDownloads, type Platform } from "../../../../sub/apps";
 import type { ShopData } from "../../../../sub/shop";
 import type { Info } from "../../../../sub/types";
 import { firstPlatform } from "../../../../sub/view";
+import { clientSections } from "../../server-order/model";
 import { useSubDocs } from "../sub-docs";
 import { PagePreview, type PreviewDevice } from "../sub-page-preview";
 import { COLOR, iconSourceOf, imageURL, SAMPLE_SUB_URL, type Form, type LangProps, type View } from "./parts";
@@ -19,6 +20,9 @@ type Props = { v: View; draft: Form; platform?: Platform; bare?: boolean } & Lan
 export function Preview({ v, draft, platform: editing, bare, lang, setLang }: Props) {
   const settings = useSettings();
   const nodes = useNodes();
+  // The servers by their sections, as a client given all of them sees them, once there are sections.
+  const servers = useServerOrder();
+  const sections = useSections();
   const docs = useSubDocs();
   const apps = useSubPageApps();
   const blocked = useBlockedAppIds();
@@ -52,12 +56,13 @@ export function Preview({ v, draft, platform: editing, bare, lang, setLang }: Pr
         : [],
       telegram: "https://t.me/",
       locations: names.length ? names : [t("settings.page.sample.location1"), t("settings.page.sample.location2")],
+      sections: servers.data && sections.data ? clientSections(servers.data, sections.data) : undefined,
       announce: fill(s?.sub_announce || t("settings.page.sample.announce")),
       announce_url: s?.sub_announce_url || undefined,
     };
     // The sample texts are translated: they change with the language.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [brand, s, nodes.data, blocked, locale]);
+  }, [brand, s, nodes.data, servers.data, sections.data, blocked, locale]);
   const shop = useMemo<ShopData>(
     () => ({
       allow_new: true,
