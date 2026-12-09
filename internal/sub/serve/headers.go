@@ -110,8 +110,8 @@ func stubHeaders(hd http.Header, reason error) {
 }
 
 // AppBrand is the brand the apps that read operator headers show in place of their own:
-// ClashFest reads X-Brand-*, SlothClash X-Brand-Desktop-*. Both ignore every field unless
-// the subscription turns branding on, so nothing changes for anyone with it off.
+// ClashFest and Mikan read X-Brand-*, SlothClash and Kabosu X-Brand-Desktop-*. They ignore every
+// field unless the subscription turns branding on, so nothing changes for anyone with it off.
 type AppBrand struct {
 	Enabled bool
 	Accent  string // #RRGGBB, empty: the app's own
@@ -157,7 +157,7 @@ func OperatorHeaders(h http.Header, u User, cfg Config, page, botURL string, dev
 	if cfg.Binding && u.Devices != nil && u.Places {
 		limit = *u.Devices
 	}
-	// ClashFest decodes "base64:" values; SlothClash takes UTF-8 as sent.
+	// ClashFest and Mikan decode "base64:" values; SlothClash and Kabosu take UTF-8 as sent.
 	for _, ns := range []struct {
 		prefix, on, limit, used string
 		text                    func(string) string
