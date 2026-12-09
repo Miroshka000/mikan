@@ -546,38 +546,29 @@ func (h *Handler) writeProfile(f *profileFetch, app apps.App, proxies []model.Pr
 // writeClash writes the Clash profile of prof made of t, with the rules app's core parses.
 func (h *Handler) writeClash(f *profileFetch, app apps.App, prof profile.Profile, t model.Template) error {
 	prof.Rules, prof.App = mihomo.RulesFor(f.cfg.Rules, app), app
-	body, ps, builtin, err := h.clashProfile(f.ex, prof, f.cfg, t)
+	body, ps, gs, err := h.clashProfile(f.ex, prof, f.cfg, t)
 	if err != nil {
 		return err
 	}
 	f.ex.trace.profile(prof, ps)
 	h.groupsHeader(f.r.Context(), f.w.Header(), f.r, f.sub, ps)
-	var groups sectionGroups
-	if builtin {
-		groups = f.builtinSections(prof)
-	}
-	f.send(body, ps, profileTitle(f.cfg, f.vars), groups)
+	f.send(body, ps, profileTitle(f.cfg, f.vars), gs)
 	return nil
 }
 
 // writeSingBox writes the sing-box config of prof made of t.
 func (h *Handler) writeSingBox(f *profileFetch, prof profile.Profile, t model.Template) error {
 	var ps []model.Proxy
-	builtin := false
+	var gs routing.Groups
 	body, err := h.render(f.ex, t, func(t model.Template) (body []byte, err error) {
-		builtin = t.Body == ""
-		body, ps, err = singbox.RenderServed(f.r.Context(), prof, f.cfg.Groups, f.cfg.Mode, t)
+		body, ps, gs, err = singbox.RenderServed(f.r.Context(), prof, f.cfg.Groups, f.cfg.Mode, t)
 		return body, err
 	})
 	if err != nil {
 		return err
 	}
 	f.ex.trace.profile(prof, ps)
-	var groups sectionGroups
-	if builtin {
-		groups = f.builtinSections(prof)
-	}
-	f.send(body, ps, profileTitle(f.cfg, f.vars), groups)
+	f.send(body, ps, profileTitle(f.cfg, f.vars), gs)
 	return nil
 }
 
@@ -591,7 +582,7 @@ func (h *Handler) writeXray(f *profileFetch, app apps.App, prof profile.Profile,
 	}
 	ps := xray.Carried(build.Prefixed(prof.Proxies, prof.Sections))
 	f.ex.trace.profile(prof, ps)
-	f.send(body, ps, "", sectionGroups{})
+	f.send(body, ps, "", routing.Groups{})
 	return nil
 }
 
@@ -603,34 +594,37 @@ func (h *Handler) writeLinks(f *profileFetch, prof profile.Profile) error {
 	}
 	f.ex.trace.profile(prof, ps)
 	h.groupsHeader(f.r.Context(), f.w.Header(), f.r, f.sub, ps)
-	f.send(xray.Encode(links), ps, "", sectionGroups{})
+	f.send(xray.Encode(links), ps, "", routing.Groups{})
 	return nil
 }
 
 // send writes body, a profile whose servers are ps, under the headers of its format; title
-// names the file of a format that is one, groups are the groups of the sections in it.
-func (f *profileFetch) send(body []byte, ps []model.Proxy, title string, groups sectionGroups) {
+// names the file of a format that is one, gs are the built-in groups it was made with (none of
+// a format without groups or of an own template).
+func (f *profileFetch) send(body []byte, ps []model.Proxy, title string, gs routing.Groups) {
 	hd := f.w.Header()
 	profileHeaders(hd, f.ex.format, title)
 	connHeader(hd, f.conn, f.cfg.ConnVersion, ps)
 	if f.sections {
-		sectionsHeaders(hd, appSections(f.cfg.Sections, ps, groups))
+		sectionsHeaders(hd, appSections(f.cfg.Sections, ps, gs))
 	}
 	_, _ = f.w.Write(body)
 }
 
-// clashProfile is the Clash profile of prof made of t (render), and the panel's proxies in
-// it: of the built-in profile (builtin), prof's own.
-func (h *Handler) clashProfile(ex *exchange, prof profile.Profile, cfg Config, t model.Template) (body []byte, ps []model.Proxy, builtin bool, err error) {
+// clashProfile is the Clash profile of prof made of t (render), the panel's proxies in it and
+// the built-in groups it has: of the built-in profile prof's own and its groups, of an own one
+// none.
+func (h *Handler) clashProfile(ex *exchange, prof profile.Profile, cfg Config, t model.Template) (body []byte, ps []model.Proxy, gs routing.Groups, err error) {
 	body, err = h.render(ex, t, func(t model.Template) (body []byte, err error) {
-		if builtin = t.Body == ""; builtin {
+		if t.Body == "" {
 			ps = prof.Proxies
-			return mihomo.Render(prof, cfg.Groups.WithDefaults(cfg.Lang), cfg.Mode)
+			body, gs, err = mihomo.RenderGroups(prof, cfg.Groups.WithDefaults(cfg.Lang), cfg.Mode)
+			return body, err
 		}
 		body, ps, err = mihomo.Template(prof, t.Body)
 		return body, err
 	})
-	return body, ps, builtin, err
+	return body, ps, gs, err
 }
 
 // profileFailed answers a profile that could not be made: with nothing for this app to

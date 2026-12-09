@@ -154,16 +154,16 @@ func Notes(p profile.Profile, g model.GroupNames, m routing.Mode, t model.Templa
 		}
 	}
 	c := convertGroups(pl.groups, tags)
-	return append(append(c.notes, pl.emptyNotes(c.outbounds)...), pl.renamed...)
+	return append(append(c.notes, pl.emptyNotes(c.outbounds)...), pl.built.SectionNotes(core)...)
 }
 
 // emptyNotes tell of the targets of servers the client has no server of that sing-box
 // carries, their rules gone to the main group: none at all (routing.Groups.Empty), or none
 // but those sing-box leaves out, whose group outbounds keeps only the main group.
 func (pl plan) emptyNotes(outbounds []map[string]any) []model.Note {
-	empty := slices.Clone(pl.empty)
+	empty := slices.Clone(pl.built.Empty)
 	for _, o := range outbounds {
-		t, pinned := pl.pins[str(o["tag"])]
+		t, pinned := pl.built.Pins[str(o["tag"])]
 		if list, _ := o["outbounds"].([]string); pinned && slices.Equal(list, []string{pl.main}) && !slices.Contains(empty, t) {
 			empty = append(empty, t)
 		}

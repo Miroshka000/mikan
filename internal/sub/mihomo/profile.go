@@ -23,11 +23,20 @@ var (
 
 // Render is a complete client profile.
 func Render(p profile.Profile, g model.GroupNames, m routing.Mode) ([]byte, error) {
-	cfg, _, err := renderConfig(p, g, m)
+	body, _, err := RenderGroups(p, g, m)
+	return body, err
+}
+
+// RenderGroups is Render's profile and the built-in groups it has: X-Mikan-Sections names the
+// groups of the sections as this profile does, which the routes and the own rules it was made
+// with take part in.
+func RenderGroups(p profile.Profile, g model.GroupNames, m routing.Mode) ([]byte, routing.Groups, error) {
+	cfg, gs, err := renderConfig(p, g, m)
 	if err != nil {
-		return nil, err
+		return nil, routing.Groups{}, err
 	}
-	return marshalYAML(cfg)
+	body, err := marshalYAML(cfg)
+	return body, gs, err
 }
 
 // renderConfig is the profile Render writes: the intent of the settings as the app takes

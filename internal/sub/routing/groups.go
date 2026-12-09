@@ -35,7 +35,9 @@ type Groups struct {
 // those of the intent the app takes, in order); a group per target of servers of the own rules
 // (pins.go); and PROXY, the main group by the name Clash apps assume for it. A route's group
 // whose name another has already is left out, and the route goes to the main group then: the
-// profile must load whatever the admin typed. So does a target of servers ps has none of.
+// profile must load whatever the admin typed. So does a target of servers ps has none of. A
+// section's group gives way to the groups of the routes and the own rules, whose names the
+// apps keep the servers picked in by: it takes a free name.
 func BuildGroups(ps []model.Proxy, nodes []model.Node, sections []model.Section, g model.GroupNames, s Servers, b Balance, routes []Route, own []Rule, lang string) Groups {
 	names := make([]string, len(ps))
 	for i, x := range ps {
@@ -58,15 +60,18 @@ func BuildGroups(ps []model.Proxy, nodes []model.Node, sections []model.Section,
 		taken[strings.ToLower(c.Name)] = true
 		main = append(main, c.Name)
 	}
-	gs := Groups{Main: g.Main, Auto: g.Auto, route: make([]string, len(routes)), pinned: map[Target]string{}, Pins: map[string]Target{}}
+	gs := Groups{Main: g.Main, Auto: g.Auto, route: make([]string, len(routes)), pinned: map[Target]string{}, Pins: map[string]Target{},
+		List: append([]model.Group{{Name: g.Main, Type: model.Select}, auto}, countries...)}
+	gs.routeGroups(ps, routes, taken, lang)
+	gs.pinGroups(ps, nodes, own, taken, lang)
 	sectioned, rest := gs.sectionGroups(ps, sections, taken)
 	main = append(main, rest...)
 	for _, x := range sectioned {
 		main = append(main, x.Name)
 	}
-	gs.List = append(append([]model.Group{{Name: g.Main, Type: model.Select, Members: main}, auto}, countries...), sectioned...)
-	gs.routeGroups(ps, routes, taken, lang)
-	gs.pinGroups(ps, nodes, own, taken, lang)
+	gs.List[0].Members = main
+	// The sections' groups come after the countries all the same, ahead of the routes'.
+	gs.List = slices.Insert(gs.List, 2+len(countries), sectioned...)
 	if g.Main != model.AliasGroup {
 		gs.List = append(gs.List, model.Group{Name: model.AliasGroup, Type: model.Select, Members: []string{g.Main}, Hidden: true})
 	}

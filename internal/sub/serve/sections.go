@@ -7,7 +7,6 @@ import (
 	"slices"
 
 	"mikan/internal/sub/model"
-	"mikan/internal/sub/profile"
 	"mikan/internal/sub/routing"
 )
 
@@ -49,47 +48,30 @@ type AppSection struct {
 	Proxies []string `json:"proxies"`
 }
 
-// sectionGroups are the groups of the sections in a profile of the built-in groups: the main
-// group and the group of each section by its id. The zero value is a profile without them.
-type sectionGroups struct {
-	main   string
-	groups map[int64]string
-}
-
-// builtinSections are the groups of prof's sections in its built-in profile of groups (Clash,
-// sing-box), for X-Mikan-Sections; none when the app does not ask for them. They are what the
-// renderers make of the same profile (routing.SectionGroups).
-func (f *profileFetch) builtinSections(prof profile.Profile) sectionGroups {
-	if !f.sections || len(prof.Sections) == 0 {
-		return sectionGroups{}
-	}
-	g := f.cfg.Groups.WithDefaults(f.cfg.Lang)
-	out := sectionGroups{main: g.Main, groups: map[int64]string{}}
-	for _, s := range routing.SectionGroups(prof.Proxies, prof.Nodes, prof.Sections, g, prof.Routes.Servers) {
-		out.groups[s.Section.ID] = s.Group
-	}
-	return out
-}
-
 // appSections are the sections of sections the servers ps of a profile are in, in their order,
-// with the profile's groups of them g.
-func appSections(sections []model.Section, ps []model.Proxy, g sectionGroups) AppSections {
+// with the built-in groups gs the profile was made with: the main group and each section's
+// group as the profile names them; none of a format without groups or of an own template.
+func appSections(sections []model.Section, ps []model.Proxy, gs routing.Groups) AppSections {
 	names := map[int64][]string{}
 	for _, x := range ps {
 		if x.Section != 0 {
 			names[x.Section] = append(names[x.Section], x.Name)
 		}
 	}
+	groups := make(map[int64]string, len(gs.Sections))
+	for _, s := range gs.Sections {
+		groups[s.Section.ID] = s.Group
+	}
 	out := AppSections{V: 1}
-	if g.main != "" {
-		out.Main = &g.main
+	if gs.Main != "" {
+		out.Main = &gs.Main
 	}
 	for _, s := range sections {
 		if len(names[s.ID]) == 0 {
 			continue
 		}
 		x := AppSection{ID: s.ID, Name: s.Name, Proxies: names[s.ID]}
-		if group, ok := g.groups[s.ID]; ok {
+		if group, ok := groups[s.ID]; ok {
 			x.Group = &group
 		}
 		out.Sections = append(out.Sections, x)

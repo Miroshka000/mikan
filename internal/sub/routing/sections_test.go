@@ -52,9 +52,6 @@ func TestSectionGroups(t *testing.T) {
 	if !slices.Equal(gs.Sections, want) {
 		t.Fatalf("sections: %+v", gs.Sections)
 	}
-	if got := SectionGroups(ps, nodes, sections, g, Servers{}); !slices.Equal(got, want) {
-		t.Fatalf("SectionGroups: %+v", got)
-	}
 	if notes := gs.SectionNotes("mihomo"); len(notes) != 0 {
 		t.Fatalf("notes of sections named as they are: %+v", notes)
 	}
@@ -64,37 +61,51 @@ func TestSectionGroups(t *testing.T) {
 	if !slices.Equal(plain.List[0].Members, []string{"Авто", "🇳🇱 Нидерланды", "🇺🇸 США", "🇳🇱 VLESS", "🇺🇸 VLESS"}) || len(plain.List) != 6 || plain.Sections != nil {
 		t.Fatalf("no sections: %+v", plain.List)
 	}
-	if got := SectionGroups(ps, nodes, nil, g, Servers{}); got != nil {
-		t.Fatalf("SectionGroups of no sections: %+v", got)
-	}
 }
 
 // A section's group takes the first free name, a number after the section's, when a proxy,
-// the main group, the automatic choice, PROXY, a country or a section before it has its name,
-// in any case; the groups of the routes and the own rules give way to the sections'. The
-// preview tells of each section whose group is named otherwise.
+// the main group, the automatic choice, PROXY, a country, a route's or an own rule's group or a
+// section before it has its name, in any case: a route and a target of the own rules keep their
+// groups, and the apps the servers picked in them. The groups of the sections stay after the
+// countries. The preview tells of each section whose group is named otherwise.
 func TestSectionGroupNamesTaken(t *testing.T) {
 	ps := []model.Proxy{
 		{Name: "Fast", Node: 1, Section: 1}, {Name: "🇳🇱 VLESS", Node: 1, Section: 2}, {Name: "🇺🇸 VLESS", Node: 2, Section: 3},
 		{Name: "🇺🇸 TUIC", Node: 2, Section: 4}, {Name: "🇺🇸 Hysteria2", Node: 2, Section: 5}, {Name: "🇺🇸 Trojan", Node: 2, Section: 6},
-		{Name: "🇳🇱 TUIC", Node: 1, Section: 7},
+		{Name: "🇳🇱 TUIC", Node: 1, Section: 7}, {Name: "🇳🇱 Trojan", Node: 1, Section: 8},
 	}
 	nodes := []model.Node{{ID: 1, Name: "🇳🇱 Нидерланды"}, {ID: 2, Name: "🇺🇸 США"}}
 	sections := []model.Section{{ID: 1, Name: "fast"}, {ID: 2, Name: "vpn"}, {ID: 3, Name: "🇺🇸 США"}, {ID: 4, Name: "PROXY"},
-		{ID: 5, Name: "fast 2"}, {ID: 6, Name: "🤖 ChatGPT · Claude · Gemini"}, {ID: 7, Name: "АВТО"}}
+		{ID: 5, Name: "fast 2"}, {ID: 6, Name: "🤖 ChatGPT · Claude · Gemini"}, {ID: 7, Name: "АВТО"}, {ID: 8, Name: "📌 🇳🇱 Нидерланды"}}
 	g := model.GroupNames{Main: "VPN", Auto: "Авто"}
-	in := NewIntent(RUDirect, nil, Routes{Services: map[string]string{"ai": nodeTarget(2)}})
-	gs := BuildGroups(ps, nodes, sections, g, Servers{}, Balance{Type: model.URLTest}, in.Routes, nil, "en")
+	own, err := ParseRules("DOMAIN,a.com,node:1", g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := NewIntent(RUDirect, own, Routes{Services: map[string]string{"ai": nodeTarget(2)}})
+	gs := BuildGroups(ps, nodes, sections, g, Servers{}, Balance{Type: model.URLTest}, in.Routes, in.Own, "en")
 	var got []string
 	for _, x := range gs.Sections {
 		got = append(got, x.Group)
 	}
-	if !slices.Equal(got, []string{"fast 2", "vpn 2", "🇺🇸 США 2", "PROXY 2", "fast 2 2", "🤖 ChatGPT · Claude · Gemini", "АВТО 2"}) {
+	if !slices.Equal(got, []string{"fast 2", "vpn 2", "🇺🇸 США 2", "PROXY 2", "fast 2 2", "🤖 ChatGPT · Claude · Gemini 2", "АВТО 2", "📌 🇳🇱 Нидерланды 2"}) {
 		t.Fatalf("groups of the sections: %q", got)
 	}
-	// The route's group would have the name of a section's: the route goes to the main group.
-	if to := gs.Of(in.Routes[0].To, 0); to != "VPN" {
+	if to := gs.Of(in.Routes[0].To, 0); to != "🤖 ChatGPT · Claude · Gemini" {
 		t.Fatalf("the route: %q", to)
+	}
+	if to := gs.Of(in.Own[0].To, -1); to != "📌 🇳🇱 Нидерланды" {
+		t.Fatalf("the own rule: %q", to)
+	}
+	var names []string
+	for _, x := range gs.List {
+		names = append(names, x.Name)
+	}
+	if want := append(append([]string{"VPN", "Авто", "🇳🇱 Нидерланды", "🇺🇸 США"}, got...), "🤖 ChatGPT · Claude · Gemini", "📌 🇳🇱 Нидерланды", "PROXY"); !slices.Equal(names, want) {
+		t.Fatalf("groups: %q\nwant %q", names, want)
+	}
+	if main := gs.List[0].Members; !slices.Equal(main, append([]string{"Авто", "🇳🇱 Нидерланды", "🇺🇸 США"}, got...)) {
+		t.Fatalf("the main group: %q", main)
 	}
 	var subjects []string
 	for _, n := range gs.SectionNotes("singbox") {
@@ -103,7 +114,7 @@ func TestSectionGroupNamesTaken(t *testing.T) {
 		}
 		subjects = append(subjects, n.Subject)
 	}
-	if !slices.Equal(subjects, []string{"fast", "vpn", "🇺🇸 США", "PROXY", "fast 2", "АВТО"}) {
+	if !slices.Equal(subjects, []string{"fast", "vpn", "🇺🇸 США", "PROXY", "fast 2", "🤖 ChatGPT · Claude · Gemini", "АВТО", "📌 🇳🇱 Нидерланды"}) {
 		t.Fatalf("notes: %q", subjects)
 	}
 }

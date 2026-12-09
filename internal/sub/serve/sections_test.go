@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"go.yaml.in/yaml/v3"
+
 	"mikan/internal/sub/apps"
 	"mikan/internal/sub/model"
 	"mikan/internal/sub/routing"
@@ -57,7 +59,8 @@ func TestAppSectionsHeader(t *testing.T) {
 func TestAppSectionsOf(t *testing.T) {
 	sections := []model.Section{{ID: 5, Name: "Быстрые"}, {ID: 3, Name: "Резерв"}, {ID: 7, Name: "Пустой"}, {ID: 4, Name: "Без группы"}}
 	ps := []model.Proxy{{Name: "A"}, {Name: "B", Section: 3}, {Name: "C", Section: 5}, {Name: "D", Section: 3}, {Name: "E", Section: 4}, {Name: "F", Section: 99}}
-	got := appSections(sections, ps, sectionGroups{main: "VPN", groups: map[int64]string{5: "Быстрые", 3: "Резерв 2"}})
+	gs := routing.Groups{Main: "VPN", Sections: []routing.SectionGroup{{Section: sections[0], Group: "Быстрые"}, {Section: sections[1], Group: "Резерв 2"}}}
+	got := appSections(sections, ps, gs)
 	want := AppSections{V: 1, Main: text("VPN"), Sections: []AppSection{
 		{ID: 5, Name: "Быстрые", Group: text("Быстрые"), Proxies: []string{"C"}},
 		{ID: 3, Name: "Резерв", Group: text("Резерв 2"), Proxies: []string{"B", "D"}},
@@ -66,7 +69,7 @@ func TestAppSectionsOf(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("sections:\n got %+v\nwant %+v", got, want)
 	}
-	if got := appSections(sections, ps[:1], sectionGroups{main: "VPN"}); got.header() != "" {
+	if got := appSections(sections, ps[:1], gs); got.header() != "" {
 		t.Fatalf("no server in a section: %+v", got)
 	}
 }
@@ -207,6 +210,65 @@ func TestSectionsHeaderOnlyWithTheProfile(t *testing.T) {
 	if got := ask(none, http.MethodGet); got != "" {
 		t.Errorf("no server in a section: %s", got)
 	}
+}
+
+// A section named as a route's group leaves the route its group and takes a free name, and
+// X-Mikan-Sections names the section's group as the profile does, in Clash and in sing-box.
+func TestSectionsHeaderNamesTheProfilesGroup(t *testing.T) {
+	const ua, route = "mihomo/1.19.32 Mikan/1.5.0", "🤖 ChatGPT · Claude · Gemini"
+	for format, section := range map[string][]string{FormatClash: {"VLESS XHTTP", "VLESS Vision"}, FormatSingBox: {"VLESS Vision"}} {
+		sub := sectionedSub(t)
+		sub.cfg.Sections[0].Name = route
+		sub.cfg.Routes = routing.Routes{Services: map[string]string{"ai": "node:1"}}
+		w := fetchAs(t, sub, http.MethodGet, "/"+testToken+"?format="+format, ua, apps.FeaturesHeader, "sections")
+		var got AppSections
+		if err := json.Unmarshal([]byte(sectionsJSON(t, w.Header().Get(SectionsHeader))), &got); err != nil || len(got.Sections) != 1 || got.Sections[0].Group == nil {
+			t.Fatalf("%s: %v %+v", format, err, got)
+		}
+		groups := profileGroups(t, format, w.Body.Bytes())
+		group := *got.Sections[0].Group
+		if group != route+" 2" || !slices.Equal(groups[group], section) {
+			t.Errorf("%s: the section's group %q of %q", format, group, groups[group])
+		}
+		if members := groups[route]; len(members) < 2 || members[len(members)-1] != "VPN" {
+			t.Errorf("%s: the route's group %q", format, members)
+		}
+	}
+}
+
+// profileGroups are the members of the groups of a Clash profile or of a sing-box config by
+// the groups' names.
+func profileGroups(t *testing.T, format string, body []byte) map[string][]string {
+	t.Helper()
+	out := map[string][]string{}
+	if format == FormatSingBox {
+		var cfg struct {
+			Outbounds []struct {
+				Tag       string   `json:"tag"`
+				Outbounds []string `json:"outbounds"`
+			} `json:"outbounds"`
+		}
+		if err := json.Unmarshal(body, &cfg); err != nil {
+			t.Fatal(err)
+		}
+		for _, o := range cfg.Outbounds {
+			out[o.Tag] = o.Outbounds
+		}
+		return out
+	}
+	var cfg struct {
+		Groups []struct {
+			Name    string   `yaml:"name"`
+			Proxies []string `yaml:"proxies"`
+		} `yaml:"proxy-groups"`
+	}
+	if err := yaml.Unmarshal(body, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range cfg.Groups {
+		out[g.Name] = g.Proxies
+	}
+	return out
 }
 
 // The preview of a profile of groups tells of a section whose group takes another name, a

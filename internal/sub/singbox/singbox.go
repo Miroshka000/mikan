@@ -39,27 +39,29 @@ const (
 // template that does not render for p is a *model.TemplateError: the caller decides what
 // goes out in its place.
 func Render(ctx context.Context, p profile.Profile, g model.GroupNames, m routing.Mode, t model.Template) ([]byte, error) {
-	body, _, err := RenderServed(ctx, p, g, m, t)
+	body, _, _, err := RenderServed(ctx, p, g, m, t)
 	return body, err
 }
 
-// RenderServed is Render's config and the panel's proxies in it, the servers of the answer:
-// those sing-box carries, less those whose name an own template keeps for an outbound or a
-// proxy of its own.
-func RenderServed(ctx context.Context, p profile.Profile, g model.GroupNames, m routing.Mode, t model.Template) ([]byte, []model.Proxy, error) {
+// RenderServed is Render's config, the panel's proxies in it, the servers of the answer: those
+// sing-box carries, less those whose name an own template keeps for an outbound or a proxy of
+// its own; and the built-in groups it has, of whose sections X-Mikan-Sections tells (none of an
+// own template).
+func RenderServed(ctx context.Context, p profile.Profile, g model.GroupNames, m routing.Mode, t model.Template) (body []byte, ps []model.Proxy, gs routing.Groups, err error) {
 	if t.Core == model.CoreSingBox {
-		return Template(p, t.Body)
+		body, ps, err = Template(p, t.Body)
+		return body, ps, gs, err
 	}
 	pl, err := planOf(p, g, m, t)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, gs, err
 	}
 	out := config(pl, &ruleSets{ctx: ctx})
 	if out == nil {
-		return nil, nil, model.ErrNoProxies // nothing of the profile sing-box can carry
+		return nil, nil, gs, model.ErrNoProxies // nothing of the profile sing-box can carry
 	}
-	body, err := json.MarshalIndent(out, "", "  ")
-	return body, Carried(pl.panel), err
+	body, err = json.MarshalIndent(out, "", "  ")
+	return body, Carried(pl.panel), pl.built, err
 }
 
 // Stub is a config of one placeholder outbound named after why there are no others: the
@@ -92,13 +94,10 @@ type plan struct {
 	// from Russia stalls under TSPU throttling.
 	tunnelDNS bool
 	main      string
-	// pins and empty are the built-in groups' of the targets of servers (routing.Groups):
-	// what the preview tells of the targets the client has no server of (emptyNotes).
-	pins  map[string]routing.Target
-	empty []routing.Target
-	// renamed are the built-in groups' notes of the sections whose group is named otherwise
-	// (routing.Groups.SectionNotes).
-	renamed []model.Note
+	// built are the built-in groups the plan is of, none of an own Clash profile: the preview
+	// tells of their targets the client has no server of (emptyNotes) and of their sections'
+	// groups named otherwise, and X-Mikan-Sections names those groups.
+	built routing.Groups
 }
 
 // planOf is the plan of the own Clash profile t for p, or of the panel's routing when t is
@@ -129,8 +128,7 @@ func builtin(p profile.Profile, g model.GroupNames, m routing.Mode) plan {
 	// counterpart, and neither have the conditions that read it.
 	routes := routing.Narrow(in.Routes, func(pr routing.Provider) bool { return !pr.Since.Known() })
 	gs := routing.BuildGroups(p.Proxies, p.Nodes, p.Sections, g, in.Servers, in.Servers.SingBoxBalance(), routes, in.Own, p.Lang)
-	pl := plan{proxies: p.Proxies, panel: p.Proxies, groups: gs.List, lists: map[string]routing.Provider{}, dns: in.Resolvers(), main: g.Main, pins: gs.Pins, empty: gs.Empty,
-		renamed: gs.SectionNotes(core)}
+	pl := plan{proxies: p.Proxies, panel: p.Proxies, groups: gs.List, lists: map[string]routing.Provider{}, dns: in.Resolvers(), main: g.Main, built: gs}
 	// The panel's own nameservers only: one the admin gave without "#group" goes as given.
 	pl.tunnelDNS = pl.dns.FakeIP && len(in.DNS.Nameserver) == 0
 	for _, r := range routes {

@@ -10,7 +10,7 @@ import (
 type SectionGroup struct {
 	Section model.Section
 	// Group is the group's name: the section's, or the first free one with a number after it
-	// when a proxy or a group before it has that name (free).
+	// when a proxy or another group has that name (free).
 	Group string
 }
 
@@ -48,15 +48,6 @@ func (gs *Groups) sectionGroups(ps []model.Proxy, sections []model.Section, take
 		gs.Sections = append(gs.Sections, SectionGroup{Section: s, Group: name})
 	}
 	return groups, rest
-}
-
-// SectionGroups are the groups of the sections BuildGroups makes over ps with g and s: the
-// groups of the routes and of the own rules come after them and do not change them.
-func SectionGroups(ps []model.Proxy, nodes []model.Node, sections []model.Section, g model.GroupNames, s Servers) []SectionGroup {
-	if len(sections) == 0 {
-		return nil
-	}
-	return BuildGroups(ps, nodes, sections, g, s, Balance{}, nil, nil, "").Sections
 }
 
 // SectionNotes are the preview's notes of core on the sections whose group is named otherwise
