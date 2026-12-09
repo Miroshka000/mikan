@@ -151,7 +151,7 @@ pub fn close_ports(install: &Install, say: &mut dyn FnMut(&str)) {
         .unwrap_or_default();
     match host::close(&host::node_rules(install.panel_port())) {
         Ok(true) => say(&format!("Closed in ufw: {NODE_PORTS}.{kept}")),
-        Ok(false) => say(&format!("ufw is off: if the hoster has a firewall, {NODE_PORTS} may be closed there.")),
+        Ok(false) => say(&format!("ufw is off: if the hoster has a firewall, close {NODE_PORTS} there.{kept}")),
         Err(e) => {
             say(&format!("ufw did not close the rules ({e:#}): close {NODE_PORTS} yourself (ufw delete allow 443/tcp, and so on).{kept}"))
         }
