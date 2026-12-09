@@ -243,8 +243,10 @@ func (answerSource) Subscription(context.Context, string) (serve.Subscription, e
 	return answerSub{}, nil
 }
 
-// answerSub is a subscription with no servers, of the config answerTo describes.
-type answerSub struct{}
+// answerSub is a subscription with no servers, of the config answerTo describes. A method serve
+// asks of a subscription later than these is the embedded nil one's: the list's test still
+// builds, and fails on the first call to it.
+type answerSub struct{ serve.Subscription }
 
 func (answerSub) Config() serve.Config {
 	return serve.Config{Announce: "1\n2\n3\n4\n5\n6\n7\n8\n9", Happ: serve.Happ{Routing: "happ://routing/off", ProviderID: "provider", HideSettings: true}}
