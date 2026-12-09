@@ -37,9 +37,10 @@ func TestSectionBlocks(t *testing.T) {
 }
 
 // The page's /info puts the subscriber's servers in blocks by their sections (#347), named as
-// in the profile its app gets (the subscriber's values in them) and in its order; a section
-// with none of its servers, or only with ones it is not shown, has no block, and without a
-// server in a section there are no blocks: the page lists the locations.
+// in the profile its app gets (the subscriber's values in them, a repeated name numbered as
+// there) and in its order; a section with none of its servers, or only with ones it is not
+// shown, has no block, and without a server in a section there are no blocks: the page lists
+// the locations.
 func TestInfoSections(t *testing.T) {
 	e := reachSetup(t)
 	q := e.st.Q
@@ -81,7 +82,9 @@ func TestInfoSections(t *testing.T) {
 		t.Fatalf("servers: %+v", served)
 	}
 	first, last := served[0], served[len(served)-1]
-	if _, err := e.st.DB.ExecContext(e.ctx, "UPDATE inbound_hosts SET name = 'Игровой · {days}' WHERE id = $1", first.Host); err != nil {
+	// The first server and one of those in no section share a name: which of the two is
+	// numbered is the profile's order to say, the sections' order once they have one.
+	if _, err := e.st.DB.ExecContext(e.ctx, "UPDATE inbound_hosts SET name = 'Игровой · {days}' WHERE id IN ($1, $2)", first.Host, served[1].Host); err != nil {
 		t.Fatal(err)
 	}
 	put(first.Host, games)
@@ -105,7 +108,7 @@ func TestInfoSections(t *testing.T) {
 			none = append(none, p.Name)
 		}
 	}
-	if len(inGames) != 1 || inGames[0] != "Игровой · 30" {
+	if len(inGames) != 1 || !strings.HasPrefix(inGames[0], "Игровой · 30") {
 		t.Fatalf("the profile's name of the server with the subscriber's values: %q", inGames)
 	}
 	want := []SectionInfo{{Name: "", Servers: none}, {Name: "Быстрые", Servers: inFast}, {Name: "Игры", Servers: inGames}}
