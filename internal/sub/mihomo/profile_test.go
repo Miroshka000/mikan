@@ -429,7 +429,7 @@ func TestGRPCKeepalive(t *testing.T) {
 	}
 	for _, app := range []apps.App{{Family: apps.FamilyMihomo}, {Family: apps.FamilyStash}} {
 		p := profile.Profile{Proxies: []model.Proxy{grpc}, App: app}
-		built, err := renderConfig(p, model.GroupNames{}, routing.DefaultMode)
+		built, _, err := renderConfig(p, model.GroupNames{}, routing.DefaultMode)
 		if err != nil {
 			t.Fatal(err)
 		}

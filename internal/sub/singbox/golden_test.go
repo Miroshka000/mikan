@@ -68,3 +68,19 @@ func TestGoldenTemplate(t *testing.T) {
 		})
 	}
 }
+
+// The sing-box config of a user with servers in sections (#347), in the mode All alone: the
+// sections do not change with the mode.
+func TestGoldenSections(t *testing.T) {
+	lists(t)
+	for _, v := range subtest.SectionVariants {
+		t.Run(v.Name, func(t *testing.T) {
+			raw, err := Render(context.Background(), goldenProfile(v), v.Groups, routing.All, model.Template{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			subtest.Golden(t, v.Name+"_"+string(routing.All)+".singbox.json", raw)
+			t.Run("sing-box", func(t *testing.T) { corecheck.SingBox(t, raw) })
+		})
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -53,17 +54,19 @@ func TemplateErr(code, detail string) error { return &TemplateError{Code: code, 
 
 // Ask is what a group of a JSON template asks of the user's servers (its "mikan"): every
 // server, narrowed to the nodes named (by the name the panel shows, or the id), to the
-// protocols named (vless, hysteria2, ss or shadowsocks…) and to the names Filter matches. A
-// list left empty narrows nothing.
+// protocols named (vless, hysteria2, ss or shadowsocks…), to the sections named (by name or
+// id, #347; 0, as a proxy's Section, is the servers of none) and to the names Filter matches.
+// A list left empty narrows nothing.
 type Ask struct {
-	Nodes  []string `json:"nodes,omitempty"`
-	Types  []string `json:"types,omitempty"`
-	Filter string   `json:"filter,omitempty"`
+	Nodes    []string `json:"nodes,omitempty"`
+	Types    []string `json:"types,omitempty"`
+	Sections []string `json:"sections,omitempty"`
+	Filter   string   `json:"filter,omitempty"`
 }
 
-// Take are the proxies of ps the ask takes, in their order; an error when Filter is no
-// regular expression.
-func (a Ask) Take(ps []Proxy, nodes []Node) ([]Proxy, error) {
+// Take are the proxies of ps the ask takes, in their order, of nodes and sections by the
+// names and ids it gives; an error when Filter is no regular expression.
+func (a Ask) Take(ps []Proxy, nodes []Node, sections []Section) ([]Proxy, error) {
 	var re *regexp.Regexp
 	if a.Filter != "" {
 		var err error
@@ -71,14 +74,9 @@ func (a Ask) Take(ps []Proxy, nodes []Node) ([]Proxy, error) {
 			return nil, err
 		}
 	}
-	wantNode := map[int64]bool{}
-	for _, v := range a.Nodes {
-		for _, n := range nodes {
-			if v == n.Name || v == strconv.FormatInt(n.ID, 10) {
-				wantNode[n.ID] = true
-			}
-		}
-	}
+	wantNode := named(a.Nodes, nodes, func(n Node) (int64, string) { return n.ID, n.Name })
+	wantSection := named(a.Sections, sections, func(s Section) (int64, string) { return s.ID, s.Name })
+	wantSection[0] = slices.Contains(a.Sections, "0")
 	wantType := map[string]bool{}
 	for _, v := range a.Types {
 		v = strings.ToLower(strings.TrimSpace(v))
@@ -89,18 +87,33 @@ func (a Ask) Take(ps []Proxy, nodes []Node) ([]Proxy, error) {
 	}
 	var out []Proxy
 	for _, x := range ps {
-		if len(a.Nodes) > 0 && !wantNode[x.Node] || len(wantType) > 0 && !wantType[strings.ToLower(x.Type)] || re != nil && !re.MatchString(x.Name) {
-			continue
+		switch {
+		case len(a.Nodes) > 0 && !wantNode[x.Node], len(a.Sections) > 0 && !wantSection[x.Section]:
+		case len(wantType) > 0 && !wantType[strings.ToLower(x.Type)], re != nil && !re.MatchString(x.Name):
+		default:
+			out = append(out, x)
 		}
-		out = append(out, x)
 	}
 	return out, nil
 }
 
+// named are the ids of those of all that words name, by their names or ids (key).
+func named[T any](words []string, all []T, key func(T) (int64, string)) map[int64]bool {
+	out := map[int64]bool{}
+	for _, v := range words {
+		for _, x := range all {
+			if id, name := key(x); v == name || v == strconv.FormatInt(id, 10) {
+				out[id] = true
+			}
+		}
+	}
+	return out
+}
+
 // ReadAsk reads the "mikan" of a group of a template, JSON or a Clash one's YAML: an object of
-// nodes, types (each a list, or one word) and filter. more takes a key of a core's own and
-// says whether it is good; false for anything else, and for a key nobody knows: a typo must
-// not widen a group to every server.
+// nodes, types, sections (each a list, or one word) and filter. more takes a key of a core's
+// own and says whether it is good; false for anything else, and for a key nobody knows: a typo
+// must not widen a group to every server.
 func ReadAsk(v any, more func(key string, v any) bool) (Ask, bool) {
 	m, ok := v.(map[string]any)
 	if !ok {
@@ -113,6 +126,8 @@ func ReadAsk(v any, more func(key string, v any) bool) (Ask, bool) {
 			a.Nodes, ok = words(x)
 		case "types":
 			a.Types, ok = words(x)
+		case "sections":
+			a.Sections, ok = words(x)
 		case "filter":
 			a.Filter, ok = x.(string)
 		default:

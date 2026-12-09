@@ -34,7 +34,7 @@ type xrayConfig struct {
 }
 
 func profileOf(u subtest.User) profile.Profile {
-	return profile.Profile{Proxies: u.Proxies(), Nodes: u.Build.Nodes, Direct: u.Direct, Rules: u.Rules, Routes: u.Routes, Lang: u.Lang}
+	return profile.Profile{Proxies: u.Proxies(), Nodes: u.Build.Nodes, Direct: u.Direct, Sections: u.Build.Sections, Rules: u.Rules, Routes: u.Routes, Lang: u.Lang}
 }
 
 // render is the xray JSON profile of p, each config checked by xray.

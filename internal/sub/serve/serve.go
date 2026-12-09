@@ -166,10 +166,10 @@ func (cfg Config) WithRouting(r Routing) Config {
 }
 
 // Profile is the profile of the proxies ps as cfg sets it for every core: the admin's rules
-// as they are saved, the routes, the nodes and the hosts kept out of the tunnel. The App
-// and the rules its core parses (mihomo.RulesFor) are the Clash profile's to set.
+// as they are saved, the routes, the nodes, the sections and the hosts kept out of the tunnel.
+// The App and the rules its core parses (mihomo.RulesFor) are the Clash profile's to set.
 func (cfg Config) Profile(ps []model.Proxy) profile.Profile {
-	return profile.Profile{Proxies: ps, Nodes: cfg.Nodes, Direct: cfg.direct(ps), Rules: cfg.Rules, Routes: cfg.Routes, Lang: cfg.Lang}
+	return profile.Profile{Proxies: ps, Nodes: cfg.Nodes, Direct: cfg.direct(ps), Sections: cfg.Sections, Rules: cfg.Rules, Routes: cfg.Routes, Lang: cfg.Lang}
 }
 
 // direct are the hosts ps' profile keeps out of the tunnel: the panel's, and those of the
@@ -368,6 +368,9 @@ type profileFetch struct {
 	count func() (int64, error)
 	vars  map[string]string // the user's values (Values) when a title or an announcement uses them
 	conn  bool              // the app asks for the version of its servers (conn.go)
+	// sections: the app asks for the sections of its servers (sections.go), which only a
+	// profile tells.
+	sections bool
 }
 
 // sendPage sends the subscription page, and says so, when the request is for it and there is
@@ -409,6 +412,7 @@ func (h *Handler) setHeaders(f *profileFetch) {
 	// The servers' version (conn.go): of none for a stub, of the profile's once it is made.
 	f.conn = f.r.Method == http.MethodGet && apps.WantsFeature(f.r.Header, featureConn)
 	connHeader(hd, f.conn, f.cfg.ConnVersion, nil)
+	f.sections = f.r.Method == http.MethodGet && apps.WantsFeature(f.r.Header, featureSections)
 }
 
 // serveProfile hands the device its keys and answers with its profile, or with the stub that
@@ -502,6 +506,7 @@ func (h *Handler) proxies(f *profileFetch, app apps.App, keys proto.Slot, ins []
 		names = Values(f.u, bound(cfg, f.count, texts...), cfg, h.now())
 	}
 	proxies := build.Proxies(build.Profile{Keys: keys, Inbounds: ins, Nodes: cfg.Nodes, Fingerprint: cfg.Fingerprint, Fragment: cfg.Fragment, Vars: names, Seed: f.u.Token, Groups: cfg.Groups.WithDefaults(cfg.Lang),
+		Sections: cfg.Sections,
 		Skip: func(in model.Inbound, err error) {
 			ex.trace.skip(in, err)
 			h.Warn("skip/"+strconv.FormatInt(in.ID, 10)+"/"+err.Error(), "subscription: an inbound is left out of the profiles", "inbound", in.Label, "err", err)
@@ -541,20 +546,26 @@ func (h *Handler) writeProfile(f *profileFetch, app apps.App, proxies []model.Pr
 // writeClash writes the Clash profile of prof made of t, with the rules app's core parses.
 func (h *Handler) writeClash(f *profileFetch, app apps.App, prof profile.Profile, t model.Template) error {
 	prof.Rules, prof.App = mihomo.RulesFor(f.cfg.Rules, app), app
-	body, ps, err := h.clashProfile(f.ex, prof, f.cfg, t)
+	body, ps, builtin, err := h.clashProfile(f.ex, prof, f.cfg, t)
 	if err != nil {
 		return err
 	}
 	f.ex.trace.profile(prof, ps)
 	h.groupsHeader(f.r.Context(), f.w.Header(), f.r, f.sub, ps)
-	f.send(body, ps, profileTitle(f.cfg, f.vars))
+	var groups sectionGroups
+	if builtin {
+		groups = f.builtinSections(prof)
+	}
+	f.send(body, ps, profileTitle(f.cfg, f.vars), groups)
 	return nil
 }
 
 // writeSingBox writes the sing-box config of prof made of t.
 func (h *Handler) writeSingBox(f *profileFetch, prof profile.Profile, t model.Template) error {
 	var ps []model.Proxy
+	builtin := false
 	body, err := h.render(f.ex, t, func(t model.Template) (body []byte, err error) {
+		builtin = t.Body == ""
 		body, ps, err = singbox.RenderServed(f.r.Context(), prof, f.cfg.Groups, f.cfg.Mode, t)
 		return body, err
 	})
@@ -562,58 +573,64 @@ func (h *Handler) writeSingBox(f *profileFetch, prof profile.Profile, t model.Te
 		return err
 	}
 	f.ex.trace.profile(prof, ps)
-	f.send(body, ps, profileTitle(f.cfg, f.vars))
+	var groups sectionGroups
+	if builtin {
+		groups = f.builtinSections(prof)
+	}
+	f.send(body, ps, profileTitle(f.cfg, f.vars), groups)
 	return nil
 }
 
 // writeXray writes the Xray configs of prof made of t: every server xray carries gets a
-// config of its own, of an own template too.
+// config of its own, of an own template too, named with its section's prefix.
 func (h *Handler) writeXray(f *profileFetch, app apps.App, prof profile.Profile, t model.Template) error {
 	prof.App = app // whether its xray splits the TLS hello by a mask (finalmask)
 	body, err := h.render(f.ex, t, func(t model.Template) ([]byte, error) { return xray.Render(prof, f.cfg.Groups, f.cfg.Mode, t) })
 	if err != nil {
 		return err
 	}
-	ps := xray.Carried(prof.Proxies)
+	ps := xray.Carried(build.Prefixed(prof.Proxies, prof.Sections))
 	f.ex.trace.profile(prof, ps)
-	f.send(body, ps, "")
+	f.send(body, ps, "", sectionGroups{})
 	return nil
 }
 
-// writeLinks writes the share links of prof's servers.
+// writeLinks writes the share links of prof's servers, named with their sections' prefixes.
 func (h *Handler) writeLinks(f *profileFetch, prof profile.Profile) error {
-	links, ps, err := xray.Links(prof.Proxies)
+	links, ps, err := xray.Links(build.Prefixed(prof.Proxies, prof.Sections))
 	if err != nil {
 		return err
 	}
 	f.ex.trace.profile(prof, ps)
 	h.groupsHeader(f.r.Context(), f.w.Header(), f.r, f.sub, ps)
-	f.send(xray.Encode(links), ps, "")
+	f.send(xray.Encode(links), ps, "", sectionGroups{})
 	return nil
 }
 
 // send writes body, a profile whose servers are ps, under the headers of its format; title
-// names the file of a format that is one.
-func (f *profileFetch) send(body []byte, ps []model.Proxy, title string) {
+// names the file of a format that is one, groups are the groups of the sections in it.
+func (f *profileFetch) send(body []byte, ps []model.Proxy, title string, groups sectionGroups) {
 	hd := f.w.Header()
 	profileHeaders(hd, f.ex.format, title)
 	connHeader(hd, f.conn, f.cfg.ConnVersion, ps)
+	if f.sections {
+		sectionsHeaders(hd, appSections(f.cfg.Sections, ps, groups))
+	}
 	_, _ = f.w.Write(body)
 }
 
 // clashProfile is the Clash profile of prof made of t (render), and the panel's proxies in
-// it: of the built-in profile, prof's own.
-func (h *Handler) clashProfile(ex *exchange, prof profile.Profile, cfg Config, t model.Template) ([]byte, []model.Proxy, error) {
-	var ps []model.Proxy
-	body, err := h.render(ex, t, func(t model.Template) (body []byte, err error) {
-		if t.Body == "" {
+// it: of the built-in profile (builtin), prof's own.
+func (h *Handler) clashProfile(ex *exchange, prof profile.Profile, cfg Config, t model.Template) (body []byte, ps []model.Proxy, builtin bool, err error) {
+	body, err = h.render(ex, t, func(t model.Template) (body []byte, err error) {
+		if builtin = t.Body == ""; builtin {
 			ps = prof.Proxies
 			return mihomo.Render(prof, cfg.Groups.WithDefaults(cfg.Lang), cfg.Mode)
 		}
 		body, ps, err = mihomo.Template(prof, t.Body)
 		return body, err
 	})
-	return body, ps, err
+	return body, ps, builtin, err
 }
 
 // profileFailed answers a profile that could not be made: with nothing for this app to

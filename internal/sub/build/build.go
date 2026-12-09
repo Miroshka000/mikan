@@ -32,6 +32,10 @@ type Profile struct {
 	// Groups are the profile's groups, with their defaults: a proxy never takes the name of
 	// one, nor of PROXY. The groups of countries and routes give way to the proxies.
 	Groups model.GroupNames
+	// Sections are the admin's sections of servers in their order (#347): the servers of a
+	// section come after those of none, section by section. A host of a section that is not
+	// here is of none.
+	Sections []model.Section
 	// Skip, when set, hears of an inbound that is left out because it cannot be rendered
 	// (a port that is no number, a template that no longer parses): one broken inbound must
 	// not empty or fail the subscription of everyone.
@@ -100,7 +104,7 @@ func Proxies(p Profile) []model.Proxy {
 		}
 		used[name] = true
 		c.Node, c.Pool, c.NoAuto, c.Host = s.n.ID, s.in.Pool, s.in.NoAuto, s.h.id
-		c.Inbound = s.in.ID
+		c.Inbound, c.Section = s.in.ID, s.h.section
 		out = append(out, c)
 	}
 	return out
@@ -110,6 +114,7 @@ func Proxies(p Profile) []model.Proxy {
 type host struct {
 	id      int64 // the panel's (model.Host.ID); 0: the template's, of an inbound without hosts
 	order   int64 // its place among the panel's servers (model.Host.Order)
+	section int64 // the section it is in (model.Host.Section); 0: none
 	client  proto.ClientOverrides
 	own     bool // client is the whole of it, not over the template's mikan.client
 	options Options
@@ -141,7 +146,7 @@ func hosts(in model.Inbound, seed string, sniOK bool) []host {
 		}
 		if i == 0 {
 			// The default host is the template's; a choice of its more values goes over it.
-			out[0].options, out[0].name, out[0].id, out[0].order = o, h.Name, h.ID, h.Order
+			out[0].options, out[0].name, out[0].id, out[0].order, out[0].section = o, h.Name, h.ID, h.Order, h.Section
 			if addr != h.Address {
 				out[0].client.Server = addr // one of the more ones: never empty
 			}
@@ -150,7 +155,7 @@ func hosts(in model.Inbound, seed string, sniOK bool) []host {
 			}
 			continue
 		}
-		out = append(out, host{id: h.ID, order: h.Order, own: true, options: o, name: h.Name, client: proto.ClientOverrides{Server: addr, Port: h.Port,
+		out = append(out, host{id: h.ID, order: h.Order, section: h.Section, own: true, options: o, name: h.Name, client: proto.ClientOverrides{Server: addr, Port: h.Port,
 			SNI: sni, Host: h.Host, Fingerprint: h.Fingerprint}})
 	}
 	// The user's group reaches the default host elsewhere: what it sets goes over the rest,
@@ -212,24 +217,31 @@ func HostNames(ins []model.Inbound) []string {
 }
 
 // NameMax bounds a host's name filled for a user: the admin's is at most 48 letters
-// (model.ValidName), the values may make it longer.
+// (model.ValidName), the values may make it longer. It bounds a name with its section's
+// prefix too (Prefixed).
 const NameMax = 64
 
 // fillName is a host's name with the user's values in it: one line without the marks a name
 // may not have (model.ValidName), at most NameMax letters. "" when it is no name to give a
 // proxy, blank or one of mihomo's own policies: the inbound's is used.
 func fillName(name string, vars map[string]string) string {
-	s := shownName(strings.Map(func(r rune) rune {
+	s := withinNameMax(shownName(strings.Map(func(r rune) rune {
 		if strings.ContainsRune(model.NameBadChars, r) {
 			return ' '
 		}
 		return r
-	}, textutil.Fill(name, vars, nil)))
-	if rs := []rune(s); len(rs) > NameMax {
-		s = strings.TrimSpace(string(rs[:NameMax]))
-	}
+	}, textutil.Fill(name, vars, nil))))
 	if s == "" || model.Reserved(s) {
 		return ""
+	}
+	return s
+}
+
+// withinNameMax is s cut to its first NameMax letters, without the spaces the cut leaves at
+// its end.
+func withinNameMax(s string) string {
+	if rs := []rune(s); len(rs) > NameMax {
+		return strings.TrimSpace(string(rs[:NameMax]))
 	}
 	return s
 }

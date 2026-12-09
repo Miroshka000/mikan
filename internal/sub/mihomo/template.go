@@ -21,10 +21,10 @@ import (
 //
 //   - include-all-proxies: true (or include-all) takes every proxy of the user; filter,
 //     exclude-filter and exclude-type narrow them, as mihomo itself does;
-//   - mikan: {nodes: [...], types: [...], filter: ...} takes the proxies of those nodes (by the
-//     name the panel shows, or the id), of those types (vless, hysteria2…) and of the names
-//     the filter matches, as a JSON template's group does (model.Ask); a key it does not know
-//     is refused.
+//   - mikan: {nodes: [...], types: [...], sections: [...], filter: ...} takes the proxies of
+//     those nodes (by the name the panel shows, or the id), of those types (vless, hysteria2…),
+//     of those sections (by name or id; 0: of none) and of the names the filter matches, as a
+//     JSON template's group does (model.Ask); a key it does not know is refused.
 //
 // Next to proxy-providers, include-all in a group the panel fills leaves mihomo only the
 // providers (include-all-providers), and a group that keeps providers (that or use) keeps
@@ -120,7 +120,7 @@ func fillTemplate(cfg map[string]any, p profile.Profile) ([]model.Proxy, error) 
 	groups, _ := cfg["proxy-groups"].([]any)
 	for _, g := range groups {
 		if m, ok := g.(map[string]any); ok {
-			if err := fillGroup(m, p.Nodes, names, providers); err != nil {
+			if err := fillGroup(m, p.Nodes, p.Sections, names, providers); err != nil {
 				return nil, err
 			}
 		}
@@ -142,8 +142,9 @@ func fillTemplate(cfg map[string]any, p profile.Profile) ([]model.Proxy, error) 
 	return names, nil
 }
 
-// fillGroup puts the user's proxies the group asks for into it.
-func fillGroup(g map[string]any, nodes []model.Node, ps []model.Proxy, providers bool) error {
+// fillGroup puts the user's proxies the group asks for into it, of nodes and sections by
+// the names and ids it gives.
+func fillGroup(g map[string]any, nodes []model.Node, sections []model.Section, ps []model.Proxy, providers bool) error {
 	all := g["include-all-proxies"] == true || g["include-all"] == true && !providers
 	v, asks := g["mikan"]
 	if !all && !asks {
@@ -152,7 +153,7 @@ func fillGroup(g map[string]any, nodes []model.Node, ps []model.Proxy, providers
 	pick := ps
 	if asks {
 		var err error
-		if pick, err = asked(v, nodes, ps); err != nil {
+		if pick, err = asked(v, nodes, sections, ps); err != nil {
 			return templateErr("template_ask", str(g["name"]))
 		}
 	}
@@ -209,12 +210,12 @@ func settled(g map[string]any, list []any, providers bool) []any {
 // mihomo names them, a filter; a list left out takes every one). An error for one that is no
 // Ask, as the JSON templates' are read: a typo in a key must not widen the group to every
 // server.
-func asked(v any, nodes []model.Node, ps []model.Proxy) ([]model.Proxy, error) {
+func asked(v any, nodes []model.Node, sections []model.Section, ps []model.Proxy) ([]model.Proxy, error) {
 	ask, ok := model.ReadAsk(v, nil)
 	if !ok {
 		return nil, errors.New("not an ask")
 	}
-	return ask.Take(ps, nodes)
+	return ask.Take(ps, nodes, sections)
 }
 
 func list(v any) []string {
@@ -381,73 +382,130 @@ func checkRules(cfg map[string]any, p profile.Profile, known map[string]bool) er
 
 // Starter is the template of the profile Render makes for p with g and m: the start of an
 // admin's own. The proxies go, and the groups ask for them: every proxy of the user
-// (include-all-proxies), or those of some nodes (mikan: nodes).
+// (include-all-proxies), those of some nodes (mikan: nodes), or of a section, its group's
+// (mikan: sections).
 func Starter(p profile.Profile, g model.GroupNames, m routing.Mode) ([]byte, error) {
-	cfg, err := renderConfig(p, g.WithDefaults(p.Lang), m)
+	cfg, gs, err := renderConfig(p, g.WithDefaults(p.Lang), m)
 	if err != nil {
 		return nil, err
 	}
-	ps := p.Proxies
 	delete(cfg, "proxies")
-	byName := map[string]model.Proxy{}
-	perNode := map[int64]int{}
-	for _, x := range ps {
-		byName[x.Name] = x
-		perNode[x.Node]++
-	}
-	nodeRef := func(id int64) any {
-		for _, n := range p.Nodes {
-			if n.ID == id && n.Name != "" {
-				dup := slices.IndexFunc(p.Nodes, func(o model.Node) bool { return o.ID != id && o.Name == n.Name }) >= 0
-				if !dup {
-					return n.Name
-				}
-			}
-		}
-		return id
+	s := starter{p: p, main: gs.Main, byName: map[string]model.Proxy{}, perNode: map[int64]int{}, sections: sectionAsks(gs.Sections, p.Sections)}
+	for _, x := range p.Proxies {
+		s.byName[x.Name] = x
+		s.perNode[x.Node]++
 	}
 	groups, _ := cfg["proxy-groups"].([]map[string]any)
 	for _, grp := range groups {
-		members, _ := grp["proxies"].([]string)
-		var others []string
-		nodes := map[int64]int{}
-		count := 0
-		for _, m := range members {
-			if x, ok := byName[m]; ok {
-				nodes[x.Node]++
-				count++
-			} else {
-				others = append(others, m)
-			}
-		}
-		if count == 0 {
-			continue
-		}
-		whole := true // every proxy of the nodes it has some of
-		for id, n := range nodes {
-			whole = whole && n == perNode[id]
-		}
-		switch {
-		case count == len(ps):
-			grp["proxies"], grp["include-all-proxies"] = others, true
-		case whole:
-			var refs []any
-			for _, n := range p.Nodes {
-				if nodes[n.ID] > 0 {
-					refs = append(refs, nodeRef(n.ID))
-				}
-			}
-			grp["proxies"], grp["mikan"] = others, map[string]any{"nodes": refs}
-		}
-		if len(others) == 0 {
-			if _, asks := grp["proxies"].([]string); asks && (grp["include-all-proxies"] == true || grp["mikan"] != nil) {
-				delete(grp, "proxies")
-			}
-		}
+		s.ask(grp)
 	}
 	// The panel adds the rules for its own hosts to every profile.
 	if rules, ok := cfg["rules"].([]string); ok {
 		cfg["rules"] = rules[len(directRules(p.Direct)):]
 	}
 	return marshalYAML(cfg)
+}
+
+// starter is what Starter makes the groups of p's profile ask for its proxies with.
+type starter struct {
+	p       profile.Profile
+	main    string // the main group's name
+	byName  map[string]model.Proxy
+	perNode map[int64]int // the proxies of each node
+	// sections are the asks of the groups of the sections, by the groups' names.
+	sections map[string]map[string]any
+}
+
+// ask makes the group grp of the profile ask for the proxies it lists: a section's group for
+// the section's, the main group of a profile of sections for the proxies of none, a group of
+// every proxy for all, a group of every proxy of some nodes for the nodes'. A group of only
+// some proxies of a node keeps them listed.
+func (s starter) ask(grp map[string]any) {
+	name := str(grp["name"])
+	if ask, ok := s.sections[name]; ok {
+		delete(grp, "proxies")
+		grp["mikan"] = ask
+		return
+	}
+	others, nodes, count := s.split(grp)
+	whole := true // every proxy of the nodes it has some of
+	for id, n := range nodes {
+		whole = whole && n == s.perNode[id]
+	}
+	switch {
+	case name == s.main && len(s.sections) > 0:
+		// The servers of no section, wherever they are: listed they would tie the template to
+		// this user's. They go after the sections' groups here, as the panel puts the proxies a
+		// group asks for after the members it lists.
+		grp["proxies"], grp["mikan"] = others, map[string]any{"sections": []any{noSection}}
+	case count == 0:
+		return
+	case count == len(s.p.Proxies):
+		grp["proxies"], grp["include-all-proxies"] = others, true
+	case whole:
+		var refs []any
+		for _, n := range s.p.Nodes {
+			if nodes[n.ID] > 0 {
+				refs = append(refs, s.nodeRef(n.ID))
+			}
+		}
+		grp["proxies"], grp["mikan"] = others, map[string]any{"nodes": refs}
+	}
+	if len(others) == 0 {
+		if _, asks := grp["proxies"].([]string); asks && (grp["include-all-proxies"] == true || grp["mikan"] != nil) {
+			delete(grp, "proxies")
+		}
+	}
+}
+
+// split are the members of grp that are no proxy of the profile, and of its proxies the count
+// and how many each node has.
+func (s starter) split(grp map[string]any) (others []string, nodes map[int64]int, count int) {
+	members, _ := grp["proxies"].([]string)
+	nodes = map[int64]int{}
+	for _, m := range members {
+		if x, ok := s.byName[m]; ok {
+			nodes[x.Node]++
+			count++
+		} else {
+			others = append(others, m)
+		}
+	}
+	return others, nodes, count
+}
+
+// nodeRef is how a group asks for the proxies of the node id: by its name, or by its id when
+// it has none or another node has the same.
+func (s starter) nodeRef(id int64) any {
+	for _, n := range s.p.Nodes {
+		if n.ID == id && n.Name != "" {
+			dup := slices.IndexFunc(s.p.Nodes, func(o model.Node) bool { return o.ID != id && o.Name == n.Name }) >= 0
+			if !dup {
+				return n.Name
+			}
+		}
+	}
+	return id
+}
+
+// noSection asks for the servers of no section (model.Ask).
+const noSection = 0
+
+// sectionAsks are the asks of the groups of the sections gs, by the groups' names: the servers
+// of the section by its name, or by its id when the name reads as no section, or another of
+// all has that name or an id that reads as it.
+func sectionAsks(gs []routing.SectionGroup, all []model.Section) map[string]map[string]any {
+	out := make(map[string]map[string]any, len(gs))
+	for _, x := range gs {
+		var ref any = x.Section.Name
+		taken := x.Section.Name == strconv.Itoa(noSection)
+		for _, o := range all {
+			taken = taken || o.ID != x.Section.ID && (o.Name == x.Section.Name || strconv.FormatInt(o.ID, 10) == x.Section.Name)
+		}
+		if taken {
+			ref = x.Section.ID
+		}
+		out[x.Group] = map[string]any{"sections": []any{ref}}
+	}
+	return out
 }

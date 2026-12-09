@@ -16,7 +16,7 @@ import (
 
 // profileOf is the Clash profile of a test user the config is made of.
 func profileOf(u subtest.User) profile.Profile {
-	return profile.Profile{Proxies: u.Proxies(), Nodes: u.Build.Nodes, Direct: u.Direct, Rules: u.Rules, Routes: u.Routes, Lang: u.Lang}
+	return profile.Profile{Proxies: u.Proxies(), Nodes: u.Build.Nodes, Direct: u.Direct, Sections: u.Build.Sections, Rules: u.Rules, Routes: u.Routes, Lang: u.Lang}
 }
 
 type sbConfig struct {

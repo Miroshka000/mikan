@@ -23,7 +23,7 @@ func TestPinGroups(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gs := BuildGroups(ps, nodes, g, Servers{}, Balance{Type: model.URLTest}, nil, own, "")
+	gs := BuildGroups(ps, nodes, nil, g, Servers{}, Balance{Type: model.URLTest}, nil, own, "")
 	byName := map[string]model.Group{}
 	var names []string
 	for _, x := range gs.List {
@@ -75,7 +75,7 @@ func TestPinNameOfANodeWithoutName(t *testing.T) {
 		t.Fatal(err)
 	}
 	for lang, want := range map[string]string{"": "📌 Сервер панели", "ru": "📌 Сервер панели", "en": "📌 Panel server"} {
-		gs := BuildGroups(ps, nodes, g, Servers{}, Balance{Type: model.URLTest}, nil, own, lang)
+		gs := BuildGroups(ps, nodes, nil, g, Servers{}, Balance{Type: model.URLTest}, nil, own, lang)
 		if got := gs.Of(own[0].To, -1); got != want {
 			t.Errorf("lang %q: the panel's own node: %q, want %q", lang, got, want)
 		}
@@ -93,7 +93,7 @@ func TestPinNames(t *testing.T) {
 	routes := []Route{{Icon: "📺", Name: "YouTube", NameEN: "YouTube", Rules: []Match{{Type: "GEOSITE", Value: "youtube"}}, To: Target{Kind: ToInbound, Inbound: 4}},
 		{Icon: "✈️", Name: "Telegram", NameEN: "Telegram", Rules: []Match{{Type: "GEOSITE", Value: "telegram"}}, To: Target{Kind: ToProto, Proto: "snell"}}}
 	own := []Rule{{When: []Match{{Type: "DOMAIN", Value: "a.com"}}, To: Target{Kind: ToProto, Proto: "hysteria2"}}}
-	gs := BuildGroups(ps, nil, g, Servers{}, Balance{Type: model.URLTest}, routes, own, "")
+	gs := BuildGroups(ps, nil, nil, g, Servers{}, Balance{Type: model.URLTest}, routes, own, "")
 	if got := gs.Of(routes[0].To, 0); got != "📺 YouTube" || !slices.Equal(gs.List[2].Members, []string{"x", "VPN"}) {
 		t.Fatalf("a route to an inbound: %q %+v", got, gs.List)
 	}

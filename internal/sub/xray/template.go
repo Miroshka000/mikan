@@ -15,15 +15,15 @@ import (
 
 // An own xray template (model.CoreXray) is one xray config without the servers, the frame
 // of every config of the list. The panel makes a config of it for each server the user has,
-// named by the server (remarks): the server's outbound goes first, tagged proxy, for xray
-// sends what no rule takes to the first outbound. A balancer of routing.balancers with
-// "mikan": {} asks for servers: every one, narrowed by nodes, types and filter (model.Ask);
-// a config whose rules name it carries those servers, tagged proxy-1, proxy-2… (a selector
-// or an observatory subject "proxy" takes them all), and its selector lists them. One with
-// "choice": true in its mikan also gets a config of its own at the head of the list, named
-// by its tag, in which it stands for proxy. A balancer left with no servers selects the
-// blackhole: closed, not open. The panel's and the nodes' hosts go direct ahead of the
-// template's rules. The tags beginning with proxy are the panel's.
+// named by the server (remarks, with its section's prefix): the server's outbound goes first,
+// tagged proxy, for xray sends what no rule takes to the first outbound. A balancer of
+// routing.balancers with "mikan": {} asks for servers: every one, narrowed by nodes, types,
+// sections and filter (model.Ask); a config whose rules name it carries those servers, tagged
+// proxy-1, proxy-2… (a selector or an observatory subject "proxy" takes them all), and its
+// selector lists them. One with "choice": true in its mikan also gets a config of its own at
+// the head of the list, named by its tag, in which it stands for proxy. A balancer left with
+// no servers selects the blackhole: closed, not open. The panel's and the nodes' hosts go
+// direct ahead of the template's rules. The tags beginning with proxy are the panel's.
 
 // proxyTag is the outbound of a config's own server in an own template: the user's choice.
 const proxyTag = "proxy"
@@ -71,7 +71,7 @@ func templateConfigs(p profile.Profile, src string) ([]map[string]any, error) {
 		out = append(out, f.config(b, nil, b))
 	}
 	for i := range f.outs {
-		out = append(out, f.config(f.outs[i].name, &f.outs[i], ""))
+		out = append(out, f.config(f.outs[i].shown, &f.outs[i], ""))
 	}
 	return out, nil
 }
@@ -81,7 +81,7 @@ func readFrame(p profile.Profile, src string) (frame, error) {
 	if err != nil {
 		return frame{}, err
 	}
-	outs, carried := outboundsOf(p.Proxies, p.App)
+	outs, carried := outboundsOf(p)
 	f := frame{cfg: cfg, outs: outs, servers: map[string][]tagged{}}
 	if len(f.outs) == 0 {
 		return frame{}, model.ErrNoProxies
@@ -147,7 +147,7 @@ func readFrame(p profile.Profile, src string) (frame, error) {
 				choice = on
 				return k == "choice" && isBool
 			})
-			picked, err := ask.Take(carried, p.Nodes)
+			picked, err := ask.Take(carried, p.Nodes, p.Sections)
 			if !ok || err != nil {
 				return frame{}, model.TemplateErr("template_ask", tag)
 			}
