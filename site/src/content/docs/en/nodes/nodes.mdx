@@ -52,7 +52,7 @@ When the VPN runs on remote nodes alone, the panel can be installed without a no
 
 - **Servers** is empty at first. Add the first node with a key as described above: in Auto mode it gets the default connections at once.
 - The overview and the sidebar show how many nodes are online in place of the server card.
-- The mode from the first-login wizard and from `--node-mode` is the mode of new nodes.
+- The mode from the first-login wizard and from the installer's `--mode` (see [the installer's flags](/mikan/en/start/install/#unattended-for-scripts)) is the mode of new nodes.
 - Where the panel took its own node, a node is to be named: for a connection added through the API (`node_id`), in `mikan inbound` and `mikan targets` (`--node`). Without one the panel answers "The panel is installed without a node of its own: pick a node".
 
 To put a node on the panel's server too, run `mikan local-node add` on it. The command starts the node and opens its ports, and after its restart the panel shows it in **Servers** as its own node. It starts in the mode for new nodes, in Auto mode with the default connections at once; the other nodes and their connections stay as they are. The server cannot go back to a panel without its node.

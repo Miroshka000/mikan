@@ -130,7 +130,7 @@ Nodes are added on the **Servers** page as usual. If the panel's server needs a 
 mikan local-node add
 ```
 
-The command asks first, brings back the usual `compose.yaml` with the node, opens ports 443, 8443 and the spare ports of the protocols in ufw, starts the node and restarts the panel. The panel adds its own node to the **Servers** page by itself. The Node on this server item in the Nodes section of the `mikan` menu does the same. There is no way back to a panel without a node.
+The command asks first, brings back the usual `compose.yaml` with the node, opens ports 443, 8443 and the spare ports of the protocols in ufw, starts the node and restarts the panel. The Node on this server item in the Nodes section of the `mikan` menu does the same. The panel adds its own node to the **Servers** page by itself. The protocols of its own node keep off the panel port and the subscription port: when one of them is 443 or 8443, the protocol on that port gets a free spare port. There is no way back to a panel without a node.
 
 ## A node for another panel
 
