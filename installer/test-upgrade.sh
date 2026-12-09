@@ -91,6 +91,7 @@ case "$*" in
   'up -d panel')
     second_ctrl_c "$@"
     touch "$TEST_STATE/healthy" ;;
+  'restart') touch "$TEST_STATE/healthy" ;;
   'exec -T panel mikan health')
     [ -f "$TEST_STATE/healthy" ] ;;
   'ps --all --format json')
@@ -436,5 +437,20 @@ grep -q 'the panel runs alone again' "$tmp/output"
 alone
 [ "$(last 'up -d --remove-orphans')" -gt "$(last 'compose --project-directory /opt/mikan up -d$')" ]
 [ -e "$tmp/healthy" ]
+
+# mikan restart takes a setting changed by hand in config.json, as the docs have it: a panel
+# alone stays one, and without "off" the node's directory is made before its container starts.
+alone_fixture
+"$bin" restart >"$tmp/output" 2>&1 || { cat "$tmp/output" >&2; exit 1; }
+alone
+[ ! -e /opt/mikan/data/node ]
+[ "$(last 'up -d --remove-orphans')" -lt "$(last 'restart')" ]
+rm /opt/mikan/.env
+grep -v '"MIKAN_LOCAL_NODE"' /opt/mikan/config.json >"$tmp/config.json"
+cp "$tmp/config.json" /opt/mikan/config.json
+"$bin" restart >"$tmp/output" 2>&1 || { cat "$tmp/output" >&2; exit 1; }
+grep -qx '  node:' /opt/mikan/compose.yaml
+[ -d /opt/mikan/data/node ]
+grep -qx 'compose --project-directory /opt/mikan up -d' "$tmp/trace"
 strict
-echo 'host updater: strict docker, provisioning rollback, kept database password, PostgreSQL image pulled first, final dump after the stop, PostgreSQL rollback on a failed migration and on an unchanged schema, a stop cut short in an update and in a restore, ways back that outlive a second Ctrl+C, the previous compose.yaml back after post-update, uncertain commit retry, preserved post-import writes and SQLite archive, startup failure and writer-stop order, restore without a dump left behind, restore without a database snapshot, database-only restore, SQLite restore, no SQLite move by 0.5.1.0, a panel alone updated, backed up, restored and given its node passed'
+echo 'host updater: strict docker, provisioning rollback, kept database password, PostgreSQL image pulled first, final dump after the stop, PostgreSQL rollback on a failed migration and on an unchanged schema, a stop cut short in an update and in a restore, ways back that outlive a second Ctrl+C, the previous compose.yaml back after post-update, uncertain commit retry, preserved post-import writes and SQLite archive, startup failure and writer-stop order, restore without a dump left behind, restore without a database snapshot, database-only restore, SQLite restore, no SQLite move by 0.5.1.0, a panel alone updated, backed up, restored, restarted and given its node passed'

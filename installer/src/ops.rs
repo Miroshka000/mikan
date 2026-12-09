@@ -18,7 +18,7 @@ use rustix::termios::{LocalModes, OptionalActions, tcgetattr, tcsetattr};
 use crate::config::{Config, Kind};
 use crate::setup;
 use crate::terminal::{self, permit, permit::Permit};
-use crate::{DIR, acme, addon, docker, hello, host, lock, release, system};
+use crate::{DIR, acme, addon, docker, hello, host, lock, panelfs, release, system};
 
 pub struct Install {
     pub config: Config,
@@ -348,8 +348,10 @@ pub fn restart() -> Result<()> {
     let install = Install::load()?;
     let _lock = lock::acquire(lock::Wait::Block, &mut crate::out)?;
     // compose.yaml carries config.json's values: a setting changed by hand reaches the
-    // containers only through a fresh one, and `up` recreates the services it changed.
+    // containers only through a fresh one, and `up` recreates the services it changed. One of
+    // MIKAN_LOCAL_NODE changes the directories they mount, which are made and given first.
     docker::ensure_compose(Path::new(DIR), &install.config)?;
+    panelfs::own_dirs(Path::new(DIR), install.kind())?;
     docker::up(install.kind())?;
     docker::compose_run(&["restart"])?;
     setup::wait_ready(install.node_port(), Duration::from_secs(90))?;
