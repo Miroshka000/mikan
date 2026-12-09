@@ -336,9 +336,9 @@ The servers' fingerprint in `X-Mikan-Conn` does not depend on sections and names
 
 ### Branding in apps
 
-These headers go only when the **Settings → Subscription → Your brand in the apps** switch is on. Both sets go to any app: ClashFest reads `X-Brand-*`, SlothClash and Kabosu read `X-Brand-Desktop-*`, and without `true` in the first row of the table they ignore the other fields. Which apps read what is in [Compatible apps](/mikan/en/subscriptions/compatible-apps/).
+These headers go only when the **Settings → Subscription → Your brand in the apps** switch is on. Both sets go to any app: ClashFest and Mikan read `X-Brand-*`, SlothClash and Kabosu read `X-Brand-Desktop-*`, and without `true` in the first row of the table they ignore the other fields. Which apps read what is in [Compatible apps](/mikan/en/subscriptions/compatible-apps/).
 
-| ClashFest | SlothClash and Kabosu | Value |
+| ClashFest and Mikan | SlothClash and Kabosu | Value |
 |---|---|---|
 | `X-Branding-Enabled` | `X-Brand-Desktop-Enabled` | `true`, always with branding on |
 | `X-Brand-Name` | `X-Brand-Desktop-Name` | the service name, up to 32 characters |
@@ -351,7 +351,7 @@ These headers go only when the **Settings → Subscription → Your brand in the
 | `X-Brand-Max-Devices` | `X-Brand-Desktop-Devices-Limit` | the client's number of places |
 | `X-Brand-Current-Devices` | `X-Brand-Desktop-Devices-Used` | how many places are taken |
 
-All the fields but the first go only when they have a value. The name and the client's name are stripped of control characters and cut to their length. ClashFest decodes `base64:`, so text with non-ASCII characters goes to it that way, for example `X-Brand-Name: base64:0JzQvtC5IFZQTg==`, and plain ASCII as it is. SlothClash and Kabosu get text in UTF-8 as it is. The bot's start code does not get into the address: apps keep headers for days, and a code ties a subscription to whoever opens the link first.
+All the fields but the first go only when they have a value. The name and the client's name are stripped of control characters and cut to their length. ClashFest and Mikan decode `base64:`, so text with non-ASCII characters goes in `X-Brand-*` that way, for example `X-Brand-Name: base64:0JzQvtC5IFZQTg==`, and plain ASCII as it is. SlothClash and Kabosu get text in UTF-8 as it is. The bot's start code does not get into the address: apps keep headers for days, and a code ties a subscription to whoever opens the link first.
 
 The number of places goes only when device binding is on and the client has a limit of places. In the "Online at once" mode there are no places, and these two headers are absent.
 

@@ -59,7 +59,7 @@ type Doc struct {
 
 // Docs are the Catalog's apps, in its order.
 var Docs = []Doc{
-	{ID: "mikan", Term: true, Support: true, Announce: true, HWID: HWIDAlways, Features: []string{"groups", "conn"}, Fragment: FragmentOwn,
+	{ID: "mikan", Term: true, Support: true, Announce: true, HWID: HWIDAlways, Brand: BrandMobile, Features: []string{"groups", "conn"}, Fragment: FragmentOwn,
 		Sources: []string{"https://github.com/getmikan/MikanApp"}},
 	{ID: "kabosu", Term: true, Support: true, Announce: true, HWID: HWIDDefault, Brand: BrandDesktop, Features: []string{"groups", "conn"}, Fragment: FragmentOwn,
 		Sources: []string{"https://github.com/getmikan/Kabosu"}},
@@ -82,7 +82,7 @@ var Docs = []Doc{
 		Sources: []string{"https://www.happ.su/main/dev-docs/app-management"}},
 	{ID: "incy", Term: true, Support: true, Announce: true, HWID: HWIDSetting, Fragment: FragmentXray,
 		Sources: []string{"https://docs.incy.cc/en/subscription-format/", "https://docs.incy.cc/en/hwid/"}},
-	{ID: "v2raytun", Term: true, Announce: true, HWID: HWIDAlways,
+	{ID: "v2raytun", Term: true, Announce: true, HWID: HWIDAlways, HWIDSince: "2.3.5",
 		Sources: []string{"https://docs.v2raytun.com/overview/supported-headers", "https://docs.v2raytun.com/overview/device-limit"}},
 	{ID: "v2rayng"},
 	{ID: "v2rayn"},

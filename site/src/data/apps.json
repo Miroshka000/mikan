@@ -19,6 +19,7 @@
       "term": true,
       "support": true,
       "hwid": "always",
+      "brand": "X-Brand-*",
       "features": [
         "groups",
         "conn"
@@ -364,6 +365,7 @@
       "term": true,
       "support": false,
       "hwid": "always",
+      "hwid_since": "2.3.5",
       "sources": [
         "https://docs.v2raytun.com/overview/supported-headers",
         "https://docs.v2raytun.com/overview/device-limit"
