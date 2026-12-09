@@ -59,9 +59,9 @@ type Doc struct {
 
 // Docs are the Catalog's apps, in its order.
 var Docs = []Doc{
-	{ID: "mikan", Term: true, Support: true, Announce: true, HWID: HWIDAlways, Brand: BrandMobile, Features: []string{"groups", "conn"}, Fragment: FragmentOwn,
+	{ID: "mikan", Term: true, Support: true, Announce: true, HWID: HWIDAlways, Brand: BrandMobile, Features: []string{"groups", "conn", "sections"}, Fragment: FragmentOwn,
 		Sources: []string{"https://github.com/getmikan/MikanApp"}},
-	{ID: "kabosu", Term: true, Support: true, Announce: true, HWID: HWIDDefault, Brand: BrandDesktop, Features: []string{"groups", "conn"}, Fragment: FragmentOwn,
+	{ID: "kabosu", Term: true, Support: true, Announce: true, HWID: HWIDDefault, Brand: BrandDesktop, Features: []string{"groups", "conn", "sections"}, Fragment: FragmentOwn,
 		Sources: []string{"https://github.com/getmikan/Kabosu"}},
 	{ID: "koala", Term: true, Support: true, Announce: true, HWID: HWIDAlways,
 		Sources: []string{"https://github.com/coolcoala/koala-clash/blob/main/src/main/config/profile.ts"}},

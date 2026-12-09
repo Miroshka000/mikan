@@ -22,7 +22,8 @@
       "brand": "X-Brand-*",
       "features": [
         "groups",
-        "conn"
+        "conn",
+        "sections"
       ],
       "fragment": "own",
       "sources": [
@@ -52,7 +53,8 @@
       "brand": "X-Brand-Desktop-*",
       "features": [
         "groups",
-        "conn"
+        "conn",
+        "sections"
       ],
       "fragment": "own",
       "sources": [
