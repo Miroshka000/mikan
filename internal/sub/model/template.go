@@ -55,14 +55,17 @@ func TemplateErr(code, detail string) error { return &TemplateError{Code: code, 
 // Ask is what a group of a JSON template asks of the user's servers (its "mikan"): every
 // server, narrowed to the nodes named (by the name the panel shows, or the id), to the
 // protocols named (vless, hysteria2, ss or shadowsocks…), to the sections named (by name or
-// id, #347; 0, as a proxy's Section, is the servers of none) and to the names Filter matches.
-// A list left empty narrows nothing.
+// id, #347; 0, as a proxy's Section, is the servers of none, and a section named "0" goes by
+// its id) and to the names Filter matches. A list left empty narrows nothing.
 type Ask struct {
 	Nodes    []string `json:"nodes,omitempty"`
 	Types    []string `json:"types,omitempty"`
 	Sections []string `json:"sections,omitempty"`
 	Filter   string   `json:"filter,omitempty"`
 }
+
+// noSection is how an ask names the servers of no section: their Proxy.Section.
+const noSection = "0"
 
 // Take are the proxies of ps the ask takes, in their order, of nodes and sections by the
 // names and ids it gives; an error when Filter is no regular expression.
@@ -75,8 +78,10 @@ func (a Ask) Take(ps []Proxy, nodes []Node, sections []Section) ([]Proxy, error)
 		}
 	}
 	wantNode := named(a.Nodes, nodes, func(n Node) (int64, string) { return n.ID, n.Name })
-	wantSection := named(a.Sections, sections, func(s Section) (int64, string) { return s.ID, s.Name })
-	wantSection[0] = slices.Contains(a.Sections, "0")
+	// The word of no section is never a section's name: a section named so goes by its id.
+	byName := slices.DeleteFunc(slices.Clone(a.Sections), func(v string) bool { return v == noSection })
+	wantSection := named(byName, sections, func(s Section) (int64, string) { return s.ID, s.Name })
+	wantSection[0] = len(byName) < len(a.Sections)
 	wantType := map[string]bool{}
 	for _, v := range a.Types {
 		v = strings.ToLower(strings.TrimSpace(v))

@@ -57,6 +57,23 @@ func TestAskTake(t *testing.T) {
 	if _, err := (Ask{Filter: "("}).Take(ps, nodes, sections); err == nil {
 		t.Fatal("a filter that is no regular expression is taken")
 	}
+
+	// The word 0 is the servers of no section; a section named so is asked for by its id.
+	zero := append(slices.Clone(sections), Section{ID: 8, Name: "0"})
+	ps = append(ps, Proxy{Name: "🇺🇸 TUIC", Node: 2, Type: "tuic", Section: 8})
+	for word, want := range map[string][]string{"0": {"🇳🇱 Shadowsocks"}, "8": {"🇺🇸 TUIC"}} {
+		got, err := Ask{Sections: []string{word}}.Take(ps, nodes, zero)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, x := range got {
+			names = append(names, x.Name)
+		}
+		if !slices.Equal(names, want) {
+			t.Errorf("sections: [%s] with a section named 0: %v, want %v", word, names, want)
+		}
+	}
 }
 
 // A JSON template is one object: what does not parse is named by its line, and so is a
