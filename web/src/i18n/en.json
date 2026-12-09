@@ -2880,7 +2880,8 @@
       "list_unsupported": "List “{group}” is left out: the app cannot read it",
       "dns_policy_unsupported": "DNS policy “{group}” is left out: the app cannot write it",
       "category_missing": "Category “{group}” is left out: the app's usual geodata has no such category",
-      "target_empty": "“{group}”: the client has no servers of this target, its rules go to the main group"
+      "target_empty": "“{group}”: the client has no servers of this target, its rules go to the main group",
+      "section_renamed": "Section “{group}”: a server or another group has this name, the section's group gets a number after it"
     },
     "routesPreviewShow": "Show the profile",
     "routesTemplateOn": "Clash apps get your own template",
