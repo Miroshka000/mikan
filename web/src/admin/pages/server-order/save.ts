@@ -34,9 +34,11 @@ export function useOrderSave({ onSaved, onStale }: { onSaved: () => void; onStal
       toast.error(errorText(e));
     },
     // The nodes follow their first servers: their list moves too. A server put in another
-    // section moves its address's section_id, which the protocols' address lists show.
+    // section moves its address's section_id, which the protocols' address lists show. The
+    // sections are read again after a refusal too: one deleted elsewhere would keep its heading
+    // and have every save refused.
     onSettled: (_data, _error, plan) => {
-      if (plan.sections) void qc.invalidateQueries({ queryKey: qk.sections });
+      void qc.invalidateQueries({ queryKey: qk.sections });
       void qc.invalidateQueries({ queryKey: plan.servers?.section_ids ? qk.inbounds : qk.serverOrder });
       void qc.invalidateQueries({ queryKey: qk.nodes });
     },
