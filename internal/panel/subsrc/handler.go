@@ -324,6 +324,9 @@ type Info struct {
 	Speed        int64      `json:"speed_limit,omitempty"` // Mbit/s each way; 0: no cap
 	Protocols    []string   `json:"protocols"`
 	Locations    []string   `json:"locations,omitempty"`
+	// Sections are the subscriber's servers in blocks by the sections they are in (#347), the
+	// ones in none first; absent when none of them is in a section.
+	Sections []SectionInfo `json:"sections,omitempty"`
 	// Telegram opens the bot with this subscription tied to the account; empty without a bot.
 	Telegram string `json:"telegram,omitempty"`
 	// Bound devices, when binding is on. The device id itself stays in the admin panel.
@@ -372,7 +375,8 @@ func (h *Handler) info(ctx context.Context, w http.ResponseWriter, sub *subscrip
 		internalError(w)
 		return
 	}
-	if _, err := sub.Inbounds(ctx); err != nil {
+	ins, err := sub.Inbounds(ctx)
+	if err != nil {
 		internalError(w)
 		return
 	}
@@ -441,6 +445,11 @@ func (h *Handler) info(ctx context.Context, w http.ResponseWriter, sub *subscrip
 			out.Locations = append(out.Locations, n.Name)
 		}
 	}
+	devices := int64(-1)
+	if cfg.Binding {
+		devices = int64(len(out.Bound))
+	}
+	out.Sections = h.infoSections(sub, user, ins, devices)
 	pools, err := h.poolInfo(ctx, u, reach.grants, reach.access.Groups(reach.all))
 	if err != nil {
 		internalError(w)
