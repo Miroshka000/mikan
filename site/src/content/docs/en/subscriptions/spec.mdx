@@ -332,7 +332,7 @@ The same JSON decoded:
 
 The header goes only with an answer to `GET` that holds a profile (Clash, sing-box, Xray or links), and only when at least one of this profile's servers is in a section. It is not on a notice in place of the servers, an answer to `HEAD` or an error. The value is at most 1536 characters long, as `X-Mikan-Groups` is: if it is longer, `proxies` becomes `null` in every section first, then sections are dropped from the end one by one. If nothing fits, there is no header. mikan-sub passes the header to the app and keeps it with the saved profile.
 
-A server's section and name are not part of the servers' fingerprint in `X-Mikan-Conn`, and the servers' order is. When the servers come in another order after a server moved to another section, the version changes, and `changes` tells the app at once that its servers changed. The sections' new names, prefixes and order reach the app with the next subscription update.
+The servers' fingerprint in `X-Mikan-Conn` counts their order. Sections and the servers' names do not count in it. When the servers come in another order after a server moved to another section, the version changes, and `changes` tells the app at once that its servers changed. The sections' new names, prefixes and order reach the app with the next subscription update.
 
 ### Branding in apps
 

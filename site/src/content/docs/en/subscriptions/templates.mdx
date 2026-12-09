@@ -94,7 +94,7 @@ rules:
   - MATCH,VPN
 ```
 
-- `mikan` is an object of `nodes`, `types`, `filter` and `sections`, each a list or one word. A template with a typo in a key, a `mikan` that is no object or a `filter` that is no regular expression is not saved; a template saved before with such a group gives the apps the built-in profile.
+- `mikan` is an object of `nodes`, `types` and `sections`, each a list or one word, and `filter`, a string with a regular expression. A template with a typo in a key, a `mikan` that is no object or a `filter` that is no regular expression is not saved; a template saved before with such a group gives the apps the built-in profile.
 - In `sections` a section is named by its name, as it is written, or its id, and `0` takes the servers in no section.
 - A server of the template's own in `proxies`, such as an external proxy, needs a name that no other server, group or policy (`DIRECT`, `REJECT` and the others) has: otherwise the template is not saved.
 - A group that ends up with no servers for this app gets REJECT.
