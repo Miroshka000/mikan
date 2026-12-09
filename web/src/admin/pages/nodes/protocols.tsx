@@ -7,12 +7,13 @@ import clsx from "clsx";
 import { ArrowRight, Copy, MoreHorizontal, Pencil, Plus, Trash2, TriangleAlert } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 import { api, errorText, unwrap, type Inbound, type Schemas } from "../../../api/client";
-import { qk } from "../../../api/hooks";
+import { qk, useLocalNode } from "../../../api/hooks";
 import { Switch } from "../../../components/switch";
 import { useToast } from "../../../components/toast";
 import { Button, Pill, Skeleton } from "../../../components/ui";
 import { t, tMaybe } from "../../../i18n";
 import { maskedAs, num } from "../../../lib/format";
+import { idleOwn, runningNodes } from "../../../lib/local-node";
 import { nodeLabel } from "../../../lib/node-label";
 import { exitChangeNodes, exitProblem, exitTone, inboundRoute, type ExitProblem } from "../inbound/exit-state";
 import { exitLabel, exitProblemText } from "../inbound/exit-text";
@@ -73,6 +74,8 @@ export function NodeProtocols({
   actions: ProtocolActions;
 }) {
   const headingId = useId();
+  // The own node a panel installed alone does not run takes nothing new: the card says why (IdleOwnNode).
+  const idle = idleOwn(node, useLocalNode());
   return (
     <div className="mt-4 border-t border-[var(--hairline)] pt-3">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -80,7 +83,7 @@ export function NodeProtocols({
           {t("nodes.protocols")}
         </h3>
         <span className="num text-xs text-[var(--ink-500)]">{node.status === "ok" ? t("nodes.listeners", { ok: node.listeners_ok, total: node.listeners }) : num(node.inbounds)}</span>
-        {rows && rows.length > 0 ? <CreateButtons node={node} onAdd={() => actions.add(node)} className="ml-auto" /> : null}
+        {rows && rows.length > 0 && !idle ? <CreateButtons node={node} onAdd={() => actions.add(node)} className="ml-auto" /> : null}
       </div>
       {tag && rows && rows.length < total ? <p className="text-xs text-[var(--ink-500)]">{t("servers.protocols.byTag", { tag, n: rows.length, total })}</p> : null}
       {rows === undefined ? (
@@ -90,11 +93,40 @@ export function NodeProtocols({
           <PendingRows />
         )
       ) : rows.length === 0 ? (
-        <NoProtocols node={node} only={nodes.length === 1} onAdd={() => actions.add(node)} />
+        idle ? null : <NoProtocols node={node} only={nodes.length === 1} onAdd={() => actions.add(node)} />
+      ) : idle ? (
+        <IdleProtocolList node={node} nodes={nodes} rows={rows} labelledBy={headingId} actions={actions} />
       ) : (
         <ProtocolList node={node} nodes={nodes} rows={rows} labelledBy={headingId} selected={selected} onPick={onPick} actions={actions} />
       )}
     </div>
+  );
+}
+
+/**
+ * The protocols of an own node a panel installed alone does not run, to read: no switch, no
+ * settings, no exit, which would go to the node and be refused. A copy may go to a node that
+ * runs, and a protocol may go.
+ */
+function IdleProtocolList({ node, nodes, rows, labelledBy, actions }: { node: Node; nodes: readonly Node[]; rows: readonly Inbound[]; labelledBy: string; actions: ProtocolActions }) {
+  const copy = runningNodes(nodes, false).some((n) => n.enabled);
+  return (
+    <ul className="row-list" aria-labelledby={labelledBy}>
+      {rows.map((i) => {
+        const meta = metaLine(i, node);
+        return (
+          <li key={i.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-2 py-2">
+            <div className="min-w-0">
+              <p className="truncate text-[13px] font-medium text-[var(--ink-500)]">{i.sub_name}</p>
+              <p className="truncate text-xs text-[var(--ink-500)]" title={meta}>
+                {meta}
+              </p>
+            </div>
+            <RowMenu i={i} actions={actions} edit={false} copy={copy} />
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -272,7 +304,8 @@ function ExitBadge({ i, nodes, problem, onOpen }: { i: Inbound; nodes: readonly 
   );
 }
 
-function RowMenu({ i, actions }: { i: Inbound; actions: ProtocolActions }) {
+/** The row's actions: its settings (edit), a copy (copy), its removal. */
+function RowMenu({ i, actions, edit = true, copy = true }: { i: Inbound; actions: ProtocolActions; edit?: boolean; copy?: boolean }) {
   return (
     <Menu.Root>
       <Menu.Trigger asChild>
@@ -282,13 +315,17 @@ function RowMenu({ i, actions }: { i: Inbound; actions: ProtocolActions }) {
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Content className="menu glass-strong" align="end" sideOffset={4}>
-          <Menu.Item className="menu-item" onSelect={() => actions.edit(i)}>
-            <Pencil size={16} aria-hidden /> {t("inbounds.configure")}
-          </Menu.Item>
-          <Menu.Item className="menu-item" onSelect={() => actions.copy(i)}>
-            <Copy size={16} aria-hidden /> {t("inbounds.copy.button")}
-          </Menu.Item>
-          <Menu.Separator className="menu-sep" />
+          {edit ? (
+            <Menu.Item className="menu-item" onSelect={() => actions.edit(i)}>
+              <Pencil size={16} aria-hidden /> {t("inbounds.configure")}
+            </Menu.Item>
+          ) : null}
+          {copy ? (
+            <Menu.Item className="menu-item" onSelect={() => actions.copy(i)}>
+              <Copy size={16} aria-hidden /> {t("inbounds.copy.button")}
+            </Menu.Item>
+          ) : null}
+          {edit || copy ? <Menu.Separator className="menu-sep" /> : null}
           <Menu.Item className="menu-item danger" onSelect={() => actions.remove(i)}>
             <Trash2 size={16} aria-hidden /> {t("common.delete")}
           </Menu.Item>

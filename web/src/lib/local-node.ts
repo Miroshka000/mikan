@@ -21,6 +21,16 @@ export function runningNodes<T extends Local>(nodes: readonly T[], localNode: bo
   return nodes.filter((n) => !idleOwn(n, localNode));
 }
 
+/**
+ * Where a protocol's copy may go: the nodes that run. The node picked stays while it is one of
+ * them; a copy from an idle own node, which takes none, goes to the first that serves clients.
+ */
+export function copyTargets<T extends Local & { id: number; enabled: boolean }>(nodes: readonly T[], localNode: boolean, picked: number): { targets: T[]; chosen: number } {
+  const targets = runningNodes(nodes, localNode);
+  if (targets.some((n) => n.id === picked)) return { targets, chosen: picked };
+  return { targets, chosen: targets.find((n) => n.enabled)?.id ?? picked };
+}
+
 /** How the panel's nodes answer, the ones turned off and an idle own node left out: what a panel installed alone shows in place of its own node. */
 export function nodesHealth(nodes: readonly Health[], localNode: boolean): { total: number; down: number } {
   const on = runningNodes(nodes, localNode).filter((n) => n.enabled);

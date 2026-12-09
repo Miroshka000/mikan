@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { idleOwn, nodesHealth, ownNode, runningNodes } from "./local-node";
+import { copyTargets, idleOwn, nodesHealth, ownNode, runningNodes } from "./local-node";
 
 const own = { id: 1, local: true, enabled: true, status: "unknown" };
 const nl = { id: 2, local: false, enabled: true, status: "ok" };
@@ -23,6 +23,23 @@ describe("the panel's own node", () => {
   it("is left out of the nodes that run only when idle", () => {
     expect(runningNodes([own, nl], true)).toEqual([own, nl]);
     expect(runningNodes([own, nl], false)).toEqual([nl]);
+  });
+});
+
+describe("copyTargets", () => {
+  it("are the nodes that run, the one picked kept", () => {
+    expect(copyTargets([own, nl, de], true, 3)).toEqual({ targets: [own, nl, de], chosen: 3 });
+    expect(copyTargets([own, nl], true, 1)).toEqual({ targets: [own, nl], chosen: 1 });
+  });
+
+  it("leave an idle own node out, and a copy from it goes to the first node that serves", () => {
+    expect(copyTargets([own, off, nl], false, 1)).toEqual({ targets: [off, nl], chosen: 2 });
+    expect(copyTargets([own, nl], false, 2)).toEqual({ targets: [nl], chosen: 2 });
+  });
+
+  it("keep the pick while nothing can take it: the nodes are loading, or none serves", () => {
+    expect(copyTargets([], false, 1)).toEqual({ targets: [], chosen: 1 });
+    expect(copyTargets([own, off], false, 1)).toEqual({ targets: [off], chosen: 1 });
   });
 });
 
