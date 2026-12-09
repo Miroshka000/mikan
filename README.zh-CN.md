@@ -32,10 +32,12 @@ curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install
 
 安装程序会询问面板语言和可选的域名，检查域名是否指向本服务器，按需安装 Docker，在服务器附近挑选 REALITY 伪装站点，并输出管理员链接。之后随时再运行 `mikan` 即可打开管理菜单。
 
-为已有面板添加节点：在面板的 **节点** 页面（或用 `mikan node add`）获取带密钥的命令：
+只装面板，VPN 运行在其他服务器上：在安装程序中选择 **Panel only**，或加上 `--panel-only`（`… | sudo bash -s -- --panel-only`）。之后可以用 `mikan local-node add` 在面板服务器上加上它自己的节点。
+
+为已有面板添加节点：在面板的 **服务器** 页面（或用 `mikan node add`）获取命令。安装程序会自己询问节点密钥，因此密钥不会留在 shell 历史中：
 
 ```bash
-curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install.sh | sudo bash -s -- --join KEY
+curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install.sh | sudo bash -s -- --join
 ```
 
 脚本中可免交互安装：`… | sudo bash -s -- --yes --lang en --domain vpn.example.com --email you@example.com`（全部参数见 `mikan install --help`）。

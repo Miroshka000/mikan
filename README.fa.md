@@ -42,12 +42,14 @@ curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install
 
 نصب‌کننده زبان پنل و یک دامنهٔ اختیاری را می‌پرسد، بررسی می‌کند که دامنه به سرور اشاره کند، در صورت نیاز Docker را نصب می‌کند، نزدیک سرور شما سایت‌های استتار REALITY را انتخاب می‌کند و لینک مدیر شما را چاپ می‌کند. هر زمان `mikan` را دوباره اجرا کنید تا منوی مدیریت باز شود.
 
-برای افزودن نود به یک پنل موجود: صفحهٔ **نودها** در پنل (یا `mikan node add`) دستور را همراه با کلیدش می‌دهد:
+فقط پنل، وقتی VPN روی سرورهای دیگر کار می‌کند: در نصب‌کننده **Panel only** را انتخاب کنید یا `--panel-only` را اضافه کنید (`… | sudo bash -s -- --panel-only`). سرور پنل می‌تواند بعداً با `mikan local-node add` نود خودش را بگیرد.
+
+برای افزودن نود به یک پنل موجود: صفحهٔ **سرورها** در پنل (یا `mikan node add`) دستور را می‌دهد. نصب‌کننده کلید نود را خودش می‌پرسد، پس کلید در تاریخچهٔ شل نمی‌ماند:
 
 </div>
 
 ```bash
-curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install.sh | sudo bash -s -- --join KEY
+curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install.sh | sudo bash -s -- --join
 ```
 
 <div dir="rtl">
