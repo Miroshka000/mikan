@@ -131,8 +131,9 @@ impl Wizard {
                 self.page = Page::Options;
             }
             Page::Options => {
-                let port = self.port.text().parse::<u16>().map_err(|_| "a number from 1024 to 65535".to_owned());
-                match port.and_then(|n| setup::check_port(n).map(|()| n)) {
+                let kind = self.plan.kind();
+                let port = self.port.text().parse::<u16>().map_err(|_| setup::ports_allowed(kind).to_owned());
+                match port.and_then(|n| setup::check_port(n, kind).map(|()| n)) {
                     Ok(n) => {
                         self.port_err.clear();
                         self.plan.port = n;

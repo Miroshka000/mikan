@@ -10,7 +10,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result, anyhow, bail};
 
-use crate::config::Config;
+use crate::config::{Config, Kind};
 use crate::lock::{self, Wait};
 use crate::system::{self, Proto};
 use crate::{DIR, acme, docker, hello, host, release};
@@ -21,7 +21,7 @@ mod random;
 mod sandbox;
 
 pub use files::postgres_env;
-pub use plan::{Event, Options, Outcome, Plan, Step, check_host, check_port};
+pub use plan::{Event, Options, Outcome, Plan, Step, check_host, check_port, ports_allowed};
 pub use random::{free_port, token};
 pub use sandbox::{image_version, node_port};
 
@@ -246,10 +246,9 @@ fn run(plan: &Plan, tx: &Sender<Event>) -> StepResult<()> {
             });
         }
         if plan.firewall {
-            let panel_port = (!node).then_some(plan.port);
             // A node's API port may be opened for its panel's address alone.
-            let open_api = api_port.filter(|_| plan.panel_ip.is_none());
-            let opened = host::open(&host::rules(panel_port, open_api)).and_then(|on| match (on, api_port, plan.panel_ip) {
+            let port = if node { api_port.filter(|_| plan.panel_ip.is_none()) } else { Some(plan.port) };
+            let opened = host::open(&host::rules(plan.kind(), port)).and_then(|on| match (on, api_port, plan.panel_ip) {
                 (true, Some(p), Some(ip)) => host::allow_from(ip, p).map(|()| true),
                 _ => Ok(on),
             });
@@ -279,7 +278,7 @@ fn run(plan: &Plan, tx: &Sender<Event>) -> StepResult<()> {
 
     let hello = step(tx, Step::Start, || {
         let since = SystemTime::now();
-        docker::compose_run(&["up", "-d"])?;
+        docker::up(plan.kind())?;
         wait_ready(api_port, Duration::from_secs(90))?;
         note(tx, Step::Start, "running");
         // A node tells how its first contact with the panel went; a panel has no one to
@@ -300,14 +299,12 @@ fn run(plan: &Plan, tx: &Sender<Event>) -> StepResult<()> {
         Some(key) => node_port80(system::port_owner(80, Proto::Tcp).as_deref(), node_host(&image, key).as_deref()),
         None => None,
     };
-    let outcome = match creds {
-        Some(c) => {
-            Outcome { version, node_port: None, url: c.url, login: c.login, password: c.password.unwrap_or_default(), acme, hello, port80 }
-        }
-        None => {
-            Outcome { version, node_port: api_port, url: String::new(), login: String::new(), password: String::new(), acme, hello, port80 }
-        }
+    let (node_port, url, login, password) = match creds {
+        Some(c) => (None, c.url, c.login, c.password.unwrap_or_default()),
+        None => (api_port, String::new(), String::new(), String::new()),
     };
+    let alone = plan.kind() == Kind::PanelAlone;
+    let outcome = Outcome { version, node_port, alone, url, login, password, acme, hello, port80 };
     let _ = tx.send(Event::Finished(Box::new(outcome)));
     Ok(())
 }
@@ -403,6 +400,13 @@ pub fn wait_ready(node_port: Option<u16>, limit: Duration) -> Result<()> {
     }
 }
 
+/// Where a panel alone has its nodes, said once it is installed.
+pub const ALONE_NODES: &str = concat!(
+    "Its nodes run on other servers: the panel's Servers page gives each one its install command. A node on this server too: ",
+    crate::localnode::command!(),
+    "\n"
+);
+
 /// What a finished install tells the admin, for the terminal: the link and the login whole,
 /// for copying from any terminal. The installer's last screen shows the password; without
 /// with_password it stays out of the terminal's scrollback.
@@ -427,8 +431,9 @@ pub fn summary(o: &Outcome, with_password: bool) -> String {
             } else {
                 "shown on the installer's last screen only; a new one: mikan reset-password".to_owned()
             };
+            let (what, nodes) = if o.alone { (": the panel alone, with no node on this server.", ALONE_NODES) } else { (".", "") };
             format!(
-                "mikan {} is running.\n\n  Panel     {}\n  Login     {}\n  Password  {password}\n\nCommands on this server: mikan (menu), mikan status, mikan doctor, mikan update",
+                "mikan {} is running{what}\n\n  Panel     {}\n  Login     {}\n  Password  {password}\n\n{nodes}Commands on this server: mikan (menu), mikan status, mikan doctor, mikan update",
                 o.version, o.url, o.login
             )
         }
@@ -507,7 +512,7 @@ fn plain(opts: Options, earlier: Option<Config>) -> Result<()> {
     if let Some(env) = &earlier {
         plan = plan.resumed(env);
     }
-    let checks = system::checks_for(plan.node(), plan.resume);
+    let checks = system::checks_for(plan.kind(), plan.resume);
     for c in &checks {
         crate::out(&format!("{} {:<16} {}", mark(c.level), c.label, c.detail));
     }
@@ -527,7 +532,7 @@ fn plain(opts: Options, earlier: Option<Config>) -> Result<()> {
         // An install that continues has its port from the first run, where it was checked
         // (and the panel may hold it now).
         if !plan.resume {
-            check_port(plan.port).map_err(|why| anyhow!("--port {}: {why}", plan.port))?;
+            check_port(plan.port, plan.kind()).map_err(|why| anyhow!("--port {}: {why}", plan.port))?;
         }
         crate::out(&format!("Server address: {}", plan.host));
         if !plan.domain.is_empty() {
@@ -565,7 +570,8 @@ fn plain(opts: Options, earlier: Option<Config>) -> Result<()> {
             Event::Log(_) | Event::Done(_) => {}
             Event::Failed(s, e) => bail!("{}: {e}", s.label()),
             Event::Finished(o) => {
-                if o.node_port.is_none() {
+                // The camouflage sites are the panel's own node's: a panel alone has none.
+                if plan.kind() == Kind::Panel {
                     crate::sites::auto(crate::out);
                 }
                 // Plain mode has no screen to show the password on: the terminal is the place.
@@ -596,6 +602,7 @@ mod tests {
         let shown = Outcome {
             version: "0.4.4".into(),
             node_port: None,
+            alone: false,
             url: "https://h:1/x/".into(),
             login: "l".into(),
             password: "p4ssw0rd".into(),
@@ -610,6 +617,11 @@ mod tests {
         assert!(!after_tui.contains("p4ssw0rd") && after_tui.contains("last screen only"));
         let lost = Outcome { password: String::new(), ..shown.clone() };
         assert!(summary(&lost, true).contains("mikan reset-password") && !summary(&lost, true).contains("shown once"));
+        assert!(after_tui.starts_with("mikan 0.4.4 is running.\n") && !after_tui.contains("Servers page"));
+        // a panel alone is told where its nodes go, and how one comes on this server
+        let alone = summary(&Outcome { alone: true, ..shown.clone() }, false);
+        assert!(alone.starts_with("mikan 0.4.4 is running: the panel alone, with no node on this server.\n"), "{alone}");
+        assert!(alone.contains(&format!("{ALONE_NODES}Commands on this server")) && alone.contains(crate::localnode::COMMAND), "{alone}");
         // a rule for Let's Encrypt left to the admin comes last
         let report = acme::Report::other("apache2");
         let with_acme = summary(&Outcome { acme: Some(report.clone()), ..shown }, false);
@@ -623,6 +635,7 @@ mod tests {
         let silent = Outcome {
             version: "0.5.0.6".into(),
             node_port: Some(31234),
+            alone: false,
             url: String::new(),
             login: String::new(),
             password: String::new(),

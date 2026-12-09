@@ -11,7 +11,7 @@ use anyhow::{Context, Result, bail};
 use super::archive::archive_stopped;
 use super::check::{check_archive, drop_leftovers, extract, new_stage, verify_tree};
 use super::{DUMP, PRE_RESTORE, RESTORE_DUMP, SQLITE, SQLITE_COPY, SQLITE_SHM, SQLITE_WAL, panel_name};
-use crate::config::{self, Config};
+use crate::config::{self, Config, Kind};
 use crate::lock::{self, Wait};
 use crate::ops::Install;
 use crate::panelfs::{self, Dir};
@@ -227,6 +227,22 @@ fn real_data_dirs(root: &Path) -> Result<()> {
     Ok(())
 }
 
+/// What a restore whose settings brought the panel's own node back, or took it away, says of
+/// it; a node that came back gets its ports in ufw, as an install opens them.
+fn changed_kind(before: Kind, restored: &Install, say: &mut dyn FnMut(&str)) {
+    match (before, restored.kind()) {
+        (Kind::PanelAlone, Kind::Panel) => {
+            say("The backup is of a panel with its own node: the node runs on this server now.");
+            crate::localnode::open_ports(restored, say);
+        }
+        (Kind::Panel, Kind::PanelAlone) => say(&format!(
+            "The backup is of a panel alone: the node of this server is stopped and its container removed, its data stay in data/node. A node here again: {}",
+            crate::localnode::COMMAND
+        )),
+        _ => {}
+    }
+}
+
 /// Replaces the data with a backup's. The archive is checked first and unpacked aside; the
 /// current data go to a pre-restore archive before anything changes, and a restore that
 /// fails half way puts them back. no_db_snapshot leaves the current PostgreSQL data out of
@@ -289,7 +305,7 @@ pub fn restore(file: &Path, no_db_snapshot: bool, say: &mut dyn FnMut(&str)) -> 
     let _critical = signals::critical();
     let again = |say: &mut dyn FnMut(&str)| {
         let _back = signals::steadfast();
-        if let Err(e) = docker::compose_run(&["up", "-d"]) {
+        if let Err(e) = docker::up(install.kind()) {
             say(&format!("mikan did not start again: {e:#}"));
         }
         if !install.node
@@ -346,24 +362,29 @@ pub fn restore(file: &Path, no_db_snapshot: bool, say: &mut dyn FnMut(&str)) -> 
             )));
         }
     }
-    let started = (|| -> Result<()> {
+    // The server as the archive's settings make it: they may bring the panel's own node back,
+    // or take it away (MIKAN_LOCAL_NODE).
+    let started = (|| -> Result<Install> {
+        let restored = Install::load()?;
+        let kind = restored.kind();
         if postgres {
             // The backup may carry the compose file of an older mikan: it gets the current one.
-            docker::ensure_compose(root, &Config::load(root)?)?;
-            panelfs::layout(root, true)?;
+            docker::ensure_compose(root, &restored.config)?;
+            panelfs::layout(root, kind)?;
             docker::postgres_ready()?;
             let source = if items.iter().any(|(_, r)| *r == RESTORE_DUMP) { RESTORE_DUMP } else { SQLITE };
             docker::database(&["restore", &format!("/{source}")])?;
         } else if install.node {
-            docker::ensure_compose(root, &Config::load(root)?)?;
-            panelfs::layout(root, false)?;
+            docker::ensure_compose(root, &restored.config)?;
+            panelfs::layout(root, kind)?;
         } else {
             // Back on SQLite with the compose file it went back to, which may mount all of
             // data/: it is not sealed, and the panel reads its database itself on start.
-            panelfs::own_dirs(root, true)?;
+            panelfs::own_dirs(root, kind)?;
         }
-        docker::compose_run(&["up", "-d"])?;
-        setup::wait_ready(Install::load()?.node_port(), Duration::from_secs(90))
+        docker::up(kind)?;
+        setup::wait_ready(restored.node_port(), Duration::from_secs(90))?;
+        Ok(restored)
     })();
     // A full copy of the database with its secrets: the archive keeps it, data/panel not.
     if items.iter().any(|(_, r)| *r == RESTORE_DUMP)
@@ -372,15 +393,19 @@ pub fn restore(file: &Path, no_db_snapshot: bool, say: &mut dyn FnMut(&str)) -> 
     {
         say(&format!("Remove {} by hand: {e:#}", root.join(RESTORE_DUMP).display()));
     }
-    if let Err(e) = started {
-        let _back = signals::steadfast();
-        let _ = docker::compose_run(&["stop", "panel"]);
-        return Err(e.context(format!(
-            "the backup is in place but mikan does not start; the data before it are in {}: mikan restore {}",
-            snap.display(),
-            snap.display()
-        )));
-    }
+    let restored = match started {
+        Ok(restored) => restored,
+        Err(e) => {
+            let _back = signals::steadfast();
+            let _ = docker::compose_run(&["stop", "panel"]);
+            return Err(e.context(format!(
+                "the backup is in place but mikan does not start; the data before it are in {}: mikan restore {}",
+                snap.display(),
+                snap.display()
+            )));
+        }
+    };
+    changed_kind(install.kind(), &restored, say);
     // The containers run on config.json and secrets/: .env, put back for the swap, goes.
     // An SQLite server keeps it, as its compose.yaml reads it.
     if (postgres || install.node)
@@ -447,6 +472,31 @@ mod tests {
         let env = fs::read_to_string(d.join(config::LEGACY)).unwrap();
         assert_eq!(env.matches("MIKAN_IMAGE=").count(), 1, "{env}");
         assert!(env.contains("MIKAN_IMAGE=ghcr.io/miroshka000/mikan@sha256:aa\n") && !env.contains("ZZZ"), "{env}");
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    // MIKAN_LOCAL_NODE is the archive's, as every setting it knows: a panel alone comes back
+    // alone. A restore that changes what the server runs says so, and a node that came back
+    // gets its ports as the settings let it.
+    #[test]
+    fn a_panel_alone_comes_back_alone() {
+        let d = tmpdir("alone-settings");
+        file(&d, config::FILE, r#"{"PANEL_PORT":"443","MIKAN_LOCAL_NODE":"off","MIKAN_UFW":"0"}"#);
+        let archived = archived_settings(&d).unwrap();
+        assert_eq!(archived.kind(), Kind::PanelAlone);
+        let mut said = Vec::new();
+        changed_kind(Kind::Panel, &Install { config: archived, node: false }, &mut |l| said.push(l.to_owned()));
+        assert!(said.len() == 1 && said[0].contains("a panel alone") && said[0].ends_with(crate::localnode::COMMAND), "{said:?}");
+        let with_node = Install { config: Config::from_env_text("x", "PANEL_PORT=2053\nMIKAN_UFW=0\n").unwrap(), node: false };
+        said.clear();
+        changed_kind(Kind::PanelAlone, &with_node, &mut |l| said.push(l.to_owned()));
+        assert!(
+            said.len() == 2 && said[0].contains("the node runs on this server now") && said[1].starts_with("ufw is left alone"),
+            "{said:?}"
+        );
+        said.clear();
+        changed_kind(Kind::Panel, &with_node, &mut |l| said.push(l.to_owned()));
+        assert!(said.is_empty(), "nothing changed, nothing said");
         fs::remove_dir_all(&d).unwrap();
     }
 

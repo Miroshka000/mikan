@@ -155,8 +155,8 @@ impl Wizard {
     }
 
     fn start_checks(&mut self) {
-        let node = self.node();
-        self.checks = Task::start(move || system::checks(node));
+        let (node, kind) = (self.node(), self.plan.kind());
+        self.checks = Task::start(move || system::checks(kind));
         if !node && self.host.value.is_empty() && !self.detect.running() {
             self.detect = Task::start(net::public_ipv4);
         }

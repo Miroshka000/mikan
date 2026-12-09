@@ -702,8 +702,8 @@ fn handing_data_to_the_panel_leaves_support_to_root() {
     fs::create_dir_all(d.join("data/panel/tls")).unwrap();
     fs::create_dir_all(d.join("data/node")).unwrap();
     fs::write(d.join("data/panel/tls/k"), "k").unwrap();
-    crate::panelfs::own_dirs(&d, true).unwrap();
-    crate::panelfs::own_dirs(&d, true).unwrap();
+    crate::panelfs::own_dirs(&d, crate::config::Kind::Panel).unwrap();
+    crate::panelfs::own_dirs(&d, crate::config::Kind::Panel).unwrap();
     let uid = |p: &str| fs::metadata(d.join(p)).unwrap().uid();
     assert_eq!(uid("data/panel/tls/k"), PANEL_UID);
     assert_eq!(uid("data/panel/support"), 0);

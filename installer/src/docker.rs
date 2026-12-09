@@ -11,7 +11,7 @@ use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 
 use crate::DIR;
-use crate::config::{Config, write_private};
+use crate::config::{Config, Kind, write_private};
 use crate::dockerrepo::Repo;
 use crate::system::output;
 
@@ -180,12 +180,42 @@ secrets:
   node_join: {file: ./secrets/node_join}
 "#;
 
-/// The compose file of this installer for a panel or a node, with the server's settings
-/// in it: ${KEY} and ${KEY:-default} take config's values (never a secret's).
+/// The compose file of this installer for a panel, with or without its node, or for a node,
+/// with the server's settings in it: ${KEY} and ${KEY:-default} take config's values (never
+/// a secret's).
 pub fn compose_text(config: &Config) -> Result<String> {
-    let node = config.get("MIKAN_MODE") == Some("node");
-    fill(if node { NODE_COMPOSE } else { PANEL_COMPOSE }, config)
+    match config.kind() {
+        Kind::Panel => fill(PANEL_COMPOSE, config),
+        Kind::PanelAlone => fill(&panel_alone_compose()?, config),
+        Kind::Node => fill(NODE_COMPOSE, config),
+    }
 }
+
+/// The panel alone (MIKAN_LOCAL_NODE=off): PANEL_COMPOSE without the node's service, the
+/// panel's wait for it and the socket they share, and the panel told it has no node of its
+/// own. Made of PANEL_COMPOSE, so that the two never differ in anything else.
+fn panel_alone_compose() -> Result<String> {
+    let start = PANEL_COMPOSE.find(NODE_SERVICE).context("compose.yaml: no node service to leave out")?;
+    let end = PANEL_COMPOSE.find(PANEL_SERVICE).filter(|e| *e > start).context("compose.yaml: no panel service after the node's")?;
+    let mut text = [&PANEL_COMPOSE[..start], &PANEL_COMPOSE[end..]].concat();
+    for (from, to) in [
+        ("      node: {condition: service_started}\n", ""),
+        ("      MIKAN_NODE_SOCKET: /run/mikan/node.sock\n", "      MIKAN_LOCAL_NODE: \"off\"\n"),
+        ("\"run:/run/mikan\", ", ""),
+        ("  run: {}\n", ""),
+    ] {
+        // Each is in the rest once: one that is gone would leave a half-cut file.
+        if text.matches(from).count() != 1 {
+            bail!("compose.yaml: {from:?} is not in the panel's service once");
+        }
+        text = text.replacen(from, to, 1);
+    }
+    Ok(text)
+}
+
+/// Where the node's service and the panel's begin in PANEL_COMPOSE.
+const NODE_SERVICE: &str = "  node:\n";
+const PANEL_SERVICE: &str = "  panel:\n";
 
 fn fill(template: &str, config: &Config) -> Result<String> {
     let mut out = String::with_capacity(template.len());
@@ -413,6 +443,14 @@ pub const COMPOSE_LIMIT: Duration = Duration::from_secs(30 * 60);
 /// Runs a compose command and fails with its output.
 pub fn compose_run(args: &[&str]) -> Result<Output> {
     succeeded(&format!("docker compose {}", args.first().unwrap_or(&"")), output_within(compose(args), COMPOSE_LIMIT)?)
+}
+
+/// `compose up -d`: the containers of compose.yaml start, and the ones it changed are made
+/// again. Compose keeps a container whose service the file no longer has: on a panel alone
+/// that is a node a compose file of before ran (a restore of a panel-only archive), and it
+/// goes.
+pub fn up(kind: Kind) -> Result<Output> {
+    if kind.runs_node() { compose_run(&["up", "-d"]) } else { compose_run(&["up", "-d", "--remove-orphans"]) }
 }
 
 /// The longest `mikan admin …`: most answer at once; the longest are a scan of the REALITY
@@ -696,12 +734,61 @@ services:
     // compose files read is one of them.
     #[test]
     fn the_compose_files_read_known_settings() {
-        for template in [PANEL_COMPOSE, NODE_COMPOSE] {
-            for part in template.split("${").skip(1) {
-                let key = part.split(['}', ':']).next().unwrap();
+        let alone = panel_alone_compose().unwrap();
+        for template in [PANEL_COMPOSE, alone.as_str(), NODE_COMPOSE] {
+            let keys: Vec<&str> = template.split("${").skip(1).map(|part| part.split(['}', ':']).next().unwrap()).collect();
+            assert!(keys.contains(&"MIKAN_IMAGE"), "{keys:?}");
+            for key in keys {
                 assert!(crate::config::KEYS.contains(&key), "{key} is not in config::KEYS");
             }
         }
+    }
+
+    // The panel alone runs no node: no service, no wait for it, no socket or volume they share,
+    // and the panel is told so. Everything else is the panel's file of a panel with its node.
+    #[test]
+    fn a_panel_alone_has_no_node() {
+        let alone = panel_alone_compose().unwrap();
+        for gone in ["\n  node:\n", "mikan-node", "node: {condition", "MIKAN_NODE_SOCKET", "/run/mikan", "data/node", "\n  run: {}"] {
+            assert!(!alone.contains(gone), "{gone:?} in {alone}");
+        }
+        let panel = |text: &str| text.split("\n  panel:\n").nth(1).unwrap().split("\n  postgres:").next().unwrap().to_owned();
+        assert_eq!(
+            panel(&alone),
+            panel(PANEL_COMPOSE)
+                .replace("      node: {condition: service_started}\n", "")
+                .replace("      MIKAN_NODE_SOCKET: /run/mikan/node.sock\n", "      MIKAN_LOCAL_NODE: \"off\"\n")
+                .replace("\"run:/run/mikan\", ", "")
+        );
+        assert!(panel(&alone).contains("    depends_on:\n      postgres: {condition: service_healthy}\n"), "{alone}");
+        assert!(panel(&alone).contains("volumes: [\"./data/panel:/data/panel\", \"pg-run:/run/postgresql:ro\"]"), "{alone}");
+        let from_postgres = |text: &str| text.split("\n  postgres:").nth(1).unwrap().to_owned();
+        assert_eq!(from_postgres(&alone), from_postgres(PANEL_COMPOSE).replace("  run: {}\n", ""), "the database is the same");
+        assert!(alone.ends_with("volumes:\n  pg-run: {}\n  pg-data: {}\n\nsecrets:\n  database_url: {file: ./secrets/database_url}\n  postgres_password: {file: ./secrets/postgres_password}\n"));
+        assert!(alone.starts_with(&PANEL_COMPOSE[..PANEL_COMPOSE.find(NODE_SERVICE).unwrap()]), "the same head");
+    }
+
+    // The settings choose the file: "off" the panel alone, anything else the panel with its node
+    // as it always was; going from one to the other rewrites compose.yaml.
+    #[test]
+    fn the_settings_choose_the_panels_compose_file() {
+        let d = tmpdir("alone");
+        let mut config = panel_config(&d);
+        let with_node = compose_text(&config).unwrap();
+        assert_eq!(with_node, fill(PANEL_COMPOSE, &config).unwrap());
+        config.set(crate::config::LOCAL_NODE, "on").unwrap();
+        assert_eq!(compose_text(&config).unwrap(), with_node, "only off takes the node away");
+        config.set(crate::config::LOCAL_NODE, "off").unwrap();
+        let alone = compose_text(&config).unwrap();
+        assert!(!alone.contains("${") && alone.contains("MIKAN_LOCAL_NODE: \"off\"") && !alone.contains("node.sock"), "{alone}");
+        assert!(alone.contains("MIKAN_PANEL_LISTEN: 0.0.0.0:2053") && alone.contains("image: ghcr.io/x@sha256:ab"), "{alone}");
+        assert!(ensure_compose(&d, &config).unwrap().is_some());
+        assert_eq!(fs::read_to_string(d.join("compose.yaml")).unwrap(), alone);
+        assert!(fs::read_to_string(d.join(crate::config::FILE)).unwrap().contains("\"MIKAN_LOCAL_NODE\": \"off\""));
+        config.remove(crate::config::LOCAL_NODE);
+        assert_eq!(ensure_compose(&d, &config).unwrap().as_deref(), Some(alone.as_str()), "the node comes back");
+        assert_eq!(fs::read_to_string(d.join("compose.yaml")).unwrap(), with_node);
+        fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
