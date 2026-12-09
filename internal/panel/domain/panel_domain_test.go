@@ -66,6 +66,14 @@ func TestFollowPanelDomain(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// A panel installed alone runs no node on its server: an own node a backup brought along
+	// keeps its sites, and following the name fails on nothing.
+	alone := NewInbounds(st, nil, func() time.Time { return now })
+	alone.SetLocalNodeOff(true)
+	if changed, err := alone.FollowPanelDomain(ctx, "A.example.com", "b.example.com"); err != nil || len(changed) != 0 {
+		t.Fatalf("a panel installed alone: %d %v", len(changed), err)
+	}
+
 	changed, err := inbounds.FollowPanelDomain(ctx, "A.example.com", "b.example.com")
 	if err != nil || len(changed) != 1 || changed[0].ID != own.ID {
 		t.Fatalf("changed %d: %v", len(changed), err)
