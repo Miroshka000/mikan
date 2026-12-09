@@ -79,20 +79,12 @@ func CreateSection(ctx context.Context, st *store.Store, groups submodel.GroupNa
 
 // UpdateSection renames section id or changes its prefix; what p leaves out stays, unchecked.
 func UpdateSection(ctx context.Context, st *store.Store, groups submodel.GroupNames, id int64, p SectionPatch) (db.ServerSection, error) {
-	if p.Name != nil {
-		name := strings.TrimSpace(*p.Name)
-		if err := checkSectionName(groups, name); err != nil {
-			return db.ServerSection{}, err
-		}
-		p.Name = &name
-	}
-	if p.Prefix != nil {
-		if err := checkSectionPrefix(*p.Prefix); err != nil {
-			return db.ServerSection{}, err
-		}
+	p, err := checkSectionPatch(groups, p)
+	if err != nil {
+		return db.ServerSection{}, err
 	}
 	var row db.ServerSection
-	err := st.Tx(ctx, func(q *db.Queries) error {
+	err = st.Tx(ctx, func(q *db.Queries) error {
 		cur, err := q.GetServerSection(ctx, id)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
@@ -116,6 +108,23 @@ func UpdateSection(ctx context.Context, st *store.Store, groups submodel.GroupNa
 		return err
 	})
 	return row, sectionWriteError(err)
+}
+
+// checkSectionPatch checks what p sets as a new section's would be, the name trimmed.
+func checkSectionPatch(groups submodel.GroupNames, p SectionPatch) (SectionPatch, error) {
+	if p.Name != nil {
+		name := strings.TrimSpace(*p.Name)
+		if err := checkSectionName(groups, name); err != nil {
+			return p, err
+		}
+		p.Name = &name
+	}
+	if p.Prefix != nil {
+		if err := checkSectionPrefix(*p.Prefix); err != nil {
+			return p, err
+		}
+	}
+	return p, nil
 }
 
 // DeleteSection deletes section id; its servers go back to none. It says how many there were.
