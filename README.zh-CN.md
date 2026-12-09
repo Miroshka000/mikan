@@ -171,7 +171,7 @@ flowchart LR
     C -. subscription .-> P
 ```
 
-面板和节点是同一个镜像里的两个进程。更新或重启面板时，VPN 不会中断。通过 **节点** 页面的加入密钥可以添加远程节点。
+面板和节点是同一个镜像里的两个进程。更新或重启面板时，VPN 不会中断。通过 **服务器** 页面的加入密钥可以添加远程节点。
 
 ## 管理服务器
 
@@ -186,8 +186,9 @@ flowchart LR
 | `mikan update` | 立即更新（先备份，失败自动回滚） |
 | `mikan backup` · `restore FILE` | 备份存放在 `/opt/mikan/backups` |
 | `mikan node …` · `mikan inbound …` | 节点和协议 |
+| `mikan local-node add` | 在未装自带节点的面板服务器上：装上面板自己的节点 |
 | `mikan targets scan` · `apply` | 服务器附近的 REALITY 伪装站点 |
-| `mikan join KEY` | 在节点上执行：从面板获取新密钥 |
+| `mikan join` | 在节点上执行：从面板获取新密钥（会询问密钥） |
 | `mikan restart` | 重启容器 |
 | `mikan doctor` | 检查服务器：Docker、端口、防火墙、时钟、DNS、磁盘 |
 | `mikan support 代码` | 面板无法访问时，把诊断发送到支持工单 |

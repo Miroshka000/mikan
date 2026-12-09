@@ -198,7 +198,7 @@ flowchart LR
 
 <div dir="rtl">
 
-پنل و نود دو فرایند از یک ایمیج‌اند. پنل را به‌روزرسانی یا راه‌اندازی مجدد کنید، VPN به کار خود ادامه می‌دهد. نودهای راه‌دور را با کلید عضویت از صفحهٔ **نودها** اضافه کنید.
+پنل و نود دو فرایند از یک ایمیج‌اند. پنل را به‌روزرسانی یا راه‌اندازی مجدد کنید، VPN به کار خود ادامه می‌دهد. نودهای راه‌دور را با کلید عضویت از صفحهٔ **سرورها** اضافه کنید.
 
 ## مدیریت سرور
 
@@ -213,8 +213,9 @@ flowchart LR
 | <span dir="ltr">`mikan update`</span> | به‌روزرسانی همین حالا (اول پشتیبان، بازگشت خودکار) |
 | <span dir="ltr">`mikan backup` · `restore FILE`</span> | پشتیبان‌ها در <span dir="ltr">`/opt/mikan/backups`</span> |
 | <span dir="ltr">`mikan node …` · `mikan inbound …`</span> | نودها و پروتکل‌ها |
+| <span dir="ltr">`mikan local-node add`</span> | روی پنلی که بدون نود خودش نصب شده: نصب نود خود پنل روی همین سرور |
 | <span dir="ltr">`mikan targets scan` · `apply`</span> | سایت‌های استتار REALITY نزدیک سرور |
-| <span dir="ltr">`mikan join KEY`</span> | روی یک نود: گرفتن کلید جدید از پنل |
+| <span dir="ltr">`mikan join`</span> | روی یک نود: گرفتن کلید جدید از پنل (کلید را می‌پرسد) |
 | <span dir="ltr">`mikan restart`</span> | راه‌اندازی مجدد کانتینرها |
 | <span dir="ltr">`mikan doctor`</span> | بررسی سرور: Docker، پورت‌ها، فایروال، ساعت، DNS، دیسک |
 | <span dir="ltr">`mikan support CODE`</span> | ارسال عیب‌یابی به تیکت پشتیبانی وقتی پنل در دسترس نیست |

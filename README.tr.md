@@ -173,7 +173,7 @@ flowchart LR
     C -. subscription .-> P
 ```
 
-Panel ve düğüm, aynı imajdan çalışan iki işlemdir. Paneli güncelleyin veya yeniden başlatın, VPN çalışmaya devam eder. **Düğümler** sayfasından bir katılma anahtarıyla uzak düğümler ekleyin.
+Panel ve düğüm, aynı imajdan çalışan iki işlemdir. Paneli güncelleyin veya yeniden başlatın, VPN çalışmaya devam eder. **Sunucular** sayfasından bir katılma anahtarıyla uzak düğümler ekleyin.
 
 ## Sunucuyu yönetme
 
@@ -188,8 +188,9 @@ Menü için `mikan` komutunu çalıştırın veya komutları doğrudan kullanın
 | `mikan update` | şimdi güncelle (önce yedek, otomatik geri alma) |
 | `mikan backup` · `restore FILE` | yedekler `/opt/mikan/backups` içinde |
 | `mikan node …` · `mikan inbound …` | düğümler ve protokoller |
+| `mikan local-node add` | kendi düğümü olmadan kurulmuş bir panelde: panelin düğümünü bu sunucuya kur |
 | `mikan targets scan` · `apply` | sunucunun yakınındaki REALITY kamuflaj siteleri |
-| `mikan join KEY` | düğümde: panelden yeni bir anahtar al |
+| `mikan join` | düğümde: panelden yeni bir anahtar al (anahtarı sorar) |
 | `mikan restart` | konteynerleri yeniden başlat |
 | `mikan doctor` | sunucuyu denetle: Docker, portlar, güvenlik duvarı, saat, DNS, disk |
 | `mikan support KOD` | panel erişilemezken tanılamayı destek talebine gönder |
