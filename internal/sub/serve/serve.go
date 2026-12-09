@@ -91,6 +91,8 @@ type Config struct {
 	Mode    routing.Mode
 	Rules   []routing.Rule // the admin's own Clash rules, checked (routing.ServedRules)
 	Routes  routing.Routes // services, direct apps and DNS (settings.KeyRoutes)
+	// Sections are the admin's sections of servers in their order; a host's Section names one.
+	Sections []model.Section
 	// Templates are the admin's own profiles of the cores, the subscription templates; the
 	// one a profile is made of (Template) takes the place of Groups, Mode, Rules and Routes.
 	// A simple one keeps the built-in profile and takes the place of Mode, Rules and Routes

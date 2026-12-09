@@ -20,6 +20,10 @@ type Proxy struct {
 	// Host is the id of the inbound's host the proxy reaches it at (model.Host.ID); 0: the
 	// template's own, of an inbound without hosts.
 	Host int64
+	// Section is the section of that host (Host.Section); 0: none. It only shapes the
+	// profile, so it stays out of JSON and with it out of the servers' fingerprint
+	// (serve.ConnFingerprint): moving a server to another section is no new connection.
+	Section int64 `json:"-"`
 	// NoAuto keeps the server out of the automatic choice: its inbound's word (the node's is
 	// Node.NoAuto).
 	NoAuto bool
