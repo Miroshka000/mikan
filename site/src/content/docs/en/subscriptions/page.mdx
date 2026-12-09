@@ -52,9 +52,9 @@ The subscription recognizes the app by its User-Agent header and serves the matc
 Xray configs for Happ and INCY, and the `xray` value of the `?format=` parameter, are new in 0.5.2.1.
 :::
 
-Each app gets only the protocols it can run, see [the table in presets](/mikan/en/protocols/presets/#who-gets-what). You can also set the format by hand with the parameter `?format=clash`, `singbox`, `xray`, `uri` or `html`. Every header and field the subscription reads and sends is described in the [Subscription specification](/mikan/en/subscriptions/spec/).
+Each app gets only the protocols it can run, see [the table in presets](/mikan/en/protocols/presets/#who-gets-what). You can also set the format by hand with the parameter `?format=clash`, `singbox`, `xray`, `uri` or `html`. Every header and field the subscription reads and sends is described in the [Subscription specification](/mikan/en/subscriptions/spec/), and which apps show what of them in [Compatible apps](/mikan/en/subscriptions/compatible-apps/).
 
-Apps refresh the subscription hourly, which is how new ports and keys reach clients on their own.
+Apps refresh the subscription hourly, which is how new ports and keys reach clients on their own. A client group may set an interval of its own, 1 to 168 hours, see [Client groups](/mikan/en/billing/groups/#appearance).
 
 ### Order, download buttons and guides
 
@@ -130,7 +130,7 @@ For example, `{brand} · until {date}` becomes "mikan · until 10.11.2026". An u
 
 ## Announcement
 
-The **Announcement** and **Announcement link** (https:// or tg://) are shown inside Happ, v2RayTun and ClashFest. The variables from the table above work here too.
+The **Announcement** and **Announcement link** (https:// or tg://) are shown on the subscription page and in the Mini App: there the announcement takes up to 10 lines and 1000 characters, with its line breaks, blank lines and indents. Up to 200 characters go to the apps: INCY, Mikan, Kabosu and SMProxy show up to 5 lines with their indents, and the other apps get the announcement as one line (Happ and v2RayTun do not show line breaks). Which apps show the announcement is in [Compatible apps](/mikan/en/subscriptions/compatible-apps/). The variables from the table above work here too.
 
 ## When a subscription does not work
 
