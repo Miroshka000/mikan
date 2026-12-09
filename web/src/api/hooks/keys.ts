@@ -20,6 +20,8 @@ export const qk = {
   inbounds: ["inbounds"] as const,
   // Under the inbounds: a change of any of them (or of their addresses) moves the list.
   serverOrder: ["inbounds", "order"] as const,
+  // The sections of servers: their names and order; which server is in one is the servers' own.
+  sections: ["sections"] as const,
   presets: ["presets"] as const,
   inboundSchema: ["inbound-schema"] as const,
   overview: ["overview"] as const,

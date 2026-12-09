@@ -9,7 +9,8 @@ import { t } from "../i18n";
  * the keyboard, where the list is one stop of Tab: the arrows go from item to item, Space
  * picks one up, the arrows move it, Space drops it, Escape puts it back (motion's Reorder).
  * A move made with the keyboard is read out. The order is the caller's draft: onReorder
- * gets every step of a drag, onDrop the moment the item is let go.
+ * gets every step of a drag, onDrop the moment the item is let go. A fixed item (a heading of
+ * the items under it) does not move itself: the items moved past it go over or under it.
  */
 export function SortableList<T extends number | string>({
   values,
@@ -17,6 +18,8 @@ export function SortableList<T extends number | string>({
   onDrop,
   label,
   nameOf,
+  placeOf,
+  fixed,
   disabled,
   className,
   children,
@@ -32,6 +35,13 @@ export function SortableList<T extends number | string>({
   label: string;
   /** An item's name, for screen readers: what tells it from the others. */
   nameOf: (v: T) => string;
+  /**
+   * Where an item stands in order, read out after its name: its place among them all by
+   * default. A list with headings says the place under its heading.
+   */
+  placeOf?: (order: T[], v: T) => string;
+  /** The items that do not move themselves: no handle, Space does not pick them up. */
+  fixed?: (v: T) => boolean;
   /** The order is on its way to the panel: nothing moves meanwhile. */
   disabled?: boolean;
   className?: string;
@@ -49,11 +59,43 @@ export function SortableList<T extends number | string>({
   // A drag reads nothing out: whoever drags sees where the item goes.
   const byKeys = useRef(false);
   const total = values.length;
-  const say = (order: T[], moved: T) => setSaid(t("reorder.moved", { name: nameOf(moved), n: order.indexOf(moved) + 1, total }));
+  const say = (order: T[], moved: T) =>
+    setSaid(placeOf ? t("reorder.movedTo", { name: nameOf(moved), place: placeOf(order, moved) }) : t("reorder.moved", { name: nameOf(moved), n: order.indexOf(moved) + 1, total }));
+  const labelOf = (v: T, i: number) => {
+    if (fixed?.(v)) return nameOf(v);
+    return placeOf ? t("reorder.itemAt", { name: nameOf(v), place: placeOf(values, v) }) : t("reorder.item", { name: nameOf(v), n: i + 1, total });
+  };
+  const isFixed = (key: string) => !!fixed && values.some((v) => String(v) === key && fixed(v));
   // The keys motion takes: on an item itself, without Alt, Ctrl or Cmd.
   const itemKey = (e: KeyboardEvent | FocusEvent) => {
     const el = e.target as HTMLElement;
     return el.classList?.contains("sortable-item") ? (el.dataset.key ?? null) : null;
+  };
+  // Space picks the item up, or drops the one up.
+  const pickUp = (key: string) => {
+    const dropped = grabbed === key;
+    from.current = dropped ? null : values;
+    putBack.current = false;
+    setGrabbed(dropped ? null : key);
+    if (dropped) onDrop?.();
+  };
+  // Escape puts the item up back where it was.
+  const putBackGrabbed = (e: KeyboardEvent) => {
+    // A window around takes Escape first and marks it handled (it stays open for it), and
+    // motion skips a handled key: the order goes back here, and leaving the item drops it.
+    const back = from.current;
+    const item = values.find((v) => String(v) === grabbed);
+    putBack.current = true;
+    if (e.defaultPrevented && back && item !== undefined) {
+      onReorder(back);
+      say(back, item);
+      const el = e.target as HTMLElement;
+      el.blur();
+      el.focus({ preventScroll: true });
+      requestAnimationFrame(() => keepInSight(el));
+    }
+    from.current = null;
+    setGrabbed(null);
   };
   return (
     <>
@@ -71,30 +113,12 @@ export function SortableList<T extends number | string>({
         onKeyDownCapture={(e: KeyboardEvent) => {
           const key = itemKey(e);
           byKeys.current = key !== null && !e.altKey && !e.ctrlKey && !e.metaKey && (e.key.startsWith("Arrow") || e.key === "Escape" || e.key === " ");
-          if (!byKeys.current || disabled) return;
-          if (e.key === " " && !e.repeat) {
-            const dropped = grabbed === key;
-            from.current = dropped ? null : values;
-            putBack.current = false;
-            setGrabbed(dropped ? null : key);
-            if (dropped) onDrop?.();
-          } else if (e.key === "Escape" && grabbed !== null) {
-            // A window around takes Escape first and marks it handled (it stays open for it), and
-            // motion skips a handled key: the order goes back here, and leaving the item drops it.
-            const back = from.current;
-            const item = values.find((v) => String(v) === grabbed);
-            putBack.current = true;
-            if (e.defaultPrevented && back && item !== undefined) {
-              onReorder(back);
-              say(back, item);
-              const el = e.target as HTMLElement;
-              el.blur();
-              el.focus({ preventScroll: true });
-              requestAnimationFrame(() => keepInSight(el));
-            }
-            from.current = null;
-            setGrabbed(null);
-          }
+          if (!byKeys.current || key === null) return;
+          // A fixed item is not picked up: motion leaves a key already handled alone.
+          if (e.key === " " && isFixed(key)) e.preventDefault();
+          else if (disabled) return;
+          else if (e.key === " " && !e.repeat) pickUp(key);
+          else if (e.key === "Escape" && grabbed !== null) putBackGrabbed(e);
         }}
         onBlurCapture={(e: FocusEvent) => {
           if (itemKey(e) === grabbed) {
@@ -119,7 +143,7 @@ export function SortableList<T extends number | string>({
         }}
       >
         {values.map((v, i) => (
-          <SortableItem key={v} value={v} label={t("reorder.item", { name: nameOf(v), n: i + 1, total })} describedBy={keysId} grabbed={grabbed === String(v)} disabled={disabled} onDrop={onDrop}>
+          <SortableItem key={v} value={v} label={labelOf(v, i)} describedBy={keysId} grabbed={grabbed === String(v)} fixed={fixed?.(v)} disabled={disabled} onDrop={onDrop}>
             {children(v, i)}
           </SortableItem>
         ))}
@@ -156,6 +180,7 @@ function SortableItem<T extends number | string>({
   label,
   describedBy,
   grabbed,
+  fixed,
   disabled,
   onDrop,
   children,
@@ -164,6 +189,7 @@ function SortableItem<T extends number | string>({
   label: string;
   describedBy: string;
   grabbed: boolean;
+  fixed?: boolean;
   disabled?: boolean;
   onDrop?: () => void;
   children: ReactNode;
@@ -174,14 +200,15 @@ function SortableItem<T extends number | string>({
     <Reorder.Item
       as="li"
       value={value}
-      drag={disabled ? false : "y"}
+      drag={disabled || fixed ? false : "y"}
       dragListener={false}
       dragControls={controls}
       className="sortable-item"
       data-key={String(value)}
       data-lifted={dragging || grabbed || undefined}
+      data-fixed={fixed || undefined}
       aria-label={label}
-      aria-describedby={describedBy}
+      aria-describedby={fixed ? undefined : describedBy}
       aria-disabled={disabled || undefined}
       whileDrag={{ scale: 1.01 }}
       onDragStart={() => setDragging(true)}
@@ -191,17 +218,19 @@ function SortableItem<T extends number | string>({
       }}
     >
       {/* The handle starts a drag of the mouse or the finger; the keyboard moves the item itself. */}
-      <span
-        className="sortable-handle"
-        aria-hidden
-        onPointerDown={(e) => {
-          if (disabled) return;
-          e.preventDefault();
-          controls.start(e);
-        }}
-      >
-        <GripVertical size={18} />
-      </span>
+      {fixed ? null : (
+        <span
+          className="sortable-handle"
+          aria-hidden
+          onPointerDown={(e) => {
+            if (disabled) return;
+            e.preventDefault();
+            controls.start(e);
+          }}
+        >
+          <GripVertical size={18} />
+        </span>
+      )}
       <div className="min-w-0 flex-1">{children}</div>
     </Reorder.Item>
   );
