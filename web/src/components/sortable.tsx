@@ -208,7 +208,8 @@ function SortableItem<T extends number | string>({
       data-lifted={dragging || grabbed || undefined}
       data-fixed={fixed || undefined}
       aria-label={label}
-      aria-describedby={fixed ? undefined : describedBy}
+      // The keys are of the whole list: a heading, where Tab may stop first, tells them too.
+      aria-describedby={describedBy}
       aria-disabled={disabled || undefined}
       whileDrag={{ scale: 1.01 }}
       onDragStart={() => setDragging(true)}
