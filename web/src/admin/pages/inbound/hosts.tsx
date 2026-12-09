@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { Plus, Trash2 } from "lucide-react";
-import { useState, type KeyboardEvent } from "react";
+import { useState, type Dispatch, type KeyboardEvent, type SetStateAction } from "react";
 import { api, errorText, unwrap, type Inbound, type Schemas } from "../../../api/client";
 import { qk } from "../../../api/hooks";
 import { FingerprintSelect } from "../../../components/fingerprint-select";
@@ -167,6 +167,37 @@ function showSaved(qc: QueryClient, inbound: number, saved: Host) {
   qc.setQueryData<Host[]>(hostsKey(inbound), (list) => list?.map((h) => (h.id === saved.id ? saved : h)));
 }
 
+/** How a form of an address saves it (send), and what its row does once saved. */
+type OwnSave<T extends OwnForm> = {
+  send: (body: Schemas["HostInput"]) => Promise<Host>;
+  setF: Dispatch<SetStateAction<T>>;
+  setErrors: (errors: Record<string, string>) => void;
+  saved: () => void;
+};
+
+/**
+ * The save of a form of an address of inbound. Saved, the list shows the panel's answer at once
+ * and the section picked goes (unpicked); refused, the refusal is said under the fields, and one
+ * over a section deleted elsewhere lets the pick go too (sectionGone).
+ */
+function useOwnSave<T extends OwnForm>(inbound: number, { send, setF, setErrors, saved }: OwnSave<T>) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  return useMutation({
+    mutationFn: send,
+    onSuccess: (host, body) => {
+      toast.ok(t("inbounds.hosts.saved"));
+      showSaved(qc, inbound, host);
+      setF(unpicked(body.section_id));
+      saved();
+    },
+    onError: (e, body) => {
+      onFormError(e, toast, (fields) => setErrors(formErrors(fields)));
+      if (sectionGone(qc, e)) setF(unpicked(body.section_id));
+    },
+  });
+}
+
 /**
  * The hosts of an inbound: the places its clients reach it at. The default one is the
  * inbound's own address for clients (the proxy block above), shown here and changed there;
@@ -217,31 +248,18 @@ function describe(h: Host, inbound: Inbound): string {
  */
 function DefaultHostRow({ inbound, host }: { inbound: Inbound; host: Host }) {
   const qc = useQueryClient();
-  const toast = useToast();
   const [f, setF] = useState<OwnForm>(() => formOf(host));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const can = ownFieldsOf(inbound);
-  const save = useMutation({
-    mutationFn: (form: OwnForm) =>
-      unwrap(
-        api.PUT("/api/v1/inbounds/{id}/hosts/{host_id}", {
-          params: { path: { id: inbound.id, host_id: host.id } },
-          body: { address: host.address, port: host.port, sni: host.sni, host: host.host, fingerprint: host.fingerprint, ...ownBody(form, can) },
-        }),
-      ),
-    onSuccess: (saved, form) => {
-      toast.ok(t("inbounds.hosts.saved"));
-      showSaved(qc, inbound.id, saved);
-      setF(unpicked(form.section));
-      void qc.invalidateQueries({ queryKey: qk.inbounds });
-    },
-    onError: (e, form) => {
-      onFormError(e, toast, (fields) => setErrors(formErrors(fields)));
-      if (sectionGone(qc, e)) setF(unpicked(form.section));
-    },
+  const save = useOwnSave(inbound.id, {
+    send: (body) => unwrap(api.PUT("/api/v1/inbounds/{id}/hosts/{host_id}", { params: { path: { id: inbound.id, host_id: host.id } }, body })),
+    setF,
+    setErrors,
+    saved: () => void qc.invalidateQueries({ queryKey: qk.inbounds }),
   });
+  const submit = () => save.mutate({ address: host.address, port: host.port, sni: host.sni, host: host.host, fingerprint: host.fingerprint, ...ownBody(f, can) });
   return (
-    <div className="space-y-3 rounded-lg border border-[var(--hairline)] p-3" onKeyDown={saveOnEnter(() => !save.isPending && save.mutate(f))}>
+    <div className="space-y-3 rounded-lg border border-[var(--hairline)] p-3" onKeyDown={saveOnEnter(() => !save.isPending && submit())}>
       <div className="text-sm">
         <span className="font-semibold">{t("inbounds.hosts.default")}</span> <span className="mono text-[var(--ink-500)]">{describe(host, inbound)}</span>
         <p className="text-xs text-[var(--ink-500)]">{t("inbounds.hosts.defaultHint")}</p>
@@ -259,7 +277,7 @@ function DefaultHostRow({ inbound, host }: { inbound: Inbound; host: Host }) {
         inbound={inbound}
         section={host.section_id}
       />
-      <Button type="button" size="sm" variant="primary" loading={save.isPending} onClick={() => save.mutate(f)}>
+      <Button type="button" size="sm" variant="primary" loading={save.isPending} onClick={submit}>
         {t("common.save")}
       </Button>
     </div>
@@ -435,21 +453,14 @@ function HostRow({ inbound, initial, section, defaultFingerprint, onDone }: { in
     void qc.invalidateQueries({ queryKey: qk.serverOrder });
     onDone?.();
   };
-  const save = useMutation({
-    mutationFn: (body: Schemas["HostInput"]) =>
+  const save = useOwnSave(inbound.id, {
+    send: (body) =>
       f.id
         ? unwrap(api.PUT("/api/v1/inbounds/{id}/hosts/{host_id}", { params: { path: { id: inbound.id, host_id: f.id } }, body }))
         : unwrap(api.POST("/api/v1/inbounds/{id}/hosts", { params: { path: { id: inbound.id } }, body })),
-    onSuccess: (saved, body) => {
-      toast.ok(t("inbounds.hosts.saved"));
-      showSaved(qc, inbound.id, saved);
-      setF(unpicked(body.section_id));
-      done();
-    },
-    onError: (e, body) => {
-      onFormError(e, toast, (fields) => setErrors(formErrors(fields)));
-      if (sectionGone(qc, e)) setF(unpicked(body.section_id));
-    },
+    setF,
+    setErrors,
+    saved: done,
   });
   const remove = useMutation({
     mutationFn: () => unwrap(api.DELETE("/api/v1/inbounds/{id}/hosts/{host_id}", { params: { path: { id: inbound.id, host_id: f.id } } })),
