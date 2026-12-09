@@ -166,10 +166,10 @@ func (cfg Config) WithRouting(r Routing) Config {
 }
 
 // Profile is the profile of the proxies ps as cfg sets it for every core: the admin's rules
-// as they are saved, the routes, the nodes and the hosts kept out of the tunnel. The App
-// and the rules its core parses (mihomo.RulesFor) are the Clash profile's to set.
+// as they are saved, the routes, the nodes, the sections and the hosts kept out of the tunnel.
+// The App and the rules its core parses (mihomo.RulesFor) are the Clash profile's to set.
 func (cfg Config) Profile(ps []model.Proxy) profile.Profile {
-	return profile.Profile{Proxies: ps, Nodes: cfg.Nodes, Direct: cfg.direct(ps), Rules: cfg.Rules, Routes: cfg.Routes, Lang: cfg.Lang}
+	return profile.Profile{Proxies: ps, Nodes: cfg.Nodes, Direct: cfg.direct(ps), Sections: cfg.Sections, Rules: cfg.Rules, Routes: cfg.Routes, Lang: cfg.Lang}
 }
 
 // direct are the hosts ps' profile keeps out of the tunnel: the panel's, and those of the
@@ -502,6 +502,7 @@ func (h *Handler) proxies(f *profileFetch, app apps.App, keys proto.Slot, ins []
 		names = Values(f.u, bound(cfg, f.count, texts...), cfg, h.now())
 	}
 	proxies := build.Proxies(build.Profile{Keys: keys, Inbounds: ins, Nodes: cfg.Nodes, Fingerprint: cfg.Fingerprint, Fragment: cfg.Fragment, Vars: names, Seed: f.u.Token, Groups: cfg.Groups.WithDefaults(cfg.Lang),
+		Sections: cfg.Sections,
 		Skip: func(in model.Inbound, err error) {
 			ex.trace.skip(in, err)
 			h.Warn("skip/"+strconv.FormatInt(in.ID, 10)+"/"+err.Error(), "subscription: an inbound is left out of the profiles", "inbound", in.Label, "err", err)
