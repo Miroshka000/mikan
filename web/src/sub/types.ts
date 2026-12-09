@@ -48,10 +48,19 @@ export type Info = {
   pools?: { name: string; limit?: number; used: number; extra?: number }[];
   /** The servers of the user's connections, by their names. */
   locations?: string[];
+  /**
+   * The subscriber's servers by the sections of servers they are in (#347), named as in its
+   * Clash profile, in its order: the ones in none first (name ""), then each section with some.
+   * Absent when none of them is in a section.
+   */
+  sections?: ServerSection[];
   /** The announcement the apps show, with the user's values in it. */
   announce?: string;
   announce_url?: string;
 };
+
+/** A block of the servers block: a section's heading ("": the servers in none, no heading) and its servers' names. */
+export type ServerSection = { name: string; servers: string[] };
 
 /** `name` is the device's own name (the subscriber's or the admin's); "" shows what the app reported. */
 export type Device = { id: number; name: string; os: string; os_version: string; model: string; app: string; shared: boolean; created_at: string; last_seen: string; used?: number };

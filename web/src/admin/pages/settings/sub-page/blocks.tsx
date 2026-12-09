@@ -105,6 +105,8 @@ export function BlocksSection({ config, set, errors, announce, lang, setLang }: 
               {b.type === "promo" ? <p className="mt-2 pl-13 text-xs text-[var(--ink-500)]">{t("telegram.promoBlockHint")}</p> : null}
               {/* The Mini App's sales follow this block, the bot's do not: said where it is switched. */}
               {b.type === "shop" ? <p className="mt-2 pl-13 text-xs text-[var(--ink-500)]">{t("settings.page.shopBlockHint")}</p> : null}
+              {/* With sections of servers the block lists the servers by them, not the nodes: said where it is switched. */}
+              {b.type === "locations" ? <p className="mt-2 pl-13 text-xs text-[var(--ink-500)]">{t("settings.page.locationsBlockHint")}</p> : null}
               {expanded && b.type !== "status" ? (
                 <div id={panel} className="mt-3 border-t border-[var(--hairline)] pt-3">
                   <BlockSetup block={b} index={i} setBlock={(patch) => setBlock(i, patch)} errors={errors} lang={lang} />
