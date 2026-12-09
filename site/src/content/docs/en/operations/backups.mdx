@@ -40,6 +40,8 @@ Of the archive's settings (`config.json`, `secrets/`, `.env`) only the ones mika
 
 An archive with only the database (like a backup from Telegram) restores only the database, while settings, certificates and adapters stay as they are. Old SQLite backups restore onto a PostgreSQL panel too. A restore replaces the whole database.
 
+A panel without its own node ("Panel only" install, since 0.5.3.0) takes the database of a panel that had one too. The own node from it does not run and its protocols are in no subscription, and its card in **Servers** shows the command that puts a node on the panel's server, see [Panel without its own node](/mikan/en/nodes/nodes/#panel-without-its-own-node).
+
 ## Backups to Telegram
 
 **Telegram → Infrastructure → Backups to Telegram**: every day at the chosen hour (UTC) the panel sends an encrypted database backup to the admin chat. You need to connect the admin chat, see [Alerts](/mikan/en/operations/alerts/).

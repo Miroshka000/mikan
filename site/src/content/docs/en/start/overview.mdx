@@ -15,7 +15,7 @@ Three small containers from one image run on the server:
 - **Node**: Citrus is built into it as a library. It accepts client connections and counts traffic.
 - **PostgreSQL 18**: the panel's database.
 
-The panel and the node run separately, so updating or restarting the panel does not drop the VPN. The panel server always has its own node, and remote nodes on other servers connect with a key.
+The panel and the node run separately, so updating or restarting the panel does not drop the VPN. The panel's server usually runs its own node too, and remote nodes on other servers connect with a key. Since 0.5.3.0 the panel can also be installed without its own node: the VPN then runs on remote nodes alone, see [Panel without its own node](/mikan/en/nodes/nodes/#panel-without-its-own-node).
 
 ```text
 Browser ── HTTPS, secret link ──▶ mikan panel

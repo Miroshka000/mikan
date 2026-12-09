@@ -126,7 +126,7 @@ mikan inbound add hysteria2 --port 20000-20100 --node 2
 mikan inbound set vless-xhttp --port 2443
 ```
 
-On the panel server the new port is opened in ufw automatically, and the node picks up the changes within 30 seconds.
+On the panel server the new port is opened in ufw automatically, and the node picks up the changes within 30 seconds. Without `--node` the connection goes to the panel's own node; on a panel without its own node, name one.
 
 ## Camouflage sites from the command line
 
