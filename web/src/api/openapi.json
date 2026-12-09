@@ -9650,7 +9650,8 @@
               "list_unsupported",
               "dns_policy_unsupported",
               "category_missing",
-              "target_empty"
+              "target_empty",
+              "section_renamed"
             ],
             "type": "string"
           },
@@ -9663,7 +9664,7 @@
             "type": "string"
           },
           "group": {
-            "description": "О чём заметка: группа, условие TYPE,VALUE или логическое правило, список, ключ политики DNS, сервер, geosite:NAME или цель node:\u003cid\u003e, inbound:\u003cid\u003e, proto:\u003cтип\u003e",
+            "description": "О чём заметка: группа, условие TYPE,VALUE или логическое правило, список, ключ политики DNS, сервер, geosite:NAME, цель node:\u003cid\u003e, inbound:\u003cid\u003e, proto:\u003cтип\u003e или раздел",
             "type": "string"
           }
         },
