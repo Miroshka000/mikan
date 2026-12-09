@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { Plus, Trash2 } from "lucide-react";
 import { useState, type KeyboardEvent } from "react";
 import { api, errorText, unwrap, type Inbound, type Schemas } from "../../../api/client";
@@ -16,7 +16,7 @@ import { formErrors, looseErrors, onFormError } from "../../../lib/fields";
 import { TITLE_VARS, unknownVars } from "../../../lib/title-vars";
 import { typedPort } from "../../../lib/validate";
 import { hostGroupsBody, HostGroupsField, type HostGroups } from "./host-groups";
-import { HostSectionField } from "./host-section";
+import { HostSectionField, sectionGone, unpicked } from "./host-section";
 
 type Host = Schemas["HostView"];
 
@@ -162,6 +162,11 @@ function ownBody(f: OwnForm, can: OwnFieldsCan): Pick<Schemas["HostInput"], "nam
 
 const hostsKey = (id: number) => [...qk.inbounds, id, "hosts"] as const;
 
+/** A saved address in its protocol's list at once, as the panel answered: the fields that read the list show it. */
+function showSaved(qc: QueryClient, inbound: number, saved: Host) {
+  qc.setQueryData<Host[]>(hostsKey(inbound), (list) => list?.map((h) => (h.id === saved.id ? saved : h)));
+}
+
 /**
  * The hosts of an inbound: the places its clients reach it at. The default one is the
  * inbound's own address for clients (the proxy block above), shown here and changed there;
@@ -217,21 +222,26 @@ function DefaultHostRow({ inbound, host }: { inbound: Inbound; host: Host }) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const can = ownFieldsOf(inbound);
   const save = useMutation({
-    mutationFn: () =>
+    mutationFn: (form: OwnForm) =>
       unwrap(
         api.PUT("/api/v1/inbounds/{id}/hosts/{host_id}", {
           params: { path: { id: inbound.id, host_id: host.id } },
-          body: { address: host.address, port: host.port, sni: host.sni, host: host.host, fingerprint: host.fingerprint, ...ownBody(f, can) },
+          body: { address: host.address, port: host.port, sni: host.sni, host: host.host, fingerprint: host.fingerprint, ...ownBody(form, can) },
         }),
       ),
-    onSuccess: () => {
+    onSuccess: (saved, form) => {
       toast.ok(t("inbounds.hosts.saved"));
+      showSaved(qc, inbound.id, saved);
+      setF(unpicked(form.section));
       void qc.invalidateQueries({ queryKey: qk.inbounds });
     },
-    onError: (e) => onFormError(e, toast, (fields) => setErrors(formErrors(fields))),
+    onError: (e, form) => {
+      onFormError(e, toast, (fields) => setErrors(formErrors(fields)));
+      if (sectionGone(qc, e)) setF(unpicked(form.section));
+    },
   });
   return (
-    <div className="space-y-3 rounded-lg border border-[var(--hairline)] p-3" onKeyDown={saveOnEnter(() => !save.isPending && save.mutate())}>
+    <div className="space-y-3 rounded-lg border border-[var(--hairline)] p-3" onKeyDown={saveOnEnter(() => !save.isPending && save.mutate(f))}>
       <div className="text-sm">
         <span className="font-semibold">{t("inbounds.hosts.default")}</span> <span className="mono text-[var(--ink-500)]">{describe(host, inbound)}</span>
         <p className="text-xs text-[var(--ink-500)]">{t("inbounds.hosts.defaultHint")}</p>
@@ -249,7 +259,7 @@ function DefaultHostRow({ inbound, host }: { inbound: Inbound; host: Host }) {
         inbound={inbound}
         section={host.section_id}
       />
-      <Button type="button" size="sm" variant="primary" loading={save.isPending} onClick={() => save.mutate()}>
+      <Button type="button" size="sm" variant="primary" loading={save.isPending} onClick={() => save.mutate(f)}>
         {t("common.save")}
       </Button>
     </div>
@@ -421,6 +431,8 @@ function HostRow({ inbound, initial, section, defaultFingerprint, onDone }: { in
   const uid = `host-${inbound.id}-${initial.id || "new"}`;
   const done = () => {
     void qc.invalidateQueries({ queryKey: hostsKey(inbound.id) });
+    // The order of the servers lists the address in its section, and the page editor's preview by it.
+    void qc.invalidateQueries({ queryKey: qk.serverOrder });
     onDone?.();
   };
   const save = useMutation({
@@ -428,11 +440,16 @@ function HostRow({ inbound, initial, section, defaultFingerprint, onDone }: { in
       f.id
         ? unwrap(api.PUT("/api/v1/inbounds/{id}/hosts/{host_id}", { params: { path: { id: inbound.id, host_id: f.id } }, body }))
         : unwrap(api.POST("/api/v1/inbounds/{id}/hosts", { params: { path: { id: inbound.id } }, body })),
-    onSuccess: () => {
+    onSuccess: (saved, body) => {
       toast.ok(t("inbounds.hosts.saved"));
+      showSaved(qc, inbound.id, saved);
+      setF(unpicked(body.section_id));
       done();
     },
-    onError: (e) => onFormError(e, toast, (fields) => setErrors(formErrors(fields))),
+    onError: (e, body) => {
+      onFormError(e, toast, (fields) => setErrors(formErrors(fields)));
+      if (sectionGone(qc, e)) setF(unpicked(body.section_id));
+    },
   });
   const remove = useMutation({
     mutationFn: () => unwrap(api.DELETE("/api/v1/inbounds/{id}/hosts/{host_id}", { params: { path: { id: inbound.id, host_id: f.id } } })),
