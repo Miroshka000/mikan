@@ -41,8 +41,8 @@ var codeSources = []struct {
 	{"internal/panel/subpage", []*regexp.Regexp{regexp.MustCompile(`"([a-z][a-z0-9_]*)",\s*[^,()"]*\)`), regexp.MustCompile(`errors\.New\("([a-z][a-z0-9_]*)"\)`)}},
 	// The server's routing: its refusals (domain.RoutingError, RoutingInUseError) and the geo
 	// bases' failed downloads (geo.Base.Error). There a literal that starts with routing_ is a
-	// code and nothing else.
-	{"internal/panel/domain", []*regexp.Regexp{routingCode}},
+	// code and nothing else. The sections of servers: the fields they refuse (sections.go).
+	{"internal/panel/domain", []*regexp.Regexp{routingCode, sectionCode}},
 	{"internal/panel/geo", []*regexp.Regexp{routingCode}},
 }
 
@@ -50,6 +50,7 @@ var (
 	failCode    = regexp.MustCompile(`\bfail\(\s*"([a-z][a-z0-9_]*)"\s*[,)]`)
 	structCode  = regexp.MustCompile(`\bCode:\s*"([a-z][a-z0-9_]*)"\s*[,}]`)
 	routingCode = regexp.MustCompile(`"(routing_[a-z0-9_]+)"`)
+	sectionCode = regexp.MustCompile(`\bfieldErr\([^\n]*"(section_[a-z0-9_]+)"\)`)
 )
 
 // codesByText reach the web as text with no literal the scan sees.

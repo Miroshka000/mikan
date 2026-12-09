@@ -118,6 +118,9 @@ func LoadConfig(ctx context.Context, d ConfigDeps) (Config, error) {
 	if cfg.Templates, cfg.Routings, err = LoadTemplates(ctx, d.Q, groups.WithDefaults(lang)); err != nil {
 		return Config{}, err
 	}
+	if cfg.Sections, err = loadSections(ctx, d.Q); err != nil {
+		return Config{}, err
+	}
 	if cfg.Binding, err = set.On(ctx, settings.DeviceBinding); err != nil {
 		return Config{}, err
 	}

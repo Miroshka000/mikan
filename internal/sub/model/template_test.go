@@ -8,18 +8,19 @@ import (
 )
 
 // A group's ask narrows the user's servers by node (name or id), by protocol (mihomo's ss
-// is shadowsocks) and by name; what it leaves empty narrows nothing.
+// is shadowsocks), by section (name or id) and by name; what it leaves empty narrows nothing.
 func TestAskTake(t *testing.T) {
 	nodes := []Node{{ID: 1, Name: "🇳🇱 Нидерланды"}, {ID: 2, Name: "🇺🇸 США"}}
+	sections := []Section{{ID: 5, Name: "Быстрые"}, {ID: 3, Name: "Резерв"}}
 	ps := []Proxy{
-		{Name: "🇳🇱 VLESS", Node: 1, Type: "vless"},
+		{Name: "🇳🇱 VLESS", Node: 1, Type: "vless", Section: 5},
 		{Name: "🇳🇱 Shadowsocks", Node: 1, Type: "shadowsocks"},
-		{Name: "🇺🇸 VLESS", Node: 2, Type: "vless"},
-		{Name: "🇺🇸 Hysteria2", Node: 2, Type: "hysteria2"},
+		{Name: "🇺🇸 VLESS", Node: 2, Type: "vless", Section: 5},
+		{Name: "🇺🇸 Hysteria2", Node: 2, Type: "hysteria2", Section: 3},
 	}
 	names := func(a Ask) []string {
 		t.Helper()
-		got, err := a.Take(ps, nodes)
+		got, err := a.Take(ps, nodes, sections)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -41,13 +42,37 @@ func TestAskTake(t *testing.T) {
 		{"ss is shadowsocks", Ask{Types: []string{"SS"}}, []string{"🇳🇱 Shadowsocks"}},
 		{"node and type", Ask{Nodes: []string{"2"}, Types: []string{"vless"}}, []string{"🇺🇸 VLESS"}},
 		{"by name", Ask{Filter: "Hysteria|Shadow"}, []string{"🇳🇱 Shadowsocks", "🇺🇸 Hysteria2"}},
+		{"a section by name", Ask{Sections: []string{"Быстрые"}}, []string{"🇳🇱 VLESS", "🇺🇸 VLESS"}},
+		{"sections by name and id", Ask{Sections: []string{"3", "Быстрые"}}, []string{"🇳🇱 VLESS", "🇺🇸 VLESS", "🇺🇸 Hysteria2"}},
+		{"a section nobody has", Ask{Sections: []string{"быстрые"}}, nil},
+		{"section and node", Ask{Sections: []string{"5"}, Nodes: []string{"🇺🇸 США"}}, []string{"🇺🇸 VLESS"}},
+		{"section and name", Ask{Sections: []string{"Быстрые", "Резерв"}, Filter: "^🇺🇸"}, []string{"🇺🇸 VLESS", "🇺🇸 Hysteria2"}},
+		{"no section", Ask{Sections: []string{"0"}}, []string{"🇳🇱 Shadowsocks"}},
+		{"no section and one", Ask{Sections: []string{"Резерв", "0"}}, []string{"🇳🇱 Shadowsocks", "🇺🇸 Hysteria2"}},
 	} {
 		if got := names(c.ask); !slices.Equal(got, c.want) {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
-	if _, err := (Ask{Filter: "("}).Take(ps, nodes); err == nil {
+	if _, err := (Ask{Filter: "("}).Take(ps, nodes, sections); err == nil {
 		t.Fatal("a filter that is no regular expression is taken")
+	}
+
+	// The word 0 is the servers of no section; a section named so is asked for by its id.
+	zero := append(slices.Clone(sections), Section{ID: 8, Name: "0"})
+	ps = append(ps, Proxy{Name: "🇺🇸 TUIC", Node: 2, Type: "tuic", Section: 8})
+	for word, want := range map[string][]string{"0": {"🇳🇱 Shadowsocks"}, "8": {"🇺🇸 TUIC"}} {
+		got, err := Ask{Sections: []string{word}}.Take(ps, nodes, zero)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, x := range got {
+			names = append(names, x.Name)
+		}
+		if !slices.Equal(names, want) {
+			t.Errorf("sections: [%s] with a section named 0: %v, want %v", word, names, want)
+		}
 	}
 }
 
@@ -85,6 +110,16 @@ func TestReadAsk(t *testing.T) {
 	// A Clash template's YAML reads a node's id as an int.
 	if a, ok := ReadAsk(map[string]any{"nodes": []any{2, "🇺🇸 США"}}, nil); !ok || !slices.Equal(a.Nodes, []string{"2", "🇺🇸 США"}) {
 		t.Fatalf("YAML: %+v %v", a, ok)
+	}
+	// The sections, a list or one word, by name or id.
+	if a, ok := ReadAsk(map[string]any{"sections": []any{"Быстрые", 3, json.Number("7")}}, nil); !ok || !slices.Equal(a.Sections, []string{"Быстрые", "3", "7"}) {
+		t.Fatalf("sections: %+v %v", a, ok)
+	}
+	if a, ok := ReadAsk(map[string]any{"sections": "Резерв", "types": "vless"}, nil); !ok || !slices.Equal(a.Sections, []string{"Резерв"}) {
+		t.Fatalf("one section: %+v %v", a, ok)
+	}
+	if _, ok := ReadAsk(map[string]any{"sections": map[string]any{"name": "Резерв"}}, nil); ok {
+		t.Fatal("sections of no list are taken")
 	}
 	if _, ok := ReadAsk(map[string]any{"node": "1"}, nil); ok {
 		t.Fatal("a typo is taken")

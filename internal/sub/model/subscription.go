@@ -115,6 +115,8 @@ type Host struct {
 	// Hidden: the host is not for this user (the panel shows it to some states of the
 	// subscriptions, or to the trial's or the others' alone); the profile leaves it out.
 	Hidden bool
+	// Section is the section the server is in (Section.ID); 0: none.
+	Section int64
 }
 
 // GroupNames are the proxy-group names Clash-family apps show; the admin can rename them.

@@ -38,10 +38,12 @@ func (t *template) take() proto.Template {
 
 // servers are the proxies of p to make, in the panel's order. They come node by node in the
 // nodes' order, in a node the inbounds', in an inbound its hosts', and then go to the places
-// of their hosts (placed). An inbound that cannot be rendered is left out and told to Skip.
+// of their hosts and sections (placed). An inbound that cannot be rendered is left out and
+// told to Skip.
 func (p Profile) servers() []server {
 	var out []server
 	multi := len(p.Nodes) > 1
+	rank := p.ranks()
 	for _, n := range p.Nodes {
 		for _, in := range p.Inbounds {
 			if in.Node != n.ID {
@@ -72,19 +74,35 @@ func (p Profile) servers() []server {
 			}
 			tpl := &template{t: t}
 			for _, h := range hosts(in, p.Seed, proto.ClientSNI(t)) {
+				if rank[h.section] == 0 {
+					h.section = 0 // a section the profile does not know: none
+				}
 				out = append(out, server{n: n, in: in, tpl: tpl, port: port, spec: spec, base: base, h: h})
 			}
 		}
 	}
-	return placed(out)
+	return placed(out, rank)
+}
+
+// ranks are the places of p's sections by their ids, from 1; none (0) and a section that is
+// not among them have none.
+func (p Profile) ranks() map[int64]int {
+	out := make(map[int64]int, len(p.Sections))
+	for i, s := range p.Sections {
+		if _, seen := out[s.ID]; !seen && s.ID != 0 {
+			out[s.ID] = i + 1
+		}
+	}
+	return out
 }
 
 // placed puts list, in the order the servers come, in the order of their hosts' places
-// (model.Host.Order). A tie keeps the order they came in: a host added to an inbound takes the
+// (model.Host.Order), the servers of a section after those of none, section by section by
+// their ranks (#347). A tie keeps the order they came in: a host added to an inbound takes the
 // place of its last one, a new inbound that of its node's last server. A server without a
 // place (0: a profile of no panel, an inbound reached at its template alone) keeps the place
 // of the one before it, so a profile without places comes as it is.
-func placed(list []server) []server {
+func placed(list []server, rank map[int64]int) []server {
 	last := int64(0)
 	for i := range list {
 		if list[i].h.order == 0 {
@@ -93,6 +111,8 @@ func placed(list []server) []server {
 			last = list[i].h.order
 		}
 	}
-	slices.SortStableFunc(list, func(a, b server) int { return cmp.Compare(a.h.order, b.h.order) })
+	slices.SortStableFunc(list, func(a, b server) int {
+		return cmp.Or(cmp.Compare(rank[a.h.section], rank[b.h.section]), cmp.Compare(a.h.order, b.h.order))
+	})
 	return list
 }

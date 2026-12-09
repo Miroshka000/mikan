@@ -396,6 +396,7 @@ func New(d Deps) (http.Handler, huma.API, error) {
 	h.registerCatalog()
 	h.registerInbounds()
 	h.registerSubOrder()
+	h.registerSections()
 	h.registerTargets()
 	h.registerPosture()
 	h.registerSitePage()

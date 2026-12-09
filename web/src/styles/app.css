@@ -374,6 +374,10 @@
   .sortable-handle:active { cursor: grabbing; }
   .sortable-item[aria-disabled="true"] .sortable-handle { cursor: default; color: var(--ink-300); }
   .sortable-item[aria-disabled="true"] .sortable-handle:hover { background: none; }
+  /* A heading among the items (a section of servers, server-order/): no card of its own, the
+     items under it are its. */
+  .sortable-item[data-fixed] { min-height: 44px; margin-top: 8px; padding: 4px 4px 4px 12px; border-color: transparent; background: none; box-shadow: none; }
+  .sortable-item[data-fixed]:first-child { margin-top: 0; }
   /* The services as a board of where they go (settings/routing/board.tsx): the services that
      follow the mode across the top, a column of each place under them. A column makes no
      stacking context of its own, so a tile dragged out of it stays over the others. */

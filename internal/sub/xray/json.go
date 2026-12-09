@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"mikan/internal/sub/apps"
+	"mikan/internal/sub/build"
 	"mikan/internal/sub/mihomo"
 	"mikan/internal/sub/model"
 	"mikan/internal/sub/profile"
@@ -183,7 +184,10 @@ func unmatched(when []routing.Match) (routing.Match, bool) {
 // tags, so the tags are numbered to one width: no tag begins with another.
 type tagged struct {
 	name, tag string
-	out       map[string]any
+	// shown is the name its config of the list goes by: name with its section's prefix
+	// (build.Prefixed). The groups and the asks know it by name.
+	shown string
+	out   map[string]any
 }
 
 // rule is a rule as xray carries it: one xray rule or two of the fields, to the target.
@@ -197,7 +201,7 @@ type rule struct {
 // none (or of another core's).
 func planOf(p profile.Profile, g model.GroupNames, m routing.Mode, t model.Template) (plan, error) {
 	g = g.WithDefaults(p.Lang)
-	outs, carried := outboundsOf(p.Proxies, p.App)
+	outs, carried := outboundsOf(p)
 	if len(outs) == 0 {
 		return plan{}, model.ErrNoProxies
 	}
@@ -216,15 +220,16 @@ func planOf(p profile.Profile, g model.GroupNames, m routing.Mode, t model.Templ
 	return clashPlan(parts, g, outs, p.Routes.Servers), nil
 }
 
-// outboundsOf are the outbounds of the proxies xray carries, tagged, and those proxies,
-// for the app a (App.TakesFragmentMask).
-func outboundsOf(ps []model.Proxy, a apps.App) (outs []tagged, carried []model.Proxy) {
-	width := len(strconv.Itoa(len(ps)))
-	mask := a.TakesFragmentMask()
-	for _, x := range ps {
+// outboundsOf are the outbounds of the proxies of p xray carries, tagged and shown with their
+// sections' prefixes, and those proxies, for p's app (App.TakesFragmentMask).
+func outboundsOf(p profile.Profile) (outs []tagged, carried []model.Proxy) {
+	width := len(strconv.Itoa(len(p.Proxies)))
+	mask := p.App.TakesFragmentMask()
+	shown := build.Prefixed(p.Proxies, p.Sections)
+	for i, x := range p.Proxies {
 		tag := fmt.Sprintf("proxy-%0*d", width, len(outs)+1)
 		if o, ok := outbound(x, tag, mask); ok {
-			outs = append(outs, tagged{name: x.Name, tag: tag, out: o})
+			outs = append(outs, tagged{name: x.Name, shown: shown[i].Name, tag: tag, out: o})
 			carried = append(carried, x)
 		}
 	}
@@ -260,7 +265,8 @@ func builtin(p profile.Profile, g model.GroupNames, m routing.Mode, outs []tagge
 	}
 	// An own rule xray has no form of makes no group either.
 	own := slices.DeleteFunc(slices.Clone(in.Own), func(r routing.Rule) bool { return fields(r.When, routing.Common) == nil })
-	gs := routing.BuildGroups(p.Proxies, p.Nodes, g, in.Servers, in.Servers.XrayBalance(), routes, own, p.Lang)
+	// The sections have no groups here: the list of configs names their servers with their prefixes.
+	gs := routing.BuildGroups(p.Proxies, p.Nodes, nil, g, in.Servers, in.Servers.XrayBalance(), routes, own, p.Lang)
 	pl := plan{outbounds: outs, groups: gs.List, dns: in.Resolvers(), servers: in.Servers,
 		choice: map[string]bool{g.Main: true, model.AliasGroup: true}, dropped: left.dropped, empty: gs.EmptyNotes(core)}
 	pre, routed, tail, final := in.Sequence(p.Direct, routes, gs.Resolve)
@@ -343,7 +349,8 @@ func (pl plan) names() map[string]bool {
 }
 
 // configs are the configs of the list: the automatic groups among the main group's choices
-// (a group that is a balancer of its own, not a select of one), then the servers.
+// (a group that is a balancer of its own, not a select of one), then the servers, each by
+// the name it is shown by.
 func (pl plan) configs() []map[string]any {
 	b := pl.balancing()
 	var out []map[string]any
@@ -353,7 +360,7 @@ func (pl plan) configs() []map[string]any {
 		}
 	}
 	for _, o := range pl.outbounds {
-		out = append(out, pl.config(o.name, Ref{Tag: o.tag}, b))
+		out = append(out, pl.config(o.shown, Ref{Tag: o.tag}, b))
 	}
 	return out
 }

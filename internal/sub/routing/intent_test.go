@@ -72,7 +72,7 @@ func TestIntentSequence(t *testing.T) {
 		{Rules: []Match{{Type: "GEOSITE", Value: "youtube"}}, To: Target{Kind: ToMain}},
 		{Rules: []Match{{Type: "DOMAIN-SUFFIX", Value: "ads.example"}}, To: Target{Kind: ToReject}},
 	}
-	gs := BuildGroups([]model.Proxy{{Name: "US", Node: 2}, {Name: "NL", Node: 1}}, nil, model.GroupNames{Main: "VPN", Auto: "Auto"},
+	gs := BuildGroups([]model.Proxy{{Name: "US", Node: 2}, {Name: "NL", Node: 1}}, nil, nil, model.GroupNames{Main: "VPN", Auto: "Auto"},
 		Servers{}, Balance{Type: model.URLTest}, routes, in.Own, "en")
 	var asked []int
 	to := func(t Target, route int) Target {

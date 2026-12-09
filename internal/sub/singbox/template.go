@@ -15,7 +15,7 @@ import (
 // the apps get what the admin wrote, with the user's servers in it. The panel adds them to
 // outbounds after the template's own, tagged by their names (an own outbound of a server's
 // name stays in its place), and fills the groups that ask for them: a selector or an
-// urltest with "mikan": {} takes every server, narrowed by nodes, types and filter
+// urltest with "mikan": {} takes every server, narrowed by nodes, types, sections and filter
 // (model.Ask), after the outbounds it lists itself. A group left with none gets REJECT, an
 // outbound that refuses every connection: closed, not open. The panel's and the nodes'
 // hosts go direct ahead of the template's route rules, after its sniff and DNS hijack.
@@ -63,7 +63,7 @@ func templateConfig(p profile.Profile, src string) (map[string]any, []model.Prox
 	}
 	reject := false
 	for _, x := range own.list {
-		rejected, err := fillAsk(x.(map[string]any), carried, p.Nodes)
+		rejected, err := fillAsk(x.(map[string]any), carried, p.Nodes, p.Sections)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -140,7 +140,7 @@ func serversOf(ps []model.Proxy, taken map[string]bool) (servers []any, carried 
 // fillAsk gives the template's outbound o, when it is a group that asks for servers (mikan),
 // those of carried it asks for after its own members; rejected: it was left with none and
 // got rejectTag.
-func fillAsk(o map[string]any, carried []model.Proxy, nodes []model.Node) (rejected bool, err error) {
+func fillAsk(o map[string]any, carried []model.Proxy, nodes []model.Node, sections []model.Section) (rejected bool, err error) {
 	v, asks := o["mikan"]
 	if !asks {
 		return false, nil
@@ -150,7 +150,7 @@ func fillAsk(o map[string]any, carried []model.Proxy, nodes []model.Node) (rejec
 		return false, model.TemplateErr("template_ask", tag)
 	}
 	ask, ok := model.ReadAsk(v, nil)
-	picked, err := ask.Take(carried, nodes)
+	picked, err := ask.Take(carried, nodes, sections)
 	if !ok || err != nil {
 		return false, model.TemplateErr("template_ask", tag)
 	}

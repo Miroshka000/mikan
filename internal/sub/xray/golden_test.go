@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"mikan/internal/sub/build"
 	"mikan/internal/sub/model"
 	"mikan/internal/sub/routing"
 	"mikan/internal/sub/subtest"
@@ -67,4 +68,20 @@ func goldenXray(t *testing.T, u subtest.User, groups model.GroupNames, mode rout
 	}
 	subtest.Golden(t, file, append(raw, '\n'))
 	t.Run("xray", func(t *testing.T) { corecheck.Xray(t, raw) })
+}
+
+// The share links and the xray JSON profile of a user with servers in sections (#347): a
+// section's servers go by their names with its prefix. The xray JSON is of the mode All alone.
+func TestGoldenSections(t *testing.T) {
+	for _, v := range subtest.SectionVariants {
+		t.Run(v.Name, func(t *testing.T) {
+			u := v.Base()
+			links, _, err := Links(build.Prefixed(u.Proxies(), u.Build.Sections))
+			if err != nil {
+				t.Fatal(err)
+			}
+			subtest.Golden(t, v.Name+".uri.txt", []byte(links+"\n"))
+			goldenXray(t, v.User(), v.Groups, routing.All, model.Template{}, v.Name+"_"+string(routing.All)+".xray.json")
+		})
+	}
 }

@@ -951,7 +951,8 @@ func TestHappRoutingOfTheClashTemplate(t *testing.T) {
 // Clash profile's to set.
 func TestConfigProfile(t *testing.T) {
 	cfg := Config{Nodes: []model.Node{{ID: 1}}, Direct: []string{"203.0.113.7"}, Rules: []routing.Rule{{}},
-		Routes: routing.Routes{Services: map[string]string{"youtube": routing.TargetVPN}}, Lang: "ru"}
+		Routes: routing.Routes{Services: map[string]string{"youtube": routing.TargetVPN}}, Lang: "ru",
+		Sections: []model.Section{{ID: 3, Name: "Быстрые"}}}
 	p := reflect.ValueOf(cfg.Profile([]model.Proxy{{Name: "NL"}}))
 	for i := range p.NumField() {
 		if name := p.Type().Field(i).Name; name != "App" && p.Field(i).IsZero() {

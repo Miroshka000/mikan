@@ -70,6 +70,9 @@ type Host struct {
 	// every client, and no Groups.
 	GroupMode string
 	Groups    []int64
+	// Section is the section of servers the host is in (#347, sections.go), 0 for none; nil
+	// leaves it as it is, none for a new host.
+	Section *int64
 }
 
 // HostChoicesMax bounds a host's more addresses and TLS names each.
@@ -158,8 +161,9 @@ func (s *Inbounds) AddHost(ctx context.Context, id int64, h Host) (db.InboundHos
 		if err := checkHost(in.Config, h); err != nil {
 			return err
 		}
-		// The groups before the inbound: a group's deletion takes its row, then the hosts'.
-		if err := LockGroups(ctx, q, "groups", h.Groups...); err != nil {
+		// The groups and the section before the inbound: their deletion takes their rows, then
+		// the hosts'.
+		if err := lockHostRefs(ctx, q, h); err != nil {
 			return err
 		}
 		if _, err := q.LockInbound(ctx, id); err != nil {
@@ -169,9 +173,10 @@ func (s *Inbounds) AddHost(ctx context.Context, id int64, h Host) (db.InboundHos
 		if err := q.LockSubOrder(ctx); err != nil {
 			return err
 		}
+		section := h.section()
 		row, err = q.AddInboundHost(ctx, db.AddInboundHostParams{InboundID: id, Address: h.Address, Port: int64(h.Port), Sni: h.SNI, Host: h.Host, Fingerprint: h.Fingerprint,
 			Alpn: h.ALPN, IpVersion: h.IPVersion, Mux: h.Mux, MuxProtocol: h.MuxProtocol, MuxPadding: h.MuxPadding, Cdn: h.CDN, Name: h.Name, Addresses: h.Addresses, Snis: h.SNIs, States: h.States, Trial: h.Trial,
-			GroupMode: h.GroupMode, Groups: h.Groups, Fragment: h.Fragment})
+			GroupMode: h.GroupMode, Groups: h.Groups, Fragment: h.Fragment, SectionID: sql.NullInt64{Int64: section, Valid: section != 0}})
 		return err
 	})
 	return row, err
@@ -216,7 +221,10 @@ func (s *Inbounds) UpdateHost(ctx context.Context, id, hostID int64, h Host) (db
 		if err := checkHost(in.Config, h); err != nil {
 			return err
 		}
-		if err := LockGroups(ctx, q, "groups", h.Groups...); err != nil {
+		if err := lockHostRefs(ctx, q, h); err != nil {
+			return err
+		}
+		if err := setHostSection(ctx, q, id, hostID, h); err != nil {
 			return err
 		}
 		row, err = q.UpdateInboundHost(ctx, db.UpdateInboundHostParams{ID: hostID, InboundID: id, Address: h.Address, Port: int64(h.Port), Sni: h.SNI, Host: h.Host, Fingerprint: h.Fingerprint,
@@ -273,17 +281,48 @@ type defaultHost struct {
 	h  Host
 }
 
-// write writes the fields; the groups they name are locked first in the transaction (lock).
+// write writes the fields; the groups and the section they name are locked first in the
+// transaction (lock).
 func (d defaultHost) write(ctx context.Context, q *db.Queries, inboundID int64) error {
+	if err := setHostSection(ctx, q, inboundID, d.id, d.h); err != nil {
+		return err
+	}
 	return q.SetInboundHostOptions(ctx, db.SetInboundHostOptionsParams{ID: d.id, InboundID: inboundID,
 		Alpn: d.h.ALPN, IpVersion: d.h.IPVersion, Mux: d.h.Mux, MuxProtocol: d.h.MuxProtocol, MuxPadding: d.h.MuxPadding, Cdn: d.h.CDN, Name: d.h.Name, Addresses: d.h.Addresses, Snis: d.h.SNIs, States: d.h.States, Trial: d.h.Trial,
 		GroupMode: d.h.GroupMode, Groups: d.h.Groups, Fragment: d.h.Fragment})
 }
 
-// lock keeps the groups the fields name until the transaction ends: first in it, as a group's
-// deletion takes its row before the hosts'.
+// lock keeps the groups and the section the fields name until the transaction ends: first in
+// it, as their deletion takes their rows before the hosts'.
 func (d defaultHost) lock(ctx context.Context, q *db.Queries) error {
-	return LockGroups(ctx, q, "groups", d.h.Groups...)
+	return lockHostRefs(ctx, q, d.h)
+}
+
+// lockHostRefs keeps the groups and the section h names (LockGroups, LockSections) until the
+// transaction ends, and refuses one that is not there.
+func lockHostRefs(ctx context.Context, q *db.Queries, h Host) error {
+	if err := LockGroups(ctx, q, "groups", h.Groups...); err != nil {
+		return err
+	}
+	return LockSections(ctx, q, "section_id", h.section())
+}
+
+// setHostSection puts host hostID of inbound id in the section h sets, when it sets one: nil
+// leaves it where it is. The section is locked already (lockHostRefs).
+func setHostSection(ctx context.Context, q *db.Queries, id, hostID int64, h Host) error {
+	if h.Section == nil {
+		return nil
+	}
+	section := *h.Section
+	return q.SetHostSection(ctx, db.SetHostSectionParams{SectionID: sql.NullInt64{Int64: section, Valid: section != 0}, ID: hostID, InboundID: id})
+}
+
+// section is the section h sets, 0 for none or for one it leaves as it is.
+func (h Host) section() int64 {
+	if h.Section == nil {
+		return 0
+	}
+	return *h.Section
 }
 
 // trimmed is h as it is saved: each ALPN once, in the order given, and no protocol or

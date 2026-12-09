@@ -14,7 +14,7 @@ SELECT id FROM inbounds WHERE id = $1 FOR UPDATE;
 -- name: AddInboundHost :one
 -- A new host goes after the others; position 0 stays the default one's. In the subscriptions
 -- it takes its inbound's last place, and its position puts it after that host.
-INSERT INTO inbound_hosts (inbound_id, position, sort, address, port, sni, host, fingerprint, alpn, ip_version, mux, mux_protocol, mux_padding, cdn, name, addresses, snis, states, trial, group_mode, groups, fragment)
+INSERT INTO inbound_hosts (inbound_id, position, sort, address, port, sni, host, fingerprint, alpn, ip_version, mux, mux_protocol, mux_padding, cdn, name, addresses, snis, states, trial, group_mode, groups, fragment, section_id)
 VALUES (@inbound_id, (SELECT COALESCE(max(position), 0) + 1 FROM inbound_hosts WHERE inbound_id = @inbound_id),
   COALESCE(
     (SELECT max(sort) FROM inbound_hosts WHERE inbound_id = @inbound_id),
@@ -23,7 +23,7 @@ VALUES (@inbound_id, (SELECT COALESCE(max(position), 0) + 1 FROM inbound_hosts W
   @address, @port, @sni, @host, @fingerprint,
   COALESCE(@alpn::text[], '{}'), @ip_version, @mux, @mux_protocol, @mux_padding, @cdn, @name,
   COALESCE(@addresses::text[], '{}'), COALESCE(@snis::text[], '{}'), COALESCE(@states::text[], '{}'), @trial,
-  @group_mode, COALESCE(@groups::bigint[], '{}'), @fragment)
+  @group_mode, COALESCE(@groups::bigint[], '{}'), @fragment, sqlc.narg(section_id))
 RETURNING *;
 
 -- name: SetDefaultInboundHost :exec
@@ -63,9 +63,10 @@ WHERE id = @id AND inbound_id = @inbound_id;
 DELETE FROM inbound_hosts WHERE id = $1 AND inbound_id = $2 AND position > 0;
 
 -- name: CopyInboundHosts :exec
--- A copy of an inbound takes its other hosts; its default one comes from its template. They
--- take the place of the copy's default host, after which their positions put them.
-INSERT INTO inbound_hosts (inbound_id, position, sort, address, port, sni, host, fingerprint, alpn, ip_version, mux, mux_protocol, mux_padding, cdn, name, addresses, snis, states, trial, group_mode, groups, fragment)
+-- A copy of an inbound takes its other hosts, their sections too; its default one comes from
+-- its template. They take the place of the copy's default host, after which their positions
+-- put them.
+INSERT INTO inbound_hosts (inbound_id, position, sort, address, port, sni, host, fingerprint, alpn, ip_version, mux, mux_protocol, mux_padding, cdn, name, addresses, snis, states, trial, group_mode, groups, fragment, section_id)
 SELECT @to_inbound, src.position,
   COALESCE(
     (SELECT max(sort) FROM inbound_hosts WHERE inbound_id = @to_inbound),
@@ -73,16 +74,16 @@ SELECT @to_inbound, src.position,
     (SELECT COALESCE(max(sort), 0) + 1 FROM inbound_hosts)),
   src.address, src.port, src.sni, src.host, src.fingerprint,
   src.alpn, src.ip_version, src.mux, src.mux_protocol, src.mux_padding, src.cdn, src.name, src.addresses, src.snis, src.states, src.trial,
-  src.group_mode, src.groups, src.fragment FROM inbound_hosts src
+  src.group_mode, src.groups, src.fragment, src.section_id FROM inbound_hosts src
 WHERE src.inbound_id = @from_inbound AND src.position > 0;
 
 -- name: CopyDefaultHostOptions :exec
--- The default host of a copy takes the original's own fields: the template, which gives it
--- the others, does not hold them.
+-- The default host of a copy takes the original's own fields, its section too: the template,
+-- which gives it the others, does not hold them.
 UPDATE inbound_hosts dst SET alpn = src.alpn, ip_version = src.ip_version, mux = src.mux, mux_protocol = src.mux_protocol,
   mux_padding = src.mux_padding, cdn = src.cdn, name = src.name,
   addresses = src.addresses, snis = src.snis, states = src.states, trial = src.trial,
-  group_mode = src.group_mode, groups = src.groups, fragment = src.fragment
+  group_mode = src.group_mode, groups = src.groups, fragment = src.fragment, section_id = src.section_id
 FROM inbound_hosts src
 WHERE src.inbound_id = @from_inbound AND src.position = 0 AND dst.inbound_id = @to_inbound AND dst.position = 0;
 
@@ -97,6 +98,17 @@ ORDER BY h.sort, n.sort, n.id, i.id, h.position;
 
 -- name: SetHostSort :exec
 UPDATE inbound_hosts SET sort = $1 WHERE id = $2;
+
+-- name: SetHostSection :exec
+-- The section of one host (#347); NULL: none.
+UPDATE inbound_hosts SET section_id = sqlc.narg(section_id) WHERE id = sqlc.arg(id) AND inbound_id = sqlc.arg(inbound_id);
+
+-- name: SetHostSections :exec
+-- The sections of the servers saved with their order: ids and section_ids side by side, 0 for
+-- none. One statement for them all; a host whose section stays is not written.
+UPDATE inbound_hosts h SET section_id = NULLIF(t.section_id, 0)
+FROM (SELECT unnest(sqlc.arg(ids)::bigint[]) AS id, unnest(sqlc.arg(section_ids)::bigint[]) AS section_id) AS t
+WHERE h.id = t.id AND h.section_id IS DISTINCT FROM NULLIF(t.section_id, 0);
 
 -- name: LockSubOrder :exec
 -- Taken by a change of the subscription's order (of the servers, of the nodes) and by a new

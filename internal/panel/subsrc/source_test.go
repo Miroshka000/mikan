@@ -325,12 +325,18 @@ func TestInboundsCarryTheirHosts(t *testing.T) {
 	if err != nil || len(hosts) != 1 {
 		t.Fatal(hosts, err)
 	}
-	// The host's own fields come along, the default host's too, and so do their places.
+	// The host's own fields come along, the default host's too, and so do their places and
+	// sections.
 	if err := e.st.Q.SetInboundHostOptions(e.ctx, db.SetInboundHostOptionsParams{ID: hosts[0].ID, InboundID: a.ID, IpVersion: "ipv6"}); err != nil {
 		t.Fatal(err)
 	}
+	fast, err := e.st.Q.CreateServerSection(e.ctx, db.CreateServerSectionParams{Name: "Быстрые", CreatedAt: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
 	added, err := e.st.Q.AddInboundHost(e.ctx, db.AddInboundHostParams{InboundID: a.ID, Address: "b.example.com", Sni: "s.example.com", Host: "h.example.com",
-		Alpn: []string{"h2", "http/1.1"}, IpVersion: "ipv4-prefer", Mux: true, MuxProtocol: "smux", MuxPadding: true, Cdn: true, Fragment: "tcp", Addresses: []string{"b2.example.com"}, Snis: []string{"s2.example.com"}})
+		Alpn: []string{"h2", "http/1.1"}, IpVersion: "ipv4-prefer", Mux: true, MuxProtocol: "smux", MuxPadding: true, Cdn: true, Fragment: "tcp", Addresses: []string{"b2.example.com"}, Snis: []string{"s2.example.com"},
+		SectionID: sql.NullInt64{Int64: fast.ID, Valid: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -344,7 +350,7 @@ func TestInboundsCarryTheirHosts(t *testing.T) {
 	want := map[int64][]submodel.Host{
 		a.ID: {{ID: hosts[0].ID, Order: hosts[0].Sort, Address: "proxy.example.com", Port: 8443, Fingerprint: "ios", ALPN: []string{}, IPVersion: "ipv6", Addresses: []string{}, SNIs: []string{}},
 			{ID: added.ID, Order: added.Sort, Address: "b.example.com", SNI: "s.example.com", Host: "h.example.com", ALPN: []string{"h2", "http/1.1"}, IPVersion: "ipv4-prefer", Mux: true, MuxProtocol: "smux", MuxPadding: true, CDN: true, Fragment: "tcp",
-				Addresses: []string{"b2.example.com"}, SNIs: []string{"s2.example.com"}}},
+				Addresses: []string{"b2.example.com"}, SNIs: []string{"s2.example.com"}, Section: fast.ID}},
 		b.ID: nil,
 	}
 	if len(got) != 2 {

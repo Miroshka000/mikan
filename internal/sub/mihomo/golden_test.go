@@ -12,7 +12,7 @@ import (
 // profileOf is the mihomo profile of a test user: its proxies and the panel's settings
 // around them.
 func profileOf(u subtest.User) profile.Profile {
-	return profile.Profile{Proxies: u.Proxies(), Nodes: u.Build.Nodes, Direct: u.Direct, Rules: u.Rules, Routes: u.Routes, Lang: u.Lang}
+	return profile.Profile{Proxies: u.Proxies(), Nodes: u.Build.Nodes, Direct: u.Direct, Sections: u.Build.Sections, Rules: u.Rules, Routes: u.Routes, Lang: u.Lang}
 }
 
 // goldenProfile is the variant's user in its app.
@@ -81,6 +81,32 @@ func TestGoldenTemplate(t *testing.T) {
 				}
 				coreAccepts(t, own)
 			}
+		})
+	}
+}
+
+// The profile of a user with servers in sections (#347), and the starter the admin edits from,
+// in the mode All alone: the sections do not change with the mode.
+func TestGoldenSections(t *testing.T) {
+	for _, v := range subtest.SectionVariants {
+		t.Run(v.Name, func(t *testing.T) {
+			prof := goldenProfile(v)
+			raw, err := Render(prof, v.Groups.WithDefaults("en"), routing.All)
+			if err != nil {
+				t.Fatal(err)
+			}
+			coreAccepts(t, raw)
+			subtest.Golden(t, v.Name+"_"+string(routing.All)+".clash.yaml", raw)
+			starter, err := Starter(prof, v.Groups, routing.All)
+			if err != nil {
+				t.Fatal(err)
+			}
+			subtest.Golden(t, v.Name+"_"+string(routing.All)+".starter.yaml", starter)
+			own, _, err := Template(prof, string(starter))
+			if err != nil {
+				t.Fatal(err)
+			}
+			coreAccepts(t, own)
 		})
 	}
 }

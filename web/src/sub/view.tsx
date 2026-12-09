@@ -13,6 +13,7 @@ import { appIcon, appNote, appRows, detect, waysToGet, type AppCatalog, type App
 import { Devices } from "./devices";
 import { outside } from "./net";
 import { backdropStyle, blockTitle, MINI_APP_ONLY, orderApps, PLATFORMS, type DocItem, type DocView, type PageBlock, type PageConfig, type PageLook } from "./page";
+import { serversBlock } from "./servers";
 import { localApp, localBlock, localDoc, textIn, type TextLang } from "./texts";
 import type { Info } from "./types";
 
@@ -129,7 +130,7 @@ function block(b: PageBlock, p: BlocksProps): ReactNode {
     case "reissue":
       return p.reissue ?? null;
     case "locations":
-      return info.locations?.length ? <Locations block={b} names={info.locations} /> : null;
+      return <Servers block={b} info={info} />;
     case "telegram": {
       const telegram = safeHref(info.telegram);
       return telegram && !p.tgMode ? (
@@ -533,19 +534,42 @@ function Announce({ block: b, text, url }: { block: PageBlock; text: string; url
   );
 }
 
-function Locations({ block: b, names }: { block: PageBlock; names: string[] }) {
+/** The subscriber's servers by the sections they are in, each under its heading; its nodes when none is in one. */
+function Servers({ block: b, info }: { block: PageBlock; info: Info }) {
+  const shown = serversBlock(info);
+  if (!shown) return null;
   return (
     <section className="glass sub-card p-4">
       <Heading>{blockTitle(b, t("sub.locations"))}</Heading>
-      <ul className="flex flex-wrap gap-2">
-        {names.map((n) => (
-          <li key={n} className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--hairline)] bg-[var(--surface-soft)] px-3 text-[13px] font-medium text-[var(--ink-700)]">
-            <MapPin size={14} className="text-[var(--mikan-600)]" aria-hidden />
-            {n}
-          </li>
-        ))}
-      </ul>
+      {"nodes" in shown ? (
+        <Chips names={shown.nodes} places />
+      ) : (
+        <div className="flex flex-col gap-4">
+          {shown.sections.map((s, i) => (
+            <div key={`${i}:${s.name}`}>
+              {s.name ? <h3 className="mb-2 text-[13px] font-semibold break-words text-[var(--ink-700)]">{s.name}</h3> : null}
+              <Chips names={s.servers} />
+            </div>
+          ))}
+        </div>
+      )}
     </section>
+  );
+}
+
+/** Names in a row of chips; places marks them as the places they are (the nodes). */
+function Chips({ names, places }: { names: string[]; places?: boolean }) {
+  return (
+    <ul className="flex flex-wrap gap-2">
+      {names.map((n, i) => (
+        <li key={`${i}:${n}`} className="inline-flex h-8 max-w-full items-center gap-1.5 rounded-full border border-[var(--hairline)] bg-[var(--surface-soft)] px-3 text-[13px] font-medium text-[var(--ink-700)]">
+          {places ? <MapPin size={14} className="shrink-0 text-[var(--mikan-600)]" aria-hidden /> : null}
+          <span className="truncate" title={n}>
+            {n}
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }
 

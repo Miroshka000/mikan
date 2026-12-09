@@ -6,6 +6,7 @@ export * from "./hooks/users";
 export * from "./hooks/folders";
 export * from "./hooks/groups";
 export * from "./hooks/order";
+export * from "./hooks/sections";
 export * from "./hooks/nodes";
 export * from "./hooks/routing";
 export * from "./hooks/stats";
