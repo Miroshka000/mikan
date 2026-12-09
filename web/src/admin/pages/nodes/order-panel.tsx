@@ -9,15 +9,16 @@ import { useToast } from "../../../components/toast";
 import { Button } from "../../../components/ui";
 import { t } from "../../../i18n";
 import { nodeLabel } from "../../../lib/node-label";
-import { inBlocks, sameOrder } from "../server-order/model";
+import { nodesInBlocks, sameOrder } from "../server-order/model";
 import { NodeStatus } from "./card";
 
 type Node = Schemas["NodeInfo"];
 
 /**
  * The order of the nodes, dragged into place: each node's servers go in the subscriptions as
- * one block, the nodes in this order. Servers mixed across the nodes («Порядок в подписке»)
- * are put together by node, after a question. The order is a draft until it is saved.
+ * one block in each section of servers, the nodes in this order. Servers mixed across the nodes
+ * («Порядок в подписке») are put together by node, after a question. The order is a draft until
+ * it is saved.
  */
 export function NodeOrderPanel({ nodes, onDone, onServers }: { nodes: Node[]; onDone: () => void; onServers: () => void }) {
   const servers = useServerOrder();
@@ -30,8 +31,8 @@ export function NodeOrderPanel({ nodes, onDone, onServers }: { nodes: Node[]; on
   const saved = useMemo(() => nodes.map((n) => n.id), [nodes]);
   const ids = (draft ?? saved).filter((id) => byId.has(id));
   const dirty = draft !== null && !sameOrder(ids, saved);
-  // The servers' order is mixed across the nodes: saving puts each node's together.
-  const mixed = servers.data ? !inBlocks(servers.data.map((s) => s.node_id)) : false;
+  // The servers' order is mixed across the nodes in a section: saving puts each node's together.
+  const mixed = servers.data ? !nodesInBlocks(servers.data) : false;
   const counts = useMemo(() => {
     const out = new Map<number, number>();
     for (const s of servers.data ?? []) out.set(s.node_id, (out.get(s.node_id) ?? 0) + 1);

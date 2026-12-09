@@ -11,6 +11,7 @@ import {
   inBlocks,
   layoutOf,
   moveSection,
+  nodesInBlocks,
   readLayout,
   reconcile,
   rowsOf,
@@ -82,6 +83,14 @@ describe("server order", () => {
     expect(sameOrder([1, 2], [1, 2])).toBe(true);
     expect(sameOrder([1, 2], [2, 1])).toBe(false);
     expect(sameOrder([1], [1, 2])).toBe(false);
+  });
+
+  it("knows servers that go node by node in each section, as the order lists them", () => {
+    expect(nodesInBlocks([item(1, 1, 10), item(2, 2, 20), item(3, 1, 10, true, 7)])).toBe(true);
+    expect(nodesInBlocks([item(1, 1, 10, true, 7), item(2, 2, 20, true, 8), item(3, 1, 10, true, 8)])).toBe(true);
+    expect(nodesInBlocks([item(1, 1, 10, true, 7), item(2, 2, 20, true, 7), item(3, 1, 10, true, 7)])).toBe(false);
+    expect(nodesInBlocks([item(1, 1, 10), item(2, 2, 20), item(3, 1, 10)])).toBe(false);
+    expect(nodesInBlocks([])).toBe(true);
   });
 });
 

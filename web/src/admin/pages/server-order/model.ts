@@ -90,6 +90,21 @@ export function inBlocks(keys: number[]): boolean {
   return true;
 }
 
+/**
+ * Whether the servers of each node come in one run within each section, items as the order
+ * lists them (the ones in none, then each section's): a node's servers in two sections are apart
+ * by design, and the nodes' order puts them together section by section.
+ */
+export function nodesInBlocks(items: readonly OrderItem[]): boolean {
+  let start = 0;
+  for (let i = 1; i <= items.length; i++) {
+    if (i < items.length && items[i]!.section_id === items[start]!.section_id) continue;
+    if (!inBlocks(items.slice(start, i).map((s) => s.node_id))) return false;
+    start = i;
+  }
+  return true;
+}
+
 /** Whether two orders are the same. */
 export function sameOrder<T>(a: readonly T[], b: readonly T[]): boolean {
   return a.length === b.length && a.every((x, i) => x === b[i]);
