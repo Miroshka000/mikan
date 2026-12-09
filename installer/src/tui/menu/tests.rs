@@ -87,6 +87,16 @@ fn a_panel_alone_can_take_its_node_from_the_menu() {
     let with_node = menu_at(Section::Nodes);
     assert!(with_node.sections.contains(&Section::Sites) && with_node.node_actions().len() == 2);
     assert_eq!(with_node.log_filters(), ["all", "panel", "node"]);
+    // The node came: Nodes stays open, the sites are back, and the third row is gone with the
+    // cursor that was on it.
+    m.pick = 2;
+    let config = Config::from_env_text("/nonexistent", "MIKAN_VERSION=0.5.3.0\n").unwrap();
+    m.use_install(Install { config, node: false });
+    assert_eq!((m.section(), m.pick), (Section::Nodes, 1));
+    assert!(m.sections.contains(&Section::Sites));
+    m.pick = 2;
+    m.enter();
+    assert!(m.prompt.is_none(), "no node to put on a server that has one");
 }
 
 // The link's own action comes first, under the cursor when Access opens; the three changes

@@ -190,14 +190,20 @@ impl Menu {
     }
 
     /// Reads the install again after a change of what the server runs (a restore, the panel's
-    /// own node put here): its sections follow, the one open stays open where it is still one.
+    /// own node put here): its sections follow, the one open stays open where it is still one,
+    /// and the cursor stays on a row it has.
     fn reload(&mut self) {
         let Ok(install) = Install::load() else { return };
+        self.use_install(install);
+    }
+
+    fn use_install(&mut self, install: Install) {
         let open = self.section();
         self.sections = sections(install.kind());
         self.at = self.sections.iter().position(|s| *s == open).unwrap_or(0);
         self.log_filter = 0;
         self.install = install;
+        self.pick = self.pick.min(self.rows_len().saturating_sub(1));
     }
 
     /// The logs Tab goes through: a node's are all of its own, and a panel alone has no node's.

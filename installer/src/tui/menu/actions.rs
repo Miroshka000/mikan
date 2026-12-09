@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 use super::{Menu, Section};
-use crate::config::Config;
+use crate::config::{Config, Kind};
 use crate::lock::{self, Wait};
 use crate::ops;
 use crate::release;
@@ -133,7 +133,8 @@ impl Menu {
                 self.prompt = match self.pick {
                     0 => text("Name of the node", "its group in subscriptions, like 🇺🇸 USA", Act::NodeName),
                     1 => text("Node ID", "from the list above; the old key stops working", Act::NodeKey),
-                    _ => ask(localnode::QUESTION, Act::LocalNode),
+                    _ if self.install.kind() == Kind::PanelAlone => ask(localnode::QUESTION, Act::LocalNode),
+                    _ => None,
                 }
             }
             Section::Backups => {

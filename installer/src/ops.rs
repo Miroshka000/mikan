@@ -519,7 +519,7 @@ pub fn link_after_restore(yes: bool) {
 }
 
 /// Gives a node's join key without the command line.
-const JOIN_ENV: &str = "MIKAN_JOIN_KEY";
+pub const JOIN_ENV: &str = "MIKAN_JOIN_KEY";
 
 /// Where a join key comes from.
 #[derive(Debug, PartialEq, Eq)]

@@ -503,6 +503,10 @@ fn resolve_join(opts: &mut Options) -> Result<()> {
     if opts.panel_ip.is_some() && opts.join.is_none() {
         bail!("--panel-ip is for a node: add --join");
     }
+    // clap keeps --panel-only from --join; the key of the environment makes a node too.
+    if opts.panel_only && opts.join.is_some() {
+        bail!("--panel-only installs a panel, and {} a node of another panel: unset it, or leave --panel-only out", crate::ops::JOIN_ENV);
+    }
     Ok(())
 }
 
@@ -655,6 +659,15 @@ mod tests {
         assert!(summary(&blocked, true).contains("\n✗ The panel could not reach port 31234 here\n"));
         let behind = Outcome { port80: node_port80(Some("nginx"), Some("node.example.com")), ..silent };
         assert!(summary(&behind, true).ends_with("To pass those checks on to the node, run: mikan cert proxy node.example.com"));
+    }
+
+    // A key makes a node, wherever it came from: --panel-only beside one is refused before
+    // anything runs, as clap refuses it beside --join.
+    #[test]
+    fn a_panel_alone_takes_no_join_key() {
+        let mut both = Options { panel_only: true, join: Some("mk1.key".into()), ..Default::default() };
+        let e = resolve_join(&mut both).unwrap_err().to_string();
+        assert!(e.contains("--panel-only installs a panel") && e.contains("MIKAN_JOIN_KEY"), "{e}");
     }
 
     #[test]

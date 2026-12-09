@@ -236,7 +236,7 @@ fn changed_kind(before: Kind, restored: &Install, say: &mut dyn FnMut(&str)) {
             crate::localnode::open_ports(restored, say);
         }
         (Kind::Panel, Kind::PanelAlone) => say(&format!(
-            "The backup is of a panel alone: the node of this server is stopped and its container removed, its data stay in data/node. A node here again: {}",
+            "The backup is of a panel alone: the node of this server is stopped and its container removed. A node here again: {}",
             crate::localnode::COMMAND
         )),
         _ => {}
