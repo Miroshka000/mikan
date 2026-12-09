@@ -189,6 +189,9 @@ const (
 	// KeyDefaultNodeMode has completed so later Seed calls never overwrite an operator's
 	// explicit node mode choice.
 	KeyInitialSeedDone = "initial_seed_done"
+	// KeyLocalNodeAbsent records that the panel ran without node 1, installed without a node
+	// of its own: the node 1 it gets later is seeded as a new node in the default mode.
+	KeyLocalNodeAbsent = "local_node_absent"
 )
 
 // Switch is an on/off setting with its default: read it with On, so the default lives
