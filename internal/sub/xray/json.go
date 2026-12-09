@@ -260,7 +260,8 @@ func builtin(p profile.Profile, g model.GroupNames, m routing.Mode, outs []tagge
 	}
 	// An own rule xray has no form of makes no group either.
 	own := slices.DeleteFunc(slices.Clone(in.Own), func(r routing.Rule) bool { return fields(r.When, routing.Common) == nil })
-	gs := routing.BuildGroups(p.Proxies, p.Nodes, g, in.Servers, in.Servers.XrayBalance(), routes, own, p.Lang)
+	// The sections have no groups here (#347).
+	gs := routing.BuildGroups(p.Proxies, p.Nodes, nil, g, in.Servers, in.Servers.XrayBalance(), routes, own, p.Lang)
 	pl := plan{outbounds: outs, groups: gs.List, dns: in.Resolvers(), servers: in.Servers,
 		choice: map[string]bool{g.Main: true, model.AliasGroup: true}, dropped: left.dropped, empty: gs.EmptyNotes(core)}
 	pre, routed, tail, final := in.Sequence(p.Direct, routes, gs.Resolve)

@@ -87,7 +87,7 @@ func built(p profile.Profile, g model.GroupNames, m routing.Mode) (routing.Inten
 		in = in.Plain()
 	}
 	routes := routing.Narrow(in.Routes, func(pr routing.Provider) bool { return takes(p, pr) })
-	return in, routes, routing.BuildGroups(p.Proxies, p.Nodes, g, in.Servers, in.Servers.MihomoBalance(), routes, in.Own, p.Lang)
+	return in, routes, routing.BuildGroups(p.Proxies, p.Nodes, p.Sections, g, in.Servers, in.Servers.MihomoBalance(), routes, in.Own, p.Lang)
 }
 
 // The core's name in the notes of the admin panel's preview.
@@ -95,14 +95,15 @@ const core = "mihomo"
 
 // Notes are what the built-in profile of p makes of the routing otherwise than the admin
 // asked, for the admin panel's preview: a target of servers the client has none of goes to
-// the main group (routing.Groups.EmptyNotes). The own Clash profile t is as the admin wrote
-// it: none.
+// the main group (routing.Groups.EmptyNotes), a section's group whose name a proxy or a group
+// has takes another (routing.Groups.SectionNotes). The own Clash profile t is as the admin
+// wrote it: none.
 func Notes(p profile.Profile, g model.GroupNames, m routing.Mode, t model.Template) []model.Note {
 	if t.Core == model.CoreMihomo || len(p.Proxies) == 0 {
 		return nil
 	}
 	_, _, gs := built(p, g.WithDefaults(p.Lang), m)
-	return gs.EmptyNotes(core)
+	return append(gs.EmptyNotes(core), gs.SectionNotes(core)...)
 }
 
 // groupOf is gr as a Clash proxy group.

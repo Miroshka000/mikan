@@ -172,7 +172,7 @@ func TestBalanceBuiltin(t *testing.T) {
 	ps := []model.Proxy{{Name: "a", Node: 1}, {Name: "b", Node: 2}}
 	nodes := []model.Node{{ID: 1, Name: "🇳🇱 NL"}, {ID: 2, Name: "🇺🇸 US"}}
 	s := routing.Servers{}
-	gs := routing.BuildGroups(ps, nodes, model.GroupNames{Main: "VPN", Auto: "Auto"}, s, s.XrayBalance(), nil, nil, "en")
+	gs := routing.BuildGroups(ps, nodes, nil, model.GroupNames{Main: "VPN", Auto: "Auto"}, s, s.XrayBalance(), nil, nil, "en")
 	b := Balance(gs.List, map[string]bool{"a": true, "b": true}, s)
 	if b.Refs["VPN"] != (Ref{Tag: "Auto", Balancer: true}) || b.Refs["PROXY"] != b.Refs["VPN"] || len(b.Balancers) != 3 {
 		t.Fatalf("refs %v, balancers %+v", b.Refs, b.Balancers)

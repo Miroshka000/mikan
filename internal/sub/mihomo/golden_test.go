@@ -12,7 +12,7 @@ import (
 // profileOf is the mihomo profile of a test user: its proxies and the panel's settings
 // around them.
 func profileOf(u subtest.User) profile.Profile {
-	return profile.Profile{Proxies: u.Proxies(), Nodes: u.Build.Nodes, Direct: u.Direct, Rules: u.Rules, Routes: u.Routes, Lang: u.Lang}
+	return profile.Profile{Proxies: u.Proxies(), Nodes: u.Build.Nodes, Direct: u.Direct, Sections: u.Build.Sections, Rules: u.Rules, Routes: u.Routes, Lang: u.Lang}
 }
 
 // goldenProfile is the variant's user in its app.

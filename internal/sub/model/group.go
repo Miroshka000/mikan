@@ -42,14 +42,15 @@ func (t GroupType) Known() bool { return t == Select || t == Chain || t.Tests() 
 
 // Note is what a core made of what it cannot write as it is, which the admin panel's preview
 // tells: the nearest form of a group, or a rule, a list, a DNS policy, a proxy or a category
-// left out, or a target of servers the client has none of, gone to the main group. Code names
-// it for the panel's words; Subject is what it is of (a group's name, a condition "TYPE,VALUE"
-// or a logic one, a list's name, a policy's key, a proxy's name, "geosite:NAME", a target
-// "node:<id>"), under the JSON key it had when notes were of groups only.
+// left out, a target of servers the client has none of, gone to the main group, or a section
+// whose group takes another name. Code names it for the panel's words; Subject is what it is
+// of (a group's name, a condition "TYPE,VALUE" or a logic one, a list's name, a policy's key, a
+// proxy's name, "geosite:NAME", a target "node:<id>", a section's name), under the JSON key it
+// had when notes were of groups only.
 type Note struct {
 	Core    string `json:"core" enum:"mihomo,singbox,xray"`
-	Subject string `json:"group" doc:"О чём заметка: группа, условие TYPE,VALUE или логическое правило, список, ключ политики DNS, сервер, geosite:NAME или цель node:<id>, inbound:<id>, proto:<тип>"`
-	Code    string `json:"code" enum:"fallback_fastest,balance_fastest,balance_random,balance_flat,select_first,chain_group_hop,chain_dialer_taken,proxy_unsupported,fingerprint_mlkem,rule_unsupported,list_unsupported,dns_policy_unsupported,category_missing,target_empty"`
+	Subject string `json:"group" doc:"О чём заметка: группа, условие TYPE,VALUE или логическое правило, список, ключ политики DNS, сервер, geosite:NAME, цель node:<id>, inbound:<id>, proto:<тип> или раздел"`
+	Code    string `json:"code" enum:"fallback_fastest,balance_fastest,balance_random,balance_flat,select_first,chain_group_hop,chain_dialer_taken,proxy_unsupported,fingerprint_mlkem,rule_unsupported,list_unsupported,dns_policy_unsupported,category_missing,target_empty,section_renamed"`
 }
 
 // Entries are the proxies a hop of a chain is entered by, which dial through the hop before

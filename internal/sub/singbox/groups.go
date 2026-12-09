@@ -136,7 +136,9 @@ func (c *converted) chain(g model.Group, byName map[string]model.Group, tags map
 
 // Notes are what sing-box makes of the groups of p's profile it cannot write as they are
 // (convertGroups), for the admin panel's preview: of the own Clash profile t, or of the
-// built-in groups. An own sing-box template has its groups as the admin wrote them: none.
+// built-in groups, with the targets of servers the client has none of and the sections whose
+// group is named otherwise. An own sing-box template has its groups as the admin wrote them:
+// none.
 func Notes(p profile.Profile, g model.GroupNames, m routing.Mode, t model.Template) []model.Note {
 	if t.Core == model.CoreSingBox {
 		return nil
@@ -152,7 +154,7 @@ func Notes(p profile.Profile, g model.GroupNames, m routing.Mode, t model.Templa
 		}
 	}
 	c := convertGroups(pl.groups, tags)
-	return append(c.notes, pl.emptyNotes(c.outbounds)...)
+	return append(append(c.notes, pl.emptyNotes(c.outbounds)...), pl.renamed...)
 }
 
 // emptyNotes tell of the targets of servers the client has no server of that sing-box

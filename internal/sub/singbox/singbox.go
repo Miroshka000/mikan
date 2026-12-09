@@ -96,6 +96,9 @@ type plan struct {
 	// what the preview tells of the targets the client has no server of (emptyNotes).
 	pins  map[string]routing.Target
 	empty []routing.Target
+	// renamed are the built-in groups' notes of the sections whose group is named otherwise
+	// (routing.Groups.SectionNotes).
+	renamed []model.Note
 }
 
 // planOf is the plan of the own Clash profile t for p, or of the panel's routing when t is
@@ -125,8 +128,9 @@ func builtin(p profile.Profile, g model.GroupNames, m routing.Mode) plan {
 	// A list of a younger mihomo type or format (routing.Provider.Since) has no sing-box
 	// counterpart, and neither have the conditions that read it.
 	routes := routing.Narrow(in.Routes, func(pr routing.Provider) bool { return !pr.Since.Known() })
-	gs := routing.BuildGroups(p.Proxies, p.Nodes, g, in.Servers, in.Servers.SingBoxBalance(), routes, in.Own, p.Lang)
-	pl := plan{proxies: p.Proxies, panel: p.Proxies, groups: gs.List, lists: map[string]routing.Provider{}, dns: in.Resolvers(), main: g.Main, pins: gs.Pins, empty: gs.Empty}
+	gs := routing.BuildGroups(p.Proxies, p.Nodes, p.Sections, g, in.Servers, in.Servers.SingBoxBalance(), routes, in.Own, p.Lang)
+	pl := plan{proxies: p.Proxies, panel: p.Proxies, groups: gs.List, lists: map[string]routing.Provider{}, dns: in.Resolvers(), main: g.Main, pins: gs.Pins, empty: gs.Empty,
+		renamed: gs.SectionNotes(core)}
 	// The panel's own nameservers only: one the admin gave without "#group" goes as given.
 	pl.tunnelDNS = pl.dns.FakeIP && len(in.DNS.Nameserver) == 0
 	for _, r := range routes {
