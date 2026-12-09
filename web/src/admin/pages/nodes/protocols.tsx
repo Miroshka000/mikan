@@ -105,10 +105,11 @@ export function NodeProtocols({
 
 /**
  * The protocols of an own node a panel installed alone does not run, to read: no switch, no
- * settings, no exit, which would go to the node and be refused. A copy may go to a node that
- * runs, and a protocol may go.
+ * settings and no exit, as nothing runs them (the panel refuses what it would send the node).
+ * A copy may go to a node that runs, and a protocol may go.
  */
 function IdleProtocolList({ node, nodes, rows, labelledBy, actions }: { node: Node; nodes: readonly Node[]; rows: readonly Inbound[]; labelledBy: string; actions: ProtocolActions }) {
+  // The panel runs no own node here: the nodes that run are the remote ones.
   const copy = runningNodes(nodes, false).some((n) => n.enabled);
   return (
     <ul className="row-list" aria-labelledby={labelledBy}>
