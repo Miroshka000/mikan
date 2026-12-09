@@ -52,7 +52,7 @@ pub(super) fn ports(install: &Install, engine: bool) -> Vec<Item> {
             None => Item::error(
                 "API port",
                 "NODE_API_PORT is not set in /opt/mikan/config.json",
-                "mikan join (paste the new key from the panel's Nodes page when it asks)",
+                "mikan join (paste the new key from the panel's Servers page when it asks)",
             ),
         }];
     }

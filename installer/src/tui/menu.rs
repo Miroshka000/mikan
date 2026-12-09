@@ -69,7 +69,7 @@ impl Section {
             }
             Section::Nodes => "Other servers the panel drives. A new node gets a one-line install command with its key.",
             Section::Backups => "The database, certificates and settings, in /opt/mikan/backups.",
-            Section::Join => "The node reaches its panel with the key from the panel's Nodes page.",
+            Section::Join => "The node reaches its panel with the key from the panel's Servers page.",
             Section::Uninstall => {
                 "Stops mikan and removes the mikan command, the update timer and the kernel tuning. The data and backups stay in /opt/mikan."
             }

@@ -44,7 +44,7 @@ pub struct Options {
     /// rule for Let's Encrypt instead (with --yes it is added, tested and reloaded)
     #[arg(long)]
     pub no_proxy_rule: bool,
-    /// Install a node of another panel: the key from its Nodes page is asked for, unseen (or
+    /// Install a node of another panel: the key from its Servers page is asked for, unseen (or
     /// taken from MIKAN_JOIN_KEY). It holds the node's private key: a key written after --join
     /// still works, but stays in the shell's history and the process list
     #[arg(long, value_name = "KEY", num_args = 0..=1, default_missing_value = "")]

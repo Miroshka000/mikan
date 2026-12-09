@@ -74,9 +74,11 @@ impl Install {
         self.config.get("PANEL_PORT").and_then(|p| p.parse().ok())
     }
 
-    pub fn panel_only(&self) -> Result<()> {
+    /// Refuses a node's server: what only a panel's server does, a panel with its own node or
+    /// one alone.
+    pub fn require_panel(&self) -> Result<()> {
         if self.node {
-            bail!("this server is a node: the panel it is joined to manages it (Nodes page)");
+            bail!("this server is a node: the panel it is joined to manages it (Servers page)");
         }
         Ok(())
     }
@@ -88,7 +90,7 @@ impl Install {
 
 /// `mikan admin …` in the panel with the terminal attached; exits with its status.
 pub fn admin(args: &[&str]) -> Result<()> {
-    Install::load()?.panel_only()?;
+    Install::load()?.require_panel()?;
     let mut full = vec!["exec", "-T", "panel", "mikan", "admin"];
     full.extend_from_slice(args);
     let status = docker::compose(&full).status()?;
@@ -188,7 +190,7 @@ fn recreate(install: &mut Install) -> Result<()> {
 }
 
 pub fn cert_set(cert: &Path, key: &Path, node: Option<u32>) -> Result<()> {
-    Install::load()?.panel_only()?;
+    Install::load()?.require_panel()?;
     let mut pem = String::new();
     for path in [cert, key] {
         let size = fs::metadata(path).with_context(|| format!("{}", path.display()))?.len();
@@ -228,7 +230,7 @@ pub fn inbound(args: &[String]) -> Result<()> {
         return admin(&full);
     }
     let install = Install::load()?;
-    install.panel_only()?;
+    install.require_panel()?;
     let mut full = vec!["exec", "-T", "panel", "mikan", "admin", "inbound"];
     full.extend_from_slice(&args);
     // stdout is "port/network" when the port is on this server; messages are on stderr.
@@ -570,7 +572,7 @@ pub fn join_key(arg: Option<String>) -> Result<String> {
 }
 
 fn read_join_key() -> Result<String> {
-    const PROMPT: &str = "Join key (from the panel's Nodes page): ";
+    const PROMPT: &str = "Join key (from the panel's Servers page): ";
     let key = if std::io::stdin().is_terminal() { read_secret(PROMPT, "join key") } else { read_install_input(PROMPT) };
     key.context("read the join key")
 }

@@ -416,7 +416,7 @@ pub fn summary(o: &Outcome, with_password: bool) -> String {
             // An image that does not report says nothing: the panel is only expected.
             let contact = match &o.hello {
                 Some(lines) => hello::render(lines).join("\n"),
-                None => "The panel connects within 30 seconds: see its Nodes page.".to_owned(),
+                None => "The panel connects within 30 seconds: see its Servers page.".to_owned(),
             };
             format!(
                 "mikan {} node is running and waits for its panel on port {p}.\n{contact}\nCommands on this server: mikan (menu), mikan status, mikan doctor, mikan update",

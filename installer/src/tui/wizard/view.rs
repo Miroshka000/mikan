@@ -492,7 +492,7 @@ impl Wizard {
                     }
                 }
                 None => lines.extend(
-                    wrap("Its panel connects within 30 seconds: see the panel's Nodes page.", w).into_iter().map(|l| Line::from(dim(l))),
+                    wrap("Its panel connects within 30 seconds: see the panel's Servers page.", w).into_iter().map(|l| Line::from(dim(l))),
                 ),
             }
             lines.push(Line::from(""));

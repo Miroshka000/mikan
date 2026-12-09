@@ -164,7 +164,7 @@ pub fn lines(h: &Hello, api_port: Option<u16>) -> Vec<(Level, String)> {
             out.push((
                 Level::Warn,
                 format!(
-                    "The panel has {known} as this node's address, but this server goes out to the internet from {seen}: if connections fail, check the node's address on the panel's Nodes page"
+                    "The panel has {known} as this node's address, but this server goes out to the internet from {seen}: if connections fail, check the node's address on the panel's Servers page"
                 ),
             ));
         }
@@ -176,14 +176,14 @@ pub fn lines(h: &Hello, api_port: Option<u16>) -> Vec<(Level, String)> {
             format!("The panel could not reach {at} here: timed out. Open the port in the hoster's firewall panel; ufw: {ufw}"),
         ),
         "refused" => (Level::Error, format!("The panel reached this server, but nothing answers on {at}: mikan status, mikan logs node")),
-        "unreachable" => (Level::Error, format!("The panel has no route to {node_host}: check the node's IP on the panel's Nodes page")),
+        "unreachable" => (Level::Error, format!("The panel has no route to {node_host}: check the node's IP on the panel's Servers page")),
         "dns" => (
             Level::Error,
-            format!("The panel cannot resolve {node_host}: check the node's address on the panel's Nodes page and its DNS record"),
+            format!("The panel cannot resolve {node_host}: check the node's address on the panel's Servers page and its DNS record"),
         ),
         "pin_mismatch" => (
             Level::Error,
-            "The panel's key for this node does not match: on the Nodes page use Reissue key, then run mikan join here and paste the new key when it asks".to_owned(),
+            "The panel's key for this node does not match: on the Servers page use Reissue key, then run mikan join here and paste the new key when it asks".to_owned(),
         ),
         "tls" => (Level::Error, format!("Something else answers on {at}: free the port or add the node again with another API port")),
         "http_status" => {
@@ -192,29 +192,29 @@ pub fn lines(h: &Hello, api_port: Option<u16>) -> Vec<(Level, String)> {
         }
         "panel_rejected" => (
             Level::Error,
-            "The panel does not know this key: it was replaced or the node was removed; take a new key on the Nodes page".to_owned(),
+            "The panel does not know this key: it was replaced or the node was removed; take a new key on the Servers page".to_owned(),
         ),
         "no_panel_url" => (
             Level::Warn,
-            "This node's key has no panel address (it comes from an older panel): the panel still connects on its own, see its Nodes page".to_owned(),
+            "This node's key has no panel address (it comes from an older panel): the panel still connects on its own, see its Servers page".to_owned(),
         ),
         "panel_unreachable" => {
             let url = h.param("url").map(|u| format!(" at {u}")).unwrap_or_default();
-            (Level::Warn, format!("This server cannot reach the panel{url}: the panel still connects on its own, see its Nodes page"))
+            (Level::Warn, format!("This server cannot reach the panel{url}: the panel still connects on its own, see its Servers page"))
         }
         "panel_untrusted" => {
             let url = h.param("url").map(|u| format!(" at {u}")).unwrap_or_default();
             (
                 Level::Warn,
-                format!("The panel{url} has no public certificate yet, so this server did not ask it: the panel still connects on its own, see its Nodes page"),
+                format!("The panel{url} has no public certificate yet, so this server did not ask it: the panel still connects on its own, see its Servers page"),
             )
         }
         "panel_unverified" => (
             Level::Warn,
-            "The panel's answer was not signed by it: the panel still connects on its own, see its Nodes page; if it does not, take a new key there".to_owned(),
+            "The panel's answer was not signed by it: the panel still connects on its own, see its Servers page; if it does not, take a new key there".to_owned(),
         ),
-        "" => (Level::Error, format!("The panel could not connect to this node{because}: mikan logs node, and see the panel's Nodes page")),
-        code => (Level::Error, format!("The panel could not connect to this node ({code}){because}: mikan logs node, and see the panel's Nodes page")),
+        "" => (Level::Error, format!("The panel could not connect to this node{because}: mikan logs node, and see the panel's Servers page")),
+        code => (Level::Error, format!("The panel could not connect to this node ({code}){because}: mikan logs node, and see the panel's Servers page")),
     };
     vec![(level, text)]
 }

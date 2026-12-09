@@ -159,7 +159,7 @@ impl Menu {
                 _ if !self.scan.running() => self.scan = Task::start(sites::scan),
                 _ => {}
             },
-            Section::Join => self.prompt = text("New join key", "from the panel's Nodes page", Act::Join),
+            Section::Join => self.prompt = text("New join key", "from the panel's Servers page", Act::Join),
             Section::Uninstall => {
                 if self.gone {
                     return;

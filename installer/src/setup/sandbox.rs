@@ -73,7 +73,7 @@ pub fn node_port(image: &str, key: &str) -> Result<u16> {
     let port = String::from_utf8_lossy(&out.stdout).trim().parse().ok();
     match port {
         Some(p) if out.status.success() => Ok(p),
-        _ => bail!("the join key does not fit: copy it from the panel's Nodes page again"),
+        _ => bail!("the join key does not fit: copy it from the panel's Servers page again"),
     }
 }
 

@@ -163,7 +163,7 @@ enum Cmd {
     /// Payment adapters of the marketplace: list, install, remove
     #[command(subcommand)]
     Addon(AddonCmd),
-    /// Node: take a new join key from the panel's Nodes page, asked for unseen (MIKAN_JOIN_KEY
+    /// Node: take a new join key from the panel's Servers page, asked for unseen (MIKAN_JOIN_KEY
     /// works too). The key holds the node's private key: written after join it stays in the
     /// shell's history
     Join {

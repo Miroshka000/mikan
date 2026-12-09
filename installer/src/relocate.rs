@@ -113,7 +113,7 @@ impl Plan {
     /// The plan for this server: a panel, run as root.
     pub fn load(a: &MoveArgs) -> Result<Self> {
         let install = Install::load()?;
-        install.panel_only()?;
+        install.require_panel()?;
         let panel_port = install.panel_port().context("PANEL_PORT is not set in /opt/mikan/config.json")?;
         let rules = if install.ufw() { crate::doctor::moved_rules(&install) } else { Vec::new() };
         Self::new(a, panel_port, install.version(), install.ufw(), install.kind() == Kind::PanelAlone, rules)
