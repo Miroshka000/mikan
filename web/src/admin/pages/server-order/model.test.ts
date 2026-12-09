@@ -15,6 +15,7 @@ const item = (host_id: number, node_id: number, inbound_id: number, served = tru
   name: `s${host_id}`,
   served,
   for_some: false,
+  section_id: 0,
 });
 const inbound = (id: number, node_id: number, extra: Partial<Inbound> = {}) => ({ id, node_id, enabled: true, ...extra }) as Inbound;
 const node = (id: number, enabled = true) => ({ id, enabled }) as Node;
