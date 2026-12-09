@@ -61,7 +61,7 @@ func Serve(ctx context.Context, cfg config.Config, version string, web fs.FS) er
 		return err
 	}
 	defer unlock()
-	st, err := store.OpenPostgres(ctx, cfg.DataDir, dsn)
+	st, err := store.OpenPostgres(ctx, cfg.DataDir, dsn, store.Options{LocalNodeOff: cfg.LocalNodeOff})
 	if err != nil {
 		return err
 	}

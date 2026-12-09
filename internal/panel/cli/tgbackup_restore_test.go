@@ -59,7 +59,7 @@ func TestTelegramBackupRestoresOnANewServer(t *testing.T) {
 
 	// The old server, with data of its own.
 	oldDSN, oldDir := newDatabase(t, "old"), t.TempDir()
-	oldStore, err := store.OpenPostgres(ctx, oldDir, oldDSN)
+	oldStore, err := store.OpenPostgres(ctx, oldDir, oldDSN, store.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestTelegramBackupRestoresOnANewServer(t *testing.T) {
 
 	// A freshly installed server: its own database with the current schema and defaults.
 	newDSN, newDir := newDatabase(t, "new"), t.TempDir()
-	fresh, err := store.OpenPostgres(ctx, newDir, newDSN)
+	fresh, err := store.OpenPostgres(ctx, newDir, newDSN, store.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestTelegramBackupRestoresOnANewServer(t *testing.T) {
 	}
 
 	// The panel starts on the new server with the old server's data, migrated.
-	live, err := store.OpenPostgres(ctx, newDir, newDSN)
+	live, err := store.OpenPostgres(ctx, newDir, newDSN, store.Options{})
 	if err != nil {
 		t.Fatal("the restored database does not start:", err)
 	}

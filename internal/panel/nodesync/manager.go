@@ -27,7 +27,7 @@ import (
 )
 
 // LocalNode is the id of the panel's own node, reached over the unix socket.
-const LocalNode int64 = 1
+const LocalNode = store.LocalNode
 
 // Target is how the panel reaches one node.
 type Target struct {

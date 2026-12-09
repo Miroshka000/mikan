@@ -122,7 +122,7 @@ func adminCmd(ctx context.Context, args []string, version string) error {
 	if err != nil {
 		return err
 	}
-	st, err := store.Open(ctx, cfg.DataDir)
+	st, err := store.Open(ctx, cfg.DataDir, store.Options{LocalNodeOff: cfg.LocalNodeOff})
 	if err != nil {
 		return err
 	}
