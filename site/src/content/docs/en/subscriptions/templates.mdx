@@ -95,7 +95,7 @@ rules:
 ```
 
 - `mikan` is an object of `nodes`, `types` and `sections`, each a list or one word, and `filter`, a string with a regular expression. A template with a typo in a key, a `mikan` that is no object or a `filter` that is no regular expression is not saved; a template saved before with such a group gives the apps the built-in profile.
-- In `sections` a section is named by its name, as it is written, or its id, and `0` takes the servers in no section.
+- In `sections` a section is named by its name, as it is written, or its id, and `0` takes the servers in no section. A section named "0" is given by its id only.
 - A server of the template's own in `proxies`, such as an external proxy, needs a name that no other server, group or policy (`DIRECT`, `REJECT` and the others) has: otherwise the template is not saved.
 - A group that ends up with no servers for this app gets REJECT.
 - After your `MATCH,<group>` the panel adds `MATCH,REJECT`, and before your rules it puts direct routes to the addresses of the panel and nodes.

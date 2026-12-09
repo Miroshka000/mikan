@@ -170,7 +170,7 @@ Log in to the node's server and run `mikan doctor`, see [The mikan command](/mik
 
 If a node falls behind the panel, its card shows an "Older than the panel" mark and an **Update** button. The node's server makes a backup, takes the signed release and restarts the node. The VPN on it drops for a few seconds, and if the new version does not start, the node goes back to the previous one. When several nodes are behind, the "Update all" button updates them one at a time: the next one starts when the previous one is up, and on a failure the rest wait.
 
-The **Nodes follow the panel** switch in **Settings → General → Updates**: after the panel is updated, the nodes catch up to its version by themselves, one at a time. If a node fails to update, you get a notification and the run stops.
+The **Update the other servers too** switch in **Settings → System → Updates**: after the panel is updated, the nodes catch up to its version by themselves, one at a time. If a node fails to update, you get a notification and the run stops.
 
 A node installs only signed releases and never rolls back to an older version.
 
