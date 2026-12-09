@@ -97,6 +97,12 @@ func (h *handlers) orderServers(ctx context.Context, in *orderServersInput) (*st
 		if err := q.LockSubOrder(ctx); err != nil {
 			return err
 		}
+		// The sections before the hosts' rows, as a section's deletion takes them.
+		if sections != nil {
+			if err := domain.LockHostSections(ctx, q, "section_ids", ids, sections); err != nil {
+				return err
+			}
+		}
 		rows, err := q.ListHostsInOrder(ctx)
 		if err != nil {
 			return err
@@ -108,7 +114,7 @@ func (h *handlers) orderServers(ctx context.Context, in *orderServersInput) (*st
 		if err := placeServers(ctx, q, ids, rows, nodes); err != nil || sections == nil {
 			return err
 		}
-		return domain.SetHostSections(ctx, q, "section_ids", ids, sections)
+		return q.SetHostSections(ctx, db.SetHostSectionsParams{Ids: ids, SectionIds: sections})
 	})
 	if err != nil {
 		return nil, mapDomainErr(err)

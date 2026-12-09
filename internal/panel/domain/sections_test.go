@@ -209,7 +209,12 @@ func TestHostSections(t *testing.T) {
 	}
 
 	set := func(ids, sections []int64) error {
-		return st.Tx(ctx, func(q *db.Queries) error { return SetHostSections(ctx, q, "section_ids", ids, sections) })
+		return st.Tx(ctx, func(q *db.Queries) error {
+			if err := LockHostSections(ctx, q, "section_ids", ids, sections); err != nil {
+				return err
+			}
+			return q.SetHostSections(ctx, db.SetHostSectionsParams{Ids: ids, SectionIds: sections})
+		})
 	}
 	ids := []int64{hosts[0].ID, hosts[1].ID, hosts[2].ID}
 	if err := set(ids, []int64{0, games.ID}); !refused(err, "section_ids", "host_order_mismatch") {

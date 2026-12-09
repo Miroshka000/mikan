@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -8,9 +9,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"mikan/internal/panel/domain"
+	"mikan/internal/panel/store/storetest"
 )
 
 // The sections of servers over the API (#347): made, renamed, ordered and deleted by whoever may
@@ -219,5 +222,57 @@ func TestSectionsAPI(t *testing.T) {
 		if n := f.audited(action); n != want {
 			t.Errorf("%s audited %d times, want %d", action, n, want)
 		}
+	}
+}
+
+// A save of the order that gives the servers sections takes the sections before it writes the
+// rows of the hosts, as a host's own write does: a section's deletion takes its row and then
+// those of its hosts, and the two must not wait on each other (a deadlock PostgreSQL breaks
+// only after deadlock_timeout).
+func TestServerOrderLocksTheSectionsFirst(t *testing.T) {
+	var mu sync.Mutex
+	var queries []string
+	f := newHostFixture(t, false, func(d *Deps) {
+		d.Inbounds, d.Nodes = domain.NewInbounds(d.Store, nil, d.Now), nil
+		traced, err := storetest.WithFault(context.Background(), d.Store, func(q string) error {
+			if name, ok := strings.CutPrefix(q, "-- name: "); ok {
+				mu.Lock()
+				queries = append(queries, strings.Fields(name)[0])
+				mu.Unlock()
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { traced.Close() })
+		d.Store = traced
+	})
+	code, body := f.send(http.MethodPost, "/api/v1/sections", `{"name": "Быстрые"}`)
+	var fast SectionView
+	if code != http.StatusCreated || json.Unmarshal([]byte(body), &fast) != nil {
+		t.Fatalf("section: %d %s", code, body)
+	}
+	code, body = f.do(http.MethodGet, "/api/v1/inbounds/order", "")
+	var servers []SubOrderItem
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &servers) != nil || len(servers) == 0 {
+		t.Fatalf("servers: %d %s", code, body)
+	}
+	ids, sections := make([]int64, len(servers)), make([]int64, len(servers))
+	for i, s := range servers {
+		ids[i], sections[i] = s.HostID, fast.ID
+	}
+	raw, _ := json.Marshal(map[string]any{"host_ids": ids, "section_ids": sections})
+	mu.Lock()
+	queries = nil
+	mu.Unlock()
+	if code, body := f.send(http.MethodPut, "/api/v1/inbounds/order", string(raw)); code != http.StatusNoContent {
+		t.Fatalf("order: %d %s", code, body)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	locked, written := slices.Index(queries, "LockServerSections"), slices.Index(queries, "SetHostSort")
+	if locked < 0 || written < 0 || locked > written {
+		t.Fatalf("the sections are taken after the hosts' rows: %q", queries)
 	}
 }

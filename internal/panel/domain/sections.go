@@ -169,16 +169,15 @@ func LockSections(ctx context.Context, q *db.Queries, field string, ids ...int64
 	return nil
 }
 
-// SetHostSections puts the hosts ids in the sections side by side with them (0: none) on q's
-// transaction, in one statement; the two lists are of one length, or field is refused.
-func SetHostSections(ctx context.Context, q *db.Queries, field string, ids, sections []int64) error {
+// LockHostSections keeps the sections given the hosts ids side by side with them (0: none) on
+// q's transaction (LockSections) before their rows are written (db.SetHostSections): a section's
+// deletion takes its row and then its hosts'. The two lists are of one length, or field is
+// refused.
+func LockHostSections(ctx context.Context, q *db.Queries, field string, ids, sections []int64) error {
 	if len(sections) != len(ids) {
 		return fieldErr(field, "host_order_mismatch")
 	}
-	if err := LockSections(ctx, q, field, sections...); err != nil {
-		return err
-	}
-	return q.SetHostSections(ctx, db.SetHostSectionsParams{Ids: ids, SectionIds: sections})
+	return LockSections(ctx, q, field, sections...)
 }
 
 // checkSectionName refuses a name no section may have: one ValidName refuses or one of the
