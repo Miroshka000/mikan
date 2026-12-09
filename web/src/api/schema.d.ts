@@ -1285,7 +1285,7 @@ export interface paths {
         };
         /**
          * Порядок серверов в подписке
-         * @description Все серверы подписок по порядку, у всех нод: каждый адрес для клиентов каждого подключения. Каждый клиент получает те из них, что ему доступны, в этом порядке.
+         * @description Все серверы подписок по порядку, у всех нод: каждый адрес для клиентов каждого подключения. Сначала идут серверы без раздела, затем разделы в их порядке. Каждый клиент получает те из них, что ему доступны, в этом порядке.
          */
         get: operations["list-server-order"];
         /** Задать порядок серверов в подписке */
@@ -2654,6 +2654,65 @@ export interface paths {
         head?: never;
         /** Изменить правило */
         patch: operations["update-routing-rule"];
+        trace?: never;
+    };
+    "/api/v1/sections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Разделы серверов в подписке
+         * @description Разделы по порядку. Клиент видит сначала серверы без раздела, затем разделы со своими серверами: в Clash и sing-box каждый раздел становится своей группой, в ссылках и Xray JSON его префикс стоит перед именами серверов.
+         */
+        get: operations["list-sections"];
+        put?: never;
+        /**
+         * Создать раздел серверов
+         * @description Новый раздел встаёт последним. Серверы попадают в раздел через порядок серверов (section_ids) или через поле section_id адреса подключения.
+         */
+        post: operations["create-section"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sections/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Порядок разделов серверов */
+        put: operations["order-sections"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sections/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Удалить раздел: его серверы остаются без раздела */
+        delete: operations["delete-section"];
+        options?: never;
+        head?: never;
+        /** Изменить раздел серверов */
+        patch: operations["update-section"];
         trace?: never;
     };
     "/api/v1/security/presets": {
@@ -5967,6 +6026,12 @@ export interface components {
             items: components["schemas"]["ProfileItem"][];
             name: string;
         };
+        CreateSectionInputBody: {
+            /** @description Правила те же, что у имени группы в Clash: без запятых и кавычек, не DIRECT и другие встроенные имена, не главная группа и не «Авто». Имена разделов не повторяются без учёта регистра */
+            name: string;
+            /** @description Префикс перед именами серверов раздела в ссылках и Xray JSON, например «⚡ »; сохраняется как введён, вместе с пробелом в конце. Не передан: без префикса */
+            prefix?: string;
+        };
         CreateSubSnippetInputBody: {
             body: string;
             /** @enum {string} */
@@ -6934,6 +6999,11 @@ export interface components {
              * @description Порт для клиентов; 0 — порт подключения
              */
             port: number;
+            /**
+             * Format: int64
+             * @description Раздел, в котором сервер у клиентов: id раздела или 0, если без раздела. Не передан: раздел не меняется, у нового адреса раздела нет
+             */
+            section_id?: number;
             /** @description SNI для клиентов; пусто — как обычно. Не у REALITY: там имя задаёт сайт маскировки */
             sni: string;
             /** @description Ещё SNI: каждый клиент получает одно из sni и этих, всегда одно и то же; только где можно задать sni */
@@ -7016,6 +7086,11 @@ export interface components {
              * @description Порт для клиентов; 0 — порт подключения
              */
             port: number;
+            /**
+             * Format: int64
+             * @description Раздел, в котором сервер у клиентов (id); 0: без раздела
+             */
+            section_id: number;
             /** @description SNI для клиентов; пусто — как обычно */
             sni: string;
             /** @description Ещё SNI: каждый клиент получает одно из sni и этих, всегда одно и то же */
@@ -8226,9 +8301,15 @@ export interface components {
             /** @description Все ноды панели, каждая один раз. Их серверы встают в подписках блоками в этом порядке, серверы одной ноды — как шли */
             ids: number[];
         };
+        OrderSectionsInputBody: {
+            /** @description Все разделы, каждый один раз, в том порядке, в каком они идут у клиентов */
+            ids: number[];
+        };
         OrderServersInputBody: {
             /** @description Все адреса подключений панели (host_id), каждый один раз, в том порядке, в каком серверы идут в подписках. Нода встаёт туда, где её первый сервер */
             host_ids: number[];
+            /** @description Раздел каждого сервера из host_ids, на том же месте: id раздела или 0, если сервер без раздела. Не передан: разделы серверов не меняются */
+            section_ids?: number[];
         };
         OrderSubDocsInputBody: {
             /** @description Все инструкции в новом порядке */
@@ -8764,6 +8845,12 @@ export interface components {
              */
             trial_tariff_id?: number;
             website?: boolean;
+        };
+        PatchSectionInputBody: {
+            /** @description Не передано: без изменений */
+            name?: string;
+            /** @description Пустая строка убирает префикс; не передан: без изменений */
+            prefix?: string;
         };
         PatchSettingsInputBody: {
             /**
@@ -10151,6 +10238,14 @@ export interface components {
             required?: boolean;
             when?: components["schemas"]["FieldWhen"];
         };
+        SectionView: {
+            /** Format: int64 */
+            id: number;
+            /** @description Заголовок раздела у клиентов; в Clash и sing-box это имя его группы */
+            name: string;
+            /** @description Префикс перед именами серверов раздела в ссылках и Xray JSON, где групп нет; пустая строка, если префикса нет */
+            prefix: string;
+        };
         SeedNodeDefaultsOutputBody: {
             created: components["schemas"]["InboundView"][];
             node: components["schemas"]["NodeInfo"];
@@ -10640,6 +10735,11 @@ export interface components {
              * @description Порт для клиентов; 0 — порт подключения
              */
             port: number;
+            /**
+             * Format: int64
+             * @description Раздел, в котором сервер у клиентов (id); 0: без раздела
+             */
+            section_id: number;
             /** @description Клиенты получают этот сервер сейчас: подключение и нода включены */
             served: boolean;
         };
@@ -18627,6 +18727,163 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RoutingRule"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-sections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SectionView"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-section": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateSectionInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SectionView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "order-sections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderSectionsInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-section": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-section": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchSectionInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SectionView"];
                 };
             };
             /** @description Error */

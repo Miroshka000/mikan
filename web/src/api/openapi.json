@@ -3717,6 +3717,26 @@
         ],
         "type": "object"
       },
+      "CreateSectionInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "Правила те же, что у имени группы в Clash: без запятых и кавычек, не DIRECT и другие встроенные имена, не главная группа и не «Авто». Имена разделов не повторяются без учёта регистра",
+            "maxLength": 48,
+            "minLength": 1,
+            "type": "string"
+          },
+          "prefix": {
+            "description": "Префикс перед именами серверов раздела в ссылках и Xray JSON, например «⚡ »; сохраняется как введён, вместе с пробелом в конце. Не передан: без префикса",
+            "maxLength": 16,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "CreateSubSnippetInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -6333,6 +6353,12 @@
             "minimum": 0,
             "type": "integer"
           },
+          "section_id": {
+            "description": "Раздел, в котором сервер у клиентов: id раздела или 0, если без раздела. Не передан: раздел не меняется, у нового адреса раздела нет",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "sni": {
             "description": "SNI для клиентов; пусто — как обычно. Не у REALITY: там имя задаёт сайт маскировки",
             "maxLength": 253,
@@ -6583,6 +6609,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "section_id": {
+            "description": "Раздел, в котором сервер у клиентов (id); 0: без раздела",
+            "format": "int64",
+            "type": "integer"
+          },
           "sni": {
             "description": "SNI для клиентов; пусто — как обычно",
             "type": "string"
@@ -6631,7 +6662,8 @@
           "states",
           "trial",
           "group_mode",
-          "groups"
+          "groups",
+          "section_id"
         ],
         "type": "object"
       },
@@ -9767,6 +9799,25 @@
         ],
         "type": "object"
       },
+      "OrderSectionsInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "ids": {
+            "description": "Все разделы, каждый один раз, в том порядке, в каком они идут у клиентов",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
       "OrderServersInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -9778,6 +9829,15 @@
             },
             "maxItems": 10000,
             "minItems": 1,
+            "type": "array"
+          },
+          "section_ids": {
+            "description": "Раздел каждого сервера из host_ids, на том же месте: id раздела или 0, если сервер без раздела. Не передан: разделы серверов не меняются",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "maxItems": 10000,
             "type": "array"
           }
         },
@@ -11235,6 +11295,23 @@
           },
           "website": {
             "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "PatchSectionInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "Не передано: без изменений",
+            "maxLength": 48,
+            "minLength": 1,
+            "type": "string"
+          },
+          "prefix": {
+            "description": "Пустая строка убирает префикс; не передан: без изменений",
+            "maxLength": 16,
+            "type": "string"
           }
         },
         "type": "object"
@@ -15134,6 +15211,29 @@
         ],
         "type": "object"
       },
+      "SectionView": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "description": "Заголовок раздела у клиентов; в Clash и sing-box это имя его группы",
+            "type": "string"
+          },
+          "prefix": {
+            "description": "Префикс перед именами серверов раздела в ссылках и Xray JSON, где групп нет; пустая строка, если префикса нет",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "prefix"
+        ],
+        "type": "object"
+      },
       "SeedNodeDefaultsOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -16386,6 +16486,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "section_id": {
+            "description": "Раздел, в котором сервер у клиентов (id); 0: без раздела",
+            "format": "int64",
+            "type": "integer"
+          },
           "served": {
             "description": "Клиенты получают этот сервер сейчас: подключение и нода включены",
             "type": "boolean"
@@ -16401,7 +16506,8 @@
           "cdn",
           "name",
           "served",
-          "for_some"
+          "for_some",
+          "section_id"
         ],
         "type": "object"
       },
@@ -24210,7 +24316,7 @@
     },
     "/api/v1/inbounds/order": {
       "get": {
-        "description": "Все серверы подписок по порядку, у всех нод: каждый адрес для клиентов каждого подключения. Каждый клиент получает те из них, что ему доступны, в этом порядке.",
+        "description": "Все серверы подписок по порядку, у всех нод: каждый адрес для клиентов каждого подключения. Сначала идут серверы без раздела, затем разделы в их порядке. Каждый клиент получает те из них, что ему доступны, в этом порядке.",
         "operationId": "list-server-order",
         "responses": {
           "200": {
@@ -29006,6 +29112,202 @@
           "routing"
         ],
         "x-session-only": true
+      }
+    },
+    "/api/v1/sections": {
+      "get": {
+        "description": "Разделы по порядку. Клиент видит сначала серверы без раздела, затем разделы со своими серверами: в Clash и sing-box каждый раздел становится своей группой, в ссылках и Xray JSON его префикс стоит перед именами серверов.",
+        "operationId": "list-sections",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SectionView"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Разделы серверов в подписке",
+        "tags": [
+          "inbounds"
+        ]
+      },
+      "post": {
+        "description": "Новый раздел встаёт последним. Серверы попадают в раздел через порядок серверов (section_ids) или через поле section_id адреса подключения.",
+        "operationId": "create-section",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSectionInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SectionView"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Создать раздел серверов",
+        "tags": [
+          "inbounds"
+        ]
+      }
+    },
+    "/api/v1/sections/order": {
+      "put": {
+        "operationId": "order-sections",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderSectionsInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Порядок разделов серверов",
+        "tags": [
+          "inbounds"
+        ]
+      }
+    },
+    "/api/v1/sections/{id}": {
+      "delete": {
+        "operationId": "delete-section",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Удалить раздел: его серверы остаются без раздела",
+        "tags": [
+          "inbounds"
+        ]
+      },
+      "patch": {
+        "operationId": "update-section",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchSectionInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SectionView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Изменить раздел серверов",
+        "tags": [
+          "inbounds"
+        ]
       }
     },
     "/api/v1/security/presets": {
