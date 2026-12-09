@@ -14,13 +14,23 @@ import (
 const OwnHeader = "X-Mikan-App"
 
 // FeaturesHeader lists, comma-separated, what mikan's own app takes from the panel: the
-// extensions it shows (server groups, the sections of the servers, the connections' version:
-// serve's "groups", "sections" and "conn") and what its core can do.
+// extensions it shows and what its core can do, one Feature* word each.
 const FeaturesHeader = "X-Mikan-Features"
 
-// FeatureFragment in FeaturesHeader: the app's Citrus takes fragment-opts (Citrus 1.0.0-beta.4
-// and newer), so its Clash profile gets the TLS hello split.
-const FeatureFragment = "fragment"
+// The words of FeaturesHeader. Docs lists them by app, so the compatible apps' page names the
+// words the panel reads.
+const (
+	// FeatureGroups: the server groups beside the profile (serve's X-Mikan-Groups).
+	FeatureGroups = "groups"
+	// FeatureConn: the connections' version, to ask whether the servers changed since
+	// (serve's X-Mikan-Conn).
+	FeatureConn = "conn"
+	// FeatureSections: the sections of the servers (serve's X-Mikan-Sections).
+	FeatureSections = "sections"
+	// FeatureFragment: the app's Citrus takes fragment-opts (Citrus 1.0.0-beta.4 and newer), so
+	// its Clash profile gets the TLS hello split.
+	FeatureFragment = "fragment"
+)
 
 // Own is mikan's own app as OwnHeader names it.
 type Own struct {

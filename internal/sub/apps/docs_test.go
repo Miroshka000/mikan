@@ -112,7 +112,7 @@ func TestDocsFollowCatalog(t *testing.T) {
 			t.Errorf("%s: Fragment %q since %q", d.ID, d.Fragment, d.FragmentSince)
 		}
 		for _, f := range d.Features {
-			if !oneOf(f, "groups", "conn", apps.FeatureFragment, "sections") {
+			if !oneOf(f, apps.FeatureGroups, apps.FeatureConn, apps.FeatureFragment, apps.FeatureSections) {
 				t.Errorf("%s: a feature the panel does not know: %q", d.ID, f)
 			}
 		}

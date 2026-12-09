@@ -410,9 +410,9 @@ func (h *Handler) setHeaders(f *profileFetch) {
 	appHeaders(hd, f.ua, f.cfg)
 	answerHeaders(hd, f.cfg, f.ex.dec)
 	// The servers' version (conn.go): of none for a stub, of the profile's once it is made.
-	f.conn = f.r.Method == http.MethodGet && apps.WantsFeature(f.r.Header, featureConn)
+	f.conn = f.r.Method == http.MethodGet && apps.WantsFeature(f.r.Header, apps.FeatureConn)
 	connHeader(hd, f.conn, f.cfg.ConnVersion, nil)
-	f.sections = f.r.Method == http.MethodGet && apps.WantsFeature(f.r.Header, featureSections)
+	f.sections = f.r.Method == http.MethodGet && apps.WantsFeature(f.r.Header, apps.FeatureSections)
 }
 
 // serveProfile hands the device its keys and answers with its profile, or with the stub that
@@ -685,7 +685,7 @@ func (h *Handler) operatorHeaders(hd http.Header, r *http.Request, sub Subscript
 // groupsHeader puts X-Mikan-Groups on the answer to a Mikan app that asked for it: the
 // groups of the subscription, whose servers in the profile are ps.
 func (h *Handler) groupsHeader(ctx context.Context, hd http.Header, r *http.Request, sub Subscription, ps []model.Proxy) {
-	if !apps.WantsFeature(r.Header, featureGroups) {
+	if !apps.WantsFeature(r.Header, apps.FeatureGroups) {
 		return
 	}
 	g, err := sub.Groups(ctx)

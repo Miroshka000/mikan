@@ -109,9 +109,10 @@ func stubHeaders(hd http.Header, reason error) {
 	}
 }
 
-// AppBrand is the brand the apps that read operator headers show in place of their own:
-// ClashFest and Mikan read X-Brand-*, SlothClash and Kabosu X-Brand-Desktop-*. They ignore every
-// field unless the subscription turns branding on, so nothing changes for anyone with it off.
+// AppBrand is the brand the apps that read operator headers show in place of their own, in
+// the set of headers each reads (apps.Docs, Brand: X-Brand-* or X-Brand-Desktop-*). They ignore
+// every field unless the subscription turns branding on, so nothing changes for anyone with it
+// off.
 type AppBrand struct {
 	Enabled bool
 	Accent  string // #RRGGBB, empty: the app's own
@@ -157,7 +158,7 @@ func OperatorHeaders(h http.Header, u User, cfg Config, page, botURL string, dev
 	if cfg.Binding && u.Devices != nil && u.Places {
 		limit = *u.Devices
 	}
-	// ClashFest and Mikan decode "base64:" values; SlothClash and Kabosu take UTF-8 as sent.
+	// The apps of X-Brand-* decode "base64:" values; those of X-Brand-Desktop-* take UTF-8 as sent.
 	for _, ns := range []struct {
 		prefix, on, limit, used string
 		text                    func(string) string
@@ -310,7 +311,6 @@ const (
 	// GroupsHeader is "base64:" and the JSON of AppGroups.
 	GroupsHeader = "X-Mikan-Groups"
 
-	featureGroups = "groups"
 	// appGroupsMax is the most X-Mikan-Groups takes. A reverse proxy in front of the panel
 	// fails an answer whose headers outgrow its buffer (nginx: 4 or 8 KB for all of them by
 	// default), so past this the server names go and the groups' traffic stays.

@@ -13,17 +13,13 @@ import (
 	"mikan/internal/sub/model"
 )
 
-// The version of the servers mikan's own apps hold: the app asks for it with "conn" in
-// X-Mikan-Features, and the answer with the profile, or with a stub, carries X-Mikan-Conn. The
-// app keeps it and asks the panel whether its servers changed since (GET
-// /<token>/app/changes?since=), so that a port, an address or a REALITY site the panel moved
-// reaches it at once, not at its next update. A HEAD and every other app go without it.
-const (
-	// ConnHeader is ConnVersion of the servers the answer holds.
-	ConnHeader = "X-Mikan-Conn"
-
-	featureConn = "conn"
-)
+// ConnHeader is ConnVersion of the servers the answer holds, the version of the servers mikan's
+// own apps hold: the app asks for it with apps.FeatureConn in X-Mikan-Features, and the answer
+// with the profile, or with a stub, carries X-Mikan-Conn. The app keeps it and asks the panel
+// whether its servers changed since (GET /<token>/app/changes?since=), so that a port, an
+// address or a REALITY site the panel moved reaches it at once, not at its next update. A HEAD
+// and every other app go without it.
+const ConnHeader = "X-Mikan-Conn"
 
 // ConnFingerprint is 16 lowercase hex, the first 8 bytes of SHA-256 over the servers ps in their
 // order, as the app connects to them. Their names, the user's keys and NoAuto (whether the

@@ -19,7 +19,6 @@ const (
 	// SectionsHeader is "base64:" and the JSON of AppSections.
 	SectionsHeader = "X-Mikan-Sections"
 
-	featureSections = "sections"
 	// appSectionsMax is the most X-Mikan-Sections takes: the reverse proxies that bound
 	// X-Mikan-Groups (appGroupsMax) stand in front of it too.
 	appSectionsMax = appGroupsMax
