@@ -8,6 +8,7 @@ import {
   arrangeBlocks,
   byExit,
   byNodes,
+  canOrder,
   moveSection,
   readLayout,
   SECTIONS_MAX,
@@ -48,7 +49,6 @@ export function OrderList({ layout, rows, sections, nodeOrder, cascades, disable
   const places = useMemo(() => serverPlaces(layout), [layout]);
   const sizes = useMemo(() => sectionSizes(layout), [layout]);
   const order = useMemo(() => readLayout(layout).sections, [layout]);
-  const movable = places.size > 1 || (places.size > 0 && sections.length > 0);
   const arrange = (by: typeof byNodes) => onChange(arrangeBlocks(layout, (ids) => by(ids, rows, nodeOrder)));
   const move = (s: Section, step: -1 | 1) => {
     onChange(moveSection(layout, s.id, step));
@@ -100,7 +100,7 @@ export function OrderList({ layout, rows, sections, nodeOrder, cascades, disable
           ) : null}
         </div>
       ) : null}
-      {movable ? (
+      {canOrder(places.size, sections.length) ? (
         <div className="mt-2 flex flex-col gap-1 text-xs text-[var(--ink-500)]">
           <p>{t("serverOrder.howTo")}</p>
           {sections.length ? <p>{t("serverOrder.sections.howTo")}</p> : null}

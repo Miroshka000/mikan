@@ -191,6 +191,11 @@ export function serverPlaces(layout: readonly OrderKey[]): Map<number, ServerPla
   return out;
 }
 
+/** Whether a list of so many servers and sections has something to order: servers to move, or one and sections to put it in. */
+export function canOrder(servers: number, sections: number): boolean {
+  return servers > 1 || (servers > 0 && sections > 0);
+}
+
 /** How many servers each section of the list has, by its id. */
 export function sectionSizes(layout: readonly OrderKey[]): Map<number, number> {
   return new Map(blocksOf(layout).slice(1).map((b) => [b.section, b.servers.length]));

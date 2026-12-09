@@ -4,6 +4,7 @@ import {
   arrangeBlocks,
   byExit,
   byNodes,
+  canOrder,
   clientSections,
   draftOf,
   headingKey,
@@ -153,6 +154,13 @@ describe("sections of the server order", () => {
     expect(savePlan([2, s8, 3, s7, 1, 4], saved)).toEqual({ sections: [8, 7], servers: { host_ids: [2, 3, 1, 4] } });
     // Two sections with no servers swapped: the servers stay.
     expect(savePlan([1, s8, s7], [1, s7, s8])).toEqual({ sections: [8, 7] });
+  });
+
+  it("has something to order with two servers, or one and a section to put it in", () => {
+    expect(canOrder(2, 0)).toBe(true);
+    expect(canOrder(1, 1)).toBe(true);
+    expect(canOrder(1, 0)).toBe(false);
+    expect(canOrder(0, 3)).toBe(false);
   });
 
   it("drops a draft that is the saved list again", () => {

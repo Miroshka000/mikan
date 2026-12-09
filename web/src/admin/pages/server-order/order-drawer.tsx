@@ -5,7 +5,7 @@ import { qk, sectionActions, useInbounds, useNodes, useSections, useServerOrder 
 import { Confirm, Drawer, useConfirmAction } from "../../../components/overlay";
 import { Button, EmptyState, ErrorState, Skeleton } from "../../../components/ui";
 import { t } from "../../../i18n";
-import { draftOf, layoutOf, reconcile, rowsOf, sameOrder, savePlan, type OrderKey, type Section } from "./model";
+import { canOrder, draftOf, layoutOf, reconcile, rowsOf, sameOrder, savePlan, type OrderKey, type Section } from "./model";
 import { OrderList } from "./order-list";
 import { useOrderSave } from "./save";
 import { SectionDialog } from "./section-dialog";
@@ -54,8 +54,7 @@ export function ServerOrderDrawer({ open, onClose }: { open: boolean; onClose: (
   });
   const nodeCount = new Set((order.data ?? []).map((i) => i.node_id)).size;
   const loaded = order.data !== undefined && sections.data !== undefined;
-  // Something to order: servers to move, or a server and sections to put it in.
-  const orderable = loaded && (order.data.length > 1 || (order.data.length > 0 && sectionList.length > 0));
+  const orderable = loaded && canOrder(order.data.length, sectionList.length);
 
   return (
     <>
