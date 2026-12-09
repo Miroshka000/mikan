@@ -214,7 +214,7 @@ The file name is made of the profile's title (`Profile-Title`): the characters `
 The body is a JSON array of whole Xray configs, for apps that run Xray-core and take a list of configs in place of links. The array is the client's choice of a server, so the panel's routing, DNS and automatic choice reach the app, which a list of links cannot carry. Every element is a complete config: its `remarks` is the name the app shows, it has a SOCKS inbound on port 10808 and an HTTP one on 10809, the servers it needs, and the panel's routing and DNS in Xray's own terms. The list goes in this order:
 
 1. a config per automatic group: the automatic choice, then the countries (and the groups of an own Clash template, as far as Xray can read them). Its `remarks` is the group's name, and an Xray balancer tests the group's servers and picks the best;
-2. a config per server, named as the server is in the other formats.
+2. a config per server, named as the server is in the links: with its section's prefix when the section sets one (see [Server sections](#server-sections)).
 
 The rules of a config may send a service to a server or a group that is not its own, so besides its own a config holds the servers and balancers its rules name. A template of your own for Xray ([Subscription templates](/mikan/en/subscriptions/templates/)) makes the list its own way.
 
@@ -300,13 +300,13 @@ The header goes with a profile of any format; with a notice in place of the serv
 Server sections appeared in 0.5.3.0.
 :::
 
-The administrator may gather servers into named sections ("Fast", "Gaming") and set the sections' order. While there are no sections, every format looks as before, byte for byte. With sections:
+The administrator may gather servers into named sections ("Fast", "Gaming") and set the sections' order. While none of the client's servers is in a section, every format looks as before, byte for byte. With sections:
 
 - the servers go in this order: the servers in no section first, then the sections in their order, and within a section the servers' usual order;
-- the (built-in) Clash profile has a `select` group for each section the client has servers in, with its servers and the section's name. When a server or another group has that name already, the group gets a free name: the section's name with a number. The sections' groups come after the countries' groups in the list of groups. The main group holds "Auto", the countries' groups, the servers in no section and the sections' groups, and a section's servers are not in it directly. "Auto", the groups of countries and routes, the 📌 groups and `PROXY` do not change, nor do the servers' names;
-- the sing-box config has a `selector` for each section, and the same main group;
-- links and Xray configs have no sections' groups: a server's name (`remarks` in Xray) begins with its section's prefix, when the section sets one, within the name's length and with no repeated names. The balancers of the Xray configs do not change;
-- an own template takes a section's servers with the condition `mikan: {sections: [...]}`, by the sections' names or ids, see [Subscription templates](/mikan/en/subscriptions/templates/);
+- the (built-in) Clash profile has a `select` group for each section the client has servers in, with its servers and the section's name. When a server or another group has that name already, the group gets a free name: the section's name with a number. The sections' groups come after the countries' groups in the list of groups. The main group holds "Auto", the countries' groups, the servers in no section and the sections' groups, and a section's servers are not in it directly. "Auto", the groups of countries, routes and 📌 and `PROXY` get their servers as before, and the servers' names do not change. A route's group whose name a section's group took is not in the profile: the route goes to the main group, as with any name that is taken;
+- the sing-box config has a `selector` for each section whose servers the config holds, and the same main group;
+- links and Xray configs have no sections' groups: a server's name (`remarks` of a server's config in Xray) begins with its section's prefix, when the section sets one. Such a name is at most 64 characters long, and one that matches another server's name gets a number. The balancers and the conditions of templates see the server's name without the prefix, so the balancers of the Xray configs do not change;
+- an own template takes a section's servers with the condition `mikan: {sections: [...]}`, by the sections' names or ids, and `0` takes the servers in no section, see [Subscription templates](/mikan/en/subscriptions/templates/);
 - the subscription page and the Mini App show the servers in blocks by section.
 
 An app that shows sections itself asks for them with the word `sections` in `X-Mikan-Features` and gets the `X-Mikan-Sections` header: `base64:` and JSON. An example (the value is shortened):
@@ -325,14 +325,14 @@ The same JSON decoded:
 |---|---|
 | `v` | the format's version, `1` now. It grows only with a change an app that reads the previous version would read wrong: new fields are added without a change of version, and an app skips the fields it does not know |
 | `main` | the name of the profile's main group, which holds the sections' groups. `null` in the formats without groups (links, Xray) and in a profile without such a group (an own template) |
-| `sections` | the sections the client has servers in, in their order |
+| `sections` | the sections whose servers this profile holds, in the sections' order |
 | `id`, `name` | the section's number and name |
-| `group` | the name of the section's group in this profile: the group may be named otherwise than the section. `null` in the formats without groups and in a profile without such a group |
+| `group` | the name of the section's group in this profile, which may differ from the section's name. `null` in the formats without groups and in a profile without such a group |
 | `proxies` | the names of the section's servers in this profile, with the section's prefix in links and Xray configs. `null` when the names did not fit in the header |
 
-The header goes only with an answer to `GET` that holds a profile (Clash, sing-box, Xray or links), and only when at least one of the client's servers is in a section. It is not on a notice in place of the servers, an answer to `HEAD` or an error. The value is at most 1536 characters long, as `X-Mikan-Groups` is: if it is longer, `proxies` becomes `null` in every section first, then sections are dropped from the end one by one. If nothing fits, there is no header. mikan-sub passes the header to the app and keeps it with the saved profile.
+The header goes only with an answer to `GET` that holds a profile (Clash, sing-box, Xray or links), and only when at least one of this profile's servers is in a section. It is not on a notice in place of the servers, an answer to `HEAD` or an error. The value is at most 1536 characters long, as `X-Mikan-Groups` is: if it is longer, `proxies` becomes `null` in every section first, then sections are dropped from the end one by one. If nothing fits, there is no header. mikan-sub passes the header to the app and keeps it with the saved profile.
 
-The servers' fingerprint in `X-Mikan-Conn` does not depend on sections and names: moving a server to another section does not change the connection version, and the app learns of the new sections with the next subscription update.
+A server's section and name are not part of the servers' fingerprint in `X-Mikan-Conn`, and the servers' order is. When the servers come in another order after a server moved to another section, the version changes, and `changes` tells the app at once that its servers changed. The sections' new names, prefixes and order reach the app with the next subscription update.
 
 ### Branding in apps
 

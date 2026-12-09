@@ -53,7 +53,7 @@ Renaming the main group or the automatic one that a rule of a simple template se
 
 A new own config opens with what the panel gives the apps now, not empty: Clash gets the built-in profile of **Routing**, with groups that ask for servers themselves, and sing-box and Xray get mikan's working config. Next to the text you see the profile a user with every connection gets. It updates as you type, and its keys are placeholders. Saving checks the template on such a user, and an error names the line, the group or the tag.
 
-- **Start from the routing settings** (Clash): the current built-in profile as a starting point, with groups that ask for servers themselves and a group of its own for each [server section](/mikan/en/subscriptions/spec/#server-sections).
+- **Start from the routing settings** (Clash): the current built-in profile as a starting point, with groups that ask for servers themselves. Each [server section](/mikan/en/subscriptions/spec/#server-sections) has a group of its own with the `sections` condition, and the main group asks for the servers in no section with `sections: [0]` and puts them after the sections' groups.
 - **Insert an example** (sing-box and Xray): a working config with a TUN or local proxies, DNS through the tunnel and local networks direct.
 - **Load a ready template**: a template from the panel's catalog, each with its author, license and source. The text goes into the editor and is saved only when you save the template; the panel never adds ready templates to the list by itself.
 - Ready pieces for Clash add DNS fake-ip, TUN, sniffer, QUIC blocking, and a group by country or by node.
@@ -95,6 +95,7 @@ rules:
 ```
 
 - `mikan` is an object of `nodes`, `types`, `filter` and `sections`, each a list or one word. A template with a typo in a key, a `mikan` that is no object or a `filter` that is no regular expression is not saved; a template saved before with such a group gives the apps the built-in profile.
+- In `sections` a section is named by its name, as it is written, or its id, and `0` takes the servers in no section.
 - A server of the template's own in `proxies`, such as an external proxy, needs a name that no other server, group or policy (`DIRECT`, `REJECT` and the others) has: otherwise the template is not saved.
 - A group that ends up with no servers for this app gets REJECT.
 - After your `MATCH,<group>` the panel adds `MATCH,REJECT`, and before your rules it puts direct routes to the addresses of the panel and nodes.
@@ -128,7 +129,7 @@ A sing-box config without servers. The panel adds the user's servers to `outboun
 }
 ```
 
-- `"mikan": {}` is read in a `selector` or an `urltest` only: the group gets every server after the outbounds it lists itself. `nodes` (a node's name or id), `types` (vless, hysteria2, ss…), `filter` (a regular expression on the server's name) and `sections` (the name or id of a [server section](/mikan/en/subscriptions/spec/#server-sections)) narrow them down.
+- `"mikan": {}` is read in a `selector` or an `urltest` only: the group gets every server after the outbounds it lists itself. `nodes` (a node's name or id), `types` (vless, hysteria2, ss…), `filter` (a regular expression on the server's name) and `sections` (the name or id of a [server section](/mikan/en/subscriptions/spec/#server-sections), `0` for the servers in no section) narrow them down.
 - A group without servers gets the `REJECT` outbound: no connection goes through it.
 - An outbound of yours named like a server stays in its place, and that server is not added.
 - Direct routes to the addresses of the panel and nodes go ahead of your `route` rules, right after `sniff` and `hijack-dns`. Without a `direct` outbound the panel adds one.
@@ -159,6 +160,7 @@ One Xray config without servers. The panel makes a list of it: a config for each
 ```
 
 - A balancer with `"mikan": {}` gets every server of the user, and `nodes`, `types`, `filter` and `sections` narrow them down. The servers go into the configs whose rules lead to that balancer, tagged `proxy-1`, `proxy-2`…
+- A server's config is named after the server with its section's prefix, when the section sets one, and `filter` and the balancers see the name without the prefix.
 - A balancer with `"choice": true` also gets a config of its own at the head of the list, where it stands in for `proxy`. That is how Happ and INCY get an automatic choice entry.
 - A balancer without servers leads to the `blackhole`.
 - The tags beginning with `proxy` are the panel's: don't name yours so.
