@@ -35,7 +35,7 @@ type sectionIDInput struct {
 
 type createSectionInput struct {
 	Body struct {
-		Name   string `json:"name" minLength:"1" maxLength:"48" doc:"Правила те же, что у имени группы в Clash: без запятых и кавычек, не DIRECT и другие встроенные имена, не главная группа и не «Авто». Имена разделов не повторяются без учёта регистра"`
+		Name   string `json:"name" minLength:"1" maxLength:"48" doc:"Правила те же, что у имени группы в Clash: без запятых и кавычек, не встроенное имя mihomo (DIRECT, REJECT…), не главная группа и не «Авто». Имена разделов не повторяются без учёта регистра"`
 		Prefix string `json:"prefix,omitempty" maxLength:"16" doc:"Префикс перед именами серверов раздела в ссылках и Xray JSON, например «⚡ »; сохраняется как введён, вместе с пробелом в конце. Не передан: без префикса"`
 	}
 }
