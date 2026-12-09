@@ -23,7 +23,7 @@ var (
 
 // Render is a complete client profile.
 func Render(p profile.Profile, g model.GroupNames, m routing.Mode) ([]byte, error) {
-	cfg, err := renderConfig(p, g, m)
+	cfg, _, err := renderConfig(p, g, m)
 	if err != nil {
 		return nil, err
 	}
@@ -31,11 +31,11 @@ func Render(p profile.Profile, g model.GroupNames, m routing.Mode) ([]byte, erro
 }
 
 // renderConfig is the profile Render writes: the intent of the settings as the app takes
-// it (routing.Intent), written the Clash way.
-func renderConfig(p profile.Profile, g model.GroupNames, m routing.Mode) (map[string]any, error) {
+// it (routing.Intent), written the Clash way, and the built-in groups it has.
+func renderConfig(p profile.Profile, g model.GroupNames, m routing.Mode) (map[string]any, routing.Groups, error) {
 	if len(p.Proxies) == 0 {
 		// Groups with no proxies in them are a profile mihomo may refuse whole.
-		return nil, model.ErrNoProxies
+		return nil, routing.Groups{}, model.ErrNoProxies
 	}
 	in, routes, gs := built(p, g.WithDefaults(p.Lang), m)
 	proxies := make([]map[string]any, len(p.Proxies))
@@ -76,7 +76,7 @@ func renderConfig(p profile.Profile, g model.GroupNames, m routing.Mode) (map[st
 		last = []string{"MATCH," + targetName(gs, final, -1), "MATCH,REJECT"}
 	}
 	cfg["rules"] = append(rules, last...)
-	return cfg, nil
+	return cfg, gs, nil
 }
 
 // built is the intent of the settings as the app takes it (an app that takes no own profile

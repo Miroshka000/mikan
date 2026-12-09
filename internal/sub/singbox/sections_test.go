@@ -52,6 +52,30 @@ func TestSectionsInTheConfig(t *testing.T) {
 	t.Run("sing-box", func(t *testing.T) { corecheck.SingBox(t, raw) })
 }
 
+// A group of an own sing-box template asks for the servers of sections by their names or ids,
+// with the other asks narrowing them as they do; one left with none sing-box carries refuses.
+func TestOwnTemplateAsksForSections(t *testing.T) {
+	u := subtest.TwoNodes()
+	u.Build.Sections = []model.Section{{ID: 5, Name: "Быстрые"}, {ID: 3, Name: "Резерв"}, {ID: 9, Name: "Только XHTTP"}}
+	subtest.InSection(u.Build.Inbounds, map[int64]int64{3: 5, 100: 5, 2: 3, 1: 9})
+	src := `{"outbounds": [
+  {"type": "selector", "tag": "Мои быстрые", "mikan": {"sections": ["Быстрые"]}},
+  {"type": "urltest", "tag": "Резерв и быстрые", "mikan": {"sections": [3, "5"], "types": ["hysteria2", "tuic"]}},
+  {"type": "selector", "tag": "Нет", "mikan": {"sections": "Только XHTTP"}},
+  {"type": "direct", "tag": "direct"}
+], "route": {"final": "Мои быстрые"}}`
+	c := renderSingBox(t, profileOf(u), routing.All, own(src))
+	for tag, want := range map[string][]any{
+		"Мои быстрые":      {"🇳🇱 TUIC"},
+		"Резерв и быстрые": {"🇳🇱 TUIC", "🇳🇱 Hysteria2"},
+		"Нет":              {rejectTag},
+	} {
+		if got := anyList(outbound(c, tag)["outbounds"]); !slices.Equal(got, want) {
+			t.Errorf("%s: %v, want %v", tag, got, want)
+		}
+	}
+}
+
 // A section named as a server is gets the first free name, a number after its own, and the
 // preview of sing-box tells of it as mihomo's does.
 func TestSectionNamedAsAServerNotes(t *testing.T) {
