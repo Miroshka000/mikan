@@ -8,7 +8,7 @@ use anyhow::{Context, Result, bail};
 
 use super::random::{ALNUM, token};
 use super::{Plan, UNFINISHED, unfinished};
-use crate::config::{Config, write_private};
+use crate::config::{Config, LOCAL_NODE, write_private};
 use crate::{DIR, acme, docker, panelfs};
 
 pub(super) fn write_files(plan: &Plan, image: &str, version: &str, api_port: Option<u16>, acme_port: Option<u16>) -> Result<()> {
@@ -17,8 +17,7 @@ pub(super) fn write_files(plan: &Plan, image: &str, version: &str, api_port: Opt
     // The containers run as 65532 and each mounts its own directory of data/, which a bind
     // mount does not give that owner; data/ itself stays root's (the compose file written
     // above mounts nothing else).
-    panelfs::own_dirs(root, !plan.node())?;
-    panelfs::seal(root)
+    panelfs::layout(root, plan.kind())
 }
 
 /// The files of an install. A first install makes them; a continued one finds the settings
@@ -55,6 +54,9 @@ fn write_files_in(root: &Path, plan: &Plan, image: &str, version: &str, api_port
             match acme_port {
                 Some(p) => env.set("MIKAN_ACME_LISTEN", &acme::listen(p))?,
                 None => env.remove("MIKAN_ACME_LISTEN"),
+            }
+            if plan.alone {
+                env.set(LOCAL_NODE, "off")?;
             }
             false
         }
@@ -150,6 +152,29 @@ mod tests {
         let resumed = Plan::from(&Options::default()).resumed(&env);
         assert!(resumed.node() && resumed.join.as_deref() == Some(key));
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    // --panel-only: the settings say so, compose.yaml runs the panel and its database and no
+    // node, and an install that stopped goes on as one.
+    #[test]
+    fn a_panel_alone_is_written_as_one() {
+        let root = tmpdir("alone");
+        let p = Plan::from(&Options { panel_only: true, port: Some(443), ..Default::default() });
+        write_files_in(&root, &p, "ghcr.io/miroshka000/mikan@sha256:aa", "0.5.3.0", None, None).unwrap();
+        let env = Config::load(&root).unwrap();
+        assert_eq!((env.get(LOCAL_NODE), env.get("PANEL_PORT"), env.get("MIKAN_MODE")), (Some("off"), Some("443"), None));
+        let compose = fs::read_to_string(root.join("compose.yaml")).unwrap();
+        assert_eq!(compose, docker::compose_text(&env).unwrap());
+        assert!(compose.contains("MIKAN_LOCAL_NODE: \"off\"") && !compose.contains("\n  node:\n") && compose.contains("\n  postgres:\n"));
+        assert!(root.join(crate::config::SECRETS).join("database_url").exists());
+        let resumed = Plan::from(&Options::default()).resumed(&env);
+        assert!(resumed.alone && resumed.port == 443);
+        // A panel with its node has no such setting.
+        let with_node = tmpdir("with-node");
+        write_files_in(&with_node, &plan(), "ghcr.io/miroshka000/mikan@sha256:aa", "0.5.3.0", None, None).unwrap();
+        assert_eq!(Config::load(&with_node).unwrap().get(LOCAL_NODE), None);
+        fs::remove_dir_all(&root).unwrap();
+        fs::remove_dir_all(&with_node).unwrap();
     }
 
     fn plan() -> Plan {

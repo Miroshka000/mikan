@@ -261,8 +261,8 @@ pub(super) fn firewall(install: &Install) -> Vec<Item> {
     let Some(status) = system::ufw_status() else {
         return vec![Item::ok("Firewall (ufw)", "off; a firewall in the hoster's panel is not checked here")];
     };
-    let panel = (!install.node).then(|| install.config.get("PANEL_PORT").and_then(|p| p.parse().ok())).flatten();
-    let mut items = firewall_items(&status, &wants(install.node_port(), panel, node_state().as_ref()));
+    let panel = (!install.node).then(|| install.panel_port()).flatten();
+    let mut items = firewall_items(&status, &wants(install.node_port(), panel, node_state(install).as_ref()));
     if !install.node {
         let bridge = addon::load_state().map(|s| s.panel_api_bridge).unwrap_or_default();
         items.extend(addons_item(&status, &bridge));
@@ -271,8 +271,12 @@ pub(super) fn firewall(install: &Install) -> Vec<Item> {
 }
 
 /// What the node's container last wrote of its inbounds and relay; a state that cannot be
-/// read leaves the firewall check with the ports it knows of itself.
-fn node_state() -> Option<NodeState> {
+/// read leaves the firewall check with the ports it knows of itself. A panel alone runs no
+/// node: what an earlier one left in data/node wants nothing of the firewall.
+fn node_state(install: &Install) -> Option<NodeState> {
+    if !install.kind().runs_node() {
+        return None;
+    }
     crate::panelip::node_state().ok().flatten().and_then(|raw| serde_json::from_slice(&raw).ok())
 }
 
@@ -308,10 +312,11 @@ fn mikan_listeners(ss: &str) -> Vec<(u16, Proto)> {
 /// The ufw rules a move carries to the new server (`mikan move`): the ports mikan uses
 /// here, as doctor knows them and as its processes listen, that this server's ufw lets in
 /// from anywhere (with ufw off here, all of them: nothing closed them). What the install on
-/// the new server opens itself (the panel's port, 80, 443 and the pool) is left out.
+/// the new server opens itself (the panel's port, 80, and with the panel's node 443 and the
+/// pool) is left out.
 pub fn moved_rules(install: &Install) -> Vec<String> {
-    let panel = install.config.get("PANEL_PORT").and_then(|p| p.parse().ok());
-    let mut wanted = wants(None, panel, node_state().as_ref());
+    let panel = install.panel_port();
+    let mut wanted = wants(None, panel, node_state(install).as_ref());
     let status = if install.ufw() { system::ufw_status() } else { None };
     let ss = system::output("ss", &["-Hlntup"]).unwrap_or_default();
     // With ufw off no rule tells the core's own UDP sockets (its outgoing ones, on random
@@ -319,7 +324,7 @@ pub fn moved_rules(install: &Install) -> Vec<String> {
     for (port, proto) in mikan_listeners(&ss).into_iter().filter(|(_, p)| status.is_some() || *p == Proto::Tcp) {
         wanted.push(Want { what: "mikan listens".into(), lo: port, hi: port, proto: Some(proto), anyone: true, level: Level::Warn });
     }
-    let skip = crate::host::rules(panel, None);
+    let skip = crate::host::rules(install.kind(), panel);
     carried(status.as_deref(), &wanted).into_iter().filter(|r| !skip.contains(r)).collect()
 }
 

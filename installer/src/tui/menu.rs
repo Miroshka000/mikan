@@ -17,6 +17,7 @@ use ratatui::widgets::{Block, BorderType, Borders, Clear, Padding, Paragraph};
 use super::Screen;
 use super::widgets::{self, ACCENT, FAINT, Task, center, dim};
 use crate::backup;
+use crate::config::Kind;
 use crate::ops::Install;
 use crate::release::{self, Manifest};
 use crate::sites::{self, Site};
@@ -56,10 +57,11 @@ impl Section {
         }
     }
 
-    fn lead(self) -> &'static str {
+    fn lead(self, kind: Kind) -> &'static str {
         match self {
             Section::Status => "Containers, resources and the release. Refreshes every 10 seconds.",
             Section::Update => "Updates pull the signed release, back up first and go back if the new version does not start.",
+            Section::Logs if kind == Kind::PanelAlone => "The last lines of the panel and its database, live.",
             Section::Logs => "The last lines of the panel and the node, live.",
             Section::Access => "The panel's link and the admin's login.",
             Section::Sites => {
@@ -129,20 +131,7 @@ impl Menu {
     /// The menu of install with nothing read or running yet.
     fn with(install: Install) -> Self {
         let version = install.version();
-        let sections = if install.node {
-            vec![Section::Status, Section::Update, Section::Logs, Section::Join, Section::Backups, Section::Uninstall]
-        } else {
-            vec![
-                Section::Status,
-                Section::Update,
-                Section::Logs,
-                Section::Access,
-                Section::Sites,
-                Section::Nodes,
-                Section::Backups,
-                Section::Uninstall,
-            ]
-        };
+        let sections = sections(install.kind());
         Self {
             install,
             version,
@@ -200,6 +189,32 @@ impl Menu {
         self.sections[self.at]
     }
 
+    /// Reads the install again after a change of what the server runs (a restore, the panel's
+    /// own node put here): its sections follow, the one open stays open where it is still one,
+    /// and the cursor stays on a row it has.
+    fn reload(&mut self) {
+        let Ok(install) = Install::load() else { return };
+        self.use_install(install);
+    }
+
+    fn use_install(&mut self, install: Install) {
+        let open = self.section();
+        self.sections = sections(install.kind());
+        self.at = self.sections.iter().position(|s| *s == open).unwrap_or(0);
+        self.log_filter = 0;
+        self.install = install;
+        self.pick = self.pick.min(self.rows_len().saturating_sub(1));
+    }
+
+    /// The logs Tab goes through: a node's are all of its own, and a panel alone has no node's.
+    fn log_filters(&self) -> &'static [&'static str] {
+        match self.install.kind() {
+            Kind::Panel => &["all", "panel", "node"],
+            Kind::PanelAlone => &["all", "panel"],
+            Kind::Node => &["all"],
+        }
+    }
+
     /// Quits unless something is running; then it says why not.
     fn quit(&mut self) -> bool {
         if self.busy() {
@@ -228,10 +243,41 @@ impl Menu {
     fn rows_len(&self) -> usize {
         match self.section() {
             Section::Access => 4,
-            Section::Nodes => 2,
+            Section::Nodes => self.node_actions().len(),
             Section::Backups => 1 + self.backups.len(),
             Section::Sites => self.rows.len(),
             _ => 0,
+        }
+    }
+
+    /// The actions of Nodes: a panel alone can put its own node here too.
+    fn node_actions(&self) -> &'static [(&'static str, &'static str)] {
+        const ACTIONS: [(&str, &str); 3] = [
+            ("Add a node", "prints the install command with its key"),
+            ("New key", "for a node whose key leaked"),
+            ("Node on this server", "the panel's own node here; asks first"),
+        ];
+        if self.install.kind() == Kind::PanelAlone { &ACTIONS } else { &ACTIONS[..2] }
+    }
+}
+
+/// The sections of the menu of a server of kind: a node's are few, and the camouflage sites
+/// are the panel's own node's.
+fn sections(kind: Kind) -> Vec<Section> {
+    match kind {
+        Kind::Node => vec![Section::Status, Section::Update, Section::Logs, Section::Join, Section::Backups, Section::Uninstall],
+        Kind::Panel => vec![
+            Section::Status,
+            Section::Update,
+            Section::Logs,
+            Section::Access,
+            Section::Sites,
+            Section::Nodes,
+            Section::Backups,
+            Section::Uninstall,
+        ],
+        Kind::PanelAlone => {
+            vec![Section::Status, Section::Update, Section::Logs, Section::Access, Section::Nodes, Section::Backups, Section::Uninstall]
         }
     }
 }
@@ -258,19 +304,28 @@ impl Screen for Menu {
             self.pick = best.and_then(|b| self.rows.iter().position(|r| *r == b)).unwrap_or(0);
         }
         if self.job.poll() {
+            let ok = matches!(self.job.done(), Some(Ok(_)));
             if let (Section::Access | Section::Nodes, Some(Ok(text))) = (self.job_at, self.job.done()) {
                 self.notes.push(format!("{}:\n{text}", self.job_title));
             }
             match self.job_at {
                 Section::Backups => {
                     self.backups = backup::backups();
-                    if self.restoring && matches!(self.job.done(), Some(Ok(_))) {
+                    // The backup's settings may bring the panel's own node, or take it away.
+                    if self.restoring && ok {
+                        self.reload();
                         self.forget_panel();
                     }
                 }
-                Section::Uninstall => self.gone = matches!(self.job.done(), Some(Ok(_))),
+                Section::Uninstall => self.gone = ok,
                 Section::Access => self.url = job(|| admin_text(&["url"])),
-                Section::Nodes => self.nodes = job(|| admin_text(&["node", "list"])),
+                Section::Nodes => {
+                    // The panel's own node may have come to this server.
+                    if ok {
+                        self.reload();
+                    }
+                    self.nodes = job(|| admin_text(&["node", "list"]));
+                }
                 _ => {}
             }
         }
@@ -354,7 +409,7 @@ impl Screen for Menu {
             KeyCode::PageUp if self.section() == Section::Logs => self.log_back += 20,
             KeyCode::PageDown if self.section() == Section::Logs => self.log_back = self.log_back.saturating_sub(20),
             KeyCode::Tab if self.section() == Section::Logs => {
-                self.log_filter = (self.log_filter + 1) % if self.install.node { 1 } else { 3 };
+                self.log_filter = (self.log_filter + 1) % self.log_filters().len();
                 self.start_logs();
             }
             KeyCode::Up | KeyCode::Char('k') => self.pick = self.pick.saturating_sub(1),
@@ -379,7 +434,7 @@ impl Screen for Menu {
         }
         let card = center(area, area.width.min(112), area.height.min(36));
         f.render_widget(Clear, card);
-        let kind = if self.install.node { "node" } else { "panel" };
+        let kind = self.install.kind();
         let refused = self.denied.is_some_and(|t| t.elapsed() < Duration::from_secs(4)) && self.busy();
         let keys: &[(&str, &str)] = if refused {
             &[("wait", "an operation is running: closing now would stop it half way")]
@@ -388,7 +443,11 @@ impl Screen for Menu {
         } else if !self.inside {
             &[("↑↓", "section"), ("enter", "open"), ("q", "quit")]
         } else if self.section() == Section::Logs {
-            &[("↑↓ pgup pgdn", "scroll"), ("tab", "panel · node · all"), ("esc", "back")]
+            match kind {
+                Kind::Panel => &[("↑↓ pgup pgdn", "scroll"), ("tab", "panel · node · all"), ("esc", "back")],
+                Kind::PanelAlone => &[("↑↓ pgup pgdn", "scroll"), ("tab", "panel · all"), ("esc", "back")],
+                Kind::Node => &[("↑↓ pgup pgdn", "scroll"), ("esc", "back")],
+            }
         } else {
             &[("↑↓", "choose"), ("enter", "run"), ("esc", "back"), ("q", "quit")]
         };
@@ -396,7 +455,7 @@ impl Screen for Menu {
             .border_type(BorderType::Rounded)
             .border_style(Style::new().fg(FAINT))
             .title(Line::from(vec![Span::raw(" "), "●".fg(ACCENT), Span::raw(" "), "mikan".bold(), Span::raw(" ")]))
-            .title(Line::from(dim(format!(" {kind} {} ", self.version))).right_aligned())
+            .title(Line::from(dim(format!(" {} {} ", kind.name(), self.version))).right_aligned())
             .title_bottom(widgets::keys(keys))
             .padding(Padding::new(2, 2, 1, 0));
         let inner = block.inner(card);

@@ -14,7 +14,7 @@ use crate::release;
 use crate::sites;
 use crate::tui::clipboard::{self, Mux};
 use crate::tui::widgets::{Input, Task};
-use crate::{DIR, backup, docker};
+use crate::{DIR, backup, docker, localnode};
 
 #[derive(Clone)]
 pub(super) enum Act {
@@ -24,6 +24,8 @@ pub(super) enum Act {
     NodeName,
     NodeHost(String),
     NodeKey,
+    /// The panel's own node on this server (localnode.rs).
+    LocalNode,
     Backup,
     Restore(PathBuf),
     Join,
@@ -128,10 +130,12 @@ impl Menu {
                 }
             }
             Section::Nodes => {
-                self.prompt = if self.pick == 0 {
-                    text("Name of the node", "its group in subscriptions, like 🇺🇸 USA", Act::NodeName)
-                } else {
-                    text("Node ID", "from the list above; the old key stops working", Act::NodeKey)
+                self.prompt = match self.pick {
+                    0 => text("Name of the node", "its group in subscriptions, like 🇺🇸 USA", Act::NodeName),
+                    1 => text("Node ID", "from the list above; the old key stops working", Act::NodeKey),
+                    // The third row is there on a panel alone (node_actions).
+                    2 if self.rows_len() > 2 => ask(localnode::QUESTION, Act::LocalNode),
+                    _ => None,
                 }
             }
             Section::Backups => {
@@ -200,6 +204,14 @@ impl Menu {
                     Ok(format!(
                         "The old key no longer works. On the node's server run `mikan join` and paste this key when asked (it holds the node's private key, so it stays out of the command line):\n\n{key}"
                     ))
+                }),
+            ),
+            Act::LocalNode => (
+                "Node on this server",
+                job(|| {
+                    let mut said = Vec::new();
+                    localnode::add_here(&mut |l| said.push(l.to_owned()))?;
+                    Ok(said.join("\n"))
                 }),
             ),
             Act::Backup => ("Backup", job(|| backup::backup(&mut |_| {}).map(|f| format!("Saved {}", f.display())))),

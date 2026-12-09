@@ -32,10 +32,12 @@ curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install
 
 Kurulum betiği panel dilini ve isteğe bağlı bir alan adını sorar, alan adının sunucuyu gösterdiğini kontrol eder, gerekirse Docker'ı kurar, sunucunuzun yakınında REALITY kamuflaj siteleri seçer ve yönetici bağlantınızı yazdırır. Yönetim menüsü için `mikan` komutunu istediğiniz zaman yeniden çalıştırabilirsiniz.
 
-Mevcut bir panele düğüm eklemek için: panelin **Düğümler** sayfası (veya `mikan node add`) anahtarıyla birlikte komutu verir:
+Yalnızca panel, VPN başka sunucularda çalışırken: kurulumda **Panel only** seçeneğini seçin veya `--panel-only` ekleyin (`… | sudo bash -s -- --panel-only`). Panelin sunucusu kendi düğümünü daha sonra `mikan local-node add` ile alabilir.
+
+Mevcut bir panele düğüm eklemek için: panelin **Sunucular** sayfası (veya `mikan node add`) komutu verir. Düğümün anahtarını kurulum betiği kendisi sorar, böylece anahtar kabuk geçmişinde kalmaz:
 
 ```bash
-curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install.sh | sudo bash -s -- --join KEY
+curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install.sh | sudo bash -s -- --join
 ```
 
 Soru sormadan, betikler için: `… | sudo bash -s -- --yes --lang en --domain vpn.example.com --email you@example.com` (tüm bayraklar: `mikan install --help`).

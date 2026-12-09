@@ -32,10 +32,12 @@ curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install
 
 El instalador pregunta el idioma del panel y un dominio opcional, comprueba que el dominio apunte al servidor, instala Docker si hace falta, elige sitios de camuflaje REALITY cerca de tu servidor e imprime tu enlace de administrador. Ejecuta `mikan` de nuevo en cualquier momento para abrir el menú de gestión.
 
-Para añadir un nodo a un panel existente: la página **Nodos** del panel (o `mikan node add`) te da el comando con su clave:
+Solo el panel, cuando la VPN funciona en otros servidores: elige **Panel only** en el instalador o añade `--panel-only` (`… | sudo bash -s -- --panel-only`). Más adelante, el servidor del panel puede recibir su propio nodo con `mikan local-node add`.
+
+Para añadir un nodo a un panel existente: la página **Servidores** del panel (o `mikan node add`) te da el comando. El instalador pide la clave del nodo, así que la clave no queda en el historial de la shell:
 
 ```bash
-curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install.sh | sudo bash -s -- --join KEY
+curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install.sh | sudo bash -s -- --join
 ```
 
 Sin preguntas, para scripts: `… | sudo bash -s -- --yes --lang en --domain vpn.example.com --email you@example.com` (todos los parámetros: `mikan install --help`).

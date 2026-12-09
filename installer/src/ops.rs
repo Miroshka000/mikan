@@ -15,10 +15,10 @@ use rustix::event::{PollFd, PollFlags, poll};
 use rustix::io::{Errno, retry_on_intr};
 use rustix::termios::{LocalModes, OptionalActions, tcgetattr, tcsetattr};
 
-use crate::config::Config;
+use crate::config::{Config, Kind};
 use crate::setup;
 use crate::terminal::{self, permit, permit::Permit};
-use crate::{DIR, acme, addon, docker, hello, host, lock, release, system};
+use crate::{DIR, acme, addon, docker, hello, host, lock, panelfs, release, system};
 
 pub struct Install {
     pub config: Config,
@@ -62,6 +62,16 @@ impl Install {
             return None;
         }
         self.config.get("NODE_API_PORT").and_then(|p| p.parse().ok())
+    }
+
+    /// What the server runs: a node, or a panel with or without its own node.
+    pub fn kind(&self) -> Kind {
+        if self.node { Kind::Node } else { self.config.kind() }
+    }
+
+    /// The panel's port, as the settings name it.
+    pub fn panel_port(&self) -> Option<u16> {
+        self.config.get("PANEL_PORT").and_then(|p| p.parse().ok())
     }
 
     pub fn panel_only(&self) -> Result<()> {
@@ -172,7 +182,7 @@ fn recreate(install: &mut Install) -> Result<()> {
         bail!("this SQLite installation needs mikan update first");
     }
     docker::ensure_compose(Path::new(DIR), &install.config)?;
-    docker::compose_run(&["up", "-d"])?;
+    docker::up(install.kind())?;
     setup::wait_ready(install.node_port(), Duration::from_secs(90))?;
     install.config.retire_legacy()
 }
@@ -284,7 +294,7 @@ fn release_line(install: &Install, say: &mut dyn FnMut(&str)) {
 /// nothing to tell support).
 pub fn status_to(install: &Install, say: &mut dyn FnMut(&str)) -> Result<()> {
     let version = install.version();
-    say(&format!("mikan {version}, {}", if install.node { "node" } else { "panel" }));
+    say(&format!("mikan {version}, {}", install.kind().name()));
     let mut wrong = false;
     let services = docker::services()?;
     for s in &services {
@@ -315,10 +325,22 @@ pub fn status_to(install: &Install, say: &mut dyn FnMut(&str)) -> Result<()> {
 }
 
 pub fn logs(service: Option<&str>) -> Result<()> {
-    Install::load()?;
+    has_logs(Install::load()?.kind(), service)?;
     let mut args = vec!["logs", "-f", "--tail", "200"];
     args.extend(service);
     docker::compose(&args).status()?;
+    Ok(())
+}
+
+/// Whether a server of kind has the logs of service: a panel alone has no node's to follow,
+/// and is told where they are.
+fn has_logs(kind: Kind, service: Option<&str>) -> Result<()> {
+    if service == Some("node") && kind == Kind::PanelAlone {
+        bail!(
+            "this panel runs alone, with no node on this server: a node's logs are on its own server (mikan logs node there). A node here too: {}",
+            crate::localnode::COMMAND
+        );
+    }
     Ok(())
 }
 
@@ -326,9 +348,11 @@ pub fn restart() -> Result<()> {
     let install = Install::load()?;
     let _lock = lock::acquire(lock::Wait::Block, &mut crate::out)?;
     // compose.yaml carries config.json's values: a setting changed by hand reaches the
-    // containers only through a fresh one, and `up` recreates the services it changed.
+    // containers only through a fresh one, and `up` recreates the services it changed. One of
+    // MIKAN_LOCAL_NODE changes the directories they mount, which are made and given first.
     docker::ensure_compose(Path::new(DIR), &install.config)?;
-    docker::compose_run(&["up", "-d"])?;
+    panelfs::own_dirs(Path::new(DIR), install.kind())?;
+    docker::up(install.kind())?;
     docker::compose_run(&["restart"])?;
     setup::wait_ready(install.node_port(), Duration::from_secs(90))?;
     crate::out("Restarted.");
@@ -408,7 +432,7 @@ fn apply_support_access(install: &Install) -> Result<()> {
         host::install_units(!install.node)?;
     }
     if !install.node {
-        docker::compose_run(&["up", "-d"])?;
+        docker::up(install.kind())?;
         setup::wait_ready(None, Duration::from_secs(90))?;
     }
     Ok(())
@@ -497,7 +521,7 @@ pub fn link_after_restore(yes: bool) {
 }
 
 /// Gives a node's join key without the command line.
-const JOIN_ENV: &str = "MIKAN_JOIN_KEY";
+pub const JOIN_ENV: &str = "MIKAN_JOIN_KEY";
 
 /// Where a join key comes from.
 #[derive(Debug, PartialEq, Eq)]
@@ -806,6 +830,23 @@ mod tests {
         assert!(format!("{e:#}").contains("MIKAN_MODE"), "{e:#}");
         assert!(!root.join(permit::FILE).exists(), "the permission is still there");
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    // A panel alone has no node to follow the logs of: it says where they are and how a node
+    // comes here; the panel's, all of them, and a node's own stay as they were.
+    #[test]
+    fn a_panel_alone_has_no_node_logs() {
+        let e = has_logs(Kind::PanelAlone, Some("node")).unwrap_err().to_string();
+        assert!(e.contains("no node on this server") && e.ends_with(crate::localnode::COMMAND), "{e}");
+        for (kind, service) in
+            [(Kind::PanelAlone, Some("panel")), (Kind::PanelAlone, None), (Kind::Panel, Some("node")), (Kind::Node, Some("node"))]
+        {
+            assert!(has_logs(kind, service).is_ok(), "{kind:?} {service:?}");
+        }
+        let alone = Install { config: Config::from_env_text("x", "MIKAN_LOCAL_NODE=off\n").unwrap(), node: false };
+        assert_eq!((alone.kind(), alone.kind().name()), (Kind::PanelAlone, "panel only"));
+        let node = Install { config: Config::from_env_text("x", "MIKAN_MODE=node\nMIKAN_LOCAL_NODE=off\n").unwrap(), node: true };
+        assert_eq!(node.kind(), Kind::Node);
     }
 
     // The link alone on its line, the login under it; what compose says on stderr is not the

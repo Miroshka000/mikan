@@ -486,8 +486,8 @@ fn already_current(latest: &str, current: &str, healthy_or_check: bool) -> bool 
 
 /// Starts the containers on the current settings and waits for them.
 fn start(install: &Install, root: &Path) -> Result<()> {
-    panelfs::own_dirs(root, !install.node)?;
-    docker::compose_run(&["up", "-d"])?;
+    panelfs::own_dirs(root, install.kind())?;
+    docker::up(install.kind())?;
     setup::wait_ready(install.node_port(), Duration::from_secs(90))
 }
 
@@ -543,12 +543,13 @@ pub fn converge(say: &mut dyn FnMut(&str)) -> Result<()> {
     let root = Path::new(DIR);
     // The pool of ports the panel moves a blocked inbound to may have grown since the
     // install opened it, and a node installed before public node certificates lacks port 80:
-    // ufw gets them again (a rule it has is left as it is).
+    // ufw gets them again (a rule it has is left as it is). A panel alone needs 80 alone.
     if install.ufw()
         && crate::system::ufw_active()
-        && let Err(e) = host::update_rules().iter().try_for_each(|r| host::allow(r))
+        && let Err(e) = host::rules(install.kind(), None).iter().try_for_each(|r| host::allow(r))
     {
-        say(&format!("ufw did not take port 80 and the ports of the pool ({e:#}): open them yourself"));
+        let (what, them) = if install.kind().runs_node() { ("port 80 and the ports of the pool", "them") } else { ("port 80", "it") };
+        say(&format!("ufw did not take {what} ({e:#}): open {them} yourself"));
     }
     if !install.node && install.config.get("MIKAN_DATABASE_URL").is_none() {
         // post-update must never activate the PostgreSQL compose over a live SQLite

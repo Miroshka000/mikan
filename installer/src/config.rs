@@ -47,7 +47,7 @@ pub const SECRET_KEYS: [Secret; 3] = [
 /// Every setting this installer reads or writes. A restore takes these from an archive and
 /// no other key: the archive may be somebody else's file. A setting added to the installer
 /// goes here too, or a restore leaves it out.
-pub const KEYS: [&str; 13] = [
+pub const KEYS: [&str; 14] = [
     "MIKAN_MODE",
     "MIKAN_IMAGE",
     "MIKAN_VERSION",
@@ -58,10 +58,42 @@ pub const KEYS: [&str; 13] = [
     "MIKAN_SUPPORT_ACCESS",
     "MIKAN_AUTO_UPDATE",
     "MIKAN_UPDATE_CHANNEL",
+    LOCAL_NODE,
     "MIKAN_POSTGRES_PASSWORD",
     "MIKAN_DATABASE_URL",
     "MIKAN_NODE_JOIN",
 ];
+
+/// The setting of a panel without its own node on this server: "off" (`mikan install
+/// --panel-only`). No key, or any other value, is a panel with its node beside it.
+pub const LOCAL_NODE: &str = "MIKAN_LOCAL_NODE";
+
+/// What a server runs, as its settings say.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// The panel with its own node beside it.
+    Panel,
+    /// The panel alone (MIKAN_LOCAL_NODE=off): the VPN runs on the nodes it drives elsewhere.
+    PanelAlone,
+    /// A node of another panel.
+    Node,
+}
+
+impl Kind {
+    /// Whether a node runs here, which takes the VPN's ports: 443, 8443 and the pool.
+    pub fn runs_node(self) -> bool {
+        self != Kind::PanelAlone
+    }
+
+    /// The server's kind in a line of `mikan status` and the menu's title.
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Panel => "panel",
+            Kind::PanelAlone => "panel only",
+            Kind::Node => "node",
+        }
+    }
+}
 
 fn secret(key: &str) -> Option<&'static Secret> {
     SECRET_KEYS.iter().find(|s| s.key == key)
@@ -134,6 +166,17 @@ impl Config {
         self.values.get(key).map(String::as_str).filter(|v| !v.is_empty())
     }
 
+    /// What the server runs: a node, or a panel with or without its own node.
+    pub fn kind(&self) -> Kind {
+        if self.get("MIKAN_MODE") == Some("node") {
+            Kind::Node
+        } else if self.get(LOCAL_NODE) == Some("off") {
+            Kind::PanelAlone
+        } else {
+            Kind::Panel
+        }
+    }
+
     /// Sets key to value. The plain values go into compose.yaml as they are, so anything
     /// but image names, versions, ports and keys is refused; the database address also takes
     /// its query.
@@ -178,11 +221,11 @@ impl Config {
         if secret(key).is_some() { None } else { self.get(key) }
     }
 
-    /// Writes config.json and the secrets of this kind of server (a panel's or a node's):
-    /// each secret a file even when unset, as compose wants every file it mounts. .env stays
-    /// until retire_legacy.
+    /// Writes config.json and the secrets of this kind of server (a panel's, with or without its
+    /// node, or a node's): each secret a file even when unset, as compose wants every file it
+    /// mounts. .env stays until retire_legacy.
     pub fn save(&self) -> Result<()> {
-        let node = self.get("MIKAN_MODE") == Some("node");
+        let node = self.kind() == Kind::Node;
         let plain: BTreeMap<&str, &str> =
             self.values.iter().filter(|(k, _)| secret(k).is_none()).map(|(k, v)| (k.as_str(), v.as_str())).collect();
         let mut json = serde_json::to_string_pretty(&plain)?;
@@ -394,6 +437,32 @@ mod tests {
         c.save().unwrap();
         assert_eq!(Config::load(&d).unwrap().get("MIKAN_NODE_JOIN"), Some("mk1.abcdef"));
         assert!(!d.join(SECRETS).join("database_url").exists());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    // Only "off" takes the panel's node away; a panel alone is still a panel, with the panel's
+    // secrets, and the setting is a plain one of config.json, which a restore takes.
+    #[test]
+    fn a_panel_alone_is_told_by_off_alone() {
+        let d = tmpdir("alone");
+        let mut c = Config::new(&d);
+        assert_eq!(c.kind(), Kind::Panel);
+        for other in ["on", "0", "OFF", "no"] {
+            c.set(LOCAL_NODE, other).unwrap();
+            assert_eq!(c.kind(), Kind::Panel, "{other}");
+        }
+        c.set(LOCAL_NODE, "off").unwrap();
+        c.set("MIKAN_POSTGRES_PASSWORD", "pw123456").unwrap();
+        assert_eq!(c.kind(), Kind::PanelAlone);
+        c.save().unwrap();
+        assert!(d.join(SECRETS).join("postgres_password").exists() && d.join(SECRETS).join("database_url").exists());
+        assert!(!d.join(SECRETS).join("node_join").exists(), "a panel has no join key");
+        assert!(fs::read_to_string(d.join(FILE)).unwrap().contains("\"MIKAN_LOCAL_NODE\": \"off\""));
+        assert_eq!(Config::load(&d).unwrap().kind(), Kind::PanelAlone);
+        assert!(KEYS.contains(&LOCAL_NODE));
+        c.set("MIKAN_MODE", "node").unwrap();
+        assert_eq!(c.kind(), Kind::Node, "a node, whatever else its settings say");
+        assert!(Kind::Panel.runs_node() && Kind::Node.runs_node() && !Kind::PanelAlone.runs_node());
         fs::remove_dir_all(&d).unwrap();
     }
 

@@ -100,11 +100,8 @@ impl Menu {
         self.log_lines.clear();
         self.log_back = 0;
         let mut args = vec!["logs", "-f", "--tail", "300", "--no-color"];
-        match self.log_filter {
-            1 if !self.install.node => args.push("panel"),
-            2 => args.push("node"),
-            _ => {}
-        }
+        // "all" names no service; every other filter names its own.
+        args.extend(self.log_filters().get(self.log_filter).copied().filter(|f| *f != "all"));
         match docker::follow(docker::compose(&args)) {
             Ok(l) => self.logs = Some(l),
             Err(e) => self.log_lines.push_back(format!("cannot read the logs: {e:#}")),

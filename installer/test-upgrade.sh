@@ -56,6 +56,8 @@ esac
 shift 3
 # The settings the updater means to run: config.json, which it writes before any start.
 new() { grep -q "\"MIKAN_IMAGE\": \"new-image\"" /opt/mikan/config.json; }
+# compose.yaml runs the panel's own node.
+with_node() { grep -qx '  node:' /opt/mikan/compose.yaml 2>/dev/null; }
 db='run --rm --no-deps -T --name mikan-database-'
 case "$*" in
   'exec -T panel mikan admin backup /data/panel/backup.db')
@@ -73,7 +75,8 @@ case "$*" in
   'up -d --wait --wait-timeout 120 postgres')
     [ ! -f "$TEST_STATE/pg-fail" ] || { echo 'database startup failed' >&2; exit 1; }
     if [ -f "$TEST_STATE/pg-fail-new" ] && new; then echo "database startup failed" >&2; exit 1; fi ;;
-  'up -d')
+  # A panel alone also takes away a node's container that is not in compose.yaml any more.
+  'up -d' | 'up -d --remove-orphans')
     [ ! -f "$TEST_STATE/start-fail" ] || { echo 'panel startup failed' >&2; exit 1; }
     if [ -f "$TEST_STATE/start-fail-new" ] && new; then echo "new panel startup failed" >&2; exit 1; fi
     if [ -f "$TEST_STATE/start-fail-old" ] && ! new; then echo "old panel refuses the schema" >&2; exit 1; fi
@@ -82,17 +85,20 @@ case "$*" in
       echo 'the containers do not start on this compose.yaml' >&2
       exit 1
     fi
+    if [ -f "$TEST_STATE/start-fail-node" ] && with_node; then echo 'the node does not start' >&2; exit 1; fi
     second_ctrl_c "$@"
     touch "$TEST_STATE/healthy" ;;
   'up -d panel')
     second_ctrl_c "$@"
     touch "$TEST_STATE/healthy" ;;
+  'restart') touch "$TEST_STATE/healthy" ;;
   'exec -T panel mikan health')
     [ -f "$TEST_STATE/healthy" ] ;;
   'ps --all --format json')
     state=exited
     [ ! -f "$TEST_STATE/healthy" ] || state=running
-    printf '{"Service":"panel","State":"%s"}\n' "$state" ;;
+    printf '{"Service":"panel","State":"%s"}\n' "$state"
+    if with_node; then printf '{"Service":"node","State":"%s"}\n' "$state"; fi ;;
   'stop panel' | 'stop')
     second_ctrl_c "$@"
     rm -f "$TEST_STATE/healthy"
@@ -125,7 +131,7 @@ fixture() {
   printf 'last WAL transaction\n' >/opt/mikan/data/panel/mikan.db-wal
   rm -f "$tmp/pg" "$tmp/trace" "$tmp/healthy" "$tmp/start-fail" "$tmp/pg-fail" "$tmp/migrate-fail" \
     "$tmp/schema" "$tmp/pg-fail-new" "$tmp/start-fail-new" "$tmp/start-fail-old" "$tmp/dump-fail" "$tmp/restore-fail" \
-    "$tmp/stop-fail" "$tmp/start-fail-compose" "$tmp/sigint" "$tmp/survived"
+    "$tmp/stop-fail" "$tmp/start-fail-compose" "$tmp/start-fail-node" "$tmp/sigint" "$tmp/survived"
 }
 
 # The second Ctrl+C of a scenario reached the command of the way back it was meant for, and
@@ -141,6 +147,13 @@ pg_fixture() {
   rm -f /opt/mikan/data/panel/mikan.db /opt/mikan/data/panel/mikan.db-wal
   printf 'MIKAN_IMAGE=old-image\nMIKAN_VERSION=0.5.0.0\nPANEL_PORT=21355\nMIKAN_POSTGRES_PASSWORD=livepassword\nMIKAN_DATABASE_URL=postgresql://mikan:livepassword@localhost/mikan?host=/run/postgresql\n' >/opt/mikan/.env
   echo 'live users, payment77' >"$tmp/pg"
+}
+
+# A panel alone (mikan install --panel-only): no node of its own, no directory for one.
+alone_fixture() {
+  pg_fixture
+  rm -rf /opt/mikan/data/node
+  echo 'MIKAN_LOCAL_NODE=off' >>/opt/mikan/.env
 }
 
 # The line of the first trace entry that contains $1.
@@ -372,5 +385,72 @@ grep -q 'legacy compose' /opt/mikan/compose.yaml
 grep -q 'MIKAN_POSTGRES_PASSWORD=kept' /opt/mikan/.env
 if grep -q 'database restore\|postgres' "$tmp/trace"; then echo 'unexpected: PostgreSQL on an SQLite restore' >&2; exit 1; fi
 [ -e "$tmp/healthy" ]
+
+# alone: what compose.yaml says of a panel alone, and that it has no data/node.
+alone() {
+  grep -q '"MIKAN_LOCAL_NODE": "off"' /opt/mikan/config.json
+  grep -q 'MIKAN_LOCAL_NODE: "off"' /opt/mikan/compose.yaml
+  if grep -qx '  node:' /opt/mikan/compose.yaml; then echo 'a panel alone has a node in compose.yaml' >&2; exit 1; fi
+}
+
+# A panel alone updates as one: the file without a node, no data/node made, and a node's
+# container left by a file of before goes.
+alone_fixture
+"$bin" update new-image >"$tmp/output" 2>&1
+alone
+[ ! -e /opt/mikan/data/node ]
+grep -qx 'compose --project-directory /opt/mikan up -d --remove-orphans' "$tmp/trace"
+[ -e "$tmp/healthy" ]
+
+# Its backup holds no node's data, not even what an earlier node left; restored on a panel with
+# its node, it makes that server a panel alone, whose node's container goes.
+mkdir -p /opt/mikan/data/node && echo 'an earlier node' >/opt/mikan/data/node/old
+"$bin" backup >"$tmp/output" 2>&1
+cp /opt/mikan/backups/mikan-*.tar.gz "$tmp/alone.tar.gz"
+if tar -tzf "$tmp/alone.tar.gz" | grep -q '^data/node'; then echo "a panel alone's backup holds data/node" >&2; exit 1; fi
+pg_fixture
+echo 'the panel with its node' >"$tmp/pg"
+"$bin" restore -y "$tmp/alone.tar.gz" >"$tmp/output" 2>&1
+grep -q 'The backup is of a panel alone' "$tmp/output"
+alone
+grep -q 'live users, payment77' "$tmp/pg"
+[ "$(last 'up -d --remove-orphans')" -gt "$(at 'database restore')" ]
+[ -e "$tmp/healthy" ]
+
+# mikan local-node add: the usual compose.yaml, data/node for the node, the setting and the
+# .env of before gone; asked again, it has nothing to add.
+alone_fixture
+"$bin" local-node add -y >"$tmp/output" 2>&1 || { cat "$tmp/output" >&2; exit 1; }
+grep -qx '  node:' /opt/mikan/compose.yaml
+if grep -q 'MIKAN_LOCAL_NODE' /opt/mikan/config.json /opt/mikan/compose.yaml; then echo 'the node came, the setting stayed' >&2; exit 1; fi
+[ -d /opt/mikan/data/node ] && [ ! -e /opt/mikan/.env ]
+grep -qx 'compose --project-directory /opt/mikan up -d' "$tmp/trace"
+grep -q "The panel's own node runs on this server" "$tmp/output"
+if "$bin" local-node add -y >"$tmp/output" 2>&1; then echo 'a panel with its node took another' >&2; exit 1; fi
+grep -q 'nothing to add' "$tmp/output"
+
+# A node that does not start leaves the panel alone, as it was.
+alone_fixture
+touch "$tmp/start-fail-node"
+if "$bin" local-node add -y >"$tmp/output" 2>&1; then echo 'a node that does not start must fail' >&2; exit 1; fi
+grep -q 'the panel runs alone again' "$tmp/output"
+alone
+[ "$(last 'up -d --remove-orphans')" -gt "$(last 'compose --project-directory /opt/mikan up -d$')" ]
+[ -e "$tmp/healthy" ]
+
+# mikan restart takes a setting changed by hand in config.json, as the docs have it: a panel
+# alone stays one, and without "off" the node's directory is made before its container starts.
+alone_fixture
+"$bin" restart >"$tmp/output" 2>&1 || { cat "$tmp/output" >&2; exit 1; }
+alone
+[ ! -e /opt/mikan/data/node ]
+[ "$(last 'up -d --remove-orphans')" -lt "$(last 'restart')" ]
+rm /opt/mikan/.env
+grep -v '"MIKAN_LOCAL_NODE"' /opt/mikan/config.json >"$tmp/config.json"
+cp "$tmp/config.json" /opt/mikan/config.json
+"$bin" restart >"$tmp/output" 2>&1 || { cat "$tmp/output" >&2; exit 1; }
+grep -qx '  node:' /opt/mikan/compose.yaml
+[ -d /opt/mikan/data/node ]
+grep -qx 'compose --project-directory /opt/mikan up -d' "$tmp/trace"
 strict
-echo 'host updater: strict docker, provisioning rollback, kept database password, PostgreSQL image pulled first, final dump after the stop, PostgreSQL rollback on a failed migration and on an unchanged schema, a stop cut short in an update and in a restore, ways back that outlive a second Ctrl+C, the previous compose.yaml back after post-update, uncertain commit retry, preserved post-import writes and SQLite archive, startup failure and writer-stop order, restore without a dump left behind, restore without a database snapshot, database-only restore, SQLite restore, no SQLite move by 0.5.1.0 passed'
+echo 'host updater: strict docker, provisioning rollback, kept database password, PostgreSQL image pulled first, final dump after the stop, PostgreSQL rollback on a failed migration and on an unchanged schema, a stop cut short in an update and in a restore, ways back that outlive a second Ctrl+C, the previous compose.yaml back after post-update, uncertain commit retry, preserved post-import writes and SQLite archive, startup failure and writer-stop order, restore without a dump left behind, restore without a database snapshot, database-only restore, SQLite restore, no SQLite move by 0.5.1.0, a panel alone updated, backed up, restored, restarted and given its node passed'

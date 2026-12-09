@@ -56,7 +56,7 @@ pub(super) fn ports(install: &Install, engine: bool) -> Vec<Item> {
             ),
         }];
     }
-    let port: Option<u16> = install.config.get("PANEL_PORT").and_then(|p| p.parse().ok());
+    let port = install.panel_port();
     if !engine {
         return Vec::new();
     }
