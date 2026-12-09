@@ -33,10 +33,12 @@ curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install
 
 The installer asks for the panel language and an optional domain, checks that the domain points to the server, installs Docker if needed, picks REALITY camouflage sites next to your server and prints your admin link. Run `mikan` again at any time for the management menu.
 
-A node for an existing panel: the panel's **Nodes** page (or `mikan node add`) gives the command with its key:
+The panel alone, when the VPN runs on other servers: choose **Panel only** in the installer or add `--panel-only` (`… | sudo bash -s -- --panel-only`). The panel's server can get its own node later with `mikan local-node add`.
+
+A node for an existing panel: the panel's **Servers** page (or `mikan node add`) gives the command. The installer asks for the node's key, so the key stays out of the shell's history:
 
 ```bash
-curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install.sh | sudo bash -s -- --join KEY
+curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install.sh | sudo bash -s -- --join
 ```
 
 Without questions, for scripts: `… | sudo bash -s -- --yes --lang en --domain vpn.example.com --email you@example.com` (all flags: `mikan install --help`).
@@ -172,7 +174,7 @@ flowchart LR
     C -. subscription .-> P
 ```
 
-The panel and the node are two processes from one image. Update or restart the panel — VPN keeps running. Add remote nodes with a join key from the **Nodes** page.
+The panel and the node are two processes from one image. Update or restart the panel — VPN keeps running. Add remote nodes with a join key from the **Servers** page.
 
 ## Managing the server
 
@@ -187,8 +189,9 @@ Run `mikan` for the menu, or use the commands directly:
 | `mikan update` | update now (backup first, automatic rollback) |
 | `mikan backup` · `restore FILE` | backups in `/opt/mikan/backups` |
 | `mikan node …` · `mikan inbound …` | nodes and protocols |
+| `mikan local-node add` | on a panel installed alone: put its own node on this server |
 | `mikan targets scan` · `apply` | REALITY camouflage sites next to the server |
-| `mikan join KEY` | on a node: take a new key from the panel |
+| `mikan join` | on a node: take a new key from the panel (it asks for the key) |
 | `mikan restart` | restart the containers |
 | `mikan doctor` | check the server: Docker, ports, firewall, clock, DNS, disk |
 | `mikan support CODE` | send diagnostics to a support ticket when the panel is down |

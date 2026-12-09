@@ -14,6 +14,7 @@ mod doctor;
 mod hello;
 mod host;
 mod hostreq;
+mod localnode;
 mod lock;
 mod net;
 mod ops;
@@ -162,7 +163,7 @@ enum Cmd {
     /// Payment adapters of the marketplace: list, install, remove
     #[command(subcommand)]
     Addon(AddonCmd),
-    /// Node: take a new join key from the panel's Nodes page, asked for unseen (MIKAN_JOIN_KEY
+    /// Node: take a new join key from the panel's Servers page, asked for unseen (MIKAN_JOIN_KEY
     /// works too). The key holds the node's private key: written after join it stays in the
     /// shell's history
     Join {
@@ -196,6 +197,10 @@ enum Cmd {
         #[arg(long, hide = true)]
         requested: bool,
     },
+    /// The panel's own node on this server: add puts it beside a panel installed with
+    /// --panel-only
+    #[command(subcommand)]
+    LocalNode(LocalNodeCmd),
     /// One support terminal session the panel opened for a live grant of the terminal level,
     /// while root allows the terminal here (support-access on --for; a systemd path unit runs
     /// this; it listens on no port and ends with the grant or the permission)
@@ -222,6 +227,18 @@ enum SupportAccessCmd {
     Off,
     /// Whether support access is on, and until when the support terminal is allowed
     Status,
+}
+
+#[derive(Subcommand)]
+enum LocalNodeCmd {
+    /// Put the panel's own node on this server: it takes ports 443, 8443 and the spare ports of
+    /// the protocols, opens them in ufw and restarts the panel. There is no way back to a panel
+    /// alone
+    Add {
+        /// Do not ask
+        #[arg(long, short = 'y')]
+        yes: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -345,6 +362,7 @@ fn main() -> ExitCode {
         },
         Some(Cmd::Restart { requested: true }) => ops::restart_requested(),
         Some(Cmd::Restart { requested: false }) => ops::restart(),
+        Some(Cmd::LocalNode(LocalNodeCmd::Add { yes })) => localnode::add(yes),
         Some(Cmd::TerminalAgent) => terminal::agent(),
         Some(Cmd::Uninstall { yes }) => {
             if yes || ops::confirm("Stop mikan and remove the mikan command? The data stays in /opt/mikan.") {
@@ -474,6 +492,26 @@ mod tests {
         assert!(o.panel_ip.is_some());
         assert_eq!(install(&["--yes"]).join, None, "a panel");
         assert!(parse(&["install", "--join", "a", "b"]).is_err(), "one key at most");
+    }
+
+    // A panel goes on alone with --panel-only, never as a node; its node comes later by a
+    // command that asks first unless told not to.
+    #[test]
+    fn a_panel_alone_and_its_node_later() {
+        let Ok(Some(Cmd::Install(o))) = parse(&["install", "--panel-only", "--yes", "--mode", "manual"]) else { panic!("no install") };
+        assert!(o.panel_only && o.yes && o.mode.as_deref() == Some("manual"));
+        assert!(matches!(parse(&["install"]), Ok(Some(Cmd::Install(o))) if !o.panel_only));
+        for bad in [
+            &["install", "--panel-only", "--join"][..],
+            &["install", "--join", "mk1.key", "--panel-only"],
+            &["install", "--panel-only", "--panel-ip", "203.0.113.7"],
+        ] {
+            assert!(parse(bad).is_err(), "{bad:?}");
+        }
+        assert!(matches!(parse(&["local-node", "add"]), Ok(Some(Cmd::LocalNode(LocalNodeCmd::Add { yes: false })))));
+        assert!(matches!(parse(&["local-node", "add", "-y"]), Ok(Some(Cmd::LocalNode(LocalNodeCmd::Add { yes: true })))));
+        assert!(parse(&["local-node"]).is_err() && parse(&["local-node", "remove"]).is_err(), "there is no way back");
+        assert_eq!(localnode::COMMAND, "mikan local-node add", "what the texts name is the command");
     }
 
     // on and off as before; the terminal only with a time of a week at most, and only for on.

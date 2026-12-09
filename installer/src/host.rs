@@ -7,6 +7,7 @@ use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
 
+use crate::config::Kind;
 use crate::system;
 
 pub const SYSCTL: &str = "/etc/sysctl.d/99-mikan.conf";
@@ -28,34 +29,36 @@ pub fn tune() -> Result<()> {
 /// Pool): the node cannot open them in the firewall itself.
 pub const POOL: [u16; 15] = [2053, 2083, 2087, 2096, 2443, 3443, 4443, 5443, 6443, 7443, 8443, 9443, 10443, 11443, 12443];
 
-/// The ufw rules of an install: the panel's port (or a node's API port), 80 for the
-/// certificate authority's HTTP-01 check, 443 and the pool over TCP and UDP. A node needs 80
-/// too: the panel orders its public certificate, and the CA comes to the node's port 80.
-pub fn rules(panel_port: Option<u16>, node_api: Option<u16>) -> Vec<String> {
-    let mut r = Vec::new();
-    if let Some(p) = panel_port {
-        r.push(format!("{p}/tcp"));
-    }
-    if let Some(p) = node_api {
-        r.push(format!("{p}/tcp"));
-    }
+/// The protocols' own port.
+pub const HTTPS: u16 = 443;
+
+/// Whether the protocols take port p where a node runs: 443 or a port of the pool.
+pub fn kept_for_vpn(p: u16) -> bool {
+    p == HTTPS || POOL.contains(&p)
+}
+
+/// The ufw rules of a server of kind: the port it answers on (the panel's, or a node's API
+/// port; none for an API port opened for the panel's address alone), 80 for the certificate
+/// authority's HTTP-01 check, and where a node runs, 443 and the pool over TCP and UDP. A node
+/// needs 80 too: the panel orders its public certificate, and the CA comes to the node's port
+/// 80. Without a port they are what `mikan update` opens again on a server with ufw on: 80
+/// (nodes installed before they got public certificates lack it) and the pool, which may have
+/// grown.
+pub fn rules(kind: Kind, port: Option<u16>) -> Vec<String> {
+    let mut r: Vec<String> = port.map(|p| format!("{p}/tcp")).into_iter().collect();
     r.push(ACME_RULE.into());
-    r.extend(pool_rules());
+    if kind.runs_node() {
+        r.extend(pool_rules());
+    }
     r
 }
 
 /// Port 80, where the certificate authority checks the server (HTTP-01).
 pub const ACME_RULE: &str = "80/tcp";
 
-/// What `mikan update` opens again on a server with ufw on: port 80 (nodes installed before
-/// they got public certificates lack it) and the pool, which may have grown.
-pub fn update_rules() -> Vec<String> {
-    std::iter::once(ACME_RULE.to_string()).chain(pool_rules()).collect()
-}
-
 /// 443 and the pool over TCP and UDP: what the protocols and the panel's moves need open.
 pub fn pool_rules() -> Vec<String> {
-    std::iter::once(443).chain(POOL).flat_map(|p| [format!("{p}/tcp"), format!("{p}/udp")]).collect()
+    std::iter::once(HTTPS).chain(POOL).flat_map(|p| [format!("{p}/tcp"), format!("{p}/udp")]).collect()
 }
 
 /// Opens the rules when ufw is on; returns whether it was.
@@ -65,6 +68,29 @@ pub fn open(rules: &[String]) -> Result<bool> {
     }
     for rule in rules {
         allow(rule)?;
+    }
+    Ok(true)
+}
+
+/// The rules a panel that runs alone again closes (a restore of a panel alone's backup over a
+/// panel with its node): 443 and the pool, all but the panel's own port, which a panel alone
+/// may have among them.
+pub fn node_rules(panel_port: Option<u16>) -> Vec<String> {
+    let panel = panel_port.map(|p| format!("{p}/tcp"));
+    pool_rules().into_iter().filter(|r| panel.as_ref() != Some(r)).collect()
+}
+
+/// Closes the rules when ufw is on; returns whether it was. ufw takes a rule it does not have
+/// for no failure.
+pub fn close(rules: &[String]) -> Result<bool> {
+    if !system::ufw_active() {
+        return Ok(false);
+    }
+    for rule in rules {
+        if !valid_rule(rule) {
+            bail!("{rule:?} is not a firewall rule like 8443/tcp");
+        }
+        ufw(&["--force", "delete", "allow", rule])?;
     }
     Ok(true)
 }
@@ -781,16 +807,32 @@ mod tests {
 
     #[test]
     fn firewall_rules() {
-        let r = rules(Some(21355), None);
+        let r = rules(Kind::Panel, Some(21355));
         assert_eq!(&r[..4], ["21355/tcp", "80/tcp", "443/tcp", "443/udp"]);
         assert!(r.contains(&"9443/udp".to_string()));
-        assert_eq!(rules(None, Some(25305))[0], "25305/tcp");
+        assert_eq!(rules(Kind::Node, Some(25305))[0], "25305/tcp");
         // A node gets 80 for its certificate, also when its API port opens for the panel alone.
-        assert!(rules(None, Some(25305)).contains(&"80/tcp".to_string()));
-        assert!(rules(None, None).contains(&"80/tcp".to_string()));
-        let u = update_rules();
+        assert!(rules(Kind::Node, Some(25305)).contains(&"80/tcp".to_string()));
+        assert!(rules(Kind::Node, None).contains(&"80/tcp".to_string()));
+        // What an update opens again: 80 and the pool, wherever a node runs.
+        let u = rules(Kind::Panel, None);
         assert_eq!(u[0], "80/tcp");
         assert!(u.contains(&"12443/udp".to_string()) && u.iter().all(|r| valid_rule(r)));
+        assert_eq!(u, rules(Kind::Node, None));
+        // A panel alone answers on its port and gets its certificate on 80: nothing of the VPN's.
+        assert_eq!(rules(Kind::PanelAlone, Some(443)), ["443/tcp", "80/tcp"]);
+        assert_eq!(rules(Kind::PanelAlone, None), ["80/tcp"]);
+    }
+
+    // A panel that runs alone again closes what its node took, but its own port and 80.
+    #[test]
+    fn a_panel_alone_closes_the_node_rules() {
+        assert_eq!(node_rules(Some(21355)), pool_rules());
+        assert_eq!(node_rules(None), pool_rules());
+        let on_443 = node_rules(Some(443));
+        assert!(!on_443.contains(&"443/tcp".to_string()) && on_443.contains(&"443/udp".to_string()), "{on_443:?}");
+        assert_eq!(on_443.len(), pool_rules().len() - 1);
+        assert!(node_rules(Some(8443)).iter().all(|r| r != "8443/tcp" && r != ACME_RULE && valid_rule(r)));
     }
 
     // MIKAN_SUPPORT_ACCESS=off: the terminal's units are neither written nor left behind.

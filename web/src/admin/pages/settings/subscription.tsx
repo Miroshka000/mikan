@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import type { Schemas } from "../../../api/client";
-import { useInbounds, useNodes, usePaymentSettings } from "../../../api/hooks";
+import { useInbounds, useLocalNode, useNodes, usePaymentSettings } from "../../../api/hooks";
 import { CardHead, Disclosure, FormActions } from "../../../components/layout";
 import { Button, Field, Pill } from "../../../components/ui";
 import { Select } from "../../../components/select";
@@ -14,9 +14,11 @@ import { ReissueRules } from "./reissue-rules";
 import { UnbindRulesEditor } from "./unbind-rules";
 import { useSaveSettings } from "./shared";
 import { TITLE_VARS, unknownVars } from "../../../lib/title-vars";
+import { ownNode } from "../../../lib/local-node";
 
 // Ports the installer opens in the firewall (443 and the HTTPS pool): a subscription
-// port among them needs nothing else on the server.
+// port among them needs nothing else on the server. A panel installed alone has only its
+// own port and 80 open: there they are the usual ports of HTTPS, opened by hand.
 const OPEN_PORTS = [443, 2053, 2083, 2087, 2096, 8443] as const;
 
 // Subscriptions on a port of their own: a usual HTTPS port looks like any site, and the
@@ -28,7 +30,9 @@ export function SubPortCard({ s }: { s: Schemas["SettingsView"] }) {
   const payments = usePaymentSettings().data;
   const { draft: port, setDraft: setPort } = useDraft(s.sub_port ? String(s.sub_port) : "");
   const error = fieldErrors(save.error).sub_port;
-  const own = nodes.data?.find((n) => n.local)?.id;
+  // A panel installed alone runs no node on its server: nothing of a node holds its ports.
+  const localNode = useLocalNode();
+  const own = ownNode(nodes.data, localNode)?.id;
   // Who holds a port over TCP on the panel's own server.
   const holder = (p: number) => (inbounds.data ?? []).find((i) => i.node_id === own && i.enabled && i.network === "tcp" && i.port === String(p))?.name;
   const value = Number(port);
@@ -68,7 +72,7 @@ export function SubPortCard({ s }: { s: Schemas["SettingsView"] }) {
             aria-invalid={!!error || !valid}
           />
         </Field>
-        <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label={t("settings.subPortQuick")}>
+        <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label={t(localNode ? "settings.subPortQuick" : "settings.subPortQuickAlone")}>
           {OPEN_PORTS.map((p) => {
             const who = p === s.panel_port ? t("settings.subPortPanel") : holder(p);
             return (
@@ -87,7 +91,7 @@ export function SubPortCard({ s }: { s: Schemas["SettingsView"] }) {
             );
           })}
         </div>
-        <p className="text-xs text-[var(--ink-500)]">{t("settings.subPortNote")}</p>
+        <p className="text-xs text-[var(--ink-500)]">{t(localNode ? "settings.subPortNote" : "settings.subPortNoteAlone")}</p>
         <FormActions saving={save.isPending && save.variables?.sub_port === next} disabled={!changed || !valid}>
           {s.sub_port ? (
             <Button variant="ghost" loading={save.isPending && save.variables?.sub_port === 0} onClick={() => save.mutate({ sub_port: 0 })}>

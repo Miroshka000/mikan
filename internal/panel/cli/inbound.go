@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"mikan/internal/panel/audit"
+	"mikan/internal/panel/config"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/presets"
 	"mikan/internal/panel/store"
@@ -19,11 +20,14 @@ import (
 )
 
 // inboundCmd lists, adds and moves inbounds from the server shell. The running panel pushes
-// the change to the node on its next reconcile, within 30 seconds.
-func inboundCmd(ctx context.Context, st *store.Store, args []string, stdout, stderr io.Writer) error {
+// the change to the node on its next reconcile, within 30 seconds. --node is the panel's own
+// node by default, which a panel installed alone (cfg.LocalNodeOff) has not.
+func inboundCmd(ctx context.Context, st *store.Store, cfg config.Config, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		return errors.New("inbound needs list, add or set\n\n" + usage)
 	}
+	ins := newInbounds(st)
+	ins.SetLocalNodeOff(cfg.LocalNodeOff)
 	switch args[0] {
 	case "list":
 		inbounds, err := st.Q.ListInbounds(ctx)
@@ -54,12 +58,14 @@ func inboundCmd(ctx context.Context, st *store.Store, args []string, stdout, std
 		if args[1] == presets.Custom {
 			return fmt.Errorf("no preset %q. Presets: %s", args[1], presetIDs())
 		}
-		row, err := newInbounds(st).Create(ctx, domain.NewInbound{NodeID: *node, Preset: args[1], Port: *port})
+		row, err := ins.Create(ctx, domain.NewInbound{NodeID: *node, Preset: args[1], Port: *port})
 		var busy *domain.PortInUseError
 		var pe *proto.Error
 		switch {
 		case errors.Is(err, domain.ErrUnknownNode):
 			return fmt.Errorf("no node %d", *node)
+		case errors.Is(err, domain.ErrNoLocalNode):
+			return errNoLocalNode
 		case errors.Is(err, domain.ErrUnknownPreset):
 			return fmt.Errorf("no preset %q. Presets: %s", args[1], presetIDs())
 		case errors.Is(err, domain.ErrBadPort):
@@ -91,7 +97,6 @@ func inboundCmd(ctx context.Context, st *store.Store, args []string, stdout, std
 			return errors.New("--port is required")
 		}
 		// Keys and the REALITY target stay: clients only need to refresh the subscription.
-		ins := newInbounds(st)
 		var prev, row db.Inbound
 		in, err := ins.Find(ctx, *node, args[1])
 		if err == nil {
@@ -101,6 +106,8 @@ func inboundCmd(ctx context.Context, st *store.Store, args []string, stdout, std
 		switch {
 		case errors.Is(err, domain.ErrUnknownNode):
 			return fmt.Errorf("no node %d", *node)
+		case errors.Is(err, domain.ErrNoLocalNode):
+			return errNoLocalNode
 		case errors.Is(err, domain.ErrUnknownInbound):
 			return fmt.Errorf("node %d has no inbound %q: see mikan admin inbound list", *node, args[1])
 		case errors.Is(err, domain.ErrBadPort):

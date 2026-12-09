@@ -6,7 +6,7 @@ use std::sync::mpsc;
 use std::thread;
 
 use super::super::widgets::Task;
-use super::{LANGS, MODES, StepView, Wizard};
+use super::{LANGS, MODES, PARTS, StepView, Wizard};
 use crate::acme;
 use crate::net;
 use crate::setup::{self, Step};
@@ -16,6 +16,7 @@ use crate::system::{self, Level};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Page {
     Lang,
+    Parts,
     Checks,
     Docker,
     Address,
@@ -31,12 +32,13 @@ pub(super) enum Page {
 }
 
 /// What the way through the pages depends on besides the page: a node takes the short way, a
-/// language given on the command line has no page, and the email and proxy pages come only
-/// with a domain (the proxy page only with a web server on port 80).
+/// language or a panel alone given on the command line has no page, and the email and proxy
+/// pages come only with a domain (the proxy page only with a web server on port 80).
 #[derive(Clone, Copy)]
 struct Way {
     node: bool,
     lang_given: bool,
+    parts_given: bool,
     domain: bool,
     front: bool,
 }
@@ -47,16 +49,29 @@ fn page_number(page: Page, node: bool) -> Option<(usize, usize)> {
     let pages: &[Page] = if node {
         &[Page::Checks, Page::Confirm]
     } else {
-        &[Page::Lang, Page::Checks, Page::Address, Page::Domain, Page::Options, Page::Mode, Page::Confirm]
+        &[Page::Lang, Page::Parts, Page::Checks, Page::Address, Page::Domain, Page::Options, Page::Mode, Page::Confirm]
     };
     let page = if matches!(page, Page::Email | Page::Proxy) { Page::Domain } else { page };
     pages.iter().position(|p| *p == page).map(|i| (i + 1, pages.len()))
+}
+
+/// The first page of the way: what the command line left to ask.
+fn first(way: Way) -> Page {
+    if way.node || (way.lang_given && way.parts_given) {
+        Page::Checks
+    } else if way.lang_given {
+        Page::Parts
+    } else {
+        Page::Lang
+    }
 }
 
 /// The page Esc leads back to; a page with none before it stays.
 fn previous(page: Page, way: Way) -> Page {
     match page {
         Page::Docker => Page::Checks,
+        Page::Parts if !way.lang_given => Page::Lang,
+        Page::Checks if !way.node && !way.parts_given => Page::Parts,
         Page::Checks if !way.node && !way.lang_given => Page::Lang,
         Page::Address => Page::Checks,
         Page::Domain => Page::Address,
@@ -74,7 +89,22 @@ fn previous(page: Page, way: Way) -> Page {
 
 impl Wizard {
     fn way(&self) -> Way {
-        Way { node: self.node(), lang_given: self.plan_lang_given, domain: !self.plan.domain.is_empty(), front: self.front.is_some() }
+        Way {
+            node: self.node(),
+            lang_given: self.plan_lang_given,
+            parts_given: self.parts_given,
+            domain: !self.plan.domain.is_empty(),
+            front: self.front.is_some(),
+        }
+    }
+
+    pub(super) fn first_page(&self) -> Page {
+        first(self.way())
+    }
+
+    /// Whether Esc leads anywhere from the page.
+    pub(super) fn has_back(&self) -> bool {
+        previous(self.page, self.way()) != self.page
     }
 
     pub(super) fn numbered(&self) -> Option<(usize, usize)> {
@@ -93,6 +123,15 @@ impl Wizard {
         match self.page {
             Page::Lang => {
                 self.plan.lang = LANGS[self.lang].0.to_owned();
+                if self.parts_given {
+                    self.page = Page::Checks;
+                    self.start_checks();
+                } else {
+                    self.page = Page::Parts;
+                }
+            }
+            Page::Parts => {
+                self.plan.alone = PARTS[self.parts].0;
                 self.page = Page::Checks;
                 self.start_checks();
             }
@@ -131,8 +170,9 @@ impl Wizard {
                 self.page = Page::Options;
             }
             Page::Options => {
-                let port = self.port.text().parse::<u16>().map_err(|_| "a number from 1024 to 65535".to_owned());
-                match port.and_then(|n| setup::check_port(n).map(|()| n)) {
+                let kind = self.plan.kind();
+                let port = self.port.text().parse::<u16>().map_err(|_| setup::ports_allowed(kind).to_owned());
+                match port.and_then(|n| setup::check_port(n, kind).map(|()| n)) {
                     Ok(n) => {
                         self.port_err.clear();
                         self.plan.port = n;
@@ -147,8 +187,10 @@ impl Wizard {
             }
             Page::Confirm => self.start_install(),
             Page::Install => {
+                // The camouflage sites are the panel's own node's: a node of another panel and
+                // a panel alone have none here.
                 if let Some(o) = &self.outcome {
-                    if o.node_port.is_some() {
+                    if o.node_port.is_some() || o.alone {
                         self.page = Page::Done;
                     } else {
                         self.page = Page::Sites;
@@ -229,8 +271,9 @@ impl Wizard {
 mod tests {
     use super::*;
 
-    const PANEL: Way = Way { node: false, lang_given: false, domain: false, front: false };
-    const PANEL_PAGES: [Page; 7] = [Page::Lang, Page::Checks, Page::Address, Page::Domain, Page::Options, Page::Mode, Page::Confirm];
+    const PANEL: Way = Way { node: false, lang_given: false, parts_given: false, domain: false, front: false };
+    const PANEL_PAGES: [Page; 8] =
+        [Page::Lang, Page::Parts, Page::Checks, Page::Address, Page::Domain, Page::Options, Page::Mode, Page::Confirm];
 
     // Esc walks a panel's numbered pages back one at a time, in the order they are numbered.
     #[test]
@@ -243,12 +286,24 @@ mod tests {
             assert_eq!(page_number(*page, false), Some((i + 1, PANEL_PAGES.len())), "{page:?}");
         }
         assert_eq!(previous(Page::Docker, PANEL), Page::Checks);
+        assert_eq!(first(PANEL), Page::Lang);
     }
 
-    // A language given on the command line has no page to go back to.
+    // A language given on the command line has no page to go back to: the choice of the panel
+    // with its node or alone comes first, and with --panel-only too the checks do.
     #[test]
     fn a_given_language_has_no_page() {
-        assert_eq!(previous(Page::Checks, Way { lang_given: true, ..PANEL }), Page::Checks);
+        let lang = Way { lang_given: true, ..PANEL };
+        assert_eq!((first(lang), previous(Page::Parts, lang), previous(Page::Checks, lang)), (Page::Parts, Page::Parts, Page::Parts));
+        let both = Way { parts_given: true, ..lang };
+        assert_eq!((first(both), previous(Page::Checks, both)), (Page::Checks, Page::Checks));
+    }
+
+    // --panel-only makes the choice: the language goes straight on to the checks, and back.
+    #[test]
+    fn a_panel_alone_given_has_no_choice_page() {
+        let alone = Way { parts_given: true, ..PANEL };
+        assert_eq!((first(alone), previous(Page::Checks, alone)), (Page::Lang, Page::Lang));
     }
 
     // With a domain the options go back through the email, and through the proxy question
@@ -270,11 +325,68 @@ mod tests {
     #[test]
     fn a_node_has_the_short_way() {
         let node = Way { node: true, ..PANEL };
+        assert_eq!(first(node), Page::Checks);
         assert_eq!(previous(Page::Confirm, node), Page::Checks);
         assert_eq!(previous(Page::Checks, node), Page::Checks);
         assert_eq!(page_number(Page::Checks, true), Some((1, 2)));
         assert_eq!(page_number(Page::Confirm, true), Some((2, 2)));
         assert_eq!(page_number(Page::Address, true), None);
+    }
+
+    // The choice goes into the plan, and back to it changes it again; the install of a panel
+    // alone ends without the camouflage sites, which are the panel's own node's.
+    #[test]
+    fn a_panel_alone_is_chosen_and_has_no_sites() {
+        let options = setup::Options { host: Some("203.0.113.7".into()), lang: Some("en".into()), ..Default::default() };
+        let mut w = Wizard::new(options.clone());
+        assert_eq!((w.page, w.has_back()), (Page::Parts, false));
+        w.parts = 1;
+        w.next();
+        assert!(w.plan.alone && w.page == Page::Checks && w.has_back());
+        w.back();
+        w.parts = 0;
+        w.next();
+        assert!(!w.plan.alone);
+        let w = Wizard::new(setup::Options { panel_only: true, ..options });
+        assert!(w.plan.alone && w.page == Page::Checks && !w.has_back(), "--panel-only made the choice");
+        let mut w = w;
+        let outcome = |alone| setup::Outcome {
+            version: "0.5.3.0".into(),
+            node_port: None,
+            alone,
+            url: "https://203.0.113.7/x/".into(),
+            login: "l".into(),
+            password: "p".into(),
+            acme: None,
+            hello: None,
+            port80: None,
+        };
+        w.page = Page::Install;
+        w.outcome = Some(outcome(true));
+        w.next();
+        assert_eq!(w.page, Page::Done);
+        w.page = Page::Install;
+        w.outcome = Some(outcome(false));
+        w.next();
+        assert_eq!(w.page, Page::Sites);
+    }
+
+    // The choice is drawn with what it means under it, the second page of eight.
+    #[test]
+    fn the_choice_is_drawn_with_what_it_means() {
+        use crate::tui::Screen;
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+        let mut w = Wizard::new(setup::Options { host: Some("203.0.113.7".into()), lang: Some("en".into()), ..Default::default() });
+        w.parts = 1;
+        let mut t = Terminal::new(TestBackend::new(100, 30)).unwrap();
+        t.draw(|f| w.draw(f)).unwrap();
+        let b = t.backend().buffer();
+        let rows: Vec<String> = b.content.chunks(b.area.width as usize).map(|r| r.iter().map(|c| c.symbol()).collect()).collect();
+        let all = rows.join("\n");
+        for want in ["What runs on this server", "Panel and node", "› Panel only", "Only the panel and its database", " 2 of 8 "] {
+            assert!(all.contains(want), "{want:?} is not on the screen:\n{all}");
+        }
     }
 
     // Once the install has begun there is no way back.

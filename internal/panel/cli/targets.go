@@ -60,9 +60,9 @@ func targetsCmd(ctx context.Context, st *store.Store, set *settings.Settings, cf
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
-		n, err := st.Q.GetNode(ctx, *node)
+		n, err := cliNode(ctx, st, cfg, *node)
 		if err != nil {
-			return fmt.Errorf("no node %d", *node)
+			return err
 		}
 		res, err := scanTargets(ctx, st, set, cfg, n)
 		if err != nil {
@@ -87,9 +87,9 @@ func targetsCmd(ctx context.Context, st *store.Store, set *settings.Settings, cf
 		if strings.TrimSpace(*dest) == "" {
 			return errors.New("usage: mikan admin targets check --dest HOST:PORT [--sni NAME] [--node NODE] [--json]")
 		}
-		n, err := st.Q.GetNode(ctx, *node)
+		n, err := cliNode(ctx, st, cfg, *node)
 		if err != nil {
-			return fmt.Errorf("no node %d", *node)
+			return err
 		}
 		r := checkTarget(ctx, set, cfg, n, strings.TrimSpace(*dest), strings.TrimSpace(*sni))
 		if *asJSON {
@@ -115,9 +115,9 @@ func targetsCmd(ctx context.Context, st *store.Store, set *settings.Settings, cf
 		if *dest == "" || *all == (*inbound != "") {
 			return errors.New("usage: mikan admin targets apply --dest HOST:PORT [--sni NAME] (--all | --inbound NAME) [--node NODE]")
 		}
-		n, err := st.Q.GetNode(ctx, *node)
+		n, err := cliNode(ctx, st, cfg, *node)
 		if err != nil {
-			return fmt.Errorf("no node %d", *node)
+			return err
 		}
 		names := []string{*inbound}
 		if *all {

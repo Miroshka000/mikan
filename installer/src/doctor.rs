@@ -176,7 +176,7 @@ type Reached = Result<net::Probe, String>;
 pub fn run() -> Result<()> {
     let install = Install::load()?;
     let mut report = Report { live: true, ..Report::default() };
-    crate::out(&format!("mikan {}, {}", install.version(), if install.node { "node" } else { "panel" }));
+    crate::out(&format!("mikan {}, {}", install.version(), install.kind().name()));
     gather(&install, &mut report);
     match (report.errors, report.warnings) {
         (0, 0) => crate::out("No problems found."),

@@ -12,7 +12,7 @@ Running `mikan` with no arguments opens a menu in the terminal: status, updates,
 | `mikan status` | containers, CPU and memory, panel state, available update (GitHub gets 12 seconds at most to answer) |
 | `mikan doctor [--json]` | check the panel's or node's server, a hint on every line, see below. `--json` prints the report as JSON, secrets cut out |
 | `mikan support <code> [--dry-run]` | send support the check, the status and the last log lines (secrets cut out) with the code from your ticket, see below |
-| `mikan logs [panel\|node]` | live logs, <kbd>Ctrl</kbd>+<kbd>C</kbd> stops |
+| `mikan logs [panel\|node]` | live logs, <kbd>Ctrl</kbd>+<kbd>C</kbd> stops. On the server of a panel without its own node `mikan logs node` says that a node's logs are on the node's server |
 | `mikan restart` | restart the containers |
 | `mikan api-lockdown [status\|off]` | on a node's server: the state of the firewall rule "Node API from the panel's IP only", or lift it at once, see [Hardening a node](/mikan/en/nodes/hardening/) |
 | `mikan support-access on [--for TIME]\|off\|status` | [support access](/mikan/en/operations/support-access/) on this server. `off` forbids it whatever the panel says and closes the support terminal at once; `on` gives the choice back to the panel; `on --for 24h` also allows the support terminal here for that long, from `1m` to `7d`; `status` says whether the access is on and until when the terminal is allowed |
@@ -34,7 +34,7 @@ All of the server's settings used to be in `/opt/mikan/.env`. Since 0.5.2.0 they
 
 | Path | What is there | Permissions |
 |---|---|---|
-| `/opt/mikan/config.json` | the plain settings: the image, the version, the mode, `MIKAN_ACME_LISTEN`, `MIKAN_AUTO_UPDATE` and others. A JSON object of strings | root only |
+| `/opt/mikan/config.json` | the plain settings: the image, the version, the mode, `MIKAN_ACME_LISTEN`, `MIKAN_AUTO_UPDATE`, `MIKAN_LOCAL_NODE` and others. A JSON object of strings | root only |
 | `/opt/mikan/secrets/` | the secrets, each a file of its own: `postgres_password` and `database_url` (the database's password and address on a panel's server), `node_join` (the join key on a node's server) | the folder 0700, each file 0400 and readable only by the container that needs it |
 
 Docker Compose mounts the files of `secrets/` into the containers as secrets (`/run/secrets/<name>`). The panel and the node read the password, the database address and the node key from there. A backup holds both `config.json` and `secrets/`, and old archives with `.env` restore as before.
@@ -50,6 +50,8 @@ To change a plain setting by hand, edit `config.json` and run `mikan restart`. F
 ```
 
 (together with the file's other lines, separated by commas). The values go into `compose.yaml` as they are, so they cannot hold `$`, quotes, spaces, `#` or line breaks: with such a value mikan's commands stop with an error that names the setting. Secrets are changed only through the panel and mikan's commands: `mikan join` on a node changes `node_join`. The `mikan cert proxy <domain>` command sets `MIKAN_ACME_LISTEN` and restarts the node itself.
+
+`"MIKAN_LOCAL_NODE": "off"` (since 0.5.3.0) is written by the installer of a panel without its own node (`mikan install --panel-only`): there is no node container, and the panel makes no own node. Any other value, or no line, means a panel with its own node. A backup keeps this setting, and a restore takes it from the archive. `mikan local-node add` puts a node on the panel's server: the command removes the setting, opens the node's ports in ufw and starts the node. Editing `config.json` by hand and running `mikan restart` opens no ports in ufw. See [Panel only](/mikan/en/start/install/#panel-only).
 
 ## Access
 
@@ -82,8 +84,9 @@ To change a plain setting by hand, edit `config.json` and run `mikan restart`. F
 | `mikan inbound list` | connections |
 | `mikan inbound add PRESET [--port PORT] [--node N]` | add a connection; without a preset it shows the list |
 | `mikan inbound set NAME --port PORT [--node N]` | change the port, keys and masking stay |
+| `mikan local-node add` | on the server of a panel without its own node: put the node there, see [Panel without its own node](/mikan/en/nodes/nodes/#panel-without-its-own-node) |
 
-The panel's own node has number 1, and its address and domain are changed in the panel settings.
+The panel's own node has number 1, and its address and domain are changed in the panel settings. Since 0.5.3.0 the panel can be installed without its own node (`mikan install --panel-only`): `mikan inbound` and `mikan targets` then ask for a node in `--node`.
 
 ## Certificates
 

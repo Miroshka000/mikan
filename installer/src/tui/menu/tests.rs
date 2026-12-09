@@ -63,6 +63,42 @@ fn the_access_link_is_drawn_under_its_label() {
     assert!(rows.iter().any(|r| r.contains("Copy / print link")), "{rows:#?}");
 }
 
+// A panel alone has no camouflage sites and no node's logs; its Nodes section can put the
+// panel's own node on this server, after a question. A panel with its node has neither row.
+#[test]
+fn a_panel_alone_can_take_its_node_from_the_menu() {
+    let config = Config::from_env_text("/nonexistent", "MIKAN_VERSION=0.5.3.0\nMIKAN_LOCAL_NODE=off\n").unwrap();
+    let mut m = Menu::with(Install { config, node: false });
+    assert!(!m.sections.contains(&Section::Sites) && m.sections.contains(&Section::Nodes), "{:?}", m.sections);
+    assert_eq!(m.log_filters(), ["all", "panel"]);
+    m.at = m.sections.iter().position(|s| *s == Section::Nodes).unwrap();
+    m.inside = true;
+    for _ in 0..5 {
+        m.key(KeyEvent::from(KeyCode::Down));
+    }
+    assert_eq!(m.pick, 2, "three rows");
+    m.enter();
+    assert!(matches!(m.prompt.take(), Some(Prompt::Confirm { then: Act::LocalNode, .. })));
+    let mut t = Terminal::new(TestBackend::new(100, 30)).unwrap();
+    t.draw(|f| m.draw(f)).unwrap();
+    let rows = rows(&t);
+    assert!(rows.iter().any(|r| r.contains("Node on this server")), "{rows:#?}");
+    assert!(rows.iter().any(|r| r.contains("panel only 0.5.3.0")), "the title says what runs here: {rows:#?}");
+    let with_node = menu_at(Section::Nodes);
+    assert!(with_node.sections.contains(&Section::Sites) && with_node.node_actions().len() == 2);
+    assert_eq!(with_node.log_filters(), ["all", "panel", "node"]);
+    // The node came: Nodes stays open, the sites are back, and the third row is gone with the
+    // cursor that was on it.
+    m.pick = 2;
+    let config = Config::from_env_text("/nonexistent", "MIKAN_VERSION=0.5.3.0\n").unwrap();
+    m.use_install(Install { config, node: false });
+    assert_eq!((m.section(), m.pick), (Section::Nodes, 1));
+    assert!(m.sections.contains(&Section::Sites));
+    m.pick = 2;
+    m.enter();
+    assert!(m.prompt.is_none(), "no node to put on a server that has one");
+}
+
 // The link's own action comes first, under the cursor when Access opens; the three changes
 // after it ask before they run.
 #[test]

@@ -58,6 +58,8 @@ type Inbounds struct {
 	resolve func(ctx context.Context, host string) ([]netip.Addr, error) // nil: names are not looked up
 	host    HostLookup                                                   // nil: what listens on the servers is not known
 	byKey   ByKeyLookup                                                  // nil: every node's router has its setting's way
+	// localOff: the panel is installed without a node of its own (SetLocalNodeOff).
+	localOff bool
 }
 
 // NewInbounds: dry nil skips the nodes' own check, for callers that do not talk to the
@@ -367,6 +369,13 @@ func (s *Inbounds) SetByKeyLookup(byKey ByKeyLookup) {
 	s.byKey = byKey
 }
 
+// SetLocalNodeOff says the panel is installed without a node of its own (MIKAN_LOCAL_NODE=off):
+// an inbound has no default node then, and none is added to or changed on an own node the
+// database has all the same (a backup's), which nothing runs.
+func (s *Inbounds) SetLocalNodeOff(off bool) {
+	s.localOff = off
+}
+
 // Find is a node's inbound by name, the way the CLI names inbounds.
 func (s *Inbounds) Find(ctx context.Context, nodeID int64, name string) (db.Inbound, error) {
 	if _, err := s.node(ctx, nodeID); err != nil {
@@ -383,10 +392,14 @@ func (s *Inbounds) Find(ctx context.Context, nodeID int64, name string) (db.Inbo
 	return existing[i], nil
 }
 
-// node loads the node an inbound belongs to; 0 is the panel's own node.
+// node loads the node an inbound belongs to; 0 is the panel's own node, which a panel
+// installed alone has not (ErrNoLocalNode).
 func (s *Inbounds) node(ctx context.Context, id int64) (db.Node, error) {
 	if id == 0 {
-		id = 1
+		id = store.LocalNode
+	}
+	if id == store.LocalNode && s.localOff {
+		return db.Node{}, ErrNoLocalNode
 	}
 	n, err := s.st.Q.GetNode(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {

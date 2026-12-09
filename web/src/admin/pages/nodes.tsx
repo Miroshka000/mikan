@@ -7,13 +7,14 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import { ArrowUpCircle, ArrowUpDown, Layers, Pencil, Plus, TriangleAlert } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type CSSProperties, type Dispatch, type SetStateAction } from "react";
 import { api, ApiError, errorText, unwrap, type Inbound, type Schemas } from "../../api/client";
-import { qk, useInbounds, useNodes } from "../../api/hooks";
+import { qk, useInbounds, useLocalNode, useNodes } from "../../api/hooks";
 import { Confirm } from "../../components/overlay";
 import { QueryBoundary, StaleNotice } from "../../components/query";
 import { TagFilter } from "../../components/tags";
 import { useToast } from "../../components/toast";
 import { Button, EmptyState, PageHeader, Segmented, Skeleton } from "../../components/ui";
 import { t } from "../../i18n";
+import { ownNode } from "../../lib/local-node";
 import { nodeLabel } from "../../lib/node-label";
 import { NODES_VIEWS, type NodesView, type RoutingAddress } from "../search";
 import { ExitBar } from "./inbound/exit-bar";
@@ -124,7 +125,18 @@ export function NodesPage() {
         </Suspense>
       ) : null}
       {topology || routing ? null : (
-        <ServerList nodes={nodes} inbounds={inbounds} list={list} ordering={ordering} onOrdered={() => setOrdering(false)} onServers={() => setServersOpen(true)} update={update} onOpen={setOpen} actions={protocolActions} />
+        <ServerList
+          nodes={nodes}
+          inbounds={inbounds}
+          list={list}
+          ordering={ordering}
+          onOrdered={() => setOrdering(false)}
+          onServers={() => setServersOpen(true)}
+          onAdd={() => setAdding(true)}
+          update={update}
+          onOpen={setOpen}
+          actions={protocolActions}
+        />
       )}
       <NodeDrawers open={open} setOpen={setOpen} nodes={nodes.data} address={address} adding={adding} setAdding={setAdding} update={update} />
       <ProtocolDrawers open={protocol} onClose={() => setProtocol(null)} />
@@ -273,6 +285,7 @@ function ServerList({
   ordering,
   onOrdered,
   onServers,
+  onAdd,
   update,
   onOpen,
   actions,
@@ -283,11 +296,14 @@ function ServerList({
   ordering: boolean;
   onOrdered: () => void;
   onServers: () => void;
+  /** Opens the form of a new node: the way on from the empty page of a panel installed alone. */
+  onAdd: () => void;
   update: NodeUpdate;
   onOpen: (o: NodeOpen) => void;
   actions: ProtocolActions;
 }) {
   const asked = update.mutation.isPending ? update.mutation.variables : undefined;
+  const localNode = useLocalNode();
   return (
     <>
       {nodes.data ? <BalanceGroups nodes={nodes.data} /> : null}
@@ -307,7 +323,13 @@ function ServerList({
           if (all.length === 0) {
             return (
               <section className="card glass">
-                <EmptyState title={t("nodes.emptyTitle")} text={t("nodes.emptyText")} />
+                <EmptyState title={t("nodes.emptyTitle")} text={localNode ? t("nodes.emptyText") : t("nodes.emptyTextAlone")}>
+                  {localNode ? null : (
+                    <Button variant="primary" onClick={onAdd}>
+                      <Plus size={18} aria-hidden /> {t("nodes.add")}
+                    </Button>
+                  )}
+                </EmptyState>
               </section>
             );
           }
@@ -338,12 +360,13 @@ function NodeCards({
   onOpen: (o: NodeOpen) => void;
   actions: ProtocolActions;
 }) {
+  const own = ownNode(all, useLocalNode());
   return (
     <>
       <ProtocolsLoadState query={inbounds} />
       {/* Cards as tall as their own content: a short one does not stretch to its neighbour. */}
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-2">
-        {all.length > 1 && all.some((n) => n.local && !n.name) ? (
+        {all.length > 1 && own && !own.name ? (
           <div className="banner warn lg:col-span-2" role="status">
             <Pencil size={18} className="shrink-0" aria-hidden />
             <span>{t("nodes.nameLocalHint")}</span>

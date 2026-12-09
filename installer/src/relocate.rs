@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 
+use crate::config::Kind;
 use crate::ops::Install;
 use crate::{DIR, release, system};
 
@@ -70,6 +71,8 @@ pub struct Plan {
     pub version: String,
     /// ufw is mikan's here (not installed with --no-firewall).
     pub firewall: bool,
+    /// The panel runs alone here, and so it does there (--panel-only).
+    pub alone: bool,
     /// The ufw rules to open on the new server beside the install's own.
     pub rules: Vec<String>,
     pub force: bool,
@@ -110,14 +113,13 @@ impl Plan {
     /// The plan for this server: a panel, run as root.
     pub fn load(a: &MoveArgs) -> Result<Self> {
         let install = Install::load()?;
-        install.panel_only()?;
-        let panel_port =
-            install.config.get("PANEL_PORT").and_then(|p| p.parse().ok()).context("PANEL_PORT is not set in /opt/mikan/config.json")?;
+        install.require_panel()?;
+        let panel_port = install.panel_port().context("PANEL_PORT is not set in /opt/mikan/config.json")?;
         let rules = if install.ufw() { crate::doctor::moved_rules(&install) } else { Vec::new() };
-        Self::new(a, panel_port, install.version(), install.ufw(), rules)
+        Self::new(a, panel_port, install.version(), install.ufw(), install.kind() == Kind::PanelAlone, rules)
     }
 
-    pub fn new(a: &MoveArgs, panel_port: u16, version: String, firewall: bool, rules: Vec<String>) -> Result<Self> {
+    pub fn new(a: &MoveArgs, panel_port: u16, version: String, firewall: bool, alone: bool, rules: Vec<String>) -> Result<Self> {
         let target = a.target.trim().to_owned();
         if !valid_target(&target) {
             bail!("{target:?} is not a server for ssh: give user@host, such as root@203.0.113.7");
@@ -125,7 +127,7 @@ impl Plan {
         if let Some(bad) = rules.iter().find(|r| !crate::host::valid_rule(r)) {
             bail!("{bad:?} is not a firewall rule like 8443/tcp");
         }
-        Ok(Self { target, ssh_port: a.ssh_port, panel_port, version, firewall, rules, force: a.force, stop_old: a.stop_old })
+        Ok(Self { target, ssh_port: a.ssh_port, panel_port, version, firewall, alone, rules, force: a.force, stop_old: a.stop_old })
     }
 
     pub fn steps(&self) -> Vec<Step> {
@@ -409,7 +411,7 @@ mod tests {
     }
 
     fn plan(line: &[&str]) -> Plan {
-        Plan::new(&args(line), 21355, "0.5.2.1".into(), true, vec!["2097/tcp".into(), "20000:20100/udp".into()]).unwrap()
+        Plan::new(&args(line), 21355, "0.5.2.1".into(), true, false, vec!["2097/tcp".into(), "20000:20100/udp".into()]).unwrap()
     }
 
     #[test]
@@ -436,9 +438,24 @@ mod tests {
             assert!(!valid_target(bad), "{bad:?}");
         }
         let a = args(&["--", "-oProxyCommand=x"]);
-        assert!(Plan::new(&a, 1, String::new(), true, Vec::new()).is_err());
+        assert!(Plan::new(&a, 1, String::new(), true, false, Vec::new()).is_err());
         let a = args(&["root@h"]);
-        assert!(Plan::new(&a, 1, String::new(), true, vec!["22; reboot".into()]).is_err(), "rules go into a shell line");
+        assert!(Plan::new(&a, 1, String::new(), true, false, vec!["22; reboot".into()]).is_err(), "rules go into a shell line");
+    }
+
+    // A panel alone goes on alone: the install there takes --panel-only, by hand too, and the
+    // restore of its backup keeps it so (MIKAN_LOCAL_NODE is in the archive).
+    #[test]
+    fn a_panel_alone_moves_alone() {
+        let p = Plan { alone: true, ..plan(&["root@new"]) };
+        assert_eq!(p.install_flags(), "--yes --port 21355 --panel-only");
+        assert!(p.install_script().contains("bash \"$f\" --yes --port 21355 --panel-only;"), "{}", p.install_script());
+        assert!(p.describe(Step::Install, None).ends_with("(install.sh --yes --port 21355 --panel-only)"));
+        let by_hand = p.by_hand(Step::Install, None, false, false).join("\n");
+        assert!(by_hand.ends_with("| bash -s -- --yes --port 21355 --panel-only"), "{by_hand}");
+        let p = Plan { firewall: false, ..p };
+        assert_eq!(p.install_flags(), "--yes --port 21355 --no-firewall --panel-only");
+        assert!(!plan(&["root@new"]).install_flags().contains("--panel-only"));
     }
 
     #[test]

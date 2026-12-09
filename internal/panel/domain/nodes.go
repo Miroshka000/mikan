@@ -14,7 +14,6 @@ import (
 
 	"mikan/internal/hostname"
 	"mikan/internal/nodetls"
-	"mikan/internal/panel/presets"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
@@ -29,6 +28,9 @@ const (
 var (
 	ErrUnknownNode = errors.New("unknown_node")
 	ErrLocalNode   = errors.New("local_node")
+	// ErrNoLocalNode: something would go to the panel's own node, the default one, and the
+	// panel is installed without it (MIKAN_LOCAL_NODE=off).
+	ErrNoLocalNode = errors.New("no_local_node")
 	ErrBadHost     = errors.New("bad_host")
 	ErrBadDomain   = errors.New("bad_domain")
 	ErrBadNodeMode = errors.New("bad_node_mode")
@@ -146,18 +148,8 @@ func AddNode(ctx context.Context, st *store.Store, panel nodetls.Pair, in NodeIn
 			}
 		}
 		if mode == NodeModeAuto {
-			for _, p := range presets.All {
-				if !p.Default {
-					continue
-				}
-				config, err := presets.NewConfig(p.ID, "")
-				if err != nil {
-					return err
-				}
-				if _, err := createInbound(ctx, q, db.CreateInboundParams{NodeID: node.ID, Name: p.Name, Preset: p.ID, Port: p.Port, Config: config,
-					CreatedAt: now.Unix(), UpdatedAt: now.Unix()}); err != nil {
-					return err
-				}
+			if err := createDefaultInbounds(ctx, q, node, now); err != nil {
+				return err
 			}
 		}
 		node, err = q.GetNode(ctx, node.ID)

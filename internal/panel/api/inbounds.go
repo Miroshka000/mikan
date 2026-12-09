@@ -562,10 +562,14 @@ func (h *handlers) deleteInbound(ctx context.Context, in *userIDInput) (*struct{
 	return nil, nil
 }
 
-// nodeOf loads the node an inbound belongs to; 0 is the panel's own node.
+// nodeOf loads the node an inbound belongs to; 0 is the panel's own node, which a panel
+// installed alone has not (noLocalNode).
 func (h *handlers) nodeOf(ctx context.Context, id int64) (db.Node, error) {
 	if id == 0 {
-		id = 1
+		id = store.LocalNode
+	}
+	if id == store.LocalNode && h.d.LocalNodeOff {
+		return db.Node{}, noLocalNode()
 	}
 	n, err := h.d.Store.Q.GetNode(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {

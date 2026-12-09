@@ -32,3 +32,26 @@ func TestTrustedProxiesEnv(t *testing.T) {
 		t.Fatalf("FromEnv: %v %v", c.TrustedProxies, err)
 	}
 }
+
+// MIKAN_LOCAL_NODE=off is a panel installed alone: no node of its own and no socket to it,
+// whatever MIKAN_NODE_SOCKET says. No key or any other word keeps the node, as before.
+func TestLocalNodeEnv(t *testing.T) {
+	t.Setenv("MIKAN_NODE_SOCKET", "/run/mikan/node.sock")
+	for _, tc := range []struct {
+		value  string
+		off    bool
+		socket string
+	}{
+		{"", false, "/run/mikan/node.sock"},
+		{"on", false, "/run/mikan/node.sock"},
+		{"OFF", false, "/run/mikan/node.sock"},
+		{"no", false, "/run/mikan/node.sock"},
+		{"off", true, ""},
+	} {
+		t.Setenv("MIKAN_LOCAL_NODE", tc.value)
+		c, err := FromEnv()
+		if err != nil || c.LocalNodeOff != tc.off || c.NodeSocket != tc.socket {
+			t.Errorf("MIKAN_LOCAL_NODE=%q: off %v, socket %q, err %v; want off %v, socket %q", tc.value, c.LocalNodeOff, c.NodeSocket, err, tc.off, tc.socket)
+		}
+	}
+}

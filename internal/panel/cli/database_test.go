@@ -79,7 +79,7 @@ func TestPostgresArchiveActuallyRestores(t *testing.T) {
 	if err := st.DB.QueryRowContext(ctx, "SELECT to_regclass('newer_migration') IS NOT NULL").Scan(&newer); err != nil || newer {
 		t.Fatal("an object the archive never had survived the restore", err)
 	}
-	live, err := store.OpenPostgres(ctx, dir, dsn)
+	live, err := store.OpenPostgres(ctx, dir, dsn, store.Options{})
 	if err != nil {
 		t.Fatal("restored PG cannot start:", err)
 	}
@@ -123,7 +123,7 @@ func TestPublicSchemaBackupAndRestore(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("MIKAN_DATABASE_URL", dsn)
 	t.Setenv("MIKAN_DATA_DIR", dir)
-	st, err := store.OpenPostgres(ctx, dir, dsn)
+	st, err := store.OpenPostgres(ctx, dir, dsn, store.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +156,7 @@ func TestPublicSchemaBackupAndRestore(t *testing.T) {
 	if err := st.DB.QueryRowContext(ctx, "SELECT to_regclass('newer_migration') IS NOT NULL, (SELECT count(*) FROM pg_namespace WHERE nspname LIKE 'public\\_%')").Scan(&newer, &leftovers); err != nil || newer || leftovers != 0 {
 		t.Fatal("the restore left the previous objects behind:", newer, leftovers, err)
 	}
-	live, err := store.OpenPostgres(ctx, dir, dsn)
+	live, err := store.OpenPostgres(ctx, dir, dsn, store.Options{})
 	if err != nil {
 		t.Fatal("restored PG cannot start:", err)
 	}
@@ -307,7 +307,7 @@ func TestRestoreRefusesADumpWithCode(t *testing.T) {
 	}
 	ctx := context.Background()
 	dsn, dir := newDatabase(t, "code"), t.TempDir()
-	st, err := store.OpenPostgres(ctx, dir, dsn)
+	st, err := store.OpenPostgres(ctx, dir, dsn, store.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

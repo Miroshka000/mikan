@@ -32,10 +32,12 @@ curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install
 
 安装程序会询问面板语言和可选的域名，检查域名是否指向本服务器，按需安装 Docker，在服务器附近挑选 REALITY 伪装站点，并输出管理员链接。之后随时再运行 `mikan` 即可打开管理菜单。
 
-为已有面板添加节点：在面板的 **节点** 页面（或用 `mikan node add`）获取带密钥的命令：
+只装面板，VPN 运行在其他服务器上：在安装程序中选择 **Panel only**，或加上 `--panel-only`（`… | sudo bash -s -- --panel-only`）。之后可以用 `mikan local-node add` 在面板服务器上加上它自己的节点。
+
+为已有面板添加节点：在面板的 **服务器** 页面（或用 `mikan node add`）获取命令。安装程序会自己询问节点密钥，因此密钥不会留在 shell 历史中：
 
 ```bash
-curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install.sh | sudo bash -s -- --join KEY
+curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install.sh | sudo bash -s -- --join
 ```
 
 脚本中可免交互安装：`… | sudo bash -s -- --yes --lang en --domain vpn.example.com --email you@example.com`（全部参数见 `mikan install --help`）。
@@ -169,7 +171,7 @@ flowchart LR
     C -. subscription .-> P
 ```
 
-面板和节点是同一个镜像里的两个进程。更新或重启面板时，VPN 不会中断。通过 **节点** 页面的加入密钥可以添加远程节点。
+面板和节点是同一个镜像里的两个进程。更新或重启面板时，VPN 不会中断。通过 **服务器** 页面的加入密钥可以添加远程节点。
 
 ## 管理服务器
 
@@ -184,8 +186,9 @@ flowchart LR
 | `mikan update` | 立即更新（先备份，失败自动回滚） |
 | `mikan backup` · `restore FILE` | 备份存放在 `/opt/mikan/backups` |
 | `mikan node …` · `mikan inbound …` | 节点和协议 |
+| `mikan local-node add` | 在未装自带节点的面板服务器上：装上面板自己的节点 |
 | `mikan targets scan` · `apply` | 服务器附近的 REALITY 伪装站点 |
-| `mikan join KEY` | 在节点上执行：从面板获取新密钥 |
+| `mikan join` | 在节点上执行：从面板获取新密钥（会询问密钥） |
 | `mikan restart` | 重启容器 |
 | `mikan doctor` | 检查服务器：Docker、端口、防火墙、时钟、DNS、磁盘 |
 | `mikan support 代码` | 面板无法访问时，把诊断发送到支持工单 |

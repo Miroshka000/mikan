@@ -74,6 +74,9 @@ impl Plan {
         if !self.firewall {
             f.push_str(" --no-firewall");
         }
+        if self.alone {
+            f.push_str(" --panel-only");
+        }
         f
     }
 

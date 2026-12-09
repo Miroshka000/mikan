@@ -399,7 +399,7 @@ mod tests {
             let got = text(&line);
             assert!(!got.contains("AbCdEfGhIjKl"), "{got}");
         }
-        let hint = "fix: mikan join (paste the new key from the panel's Nodes page when it asks)";
+        let hint = "fix: mikan join (paste the new key from the panel's Servers page when it asks)";
         assert_eq!(text(hint), hint);
     }
 

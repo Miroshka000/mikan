@@ -1,5 +1,7 @@
 // The admin signed in: their session, which carries the token of their changes.
+import { useQuery } from "@tanstack/react-query";
 import { api, setCsrf, unwrap } from "../client";
+import { useSupportMode } from "../support";
 import { qk } from "./keys";
 
 export const meQuery = {
@@ -13,3 +15,14 @@ export const meQuery = {
   staleTime: 60_000,
   retry: false,
 };
+
+/**
+ * Whether a node runs on the panel's server: false for a panel installed alone. The router
+ * reads the admin's me or the operator's whoami before any page, and both carry it; until
+ * then the node is taken to be there, as on every panel before.
+ */
+export function useLocalNode(): boolean {
+  const operator = useSupportMode();
+  const me = useQuery({ ...meQuery, enabled: !operator });
+  return (operator ? operator.local_node : me.data?.local_node) ?? true;
+}

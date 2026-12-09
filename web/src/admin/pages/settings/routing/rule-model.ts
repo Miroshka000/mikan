@@ -7,6 +7,8 @@
  * written, blank lines go.
  */
 
+import { idleOwn } from "../../../../lib/local-node";
+
 /** The types the panel takes (routing.ParseRules), the most used first. */
 export const RULE_TYPES = [
   "DOMAIN-SUFFIX",
@@ -202,20 +204,24 @@ type ProtoOf = { type: string; title: string };
  * without a name), each connection as "node · connection (protocol)", each protocol the
  * connections have, by its title, in the order of protos (the panel's schema). A protocol the
  * schema does not name (not read yet, not readable) is the connections' all the same: it
- * follows by its type, never shown as gone.
+ * follows by its type, never shown as gone. On a panel installed alone (localNode false) an
+ * own node its database has all the same serves no one: it and its connections are no target.
  */
-export function serverTargets(nodes: NodeOf[], inbounds: InboundOf[], protos: ProtoOf[], thisServer: string): ServerTargets {
+export function serverTargets(nodes: NodeOf[], inbounds: InboundOf[], protos: ProtoOf[], thisServer: string, localNode: boolean): ServerTargets {
+  const idle = new Set(nodes.filter((n) => idleOwn(n, localNode)).map((n) => n.id));
+  const serving = nodes.filter((n) => !idle.has(n.id));
+  const conns = inbounds.filter((x) => !idle.has(x.node_id));
   const nodeName = (id: number) => {
-    const n = nodes.find((x) => x.id === id);
+    const n = serving.find((x) => x.id === id);
     return n?.name || (n?.local ? thisServer : `#${id}`);
   };
   const title = (type: string) => protos.find((p) => p.type === type)?.title ?? type;
-  const used = new Set(inbounds.map((x) => x.type));
+  const used = new Set(conns.map((x) => x.type));
   const named = protos.map((p) => p.type).filter((type) => used.has(type));
   const types = [...named, ...[...used].filter((type) => !named.includes(type))];
   return {
-    nodes: nodes.map((n) => ({ id: `node:${n.id}`, label: nodeName(n.id) })),
-    inbounds: inbounds.map((x) => ({ id: `inbound:${x.id}`, label: `${nodeName(x.node_id)} · ${x.name} (${title(x.type)})` })),
+    nodes: serving.map((n) => ({ id: `node:${n.id}`, label: nodeName(n.id) })),
+    inbounds: conns.map((x) => ({ id: `inbound:${x.id}`, label: `${nodeName(x.node_id)} · ${x.name} (${title(x.type)})` })),
     protos: types.map((type) => ({ id: `proto:${type}`, label: title(type) })),
   };
 }

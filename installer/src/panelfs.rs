@@ -17,6 +17,8 @@ use anyhow::{Context, Result, bail};
 use rustix::fs::{AtFlags, CWD, FileType, Gid, Mode, OFlags, Uid};
 use rustix::io::Errno;
 
+use crate::config::Kind;
+
 /// The panel's user inside its container.
 pub const PANEL_UID: u32 = 65532;
 
@@ -285,16 +287,22 @@ fn chown_below(dir: &OwnedFd, depth: usize) -> Result<()> {
     Ok(())
 }
 
+/// The directories of data/ the containers of a server of kind mount: the node's where a
+/// node runs, the panel's on a panel.
+fn data_dirs(kind: Kind) -> &'static [&'static str] {
+    match kind {
+        Kind::Panel => &["node", "panel"],
+        Kind::PanelAlone => &["panel"],
+        Kind::Node => &["node"],
+    }
+}
+
 /// What the containers see of /opt/mikan/data: only data/panel and data/node are theirs,
 /// each mounted alone, made if missing and handed to the panel's user with all it holds.
-pub fn own_dirs(root: &Path, panel: bool) -> Result<()> {
+pub fn own_dirs(root: &Path, kind: Kind) -> Result<()> {
     let data = root.join("data");
     fs::create_dir_all(&data)?;
-    let mut parts = vec!["node"];
-    if panel {
-        parts.push("panel");
-    }
-    for part in parts {
+    for &part in data_dirs(kind) {
         let dir = Dir::open(&data, part, true)?.with_context(|| format!("no {}", data.join(part).display()))?;
         dir.own()?;
         // The terminal is an extra: what cannot be made there is said, and the update goes on.
@@ -317,8 +325,8 @@ pub fn seal(root: &Path) -> Result<()> {
 }
 
 /// own_dirs and seal, for a server whose compose.yaml is the current one.
-pub fn layout(root: &Path, panel: bool) -> Result<()> {
-    own_dirs(root, panel)?;
+pub fn layout(root: &Path, kind: Kind) -> Result<()> {
+    own_dirs(root, kind)?;
     seal(root)
 }
 
@@ -528,7 +536,7 @@ mod tests {
         fs::write(d.join("data/panel/tls/k"), "k").unwrap();
         symlink("/etc/passwd", d.join("data/panel/link")).unwrap();
         fs::create_dir_all(d.join("data/node")).unwrap();
-        own_dirs(&d, true).unwrap();
+        own_dirs(&d, Kind::Panel).unwrap();
         assert_eq!(fs::metadata(d.join("data/panel/tls/k")).unwrap().uid(), PANEL_UID);
         assert_eq!(fs::symlink_metadata(d.join("data/panel/link")).unwrap().uid(), PANEL_UID, "the link itself");
         assert_ne!(fs::metadata("/etc/passwd").unwrap().uid(), PANEL_UID, "its target is not touched");
@@ -540,8 +548,28 @@ mod tests {
         // a link where data/panel should be is refused, not followed
         fs::remove_dir_all(d.join("data/panel")).unwrap();
         symlink("/etc", d.join("data/panel")).unwrap();
-        assert!(own_dirs(&d, true).is_err());
+        assert!(own_dirs(&d, Kind::Panel).is_err());
         assert_ne!(fs::metadata("/etc").unwrap().uid(), PANEL_UID);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    // Each kind of server owns the directories its containers mount: a panel alone has no node
+    // whose directory would be made, and one an earlier node left stays as it was.
+    #[test]
+    fn a_panel_alone_owns_data_panel_alone() {
+        assert_eq!(data_dirs(Kind::Panel), ["node", "panel"]);
+        assert_eq!(data_dirs(Kind::PanelAlone), ["panel"]);
+        assert_eq!(data_dirs(Kind::Node), ["node"]);
+        if !system_is_root() {
+            return;
+        }
+        let d = tmpdir("alone");
+        own_dirs(&d, Kind::PanelAlone).unwrap();
+        assert_eq!(fs::metadata(d.join("data/panel")).unwrap().uid(), PANEL_UID);
+        assert!(!d.join("data/node").exists(), "no directory for a node that is not there");
+        fs::create_dir_all(d.join("data/node/old")).unwrap();
+        own_dirs(&d, Kind::PanelAlone).unwrap();
+        assert_eq!(fs::metadata(d.join("data/node/old")).unwrap().uid(), 0, "an earlier node's directory is left alone");
         fs::remove_dir_all(&d).unwrap();
     }
 

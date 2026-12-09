@@ -893,7 +893,7 @@ mod tests {
     }
 
     // testdata/join-commands.json is run by the panel's tests as well (internal/release,
-    // NodeJoinCommand): the panel's Nodes page and this menu give the same command, byte for
+    // NodeJoinCommand): the panel's Servers page and this menu give the same command, byte for
     // byte. It never carries the key, and a version is put into it only when it is one.
     #[test]
     fn join_commands() {

@@ -558,6 +558,12 @@ func (h *handlers) nodeRules(ctx context.Context) (domain.NodeRules, error) {
 	return domain.NodeRules{Name: g.CheckName, DNS: h.d.DNS}, nil
 }
 
+// noLocalNode refuses what would go to the panel's own node on a panel installed without one
+// (MIKAN_LOCAL_NODE=off): another node is to be named.
+func noLocalNode() error {
+	return huma.Error409Conflict("no_local_node")
+}
+
 // nodeErr says what the rules of a node refused the way the UI reads it; an error that is
 // none of theirs comes back as it is.
 func (h *handlers) nodeErr(err error) error {

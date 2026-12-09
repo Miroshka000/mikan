@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
 import { api, errorText, unwrap, type Inbound, type Schemas } from "../../../api/client";
-import { qk, useNodes } from "../../../api/hooks";
+import { qk, useLocalNode, useNodes } from "../../../api/hooks";
 import { Drawer, DrawerFooter } from "../../../components/overlay";
 import { Refusals } from "../../../components/refusals";
 import { useToast } from "../../../components/toast";
@@ -9,6 +9,7 @@ import { Field } from "../../../components/ui";
 import { t } from "../../../i18n";
 import { formErrors, looseErrors, onFormError } from "../../../lib/fields";
 import { destIsIP } from "../../../lib/format";
+import { copyTargets } from "../../../lib/local-node";
 import { nodeLabel } from "../../../lib/node-label";
 import { useOpening } from "../../../lib/opening";
 import { RealitySite } from "./reality-site";
@@ -22,6 +23,7 @@ export function CopyDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
   const qc = useQueryClient();
   const toast = useToast();
   const nodes = useNodes();
+  const localNode = useLocalNode();
   const [nodeId, setNodeId] = useState(0);
   const [port, setPort] = useState("");
   const [dest, setDest] = useState("");
@@ -50,12 +52,14 @@ export function CopyDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
     },
   });
   const reality = inbound?.dest !== undefined;
-  const sameNode = nodeId === inbound?.node_id;
+  // An own node a panel installed alone does not run takes no copy (copyTargets).
+  const { targets, chosen } = copyTargets(nodes.data ?? [], localNode, nodeId);
+  const sameNode = chosen === inbound?.node_id;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!inbound) return;
     const body: Schemas["CopyInboundInputBody"] = {};
-    if (!sameNode) body.node_id = nodeId;
+    if (!sameNode) body.node_id = chosen;
     if (port.trim()) body.port = port.trim();
     if (reality && dest.trim() && (dest.trim() !== inbound.dest || sni.trim() !== (inbound.server_names?.[0] ?? ""))) {
       if (destIsIP(dest) && !sni.trim()) {
@@ -67,7 +71,7 @@ export function CopyDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
     }
     copy.mutate({ id: inbound.id, body, at: opening.current });
   };
-  const others = (nodes.data ?? []).length > 1;
+  const others = targets.length > 1 || !sameNode;
   // The refusals the fields show; the others (the template the other node's core refused) go over the form.
   const shown = ["port", ...(others ? ["node_id"] : []), ...(reality ? ["dest", ...(destIsIP(dest) ? ["server_name"] : [])] : [])];
   return (
@@ -89,8 +93,8 @@ export function CopyDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
         </p>
         {others ? (
           <Field label={t("inbounds.copy.node")} htmlFor="cp-node" error={errors.node_id}>
-            <Select id="cp-node" className="input max-w-[320px]" value={nodeId} onChange={(e) => setNodeId(Number(e.target.value))}>
-              {(nodes.data ?? []).map((n) => (
+            <Select id="cp-node" className="input max-w-[320px]" value={chosen} onChange={(e) => setNodeId(Number(e.target.value))}>
+              {targets.map((n) => (
                 <option key={n.id} value={n.id} disabled={!n.enabled}>
                   {nodeLabel(n)}
                   {n.enabled ? "" : ` — ${t("nodes.disabled")}`}
@@ -116,7 +120,7 @@ export function CopyDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
         {reality && inbound ? (
           <RealitySite
             id="cp"
-            nodeId={nodeId}
+            nodeId={chosen}
             dest={dest}
             sni={sni}
             errors={errors}

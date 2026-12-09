@@ -63,6 +63,9 @@ type Deps struct {
 	TrustProxy bool
 	Log        *slog.Logger
 	Now        func() time.Time
+	// LocalNodeOff is a panel installed without a node of its own (MIKAN_LOCAL_NODE=off): the
+	// UI is told so (local_node), and what would go to node 1 is refused (no_local_node).
+	LocalNodeOff bool
 
 	Users     *domain.Users
 	Inbounds  *domain.Inbounds

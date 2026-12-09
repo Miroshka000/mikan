@@ -5,7 +5,7 @@ description: Remote nodes, the connection key, server order, updating from the p
 
 import { Steps } from '@astrojs/starlight/components';
 
-A node accepts client connections, and a core runs inside it: Citrus (mihomo before 0.5.2.0). Citrus changes a protocol's users in place without reconnecting the others, counts traffic itself, cuts a quota to the byte and closes a user at once; the node keeps only what spans several protocols and nodes: devices, pools, the speed cap, the fair share of the channel. Citrus has no VMess, see [Protocol presets](/mikan/en/protocols/presets/#own-config). One node always runs on the panel's server ("Own node"), and the others are installed on other servers and connect to the panel with a key. In a subscription, each node looks like a separate group of servers.
+A node accepts client connections, and a core runs inside it: Citrus (mihomo before 0.5.2.0). Citrus changes a protocol's users in place without reconnecting the others, counts traffic itself, cuts a quota to the byte and closes a user at once; the node keeps only what spans several protocols and nodes: devices, pools, the speed cap, the fair share of the channel. Citrus has no VMess, see [Protocol presets](/mikan/en/protocols/presets/#own-config). Usually one node runs on the panel's server ("Own node"), and the others are installed on other servers and connect to the panel with a key; the panel can also be installed [without a node of its own](#panel-without-its-own-node). In a subscription, each node looks like a separate group of servers.
 
 ## Add a node
 
@@ -41,6 +41,23 @@ The key contains the node's private key, so the command holds none: this keeps i
 When the node's server gets a new IP, the node tells the panel its new address (at its start, and when the panel has not reached it for a few minutes). The panel checks that this very node answers there and saves it, and a Telegram notice comes. Clients get the new address with their next subscription update. Turn it off in **Settings → System → Automatic fixes → Move nodes to a new IP**. A node added by a domain just follows its DNS.
 
 You can also add a node from the panel's server: `mikan node add --name NAME --host IP` prints the key and, apart, the command for the node's server.
+
+## Panel without its own node
+
+:::note[New in 0.5.3.0]
+A panel without its own node is new in 0.5.3.0.
+:::
+
+When the VPN runs on remote nodes alone, the panel can be installed without a node of its own: pick Panel only in the installer's wizard or pass the installer `--panel-only`, see [Panel only](/mikan/en/start/install/#panel-only). The panel's server then runs the panel and PostgreSQL alone: the VPN and its ports are on the remote nodes only.
+
+- **Servers** is empty at first. Add the first node with a key as described above: in Auto mode it gets the default connections at once.
+- The overview and the sidebar show how many nodes are online in place of the server card.
+- The mode from the first-login wizard and from the installer's `--mode` (see [the installer's flags](/mikan/en/start/install/#unattended-for-scripts)) is the mode of new nodes.
+- Where the panel took its own node, a node is to be named: for a connection added through the API (`node_id`), in `mikan inbound` and `mikan targets` (`--node`). Without one the panel answers "The panel is installed without a node of its own: pick a node".
+
+To put a node on the panel's server too, run `mikan local-node add` on it. The command starts the node and opens its ports, and after its restart the panel shows it in **Servers** as its own node. It starts in the mode for new nodes, in Auto mode with the default connections at once; the other nodes and their connections stay as they are. The server cannot go back to a panel without its node.
+
+If the database of such a panel holds an own node all the same, after restoring the database of a panel that had one for example, the panel does not run it and its protocols are in no subscription. Its card in **Servers** is marked "not running" and shows the command that puts a node on the panel's server.
 
 ## Node card
 

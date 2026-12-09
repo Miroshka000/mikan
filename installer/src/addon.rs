@@ -376,7 +376,7 @@ pub fn remove(id: &str, say: &mut dyn FnMut(&str)) -> Result<()> {
 /// no addons.
 pub fn panel_version() -> Result<String> {
     let install = crate::ops::Install::load()?;
-    install.panel_only()?;
+    install.require_panel()?;
     Ok(install.version())
 }
 

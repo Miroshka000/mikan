@@ -419,5 +419,5 @@ func (h *handlers) passkeyLogin(ctx context.Context, in *passkeyLoginInput) (*lo
 		return nil, err
 	}
 	h.audit(ctx, admin.ID, "auth.login", "admin", admin.Username, map[string]any{"passkey": row.Name})
-	return &loginOutput{SetCookie: sessionCookie(token, auth.MaxTTL), Body: MeBody{Admin: viewAdmin(admin), CSRFToken: sess.CsrfToken}}, nil
+	return &loginOutput{SetCookie: sessionCookie(token, auth.MaxTTL), Body: h.meBody(admin, sess.CsrfToken)}, nil
 }

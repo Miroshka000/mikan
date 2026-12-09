@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -184,5 +185,51 @@ func TestTargetCheckTheNodeDidNotJudge(t *testing.T) {
 		if r.OK || r.Error != c.code || r.Dest != "127.0.0.1:32767" || !strings.Contains(targetProblem(r), c.text) {
 			t.Errorf("%v: %+v, %q", c.err, r, targetProblem(r))
 		}
+	}
+}
+
+// On a panel installed alone the commands whose --node is the panel's own node by default
+// say so, and how to go on, instead of "no node 1": with the node unnamed, and named 1 for an
+// own node the database has all the same (a backup's), which nothing runs.
+func TestDefaultNodeWithoutLocalNode(t *testing.T) {
+	ctx := context.Background()
+	st, err := storetest.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := domain.Seed(ctx, st, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	set, cfg := settings.New(st.Q), config.Config{LocalNodeOff: true}
+	before, err := st.Q.ListInbounds(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	commands := [][]string{
+		{"targets", "scan"},
+		{"targets", "check", "--dest", "www.example.org:443"},
+		{"targets", "apply", "--dest", "www.example.org:443", "--all", "--force"},
+		{"targets", "scan", "--node", "1"},
+		{"inbound", "add", "anytls"},
+		{"inbound", "set", "vless-xhttp", "--port", "2443"},
+	}
+	for _, args := range commands {
+		var out, errOut bytes.Buffer
+		if args[0] == "targets" {
+			err = targetsCmd(ctx, st, set, cfg, args[1:], &out, &errOut)
+		} else {
+			err = inboundCmd(ctx, st, cfg, args[1:], &out, &errOut)
+		}
+		if !errors.Is(err, errNoLocalNode) || out.Len() != 0 {
+			t.Errorf("%v: %v, stdout %q", args, err, out.String())
+		}
+	}
+	if !strings.Contains(errNoLocalNode.Error(), config.AddLocalNodeCommand) {
+		t.Errorf("the refusal does not say how to add a node on this server: %v", errNoLocalNode)
+	}
+	after, err := st.Q.ListInbounds(ctx)
+	if err != nil || !reflect.DeepEqual(after, before) {
+		t.Errorf("the inbounds changed: %d before, %d after (%v)", len(before), len(after), err)
 	}
 }

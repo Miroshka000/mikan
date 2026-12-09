@@ -7647,6 +7647,8 @@ export interface components {
         MeBody: {
             admin: components["schemas"]["AdminView"];
             csrf_token: string;
+            /** @description На сервере панели работает своя нода (установка «Панель и нода»). false: установлена только панель (MIKAN_LOCAL_NODE=off), VPN работает на удалённых нодах. Своей ноды (id 1) тогда нет, а оставшаяся в базе от бэкапа не запускается и не попадает в подписки; то, что ушло бы на неё (подключение без node_id, GET /api/v1/node без id), отклоняется с кодом no_local_node */
+            local_node: boolean;
         };
         MenuButton: {
             /** @enum {string} */
@@ -10997,6 +10999,8 @@ export interface components {
             extended: boolean;
             /** @enum {string} */
             level: "view" | "change" | "terminal";
+            /** @description На сервере панели работает своя нода (установка «Панель и нода»). false: установлена только панель (MIKAN_LOCAL_NODE=off), VPN работает на удалённых нодах. Своей ноды (id 1) тогда нет, а оставшаяся в базе от бэкапа не запускается и не попадает в подписки; то, что ушло бы на неё (подключение без node_id, GET /api/v1/node без id), отклоняется с кодом no_local_node */
+            local_node: boolean;
             nodes: components["schemas"]["SupportNode"][];
             panel_version: string;
             /** @description Отпечаток ключа подписи релизов, которому верит эта сборка: у официального mikan он один, у форка свой */
@@ -15293,7 +15297,7 @@ export interface operations {
     "scan-targets": {
         parameters: {
             query?: {
-                /** @description Нода, рядом с которой искать */
+                /** @description Нода, рядом с которой искать; по умолчанию своя нода панели (у панели без своей ноды её нет: 409 no_local_node) */
                 node_id?: number;
             };
             header?: never;
@@ -15904,7 +15908,7 @@ export interface operations {
     "node-health": {
         parameters: {
             query?: {
-                /** @description Нода; 1 — своя нода панели */
+                /** @description Нода; по умолчанию 1, своя нода панели (у панели без своей ноды её нет: 409 no_local_node) */
                 id?: number;
             };
             header?: never;

@@ -86,7 +86,7 @@ func newWiring(st *store.Store, o Options) *wiring {
 		deps: api.Deps{
 			Version: o.Version, Store: st, Settings: set, Sessions: p.sessions,
 			IPLimit: p.ipLimit, UserLimit: p.userLimit, TOTP: auth.NewTOTPGuard(),
-			TrustProxy: o.TrustProxy, Log: o.Log, Now: o.Now, Pool: pool,
+			TrustProxy: o.TrustProxy, Log: o.Log, Now: o.Now, Pool: pool, LocalNodeOff: o.LocalNodeOff,
 		},
 		subBase:      subBaseOf(set, set.SubEndpoint),
 		panelSubBase: subBaseOf(set, set.PanelSubEndpoint),
@@ -134,7 +134,17 @@ func (w *wiring) nodes() {
 	if o.Connect == nil {
 		return
 	}
-	p.Nodes = nodesync.NewManager(w.st, w.set, w.pool, o.Connect, o.Log, o.Now)
+	connect := o.Connect
+	if o.LocalNodeOff {
+		// No syncer for an own node the database has all the same (a backup's): nothing runs it.
+		connect = func(n db.Node) (nodesync.Target, error) {
+			if n.Address == "" {
+				return nodesync.Target{}, nodesync.ErrNoNode
+			}
+			return o.Connect(n)
+		}
+	}
+	p.Nodes = nodesync.NewManager(w.st, w.set, w.pool, connect, o.Log, o.Now)
 	p.Nodes.SetEvents(w.hub)
 	w.changes = p.Nodes
 	w.deps.Online = p.Nodes.Online
@@ -174,6 +184,7 @@ func (w *wiring) inbounds() {
 		dryRun = p.Nodes
 	}
 	deps.Inbounds = domain.NewInbounds(w.st, dryRun, o.Now)
+	deps.Inbounds.SetLocalNodeOff(o.LocalNodeOff)
 	if p.Nodes != nil {
 		// A relay made for a new exit keeps off the ports other programs hold on its server.
 		deps.Inbounds.SetHostLookup(p.Nodes.HostPorts)
@@ -438,7 +449,7 @@ func (w *wiring) subscriptions() error {
 // the clients connect to (the connections' version moved).
 func (w *wiring) subConfig(pages *subpage.Service) func(ctx context.Context) (subsrc.Config, error) {
 	o, p := w.o, w.p
-	cfgDeps := subsrc.ConfigDeps{Settings: w.set, Q: w.st.Q, Pages: pages, Log: o.Log, Now: o.Now, SubBase: w.subBase}
+	cfgDeps := subsrc.ConfigDeps{Settings: w.set, Q: w.st.Q, Pages: pages, Log: o.Log, Now: o.Now, SubBase: w.subBase, LocalNodeOff: o.LocalNodeOff}
 	if p.Nodes != nil {
 		cfgDeps.Nodes = subNodes{p.Nodes}
 	}

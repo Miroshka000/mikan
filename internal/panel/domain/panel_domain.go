@@ -60,6 +60,10 @@ func (s *Inbounds) ForgetPanelName(ctx context.Context, name string) ([]db.Inbou
 // returns for theirs (nil: as they are), and its relay, when the admin set it to the
 // panel's HTTPS, the name relay returns for its own ("": as it is).
 func (s *Inbounds) renamePanelSite(ctx context.Context, rename func([]string) []string, relay func(string) string) ([]db.Inbound, error) {
+	// A panel installed alone runs no node on its server: no protocol shows its site.
+	if s.localOff {
+		return nil, nil
+	}
 	nodes, err := s.st.Q.ListNodes(ctx)
 	if err != nil {
 		return nil, err

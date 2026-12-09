@@ -6,6 +6,8 @@ use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
+use crate::config::Kind;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Level {
     Ok,
@@ -318,7 +320,7 @@ pub fn ufw_active() -> bool {
 /// The ports every install needs: the protocols listen on 443 and 8443, TCP and UDP.
 pub const VPN_PORTS: [(u16, Proto); 4] = [(443, Proto::Tcp), (443, Proto::Udp), (8443, Proto::Tcp), (8443, Proto::Udp)];
 
-/// The checks before an install; node is an install of a node for another panel.
+/// The label of the Docker check.
 const DOCKER: &str = "Docker";
 
 /// The Docker check when Docker is there but cannot run mikan (no compose v2): replacing
@@ -327,13 +329,15 @@ pub fn docker_to_replace(checks: &[Check]) -> Option<&Check> {
     checks.iter().find(|c| c.label == DOCKER && c.level == Level::Warn)
 }
 
-pub fn checks(node: bool) -> Vec<Check> {
-    checks_for(node, false)
+/// The checks before an install of kind on a server that has none yet.
+pub fn checks(kind: Kind) -> Vec<Check> {
+    checks_for(kind, false)
 }
 
-/// The checks of an install that continues (resume): the VPN ports are held by the
+/// The checks before an install of kind. The VPN ports are checked where a node will run, port
+/// 80 for a panel's Let's Encrypt; an install that continues (resume) finds them held by the
 /// containers of the attempt before, which is no problem.
-pub fn checks_for(node: bool, resume: bool) -> Vec<Check> {
+pub fn checks_for(kind: Kind, resume: bool) -> Vec<Check> {
     let os = os();
     let mut out = Vec::new();
     out.push(if is_root() {
@@ -366,15 +370,7 @@ pub fn checks_for(node: bool, resume: bool) -> Vec<Check> {
         Some(false) => Check::new("Clock", Level::Warn, "not synchronized: TLS and REALITY need the right time (timedatectl set-ntp true)"),
         None => Check::new("Clock", Level::Warn, "cannot tell: keep it synchronized, TLS and REALITY need the right time"),
     });
-    let taken: Vec<(u16, Proto, String)> = if resume {
-        Vec::new()
-    } else {
-        VPN_PORTS.iter().filter_map(|&(p, proto)| port_owner(p, proto).map(|who| (p, proto, who))).collect()
-    };
-    out.push(vpn_ports_check(&taken));
-    if !node && !resume {
-        out.push(port80_check(port_owner(80, Proto::Tcp)));
-    }
+    out.extend(port_checks(kind, resume, port_owner));
     let found = crate::docker::version().map(|v| (v, crate::docker::compose_ok()));
     out.push(docker_check(found, os.as_ref().and_then(crate::dockerrepo::Repo::of).is_some()));
     if let Some(who) = dpkg_holder() {
@@ -406,6 +402,25 @@ fn docker_check(found: Option<(String, bool)>, repo: bool) -> Check {
             format!("not installed; the installer sets it up on Ubuntu and Debian only: {}", crate::dockerrepo::BY_HAND),
         ),
     }
+}
+
+/// The ports an install of kind looks at, with owner telling who holds one: the VPN's where a
+/// node will run, 80 where a panel gets its certificate. A continued install (resume) finds
+/// them held by its own containers.
+fn port_checks(kind: Kind, resume: bool, owner: impl Fn(u16, Proto) -> Option<String>) -> Vec<Check> {
+    let mut out = Vec::new();
+    if kind.runs_node() {
+        let taken: Vec<(u16, Proto, String)> = if resume {
+            Vec::new()
+        } else {
+            VPN_PORTS.iter().filter_map(|&(p, proto)| owner(p, proto).map(|who| (p, proto, who))).collect()
+        };
+        out.push(vpn_ports_check(&taken));
+    }
+    if kind != Kind::Node && !resume {
+        out.push(port80_check(owner(80, Proto::Tcp)));
+    }
+    out
 }
 
 /// The protocols' usual ports. Taken ones do not stop the install: the panel moves an
@@ -530,6 +545,21 @@ mod tests {
         }
         assert!(port80_check(Some("caddy".into())).detail.contains("pass Let's Encrypt through it"));
         assert!(port80_check(Some("apache2".into())).detail.contains("cannot issue"));
+    }
+
+    // A panel alone takes none of the VPN's ports, so they are not looked at; port 80 is, for
+    // its certificate. A node's install looks at the VPN's ports and leaves 80 to its panel.
+    #[test]
+    fn what_an_install_looks_at_of_the_ports() {
+        let nginx = |p: u16, _: Proto| (p == 80 || p == 443).then(|| "nginx".to_owned());
+        let labels = |kind, resume| port_checks(kind, resume, nginx).into_iter().map(|c| c.label).collect::<Vec<_>>();
+        assert_eq!(labels(Kind::Panel, false), ["Ports 443, 8443", "Port 80"]);
+        assert_eq!(labels(Kind::PanelAlone, false), ["Port 80"]);
+        assert_eq!(labels(Kind::Node, false), ["Ports 443, 8443"]);
+        assert!(labels(Kind::PanelAlone, true).is_empty(), "a continued install holds 80 itself");
+        let panel = port_checks(Kind::Panel, false, nginx);
+        assert!(panel[0].detail.contains("443/tcp taken (nginx)") && panel[1].level == Level::Warn, "{panel:?}");
+        assert_eq!(port_checks(Kind::Panel, true, nginx)[0].level, Level::Ok, "its own containers hold them");
     }
 
     #[test]

@@ -32,10 +32,12 @@ curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install
 
 Kurulum betiği panel dilini ve isteğe bağlı bir alan adını sorar, alan adının sunucuyu gösterdiğini kontrol eder, gerekirse Docker'ı kurar, sunucunuzun yakınında REALITY kamuflaj siteleri seçer ve yönetici bağlantınızı yazdırır. Yönetim menüsü için `mikan` komutunu istediğiniz zaman yeniden çalıştırabilirsiniz.
 
-Mevcut bir panele düğüm eklemek için: panelin **Düğümler** sayfası (veya `mikan node add`) anahtarıyla birlikte komutu verir:
+Yalnızca panel, VPN başka sunucularda çalışırken: kurulumda **Panel only** seçeneğini seçin veya `--panel-only` ekleyin (`… | sudo bash -s -- --panel-only`). Panelin sunucusu kendi düğümünü daha sonra `mikan local-node add` ile alabilir.
+
+Mevcut bir panele düğüm eklemek için: panelin **Sunucular** sayfası (veya `mikan node add`) komutu verir. Düğümün anahtarını kurulum betiği kendisi sorar, böylece anahtar kabuk geçmişinde kalmaz:
 
 ```bash
-curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install.sh | sudo bash -s -- --join KEY
+curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install.sh | sudo bash -s -- --join
 ```
 
 Soru sormadan, betikler için: `… | sudo bash -s -- --yes --lang en --domain vpn.example.com --email you@example.com` (tüm bayraklar: `mikan install --help`).
@@ -171,7 +173,7 @@ flowchart LR
     C -. subscription .-> P
 ```
 
-Panel ve düğüm, aynı imajdan çalışan iki işlemdir. Paneli güncelleyin veya yeniden başlatın, VPN çalışmaya devam eder. **Düğümler** sayfasından bir katılma anahtarıyla uzak düğümler ekleyin.
+Panel ve düğüm, aynı imajdan çalışan iki işlemdir. Paneli güncelleyin veya yeniden başlatın, VPN çalışmaya devam eder. **Sunucular** sayfasından bir katılma anahtarıyla uzak düğümler ekleyin.
 
 ## Sunucuyu yönetme
 
@@ -186,8 +188,9 @@ Menü için `mikan` komutunu çalıştırın veya komutları doğrudan kullanın
 | `mikan update` | şimdi güncelle (önce yedek, otomatik geri alma) |
 | `mikan backup` · `restore FILE` | yedekler `/opt/mikan/backups` içinde |
 | `mikan node …` · `mikan inbound …` | düğümler ve protokoller |
+| `mikan local-node add` | kendi düğümü olmadan kurulmuş bir panelde: panelin düğümünü bu sunucuya kur |
 | `mikan targets scan` · `apply` | sunucunun yakınındaki REALITY kamuflaj siteleri |
-| `mikan join KEY` | düğümde: panelden yeni bir anahtar al |
+| `mikan join` | düğümde: panelden yeni bir anahtar al (anahtarı sorar) |
 | `mikan restart` | konteynerleri yeniden başlat |
 | `mikan doctor` | sunucuyu denetle: Docker, portlar, güvenlik duvarı, saat, DNS, disk |
 | `mikan support KOD` | panel erişilemezken tanılamayı destek talebine gönder |

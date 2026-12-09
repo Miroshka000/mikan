@@ -7,7 +7,7 @@ import clsx from "clsx";
 import { Cloud, Globe, TriangleAlert } from "lucide-react";
 import { t } from "../../../i18n";
 import { bytes, num } from "../../../lib/format";
-import { NodeStatus } from "../nodes/card";
+import { NodeStatus } from "../nodes/status";
 import { useDropState } from "./connecting";
 import { InHandle, OutHandle, useHandlesFollow } from "./handles";
 import { NoteIcon } from "./parts";

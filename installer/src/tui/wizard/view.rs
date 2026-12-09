@@ -9,8 +9,9 @@ use ratatui::widgets::{LineGauge, Paragraph};
 use super::super::widgets::{
     ACCENT, Card, DIM, ERR, FAINT, OK, checkbox, dim, field, field_styled, item, level_color, level_span, link_field, qr, spinner, wrap,
 };
-use super::{LANGS, MODES, Wizard};
+use super::{LANGS, MODES, PARTS, Wizard};
 use crate::acme;
+use crate::config::Kind;
 use crate::system::{self, Level};
 
 /// A config snippet as it is: indents kept, tabs as four spaces, a line too long for the
@@ -50,17 +51,35 @@ impl Wizard {
         Self::page(f, self.card("Panel language", lead, &keys), lines);
     }
 
+    /// The panel with its own node, or alone: what each means, under the choice.
+    pub(super) fn draw_parts(&self, f: &mut Frame) {
+        let keys: &[(&str, &str)] = if self.has_back() {
+            &[("↑↓", "choose"), ("enter", "next"), ("esc", "back"), ("q", "quit")]
+        } else {
+            &[("↑↓", "choose"), ("enter", "next"), ("q", "quit")]
+        };
+        let lead = "The panel can run the VPN on this server too, or leave it to the servers it drives.";
+        let w = Card::body_width(f.area());
+        let mut lines: Vec<Line> = PARTS.iter().enumerate().map(|(i, (_, name, hint, _))| item(name, hint, i == self.parts, w)).collect();
+        lines.push(Line::from(""));
+        lines.extend(wrap(PARTS[self.parts].3, w).into_iter().map(|l| Line::from(dim(l))));
+        Self::page(f, self.card("What runs on this server", lead, keys), lines);
+    }
+
     pub(super) fn draw_checks(&self, f: &mut Frame) {
         let failed = self.checks.done().is_some_and(|c| c.iter().any(|c| c.level == Level::Error));
-        // A node's install and a language given as a flag start here: nothing to go back to.
-        let first = self.node() || self.plan_lang_given;
-        let keys: &[(&str, &str)] = match (failed, first) {
-            (true, true) => &[("enter", "check again"), ("q", "quit")],
-            (true, false) => &[("enter", "check again"), ("esc", "back"), ("q", "quit")],
-            (false, true) => &[("enter", "next"), ("r", "check again"), ("q", "quit")],
-            (false, false) => &[("enter", "next"), ("r", "check again"), ("esc", "back"), ("q", "quit")],
+        // A node's install, and the panel's with its choices given as flags, start here.
+        let keys: &[(&str, &str)] = match (failed, self.has_back()) {
+            (true, false) => &[("enter", "check again"), ("q", "quit")],
+            (true, true) => &[("enter", "check again"), ("esc", "back"), ("q", "quit")],
+            (false, false) => &[("enter", "next"), ("r", "check again"), ("q", "quit")],
+            (false, true) => &[("enter", "next"), ("r", "check again"), ("esc", "back"), ("q", "quit")],
         };
-        let lead = if self.node() { "A node of another panel will run here." } else { "What the server needs before mikan goes on it." };
+        let lead = match self.plan.kind() {
+            Kind::Node => "A node of another panel will run here.",
+            Kind::PanelAlone => "What the server needs before the panel goes on it, alone.",
+            Kind::Panel => "What the server needs before mikan goes on it.",
+        };
         let mut lines = Vec::new();
         match self.checks.done() {
             None => lines.push(Line::from(vec![spinner(self.tick), Span::raw(" Checking the server…")])),
@@ -208,7 +227,11 @@ impl Wizard {
         if self.ufw {
             rest.push(checkbox("Open the ports in ufw", self.plan.firewall, self.focus == 1));
         } else {
-            let text = "ufw is off: if the hoster has a firewall, open 443, 8443 and the panel port there.";
+            let text = if self.plan.alone {
+                "ufw is off: if the hoster has a firewall, open 80 and the panel port there."
+            } else {
+                "ufw is off: if the hoster has a firewall, open 443, 8443 and the panel port there."
+            };
             for (i, l) in wrap(text, w.saturating_sub(2)).into_iter().enumerate() {
                 let marker = if i == 0 && self.focus == 1 { "› " } else { "  " };
                 rest.push(Line::from(vec![Span::styled(marker, Style::new().fg(ACCENT)), dim(l)]));
@@ -242,10 +265,17 @@ impl Wizard {
 
     pub(super) fn draw_mode(&self, f: &mut Frame) {
         let keys = [("↑↓", "choose"), ("enter", "next"), ("esc", "back"), ("q", "quit")];
-        let lead = "How connections are set up on this node. You can switch it later per node and in the panel's settings.";
+        let (title, lead) = if self.plan.alone {
+            (
+                "Mode of new nodes",
+                "How connections are set up on each node you add to the panel. You can switch it later per node and in the panel's settings.",
+            )
+        } else {
+            ("Node mode", "How connections are set up on this node. You can switch it later per node and in the panel's settings.")
+        };
         let w = Card::body_width(f.area());
         let lines = MODES.iter().enumerate().map(|(i, (_, name, hint))| item(name, hint, i == self.mode, w)).collect();
-        Self::page(f, self.card("Node mode", lead, &keys), lines);
+        Self::page(f, self.card(title, lead, &keys), lines);
     }
 
     pub(super) fn draw_confirm(&self, f: &mut Frame) {
@@ -257,6 +287,8 @@ impl Wizard {
             let tail: String = key.chars().rev().take(6).collect::<Vec<_>>().into_iter().rev().collect();
             lines.extend(field("Mode", format!("a node of another panel (key …{tail})"), w));
         } else {
+            let here = if p.alone { "the panel only: the VPN runs on the servers you add" } else { "the panel and its node" };
+            lines.extend(field("This server", here, w));
             lines.extend(field("Language", LANGS[self.lang].1, w));
             lines.extend(field("Address", p.host.clone(), w));
             lines.extend(field("Domain", if p.domain.is_empty() { "none: self-signed certificate".into() } else { p.domain.clone() }, w));
@@ -272,7 +304,7 @@ impl Wizard {
                 lines.extend(field("Port 80", format!("{}: {rule}", front.name()), w));
             }
             lines.extend(field("Panel port", p.port.to_string(), w));
-            lines.extend(field("Node mode", MODES[self.mode].1, w));
+            lines.extend(field(if p.alone { "New nodes" } else { "Node mode" }, MODES[self.mode].1, w));
         }
         let fw = match (self.ufw, p.firewall) {
             (false, _) => "ufw is off",
@@ -460,7 +492,7 @@ impl Wizard {
                     }
                 }
                 None => lines.extend(
-                    wrap("Its panel connects within 30 seconds: see the panel's Nodes page.", w).into_iter().map(|l| Line::from(dim(l))),
+                    wrap("Its panel connects within 30 seconds: see the panel's Servers page.", w).into_iter().map(|l| Line::from(dim(l))),
                 ),
             }
             lines.push(Line::from(""));
@@ -491,6 +523,13 @@ impl Wizard {
         if let Some(a) = &self.applied {
             let first = a.lines().find(|l| l.starts_with("Inbound")).unwrap_or_else(|| a.lines().next().unwrap_or(""));
             lines.extend(field("REALITY", first.to_owned(), w));
+        }
+        if o.alone {
+            let nodes = concat!(
+                "none on this server: the panel's Servers page adds the servers the VPN runs on. A node here later: ",
+                crate::localnode::command!()
+            );
+            lines.extend(field("Nodes", nodes, w));
         }
         let domain = &self.plan.domain;
         let cert = match &o.acme {

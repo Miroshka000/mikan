@@ -31,21 +31,25 @@ A step-by-step wizard opens in the terminal:
 
 1. **Panel language**: Russian or English. The admin UI and the subscription page open in it, and plan names and bot menus use it by default.
 
-2. **Server check**: OS, memory, disk, time, free ports 443 and 8443 (TCP and UDP) and 80. A busy port does not stop the installation: protocols on it get other free ports.
+2. **What runs on the server**: the panel with its own node (Panel and node, as before and by default), or the panel only (Panel only), when the VPN runs on other servers. More in [Panel only](#panel-only).
 
-3. **Server address**: the public IPv4 is detected automatically, or you can enter a hostname.
+3. **Server check**: OS, memory, disk, time, free ports 443 and 8443 (TCP and UDP) and 80. A busy port does not stop the installation: protocols on it get other free ports. For a panel without a node, ports 443 and 8443 are not checked.
 
-4. **Domain**, optional. The installer checks through public DNS that the domain points to this server. It stops if there is no A record, it points to another address, the domain is behind a Cloudflare proxy (the "orange cloud"), or there is an AAAA record for a foreign address.
+4. **Server address**: the public IPv4 is detected automatically, or you can enter a hostname.
 
-5. **Email for Let's Encrypt**, optional.
+5. **Domain**, optional. The installer checks through public DNS that the domain points to this server. It stops if there is no A record, it points to another address, the domain is behind a Cloudflare proxy (the "orange cloud"), or there is an AAAA record for a foreign address.
 
-6. **nginx or Caddy on port 80.** If they already hold port 80 and a domain is set, the installer offers to add a rule so that Let's Encrypt checks reach the panel. The config is saved, validated (`nginx -t`, `caddy validate`) and restored as it was if there is an error. If you decline, the lines to add yourself are shown at the end.
+6. **Email for Let's Encrypt**, optional.
 
-7. **Parameters**: the panel port (random from 20000 to 60000 by default), whether to open ports in ufw, whether to enable BBR and large UDP buffers.
+7. **nginx or Caddy on port 80.** If they already hold port 80 and a domain is set, the installer offers to add a rule so that Let's Encrypt checks reach the panel. The config is saved, validated (`nginx -t`, `caddy validate`) and restored as it was if there is an error. If you decline, the lines to add yourself are shown at the end.
 
-8. **Installation**: the image of the latest signed release and PostgreSQL 18, files in `/opt/mikan`, the admin account and secret links, network setup, start.
+8. **Parameters**: the panel port (random from 20000 to 60000 by default), whether to open ports in ufw, whether to enable BBR and large UDP buffers.
 
-9. **REALITY camouflage**: for up to a minute the installer looks for sites near the server and offers you one to choose.
+9. **Node mode**: Auto sets up the default connections (VLESS XHTTP, Hysteria2, TUIC, VLESS Vision), Manual and Expert start without them. The mode can be changed later for each node and in the panel's settings. For a panel without a node, it is the mode of the nodes you add.
+
+10. **Installation**: the image of the latest signed release and PostgreSQL 18, files in `/opt/mikan`, the admin account and secret links, network setup, start.
+
+11. **REALITY camouflage**: for up to a minute the installer looks for sites near the server and offers you one to choose. A panel without a node skips this step: the sites are chosen for a node.
 
 </Steps>
 
@@ -67,10 +71,12 @@ curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install
 | Flag | What it does |
 |---|---|
 | `--lang en\|ru` | default panel language |
+| `--panel-only` | install the panel without a node of its own, see [Panel only](#panel-only). Not together with `--join` |
+| `--mode auto\|manual\|expert` | the initial node mode: `auto` sets up the default connections, `manual` and `expert` start without them. With `--panel-only`, it is the mode of the nodes you add |
 | `--host IP` | the server's public IPv4 or a host name, the IPv4 is detected automatically by default |
 | `--domain DOMAIN` | a domain that points to the server, for the Let's Encrypt certificate |
 | `--email EMAIL` | email for Let's Encrypt |
-| `--port N` | panel port, random from 20000 to 60000 by default. As in the wizard, the port must be free, from 1024 to 65535, and neither 8443 nor a spare port of the protocols (listed below) |
+| `--port N` | panel port, random from 20000 to 60000 by default. As in the wizard, the port must be free, from 1024 to 65535, and neither 8443 nor a spare port of the protocols (listed below). With `--panel-only`, 443, 8443 and the spare ports may be taken too |
 | `--no-firewall` | do not touch ufw |
 | `--no-tune` | do not change kernel settings (BBR, UDP buffers) |
 | `--no-proxy-rule` | with a domain and nginx or Caddy on port 80: do not change their config, print the rule instead |
@@ -87,21 +93,54 @@ Full list: `mikan install --help`.
 |---|---|
 | `/opt/mikan/config.json`, `compose.yaml` | launch settings and containers (`.env` on a server set up before 0.5.2.0) |
 | `/opt/mikan/secrets/` | the secrets, a file each: the database's password and address, a node's join key (the folder 0700, the files 0400), see [The mikan command](/mikan/en/operations/cli/#settings-files) |
-| `/opt/mikan/data/panel`, `data/node` | panel and node data |
+| `/opt/mikan/data/panel`, `data/node` | panel and node data (a panel without its own node has no `data/node`) |
 | `/opt/mikan/backups` | backups |
 | `/opt/mikan/data/panel/www` | your own site: files are served on paths the panel does not use, `404.html` serves as the error page |
 | Docker volume `mikan_pg-data` | the PostgreSQL database |
 | `/usr/local/bin/mikan` | the server management command |
 
-The installer opens these in ufw (if it is enabled): the panel port, 80, 443 and the spare ports 2053, 2083, 2087, 2096, 2443, 3443, 4443, 5443, 6443, 7443, 8443, 9443, 10443, 11443, 12443 over TCP and UDP. Automatic fixes move blocked protocols to them; `mikan update` opens them again when the list grows. If ufw is off and your hosting provider has its own firewall, open at least 443, 8443 and the panel port there.
+The installer opens these in ufw (if it is enabled): the panel port, 80, 443 and the spare ports 2053, 2083, 2087, 2096, 2443, 3443, 4443, 5443, 6443, 7443, 8443, 9443, 10443, 11443, 12443 over TCP and UDP. Automatic fixes move blocked protocols to them; `mikan update` opens them again when the list grows. If ufw is off and your hosting provider has its own firewall, open at least 443, 8443 and the panel port there. A panel without its own node needs only the panel port and 80.
 
 :::tip[Installation interrupted]
 Run `mikan install` again and the installer continues from where it stopped. On an already installed server, the `mikan` command opens the management menu.
 :::
 
+## Panel only
+
+:::note[New in 0.5.3.0]
+Installing the panel without its own node came in 0.5.3.0.
+:::
+
+When the VPN runs on other servers, the panel's server needs no node. Choose Panel only in the wizard or add the `--panel-only` flag:
+
+```bash
+curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install.sh | sudo bash -s -- --panel-only
+```
+
+Such a server runs the panel and its PostgreSQL database only:
+
+- there is no node container and no `data/node` folder, and ports 443, 8443 and the spare ports of the protocols stay free;
+- ufw gets only the panel port and 80, for Let's Encrypt;
+- the panel port may be 443, 8443 or one of the spare ports;
+- `config.json` holds `"MIKAN_LOCAL_NODE": "off"`. A backup keeps this setting, a restore takes it from the archive, and `mikan move` installs the new server without a node as well.
+
+Nodes are added on the **Servers** page as usual. If the panel's server needs a node later after all, run there:
+
+```bash
+mikan local-node add
+```
+
+The command asks first, brings back the usual `compose.yaml` with the node, opens ports 443, 8443 and the spare ports of the protocols in ufw, starts the node and restarts the panel. The Node on this server item in the Nodes section of the `mikan` menu does the same. The panel adds its own node to the **Servers** page by itself. The protocols of its own node keep off the panel port and the subscription port: when one of them is 443 or 8443, the protocol on that port gets a free spare port. There is no way back to a panel without a node.
+
 ## A node for another panel
 
-If the panel is already installed and you need one more exit point, only the node is installed on the new server. The command and its key come from the **Servers** page, more in the [Nodes](/mikan/en/nodes/nodes/) section.
+If the panel is already installed and you need one more exit point, only the node is installed on the new server. The **Servers** page gives the command with your panel's release; the general one works too:
+
+```bash
+curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install.sh | sudo bash -s -- --join
+```
+
+The installer asks for the node's key itself and does not show it as you type, so it stays out of the shell's history. More in the [Nodes](/mikan/en/nodes/nodes/) section.
 
 ## Uninstalling
 

@@ -32,10 +32,12 @@ curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install
 
 El instalador pregunta el idioma del panel y un dominio opcional, comprueba que el dominio apunte al servidor, instala Docker si hace falta, elige sitios de camuflaje REALITY cerca de tu servidor e imprime tu enlace de administrador. Ejecuta `mikan` de nuevo en cualquier momento para abrir el menú de gestión.
 
-Para añadir un nodo a un panel existente: la página **Nodos** del panel (o `mikan node add`) te da el comando con su clave:
+Solo el panel, cuando la VPN funciona en otros servidores: elige **Panel only** en el instalador o añade `--panel-only` (`… | sudo bash -s -- --panel-only`). Más adelante, el servidor del panel puede recibir su propio nodo con `mikan local-node add`.
+
+Para añadir un nodo a un panel existente: la página **Servidores** del panel (o `mikan node add`) te da el comando. El instalador pide la clave del nodo, así que la clave no queda en el historial de la shell:
 
 ```bash
-curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install.sh | sudo bash -s -- --join KEY
+curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install.sh | sudo bash -s -- --join
 ```
 
 Sin preguntas, para scripts: `… | sudo bash -s -- --yes --lang en --domain vpn.example.com --email you@example.com` (todos los parámetros: `mikan install --help`).
@@ -172,7 +174,7 @@ flowchart LR
     C -. subscription .-> P
 ```
 
-El panel y el nodo son dos procesos de una misma imagen. Actualiza o reinicia el panel y la VPN sigue funcionando. Añade nodos remotos con una clave de unión desde la página **Nodos**.
+El panel y el nodo son dos procesos de una misma imagen. Actualiza o reinicia el panel y la VPN sigue funcionando. Añade nodos remotos con una clave de unión desde la página **Servidores**.
 
 ## Gestión del servidor
 
@@ -187,8 +189,9 @@ Ejecuta `mikan` para abrir el menú, o usa los comandos directamente:
 | `mikan update` | actualizar ahora (copia de seguridad antes, reversión automática) |
 | `mikan backup` · `restore FILE` | copias de seguridad en `/opt/mikan/backups` |
 | `mikan node …` · `mikan inbound …` | nodos y protocolos |
+| `mikan local-node add` | en un panel instalado sin nodo propio: poner su nodo en este servidor |
 | `mikan targets scan` · `apply` | sitios de camuflaje REALITY cerca del servidor |
-| `mikan join KEY` | en un nodo: tomar una clave nueva del panel |
+| `mikan join` | en un nodo: tomar una clave nueva del panel (pide la clave) |
 | `mikan restart` | reiniciar los contenedores |
 | `mikan doctor` | revisar el servidor: Docker, puertos, firewall, reloj, DNS, disco |
 | `mikan support CÓDIGO` | enviar el diagnóstico a un ticket de soporte cuando el panel no responde |

@@ -230,7 +230,8 @@ pub fn backup_as(kind: &str, say: &mut dyn FnMut(&str)) -> Result<PathBuf> {
         }
         Some(panel)
     };
-    if exists(root, "data/node") {
+    // A panel alone runs no node: what an earlier one left in data/node is no part of it.
+    if install.kind().runs_node() && exists(root, "data/node") {
         members.push("data/node".into());
     }
     if exists(root, "addons/state.json") {

@@ -42,12 +42,14 @@ curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install
 
 نصب‌کننده زبان پنل و یک دامنهٔ اختیاری را می‌پرسد، بررسی می‌کند که دامنه به سرور اشاره کند، در صورت نیاز Docker را نصب می‌کند، نزدیک سرور شما سایت‌های استتار REALITY را انتخاب می‌کند و لینک مدیر شما را چاپ می‌کند. هر زمان `mikan` را دوباره اجرا کنید تا منوی مدیریت باز شود.
 
-برای افزودن نود به یک پنل موجود: صفحهٔ **نودها** در پنل (یا `mikan node add`) دستور را همراه با کلیدش می‌دهد:
+فقط پنل، وقتی VPN روی سرورهای دیگر کار می‌کند: در نصب‌کننده **Panel only** را انتخاب کنید یا `--panel-only` را اضافه کنید (`… | sudo bash -s -- --panel-only`). سرور پنل می‌تواند بعداً با `mikan local-node add` نود خودش را بگیرد.
+
+برای افزودن نود به یک پنل موجود: صفحهٔ **سرورها** در پنل (یا `mikan node add`) دستور را می‌دهد. نصب‌کننده کلید نود را خودش می‌پرسد، پس کلید در تاریخچهٔ شل نمی‌ماند:
 
 </div>
 
 ```bash
-curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install.sh | sudo bash -s -- --join KEY
+curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install.sh | sudo bash -s -- --join
 ```
 
 <div dir="rtl">
@@ -196,7 +198,7 @@ flowchart LR
 
 <div dir="rtl">
 
-پنل و نود دو فرایند از یک ایمیج‌اند. پنل را به‌روزرسانی یا راه‌اندازی مجدد کنید، VPN به کار خود ادامه می‌دهد. نودهای راه‌دور را با کلید عضویت از صفحهٔ **نودها** اضافه کنید.
+پنل و نود دو فرایند از یک ایمیج‌اند. پنل را به‌روزرسانی یا راه‌اندازی مجدد کنید، VPN به کار خود ادامه می‌دهد. نودهای راه‌دور را با کلید عضویت از صفحهٔ **سرورها** اضافه کنید.
 
 ## مدیریت سرور
 
@@ -211,8 +213,9 @@ flowchart LR
 | <span dir="ltr">`mikan update`</span> | به‌روزرسانی همین حالا (اول پشتیبان، بازگشت خودکار) |
 | <span dir="ltr">`mikan backup` · `restore FILE`</span> | پشتیبان‌ها در <span dir="ltr">`/opt/mikan/backups`</span> |
 | <span dir="ltr">`mikan node …` · `mikan inbound …`</span> | نودها و پروتکل‌ها |
+| <span dir="ltr">`mikan local-node add`</span> | روی پنلی که بدون نود خودش نصب شده: نصب نود خود پنل روی همین سرور |
 | <span dir="ltr">`mikan targets scan` · `apply`</span> | سایت‌های استتار REALITY نزدیک سرور |
-| <span dir="ltr">`mikan join KEY`</span> | روی یک نود: گرفتن کلید جدید از پنل |
+| <span dir="ltr">`mikan join`</span> | روی یک نود: گرفتن کلید جدید از پنل (کلید را می‌پرسد) |
 | <span dir="ltr">`mikan restart`</span> | راه‌اندازی مجدد کانتینرها |
 | <span dir="ltr">`mikan doctor`</span> | بررسی سرور: Docker، پورت‌ها، فایروال، ساعت، DNS، دیسک |
 | <span dir="ltr">`mikan support CODE`</span> | ارسال عیب‌یابی به تیکت پشتیبانی وقتی پنل در دسترس نیست |

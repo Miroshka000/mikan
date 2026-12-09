@@ -4,7 +4,7 @@
 use std::net::IpAddr;
 
 use super::random::free_port;
-use crate::config::Config;
+use crate::config::{Config, Kind};
 use crate::system::{self, Proto};
 use crate::{acme, host};
 
@@ -14,9 +14,14 @@ pub struct Options {
     /// Default language of the panel: en or ru
     #[arg(long, value_parser = ["en", "ru"])]
     pub lang: Option<String>,
-    /// Initial node mode: auto, manual, or expert
+    /// Initial node mode: auto, manual, or expert (with --panel-only, the mode of the nodes
+    /// added later)
     #[arg(long, value_parser = ["auto", "manual", "expert"])]
     pub mode: Option<String>,
+    /// Install the panel alone, without a node of its own on this server: the VPN runs on
+    /// the servers added on its Servers page (a node here later: mikan local-node add)
+    #[arg(long, conflicts_with_all = ["join", "panel_ip"])]
+    pub panel_only: bool,
     /// Public IPv4 address of the server (detected by default)
     #[arg(long)]
     pub host: Option<String>,
@@ -39,7 +44,7 @@ pub struct Options {
     /// rule for Let's Encrypt instead (with --yes it is added, tested and reloaded)
     #[arg(long)]
     pub no_proxy_rule: bool,
-    /// Install a node of another panel: the key from its Nodes page is asked for, unseen (or
+    /// Install a node of another panel: the key from its Servers page is asked for, unseen (or
     /// taken from MIKAN_JOIN_KEY). It holds the node's private key: a key written after --join
     /// still works, but stays in the shell's history and the process list
     #[arg(long, value_name = "KEY", num_args = 0..=1, default_missing_value = "")]
@@ -79,6 +84,9 @@ pub struct Plan {
     pub join: Option<String>,
     /// A node: the panel's address, the only one its API port is opened for.
     pub panel_ip: Option<IpAddr>,
+    /// The panel goes on alone, without a node of its own (`--panel-only`, or the wizard's
+    /// "Panel only").
+    pub alone: bool,
     pub image: Option<String>,
     pub image_tar: Option<String>,
     /// The admin agreed to replace a Docker without compose v2.
@@ -108,6 +116,7 @@ impl Plan {
             tune: !o.no_tune,
             join: o.join.clone().map(|k| k.trim().to_owned()),
             panel_ip: o.panel_ip,
+            alone: o.panel_only,
             image: o.image.clone(),
             image_tar: o.image_tar.clone(),
             replace_docker: o.replace_docker,
@@ -121,8 +130,17 @@ impl Plan {
         self.join.is_some()
     }
 
+    /// What the server will run.
+    pub fn kind(&self) -> Kind {
+        match (self.node(), self.alone) {
+            (true, _) => Kind::Node,
+            (false, true) => Kind::PanelAlone,
+            (false, false) => Kind::Panel,
+        }
+    }
+
     /// The plan of an install that stopped: what it chose is in .env (the port, the mode,
-    /// the key, the image), and that is what continues.
+    /// the key, a panel alone, the image), and that is what continues.
     pub(super) fn resumed(mut self, env: &Config) -> Self {
         self.resume = true;
         if let Some(p) = env.get("PANEL_PORT").and_then(|p| p.parse().ok()) {
@@ -131,6 +149,7 @@ impl Plan {
         if env.get("MIKAN_MODE") == Some("node") {
             self.join = env.get("MIKAN_NODE_JOIN").map(str::to_owned).or(self.join);
         }
+        self.alone = env.kind() == Kind::PanelAlone;
         self
     }
 }
@@ -144,20 +163,28 @@ pub fn check_host(h: &str) -> Result<(), String> {
     Err("an IPv4 address like 203.0.113.10, or a host name".into())
 }
 
-/// Whether the panel may take port n (it runs on the host network); why not otherwise: the
-/// VPN keeps 443, 8443 and the pool, and a port another program holds is taken. The
-/// wizard's page and --port ask the same.
-pub fn check_port(n: u16) -> Result<(), String> {
-    if n < 1024 {
-        return Err("a number from 1024 to 65535".into());
+/// Whether the panel of a server of kind may take port n (it runs on the host network); why
+/// not otherwise. Beside the panel's own node the VPN keeps 443, 8443 and the pool; a panel
+/// alone may take them, 443 too. A port another program holds is taken. The wizard's page
+/// and --port ask the same.
+pub fn check_port(n: u16, kind: Kind) -> Result<(), String> {
+    let vpn = kind.runs_node();
+    // 443 is the one port below 1024 a panel alone may take: links to it need no port.
+    if n < 1024 && (vpn || n != host::HTTPS) {
+        return Err(ports_allowed(kind).into());
     }
-    if n == 8443 || host::POOL.contains(&n) {
+    if vpn && host::kept_for_vpn(n) {
         return Err(format!("{n} is kept for the VPN protocols"));
     }
     match system::port_owner(n, Proto::Tcp) {
         Some(who) => Err(format!("{n} is taken ({who})")),
         None => Ok(()),
     }
+}
+
+/// The numbers the panel's port may be, as the wizard's page and --port say it.
+pub fn ports_allowed(kind: Kind) -> &'static str {
+    if kind.runs_node() { "a number from 1024 to 65535" } else { "443, or a number from 1024 to 65535" }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -209,6 +236,8 @@ pub struct Outcome {
     pub version: String,
     /// A node's API port; None for a panel.
     pub node_port: Option<u16>,
+    /// A panel without a node of its own.
+    pub alone: bool,
     pub url: String,
     pub login: String,
     pub password: String,
@@ -230,14 +259,30 @@ mod tests {
     #[test]
     fn the_panels_port_and_address_are_checked_alike() {
         for vpn in [80, 443, 1023, 8443, 2053, 12443] {
-            assert!(check_port(vpn).is_err(), "{vpn}");
+            assert!(check_port(vpn, Kind::Panel).is_err(), "{vpn}");
         }
-        assert_eq!(check_port(8443).unwrap_err(), "8443 is kept for the VPN protocols");
-        assert_eq!(check_port(443).unwrap_err(), "a number from 1024 to 65535");
+        assert_eq!(check_port(8443, Kind::Panel).unwrap_err(), "8443 is kept for the VPN protocols");
+        assert_eq!(check_port(443, Kind::Panel).unwrap_err(), "a number from 1024 to 65535");
         assert!(check_host("203.0.113.10").is_ok() && check_host("vpn.example.com").is_ok());
         for bad in ["", "203.0.113.10:443", "https://vpn.example.com", "2001:db8::1", "a b"] {
             assert!(check_host(bad).is_err(), "{bad:?}");
         }
+    }
+
+    // No node of the panel's own takes the VPN's ports: the panel alone may take 443, 8443 and
+    // the pool, when nothing holds them. Port 80 stays Let's Encrypt's, the rest below 1024 too.
+    #[test]
+    fn a_panel_alone_may_take_the_vpns_ports() {
+        for p in [443, 8443, 2053, 12443] {
+            match check_port(p, Kind::PanelAlone) {
+                Ok(()) => {}
+                Err(why) => assert!(why.starts_with(&format!("{p} is taken (")), "{p}: {why}"),
+            }
+        }
+        for low in [80, 22, 1023] {
+            assert_eq!(check_port(low, Kind::PanelAlone).unwrap_err(), "443, or a number from 1024 to 65535", "{low}");
+        }
+        assert_eq!(ports_allowed(Kind::Panel), "a number from 1024 to 65535");
     }
 
     #[test]
@@ -252,5 +297,19 @@ mod tests {
         assert_eq!(auto.mode, None);
         let manual = Plan::from(&Options { mode: Some("manual".into()), ..Default::default() });
         assert_eq!(manual.mode.as_deref(), Some("manual"));
+    }
+
+    // --panel-only makes a panel alone; an install that stopped goes on as its settings say,
+    // whatever the flags of the second run.
+    #[test]
+    fn the_plan_knows_a_panel_alone() {
+        assert_eq!(Plan::from(&Options::default()).kind(), Kind::Panel);
+        let alone = Plan::from(&Options { panel_only: true, ..Default::default() });
+        assert!(alone.alone && alone.kind() == Kind::PanelAlone);
+        assert_eq!(Plan::from(&Options { join: Some("mk1.key".into()), ..Default::default() }).kind(), Kind::Node);
+        let off = Config::from_env_text("x", "PANEL_PORT=21355\nMIKAN_LOCAL_NODE=off\n").unwrap();
+        assert_eq!(Plan::from(&Options::default()).resumed(&off).kind(), Kind::PanelAlone);
+        let with_node = Config::from_env_text("x", "PANEL_PORT=21355\n").unwrap();
+        assert_eq!(Plan::from(&Options { panel_only: true, ..Default::default() }).resumed(&with_node).kind(), Kind::Panel);
     }
 }

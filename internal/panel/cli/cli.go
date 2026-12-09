@@ -122,7 +122,7 @@ func adminCmd(ctx context.Context, args []string, version string) error {
 	if err != nil {
 		return err
 	}
-	st, err := store.Open(ctx, cfg.DataDir)
+	st, err := store.Open(ctx, cfg.DataDir, store.Options{LocalNodeOff: cfg.LocalNodeOff})
 	if err != nil {
 		return err
 	}
@@ -130,7 +130,7 @@ func adminCmd(ctx context.Context, args []string, version string) error {
 	set := settings.New(st.Q)
 	switch args[0] {
 	case "bootstrap":
-		return bootstrap(ctx, st, set, args[1:], os.Stdin, os.Stdout)
+		return bootstrap(ctx, st, set, cfg, args[1:], os.Stdin, os.Stdout)
 	case "url":
 		u, err := panelURL(ctx, set)
 		if err != nil {
@@ -165,7 +165,7 @@ func adminCmd(ctx context.Context, args []string, version string) error {
 	case "node":
 		return nodeCmd(ctx, st, cfg.DataDir, version, args[1:], os.Stdout, os.Stderr)
 	case "inbound":
-		return inboundCmd(ctx, st, args[1:], os.Stdout, os.Stderr)
+		return inboundCmd(ctx, st, cfg, args[1:], os.Stdout, os.Stderr)
 	case "targets":
 		return targetsCmd(ctx, st, set, cfg, args[1:], os.Stdout, os.Stderr)
 	case "disable-2fa":
@@ -189,7 +189,9 @@ func adminCmd(ctx context.Context, args []string, version string) error {
 	}
 }
 
-func bootstrap(ctx context.Context, st *store.Store, set *settings.Settings, args []string, stdin io.Reader, stdout io.Writer) error {
+// bootstrap sets the panel up. --node-mode is the mode of new nodes and of the panel's own
+// node, which a panel installed alone (cfg.LocalNodeOff) has not.
+func bootstrap(ctx context.Context, st *store.Store, set *settings.Settings, cfg config.Config, args []string, stdin io.Reader, stdout io.Writer) error {
 	fs := flag.NewFlagSet("bootstrap", flag.ContinueOnError)
 	username := fs.String("username", "", "admin login (random by default)")
 	host := fs.String("public-host", "", "public IP or domain of the server (required)")
@@ -267,7 +269,9 @@ func bootstrap(ctx context.Context, st *store.Store, set *settings.Settings, arg
 		if *nodeMode != "" {
 			values[settings.KeyDefaultNodeMode] = *nodeMode
 			values[settings.KeyModeWizardDone] = true
-			if err := q.SetNodeMode(ctx, db.SetNodeModeParams{Mode: *nodeMode, UpdatedAt: time.Now().Unix(), ID: 1}); err != nil {
+		}
+		if *nodeMode != "" && !cfg.LocalNodeOff {
+			if err := q.SetNodeMode(ctx, db.SetNodeModeParams{Mode: *nodeMode, UpdatedAt: time.Now().Unix(), ID: store.LocalNode}); err != nil {
 				return err
 			}
 		}
