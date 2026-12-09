@@ -1,14 +1,18 @@
 import * as Dialog from "@radix-ui/react-dialog";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { t } from "../i18n";
+import { confirmActionOptions, type ConfirmDone } from "./confirm-action";
+import { useToast } from "./toast";
 import { Button, Field } from "./ui";
 
 /** Side sheet on desktop, full-height sheet on phones. Title is required for screen readers. */
 export function Drawer({
   open,
   onOpenChange,
+  onClosed,
   title,
   meta,
   lead,
@@ -16,9 +20,12 @@ export function Drawer({
   footer,
   wide,
   titleAction,
+  layoutScroll,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
+  /** The drawer has slid shut: what it showed may go (useRecordDrawer). */
+  onClosed?: () => void;
   title: string;
   /** A small button beside the title, such as renaming the record. */
   titleAction?: ReactNode;
@@ -28,11 +35,13 @@ export function Drawer({
   footer?: ReactNode;
   /** A record's card with many sections: a little wider than a form. */
   wide?: boolean;
+  /** The body holds items that move under the pointer (a list dragged into order): motion measures its scroll. */
+  layoutScroll?: boolean;
 }) {
   const reduce = useReducedMotion();
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
-      <AnimatePresence>
+      <AnimatePresence onExitComplete={onClosed}>
         {open ? (
           <Dialog.Portal forceMount>
             <Dialog.Overlay asChild forceMount>
@@ -63,7 +72,13 @@ export function Drawer({
                     <X size={18} />
                   </Dialog.Close>
                 </header>
-                <div className="dr-body">{children}</div>
+                {layoutScroll ? (
+                  <motion.div className="dr-body" layoutScroll>
+                    {children}
+                  </motion.div>
+                ) : (
+                  <div className="dr-body">{children}</div>
+                )}
                 {footer ? <footer className="dr-foot">{footer}</footer> : null}
               </motion.aside>
             </Dialog.Content>
@@ -186,6 +201,9 @@ function NameForm({
   const ok = (optional || clean !== "") && clean !== initial.trim();
   const send = (e: FormEvent) => {
     e.preventDefault();
+    // React carries a submit through the portal to the forms around the dialog: a dialog
+    // opened from a form must not send that form too.
+    e.stopPropagation();
     if (ok && !loading) onSubmit(clean);
   };
   return (
@@ -281,6 +299,47 @@ export function Confirm({
       </AnimatePresence>
     </Dialog.Root>
   );
+}
+
+/** What useConfirmAction asks and does: the texts of its dialog are an item's. */
+type ConfirmAction<T, R> = ConfirmDone<T, R> & {
+  /**
+   * What follows once it is done while the component that asked is still there: its drawer
+   * shut. A drawer mounted anew at each opening (useRecordDrawer) is another component once the
+   * admin opens another, so the late answer of a question asked in the last one leaves it alone.
+   */
+  onDoneHere?: (item: T) => void;
+  title: (item: T) => string;
+  text: (item: T) => ReactNode;
+  confirm: string;
+  danger?: boolean;
+};
+
+/**
+ * The question before an action on one item (a delete, an archive, a revoke): ask(item) opens
+ * it, and its button runs mutationFn on that item, with the dialog's spinner on until the panel
+ * answers. Done, the dialog shuts; refused, the reason is said and the dialog stays open for
+ * another try or Cancel (confirmActionOptions). `dialog` goes once into the page.
+ */
+export function useConfirmAction<T, R = unknown>({ title, text, confirm, danger, onDoneHere, ...done }: ConfirmAction<T, R>) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [item, setItem] = useState<T | null>(null);
+  const action = useMutation(confirmActionOptions(qc, toast, setItem, done));
+  const dialog = (
+    <Confirm
+      open={item !== null}
+      onOpenChange={(open) => !open && setItem(null)}
+      title={item === null ? "" : title(item)}
+      text={item === null ? "" : text(item)}
+      confirm={confirm}
+      danger={danger}
+      loading={action.isPending && action.variables === item}
+      // The call's own onSuccess is dropped with the component that made it.
+      onConfirm={() => item !== null && action.mutate(item, onDoneHere && { onSuccess: () => onDoneHere(item) })}
+    />
+  );
+  return { ask: (next: T) => setItem(() => next), dialog };
 }
 
 /**

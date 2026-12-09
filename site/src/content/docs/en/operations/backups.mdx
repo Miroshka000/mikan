@@ -31,12 +31,16 @@ Your own site from `/opt/mikan/data/panel/www` is not part of the backup, so kee
 mikan restore /opt/mikan/backups/mikan-20261001-031500.tar.gz
 ```
 
-Before restoring, the program checks the archive, stops the containers and saves a snapshot of the current state. If a step fails, everything goes back as it was. The server's own database password, image and version are kept, so a backup can be moved to a freshly installed server. A panel backup will not fit a node, and the other way round.
+Before restoring, the program checks the archive, stops the containers and saves a snapshot of the current state. If a step fails, everything goes back as it was. When the current data cannot be put back, mikan stays stopped, the data are kept in a directory aside, and the error names it and the archive taken before the restore: `mikan restore` with that archive brings the state back. The server's own database password, image and version are kept, so a backup can be moved to a freshly installed server. A panel backup will not fit a node, and the other way round.
+
+Of the archive's settings (`config.json`, `secrets/`, `.env`) only the ones mikan knows are taken. An archive with a line break, a space, a quote, `$` or `#` in a value is not restored, and the error names the file and the setting.
 
 - `-y` asks no questions.
 - `--no-db-snapshot` does not copy the current database before replacing it: for a PostgreSQL that is so broken it cannot be dumped. If the restore fails, the current data is lost.
 
 An archive with only the database (like a backup from Telegram) restores only the database, while settings, certificates and adapters stay as they are. Old SQLite backups restore onto a PostgreSQL panel too. A restore replaces the whole database.
+
+A panel without its own node (since 0.5.3.0) takes the database alone of a panel that had one too, a backup from Telegram for example. The own node from it does not run and its protocols are in no subscription, and its card in **Servers** shows the command that puts a node on the panel's server, see [Panel without its own node](/mikan/en/nodes/nodes/#panel-without-its-own-node).
 
 ## Backups to Telegram
 

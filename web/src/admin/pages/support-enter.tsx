@@ -56,11 +56,10 @@ export function SupportEnterPage() {
     if (!p) {
       if (ended) return;
       setProbing(true);
+      // The read sets the session's CSRF token (whoamiQuery).
       qc.fetchQuery(whoamiQuery).then(
-        (who) => {
-          if (!alive) return;
-          setCsrf(who.csrf_token ?? "");
-          void navigate({ to: "/", replace: true });
+        () => {
+          if (alive) void navigate({ to: "/", replace: true });
         },
         () => alive && setProbing(false),
       );

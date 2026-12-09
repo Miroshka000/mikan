@@ -10,7 +10,7 @@ import { Switch } from "../../components/switch";
 import { useToast } from "../../components/toast";
 import { Button, PageHeader, Pill, Skeleton } from "../../components/ui";
 import { t, tMaybe, type Key } from "../../i18n";
-import { useDraft } from "../../lib/draft";
+import { commit, useDraft } from "../../lib/draft";
 import { TELEGRAM_TABS } from "../search";
 import { BackToAddons } from "./addon-row";
 import { botStatus, type BotPhase } from "./market-common";
@@ -62,13 +62,16 @@ function TelegramBody({ v }: { v: View }) {
   const infrastructure = useDraft(v.infrastructure);
   const [infraError, setInfraError] = useState("");
   const changed = dirty || infrastructure.dirty;
-  const save = () =>
+  const save = () => {
+    const config = dirty ? draft : null;
+    const infra = infrastructure.dirty ? infrastructure.draft : null;
     patch.mutate(
-      { ...(dirty ? { config: draft } : {}), ...(infrastructure.dirty ? { infrastructure: infrastructure.draft } : {}) },
+      { ...(config ? { config } : {}), ...(infra ? { infrastructure: infra } : {}) },
       {
+        // Only the part sent takes the server's copy: the other one follows it by itself.
         onSuccess: (r) => {
-          setDraft(r.config);
-          infrastructure.setDraft(r.infrastructure);
+          if (config) setDraft(commit(r.config, config));
+          if (infra) infrastructure.setDraft(commit(r.infrastructure, infra));
           setInfraError("");
           toast.ok(t("telegram.saved"));
         },
@@ -80,6 +83,7 @@ function TelegramBody({ v }: { v: View }) {
         },
       },
     );
+  };
   const discard = () => {
     reset();
     infrastructure.reset();

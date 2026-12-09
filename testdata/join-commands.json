@@ -1,0 +1,12 @@
+{
+  "_comment": "The command that installs a node of a panel of each version, as the panel (internal/release.NodeJoinCommand) and the installer (installer/src/release.rs join_command) give it; both run this table, so the two cannot drift. The key is never in it: the installer asks for it. A release gets its own installer, beta or not; a version that is no release (a dev build) gets the latest release's.",
+  "commands": [
+    {"version": "0.5.2.1", "command": "curl -fsSL https://github.com/Miroshka000/mikan/releases/download/v0.5.2.1/install.sh | sudo bash -s -- --release 0.5.2.1 --join"},
+    {"version": "0.5.2.1-rc.17", "command": "curl -fsSL https://github.com/Miroshka000/mikan/releases/download/v0.5.2.1-rc.17/install.sh | sudo bash -s -- --release 0.5.2.1-rc.17 --join"},
+    {"version": "1.0.0", "command": "curl -fsSL https://github.com/Miroshka000/mikan/releases/download/v1.0.0/install.sh | sudo bash -s -- --release 1.0.0 --join"},
+    {"version": "v0.5.2.1", "command": "curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install.sh | sudo bash -s -- --join"},
+    {"version": "dev", "command": "curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install.sh | sudo bash -s -- --join"},
+    {"version": "", "command": "curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install.sh | sudo bash -s -- --join"},
+    {"version": "0.5.2.1; rm -rf /", "command": "curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install.sh | sudo bash -s -- --join"}
+  ]
+}

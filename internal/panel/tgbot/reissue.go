@@ -21,8 +21,9 @@ import (
 // live apart from words so that a text of the main table is not edited for them.
 type linkWords struct {
 	button, confirm, yes, done, off, failed string
-	// wait is the line over the subscription screen once the limit is reached.
-	wait string
+	// wait is the line over the subscription screen once the limit is reached; later says
+	// the same when the panel does not say when the limit ends.
+	wait, later string
 	// onlineLimit replaces "N of M" for a user whose limit counts devices online at once;
 	// onlineNote tells the same on the devices screen.
 	onlineLimit, onlineNote string
@@ -36,6 +37,7 @@ var linkRu = linkWords{
 	off:         "Сменить ссылку может только администратор: напишите в поддержку.",
 	failed:      "⚠️ Не получилось выпустить новую ссылку. Попробуйте ещё раз чуть позже.",
 	wait:        "🔄 Новая ссылка: можно снова через %s",
+	later:       "🔄 Новую ссылку пока выпустить нельзя: лимит исчерпан. Попробуйте позже.",
 	onlineLimit: "до %s одновременно",
 	onlineNote:  "Лимит считает только устройства, подключённые одновременно: добавить можно сколько угодно.",
 }
@@ -48,6 +50,7 @@ var linkEn = linkWords{
 	off:         "Only the administrator can change the link: write to support.",
 	failed:      "⚠️ The new link was not issued. Please try again a little later.",
 	wait:        "🔄 New link: available again in %s",
+	later:       "🔄 A new link cannot be issued yet: the limit is reached. Please try again later.",
 	onlineLimit: "up to %s at once",
 	onlineNote:  "The limit counts only the devices connected at once: you can add as many as you like.",
 }
@@ -126,8 +129,11 @@ func (b *Bot) reissueAct(ctx context.Context, chat, id int64) (screen, notice st
 			b.d.Log.Info("telegram: the subscriber reissued their link", "user", id)
 			return "c", lw.done
 		case errors.Is(err, model.ErrReissueCooldown):
-			st, _ := b.d.Backend.ReissueState(ctx, id)
-			return "s", fmt.Sprintf(lw.wait, b.in(w, st.Next))
+			// Without the time the panel would say, b.in makes up an hour.
+			if st, ok := b.reissueState(ctx, s); ok && !st.Next.IsZero() {
+				return "s", fmt.Sprintf(lw.wait, b.in(w, st.Next))
+			}
+			return "s", lw.later
 		case errors.Is(err, model.ErrReissueOff):
 			return "s", lw.off
 		case errors.Is(err, model.ErrNotFound):

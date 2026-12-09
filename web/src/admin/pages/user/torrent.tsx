@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, errorText, unwrap, type User } from "../../../api/client";
-import { qk, useTorrent, useTorrentHits } from "../../../api/hooks";
+import { qk, refreshUser, useTorrent, useTorrentHits } from "../../../api/hooks";
 import { SwitchRow } from "../../../components/switch";
 import { useToast } from "../../../components/toast";
 import { Button } from "../../../components/ui";
@@ -20,7 +20,7 @@ export function TorrentSection({ u }: { u: User }) {
   const lift = useMutation({
     mutationFn: () => unwrap(api.POST("/api/v1/users/{id}/torrent-ban/lift", { params: { path: { id: u.id } } })),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk.users });
+      refreshUser(qc, u.id);
       void qc.invalidateQueries({ queryKey: qk.torrent });
       toast.ok(t("userDrawer.torrent.lifted"));
     },

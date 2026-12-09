@@ -28,6 +28,9 @@ type Backend interface {
 	// MiniAppURL is where the Mini App opens; "" when Telegram could not load it (GET
 	// /tg/mini-app).
 	MiniAppURL(ctx context.Context) string
+	// PromoCodes says whether the Mini App takes promo codes from account tgID: the page of
+	// one of its subscriptions shows the promo block, or the panel's page while it has none.
+	PromoCodes(ctx context.Context, tgID int64) (bool, error)
 	// Member says whether tgID is in the bot's channel chat (GET /tg/subscribed). The
 	// screens may ask about the bot's own channel only.
 	Member(ctx context.Context, chat string, tgID int64, fresh bool) (bool, error)

@@ -510,15 +510,20 @@ func TestPolicyCarriesSpeedCap(t *testing.T) {
 	if p := userPolicy(u, 0, "s2", 1, now, nil, domain.AccessOf(u, domain.AllServers), nil, nil); p.SpeedMbps != 0 || p.Group != "42" {
 		t.Fatalf("no cap: %+v", p)
 	}
-	a := policyKey([]nodeapi.Policy{{Slot: "s1", SpeedMbps: 30}})
-	if a == policyKey([]nodeapi.Policy{{Slot: "s1", SpeedMbps: 40}}) {
+	a := nodeapi.PolicyShape([]nodeapi.Policy{{Slot: "s1", SpeedMbps: 30}})
+	if a == nodeapi.PolicyShape([]nodeapi.Policy{{Slot: "s1", SpeedMbps: 40}}) {
 		t.Fatal("a changed cap must be pushed to the node")
 	}
 }
 
 // desired is the node's full state without the pin of its certificate.
 func (s *Syncer) desired(ctx context.Context) (nodeapi.DesiredState, error) {
-	st, _, err := s.desiredPin(ctx)
+	snap, err := s.m.snapshot(ctx, s.id)
+	if err != nil {
+		return nodeapi.DesiredState{}, err
+	}
+	defer s.m.unpin(s.id)
+	st, _, err := s.desiredPin(ctx, snap)
 	return st, err
 }
 
@@ -574,23 +579,24 @@ func TestSNIRouterRoutes(t *testing.T) {
 	}
 }
 
-// The front page takes the node's own domain and a ClientHello with no name; a domain an
-// inbound asks for stays the inbound's. With nothing marked the page alone keeps the
-// router, unless an inbound of the node's own holds TCP 443.
+// The front page takes the node's own domain, a ClientHello with no name only on a node
+// without one (TestSNIRouterNamelessHello); a domain an inbound asks for stays the inbound's.
+// With nothing marked the page alone keeps the router, unless an inbound of the node's own
+// holds TCP 443.
 func TestSNIRouterFrontPage(t *testing.T) {
 	in := func(name, port, cfg string) nodeapi.Inbound {
 		return nodeapi.Inbound{Name: name, Port: port, Config: []byte(cfg)}
 	}
 	reality := in("reality", "8443", `{"type":"vless","reality-config":{"server-names":["www.microsoft.com"]},"mikan":{"sni443":true}}`)
 	r := sniRouter([]nodeapi.Inbound{reality}, "Node.Example.net.", true)
-	if r == nil || !slices.Equal(r.Stub, []string{"node.example.net", ""}) || r.Default != "reality" {
-		t.Fatalf("page on the domain and with no name: %+v", r)
+	if r == nil || !slices.Equal(r.Stub, []string{"node.example.net"}) || r.Default != "reality" {
+		t.Fatalf("page on the domain: %+v", r)
 	}
 	tls := in("tls", "8443", `{"type":"trojan","mikan":{"tls":"node","sni443":true}}`)
-	if r := sniRouter([]nodeapi.Inbound{reality, tls}, "node.example.net", true); r == nil || !slices.Equal(r.Stub, []string{""}) {
+	if r := sniRouter([]nodeapi.Inbound{reality, tls}, "node.example.net", true); r == nil || len(r.Stub) != 0 {
 		t.Fatalf("a domain an inbound asks for stays the inbound's: %+v", r)
 	}
-	if r := sniRouter(nil, "node.example.net", true); r == nil || len(r.Routes) != 0 || len(r.Stub) != 2 {
+	if r := sniRouter(nil, "node.example.net", true); r == nil || len(r.Routes) != 0 || len(r.Stub) != 1 {
 		t.Fatalf("the page alone: %+v", r)
 	}
 	if r := sniRouter([]nodeapi.Inbound{in("own", "443", `{"type":"vless","reality-config":{}}`)}, "node.example.net", true); r != nil {
@@ -598,6 +604,48 @@ func TestSNIRouterFrontPage(t *testing.T) {
 	}
 	if r := sniRouter([]nodeapi.Inbound{in("hy", "443", `{"type":"hysteria2"}`)}, "node.example.net", true); r == nil {
 		t.Fatal("443 over UDP leaves TCP 443 free")
+	}
+}
+
+// An inbound behind a CDN takes every name no route has, and a ClientHello with no name:
+// the CDN connects to the node asking for the origin by a name of its own settings, which
+// the panel cannot know. The inbounds keep their own names, REALITY among them, and the
+// page keeps the node's own domain.
+func TestSNIRouterBehindACDN(t *testing.T) {
+	in := func(name, cfg string) nodeapi.Inbound {
+		return nodeapi.Inbound{Name: name, Port: "8443", Config: []byte(cfg)}
+	}
+	reality := in("reality", `{"type":"vless","reality-config":{"server-names":["site.example.org"]},"mikan":{"sni443":true}}`)
+	cdn := in("cdn", `{"type":"vless","xhttp-config":{"path":"/x"},"mikan":{"tls":"node","sni443":true,"client":{"server":"cdn.example.com","sni":"cdn.example.com"}}}`)
+	plain := in("tls", `{"type":"trojan","mikan":{"tls":"node","sni443":true}}`)
+
+	r := sniRouter([]nodeapi.Inbound{reality, cdn}, "", true)
+	if r == nil || r.Default != "cdn" || len(r.Stub) != 0 {
+		t.Fatalf("behind a CDN: default %q, stub %v", r.Default, r.Stub)
+	}
+	if len(r.Routes) != 2 || r.Routes[0].Inbound != "reality" || !slices.Equal(r.Routes[0].Names, []string{"site.example.org"}) ||
+		r.Routes[1].Inbound != "cdn" || !slices.Equal(r.Routes[1].Names, []string{"cdn.example.com"}) {
+		t.Fatalf("the inbounds keep their own names: %+v", r.Routes)
+	}
+	// The same whatever the order the inbounds come in.
+	if r := sniRouter([]nodeapi.Inbound{cdn, reality}, "", true); r.Default != "cdn" {
+		t.Fatalf("the CDN's inbound first: default %q", r.Default)
+	}
+	// The node's own domain still shows the page; only the nameless hello goes to the CDN's inbound.
+	if r := sniRouter([]nodeapi.Inbound{reality, cdn}, "node.example.net", true); r.Default != "cdn" || !slices.Equal(r.Stub, []string{"node.example.net"}) {
+		t.Fatalf("with a domain of the node's own: default %q, stub %v", r.Default, r.Stub)
+	}
+	// An inbound on the node's certificate that clients reach straight is no origin of a CDN:
+	// any other name goes to REALITY as before, and so does the nameless hello of a node with
+	// a domain.
+	if r := sniRouter([]nodeapi.Inbound{reality, plain}, "node.example.net", true); r.Default != "reality" || len(r.Stub) != 0 {
+		t.Fatalf("no CDN: default %q, stub %v", r.Default, r.Stub)
+	}
+	// A REALITY inbound whose clients are given another address does not count either:
+	// nothing in front of it could finish a REALITY handshake in its place.
+	moved := in("moved", `{"type":"vless","reality-config":{"server-names":["other.example.org"]},"mikan":{"sni443":true,"client":{"server":"entry.example.com"}}}`)
+	if r := sniRouter([]nodeapi.Inbound{moved, reality}, "", false); r.Default != "moved" {
+		t.Fatalf("REALITY only: default %q, want the first of them", r.Default)
 	}
 }
 
@@ -614,5 +662,14 @@ func TestStateKeyHoldsTheNodeSwitches(t *testing.T) {
 		if stateKey(st) == stateKey(base) {
 			t.Errorf("%s does not change the state's key", name)
 		}
+	}
+}
+
+// The revision, the counters' epoch and the policies move with every turn or byte: they are
+// not in the state's key.
+func TestStateKeyLeavesOutWhatMovesEveryTurn(t *testing.T) {
+	moved := nodeapi.DesiredState{Revision: 7, Epoch: "e", Policies: []nodeapi.Policy{{Slot: "s"}}}
+	if stateKey(moved) != stateKey(nodeapi.DesiredState{}) {
+		t.Fatal("the revision, the epoch or the policies change the state's key")
 	}
 }

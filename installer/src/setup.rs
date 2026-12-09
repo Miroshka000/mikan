@@ -1,21 +1,33 @@
 //! The install: what the admin chose (Plan) and the steps that carry it out. The TUI and
 //! the plain mode drive the same steps; progress goes out as events.
 
-use std::fs::{self, File};
-use std::io::Read;
-use std::net::IpAddr;
+use std::fs;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::mpsc::Sender;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result, anyhow, bail};
 
-use crate::config::{Config, write_private};
+use crate::config::{Config, Kind};
 use crate::lock::{self, Wait};
 use crate::system::{self, Proto};
-use crate::{DIR, acme, docker, hello, host, panelfs, release};
+use crate::{DIR, acme, docker, hello, host, release};
+
+mod files;
+mod plan;
+mod random;
+mod sandbox;
+
+pub use files::postgres_env;
+pub use plan::{Event, Options, Outcome, Plan, Step, check_host, check_port, ports_allowed};
+pub use random::{free_port, token};
+pub use sandbox::{image_version, node_port};
+
+use files::write_files;
+use random::{ALNUM, LOWER, LOWER_DIGITS};
+use sandbox::node_host;
 
 /// Present from the first file written until the last step is done: a server with it and
 /// a .env is an install that stopped half way, and `mikan install` continues it.
@@ -23,223 +35,6 @@ const UNFINISHED: &str = ".installing";
 
 fn unfinished(root: &Path) -> bool {
     crate::config::installed(root) && root.join(UNFINISHED).exists()
-}
-
-/// The flags of `mikan install`; the installer asks for what they leave out.
-#[derive(clap::Args, Clone, Debug, Default)]
-pub struct Options {
-    /// Default language of the panel: en or ru
-    #[arg(long, value_parser = ["en", "ru"])]
-    pub lang: Option<String>,
-    /// Public IPv4 address of the server (detected by default)
-    #[arg(long)]
-    pub host: Option<String>,
-    /// Domain that points to this server, for a Let's Encrypt certificate
-    #[arg(long)]
-    pub domain: Option<String>,
-    /// Email for Let's Encrypt
-    #[arg(long)]
-    pub email: Option<String>,
-    /// Panel port (random from 20000–60000 by default)
-    #[arg(long)]
-    pub port: Option<u16>,
-    /// Leave ufw alone
-    #[arg(long)]
-    pub no_firewall: bool,
-    /// Leave the kernel settings alone (BBR, UDP buffers)
-    #[arg(long)]
-    pub no_tune: bool,
-    /// With a domain and nginx or Caddy on port 80: leave their config alone and print the
-    /// rule for Let's Encrypt instead (with --yes it is added, tested and reloaded)
-    #[arg(long)]
-    pub no_proxy_rule: bool,
-    /// Install a node of another panel with the key from its Nodes page. The key holds the
-    /// node's private key: MIKAN_JOIN_KEY keeps it out of the process list.
-    #[arg(long, value_name = "KEY", env = "MIKAN_JOIN_KEY", hide_env_values = true)]
-    pub join: Option<String>,
-    /// A node: open its API port in ufw for this address only, the panel's (all by default)
-    #[arg(long, value_name = "IP", requires = "join")]
-    pub panel_ip: Option<IpAddr>,
-    /// An image instead of the latest release, for tests
-    #[arg(long, value_name = "IMAGE", conflicts_with = "image_tar")]
-    pub image: Option<String>,
-    /// An image archive (docker save | gzip) instead of the latest release
-    #[arg(long, value_name = "FILE")]
-    pub image_tar: Option<String>,
-    /// Ask nothing: take the flags and the defaults
-    #[arg(long, short = 'y')]
-    pub yes: bool,
-    /// Replace a Docker without compose v2 (the distribution's docker.io) with Docker from
-    /// get.docker.com; images, volumes and containers stay. The interactive installer asks.
-    #[arg(long)]
-    pub replace_docker: bool,
-    /// The old installer's flag; --join is enough now
-    #[arg(long, hide = true)]
-    pub node: bool,
-}
-
-#[derive(Clone, Debug)]
-pub struct Plan {
-    pub lang: String,
-    pub host: String,
-    pub domain: String,
-    pub email: String,
-    pub port: u16,
-    pub firewall: bool,
-    pub tune: bool,
-    pub join: Option<String>,
-    /// A node: the panel's address, the only one its API port is opened for.
-    pub panel_ip: Option<IpAddr>,
-    pub image: Option<String>,
-    pub image_tar: Option<String>,
-    /// The admin agreed to replace a Docker without compose v2.
-    pub replace_docker: bool,
-    /// The admin agreed to a rule for Let's Encrypt in the nginx or Caddy on port 80.
-    pub proxy_rule: bool,
-    /// An earlier install stopped half way and this one continues it: .env says what it
-    /// was, and what is running is not in the way.
-    pub resume: bool,
-}
-
-impl Plan {
-    /// The plan the flags make; host stays empty for the caller to detect or ask.
-    pub fn from(o: &Options) -> Self {
-        // Over SSH the admin's own locale usually comes along: a Russian one suggests Russian.
-        let locale =
-            ["LC_ALL", "LC_MESSAGES", "LANG"].iter().find_map(|v| std::env::var(v).ok().filter(|s| !s.is_empty())).unwrap_or_default();
-        let lang = if locale.starts_with("ru") { "ru" } else { "en" };
-        Self {
-            lang: o.lang.clone().unwrap_or_else(|| lang.into()),
-            host: o.host.clone().unwrap_or_default(),
-            domain: o.domain.clone().unwrap_or_default().trim().to_lowercase(),
-            email: o.email.clone().unwrap_or_default().trim().to_owned(),
-            port: o.port.unwrap_or_else(free_port),
-            firewall: !o.no_firewall,
-            tune: !o.no_tune,
-            join: o.join.clone().map(|k| k.trim().to_owned()),
-            panel_ip: o.panel_ip,
-            image: o.image.clone(),
-            image_tar: o.image_tar.clone(),
-            replace_docker: o.replace_docker,
-            // Asked in the installer; --yes agrees to it, nothing else does.
-            proxy_rule: o.yes && !o.no_proxy_rule,
-            resume: false,
-        }
-    }
-
-    pub fn node(&self) -> bool {
-        self.join.is_some()
-    }
-
-    /// The plan of an install that stopped: what it chose is in .env (the port, the mode,
-    /// the key, the image), and that is what continues.
-    fn resumed(mut self, env: &Config) -> Self {
-        self.resume = true;
-        if let Some(p) = env.get("PANEL_PORT").and_then(|p| p.parse().ok()) {
-            self.port = p;
-        }
-        if env.get("MIKAN_MODE") == Some("node") {
-            self.join = env.get("MIKAN_NODE_JOIN").map(str::to_owned).or(self.join);
-        }
-        self
-    }
-}
-
-/// A free port for the panel, from 20000–60000.
-pub fn free_port() -> u16 {
-    loop {
-        let mut b = [0u8; 2];
-        urandom(&mut b);
-        let p = 20000 + u16::from_le_bytes(b) % 40001;
-        if system::port_owner(p, Proto::Tcp).is_none() {
-            return p;
-        }
-    }
-}
-
-fn urandom(buf: &mut [u8]) {
-    File::open("/dev/urandom").and_then(|mut f| f.read_exact(buf)).expect("read /dev/urandom");
-}
-
-/// A random string over alphabet, each character equally likely.
-pub fn token(n: usize, alphabet: &[u8]) -> String {
-    let limit = 256 - 256 % alphabet.len();
-    let mut out = String::with_capacity(n);
-    while out.len() < n {
-        let mut b = [0u8; 64];
-        urandom(&mut b);
-        for x in b.iter().map(|&x| x as usize).filter(|&x| x < limit) {
-            if out.len() < n {
-                out.push(alphabet[x % alphabet.len()] as char);
-            }
-        }
-    }
-    out
-}
-
-const ALNUM: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-const LOWER: &[u8] = b"abcdefghijklmnopqrstuvwxyz";
-const LOWER_DIGITS: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Step {
-    Packages,
-    Docker,
-    Image,
-    Files,
-    Bootstrap,
-    System,
-    Start,
-}
-
-impl Step {
-    pub fn all(node: bool) -> Vec<Step> {
-        let mut s = vec![Step::Packages, Step::Docker, Step::Image, Step::Files];
-        if !node {
-            s.push(Step::Bootstrap);
-        }
-        s.extend([Step::System, Step::Start]);
-        s
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Step::Packages => "Package manager",
-            Step::Docker => "Docker",
-            Step::Image => "mikan image",
-            Step::Files => "Files in /opt/mikan",
-            Step::Bootstrap => "Admin and secret links",
-            Step::System => "Network tuning and firewall",
-            Step::Start => "Start",
-        }
-    }
-}
-
-pub enum Event {
-    Start(Step),
-    Progress(Step, f64),
-    Note(Step, String),
-    Log(String),
-    Done(Step),
-    Failed(Step, String),
-    Finished(Box<Outcome>),
-}
-
-#[derive(Clone, Debug)]
-pub struct Outcome {
-    pub version: String,
-    /// A node's API port; None for a panel.
-    pub node_port: Option<u16>,
-    pub url: String,
-    pub login: String,
-    pub password: String,
-    /// A domain whose port 80 something else holds: what became of Let's Encrypt.
-    pub acme: Option<acme::Report>,
-    /// A node: how the panel's first contact with it went. None for a panel, and for a
-    /// node whose image does not report it.
-    pub hello: Option<Vec<(system::Level, String)>>,
-    /// A node whose port 80 another program holds: how its public certificate can come.
-    pub port80: Option<String>,
 }
 
 /// Port 80 of a panel with a domain, when something else holds it.
@@ -306,6 +101,7 @@ fn note(tx: &Sender<Event>, s: Step, text: impl Into<String>) {
     let _ = tx.send(Event::Note(s, text.into()));
 }
 
+#[expect(clippy::too_many_lines, reason = "the install's steps in their order, each reporting to the wizard as it goes")]
 fn run(plan: &Plan, tx: &Sender<Event>) -> StepResult<()> {
     let node = plan.node();
     step(tx, Step::Packages, || {
@@ -346,11 +142,11 @@ fn run(plan: &Plan, tx: &Sender<Event>) -> StepResult<()> {
                 if !plan.replace_docker {
                     bail!("Docker {v} has no compose v2: agree to replace it in the installer, or add --replace-docker");
                 }
-                note(tx, Step::Docker, format!("Docker {v} has no compose v2: replacing it from get.docker.com"));
+                note(tx, Step::Docker, format!("Docker {v} has no compose v2: replacing it with Docker CE from Docker's apt repository"));
                 docker::replace(log)?;
             }
             None => {
-                note(tx, Step::Docker, "installing from get.docker.com");
+                note(tx, Step::Docker, "installing Docker CE from Docker's apt repository");
                 docker::install(log)?;
             }
         }
@@ -409,7 +205,7 @@ fn run(plan: &Plan, tx: &Sender<Event>) -> StepResult<()> {
         };
         // An uninstall keeps the database's volume; its password went with the .env, and a
         // new one does not open it. The data are never removed for the admin.
-        if !node && !plan.resume && docker::volume_mountpoint(docker::PG_VOLUME).is_some() {
+        if !node && !plan.resume && docker::volume_mountpoint(docker::PG_VOLUME)?.is_some() {
             bail!(
                 "the Docker volume {v} holds the database of an earlier mikan, whose password was in the .env that is gone, so this install cannot open it. To keep those data, put the old .env and compose.yaml back in {DIR} (every mikan backup archive has them) and run the installer again; if they are not needed: docker volume rm {v}, then run the installer again",
                 v = docker::PG_VOLUME
@@ -450,10 +246,9 @@ fn run(plan: &Plan, tx: &Sender<Event>) -> StepResult<()> {
             });
         }
         if plan.firewall {
-            let panel_port = (!node).then_some(plan.port);
             // A node's API port may be opened for its panel's address alone.
-            let open_api = api_port.filter(|_| plan.panel_ip.is_none());
-            let opened = host::open(&host::rules(panel_port, open_api)).and_then(|on| match (on, api_port, plan.panel_ip) {
+            let port = if node { api_port.filter(|_| plan.panel_ip.is_none()) } else { Some(plan.port) };
+            let opened = host::open(&host::rules(plan.kind(), port)).and_then(|on| match (on, api_port, plan.panel_ip) {
                 (true, Some(p), Some(ip)) => host::allow_from(ip, p).map(|()| true),
                 _ => Ok(on),
             });
@@ -483,7 +278,7 @@ fn run(plan: &Plan, tx: &Sender<Event>) -> StepResult<()> {
 
     let hello = step(tx, Step::Start, || {
         let since = SystemTime::now();
-        docker::compose_run(&["up", "-d"])?;
+        docker::up(plan.kind())?;
         wait_ready(api_port, Duration::from_secs(90))?;
         note(tx, Step::Start, "running");
         // A node tells how its first contact with the panel went; a panel has no one to
@@ -504,14 +299,12 @@ fn run(plan: &Plan, tx: &Sender<Event>) -> StepResult<()> {
         Some(key) => node_port80(system::port_owner(80, Proto::Tcp).as_deref(), node_host(&image, key).as_deref()),
         None => None,
     };
-    let outcome = match creds {
-        Some(c) => {
-            Outcome { version, node_port: None, url: c.url, login: c.login, password: c.password.unwrap_or_default(), acme, hello, port80 }
-        }
-        None => {
-            Outcome { version, node_port: api_port, url: String::new(), login: String::new(), password: String::new(), acme, hello, port80 }
-        }
+    let (node_port, url, login, password) = match creds {
+        Some(c) => (None, c.url, c.login, c.password.unwrap_or_default()),
+        None => (api_port, String::new(), String::new(), String::new()),
     };
+    let alone = plan.kind() == Kind::PanelAlone;
+    let outcome = Outcome { version, node_port, alone, url, login, password, acme, hello, port80 };
     let _ = tx.send(Event::Finished(Box::new(outcome)));
     Ok(())
 }
@@ -526,11 +319,14 @@ fn bootstrap(plan: &Plan, tx: &Sender<Event>) -> Result<Credentials> {
         note(tx, Step::Bootstrap, "the admin exists from the earlier attempt: a new password with mikan reset-password");
         return Ok(c);
     }
-    let login = token(1, LOWER) + &token(11, LOWER_DIGITS);
-    let password = token(32, ALNUM);
+    let login = token(1, LOWER)? + &token(11, LOWER_DIGITS)?;
+    let password = token(32, ALNUM)?;
     let port = plan.port.to_string();
     let mut args = vec!["bootstrap", "--public-host", plan.host.as_str(), "--port", port.as_str(), "--username", login.as_str()];
     args.extend(["--password-stdin", "--lang", plan.lang.as_str()]);
+    if let Some(mode) = &plan.mode {
+        args.extend(["--node-mode", mode.as_str()]);
+    }
     if !plan.domain.is_empty() {
         args.extend(["--domain", plan.domain.as_str()]);
     }
@@ -559,59 +355,6 @@ struct Credentials {
     password: Option<String>,
 }
 
-/// How an image is run before the server has decided to use it: it is code from a
-/// registry, so no network, no capabilities but the one its binary needs, a read-only root,
-/// the panel's user and small limits.
-const SANDBOX: [&str; 17] = [
-    "run",
-    "--rm",
-    "--network",
-    "none",
-    "--cap-drop",
-    "ALL",
-    // The image's binary carries a file capability (it binds low ports): with an empty
-    // bounding set the kernel refuses to run it at all (the compose files do the same).
-    "--cap-add",
-    "NET_BIND_SERVICE",
-    "--security-opt",
-    "no-new-privileges:true",
-    "--read-only",
-    "--user",
-    "65532:65532",
-    "--pids-limit",
-    "64",
-    "--memory",
-    "128m",
-];
-
-fn sandboxed() -> Command {
-    let mut cmd = Command::new("docker");
-    cmd.args(SANDBOX).stdin(Stdio::null());
-    cmd
-}
-
-/// The version the image reports.
-pub fn image_version(image: &str) -> Result<String> {
-    let out = sandboxed().args([image, "version"]).output()?;
-    let v = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-    if !out.status.success() || v.is_empty() {
-        bail!("the image does not start: {}", String::from_utf8_lossy(&out.stderr).trim());
-    }
-    Ok(v)
-}
-
-/// The node's address as the panel has it, from the join key; None for a key of an older
-/// panel, or an image that does not tell.
-fn node_host(image: &str, key: &str) -> Option<String> {
-    let out = sandboxed()
-        .env("MIKAN_NODE_JOIN", key)
-        .args(["-e", "MIKAN_NODE_JOIN", "--entrypoint", "/usr/local/bin/mikan-node", image, "key-host"])
-        .output()
-        .ok()?;
-    let host = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-    (out.status.success() && !host.is_empty() && !host.contains(char::is_whitespace)).then_some(host)
-}
-
 /// What a node with port 80 held by another program needs for its public certificate: the
 /// node takes the port only while Let's Encrypt checks it. None when the port is free.
 pub fn node_port80(owner: Option<&str>, host: Option<&str>) -> Option<String> {
@@ -626,89 +369,6 @@ pub fn node_port80(owner: Option<&str>, host: Option<&str>) -> Option<String> {
             "Let's Encrypt: port 80 is taken ({who}), where it checks this node for its public certificate. Free it and the node gets one by itself; until then it uses a self-signed one."
         ),
     })
-}
-
-/// The image checks a node's join key and names the port the panel will connect to. The
-/// key goes through the environment, not the command line.
-pub fn node_port(image: &str, key: &str) -> Result<u16> {
-    let out = sandboxed()
-        .env("MIKAN_NODE_JOIN", key)
-        .args(["-e", "MIKAN_NODE_JOIN", "--entrypoint", "/usr/local/bin/mikan-node", image, "key-port"])
-        .output()?;
-    let port = String::from_utf8_lossy(&out.stdout).trim().parse().ok();
-    match port {
-        Some(p) if out.status.success() => Ok(p),
-        _ => bail!("the join key does not fit: copy it from the panel's Nodes page again"),
-    }
-}
-
-fn write_files(plan: &Plan, image: &str, version: &str, api_port: Option<u16>, acme_port: Option<u16>) -> Result<()> {
-    let root = Path::new(DIR);
-    write_files_in(root, plan, image, version, api_port, acme_port)?;
-    // The containers run as 65532 and each mounts its own directory of data/, which a bind
-    // mount does not give that owner; data/ itself stays root's (the compose file written
-    // above mounts nothing else).
-    panelfs::own_dirs(root, !plan.node())?;
-    panelfs::seal(root)
-}
-
-/// The files of an install. A first install makes them; a continued one finds the settings
-/// there and keeps what it chose, writing only what is missing or has changed. acme_port is
-/// where the panel answers Let's Encrypt when a web server holds port 80.
-fn write_files_in(root: &Path, plan: &Plan, image: &str, version: &str, api_port: Option<u16>, acme_port: Option<u16>) -> Result<()> {
-    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-    if crate::config::installed(root) && !(plan.resume && unfinished(root)) {
-        bail!("mikan is already installed in {}", root.display());
-    }
-    fs::create_dir_all(root)?;
-    // Before the first file, so that an install that stops from here on is known as such.
-    write_private(&root.join(UNFINISHED), b"an install of mikan did not finish: run `mikan install` to continue\n")?;
-    match fs::DirBuilder::new().mode(0o700).create(root.join("backups")) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-            fs::set_permissions(root.join("backups"), fs::Permissions::from_mode(0o700))?
-        }
-        Err(e) => return Err(e.into()),
-    }
-    let mut env = if plan.resume { Config::load(root)? } else { Config::new(root) };
-    env.set("MIKAN_IMAGE", image)?;
-    env.set("MIKAN_VERSION", version)?;
-    env.set("MIKAN_UFW", if plan.firewall { "1" } else { "0" })?;
-    let node = match (&plan.join, api_port) {
-        (Some(key), Some(port)) => {
-            env.set("MIKAN_MODE", "node")?;
-            env.set("NODE_API_PORT", &port.to_string())?;
-            env.set("MIKAN_NODE_JOIN", key)?;
-            true
-        }
-        _ => {
-            env.set("PANEL_PORT", &plan.port.to_string())?;
-            match acme_port {
-                Some(p) => env.set("MIKAN_ACME_LISTEN", &acme::listen(p))?,
-                None => env.remove("MIKAN_ACME_LISTEN"),
-            }
-            false
-        }
-    };
-    if !node {
-        postgres_env(&mut env)?;
-    }
-    // The settings, then the compose.yaml made of them, which mounts the secrets they wrote.
-    docker::ensure_compose(root, &env)?;
-    env.retire_legacy()
-}
-
-/// Credentials persist across updates and resumed installs; never rotate a live database.
-pub fn postgres_env(env: &mut Config) -> Result<()> {
-    if env.get("MIKAN_POSTGRES_PASSWORD").is_none() {
-        env.set("MIKAN_POSTGRES_PASSWORD", &token(48, ALNUM))?;
-    }
-    if env.get("MIKAN_DATABASE_URL").is_none() {
-        let password = env.get("MIKAN_POSTGRES_PASSWORD").context("postgres password missing")?;
-        let url = format!("postgresql://mikan:{password}@localhost/mikan?host=/run/postgresql");
-        env.set("MIKAN_DATABASE_URL", &url)?;
-    }
-    Ok(())
 }
 
 /// Waits for the panel to answer, or for a node's API port to listen.
@@ -740,6 +400,13 @@ pub fn wait_ready(node_port: Option<u16>, limit: Duration) -> Result<()> {
     }
 }
 
+/// Where a panel alone has its nodes, said once it is installed.
+pub const ALONE_NODES: &str = concat!(
+    "Its nodes run on other servers: the panel's Servers page gives each one its install command. A node on this server too: ",
+    crate::localnode::command!(),
+    "\n"
+);
+
 /// What a finished install tells the admin, for the terminal: the link and the login whole,
 /// for copying from any terminal. The installer's last screen shows the password; without
 /// with_password it stays out of the terminal's scrollback.
@@ -749,7 +416,7 @@ pub fn summary(o: &Outcome, with_password: bool) -> String {
             // An image that does not report says nothing: the panel is only expected.
             let contact = match &o.hello {
                 Some(lines) => hello::render(lines).join("\n"),
-                None => "The panel connects within 30 seconds: see its Nodes page.".to_owned(),
+                None => "The panel connects within 30 seconds: see its Servers page.".to_owned(),
             };
             format!(
                 "mikan {} node is running and waits for its panel on port {p}.\n{contact}\nCommands on this server: mikan (menu), mikan status, mikan doctor, mikan update",
@@ -764,8 +431,9 @@ pub fn summary(o: &Outcome, with_password: bool) -> String {
             } else {
                 "shown on the installer's last screen only; a new one: mikan reset-password".to_owned()
             };
+            let (what, nodes) = if o.alone { (": the panel alone, with no node on this server.", ALONE_NODES) } else { (".", "") };
             format!(
-                "mikan {} is running.\n\n  Panel     {}\n  Login     {}\n  Password  {password}\n\nCommands on this server: mikan (menu), mikan status, mikan doctor, mikan update",
+                "mikan {} is running{what}\n\n  Panel     {}\n  Login     {}\n  Password  {password}\n\n{nodes}Commands on this server: mikan (menu), mikan status, mikan doctor, mikan update",
                 o.version, o.url, o.login
             )
         }
@@ -786,25 +454,28 @@ pub fn unfinished_install() -> bool {
 /// an installed server it opens the menu, or with --yes updates: the one-line install
 /// is also how a server of 0.3.8 and before moves to this installer. An install that
 /// stopped half way is continued, in the plain mode, from what its settings say.
-pub fn install(opts: Options) -> Result<()> {
+pub fn install(mut opts: Options) -> Result<()> {
     let root = Path::new(DIR);
     if unfinished(root) {
         crate::out("An earlier install did not finish: continuing it.");
-        return plain(opts, Some(Config::load(root)?));
+        let earlier = Config::load(root)?;
+        // A node's install that stopped has its key in its settings: it is not asked again.
+        if earlier.get("MIKAN_NODE_JOIN").is_none() {
+            resolve_join(&mut opts)?;
+        }
+        return plain(opts, Some(earlier));
     }
     if crate::config::installed(root) {
-        let join = match &opts.join {
-            Some(_) => Some(crate::ops::Install::load()?.node),
-            None => None,
-        };
-        if join == Some(false) {
+        let joining = opts.join.is_some() || crate::ops::join_env().is_some();
+        if joining && !crate::ops::Install::load()?.node {
             bail!("this server runs a mikan panel: a node of another panel needs a server of its own");
         }
-        if join.is_none() && crate::tui::interactive() && !opts.yes {
+        resolve_join(&mut opts)?;
+        if opts.join.is_none() && crate::tui::interactive() && !opts.yes {
             return crate::tui::menu();
         }
         crate::out(&format!("mikan is already installed in {DIR}: updating it."));
-        let args = crate::update::UpdateArgs { target: opts.image_tar.or(opts.image), ..Default::default() };
+        let args = crate::update::UpdateArgs { image: opts.image, image_tar: opts.image_tar, ..Default::default() };
         crate::update::update(&args, &mut crate::out, &mut |_| {})?;
         // The panel's node command run again on a node (a second try, a new key): the key
         // it carries is the one the panel now waits for, and an update alone would keep the
@@ -814,10 +485,29 @@ pub fn install(opts: Options) -> Result<()> {
             None => Ok(()),
         };
     }
+    resolve_join(&mut opts)?;
     if crate::tui::interactive() && !opts.yes {
         return crate::tui::wizard(opts);
     }
     plain(opts, None)
+}
+
+/// The key of a node's install, asked for before anything runs: `--join` alone (the panel's
+/// command) asks for it unseen or takes MIKAN_JOIN_KEY, a key after it is taken with a
+/// warning (ops::join_key), and MIKAN_JOIN_KEY without --join makes a node as it did.
+fn resolve_join(opts: &mut Options) -> Result<()> {
+    opts.join = match opts.join.take() {
+        Some(arg) => Some(crate::ops::join_key(Some(arg))?),
+        None => crate::ops::join_env(),
+    };
+    if opts.panel_ip.is_some() && opts.join.is_none() {
+        bail!("--panel-ip is for a node: add --join");
+    }
+    // clap keeps --panel-only from --join; the key of the environment makes a node too.
+    if opts.panel_only && opts.join.is_some() {
+        bail!("--panel-only installs a panel, and {} a node of another panel: unset it, or leave --panel-only out", crate::ops::JOIN_ENV);
+    }
+    Ok(())
 }
 
 /// The install without the TUI: every step as a line.
@@ -826,7 +516,7 @@ fn plain(opts: Options, earlier: Option<Config>) -> Result<()> {
     if let Some(env) = &earlier {
         plan = plan.resumed(env);
     }
-    let checks = system::checks_for(plan.node(), plan.resume);
+    let checks = system::checks_for(plan.kind(), plan.resume);
     for c in &checks {
         crate::out(&format!("{} {:<16} {}", mark(c.level), c.label, c.detail));
     }
@@ -834,11 +524,19 @@ fn plain(opts: Options, earlier: Option<Config>) -> Result<()> {
         bail!("fix the problems above and run the installer again");
     }
     if system::docker_to_replace(&checks).is_some() && !plan.replace_docker {
-        bail!("this Docker has no compose v2: add --replace-docker to replace it from get.docker.com (images and containers stay)");
+        bail!(
+            "this Docker has no compose v2: add --replace-docker to replace it with Docker CE from Docker's apt repository (images and containers stay)"
+        );
     }
     if !plan.node() {
         if plan.host.is_empty() {
             plan.host = crate::net::public_ipv4().context("cannot tell the server's IP: pass --host")?.to_string();
+        }
+        check_host(&plan.host).map_err(|why| anyhow!("--host {:?} is not {why}", plan.host))?;
+        // An install that continues has its port from the first run, where it was checked
+        // (and the panel may hold it now).
+        if !plan.resume {
+            check_port(plan.port, plan.kind()).map_err(|why| anyhow!("--port {}: {why}", plan.port))?;
         }
         crate::out(&format!("Server address: {}", plan.host));
         if !plan.domain.is_empty() {
@@ -876,7 +574,8 @@ fn plain(opts: Options, earlier: Option<Config>) -> Result<()> {
             Event::Log(_) | Event::Done(_) => {}
             Event::Failed(s, e) => bail!("{}: {e}", s.label()),
             Event::Finished(o) => {
-                if o.node_port.is_none() {
+                // The camouflage sites are the panel's own node's: a panel alone has none.
+                if plan.kind() == Kind::Panel {
                     crate::sites::auto(crate::out);
                 }
                 // Plain mode has no screen to show the password on: the terminal is the place.
@@ -900,122 +599,6 @@ pub fn mark(l: system::Level) -> &'static str {
 mod tests {
     use super::*;
 
-    #[test]
-    fn tokens() {
-        let t = token(32, ALNUM);
-        assert_eq!(t.len(), 32);
-        assert!(t.bytes().all(|b| b.is_ascii_alphanumeric()));
-        assert_ne!(t, token(32, ALNUM));
-        let login = token(1, LOWER) + &token(11, LOWER_DIGITS);
-        assert!(login.as_bytes()[0].is_ascii_lowercase() && login.len() == 12);
-        let p = free_port();
-        assert!((20000..=60000).contains(&p));
-    }
-
-    #[test]
-    fn postgres_credentials_survive_resumes_and_updates() {
-        let mut env = Config::new("unused");
-        postgres_env(&mut env).unwrap();
-        let before = env.to_env_text();
-        let password = env.get("MIKAN_POSTGRES_PASSWORD").unwrap();
-        assert_eq!(password.len(), 48);
-        assert!(password.bytes().all(|b| b.is_ascii_alphanumeric()));
-        assert_eq!(
-            env.get("MIKAN_DATABASE_URL"),
-            Some(format!("postgresql://mikan:{password}@localhost/mikan?host=/run/postgresql").as_str())
-        );
-        postgres_env(&mut env).unwrap();
-        assert_eq!(env.to_env_text(), before, "live credentials must never rotate");
-    }
-
-    #[test]
-    fn steps() {
-        assert_eq!(Step::all(false).len(), 7);
-        assert!(!Step::all(true).contains(&Step::Bootstrap));
-    }
-
-    // An image from a registry runs with nothing it does not need; the one capability is
-    // what lets its setcap'd binary start (found by running it: without, exec fails).
-    #[test]
-    fn registry_images_run_in_a_sandbox() {
-        let has = |pair: [&str; 2]| SANDBOX.windows(2).any(|w| w == pair);
-        for pair in [
-            ["--network", "none"],
-            ["--cap-drop", "ALL"],
-            ["--cap-add", "NET_BIND_SERVICE"],
-            ["--user", "65532:65532"],
-            ["--security-opt", "no-new-privileges:true"],
-        ] {
-            assert!(has(pair), "{pair:?}");
-        }
-        assert!(SANDBOX.contains(&"--read-only") && SANDBOX.contains(&"--rm"));
-        assert!(SANDBOX.contains(&"--pids-limit") && SANDBOX.contains(&"--memory"));
-        assert!(!SANDBOX.contains(&"--privileged"));
-        let cmd = format!("{:?}", sandboxed());
-        assert!(cmd.starts_with("\"docker\" \"run\""), "{cmd}");
-    }
-
-    fn tmpdir(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("setup-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(&d).unwrap();
-        d
-    }
-
-    fn plan() -> Plan {
-        Plan::from(&Options { port: Some(21355), host: Some("203.0.113.7".into()), ..Default::default() })
-    }
-
-    // A first install leaves the marker of an unfinished one until the last step removes
-    // it; a second `mikan install` on such a server continues with what .env chose.
-    #[test]
-    fn an_install_that_stopped_is_continued_not_refused_and_not_redone() {
-        let root = tmpdir("resume");
-        let mut p = plan();
-        // nginx holds port 80: the panel answers Let's Encrypt on a local port behind it
-        write_files_in(&root, &p, "ghcr.io/miroshka000/mikan@sha256:aa", "0.4.4", None, Some(18080)).unwrap();
-        assert!(unfinished(&root), "the marker is there from the first file");
-        let env = Config::load(&root).unwrap();
-        assert_eq!(env.get("PANEL_PORT"), Some("21355"));
-        assert_eq!(env.get("MIKAN_ACME_LISTEN"), Some("127.0.0.1:18080"));
-        assert!(docker::PANEL_COMPOSE.contains("MIKAN_ACME_LISTEN: \"${MIKAN_ACME_LISTEN:-:80}\""), "compose passes it on");
-        assert_eq!(fs::read_to_string(root.join("compose.yaml")).unwrap(), docker::compose_text(&env).unwrap());
-        assert!(
-            root.join(crate::config::SECRETS).join("database_url").exists() && !root.join(".env").exists(),
-            "secrets in files, no .env"
-        );
-        // a fresh install over it is refused
-        assert!(write_files_in(&root, &p, "x", "0.4.4", None, None).is_err(), "an install does not overwrite another");
-        // the continued one takes the port from the settings, whatever it would have drawn
-        p = Plan::from(&Options { port: Some(30000), ..Default::default() }).resumed(&env);
-        assert!(p.resume);
-        assert_eq!(p.port, 21355);
-        write_files_in(&root, &p, "ghcr.io/miroshka000/mikan@sha256:bb", "0.4.5", None, None).unwrap();
-        let again = Config::load(&root).unwrap();
-        assert_eq!((again.get("PANEL_PORT"), again.get("MIKAN_VERSION")), (Some("21355"), Some("0.4.5")));
-        assert_eq!(again.get("MIKAN_ACME_LISTEN"), None, "port 80 is free now: the panel takes it");
-        // done: the last step removes the marker, and the server is an installed one
-        fs::remove_file(root.join(UNFINISHED)).unwrap();
-        assert!(!unfinished(&root));
-        assert!(write_files_in(&root, &p, "x", "0.4.4", None, None).is_err(), "an installed server is not continued");
-        fs::remove_dir_all(&root).unwrap();
-    }
-
-    #[test]
-    fn a_node_install_continues_in_node_mode() {
-        let root = tmpdir("resume-node");
-        let key = "mikan1.AbC_-9";
-        let p = Plan::from(&Options { join: Some(key.into()), ..Default::default() });
-        write_files_in(&root, &p, "ghcr.io/miroshka000/mikan", "0.4.4", Some(25305), None).unwrap();
-        let env = Config::load(&root).unwrap();
-        assert_eq!((env.get("MIKAN_MODE"), env.get("NODE_API_PORT"), env.get("MIKAN_NODE_JOIN")), (Some("node"), Some("25305"), Some(key)));
-        assert_eq!(fs::read_to_string(root.join("compose.yaml")).unwrap(), docker::compose_text(&env).unwrap());
-        assert_eq!(fs::read_to_string(root.join(crate::config::SECRETS).join("node_join")).unwrap(), key);
-        let resumed = Plan::from(&Options::default()).resumed(&env);
-        assert!(resumed.node() && resumed.join.as_deref() == Some(key));
-        fs::remove_dir_all(&root).unwrap();
-    }
-
     // A password that exists only in memory must not be lost to a failure after it: the
     // summary of a continued install says why there is none.
     #[test]
@@ -1023,6 +606,7 @@ mod tests {
         let shown = Outcome {
             version: "0.4.4".into(),
             node_port: None,
+            alone: false,
             url: "https://h:1/x/".into(),
             login: "l".into(),
             password: "p4ssw0rd".into(),
@@ -1037,6 +621,14 @@ mod tests {
         assert!(!after_tui.contains("p4ssw0rd") && after_tui.contains("last screen only"));
         let lost = Outcome { password: String::new(), ..shown.clone() };
         assert!(summary(&lost, true).contains("mikan reset-password") && !summary(&lost, true).contains("shown once"));
+        assert!(after_tui.starts_with("mikan 0.4.4 is running.\n") && !after_tui.contains("Servers page"));
+        // a panel alone is told where its nodes go, and how one comes on this server
+        let alone = summary(&Outcome { alone: true, ..shown.clone() }, false);
+        assert!(alone.starts_with("mikan 0.4.4 is running: the panel alone, with no node on this server.\n"), "a panel alone is not said");
+        assert!(
+            alone.contains(&format!("{ALONE_NODES}Commands on this server")) && alone.contains(crate::localnode::COMMAND),
+            "no word on the nodes or on the node of this server"
+        );
         // a rule for Let's Encrypt left to the admin comes last
         let report = acme::Report::other("apache2");
         let with_acme = summary(&Outcome { acme: Some(report.clone()), ..shown }, false);
@@ -1050,6 +642,7 @@ mod tests {
         let silent = Outcome {
             version: "0.5.0.6".into(),
             node_port: Some(31234),
+            alone: false,
             url: String::new(),
             login: String::new(),
             password: String::new(),
@@ -1069,6 +662,15 @@ mod tests {
         assert!(summary(&blocked, true).contains("\n✗ The panel could not reach port 31234 here\n"));
         let behind = Outcome { port80: node_port80(Some("nginx"), Some("node.example.com")), ..silent };
         assert!(summary(&behind, true).ends_with("To pass those checks on to the node, run: mikan cert proxy node.example.com"));
+    }
+
+    // A key makes a node, wherever it came from: --panel-only beside one is refused before
+    // anything runs, as clap refuses it beside --join.
+    #[test]
+    fn a_panel_alone_takes_no_join_key() {
+        let mut both = Options { panel_only: true, join: Some("mk1.key".into()), ..Default::default() };
+        let e = resolve_join(&mut both).unwrap_err().to_string();
+        assert!(e.contains("--panel-only installs a panel") && e.contains("MIKAN_JOIN_KEY"), "{e}");
     }
 
     #[test]

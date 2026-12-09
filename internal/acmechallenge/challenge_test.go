@@ -230,6 +230,32 @@ func TestServerNameFromItsAnswer(t *testing.T) {
 	}
 }
 
+// A web server on port 80 that sends everything to https answered: when the redirect leads
+// nowhere, Fetch still says who answered and how, besides why the redirect failed.
+func TestFetchNamesARedirectThatLeadsNowhere(t *testing.T) {
+	dead, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	nowhere := "https://" + dead.Addr().String() + Prefix + token
+	dead.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Server", "nginx/1.26.3")
+		http.Redirect(w, r, nowhere, http.StatusMovedPermanently)
+	}))
+	defer srv.Close()
+	_, _, _, err = Fetch(t.Context(), &http.Client{Timeout: 5 * time.Second}, srv.URL+Prefix+token)
+	var redirect *RedirectError
+	if !errors.As(err, &redirect) || redirect.Status != http.StatusMovedPermanently || redirect.Server != "nginx/1.26.3" || redirect.Err == nil {
+		t.Fatalf("a redirect that led nowhere: %v", err)
+	}
+
+	srv.Close()
+	if _, _, _, err := Fetch(t.Context(), &http.Client{Timeout: 5 * time.Second}, srv.URL+Prefix+token); err == nil || errors.As(err, &redirect) {
+		t.Fatalf("nothing on the port: %v", err)
+	}
+}
+
 // Listening says whether the port is held now.
 func (s *Server) Listening() bool { return s.Bound() != "" }
 

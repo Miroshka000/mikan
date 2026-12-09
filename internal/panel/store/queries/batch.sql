@@ -94,6 +94,9 @@ RETURNING last;
 INSERT INTO slots (name, uuid, secret, state, created_at)
 SELECT unnest(sqlc.arg(names)::text[]), unnest(sqlc.arg(uuids)::text[]), unnest(sqlc.arg(secrets)::text[]), 'free', sqlc.arg(created_at)::bigint;
 
+-- name: LockFilterUsers :many
+SELECT id FROM users WHERE id = ANY(sqlc.arg(ids)::bigint[]) ORDER BY id FOR KEY SHARE;
+
 -- name: LockUserRows :many
 -- The users of ids that exist, locked in id order for a change.
 SELECT * FROM users WHERE id = ANY(sqlc.arg(ids)::bigint[]) ORDER BY id FOR NO KEY UPDATE;
@@ -177,7 +180,9 @@ SELECT key, value FROM node_state WHERE key LIKE 'counters\_epoch/%' OR key LIKE
 
 -- name: ListNoticeSubscriptions :many
 -- The subscriptions the bot may tell about (linked, the chat not blocked) with what is
--- left of their main grants: one read for a round of notices.
+-- left of their main grants: one read for a round of notices. A term that waits for its
+-- first connection is left out: nothing of it runs yet, and the expiry it shows moves on
+-- with the clock, which would make every round a new notice.
 SELECT sqlc.embed(users), l.tg_id, CAST(COALESCE(g.left_bytes, 0) AS BIGINT) AS grants_left
 FROM tg_links l
 JOIN users ON users.id = l.user_id
@@ -186,10 +191,13 @@ LEFT JOIN (SELECT user_id, SUM(remaining) AS left_bytes FROM traffic_grants
            WHERE pool_id IS NULL AND remaining > 0 AND (expires_at IS NULL OR expires_at > sqlc.arg(now)::bigint)
            GROUP BY user_id) g ON g.user_id = users.id
 WHERE COALESCE(c.blocked, 0) = 0
+  AND NOT EXISTS (SELECT 1 FROM user_starts s WHERE s.user_id = users.id)
 ORDER BY users.id;
 
--- name: TgNoticeSent :one
-SELECT EXISTS (SELECT 1 FROM tg_notices WHERE user_id = $1 AND kind = $2 AND period = $3);
+-- name: ListTgNoticesOf :many
+-- The notices told to these subscriptions, as long as they are remembered: one read for a
+-- round of notices.
+SELECT user_id, kind, period FROM tg_notices WHERE user_id = ANY(sqlc.arg(user_ids)::bigint[]);
 
 -- name: InboundEventsAfter :many
 -- The automatic changes after a cursor, oldest first, a page at a time.

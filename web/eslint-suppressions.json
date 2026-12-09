@@ -1,0 +1,340 @@
+{
+  "src/admin/pages/addons-catalog.tsx": {
+    "complexity": {
+      "count": 2
+    }
+  },
+  "src/admin/pages/addons-installed.tsx": {
+    "complexity": {
+      "count": 2
+    }
+  },
+  "src/admin/pages/custom-fields.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/dashboard.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/inbound/add.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/inbound/copy.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/inbound/edit-model.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/inbound/schema-form.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/inbound/schema-model.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/inbound/xhttp.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/login.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/market-dialogs.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/node-check.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/node-warp.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/nodes/cert-tab.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/nodes/profiles-drawer.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/packages.tsx": {
+    "complexity": {
+      "count": 2
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/promocodes.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/server-routing/model.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/settings/general.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/settings/identities.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/settings/import.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/settings/routing/index.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/settings/routing/model.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/settings/security-presets.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/settings/sub-domain.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/settings/sub-install.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/settings/sub-page.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/settings/sub-page/app-editor.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/settings/sub-page/brand.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/settings/sub-page/look.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/settings/sub-templates/text-editor.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/settings/subscription.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/settings/support.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/tariffs.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/tariffs/drawer.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/tariffs/model.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/telegram/connect.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/telegram/preview.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/user-create/drawer.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/user/devices.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/user/limit-picker.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/user/sites.tsx": {
+    "complexity": {
+      "count": 2
+    }
+  },
+  "src/admin/pages/users.tsx": {
+    "complexity": {
+      "count": 3
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/admin/pages/webhooks/form.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/admin/palette.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/admin/router.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/api/client.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/api/hooks/users.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/components/acme.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/components/chart.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/components/manifest-form.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/lib/markdown.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/sub/browser-shop.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/sub/devices.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/sub/main.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/sub/shop.tsx": {
+    "complexity": {
+      "count": 2
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/sub/view.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  }
+}

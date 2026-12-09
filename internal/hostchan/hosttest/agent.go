@@ -1,8 +1,9 @@
 // Package hosttest plays the host's terminal agent (`mikan terminal-agent`) for the tests of
 // the packages that open a support terminal: it takes support/terminal/request the way the
 // agent does, makes the unix socket, says hello, echoes what is typed, notes window sizes and
-// ends its session on the revocation marker, on a closed stream or when told to. It runs no
-// shell.
+// ends its session on the revocation marker, on a closed stream or when told to; told the
+// host does not allow the terminal, it turns requests down in support/terminal-refused. It
+// runs no shell.
 package hosttest
 
 import (
@@ -37,6 +38,7 @@ type Agent struct {
 	requests []Request
 	sessions chan *Session
 	paused   bool
+	off      bool // the host does not allow the terminal: requests are turned down
 }
 
 // MakeLayout makes support/terminal/ and support/recordings/ in dir, as mikan update does.
@@ -64,6 +66,14 @@ func Start(t *testing.T, dir string) *Agent {
 func (a *Agent) Pause(p bool) {
 	a.mu.Lock()
 	a.paused = p
+	a.mu.Unlock()
+}
+
+// TerminalOff makes the agent turn requests down as a host that does not allow the terminal
+// does: it takes each away and names its socket in support/terminal-refused.
+func (a *Agent) TerminalOff(off bool) {
+	a.mu.Lock()
+	a.off = off
 	a.mu.Unlock()
 }
 
@@ -95,7 +105,7 @@ func (a *Agent) loop(stop <-chan struct{}) {
 		case <-time.After(3 * time.Millisecond):
 		}
 		a.mu.Lock()
-		paused := a.paused
+		paused, off := a.paused, a.off
 		a.mu.Unlock()
 		if paused {
 			continue
@@ -112,6 +122,10 @@ func (a *Agent) loop(stop <-chan struct{}) {
 		a.mu.Lock()
 		a.requests = append(a.requests, r)
 		a.mu.Unlock()
+		if off {
+			a.refuse(r)
+			continue
+		}
 		ln, err := net.Listen("unix", filepath.Join(a.dir, "support", r.Socket))
 		if err != nil {
 			a.t.Errorf("fake agent: %v", err)
@@ -121,25 +135,30 @@ func (a *Agent) loop(stop <-chan struct{}) {
 	}
 }
 
+// refuse writes the agent's refusal of r, whole or not at all, as the agent does.
+func (a *Agent) refuse(r Request) {
+	raw, _ := json.Marshal(map[string]any{"socket": r.Socket, "reason": "terminal_off", "at": time.Now().Unix()})
+	path := filepath.Join(a.dir, "support", "terminal-refused")
+	if err := os.WriteFile(path+".tmp", raw, 0o644); err != nil {
+		a.t.Errorf("fake agent: %v", err)
+		return
+	}
+	if err := os.Rename(path+".tmp", path); err != nil {
+		a.t.Errorf("fake agent: %v", err)
+	}
+}
+
 // Session is one session as the agent sees it.
 type Session struct {
 	Req Request
 	// Typed collects what arrived as data frames.
 	mu      sync.Mutex
-	typed   strings.Builder
 	sizes   [][2]int
 	conn    net.Conn
 	closed  chan struct{}
 	endWith chan string
 	// Recording is the name the agent said in its hello.
 	Recording string
-}
-
-// Typed is everything the other side typed so far.
-func (s *Session) Typed() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.typed.String()
 }
 
 // Sizes are the window sizes it was told, cols and rows.
@@ -158,13 +177,6 @@ func (s *Session) End(reason string) {
 	case s.endWith <- reason:
 	default:
 	}
-}
-
-// Say sends the other side a data frame, as the shell's output.
-func (s *Session) Say(text string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	_ = hostchan.WriteFrame(s.conn, hostchan.FrameData, []byte(text))
 }
 
 func (a *Agent) serve(ln net.Listener, r Request, stop <-chan struct{}) {
@@ -221,7 +233,6 @@ func (a *Agent) serve(ln net.Listener, r Request, stop <-chan struct{}) {
 			switch f.kind {
 			case hostchan.FrameData:
 				s.mu.Lock()
-				s.typed.Write(f.payload)
 				_ = hostchan.WriteFrame(conn, hostchan.FrameData, append([]byte("echo:"), f.payload...))
 				s.mu.Unlock()
 			case hostchan.FrameResize:

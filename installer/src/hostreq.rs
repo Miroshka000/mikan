@@ -51,12 +51,35 @@ pub fn take(dir: &Dir) -> Result<Option<Request>> {
 /// The same for a request with a body of its own (the terminal's): the file's bytes, taken
 /// the same way. None when there is none, or it is not a small regular file.
 pub fn take_bytes(dir: &Dir) -> Result<Option<Vec<u8>>> {
+    Ok(match take_file(dir)? {
+        Taken::Bytes(data) => Some(data),
+        Taken::Nothing | Taken::Bad(_) => None,
+    })
+}
+
+/// A request file, as take_file found it.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Taken {
+    Nothing,
+    Bytes(Vec<u8>),
+    /// Not a small regular file (a link, a directory, a FIFO, a size nobody writes): why.
+    Bad(String),
+}
+
+/// Takes the request file of dir, whatever it is: it goes first, so that the unit watching
+/// for it does not fire again and again (the update's request too, update/exchange.rs, which tells the panel why
+/// a bad one is refused).
+pub fn take_file(dir: &Dir) -> Result<Taken> {
     if !dir.exists("request") {
-        return Ok(None);
+        return Ok(Taken::Nothing);
     }
     let read = dir.read("request", REQUEST_LIMIT);
     dir.discard("request")?;
-    Ok(read.ok().flatten())
+    Ok(match read {
+        Ok(Some(data)) => Taken::Bytes(data),
+        Ok(None) => Taken::Nothing,
+        Err(e) => Taken::Bad(format!("{e:#}")),
+    })
 }
 
 /// The request in a file's bytes: JSON with an optional "id". Anything that is not a JSON
@@ -76,15 +99,9 @@ pub fn valid_id(id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testdir::tmpdir;
     use std::fs;
     use std::os::unix::fs::symlink;
-
-    fn tmpdir(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("hostreq-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(&d).unwrap();
-        d
-    }
 
     #[test]
     fn a_request_names_nothing_but_an_id() {

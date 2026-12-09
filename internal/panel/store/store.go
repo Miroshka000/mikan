@@ -74,18 +74,30 @@ func ParseDatabaseURL(dsn string) (*pgx.ConnConfig, error) {
 	return cfg, nil
 }
 
-func Open(ctx context.Context, dataDir string) (*Store, error) {
+// LocalNode is the id of the panel's own node: the row the store makes on opening, unless
+// the panel is installed without one (Options.LocalNodeOff). Remote nodes start at 2.
+const LocalNode int64 = 1
+
+// Options are what a panel's process opens its store with.
+type Options struct {
+	// LocalNodeOff is a panel installed without a node of its own (MIKAN_LOCAL_NODE=off):
+	// the row of node LocalNode is not made. One that is there already (a backup of a panel
+	// with its node) stays.
+	LocalNodeOff bool
+}
+
+func Open(ctx context.Context, dataDir string, o Options) (*Store, error) {
 	dsn, err := DatabaseURL()
 	if err != nil {
 		return nil, err
 	}
-	return OpenPostgres(ctx, dataDir, dsn)
+	return OpenPostgres(ctx, dataDir, dsn, o)
 }
 
 // OpenPostgres refuses data still in SQLite (checkLegacy): such a server goes through
 // 0.5.0.4 first, which moves them.
-func OpenPostgres(ctx context.Context, dataDir, dsn string) (*Store, error) {
-	if err := prepareSchema(ctx, dataDir, dsn); err != nil {
+func OpenPostgres(ctx context.Context, dataDir, dsn string, o Options) (*Store, error) {
+	if err := prepareSchema(ctx, dataDir, dsn, o); err != nil {
 		return nil, err
 	}
 	return openRuntime(ctx, dsn, nil)
@@ -112,7 +124,7 @@ func OpenMigrated(ctx context.Context, dsn string, cleanup func() error) (*Store
 
 // prepareSchema checks and migrates on maintenance connections: a migration may run
 // longer than a runtime statement may.
-func prepareSchema(ctx context.Context, dataDir, dsn string) error {
+func prepareSchema(ctx context.Context, dataDir, dsn string, o Options) error {
 	conn, err := openMaintenance(ctx, dsn)
 	if err != nil {
 		return err
@@ -123,6 +135,9 @@ func prepareSchema(ctx context.Context, dataDir, dsn string) error {
 	}
 	if err := migrateUp(ctx, conn, postgresFS); err != nil {
 		return err
+	}
+	if o.LocalNodeOff {
+		return nil
 	}
 	return ensureLocalNode(ctx, conn)
 }
@@ -136,7 +151,7 @@ func openRuntime(ctx context.Context, dsn string, cleanup func() error) (*Store,
 }
 
 func ensureLocalNode(ctx context.Context, conn *sql.DB) error {
-	_, err := conn.ExecContext(ctx, "INSERT INTO nodes(id,created_at,updated_at) VALUES(1,$1,$1) ON CONFLICT(id) DO NOTHING", time.Now().Unix())
+	_, err := conn.ExecContext(ctx, "INSERT INTO nodes(id,created_at,updated_at) VALUES($1,$2,$2) ON CONFLICT(id) DO NOTHING", LocalNode, time.Now().Unix())
 	return err
 }
 
@@ -275,7 +290,7 @@ func postgresProvider(ctx context.Context, conn *sql.DB, fsys fs.FS) (*goose.Pro
 	if err != nil {
 		return nil, err
 	}
-	p, err := goose.NewProvider(goose.DialectPostgres, conn, fsys, goose.WithSessionLocker(locker))
+	p, err := goose.NewProvider(goose.DialectPostgres, conn, fsys, goose.WithSessionLocker(locker), goose.WithGoMigrations(goMigrations()...))
 	if err != nil {
 		return nil, fmt.Errorf("PostgreSQL migrations: %w", err)
 	}
@@ -285,12 +300,33 @@ func postgresProvider(ctx context.Context, conn *sql.DB, fsys fs.FS) (*goose.Pro
 	if err != nil {
 		return nil, fmt.Errorf("PostgreSQL migration versions: %w", err)
 	}
-	sources := p.ListSources()
-	target := sources[len(sources)-1].Version
+	target := latestOf(p)
 	if current > target {
 		return nil, fmt.Errorf("PostgreSQL schema %d is newer than this binary supports (%d); downgrade refused", current, target)
 	}
 	return p, nil
+}
+
+// goMigrations are the migrations written in Go, beside the SQL files of postgresFS: the
+// schema's versions are both together, and nothing may count the files alone.
+func goMigrations() []*goose.Migration {
+	return []*goose.Migration{hostsMigration()}
+}
+
+// latestOf is the highest version p migrates to, SQL or Go (ListSources is in order).
+func latestOf(p *goose.Provider) int64 {
+	sources := p.ListSources()
+	return sources[len(sources)-1].Version
+}
+
+// LatestMigration is the schema version this binary migrates conn's database to: its
+// latest migration, SQL or Go, the version a database is at after Migrate or a restore.
+func LatestMigration(ctx context.Context, conn *sql.DB) (int64, error) {
+	p, err := postgresProvider(ctx, conn, postgresFS)
+	if err != nil {
+		return 0, err
+	}
+	return latestOf(p), nil
 }
 
 func (s *Store) Close() error {

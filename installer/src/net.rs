@@ -1,7 +1,7 @@
 //! The world outside: the server's public address, public DNS over HTTPS and downloads.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
@@ -34,7 +34,10 @@ pub fn get_opt(url: &str, limit: u64) -> Result<Option<Vec<u8>>> {
             Err(e) => return Err(e).with_context(|| format!("GET {url}")),
         }
     }
-    Err(last.expect("an attempt was made")).with_context(|| format!("GET {url}"))
+    match last {
+        Some(e) => Err(e).with_context(|| format!("GET {url}")),
+        None => bail!("GET {url}: no attempt was made"),
+    }
 }
 
 /// Whether trying again may help: not for a refused request or a body over the limit.
@@ -43,6 +46,21 @@ fn transient(e: &ureq::Error) -> bool {
         ureq::Error::StatusCode(code) => *code >= 500 || *code == 429,
         ureq::Error::BodyExceedsLimit(_) | ureq::Error::BadUri(_) | ureq::Error::Http(_) | ureq::Error::InvalidProxyUrl => false,
         _ => true,
+    }
+}
+
+/// get_opt for a question that must not keep its asker waiting (`mikan status`): one try,
+/// whatever is left until deadline for it, an error at once when nothing is left.
+pub fn get_until(url: &str, limit: u64, deadline: Instant) -> Result<Option<Vec<u8>>> {
+    let left = deadline.saturating_duration_since(Instant::now());
+    if left.is_zero() {
+        bail!("GET {url}: no time left to ask");
+    }
+    let read = agent(left, false).get(url).call().and_then(|mut resp| resp.body_mut().with_config().limit(limit).read_to_vec());
+    match read {
+        Ok(body) => Ok(Some(body)),
+        Err(ureq::Error::StatusCode(404)) => Ok(None),
+        Err(e) => Err(e).with_context(|| format!("GET {url}")),
     }
 }
 
@@ -146,8 +164,9 @@ pub fn check_domain(domain: &str, server: Ipv4Addr) -> DomainCheck {
             })
             .collect();
         let aaaa = s.spawn(|| doh(RESOLVERS[0].1, domain, AAAA).map(|ips| v6(&ips)).unwrap_or_default());
-        let answers: Vec<_> = asks.into_iter().map(|h| h.join().expect("a DNS lookup panicked")).collect();
-        (answers, aaaa.join().expect("a DNS lookup panicked"))
+        // A lookup that panicked passes its panic on, as an unjoined thread of the scope would.
+        let answers: Vec<_> = asks.into_iter().map(|h| h.join().unwrap_or_else(|p| std::panic::resume_unwind(p))).collect();
+        (answers, aaaa.join().unwrap_or_else(|p| std::panic::resume_unwind(p)))
     });
     judge(domain, server, &crate::system::global_ipv6(), &answers, &aaaa)
 }
@@ -258,6 +277,32 @@ mod tests {
 
     fn both(ips: &[Ipv4Addr]) -> Vec<(&'static str, Result<Vec<Ipv4Addr>, String>)> {
         vec![("Cloudflare", Ok(ips.to_vec())), ("Google", Ok(ips.to_vec()))]
+    }
+
+    // A server that takes the connection and never answers (GitHub cut off silently): one
+    // try, given up at the deadline; past it, not even a connection.
+    #[test]
+    fn a_question_with_a_deadline_is_asked_once_and_given_up_in_time() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/index.json", listener.local_addr().unwrap());
+        let accepted = Arc::new(AtomicUsize::new(0));
+        let count = accepted.clone();
+        std::thread::spawn(move || {
+            let mut held = Vec::new();
+            for conn in listener.incoming().flatten() {
+                count.fetch_add(1, Ordering::SeqCst);
+                held.push(conn);
+            }
+        });
+        let start = Instant::now();
+        assert!(get_until(&url, 1 << 20, start + Duration::from_millis(500)).is_err());
+        assert!(start.elapsed() < Duration::from_secs(5), "{:?}", start.elapsed());
+        assert_eq!(accepted.load(Ordering::SeqCst), 1, "asked once");
+        assert!(get_until(&url, 1 << 20, Instant::now()).is_err());
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(accepted.load(Ordering::SeqCst), 1, "nothing asked past the deadline");
     }
 
     #[test]

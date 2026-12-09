@@ -19,10 +19,10 @@ import (
 )
 
 // Devices binds a subscription to the devices that use it, against resale: a device
-// that sends its hardware id (x-hwid, sent by Happ, Koala Clash, INCY, v2RayTun,
-// FlClashX…) gets keys of its own, so it can be unbound — and cut off — alone. Apps
-// without an id share the user's own keys as one device. The user's device limit is
-// the number of places.
+// that sends its hardware id (X-Hwid; the apps that send it and when are apps.Docs)
+// gets keys of its own, so it can be unbound, and cut off, alone. Apps without an id
+// share the user's own keys as one device. The user's device limit is the number of
+// places.
 type Devices struct {
 	st      *store.Store
 	set     *settings.Settings
@@ -156,8 +156,13 @@ func (d *Devices) bind(ctx context.Context, u db.User, hwid string, in DeviceInf
 	err = d.st.Tx(ctx, func(q *db.Queries) error {
 		// A conflict runs this again: a device an attempt made and rolled back is not made.
 		slot, created = db.Slot{}, false
-		dev, err := q.GetBoundDevice(ctx, db.GetBoundDeviceParams{UserID: u.ID, Hwid: hwid})
-		if err == nil {
+		a, err := admit(ctx, q, u, hwid, now)
+		if err != nil {
+			return err
+		}
+		switch a.verdict {
+		case AdmitKnown:
+			dev := a.dev
 			// Apps do not send every header every time: keep what is known.
 			keep := func(v, old string) string {
 				if v == "" {
@@ -171,55 +176,18 @@ func (d *Devices) bind(ctx context.Context, u db.User, hwid string, in DeviceInf
 			}
 			slot, err = q.GetSlot(ctx, dev.SlotID)
 			return err
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		// A banned device gets nothing, whatever the user's state: banning unbound it, and
-		// it must not take a place again. So does one its subscriber just unbound, until its
-		// pause ends. Only a new device is asked: both remove the device's row in the same
-		// transaction.
-		if hwid != "" {
-			until, err := q.ActiveDeviceBan(ctx, db.ActiveDeviceBanParams{UserID: u.ID, Hwid: hwid, Until: sql.NullInt64{Int64: now, Valid: true}})
-			switch {
-			case err == nil && until.Valid:
-				return &UnboundError{Until: time.Unix(until.Int64, 0).UTC()}
-			case err == nil:
-				return ErrDeviceBanned
-			case !errors.Is(err, sql.ErrNoRows):
-				return err
-			}
-		}
-		// A user who cannot connect (turned off, term over) registers no new device and takes
-		// no slot: the link itself is enough to ask, and it may be in anyone's hands. The
-		// answer is the user's own keys, which the node refuses anyway.
-		if u.Status == "disabled" || (u.ExpiresAt.Valid && d.now().Unix() >= u.ExpiresAt.Int64) {
+		case AdmitInactive:
 			if !u.SlotID.Valid {
 				return errors.New("user has no slot")
 			}
 			slot, err = q.GetSlot(ctx, u.SlotID.Int64)
 			return err
-		}
-		n, err := q.CountBoundDevices(ctx, u.ID)
-		if err != nil {
-			return err
-		}
-		// In the online mode the limit is not about places: any number of devices may
-		// bind, and the nodes turn away the ones past the limit that are online at once
-		// (their addresses, across all the user's slots). Only the ceiling stays.
-		limit := int64(MaxDevices)
-		if u.DeviceLimit.Valid && u.DeviceMode != DeviceModeOnline {
-			limit = u.DeviceLimit.Int64
-		}
-		if n >= limit {
-			return ErrDeviceLimit
-		}
-		if hwid == "" {
+		case AdmitShared:
 			if !u.SlotID.Valid {
 				return errors.New("user has no slot")
 			}
 			slot, err = q.GetSlot(ctx, u.SlotID.Int64)
-		} else {
+		default:
 			slot, err = q.TakeFreeSlot(ctx)
 			if errors.Is(err, sql.ErrNoRows) {
 				return ErrNoSlots
@@ -253,7 +221,7 @@ func emitDevice(ctx context.Context, q *db.Queries, now time.Time, typ string, u
 // UnbindRules (ErrUnbindCooldown past them), and the device they unbound stays out for the
 // rules' pause; the admin unbinds outside them.
 func (d *Devices) Unbind(ctx context.Context, userID, deviceID int64, bySubscriber bool) error {
-	rules, err := LoadUnbindRules(ctx, d.set)
+	rules, err := UnbindRulesOf(ctx, d.st.Q, d.set, userID)
 	if err != nil {
 		return err
 	}
@@ -429,15 +397,45 @@ func (d *Devices) Banned(ctx context.Context, userID int64, hwid string) (bool, 
 	return err == nil && !until.Valid, err
 }
 
+// idleBatch bounds the idle devices one transaction forgets: a backlog goes over a few short
+// transactions, not one serializable transaction over every idle device at once.
+const idleBatch = 100
+
 // ForgetIdle forgets the devices not seen for DeviceIdle and burns their keys: nobody
 // frees the places of devices that were sold, lost or reinstalled, and each took a slot of
 // the pool. It returns how many it forgot.
 func (d *Devices) ForgetIdle(ctx context.Context) (int, error) {
 	now := d.now()
-	n := 0
-	err := d.st.Tx(ctx, func(q *db.Queries) error {
-		n = 0
-		devs, err := q.ListIdleBoundDevices(ctx, now.Add(-DeviceIdle).Unix())
+	total := 0
+	var err error
+	for {
+		var chosen, n int
+		chosen, n, err = d.forgetIdleBatch(ctx, now)
+		total += n
+		if err != nil || chosen < idleBatch {
+			break
+		}
+	}
+	// The batches forgotten before a failure are forgotten all the same.
+	if total > 0 {
+		d.hub.Kick()
+		d.changes.PoliciesChanged()
+	}
+	return total, err
+}
+
+// forgetIdleBatch forgets up to idleBatch of the idle devices and says how many it chose and
+// how many it forgot. They are chosen before the transaction: last_seen has no index, and
+// a scan of the table on a serializable transaction would lock all of it against the devices
+// bound meanwhile. The transaction forgets the chosen ones still idle, by their ids.
+func (d *Devices) forgetIdleBatch(ctx context.Context, now time.Time) (chosen, forgotten int, err error) {
+	before := now.Add(-DeviceIdle).Unix()
+	ids, err := d.st.Q.ListIdleBoundDeviceIDs(ctx, db.ListIdleBoundDeviceIDsParams{Before: before, Lim: idleBatch})
+	if err != nil || len(ids) == 0 {
+		return 0, 0, err
+	}
+	err = d.st.Tx(ctx, func(q *db.Queries) error {
+		devs, err := q.DeleteIdleBoundDevices(ctx, db.DeleteIdleBoundDevicesParams{Ids: ids, Before: before})
 		if err != nil {
 			return err
 		}
@@ -448,21 +446,17 @@ func (d *Devices) ForgetIdle(ctx context.Context) (int, error) {
 					return err
 				}
 			}
-			if err := q.DeleteBoundDevice(ctx, dev.ID); err != nil {
-				return err
-			}
 			if err := emitDevice(ctx, q, now, events.DeviceUnbound, dev.UserID, dev, events.UnboundIdle); err != nil {
 				return err
 			}
-			n++
 		}
+		forgotten = len(devs)
 		return nil
 	})
-	if err == nil && n > 0 {
-		d.hub.Kick()
-		d.changes.PoliciesChanged()
+	if err != nil {
+		return len(ids), 0, err
 	}
-	return n, err
+	return len(ids), forgotten, nil
 }
 
 // burnDevices burns the slots of a user's devices with ids and forgets all devices, telling

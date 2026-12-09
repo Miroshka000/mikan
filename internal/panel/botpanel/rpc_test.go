@@ -28,6 +28,9 @@ type stubBackend struct {
 func (s stubBackend) Owner(_ context.Context, userID int64) (int64, error)      { return userID * 10, s.err }
 func (s stubBackend) Shop() tgbot.Shop                                          { return shop{} }
 func (s stubBackend) Member(context.Context, string, int64, bool) (bool, error) { return true, nil }
+func (s stubBackend) PromoCodes(_ context.Context, tgID int64) (bool, error) {
+	return tgID == 555, s.err
+}
 
 // rpcCall posts a call to the panel's side of the RPC as Remote does and returns the code and
 // the text of the error it is answered with, "" for none: Remote itself calls only the
@@ -71,6 +74,11 @@ func TestRPCErrorsAndMethods(t *testing.T) {
 	if in, err := r.Member(ctx, "@chan", 1, true); err != nil || !in {
 		t.Fatalf("Member: %v %v", in, err)
 	}
+	for tg, want := range map[int64]bool{555: true, 777: false} {
+		if on, err := r.PromoCodes(ctx, tg); err != nil || on != want {
+			t.Fatalf("PromoCodes(%d): %v %v", tg, on, err)
+		}
+	}
 	for _, want := range []error{model.ErrLinkLimit, domain.ErrNotFound, billing.ErrTrialUsed, tgate.ErrLinkExpired} {
 		_, err := serve(stubBackend{err: want}).Owner(ctx, 1)
 		if !errors.Is(err, want) {
@@ -83,7 +91,7 @@ func TestRPCErrorsAndMethods(t *testing.T) {
 	}
 	// Not a method of the interfaces: refused, whatever the backend has.
 	h := RPCHandler(stubBackend{})
-	for _, m := range []string{"Shop", "Shop.Close", "store", "Owners", "String", "Notices", "NoticeSent", "NoticeDelivered", "PruneNotices", "BroadcastTargets"} {
+	for _, m := range []string{"Shop", "Shop.Close", "store", "Owners", "String", "Notices", "NoticesTold", "NoticeDelivered", "PruneNotices", "BroadcastTargets"} {
 		if code, msg := rpcCall(h, m); code == "" || !strings.Contains(code, "no_method") && !strings.Contains(msg, "no method") {
 			t.Fatalf("%s: %q %q", m, code, msg)
 		}

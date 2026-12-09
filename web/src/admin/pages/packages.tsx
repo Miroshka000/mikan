@@ -4,20 +4,22 @@
 // to expire first.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Archive, Pencil } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
-import { api, errorText, unwrap, type Inbound, type Schemas } from "../../api/client";
+import { useState, type FormEvent } from "react";
+import { api, unwrap, type Inbound, type Schemas } from "../../api/client";
 import { onFormError } from "../../lib/fields";
 import { qk, useInbounds, usePackages, usePaymentSettings, usePools, useTariffs } from "../../api/hooks";
-import { Confirm, Drawer, DrawerFooter } from "../../components/overlay";
+import { Drawer, DrawerFooter, useConfirmAction } from "../../components/overlay";
 import { QueryBoundary } from "../../components/query";
 import { useToast } from "../../components/toast";
 import { Field, Pill, Segmented, Skeleton } from "../../components/ui";
 import { SwitchRow } from "../../components/switch";
 import { t } from "../../i18n";
 import { bytes, days as daysText, GiB, rubles } from "../../lib/format";
-import { isKopecks, isLifetimeDays, isStars, isTrafficGB, LIFETIME_DAYS_PRESETS, parseDecimal, rubKopecks } from "../../lib/validate";
+import { useRecordDrawer } from "../../lib/opening";
+import { isKopecks, isLifetimeDays, isStars, isTrafficGB, LIFETIME_DAYS_PRESETS, parseDecimal, parseHundredths } from "../../lib/validate";
 import { canBuy, fitsTariff, quotasOf } from "./sale-rules";
 import { CardHead } from "../../components/layout";
+import { Select } from "../../components/select";
 
 type Package = Schemas["PackageView"];
 type Pool = Schemas["PoolView"];
@@ -58,18 +60,16 @@ export function PackagesCard({ creating, onCreateClose }: { creating: boolean; o
   const tariffs = useTariffs();
   const inbounds = useInbounds();
   const selling = usePaymentSettings().data?.enabled === true;
-  const qc = useQueryClient();
-  const toast = useToast();
   const [edit, setEdit] = useState<Package | "new" | null>(null);
-  const [archive, setArchive] = useState<Package | null>(null);
-  const remove = useMutation({
-    mutationFn: (id: number) => unwrap(api.DELETE("/api/v1/packages/{id}", { params: { path: { id } } })),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk.packages });
-      setArchive(null);
-      toast.ok(t("packages.archived"));
-    },
-    onError: (e) => toast.error(errorText(e)),
+  const editor = useRecordDrawer(creating ? "new" : edit);
+  const archive = useConfirmAction({
+    mutationFn: (p: Package) => unwrap(api.DELETE("/api/v1/packages/{id}", { params: { path: { id: p.id } } })),
+    invalidate: [qk.packages],
+    okText: () => t("packages.archived"),
+    title: (p) => t("packages.archiveTitle", { name: p.name }),
+    // Archiving takes the package off the tariffs' gifts too (Packages.Archive): say whose.
+    text: (p) => [t("packages.archiveText"), ...(giftIn(p, tariffs.data).length ? [t("packages.archiveGifts", { names: giftIn(p, tariffs.data).join(", ") })] : [])].join(" "),
+    confirm: t("tariffs.archiveConfirm"),
   });
 
   return (
@@ -106,7 +106,7 @@ export function PackagesCard({ creating, onCreateClose }: { creating: boolean; o
                     <button type="button" className="icon-btn" aria-label={t("packages.editLabel", { name: p.name })} onClick={() => setEdit(p)}>
                       <Pencil size={16} />
                     </button>
-                    <button type="button" className="icon-btn" aria-label={t("packages.archiveLabel", { name: p.name })} onClick={() => setArchive(p)}>
+                    <button type="button" className="icon-btn" aria-label={t("packages.archiveLabel", { name: p.name })} onClick={() => archive.ask(p)}>
                       <Archive size={16} />
                     </button>
                   </div>
@@ -116,84 +116,68 @@ export function PackagesCard({ creating, onCreateClose }: { creating: boolean; o
           )
         }
       </QueryBoundary>
-      <PackageDrawer
-        pkg={creating ? "new" : edit}
-        pools={pools.data ?? []}
-        tariffs={tariffs.data ?? []}
-        inbounds={inbounds.data}
-        selling={selling}
-        onClose={() => {
-          setEdit(null);
-          onCreateClose();
-        }}
-      />
-      <Confirm
-        open={!!archive}
-        onOpenChange={(v) => !v && setArchive(null)}
-        title={t("packages.archiveTitle", { name: archive?.name ?? "" })}
-        // Archiving takes the package off the tariffs' gifts too (Packages.Archive): say whose.
-        text={[t("packages.archiveText"), ...(archive && giftIn(archive, tariffs.data).length ? [t("packages.archiveGifts", { names: giftIn(archive, tariffs.data).join(", ") })] : [])].join(" ")}
-        confirm={t("tariffs.archiveConfirm")}
-        loading={remove.isPending}
-        onConfirm={() => archive && remove.mutate(archive.id)}
-      />
+      {editor.record ? (
+        <PackageDrawer
+          key={editor.key}
+          pkg={editor.record}
+          open={editor.open}
+          onClosed={editor.onClosed}
+          pools={pools.data ?? []}
+          tariffs={tariffs.data ?? []}
+          inbounds={inbounds.data}
+          selling={selling}
+          onClose={() => {
+            setEdit(null);
+            onCreateClose();
+          }}
+        />
+      ) : null}
+      {archive.dialog}
     </section>
   );
 }
 
+/** A new package, or one to change: mounted anew at each opening (useRecordDrawer), its form starts from pkg. */
 function PackageDrawer({
   pkg,
+  open,
+  onClose,
+  onClosed,
   pools,
   tariffs,
   inbounds,
   selling,
-  onClose,
 }: {
-  pkg: Package | "new" | null;
+  pkg: Package | "new";
+  open: boolean;
+  onClose: () => void;
+  onClosed: () => void;
   pools: Pool[];
   tariffs: Tariff[];
   inbounds: Inbound[] | undefined;
   selling: boolean;
-  onClose: () => void;
 }) {
   const qc = useQueryClient();
   const toast = useToast();
-  const [name, setName] = useState("");
-  const [gb, setGb] = useState("50");
-  const [pool, setPool] = useState(0);
-  const [lifetime, setLifetime] = useState<Lifetime>("used");
-  const [days, setDays] = useState("30");
-  const [stars, setStars] = useState("");
-  const [rub, setRub] = useState("");
-  const [onSale, setOnSale] = useState(false);
+  const p = pkg === "new" ? null : pkg;
+  const [name, setName] = useState(p?.name ?? "");
+  const [gb, setGb] = useState(p ? String(+(p.bytes / GiB).toFixed(2)) : "50");
+  const [pool, setPool] = useState(p?.pool_id ?? 0);
+  const [lifetime, setLifetime] = useState<Lifetime>(p?.lifetime ?? "used");
+  const [days, setDays] = useState(String(p?.days || 30));
+  const [stars, setStars] = useState(p?.price_stars != null ? String(p.price_stars) : "");
+  const [rub, setRub] = useState(p?.price_rub != null ? String(p.price_rub / 100) : "");
+  const [onSale, setOnSale] = useState(p?.on_sale ?? false);
   // Sold to the chosen tariffs only (some), or to every tariff it fits.
-  const [some, setSome] = useState(false);
-  const [chosen, setChosen] = useState<Set<number>>(new Set());
+  const [some, setSome] = useState((p?.tariffs.length ?? 0) > 0);
+  const [chosen, setChosen] = useState<Set<number>>(() => new Set(p?.tariffs ?? []));
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  useEffect(() => {
-    if (!pkg) return;
-    const p = pkg === "new" ? null : pkg;
-    setName(p?.name ?? "");
-    setGb(p ? String(+(p.bytes / GiB).toFixed(2)) : "50");
-    setPool(p?.pool_id ?? 0);
-    setLifetime(p?.lifetime ?? "used");
-    setDays(String(p?.days || 30));
-    setStars(p?.price_stars != null ? String(p.price_stars) : "");
-    setRub(p?.price_rub != null ? String(p.price_rub / 100) : "");
-    setOnSale(p?.on_sale ?? false);
-    setSome((p?.tariffs.length ?? 0) > 0);
-    setChosen(new Set(p?.tariffs ?? []));
-    setErrors({});
-  }, [pkg]);
-
   const save = useMutation({
-    mutationFn: (body: Schemas["PackageBody"]) =>
-      pkg === "new" || !pkg ? unwrap(api.POST("/api/v1/packages", { body })) : unwrap(api.PUT("/api/v1/packages/{id}", { params: { path: { id: pkg.id } }, body })),
+    mutationFn: (body: Schemas["PackageBody"]) => (p ? unwrap(api.PUT("/api/v1/packages/{id}", { params: { path: { id: p.id } }, body })) : unwrap(api.POST("/api/v1/packages", { body }))),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: qk.packages });
-      toast.ok(pkg === "new" ? t("packages.created") : t("packages.saved"));
-      onClose();
+      toast.ok(p ? t("packages.saved") : t("packages.created"));
     },
     onError: (e) => {
       onFormError(e, toast, setErrors);
@@ -211,7 +195,7 @@ function PackageDrawer({
     const gbN = parseDecimal(gb);
     const daysN = Number(days);
     const starsN = Number(stars);
-    const rubN = rubKopecks(rub);
+    const rubN = parseHundredths(rub);
     if (!name.trim()) errs.name = t("packages.errName");
     if (!isTrafficGB(gbN)) errs.bytes = t("errors.api.bad_bytes");
     if (lifetime === "days" && !isLifetimeDays(daysN)) errs.days = t("errors.api.bad_days");
@@ -221,26 +205,29 @@ function PackageDrawer({
     if (some && chosen.size === 0) errs.tariffs = t("packages.errTariffs");
     setErrors(errs);
     if (Object.keys(errs).length) return;
-    save.mutate({
+    const body: Schemas["PackageBody"] = {
       name: name.trim(),
       bytes: Math.round(gbN * GiB),
       pool_id: pool || undefined,
       lifetime,
       days: lifetime === "days" ? daysN : undefined,
       price_stars: stars.trim() ? starsN : undefined,
-      price_rub: rub.trim() ? rubN : undefined,
+      price_rub: rubN ?? undefined,
       on_sale: onSale,
       tariffs: some ? [...chosen] : [],
       // PUT replaces the package: keep its place in the list.
-      sort: pkg && pkg !== "new" ? pkg.sort : undefined,
-    });
+      sort: p?.sort,
+    };
+    // The drawer shuts by the mutate's own callback: a late answer of an opening gone shuts nothing.
+    save.mutate(body, { onSuccess: onClose });
   };
 
   return (
     <Drawer
-      open={!!pkg}
+      open={open}
       onOpenChange={(v) => !v && onClose()}
-      title={pkg === "new" ? t("packages.new") : t("packages.edit")}
+      onClosed={onClosed}
+      title={p ? t("packages.edit") : t("packages.new")}
       meta={t("packages.drawerMeta")}
       footer={
         <DrawerFooter form="package-form" onCancel={onClose} loading={save.isPending}>
@@ -259,14 +246,14 @@ function PackageDrawer({
           </div>
         </Field>
         <Field label={t("packages.target")} htmlFor="pk-pool" hint={t("packages.targetHint")} error={errors.pool_id}>
-          <select id="pk-pool" className="input max-w-[320px]" value={pool} onChange={(e) => setPool(Number(e.target.value))}>
+          <Select id="pk-pool" className="input max-w-[320px]" value={pool} onChange={(e) => setPool(Number(e.target.value))}>
             <option value={0}>{t("pools.mainTraffic")}</option>
             {pools.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
               </option>
             ))}
-          </select>
+          </Select>
         </Field>
         {tariffs.length ? (
           <Field label={t("packages.tariffs")} hint={some ? t("packages.tariffsHint") : undefined} error={errors.tariffs}>

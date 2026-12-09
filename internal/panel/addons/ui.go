@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"path"
 	"regexp"
+	"strings"
 	"time"
 	"unicode/utf8"
 )
@@ -127,10 +129,31 @@ var pageRequestHeaders = []string{"Accept", "Accept-Language", "If-None-Match", 
 // redirects or changes the panel's own security headers.
 var pageResponseHeaders = []string{"Content-Type", "Cache-Control", "ETag", "Last-Modified"}
 
-// Page fetches GET /ui/<name> of the served addon a with its token. hdr is the browser's
-// request: only pageRequestHeaders of it go on.
+// ErrPagePath is a name of a file of the pages that is no plain path under /ui/.
+var ErrPagePath = errors.New("addon_page_path")
+
+// PagePath is the addon's path of a file of its pages, /ui/<name>, and whether name is one: a
+// plain relative path that stays under /ui/ ("" for the entry /ui/ itself, a trailing slash
+// for a directory). A ".." or "." segment, an empty one ("//") or a leading slash is refused
+// whatever router stands in front: the frame's own addresses never have them, and the
+// addon's router may not clean them away.
+func PagePath(name string) (string, bool) {
+	p := "/ui/" + name
+	clean := path.Clean(p)
+	if strings.HasSuffix(p, "/") && clean != "/" {
+		clean += "/"
+	}
+	return p, clean == p && strings.HasPrefix(p, "/ui/")
+}
+
+// Page fetches GET /ui/<name> of the served addon a with its token (PagePath, else
+// ErrPagePath). hdr is the browser's request: only pageRequestHeaders of it go on.
 func (m *Manager) Page(ctx context.Context, a Installed, name, rawQuery string, hdr http.Header) (PageFile, error) {
-	u := url.URL{Scheme: "http", Host: a.Listen, Path: "/ui/" + name, RawQuery: rawQuery}
+	p, ok := PagePath(name)
+	if !ok {
+		return PageFile{}, ErrPagePath
+	}
+	u := url.URL{Scheme: "http", Host: a.Listen, Path: p, RawQuery: rawQuery}
 	fwd := http.Header{}
 	for _, k := range pageRequestHeaders {
 		if v := hdr.Get(k); v != "" {

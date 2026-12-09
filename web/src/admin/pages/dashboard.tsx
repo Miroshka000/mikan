@@ -1,20 +1,25 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Plus, ShieldCheck } from "lucide-react";
 import { useMemo, useState } from "react";
-import { errorText, type Overview, type User } from "../../api/client";
-import { onePeriod, useInbounds, useNode, useNodes, useNodeShares, useOverview, userActions, useServerTraffic, useUserMutation, useUsers } from "../../api/hooks";
+import { api, errorText, unwrap, type NodeMode, type Overview, type User } from "../../api/client";
+import { onePeriod, qk, useInbounds, useLocalNode, useNode, useNodes, useNodeShares, useOverview, userActions, useServerTraffic, useSettings, useUserMutation, useUsers } from "../../api/hooks";
+import { useSupportMode } from "../../api/support";
 import { buckets, TrafficChart, type Range } from "../../components/chart";
 import { QueryBoundary, StaleNotice } from "../../components/query";
+import { SwitchRow } from "../../components/switch";
 import { useToast } from "../../components/toast";
 import { Avatar, Bar, Button, ErrorState, PageHeader, Pill, Segmented, Skeleton, StatePill } from "../../components/ui";
 import { getLocale, t } from "../../i18n";
 import { bits, bytes, dateShort, expiryText, maskedAs, num, uptime } from "../../lib/format";
 import { nodeLabel } from "../../lib/node-label";
+import { nodesHealth, ownNode, runningNodes } from "../../lib/local-node";
 import { CardHead } from "../../components/layout";
+import { NodeTrafficDrawer } from "./node-traffic";
+import { NodeStatus } from "./nodes/status";
 
 export function Dashboard() {
-  const node = useNode();
-  const status = node.data ? (node.data.ok ? t("dashboard.statusOk") : t("dashboard.statusDown")) : t("dashboard.statusChecking");
+  const status = useServerStatus();
   const today = new Intl.DateTimeFormat(getLocale(), { weekday: "long", day: "numeric", month: "long" }).format(new Date());
   return (
     <>
@@ -28,6 +33,7 @@ export function Dashboard() {
           </Link>
         }
       />
+      <ModeWizardCard />
       <Kpis />
       {/* The chart and under it the subscriptions to attend to and the top users; the server
           card has the column beside them and is exactly as tall (its protocols scroll), and
@@ -44,6 +50,125 @@ export function Dashboard() {
       </div>
       <NodeTrafficCard />
     </>
+  );
+}
+
+/** The header's word on the servers: the panel's own node, or on a panel installed alone how its nodes answer. */
+function useServerStatus(): string {
+  const localNode = useLocalNode();
+  const node = useNode(localNode);
+  const nodes = useNodes();
+  if (localNode) return node.data ? (node.data.ok ? t("dashboard.statusOk") : t("dashboard.statusDown")) : t("dashboard.statusChecking");
+  if (!nodes.data) return t("dashboard.statusChecking");
+  const { total, down } = nodesHealth(nodes.data, false);
+  if (total === 0) return t("dashboard.statusNoNodes");
+  return down > 0 ? t("dashboard.statusNodesDown", { down, total }) : t("dashboard.statusOk");
+}
+
+const WIZARD_MODES: readonly NodeMode[] = ["auto", "manual", "expert"];
+
+/** First-login prompt on fresh installs to pick Auto / Manual / Expert mode without touching the CLI. */
+function ModeWizardCard() {
+  const operator = useSupportMode();
+  const settings = useSettings();
+  const nodes = useNodes();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [picked, setPicked] = useState<NodeMode | null>(null);
+  const [createDefaults, setCreateDefaults] = useState(true);
+  const [clearDefaults, setClearDefaults] = useState(false);
+
+  const localNode = ownNode(nodes.data, useLocalNode());
+  const s = settings.data;
+
+  const dismiss = useMutation({
+    mutationFn: () => unwrap(api.PATCH("/api/v1/settings", { body: { node_mode_wizard_done: true } })),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: qk.settings });
+    },
+    onError: (e) => toast.error(errorText(e)),
+  });
+
+  const apply = useMutation({
+    // The own node first: the wizard counts as done only once its mode is there, so a node
+    // that refused it leaves the wizard to try again.
+    mutationFn: async (mode: NodeMode) => {
+      if (localNode) {
+        const wantCreate = mode === "auto" && createDefaults && (localNode.missing_defaults?.length ?? 0) > 0;
+        const wantClear = mode !== "auto" && clearDefaults;
+        if (localNode.mode !== mode || wantCreate || wantClear) {
+          await unwrap(
+            api.PATCH("/api/v1/nodes/{id}", {
+              params: { path: { id: localNode.id } },
+              body: {
+                mode,
+                ...(wantCreate ? { create_defaults: true } : {}),
+                ...(wantClear ? { clear_defaults: true } : {}),
+              },
+            }),
+          );
+        }
+      }
+      await unwrap(api.PATCH("/api/v1/settings", { body: { default_node_mode: mode, node_mode_wizard_done: true } }));
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: qk.settings });
+      void qc.invalidateQueries({ queryKey: qk.nodes });
+      void qc.invalidateQueries({ queryKey: qk.inbounds });
+      void qc.invalidateQueries({ queryKey: qk.overview });
+      toast.ok(t("dashboard.modeWizard.saved"));
+    },
+    onError: (e) => toast.error(errorText(e)),
+  });
+
+  if (operator || !s || s.node_mode_wizard_done) return null;
+
+  const mode: NodeMode = picked ?? localNode?.mode ?? s.default_node_mode ?? "auto";
+  const missingDefaults = localNode?.missing_defaults?.length ?? 0;
+
+  return (
+    <section className="card glass reveal mb-6" style={{ "--i": 0 } as React.CSSProperties}>
+      <CardHead title={t("dashboard.modeWizard.title")} sub={t("dashboard.modeWizard.sub")} />
+      <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label={t("dashboard.modeWizard.title")}>
+        {WIZARD_MODES.map((m) => (
+          <button key={m} type="button" role="radio" aria-checked={mode === m} className="opt" disabled={apply.isPending || dismiss.isPending} onClick={() => setPicked(m)}>
+            <span className="font-semibold">{t(`nodes.mode.${m}`)}</span>
+            <span className="mt-1 block text-xs text-[var(--ink-500)]">{t(`nodes.modeHint.${m}`)}</span>
+          </button>
+        ))}
+      </div>
+      {localNode && mode === "auto" && missingDefaults > 0 ? (
+        <div className="mt-4">
+          <SwitchRow
+            label={t("nodes.createDefaults")}
+            sub={t("nodes.createDefaultsHint", { count: missingDefaults })}
+            checked={createDefaults}
+            disabled={apply.isPending}
+            onChange={setCreateDefaults}
+          />
+        </div>
+      ) : null}
+      {localNode && mode !== "auto" && localNode.mode === "auto" ? (
+        <div className="mt-4">
+          <SwitchRow
+            label={t("dashboard.modeWizard.clearDefaults")}
+            sub={t("dashboard.modeWizard.clearDefaultsHint")}
+            checked={clearDefaults}
+            disabled={apply.isPending}
+            onChange={setClearDefaults}
+          />
+        </div>
+      ) : null}
+      <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+        <Button size="sm" disabled={apply.isPending} loading={dismiss.isPending} onClick={() => dismiss.mutate()}>
+          {t("dashboard.modeWizard.skip")}
+        </Button>
+        {/* Without the nodes read the own node's mode would not change: Apply waits for them. */}
+        <Button size="sm" variant="primary" disabled={dismiss.isPending || !nodes.isSuccess} loading={apply.isPending} onClick={() => apply.mutate(mode)}>
+          {t("dashboard.modeWizard.apply")}
+        </Button>
+      </div>
+    </section>
   );
 }
 
@@ -203,6 +328,13 @@ function TrafficCard() {
 const INBOUNDS_SHOWN = 5;
 
 function ServerCard() {
+  const localNode = useLocalNode();
+  if (!localNode) return <NodesCard />;
+  return <OwnServerCard />;
+}
+
+/** The panel's own server: its node's load and its protocols. */
+function OwnServerCard() {
   const node = useNode();
   const inbounds = useInbounds();
   const [allInbounds, setAllInbounds] = useState(false);
@@ -298,13 +430,61 @@ function ServerCard() {
   );
 }
 
+/** A panel installed alone runs no VPN on its server: its nodes in place of it, each with whether it answers. */
+function NodesCard() {
+  const nodes = useNodes();
+  const list = runningNodes(nodes.data ?? [], false);
+  const { total, down } = nodesHealth(list, false);
+  return (
+    <section className="card glass reveal xl:flex xl:h-0 xl:min-h-full xl:flex-col" style={{ "--i": 5 } as React.CSSProperties} aria-labelledby="srv-title">
+      <CardHead
+        title={t("nav.nodes")}
+        sub={t("dashboard.panelOnly")}
+        aside={total === 0 ? null : down > 0 ? <Pill tone="bad">{t("dashboard.statusNodesDown", { down, total })}</Pill> : <Pill tone="ok">{t("shell.running")}</Pill>}
+        id="srv-title"
+      />
+      {nodes.isError && !nodes.data ? <CardError error={nodes.error} onRetry={() => void nodes.refetch()} /> : null}
+      {nodes.isPending ? (
+        <div className="space-y-3" role="status" aria-busy aria-label={t("common.loading")}>
+          <Skeleton style={{ height: 36 }} />
+          <Skeleton style={{ height: 36 }} />
+        </div>
+      ) : null}
+      {nodes.data && list.length === 0 ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 py-6 text-center">
+          <p className="text-[13px] text-[var(--ink-500)]">{t("dashboard.panelOnlyEmpty")}</p>
+          <Link to="/nodes" search={{ add: true }} className="btn btn-primary btn-sm">
+            <Plus size={16} aria-hidden /> {t("nodes.add")}
+          </Link>
+        </div>
+      ) : null}
+      {list.length > 0 ? (
+        <ul className="row-list border-t border-[var(--hairline)] [scrollbar-width:thin] xl:min-h-0 xl:flex-1 xl:overflow-y-auto">
+          {list.map((n) => (
+            <li key={n.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-3">
+              <div className="min-w-0">
+                <Link to="/nodes" search={{ node: n.id }} className="row-link block max-w-full truncate text-[13px] font-medium">
+                  {nodeLabel(n)}
+                </Link>
+                <div className="mono truncate text-xs text-[var(--ink-500)]">{n.host || "—"}</div>
+              </div>
+              <NodeStatus n={n} />
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </section>
+  );
+}
+
 /**
  * What each node carried and its share of the whole. With one node there is nothing to
- * compare, and the card is not there.
+ * compare, and the card is not there. A node opens its own chart, the one the Servers page shows.
  */
 function NodeTrafficCard() {
   const nodes = useNodes();
   const [range, setRange] = useState<Range>("24h");
+  const [chart, setChart] = useState<{ id: number; name: string } | null>(null);
   const several = (nodes.data?.length ?? 0) >= 2;
   const shares = useNodeShares(range, several);
   if (!several) return null;
@@ -347,11 +527,19 @@ function NodeTrafficCard() {
             <ul className="row-list" aria-busy={shares.isPlaceholderData}>
               {data.items.map((n) => {
                 const pct = (n.bytes / total) * 100;
+                // The row is clickable for the mouse; the keyboard and screen readers use the
+                // button of its name, whose click comes up to the row.
                 return (
-                  <li key={n.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]">
+                  <li
+                    key={n.id}
+                    className="grid cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]"
+                    onClick={() => setChart({ id: n.id, name: nodeLabel(n) })}
+                  >
                     {/* What it carried for other nodes' cascades is its load, not its share: their source counts those users. */}
                     <span className="min-w-0">
-                      <span className="block truncate text-[13px] font-medium">{nodeLabel(n)}</span>
+                      <button type="button" className="row-link block max-w-full truncate text-left text-[13px] font-medium" aria-label={t("dashboard.nodeChart", { name: nodeLabel(n) })}>
+                        {nodeLabel(n)}
+                      </button>
                       {n.cascade > 0 ? <span className="num block text-xs text-[var(--ink-500)]">{t("dashboard.nodeCascade", { bytes: bytes(n.cascade) })}</span> : null}
                     </span>
                     <span className="num text-right text-[13px] sm:order-3 sm:min-w-[132px]">
@@ -365,6 +553,7 @@ function NodeTrafficCard() {
           )
         }
       </QueryBoundary>
+      <NodeTrafficDrawer node={chart} onClose={() => setChart(null)} />
     </section>
   );
 }

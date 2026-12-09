@@ -4,8 +4,10 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/netip"
 	"os"
 	"strconv"
+	"strings"
 )
 
 const (
@@ -16,6 +18,9 @@ const (
 	// DefaultNodeSocket is the unix socket the panel reaches its own node by;
 	// MIKAN_NODE_SOCKET moves it.
 	DefaultNodeSocket = "/run/mikan/node.sock"
+	// AddLocalNodeCommand is the installer's command that gives a panel installed alone
+	// (MIKAN_LOCAL_NODE=off) a node on its server: what the panel tells the admin to run.
+	AddLocalNodeCommand = "mikan local-node add"
 )
 
 type Config struct {
@@ -24,6 +29,10 @@ type Config struct {
 	NodeSocket string
 	LogLevel   slog.Level
 	TrustProxy bool
+	// TrustedProxies are the networks of the proxies in front of the panel that are not on
+	// its server or its private network (MIKAN_TRUSTED_PROXIES, addresses and networks split
+	// by commas): with MIKAN_TRUST_PROXY their X-Forwarded-For is believed too.
+	TrustedProxies []netip.Prefix
 	// Dev serves plain HTTP for UI development; only a loopback address is accepted.
 	Dev bool
 	// AutotuneScale shortens the automatic moves' timings (tests: 0.01); 1 in production.
@@ -36,6 +45,9 @@ type Config struct {
 	// SupportBotURL is the support bot (MIKAN_SUPPORT_BOT_URL, for tests and development);
 	// "" is the official one.
 	SupportBotURL string
+	// LocalNodeOff: MIKAN_LOCAL_NODE=off is a panel installed without a node of its own
+	// (the installer's "panel only"): no node 1 is made or run, and there is no socket.
+	LocalNodeOff bool
 }
 
 func FromEnv() (Config, error) {
@@ -49,6 +61,9 @@ func FromEnv() (Config, error) {
 	}
 	var err error
 	if c.TrustProxy, err = boolEnv("MIKAN_TRUST_PROXY"); err != nil {
+		return c, err
+	}
+	if c.TrustedProxies, err = prefixesEnv("MIKAN_TRUSTED_PROXIES"); err != nil {
 		return c, err
 	}
 	if c.Dev, err = boolEnv("MIKAN_DEV"); err != nil {
@@ -72,8 +87,10 @@ func FromEnv() (Config, error) {
 			return c, fmt.Errorf("MIKAN_AUTOTUNE_SCALE: want a number in (0, 1], got %q", v)
 		}
 	}
+	// Any other value keeps the node: a typo must not take the VPN off the panel's server.
+	c.LocalNodeOff = os.Getenv("MIKAN_LOCAL_NODE") == "off"
 	// "off" runs the panel without a node (UI development on a machine without mihomo).
-	if c.NodeSocket == "off" {
+	if c.NodeSocket == "off" || c.LocalNodeOff {
 		c.NodeSocket = ""
 	}
 	if c.Dev && !loopback(c.Listen) {
@@ -87,6 +104,29 @@ func env(key, def string) string {
 		return v
 	}
 	return def
+}
+
+// prefixesEnv reads networks split by commas: "203.0.113.0/24, 2001:db8::/32"; an address
+// alone is the network of itself.
+func prefixesEnv(key string) ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	for _, part := range strings.Split(os.Getenv(key), ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		if a, err := netip.ParseAddr(part); err == nil {
+			a = a.Unmap()
+			out = append(out, netip.PrefixFrom(a, a.BitLen()))
+			continue
+		}
+		p, err := netip.ParsePrefix(part)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %q is not an address or a network", key, part)
+		}
+		out = append(out, netip.PrefixFrom(p.Addr().Unmap(), p.Bits()).Masked())
+	}
+	return out, nil
 }
 
 func boolEnv(key string) (bool, error) {

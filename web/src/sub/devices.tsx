@@ -6,6 +6,7 @@ import { DEVICE_NAME_MAX, desktopOS, deviceDetails, deviceLabel, reportedName } 
 import { ago, bytes, dateShort, period, time } from "../lib/format";
 import { postJSON } from "./net";
 import type { Device, Info } from "./types";
+import { serverNow } from "../lib/now";
 
 function deviceName(d: Device): string {
   return d.shared && !d.name ? t("sub.sharedPlace") : deviceLabel(d, t("sub.device"));
@@ -79,8 +80,6 @@ function RenameForm({ d, subURL, onDone }: { d: Device; subURL: string; onDone: 
   );
 }
 
-/** The unbind window in words: "сутки", "неделю", "10 дней". */
-
 /** A pause in hours, whole days as days. */
 function pause(hours: number): string {
   return hours % 24 === 0 ? t("sub.periodDays", { n: hours / 24 }) : t("sub.pauseHours", { n: hours });
@@ -98,7 +97,7 @@ export function Devices({ info, subURL, reload, title }: { info: Info; subURL: s
   // The online mode has no places to run out of: the limit is for devices connected at once.
   const online = info.device_mode === "online";
   const full = !online && info.device_limit > 0 && list.length >= info.device_limit;
-  const wait = info.unbind_after && new Date(info.unbind_after).getTime() > Date.now() ? info.unbind_after : "";
+  const wait = info.unbind_after && new Date(info.unbind_after).getTime() > serverNow() ? info.unbind_after : "";
   const returnHours = info.return_hours ?? 0;
   const left = info.unbinds_left ?? -1;
   // Only the admin unbinds: no buttons, and the note says whom to ask.

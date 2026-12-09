@@ -3,12 +3,16 @@ import { Component, type ReactNode } from "react";
 import { t } from "../i18n";
 import { Button } from "./ui";
 
+/** The words of the crash screen: a page whose dictionary did not load brings its own. */
+export type CrashWords = { title: string; text: string; reload: string };
+
 /**
  * What the page shows when it crashed: a way back, instead of a white screen. `text`
  * replaces the generic explanation (a failed request says what failed); `onRetry` redraws
  * in place, a reload starts the page over.
  */
-export function CrashScreen({ text, onRetry }: { text?: string; onRetry?: () => void }) {
+export function CrashScreen({ text, onRetry, words }: { text?: string; onRetry?: () => void; words?: CrashWords }) {
+  const shown = words ?? { title: t("common.crashTitle"), text: text ?? t("common.crashText"), reload: t("common.reload") };
   return (
     <div className="grid min-h-screen place-items-center px-4 py-12">
       <section className="card glass w-full max-w-[520px]">
@@ -16,8 +20,8 @@ export function CrashScreen({ text, onRetry }: { text?: string; onRetry?: () => 
           <div className="state-mark err">
             <TriangleAlert size={22} aria-hidden />
           </div>
-          <h2>{t("common.crashTitle")}</h2>
-          <p>{text ?? t("common.crashText")}</p>
+          <h2>{shown.title}</h2>
+          <p>{shown.text}</p>
           <div className="mt-2 flex flex-wrap justify-center gap-2">
             {onRetry ? (
               <Button variant="primary" onClick={onRetry}>
@@ -25,7 +29,7 @@ export function CrashScreen({ text, onRetry }: { text?: string; onRetry?: () => 
               </Button>
             ) : null}
             <Button variant={onRetry ? "glass" : "primary"} onClick={() => location.reload()}>
-              {t("common.reload")}
+              {shown.reload}
             </Button>
           </div>
         </div>

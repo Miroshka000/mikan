@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -662,4 +663,64 @@ func TestStarsPaidSavedButNotApplied(t *testing.T) {
 	if got := e.payment(p.ID); got.Status != "refunded" || len(e.tg.refunds) != 1 || e.tg.refunds[0] != "ch-1" {
 		t.Fatalf("after the refund: %+v %v", got, e.tg.refunds)
 	}
+}
+
+// A pass that cannot give back the uses held by unpaid discounted invoices says so: they
+// stay taken until a pass can.
+func TestReconcileTellsOfAFailedPromoRelease(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.s.d.Promo = promo.New(e.st, func() time.Time { return e.now })
+	_, err := e.st.DB.ExecContext(ctx, "ALTER TABLE promo_redemptions RENAME TO promo_redemptions_gone")
+	must(t, err)
+	e.s.Reconcile(ctx)
+	if !strings.Contains(e.logs.String(), "billing: release expired promo reservations") {
+		t.Fatalf("not told: %s", e.logs.String())
+	}
+}
+
+// The webhook token is made once: callers that find none at the same moment agree on one,
+// and it is the one kept.
+func TestWebhookTokenMadeOnceAtOnce(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	_, err := e.st.DB.ExecContext(ctx, "DELETE FROM settings WHERE key = $1", KeyWebhookToken)
+	must(t, err)
+	// Writes to the settings wait while every caller looks and finds no token; reads do not.
+	hold, err := e.st.DB.BeginTx(ctx, nil)
+	must(t, err)
+	defer func() { _ = hold.Rollback() }() // done by the test, or rolled back here
+	_, err = hold.ExecContext(ctx, "LOCK TABLE settings IN SHARE ROW EXCLUSIVE MODE")
+	must(t, err)
+	const callers = 4
+	tokens, errs := make([]string, callers), make([]error, callers)
+	var wg sync.WaitGroup
+	for i := range callers {
+		wg.Go(func() { tokens[i], errs[i] = e.s.WebhookToken(ctx) })
+	}
+	waitSettingsWriters(t, e, callers)
+	must(t, hold.Commit())
+	wg.Wait()
+	kept, err := settings.New(e.st.Q).String(ctx, KeyWebhookToken)
+	must(t, err)
+	for i := range callers {
+		if errs[i] != nil || tokens[i] != kept || len(kept) != 32 {
+			t.Fatalf("caller %d: %q %v; kept %q", i, tokens[i], errs[i], kept)
+		}
+	}
+}
+
+// waitSettingsWriters waits until n writes to the settings wait for their lock.
+func waitSettingsWriters(t *testing.T, e *env, n int) {
+	t.Helper()
+	for range 1000 {
+		var waiting int
+		must(t, e.st.DB.QueryRowContext(context.Background(),
+			"SELECT count(*) FROM pg_locks WHERE NOT granted AND relation = 'settings'::regclass").Scan(&waiting))
+		if waiting == n {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("%d writers never waited", n)
 }

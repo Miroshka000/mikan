@@ -2,7 +2,9 @@ package tgbot
 
 import (
 	"context"
+	"log/slog"
 	"strconv"
+	"strings"
 	"time"
 
 	"mikan/internal/panel/events"
@@ -63,4 +65,23 @@ func (b *Bot) noticeMessage(ctx context.Context, cfg Config, w *words, u model.U
 		kb = &tgapi.Keyboard{InlineKeyboard: rows}
 	}
 	return text, kb
+}
+
+// ReissuedMessage tells the owner of u that the admin issued u a new link: the admin's text
+// (or the built-in one) with the link u has now, and the subscription page's button while the
+// bot shows the Mini App. The panel sends it itself, so it is built here from be alone. silent:
+// at night it comes without a sound, as the notices do.
+func ReissuedMessage(ctx context.Context, be Backend, log *slog.Logger, cfg Config, u model.User, now time.Time) (text string, kb *tgapi.Keyboard, silent bool) {
+	w := wordsFor(cfg.Lang)
+	tpl := pick(cfg.Texts.Reissued, w.reissued)
+	// The old link no longer works and the message is there to hand the new one over: an
+	// admin's text that leaves it out gets it at the end.
+	if !strings.Contains(tpl, "{link}") {
+		tpl += "\n\n`{link}`"
+	}
+	text = render(tpl, varsOf(ctx, be, log, w, u, now))
+	if url := MiniAppURL(ctx, be, cfg); url != "" {
+		kb = &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{{{Text: labelOf(cfg, "app", w.openPage), WebApp: &tgapi.WebApp{URL: url}}}}}
+	}
+	return text, kb, cfg.QuietNight && night(now)
 }

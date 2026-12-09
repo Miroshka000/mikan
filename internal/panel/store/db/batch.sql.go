@@ -338,7 +338,7 @@ func (q *Queries) EndUsersPeriodGrants(ctx context.Context, arg EndUsersPeriodGr
 }
 
 const inboundEventsAfter = `-- name: InboundEventsAfter :many
-SELECT id, inbound_id, node_id, kind, network, old_value, new_value, reason, created_at FROM inbound_events WHERE id > $1 ORDER BY id LIMIT 500
+SELECT id, inbound_id, node_id, kind, network, old_value, new_value, reason, created_at, evidence FROM inbound_events WHERE id > $1 ORDER BY id LIMIT 500
 `
 
 // The automatic changes after a cursor, oldest first, a page at a time.
@@ -361,6 +361,7 @@ func (q *Queries) InboundEventsAfter(ctx context.Context, id int64) ([]InboundEv
 			&i.NewValue,
 			&i.Reason,
 			&i.CreatedAt,
+			&i.Evidence,
 		); err != nil {
 			return nil, err
 		}
@@ -406,6 +407,7 @@ LEFT JOIN (SELECT user_id, SUM(remaining) AS left_bytes FROM traffic_grants
            WHERE pool_id IS NULL AND remaining > 0 AND (expires_at IS NULL OR expires_at > $1::bigint)
            GROUP BY user_id) g ON g.user_id = users.id
 WHERE COALESCE(c.blocked, 0) = 0
+  AND NOT EXISTS (SELECT 1 FROM user_starts s WHERE s.user_id = users.id)
 ORDER BY users.id
 `
 
@@ -416,7 +418,9 @@ type ListNoticeSubscriptionsRow struct {
 }
 
 // The subscriptions the bot may tell about (linked, the chat not blocked) with what is
-// left of their main grants: one read for a round of notices.
+// left of their main grants: one read for a round of notices. A term that waits for its
+// first connection is left out: nothing of it runs yet, and the expiry it shows moves on
+// with the clock, which would make every round a new notice.
 func (q *Queries) ListNoticeSubscriptions(ctx context.Context, now int64) ([]ListNoticeSubscriptionsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listNoticeSubscriptions, now)
 	if err != nil {
@@ -474,6 +478,41 @@ func (q *Queries) ListNoticeSubscriptions(ctx context.Context, now int64) ([]Lis
 	return items, nil
 }
 
+const listTgNoticesOf = `-- name: ListTgNoticesOf :many
+SELECT user_id, kind, period FROM tg_notices WHERE user_id = ANY($1::bigint[])
+`
+
+type ListTgNoticesOfRow struct {
+	UserID int64
+	Kind   string
+	Period int64
+}
+
+// The notices told to these subscriptions, as long as they are remembered: one read for a
+// round of notices.
+func (q *Queries) ListTgNoticesOf(ctx context.Context, userIds []int64) ([]ListTgNoticesOfRow, error) {
+	rows, err := q.db.QueryContext(ctx, listTgNoticesOf, pq.Array(userIds))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTgNoticesOfRow{}
+	for rows.Next() {
+		var i ListTgNoticesOfRow
+		if err := rows.Scan(&i.UserID, &i.Kind, &i.Period); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockBuyerInvoices = `-- name: LockBuyerInvoices :exec
 SELECT pg_advisory_xact_lock(hashtextextended('mikan-invoice:' || CAST($1 AS BIGINT), 0))
 `
@@ -482,6 +521,33 @@ SELECT pg_advisory_xact_lock(hashtextextended('mikan-invoice:' || CAST($1 AS BIG
 func (q *Queries) LockBuyerInvoices(ctx context.Context, tgID int64) error {
 	_, err := q.db.ExecContext(ctx, lockBuyerInvoices, tgID)
 	return err
+}
+
+const lockFilterUsers = `-- name: LockFilterUsers :many
+SELECT id FROM users WHERE id = ANY($1::bigint[]) ORDER BY id FOR KEY SHARE
+`
+
+func (q *Queries) LockFilterUsers(ctx context.Context, ids []int64) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, lockFilterUsers, pq.Array(ids))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const lockSpendableGrants = `-- name: LockSpendableGrants :many
@@ -890,23 +956,6 @@ func (q *Queries) SumUserTraffic(ctx context.Context) (SumUserTrafficRow, error)
 	var i SumUserTrafficRow
 	err := row.Scan(&i.Up, &i.Down)
 	return i, err
-}
-
-const tgNoticeSent = `-- name: TgNoticeSent :one
-SELECT EXISTS (SELECT 1 FROM tg_notices WHERE user_id = $1 AND kind = $2 AND period = $3)
-`
-
-type TgNoticeSentParams struct {
-	UserID int64
-	Kind   string
-	Period int64
-}
-
-func (q *Queries) TgNoticeSent(ctx context.Context, arg TgNoticeSentParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, tgNoticeSent, arg.UserID, arg.Kind, arg.Period)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
 }
 
 const upsertDevices = `-- name: UpsertDevices :exec

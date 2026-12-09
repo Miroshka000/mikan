@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"errors"
+	"fmt"
 	"io"
 	"math/big"
 	"net"
@@ -22,6 +23,7 @@ import (
 	"mikan/internal/acmechallenge"
 	"mikan/internal/panel/acme"
 	"mikan/internal/panel/dnscheck"
+	"mikan/internal/panel/safefetch"
 )
 
 type pki struct {
@@ -223,6 +225,23 @@ func TestPort80(t *testing.T) {
 	if got := find(t, c.Run(context.Background(), in), "port80"); got.Code != "port80_foreign" || got.Params["server"] != "nginx/1.24" {
 		t.Fatalf("another server: %+v", got)
 	}
+	// Port 80 answered with a redirect to https that led nowhere: another server holds the
+	// path, and the firewall has nothing to do with it.
+	c.Fetch = func(context.Context, string) (int, string, string, error) {
+		return 0, "", "", &acmechallenge.RedirectError{Status: 301, Server: "nginx/1.24", Err: errors.New("tls: failed to verify certificate")}
+	}
+	if got := find(t, c.Run(context.Background(), in), "port80"); got.Code != "port80_foreign" || got.Params["status"] != "301" || got.Params["server"] != "nginx/1.24" || got.CertFix != nil {
+		t.Fatalf("a redirect that led nowhere: %+v", got)
+	}
+	// The panel's address leads into a private network (a panel on the LAN, a test stand): a
+	// CA does not get there either, and no firewall rule changes that.
+	c.Fetch = func(context.Context, string) (int, string, string, error) {
+		return 0, "", "", fmt.Errorf("dial tcp 10.0.0.5:80: %w: 10.0.0.5", safefetch.ErrBlocked)
+	}
+	if got := find(t, c.Run(context.Background(), in), "port80"); got.Code != "port80_private" || got.Status != Fail || got.CertFix != nil ||
+		got.Params["host"] != in.Host || !strings.Contains(got.Detail, "10.0.0.5") {
+		t.Fatalf("a private address: %+v", got)
+	}
 
 	held, _ := net.Listen("tcp", "127.0.0.1:0")
 	defer held.Close()
@@ -230,6 +249,31 @@ func TestPort80(t *testing.T) {
 	in.Challenge = busy
 	if got := find(t, c.Run(context.Background(), in), "port80"); got.Code != "port80_busy" || got.CertFix == nil || got.CertFix.Action != FixCopy {
 		t.Fatalf("busy: %+v", got)
+	}
+}
+
+// The token is fetched as a CA fetches it: from the internet, so never from this server or its
+// network, and a server that answers may not send the fetch there with a redirect.
+func TestFetchGoesWhereACAGoes(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Server", "nginx/1.26.3")
+		http.Redirect(w, r, "http://169.254.169.254/latest/meta-data/", http.StatusFound)
+	}))
+	defer srv.Close()
+	if _, _, _, err := New(nil).Fetch(t.Context(), srv.URL+acmechallenge.Prefix+"t"); !errors.Is(err, safefetch.ErrBlocked) {
+		t.Fatalf("a loopback address: %v", err)
+	}
+	loopback := netip.MustParseAddr("127.0.0.1")
+	fetch := fetcher(func(a netip.Addr) error {
+		if a == loopback {
+			return nil // this test's server stands for one on the internet
+		}
+		return safefetch.PublicOnly(a)
+	})
+	_, _, _, err := fetch(t.Context(), srv.URL+acmechallenge.Prefix+"t")
+	var redirect *acmechallenge.RedirectError
+	if !errors.As(err, &redirect) || redirect.Status != http.StatusFound || redirect.Server != "nginx/1.26.3" || !errors.Is(err, safefetch.ErrBlocked) {
+		t.Fatalf("a redirect to the metadata service: %v", err)
 	}
 }
 

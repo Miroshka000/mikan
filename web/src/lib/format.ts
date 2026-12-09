@@ -1,4 +1,5 @@
 import { getLocale, t } from "../i18n";
+import { serverNow } from "./now";
 
 export const GiB = 1024 ** 3;
 
@@ -57,6 +58,9 @@ export function num(n: number): string {
   return nf(0).format(n);
 }
 
+/** A folder's or a group's name as a list of them says it: the icon first, when it has one. */
+export const emojiName = (x: { emoji: string; name: string }) => (x.emoji ? `${x.emoji} ${x.name}` : x.name);
+
 export const days = (n: number) => t("time.days", { n });
 
 export const months = (n: number) => t("time.months", { n });
@@ -110,11 +114,20 @@ const calendarDay = (ms: number) => {
  * Days from today to the day of iso by the local calendar: 0 is today, 1 tomorrow, negative for
  * earlier days. Whether the moment itself is over is another matter (earlier today is 0 as well).
  */
-export function daysUntil(iso: string, now = Date.now()): number {
+export function daysUntil(iso: string, now = serverNow()): number {
   return calendarDay(new Date(iso).getTime()) - calendarDay(now);
 }
 
-export function expiryText(iso: string | null | undefined, now = Date.now()): { text: string; tone: "" | "warn" | "bad" } {
+/**
+ * The days a term that waits for its first connection will have: its end moves on with the
+ * clock every ten minutes, so the days are rounded from the time left. Counted by the calendar
+ * they would drop a day for ten minutes past midnight, when the last move was before it.
+ */
+export function waitingDays(iso: string, now = serverNow()): number {
+  return Math.max(0, Math.round((new Date(iso).getTime() - now) / 86_400_000));
+}
+
+export function expiryText(iso: string | null | undefined, now = serverNow()): { text: string; tone: "" | "warn" | "bad" } {
   if (!iso) return { text: t("time.forever"), tone: "" };
   const d = daysUntil(iso, now);
   // Over is decided by the moment, not by the day count: a few hours ago is day 0, like a few hours ahead.
@@ -124,7 +137,7 @@ export function expiryText(iso: string | null | undefined, now = Date.now()): { 
   return { text: days(d), tone: d <= 7 ? "warn" : "" };
 }
 
-export function ago(iso: string, now = Date.now()): string {
+export function ago(iso: string, now = serverNow()): string {
   const s = Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000));
   if (s < 60) return t("time.justNow");
   const m = Math.round(s / 60);
@@ -135,7 +148,7 @@ export function ago(iso: string, now = Date.now()): string {
 }
 
 /** What is left until iso, in the words uptime uses ("1 ч 12 мин"); under a minute is said so. */
-export function timeLeft(iso: string, now = Date.now()): string {
+export function timeLeft(iso: string, now = serverNow()): string {
   const s = Math.max(0, Math.floor((new Date(iso).getTime() - now) / 1000));
   if (s < 60) return t("time.lessMinute");
   const d = Math.floor(s / 86400);
@@ -146,7 +159,7 @@ export function timeLeft(iso: string, now = Date.now()): string {
   return t("time.uptimeMinutes", { m });
 }
 
-export function uptime(iso: string, now = Date.now()): string {
+export function uptime(iso: string, now = serverNow()): string {
   const s = Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000));
   const d = Math.floor(s / 86400);
   const h = Math.floor((s % 86400) / 3600);
@@ -170,6 +183,11 @@ export function destIsIP(dest: string): boolean {
     .replace(/:\d*$/, "")
     .replace(/^\[(.*)\]$/, "$1");
   return /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(":");
+}
+
+/** The port of a host:port, an IPv6 host in brackets; "" when there is none (a bare IPv6 address too, whose last group is no port). */
+export function portOf(addr: string): string {
+  return /^(?:\[[^\]]*\]|[^:]*):(\d+)$/.exec(addr.trim())?.[1] ?? "";
 }
 
 /** The site an inbound looks like from outside: the name clients send, not the IP the node relays probes to. */

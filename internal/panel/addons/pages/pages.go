@@ -167,13 +167,15 @@ func (p *Pages) Verify(ctx context.Context, id, sig string) bool {
 }
 
 // ServeHTTP serves a file of the pages; the path is below the admin path
-// ("/addons-ui/<id>/<sig>/<file>"). Anything wrong is the panel's bare 404: an address
-// that expired or never was looks like any unknown path.
+// ("/addons-ui/<id>/<sig>/<file>", the file a plain path under /ui/: addons.PagePath).
+// Anything wrong is the panel's bare 404: an address that expired or never was looks like any
+// unknown path.
 func (p *Pages) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rest, ok := strings.CutPrefix(r.URL.Path, Prefix)
 	id, rest, ok2 := strings.Cut(rest, "/")
 	sig, name, ok3 := strings.Cut(rest, "/")
-	if !ok || !ok2 || !ok3 || !addons.ValidID(id) {
+	_, plain := addons.PagePath(name)
+	if !ok || !ok2 || !ok3 || !addons.ValidID(id) || !plain {
 		server.NotFound(w)
 		return
 	}

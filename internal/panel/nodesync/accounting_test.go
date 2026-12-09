@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"database/sql"
 	"fmt"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -46,14 +47,20 @@ func TestBackgroundAccountingWritersDoNotConflict(t *testing.T) {
 
 	const batches = 30
 	const bytes = 1000
+	online := map[string]nodeapi.Online{}
+	for _, slot := range slots {
+		online[slot] = nodeapi.Online{IPs: []string{"203.0.113.7"}, Conns: 1}
+	}
+	// The users are online from the start: the online marks are not left to whether the
+	// first batch is pulled before the devices goroutine is done.
+	s1.online.Store(&online)
+	s2.online.Store(&online)
 	before := st.Conflicts()
 	feed := func(s *Syncer, node *fakeNode, epoch string) {
 		for seq := int64(1); seq <= batches; seq++ {
 			traffic := map[string]nodeapi.Traffic{}
-			online := map[string]nodeapi.Online{}
 			for _, slot := range slots {
 				traffic[slot] = nodeapi.Traffic{Up: bytes, Down: bytes}
-				online[slot] = nodeapi.Online{IPs: []string{"203.0.113.7"}, Conns: 1}
 			}
 			node.batch = nodeapi.Counters{Epoch: epoch, Seq: seq, Slots: traffic, Online: online}
 			s.pullCounters(ctx)
@@ -93,56 +100,315 @@ func TestBackgroundAccountingWritersDoNotConflict(t *testing.T) {
 	}
 }
 
-// The syncers share one snapshot until something it holds may have changed. A node's own
-// batch makes its next policies read again, and their quota and BaseSeq come from the
-// same read: the quota holds exactly the batches up to BaseSeq.
-func TestSnapshotSharedAndConsistent(t *testing.T) {
-	s1, node1, st, users, _ := setup(t)
+// twoNodes is setup with a second node and a user on both: the syncers, their fake nodes
+// and the user's slot.
+func twoNodes(t *testing.T) (s1, s2 *Syncer, node1, node2 *fakeNode, users *domain.Users, slot string, now *time.Time) {
+	t.Helper()
+	s1, node1, st, users, now := setup(t)
 	ctx := context.Background()
 	tariffs, _ := st.Q.ListTariffs(ctx)
 	u, err := users.Create(ctx, domain.CreateInput{Name: "a", TariffID: tariffs[1].ID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	slot, _ := st.Q.GetSlot(ctx, u.SlotID.Int64)
+	sl, _ := st.Q.GetSlot(ctx, u.SlotID.Int64)
 	panel, _ := nodetls.Generate("mikan-panel", x509.ExtKeyUsageClientAuth, time.Now())
 	n2, _, err := domain.AddNode(ctx, st, panel, domain.NodeInput{Name: "B", Host: "198.51.100.20", APIPort: 40000}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	s2 := s1.m.attach(t, n2.ID, Target{Node: &fakeNode{}, TLS: fakeTLS})
+	node2 = &fakeNode{}
+	s2 = s1.m.attach(t, n2.ID, Target{Node: node2, TLS: fakeTLS})
+	return s1, s2, node1, node2, users, sl.Name, now
+}
+
+// quotaOf is the quota left and its BaseSeq in s's policy for slot.
+func quotaOf(t *testing.T, s *Syncer, slot string) (left, seq int64) {
+	t.Helper()
+	_, ps, _, err := s.policies(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range ps {
+		if p.Slot == slot {
+			return p.QuotaRemaining, p.BaseSeq
+		}
+	}
+	t.Fatal("no policy")
+	return 0, 0
+}
+
+// The syncers share one snapshot until something it holds may have changed. The batches
+// the nodes store every few seconds leave it alone while the nodes hold them: a node counts
+// what came after BaseSeq against the quotas itself. Once a node may have dropped its batch,
+// its next policies come from a new read, quota and BaseSeq from the same read: the quota
+// holds exactly the batches up to BaseSeq.
+func TestSnapshotSharedAndConsistent(t *testing.T) {
+	s1, s2, node1, node2, users, slot, now := twoNodes(t)
+	ctx := context.Background()
 	m := s1.m
-	a, _ := m.snapshot(ctx, s1.id)
-	b, _ := m.snapshot(ctx, s2.id)
-	if a != b {
+	a := shared(t, s1)
+	if b := shared(t, s2); a != b {
 		t.Fatal("two nodes read the same tables twice")
 	}
-	quota := func(s *Syncer) (int64, int64) {
-		t.Helper()
-		_, ps, _, err := s.policies(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, p := range ps {
-			if p.Slot == slot.Name {
-				return p.QuotaRemaining, p.BaseSeq
-			}
-		}
-		t.Fatal("no policy")
-		return 0, 0
-	}
-	before, _ := quota(s1)
-	node1.batch = nodeapi.Counters{Epoch: "e1", Seq: 1, Slots: map[string]nodeapi.Traffic{slot.Name: {Down: 1000}}}
+	before, _ := quotaOf(t, s1, slot)
+	node1.batch = nodeapi.Counters{Epoch: "e1", Seq: 1, Slots: map[string]nodeapi.Traffic{slot: {Down: 1000}}}
+	node2.batch = nodeapi.Counters{Epoch: "e2", Seq: 1, Slots: map[string]nodeapi.Traffic{slot: {Down: 500}}}
 	s1.pullCounters(ctx)
-	if left, seq := quota(s1); seq != 1 || left != before-1000 {
-		t.Fatalf("after its batch the node gets quota %d at seq %d, want %d at 1", left, seq, before-1000)
+	s2.pullCounters(ctx)
+	for _, s := range []*Syncer{s1, s2} {
+		if c := shared(t, s); c != a {
+			t.Fatalf("node %d: a batch the nodes still hold made the tables read again", s.id)
+		}
 	}
-	if c, _ := m.snapshot(ctx, s2.id); c == b {
+	if left, seq := quotaOf(t, s1, slot); left != before || seq != 0 {
+		t.Fatalf("while the node holds its batch: quota %d at seq %d, want %d at 0", left, seq, before)
+	}
+
+	*now = now.Add(storeEvery)
+	s1.pullCounters(ctx) // offered again: acknowledged, the node may drop it
+	if len(node1.acked) != 1 || len(node2.acked) != 0 {
+		t.Fatalf("acks %v and %v, want node 1's batch alone", node1.acked, node2.acked)
+	}
+	if left, seq := quotaOf(t, s1, slot); left != before-1500 || seq != 1 {
+		t.Fatalf("after the node dropped its batch: quota %d at seq %d, want %d at 1", left, seq, before-1500)
+	}
+	if shared(t, s2) == a {
 		t.Fatal("the other node is still given the snapshot from before the newer read")
 	}
+	if left, seq := quotaOf(t, s2, slot); left != before-1500 || seq != 1 {
+		t.Fatalf("the other node: quota %d at seq %d, want %d at 1", left, seq, before-1500)
+	}
 	users.Changed() // what the API says after a change
-	if c, _ := m.snapshot(ctx, s2.id); c.changes != m.changes.Load() {
+	if c := shared(t, s2); c.changes != m.changes.Load() {
 		t.Fatal("a change makes the snapshot read again")
+	}
+}
+
+// pushGate is a node whose pushes wait for the test: what the counters loop does while a
+// push is on its way.
+type pushGate struct {
+	*fakeNode
+	entered, release chan struct{}
+}
+
+func (g pushGate) SetPolicies(ctx context.Context, epoch string, p []nodeapi.Policy) error {
+	g.entered <- struct{}{}
+	<-g.release
+	return g.fakeNode.SetPolicies(ctx, epoch, p)
+}
+
+// While policies built on a snapshot are on their way to the node, the node is not told to
+// drop a batch the snapshot does not hold: it would no longer count it, and the quota
+// would not either. The batch is acknowledged once the push is over.
+func TestAckWaitsForThePushOnItsWay(t *testing.T) {
+	s1, _, node1, _, _, slot, _ := twoNodes(t)
+	s1.m.storeInterval = 0 // a stored batch is acknowledged at once
+	ctx := context.Background()
+	gate := pushGate{fakeNode: node1, entered: make(chan struct{}), release: make(chan struct{})}
+	s1.node = gate
+	pushed := make(chan struct{})
+	go func() {
+		defer close(pushed)
+		s1.pushPolicies(ctx)
+	}()
+	<-gate.entered
+	node1.batch = nodeapi.Counters{Epoch: "e1", Seq: 1, Slots: map[string]nodeapi.Traffic{slot: {Down: 1000}}}
+	s1.pullCounters(ctx)
+	if len(node1.acked) != 0 {
+		t.Fatalf("acks %v during a push built without the batch", node1.acked)
+	}
+	close(gate.release)
+	<-pushed
+	if got := node1.policies[0]; len(got) == 0 || got[0].BaseSeq != 0 {
+		t.Fatalf("pushed %+v, want the policies as of seq 0", got)
+	}
+	s1.pullCounters(ctx)
+	if !slices.Equal(node1.acked, []int64{1}) {
+		t.Fatalf("acks %v after the push, want 1", node1.acked)
+	}
+}
+
+// An acknowledgement a push held back goes with the node's next turn at the latest: that
+// turn's snapshot holds the batch, though nothing else would have it read again.
+func TestHeldBackAckGoesWithTheNextTurn(t *testing.T) {
+	s1, _, node1, _, _, slot, _ := twoNodes(t)
+	s1.m.storeInterval = 0
+	ctx := context.Background()
+	gate := pushGate{fakeNode: node1, entered: make(chan struct{}), release: make(chan struct{})}
+	s1.node = gate
+	push := func() chan struct{} {
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			s1.pushPolicies(ctx)
+		}()
+		<-gate.entered
+		return done
+	}
+	first := push()
+	node1.batch = nodeapi.Counters{Epoch: "e1", Seq: 1, Slots: map[string]nodeapi.Traffic{slot: {Down: 1000}}}
+	s1.pullCounters(ctx) // stored, its acknowledgement held back
+	gate.release <- struct{}{}
+	<-first
+	second := push()
+	s1.pullCounters(ctx)
+	gate.release <- struct{}{}
+	<-second
+	if !slices.Equal(node1.acked, []int64{1}) {
+		t.Fatalf("acks %v during the next turn, want 1", node1.acked)
+	}
+	if got := node1.policies[1]; len(got) == 0 || got[0].BaseSeq != 1 {
+		t.Fatalf("the next turn pushed %+v, want the policies as of seq 1", got)
+	}
+}
+
+// A snapshot that could not be read keeps nothing pinned: the node's batches are
+// acknowledged as before.
+func TestFailedSnapshotReadPinsNothing(t *testing.T) {
+	s1, _, node1, _, _, slot, _ := twoNodes(t)
+	s1.m.storeInterval = 0
+	ctx := context.Background()
+	gone, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := s1.m.snapshot(gone, s1.id); err == nil {
+		t.Fatal("a snapshot read with the context gone")
+	}
+	node1.batch = nodeapi.Counters{Epoch: "e1", Seq: 1, Slots: map[string]nodeapi.Traffic{slot: {Down: 1000}}}
+	s1.pullCounters(ctx)
+	if !slices.Equal(node1.acked, []int64{1}) {
+		t.Fatalf("acks %v after a failed read, want 1", node1.acked)
+	}
+}
+
+// batchingNode cuts a batch of traffic of slot each time the last one is acknowledged, and
+// records every push whose quota misses a batch it was told to drop already.
+type batchingNode struct {
+	fakeNode
+	slot string
+
+	mu      sync.Mutex
+	epoch   string
+	seq     int64 // the batch it holds
+	dropped int64 // the last batch it was told to drop
+	pushes  int
+	wrong   []string
+}
+
+func (n *batchingNode) Counters(context.Context) (nodeapi.Counters, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return nodeapi.Counters{Epoch: n.epoch, Seq: n.seq, Slots: map[string]nodeapi.Traffic{n.slot: {Down: 10}}}, nil
+}
+
+func (n *batchingNode) Ack(_ context.Context, _ string, seq int64) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if seq == n.seq {
+		n.dropped, n.seq = seq, seq+1
+	}
+	return nil
+}
+
+func (n *batchingNode) SetPolicies(_ context.Context, epoch string, ps []nodeapi.Policy) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.pushes++
+	for _, p := range ps {
+		if p.Slot == n.slot && (epoch == n.epoch && p.BaseSeq < n.dropped || epoch != n.epoch && n.dropped > 0) {
+			n.wrong = append(n.wrong, fmt.Sprintf("quota as of %q/%d after batch %d was dropped", epoch, p.BaseSeq, n.dropped))
+		}
+	}
+	return nil
+}
+
+func (n *batchingNode) droppedSoFar() int64 {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.dropped
+}
+
+// Two nodes cut batch after batch while their policies go out again and again, as the
+// counters loops and the state loops do at once: no push carries a quota that misses a
+// batch its node has dropped already.
+func TestPushesKeepUpWithTheBatchesOfTwoNodes(t *testing.T) {
+	s1, s2, _, _, _, slot, _ := twoNodes(t)
+	s1.m.storeInterval = 0 // a stored batch is acknowledged at once, unless a push holds it
+	ctx := context.Background()
+	const batches = 20
+	nodes := []*batchingNode{{slot: slot, epoch: "e1", seq: 1}, {slot: slot, epoch: "e2", seq: 1}}
+	deadline := time.Now().Add(time.Minute)
+	var wg sync.WaitGroup
+	for i, s := range []*Syncer{s1, s2} {
+		s.node = nodes[i]
+		pulled := make(chan struct{})
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			defer close(pulled)
+			for nodes[i].droppedSoFar() < batches {
+				if time.Now().After(deadline) {
+					t.Errorf("node %d: %d batches dropped in a minute", s.id, nodes[i].droppedSoFar())
+					return
+				}
+				s.pullCounters(ctx)
+				time.Sleep(time.Millisecond)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-pulled:
+					return
+				default:
+				}
+				s.pushPolicies(ctx)
+				time.Sleep(time.Millisecond)
+			}
+		}()
+	}
+	wg.Wait()
+	for i, n := range nodes {
+		if len(n.wrong) > 0 {
+			t.Errorf("node %d: %d pushes missed a dropped batch, the first %s", i+1, len(n.wrong), n.wrong[0])
+		}
+		if n.pushes == 0 {
+			t.Errorf("node %d got no push", i+1)
+		}
+	}
+}
+
+// A node that restarted may have lost the batch it held: its next policies come from a
+// snapshot with every batch stored, and go out at once.
+func TestRestartedNodeGetsQuotasOfEveryBatch(t *testing.T) {
+	s1, _, node1, _, _, slot, _ := twoNodes(t)
+	ctx := context.Background()
+	start := time.Unix(1_700_000_000, 0)
+	node1.health = nodeapi.Health{StartedAt: start}
+	s1.refreshHealth(ctx)
+	before, _ := quotaOf(t, s1, slot)
+	node1.batch = nodeapi.Counters{Epoch: "e1", Seq: 1, Slots: map[string]nodeapi.Traffic{slot: {Down: 1000}}}
+	s1.pullCounters(ctx)    // stored, held by the node until it is acknowledged
+	drain(s1.policiesDirty) // the new epoch's push
+	if left, seq := quotaOf(t, s1, slot); left != before || seq != 0 {
+		t.Fatalf("held: quota %d at seq %d", left, seq)
+	}
+	s1.refreshHealth(ctx) // the same start: nothing changes
+	select {
+	case <-s1.policiesDirty:
+		t.Fatal("policies pushed again for a node that did not restart")
+	default:
+	}
+	node1.health.StartedAt = start.Add(time.Minute)
+	s1.refreshHealth(ctx)
+	select {
+	case <-s1.policiesDirty:
+	default:
+		t.Fatal("no push for the restarted node")
+	}
+	if left, seq := quotaOf(t, s1, slot); left != before-1000 || seq != 1 {
+		t.Fatalf("restarted: quota %d at seq %d, want %d at 1", left, seq, before-1000)
 	}
 }
 

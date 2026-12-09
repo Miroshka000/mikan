@@ -10,7 +10,10 @@
 # release key built into this script, then downloads the installer for this server's
 # architecture from the address the manifest names and checks its sha256 against the
 # manifest, and starts it with the arguments given after "-s --":
-# "... | sudo bash -s -- --join KEY" installs a node of an existing panel.
+# "... | sudo bash -s -- --release V --join" installs a node of an existing panel with the
+# installer of the panel's release V, which asks for the node's key.
+# "... | sudo bash -s -- --sub --release V ..." installs an external subscription relay.
+# --release V, once and anywhere, takes release V instead of the newest stable one.
 #
 # What the check proves: the manifest and the binary come from whoever holds the release
 # key, even if they were served by a mirror, a cache or a stolen GitHub account. What it
@@ -63,7 +66,8 @@ case "$(openssl version 2>/dev/null)" in
 esac
 
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT INT TERM
+sub_exec=""
+trap 'rm -rf "$tmp"; [ -z "$sub_exec" ] || rm -rf "$sub_exec"' EXIT INT TERM
 # A dead route must end in an error, not in silence: a connection that does not open in
 # 15 s or a transfer slower than 1 KB/s for 30 s is retried, then given up. curl before
 # 7.71 (Ubuntu 20.04) retries only some errors; newer ones retry every failure.
@@ -111,34 +115,79 @@ signed() {
 # The newest stable release the index lists (internal/release/index.go): entries are flat
 # objects, so each is one line once split at "{"; one this script cannot read is skipped.
 # Only "stable" release versions count, and the manifest comes from that version's own
-# release in this project, whatever else the entry says.
+# release in this project, whatever else the entry says. Line breaks go (JSON has none in a
+# string), blanks stay: in a string they are the string's, so " 0.4.4" is no version.
 newest_stable() {
-  { tr -d ' \t\r\n' <"$1" | tr '{' '\n' && echo; } | while IFS= read -r e; do
-    v=$(printf '%s' "$e" | sed -n 's/.*"version":"\([0-9.]*\)".*/\1/p')
-    c=$(printf '%s' "$e" | sed -n 's/.*"channel":"\([a-z]*\)".*/\1/p')
+  { tr -d '\r\n' <"$1" | tr '{' '\n' && echo; } | while IFS= read -r e; do
+    v=$(printf '%s' "$e" | sed -n 's/.*"version"[[:blank:]]*:[[:blank:]]*"\([0-9.]*\)".*/\1/p')
+    c=$(printf '%s' "$e" | sed -n 's/.*"channel"[[:blank:]]*:[[:blank:]]*"\([a-z]*\)".*/\1/p')
     if [ "$c" = stable ] && printf '%s\n' "$v" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?'; then
       printf '%s\n' "$v"
     fi
   done | sort -t. -k1,1n -k2,2n -k3,3n -k4,4n | tail -n 1
 }
 
-# The index first; whatever goes wrong with it, the latest release.
+# --release V (or --release=V), once and before any "--": the panel's commands name its own
+# release, which may be a beta newer than what the stable installer can do (the sub command,
+# a join key that is asked for). `mikan sub` takes it too; `mikan install` runs without it,
+# with the other arguments in their order.
 release=""
-echo "mikan: reading the release index: $INDEX" >&2
-if try "$INDEX" "$tmp/index.json" && try "$INDEX.sig" "$tmp/index.json.sig" && signed "$tmp/index.json" "$tmp/index.json.sig"; then
-  newest=$(newest_stable "$tmp/index.json")
-  at="https://github.com/$REPO/releases/download/v$newest/manifest.json"
-  if [ -z "$newest" ]; then
-    echo "mikan: the release index lists no stable release: using the latest release" >&2
-  elif try "$at" "$tmp/manifest.json" && try "$at.sig" "$tmp/manifest.json.sig" && signed "$tmp/manifest.json" "$tmp/manifest.json.sig" &&
-    tr -d '\n ' <"$tmp/manifest.json" | grep -qF "\"version\":\"$newest\""; then
-    release=$newest
-    echo "mikan: mikan $newest, the newest stable release" >&2
-  else
-    echo "mikan: the manifest of mikan $newest is unavailable: using the latest release" >&2
+pinned=""
+seen=0
+next=0
+rest=0
+sub=0
+if [ "${1:-}" = --sub ]; then
+  sub=1
+fi
+for arg do
+  shift
+  keep=1
+  if [ "$next" = 1 ]; then
+    pinned=$arg
+    next=0
+    keep=$sub
+  elif [ "$rest" = 0 ]; then
+    case "$arg" in
+      --release | --release=*)
+        [ "$seen" = 0 ] || fail "pass --release once"
+        seen=1
+        keep=$sub
+        case "$arg" in --release) next=1 ;; *) pinned=${arg#*=} ;; esac
+        ;;
+      --) rest=1 ;;
+    esac
   fi
+  if [ "$keep" = 1 ]; then
+    set -- "$@" "$arg"
+  fi
+done
+if [ "$seen" = 1 ]; then
+  case "$pinned" in *[!A-Za-z0-9.-]*) fail "invalid --release" ;; esac
+  if [ "${#pinned}" -gt 64 ] || ! printf '%s\n' "$pinned" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?(-[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*)?'; then
+    fail "invalid --release"
+  fi
+fi
+# The index first; whatever goes wrong with it, the latest release.
+if [ -n "$pinned" ]; then
+  BASE="https://github.com/$REPO/releases/download/v$pinned"
 else
-  echo "mikan: the release index is unavailable: using the latest release" >&2
+  echo "mikan: reading the release index: $INDEX" >&2
+  if try "$INDEX" "$tmp/index.json" && try "$INDEX.sig" "$tmp/index.json.sig" && signed "$tmp/index.json" "$tmp/index.json.sig"; then
+    newest=$(newest_stable "$tmp/index.json")
+    at="https://github.com/$REPO/releases/download/v$newest/manifest.json"
+    if [ -z "$newest" ]; then
+      echo "mikan: the release index lists no stable release: using the latest release" >&2
+    elif try "$at" "$tmp/manifest.json" && try "$at.sig" "$tmp/manifest.json.sig" && signed "$tmp/manifest.json" "$tmp/manifest.json.sig" &&
+      tr -d '\n ' <"$tmp/manifest.json" | grep -qF "\"version\":\"$newest\""; then
+      release=$newest
+      echo "mikan: mikan $newest, the newest stable release" >&2
+    else
+      echo "mikan: the manifest of mikan $newest is unavailable: using the latest release" >&2
+    fi
+  else
+    echo "mikan: the release index is unavailable: using the latest release" >&2
+  fi
 fi
 if [ -z "$release" ]; then
   get "$BASE/manifest.json" "$tmp/manifest.json" "the release manifest"
@@ -150,6 +199,9 @@ tr -d ' \n\r' <"$tmp/manifest.json.sig" | base64 -d >"$tmp/sig.bin" 2>/dev/null 
 [ "$(wc -c <"$tmp/sig.bin" | tr -d ' ')" = 64 ] || fail "the manifest's signature has the wrong length"
 signed "$tmp/manifest.json" "$tmp/manifest.json.sig" ||
   fail "the release manifest's signature does not match the release keys: nothing is installed"
+if [ -n "$pinned" ]; then
+  tr -d '\n ' <"$tmp/manifest.json" | grep -qF "\"version\":\"$pinned\"" || fail "the manifest is for another release"
+fi
 
 # The manifest lists "<arch>": { "url": …, "sha256": "…" } (no jq on a fresh server): the
 # arch's object, then its two fields, in whatever order and with whatever else it holds.
@@ -162,16 +214,41 @@ case "$url" in
   "https://github.com/$REPO/releases/download/v"*"/mikan-$arch") ;;
   *) fail "the manifest names an installer at an address outside this project's releases: $url" ;;
 esac
+if [ -n "$pinned" ] && [ "$url" != "$BASE/mikan-$arch" ]; then
+  fail "the manifest names an installer from another release"
+fi
 get "$url" "$tmp/mikan" "the installer for $arch" bar
 got=$(sha256sum "$tmp/mikan" | cut -d' ' -f1)
 [ "$want" = "$got" ] || fail "the installer does not match the signed release manifest"
+
+if [ "${1:-}" = --sub ]; then
+  shift
+  # /tmp can be mounted noexec. Preserve any installed host command.
+  sub_exec=$(mktemp -d /usr/local/bin/.mikan-sub.XXXXXX)
+  install -m 700 "$tmp/mikan" "$sub_exec/mikan"
+  if ! "$sub_exec/mikan" sub --help >/dev/null 2>&1; then
+    fail "the verified installer does not support 'mikan sub' yet. Choose a release with that command using --release."
+  fi
+  if [ -t 0 ]; then
+    "$sub_exec/mikan" sub "$@"
+  elif (exec </dev/tty) 2>/dev/null; then
+    "$sub_exec/mikan" sub "$@" </dev/tty
+  else
+    "$sub_exec/mikan" sub "$@" </dev/null
+  fi
+  exit 0
+fi
 
 # Whole or not at all: the old command stays until the new one is on the disk.
 install -m 755 "$tmp/mikan" /usr/local/bin/.mikan.new
 mv -f /usr/local/bin/.mikan.new /usr/local/bin/mikan
 # The installer is interactive; curl | bash leaves stdin on the script, so it reads the
-# terminal. Without one (a script over ssh) it runs on its flags alone.
-if [ -t 0 ] || ! (exec </dev/tty) 2>/dev/null; then
+# terminal. Without one (a script over ssh) it runs on its flags alone, and reads nothing of
+# the rest of this script as an answer (the join key it asks for: MIKAN_JOIN_KEY gives it).
+if [ -t 0 ]; then
   exec /usr/local/bin/mikan install "$@"
 fi
-exec /usr/local/bin/mikan install "$@" </dev/tty
+if (exec </dev/tty) 2>/dev/null; then
+  exec /usr/local/bin/mikan install "$@" </dev/tty
+fi
+exec /usr/local/bin/mikan install "$@" </dev/null

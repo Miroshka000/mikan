@@ -6,7 +6,10 @@ name: release
 #   - manifest.json signed with the release key (RELEASE_SIGNING_KEY), which the panel's
 #     update check and the installer trust, and install.sh for the one-line install;
 #   - the release's entry in the signed release index (index.json on the "updates"
-#     pre-release), where updaters look first; "from" comes from .github/upgrade-from.
+#     pre-release), where updaters look first; "from" comes from .github/upgrade-from;
+#   - the SDKs (sdk/), @getmikan/sdk on npm and mikan-sdk on PyPI (a beta: pre-releases of them), built from the
+#     spec of the tagged commit and numbered as the release, once the release is published
+#     (sdk/README.md lists what npm's and PyPI's trusted publishers need).
 # A stable manifest must pass the legacy contract (mikan-release legacy-check) before it
 # is published: mikan 0.4.5 and 0.5.0.0 read "latest" and nothing else.
 # The image is pushed under its version only; :latest moves to it after the release is
@@ -21,7 +24,18 @@ name: release
 # what is merged there before main): it goes to the beta channel only, and only servers
 # that chose beta take it. Every action is pinned to a commit (the comment is
 # the version it was); dependabot (.github/dependabot.yml) proposes the updates. Each job
-# has the permissions it needs and no more.
+# has the permissions it needs and no more. No job takes a cache (setup-go cache: false,
+# setup-node package-manager-cache: false, setup-zig use-cache: false, no rust-cache): a
+# cache another run wrote could put its files into what the release signs and publishes.
+#
+# What stays open: a pre-release tag on dev runs dev's own release.yml, cmd/mikan-release and
+# internal/release with RELEASE_SIGNING_KEY, the one key that signs every channel's manifest
+# and the index, so whoever can merge into dev and push a tag can sign a stable release (and
+# goals.yml run by hand from a branch is that branch's file). It closes once the key is a
+# secret of a GitHub environment "release" that only v* tags and main deploy from, with a
+# required reviewer, and the jobs that sign (publish here, index in goals.yml) name it. The
+# environment and its secret come first, in the repository's settings: named here before
+# that, the environment would be made on the fly with no rule, and nothing would change.
 on:
   push:
     tags: ["v*"]
@@ -40,7 +54,9 @@ jobs:
           persist-credentials: false
       - name: the tagged commit is on main (a pre-release on main or dev)
         run: |
-          if ! [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?(-[0-9A-Za-z.-]+)?$ ]]; then
+          # A version the panel and the installer take as a release (installer/src/release.rs
+          # runs this pattern on testdata/versions.json): no empty part in a pre-release.
+          if ! [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
             echo "::error::Invalid release version: $GITHUB_REF_NAME"
             exit 1
           fi
@@ -60,8 +76,10 @@ jobs:
     runs-on: ubuntu-24.04
     services:
       postgres:
-        # Google's Docker Hub mirror: Docker Hub limits anonymous pulls and has outages.
-        image: mirror.gcr.io/library/postgres:18-alpine
+        # Google's Docker Hub mirror: Docker Hub limits anonymous pulls and has outages. The
+        # PostgreSQL the installer runs (POSTGRES_IMAGE in installer/src/docker.rs, 18.6), by
+        # its digest: a test of the installer holds this line to it.
+        image: mirror.gcr.io/library/postgres:18-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
         env:
           POSTGRES_USER: mikan_test
           POSTGRES_PASSWORD: mikan_test
@@ -78,17 +96,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.27"
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+          go-version-file: go.mod
+          cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: web/package.json
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-          cache: pnpm
-          cache-dependency-path: web/pnpm-lock.yaml
+          package-manager-cache: false
       - name: web
         working-directory: web
         run: |
@@ -109,6 +127,20 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y postgresql-client-18
           echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
+      # The same pinned xray-core as ci.yml, so the release checks the xray JSON configs too.
+      - name: xray-core for the xray JSON checks
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/xray.zip" https://github.com/XTLS/Xray-core/releases/download/v26.10.21/Xray-linux-64.zip
+          echo "0eec3ed4163c273d8c8bf821f7d219e257921cf584aa3fb970715e458e631978  $RUNNER_TEMP/xray.zip" | sha256sum -c -
+          unzip -q -o "$RUNNER_TEMP/xray.zip" xray -d "$RUNNER_TEMP/xray"
+          echo "XRAY=$RUNNER_TEMP/xray/xray" >> "$GITHUB_ENV"
+      # And the same pinned sing-box, for the sing-box config checks.
+      - name: sing-box for the sing-box config checks
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/sing-box.tar.gz" https://github.com/SagerNet/sing-box/releases/download/v1.12.23/sing-box-1.12.23-linux-amd64.tar.gz
+          echo "2cd63a932ee847685e71d037f6a8d86c8b414b8070645fdeb334a1cd413c1aa7  $RUNNER_TEMP/sing-box.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/sing-box.tar.gz" -C "$RUNNER_TEMP" sing-box-1.12.23-linux-amd64/sing-box
+          echo "SINGBOX=$RUNNER_TEMP/sing-box-1.12.23-linux-amd64/sing-box" >> "$GITHUB_ENV"
       - name: go
         run: go test -timeout 30m ./...
 
@@ -138,21 +170,27 @@ jobs:
       - if: env.DOCKERHUB_USERNAME != ''
         # A Docker Hub outage must not stop the build: everything comes through the mirror.
         continue-on-error: true
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           username: ${{ env.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
+      # binfmt runs privileged and buildkit builds the image whose digest publish signs:
+      # both by digest, the version beside it. dependabot does not look into `with:`, so a
+      # new one is pinned here by hand (docker buildx imagetools inspect <image>:<tag>).
+      # binfmt does not come from the GitHub cache either: it is pulled by its digest each
+      # time.
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         with:
-          image: mirror.gcr.io/tonistiigi/binfmt:latest
+          image: mirror.gcr.io/tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+          cache-image: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
-          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
+          driver-opts: image=mirror.gcr.io/moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
           # Base images through Google's Docker Hub mirror, Docker Hub itself when it fails.
           buildkitd-config-inline: |
             [registry."docker.io"]
               mirrors = ["mirror.gcr.io"]
-      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -179,8 +217,37 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+  # The installer's checks, the same as ci.yml's job installer: commits reach dev without a
+  # pull request, and a pre-release from dev must not ship a root updater whose tests,
+  # clippy and fault-injection runs never ran.
+  installer-test:
+    needs: guard
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: installer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The Rust of ci.yml (installer/src/main.rs tests that the two agree).
+      # The runner's rustup installs the Rust named here: dtolnay/rust-toolchain rebuilds
+      # its branches, so a pinned commit leaves the repository's history (zizmor
+      # impostor-commit).
+      - run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy && rustup default 1.100.1
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+      - run: cargo build --locked
+      # The updater takes its lock in /run, as on a server: the stand runs as root.
+      - run: sudo env MIKAN_INSTALLER_TEST=1 sh test-upgrade.sh
+      # The one-line install against a stand-in GitHub: the release index and its fallback.
+      - run: sudo env MIKAN_INSTALLER_TEST=1 sh test-install.sh
+
   installer:
-    needs: test
+    needs: [test, installer-test]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -195,16 +262,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
-        with:
-          toolchain: stable
-          targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-        with:
-          workspaces: installer
-          key: ${{ matrix.target }}
+      # The runner's rustup installs the Rust named here: dtolnay/rust-toolchain rebuilds
+      # its branches, so a pinned commit leaves the repository's history (zizmor
+      # impostor-commit).
+      - env:
+          TARGET: ${{ matrix.target }}
+        run: rustup toolchain install 1.100.1 --profile minimal --target "$TARGET" && rustup default 1.100.1
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
-      - uses: taiki-e/install-action@8cca0918f8471c33515202b73f56ab27f2bed283 # v2.87.29
+        with:
+          use-cache: false
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: cargo-zigbuild
       - name: build
@@ -232,9 +299,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.27"
+          go-version-file: go.mod
+          cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
@@ -243,10 +311,11 @@ jobs:
       - name: manifest
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          DIGEST: ${{ needs.image.outputs.digest }}
         run: |
           version="${GITHUB_REF_NAME#v}"
           go run ./cmd/mikan-release manifest -version "$version" \
-            -image "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/mikan" -digest "${{ needs.image.outputs.digest }}" \
+            -image "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/mikan" -digest "$DIGEST" \
             -asset x86_64=dist/mikan-x86_64 -asset aarch64=dist/mikan-aarch64 \
             -min-installer-file .github/min-installer -out dist
           go run ./cmd/mikan-release verify dist/manifest.json
@@ -313,14 +382,15 @@ jobs:
       - if: env.DOCKERHUB_USERNAME != ''
         # A Docker Hub outage must not stop the build: everything comes through the mirror.
         continue-on-error: true
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           username: ${{ env.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
+      # The same buildkit as the image job, by its digest.
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
-          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
-      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+          driver-opts: image=mirror.gcr.io/moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -331,3 +401,99 @@ jobs:
         run: |
           IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/mikan"
           docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE@$DIGEST"
+
+  # The SDKs of a release, from the spec of the tagged commit (web/src/api/openapi.json,
+  # which CI keeps equal to the code) and numbered as the release; a beta (-rc.N) makes
+  # pre-releases of them, which the registries do not give to whoever asks for no version.
+  # A version of a package cannot be taken back or reused on npm or PyPI, so they come only
+  # after the release itself is published, and a failure here leaves the release as it is:
+  # rerun the failed jobs. The build has no write access and no secret; the two jobs after
+  # it publish what it made.
+  sdk:
+    needs: publish
+    if: ${{ !contains(github.ref_name, '-') || contains(github.ref_name, '-rc.') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: sdk/typescript/package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: build
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          sh sdk/build.sh typescript "$version"
+          sh sdk/build.sh python "$version"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sdk-npm
+          path: sdk/dist/*.tgz
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sdk-pypi
+          path: |
+            sdk/dist/*.whl
+            sdk/dist/*.tar.gz
+          if-no-files-found: error
+
+  # npm takes @getmikan/sdk by trusted publishing only (this repository and release.yml, set
+  # up in the package's settings on npm with direct publishing allowed): no token is kept
+  # anywhere. The trust and the provenance, which signs where the package came from, need
+  # the id-token permission.
+  sdk-npm:
+    needs: sdk
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sdk-npm
+          path: dist
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+          registry-url: https://registry.npmjs.org
+      # Trusted publishing needs npm 11.5.1 or later, whatever Node bundles.
+      - name: npm
+        run: npm install -g npm@11.21.1
+      # A release goes to latest (0.5.201 for the panel's 0.5.2.1, see sdk/build.sh), a beta to
+      # beta (0.5.201-rc.2): npm install without a version keeps taking the release. The file
+      # goes with ./ : npm reads dist/<name>.tgz as a GitHub repository (owner/repo).
+      - name: publish
+        run: |
+          tag=latest
+          case "$GITHUB_REF_NAME" in
+            *-*) tag=beta ;;
+          esac
+          npm publish ./dist/getmikan-sdk-*.tgz --provenance --access public --tag "$tag"
+
+  # PyPI trusts this workflow (trusted publishing, set up on PyPI for the project, this
+  # repository, release.yml and the environment pypi): no token is kept anywhere.
+  sdk-pypi:
+    needs: sdk
+    runs-on: ubuntu-24.04
+    environment:
+      name: pypi
+      url: https://pypi.org/project/mikan-sdk/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sdk-pypi
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

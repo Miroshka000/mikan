@@ -2,6 +2,8 @@ import type { Inbound, Schemas } from "../../../api/client";
 import { Field } from "../../../components/ui";
 import { SwitchRow } from "../../../components/switch";
 import { t } from "../../../i18n";
+import { typedPort } from "../../../lib/validate";
+import { Select } from "../../../components/select";
 
 /** The headers a CDN puts the client's address in; Cloudflare's first. */
 const HEADERS = ["CF-Connecting-IP", "X-Forwarded-For", "X-Real-IP", "True-Client-IP"] as const;
@@ -40,8 +42,8 @@ type Client = Schemas["ClientEndpoint"];
 export function cdnClient(f: CdnForm, inb: Inbound): { client: Client } | { errors: Record<string, string> } {
   const domain = f.domain.trim();
   if (!domain) return { errors: { "client.server": t("inbounds.cdn.domainRequired") } };
-  const port = f.port.trim() === "" ? 443 : Number(f.port.trim());
-  if (!Number.isInteger(port) || port < 1 || port > 65535) return { errors: { "client.port": t("errors.api.config_client_port") } };
+  const port = typedPort(f.port, 443);
+  if (port === null) return { errors: { "client.port": t("errors.api.config_client_port") } };
   const trusted = [...(f.cloudflare ? [CLOUDFLARE] : []), ...f.nets.split(/[\s,]+/).filter(Boolean)];
   if (f.realIP && trusted.length === 0) return { errors: { "client.cdn.trusted": t("errors.api.cdn_trusted_needed") } };
   return {
@@ -140,13 +142,13 @@ export function CdnSettings({
           {value.realIP ? (
             <div className="mt-4">
               <Field label={t("inbounds.cdn.header")} htmlFor="ed-cdn-header" hint={t("inbounds.cdn.headerHint")} error={errors["client.cdn.header"]}>
-                <select id="ed-cdn-header" className="input max-w-[320px]" value={value.header} onChange={(e) => set({ header: e.target.value })} disabled={disabled}>
+                <Select id="ed-cdn-header" className="input max-w-[320px]" value={value.header} onChange={(e) => set({ header: e.target.value })} disabled={disabled}>
                   {HEADERS.map((h) => (
                     <option key={h} value={h}>
                       {h}
                     </option>
                   ))}
-                </select>
+                </Select>
               </Field>
               <Field label={t("inbounds.cdn.trusted")} htmlFor="ed-cdn-nets" hint={t("inbounds.cdn.trustedHint")} error={errors["client.cdn.trusted"]}>
                 <label className="mb-2 flex items-center gap-2 text-sm">

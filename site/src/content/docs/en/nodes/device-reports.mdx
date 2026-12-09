@@ -1,0 +1,184 @@
+---
+title: Device reports
+description: 'The mikan apps tell the panel which servers do not open for them and on which network: the operator and the region, no addresses. What they send, where you see it, how the automatic fixes use it and how an app sends reports.'
+---
+
+:::note[New in 0.5.3.0]
+Device reports are new in 0.5.3.0.
+:::
+
+The mikan apps ([Mikan on Android and Kabosu on computers](/mikan/en/subscriptions/mikan-apps/)) check the servers of their profile and tell the panel which of them opened and which did not, and on which network the device was: the operator and the region. With these reports the admin sees blocks at real clients by operator, and the [automatic fixes](/mikan/en/protocols/autotune/) move a port or replace a camouflage site by them the same way as by the devices' activity on the nodes.
+
+## What an app sends
+
+- For each server of the profile: its name in the profile, address, port, TLS name (SNI), the outcome of the check (the server opened, or which error it gave) and, for a server that opened, how long the check took.
+- When the app got the profile it checked.
+- The network: the operator (the mobile network code MCC-MNC, the provider's autonomous system number or its name), the country and the region.
+
+The panel keeps no IP addresses, device IDs or subscription links. Reports are added up per protocol, network, outcome and ten minutes. To count each device once, the panel holds hashes of the subscription and the device in memory with a random key that changes every day (UTC). The key of the day before is kept 45 minutes past midnight, only to keep a subscription on the network it reported from. These hashes are written neither to the database nor to the logs.
+
+## Where to look
+
+**Servers → a node's ⋯ → Device reports**. For each protocol of the node with reports, the window shows how many checks got through and how many did not, by kind of error, how many of the errors look like a block, the average time of a check and the time of the last report. Below is the same by operator and region: up to 50 networks with the most reports, the rest only in the totals. The period: the last hour, day or week.
+
+The **Automatic changes** section of the same window lists the automatic port moves and camouflage site replacements on the node's protocols, newest first. Each change shows its reason and what it was based on: the devices' activity, the apps' reports and the networks most blocked reports came from.
+
+In the list of protocols, a protocol the devices cannot reach by the reports is marked. Under a protocol's last automatic change it says why the change happened.
+
+## What counts as a block
+
+An error counts as a block only when, in the same report, the device got through to at least two other protocols of this node, and to at least one of them over the same transport (TCP or UDP). Then the server and the device's network work, and only this protocol does not get through. A failed lookup of the server's name (`dns`) never counts as a block: it tells nothing about the protocol. One subscription counts as a block of a protocol once per ten minutes, however many of its devices report it.
+
+## How the automatic fixes use the reports
+
+The reports count next to the devices' activity. A protocol is taken as cut off by the reports when within the last 30 minutes (and after its last change) the reports of a block come from **at least three networks** and make at least a quarter of those that got through: the reports where the check passed, and the devices the node sees using this protocol. When the node's own traffic shows the protocol working for many, a few reports do not outweigh it. A network is an operator in its region. A report without an operator goes into the sums but is no network of its own.
+
+Within 45 minutes one subscription counts from one network only (see [below](#what-the-panel-counts)), so the three networks are three different subscriptions at least. One network, or the devices of one or two clients, do not move a port for everyone.
+
+The rest is as with the devices' activity: the state must hold for 30 minutes, the same change is made at most once every 6 hours, and a protocol gets at most three automatic changes in 48 hours. When more than half of the reports of a block are a broken handshake (`tls` or `reset`), the panel first replaces the REALITY camouflage site, if the site can be replaced. If it cannot, the panel acts as usual. The panel changes a protocol by the reports only on a node it reaches: while the node does not answer the panel, the change waits, as the node would not get it. Details in [Automatic fixes against blocking](/mikan/en/protocols/autotune/).
+
+## How to turn it off
+
+**Settings → System → Automatic fixes**, the **Use the mikan apps' reports** switch, on by default. When it is off, the panel answers the apps' reports as an unknown address (404) and the automatic fixes leave the reports out. The "Device reports" window says that reports are off.
+
+The ten-minute sums are kept for 7 days and then deleted by themselves. A protocol's sums are deleted with the protocol.
+
+## For app developers
+
+### Request
+
+```http
+POST https://sub.example.com/TOKEN/app/reach
+```
+
+This is the subscription link with `/app/reach` at the end. When `mikan-sub` serves the subscriptions on its own domain, the address is the same on its domain: `mikan-sub` passes the reports on to the panel.
+
+| Header | Meaning |
+|---|---|
+| `X-Mikan-App` | Required, as in every request of the apps: `mikan/1.4.2` or `kabosu/0.9.0`, the rules are in [Mikan and Kabosu apps](/mikan/en/subscriptions/mikan-apps/#headers). Without it, or with an invalid one, the answer is `404` |
+| `Content-Type` | `application/json` |
+| `User-Agent`, `X-Hwid`, `X-Device-Os`, `X-Ver-Os`, `X-Device-Model`, `X-Mikan-Features` | The same as on a subscription fetch, see [Subscription specification](/mikan/en/subscriptions/spec/). The panel builds the very profile the device would get and maps the server names to protocols by it |
+
+A browser does not send `X-Mikan-App` to another site without a CORS preflight request. The panel answers no such requests, so a page of another site cannot send a report in a visitor's name.
+
+### Body
+
+JSON up to 64 KiB. The panel skips fields it does not know.
+
+```json
+{"network":{"mcc":"250","mnc":"01","operator":"MTS RUS","country":"RU","region":"RU-MOW"},
+ "profile_at":1796290812,
+ "results":[{"proxy":"🇳🇱 VLESS XHTTP","server":"nl.example.com","port":443,"sni":"www.example.com","result":"ok","ms":143},
+            {"proxy":"🇳🇱 Hysteria2","server":"nl.example.com","port":443,"sni":"nl.example.com","result":"timeout"}]}
+```
+
+`profile_at` is required: when the app got the profile it checked, in unix seconds. Take it from the `Date` header of the answer that brought the profile: that is the panel's clock (`mikan-sub` passes the panel's `Date` on). Without `Date`, take the device's clock at the moment of the fetch. A server of the panel that changed after `profile_at` (new keys or another path, say) counts as `stale`: the app checked it the old way. Without `profile_at`, or with one more than 10 minutes ahead of the panel's clock (milliseconds instead of seconds, say), the answer is `400`.
+
+`network` may be left out, and so may any of its fields:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `mcc` | string | The mobile country code of the network, 3 digits. Send it only when the checks go over the mobile network: on Android, when the active network has `NetworkCapabilities.TRANSPORT_CELLULAR`. It is the network the device is on now (when roaming it is not the SIM card's): the first 3 digits of `TelephonyManager.getNetworkOperator()`, not `getSimOperator()` |
+| `mnc` | string | The mobile network code, 2 or 3 digits: the rest of the same `getNetworkOperator()` string. Only with `mcc` |
+| `asn` | integer | The autonomous system number of the device's address on Wi-Fi or Ethernet, when the app knows it |
+| `operator` | string | The operator's name: on a mobile network its name, on Wi-Fi the provider's name, when the app knows it |
+| `country` | string | The country, ISO 3166-1 alpha-2: `RU` |
+| `region` | string | The region, ISO 3166-2: `RU-MOW` |
+
+On Wi-Fi or Ethernet do not send `mcc` and `mnc`: `getNetworkOperator()` names the mobile network even while the data go over Wi-Fi, and the panel would file the home provider's block under the mobile operator. Send `asn` and `operator` of the provider there.
+
+The panel takes as the operator MCC-MNC when both codes are valid, else `AS` and the number (private and reserved numbers aside), else the name in lowercase, letters, digits and spaces only, up to 32 characters. The name the admin sees comes from `operator`, up to 48 characters. The region must be one of the country in `country`; a region without a country gives the country too. A value of the wrong form (an `mcc` of two digits, say) is taken as unknown, and the report is not refused for it. A field of the wrong type (a number for a string) gives `400`. A report without an operator goes into the sums with no country or region, and does not help the automatic fixes as a network of its own: send at least one of MCC-MNC, `asn` or `operator`.
+
+`results` holds 1 to 256 entries, one per server of the profile:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `proxy` | string | The server's name in the profile, as the panel named it, up to 256 bytes |
+| `server` | string | The server's address from the profile |
+| `port` | integer | The port the app connected to: the server's port or, for Hysteria2 with a port range, a port of the range |
+| `sni` | string | The TLS name the app sent. Required when the profile gives the server one (`servername` or `sni` in a Clash profile); an entry without it is skipped |
+| `result` | string | `ok`, `timeout`, `reset`, `refused`, `tls`, `dns` or `other`. A word the panel does not know counts as `other` |
+| `ms` | number | For `ok`: how long the check took in milliseconds, from 1 to 60000; a fraction is rounded. Left out of account otherwise |
+
+Check the servers the way the profile gives them: at their address, port and TLS name. Only the panel's servers count: the panel skips the own servers of an admin's Clash template.
+
+How to fill `result` from the core's error:
+
+| Error | `result` |
+|---|---|
+| `i/o timeout`, `context deadline exceeded` | `timeout` |
+| `connection reset by peer`, `EOF` before the handshake ended | `reset` |
+| `connection refused` | `refused` |
+| a TLS or REALITY handshake error, a certificate error | `tls` |
+| `no such host` and other name lookup errors | `dns` |
+| anything else | `other` |
+
+### Response
+
+A report the panel read gets `200`:
+
+```json
+{"accepted":7,"stale":1,"ignored":2,"counted":true,"next":912}
+```
+
+| Field | Meaning |
+|---|---|
+| `accepted` | How many entries the panel matched to its servers |
+| `stale` | How many entries named a server of the profile with another address, port or TLS name than it has now, or a server that changed after `profile_at`. Names are compared without case. Above zero: the app's profile is older than the panel's, fetch the subscription again |
+| `ignored` | How many entries the panel skipped: a name that is none of the panel's servers in the profile, a name repeated in the report, no `proxy`, `server`, `port` or `result`, no `sni` for a server the profile gives a TLS name, a name longer than 256 bytes |
+| `counted` | The report went into the sums |
+| `next` | In how many seconds to send the next report |
+
+`counted: false` is no error. It happens when this device already reported in these ten minutes, when three devices of the subscription already did, when the subscription counts from another network now, or when no entry matched. There is nothing to fix: send the next report in `next` seconds.
+
+When the subscription cannot connect (turned off, its term or traffic over) or the app gets no profile (a response rule, a notice in place of the servers), the profile has no servers of the panel, and every entry is skipped.
+
+Other answers:
+
+| Code | Body | When |
+|---|---|---|
+| `400` | `{"code":"bad_request"}` | `Content-Type` is not `application/json`, the body is not JSON, a field has the wrong type, `results` is missing, empty or longer than 256 entries, `profile_at` is missing or more than 10 minutes ahead of the panel's clock |
+| `404` | the panel's usual answer to an unknown address | reports are off, `X-Mikan-App` is missing or of another form, no subscription has the token, the method is not `POST` |
+| `413` | `{"code":"too_large"}` | the body is larger than 64 KiB |
+| `429` | `{"code":"too_many_requests"}` | more than 30 reports of the subscription in 10 minutes, all its devices together. The `Retry-After` header says in how many seconds to try again. The wait is 10 minutes, twice as long each time again, up to an hour |
+| `500` | `{"code":"internal"}` | the panel failed; send the next report at the usual time |
+| `503` | text | only through `mikan-sub`: it passes on 8 reports at once, and this one did not fit. `Retry-After: 60`; you may also send the next report at the usual time |
+
+Every answer carries `Cache-Control: no-store`.
+
+### When to send
+
+Send a report once the app has checked the servers, and no sooner than `next` seconds after the last one: that is about 15 minutes and up to a minute more, so that devices do not come all at once. After `429` or `503` wait for `Retry-After`. When `stale` is above zero, fetch the subscription again and check the new profile. Keep the `Date` of each answer with the profile: it is the next reports' `profile_at`.
+
+### What the panel counts
+
+- A device (by `X-Hwid`; without it all devices of the subscription count as one) counts once in ten minutes.
+- At most three devices of one subscription count in ten minutes. However many of them report a block of a protocol, the subscription counts as one block of it.
+- A subscription counts from one network at a time, across midnight too: a report from another network does not count until 45 minutes pass without a counted report from the previous one.
+
+### Examples
+
+```bash
+curl -sS https://sub.example.com/TOKEN/app/reach \
+  -H "X-Mikan-App: mikan/1.4.2" \
+  -H "Content-Type: application/json" \
+  -H "User-Agent: mikan/1.4.2 clash.meta/1.19.32" \
+  -H "X-Hwid: 0f4c6a1e9b7d4c52" \
+  -H "X-Device-Os: Android" \
+  --data '{"network":{"mcc":"250","mnc":"01","operator":"MTS RUS","country":"RU","region":"RU-MOW"},"profile_at":1796290812,"results":[{"proxy":"🇳🇱 VLESS XHTTP","server":"nl.example.com","port":443,"sni":"www.example.com","result":"ok","ms":143},{"proxy":"🇳🇱 Hysteria2","server":"nl.example.com","port":443,"sni":"nl.example.com","result":"timeout"}]}'
+```
+
+```json
+{"accepted":2,"stale":0,"ignored":0,"counted":true,"next":912}
+```
+
+A report past the limit:
+
+```http
+HTTP/1.1 429 Too Many Requests
+Cache-Control: no-store
+Content-Type: application/json
+Retry-After: 537
+
+{"code":"too_many_requests"}
+```

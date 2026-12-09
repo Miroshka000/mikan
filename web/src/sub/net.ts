@@ -1,9 +1,12 @@
+import { noteServerDate } from "../lib/now";
 import { safeHref } from "../lib/url";
 
 // The same subscription URL serves the config to apps; the page only links to it. In
 // Telegram the page runs as the bot's Mini App at /<sub path>/tg: the subscription then
 // comes from Telegram's sign-in instead of the address.
 export const pageURL = location.origin + location.pathname.replace(/\/$/, "");
+export const webShopMode = /\/shop$/.test(pageURL);
+export const checkoutRoot = pageURL.slice(0, pageURL.lastIndexOf("/")) + "/shop";
 export const tgMode = /\/tg$/.test(pageURL);
 export const subRoot = pageURL.replace(/\/tg$/, "");
 // What follows the #. Telegram puts its launch data there; an address with its own anchor
@@ -40,7 +43,13 @@ export function request(url: string, init: RequestInit & { signal?: AbortSignal 
   const ctl = new AbortController();
   const timer = window.setTimeout(() => ctl.abort(), TIMEOUT_MS);
   init.signal?.addEventListener("abort", () => ctl.abort(), { once: true });
-  return fetch(url, { cache: "no-store", ...init, signal: ctl.signal }).finally(() => window.clearTimeout(timer));
+  return fetch(url, { cache: "no-store", ...init, signal: ctl.signal })
+    .then((r) => {
+      // The server's clock: the times the page shows are its (lib/now.ts).
+      noteServerDate(r.headers.get("Date"));
+      return r;
+    })
+    .finally(() => window.clearTimeout(timer));
 }
 
 export function json<T>(r: Response): Promise<T> {

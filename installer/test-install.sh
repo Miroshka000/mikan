@@ -50,7 +50,7 @@ sign() { openssl pkeyutl -sign -inkey "$tmp/key.pem" -rawin -in "$1" | base64 | 
 release() {
   d="$releases/download/v$1"
   mkdir -p "$d"
-  printf '#!/bin/sh\necho "mikan %s $*" >"$TEST_STATE/ran"\n' "$1" >"$d/mikan-$arch"
+  printf '#!/bin/sh\nif [ "${1:-}" = sub ] && [ "${2:-}" = --help ]; then exit %s; fi\necho "mikan %s $*" >"$TEST_STATE/ran"\nif [ -n "${READ_STDIN:-}" ]; then cat >"$TEST_STATE/stdin"; fi\n' "${3:-0}" "$1" >"$d/mikan-$arch"
   sum=$(sha256sum "$d/mikan-$arch" | cut -d' ' -f1)
   printf '{\n  "version": "%s",\n  "installer": {\n    "%s": {\n      "url": "https://github.com/Miroshka000/mikan/releases/download/v%s/mikan-%s",\n      "sha256": "%s"\n    }\n  }\n}\n' \
     "${2:-$1}" "$arch" "$1" "$arch" "$sum" >"$d/manifest.json"
@@ -86,6 +86,37 @@ index "{\"schema\":1,\"x\":{\"y\":1},\"releases\":[$(entry 0.4.5 stable),$(entry
 run 0.5.0.1
 grep -q 'the newest stable release' "$tmp/output"
 if grep -q 'latest/download' "$tmp/urls"; then echo 'the latest release was read' >&2; exit 1; fi
+# --sub can use a signed beta even when the stable installer lacks the sub command.
+before=$(sha256sum /usr/local/bin/mikan)
+release 0.5.0.1 0.5.0.1 2
+: >"$tmp/urls"
+sh "$tmp/install.sh" --sub --release 0.5.0.2-rc.1 --domain sub.example.com >"$tmp/output" 2>&1 || { cat "$tmp/output" >&2; exit 1; }
+[ "$(cat "$tmp/ran")" = 'mikan 0.5.0.2-rc.1 sub --release 0.5.0.2-rc.1 --domain sub.example.com' ]
+[ "$(sha256sum /usr/local/bin/mikan)" = "$before" ]
+if grep -Eq 'updates/index|latest/download' "$tmp/urls"; then echo '--sub --release used the default release' >&2; exit 1; fi
+
+# A refused sub install never reaches the host command or replaces it.
+sub_fails() {
+  want=$1
+  shift
+  rm -f "$tmp/ran"
+  if sh "$tmp/install.sh" --sub "$@" --domain sub.example.com >"$tmp/output" 2>&1; then
+    echo "--sub should fail with: $want" >&2
+    exit 1
+  fi
+  grep -qF "$want" "$tmp/output"
+  [ ! -e "$tmp/ran" ]
+  [ "$(sha256sum /usr/local/bin/mikan)" = "$before" ]
+}
+sub_fails "does not support 'mikan sub' yet"
+release 0.5.0.1
+release 0.5.0.2-rc.1 0.5.0.1
+sub_fails 'the manifest is for another release' --release=0.5.0.2-rc.1
+release 0.5.0.2-rc.1
+printf '\n# changed after signing\n' >>"$releases/download/v0.5.0.2-rc.1/mikan-$arch"
+sub_fails 'the installer does not match the signed release manifest' --release 0.5.0.2-rc.1
+release 0.5.0.2-rc.1
+
 # Versions are numbers, part by part.
 index "{\"releases\":[$(entry 0.4.9 stable),$(entry 0.4.10 stable)]}"
 run 0.4.10
@@ -120,4 +151,122 @@ rm -f /usr/local/bin/mikan "$tmp/ran"
 if sh "$tmp/install.sh" >"$tmp/output" 2>&1; then echo 'a bad signature must fail' >&2; exit 1; fi
 grep -q 'nothing is installed' "$tmp/output"
 [ ! -e /usr/local/bin/mikan ] && [ ! -e "$tmp/ran" ]
+
+# A panel's join command names its own release: that release's installer runs, beta or not,
+# without the index, and `mikan install` gets the other arguments in their order, without
+# --release.
+pinned_run() {
+  want=$1
+  shift
+  rm -f /usr/local/bin/mikan "$tmp/ran"
+  : >"$tmp/urls"
+  sh "$tmp/install.sh" "$@" >"$tmp/output" 2>&1 || { cat "$tmp/output" >&2; echo "install.sh $* failed" >&2; exit 1; }
+  [ "$(cat "$tmp/ran")" = "$want" ] || { echo "install.sh $*: ran $(cat "$tmp/ran"), want $want" >&2; exit 1; }
+  if grep -Eq 'updates/index|latest/download' "$tmp/urls"; then echo "install.sh $*: the release asked for was not the one taken" >&2; exit 1; fi
+}
+pinned_run 'mikan 0.5.0.2-rc.1 install --join' --release 0.5.0.2-rc.1 --join
+pinned_run 'mikan 0.5.0.1 install --join --yes' --join --release=0.5.0.1 --yes
+pinned_run 'mikan 0.5.0.1 install --join KEY' --join KEY --release 0.5.0.1
+pinned_run 'mikan 0.5.0.1 install --yes -- --release 0.4.5' --release 0.5.0.1 --yes -- --release 0.4.5
+# The panel alone, as the docs give it and as mikan move installs one.
+pinned_run 'mikan 0.5.0.1 install --panel-only --yes --mode manual' --release 0.5.0.1 --panel-only --yes --mode manual
+# Piped to bash as the one-line command is, with no terminal (CI has none): the installer reads
+# nothing of the rest of the script, which would be the join key it asks for.
+if ! (exec </dev/tty) 2>/dev/null; then
+  rm -f /usr/local/bin/mikan "$tmp/ran" "$tmp/stdin"
+  cat "$tmp/install.sh" | READ_STDIN=1 bash -s -- --release 0.5.0.1 --join >"$tmp/output" 2>&1 || { cat "$tmp/output" >&2; exit 1; }
+  [ "$(cat "$tmp/ran")" = 'mikan 0.5.0.1 install --join' ]
+  if [ ! -e "$tmp/stdin" ] || [ -s "$tmp/stdin" ]; then
+    echo "the installer was given the rest of the script on stdin: $(cat "$tmp/stdin" 2>/dev/null)" >&2
+    exit 1
+  fi
+fi
+# A refused install installs and starts nothing.
+install_fails() {
+  want=$1
+  shift
+  rm -f /usr/local/bin/mikan "$tmp/ran"
+  : >"$tmp/urls"
+  if sh "$tmp/install.sh" "$@" >"$tmp/output" 2>&1; then
+    echo "install.sh $* should fail with: $want" >&2
+    exit 1
+  fi
+  grep -qF "$want" "$tmp/output" || { cat "$tmp/output" >&2; exit 1; }
+  [ ! -e /usr/local/bin/mikan ] && [ ! -e "$tmp/ran" ]
+}
+# What is not one release is refused before anything is downloaded.
+args_refused() {
+  install_fails "$@"
+  [ ! -s "$tmp/urls" ] || { echo "install.sh $*: downloaded before it refused its arguments" >&2; exit 1; }
+}
+args_refused 'pass --release once' --release 0.5.0.1 --join --release 0.5.0.1
+args_refused 'invalid --release' --release v0.5.0.1 --join
+args_refused 'invalid --release' --release '0.5.0.1;id' --join
+args_refused 'invalid --release' --join --release
+args_refused 'invalid --release' --release= --join
+# Past 64 characters, as the panel and the installer refuse a version, though the shape
+# would take it.
+args_refused 'invalid --release' --release "0.5.0.1-$(printf '%060d' 0)" --join
+# The manifest must be of the release asked for.
+release 0.5.0.9 0.5.0.10
+install_fails 'the manifest is for another release' --release 0.5.0.9 --join
+# The release versions the panel and the installer read (testdata/versions.json, which both
+# run): --release takes every valid one, asks for that release's manifest, and refuses every
+# invalid one before it downloads. A shell sees a version's shape, not its numbers: one past
+# 2^64-1 has the shape, names no release, and its download fails.
+versions() {
+  python3 -c 'import base64, json, sys
+for v in json.load(open(sys.argv[1]))[sys.argv[2]]:
+    print(base64.b64encode(v.encode()).decode())' "$here/../testdata/versions.json" "$1"
+}
+versions valid >"$tmp/valid"
+versions invalid >"$tmp/invalid"
+[ -s "$tmp/valid" ]
+[ -s "$tmp/invalid" ]
+# decode LINE: v is the version a line of versions stands for (x keeps a line break at its end).
+decode() {
+  v=$(printf '%s' "$1" | base64 -d && echo x)
+  v=${v%x}
+}
+# The release whose manifest the last run asked for.
+asked() {
+  sed -n 's|^https://github.com/Miroshka000/mikan/releases/download/v\(.*\)/manifest.json$|\1|p' "$tmp/urls"
+}
+past_u64() {
+  printf '%s' "$1" | grep -Eq '[0-9]{20}'
+}
+while read -r line; do
+  decode "$line"
+  : >"$tmp/urls"
+  sh "$tmp/install.sh" --release "$v" --join </dev/null >"$tmp/output" 2>&1 || true
+  [ "$(asked)" = "$v" ] || { cat "$tmp/output" >&2; echo "install.sh --release $v did not ask for the manifest of $v" >&2; exit 1; }
+done <"$tmp/valid"
+while read -r line; do
+  decode "$line"
+  if past_u64 "$v"; then
+    install_fails 'cannot download the release manifest' --release "$v" --join </dev/null
+  else
+    args_refused 'invalid --release' --release "$v" --join </dev/null
+  fi
+done <"$tmp/invalid"
+# The release index hands on no version the table refuses: each one of the table alone in a
+# signed index, as a stable release, is passed over or is the release whose manifest is asked
+# for, and then a valid one (or one past 2^64-1, as above).
+stable_index() {
+  python3 -c 'import json, sys
+print(json.dumps({"releases": [{"version": sys.argv[1], "channel": "stable", "from": "0.4.5", "manifest": "https://x/m.json"}]}))' "$1"
+}
+for list in valid invalid; do
+  while read -r line; do
+    decode "$line"
+    index "$(stable_index "$v")"
+    : >"$tmp/urls"
+    sh "$tmp/install.sh" --join KEY </dev/null >"$tmp/output" 2>&1 || true
+    got=$(asked)
+    if [ -n "$got" ] && { [ "$got" != "$v" ] || { [ "$list" = invalid ] && ! past_u64 "$v"; }; }; then
+      echo "the release index's $list version $v was taken as release $got" >&2
+      exit 1
+    fi
+  done <"$tmp/$list"
+done
 echo 'install.sh: ok'

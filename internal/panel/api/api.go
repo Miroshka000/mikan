@@ -28,23 +28,28 @@ import (
 	"mikan/internal/panel/certcheck"
 	"mikan/internal/panel/dnscheck"
 	"mikan/internal/panel/domain"
+	"mikan/internal/panel/filters"
+	"mikan/internal/panel/geo"
 	"mikan/internal/panel/ipgeo"
 	"mikan/internal/panel/nodesync"
 	"mikan/internal/panel/nodeupdate"
 	"mikan/internal/panel/panelimport"
 	"mikan/internal/panel/reach"
 	"mikan/internal/panel/secure"
+	"mikan/internal/panel/selfaddr"
 	"mikan/internal/panel/server"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
-	"mikan/internal/panel/subs"
+	"mikan/internal/panel/subsrc"
 	"mikan/internal/panel/support"
 	"mikan/internal/panel/tgate"
 	"mikan/internal/panel/tgbackup"
 	"mikan/internal/panel/tlscert"
 	"mikan/internal/panel/updates"
 	"mikan/internal/panel/warp"
+	"mikan/internal/panel/webhooks"
+	submodel "mikan/internal/sub/model"
 )
 
 type Deps struct {
@@ -58,6 +63,9 @@ type Deps struct {
 	TrustProxy bool
 	Log        *slog.Logger
 	Now        func() time.Time
+	// LocalNodeOff is a panel installed without a node of its own (MIKAN_LOCAL_NODE=off): the
+	// UI is told so (local_node), and what would go to node 1 is refused (no_local_node).
+	LocalNodeOff bool
 
 	Users     *domain.Users
 	Inbounds  *domain.Inbounds
@@ -68,8 +76,14 @@ type Deps struct {
 	Pool      *domain.Pool
 	Changes   domain.Changes
 	Online    func() map[string]nodeapi.Online
-	Cert      func() acme.Status
-	RenewCert func()
+	// NodeOnline is the live view of each node apart, by node id (nodesync.Manager.OnlineByNode);
+	// nil when the panel runs without nodes.
+	NodeOnline func() map[int64]map[string]nodeapi.Online
+	// ResetSlots has a node (0: every node) close the slots' connections and keep their
+	// access (nodesync.Manager.ResetSlots); nil when the panel runs without nodes.
+	ResetSlots func(ctx context.Context, node int64, slots []string) []nodesync.ConnReset
+	Cert       func() acme.Status
+	RenewCert  func()
 	// RenewCertNow tries the panel's certificate now and waits up to wait for the outcome;
 	// done is false when the order still runs then. nil in development.
 	RenewCertNow func(ctx context.Context, wait time.Duration) (st acme.Status, done bool)
@@ -81,13 +95,23 @@ type Deps struct {
 	WakeNodeCerts func()
 	// CheckCerts is «Проверить сертификат»; nil in development.
 	CheckCerts func(ctx context.Context) (certcheck.CertReport, error)
-	// RoutesPreview renders a Clash profile with routing in place of the saved one
-	// (subs.Handler.Preview); nil: no preview.
-	RoutesPreview func(ctx context.Context, req subs.PreviewRequest) ([]byte, error)
-	// CheckTemplate checks an own Clash profile (subs.Handler.CheckTemplate); nil: unchecked.
-	CheckTemplate func(ctx context.Context, src string) error
-	// HappLink is the Happ crypt link of a user's subscription (subs.Handler.HappLink); nil: none.
+	// RoutesPreview renders the built-in Clash profile with routing in place of the saved
+	// one, and what the other cores make of its groups (subsrc.Handler.Preview); nil: no
+	// preview.
+	RoutesPreview func(ctx context.Context, req subsrc.PreviewRequest) (subsrc.Preview, error)
+	// CheckTemplate checks a subscription template of a core (subsrc.Handler.CheckTemplate);
+	// nil: unchecked. TemplatePreview renders one (subsrc.Handler.PreviewTemplate); nil: no
+	// preview.
+	CheckTemplate   func(ctx context.Context, core submodel.Core, src string) error
+	TemplatePreview func(ctx context.Context, req subsrc.TemplatePreview) (subsrc.Preview, error)
+	// HappLink is the Happ crypt link of a user's subscription (subsrc.Handler.HappLink); nil: none.
 	HappLink func(ctx context.Context, u db.User) (string, error)
+	// ServerNames are the names a client given every server sees, by host id
+	// (subsrc.Handler.ServerNames); nil: the order of the subscription shows none.
+	ServerNames func(ctx context.Context) (map[int64]string, error)
+	// SubPreview is what an app would get of a user's subscription, nothing changed
+	// (subsrc.Handler.PreviewUser); nil: the panel serves no subscriptions.
+	SubPreview func(ctx context.Context, u db.User, in subsrc.PreviewInput) (subsrc.UserPreview, error)
 	// Nodes is the live side of the nodes; nil when the panel runs without them.
 	Nodes NodeRuntime
 	// PanelCert is the client certificate remote nodes pin; their join keys carry its hash.
@@ -102,6 +126,9 @@ type Deps struct {
 	// Gateway is the panel's side of Telegram: the token, the route, the bot's status, the
 	// admin's chat and the channel.
 	Gateway *tgate.Gateway
+	// Discord checks the Discord webhook of the admin's alerts before it is saved; nil: the
+	// real Discord.
+	Discord DiscordChecker
 	// Backups send the database to the admin's Telegram chat; nil in tests.
 	Backups *tgbackup.Service
 	// Importer brings users over from another panel; nil in tests that do not need it.
@@ -119,6 +146,21 @@ type Deps struct {
 	// SubCerts is that certificate. nil in development and tests.
 	SubDomain func(name string)
 	SubCerts  SubCerts
+	// StageCert gets the certificate for a new name of the panel ready before the name is
+	// saved (acme.Manager.Stage), StageSubCert the subscription domain's; nil in development.
+	StageCert, StageSubCert func(ctx context.Context, id string, wait time.Duration) acme.Staged
+	// AddressChanged follows a change of the panel's address saved just now: the former
+	// names keep their certificates, the panel's node its self-steal site, the bot's button
+	// and the nodes follow; nil in tests.
+	AddressChanged func(ctx context.Context)
+	// Formers are the former names and their certificates (acme.Formers.Status); nil in
+	// development, where the saved list is shown as it is.
+	Formers func() []acme.FormerStatus
+	// FormerRemoved follows a former name the admin let go; nil in tests.
+	FormerRemoved func(ctx context.Context, name string)
+	// AddressCheck is the panel's last look at its server's address (selfaddr.Watcher);
+	// nil where the panel does not look (development, tests).
+	AddressCheck func() selfaddr.AddressStatus
 	// SetCert installs the admin's own certificate for the panel, ClearCert goes back to
 	// Let's Encrypt; nil in development.
 	SetCert   func(ctx context.Context, certPEM, keyPEM []byte) error
@@ -135,6 +177,18 @@ type Deps struct {
 	Addons *addons.Manager
 	// Pages are the addons' own pages in the admin panel; nil: none.
 	Pages *pages.Pages
+	// Webhooks sends the events to the addresses the admin names; nil in tests that do not
+	// need it.
+	Webhooks *webhooks.Service
+	// IngressLists keeps the ingress filter's lists of scanners and downloads them; nil in
+	// tests that do not need it.
+	IngressLists *filters.Lists
+	// Routing is the server's routing (external proxies, groups, profiles of rules); nil in
+	// tests that do not need it.
+	Routing *domain.Routing
+	// RoutingGeo keeps the routing's geo bases; nil: none, and rules naming GEOSITE or GEOIP
+	// are refused.
+	RoutingGeo *geo.Manager
 	// Resolve looks a name up for what the panel dials on the admin's word (a REALITY
 	// target); nil asks the system's resolver.
 	Resolve func(ctx context.Context, host string) ([]netip.Addr, error)
@@ -167,10 +221,17 @@ type NodeRuntime interface {
 	NodesChanged()
 	// ScanTargets looks for REALITY targets from the node itself (its RTTs, its routes).
 	ScanTargets(ctx context.Context, id int64, req nodeapi.TargetScanRequest) (nodeapi.TargetScan, error)
+	// CheckTarget tests a REALITY target from the node that dials it, its own site on
+	// loopback too, which no one else reaches.
+	CheckTarget(ctx context.Context, id int64, req nodeapi.TargetCheckRequest) (nodeapi.TargetResult, error)
 	// Warp checks the node's way out through WARP; force skips the node's cached answer.
 	Warp(ctx context.Context, id int64, force bool) (nodeapi.WarpStatus, error)
-	// Probe checks the internet through one outbound of a node (NODE-<id> of a cascade).
+	// Probe checks the internet through one outbound of a node (NODE-<id> of a cascade, and
+	// the routing's EXT-<id> and GRP-<id> the node runs).
 	Probe(ctx context.Context, id int64, proxy string) (nodeapi.ProbeResult, error)
+	// ProbeExt checks the internet from a node through an external proxy given whole, which
+	// the node builds for the check alone.
+	ProbeExt(ctx context.Context, id int64, e nodeapi.ExtOutbound) (nodeapi.ProbeResult, error)
 	// SpeedTest measures a node's own way to the internet.
 	SpeedTest(ctx context.Context, id int64) (nodeapi.SpeedTest, error)
 	// ServiceRegions asks the sites from a node what they make of its address.
@@ -214,6 +275,21 @@ type handlers struct {
 
 	pendingMu sync.Mutex
 	pending   map[int64]pendingTOTP
+
+	// passkeyMu guards the passkey ceremonies under way (passkeys.go): adding one, by admin,
+	// and signing in, by the ceremony's id.
+	passkeyMu     sync.Mutex
+	passkeyAdd    map[int64]passkeyCeremony
+	passkeyLogins map[string]passkeyCeremony
+
+	// identityMu guards the sign-ins through GitHub and Telegram under way (identities.go):
+	// the round trips through GitHub by state, the tickets they left, the Telegram links begun
+	// by admin, and the Telegram signatures already taken.
+	identityMu      sync.Mutex
+	githubStates    map[string]githubState
+	identityTickets map[string]identityTicket
+	telegramLinks   map[int64]time.Time
+	telegramUsed    map[string]time.Time
 
 	metricsCache metricsCache
 
@@ -271,14 +347,26 @@ func hideInternal(log *slog.Logger) {
 		base := huma.NewError
 		huma.NewError = func(status int, msg string, errs ...error) huma.StatusError {
 			if status >= 500 && len(errs) > 0 {
-				if log != nil {
-					log.Error("api internal error", "status", status, "err", errors.Join(errs...))
-				}
+				logInternal(log, status, errors.Join(errs...))
 				return base(status, msg)
 			}
 			return base(status, msg, errs...)
 		}
 	})
+}
+
+// logInternal logs what an answer of status 5xx carried. A request its client gave up on
+// (the page closed or went on, its context canceled) is no fault of the panel's: it is a
+// debug line, not an error an admin goes looking into.
+func logInternal(log *slog.Logger, status int, err error) {
+	if log == nil {
+		return
+	}
+	if errors.Is(err, context.Canceled) {
+		log.Debug("api request canceled by its client", "status", status, "err", err)
+		return
+	}
+	log.Error("api internal error", "status", status, "err", err)
 }
 
 func New(d Deps) (http.Handler, huma.API, error) {
@@ -289,22 +377,43 @@ func New(d Deps) (http.Handler, huma.API, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	h := &handlers{d: d, api: api, dummyHash: dummy, hashSem: make(chan struct{}, 4), pending: map[int64]pendingTOTP{}}
+	h := &handlers{d: d, api: api, dummyHash: dummy, hashSem: make(chan struct{}, 4), pending: map[int64]pendingTOTP{},
+		passkeyAdd: map[int64]passkeyCeremony{}, passkeyLogins: map[string]passkeyCeremony{},
+		githubStates: map[string]githubState{}, identityTickets: map[string]identityTicket{}, telegramLinks: map[int64]time.Time{}, telegramUsed: map[string]time.Time{}}
 	api.UseMiddleware(h.middleware)
 	h.registerAuth()
+	h.registerPasskeys()
+	h.registerIdentities()
 	h.registerUsers()
+	h.registerUsersBatch()
+	h.registerUserTemplates()
 	h.registerFolders()
+	h.registerCustomFields()
+	h.registerGroups()
+	h.registerGroupPage()
+	h.registerSubPreview()
 	h.registerHapp()
 	h.registerCatalog()
 	h.registerInbounds()
+	h.registerSubOrder()
+	h.registerSections()
 	h.registerTargets()
+	h.registerPosture()
+	h.registerSitePage()
 	h.registerStats()
 	h.registerNodeTraffic()
+	h.registerNodeClients()
+	h.registerDeviceReports()
 	h.registerMetrics()
 	h.registerBackups()
 	h.registerImport()
 	h.registerSettings()
 	h.registerSubPage()
+	h.registerSubPageApps()
+	h.registerSubRules()
+	h.registerAppReports()
+	h.registerSubTemplates()
+	h.registerSubSnippets()
 	h.registerRoutes()
 	h.registerCerts()
 	h.registerSubDomain()
@@ -315,14 +424,17 @@ func New(d Deps) (http.Handler, huma.API, error) {
 	h.registerTelegram()
 	h.registerUpdates()
 	h.registerNodes()
+	h.registerNodeProfiles()
 	h.registerNodeChecks()
 	h.registerGeo()
 	h.registerTorrent()
 	h.registerFilters()
+	h.registerIngressLists()
 	h.registerExitDNS()
 	h.registerSpeedTests()
 	h.registerNodeUpdates()
 	h.registerAPIKeys()
+	h.registerWebhooks()
 	h.registerPayments()
 	h.registerPromocodes()
 	h.registerAddons()
@@ -333,6 +445,7 @@ func New(d Deps) (http.Handler, huma.API, error) {
 	h.registerAddonPages()
 	h.registerWarp()
 	h.registerCascade()
+	h.registerServerRouting()
 	h.registerPools()
 	h.registerPackages()
 	h.registerAudit()

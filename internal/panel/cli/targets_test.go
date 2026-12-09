@@ -4,6 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"net/netip"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -112,5 +116,120 @@ func TestTargetsScanAndApply(t *testing.T) {
 		if _, _, err := run(c.args...); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%v: %v, want %q", c.args, err, c.want)
 		}
+	}
+}
+
+// The shell looks up a REALITY target given by name as the admin panel does, --force or
+// not: the node dials it for every probe of the port, past the rules that fence its users
+// in, so a name that leads inside is refused, and so is one that does not resolve.
+func TestTargetsApplyLooksTheNameUp(t *testing.T) {
+	ctx := context.Background()
+	st, err := storetest.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := domain.Seed(ctx, st, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	was := resolveTarget
+	resolveTarget = func(_ context.Context, host string) ([]netip.Addr, error) {
+		switch host {
+		case "inside.example.org":
+			return []netip.Addr{netip.MustParseAddr("10.0.0.5")}, nil
+		case "shop.example.org":
+			return []netip.Addr{netip.MustParseAddr("8.8.8.8")}, nil
+		}
+		return nil, errors.New("no such host")
+	}
+	defer func() { resolveTarget = was }()
+	run := func(dest string, more ...string) (string, error) {
+		var out, errOut bytes.Buffer
+		args := append([]string{"apply", "--inbound", "vless-xhttp", "--dest", dest, "--force"}, more...)
+		err := targetsCmd(ctx, st, settings.New(st.Q), config.Config{}, args, &out, &errOut)
+		return errOut.String(), err
+	}
+
+	if _, err := run("inside.example.org:443"); err == nil || !strings.Contains(err.Error(), "inside.example.org leads to this server or a private network") {
+		t.Fatalf("a name that leads inside: %v", err)
+	}
+	if _, err := run("nowhere.example.org:443"); err == nil || !strings.Contains(err.Error(), "nowhere.example.org does not resolve") {
+		t.Fatalf("a name that does not resolve: %v", err)
+	}
+	// An address written out is judged by its text, with no name to tell: the target is named.
+	for _, dest := range []string{"10.0.0.5:443", "127.1:443"} {
+		if _, err := run(dest, "--sni", "a.example.org"); err == nil || !strings.Contains(err.Error(), "vless-xhttp: "+dest+" leads to this server or a private network") {
+			t.Fatalf("%s: %v", dest, err)
+		}
+	}
+	if now, err := realityTargets(ctx, st, 1); err != nil || now[0].Dest != presets.DefaultDest {
+		t.Fatalf("a refused site was applied: %+v %v", now, err)
+	}
+	if errOut, err := run("shop.example.org:443"); err != nil || !strings.Contains(errOut, "→ shop.example.org:443") {
+		t.Fatalf("a public site: %v %s", err, errOut)
+	}
+}
+
+// A site on a node's loopback the node did not judge is no verdict on the site: the shell
+// says the node did not answer or is too old, and the installer reads the code apart.
+func TestTargetCheckTheNodeDidNotJudge(t *testing.T) {
+	for _, c := range []struct {
+		err        error
+		code, text string
+	}{
+		{fmt.Errorf("%w: dial tcp: i/o timeout", targets.ErrNodeNoAnswer), "node_no_answer", "the node did not answer"},
+		{fmt.Errorf("%w: status 404", targets.ErrNodeTooOld), "node_too_old", "update the node"},
+		{targets.ErrPrivateDest, "private", "an internal address"},
+	} {
+		r := checkResult("127.0.0.1:32767", "b.example.com", scan.Result{}, c.err)
+		if r.OK || r.Error != c.code || r.Dest != "127.0.0.1:32767" || !strings.Contains(targetProblem(r), c.text) {
+			t.Errorf("%v: %+v, %q", c.err, r, targetProblem(r))
+		}
+	}
+}
+
+// On a panel installed alone the commands whose --node is the panel's own node by default
+// say so, and how to go on, instead of "no node 1": with the node unnamed, and named 1 for an
+// own node the database has all the same (a backup's), which nothing runs.
+func TestDefaultNodeWithoutLocalNode(t *testing.T) {
+	ctx := context.Background()
+	st, err := storetest.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := domain.Seed(ctx, st, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	set, cfg := settings.New(st.Q), config.Config{LocalNodeOff: true}
+	before, err := st.Q.ListInbounds(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	commands := [][]string{
+		{"targets", "scan"},
+		{"targets", "check", "--dest", "www.example.org:443"},
+		{"targets", "apply", "--dest", "www.example.org:443", "--all", "--force"},
+		{"targets", "scan", "--node", "1"},
+		{"inbound", "add", "anytls"},
+		{"inbound", "set", "vless-xhttp", "--port", "2443"},
+	}
+	for _, args := range commands {
+		var out, errOut bytes.Buffer
+		if args[0] == "targets" {
+			err = targetsCmd(ctx, st, set, cfg, args[1:], &out, &errOut)
+		} else {
+			err = inboundCmd(ctx, st, cfg, args[1:], &out, &errOut)
+		}
+		if !errors.Is(err, errNoLocalNode) || out.Len() != 0 {
+			t.Errorf("%v: %v, stdout %q", args, err, out.String())
+		}
+	}
+	if !strings.Contains(errNoLocalNode.Error(), config.AddLocalNodeCommand) {
+		t.Errorf("the refusal does not say how to add a node on this server: %v", errNoLocalNode)
+	}
+	after, err := st.Q.ListInbounds(ctx)
+	if err != nil || !reflect.DeepEqual(after, before) {
+		t.Errorf("the inbounds changed: %d before, %d after (%v)", len(before), len(after), err)
 	}
 }

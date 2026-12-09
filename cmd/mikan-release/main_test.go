@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"mikan/internal/release"
 )
@@ -204,5 +205,61 @@ func TestManifestInstallerURLFollowsTheTag(t *testing.T) {
 	}
 	if got := m.Installer["x86_64"].URL; got != "https://github.com/Miroshka000/mikan/releases/download/v-bridge-0.5.0.0/mikan-x86_64" {
 		t.Fatal(got)
+	}
+}
+
+// GitHub takes at most releaseBodyLimit characters as a release's text, and the betas of a
+// version all add to its one section. The page keeps both languages while they fit; past
+// that it keeps the English notes, cut at a line when even they do not fit, and points to
+// the changelog at the tag. The signed manifest keeps every language whole.
+func TestReleasePageFitsGitHub(t *testing.T) {
+	page := func(f *fixture) string {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(f.dir, "release", "notes.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	const whole = "https://github.com/Miroshka000/mikan/blob/v0.5.2.1-rc.14/CHANGELOG.md"
+
+	f := newFixture(t, changelog)
+	if _, err := f.manifest(f.args("0.5.0.1")); err != nil {
+		t.Fatal(err)
+	}
+	if got := page(f); got != "- patch\n\n<details><summary>Русский</summary>\n\n- заплатка\n\n</details>\n" {
+		t.Fatalf("a short section: %q", got)
+	}
+
+	en := strings.Repeat("- an English line of the notes\n", 2500)
+	ru := strings.Repeat("- строка заметок на русском языке\n", 2500)
+	f = newFixture(t, "## 0.5.2.1\n### en\n"+en+"\n### ru\n"+ru+"\n## 0.5.2.0\n### en\n- old\n\n### ru\n- старое\n")
+	m, err := f.manifest(f.args("0.5.2.1-rc.14"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := page(f)
+	if n := utf8.RuneCountInString(got); n > releaseBodyLimit {
+		t.Fatalf("%d characters", n)
+	}
+	if !strings.Contains(got, strings.TrimSpace(en)) || strings.Contains(got, "строка заметок") || !strings.Contains(got, whole) {
+		t.Fatalf("both languages past the limit: %q", got[len(got)-200:])
+	}
+	if !strings.Contains(m.Notes["ru"], strings.TrimSpace(ru)) {
+		t.Fatal("the manifest lost the Russian notes")
+	}
+
+	long := strings.Repeat("- a much longer English line of the notes, again and again\n", 3000)
+	f = newFixture(t, "## 0.5.2.1\n### en\n"+long+"\n### ru\n- заплатка\n")
+	if _, err := f.manifest(f.args("0.5.2.1-rc.14")); err != nil {
+		t.Fatal(err)
+	}
+	got = page(f)
+	if n := utf8.RuneCountInString(got); n > releaseBodyLimit {
+		t.Fatalf("%d characters", n)
+	}
+	cut, link, ok := strings.Cut(got, "\n\n**")
+	if !ok || !strings.Contains(link, whole) || !strings.HasPrefix(long, cut+"\n") || len(cut) < releaseBodyLimit/2 {
+		t.Fatalf("English past the limit: %q … %q", got[:80], got[len(got)-200:])
 	}
 }

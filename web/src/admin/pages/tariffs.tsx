@@ -1,10 +1,10 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { Archive, Layers, Package, Pencil, Plus, RefreshCcw, Tag } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { Archive, ArrowUpDown, CalendarClock, Layers, Package, Pencil, Plus, RefreshCcw, Tag } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, errorText, unwrap, type Tariff } from "../../api/client";
 import { qk, useInbounds, useNodes, usePackages, usePaymentSettings, usePools, useTariffs } from "../../api/hooks";
-import { Confirm } from "../../components/overlay";
+import { Confirm, useConfirmAction } from "../../components/overlay";
 import { QueryBoundary } from "../../components/query";
 import { Tabs } from "../../components/tabs";
 import { useToast } from "../../components/toast";
@@ -12,14 +12,17 @@ import { Button, EmptyState, PageHeader, Pill, Skeleton } from "../../components
 import { t } from "../../i18n";
 import { bytes, days, months, rubles, termMonths } from "../../lib/format";
 import { nodeLabel } from "../../lib/node-label";
+import { useRecordDrawer } from "../../lib/opening";
 import { TARIFF_TABS } from "../search";
+import { LifecycleDrawer } from "./lifecycle";
 import { PackagesCard } from "./packages";
 import { modeShort, PoolsCard } from "./pools";
 import { TariffDrawer } from "./tariffs/drawer";
+import { TariffOrderPanel } from "./tariffs/order-panel";
 import { modeOf } from "./user/device-mode";
 
 /** How long a term on the tariff runs: days, or months up to the billing day. */
-function tariffTerm(tr: Tariff): string {
+export function tariffTerm(tr: Tariff): string {
   if (!tr.duration_days) return t("time.forever");
   if (tr.billing_day != null) return t("tariffs.termToDay", { months: months(termMonths(tr.duration_days)), d: tr.billing_day });
   return days(tr.duration_days);
@@ -57,6 +60,9 @@ type ApplyPart = (typeof APPLY_PARTS)[number];
 
 const APPLY_DEFAULTS: Record<ApplyPart, boolean> = { traffic: false, devices: false, speed: false, groups: true };
 
+/** The id of the button that opens the tariffs' order, for the focus to come back to it. */
+const ORDER_BUTTON = "tariffs-order";
+
 export function TariffsPage() {
   const { tab } = useSearch({ from: "/_app/tariffs" });
   const navigate = useNavigate({ from: "/tariffs" });
@@ -66,7 +72,7 @@ export function TariffsPage() {
   const tariffs = useTariffs();
   const selling = usePaymentSettings().data?.enabled === true;
   const [edit, setEdit] = useState<Tariff | "new" | null>(null);
-  const [archive, setArchive] = useState<Tariff | null>(null);
+  const editor = useRecordDrawer(edit);
   const [applying, setApplying] = useState<Tariff | null>(null);
   // The parts start as the defaults for every tariff: what was ticked for one is not applied
   // to the next by surprise.
@@ -76,17 +82,32 @@ export function TariffsPage() {
     setApplying(tr);
   };
   const [creating, setCreating] = useState<"pools" | "packages" | null>(null);
+  const [rules, setRules] = useState(false);
+  // The order shows only while the admin sets it, in place of the cards and their actions.
+  const [ordering, setOrdering] = useState(false);
+  const many = (tariffs.data?.length ?? 0) > 1;
+  // The panel's buttons go with it: once it is saved or cancelled, the button that opened it
+  // takes the focus back (not when another section closed it).
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (ordering || !refocus.current) return;
+    refocus.current = false;
+    document.getElementById(ORDER_BUTTON)?.focus();
+  }, [ordering]);
+  // Tariffs archived meanwhile left one or none: there is no order to set, and the mode does not
+  // wait to come back by itself when a second one appears.
+  useEffect(() => {
+    if (!many) setOrdering(false);
+  }, [many]);
   const qc = useQueryClient();
   const toast = useToast();
-  const remove = useMutation({
-    mutationFn: (id: number) => unwrap(api.DELETE("/api/v1/tariffs/{id}", { params: { path: { id } } })),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk.tariffs });
-      void qc.invalidateQueries({ queryKey: qk.paymentSettings });
-      toast.ok(t("tariffs.archived"));
-      setArchive(null);
-    },
-    onError: (e) => toast.error(errorText(e)),
+  const archive = useConfirmAction({
+    mutationFn: (tr: Tariff) => unwrap(api.DELETE("/api/v1/tariffs/{id}", { params: { path: { id: tr.id } } })),
+    invalidate: [qk.tariffs, qk.paymentSettings],
+    okText: () => t("tariffs.archived"),
+    title: (tr) => t("tariffs.archiveTitle", { name: tr.name }),
+    text: () => t("tariffs.archiveText"),
+    confirm: t("tariffs.archiveConfirm"),
   });
   // A tariff changed after it was given out reaches its subscriptions in the parts chosen.
   const apply = useMutation({
@@ -124,11 +145,23 @@ export function TariffsPage() {
         title={t("nav.tariffs")}
         sub={t("tariffs.subtitle")}
         actions={
-          // Each section adds its own kind of thing from the same place.
-          <Button variant="primary" onClick={() => (tab === "tariffs" ? setEdit("new") : setCreating(tab))}>
-            <Plus size={18} aria-hidden />
-            <span className="max-[760px]:hidden">{tab === "pools" ? t("pools.add") : tab === "packages" ? t("packages.add") : t("tariffs.new")}</span>
-          </Button>
+          <>
+            <Button onClick={() => setRules(true)} aria-label={t("lifecycle.open")}>
+              <CalendarClock size={18} aria-hidden />
+              <span className="max-[760px]:hidden">{t("lifecycle.open")}</span>
+            </Button>
+            {tab === "tariffs" && many && !ordering ? (
+              <Button id={ORDER_BUTTON} onClick={() => setOrdering(true)} aria-label={t("tariffs.orderEdit")}>
+                <ArrowUpDown size={18} aria-hidden />
+                <span className="max-[760px]:hidden">{t("tariffs.orderEdit")}</span>
+              </Button>
+            ) : null}
+            {/* Each section adds its own kind of thing from the same place. */}
+            <Button variant="primary" onClick={() => (tab === "tariffs" ? setEdit("new") : setCreating(tab))}>
+              <Plus size={18} aria-hidden />
+              <span className="max-[760px]:hidden">{tab === "pools" ? t("pools.add") : tab === "packages" ? t("packages.add") : t("tariffs.new")}</span>
+            </Button>
+          </>
         }
       />
       <Tabs
@@ -136,7 +169,11 @@ export function TariffsPage() {
         label={t("tariffs.sections")}
         tabs={TARIFF_TABS.map((id) => ({ id, label: t(`tariffs.tabs.${id}`), icon: TAB_ICONS[id] }))}
         value={tab}
-        onChange={(next) => void navigate({ search: { tab: next }, replace: true })}
+        onChange={(next) => {
+          // Another section ends the ordering: its draft goes with the panel.
+          setOrdering(false);
+          void navigate({ search: { tab: next }, replace: true });
+        }}
       >
         {tab === "pools" ? (
           <PoolsCard creating={creating === "pools"} onCreateClose={() => setCreating(null)} />
@@ -163,6 +200,15 @@ export function TariffsPage() {
                     </Button>
                   </EmptyState>
                 </section>
+              ) : ordering && list.length > 1 ? (
+                <TariffOrderPanel
+                  tariffs={list}
+                  summary={tariffSummary}
+                  onDone={() => {
+                    refocus.current = true;
+                    setOrdering(false);
+                  }}
+                />
               ) : (
                 <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                   {list.map((tr, i) => (
@@ -195,18 +241,19 @@ export function TariffsPage() {
                           >
                             <RefreshCcw size={16} aria-hidden />
                           </button>
-                          <button type="button" className="icon-btn" aria-label={t("tariffs.archiveLabel", { name: tr.name })} onClick={() => setArchive(tr)}>
+                          <button type="button" className="icon-btn" aria-label={t("tariffs.archiveLabel", { name: tr.name })} onClick={() => archive.ask(tr)}>
                             <Archive size={16} />
                           </button>
                         </div>
                       </div>
                       <dl className="mt-5 grid grid-cols-2 gap-3 text-xs text-[var(--ink-500)]">
                         <Item label={t("users.colTraffic")} value={tr.traffic_limit != null ? bytes(tr.traffic_limit) : t("users.unlimited")} />
-                        <Item label={t("users.colExpiry")} value={tariffTerm(tr)} />
+                        <Item label={t("users.colExpiry")} value={tr.starts_on_connect && tr.duration_days ? t("tariffs.termFromConnect", { term: tariffTerm(tr) }) : tariffTerm(tr)} />
                         <Item label={t("users.colDevices")} value={tr.device_limit != null ? (modeOf(tr) === "online" ? t("deviceMode.shortOnline", { n: tr.device_limit }) : String(tr.device_limit)) : t("users.unlimited")} />
                         <Item label={t("tariffs.speed")} value={tr.speed_limit != null ? t("tariffs.speedShort", { n: tr.speed_limit }) : t("users.unlimited")} />
                         <Item label={t("tariffs.reset")} value={resetLabel(tr)} />
                         <Item label={t("nav.users")} value={t("tariffs.subscribers", { n: tr.subscribers })} />
+                        {tr.traffic_limit != null && tr.carry_over !== "inherit" ? <Item label={t("tariffs.carry")} value={t(`tariffs.carryShort.${tr.carry_over}`)} /> : null}
                         {tr.servers.all ? null : (
                           <div className="col-span-2">
                             <Item label={t("servers.label")} value={serversText(tr) ?? <Skeleton style={{ width: 120, height: 14 }} />} />
@@ -231,16 +278,9 @@ export function TariffsPage() {
           </QueryBoundary>
         )}
       </Tabs>
-      <TariffDrawer tariff={edit} onClose={() => setEdit(null)} />
-      <Confirm
-        open={!!archive}
-        onOpenChange={(v) => !v && setArchive(null)}
-        title={t("tariffs.archiveTitle", { name: archive?.name ?? "" })}
-        text={t("tariffs.archiveText")}
-        confirm={t("tariffs.archiveConfirm")}
-        loading={remove.isPending}
-        onConfirm={() => archive && remove.mutate(archive.id)}
-      />
+      {editor.record ? <TariffDrawer key={editor.key} tariff={editor.record} open={editor.open} onClose={() => setEdit(null)} onClosed={editor.onClosed} /> : null}
+      <LifecycleDrawer open={rules} onOpenChange={setRules} />
+      {archive.dialog}
       <Confirm
         open={!!applying}
         onOpenChange={(v) => !v && setApplying(null)}

@@ -15,7 +15,7 @@ import type { AddonKind } from "../search";
 import { Group, Item, Row, RowMenu, type State } from "./addon-row";
 import { StorageRow } from "./addons-storage";
 import { useInstallMarket, useInstallPayment, useRemoveAddon, useRequested } from "./market-dialogs";
-import { KIND_ICONS, botStatus, entryOf, hasPages, installMarket, installPayment, marketName, marketReady, pagesPath, queuedIds, sourceLabel, unofficial, type BotPhase, type Market, type MarketEntry, type MarketInstalled } from "./market-common";
+import { KIND_ICONS, botStatus, entryOf, hasPages, installMarket, installPayment, marketName, marketReady, pagesPath, paymentState, queuedIds, sourceLabel, unofficial, type BotPhase, type Market, type MarketEntry, type MarketInstalled } from "./market-common";
 import { OriginMark, ShieldBanner } from "./market-parts";
 
 type Payments = Schemas["AddonsView"];
@@ -402,15 +402,6 @@ function MarketRow({ a, m, ready, queued, act }: { a: MarketInstalled; m: Market
   );
 }
 
-/** A payment method takes payments when it is on, set up, running and selling is on. */
-function paymentState(a: Payment, selling: boolean | undefined): State {
-  if (a.info_error) return { tone: "bad", text: t("addons.payUnreachable") };
-  if (!a.enabled) return { tone: "off", text: t("addons.off") };
-  if (!a.available) return { tone: "warn", text: t("addons.payNotSet") };
-  if (selling === false) return { tone: "off", text: t("addons.paySalesOff") };
-  return { tone: "ok", text: t("addons.payAccepts") };
-}
-
 function PaymentRow({ a, p, selling, queued, act }: { a: Payment; p: Payments; selling: boolean | undefined; queued: boolean; act: AddonActions }) {
   const [remove, setRemove] = useState(false);
   const name = localized(a.name, a.id);
@@ -510,7 +501,9 @@ function Updates({ m, p, ready, queued }: { m: Market | undefined; p: Payments |
   const requested = useRequested();
   const list: Update[] = [
     ...(p?.catalog ?? []).filter((e) => e.installed && e.update && !queued.has(e.id)).map((e) => ({ id: e.id, name: localized(e.name, e.id), payment: true })),
+    // An addon its source revoked is not updated from it (its row offers no update either).
     ...(m?.installed ?? [])
+      .filter((a) => !a.origin?.revoked)
       .map((a) => entryOf(a.id, m))
       .filter((e): e is MarketEntry => !!e && e.update && !queued.has(e.id))
       .map((e) => ({ id: e.id, name: localized(e.name, e.id), payment: false, entry: e })),
@@ -521,26 +514,25 @@ function Updates({ m, p, ready, queued }: { m: Market | undefined; p: Payments |
   const silent = list.filter((u) => (u.payment ? !!p?.supported : ready && !u.entry?.wider && !unofficial(u.entry)));
   const all = useMutation({
     mutationFn: async (items: Update[]) => {
-      let failed = 0;
+      // One after another, each refusal kept with the addon's name: one does not stop the rest.
+      const failed: string[] = [];
       for (const u of items) {
         try {
           if (u.payment) await installPayment(u.id);
           else if (u.entry) await installMarket({ entry: u.entry });
-        } catch {
-          failed++;
+        } catch (e) {
+          failed.push(`${u.name}: ${errorText(e)}`);
         }
       }
       return failed;
     },
     onSuccess: (failed, items) => {
-      if (failed === items.length) {
-        toast.error(t("addons.updateFailed", { n: failed }));
+      if (failed.length < items.length) requested();
+      else {
         void qc.invalidateQueries({ queryKey: qk.addons });
         void qc.invalidateQueries({ queryKey: qk.marketplace });
-      } else {
-        requested();
-        if (failed) toast.error(t("addons.updateFailed", { n: failed }));
       }
+      if (failed.length) toast.error(t("addons.updateFailed", { n: failed.length, list: failed.join("; ") }));
     },
   });
   if (!list.length) return null;

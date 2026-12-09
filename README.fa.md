@@ -2,21 +2,21 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-en-dark.svg">
-  <img alt="mikan: پنل VPN روی هستهٔ mihomo" src=".github/assets/banner-en-light.svg" width="100%">
+  <img alt="mikan: پنل VPN روی هستهٔ Citrus" src=".github/assets/banner-en-light.svg" width="100%">
 </picture>
 
 <br>
 
 <div dir="rtl">
 
-**یک پنل VPN سریع و زیبا روی هستهٔ [mihomo](https://github.com/MetaCubeX/mihomo): با یک دستور نصب می‌شود و نیازی به مراقبت ندارد.**
+**یک پنل VPN سریع و زیبا روی هستهٔ [Citrus](https://github.com/getmikan/Citrus): با یک دستور نصب می‌شود و نیازی به مراقبت ندارد.**
 
 </div>
 
 [![Release](https://img.shields.io/github/v/release/Miroshka000/mikan?color=f07a2e&label=release&style=flat-square)](https://github.com/Miroshka000/mikan/releases)
 [![Image](https://img.shields.io/badge/ghcr.io-miroshka000%2Fmikan-2b8c9e?style=flat-square&logo=docker&logoColor=white)](https://github.com/Miroshka000/mikan/pkgs/container/mikan)
 [![License](https://img.shields.io/badge/license-GPL--3.0-2f9e6b?style=flat-square)](LICENSE)
-[![mihomo](https://img.shields.io/badge/core-mihomo%201.19.32-9e8eff?style=flat-square)](https://github.com/MetaCubeX/mihomo)
+[![Citrus](https://img.shields.io/badge/core-Citrus-9e8eff?style=flat-square)](https://github.com/getmikan/Citrus)
 [![Telegram](https://img.shields.io/badge/Telegram-channel-26a5e4?style=flat-square&logo=telegram&logoColor=white)](https://t.me/mikanvpn)
 [![Telegram](https://img.shields.io/badge/Telegram-forum-26a5e4?style=flat-square&logo=telegram&logoColor=white)](https://t.me/+I2JFR7DbPow1ZmQy)
 
@@ -42,12 +42,14 @@ curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install
 
 نصب‌کننده زبان پنل و یک دامنهٔ اختیاری را می‌پرسد، بررسی می‌کند که دامنه به سرور اشاره کند، در صورت نیاز Docker را نصب می‌کند، نزدیک سرور شما سایت‌های استتار REALITY را انتخاب می‌کند و لینک مدیر شما را چاپ می‌کند. هر زمان `mikan` را دوباره اجرا کنید تا منوی مدیریت باز شود.
 
-برای افزودن نود به یک پنل موجود: صفحهٔ **نودها** در پنل (یا `mikan node add`) دستور را همراه با کلیدش می‌دهد:
+فقط پنل، وقتی VPN روی سرورهای دیگر کار می‌کند: در نصب‌کننده **Panel only** را انتخاب کنید یا `--panel-only` را اضافه کنید (`… | sudo bash -s -- --panel-only`). سرور پنل می‌تواند بعداً با `mikan local-node add` نود خودش را بگیرد.
+
+برای افزودن نود به یک پنل موجود: صفحهٔ **سرورها** در پنل (یا `mikan node add`) دستور را می‌دهد. نصب‌کننده کلید نود را خودش می‌پرسد، پس کلید در تاریخچهٔ شل نمی‌ماند:
 
 </div>
 
 ```bash
-curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install.sh | sudo bash -s -- --join KEY
+curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install.sh | sudo bash -s -- --join
 ```
 
 <div dir="rtl">
@@ -77,7 +79,7 @@ mikan بررسی می‌کند که کلاینت‌های واقعی هنوز ب
 <td valign="top">
 
 ### 📊 حسابداری در حد بایت
-mihomo به‌صورت کتابخانه تعبیه شده است، پس ترافیک در هر اتصال و برای هر کاربر شمرده می‌شود، نه نمونه‌برداری. پلن‌ها بر اساس زمان و گیگابایت، روزهای صورتحساب، محدودیت دستگاه و اتصال به دستگاه برای جلوگیری از اشتراک‌گذاری کلید.
+[Citrus](https://github.com/getmikan/Citrus) (فورک ما از mihomo) به‌صورت کتابخانه تعبیه شده است، پس ترافیک در هر اتصال و برای هر کاربر شمرده می‌شود، نه نمونه‌برداری. پلن‌ها بر اساس زمان و گیگابایت، روزهای صورتحساب، محدودیت دستگاه و اتصال به دستگاه برای جلوگیری از اشتراک‌گذاری کلید.
 
 </td>
 <td valign="top">
@@ -187,7 +189,7 @@ Go و PostgreSQL، سه کانتینر کوچک. روی یک سرور فعال �
 ```mermaid
 flowchart LR
     A[Browser] -- HTTPS, secret link --> P[mikan panel<br>users · plans · subscriptions]
-    P -- unix socket / pinned TLS --> N1[mikan node<br>mihomo inside]
+    P -- unix socket / pinned TLS --> N1[mikan node<br>Citrus inside]
     P -- pinned TLS --> N2[remote node]
     C[VPN apps] -- REALITY · QUIC · … --> N1
     C --> N2
@@ -196,7 +198,7 @@ flowchart LR
 
 <div dir="rtl">
 
-پنل و نود دو فرایند از یک ایمیج‌اند. پنل را به‌روزرسانی یا راه‌اندازی مجدد کنید، VPN به کار خود ادامه می‌دهد. نودهای راه‌دور را با کلید عضویت از صفحهٔ **نودها** اضافه کنید.
+پنل و نود دو فرایند از یک ایمیج‌اند. پنل را به‌روزرسانی یا راه‌اندازی مجدد کنید، VPN به کار خود ادامه می‌دهد. نودهای راه‌دور را با کلید عضویت از صفحهٔ **سرورها** اضافه کنید.
 
 ## مدیریت سرور
 
@@ -211,8 +213,9 @@ flowchart LR
 | <span dir="ltr">`mikan update`</span> | به‌روزرسانی همین حالا (اول پشتیبان، بازگشت خودکار) |
 | <span dir="ltr">`mikan backup` · `restore FILE`</span> | پشتیبان‌ها در <span dir="ltr">`/opt/mikan/backups`</span> |
 | <span dir="ltr">`mikan node …` · `mikan inbound …`</span> | نودها و پروتکل‌ها |
+| <span dir="ltr">`mikan local-node add`</span> | روی پنلی که بدون نود خودش نصب شده: نصب نود خود پنل روی همین سرور |
 | <span dir="ltr">`mikan targets scan` · `apply`</span> | سایت‌های استتار REALITY نزدیک سرور |
-| <span dir="ltr">`mikan join KEY`</span> | روی یک نود: گرفتن کلید جدید از پنل |
+| <span dir="ltr">`mikan join`</span> | روی یک نود: گرفتن کلید جدید از پنل (کلید را می‌پرسد) |
 | <span dir="ltr">`mikan restart`</span> | راه‌اندازی مجدد کانتینرها |
 | <span dir="ltr">`mikan doctor`</span> | بررسی سرور: Docker، پورت‌ها، فایروال، ساعت، DNS، دیسک |
 | <span dir="ltr">`mikan support CODE`</span> | ارسال عیب‌یابی به تیکت پشتیبانی وقتی پنل در دسترس نیست |
@@ -258,7 +261,7 @@ cd installer && cargo test                    # the installer (Rust)
 
 ## مجوز
 
-mikan نرم‌افزار آزاد تحت [GNU GPL v3](LICENSE) با شرایط تکمیلی [NOTICE.md](NOTICE.md) است: حفظ نام سازنده، معرفی نکردن نسخه تغییریافته به‌عنوان نسخه اصلی، و عدم اعطای حق بر نام و لوگو. Copyright (C) 2026 Miroshka and Mikan. [mihomo](https://github.com/MetaCubeX/mihomo) (GPL-3.0) در آن تعبیه شده و بخش‌هایی از [3x-ui](https://github.com/MHSanaei/3x-ui) (GPL-3.0) در آن اقتباس شده است. فونت‌ها: Unbounded، Onest، JetBrains Mono (SIL OFL 1.1).
+mikan نرم‌افزار آزاد تحت [GNU GPL v3](LICENSE) با شرایط تکمیلی [NOTICE.md](NOTICE.md) است: حفظ نام سازنده، معرفی نکردن نسخه تغییریافته به‌عنوان نسخه اصلی، و عدم اعطای حق بر نام و لوگو. Copyright (C) 2026 Miroshka and Mikan. [Citrus](https://github.com/getmikan/Citrus) (فورک [mihomo](https://github.com/MetaCubeX/mihomo)) (GPL-3.0) در آن تعبیه شده و بخش‌هایی از [3x-ui](https://github.com/MHSanaei/3x-ui) (GPL-3.0) در آن اقتباس شده است. فونت‌ها: Unbounded، Onest، JetBrains Mono (SIL OFL 1.1).
 
 </div>
 

@@ -12,8 +12,8 @@ import (
 )
 
 const addInboundEvent = `-- name: AddInboundEvent :exec
-INSERT INTO inbound_events (inbound_id, node_id, kind, network, old_value, new_value, reason, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO inbound_events (inbound_id, node_id, kind, network, old_value, new_value, reason, evidence, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 `
 
 type AddInboundEventParams struct {
@@ -24,6 +24,7 @@ type AddInboundEventParams struct {
 	OldValue  string
 	NewValue  string
 	Reason    string
+	Evidence  string
 	CreatedAt int64
 }
 
@@ -36,13 +37,14 @@ func (q *Queries) AddInboundEvent(ctx context.Context, arg AddInboundEventParams
 		arg.OldValue,
 		arg.NewValue,
 		arg.Reason,
+		arg.Evidence,
 		arg.CreatedAt,
 	)
 	return err
 }
 
 const lastInboundEvents = `-- name: LastInboundEvents :many
-SELECT id, inbound_id, node_id, kind, network, old_value, new_value, reason, created_at FROM inbound_events WHERE id IN (SELECT MAX(id) FROM inbound_events GROUP BY inbound_id)
+SELECT id, inbound_id, node_id, kind, network, old_value, new_value, reason, created_at, evidence FROM inbound_events WHERE id IN (SELECT MAX(id) FROM inbound_events GROUP BY inbound_id)
 `
 
 // The latest automatic change of every inbound that had one.
@@ -65,6 +67,7 @@ func (q *Queries) LastInboundEvents(ctx context.Context) ([]InboundEvent, error)
 			&i.NewValue,
 			&i.Reason,
 			&i.CreatedAt,
+			&i.Evidence,
 		); err != nil {
 			return nil, err
 		}
@@ -80,7 +83,7 @@ func (q *Queries) LastInboundEvents(ctx context.Context) ([]InboundEvent, error)
 }
 
 const listInboundEventsSince = `-- name: ListInboundEventsSince :many
-SELECT id, inbound_id, node_id, kind, network, old_value, new_value, reason, created_at FROM inbound_events WHERE created_at >= $1 ORDER BY id
+SELECT id, inbound_id, node_id, kind, network, old_value, new_value, reason, created_at, evidence FROM inbound_events WHERE created_at >= $1 ORDER BY id
 `
 
 func (q *Queries) ListInboundEventsSince(ctx context.Context, createdAt int64) ([]InboundEvent, error) {
@@ -102,6 +105,7 @@ func (q *Queries) ListInboundEventsSince(ctx context.Context, createdAt int64) (
 			&i.NewValue,
 			&i.Reason,
 			&i.CreatedAt,
+			&i.Evidence,
 		); err != nil {
 			return nil, err
 		}
@@ -130,6 +134,50 @@ func (q *Queries) ListInboundReachSince(ctx context.Context, at int64) ([]Inboun
 	for rows.Next() {
 		var i InboundReach
 		if err := rows.Scan(&i.Slot, &i.InboundID, &i.At); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listNodeInboundEvents = `-- name: ListNodeInboundEvents :many
+SELECT id, inbound_id, node_id, kind, network, old_value, new_value, reason, created_at, evidence FROM inbound_events WHERE node_id = $1 ORDER BY id DESC LIMIT $2
+`
+
+type ListNodeInboundEventsParams struct {
+	NodeID int64
+	Limit  int32
+}
+
+// The automatic changes of a node's inbounds, the latest first.
+func (q *Queries) ListNodeInboundEvents(ctx context.Context, arg ListNodeInboundEventsParams) ([]InboundEvent, error) {
+	rows, err := q.db.QueryContext(ctx, listNodeInboundEvents, arg.NodeID, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []InboundEvent{}
+	for rows.Next() {
+		var i InboundEvent
+		if err := rows.Scan(
+			&i.ID,
+			&i.InboundID,
+			&i.NodeID,
+			&i.Kind,
+			&i.Network,
+			&i.OldValue,
+			&i.NewValue,
+			&i.Reason,
+			&i.CreatedAt,
+			&i.Evidence,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

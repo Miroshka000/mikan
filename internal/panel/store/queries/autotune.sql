@@ -13,12 +13,16 @@ SELECT * FROM sub_fetches WHERE fetched_at >= $1;
 DELETE FROM sub_fetches WHERE fetched_at < $1;
 
 -- name: AddInboundEvent :exec
-INSERT INTO inbound_events (inbound_id, node_id, kind, network, old_value, new_value, reason, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
+INSERT INTO inbound_events (inbound_id, node_id, kind, network, old_value, new_value, reason, evidence, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9);
 
 -- name: LastInboundEvents :many
 -- The latest automatic change of every inbound that had one.
 SELECT * FROM inbound_events WHERE id IN (SELECT MAX(id) FROM inbound_events GROUP BY inbound_id);
+
+-- name: ListNodeInboundEvents :many
+-- The automatic changes of a node's inbounds, the latest first.
+SELECT * FROM inbound_events WHERE node_id = $1 ORDER BY id DESC LIMIT $2;
 
 -- name: ListInboundEventsSince :many
 SELECT * FROM inbound_events WHERE created_at >= $1 ORDER BY id;

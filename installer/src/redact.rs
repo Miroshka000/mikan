@@ -41,7 +41,7 @@ fn scan(s: &str, rule: Rule) -> String {
             i += n;
             continue;
         }
-        let c = rest.chars().next().expect("a character is left");
+        let Some(c) = rest.chars().next() else { break };
         out.push(c);
         prev = Some(c);
         i += c.len_utf8();
@@ -399,7 +399,8 @@ mod tests {
             let got = text(&line);
             assert!(!got.contains("AbCdEfGhIjKl"), "{got}");
         }
-        assert_eq!(text("fix: mikan join <new key from the panel's Nodes page>"), "fix: mikan join <new key from the panel's Nodes page>");
+        let hint = "fix: mikan join (paste the new key from the panel's Servers page when it asks)";
+        assert_eq!(text(hint), hint);
     }
 
     // Multi-byte text passes through whole.

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,7 +10,6 @@ import (
 	"io"
 	"strings"
 	"text/tabwriter"
-	"time"
 
 	"mikan/internal/panel/app"
 	"mikan/internal/panel/audit"
@@ -60,9 +60,9 @@ func targetsCmd(ctx context.Context, st *store.Store, set *settings.Settings, cf
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
-		n, err := st.Q.GetNode(ctx, *node)
+		n, err := cliNode(ctx, st, cfg, *node)
 		if err != nil {
-			return fmt.Errorf("no node %d", *node)
+			return err
 		}
 		res, err := scanTargets(ctx, st, set, cfg, n)
 		if err != nil {
@@ -87,9 +87,9 @@ func targetsCmd(ctx context.Context, st *store.Store, set *settings.Settings, cf
 		if strings.TrimSpace(*dest) == "" {
 			return errors.New("usage: mikan admin targets check --dest HOST:PORT [--sni NAME] [--node NODE] [--json]")
 		}
-		n, err := st.Q.GetNode(ctx, *node)
+		n, err := cliNode(ctx, st, cfg, *node)
 		if err != nil {
-			return fmt.Errorf("no node %d", *node)
+			return err
 		}
 		r := checkTarget(ctx, set, cfg, n, strings.TrimSpace(*dest), strings.TrimSpace(*sni))
 		if *asJSON {
@@ -115,9 +115,9 @@ func targetsCmd(ctx context.Context, st *store.Store, set *settings.Settings, cf
 		if *dest == "" || *all == (*inbound != "") {
 			return errors.New("usage: mikan admin targets apply --dest HOST:PORT [--sni NAME] (--all | --inbound NAME) [--node NODE]")
 		}
-		n, err := st.Q.GetNode(ctx, *node)
+		n, err := cliNode(ctx, st, cfg, *node)
 		if err != nil {
-			return fmt.Errorf("no node %d", *node)
+			return err
 		}
 		names := []string{*inbound}
 		if *all {
@@ -140,7 +140,7 @@ func targetsCmd(ctx context.Context, st *store.Store, set *settings.Settings, cf
 			}
 			fmt.Fprintf(stderr, "%s (%s): TLS 1.3, HTTP/2, X25519, valid certificate, %d ms.\n", *dest, r.SNI, r.RTTms)
 		}
-		ins := domain.NewInbounds(st, nil, time.Now)
+		ins := newInbounds(st)
 		for _, name := range names {
 			// The keys stay: clients keep working once they refresh the subscription.
 			var prev, next db.Inbound
@@ -155,13 +155,13 @@ func targetsCmd(ctx context.Context, st *store.Store, set *settings.Settings, cf
 			case errors.As(err, &pe) && pe.Code == "dest_no_reality":
 				return fmt.Errorf("inbound %s has no REALITY camouflage", name)
 			case errors.As(err, &pe):
-				return fmt.Errorf("%s: %s", name, targetError(pe))
+				return fmt.Errorf("%s: %s", name, targetError(pe, *dest))
 			case err != nil:
 				return err
 			}
 			before, after := targetOf(prev), targetOf(next)
-			_ = audit.Write(ctx, st.Q, time.Now(), audit.Entry{Action: "cli.inbound_target", TargetType: "inbound", TargetID: next.Name,
-				Details: map[string]any{"node": n.ID, "old": before.Dest, "new": after.Dest, "sni": after.SNI}})
+			journal(ctx, st, audit.Entry{Action: "cli.inbound_target", TargetType: "inbound", TargetID: next.Name,
+				Details: map[string]any{"node": n.ID, "old": before.Dest, "new": after.Dest, "sni": after.SNI}}, stderr)
 			fmt.Fprintf(stderr, "Inbound %s: %s → %s (%s)\n", name, before.Dest, after.Dest, after.SNI)
 		}
 		fmt.Fprintln(stderr, "The node gets the change within 30 seconds; clients need to refresh their subscription.")
@@ -201,15 +201,28 @@ func scanTargets(ctx context.Context, st *store.Store, set *settings.Settings, c
 }
 
 // checkTarget tests a site from the node that would dial it, or from here when the node
-// cannot tell. A destination the panel must not dial is a result like any other, with the
-// check's own error code.
+// cannot tell.
 func checkTarget(ctx context.Context, set *settings.Settings, cfg config.Config, n db.Node, dest, sni string) scan.Result {
 	r, err := targetDeps(set, cfg, n).Check(ctx, dest, sni)
-	switch {
-	case errors.Is(err, targets.ErrBadDest):
-		return scan.Result{Dest: dest, SNI: sni, Error: "bad_dest"}
-	case errors.Is(err, targets.ErrPrivateDest):
-		return scan.Result{Dest: dest, SNI: sni, Error: "private"}
+	return checkResult(dest, sni, r, err)
+}
+
+// checkResult is what a check found as a result. A destination the panel must not dial, or
+// one on a node's loopback the node did not judge (too old, no answer), is a result like any
+// other, with a code of its own.
+func checkResult(dest, sni string, r scan.Result, err error) scan.Result {
+	for _, c := range []struct {
+		err  error
+		code string
+	}{
+		{targets.ErrBadDest, "bad_dest"},
+		{targets.ErrPrivateDest, "private"},
+		{targets.ErrNodeTooOld, "node_too_old"},
+		{targets.ErrNodeNoAnswer, "node_no_answer"},
+	} {
+		if errors.Is(err, c.err) {
+			return scan.Result{Dest: dest, SNI: sni, Error: c.code}
+		}
 	}
 	return r
 }
@@ -246,6 +259,7 @@ var problemText = map[string]string{
 	"timeout": "no answer", "refused": "connection refused", "no_tls13": "no TLS 1.3", "dns": "the name does not resolve",
 	"sni_required": "an IP needs --sni", "bad_dest": "want host:port", "handshake": "the TLS handshake failed",
 	"no_x25519": "no X25519", "no_h2": "no HTTP/2", "private": "an internal address: only public sites suit",
+	"node_too_old": "the node is too old to check a site on its loopback: update the node", "node_no_answer": "the node did not answer",
 }
 
 // targetProblem says why a site does not suit REALITY.
@@ -260,12 +274,18 @@ func targetProblem(r scan.Result) string {
 	return code
 }
 
-func targetError(e *proto.Error) string {
+// targetError words a refusal of dest. The name a lookup refused is the detail; an address
+// refused by its text alone comes with none, so dest is named instead.
+func targetError(e *proto.Error, dest string) string {
 	switch e.Code {
 	case "dest_format":
 		return "--dest must be host:port"
 	case "reality_sni":
 		return "--dest is an IP: pass the site's name with --sni"
+	case "reality_dest_private":
+		return cmp.Or(e.Detail, dest) + " leads to this server or a private network: the node would show it to anyone who probes the port"
+	case "dest_unresolved":
+		return cmp.Or(e.Detail, dest) + " does not resolve here: check the name, or give --dest IP:PORT with --sni NAME"
 	}
 	if e.Detail != "" {
 		return e.Code + ": " + e.Detail

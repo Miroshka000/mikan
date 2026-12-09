@@ -34,10 +34,12 @@ type Egress struct {
 	Enabled bool `json:"enabled"`
 	// Mail closes MailPorts: a shared VPN address that sends mail is on blacklists within
 	// hours.
-	Mail     bool     `json:"mail"`
-	Ports    []string `json:"ports"`
-	Networks []string `json:"networks"`
-	Domains  []string `json:"domains"`
+	Mail     bool                 `json:"mail"`
+	Ports    []string             `json:"ports"`
+	Networks []string             `json:"networks"`
+	Domains  []string             `json:"domains"`
+	Rules    []AudienceRule       `json:"rules,omitempty"`
+	Sites    []SiteFilterOverride `json:"sites,omitempty"`
 }
 
 type Ingress struct {
@@ -45,6 +47,10 @@ type Ingress struct {
 	// Allow: only Networks may connect; otherwise Networks may not.
 	Allow    bool     `json:"allow"`
 	Networks []string `json:"networks"`
+	// Merged is the deny list with the ingress lists' networks in it, as the nodes get it in
+	// place of Networks (ListsCache.Merge); nil while no list is in force. The nodes' snapshot
+	// sets it, nothing saves it.
+	Merged []string `json:"-"`
 }
 
 func Default() Config {
@@ -100,18 +106,14 @@ func (c *Config) Validate() error {
 		for i, v := range *x.l {
 			s, ok := x.canon(strings.TrimSpace(v))
 			if !ok {
-				// The answer names the entry; a pasted page must not come back whole.
-				if r := []rune(v); len(r) > 64 {
-					v = string(r[:64]) + "…"
-				}
-				return &Problem{List: x.name, Index: i, Value: v}
+				return &Problem{List: x.name, Index: i, Value: entryValue(v)}
 			}
 			out = append(out, s)
 		}
 		slices.Sort(out)
 		*x.l = slices.Compact(out)
 	}
-	return nil
+	return c.Egress.validateScoped()
 }
 
 func canonNetwork(s string) (string, bool) {
@@ -130,11 +132,36 @@ func (c Config) State() *nodeapi.Filters {
 		slices.Sort(ports)
 		f.Egress = nodeapi.Egress{Ports: slices.Compact(ports), Networks: c.Egress.Networks, Domains: c.Egress.Domains}
 	}
-	if c.Ingress.Enabled && len(c.Ingress.Networks) > 0 {
-		f.Ingress = nodeapi.Ingress{Allow: c.Ingress.Allow, Networks: c.Ingress.Networks}
+	if in := c.Ingress.state(); len(in.Networks) > 0 {
+		f.Ingress = in
 	}
-	if len(f.Egress.Ports)+len(f.Egress.Networks)+len(f.Egress.Domains)+len(f.Ingress.Networks) == 0 {
+	if len(f.Egress.Ports)+len(f.Egress.Networks)+len(f.Egress.Domains)+len(f.Ingress.Networks) == 0 && !c.Egress.HasScoped() {
 		return nil
 	}
 	return f
+}
+
+// state is the ingress filter as the nodes check it: none while it is off, an allow list
+// with the admin's networks alone, a deny list with the ingress lists' networks too.
+func (in Ingress) state() nodeapi.Ingress {
+	switch in.ListsState() {
+	case ListsIngressOff:
+		return nodeapi.Ingress{}
+	case ListsAllowList:
+		// The lists name networks to refuse: in a list of the networks that are let in, their
+		// scanners would be let in.
+		return nodeapi.Ingress{Allow: true, Networks: in.Networks}
+	}
+	if in.Merged != nil {
+		return nodeapi.Ingress{Networks: in.Merged}
+	}
+	return nodeapi.Ingress{Networks: in.Networks}
+}
+
+// The answer names the entry without sending a whole pasted page back.
+func entryValue(v string) string {
+	if r := []rune(v); len(r) > 64 {
+		return string(r[:64]) + "…"
+	}
+	return v
 }

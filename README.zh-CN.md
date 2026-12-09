@@ -2,17 +2,17 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-en-dark.svg">
-  <img alt="mikan：基于 mihomo 内核的 VPN 面板" src=".github/assets/banner-en-light.svg" width="100%">
+  <img alt="mikan：基于 Citrus 内核的 VPN 面板" src=".github/assets/banner-en-light.svg" width="100%">
 </picture>
 
 <br>
 
-**基于 [mihomo](https://github.com/MetaCubeX/mihomo) 内核的 VPN 面板：快速、好看，一条命令安装，无需照看。**
+**基于 [Citrus](https://github.com/getmikan/Citrus) 内核的 VPN 面板：快速、好看，一条命令安装，无需照看。**
 
 [![发布版本](https://img.shields.io/github/v/release/Miroshka000/mikan?color=f07a2e&label=发布版本&style=flat-square)](https://github.com/Miroshka000/mikan/releases)
 [![镜像](https://img.shields.io/badge/ghcr.io-miroshka000%2Fmikan-2b8c9e?style=flat-square&logo=docker&logoColor=white)](https://github.com/Miroshka000/mikan/pkgs/container/mikan)
 [![许可证](https://img.shields.io/badge/许可证-GPL--3.0-2f9e6b?style=flat-square)](LICENSE)
-[![mihomo](https://img.shields.io/badge/内核-mihomo%201.19.32-9e8eff?style=flat-square)](https://github.com/MetaCubeX/mihomo)
+[![Citrus](https://img.shields.io/badge/内核-Citrus-9e8eff?style=flat-square)](https://github.com/getmikan/Citrus)
 [![Telegram](https://img.shields.io/badge/Telegram-频道-26a5e4?style=flat-square&logo=telegram&logoColor=white)](https://t.me/mikanvpn)
 [![Telegram](https://img.shields.io/badge/Telegram-论坛-26a5e4?style=flat-square&logo=telegram&logoColor=white)](https://t.me/+I2JFR7DbPow1ZmQy)
 
@@ -32,10 +32,12 @@ curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install
 
 安装程序会询问面板语言和可选的域名，检查域名是否指向本服务器，按需安装 Docker，在服务器附近挑选 REALITY 伪装站点，并输出管理员链接。之后随时再运行 `mikan` 即可打开管理菜单。
 
-为已有面板添加节点：在面板的 **节点** 页面（或用 `mikan node add`）获取带密钥的命令：
+只装面板，VPN 运行在其他服务器上：在安装程序中选择 **Panel only**，或加上 `--panel-only`（`… | sudo bash -s -- --panel-only`）。之后可以用 `mikan local-node add` 在面板服务器上加上它自己的节点。
+
+为已有面板添加节点：在面板的 **服务器** 页面（或用 `mikan node add`）获取命令。安装程序会自己询问节点密钥，因此密钥不会留在 shell 历史中：
 
 ```bash
-curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install.sh | sudo bash -s -- --join KEY
+curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install.sh | sudo bash -s -- --join
 ```
 
 脚本中可免交互安装：`… | sudo bash -s -- --yes --lang en --domain vpn.example.com --email you@example.com`（全部参数见 `mikan install --help`）。
@@ -61,7 +63,7 @@ mikan 会检查真实客户端是否仍能连上各个协议。端口在途中�
 <td valign="top">
 
 ### 📊 精确到字节的计量
-mihomo 以库的形式嵌入，所以每个连接的流量都按用户统计，而不是抽样。支持按时间和 GB 的套餐、计费天数、设备数量限制，以及防止共享密钥的设备绑定。
+[Citrus](https://github.com/getmikan/Citrus)（我们的 mihomo 分支）以库的形式嵌入，所以每个连接的流量都按用户统计，而不是抽样。支持按时间和 GB 的套餐、计费天数、设备数量限制，以及防止共享密钥的设备绑定。
 
 </td>
 <td valign="top">
@@ -162,14 +164,14 @@ Go 和 PostgreSQL，三个小容器。在带客户端的实际运行服务器上
 ```mermaid
 flowchart LR
     A[Browser] -- HTTPS, secret link --> P[mikan panel<br>users · plans · subscriptions]
-    P -- unix socket / pinned TLS --> N1[mikan node<br>mihomo inside]
+    P -- unix socket / pinned TLS --> N1[mikan node<br>Citrus inside]
     P -- pinned TLS --> N2[remote node]
     C[VPN apps] -- REALITY · QUIC · … --> N1
     C --> N2
     C -. subscription .-> P
 ```
 
-面板和节点是同一个镜像里的两个进程。更新或重启面板时，VPN 不会中断。通过 **节点** 页面的加入密钥可以添加远程节点。
+面板和节点是同一个镜像里的两个进程。更新或重启面板时，VPN 不会中断。通过 **服务器** 页面的加入密钥可以添加远程节点。
 
 ## 管理服务器
 
@@ -184,8 +186,9 @@ flowchart LR
 | `mikan update` | 立即更新（先备份，失败自动回滚） |
 | `mikan backup` · `restore FILE` | 备份存放在 `/opt/mikan/backups` |
 | `mikan node …` · `mikan inbound …` | 节点和协议 |
+| `mikan local-node add` | 在未装自带节点的面板服务器上：装上面板自己的节点 |
 | `mikan targets scan` · `apply` | 服务器附近的 REALITY 伪装站点 |
-| `mikan join KEY` | 在节点上执行：从面板获取新密钥 |
+| `mikan join` | 在节点上执行：从面板获取新密钥（会询问密钥） |
 | `mikan restart` | 重启容器 |
 | `mikan doctor` | 检查服务器：Docker、端口、防火墙、时钟、DNS、磁盘 |
 | `mikan support 代码` | 面板无法访问时，把诊断发送到支持工单 |
@@ -227,7 +230,7 @@ cd installer && cargo test                    # the installer (Rust)
 
 ## 许可证
 
-mikan 是基于 [GNU GPL v3](LICENSE) 的自由软件，并附有 [NOTICE.md](NOTICE.md) 中的附加条款：保留署名、不得将修改版冒充原版、不授予名称和标志的权利。Copyright (C) 2026 Miroshka and Mikan。内嵌 [mihomo](https://github.com/MetaCubeX/mihomo)（GPL-3.0），部分代码改编自 [3x-ui](https://github.com/MHSanaei/3x-ui)（GPL-3.0）。字体：Unbounded、Onest、JetBrains Mono（SIL OFL 1.1）。
+mikan 是基于 [GNU GPL v3](LICENSE) 的自由软件，并附有 [NOTICE.md](NOTICE.md) 中的附加条款：保留署名、不得将修改版冒充原版、不授予名称和标志的权利。Copyright (C) 2026 Miroshka and Mikan。内嵌 [Citrus](https://github.com/getmikan/Citrus)（[mihomo](https://github.com/MetaCubeX/mihomo) 的分支）（GPL-3.0），部分代码改编自 [3x-ui](https://github.com/MHSanaei/3x-ui)（GPL-3.0）。字体：Unbounded、Onest、JetBrains Mono（SIL OFL 1.1）。
 
 <div align="center">
 <sub>用 🍊 制作</sub>

@@ -6,7 +6,7 @@
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { ClipboardCopy, FileText, Globe, MapPin, Power, RefreshCw, Search, Stethoscope, TerminalSquare } from "lucide-react";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { api, errorText, unwrap, type Schemas } from "../../api/client";
 import { useSupportMode } from "../../api/support";
 import { QueryBoundary } from "../../components/query";
@@ -21,9 +21,11 @@ import { ago, time } from "../../lib/format";
 import { useServers } from "../../lib/node-label";
 import { DIAG_TABS } from "../search";
 import { GeoTab } from "./geo-check";
+import { keyedLines } from "./log-lines";
 import { CheckSkeleton, ReachView, StatusMark } from "./node-check";
 import { ServerPicks, useServerPicks } from "./server-picks";
 import { CardHead } from "../../components/layout";
+import { Select } from "../../components/select";
 
 const TerminalTab = lazy(() => import("./diag-terminal").then((m) => ({ default: m.TerminalTab })));
 
@@ -68,13 +70,13 @@ export function DiagnosticsPage() {
 function ServerSelect({ servers, source, onSource, id }: { servers: { id: string; label: string }[]; source: string; onSource: (id: string) => void; id: string }) {
   return (
     <Field label={t("diag.server")} htmlFor={id}>
-      <select id={id} className="input min-w-[200px]" value={source} onChange={(e) => onSource(e.target.value)}>
+      <Select id={id} className="input min-w-[200px]" value={source} onChange={(e) => onSource(e.target.value)}>
         {servers.map((s) => (
           <option key={s.id} value={s.id}>
             {s.label}
           </option>
         ))}
-      </select>
+      </Select>
     </Field>
   );
 }
@@ -85,6 +87,17 @@ const LEVELS = ["all", "warn", "error"] as const;
 type LevelFilter = (typeof LEVELS)[number];
 const TAILS = [200, 500, 1000, 2000] as const;
 const RANK: Record<string, number> = { DEBUG: 0, INFO: 1, WARN: 2, ERROR: 3 };
+
+/** One line of the log: drawn once, as a poll gives the same text again (its key stays, see keyedLines). */
+const LogRow = memo(function LogRow({ at, level, text }: { at: string; level: string; text: string }) {
+  return (
+    <div className="log-line">
+      <span className="log-at num">{time(at)}</span>
+      <span className={`log-lvl lv-${level}`}>{level}</span>
+      <span className="log-text">{text}</span>
+    </div>
+  );
+});
 
 function LogsTab({ servers, source, onSource }: { servers: { id: string; label: string }[]; source: string; onSource: (id: string) => void }) {
   const copyText = useCopy();
@@ -100,11 +113,12 @@ function LogsTab({ servers, source, onSource }: { servers: { id: string; label: 
     refetchInterval: auto ? 5_000 : false,
   });
   const lines = logs.data?.lines;
+  // Keyed before the filter: a line keeps its key whatever is shown around it.
   const shown = useMemo(() => {
     if (!lines) return [];
     const min = level === "error" ? RANK.ERROR! : level === "warn" ? RANK.WARN! : 0;
     const needle = q.trim().toLowerCase();
-    return lines.filter((l) => (RANK[l.level] ?? 1) >= min && (!needle || l.text.toLowerCase().includes(needle)));
+    return keyedLines(lines).filter(({ line: l }) => (RANK[l.level] ?? 1) >= min && (!needle || l.text.toLowerCase().includes(needle)));
   }, [lines, level, q]);
   const box = useRef<HTMLDivElement>(null);
   // Follows the end while the reader is at the end; reading higher up stays where it is.
@@ -127,13 +141,13 @@ function LogsTab({ servers, source, onSource }: { servers: { id: string; label: 
           />
         </Field>
         <Field label={t("diag.logs.tail")} htmlFor="logs-tail">
-          <select id="logs-tail" className="input" value={tail} onChange={(e) => setTail(Number(e.target.value))}>
+          <Select id="logs-tail" className="input" value={tail} onChange={(e) => setTail(Number(e.target.value))}>
             {TAILS.map((n) => (
               <option key={n} value={n}>
                 {t("diag.logs.lines", { n })}
               </option>
             ))}
-          </select>
+          </Select>
         </Field>
         <Field label={t("diag.logs.search")} htmlFor="logs-search">
           <label className="search-field">
@@ -150,7 +164,7 @@ function LogsTab({ servers, source, onSource }: { servers: { id: string; label: 
         <Button size="sm" loading={logs.isFetching && !logs.isPlaceholderData} onClick={() => void logs.refetch()}>
           <RefreshCw size={16} aria-hidden /> {t("diag.logs.refresh")}
         </Button>
-        <Button size="sm" disabled={shown.length === 0} onClick={() => void copyText(shown.map((l) => l.text).join("\n"), t("diag.logs.copied"))}>
+        <Button size="sm" disabled={shown.length === 0} onClick={() => void copyText(shown.map((x) => x.line.text).join("\n"), t("diag.logs.copied"))}>
           <ClipboardCopy size={16} aria-hidden /> {t("diag.logs.copy")}
         </Button>
         {lines ? (
@@ -176,12 +190,8 @@ function LogsTab({ servers, source, onSource }: { servers: { id: string; label: 
                 atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
               }}
             >
-              {shown.map((l, i) => (
-                <div key={`${l.at}-${i}`} className="log-line">
-                  <span className="log-at num">{time(l.at)}</span>
-                  <span className={`log-lvl lv-${l.level}`}>{l.level}</span>
-                  <span className="log-text">{l.text}</span>
-                </div>
+              {shown.map(({ line, key }) => (
+                <LogRow key={key} at={line.at} level={line.level} text={line.text} />
               ))}
             </div>
           )

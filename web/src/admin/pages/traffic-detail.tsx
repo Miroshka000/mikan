@@ -6,7 +6,7 @@ import { SwitchRow } from "../../components/switch";
 import { useToast } from "../../components/toast";
 import { Field, Skeleton } from "../../components/ui";
 import { t } from "../../i18n";
-import { useDraft } from "../../lib/draft";
+import { commit, useDraft } from "../../lib/draft";
 
 const key = ["traffic-detail"] as const;
 
@@ -32,17 +32,17 @@ function DetailForm({ v }: { v: { enabled: boolean; days: number } }) {
   const days = Number(draft.days);
   const bad = !Number.isInteger(days) || days < 1 || days > 90;
   const save = useMutation({
-    mutationFn: () => unwrap(api.PUT("/api/v1/traffic-detail", { body: { enabled: draft.enabled, days } })),
-    onSuccess: (nv) => {
+    mutationFn: (sent: typeof draft) => unwrap(api.PUT("/api/v1/traffic-detail", { body: { enabled: sent.enabled, days: Number(sent.days) } })),
+    onSuccess: (nv, sent) => {
       qc.setQueryData(key, nv);
-      setDraft({ enabled: nv.enabled, days: String(nv.days) });
+      setDraft(commit({ enabled: nv.enabled, days: String(nv.days) }, sent));
       toast.ok(t("filters.saved"));
     },
     onError: (e) => toast.error(errorText(e)),
   });
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!bad) save.mutate();
+    if (!bad) save.mutate(draft);
   };
   return (
     <section className="card glass reveal">

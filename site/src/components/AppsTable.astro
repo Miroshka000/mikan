@@ -1,0 +1,218 @@
+---
+// The compatible apps: every app the panel knows, from site/src/data/apps.json, which a test of
+// the panel writes from its catalog (internal/sub/apps). What the panel gives an app is read off
+// the panel's code; what the app does is what its documents or source say, and an empty cell is
+// what nobody has written down, not what the app cannot do.
+import list from '../data/apps.json';
+
+type Lang = 'ru' | 'en';
+type App = {
+	id: string;
+	name: string;
+	family: string;
+	generic: boolean;
+	words: string[];
+	prefixes: string[];
+	platforms: string[];
+	format: string;
+	format_off?: string;
+	whole?: string[];
+	refused: boolean;
+	announce: number;
+	happ?: string[];
+	variant?: string;
+	term: boolean;
+	support: boolean;
+	hwid?: string;
+	hwid_since?: string;
+	brand?: string;
+	features?: string[];
+	fragment?: string;
+	fragment_since?: string;
+	sources?: string[];
+};
+
+const { lang = 'ru' } = Astro.props as { lang?: Lang };
+const apps = list.apps as App[];
+
+const t = {
+	ru: {
+		head: ['Приложение', 'Формат', 'Показывает', 'ID устройства', 'Ещё'],
+		others: (core: string) => `Прочие на ${core}`,
+		about: (variant: string) => `сведения о ${variant}`,
+		sources: (n: number) => (n === 1 ? 'источник' : 'источники'),
+		core: { mihomo: 'mihomo', xray: 'Xray', singbox: 'sing-box', stash: 'Stash' } as Record<string, string>,
+		family: (core: string) => `ядро ${core}`,
+		otherFamily: 'ядро не определяется',
+		platform: { ios: 'iPhone', android: 'Android', windows: 'Windows', macos: 'Mac', linux: 'Linux' } as Record<string, string>,
+		format: { clash: 'Clash', xray: 'конфиги Xray', uri: 'ссылки', singbox: 'конфиг sing-box' } as Record<string, string>,
+		off: 'с выключенным переключателем ссылки',
+		whole: (apps: string) => `${apps} с новым ядром: конфиг sing-box`,
+		refused: 'запись вместо серверов (встроенная защита)',
+		term: 'срок и трафик',
+		support: 'ссылку поддержки',
+		announce: (n: number) => (n === 1 ? 'объявление одной строкой' : `объявление, до ${n} строк`),
+		hwid: { always: 'да', default: 'да, можно выключить', opt_in: 'если включить', setting: 'по настройке' } as Record<string, string>,
+		since: (v: string) => `с ${v}`,
+		brand: (b: string) => `бренд: ${b}`,
+		routing: 'маршрутизация Happ: routing',
+		provider: (hs: string) => `настройки провайдера Happ: ${hs}`,
+		fragment: {
+			clash: 'дробление TLS: fragment-opts',
+			own: 'дробление TLS: fragment-opts, если просит fragment',
+			xray: 'дробление TLS в конфигах Xray',
+			singbox: 'дробление TLS в конфиге sing-box',
+		} as Record<string, string>,
+	},
+	en: {
+		head: ['App', 'Format', 'Shows', 'Device ID', 'More'],
+		others: (core: string) => `Other apps on ${core}`,
+		about: (variant: string) => `about ${variant}`,
+		sources: (n: number) => (n === 1 ? 'source' : 'sources'),
+		core: { mihomo: 'mihomo', xray: 'Xray', singbox: 'sing-box', stash: 'Stash' } as Record<string, string>,
+		family: (core: string) => `${core} core`,
+		otherFamily: 'core not detected',
+		platform: { ios: 'iPhone', android: 'Android', windows: 'Windows', macos: 'Mac', linux: 'Linux' } as Record<string, string>,
+		format: { clash: 'Clash', xray: 'Xray configs', uri: 'links', singbox: 'sing-box config' } as Record<string, string>,
+		off: 'links with the switch off',
+		whole: (apps: string) => `${apps} with a new core: sing-box config`,
+		refused: 'a notice in place of the servers (the built-in protection)',
+		term: 'the term and traffic',
+		support: 'the support link',
+		announce: (n: number) => (n === 1 ? 'the announcement as one line' : `the announcement, up to ${n} lines`),
+		hwid: { always: 'yes', default: 'yes, can be turned off', opt_in: 'once turned on', setting: 'by a setting' } as Record<string, string>,
+		since: (v: string) => `from ${v}`,
+		brand: (b: string) => `branding: ${b}`,
+		routing: "Happ's routing: routing",
+		provider: (hs: string) => `Happ's provider settings: ${hs}`,
+		fragment: {
+			clash: 'TLS split: fragment-opts',
+			own: 'TLS split: fragment-opts when it asks for fragment',
+			xray: 'TLS split in the Xray configs',
+			singbox: 'TLS split in the sing-box config',
+		} as Record<string, string>,
+	},
+}[lang];
+
+// label is the word of key in table: a build that meets a value the site has no word for fails
+// here rather than show nothing.
+function label(table: Record<string, string>, key: string): string {
+	const word = table[key];
+	if (word === undefined) throw new Error(`apps.json: no ${lang} word for "${key}"`);
+	return word;
+}
+
+const family = (a: App) => (a.family === 'other' ? t.otherFamily : t.family(label(t.core, a.family)));
+
+function format(a: App): string[] {
+	if (a.refused) return [t.refused];
+	const out = [label(t.format, a.format)];
+	if (a.format_off) out.push(t.off);
+	if (a.whole?.length) out.push(t.whole(a.whole.map((p) => p.toUpperCase()).join(', ')));
+	return out;
+}
+
+function shows(a: App): string[] {
+	const out: string[] = [];
+	if (a.term) out.push(t.term);
+	if (a.support) out.push(t.support);
+	if (a.announce > 0) out.push(t.announce(a.announce));
+	return out;
+}
+
+const since = (text: string, v?: string) => (v ? `${t.since(v)}: ${text}` : text);
+
+function more(a: App): string[] {
+	const out: string[] = [];
+	if (a.brand) out.push(t.brand(a.brand));
+	const happ = a.happ ?? [];
+	if (happ.includes('routing')) out.push(t.routing);
+	const provider = happ.filter((h) => h !== 'routing');
+	if (provider.length) out.push(t.provider(provider.join(', ')));
+	if (a.features?.length) out.push(`X-Mikan-Features: ${a.features.join(', ')}`);
+	if (a.fragment) out.push(label(t.fragment, a.fragment) + (a.fragment_since ? ` (${t.since(a.fragment_since)})` : ''));
+	return out;
+}
+
+// place names a source by its site and, for a deep path, its last part: github.com/…/profile.ts.
+function place(url: string): string {
+	const u = new URL(url);
+	const parts = u.pathname.split('/').filter(Boolean);
+	const site = u.hostname.replace(/^www\./, '');
+	return parts.length > 2 ? `${site}/…/${parts[parts.length - 1]}` : [site, ...parts].join('/');
+}
+---
+
+<table class="apps-table">
+	<thead>
+		<tr>{t.head.map((h) => <th>{h}</th>)}</tr>
+	</thead>
+	<tbody>
+		{
+			apps.map((a) => (
+				<tr id={`app-${a.id}`}>
+					<td>
+						<strong>{a.generic ? t.others(label(t.core, a.family)) : a.name}</strong>
+						{a.variant ? <span class="small">{t.about(a.variant)}</span> : null}
+						<span class="small">{family(a)}</span>
+						{a.platforms.length ? <span class="small">{a.platforms.map((p) => label(t.platform, p)).join(' · ')}</span> : null}
+						<span class="small words">
+							{a.words.map((w) => <code>{w}</code>)}
+							{a.prefixes.map((p) => <code>{`${p}…`}</code>)}
+						</span>
+						{a.sources?.length ? (
+							<span class="small">
+								{`${t.sources(a.sources.length)}: `}
+								{a.sources.map((s, i) => (
+									<>
+										{i > 0 ? ', ' : ''}
+										<a href={s} rel="noopener" target="_blank">{place(s)}</a>
+									</>
+								))}
+							</span>
+						) : null}
+					</td>
+					<td>
+						{format(a).map((f) => (
+							<span class="line">{f}</span>
+						))}
+					</td>
+					<td>{shows(a).map((s) => <span class="line">{s}</span>)}</td>
+					<td>{a.hwid ? since(label(t.hwid, a.hwid), a.hwid_since) : null}</td>
+					<td>{more(a).map((m) => <span class="line">{m}</span>)}</td>
+				</tr>
+			))
+		}
+	</tbody>
+</table>
+
+<style>
+	.apps-table {
+		font-size: 0.875rem;
+	}
+
+	.apps-table td {
+		min-width: 8rem;
+	}
+
+	.small,
+	.line {
+		display: block;
+	}
+
+	.small {
+		margin-top: 0.125rem;
+		font-size: 0.8125rem;
+		color: var(--mk-muted, var(--mk-text));
+	}
+
+	.words {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.25rem;
+	}
+
+	.words code {
+		font-size: 0.75rem;
+	}
+</style>

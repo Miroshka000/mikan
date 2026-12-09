@@ -94,7 +94,7 @@ func TestTrafficGrantsOnThePanel(t *testing.T) {
 	pushes := len(node.policies)
 	grant(0, 2)
 	grant(pool.ID, 1)
-	s.pushPolicies(ctx, true) // what the PoliciesChanged signal makes the syncer do
+	s.pushPolicies(ctx) // what the PoliciesChanged signal makes the syncer do
 	if len(node.policies) <= pushes {
 		t.Fatal("no push after the grant")
 	}

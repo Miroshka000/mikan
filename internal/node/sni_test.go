@@ -103,8 +103,8 @@ func TestSNIRouter(t *testing.T) {
 	}
 	r := &sniRouter{ln: ln, log: slog.New(slog.DiscardHandler)}
 	r.set(&nodeapi.SNIRouter{Routes: []nodeapi.SNIRoute{{Inbound: "a", Names: []string{"A.example.com."}}}, Default: "b"},
-		map[string]string{"a": aPort, "b": bPort})
-	go r.serve(nil)
+		[]nodeapi.Inbound{{Name: "a", Port: aPort}, {Name: "b", Port: bPort}})
+	r.start(nil)
 	defer r.close()
 	c := helloTo(t, ln.Addr().String(), "a.example.com")
 	hitBy(t, aHits, c, "a routed name")
@@ -113,7 +113,7 @@ func TestSNIRouter(t *testing.T) {
 	hitBy(t, bHits, c, "the default inbound")
 	c.Close()
 
-	r.set(&nodeapi.SNIRouter{Routes: []nodeapi.SNIRoute{{Inbound: "a", Names: []string{"a.example.com"}}}}, map[string]string{"a": aPort})
+	r.set(&nodeapi.SNIRouter{Routes: []nodeapi.SNIRoute{{Inbound: "a", Names: []string{"a.example.com"}}}}, []nodeapi.Inbound{{Name: "a", Port: aPort}})
 	plain, err := net.Dial("tcp", ln.Addr().String())
 	if err != nil {
 		t.Fatal(err)
@@ -138,14 +138,14 @@ func TestProxyV2Parses(t *testing.T) {
 	}
 }
 
-// testCertPEM is a self-signed certificate for name and its key, PEM.
-func testCertPEM(t *testing.T, name string) (certPEM, keyPEM string) {
+// testCertPEM is a self-signed certificate for name and the more names and its key, PEM.
+func testCertPEM(t *testing.T, name string, more ...string) (certPEM, keyPEM string) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: name}, DNSNames: []string{name},
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: name}, DNSNames: append([]string{name}, more...),
 		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
 	if err != nil {
@@ -158,10 +158,11 @@ func testCertPEM(t *testing.T, name string) (certPEM, keyPEM string) {
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})), string(pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: kder}))
 }
 
-// The front page behind the router: the node's own name, and a ClientHello with no name,
-// get the page over TLS 1.2 or later on the node's certificate, with HSTS; another path is
-// a 404. A name routed to an inbound stays the inbound's, any other name goes to the
-// default inbound, and with the page off the stub's names go there too.
+// The front page behind the router: the node's own name gets the page over TLS 1.2 or later
+// on the node's certificate, with HSTS; another path is a 404. A name routed to an inbound
+// stays the inbound's, any other name goes to the default inbound, and so does a ClientHello
+// with no name, as the certificate names the node's domain; with the page off the stub's
+// names go there too.
 func TestFrontPageOnTheRouter(t *testing.T) {
 	certPEM, keyPEM := testCertPEM(t, "node.example.com")
 	aPort, aHits := backend(t)
@@ -176,8 +177,8 @@ func TestFrontPageOnTheRouter(t *testing.T) {
 	}
 	r := &sniRouter{ln: ln, log: slog.New(slog.DiscardHandler), front: front}
 	r.set(&nodeapi.SNIRouter{Routes: []nodeapi.SNIRoute{{Inbound: "a", Names: []string{"a.example.com"}}}, Default: "a", Stub: []string{"node.example.com", ""}},
-		map[string]string{"a": aPort})
-	go r.serve(nil)
+		[]nodeapi.Inbound{{Name: "a", Port: aPort}})
+	r.start(nil)
 	defer r.close()
 
 	pool := x509.NewCertPool()
@@ -206,9 +207,6 @@ func TestFrontPageOnTheRouter(t *testing.T) {
 	if resp, err := get("node.example.com", "/admin", nil); err != nil || resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("another path: %v %v", resp, err)
 	}
-	if resp, err := get("127.0.0.1", "/", &tls.Config{InsecureSkipVerify: true}); err != nil || resp.StatusCode != http.StatusOK {
-		t.Fatalf("a ClientHello with no name: %v %v", resp, err)
-	}
 	if _, err := get("node.example.com", "/", &tls.Config{RootCAs: pool, MaxVersion: tls.VersionTLS11}); err == nil {
 		t.Fatal("TLS 1.1 is let in")
 	}
@@ -218,6 +216,9 @@ func TestFrontPageOnTheRouter(t *testing.T) {
 	c.Close()
 	c = helloTo(t, ln.Addr().String(), "other.example.org")
 	hitBy(t, aHits, c, "any other name")
+	c.Close()
+	c = helloTo(t, ln.Addr().String(), "")
+	hitBy(t, aHits, c, "a ClientHello with no name")
 	c.Close()
 	front.set("", nil)
 	c = helloTo(t, ln.Addr().String(), "node.example.com")

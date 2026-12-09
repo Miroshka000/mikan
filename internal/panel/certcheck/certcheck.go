@@ -27,6 +27,7 @@ import (
 	"mikan/internal/acmechallenge"
 	"mikan/internal/panel/acme"
 	"mikan/internal/panel/dnscheck"
+	"mikan/internal/panel/safefetch"
 )
 
 // The outcomes of a check: ok, info (worth knowing, nothing broken), warn (works, but not
@@ -93,7 +94,8 @@ type Input struct {
 type Sub struct {
 	Domain string
 	Port   int // the port of its links
-	// Expected is its own certificate, nil while it has none (the panel's is served then).
+	// Expected is its own certificate, nil while it has none: the panel's is served then, by a
+	// panel with a domain only when it covers the name too (tlscert.BySNI).
 	Expected *x509.Certificate
 	Status   acme.Status
 }
@@ -126,7 +128,8 @@ type Checker struct {
 	}
 	// Dial returns the chain a TLS server at addr presents for sni.
 	Dial func(ctx context.Context, addr, sni string) ([]*x509.Certificate, error)
-	// Fetch gets url as a CA does: status, the start of the body, the Server header.
+	// Fetch gets url as a CA does: status, the start of the body, the Server header; a
+	// redirect that led nowhere is an *acmechallenge.RedirectError.
 	Fetch func(ctx context.Context, url string) (int, string, string, error)
 	Roots *x509.CertPool // nil: the system's
 	Now   func() time.Time
@@ -134,7 +137,7 @@ type Checker struct {
 
 // New checks with the system's resolver, roots and network.
 func New(dns *dnscheck.Checker) *Checker {
-	return &Checker{DNS: dns, Dial: dialChain, Fetch: fetch, Now: time.Now}
+	return &Checker{DNS: dns, Dial: dialChain, Fetch: fetcher(safefetch.PublicOnly), Now: time.Now}
 }
 
 // Run checks everything; it takes up to some ten seconds.
@@ -216,7 +219,9 @@ func (c *Checker) served(ctx context.Context, in Input, port int) []CertCheck {
 	defer cancel()
 	chain, err := c.Dial(dctx, net.JoinHostPort(in.Host, strconv.Itoa(port)), in.Domain)
 	if err != nil {
-		return []CertCheck{{ID: "served", Status: Fail, Code: "served_unreachable", Params: params, Detail: err.Error()}}
+		// The panel always answers its domain: a server that refuses it is another one the
+		// domain leads to, or another web server in front of the panel.
+		return []CertCheck{dialFailed(CertCheck{ID: "served", Params: params}, in.Domain, err)}
 	}
 	v := c.verify(chain, in.Host)
 	maps.Copy(params, v.params)
@@ -241,8 +246,9 @@ func (c *Checker) served(ctx context.Context, in Input, port int) []CertCheck {
 }
 
 // subServed is what a client of a subscription link gets: the subscription domain's own
-// certificate, or the panel's while it has none. Anything else is a proxy in front of the
-// panel with a certificate of its own, which sends the links somewhere the panel is not.
+// certificate; while it has none, the panel's, or a refusal of the name from a panel with a
+// domain. Anything else is a proxy in front of the panel with a certificate of its own, which
+// sends the links somewhere the panel is not.
 func (c *Checker) subServed(ctx context.Context, in Input) CertCheck {
 	s := in.Sub
 	ch := CertCheck{ID: "sub_served", Params: map[string]string{"port": strconv.Itoa(s.Port), "domain": s.Domain}}
@@ -254,7 +260,12 @@ func (c *Checker) subServed(ctx context.Context, in Input) CertCheck {
 	defer cancel()
 	chain, err := c.Dial(dctx, net.JoinHostPort(s.Domain, strconv.Itoa(s.Port)), s.Domain)
 	if err != nil {
-		ch.Status, ch.Code, ch.Detail = Fail, "served_unreachable", err.Error()
+		ch = dialFailed(ch, s.Domain, err)
+		if ch.Code == "served_name_refused" && s.Expected == nil {
+			// A panel with a domain refuses a name it has no certificate for: the domain's
+			// own has not come yet.
+			ch.Code, ch.CertFix = "sub_served_no_cert", &CertFix{Action: FixRenewSub}
+		}
 		return ch
 	}
 	v := c.verify(chain, s.Domain)
@@ -274,6 +285,22 @@ func (c *Checker) subServed(ctx context.Context, in Input) CertCheck {
 		ch.Code, ch.CertFix = "sub_served_wrong_host", &CertFix{Action: FixRenewSub}
 	case "served_self_signed", "served_expired":
 		ch.CertFix = &CertFix{Action: FixRenewSub}
+	}
+	return ch
+}
+
+// nameRefused is the error of a handshake the server ended with unrecognized_name: it has no
+// site for the name, as a panel with a domain for a name it has no certificate for, or nginx
+// with ssl_reject_handshake. crypto/tls gives a peer's alert over TCP in words alone
+// (tls.AlertError is QUIC's).
+const nameRefused = "remote error: tls: unrecognized name"
+
+// dialFailed is the finding for a handshake with domain that failed with err: nothing answers
+// on the port, or what answers refuses the name.
+func dialFailed(ch CertCheck, domain string, err error) CertCheck {
+	ch.Status, ch.Code, ch.Detail = Fail, "served_unreachable", err.Error()
+	if domain != "" && strings.Contains(err.Error(), nameRefused) {
+		ch.Code, ch.Params["domain"] = "served_name_refused", domain
 	}
 	return ch
 }
@@ -420,7 +447,17 @@ func (c *Checker) port80(ctx context.Context, in Input) (CertCheck, bool) {
 	fctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	status, body, server, err := c.Fetch(fctx, "http://"+hostPort(in.Host)+acmechallenge.Prefix+token)
+	var redirect *acmechallenge.RedirectError
 	switch {
+	case errors.As(err, &redirect):
+		// Another server answered, with a redirect that led nowhere: no firewall is at fault.
+		ch.Status, ch.Code, ch.Detail = Fail, "port80_foreign", redirect.Err.Error()
+		ch.Params["status"], ch.Params["server"] = strconv.Itoa(redirect.Status), redirect.Server
+	case errors.Is(err, safefetch.ErrBlocked):
+		// The address leads into a private network (a panel on the LAN, a test stand): a CA
+		// does not get there either, and no firewall rule changes that.
+		ch.Status, ch.Code, ch.Detail = Fail, "port80_private", err.Error()
+		ch.Params["host"] = in.Host
 	case err != nil:
 		ch.Status, ch.Code, ch.Detail = Fail, "port80_closed", err.Error()
 		ch.CertFix = &CertFix{Action: FixCopy, Command: "ufw allow 80/tcp"}
@@ -589,9 +626,14 @@ func dialChain(ctx context.Context, addr, sni string) ([]*x509.Certificate, erro
 	return chain, nil
 }
 
-// httpClient fetches the test token: a CA follows up to ten redirects and gives up soon.
-var httpClient = &http.Client{Timeout: 8 * time.Second}
-
-func fetch(ctx context.Context, url string) (int, string, string, error) {
-	return acmechallenge.Fetch(ctx, httpClient, url)
+// fetcher fetches the test token as a CA does (acmechallenge.Fetch: a plain GET, up to ten
+// redirects, soon given up), and like a CA from outside: no proxy of the environment, and a
+// connection only to the addresses policy lets through, a redirect's too. A CA connects to
+// public addresses alone, so a server that answers port 80 cannot send the panel into its
+// own network.
+func fetcher(policy safefetch.Policy) func(ctx context.Context, url string) (int, string, string, error) {
+	client := &http.Client{Timeout: 8 * time.Second, Transport: safefetch.Transport(policy, 5*time.Second)}
+	return func(ctx context.Context, url string) (int, string, string, error) {
+		return acmechallenge.Fetch(ctx, client, url)
+	}
 }

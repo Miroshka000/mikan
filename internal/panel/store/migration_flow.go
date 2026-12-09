@@ -61,7 +61,8 @@ func openMaintenance(ctx context.Context, dsn string) (*sql.DB, error) {
 	return conn, nil
 }
 
-// migrateUp applies every pending PostgreSQL migration.
+// migrateUp applies every pending PostgreSQL migration, then makes the schema's functions and
+// triggers (installRoutines).
 func migrateUp(ctx context.Context, conn *sql.DB, fsys fs.FS) error {
 	p, err := postgresProvider(ctx, conn, fsys)
 	if err != nil {
@@ -70,7 +71,7 @@ func migrateUp(ctx context.Context, conn *sql.DB, fsys fs.FS) error {
 	if _, err := p.Up(ctx); err != nil {
 		return fmt.Errorf("PostgreSQL migrations: %w", err)
 	}
-	return nil
+	return installRoutines(ctx, conn)
 }
 
 // schemaVersion is the applied PostgreSQL migration version.

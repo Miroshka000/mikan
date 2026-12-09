@@ -1,0 +1,50 @@
+/*
+ * The «Роутинг» view (server-routing/*.tsx): the panel's tokens alone, so every theme, light
+ * and dark, draws it. Text keeps to the pairs check-contrast.mjs checks (ink on surfaces,
+ * the accent's 700 on its 50).
+ */
+
+/* The geo bases above the tabs: one dense line. */
+.rt-geo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 16px; }
+
+/* The profiles beside the picked one's rules once both fit. */
+.rt-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (min-width: 1024px) { .rt-split { grid-template-columns: 264px minmax(0, 1fr); } }
+.rt-list { display: flex; flex-direction: column; padding: 12px; }
+.rt-list-item { display: flex; flex-direction: column; width: 100%; padding: 8px 12px; border-radius: 12px; text-align: left; transition: background-color 0.2s; }
+.rt-list-item:hover { background: var(--hover); }
+.rt-list-item[aria-current="true"] { background: var(--mikan-50); }
+.rt-list-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; color: var(--ink-900); }
+.rt-list-sub { font-size: 12px; line-height: 16px; color: var(--ink-500); }
+
+/* A rule's conditions. */
+.rt-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.rt-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-height: 22px; padding: 0 8px; border-radius: 999px; background: var(--ink-50); color: var(--ink-700); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
+.rt-chip.is-not { background: var(--honey-50); color: var(--honey-600); font-weight: 600; }
+.rt-chip.is-picked { background: var(--lagoon-50); color: var(--lagoon-600); }
+.rt-chip-x { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; }
+.rt-chip-x:hover { background: var(--hover); }
+
+/* A rule in its list: its place, what it takes and where it sends it, its tools. */
+.rt-rule { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
+.rt-rule[data-off] .rt-rule-body { opacity: 0.6; }
+.rt-rule-place { width: 20px; flex: none; text-align: center; font-size: 12px; color: var(--ink-500); }
+.rt-rule-body { display: flex; flex: 1 1 280px; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; padding: 4px 8px; border-radius: 10px; text-align: left; transition: background-color 0.2s; }
+.rt-rule-body:hover { background: var(--hover); }
+.rt-rule-name { font-size: 13px; font-weight: 600; color: var(--ink-900); }
+.rt-rule-target { font-size: 13px; font-weight: 500; color: var(--mikan-700); }
+.rt-rule-tools { display: flex; flex: none; align-items: center; gap: 4px; }
+
+/* An ordered list with its moves: a group's members, a node's profiles. */
+.rt-members { display: flex; flex-direction: column; border: 1px solid var(--hairline); border-radius: 12px; }
+.rt-members li { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 2px 4px 2px 12px; font-size: 13px; }
+.rt-members li + li { border-top: 1px solid var(--hairline); }
+
+/* The rules the route test looked at, the one that took the connection marked. */
+.rt-trace { display: flex; flex-direction: column; border: 1px solid var(--hairline); border-radius: 12px; }
+.rt-trace li { display: flex; align-items: center; gap: 8px; padding: 6px 12px; font-size: 13px; color: var(--ink-700); }
+.rt-trace li + li { border-top: 1px solid var(--hairline); }
+.rt-trace li[data-result="match"] { background: var(--mikan-50); color: var(--ink-900); font-weight: 600; }
+.rt-trace-result { flex: none; font-size: 12px; color: var(--ink-500); }
+.rt-trace li[data-result="match"] .rt-trace-result { color: var(--mikan-700); }
+.rt-trace li[data-result="unknown_geo"] .rt-trace-result { color: var(--honey-600); }

@@ -8,6 +8,9 @@ import { t, useLocale } from "../../../i18n";
 import { TgHtml, useTgPreview } from "../telegram-text";
 import { rise, slide, type Config, type MenuButton, type View } from "./shared";
 
+/** A subscription link for the previews: the bot puts the subscriber's own in its place. */
+const SAMPLE_LINK = "https://sub.example.com/s/6f2c9a41d8e7";
+
 /** Sample values of the texts' {variables}, for the previews. */
 export function useSampleVars(): Record<string, string> {
   const settings = useSettings();
@@ -27,6 +30,7 @@ export function useSampleVars(): Record<string, string> {
       left: t("telegram.sample.left"),
       limit: t("telegram.sample.limit"),
       reset: t("telegram.sample.reset"),
+      link: SAMPLE_LINK,
     }),
     // The sample texts are translated: they change with the language.
     // eslint-disable-next-line react-hooks/exhaustive-deps

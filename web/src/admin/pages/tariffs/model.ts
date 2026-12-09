@@ -1,0 +1,251 @@
+// A tariff's form without its screen: the fields as the inputs hold them, and the body the form
+// sends of them, or the errors of its fields. Pure, so the tests run in node.
+import type { Schemas, Tariff } from "../../../api/client";
+import { t } from "../../../i18n";
+import { GiB, termMonths } from "../../../lib/format";
+import { isKopecks, isStars, parseHundredths } from "../../../lib/validate";
+import { draftOf, settingsOf, type GroupDraft } from "../pools";
+import { resetToSave, startReset } from "../reset-rules";
+import { fitsTariff, quotasOf, type TariffQuotas } from "../sale-rules";
+import { serversBody, serversDraftOf, type ServersDraft } from "../servers-tree";
+import { modeOf, type DeviceMode } from "../user/device-mode";
+
+type Body = Schemas["TariffBody"];
+type Errors = Record<string, string>;
+
+/** What the server accepts of a description for buyers (domain.CleanDescription). */
+export const DESCRIPTION_MAX = 300;
+const DESCRIPTION_LINES = 5;
+/** The longest term in days and in months (catalog.go). */
+const MAX_DAYS = 3650;
+const MAX_MONTHS = 120;
+
+/**
+ * A number of a term as typed; NaN for a field left empty, which Number() would read as 0: 0 days
+ * is no expiry, and only a 0 typed says so.
+ */
+const termNumber = (s: string): number => (s.trim() === "" ? NaN : Number(s));
+
+/** A term after the first: its days (or months up to the billing day) and prices as typed; the key keeps its row. */
+export type ExtraTerm = { key: number; days: string; stars: string; rub: string };
+
+let nextKey = 0;
+
+/** A new row of a term, empty. */
+export const newTerm = (): ExtraTerm => ({ key: nextKey++, days: "", stars: "", rub: "" });
+
+/** The tariff form's fields as its inputs hold them. */
+export type TariffForm = {
+  name: string;
+  gb: string;
+  unlimited: boolean;
+  duration: string;
+  term: "days" | "day";
+  monthsN: string;
+  billingDay: string;
+  devices: string;
+  devicesUnlimited: boolean;
+  deviceMode: DeviceMode;
+  speed: string;
+  speedUnlimited: boolean;
+  reset: Tariff["reset_strategy"];
+  price: string;
+  description: string;
+  onSale: boolean;
+  // The servers the tariff includes, how it has each server group, and the packages it
+  // gives with every payment.
+  servers: ServersDraft;
+  groups: Record<number, GroupDraft>;
+  gifts: Set<number>;
+  // The group of the tariff's clients without one of their own (0: none).
+  clientGroup: number;
+  stars: string;
+  rub: string;
+  // The terms after the first: days, or months with a billing day, and their prices.
+  more: ExtraTerm[];
+  // One more device bought in the bot: its price and how many a subscription may buy.
+  devMax: string;
+  devStars: string;
+  devRub: string;
+  // The tariff's own part of the lifecycle: the carry-over over the panel's rule, and a term
+  // that starts at the first connection.
+  carry: Tariff["carry_over"];
+  waits: boolean;
+};
+
+/** The form of tariff tr; a new one's without. The one place that maps a tariff to the form. */
+export function formOf(tr: Tariff | null): TariffForm {
+  return {
+    name: tr?.name ?? "",
+    unlimited: tr ? tr.traffic_limit == null : false,
+    // Parts of a gigabyte as they are: a round number would save 1.5 GB as 2.
+    gb: tr?.traffic_limit != null ? String(Math.round((tr.traffic_limit / GiB) * 100) / 100) : "150",
+    duration: String(tr?.duration_days ?? 30),
+    term: tr?.billing_day != null ? "day" : "days",
+    monthsN: tr?.billing_day != null && !tr.duration_days ? "0" : String(termMonths(tr?.duration_days ?? 30)),
+    billingDay: String(tr?.billing_day ?? new Date().getDate()),
+    devicesUnlimited: tr ? tr.device_limit == null : false,
+    devices: String(tr?.device_limit ?? 3),
+    deviceMode: tr ? modeOf(tr) : "bound",
+    speedUnlimited: tr?.speed_limit == null,
+    speed: String(tr?.speed_limit ?? 100),
+    reset: tr ? startReset(quotasOf(tr), tr.reset_strategy) : "period",
+    price: tr?.price_label ?? "",
+    description: tr?.description ?? "",
+    onSale: tr?.on_sale ?? false,
+    servers: serversDraftOf(tr?.servers),
+    // The view lists every group with the tariff's mode; a new tariff has them all on the main traffic.
+    groups: Object.fromEntries((tr?.pools ?? []).map((p) => [p.pool_id, draftOf(p)])),
+    gifts: new Set(tr?.gifts ?? []),
+    clientGroup: tr?.group_id ?? 0,
+    stars: tr?.price_stars != null ? String(tr.price_stars) : "",
+    rub: tr?.price_rub != null ? String(tr.price_rub / 100) : "",
+    devMax: String(tr?.extra_devices.max ?? 0),
+    devStars: tr?.extra_devices.price_stars != null ? String(tr.extra_devices.price_stars) : "",
+    devRub: tr?.extra_devices.price_rub != null ? String(tr.extra_devices.price_rub / 100) : "",
+    carry: tr?.carry_over ?? "inherit",
+    waits: tr?.starts_on_connect ?? false,
+    more: (tr?.terms ?? []).slice(1).map((x) => ({
+      key: nextKey++,
+      days: tr?.billing_day != null ? (x.days ? String(termMonths(x.days)) : "0") : String(x.days),
+      stars: x.price_stars != null ? String(x.price_stars) : "",
+      rub: x.price_rub != null ? String(x.price_rub / 100) : "",
+    })),
+  };
+}
+
+/** The first term has an end: a subscription can wait for its first connection to start it. */
+export const termEnds = (f: Pick<TariffForm, "term" | "monthsN" | "duration">): boolean => (f.term === "day" ? Number(f.monthsN) > 0 : Number(f.duration) > 0);
+
+/** What the body takes from beyond the form: the lists it was made against, and the tariff as saved. */
+export type TariffContext = {
+  /** The server groups; undefined until they load: a missing field keeps the tariff's own. */
+  pools: Schemas["PoolView"][] | undefined;
+  /** The packages; undefined until they load: a missing field keeps the tariff's gifts. */
+  packages: Schemas["PackageView"][] | undefined;
+  /** What the form gives now (sale-rules): which packages fit, whether traffic renews. */
+  draft: TariffQuotas;
+  /** The clients' group the tariff has saved (0: none, or a new tariff). */
+  savedGroup: number;
+};
+
+/** The limits the tariff gives and what it is called: the errors of their fields. */
+function limitErrors(f: TariffForm): Errors {
+  const errs: Errors = {};
+  const gbN = Number(f.gb.replace(",", "."));
+  const devN = Number(f.devices);
+  const speedN = Number(f.speed);
+  if (!f.servers.all && f.servers.nodes.size === 0 && f.servers.inbounds.size === 0) errs.servers = t("errors.api.servers_empty");
+  if (!f.name.trim()) errs.name = t("tariffs.errName");
+  if ([...f.description.trim()].length > DESCRIPTION_MAX) errs.description = t("errors.api.description_too_long");
+  else if (f.description.trim().split("\n").length > DESCRIPTION_LINES) errs.description = t("errors.api.description_too_many_lines");
+  if (!f.unlimited && (!Number.isFinite(gbN) || gbN <= 0)) errs.traffic_limit = t("tariffs.errTraffic");
+  if (!f.devicesUnlimited && (!Number.isInteger(devN) || devN < 1 || devN > 100)) errs.device_limit = t("tariffs.errDevices");
+  if (!f.speedUnlimited && (!Number.isInteger(speedN) || speedN < 1 || speedN > 100000)) errs.speed_limit = t("tariffs.errSpeed");
+  return errs;
+}
+
+/** The first term in days (months up to the billing day count as 30 each), or the errors of its fields. */
+function firstTerm(f: TariffForm): { days: number; errors: Errors } {
+  const errors: Errors = {};
+  if (f.term === "day") {
+    const months = termNumber(f.monthsN);
+    const day = termNumber(f.billingDay);
+    if (!Number.isInteger(months) || months < 0 || months > MAX_MONTHS) errors.duration_days = t("tariffs.errMonths");
+    if (!Number.isInteger(day) || day < 1 || day > 31) errors.billing_day = t("tariffs.errBillingDay");
+    return { days: months * 30, errors };
+  }
+  const days = termNumber(f.duration);
+  if (!Number.isInteger(days) || days < 0 || days > MAX_DAYS) errors.duration_days = t("tariffs.errDuration");
+  return { days, errors };
+}
+
+/** A price in Stars and in rubles as typed: undefined where it is empty, or no sum (priceErrors says so). */
+function pricesOf(stars: string, rub: string): { price_stars?: number; price_rub?: number } {
+  return { price_stars: stars.trim() ? Number(stars) : undefined, price_rub: parseHundredths(rub) ?? undefined };
+}
+
+/** The errors of a price in Stars and in rubles, under the keys at (the first term's: price_stars, price_rub). */
+function priceErrors(stars: string, rub: string, at: string): Errors {
+  const errs: Errors = {};
+  if (stars.trim() && !isStars(Number(stars))) errs[`${at}price_stars`] = t("tariffs.errStars");
+  if (rub.trim() && !isKopecks(parseHundredths(rub))) errs[`${at}price_rub`] = t("tariffs.errRub");
+  return errs;
+}
+
+/** The terms the tariff is sold for, the first one first, and the errors of their fields. */
+function termsOf(f: TariffForm, firstDays: number): { terms: Schemas["TermBody"][]; errors: Errors } {
+  const toDay = f.term === "day";
+  const errors: Errors = { ...priceErrors(f.stars, f.rub, "") };
+  if (f.onSale && !f.stars.trim() && !f.rub.trim()) errors.on_sale = t("errors.api.on_sale_no_price");
+  if (f.more.length && !f.stars.trim() && !f.rub.trim()) errors.price_rub = t("errors.api.term_no_price");
+  const seen = new Set([firstDays]);
+  const terms: Schemas["TermBody"][] = [{ days: firstDays, ...pricesOf(f.stars, f.rub) }];
+  f.more.forEach((m, i) => {
+    const at = `terms[${i + 1}]`;
+    const n = termNumber(m.days);
+    const d = toDay ? n * 30 : n;
+    if (!Number.isInteger(n) || n < 0 || n > (toDay ? MAX_MONTHS : MAX_DAYS)) errors[`${at}.days`] = t(toDay ? "tariffs.errMonths" : "tariffs.errDuration");
+    else if (seen.has(d)) errors[`${at}.days`] = t("errors.api.term_days_repeat");
+    seen.add(d);
+    Object.assign(errors, priceErrors(m.stars, m.rub, `${at}.`));
+    if (!m.stars.trim() && !m.rub.trim()) errors[`${at}.price_rub`] = t("errors.api.term_no_price");
+    terms.push({ days: d, ...pricesOf(m.stars, m.rub) });
+  });
+  return { terms, errors };
+}
+
+/** More devices bought in the bot: how many and their prices, or the errors of their fields; none with no device limit. */
+function extraDevicesOf(f: TariffForm): { body: Body["extra_devices"]; errors: Errors } {
+  const max = Number(f.devMax || "0");
+  const errors: Errors = {};
+  if (!Number.isInteger(max) || max < 0 || max > 50) errors["extra_devices.max"] = t("tariffs.extraDevices.errMax");
+  Object.assign(errors, priceErrors(f.devStars, f.devRub, "extra_devices."));
+  if (max > 0 && !f.devStars.trim() && !f.devRub.trim()) errors["extra_devices.price_rub"] = t("errors.api.extra_devices_price");
+  if (f.devicesUnlimited) return { body: { max: 0, price_stars: null, price_rub: null }, errors };
+  const p = pricesOf(f.devStars, f.devRub);
+  return { body: { max, price_stars: p.price_stars ?? null, price_rub: p.price_rub ?? null }, errors };
+}
+
+/**
+ * The body the form saves, or the errors of its fields. What has not loaded is not sent: a
+ * missing field keeps the tariff's own, an empty list would wipe its groups and gifts (and open
+ * its closed groups to everyone).
+ */
+export function tariffBody(f: TariffForm, ctx: TariffContext): { body: Body } | { errors: Errors } {
+  const groups = settingsOf(ctx.pools ?? [], f.groups);
+  const first = firstTerm(f);
+  const sale = termsOf(f, first.days);
+  const extra = extraDevicesOf(f);
+  const errors = { ...(groups.error ? { pools: groups.error } : {}), ...limitErrors(f), ...first.errors, ...sale.errors, ...extra.errors };
+  if (Object.keys(errors).length) return { errors };
+  const toDay = f.term === "day";
+  return {
+    body: {
+      name: f.name.trim(),
+      traffic_limit: f.unlimited ? undefined : Math.round(Number(f.gb.replace(",", ".")) * GiB),
+      // The server turns 30 days into one month up to the billing day.
+      duration_days: first.days,
+      billing_day: toDay ? Number(f.billingDay) : undefined,
+      device_limit: f.devicesUnlimited ? undefined : Number(f.devices),
+      device_mode: f.deviceMode,
+      speed_limit: f.speedUnlimited ? undefined : Number(f.speed),
+      reset_strategy: resetToSave(ctx.draft, f.reset),
+      price_label: f.price.trim() || undefined,
+      description: f.description.trim() || undefined,
+      ...pricesOf(f.stars, f.rub),
+      terms: sale.terms,
+      on_sale: f.onSale,
+      servers: serversBody(f.servers),
+      // Sent when it changes: the nodes are told of every group a tariff is given.
+      group_id: f.clientGroup !== ctx.savedGroup ? f.clientGroup : undefined,
+      pools: ctx.pools ? groups.settings : undefined,
+      // A gift that no longer fits what the form gives (a limit taken off) is not sent.
+      gifts: ctx.packages ? [...f.gifts].filter((id) => ctx.packages?.some((p) => p.id === id && fitsTariff(p, ctx.draft))) : undefined,
+      extra_devices: extra.body,
+      // No sort: the server keeps the tariff's place (an order saved meanwhile included) and puts a new one last.
+      carry_over: f.carry,
+      starts_on_connect: f.waits && termEnds(f),
+    },
+  };
+}

@@ -621,6 +621,35 @@ func TestAddonSourceUnsigned(t *testing.T) {
 	}
 }
 
+// A source's image is pulled by the root host from wherever its registry's name leads when the
+// install is asked, not when the source was read: a registry that leads into the server's
+// network, to the metadata service or nowhere is refused then, and the host is asked nothing.
+func TestAddonSourceRegistryIsLookedUpBeforeThePull(t *testing.T) {
+	l := newSrcLab(t)
+	var entries []map[string]any
+	for id, registry := range map[string]string{"inside": "internal.attacker.example", "meta": "metadata.attacker.example",
+		"nowhere": "node-only.attacker.example", "fine": "registry.example.com"} {
+		e := srcEntry(id, "1.0.0", "b", "generic")
+		e["image"] = registry + "/me/" + id
+		entries = append(entries, e)
+	}
+	l.publish("/index.json", l.catalogDoc(entries...), nil)
+	l.call(http.MethodPost, "/addon-sources", map[string]any{"url": l.url("/index.json")}, http.StatusCreated)
+	for id, code := range map[string]string{"inside": "source_address_refused", "meta": "source_address_refused", "nowhere": "source_unreachable"} {
+		l.call(http.MethodPost, "/marketplace/"+id+"/install", approve(), http.StatusBadGateway, code)
+		if _, ok := l.grant(id); ok {
+			t.Fatalf("%s: a refused install left a grant", id)
+		}
+	}
+	if q := l.h.p.Addons.Pending(); len(q) != 0 {
+		t.Fatalf("the host was asked: %+v", q)
+	}
+	l.call(http.MethodPost, "/marketplace/fine/install", approve(), http.StatusAccepted)
+	if q := l.h.p.Addons.Pending(); len(q) != 1 || q[0].ID != "fine" || q[0].Image != "registry.example.com/me/fine" {
+		t.Fatalf("the host's requests: %+v", q)
+	}
+}
+
 // The developer mode: a process of the admin's own on a loopback port, with the admin's word
 // that they trust it. The manual form of an image by its digest is gone; an addon installed
 // that way before keeps running and can be removed.

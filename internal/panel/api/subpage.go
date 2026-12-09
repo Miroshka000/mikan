@@ -15,7 +15,7 @@ import (
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/subpage"
-	"mikan/internal/panel/subs"
+	"mikan/internal/sub/serve"
 )
 
 // The subscription page as the admin builds it (subpage): its settings document, its
@@ -64,21 +64,24 @@ type subImageBytes struct {
 
 // SubDocView is an instruction of the subscription page.
 type SubDocView struct {
-	ID        int64  `json:"id"`
-	Title     string `json:"title"`
-	Emoji     string `json:"emoji"`
-	Body      string `json:"body" doc:"Markdown"`
-	Platform  string `json:"platform" doc:"ios, android, windows, macos, linux; пусто — для всех"`
-	Published bool   `json:"published" doc:"Видна на странице подписки и в Mini App"`
-	UpdatedAt int64  `json:"updated_at"`
+	ID        int64                      `json:"id"`
+	Title     string                     `json:"title"`
+	Emoji     string                     `json:"emoji"`
+	Body      string                     `json:"body" doc:"Markdown"`
+	I18n      map[string]subpage.DocText `json:"i18n,omitempty" doc:"Заголовок и текст на языках страницы (ru, en): посетитель видит свой язык, а где перевода нет, title и body"`
+	Platform  string                     `json:"platform" doc:"ios, android, windows, macos, linux; пусто — для всех"`
+	Published bool                       `json:"published" doc:"Видна на странице подписки и в Mini App"`
+	UpdatedAt int64                      `json:"updated_at"`
 }
 
 type SubDocBody struct {
-	Title     string `json:"title" minLength:"1" maxLength:"80"`
-	Emoji     string `json:"emoji" maxLength:"32"`
-	Body      string `json:"body" maxLength:"20000" doc:"Markdown: заголовки #, списки, **жирный**, *курсив*, код в обратных кавычках, [ссылки](https://…), картинки ![](https://…)"`
-	Platform  string `json:"platform" enum:"ios,android,windows,macos,linux,"`
-	Published bool   `json:"published"`
+	Title string `json:"title" minLength:"1" maxLength:"80"`
+	Emoji string `json:"emoji" maxLength:"32"`
+	Body  string `json:"body" maxLength:"20000" doc:"Markdown: заголовки #, списки, **жирный**, *курсив*, код в обратных кавычках, [ссылки](https://…), картинки ![](https://…)"`
+	// I18n left out of a PUT keeps the translations the instruction has (UpdateSubDoc).
+	I18n      map[string]subpage.DocText `json:"i18n,omitempty" doc:"Заголовок и текст на языках страницы (ru, en), по тем же правилам. Без поля PUT оставляет переводы, какие были; {} их убирает"`
+	Platform  string                     `json:"platform" enum:"ios,android,windows,macos,linux,"`
+	Published bool                       `json:"published"`
 }
 
 type subDocsOutput struct {
@@ -112,7 +115,7 @@ func (h *handlers) registerSubPage() {
 	huma.Register(h.api, huma.Operation{OperationID: "get-sub-page", Method: http.MethodGet, Path: "/api/v1/sub-page", Summary: "Страница подписки: вид, блоки, приложения", Tags: tags}, h.getSubPage)
 	huma.Register(h.api, op("update-sub-page", http.MethodPut, "/api/v1/sub-page", "Сохранить страницу подписки", 0), h.putSubPage)
 	huma.Register(h.api, huma.Operation{OperationID: "get-sub-page-image", Method: http.MethodGet, Path: "/api/v1/sub-page/images/{name}", Summary: "Загруженная картинка страницы подписки", Tags: tags,
-		Responses: map[string]*huma.Response{"200": {Description: "PNG, JPEG или WebP", Content: map[string]*huma.MediaType{"image/png": {}, "image/jpeg": {}, "image/webp": {}}}}}, h.getSubImage)
+		Responses: imageResponses()}, h.getSubImage)
 	put := op("put-sub-page-image", http.MethodPut, "/api/v1/sub-page/images/{name}", "Загрузить логотип или фон страницы подписки", 0)
 	put.MaxBodyBytes = 3 << 20
 	huma.Register(h.api, put, h.putSubImage)
@@ -178,7 +181,7 @@ func (h *handlers) putSubPage(ctx context.Context, in *putSubPageInput) (*subPag
 	accent := ""
 	if in.Body.BrandAccent != nil {
 		accent = strings.ToUpper(strings.TrimSpace(*in.Body.BrandAccent))
-		if accent != "" && !subs.ValidAccent(accent) {
+		if accent != "" && !serve.ValidAccent(accent) {
 			details = append(details, fieldDetail("body.brand_accent", "color_invalid", nil))
 		}
 	} else {
@@ -194,20 +197,11 @@ func (h *handlers) putSubPage(ctx context.Context, in *putSubPageInput) (*subPag
 	if in.Body.Brand != nil && (strings.ContainsAny(*in.Body.Brand, "\r\n") || subpage.HasControl(*in.Body.Brand)) {
 		details = append(details, fieldDetail("body.brand", "one_line", nil))
 	}
-	assets, err := h.subPages().Assets(ctx)
+	missing, err := h.pageImagesMissing(ctx, c, 0)
 	if err != nil {
 		return nil, err
 	}
-	if _, ok := assets[subpage.AssetLogo]; !ok && (c.Brand.Logo == "image" || c.OG.Image) {
-		field := "body.config.brand.logo"
-		if c.Brand.Logo != "image" {
-			field = "body.config.og.image"
-		}
-		details = append(details, fieldDetail(field, "logo_missing", nil))
-	}
-	if _, ok := assets[subpage.AssetBackground]; !ok && c.Look.Background.Kind == "image" {
-		details = append(details, fieldDetail("body.config.look.background.kind", "background_missing", nil))
-	}
+	details = append(details, missing...)
 	if len(details) > 0 {
 		return nil, fieldErrs(details...)
 	}
@@ -233,8 +227,41 @@ func (h *handlers) putSubPage(ctx context.Context, in *putSubPageInput) (*subPag
 	return h.getSubPage(ctx, nil)
 }
 
+// pageImagesMissing refuses a page that shows an image not uploaded: the logo, the link
+// preview's picture or the background, the panel's, or for group's own page the group's or the
+// panel's (subpage.ImageOf; 0: the panel's page).
+func (h *handlers) pageImagesMissing(ctx context.Context, c subpage.Page, group int64) ([]error, error) {
+	assets, err := h.subPages().Assets(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []error
+	if _, _, ok := subpage.ImageOf(assets, subpage.AssetLogo, group); !ok && (c.Brand.Logo == "image" || c.OG.Image) {
+		field := "body.config.brand.logo"
+		if c.Brand.Logo != "image" {
+			field = "body.config.og.image"
+		}
+		out = append(out, fieldDetail(field, "logo_missing", nil))
+	}
+	if _, _, ok := subpage.ImageOf(assets, subpage.AssetBackground, group); !ok && c.Look.Background.Kind == "image" {
+		out = append(out, fieldDetail("body.config.look.background.kind", "background_missing", nil))
+	}
+	return out, nil
+}
+
+// imageResponses is what a GET of an uploaded image answers: its bytes, of the type sniffed when
+// it was uploaded (subpage.CheckImage).
+func imageResponses() map[string]*huma.Response {
+	return map[string]*huma.Response{"200": {Description: "PNG, JPEG или WebP", Content: map[string]*huma.MediaType{"image/png": {}, "image/jpeg": {}, "image/webp": {}}}}
+}
+
 func (h *handlers) getSubImage(ctx context.Context, in *subImageInput) (*subImageBytes, error) {
-	a, ok, err := h.subPages().Image(ctx, in.Name)
+	return h.subImage(ctx, in.Name)
+}
+
+// subImage is the uploaded image name for the editor, which no cache keeps.
+func (h *handlers) subImage(ctx context.Context, name string) (*subImageBytes, error) {
+	a, ok, err := h.subPages().Image(ctx, name)
 	if err != nil {
 		return nil, err
 	}
@@ -244,20 +271,34 @@ func (h *handlers) getSubImage(ctx context.Context, in *subImageInput) (*subImag
 	return &subImageBytes{ContentType: a.ContentType, CacheControl: "private, no-cache", Nosniff: "nosniff", Body: a.Data}, nil
 }
 
-func (h *handlers) putSubImage(ctx context.Context, in *putSubImageInput) (*subImageOutput, error) {
-	data, err := base64.StdEncoding.DecodeString(strings.TrimSpace(in.Body.Data))
+// decodeSubImage is the upload of image name, its base64 in data: refused at body.data unless it
+// is a PNG, JPEG or WebP within the image's limit (subpage.CheckImage).
+func (h *handlers) decodeSubImage(name, data string) (subpage.PageAsset, []byte, error) {
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(data))
 	if err != nil {
-		return nil, fieldErr("body.data", "image_type")
+		return subpage.PageAsset{}, nil, fieldErr("body.data", "image_type")
 	}
-	ct, err := subpage.CheckImage(in.Name, data)
+	ct, err := subpage.CheckImage(name, raw)
 	switch {
 	case errors.Is(err, subpage.ErrImageTooBig):
-		return nil, fieldErrValue("body.data", "image_too_big", subpage.AssetLimit(in.Name)>>10)
+		return subpage.PageAsset{}, nil, fieldErrValue("body.data", "image_too_big", subpage.AssetLimit(name)>>10)
 	case err != nil:
-		return nil, fieldErr("body.data", "image_type")
+		return subpage.PageAsset{}, nil, fieldErr("body.data", "image_type")
 	}
-	a := subpage.PageAsset{Name: in.Name, Type: ct, Hash: subpage.Hash(data), Size: int64(len(data)), UpdatedAt: h.d.Now().Unix()}
-	if err := h.d.Store.Q.PutSubAsset(ctx, db.PutSubAssetParams{Name: a.Name, ContentType: a.Type, Data: data, Hash: a.Hash, UpdatedAt: a.UpdatedAt}); err != nil {
+	return subpage.PageAsset{Name: name, Type: ct, Hash: subpage.Hash(raw), Size: int64(len(raw)), UpdatedAt: h.d.Now().Unix()}, raw, nil
+}
+
+// putSubAsset keeps image a with its bytes, data.
+func putSubAsset(ctx context.Context, q *db.Queries, a subpage.PageAsset, data []byte) error {
+	return q.PutSubAsset(ctx, db.PutSubAssetParams{Name: a.Name, ContentType: a.Type, Data: data, Hash: a.Hash, UpdatedAt: a.UpdatedAt})
+}
+
+func (h *handlers) putSubImage(ctx context.Context, in *putSubImageInput) (*subImageOutput, error) {
+	a, data, err := h.decodeSubImage(in.Name, in.Body.Data)
+	if err != nil {
+		return nil, err
+	}
+	if err := putSubAsset(ctx, h.d.Store.Q, a, data); err != nil {
 		return nil, err
 	}
 	// The apps' logo comes from the subscription config, built again on the next fetch.
@@ -279,8 +320,14 @@ func (h *handlers) deleteSubImage(ctx context.Context, in *subImageInput) (*stru
 	return nil, nil
 }
 
-func subDocView(d db.SubDoc) SubDocView {
-	return SubDocView{ID: d.ID, Title: d.Title, Emoji: d.Emoji, Body: d.Body, Platform: d.Platform, Published: d.Published == 1, UpdatedAt: d.UpdatedAt}
+// subDocView is d as the API gives it. Translations that do not read are left out, and said in
+// the log: the editor's next save of the instruction replaces them.
+func (h *handlers) subDocView(d db.SubDoc) SubDocView {
+	i18n, err := subpage.UnmarshalDocI18n(d.Translations)
+	if err != nil {
+		h.d.Log.Warn("sub docs: an instruction's translations do not read, they are left out", "doc", d.ID, "err", err)
+	}
+	return SubDocView{ID: d.ID, Title: d.Title, Emoji: d.Emoji, Body: d.Body, I18n: i18n, Platform: d.Platform, Published: d.Published == 1, UpdatedAt: d.UpdatedAt}
 }
 
 func (h *handlers) listSubDocs(ctx context.Context, _ *struct{}) (*subDocsOutput, error) {
@@ -291,22 +338,32 @@ func (h *handlers) listSubDocs(ctx context.Context, _ *struct{}) (*subDocsOutput
 	out := &subDocsOutput{}
 	out.Body.Items = make([]SubDocView, 0, len(rows))
 	for _, d := range rows {
-		out.Body.Items = append(out.Body.Items, subDocView(d))
+		out.Body.Items = append(out.Body.Items, h.subDocView(d))
 	}
 	return out, nil
 }
 
-// checkSubDoc cleans b and refuses what the page could not show.
-func checkSubDoc(b *SubDocBody) (subpage.Doc, error) {
-	d := subpage.Doc{Title: b.Title, Emoji: b.Emoji, Body: b.Body, Platform: b.Platform}
+// docTranslations are an instruction's translations as the database keeps them: whole, and
+// their titles apart (subpage.MarshalDocTitles).
+type docTranslations struct{ all, titles string }
+
+// checkSubDoc cleans b and refuses what the page could not show; it gives the translations
+// as the database keeps them.
+func checkSubDoc(b *SubDocBody) (subpage.Doc, docTranslations, error) {
+	d := subpage.Doc{Title: b.Title, Emoji: b.Emoji, Body: b.Body, Platform: b.Platform, I18n: b.I18n}
 	if ps := subpage.NormalizeDoc(&d); len(ps) > 0 {
-		return d, fieldErrs(problems("body.", ps)...)
+		return d, docTranslations{}, fieldErrs(problems("body.", ps)...)
 	}
-	return d, nil
+	all, err := subpage.MarshalDocI18n(d.I18n)
+	if err != nil {
+		return d, docTranslations{}, err
+	}
+	titles, err := subpage.MarshalDocTitles(d.I18n)
+	return d, docTranslations{all: all, titles: titles}, err
 }
 
 func (h *handlers) createSubDoc(ctx context.Context, in *createSubDocInput) (*subDocOutput, error) {
-	d, err := checkSubDoc(&in.Body)
+	d, translations, err := checkSubDoc(&in.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -319,22 +376,28 @@ func (h *handlers) createSubDoc(ctx context.Context, in *createSubDocInput) (*su
 		if n >= subpage.MaxDocs {
 			return huma.Error409Conflict("too_many_docs", &huma.ErrorDetail{Message: "too_many_docs", Value: subpage.MaxDocs})
 		}
-		row, err = q.CreateSubDoc(ctx, db.CreateSubDocParams{Title: d.Title, Emoji: d.Emoji, Body: d.Body, Platform: d.Platform, Published: domain.Flag(in.Body.Published), At: h.d.Now().Unix()})
+		row, err = q.CreateSubDoc(ctx, db.CreateSubDocParams{Title: d.Title, Emoji: d.Emoji, Body: d.Body, Platform: d.Platform, Translations: translations.all, TranslatedTitles: translations.titles, Published: domain.Flag(in.Body.Published), At: h.d.Now().Unix()})
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 	h.audit(ctx, sessionOf(ctx).AdminID, "sub_doc.create", "sub_doc", strconv.FormatInt(row.ID, 10), nil)
-	return &subDocOutput{Body: subDocView(row)}, nil
+	return &subDocOutput{Body: h.subDocView(row)}, nil
 }
 
 func (h *handlers) updateSubDoc(ctx context.Context, in *updateSubDocInput) (*subDocOutput, error) {
-	d, err := checkSubDoc(&in.Body)
+	d, translations, err := checkSubDoc(&in.Body)
 	if err != nil {
 		return nil, err
 	}
-	row, err := h.d.Store.Q.UpdateSubDoc(ctx, db.UpdateSubDocParams{ID: in.ID, Title: d.Title, Emoji: d.Emoji, Body: d.Body, Platform: d.Platform, Published: domain.Flag(in.Body.Published), UpdatedAt: h.d.Now().Unix()})
+	// A body without i18n, a script's that knows nothing of them, keeps the translations.
+	given := in.Body.I18n != nil
+	row, err := h.d.Store.Q.UpdateSubDoc(ctx, db.UpdateSubDocParams{
+		ID: in.ID, Title: d.Title, Emoji: d.Emoji, Body: d.Body, Platform: d.Platform, Published: domain.Flag(in.Body.Published), UpdatedAt: h.d.Now().Unix(),
+		Translations:     sql.NullString{String: translations.all, Valid: given},
+		TranslatedTitles: sql.NullString{String: translations.titles, Valid: given},
+	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, huma.Error404NotFound("not_found")
 	}
@@ -342,7 +405,7 @@ func (h *handlers) updateSubDoc(ctx context.Context, in *updateSubDocInput) (*su
 		return nil, err
 	}
 	h.audit(ctx, sessionOf(ctx).AdminID, "sub_doc.update", "sub_doc", strconv.FormatInt(row.ID, 10), nil)
-	return &subDocOutput{Body: subDocView(row)}, nil
+	return &subDocOutput{Body: h.subDocView(row)}, nil
 }
 
 func (h *handlers) deleteSubDoc(ctx context.Context, in *subDocIDInput) (*struct{}, error) {

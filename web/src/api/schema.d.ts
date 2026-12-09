@@ -211,6 +211,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/app-reports/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Отчёт о проблеме с логами приложения
+         * @description Отмечает отчёт прочитанным.
+         */
+        get: operations["get-app-report"];
+        put?: never;
+        post?: never;
+        /** Удалить отчёт о проблеме */
+        delete: operations["delete-app-report"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/audit": {
         parameters: {
             query?: never;
@@ -221,6 +242,142 @@ export interface paths {
         /** Журнал действий админа: хранится 180 суток */
         get: operations["list-audit"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/github/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Возврат с GitHub */
+        get: operations["github-callback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/identities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Аккаунты для входа (GitHub, Telegram) */
+        get: operations["list-identities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/identities/github/begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Начать привязку GitHub */
+        post: operations["github-link-begin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/identities/telegram": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Привязать Telegram */
+        post: operations["link-telegram"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/identities/telegram/begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Начать привязку Telegram */
+        post: operations["telegram-link-begin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/identities/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Отвязать аккаунт */
+        delete: operations["delete-identity"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/identity-providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Настройка входа через GitHub и Telegram */
+        get: operations["identity-providers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/identity-providers/github": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** OAuth-приложение GitHub */
+        put: operations["set-github-app"];
         post?: never;
         delete?: never;
         options?: never;
@@ -239,6 +396,125 @@ export interface paths {
         put?: never;
         /** Вход */
         post: operations["login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/login/github": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Вход через GitHub */
+        post: operations["github-login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/login/github/begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Начать вход через GitHub */
+        post: operations["github-login-begin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/login/methods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Способы входа */
+        get: operations["login-methods"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/login/passkey": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Вход по passkey */
+        post: operations["passkey-login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/login/passkey/begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Начать вход по passkey */
+        post: operations["passkey-login-begin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/login/telegram": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Вход через Telegram */
+        post: operations["telegram-login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/login/telegram/begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Начать вход через Telegram */
+        post: operations["telegram-login-begin"];
         delete?: never;
         options?: never;
         head?: never;
@@ -274,6 +550,58 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/passkeys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ключи входа (passkey) */
+        get: operations["list-passkeys"];
+        put?: never;
+        /** Добавить passkey */
+        post: operations["add-passkey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/passkeys/begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Начать добавление passkey */
+        post: operations["passkey-begin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/passkeys/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Удалить passkey */
+        delete: operations["delete-passkey"];
         options?: never;
         head?: never;
         patch?: never;
@@ -485,6 +813,59 @@ export interface paths {
         patch: operations["update-campaign"];
         trace?: never;
     };
+    "/api/v1/custom-fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Свои поля пользователей и нод */
+        get: operations["list-custom-fields"];
+        put?: never;
+        /** Добавить своё поле */
+        post: operations["create-custom-field"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/custom-fields/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Порядок своих полей */
+        put: operations["order-custom-fields"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/custom-fields/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Удалить своё поле вместе с его значениями */
+        delete: operations["delete-custom-field"];
+        options?: never;
+        head?: never;
+        /** Переименовать своё поле */
+        patch: operations["update-custom-field"];
+        trace?: never;
+    };
     "/api/v1/exit-dns": {
         parameters: {
             query?: never;
@@ -525,6 +906,76 @@ export interface paths {
          * @description Каждый переданный фильтр заменяется целиком. Ноды получают его со своим состоянием; ноды старше фильтров его не применяют.
          */
         patch: operations["update-filters"];
+        trace?: never;
+    };
+    "/api/v1/filters/lists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Списки сканеров для входящего фильтра */
+        get: operations["list-ingress-lists"];
+        put?: never;
+        /** Добавить список сканеров: включённый панель скачивает сразу */
+        post: operations["create-ingress-list"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/filters/lists/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Удалить список сканеров */
+        delete: operations["delete-ingress-list"];
+        options?: never;
+        head?: never;
+        /** Изменить список сканеров */
+        patch: operations["update-ingress-list"];
+        trace?: never;
+    };
+    "/api/v1/filters/lists/{id}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Скачать список сейчас: ответ после попытки, удачной или нет (error) */
+        post: operations["refresh-ingress-list"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/filters/site": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Изменить фильтр домена из карточки клиента */
+        put: operations["set-site-filter"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/folders": {
@@ -580,6 +1031,100 @@ export interface paths {
         patch: operations["update-folder"];
         trace?: never;
     };
+    "/api/v1/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Группы клиентов */
+        get: operations["list-groups"];
+        put?: never;
+        /** Создать группу клиентов */
+        post: operations["create-group"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/groups/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Порядок групп клиентов */
+        put: operations["order-groups"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/groups/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Удалить группу: её клиенты и тарифы остаются без неё
+         * @description Клиенты группы возвращаются к серверам тарифа. Адрес, который выдавался только этой группе, больше не выдаётся никому, пока ему не выберут другие группы.
+         */
+        delete: operations["delete-group"];
+        options?: never;
+        head?: never;
+        /** Изменить группу клиентов */
+        patch: operations["update-group"];
+        trace?: never;
+    };
+    "/api/v1/groups/{id}/page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Страница подписки группы */
+        get: operations["get-group-page"];
+        /** Своя страница подписки группы */
+        put: operations["put-group-page"];
+        post?: never;
+        /** Группе — страница подписки для всех */
+        delete: operations["delete-group-page"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/groups/{id}/page/images/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Свой логотип или фон группы */
+        get: operations["get-group-page-image"];
+        /** Загрузить свой логотип или фон группы */
+        put: operations["put-group-page-image"];
+        post?: never;
+        /** Убрать свой логотип или фон группы */
+        delete: operations["delete-group-page-image"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/import": {
         parameters: {
             query?: never;
@@ -599,6 +1144,26 @@ export interface paths {
          * @description Уже созданные пользователи остаются, их список — в отчёте.
          */
         delete: operations["import-cancel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/import/bot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Перенести аккаунты из бота продаж
+         * @description Telegram-аккаунты бота становятся владельцами своих подписок, их балансы переносятся один раз, завершённые транзакции — в историю. Идёт в фоне: ответ 202 сразу, ход и итог — в GET /api/v1/import/status (bot_report).
+         */
+        post: operations["import-bot"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -711,6 +1276,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/inbounds/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Порядок серверов в подписке
+         * @description Все серверы подписок по порядку, у всех нод: каждый адрес для клиентов каждого подключения. Сначала идут серверы без раздела, затем разделы в их порядке. Каждый клиент получает те из них, что ему доступны, в этом порядке.
+         */
+        get: operations["list-server-order"];
+        /** Задать порядок серверов в подписке */
+        put: operations["order-servers"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/inbounds/scan-targets": {
         parameters: {
             query?: never;
@@ -722,6 +1308,23 @@ export interface paths {
         put?: never;
         /** Подобрать цели REALITY рядом с сервером */
         post: operations["scan-targets"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inbounds/schema": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Схема полей по типам подключений */
+        get: operations["list-inbound-schema"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -774,6 +1377,80 @@ export interface paths {
         put?: never;
         /** Скопировать подключение: те же настройки с новыми ключами, на ту же или другую ноду */
         post: operations["copy-inbound"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inbounds/{id}/hosts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Адреса подключения для клиентов */
+        get: operations["list-inbound-hosts"];
+        put?: never;
+        /** Добавить адрес подключения */
+        post: operations["add-inbound-host"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inbounds/{id}/hosts/{host_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Изменить адрес подключения */
+        put: operations["update-inbound-host"];
+        post?: never;
+        /** Удалить адрес подключения */
+        delete: operations["delete-inbound-host"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lifecycle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Правила подписок: перенос остатка трафика и удаление неактивных */
+        get: operations["get-lifecycle"];
+        /**
+         * Изменить правила подписок
+         * @description Удаление неактивных меняет только сессия админа: ключу API и поддержке — 403 session_only / support_extended.
+         */
+        put: operations["update-lifecycle"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lifecycle/inactive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Кого достаёт удаление неактивных: пробный прогон, ничего не удаляет */
+        get: operations["list-inactive-users"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -905,6 +1582,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/node-profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Профили подключений для нод */
+        get: operations["list-node-profiles"];
+        put?: never;
+        /** Создать профиль подключений */
+        post: operations["create-node-profile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/node-profiles/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Удалить профиль подключений */
+        delete: operations["delete-node-profile"];
+        options?: never;
+        head?: never;
+        /** Изменить профиль подключений */
+        patch: operations["update-node-profile"];
+        trace?: never;
+    };
+    "/api/v1/node-profiles/{id}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Применить профиль подключений к нодам */
+        post: operations["apply-node-profile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/nodes": {
         parameters: {
             query?: never;
@@ -931,7 +1661,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Порядок серверов в подписке */
+        /** Порядок нод в подписке */
         put: operations["order-nodes"];
         post?: never;
         delete?: never;
@@ -973,6 +1703,26 @@ export interface paths {
         head?: never;
         /** Изменить ноду */
         patch: operations["update-node"];
+        trace?: never;
+    };
+    "/api/v1/nodes/{id}/auto-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Автоматические смены на ноде
+         * @description Последние автоматические смены порта и сайта маскировки у подключений ноды и почему они сделаны.
+         */
+        get: operations["node-auto-events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/nodes/{id}/balance": {
@@ -1079,6 +1829,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/nodes/{id}/clients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Клиенты ноды
+         * @description Кто ходил через ноду: последний раз, трафик на ней и кто в сети сейчас. Учёт идёт с версии, где он появился.
+         */
+        get: operations["node-clients"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/nodes/{id}/defaults": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Досоздать подключения по умолчанию на ноде */
+        post: operations["seed-node-defaults"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/nodes/{id}/device-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Отчёты устройств о подключениях ноды
+         * @description Что сообщают приложения mikan (Mikan, Kabosu) о подключениях ноды: по операторам и регионам, работает ли подключение и как не работает. Одно устройство учитывается не чаще раза в 10 минут. Панель хранит только оператора и регион из отчёта, без адресов и устройств.
+         */
+        get: operations["node-device-reports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/nodes/{id}/doctor": {
         parameters: {
             query?: never;
@@ -1170,6 +1977,58 @@ export interface paths {
          * @description Для своей ноды панели используйте /system/restart: она живёт в одних контейнерах с панелью.
          */
         post: operations["restart-node"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/nodes/{id}/routing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Профили роутинга ноды и как они применились */
+        get: operations["get-node-routing"];
+        /** Назначить ноде профили роутинга */
+        put: operations["put-node-routing"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/nodes/{id}/routing/probe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Проверить выход роутинга с ноды: IP и задержка */
+        post: operations["probe-node-routing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/nodes/{id}/routing/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Тест маршрута: какое правило сработает и куда уйдёт трафик */
+        post: operations["test-node-routing"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1585,6 +2444,328 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/routing/geo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Geo-базы роутинга на панели */
+        get: operations["get-routing-geo"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Откуда брать geo-базы и обновлять ли их сами */
+        patch: operations["update-routing-geo"];
+        trace?: never;
+    };
+    "/api/v1/routing/geo/names": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Категории geosite или коды geoip загруженной базы */
+        get: operations["list-routing-geo-names"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/routing/geo/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Скачать geo-базы сейчас */
+        post: operations["refresh-routing-geo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/routing/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Группы выхода */
+        get: operations["list-routing-groups"];
+        put?: never;
+        /** Добавить группу выхода */
+        post: operations["create-routing-group"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/routing/groups/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Удалить группу выхода */
+        delete: operations["delete-routing-group"];
+        options?: never;
+        head?: never;
+        /** Изменить группу выхода */
+        patch: operations["update-routing-group"];
+        trace?: never;
+    };
+    "/api/v1/routing/outbounds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Внешние прокси серверного роутинга */
+        get: operations["list-routing-outbounds"];
+        put?: never;
+        /** Добавить внешний прокси */
+        post: operations["create-routing-outbound"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/routing/outbounds/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Удалить внешний прокси */
+        delete: operations["delete-routing-outbound"];
+        options?: never;
+        head?: never;
+        /** Изменить внешний прокси */
+        patch: operations["update-routing-outbound"];
+        trace?: never;
+    };
+    "/api/v1/routing/profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Профили правил с правилами и нодами */
+        get: operations["list-routing-profiles"];
+        put?: never;
+        /** Добавить профиль правил */
+        post: operations["create-routing-profile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/routing/profiles/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Удалить профиль правил */
+        delete: operations["delete-routing-profile"];
+        options?: never;
+        head?: never;
+        /** Переименовать профиль правил */
+        patch: operations["update-routing-profile"];
+        trace?: never;
+    };
+    "/api/v1/routing/profiles/{id}/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Добавить правило в конец профиля */
+        post: operations["create-routing-rule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/routing/profiles/{id}/rules/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Порядок правил профиля */
+        put: operations["order-routing-rules"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/routing/profiles/{id}/rules/{rule_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Удалить правило */
+        delete: operations["delete-routing-rule"];
+        options?: never;
+        head?: never;
+        /** Изменить правило */
+        patch: operations["update-routing-rule"];
+        trace?: never;
+    };
+    "/api/v1/sections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Разделы серверов в подписке
+         * @description Разделы по порядку. Клиент видит сначала серверы без раздела, затем разделы со своими серверами: в Clash и sing-box каждый раздел становится своей группой, в ссылках и Xray JSON его префикс стоит перед именами серверов.
+         */
+        get: operations["list-sections"];
+        put?: never;
+        /**
+         * Создать раздел серверов
+         * @description Новый раздел встаёт последним. Серверы попадают в раздел через порядок серверов (section_ids) или через поле section_id адреса подключения.
+         */
+        post: operations["create-section"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sections/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Порядок разделов серверов */
+        put: operations["order-sections"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sections/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Удалить раздел: его серверы остаются без раздела */
+        delete: operations["delete-section"];
+        options?: never;
+        head?: never;
+        /** Изменить раздел серверов */
+        patch: operations["update-section"];
+        trace?: never;
+    };
+    "/api/v1/security/presets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** На каком пресете безопасности стоит панель */
+        get: operations["get-security-preset"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/presets/{preset}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Применить пресет безопасности */
+        post: operations["apply-security-preset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/security/presets/{preset}/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Что изменит пресет безопасности */
+        post: operations["plan-security-preset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings": {
         parameters: {
             query?: never;
@@ -1601,6 +2782,24 @@ export interface paths {
         head?: never;
         /** Изменить настройки */
         patch: operations["update-settings"];
+        trace?: never;
+    };
+    "/api/v1/settings/app-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Приём отчётов о проблемах из приложений */
+        get: operations["get-app-report-settings"];
+        /** Сохранить приём отчётов о проблемах */
+        put: operations["put-app-report-settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/settings/certificate": {
@@ -1655,6 +2854,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings/former-domains/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Перестать отвечать по прежнему домену: старые ссылки с ним перестанут работать */
+        delete: operations["remove-former-domain"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings/reset-admin-path": {
         parameters: {
             query?: never;
@@ -1700,6 +2916,24 @@ export interface paths {
         put?: never;
         /** Профиль Clash с этой маршрутизацией, без сохранения */
         post: operations["routes-preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/site-page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Своя заглушка: документ конструктора */
+        get: operations["get-site-page"];
+        /** Сохранить свою заглушку */
+        put: operations["put-site-page"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1795,6 +3029,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sub-apps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Известные приложения: какие получают серверы */
+        get: operations["get-sub-apps"];
+        /** Заблокировать или разрешить приложения */
+        put: operations["put-sub-apps"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sub-docs": {
         parameters: {
             query?: never;
@@ -1866,6 +3118,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sub-page/apps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Приложения страницы подписки: встроенные, правки и свои */
+        get: operations["get-sub-page-apps"];
+        /** Сохранить приложения страницы подписки */
+        put: operations["update-sub-page-apps"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sub-page/apps/{id}/icon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Значок приложения страницы подписки */
+        get: operations["get-sub-page-app-icon"];
+        /** Загрузить значок приложения страницы подписки */
+        put: operations["put-sub-page-app-icon"];
+        post?: never;
+        /** Убрать значок приложения страницы подписки */
+        delete: operations["delete-sub-page-app-icon"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sub-page/images/{name}": {
         parameters: {
             query?: never;
@@ -1883,6 +3172,177 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sub-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Правила ответа на запрос подписки */
+        get: operations["get-sub-rules"];
+        /** Сохранить правила ответа на запрос подписки */
+        put: operations["put-sub-rules"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sub-rules/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Какое правило сработает на такой запрос
+         * @description Ничего не меняет: правила можно передать ещё не сохранёнными.
+         */
+        post: operations["test-sub-rules"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sub-snippets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Сниппеты для шаблонов подписки */
+        get: operations["list-sub-snippets"];
+        put?: never;
+        /** Создать сниппет для шаблонов подписки */
+        post: operations["create-sub-snippet"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sub-snippets/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Удалить сниппет */
+        delete: operations["delete-sub-snippet"];
+        options?: never;
+        head?: never;
+        /** Изменить сниппет */
+        patch: operations["update-sub-snippet"];
+        trace?: never;
+    };
+    "/api/v1/sub-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Шаблоны подписки по ядрам */
+        get: operations["list-sub-templates"];
+        put?: never;
+        /** Новый шаблон подписки */
+        post: operations["create-sub-template"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sub-templates/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Профиль из шаблона, без сохранения
+         * @description Ничего не меняет: показывает, что получит пользователь со всеми подключениями.
+         */
+        post: operations["preview-sub-template"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sub-templates/ready": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Готовые шаблоны подписки
+         * @description Каталог, из которого редактор загружает шаблон. В базу панель их сама не кладёт.
+         */
+        get: operations["list-ready-sub-templates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sub-templates/ready/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Готовый шаблон подписки с текстом
+         * @description Ничего не сохраняет: текст для редактора.
+         */
+        get: operations["get-ready-sub-template"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sub-templates/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Шаблон подписки с текстом */
+        get: operations["get-sub-template"];
+        put?: never;
+        post?: never;
+        /** Удалить шаблон подписки */
+        delete: operations["delete-sub-template"];
+        options?: never;
+        head?: never;
+        /** Изменить шаблон подписки или сделать его шаблоном по умолчанию */
+        patch: operations["update-sub-template"];
         trace?: never;
     };
     "/api/v1/support/enter": {
@@ -2135,6 +3595,23 @@ export interface paths {
         put?: never;
         /** Создать тариф */
         post: operations["create-tariff"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tariffs/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Порядок тарифов */
+        put: operations["order-tariffs"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2464,6 +3941,45 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/user-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Шаблоны клиентов */
+        get: operations["list-user-templates"];
+        put?: never;
+        /** Создать шаблон клиентов */
+        post: operations["create-user-template"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/user-templates/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Изменить шаблон клиентов целиком
+         * @description Клиенты, созданные по шаблону раньше, не меняются.
+         */
+        put: operations["update-user-template"];
+        post?: never;
+        /** Удалить шаблон клиентов: созданные по нему клиенты остаются */
+        delete: operations["delete-user-template"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users": {
         parameters: {
             query?: never;
@@ -2476,6 +3992,26 @@ export interface paths {
         put?: never;
         /** Создать пользователя по тарифу */
         post: operations["create-user"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Создать пачку клиентов
+         * @description Все клиенты одной транзакцией: созданы все или ни один. Имя, которое уже есть у другого клиента, отклоняет всю пачку: 409 user_names_taken с первыми такими именами. Оператору поддержки без показа подписчиков закрыт: 403 support_denied
+         */
+        post: operations["create-users-batch"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2499,6 +4035,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users/bulk/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Что сделает массовое действие: без изменений, для подтверждения */
+        post: operations["bulk-users-preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/{id}": {
         parameters: {
             query?: never;
@@ -2516,6 +4069,23 @@ export interface paths {
         head?: never;
         /** Изменить пользователя */
         patch: operations["update-user"];
+        trace?: never;
+    };
+    "/api/v1/users/{id}/app-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Отчёты о проблемах из приложений пользователя */
+        get: operations["user-app-reports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/users/{id}/bound-devices": {
@@ -2673,6 +4243,61 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users/{id}/next-tariff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Следующий тариф: включится сам, когда кончится срок */
+        put: operations["set-next-tariff"];
+        post?: never;
+        /** Убрать следующий тариф */
+        delete: operations["clear-next-tariff"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/{id}/nodes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ноды пользователя
+         * @description Через какие ноды ходил пользователь: последний раз и трафик на каждой. Учёт идёт с версии, где он появился.
+         */
+        get: operations["user-nodes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/{id}/online": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Где пользователь онлайн сейчас: ноды, устройства, адреса */
+        get: operations["user-online"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/{id}/pools": {
         parameters: {
             query?: never;
@@ -2708,6 +4333,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users/{id}/reset-connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Сбросить соединения: ноды закрывают открытые соединения, доступ остаётся, приложения подключаются заново */
+        post: operations["reset-user-connections"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/{id}/reset-traffic": {
         parameters: {
             query?: never;
@@ -2736,6 +4378,43 @@ export interface paths {
         get: operations["user-sites"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/{id}/sub-log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Журнал запросов подписки пользователя */
+        get: operations["user-sub-log"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/{id}/sub-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Что получит клиент: ответ на запрос его подписки
+         * @description Ничего не меняет: ключи — заглушки, устройство места не занимает, балансировка клиента никуда не ставит, журнал запросов не пишется.
+         */
+        post: operations["user-sub-preview"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2793,6 +4472,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/webhooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Адреса для событий (webhooks) */
+        get: operations["list-webhooks"];
+        put?: never;
+        /** Добавить адрес: секрет подписи показывается один раз */
+        post: operations["create-webhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Какие события можно отправлять */
+        get: operations["list-webhook-events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Удалить адрес вместе с его журналом */
+        delete: operations["delete-webhook"];
+        options?: never;
+        head?: never;
+        /** Изменить адрес */
+        patch: operations["update-webhook"];
+        trace?: never;
+    };
+    "/api/v1/webhooks/{id}/deliveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Журнал доставок адреса: хранится 7 суток после последней попытки */
+        get: operations["list-webhook-deliveries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/{id}/secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Выпустить новый секрет: старый перестаёт подписывать сразу, новый показывается один раз */
+        post: operations["rotate-webhook-secret"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/{id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Отправить проверочное событие webhook.test: одна попытка, ответ сразу */
+        post: operations["test-webhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2811,7 +4594,18 @@ export interface components {
             /** @description Первые символы ключа, чтобы отличать ключи */
             prefix: string;
             /** @enum {string} */
-            scope: "read" | "full";
+            scope: "read" | "full" | "subscription";
+        };
+        Action: {
+            format?: string;
+            headers?: components["schemas"]["Header"][];
+            html?: string;
+            /** @enum {string} */
+            respond: "serve" | "stub" | "403" | "404" | "html" | "drop";
+            skip_hwid?: boolean;
+            /** Format: int64 */
+            template?: number;
+            text?: string;
         };
         AddSourceInputBody: {
             /** @description Публичный ключ автора, ed25519 в base64, если админ знает его заранее: источник принимается, только если подписан им */
@@ -2988,6 +4782,16 @@ export interface components {
             /** @description Панель видит каталог данных сервера; иначе ставить адаптеры нельзя */
             supported: boolean;
         };
+        AddressStatus: {
+            /** Format: date-time */
+            checked_at?: string;
+            found?: string;
+            /** Format: date-time */
+            moved_at?: string;
+            moved_from?: string;
+            reaches: boolean;
+            unchecked?: boolean;
+        };
         AdjustBalanceInputBody: {
             /**
              * Format: int64
@@ -3008,6 +4812,13 @@ export interface components {
         AlertsConfig: {
             admin_enabled: boolean;
             events: components["schemas"]["Events"];
+            /** @description Группа Telegram, куда тоже идут уведомления админу: @username или числовой ID; пусто — нет */
+            group_chat?: string;
+            /**
+             * Format: int64
+             * @description Тема группы (message_thread_id) для групп с темами; 0 — общий чат группы
+             */
+            group_thread?: number;
             public_changes: boolean;
             public_channel?: string;
             public_enabled: boolean;
@@ -3015,11 +4826,130 @@ export interface components {
         };
         AlertsConfigPatch: {
             admin_enabled?: boolean;
+            /** @description Адрес webhook канала Discord (https://discord.com/api/webhooks/…), куда тоже идут уведомления админу; пустая строка — удалить. В ответе не возвращается */
+            discord_webhook?: string;
             events?: components["schemas"]["EventsPatch"];
+            group_chat?: string;
+            /** Format: int64 */
+            group_thread?: number;
             public_changes?: boolean;
             public_channel?: string;
             public_enabled?: boolean;
             public_summary?: boolean;
+        };
+        AppCatalog: {
+            android: components["schemas"]["CatalogApp"][];
+            ios: components["schemas"]["CatalogApp"][];
+            linux: components["schemas"]["CatalogApp"][];
+            macos: components["schemas"]["CatalogApp"][];
+            windows: components["schemas"]["CatalogApp"][];
+        };
+        AppDownload: {
+            /** @description Надпись кнопки на языках страницы (ru, en); где перевода нет, label */
+            i18n?: {
+                [key: string]: components["schemas"]["LabelText"];
+            };
+            /**
+             * @description appstore, googleplay и github: магазины и релизы на GitHub; mirror: своя копия приложения; link: другая страница, с надписью
+             * @enum {string}
+             */
+            kind: "appstore" | "googleplay" | "github" | "mirror" | "link";
+            /** @description Надпись кнопки; без неё кнопку называет kind. У link обязательна */
+            label?: string;
+            /** @description https:// */
+            url: string;
+        };
+        AppIcon: {
+            emoji?: string;
+            /**
+             * @description letter: первая буква названия; emoji; image: картинка из PUT /api/v1/sub-page/apps/{id}/icon
+             * @enum {string}
+             */
+            kind: "letter" | "emoji" | "image";
+        };
+        AppReportItem: {
+            /** @description User-Agent */
+            agent: string;
+            /** @description Приложение и его версия из X-Mikan-App, например mikan/1.5.0 */
+            app: string;
+            /** Format: date-time */
+            at: string;
+            /**
+             * Format: int64
+             * @description Привязанное устройство, с которого пришёл отчёт; 0 — не определено или уже отвязано
+             */
+            device_id?: number;
+            /** @description Своё имя этого устройства, если админ или подписчик его задал */
+            device_name?: string;
+            /** Format: int64 */
+            id: number;
+            ip: string;
+            /** @description Логи были длиннее и обрезаны: сохранён их конец */
+            logs_cut: boolean;
+            /**
+             * Format: int64
+             * @description Размер логов в байтах
+             */
+            logs_size: number;
+            model: string;
+            os: string;
+            os_version: string;
+            /** @description Админ уже открывал отчёт */
+            seen: boolean;
+            /** @description Слова подписчика; пусто для ключа на чтение и поддержки без доступа к подписчикам */
+            text: string;
+        };
+        AppReportSettings: {
+            /**
+             * Format: int64
+             * @description Сколько дней хранятся отчёты о проблемах; 0 — приложения их не присылают
+             */
+            days: number;
+            /** @description Сообщать админу о каждом отчёте в чат уведомлений */
+            notify: boolean;
+        };
+        AppReportView: {
+            /** @description User-Agent */
+            agent: string;
+            /** @description Приложение и его версия из X-Mikan-App, например mikan/1.5.0 */
+            app: string;
+            /** Format: date-time */
+            at: string;
+            /**
+             * Format: int64
+             * @description Привязанное устройство, с которого пришёл отчёт; 0 — не определено или уже отвязано
+             */
+            device_id?: number;
+            /** @description Своё имя этого устройства, если админ или подписчик его задал */
+            device_name?: string;
+            /** Format: int64 */
+            id: number;
+            ip: string;
+            /** @description Логи приложения без секретов; пусто для ключа на чтение и поддержки без доступа к подписчикам */
+            logs: string;
+            /** @description Логи были длиннее и обрезаны: сохранён их конец */
+            logs_cut: boolean;
+            /**
+             * Format: int64
+             * @description Размер логов в байтах
+             */
+            logs_size: number;
+            model: string;
+            os: string;
+            os_version: string;
+            /** @description Админ уже открывал отчёт */
+            seen: boolean;
+            /** @description Слова подписчика; пусто для ключа на чтение и поддержки без доступа к подписчикам */
+            text: string;
+        };
+        ApplyNodeProfileInputBody: {
+            /** @description Ноды, к которым применить профиль */
+            node_ids: number[];
+            /** @description Удалить незанятые подключения на нодах перед применением профиля */
+            replace?: boolean;
+        };
+        ApplyNodeProfileOutputBody: {
+            results: components["schemas"]["NodeApplyOutcome"][];
         };
         ApplyTariffInputBody: {
             /** @description Лимит устройств (докупленные остаются сверху) и как он считается */
@@ -3038,6 +4968,14 @@ export interface components {
              */
             applied: number;
         };
+        AppsConfig: {
+            /** @description Свои приложения админа, до 20, в этом порядке: на каждой платформе приложение на mihomo идёт за встроенными на mihomo, остальные после всех встроенных */
+            own: components["schemas"]["OwnApp"][];
+            /** @description Правки встроенных приложений по их id (happ, koala…); приложения без правок здесь нет */
+            presets: {
+                [key: string]: components["schemas"]["PresetEdit"];
+            };
+        };
         Attempt: {
             /** Format: date-time */
             at: string;
@@ -3049,6 +4987,19 @@ export interface components {
             error?: string;
             /** @description Кто держал порт 80 (port80_busy), если это видно */
             holder?: string;
+            /** @description На какое имя заказан сертификат: при смене домена новое */
+            identifier?: string;
+        };
+        AudienceRule: {
+            folders?: number[];
+            groups?: number[];
+            /** @enum {string} */
+            kind: "port" | "network" | "domain";
+            /** @enum {string} */
+            scope: "only" | "except";
+            tariffs?: number[];
+            users?: number[];
+            value: string;
         };
         AuditEntry: {
             /** @description Например user.create, settings.update, auth.login_failed */
@@ -3085,7 +5036,28 @@ export interface components {
             new: string;
             old: string;
             /** @enum {string} */
-            reason: "blocked" | "target_down" | "still_blocked" | "busy";
+            reason: "blocked" | "target_down" | "still_blocked" | "busy" | "default_site";
+            /** @description Что увидел детектор блокировок. Нет у смен не из-за блокировки и у сделанных до версии, где это появилось */
+            why?: components["schemas"]["AutoWhy"];
+        };
+        AutoReports: {
+            /**
+             * Format: int64
+             * @description Отчёты, где не работало только оно: два других подключения ноды в том же отчёте работали
+             */
+            blocked: number;
+            /** @description По отчётам подключение отрезано: такие отчёты из трёх сетей или больше, и их не меньше четверти от работающих: отчётов, где оно работало, и устройств, которые нода видит на нём */
+            cut_off: boolean;
+            /**
+             * Format: int64
+             * @description В скольких сетях (оператор и регион) были такие отчёты
+             */
+            networks: number;
+            /**
+             * Format: int64
+             * @description Отчёты, где подключение работало
+             */
+            ok: number;
         };
         AutoView: {
             /**
@@ -3102,6 +5074,8 @@ export interface components {
              * @description Сколько из проверяющих все подключения устройств до него дошли
              */
             reached: number;
+            /** @description Что сообщили о нём приложения mikan за последние полчаса после его последней смены. Нет, если таких отчётов не было */
+            reports?: components["schemas"]["AutoReports"];
             /** Format: date-time */
             since?: string;
             /**
@@ -3111,6 +5085,63 @@ export interface components {
             stuck?: "off" | "waiting" | "no_port" | "no_target" | "exhausted";
             target_error?: string;
             target_ok?: boolean;
+        };
+        AutoWhy: {
+            /** @description По активности устройств: до каких подключений ноды они доходят */
+            activity?: components["schemas"]["AutoWhyActivity"];
+            /** @description По отчётам приложений mikan */
+            reports?: components["schemas"]["AutoWhyReports"];
+        };
+        AutoWhyActivity: {
+            /**
+             * Format: int64
+             * @description Устройства, которые доходили до других подключений ноды и не доходили до этого
+             */
+            blocked: number;
+            /**
+             * Format: int64
+             * @description В скольких сетях (/24 или /64) были отрезанные устройства
+             */
+            networks: number;
+            /**
+             * Format: int64
+             * @description Устройства, которые до него доходили
+             */
+            reached: number;
+        };
+        AutoWhyNetwork: {
+            /** Format: int64 */
+            blocked: number;
+            country?: string;
+            /** @description Имя оператора от приложения */
+            name?: string;
+            /** @description Ключ оператора, как в отчётах устройств */
+            operator: string;
+            region?: string;
+        };
+        AutoWhyReports: {
+            /**
+             * Format: int64
+             * @description Отчёты, где не работало только оно
+             */
+            blocked: number;
+            /**
+             * Format: int64
+             * @description Из blocked: рукопожатие TLS не прошло или его оборвали (так блокируют по имени сайта)
+             */
+            handshake: number;
+            /**
+             * Format: int64
+             * @description В скольких сетях (оператор и регион) были такие отчёты
+             */
+            networks: number;
+            /**
+             * Format: int64
+             * @description Отчёты, где подключение работало
+             */
+            ok: number;
+            /** @description Сети с больше всего blocked, до 5 */
+            top: components["schemas"]["AutoWhyNetwork"][];
         };
         BackupView: {
             /** @description Чат администратора подключён к боту (вкладка «Инфраструктура») */
@@ -3215,9 +5246,95 @@ export interface components {
             /** Format: int64 */
             balance: number;
             currency: string;
+            /** @description История из бота продаж, откуда перенесён аккаунт: последние 50; это не платежи mikan */
+            imported: components["schemas"]["ImportedPaymentView"][];
             ops: components["schemas"]["BalanceOpView"][];
             /** Format: int64 */
             tg_id: number;
+        };
+        BatchUser: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** @description Ссылка подписки; пусто, если ключу или оператору ссылки не показываются */
+            sub_url: string;
+        };
+        BlockText: {
+            /** @description Только у блока text: Markdown */
+            text?: string;
+            title?: string;
+        };
+        BotPreview: {
+            /**
+             * Format: int64
+             * @description Telegram-аккаунты бота
+             */
+            accounts: number;
+            /**
+             * Format: int64
+             * @description Сколько всего, в копейках (сотых) валюты баланса
+             */
+            balance_total: number;
+            /**
+             * Format: int64
+             * @description Аккаунты, чей баланс будет перенесён
+             */
+            balances: number;
+            /**
+             * Format: int64
+             * @description Аккаунты, чей баланс уже перенесён прежде: второй раз он не добавится
+             */
+            carried: number;
+            /** @description Валюта баланса mikan; пусто — не выбрана, и балансы не переносятся */
+            currency: string;
+            /**
+             * Format: int64
+             * @description Подписки, которые получат аккаунт-владельца
+             */
+            links: number;
+            /**
+             * Format: int64
+             * @description Аккаунты, чьи подписки нашлись среди пользователей mikan
+             */
+            matched: number;
+            /** @description Подписки, у которых уже другой владелец: он остаётся */
+            owned: components["schemas"]["List"];
+            /**
+             * Format: int64
+             * @description Завершённые транзакции бота
+             */
+            payments: number;
+            /** @description Аккаунты с подпиской в боте, которой нет в mikan: сначала импортируйте пользователей Remnawave */
+            unmatched: components["schemas"]["List"];
+        };
+        BotReport: {
+            /**
+             * Format: int64
+             * @description Аккаунты, у которых что-то перенесено
+             */
+            accounts: number;
+            /** Format: int64 */
+            balance_total: number;
+            /**
+             * Format: int64
+             * @description Аккаунты, чей баланс перенесён
+             */
+            balances: number;
+            currency: string;
+            /** @description Аккаунты, которые не удалось сохранить */
+            failed: components["schemas"]["List"];
+            /**
+             * Format: int64
+             * @description Подписки, получившие аккаунт-владельца
+             */
+            links: number;
+            /** @description Подписки с другим владельцем: оставлены как были */
+            owned: components["schemas"]["List"];
+            /**
+             * Format: int64
+             * @description Транзакции, добавленные в историю (уже перенесённые не повторяются)
+             */
+            payments: number;
         };
         BotSlotInputBody: {
             /** @description id аддона с правом bot или пусто */
@@ -3257,6 +5374,9 @@ export interface components {
              */
             traffic_up: number;
         };
+        BrandText: {
+            subtitle: string;
+        };
         BroadcastInputBody: {
             /** @description Текст с Markdown, как тексты бота; {brand} — название сервиса */
             text: string;
@@ -3265,27 +5385,148 @@ export interface components {
             /** Format: int64 */
             queued: number;
         };
-        BulkInputBody: {
+        BulkAtStake: {
             /**
-             * @description hide и unhide прячут пользователей из списка и возвращают, move кладёт в папку: ни то ни другое не меняет доступ
+             * Format: int64
+             * @description Ещё работают: срок и трафик не кончились, не отключены
+             */
+            active: number;
+            /**
+             * Format: int64
+             * @description С действующими пакетами трафика
+             */
+            granted: number;
+            /**
+             * Format: int64
+             * @description С платежом, который ещё не применён, или пополнением на проверке
+             */
+            paying: number;
+            /**
+             * Format: int64
+             * @description С деньгами на балансе привязанного аккаунта
+             */
+            with_balance: number;
+        };
+        BulkFilter: {
+            /**
+             * @description all — любая; none — вне папок; число — id папки
+             * @default all
+             */
+            folder: string;
+            /**
+             * @description all — любая; none — ни в какой группе; число — id группы (своей или тарифа)
+             * @default all
+             */
+            group: string;
+            /**
+             * @description Как у списка: по умолчанию вместе со скрытыми
+             * @default show
              * @enum {string}
              */
-            action: "extend" | "reset" | "disable" | "enable" | "delete" | "hide" | "unhide" | "move";
+            hidden: "hide" | "show" | "only";
+            /** @description Оператору поддержки без показа подписчиков закрыт: 403 support_denied */
+            q?: string;
+            /**
+             * @default all
+             * @enum {string}
+             */
+            source: "all" | "admin" | "bot" | "web" | "trial" | "free" | "import";
+            /**
+             * @default all
+             * @enum {string}
+             */
+            state: "all" | "active" | "expiring" | "limited" | "expired" | "disabled" | "attention";
+        };
+        BulkInputBody: {
+            /**
+             * @description hide и unhide прячут пользователей из списка и возвращают, move кладёт в папку: ни то ни другое не меняет доступ. group даёт клиентам свою группу: от неё зависят серверы и адреса, которые они видят
+             * @enum {string}
+             */
+            action: "extend" | "reset" | "disable" | "enable" | "delete" | "hide" | "unhide" | "move" | "group";
             /**
              * Format: int64
              * @description Для extend; не задано — на один период: до следующего дня оплаты или на 30 дней
              */
             days?: number;
+            /** @description Только с filter, и для действия обязательно: digest из предпросмотра с тем же filter. Если под фильтр сейчас подходят не ровно те же пользователи (другое число или хоть один другой) — 409 filter_changed, и ничего не сделано. Предпросмотр его значение не проверяет */
+            expect?: string;
+            /** @description Все, кто подходит под фильтр списка пользователей (те же параметры и тот же смысл, что у GET /users), сколько бы их ни было; задаётся либо ids, либо filter */
+            filter?: components["schemas"]["BulkFilter"];
             /**
              * Format: int64
              * @description Для move: папка; 0 или не задано — убрать из папок
              */
             folder_id?: number;
-            ids: number[];
+            /**
+             * Format: int64
+             * @description Для group: группа; 0 или не задано — убрать свою группу, клиенты вернутся в группы своих тарифов
+             */
+            group_id?: number;
+            /** @description Пользователи по id; задаётся либо ids, либо filter */
+            ids?: number[];
         };
         BulkOutputBody: {
             /** Format: int64 */
             affected: number;
+        };
+        BulkPreviewOutputBody: {
+            /** @description Только для delete: что удалится вместе с пользователями */
+            at_stake?: components["schemas"]["BulkAtStake"];
+            /**
+             * Format: int64
+             * @description Скольких действие изменит
+             */
+            changed: number;
+            /** @description Только с filter: SHA-256 (hex) списка id подходящих пользователей по возрастанию через запятую; его передают в действие как expect */
+            digest?: string;
+            /**
+             * Format: int64
+             * @description Сколько из них есть: к ним действие и применится (affected)
+             */
+            found: number;
+            /**
+             * Format: int64
+             * @description Сколько уже удалены
+             */
+            missing: number;
+            /**
+             * Format: int64
+             * @description Сколько разных пользователей в запросе
+             */
+            requested: number;
+            /** @description Первые 10 изменяемых, по id */
+            sample: components["schemas"]["BulkSample"][];
+            /**
+             * Format: int64
+             * @description Сколько уже такие: например, уже отключены
+             */
+            unchanged: number;
+        };
+        BulkSample: {
+            /**
+             * Format: date-time
+             * @description extend: новый конец срока
+             */
+            expires_after?: string;
+            /** Format: date-time */
+            expires_at: string | null;
+            /** Format: int64 */
+            folder_id: number | null;
+            /**
+             * Format: int64
+             * @description Только для group: своя группа клиента сейчас
+             */
+            group_id: number | null;
+            /** @enum {string} */
+            state: "active" | "expiring" | "limited" | "expired" | "disabled";
+            /**
+             * Format: int64
+             * @description Израсходовано за период: reset начинает период заново
+             */
+            used: number;
+            /** Format: int64 */
+            user_id: number;
+            user_name: string;
         };
         CampaignView: {
             /** @description В архиве: ссылка больше не метит новых людей, статистика остаётся */
@@ -3321,6 +5562,15 @@ export interface components {
             /** Format: int64 */
             revenue_stars: number;
         };
+        CarryRules: {
+            /**
+             * Format: int64
+             * @description Сколько можно перенести: процент квоты нового периода
+             */
+            cap_percent: number;
+            /** @description Переносить остаток трафика периода в новый период при продлении и при переходе на следующий тариф. Тариф может решить по-своему */
+            on: boolean;
+        };
         CascadeConns: {
             /** Format: int64 */
             conns: number;
@@ -3328,8 +5578,12 @@ export interface components {
             node_id: number;
         };
         CascadeExit: {
+            /** @description auto сейчас идёт сначала по IPv6 и откатывается на IPv4: ipv6_ready и ту ноду знают по имени. Ноду по IP-адресу auto оставляет на нём: по IPv6 её включают выбором ipv6 или ipv6-prefer */
+            auto_ipv6: boolean;
             /** @description Подключения этой ноды, которые выходят через ту ноду */
             inbounds: string[];
+            /** @description Обе ноды выходят в интернет по IPv6 и у той есть IPv6-адрес: связь может идти по IPv6 */
+            ipv6_ready: boolean;
             name: string;
             /** Format: int64 */
             node_id: number;
@@ -3337,22 +5591,57 @@ export interface components {
             probe?: components["schemas"]["ProbeView"];
             /** @description Через неё идёт и трафик, который другие ноды передают через эту */
             relay: boolean;
+            /**
+             * @description Как эта нода ходит к служебному входу той: auto — решает панель (сначала по IPv6, если обе ноды выходят в интернет по IPv6 и ту ноду знают по имени, иначе как раньше), ipv4 или ipv6 — только так, ipv4-prefer или ipv6-prefer — сначала так: откат на другой протокол бывает только к ноде, которую знают по имени, а для ipv6-prefer ещё и без заданного ей ipv6_host
+             * @enum {string}
+             */
+            transport_ip_version: "auto" | "ipv4" | "ipv6" | "ipv4-prefer" | "ipv6-prefer";
         };
         CascadeHop: {
             name: string;
             /** Format: int64 */
             node_id: number;
         };
-        CascadePatchInputBody: {
-            /** Format: int64 */
-            exit_node_id?: number;
+        CascadeLinkInput: {
             /**
-             * @description Куда выпускать трафик других нод, пришедший через эту
+             * Format: int64
+             * @description Нода выхода, одна из exits
+             */
+            node_id: number;
+            /**
+             * @description auto — решает панель, ipv4 или ipv6 — только так, ipv4-prefer или ipv6-prefer — сначала так, с откатом на другой протокол только к ноде, которую знают по имени (для ipv6-prefer ещё и без её ipv6_host). ipv6 нужен IPv6-адрес у ноды выхода
              * @enum {string}
              */
-            outbound: "direct" | "warp" | "node";
+            transport_ip_version: "auto" | "ipv4" | "ipv6" | "ipv4-prefer" | "ipv6-prefer";
+        };
+        CascadePatchInputBody: {
+            /** @description true: порт служебного входа держит панель; false: port задаёт его */
+            auto_port?: boolean;
+            /** @description true: сайт маскировки служебного входа держит панель; false: dest и server_name задают его */
+            auto_sni?: boolean;
+            /** @description Сайт маскировки служебного входа, host:port; с auto_sni: false */
+            dest?: string;
+            /** Format: int64 */
+            exit_node_id?: number;
+            /** @description Как эта нода ходит к служебным входам своих нод выхода: только названные, остальные как были */
+            exits?: components["schemas"]["CascadeLinkInput"][];
+            /**
+             * @description Куда выпускать трафик других нод, пришедший через эту; нет — как было
+             * @enum {string}
+             */
+            outbound?: "direct" | "warp" | "node";
+            /** @description Порт служебного входа, один TCP-порт; с auto_port: false */
+            port?: string;
+            /** @description Имя для подключений нод; нужно, когда в dest IP */
+            server_name?: string;
         };
         CascadeRelay: {
+            /** @description Порт держит панель: переносит его, если порт занят другой программой или его режут между серверами (при включённом «Менять порт, если его блокируют»); false - порт задан админом и не меняется сам */
+            auto_port: boolean;
+            /** @description Сайт держит панель: как у протоколов ноды, иначе подобранный рядом с сервером, и меняет его, когда он перестал работать */
+            auto_sni: boolean;
+            /** @description Сайт маскировки REALITY служебного входа, host:port */
+            dest: string;
             /** @description Почему служебный вход не запустился, как сказала нода */
             error?: string;
             /** Format: int64 */
@@ -3368,14 +5657,58 @@ export interface components {
              */
             outbound: "direct" | "warp" | "node";
             port: string;
+            /** @description Имя сайта (SNI), под которое маскируются подключения нод к служебному входу */
+            server_name: string;
             /** @description Ноды, которые выходят через эту */
             sources: components["schemas"]["CascadeHop"][];
+            /**
+             * @description Откуда сайт: own - свой домен сервера, protocol - как у протоколов ноды, picked - подобран рядом с сервером, default - www.microsoft.com, пока лучшего нет, manual - задан админом
+             * @enum {string}
+             */
+            target: "own" | "protocol" | "picked" | "default" | "manual";
         };
         CascadeView: {
             /** @description Ноды, через которые эта нода выпускает трафик */
             exits: components["schemas"]["CascadeExit"][];
             /** @description Служебный вход для других нод; есть, когда кто-то выходит через эту ноду */
             relay?: components["schemas"]["CascadeRelay"];
+        };
+        CatalogApp: {
+            /** @description Открывает шифрованную ссылку Happ вместо link, когда панель её даёт */
+            crypt: boolean;
+            /**
+             * Format: int64
+             * @description Инструкция по шагам: id из GET /api/v1/sub-docs или 0, если её нет
+             */
+            doc: number;
+            /** @description Кнопки «Скачать» */
+            downloads: components["schemas"]["AppDownload"][];
+            /**
+             * @description Ядро приложения
+             * @enum {string}
+             */
+            family: "mihomo" | "xray" | "singbox" | "other";
+            /** @description Подпись своего приложения на языках страницы (ru, en); где перевода нет, note */
+            i18n?: {
+                [key: string]: components["schemas"]["NoteText"];
+            };
+            icon: components["schemas"]["CatalogIcon"];
+            /** @description У встроенных это id из списка известных приложений (GET /api/v1/sub-apps): заблокированное там страница не показывает. У своих приложений id начинается с own- */
+            id: string;
+            /** @description Ссылка, которая добавляет подписку в приложение. Подстановки: {url} (адрес подписки как есть), {url_enc} (он же в percent-encoding), {name} (бренд в percent-encoding). Пусто у своего приложения без кнопки «Добавить» */
+            link: string;
+            name: string;
+            /** @description Подпись под названием. У встроенных это её ключ: easiest, free, stable, openSource, modern, bestWindows, tun, oneButton, allProtocols, everything; у своих приложений это текст */
+            note: string;
+            /** @description Своё приложение админа (apps.own) */
+            own: boolean;
+        };
+        CatalogIcon: {
+            emoji?: string;
+            /** @enum {string} */
+            kind: "letter" | "emoji" | "image";
+            /** @description Картинка: путь от пути подписки, как у логотипа (brand/app-<id>?v=<hash>) */
+            path?: string;
         };
         CertCheck: {
             /** @description Что именно, текст — certCheck.<code> в языке панели */
@@ -3432,7 +5765,7 @@ export interface components {
              * @enum {string}
              */
             fix?: "rekey" | "update_node" | "old_node" | "open_port" | "start_node" | "check_host" | "check_dns" | "free_port" | "sync_time" | "update_panel" | "free_disk" | "check_outbound" | "restart_panel" | "exit_node";
-            /** @description Что проверено: link, hello, version, update, skew, listeners, listener, port, relay, cascade, node_dns, node_internet, node_github, node_ghcr, node_disk, node_memory, diagnose, local_node, dns, internet, github, ghcr, disk, memory, clock, updates */
+            /** @description Что проверено: link, hello, version, update, skew, listeners, listener, port, relay, relay_ipv6, cascade, node_dns, node_internet, node_github, node_ghcr, node_disk, node_memory, node_ipv6, diagnose, local_node, dns, internet, github, ghcr, disk, memory, clock, updates */
             id: string;
             params?: {
                 [key: string]: string;
@@ -3474,6 +5807,25 @@ export interface components {
             /** @description SNI для клиентов; пусто — как обычно */
             sni: string;
         };
+        ClientFormats: {
+            clash?: {
+                [key: string]: unknown;
+            };
+            singbox?: {
+                [key: string]: unknown;
+            };
+            uri?: string;
+            xray?: {
+                [key: string]: unknown;
+            };
+        };
+        Cond: {
+            header: string;
+            not?: boolean;
+            /** @enum {string} */
+            op: "equals" | "contains" | "regex";
+            value: string;
+        };
         Config: {
             /** @description Кнопки главного меню по порядку */
             buttons: components["schemas"]["MenuButton"][];
@@ -3493,6 +5845,21 @@ export interface components {
             /** @description Уведомления с 22:00 до 9:00 МСК приходят без звука */
             quiet_night: boolean;
             texts: components["schemas"]["Texts"];
+        };
+        ConnResetView: {
+            /**
+             * Format: int64
+             * @description Сколько соединений закрыла нода
+             */
+            closed: number;
+            /** Format: int64 */
+            node_id: number;
+            node_name: string;
+            /**
+             * @description ok — соединения закрыты; node_too_old — нода версии 0.5.2.0 или старее и сбрасывать не умеет, её пропустили; node_unavailable — нода не ответила
+             * @enum {string}
+             */
+            status: "ok" | "node_too_old" | "node_unavailable";
         };
         CopyInboundInputBody: {
             /** @description REALITY: другой сайт маскировки, host:port; пусто — тот же */
@@ -3517,10 +5884,10 @@ export interface components {
             /** @description Пароль админа: ключ не выпускается из одной лишь украденной сессии */
             password: string;
             /**
-             * @description read — только GET-запросы, без ссылок подписок и секретных адресов; full — изменения, кроме входа, сессий, ключей и операций, где уходят деньги, ключи и адреса клиентов (в справочнике помечены «только сессия»)
+             * @description subscription — только mikan-sub; read — только GET-запросы, без ссылок подписок и секретных адресов; full — изменения, кроме входа, сессий, ключей и операций, где уходят деньги, ключи и адреса клиентов (в справочнике помечены «только сессия»)
              * @enum {string}
              */
-            scope: "read" | "full";
+            scope: "read" | "full" | "subscription";
             /** @description Код из приложения, если включена 2FA */
             totp?: string;
         };
@@ -3540,12 +5907,24 @@ export interface components {
             /** @description Первые символы ключа, чтобы отличать ключи */
             prefix: string;
             /** @enum {string} */
-            scope: "read" | "full";
+            scope: "read" | "full" | "subscription";
         };
         CreateCampaignInputBody: {
             /** @description Метка в ссылке: латиница, цифры, _ и -; пусто — случайная */
             code?: string;
             name: string;
+        };
+        CreateCustomFieldInputBody: {
+            /** @description Латиница в нижнем регистре, цифры и _, с буквы; потом не меняется */
+            key: string;
+            /**
+             * @description Потом не меняется
+             * @enum {string}
+             */
+            kind: "text" | "number" | "bool" | "date" | "url";
+            label: string;
+            /** @enum {string} */
+            scope: "user" | "node";
         };
         CreateFolderInputBody: {
             /**
@@ -3556,19 +5935,72 @@ export interface components {
             emoji?: string;
             name: string;
         };
+        CreateGroupInputBody: {
+            /**
+             * @description Не задан — gray
+             * @enum {string}
+             */
+            color?: "gray" | "red" | "orange" | "yellow" | "green" | "teal" | "blue" | "purple" | "pink";
+            emoji?: string;
+            name: string;
+            /** @description Не передан — как в тарифе */
+            servers?: components["schemas"]["GroupServersBody"];
+        };
         CreateInboundInputBody: {
+            /** @description Свой TLS-сертификат подключения (PEM, только в режиме Эксперт) */
+            cert_pem?: string;
+            /** @description Экспертные переопределения клиентских конфигов по форматам */
+            client_formats?: components["schemas"]["ClientFormats"];
             /** @description Шаблон листенера (YAML) для preset=custom */
             config?: string;
-            /** @description host:port для REALITY */
+            /** @description host:port для REALITY; пусто — свой сайт ноды на её домене, иначе при одном имени для REALITY сайт её протоколов, иначе сайт по умолчанию */
             dest?: string;
+            /** @description Имя в подписке */
+            display_name?: string;
+            /**
+             * Format: int64
+             * @description Для outbound=node: через какую ноду
+             */
+            exit_node_id?: number;
+            /** @description Поля протокола по схеме для type */
+            fields?: {
+                [key: string]: unknown;
+            };
+            /** @description Приватный ключ к своему сертификату подключения (PEM) */
+            key_pem?: string;
             /**
              * Format: int64
              * @description Нода; по умолчанию — своя нода панели
              */
             node_id?: number;
+            /**
+             * @description Выход в интернет: напрямую, через WARP ноды или через другую ноду; пусто — напрямую
+             * @enum {string}
+             */
+            outbound?: "direct" | "warp" | "node";
+            /** @description Порт; пусто — порт пресета или свободный. За SNI-роутером это внутренний порт на loopback, не 443 */
             port?: string;
             /** @enum {string} */
-            preset: "vless_reality_xhttp" | "hysteria2" | "hysteria2_gecko" | "tuic_v5" | "vless_reality_vision" | "vless_reality_grpc" | "trojan_reality" | "vless_tls_xhttp" | "vless_tls_vision" | "vless_tls_ws" | "vless_cdn_xhttp" | "vless_cdn_xhttp_get" | "anytls" | "vless_reality_xhttp_pq" | "trusttunnel" | "shadowquic" | "mieru" | "shadowsocks_2022" | "sudoku" | "snell" | "custom";
+            preset?: "vless_reality_xhttp" | "hysteria2" | "hysteria2_gecko" | "tuic_v5" | "vless_reality_vision" | "vless_reality_grpc" | "trojan_reality" | "vless_tls_xhttp" | "vless_tls_vision" | "vless_tls_ws" | "vless_cdn_xhttp" | "vless_cdn_xhttp_get" | "anytls" | "vless_reality_xhttp_pq" | "trusttunnel" | "shadowquic" | "mieru" | "shadowsocks_2022" | "sudoku" | "snell" | "custom";
+            /** @description SNI для клиентов, если dest — IP (цель из подбора соседей) */
+            server_name?: string;
+            /** @description За SNI-роутер ноды на 443 (true) или на свой порт (false). Нет — панель решает сама: без port или с портом 443 за роутер, если он включён у ноды и протокол это умеет (443 на ноде в режиме Вручную или Эксперт остаётся своим портом); с другим портом — на этот порт */
+            sni443?: boolean;
+            /** @description Метки подключения, как у пользователя */
+            tags?: string[];
+            /**
+             * @description Тип протокола по схеме (если создаётся не из пресета)
+             * @enum {string}
+             */
+            type?: "vless" | "trojan" | "hysteria2" | "tuic" | "anytls" | "trusttunnel" | "shadowquic" | "mieru" | "shadowsocks" | "sudoku" | "snell";
+        };
+        CreateIngressListInputBody: {
+            /** @description Не задано — включён: панель скачает его сразу */
+            enabled?: boolean;
+            /** @description Название для списка */
+            name: string;
+            /** @description https:// и адрес текстового списка: сеть или адрес на строку, комментарии после # или ;. Адреса этого сервера и его сети панель не принимает */
+            url: string;
         };
         CreateNodeInputBody: {
             /**
@@ -3580,7 +6012,47 @@ export interface components {
             domain?: string;
             /** @description IP или имя сервера ноды */
             host: string;
+            /**
+             * @description Режим ноды: по умолчанию — из настроек панели
+             * @enum {string}
+             */
+            mode?: "auto" | "manual" | "expert";
             name: string;
+            /** @description Метки ноды, как у пользователя */
+            tags?: string[];
+        };
+        CreateNodeProfileInputBody: {
+            description?: string;
+            items: components["schemas"]["ProfileItem"][];
+            name: string;
+        };
+        CreateSectionInputBody: {
+            /** @description Правила те же, что у имени группы в Clash: без запятых и кавычек, не встроенное имя mihomo (DIRECT, REJECT…), не главная группа и не «Авто». Имена разделов не повторяются без учёта регистра */
+            name: string;
+            /** @description Префикс перед именами серверов раздела в ссылках и Xray JSON, например «⚡ »; сохраняется как введён, вместе с пробелом в конце. Не передан: без префикса */
+            prefix?: string;
+        };
+        CreateSubSnippetInputBody: {
+            body: string;
+            /** @enum {string} */
+            core: "all" | "mihomo" | "singbox" | "xray";
+            description?: string;
+            name: string;
+            slug: string;
+        };
+        CreateSubTemplateInputBody: {
+            /** @description Конфиг ядра без серверов: YAML для mihomo, JSON для sing-box и Xray. Вместе с routing не передаётся */
+            body?: string;
+            /**
+             * @description Ядро; простой шаблон — mihomo
+             * @enum {string}
+             */
+            core: "mihomo" | "singbox" | "xray";
+            /** @description Сделать шаблоном ядра по умолчанию */
+            default?: boolean;
+            name: string;
+            /** @description Простой шаблон вместо body: своя маршрутизация, из которой собирается встроенный профиль каждого ядра */
+            routing?: components["schemas"]["TemplateRouting"];
         };
         CreateSupportGrantInputBody: {
             /** @description Одноразовый код из обращения в боте поддержки: без него доступ не открывается */
@@ -3616,11 +6088,147 @@ export interface components {
         };
         CreateUserInputBody: {
             contact?: string;
+            /** @description Значения своих полей по ключу; пустая строка — без значения */
+            custom_fields?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Устройств; 0 — без лимита; не передан — как в тарифе
+             */
+            device_limit?: number;
+            /**
+             * Format: int64
+             * @description Папка; не передана — вне папок
+             */
+            folder_id?: number;
+            /**
+             * Format: int64
+             * @description Своя группа клиента; не передана — группа тарифа
+             */
+            group_id?: number;
             name: string;
             note?: string;
+            /**
+             * Format: int64
+             * @description Мбит/с в каждую сторону; 0 — без ограничения; не передан — как в тарифе
+             */
+            speed_limit?: number;
+            /** @description Срок начнётся с первого подключения; не задано — как у тарифа */
+            starts_on_connect?: boolean;
             tags?: string[];
             /** Format: int64 */
             tariff_id: number;
+            /**
+             * Format: int64
+             * @description Шаблон клиентов, из которого взяты значения: только для журнала
+             */
+            template_id?: number;
+            /**
+             * Format: int64
+             * @description Срок в днях с создания; 0 — бессрочно; не передан — как в тарифе
+             */
+            term_days?: number;
+            /**
+             * Format: int64
+             * @description Байты за период; 0 — без лимита; не передан — как в тарифе
+             */
+            traffic_limit?: number;
+        };
+        CreateUsersBatchInputBody: {
+            /**
+             * Format: int64
+             * @description Сколько клиентов создать
+             */
+            count: number;
+            /**
+             * Format: int64
+             * @description Устройств; 0 — без лимита; не передан — как в тарифе
+             */
+            device_limit?: number;
+            /**
+             * Format: int64
+             * @description Папка; не передана — вне папок
+             */
+            folder_id?: number;
+            /**
+             * Format: int64
+             * @description Своя группа клиента; не передана — группа тарифа
+             */
+            group_id?: number;
+            /** @description Имена клиентов: {n} — номер клиента, {nnn} — номер не короче трёх цифр (007) */
+            name_pattern: string;
+            note?: string;
+            /**
+             * Format: int64
+             * @description Мбит/с в каждую сторону; 0 — без ограничения; не передан — как в тарифе
+             */
+            speed_limit?: number;
+            /**
+             * Format: int64
+             * @description Номер первого клиента
+             * @default 1
+             */
+            start: number;
+            /** @description Срок начнётся с первого подключения; не задано — как у тарифа */
+            starts_on_connect?: boolean;
+            tags?: string[];
+            /** Format: int64 */
+            tariff_id: number;
+            /**
+             * Format: int64
+             * @description Шаблон клиентов, из которого взяты значения: только для журнала
+             */
+            template_id?: number;
+            /**
+             * Format: int64
+             * @description Срок в днях с создания; 0 — бессрочно; не передан — как в тарифе
+             */
+            term_days?: number;
+            /**
+             * Format: int64
+             * @description Байты за период; 0 — без лимита; не передан — как в тарифе
+             */
+            traffic_limit?: number;
+        };
+        CreateUsersBatchOutputBody: {
+            /** @description Созданные клиенты по порядку номеров */
+            users: components["schemas"]["BatchUser"][];
+        };
+        CreateWebhookInputBody: {
+            /** @description Разрешить адреса этого сервера и его сети: localhost, 10.x, 172.16-31.x, 192.168.x, 100.64-127.x. Метаданные облака (169.254.169.254 и подобные) закрыты всегда */
+            allow_local?: boolean;
+            /** @description Не задано — включён */
+            enabled?: boolean;
+            /** @description Типы событий (GET /webhooks/events); пусто или не задано — все, и те, что появятся позже */
+            events?: string[];
+            /** @description Название для списка */
+            name: string;
+            /** @description http:// или https:// и адрес получателя. Адреса этого сервера, его сети и облачных метаданных панель не принимает; для адресов сети нужен allow_local */
+            url: string;
+        };
+        CustomFieldView: {
+            /** Format: int64 */
+            id: number;
+            /** @description Имя поля в API: ключ в custom_fields пользователя или ноды */
+            key: string;
+            /**
+             * @description text — строка, number — число, bool — да/нет (значение true), date — дата YYYY-MM-DD, url — ссылка http(s)
+             * @enum {string}
+             */
+            kind: "text" | "number" | "bool" | "date" | "url";
+            /** @description Название поля в панели */
+            label: string;
+            /**
+             * @description Чьё поле: пользователей или нод
+             * @enum {string}
+             */
+            scope: "user" | "node";
+            /**
+             * Format: int64
+             * @description У скольких пользователей или нод поле заполнено
+             */
+            values: number;
         };
         DNS: {
             default_nameserver?: string[];
@@ -3664,6 +6272,11 @@ export interface components {
             last_seen: string;
             online: boolean;
         };
+        DocText: {
+            /** @description Markdown */
+            body?: string;
+            title?: string;
+        };
         EgressFilter: {
             /** @description Домены вместе с поддоменами: example.com */
             domains: string[];
@@ -3675,6 +6288,97 @@ export interface components {
             networks: string[];
             /** @description Порты и диапазоны: 6881, 6881-6889 */
             ports: string[];
+            /** @description Фильтры для выбранных клиентов, папок, групп или тарифов. При отсутствии поля текущие правила сохраняются */
+            rules?: components["schemas"]["AudienceRule"][];
+        };
+        EgressGroup: {
+            /** Format: int64 */
+            created_at: number;
+            enabled: boolean;
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            interval_sec: number;
+            /** @enum {string} */
+            lb_strategy: "round-robin" | "consistent-hashing" | "sticky-sessions";
+            /** @description По порядку предпочтения: node:<id>, ext:<id>, warp, direct */
+            members: string[];
+            name: string;
+            /** @enum {string} */
+            strategy: "fallback" | "url-test" | "load-balance";
+            /** @description Адрес проверки участников; пусто — https://www.gstatic.com/generate_204 */
+            test_url: string;
+            /**
+             * Format: int64
+             * @description url-test: насколько быстрее должен быть другой участник, чтобы переключиться
+             */
+            tolerance_ms: number;
+            /** Format: int64 */
+            updated_at: number;
+        };
+        EgressGroupInput: {
+            enabled: boolean;
+            /**
+             * Format: int64
+             * @description Как часто проверять, секунд (30–86400); 0 — 300
+             */
+            interval_sec?: number;
+            /**
+             * @description load-balance; пусто — consistent-hashing
+             * @enum {string}
+             */
+            lb_strategy?: "round-robin" | "consistent-hashing" | "sticky-sessions";
+            /** @description По порядку предпочтения: node:<id>, ext:<id>, warp, direct */
+            members: string[];
+            name: string;
+            /** @enum {string} */
+            strategy: "fallback" | "url-test" | "load-balance";
+            /** @description http(s) на публичный адрес; пусто — по умолчанию */
+            test_url?: string;
+            /**
+             * Format: int64
+             * @description 0 — 50
+             */
+            tolerance_ms?: number;
+        };
+        EgressOutbound: {
+            config: components["schemas"]["ExtSettings"];
+            /** Format: int64 */
+            created_at: number;
+            enabled: boolean;
+            /** @description Пароль (socks5, http, shadowsocks) или UUID (vless) сохранён; сам секрет API не отдаёт */
+            has_secret: boolean;
+            /** Format: int64 */
+            id: number;
+            /** @description Как нода ходит к прокси: пусто — как решит система (dual), ipv4, ipv6, ipv4-prefer, ipv6-prefer */
+            ip_version: string;
+            name: string;
+            note: string;
+            /** Format: int64 */
+            port: number;
+            server: string;
+            /** @enum {string} */
+            type: "socks5" | "http" | "vless" | "shadowsocks";
+            /** Format: int64 */
+            updated_at: number;
+        };
+        EgressOutboundInput: {
+            /** @description Удалить сохранённый пароль (socks5 и http без входа) */
+            clear_secret?: boolean;
+            config: components["schemas"]["ExtSettings"];
+            enabled: boolean;
+            /** @description Пусто, dual, ipv4, ipv6, ipv4-prefer или ipv6-prefer */
+            ip_version?: string;
+            name: string;
+            note?: string;
+            /** Format: int64 */
+            port: number;
+            /** @description Пароль (socks5, http, shadowsocks) или UUID (vless). Пусто при изменении — оставить сохранённый (если тип тот же) */
+            secret?: string;
+            /** @description Публичный IP или домен прокси; локальные и приватные адреса не принимаются */
+            server: string;
+            /** @enum {string} */
+            type: "socks5" | "http" | "vless" | "shadowsocks";
         };
         "Enable-promocodeRequest": {
             enabled: boolean;
@@ -3723,6 +6427,7 @@ export interface components {
         Events: {
             autotune: boolean;
             autotune_recovery: boolean;
+            billing: boolean;
             exit: boolean;
             inbound: boolean;
             node: boolean;
@@ -3734,6 +6439,7 @@ export interface components {
         EventsPatch: {
             autotune?: boolean;
             autotune_recovery?: boolean;
+            billing?: boolean;
             exit?: boolean;
             inbound?: boolean;
             node?: boolean;
@@ -3768,6 +6474,36 @@ export interface components {
             /** @description Нода сама узнаёт, на какой сайт идёт пользователь (TLS, HTTP, QUIC на портах 443, 8443, 80, 8080–8880), и подключается к нему из своей страны: сайты видят страну ноды, а не пользователя */
             sniff: boolean;
         };
+        ExtSettings: {
+            /** @description vless: ALPN, например h2, http/1.1 */
+            alpn?: string[];
+            /** @description shadowsocks: aes-128-gcm, aes-256-gcm, chacha20-ietf-poly1305, 2022-blake3-aes-128-gcm, 2022-blake3-aes-256-gcm, 2022-blake3-chacha20-poly1305 */
+            cipher?: string;
+            /** @description vless: отпечаток TLS-клиента: chrome, firefox, safari, ios, android, edge, 360, qq, random, randomized или пусто */
+            fingerprint?: string;
+            /** @description vless: xtls-rprx-vision (с TLS или REALITY и tcp) или пусто */
+            flow?: string;
+            /** @description vless ws: заголовок Host */
+            host?: string;
+            /** @description vless: транспорт tcp, ws или grpc; пусто — tcp */
+            network?: string;
+            /** @description vless ws: путь */
+            path?: string;
+            /** @description vless: публичный ключ REALITY (base64url, 32 байта) */
+            reality_public_key?: string;
+            /** @description vless: short id REALITY, hex */
+            reality_short_id?: string;
+            /** @description vless grpc: имя сервиса */
+            service_name?: string;
+            /** @description http, vless: имя сервера в TLS */
+            sni?: string;
+            /** @description http, vless: TLS до прокси (с reality_public_key — REALITY) */
+            tls?: boolean;
+            /** @description Пускать через прокси UDP (socks5, shadowsocks, vless) */
+            udp?: boolean;
+            /** @description socks5, http: имя для входа; пароль — в secret */
+            username?: string;
+        };
         ExtendInputBody: {
             /** Format: int64 */
             days?: number;
@@ -3794,11 +6530,22 @@ export interface components {
              */
             price_stars: number | null;
         };
+        FieldWhen: {
+            equals?: string;
+            field: string;
+            not_empty?: boolean;
+        };
         FiltersView: {
             egress: components["schemas"]["EgressFilter"];
             ingress: components["schemas"]["IngressFilter"];
             /** @description Что закрывает почтовый пресет */
             mail_ports: string[];
+            /** @description Персональные правила доменов из карточек клиентов */
+            sites: components["schemas"]["SiteFilterOverride"][];
+            /** @description Имена клиентов, выбранных в правилах, по их ID */
+            user_names: {
+                [key: string]: string;
+            };
         };
         FolderView: {
             /** @enum {string} */
@@ -3814,12 +6561,64 @@ export interface components {
              */
             users: number;
         };
+        FormerStatus: {
+            /** @enum {string} */
+            ca?: "letsencrypt" | "zerossl" | "google";
+            /** Format: date-time */
+            checked_at: string;
+            /**
+             * Format: date-time
+             * @description Без действующего сертификата имя уберётся само в это время
+             */
+            drop_at?: string;
+            /** @description Код errors.acme последнего заказа */
+            error?: string;
+            error_detail?: string;
+            /** @enum {string} */
+            kind: "own" | "none";
+            name: string;
+            /** Format: date-time */
+            not_after?: string;
+            /**
+             * Format: date-time
+             * @description Когда имя перестало быть именем панели
+             */
+            since: string;
+            /** @description Бывший домен подписок: по нему открываются только подписки */
+            sub?: boolean;
+        };
         GeoAnswer: {
             /** @description ISO 3166-1 alpha-2 */
             country?: string;
             /** @enum {string} */
             error?: "timeout" | "limited" | "failed";
             service: string;
+        };
+        GeoBase: {
+            /**
+             * Format: int64
+             * @description Последняя попытка, unix
+             */
+            checked_at?: number;
+            /**
+             * Format: int64
+             * @description Категорий geosite или кодов geoip в базе
+             */
+            entries?: number;
+            /** @description Почему не удалась последняя попытка: routing_geo_timeout, routing_geo_too_big, routing_geo_http, routing_geo_invalid, routing_geo_blocked, routing_geo_failed */
+            error?: string;
+            /**
+             * Format: int64
+             * @description Последняя удачная загрузка, unix
+             */
+            fetched_at?: number;
+            /** @enum {string} */
+            kind: "geosite" | "geoip";
+            loaded: boolean;
+            sha256?: string;
+            /** Format: int64 */
+            size?: number;
+            url: string;
         };
         GeoCheck: {
             /** @description Все ответившие базы согласны */
@@ -3832,9 +6631,44 @@ export interface components {
             country?: string;
             ip?: string;
         };
+        GeoConfig: {
+            /** @description Скачивать базы заново раз в сутки; нет — как было */
+            auto_update?: boolean;
+            /** @description https-адрес geoip.metadb; пусто — MetaCubeX meta-rules-dat */
+            geoip_url?: string;
+            /** @description https-адрес geosite.dat; пусто — MetaCubeX meta-rules-dat */
+            geosite_url?: string;
+        };
         GeoInputBody: {
             /** @description IP или домен сервера */
             host: string;
+        };
+        GeoStatus: {
+            auto_update: boolean;
+            geoip: components["schemas"]["GeoBase"];
+            geosite: components["schemas"]["GeoBase"];
+            /** @description Базы скачиваются сейчас */
+            refreshing: boolean;
+        };
+        GitHubProvider: {
+            /** @description Authorization callback URL, который нужно указать в приложении GitHub; пусто, пока у панели нет адреса */
+            callback_url: string;
+            /** @description Client ID OAuth-приложения GitHub; пусто — вход через GitHub выключен */
+            client_id: string;
+            /** @description Client secret сохранён (сам он не показывается) */
+            secret_set: boolean;
+        };
+        GithubAppInputBody: {
+            /** @description Client ID; пусто — выключить вход через GitHub */
+            client_id: string;
+            /** @description Client secret; не передан — остаётся сохранённый */
+            client_secret?: string;
+        };
+        GithubLoginInputBody: {
+            /** @description Из адреса страницы входа (#github=…) */
+            ticket: string;
+            /** @description Код из приложения, если включена 2FA */
+            totp?: string;
         };
         Goal: {
             about?: {
@@ -3897,10 +6731,115 @@ export interface components {
             /** Format: int64 */
             remaining: number;
             /**
-             * @description purchase — куплен, admin — начислен вручную, gift — подарок тарифа к оплате
+             * @description purchase — куплен, admin — начислен вручную, gift — подарок тарифа к оплате, carry — остаток трафика прошлого периода, перенесённый продлением или следующим тарифом
              * @enum {string}
              */
-            source: "purchase" | "admin" | "gift";
+            source: "purchase" | "admin" | "gift" | "carry";
+        };
+        Group: {
+            conds: components["schemas"]["Cond"][];
+            groups: components["schemas"]["Inner"][];
+            /** @enum {string} */
+            op: "and" | "or";
+        };
+        GroupAddressBody: {
+            /** @description Адрес или домен; не передан — адрес ноды */
+            address?: string;
+            cdn?: boolean;
+            host?: string;
+            /** Format: int64 */
+            inbound_id: number;
+            name?: string;
+            /**
+             * Format: int64
+             * @description Не передан — порт подключения
+             */
+            port?: number;
+            sni?: string;
+        };
+        GroupAddressView: {
+            /** @description Адрес или домен; пусто — адрес ноды */
+            address: string;
+            /** @description Впереди CDN со своим сертификатом: сертификат ноды не закрепляется */
+            cdn: boolean;
+            /** @description HTTP Host у WebSocket и XHTTP; пусто — как у сервера */
+            host: string;
+            /** Format: int64 */
+            inbound_id: number;
+            /** @description Имя в подписке, с переменными заголовка; пусто — имя подключения */
+            name: string;
+            /**
+             * Format: int64
+             * @description 0 — порт подключения
+             */
+            port: number;
+            /** @description Пусто — обычное имя TLS */
+            sni: string;
+        };
+        GroupAppearanceBody: {
+            addresses?: components["schemas"]["GroupAddressBody"][];
+            /** @description До 10 строк; пустая строка — без объявления */
+            announce?: string;
+            /** @description https://… или tg://… */
+            announce_url?: string;
+            /** @description Как дополнительные заголовки правила ответа: без заголовков кэша и длины */
+            headers?: components["schemas"]["Header"][];
+            require_hwid?: boolean;
+            /** @description https://… или tg://… */
+            support_url?: string;
+            templates?: components["schemas"]["GroupTemplatesBody"];
+            title?: string;
+            /** @description Свои правила отвязки; не передано — правила для всех */
+            unbind?: components["schemas"]["UnbindRules"];
+            /** Format: int64 */
+            update_hours?: number;
+        };
+        GroupAppearanceView: {
+            /** @description Где клиенты группы подключаются к протоколу вместо его адреса по умолчанию */
+            addresses: components["schemas"]["GroupAddressView"][];
+            /** @description Объявление; пустая строка — без объявления; null — как в настройках подписки */
+            announce: string | null;
+            /** @description Куда ведёт нажатие на объявление; null — как в настройках подписки */
+            announce_url: string | null;
+            /** @description Свои заголовки каждого ответа подписки; заголовки правила ответа сильнее */
+            headers: components["schemas"]["Header"][];
+            /** @description Своя страница подписки: GET, PUT и DELETE /api/v1/groups/{id}/page */
+            page: boolean;
+            /** @description Не выдавать подписку приложениям без ID устройства; null — как в настройках */
+            require_hwid: boolean | null;
+            /** @description Ссылка на поддержку; null — как в настройках подписки */
+            support_url: string | null;
+            templates: components["schemas"]["GroupTemplates"];
+            /** @description Название подписки в приложениях, с переменными как в sub_title; null — как в настройках подписки */
+            title: string | null;
+            unbind: components["schemas"]["UnbindRules"];
+            /** @description Свои правила отвязки устройств; false — правила для всех, они в unbind */
+            unbind_own: boolean;
+            /**
+             * Format: int64
+             * @description Как часто приложения обновляют подписку, в часах (Profile-Update-Interval); null — раз в час
+             */
+            update_hours: number | null;
+        };
+        GroupHostView: {
+            /** @description Пусто — адрес ноды */
+            address: string;
+            /** @description Адрес по умолчанию: из настроек подключения */
+            default: boolean;
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            inbound_id: number;
+            inbound_name: string;
+            /**
+             * @description only — адрес выдаётся только клиентам названных групп, never — всем, кроме них
+             * @enum {string}
+             */
+            mode: "only" | "never";
+            /** @description Своё имя адреса в подписке; пусто — имя подключения */
+            name: string;
+            /** Format: int64 */
+            node_id: number;
         };
         GroupInTariff: {
             /** @enum {string} */
@@ -3917,13 +6856,162 @@ export interface components {
             /** @description Все подключения группы: перечисленные переходят в неё из других групп, остальные её подключения возвращаются к основным серверам */
             inbound_ids: number[];
         };
+        GroupPageView: {
+            /** @description Фон панели */
+            background?: components["schemas"]["PageAsset"];
+            /** @description Название бренда панели (settings.brand): его видят клиенты группы без своего */
+            brand: string;
+            /** @description Цвет бренда панели (settings.brand_accent): его видят клиенты группы без своего */
+            brand_accent: string;
+            config: components["schemas"]["Page"];
+            /** @description Страница по умолчанию — к ней ведёт «Сбросить» */
+            defaults: components["schemas"]["Page"];
+            /** @description Логотип панели */
+            logo?: components["schemas"]["PageAsset"];
+            /** @description У группы своя страница; false — в config страница для всех */
+            own: boolean;
+            /** @description Свой фон группы: на её странице вместо фона панели */
+            own_background?: components["schemas"]["PageAsset"];
+            /** @description Своё название бренда группы на её странице и в приложениях её клиентов; пусто — как у панели */
+            own_brand: string;
+            /** @description Свой цвет бренда группы, #RRGGBB; пусто — как у панели */
+            own_brand_accent: string;
+            /** @description Свой логотип группы: на её странице вместо логотипа панели (GET /api/v1/groups/{id}/page/images/logo) */
+            own_logo?: components["schemas"]["PageAsset"];
+        };
+        GroupServers: {
+            /** @description Серверы как в тарифе клиента; false — только выбранные ноды и протоколы, вместо тарифных. Свой список протоколов в карточке клиента сильнее и того и другого */
+            as_tariff: boolean;
+            /** @description Отдельные протоколы */
+            inbounds: number[];
+            /** @description Ноды целиком, с протоколами, которые на них появятся потом */
+            nodes: number[];
+        };
+        GroupServersBody: {
+            /** @description Серверы как в тарифе клиента; false — только выбранные, хотя бы одна нода или протокол */
+            as_tariff: boolean;
+            /** @description Отдельные протоколы */
+            inbounds?: number[];
+            /** @description Ноды целиком, с протоколами, которые на них появятся потом */
+            nodes?: number[];
+        };
         GroupTariffsInputBody: {
             /** @description Тарифы, в которых группа меняется; остальные тарифы держат её как раньше. Закрытие и открытие группы действует сразу на клиентов тарифа */
             tariffs: components["schemas"]["GroupInTariff"][];
         };
+        GroupTemplates: {
+            /**
+             * Format: int64
+             * @description Шаблон Clash (mihomo); null — шаблон по умолчанию
+             */
+            mihomo: number | null;
+            /**
+             * Format: int64
+             * @description Шаблон sing-box; null — шаблон по умолчанию
+             */
+            singbox: number | null;
+            /**
+             * Format: int64
+             * @description Шаблон Xray; null — шаблон по умолчанию
+             */
+            xray: number | null;
+        };
+        GroupTemplatesBody: {
+            /**
+             * Format: int64
+             * @description Шаблон Clash (mihomo); не передан — шаблон по умолчанию
+             */
+            mihomo?: number;
+            /**
+             * Format: int64
+             * @description Шаблон sing-box; не передан — шаблон по умолчанию
+             */
+            singbox?: number;
+            /**
+             * Format: int64
+             * @description Шаблон Xray; не передан — шаблон по умолчанию
+             */
+            xray?: number;
+        };
+        GroupView: {
+            appearance: components["schemas"]["GroupAppearanceView"];
+            /** @enum {string} */
+            color: "gray" | "red" | "orange" | "yellow" | "green" | "teal" | "blue" | "purple" | "pink";
+            /** @description Значок перед названием; может быть пустым */
+            emoji: string;
+            /** @description Адреса для клиентов, которые выдаются по группам и называют эту */
+            hosts: components["schemas"]["GroupHostView"][];
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /**
+             * Format: int64
+             * @description Из них в группе своей группой, заданной в карточке
+             */
+            own_users: number;
+            servers: components["schemas"]["GroupServers"];
+            /**
+             * Format: int64
+             * @description Сколько тарифов, кроме архивных, кладут своих клиентов в эту группу
+             */
+            tariffs: number;
+            /**
+             * Format: int64
+             * @description Сколько клиентов в группе: своей группой и через тариф, скрытые тоже
+             */
+            users: number;
+        };
         HappLinkOutputBody: {
             /** @description happ://crypt5/…: Happ открывает подписку, не показывая её адрес; пусто — шифрованная ссылка выключена */
             link: string;
+        };
+        Header: {
+            name: string;
+            value: string;
+        };
+        HostInput: {
+            /** @description Адрес для клиентов; пусто — адрес ноды */
+            address: string;
+            /** @description Ещё адреса для клиентов: каждый получает один из address и этих, всегда один и тот же (по токену подписки); пустой address среди них — адрес ноды */
+            addresses?: string[];
+            /** @description ALPN у клиентов, по порядку: h3, h2, http/1.1. Только с TLS: на сертификате ноды и у QUIC-протоколов; пусто — как в приложении */
+            alpn?: string[];
+            /** @description Перед адресом CDN со своим сертификатом: VLESS и Trojan на сертификате ноды по XHTTP, WebSocket или gRPC */
+            cdn?: boolean;
+            /** @description Отпечаток TLS у клиентов, как fingerprint подключения; пусто — общий из настроек */
+            fingerprint: string;
+            /** @description Дробить TLS ClientHello клиентов: record — на TLS-записи одним пакетом, tcp — каждую запись отдельным TCP-пакетом с паузой (надёжнее против DPI, медленнее), off — не дробить; пусто — как в настройках (tls_fragment). VLESS, Trojan и AnyTLS на сертификате ноды или REALITY; получают конфиги Xray (Happ, INCY), sing-box (кроме REALITY) и Clash-приложения, чьё ядро понимает fragment-opts (ClashFest, SlothClash с 0.10.1, ядро Citrus с 1.0.0-beta.4: Mikan, Kabosu) */
+            fragment?: string;
+            /** @description only — только клиентам групп groups, never — всем, кроме них; пусто — всем. Группа клиента — своя или его тарифа */
+            group_mode?: string;
+            /** @description Группы для group_mode, по id; с режимом нужна хотя бы одна */
+            groups?: number[];
+            /** @description HTTP Host у клиентов: VLESS и Trojan по WebSocket и XHTTP; пусто — как на сервере */
+            host: string;
+            /** @description Как клиенты доходят до адреса: ipv4, ipv6, ipv4-prefer, ipv6-prefer; пусто — как в приложении */
+            ip_version?: string;
+            /** @description Мультиплексирование соединений (sing-mux): VLESS, Trojan и Shadowsocks, не XHTTP и не Vision; выключенное не хранит протокол и padding */
+            mux?: components["schemas"]["HostMux"];
+            /** @description Имя в подписке; можно с переменными заголовка: «🇳🇱 NL · осталось {left}». Пусто — имя подключения, у доп. адресов с номером */
+            name?: string;
+            /**
+             * Format: int64
+             * @description Порт для клиентов; 0 — порт подключения
+             */
+            port: number;
+            /**
+             * Format: int64
+             * @description Раздел, в котором сервер у клиентов: id раздела или 0, если без раздела. Не передан: раздел не меняется, у нового адреса раздела нет
+             */
+            section_id?: number;
+            /** @description SNI для клиентов; пусто — как обычно. Не у REALITY: там имя задаёт сайт маскировки */
+            sni: string;
+            /** @description Ещё SNI: каждый клиент получает одно из sni и этих, всегда одно и то же; только где можно задать sni */
+            snis?: string[];
+            /** @description Выдавать адрес только подпискам в этих статусах (истекающая — активная); пусто или все — всем. Скрытый адрес по умолчанию тоже не выдаётся */
+            states?: ("active" | "limited" | "expired" | "disabled")[];
+            /** @description only — только пробным (пришли с пробного и ничего не оплатили сверх него), never — всем, кроме пробных; пусто — всем */
+            trial?: string;
         };
         HostItem: {
             detail: string;
@@ -3932,6 +7020,14 @@ export interface components {
             label: string;
             /** @enum {string} */
             level: "ok" | "warn" | "error";
+        };
+        HostMux: {
+            /** @description Включено: VLESS, Trojan и Shadowsocks, не XHTTP и не Vision */
+            enabled: boolean;
+            /** @description Дополнять кадры случайными данными */
+            padding: boolean;
+            /** @description smux, yamux или h2mux; пусто — как в приложении */
+            protocol: string;
         };
         HostReport: {
             /** @description RFC 3339 */
@@ -3956,9 +7052,91 @@ export interface components {
             state: "running" | "ok" | "failed";
             version: string;
         };
+        HostView: {
+            /** @description Адрес для клиентов; пусто — адрес ноды */
+            address: string;
+            /** @description Ещё адреса: каждый клиент получает один из address и этих, всегда один и тот же */
+            addresses: string[];
+            /** @description ALPN, который предлагают клиенты, по порядку: h3, h2, http/1.1; пусто — как в приложении */
+            alpn: string[];
+            /** @description Перед адресом CDN со своим сертификатом: самоподписанный сертификат ноды клиентам не закрепляется */
+            cdn: boolean;
+            /** @description Адрес по умолчанию: тот же, что client и fingerprint подключения; удаляется только с подключением */
+            default: boolean;
+            /** @description Отпечаток TLS (uTLS); пусто — общий из настроек */
+            fingerprint: string;
+            /** @description Как клиенты дробят TLS ClientHello: record — на TLS-записи одним пакетом, tcp — каждую запись отдельным TCP-пакетом с паузой, off — не дробят; пусто — как в настройках (tls_fragment) */
+            fragment: string;
+            /** @description Кому адрес выдаётся по группе клиента: only — только клиентам групп groups, never — всем, кроме них; пусто — всем */
+            group_mode: string;
+            /** @description Группы для group_mode, по id; при only без групп (все удалены) адрес не выдаётся никому */
+            groups: number[];
+            /** @description HTTP Host у клиентов (WebSocket, XHTTP); пусто — как на сервере */
+            host: string;
+            /** Format: int64 */
+            id: number;
+            /** @description Как клиенты доходят до адреса: ipv4, ipv6, ipv4-prefer, ipv6-prefer; пусто — как в приложении */
+            ip_version: string;
+            /** @description Мультиплексирование соединений (sing-mux) */
+            mux: components["schemas"]["HostMux"];
+            /** @description Имя в подписке, с переменными заголовка ({days}, {left}…) для каждого пользователя; пусто — имя подключения */
+            name: string;
+            /**
+             * Format: int64
+             * @description Порт для клиентов; 0 — порт подключения
+             */
+            port: number;
+            /**
+             * Format: int64
+             * @description Раздел, в котором сервер у клиентов (id); 0: без раздела
+             */
+            section_id: number;
+            /** @description SNI для клиентов; пусто — как обычно */
+            sni: string;
+            /** @description Ещё SNI: каждый клиент получает одно из sni и этих, всегда одно и то же */
+            snis: string[];
+            /** @description Кому адрес выдаётся по статусу подписки (истекающая — активная); пусто — всем */
+            states: ("active" | "limited" | "expired" | "disabled")[];
+            /** @description only — только пробным, never — всем, кроме пробных; пусто — всем */
+            trial: string;
+        };
+        IdentityBeginInputBody: {
+            /** @description Пароль: без него украденная сессия привязала бы свой аккаунт */
+            password: string;
+            /** @description Код из приложения, если включена 2FA */
+            totp?: string;
+        };
+        IdentityProviders: {
+            github: components["schemas"]["GitHubProvider"];
+            telegram: components["schemas"]["TelegramProvider"];
+        };
+        IdentityURLOutputBody: {
+            /** @description Куда перейти браузеру */
+            url: string;
+        };
+        IdentityView: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: int64 */
+            id: number;
+            /** Format: date-time */
+            last_used_at?: string;
+            /** @description Имя аккаунта там: логин GitHub, @username или имя в Telegram */
+            name: string;
+            /** @enum {string} */
+            provider: "github" | "telegram";
+        };
+        ImportBotInputBody: {
+            /** @enum {string} */
+            kind: "bedolaga";
+            /** @description Ключ Web API бота */
+            token: string;
+            /** @description Адрес Web API бота: https://bot.example.com или http://127.0.0.1:8080 */
+            url: string;
+        };
         ImportRunInputBody: {
             /** @enum {string} */
-            kind: "marzban" | "pasarguard" | "remnawave";
+            kind: "marzban" | "pasarguard" | "remnawave" | "3xui";
             password?: string;
             /**
              * Format: int64
@@ -3970,15 +7148,95 @@ export interface components {
             username?: string;
         };
         ImportSource: {
-            /** @enum {string} */
-            kind: "marzban" | "pasarguard" | "remnawave";
+            /**
+             * @description bedolaga — бот продаж: аккаунты, балансы и история поверх уже перенесённых пользователей Remnawave; переносится через POST /api/v1/import/bot
+             * @enum {string}
+             */
+            kind: "marzban" | "pasarguard" | "remnawave" | "3xui" | "bedolaga";
             password?: string;
-            /** @description Remnawave: API-токен; PasarGuard: API-ключ вместо логина */
+            /** @description Remnawave: API-токен; PasarGuard: API-ключ вместо логина; 3x-ui: API-токен вместо логина; Bedolaga: ключ его Web API (X-API-Key) */
             token?: string;
-            /** @description Адрес старой панели: https://panel.example.com; http:// — только для этого сервера или локальной сети */
+            /** @description Адрес старой панели: https://panel.example.com, у 3x-ui — с его секретным путём; http:// — только для этого сервера или локальной сети */
             url: string;
-            /** @description Marzban, PasarGuard: логин администратора */
+            /** @description Marzban, PasarGuard, 3x-ui: логин администратора */
             username?: string;
+        };
+        ImportedPaymentView: {
+            /**
+             * Format: int64
+             * @description В копейках (сотых) валюты, как в боте
+             */
+            amount: number;
+            /** Format: date-time */
+            created_at: string;
+            currency: string;
+            description?: string;
+            /** @description Тип в боте: deposit, subscription_payment, refund, withdrawal, referral_reward и другие */
+            kind: string;
+            /** @description Способ оплаты в боте */
+            method?: string;
+            /** @description Откуда: bedolaga */
+            source: string;
+        };
+        InactiveOutputBody: {
+            /**
+             * Format: int64
+             * @description Число дней, с которым составлен список
+             */
+            days: number;
+            /**
+             * Format: int64
+             * @description Сколько подписок удалится
+             */
+            due: number;
+            /** @description Первые 200 по сроку, дольше всех кончившиеся первыми */
+            items: components["schemas"]["InactiveView"][];
+            /**
+             * Format: int64
+             * @description Сколько правило достаёт, но оставит
+             */
+            kept: number;
+            /** @description Правило включено: следующий проход удалит тех, кого ничто не держит */
+            on: boolean;
+        };
+        InactiveView: {
+            /**
+             * Format: date-time
+             * @description Когда кончился срок
+             */
+            expires_at: string;
+            /**
+             * @description Почему подписка останется: balance — деньги на балансе привязанного аккаунта, payment — платёж ещё не применён или пополнение ждёт проверки, grant — действуют пакеты трафика; пусто — удалится
+             * @enum {string}
+             */
+            keep: "" | "balance" | "payment" | "grant";
+            /**
+             * Format: date-time
+             * @description Последнее подключение; null — не подключался
+             */
+            online_at: string | null;
+            /** Format: int64 */
+            tariff_id: number | null;
+            /** Format: int64 */
+            user_id: number;
+            user_name: string;
+        };
+        InboundReports: {
+            /** @description Все сети вместе */
+            counts: components["schemas"]["ReportCounts"];
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description Сколько сетей не вошло в networks: у них меньше всего отчётов. Их отчёты учтены в counts
+             */
+            more?: number;
+            /** @description Имя подключения в панели */
+            name: string;
+            /** @description По сетям: больше всего blocked сверху, затем failed, затем ok. Не больше 50 */
+            networks: components["schemas"]["NetworkReports"][];
+            /** @description Имя, которое видит клиент */
+            sub_name: string;
         };
         InboundView: {
             /** @description Приложения, которым подключение попадает в подписку: mihomo, xray, singbox, stash, other */
@@ -3990,8 +7248,12 @@ export interface components {
             auto_sni: boolean;
             /** @description Можно ли поставить подключение за CDN: VLESS или Trojan на сертификате ноды по XHTTP, WebSocket или gRPC */
             cdn_possible: boolean;
+            /** @description Публичный PEM сертификата подключения (без приватного ключа) */
+            cert_pem?: string;
             /** @description Куда подключаются клиенты, если не к ноде напрямую (mikan.client в шаблоне) */
             client: components["schemas"]["ClientEndpoint"];
+            /** @description Переопределения клиентских конфигов по форматам для режима Эксперт */
+            client_formats?: components["schemas"]["ClientFormats"];
             /** @description Можно ли задать клиентам свой HTTP Host: VLESS и Trojan по WebSocket и XHTTP */
             client_host: boolean;
             /** @description Можно ли задать клиентам свой SNI: у REALITY имя задаёт сайт маскировки */
@@ -4009,10 +7271,22 @@ export interface components {
              * @description Нода, через которую выходит трафик, если outbound=node
              */
             exit_node_id?: number;
+            /** @description Структурированные поля протокола по схеме */
+            fields?: {
+                [key: string]: unknown;
+            };
             /** @description Отпечаток TLS (uTLS) у клиентов; пусто — общий из настроек */
             fingerprint?: string;
+            /** @description Установлен свой TLS-сертификат на подключение */
+            has_custom_cert?: boolean;
+            /** @description ALPN, которые можно задать адресам для клиентов: у QUIC — из ALPN самого подключения, у TLS по TCP — h2 и http/1.1, без TLS ноды — ничего */
+            host_alpn: string[];
+            /** @description Можно ли адресам для клиентов дробить TLS ClientHello: VLESS, Trojan и AnyTLS на сертификате ноды или REALITY */
+            host_fragment: boolean;
             /** Format: int64 */
             id: number;
+            /** @description Подключение входит в «Авто» подписки; выключено — только в списке и группе страны (выключенная нода убирает все свои) */
+            in_auto: boolean;
             /** @description Адрес, на котором нода слушает: пусто — все адреса, 127.0.0.1 — только сам сервер (за nginx или HAProxy) */
             listen: string;
             name: string;
@@ -4042,10 +7316,14 @@ export interface components {
             sni443: boolean;
             /** @description Можно ли поставить за SNI-роутер: VLESS, Trojan или AnyTLS по TCP с TLS или REALITY */
             sni443_possible: boolean;
+            /** @description То же имя за общим 443 у других подключений ноды, и роутер их не различает: подключения дойдут только до одного из них */
+            sni_clash?: components["schemas"]["SNIClashView"];
             /** @enum {string} */
             status: "ok" | "error" | "unknown";
             /** @description Имя, которое увидит клиент */
             sub_name: string;
+            /** @description Метки подключения: свои слова админа, по ним фильтруют список; в подписку не попадают */
+            tags: string[];
             title: string;
             /** @description Тип листенера mihomo */
             type: string;
@@ -4064,6 +7342,8 @@ export interface components {
             nested_tls?: boolean;
             network: string;
             shared?: boolean;
+            /** @description Подключение этого пресета можно поставить за SNI-роутер ноды на общий 443: VLESS, Trojan или AnyTLS по TCP с TLS или REALITY. У своего конфига становится известно после записи шаблона */
+            sni443_possible: boolean;
             sub_name: string;
             summary: string;
             title: string;
@@ -4080,7 +7360,87 @@ export interface components {
             /** @description Сети и адреса. Другие ноды панели (каскад) проверку не проходят: их пускают всегда */
             networks: string[];
         };
+        IngressListView: {
+            /**
+             * Format: date-time
+             * @description Последняя попытка, удачная или нет
+             */
+            checked_at?: string;
+            /**
+             * Format: int64
+             * @description Сетей в последней удачной загрузке, объединённых: столько список добавляет в запрет
+             */
+            count: number;
+            /** Format: date-time */
+            created_at: string;
+            /** @description Выключенный список ноды не применяют, панель его не скачивает */
+            enabled: boolean;
+            /**
+             * @description Почему последняя попытка не удалась; сети прошлой удачной загрузки остаются в силе. После удачной пусто
+             * @enum {string}
+             */
+            error?: "address_blocked" | "dns" | "refused" | "timeout" | "tls" | "redirect" | "status" | "too_big" | "format" | "too_many" | "too_wide" | "total" | "total_wide" | "network";
+            /**
+             * Format: date-time
+             * @description Последняя удачная загрузка; нет — её ещё не было
+             */
+            fetched_at?: string;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /**
+             * Format: int64
+             * @description HTTP-статус последнего ответа; 0 — ответа не было
+             */
+            response_code: number;
+            /**
+             * Format: int64
+             * @description Строк последней удачной загрузки, которые не взяты: не сеть или сеть шире /8 (у IPv6 шире /16)
+             */
+            skipped: number;
+            url: string;
+        };
+        IngressListsView: {
+            items: components["schemas"]["IngressListView"][];
+            /**
+             * Format: int64
+             * @description Сколько списков можно завести
+             */
+            limit: number;
+            /**
+             * Format: int64
+             * @description Сколько сетей можно взять из одного списка
+             */
+            max_networks: number;
+            /**
+             * Format: int64
+             * @description Сколько сетей можно во включённых списках вместе
+             */
+            max_total: number;
+            /**
+             * Format: int64
+             * @description Как часто панель скачивает списки заново, часов
+             */
+            refresh_hours: number;
+            /**
+             * @description applied — ноды запрещают сети включённых списков; ingress_off — входящий фильтр выключен, списки ждут его включения; allow_list — входящий фильтр разрешает только свои сети, списки не применяются
+             * @enum {string}
+             */
+            state: "applied" | "ingress_off" | "allow_list";
+            /**
+             * Format: int64
+             * @description Сетей во включённых списках вместе
+             */
+            total: number;
+        };
+        Inner: {
+            conds: components["schemas"]["Cond"][];
+            /** @enum {string} */
+            op: "and" | "or";
+        };
         JobState: {
+            bot_preview?: components["schemas"]["BotPreview"];
+            bot_report?: components["schemas"]["BotReport"];
             /** Format: int64 */
             done: number;
             /** @description Код ошибки, когда state = failed */
@@ -4089,6 +7449,8 @@ export interface components {
             finished?: string;
             /** @description Панель и её адрес (без пути и данных для входа) */
             from?: string;
+            /** @description Откуда: marzban, pasarguard, remnawave, 3xui или bedolaga */
+            kind?: string;
             /** @enum {string} */
             mode?: "preview" | "import";
             preview?: components["schemas"]["Preview"];
@@ -4104,26 +7466,33 @@ export interface components {
             /** Format: int64 */
             total: number;
         };
+        LabelText: {
+            label: string;
+        };
         LegacyLinks: {
             /** @description Старые ссылки сейчас открываются: задан их путь, а для подписанных ещё и секрет старой панели */
             active: boolean;
-            /** @description Из какой панели: marzban, pasarguard или remnawave */
+            /** @description Из какой панели: marzban, pasarguard, remnawave или 3xui */
             source: string;
-            /** @description Ссылка целиком. Только у Remnawave: токен Marzban и PasarGuard подписан, импорт его не видел и не хранит, а ссылки, что уже у людей, проверяются по подписи */
+            /** @description Ссылка целиком. Только у Remnawave и 3x-ui: токен Marzban и PasarGuard подписан, импорт его не видел и не хранит, а ссылки, что уже у людей, проверяются по подписи */
             url?: string;
         };
         LegacyView: {
-            /** @description Чьи ссылки: marzban, pasarguard или remnawave; импорт ставит его сам */
+            /** @description Чьи ссылки: marzban, pasarguard, remnawave или 3xui; импорт ставит его сам */
             kind: string;
             /**
              * Format: int64
-             * @description Сколько старых ссылок и пользователей заведено
+             * @description У скольких пользователей заведены старые ссылки
              */
             links: number;
-            /** @description Путь старых ссылок подписки: sub у Marzban и PasarGuard, api/sub у Remnawave; пусто — выключено */
+            /** @description Путь старых ссылок подписки: sub у Marzban, PasarGuard и 3x-ui, api/sub у Remnawave; пусто — выключено */
             path: string;
             /** @description Секрет старой панели задан; сам он не возвращается */
             secret_set: boolean;
+        };
+        Lifecycle: {
+            carry: components["schemas"]["CarryRules"];
+            removal: components["schemas"]["RemovalRules"];
         };
         LiftTorrentOutputBody: {
             /**
@@ -4142,19 +7511,23 @@ export interface components {
             names: string[];
         };
         ListUsersOutputBody: {
-            /** @description Пользователи по состояниям среди подходящих под папку, источник и скрытых; состояние и поиск не учитываются */
+            /** @description Пользователи по состояниям среди подходящих под папку, группу, источник и скрытых; состояние и поиск не учитываются. Только на первой странице (offset = 0), на следующих — нули */
             counts: components["schemas"]["UserCounts"];
-            /** @description Пользователи по папкам (ключ — id папки, none — вне папок) среди подходящих под источник и скрытых */
+            /** @description Пользователи по папкам (ключ — id папки, none — вне папок) среди подходящих под группу, источник и скрытых. Только на первой странице (offset = 0), на следующих — пустой объект */
             folder_counts: {
+                [key: string]: number;
+            };
+            /** @description Пользователи по группам (ключ — id группы, none — ни в какой) среди подходящих под папку, источник и скрытых. Только на первой странице (offset = 0), на следующих — пустой объект */
+            group_counts: {
                 [key: string]: number;
             };
             /**
              * Format: int64
-             * @description Сколько из них скрыто
+             * @description Сколько из них скрыто. Только на первой странице (offset = 0), на следующих — 0
              */
             hidden_total: number;
             items: components["schemas"]["UserView"][];
-            /** @description Пользователи по источникам (admin, bot, trial, import) среди подходящих под папку и скрытых */
+            /** @description Пользователи по источникам (admin, bot, web, trial, free, import) среди подходящих под папку, группу и скрытых. Только на первой странице (offset = 0), на следующих — пустой объект */
             source_counts: {
                 [key: string]: number;
             };
@@ -4165,7 +7538,7 @@ export interface components {
             total: number;
             /**
              * Format: int64
-             * @description Все пользователи панели, как бы ни был задан фильтр
+             * @description Все пользователи панели, как бы ни был задан фильтр. Только на первой странице (offset = 0), на следующих — 0
              */
             users_total: number;
         };
@@ -4188,6 +7561,12 @@ export interface components {
             /** @description Код из приложения или резервный код */
             totp?: string;
             username: string;
+        };
+        LoginMethodsOutputBody: {
+            /** @description Можно войти через GitHub */
+            github: boolean;
+            /** @description Можно войти через Telegram */
+            telegram: boolean;
         };
         LogsView: {
             lines: components["schemas"]["LogLine"][];
@@ -4343,6 +7722,8 @@ export interface components {
         MeBody: {
             admin: components["schemas"]["AdminView"];
             csrf_token: string;
+            /** @description На сервере панели работает своя нода (установка «Панель и нода»). false: установлена только панель (MIKAN_LOCAL_NODE=off), VPN работает на удалённых нодах. Своей ноды (id 1) тогда нет, а оставшаяся в базе от бэкапа не запускается и не попадает в подписки; то, что ушло бы на неё (подключение без node_id, GET /api/v1/node без id), отклоняется с кодом no_local_node */
+            local_node: boolean;
         };
         MenuButton: {
             /** @enum {string} */
@@ -4357,6 +7738,125 @@ export interface components {
             text?: string;
             /** @description Для action=url: https:// или tg:// */
             url?: string;
+        };
+        MihomoServers: {
+            /**
+             * Format: int64
+             * @description Секунды между проверками, 30–86400; 0 — общая настройка
+             */
+            interval?: number;
+            /**
+             * Format: int64
+             * @description Миллисекунды: на сервер быстрее меньше чем на столько не переключаться, 0–5000; 0 — 50
+             */
+            tolerance?: number;
+            /**
+             * @description Автовыбор в приложениях Clash: url-test — самый быстрый, fallback — первый рабочий, load-balance — нагрузка по всем
+             * @enum {string}
+             */
+            type?: "url-test" | "fallback" | "load-balance";
+        };
+        NetworkReports: {
+            /** @description Страна, ISO 3166-1 alpha-2 */
+            country?: string;
+            counts: components["schemas"]["ReportCounts"];
+            /** @description Имя оператора, как его назвало приложение в последнем отчёте */
+            name?: string;
+            /** @description Ключ оператора: MCC-MNC (250-01), номер AS (AS8359) или имя оператора строчными буквами. Пусто, если приложение не назвало оператора: тогда нет и страны с регионом */
+            operator: string;
+            /** @description Регион, ISO 3166-2 (RU-MOW) */
+            region?: string;
+        };
+        NextTariffInputBody: {
+            /** Format: int64 */
+            tariff_id: number;
+            /**
+             * Format: int64
+             * @description Срок на нём в днях (0 — бессрочно); не задан — первый срок тарифа
+             */
+            term_days?: number;
+        };
+        NextTariffOutputBody: {
+            /** @description Срок уже кончился или кончится до следующего прохода: тариф применён сразу */
+            switched: boolean;
+            user: components["schemas"]["UserView"];
+        };
+        NextTariffView: {
+            /** Format: int64 */
+            tariff_id: number;
+            /**
+             * Format: int64
+             * @description Срок на нём; null — первый срок тарифа
+             */
+            term_days: number | null;
+        };
+        NodeApplyOutcome: {
+            /** Format: int64 */
+            created: number;
+            error?: string;
+            error_value?: string;
+            /** Format: int64 */
+            node_id: number;
+            node_name: string;
+            /** Format: int64 */
+            removed?: number;
+            /** Format: int64 */
+            skipped: number;
+        };
+        NodeAutoEvent: {
+            /** Format: date-time */
+            at: string;
+            /** Format: int64 */
+            id: number;
+            /** @description Имя подключения, которое видит клиент */
+            inbound: string;
+            /** Format: int64 */
+            inbound_id: number;
+            /** @enum {string} */
+            kind: "port" | "sni";
+            /** @description У смены порта: tcp или udp */
+            network?: string;
+            new: string;
+            old: string;
+            /** @enum {string} */
+            reason: "blocked" | "target_down" | "still_blocked" | "busy" | "default_site";
+            /** @description Что увидел детектор блокировок. Нет у смен не из-за блокировки и у сделанных до версии, где это появилось */
+            why?: components["schemas"]["AutoWhy"];
+        };
+        NodeAutoEventsOutputBody: {
+            /** @description Последние 100, новые сверху */
+            items: components["schemas"]["NodeAutoEvent"][];
+        };
+        NodeBilling: {
+            /** @description Дата оплаты, YYYY-MM-DD (UTC); пусто — не задана. С pay_months — любая оплата из череды, следующую считает панель */
+            pay_date: string;
+            /**
+             * Format: int64
+             * @description Оплата повторяется каждые столько месяцев; 0 — разовая
+             */
+            pay_months: number;
+            /** @description Хостер сервера, как его назвал админ */
+            provider: string;
+            /**
+             * Format: int64
+             * @description За сколько дней до оплаты напомнить админу в Telegram; 0 — не напоминать
+             */
+            remind_days: number;
+            /**
+             * Format: int64
+             * @description День месяца, с которого хостер считает трафик заново; в коротком месяце — его последний день
+             */
+            reset_day: number;
+            /**
+             * Format: int64
+             * @description При скольких процентах лимита сказать админу; раз за период
+             */
+            traffic_alert: number;
+            /**
+             * Format: int64
+             * @description Трафик тарифа сервера за период, байты; 0 — без лимита
+             */
+            traffic_limit: number;
         };
         NodeCertInputBody: {
             /** @description Цепочка в PEM: сначала сертификат, за ним промежуточные (fullchain.pem) */
@@ -4374,6 +7874,65 @@ export interface components {
             not_after: string;
             /** @description Публично доверенный для адреса: приложения принимают его без пина */
             trusted: boolean;
+        };
+        NodeClient: {
+            /**
+             * Format: int64
+             * @description Скачано через эту ноду с начала учёта
+             */
+            down: number;
+            /**
+             * Format: date-time
+             * @description Последняя сохранённая порция трафика пользователя на этой ноде
+             */
+            last_seen: string;
+            /** @description Что открыто на ноде сейчас, по ключам; пусто — не в сети */
+            online: components["schemas"]["NodeClientOnline"][];
+            /**
+             * Format: int64
+             * @description Отдано через эту ноду с начала учёта
+             */
+            up: number;
+            /** Format: int64 */
+            user_id: number;
+            /** @description Имя пользователя; оператор поддержки без доступа к подписчикам видит #ID */
+            user_name: string;
+        };
+        NodeClientOnline: {
+            /** Format: int64 */
+            conns: number;
+            /**
+             * Format: int64
+             * @description Привязанное устройство, чьими ключами подключены; null — общие ключи пользователя
+             */
+            device_id: number | null;
+            /** @description Адреса с открытыми соединениями; оператор поддержки без доступа к подписчикам получает пустой список */
+            online_ips: string[];
+        };
+        NodeClientsOutputBody: {
+            /** @description Последние увиденные сверху */
+            items: components["schemas"]["NodeClient"][];
+            /**
+             * Format: int64
+             * @description Сколько пользователей в сети на ноде сейчас, без учёта запроса
+             */
+            online: number;
+            /**
+             * Format: int64
+             * @description Сколько всего пользователей под запрос
+             */
+            total: number;
+        };
+        NodeDeviceReports: {
+            /** @description Подключения ноды, о которых есть отчёты, в порядке подключений ноды */
+            inbounds: components["schemas"]["InboundReports"][];
+            /** @description Отчёты приложений принимаются (настройка device_reports). Выключено: новых нет, пришедшие раньше хранятся 7 дней */
+            on: boolean;
+            /**
+             * Format: date-time
+             * @description Начало периода: учтены десятиминутки, начавшиеся не раньше него
+             */
+            since: string;
         };
         NodeHello: {
             /** Format: date-time */
@@ -4404,6 +7963,7 @@ export interface components {
             balance_group: string;
             /** @description Нода старее панели */
             behind: boolean;
+            billing: components["schemas"]["NodeBilling"];
             /** @description Панель может обновить ноду сама: удалённая, отвечает, версия 0.5.0.2 или новее; старую обновляют один раз вручную командой mikan update на её сервере */
             can_update: boolean;
             /**
@@ -4433,12 +7993,23 @@ export interface components {
             clock_skew?: number;
             /** Format: int64 */
             conns: number;
+            /** @description Страна сервера ноды, код ISO из двух букв (NL, DE); пусто — не задана */
+            country: string;
             /**
              * Format: double
              * @description Загрузка процессора всего сервера, не только ноды
              */
             cpu_percent: number;
+            /** @description Свои поля админа (GET /api/v1/custom-fields, scope node) по ключу; поля без значения нет в объекте */
+            custom_fields: {
+                [key: string]: string;
+            };
             domain: string;
+            /**
+             * @description Как трафик клиентов уходит с ноды в интернет: ipv4 или ipv6 — только так, ipv4-prefer и ipv6-prefer — сначала так; пусто — как решит система
+             * @enum {string}
+             */
+            egress_ip_version: "" | "ipv4" | "ipv6" | "ipv4-prefer" | "ipv6-prefer";
             enabled: boolean;
             /** @description Слова ошибки связи как есть, для «подробнее» */
             error?: string;
@@ -4462,7 +8033,7 @@ export interface components {
              * @description Заглушка для посторонних: её отдают протоколы VLESS и Trojan с XHTTP, WebSocket или gRPC на чужие запросы вместо пустого 404, а с общим портом 443 и домен ноды; пусто — нет, maintenance — технические работы, cats — котики-кликер
              * @enum {string}
              */
-            front_page: "" | "maintenance" | "cats";
+            front_page: "" | "maintenance" | "cats" | "custom";
             /** @description Последний hello ноды после запуска: достучалась ли панель в ответ */
             hello?: components["schemas"]["NodeHello"];
             /** @description Адрес для клиентов: домен ноды, без него server_host */
@@ -4471,8 +8042,16 @@ export interface components {
             http_redirect: boolean;
             /** Format: int64 */
             id: number;
+            /** @description Серверы ноды входят в «Авто» подписки; выключено — только в списке и группе страны, например сервер для белых списков */
+            in_auto: boolean;
             /** Format: int64 */
             inbounds: number;
+            /** @description Публичный IPv6-адрес, который нода нашла у себя; пусто — нет или нода старше 0.5.3.0 (или бета до 0.5.2.1-rc.16) */
+            ipv6_detected: string;
+            /** @description IPv6-адрес ноды, заданный админом: на него идут каскады других нод по IPv6; пусто — найденный нодой */
+            ipv6_host: string;
+            /** @description Нода выходит в интернет по IPv6: соединение по IPv6 прошло при последней проверке */
+            ipv6_ok: boolean;
             /**
              * Format: date-time
              * @description Когда нода последний раз отвечала (с запуска панели)
@@ -4488,8 +8067,19 @@ export interface components {
             mem_total: number;
             /** Format: int64 */
             mem_used: number;
+            /** @description Пресеты по умолчанию, которых сейчас нет на этой ноде */
+            missing_defaults?: string[];
+            /**
+             * @description Режим настройки ноды: auto — с дефолтными подключениями, manual — вручную по схеме, expert — расширенный
+             * @enum {string}
+             */
+            mode: "auto" | "manual" | "expert";
             /** @description Группа в подписке, например «🇳🇱 Нидерланды»; её флаг — префикс имён подключений */
             name: string;
+            /** @description Ближайшая оплата сегодня или позже, YYYY-MM-DD (UTC); нет — оплата не задана или разовая прошла */
+            next_payment?: string;
+            /** @description Порты адреса самого сервера, которые админ открыл клиентам этой ноды, кроме 80, 443 и, на ноде панели, портов панели и подписок: они открыты всегда */
+            own_ports: number[];
             /**
              * Format: double
              * @description Доля процессора самого процесса ноды (вся машина = 100); нет у нод до 0.5.0.4
@@ -4501,12 +8091,20 @@ export interface components {
             redirect_error?: string;
             /** @description Почему нода не смогла занять порт 443 */
             router_error?: string;
+            /** @description Протоколы REALITY ноды могут маскироваться под её собственный домен: нода сама отдаёт сайт с сертификатом домена (у ноды панели это панель). У удалённой ноды появляется, когда у неё есть домен с публичным сертификатом и версия 0.5.3.0 (или бета от 0.5.2.1-rc.16) */
+            self_steal: boolean;
+            /** @description Почему нода не смогла запустить свой сайт на loopback: порт занят другой программой */
+            self_steal_error?: string;
             /** @description IP или имя сервера, как его задали: по нему панель ходит в API ноды; пусто у своей ноды */
             server_host: string;
+            /** @description Протоколы REALITY за общим 443 могут маскироваться под одно имя: нода узнаёт клиента каждого по его ключу */
+            sni_by_key: boolean;
             /** @description Порт 443 ноды делят подключения по имени TLS (SNI-роутер) */
             sni_router: boolean;
             /** @enum {string} */
             status: "ok" | "error" | "unknown";
+            /** @description Метки ноды: свои слова админа, по ним фильтруют список */
+            tags: string[];
             tls?: components["schemas"]["NodeTLSView"];
             /**
              * Format: int64
@@ -4516,13 +8114,46 @@ export interface components {
             /** @description Как идёт или прошло обновление ноды */
             update?: components["schemas"]["UpdateStatus"];
             version?: string;
+            /** @description Трафик тарифа сервера за текущий период; только с billing.traffic_limit */
+            vps_traffic?: components["schemas"]["VPSTraffic"];
         };
         NodeKeyOutputBody: {
-            /** @description Команда установки на сервере ноды */
+            /** @description Команда установки на сервере ноды; ключа в ней нет: установщик спросит его сам */
             command: string;
             /** @description Ключ подключения ноды: показывается один раз */
             key: string;
             node: components["schemas"]["NodeInfo"];
+        };
+        NodeProfile: {
+            enabled: boolean;
+            /** Format: int64 */
+            profile_id: number;
+        };
+        NodeProfileView: {
+            /** Format: date-time */
+            created_at: string;
+            description: string;
+            /** Format: int64 */
+            id: number;
+            items: components["schemas"]["ProfileItem"][];
+            name: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        NodeRoutingProbeInputBody: {
+            /** @description EXT-<id> — внешний прокси (проверяется с этой ноды, даже если её правила его не используют); GRP-<id> и NODE-<id> — группа и нода выхода, которые уже есть в конфиге ноды */
+            target: string;
+        };
+        NodeRoutingPutInputBody: {
+            /** @description Профили ноды в нужном порядке; пустой список снимает все */
+            profiles: components["schemas"]["NodeProfile"][];
+        };
+        NodeRoutingView: {
+            /** @description Профили ноды по порядку: правила идут профиль за профилем */
+            profiles: components["schemas"]["NodeProfile"][];
+            /** @description Как роутинг применился на ноде, по её последнему ответу; нет — нода не ответила или старше роутинга */
+            status?: components["schemas"]["RoutingStatus"];
+            warnings: components["schemas"]["RoutingWarning"][];
         };
         NodeShare: {
             /**
@@ -4636,6 +8267,17 @@ export interface components {
             system: components["schemas"]["System"];
             version: string;
         };
+        Note: {
+            /** @enum {string} */
+            code: "fallback_fastest" | "balance_fastest" | "balance_random" | "balance_flat" | "select_first" | "chain_group_hop" | "chain_dialer_taken" | "proxy_unsupported" | "fingerprint_mlkem" | "rule_unsupported" | "list_unsupported" | "dns_policy_unsupported" | "category_missing" | "target_empty" | "section_renamed";
+            /** @enum {string} */
+            core: "mihomo" | "singbox" | "xray";
+            /** @description О чём заметка: группа, условие TYPE,VALUE или логическое правило, список, ключ политики DNS, сервер, geosite:NAME, цель node:<id>, inbound:<id>, proto:<тип> или раздел */
+            group: string;
+        };
+        NoteText: {
+            note: string;
+        };
         Notify: {
             expire_1d: boolean;
             expire_3d: boolean;
@@ -4643,16 +8285,40 @@ export interface components {
             traffic_100: boolean;
             traffic_90: boolean;
         };
+        OrderCustomFieldsInputBody: {
+            /** @description Все поля этого scope, каждое один раз, в том порядке, в каком их показывают карточки */
+            ids: number[];
+            /** @enum {string} */
+            scope: "user" | "node";
+        };
         OrderFoldersInputBody: {
             /** @description Все папки, каждая один раз, в том порядке, в каком их показывает список */
             ids: number[];
         };
-        OrderNodesInputBody: {
-            /** @description Все ноды панели, каждая один раз, в том порядке, в каком их серверы идут в подписках */
+        OrderGroupsInputBody: {
+            /** @description Все группы, каждая один раз, в том порядке, в каком их показывать */
             ids: number[];
+        };
+        OrderNodesInputBody: {
+            /** @description Все ноды панели, каждая один раз. Их серверы встают в подписках блоками в этом порядке, серверы одной ноды — как шли */
+            ids: number[];
+        };
+        OrderSectionsInputBody: {
+            /** @description Все разделы, каждый один раз, в том порядке, в каком они идут у клиентов */
+            ids: number[];
+        };
+        OrderServersInputBody: {
+            /** @description Все адреса подключений панели (host_id), каждый один раз, в том порядке, в каком серверы идут в подписках. Нода встаёт туда, где её первый сервер */
+            host_ids: number[];
+            /** @description Раздел каждого сервера из host_ids, на том же месте: id раздела или 0, если сервер без раздела. Не передан: разделы серверов не меняются */
+            section_ids?: number[];
         };
         OrderSubDocsInputBody: {
             /** @description Все инструкции в новом порядке */
+            ids: number[];
+        };
+        OrderTariffsInputBody: {
+            /** @description Все тарифы, кроме архивных, каждый один раз, в том порядке, в каком их видят покупатели в боте, Mini App и на сайте */
             ids: number[];
         };
         OverviewOutputBody: {
@@ -4675,6 +8341,39 @@ export interface components {
             users_active: number;
             /** Format: int64 */
             users_total: number;
+        };
+        OwnApp: {
+            /**
+             * @description Ядро приложения. Приложение на mihomo идёт за встроенными на mihomo, раньше остальных; другие идут после всех встроенных
+             * @enum {string}
+             */
+            family: "mihomo" | "xray" | "singbox" | "other";
+            /** @description Значок; без поля первая буква названия */
+            icon?: components["schemas"]["AppIcon"];
+            /** @description own- и от 1 до 12 букв a-z и цифр; его выбирает редактор, потом он не меняется */
+            id: string;
+            /** @description Ссылка, которая добавляет подписку, с теми же подстановками, что у встроенных: {url}, {url_enc}, {name}. Пустая ссылка: без кнопки «Добавить» */
+            link: string;
+            name: string;
+            /** @description Платформы приложения, хотя бы одна: ios, android, windows, macos, linux */
+            platforms: {
+                [key: string]: components["schemas"]["OwnPlatform"];
+            };
+        };
+        OwnPlatform: {
+            /**
+             * Format: int64
+             * @description Инструкция по шагам: id из GET /api/v1/sub-docs; 0 или нет поля: без инструкции
+             */
+            doc?: number;
+            /** @description Кнопки «Скачать» */
+            downloads?: components["schemas"]["AppDownload"][];
+            /** @description Подпись на языках страницы (ru, en); где перевода нет, note */
+            i18n?: {
+                [key: string]: components["schemas"]["NoteText"];
+            };
+            /** @description Подпись под названием */
+            note?: string;
         };
         PackageBody: {
             /**
@@ -4757,11 +8456,15 @@ export interface components {
             og: components["schemas"]["PageOG"];
         };
         PageAppList: {
+            /** @description id скрытых приложений */
             hidden: string[];
+            /** @description id приложений каталога (happ, koala…), которые идут первыми, в этом порядке; остальные идут за ними */
             order: string[];
         };
         PageApps: {
             android: components["schemas"]["PageAppList"];
+            /** @description Без кнопок «Скачать»: страница их не показывает и не получает их ссылок; инструкции остаются */
+            downloads_off?: boolean;
             ios: components["schemas"]["PageAppList"];
             linux: components["schemas"]["PageAppList"];
             macos: components["schemas"]["PageAppList"];
@@ -4805,6 +8508,10 @@ export interface components {
             to: string;
         };
         PageBlock: {
+            /** @description Заголовок и текст блока text на языках страницы (ru, en): посетитель видит свой язык, а где перевода нет, title и text */
+            i18n?: {
+                [key: string]: components["schemas"]["BlockText"];
+            };
             id: string;
             /** @description Блок links: кнопки-ссылки */
             links?: components["schemas"]["PageLink"][];
@@ -4818,6 +8525,10 @@ export interface components {
         };
         PageBrand: {
             emoji: string;
+            /** @description Строка под названием на языках страницы (ru, en): посетитель видит свой язык, а где перевода нет, subtitle */
+            i18n?: {
+                [key: string]: components["schemas"]["BrandText"];
+            };
             /**
              * @description letter — первая буква бренда, image — загруженный логотип, emoji, none — без значка
              * @enum {string}
@@ -4828,6 +8539,10 @@ export interface components {
         };
         PageLink: {
             emoji?: string;
+            /** @description Текст кнопки на языках страницы (ru, en); где перевода нет, label */
+            i18n?: {
+                [key: string]: components["schemas"]["LabelText"];
+            };
             label: string;
             /** @description https://, http:// или tg:// */
             url: string;
@@ -4869,11 +8584,46 @@ export interface components {
             /** @description Заголовок превью; пусто — бренд */
             title: string;
         };
+        PasskeyAddInputBody: {
+            /** @description Ответ navigator.credentials.create() в JSON (PublicKeyCredential.toJSON()) */
+            credential: unknown;
+            name: string;
+        };
+        PasskeyBeginInputBody: {
+            /** @description Пароль: без него украденная сессия добавила бы свой вход */
+            password: string;
+            /** @description Код из приложения, если включена 2FA */
+            totp?: string;
+        };
+        PasskeyLoginBeginOutputBody: {
+            /** @description Передаётся обратно в POST /auth/login/passkey */
+            ceremony: string;
+            /** @description Параметры WebAuthn для navigator.credentials.get() ({publicKey: …}, двоичные поля в base64url) */
+            options: unknown;
+        };
+        PasskeyLoginInputBody: {
+            ceremony: string;
+            /** @description Ответ navigator.credentials.get() в JSON (PublicKeyCredential.toJSON()) */
+            credential: unknown;
+        };
+        PasskeyOptionsOutputBody: {
+            /** @description Параметры WebAuthn для navigator.credentials.create() ({publicKey: …}, двоичные поля в base64url) */
+            options: unknown;
+        };
+        PasskeyView: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: int64 */
+            id: number;
+            /** Format: date-time */
+            last_used_at?: string;
+            name: string;
+        };
         PasswordInputBody: {
             current: string;
             /** @description Не короче 12 символов */
             new: string;
-            /** @description Отозвать и ключи API (по умолчанию да): другие сессии завершаются при смене пароля, ключ, выпущенный из угнанной сессии, пережил бы это */
+            /** @description Отозвать ключи API и ключи доступа (passkey), отвязать аккаунты GitHub и Telegram (по умолчанию да): другие сессии завершаются при смене пароля, а выпущенное или привязанное из угнанной сессии пережило бы это */
             revoke_keys?: boolean;
         };
         PatchAddonInputBody: {
@@ -4894,6 +8644,9 @@ export interface components {
             archived?: boolean;
             name?: string;
         };
+        PatchCustomFieldInputBody: {
+            label: string;
+        };
         PatchFiltersInputBody: {
             /** @description Весь исходящий фильтр */
             egress?: components["schemas"]["EgressFilter"];
@@ -4907,13 +8660,32 @@ export interface components {
             emoji?: string;
             name?: string;
         };
+        PatchGroupInputBody: {
+            /** @description Оформление целиком, с адресами; не передано — без изменений. Только из сессии администратора, не ключом API */
+            appearance?: components["schemas"]["GroupAppearanceBody"];
+            /** @enum {string} */
+            color?: "gray" | "red" | "orange" | "yellow" | "green" | "teal" | "blue" | "purple" | "pink";
+            /** @description Пустая строка убирает значок */
+            emoji?: string;
+            name?: string;
+            /** @description Не передан — без изменений. Действует сразу на всех клиентов группы */
+            servers?: components["schemas"]["GroupServersBody"];
+        };
         PatchInboundInputBody: {
             /** @description Нельзя включить, пока у подключения свой адрес (listen) */
             auto_port?: boolean;
             /** @description Нельзя включить, пока у подключения свой адрес (listen) */
             auto_sni?: boolean;
+            /** @description Свой TLS-сертификат подключения (PEM, режим Эксперт) */
+            cert_pem?: string;
+            /** @description Вернуть подключение на общий сертификат ноды */
+            clear_cert?: boolean;
+            /** @description Убрать экспертные переопределения клиентских конфигов */
+            clear_client_formats?: boolean;
             /** @description Куда подключаются клиенты: адрес, порт, SNI и Host прокси или CDN перед нодой; заменяет всё сразу */
             client?: components["schemas"]["ClientEndpoint"];
+            /** @description Переопределения клиентских конфигов по форматам (режим Эксперт) */
+            client_formats?: components["schemas"]["ClientFormats"];
             /** @description Шаблон листенера (YAML) */
             config?: string;
             dest?: string;
@@ -4925,8 +8697,16 @@ export interface components {
              * @description Для outbound=node: через какую ноду
              */
             exit_node_id?: number;
+            /** @description Структурированные поля протокола по схеме */
+            fields?: {
+                [key: string]: unknown;
+            };
             /** @description Отпечаток TLS у клиентов: из списка (chrome, firefox, safari, ios, android, edge, 360, qq, random, randomized) или своё — латиница, цифры, _; пусто — общий из настроек */
             fingerprint?: string;
+            /** @description Подключение в «Авто» подписки; false — только в списке и группе страны */
+            in_auto?: boolean;
+            /** @description Приватный ключ к своему сертификату подключения (PEM) */
+            key_pem?: string;
             /** @description Адрес, на котором нода слушает: пусто — все адреса, иначе один IP (127.0.0.1 — за nginx или HAProxy на том же сервере). Свой адрес выключает перенос порта */
             listen?: string;
             /**
@@ -4949,12 +8729,21 @@ export interface components {
             server_name?: string;
             /** @description Поставить за SNI-роутер ноды на 443 (true) или вернуть на свой порт (false) */
             sni443?: boolean;
+            /** @description Метки подключения целиком; пустой список снимает все */
+            tags?: string[];
             /** @description Тонкая настройка XHTTP целиком: пустое поле — значение ядра по умолчанию */
             xhttp?: components["schemas"]["XHTTPTuning"];
         };
+        PatchIngressListInputBody: {
+            /** @description Включить можно, пока сетей во включённых списках не больше max_total и вместе они закрывают не больше восьмой части интернета */
+            enabled?: boolean;
+            name?: string;
+            /** @description Другой адрес — другой список: прошлая загрузка удаляется, новая начинается сразу */
+            url?: string;
+        };
         PatchLegacyInputBody: {
             /** @enum {string} */
-            kind?: "marzban" | "pasarguard" | "remnawave" | "";
+            kind?: "marzban" | "pasarguard" | "remnawave" | "3xui" | "";
             path?: string;
             /** @description Секрет из таблицы jwt базы старой панели; пусто — убрать */
             secret?: string;
@@ -4964,12 +8753,29 @@ export interface components {
             api_allow?: string[];
             /** @description API ноды только с адресов панели; не для ноды панели */
             api_lockdown?: boolean;
+            /** @description Учёт сервера у хостера, целиком */
+            billing?: components["schemas"]["NodeBilling"];
             /**
              * Format: int64
              * @description Ширина канала ноды, Мбит/с в каждую сторону
              */
             channel_mbps?: number;
+            /** @description Удалить незанятые тарифными ограничениями подключения по умолчанию */
+            clear_defaults?: boolean;
+            /** @description Страна сервера ноды, код ISO из двух букв (NL, DE); пусто — не задана */
+            country?: string;
+            /** @description Досоздать недостающие подключения по умолчанию (для режима auto) */
+            create_defaults?: boolean;
+            /** @description Значения своих полей по ключу, только названные; пустая строка стирает значение */
+            custom_fields?: {
+                [key: string]: string;
+            };
             domain?: string;
+            /**
+             * @description Как трафик клиентов уходит с ноды в интернет; пусто или dual — как решит система
+             * @enum {string}
+             */
+            egress_ip_version?: "" | "dual" | "ipv4" | "ipv6" | "ipv4-prefer" | "ipv6-prefer";
             enabled?: boolean;
             /** @description Делить канал ноды поровну между теми, кто сейчас качает; нужен channel_mbps */
             fair_share?: boolean;
@@ -4977,15 +8783,35 @@ export interface components {
              * @description Заглушка для посторонних: протоколы с XHTTP, WebSocket или gRPC отдают её на чужие запросы вместо пустого 404, общий порт 443 — на домене ноды и на запросах без имени (сертификат ноды, TLS 1.2+, HSTS); пусто — нет
              * @enum {string}
              */
-            front_page?: "" | "maintenance" | "cats";
+            front_page?: "" | "maintenance" | "cats" | "custom";
             host?: string;
             /** @description Отвечать на HTTP (порт 80) редиректом 301 на https; не для ноды панели */
             http_redirect?: boolean;
+            /** @description Серверы ноды в «Авто» подписки; false — только в списке и группе страны */
+            in_auto?: boolean;
+            /** @description Публичный IPv6-адрес ноды для каскадов других нод, например 2a01:4f8::1; пусто — найденный нодой */
+            ipv6_host?: string;
+            /**
+             * @description Режим ноды: auto, manual или expert
+             * @enum {string}
+             */
+            mode?: "auto" | "manual" | "expert";
             name?: string;
+            /** @description Порты адреса самого сервера, которые открыть клиентам этой ноды, например свой DNS; файрвол сервера такие подключения не закрывает. Весь список целиком; пустой убирает все */
+            own_ports?: number[];
             /** @description Публичное имя ноды; пустое — не публиковать её в канале */
             public_name?: string;
+            /** @description Протоколы REALITY за общим 443 могут делить одно имя: нода узнаёт клиента каждого по его ключу */
+            sni_by_key?: boolean;
             /** @description SNI-роутер на 443: подключения с отметкой «через общий 443» слушают на loopback за ним */
             sni_router?: boolean;
+            /** @description Метки ноды целиком; пустой список снимает все */
+            tags?: string[];
+        };
+        PatchNodeProfileInputBody: {
+            description?: string;
+            items?: components["schemas"]["ProfileItem"][];
+            name?: string;
         };
         PatchPaymentSettingsInputBody: {
             allow_new?: boolean;
@@ -5020,6 +8846,13 @@ export interface components {
              * @description Тариф пробного периода; 0 — выключить
              */
             trial_tariff_id?: number;
+            website?: boolean;
+        };
+        PatchSectionInputBody: {
+            /** @description Не передано: без изменений */
+            name?: string;
+            /** @description Пустая строка убирает префикс; не передан: без изменений */
+            prefix?: string;
         };
         PatchSettingsInputBody: {
             /**
@@ -5033,7 +8866,9 @@ export interface components {
             acme_email?: string;
             any_port?: boolean;
             app_branding?: boolean;
+            auto_node_address?: boolean;
             auto_port?: boolean;
+            auto_public_host?: boolean;
             auto_sni?: boolean;
             brand?: string;
             /** @description #RRGGBB или пусто */
@@ -5044,10 +8879,15 @@ export interface components {
             client_fingerprint?: string;
             /** @enum {string} */
             default_lang?: "auto" | "ru" | "en";
+            /** @enum {string} */
+            default_node_mode?: "auto" | "manual" | "expert";
             device_binding?: boolean;
+            device_reports?: boolean;
             device_require_hwid?: boolean;
             device_unbind?: components["schemas"]["UnbindRules"];
             domain?: string;
+            /** @description Сохранить новый домен или адрес, не дожидаясь сертификата на него (обычно панель сначала получает сертификат, а старое имя работает дальше) */
+            force_domain?: boolean;
             /** @enum {string} */
             happ_crypt?: "off" | "api" | "local";
             happ_hide_settings?: boolean;
@@ -5055,23 +8895,28 @@ export interface components {
             /** @description happ://routing/…, auto — собрать из маршрутизации; пусто — не отдавать */
             happ_routing?: string;
             link_reissue?: components["schemas"]["ReissueRules"];
+            node_mode_wizard_done?: boolean;
             /** @description Пусто — по бренду */
             panel_app_name?: string;
             public_host?: string;
             /** Format: int64 */
             quiet_hour_utc?: number;
             /** @enum {string} */
-            site_template?: "" | "maintenance" | "cats";
-            /** @description До 10 строк: страница подписки и Mini App показывают их с переносами, приложения получают одну строку до 200 символов */
+            site_template?: "" | "maintenance" | "cats" | "custom";
+            /** @description До 10 строк: страница подписки и Mini App показывают их с переносами; INCY, Mikan, Kabosu и SMProxy получают до 5 строк, другие приложения одну строку; в приложения уходит до 200 символов */
             sub_announce?: string;
             /** @description https://… или tg://… */
             sub_announce_url?: string;
             /** @description Домен для ссылок подписки, отдельный от домена панели; пусто — убрать. Старые ссылки продолжают работать */
             sub_domain?: string;
+            sub_external?: boolean;
             sub_group_auto?: string;
             sub_group_main?: string;
             sub_inactive_server?: boolean;
             sub_inactive_text?: string;
+            /** Format: int64 */
+            sub_log_days?: number;
+            sub_payment_access?: components["schemas"]["PaymentAccess"];
             /**
              * Format: int64
              * @description Отдельный порт подписок на сервере панели; 0 — убрать. Ссылки переезжают на него, старые продолжают работать
@@ -5082,14 +8927,32 @@ export interface components {
             sub_routing?: "ru_direct" | "all" | "blocked";
             /** @description Свои правила Clash, до 500 строк; ошибка указывает номер строки */
             sub_rules?: string;
-            /** @description Свой профиль Clash; пусто — вернуть встроенный */
-            sub_template?: string;
             /** @description Переменные — см. SettingsView.sub_title */
             sub_title?: string;
+            sub_xray_json?: boolean;
             support_access?: boolean;
             /** @description https://… или tg://… */
             support_url?: string;
+            /** @enum {string} */
+            tls_fragment?: "off" | "record" | "tcp";
             wide_sni_scan?: boolean;
+        };
+        PatchSubSnippetInputBody: {
+            body?: string;
+            /** @enum {string} */
+            core?: "all" | "mihomo" | "singbox" | "xray";
+            description?: string;
+            name?: string;
+            slug?: string;
+        };
+        PatchSubTemplateInputBody: {
+            /** @description Новый текст; простой шаблон с ним становится шаблоном текстом */
+            body?: string;
+            /** @description true — шаблон ядра по умолчанию, false — у ядра снова встроенный профиль */
+            default?: boolean;
+            name?: string;
+            /** @description Новая маршрутизация; шаблон Clash текстом с ней становится простым. Вместе с body не передаётся */
+            routing?: components["schemas"]["TemplateRouting"];
         };
         PatchTelegramInputBody: {
             config?: components["schemas"]["Config"];
@@ -5121,6 +8984,10 @@ export interface components {
              */
             billing_day?: number;
             contact?: string;
+            /** @description Значения своих полей по ключу, только названные; пустая строка стирает значение */
+            custom_fields?: {
+                [key: string]: string;
+            };
             /** Format: int64 */
             device_limit?: number;
             /**
@@ -5137,6 +9004,11 @@ export interface components {
              * @description Положить в папку; 0 — убрать из папки
              */
             folder_id?: number;
+            /**
+             * Format: int64
+             * @description Своя группа клиента: от неё зависят серверы и адреса, которые он видит; 0 — убрать свою, клиент вернётся в группу тарифа
+             */
+            group_id?: number;
             /** @description Скрыть пользователя из списка или вернуть в него; доступ он не теряет */
             hidden?: boolean;
             inbounds?: number[];
@@ -5144,12 +9016,19 @@ export interface components {
             never_expires?: boolean;
             note?: string;
             /**
+             * @description Когда обнулять трафик этому клиенту: основной и групп со своим лимитом. Продление, смена тарифа и применение тарифа к выданным подпискам снова ставят сброс тарифа; с tariff_id в том же запросе действует этот. Начавшийся период остаётся: если по новому правилу он уже прошёл, трафик обнулится при ближайшей проверке
+             * @enum {string}
+             */
+            reset_strategy?: "none" | "month_start" | "period";
+            /**
              * Format: int64
              * @description Скорость, Мбит/с в каждую сторону
              */
             speed_limit?: number;
             /** @description Снять ограничение скорости */
             speed_unlimited?: boolean;
+            /** @description true — срок ждёт первого подключения (только у не подключавшегося, со сроком впереди: иначе 422 already_connected, no_term_end, term_ended); false — запустить ждущий срок сейчас. Дата окончания, заданная вручную (expires_at, never_expires), тоже запускает его и остаётся как задана */
+            starts_on_connect?: boolean;
             tags?: string[];
             /**
              * Format: int64
@@ -5159,6 +9038,29 @@ export interface components {
             /** Format: int64 */
             traffic_limit?: number;
             traffic_unlimited?: boolean;
+        };
+        PatchWebhookInputBody: {
+            allow_local?: boolean;
+            enabled?: boolean;
+            /** @description Пустой список — все события. Добавленные типы начинаются с этой минуты, если адрес ничего не должен; что ему должны, он получит */
+            events?: string[];
+            name?: string;
+            url?: string;
+        };
+        PaymentAccess: {
+            /** Format: int64 */
+            days: number;
+            /** @description Additional exact HTTPS hostnames, including any bank redirects */
+            domains: string[];
+            /**
+             * Format: int64
+             * @description 0 disables payment access; otherwise an enabled VLESS inbound without a traffic group
+             */
+            inbound_id: number;
+            /** Format: int64 */
+            speed_mbps: number;
+            /** Format: int64 */
+            traffic_mib: number;
         };
         PaymentSettingsView: {
             /** @description Новые люди могут купить подписку в боте; иначе — только продление */
@@ -5215,6 +9117,8 @@ export interface components {
              * @description Сколько пробных подписок выдано
              */
             trials: number;
+            /** @description Продажи и продление подписок в браузере; выключено по умолчанию */
+            website: boolean;
         };
         PaymentSettingsViewAvailableStruct: {
             /** @description Адаптеры маркетплейса, которые принимают оплату прямо сейчас */
@@ -5279,6 +9183,15 @@ export interface components {
             /** @description Применённые платежи за 30 дней */
             totals: components["schemas"]["PaymentTotal"][];
         };
+        PlatformEdit: {
+            /**
+             * Format: int64
+             * @description Инструкция по шагам: id из GET /api/v1/sub-docs; 0 или нет поля: без инструкции
+             */
+            doc?: number;
+            /** @description Свои кнопки «Скачать» вместо встроенных: пустой список убирает кнопки, без поля остаются встроенные */
+            downloads?: components["schemas"]["AppDownload"][];
+        };
         PoolInputBody: {
             name: string;
         };
@@ -5308,6 +9221,60 @@ export interface components {
             inbounds: string[];
             name: string;
         };
+        PostureApplyInputBody: {
+            /** @description Строки плана, как их показала панель */
+            changes: components["schemas"]["PostureChange"][];
+        };
+        PostureChange: {
+            /**
+             * @description Что меняется; у строки manual: что остаётся сделать самому
+             * @enum {string}
+             */
+            code: "panel_page" | "fragment" | "front_page" | "site" | "port" | "through_443" | "direct" | "router_on" | "router_by_key" | "router_off" | "api_lockdown" | "auto_off" | "disable" | "port_443_busy" | "port_443_panel" | "same_name" | "no_site" | "stranger_site" | "no_port" | "udp_ports" | "ssh_open";
+            /** @description После применения: почему не получилось */
+            error?: string;
+            inbound?: string;
+            /** Format: int64 */
+            inbound_id?: number;
+            /** @description Пресет этого сделать не может: строка для админа */
+            manual: boolean;
+            /**
+             * Format: int64
+             * @description Нода; 0: сама панель
+             */
+            node: number;
+            node_name?: string;
+            /** @description Изменение по желанию: применяется, только если админ его отметил */
+            optional?: boolean;
+            params?: {
+                [key: string]: string;
+            };
+        };
+        PostureOutputBody: {
+            /** @enum {string} */
+            current: "standard" | "secure" | "custom";
+            /**
+             * Format: int64
+             * @description Сколько изменений осталось до «Безопасного»
+             */
+            secure: number;
+            /**
+             * Format: int64
+             * @description Сколько изменений осталось до «Стандартного»
+             */
+            standard: number;
+        };
+        PosturePlanOutputBody: {
+            changes: components["schemas"]["PostureChange"][];
+        };
+        PresetEdit: {
+            /** @description Свой значок; без поля первая буква названия */
+            icon?: components["schemas"]["AppIcon"];
+            /** @description По платформам приложения: ios, android, windows, macos, linux */
+            platforms?: {
+                [key: string]: components["schemas"]["PlatformEdit"];
+            };
+        };
         Preview: {
             /** @description Пользователи, которых mikan не примет, с причиной */
             invalid: components["schemas"]["List"];
@@ -5331,6 +9298,25 @@ export interface components {
             /** Format: int64 */
             total: number;
         };
+        PreviewSubTemplateInputBody: {
+            /** @description Шаблон; пусто — встроенный профиль ядра */
+            body?: string;
+            /**
+             * @description Ядро профиля; для простого шаблона — любое: Clash, sing-box или Xray
+             * @enum {string}
+             */
+            core: "mihomo" | "singbox" | "xray";
+            /** @description Маршрутизация простого шаблона вместо body: встроенный профиль ядра, собранный из неё */
+            routing?: components["schemas"]["TemplateRouting"];
+            /** @description Начало нового шаблона вместо профиля: встроенный профиль Clash, где группы просят серверы сами (с routing — из этой маршрутизации), или пример для sing-box и Xray */
+            starter?: boolean;
+        };
+        PreviewSubTemplateOutputBody: {
+            /** @description Что sing-box и Xray делают с шаблоном Clash, которого не могут передать как есть: ближайший вид группы; сервер, правило, список, политика DNS или категория, которые они опускают. И цели правил и сервисов, у которых нет серверов (target_empty): они идут в главную группу */
+            notes: components["schemas"]["Note"][];
+            /** @description Что получит пользователь со всеми подключениями: профиль Clash (YAML), конфиг sing-box или список конфигов Xray (JSON); ключи — заглушки */
+            profile: string;
+        };
         ProbeView: {
             /** Format: date-time */
             checked_at: string;
@@ -5338,7 +9324,29 @@ export interface components {
             error?: string;
             /** @description Адрес, который видят сайты */
             ip?: string;
+            /**
+             * Format: int64
+             * @description Сколько шёл HTTPS-запрос проверки через выход, мс
+             */
+            latency_ms?: number;
             ok: boolean;
+        };
+        ProfileItem: {
+            config?: string;
+            dest?: string;
+            display_name?: string;
+            fields?: {
+                [key: string]: unknown;
+            };
+            port?: string;
+            preset?: string;
+            tags?: string[];
+            type?: string;
+        };
+        ProfileNode: {
+            enabled: boolean;
+            /** Format: int64 */
+            node_id: number;
         };
         PromoBody: {
             code: string;
@@ -5353,7 +9361,7 @@ export interface components {
             enabled: boolean;
             /**
              * Format: int64
-             * @description Unix time в секундах; значение не может быть в прошлом
+             * @description Unix time в секундах; новое значение не может быть в прошлом, прошедшее у кода можно оставить как есть
              */
             ends_at?: number;
             first_purchase_only: boolean;
@@ -5383,6 +9391,7 @@ export interface components {
              * @description Unix time в секундах
              */
             starts_at?: number;
+            /** @description Тарифы, на которые действует код (архивные тоже); пусто — на любой */
             tariff_ids: number[];
             /** @enum {string} */
             type: "days" | "traffic" | "percent" | "fixed";
@@ -5486,6 +9495,55 @@ export interface components {
             /** Format: int64 */
             successful_activations: number;
         };
+        ProtocolSchema: {
+            default_port: string;
+            fields: components["schemas"]["SchemaField"][];
+            network: string;
+            node_cert?: boolean;
+            secured?: boolean;
+            shared?: boolean;
+            title: string;
+            type: string;
+        };
+        PutAppIconInputBody: {
+            /** @description Картинка в base64: PNG, JPEG или WebP до 128 КБ, лучше квадратная. SVG не принимается */
+            data: string;
+        };
+        PutGroupImageInputBody: {
+            /** @description Картинка в base64: PNG, JPEG или WebP; логотип до 512 КБ, фон до 2 МБ. SVG не принимается */
+            data: string;
+        };
+        PutGroupPageInputBody: {
+            /** @description Своё название бренда группы; пусто — как у панели, не передано — как было */
+            brand?: string;
+            /** @description Свой цвет бренда группы, #RRGGBB; пусто — как у панели, не передано — как было */
+            brand_accent?: string;
+            config: components["schemas"]["Page"];
+        };
+        PutSiteFilterInputBody: {
+            /** @enum {string} */
+            action: "block-all" | "unblock-all" | "block" | "allow" | "clear";
+            domain: string;
+            /**
+             * Format: int64
+             * @description Клиент для личного правила
+             */
+            user_id?: number;
+        };
+        PutSitePageInputBody: {
+            /** @description Документ конструктора (JSON) */
+            doc: string;
+            /** @description Файлы сайта: страницы, шрифты, картинки */
+            files?: components["schemas"]["SiteFileBody"][];
+            /** @description Первая страница одним файлом без внешних запросов: её показывают протоколы нод и ноды старых версий. Не больше 1 МиБ (1048576 байт в UTF-8), больше — 422 site_html_too_large */
+            html: string;
+        };
+        PutSubAppsInputBody: {
+            /** @description Идентификаторы заблокированных приложений из списка */
+            blocked: string[];
+            /** @description Один ряд текста: приложение показывает его вместо серверов */
+            text: string;
+        };
         PutSubImageInputBody: {
             /** @description Картинка в base64: PNG, JPEG или WebP; логотип до 512 КБ, фон до 2 МБ. SVG не принимается */
             data: string;
@@ -5495,6 +9553,10 @@ export interface components {
             /** @description #RRGGBB или пусто */
             brand_accent?: string;
             config: components["schemas"]["Page"];
+        };
+        PutSubRulesInputBody: {
+            builtin: boolean;
+            rules: components["schemas"]["Rule"][];
         };
         PutTrafficDetailInputBody: {
             /** Format: int64 */
@@ -5538,6 +9600,42 @@ export interface components {
             home: boolean;
             network: string;
             ports: components["schemas"]["ReachPort"][];
+        };
+        ReadySubTemplate: {
+            author: string;
+            /** @description Свой шаблон mikan: панель собирает его из своих настроек, когда его загружают */
+            builtin: boolean;
+            /** @enum {string} */
+            core: "mihomo" | "singbox" | "xray";
+            id: string;
+            /** @description Лицензия текста шаблона, SPDX */
+            license: string;
+            name: string;
+            /** @description Откуда шаблон и списки, на которые он ссылается */
+            source: string;
+            /** @description Описание по-русски; панель переводит его по id */
+            summary: string;
+        };
+        ReadySubTemplateOutputBody: {
+            author: string;
+            /** @description Текст шаблона: для своего шаблона mikan собран из текущих настроек панели */
+            body: string;
+            /** @description Свой шаблон mikan: панель собирает его из своих настроек, когда его загружают */
+            builtin: boolean;
+            /** @enum {string} */
+            core: "mihomo" | "singbox" | "xray";
+            id: string;
+            /** @description Лицензия текста шаблона, SPDX */
+            license: string;
+            name: string;
+            /** @description Откуда шаблон и списки, на которые он ссылается */
+            source: string;
+            /** @description Описание по-русски; панель переводит его по id */
+            summary: string;
+        };
+        ReadySubTemplatesOutputBody: {
+            /** @description По ядрам, в порядке каталога */
+            templates: components["schemas"]["ReadySubTemplate"][];
         };
         RecordingInfo: {
             /**
@@ -5589,6 +9687,122 @@ export interface components {
             error?: "unreachable" | "unknown" | "no_ip";
             open?: boolean;
         };
+        ReissueResult: {
+            /**
+             * Format: int64
+             * @description День месяца, в который заканчивается срок (1–31); null — продление днями
+             */
+            billing_day: number | null;
+            /**
+             * Format: int64
+             * @description Привязанные устройства: с привязкой это занятые места
+             */
+            bound_devices: number;
+            contact: string;
+            /** Format: date-time */
+            created_at: string;
+            /** @description Свои поля админа (GET /api/v1/custom-fields) по ключу; поля без значения нет в объекте */
+            custom_fields: {
+                [key: string]: string;
+            };
+            /** Format: int64 */
+            device_limit: number | null;
+            /**
+             * @description Как считается лимит устройств: bound: привязанные устройства, online: любое число устройств, считаются только одновременно онлайн
+             * @enum {string}
+             */
+            device_mode: "bound" | "online";
+            /**
+             * Format: int64
+             * @description Группа, в которой клиент сейчас: своя (group_id) или его тарифа; null — ни в какой. От неё зависят серверы и адреса, которые он видит
+             */
+            effective_group_id: number | null;
+            /** Format: date-time */
+            expires_at: string | null;
+            /**
+             * Format: int64
+             * @description Папка пользователя; null — вне папок
+             */
+            folder_id: number | null;
+            /**
+             * Format: int64
+             * @description Своя группа клиента, заданная в карточке; null — группа его тарифа
+             */
+            group_id: number | null;
+            /** @description Скрыт из списка пользователей. Только прячет строку: подписка, оплата и ноды работают как у всех, счётчики обзора не меняются */
+            hidden: boolean;
+            /** Format: int64 */
+            id: number;
+            /** @description Разрешённые подключения; пусто — все */
+            inbounds: number[];
+            /** @description Старые ссылки подписки из панели, откуда импортирован пользователь. Только в карточке и не для ключа только на чтение: это тоже ссылка */
+            legacy?: components["schemas"]["LegacyLinks"];
+            name: string;
+            /** @description Следующий тариф: включится сам, когда кончится срок; null — нет */
+            next_tariff: components["schemas"]["NextTariffView"];
+            note: string;
+            online: boolean;
+            /** Format: date-time */
+            online_at: string | null;
+            online_ips: string[];
+            /**
+             * @description month_start — раз в месяц: в день оплаты, без него 1-го числа
+             * @enum {string}
+             */
+            reset_strategy: "none" | "month_start" | "period";
+            /** Format: date-time */
+            resets_at: string | null;
+            /**
+             * @description Откуда пользователь: admin — создан в панели или по ключу API, bot — куплен в боте, web — куплен на сайте, trial — пробный период бота, free — бесплатный тариф из бота или Mini App, import — перенесён из другой панели. Заполняется при создании, не меняется
+             * @enum {string}
+             */
+            source: "admin" | "bot" | "web" | "trial" | "free" | "import";
+            /**
+             * Format: int64
+             * @description Мбит/с в каждую сторону; null — без ограничения
+             */
+            speed_limit: number | null;
+            /** @description Срок ждёт первого подключения: до него стоит на месте, expires_at уходит вперёд вместе с часами (обновляется раз в 10 минут), подписка показывает весь срок */
+            starts_on_connect: boolean;
+            /** @enum {string} */
+            state: "active" | "expiring" | "limited" | "expired" | "disabled";
+            sub_url: string;
+            tags: string[];
+            /** Format: int64 */
+            tariff_id: number | null;
+            /** @description Только в карточке пользователя */
+            telegram?: components["schemas"]["TelegramLink"];
+            /**
+             * @description Только с notify_telegram, когда сообщение не ушло. tg_not_linked: к подписке не привязан Telegram; bot_off: бот выключен или не запущен; tg_blocked: Telegram отказал насовсем (клиент заблокировал бота или удалил аккаунт); tg_send_failed: другая ошибка или Telegram не ответил вовремя (тогда сообщение может прийти позже). Ссылка перевыпущена в любом случае
+             * @enum {string}
+             */
+            telegram_error?: "tg_not_linked" | "bot_off" | "tg_blocked" | "tg_send_failed";
+            /** @description Только с notify_telegram: Telegram принял сообщение с новой ссылкой */
+            telegram_notified?: boolean;
+            /**
+             * Format: date-time
+             * @description До какого времени действует бан блокировщика торрентов; null — бана нет
+             */
+            torrent_ban: string | null;
+            /** Format: int64 */
+            total_down: number;
+            /** Format: int64 */
+            total_up: number;
+            /**
+             * Format: int64
+             * @description Байты, оставшиеся в пакетах трафика основного лимита: тратятся после лимита тарифа
+             */
+            traffic_extra: number;
+            /**
+             * Format: int64
+             * @description Байты за период; null — без лимита
+             */
+            traffic_limit: number | null;
+            /** Format: int64 */
+            used_down: number;
+            /** Format: int64 */
+            used_up: number;
+        };
         ReissueRules: {
             /**
              * Format: int64
@@ -5602,6 +9816,19 @@ export interface components {
             limit: number;
             /** @description Подписчик не меняет ссылку сам, только админ */
             off?: boolean;
+        };
+        ReissueUserInputBody: {
+            /** @description Прислать клиенту новую ссылку в Telegram, если к подписке привязан аккаунт; что вышло, скажут telegram_notified и telegram_error. Оператору поддержки, которому не открыты подписчики, недоступно (403 support_denied) */
+            notify_telegram?: boolean;
+        };
+        RemovalRules: {
+            /**
+             * Format: int64
+             * @description Через сколько дней после конца срока и последнего подключения
+             */
+            days: number;
+            /** @description Удалять неактивные подписки сами */
+            on: boolean;
         };
         RenameDeviceInputBody: {
             /** @description Своё имя устройства, до 40 символов одной строкой; пустое — вернуть имя от приложения */
@@ -5618,13 +9845,91 @@ export interface components {
             failed: components["schemas"]["List"];
             /**
              * Format: int64
-             * @description Старые ссылки и ключи, заведённые этим импортом
+             * @description Пользователи, чьи старые ссылки заведены этим импортом
              */
             links: number;
             /** @description Перенесены без старой ссылки: её токен слишком короткий, чтобы быть секретом */
             no_link: components["schemas"]["List"];
             /** @description Имена, которые уже есть в mikan: эти пользователи не перенесены */
             skipped: components["schemas"]["List"];
+        };
+        ReportCounts: {
+            /**
+             * Format: int64
+             * @description Средняя задержка там, где подключение работало, мс. Нет, если приложения её не сообщили
+             */
+            avg_ms?: number;
+            /**
+             * Format: int64
+             * @description Из failed: в том же отчёте работали два других подключения ноды, одно из них по тому же транспорту (TCP или UDP). Не работало только это. Одна подписка учитывается здесь не чаще раза в 10 минут, сколько бы у неё ни было устройств
+             */
+            blocked: number;
+            /**
+             * Format: int64
+             * @description Имя сервера не разрешилось
+             */
+            dns: number;
+            /**
+             * Format: int64
+             * @description Отчёты, где подключение не работало: timeout, reset, refused, tls, dns и other вместе
+             */
+            failed: number;
+            /**
+             * Format: date-time
+             * @description Последний учтённый отчёт
+             */
+            last_at?: string;
+            /**
+             * Format: int64
+             * @description Отчёты, где подключение работало
+             */
+            ok: number;
+            /**
+             * Format: int64
+             * @description Другая ошибка
+             */
+            other: number;
+            /**
+             * Format: int64
+             * @description Порт отказал в соединении
+             */
+            refused: number;
+            /**
+             * Format: int64
+             * @description Соединение оборвали
+             */
+            reset: number;
+            /**
+             * Format: int64
+             * @description Нет ответа вовремя
+             */
+            timeout: number;
+            /**
+             * Format: int64
+             * @description Не прошло рукопожатие TLS (REALITY)
+             */
+            tls: number;
+        };
+        ResetConnectionsInputBody: {
+            /**
+             * Format: int64
+             * @description Чьи ключи: не передано — все ключи пользователя; 0 — общие ключи пользователя; иначе привязанное устройство (device_id из списка онлайн)
+             */
+            device_id?: number;
+            /**
+             * Format: int64
+             * @description Нода; 0 или не передано — все ноды
+             */
+            node_id?: number;
+        };
+        ResetConnectionsOutputBody: {
+            /**
+             * Format: int64
+             * @description Сколько соединений закрыто на всех нодах
+             */
+            closed: number;
+            /** @description Как прошло на каждой ноде; нода, которая сбрасывать не умеет или не ответила, не делает ошибкой весь запрос */
+            nodes: components["schemas"]["ConnResetView"][];
         };
         ResetPathOutputBody: {
             admin_url: string;
@@ -5670,6 +9975,14 @@ export interface components {
             name: string;
             name_en: string;
         };
+        RouteStep: {
+            /** Format: int64 */
+            profile_id: number;
+            /** @enum {string} */
+            result: "match" | "miss" | "skip" | "unknown_geo";
+            /** Format: int64 */
+            rule_id: number;
+        };
         RouteStruct: {
             /** @enum {string} */
             mode: "direct" | "node" | "proxy";
@@ -5680,6 +9993,46 @@ export interface components {
             node_id?: number;
             /** @description socks5://user:pass@host:port, http://… или https://…; не передан — прежний (mode=proxy) */
             proxy?: string;
+        };
+        RouteTarget: {
+            /** Format: int64 */
+            id?: number;
+            /** @enum {string} */
+            kind: "direct" | "warp" | "node" | "ext" | "group" | "reject";
+            name: string;
+        };
+        RouteTestInput: {
+            /** @description Домен или IP-адрес, куда идёт клиент */
+            host: string;
+            /**
+             * Format: int64
+             * @description Подключение ноды, через которое пришёл клиент; 0 — любое
+             */
+            inbound_id?: number;
+            /** @enum {string} */
+            network: "tcp" | "udp";
+            /** Format: int64 */
+            port: number;
+            /**
+             * Format: int64
+             * @description Клиент; 0 — без клиента
+             */
+            user_id?: number;
+        };
+        RouteTestResult: {
+            /** @description Выход в конфиге ноды: DIRECT, WARP, REJECT, NODE-<id>, EXT-<id>, GRP-<id> */
+            outbound: string;
+            /** Format: int64 */
+            profile_id?: number;
+            /** @description Адреса домена, как их видит панель, для правил по IP */
+            resolved?: string[];
+            /** Format: int64 */
+            rule_id?: number;
+            /** @enum {string} */
+            stage: "private" | "smtp" | "egress" | "routing" | "exit" | "warp" | "default";
+            target: components["schemas"]["RouteTarget"];
+            /** @description Правила роутинга ноды по порядку, до сработавшего */
+            trace: components["schemas"]["RouteStep"][];
         };
         Routes: {
             direct?: string[];
@@ -5696,8 +10049,6 @@ export interface components {
             services: components["schemas"]["RouteService"][];
         };
         RoutesPreviewInputBody: {
-            /** @description Встроенный профиль с этими sub_routing и sub_routes как начало своего: без серверов, группы просят их сами */
-            starter?: boolean;
             /** @description Имя группы автовыбора вместо сохранённого */
             sub_group_auto?: string;
             /** @description Имя главной группы вместо сохранённого */
@@ -5707,12 +10058,137 @@ export interface components {
             sub_routing: "ru_direct" | "all" | "blocked";
             /** @description Свои правила вместо сохранённых */
             sub_rules?: string;
-            /** @description Свой профиль Clash: показать его вместо встроенного */
-            sub_template?: string;
         };
         RoutesPreviewOutputBody: {
+            /** @description Что ядра sing-box и Xray делают с профилем, которого не могут передать как есть: ближайший вид группы; сервер, правило, список, политика DNS или категория, которые они опускают. И цели правил и сервисов, у которых нет серверов (target_empty): они идут в главную группу */
+            notes: components["schemas"]["Note"][];
             /** @description Профиль Clash (YAML) пользователя со всеми подключениями; ключи — заглушки */
             profile: string;
+        };
+        RoutingGeoNamesOutputBody: {
+            /** @description Категории geosite или коды geoip загруженной базы, по алфавиту */
+            names: string[];
+        };
+        RoutingGeoRefreshInputBody: {
+            /** @description geosite, geoip; пусто — обе */
+            kinds?: string[];
+        };
+        RoutingProfile: {
+            /** Format: int64 */
+            created_at: number;
+            description: string;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** @description Ноды, которым назначен профиль */
+            nodes: components["schemas"]["ProfileNode"][];
+            rules: components["schemas"]["RoutingRule"][];
+            /** Format: int64 */
+            updated_at: number;
+        };
+        RoutingProfileInput: {
+            description?: string;
+            name: string;
+        };
+        RoutingRule: {
+            /** Format: int64 */
+            created_at: number;
+            enabled: boolean;
+            /** Format: int64 */
+            id: number;
+            match: components["schemas"]["RuleMatch"];
+            name: string;
+            note: string;
+            /** Format: int64 */
+            profile_id: number;
+            /** Format: int64 */
+            sort: number;
+            /**
+             * Format: int64
+             * @description Нода, внешний прокси или группа для node, ext, group
+             */
+            target_id?: number;
+            /** @enum {string} */
+            target_kind: "direct" | "warp" | "node" | "ext" | "group" | "reject";
+            /** Format: int64 */
+            updated_at: number;
+        };
+        RoutingRuleInput: {
+            enabled: boolean;
+            match: components["schemas"]["RuleMatch"];
+            name?: string;
+            note?: string;
+            /** Format: int64 */
+            target_id?: number;
+            /** @enum {string} */
+            target_kind: "direct" | "warp" | "node" | "ext" | "group" | "reject";
+        };
+        RoutingRuleOrderInputBody: {
+            /** @description Все правила профиля в новом порядке */
+            ids: number[];
+        };
+        RoutingSkip: {
+            name?: string;
+            /** @enum {string} */
+            reason: "geo_missing" | "target_missing" | "invalid" | "ext_private" | "test_url_private";
+            /** Format: int64 */
+            rule?: number;
+        };
+        RoutingStatus: {
+            geo?: {
+                [key: string]: string;
+            };
+            /** Format: int64 */
+            rules: number;
+            skipped?: components["schemas"]["RoutingSkip"][];
+            sniffing?: boolean;
+        };
+        RoutingWarning: {
+            /**
+             * @description node_outdated — версия ноды не знает серверный роутинг; node_offline — нода не отвечает; geo_pending — на ноде ещё нет нужной geo-базы
+             * @enum {string}
+             */
+            code: "node_outdated" | "node_offline" | "geo_pending";
+            /**
+             * @description geo_pending: какой базы нет
+             * @enum {string}
+             */
+            kind?: "geosite" | "geoip";
+        };
+        Rule: {
+            do: components["schemas"]["Action"];
+            enabled: boolean;
+            name: string;
+            when: components["schemas"]["Group"];
+        };
+        RuleMatch: {
+            /** @description Части имени: google */
+            domain_keywords?: string[];
+            /** @description Домены с поддоменами: example.com */
+            domain_suffixes?: string[];
+            /** @description Точные имена: example.com (без поддоменов) */
+            domains?: string[];
+            /** @description Порты и диапазоны: 443, 1000-2000 */
+            dst_ports?: string[];
+            /** @description Коды geoip: ru, private, telegram */
+            geoips?: string[];
+            /** @description Категории geosite: youtube, category-ads-all, google@cn */
+            geosites?: string[];
+            /** @description Группы серверов, в которых клиент */
+            group_ids?: number[];
+            /** @description Подключения (протоколы) нод; на ноде правило видит только её подключения */
+            inbound_ids?: number[];
+            /** @description Перевернуть условия по адресу, порту и сети: правило сработает на весь остальной трафик. Подключения и клиенты правило по-прежнему сужают; нужно хотя бы одно условие по адресу, порту или сети */
+            invert?: boolean;
+            /** @description Сети и адреса: 203.0.113.0/24, 2001:db8::1 */
+            ip_cidrs?: string[];
+            /**
+             * @description Только TCP или только UDP; пусто — оба
+             * @enum {string}
+             */
+            network?: "tcp" | "udp";
+            tariff_ids?: number[];
+            user_ids?: number[];
         };
         RussiaPort: {
             /** @description api или имя подключения */
@@ -5732,20 +10208,58 @@ export interface components {
             /** @enum {string} */
             verdict: "ok" | "partial" | "blocked" | "down";
         };
+        SNIClashView: {
+            /**
+             * @description Что поможет: by_key — включить у ноды «Одно имя для протоколов REALITY», update — обновить ноду (она старше этой настройки), name — дать подключению другое имя
+             * @enum {string}
+             */
+            fix: "by_key" | "update" | "name";
+            /** @description Подключения ноды, которые спрашивают то же имя за общим 443 */
+            with: string[];
+        };
         ScanTargetsOutputBody: {
             /** @description Адрес сервера, вокруг которого искали */
             ip: string;
             results: components["schemas"]["Result"][];
             /** Format: int64 */
             scanned: number;
-            /** @description Свой домен с сертификатом панели */
+            /** @description Свой домен ноды на её сайте: у ноды панели — сама панель, у удалённой — сайт ноды на loopback */
             self_steal?: components["schemas"]["Result"];
+        };
+        SchemaField: {
+            default?: unknown;
+            fields?: components["schemas"]["SchemaField"][];
+            key: string;
+            kind: string;
+            /** Format: int64 */
+            max?: number;
+            /** Format: int64 */
+            min?: number;
+            options?: string[];
+            placeholder?: string;
+            required?: boolean;
+            when?: components["schemas"]["FieldWhen"];
+        };
+        SectionView: {
+            /** Format: int64 */
+            id: number;
+            /** @description Заголовок раздела у клиентов; в Clash и sing-box это имя его группы */
+            name: string;
+            /** @description Префикс перед именами серверов раздела в ссылках и Xray JSON, где групп нет; пустая строка, если префикса нет */
+            prefix: string;
+        };
+        SeedNodeDefaultsOutputBody: {
+            created: components["schemas"]["InboundView"][];
+            node: components["schemas"]["NodeInfo"];
         };
         Servers: {
             auto?: string;
             /** Format: int64 */
             interval?: number;
+            mihomo?: components["schemas"]["MihomoServers"];
             no_countries?: boolean;
+            singbox?: components["schemas"]["SingBoxServers"];
+            xray?: components["schemas"]["XrayServers"];
         };
         ServersBody: {
             /** @description Все серверы; false — только выбранные, хотя бы одна нода или протокол */
@@ -5824,13 +10338,19 @@ export interface components {
             acme_eab_kid: string;
             /** @description E-mail для центра сертификации; ZeroSSL привязывает к нему аккаунт */
             acme_email: string;
+            /** @description Последняя проверка адреса сервера: ведёт ли он на эту панель */
+            address_check?: components["schemas"]["AddressStatus"];
             admin_url: string;
             /** @description Когда запасные порты (2053, 2083…) заняты, панель сама берёт любой свободный из 20000-32767: для нового подключения без порта и при автопереносе. Эти порты установщик в файрволе не открывает */
             any_port: boolean;
             /** @description Брендинг в приложениях, читающих операторские заголовки (ClashFest, SlothClash): название, логотип, цвет, ссылки */
             app_branding: boolean;
+            /** @description Панель сама переносит удалённую ноду на новый IP, когда не может достучаться до неё по старому, а нода прислала hello с нового и ответила там */
+            auto_node_address: boolean;
             /** @description Переносить подключение на другой порт, если клиенты перестали до него доходить */
             auto_port: boolean;
+            /** @description Панель сама сохраняет новый «Адрес сервера» (IP), когда сохранённый перестал вести на неё, а новый проверен: хостер сменил IP, панель переехала */
+            auto_public_host: boolean;
             /** @description Менять сайт маскировки REALITY, если он перестал подходить */
             auto_sni: boolean;
             brand: string;
@@ -5846,13 +10366,22 @@ export interface components {
              * @enum {string}
              */
             default_lang: "auto" | "ru" | "en";
+            /**
+             * @description Режим нод по умолчанию при добавлении новой ноды: auto, manual или expert
+             * @enum {string}
+             */
+            default_node_mode: "auto" | "manual" | "expert";
             /** @description Привязывать подписку к устройствам: у каждого устройства свои ключи */
             device_binding: boolean;
+            /** @description Принимать отчёты приложений mikan (Mikan, Kabosu): какие серверы у них не работают и в какой сети. Их видно по нодам, автоподбор учитывает их рядом с активностью устройств. Выключено: приложения получают 404, автоподбор отчёты не учитывает */
+            device_reports: boolean;
             /** @description Не выдавать подписку приложениям без ID устройства (иначе они вместе занимают одно место) */
             device_require_hwid: boolean;
             /** @description Сколько устройств подписчик может отвязать сам и через сколько отвязанное может вернуться */
             device_unbind: components["schemas"]["UnbindRules"];
             domain: string;
+            /** @description Прежние домены панели и подписок (и адрес панели, у которой не было домена): старые ссылки, вебхуки и ключи нод работают через них, пока имя ведёт на сервер */
+            former_domains: components["schemas"]["FormerStatus"][];
             /**
              * @description Шифрованная ссылка для кнопки Happ: off — обычная happ://add/, api — через сервис Happ (адрес подписки уходит на crypto.happ.su), local — панель шифрует сама
              * @enum {string}
@@ -5866,6 +10395,8 @@ export interface components {
             happ_routing: string;
             /** @description Как часто подписчик может сменить свою ссылку подписки сам (бот и Mini App) */
             link_reissue: components["schemas"]["ReissueRules"];
+            /** @description Пройден ли выбор режима после установки */
+            node_mode_wizard_done: boolean;
             /** @description Название панели, установленной как приложение (ярлык на рабочем столе, в меню, на главном экране); пусто — бренд, без бренда — mikan */
             panel_app_name: string;
             /** Format: int64 */
@@ -5880,11 +10411,13 @@ export interface components {
             rule_targets: string[];
             /** @description В data/panel/www есть своя страница: шаблон не действует */
             site_own: boolean;
+            /** @description Своя заглушка из конструктора сохранена: её можно выбрать (custom) */
+            site_page: boolean;
             /**
              * @description Первая страница по адресу панели для посторонних: пусто — ответ 404, maintenance — технические работы, cats — котики-кликер
              * @enum {string}
              */
-            site_template: "" | "maintenance" | "cats";
+            site_template: "" | "maintenance" | "cats" | "custom";
             /** @description Объявление над профилем в приложениях (заголовок announce): Happ и v2RayTun показывают его под названием подписки; пусто — нет. Те же переменные, что в sub_title */
             sub_announce: string;
             /** @description Куда ведёт нажатие на объявление */
@@ -5894,6 +10427,8 @@ export interface components {
             sub_certificate?: components["schemas"]["Status"];
             /** @description Свой домен для ссылок подписки; пусто — адрес панели */
             sub_domain: string;
+            /** @description Домен подписки обслуживает внешний mikan-sub */
+            sub_external: boolean;
             /** @description Группа автовыбора самого быстрого подключения */
             sub_group_auto: string;
             /** @description Главная группа в Clash-приложениях */
@@ -5902,6 +10437,14 @@ export interface components {
             sub_inactive_server: boolean;
             /** @description Свой текст этой записи; пусто — свой по причине. Переменные как в названии подписки */
             sub_inactive_text: string;
+            /** @description Установка или обновление внешнего mikan-sub. Добавьте --domain с доменом подписок */
+            sub_install_command?: string;
+            /**
+             * Format: int64
+             * @description Сколько дней хранится журнал запросов подписок: время, адрес, приложение, сработавшее правило, ответ; 0 — журнал выключен
+             */
+            sub_log_days: number;
+            sub_payment_access: components["schemas"]["PaymentAccess"];
             /**
              * Format: int64
              * @description Отдельный порт подписок; 0 — порт панели. Порт панели отдаёт подписки в любом случае
@@ -5909,24 +10452,41 @@ export interface components {
             sub_port: number;
             /** @description sub_port_busy — сохранённый порт занят на сервере, подписки пока идут через порт панели */
             sub_port_error?: string;
-            /** @description Куда идут сервисы (services: id → vpn, direct, block или node:<id>), какие приложения и сайты идут мимо VPN (direct) и свои DNS (dns). Каталог — GET /api/v1/settings/routes/catalog */
+            /** @description Куда идут сервисы (services: id → vpn, direct, block, node:<id>, inbound:<id> или proto:<тип>), какие приложения и сайты идут мимо VPN (direct) и свои DNS (dns). Каталог — GET /api/v1/settings/routes/catalog */
             sub_routes: components["schemas"]["Routes"];
             /**
              * @description Маршруты в Clash-приложениях: ru_direct — российские сайты и IP напрямую по геобазам mihomo, all — всё через VPN, blocked — через VPN только заблокированное (списки privWL-clash), остальное напрямую
              * @enum {string}
              */
             sub_routing: "ru_direct" | "all" | "blocked";
-            /** @description Свои правила Clash: по строке TYPE,VALUE,TARGET[,no-resolve]; # — комментарий */
+            /** @description Свои правила Clash: по строке TYPE,VALUE,TARGET[,no-resolve] или логическое AND/OR/NOT,((TYPE,VALUE),(TYPE,VALUE)),TARGET; TARGET — DIRECT, REJECT, REJECT-DROP, PROXY, группа, node:<id>, inbound:<id> или proto:<тип>; # — комментарий */
             sub_rules: string;
-            /** @description Свой профиль Clash (YAML) вместо встроенного для приложений на mihomo; пусто — встроенный. Серверы панель подставляет сама: в proxies и в группы с include-all-proxies или mikan: {nodes, types} */
-            sub_template: string;
             /** @description Название подписки в приложениях (заголовок profile-title); пусто — бренд. Переменные: {brand} — бренд, {name} — имя пользователя, {date} — дата окончания (ДД.ММ.ГГГГ, МСК), {days} — дней осталось, {used} — израсходовано, {left} — осталось трафика, {total} — всего, {devices} — привязанные устройства (2/3); без срока или лимита — ∞ */
             sub_title: string;
+            /** @description Happ и INCY получают полные конфиги Xray (JSON) вместо ссылок: маршрутизация, DNS и «Авто» панели доходят до них; запрос с ?format= получает свой формат в любом случае */
+            sub_xray_json: boolean;
             /** @description Разрешить доступ для поддержки (Настройки → Безопасность). Выключено: новый доступ не выдать, действующий закрывается. MIKAN_SUPPORT_ACCESS=off в .env сервера выключает его независимо от этой настройки */
             support_access: boolean;
             support_url: string;
+            /**
+             * @description Дробить TLS ClientHello клиентов по умолчанию, у всех подходящих адресов, где не задано своё: off — не дробить, record — на TLS-записи одним пакетом, tcp — каждую запись отдельным TCP-пакетом с паузой
+             * @enum {string}
+             */
+            tls_fragment: "off" | "record" | "tcp";
             /** @description Искать сайты маскировки REALITY не только в /24 ноды, но и в соседних /24 её /16, до 20 найденных сайтов или 2 минут. Много подключений: хостер может принять это за сканирование сети */
             wide_sni_scan: boolean;
+        };
+        SingBoxServers: {
+            /**
+             * Format: int64
+             * @description Секунды между проверками, 30–86400; 0 — общая настройка
+             */
+            interval?: number;
+            /**
+             * Format: int64
+             * @description Миллисекунды, 0–5000; 0 — 50
+             */
+            tolerance?: number;
         };
         SiteBytes: {
             /** Format: int64 */
@@ -5935,6 +10495,41 @@ export interface components {
             site: string;
             /** Format: int64 */
             up: number;
+        };
+        SiteFileBody: {
+            /** @description Содержимое файла (base64) */
+            data: string;
+            /** @description Путь внутри сайта: index.html, about.html, fonts/inter-latin.woff2 */
+            path: string;
+            /** @enum {string} */
+            type: "text/html" | "font/woff2" | "image/jpeg" | "image/png" | "image/webp";
+        };
+        SiteFilterOverride: {
+            allow: boolean;
+            domain: string;
+            /** Format: int64 */
+            user_id: number;
+        };
+        SitePageOutputBody: {
+            /** @description Документ конструктора (JSON), как он был сохранён; пусто: своей страницы ещё нет */
+            doc: string;
+            /**
+             * Format: int64
+             * @description Наибольший размер всех файлов сайта в байтах
+             */
+            max: number;
+            /**
+             * Format: int64
+             * @description Сколько страниц у сохранённого сайта
+             */
+            pages: number;
+            /** @description Зерно установки для конструктора: от него зависят сайты и блоки по умолчанию */
+            seed: string;
+            /**
+             * Format: int64
+             * @description Размер сохранённого сайта в байтах (все файлы); 0: его нет
+             */
+            size: number;
         };
         SourceSkipView: {
             /** @description Идентификатор записи, как его написал источник */
@@ -6048,10 +10643,30 @@ export interface components {
             /** @description Сертификат публично доверенный для адреса панели */
             trusted?: boolean;
         };
+        SubAppView: {
+            blocked: boolean;
+            /** @enum {string} */
+            family: "mihomo" | "xray" | "singbox" | "stash" | "other";
+            /** @description Остальные приложения этого семейства, у которых нет своей строки */
+            generic: boolean;
+            id: string;
+            name: string;
+        };
+        SubAppsView: {
+            apps: components["schemas"]["SubAppView"][];
+            /** @description Что увидит заблокированное приложение: свой текст или встроенный на языке панели */
+            preview: string;
+            /** @description Свой текст записи заблокированного приложения; пусто — встроенный */
+            text: string;
+        };
         SubDocBody: {
             /** @description Markdown: заголовки #, списки, **жирный**, *курсив*, код в обратных кавычках, [ссылки](https://…), картинки ![](https://…) */
             body: string;
             emoji: string;
+            /** @description Заголовок и текст на языках страницы (ru, en), по тем же правилам. Без поля PUT оставляет переводы, какие были; {} их убирает */
+            i18n?: {
+                [key: string]: components["schemas"]["DocText"];
+            };
             /** @enum {string} */
             platform: "ios" | "android" | "windows" | "macos" | "linux" | "";
             published: boolean;
@@ -6061,6 +10676,10 @@ export interface components {
             /** @description Markdown */
             body: string;
             emoji: string;
+            /** @description Заголовок и текст на языках страницы (ru, en): посетитель видит свой язык, а где перевода нет, title и body */
+            i18n?: {
+                [key: string]: components["schemas"]["DocText"];
+            };
             /** Format: int64 */
             id: number;
             /** @description ios, android, windows, macos, linux; пусто — для всех */
@@ -6074,6 +10693,72 @@ export interface components {
         SubDocsOutputBody: {
             items: components["schemas"]["SubDocView"][];
         };
+        SubLogItem: {
+            /** @description User-Agent */
+            agent: string;
+            /** @description Идентификатор известного приложения; пусто — неизвестное */
+            app: string;
+            app_name: string;
+            /** Format: date-time */
+            at: string;
+            /** @description Формат ответа; пусто — запрос отклонён правилом */
+            format: string;
+            ip: string;
+            /** @enum {string} */
+            outcome: "served" | "stub" | "blocked" | "dropped";
+            /** @description Что решило: имя правила, builtin:ssr, builtin:old, apps; пусто — ничего */
+            rule: string;
+        };
+        SubOrderItem: {
+            /** @description Адрес для клиентов; пусто — адрес ноды */
+            address: string;
+            /** @description Клиенты ходят через CDN */
+            cdn: boolean;
+            /** @description Адрес по умолчанию: тот, что задаёт само подключение */
+            default: boolean;
+            /** @description Адрес выдают не всем: только части статусов подписки, только пробным или всем, кроме них, или по группам клиентов */
+            for_some: boolean;
+            /**
+             * Format: int64
+             * @description Адрес подключения для клиентов: его id в порядке, который сохраняют
+             */
+            host_id: number;
+            /**
+             * Format: int64
+             * @description Подключение (протокол), чей это адрес
+             */
+            inbound_id: number;
+            /** @description Имя сервера в приложении клиента, которому доступно всё; переменные — как написаны. У сервера, который клиенты сейчас не получают, — его собственное имя или имя подключения, без флага ноды */
+            name: string;
+            /** Format: int64 */
+            node_id: number;
+            /**
+             * Format: int64
+             * @description Порт для клиентов; 0 — порт подключения
+             */
+            port: number;
+            /**
+             * Format: int64
+             * @description Раздел, в котором сервер у клиентов (id); 0: без раздела
+             */
+            section_id: number;
+            /** @description Клиенты получают этот сервер сейчас: подключение и нода включены */
+            served: boolean;
+        };
+        SubPageAppsView: {
+            /** @description Что админ изменил у приложений и его свои приложения */
+            apps: components["schemas"]["AppsConfig"];
+            /** @description Каталог каждой страницы: встроенные приложения с правками, затем свои, по платформам, в порядке по умолчанию. Страница упорядочивает и скрывает их своими списками (config.apps) */
+            catalog: components["schemas"]["AppCatalog"];
+            /** @description Загруженные картинки значков, по id приложения */
+            icons: {
+                [key: string]: components["schemas"]["PageAsset"];
+            };
+            /** @description Встроенные приложения без правок: к ним ведёт «Сбросить» */
+            presets: components["schemas"]["AppCatalog"];
+            /** @description Сохранённый документ не читается (его правили вручную или записала более новая версия): apps пуст, страницы показывают встроенные приложения, а PUT заменит документ */
+            unreadable?: boolean;
+        };
         SubPageView: {
             background?: components["schemas"]["PageAsset"];
             /** @description Название бренда (settings.brand) */
@@ -6084,6 +10769,270 @@ export interface components {
             /** @description Страница по умолчанию — к ней ведёт «Сбросить» */
             defaults: components["schemas"]["Page"];
             logo?: components["schemas"]["PageAsset"];
+        };
+        SubPreview: {
+            /** @description Известное приложение по User-Agent; пусто — неизвестное */
+            app_id: string;
+            app_name: string;
+            /** @description Тело ответа: профиль с ключами-заглушками, ссылки — раскрытыми из base64; токен ссылки скрыт. Пусто для страницы подписки */
+            body: string;
+            /** @description Тело длиннее 2 МиБ и обрезано */
+            body_cut?: boolean;
+            /** @description Серверы клиента — свои серверы его группы */
+            by_group: boolean;
+            /**
+             * @description Что получит устройство: known — привязано и останется, new — займёт новое место, shared — общее место приложений без ID, inactive — подписка не работает, места не займёт; пусто — до ключей не дошло
+             * @enum {string}
+             */
+            device: "" | "known" | "new" | "shared" | "inactive";
+            /**
+             * @description Формат ответа: clash, singbox, xray, uri, html (страница подписки); пусто — правило ответило без профиля
+             * @enum {string}
+             */
+            format: "" | "clash" | "singbox" | "uri" | "xray" | "html";
+            /**
+             * Format: int64
+             * @description Группа, в которой клиент сейчас
+             */
+            group_id: number | null;
+            /** @description Заголовки ответа, по имени */
+            headers: components["schemas"]["SubPreviewHeader"][];
+            /** @description Что из серверов панели в ответ не попало, и почему */
+            left: components["schemas"]["SubPreviewLeft"][];
+            /** @description Что ядро формата (sing-box, Xray) делает с профилем по-своему или опускает */
+            notes: components["schemas"]["Note"][];
+            /**
+             * @description error — панель не смогла ответить, причина в её журнале
+             * @enum {string}
+             */
+            outcome: "served" | "stub" | "blocked" | "dropped" | "error";
+            /** @description Серверы клиента — свой список протоколов карточки */
+            own: boolean;
+            /**
+             * Format: int64
+             * @description Место сработавшего правила в списке, с 1; 0 — не правило из списка
+             */
+            position: number;
+            /** @description Серверы в ответе, по порядку */
+            proxies: components["schemas"]["SubPreviewProxy"][];
+            /** @enum {string} */
+            respond: "serve" | "stub" | "403" | "404" | "html" | "drop";
+            /** @description Что решило: имя правила ответа, builtin:ssr, builtin:old, apps (список приложений); пусто — ничего */
+            rule: string;
+            /**
+             * Format: int64
+             * @description Код ответа; 0 — соединение закрыто без ответа
+             */
+            status: number;
+            /**
+             * @description Почему вместо серверов ушла заглушка: unsupported, device_limit, no_hwid, device_banned, device_unbound, inactive, no_proxies; пусто — заглушки нет
+             * @enum {string}
+             */
+            stub: "" | "unsupported" | "device_limit" | "no_hwid" | "device_banned" | "device_unbound" | "inactive" | "no_proxies";
+            /** @description Свой шаблон, из которого собран профиль; null — встроенный профиль */
+            template: components["schemas"]["SubPreviewTemplate"];
+            /** @description Шаблон не собрался для этого клиента, ушёл встроенный профиль */
+            template_failed: boolean;
+        };
+        SubPreviewHeader: {
+            name: string;
+            /** @description Значение вида base64:… как текст */
+            text?: string;
+            value: string;
+        };
+        SubPreviewInputBody: {
+            /**
+             * @description Формат, который называет ссылка (?format=); не задан — как решат заголовки
+             * @enum {string}
+             */
+            format?: "clash" | "singbox" | "uri" | "xray" | "html";
+            /** @description Остальные заголовки запроса: X-Hwid, X-Device-Os, Accept, Host, свои */
+            headers?: components["schemas"]["Header"][];
+            /** @description User-Agent приложения; пусто — запрос без него */
+            user_agent: string;
+        };
+        SubPreviewLeft: {
+            /** @description Адрес; пусто у адреса — адрес ноды */
+            address?: string;
+            /** @description Для broken: почему */
+            error?: string;
+            /**
+             * Format: int64
+             * @description Адрес для клиентов; не задан — протокол целиком
+             */
+            host_id?: number;
+            /** @description Своё имя адреса в подписке */
+            host_name?: string;
+            /** Format: int64 */
+            inbound_id: number;
+            /** @description Имя протокола в подписке */
+            inbound_name: string;
+            /** Format: int64 */
+            node_id: number;
+            /**
+             * @description inbound_off — протокол выключен, node_off — нода выключена, not_own — нет в своём списке протоколов карточки, not_in_group — нет в серверах группы, not_in_tariff — нет в серверах тарифа, pool_shut — группа серверов закрыта или её трафик кончился, hidden — на ноде клиенту не выдаётся ни один адрес, balance — балансировка держит клиента на другой ноде, host_state, host_trial, host_group — адрес выдаётся другим статусам, пробным или группам, app — приложение не умеет этот протокол, broken — протокол не собрался
+             * @enum {string}
+             */
+            reason: "inbound_off" | "node_off" | "not_own" | "not_in_group" | "not_in_tariff" | "pool_shut" | "hidden" | "balance" | "host_state" | "host_trial" | "host_group" | "app" | "broken";
+        };
+        SubPreviewProxy: {
+            name: string;
+            /** Format: int64 */
+            node_id: number;
+            /** Format: int64 */
+            port: number;
+            /** @description Диапазон портов Hysteria2 */
+            ports?: string;
+            server: string;
+            /** @description Протокол: vless, hysteria2, tuic… */
+            type: string;
+        };
+        SubPreviewTemplate: {
+            /** @enum {string} */
+            core: "mihomo" | "singbox" | "xray";
+            /** Format: int64 */
+            id: number;
+            /**
+             * @description simple — простой шаблон: встроенный профиль из его маршрутизации
+             * @enum {string}
+             */
+            kind: "text" | "simple";
+            name: string;
+        };
+        SubRuleLimits: {
+            /** Format: int64 */
+            conds: number;
+            /** Format: int64 */
+            groups: number;
+            /** Format: int64 */
+            headers: number;
+            /** Format: int64 */
+            html: number;
+            /** Format: int64 */
+            name: number;
+            /** Format: int64 */
+            rules: number;
+            /** Format: int64 */
+            text: number;
+            /** Format: int64 */
+            value: number;
+        };
+        SubRuleTest: {
+            /** @description Известное приложение по User-Agent; пусто — неизвестное */
+            app_id: string;
+            app_name: string;
+            /** @description Формат профиля или заглушки; пусто, когда профиля в ответе нет */
+            format: string;
+            /** @description Заголовки, которые добавляет правило */
+            headers: components["schemas"]["Header"][];
+            /**
+             * Format: int64
+             * @description Место сработавшего правила в списке, с 1; 0 — сработало не правило из списка
+             */
+            position: number;
+            /** @enum {string} */
+            respond: "serve" | "stub" | "403" | "404" | "html" | "drop";
+            /** @description Что решило: имя правила, builtin:ssr, builtin:old, apps (список приложений); пусто — ничего, ответ как обычно */
+            rule: string;
+            skip_hwid: boolean;
+            /**
+             * Format: int64
+             * @description Код ответа; 0 — соединение закрыто без ответа
+             */
+            status: number;
+            /**
+             * Format: int64
+             * @description Шаблон подписки, из которого собран профиль; 0 — встроенный профиль
+             */
+            template: number;
+            /** @description Текст заглушки */
+            text: string;
+        };
+        SubRulesView: {
+            /** @description Встроенные правила включены: ShadowsocksR и брошенные приложения Clash получают заглушку */
+            builtin: boolean;
+            /** @description Форматы, которые правило может навязать */
+            formats: string[];
+            limits: components["schemas"]["SubRuleLimits"];
+            rules: components["schemas"]["Rule"][];
+        };
+        SubSnippetView: {
+            /** @description Текст сниппета; пусто, если секреты скрыты от этого ключа/оператора */
+            body: string;
+            /** @enum {string} */
+            core: "all" | "mihomo" | "singbox" | "xray";
+            description: string;
+            hidden?: boolean;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** @description Подстановка для использования в шаблоне: {{snippet:<slug>}} */
+            placeholder: string;
+            slug: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        SubTemplate: {
+            /** @description Текст шаблона; пусто у простого и когда он скрыт */
+            body: string;
+            /** @enum {string} */
+            core: "mihomo" | "singbox" | "xray";
+            default: boolean;
+            /** @description Текст и маршрутизация скрыты от этого ключа или оператора: в шаблоне могут быть свои серверы и секреты */
+            hidden: boolean;
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            kind: "text" | "simple";
+            name: string;
+            /** @description Маршрутизация простого шаблона; null у шаблона текстом и когда она скрыта */
+            routing: components["schemas"]["TemplateRouting"];
+            /** @description Правила ответа, которые выбирают этот шаблон */
+            rules: string[];
+            /** Format: int64 */
+            size: number;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        SubTemplateHead: {
+            /**
+             * @description Ядро: mihomo (Clash, YAML), singbox или xray (JSON); у простого шаблона mihomo
+             * @enum {string}
+             */
+            core: "mihomo" | "singbox" | "xray";
+            /** @description Приложения этого ядра получают его, если правило ответа не выбрало другой */
+            default: boolean;
+            /** Format: int64 */
+            id: number;
+            /**
+             * @description text — свой конфиг ядра текстом, simple — простой: своя маршрутизация вместо текста, профиль для всех приложений
+             * @enum {string}
+             */
+            kind: "text" | "simple";
+            name: string;
+            /** @description Правила ответа, которые выбирают этот шаблон */
+            rules: string[];
+            /**
+             * Format: int64
+             * @description Размер текста в байтах; 0 у простого шаблона
+             */
+            size: number;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        SubTemplatesView: {
+            /**
+             * Format: int64
+             * @description Сколько шаблонов может быть у одного ядра
+             */
+            max: number;
+            /**
+             * Format: int64
+             * @description Наибольший размер текста шаблона в байтах
+             */
+            max_size: number;
+            /** @description По ядрам, в порядке создания */
+            templates: components["schemas"]["SubTemplateHead"][];
         };
         SupportEnterInputBody: {
             /** @description Токен из ссылки доступа (после #) */
@@ -6150,6 +11099,8 @@ export interface components {
             extended: boolean;
             /** @enum {string} */
             level: "view" | "change" | "terminal";
+            /** @description На сервере панели работает своя нода (установка «Панель и нода»). false: установлена только панель (MIKAN_LOCAL_NODE=off), VPN работает на удалённых нодах. Своей ноды (id 1) тогда нет, а оставшаяся в базе от бэкапа не запускается и не попадает в подписки; то, что ушло бы на неё (подключение без node_id, GET /api/v1/node без id), отклоняется с кодом no_local_node */
+            local_node: boolean;
             nodes: components["schemas"]["SupportNode"][];
             panel_version: string;
             /** @description Отпечаток ключа подписи релизов, которому верит эта сборка: у официального mikan он один, у форка свой */
@@ -6179,6 +11130,11 @@ export interface components {
              * @description Срок до этого числа месяца: месяц = от дня оплаты до дня оплаты
              */
             billing_day?: number;
+            /**
+             * @description Перенос остатка трафика: inherit — как в правилах подписок, on, off. Не передан — без изменений (у нового тарифа — inherit)
+             * @enum {string}
+             */
+            carry_over?: "inherit" | "on" | "off";
             /** @description Текст для покупателей, виден в боте и Mini App рядом со строкой из лимитов: чем тариф отличается, когда лимиты этого не показывают («с белыми списками»). Простой текст до 300 символов и до 5 строк; не передан или пустой — только строка из лимитов */
             description?: string;
             /** Format: int64 */
@@ -6194,6 +11150,11 @@ export interface components {
             extra_devices?: components["schemas"]["ExtraDevices"];
             /** @description Пакеты трафика в подарок при каждой оплате тарифа; каждый должен добавлять к квоте, которую тариф даёт: к основному трафику с лимитом или к группе со своим лимитом. Не передан — без изменений */
             gifts?: number[];
+            /**
+             * Format: int64
+             * @description Группа для клиентов тарифа без своей группы; 0 — никакой. Не передан — без изменений (у нового тарифа — никакой). Действует сразу на всех клиентов тарифа
+             */
+            group_id?: number;
             name: string;
             /** @description Продавать в боте и Mini App; нужна хотя бы одна цена */
             on_sale?: boolean;
@@ -6217,13 +11178,18 @@ export interface components {
             reset_strategy: "none" | "month_start" | "period";
             /** @description Какие серверы входят в тариф: все или выбранные ноды и протоколы. Не передан — без изменений (у нового тарифа — все) */
             servers?: components["schemas"]["ServersBody"];
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Место в списке, по возрастанию. Не передано: новый тариф встаёт последним, у существующего место без изменений. Порядок всех тарифов сразу задаёт PUT /api/v1/tariffs/order
+             */
             sort?: number;
             /**
              * Format: int64
              * @description Скорость, Мбит/с в каждую сторону; не передана — без ограничения
              */
             speed_limit?: number;
+            /** @description Срок новой подписки начинается с первого подключения. Не передан — без изменений (у нового тарифа — нет) */
+            starts_on_connect?: boolean;
             /** @description Все сроки по порядку, когда тариф продаётся на несколько; тогда duration_days, price_stars и price_rub берутся из первого. Не передан — первый срок из duration_days, price_stars и price_rub, остальные без изменений */
             terms?: components["schemas"]["TermBody"][];
             /** Format: int64 */
@@ -6235,6 +11201,11 @@ export interface components {
              * @description День месяца, в который заканчивается срок; null — срок в днях
              */
             billing_day: number | null;
+            /**
+             * @description Перенос остатка трафика в новый период при продлении и переходе на этот тариф: inherit — как в правилах подписок, on — переносить, off — нет
+             * @enum {string}
+             */
+            carry_over: "inherit" | "on" | "off";
             /** @description Текст для покупателей: чем тариф отличается, когда лимиты этого не показывают; до 300 символов, до 5 строк, пустой — только строка из лимитов */
             description: string;
             /** Format: int64 */
@@ -6253,6 +11224,11 @@ export interface components {
             extra_devices: components["schemas"]["ExtraDevices"];
             /** @description Пакеты трафика в подарок при каждой оплате тарифа: покупке и продлении */
             gifts: number[];
+            /**
+             * Format: int64
+             * @description Группа, в которой клиенты тарифа без своей группы: покупатели и пробные попадают в неё сами; null — ни в какой
+             */
+            group_id: number | null;
             /** Format: int64 */
             id: number;
             name: string;
@@ -6273,15 +11249,20 @@ export interface components {
             price_stars: number | null;
             /** @enum {string} */
             reset_strategy: "none" | "month_start" | "period";
-            /** @description Какие серверы входят в тариф: все или выбранные. Действует сразу на всех клиентов тарифа; клиент со своим списком протоколов в карточке остаётся при нём */
+            /** @description Какие серверы входят в тариф: все или выбранные. Действует сразу на всех клиентов тарифа; клиент со своим списком протоколов в карточке остаётся при нём, клиент в группе со своими серверами видит серверы группы */
             servers: components["schemas"]["ServersView"];
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Место в списке: по нему, затем по id тарифы идут в панели, в боте, Mini App и на сайте
+             */
             sort: number;
             /**
              * Format: int64
              * @description Мбит/с в каждую сторону; null — без ограничения
              */
             speed_limit: number | null;
+            /** @description Срок новой подписки на этом тарифе начинается с первого подключения, а не с создания */
+            starts_on_connect: boolean;
             /**
              * Format: int64
              * @description Сколько подписок выдано на этом тарифе
@@ -6323,6 +11304,16 @@ export interface components {
             name: string;
             username: string;
         };
+        TelegramLinkInputBody: {
+            /** @description Значение tgAuthResult из адреса, с которым Telegram вернул на страницу */
+            result: string;
+        };
+        TelegramLoginInputBody: {
+            /** @description Значение tgAuthResult из адреса страницы входа */
+            result: string;
+            /** @description Код из приложения, если включена 2FA */
+            totp?: string;
+        };
         TelegramPreviewInputBody: {
             /** @description Текст бота с Markdown */
             text: string;
@@ -6334,6 +11325,12 @@ export interface components {
         TelegramPreviewOutputBody: {
             /** @description Сообщение, как его отправит бот: HTML Telegram */
             html: string;
+        };
+        TelegramProvider: {
+            /** @description Бот панели (@username), через которого идёт вход; пусто — бот не подключён */
+            bot: string;
+            /** @description Домен, который нужно указать боту в @BotFather (/setdomain); пусто — у панели нет домена, вход через Telegram недоступен */
+            domain: string;
         };
         TelegramRoute: {
             /**
@@ -6356,7 +11353,7 @@ export interface components {
              */
             accounts: number;
             admin_chat_set: boolean;
-            /** @description Последнее уведомление, которое Telegram отверг насовсем (бот заблокирован, чат или канал недоступен): оно не доставлено и не повторяется */
+            /** @description Последнее уведомление, которое Telegram или Discord отверг насовсем (бот заблокирован, чат, канал или webhook недоступен): оно не доставлено и не повторяется */
             alerts_refused?: components["schemas"]["Refused"];
             bot?: components["schemas"]["TelegramBot"];
             /** @description Последняя рассылка с запуска панели */
@@ -6366,6 +11363,10 @@ export interface components {
             config: components["schemas"]["Config"];
             /** @description Встроенные тексты на языке бота: пустое поле берёт их */
             defaults: components["schemas"]["Texts"];
+            /** @description Имя webhook в Discord */
+            discord_name?: string;
+            /** @description Webhook Discord для уведомлений админу сохранён; сам адрес не возвращается */
+            discord_set: boolean;
             enabled: boolean;
             /** @description token_invalid, token_revoked, token_conflict (токен опрашивает ещё одна программа), unreachable или ответ Telegram */
             error?: string;
@@ -6384,6 +11385,17 @@ export interface components {
             token_hint?: string;
             /** @description Токен сохранён */
             token_set: boolean;
+        };
+        TemplateRouting: {
+            /**
+             * @description Режим, как sub_routing
+             * @enum {string}
+             */
+            mode: "ru_direct" | "all" | "blocked";
+            /** @description Сервисы, свои списки, приложения мимо туннеля, DNS, группы серверов и тонкая настройка, как sub_routes */
+            routes: components["schemas"]["Routes"];
+            /** @description Свои правила Clash, по одному на строку, как sub_rules; строки с # и пустые пропускаются */
+            rules: string;
         };
         TermBody: {
             /**
@@ -6419,6 +11431,16 @@ export interface components {
              */
             price_stars: number | null;
         };
+        TestSubRulesInputBody: {
+            /** @description Встроенные правила вместо сохранённого выбора */
+            builtin?: boolean;
+            /** @description Остальные заголовки запроса: X-Device-Os, Accept, свои */
+            headers: components["schemas"]["Header"][];
+            /** @description Правила вместо сохранённых: проверить, пока они не сохранены */
+            rules?: components["schemas"]["Rule"][];
+            /** @description User-Agent приложения */
+            user_agent: string;
+        };
         Texts: {
             /** @description Экран обязательной подписки на канал, вместо меню; {brand}: название сервиса */
             channel: string;
@@ -6430,6 +11452,8 @@ export interface components {
             free_button: string;
             /** @description Шапка главного меню */
             main: string;
+            /** @description Уведомление: администратор выпустил новую ссылку подписки; {link}: новая ссылка */
+            reissued: string;
             /** @description Экран «Продлить» */
             renew: string;
             /** @description Уведомление: израсходовано 90% трафика */
@@ -6650,6 +11674,15 @@ export interface components {
             /** @description Вышел newest, но с этой версии к нему не ведёт ни одно обновление */
             unreachable: boolean;
         };
+        UserAppReportsOutputBody: {
+            /**
+             * Format: int64
+             * @description Сколько дней хранятся отчёты; 0 — приём выключен
+             */
+            days: number;
+            /** @description Новые сверху */
+            items: components["schemas"]["AppReportItem"][];
+        };
         UserCounts: {
             /** Format: int64 */
             active: number;
@@ -6663,6 +11696,48 @@ export interface components {
             expiring: number;
             /** Format: int64 */
             limited: number;
+        };
+        UserNode: {
+            /**
+             * Format: int64
+             * @description Скачано через эту ноду с начала учёта
+             */
+            down: number;
+            /**
+             * Format: date-time
+             * @description Последняя сохранённая порция трафика пользователя на этой ноде
+             */
+            last_seen: string;
+            /** @description Своя нода панели */
+            local: boolean;
+            /** Format: int64 */
+            node_id: number;
+            /** @description Имя ноды; у своей ноды панели может быть пустым */
+            node_name: string;
+            /** @description Подключён к этой ноде сейчас */
+            online: boolean;
+            /**
+             * Format: int64
+             * @description Отдано через эту ноду с начала учёта
+             */
+            up: number;
+        };
+        UserOnlineView: {
+            /**
+             * Format: int64
+             * @description Открытые соединения на этой ноде
+             */
+            conns: number;
+            /**
+             * Format: int64
+             * @description Привязанное устройство, чьими ключами подключены; null — общие ключи пользователя (приложения без ID или без привязки)
+             */
+            device_id: number | null;
+            /** Format: int64 */
+            node_id: number;
+            node_name: string;
+            /** @description Адреса с открытыми соединениями на этой ноде; оператор поддержки без доступа к подписчикам получает пустой список */
+            online_ips: string[];
         };
         UserPoolView: {
             /** @description Свой лимит группы и её пакеты исчерпаны: подключения группы не работают до сброса */
@@ -6697,6 +11772,101 @@ export interface components {
             /** Format: int64 */
             keep_days: number;
         };
+        UserSubLogOutputBody: {
+            /**
+             * Format: int64
+             * @description Сколько дней хранится журнал; 0 — журнал выключен
+             */
+            days: number;
+            /** @description Новые сверху */
+            items: components["schemas"]["SubLogItem"][];
+        };
+        UserTemplateBody: {
+            /**
+             * Format: int64
+             * @description Устройств; 0 — без лимита; не передан — как в тарифе
+             */
+            device_limit?: number;
+            /**
+             * Format: int64
+             * @description Папка; не передана — вне папок
+             */
+            folder_id?: number;
+            /**
+             * Format: int64
+             * @description Своя группа клиента; не передана — группа тарифа
+             */
+            group_id?: number;
+            name: string;
+            /** @description Имена клиентов пачки: {n} — номер, {nnn} — номер не короче трёх цифр (007); не передан — предложит панель */
+            name_pattern?: string;
+            note?: string;
+            /**
+             * Format: int64
+             * @description Мбит/с в каждую сторону; 0 — без ограничения; не передан — как в тарифе
+             */
+            speed_limit?: number;
+            /** @description Срок начнётся с первого подключения; не задано — как у тарифа */
+            starts_on_connect?: boolean;
+            tags?: string[];
+            /** Format: int64 */
+            tariff_id: number;
+            /**
+             * Format: int64
+             * @description Срок в днях с создания; 0 — бессрочно; не передан — как в тарифе
+             */
+            term_days?: number;
+            /**
+             * Format: int64
+             * @description Байты за период; 0 — без лимита; не передан — как в тарифе
+             */
+            traffic_limit?: number;
+        };
+        UserTemplateView: {
+            /**
+             * Format: int64
+             * @description 0 — без лимита; null — как в тарифе
+             */
+            device_limit: number | null;
+            /**
+             * Format: int64
+             * @description null — вне папок
+             */
+            folder_id: number | null;
+            /**
+             * Format: int64
+             * @description null — группа тарифа
+             */
+            group_id: number | null;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** @description Имена клиентов пачки, как name_pattern у POST /users/batch; пусто — предложит панель */
+            name_pattern: string;
+            note: string;
+            /**
+             * Format: int64
+             * @description Мбит/с в каждую сторону; 0 — без ограничения; null — как в тарифе
+             */
+            speed_limit: number | null;
+            /** @description null — как у тарифа */
+            starts_on_connect: boolean | null;
+            tags: string[];
+            /** Format: int64 */
+            tariff_id: number;
+            /**
+             * Format: int64
+             * @description Срок в днях; 0 — бессрочно; null — как в тарифе
+             */
+            term_days: number | null;
+            /**
+             * Format: int64
+             * @description Байты за период; 0 — без лимита; null — как в тарифе
+             */
+            traffic_limit: number | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
         UserView: {
             /**
              * Format: int64
@@ -6711,6 +11881,10 @@ export interface components {
             contact: string;
             /** Format: date-time */
             created_at: string;
+            /** @description Свои поля админа (GET /api/v1/custom-fields) по ключу; поля без значения нет в объекте */
+            custom_fields: {
+                [key: string]: string;
+            };
             /** Format: int64 */
             device_limit: number | null;
             /**
@@ -6718,6 +11892,11 @@ export interface components {
              * @enum {string}
              */
             device_mode: "bound" | "online";
+            /**
+             * Format: int64
+             * @description Группа, в которой клиент сейчас: своя (group_id) или его тарифа; null — ни в какой. От неё зависят серверы и адреса, которые он видит
+             */
+            effective_group_id: number | null;
             /** Format: date-time */
             expires_at: string | null;
             /**
@@ -6725,6 +11904,11 @@ export interface components {
              * @description Папка пользователя; null — вне папок
              */
             folder_id: number | null;
+            /**
+             * Format: int64
+             * @description Своя группа клиента, заданная в карточке; null — группа его тарифа
+             */
+            group_id: number | null;
             /** @description Скрыт из списка пользователей. Только прячет строку: подписка, оплата и ноды работают как у всех, счётчики обзора не меняются */
             hidden: boolean;
             /** Format: int64 */
@@ -6734,6 +11918,8 @@ export interface components {
             /** @description Старые ссылки подписки из панели, откуда импортирован пользователь. Только в карточке и не для ключа только на чтение: это тоже ссылка */
             legacy?: components["schemas"]["LegacyLinks"];
             name: string;
+            /** @description Следующий тариф: включится сам, когда кончится срок; null — нет */
+            next_tariff: components["schemas"]["NextTariffView"];
             note: string;
             online: boolean;
             /** Format: date-time */
@@ -6747,15 +11933,17 @@ export interface components {
             /** Format: date-time */
             resets_at: string | null;
             /**
-             * @description Откуда пользователь: admin — создан в панели или по ключу API, bot — куплен в боте, trial — пробный период бота, free — бесплатный тариф из бота или Mini App, import — перенесён из другой панели. Заполняется при создании, не меняется
+             * @description Откуда пользователь: admin — создан в панели или по ключу API, bot — куплен в боте, web — куплен на сайте, trial — пробный период бота, free — бесплатный тариф из бота или Mini App, import — перенесён из другой панели. Заполняется при создании, не меняется
              * @enum {string}
              */
-            source: "admin" | "bot" | "trial" | "free" | "import";
+            source: "admin" | "bot" | "web" | "trial" | "free" | "import";
             /**
              * Format: int64
              * @description Мбит/с в каждую сторону; null — без ограничения
              */
             speed_limit: number | null;
+            /** @description Срок ждёт первого подключения: до него стоит на месте, expires_at уходит вперёд вместе с часами (обновляется раз в 10 минут), подписка показывает весь срок */
+            starts_on_connect: boolean;
             /** @enum {string} */
             state: "active" | "expiring" | "limited" | "expired" | "disabled";
             sub_url: string;
@@ -6787,6 +11975,17 @@ export interface components {
             used_down: number;
             /** Format: int64 */
             used_up: number;
+        };
+        VPSTraffic: {
+            /** @description День, с которого начнётся следующий период, YYYY-MM-DD (UTC) */
+            resets: string;
+            /** @description Первый день периода, YYYY-MM-DD (UTC) */
+            since: string;
+            /**
+             * Format: int64
+             * @description Сколько нода унесла с начала периода: трафик пользователей и каскада других нод, вверх и вниз вместе, байты
+             */
+            used: number;
         };
         ValidateInboundInputBody: {
             config: string;
@@ -6850,6 +12049,139 @@ export interface components {
             source?: "register" | "import" | "";
             /** @description Последняя проверка выхода через WARP с ноды; нет — у ноды ещё нет настроенного WARP */
             status?: components["schemas"]["WarpCheck"];
+        };
+        WebhookCreatedView: {
+            /** @description Можно ли слать на адреса этого сервера и его сети (localhost, 10.x, 192.168.x, 100.64.x). Адреса из диапазона 169.254 с метаданными облака и подобные закрыты всегда */
+            allow_local: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** @description Выключенный адрес ничего не получает, события ждут его до недели */
+            enabled: boolean;
+            /** @description Какие события отправляются; пусто — все, и новые тоже */
+            events: string[];
+            /** Format: int64 */
+            id: number;
+            /** @description Последняя доставка: по ней видно, всё ли в порядке */
+            last?: components["schemas"]["WebhookDeliveryView"];
+            name: string;
+            /** @description Секрет подписи: показывается один раз, потом только его конец (secret_hint). Получатель проверяет им каждый запрос */
+            secret: string;
+            /**
+             * Format: date-time
+             * @description Когда секрет создан или заменён
+             */
+            secret_at: string;
+            /** @description Последние символы секрета: чтобы понять, какой из них у получателя */
+            secret_hint: string;
+            url: string;
+            /**
+             * Format: int64
+             * @description Сколько событий ждёт отправки этому адресу
+             */
+            waiting: number;
+        };
+        WebhookDeliveriesOutputBody: {
+            /** @description От новых к старым */
+            items: components["schemas"]["WebhookDeliveryView"][];
+            /**
+             * Format: int64
+             * @description Передайте как before за следующей страницей; 0 — это всё
+             */
+            next: number;
+        };
+        WebhookDeliveryView: {
+            /**
+             * Format: int64
+             * @description Сколько раз пробовали
+             */
+            attempts: number;
+            /**
+             * Format: date-time
+             * @description Первая попытка
+             */
+            created_at: string;
+            /** @description Почему не вышло в последний раз: address_local, address_blocked, dns, refused, timeout, tls, redirect, status, network, internal; после 2xx пусто */
+            error?: string;
+            /**
+             * Format: int64
+             * @description Номер события в ленте; у проверки его нет
+             */
+            event_id?: number;
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description HTTP-статус последнего ответа; 0 — ответа не было
+             */
+            response_code: number;
+            /**
+             * @description retrying — будет отправлено снова; delivered — получатель ответил 2xx; failed — больше не пробуем (проверка не прошла, событие ушло из ленты или адрес его больше не просит)
+             * @enum {string}
+             */
+            status: "retrying" | "delivered" | "failed";
+            /** @description Тип события; webhook.test — проверка кнопкой */
+            type: string;
+            /**
+             * Format: date-time
+             * @description Последняя попытка
+             */
+            updated_at: string;
+        };
+        WebhookEventsView: {
+            /** @description Типы событий, которые панель отправляет: каждый можно выбрать для адреса */
+            types: string[];
+        };
+        WebhookTestView: {
+            /**
+             * Format: int64
+             * @description Сколько шла проверка
+             */
+            duration_ms: number;
+            /** @description Почему не вышло: те же коды, что у доставок */
+            error?: string;
+            /** @description Получатель ответил 2xx */
+            ok: boolean;
+            /**
+             * Format: int64
+             * @description HTTP-статус ответа; 0 — ответа не было
+             */
+            status: number;
+        };
+        WebhookView: {
+            /** @description Можно ли слать на адреса этого сервера и его сети (localhost, 10.x, 192.168.x, 100.64.x). Адреса из диапазона 169.254 с метаданными облака и подобные закрыты всегда */
+            allow_local: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** @description Выключенный адрес ничего не получает, события ждут его до недели */
+            enabled: boolean;
+            /** @description Какие события отправляются; пусто — все, и новые тоже */
+            events: string[];
+            /** Format: int64 */
+            id: number;
+            /** @description Последняя доставка: по ней видно, всё ли в порядке */
+            last?: components["schemas"]["WebhookDeliveryView"];
+            name: string;
+            /**
+             * Format: date-time
+             * @description Когда секрет создан или заменён
+             */
+            secret_at: string;
+            /** @description Последние символы секрета: чтобы понять, какой из них у получателя */
+            secret_hint: string;
+            url: string;
+            /**
+             * Format: int64
+             * @description Сколько событий ждёт отправки этому адресу
+             */
+            waiting: number;
+        };
+        WebhooksView: {
+            items: components["schemas"]["WebhookView"][];
+            /**
+             * Format: int64
+             * @description Сколько адресов можно завести
+             */
+            limit: number;
         };
         XHTTPTuning: {
             /** @description Размер куска отправки у приложений, байт: число или диапазон */
@@ -6933,6 +12265,40 @@ export interface components {
             xmux_max_concurrency?: string;
             /** @description Соединений сразу; взаимоисключается с потоками */
             xmux_max_connections?: string;
+        };
+        XrayServers: {
+            /**
+             * Format: int64
+             * @description leastLoad: из скольких лучших серверов выбирать, 1–100
+             */
+            expected?: number;
+            /**
+             * Format: int64
+             * @description Секунды между проверками, 30–86400; 0 — общая настройка
+             */
+            interval?: number;
+            /**
+             * Format: int64
+             * @description leastLoad: миллисекунды, дольше которых сервер не берётся, 1–60000
+             */
+            max_rtt?: number;
+            /** @description Адрес проверки серверов (http или https); пусто — общий */
+            probe_url?: string;
+            /**
+             * Format: int64
+             * @description leastLoad: сколько последних проверок учитывать, 1–100
+             */
+            sampling?: number;
+            /**
+             * @description Стратегия балансировщика; пусто — по виду группы (самый быстрый — leastPing)
+             * @enum {string}
+             */
+            strategy?: "leastPing" | "leastLoad" | "random" | "roundRobin";
+            /**
+             * Format: double
+             * @description leastLoad: доля неудачных проверок, с которой сервер ещё годится, 0–1
+             */
+            tolerance?: number;
         };
     };
     responses: never;
@@ -7415,6 +12781,66 @@ export interface operations {
             };
         };
     };
+    "get-app-report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppReportView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-app-report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "list-audit": {
         parameters: {
             query?: {
@@ -7435,6 +12861,258 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuditOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "github-callback": {
+        parameters: {
+            query?: {
+                code?: string;
+                state?: string;
+                error?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Found */
+            302: {
+                headers: {
+                    "Cache-Control"?: string;
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-identities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdentityView"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "github-link-begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IdentityBeginInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdentityURLOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "link-telegram": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TelegramLinkInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdentityView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "telegram-link-begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IdentityBeginInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdentityURLOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-identity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "identity-providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdentityProviders"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "set-github-app": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GithubAppInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdentityProviders"];
                 };
             };
             /** @description Error */
@@ -7469,6 +13147,224 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MeBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "github-login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GithubLoginInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "github-login-begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdentityURLOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "login-methods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginMethodsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "passkey-login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyLoginInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "passkey-login-begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyLoginBeginOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "telegram-login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TelegramLoginInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "telegram-login-begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdentityURLOutputBody"];
                 };
             };
             /** @description Error */
@@ -7527,6 +13423,130 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["MeBody"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-passkeys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyView"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "add-passkey": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyAddInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "passkey-begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyBeginInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyOptionsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-passkey": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
@@ -7980,6 +14000,163 @@ export interface operations {
             };
         };
     };
+    "list-custom-fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomFieldView"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-custom-field": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCustomFieldInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomFieldView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "order-custom-fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderCustomFieldsInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-custom-field": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-custom-field": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchCustomFieldInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomFieldView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "get-exit-dns": {
         parameters: {
             query?: never;
@@ -8081,6 +14258,196 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["PatchFiltersInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FiltersView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-ingress-lists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngressListsView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-ingress-list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateIngressListInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngressListView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-ingress-list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-ingress-list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchIngressListInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngressListView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "refresh-ingress-list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngressListView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "set-site-filter": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutSiteFilterInputBody"];
             };
         };
         responses: {
@@ -8261,6 +14628,361 @@ export interface operations {
             };
         };
     };
+    "list-groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupView"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-group": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateGroupInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "order-groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderGroupsInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-group": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-group": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchGroupInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-group-page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupPageView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "put-group-page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutGroupPageInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupPageView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-group-page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-group-page-image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                name: "logo" | "background";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description PNG, JPEG или WebP */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    "Content-Type"?: string;
+                    "X-Content-Type-Options"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
+                    "image/png": unknown;
+                    "image/webp": unknown;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "put-group-page-image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                name: "logo" | "background";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutGroupImageInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageAsset"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-group-page-image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                name: "logo" | "background";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "import-run": {
         parameters: {
             query?: never;
@@ -8309,6 +15031,39 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "import-bot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportBotInputBody"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobState"];
+                };
             };
             /** @description Error */
             default: {
@@ -8447,7 +15202,10 @@ export interface operations {
     };
     "list-inbounds": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Только подключения с этой меткой (без учёта регистра) */
+                tag?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -8509,7 +15267,10 @@ export interface operations {
     };
     "check-target": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Нода, чей это протокол: она проверяет сайт из своей сети, и только она пускает к своему сайту на loopback. 0 — проверяет панель */
+                node_id?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -8573,10 +15334,70 @@ export interface operations {
             };
         };
     };
+    "list-server-order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubOrderItem"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "order-servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderServersInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "scan-targets": {
         parameters: {
             query?: {
-                /** @description Нода, рядом с которой искать */
+                /** @description Нода, рядом с которой искать; по умолчанию своя нода панели (у панели без своей ноды её нет: 409 no_local_node) */
                 node_id?: number;
             };
             header?: never;
@@ -8592,6 +15413,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ScanTargetsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-inbound-schema": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProtocolSchema"][];
                 };
             };
             /** @description Error */
@@ -8724,6 +15574,232 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InboundView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-inbound-hosts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostView"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "add-inbound-host": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-inbound-host": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                host_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-inbound-host": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                host_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-lifecycle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Lifecycle"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-lifecycle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Lifecycle"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Lifecycle"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-inactive-users": {
+        parameters: {
+            query?: {
+                /** @description Посмотреть, кого достанет правило с этим числом дней; 0 — с сохранённым */
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InactiveOutputBody"];
                 };
             };
             /** @description Error */
@@ -8932,7 +16008,7 @@ export interface operations {
     "node-health": {
         parameters: {
             query?: {
-                /** @description Нода; 1 — своя нода панели */
+                /** @description Нода; по умолчанию 1, своя нода панели (у панели без своей ноды её нет: 409 no_local_node) */
                 id?: number;
             };
             header?: never;
@@ -8961,9 +16037,173 @@ export interface operations {
             };
         };
     };
-    "list-nodes": {
+    "list-node-profiles": {
         parameters: {
             query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeProfileView"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-node-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateNodeProfileInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeProfileView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-node-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-node-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchNodeProfileInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeProfileView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "apply-node-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplyNodeProfileInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplyNodeProfileOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-nodes": {
+        parameters: {
+            query?: {
+                /** @description Только ноды с этой меткой (без учёта регистра) */
+                tag?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -9134,6 +16374,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NodeInfo"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "node-auto-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeAutoEventsOutputBody"];
                 };
             };
             /** @description Error */
@@ -9405,6 +16676,107 @@ export interface operations {
             };
         };
     };
+    "node-clients": {
+        parameters: {
+            query?: {
+                /** @description Часть имени пользователя. Оператору поддержки без показа подписчиков закрыт: 403 support_denied */
+                q?: string;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeClientsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "seed-node-defaults": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeedNodeDefaultsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "node-device-reports": {
+        parameters: {
+            query?: {
+                /** @description За какой период */
+                range?: "1h" | "24h" | "7d";
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeDeviceReports"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "doctor-node": {
         parameters: {
             query?: never;
@@ -9547,6 +16919,142 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RestartAccepted"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-node-routing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeRoutingView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "put-node-routing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NodeRoutingPutInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeRoutingView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "probe-node-routing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NodeRoutingProbeInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProbeView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "test-node-routing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RouteTestInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RouteTestResult"];
                 };
             };
             /** @description Error */
@@ -10594,6 +18102,903 @@ export interface operations {
             };
         };
     };
+    "get-routing-geo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GeoStatus"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-routing-geo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GeoConfig"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GeoStatus"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-routing-geo-names": {
+        parameters: {
+            query: {
+                kind: "geosite" | "geoip";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoutingGeoNamesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "refresh-routing-geo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoutingGeoRefreshInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GeoStatus"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-routing-groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EgressGroup"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-routing-group": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EgressGroupInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EgressGroup"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-routing-group": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-routing-group": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EgressGroupInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EgressGroup"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-routing-outbounds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EgressOutbound"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-routing-outbound": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EgressOutboundInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EgressOutbound"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-routing-outbound": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-routing-outbound": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EgressOutboundInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EgressOutbound"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-routing-profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoutingProfile"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-routing-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoutingProfileInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoutingProfile"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-routing-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-routing-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoutingProfileInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoutingProfile"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-routing-rule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Профиль */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoutingRuleInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoutingRule"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "order-routing-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Профиль */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoutingRuleOrderInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-routing-rule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Профиль */
+                id: number;
+                rule_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-routing-rule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Профиль */
+                id: number;
+                rule_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoutingRuleInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoutingRule"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-sections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SectionView"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-section": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateSectionInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SectionView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "order-sections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderSectionsInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-section": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-section": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchSectionInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SectionView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-security-preset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostureOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "apply-security-preset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                preset: "standard" | "secure";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PostureApplyInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PosturePlanOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "plan-security-preset": {
+        parameters: {
+            query?: {
+                /** @description Протоколам, которым не хватило собственных имён панели, подобрать чужие сайты рядом с сервером */
+                neighbors?: boolean;
+            };
+            header?: never;
+            path: {
+                preset: "standard" | "secure";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PosturePlanOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "get-settings": {
         parameters: {
             query?: never;
@@ -10643,6 +19048,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SettingsView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-app-report-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppReportSettings"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "put-app-report-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppReportSettings"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppReportSettings"];
                 };
             };
             /** @description Error */
@@ -10774,6 +19241,37 @@ export interface operations {
             };
         };
     };
+    "remove-former-domain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "reset-admin-path": {
         parameters: {
             query?: never;
@@ -10852,6 +19350,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RoutesPreviewOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-site-page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SitePageOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "put-site-page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutSitePageInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SitePageOutputBody"];
                 };
             };
             /** @description Error */
@@ -11032,6 +19592,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TrafficOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-sub-apps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubAppsView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "put-sub-apps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutSubAppsInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubAppsView"];
                 };
             };
             /** @description Error */
@@ -11266,6 +19888,171 @@ export interface operations {
             };
         };
     };
+    "get-sub-page-apps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubPageAppsView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-sub-page-apps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppsConfig"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubPageAppsView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-sub-page-app-icon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description id приложения: встроенного (happ…) или своего, уже сохранённого (own-…) */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description PNG, JPEG или WebP */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    "Content-Type"?: string;
+                    "X-Content-Type-Options"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
+                    "image/png": unknown;
+                    "image/webp": unknown;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "put-sub-page-app-icon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description id приложения: встроенного (happ…) или своего, уже сохранённого (own-…) */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutAppIconInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageAsset"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-sub-page-app-icon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description id приложения: встроенного (happ…) или своего, уже сохранённого (own-…) */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "get-sub-page-image": {
         parameters: {
             query?: never;
@@ -11354,6 +20141,479 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-sub-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubRulesView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "put-sub-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutSubRulesInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubRulesView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "test-sub-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TestSubRulesInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubRuleTest"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-sub-snippets": {
+        parameters: {
+            query?: {
+                core?: "" | "all" | "mihomo" | "singbox" | "xray";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubSnippetView"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-sub-snippet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateSubSnippetInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubSnippetView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-sub-snippet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-sub-snippet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchSubSnippetInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubSnippetView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-sub-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubTemplatesView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-sub-template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateSubTemplateInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubTemplate"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "preview-sub-template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewSubTemplateInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreviewSubTemplateOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-ready-sub-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadySubTemplatesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-ready-sub-template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadySubTemplateOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-sub-template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubTemplate"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-sub-template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-sub-template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchSubTemplateInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubTemplate"];
+                };
             };
             /** @description Error */
             default: {
@@ -11818,6 +21078,37 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["TariffView"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "order-tariffs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderTariffsInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
@@ -12648,6 +21939,132 @@ export interface operations {
             };
         };
     };
+    "list-user-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserTemplateView"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-user-template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserTemplateBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserTemplateView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-user-template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserTemplateBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserTemplateView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-user-template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "list-users": {
         parameters: {
             query?: {
@@ -12657,8 +22074,10 @@ export interface operations {
                 q?: string;
                 /** @description all — любая; none — вне папок; число — id папки */
                 folder?: string;
+                /** @description all — любая; none — ни в какой группе; число — id группы. Группа клиента — своя или его тарифа (effective_group_id) */
+                group?: string;
                 /** @description Откуда пользователь, см. source у пользователя */
-                source?: "all" | "admin" | "bot" | "trial" | "free" | "import";
+                source?: "all" | "admin" | "bot" | "web" | "trial" | "free" | "import";
                 /** @description show — вместе со скрытыми (по умолчанию: скрытие касается только списка в панели); hide — без скрытых; only — только скрытые */
                 hidden?: "hide" | "show" | "only";
                 limit?: number;
@@ -12723,6 +22142,39 @@ export interface operations {
             };
         };
     };
+    "create-users-batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateUsersBatchInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateUsersBatchOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "bulk-users": {
         parameters: {
             query?: never;
@@ -12743,6 +22195,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BulkOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "bulk-users-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkPreviewOutputBody"];
                 };
             };
             /** @description Error */
@@ -12838,6 +22323,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "user-app-reports": {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserAppReportsOutputBody"];
                 };
             };
             /** @description Error */
@@ -13204,6 +22722,132 @@ export interface operations {
             };
         };
     };
+    "set-next-tariff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NextTariffInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NextTariffOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "clear-next-tariff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "user-nodes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserNode"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "user-online": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserOnlineView"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "user-pools": {
         parameters: {
             query?: never;
@@ -13279,7 +22923,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ReissueUserInputBody"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {
@@ -13287,7 +22935,42 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["UserView"];
+                    "application/json": components["schemas"]["ReissueResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "reset-user-connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResetConnectionsInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResetConnectionsOutputBody"];
                 };
             };
             /** @description Error */
@@ -13352,6 +23035,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserSitesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "user-sub-log": {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserSubLogOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "user-sub-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubPreviewInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubPreview"];
                 };
             };
             /** @description Error */
@@ -13445,6 +23196,260 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TrafficOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-webhooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhooksView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-webhook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateWebhookInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookCreatedView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-webhook-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookEventsView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-webhook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-webhook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchWebhookInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-webhook-deliveries": {
+        parameters: {
+            query?: {
+                /** @description Записи до этого номера; 0 — самые новые */
+                before?: number;
+                limit?: number;
+                /** @description Только с этим статусом; не задано — любые */
+                status?: "retrying" | "delivered" | "failed";
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookDeliveriesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "rotate-webhook-secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookCreatedView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "test-webhook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookTestView"];
                 };
             };
             /** @description Error */

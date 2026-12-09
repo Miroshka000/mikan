@@ -9,6 +9,7 @@ import (
 	"mikan/internal/panel/events"
 	"mikan/internal/panel/events/feed"
 	"mikan/internal/panel/model"
+	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store/db"
 )
 
@@ -268,21 +269,12 @@ func (s *Service) DecideTopup(ctx context.Context, id int64, approve bool, admin
 			return ErrTopupGone
 		}
 		t.Status, t.Reason = status, reason
-		// A top-up is credited in the currency it was asked in, which the balances hold.
-		if approve && t.Currency != s.Config(ctx).Balance.Currency {
-			return ErrTopupCurrency
-		}
 		if approve {
-			if balance, err = q.CreditBalance(ctx, db.CreditBalanceParams{TgID: t.TgID, Amount: t.Amount, UpdatedAt: now.Unix()}); err != nil {
-				return err
-			}
-			if err := q.AddBalanceOp(ctx, db.AddBalanceOpParams{TgID: t.TgID, Amount: t.Amount, Kind: OpTopup, TopupID: sql.NullInt64{Int64: id, Valid: true},
-				AdminID: sql.NullInt64{Int64: adminID, Valid: adminID != 0}, CreatedAt: now.Unix()}); err != nil {
-				return err
-			}
+			balance, err = creditTopup(ctx, q, t, adminID, now.Unix())
 		} else if balance, err = q.GetBalance(ctx, t.TgID); errors.Is(err, sql.ErrNoRows) {
-			balance = 0
-		} else if err != nil {
+			balance, err = 0, nil
+		}
+		if err != nil {
 			return err
 		}
 		return feed.Emit(ctx, q, now, events.BalanceTopup, 0, t.TgID, events.Topup{TopupID: id, Status: status, Amount: t.Amount, Currency: t.Currency,
@@ -293,6 +285,26 @@ func (s *Service) DecideTopup(ctx context.Context, id int64, approve bool, admin
 	}
 	s.d.Events.Kick()
 	return t, balance, nil
+}
+
+// creditTopup puts an approved top-up on its account's balance, on q's transaction, and
+// returns the balance after. It is credited in the currency it was asked in, which must be
+// the one the balances are kept in as this transaction reads the settings: settings that
+// cannot be read fail the decision as they are, not as another currency (ErrTopupCurrency).
+func creditTopup(ctx context.Context, q *db.Queries, t db.Topup, adminID, now int64) (int64, error) {
+	c, err := LoadConfig(ctx, settings.New(q))
+	if err != nil {
+		return 0, err
+	}
+	if t.Currency != c.Balance.Currency {
+		return 0, ErrTopupCurrency
+	}
+	balance, err := q.CreditBalance(ctx, db.CreditBalanceParams{TgID: t.TgID, Amount: t.Amount, UpdatedAt: now})
+	if err != nil {
+		return 0, err
+	}
+	return balance, q.AddBalanceOp(ctx, db.AddBalanceOpParams{TgID: t.TgID, Amount: t.Amount, Kind: OpTopup, TopupID: sql.NullInt64{Int64: t.ID, Valid: true},
+		AdminID: sql.NullInt64{Int64: adminID, Valid: adminID != 0}, CreatedAt: now})
 }
 
 // AdjustBalance changes an account's balance by delta at the admin's hand (a correction, a

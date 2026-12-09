@@ -2,8 +2,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
 import { ChevronDown, RefreshCw } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import { api, errorText, unwrap, type Schemas } from "../../../api/client";
-import { qk, useUpdates } from "../../../api/hooks";
+import { api, errorText, unwrap, type NodeMode, type Schemas } from "../../../api/client";
+import { qk, useLocalNode, useNodes, useUpdates } from "../../../api/hooks";
 import { Confirm } from "../../../components/overlay";
 import { QueryBoundary, StaleNotice } from "../../../components/query";
 import { useToast } from "../../../components/toast";
@@ -11,24 +11,50 @@ import { CardHead, Disclosure, FormActions } from "../../../components/layout";
 import { Button, Field, Pill, Skeleton } from "../../../components/ui";
 import { SwitchRow } from "../../../components/switch";
 import { getLocale, LOCALES, t } from "../../../i18n";
-import { useDraft } from "../../../lib/draft";
+import { commit, useDraft } from "../../../lib/draft";
 import { fieldErrors } from "../../../lib/fields";
 import { inlineMarkdown } from "../../../lib/inline-md";
 import { ago, utcHourLabel } from "../../../lib/format";
+import { ownNode } from "../../../lib/local-node";
 import { useSaveSettings } from "./shared";
+import { certRefusal } from "./cert-refusal";
+import { CertRefusalNote, FormerDomains } from "./former-domains";
+import { Select } from "../../../components/select";
+import { serverNow } from "../../../lib/now";
 
 const serviceForm = (s: Schemas["SettingsView"]) => ({ brand: s.brand, public_host: s.public_host, domain: s.domain, support_url: s.support_url, quiet_hour_utc: s.quiet_hour_utc });
+
+/** The panel's own look at its server's address: a move it made by itself, or one it is about to make. */
+function AddressCheck({ c }: { c: Schemas["AddressStatus"] | undefined }) {
+  if (!c) return null;
+  if (c.moved_at && c.moved_from) {
+    return <p className="mb-3 text-xs text-[var(--ink-500)]">{t("settings.addressMoved", { from: c.moved_from, ago: ago(c.moved_at) })}</p>;
+  }
+  if (!c.reaches && !c.unchecked && c.found) {
+    return <p className="banner warn mb-3 text-xs">{t("settings.addressFound", { found: c.found })}</p>;
+  }
+  return null;
+}
 
 /** What the service is called, where it lives and where its people ask for help: the first things to fill in. */
 export function ServiceCard({ s }: { s: Schemas["SettingsView"] }) {
   const save = useSaveSettings();
   // Saving another card replaces `s`: what is typed here stays.
   const { draft: form, setDraft: setForm, dirty, reset } = useDraft(serviceForm(s));
+  const refusal = certRefusal(save.error, ["domain", "public_host"]);
   const errors = fieldErrors(save.error);
+  if (refusal) delete errors[refusal.field];
+  const address = form.domain.trim().toLowerCase() !== s.domain.toLowerCase() || form.public_host.trim() !== s.public_host;
+  const domainMoves = !!s.domain && form.domain.trim().toLowerCase() !== s.domain.toLowerCase();
+  const send = (force: boolean) =>
+    // The server trims what it keeps: the draft takes it back, or the card stayed unsaved.
+    save.mutate(
+      { brand: form.brand, public_host: form.public_host, domain: form.domain, support_url: form.support_url, quiet_hour_utc: form.quiet_hour_utc, ...(force ? { force_domain: true } : {}) },
+      { onSuccess: (v) => setForm(commit(serviceForm(v), form)) },
+    );
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    // The server trims what it keeps: the draft takes it back, or the card stayed unsaved.
-    save.mutate({ brand: form.brand, public_host: form.public_host, domain: form.domain, support_url: form.support_url, quiet_hour_utc: form.quiet_hour_utc }, { onSuccess: (v) => setForm(serviceForm(v)) });
+    send(false);
   };
   const set = (k: "brand" | "public_host" | "domain" | "support_url") => (e: React.ChangeEvent<HTMLInputElement>) => setForm((f) => ({ ...f, [k]: e.target.value }));
   return (
@@ -46,22 +72,39 @@ export function ServiceCard({ s }: { s: Schemas["SettingsView"] }) {
             <input id="s-domain" className="input mono" value={form.domain} onChange={set("domain")} placeholder="vpn.example.com" aria-invalid={!!errors.domain} />
           </Field>
         </div>
+        <AddressCheck c={s.address_check} />
+        {domainMoves ? <p className="banner info mb-3 text-xs">{t("settings.domainChangeNote", { domain: s.domain })}</p> : null}
+        {save.isPending && address ? (
+          <p className="mb-3 text-xs text-[var(--ink-500)]" role="status">
+            {t("settings.certPending")}
+          </p>
+        ) : null}
+        {refusal ? (
+          <CertRefusalNote
+            r={refusal}
+            retrying={save.isPending && !save.variables?.force_domain}
+            forcing={save.isPending && !!save.variables?.force_domain}
+            onRetry={() => send(false)}
+            onForce={() => send(true)}
+          />
+        ) : null}
         <Field label={t("settings.support")} htmlFor="s-support" hint={t("settings.supportHint")} error={errors.support_url}>
           <input id="s-support" className="input" value={form.support_url} onChange={set("support_url")} placeholder="https://t.me/your_support" aria-invalid={!!errors.support_url} />
         </Field>
         <Disclosure title={t("common.advanced")} open={!!errors.quiet_hour_utc}>
           <Field label={t("settings.quietHour")} htmlFor="s-quiet" hint={t("settings.quietHourHint")} error={errors.quiet_hour_utc}>
-            <select id="s-quiet" className="input max-w-[240px]" value={form.quiet_hour_utc} onChange={(e) => setForm((f) => ({ ...f, quiet_hour_utc: Number(e.target.value) }))}>
+            <Select id="s-quiet" className="input max-w-[240px]" value={form.quiet_hour_utc} onChange={(e) => setForm((f) => ({ ...f, quiet_hour_utc: Number(e.target.value) }))}>
               {Array.from({ length: 24 }, (_, h) => (
                 <option key={h} value={h}>
                   {utcHourLabel(h)}
                 </option>
               ))}
-            </select>
+            </Select>
           </Field>
         </Disclosure>
         <FormActions dirty={dirty} saving={save.isPending} onReset={reset} />
       </form>
+      <FormerDomains list={s.former_domains} />
     </section>
   );
 }
@@ -98,12 +141,105 @@ export function LanguageCard({ s }: { s: Schemas["SettingsView"] }) {
   );
 }
 
+const NODE_MODES: readonly NodeMode[] = ["auto", "manual", "expert"];
+
+/**
+ * Default mode for new nodes plus switching the local node between Auto, Manual and Expert;
+ * a panel installed alone has the default mode alone.
+ */
+export function NodeModeCard({ s }: { s: Schemas["SettingsView"] }) {
+  const save = useSaveSettings();
+  const nodes = useNodes();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const localNode = ownNode(nodes.data, useLocalNode());
+
+  const switchLocal = useMutation({
+    mutationFn: (mode: NodeMode) =>
+      unwrap(api.PATCH("/api/v1/nodes/{id}", { params: { path: { id: localNode!.id } }, body: { mode } })),
+    onSuccess: (_data, mode) => {
+      void qc.invalidateQueries({ queryKey: qk.nodes });
+      void qc.invalidateQueries({ queryKey: qk.inbounds });
+      toast.ok(t("settings.nodeMode.localSaved", { mode: t(`nodes.mode.${mode}`) }));
+    },
+    onError: (e) => toast.error(errorText(e)),
+  });
+
+  const seedDefaults = useMutation({
+    mutationFn: () => unwrap(api.POST("/api/v1/nodes/{id}/defaults", { params: { path: { id: localNode!.id } } })),
+    onSuccess: (res) => {
+      void qc.invalidateQueries({ queryKey: qk.nodes });
+      void qc.invalidateQueries({ queryKey: qk.inbounds });
+      toast.ok(t("nodes.defaultsAdded", { count: res.created.length }));
+    },
+    onError: (e) => toast.error(errorText(e)),
+  });
+
+  const currentDefault = (save.isPending && save.variables.default_node_mode) || s.default_node_mode;
+  const currentLocal = localNode ? ((switchLocal.isPending && switchLocal.variables) || localNode.mode) : undefined;
+  const missingCount = localNode?.missing_defaults?.length ?? 0;
+
+  return (
+    <section className="card glass reveal" style={{ "--i": 2 } as React.CSSProperties}>
+      <CardHead title={t("settings.nodeMode.title")} sub={t("settings.nodeMode.sub")} />
+      <div className="mb-2 text-xs font-semibold text-[var(--ink-500)]">{t("settings.nodeMode.defaultLabel")}</div>
+      <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label={t("settings.nodeMode.defaultLabel")} aria-busy={save.isPending}>
+        {NODE_MODES.map((m) => (
+          <button
+            key={m}
+            type="button"
+            role="radio"
+            aria-checked={currentDefault === m}
+            className="opt"
+            disabled={save.isPending}
+            onClick={() => m !== s.default_node_mode && save.mutate({ default_node_mode: m })}
+          >
+            <span className="font-semibold">{t(`nodes.mode.${m}`)}</span>
+            <span className="mt-1 block text-xs text-[var(--ink-500)]">{t(`nodes.modeHint.${m}`)}</span>
+          </button>
+        ))}
+      </div>
+      {localNode ? (
+        <div className="mt-5 border-t border-[var(--hairline)] pt-4">
+          <div className="mb-2 text-xs font-semibold text-[var(--ink-500)]">{t("settings.nodeMode.localLabel")}</div>
+          <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label={t("settings.nodeMode.localLabel")} aria-busy={switchLocal.isPending}>
+            {NODE_MODES.map((m) => (
+              <button
+                key={m}
+                type="button"
+                role="radio"
+                aria-checked={currentLocal === m}
+                className="opt"
+                disabled={switchLocal.isPending}
+                onClick={() => m !== localNode.mode && switchLocal.mutate(m)}
+              >
+                <span className="font-semibold">{t(`nodes.mode.${m}`)}</span>
+              </button>
+            ))}
+          </div>
+          {currentLocal === "auto" && missingCount > 0 ? (
+            <div className="panel-soft mt-3 flex flex-wrap items-center justify-between gap-3 p-3">
+              <span className="text-xs text-[var(--ink-700)]">{t("settings.nodeMode.missingDefaults", { count: missingCount })}</span>
+              <Button size="sm" variant="primary" loading={seedDefaults.isPending} onClick={() => seedDefaults.mutate()}>
+                {t("nodes.seedDefaults")}
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
 /** Global switches of the automatic fixes; each connection can opt out in its settings. */
 export function AutoCard({ s }: { s: Schemas["SettingsView"] }) {
   const save = useSaveSettings();
   const rows = [
     { key: "auto_port", title: t("settings.autoPort"), sub: t("settings.autoPortSub"), on: s.auto_port },
     { key: "auto_sni", title: t("settings.autoSni"), sub: t("settings.autoSniSub"), on: s.auto_sni },
+    { key: "device_reports", title: t("settings.deviceReports"), sub: t("settings.deviceReportsSub"), on: s.device_reports },
+    { key: "auto_public_host", title: t("settings.autoAddress"), sub: t("settings.autoAddressSub"), on: s.auto_public_host },
+    { key: "auto_node_address", title: t("settings.autoNodeAddress"), sub: t("settings.autoNodeAddressSub"), on: s.auto_node_address },
   ] as const;
   // Switches with a cost the admin takes on: said before they go on, and kept in view while on.
   const risky = [
@@ -190,16 +326,18 @@ export function UpdatesCard() {
   const put = (d: Schemas["UpdatesView"]) => qc.setQueryData(qk.updates, d);
   const fail = (e: unknown) => toast.error(errorText(e));
   const check = useMutation({ mutationFn: () => unwrap(api.POST("/api/v1/updates/check")), onSuccess: put, onError: fail });
-  // The card's switches save at once, each its own field of one PATCH.
+  // The card's switches save at once, each its own field of one PATCH. One at a time: each answer is
+  // the whole view, so a late answer of the first switch would put the second back; a read of the
+  // view under way is called off for the same reason.
   const patch = useMutation({
     mutationFn: (body: Schemas["PatchUpdatesInputBody"]) => unwrap(api.PATCH("/api/v1/updates", { body })),
+    onMutate: () => qc.cancelQueries({ queryKey: qk.updates }),
     onSuccess: (d) => {
       put(d);
       toast.ok(t("settings.saved"));
     },
     onError: fail,
   });
-  const saving = (k: keyof Schemas["PatchUpdatesInputBody"]) => patch.isPending && patch.variables?.[k] !== undefined;
   const request = useMutation({
     mutationFn: () => unwrap(api.POST("/api/v1/updates/request")),
     onSuccess: (d) => {
@@ -221,7 +359,8 @@ export function UpdatesCard() {
   const notes = v.notes[getLocale()] || v.notes.en || "";
   const running = v.host?.state === "running";
   const waiting = v.requested_at > 0 || running;
-  const stale = v.requested_at > 0 && !running && Date.now() / 1000 - v.requested_at > 120;
+  // requested_at is the server's time: its clock says whether the request is two minutes old.
+  const stale = v.requested_at > 0 && !running && serverNow() / 1000 - v.requested_at > 120;
   const lastAt = v.host?.at ? ago(v.host.at) : "";
   return (
     <section id="updates" className="card glass reveal">
@@ -275,16 +414,16 @@ export function UpdatesCard() {
       ) : null}
       <ul className="row-list mt-4 border-t border-[var(--hairline)]">
         <li>
-          <SwitchRow label={t("settings.updatesAuto")} sub={t("settings.updatesAutoSub")} checked={v.auto} disabled={saving("auto")} onChange={(on) => patch.mutate({ auto: on })} />
+          <SwitchRow label={t("settings.updatesAuto")} sub={t("settings.updatesAutoSub")} checked={v.auto} disabled={patch.isPending} onChange={(on) => patch.mutate({ auto: on })} />
         </li>
         <li>
-          <SwitchRow label={t("settings.updatesNodes")} sub={t("settings.updatesNodesSub")} checked={v.nodes_follow} disabled={saving("nodes_follow")} onChange={(on) => patch.mutate({ nodes_follow: on })} />
+          <SwitchRow label={t("settings.updatesNodes")} sub={t("settings.updatesNodesSub")} checked={v.nodes_follow} disabled={patch.isPending} onChange={(on) => patch.mutate({ nodes_follow: on })} />
         </li>
         <li>
-          <SwitchRow label={t("settings.updatesBeta")} sub={t("settings.updatesBetaSub")} checked={v.channel === "beta"} disabled={saving("channel")} onChange={(on) => patch.mutate({ channel: on ? "beta" : "stable" })} />
+          <SwitchRow label={t("settings.updatesBeta")} sub={t("settings.updatesBetaSub")} checked={v.channel === "beta"} disabled={patch.isPending} onChange={(on) => patch.mutate({ channel: on ? "beta" : "stable" })} />
         </li>
         <li>
-          <SwitchRow label={t("settings.updatesGoals")} sub={t("settings.updatesGoalsSub")} checked={v.show_goals} disabled={saving("show_goals")} onChange={(on) => patch.mutate({ show_goals: on })} />
+          <SwitchRow label={t("settings.updatesGoals")} sub={t("settings.updatesGoalsSub")} checked={v.show_goals} disabled={patch.isPending} onChange={(on) => patch.mutate({ show_goals: on })} />
         </li>
       </ul>
       <Confirm

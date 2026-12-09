@@ -4,13 +4,15 @@ import * as Menu from "@radix-ui/react-dropdown-menu";
 import clsx from "clsx";
 import { ArrowDown, ArrowUp, Check, Pencil, Trash2 } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
-import { ApiError, errorText, type Schemas } from "../../api/client";
-import { folderActions, useFolderMutation, useFolders } from "../../api/hooks";
-import { Confirm, Drawer } from "../../components/overlay";
+import { errorText, type Schemas } from "../../api/client";
+import { folderActions, qk, useFolderMutation, useFolders, useOrderMutation } from "../../api/hooks";
+import { Drawer, useConfirmAction } from "../../components/overlay";
 import { QueryBoundary } from "../../components/query";
 import { useToast } from "../../components/toast";
 import { Button, Field, Skeleton } from "../../components/ui";
 import { t } from "../../i18n";
+import { fieldErrors } from "../../lib/fields";
+import { focusMoved, moved } from "../../lib/reorder";
 
 export type Folder = Schemas["FolderView"];
 
@@ -19,6 +21,9 @@ const FOLDER_COLORS = ["gray", "red", "orange", "yellow", "green", "teal", "blue
 type FolderColor = (typeof FOLDER_COLORS)[number];
 
 const colorOf = (c: string): FolderColor => ((FOLDER_COLORS as readonly string[]).includes(c) ? (c as FolderColor) : "gray");
+
+const upId = (id: number) => `folder-up-${id}`;
+const downId = (id: number) => `folder-down-${id}`;
 
 /** The folder's emoji, or a dot in its colour. */
 export function FolderMark({ folder }: { folder: Pick<Folder, "color" | "emoji"> }) {
@@ -64,8 +69,55 @@ export function FolderMenuItems({ folders, current, onPick }: { folders: Folder[
   );
 }
 
-type Draft = { name: string; emoji: string; color: FolderColor };
-const EMPTY: Draft = { name: "", emoji: "", color: "gray" };
+/** A chip's name, emoji and colour: what a folder and a group of clients are told apart by. */
+export type ChipDraft = { name: string; emoji: string; color: FolderColor };
+const EMPTY: ChipDraft = { name: "", emoji: "", color: "gray" };
+
+/** The chip's own fields as the API keeps them: a colour it does not know is gray. */
+export const chipOf = (c: { name: string; emoji: string; color: string }): ChipDraft => ({ name: c.name, emoji: c.emoji, color: colorOf(c.color) });
+
+/** The inputs of a chip's name, emoji and colour; error stands under the name. */
+export function ChipFields({ uid, value, onChange, error, namePlaceholder }: { uid: string; value: ChipDraft; onChange: (d: ChipDraft) => void; error?: string; namePlaceholder: string }) {
+  return (
+    <>
+      <div className="grid grid-cols-[minmax(0,1fr)_96px] gap-3">
+        <Field label={t("folders.name")} htmlFor={`${uid}-name`} error={error}>
+          <input
+            id={`${uid}-name`}
+            className="input"
+            value={value.name}
+            maxLength={40}
+            placeholder={namePlaceholder}
+            aria-invalid={!!error}
+            autoFocus
+            onChange={(e) => onChange({ ...value, name: e.target.value })}
+          />
+        </Field>
+        <Field label={t("folders.emoji")} htmlFor={`${uid}-emoji`}>
+          <input id={`${uid}-emoji`} className="input text-center" value={value.emoji} maxLength={16} placeholder="🙂" onChange={(e) => onChange({ ...value, emoji: e.target.value })} />
+        </Field>
+      </div>
+      <Field label={t("folders.color")}>
+        <div role="radiogroup" aria-label={t("folders.color")} className="flex flex-wrap gap-2">
+          {FOLDER_COLORS.map((c) => (
+            <button
+              key={c}
+              type="button"
+              role="radio"
+              aria-checked={value.color === c}
+              aria-label={t(`folders.colors.${c}`)}
+              title={t(`folders.colors.${c}`)}
+              className={clsx("swatch", `fc-${c}`)}
+              onClick={() => onChange({ ...value, color: c })}
+            >
+              {value.color === c ? <Check size={16} aria-hidden /> : null}
+            </button>
+          ))}
+        </div>
+      </Field>
+    </>
+  );
+}
 
 function FolderForm({
   initial,
@@ -74,8 +126,8 @@ function FolderForm({
   error,
   onCancel,
 }: {
-  initial: Draft;
-  submit: (d: Draft) => void;
+  initial: ChipDraft;
+  submit: (d: ChipDraft) => void;
   busy: boolean;
   error?: string;
   onCancel?: () => void;
@@ -89,41 +141,7 @@ function FolderForm({
   };
   return (
     <form onSubmit={send} noValidate className="flex flex-col gap-4">
-      <div className="grid grid-cols-[minmax(0,1fr)_96px] gap-3">
-        <Field label={t("folders.name")} htmlFor={`${uid}-name`} error={error}>
-          <input
-            id={`${uid}-name`}
-            className="input"
-            value={draft.name}
-            maxLength={40}
-            placeholder={t("folders.namePlaceholder")}
-            aria-invalid={!!error}
-            autoFocus
-            onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-          />
-        </Field>
-        <Field label={t("folders.emoji")} htmlFor={`${uid}-emoji`}>
-          <input id={`${uid}-emoji`} className="input text-center" value={draft.emoji} maxLength={16} placeholder="🙂" onChange={(e) => setDraft({ ...draft, emoji: e.target.value })} />
-        </Field>
-      </div>
-      <Field label={t("folders.color")}>
-        <div role="radiogroup" aria-label={t("folders.color")} className="flex flex-wrap gap-2">
-          {FOLDER_COLORS.map((c) => (
-            <button
-              key={c}
-              type="button"
-              role="radio"
-              aria-checked={draft.color === c}
-              aria-label={t(`folders.colors.${c}`)}
-              title={t(`folders.colors.${c}`)}
-              className={clsx("swatch", `fc-${c}`)}
-              onClick={() => setDraft({ ...draft, color: c })}
-            >
-              {draft.color === c ? <Check size={16} aria-hidden /> : null}
-            </button>
-          ))}
-        </div>
-      </Field>
+      <ChipFields uid={uid} value={draft} onChange={setDraft} error={error} namePlaceholder={t("folders.namePlaceholder")} />
       <div className="flex justify-end gap-2">
         {onCancel ? (
           <Button variant="ghost" onClick={onCancel}>
@@ -142,21 +160,28 @@ function FolderForm({
 export function FoldersDrawer({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
   const folders = useFolders();
   const toast = useToast();
-  const create = useFolderMutation(folderActions.create);
-  const update = useFolderMutation(folderActions.update);
-  const remove = useFolderMutation(folderActions.remove);
-  const order = useFolderMutation(folderActions.order);
+  const create = useFolderMutation(folderActions.create, { users: false });
+  const update = useFolderMutation(folderActions.update, { users: false });
+  const order = useOrderMutation({ keys: [qk.folders], save: folderActions.order, ids: (ids: number[]) => ids, onError: (e) => toast.error(errorText(e)) });
   const [editing, setEditing] = useState<number | null>(null);
   const [fresh, setFresh] = useState(0);
-  const [removing, setRemoving] = useState<Folder | null>(null);
+  const removing = useConfirmAction({
+    mutationFn: (f: Folder) => folderActions.remove(f.id),
+    invalidate: [qk.folders, qk.users],
+    okText: (f) => t("folders.deleted", { name: f.name }),
+    title: (f) => t("folders.deleteTitle", { name: f.name }),
+    text: (f) => t("folders.deleteText", { n: f.users }),
+    confirm: t("common.delete"),
+    danger: true,
+  });
+  const [said, setSaid] = useState("");
   // A form's own mistake (a name already taken) stands under its field; the rest is a toast.
-  const nameError = (e: unknown) => (e instanceof ApiError && e.fields.name ? e.fields.name : undefined);
-  const move = (list: Folder[], idx: number, by: -1 | 1) => {
-    const ids = list.map((f) => f.id);
-    const to = idx + by;
-    if (order.isPending || to < 0 || to >= ids.length) return;
-    [ids[idx], ids[to]] = [ids[to]!, ids[idx]!];
-    order.mutate(ids, { onError: (e) => toast.error(errorText(e)) });
+  const nameError = (e: unknown): string | undefined => fieldErrors(e).name;
+  const move = (list: Folder[], i: number, step: -1 | 1) => {
+    const f = list[i]!;
+    order.mutate(moved(list, i, step).map((x) => x.id));
+    setSaid(t("reorder.moved", { name: f.name, n: i + step + 1, total: list.length }));
+    focusMoved(step, upId(f.id), downId(f.id));
   };
   return (
     <Drawer open={open} onOpenChange={onOpenChange} title={t("folders.title")} meta={t("folders.meta")}>
@@ -202,7 +227,7 @@ export function FoldersDrawer({ open, onOpenChange }: { open: boolean; onOpenCha
                   <li key={f.id} className="py-3">
                     {editing === f.id ? (
                       <FolderForm
-                        initial={{ name: f.name, emoji: f.emoji, color: colorOf(f.color) }}
+                        initial={chipOf(f)}
                         busy={update.isPending}
                         error={nameError(update.error)}
                         onCancel={() => {
@@ -236,10 +261,10 @@ export function FoldersDrawer({ open, onOpenChange }: { open: boolean; onOpenCha
                         <div className="flex items-center gap-1">
                           {list.length > 1 ? (
                             <>
-                              <button type="button" className="icon-btn" disabled={order.isPending || idx === 0} aria-label={t("folders.moveUp", { name: f.name })} title={t("folders.moveUp", { name: f.name })} onClick={() => move(list, idx, -1)}>
+                              <button type="button" id={upId(f.id)} className="icon-btn" disabled={idx === 0} aria-label={t("folders.moveUp", { name: f.name })} title={t("folders.moveUp", { name: f.name })} onClick={() => move(list, idx, -1)}>
                                 <ArrowUp size={16} aria-hidden />
                               </button>
-                              <button type="button" className="icon-btn" disabled={order.isPending || idx === list.length - 1} aria-label={t("folders.moveDown", { name: f.name })} title={t("folders.moveDown", { name: f.name })} onClick={() => move(list, idx, 1)}>
+                              <button type="button" id={downId(f.id)} className="icon-btn" disabled={idx === list.length - 1} aria-label={t("folders.moveDown", { name: f.name })} title={t("folders.moveDown", { name: f.name })} onClick={() => move(list, idx, 1)}>
                                 <ArrowDown size={16} aria-hidden />
                               </button>
                             </>
@@ -247,7 +272,7 @@ export function FoldersDrawer({ open, onOpenChange }: { open: boolean; onOpenCha
                           <button type="button" className="icon-btn" aria-label={t("folders.edit", { name: f.name })} title={t("folders.edit", { name: f.name })} onClick={() => setEditing(f.id)}>
                             <Pencil size={16} aria-hidden />
                           </button>
-                          <button type="button" className="icon-btn" aria-label={t("folders.delete", { name: f.name })} title={t("folders.delete", { name: f.name })} onClick={() => setRemoving(f)}>
+                          <button type="button" className="icon-btn" aria-label={t("folders.delete", { name: f.name })} title={t("folders.delete", { name: f.name })} onClick={() => removing.ask(f)}>
                             <Trash2 size={16} aria-hidden />
                           </button>
                         </div>
@@ -259,29 +284,11 @@ export function FoldersDrawer({ open, onOpenChange }: { open: boolean; onOpenCha
             )
           }
         </QueryBoundary>
+        <p className="sr-only" role="status" aria-live="polite">
+          {said}
+        </p>
       </div>
-      <Confirm
-        open={!!removing}
-        onOpenChange={(v) => !v && setRemoving(null)}
-        title={t("folders.deleteTitle", { name: removing?.name ?? "" })}
-        text={t("folders.deleteText", { n: removing?.users ?? 0 })}
-        confirm={t("common.delete")}
-        danger
-        loading={remove.isPending}
-        onConfirm={() =>
-          removing &&
-          remove.mutate(removing.id, {
-            onSuccess: () => {
-              setRemoving(null);
-              toast.ok(t("folders.deleted", { name: removing.name }));
-            },
-            onError: (e) => {
-              setRemoving(null);
-              toast.error(errorText(e));
-            },
-          })
-        }
-      />
+      {removing.dialog}
     </Drawer>
   );
 }

@@ -186,6 +186,9 @@ const (
 	// CodeTerminalTimeout: the host's agent did not come up: its unit is missing (an older
 	// installer: mikan update brings it).
 	CodeTerminalTimeout = "terminal_timeout"
+	// CodeTerminalOff: the node's host does not allow the support terminal; root there
+	// allows it for a while: mikan support-access on --for 24h.
+	CodeTerminalOff = "terminal_off"
 	// CodeNoRecording: there is no such recording.
 	CodeNoRecording = "no_recording"
 )
@@ -193,7 +196,8 @@ const (
 // Terminal opens a terminal session on the node's host and returns its stream (frames, see
 // hostchan.ReadFrame); closing it ends the session. Nodes that predate it answer 404 (a
 // *StatusError); a node whose host has a session open *Error{Code: CodeTerminalBusy}, one
-// whose host has no agent CodeTerminalTimeout or CodeHostUnavailable.
+// whose host does not allow the terminal CodeTerminalOff, one whose host has no agent
+// CodeTerminalTimeout or CodeHostUnavailable.
 func (c *Client) Terminal(ctx context.Context, o TerminalOpen) (net.Conn, error) {
 	q := url.Values{
 		"grant":   {strconv.FormatInt(o.GrantID, 10)},

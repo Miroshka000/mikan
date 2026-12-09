@@ -7,6 +7,7 @@ import { useMediaQuery } from "../lib/media";
 import { Drawer } from "./overlay";
 import { Button } from "./ui";
 import type { LucideIcon } from "lucide-react";
+import { Select } from "./select";
 
 /** The head of a card: its title (id names the card for aria-labelledby), what it is about,
  * and what stands at its right (a mark, a button). */
@@ -110,7 +111,7 @@ export function SectionNav<T extends string>({
       ) : (
         <div className="field !mb-0">
           <label htmlFor={selectId}>{label}</label>
-          <select
+          <Select
             id={selectId}
             className="input"
             value={current?.parts ? `${value}:${part ?? ""}` : value}
@@ -134,7 +135,7 @@ export function SectionNav<T extends string>({
                 </option>
               ),
             )}
-          </select>
+          </Select>
         </div>
       )}
       <section ref={body} className={clsx("section-body", narrow && "narrow")} aria-label={title}>
@@ -266,7 +267,6 @@ export function FormActions({ dirty, saving, onReset, disabled, label, note, chi
   );
 }
 
-/** The bar of a page's unsaved draft, under the content and kept in view while it scrolls. */
 /** A bar that rises from the bottom while it has something to offer: a selection to act on,
  * changes to save. With reduced motion it only fades. */
 export function FloatingBar({ open, className, label, children }: { open: boolean; className: string; label: string; children: ReactNode }) {
@@ -290,6 +290,7 @@ export function FloatingBar({ open, className, label, children }: { open: boolea
   );
 }
 
+/** The bar of a page's unsaved draft, under the content and kept in view while it scrolls. */
 export function SaveBar({ dirty, saving, onSave, onReset, label }: { dirty: boolean; saving?: boolean; onSave: () => void; onReset: () => void; label?: string }) {
   return (
     <FloatingBar open={dirty} className="savebar" label={label ?? t("common.unsaved")}>

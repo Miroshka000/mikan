@@ -1,0 +1,229 @@
+---
+title: Mikan and Kabosu apps
+description: "What the panel gives its own apps Mikan and Kabosu: the Citrus protocols, the term, the balance and renewal, unbinding devices, problem reports and connection changes without waiting for an update. For the administrator and for the apps' developers."
+---
+
+:::note[Since 0.5.3.0]
+The special mode of the Mikan and Kabosu apps and their API appeared in 0.5.3.0.
+:::
+
+Mikan (Android) and Kabosu (desktop) are mikan's own apps on the Citrus core. Each of their requests to the panel, the subscription fetch included, carries the `X-Mikan-App` header with the app's name and version. By it the panel knows its own apps and answers them so:
+
+- a profile with every protocol Citrus runs;
+- the client's term, traffic, plan, devices and balance, and a renewal button that leads to where the panel sells;
+- unbinding a device from the app;
+- problem reports: the client's words and the app's logs in the client's card;
+- reports of the servers that do not open for the client, with the operator and the region: they show blocks, and autotune moves a port or replaces a site by them, see [Device reports](/mikan/en/nodes/device-reports/);
+- a change of a port, a REALITY site or an address reaches the app within seconds, not at the next subscription update.
+
+An app that sends no `X-Mikan-App` gets the subscription as before.
+
+## What the apps get
+
+### The Citrus protocols
+
+The panel counts a subscription fetch with a valid `X-Mikan-App` from an app on mihomo as one from a mihomo 1.19.32 or newer core, whatever `User-Agent` says: every Citrus release is built on that version. Without the header Kabosu, whose `User-Agent` has no core version, and Mikan, which sends `mihomo Mikan/<version>` when it does not know its core's version, would get no Hysteria2 with Gecko, no XHTTP with the GET uplink and none of the protocols the panel gives only a core of a known version: Mieru, Sudoku, TrustTunnel and ShadowQUIC. What Clash apps get is in [the presets table](/mikan/en/protocols/presets/#who-gets-what).
+
+REALITY with the post-quantum key exchange needs nothing to turn on: the panel writes `support-x25519mlkem768` for apps on mihomo, and Citrus offers X25519MLKEM768 by default.
+
+The header does not change the answer's format: `User-Agent` still decides it. Citrus takes the TLS handshake split (`fragment-opts`) from 1.0.0-beta.4, but neither Mikan's nor Kabosu's `User-Agent` names the Citrus release. So `fragment-opts` go to a build that asks for `fragment` in `X-Mikan-Features` along with `X-Mikan-App`, see [Splitting the TLS handshake](/mikan/en/subscriptions/spec/#splitting-the-tls-handshake). Without the `X-Mikan-App` header nothing changes, because older builds of the apps may run a stock mihomo older than 1.19.32.
+
+### Server groups and sections
+
+An app that sends `X-Mikan-Features: groups` shows the client's server groups with traffic of their own and their servers, see [Server groups for the Mikan app](/mikan/en/subscriptions/spec/#server-groups-for-the-mikan-app). With the word `sections` the app gets the server sections the administrator made and may show the servers under their headings, see [Server sections](/mikan/en/subscriptions/spec/#server-sections).
+
+### Term, balance and renewal
+
+The app shows the term, the traffic (with traffic packages), the plan, the speed limit, the devices and the rules of unbinding them. The balance shows when the panel keeps [balances](/mikan/en/billing/balance/) and the subscription is linked to a Telegram account. When the term is over and [payment access after expiry](/mikan/en/subscriptions/page/#payment-access-after-expiry) still lasts, the app sees until when it is open and how much traffic is left in it.
+
+The renewal button leads to the first place that fits:
+
+1. The shop on the subscription page, when selling is on, **Sell on the website** in **Payments → Rules** is on (see [Purchases and renewals in the browser](/mikan/en/billing/payments/#purchases-and-renewals-in-the-browser)), the client's subscription page has its "Shop" block on and there is a plan the client can renew in the browser. The link is the address of the subscription page with `#shop`: the page scrolls to the shop by itself.
+2. The bot with this subscription, when selling is on, a plan is on sale and the bot is connected.
+3. The support link of **Settings → Subscription → Support**, or the client group's own.
+4. If none of these is there, there is no renewal button.
+
+### Unbinding devices
+
+The app shows the subscription's bound devices and unbinds any of them by the same rules as the subscription page: how many devices per period, and how soon an unbound device may connect again (**Settings → Subscription → Devices**, or the client group's own rules; more in [Plans and users](/mikan/en/billing/plans/#devices)). When the subscriber may not unbind, only the administrator does.
+
+## Problem reports
+
+When something does not work for the client, they write about it in the app, and the app sends the panel their words and its own logs.
+
+**Where to read them.** **Clients → the client's card → Problem reports**, right under the subscription request log. The list holds the 20 newest reports: the new ones are marked "new", and each has the app and its version, the device, the time, the first lines of the words and the size of the logs. A report opens whole: the time, the app, the device, User-Agent, the IP address, all the words and the logs. The logs can be copied or downloaded as a file `report-<number>.txt`, and the report can be deleted. A report opened counts as read.
+
+**Settings.** **Settings → Subscription → General → Problem reports**:
+
+- **How long to keep reports**: 7, 14, 30 (the default) or 90 days. Reports older than that go by themselves. "Off": the apps send no reports, and the ones kept before go within ten minutes.
+- **Tell me of each report** (on by default): a notice to the chat connected in **Telegram → Alerts to me**, and to the alerts' group and Discord when they are set. It holds the client's name, the app and the first line of the words, up to 200 characters, and never the logs. While a notice about a client waits to be delivered, the client's next reports add no second one. More in [Alerts and monitoring](/mikan/en/operations/alerts/).
+
+**What is taken out.** Before a report is kept, the panel replaces with `•••`:
+
+- the subscription's token, the UUIDs and passwords of the keys of the client and of their bound devices, and the device ID of the request (`X-Hwid`);
+- any UUID, `Bearer` tokens, private keys in PEM, and what a link holds before `@` (`user:password@`, the key of a `vless://` or `ss://` link);
+- the values of the fields `password`, `passwd`, `pass`, `uuid`, `secret`, `token`, `psk`, `pre-shared-key`, `private-key`, `private_key`, `privatekey`, `short-id`, `short_id`, `auth`, `authorization`, `obfs-password` and `hwid` written as `key: value`, `key=value` and `"key": "value"`, in any case;
+- the last part of the path of an `http://` or `https://` link when it is 24 Latin letters and digits, as a subscription's token is.
+
+Control characters other than a line break and a tab are removed.
+
+**Limits.** A request of up to 512 KB, words of up to 4000 characters, logs of up to 256 KB: longer logs keep their end, from the start of a line, and the card marks them "cut". One subscription, all its devices together, sends at most 3 reports an hour and 10 a day, and keeps its 20 newest: a new report pushes out the oldest. All the reports together keep up to 256 MB of words and logs; past that the oldest go first.
+
+**Who sees them.** The administrator sees the words and the logs. A support operator sees them only when the access has "Show client data" on, and an API key with "Read" access gets the reports without the words and the logs. Deleting a report and changing the settings go to the activity log.
+
+API: `GET /api/v1/users/{id}/app-reports`, `GET` and `DELETE /api/v1/app-reports/{id}`, `GET` and `PUT /api/v1/settings/app-reports` with the fields `days` and `notify`. The settings are changed only from the administrator's session: turning reports off deletes the kept ones too, so an API key gets `403` `session_only`.
+
+## Connection changes
+
+The app asks the panel whether its servers changed and fetches the subscription again only when they did. So these changes reach the app within seconds, and through mikan-sub within half a minute:
+
+- a protocol's port, its settings (the REALITY site and SNI, the keys, the transport), node, switch and server group;
+- a protocol's addresses for clients;
+- a node's address, public host, domain, SNI router modes and the node's switch, and the certificate fingerprint its links carry, once the node serves the new certificate;
+- a client group's own addresses;
+- the panel's domain and public host (its own node);
+- the default uTLS fingerprint and the default split of the TLS handshake.
+
+This goes for the automatic changes too: moving a blocked port and replacing a REALITY site. It does not matter who made the change: the administrator, the automatic fixes, the server's console or a restore from a backup.
+
+These reach the app with the usual subscription update (hourly by default): a plan's or a client's servers, where the balancer places the client, a node's health in the automatic choice, names, server sections, templates and routing, the device's own keys. Moving a server to another section reaches the app as fast as the changes of the list above when the servers come in another order after it.
+
+## For the apps' developers
+
+### Headers
+
+The app sends them with every request to the panel, the subscription fetch included:
+
+| Header | Value |
+|---|---|
+| `X-Mikan-App` | `<app>/<version>`, for example `mikan/1.5.0` or `kabosu/0.3.0`. The app is `mikan` or `kabosu`; the version starts with a digit and has up to 32 of Latin letters, digits, `.`, `+` and `-`. Case and spaces at the ends do not matter |
+| `User-Agent`, `X-Hwid`, `X-Device-Os`, `X-Ver-Os`, `X-Device-Model` | the same as in the subscription fetch, see [the specification](/mikan/en/subscriptions/spec/#request) |
+
+The subscription fetch also carries `X-Mikan-Features` with the words the app asks for: `groups` (the server groups), `conn` (the connection version, see [Connection version](/mikan/en/subscriptions/spec/#connection-version)), `sections` (the server sections, see [Server sections](/mikan/en/subscriptions/spec/#server-sections)) and `fragment` when its Citrus takes `fragment-opts` (see [Splitting the TLS handshake](/mikan/en/subscriptions/spec/#splitting-the-tls-handshake)). The words are comma-separated, for example `X-Mikan-Features: groups, conn, sections`.
+
+### Addresses and common rules
+
+The API lives under the subscription link: `<link>/app/<name>`, where `<link>` is the subscription link without parameters, for example `https://sub.example.com/TOKEN`. The old link of a client imported from another panel works the same way.
+
+| Method and path | What it does |
+|---|---|
+| `GET <link>/app/state` | the term, traffic, plan, devices, balance and where to renew |
+| `GET <link>/app/changes` | whether the profile's servers changed since the version the app holds |
+| `POST <link>/app/devices/<id>/unbind` | unbind a device of the subscription |
+| `POST <link>/app/report` | a problem report: the words and the logs |
+| `POST <link>/app/reach` | which servers of the profile opened, see [Device reports](/mikan/en/nodes/device-reports/#for-app-developers) |
+
+- The ordinary `404` with a short plain text, as for any unknown address: another method (`HEAD` too) or name, no `X-Mikan-App` or an invalid one, a token that is not among the subscriptions, a request a browser marks as coming from another site. A panel or a mikan-sub without this API (before 0.5.3.0) gives the same `404`.
+- Every answer has `Cache-Control: no-store`, and its body is JSON, except `204` and `404`.
+- A refusal is JSON `{"code": "<code>"}` with the status. The common codes: `429` `too_many_requests` with a `Retry-After` header in seconds, and `500` `internal` when the panel could not answer. If the panel could not read the subscription, the answer is `500` with the text `internal error`.
+- A `POST` body is JSON with `Content-Type: application/json`, otherwise `400` `bad_request`. A body that is not JSON: `400` `bad_request`; over the limit: `413` `too_large`. Fields the panel does not know are skipped.
+- Answers are not streamed: mikan-sub takes the panel's answer whole and waits for it 30 seconds at most.
+
+### `GET state`
+
+At most 20 requests a minute from one subscription, all its devices together. An example answer:
+
+```json
+{"name":"Ivan","brand":"Mikan VPN","support_url":"https://t.me/mikan_support","state":"active",
+ "expires_at":"2026-12-31T21:00:00Z","resets_at":"2026-12-15T00:00:00Z",
+ "traffic":{"up":104857600,"down":2147483648,"limit":53687091200,"left":51434766336},
+ "plan":{"id":2,"name":"Month"},
+ "devices":{"binding":true,"limit":3,"mode":"bound",
+   "list":[{"id":41,"name":"","os":"Android","os_version":"15","model":"Pixel 8","app":"mihomo/1.19.32 Mikan/1.5.0","shared":false,
+            "created_at":"2026-11-01T10:00:00Z","last_seen":"2026-12-03T09:00:00Z","used":2252341248,"this":true}],
+   "unbind":{"limit":1,"days":1,"left":1,"return_hours":24}},
+ "balance":{"amount":15000,"currency":"RUB"},
+ "renew":{"via":"web","url":"https://vpn.example.com/s3cr3t/AbCdEfGhIjKlMnOpQrStUvWx#shop"},
+ "reports":true}
+```
+
+A subscription whose term is over, while its payment access lasts: `"state":"expired","payment_access":{"until":"2026-12-06T21:00:00Z","left":104857600}`.
+
+| Field | Meaning |
+|---|---|
+| `name` | the client's name |
+| `brand` | the service's name, with the client group's appearance |
+| `support_url` | the support link. Absent when none is set |
+| `state` | `active`, `expiring` (the term ends soon), `limited` (the traffic limit is reached), `expired` (the term is over) or `disabled` |
+| `expires_at` | the end of the term. Absent for a subscription without an end |
+| `resets_at` | when the traffic starts over. Absent if it never does |
+| `speed_limit` | the speed limit in Mbit/s each way. Absent without a limit |
+| `traffic` | the main traffic in bytes: `up` and `down` in the period; `limit` (absent without a limit); `extra`, what is left of traffic packages, spent after the limit (absent without packages); `left`, what is left of the limit and the packages, `-1` without a limit |
+| `plan` | the plan: `id` and `name`. Absent without a plan |
+| `devices.binding` | device binding is on |
+| `devices.limit` | the device limit, `0` without a limit |
+| `devices.mode` | `bound`: the limit counts the bound devices; `online`: the ones connected at once |
+| `devices.list` | the bound devices, empty without binding: `id`, `name` (the device's own name; empty: the name its app reports), `os`, `os_version`, `model`, `app`, `shared` (the shared place of apps without a device ID), `created_at`, `last_seen`, `used` (bytes since the device was bound, absent at zero) and `this: true` for the device that asks (by `X-Hwid`) |
+| `devices.unbind` | the unbinding rules: `off: true` when only the administrator unbinds; `limit` unbinds in `days` days (`0` without a limit); `left`, how many unbinds are allowed now (`-1` without a limit); `after`, from when the next one is allowed if it is not now; `return_hours`, how many hours until an unbound device may connect again (`0` at once, `-1` until the administrator lets it). Without binding `{"off":true,"limit":0,"days":0,"left":0,"return_hours":0}` |
+| `balance` | the balance of the Telegram account the subscription is linked to, in hundredths of the currency: `amount` and `currency`. Absent when balances are off or the subscription is not linked to Telegram |
+| `renew` | where the renewal button leads: `via` (`web`, `telegram` or `support`) and `url`, a link for the browser or Telegram. Absent when there is nowhere to renew |
+| `payment_access` | only for a subscription whose term is over, while its payment access lasts: `until`, until when, and `left`, how many bytes are left |
+| `reports` | the panel takes problem reports |
+
+All times are in RFC 3339.
+
+### `GET changes`
+
+At most 30 requests a minute from one subscription. The parameters:
+
+| Parameter | Value |
+|---|---|
+| `since` | the version the app holds: the `X-Mikan-Conn` of the last subscription fetch or the `version` of the last answer, up to 64 characters. Absent or unreadable: the answer is `changed: true` |
+| `wait` | how many seconds to wait for a change, a whole number from 0 to 20. More than 20 counts as 20, an error or less than zero as 0 |
+| `format` | the `format` of the link the app fetches the subscription by, if it has one |
+
+The answer:
+
+```json
+{"changed":true,"version":"1796256000123.0f9e8d7c6b5a4932","next":0}
+```
+
+| Field | Meaning |
+|---|---|
+| `changed` | the profile's servers changed since the `since` version: fetch the subscription again |
+| `version` | the version now. Keep it whole, as a string, and pass it in `since` |
+| `next` | how many seconds to wait before the next call: `0` when the request waited or the servers changed; `30` when the request did not wait (`wait=0` or through mikan-sub) |
+
+The version is made of the panel's counter of connection changes and a fingerprint of the servers this app's subscription fetch would get now, without their names and keys. After a change that does not touch this subscription's servers the answer is `changed: false` with the new version: the app does not fetch the subscription for nothing. The check changes nothing of the subscription: no device is bound, the balancer places the client nowhere, the request is not logged.
+
+With `wait` above zero and no change, the panel holds the request until the servers change, the time runs out or the panel restarts, and answers at once when they change. Through mikan-sub the request does not wait and is answered at once.
+
+### `POST devices/<id>/unbind`
+
+`<id>` is an `id` of `devices.list` of the `state` answer: 1 to 18 digits. No body is needed. The rules are the subscription page's.
+
+| Answer | When |
+|---|---|
+| `204` | the device is unbound |
+| `429` `{"code":"unbind_cooldown","unbind_after":"2026-12-04T09:00:00Z"}` | the unbinds of the period are used up; `unbind_after`, when the next one is allowed, if that is known |
+| `403` `{"code":"unbind_off"}` | the subscriber may not unbind |
+| `404` | the subscription has no such bound device |
+
+### `POST report`
+
+```json
+{"text":"No connection over LTE since the morning, Wi-Fi works.","logs":"09:00:01 ERROR dial tcp: i/o timeout\n…"}
+```
+
+| Answer | When |
+|---|---|
+| `201` `{"id":1042}` | the report is kept |
+| `403` `{"code":"reports_off"}` | reports are off (`reports: false` in `state`) |
+| `413` `{"code":"too_large"}` | the body is over 512 KB |
+| `400` `{"code":"bad_request"}` | the body is not JSON or has no `Content-Type: application/json` |
+| `422` `{"code":"report_empty"}` | both `text` and `logs` are empty |
+| `429` `{"code":"report_later","retry_after":3600}` | the subscription sent 3 reports in the last hour (`retry_after` 3600) or 10 in the last day (86400), or tried 10 times in the last hour, kept or not (the seconds until the next try); the panel is busy with other reports (60). `Retry-After` is the same |
+
+The panel takes the secrets out of the words and the logs (see [Problem reports](#problem-reports)), cuts the words to 4000 characters and the logs to 256 KB, keeping their end from the start of a line. With the report it keeps the app of `X-Mikan-App`, `User-Agent`, the IP address, the device's system and model, and the bound device by `X-Hwid`.
+
+### The app's loop
+
+1. Fetch the subscription with `X-Mikan-App` and `X-Mikan-Features: groups, conn`, and keep the answer's `X-Mikan-Conn`.
+2. Call `GET <link>/app/changes?since=<version>&wait=20`, with `format` if the subscription link has one.
+3. If `changed: true`, fetch the subscription again and take its `X-Mikan-Conn`.
+4. Wait `next` seconds and go back to step 2 with the latest version.
+5. `404`: the panel or mikan-sub has no such API; update the subscription as usual, hourly. `429`: wait `Retry-After` seconds.
+
+### Through mikan-sub
+
+mikan-sub from 0.5.3.0 on passes these five addresses and the `X-Mikan-App` header to the panel. An older one answers `404` on `/app/` and drops `X-Mikan-App` from the subscription fetch, so the subscription is served by `User-Agent` alone. A `changes` request through mikan-sub does not wait: the answer comes at once with `next: 30`. After a device is unbound, mikan-sub forgets the subscription's saved profiles.

@@ -42,10 +42,15 @@ SELECT * FROM topups WHERE id = $1;
 UPDATE topups SET status = $1, decided_at = $2, admin_id = $3, reason = $4 WHERE id = $5 AND status = 'pending';
 
 -- name: ListTopups :many
--- before: the page after the one that ended with that id; 0: the first.
-SELECT * FROM topups WHERE status <> 'draft' AND (sqlc.arg(status)::text = '' OR status = sqlc.arg(status)::text)
-  AND (sqlc.arg(before)::bigint = 0 OR id < sqlc.arg(before)::bigint)
-ORDER BY id DESC LIMIT sqlc.arg(lim);
+-- before: the page after the one that ended with that id; 0: the first. Each with its
+-- account's name in Telegram ('': unknown) and balance now, in the same read.
+SELECT sqlc.embed(t), CAST(COALESCE(c.username, '') AS TEXT) AS tg_username, CAST(COALESCE(b.amount, 0) AS BIGINT) AS balance
+FROM topups t
+LEFT JOIN tg_chats c ON c.tg_id = t.tg_id
+LEFT JOIN balances b ON b.tg_id = t.tg_id
+WHERE t.status <> 'draft' AND (sqlc.arg(status)::text = '' OR t.status = sqlc.arg(status)::text)
+  AND (sqlc.arg(before)::bigint = 0 OR t.id < sqlc.arg(before)::bigint)
+ORDER BY t.id DESC LIMIT sqlc.arg(lim);
 
 -- name: CountPendingTopups :one
 SELECT count(*) FROM topups WHERE status = 'pending';

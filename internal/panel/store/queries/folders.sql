@@ -16,6 +16,9 @@ UPDATE user_folders SET name = $1, color = $2, emoji = $3 WHERE id = $4 RETURNIN
 -- name: SetFolderSort :exec
 UPDATE user_folders SET sort = $1 WHERE id = $2;
 
+-- name: LockFolderForDelete :one
+SELECT id FROM user_folders WHERE id = $1 FOR UPDATE;
+
 -- name: LockFolderUsers :many
 -- The folder's users, locked in id order like every other writer of users rows: the
 -- foreign key would otherwise lock them in index order and deadlock with traffic batches.
@@ -33,6 +36,11 @@ SELECT folder_id, count(*) AS n FROM users WHERE folder_id IS NOT NULL GROUP BY 
 -- The folder, kept from being deleted until the transaction ends: a user moved into it
 -- cannot meet a folder that is gone.
 SELECT id FROM user_folders WHERE id = $1 FOR KEY SHARE;
+
+-- name: LockFolders :many
+-- The folders of ids that exist, kept from being deleted until the transaction ends, in
+-- id order.
+SELECT id FROM user_folders WHERE id = ANY(sqlc.arg(ids)::bigint[]) ORDER BY id FOR KEY SHARE;
 
 -- name: SetUserHidden :exec
 UPDATE users SET hidden = sqlc.arg(hidden)::bigint, updated_at = sqlc.arg(updated_at) WHERE id = sqlc.arg(id);

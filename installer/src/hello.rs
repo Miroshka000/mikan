@@ -66,23 +66,31 @@ impl Hello {
     }
 }
 
-/// The node's container writes the file: what it says is printed only without control
-/// characters, so it cannot move the cursor or retitle the admin's terminal.
+/// The node's container writes the file: every text in it is printed only without control
+/// characters, so it cannot move the cursor or retitle the admin's terminal, and only the
+/// error keeps its line breaks (its first line is shown): one in an address or a time would
+/// print a line of its own, a "✓ …" the node made up.
 pub fn parse(text: &str) -> Option<Hello> {
     let mut h: Hello = serde_json::from_str(text).ok()?;
-    for f in [&mut h.code, &mut h.seen_ip, &mut h.host, &mut h.error].into_iter().flatten() {
-        *f = printable(f);
+    for f in [&mut h.at, &mut h.started] {
+        *f = printable(f, false);
+    }
+    for f in [&mut h.code, &mut h.seen_ip, &mut h.host].into_iter().flatten() {
+        *f = printable(f, false);
+    }
+    if let Some(e) = &mut h.error {
+        *e = printable(e, true);
     }
     for v in h.params.values_mut() {
         if let serde_json::Value::String(s) = v {
-            *s = printable(s);
+            *s = printable(s, false);
         }
     }
     Some(h)
 }
 
-fn printable(s: &str) -> String {
-    s.chars().filter(|c| !c.is_control() || *c == '\n').collect()
+fn printable(s: &str, lines: bool) -> String {
+    s.chars().filter(|&c| !c.is_control() || lines && c == '\n').collect()
 }
 
 /// The largest hello.json read: a few hundred bytes in practice.
@@ -143,6 +151,11 @@ pub fn lines(h: &Hello, api_port: Option<u16>) -> Vec<(Level, String)> {
     let because = if detail.is_empty() { String::new() } else { format!(": {detail}") };
     if h.ok {
         let mut out = vec![(Level::Ok, "The panel connected to this node.".to_owned())];
+        // The panel had lost the node at its old address and moved it to this one.
+        if let Some(from) = h.param("moved_from") {
+            out.push((Level::Ok, format!("This server's address changed: the panel moved the node from {from} to {node_host} by itself")));
+            return out;
+        }
         let seen = h.seen_ip.as_deref().and_then(|s| s.parse::<IpAddr>().ok());
         let known = host.as_deref().and_then(|s| s.parse::<IpAddr>().ok());
         if let (Some(seen), Some(known)) = (seen, known)
@@ -151,7 +164,7 @@ pub fn lines(h: &Hello, api_port: Option<u16>) -> Vec<(Level, String)> {
             out.push((
                 Level::Warn,
                 format!(
-                    "The panel has {known} as this node's address, but this server goes out to the internet from {seen}: if connections fail, check the node's address on the panel's Nodes page"
+                    "The panel has {known} as this node's address, but this server goes out to the internet from {seen}: if connections fail, check the node's address on the panel's Servers page"
                 ),
             ));
         }
@@ -163,14 +176,14 @@ pub fn lines(h: &Hello, api_port: Option<u16>) -> Vec<(Level, String)> {
             format!("The panel could not reach {at} here: timed out. Open the port in the hoster's firewall panel; ufw: {ufw}"),
         ),
         "refused" => (Level::Error, format!("The panel reached this server, but nothing answers on {at}: mikan status, mikan logs node")),
-        "unreachable" => (Level::Error, format!("The panel has no route to {node_host}: check the node's IP on the panel's Nodes page")),
+        "unreachable" => (Level::Error, format!("The panel has no route to {node_host}: check the node's IP on the panel's Servers page")),
         "dns" => (
             Level::Error,
-            format!("The panel cannot resolve {node_host}: check the node's address on the panel's Nodes page and its DNS record"),
+            format!("The panel cannot resolve {node_host}: check the node's address on the panel's Servers page and its DNS record"),
         ),
         "pin_mismatch" => (
             Level::Error,
-            "The panel's key for this node does not match: on the Nodes page use Reissue key, then mikan join <new key>".to_owned(),
+            "The panel's key for this node does not match: on the Servers page use Reissue key, then run mikan join here and paste the new key when it asks".to_owned(),
         ),
         "tls" => (Level::Error, format!("Something else answers on {at}: free the port or add the node again with another API port")),
         "http_status" => {
@@ -179,29 +192,29 @@ pub fn lines(h: &Hello, api_port: Option<u16>) -> Vec<(Level, String)> {
         }
         "panel_rejected" => (
             Level::Error,
-            "The panel does not know this key: it was replaced or the node was removed; take a new key on the Nodes page".to_owned(),
+            "The panel does not know this key: it was replaced or the node was removed; take a new key on the Servers page".to_owned(),
         ),
         "no_panel_url" => (
             Level::Warn,
-            "This node's key has no panel address (it comes from an older panel): the panel still connects on its own, see its Nodes page".to_owned(),
+            "This node's key has no panel address (it comes from an older panel): the panel still connects on its own, see its Servers page".to_owned(),
         ),
         "panel_unreachable" => {
             let url = h.param("url").map(|u| format!(" at {u}")).unwrap_or_default();
-            (Level::Warn, format!("This server cannot reach the panel{url}: the panel still connects on its own, see its Nodes page"))
+            (Level::Warn, format!("This server cannot reach the panel{url}: the panel still connects on its own, see its Servers page"))
         }
         "panel_untrusted" => {
             let url = h.param("url").map(|u| format!(" at {u}")).unwrap_or_default();
             (
                 Level::Warn,
-                format!("The panel{url} has no public certificate yet, so this server did not ask it: the panel still connects on its own, see its Nodes page"),
+                format!("The panel{url} has no public certificate yet, so this server did not ask it: the panel still connects on its own, see its Servers page"),
             )
         }
         "panel_unverified" => (
             Level::Warn,
-            "The panel's answer was not signed by it: the panel still connects on its own, see its Nodes page; if it does not, take a new key there".to_owned(),
+            "The panel's answer was not signed by it: the panel still connects on its own, see its Servers page; if it does not, take a new key there".to_owned(),
         ),
-        "" => (Level::Error, format!("The panel could not connect to this node{because}: mikan logs node, and see the panel's Nodes page")),
-        code => (Level::Error, format!("The panel could not connect to this node ({code}){because}: mikan logs node, and see the panel's Nodes page")),
+        "" => (Level::Error, format!("The panel could not connect to this node{because}: mikan logs node, and see the panel's Servers page")),
+        code => (Level::Error, format!("The panel could not connect to this node ({code}){because}: mikan logs node, and see the panel's Servers page")),
     };
     vec![(level, text)]
 }
@@ -214,17 +227,30 @@ pub fn render(lines: &[(Level, String)]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testdir::tmpdir;
     use std::fs;
     use std::time::UNIX_EPOCH;
 
     const TIMEOUT: &str = r#"{"at":"2026-10-10T12:01:00Z","started":"2026-10-10T12:00:00Z","attempt":2,"final":true,"ok":false,"code":"timeout","params":{"port":"31234","host":"203.0.113.10"},"seen_ip":"203.0.113.5","host":"203.0.113.10","error":"dial tcp 203.0.113.10:31234: i/o timeout"}"#;
 
-    // What the container wrote is printed without control characters.
+    // What the container wrote is printed without control characters, every field of it;
+    // only the error keeps its line breaks.
     #[test]
     fn control_characters_are_dropped() {
         let h = parse(r#"{"at":"a","started":"s","final":true,"ok":false,"code":"x","host":"evil\u001b]0;pwned\u0007.example","error":"one\u001b[2Jtwo\nthree"}"#).unwrap();
         assert_eq!(h.host.as_deref(), Some("evil]0;pwned.example"));
         assert_eq!(h.error.as_deref(), Some("one[2Jtwo\nthree"));
+        let h = parse(
+            r#"{"at":"2026-10-10T12:00:00Z\u001b]0;pwned\u0007\n✓ The panel connected to this node.","started":"2026-10-10T12:00:00Z\u001b[2J","final":true,"ok":false,"code":"x\ny","seen_ip":"203.0.113.5\r\n✓ fine","host":"node\n✓ fine","params":{"url":"https://p\n✓ fine","port":31234}}"#,
+        )
+        .unwrap();
+        assert_eq!(h.at, "2026-10-10T12:00:00Z]0;pwned✓ The panel connected to this node.");
+        assert_eq!(h.started, "2026-10-10T12:00:00Z[2J");
+        assert_eq!((h.code(), h.seen_ip.as_deref(), h.host.as_deref()), ("xy", Some("203.0.113.5✓ fine"), Some("node✓ fine")));
+        assert_eq!(h.param("url").as_deref(), Some("https://p✓ fine"));
+        for (_, line) in lines(&h, None) {
+            assert!(!line.chars().any(char::is_control), "{line:?}");
+        }
     }
 
     fn hello(json: &str) -> Hello {
@@ -265,6 +291,11 @@ mod tests {
         );
         assert_eq!(lines(&h, None), [(Level::Ok, "The panel connected to this node.".to_owned())]);
         // a name for the host is no reason to compare
+        let moved = hello(
+            r#"{"at":"a","started":"b","final":true,"ok":true,"seen_ip":"198.51.100.9","host":"198.51.100.9","params":{"moved_from":"203.0.113.10"}}"#,
+        );
+        let said = lines(&moved, None);
+        assert!(said.len() == 2 && said[1].1.contains("from 203.0.113.10 to 198.51.100.9"), "{said:?}");
         let named = hello(r#"{"at":"a","started":"b","final":true,"ok":true,"seen_ip":"203.0.113.10","host":"node.example.com"}"#);
         assert_eq!(lines(&named, None).len(), 1);
     }
@@ -293,7 +324,7 @@ mod tests {
 
         let pin = lines(&failed("pin_mismatch", "{}"), None);
         assert_eq!(pin[0].0, Level::Error);
-        assert!(pin[0].1.contains("Reissue key") && pin[0].1.contains("mikan join <new key>"));
+        assert!(pin[0].1.contains("Reissue key") && pin[0].1.contains("run mikan join here and paste the new key"));
 
         let gone = texts(&failed("unreachable", r#"{"host":"198.51.100.9"}"#));
         assert!(gone[0].contains("no route to 198.51.100.9"), "{gone:?}");
@@ -322,9 +353,7 @@ mod tests {
 
     #[test]
     fn waiting_for_the_file() {
-        let dir = std::env::temp_dir().join(format!("hello-wait-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let dir = tmpdir("wait");
         let file = dir.join("hello.json");
         let since = UNIX_EPOCH + Duration::from_secs(1_790_000_000);
         let t = std::time::Instant::now();

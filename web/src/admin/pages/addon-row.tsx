@@ -8,7 +8,7 @@ import { t } from "../../i18n";
 // The pieces of the addons page every kind of row is made of: the row, its menu, a group of
 // rows, and the way back from an addon's own page.
 
-export type Tone = "ok" | "warn" | "bad" | "off";
+type Tone = "ok" | "warn" | "bad" | "off";
 export type State = { tone: Tone; text: string };
 
 /**

@@ -1,0 +1,155 @@
+package domain
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"time"
+
+	"mikan/internal/panel/store/db"
+)
+
+// What a user may have: its limits and their bounds, and the limits and term a tariff gives.
+
+// tariffTake is how takeTariff puts a user on a tariff.
+type tariffTake struct {
+	base time.Time // where the new term starts
+	days int64     // the term on the tariff (termDays)
+	// keepExtra: places bought on top stay with the term (a renewal of the same tariff that
+	// pays for them again, billing.renewalExtra).
+	keepExtra bool
+	// turnOn: the subscription is turned on, one the admin switched off too (a payment's).
+	turnOn bool
+}
+
+// takeTariff puts u on tariff t as of now, on q's transaction: the tariff's limits, device
+// mode and server groups, a term of take.days from take.base up to the tariff's billing day
+// (the user's own without one), and the places bought on top: with keepExtra they go on;
+// otherwise those bought until a date still ahead stay until then and not into the new term
+// (the maintenance takes them back, Devices.ExpireExtra), the rest go now. The traffic
+// period is the caller's.
+func takeTariff(ctx context.Context, q *db.Queries, u db.User, t db.Tariff, take tariffTake, now time.Time) (db.User, error) {
+	billingDay := t.BillingDay
+	if !billingDay.Valid {
+		billingDay = u.BillingDay
+	}
+	devices, extra, until := t.DeviceLimit, int64(0), sql.NullInt64{}
+	switch {
+	case take.keepExtra && u.ExtraDevices > 0:
+		extra = u.ExtraDevices
+	case u.ExtraDevices > 0 && u.ExtraDevicesUntil.Valid && u.ExtraDevicesUntil.Int64 > now.Unix():
+		extra, until = u.ExtraDevices, u.ExtraDevicesUntil
+	}
+	if devices.Valid {
+		devices.Int64 += extra
+	}
+	if extra != u.ExtraDevices || until != u.ExtraDevicesUntil {
+		if err := q.SetUserExtraDevices(ctx, db.SetUserExtraDevicesParams{ExtraDevices: extra, Until: until, ID: u.ID}); err != nil {
+			return u, err
+		}
+	}
+	par := UserParams(u, now.Unix())
+	if take.turnOn {
+		par.Status = "active"
+	}
+	par.TariffID = sql.NullInt64{Int64: t.ID, Valid: true}
+	par.TrafficLimit, par.DeviceLimit, par.SpeedLimit, par.ResetStrategy = t.TrafficLimit, devices, t.SpeedLimit, t.ResetStrategy
+	par.ExpiresAt, par.BillingDay = tariffExpiry(take.base, durationTariff{take.days, billingDay}), billingDay
+	u, err := q.UpdateUser(ctx, par)
+	if err != nil {
+		return u, err
+	}
+	if err := setDeviceMode(ctx, q, &u, t.DeviceMode, now.Unix()); err != nil {
+		return u, err
+	}
+	return u, ApplyTariffPools(ctx, q, u.ID, t.ID)
+}
+
+// ErrBadBillingDay: a billing day is 1–31.
+var ErrBadBillingDay = errors.New("bad_billing_day")
+
+// MaxSpeedLimit bounds a speed cap: 100 Gbit/s, past any server's port.
+const MaxSpeedLimit = 100_000
+
+// ErrBadSpeedLimit: a speed cap is 1–MaxSpeedLimit Mbit/s.
+var ErrBadSpeedLimit = errors.New("bad_speed_limit")
+
+// ValidSpeedLimit says whether mbps is a speed cap the panel takes.
+func ValidSpeedLimit(mbps int64) bool { return mbps >= 1 && mbps <= MaxSpeedLimit }
+
+// ValidResetStrategy says whether s is a reset the panel takes (model.NextReset): none,
+// monthly on the billing day (the 1st without one), or every period of the user's days.
+func ValidResetStrategy(s string) bool {
+	switch s {
+	case "none", "month_start", "period":
+		return true
+	}
+	return false
+}
+
+// patchTariff gives par the limits of tariff id and a term of it from now, and the user its
+// pools; it returns the tariff's device mode. An archived tariff is not taken.
+func patchTariff(ctx context.Context, q *db.Queries, userID, tariffID, now int64, par *db.UpdateUserParams) (string, error) {
+	t, err := liveTariff(ctx, q, tariffID, false)
+	if err != nil {
+		return "", err
+	}
+	par.TariffID = sql.NullInt64{Int64: t.ID, Valid: true}
+	par.TrafficLimit, par.DeviceLimit, par.ResetStrategy, par.BillingDay = t.TrafficLimit, t.DeviceLimit, t.ResetStrategy, t.BillingDay
+	par.SpeedLimit = t.SpeedLimit
+	par.ExpiresAt = tariffExpiry(time.Unix(now, 0), durationTariff{t.DurationDays, t.BillingDay})
+	return t.DeviceMode, ApplyTariffPools(ctx, q, userID, t.ID)
+}
+
+// patchTerms applies when the user's traffic is reset and the day its terms end on.
+func patchTerms(par *db.UpdateUserParams, p Patch) error {
+	if p.ResetStrategy != nil {
+		if !ValidResetStrategy(*p.ResetStrategy) {
+			return fieldErr("reset_strategy", "bad_reset_strategy")
+		}
+		par.ResetStrategy = *p.ResetStrategy
+	}
+	switch {
+	case p.ClearBillingDay:
+		par.BillingDay = sql.NullInt64{}
+	case p.BillingDay != nil:
+		if !ValidBillingDay(*p.BillingDay) {
+			return ErrBadBillingDay
+		}
+		par.BillingDay = NullInt(p.BillingDay)
+	}
+	return nil
+}
+
+// patchLimits applies the user's traffic, device and speed limits and how its devices count;
+// mode is the device mode so far, and the one after comes back.
+func patchLimits(par *db.UpdateUserParams, p Patch, mode string) (string, error) {
+	switch {
+	case p.ClearTrafficLimit:
+		par.TrafficLimit = sql.NullInt64{}
+	case p.TrafficLimit != nil:
+		par.TrafficLimit = NullInt(p.TrafficLimit)
+	}
+	switch {
+	case p.ClearDeviceLimit:
+		par.DeviceLimit = sql.NullInt64{}
+	case p.DeviceLimit != nil:
+		par.DeviceLimit = NullInt(p.DeviceLimit)
+	}
+	if p.DeviceMode != nil {
+		if !ValidDeviceMode(*p.DeviceMode) {
+			return "", fieldErr("device_mode", "bad_device_mode")
+		}
+		mode = *p.DeviceMode
+	}
+	switch {
+	case p.ClearSpeedLimit:
+		par.SpeedLimit = sql.NullInt64{}
+	case p.SpeedLimit != nil:
+		if !ValidSpeedLimit(*p.SpeedLimit) {
+			return "", ErrBadSpeedLimit
+		}
+		par.SpeedLimit = NullInt(p.SpeedLimit)
+	}
+	return mode, nil
+}

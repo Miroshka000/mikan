@@ -27,6 +27,24 @@ type AdminView struct {
 type MeBody struct {
 	Admin     AdminView `json:"admin"`
 	CSRFToken string    `json:"csrf_token"`
+	PanelSetup
+}
+
+// PanelSetup is how the panel is installed, which the admin's me and the operator's whoami
+// both carry: the UI reads it before any page.
+type PanelSetup struct {
+	LocalNode bool `json:"local_node" doc:"На сервере панели работает своя нода (установка «Панель и нода»). false: установлена только панель (MIKAN_LOCAL_NODE=off), VPN работает на удалённых нодах. Своей ноды (id 1) тогда нет, а оставшаяся в базе от бэкапа не запускается и не попадает в подписки; то, что ушло бы на неё (подключение без node_id, GET /api/v1/node без id), отклоняется с кодом no_local_node"`
+}
+
+// panelSetup is the panel's PanelSetup.
+func (h *handlers) panelSetup() PanelSetup {
+	return PanelSetup{LocalNode: !h.d.LocalNodeOff}
+}
+
+// meBody is what a signed-in admin is told of themselves and of the panel: by me and by
+// each way of signing in.
+func (h *handlers) meBody(admin db.Admin, csrf string) MeBody {
+	return MeBody{Admin: viewAdmin(admin), CSRFToken: csrf, PanelSetup: h.panelSetup()}
 }
 
 func viewAdmin(a db.Admin) AdminView {
@@ -61,7 +79,7 @@ type passwordInput struct {
 		Current string `json:"current" minLength:"1" maxLength:"256"`
 		// A struct tag takes no constant: minLength repeats auth.MinPassword (TestPasswordTagIsMinPassword).
 		New        string `json:"new" minLength:"12" maxLength:"256" doc:"Не короче 12 символов"`
-		RevokeKeys *bool  `json:"revoke_keys,omitempty" doc:"Отозвать и ключи API (по умолчанию да): другие сессии завершаются при смене пароля, ключ, выпущенный из угнанной сессии, пережил бы это"`
+		RevokeKeys *bool  `json:"revoke_keys,omitempty" doc:"Отозвать ключи API и ключи доступа (passkey), отвязать аккаунты GitHub и Telegram (по умолчанию да): другие сессии завершаются при смене пароля, а выпущенное или привязанное из угнанной сессии пережило бы это"`
 	}
 }
 
@@ -226,7 +244,7 @@ func (h *handlers) login(ctx context.Context, in *loginInput) (*loginOutput, err
 		return nil, err
 	}
 	h.audit(ctx, admin.ID, "auth.login", "admin", admin.Username, nil)
-	return &loginOutput{SetCookie: sessionCookie(token, auth.MaxTTL), Body: MeBody{Admin: viewAdmin(admin), CSRFToken: sess.CsrfToken}}, nil
+	return &loginOutput{SetCookie: sessionCookie(token, auth.MaxTTL), Body: h.meBody(admin, sess.CsrfToken)}, nil
 }
 
 // loginFailed writes the audit entry of a refused login (the attempt itself was counted
@@ -303,7 +321,7 @@ func (h *handlers) me(ctx context.Context, _ *struct{}) (*meOutput, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &meOutput{Body: MeBody{Admin: viewAdmin(admin), CSRFToken: sess.CsrfToken}}, nil
+	return &meOutput{Body: h.meBody(admin, sess.CsrfToken)}, nil
 }
 
 func (h *handlers) changePassword(ctx context.Context, in *passwordInput) (*struct{}, error) {
@@ -325,7 +343,7 @@ func (h *handlers) changePassword(ctx context.Context, in *passwordInput) (*stru
 	if err != nil {
 		return nil, err
 	}
-	var keys int64
+	var keys, passkeys, identities int64
 	err = h.d.Store.Tx(ctx, func(q *db.Queries) error {
 		if err := q.SetAdminPassword(ctx, db.SetAdminPasswordParams{PasswordHash: hash, ID: admin.ID}); err != nil {
 			return err
@@ -333,11 +351,18 @@ func (h *handlers) changePassword(ctx context.Context, in *passwordInput) (*stru
 		if err := q.DeleteAdminSessionsExcept(ctx, db.DeleteAdminSessionsExceptParams{AdminID: admin.ID, IDHash: sess.IDHash}); err != nil {
 			return err
 		}
-		// The other sessions end with the old password; so do the keys, unless the admin
-		// keeps them: a key made from a hijacked session would otherwise outlive the reaction.
+		// The other sessions end with the old password; so do the API keys, the passkeys and
+		// the linked accounts, unless the admin keeps them: one made from a hijacked session
+		// would otherwise outlive the reaction.
 		if in.Body.RevokeKeys == nil || *in.Body.RevokeKeys {
 			var err error
-			keys, err = q.DeleteAPIKeysOf(ctx, admin.ID)
+			if keys, err = q.DeleteAPIKeysOf(ctx, admin.ID); err != nil {
+				return err
+			}
+			if passkeys, err = q.DeleteAdminPasskeysOf(ctx, admin.ID); err != nil {
+				return err
+			}
+			identities, err = q.DeleteAdminIdentitiesOf(ctx, admin.ID)
 			return err
 		}
 		return nil
@@ -345,7 +370,7 @@ func (h *handlers) changePassword(ctx context.Context, in *passwordInput) (*stru
 	if err != nil {
 		return nil, err
 	}
-	h.audit(ctx, admin.ID, "auth.password_changed", "admin", admin.Username, map[string]any{"keys_revoked": keys})
+	h.audit(ctx, admin.ID, "auth.password_changed", "admin", admin.Username, map[string]any{"keys_revoked": keys, "passkeys_revoked": passkeys, "identities_revoked": identities})
 	return nil, nil
 }
 

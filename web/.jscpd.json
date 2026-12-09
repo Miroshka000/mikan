@@ -1,0 +1,8 @@
+{
+  "minTokens": 70,
+  "format": ["typescript", "tsx", "javascript", "rust"],
+  "ignore": ["**/*.test.ts", "**/*.test.tsx", "**/schema.d.ts"],
+  "threshold": 0.2,
+  "reporters": ["console"],
+  "gitignore": true
+}

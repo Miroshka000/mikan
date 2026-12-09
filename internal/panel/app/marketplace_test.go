@@ -24,7 +24,7 @@ import (
 )
 
 // The marketplace of protocol 2: the admin approves exactly the permissions shown, the grant
-// is written before the host is asked, an update asking for more is marked, and removing
+// is written with the request to the host, an update asking for more is marked, and removing
 // takes the grant back at once. A server whose host predates protocol 2 is refused.
 func TestMarketplaceGrants(t *testing.T) {
 	digest := "sha256:" + strings.Repeat("b", 64)
@@ -140,7 +140,7 @@ func TestMarketplaceGrants(t *testing.T) {
 	wider := entry
 	wider.Version, wider.Digest, wider.Permissions = "1.1.0", "sha256:"+strings.Repeat("c", 64), []string{"bot", "kv", "users:write"}
 	publish(wider)
-	h.now = h.now.Add(11 * time.Minute) // past the cached catalog
+	h.advance(11 * time.Minute) // past the cached catalog
 	v = read(h.do(http.MethodGet, api, nil, nil))
 	if len(v.Installed) != 1 || strings.Join(v.Installed[0].Granted, ",") != "bot,kv" {
 		t.Fatalf("installed: %+v", v.Installed)

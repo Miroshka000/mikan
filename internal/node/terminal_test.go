@@ -210,3 +210,16 @@ func TestRecordingsAreServedFromTheHost(t *testing.T) {
 		t.Errorf("a path went through: %d %s", rec.Code, rec.Body)
 	}
 }
+
+// A node whose host does not allow the terminal says so with its own code, which the panel
+// shows with how root allows it, rather than a timeout.
+func TestTerminalOffOnTheNodesHost(t *testing.T) {
+	e, _, dir := updateEngine(t)
+	agent := hosttest.Start(t, dir)
+	agent.TerminalOff(true)
+	_, err := openTerm(t, serveNode(t, e)["unix"], 4)
+	var ne *nodeapi.Error
+	if !errors.As(err, &ne) || ne.Code != nodeapi.CodeTerminalOff {
+		t.Fatalf("a host without the terminal allowed: %v", err)
+	}
+}

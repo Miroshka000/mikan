@@ -23,6 +23,8 @@ import (
 	"mikan/internal/panel/audit"
 	"mikan/internal/panel/auth"
 	"mikan/internal/panel/config"
+	"mikan/internal/panel/dnscheck"
+	paneldomain "mikan/internal/panel/domain"
 	"mikan/internal/panel/secure"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store"
@@ -35,6 +37,8 @@ Commands:
   serve                         run the panel
   admin bootstrap [flags]       first setup: admin, secret paths, address, language
   admin url                     print the panel's link
+  admin domain [NAME | --clear] the panel's domain: show it, change it (the old one keeps working), or drop it
+  admin address [IP]            the server's address: show it or change it (links use it without a domain)
   admin reset-password          set a new admin password (ends all sessions and revokes all API keys)
   admin reset-path              give the panel a new secret link
   admin disable-2fa             turn off the admin's 2FA
@@ -52,10 +56,10 @@ Commands:
                                 go back to Let's Encrypt (a node: to its self-signed one)
   admin cert show [--node NODE] what the own certificate is
   admin node list               the panel's nodes
-  admin node add --name NAME --host IP [--domain DOMAIN] [--api-port PORT]
+  admin node add --name NAME --host IP [--domain DOMAIN] [--api-port PORT] [--mode auto|manual|expert]
                                 add a node; prints its join key
   admin node key NODE           issue a new join key (the old one stops working)
-  admin node set NODE [--name] [--host] [--domain] [--enabled]
+  admin node set NODE [--name] [--host] [--domain] [--enabled] [--mode auto|manual|expert]
   admin targets scan [--node NODE] [--json]
                                 look for REALITY camouflage sites next to a node, fastest first
   admin targets check --dest HOST:PORT [--sni NAME] [--node NODE] [--json]
@@ -80,7 +84,7 @@ func Run(ctx context.Context, args []string, version string, web fs.FS) error {
 		}
 		return app.Serve(ctx, cfg, version, web)
 	case "admin":
-		return adminCmd(ctx, args[1:])
+		return adminCmd(ctx, args[1:], version)
 	case "database":
 		return databaseCmd(ctx, args[1:])
 	case "openapi":
@@ -107,7 +111,7 @@ func Run(ctx context.Context, args []string, version string, web fs.FS) error {
 	}
 }
 
-func adminCmd(ctx context.Context, args []string) error {
+func adminCmd(ctx context.Context, args []string, version string) error {
 	if len(args) == 0 {
 		return errors.New("admin needs a subcommand\n\n" + usage)
 	}
@@ -118,7 +122,7 @@ func adminCmd(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	st, err := store.Open(ctx, cfg.DataDir)
+	st, err := store.Open(ctx, cfg.DataDir, store.Options{LocalNodeOff: cfg.LocalNodeOff})
 	if err != nil {
 		return err
 	}
@@ -126,7 +130,7 @@ func adminCmd(ctx context.Context, args []string) error {
 	set := settings.New(st.Q)
 	switch args[0] {
 	case "bootstrap":
-		return bootstrap(ctx, st, set, args[1:], os.Stdin, os.Stdout)
+		return bootstrap(ctx, st, set, cfg, args[1:], os.Stdin, os.Stdout)
 	case "url":
 		u, err := panelURL(ctx, set)
 		if err != nil {
@@ -138,13 +142,17 @@ func adminCmd(ctx context.Context, args []string) error {
 		}
 		printURL(os.Stdout, os.Stderr, u, login)
 		return nil
+	case "domain":
+		return domainCmd(ctx, st, set, args[1:], dnscheck.New(), os.Stdout)
+	case "address":
+		return addressCmd(ctx, st, set, args[1:], dnscheck.New(), os.Stdout)
 	case "reset-password":
 		return resetPassword(ctx, st, args[1:], os.Stdin, os.Stdout)
 	case "reset-path":
 		if err := settings.Set(ctx, set, settings.KeyAdminPath, secure.Token(24)); err != nil {
 			return err
 		}
-		_ = audit.Write(ctx, st.Q, time.Now(), audit.Entry{Action: "cli.reset_path"})
+		journal(ctx, st, audit.Entry{Action: "cli.reset_path"}, os.Stderr)
 		u, err := panelURL(ctx, set)
 		if err != nil {
 			return err
@@ -153,11 +161,11 @@ func adminCmd(ctx context.Context, args []string) error {
 		fmt.Println(u)
 		return nil
 	case "cert":
-		return certCmd(ctx, st, set, cfg.DataDir, args[1:], os.Stdin, os.Stdout)
+		return certCmd(ctx, st, set, cfg.DataDir, args[1:], os.Stdin, os.Stdout, os.Stderr)
 	case "node":
-		return nodeCmd(ctx, st, cfg.DataDir, args[1:], os.Stdout, os.Stderr)
+		return nodeCmd(ctx, st, cfg.DataDir, version, args[1:], os.Stdout, os.Stderr)
 	case "inbound":
-		return inboundCmd(ctx, st, args[1:], os.Stdout, os.Stderr)
+		return inboundCmd(ctx, st, cfg, args[1:], os.Stdout, os.Stderr)
 	case "targets":
 		return targetsCmd(ctx, st, set, cfg, args[1:], os.Stdout, os.Stderr)
 	case "disable-2fa":
@@ -173,7 +181,7 @@ func adminCmd(ctx context.Context, args []string) error {
 		if err := st.Q.SetAdminTOTP(ctx, db.SetAdminTOTPParams{ID: a.ID}); err != nil {
 			return err
 		}
-		_ = audit.Write(ctx, st.Q, time.Now(), audit.Entry{Action: "cli.disable_2fa", TargetType: "admin", TargetID: a.Username})
+		journal(ctx, st, audit.Entry{Action: "cli.disable_2fa", TargetType: "admin", TargetID: a.Username}, os.Stderr)
 		fmt.Printf("2FA is off for %s.\n", a.Username)
 		return nil
 	default:
@@ -181,85 +189,30 @@ func adminCmd(ctx context.Context, args []string) error {
 	}
 }
 
-func bootstrap(ctx context.Context, st *store.Store, set *settings.Settings, args []string, stdin io.Reader, stdout io.Writer) error {
-	fs := flag.NewFlagSet("bootstrap", flag.ContinueOnError)
-	username := fs.String("username", "", "admin login (random by default)")
-	host := fs.String("public-host", "", "public IP or domain of the server (required)")
-	port := fs.Int("port", 0, "panel port (required)")
-	domain := fs.String("domain", "", "domain for a Let's Encrypt certificate (optional)")
-	email := fs.String("email", "", "email for Let's Encrypt (optional)")
-	adminPath := fs.String("admin-path", "", "secret path of the panel (random by default)")
-	subPath := fs.String("sub-path", "", "path of subscription links (random by default)")
-	lang := fs.String("lang", "", "default language, en or ru (by default the visitor's browser decides)")
-	passwordStdin := fs.Bool("password-stdin", false, "read the password from stdin instead of generating one")
-	if err := fs.Parse(args); err != nil {
+// bootstrap sets the panel up. --node-mode is the mode of new nodes and of the panel's own
+// node, which a panel installed alone (cfg.LocalNodeOff) has not.
+func bootstrap(ctx context.Context, st *store.Store, set *settings.Settings, cfg config.Config, args []string, stdin io.Reader, stdout io.Writer) error {
+	f, err := parseBootstrapFlags(args)
+	if err != nil {
 		return err
-	}
-	if *host == "" || *port <= 0 || *port > 65535 {
-		return errors.New("--public-host and --port are required")
-	}
-	if !hostname.Valid(*host) {
-		return fmt.Errorf("--public-host: want an IP address or a host name, got %q", *host)
-	}
-	if *domain != "" && !hostname.Valid(*domain) {
-		return fmt.Errorf("--domain: want a host name like vpn.example.com, got %q", *domain)
-	}
-	if *lang != "" && !settings.ValidLang(*lang) {
-		return fmt.Errorf("--lang: want en or ru, got %q", *lang)
 	}
 	if n, err := st.Q.CountAdmins(ctx); err != nil {
 		return err
 	} else if n > 0 {
 		return errors.New("the panel is already set up; for a new password run `mikan admin reset-password`")
 	}
-	password, generated, err := readOrGeneratePassword(*passwordStdin, stdin)
+	password, generated, err := readOrGeneratePassword(f.passwordStdin, stdin)
 	if err != nil {
 		return err
 	}
-	if *adminPath == "" {
-		*adminPath = secure.Token(24)
-	}
-	if *subPath == "" {
-		*subPath = secure.Token(12)
-	}
-	if err := validPathSegment(*adminPath, 16); err != nil {
-		return fmt.Errorf("--admin-path: %w", err)
-	}
-	if err := validPathSegment(*subPath, 8); err != nil {
-		return fmt.Errorf("--sub-path: %w", err)
-	}
-	name := strings.ToLower(strings.TrimSpace(*username))
-	if name == "" {
-		name = secure.Login()
-	}
-	if err := validLogin(name); err != nil {
-		return fmt.Errorf("--username: %w", err)
+	if err := f.complete(); err != nil {
+		return err
 	}
 	hash, err := auth.HashPassword(password)
 	if err != nil {
 		return err
 	}
-	err = st.Tx(ctx, func(q *db.Queries) error {
-		txSet := settings.New(q)
-		if _, err := q.CreateAdmin(ctx, db.CreateAdminParams{Username: name, PasswordHash: hash, CreatedAt: time.Now().Unix()}); err != nil {
-			return err
-		}
-		values := map[string]any{
-			settings.KeyAdminPath: *adminPath, settings.KeySubPath: *subPath,
-			settings.KeyPublicHost: *host, settings.KeyPanelPort: *port,
-			settings.KeyDomain: *domain, settings.KeyACMEEmail: *email,
-		}
-		if *lang != "" {
-			values[settings.KeyDefaultLang] = *lang
-		}
-		for k, v := range values {
-			if err := settings.Set(ctx, txSet, k, v); err != nil {
-				return err
-			}
-		}
-		return audit.Write(ctx, q, time.Now(), audit.Entry{Action: "cli.bootstrap", TargetType: "admin", TargetID: name})
-	})
-	if err != nil {
+	if err := st.Tx(ctx, func(q *db.Queries) error { return f.save(ctx, q, hash, cfg.LocalNodeOff) }); err != nil {
 		return err
 	}
 	u, err := panelURL(ctx, set)
@@ -268,11 +221,108 @@ func bootstrap(ctx context.Context, st *store.Store, set *settings.Settings, arg
 	}
 	fmt.Fprintln(stdout, "The panel is ready.")
 	fmt.Fprintln(stdout, "  URL:      "+u)
-	fmt.Fprintln(stdout, "  Login:    "+name)
+	fmt.Fprintln(stdout, "  Login:    "+f.username)
 	if generated {
 		fmt.Fprintln(stdout, "  Password: "+password+"   ← shown once, save it")
 	}
 	return nil
+}
+
+type bootstrapFlags struct {
+	username, host, domain, email, adminPath, subPath, lang, nodeMode string
+	port                                                              int
+	passwordStdin                                                     bool
+}
+
+// parseBootstrapFlags reads the flags and refuses an address, a language or a mode the panel
+// could not run with.
+func parseBootstrapFlags(args []string) (bootstrapFlags, error) {
+	var f bootstrapFlags
+	fs := flag.NewFlagSet("bootstrap", flag.ContinueOnError)
+	fs.StringVar(&f.username, "username", "", "admin login (random by default)")
+	fs.StringVar(&f.host, "public-host", "", "public IP or domain of the server (required)")
+	fs.IntVar(&f.port, "port", 0, "panel port (required)")
+	fs.StringVar(&f.domain, "domain", "", "domain for a Let's Encrypt certificate (optional)")
+	fs.StringVar(&f.email, "email", "", "email for Let's Encrypt (optional)")
+	fs.StringVar(&f.adminPath, "admin-path", "", "secret path of the panel (random by default)")
+	fs.StringVar(&f.subPath, "sub-path", "", "path of subscription links (random by default)")
+	fs.StringVar(&f.lang, "lang", "", "default language, en or ru (by default the visitor's browser decides)")
+	fs.StringVar(&f.nodeMode, "node-mode", "", "initial node mode: auto, manual, or expert")
+	fs.BoolVar(&f.passwordStdin, "password-stdin", false, "read the password from stdin instead of generating one")
+	if err := fs.Parse(args); err != nil {
+		return f, err
+	}
+	switch {
+	case f.host == "" || f.port <= 0 || f.port > 65535:
+		return f, errors.New("--public-host and --port are required")
+	case !hostname.Valid(f.host):
+		return f, fmt.Errorf("--public-host: want an IP address or a host name, got %q", f.host)
+	case f.domain != "" && !hostname.Valid(f.domain):
+		return f, fmt.Errorf("--domain: want a host name like vpn.example.com, got %q", f.domain)
+	case f.lang != "" && !settings.ValidLang(f.lang):
+		return f, fmt.Errorf("--lang: want en or ru, got %q", f.lang)
+	case f.nodeMode != "" && !paneldomain.ValidNodeMode(f.nodeMode):
+		return f, fmt.Errorf("--node-mode: want auto, manual or expert, got %q", f.nodeMode)
+	}
+	return f, nil
+}
+
+// complete makes the secret paths and the login left out and checks the ones given.
+func (f *bootstrapFlags) complete() error {
+	if f.adminPath == "" {
+		f.adminPath = secure.Token(24)
+	}
+	if f.subPath == "" {
+		f.subPath = secure.Token(12)
+	}
+	if err := validPathSegment(f.adminPath, 16); err != nil {
+		return fmt.Errorf("--admin-path: %w", err)
+	}
+	if err := validPathSegment(f.subPath, 8); err != nil {
+		return fmt.Errorf("--sub-path: %w", err)
+	}
+	f.username = strings.ToLower(strings.TrimSpace(f.username))
+	if f.username == "" {
+		f.username = secure.Login()
+	}
+	if err := validLogin(f.username); err != nil {
+		return fmt.Errorf("--username: %w", err)
+	}
+	return nil
+}
+
+// save writes the admin with the password hash and the settings in the transaction of q.
+// --node-mode sets the panel's own node too, unless the panel is installed without one
+// (localNodeOff): an own node its database has all the same (a backup's) is not set up here.
+func (f *bootstrapFlags) save(ctx context.Context, q *db.Queries, hash string, localNodeOff bool) error {
+	now := time.Now()
+	if _, err := q.CreateAdmin(ctx, db.CreateAdminParams{Username: f.username, PasswordHash: hash, CreatedAt: now.Unix()}); err != nil {
+		return err
+	}
+	values := map[string]any{
+		settings.KeyAdminPath: f.adminPath, settings.KeySubPath: f.subPath,
+		settings.KeyPublicHost: f.host, settings.KeyPanelPort: f.port,
+		settings.KeyDomain: f.domain, settings.KeyACMEEmail: f.email,
+	}
+	if f.lang != "" {
+		values[settings.KeyDefaultLang] = f.lang
+	}
+	if f.nodeMode != "" {
+		values[settings.KeyDefaultNodeMode] = f.nodeMode
+		values[settings.KeyModeWizardDone] = true
+	}
+	if f.nodeMode != "" && !localNodeOff {
+		if err := q.SetNodeMode(ctx, db.SetNodeModeParams{Mode: f.nodeMode, UpdatedAt: now.Unix(), ID: store.LocalNode}); err != nil {
+			return err
+		}
+	}
+	set := settings.New(q)
+	for k, v := range values {
+		if err := settings.Set(ctx, set, k, v); err != nil {
+			return err
+		}
+	}
+	return audit.Write(ctx, q, now, audit.Entry{Action: "cli.bootstrap", TargetType: "admin", TargetID: f.username})
 }
 
 func resetPassword(ctx context.Context, st *store.Store, args []string, stdin io.Reader, stdout io.Writer) error {
@@ -294,7 +344,7 @@ func resetPassword(ctx context.Context, st *store.Store, args []string, stdin io
 	if err != nil {
 		return err
 	}
-	var keys int64
+	var keys, passkeys, identities int64
 	err = st.Tx(ctx, func(q *db.Queries) error {
 		if err := q.SetAdminPassword(ctx, db.SetAdminPasswordParams{PasswordHash: hash, ID: a.ID}); err != nil {
 			return err
@@ -303,18 +353,25 @@ func resetPassword(ctx context.Context, st *store.Store, args []string, stdin io
 			return err
 		}
 		// This is what an owner runs on the server after losing the panel or suspecting a
-		// hijacked session: a key made from that session must not survive it. Scripts get
-		// new keys from the admin panel.
+		// hijacked session: a key, a passkey or an account linked from that session must not
+		// survive it. Scripts get new keys from the admin panel, the admin adds the passkeys
+		// and links the accounts again.
 		keys, err = q.DeleteAPIKeysOf(ctx, a.ID)
 		if err != nil {
 			return err
 		}
-		return audit.Write(ctx, q, time.Now(), audit.Entry{Action: "cli.reset_password", TargetType: "admin", TargetID: a.Username, Details: map[string]any{"keys_revoked": keys}})
+		if passkeys, err = q.DeleteAdminPasskeysOf(ctx, a.ID); err != nil {
+			return err
+		}
+		if identities, err = q.DeleteAdminIdentitiesOf(ctx, a.ID); err != nil {
+			return err
+		}
+		return audit.Write(ctx, q, time.Now(), audit.Entry{Action: "cli.reset_password", TargetType: "admin", TargetID: a.Username, Details: map[string]any{"keys_revoked": keys, "passkeys_revoked": passkeys, "identities_revoked": identities}})
 	})
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(stdout, "The password of %s is changed, all sessions are ended and %d API keys are revoked.\n", a.Username, keys)
+	fmt.Fprintf(stdout, "The password of %s is changed, all sessions are ended, %d API keys, %d passkeys and %d linked accounts are revoked.\n", a.Username, keys, passkeys, identities)
 	if generated {
 		fmt.Fprintln(stdout, "New password: "+password+"   ← shown once")
 	}

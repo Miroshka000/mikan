@@ -26,7 +26,7 @@ const MAX_COLS = 500;
 const MAX_ROWS = 200;
 
 /** The recording as the player keeps it; null when the file is not an asciicast v2. */
-export function parseCast(text: string): Cast | null {
+function parseCast(text: string): Cast | null {
   const lines = text.split("\n");
   let head: unknown;
   try {

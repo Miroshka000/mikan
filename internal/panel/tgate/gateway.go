@@ -17,6 +17,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -165,6 +166,81 @@ func (g *Gateway) Client() *tgapi.Client { return g.client.Load() }
 // Go runs f as work of the gateway's: Run returns only after it has.
 func (g *Gateway) Go(f func()) { g.running.Go(f) }
 
+// MoveMenuButton points the chats' Mini App button at to when it opens a page under from:
+// the subscriptions' address changed, and the bot sets the button only when it starts.
+// moved is false when there was nothing to move, the bot being off included.
+func (g *Gateway) MoveMenuButton(ctx context.Context, from, to string) (moved bool, err error) {
+	from, to = normalizeMenuURL(from), normalizeMenuURL(to)
+	if from == "" || to == "" || from == to {
+		return false, nil
+	}
+	return g.moveMenu(ctx, to, func(current string) (string, bool) {
+		rest, ok := strings.CutPrefix(normalizeMenuURL(current), from)
+		return rest, ok && pageRest(rest)
+	})
+}
+
+// ReturnMenuButton points the chats' Mini App button at to when it opens a page under path
+// on a host left reports as one the panel had before: a move the panel missed (the bot off,
+// Telegram refusing) left it there. The page, the query and the fragment stay. A button on
+// another host, or on another page of that host, stays as it is. moved is false when there
+// was nothing to move, the bot being off included.
+func (g *Gateway) ReturnMenuButton(ctx context.Context, left func(host string) bool, path, to string) (moved bool, err error) {
+	return g.moveMenu(ctx, normalizeMenuURL(to), func(current string) (string, bool) {
+		u, err := url.Parse(current)
+		if err != nil || u.Scheme != "https" || !left(u.Hostname()) {
+			return "", false
+		}
+		rest, ok := strings.CutPrefix(u.EscapedPath(), path)
+		if !ok || rest != "" && !strings.HasPrefix(rest, "/") {
+			return "", false
+		}
+		if u.RawQuery != "" {
+			rest += "?" + u.RawQuery
+		}
+		if u.Fragment != "" {
+			rest += "#" + u.EscapedFragment()
+		}
+		return rest, true
+	})
+}
+
+// moveMenu points the chats' Mini App button at to+rest when match takes the address it
+// opens now and gives the rest of it (the page, the query, the fragment). The button keeps
+// its text.
+func (g *Gateway) moveMenu(ctx context.Context, to string, match func(current string) (rest string, ok bool)) (moved bool, err error) {
+	c := g.Client()
+	if c == nil {
+		return false, nil
+	}
+	text, current, err := c.MenuButton(ctx)
+	if err != nil || current == "" {
+		return false, err
+	}
+	rest, ok := match(current)
+	if !ok {
+		return false, nil
+	}
+	return true, c.SetMenuButton(ctx, text, to+rest)
+}
+
+// normalizeMenuURL drops the default port of an https address, so an address written with
+// it and one without are the same.
+func normalizeMenuURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err == nil && u.Scheme == "https" && u.Port() == "443" {
+		u.Host = strings.TrimSuffix(u.Host, ":443")
+		return u.String()
+	}
+	return raw
+}
+
+// pageRest says whether rest, what follows an address in a longer one, starts a page, a
+// query or a fragment of it, and not a path that only begins like that address.
+func pageRest(rest string) bool {
+	return rest == "" || strings.HasPrefix(rest, "/") || strings.HasPrefix(rest, "?") || strings.HasPrefix(rest, "#")
+}
+
 // Reload restarts the bot with the settings as they are now.
 func (g *Gateway) Reload() {
 	// The admin may have just made the bot the channel's admin: the page asks again.
@@ -177,31 +253,12 @@ func (g *Gateway) Reload() {
 	}
 }
 
+// settingsRetry is how soon the bot's settings are read again after a read failed.
+const settingsRetry = 30 * time.Second
+
 // Run keeps the bot polling while it is on.
 func (g *Gateway) Run(ctx context.Context) {
-	var stop context.CancelFunc
-	start := func() {
-		if stop != nil {
-			stop()
-			stop = nil
-		}
-		on, _ := g.d.Settings.On(ctx, Enabled)
-		token, _ := g.d.Settings.String(ctx, KeyToken)
-		if !on || token == "" {
-			g.setStatus(func(s *Status) { *s = Status{} })
-			return
-		}
-		rt, err := g.transport(g.Route(ctx))
-		if err != nil {
-			g.setStatus(func(s *Status) { *s = Status{Error: "route_invalid"} })
-			return
-		}
-		pctx, cancel := context.WithCancel(ctx)
-		stop = cancel
-		c := tgapi.NewClient(g.d.API, token, rt)
-		g.running.Go(func() { g.poll(pctx, c) })
-	}
-	start()
+	stop, retry := g.start(ctx, nil)
 	for {
 		select {
 		case <-ctx.Done():
@@ -211,9 +268,49 @@ func (g *Gateway) Run(ctx context.Context) {
 			g.running.Wait()
 			return
 		case <-g.reload:
-			start()
+			stop, retry = g.start(ctx, stop)
+		case <-retry:
+			stop, retry = g.start(ctx, stop)
 		}
 	}
+}
+
+// start polls as the bot's settings say, in place of the polling that stop ends; next ends
+// its own. A read of the settings that failed says nothing of the admin's switch: the bot
+// stays as it is, and retry says when to read them again.
+func (g *Gateway) start(ctx context.Context, stop context.CancelFunc) (next context.CancelFunc, retry <-chan time.Time) {
+	on, token, err := g.wanted(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			g.d.Log.Error("telegram: the bot's settings not read", "err", err)
+		}
+		return stop, time.After(settingsRetry)
+	}
+	if stop != nil {
+		stop()
+	}
+	if !on || token == "" {
+		g.setStatus(func(s *Status) { *s = Status{} })
+		return nil, nil
+	}
+	rt, err := g.transport(g.Route(ctx))
+	if err != nil {
+		g.setStatus(func(s *Status) { *s = Status{Error: "route_invalid"} })
+		return nil, nil
+	}
+	pctx, cancel := context.WithCancel(ctx)
+	c := tgapi.NewClient(g.d.API, token, rt)
+	g.running.Go(func() { g.poll(pctx, c) })
+	return cancel, nil
+}
+
+// wanted is whether the admin has the bot on, and its token.
+func (g *Gateway) wanted(ctx context.Context) (on bool, token string, err error) {
+	if on, err = g.d.Settings.On(ctx, Enabled); err != nil || !on {
+		return false, "", err
+	}
+	token, err = g.d.Settings.String(ctx, KeyToken)
+	return on, token, err
 }
 
 // view is the part of the bot's setup (KeyConfig) the gateway reads itself: the language

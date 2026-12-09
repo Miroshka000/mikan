@@ -1,11 +1,22 @@
 import { useMutation } from "@tanstack/react-query";
 import { useEffect } from "react";
-import { api, errorText, unwrap, type Schemas } from "../../../api/client";
+import { api, ApiError, errorText, unwrap, type Schemas } from "../../../api/client";
 import { Button, Pill, Skeleton } from "../../../components/ui";
 import { t, tMaybe } from "../../../i18n";
 import { destIsIP } from "../../../lib/format";
 
 type Target = Schemas["Result"];
+
+/** The node could not be asked about its own site: it did not answer, or is too old to check one. */
+const NODE_CODES = new Set(["node_no_answer", "node_too_old"]);
+
+/**
+ * What a failed check says by its button when the node could not be asked: nothing about the
+ * site, so a notice, not an error of the site. null for a refusal of the site itself.
+ */
+export function checkNotice(e: unknown): string | null {
+  return e instanceof ApiError && NODE_CODES.has(e.detail) ? t(`inbounds.targetNode.${e.detail as "node_no_answer" | "node_too_old"}`) : null;
+}
 
 function TargetBadges({ r }: { r: Target }) {
   if (r.error) {
@@ -29,17 +40,25 @@ function TargetBadges({ r }: { r: Target }) {
   );
 }
 
-/** Check the camouflage site or pick one next to the server (and the self-steal option). */
+/**
+ * Check the camouflage site or pick one next to the server (and the self-steal option). The node
+ * checks from its own network, and only it reaches its own site on loopback.
+ */
 export function TargetPicker({ dest, sni, nodeId, onPick }: { dest: string; sni: string; nodeId: number; onPick: (dest: string, sni: string) => void }) {
   // An IP dest is checked with the site name clients send: a TLS handshake needs one.
   const name = destIsIP(dest) ? sni.trim() : "";
   const check = useMutation({
-    mutationFn: () => unwrap(api.POST("/api/v1/inbounds/check-target", { body: { dest: dest.trim(), ...(name ? { sni: name } : {}) } })),
+    mutationFn: () =>
+      unwrap(api.POST("/api/v1/inbounds/check-target", { params: { query: { node_id: nodeId } }, body: { dest: dest.trim(), ...(name ? { sni: name } : {}) } })),
   });
   const resetCheck = check.reset;
-  // A result is about what was checked; an edit makes it stale.
-  useEffect(() => resetCheck(), [dest, sni, resetCheck]);
+  // A result is about what was checked and where; an edit or another node makes it stale.
+  useEffect(() => resetCheck(), [dest, sni, nodeId, resetCheck]);
   const scan = useMutation({ mutationFn: () => unwrap(api.POST("/api/v1/inbounds/scan-targets", { params: { query: { node_id: nodeId } } })) });
+  const resetScan = scan.reset;
+  // The sites found are another node's neighbours, its own site among them: picked on this
+  // node, they would mask it as a name of that one (the copy changes the node).
+  useEffect(() => resetScan(), [nodeId, resetScan]);
   const candidates = scan.data ? [...(scan.data.self_steal?.ok ? [scan.data.self_steal] : []), ...scan.data.results] : [];
   return (
     <div className="-mt-2 mb-4">
@@ -57,9 +76,7 @@ export function TargetPicker({ dest, sni, nodeId, onPick }: { dest: string; sni:
           <TargetBadges r={check.data} />
         </div>
       ) : check.isError ? (
-        <p className="mt-2 text-[13px] text-[var(--berry-600)]" role="alert">
-          {errorText(check.error)}
-        </p>
+        <CheckFailed error={check.error} />
       ) : null}
       {scan.isPending ? (
         <div className="mt-2 flex flex-col gap-2" aria-busy>
@@ -96,5 +113,19 @@ export function TargetPicker({ dest, sni, nodeId, onPick }: { dest: string; sni:
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** A check that failed: a notice when the node could not be asked, else what the panel refused. */
+function CheckFailed({ error }: { error: unknown }) {
+  const notice = checkNotice(error);
+  return notice ? (
+    <p className="banner warn mt-2 text-[13px]" role="status">
+      {notice}
+    </p>
+  ) : (
+    <p className="mt-2 text-[13px] text-[var(--berry-600)]" role="alert">
+      {errorText(error)}
+    </p>
   );
 }

@@ -17,28 +17,6 @@ import (
 // Template is a parsed listener template: mihomo keys plus the "mikan" section.
 type Template map[string]any
 
-const extKey = "mikan"
-
-// Ext is the "mikan" section.
-type Ext struct {
-	Flow   string          `json:"flow,omitempty" yaml:"flow,omitempty"` // vless: xtls-rprx-vision
-	TLS    string          `json:"tls,omitempty" yaml:"tls,omitempty"`   // "node": use the node certificate
-	Client ClientOverrides `json:"client,omitzero" yaml:"client,omitempty"`
-	CDN    *CDN            `json:"cdn,omitempty" yaml:"cdn,omitempty"` // apps reach it through a CDN (cdn.go)
-	// SNI443: behind the node's SNI router on 443 (sni443.go).
-	SNI443 bool `json:"sni443,omitempty" yaml:"sni443,omitempty"`
-}
-
-// ClientOverrides change what clients get without touching the server side, e.g. a CDN
-// address in front of the node.
-type ClientOverrides struct {
-	Server      string `json:"server,omitempty" yaml:"server,omitempty"`
-	Port        int    `json:"port,omitempty" yaml:"port,omitempty"`
-	SNI         string `json:"sni,omitempty" yaml:"sni,omitempty"`
-	Host        string `json:"host,omitempty" yaml:"host,omitempty"`               // HTTP Host of WebSocket and XHTTP; the server's when empty
-	Fingerprint string `json:"fingerprint,omitempty" yaml:"fingerprint,omitempty"` // uTLS profile (Fingerprints); the panel's default when empty
-}
-
 // Error is a validation failure: Code is stable (the UI translates it), Field names the
 // offending key.
 type Error struct {
@@ -91,6 +69,17 @@ var rules = map[string]rule{
 // managed keys are set by the node; the rest of the forbidden list would let a template
 // route around the node's REJECT rules or read files on the server.
 var managed = []string{"name", "port", "listen", "users", "certificate", "private-key"}
+
+// guarded keys stay refused where an expert template may use keys beyond its type's list
+// (mikan.expert): rule, proxy, routing-mark and egress-guard would take the listener's users
+// past the node's REJECT rules and the core's egress guard, to the server's loopback and the
+// cloud metadata; the PROXY protocol and the trusted proxies would take any peer's word for
+// a client's address; fallback-page, ech-key, client-auth-cert and xdrive-config read files
+// on the server, fallback-page handing one to every stranger; fallbacks, fallback,
+// shadow-tls, res-tls, jls-config and realm-opts dial addresses no check here has seen; udp
+// and kcp-tun bind a UDP port the panel may give another listener.
+var guarded = []string{"rule", "proxy", "routing-mark", "egress-guard", "proxy-protocol", "proxy-protocol-trusted", "trusted-proxy-header", "trusted-proxies",
+	"fallback-page", "ech-key", "client-auth-cert", "xdrive-config", "fallbacks", "fallback", "shadow-tls", "res-tls", "jls-config", "realm-opts", "udp", "kcp-tun"}
 
 // Parse reads a YAML (or JSON) template.
 func Parse(src string) (Template, error) {
@@ -150,21 +139,23 @@ func normalize(v any) any {
 
 // Clone is a deep copy: the maps and lists of a template are its own.
 func (t Template) Clone() Template {
-	return Template(deepCopy(map[string]any(t)).(map[string]any))
+	return Template(DeepCopy(map[string]any(t)).(map[string]any))
 }
 
-func deepCopy(v any) any {
+// DeepCopy is v, a value as YAML or JSON decode it, with maps and lists of its own: the
+// maps and lists a decoder makes and []string are copied, other values kept as they are.
+func DeepCopy(v any) any {
 	switch x := v.(type) {
 	case map[string]any:
 		m := make(map[string]any, len(x))
 		for k, e := range x {
-			m[k] = deepCopy(e)
+			m[k] = DeepCopy(e)
 		}
 		return m
 	case []any:
 		l := make([]any, len(x))
 		for i, e := range x {
-			l[i] = deepCopy(e)
+			l[i] = DeepCopy(e)
 		}
 		return l
 	case []string:
@@ -190,15 +181,6 @@ func (t Template) NodeCert() bool {
 	return rules[t.Type()].cert || t.Ext().TLS == "node"
 }
 
-func (t Template) Ext() Ext {
-	var e Ext
-	if raw, ok := t[extKey]; ok {
-		b, _ := json.Marshal(raw)
-		_ = json.Unmarshal(b, &e)
-	}
-	return e
-}
-
 func (t Template) section(key string) map[string]any {
 	m, _ := t[key].(map[string]any)
 	return m
@@ -209,6 +191,21 @@ func (t Template) str(key string) string {
 	return s
 }
 
+// HasExtraKeys reports whether t uses listener keys outside the standard per-type allowlist
+// that expert mode lets through (not the managed or guarded ones, refused in every mode).
+func HasExtraKeys(t Template) bool {
+	r, ok := rules[t.Type()]
+	if !ok {
+		return false
+	}
+	for k := range t {
+		if k != "type" && k != extKey && !slices.Contains(managed, k) && !slices.Contains(guarded, k) && !slices.Contains(r.keys, k) {
+			return true
+		}
+	}
+	return false
+}
+
 // Validate checks a template against the per-type allow list and mikan's rules. The node
 // still parses it with mihomo before applying (see node.Validate).
 func Validate(t Template, o Options) error {
@@ -217,49 +214,45 @@ func Validate(t Template, o Options) error {
 	if !ok {
 		return &Error{Code: "config_type", Field: "type", Detail: typ}
 	}
+	ext, err := validExt(t)
+	if err != nil {
+		return err
+	}
+	allowExtra := o.AllowExtraKeys || ext.Expert
 	for k := range t {
 		switch {
 		case k == "type" || k == extKey:
 		case slices.Contains(managed, k):
 			return fail("config_managed", k)
-		case !slices.Contains(r.keys, k):
+		case slices.Contains(guarded, k), !allowExtra && !slices.Contains(r.keys, k):
 			return fail("config_key", k)
 		}
 	}
-	if raw, ok := t[extKey]; ok {
-		m, isMap := raw.(map[string]any)
-		if !isMap {
-			return fail("config_key", extKey)
-		}
-		for k := range m {
-			if k != "flow" && k != "tls" && k != "client" && k != "cdn" && k != "sni443" {
-				return fail("config_key", extKey+"."+k)
-			}
-		}
-	}
-	ext := t.Ext()
 	if ext.TLS != "" && ext.TLS != "node" {
 		return fail("config_tls", extKey+".tls")
+	}
+	if err := validateClientFormats(ext.ClientFormats); err != nil {
+		return err
 	}
 	if ext.SNI443 && !CanSNI443(t) {
 		return fail("sni443_type", extKey+".sni443")
 	}
-	reality := t.section("reality-config")
+	reality, isReality := RealityOf(t)
 	if r.secured {
-		if reality == nil && ext.TLS != "node" {
-			return fail("config_insecure", "reality-config")
+		if !isReality && ext.TLS != "node" {
+			return fail("config_insecure", realitySection)
 		}
-		if reality != nil && ext.TLS == "node" {
+		if isReality && ext.TLS == "node" {
 			return fail("config_both_tls", extKey+".tls")
 		}
 	}
-	if reality != nil {
+	if isReality {
 		if err := validateReality(reality, o); err != nil {
 			return err
 		}
 	}
 	if ext.Flow != "" {
-		if typ != "vless" || ext.Flow != "xtls-rprx-vision" || transport(t) != "tcp" {
+		if typ != "vless" || ext.Flow != "xtls-rprx-vision" || Transport(t) != "tcp" {
 			return fail("config_flow", extKey+".flow")
 		}
 	}
@@ -311,11 +304,39 @@ func Validate(t Template, o Options) error {
 			return err
 		}
 	}
+	if err := validateServerNames(t); err != nil {
+		return err
+	}
 	return validateExtra(t, o)
 }
 
-// transport is what a client dials over the secured channel.
-func transport(t Template) string {
+// validExt reads t's mikan section as Ext does, refusing a key Ext has no field for and a
+// client_formats that is no map: a reader's Hidden with nothing saved to take back stays a
+// string (Restore), refused here, not dropped unseen.
+func validExt(t Template) (Ext, error) {
+	var e Ext
+	raw, ok := t[extKey]
+	if !ok {
+		return e, nil
+	}
+	sec, isMap := raw.(map[string]any)
+	if !isMap {
+		return e, fail("config_key", extKey)
+	}
+	for k, v := range sec {
+		if !e.take(k, v) {
+			return e, fail("config_key", extKey+"."+k)
+		}
+		if _, isMap := v.(map[string]any); k == extClientFormats && !isMap {
+			return e, fail("config_client_formats", extKey+"."+k)
+		}
+	}
+	return e, nil
+}
+
+// Transport is what a VLESS or Trojan client dials over the secured channel: tcp, xhttp,
+// grpc or ws.
+func Transport(t Template) string {
 	switch {
 	case t["xhttp-config"] != nil:
 		return "xhttp"

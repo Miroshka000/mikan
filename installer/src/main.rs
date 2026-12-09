@@ -9,23 +9,33 @@ mod backup;
 mod clock;
 mod config;
 mod docker;
+mod dockerrepo;
 mod doctor;
 mod hello;
 mod host;
 mod hostreq;
+mod localnode;
 mod lock;
 mod net;
 mod ops;
 mod panelfs;
+mod panelip;
 mod redact;
 mod release;
+mod relocate;
+mod scratch;
 mod setup;
 mod signals;
 mod sites;
+mod sub;
 mod support;
 mod system;
 mod terminal;
+#[cfg(test)]
+mod testdir;
+mod text;
 mod tui;
+mod ufw;
 mod update;
 
 use std::io::Write;
@@ -59,6 +69,8 @@ struct Cli {
 enum Cmd {
     /// Install the panel, or with --join a node of another panel
     Install(setup::Options),
+    /// Install an external subscription relay
+    Sub(sub::Options),
     /// Containers, version, health and whether an update is out
     Status,
     /// Check this server: Docker, containers, ports, firewall, clock, DNS, access to GitHub and GHCR, disk and memory
@@ -87,6 +99,21 @@ enum Cmd {
     },
     /// Print the panel's link
     Url,
+    /// The panel's domain: show it, change it (the old one keeps working for the links handed
+    /// out with it while it leads here), or drop it with --clear
+    Domain {
+        /// The new domain, such as vpn.example.com
+        name: Option<String>,
+        /// No domain any more: the links go to the server's address
+        #[arg(long, conflicts_with = "name")]
+        clear: bool,
+    },
+    /// The server's address the links use without a domain: show it or change it (the panel
+    /// follows a new IP by itself as well)
+    Address {
+        /// The new address
+        ip: Option<String>,
+    },
     /// Set a new admin password; all sessions end
     ResetPassword,
     /// Give the panel a new secret link
@@ -128,13 +155,17 @@ enum Cmd {
         #[arg(long)]
         no_db_snapshot: bool,
     },
+    /// Move this panel to a new server over ssh: back up, install there with the same panel
+    /// port, restore, open its ports in ufw. This panel keeps running until you stop it
+    Move(relocate::MoveArgs),
     /// Update to the latest release, backing up and migrating the database safely
     Update(update::UpdateArgs),
     /// Payment adapters of the marketplace: list, install, remove
     #[command(subcommand)]
     Addon(AddonCmd),
-    /// Node: take a new join key from the panel's Nodes page (asked for when not given;
-    /// MIKAN_JOIN_KEY works too: the key holds the node's private key, keep it out of ps)
+    /// Node: take a new join key from the panel's Servers page, asked for unseen (MIKAN_JOIN_KEY
+    /// works too). The key holds the node's private key: written after join it stays in the
+    /// shell's history
     Join {
         key: Option<String>,
         /// Open the node's API port in ufw for this address only, the panel's
@@ -156,23 +187,54 @@ enum Cmd {
     #[command(hide = true)]
     PostUpdate,
     /// Support access on this server: off turns it off for good (no access can be opened in
-    /// the panel, no support terminal on this server), on gives the choice back to the panel
-    SupportAccess {
-        #[arg(value_parser = ["on", "off"])]
-        state: String,
-    },
+    /// the panel, no support terminal on this server), on gives the choice back to the panel,
+    /// and with --for allows the support terminal here for that long
+    #[command(subcommand)]
+    SupportAccess(SupportAccessCmd),
     /// Restart the containers
     Restart {
         /// The panel asked for it (a systemd path unit runs this)
         #[arg(long, hide = true)]
         requested: bool,
     },
-    /// One support terminal session the panel opened for a live grant of the terminal level
-    /// (a systemd path unit runs this; it listens on no port and ends with the grant)
+    /// The panel's own node on this server: add puts it beside a panel installed with
+    /// --panel-only
+    #[command(subcommand)]
+    LocalNode(LocalNodeCmd),
+    /// One support terminal session the panel opened for a live grant of the terminal level,
+    /// while root allows the terminal here (support-access on --for; a systemd path unit runs
+    /// this; it listens on no port and ends with the grant or the permission)
     #[command(hide = true)]
     TerminalAgent,
     /// Stop mikan and remove the command; the data stays in /opt/mikan
     Uninstall {
+        /// Do not ask
+        #[arg(long, short = 'y')]
+        yes: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum SupportAccessCmd {
+    /// Give the choice back to the panel (Settings, Security, Support access). The support
+    /// terminal, a root shell on this server for a grant of that level, also needs --for
+    On {
+        /// Allow the support terminal on this server for this long: 30m, 24h, 7d (7d at most)
+        #[arg(long = "for", value_name = "DURATION", value_parser = terminal::permit::parse_for)]
+        duration: Option<u64>,
+    },
+    /// No support access and no support terminal on this server
+    Off,
+    /// Whether support access is on, and until when the support terminal is allowed
+    Status,
+}
+
+#[derive(Subcommand)]
+enum LocalNodeCmd {
+    /// Put the panel's own node on this server: it takes ports 443, 8443 and the spare ports of
+    /// the protocols, opens them in ufw and restarts the panel. There is no way back to a panel
+    /// alone
+    Add {
         /// Do not ask
         #[arg(long, short = 'y')]
         yes: bool,
@@ -240,6 +302,7 @@ fn main() -> ExitCode {
     let result = match cli.cmd {
         None => tui::start(),
         Some(Cmd::Install(o)) => setup::install(o),
+        Some(Cmd::Sub(o)) => sub::install(o),
         Some(Cmd::Status) => ops::status(),
         Some(Cmd::Doctor { json: true, .. }) => doctor::json(),
         Some(Cmd::Doctor { requested: true, .. }) => doctor::requested(),
@@ -247,6 +310,15 @@ fn main() -> ExitCode {
         Some(Cmd::Support { code, dry_run }) => support::run(&code, dry_run),
         Some(Cmd::Logs { service }) => ops::logs(service.as_deref()),
         Some(Cmd::Url) => ops::admin(&["url"]),
+        Some(Cmd::Domain { name, clear }) => match (name, clear) {
+            (_, true) => ops::admin(&["domain", "--clear"]),
+            (Some(n), _) => ops::admin(&["domain", &n]),
+            (None, _) => ops::admin(&["domain"]),
+        },
+        Some(Cmd::Address { ip }) => match ip {
+            Some(ip) => ops::admin(&["address", &ip]),
+            None => ops::admin(&["address"]),
+        },
         Some(Cmd::ResetPassword) => ops::admin(&["reset-password"]),
         Some(Cmd::ResetPath) => ops::admin(&["reset-path"]),
         Some(Cmd::Disable2fa) => ops::admin(&["disable-2fa"]),
@@ -267,11 +339,15 @@ fn main() -> ExitCode {
                 format!("Replace the current data with {}?", file.display())
             };
             if yes || ops::confirm(&question) {
-                backup::restore(&file, no_db_snapshot, &mut out).map(|()| out(&format!("Restored from {}.", file.display())))
+                backup::restore(&file, no_db_snapshot, &mut out).map(|()| {
+                    out(&format!("Restored from {}.", file.display()));
+                    ops::link_after_restore(yes);
+                })
             } else {
                 Ok(())
             }
         }
+        Some(Cmd::Move(a)) => relocate::run_move(&a),
         Some(Cmd::Update(a)) => update::update(&a, &mut out, &mut progress_line()),
         Some(Cmd::Addon(c)) => addon_cmd(c),
         Some(Cmd::Join { key, panel_ip }) => ops::join_key(key).and_then(|k| ops::join(&k, panel_ip)),
@@ -279,9 +355,14 @@ fn main() -> ExitCode {
         Some(Cmd::ApiLockdown { state, .. }) if state.as_deref() == Some("off") => apilock::off(),
         Some(Cmd::ApiLockdown { .. }) => apilock::show(),
         Some(Cmd::PostUpdate) => update::converge(&mut out),
-        Some(Cmd::SupportAccess { state }) => ops::support_access(state == "on"),
+        Some(Cmd::SupportAccess(c)) => match c {
+            SupportAccessCmd::On { duration } => ops::support_access_on(duration),
+            SupportAccessCmd::Off => ops::support_access_off(),
+            SupportAccessCmd::Status => ops::support_access_status(),
+        },
         Some(Cmd::Restart { requested: true }) => ops::restart_requested(),
         Some(Cmd::Restart { requested: false }) => ops::restart(),
+        Some(Cmd::LocalNode(LocalNodeCmd::Add { yes })) => localnode::add(yes),
         Some(Cmd::TerminalAgent) => terminal::agent(),
         Some(Cmd::Uninstall { yes }) => {
             if yes || ops::confirm("Stop mikan and remove the mikan command? The data stays in /opt/mikan.") {
@@ -316,6 +397,11 @@ pub fn out(l: &str) {
     let _ = writeln!(std::io::stdout(), "{l}");
 }
 
+/// out for stderr: a warning of an update (or of the menu's thread that runs one).
+pub fn warn(l: &str) {
+    let _ = writeln!(std::io::stderr(), "{l}");
+}
+
 fn addon_cmd(c: AddonCmd) -> anyhow::Result<()> {
     let panel = addon::panel_version()?;
     let mut say = out;
@@ -342,6 +428,111 @@ fn progress_line() -> impl FnMut(f64) {
         if q != last {
             last = q;
             out(&format!("  {}%", q * 25));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::CommandFactory;
+
+    use super::*;
+
+    fn parse(args: &[&str]) -> Result<Option<Cmd>, clap::Error> {
+        Cli::try_parse_from(std::iter::once("mikan").chain(args.iter().copied())).map(|c| c.cmd)
+    }
+
+    #[test]
+    fn the_commands_are_well_formed() {
+        Cli::command().debug_assert();
+    }
+
+    // Every job of both workflows builds the installer with one Rust, named by its version: a
+    // new one, with new lints, comes in a change of its own and never stops a release. A cargo
+    // command there that could write Cargo.lock is --locked, so a stale lock fails it.
+    #[test]
+    fn the_workflows_build_with_one_rust_and_the_lock() {
+        let mut toolchains = Vec::new();
+        for (name, text) in [
+            ("ci.yml", include_str!("../../.github/workflows/ci.yml")),
+            ("release.yml", include_str!("../../.github/workflows/release.yml")),
+        ] {
+            assert!(!text.contains("uses: dtolnay/rust-toolchain"), "{name}: Rust comes from the runner's rustup");
+            for line in text.lines().map(str::trim) {
+                let command = line.strip_prefix("- run: ").or_else(|| line.strip_prefix("run: ")).unwrap_or(line);
+                if let Some(rest) = command.strip_prefix("rustup toolchain install ") {
+                    let version = rest.split_whitespace().next().unwrap_or_default();
+                    assert!(command.ends_with(&format!("&& rustup default {version}")), "{name}: {command}");
+                    toolchains.push(version);
+                }
+                if ["cargo clippy", "cargo test", "cargo build", "cargo zigbuild"].iter().any(|c| command.starts_with(c)) {
+                    assert!(command.contains(" --locked"), "{name}: {command}");
+                }
+            }
+        }
+        assert!(toolchains.len() >= 4, "{toolchains:?}");
+        let rust = toolchains[0];
+        assert!(rust.split('.').count() == 3 && rust.split('.').all(|n| n.parse::<u32>().is_ok()), "{rust} is not a version of Rust");
+        assert!(toolchains.iter().all(|t| *t == rust), "{toolchains:?}");
+    }
+
+    // The panel's command gives --join alone and the key is asked for; a key after it, as older
+    // panels give it, still parses, and so does a flag after --join.
+    #[test]
+    fn install_takes_join_with_or_without_a_key() {
+        let install = |args: &[&str]| match parse(&[&["install"][..], args].concat()) {
+            Ok(Some(Cmd::Install(o))) => o,
+            _ => panic!("{args:?} does not parse"),
+        };
+        assert_eq!(install(&["--join"]).join.as_deref(), Some(""));
+        assert_eq!(install(&["--join", "mk1.key"]).join.as_deref(), Some("mk1.key"));
+        assert_eq!(install(&["--join=mk1.key"]).join.as_deref(), Some("mk1.key"));
+        let o = install(&["--join", "--yes", "--panel-ip", "203.0.113.7"]);
+        assert_eq!((o.join.as_deref(), o.yes), (Some(""), true));
+        assert!(o.panel_ip.is_some());
+        assert_eq!(install(&["--yes"]).join, None, "a panel");
+        assert!(parse(&["install", "--join", "a", "b"]).is_err(), "one key at most");
+    }
+
+    // A panel goes on alone with --panel-only, never as a node; its node comes later by a
+    // command that asks first unless told not to.
+    #[test]
+    fn a_panel_alone_and_its_node_later() {
+        let Ok(Some(Cmd::Install(o))) = parse(&["install", "--panel-only", "--yes", "--mode", "manual"]) else { panic!("no install") };
+        assert!(o.panel_only && o.yes && o.mode.as_deref() == Some("manual"));
+        assert!(matches!(parse(&["install"]), Ok(Some(Cmd::Install(o))) if !o.panel_only));
+        for bad in [
+            &["install", "--panel-only", "--join"][..],
+            &["install", "--join", "mk1.key", "--panel-only"],
+            &["install", "--panel-only", "--panel-ip", "203.0.113.7"],
+        ] {
+            assert!(parse(bad).is_err(), "{bad:?}");
+        }
+        assert!(matches!(parse(&["local-node", "add"]), Ok(Some(Cmd::LocalNode(LocalNodeCmd::Add { yes: false })))));
+        assert!(matches!(parse(&["local-node", "add", "-y"]), Ok(Some(Cmd::LocalNode(LocalNodeCmd::Add { yes: true })))));
+        assert!(parse(&["local-node"]).is_err() && parse(&["local-node", "remove"]).is_err(), "there is no way back");
+        assert_eq!(localnode::COMMAND, "mikan local-node add", "what the texts name is the command");
+    }
+
+    // on and off as before; the terminal only with a time of a week at most, and only for on.
+    #[test]
+    fn support_access_allows_the_terminal_for_a_time() {
+        assert!(matches!(parse(&["support-access", "on"]), Ok(Some(Cmd::SupportAccess(SupportAccessCmd::On { duration: None })))));
+        assert!(matches!(
+            parse(&["support-access", "on", "--for", "24h"]),
+            Ok(Some(Cmd::SupportAccess(SupportAccessCmd::On { duration: Some(86_400) })))
+        ));
+        assert!(matches!(parse(&["support-access", "off"]), Ok(Some(Cmd::SupportAccess(SupportAccessCmd::Off)))));
+        assert!(matches!(parse(&["support-access", "status"]), Ok(Some(Cmd::SupportAccess(SupportAccessCmd::Status)))));
+        for bad in [
+            &["support-access"][..],
+            &["support-access", "on", "--for", "8d"],
+            &["support-access", "on", "--for"],
+            &["support-access", "off", "--for", "1h"],
+            &["support-access", "status", "--for", "1h"],
+            &["support-access", "maybe"],
+        ] {
+            assert!(parse(bad).is_err(), "{bad:?}");
         }
     }
 }

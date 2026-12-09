@@ -30,6 +30,9 @@ type retry struct {
 
 func (r *retry) waiting(now time.Time) bool { return now.Before(r.until) }
 
+// due says whether a run of failures is on and its pause is over: time for the next try.
+func (r *retry) due(now time.Time) bool { return r.n > 0 && !r.waiting(now) }
+
 // unreachable: the node did not answer, so a push of anything else would fail too.
 func (r *retry) unreachable(now time.Time) bool { return r.down && r.waiting(now) }
 

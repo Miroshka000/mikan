@@ -7,8 +7,16 @@ SELECT * FROM bound_devices WHERE id = $1 AND user_id = $2;
 -- name: ListBoundDevices :many
 SELECT * FROM bound_devices WHERE user_id = $1 ORDER BY created_at, id;
 
--- name: ListIdleBoundDevices :many
-SELECT * FROM bound_devices WHERE last_seen < $1;
+-- name: ListIdleBoundDeviceIDs :many
+-- Up to lim of the devices last seen before `before`, in no order: a backlog is forgotten
+-- over a few short transactions. last_seen has no index (a device's every visit writes it), so
+-- this scan runs before the transaction, where it takes no lock on the whole table.
+SELECT id FROM bound_devices WHERE last_seen < sqlc.arg(before)::bigint LIMIT sqlc.arg(lim)::int;
+
+-- name: DeleteIdleBoundDevices :many
+-- The devices of ids still last seen before `before`: one seen since it was chosen stays.
+DELETE FROM bound_devices WHERE id = ANY(sqlc.arg(ids)::bigint[]) AND last_seen < sqlc.arg(before)::bigint
+RETURNING *;
 
 -- name: CountBoundDevices :one
 SELECT count(*) FROM bound_devices WHERE user_id = $1;
@@ -49,7 +57,7 @@ SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE;
 
 -- name: ListDeviceSlots :many
 -- Slots of bound devices with an id: keys of their own, profile fetches of their own.
-SELECT s.name AS slot_name, d.user_id, d.last_seen FROM bound_devices d JOIN slots s ON s.id = d.slot_id WHERE d.hwid != '';
+SELECT s.name AS slot_name, d.user_id, d.last_seen, d.last_ip FROM bound_devices d JOIN slots s ON s.id = d.slot_id WHERE d.hwid != '';
 
 -- name: SetBoundDeviceName :execrows
 -- The device's own name; '' goes back to the one its app reports.

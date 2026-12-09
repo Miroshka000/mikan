@@ -1,0 +1,41 @@
+---
+title: Compatible apps
+description: "Which apps the panel knows, the format it gives each, and what each shows of a subscription's answer and sends: the term and traffic, the announcement, the device ID, branding, Happ's routing, groups and the TLS split. How an app of another author gets on the list."
+---
+
+import AppsTable from '../../../../components/AppsTable.astro';
+
+:::note[New in 0.5.3.0]
+The list of compatible apps appeared in 0.5.3.0.
+:::
+
+The panel tells an app by its `User-Agent` header and gives it the format and the protocols it runs, see [The app](/mikan/en/subscriptions/spec/#the-app) in the specification. What the app does with the rest of the answer is the app's own business: the table says it as the app's documents or source do (the "source" link), and for the Mikan and Kabosu apps as mikan's code does. An empty cell means neither says it: the app may still do it.
+
+The columns of the table:
+
+- **App**: the core, the platforms the [subscription page](/mikan/en/subscriptions/page/#apps) offers the app on, and the words the panel tells it by in `User-Agent`, regardless of case (`sfa…` means "starts with `sfa`"). The "Other apps" rows stand for the apps on that core that have no row of their own.
+- **Format**: what the panel gives the app when the link has no `?format=`. Happ and INCY get Xray configs while **Settings → Subscription → Apps → Xray configs for Happ and INCY** is on, see [The Xray format](/mikan/en/subscriptions/spec/#the-xray-format). The discontinued Clash apps get a notice in place of the servers while [the built-in protection](/mikan/en/subscriptions/spec/#response-rules) is on.
+- **Shows**: the term and traffic (`Subscription-Userinfo`), the support link (`Support-Url`) and the announcement (`Announce`), and for the announcement how many of its lines the panel gives the app.
+- **Device ID**: whether the app sends `X-Hwid`. "Yes": with every subscription fetch. "Yes, can be turned off": by default, until the user turns it off in the app. "Once turned on": only after the user turns it on. "By a setting": the app's documents do not say whether the setting is on by default. With device binding on, a client's apps without an ID share one device place, and with **Only allow apps that identify the device** on they get a notice in place of the servers, see [Plans and users](/mikan/en/billing/plans/#devices).
+- **More**: the branding headers the app reads (see [Branding in apps](/mikan/en/subscriptions/spec/#branding-in-apps)), the headers of Happ it gets (see [Happ and INCY](/mikan/en/subscriptions/spec/#happ-and-incy)), what it asks for in `X-Mikan-Features`, and how it gets the TLS split (see [Splitting the TLS handshake](/mikan/en/subscriptions/spec/#splitting-the-tls-handshake)).
+
+<AppsTable lang="en" />
+
+What else the apps' documents and mikan's code say:
+
+- Happ and INCY show up to 25 characters of the profile's name, and the panel sends `Profile-Title` of up to 200.
+- v2RayTun shows that the device places are taken only with the `X-Hwid-Limit` header, and the panel sends it beside `X-Hwid-Max-Devices-Reached`.
+- Happ's Xray core depends on the platform and the app's version, and the core decides how Happ gets the TLS split, see [The app](/mikan/en/subscriptions/spec/#the-app).
+- mikan's extensions, server groups (`groups`) and sections (`sections`), go to any app that asks for them in `X-Mikan-Features`. The connection version (`conn`) is for `GET <link>/app/changes`, and that address answers the Mikan and Kabosu apps alone, see [Mikan and Kabosu apps](/mikan/en/subscriptions/mikan-apps/).
+
+## Getting on the list
+
+The request log and the rules tester name an app of the list, the administrator allows or blocks it in **Settings → Subscription → Apps**, and the panel gives it the format of its core and only the protocols the core runs. An app that is not on the list gets the subscription by the word of its core in `User-Agent` (`mihomo`, `clash`, `sing-box` and the others of [the table](/mikan/en/subscriptions/spec/#the-app)), and an app with no such word gets links.
+
+To add an app:
+
+1. Give it a lasting word in `User-Agent` that other apps do not have, for example `MyApp/1.2.0`. Name the core and its version in it the way the panel reads them: `mihomo/1.19.32`, `clash.meta/1.19.32` or `sing-box 1.12.0`. To an app on mihomo that names no core version the panel does not give the protocols only newer cores know.
+2. Open an [issue in mikan's repository](https://github.com/Miroshka000/mikan/issues): a sample `User-Agent`, the core and a link to the documents or the source that show which headers of the answer the app shows and whether it sends `X-Hwid`. Or send a pull request: the app's line in `internal/sub/apps/catalog.go` (the id, the name, the core and the `User-Agent` words) and its line in `internal/sub/apps/docs.go` (what the app shows and sends, with the source). `go test ./internal/sub/apps -run TestAppsDoc -update` writes this page's table again, and the package's tests check that the words tell the app.
+3. The headers an app can read are in the [Subscription specification](/mikan/en/subscriptions/spec/). An app need not be on the list to read them: the panel sends them to any app, except the headers of Happ and INCY and the extensions an app has to ask for.
+
+mikan picks the built-in apps of the subscription page. Any other app the administrator adds to their page themselves, see [Own apps](/mikan/en/subscriptions/page/#own-apps).

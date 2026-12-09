@@ -11,7 +11,7 @@ Usually a client gets the protocols of every node in the subscription. When you 
 
 ## Make a group
 
-In **Nodes → the node → Configure** the **Load balancing** block:
+In **Servers → the node → Configure → Balance** the **Load balancing** block:
 
 - **Group**: a name, for example "Europe". Nodes with the same name share their clients. Letters, digits, a space and `_ . -`, up to 40 characters. Empty: the node is in no group, every client gets it, as before.
 - **Places**: how many clients the node takes. A whole number from 1. Empty: no limit.
@@ -28,7 +28,7 @@ Balancing does not touch nodes outside groups. You can keep a group "Europe" of 
 
 ## Load and redistributing
 
-When the panel has at least one group, the **Nodes** page gets a **Load balancing** card at the top. For each group it shows the nodes, the number of clients kept on them ("N of M" or "N, no limit") and a fill bar.
+When the panel has at least one group, the **Servers** page gets a **Load balancing** card at the top. For each group it shows the nodes, the number of clients kept on them ("N of M" or "N, no limit") and a fill bar.
 
 The **Redistribute** button forgets where the group's clients sit: each is placed again on the node with the most room at their next subscription update. The app has to update the subscription to get the new server, so clients move not at once. Use it when you added a node to a group or changed the places and want to even out the load: new nodes do not take old clients by themselves.
 

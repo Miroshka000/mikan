@@ -4,22 +4,17 @@ import (
 	"context"
 	"log/slog"
 	"math/rand/v2"
-	"slices"
-	"strings"
 	"sync"
 	"time"
 
 	"mikan/internal/nodeapi"
 	"mikan/internal/pace"
-	"mikan/internal/panel/audit"
+	"mikan/internal/panel/devreport"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/nodesync"
-	"mikan/internal/panel/presets"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
-	"mikan/internal/proto"
-	"mikan/internal/scan"
 )
 
 // Nodes is what the tuner needs from the running nodes (nodesync.Manager).
@@ -28,6 +23,9 @@ type Nodes interface {
 	CheckTarget(ctx context.Context, id int64, req nodeapi.TargetCheckRequest) (nodeapi.TargetResult, error)
 	ScanTargets(ctx context.Context, id int64, req nodeapi.TargetScanRequest) (nodeapi.TargetScan, error)
 	Health(id int64) (nodesync.HealthView, bool)
+	// Probe is a node's last look at the internet through one of its outbounds, as the way
+	// through another node's relay; the node keeps an answer for a minute.
+	Probe(ctx context.Context, id int64, proxy string) (nodeapi.ProbeResult, error)
 }
 
 // Options are the tuner's timings. The windows are long on purpose: a server whose
@@ -66,10 +64,15 @@ func (o Options) Scaled(f float64) Options {
 
 // Status is the tuner's view of one inbound, for the admin.
 type Status struct {
-	CutOff  bool      // devices that reach the node's other inbounds do not reach this one
+	// CutOff: devices that reach the node's other inbounds do not reach this one, as their
+	// activity (Blocked, Reached) or the apps' reports (Reports) tell.
+	CutOff  bool
 	Since   time.Time // cut off since
 	Blocked int       // devices cut off from it
 	Reached int       // devices that reached it (of those that try every inbound)
+	// Reports is what the mikan apps reported of it in the window (devreport), new every
+	// round: its Top is never changed in place.
+	Reports ReportVerdict
 	// Stuck says why a cut-off inbound stays as it is: off (switched off), waiting (a
 	// change was made, clients are catching up), no_port, no_target, exhausted.
 	Stuck string
@@ -101,6 +104,13 @@ type Tuner struct {
 	// relayLeft are the ports each node's relay left lately, by node id: there is no event
 	// table for them as there is for inbounds, so a restart forgets them.
 	relayLeft map[int64]map[string]time.Time
+	// relayFails are the failed checks in a row of each relay's own site, relayPicked when a
+	// site next to its server was last looked for; relayBlocked since when its sources have
+	// not reached it, relayMoved when its port was last moved for that; by node id.
+	relayFails   map[int64]int
+	relayPicked  map[int64]time.Time
+	relayBlocked map[int64]time.Time
+	relayMoved   map[int64]time.Time
 
 	busyMu sync.Mutex // one MoveBusy at a time
 
@@ -109,17 +119,23 @@ type Tuner struct {
 	// under mu; a replacement reads them once the checks are over.
 	failed    map[string]time.Time
 	checkedAt time.Time
-	prunedAt  time.Time
+	// stockTried is when a site was last looked for for an inbound on the stock site
+	// (leaveStockSite), by inbound id; under mu.
+	stockTried map[int64]time.Time
+	prunedAt   time.Time
 }
 
 type state struct {
 	Status
 	fails int // target checks failed in a row
+	// activityCut: the devices' activity cut the inbound off when its node last told it.
+	activityCut bool
 }
 
 func New(st *store.Store, set *settings.Settings, nodes Nodes, changes domain.Changes, log *slog.Logger, now func() time.Time, o Options) *Tuner {
 	return &Tuner{st: st, inbounds: domain.NewInbounds(st, nil, now), set: set, nodes: nodes, changes: changes, log: log, now: now, o: o, pick: rand.IntN,
-		state: map[int64]*state{}, busy: map[int64]string{}, relayLeft: map[int64]map[string]time.Time{}, failed: map[string]time.Time{}}
+		state: map[int64]*state{}, busy: map[int64]string{}, relayLeft: map[int64]map[string]time.Time{}, failed: map[string]time.Time{}, stockTried: map[int64]time.Time{},
+		relayFails: map[int64]int{}, relayPicked: map[int64]time.Time{}, relayBlocked: map[int64]time.Time{}, relayMoved: map[int64]time.Time{}}
 }
 
 // Status returns the tuner's view of an inbound; false before its first round.
@@ -140,23 +156,6 @@ func (t *Tuner) Run(ctx context.Context) {
 		wg.Go(func() { pace.Tick(ctx, t.o.Busy, t.MoveBusy) })
 	}
 	pace.Tick(ctx, t.o.Tick, t.Step)
-}
-
-// world is the database as one round sees it; changes made in the round update it.
-type world struct {
-	now          time.Time
-	portOn       bool
-	anyPort      bool // settings.AnyPort: moves may go past domain.PortPool
-	sniOn        bool
-	nodes        []db.Node              // enabled nodes
-	inbounds     map[int64][]db.Inbound // by node id, enabled or not
-	users        map[string]User        // by slot name: the users' own keys and their devices'
-	reach        map[string]map[int64]int64
-	events       []db.InboundEvent
-	ownNames     map[string]bool // the panel's and nodes' own names: never a REALITY target
-	panelHost    string
-	panelPort    int
-	eventsWindow time.Duration
 }
 
 // roundTimeout is the most a round may take: a node that does not answer holds a check for
@@ -181,10 +180,14 @@ func (t *Tuner) Step(ctx context.Context) {
 		return
 	}
 	t.forget(w)
-	if w.now.Sub(t.checkedAt) >= t.o.CheckEvery {
+	checks := w.now.Sub(t.checkedAt) >= t.o.CheckEvery
+	if checks {
 		t.checkedAt = w.now
 		t.checkTargets(ctx, w)
 	}
+	// After the inbounds' checks: a relay follows the site an inbound just moved to.
+	t.relayTargets(ctx, w, checks)
+	t.relayPorts(ctx, w)
 	for _, n := range w.nodes {
 		t.detect(ctx, w, n)
 	}
@@ -199,6 +202,10 @@ func (t *Tuner) Step(ctx context.Context) {
 		if err := t.st.Q.PruneInboundReach(ctx, w.now.Add(-reachKeep).Unix()); err != nil {
 			t.log.Error("autotune: prune reach", "err", err)
 		}
+		// With the reports switched off too: what was taken in ages out all the same.
+		if err := t.st.Q.PruneDeviceReports(ctx, devreport.BucketOf(w.now.Add(-devreport.Keep))); err != nil {
+			t.log.Error("autotune: prune device reports", "err", err)
+		}
 		t.mu.Lock()
 		for dest, at := range t.failed {
 			if w.now.Sub(at) >= 24*time.Hour {
@@ -209,157 +216,9 @@ func (t *Tuner) Step(ctx context.Context) {
 	}
 }
 
-// fetchesKeep: a device that has not taken its profile for this long is gone or has
-// auto-update off; either way its silence proves nothing.
-const fetchesKeep = 30 * 24 * time.Hour
-
-// reachKeep: how long the tuner remembers that a device got through to an inbound. A port
-// blocked for longer than that has long been moved or given up on.
-const reachKeep = 30 * 24 * time.Hour
-
 // reachStep: a newer reach of the same inbound is written down only this much later; the
 // detector needs "reached before", not the exact time.
 const reachStep = time.Hour
-
-func (t *Tuner) load(ctx context.Context) (*world, error) {
-	w := &world{now: t.now(), inbounds: map[int64][]db.Inbound{}, users: map[string]User{}, ownNames: map[string]bool{},
-		eventsWindow: max(t.o.ChangesWindow, t.o.Abandon, t.o.Cooldown)}
-	q := t.st.Q
-	var err error
-	if w.portOn, err = t.set.On(ctx, settings.AutoPort); err != nil {
-		return nil, err
-	}
-	if w.anyPort, err = t.set.On(ctx, settings.AnyPort); err != nil {
-		return nil, err
-	}
-	if w.sniOn, err = t.set.On(ctx, settings.AutoSNI); err != nil {
-		return nil, err
-	}
-	own := func(name string) {
-		if name = strings.ToLower(strings.TrimSpace(name)); name != "" {
-			w.ownNames[name] = true
-		}
-	}
-	nodes, err := q.ListNodes(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for _, n := range nodes {
-		own(n.Domain)
-		own(n.PublicHost)
-		if n.Enabled != 0 {
-			w.nodes = append(w.nodes, n)
-		}
-	}
-	inbounds, err := q.ListInbounds(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for _, in := range inbounds {
-		w.inbounds[in.NodeID] = append(w.inbounds[in.NodeID], in)
-	}
-	slots, err := q.ListSlots(ctx)
-	if err != nil {
-		return nil, err
-	}
-	slotName := make(map[int64]string, len(slots))
-	for _, s := range slots {
-		slotName[s.ID] = s.Name
-	}
-	fetches, err := q.ListSubFetchesSince(ctx, w.now.Add(-fetchesKeep).Unix())
-	if err != nil {
-		return nil, err
-	}
-	fetched := map[int64]map[string]int64{}
-	for _, f := range fetches {
-		if fetched[f.UserID] == nil {
-			fetched[f.UserID] = map[string]int64{}
-		}
-		fetched[f.UserID][f.Ip] = f.FetchedAt
-	}
-	users, err := q.ListUsers(ctx)
-	if err != nil {
-		return nil, err
-	}
-	servers, err := domain.AllTariffServers(ctx, q)
-	if err != nil {
-		return nil, err
-	}
-	// A group closed for a user, or one with a limit of its own run out, is out of the user's
-	// profile as the subscription leaves it out: a device that reached it before is no proof
-	// its port or SNI is blocked now.
-	groups, err := q.ListAllUserPools(ctx)
-	if err != nil {
-		return nil, err
-	}
-	left, err := domain.LoadGrantsLeft(ctx, q, t.now())
-	if err != nil {
-		return nil, err
-	}
-	spent := map[int64]map[int64]bool{}
-	for _, g := range groups {
-		if g.Mode == domain.PoolClosed || domain.PoolExhausted(g, left.Pool(g.UserID, g.PoolID)) {
-			if spent[g.UserID] == nil {
-				spent[g.UserID] = map[int64]bool{}
-			}
-			spent[g.UserID][g.PoolID] = true
-		}
-	}
-	allowed := make(map[int64][]int64, len(users))
-	for _, u := range users {
-		access := domain.AccessOf(u, domain.ServersOf(servers, u.TariffID))
-		if out := spent[u.ID]; len(out) > 0 {
-			ids := []int64{}
-			for _, in := range inbounds {
-				if access.Allows(in) && !(in.PoolID.Valid && out[in.PoolID.Int64]) {
-					ids = append(ids, in.ID)
-				}
-			}
-			allowed[u.ID] = ids
-		} else {
-			allowed[u.ID] = access.IDs(inbounds)
-		}
-		if u.SlotID.Valid {
-			w.users[slotName[u.SlotID.Int64]] = User{Inbounds: allowed[u.ID], SubFetched: fetched[u.ID]}
-		}
-	}
-	// Bound devices use keys of their own: the same profile as their user's, fetched on
-	// their own schedule.
-	devices, err := q.ListDeviceSlots(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for _, d := range devices {
-		w.users[d.SlotName] = User{Inbounds: allowed[d.UserID], Fetched: d.LastSeen}
-	}
-	reach, err := q.ListInboundReachSince(ctx, w.now.Add(-reachKeep).Unix())
-	if err != nil {
-		return nil, err
-	}
-	w.reach = make(map[string]map[int64]int64)
-	for _, r := range reach {
-		if w.reach[r.Slot] == nil {
-			w.reach[r.Slot] = map[int64]int64{}
-		}
-		w.reach[r.Slot][r.InboundID] = r.At
-	}
-	if w.events, err = q.ListInboundEventsSince(ctx, w.now.Add(-w.eventsWindow).Unix()); err != nil {
-		return nil, err
-	}
-	var panelDomain string
-	if panelDomain, err = t.set.String(ctx, settings.KeyDomain); err != nil {
-		return nil, err
-	}
-	if w.panelHost, err = t.set.String(ctx, settings.KeyPublicHost); err != nil {
-		return nil, err
-	}
-	own(panelDomain)
-	own(w.panelHost)
-	if w.panelPort, _, err = settings.Get[int](ctx, t.set, settings.KeyPanelPort); err != nil {
-		return nil, err
-	}
-	return w, nil
-}
 
 // forget drops what the tuner knew about inbounds that are gone or switched off.
 func (t *Tuner) forget(w *world) {
@@ -405,33 +264,65 @@ func (t *Tuner) detect(ctx context.Context, w *world, n db.Node) {
 	if len(enabled) == 0 {
 		return
 	}
+	since := w.now.Add(-t.o.Window)
+	var verdicts map[int64]Verdict
 	act, err := t.nodes.Activity(ctx, n.ID)
-	if err != nil {
-		// A node older than 0.3 has no activity; an unreachable node has nothing to judge.
-		t.log.Debug("autotune: activity", "node", n.ID, "err", err)
-		return
+	known := err == nil
+	// Whether a change may follow: the panel must reach the node, or the clients would get a
+	// port or a site the node never does.
+	reachable := known
+	if known {
+		t.recordReach(ctx, w, enabled, act)
+		verdicts = Detect(Evidence{Inbounds: enabled, Users: w.users, Activity: act, Reach: w.reach, Since: since})
+	} else {
+		// A node older than 0.3 has no activity: the apps' reports are all there is to judge
+		// by. One that does not answer tells none, and its inbounds wait for it: what the apps
+		// say is noted, nothing changes.
+		hv, ok := t.nodes.Health(n.ID)
+		reachable = ok && hv.OK
+		t.log.Debug("autotune: activity", "node", n.ID, "reachable", reachable, "err", err)
 	}
-	t.recordReach(ctx, w, enabled, act)
-	verdicts := Detect(Evidence{Inbounds: enabled, Users: w.users, Activity: act, Reach: w.reach, Since: w.now.Add(-t.o.Window)})
 	for _, x := range enabled {
-		v := verdicts[x.ID]
-		t.mu.Lock()
-		s := t.stateLocked(x.ID)
-		s.Blocked, s.Reached = v.Blocked, v.Reached
-		if !v.CutOff() {
-			s.CutOff, s.Since, s.Stuck = false, time.Time{}, ""
-			t.mu.Unlock()
+		v, rep := verdicts[x.ID], reportVerdict(x, w.reports[x.ID], since.Unix())
+		rep.Reached = v.Reached
+		if !t.judge(x.ID, w.now, v, known, rep) || !reachable {
 			continue
 		}
-		if !s.CutOff {
-			s.CutOff, s.Since = true, w.now
+		var why Why
+		if v.CutOff() {
+			why.Activity = &WhyActivity{Blocked: v.Blocked, Reached: v.Reached, Networks: v.Networks}
 		}
-		due := w.now.Sub(s.Since) >= t.o.Hold
-		t.mu.Unlock()
-		if due {
-			t.remedy(ctx, w, n, x)
+		if rep.CutOff() {
+			why.Reports = &WhyReports{OK: rep.OK, Blocked: rep.Blocked, Networks: rep.Networks, Handshake: rep.Handshake, Top: rep.Top}
 		}
+		t.remedy(ctx, w, n, x, rep, why)
 	}
+}
+
+// judge notes an inbound's verdicts of the round, the activity's (v; known is false when
+// the node did not tell it) and the apps' (rep), and says whether the inbound has been cut
+// off for Hold: either cuts it off.
+func (t *Tuner) judge(id int64, now time.Time, v Verdict, known bool, rep ReportVerdict) (due bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	s := t.stateLocked(id)
+	s.Reports = rep
+	if known {
+		s.Blocked, s.Reached, s.activityCut = v.Blocked, v.Reached, v.CutOff()
+	}
+	cut := v.CutOff() || rep.CutOff()
+	switch {
+	case !cut && !known && s.activityCut:
+		// The activity cut it off when the node last told it: a round the node does not
+		// answer in changes nothing of that, as before the apps reported.
+		return false
+	case !cut:
+		s.CutOff, s.Since, s.Stuck = false, time.Time{}, ""
+		return false
+	case !s.CutOff:
+		s.CutOff, s.Since = true, now
+	}
+	return now.Sub(s.Since) >= t.o.Hold
 }
 
 // recordReach writes down which inbounds the node's known devices got through to, for the
@@ -508,322 +399,4 @@ func (t *Tuner) history(w *world, id int64) history {
 		}
 	}
 	return h
-}
-
-// remedy tries the next step for an inbound that stays cut off: a new target when its
-// REALITY target is down, else a new port, else — the port did not help — a new target.
-func (t *Tuner) remedy(ctx context.Context, w *world, n db.Node, x db.Inbound) {
-	tpl, err := proto.Parse(x.Config)
-	if err != nil {
-		return
-	}
-	dest, _ := presets.Dest(tpl)
-	// Hopping ranges are the admin's, and so are the port and the site a proxy in front
-	// forwards by.
-	portOK := w.portOn && x.AutoPort != 0 && !strings.Contains(x.Port, "-") && !domain.ListenPinsPort(x.Listen)
-	sniOK := w.sniOn && x.AutoSni != 0 && dest != "" && !domain.ListenPinsSNI(x.Listen)
-	h := t.history(w, x.ID)
-	switch {
-	case !portOK && !sniOK:
-		t.setStuck(x.ID, "off")
-		return
-	case h.recent >= t.o.MaxChanges:
-		t.setStuck(x.ID, "exhausted")
-		return
-	}
-	portFree := w.now.Sub(h.lastPort) >= t.o.Cooldown
-	sniFree := w.now.Sub(h.lastSNI) >= t.o.Cooldown
-	if sniOK && sniFree {
-		// Cut off and the target fails: one failed check is enough here. Without another
-		// target, a new port may still help.
-		if r, err := t.checkTarget(ctx, n.ID, x, tpl, false); err == nil && !r.OK && t.replaceTarget(ctx, w, n, x, tpl, "target_down") {
-			return
-		}
-	}
-	if portOK && portFree {
-		t.movePort(ctx, w, n, x, "blocked")
-		return
-	}
-	if sniOK && sniFree && (!portOK || !h.lastPort.IsZero() && w.now.Sub(h.lastPort) >= t.o.Escalate) {
-		reason := "still_blocked"
-		if h.lastPort.IsZero() {
-			reason = "blocked"
-		}
-		t.replaceTarget(ctx, w, n, x, tpl, reason)
-		return
-	}
-	if !portFree || !sniFree {
-		t.setStuck(x.ID, "waiting")
-		return
-	}
-	t.setStuck(x.ID, "exhausted")
-}
-
-// nodePorts is node's port map with what its server listens on, as the node last said.
-func (t *Tuner) nodePorts(ctx context.Context, n db.Node) (domain.PortMap, error) {
-	ports, err := domain.NodePorts(ctx, t.st.Q, n)
-	if err != nil {
-		return ports, err
-	}
-	if hv, ok := t.nodes.Health(n.ID); ok {
-		ports = ports.WithHost(hv.HostPorts())
-	}
-	return ports, nil
-}
-
-func (t *Tuner) movePort(ctx context.Context, w *world, n db.Node, x db.Inbound, reason string) {
-	network := domain.InboundNetwork(x)
-	ports, err := t.nodePorts(ctx, n)
-	if err != nil {
-		t.log.Error("autotune: node ports", "node", n.ID, "err", err)
-		return
-	}
-	abandoned := t.leftPorts(w.events, n.ID, network, w.now)
-	abandoned[x.Port] = true
-	free := FreePorts(ports, network, abandoned, w.anyPort)
-	if len(free) == 0 {
-		t.setStuck(x.ID, "no_port")
-		return
-	}
-	port := free[t.pick(len(free))]
-	prev, next, err := t.inbounds.Update(ctx, x.ID, domain.InboundPatch{Port: &port})
-	if err != nil {
-		t.log.Error("autotune: move port", "node", n.ID, "inbound", x.Name, "err", err)
-		return
-	}
-	t.changed(ctx, w, n, next, db.AddInboundEventParams{Kind: "port", Network: network, OldValue: prev.Port, NewValue: next.Port, Reason: reason})
-}
-
-// checkTarget tests an inbound's REALITY target on its node; a check younger than
-// CheckEvery is reused unless fresh is set.
-func (t *Tuner) checkTarget(ctx context.Context, nodeID int64, x db.Inbound, tpl proto.Template, fresh bool) (nodeapi.TargetResult, error) {
-	dest, names := presets.Dest(tpl)
-	t.mu.Lock()
-	s := t.stateLocked(x.ID)
-	cached := !fresh && !s.TargetAt.IsZero() && t.now().Sub(s.TargetAt) < t.o.CheckEvery
-	last := nodeapi.TargetResult{OK: s.TargetOK, Error: s.TargetError}
-	t.mu.Unlock()
-	if cached {
-		return last, nil
-	}
-	req := nodeapi.TargetCheckRequest{Dest: dest}
-	if len(names) > 0 {
-		req.SNI = names[0]
-	}
-	r, err := t.nodes.CheckTarget(ctx, nodeID, req)
-	if err != nil {
-		t.log.Debug("autotune: check target", "node", nodeID, "inbound", x.Name, "err", err)
-		return r, err
-	}
-	now := t.now()
-	t.mu.Lock()
-	s = t.stateLocked(x.ID)
-	s.TargetOK, s.TargetError, s.TargetAt = r.OK, scan.Problem(r), now
-	if r.OK {
-		s.fails = 0
-	} else {
-		s.fails++
-		t.failed[strings.ToLower(dest)] = now
-	}
-	t.mu.Unlock()
-	return r, nil
-}
-
-// checkTargets checks every REALITY target and replaces one that failed TargetFails
-// checks in a row. Targets are checked even with replacement off: the admin sees them.
-// The nodes are asked side by side, one goroutine each (a node that does not answer holds
-// only its own checks), and a site shared by several inbounds of a node is asked about
-// once; the replacements, which read what the checks found, follow in the nodes' order.
-func (t *Tuner) checkTargets(ctx context.Context, w *world) {
-	type candidate struct {
-		n   db.Node
-		x   db.Inbound
-		tpl proto.Template
-	}
-	found := make([][]candidate, len(w.nodes))
-	var wg sync.WaitGroup
-	for i, n := range w.nodes {
-		wg.Go(func() {
-			seen := map[string]*nodeapi.TargetResult{} // dest/sni → the answer, nil: it failed to be asked
-			for _, x := range w.inbounds[n.ID] {
-				if x.Enabled == 0 || ctx.Err() != nil {
-					continue
-				}
-				tpl, err := proto.Parse(x.Config)
-				if err != nil {
-					continue
-				}
-				dest, names := presets.Dest(tpl)
-				if dest == "" {
-					continue
-				}
-				key := strings.ToLower(dest)
-				if len(names) > 0 {
-					key += "/" + strings.ToLower(names[0])
-				}
-				if prev, ok := seen[key]; ok {
-					if prev != nil {
-						t.noteTarget(x.ID, dest, *prev)
-						if !prev.OK {
-							found[i] = append(found[i], candidate{n, x, tpl})
-						}
-					}
-					continue
-				}
-				r, err := t.checkTarget(ctx, n.ID, x, tpl, true)
-				if err != nil {
-					seen[key] = nil
-					continue
-				}
-				seen[key] = &r
-				if !r.OK {
-					found[i] = append(found[i], candidate{n, x, tpl})
-				}
-			}
-		})
-	}
-	wg.Wait()
-	for _, list := range found {
-		for _, c := range list {
-			if ctx.Err() != nil {
-				return
-			}
-			t.mu.Lock()
-			fails := t.stateLocked(c.x.ID).fails
-			t.mu.Unlock()
-			h := t.history(w, c.x.ID)
-			if fails >= t.o.TargetFails && w.sniOn && c.x.AutoSni != 0 && !domain.ListenPinsSNI(c.x.Listen) && w.now.Sub(h.lastSNI) >= t.o.Cooldown && h.recent < t.o.MaxChanges {
-				t.replaceTarget(ctx, w, c.n, c.x, c.tpl, "target_down")
-			}
-		}
-	}
-}
-
-// noteTarget records, for an inbound that shares a site with one already checked, the
-// answer of that check.
-func (t *Tuner) noteTarget(inbound int64, dest string, r nodeapi.TargetResult) {
-	now := t.now()
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	s := t.stateLocked(inbound)
-	s.TargetOK, s.TargetError, s.TargetAt = r.OK, scan.Problem(r), now
-	if r.OK {
-		s.fails = 0
-	} else {
-		s.fails++
-		t.failed[strings.ToLower(dest)] = now
-	}
-}
-
-// replaceTarget points a REALITY inbound at the best working site next to its node:
-// never the panel's or a node's own name, never a target that failed lately, preferably
-// one the node's other inbounds do not use. It reports whether the target changed.
-func (t *Tuner) replaceTarget(ctx context.Context, w *world, n db.Node, x db.Inbound, tpl proto.Template, reason string) bool {
-	ip, err := t.nodeIP(ctx, w, n)
-	if err != nil {
-		t.setStuck(x.ID, "no_target")
-		return false
-	}
-	wide, err := t.set.On(ctx, settings.WideScan)
-	if err != nil {
-		t.log.Warn("autotune: scan targets: settings", "node", n.ID, "err", err)
-		return false
-	}
-	limit := 16
-	if wide {
-		limit = scan.WideEnough
-	}
-	found, err := t.nodes.ScanTargets(ctx, n.ID, nodeapi.TargetScanRequest{IP: ip, Limit: limit, Wide: wide})
-	if err != nil {
-		t.log.Warn("autotune: scan targets", "node", n.ID, "err", err)
-		return false
-	}
-	oldDest, oldNames := presets.Dest(tpl)
-	used := map[string]bool{}
-	for _, in := range w.inbounds[n.ID] {
-		if in.ID == x.ID || in.Enabled == 0 {
-			continue
-		}
-		if other, err := proto.Parse(in.Config); err == nil {
-			_, names := presets.Dest(other)
-			for _, name := range names {
-				used[strings.ToLower(name)] = true
-			}
-		}
-	}
-	var pick *nodeapi.TargetResult
-	for i := range found.Results {
-		c := &found.Results[i]
-		sni := strings.ToLower(c.SNI)
-		if !c.OK || !c.DNSMatch || w.ownNames[sni] || c.Dest == oldDest || slices.ContainsFunc(oldNames, func(s string) bool { return strings.EqualFold(s, sni) }) {
-			continue
-		}
-		if at, ok := t.failed[strings.ToLower(c.Dest)]; ok && w.now.Sub(at) < 24*time.Hour {
-			continue
-		}
-		if pick == nil || used[strings.ToLower(pick.SNI)] && !used[sni] {
-			pick = c // results come fastest first
-		}
-	}
-	if pick == nil {
-		t.setStuck(x.ID, "no_target")
-		return false
-	}
-	// The scan above took minutes at most; the admin may have edited the inbound meanwhile.
-	// Update applies the new target to the row as it is now, not to the round's snapshot.
-	_, next, err := t.inbounds.Update(ctx, x.ID, domain.InboundPatch{Dest: &pick.Dest, ServerName: &pick.SNI})
-	if err != nil {
-		t.log.Error("autotune: new target", "inbound", x.Name, "err", err)
-		return false
-	}
-	old := oldDest
-	if len(oldNames) > 0 {
-		old = oldNames[0]
-	}
-	t.changed(ctx, w, n, next, db.AddInboundEventParams{Kind: "sni", OldValue: old, NewValue: pick.SNI, Reason: reason})
-	return true
-}
-
-// nodeIP is the IPv4 address clients reach the node at: the /24 around it is scanned.
-func (t *Tuner) nodeIP(ctx context.Context, w *world, n db.Node) (string, error) {
-	host := n.PublicHost
-	if n.Address == "" {
-		host = w.panelHost
-	}
-	return scan.ResolveIPv4(ctx, host)
-}
-
-// changed records an automatic change of a round and updates the round's view.
-func (t *Tuner) changed(ctx context.Context, w *world, n db.Node, next db.Inbound, e db.AddInboundEventParams) {
-	ev := t.record(ctx, w.now, n, next, e)
-	list := w.inbounds[n.ID]
-	for i := range list {
-		if list[i].ID == next.ID {
-			list[i] = next
-		}
-	}
-	w.events = append(w.events, ev)
-}
-
-// record writes down an automatic change (the event the admin's alerts read, the audit
-// entry) and pushes it to the node. Clients get it with their next subscription update;
-// until then the url-test groups route around.
-func (t *Tuner) record(ctx context.Context, now time.Time, n db.Node, next db.Inbound, e db.AddInboundEventParams) db.InboundEvent {
-	e.InboundID, e.NodeID, e.CreatedAt = next.ID, n.ID, now.Unix()
-	if err := t.st.Q.AddInboundEvent(ctx, e); err != nil {
-		t.log.Error("autotune: record event", "err", err)
-	}
-	_ = audit.Write(ctx, t.st.Q, now, audit.Entry{Action: "auto.inbound_" + e.Kind, TargetType: "inbound", TargetID: next.Name,
-		Details: map[string]any{"node": n.ID, "old": e.OldValue, "new": e.NewValue, "reason": e.Reason}})
-	t.log.Warn("autotune: inbound changed", "node", n.ID, "inbound", next.Name, "kind", e.Kind, "old", e.OldValue, "new", e.NewValue, "reason", e.Reason)
-	t.mu.Lock()
-	s := t.stateLocked(next.ID)
-	s.CutOff, s.Since, s.Stuck, s.fails = false, time.Time{}, "", 0
-	if e.Kind == "sni" {
-		s.TargetAt = time.Time{}
-	}
-	t.mu.Unlock()
-	t.changes.SlotsChanged()
-	return db.InboundEvent{InboundID: e.InboundID, NodeID: e.NodeID, Kind: e.Kind, Network: e.Network,
-		OldValue: e.OldValue, NewValue: e.NewValue, Reason: e.Reason, CreatedAt: e.CreatedAt}
 }

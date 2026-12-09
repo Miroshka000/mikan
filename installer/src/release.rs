@@ -36,9 +36,17 @@ pub const REPO: &str = "Miroshka000/mikan";
 /// as internal/release checks it.
 const IMAGE_PREFIX: &str = "ghcr.io/miroshka000/";
 
-/// Installs a node of an existing panel on a fresh server (internal/release.JoinCommand).
-pub fn join_command(key: &str) -> String {
-    format!("curl -fsSL https://github.com/{REPO}/releases/latest/download/install.sh | sudo bash -s -- --join {key}")
+/// Installs a node of a panel of this version on a fresh server (internal/release.NodeJoinCommand,
+/// byte for byte: testdata/join-commands.json holds both to it). The key is not in it: the
+/// installer asks for it, so it stays out of the process list and the shell's history. The
+/// installer is the panel's own release, beta or not (the stable one may not ask for the key
+/// yet); a build that is no release takes the latest one.
+pub fn join_command(version: &str) -> String {
+    if valid_version(version) {
+        format!("curl -fsSL https://github.com/{REPO}/releases/download/v{version}/install.sh | sudo bash -s -- --release {version} --join")
+    } else {
+        format!("curl -fsSL https://github.com/{REPO}/releases/latest/download/install.sh | sudo bash -s -- --join")
+    }
 }
 
 pub fn latest_url() -> String {
@@ -83,6 +91,28 @@ impl Manifest {
 /// the release index, or GitHub's latest release when the index cannot be had.
 pub fn latest() -> Result<Manifest> {
     Ok(find(None, crate::update::channel_here())?.manifest)
+}
+
+/// A new subscription relay uses the exact release of the existing panel.
+pub fn at_version(version: &str) -> Result<Manifest> {
+    if !valid_version(version) {
+        bail!("use a published Mikan release for --release");
+    }
+    let url = format!("https://github.com/{REPO}/releases/download/v{version}/manifest.json");
+    fetch_version(&url, version, &keys()?, &crate::net::get_opt)
+}
+
+fn fetch_version(url: &str, version: &str, keys: &[VerifyingKey], fetch: Fetch<'_>) -> Result<Manifest> {
+    let what = format!("the manifest of {version}");
+    let data = fetch(url, 1 << 20).with_context(|| format!("download {what}"))?.with_context(|| format!("{what} is not there"))?;
+    let sig = fetch(&format!("{url}.sig"), 4096)
+        .with_context(|| format!("download {what}'s signature"))?
+        .with_context(|| format!("{what} has no signature"))?;
+    let manifest = parse(&data, &String::from_utf8_lossy(&sig), keys)?;
+    if manifest.version != version {
+        bail!("the manifest is for mikan {}, expected {version}", manifest.version);
+    }
+    Ok(manifest)
 }
 
 /// GitHub's latest release, verified: what every updater read before the index, and what
@@ -332,16 +362,7 @@ fn from_index(current: &str, channel: Channel, upto: Option<&str>, keys: &[Verif
         None if newer(&newest.version, current) => (newest.clone(), Some(newest.version), true),
         None => (newest, None, false),
     };
-    let what = format!("the manifest of {}", entry.version);
-    let data =
-        fetch(&entry.manifest, 1 << 20).with_context(|| format!("download {what}"))?.with_context(|| format!("{what} is not there"))?;
-    let sig = fetch(&format!("{}.sig", entry.manifest), 4096)
-        .with_context(|| format!("download {what}'s signature"))?
-        .with_context(|| format!("{what} has no signature"))?;
-    let manifest = parse(&data, &String::from_utf8_lossy(&sig), keys)?;
-    if manifest.version != entry.version {
-        bail!("the release index says {}, its manifest is of {}", entry.version, manifest.version);
-    }
+    let manifest = fetch_version(&entry.manifest, &entry.version, keys, fetch)?;
     Ok(Found { manifest, newest: later, unreachable, fallback: None })
 }
 
@@ -658,10 +679,6 @@ mod tests {
         );
         let owner = REPO.split('/').next().unwrap().to_lowercase();
         assert_eq!(IMAGE_PREFIX, format!("ghcr.io/{owner}/"), "the image namespace is not the repository owner's");
-        assert!(
-            go.contains("/releases/latest/download/install.sh | sudo bash\"") && go.contains("\" -s -- --join \""),
-            "internal/release.JoinCommand differs"
-        );
         assert_eq!(keys().unwrap().len(), RELEASE_KEYS.len());
         catalog_key().unwrap();
     }
@@ -875,6 +892,28 @@ mod tests {
         assert!(f.find(Some("0.4.5"), Channel::Stable).is_err(), "nothing at all");
     }
 
+    // testdata/join-commands.json is run by the panel's tests as well (internal/release,
+    // NodeJoinCommand): the panel's Servers page and this menu give the same command, byte for
+    // byte. It never carries the key, and a version is put into it only when it is one.
+    #[test]
+    fn join_commands() {
+        #[derive(Deserialize)]
+        struct Case {
+            version: String,
+            command: String,
+        }
+        #[derive(Deserialize)]
+        struct Table {
+            commands: Vec<Case>,
+        }
+        let table: Table = serde_json::from_str(include_str!("../../testdata/join-commands.json")).unwrap();
+        assert!(table.commands.iter().any(|c| valid_version(&c.version)) && table.commands.iter().any(|c| !valid_version(&c.version)));
+        for c in &table.commands {
+            assert_eq!(join_command(&c.version), c.command, "join_command({:?})", c.version);
+            assert!(c.command.ends_with(" --join"), "{:?}: the key goes after --join, asked for", c.version);
+        }
+    }
+
     // testdata/versions.json is run by the panel's tests as well (internal/release): both
     // sides order and refuse versions the same way.
     #[test]
@@ -902,6 +941,34 @@ mod tests {
         }
         for v in &table.invalid {
             assert!(semver(v).is_none(), "{v:?} accepted");
+        }
+    }
+
+    // A release is tagged only with a version the panel and the installer take: the pattern
+    // release.yml checks a tag with runs, after the tag's v, on the table of release versions.
+    // A pattern sees a version's shape, not its numbers: one past 2^64-1 has the shape.
+    #[test]
+    fn a_release_tag_is_a_release_version() {
+        let workflow = include_str!("../../.github/workflows/release.yml");
+        let pattern = workflow
+            .lines()
+            .find_map(|l| l.split_once("\"$GITHUB_REF_NAME\" =~ "))
+            .and_then(|(_, rest)| rest.split_once(" ]]"))
+            .map(|(pattern, _)| pattern)
+            .expect("release.yml checks the tag with =~");
+        // Unquoted after =~, bash reads $2 as a pattern.
+        let taken = |v: &str| {
+            std::process::Command::new("bash").args(["-c", r#"[[ "v$1" =~ $2 ]]"#, "tag", v, pattern]).status().unwrap().success()
+        };
+        let table: serde_json::Value = serde_json::from_str(include_str!("../../testdata/versions.json")).unwrap();
+        let list = |name: &str| -> Vec<String> { table[name].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_owned()).collect() };
+        let past_u64 = |v: &str| v.as_bytes().windows(20).any(|w| w.iter().all(u8::is_ascii_digit));
+        assert!(taken("0.5.2.1-rc.17"), "{pattern}");
+        for v in list("valid") {
+            assert!(taken(&v), "the tag v{v:?} is refused by {pattern}");
+        }
+        for v in list("invalid").iter().filter(|v| !past_u64(v)) {
+            assert!(!taken(v), "the tag v{v:?} is taken by {pattern}");
         }
     }
 }

@@ -1,4 +1,5 @@
 import { keepPreviousData, useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useSellingSwitch } from "../../api/selling";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Coins, HandCoins, History as HistoryIcon, ListChecks, Megaphone, Ticket, TriangleAlert, Undo2, Wallet } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
@@ -12,14 +13,15 @@ import { CardHead, FormActions } from "../../components/layout";
 import { Tabs } from "../../components/tabs";
 import { Button, EmptyState, Field, PageHeader, Pill, Skeleton } from "../../components/ui";
 import { t } from "../../i18n";
-import { useDraft } from "../../lib/draft";
+import { commit, useDraft } from "../../lib/draft";
 import { dateShort, days, money, num, time } from "../../lib/format";
-import { isKopecks, isStars, rubKopecks } from "../../lib/validate";
+import { isKopecks, isStars, parseHundredths } from "../../lib/validate";
 import { PAYMENT_TABS, type PaymentsSearch } from "../search";
 import { addonName } from "./payment-addons";
 import { PromoSection } from "./promocodes";
 import { CampaignsSection } from "./campaigns";
 import { TopupsSection } from "./topups";
+import { Select } from "../../components/select";
 
 type Settings = Schemas["PaymentSettingsView"];
 type Payment = Schemas["PaymentView"];
@@ -110,16 +112,7 @@ export function PaymentsPage() {
 
 /** Selling on or off for the whole panel: the bot and the Mini App sell only while it is on. */
 function SellingSwitch({ s }: { s?: Settings }) {
-  const qc = useQueryClient();
-  const toast = useToast();
-  const save = useMutation({
-    mutationFn: (enabled: boolean) => unwrap(api.PATCH("/api/v1/payments/settings", { body: { enabled } })),
-    onSuccess: (v) => {
-      qc.setQueryData(qk.paymentSettings, v);
-      toast.ok(v.enabled ? t("settings.salesOnToast") : t("settings.salesOffToast"));
-    },
-    onError: (e) => toast.error(errorText(e)),
-  });
+  const save = useSellingSwitch();
   if (!s) return <Skeleton style={{ width: 160, height: 40, borderRadius: 12 }} />;
   return (
     <div className="flex h-10 items-center gap-3 rounded-[var(--r-md)] border border-[var(--hairline)] bg-[var(--surface)] px-3">
@@ -172,22 +165,22 @@ function History() {
     <section className="card glass reveal min-w-0">
       <CardHead title={t("payments.history")} sub={totals.length ? totals.map((x) => t("payments.total", { n: num(x.count), sum: money(x.total, x.currency) })).join(" · ") : t("payments.noTotals")} />
       <div className="mb-4 flex flex-wrap gap-2">
-        <select className="input max-w-[200px]" value={status} onChange={(e) => setStatus(e.target.value as Status | "")} aria-label={t("payments.status")}>
+        <Select className="input max-w-[200px]" value={status} onChange={(e) => setStatus(e.target.value as Status | "")} aria-label={t("payments.status")}>
           <option value="">{t("payments.allStatuses")}</option>
           {STATUSES.map((s) => (
             <option key={s} value={s}>
               {t(`payments.statuses.${s}`)}
             </option>
           ))}
-        </select>
-        <select className="input max-w-[200px]" value={provider} onChange={(e) => setProvider(e.target.value as Provider | "")} aria-label={t("payments.provider")}>
+        </Select>
+        <Select className="input max-w-[200px]" value={provider} onChange={(e) => setProvider(e.target.value as Provider | "")} aria-label={t("payments.provider")}>
           <option value="">{t("payments.allProviders")}</option>
           {providers.map((p) => (
             <option key={p} value={p}>
               {providerName(p, addons)}
             </option>
           ))}
-        </select>
+        </Select>
       </div>
       <QueryBoundary
         query={list}
@@ -354,6 +347,7 @@ function AddonMethodsCard() {
  * typed is 199.5 there, and the form would stay unsaved after the save. */
 const rulesForm = (s: Settings) => ({
   allowNew: s.allow_new,
+  website: s.website,
   resetTraffic: s.renew_resets_traffic,
   keepDevices: s.extra_devices_keep,
   trial: s.trial_tariff_id ?? 0,
@@ -376,7 +370,7 @@ function RulesCard({ s }: { s: Settings }) {
     // The trial's price as a tariff's: empty is no price, both empty a free trial.
     const errs: Record<string, string> = {};
     const starsN = Number(form.trialStars);
-    const rubN = rubKopecks(form.trialRub);
+    const rubN = parseHundredths(form.trialRub);
     if (form.trialStars.trim() && !isStars(starsN)) errs.trial_stars = t("tariffs.errStars");
     if (form.trialRub.trim() && !isKopecks(rubN)) errs.trial_rub = t("tariffs.errRub");
     setErrors(errs);
@@ -384,17 +378,18 @@ function RulesCard({ s }: { s: Settings }) {
     save.mutate(
       {
         allow_new: form.allowNew,
+        website: form.website,
         renew_resets_traffic: form.resetTraffic,
         extra_devices_keep: form.keepDevices,
         trial_tariff_id: form.trial,
         // No trial, no price: a price left in the hidden fields does not come back later.
         trial_stars: form.trial && form.trialStars.trim() ? starsN : 0,
-        trial_rub: form.trial && form.trialRub.trim() ? rubN : 0,
+        trial_rub: form.trial ? (rubN ?? 0) : 0,
         free_tariff_id: form.free,
         // Sent only when changed: a channel removed from the bot since does not block saving the rest.
         ...(form.freeCondition !== s.free_condition ? { free_condition: form.freeCondition } : {}),
       },
-      { onSuccess: (v) => setForm(rulesForm(v)) },
+      { onSuccess: (v) => setForm(commit(rulesForm(v), form)) },
     );
   };
   return (
@@ -404,6 +399,7 @@ function RulesCard({ s }: { s: Settings }) {
         {save.error ? <div className="banner err mb-4" role="alert">{errorText(save.error)}</div> : null}
         <div className="row-list">
           <SwitchRow label={t("payments.allowNew")} sub={t("payments.allowNewSub")} checked={form.allowNew} onChange={(v) => setForm((f) => ({ ...f, allowNew: v }))} />
+          <SwitchRow label={t("payments.website")} sub={t("payments.websiteSub")} checked={form.website} onChange={(website) => setForm((f) => ({ ...f, website }))} />
           <SwitchRow
             label={t("payments.resetTraffic")}
             sub={form.resetTraffic ? t("payments.resetTrafficOn") : t("payments.resetTrafficOff")}
@@ -418,7 +414,7 @@ function RulesCard({ s }: { s: Settings }) {
           />
           <div className="pt-4">
             <Field label={t("payments.trial")} htmlFor="pay-trial" hint={`${form.trialStars.trim() || form.trialRub.trim() ? t("payments.trialSubPaid") : t("payments.trialSub")}${s.trials ? ` ${t("payments.trialsGiven", { n: s.trials })}` : ""}`}>
-              <select id="pay-trial" className="input" value={form.trial} onChange={(e) => {
+              <Select id="pay-trial" className="input" value={form.trial} onChange={(e) => {
                   const trial = Number(e.target.value);
                   setForm((f) => (trial ? { ...f, trial } : { ...f, trial, trialStars: "", trialRub: "" }));
                 }}>
@@ -428,7 +424,7 @@ function RulesCard({ s }: { s: Settings }) {
                     {tr.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </Field>
             {form.trial ? (
               <div className="grid gap-x-3 sm:grid-cols-2" role="group" aria-label={t("payments.trialPrice")}>
@@ -444,14 +440,14 @@ function RulesCard({ s }: { s: Settings }) {
           </div>
           <div className="pt-4">
             <Field label={t("payments.free")} htmlFor="pay-free" hint={`${t("payments.freeSub")}${s.free_plans ? ` ${t("payments.freeGiven", { n: s.free_plans })}` : ""}`}>
-              <select id="pay-free" className="input" value={form.free} onChange={(e) => setForm((f) => ({ ...f, free: Number(e.target.value) }))}>
+              <Select id="pay-free" className="input" value={form.free} onChange={(e) => setForm((f) => ({ ...f, free: Number(e.target.value) }))}>
                 <option value={0}>{t("payments.freeOff")}</option>
                 {(tariffs.data ?? []).map((tr) => (
                   <option key={tr.id} value={tr.id}>
                     {tr.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </Field>
             {form.free ? (
               <Field
@@ -459,12 +455,12 @@ function RulesCard({ s }: { s: Settings }) {
                 htmlFor="pay-free-condition"
                 hint={form.freeCondition === "channel" ? t("payments.freeChannelHint") : !hasChannel ? t("payments.freeNoChannel") : undefined}
               >
-                <select id="pay-free-condition" className="input" value={form.freeCondition} onChange={(e) => setForm((f) => ({ ...f, freeCondition: e.target.value as Settings["free_condition"] }))}>
+                <Select id="pay-free-condition" className="input" value={form.freeCondition} onChange={(e) => setForm((f) => ({ ...f, freeCondition: e.target.value as Settings["free_condition"] }))}>
                   <option value="none">{t("payments.freeNone")}</option>
                   <option value="channel" disabled={!hasChannel && form.freeCondition !== "channel"}>
                     {t("payments.freeChannel")}
                   </option>
-                </select>
+                </Select>
               </Field>
             ) : null}
           </div>
@@ -503,13 +499,8 @@ function Provider({ title, sub, on, onChange, live, selling, offline, error, chi
 const BALANCE_CURRENCIES = ["RUB", "USD", "EUR", "UAH", "BYN", "KZT", "UZS", "USDT"] as const;
 type BalanceCurrency = (typeof BALANCE_CURRENCIES)[number];
 
-/** Hundredths as the admin types them ("750", "750,50"); null when it is not a sum. */
-function hundredths(text: string): number | null {
-  const s = text.trim().replace(/\s/g, "").replace(",", ".");
-  if (s === "") return 0;
-  if (!/^\d{1,9}(\.\d{1,2})?$/.test(s)) return null;
-  return Math.round(Number(s) * 100);
-}
+/** A bound of the balance as the admin types it ("750", "750,50"): empty is none (0), null is not a sum. */
+const bound = (text: string) => (text.trim() ? parseHundredths(text) : 0);
 
 const units = (n: number) => (n ? String(n / 100).replace(".", ",") : "");
 
@@ -539,8 +530,8 @@ function BalanceCard({ s }: { s: Settings }) {
     e.preventDefault();
     const next: Record<string, string> = {};
     const rate = Number(form.rate.replace(",", "."));
-    const min = hundredths(form.min);
-    const max = hundredths(form.max);
+    const min = bound(form.min);
+    const max = bound(form.max);
     if (form.currency !== "RUB" && !(rate > 0 && rate <= 1_000_000)) next.rate = t("payments.balance.rateErr");
     if (min === null) next.min = t("payments.balance.sumErr");
     if (max === null) next.max = t("payments.balance.sumErr");
@@ -551,7 +542,7 @@ function BalanceCard({ s }: { s: Settings }) {
     // The draft takes what the server keeps ("500.50" is 500,5 there), or the card stayed unsaved.
     save.mutate(
       { balance: { enabled: form.enabled, currency: form.currency, rate: form.currency === "RUB" ? 1 : rate, details: form.details.trim(), min: min ?? 0, max: max ?? 0 } },
-      { onSuccess: (v) => setForm(balanceForm(v.balance)) },
+      { onSuccess: (v) => setForm(commit(balanceForm(v.balance), form)) },
     );
   };
   return (
@@ -569,13 +560,13 @@ function BalanceCard({ s }: { s: Settings }) {
         >
           <div className="grid gap-x-4 md:grid-cols-2">
             <Field label={t("payments.balance.currency")} htmlFor="bal-currency">
-              <select id="bal-currency" className="input" value={form.currency} onChange={(e) => set("currency", e.target.value as BalanceCurrency)}>
+              <Select id="bal-currency" className="input" value={form.currency} onChange={(e) => set("currency", e.target.value as BalanceCurrency)}>
                 {BALANCE_CURRENCIES.map((c) => (
                   <option key={c} value={c}>
                     {t(`payments.balance.currencies.${c}`)}
                   </option>
                 ))}
-              </select>
+              </Select>
             </Field>
             {form.currency !== "RUB" ? (
               <Field label={t("payments.balance.rate", { currency: form.currency })} htmlFor="bal-rate" hint={t("payments.balance.rateHint")} error={errors.rate}>

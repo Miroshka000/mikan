@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
-import { Activity, ArrowUpCircle, LayoutDashboard, LogOut, MoreHorizontal, Network, PanelLeftClose, PanelLeftOpen, Puzzle, Server, SlidersHorizontal, Tag, Users, Wallet } from "lucide-react";
+import { ArrowUpCircle, LogOut, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Search } from "lucide-react";
 import { useState } from "react";
 import { api, ApiError, errorText, unwrap } from "../api/client";
-import { meQuery, useNode, useOverview, useUpdates } from "../api/hooks";
+import { meQuery, useLocalNode, useNode, useNodes, useOverview, useUpdates } from "../api/hooks";
 import { useSupportMode } from "../api/support";
 import { Logo } from "../components/atmosphere";
 import { LangSwitch } from "../components/lang";
@@ -12,19 +12,10 @@ import { useToast } from "../components/toast";
 import { Avatar, Bar, Pill } from "../components/ui";
 import { t, useLocale } from "../i18n";
 import { num, uptime } from "../lib/format";
+import { nodesHealth } from "../lib/local-node";
+import { useNav } from "./use-nav";
+import { CommandPalette, paletteKeyLabel, usePaletteKey } from "./palette";
 import { SupportBar } from "./support-bar";
-
-const NAV = [
-  { to: "/", key: "overview", icon: LayoutDashboard },
-  { to: "/users", key: "users", icon: Users },
-  { to: "/tariffs", key: "tariffs", icon: Tag },
-  { to: "/inbounds", key: "inbounds", icon: Server },
-  { to: "/nodes", key: "nodes", icon: Network },
-  { to: "/payments", key: "payments", icon: Wallet },
-  { to: "/addons", key: "addons", icon: Puzzle },
-  { to: "/diagnostics", key: "diagnostics", icon: Activity },
-  { to: "/settings", key: "settings", icon: SlidersHorizontal },
-] as const;
 
 // The sidebar folded to its icons on a wide screen, as the admin left it; per browser.
 const FOLD_KEY = "mikan.sidebar";
@@ -38,6 +29,7 @@ function readFolded(): boolean {
 }
 
 export function Shell() {
+  const nav = useNav();
   useLocale(); // the sidebar and the bar read their texts at render time
   const overview = useOverview({ poll: false });
   const [folded, setFolded] = useState(readFolded);
@@ -52,6 +44,9 @@ export function Shell() {
       return !f;
     });
   const foldLabel = folded ? t("shell.unfold") : t("shell.fold");
+  const [palette, setPalette] = useState(false);
+  usePaletteKey(setPalette);
+  const openPalette = () => setPalette(true);
   return (
     <>
       <SupportBar />
@@ -65,7 +60,12 @@ export function Shell() {
             </button>
           </div>
           <nav className="nav" aria-label={t("shell.sections")}>
-            {NAV.map((n) => (
+            <button type="button" className="nav-item" onClick={openPalette} aria-haspopup="dialog" aria-keyshortcuts={paletteKeyLabel().aria} title={`${t("palette.open")} (${paletteKeyLabel().text})`}>
+              <Search size={18} aria-hidden />
+              <span className="nav-label">{t("palette.open")}</span>
+              <kbd className="nav-count">{paletteKeyLabel().text}</kbd>
+            </button>
+            {nav.map((n) => (
               <Link key={n.to} to={n.to} className="nav-item" activeProps={{ className: "active", "aria-current": "page" }} activeOptions={{ exact: n.to === "/" }} title={t(`nav.${n.key}`)}>
                 <n.icon size={18} aria-hidden />
                 <span className="nav-label">{t(`nav.${n.key}`)}</span>
@@ -84,7 +84,8 @@ export function Shell() {
           <Outlet />
         </main>
       </div>
-      <MobileNav />
+      <MobileNav onSearch={openPalette} />
+      <CommandPalette open={palette} onOpenChange={setPalette} />
     </>
   );
 }
@@ -95,14 +96,15 @@ const MOBILE_MAIN = 4;
 // A section is current on its own page and on the pages below it (/addons/telegram).
 const isIn = (path: string, to: string) => path.endsWith(to) || path.includes(`${to}/`);
 
-function MobileNav() {
+function MobileNav({ onSearch }: { onSearch: () => void }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const navigate = useNavigate();
-  const more = NAV.slice(MOBILE_MAIN);
+  const nav = useNav();
+  const more = nav.slice(MOBILE_MAIN);
   const inMore = more.some((n) => isIn(path, n.to));
   return (
     <nav className="mnav glass" aria-label={t("shell.sections")}>
-      {NAV.slice(0, MOBILE_MAIN).map((n) => (
+      {nav.slice(0, MOBILE_MAIN).map((n) => (
         <Link key={n.to} to={n.to} activeProps={{ className: "active", "aria-current": "page" }} activeOptions={{ exact: n.to === "/" }}>
           <n.icon size={20} aria-hidden />
           <span>{t(`navShort.${n.key}`)}</span>
@@ -122,6 +124,11 @@ function MobileNav() {
                 <n.icon size={16} aria-hidden /> {t(`nav.${n.key}`)}
               </Menu.Item>
             ))}
+            <Menu.Separator className="menu-sep" />
+            {/* Opened once the menu has closed and given the focus back: the palette takes it then. */}
+            <Menu.Item className="menu-item" onSelect={() => window.setTimeout(onSearch)}>
+              <Search size={16} aria-hidden /> {t("palette.open")}
+            </Menu.Item>
           </Menu.Content>
         </Menu.Portal>
       </Menu.Root>
@@ -142,16 +149,11 @@ function UpdateChip() {
 }
 
 function NodeCard() {
-  const node = useNode();
+  const localNode = useLocalNode();
+  const node = useNode(localNode);
   const n = node.data;
-  if (!n) {
-    return (
-      <div className="node-card" aria-busy>
-        <span className="sk" style={{ width: "60%" }} />
-        <span className="sk mt-3" style={{ width: "90%" }} />
-      </div>
-    );
-  }
+  if (!localNode) return <NodesCard />;
+  if (!n) return <NodeCardPending />;
   const memPct = n.system.mem_total ? (n.system.mem_used / n.system.mem_total) * 100 : 0;
   return (
     <div className="node-card">
@@ -170,6 +172,31 @@ function NodeCard() {
           <span className="num">{Math.round(memPct)}%</span>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+function NodeCardPending() {
+  return (
+    <div className="node-card" aria-busy>
+      <span className="sk" style={{ width: "60%" }} />
+      <span className="sk mt-3" style={{ width: "90%" }} />
+    </div>
+  );
+}
+
+/** A panel installed alone has no server of its own to show: how many of its nodes answer. */
+function NodesCard() {
+  const nodes = useNodes();
+  if (!nodes.data) return <NodeCardPending />;
+  const { total, down } = nodesHealth(nodes.data, false);
+  return (
+    <div className="node-card">
+      <div className="node-top">
+        <span className="node-name">{t("nav.nodes")}</span>
+        {total === 0 ? null : down > 0 ? <Pill tone="bad">{t("shell.offline")}</Pill> : <Pill tone="ok">{t("shell.running")}</Pill>}
+      </div>
+      <div className="node-sub">{total === 0 ? t("nodes.emptyTitle") : t("shell.nodesUp", { ok: total - down, total })}</div>
     </div>
   );
 }

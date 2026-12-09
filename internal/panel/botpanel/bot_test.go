@@ -43,8 +43,9 @@ type fakeTelegram struct {
 	calls   []call
 	nextID  int64
 	blocked map[int64]bool // chats that blocked the bot
-	broken  map[string]bool
 	stall   map[string]time.Duration
+	// refuse: Telegram answers a method with this error code
+	refuse map[string]int
 	// conflict: another program polls the token, so getUpdates gets Telegram's 409
 	conflict bool
 	// The channel: who is in it (account → status; the bot is its admin unless notAdmin),
@@ -60,16 +61,6 @@ func (f *fakeTelegram) join(id int64, status string) {
 		f.members = map[int64]string{}
 	}
 	f.members[id] = status
-	f.mu.Unlock()
-}
-
-// set breaks (answers with something that is no Bot API reply) or fixes a method.
-func (f *fakeTelegram) set(method string, broken bool) {
-	f.mu.Lock()
-	if f.broken == nil {
-		f.broken = map[string]bool{}
-	}
-	f.broken[method] = broken
 	f.mu.Unlock()
 }
 
@@ -127,7 +118,7 @@ func (f *fakeTelegram) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	blocked := f.blocked[int64(chat)]
 	f.nextID++
 	id := f.nextID
-	broken, stall := f.broken[method], f.stall[method]
+	stall, refuse := f.stall[method], f.refuse[method]
 	f.mu.Unlock()
 	if stall > 0 {
 		select {
@@ -135,12 +126,12 @@ func (f *fakeTelegram) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 		}
 	}
-	if broken {
-		_, _ = w.Write([]byte("<html>bad gateway</html>"))
-		return
-	}
 	if blocked {
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error_code": 403, "description": "Forbidden: bot was blocked by the user"})
+		return
+	}
+	if refuse != 0 {
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error_code": refuse, "description": http.StatusText(refuse)})
 		return
 	}
 	switch method {
@@ -828,13 +819,23 @@ func TestRemoveSubscriptionFromTheBot(t *testing.T) {
 	menu := chat.MenuMsgID
 	uid := strconv.FormatInt(e.user.ID, 10)
 
+	// tap is the screen the tap draws in from's own chat: another account's screen may still
+	// be on its way when the next tap comes.
 	tap := func(from int64, data string) call {
 		t.Helper()
 		e.later()
 		n := e.tg.count()
 		e.press(from, menu, data)
-		calls := e.tg.until(t, n, func(cs []call) bool { _, ok := find(cs, "editMessageText"); return ok })
-		edit, _ := find(calls, "editMessageText")
+		var edit call
+		e.tg.until(t, n, func(cs []call) bool {
+			for _, c := range cs {
+				if c.method == "editMessageText" && c.body["chat_id"] == float64(from) {
+					edit = c
+					return true
+				}
+			}
+			return false
+		})
 		return edit
 	}
 	if got := buttons(tap(anna, "s"))["🗑 Убрать из бота"]; got != "rm" {
@@ -845,10 +846,11 @@ func TestRemoveSubscriptionFromTheBot(t *testing.T) {
 		t.Fatalf("confirm: %q %v", text(confirm), buttons(confirm))
 	}
 
-	// Someone else's tap with the same data changes nothing.
-	e.later()
-	e.press(other, menu, "rd:"+uid)
-	time.Sleep(100 * time.Millisecond)
+	// Someone else's tap with the same data changes nothing: that account is only welcomed,
+	// and the link is checked once its screen is drawn, the tap handled.
+	if welcome := tap(other, "rd:"+uid); !strings.Contains(text(welcome), "Это бот Mikan VPN") {
+		t.Fatalf("another account's tap: %q", text(welcome))
+	}
 	if l, err := e.st.Q.GetTgLink(e.ctx, e.user.ID); err != nil || l.TgID != anna {
 		t.Fatalf("another account removed the link: %+v %v", l, err)
 	}

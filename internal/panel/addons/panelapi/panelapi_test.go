@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -167,6 +168,37 @@ func TestUnknownPermission(t *testing.T) {
 		}
 	}()
 	s.Handle(http.MethodGet, "/x", "admin", nil)
+}
+
+// A listener's first request already meets the Host check: the address is known before the
+// server takes one, so a page on a name that resolves to loopback never finds the door open.
+func TestListenerKnowsItsAddressFirst(t *testing.T) {
+	s, _ := world(t, state(), grants{})
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := ln.Addr().String()
+	ln.Close()
+	var wg sync.WaitGroup
+	srv, err := s.listen(context.Background(), a, &wg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = srv.Shutdown(context.Background()); wg.Wait() })
+	for host, want := range map[string]int{"rebound.example:41990": http.StatusMisdirectedRequest, a: http.StatusUnauthorized} {
+		req, _ := http.NewRequest(http.MethodGet, "http://"+a+"/panel/v2/self", nil)
+		req.Host = host
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("Host %s: %d, want %d", host, resp.StatusCode, want)
+		}
+	}
 }
 
 // The listener follows the address in the host's state: none without one, only a loopback

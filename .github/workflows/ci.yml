@@ -1,7 +1,8 @@
 name: ci
 
 # Pull requests only: dev is where work happens, a pull request into main is where it is
-# checked. Nothing here publishes; releases come from tags (release.yml).
+# checked. Nothing here publishes; releases come from tags (release.yml). The linters,
+# ESLint included, run in lint.yml, on pull requests and on every push to dev.
 #
 # Every action is pinned to a commit (the comment is the version it was), so that a moved
 # tag cannot change what runs; dependabot (.github/dependabot.yml) proposes the updates.
@@ -20,8 +21,10 @@ jobs:
     runs-on: ubuntu-24.04
     services:
       postgres:
-        # Google's Docker Hub mirror: Docker Hub limits anonymous pulls and has outages.
-        image: mirror.gcr.io/library/postgres:18-alpine
+        # Google's Docker Hub mirror: Docker Hub limits anonymous pulls and has outages. The
+        # PostgreSQL the installer runs (POSTGRES_IMAGE in installer/src/docker.rs, 18.6), by
+        # its digest: a test of the installer holds this line to it.
+        image: mirror.gcr.io/library/postgres:18-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
         env:
           POSTGRES_USER: mikan_test
           POSTGRES_PASSWORD: mikan_test
@@ -36,10 +39,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.27"
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+          go-version-file: go.mod
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: web/package.json
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -52,9 +55,34 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm exec tsc -b
-          pnpm lint
           pnpm test
           pnpm build
+      # web/src/api/openapi.json is what the admin's types (schema.d.ts), the SDKs (sdk/) and
+      # the docs' API reference are made from, and it is exported with the panel's own
+      # command. It must say what the code says: a change of the API that leaves it behind
+      # fails here, with the difference and the commands that bring it up to date. The
+      # build above made web/dist, which the command's package embeds.
+      - name: openapi.json is what the code exports
+        run: |
+          go run ./cmd/mikan openapi > "$RUNNER_TEMP/openapi.json"
+          if ! diff -u web/src/api/openapi.json "$RUNNER_TEMP/openapi.json" > "$RUNNER_TEMP/openapi.diff"; then
+            head -n 80 "$RUNNER_TEMP/openapi.diff"
+            echo "::error file=web/src/api/openapi.json::The API changed and openapi.json did not follow. Run: go run ./cmd/mikan openapi > web/src/api/openapi.json, then pnpm api in web/, and commit both."
+            exit 1
+          fi
+      - name: schema.d.ts is what openapi.json generates
+        working-directory: web
+        run: |
+          pnpm api
+          if ! git diff --exit-code -- src/api/schema.d.ts; then
+            echo "::error file=web/src/api/schema.d.ts::schema.d.ts does not follow openapi.json. Run pnpm api in web/ and commit it."
+            exit 1
+          fi
+      # The docs' API reference marks "session only" by the operation's mark, which the export
+      # carries, and by the panel's sessionOnlyTags, which it does not: the docs keep a copy of
+      # those tags (site/integrations/openapi.mjs), held here to the panel's list.
+      - name: the docs mark session-only operations as the panel does
+        run: node --test site/integrations/openapi.test.mjs
       # The repository key is trusted only with the fingerprint the PostgreSQL project
       # publishes (wiki.postgresql.org/wiki/Apt), and only as the one key in the file.
       - name: PostgreSQL 18 backup tools
@@ -70,6 +98,23 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y postgresql-client-18
           echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
+      # The xray JSON tests run every config through a real xray-core; without one they skip,
+      # so the release pinned here (by the hash of its archive) is what they check against.
+      # It moves together with the image internal/sub/subtest/corecheck uses without one.
+      - name: xray-core for the xray JSON checks
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/xray.zip" https://github.com/XTLS/Xray-core/releases/download/v26.10.21/Xray-linux-64.zip
+          echo "0eec3ed4163c273d8c8bf821f7d219e257921cf584aa3fb970715e458e631978  $RUNNER_TEMP/xray.zip" | sha256sum -c -
+          unzip -q -o "$RUNNER_TEMP/xray.zip" xray -d "$RUNNER_TEMP/xray"
+          echo "XRAY=$RUNNER_TEMP/xray/xray" >> "$GITHUB_ENV"
+      # The sing-box golden tests run every config through sing-box check the same way; the
+      # release here and the image in internal/sub/subtest/corecheck move together.
+      - name: sing-box for the sing-box config checks
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/sing-box.tar.gz" https://github.com/SagerNet/sing-box/releases/download/v1.12.23/sing-box-1.12.23-linux-amd64.tar.gz
+          echo "2cd63a932ee847685e71d037f6a8d86c8b414b8070645fdeb334a1cd413c1aa7  $RUNNER_TEMP/sing-box.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/sing-box.tar.gz" -C "$RUNNER_TEMP" sing-box-1.12.23-linux-amd64/sing-box
+          echo "SINGBOX=$RUNNER_TEMP/sing-box-1.12.23-linux-amd64/sing-box" >> "$GITHUB_ENV"
       # Every package, with the race detector: the panel's background writers, sync and
       # bot share state across goroutines. -race needs cgo, and the runner has gcc. The app
       # package alone takes 8 to 10 minutes under -race: past go test's 10 by default.
@@ -83,6 +128,33 @@ jobs:
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...
 
+  # The SDKs (sdk/) from the spec in the repository, tested against a stand-in of the
+  # panel: a spec the generators cannot turn into a working package fails here, not on the
+  # day of a release. The panel job keeps the spec equal to the code. Nothing is published.
+  sdk:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: sdk/typescript/package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: sdk/typescript/pnpm-lock.yaml
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: sdk/python/requirements.txt
+      - name: The SDKs' versions are release versions of testdata/versions.json
+        run: node --test sdk/spec.test.mjs
+      - run: sh sdk/build.sh typescript
+      - run: sh sdk/build.sh python
+
   installer:
     runs-on: ubuntu-24.04
     defaults:
@@ -92,17 +164,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Pinned by commit, an action that takes its toolchain from the ref needs it said.
-      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
-        with:
-          toolchain: stable
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      # Pinned by commit, an action that takes its toolchain from the ref needs it said. One Rust
+      # for every job of both workflows (installer/src/main.rs tests it): a new one, with its new
+      # lints, comes in a change of its own, never on the day of a release.
+      # The runner's rustup installs the Rust named here: dtolnay/rust-toolchain rebuilds
+      # its branches, so a pinned commit leaves the repository's history (zizmor
+      # impostor-commit).
+      - run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy && rustup default 1.100.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: installer
       - run: cargo fmt --check
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
       - run: cargo build --locked
       # The updater takes its lock in /run, as on a server: the stand runs as root.
       - run: sudo env MIKAN_INSTALLER_TEST=1 sh test-upgrade.sh
@@ -120,10 +194,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
-        with:
-          toolchain: stable
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      # The runner's rustup installs the Rust named here: dtolnay/rust-toolchain rebuilds
+      # its branches, so a pinned commit leaves the repository's history (zizmor
+      # impostor-commit).
+      - run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: installer
           key: audit
@@ -143,17 +218,22 @@ jobs:
       - if: env.DOCKERHUB_USERNAME != ''
         # A Docker Hub outage must not stop the build: everything comes through the mirror.
         continue-on-error: true
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           username: ${{ env.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
       # arm64 too: a wrong-architecture binary fails the build (see the Dockerfile).
+      # binfmt runs privileged and buildkit builds the image: both by digest, the version
+      # beside it. dependabot does not look into `with:`, so a new one is pinned here by
+      # hand (docker buildx imagetools inspect <image>:<tag>). binfmt does not come from the
+      # GitHub cache either: it is pulled by its digest each time.
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         with:
-          image: mirror.gcr.io/tonistiigi/binfmt:latest
+          image: mirror.gcr.io/tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+          cache-image: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
-          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
+          driver-opts: image=mirror.gcr.io/moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
           # Base images through Google's Docker Hub mirror, Docker Hub itself when it fails.
           buildkitd-config-inline: |
             [registry."docker.io"]
@@ -166,3 +246,32 @@ jobs:
           build-args: VERSION=ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  subscription-edge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The standalone relay is built with the Go of the release image, where the relay a
+      # server runs comes from: the two FROM lines are one.
+      - name: The relay's Go is the release image's
+        run: |
+          main=$(sed -n 's/^FROM .*\(golang:[^ ]*\).*/\1/p' Dockerfile)
+          relay=$(sed -n 's/^FROM .*\(golang:[^ ]*\).*/\1/p' cmd/mikan-sub/Dockerfile)
+          if [ -z "$main" ] || [ "$main" != "$relay" ]; then
+            echo "::error::Dockerfile builds with ${main:-no golang}, cmd/mikan-sub/Dockerfile with ${relay:-no golang}"
+            exit 1
+          fi
+      - name: Check certificate test controls
+        run: python3 -m unittest discover -s test/subrelay -p '*_test.py'
+      - name: Build standalone subscription edge
+        run: docker build -f cmd/mikan-sub/Dockerfile -t mikan-sub:ci .
+      # Pebble issues real test certificates and validates HTTP-01 over Docker DNS.
+      # The test uses its own disposable network, accounts, certificates and volumes;
+      # no production domains, credentials or public CA requests are involved.
+      - name: ACME and two independent subscription edges
+        run: python3 test/subrelay/run.py --image mikan-sub:ci
+      - name: Broken HTTP-01 must not issue a certificate
+        run: python3 test/subrelay/run.py --image mikan-sub:ci --break-http-01

@@ -4,6 +4,10 @@ SELECT * FROM tariffs WHERE archived = 0 ORDER BY sort, id;
 -- name: GetTariff :one
 SELECT * FROM tariffs WHERE id = $1;
 
+-- name: ListTariffIDs :many
+-- The plans of ids that exist, archived ones too.
+SELECT id FROM tariffs WHERE id = ANY(sqlc.arg(ids)::bigint[]) ORDER BY id;
+
 -- name: CountTariffs :one
 SELECT count(*) FROM tariffs;
 
@@ -33,6 +37,18 @@ INSERT INTO tariff_terms (tariff_id, days, price_stars, price_rub, sort) VALUES 
 
 -- name: ArchiveTariff :execrows
 UPDATE tariffs SET archived = 1 WHERE id = $1;
+
+-- name: SetTariffSort :exec
+UPDATE tariffs SET sort = $1 WHERE id = $2 AND archived = 0;
+
+-- name: MaxTariffSort :one
+-- The last place on the list: a new tariff goes after it.
+SELECT COALESCE(MAX(sort), 0)::bigint FROM tariffs WHERE archived = 0;
+
+-- name: LockTariffSort :one
+-- The tariff's place, held until the transaction ends: an update that keeps it does not
+-- write back a place a reorder has just changed.
+SELECT sort FROM tariffs WHERE id = $1 FOR NO KEY UPDATE;
 
 -- name: CountSlotsByState :many
 SELECT state, count(*) AS n FROM slots GROUP BY state;
@@ -180,6 +196,9 @@ RETURNING *;
 
 -- name: UpdateInbound :one
 UPDATE inbounds SET port = $1, enabled = $2, config = $3, display_name = $4, updated_at = $5 WHERE id = $6 RETURNING *;
+
+-- name: SetInboundCert :one
+UPDATE inbounds SET cert_pem = $1, key_pem = $2, updated_at = $3 WHERE id = $4 RETURNING *;
 
 -- name: DeleteInbound :exec
 DELETE FROM inbounds WHERE id = $1;

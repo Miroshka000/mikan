@@ -1,0 +1,28 @@
+# squawk reads the migrations a change adds (lint.yml). They run before the panel serves:
+# store.Migrate takes the panel guard exclusively and the panel waits for it
+# (internal/panel/store/guard.go), and goose gives each file a transaction of its own. So the
+# rules about locks and timeouts guard traffic there is none of. The schema ships with the
+# one program that reads it, so a drop or a rename breaks no other client, and a Down
+# section drops what its Up made. What stays: changes that fail on the rows a panel already
+# has, such as a NOT NULL column with no default or a unique constraint over duplicates.
+pg_version = "18.0"
+assume_in_transaction = true
+excluded_rules = [
+  "adding-foreign-key-constraint",
+  "ban-drop-column",
+  "ban-drop-constraint",
+  "ban-drop-function",
+  "ban-drop-not-null",
+  "ban-drop-table",
+  "constraint-missing-not-valid",
+  "prefer-bigint-over-int",
+  "prefer-bigint-over-smallint",
+  "prefer-identity",
+  "prefer-robust-stmts",
+  "renaming-column",
+  "renaming-table",
+  "require-concurrent-index-creation",
+  "require-concurrent-index-deletion",
+  "require-lock-timeout",
+  "require-statement-timeout",
+]

@@ -22,6 +22,15 @@ unexpected() {
   printf '%s\n' "$*" >>"$TEST_STATE/unexpected"
   exit 99
 }
+# A second Ctrl+C, pressed while the operation goes back: once, the compose command named in
+# $TEST_STATE/sigint gets SIGINT where it would do its work. A command of the way back ignores
+# it (signals::steadfast), goes on and is noted in survived; any other one ends there.
+second_ctrl_c() {
+  if [ ! -f "$TEST_STATE/sigint" ] || [ "$*" != "$(cat "$TEST_STATE/sigint")" ]; then return 0; fi
+  rm "$TEST_STATE/sigint"
+  kill -INT $$
+  printf '%s\n' "$*" >>"$TEST_STATE/survived"
+}
 case "$1" in
   pull)
     [ $# = 2 ] || unexpected "$@"
@@ -47,6 +56,8 @@ esac
 shift 3
 # The settings the updater means to run: config.json, which it writes before any start.
 new() { grep -q "\"MIKAN_IMAGE\": \"new-image\"" /opt/mikan/config.json; }
+# compose.yaml runs the panel's own node.
+with_node() { grep -qx '  node:' /opt/mikan/compose.yaml 2>/dev/null; }
 db='run --rm --no-deps -T --name mikan-database-'
 case "$*" in
   'exec -T panel mikan admin backup /data/panel/backup.db')
@@ -64,15 +75,35 @@ case "$*" in
   'up -d --wait --wait-timeout 120 postgres')
     [ ! -f "$TEST_STATE/pg-fail" ] || { echo 'database startup failed' >&2; exit 1; }
     if [ -f "$TEST_STATE/pg-fail-new" ] && new; then echo "database startup failed" >&2; exit 1; fi ;;
-  'up -d')
+  # A panel alone also takes away a node's container that is not in compose.yaml any more.
+  'up -d' | 'up -d --remove-orphans')
     [ ! -f "$TEST_STATE/start-fail" ] || { echo 'panel startup failed' >&2; exit 1; }
     if [ -f "$TEST_STATE/start-fail-new" ] && new; then echo "new panel startup failed" >&2; exit 1; fi
     if [ -f "$TEST_STATE/start-fail-old" ] && ! new; then echo "old panel refuses the schema" >&2; exit 1; fi
+    # The containers do not start on the compose.yaml this installer writes, only on the one of before.
+    if [ -f "$TEST_STATE/start-fail-compose" ] && ! grep -q '^legacy compose' /opt/mikan/compose.yaml; then
+      echo 'the containers do not start on this compose.yaml' >&2
+      exit 1
+    fi
+    if [ -f "$TEST_STATE/start-fail-node" ] && with_node; then echo 'the node does not start' >&2; exit 1; fi
+    second_ctrl_c "$@"
     touch "$TEST_STATE/healthy" ;;
-  'up -d panel') touch "$TEST_STATE/healthy" ;;
+  'up -d panel')
+    second_ctrl_c "$@"
+    touch "$TEST_STATE/healthy" ;;
+  'restart') touch "$TEST_STATE/healthy" ;;
   'exec -T panel mikan health')
     [ -f "$TEST_STATE/healthy" ] ;;
-  'stop panel' | 'stop') rm -f "$TEST_STATE/healthy" ;;
+  'ps --all --format json')
+    state=exited
+    [ ! -f "$TEST_STATE/healthy" ] || state=running
+    printf '{"Service":"panel","State":"%s"}\n' "$state"
+    if with_node; then printf '{"Service":"node","State":"%s"}\n' "$state"; fi ;;
+  'stop panel' | 'stop')
+    second_ctrl_c "$@"
+    rm -f "$TEST_STATE/healthy"
+    # Once, as Ctrl+C ends it: the panel is down and the command fails.
+    if [ -f "$TEST_STATE/stop-fail" ]; then rm "$TEST_STATE/stop-fail"; echo 'context canceled' >&2; exit 130; fi ;;
   'stop postgres') ;;
   'logs --tail 30') echo 'panel: last log line' ;;
   *) unexpected compose "$@" ;;
@@ -99,7 +130,15 @@ fixture() {
   printf 'original users, payment42\n' >/opt/mikan/data/panel/mikan.db
   printf 'last WAL transaction\n' >/opt/mikan/data/panel/mikan.db-wal
   rm -f "$tmp/pg" "$tmp/trace" "$tmp/healthy" "$tmp/start-fail" "$tmp/pg-fail" "$tmp/migrate-fail" \
-    "$tmp/schema" "$tmp/pg-fail-new" "$tmp/start-fail-new" "$tmp/start-fail-old" "$tmp/dump-fail" "$tmp/restore-fail"
+    "$tmp/schema" "$tmp/pg-fail-new" "$tmp/start-fail-new" "$tmp/start-fail-old" "$tmp/dump-fail" "$tmp/restore-fail" \
+    "$tmp/stop-fail" "$tmp/start-fail-compose" "$tmp/start-fail-node" "$tmp/sigint" "$tmp/survived"
+}
+
+# The second Ctrl+C of a scenario reached the command of the way back it was meant for, and
+# that command went on.
+outlived() {
+  [ ! -e "$tmp/sigint" ] || { echo "the way back never ran '$1'" >&2; exit 1; }
+  grep -qx -- "$1" "$tmp/survived" || { echo "the way back's '$1' did not outlive a second Ctrl+C" >&2; exit 1; }
 }
 
 # A server already on PostgreSQL (0.5.0.0 and later).
@@ -110,8 +149,23 @@ pg_fixture() {
   echo 'live users, payment77' >"$tmp/pg"
 }
 
+# A panel alone (mikan install --panel-only): no node of its own, no directory for one.
+alone_fixture() {
+  pg_fixture
+  rm -rf /opt/mikan/data/node
+  echo 'MIKAN_LOCAL_NODE=off' >>/opt/mikan/.env
+}
+
 # The line of the first trace entry that contains $1.
 at() { grep -n -- "$1" "$tmp/trace" | head -1 | cut -d: -f1; }
+# backups PREFIX: how many archives in /opt/mikan/backups have a name that starts with it.
+backups() {
+	n=0
+	for f in /opt/mikan/backups/"$1"*; do
+		[ -e "$f" ] && n=$((n + 1))
+	done
+	echo "$n"
+}
 last() { grep -n -- "$1" "$tmp/trace" | tail -1 | cut -d: -f1; }
 
 # 0.5.1.0 and later no longer move SQLite: named by hand, it is refused before anything stops.
@@ -150,7 +204,7 @@ grep -q "postgresql://mikan:${password}@" /opt/mikan/secrets/database_url
 pull=$(at 'pull postgres:18-alpine@sha256:')
 [ -n "$pull" ] && [ "$pull" -lt "$(at 'admin backup')" ] && [ "$pull" -lt "$(at 'stop panel')" ]
 # One archive per attempt, of the move's own kind: the stopped SQLite with its WAL.
-[ "$(ls /opt/mikan/backups | grep -c '^pre-postgres-')" = 2 ]
+[ "$(backups pre-postgres-)" = 2 ]
 for f in /opt/mikan/backups/pre-postgres-*; do tar -tzf "$f" | grep -qx 'data/panel/mikan.db-wal'; done
 
 # PostgreSQL to PostgreSQL: a database that cannot start brings the previous version back.
@@ -163,9 +217,23 @@ grep -q 'MIKAN_POSTGRES_PASSWORD=livepassword' /opt/mikan/.env
 [ -e "$tmp/healthy" ]
 if grep -q 'stop postgres' "$tmp/trace"; then echo 'unexpected: stop postgres' >&2; exit 1; fi
 
-# A migration that fails on PostgreSQL goes back to the previous version, compose and all.
+# Ctrl+C ends the command that runs: a stop of the panel cut short fails the update, nothing
+# of it is changed, and the panel runs again, whatever a second Ctrl+C says.
+pg_fixture
+touch "$tmp/stop-fail"
+echo 'up -d panel' >"$tmp/sigint"
+if "$bin" update new-image >"$tmp/output" 2>&1; then echo 'a stop cut short must fail the update' >&2; exit 1; fi
+grep -q 'the panel runs again' "$tmp/output"
+grep -q 'MIKAN_IMAGE=old-image' /opt/mikan/.env
+[ -e "$tmp/healthy" ]
+[ "$(at 'stop panel')" -lt "$(last 'up -d panel')" ]
+outlived 'up -d panel'
+
+# A migration that fails on PostgreSQL goes back to the previous version, compose and all,
+# and a second Ctrl+C does not stop it.
 pg_fixture
 touch "$tmp/migrate-fail"
+echo 'up -d' >"$tmp/sigint"
 if "$bin" update new-image >"$tmp/output" 2>&1; then echo 'migration fault must fail' >&2; exit 1; fi
 grep -q 'could not migrate the database' "$tmp/output"
 grep -q 'runs again' "$tmp/output"
@@ -173,10 +241,11 @@ grep -q 'MIKAN_IMAGE=old-image' /opt/mikan/.env
 grep -q 'MIKAN_POSTGRES_PASSWORD=livepassword' /opt/mikan/.env
 grep -q 'legacy compose' /opt/mikan/compose.yaml
 [ -e "$tmp/healthy" ]
+outlived 'up -d'
 # The final dump is taken with the panel stopped; the one before it was only the gate.
 [ "$(at 'stop panel')" -lt "$(last 'database backup')" ]
 [ "$(at 'database backup')" -lt "$(at 'stop panel')" ]
-[ "$(ls /opt/mikan/backups | grep -c '^pre-update-')" = 1 ]
+[ "$(backups pre-update-)" = 1 ]
 
 # ...and when the previous version refuses what the migration left, the panel stays stopped.
 pg_fixture
@@ -223,8 +292,8 @@ grep -q 'payment43' "$tmp/pg"
 grep -q 'original users' /opt/mikan/data/panel/mikan.db
 [ -e "$tmp/healthy" ]
 # The retry is an update of PostgreSQL: the archive of the original SQLite stays apart.
-ls /opt/mikan/backups | grep -q '^pre-postgres-'
-ls /opt/mikan/backups | grep -q '^pre-update-'
+[ "$(backups pre-postgres-)" -gt 0 ]
+[ "$(backups pre-update-)" -gt 0 ]
 
 fixture
 touch "$tmp/start-fail"
@@ -236,6 +305,18 @@ grep -q 'imported users' "$tmp/pg"
 grep -q 'No automatic database rollback is safe' "$tmp/output"
 [ "$(at 'stop panel')" -lt "$(at 'panel database migrate')" ]
 
+# post-update puts this installer's compose.yaml in place of an older one; when the running
+# containers do not start on it, the one of before comes back and starts, whatever a second
+# Ctrl+C says.
+pg_fixture
+touch "$tmp/healthy" "$tmp/start-fail-compose"
+echo 'up -d' >"$tmp/sigint"
+if "$bin" post-update >"$tmp/output" 2>&1; then echo 'a compose.yaml that does not start must fail post-update' >&2; exit 1; fi
+grep -q 'the new compose.yaml did not start' "$tmp/output"
+grep -q 'legacy compose' /opt/mikan/compose.yaml
+[ -e "$tmp/healthy" ]
+outlived 'up -d'
+
 # A restore puts the dump into PostgreSQL and leaves no copy of it in data/panel.
 pg_fixture
 "$bin" backup >"$tmp/output" 2>&1
@@ -246,12 +327,14 @@ grep -q 'live users, payment77' "$tmp/pg"
 [ ! -e /opt/mikan/data/panel/restore.dump ]
 [ -e "$tmp/healthy" ]
 tar -tzf /opt/mikan/backups/pre-restore-*.tar.gz | grep -qx 'data/panel/backup.dump'
-# ...also when PostgreSQL does not take it.
+# ...also when PostgreSQL does not take it; the panel is stopped then, whatever a second Ctrl+C says.
 touch "$tmp/restore-fail"
+echo 'stop panel' >"$tmp/sigint"
 if "$bin" restore -y "$archive" >"$tmp/output" 2>&1; then echo 'restore fault must fail' >&2; exit 1; fi
 grep -q 'mikan does not start' "$tmp/output"
 [ ! -e /opt/mikan/data/panel/restore.dump ]
-rm "$tmp/restore-fail"
+outlived 'stop panel'
+rm "$tmp/restore-fail" "$tmp/survived"
 # A database that cannot be dumped stops the restore, which names the way past it.
 touch "$tmp/dump-fail"
 if "$bin" restore -y "$archive" >"$tmp/output" 2>&1; then echo 'snapshot fault must fail' >&2; exit 1; fi
@@ -262,6 +345,16 @@ grep -q -- "--no-db-snapshot $archive" "$tmp/output"
 grep -q 'NOT saved' "$tmp/output"
 grep -q 'live users, payment77' "$tmp/pg"
 [ ! -e /opt/mikan/data/panel/restore.dump ]
+# A stop cut short (Ctrl+C) replaces nothing, and mikan starts again, whatever a second Ctrl+C says.
+rm "$tmp/dump-fail"
+echo 'changed after the backup' >"$tmp/pg"
+touch "$tmp/stop-fail"
+echo 'up -d' >"$tmp/sigint"
+if "$bin" restore -y "$archive" >"$tmp/output" 2>&1; then echo 'a stop cut short must fail the restore' >&2; exit 1; fi
+grep -q 'could not be stopped, so nothing was replaced' "$tmp/output"
+grep -q 'changed after the backup' "$tmp/pg"
+[ -e "$tmp/healthy" ]
+outlived 'up -d'
 
 # A database-only archive (what the panel sends to Telegram, after age -d) puts the dump
 # back and keeps the server's own settings (moved from .env to config.json and secrets/ as
@@ -292,5 +385,83 @@ grep -q 'legacy compose' /opt/mikan/compose.yaml
 grep -q 'MIKAN_POSTGRES_PASSWORD=kept' /opt/mikan/.env
 if grep -q 'database restore\|postgres' "$tmp/trace"; then echo 'unexpected: PostgreSQL on an SQLite restore' >&2; exit 1; fi
 [ -e "$tmp/healthy" ]
+
+# alone: what compose.yaml says of a panel alone, and that it has no data/node.
+alone() {
+  grep -q '"MIKAN_LOCAL_NODE": "off"' /opt/mikan/config.json
+  grep -q 'MIKAN_LOCAL_NODE: "off"' /opt/mikan/compose.yaml
+  if grep -qx '  node:' /opt/mikan/compose.yaml; then echo 'a panel alone has a node in compose.yaml' >&2; exit 1; fi
+}
+
+# A panel alone updates as one: the file without a node, no data/node made, and a node's
+# container left by a file of before goes.
+alone_fixture
+"$bin" update new-image >"$tmp/output" 2>&1
+alone
+[ ! -e /opt/mikan/data/node ]
+grep -qx 'compose --project-directory /opt/mikan up -d --remove-orphans' "$tmp/trace"
+[ -e "$tmp/healthy" ]
+
+# Its backup holds no node's data, not even what an earlier node left; restored on a panel with
+# its node, it makes that server a panel alone, whose node's container goes and whose node's
+# ports close in ufw (on here: a stand-in that notes what it is told), the panel's own port aside.
+mkdir -p /opt/mikan/data/node && echo 'an earlier node' >/opt/mikan/data/node/old
+"$bin" backup >"$tmp/output" 2>&1
+cp /opt/mikan/backups/mikan-*.tar.gz "$tmp/alone.tar.gz"
+if tar -tzf "$tmp/alone.tar.gz" | grep -q '^data/node'; then echo "a panel alone's backup holds data/node" >&2; exit 1; fi
+pg_fixture
+echo 'the panel with its node' >"$tmp/pg"
+cat >"$tmp/bin/ufw" <<'UFW'
+#!/bin/sh
+if [ "$1" = status ]; then echo 'Status: active'; else printf '%s\n' "$*" >>"$TEST_STATE/ufw"; fi
+UFW
+chmod +x "$tmp/bin/ufw"
+"$bin" restore -y "$tmp/alone.tar.gz" >"$tmp/output" 2>&1
+grep -q 'The backup is of a panel alone' "$tmp/output"
+grep -q 'Closed in ufw: 443, 8443' "$tmp/output"
+grep -qx -- '--force delete allow 443/udp' "$tmp/ufw"
+grep -qx -- '--force delete allow 12443/tcp' "$tmp/ufw"
+if grep -q 'allow 21355/tcp\|allow 80/tcp' "$tmp/ufw"; then echo 'a panel alone closed its own port' >&2; exit 1; fi
+rm "$tmp/bin/ufw" "$tmp/ufw"
+alone
+grep -q 'live users, payment77' "$tmp/pg"
+[ "$(last 'up -d --remove-orphans')" -gt "$(at 'database restore')" ]
+[ -e "$tmp/healthy" ]
+
+# mikan local-node add: the usual compose.yaml, data/node for the node, the setting and the
+# .env of before gone; asked again, it has nothing to add.
+alone_fixture
+"$bin" local-node add -y >"$tmp/output" 2>&1 || { cat "$tmp/output" >&2; exit 1; }
+grep -qx '  node:' /opt/mikan/compose.yaml
+if grep -q 'MIKAN_LOCAL_NODE' /opt/mikan/config.json /opt/mikan/compose.yaml; then echo 'the node came, the setting stayed' >&2; exit 1; fi
+[ -d /opt/mikan/data/node ] && [ ! -e /opt/mikan/.env ]
+grep -qx 'compose --project-directory /opt/mikan up -d' "$tmp/trace"
+grep -q "The panel's own node runs on this server" "$tmp/output"
+if "$bin" local-node add -y >"$tmp/output" 2>&1; then echo 'a panel with its node took another' >&2; exit 1; fi
+grep -q 'nothing to add' "$tmp/output"
+
+# A node that does not start leaves the panel alone, as it was.
+alone_fixture
+touch "$tmp/start-fail-node"
+if "$bin" local-node add -y >"$tmp/output" 2>&1; then echo 'a node that does not start must fail' >&2; exit 1; fi
+grep -q 'the panel runs alone again' "$tmp/output"
+alone
+[ "$(last 'up -d --remove-orphans')" -gt "$(last 'compose --project-directory /opt/mikan up -d$')" ]
+[ -e "$tmp/healthy" ]
+
+# mikan restart takes a setting changed by hand in config.json, as the docs have it: a panel
+# alone stays one, and without "off" the node's directory is made before its container starts.
+alone_fixture
+"$bin" restart >"$tmp/output" 2>&1 || { cat "$tmp/output" >&2; exit 1; }
+alone
+[ ! -e /opt/mikan/data/node ]
+[ "$(last 'up -d --remove-orphans')" -lt "$(last 'restart')" ]
+rm /opt/mikan/.env
+grep -v '"MIKAN_LOCAL_NODE"' /opt/mikan/config.json >"$tmp/config.json"
+cp "$tmp/config.json" /opt/mikan/config.json
+"$bin" restart >"$tmp/output" 2>&1 || { cat "$tmp/output" >&2; exit 1; }
+grep -qx '  node:' /opt/mikan/compose.yaml
+[ -d /opt/mikan/data/node ]
+grep -qx 'compose --project-directory /opt/mikan up -d' "$tmp/trace"
 strict
-echo 'host updater: strict docker, provisioning rollback, kept database password, PostgreSQL image pulled first, final dump after the stop, PostgreSQL rollback on a failed migration and on an unchanged schema, uncertain commit retry, preserved post-import writes and SQLite archive, startup failure and writer-stop order, restore without a dump left behind, restore without a database snapshot, database-only restore, SQLite restore, no SQLite move by 0.5.1.0 passed'
+echo 'host updater: strict docker, provisioning rollback, kept database password, PostgreSQL image pulled first, final dump after the stop, PostgreSQL rollback on a failed migration and on an unchanged schema, a stop cut short in an update and in a restore, ways back that outlive a second Ctrl+C, the previous compose.yaml back after post-update, uncertain commit retry, preserved post-import writes and SQLite archive, startup failure and writer-stop order, restore without a dump left behind, restore without a database snapshot, database-only restore, SQLite restore, no SQLite move by 0.5.1.0, a panel alone updated, backed up, restored, restarted and given its node passed'

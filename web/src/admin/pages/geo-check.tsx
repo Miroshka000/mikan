@@ -12,6 +12,7 @@ import { ServerPicks, useServerPicks } from "./server-picks";
 import { useNodes } from "../../api/hooks";
 import { nodeLabel } from "../../lib/node-label";
 import { CardHead } from "../../components/layout";
+import { Select } from "../../components/select";
 
 type Geo = Schemas["GeoCheck"];
 type Node = Schemas["NodeInfo"];
@@ -24,7 +25,7 @@ function flag(code: string): string {
 }
 
 /** The verdict, then each base's answer, a disagreeing one marked. */
-export function GeoView({ res }: { res: Geo }) {
+function GeoView({ res }: { res: Geo }) {
   const answered = res.answers.filter((a) => a.country);
   return (
     <div className="flex flex-col gap-3">
@@ -91,8 +92,8 @@ function AnswerCell({ a, access }: { a: Answer; access: boolean }) {
   );
 }
 
-/** What each site makes of the node's address, over IPv4 and IPv6. */
-export function RegionsView({ res }: { res: Regions }) {
+/** What each site makes of the node's address, over IPv4 and IPv6; `node` names it where a node is picked. */
+function RegionsView({ res, node }: { res: Regions; node?: string }) {
   const countries = res.services.flatMap((s) => (s.access ? [] : [s.v4.country, s.v6.country])).filter(Boolean) as string[];
   const counts = new Map<string, number>();
   for (const c of countries) counts.set(c, (counts.get(c) ?? 0) + 1);
@@ -131,6 +132,7 @@ export function RegionsView({ res }: { res: Regions }) {
         </table>
       </div>
       <p className="text-xs text-[var(--ink-500)]">
+        {node ? `${t("geo.services.fromNode", { node })} · ` : ""}
         {v6 ? "" : `${t("geo.services.noV6")} · `}
         {t("geo.checkedAt", { ago: ago(res.at) })}
       </p>
@@ -138,8 +140,11 @@ export function RegionsView({ res }: { res: Regions }) {
   );
 }
 
-/** Asks the sites from a node: they see the node's own address, as its clients' apps come. */
-function RegionsCheck({ nodeId, compact }: { nodeId: number | null; compact?: boolean }) {
+/**
+ * Asks the sites from a node: they see the node's own address, as its clients' apps come. Its
+ * answer is this node's: a form where the node is picked keys it by the node.
+ */
+function RegionsCheck({ nodeId, name, compact }: { nodeId: number | null; name?: string; compact?: boolean }) {
   const run = useMutation({
     mutationFn: (id: number) => unwrap(api.POST("/api/v1/nodes/{id}/regions", { params: { path: { id } } })),
   });
@@ -159,7 +164,7 @@ function RegionsCheck({ nodeId, compact }: { nodeId: number | null; compact?: bo
             {errorText(run.error)}
           </div>
         ) : run.data ? (
-          <RegionsView res={run.data} />
+          <RegionsView res={run.data} node={name} />
         ) : null}
       </div>
     </>
@@ -208,6 +213,7 @@ function RegionsCard() {
   const list = (nodes.data ?? []).filter((n) => n.enabled);
   const [picked, setPicked] = useState<number | null>(null);
   const id = picked ?? list[0]?.id ?? null;
+  const node = list.find((n) => n.id === id);
   return (
     <section className="card glass reveal mt-4" aria-labelledby="diag-regions-title">
       <CardHead title={t("geo.services.title")} sub={t("geo.services.lead")} id="diag-regions-title" />
@@ -218,15 +224,15 @@ function RegionsCard() {
       ) : (
         <>
           <Field label={t("geo.services.node")} htmlFor="regions-node">
-            <select id="regions-node" className="input max-w-[320px]" value={id ?? ""} onChange={(e) => setPicked(Number(e.target.value))}>
+            <Select id="regions-node" className="input max-w-[320px]" value={id ?? ""} onChange={(e) => setPicked(Number(e.target.value))}>
               {list.map((n) => (
                 <option key={n.id} value={n.id}>
                   {nodeLabel(n)}
                 </option>
               ))}
-            </select>
+            </Select>
           </Field>
-          <RegionsCheck nodeId={id} />
+          <RegionsCheck key={id ?? "none"} nodeId={id} name={node ? nodeLabel(node) : undefined} />
         </>
       )}
     </section>

@@ -4,7 +4,8 @@
 set -eu
 cd "$(dirname "$0")"
 export MSYS_NO_PATHCONV=1
-export MIKAN_TEST_POSTGRES_PASSWORD=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
+MIKAN_TEST_POSTGRES_PASSWORD=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
+export MIKAN_TEST_POSTGRES_PASSWORD
 
 docker volume create mikan-gomod >/dev/null
 docker volume create mikan-gocache >/dev/null
@@ -71,5 +72,13 @@ if [ "$status" != 0 ]; then
 fi
 if [ "${KEEP:-0}" != 1 ]; then
   docker compose --profile client --profile client2 --profile node2 --profile blocker --profile blocker2 down -v --remove-orphans
+  # The core's egress guard, which MIKAN_ALLOW_PRIVATE keeps off on the stack above.
+  if [ "$status" = 0 ]; then
+    sh ./guard.sh || status=$?
+  fi
+  # Payment access after expiry, on the guard's stack anew.
+  if [ "$status" = 0 ]; then
+    sh ./payment.sh || status=$?
+  fi
 fi
 exit "$status"

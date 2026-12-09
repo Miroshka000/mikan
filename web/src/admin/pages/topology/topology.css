@@ -1,0 +1,208 @@
+/*
+ * The «Топология» view (topology/*.tsx). Only the panel's tokens, so every theme, light and
+ * dark, draws it; xyflow's own parts (controls, mini map, attribution, handles, selection)
+ * take them through its variables and classes. xyflow's stylesheet sits in a cascade layer
+ * and these rules in none, so they win without !important. The colour pairs are checked by
+ * hand against every theme (text 4.5:1, lines, handles and marks 3:1): keep to them.
+ */
+
+.topo { display: flex; flex-direction: column; gap: 16px; }
+.topo-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.topo-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.topo-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.topo-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.topo-hint { max-width: 640px; font-size: 12px; line-height: 16px; color: var(--ink-500); }
+
+/* The canvas takes the screen's height, and never less than a phone needs to work in it. */
+.topo-canvas, .topo-skeleton { height: clamp(480px, calc(100dvh - 320px), 960px); }
+.topo-skeleton { display: block; border-radius: var(--r-lg); }
+.topo-canvas { position: relative; overflow: hidden; border-radius: var(--r-md); border: 1px solid var(--hairline); background: var(--surface-soft); }
+
+/* The inspector stands beside the canvas once both fit; below it before that. */
+@media (min-width: 1280px) {
+  .topo-grid { grid-template-columns: minmax(0, 1fr) 336px; }
+  .topo-inspector { position: sticky; top: var(--sticky-top, 16px); max-height: calc(100dvh - var(--sticky-top, 16px) - 16px); overflow-y: auto; }
+}
+
+/* ---------- xyflow's own parts, in the theme ---------- */
+
+.topo-canvas .react-flow {
+  color-scheme: inherit;
+  font-family: var(--font-ui-stack);
+  --xy-background-color: transparent;
+  --xy-background-pattern-color: var(--ink-200);
+  --xy-edge-stroke: var(--ink-400);
+  --xy-edge-stroke-width: 2;
+  --xy-edge-stroke-selected: var(--ink-700);
+  --xy-connectionline-stroke: var(--mikan-600);
+  --xy-connectionline-stroke-width: 2;
+  --xy-attribution-background-color: var(--surface-solid);
+  --xy-minimap-background-color: var(--surface-solid);
+  --xy-minimap-mask-background-color: color-mix(in srgb, var(--ink-900) 8%, transparent);
+  --xy-minimap-mask-stroke-color: var(--hairline);
+  --xy-minimap-node-background-color: var(--ink-300);
+  --xy-handle-background-color: var(--surface-solid);
+  --xy-handle-border-color: var(--ink-400);
+  --xy-selection-background-color: color-mix(in srgb, var(--mikan-500) 8%, transparent);
+  --xy-selection-border: 1px dashed var(--mikan-600);
+  --xy-controls-button-background-color: var(--surface-solid);
+  --xy-controls-button-background-color-hover: var(--ink-50);
+  --xy-controls-button-color: var(--ink-700);
+  --xy-controls-button-color-hover: var(--ink-900);
+  --xy-controls-button-border-color: var(--hairline);
+  --xy-controls-box-shadow: var(--shadow-sm);
+  --xy-edge-label-background-color: var(--surface-solid);
+  --xy-edge-label-color: var(--ink-700);
+}
+.topo-canvas .react-flow__controls { overflow: hidden; border-radius: 12px; border: 1px solid var(--hairline); }
+.topo-canvas .react-flow__controls-button { width: 32px; height: 32px; padding: 8px; transition: background-color 0.2s, color 0.2s; }
+.topo-canvas .react-flow__controls-button svg { max-width: 16px; max-height: 16px; }
+.topo-canvas .react-flow__controls-button:focus-visible { outline: 2px solid var(--mikan-600); outline-offset: -4px; border-radius: 8px; }
+.topo-canvas .react-flow__minimap { overflow: hidden; border-radius: 12px; border: 1px solid var(--hairline); box-shadow: var(--shadow-sm); }
+.topo-canvas .topo-mini-exit { fill: var(--ink-200); }
+/* xyflow's attribution, which it asks free users to keep: small, quiet, in the theme, in the
+   top corner where the controls and the mini map leave room. */
+.topo-canvas .react-flow__attribution { padding: 0 8px; border-radius: 0 0 0 8px; font-size: 10px; line-height: 16px; }
+.topo-canvas .react-flow__attribution a { color: var(--ink-500); border-radius: 4px; }
+.topo-canvas .react-flow__attribution a:hover { color: var(--ink-700); }
+.topo-canvas .react-flow__attribution a:focus-visible { outline: 2px solid var(--mikan-600); outline-offset: 2px; }
+
+/* ---------- the cards ---------- */
+
+.topo-card { position: relative; border-radius: var(--r-md); border: 1px solid var(--hairline); background: var(--surface-solid); color: var(--ink-900); box-shadow: var(--shadow-sm); transition: box-shadow 0.2s, border-color 0.2s; }
+.react-flow__node:hover > .topo-card { box-shadow: var(--shadow-md); }
+.topo-card.is-selected { border-color: var(--mikan-600); box-shadow: 0 0 0 1px var(--mikan-600), var(--shadow-md); }
+/* xyflow takes the focus outline off its nodes; a card shows its own ring instead. */
+.react-flow__node:focus-visible > .topo-card { box-shadow: 0 0 0 2px var(--surface-solid), 0 0 0 4px var(--mikan-600); }
+/* While a link is drawn: the cards that take it, and those that do not. */
+.topo-card[data-drop="valid"] { border-color: var(--leaf-700); box-shadow: 0 0 0 1px var(--leaf-700), var(--shadow-md); }
+.topo-card[data-drop="invalid"] { border-style: dashed; cursor: not-allowed; }
+.topo-card.is-off .topo-name { color: var(--ink-500); }
+
+.topo-server { width: 288px; }
+.topo-head { display: flex; flex-direction: column; gap: 4px; padding: 12px 12px 8px; }
+.topo-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 14px/20px var(--font-ui-stack); letter-spacing: -0.01em; }
+.topo-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12px; line-height: 16px; color: var(--ink-500); }
+.topo-chip { display: inline-flex; flex: none; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; background: var(--lagoon-50); color: var(--lagoon-600); font-size: 11px; font-weight: 600; }
+.topo-port { position: absolute; top: 16px; right: calc(100% + 12px); font-size: 11px; line-height: 16px; color: var(--ink-500); white-space: nowrap; }
+.topo-empty { padding: 8px 12px; border-top: 1px solid var(--hairline); font-size: 12px; line-height: 16px; color: var(--ink-500); }
+
+.topo-rows { border-top: 1px solid var(--hairline); }
+.topo-row { position: relative; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 16px 0 12px; font-size: 12px; line-height: 16px; color: var(--ink-700); }
+.topo-row + .topo-row { border-top: 1px solid var(--hairline); }
+.topo-row.is-changed { background: var(--mikan-50); }
+.topo-row-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--ink-900); }
+.topo-row-port, .topo-row-off { flex: none; color: var(--ink-500); }
+.topo-row-exit { flex: 0 1 auto; max-width: 112px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-600); }
+/* The transit: what other nodes pass through this one, set apart from its own protocols. */
+.topo-relay { height: 40px; border-top: 1px dashed var(--ink-200); border-radius: 0 0 var(--r-md) var(--r-md); background: var(--ink-50); }
+.topo-relay.is-changed { background: var(--mikan-50); }
+.topo-relay.is-idle .topo-row-name, .topo-relay.is-idle .topo-row-exit { font-weight: 400; color: var(--ink-600); }
+.topo-note-icon { display: inline-flex; flex: none; color: var(--honey-600); }
+.topo-note-icon.is-bad { color: var(--berry-600); }
+
+/* The server's own internet and WARP. */
+.topo-exit { display: flex; align-items: center; gap: 8px; width: 176px; min-height: 64px; padding: 12px; }
+.topo-exit-icon { flex: none; color: var(--ink-600); }
+.topo-exit[data-kind="warp"] .topo-exit-icon { color: var(--honey-600); }
+.topo-exit-name { display: flex; align-items: center; gap: 8px; font: 600 13px/20px var(--font-ui-stack); }
+.topo-exit-of { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 16px; color: var(--ink-500); }
+.topo-exit-note { display: flex; align-items: center; gap: 4px; margin-top: 4px; font-size: 12px; line-height: 16px; color: var(--honey-600); }
+
+/* The server's routing: a profile with a row per rule, a group of ways out, an external proxy,
+   a way out of the rule's own node. The rules' colour is the lagoon's, apart from the cascade's. */
+.topo-profile { width: 288px; }
+.topo-row.is-idle .topo-row-name, .topo-row.is-idle .topo-row-exit { font-weight: 400; color: var(--ink-500); }
+.topo-exit[data-kind="group"], .topo-exit[data-kind="ext"] { width: 224px; }
+.topo-exit[data-kind="group"] .topo-exit-icon, .topo-exit[data-kind="ext"] .topo-exit-icon { color: var(--lagoon-600); }
+.topo-exit[data-kind="way-warp"] .topo-exit-icon { color: var(--honey-600); }
+.topo-exit[data-kind="way-reject"] .topo-exit-icon { color: var(--berry-600); }
+.topo-exit.is-off .topo-exit-name { color: var(--ink-500); }
+
+/* ---------- the points links start and end at ---------- */
+
+.topo-canvas .react-flow__handle.topo-handle { width: 12px; height: 12px; border: 2px solid var(--ink-400); background: var(--surface-solid); transition: transform 0.15s, border-color 0.15s, background-color 0.15s; }
+.topo-server > .react-flow__handle.topo-in { top: 24px; }
+.topo-canvas .react-flow__handle.topo-out[data-tone="ok"] { border-color: var(--leaf-700); }
+.topo-canvas .react-flow__handle.topo-out[data-tone="fail"], .topo-canvas .react-flow__handle.topo-out[data-tone="invalid"] { border-color: var(--berry-600); }
+.topo-canvas .react-flow__handle.topo-out[data-tone="warp"] { border-color: var(--honey-600); }
+.topo-canvas .react-flow__handle.topo-out[data-tone="draft"] { border-color: var(--mikan-600); }
+.topo-canvas .react-flow__handle.topo-out[data-tone="route"] { border-color: var(--lagoon-600); }
+.topo-canvas .react-flow__handle.topo-out.connectionindicator:hover, .topo-canvas .react-flow__handle.connectingfrom { border-color: var(--mikan-600); background: var(--mikan-50); }
+.topo-card[data-drop="valid"] .react-flow__handle.topo-in, .topo-canvas .react-flow__handle.topo-in.valid { border-color: var(--leaf-700); background: var(--leaf-50); transform: translate(-50%, -50%) scale(1.33); }
+.topo-card[data-drop="invalid"] .react-flow__handle.topo-in { border-color: var(--berry-600); background: var(--berry-50); }
+/* A finger needs a bigger point to start a link from. */
+@media (pointer: coarse) {
+  .topo-canvas .react-flow__handle.topo-handle { width: 20px; height: 20px; }
+  .topo-canvas .react-flow__controls-button { width: 40px; height: 40px; padding: 12px; }
+}
+
+/* ---------- the links ---------- */
+
+.topo-link { stroke-width: 2; transition: stroke-width 0.15s; }
+.topo-link.is-draft { stroke-dasharray: 6 4; }
+/* A group's link to a member: thin and dotted, under the rules' links. */
+.topo-link.is-member { stroke-width: 1.5; stroke-dasharray: 2 4; }
+.react-flow__edge.selectable:hover .topo-link { stroke-width: 3; }
+.topo-link.is-selected, .react-flow__edge:focus-visible .topo-link { stroke-width: 4; }
+/* xyflow's layer takes the outline off a focused edge: a glow in the focus colour is the cue that a picked link (same width) lacks. */
+.react-flow__edge:focus-visible .topo-link { filter: drop-shadow(0 0 1px var(--mikan-600)) drop-shadow(0 0 3px var(--mikan-600)); }
+/* A link that gets out moves: dots along a solid line, never the dashes of a drafted one. */
+.react-flow__edge.animated .topo-link { stroke-dasharray: none; animation: none; }
+.topo-link-flow { display: none; fill: none; stroke-width: 4; stroke-linecap: round; stroke-dasharray: 0 12; pointer-events: none; }
+.react-flow__edge.animated .topo-link-flow { display: inline; animation: topo-flow 1s linear infinite; }
+@keyframes topo-flow { to { stroke-dashoffset: -12; } }
+@media (prefers-reduced-motion: reduce) { .react-flow__edge.animated .topo-link-flow { display: none; } }
+
+/* The link being drawn: green over a card that takes it, red and dashed over one that does not. */
+.topo-canvas .react-flow__connection.valid .react-flow__connection-path { stroke: var(--leaf-700); }
+.topo-canvas .react-flow__connection.invalid .react-flow__connection-path { stroke: var(--berry-600); stroke-dasharray: 6 4; }
+
+.topo-badge { position: absolute; display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; border: 1px solid var(--hairline); background: var(--surface-solid); color: var(--ink-700); box-shadow: var(--shadow-sm); font: 500 11px/16px var(--font-mono-stack); white-space: nowrap; pointer-events: none; }
+.topo-badge[data-tone="ok"] { background: var(--leaf-50); color: var(--leaf-700); }
+.topo-badge[data-tone="fail"], .topo-badge[data-tone="invalid"] { background: var(--berry-50); color: var(--berry-600); }
+.topo-badge[data-tone="warp"] { background: var(--honey-50); color: var(--honey-600); }
+.topo-badge[data-tone="draft"] { color: var(--mikan-700); }
+.topo-badge[data-tone="route"] { background: var(--lagoon-50); color: var(--lagoon-600); }
+.topo-badge.is-selected { border-color: var(--mikan-600); }
+
+/* ---------- the legend ---------- */
+
+.topo-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; line-height: 16px; color: var(--ink-500); }
+.topo-legend li { display: inline-flex; align-items: center; gap: 8px; }
+.topo-legend-line { stroke-width: 2; }
+.topo-legend-line.is-draft { stroke-dasharray: 6 4; }
+
+/* ---------- the inspector ---------- */
+
+.topo-inspector { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.topo-panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.topo-panel-title { font: 600 15px/20px var(--font-ui-stack); letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.topo-panel-sub { margin-top: 4px; font-size: 12px; line-height: 16px; color: var(--ink-500); overflow-wrap: anywhere; }
+.topo-facts { display: grid; gap: 8px; font-size: 13px; line-height: 20px; }
+.topo-facts dt { font-size: 12px; line-height: 16px; color: var(--ink-500); }
+.topo-facts dd { color: var(--ink-900); overflow-wrap: anywhere; }
+.topo-inspector .field { margin-bottom: 0; }
+.topo-note { padding: 8px 12px; border-radius: 12px; font-size: 13px; line-height: 20px; }
+.topo-note.is-bad { background: var(--berry-50); color: var(--berry-600); }
+.topo-note.is-warn { background: var(--honey-50); color: var(--honey-600); }
+.topo-drafted { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 8px 8px 12px; border-radius: 12px; background: var(--mikan-50); color: var(--mikan-700); font-size: 13px; line-height: 20px; }
+.topo-list-title { margin-bottom: 4px; font-size: 13px; font-weight: 600; color: var(--ink-900); }
+.topo-list { display: flex; flex-direction: column; }
+.topo-pick { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 4px 8px; border-radius: 10px; font-size: 13px; color: var(--ink-700); text-align: left; transition: background-color 0.2s, color 0.2s; }
+.topo-pick:hover { background: var(--hover); color: var(--ink-900); }
+.topo-pick-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.topo-actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 12px; border-top: 1px solid var(--hairline); }
+
+/* ---------- the draft's bar ---------- */
+
+.topo-bar { width: min(720px, 100%); align-items: flex-end; justify-content: space-between; }
+.topo-bar-body { display: flex; flex: 1 1 320px; flex-direction: column; gap: 4px; min-width: 0; }
+.topo-bar-actions { display: flex; flex: none; gap: 8px; }
+.topo-diff { display: flex; flex-direction: column; max-height: 160px; overflow-y: auto; }
+.topo-diff-line { display: flex; flex-direction: column; width: 100%; padding: 4px 8px; border-radius: 8px; font-size: 12px; line-height: 16px; color: var(--ink-700); text-align: left; transition: background-color 0.2s; }
+.topo-diff-line:hover { background: var(--hover); }
+.topo-diff-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topo-diff-why { font-size: 12px; line-height: 16px; color: var(--honey-600); }
+.topo-diff-why.is-bad { color: var(--berry-600); }
+.topo-more { align-self: flex-start; font-size: 12px; }

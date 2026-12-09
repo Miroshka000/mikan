@@ -176,7 +176,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The Host must be the address listened on, so a name that resolves to loopback does
-	// not let a page in (DNS rebinding).
+	// not let a page in (DNS rebinding). A listener's address is known before it serves
+	// (listen): none known is no listener, a direct call.
 	s.mu.Lock()
 	known := len(s.addrs) == 0 || s.addrs[r.Host]
 	s.mu.Unlock()
@@ -330,6 +331,29 @@ func wanted(st addons.State) map[string]bool {
 	return out
 }
 
+// listen serves the API on a, on a goroutine of wg. The address is a Host requests may name
+// before the server takes the first one: with none known yet, ServeHTTP would let any Host in.
+func (s *Server) listen(ctx context.Context, a string, wg *sync.WaitGroup) (*http.Server, error) {
+	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", a)
+	if err != nil {
+		return nil, err
+	}
+	srv := &http.Server{Handler: s, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second,
+		WriteTimeout: 90 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 16 << 10}
+	s.mu.Lock()
+	if s.addrs == nil {
+		s.addrs = map[string]bool{}
+	}
+	s.addrs[a] = true
+	s.mu.Unlock()
+	wg.Go(func() {
+		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			s.d.Log.Warn("addons api: serve", "err", err)
+		}
+	})
+	return srv, nil
+}
+
 // Run keeps a listener on each address of the host's state: none while no addon of protocol
 // 2 was installed, new ones when they change (a restored backup, the bridge coming and going).
 func (s *Server) Run(ctx context.Context) {
@@ -373,7 +397,7 @@ func (s *Server) Run(ctx context.Context) {
 			if servers[a] != nil {
 				continue
 			}
-			ln, err := net.Listen("tcp", a)
+			srv, err := s.listen(ctx, a, &wg)
 			if err != nil {
 				if !failed[a] {
 					s.d.Log.Warn("addons api: listen", "addr", a, "err", err)
@@ -382,16 +406,7 @@ func (s *Server) Run(ctx context.Context) {
 				continue
 			}
 			delete(failed, a)
-			srv := &http.Server{Handler: s, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second,
-				WriteTimeout: 90 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 16 << 10}
 			servers[a] = srv
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-					s.d.Log.Warn("addons api: serve", "err", err)
-				}
-			}()
 			s.d.Log.Info("addons api: listening", "addr", a)
 		}
 		publish()

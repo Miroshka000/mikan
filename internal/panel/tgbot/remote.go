@@ -43,6 +43,12 @@ func (r *Remote) MiniAppURL(ctx context.Context) string {
 	return s
 }
 
+func (r *Remote) PromoCodes(ctx context.Context, tgID int64) (bool, error) {
+	var on bool
+	err := r.call(ctx, "PromoCodes", []any{tgID}, &on)
+	return on, err
+}
+
 func (r *Remote) Member(ctx context.Context, chat string, tgID int64, fresh bool) (bool, error) {
 	var in bool
 	err := r.call(ctx, "Member", []any{chat, tgID, fresh}, &in)
@@ -350,4 +356,19 @@ func (s remoteShop) SubmitTopup(ctx context.Context, tgID int64, photo string) (
 	var t model.Topup
 	err := s.r.call(ctx, "Shop.SubmitTopup", []any{tgID, photo}, &t)
 	return t, err
+}
+
+// ChatSetup reads both values without masking an unavailable panel as an empty menu.
+func (r *Remote) ChatSetup(ctx context.Context) (Config, string, error) {
+	var cfg Config
+	if err := r.call(ctx, "Config", nil, &cfg); err != nil {
+		return cfg, "", err
+	}
+	var url string
+	if cfg.MiniApp {
+		if err := r.call(ctx, "MiniAppURL", nil, &url); err != nil {
+			return cfg, "", err
+		}
+	}
+	return cfg, url, nil
 }

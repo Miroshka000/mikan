@@ -6,7 +6,8 @@ import type { Schemas } from "../../../api/client";
 import { CardHead } from "../../../components/layout";
 import { Switch, SwitchRow } from "../../../components/switch";
 import { Field, Segmented } from "../../../components/ui";
-import { t, tMaybe } from "../../../i18n";
+import { t, tMaybe, type Key } from "../../../i18n";
+import { focusMoved, moved } from "../../../lib/reorder";
 import { MarkdownHint, TgTextPreview } from "../telegram-text";
 import { useSampleVars } from "./preview";
 import { rise, slide, type Config, type MenuButton, type TextKey, type View } from "./shared";
@@ -56,6 +57,9 @@ export function ChannelCard({ draft, setDraft, v }: { draft: Config; setDraft: (
 
 const ACTIONS = ["sub", "devices", "connect", "renew", "support", "app"] as const;
 
+const upId = (id: string) => `tg-button-up-${id}`;
+const downId = (id: string) => `tg-button-down-${id}`;
+
 function actionLabel(a: string): string {
   return tMaybe(`telegram.action.${a}`) ?? a;
 }
@@ -63,10 +67,12 @@ function actionLabel(a: string): string {
 export function MenuCard({ draft, setDraft }: { draft: Config; setDraft: (c: Config) => void }) {
   const sample = useSampleVars();
   const set = (i: number, patch: Partial<MenuButton>) => setDraft({ ...draft, buttons: draft.buttons.map((b, j) => (j === i ? { ...b, ...patch } : b)) });
-  const move = (i: number, d: -1 | 1) => {
-    const list = [...draft.buttons];
-    [list[i], list[i + d]] = [list[i + d]!, list[i]!];
-    setDraft({ ...draft, buttons: list });
+  const [said, setSaid] = useState("");
+  const move = (i: number, step: -1 | 1) => {
+    const b = draft.buttons[i]!;
+    setDraft({ ...draft, buttons: moved(draft.buttons, i, step) });
+    setSaid(t("reorder.moved", { name: b.label, n: i + step + 1, total: draft.buttons.length }));
+    focusMoved(step, upId(b.id), downId(b.id));
   };
   const add = (action: "url" | "page") => {
     setDraft({
@@ -94,10 +100,10 @@ export function MenuCard({ draft, setDraft }: { draft: Config; setDraft: (c: Con
               <div className="flex items-center gap-2">
                 <Switch checked={b.on} label={t("telegram.showButton", { name: b.label })} onChange={(on) => set(i, { on })} />
                 <input className="input h-10 min-w-0 flex-1" value={b.label} maxLength={40} onChange={(e) => set(i, { label: e.target.value })} aria-label={t("telegram.buttonLabel")} />
-                <button type="button" className="icon-btn" disabled={i === 0} onClick={() => move(i, -1)} aria-label={t("telegram.moveUp")}>
+                <button type="button" id={upId(b.id)} className="icon-btn" disabled={i === 0} onClick={() => move(i, -1)} aria-label={t("telegram.moveUp", { name: b.label })}>
                   <ArrowUp size={16} />
                 </button>
-                <button type="button" className="icon-btn" disabled={i === draft.buttons.length - 1} onClick={() => move(i, 1)} aria-label={t("telegram.moveDown")}>
+                <button type="button" id={downId(b.id)} className="icon-btn" disabled={i === draft.buttons.length - 1} onClick={() => move(i, 1)} aria-label={t("telegram.moveDown", { name: b.label })}>
                   <ArrowDown size={16} />
                 </button>
                 {custom(b) ? (
@@ -128,6 +134,9 @@ export function MenuCard({ draft, setDraft }: { draft: Config; setDraft: (c: Con
           ))}
         </AnimatePresence>
       </ul>
+      <p className="sr-only" role="status" aria-live="polite">
+        {said}
+      </p>
       <div className="mt-3 flex flex-wrap gap-2">
         <button type="button" className="chip-btn" onClick={() => add("url")} disabled={draft.buttons.length >= 20}>
           <Plus size={14} className="mr-1 inline" aria-hidden />
@@ -142,7 +151,7 @@ export function MenuCard({ draft, setDraft }: { draft: Config; setDraft: (c: Con
   );
 }
 
-const TEXTS: { key: TextKey; label: string }[] = [
+const TEXTS: { key: TextKey; label: string; hint?: Key }[] = [
   { key: "welcome", label: "telegram.text.welcome" },
   { key: "main", label: "telegram.text.main" },
   { key: "renew", label: "telegram.text.renew" },
@@ -150,6 +159,7 @@ const TEXTS: { key: TextKey; label: string }[] = [
   { key: "expired", label: "telegram.text.expired" },
   { key: "traffic_90", label: "telegram.text.traffic_90" },
   { key: "traffic_end", label: "telegram.text.traffic_end" },
+  { key: "reissued", label: "telegram.text.reissued", hint: "telegram.reissuedHint" },
   { key: "channel", label: "telegram.text.channel" },
 ];
 
@@ -171,7 +181,7 @@ export function TextsCard({ draft, setDraft, defaults }: { draft: Config; setDra
           ]}
         />
       </Field>
-      {TEXTS.map(({ key, label }) => (
+      {TEXTS.map(({ key, label, hint }) => (
         <Field key={key} label={tMaybe(label) ?? key} htmlFor={`tg-${key}`}>
           <>
             <textarea
@@ -181,10 +191,17 @@ export function TextsCard({ draft, setDraft, defaults }: { draft: Config; setDra
               maxLength={3000}
               value={draft.texts[key]}
               placeholder={defaults[key]}
+              aria-describedby={hint ? `tg-${key}-hint` : undefined}
               onFocus={() => setActive(key)}
               onChange={(e) => setDraft({ ...draft, texts: { ...draft.texts, [key]: e.target.value } })}
             />
             {active === key ? <TgTextPreview text={draft.texts[key]} vars={sample} label={t("telegram.md.preview")} /> : null}
+            {/* Field ties its own hint to a lone control only: this one goes under the preview and is tied here. */}
+            {hint ? (
+              <span className="hint" id={`tg-${key}-hint`}>
+                {t(hint)}
+              </span>
+            ) : null}
           </>
         </Field>
       ))}
@@ -219,7 +236,7 @@ export function OptionsCard({ draft, setDraft, v }: { draft: Config; setDraft: (
       <CardHead title={t("telegram.options")} sub={t("telegram.optionsSub")} />
       <ul className="row-list">
         {row(t("telegram.miniApp"), v.mini_app_url ? t("telegram.miniAppSub") : t("telegram.miniAppNoCert"), draft.mini_app, (on) => setDraft({ ...draft, mini_app: on }))}
-        {row(t("telegram.promoButton"), draft.mini_app ? t("telegram.promoButtonSub") : t("telegram.promoButtonNeedsApp"), draft.promo_button, (on) => setDraft({ ...draft, promo_button: on }))}
+        {row(t("telegram.promoButton"), draft.mini_app ? t("telegram.promoButtonOpens") : t("telegram.promoButtonNeedsApp"), draft.promo_button, (on) => setDraft({ ...draft, promo_button: on }))}
         {row(t("telegram.cleanChat"), t("telegram.cleanChatSub"), draft.clean_chat, (on) => setDraft({ ...draft, clean_chat: on }))}
         {row(t("telegram.quietNight"), t("telegram.quietNightSub"), draft.quiet_night, (on) => setDraft({ ...draft, quiet_night: on }))}
         {NOTICES.map((k) => row(t(`telegram.notice.${k}`), t("telegram.noticeSub"), draft.notify[k], (on) => setDraft({ ...draft, notify: { ...draft.notify, [k]: on } })))}

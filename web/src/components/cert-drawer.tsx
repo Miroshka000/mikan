@@ -2,7 +2,7 @@
 // key from files or pasted. The key goes to the panel once and never comes back.
 import { useMutation } from "@tanstack/react-query";
 import { FileKey2, FileText, ShieldCheck, Upload } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import { errorText } from "../api/client";
 import { t, tMaybe } from "../i18n";
 import { fieldErrors, onFormError } from "../lib/fields";
@@ -10,8 +10,21 @@ import { dateLong } from "../lib/format";
 import { Confirm, Drawer, DrawerFooter } from "./overlay";
 import { useToast } from "./toast";
 import { Button, Field, Pill } from "./ui";
+import { serverNow } from "../lib/now";
 
 export type CertInfo = { names?: string[]; issuer?: string; not_after?: string; trusted?: boolean; error?: string };
+
+/** The chain and the key as pasted or picked; a key loaded from a file shows by the file's name. */
+export type PemPair = { cert: string; key: string; certFile: string; keyFile: string };
+export const NO_PEM: PemPair = { cert: "", key: "", certFile: "", keyFile: "" };
+
+/** How an own certificate goes in and comes out: the request, and the words of the removal. */
+type OwnCert = {
+  save: (cert: string, key: string) => Promise<unknown>;
+  clear: () => Promise<unknown>;
+  clearLabel: string;
+  clearText: string;
+};
 
 const MAX = 64 << 10;
 
@@ -21,7 +34,25 @@ export function certUntil(iso?: string): string {
 
 /** Days left, negative once expired. */
 function certDaysLeft(iso?: string): number {
-  return iso ? Math.floor((new Date(iso).getTime() - Date.now()) / 86_400_000) : 0;
+  return iso ? Math.floor((new Date(iso).getTime() - serverNow()) / 86_400_000) : 0;
+}
+
+/** Both halves are there: the pair can go to the panel. */
+const complete = (p: PemPair) => !!p.cert.trim() && !!p.key.trim();
+
+/** Putting a pair in; a refusal that names a half shows under it (fieldErrors of the mutation's error). */
+function useInstall(save: OwnCert["save"], onDone: () => void) {
+  const toast = useToast();
+  return useMutation({
+    mutationFn: (p: PemPair) => save(p.cert, p.key),
+    onSuccess: () => {
+      toast.ok(t("cert.saved"));
+      onDone();
+    },
+    onError: (e) => {
+      onFormError(e, toast);
+    },
+  });
 }
 
 export function CertDrawer({
@@ -35,60 +66,27 @@ export function CertDrawer({
   clear,
   clearLabel,
   clearText,
-}: {
+}: OwnCert & {
   open: boolean;
   onClose: () => void;
   title: string;
   meta?: string;
   current: CertInfo | null;
   lead: string;
-  save: (cert: string, key: string) => Promise<unknown>;
-  clear: () => Promise<unknown>;
-  clearLabel: string;
-  clearText: string;
 }) {
-  const toast = useToast();
-  const [cert, setCert] = useState("");
-  const [key, setKey] = useState("");
-  const [keyFile, setKeyFile] = useState("");
-  const [certFile, setCertFile] = useState("");
-  const [clearing, setClearing] = useState(false);
-  const put = useMutation({
-    mutationFn: () => save(cert, key),
-    onSuccess: () => {
-      toast.ok(t("cert.saved"));
-      onClose();
-    },
-    onError: (e) => {
-      onFormError(e, toast);
-    },
-  });
+  const [pair, setPair] = useState(NO_PEM);
+  const put = useInstall(save, onClose);
   // Empty whenever the drawer opens or shuts: the private key does not stay in state past it,
   // and the refusal of the last attempt is not shown again.
   const { reset: resetPut } = put;
   useEffect(() => {
-    setCert("");
-    setKey("");
-    setKeyFile("");
-    setCertFile("");
+    setPair(NO_PEM);
     resetPut();
   }, [open, resetPut]);
-  const drop = useMutation({
-    mutationFn: clear,
-    onSuccess: () => {
-      setClearing(false);
-      toast.ok(t("cert.cleared"));
-      onClose();
-    },
-    onError: (e) => toast.error(errorText(e)),
-  });
-  const errors = fieldErrors(put.error);
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (cert.trim() && key.trim()) put.mutate();
+    if (complete(pair)) put.mutate(pair);
   };
-  const has = !!current && !current.error;
-  const left = certDaysLeft(current?.not_after);
   return (
     <Drawer
       open={open}
@@ -96,77 +94,141 @@ export function CertDrawer({
       title={title}
       meta={meta}
       footer={
-        <DrawerFooter form="cert-form" onCancel={onClose} loading={put.isPending} disabled={!cert.trim() || !key.trim()}>
+        <DrawerFooter form="cert-form" onCancel={onClose} loading={put.isPending} disabled={!complete(pair)}>
           <ShieldCheck size={16} aria-hidden /> {t("cert.install")}
         </DrawerFooter>
       }
     >
       <p className="pt-5 text-[13px] text-[var(--ink-600)]">{lead}</p>
-      {current ? (
-        <div className={`panel-soft mt-4 p-3 ${current.error ? "border-[var(--berry-600)]" : ""}`}>
-          {current.error ? (
-            <p className="text-[13px] text-[var(--berry-600)]" role="alert">
-              {tMaybe(`errors.acme.${current.error}`) ?? current.error}
-            </p>
-          ) : (
-            <>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs text-[var(--ink-500)]">{t("cert.now")}</span>
-                <span className="flex gap-1.5">
-                  {current.trusted ? <Pill tone="ok">{t("cert.trusted")}</Pill> : <Pill tone="off">{t("cert.pinned")}</Pill>}
-                  {left < 14 ? <Pill tone="warn">{t("cert.soon", { n: Math.max(left, 0) })}</Pill> : null}
-                </span>
-              </div>
-              <div className="mono mt-1 truncate text-[13px]">{current.names?.join(", ")}</div>
-              <div className="mt-1 text-xs text-[var(--ink-500)]">{t("cert.issued", { issuer: current.issuer || "—", until: certUntil(current.not_after) })}</div>
-            </>
-          )}
-        </div>
-      ) : null}
+      <CurrentCert current={current} />
       <form id="cert-form" onSubmit={submit} noValidate className="pt-5">
-        <PemField
-          id="cert-chain"
-          label={t("cert.chain")}
-          hint={t("cert.chainHint")}
-          icon={<FileText size={16} aria-hidden />}
-          value={cert}
-          file={certFile}
-          onChange={(v, f) => {
-            setCert(v);
-            setCertFile(f);
-          }}
-          placeholder="-----BEGIN CERTIFICATE-----"
-          error={errors.cert}
-          accept=".pem,.crt,.cer,.txt"
-        />
-        <PemField
-          id="cert-key"
-          label={t("cert.key")}
-          hint={t("cert.keyHint")}
-          icon={<FileKey2 size={16} aria-hidden />}
-          value={key}
-          file={keyFile}
-          onChange={(v, f) => {
-            setKey(v);
-            setKeyFile(f);
-          }}
-          placeholder="-----BEGIN PRIVATE KEY-----"
-          error={errors.key}
-          accept=".pem,.key,.txt"
-          secret
-        />
-        <p className="text-xs text-[var(--ink-500)]">{t("cert.cliHint")}</p>
-        <code className="mono mt-2 block overflow-x-auto whitespace-pre rounded-xl bg-[var(--ink-50)] p-3 text-[12px]">{t("cert.cliExample")}</code>
+        <PemFields id="cert" pair={pair} onChange={setPair} errors={fieldErrors(put.error)} />
+        <CliHint />
       </form>
-      {has ? (
+      <ClearCert current={current} clear={clear} label={clearLabel} text={clearText} onCleared={onClose} />
+    </Drawer>
+  );
+}
+
+/**
+ * An own certificate as a block of a bigger form (a node's Certificate tab): what is in now, the
+ * chain and the key, and buttons of its own to put it in or take it out. It has no <form>, which
+ * may not sit inside another one; the pair is the caller's state, so it outlives the block (a tab
+ * switched away and back) and goes when the caller drops it. id prefixes the fields' ids.
+ */
+export function OwnCertForm({ id, current, pair, onPair, save, clear, clearLabel, clearText }: OwnCert & { id: string; current: CertInfo | null; pair: PemPair; onPair: Dispatch<SetStateAction<PemPair>> }) {
+  const put = useInstall(save, () => onPair(NO_PEM));
+  return (
+    <>
+      <CurrentCert current={current} />
+      <div className="pt-5">
+        <PemFields id={id} pair={pair} onChange={onPair} errors={fieldErrors(put.error)} />
+        <Button size="sm" loading={put.isPending} disabled={!complete(pair)} onClick={() => put.mutate(pair)}>
+          <ShieldCheck size={16} aria-hidden /> {t("cert.install")}
+        </Button>
+        <div className="mt-4">
+          <CliHint />
+        </div>
+      </div>
+      <ClearCert current={current} clear={clear} label={clearLabel} text={clearText} />
+    </>
+  );
+}
+
+/** The own certificate in place now, or why it is refused; nothing without one. */
+function CurrentCert({ current }: { current: CertInfo | null }) {
+  if (!current) return null;
+  const left = certDaysLeft(current.not_after);
+  return (
+    <div className={`panel-soft mt-4 p-3 ${current.error ? "border-[var(--berry-600)]" : ""}`}>
+      {current.error ? (
+        <p className="text-[13px] text-[var(--berry-600)]" role="alert">
+          {tMaybe(`errors.acme.${current.error}`) ?? current.error}
+        </p>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs text-[var(--ink-500)]">{t("cert.now")}</span>
+            <span className="flex gap-1.5">
+              {current.trusted ? <Pill tone="ok">{t("cert.trusted")}</Pill> : <Pill tone="off">{t("cert.pinned")}</Pill>}
+              {left < 14 ? <Pill tone="warn">{t("cert.soon", { n: Math.max(left, 0) })}</Pill> : null}
+            </span>
+          </div>
+          <div className="mono mt-1 truncate text-[13px]">{current.names?.join(", ")}</div>
+          <div className="mt-1 text-xs text-[var(--ink-500)]">{t("cert.issued", { issuer: current.issuer || "—", until: certUntil(current.not_after) })}</div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** The chain and the key, each pasted or picked from a file (read after an await: the change goes on the pair as it is then). */
+function PemFields({ id, pair, onChange, errors }: { id: string; pair: PemPair; onChange: Dispatch<SetStateAction<PemPair>>; errors: Record<string, string> }) {
+  return (
+    <>
+      <PemField
+        id={`${id}-chain`}
+        label={t("cert.chain")}
+        hint={t("cert.chainHint")}
+        icon={<FileText size={16} aria-hidden />}
+        value={pair.cert}
+        file={pair.certFile}
+        onChange={(cert, certFile) => onChange((p) => ({ ...p, cert, certFile }))}
+        placeholder="-----BEGIN CERTIFICATE-----"
+        error={errors.cert}
+        accept=".pem,.crt,.cer,.txt"
+      />
+      <PemField
+        id={`${id}-key`}
+        label={t("cert.key")}
+        hint={t("cert.keyHint")}
+        icon={<FileKey2 size={16} aria-hidden />}
+        value={pair.key}
+        file={pair.keyFile}
+        onChange={(key, keyFile) => onChange((p) => ({ ...p, key, keyFile }))}
+        placeholder="-----BEGIN PRIVATE KEY-----"
+        error={errors.key}
+        accept=".pem,.key,.txt"
+        secret
+      />
+    </>
+  );
+}
+
+/** The command that hands a renewed certificate to the panel from certbot or acme.sh. */
+function CliHint() {
+  return (
+    <>
+      <p className="text-xs text-[var(--ink-500)]">{t("cert.cliHint")}</p>
+      <code className="mono mt-2 block overflow-x-auto whitespace-pre rounded-xl bg-[var(--ink-50)] p-3 text-[12px]">{t("cert.cliExample")}</code>
+    </>
+  );
+}
+
+/** The button that takes a working own certificate out, asked first. onCleared: what follows, such as closing a drawer. */
+function ClearCert({ current, clear, label, text, onCleared }: { current: CertInfo | null; clear: OwnCert["clear"]; label: string; text: string; onCleared?: () => void }) {
+  const toast = useToast();
+  const [asking, setAsking] = useState(false);
+  const drop = useMutation({
+    mutationFn: clear,
+    onSuccess: () => {
+      setAsking(false);
+      toast.ok(t("cert.cleared"));
+      onCleared?.();
+    },
+    onError: (e) => toast.error(errorText(e)),
+  });
+  return (
+    <>
+      {current && !current.error ? (
         <div className="mt-5 border-t border-[var(--hairline)] pt-4">
-          <Button size="sm" variant="danger" onClick={() => setClearing(true)}>
-            {clearLabel}
+          <Button size="sm" variant="danger" onClick={() => setAsking(true)}>
+            {label}
           </Button>
         </div>
       ) : null}
-      <Confirm open={clearing} onOpenChange={setClearing} title={clearLabel} text={clearText} confirm={clearLabel} danger loading={drop.isPending} onConfirm={() => drop.mutate()} />
-    </Drawer>
+      <Confirm open={asking} onOpenChange={setAsking} title={label} text={text} confirm={label} danger loading={drop.isPending} onConfirm={() => drop.mutate()} />
+    </>
   );
 }
 
@@ -232,7 +294,19 @@ function PemField({
           />
         )}
         <div>
-          <input ref={input} type="file" accept={accept} className="hidden" onChange={(e) => void pick(e.target.files?.[0])} aria-hidden tabIndex={-1} />
+          <input
+            ref={input}
+            type="file"
+            accept={accept}
+            className="hidden"
+            onChange={(e) => {
+              void pick(e.target.files?.[0]);
+              // Emptied, so that the same file picked again (after «Заменить» or an edit by hand) is read again.
+              e.target.value = "";
+            }}
+            aria-hidden
+            tabIndex={-1}
+          />
           <Button size="sm" onClick={() => input.current?.click()}>
             <Upload size={16} aria-hidden /> {t("cert.pick")}
           </Button>

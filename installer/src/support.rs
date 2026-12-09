@@ -19,10 +19,11 @@ use serde::Serialize;
 
 use crate::doctor::{self, JsonReport};
 use crate::ops::{self, Install};
-use crate::{docker, redact};
+use crate::{docker, redact, text};
 
-/// Where the report goes: the support desk's port, the one the bot's Tribute webhook has.
-const SUPPORT_URL: &str = "https://vpn.aurausa.me:8790/support/report";
+/// Where the report goes: the support desk, under the name the panel's support access and the
+/// bot's Tribute webhook have too (the panel's `support.DefaultBotURL`).
+const SUPPORT_URL: &str = "https://mikanpanel.dpdns.org/support/report";
 
 /// Overrides SUPPORT_URL (a self-hosted desk, a test).
 const URL_ENV: &str = "MIKAN_SUPPORT_URL";
@@ -119,21 +120,9 @@ fn assemble(
         kind: if node { "node" } else { "panel" },
         version: clean(version),
         doctor,
-        status: head(&clean(&status.join("\n")), STATUS_BYTES),
+        status: text::head(&clean(&status.join("\n")), STATUS_BYTES).to_owned(),
         logs: tail(&logs, LOG_BYTES),
     }
-}
-
-/// The first max bytes of s, cut between characters.
-fn head(s: &str, max: usize) -> String {
-    if s.len() <= max {
-        return s.to_owned();
-    }
-    let mut end = max;
-    while !s.is_char_boundary(end) {
-        end -= 1;
-    }
-    s[..end].to_owned()
 }
 
 /// The last max bytes of s, from the start of a line.
@@ -207,7 +196,7 @@ mod tests {
         for bad in ["ftp://x/y", "file:///etc/passwd", "desk.example.com", "https://a b/c", "javascript:alert(1)"] {
             assert!(endpoint(Some(bad)).is_err(), "{bad}");
         }
-        assert!(SUPPORT_URL.starts_with("https://vpn.aurausa.me:8790/"));
+        assert!(SUPPORT_URL.starts_with("https://mikanpanel.dpdns.org/"));
     }
 
     // The document names its parts as the desk reads them, and nothing else.
@@ -268,7 +257,6 @@ mod tests {
         assert!(p.logs.ends_with("19999"), "the newest line is kept");
         assert!(p.status.len() <= STATUS_BYTES && p.status.starts_with("status line 0"));
         // Multi-byte text is cut between characters.
-        assert_eq!(head("ééé", 3), "é");
         assert_eq!(tail("ééé\nééé", 5), "éé");
         assert_eq!(tail("ab", 5), "ab");
     }

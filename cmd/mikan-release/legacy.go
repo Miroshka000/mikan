@@ -38,6 +38,9 @@ import (
 // and fails outright when the release asks for a newer one (min_installer).
 var legacyArchitectures = []string{"x86_64", "aarch64"}
 
+// The checks of 0.4.5 and 0.5.0.0, kept apart from internal/release's on purpose although
+// they read the same today: those may change with the clients to come, these never (see the
+// contract above).
 var (
 	legacyVersionRe = regexp.MustCompile(`^(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?$`)
 	legacyDigestRe  = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)

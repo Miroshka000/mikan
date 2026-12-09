@@ -3,11 +3,14 @@ package botpanel
 import (
 	"context"
 	"encoding/json"
+	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"mikan/internal/panel/domain"
 	"mikan/internal/panel/events"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store/db"
@@ -120,5 +123,55 @@ func TestToldNoticesArePruned(t *testing.T) {
 	e.panel.Notify(e.ctx)
 	if e.noticeRows() != 1 {
 		t.Fatalf("the old notice stays: %d rows", e.noticeRows())
+	}
+}
+
+// toldCounting counts the reads of the notices told.
+type toldCounting struct {
+	Backend
+	reads atomic.Int32
+}
+
+func (b *toldCounting) NoticesTold(ctx context.Context, userIDs []int64) ([]db.ListTgNoticesOfRow, error) {
+	b.reads.Add(1)
+	return b.Backend.NoticesTold(ctx, userIDs)
+}
+
+// A round reads the notices told before once for all the subscriptions with one due: one that
+// was told already is not told again, the others are.
+func TestNoticesToldAreReadOnceARound(t *testing.T) {
+	e := setup(t)
+	e.link(555)
+	e.expireIn(2 * 24 * time.Hour)
+	tariffs, _ := e.st.Q.ListTariffs(e.ctx)
+	exp := e.clock().Add(2 * 24 * time.Hour).Unix()
+	var told []int64
+	for i, tg := range []int64{556, 557} {
+		u, err := e.users.Create(e.ctx, domain.CreateInput{Name: "u" + strconv.Itoa(i), TariffID: tariffs[1].ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.st.Q.LinkTg(e.ctx, db.LinkTgParams{UserID: u.ID, TgID: tg, CreatedAt: 1}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.st.DB.ExecContext(e.ctx, "UPDATE users SET expires_at = $1 WHERE id = $2", exp, u.ID); err != nil {
+			t.Fatal(err)
+		}
+		told = append(told, u.ID)
+	}
+	if _, err := e.st.Q.AddTgNotice(e.ctx, db.AddTgNoticeParams{UserID: told[0], Kind: "expire_3d", Period: exp, SentAt: e.clock().Unix()}); err != nil {
+		t.Fatal(err)
+	}
+	backend := &toldCounting{Backend: e.panel.d.Backend}
+	var users []int64
+	p := New(Deps{Backend: backend, Outbox: e.gate.Outbox, Log: e.panel.d.Log, Now: e.clock,
+		Emit: func(_ context.Context, _ string, user, _ int64, _ any, _ string) error {
+			users = append(users, user)
+			return nil
+		}})
+	p.Notify(e.ctx)
+	slices.Sort(users)
+	if want := []int64{e.user.ID, told[1]}; !slices.Equal(users, want) || backend.reads.Load() != 1 {
+		t.Fatalf("told %v in %d reads, want %v in one", users, backend.reads.Load(), want)
 	}
 }
