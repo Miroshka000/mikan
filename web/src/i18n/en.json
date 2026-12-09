@@ -7116,6 +7116,7 @@
       "payments": "Payment settings",
       "pool": "Server groups",
       "promocode": "Promo codes",
+      "section": "Server sections",
       "settings": "Settings",
       "sub_apps": "Subscription apps",
       "sub_doc": "Guides",
@@ -7191,6 +7192,12 @@
       "inbound": {
         "order": "Subscription server order changed"
       },
+      "section": {
+        "create": "Server section added",
+        "update": "Server section changed",
+        "delete": "Server section deleted",
+        "order": "Order of server sections changed"
+      },
       "settings": {
         "update": "Settings changed",
         "app_reports": "Problem report settings changed"
@@ -7230,6 +7237,7 @@
       "user": "client #{id}",
       "node": "node #{id}",
       "inbound": "protocol #{id}",
+      "section": "section #{id}",
       "tariff": "plan #{id}",
       "pool": "group #{id}",
       "package": "package #{id}",
