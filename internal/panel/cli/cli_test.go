@@ -178,36 +178,38 @@ func TestBootstrapNodeModeWithoutLocalNode(t *testing.T) {
 		{"panel alone", config.Config{LocalNodeOff: true}, true, ""},
 		{"panel alone, a backup's own node", config.Config{LocalNodeOff: true}, false, domain.NodeModeAuto},
 	} {
-		st, err := storetest.Open(ctx, t.TempDir())
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer st.Close()
-		if c.dropLocal {
-			if _, err := st.DB.ExecContext(ctx, "DELETE FROM nodes WHERE id = $1", store.LocalNode); err != nil {
+		t.Run(c.name, func(t *testing.T) {
+			st, err := storetest.Open(ctx, t.TempDir())
+			if err != nil {
 				t.Fatal(err)
 			}
-		}
-		set := settings.New(st.Q)
-		args := []string{"--public-host", "203.0.113.10", "--port", "21355", "--node-mode", "manual", "--password-stdin"}
-		if err := bootstrap(ctx, st, set, c.cfg, args, strings.NewReader("correct-horse-battery\n"), io.Discard); err != nil {
-			t.Fatalf("%s: %v", c.name, err)
-		}
-		mode, _, err := settings.Get[string](ctx, set, settings.KeyDefaultNodeMode)
-		wizard, _, werr := settings.Get[bool](ctx, set, settings.KeyModeWizardDone)
-		if err != nil || werr != nil || mode != domain.NodeModeManual || !wizard {
-			t.Errorf("%s: new nodes %q, wizard done %v (%v %v)", c.name, mode, wizard, err, werr)
-		}
-		own, err := st.Q.GetNode(ctx, store.LocalNode)
-		if c.ownMode == "" {
-			if err == nil {
-				t.Errorf("%s: the own node was made", c.name)
+			defer st.Close()
+			if c.dropLocal {
+				if _, err := st.DB.ExecContext(ctx, "DELETE FROM nodes WHERE id = $1", store.LocalNode); err != nil {
+					t.Fatal(err)
+				}
 			}
-			continue
-		}
-		if err != nil || own.Mode != c.ownMode {
-			t.Errorf("%s: own node in %q, want %q (%v)", c.name, own.Mode, c.ownMode, err)
-		}
+			set := settings.New(st.Q)
+			args := []string{"--public-host", "203.0.113.10", "--port", "21355", "--node-mode", "manual", "--password-stdin"}
+			if err := bootstrap(ctx, st, set, c.cfg, args, strings.NewReader("correct-horse-battery\n"), io.Discard); err != nil {
+				t.Fatal(err)
+			}
+			mode, _, err := settings.Get[string](ctx, set, settings.KeyDefaultNodeMode)
+			wizard, _, werr := settings.Get[bool](ctx, set, settings.KeyModeWizardDone)
+			if err != nil || werr != nil || mode != domain.NodeModeManual || !wizard {
+				t.Errorf("new nodes %q, wizard done %v (%v %v)", mode, wizard, err, werr)
+			}
+			own, err := st.Q.GetNode(ctx, store.LocalNode)
+			if c.ownMode == "" {
+				if err == nil {
+					t.Error("the own node was made")
+				}
+				return
+			}
+			if err != nil || own.Mode != c.ownMode {
+				t.Errorf("own node in %q, want %q (%v)", own.Mode, c.ownMode, err)
+			}
+		})
 	}
 }
 

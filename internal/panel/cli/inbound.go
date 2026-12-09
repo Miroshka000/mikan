@@ -30,103 +30,138 @@ func inboundCmd(ctx context.Context, st *store.Store, cfg config.Config, args []
 	ins.SetLocalNodeOff(cfg.LocalNodeOff)
 	switch args[0] {
 	case "list":
-		inbounds, err := st.Q.ListInbounds(ctx)
-		if err != nil {
-			return err
-		}
-		tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "NODE\tNAME\tPRESET\tPORT\tENABLED")
-		for _, in := range inbounds {
-			on := "yes"
-			if in.Enabled == 0 {
-				on = "no"
-			}
-			fmt.Fprintf(tw, "%d\t%s\t%s\t%s/%s\t%s\n", in.NodeID, in.Name, in.Preset, in.Port, domain.InboundNetwork(in), on)
-		}
-		return tw.Flush()
+		return listInbounds(ctx, st, stdout)
 	case "add":
-		if len(args) < 2 || strings.HasPrefix(args[1], "-") {
-			return errors.New("name a preset: mikan admin inbound add PRESET [--port PORT] [--node NODE]\nPresets: " + presetIDs())
-		}
-		fs := flag.NewFlagSet("inbound add", flag.ContinueOnError)
-		port := fs.String("port", "", "port or range (the preset's port by default)")
-		node := fs.Int64("node", 1, "node (1 is the panel's own, see mikan admin node list)")
-		if err := fs.Parse(args[2:]); err != nil {
-			return err
-		}
-		// The shell has no way to pass a template: presets only.
-		if args[1] == presets.Custom {
-			return fmt.Errorf("no preset %q. Presets: %s", args[1], presetIDs())
-		}
-		row, err := ins.Create(ctx, domain.NewInbound{NodeID: *node, Preset: args[1], Port: *port})
-		var busy *domain.PortInUseError
-		var pe *proto.Error
-		switch {
-		case errors.Is(err, domain.ErrUnknownNode):
-			return fmt.Errorf("no node %d", *node)
-		case errors.Is(err, domain.ErrNoLocalNode):
-			return errNoLocalNode
-		case errors.Is(err, domain.ErrUnknownPreset):
-			return fmt.Errorf("no preset %q. Presets: %s", args[1], presetIDs())
-		case errors.Is(err, domain.ErrBadPort):
-			return fmt.Errorf("bad port %q", *port)
-		case errors.Is(err, domain.ErrPortRangeWide):
-			return portRangeWide(*port)
-		case errors.As(err, &busy):
-			return fmt.Errorf("%s, choose another: --port", portHolder(busy.PortHolder))
-		case errors.As(err, &pe):
-			return fmt.Errorf("preset %s: %w", args[1], err)
-		case err != nil:
-			return err
-		}
-		journal(ctx, st, audit.Entry{Action: "cli.inbound_create", TargetType: "inbound", TargetID: row.Name,
-			Details: map[string]any{"preset": row.Preset, "port": row.Port}}, stderr)
-		fmt.Fprintf(stderr, "Inbound %s added on %s/%s. The node gets it within 30 seconds.\n", row.Name, row.Port, domain.InboundNetwork(row))
-		return openPort(ctx, st, row, stdout, stderr)
+		return addInbound(ctx, st, ins, args[1:], stdout, stderr)
 	case "set":
-		if len(args) < 2 || strings.HasPrefix(args[1], "-") {
-			return errors.New("name an inbound: mikan admin inbound set NAME --port PORT [--node NODE]\nNames: mikan admin inbound list")
-		}
-		fs := flag.NewFlagSet("inbound set", flag.ContinueOnError)
-		port := fs.String("port", "", "new port or range")
-		node := fs.Int64("node", 1, "the inbound's node (see mikan admin inbound list)")
-		if err := fs.Parse(args[2:]); err != nil {
-			return err
-		}
-		if *port == "" {
-			return errors.New("--port is required")
-		}
-		// Keys and the REALITY target stay: clients only need to refresh the subscription.
-		var prev, row db.Inbound
-		in, err := ins.Find(ctx, *node, args[1])
-		if err == nil {
-			prev, row, err = ins.Update(ctx, in.ID, domain.InboundPatch{Port: port})
-		}
-		var busy *domain.PortInUseError
-		switch {
-		case errors.Is(err, domain.ErrUnknownNode):
-			return fmt.Errorf("no node %d", *node)
-		case errors.Is(err, domain.ErrNoLocalNode):
-			return errNoLocalNode
-		case errors.Is(err, domain.ErrUnknownInbound):
-			return fmt.Errorf("node %d has no inbound %q: see mikan admin inbound list", *node, args[1])
-		case errors.Is(err, domain.ErrBadPort):
-			return fmt.Errorf("bad port %q", *port)
-		case errors.Is(err, domain.ErrPortRangeWide):
-			return portRangeWide(*port)
-		case errors.As(err, &busy):
-			return fmt.Errorf("%s, choose another", portHolder(busy.PortHolder))
-		case err != nil:
-			return err
-		}
-		journal(ctx, st, audit.Entry{Action: "cli.inbound_update", TargetType: "inbound", TargetID: row.Name,
-			Details: map[string]any{"node": row.NodeID, "port": row.Port, "old_port": prev.Port}}, stderr)
-		fmt.Fprintf(stderr, "Inbound %s: port %s → %s/%s. The node gets the change within 30 seconds; clients need to refresh their subscription.\n",
-			row.Name, prev.Port, row.Port, domain.InboundNetwork(row))
-		return openPort(ctx, st, row, stdout, stderr)
+		return moveInbound(ctx, st, ins, args[1:], stdout, stderr)
 	default:
 		return fmt.Errorf("unknown inbound subcommand %q\n\n%s", args[0], usage)
 	}
+}
+
+func listInbounds(ctx context.Context, st *store.Store, stdout io.Writer) error {
+	inbounds, err := st.Q.ListInbounds(ctx)
+	if err != nil {
+		return err
+	}
+	tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "NODE\tNAME\tPRESET\tPORT\tENABLED")
+	for _, in := range inbounds {
+		on := "yes"
+		if in.Enabled == 0 {
+			on = "no"
+		}
+		fmt.Fprintf(tw, "%d\t%s\t%s\t%s/%s\t%s\n", in.NodeID, in.Name, in.Preset, in.Port, domain.InboundNetwork(in), on)
+	}
+	return tw.Flush()
+}
+
+// addInbound is inbound add PRESET [--port PORT] [--node NODE]: an inbound from a preset with
+// fresh keys.
+func addInbound(ctx context.Context, st *store.Store, ins *domain.Inbounds, args []string, stdout, stderr io.Writer) error {
+	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+		return errors.New("name a preset: mikan admin inbound add PRESET [--port PORT] [--node NODE]\nPresets: " + presetIDs())
+	}
+	preset := args[0]
+	fs := flag.NewFlagSet("inbound add", flag.ContinueOnError)
+	port := fs.String("port", "", "port or range (the preset's port by default)")
+	node := fs.Int64("node", 1, "node (1 is the panel's own, see mikan admin node list)")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	// The shell has no way to pass a template: presets only.
+	if preset == presets.Custom {
+		return fmt.Errorf("no preset %q. Presets: %s", preset, presetIDs())
+	}
+	row, err := ins.Create(ctx, domain.NewInbound{NodeID: *node, Preset: preset, Port: *port})
+	if err != nil {
+		return addRefusal(err, preset, *node, *port)
+	}
+	journal(ctx, st, audit.Entry{Action: "cli.inbound_create", TargetType: "inbound", TargetID: row.Name,
+		Details: map[string]any{"preset": row.Preset, "port": row.Port}}, stderr)
+	fmt.Fprintf(stderr, "Inbound %s added on %s/%s. The node gets it within 30 seconds.\n", row.Name, row.Port, domain.InboundNetwork(row))
+	return openPort(ctx, st, row, stdout, stderr)
+}
+
+// moveInbound is inbound set NAME --port PORT [--node NODE]. Keys and the REALITY target stay:
+// clients only need to refresh the subscription.
+func moveInbound(ctx context.Context, st *store.Store, ins *domain.Inbounds, args []string, stdout, stderr io.Writer) error {
+	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+		return errors.New("name an inbound: mikan admin inbound set NAME --port PORT [--node NODE]\nNames: mikan admin inbound list")
+	}
+	name := args[0]
+	fs := flag.NewFlagSet("inbound set", flag.ContinueOnError)
+	port := fs.String("port", "", "new port or range")
+	node := fs.Int64("node", 1, "the inbound's node (see mikan admin inbound list)")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	if *port == "" {
+		return errors.New("--port is required")
+	}
+	var prev, row db.Inbound
+	in, err := ins.Find(ctx, *node, name)
+	if err == nil {
+		prev, row, err = ins.Update(ctx, in.ID, domain.InboundPatch{Port: port})
+	}
+	if err != nil {
+		return moveRefusal(err, name, *node, *port)
+	}
+	journal(ctx, st, audit.Entry{Action: "cli.inbound_update", TargetType: "inbound", TargetID: row.Name,
+		Details: map[string]any{"node": row.NodeID, "port": row.Port, "old_port": prev.Port}}, stderr)
+	fmt.Fprintf(stderr, "Inbound %s: port %s → %s/%s. The node gets the change within 30 seconds; clients need to refresh their subscription.\n",
+		row.Name, prev.Port, row.Port, domain.InboundNetwork(row))
+	return openPort(ctx, st, row, stdout, stderr)
+}
+
+// addRefusal says why adding an inbound of preset on node at port failed with err.
+func addRefusal(err error, preset string, node int64, port string) error {
+	if r := inboundRefusal(err, node, port); r != nil {
+		return r
+	}
+	var busy *domain.PortInUseError
+	var pe *proto.Error
+	switch {
+	case errors.Is(err, domain.ErrUnknownPreset):
+		return fmt.Errorf("no preset %q. Presets: %s", preset, presetIDs())
+	case errors.As(err, &busy):
+		return fmt.Errorf("%s, choose another: --port", portHolder(busy.PortHolder))
+	case errors.As(err, &pe):
+		return fmt.Errorf("preset %s: %w", preset, err)
+	}
+	return err
+}
+
+// moveRefusal says why moving inbound name of node to port failed with err.
+func moveRefusal(err error, name string, node int64, port string) error {
+	if r := inboundRefusal(err, node, port); r != nil {
+		return r
+	}
+	var busy *domain.PortInUseError
+	switch {
+	case errors.Is(err, domain.ErrUnknownInbound):
+		return fmt.Errorf("node %d has no inbound %q: see mikan admin inbound list", node, name)
+	case errors.As(err, &busy):
+		return fmt.Errorf("%s, choose another", portHolder(busy.PortHolder))
+	}
+	return err
+}
+
+// inboundRefusal says why adding or moving an inbound failed with err, for the refusals the
+// two share; nil for any other error.
+func inboundRefusal(err error, node int64, port string) error {
+	switch {
+	case errors.Is(err, domain.ErrUnknownNode):
+		return fmt.Errorf("no node %d", node)
+	case errors.Is(err, domain.ErrNoLocalNode):
+		return errNoLocalNode
+	case errors.Is(err, domain.ErrBadPort):
+		return fmt.Errorf("bad port %q", port)
+	case errors.Is(err, domain.ErrPortRangeWide):
+		return portRangeWide(port)
+	}
+	return nil
 }
 
 // resolveTarget looks up a REALITY target given by name, as the admin panel does; the tests
