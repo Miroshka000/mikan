@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"flag"
 	"fmt"
@@ -14,10 +15,12 @@ import (
 
 	"mikan/internal/nodetls"
 	"mikan/internal/panel/audit"
+	"mikan/internal/panel/config"
 	"mikan/internal/panel/dnscheck"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store"
+	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/subsrc"
 	"mikan/internal/release"
 )
@@ -199,6 +202,23 @@ var nameText = map[string]string{
 	"name_too_long": "the name is longer than 48 characters",
 	"name_bad_char": "the name has a comma, a quote, a backslash or a control character",
 	"name_reserved": "the name is one of Clash's own policies",
+}
+
+// errNoLocalNode is what a command that would act on the panel's own node, the default of
+// --node, says on a panel installed without one (MIKAN_LOCAL_NODE=off).
+var errNoLocalNode = fmt.Errorf("this panel is installed without a node of its own: name another node with --node (mikan admin node list), or add a node on this server with %s", config.AddLocalNodeCommand)
+
+// cliNode is the node --node names; store.LocalNode, its default, is the panel's own node,
+// which a panel installed alone has not.
+func cliNode(ctx context.Context, st *store.Store, cfg config.Config, id int64) (db.Node, error) {
+	if id == store.LocalNode && cfg.LocalNodeOff {
+		return db.Node{}, errNoLocalNode
+	}
+	n, err := st.Q.GetNode(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return db.Node{}, fmt.Errorf("no node %d", id)
+	}
+	return n, err
 }
 
 // nodeError says in words what the rules of a node refused.

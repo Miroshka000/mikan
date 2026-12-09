@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"mikan/internal/panel/config"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/store/storetest"
 )
@@ -35,7 +36,7 @@ func TestActivityLogMissIsAWarning(t *testing.T) {
 	}
 	defer faulty.Close()
 	var out, errOut bytes.Buffer
-	if err := inboundCmd(ctx, faulty, []string{"add", "anytls"}, &out, &errOut); err != nil {
+	if err := inboundCmd(ctx, faulty, config.Config{}, []string{"add", "anytls"}, &out, &errOut); err != nil {
 		t.Fatal(err)
 	}
 	if out.String() != "2083/tcp\n" {

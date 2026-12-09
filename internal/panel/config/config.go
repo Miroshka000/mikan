@@ -18,6 +18,9 @@ const (
 	// DefaultNodeSocket is the unix socket the panel reaches its own node by;
 	// MIKAN_NODE_SOCKET moves it.
 	DefaultNodeSocket = "/run/mikan/node.sock"
+	// AddLocalNodeCommand is the installer's command that gives a panel installed alone
+	// (MIKAN_LOCAL_NODE=off) a node on its server: what the panel tells the admin to run.
+	AddLocalNodeCommand = "mikan local-node"
 )
 
 type Config struct {
