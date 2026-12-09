@@ -40,7 +40,7 @@ const t = {
 		head: ['Приложение', 'Формат', 'Показывает', 'ID устройства', 'Ещё'],
 		others: (core: string) => `Прочие на ${core}`,
 		about: (variant: string) => `сведения о ${variant}`,
-		source: 'источник',
+		sources: (n: number) => (n === 1 ? 'источник' : 'источники'),
 		core: { mihomo: 'mihomo', xray: 'Xray', singbox: 'sing-box', stash: 'Stash' } as Record<string, string>,
 		family: (core: string) => `ядро ${core}`,
 		otherFamily: 'ядро не определяется',
@@ -68,7 +68,7 @@ const t = {
 		head: ['App', 'Format', 'Shows', 'Device ID', 'More'],
 		others: (core: string) => `Other apps on ${core}`,
 		about: (variant: string) => `about ${variant}`,
-		source: 'source',
+		sources: (n: number) => (n === 1 ? 'source' : 'sources'),
 		core: { mihomo: 'mihomo', xray: 'Xray', singbox: 'sing-box', stash: 'Stash' } as Record<string, string>,
 		family: (core: string) => `${core} core`,
 		otherFamily: 'core not detected',
@@ -130,11 +130,17 @@ function more(a: App): string[] {
 	const provider = happ.filter((h) => h !== 'routing');
 	if (provider.length) out.push(t.provider(provider.join(', ')));
 	if (a.features?.length) out.push(`X-Mikan-Features: ${a.features.join(', ')}`);
-	if (a.fragment) out.push(since(label(t.fragment, a.fragment), a.fragment_since));
+	if (a.fragment) out.push(label(t.fragment, a.fragment) + (a.fragment_since ? ` (${t.since(a.fragment_since)})` : ''));
 	return out;
 }
 
-const host = (url: string) => new URL(url).hostname.replace(/^www\./, '');
+// place names a source by its site and, for a deep path, its last part: github.com/…/profile.ts.
+function place(url: string): string {
+	const u = new URL(url);
+	const parts = u.pathname.split('/').filter(Boolean);
+	const site = u.hostname.replace(/^www\./, '');
+	return parts.length > 2 ? `${site}/…/${parts[parts.length - 1]}` : [site, ...parts].join('/');
+}
 ---
 
 <table class="apps-table">
@@ -156,8 +162,12 @@ const host = (url: string) => new URL(url).hostname.replace(/^www\./, '');
 						</span>
 						{a.sources?.length ? (
 							<span class="small">
-								{a.sources.map((s) => (
-									<a class="source" href={s} rel="noopener" target="_blank">{`${t.source}: ${host(s)}`}</a>
+								{`${t.sources(a.sources.length)}: `}
+								{a.sources.map((s, i) => (
+									<>
+										{i > 0 ? ', ' : ''}
+										<a href={s} rel="noopener" target="_blank">{place(s)}</a>
+									</>
 								))}
 							</span>
 						) : null}
@@ -186,8 +196,7 @@ const host = (url: string) => new URL(url).hostname.replace(/^www\./, '');
 	}
 
 	.small,
-	.line,
-	.source {
+	.line {
 		display: block;
 	}
 
