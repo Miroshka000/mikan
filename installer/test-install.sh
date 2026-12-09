@@ -168,6 +168,8 @@ pinned_run 'mikan 0.5.0.2-rc.1 install --join' --release 0.5.0.2-rc.1 --join
 pinned_run 'mikan 0.5.0.1 install --join --yes' --join --release=0.5.0.1 --yes
 pinned_run 'mikan 0.5.0.1 install --join KEY' --join KEY --release 0.5.0.1
 pinned_run 'mikan 0.5.0.1 install --yes -- --release 0.4.5' --release 0.5.0.1 --yes -- --release 0.4.5
+# The panel alone, as the docs give it and as mikan move installs one.
+pinned_run 'mikan 0.5.0.1 install --panel-only --yes --mode manual' --release 0.5.0.1 --panel-only --yes --mode manual
 # Piped to bash as the one-line command is, with no terminal (CI has none): the installer reads
 # nothing of the rest of the script, which would be the join key it asks for.
 if ! (exec </dev/tty) 2>/dev/null; then
