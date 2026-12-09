@@ -1796,7 +1796,7 @@
     "liveTitle": "Online now",
     "liveOwnKeys": "Shared keys of the user",
     "liveConns": "{n, plural, one {# connection} other {# connections}}",
-    "liveNote": "Where the user is connected now, by server, as the servers last reported (every few seconds). Reset closes the open connections and keeps access: the apps connect again at once. Servers before 0.5.2.1 cannot do it and are skipped.",
+    "liveNote": "Where the user is connected now, by server, as the servers last reported (every few seconds). Reset closes the open connections and keeps access: the apps connect again at once. Servers on 0.5.2.0 and older cannot do it and are skipped.",
     "liveReset": "Reset connections",
     "liveResetLabel": "Reset the connections of {name}",
     "liveResetAll": "Reset all",
@@ -6306,7 +6306,7 @@
       "relay_ipv6": {
         "ok": "Port {port} is open over IPv6 ({addr})",
         "closed": "Port {port} does not answer over IPv6 ({addr}): cascades over IPv6 through this node fail. Open the port for IPv6 in the hoster's firewall and in ufw",
-        "refused": "Nothing listens on port {port} over IPv6 ({addr}): a node older than 0.5.2.1-rc.16 keeps the relay on IPv4 only. This node is older or has not said its version yet",
+        "refused": "Nothing listens on port {port} over IPv6 ({addr}): a node older than 0.5.3.0 (or a beta before 0.5.2.1-rc.16) keeps the relay on IPv4 only. This node is older or has not said its version yet",
         "no_route": "The panel cannot check the port over IPv6: its own server has no way there over IPv6"
       },
       "cascade": {

@@ -109,7 +109,7 @@ type resetConnectionsInput struct {
 type ConnResetView struct {
 	NodeID   int64  `json:"node_id"`
 	NodeName string `json:"node_name"`
-	Status   string `json:"status" enum:"ok,node_too_old,node_unavailable" doc:"ok — соединения закрыты; node_too_old — нода старее 0.5.2.1 и сбрасывать не умеет, её пропустили; node_unavailable — нода не ответила"`
+	Status   string `json:"status" enum:"ok,node_too_old,node_unavailable" doc:"ok — соединения закрыты; node_too_old — нода версии 0.5.2.0 или старее и сбрасывать не умеет, её пропустили; node_unavailable — нода не ответила"`
 	Closed   int    `json:"closed" doc:"Сколько соединений закрыла нода"`
 }
 

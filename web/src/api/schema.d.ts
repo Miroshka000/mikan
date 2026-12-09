@@ -5856,7 +5856,7 @@ export interface components {
             node_id: number;
             node_name: string;
             /**
-             * @description ok — соединения закрыты; node_too_old — нода старее 0.5.2.1 и сбрасывать не умеет, её пропустили; node_unavailable — нода не ответила
+             * @description ok — соединения закрыты; node_too_old — нода версии 0.5.2.0 или старее и сбрасывать не умеет, её пропустили; node_unavailable — нода не ответила
              * @enum {string}
              */
             status: "ok" | "node_too_old" | "node_unavailable";
@@ -8046,7 +8046,7 @@ export interface components {
             in_auto: boolean;
             /** Format: int64 */
             inbounds: number;
-            /** @description Публичный IPv6-адрес, который нода нашла у себя; пусто — нет или нода старше 0.5.2.1-rc.16 */
+            /** @description Публичный IPv6-адрес, который нода нашла у себя; пусто — нет или нода старше 0.5.3.0 (или бета до 0.5.2.1-rc.16) */
             ipv6_detected: string;
             /** @description IPv6-адрес ноды, заданный админом: на него идут каскады других нод по IPv6; пусто — найденный нодой */
             ipv6_host: string;
@@ -8091,7 +8091,7 @@ export interface components {
             redirect_error?: string;
             /** @description Почему нода не смогла занять порт 443 */
             router_error?: string;
-            /** @description Протоколы REALITY ноды могут маскироваться под её собственный домен: нода сама отдаёт сайт с сертификатом домена (у ноды панели это панель). У удалённой ноды появляется, когда у неё есть домен с публичным сертификатом и версия 0.5.2.1-rc.16 или новее */
+            /** @description Протоколы REALITY ноды могут маскироваться под её собственный домен: нода сама отдаёт сайт с сертификатом домена (у ноды панели это панель). У удалённой ноды появляется, когда у неё есть домен с публичным сертификатом и версия 0.5.3.0 (или бета от 0.5.2.1-rc.16) */
             self_steal: boolean;
             /** @description Почему нода не смогла запустить свой сайт на loopback: порт занят другой программой */
             self_steal_error?: string;

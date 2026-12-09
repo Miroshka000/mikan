@@ -92,13 +92,13 @@ type NodeInfo struct {
 	// SelfSteal: the node's REALITY protocols may show its own domain as their site, on a site
 	// of the node's own (the panel itself on the panel's node); SelfStealError says why the
 	// node could not take the port of that site on loopback.
-	SelfSteal      bool   `json:"self_steal" doc:"Протоколы REALITY ноды могут маскироваться под её собственный домен: нода сама отдаёт сайт с сертификатом домена (у ноды панели это панель). У удалённой ноды появляется, когда у неё есть домен с публичным сертификатом и версия 0.5.2.1-rc.16 или новее"`
+	SelfSteal      bool   `json:"self_steal" doc:"Протоколы REALITY ноды могут маскироваться под её собственный домен: нода сама отдаёт сайт с сертификатом домена (у ноды панели это панель). У удалённой ноды появляется, когда у неё есть домен с публичным сертификатом и версия 0.5.3.0 (или бета от 0.5.2.1-rc.16)"`
 	SelfStealError string `json:"self_steal_error,omitempty" doc:"Почему нода не смогла запустить свой сайт на loopback: порт занят другой программой"`
 	// The node's IPv6 for the cascades of other nodes: the admin's address, the one the node
 	// found and whether the internet answered it over IPv6; how its traffic leaves for the
 	// internet; the country of its server.
 	IPv6Host        string `json:"ipv6_host" doc:"IPv6-адрес ноды, заданный админом: на него идут каскады других нод по IPv6; пусто — найденный нодой"`
-	IPv6Detected    string `json:"ipv6_detected" doc:"Публичный IPv6-адрес, который нода нашла у себя; пусто — нет или нода старше 0.5.2.1-rc.16"`
+	IPv6Detected    string `json:"ipv6_detected" doc:"Публичный IPv6-адрес, который нода нашла у себя; пусто — нет или нода старше 0.5.3.0 (или бета до 0.5.2.1-rc.16)"`
 	IPv6OK          bool   `json:"ipv6_ok" doc:"Нода выходит в интернет по IPv6: соединение по IPv6 прошло при последней проверке"`
 	EgressIPVersion string `json:"egress_ip_version" enum:",ipv4,ipv6,ipv4-prefer,ipv6-prefer" doc:"Как трафик клиентов уходит с ноды в интернет: ipv4 или ipv6 — только так, ipv4-prefer и ipv6-prefer — сначала так; пусто — как решит система"`
 	Country         string `json:"country" doc:"Страна сервера ноды, код ISO из двух букв (NL, DE); пусто — не задана"`
