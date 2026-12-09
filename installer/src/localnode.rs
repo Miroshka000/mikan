@@ -74,6 +74,11 @@ pub fn add_here(say: &mut dyn FnMut(&str)) -> Result<()> {
             }
         });
     }
+    // The containers run on config.json and secrets/: a .env of before, which still says off,
+    // goes as after any start on them.
+    if let Err(e) = install.config.retire_legacy() {
+        say(&format!("Remove {} by hand: {e:#}", root.join(crate::config::LEGACY).display()));
+    }
     open_ports(&install, say);
     if let Some(p) = install.panel_port().filter(|p| held_by_vpn(*p)) {
         say(&format!("The panel holds port {p}, which the protocols use too: a protocol that would take it gets another free port."));
