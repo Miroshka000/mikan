@@ -103,6 +103,9 @@ type Options struct {
 	Now        func() time.Time
 	// Connect reaches a node; nil when the panel runs without nodes (tests, UI development).
 	Connect nodesync.Connect
+	// LocalNodeOff is a panel installed without a node of its own (MIKAN_LOCAL_NODE=off): no
+	// syncer runs node 1, its servers are in no subscription and nothing new goes to it.
+	LocalNodeOff bool
 	// TLS picks the certificate of a node's protocols on TLS and the pin links carry for
 	// it; nil leaves links unpinned (tests).
 	TLS *NodeTLS

@@ -94,7 +94,7 @@ func Serve(ctx context.Context, cfg config.Config, version string, web fs.FS) er
 	if cfg.TrustProxy {
 		logger.Info("X-Forwarded-For is read from proxies on this server, on its private networks and in MIKAN_TRUSTED_PROXIES", "networks", len(cfg.TrustedProxies))
 	}
-	opts := Options{Version: version, Web: web, TrustProxy: cfg.TrustProxy, SupportOff: cfg.SupportOff, Log: logger, Now: time.Now,
+	opts := Options{Version: version, Web: web, TrustProxy: cfg.TrustProxy, SupportOff: cfg.SupportOff, LocalNodeOff: cfg.LocalNodeOff, Log: logger, Now: time.Now,
 		Autotune: autotune.DefaultOptions().Scaled(cfg.AutotuneScale), TelegramAPI: cfg.TelegramAPI,
 		DataDir: cfg.DataDir, Dev: cfg.Dev, Releases: updates.Fetch(release.IndexURL, release.LatestURL), DNS: dnscheck.New(), Reach: reach.New("", nil, time.Now), Geo: ipgeo.New(nil, time.Now), Logs: logs}
 	botURL := cfg.SupportBotURL

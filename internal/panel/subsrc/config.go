@@ -32,6 +32,9 @@ type ConfigDeps struct {
 	Nodes NodeState
 	// TLS picks the pin of a node's certificate; nil leaves links unpinned.
 	TLS TLSPicker
+	// LocalNodeOff is a panel installed without a node of its own (MIKAN_LOCAL_NODE=off): the
+	// servers of an own node the database has all the same (a backup's) run nowhere.
+	LocalNodeOff bool
 }
 
 // NodeState is the panel's last word on its remote nodes.
@@ -199,7 +202,7 @@ func LoadConfig(ctx context.Context, d ConfigDeps) (Config, error) {
 		return Config{}, err
 	}
 	for _, n := range nodes {
-		if n.Enabled == 0 {
+		if n.Enabled == 0 || n.Address == "" && d.LocalNodeOff {
 			continue
 		}
 		sn := submodel.Node{ID: n.ID, Name: n.Name, Endpoint: submodel.Endpoint{Host: ep.Host, SNI: domainName}}

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"mikan/internal/panel/settings"
+	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/subpage"
 	"mikan/internal/sub/apps"
@@ -139,5 +140,33 @@ func TestLoadConfig(t *testing.T) {
 	}
 	if cfg.Tariffs[tariff.ID] != "Pro" {
 		t.Errorf("tariffs %v", cfg.Tariffs)
+	}
+}
+
+// A panel installed without a node of its own serves no servers of the own node its database
+// has all the same (a backup of a panel with its node): nothing runs them on its server.
+func TestLoadConfigWithoutLocalNode(t *testing.T) {
+	ctx := context.Background()
+	st := openStore(t)
+	remote, err := st.Q.CreateNode(ctx, db.CreateNodeParams{Name: "nl", Address: "198.51.100.1:2222", PublicHost: "198.51.100.1", CreatedAt: 1, UpdatedAt: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		off  bool
+		want []int64
+	}{{false, []int64{store.LocalNode, remote.ID}}, {true, []int64{remote.ID}}} {
+		cfg, err := LoadConfig(ctx, ConfigDeps{Settings: settings.New(st.Q), Q: st.Q, Pages: subpage.NewService(st.Q), Now: time.Now,
+			SubBase: func(context.Context) string { return "" }, LocalNodeOff: c.off})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []int64
+		for _, n := range cfg.Nodes {
+			got = append(got, n.ID)
+		}
+		if !reflect.DeepEqual(got, c.want) {
+			t.Errorf("local node off %v: nodes %v, want %v", c.off, got, c.want)
+		}
 	}
 }
