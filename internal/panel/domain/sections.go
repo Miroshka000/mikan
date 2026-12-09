@@ -52,15 +52,13 @@ type SectionPatch struct {
 // CreateSection adds a section after the others. groups are the profile's groups (with their
 // defaults), whose names no section takes.
 func CreateSection(ctx context.Context, st *store.Store, groups submodel.GroupNames, in SectionInput, now time.Time) (db.ServerSection, error) {
-	in.Name = strings.TrimSpace(in.Name)
-	if err := checkSectionName(groups, in.Name); err != nil {
+	checked, err := checkSectionPatch(groups, SectionPatch{Name: &in.Name, Prefix: &in.Prefix})
+	if err != nil {
 		return db.ServerSection{}, err
 	}
-	if err := checkSectionPrefix(in.Prefix); err != nil {
-		return db.ServerSection{}, err
-	}
+	in.Name = *checked.Name
 	var row db.ServerSection
-	err := st.Tx(ctx, func(q *db.Queries) error {
+	err = st.Tx(ctx, func(q *db.Queries) error {
 		all, err := q.ListServerSections(ctx)
 		if err != nil {
 			return err
@@ -110,7 +108,7 @@ func UpdateSection(ctx context.Context, st *store.Store, groups submodel.GroupNa
 	return row, sectionWriteError(err)
 }
 
-// checkSectionPatch checks what p sets as a new section's would be, the name trimmed.
+// checkSectionPatch checks what p sets, a new section's all of it, the name trimmed.
 func checkSectionPatch(groups submodel.GroupNames, p SectionPatch) (SectionPatch, error) {
 	if p.Name != nil {
 		name := strings.TrimSpace(*p.Name)
