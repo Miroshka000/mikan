@@ -40,12 +40,16 @@ type Doc struct {
 	Term     bool // shows the term and the traffic (Subscription-Userinfo)
 	Support  bool // shows the support link (Support-Url)
 	Announce bool // shows the announcement (Announce); how many lines it gets is the panel's to say
-	HWID     string
+	// HWID is how it sends the device ID: HWIDAlways, HWIDDefault, HWIDOptIn or HWIDSetting.
+	HWID string
 	// HWIDSince is the app's first release that sends the device ID, when the ones before did not.
 	HWIDSince string
-	Brand     string
+	// Brand is the set of branding headers it reads: BrandMobile or BrandDesktop.
+	Brand string
 	// Features are the words it lists in FeaturesHeader.
 	Features []string
+	// Fragment is how it gets the TLS hello split: FragmentClash, FragmentOwn, FragmentXray or
+	// FragmentSingBox.
 	Fragment string
 	// FragmentSince is the app's first release that gets the split, when the ones before did not.
 	FragmentSince string
