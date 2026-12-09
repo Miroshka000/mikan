@@ -7,12 +7,13 @@ package db
 
 import (
 	"context"
+	"database/sql"
 
 	"github.com/lib/pq"
 )
 
 const addInboundHost = `-- name: AddInboundHost :one
-INSERT INTO inbound_hosts (inbound_id, position, sort, address, port, sni, host, fingerprint, alpn, ip_version, mux, mux_protocol, mux_padding, cdn, name, addresses, snis, states, trial, group_mode, groups, fragment)
+INSERT INTO inbound_hosts (inbound_id, position, sort, address, port, sni, host, fingerprint, alpn, ip_version, mux, mux_protocol, mux_padding, cdn, name, addresses, snis, states, trial, group_mode, groups, fragment, section_id)
 VALUES ($1, (SELECT COALESCE(max(position), 0) + 1 FROM inbound_hosts WHERE inbound_id = $1),
   COALESCE(
     (SELECT max(sort) FROM inbound_hosts WHERE inbound_id = $1),
@@ -21,8 +22,8 @@ VALUES ($1, (SELECT COALESCE(max(position), 0) + 1 FROM inbound_hosts WHERE inbo
   $2, $3, $4, $5, $6,
   COALESCE($7::text[], '{}'), $8, $9, $10, $11, $12, $13,
   COALESCE($14::text[], '{}'), COALESCE($15::text[], '{}'), COALESCE($16::text[], '{}'), $17,
-  $18, COALESCE($19::bigint[], '{}'), $20)
-RETURNING id, inbound_id, position, address, port, sni, host, fingerprint, alpn, ip_version, mux, mux_protocol, mux_padding, cdn, name, addresses, snis, states, trial, sort, group_mode, groups, fragment
+  $18, COALESCE($19::bigint[], '{}'), $20, $21)
+RETURNING id, inbound_id, position, address, port, sni, host, fingerprint, alpn, ip_version, mux, mux_protocol, mux_padding, cdn, name, addresses, snis, states, trial, sort, group_mode, groups, fragment, section_id
 `
 
 type AddInboundHostParams struct {
@@ -46,6 +47,7 @@ type AddInboundHostParams struct {
 	GroupMode   string
 	Groups      []int64
 	Fragment    string
+	SectionID   sql.NullInt64
 }
 
 // A new host goes after the others; position 0 stays the default one's. In the subscriptions
@@ -72,6 +74,7 @@ func (q *Queries) AddInboundHost(ctx context.Context, arg AddInboundHostParams) 
 		arg.GroupMode,
 		pq.Array(arg.Groups),
 		arg.Fragment,
+		arg.SectionID,
 	)
 	var i InboundHost
 	err := row.Scan(
@@ -98,6 +101,7 @@ func (q *Queries) AddInboundHost(ctx context.Context, arg AddInboundHostParams) 
 		&i.GroupMode,
 		pq.Array(&i.Groups),
 		&i.Fragment,
+		&i.SectionID,
 	)
 	return i, err
 }
@@ -106,7 +110,7 @@ const copyDefaultHostOptions = `-- name: CopyDefaultHostOptions :exec
 UPDATE inbound_hosts dst SET alpn = src.alpn, ip_version = src.ip_version, mux = src.mux, mux_protocol = src.mux_protocol,
   mux_padding = src.mux_padding, cdn = src.cdn, name = src.name,
   addresses = src.addresses, snis = src.snis, states = src.states, trial = src.trial,
-  group_mode = src.group_mode, groups = src.groups, fragment = src.fragment
+  group_mode = src.group_mode, groups = src.groups, fragment = src.fragment, section_id = src.section_id
 FROM inbound_hosts src
 WHERE src.inbound_id = $1 AND src.position = 0 AND dst.inbound_id = $2 AND dst.position = 0
 `
@@ -116,15 +120,15 @@ type CopyDefaultHostOptionsParams struct {
 	ToInbound   int64
 }
 
-// The default host of a copy takes the original's own fields: the template, which gives it
-// the others, does not hold them.
+// The default host of a copy takes the original's own fields, its section too: the template,
+// which gives it the others, does not hold them.
 func (q *Queries) CopyDefaultHostOptions(ctx context.Context, arg CopyDefaultHostOptionsParams) error {
 	_, err := q.db.ExecContext(ctx, copyDefaultHostOptions, arg.FromInbound, arg.ToInbound)
 	return err
 }
 
 const copyInboundHosts = `-- name: CopyInboundHosts :exec
-INSERT INTO inbound_hosts (inbound_id, position, sort, address, port, sni, host, fingerprint, alpn, ip_version, mux, mux_protocol, mux_padding, cdn, name, addresses, snis, states, trial, group_mode, groups, fragment)
+INSERT INTO inbound_hosts (inbound_id, position, sort, address, port, sni, host, fingerprint, alpn, ip_version, mux, mux_protocol, mux_padding, cdn, name, addresses, snis, states, trial, group_mode, groups, fragment, section_id)
 SELECT $1, src.position,
   COALESCE(
     (SELECT max(sort) FROM inbound_hosts WHERE inbound_id = $1),
@@ -132,7 +136,7 @@ SELECT $1, src.position,
     (SELECT COALESCE(max(sort), 0) + 1 FROM inbound_hosts)),
   src.address, src.port, src.sni, src.host, src.fingerprint,
   src.alpn, src.ip_version, src.mux, src.mux_protocol, src.mux_padding, src.cdn, src.name, src.addresses, src.snis, src.states, src.trial,
-  src.group_mode, src.groups, src.fragment FROM inbound_hosts src
+  src.group_mode, src.groups, src.fragment, src.section_id FROM inbound_hosts src
 WHERE src.inbound_id = $2 AND src.position > 0
 `
 
@@ -141,8 +145,9 @@ type CopyInboundHostsParams struct {
 	FromInbound int64
 }
 
-// A copy of an inbound takes its other hosts; its default one comes from its template. They
-// take the place of the copy's default host, after which their positions put them.
+// A copy of an inbound takes its other hosts, their sections too; its default one comes from
+// its template. They take the place of the copy's default host, after which their positions
+// put them.
 func (q *Queries) CopyInboundHosts(ctx context.Context, arg CopyInboundHostsParams) error {
 	_, err := q.db.ExecContext(ctx, copyInboundHosts, arg.ToInbound, arg.FromInbound)
 	return err
@@ -167,7 +172,7 @@ func (q *Queries) DeleteInboundHost(ctx context.Context, arg DeleteInboundHostPa
 }
 
 const getInboundHost = `-- name: GetInboundHost :one
-SELECT id, inbound_id, position, address, port, sni, host, fingerprint, alpn, ip_version, mux, mux_protocol, mux_padding, cdn, name, addresses, snis, states, trial, sort, group_mode, groups, fragment FROM inbound_hosts WHERE id = $1 AND inbound_id = $2
+SELECT id, inbound_id, position, address, port, sni, host, fingerprint, alpn, ip_version, mux, mux_protocol, mux_padding, cdn, name, addresses, snis, states, trial, sort, group_mode, groups, fragment, section_id FROM inbound_hosts WHERE id = $1 AND inbound_id = $2
 `
 
 type GetInboundHostParams struct {
@@ -202,12 +207,13 @@ func (q *Queries) GetInboundHost(ctx context.Context, arg GetInboundHostParams) 
 		&i.GroupMode,
 		pq.Array(&i.Groups),
 		&i.Fragment,
+		&i.SectionID,
 	)
 	return i, err
 }
 
 const listHostsInOrder = `-- name: ListHostsInOrder :many
-SELECT h.id, h.inbound_id, h.position, h.address, h.port, h.sni, h.host, h.fingerprint, h.alpn, h.ip_version, h.mux, h.mux_protocol, h.mux_padding, h.cdn, h.name, h.addresses, h.snis, h.states, h.trial, h.sort, h.group_mode, h.groups, h.fragment, i.node_id FROM inbound_hosts h
+SELECT h.id, h.inbound_id, h.position, h.address, h.port, h.sni, h.host, h.fingerprint, h.alpn, h.ip_version, h.mux, h.mux_protocol, h.mux_padding, h.cdn, h.name, h.addresses, h.snis, h.states, h.trial, h.sort, h.group_mode, h.groups, h.fragment, h.section_id, i.node_id FROM inbound_hosts h
 JOIN inbounds i ON i.id = h.inbound_id
 JOIN nodes n ON n.id = i.node_id
 ORDER BY h.sort, n.sort, n.id, i.id, h.position
@@ -254,6 +260,7 @@ func (q *Queries) ListHostsInOrder(ctx context.Context) ([]ListHostsInOrderRow, 
 			&i.InboundHost.GroupMode,
 			pq.Array(&i.InboundHost.Groups),
 			&i.InboundHost.Fragment,
+			&i.InboundHost.SectionID,
 			&i.NodeID,
 		); err != nil {
 			return nil, err
@@ -270,7 +277,7 @@ func (q *Queries) ListHostsInOrder(ctx context.Context) ([]ListHostsInOrderRow, 
 }
 
 const listHostsOfInbounds = `-- name: ListHostsOfInbounds :many
-SELECT id, inbound_id, position, address, port, sni, host, fingerprint, alpn, ip_version, mux, mux_protocol, mux_padding, cdn, name, addresses, snis, states, trial, sort, group_mode, groups, fragment FROM inbound_hosts WHERE inbound_id = ANY($1::bigint[]) ORDER BY inbound_id, position
+SELECT id, inbound_id, position, address, port, sni, host, fingerprint, alpn, ip_version, mux, mux_protocol, mux_padding, cdn, name, addresses, snis, states, trial, sort, group_mode, groups, fragment, section_id FROM inbound_hosts WHERE inbound_id = ANY($1::bigint[]) ORDER BY inbound_id, position
 `
 
 func (q *Queries) ListHostsOfInbounds(ctx context.Context, ids []int64) ([]InboundHost, error) {
@@ -306,6 +313,7 @@ func (q *Queries) ListHostsOfInbounds(ctx context.Context, ids []int64) ([]Inbou
 			&i.GroupMode,
 			pq.Array(&i.Groups),
 			&i.Fragment,
+			&i.SectionID,
 		); err != nil {
 			return nil, err
 		}
@@ -321,7 +329,7 @@ func (q *Queries) ListHostsOfInbounds(ctx context.Context, ids []int64) ([]Inbou
 }
 
 const listInboundHosts = `-- name: ListInboundHosts :many
-SELECT id, inbound_id, position, address, port, sni, host, fingerprint, alpn, ip_version, mux, mux_protocol, mux_padding, cdn, name, addresses, snis, states, trial, sort, group_mode, groups, fragment FROM inbound_hosts WHERE inbound_id = $1 ORDER BY position
+SELECT id, inbound_id, position, address, port, sni, host, fingerprint, alpn, ip_version, mux, mux_protocol, mux_padding, cdn, name, addresses, snis, states, trial, sort, group_mode, groups, fragment, section_id FROM inbound_hosts WHERE inbound_id = $1 ORDER BY position
 `
 
 func (q *Queries) ListInboundHosts(ctx context.Context, inboundID int64) ([]InboundHost, error) {
@@ -357,6 +365,7 @@ func (q *Queries) ListInboundHosts(ctx context.Context, inboundID int64) ([]Inbo
 			&i.GroupMode,
 			pq.Array(&i.Groups),
 			&i.Fragment,
+			&i.SectionID,
 		); err != nil {
 			return nil, err
 		}
@@ -428,6 +437,40 @@ func (q *Queries) SetDefaultInboundHost(ctx context.Context, arg SetDefaultInbou
 		arg.Host,
 		arg.Fingerprint,
 	)
+	return err
+}
+
+const setHostSection = `-- name: SetHostSection :exec
+UPDATE inbound_hosts SET section_id = $1 WHERE id = $2 AND inbound_id = $3
+`
+
+type SetHostSectionParams struct {
+	SectionID sql.NullInt64
+	ID        int64
+	InboundID int64
+}
+
+// The section of one host (#347); NULL: none.
+func (q *Queries) SetHostSection(ctx context.Context, arg SetHostSectionParams) error {
+	_, err := q.db.ExecContext(ctx, setHostSection, arg.SectionID, arg.ID, arg.InboundID)
+	return err
+}
+
+const setHostSections = `-- name: SetHostSections :exec
+UPDATE inbound_hosts h SET section_id = NULLIF(t.section_id, 0)
+FROM (SELECT unnest($1::bigint[]) AS id, unnest($2::bigint[]) AS section_id) AS t
+WHERE h.id = t.id AND h.section_id IS DISTINCT FROM NULLIF(t.section_id, 0)
+`
+
+type SetHostSectionsParams struct {
+	Ids        []int64
+	SectionIds []int64
+}
+
+// The sections of the servers saved with their order: ids and section_ids side by side, 0 for
+// none. One statement for them all; a host whose section stays is not written.
+func (q *Queries) SetHostSections(ctx context.Context, arg SetHostSectionsParams) error {
+	_, err := q.db.ExecContext(ctx, setHostSections, pq.Array(arg.Ids), pq.Array(arg.SectionIds))
 	return err
 }
 
@@ -503,7 +546,7 @@ UPDATE inbound_hosts SET address = $1, port = $2, sni = $3, host = $4, fingerpri
   states = COALESCE($15::text[], '{}'), trial = $16, group_mode = $17, groups = COALESCE($18::bigint[], '{}'),
   fragment = $19
 WHERE id = $20 AND inbound_id = $21
-RETURNING id, inbound_id, position, address, port, sni, host, fingerprint, alpn, ip_version, mux, mux_protocol, mux_padding, cdn, name, addresses, snis, states, trial, sort, group_mode, groups, fragment
+RETURNING id, inbound_id, position, address, port, sni, host, fingerprint, alpn, ip_version, mux, mux_protocol, mux_padding, cdn, name, addresses, snis, states, trial, sort, group_mode, groups, fragment, section_id
 `
 
 type UpdateInboundHostParams struct {
@@ -579,6 +622,7 @@ func (q *Queries) UpdateInboundHost(ctx context.Context, arg UpdateInboundHostPa
 		&i.GroupMode,
 		pq.Array(&i.Groups),
 		&i.Fragment,
+		&i.SectionID,
 	)
 	return i, err
 }

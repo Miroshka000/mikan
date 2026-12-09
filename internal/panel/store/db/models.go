@@ -361,6 +361,7 @@ type InboundHost struct {
 	GroupMode   string
 	Groups      []int64
 	Fragment    string
+	SectionID   sql.NullInt64
 }
 
 type InboundReach struct {
@@ -662,6 +663,14 @@ type RoutingRule struct {
 	Note       string
 	CreatedAt  int64
 	UpdatedAt  int64
+}
+
+type ServerSection struct {
+	ID        int64
+	Name      string
+	Prefix    string
+	Sort      int64
+	CreatedAt int64
 }
 
 type Session struct {

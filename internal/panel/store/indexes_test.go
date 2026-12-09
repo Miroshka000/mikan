@@ -53,6 +53,9 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		{"DELETE FROM device_bans WHERE until IS NOT NULL AND until <= 1", "device_bans", "device_bans_until"},
 		{"DELETE FROM payment_access_traffic WHERE expired_at < 1", "payment_access_traffic", "payment_access_traffic_expired"},
 		{"SELECT user_id, expired_at, bytes FROM payment_access_traffic WHERE expired_at >= 1", "payment_access_traffic", "payment_access_traffic_expired"},
+		// Migration 0098: a section's deletion lets its servers go (the foreign key's SET NULL).
+		{"UPDATE inbound_hosts SET section_id = NULL WHERE section_id = 1", "inbound_hosts", "inbound_hosts_section"},
+		{"SELECT count(*) FROM inbound_hosts WHERE section_id = 1", "inbound_hosts", "inbound_hosts_section"},
 	} {
 		rows, err := conn.QueryContext(ctx, "EXPLAIN "+c.sql)
 		if err != nil {
