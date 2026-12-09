@@ -317,6 +317,13 @@ func (h *handlers) checkSubPort(ctx context.Context, port int) (*huma.ErrorDetai
 	if subPortReserved[port] {
 		return fieldDetail("body.sub_port", "sub_port_reserved", port), nil
 	}
+	panelPort, _, err := settings.Get[int](ctx, h.d.Settings, settings.KeyPanelPort)
+	if err != nil {
+		return nil, err
+	}
+	if port == panelPort {
+		return subPortTaken(domain.PortHolder{Kind: domain.PortPanel}, port), nil
+	}
 	// Only the panel's own node shares its server, and a panel installed alone runs none.
 	if h.d.LocalNodeOff {
 		return nil, nil

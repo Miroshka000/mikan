@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"mikan/internal/panel/domain"
+	"mikan/internal/panel/settings"
 )
 
 // A panel installed alone tells the UI so (local_node, in the admin's me), and refuses with
@@ -49,7 +50,8 @@ func TestPanelWithoutLocalNode(t *testing.T) {
 }
 
 // The panel's own node, and one panel installed alone has not: me says which, and only the
-// own node's inbounds hold the subscription's port on the panel's server.
+// own node's inbounds hold the subscription's port on the panel's server. The panel's own
+// port is the panel's with its node or without.
 func TestLocalNodeFlagAndTheSubPort(t *testing.T) {
 	ctx := context.Background()
 	for _, off := range []bool{false, true} {
@@ -64,6 +66,13 @@ func TestLocalNodeFlagAndTheSubPort(t *testing.T) {
 		refused, err := h.checkSubPort(ctx, 8443)
 		if err != nil || (refused != nil) == off {
 			t.Errorf("off %v: the sub port on the own node's inbound: %+v %v", off, refused, err)
+		}
+		if err := settings.Set(ctx, f.deps.Settings, settings.KeyPanelPort, 21355); err != nil {
+			t.Fatal(err)
+		}
+		refused, err = h.checkSubPort(ctx, 21355)
+		if err != nil || refused == nil || refused.Message != "sub_port_panel" {
+			t.Errorf("off %v: the sub port on the panel's port: %+v %v", off, refused, err)
 		}
 	}
 }
