@@ -3,7 +3,7 @@
 # for arm64 natively); only the small final stage runs under the target architecture.
 # Base images are pinned by digest next to their tag, so a rebuild takes the same bytes;
 # dependabot (.github/dependabot.yml) proposes the new digest when the tag moves.
-FROM --platform=$BUILDPLATFORM node:25-alpine@sha256:bdf2cca6fe3dabd014ea60163eca3f0f7015fbd5c7ee1b0e9ccb4ced6eb02ef4 AS web
+FROM --platform=$BUILDPLATFORM node:24-alpine@sha256:a34ab6d7f6f4813f4d0c5469d74685604b962fbdbf5793a7bc7b4998ecb867c8 AS web
 WORKDIR /web
 RUN corepack enable
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
