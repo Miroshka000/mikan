@@ -99,27 +99,28 @@ func TestSupports(t *testing.T) {
 	tuic, anytls := proto.Needs{Type: "tuic"}, proto.Needs{Type: "anytls"}
 	tt, sq := proto.Needs{Type: "trusttunnel"}, proto.Needs{Type: "shadowquic"}
 	ss, snell := proto.Needs{Type: "shadowsocks"}, proto.Needs{Type: "snell"}
+	mieru, sudoku := proto.Needs{Type: "mieru"}, proto.Needs{Type: "sudoku"}
 	cases := []struct {
 		ua   string
 		yes  []proto.Needs
 		no   []proto.Needs
 		note string
 	}{
-		{"mihomo/1.19.31", []proto.Needs{xhttp, pq, vision, tuic, anytls, tt, sq, ss, snell}, nil, "a current core gets everything"},
+		{"mihomo/1.19.31", []proto.Needs{xhttp, pq, vision, tuic, anytls, tt, sq, ss, snell, mieru}, nil, "a current core gets everything"},
 		{"koala-clash/1.3.1", []proto.Needs{xhttp, pq, tt}, []proto.Needs{sq}, "ShadowQUIC came with mihomo 1.19.29"},
 		{"clash.meta/v1.19.12", []proto.Needs{vision, tuic, anytls}, []proto.Needs{xhttp, pq, tt}, "an old core: no XHTTP, PQ or newer types"},
 		{"clash-verge/v2.2.3", []proto.Needs{xhttp, pq, tuic, anytls, ss, snell}, []proto.Needs{tt, sq}, "an unknown core: the newer types would break the profile"},
-		{"Happ/3.4.1", []proto.Needs{xhttp, pq, vision, ss, {Type: "hysteria2"}}, []proto.Needs{tuic, anytls, tt, snell}, "Xray has no TUIC or AnyTLS"},
+		{"Happ/3.4.1", []proto.Needs{xhttp, pq, vision, ss, {Type: "hysteria2"}}, []proto.Needs{tuic, anytls, tt, snell, mieru, sudoku}, "Xray has no TUIC, AnyTLS or the mihomo types"},
 		{"karing/1.1.4", []proto.Needs{vision, tuic, anytls, ss}, []proto.Needs{xhttp, pq, tt}, "sing-box has no XHTTP or VLESS Encryption"},
 		{"HiddifyNext/2.5.7 like ClashMeta", []proto.Needs{vision, tuic}, []proto.Needs{anytls, xhttp}, "Hiddify's sing-box predates AnyTLS"},
 		{"HiddifyNext/4.1.1 (android) like ClashMeta v2ray sing-box", []proto.Needs{vision, tuic, anytls}, []proto.Needs{xhttp, pq}, "Hiddify 4 runs sing-box 1.13"},
 		{"Stash/2.8.0", []proto.Needs{vision, tuic, snell}, []proto.Needs{tt, sq}, "Stash reads its own flavor of the newer types"},
-		{"Shadowrocket/2592", []proto.Needs{xhttp, tuic, anytls, ss}, []proto.Needs{tt, snell}, "links only"},
-		{"SMProxy/2.0.5/422-Android", []proto.Needs{xhttp, pq, vision, ss, {Type: "hysteria2"}}, []proto.Needs{tuic, anytls, tt, sq, snell}, "an Android build before SMProxy's TUIC (469) and AnyTLS (557)"},
-		{"SMProxy/3.0.1/557-Android", []proto.Needs{xhttp, pq, vision, tuic, anytls, ss, {Type: "hysteria2"}}, []proto.Needs{tt, sq, snell}, "SMProxy's own Xray core runs AnyTLS and TUIC too"},
-		{"SMProxy/2.0.17/346-iOS", []proto.Needs{vision, tuic}, []proto.Needs{anytls}, "Apple: TUIC from 346, AnyTLS from 421"},
-		{"SMProxy/2.0.2/310-Windows", []proto.Needs{tuic, anytls}, nil, "Windows and Linux: TUIC from 240, AnyTLS from 310"},
-		{"SMProxy/0.1.6/6-BrowserChromium", []proto.Needs{vision}, []proto.Needs{tuic, anytls}, "the browser extension has neither"},
+		{"Shadowrocket/2592", []proto.Needs{xhttp, tuic, anytls, ss}, []proto.Needs{tt, snell, mieru, sudoku}, "links only, and no Mieru's link (MieruLink)"},
+		{"SMProxy/2.0.5/422-Android", []proto.Needs{xhttp, pq, vision, ss, mieru, {Type: "hysteria2"}}, []proto.Needs{tuic, anytls, tt, sq, snell, sudoku}, "an Android build before SMProxy's TUIC (469) and AnyTLS (557)"},
+		{"SMProxy/3.0.1/557-Android", []proto.Needs{xhttp, pq, vision, tuic, anytls, ss, mieru, {Type: "hysteria2"}}, []proto.Needs{tt, sq, snell, sudoku}, "SMProxy's own Xray core runs AnyTLS, TUIC and Mieru too"},
+		{"SMProxy/2.0.17/346-iOS", []proto.Needs{vision, tuic, mieru}, []proto.Needs{anytls}, "Apple: TUIC from 346, AnyTLS from 421"},
+		{"SMProxy/2.0.2/310-Windows", []proto.Needs{tuic, anytls, mieru}, nil, "Windows and Linux: TUIC from 240, AnyTLS from 310"},
+		{"SMProxy/0.1.6/6-BrowserChromium", []proto.Needs{vision}, []proto.Needs{tuic, anytls, mieru}, "the browser extension has none of them"},
 	}
 	for _, c := range cases {
 		app := DetectApp(c.ua)
@@ -134,11 +135,18 @@ func TestSupports(t *testing.T) {
 			}
 		}
 	}
-	if got := For(tt); !reflect.DeepEqual(got, []Family{FamilyMihomo}) {
-		t.Errorf("TrustTunnel apps: %v", got)
-	}
-	if got := For(ss); !reflect.DeepEqual(got, []Family{FamilyMihomo, FamilyXray, FamilySingBox, FamilyStash, FamilyOther}) {
-		t.Errorf("Shadowsocks apps: %v", got)
+	// Who gets an inbound, as the admin panel names it: the families, and SMProxy where it alone
+	// of the apps of no family does. Mieru goes to it, not to "Shadowrocket and others".
+	for n, want := range map[proto.Needs][]string{
+		tt:     {"mihomo"},
+		mieru:  {"mihomo", "smproxy"},
+		tuic:   {"mihomo", "singbox", "stash", "other"},
+		ss:     {"mihomo", "xray", "singbox", "stash", "other"},
+		sudoku: {"mihomo"},
+	} {
+		if got := For(n); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s apps: %v, want %v", n.Type, got, want)
+		}
 	}
 }
 
@@ -217,7 +225,7 @@ func TestGeckoOnlyForNewMihomo(t *testing.T) {
 	if !DetectApp("Happ/3.4.1").Supports(proto.Needs{Type: "hysteria2"}) {
 		t.Error("plain Hysteria2 must still reach Xray apps")
 	}
-	if fams := For(g); len(fams) != 1 || fams[0] != FamilyMihomo {
+	if fams := For(g); len(fams) != 1 || fams[0] != string(FamilyMihomo) {
 		t.Errorf("apps for Gecko: %v", fams)
 	}
 }
@@ -467,25 +475,28 @@ func TestDetectCoreFeatures(t *testing.T) {
 
 // SMProxy came to AnyTLS and TUIC with builds of its own per system (docs.smproxy.io, Link
 // formats): one build short of either has it not, and one that does not say its build or
-// system is taken for an older one.
+// system is taken for an older one. Mieru's link goes to every build of a system it runs on,
+// as the documents name no first one: an older build skips the link and keeps the rest.
 func TestSMProxyProtocolsByBuild(t *testing.T) {
-	for ua, want := range map[string][2]bool{ // AnyTLS, TUIC
-		"SMProxy/3.0.1/557-Android":   {true, true},
-		"SMProxy/3.0.0/556-Android":   {false, true},
-		"SMProxy/2.0.9/469-Android":   {false, true},
-		"SMProxy/2.0.9/468-Android":   {false, false},
-		"SMProxy/3.0.2/560-AndroidTV": {true, true},
-		"SMProxy/3.0.35/421-macOS":    {true, true},
-		"SMProxy/3.0.34/420-tvOS":     {false, true},
-		"SMProxy/2.0.16/345-iOS":      {false, false},
-		"SMProxy/2.0.2/309-Linux":     {false, true},
-		"SMProxy/2.0.1/239-Linux":     {false, false},
-		"SMProxy/9.0.0/999-Plan9":     {false, false},
-		"SMProxy/2.0.5":               {false, false},
+	for ua, want := range map[string][3]bool{ // AnyTLS, TUIC, Mieru
+		"SMProxy/3.0.1/557-Android":       {true, true, true},
+		"SMProxy/3.0.0/556-Android":       {false, true, true},
+		"SMProxy/2.0.9/469-Android":       {false, true, true},
+		"SMProxy/2.0.9/468-Android":       {false, false, true},
+		"SMProxy/3.0.2/560-AndroidTV":     {true, true, true},
+		"SMProxy/3.0.35/421-macOS":        {true, true, true},
+		"SMProxy/3.0.34/420-tvOS":         {false, true, true},
+		"SMProxy/2.0.16/345-iOS":          {false, false, true},
+		"SMProxy/2.0.2/309-Linux":         {false, true, true},
+		"SMProxy/2.0.1/239-Linux":         {false, false, true},
+		"SMProxy/0.1.6/6-BrowserChromium": {false, false, false},
+		"SMProxy/9.0.0/999-Plan9":         {false, false, false},
+		"SMProxy/2.0.5":                   {false, false, false},
 	} {
 		a := DetectApp(ua)
-		if a.Family != FamilyOther || a.Supports(proto.Needs{Type: "anytls"}) != want[0] || a.Supports(proto.Needs{Type: "tuic"}) != want[1] {
-			t.Errorf("%s: %+v, want AnyTLS %v TUIC %v", ua, a, want[0], want[1])
+		got := [3]bool{a.Supports(proto.Needs{Type: "anytls"}), a.Supports(proto.Needs{Type: "tuic"}), a.Supports(proto.Needs{Type: "mieru"})}
+		if a.Family != FamilyOther || got != want {
+			t.Errorf("%s: %+v, want AnyTLS, TUIC, Mieru %v", ua, a, want)
 		}
 	}
 }

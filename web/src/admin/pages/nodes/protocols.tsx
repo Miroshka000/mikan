@@ -36,7 +36,7 @@ export type ProtocolActions = {
 
 /** Rows of the skeleton while the protocols load. */
 const PENDING_ROWS = 2;
-/** The kinds of apps the panel tells apart (InboundView.apps): a protocol fewer of them get says which. */
+/** The app families the panel tells apart (InboundView.apps): a protocol fewer of them get says which. SMProxy is named there only where "other" is not, so it never fills the count. */
 const APP_KINDS = 5;
 
 /** Where a protocol's traffic leaves, by how much it asks for a look. */

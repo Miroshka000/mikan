@@ -65,9 +65,10 @@ var Catalog = []Known{
 	{ID: "streisand", Name: "Streisand", Family: FamilyOther, Words: []string{"streisand"}},
 	{ID: "shadowrocket", Name: "Shadowrocket", Family: FamilyOther, Words: []string{"shadowrocket"}},
 	{ID: "foxray", Name: "FoxRay", Family: FamilyOther, Words: []string{"foxray"}},
-	// SMProxy's Xray core is its own: it runs AnyTLS and TUIC as well (docs.smproxy.io, Link
-	// formats), which the Xray family leaves out, so it takes the links of every protocol a
-	// link carries, AnyTLS and TUIC from the builds that run them (smproxyApp).
+	// SMProxy's Xray core is its own: it runs AnyTLS, TUIC and Mieru as well (docs.smproxy.io,
+	// Link formats), which the Xray family leaves out, so it takes the links of every protocol
+	// a link carries, Mieru's own link too, those three from the builds that run them
+	// (smproxyApp).
 	{ID: "smproxy", Name: "SMProxy", Family: FamilyOther, Words: []string{"smproxy"}},
 }
 

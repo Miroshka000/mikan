@@ -2402,6 +2402,8 @@
     },
     "clashOnly": "Clash apps only",
     "clashOnlyNote": "Only Clash apps on a recent mihomo get it: Koala Clash, SlothClash, FlClash, Clash Verge, ClashFest. Happ, v2RayTun and Hiddify will not see it.",
+    "clashAndSMProxy": "Clash apps and SMProxy",
+    "clashAndSMProxyNote": "Clash apps on a recent mihomo (Koala Clash, SlothClash, FlClash, Clash Verge, ClashFest) and SMProxy get it. Happ, v2RayTun and Hiddify will not see it.",
     "domainCertNote": "The certificate is a real one on the panel's node when the panel has a domain, and on a node with a certificate of its own. Other nodes use a self-signed one: apps check it against the pin in the subscription, but from outside the port no longer looks like an ordinary website.",
     "sharedKey": "Shared key",
     "wideRange": "Range: {n, plural, one {# port} other {# ports}}",
@@ -2414,7 +2416,8 @@
       "xray": "Happ, v2RayTun, INCY",
       "singbox": "Hiddify, Karing",
       "stash": "Stash",
-      "other": "Shadowrocket and others"
+      "other": "Shadowrocket and others",
+      "smproxy": "SMProxy"
     },
     "outbound": "Way out to the internet",
     "outboundDirect": "Direct",
@@ -4331,7 +4334,8 @@
       "tun": "Routing and TUN mode",
       "oneButton": "One button",
       "allProtocols": "Every protocol and routing",
-      "everything": "All of the subscription: protocols, routing, server groups"
+      "everything": "All of the subscription: protocols, routing, server groups",
+      "moreProtocols": "Xray with TUIC, AnyTLS and Mieru"
     },
     "howTo": "How to connect",
     "steps": {
@@ -7067,11 +7071,11 @@
     "all": "All",
     "chosen": "Chosen",
     "wholeNode": "Whole server, new protocols too",
+    "emptyNode": "No protocols yet: new ones come in on their own.",
     "none": "Nothing chosen",
     "off": "off",
     "asTariff": "As in the plan",
     "notAsTariff": "A list of their own, not as in the plan: changes of the plan do not reach it.",
-    "emptyNode": "No protocols yet: new ones come in on their own.",
     "notInTariff": "not in the plan",
     "groupClosed": "group \"{name}\" not included",
     "view": {

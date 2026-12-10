@@ -562,9 +562,9 @@ func TestSubPageHiddenAppsStayOut(t *testing.T) {
 		return appIDs(pageData(t, body).Catalog.IOS)
 	}
 	for what, c := range map[string]struct{ path, want string }{
-		"the panel's page": {other.SubToken, "incy,v2raytun"},
-		"the Mini App":     {"tg", "incy,v2raytun"},
-		"the group's page": {vip.SubToken, "happ,v2raytun,own-ours1"},
+		"the panel's page": {other.SubToken, "incy,v2raytun,smproxy"},
+		"the Mini App":     {"tg", "incy,v2raytun,smproxy"},
+		"the group's page": {vip.SubToken, "happ,v2raytun,smproxy,own-ours1"},
 	} {
 		if got := ios(c.path); got != c.want {
 			t.Errorf("%s: %s, want %s", what, got, c.want)
@@ -574,7 +574,7 @@ func TestSubPageHiddenAppsStayOut(t *testing.T) {
 	var mini struct {
 		Page subpage.Public `json:"page"`
 	}
-	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &mini) != nil || appIDs(mini.Page.Catalog.IOS) != "happ,v2raytun,own-ours1" || resp.Header.Get("Cache-Control") != "no-store" {
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &mini) != nil || appIDs(mini.Page.Catalog.IOS) != "happ,v2raytun,smproxy,own-ours1" || resp.Header.Get("Cache-Control") != "no-store" {
 		t.Fatalf("the Mini App's page of the group's client: %d %s", resp.StatusCode, body)
 	}
 }

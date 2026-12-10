@@ -41,9 +41,11 @@ type App struct {
 	// FeaturesHeader (DetectRequest).
 	Fragment bool
 	Legacy   bool // Hiddify before 4: sing-box of 2024, before AnyTLS
-	// NoAnyTLS and NoTUIC: a share-link app's build lacks the protocol. SMProxy came to
-	// AnyTLS and TUIC with builds of its own per system (smproxyApp).
-	NoAnyTLS, NoTUIC bool
+	// NoAnyTLS and NoTUIC: a share-link app's build lacks a protocol the apps that take links
+	// mostly run. MieruLink: the app reads Mieru's own link, which no other app that takes
+	// links does; a mihomo app gets Mieru by its core (mihomoSince). SMProxy tells the three
+	// by its build and system (smproxyApp).
+	NoAnyTLS, NoTUIC, MieruLink bool
 	// Whole: the app runs a whole sing-box config, route and DNS too (the official SFA,
 	// SFI, SFM, SFT); the others take its outbounds and route by their own settings.
 	Whole bool
@@ -211,17 +213,22 @@ var smproxyFirst = map[string]struct{ anytls, tuic int }{
 }
 
 // smproxyApp: SMProxy takes the links of every protocol, AnyTLS and TUIC from the builds
-// that run them (ua lowercase). One that does not say its build and system, or a system with
-// neither (its browser extension), is taken for a build without them.
+// that run them, Mieru's on every system of smproxyFirst (ua lowercase): the documents name
+// no first build with it, and a build without it skips the link and keeps the rest. One that
+// does not say its build and system, or a system with none of them (its browser extension),
+// is taken for a build without them.
 func smproxyApp(ua string) App {
-	var build int
-	var first struct{ anytls, tuic int }
-	known := false
-	if m := smproxyBuild.FindStringSubmatch(ua); m != nil {
-		build, _ = strconv.Atoi(m[1])
-		first, known = smproxyFirst[m[2]]
+	without := App{Family: FamilyOther, NoAnyTLS: true, NoTUIC: true}
+	m := smproxyBuild.FindStringSubmatch(ua)
+	if m == nil {
+		return without
 	}
-	return App{Family: FamilyOther, NoAnyTLS: !known || build < first.anytls, NoTUIC: !known || build < first.tuic}
+	first, ok := smproxyFirst[m[2]]
+	if !ok {
+		return without
+	}
+	build, _ := strconv.Atoi(m[1])
+	return App{Family: FamilyOther, NoAnyTLS: build < first.anytls, NoTUIC: build < first.tuic, MieruLink: true}
 }
 
 // mihomoApp reads a mihomo app's core and features from its User-Agent (lowercase).
@@ -302,19 +309,28 @@ func (a App) Supports(n proto.Needs) bool {
 			return !a.NoTUIC
 		case "anytls":
 			return !a.NoAnyTLS
+		case "mieru":
+			return a.MieruLink
 		}
 	}
 	return false
 }
 
-// For lists the families that get an inbound, for the admin panel.
-func For(n proto.Needs) []Family {
-	out := []Family{}
+// For lists who gets an inbound, for the admin panel: the families, and SMProxy ("smproxy",
+// its catalog id) where it alone of the apps of no family does. The panel calls that family
+// "Shadowrocket and others", which would not be so of Mieru (App.MieruLink).
+func For(n proto.Needs) []string {
+	out := []string{}
 	for _, f := range Families {
-		// A mihomo core of today: what the families can do at best.
+		// A mihomo core of today: what the families can do at best. The apps of no family
+		// count as most of them are, with no MieruLink.
 		if (App{Family: f, Core: Version{99}}).Supports(n) {
-			out = append(out, f)
+			out = append(out, string(f))
 		}
+	}
+	// SMProxy as its builds of today are: every protocol of smproxyFirst and Mieru's link.
+	if !slices.Contains(out, string(FamilyOther)) && (App{Family: FamilyOther, MieruLink: true}).Supports(n) {
+		out = append(out, "smproxy")
 	}
 	return out
 }

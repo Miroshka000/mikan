@@ -213,10 +213,7 @@ func dnsOf(r routing.Resolvers, geo routing.Geodata, via func(group string) (Ref
 				return
 			}
 		}
-		host := res.Host
-		if strings.Contains(host, ":") {
-			host = "[" + host + "]"
-		}
+		host := authorityHost(res.Host)
 		port := func(def int) string {
 			if res.Port != 0 {
 				return host + ":" + strconv.Itoa(res.Port)

@@ -33,11 +33,11 @@ A translation follows the rules of the field it translates: the same length, one
 
 | Platform | Apps on the page |
 |---|---|
-| iPhone | Happ, INCY, Streisand, v2RayTun |
-| Android | Mikan, ClashFest, Happ, INCY, v2RayTun, Hiddify |
-| Windows | Kabosu, Koala Clash, SlothClash, Clash Verge Rev, Hiddify |
-| Mac | Kabosu, Clash Verge Rev, SlothClash, Happ, Hiddify |
-| Linux | Kabosu, SlothClash, Clash Verge Rev, Hiddify |
+| iPhone | Happ, INCY, Streisand, v2RayTun, SMProxy |
+| Android | Mikan, ClashFest, Happ, INCY, v2RayTun, Hiddify, SMProxy |
+| Windows | Kabosu, Koala Clash, SlothClash, Clash Verge Rev, Hiddify, SMProxy |
+| Mac | Kabosu, Clash Verge Rev, SlothClash, Happ, Hiddify, SMProxy |
+| Linux | Kabosu, SlothClash, Clash Verge Rev, Hiddify, SMProxy |
 
 The table shows the default order: the mihomo apps first, since they take everything the subscription has, with mikan's own Mikan and Kabosu ahead of them. The page's settings change the order and which apps show, see [below](#order-download-buttons-and-guides).
 
@@ -45,7 +45,7 @@ The subscription recognizes the app by its User-Agent header and serves the matc
 
 - **Clash apps on mihomo** (Mikan, Kabosu, Koala Clash, Clash Verge, FlClash, ClashFest, SlothClash and others) and Stash get a Clash YAML profile with groups and routes.
 - **Happ and INCY** get whole Xray configs with the panel's routing, DNS and automatic choice, see [the Xray format](/mikan/en/subscriptions/spec/#the-xray-format). The switch is in **Settings → Subscription → Apps**; with it off they get links.
-- **Other Xray apps** (v2RayTun, v2rayNG) and **sing-box apps** (Hiddify, Karing) get a list of links.
+- **Other Xray apps** (v2RayTun, v2rayNG, SMProxy) and **sing-box apps** (Hiddify, Karing) get a list of links. SMProxy also gets TUIC, AnyTLS and Mieru in it, see [The app](/mikan/en/subscriptions/spec/#the-app) in the specification.
 - A browser gets the subscription page.
 
 :::note[New in 0.5.3.0]
@@ -74,7 +74,7 @@ The icon, the buttons and the guide are shared by every page, the groups' pages 
 
 The "Download buttons" switch above the lists turns the buttons off on this page: it shows none and isn't sent their links, while the guides stay. Each page has a switch of its own, a group's page too.
 
-The built-in apps come with buttons of their own: the App Store and Google Play pages and the GitHub releases their developers link, plus F-Droid for ClashFest and the Microsoft Store for Hiddify on Windows. The Russian App Store has no Happ (for iPhone and Mac), INCY, Streisand or Hiddify for Mac; the App Stores of Kazakhstan and Belarus have them. So Happ, INCY and Streisand also get a button with the developer's site, which says how to install them. v2RayTun has no buttons on the iPhone: its App Store page doesn't open. You can replace the buttons of any app with your own, such as a link to your mirror.
+The built-in apps come with buttons of their own: the App Store and Google Play pages and the GitHub releases their developers link, plus F-Droid for ClashFest, the Microsoft Store for Hiddify on Windows and GitLab for SMProxy, where its files are first. The Russian App Store has no Happ (for iPhone and Mac), INCY, Streisand or Hiddify for Mac; the App Stores of Kazakhstan and Belarus have them. So Happ, INCY and Streisand also get a button with the developer's site, which says how to install them. v2RayTun has no buttons on the iPhone: its App Store page doesn't open. You can replace the buttons of any app with your own, such as a link to your mirror.
 
 On the page, "Download" shows under the app's name. With one button and no guide, "Download" opens the link at once; otherwise it opens all the buttons and "Guide" under the row. An app with a guide and no buttons has "Guide" under its name. In the Mini App the links open in the browser.
 

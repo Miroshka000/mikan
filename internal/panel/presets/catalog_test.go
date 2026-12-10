@@ -1,6 +1,7 @@
 package presets_test
 
 import (
+	"slices"
 	"testing"
 
 	"mikan/internal/panel/presets"
@@ -9,9 +10,10 @@ import (
 )
 
 // A preset's catalog entry says what its generated template already says: its type, its
-// network, whether everyone shares one key, and whether only Clash apps (mihomo, Stash) can
-// use it, which the UI marks "Clash only". The entry is written by hand for the UI; this
-// keeps the two from drifting apart.
+// network, whether everyone shares one key, whether only Clash apps (mihomo, Stash) can use
+// it, which the UI marks "Clash only", and whether SMProxy gets it too, as the panel's line of
+// who gets an inbound says (apps.For). The entry is written by hand for the UI; this keeps the
+// two from drifting apart.
 func TestPresetsMatchTheirTemplates(t *testing.T) {
 	others := []apps.App{{Family: apps.FamilyXray}, {Family: apps.FamilySingBox}, {Family: apps.FamilyOther}}
 	for _, p := range presets.All {
@@ -41,6 +43,9 @@ func TestPresetsMatchTheirTemplates(t *testing.T) {
 		}
 		if clashOnly != (p.Apps == "mihomo") {
 			t.Errorf("%s: catalog says apps=%q, but only Clash apps can use it: %v", p.ID, p.Apps, clashOnly)
+		}
+		if smproxy := slices.Contains(apps.For(needs), "smproxy"); p.SMProxy != smproxy {
+			t.Errorf("%s: catalog says smproxy=%v, the panel's line of who gets it %v", p.ID, p.SMProxy, smproxy)
 		}
 	}
 }

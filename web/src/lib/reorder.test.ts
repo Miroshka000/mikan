@@ -1,15 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { moved, withOrder } from "./reorder";
 
-// A platform as full as it gets: six built-in apps and twenty of the admin's (subpage.MaxOwnApps).
-const full = ["mikan", "clashfest", "happ", "incy", "v2raytun", "hiddify", ...Array.from({ length: 20 }, (_, i) => `own-${i}`)];
+// A platform as full as it gets: Android's built-in apps and twenty of the admin's (subpage.MaxOwnApps).
+const full = ["mikan", "clashfest", "happ", "incy", "v2raytun", "hiddify", "smproxy", ...Array.from({ length: 20 }, (_, i) => `own-${i}`)];
 
 describe("moved", () => {
   it("moves one row of a full list and keeps every other in place", () => {
-    const order = moved(full, 25, -1);
-    expect(order).toHaveLength(26);
-    expect(order.slice(23)).toEqual(["own-17", "own-19", "own-18"]);
-    expect(order.slice(0, 23)).toEqual(full.slice(0, 23));
+    const order = moved(full, full.length - 1, -1);
+    expect(order).toHaveLength(full.length);
+    expect(order.slice(-3)).toEqual(["own-17", "own-19", "own-18"]);
+    expect(order.slice(0, -3)).toEqual(full.slice(0, -3));
     expect(moved(full, 0, 1).slice(0, 3)).toEqual(["clashfest", "mikan", "happ"]);
   });
 

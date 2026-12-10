@@ -33,11 +33,11 @@ description: Что видит подписчик по ссылке, какие 
 
 | Платформа | Приложения на странице |
 |---|---|
-| iPhone | Happ, INCY, Streisand, v2RayTun |
-| Android | Mikan, ClashFest, Happ, INCY, v2RayTun, Hiddify |
-| Windows | Kabosu, Koala Clash, SlothClash, Clash Verge Rev, Hiddify |
-| Mac | Kabosu, Clash Verge Rev, SlothClash, Happ, Hiddify |
-| Linux | Kabosu, SlothClash, Clash Verge Rev, Hiddify |
+| iPhone | Happ, INCY, Streisand, v2RayTun, SMProxy |
+| Android | Mikan, ClashFest, Happ, INCY, v2RayTun, Hiddify, SMProxy |
+| Windows | Kabosu, Koala Clash, SlothClash, Clash Verge Rev, Hiddify, SMProxy |
+| Mac | Kabosu, Clash Verge Rev, SlothClash, Happ, Hiddify, SMProxy |
+| Linux | Kabosu, SlothClash, Clash Verge Rev, Hiddify, SMProxy |
 
 В таблице порядок по умолчанию: сначала приложения на mihomo, они берут из подписки всё, а впереди них Mikan и Kabosu, приложения mikan. Порядок и видимость меняются в настройках страницы, см. [ниже](#порядок-кнопки-скачать-и-инструкции).
 
@@ -45,7 +45,7 @@ description: Что видит подписчик по ссылке, какие 
 
 - **Clash-приложения на mihomo** (Mikan, Kabosu, Koala Clash, Clash Verge, FlClash, ClashFest, SlothClash и другие) и Stash получают профиль Clash в YAML с группами и маршрутами.
 - **Happ и INCY** получают целые конфиги Xray с маршрутизацией, DNS и автовыбором панели, см. [формат Xray](/mikan/subscriptions/spec/#формат-xray). Переключатель в **Настройки → Подписка → Приложения**; выключенный, он оставляет им ссылки.
-- **Остальные приложения на Xray** (v2RayTun, v2rayNG) и **на sing-box** (Hiddify, Karing) получают список ссылок.
+- **Остальные приложения на Xray** (v2RayTun, v2rayNG, SMProxy) и **на sing-box** (Hiddify, Karing) получают список ссылок. SMProxy получает в нём ещё и TUIC, AnyTLS и Mieru, см. [Приложение](/mikan/subscriptions/spec/#приложение) в спецификации.
 - Браузер получает страницу подписки.
 
 :::note[С версии 0.5.3.0]
@@ -74,7 +74,7 @@ description: Что видит подписчик по ссылке, какие 
 
 Переключатель «Кнопки «Скачать»» над списками выключает кнопки на этой странице: она их не показывает и не получает их ссылок, инструкции остаются. У каждой страницы, в том числе у страницы группы, переключатель свой.
 
-Встроенные приложения приходят со своими кнопками: страницы в App Store и Google Play и релизы на GitHub, на которые ссылается разработчик, а ещё F-Droid у ClashFest и Microsoft Store у Hiddify на Windows. В российском App Store нет Happ (для iPhone и Mac), INCY, Streisand и Hiddify для Mac, они есть в App Store Казахстана и Беларуси. Поэтому у Happ, INCY и Streisand есть ещё кнопка с сайтом разработчика, где написано, как их поставить. У v2RayTun на iPhone кнопок нет: его страница в App Store не открывается. Кнопки любого приложения можно заменить своими, например ссылкой на своё зеркало.
+Встроенные приложения приходят со своими кнопками: страницы в App Store и Google Play и релизы на GitHub, на которые ссылается разработчик, а ещё F-Droid у ClashFest, Microsoft Store у Hiddify на Windows и GitLab у SMProxy, где его файлы лежат в первую очередь. В российском App Store нет Happ (для iPhone и Mac), INCY, Streisand и Hiddify для Mac, они есть в App Store Казахстана и Беларуси. Поэтому у Happ, INCY и Streisand есть ещё кнопка с сайтом разработчика, где написано, как их поставить. У v2RayTun на iPhone кнопок нет: его страница в App Store не открывается. Кнопки любого приложения можно заменить своими, например ссылкой на своё зеркало.
 
 На странице под названием приложения появляется «Скачать». Если кнопка одна и инструкции нет, «Скачать» сразу открывает ссылку, иначе раскрывает под строкой все кнопки и «Инструкцию». У приложения без кнопок, но с инструкцией, под названием стоит «Инструкция». В Mini App ссылки открываются в браузере.
 

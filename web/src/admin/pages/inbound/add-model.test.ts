@@ -3,6 +3,7 @@ import type { ProtocolSchema } from "../../../api/client";
 import {
   addErrorPaths,
   addPlan,
+  onlyApps,
   portSpans,
   postPort,
   presetReality,
@@ -14,6 +15,14 @@ import {
   type AddForm,
   type AddPlan,
 } from "./add-model";
+
+describe("onlyApps", () => {
+  it("names the apps that alone get a preset's protocol: Clash apps, with SMProxy for Mieru", () => {
+    expect(onlyApps({ apps: "mihomo" })).toBe("clashOnly");
+    expect(onlyApps({ apps: "mihomo", smproxy: true })).toBe("clashAndSMProxy");
+    expect(onlyApps({})).toBeNull();
+  });
+});
 
 describe("portSpans", () => {
   it("reads a port, a range and a list of them", () => {
