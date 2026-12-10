@@ -222,17 +222,7 @@ const WATCHES: [&str; 5] = [
     "mikan-terminal-request.path",
 ];
 
-/// The unit files of a panel or of a node: the same, except that each path unit watches
-/// the request of the one the server runs (the panel's Update button, or the panel asking
-/// a node over its API: data/panel/update/request and data/node/update/request; the same
-/// for a doctor run and a restart, hostreq.rs).
-#[expect(clippy::too_many_lines, reason = "the unit files' texts, one entry each")]
-fn units(panel: bool) -> Vec<(&'static str, String)> {
-    let (dir, from) = if panel { ("panel", "the panel") } else { ("node", "the panel this node belongs to") };
-    vec![
-        (
-            UNIT_NAMES[0],
-            "[Unit]
+const UPDATE_SERVICE: &str = "[Unit]
 Description=mikan: update when automatic updates are on
 After=docker.service network-online.target
 Wants=network-online.target
@@ -244,12 +234,9 @@ Type=oneshot
 # take an hour (DATABASE_LIMIT), with the pull and the backups around it.
 TimeoutStartSec=2h
 ExecStart=/usr/local/bin/mikan update --auto
-"
-            .into(),
-        ),
-        (
-            UNIT_NAMES[1],
-            "[Unit]
+";
+
+const UPDATE_TIMER: &str = "[Unit]
 Description=mikan: look for an update once a day
 
 [Timer]
@@ -259,12 +246,9 @@ Persistent=true
 
 [Install]
 WantedBy=timers.target
-"
-            .into(),
-        ),
-        (
-            UNIT_NAMES[2],
-            "[Unit]
+";
+
+const UPDATE_REQUEST_SERVICE: &str = "[Unit]
 Description=mikan: update asked for in the panel
 After=docker.service
 
@@ -272,27 +256,9 @@ After=docker.service
 Type=oneshot
 TimeoutStartSec=2h
 ExecStart=/usr/local/bin/mikan update --requested
-"
-            .into(),
-        ),
-        (
-            UNIT_NAMES[3],
-            format!(
-                "[Unit]
-Description=mikan: wait for an update request from {from}
+";
 
-[Path]
-PathExists=/opt/mikan/data/{dir}/update/request
-Unit=mikan-update-request.service
-
-[Install]
-WantedBy=paths.target
-"
-            ),
-        ),
-        (
-            UNIT_NAMES[4],
-            "[Unit]
+const DOCTOR_REQUEST_SERVICE: &str = "[Unit]
 Description=mikan: run the server check the panel asked for
 After=docker.service
 
@@ -302,27 +268,9 @@ Type=oneshot
 # unit (and so the next request) for ever.
 TimeoutStartSec=5min
 ExecStart=/usr/local/bin/mikan doctor --requested
-"
-            .into(),
-        ),
-        (
-            UNIT_NAMES[5],
-            format!(
-                "[Unit]
-Description=mikan: wait for a server check request from {from}
+";
 
-[Path]
-PathExists=/opt/mikan/data/{dir}/doctor/request
-Unit=mikan-doctor-request.service
-
-[Install]
-WantedBy=paths.target
-"
-            ),
-        ),
-        (
-            UNIT_NAMES[6],
-            "[Unit]
+const RESTART_REQUEST_SERVICE: &str = "[Unit]
 Description=mikan: restart the containers as the panel asked
 After=docker.service
 
@@ -331,27 +279,9 @@ Type=oneshot
 # It waits its turn behind an update (the one lock), which may take two hours.
 TimeoutStartSec=2h
 ExecStart=/usr/local/bin/mikan restart --requested
-"
-            .into(),
-        ),
-        (
-            UNIT_NAMES[7],
-            format!(
-                "[Unit]
-Description=mikan: wait for a restart request from {from}
+";
 
-[Path]
-PathExists=/opt/mikan/data/{dir}/restart/request
-Unit=mikan-restart-request.service
-
-[Install]
-WantedBy=paths.target
-"
-            ),
-        ),
-        (
-            UNIT_NAMES[8],
-            "[Unit]
+const TERMINAL_REQUEST_SERVICE: &str = "[Unit]
 Description=mikan: one support terminal session, opened by the panel for a live grant
 
 [Service]
@@ -366,24 +296,40 @@ KillMode=control-group
 SendSIGKILL=yes
 TimeoutStopSec=10s
 ExecStart=/usr/local/bin/mikan terminal-agent
-"
-            .into(),
-        ),
-        (
-            UNIT_NAMES[9],
-            format!(
-                "[Unit]
-Description=mikan: wait for a support terminal request from {from}
+";
+
+fn request_path_unit(what: &str, from: &str, dir: &str, path: &str, service: &str) -> String {
+    format!(
+        "[Unit]
+Description=mikan: wait for {what} from {from}
 
 [Path]
-PathExists=/opt/mikan/data/{dir}/support/terminal/request
-Unit=mikan-terminal-request.service
+PathExists=/opt/mikan/data/{dir}/{path}
+Unit={service}
 
 [Install]
 WantedBy=paths.target
 "
-            ),
-        ),
+    )
+}
+
+/// The unit files of a panel or of a node: the same, except that each path unit watches
+/// the request of the one the server runs (the panel's Update button, or the panel asking
+/// a node over its API: data/panel/update/request and data/node/update/request; the same
+/// for a doctor run and a restart, hostreq.rs).
+fn units(panel: bool) -> Vec<(&'static str, String)> {
+    let (dir, from) = if panel { ("panel", "the panel") } else { ("node", "the panel this node belongs to") };
+    vec![
+        (UNIT_NAMES[0], UPDATE_SERVICE.into()),
+        (UNIT_NAMES[1], UPDATE_TIMER.into()),
+        (UNIT_NAMES[2], UPDATE_REQUEST_SERVICE.into()),
+        (UNIT_NAMES[3], request_path_unit("an update request", from, dir, "update/request", UNIT_NAMES[2])),
+        (UNIT_NAMES[4], DOCTOR_REQUEST_SERVICE.into()),
+        (UNIT_NAMES[5], request_path_unit("a server check request", from, dir, "doctor/request", UNIT_NAMES[4])),
+        (UNIT_NAMES[6], RESTART_REQUEST_SERVICE.into()),
+        (UNIT_NAMES[7], request_path_unit("a restart request", from, dir, "restart/request", UNIT_NAMES[6])),
+        (UNIT_NAMES[8], TERMINAL_REQUEST_SERVICE.into()),
+        (UNIT_NAMES[9], request_path_unit("a support terminal request", from, dir, "support/terminal/request", UNIT_NAMES[8])),
     ]
 }
 
