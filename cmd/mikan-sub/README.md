@@ -221,12 +221,15 @@ not expose a loopback-bound metrics server.
 ## Integration checks
 
 ```sh
-docker build -f cmd/mikan-sub/Dockerfile -t mikan-sub:ci .
-python3 test/subrelay/run.py --image mikan-sub:ci
+docker build --build-arg VERSION=ci -t mikan:ci .
+python3 test/subrelay/run.py --image mikan:ci
 ```
 
-The dedicated CI job runs the full standalone Docker build, then real ACME HTTP-01
-orders against a digest-pinned local Pebble CA, using a trusted temporary TLS fixture.
+The dedicated CI job runs the relay from the panel's release image, as `mikan sub` installs
+it: the same container options, no capabilities (a namespaced sysctl opens the low ports),
+the key as a read-only file of the relay's user. It also builds the standalone image above.
+Then it runs real ACME HTTP-01 orders against a digest-pinned local Pebble CA, using a
+trusted temporary TLS fixture.
 It verifies two edges for the same subscription domain, persisted certificates after
 restart, both nodes' offline delivery and recovery, and private metrics. To issue each
 node's certificate, the test deliberately moves the domain's Docker DNS alias to that
