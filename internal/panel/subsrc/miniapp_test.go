@@ -34,7 +34,7 @@ func TestInvoiceFailure(t *testing.T) {
 		{fmt.Errorf("wrapped: %w", billing.ErrTooMany), http.StatusConflict, "too_many_invoices", false},
 		{billing.ErrNotYours, http.StatusConflict, "not_yours", false},
 		{billing.ErrProviderOff, http.StatusConflict, "provider_off", false},
-		{promo.ErrRefundUnsupported, http.StatusConflict, "promo_unavailable", false},
+		{promo.ErrRefundUnsupported, http.StatusConflict, "promo_method", false},
 		{promo.ErrAlreadyApplied, http.StatusConflict, "promo_unavailable", false},
 		{fmt.Errorf("invoice: %w", promo.ErrReservationExpired), http.StatusConflict, "promo_unavailable", false},
 		{fmt.Errorf("%w: yookassa_unreachable", billing.ErrProviderOff), http.StatusBadGateway, "invoice_failed", false}, // billing logged it
@@ -64,6 +64,16 @@ func TestPromoAttemptErrorsDoNotRevealEligibility(t *testing.T) {
 	}
 }
 
+// A discount is paid only in a way that can refund (promo-codes.mdx): one that cannot is told
+// as such, so the buyer picks another. It is checked before the code and says nothing of it.
+func TestPromoMethodIsTold(t *testing.T) {
+	for _, err := range []error{promo.ErrRefundUnsupported, fmt.Errorf("invoice: %w", promo.ErrRefundUnsupported)} {
+		if got := promoAttemptCode(err); got != "promo_method" {
+			t.Errorf("%v answered as %q", err, got)
+		}
+	}
+}
+
 func TestPromoAttemptInternalErrorIsNotHidden(t *testing.T) {
 	if got := promoAttemptCode(errors.New("database is down")); got != "" {
 		t.Errorf("an internal error answered as %q", got)
@@ -74,7 +84,7 @@ func TestPromoAttemptInternalErrorIsNotHidden(t *testing.T) {
 }
 
 func TestPromoErrorsAreGenericAtCheckout(t *testing.T) {
-	for _, err := range []error{promo.ErrNotFound, promo.ErrTariff, promo.ErrMinimum, promo.ErrCurrency, promo.ErrRefundUnsupported} {
+	for _, err := range []error{promo.ErrNotFound, promo.ErrTariff, promo.ErrMinimum, promo.ErrCurrency} {
 		if !promoError(err) || promoAttemptCode(err) != "promo_unavailable" {
 			t.Errorf("%v is not handled as a generic promo error", err)
 		}

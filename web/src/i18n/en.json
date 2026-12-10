@@ -4426,6 +4426,7 @@
     "promoCheckoutDiscount": "Discount: {discount} · total: {total}",
     "promoClear": "Remove",
     "promoUnavailable": "Could not redeem the promo code",
+    "promoMethod": "This way to pay takes no promo codes: pick another one or remove the code",
     "promoTryLater": "Too many promo attempts. Try again in 15 minutes.",
     "rename": "Rename",
     "renameLabel": "Rename {name}",
@@ -6125,7 +6126,7 @@
     "noHistoryFound": "No redemptions match this search.",
     "user": "client",
     "noUser": "no client",
-    "createHint": "A bonus is added at once, a discount applies at checkout. Sums are in the code's currency: rubles or Stars.",
+    "createHint": "A bonus is added at once, a discount applies at checkout. Sums are in the code's currency: rubles or Stars. A discounted invoice is paid only in a way that can refund: Stars or an adapter with refunds, such as YooKassa.",
     "trafficUnit": "GB",
     "daysUnit": "days",
     "status": {

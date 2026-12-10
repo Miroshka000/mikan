@@ -67,6 +67,10 @@ var (
 // RefusalPromo is the code of any refusal of a promo code.
 const RefusalPromo = "promo_unavailable"
 
+// RefusalPromoMethod: the way to pay takes no promo code, as it cannot refund. It is checked
+// before the code and says nothing of it, so it is told apart: the buyer picks another way.
+const RefusalPromoMethod = "promo_method"
+
 // refusals are the errors Refusal tells by their text. One table for the bot and the Mini App,
 // so a new refusal is told the same way on both.
 var refusals = []error{

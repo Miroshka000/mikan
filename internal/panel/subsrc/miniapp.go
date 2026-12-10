@@ -606,8 +606,10 @@ func (h *Handler) shopClosed(ctx context.Context, users []db.User, userID int64,
 
 // promoAttempt is the answer to a code that could not be used. Why a code does not apply is
 // not told: "promo_unavailable" for all of it, so codes cannot be probed (the buyer must not
-// learn which codes exist or who they are for); the admin finds the reason in the log.
-// Anything else is the panel's trouble, logged and answered as such.
+// learn which codes exist or who they are for); the admin finds the reason in the log. A
+// way to pay that takes no code is told as such (billing.Refusal): it is checked before the
+// code and says nothing of it. Anything else is the panel's trouble, logged and answered as
+// such.
 func (h *Handler) promoAttempt(err error) (int, string) {
 	if code := promoAttemptCode(err); code != "" {
 		h.log.Info("mini app: promo code refused", "reason", err)
@@ -618,10 +620,11 @@ func (h *Handler) promoAttempt(err error) (int, string) {
 }
 
 func promoAttemptCode(err error) string {
-	if promoError(err) {
-		return "promo_unavailable"
+	if !promoError(err) {
+		return ""
 	}
-	return ""
+	code, _ := billing.Refusal(err)
+	return code
 }
 
 // invoiceFailure is what the Mini App answers when no invoice could be made. What the buyer

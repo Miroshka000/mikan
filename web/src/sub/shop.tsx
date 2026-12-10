@@ -42,6 +42,7 @@ const FAIL: Record<string, Key> = {
   too_many_invoices: "sub.shopTooMany",
   too_many_subs: "sub.shopTooManySubs",
   promo_unavailable: "sub.promoUnavailable",
+  promo_method: "sub.promoMethod",
   promo_try_later: "sub.promoTryLater",
   trial_used: "sub.trialUsed",
   trial_off: "sub.trialOff",
