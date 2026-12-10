@@ -908,11 +908,17 @@ func (q *Queries) SetUserPool(ctx context.Context, arg SetUserPoolParams) error 
 }
 
 const tariffsLeftWithoutServers = `-- name: TariffsLeftWithoutServers :many
+WITH reach AS (
+  SELECT tn.tariff_id, i.id, i.node_id FROM tariff_nodes tn JOIN inbounds i ON i.node_id = tn.node_id
+  UNION ALL
+  SELECT ti.tariff_id, i.id, i.node_id FROM tariff_inbounds ti JOIN inbounds i ON i.id = ti.inbound_id
+)
 SELECT t.id, t.name FROM tariffs t
 WHERE t.chosen_servers = 1
-  AND NOT EXISTS (SELECT 1 FROM tariff_nodes tn WHERE tn.tariff_id = t.id AND tn.node_id <> $1::BIGINT)
-  AND NOT EXISTS (SELECT 1 FROM tariff_inbounds ti JOIN inbounds i ON i.id = ti.inbound_id
-                  WHERE ti.tariff_id = t.id AND i.id <> $2::BIGINT AND i.node_id <> $1::BIGINT)
+  AND EXISTS (SELECT 1 FROM reach r WHERE r.tariff_id = t.id
+              AND (r.node_id = $1::BIGINT OR r.id = $2::BIGINT))
+  AND NOT EXISTS (SELECT 1 FROM reach r WHERE r.tariff_id = t.id
+                  AND r.node_id <> $1::BIGINT AND r.id <> $2::BIGINT)
 ORDER BY t.id
 `
 
@@ -928,7 +934,10 @@ type TariffsLeftWithoutServersRow struct {
 
 // The tariffs that choose their servers and would have none left without node node_id, or
 // without inbound inbound_id (0: none of either): what a deletion must not do to them, since
-// their users would be left with no server and no word of it.
+// their users would be left with no server and no word of it. A server is a protocol a tariff
+// reaches, chosen alone or on a node chosen whole: a node with nothing on it is none, so the
+// last protocol of a tariff's only node is its last server. A tariff that has no server before
+// the deletion is not left without one by it.
 func (q *Queries) TariffsLeftWithoutServers(ctx context.Context, arg TariffsLeftWithoutServersParams) ([]TariffsLeftWithoutServersRow, error) {
 	rows, err := q.db.QueryContext(ctx, tariffsLeftWithoutServers, arg.NodeID, arg.InboundID)
 	if err != nil {
