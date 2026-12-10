@@ -1,6 +1,7 @@
-// The panel's own node, on the panel's server, as the pages take it. A panel installed alone
-// (MIKAN_LOCAL_NODE=off, local_node false in me) has none that runs: its database may still
-// hold one a backup brought along, which nothing runs and no subscription serves.
+// The panel's own node, on the panel's server, as the pages take it. A panel that runs alone
+// (MIKAN_LOCAL_NODE=off, local_node false in me: installed with --panel-only, or its node taken
+// off with mikan local-node remove) has none that runs: its database may still hold one, taken
+// off or brought along by a backup, which nothing runs and no subscription serves.
 
 type Local = { local: boolean };
 type Health = Local & { enabled: boolean; status: string };
@@ -13,7 +14,7 @@ export function ownNode<T extends Local>(nodes: readonly T[] | undefined, localN
   return localNode ? nodes?.find((n) => n.local) : undefined;
 }
 
-/** An own node that nothing runs: one a backup brought to a panel installed alone. */
+/** An own node that nothing runs: one taken off its server, or one a backup brought to a panel alone. */
 export const idleOwn = (n: Local, localNode: boolean) => n.local && !localNode;
 
 /** The nodes that run, an idle own node left out. */

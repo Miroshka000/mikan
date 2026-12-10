@@ -250,14 +250,21 @@ impl Menu {
         }
     }
 
-    /// The actions of Nodes: a panel alone can put its own node here too.
+    /// The actions of Nodes: a panel alone can put its own node here too, and a panel with its
+    /// node here can take it off.
     fn node_actions(&self) -> &'static [(&'static str, &'static str)] {
-        const ACTIONS: [(&str, &str); 3] = [
+        const ALONE: [(&str, &str); 3] = [
             ("Add a node", "prints the install command with its key"),
             ("New key", "for a node whose key leaked"),
             ("Node on this server", "the panel's own node here; asks first"),
         ];
-        if self.install.kind() == Kind::PanelAlone { &ACTIONS } else { &ACTIONS[..2] }
+        const WITH_NODE: [(&str, &str); 3] =
+            [ALONE[0], ALONE[1], ("Node off this server", "the panel runs alone, the node's protocols stay; asks first")];
+        match self.install.kind() {
+            Kind::PanelAlone => &ALONE,
+            Kind::Panel => &WITH_NODE,
+            Kind::Node => &ALONE[..2],
+        }
     }
 }
 

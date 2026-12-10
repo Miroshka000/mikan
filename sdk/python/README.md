@@ -17,7 +17,7 @@ It needs Python 3.11 or later.
 Make a key in the panel: Settings → Security → API → New key. It looks like `mk_...` and is shown once. The client needs the key and the API address as the panel's API page shows it, `https://<panel>:<port>/<secret path>/api/v1`, with nothing after `/api/v1`.
 
 ```python
-import httpx
+import httpx2
 from mikan_sdk import AuthenticatedClient
 from mikan_sdk.api.users import list_users
 from mikan_sdk.models import ListUsersState
@@ -26,7 +26,7 @@ client = AuthenticatedClient(
     base_url="https://vpn.example.com:8443/SECRET-PATH/api/v1",
     token="mk_...",
     # Without it a request waits for the panel without a limit.
-    timeout=httpx.Timeout(30.0),
+    timeout=httpx2.Timeout(30.0),
 )
 
 with client as client:

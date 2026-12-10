@@ -400,7 +400,8 @@ fn replace_relay(
 }
 
 /// `docker create` of the relay. Its key is a read-only file and the container's environment
-/// holds the file's path only.
+/// holds the file's path only. CI runs the relay with these options (`test/subrelay/run.py`):
+/// change them there too.
 fn relay_args(image: &str, domain: &str, email: &str, upstream: &str, path: &str) -> Vec<String> {
     let acme_mount = format!("type=bind,src={STATE}/{ACME},dst={ACME_MOUNT}");
     let token_mount = format!("type=bind,src={STATE}/{TOKEN_FILE},dst={TOKEN_MOUNT},readonly");

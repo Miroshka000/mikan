@@ -51,7 +51,7 @@ To change a plain setting by hand, edit `config.json` and run `mikan restart`. F
 
 (together with the file's other lines, separated by commas). The values go into `compose.yaml` as they are, so they cannot hold `$`, quotes, spaces, `#` or line breaks: with such a value mikan's commands stop with an error that names the setting. Secrets are changed only through the panel and mikan's commands: `mikan join` on a node changes `node_join`. The `mikan cert proxy <domain>` command sets `MIKAN_ACME_LISTEN` and restarts the node itself.
 
-`"MIKAN_LOCAL_NODE": "off"` (since 0.5.3.0) is written by the installer of a panel without its own node (`mikan install --panel-only`): there is no node container, and the panel makes no own node. Any other value, or no line, means a panel with its own node. A backup keeps this setting, and a restore takes it from the archive. `mikan local-node add` puts a node on the panel's server: the command removes the setting, opens the node's ports in ufw and starts the node. Editing `config.json` by hand and running `mikan restart` opens no ports in ufw. See [Panel only](/mikan/en/start/install/#panel-only).
+`"MIKAN_LOCAL_NODE": "off"` (since 0.5.3.0) is written by the installer of a panel without its own node (`mikan install --panel-only`): there is no node container, and the panel makes no own node. Any other value, or no line, means a panel with its own node. A backup keeps this setting, and a restore takes it from the archive. `mikan local-node add` puts a node on the panel's server: the command removes the setting, opens the node's ports in ufw and starts the node. `mikan local-node remove` (since 0.5.3.1) does the reverse: it writes the setting, removes the node's container and closes its ports in ufw, all but the panel's. Editing `config.json` by hand and running `mikan restart` opens no ports in ufw. See [Panel only](/mikan/en/start/install/#panel-only).
 
 ## Access
 
@@ -85,6 +85,7 @@ To change a plain setting by hand, edit `config.json` and run `mikan restart`. F
 | `mikan inbound add PRESET [--port PORT] [--node N]` | add a connection; without a preset it shows the list |
 | `mikan inbound set NAME --port PORT [--node N]` | change the port, keys and masking stay |
 | `mikan local-node add` | on the server of a panel without its own node: put the node there, see [Panel without its own node](/mikan/en/nodes/nodes/#panel-without-its-own-node) |
+| `mikan local-node remove` | on the server of a panel with its own node: take the node off, the panel runs alone (since 0.5.3.1), see [Take the own node off the panel's server](/mikan/en/nodes/nodes/#take-the-own-node-off-the-panels-server) |
 
 The panel's own node has number 1, and its address and domain are changed in the panel settings. Since 0.5.3.0 the panel can be installed without its own node (`mikan install --panel-only`): `mikan inbound` and `mikan targets` then ask for a node in `--node`.
 

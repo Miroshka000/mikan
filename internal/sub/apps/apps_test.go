@@ -115,6 +115,11 @@ func TestSupports(t *testing.T) {
 		{"HiddifyNext/4.1.1 (android) like ClashMeta v2ray sing-box", []proto.Needs{vision, tuic, anytls}, []proto.Needs{xhttp, pq}, "Hiddify 4 runs sing-box 1.13"},
 		{"Stash/2.8.0", []proto.Needs{vision, tuic, snell}, []proto.Needs{tt, sq}, "Stash reads its own flavor of the newer types"},
 		{"Shadowrocket/2592", []proto.Needs{xhttp, tuic, anytls, ss}, []proto.Needs{tt, snell}, "links only"},
+		{"SMProxy/2.0.5/422-Android", []proto.Needs{xhttp, pq, vision, ss, {Type: "hysteria2"}}, []proto.Needs{tuic, anytls, tt, sq, snell}, "an Android build before SMProxy's TUIC (469) and AnyTLS (557)"},
+		{"SMProxy/3.0.1/557-Android", []proto.Needs{xhttp, pq, vision, tuic, anytls, ss, {Type: "hysteria2"}}, []proto.Needs{tt, sq, snell}, "SMProxy's own Xray core runs AnyTLS and TUIC too"},
+		{"SMProxy/2.0.17/346-iOS", []proto.Needs{vision, tuic}, []proto.Needs{anytls}, "Apple: TUIC from 346, AnyTLS from 421"},
+		{"SMProxy/2.0.2/310-Windows", []proto.Needs{tuic, anytls}, nil, "Windows and Linux: TUIC from 240, AnyTLS from 310"},
+		{"SMProxy/0.1.6/6-BrowserChromium", []proto.Needs{vision}, []proto.Needs{tuic, anytls}, "the browser extension has neither"},
 	}
 	for _, c := range cases {
 		app := DetectApp(c.ua)
@@ -306,7 +311,7 @@ var pinnedUAs = []struct {
 	{"INCY/2.0.8/iOS", App{Family: FamilyXray}, "incy", false, true, true, ""},
 	{"v2rayNG/1.10.20", App{Family: FamilyXray}, "v2rayng", false, false, false, ""},
 	{"v2RayTun/5.1", App{Family: FamilyXray}, "v2raytun", false, false, false, ""},
-	{"SMProxy/2.0.75/", App{Family: FamilyXray}, "smproxy", false, false, false, ""},
+	{"SMProxy/2.0.75/", App{Family: FamilyOther, NoAnyTLS: true, NoTUIC: true}, "smproxy", false, false, false, ""},
 	{"koala-clash/1.4.1", App{Family: FamilyMihomo, Core: Version{1, 19, 30}}, "koala", false, false, false, ""},
 	{"clash-verge/v2.2.3", App{Family: FamilyMihomo}, "verge", false, false, false, ""},
 	{"HiddifyNext/2.5.7 (android) like ClashMeta v2ray sing-box", App{Family: FamilySingBox, Legacy: true}, "hiddify", false, false, false, ""},
@@ -364,7 +369,7 @@ var pinnedUAs = []struct {
 	{"v2raytun/1.0", App{Family: FamilyXray}, "v2raytun", false, false, false, ""},
 	{"v2rayng/1.0", App{Family: FamilyXray}, "v2rayng", false, false, false, ""},
 	{"v2rayn/1.0", App{Family: FamilyXray}, "v2rayn", false, false, false, ""},
-	{"smproxy/1.0", App{Family: FamilyXray}, "smproxy", false, false, false, ""},
+	{"smproxy/1.0", App{Family: FamilyOther, NoAnyTLS: true, NoTUIC: true}, "smproxy", false, false, false, ""},
 	{"onexray/1.0", App{Family: FamilyXray}, "xray", false, false, false, ""},
 	{"v2box/1.0", App{Family: FamilyXray}, "xray", false, false, false, ""},
 	{"simplexray/1.0", App{Family: FamilyXray}, "xray", false, false, false, ""},
@@ -456,6 +461,31 @@ func TestDetectCoreFeatures(t *testing.T) {
 	} {
 		if got := Detect(c.ua, c.os); got != c.want {
 			t.Errorf("%q on %q: %+v, want %+v", c.ua, c.os, got, c.want)
+		}
+	}
+}
+
+// SMProxy came to AnyTLS and TUIC with builds of its own per system (docs.smproxy.io, Link
+// formats): one build short of either has it not, and one that does not say its build or
+// system is taken for an older one.
+func TestSMProxyProtocolsByBuild(t *testing.T) {
+	for ua, want := range map[string][2]bool{ // AnyTLS, TUIC
+		"SMProxy/3.0.1/557-Android":   {true, true},
+		"SMProxy/3.0.0/556-Android":   {false, true},
+		"SMProxy/2.0.9/469-Android":   {false, true},
+		"SMProxy/2.0.9/468-Android":   {false, false},
+		"SMProxy/3.0.2/560-AndroidTV": {true, true},
+		"SMProxy/3.0.35/421-macOS":    {true, true},
+		"SMProxy/3.0.34/420-tvOS":     {false, true},
+		"SMProxy/2.0.16/345-iOS":      {false, false},
+		"SMProxy/2.0.2/309-Linux":     {false, true},
+		"SMProxy/2.0.1/239-Linux":     {false, false},
+		"SMProxy/9.0.0/999-Plan9":     {false, false},
+		"SMProxy/2.0.5":               {false, false},
+	} {
+		a := DetectApp(ua)
+		if a.Family != FamilyOther || a.Supports(proto.Needs{Type: "anytls"}) != want[0] || a.Supports(proto.Needs{Type: "tuic"}) != want[1] {
+			t.Errorf("%s: %+v, want AnyTLS %v TUIC %v", ua, a, want[0], want[1])
 		}
 	}
 }

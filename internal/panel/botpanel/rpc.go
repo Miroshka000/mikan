@@ -90,7 +90,7 @@ func RPCHandler(b tgbot.Backend) http.Handler {
 // "error" with its text.
 func codeOf(err error) tgbot.RPCError {
 	code := model.CodeOf(err)
-	if c, known := billing.Refusal(err); code == "" && known && c == model.RefusalPromo {
+	if code == "" && billing.PromoRefusal(err) != "" {
 		code = model.CodeOf(model.ErrPromo)
 	}
 	if code == "" {

@@ -256,115 +256,131 @@ pub fn execute(plan: &Plan, r: &mut dyn Runner) -> Result<()> {
     Ok(())
 }
 
-#[expect(clippy::too_many_lines, reason = "the move's steps in their order, each resumable from the state it saves")]
 fn run(plan: &Plan, step: Step, st: &mut State, r: &mut dyn Runner) -> Result<()> {
-    let t = &plan.target;
     match step {
-        Step::Check => {
-            let id = r.remote("id -u", None, true).with_context(|| {
-                format!(
-                    "ssh to {t} without a password failed: check that `{}` logs in with your key (ssh-agent works) and knows the host key",
-                    plan.ssh_hint()
-                )
-            })?;
-            st.sudo = id.trim() != "0";
-            let out = r
-                .remote(&as_root(st.sudo, &probe_script()), None, true)
-                .with_context(|| format!("{t} needs the user root, or sudo without a password"))?;
-            let p = parse_probe(&out);
-            if p.node {
-                bail!("{t} is a node of a panel: the panel needs a server of its own");
-            }
-            if p.installed && !plan.force {
-                bail!(
-                    "{t} already has mikan in /opt/mikan: --force replaces its data with this panel's (a copy of them stays in its /opt/mikan/backups)"
-                );
-            }
-            if !p.curl {
-                bail!("{t} has no curl: install it there (apt install curl) and run the move again");
-            }
-            let v = &plan.version;
-            if !release::valid_version(v) {
-                // A local build: no release can be told to be as new as it.
-                if !plan.force {
-                    bail!(
-                        "this panel runs {v:?}, not a release: the move cannot tell whether the new server's release takes its backup. --force moves it anyway"
-                    );
-                }
-                return Ok(());
-            }
-            // The install takes a fresh server to the newest stable release, and updates a
-            // mikan that is there no lower than that.
-            let latest = r.latest_stable().context("cannot read the newest stable release")?;
-            let after = match p.version.filter(|there| p.installed && release::newer(there, &latest)) {
-                Some(there) => there,
-                None => latest,
-            };
-            if release::newer(v, &after) {
-                bail!(
-                    "this panel runs mikan {v}, and {t} would get mikan {after}: a backup goes onto the same release or a newer one. Update the new server to {v} first, then run mikan move --force"
-                );
-            }
-        }
-        Step::Backup => {
-            let file = r.backup()?;
-            let name = file.file_name().and_then(|n| n.to_str()).unwrap_or_default();
-            if !valid_backup_name(name) {
-                bail!("the backup {} has a name the move does not take", file.display());
-            }
-            r.say(&format!("  {}", file.display()));
-            st.backup = Some(file);
-        }
+        Step::Check => run_check(plan, st, r),
+        Step::Backup => run_backup(st, r),
         Step::Install => {
-            r.remote(&as_root(st.sudo, &plan.install_script()), None, false).with_context(|| format!("the install on {t} failed"))?;
+            r.remote(&as_root(st.sudo, &plan.install_script()), None, false)
+                .with_context(|| format!("the install on {} failed", plan.target))?;
+            Ok(())
         }
-        Step::Copy => {
-            let file = st.backup.clone().context("no backup")?;
-            let name = st.name().unwrap_or_default().to_owned();
-            let want = r.sha256(&file)?;
-            if !release::is_sha256_hex(&want) {
-                bail!("the sha256 of {} is {want:?}", file.display());
-            }
-            let out = r
-                .remote(&as_root(st.sudo, &copy_script(&name, &want)), Some(&file), true)
-                .with_context(|| format!("copying the backup to {t} failed"))?;
-            match out.lines().map(str::trim).find(|l| l.starts_with("copy-")) {
-                Some("copy-ok") => st.copied = true,
-                Some("copy-damaged") => {
-                    bail!("the copy on {t} differs from this backup (sha256 {want}): it was damaged on the way and removed")
-                }
-                _ => bail!("copying the backup to {t} did not finish"),
-            }
+        Step::Copy => run_copy(plan, st, r),
+        Step::Restore => run_restore(plan, st, r),
+        Step::Firewall => run_firewall(plan, st, r),
+        Step::StopOld => r.stop_old(),
+    }
+}
+
+fn run_check(plan: &Plan, st: &mut State, r: &mut dyn Runner) -> Result<()> {
+    let t = &plan.target;
+    let id = r.remote("id -u", None, true).with_context(|| {
+        format!(
+            "ssh to {t} without a password failed: check that `{}` logs in with your key (ssh-agent works) and knows the host key",
+            plan.ssh_hint()
+        )
+    })?;
+    st.sudo = id.trim() != "0";
+    let out = r
+        .remote(&as_root(st.sudo, &probe_script()), None, true)
+        .with_context(|| format!("{t} needs the user root, or sudo without a password"))?;
+    let p = parse_probe(&out);
+    if p.node {
+        bail!("{t} is a node of a panel: the panel needs a server of its own");
+    }
+    if p.installed && !plan.force {
+        bail!(
+            "{t} already has mikan in /opt/mikan: --force replaces its data with this panel's (a copy of them stays in its /opt/mikan/backups)"
+        );
+    }
+    if !p.curl {
+        bail!("{t} has no curl: install it there (apt install curl) and run the move again");
+    }
+    let v = &plan.version;
+    if !release::valid_version(v) {
+        // A local build: no release can be told to be as new as it.
+        if !plan.force {
+            bail!(
+                "this panel runs {v:?}, not a release: the move cannot tell whether the new server's release takes its backup. --force moves it anyway"
+            );
         }
-        Step::Restore => {
-            // What the install left there is the panel the backup goes onto.
-            let out = r.remote(&as_root(st.sudo, VERSION_PROBE), None, true)?;
-            let there = parse_version(&out).unwrap_or_default();
-            if release::valid_version(&plan.version) && release::newer(&plan.version, &there) {
-                bail!(
-                    "{t} runs mikan {there:?}, older than this panel's {}: a backup goes onto the same release or a newer one. Update the new server to {} first",
-                    plan.version,
-                    plan.version
-                );
-            }
-            let name = st.name().unwrap_or_default().to_owned();
-            r.remote(&as_root(st.sudo, &format!("{REMOTE_MIKAN} restore -y {REMOTE_BACKUPS}/{name}")), None, false)
-                .with_context(|| format!("the restore on {t} failed"))?;
+        return Ok(());
+    }
+    // The install takes a fresh server to the newest stable release, and updates a
+    // mikan that is there no lower than that.
+    let latest = r.latest_stable().context("cannot read the newest stable release")?;
+    let after = match p.version.filter(|there| p.installed && release::newer(there, &latest)) {
+        Some(there) => there,
+        None => latest,
+    };
+    if release::newer(v, &after) {
+        bail!(
+            "this panel runs mikan {v}, and {t} would get mikan {after}: a backup goes onto the same release or a newer one. Update the new server to {v} first, then run mikan move --force"
+        );
+    }
+    Ok(())
+}
+
+fn run_backup(st: &mut State, r: &mut dyn Runner) -> Result<()> {
+    let file = r.backup()?;
+    let name = file.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+    if !valid_backup_name(name) {
+        bail!("the backup {} has a name the move does not take", file.display());
+    }
+    r.say(&format!("  {}", file.display()));
+    st.backup = Some(file);
+    Ok(())
+}
+
+fn run_copy(plan: &Plan, st: &mut State, r: &mut dyn Runner) -> Result<()> {
+    let t = &plan.target;
+    let file = st.backup.clone().context("no backup")?;
+    let name = st.name().unwrap_or_default().to_owned();
+    let want = r.sha256(&file)?;
+    if !release::is_sha256_hex(&want) {
+        bail!("the sha256 of {} is {want:?}", file.display());
+    }
+    let out = r
+        .remote(&as_root(st.sudo, &copy_script(&name, &want)), Some(&file), true)
+        .with_context(|| format!("copying the backup to {t} failed"))?;
+    match out.lines().map(str::trim).find(|l| l.starts_with("copy-")) {
+        Some("copy-ok") => st.copied = true,
+        Some("copy-damaged") => {
+            bail!("the copy on {t} differs from this backup (sha256 {want}): it was damaged on the way and removed")
         }
-        Step::Firewall => {
-            let out = r
-                .remote(&as_root(st.sudo, &plan.ufw_script()), None, true)
-                .with_context(|| format!("ufw on {t} did not take the rules"))?;
-            if out.lines().any(|l| l.trim() == "ufw-off") {
-                r.say(&format!(
-                    "  ufw is off on {t}: nothing to open there. A firewall in the hoster's panel needs: {}",
-                    plan.ufw_rules().join(" ")
-                ));
-            } else {
-                r.say(&format!("  opened: {}", plan.ufw_rules().join(" ")));
-            }
-        }
-        Step::StopOld => r.stop_old()?,
+        _ => bail!("copying the backup to {t} did not finish"),
+    }
+    Ok(())
+}
+
+fn run_restore(plan: &Plan, st: &State, r: &mut dyn Runner) -> Result<()> {
+    let t = &plan.target;
+    // What the install left there is the panel the backup goes onto.
+    let out = r.remote(&as_root(st.sudo, VERSION_PROBE), None, true)?;
+    let there = parse_version(&out).unwrap_or_default();
+    if release::valid_version(&plan.version) && release::newer(&plan.version, &there) {
+        bail!(
+            "{t} runs mikan {there:?}, older than this panel's {}: a backup goes onto the same release or a newer one. Update the new server to {} first",
+            plan.version,
+            plan.version
+        );
+    }
+    let name = st.name().unwrap_or_default().to_owned();
+    r.remote(&as_root(st.sudo, &format!("{REMOTE_MIKAN} restore -y {REMOTE_BACKUPS}/{name}")), None, false)
+        .with_context(|| format!("the restore on {t} failed"))?;
+    Ok(())
+}
+
+fn run_firewall(plan: &Plan, st: &State, r: &mut dyn Runner) -> Result<()> {
+    let t = &plan.target;
+    let out = r.remote(&as_root(st.sudo, &plan.ufw_script()), None, true).with_context(|| format!("ufw on {t} did not take the rules"))?;
+    if out.lines().any(|l| l.trim() == "ufw-off") {
+        r.say(&format!(
+            "  ufw is off on {t}: nothing to open there. A firewall in the hoster's panel needs: {}",
+            plan.ufw_rules().join(" ")
+        ));
+    } else {
+        r.say(&format!("  opened: {}", plan.ufw_rules().join(" ")));
     }
     Ok(())
 }

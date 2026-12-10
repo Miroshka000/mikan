@@ -141,13 +141,15 @@ func security(q url.Values, p model.Proxy) {
 	}
 	// A self-signed certificate is pinned where the app reads one: Hysteria2's pinSHA256,
 	// Xray's pcs (pinnedPeerCertSha256), next to the insecure flag they need to take a
-	// certificate without a CA at all.
+	// certificate without a CA at all. The TUIC scheme has no pin of its own: SMProxy reads
+	// pinSHA256 there and takes no allow_insecure without it, the other apps the flag alone.
 	switch p.Type {
 	case "hysteria2":
 		q.Set("insecure", "1")
 		q.Set("pinSHA256", t.Pin)
 	case "tuic":
-		q.Set("allow_insecure", "1") // the TUIC link scheme has no pin
+		q.Set("allow_insecure", "1")
+		q.Set("pinSHA256", t.Pin)
 	default:
 		q.Set("allowInsecure", "1")
 		q.Set("insecure", "1")

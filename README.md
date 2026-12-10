@@ -190,6 +190,7 @@ Run `mikan` for the menu, or use the commands directly:
 | `mikan backup` · `restore FILE` | backups in `/opt/mikan/backups` |
 | `mikan node …` · `mikan inbound …` | nodes and protocols |
 | `mikan local-node add` | on a panel installed alone: put its own node on this server |
+| `mikan local-node remove` | on a panel with its own node: take the node off this server, the panel runs alone |
 | `mikan targets scan` · `apply` | REALITY camouflage sites next to the server |
 | `mikan join` | on a node: take a new key from the panel (it asks for the key) |
 | `mikan restart` | restart the containers |

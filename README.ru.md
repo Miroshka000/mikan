@@ -212,6 +212,7 @@ flowchart LR
 | `mikan backup` · `restore FILE` | бэкапы в `/opt/mikan/backups` |
 | `mikan node …` · `mikan inbound …` | ноды и протоколы |
 | `mikan local-node add` | на сервере панели без своей ноды: поставить её туда |
+| `mikan local-node remove` | на сервере панели с её нодой: убрать ноду, панель дальше работает одна |
 | `mikan targets scan` · `apply` | сайты для маскировки REALITY рядом с сервером |
 | `mikan join` | на ноде: взять новый ключ из панели (команда спросит ключ) |
 | `mikan restart` | перезапустить контейнеры |

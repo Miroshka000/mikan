@@ -566,9 +566,74 @@ fn refuse(conn: &mut UnixStream) {
     let _ = conn.write_all(&frame(EXIT, b"{\"code\":null,\"reason\":\"error\"}"));
 }
 
+/// Feeds bytes from the panel into the frame reader and applies each frame to the shell and recording.
+fn handle_panel_frames(frames: &mut FrameReader, data: &[u8], shell: &Shell, rec: &mut Recording, to_shell: &mut Vec<u8>) -> Option<End> {
+    let Ok(list) = frames.feed(data) else {
+        return Some(End::Closed);
+    };
+    for (kind, payload) in list {
+        if kind == RESIZE && payload.len() == 4 {
+            let cols = u16::from_be_bytes([payload[0], payload[1]]).clamp(1, 1000);
+            let rows = u16::from_be_bytes([payload[2], payload[3]]).clamp(1, 1000);
+            shell.resize(cols, rows);
+            if rec.event("r", &format!("{cols}x{rows}")).is_err() {
+                return Some(End::Recording);
+            }
+        } else if kind == DATA {
+            if rec.data(true, &payload).is_err() {
+                return Some(End::Recording);
+            }
+            to_shell.extend_from_slice(&payload);
+        }
+    }
+    None
+}
+
+/// Reads available output from the shell into the recording and outbound buffer.
+fn read_shell(
+    shell: &mut Shell,
+    buf: &mut [u8],
+    rec: &mut Recording,
+    to_conn: &mut Vec<u8>,
+    last: &mut Instant,
+) -> std::result::Result<bool, End> {
+    let (n, state) = read_some(&mut shell.master, buf);
+    if n > 0 {
+        *last = Instant::now();
+        if rec.data(false, &buf[..n]).is_err() {
+            return Err(End::Recording);
+        }
+        to_conn.extend(frame(DATA, &buf[..n]));
+    }
+    Ok(matches!(state, Pump::Gone))
+}
+
+/// Drains whatever output is still buffered in the pty after the shell ends.
+fn drain_shell(shell: &mut Shell, buf: &mut [u8], rec: &mut Recording, to_conn: &mut Vec<u8>) {
+    while let (n, Pump::Open) = read_some(&mut shell.master, buf) {
+        if n == 0 {
+            break;
+        }
+        let _ = rec.data(false, &buf[..n]);
+        to_conn.extend(frame(DATA, &buf[..n]));
+    }
+}
+
+/// Stops the shell, flushes the recording, and sends any pending output plus EXIT to the panel.
+fn finish_session(end: End, shell: &mut Shell, rec: Recording, conn: &mut UnixStream, to_conn: &mut Vec<u8>, out: &mut Outcome) {
+    out.end = end;
+    out.exit_code = shell.kill();
+    rec.finish();
+    // Whatever is left of the output, and the reason, for the panel to show; it may be gone.
+    let _ = conn.set_nonblocking(false);
+    let _ = conn.set_write_timeout(Some(Duration::from_secs(1)));
+    let reason = exit_payload(end, out.exit_code);
+    to_conn.extend(frame(EXIT, reason.as_bytes()));
+    let _ = conn.write_all(to_conn);
+}
+
 /// The session: the shell, the recording and the stream to the panel, until one of the ways
 /// it ends.
-#[expect(clippy::too_many_lines, reason = "the session's one loop over the shell, the recording and the panel's stream")]
 fn session(p: &Params, req: &Request, place: &Place, rec_fd: &OwnedFd, conn: UnixStream, out: &mut Outcome) -> Result<()> {
     let mut conn = conn;
     // No recording, no shell: a session that cannot be written down does not begin.
@@ -627,25 +692,8 @@ fn session(p: &Params, req: &Request, place: &Place, rec_fd: &OwnedFd, conn: Uni
             let (n, state) = read_some(&mut conn, &mut buf);
             if n > 0 {
                 last = Instant::now();
-                match frames.feed(&buf[..n]) {
-                    Ok(list) => {
-                        for (kind, payload) in list {
-                            if kind == RESIZE && payload.len() == 4 {
-                                let cols = u16::from_be_bytes([payload[0], payload[1]]).clamp(1, 1000);
-                                let rows = u16::from_be_bytes([payload[2], payload[3]]).clamp(1, 1000);
-                                shell.resize(cols, rows);
-                                if rec.event("r", &format!("{cols}x{rows}")).is_err() {
-                                    break 'run End::Recording;
-                                }
-                            } else if kind == DATA {
-                                if rec.data(true, &payload).is_err() {
-                                    break 'run End::Recording;
-                                }
-                                to_shell.extend_from_slice(&payload);
-                            }
-                        }
-                    }
-                    Err(_) => break 'run End::Closed,
+                if let Some(end) = handle_panel_frames(&mut frames, &buf[..n], &shell, &mut rec, &mut to_shell) {
+                    break 'run end;
                 }
             }
             if matches!(state, Pump::Gone) {
@@ -657,16 +705,9 @@ fn session(p: &Params, req: &Request, place: &Place, rec_fd: &OwnedFd, conn: Uni
         }
         // The shell: what it printed.
         if !shell_gone && fds[1].revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0 {
-            let (n, state) = read_some(&mut shell.master, &mut buf);
-            if n > 0 {
-                last = Instant::now();
-                if rec.data(false, &buf[..n]).is_err() {
-                    break 'run End::Recording;
-                }
-                to_conn.extend(frame(DATA, &buf[..n]));
-            }
-            if matches!(state, Pump::Gone) {
-                shell_gone = true;
+            match read_shell(&mut shell, &mut buf, &mut rec, &mut to_conn, &mut last) {
+                Ok(gone) => shell_gone = gone,
+                Err(end) => break 'run end,
             }
         }
         if !to_shell.is_empty() && !write_some(&mut shell.master, &mut to_shell) {
@@ -677,13 +718,7 @@ fn session(p: &Params, req: &Request, place: &Place, rec_fd: &OwnedFd, conn: Uni
         }
         if shell_gone || shell.ended() {
             // What the shell printed last is still in the pty.
-            while let (n, Pump::Open) = read_some(&mut shell.master, &mut buf) {
-                if n == 0 {
-                    break;
-                }
-                let _ = rec.data(false, &buf[..n]);
-                to_conn.extend(frame(DATA, &buf[..n]));
-            }
+            drain_shell(&mut shell, &mut buf, &mut rec, &mut to_conn);
             break 'run End::Exited;
         }
         if let Some(end) = stop(place, req) {
@@ -693,15 +728,7 @@ fn session(p: &Params, req: &Request, place: &Place, rec_fd: &OwnedFd, conn: Uni
             break 'run End::Idle;
         }
     };
-    out.end = end;
-    out.exit_code = shell.kill();
-    rec.finish();
-    // Whatever is left of the output, and the reason, for the panel to show; it may be gone.
-    let _ = conn.set_nonblocking(false);
-    let _ = conn.set_write_timeout(Some(Duration::from_secs(1)));
-    let reason = exit_payload(end, out.exit_code);
-    to_conn.extend(frame(EXIT, reason.as_bytes()));
-    let _ = conn.write_all(&to_conn);
+    finish_session(end, &mut shell, rec, &mut conn, &mut to_conn, out);
     Ok(())
 }
 

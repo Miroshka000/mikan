@@ -64,9 +64,10 @@ fn the_access_link_is_drawn_under_its_label() {
 }
 
 // A panel alone has no camouflage sites and no node's logs; its Nodes section can put the
-// panel's own node on this server, after a question. A panel with its node has neither row.
+// panel's own node on this server, after a question, and a panel with its node can take it
+// off the same way.
 #[test]
-fn a_panel_alone_can_take_its_node_from_the_menu() {
+fn the_menu_puts_the_panels_own_node_here_and_takes_it_off() {
     let config = Config::from_env_text("/nonexistent", "MIKAN_VERSION=0.5.3.0\nMIKAN_LOCAL_NODE=off\n").unwrap();
     let mut m = Menu::with(Install { config, node: false });
     assert!(!m.sections.contains(&Section::Sites) && m.sections.contains(&Section::Nodes), "{:?}", m.sections);
@@ -85,18 +86,21 @@ fn a_panel_alone_can_take_its_node_from_the_menu() {
     assert!(rows.iter().any(|r| r.contains("Node on this server")), "{rows:#?}");
     assert!(rows.iter().any(|r| r.contains("panel only 0.5.3.0")), "the title says what runs here: {rows:#?}");
     let with_node = menu_at(Section::Nodes);
-    assert!(with_node.sections.contains(&Section::Sites) && with_node.node_actions().len() == 2);
+    assert!(with_node.sections.contains(&Section::Sites) && with_node.node_actions().len() == 3);
+    assert_eq!(with_node.node_actions()[2].0, "Node off this server");
     assert_eq!(with_node.log_filters(), ["all", "panel", "node"]);
-    // The node came: Nodes stays open, the sites are back, and the third row is gone with the
-    // cursor that was on it.
+    // The node came: Nodes stays open, the sites are back, and the third row takes the node
+    // off again, after its own question.
     m.pick = 2;
     let config = Config::from_env_text("/nonexistent", "MIKAN_VERSION=0.5.3.0\n").unwrap();
     m.use_install(Install { config, node: false });
-    assert_eq!((m.section(), m.pick), (Section::Nodes, 1));
+    assert_eq!((m.section(), m.pick), (Section::Nodes, 2));
     assert!(m.sections.contains(&Section::Sites));
-    m.pick = 2;
     m.enter();
-    assert!(m.prompt.is_none(), "no node to put on a server that has one");
+    assert!(matches!(
+        m.prompt.take(),
+        Some(Prompt::Confirm { question, then: Act::LocalNodeOff }) if question == crate::localnode::REMOVE_QUESTION
+    ));
 }
 
 // The link's own action comes first, under the cursor when Access opens; the three changes

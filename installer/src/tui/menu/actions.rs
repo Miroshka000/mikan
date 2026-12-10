@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 use super::{Menu, Section};
-use crate::config::Config;
+use crate::config::{Config, Kind};
 use crate::lock::{self, Wait};
 use crate::ops;
 use crate::release;
@@ -26,6 +26,8 @@ pub(super) enum Act {
     NodeKey,
     /// The panel's own node on this server (localnode.rs).
     LocalNode,
+    /// The panel's own node off this server (localnode.rs).
+    LocalNodeOff,
     Backup,
     Restore(PathBuf),
     Join,
@@ -133,8 +135,11 @@ impl Menu {
                 self.prompt = match self.pick {
                     0 => text("Name of the node", "its group in subscriptions, like 🇺🇸 USA", Act::NodeName),
                     1 => text("Node ID", "from the list above; the old key stops working", Act::NodeKey),
-                    // The third row is there on a panel alone (node_actions).
-                    2 if self.rows_len() > 2 => ask(localnode::QUESTION, Act::LocalNode),
+                    // The third row puts the panel's own node here, or takes it off (node_actions).
+                    2 if self.rows_len() > 2 => match self.install.kind() {
+                        Kind::Panel => ask(localnode::REMOVE_QUESTION, Act::LocalNodeOff),
+                        _ => ask(localnode::QUESTION, Act::LocalNode),
+                    },
                     _ => None,
                 }
             }
@@ -211,6 +216,14 @@ impl Menu {
                 job(|| {
                     let mut said = Vec::new();
                     localnode::add_here(&mut |l| said.push(l.to_owned()))?;
+                    Ok(said.join("\n"))
+                }),
+            ),
+            Act::LocalNodeOff => (
+                "Node off this server",
+                job(|| {
+                    let mut said = Vec::new();
+                    localnode::remove_here(&mut |l| said.push(l.to_owned()))?;
                     Ok(said.join("\n"))
                 }),
             ),

@@ -101,120 +101,18 @@ fn note(tx: &Sender<Event>, s: Step, text: impl Into<String>) {
     let _ = tx.send(Event::Note(s, text.into()));
 }
 
-#[expect(clippy::too_many_lines, reason = "the install's steps in their order, each reporting to the wizard as it goes")]
 fn run(plan: &Plan, tx: &Sender<Event>) -> StepResult<()> {
     let node = plan.node();
-    step(tx, Step::Packages, || {
-        let start = Instant::now();
-        let mut shown = String::new();
-        while let Some(who) = system::dpkg_holder() {
-            if start.elapsed() > Duration::from_secs(600) {
-                bail!("the package manager has been busy for 10 minutes, {who}: wait for it to finish and run the installer again");
-            }
-            if who != shown {
-                note(tx, Step::Packages, format!("busy, {who}: waiting for it"));
-                shown = who;
-            }
-            thread::sleep(Duration::from_secs(5));
-        }
-        if system::dpkg_unfinished() {
-            note(tx, Step::Packages, "finishing the hoster's half-done package setup");
-            let _ = Command::new("dpkg")
-                .args(["--configure", "-a", "--force-confdef", "--force-confold"])
-                .env("DEBIAN_FRONTEND", "noninteractive")
-                .output();
-        }
-        note(tx, Step::Packages, "free");
-        Ok(())
-    })?;
-
-    step(tx, Step::Docker, || {
-        let log = |l: &str| {
-            let _ = tx.send(Event::Log(l.to_owned()));
-        };
-        match docker::version() {
-            Some(v) if docker::compose_ok() => {
-                note(tx, Step::Docker, format!("Docker {v}"));
-                return Ok(());
-            }
-            Some(v) => {
-                // The distribution's Docker (Ubuntu 22.04's docker.io 24.0.7) has no compose v2.
-                if !plan.replace_docker {
-                    bail!("Docker {v} has no compose v2: agree to replace it in the installer, or add --replace-docker");
-                }
-                note(tx, Step::Docker, format!("Docker {v} has no compose v2: replacing it with Docker CE from Docker's apt repository"));
-                docker::replace(log)?;
-            }
-            None => {
-                note(tx, Step::Docker, "installing Docker CE from Docker's apt repository");
-                docker::install(log)?;
-            }
-        }
-        note(tx, Step::Docker, format!("Docker {} installed", docker::version().unwrap_or_default()));
-        Ok(())
-    })?;
-
-    let (image, version) = step(tx, Step::Image, || {
-        let progress = |p| {
-            let _ = tx.send(Event::Progress(Step::Image, p));
-        };
-        let earlier = plan.resume.then(|| Config::load(DIR).ok()).flatten().and_then(|e| e.get("MIKAN_IMAGE").map(str::to_owned));
-        let image = if let Some(tar) = &plan.image_tar {
-            note(tx, Step::Image, format!("loading {tar}"));
-            docker::load(tar)?
-        } else if let Some(image) = earlier.filter(|i| plan.image.is_none() && docker::image_present(i)) {
-            note(tx, Step::Image, format!("{image}, from the earlier attempt"));
-            image
-        } else if let Some(image) = &plan.image {
-            note(tx, Step::Image, format!("pulling {image}"));
-            docker::pull(image, progress)?;
-            image.clone()
-        } else {
-            let m = release::latest()?;
-            note(tx, Step::Image, format!("mikan {}, signed release", m.version));
-            docker::pull(&m.reference(), progress)?;
-            m.reference()
-        };
-        let version = image_version(&image)?;
-        note(tx, Step::Image, format!("mikan {version}"));
-        if !node {
-            note(tx, Step::Image, "PostgreSQL 18");
-            docker::pull_postgres(progress)?;
-        }
-        Ok((image, version))
-    })?;
+    step(tx, Step::Packages, || wait_packages(tx))?;
+    step(tx, Step::Docker, || ensure_docker(plan, tx))?;
+    let (image, version) = step(tx, Step::Image, || prepare_images(plan, tx))?;
 
     let port80 = port80(plan);
     let acme_port = match &port80 {
         Some(Port80::Front(_, p)) => Some(*p),
         _ => None,
     };
-    let api_port = step(tx, Step::Files, || {
-        let api_port = match &plan.join {
-            Some(key) => {
-                let p = node_port(&image, key)?;
-                // On a continued install the node's own containers may hold the port.
-                if !plan.resume
-                    && let Some(who) = system::port_owner(p, Proto::Tcp)
-                {
-                    bail!("port {p}, where the panel will reach the node, is taken ({who})");
-                }
-                Some(p)
-            }
-            None => None,
-        };
-        // An uninstall keeps the database's volume; its password went with the .env, and a
-        // new one does not open it. The data are never removed for the admin.
-        if !node && !plan.resume && docker::volume_mountpoint(docker::PG_VOLUME)?.is_some() {
-            bail!(
-                "the Docker volume {v} holds the database of an earlier mikan, whose password was in the .env that is gone, so this install cannot open it. To keep those data, put the old .env and compose.yaml back in {DIR} (every mikan backup archive has them) and run the installer again; if they are not needed: docker volume rm {v}, then run the installer again",
-                v = docker::PG_VOLUME
-            );
-        }
-        write_files(plan, &image, &version, api_port, acme_port)?;
-        note(tx, Step::Files, DIR);
-        Ok(api_port)
-    })?;
+    let api_port = step(tx, Step::Files, || prepare_files(plan, tx, &image, &version, acme_port))?;
 
     let creds = if node {
         None
@@ -237,57 +135,8 @@ fn run(plan: &Plan, tx: &Sender<Event>) -> StepResult<()> {
         None => (s, e),
     };
 
-    let acme = step(tx, Step::System, || {
-        let mut done = Vec::new();
-        if plan.tune {
-            done.push(match host::tune() {
-                Ok(()) => "BBR on".to_string(),
-                Err(e) => format!("no BBR ({e})"),
-            });
-        }
-        if plan.firewall {
-            // A node's API port may be opened for its panel's address alone.
-            let port = if node { api_port.filter(|_| plan.panel_ip.is_none()) } else { Some(plan.port) };
-            let opened = host::open(&host::rules(plan.kind(), port)).and_then(|on| match (on, api_port, plan.panel_ip) {
-                (true, Some(p), Some(ip)) => host::allow_from(ip, p).map(|()| true),
-                _ => Ok(on),
-            });
-            // A firewall that does not take a rule is a warning, not the end of the install.
-            done.push(match opened {
-                Ok(true) => "ports open in ufw".to_string(),
-                Ok(false) => "ufw is off".to_string(),
-                Err(e) => format!("ufw did not take the rules ({e}): open the ports yourself"),
-            });
-        }
-        host::install_self()?;
-        done.push(match host::install_units(!node) {
-            Ok(()) => "daily update check".into(),
-            Err(e) => format!("no update timer ({e})"),
-        });
-        // Before the panel starts, so that its first try at the certificate gets through.
-        let acme = match &port80 {
-            Some(Port80::Front(front, port)) => Some(acme::setup(*front, &plan.domain, *port, plan.proxy_rule)),
-            Some(Port80::Other(who)) => Some(acme::Report::other(who)),
-            None => None,
-        };
-        done.extend(acme.as_ref().map(acme::Report::note));
-        note(tx, Step::System, done.join(" · "));
-        Ok(acme)
-    })
-    .map_err(kept)?;
-
-    let hello = step(tx, Step::Start, || {
-        let since = SystemTime::now();
-        docker::up(plan.kind())?;
-        wait_ready(api_port, Duration::from_secs(90))?;
-        note(tx, Step::Start, "running");
-        // A node tells how its first contact with the panel went; a panel has no one to
-        // wait for. What it says never fails the install.
-        let Some(port) = api_port else { return Ok(None) };
-        note(tx, Step::Start, "waiting for the panel to connect");
-        Ok(hello::wait(since, hello::LIMIT).map(|h| hello::lines(&h, Some(port))))
-    })
-    .map_err(kept)?;
+    let acme = step(tx, Step::System, || configure_system(plan, tx, api_port, port80.as_ref())).map_err(kept)?;
+    let hello = step(tx, Step::Start, || start_services(tx, plan.kind(), api_port)).map_err(kept)?;
     // Everything is done: the install is not unfinished any more.
     let _ = fs::remove_file(Path::new(DIR).join(UNFINISHED));
     if plan.join.is_none() {
@@ -307,6 +156,164 @@ fn run(plan: &Plan, tx: &Sender<Event>) -> StepResult<()> {
     let outcome = Outcome { version, node_port, alone, url, login, password, acme, hello, port80 };
     let _ = tx.send(Event::Finished(Box::new(outcome)));
     Ok(())
+}
+
+fn wait_packages(tx: &Sender<Event>) -> Result<()> {
+    let start = Instant::now();
+    let mut shown = String::new();
+    while let Some(who) = system::dpkg_holder() {
+        if start.elapsed() > Duration::from_secs(600) {
+            bail!("the package manager has been busy for 10 minutes, {who}: wait for it to finish and run the installer again");
+        }
+        if who != shown {
+            note(tx, Step::Packages, format!("busy, {who}: waiting for it"));
+            shown = who;
+        }
+        thread::sleep(Duration::from_secs(5));
+    }
+    if system::dpkg_unfinished() {
+        note(tx, Step::Packages, "finishing the hoster's half-done package setup");
+        let _ = Command::new("dpkg")
+            .args(["--configure", "-a", "--force-confdef", "--force-confold"])
+            .env("DEBIAN_FRONTEND", "noninteractive")
+            .output();
+    }
+    note(tx, Step::Packages, "free");
+    Ok(())
+}
+
+fn ensure_docker(plan: &Plan, tx: &Sender<Event>) -> Result<()> {
+    let log = |l: &str| {
+        let _ = tx.send(Event::Log(l.to_owned()));
+    };
+    match docker::version() {
+        Some(v) if docker::compose_ok() => {
+            note(tx, Step::Docker, format!("Docker {v}"));
+            return Ok(());
+        }
+        Some(v) => {
+            // The distribution's Docker (Ubuntu 22.04's docker.io 24.0.7) has no compose v2.
+            if !plan.replace_docker {
+                bail!("Docker {v} has no compose v2: agree to replace it in the installer, or add --replace-docker");
+            }
+            note(tx, Step::Docker, format!("Docker {v} has no compose v2: replacing it with Docker CE from Docker's apt repository"));
+            docker::replace(log)?;
+        }
+        None => {
+            note(tx, Step::Docker, "installing Docker CE from Docker's apt repository");
+            docker::install(log)?;
+        }
+    }
+    note(tx, Step::Docker, format!("Docker {} installed", docker::version().unwrap_or_default()));
+    Ok(())
+}
+
+fn prepare_images(plan: &Plan, tx: &Sender<Event>) -> Result<(String, String)> {
+    let progress = |p| {
+        let _ = tx.send(Event::Progress(Step::Image, p));
+    };
+    let earlier = plan.resume.then(|| Config::load(DIR).ok()).flatten().and_then(|e| e.get("MIKAN_IMAGE").map(str::to_owned));
+    let image = if let Some(tar) = &plan.image_tar {
+        note(tx, Step::Image, format!("loading {tar}"));
+        docker::load(tar)?
+    } else if let Some(image) = earlier.filter(|i| plan.image.is_none() && docker::image_present(i)) {
+        note(tx, Step::Image, format!("{image}, from the earlier attempt"));
+        image
+    } else if let Some(image) = &plan.image {
+        note(tx, Step::Image, format!("pulling {image}"));
+        docker::pull(image, progress)?;
+        image.clone()
+    } else {
+        let m = release::latest()?;
+        note(tx, Step::Image, format!("mikan {}, signed release", m.version));
+        docker::pull(&m.reference(), progress)?;
+        m.reference()
+    };
+    let version = image_version(&image)?;
+    note(tx, Step::Image, format!("mikan {version}"));
+    if !plan.node() {
+        note(tx, Step::Image, "PostgreSQL 18");
+        docker::pull_postgres(progress)?;
+    }
+    Ok((image, version))
+}
+
+fn prepare_files(plan: &Plan, tx: &Sender<Event>, image: &str, version: &str, acme_port: Option<u16>) -> Result<Option<u16>> {
+    let api_port = match &plan.join {
+        Some(key) => {
+            let p = node_port(image, key)?;
+            // On a continued install the node's own containers may hold the port.
+            if !plan.resume
+                && let Some(who) = system::port_owner(p, Proto::Tcp)
+            {
+                bail!("port {p}, where the panel will reach the node, is taken ({who})");
+            }
+            Some(p)
+        }
+        None => None,
+    };
+    // An uninstall keeps the database's volume; its password went with the .env, and a
+    // new one does not open it. The data are never removed for the admin.
+    if !plan.node() && !plan.resume && docker::volume_mountpoint(docker::PG_VOLUME)?.is_some() {
+        bail!(
+            "the Docker volume {v} holds the database of an earlier mikan, whose password was in the .env that is gone, so this install cannot open it. To keep those data, put the old .env and compose.yaml back in {DIR} (every mikan backup archive has them) and run the installer again; if they are not needed: docker volume rm {v}, then run the installer again",
+            v = docker::PG_VOLUME
+        );
+    }
+    write_files(plan, image, version, api_port, acme_port)?;
+    note(tx, Step::Files, DIR);
+    Ok(api_port)
+}
+
+fn configure_system(plan: &Plan, tx: &Sender<Event>, api_port: Option<u16>, port80: Option<&Port80>) -> Result<Option<acme::Report>> {
+    let node = plan.node();
+    let mut done = Vec::new();
+    if plan.tune {
+        done.push(match host::tune() {
+            Ok(()) => "BBR on".to_string(),
+            Err(e) => format!("no BBR ({e})"),
+        });
+    }
+    if plan.firewall {
+        // A node's API port may be opened for its panel's address alone.
+        let port = if node { api_port.filter(|_| plan.panel_ip.is_none()) } else { Some(plan.port) };
+        let opened = host::open(&host::rules(plan.kind(), port)).and_then(|on| match (on, api_port, plan.panel_ip) {
+            (true, Some(p), Some(ip)) => host::allow_from(ip, p).map(|()| true),
+            _ => Ok(on),
+        });
+        // A firewall that does not take a rule is a warning, not the end of the install.
+        done.push(match opened {
+            Ok(true) => "ports open in ufw".to_string(),
+            Ok(false) => "ufw is off".to_string(),
+            Err(e) => format!("ufw did not take the rules ({e}): open the ports yourself"),
+        });
+    }
+    host::install_self()?;
+    done.push(match host::install_units(!node) {
+        Ok(()) => "daily update check".into(),
+        Err(e) => format!("no update timer ({e})"),
+    });
+    // Before the panel starts, so that its first try at the certificate gets through.
+    let acme = match port80 {
+        Some(Port80::Front(front, port)) => Some(acme::setup(*front, &plan.domain, *port, plan.proxy_rule)),
+        Some(Port80::Other(who)) => Some(acme::Report::other(who)),
+        None => None,
+    };
+    done.extend(acme.as_ref().map(acme::Report::note));
+    note(tx, Step::System, done.join(" · "));
+    Ok(acme)
+}
+
+fn start_services(tx: &Sender<Event>, kind: Kind, api_port: Option<u16>) -> Result<Option<Vec<(system::Level, String)>>> {
+    let since = SystemTime::now();
+    docker::up(kind)?;
+    wait_ready(api_port, Duration::from_secs(90))?;
+    note(tx, Step::Start, "running");
+    // A node tells how its first contact with the panel went; a panel has no one to
+    // wait for. What it says never fails the install.
+    let Some(port) = api_port else { return Ok(None) };
+    note(tx, Step::Start, "waiting for the panel to connect");
+    Ok(hello::wait(since, hello::LIMIT).map(|h| hello::lines(&h, Some(port))))
 }
 
 /// The panel's first admin. The password goes in on stdin and nothing secret on the command

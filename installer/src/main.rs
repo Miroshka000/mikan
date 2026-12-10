@@ -197,8 +197,8 @@ enum Cmd {
         #[arg(long, hide = true)]
         requested: bool,
     },
-    /// The panel's own node on this server: add puts it beside a panel installed with
-    /// --panel-only
+    /// The panel's own node on this server: add puts it beside a panel that runs alone
+    /// (--panel-only), remove takes it off
     #[command(subcommand)]
     LocalNode(LocalNodeCmd),
     /// One support terminal session the panel opened for a live grant of the terminal level,
@@ -232,9 +232,17 @@ enum SupportAccessCmd {
 #[derive(Subcommand)]
 enum LocalNodeCmd {
     /// Put the panel's own node on this server: it takes ports 443, 8443 and the spare ports of
-    /// the protocols, opens them in ufw and restarts the panel. There is no way back to a panel
-    /// alone
+    /// the protocols, opens them in ufw and restarts the panel. A node taken off comes back
+    /// with its protocols
     Add {
+        /// Do not ask
+        #[arg(long, short = 'y')]
+        yes: bool,
+    },
+    /// Take the panel's own node off this server: the panel runs alone, the node's protocols
+    /// stay in the panel and serve no client until they are copied to another node, and ports
+    /// 443, 8443 and the protocols' spare ones close in ufw (the panel's own stay open)
+    Remove {
         /// Do not ask
         #[arg(long, short = 'y')]
         yes: bool,
@@ -363,6 +371,7 @@ fn main() -> ExitCode {
         Some(Cmd::Restart { requested: true }) => ops::restart_requested(),
         Some(Cmd::Restart { requested: false }) => ops::restart(),
         Some(Cmd::LocalNode(LocalNodeCmd::Add { yes })) => localnode::add(yes),
+        Some(Cmd::LocalNode(LocalNodeCmd::Remove { yes })) => localnode::remove(yes),
         Some(Cmd::TerminalAgent) => terminal::agent(),
         Some(Cmd::Uninstall { yes }) => {
             if yes || ops::confirm("Stop mikan and remove the mikan command? The data stays in /opt/mikan.") {
@@ -510,8 +519,11 @@ mod tests {
         }
         assert!(matches!(parse(&["local-node", "add"]), Ok(Some(Cmd::LocalNode(LocalNodeCmd::Add { yes: false })))));
         assert!(matches!(parse(&["local-node", "add", "-y"]), Ok(Some(Cmd::LocalNode(LocalNodeCmd::Add { yes: true })))));
-        assert!(parse(&["local-node"]).is_err() && parse(&["local-node", "remove"]).is_err(), "there is no way back");
+        assert!(matches!(parse(&["local-node", "remove"]), Ok(Some(Cmd::LocalNode(LocalNodeCmd::Remove { yes: false })))));
+        assert!(matches!(parse(&["local-node", "remove", "--yes"]), Ok(Some(Cmd::LocalNode(LocalNodeCmd::Remove { yes: true })))));
+        assert!(parse(&["local-node"]).is_err() && parse(&["local-node", "drop"]).is_err());
         assert_eq!(localnode::COMMAND, "mikan local-node add", "what the texts name is the command");
+        assert_eq!(localnode::REMOVE_COMMAND, "mikan local-node remove", "what the texts name is the command");
     }
 
     // on and off as before; the terminal only with a time of a week at most, and only for on.

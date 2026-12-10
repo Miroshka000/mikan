@@ -45,7 +45,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: web/package.json
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -140,7 +140,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: sdk/typescript/package.json
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -249,7 +249,8 @@ jobs:
 
   subscription-edge:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # The release image takes a few minutes when the image job's cache is cold.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -266,12 +267,30 @@ jobs:
           fi
       - name: Check certificate test controls
         run: python3 -m unittest discover -s test/subrelay -p '*_test.py'
+      # The standalone image the relay's README offers still builds; the relay a server runs
+      # is the release image's, tested below.
       - name: Build standalone subscription edge
         run: docker build -f cmd/mikan-sub/Dockerfile -t mikan-sub:ci .
+      # The release image, as the image job builds it (amd64, its layers from that job's
+      # cache): mikan sub runs the relay from it.
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=mirror.gcr.io/moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: mikan:ci
+          build-args: VERSION=ci
+          cache-from: type=gha
       # Pebble issues real test certificates and validates HTTP-01 over Docker DNS.
       # The test uses its own disposable network, accounts, certificates and volumes;
       # no production domains, credentials or public CA requests are involved.
       - name: ACME and two independent subscription edges
-        run: python3 test/subrelay/run.py --image mikan-sub:ci
+        run: python3 test/subrelay/run.py --image mikan:ci
       - name: Broken HTTP-01 must not issue a certificate
-        run: python3 test/subrelay/run.py --image mikan-sub:ci --break-http-01
+        run: python3 test/subrelay/run.py --image mikan:ci --break-http-01

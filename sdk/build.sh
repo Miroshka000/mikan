@@ -99,7 +99,7 @@ build_typescript() {
 
 build_python() {
   stage="$build/python"
-  rm -rf "$stage" "$build/venv"
+  rm -rf "$stage" "$build/venv" "$build/venv-user"
   mkdir -p "$stage"
 
   # The generator and the build tools, from the pinned file with its hashes.
@@ -129,6 +129,16 @@ build_python() {
   # The wheel as a user gets it, not the files beside it: its dependencies are in the venv.
   pip install --quiet --disable-pip-version-check --no-deps --force-reinstall "$dist/mikan_sdk-$py_version-py3-none-any.whl"
   MIKAN_SDK_SPEC="$build/openapi.json" python -I -m unittest discover -s "$here/python/tests" -v
+
+  # The wheel with what it declares alone, as pip installs it for a user: a fresh venv that
+  # imports every module of it. The build's venv holds the generator's dependencies, so a
+  # requirement the wheel misses (httpx2, once) shows here only.
+  python3 -m venv "$build/venv-user"
+  "$build/venv-user/bin/pip" install --quiet --disable-pip-version-check "$dist/mikan_sdk-$py_version-py3-none-any.whl"
+  "$build/venv-user/bin/python" -I -c 'import importlib, pkgutil, mikan_sdk
+for m in pkgutil.walk_packages(mikan_sdk.__path__, "mikan_sdk."):
+    importlib.import_module(m.name)
+print("mikan_sdk imports with its declared dependencies alone")'
 }
 
 mkdir -p "$dist"

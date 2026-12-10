@@ -18,6 +18,10 @@ PYTHON = "python@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57
 TOKEN = "abcdefghijklmnopqrstuvwx"
 # The key the relays sign in to the panel with; panel.py takes this one only.
 RELAY_KEY = "ci-subscription-token"
+# The relay as the installer runs it (installer/src/sub.rs, relay_args): the release image's
+# user, which owns the relay's key and certificates, and where the key file is mounted.
+RELAY_UID = "65532"
+KEY_DIR, KEY_FILE = "/run/secrets", "mikan_sub_token"
 
 
 def tls_handshake(number, context, name="sub.test", timeout=8):
@@ -54,7 +58,7 @@ def require_issuance_failure(probe, *, listener_ready, challenge_failed, seconds
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--image", default="mikan-sub:ci")
+    parser.add_argument("--image", default="mikan:ci", help="the panel's release image, which the installer runs the relay from (mikan sub)")
     parser.add_argument("--break-http-01", action="store_true", help="negative control: certificate issuance must fail with HTTP-01 unreachable")
     args = parser.parse_args()
     prefix = "mikan-sub-test-" + uuid.uuid4().hex[:10]
@@ -71,6 +75,10 @@ def main():
 
     def copy_fixture(name, source, target):
         docker("cp", str(source), name + ":" + target)
+
+    def as_root(volume, at, script, **kwargs):
+        # What the installer does on the host as root, done in the volume the relay mounts.
+        docker("run", "--rm", "-i", "--user", "0", "-v", volume + ":" + at, "--entrypoint", "sh", args.image, "-c", script, **kwargs)
 
     def port(name, number):
         return int(docker("port", name, str(number)).rsplit(":", 1)[1])
@@ -136,24 +144,33 @@ def main():
             copy_fixture(origin, Path(__file__).with_name("panel.py"), "/tmp/panel.py")
             docker("start", origin)
             copy_fixture(origin, cert, "/trust/test-ca.pem")
-            # The first edge reads its key from a file mounted read-only, as the installer sets
-            # it up; the second from the variable that installers before it set.
-            relay_key = directory / "relay-key"
-            relay_key.write_text(RELAY_KEY + "\n")
-            relay_key.chmod(0o644)
-            copy_fixture(origin, relay_key, "/trust/relay-key")
+            # The relays run as the installer starts them: from the release image with the relay
+            # as entrypoint, no capabilities (a namespaced sysctl opens the low ports), the key a
+            # read-only file of the relay's user, the certificates on a volume that user owns.
+            # Only the trust in the test CA, the CA and the circuit's timings are the test's.
+            secret = prefix + "-key"
+            volumes.append(secret)
+            as_root(secret, "/s", "cat > /s/{f} && chown {u}:{u} /s/{f} && chmod 0400 /s/{f}".format(f=KEY_FILE, u=RELAY_UID), input=RELAY_KEY + "\n")
             edges = []
             for index in range(1 if args.break_http_01 else 2):
                 name, volume = prefix + "-edge-" + str(index), prefix + "-acme-" + str(index)
                 volumes.append(volume)
+                as_root(volume, "/a", "chown {u}:{u} /a && chmod 0700 /a".format(u=RELAY_UID))
                 options = ["--network", network]
                 if index == 0:
                     options += ["--network-alias", "sub.test"]
-                key = "MIKAN_SUB_TOKEN_FILE=/test-ca/relay-key" if index == 0 else "MIKAN_SUB_TOKEN=" + RELAY_KEY
-                create(name, *options, "--read-only", "--cap-drop=ALL", "--cap-add=NET_BIND_SERVICE", "-p", "127.0.0.1::443", "-v", volume + ":/data/acme", "-e", key, "-v", trust_volume + ":/test-ca:ro", "-e", "SSL_CERT_FILE=/test-ca/test-ca.pem", args.image, "-upstream", "https://panel.test:8443", "-path", "sub", "-domain", "sub.test", "-acme-directory", "https://pebble:14000/dir", "-failure-threshold", "1", "-retry-delay", "30s", "-metrics-listen", "127.0.0.1:9091")
+                create(name, *options,
+                       "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true", "--pids-limit", "64", "--memory", "512m",
+                       "--sysctl", "net.ipv4.ip_unprivileged_port_start=0", "-p", "127.0.0.1::443",
+                       "-v", volume + ":/data/acme", "-v", secret + ":" + KEY_DIR + ":ro", "-e", "MIKAN_SUB_TOKEN_FILE=" + KEY_DIR + "/" + KEY_FILE,
+                       "-v", trust_volume + ":/test-ca:ro", "-e", "SSL_CERT_FILE=/test-ca/test-ca.pem",
+                       "--entrypoint", "/usr/local/bin/mikan-sub", args.image,
+                       "-domain", "sub.test", "-email", "ci@example.com", "-upstream", "https://panel.test:8443", "-path", "sub", "-data", "/data/acme",
+                       "-acme-directory", "https://pebble:14000/dir", "-failure-threshold", "1", "-retry-delay", "30s", "-metrics-listen", "127.0.0.1:9091")
                 docker("start", name)
                 edges.append((name, port(name, 443)))
-            assert RELAY_KEY not in docker("inspect", edges[0][0]), "docker inspect shows the relay's key"
+            for name, _ in edges:
+                assert RELAY_KEY not in docker("inspect", name), "docker inspect shows the relay's key"
             def profile(number):
                 status, headers, body = fetch(number, issued_trust)
                 assert status == 200 and body == b"proxies: []\n", (status, body)

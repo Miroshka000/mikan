@@ -117,6 +117,11 @@ func TestFetchLimits(t *testing.T) {
 		case <-r.Context().Done():
 		case <-time.After(5 * time.Second):
 		}
+		// Never an answer. Returning would send an empty 200: at its deadline the client closes
+		// the connection with a TLS close alert first, which ends this context, and under load
+		// it could still read that 200 and take it (Go's transport uses a response that races
+		// its own cancel), a download that did not time out.
+		panic(http.ErrAbortHandler)
 	})
 	// The sizes are judged with time to spare: under the race detector making and unpacking
 	// the bomb alone took longer than the slow answer's timeout below, which then won.

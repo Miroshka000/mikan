@@ -82,7 +82,7 @@ for (const user of data.items) console.log(user.id, user.name);
 ```python
 import os
 
-import httpx
+import httpx2
 from mikan_sdk import AuthenticatedClient
 from mikan_sdk.api.users import list_users
 from mikan_sdk.models import ListUsersState
@@ -91,7 +91,7 @@ client = AuthenticatedClient(
     base_url="https://vpn.example.com:8443/SECRET-PATH/api/v1",
     token=os.environ["MIKAN_API_KEY"],
     # Без него запрос ждёт панель без предела.
-    timeout=httpx.Timeout(30.0),
+    timeout=httpx2.Timeout(30.0),
 )
 
 with client as client:

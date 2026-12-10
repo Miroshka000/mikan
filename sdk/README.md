@@ -12,7 +12,7 @@ The Go SDK comes later. How to use them: <https://miroshka000.github.io/mikan/ap
 ## Why these generators
 
 - **TypeScript.** The admin panel's own web client is made from the same spec with the same two tools (`web/src/api`, `pnpm api`), so the SDK's types are the ones the admin UI is checked against, with no second toolchain to learn. openapi-typescript and openapi-fetch are maintained by one team, and openapi-fetch is a thin typed layer over `fetch`: no runtime of its own to keep up with the API.
-- **Python.** openapi-python-client is a maintained generator that produces a plain, typed package: attrs models, an httpx client, a blocking and an asyncio function for every operation, and nothing to install but those two libraries. It is a Python tool, so the build needs no other runtime; OpenAPI Generator, the common alternative, runs on Java.
+- **Python.** openapi-python-client is a maintained generator that produces a plain, typed package: attrs models, an httpx2 client, a blocking and an asyncio function for every operation, and nothing to install but those two libraries. It is a Python tool, so the build needs no other runtime; OpenAPI Generator, the common alternative, runs on Java.
 
 ## How they are made
 

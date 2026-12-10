@@ -247,31 +247,23 @@ fn changed_kind(before: Kind, restored: &Install, say: &mut dyn FnMut(&str)) {
     }
 }
 
-/// Replaces the data with a backup's. The archive is checked first and unpacked aside; the
-/// current data go to a pre-restore archive before anything changes, and a restore that
-/// fails half way puts them back. no_db_snapshot leaves the current PostgreSQL data out of
-/// that archive: a database too broken to dump can still be replaced.
-#[expect(clippy::too_many_lines, reason = "every step of the restore goes back through the one rollback below it")]
-pub fn restore(file: &Path, no_db_snapshot: bool, say: &mut dyn FnMut(&str)) -> Result<()> {
-    let _lock = lock::acquire(Wait::Block, say)?;
-    let install = Install::load()?;
-    let root = Path::new(DIR);
-    let postgres = !install.node && install.config.get("MIKAN_DATABASE_URL").is_some();
-    if !file.is_file() {
-        bail!("no file {}", file.display());
-    }
-    if !install.node && Dir::open(root, "data/panel", false)?.is_none() {
-        bail!("{} is missing", root.join("data/panel").display());
-    }
+/// An unpacked archive fitted to this server; keeps its staging directory alive until `swap`.
+struct Stage {
+    _dir: scratch::Scratch,
+    items: Vec<(PathBuf, &'static str)>,
+}
+
+/// Checks, unpacks and fits a backup archive to this server, returning the staged items.
+fn prepare_archive(root: &Path, file: &Path, install: &Install, postgres: bool, say: &mut dyn FnMut(&str)) -> Result<Stage> {
     say("Checking the archive");
     check_archive(file)?;
-    let stage = new_stage(root)?;
-    extract(file, &stage.0)?;
-    verify_tree(&stage.0, 0)?;
-    drop_leftovers(&stage.0)?;
-    let items = if config::installed(&stage.0) {
-        let mut items = plan(&stage.0)?;
-        let mut archived = archived_settings(&stage.0)?;
+    let dir = new_stage(root)?;
+    extract(file, &dir.0)?;
+    verify_tree(&dir.0, 0)?;
+    drop_leftovers(&dir.0)?;
+    let items = if config::installed(&dir.0) {
+        let mut items = plan(&dir.0)?;
+        let mut archived = archived_settings(&dir.0)?;
         if (archived.get("MIKAN_MODE") == Some("node")) != install.node {
             bail!(
                 "the backup is a {}'s, this server is a {}",
@@ -290,7 +282,7 @@ pub fn restore(file: &Path, no_db_snapshot: bool, say: &mut dyn FnMut(&str)) -> 
         archived.save()?;
         archived.write_legacy()?;
         let keep_compose = items.iter().any(|(_, r)| *r == "compose.yaml");
-        let mut items = plan(&stage.0)?;
+        let mut items = plan(&dir.0)?;
         if !keep_compose {
             items.retain(|(_, r)| *r != "compose.yaml");
         }
@@ -301,35 +293,82 @@ pub fn restore(file: &Path, no_db_snapshot: bool, say: &mut dyn FnMut(&str)) -> 
                 "the archive holds only a panel's PostgreSQL database; this server is a node or still runs SQLite (run mikan update first)"
             );
         }
-        let items = plan_database(&stage.0)?;
+        let items = plan_database(&dir.0)?;
         say("The archive holds only the panel's database: the settings, certificates, adapters and node data stay as they are");
         items
     };
+    Ok(Stage { _dir: dir, items })
+}
+
+/// Brings the previous mikan and payment adapters back up after an early restore failure.
+fn again(install: &Install, say: &mut dyn FnMut(&str)) {
+    let _back = signals::steadfast();
+    if let Err(e) = docker::up(install.kind()) {
+        say(&format!("mikan did not start again: {e:#}"));
+    }
+    if !install.node
+        && let Err(e) = crate::addon::resume(say)
+    {
+        say(&format!("Payment adapters did not start again: {e:#}"));
+    }
+}
+
+/// Applies the swapped backup data, starts mikan and waits for it to become ready.
+fn start_restored(root: &Path, items: &[(PathBuf, &'static str)], postgres: bool, node: bool) -> Result<Install> {
+    // The server as the archive's settings make it: they may bring the panel's own node back,
+    // or take it away (MIKAN_LOCAL_NODE).
+    let restored = Install::load()?;
+    let kind = restored.kind();
+    if postgres {
+        // The backup may carry the compose file of an older mikan: it gets the current one.
+        docker::ensure_compose(root, &restored.config)?;
+        panelfs::layout(root, kind)?;
+        docker::postgres_ready()?;
+        let source = if items.iter().any(|(_, r)| *r == RESTORE_DUMP) { RESTORE_DUMP } else { SQLITE };
+        docker::database(&["restore", &format!("/{source}")])?;
+    } else if node {
+        docker::ensure_compose(root, &restored.config)?;
+        panelfs::layout(root, kind)?;
+    } else {
+        // Back on SQLite with the compose file it went back to, which may mount all of
+        // data/: it is not sealed, and the panel reads its database itself on start.
+        panelfs::own_dirs(root, kind)?;
+    }
+    docker::up(kind)?;
+    setup::wait_ready(restored.node_port(), Duration::from_secs(90))?;
+    Ok(restored)
+}
+
+/// Replaces the data with a backup's. The archive is checked first and unpacked aside; the
+/// current data go to a pre-restore archive before anything changes, and a restore that
+/// fails half way puts them back. no_db_snapshot leaves the current PostgreSQL data out of
+/// that archive: a database too broken to dump can still be replaced.
+pub fn restore(file: &Path, no_db_snapshot: bool, say: &mut dyn FnMut(&str)) -> Result<()> {
+    let _lock = lock::acquire(Wait::Block, say)?;
+    let install = Install::load()?;
+    let root = Path::new(DIR);
+    let postgres = !install.node && install.config.get("MIKAN_DATABASE_URL").is_some();
+    if !file.is_file() {
+        bail!("no file {}", file.display());
+    }
+    if !install.node && Dir::open(root, "data/panel", false)?.is_none() {
+        bail!("{} is missing", root.join("data/panel").display());
+    }
+    let stage = prepare_archive(root, file, &install, postgres, say)?;
 
     let _critical = signals::critical();
-    let again = |say: &mut dyn FnMut(&str)| {
-        let _back = signals::steadfast();
-        if let Err(e) = docker::up(install.kind()) {
-            say(&format!("mikan did not start again: {e:#}"));
-        }
-        if !install.node
-            && let Err(e) = crate::addon::resume(say)
-        {
-            say(&format!("Payment adapters did not start again: {e:#}"));
-        }
-    };
     say("Stopping mikan");
     crate::addon::down();
     // A stop that fails (Ctrl+C ends the command that runs, signals.rs) may have stopped a
     // part of mikan, and the adapters are down: all of it starts again.
     if let Err(e) = docker::compose_run(&["stop"]) {
-        again(say);
+        again(&install, say);
         return Err(e.context("mikan could not be stopped, so nothing was replaced"));
     }
     // With the containers down nothing can swap a directory for a link any more: this is
     // the look that counts (the one before it only fails early).
     if let Err(e) = real_data_dirs(root) {
-        again(say);
+        again(&install, say);
         return Err(e);
     }
     let dump = !(postgres && no_db_snapshot);
@@ -339,7 +378,7 @@ pub fn restore(file: &Path, no_db_snapshot: bool, say: &mut dyn FnMut(&str)) -> 
     let snap = match archive_stopped(root, PRE_RESTORE, dump) {
         Ok(s) => s,
         Err(e) => {
-            again(say);
+            again(&install, say);
             let hint = if dump && postgres {
                 format!(
                     ". If PostgreSQL itself is broken and its current data are not needed, save only the files first: mikan restore --no-db-snapshot {}",
@@ -352,10 +391,10 @@ pub fn restore(file: &Path, no_db_snapshot: bool, say: &mut dyn FnMut(&str)) -> 
         }
     };
     say(&format!("The current data are saved in {}", snap.display()));
-    match swap(root, &items) {
+    match swap(root, &stage.items) {
         Ok(()) => {}
         Err(SwapFailed::Undone(e)) => {
-            again(say);
+            again(&install, say);
             return Err(e.context("the data were not replaced"));
         }
         // Part old, part new: mikan does not start on that.
@@ -366,32 +405,9 @@ pub fn restore(file: &Path, no_db_snapshot: bool, say: &mut dyn FnMut(&str)) -> 
             )));
         }
     }
-    // The server as the archive's settings make it: they may bring the panel's own node back,
-    // or take it away (MIKAN_LOCAL_NODE).
-    let started = (|| -> Result<Install> {
-        let restored = Install::load()?;
-        let kind = restored.kind();
-        if postgres {
-            // The backup may carry the compose file of an older mikan: it gets the current one.
-            docker::ensure_compose(root, &restored.config)?;
-            panelfs::layout(root, kind)?;
-            docker::postgres_ready()?;
-            let source = if items.iter().any(|(_, r)| *r == RESTORE_DUMP) { RESTORE_DUMP } else { SQLITE };
-            docker::database(&["restore", &format!("/{source}")])?;
-        } else if install.node {
-            docker::ensure_compose(root, &restored.config)?;
-            panelfs::layout(root, kind)?;
-        } else {
-            // Back on SQLite with the compose file it went back to, which may mount all of
-            // data/: it is not sealed, and the panel reads its database itself on start.
-            panelfs::own_dirs(root, kind)?;
-        }
-        docker::up(kind)?;
-        setup::wait_ready(restored.node_port(), Duration::from_secs(90))?;
-        Ok(restored)
-    })();
+    let started = start_restored(root, &stage.items, postgres, install.node);
     // A full copy of the database with its secrets: the archive keeps it, data/panel not.
-    if items.iter().any(|(_, r)| *r == RESTORE_DUMP)
+    if stage.items.iter().any(|(_, r)| *r == RESTORE_DUMP)
         && let Some(panel) = Dir::open(root, "data/panel", false).ok().flatten()
         && let Err(e) = panel.discard(panel_name(RESTORE_DUMP))
     {

@@ -41,6 +41,9 @@ type App struct {
 	// FeaturesHeader (DetectRequest).
 	Fragment bool
 	Legacy   bool // Hiddify before 4: sing-box of 2024, before AnyTLS
+	// NoAnyTLS and NoTUIC: a share-link app's build lacks the protocol. SMProxy came to
+	// AnyTLS and TUIC with builds of its own per system (smproxyApp).
+	NoAnyTLS, NoTUIC bool
 	// Whole: the app runs a whole sing-box config, route and DNS too (the official SFA,
 	// SFI, SFM, SFT); the others take its outbounds and route by their own settings.
 	Whole bool
@@ -79,6 +82,9 @@ var (
 	// INCY says "INCY/2.1 Happ": only a User-Agent that begins with Happ's is Happ's.
 	happVersion       = regexp.MustCompile(`^happ/v?(\d+)\.(\d+)\.(\d+)(?:/([^/\s]+))?`)
 	slothclashVersion = regexp.MustCompile(`slothclash/v?(\d+)\.(\d+)\.(\d+)`)
+	// smproxyBuild is SMProxy's User-Agent, "SMProxy/2.0.5/422-Android": its version, the
+	// build that grows on every release, and the system (docs.smproxy.io, Request headers).
+	smproxyBuild = regexp.MustCompile(`^smproxy/[^/]+/(\d+)-(androidtv|android|ios|macos|tvos|windows|linux|browserchromium|browseredge|browserfirefox)$`)
 	// citrusToken is the product token of Citrus, mikan's mihomo fork: "citrus/v1.0.0-beta.3",
 	// or "citrus" alone from an app whose core has not run yet.
 	citrusToken = regexp.MustCompile(`(?:^|\s)citrus(?:/|\s|$)`)
@@ -185,7 +191,37 @@ func Detect(userAgent, deviceOS string) App {
 		}
 		return a
 	}
+	if byID["smproxy"].matches(ua) {
+		return smproxyApp(ua)
+	}
 	return App{Family: FamilyOther}
+}
+
+// smproxyFirst are SMProxy's first builds with AnyTLS and with TUIC, by system
+// (docs.smproxy.io, Link formats and Deep links): a system's build grows on every release,
+// and an Android TV counts as Android.
+var smproxyFirst = map[string]struct{ anytls, tuic int }{
+	"android":   {557, 469},
+	"androidtv": {557, 469},
+	"ios":       {421, 346},
+	"macos":     {421, 346},
+	"tvos":      {421, 346},
+	"windows":   {310, 240},
+	"linux":     {310, 240},
+}
+
+// smproxyApp: SMProxy takes the links of every protocol, AnyTLS and TUIC from the builds
+// that run them (ua lowercase). One that does not say its build and system, or a system with
+// neither (its browser extension), is taken for a build without them.
+func smproxyApp(ua string) App {
+	var build int
+	var first struct{ anytls, tuic int }
+	known := false
+	if m := smproxyBuild.FindStringSubmatch(ua); m != nil {
+		build, _ = strconv.Atoi(m[1])
+		first, known = smproxyFirst[m[2]]
+	}
+	return App{Family: FamilyOther, NoAnyTLS: !known || build < first.anytls, NoTUIC: !known || build < first.tuic}
 }
 
 // mihomoApp reads a mihomo app's core and features from its User-Agent (lowercase).
@@ -260,8 +296,12 @@ func (a App) Supports(n proto.Needs) bool {
 			return false
 		}
 		switch n.Type {
-		case "vless", "trojan", "hysteria2", "tuic", "anytls", "shadowsocks":
+		case "vless", "trojan", "hysteria2", "shadowsocks":
 			return true
+		case "tuic":
+			return !a.NoTUIC
+		case "anytls":
+			return !a.NoAnyTLS
 		}
 	}
 	return false

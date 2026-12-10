@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { Button } from "../components/ui";
 import { t, type Key } from "../i18n";
 import { bytes, money, rubles } from "../lib/format";
+import { buyerEmail } from "./browser-checkout";
 import { okData, postJSON } from "./net";
 
 /** A term of a plan sold for several: its own price; label is "30 days", "3 months". */
@@ -41,6 +42,7 @@ const FAIL: Record<string, Key> = {
   too_many_invoices: "sub.shopTooMany",
   too_many_subs: "sub.shopTooManySubs",
   promo_unavailable: "sub.promoUnavailable",
+  promo_method: "sub.promoMethod",
   promo_try_later: "sub.promoTryLater",
   trial_used: "sub.trialUsed",
   trial_off: "sub.trialOff",
@@ -165,7 +167,7 @@ export function Shop({
     for (const a of adapters) methods.push({ id: a.provider, label: KNOWN[a.provider] ? t(KNOWN[a.provider]!) : a.name, price: rubles(price.rub), receiptEmail: a.receipt_email });
   }
 
-  const emailValid = /^[^\s@]+@[^\s@]+$/.test(email.trim());
+  const emailValid = buyerEmail(email.trim());
   const goName = ready ? data.addons?.find((a) => a.provider === ready.provider)?.name : undefined;
 
   return (

@@ -52,7 +52,7 @@ export function CopyDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
     },
   });
   const reality = inbound?.dest !== undefined;
-  // An own node a panel installed alone does not run takes no copy (copyTargets).
+  // An own node a panel that runs alone does not run takes no copy (copyTargets).
   const { targets, chosen } = copyTargets(nodes.data ?? [], localNode, nodeId);
   const sameNode = chosen === inbound?.node_id;
   const submit = (e: FormEvent) => {

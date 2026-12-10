@@ -86,7 +86,7 @@ func TestPresetsRender(t *testing.T) {
 				t.Fatalf("hy2 client: %s %v", link, m)
 			}
 		case "tuic_v5":
-			if pw, _ := u.User.Password(); u.Scheme != "tuic" || pw != "S3cr3t+/=" || q.Get("allow_insecure") != "1" || m["congestion-controller"] != "bbr" {
+			if pw, _ := u.User.Password(); u.Scheme != "tuic" || pw != "S3cr3t+/=" || q.Get("allow_insecure") != "1" || q.Get("pinSHA256") != "ab12" || m["congestion-controller"] != "bbr" {
 				t.Fatalf("tuic client: %s %v", link, m)
 			}
 		}
@@ -393,7 +393,8 @@ func TestVLESSEncryption(t *testing.T) {
 }
 
 // A self-signed node certificate is pinned in links too: Xray apps read pcs, Hysteria2
-// apps pinSHA256. TUIC links have no pin field.
+// apps pinSHA256, and so does SMProxy on TUIC links, which keep the insecure flag the other
+// apps take.
 func TestSelfSignedLinksCarryThePin(t *testing.T) {
 	in := build.Input{Name: "X", Host: "203.0.113.7", Port: 2083, PinSHA256: "ab12", Keys: keys}
 	for src, want := range map[string]string{
@@ -401,7 +402,7 @@ func TestSelfSignedLinksCarryThePin(t *testing.T) {
 		"type: anytls\n":                                 "pcs=ab12",
 		"type: vless\nws-path: /v\nmikan: {tls: node}\n": "pcs=ab12",
 		"type: hysteria2\n":                              "pinSHA256=ab12",
-		"type: tuic\n":                                   "allow_insecure=1",
+		"type: tuic\n":                                   "pinSHA256=ab12",
 	} {
 		m, link := client(t, mustParse(t, src), in)
 		if !strings.Contains(link, want) || m["fingerprint"] != "ab12" || m["skip-cert-verify"] != false {
