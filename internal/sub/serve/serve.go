@@ -130,9 +130,10 @@ type Config struct {
 	// Page names which of its pages the source shows as the subscription page; 0: its own.
 	// Only the source reads it (Handler.SetPage).
 	Page int64
-	// ConnVersion is the version of what the clients connect to as it was before the rest of
-	// this config was read (the panel's sub_conn_version); 0: the source keeps none. The Mikan
-	// app gets it with its servers' fingerprint (X-Mikan-Conn) and asks whether they changed.
+	// ConnVersion is the version of what the subscription's client connects to as it was before
+	// the rest of this config and the client's servers were read (the panel's sub_conn_version
+	// with the client's own changes); 0: the source keeps none. The Mikan app gets it with its
+	// servers' fingerprint (X-Mikan-Conn) and asks whether they changed.
 	ConnVersion int64
 }
 

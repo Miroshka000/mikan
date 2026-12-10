@@ -19,6 +19,11 @@ DELETE FROM traffic_pools WHERE id = $1;
 -- name: SetInboundPool :exec
 UPDATE inbounds SET pool_id = $1 WHERE id = $2;
 
+-- name: ReleasePoolInbounds :exec
+-- The inbounds of a pool about to be deleted leave it, as the deletion would make them: here
+-- they move the connections' version before the deletion takes the users' rows of the pool.
+UPDATE inbounds SET pool_id = NULL WHERE pool_id = $1;
+
 -- name: SetInboundNoAuto :exec
 UPDATE inbounds SET no_auto = $1 WHERE id = $2;
 

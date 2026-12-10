@@ -35,7 +35,10 @@ import (
 
 // appCall is one request of mikan's own app, past the checks every one of them passes.
 type appCall struct {
-	u    db.User  // the subscription the link's token names
+	u db.User // the subscription the link's token names
+	// conn is the count of the changes of what u may connect to of its own (sub_conn_users), read
+	// with u in one statement: the version of u's servers is made of it (connVersionOf).
+	conn int64
 	own  apps.Own // the app, as X-Mikan-App names it
 	hwid string   // X-Hwid: the device that asks; "" when the app sends none
 	// device is the device the path names (devices/<id>/unbind); 0 for the other endpoints.
@@ -121,7 +124,7 @@ func (h *Handler) serveApp(w http.ResponseWriter, r *http.Request, token, name s
 		server.NotFound(w)
 		return
 	}
-	u, err := h.st.Q.GetUserBySubToken(r.Context(), token)
+	row, err := h.st.Q.GetSubConnUser(r.Context(), token)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		server.NotFound(w)
@@ -132,7 +135,7 @@ func (h *Handler) serveApp(w http.ResponseWriter, r *http.Request, token, name s
 	}
 	h.sweepAppLimits()
 	w.Header().Set("Cache-Control", "no-store")
-	route(h, w, r, appCall{u: u, own: own, hwid: r.Header.Get("X-Hwid"), device: device})
+	route(h, w, r, appCall{u: row.User, conn: row.Conn, own: own, hwid: r.Header.Get("X-Hwid"), device: device})
 }
 
 // sweepAppLimits drops the limiters' idle entries, once a minute.

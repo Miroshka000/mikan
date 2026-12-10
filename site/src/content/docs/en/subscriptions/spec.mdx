@@ -287,10 +287,10 @@ The header goes only with a Clash profile or a list of links. It is not on a sin
 An app whose `X-Mikan-Features` has the word `conn` gets the `X-Mikan-Conn` header with the answer to `GET`: the version of the servers in this very answer.
 
 ```http
-X-Mikan-Conn: 1796256000123.0f9e8d7c6b5a4932
+X-Mikan-Conn: 1796256000123004.0f9e8d7c6b5a4932
 ```
 
-With it the app asks the panel whether its servers changed without fetching the subscription: `GET <link>/app/changes?since=<version>`, see [Mikan and Kabosu apps](/mikan/en/subscriptions/mikan-apps/#for-the-apps-developers). The version is made of the panel's counter of connection changes (a protocol's port and settings, the addresses, a node, the panel's domain) and a fingerprint of this profile's servers, and `changes` answers "changed" only when the servers themselves changed. Keep it whole, as a string.
+With it the app asks the panel whether its servers changed without fetching the subscription: `GET <link>/app/changes?since=<version>`, see [Mikan and Kabosu apps](/mikan/en/subscriptions/mikan-apps/#for-the-apps-developers). The version is made of the panel's counter of connection changes (a protocol's port and settings, the addresses, a node, a plan's and a client group's servers, the panel's domain), the client's own counter of changes (the plan, protocols and group on its card, the modes of its server groups, its switch and term) and a fingerprint of this profile's servers, and `changes` answers "changed" only when the servers themselves changed. Keep it whole, as a string.
 
 The header goes with a profile of any format; with a notice in place of the servers it holds the version of no servers. It is not on an answer to `HEAD`, on a response rule's refusal or on the panel's own failure (`500`). An app that does not ask for `conn` gets the subscription unchanged, header for header.
 

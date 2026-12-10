@@ -26,7 +26,8 @@ const (
 
 // maintain forgets what is too old to matter (daily traffic, the subscriptions' request log
 // and the apps' problem reports by their retention settings, the audit journal, devices nobody
-// has used for 90 days: their keys burn) and moves the subscriptions' lifecycle on.
+// has used for 90 days: their keys burn), folds each client's rows of connection changes into
+// one (sub_conn_users) and moves the subscriptions' lifecycle on.
 func (p *Panel) maintain(ctx context.Context) {
 	now := p.now()
 	if err := p.st.Q.PrunePaymentAccessTraffic(ctx, now.Add(-paymentTrafficKeep).Unix()); err != nil {
@@ -62,6 +63,9 @@ func (p *Panel) maintain(ctx context.Context) {
 	}
 	if err := p.devices.Prune(ctx); err != nil {
 		p.log.Error("prune device pauses and unbinds", "err", err)
+	}
+	if _, err := p.st.Q.CompactSubConnUsers(ctx); err != nil {
+		p.log.Error("compact the clients' counts of connection changes", "err", err)
 	}
 	p.lifecycle(ctx)
 }

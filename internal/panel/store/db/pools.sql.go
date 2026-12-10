@@ -743,6 +743,17 @@ func (q *Queries) PoolUsage(ctx context.Context, arg PoolUsageParams) (PoolUsage
 	return i, err
 }
 
+const releasePoolInbounds = `-- name: ReleasePoolInbounds :exec
+UPDATE inbounds SET pool_id = NULL WHERE pool_id = $1
+`
+
+// The inbounds of a pool about to be deleted leave it, as the deletion would make them: here
+// they move the connections' version before the deletion takes the users' rows of the pool.
+func (q *Queries) ReleasePoolInbounds(ctx context.Context, poolID sql.NullInt64) error {
+	_, err := q.db.ExecContext(ctx, releasePoolInbounds, poolID)
+	return err
+}
+
 const renameTrafficPool = `-- name: RenameTrafficPool :execrows
 UPDATE traffic_pools SET name = $1 WHERE id = $2
 `

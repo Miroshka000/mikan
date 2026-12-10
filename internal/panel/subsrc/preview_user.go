@@ -50,6 +50,12 @@ func (h *Handler) PreviewUser(ctx context.Context, u db.User, in PreviewInput) (
 		return UserPreview{}, err
 	}
 	sub.dry = true
+	// The version of its servers a fetch carries, which an app would hold (Subscription).
+	own, err := h.st.Q.GetSubConnUser(ctx, u.SubToken)
+	if err != nil {
+		return UserPreview{}, err
+	}
+	sub.cfg.ConnVersion = connVersionOf(cfg.ConnVersion, own.Conn)
 	target := "/" + u.SubToken
 	if in.Format != "" {
 		target += "?format=" + url.QueryEscape(in.Format)

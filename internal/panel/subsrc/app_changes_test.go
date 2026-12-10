@@ -204,6 +204,23 @@ func TestAppChangesWaitForAPlace(t *testing.T) {
 	}
 }
 
+// The connections' counter goes first in a client's version: once it moves, the version passes
+// every one before it, whatever count of the client's own changes a restore brought back. The
+// count moves it on its own too, and counts connOwnSpan apart are one. An app can hold it while
+// the counter is the clock's milliseconds, for centuries.
+func TestConnVersionOf(t *testing.T) {
+	if connVersionOf(1796942171739, 0) <= connVersionOf(1796942171738, connOwnSpan-1) {
+		t.Error("a move of the counter does not pass the versions before it")
+	}
+	if connVersionOf(7, 1) == connVersionOf(7, 2) || connVersionOf(7, 3) != connVersionOf(7, 3+connOwnSpan) {
+		t.Error("the count does not tell the client's changes apart")
+	}
+	far := connVersionOf(time.Date(2200, 1, 1, 0, 0, 0, 0, time.UTC).UnixMilli(), connOwnSpan-1)
+	if n, _, ok := serve.ParseConnVersion(serve.ConnVersion(far, nil)); !ok || n != far {
+		t.Errorf("the version of 2200 is %d: %v", far, ok)
+	}
+}
+
 // A node of both configs with another pin is a move; one that came or went is not (its row moved
 // the version).
 func TestConnPinsMoved(t *testing.T) {

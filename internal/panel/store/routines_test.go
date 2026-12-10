@@ -37,7 +37,8 @@ func TestRoutinesComeBackWithTheMigrations(t *testing.T) {
 	if m := missing(); len(m) != 0 {
 		t.Fatalf("a migrated schema lacks %v", m)
 	}
-	for _, q := range []string{"DROP FUNCTION sub_conn_bump() CASCADE", "DROP FUNCTION sub_conn_move()"} {
+	for _, q := range []string{"DROP FUNCTION sub_conn_bump() CASCADE", "DROP FUNCTION sub_conn_user_bump() CASCADE",
+		"DROP FUNCTION sub_conn_term(bigint) CASCADE", "DROP FUNCTION sub_conn_move()"} {
 		if _, err := s.DB.ExecContext(ctx, q); err != nil {
 			t.Fatal(err)
 		}

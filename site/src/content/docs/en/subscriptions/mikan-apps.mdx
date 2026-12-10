@@ -81,12 +81,20 @@ The app asks the panel whether its servers changed and fetches the subscription 
 - a protocol's addresses for clients;
 - a node's address, public host, domain, SNI router modes and the node's switch, and the certificate fingerprint its links carry, once the node serves the new certificate;
 - a client group's own addresses;
+- a plan's and a client group's servers, the client group of a plan;
 - the panel's domain and public host (its own node);
 - the default uTLS fingerprint and the default split of the TLS handshake.
 
+A change of one client reaches its app within the request's wait, up to 20 seconds, and through mikan-sub within half a minute:
+
+- the client's plan and the protocols chosen on its card;
+- the client group on its card;
+- the modes of its server groups: a closed group, a limit of its own;
+- switching the subscription off and on, renewing it after its term is over or in its last week, and an end of the term moved into the past.
+
 This goes for the automatic changes too: moving a blocked port and replacing a REALITY site. It does not matter who made the change: the administrator, the automatic fixes, the server's console or a restore from a backup.
 
-These reach the app with the usual subscription update (hourly by default): a plan's or a client's servers, where the balancer places the client, a node's health in the automatic choice, names, server sections, templates and routing, the device's own keys. Moving a server to another section reaches the app as fast as the changes of the list above when the servers come in another order after it.
+These reach the app with the usual subscription update (hourly by default): where the balancer places the client, a node's health in the automatic choice, the term ending by the clock, the traffic running out and traffic bought on top, names, server sections, templates and routing, the device's own keys. Moving a server to another section reaches the app as fast as the changes of the list above when the servers come in another order after it.
 
 ## For the apps' developers
 
@@ -175,7 +183,7 @@ At most 30 requests a minute from one subscription. The parameters:
 The answer:
 
 ```json
-{"changed":true,"version":"1796256000123.0f9e8d7c6b5a4932","next":0}
+{"changed":true,"version":"1796256000123004.0f9e8d7c6b5a4932","next":0}
 ```
 
 | Field | Meaning |
@@ -184,9 +192,9 @@ The answer:
 | `version` | the version now. Keep it whole, as a string, and pass it in `since` |
 | `next` | how many seconds to wait before the next call: `0` when the request waited or the servers changed; `30` when the request did not wait (`wait=0` or through mikan-sub) |
 
-The version is made of the panel's counter of connection changes and a fingerprint of the servers this app's subscription fetch would get now, without their names and keys. After a change that does not touch this subscription's servers the answer is `changed: false` with the new version: the app does not fetch the subscription for nothing. The check changes nothing of the subscription: no device is bound, the balancer places the client nowhere, the request is not logged.
+The version is made of the panel's counter of connection changes, the client's own counter of changes and a fingerprint of the servers this app's subscription fetch would get now, without their names and keys. After a change that does not touch this subscription's servers the answer is `changed: false` with the new version: the app does not fetch the subscription for nothing. The check changes nothing of the subscription: no device is bound, the balancer places the client nowhere, the request is not logged.
 
-With `wait` above zero and no change, the panel holds the request until the servers change, the time runs out or the panel restarts, and answers at once when they change. Through mikan-sub the request does not wait and is answered at once.
+With `wait` above zero and no change, the panel holds the request until the panel's connections change, the time runs out or the panel restarts, and answers at once when the servers changed. A change of one client (the list in [Connection changes](#connection-changes)) comes with the answer to the next request, and after a request that waited the app asks again at once (`next: 0`). Through mikan-sub the request does not wait and is answered at once.
 
 ### `POST devices/<id>/unbind`
 

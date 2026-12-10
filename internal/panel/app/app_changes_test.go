@@ -2,7 +2,9 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -164,6 +166,140 @@ func TestAppChangesFollowTheServers(t *testing.T) {
 			t.Fatalf("%s: told %s, the fetch carries %s", what, a.Version, got)
 		}
 		v = a.Version
+	}
+}
+
+// What the client may connect to is its servers too: its tariff's, its group's, the protocols its
+// card lists, a server group closed for it, its switch and its term. A change of any of them
+// reaches the app at its next question, whoever wrote it, with the version its next fetch
+// carries. A change of a tariff the client is not on moves the version of every client and
+// changes nothing of this one's servers; one of another client, or of its own term that keeps
+// running (a waiting term slides so), leaves its version as it is.
+func TestAppChangesFollowTheAccess(t *testing.T) {
+	c := newChangesApp(t)
+	ctx := context.Background()
+	q := c.st.Q
+	clock := func() time.Time { return c.now }
+	other, err := domain.NewUsers(c.st, domain.NewPool(c.st, clock), noChanges{}, clock).Create(ctx, domain.CreateInput{Name: "b", TariffID: c.u.TariffID.Int64})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ins, err := q.ListInbounds(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := map[string]int64{}
+	for _, in := range ins {
+		id[in.Name] = in.ID
+	}
+	xhttp, vision, hy2, tuic := id["vless-xhttp"], id["vless-vision"], id["hysteria2"], id["tuic"]
+	tariffs, err := q.ListTariffs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	standard, unlimited := tariffs[1].ID, tariffs[2].ID // the client is on the standard one
+	// TUIC is in a server group, and a client group chose VLESS Vision, before the app fetches.
+	pool, err := q.CreateTrafficPool(ctx, db.CreateTrafficPoolParams{Name: "video", CreatedAt: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := q.SetInboundPool(ctx, db.SetInboundPoolParams{PoolID: sql.NullInt64{Int64: pool.ID, Valid: true}, ID: tuic}); err != nil {
+		t.Fatal(err)
+	}
+	group, err := q.CreateGroup(ctx, db.CreateGroupParams{Name: "friends", Color: "gray", CreatedAt: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := domain.SetGroupServers(ctx, q, group.ID, domain.ServersInput{Inbounds: []int64{vision}}); err != nil {
+		t.Fatal(err)
+	}
+	tariffServers := func(tariff int64, in domain.ServersInput) func() error {
+		return func() error { return domain.SetTariffServers(ctx, q, tariff, in) }
+	}
+	groupServers := func(in domain.ServersInput) func() error {
+		return func() error { return domain.SetGroupServers(ctx, q, group.ID, in) }
+	}
+	poolMode := func(mode string) func() error {
+		return func() error {
+			return q.SetUserPool(ctx, db.SetUserPoolParams{UserID: c.u.ID, PoolID: pool.ID, Mode: mode})
+		}
+	}
+	exec := func(query string, args ...any) func() error {
+		return func() error {
+			_, err := c.st.DB.ExecContext(ctx, query, args...)
+			return err
+		}
+	}
+
+	renewed := c.now.Add(60 * 24 * time.Hour).Unix()
+	// A subscription that cannot connect gets a notice in place of its servers: without it the
+	// servers of one switched off are the same, and only the node turns the client away.
+	if err := settings.Set(ctx, settings.New(q), settings.KeyInactiveServer, true); err != nil {
+		t.Fatal(err)
+	}
+
+	v := c.fetch()
+	for _, step := range []struct {
+		what string
+		do   func() error
+		// changed: the app's servers changed; kept: its version stays too.
+		changed, kept bool
+	}{
+		{"the tariff's servers", tariffServers(standard, domain.ServersInput{Inbounds: []int64{xhttp, tuic}}), true, false},
+		{"a server group closed for the client", poolMode(domain.PoolClosed), true, false},
+		{"the protocols of its card", exec("UPDATE users SET inbounds = $1 WHERE id = $2", fmt.Sprintf("[%d]", hy2), c.u.ID), true, false},
+		{"no protocols of its card", exec("UPDATE users SET inbounds = NULL WHERE id = $1", c.u.ID), true, false},
+		{"a group of its own", func() error { return q.SetUserGroup(ctx, db.SetUserGroupParams{UserID: c.u.ID, GroupID: group.ID}) }, true, false},
+		{"its group's servers", groupServers(domain.ServersInput{Inbounds: []int64{hy2}}), true, false},
+		{"out of its group", func() error { return q.ClearUserGroup(ctx, c.u.ID) }, true, false},
+		{"its tariff's group", func() error {
+			return q.SetTariffGroup(ctx, db.SetTariffGroupParams{TariffID: standard, GroupID: group.ID})
+		}, true, false},
+		{"the group leaves the servers to the tariff", groupServers(domain.ServersInput{All: true}), true, false},
+		{"another tariff", exec("UPDATE users SET tariff_id = $1 WHERE id = $2", unlimited, c.u.ID), true, false},
+		{"the server group open again", poolMode(domain.PoolMain), true, false},
+		{"the servers of a tariff it left", tariffServers(standard, domain.ServersInput{All: true}), false, false},
+		{"switched off", exec("UPDATE users SET status = 'disabled' WHERE id = $1", c.u.ID), true, false},
+		{"switched on", exec("UPDATE users SET status = 'active' WHERE id = $1", c.u.ID), true, false},
+		{"its term over", exec("UPDATE users SET expires_at = 1 WHERE id = $1", c.u.ID), true, false},
+		{"renewed", exec("UPDATE users SET expires_at = $1 WHERE id = $2", renewed, c.u.ID), true, false},
+		{"its term slid on", exec("UPDATE users SET expires_at = expires_at + 600 WHERE id = $1", c.u.ID), false, true},
+		{"another client's protocols", exec("UPDATE users SET inbounds = $1 WHERE id = $2", fmt.Sprintf("[%d]", hy2), other.ID), false, true},
+	} {
+		if err := step.do(); err != nil {
+			t.Fatalf("%s: %v", step.what, err)
+		}
+		a := c.changes("?since=" + url.QueryEscape(v))
+		fetched := c.fetch()
+		if a.Changed != step.changed || a.Version != fetched || (a.Next == 0) != a.Changed || (fetched == v) != step.kept {
+			t.Errorf("%s: %+v, holding %s; the fetch carries %s", step.what, a, v, fetched)
+		}
+		v = fetched
+	}
+}
+
+// A held request waits for the version of every client's connections: a change of its client
+// alone is told by the next question at the latest, which the app asks at once after a hold.
+func TestAppChangesHoldTellsTheClientNext(t *testing.T) {
+	c := newChangesApp(t)
+	if err := settings.Set(context.Background(), settings.New(c.st.Q), settings.KeyInactiveServer, true); err != nil {
+		t.Fatal(err)
+	}
+	v := c.fetch()
+	time.AfterFunc(300*time.Millisecond, func() {
+		if _, err := c.st.DB.ExecContext(context.Background(), "UPDATE users SET status = 'disabled' WHERE id = $1", c.u.ID); err != nil {
+			t.Error(err)
+		}
+	})
+	a := c.changes("?wait=2&since=" + url.QueryEscape(v))
+	if !a.Changed {
+		if a.Next != 0 {
+			t.Fatalf("held: %+v", a)
+		}
+		a = c.changes("?since=" + url.QueryEscape(a.Version))
+	}
+	if !a.Changed || a.Version != c.fetch() {
+		t.Fatalf("the client switched off while held: %+v", a)
 	}
 }
 
