@@ -3,7 +3,8 @@ import type { Schemas } from "../../../api/client";
 import { useInbounds } from "../../../api/hooks";
 import { Button, Field, Segmented, Skeleton } from "../../../components/ui";
 import { t } from "../../../i18n";
-import { byNode, TariffServersTree, type ServersDraft } from "../servers-tree";
+import { byNode, TariffServersTree } from "../servers-tree";
+import type { ServersDraft } from "../servers-tree-model";
 import { ChipFields, type ChipDraft } from "../user-folders";
 import { groupServersBody } from "./model";
 

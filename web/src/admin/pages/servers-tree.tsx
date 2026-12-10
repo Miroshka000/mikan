@@ -1,11 +1,12 @@
 // The servers as a tree, a node and its protocols under it: what a tariff includes, what a
 // server group holds and what a client may use are picked the same way.
-import type { ReactNode } from "react";
-import type { Inbound, Schemas, Tariff } from "../../api/client";
+import { useId, type ReactNode } from "react";
+import type { Inbound } from "../../api/client";
 import { useNodes } from "../../api/hooks";
 import { t } from "../../i18n";
 import { nodeLabel } from "../../lib/node-label";
 import { groupByNode } from "./nodes/protocols-model";
+import { nodeBox, shownNodes, ticked, withInbound, withNode, type NodeState, type ServersDraft } from "./servers-tree-model";
 
 /** A node's id and its protocols, nodes in the order the protocols come. */
 export type NodeInbounds = [number, Inbound[]];
@@ -13,9 +14,6 @@ export type NodeInbounds = [number, Inbound[]];
 export function byNode(inbounds: readonly Inbound[] | undefined): NodeInbounds[] {
   return Array.from(groupByNode(inbounds ?? []), ([id, list]) => [id, [...list]]);
 }
-
-/** How a node's own checkbox stands. */
-export type NodeState = "on" | "off" | "some";
 
 export function ServersTree({
   nodes,
@@ -26,6 +24,7 @@ export function ServersTree({
   aside,
   nodeHint = t("pools.wholeNode"),
   nodeDisabled,
+  emptyHint,
 }: {
   nodes: NodeInbounds[];
   nodeState: (id: number, list: Inbound[]) => NodeState;
@@ -37,7 +36,10 @@ export function ServersTree({
   nodeHint?: string;
   /** A node whose own checkbox has nothing to take. */
   nodeDisabled?: (id: number, list: Inbound[]) => boolean;
+  /** What a node with no protocols shows under its box. */
+  emptyHint?: string;
 }) {
+  const uid = useId();
   const all = useNodes();
   return (
     <div className="flex flex-col gap-2">
@@ -46,6 +48,8 @@ export function ServersTree({
         const label = node ? nodeLabel(node) : `#${id}`;
         const state = nodeState(id, list);
         const off = nodeDisabled?.(id, list) ?? false;
+        const empty = list.length === 0;
+        const emptyId = `${uid}-empty-${id}`;
         return (
           <fieldset key={id} className="panel-soft px-3 py-2">
             <legend className="sr-only">{label}</legend>
@@ -55,6 +59,7 @@ export function ServersTree({
                 className="check"
                 disabled={off}
                 checked={state === "on"}
+                aria-describedby={empty ? emptyId : undefined}
                 ref={(el) => {
                   if (el) el.indeterminate = state === "some";
                 }}
@@ -63,24 +68,30 @@ export function ServersTree({
               <span className="min-w-0 flex-1 truncate">{label}</span>
               <span className="text-xs font-normal text-[var(--ink-500)]">{nodeHint}</span>
             </label>
-            <ul className="border-t border-[var(--hairline)] pt-1">
-              {list.map((i) => (
-                <li key={i.id}>
-                  <label className="flex items-center gap-2 py-1.5 pl-6 text-[13px]">
-                    <input type="checkbox" className="check" checked={checked(i)} onChange={(e) => onInbound(i, list, e.target.checked)} />
-                    <span className="min-w-0 flex-1 truncate">
-                      {i.sub_name || i.title}
-                      <span className="text-xs text-[var(--ink-500)]">
-                        {" "}
-                        · {i.port}/{i.network}
-                        {i.enabled ? "" : ` · ${t("servers.off")}`}
+            {empty ? (
+              <p id={emptyId} className="border-t border-[var(--hairline)] py-2 pl-6 text-xs text-[var(--ink-500)]">
+                {emptyHint}
+              </p>
+            ) : (
+              <ul className="border-t border-[var(--hairline)] pt-1">
+                {list.map((i) => (
+                  <li key={i.id}>
+                    <label className="flex items-center gap-2 py-1.5 pl-6 text-[13px]">
+                      <input type="checkbox" className="check" checked={checked(i)} onChange={(e) => onInbound(i, list, e.target.checked)} />
+                      <span className="min-w-0 flex-1 truncate">
+                        {i.sub_name || i.title}
+                        <span className="text-xs text-[var(--ink-500)]">
+                          {" "}
+                          · {i.port}/{i.network}
+                          {i.enabled ? "" : ` · ${t("servers.off")}`}
+                        </span>
                       </span>
-                    </span>
-                    {aside?.(i)}
-                  </label>
-                </li>
-              ))}
-            </ul>
+                      {aside?.(i)}
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            )}
           </fieldset>
         );
       })}
@@ -88,49 +99,24 @@ export function ServersTree({
   );
 }
 
-/** What a tariff includes as the form holds it: every server, or the chosen nodes (whole,
- * with the protocols added to them later) and protocols. */
-export type ServersDraft = { all: boolean; nodes: Set<number>; inbounds: Set<number> };
-
-export function serversDraftOf(s: Tariff["servers"] | undefined): ServersDraft {
-  return { all: s?.all ?? true, nodes: new Set(s?.nodes ?? []), inbounds: new Set(s?.inbounds ?? []) };
-}
-
-export function serversBody(d: ServersDraft): Schemas["ServersBody"] {
-  return d.all ? { all: true } : { all: false, nodes: [...d.nodes], inbounds: [...d.inbounds] };
-}
-
-/** The tariff's chosen servers in a tree: a node ticked is whole, a protocol ticked alone is
- * just that one; unticking one protocol of a whole node keeps the rest of it ticked. */
+/**
+ * The servers a tariff or a client group chose, in a tree. A node ticked is whole, the protocols
+ * added to it later included; so is a node once every protocol of it is ticked, its only one too.
+ * A protocol ticked while another of its node is not is just that one; unticking one protocol of
+ * a whole node keeps the others, each alone. A node chosen whole that has no protocols now shows
+ * too, so that it can be seen and unticked. What was saved shows as saved: a node's protocols
+ * saved one by one stay so until a box of that node is clicked.
+ */
 export function TariffServersTree({ nodes, value, onChange }: { nodes: NodeInbounds[]; value: ServersDraft; onChange: (d: ServersDraft) => void }) {
-  const set = (f: (d: ServersDraft) => void) => {
-    const next = { all: false, nodes: new Set(value.nodes), inbounds: new Set(value.inbounds) };
-    f(next);
-    onChange(next);
-  };
   return (
     <ServersTree
-      nodes={nodes}
-      nodeState={(id, list) => (value.nodes.has(id) ? "on" : list.some((i) => value.inbounds.has(i.id)) ? "some" : "off")}
-      onNode={(id, list, on) =>
-        set((d) => {
-          for (const i of list) d.inbounds.delete(i.id);
-          if (on) d.nodes.add(id);
-          else d.nodes.delete(id);
-        })
-      }
-      checked={(i) => value.nodes.has(i.node_id) || value.inbounds.has(i.id)}
-      onInbound={(i, list, on) =>
-        set((d) => {
-          if (on) {
-            d.inbounds.add(i.id);
-            return;
-          }
-          if (d.nodes.delete(i.node_id)) for (const x of list) if (x.id !== i.id) d.inbounds.add(x.id);
-          d.inbounds.delete(i.id);
-        })
-      }
+      nodes={shownNodes(nodes, value)}
+      nodeState={(id, list) => nodeBox(value, id, list)}
+      onNode={(id, list, on) => onChange(withNode(value, id, list, on))}
+      checked={(i) => ticked(value, i)}
+      onInbound={(i, list, on) => onChange(withInbound(value, i, list, on))}
       nodeHint={t("servers.wholeNode")}
+      emptyHint={t("servers.emptyNode")}
     />
   );
 }

@@ -3,7 +3,7 @@
 // tariff's, and the card's own protocols stay over both.
 import type { Inbound, Schemas } from "../../../api/client";
 import { serversHas } from "../sale-rules";
-import type { ServersDraft } from "../servers-tree";
+import type { ServersDraft } from "../servers-tree-model";
 
 export type Group = Schemas["GroupView"];
 

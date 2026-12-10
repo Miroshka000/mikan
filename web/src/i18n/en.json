@@ -7071,6 +7071,7 @@
     "off": "off",
     "asTariff": "As in the plan",
     "notAsTariff": "A list of their own, not as in the plan: changes of the plan do not reach it.",
+    "emptyNode": "No protocols yet: new ones come in on their own.",
     "notInTariff": "not in the plan",
     "groupClosed": "group \"{name}\" not included",
     "view": {
