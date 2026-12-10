@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { Button } from "../components/ui";
 import { t, type Key } from "../i18n";
 import { bytes, money, rubles } from "../lib/format";
+import { buyerEmail } from "./browser-checkout";
 import { okData, postJSON } from "./net";
 
 /** A term of a plan sold for several: its own price; label is "30 days", "3 months". */
@@ -165,7 +166,7 @@ export function Shop({
     for (const a of adapters) methods.push({ id: a.provider, label: KNOWN[a.provider] ? t(KNOWN[a.provider]!) : a.name, price: rubles(price.rub), receiptEmail: a.receipt_email });
   }
 
-  const emailValid = /^[^\s@]+@[^\s@]+$/.test(email.trim());
+  const emailValid = buyerEmail(email.trim());
   const goName = ready ? data.addons?.find((a) => a.provider === ready.provider)?.name : undefined;
 
   return (

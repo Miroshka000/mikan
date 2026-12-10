@@ -10,6 +10,14 @@ type SavedCheckout = Checkout & { startedAt?: number; doneAt?: number };
 
 /** The outcomes after which nothing is paid or applied any more. */
 export const ENDED_STATUSES: readonly string[] = ["failed", "expired", "refunded", "missing"];
+
+/**
+ * Whether s is an address the panel takes for the buyer (billing's buyerEmail): a domain
+ * without a dot ("name@gmail", a typo) would never get the letter with the link.
+ */
+export function buyerEmail(s: string): boolean {
+  return /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/.test(s);
+}
 /** How long a checkout is kept from its start: the panel expires an unpaid invoice after a day. */
 const KEEP_MS = 48 * 3_600_000;
 /** How long an applied one is kept after its link first showed: enough to come back after a reload. */

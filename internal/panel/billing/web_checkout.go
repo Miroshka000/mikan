@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/mail"
+	"slices"
 	"strings"
 	"time"
 
@@ -52,6 +53,17 @@ func webPayload(key string) (string, error) {
 	return webPayloadPrefix + tokenHash(key), nil
 }
 
+// buyerEmail: a plain address a letter can reach. net/mail takes a domain without a dot
+// ("name@gmail", a typo), and the buyer of a new subscription would never get its link.
+func buyerEmail(s string) bool {
+	addr, err := mail.ParseAddress(s)
+	if len(s) > 254 || err != nil || addr.Address != s {
+		return false
+	}
+	labels := strings.Split(s[strings.LastIndexByte(s, '@')+1:], ".")
+	return len(labels) > 1 && !slices.Contains(labels, "")
+}
+
 func (s *Service) webAvailable(ctx context.Context, cfg Config) Available {
 	if !cfg.Enabled || !cfg.Website {
 		return Available{}
@@ -85,11 +97,8 @@ func (s *Service) WebInvoice(ctx context.Context, order WebOrder) (db.Payment, e
 		return db.Payment{}, err
 	}
 	email := strings.TrimSpace(order.Email)
-	if email != "" {
-		addr, err := mail.ParseAddress(email)
-		if len(email) > 254 || err != nil || addr.Address != email {
-			return db.Payment{}, ErrCheckoutEmail
-		}
+	if email != "" && !buyerEmail(email) {
+		return db.Payment{}, ErrCheckoutEmail
 	}
 	if model.AddonID(order.Provider) == "" || s.d.CheckoutBase == nil {
 		return db.Payment{}, ErrProviderOff

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { remember, savedCheckout, settle } from "./browser-checkout";
+import { buyerEmail, remember, savedCheckout, settle } from "./browser-checkout";
 
 const root = "https://store.example/sub/shop";
 const purchase = { key: "a".repeat(64), subToken: "", reference: "c".repeat(64) };
@@ -82,5 +82,12 @@ test("a checkout that ended otherwise is forgotten at once; one whose invoice ca
     remember(root, purchase, "start", start);
     settle(root, purchase, { status }, start + HOUR);
     expect(savedCheckout(root, "", purchase.reference, start + HOUR)).toBeNull();
+  }
+});
+
+test("the buyer's address needs a dot in its domain, as the panel asks", () => {
+  for (const s of ["buyer@example.com", "a.b+tag@mail.example.co.uk", "x@почта.рф"]) expect(buyerEmail(s), s).toBe(true);
+  for (const s of ["fdsf@af", "buyer@gmail", "buyer@example.", "buyer@.com", "buyer@example..com", "buyer", "@example.com", "buyer@exam ple.com"]) {
+    expect(buyerEmail(s), s).toBe(false);
   }
 });
