@@ -2,7 +2,7 @@
 # this folder and builds the wheel and the sdist there; nothing generated is kept in git.
 [build-system]
 # The same pin as requirements.in: the build runs without isolation, with what that file installs.
-requires = ["hatchling==1.32.4"]
+requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
 
 [project]
@@ -25,7 +25,7 @@ classifiers = [
   "Typing :: Typed",
 ]
 dependencies = [
-  "httpx>=0.23.1,<0.29.0",
+  "httpx>=0.23.1,<0.30.0",
   "attrs>=22.2.0",
 ]
 
