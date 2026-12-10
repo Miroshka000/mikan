@@ -115,6 +115,7 @@ func TestSupports(t *testing.T) {
 		{"HiddifyNext/4.1.1 (android) like ClashMeta v2ray sing-box", []proto.Needs{vision, tuic, anytls}, []proto.Needs{xhttp, pq}, "Hiddify 4 runs sing-box 1.13"},
 		{"Stash/2.8.0", []proto.Needs{vision, tuic, snell}, []proto.Needs{tt, sq}, "Stash reads its own flavor of the newer types"},
 		{"Shadowrocket/2592", []proto.Needs{xhttp, tuic, anytls, ss}, []proto.Needs{tt, snell}, "links only"},
+		{"SMProxy/2.0.5/422-Android", []proto.Needs{xhttp, pq, vision, tuic, anytls, ss, {Type: "hysteria2"}}, []proto.Needs{tt, sq, snell}, "SMProxy's own Xray core runs AnyTLS and TUIC too"},
 	}
 	for _, c := range cases {
 		app := DetectApp(c.ua)
@@ -306,7 +307,7 @@ var pinnedUAs = []struct {
 	{"INCY/2.0.8/iOS", App{Family: FamilyXray}, "incy", false, true, true, ""},
 	{"v2rayNG/1.10.20", App{Family: FamilyXray}, "v2rayng", false, false, false, ""},
 	{"v2RayTun/5.1", App{Family: FamilyXray}, "v2raytun", false, false, false, ""},
-	{"SMProxy/2.0.75/", App{Family: FamilyXray}, "smproxy", false, false, false, ""},
+	{"SMProxy/2.0.75/", App{Family: FamilyOther}, "smproxy", false, false, false, ""},
 	{"koala-clash/1.4.1", App{Family: FamilyMihomo, Core: Version{1, 19, 30}}, "koala", false, false, false, ""},
 	{"clash-verge/v2.2.3", App{Family: FamilyMihomo}, "verge", false, false, false, ""},
 	{"HiddifyNext/2.5.7 (android) like ClashMeta v2ray sing-box", App{Family: FamilySingBox, Legacy: true}, "hiddify", false, false, false, ""},
@@ -364,7 +365,7 @@ var pinnedUAs = []struct {
 	{"v2raytun/1.0", App{Family: FamilyXray}, "v2raytun", false, false, false, ""},
 	{"v2rayng/1.0", App{Family: FamilyXray}, "v2rayng", false, false, false, ""},
 	{"v2rayn/1.0", App{Family: FamilyXray}, "v2rayn", false, false, false, ""},
-	{"smproxy/1.0", App{Family: FamilyXray}, "smproxy", false, false, false, ""},
+	{"smproxy/1.0", App{Family: FamilyOther}, "smproxy", false, false, false, ""},
 	{"onexray/1.0", App{Family: FamilyXray}, "xray", false, false, false, ""},
 	{"v2box/1.0", App{Family: FamilyXray}, "xray", false, false, false, ""},
 	{"simplexray/1.0", App{Family: FamilyXray}, "xray", false, false, false, ""},

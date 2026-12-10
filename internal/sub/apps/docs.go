@@ -86,8 +86,6 @@ var Docs = []Doc{
 		Sources: []string{"https://docs.v2raytun.com/overview/supported-headers", "https://docs.v2raytun.com/overview/device-limit"}},
 	{ID: "v2rayng"},
 	{ID: "v2rayn"},
-	// Its lines: its author's word to mikan (serve's linesApps).
-	{ID: "smproxy", Announce: true},
 	{ID: "xray"},
 
 	{ID: "hiddify", Term: true, Support: true, HWID: HWIDDefault, HWIDSince: "6.0.0",
@@ -102,4 +100,6 @@ var Docs = []Doc{
 	{ID: "streisand"},
 	{ID: "shadowrocket"},
 	{ID: "foxray"},
+	// Its lines: up to five (serve's linesApps).
+	{ID: "smproxy", Announce: true, Sources: []string{"https://docs.smproxy.io/en/dev-docs/link-formats/", "https://docs.smproxy.io/en/dev-docs/subscription-metadata/"}},
 }

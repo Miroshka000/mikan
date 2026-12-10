@@ -406,22 +406,6 @@
       "support": false
     },
     {
-      "id": "smproxy",
-      "name": "SMProxy",
-      "family": "xray",
-      "generic": false,
-      "words": [
-        "smproxy"
-      ],
-      "prefixes": [],
-      "platforms": [],
-      "format": "uri",
-      "refused": false,
-      "announce": 5,
-      "term": false,
-      "support": false
-    },
-    {
       "id": "xray",
       "name": "Xray",
       "family": "xray",
@@ -622,6 +606,26 @@
       "announce": 0,
       "term": false,
       "support": false
+    },
+    {
+      "id": "smproxy",
+      "name": "SMProxy",
+      "family": "other",
+      "generic": false,
+      "words": [
+        "smproxy"
+      ],
+      "prefixes": [],
+      "platforms": [],
+      "format": "uri",
+      "refused": false,
+      "announce": 5,
+      "term": false,
+      "support": false,
+      "sources": [
+        "https://docs.smproxy.io/en/dev-docs/link-formats/",
+        "https://docs.smproxy.io/en/dev-docs/subscription-metadata/"
+      ]
     }
   ]
 }
