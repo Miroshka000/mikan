@@ -52,7 +52,7 @@ func TestURIs(t *testing.T) {
 	}
 	tuic := byName["TUIC"]
 	pw, _ := tuic.User.Password()
-	if tuic.Scheme != "tuic" || pw != "S3cr3t+/=" || tuic.Query().Get("allow_insecure") != "1" {
+	if tuic.Scheme != "tuic" || pw != "S3cr3t+/=" || tuic.Query().Get("allow_insecure") != "1" || tuic.Query().Get("pinSHA256") != "ab12" {
 		t.Fatalf("tuic link: %s", tuic)
 	}
 }
