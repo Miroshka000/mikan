@@ -407,7 +407,7 @@ function PromoForm({ value, onSave, onSaving, onBlocked }: { value: PromoCode; o
         </Field>
       </div>
       {discount ? (
-        <Field label={t("promocodes.currency")} htmlFor="pc-currency" hint={p.type === "percent" && !p.currency ? t("promocodes.anyCurrencyHint") : undefined} error={errors.currency}>
+        <Field label={t("promocodes.currency")} htmlFor="pc-currency" hint={p.type === "percent" ? t(p.currency ? "promocodes.oneCurrencyHint" : "promocodes.anyCurrencyHint") : undefined} error={errors.currency}>
           <Select id="pc-currency" className="input" value={p.currency} onChange={set("currency")}>
             {p.type === "percent" || !p.currency ? <option value="">{t("promocodes.anyCurrency")}</option> : null}
             <option value="RUB">RUB</option>

@@ -32,29 +32,16 @@ function openInvoice(checkout: Checkout, email?: string) {
   });
 }
 
-export function BrowserShop({ subToken = "", title, onRenewed }: { subToken?: string; title: string; onRenewed?: () => void }) {
-  useLocale();
-  const [checkout, setCheckout] = useState(() => savedCheckout(checkoutRoot, subToken, subToken ? null : new URLSearchParams(location.search).get("checkout")));
-  const [result, setResult] = useState<Partial<Result>>({});
-  const [data, setData] = useState<ShopData | null>();
-  const [pollFailed, setPollFailed] = useState(false);
-  const [retrying, setRetrying] = useState(false);
-  const [retryFailed, setRetryFailed] = useState(false);
-  const [storageFailed, setStorageFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-
+/**
+ * Asks the panel how checkout stands every 4 s while it is pending or paid, and saves the
+ * reference it gets; off is an order parked or retried, which is not asked about meanwhile.
+ */
+function useCheckoutStatus(
+  checkout: Checkout | null, off: boolean, attempt: number,
+  setResult: (r: Partial<Result>) => void, setPollFailed: (failed: boolean) => void, setStorageFailed: (failed: boolean) => void,
+) {
   useEffect(() => {
-    const ctl = new AbortController();
-    postJSON<ShopData>(checkoutRoot + "/offers", { token: subToken }, ctl.signal)
-      .then((response) => {
-        if (!ctl.signal.aborted) setData(response.ok ? response.data as ShopData : null);
-      })
-      .catch(() => { if (!ctl.signal.aborted) setData(null); });
-    return () => ctl.abort();
-  }, [subToken, attempt]);
-
-  useEffect(() => {
-    if (!checkout || retrying) return;
+    if (!checkout || off) return;
     const ctl = new AbortController();
     let timer: number | undefined;
     let missing = 0;
@@ -85,7 +72,34 @@ export function BrowserShop({ subToken = "", title, onRenewed }: { subToken?: st
     };
     void poll();
     return () => { ctl.abort(); window.clearTimeout(timer); };
-  }, [checkout, attempt, retrying]);
+  }, [checkout, off, attempt, setResult, setPollFailed, setStorageFailed]);
+}
+
+export function BrowserShop({ subToken = "", title, onRenewed }: { subToken?: string; title: string; onRenewed?: () => void }) {
+  useLocale();
+  const [checkout, setCheckout] = useState(() => savedCheckout(checkoutRoot, subToken, subToken ? null : new URLSearchParams(location.search).get("checkout")));
+  // A new subscription's order the buyer stepped back from: kept, with a way back to it above
+  // the tariffs, as its link may show nowhere but here.
+  const [parked, setParked] = useState(false);
+  const [result, setResult] = useState<Partial<Result>>({});
+  const [data, setData] = useState<ShopData | null>();
+  const [pollFailed, setPollFailed] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const [retryFailed, setRetryFailed] = useState(false);
+  const [storageFailed, setStorageFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const ctl = new AbortController();
+    postJSON<ShopData>(checkoutRoot + "/offers", { token: subToken }, ctl.signal)
+      .then((response) => {
+        if (!ctl.signal.aborted) setData(response.ok ? response.data as ShopData : null);
+      })
+      .catch(() => { if (!ctl.signal.aborted) setData(null); });
+    return () => ctl.abort();
+  }, [subToken, attempt]);
+
+  useCheckoutStatus(checkout, parked || retrying, attempt, setResult, setPollFailed, setStorageFailed);
 
   // What renders a section below: an order under way, the offers, or the failure to read them.
   useScrollToShop(!!checkout || !!data?.offers.length || data === null || !subToken);
@@ -100,13 +114,22 @@ export function BrowserShop({ subToken = "", title, onRenewed }: { subToken?: st
     const cleared = !checkout || remember(checkoutRoot, checkout, "clear");
     if (!subToken && new URLSearchParams(location.search).has("checkout")) history.replaceState(null, "", checkoutRoot);
     setCheckout(cleared ? savedCheckout(checkoutRoot, subToken) : null);
+    setParked(false);
     setResult({});
     setPollFailed(false);
     setRetryFailed(false);
     setStorageFailed(false);
   };
 
-  if (checkout) {
+  // Stepping back from a new subscription's order: its last answer goes with it (the poll asks
+  // again on the way back), so a purchase started meanwhile shows only its own.
+  const park = () => {
+    setParked(true);
+    setResult({});
+    setPollFailed(false);
+  };
+
+  if (checkout && !parked) {
     const href = result.url && safeHref(result.url);
     const token = result.token || checkout.subToken;
     const sub = token ? checkoutRoot.slice(0, -"/shop".length) + "/" + encodeURIComponent(token) : "";
@@ -143,19 +166,28 @@ export function BrowserShop({ subToken = "", title, onRenewed }: { subToken?: st
         {canRetry && retryFailed ? <p role="alert" className="text-sm">{t("sub.shopFail")}</p> : null}
         {pending && !canRetry ? <Button variant="ghost" onClick={() => setAttempt((n) => n + 1)}>{t("sub.shopRefresh")}</Button> : null}
         {/* A renewal the buyer changed their mind about goes back to the tariffs: its invoice,
-            if paid after all, still renews the subscription. A new subscription's order stays,
-            as its link may show nowhere but here. */}
+            if paid after all, still renews the subscription. A new subscription's order is set
+            aside, not dropped (parked), as its link may show nowhere but here. */}
         {pending && !canRetry && checkout.subToken ? <Button variant="ghost" onClick={clear}>{t("sub.webBack")}</Button> : null}
+        {pending && !canRetry && !checkout.subToken ? <Button variant="ghost" onClick={park}>{t("sub.webOtherPlan")}</Button> : null}
         {!pending || canRetry ? <Button variant="ghost" disabled={retrying} onClick={clear}>{t(finished || canRetry ? "sub.webBack" : "common.retry")}</Button> : null}
       </section>
     );
   }
+
+  const resume = checkout ? (
+    <div className="glass sub-card mb-3 flex flex-wrap items-center gap-3 p-4">
+      <p className="min-w-0 flex-1 text-sm" role="status">{t("sub.webParked")}</p>
+      <Button size="sm" onClick={() => setParked(false)}>{t("sub.webResume")}</Button>
+    </div>
+  ) : null;
 
   if (!data?.offers.length) {
     if (subToken && data !== null) return null;
     return (
       <section id="shop" className="glass sub-card scroll-mt-4 p-4" aria-label={title}>
         <h1 className="mb-2 text-[15px] font-semibold">{title}</h1>
+        {resume}
         {data === undefined ? <Skeleton className="h-8" /> : <p role="status">{t(data ? "sub.webOff" : "sub.shopFail")}</p>}
         {data === null ? <Button variant="ghost" onClick={() => setAttempt((n) => n + 1)}>{t("common.retry")}</Button> : null}
       </section>
@@ -164,24 +196,30 @@ export function BrowserShop({ subToken = "", title, onRenewed }: { subToken?: st
 
   return (
     <div id="shop" className="scroll-mt-4">
+      {resume}
       <Shop data={data} offers={data.offers} subRoot="" initData="" token={subToken} title={title}
         openInvoice={() => undefined} openLink={() => undefined} onRefresh={() => undefined}
         browserPay={async ({ email, ...order }) => {
           const current = { key: newKey(), subToken, order };
-          // Save before opening the invoice so a reload or a provider redirect can resume.
+          // Save before opening the invoice so a reload or a provider redirect can resume. A
+          // parked order stays saved beside it, found again by its provider's return.
           setStorageFailed(!remember(checkoutRoot, current));
           try {
             const r = await openInvoice(current, email);
             if (!r.ok) {
-              if (r.status >= 500 || r.status === 429 || r.data.code === "invoice_in_progress") setCheckout(current);
-              else remember(checkoutRoot, current, "clear");
+              if (r.status >= 500 || r.status === 429 || r.data.code === "invoice_in_progress") {
+                setParked(false);
+                setCheckout(current);
+              } else remember(checkoutRoot, current, "clear");
               return r.data.code ?? "invoice_failed";
             }
             const saved = { ...current, reference: r.data.reference };
             if (!remember(checkoutRoot, saved, "update")) setStorageFailed(true);
+            setParked(false);
             setCheckout(saved);
             setResult(r.data);
           } catch {
+            setParked(false);
             setCheckout(current);
             return "invoice_failed";
           }
