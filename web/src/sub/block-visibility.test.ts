@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isBlockOn, newAccountOffers } from "./block-visibility";
+import { isBlockOn, newAccountBlocks, newAccountOffers } from "./block-visibility";
 
 const page = (...blocks: { type: string; on: boolean }[]) => ({ blocks });
 
@@ -24,6 +24,22 @@ describe("newAccountOffers", () => {
   it("offers what the shop has: nothing before it loads", () => {
     expect(newAccountOffers({ allow_new: true, offers: [plan] }, true, true)).toEqual({ trial: false, free: false, plans: true, promo: true });
     expect(newAccountOffers(null, true, true)).toEqual({ trial: false, free: false, plans: false, promo: false });
+  });
+});
+
+describe("newAccountBlocks", () => {
+  it("puts promo codes before the shop where the page has their block above it", () => {
+    expect(newAccountBlocks(page({ type: "status", on: true }, { type: "promo", on: true }, { type: "shop", on: true }, { type: "traffic", on: true }))).toEqual(["promo", "shop"]);
+  });
+
+  it("puts promo codes after the shop where the page has their block below it", () => {
+    expect(newAccountBlocks(page({ type: "status", on: true }, { type: "shop", on: true }, { type: "traffic", on: true }, { type: "promo", on: true }))).toEqual(["shop", "promo"]);
+  });
+
+  it("leaves out a block that is off", () => {
+    expect(newAccountBlocks(page({ type: "promo", on: false }, { type: "shop", on: true }))).toEqual(["shop"]);
+    expect(newAccountBlocks(page({ type: "shop", on: true }, { type: "promo", on: false }))).toEqual(["shop"]);
+    expect(newAccountBlocks(page({ type: "promo", on: false }, { type: "shop", on: false }))).toEqual([]);
   });
 });
 

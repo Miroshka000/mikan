@@ -1,7 +1,7 @@
 import "../styles/app.css";
 import "../styles/fonts-mono.css";
 import "./look.css";
-import { StrictMode, createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { Fragment, StrictMode, createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { startWithTexts } from "../components/boot";
 import { ErrorBoundary } from "../components/error-boundary";
@@ -16,7 +16,7 @@ import { applyCSS, applyLook, PLATFORMS, readPage, titleOf, type DocView, type P
 import { FreePlan, loadShop, Shop, type ShopData } from "./shop";
 import { BrowserShop } from "./browser-shop";
 import { PromoSection } from "./promo";
-import { isBlockOn, newAccountOffers } from "./block-visibility";
+import { isBlockOn, newAccountBlocks, newAccountOffers } from "./block-visibility";
 import { ReissueSection } from "./reissue";
 import type { Info, TgSub } from "./types";
 import { DocScreen, PageBackdrop, PageBlocks, PageShell } from "./view";
@@ -343,6 +343,7 @@ function SubPage({ onPage }: { onPage: (p: PagePublic) => void }) {
         promoCode={shopPromo}
       />
     ) : null;
+  const promoFor = (url: string) => <PromoSection token={url} activeCode={promoCode} onApplied={setPromoCode} onBonusApplied={refresh} title={titleOf(config, "promo", locale)} />;
   // Traffic packages are for the subscription on screen.
   const packagesShop =
     packages && packages.data.packages?.length && packages.token === token ? (
@@ -403,7 +404,7 @@ function SubPage({ onPage }: { onPage: (p: PagePublic) => void }) {
       />
     ) : null;
 
-  // The priced trial comes first for an account without a subscription; plans after it.
+  // The priced trial comes first in the shop of an account without a subscription; plans after it.
   const trialShop = shop?.trial ? (
     <Shop
       data={shop}
@@ -422,23 +423,27 @@ function SubPage({ onPage }: { onPage: (p: PagePublic) => void }) {
   // The free plan, for an account without a subscription and for one whose free
   // subscription has ended: the subscription it gives shows once the session reloads.
   const freePlan = shop?.free ? <FreePlan offer={shop.free} subRoot={subRoot} initData={initData} openLink={openOutside} onTaken={refresh} /> : null;
-  // Without a subscription the page's shop block decides it all, promo codes included.
+  // Without a subscription the page's shop block decides it all, promo codes included; the
+  // promo codes and the shop's offers come in the order of their blocks, as a subscriber's do.
   const forNew = newAccountOffers(shop, shopOn, promoOn);
   if (tg.state === "none" && (forNew.plans || forNew.trial || forNew.free)) {
+    const sectionOf = {
+      promo: forNew.promo ? promoFor("") : null,
+      shop: (
+        <>
+          {forNew.trial ? trialShop : null}
+          {forNew.free ? freePlan : null}
+          {forNew.plans ? shopFor("", t("sub.shopNew")) : null}
+        </>
+      ),
+    };
     return (
       <Shell>
         <section className="glass sub-card p-6 text-center">
           <h1 className="font-display text-xl font-medium">{t("sub.tgNoSubTitle")}</h1>
           <p className="mt-2 text-[13px] text-[var(--ink-500)]">{t("sub.tgNoSubText")}</p>
         </section>
-        {forNew.trial ? trialShop : null}
-        {forNew.free ? freePlan : null}
-        {forNew.plans ? (
-          <>
-            {forNew.promo ? <PromoSection token="" activeCode={promoCode} onApplied={(c) => setPromoCode(c)} onBonusApplied={refresh} title={titleOf(config, "promo", locale)} /> : null}
-            {shopFor("", t("sub.shopNew"))}
-          </>
-        ) : null}
+        {newAccountBlocks(config).map((type) => <Fragment key={type}>{sectionOf[type]}</Fragment>)}
       </Shell>
     );
   }
@@ -535,7 +540,7 @@ function SubPage({ onPage }: { onPage: (p: PagePublic) => void }) {
         iconSrc={appIconSrc}
         selling={tgMode && !!shop?.offers.length}
         buy={buy}
-        promo={tgMode ? <PromoSection token={subURL} activeCode={promoCode} onApplied={(c) => setPromoCode(c)} onBonusApplied={refresh} title={titleOf(config, "promo", locale)} /> : null}
+        promo={tgMode ? promoFor(subURL) : null}
         shop={
           tgMode ? (
             <>
