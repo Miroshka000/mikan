@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { buyerEmail, remember, savedCheckout, settle } from "./browser-checkout";
+import { asideWith, backFrom, buyerEmail, remember, savedCheckout, settle } from "./browser-checkout";
 
 const root = "https://store.example/sub/shop";
 const purchase = { key: "a".repeat(64), subToken: "", reference: "c".repeat(64) };
@@ -90,4 +90,24 @@ test("the buyer's address needs a dot in its domain, as the panel asks", () => {
   for (const s of ["fdsf@af", "buyer@gmail", "buyer@example.", "buyer@.com", "buyer@example..com", "buyer", "@example.com", "buyer@exam ple.com"]) {
     expect(buyerEmail(s), s).toBe(false);
   }
+});
+
+test("an order that gives way to another waits aside once, and comes back once the other is done", () => {
+  const a = { key: "1".repeat(64), subToken: "" };
+  const b = { key: "2".repeat(64), subToken: "" };
+  const c = { key: "3".repeat(64), subToken: "" };
+  let aside = asideWith([], a, b);
+  expect(aside).toEqual([a]);
+  expect(asideWith(aside, a, b)).toEqual([a]);
+  expect(asideWith(aside, null, b)).toEqual([a]);
+  expect(asideWith(aside, b, b)).toEqual([a]);
+  aside = asideWith(aside, b, c);
+  expect(aside).toEqual([a, b]);
+  // C done: the last set aside comes back, the first still waits.
+  expect(backFrom(aside, c, null)).toEqual({ back: b, aside: [a] });
+  // An order the browser saved comes first, and leaves the list.
+  expect(backFrom(aside, c, a)).toEqual({ back: a, aside: [b] });
+  // The order cleared is never given back.
+  expect(backFrom([a], a, null)).toEqual({ back: null, aside: [] });
+  expect(backFrom([], null, null)).toEqual({ back: null, aside: [] });
 });

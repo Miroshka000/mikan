@@ -103,3 +103,21 @@ export function savedCheckout(root: string, subToken: string, reference?: string
     return null;
   }
 }
+/**
+ * The orders set aside once current gives way to next (the buyer started another plan from
+ * the tariffs), current last and once: kept in memory, as the browser may have saved neither.
+ */
+export function asideWith(aside: readonly Checkout[], current: Checkout | null, next: Checkout): Checkout[] {
+  if (!current || current.key === next.key) return [...aside];
+  return [...aside.filter((c) => c.key !== current.key), current];
+}
+
+/**
+ * What the shop shows once cleared is cleared: the order the browser saved, else the last one
+ * set aside, never cleared itself; and what still waits aside.
+ */
+export function backFrom(aside: readonly Checkout[], cleared: Checkout | null, saved: Checkout | null): { back: Checkout | null; aside: Checkout[] } {
+  const rest = aside.filter((c) => c.key !== cleared?.key);
+  const back = saved ?? rest.at(-1) ?? null;
+  return { back, aside: rest.filter((c) => c.key !== back?.key) };
+}
