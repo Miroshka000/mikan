@@ -189,6 +189,7 @@ Menü için `mikan` komutunu çalıştırın veya komutları doğrudan kullanın
 | `mikan backup` · `restore FILE` | yedekler `/opt/mikan/backups` içinde |
 | `mikan node …` · `mikan inbound …` | düğümler ve protokoller |
 | `mikan local-node add` | kendi düğümü olmadan kurulmuş bir panelde: panelin düğümünü bu sunucuya kur |
+| `mikan local-node remove` | kendi düğümü olan bir panelde: düğümü bu sunucudan kaldır, panel tek başına çalışır |
 | `mikan targets scan` · `apply` | sunucunun yakınındaki REALITY kamuflaj siteleri |
 | `mikan join` | düğümde: panelden yeni bir anahtar al (anahtarı sorar) |
 | `mikan restart` | konteynerleri yeniden başlat |

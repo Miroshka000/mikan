@@ -214,6 +214,7 @@ flowchart LR
 | <span dir="ltr">`mikan backup` · `restore FILE`</span> | پشتیبان‌ها در <span dir="ltr">`/opt/mikan/backups`</span> |
 | <span dir="ltr">`mikan node …` · `mikan inbound …`</span> | نودها و پروتکل‌ها |
 | <span dir="ltr">`mikan local-node add`</span> | روی پنلی که بدون نود خودش نصب شده: نصب نود خود پنل روی همین سرور |
+| <span dir="ltr">`mikan local-node remove`</span> | روی پنلی که نود خودش را دارد: برداشتن نود از همین سرور؛ پنل به‌تنهایی کار می‌کند |
 | <span dir="ltr">`mikan targets scan` · `apply`</span> | سایت‌های استتار REALITY نزدیک سرور |
 | <span dir="ltr">`mikan join`</span> | روی یک نود: گرفتن کلید جدید از پنل (کلید را می‌پرسد) |
 | <span dir="ltr">`mikan restart`</span> | راه‌اندازی مجدد کانتینرها |

@@ -268,8 +268,9 @@ function NodeUpdate({ n }: { n: Node }) {
 }
 
 /**
- * An own node a panel installed alone does not run (a backup brought it along): why its
- * protocols are in no subscription, and the installer's command that runs a node there.
+ * An own node a panel that runs alone does not run (taken off its server, or brought along by
+ * a backup): why its protocols are in no subscription, and the installer's command that runs
+ * the node there again.
  */
 function IdleOwnNode({ n }: { n: Node }) {
   const copyText = useCopy();

@@ -72,12 +72,12 @@ pub fn open(rules: &[String]) -> Result<bool> {
     Ok(true)
 }
 
-/// The rules a panel that runs alone again closes (a restore of a panel alone's backup over a
-/// panel with its node): 443 and the pool, all but the panel's own port, which a panel alone
-/// may have among them.
-pub fn node_rules(panel_port: Option<u16>) -> Vec<String> {
-    let panel = panel_port.map(|p| format!("{p}/tcp"));
-    pool_rules().into_iter().filter(|r| panel.as_ref() != Some(r)).collect()
+/// The rules a panel that runs alone again closes (its node taken off, or a restore of a panel
+/// alone's backup over a panel with its node): 443 and the pool, all but the ports the panel
+/// answers on (its own, a port of its own for subscriptions), which may be among them.
+pub fn node_rules(kept: &[u16]) -> Vec<String> {
+    let kept: Vec<String> = kept.iter().map(|p| format!("{p}/tcp")).collect();
+    pool_rules().into_iter().filter(|r| !kept.contains(r)).collect()
 }
 
 /// Closes the rules when ufw is on; returns whether it was. ufw takes a rule it does not have
@@ -770,15 +770,20 @@ mod tests {
         assert_eq!(rules(Kind::PanelAlone, None), ["80/tcp"]);
     }
 
-    // A panel that runs alone again closes what its node took, but its own port and 80.
+    // A panel that runs alone again closes what its node took, but the ports it answers on (its
+    // own, a port of its own for subscriptions) and 80.
     #[test]
     fn a_panel_alone_closes_the_node_rules() {
-        assert_eq!(node_rules(Some(21355)), pool_rules());
-        assert_eq!(node_rules(None), pool_rules());
-        let on_443 = node_rules(Some(443));
+        assert_eq!(node_rules(&[21355]), pool_rules());
+        assert_eq!(node_rules(&[]), pool_rules());
+        let on_443 = node_rules(&[443]);
         assert!(!on_443.contains(&"443/tcp".to_string()) && on_443.contains(&"443/udp".to_string()), "{on_443:?}");
         assert_eq!(on_443.len(), pool_rules().len() - 1);
-        assert!(node_rules(Some(8443)).iter().all(|r| r != "8443/tcp" && r != ACME_RULE && valid_rule(r)));
+        assert!(node_rules(&[8443]).iter().all(|r| r != "8443/tcp" && r != ACME_RULE && valid_rule(r)));
+        // The panel on 2053, its subscriptions on 8443: both stay open.
+        let both = node_rules(&[2053, 8443]);
+        assert!(!both.iter().any(|r| r == "2053/tcp" || r == "8443/tcp"), "{both:?}");
+        assert_eq!(both.len(), pool_rules().len() - 2);
     }
 
     // MIKAN_SUPPORT_ACCESS=off: the terminal's units are neither written nor left behind.

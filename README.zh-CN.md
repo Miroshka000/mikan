@@ -187,6 +187,7 @@ flowchart LR
 | `mikan backup` · `restore FILE` | 备份存放在 `/opt/mikan/backups` |
 | `mikan node …` · `mikan inbound …` | 节点和协议 |
 | `mikan local-node add` | 在未装自带节点的面板服务器上：装上面板自己的节点 |
+| `mikan local-node remove` | 在带自带节点的面板服务器上：撤下这个节点，面板单独运行 |
 | `mikan targets scan` · `apply` | 服务器附近的 REALITY 伪装站点 |
 | `mikan join` | 在节点上执行：从面板获取新密钥（会询问密钥） |
 | `mikan restart` | 重启容器 |
