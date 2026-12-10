@@ -86,6 +86,7 @@ case "$*" in
       exit 1
     fi
     if [ -f "$TEST_STATE/start-fail-node" ] && with_node; then echo 'the node does not start' >&2; exit 1; fi
+    if [ -f "$TEST_STATE/start-fail-alone" ] && ! with_node; then echo 'the panel alone does not start' >&2; exit 1; fi
     second_ctrl_c "$@"
     touch "$TEST_STATE/healthy" ;;
   'up -d panel')
@@ -94,6 +95,10 @@ case "$*" in
   'restart') touch "$TEST_STATE/healthy" ;;
   'exec -T panel mikan health')
     [ -f "$TEST_STATE/healthy" ] ;;
+  # The ports the panel answers on: its own and a subscription port of its own, as a
+  # scenario sets them.
+  'exec -T panel mikan admin ports')
+    if [ -f "$TEST_STATE/ports" ]; then cat "$TEST_STATE/ports"; else echo '{"panel":0,"sub":0}'; fi ;;
   'ps --all --format json')
     state=exited
     [ ! -f "$TEST_STATE/healthy" ] || state=running
@@ -404,7 +409,8 @@ grep -qx 'compose --project-directory /opt/mikan up -d --remove-orphans' "$tmp/t
 
 # Its backup holds no node's data, not even what an earlier node left; restored on a panel with
 # its node, it makes that server a panel alone, whose node's container goes and whose node's
-# ports close in ufw (on here: a stand-in that notes what it is told), the panel's own port aside.
+# ports close in ufw (on here: a stand-in that notes what it is told), the panel's own port and
+# a subscription port of its own aside, as the restored panel says them.
 mkdir -p /opt/mikan/data/node && echo 'an earlier node' >/opt/mikan/data/node/old
 "$bin" backup >"$tmp/output" 2>&1
 cp /opt/mikan/backups/mikan-*.tar.gz "$tmp/alone.tar.gz"
@@ -416,13 +422,17 @@ cat >"$tmp/bin/ufw" <<'UFW'
 if [ "$1" = status ]; then echo 'Status: active'; else printf '%s\n' "$*" >>"$TEST_STATE/ufw"; fi
 UFW
 chmod +x "$tmp/bin/ufw"
+printf '{"panel":0,"sub":2053}\n' >"$tmp/ports"
 "$bin" restore -y "$tmp/alone.tar.gz" >"$tmp/output" 2>&1
 grep -q 'The backup is of a panel alone' "$tmp/output"
 grep -q 'Closed in ufw: 443, 8443' "$tmp/output"
 grep -qx -- '--force delete allow 443/udp' "$tmp/ufw"
 grep -qx -- '--force delete allow 12443/tcp' "$tmp/ufw"
 if grep -q 'allow 21355/tcp\|allow 80/tcp' "$tmp/ufw"; then echo 'a panel alone closed its own port' >&2; exit 1; fi
-rm "$tmp/bin/ufw" "$tmp/ufw"
+if grep -q 'allow 2053/tcp' "$tmp/ufw"; then echo "a panel alone closed its subscriptions' port" >&2; exit 1; fi
+grep -qx -- '--force delete allow 2053/udp' "$tmp/ufw"
+grep -q "The panel's port 2053/tcp stays open" "$tmp/output"
+rm "$tmp/bin/ufw" "$tmp/ufw" "$tmp/ports"
 alone
 grep -q 'live users, payment77' "$tmp/pg"
 [ "$(last 'up -d --remove-orphans')" -gt "$(at 'database restore')" ]
@@ -439,6 +449,35 @@ grep -qx 'compose --project-directory /opt/mikan up -d' "$tmp/trace"
 grep -q "The panel's own node runs on this server" "$tmp/output"
 if "$bin" local-node add -y >"$tmp/output" 2>&1; then echo 'a panel with its node took another' >&2; exit 1; fi
 grep -q 'nothing to add' "$tmp/output"
+
+# mikan local-node remove: a panel that does not start alone gets its node back, as it was.
+touch "$tmp/start-fail-alone"
+if "$bin" local-node remove -y >"$tmp/output" 2>&1; then echo 'a panel that does not start alone must fail' >&2; exit 1; fi
+grep -q 'its node runs beside it again' "$tmp/output"
+grep -qx '  node:' /opt/mikan/compose.yaml
+if grep -q 'MIKAN_LOCAL_NODE' /opt/mikan/config.json; then echo 'the node came back, the setting stayed' >&2; exit 1; fi
+rm "$tmp/start-fail-alone"
+
+# It takes the node off: a panel alone again, the node's container gone, the node's ports closed
+# in ufw but the ones the panel answers on (its own, 8443 for its subscriptions); asked again,
+# it has nothing to take off.
+cat >"$tmp/bin/ufw" <<'UFW'
+#!/bin/sh
+if [ "$1" = status ]; then echo 'Status: active'; else printf '%s\n' "$*" >>"$TEST_STATE/ufw"; fi
+UFW
+chmod +x "$tmp/bin/ufw"
+printf '{"panel":0,"sub":8443}\n' >"$tmp/ports"
+"$bin" local-node remove -y >"$tmp/output" 2>&1 || { cat "$tmp/output" >&2; exit 1; }
+alone
+[ "$(last 'up -d --remove-orphans')" -gt "$(last 'compose --project-directory /opt/mikan up -d$')" ]
+grep -q 'Closed in ufw: 443, 8443' "$tmp/output"
+grep -qx -- '--force delete allow 443/tcp' "$tmp/ufw"
+grep -qx -- '--force delete allow 8443/udp' "$tmp/ufw"
+if grep -q 'allow 8443/tcp\|allow 21355/tcp\|allow 80/tcp' "$tmp/ufw"; then echo "the panel's ports were closed" >&2; exit 1; fi
+grep -q 'The panel runs alone on this server' "$tmp/output"
+rm "$tmp/bin/ufw" "$tmp/ufw" "$tmp/ports"
+if "$bin" local-node remove -y >"$tmp/output" 2>&1; then echo 'a panel alone took a node off' >&2; exit 1; fi
+grep -q 'nothing to take off' "$tmp/output"
 
 # A node that does not start leaves the panel alone, as it was.
 alone_fixture
@@ -464,4 +503,4 @@ grep -qx '  node:' /opt/mikan/compose.yaml
 [ -d /opt/mikan/data/node ]
 grep -qx 'compose --project-directory /opt/mikan up -d' "$tmp/trace"
 strict
-echo 'host updater: strict docker, provisioning rollback, kept database password, PostgreSQL image pulled first, final dump after the stop, PostgreSQL rollback on a failed migration and on an unchanged schema, a stop cut short in an update and in a restore, ways back that outlive a second Ctrl+C, the previous compose.yaml back after post-update, uncertain commit retry, preserved post-import writes and SQLite archive, startup failure and writer-stop order, restore without a dump left behind, restore without a database snapshot, database-only restore, SQLite restore, no SQLite move by 0.5.1.0, a panel alone updated, backed up, restored, restarted and given its node passed'
+echo 'host updater: strict docker, provisioning rollback, kept database password, PostgreSQL image pulled first, final dump after the stop, PostgreSQL rollback on a failed migration and on an unchanged schema, a stop cut short in an update and in a restore, ways back that outlive a second Ctrl+C, the previous compose.yaml back after post-update, uncertain commit retry, preserved post-import writes and SQLite archive, startup failure and writer-stop order, restore without a dump left behind, restore without a database snapshot, database-only restore, SQLite restore, no SQLite move by 0.5.1.0, a panel alone updated, backed up, restored, restarted, given its node and alone again passed'
