@@ -2751,7 +2751,7 @@
             "type": "string"
           },
           "note": {
-            "description": "Подпись под названием. У встроенных это её ключ: easiest, free, stable, openSource, modern, bestWindows, tun, oneButton, allProtocols, everything; у своих приложений это текст",
+            "description": "Подпись под названием. У встроенных это её ключ: easiest, free, stable, openSource, modern, bestWindows, tun, oneButton, allProtocols, everything, moreProtocols; у своих приложений это текст",
             "type": "string"
           },
           "own": {
@@ -7035,7 +7035,7 @@
         "additionalProperties": false,
         "properties": {
           "apps": {
-            "description": "Приложения, которым подключение попадает в подписку: mihomo, xray, singbox, stash, other",
+            "description": "Приложения, которым подключение попадает в подписку: mihomo, xray, singbox, stash, other; smproxy, когда из приложений без своего семейства его получает только SMProxy (Mieru)",
             "items": {
               "type": "string"
             },
@@ -7292,6 +7292,10 @@
             "type": "string"
           },
           "shared": {
+            "type": "boolean"
+          },
+          "smproxy": {
+            "description": "Кроме Clash-приложений подключение получает SMProxy: из приложений без своего семейства только он (Mieru, по своей ссылке mierus://)",
             "type": "boolean"
           },
           "sni443_possible": {

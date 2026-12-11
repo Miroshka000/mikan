@@ -14,8 +14,8 @@ import (
 	"mikan/internal/sub/model"
 )
 
-// Links are the share links of ps, one a line, and the proxies they are of: the
-// mihomo-only protocols have none. model.ErrNoProxies when no proxy has one.
+// Links are the share links of ps, one a line, and the proxies they are of: the protocols
+// only Clash profiles carry have none. model.ErrNoProxies when no proxy has one.
 func Links(ps []model.Proxy) (string, []model.Proxy, error) {
 	lines := make([]string, 0, len(ps))
 	in := make([]model.Proxy, 0, len(ps))
@@ -59,8 +59,10 @@ func Encode(links string) []byte {
 	return []byte(base64.StdEncoding.EncodeToString([]byte(links)))
 }
 
-// Link is p's share link, "" for the protocols that have no common link format (the
-// mihomo-only ones): only Clash profiles carry those.
+// Link is p's share link, "" for a protocol with no link an app reads: only Clash profiles
+// carry those. Mieru's link is its own simple one, which goes where apps.App.Supports lets
+// Mieru through: to SMProxy of the apps that take links (apps.App.MieruLink), and to a mihomo
+// app that asks for links.
 func Link(p model.Proxy) string {
 	if p.RawFormats != nil && p.RawFormats.URI != "" {
 		return renderCustomURI(p.RawFormats.URI, p)
@@ -111,8 +113,26 @@ func Link(p model.Proxy) string {
 	case "shadowsocks":
 		// SIP002 for 2022 methods: "method:key" percent-encoded, not base64.
 		return "ss://" + url.UserPassword(p.Cipher, p.Password).String() + "@" + addr + "#" + name
+	case "mieru":
+		// Mieru's simple link, as its own client writes it (mieru export config simple): the
+		// port and its transport go in the query, TCP alone as the panel's Mieru runs, and the
+		// link must name a profile. All the client needs of the server is in it; the rest, such
+		// as multiplexing, is the client's own choice.
+		q.Set("profile", p.Name)
+		q.Set("port", strconv.Itoa(p.Port))
+		q.Set("protocol", "TCP")
+		return "mierus://" + url.UserPassword(p.Username, p.Password).String() + "@" + authorityHost(p.Server) + "?" + q.Encode() + "#" + name
 	}
 	return ""
+}
+
+// authorityHost is server as a link's authority takes it: an IPv6 address in brackets, as
+// net.JoinHostPort writes it before a port.
+func authorityHost(server string) string {
+	if strings.Contains(server, ":") {
+		return "[" + server + "]"
+	}
+	return server
 }
 
 func security(q url.Values, p model.Proxy) {
@@ -211,20 +231,16 @@ func xhttpExtra(x *model.XHTTP) map[string]any {
 }
 
 // renderCustomURI fills an expert's own share link. {server} is the host as a link's
-// authority takes it: an IPv6 address in brackets, as net.JoinHostPort writes it for ours.
-// {raw_name} goes in without its control characters: the links are a line each, and a line
-// break in a name would add a link of its own.
+// authority takes it (authorityHost), as in ours. {raw_name} goes in without its control
+// characters: the links are a line each, and a line break in a name would add a link of its
+// own.
 func renderCustomURI(tmpl string, p model.Proxy) string {
 	sni := ""
 	if p.TLS != nil {
 		sni = p.TLS.SNI
 	}
-	server := p.Server
-	if strings.Contains(server, ":") {
-		server = "[" + server + "]"
-	}
 	r := strings.NewReplacer(
-		"{server}", server,
+		"{server}", authorityHost(p.Server),
 		"{port}", strconv.Itoa(p.Port),
 		"{uuid}", p.UUID,
 		"{username}", url.PathEscape(p.Username),

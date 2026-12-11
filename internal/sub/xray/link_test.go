@@ -146,6 +146,32 @@ func TestLinksOfWhatHasOne(t *testing.T) {
 	}
 }
 
+// Mieru's link is its own simple one, as Mieru's client writes it (mierus://): the user and the
+// password, the address without a port, the port and the transport in the query, and the
+// profile named after the server, as the link's name is. An IPv6 address goes in brackets.
+func TestMieruLink(t *testing.T) {
+	p := model.Proxy{Name: "🇳🇱 Mieru", Type: "mieru", Server: "vpn.example.com", Port: 2999, Username: "s000001", Password: "S3cr3t+/=", UDP: true}
+	const want = "mierus://s000001:S3cr3t+%2F=@vpn.example.com?port=2999&profile=%F0%9F%87%B3%F0%9F%87%B1+Mieru&protocol=TCP#%F0%9F%87%B3%F0%9F%87%B1%20Mieru"
+	if got := Link(p); got != want {
+		t.Fatalf("link:\n%s\nwant\n%s", got, want)
+	}
+	u, err := url.Parse(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := u.Query()
+	if pw, _ := u.User.Password(); u.Scheme != "mierus" || u.User.Username() != "s000001" || pw != "S3cr3t+/=" || u.Host != "vpn.example.com" || u.Fragment != p.Name {
+		t.Errorf("read back: %+v", u)
+	}
+	if q.Get("port") != "2999" || q.Get("protocol") != "TCP" || q.Get("profile") != p.Name || len(q) != 3 {
+		t.Errorf("query: %v", q)
+	}
+	p.Server = "2001:db8::1"
+	if u, err := url.Parse(Link(p)); err != nil || u.Host != "[2001:db8::1]" || u.Hostname() != "2001:db8::1" || u.Port() != "" {
+		t.Fatalf("IPv6: %s %v", Link(p), err)
+	}
+}
+
 // A subscription is base64 of the lines, a stub one placeholder named after the reason.
 func TestEncodeAndStub(t *testing.T) {
 	raw, err := base64.StdEncoding.DecodeString(string(Encode(Stub("⛔ Нет мест"))))

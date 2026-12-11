@@ -19,7 +19,7 @@ import { canBuy, fitsTariff, servedGroups, serversHas, type TariffQuotas } from 
 import { draftOf, GroupModesField, type GroupDraft } from "../pools";
 import { ResetPicker } from "../reset-picker";
 import { renewsTraffic } from "../reset-rules";
-import { byNode, TariffServersTree } from "../servers-tree";
+import { ChosenServersTree } from "../servers-tree";
 import { DeviceModePicker } from "../user/device-mode";
 import { ClientGroupField } from "./client-group";
 import { DESCRIPTION_MAX, formOf, newTerm, tariffBody, termEnds, type ExtraTerm } from "./model";
@@ -221,15 +221,7 @@ export function TariffDrawer({ tariff, open, onClose, onClosed }: { tariff: Tari
                 { value: "chosen", label: t("servers.chosen") },
               ]}
             />
-            {servers.all ? null : inbounds.isPending ? (
-              <Skeleton className="mt-2" style={{ height: 96 }} />
-            ) : (inbounds.data ?? []).length === 0 ? (
-              <p className="mt-2 text-xs text-[var(--ink-500)]">{t("pools.noInbounds")}</p>
-            ) : (
-              <div className="mt-2">
-                <TariffServersTree nodes={byNode(inbounds.data)} value={servers} onChange={set.servers} />
-              </div>
-            )}
+            {servers.all ? null : <ChosenServersTree value={servers} onChange={set.servers} />}
           </Field>
           <ClientGroupField value={clientGroup} onChange={set.clientGroup} error={errors.group_id} />
           {allPools.isPending ? (

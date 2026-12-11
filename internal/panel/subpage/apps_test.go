@@ -31,7 +31,8 @@ func find(t *testing.T, list []CatalogApp, id string) CatalogApp {
 
 // The page's own apps are apps the panel knows by their User-Agent: the admin's block of an
 // app (info.blocked_apps) leaves it out of the page by the same id, and the family is the
-// one the panel tells it by.
+// one the panel tells it by. SMProxy, whose subscription is the links of the apps of no
+// family, runs an Xray of its own, and the page has it among the Xray apps.
 func TestPresetsAreKnownApps(t *testing.T) {
 	families := []string{string(apps.FamilyMihomo), string(apps.FamilyXray), string(apps.FamilySingBox), string(apps.FamilyOther)}
 	c := Presets()
@@ -43,8 +44,12 @@ func TestPresetsAreKnownApps(t *testing.T) {
 				t.Errorf("%s (%s): not in apps.Catalog", a.ID, Platforms[i])
 				continue
 			}
-			if a.Family != string(k.Family) || !slices.Contains(families, a.Family) {
-				t.Errorf("%s: family %q, apps.Catalog has %q", a.ID, a.Family, k.Family)
+			want := string(k.Family)
+			if a.ID == "smproxy" {
+				want = string(apps.FamilyXray)
+			}
+			if a.Family != want || !slices.Contains(families, a.Family) {
+				t.Errorf("%s: family %q, want %q (apps.Catalog has %q)", a.ID, a.Family, want, k.Family)
 			}
 			seen[a.ID] = true
 		}
@@ -71,6 +76,7 @@ func TestPresetLinks(t *testing.T) {
 		"v2raytun":   "v2raytun://import/{url}",
 		"streisand":  "streisand://import/{url}#{name}",
 		"hiddify":    "hiddify://import/{url}#{name}",
+		"smproxy":    "smproxy://add?url={url_enc}",
 	}
 	if len(presets) != len(want) {
 		t.Fatalf("%d built-in apps, want %d", len(presets), len(want))
@@ -92,15 +98,15 @@ func TestPresetLinks(t *testing.T) {
 }
 
 // Each platform lists the mihomo apps first, mikan's own ahead of them, with the names and
-// notes the page always showed.
+// notes the page always showed; SMProxy, the latest to come, is last on each.
 func TestPresetOrder(t *testing.T) {
 	c := Presets()
 	for platform, want := range map[string]string{
-		"ios":     "happ:easiest,incy:modern,streisand:free,v2raytun:stable",
-		"android": "mikan:everything,clashfest:allProtocols,happ:easiest,incy:modern,v2raytun:stable,hiddify:openSource",
-		"windows": "kabosu:tun,koala:bestWindows,slothclash:tun,verge:tun,hiddify:easiest",
-		"macos":   "kabosu:tun,verge:tun,slothclash:tun,happ:oneButton,hiddify:openSource",
-		"linux":   "kabosu:tun,slothclash:tun,verge:tun,hiddify:openSource",
+		"ios":     "happ:easiest,incy:modern,streisand:free,v2raytun:stable,smproxy:moreProtocols",
+		"android": "mikan:everything,clashfest:allProtocols,happ:easiest,incy:modern,v2raytun:stable,hiddify:openSource,smproxy:moreProtocols",
+		"windows": "kabosu:tun,koala:bestWindows,slothclash:tun,verge:tun,hiddify:easiest,smproxy:moreProtocols",
+		"macos":   "kabosu:tun,verge:tun,slothclash:tun,happ:oneButton,hiddify:openSource,smproxy:moreProtocols",
+		"linux":   "kabosu:tun,slothclash:tun,verge:tun,hiddify:openSource,smproxy:moreProtocols",
 	} {
 		list := *c.lists()[slices.Index(Platforms, platform)]
 		got := make([]string, 0, len(list))
@@ -120,7 +126,7 @@ func TestPresetOrder(t *testing.T) {
 			names[a.ID] = a.Name
 		}
 	}
-	if names["verge"] != "Clash Verge Rev" || names["koala"] != "Koala Clash" || names["v2raytun"] != "v2RayTun" || names["incy"] != "INCY" {
+	if names["verge"] != "Clash Verge Rev" || names["koala"] != "Koala Clash" || names["v2raytun"] != "v2RayTun" || names["incy"] != "INCY" || names["smproxy"] != "SMProxy" {
 		t.Fatalf("the page's names: %v", names)
 	}
 }
@@ -142,7 +148,7 @@ func TestPresetDownloadsKeepTheRules(t *testing.T) {
 
 // The built-in apps come with their developers' own pages, the stores first: a store's
 // button leads to that store, GitHub's to the app's latest release, and another page (F-Droid,
-// the Microsoft Store, the developer's site) is named by its label.
+// the Microsoft Store, GitLab, the developer's site) is named by its label.
 func TestPresetDownloads(t *testing.T) {
 	prefixes := map[string]string{KindAppStore: "https://apps.apple.com/app/id", KindGooglePlay: "https://play.google.com/store/apps/details?id=", KindGitHub: "https://github.com/"}
 	want := map[string]string{
@@ -157,6 +163,7 @@ func TestPresetDownloads(t *testing.T) {
 		"slothclash/windows": "github", "slothclash/macos": "github", "slothclash/linux": "github",
 		"verge/windows": "github", "verge/macos": "github", "verge/linux": "github",
 		"hiddify/android": "googleplay,github", "hiddify/windows": "github,link", "hiddify/macos": "appstore,github", "hiddify/linux": "github",
+		"smproxy/ios": "appstore", "smproxy/android": "googleplay,github,link", "smproxy/windows": "github,link", "smproxy/macos": "appstore", "smproxy/linux": "github,link",
 	}
 	got := map[string]string{}
 	presets := Presets()
@@ -444,7 +451,7 @@ func TestKeepShown(t *testing.T) {
 	onPanel := c.Catalog(nil)
 	onPanel.keepShown(panel)
 	for platform, want := range map[string]string{
-		"ios":     "incy,v2raytun",
+		"ios":     "incy,v2raytun,smproxy",
 		"android": ids(presets.Android),
 		"windows": ids(presets.Windows),
 	} {
@@ -455,7 +462,7 @@ func TestKeepShown(t *testing.T) {
 	onGroup := c.Catalog(nil)
 	onGroup.keepShown(group)
 	for platform, want := range map[string]string{
-		"ios":     "happ,v2raytun,own-vip",
+		"ios":     "happ,v2raytun,smproxy,own-vip",
 		"android": ids(presets.Android) + ",own-vip",
 	} {
 		if list := *onGroup.lists()[slices.Index(Platforms, platform)]; ids(list) != want {

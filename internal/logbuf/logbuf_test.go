@@ -25,6 +25,7 @@ func TestRedactCutsSecrets(t *testing.T) {
 		{"JSON in a slog value", `body="{\"token\":\"` + tok + `\"}"`, tok, "body="},
 		{"vless link", "link vless://2f1b9f0e-1111-4222-8333-444455556666@host:443?security=reality&pbk=" + tok + "#name", tok, "link vless://"},
 		{"hysteria link", "hy2://" + tok + "@host:443/?obfs=salamander", tok, "hy2://"},
+		{"mieru simple link", "link mierus://s000001:" + tok + "@vpn.example.com?port=2999&profile=Mieru&protocol=TCP#Mieru", "vpn.example.com", "link mierus://"},
 		{"telegram token", "GET https://api.telegram.org/bot123456789:" + tok + "/getUpdates", tok, "getUpdates"},
 		{"url password", "dial https://admin:hunter2pass@host:8080/x", "hunter2pass", "host:8080"},
 		{"uuid", "user 2f1b9f0e-1111-4222-8333-444455556666 joined", "2f1b9f0e-1111-4222-8333-444455556666", "joined"},

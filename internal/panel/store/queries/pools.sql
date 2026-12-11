@@ -19,6 +19,11 @@ DELETE FROM traffic_pools WHERE id = $1;
 -- name: SetInboundPool :exec
 UPDATE inbounds SET pool_id = $1 WHERE id = $2;
 
+-- name: ReleasePoolInbounds :exec
+-- The inbounds of a pool about to be deleted leave it, as the deletion would make them: here
+-- they move the connections' version before the deletion takes the users' rows of the pool.
+UPDATE inbounds SET pool_id = NULL WHERE pool_id = $1;
+
 -- name: SetInboundNoAuto :exec
 UPDATE inbounds SET no_auto = $1 WHERE id = $2;
 
@@ -196,10 +201,19 @@ ORDER BY ti.tariff_id, ti.inbound_id;
 -- name: TariffsLeftWithoutServers :many
 -- The tariffs that choose their servers and would have none left without node node_id, or
 -- without inbound inbound_id (0: none of either): what a deletion must not do to them, since
--- their users would be left with no server and no word of it.
+-- their users would be left with no server and no word of it. A server is a protocol a tariff
+-- reaches, chosen alone or on a node chosen whole: a node with nothing on it is none, so the
+-- last protocol of a tariff's only node is its last server. A tariff that has no server before
+-- the deletion is not left without one by it.
+WITH reach AS (
+  SELECT tn.tariff_id, i.id, i.node_id FROM tariff_nodes tn JOIN inbounds i ON i.node_id = tn.node_id
+  UNION ALL
+  SELECT ti.tariff_id, i.id, i.node_id FROM tariff_inbounds ti JOIN inbounds i ON i.id = ti.inbound_id
+)
 SELECT t.id, t.name FROM tariffs t
 WHERE t.chosen_servers = 1
-  AND NOT EXISTS (SELECT 1 FROM tariff_nodes tn WHERE tn.tariff_id = t.id AND tn.node_id <> sqlc.arg(node_id)::BIGINT)
-  AND NOT EXISTS (SELECT 1 FROM tariff_inbounds ti JOIN inbounds i ON i.id = ti.inbound_id
-                  WHERE ti.tariff_id = t.id AND i.id <> sqlc.arg(inbound_id)::BIGINT AND i.node_id <> sqlc.arg(node_id)::BIGINT)
+  AND EXISTS (SELECT 1 FROM reach r WHERE r.tariff_id = t.id
+              AND (r.node_id = sqlc.arg(node_id)::BIGINT OR r.id = sqlc.arg(inbound_id)::BIGINT))
+  AND NOT EXISTS (SELECT 1 FROM reach r WHERE r.tariff_id = t.id
+                  AND r.node_id <> sqlc.arg(node_id)::BIGINT AND r.id <> sqlc.arg(inbound_id)::BIGINT)
 ORDER BY t.id;

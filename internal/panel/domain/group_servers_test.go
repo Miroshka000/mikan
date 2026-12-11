@@ -12,7 +12,8 @@ import (
 
 // What a client stands on comes of its group when the group chose servers, else of its
 // tariff: the client's own group over its tariff's, a group that leaves the servers to the
-// tariff no different from none, and the card's own protocols over all of it. A tariff's
+// tariff no different from none, and the card's own protocols over all of it. A node a group
+// chose whole takes in the protocols added to it later, as a tariff's does. A tariff's
 // clients without a group of their own stand on the tariff's group; a group that is gone
 // leaves its clients to their tariffs.
 func TestGroupServers(t *testing.T) {
@@ -50,6 +51,11 @@ func TestGroupServers(t *testing.T) {
 	}
 	only1 := group("only a1", &ServersInput{Inbounds: []int64{a1.ID}})
 	asTariff := group("as tariff", nil)
+	whole := group("node A whole", &ServersInput{Nodes: []int64{n.ID}})
+	later := inbound("a3", 21003)
+	if s, chosen, err := GroupServers(ctx, q, whole); err != nil || !chosen || !s.Has(later) {
+		t.Fatalf("a protocol added to a node the group chose whole: %+v %v %v", s, chosen, err)
+	}
 	u, err := users.Create(ctx, CreateInput{Name: "u", TariffID: tr.ID})
 	if err != nil {
 		t.Fatal(err)

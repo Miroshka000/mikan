@@ -723,6 +723,12 @@ type SubBlockedApp struct {
 	App string
 }
 
+type SubConnUser struct {
+	UserID int64
+	ID     int64
+	N      int64
+}
+
 type SubConnVersion struct {
 	ID      int64
 	Version int64

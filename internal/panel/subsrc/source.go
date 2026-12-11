@@ -20,9 +20,10 @@ import (
 	"mikan/internal/sub/serve"
 )
 
-// Subscription is the subscription of token over the panel's database (serve.Source).
+// Subscription is the subscription of token over the panel's database (serve.Source). The
+// version of its servers (serve.Config.ConnVersion) is its client's (connVersionOf).
 func (h *Handler) Subscription(ctx context.Context, token string) (serve.Subscription, error) {
-	u, err := h.st.Q.GetUserBySubToken(ctx, token)
+	row, err := h.st.Q.GetSubConnUser(ctx, token)
 	if err != nil {
 		return nil, serve.ErrNotFound
 	}
@@ -30,10 +31,11 @@ func (h *Handler) Subscription(ctx context.Context, token string) (serve.Subscri
 	if err != nil {
 		return nil, err
 	}
-	sub, err := h.subscriptionOf(ctx, u, cfg)
+	sub, err := h.subscriptionOf(ctx, row.User, cfg)
 	if err != nil {
 		return nil, err
 	}
+	sub.cfg.ConnVersion = connVersionOf(cfg.ConnVersion, row.Conn)
 	return sub, nil
 }
 

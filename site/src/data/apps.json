@@ -616,7 +616,13 @@
         "smproxy"
       ],
       "prefixes": [],
-      "platforms": [],
+      "platforms": [
+        "ios",
+        "android",
+        "windows",
+        "macos",
+        "linux"
+      ],
       "format": "uri",
       "refused": false,
       "announce": 5,

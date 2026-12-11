@@ -22,16 +22,19 @@ import (
 // of its profile changed since the version it holds (serve.ConnVersion: X-Mikan-Conn of its
 // last fetch), so that it fetches the subscription again at once, not at its next update:
 //
-//	{"changed": true, "version": "1796256000123.0f9e8d7c6b5a4932", "next": 0}
+//	{"changed": true, "version": "1796256000123004.0f9e8d7c6b5a4932", "next": 0}
 //
-// The version is the connections' counter, which the database moves with every change of what
-// clients connect to (migration 0090; connWatch for the nodes' certificate pins), and the
-// fingerprint of the servers this app's fetch would hold: a move that changed nothing of them is
-// no change. While the counter stays the app's, the answer is the config's alone; past it the
-// profile is made as for a preview. version is what the app holds from then on. A request that
-// reached the panel itself may be held up to ?wait= seconds for a change; one through mikan-sub is
-// answered at once, its edge has few upstream slots. next is the seconds the app waits before it
-// asks again: 0 when it was held or something changed.
+// The version is made of the connections' counter, which the database moves with every change of
+// what all clients connect to (migration 0090; connWatch for the nodes' certificate pins), of the
+// count of the changes of what this client may connect to of its own (migration 0100;
+// connVersionOf), and of the fingerprint of the servers this app's fetch would hold: a move that
+// changed nothing of them is no change. While the counters stay the app's, the answer is theirs
+// alone; past them the profile is made as for a preview. version is what the app holds from then
+// on. A request that reached the panel itself may be held up to ?wait= seconds for a change of
+// the connections' counter, and is answered by the count its client had when it came: a change
+// of the client's own is told at the app's next question, which comes at once after a hold. One
+// through mikan-sub is answered at once, its edge has few upstream slots. next is the seconds the
+// app waits before it asks again: 0 when it was held or something changed.
 const (
 	changesMaxWait = 20 // seconds a request is held at most
 	changesNext    = 30 // seconds an app waits after an answer that was not held
@@ -46,7 +49,18 @@ const (
 	changesAtOnce     = 4
 	connWatchTick     = 2 * time.Second // how often the watcher reads the version
 	connWatchWarn     = time.Minute     // a version that cannot be read is logged at most this often
+	// connOwnSpan: the version of a client's servers is the connections' counter times
+	// connOwnSpan, with the count of the client's own changes after it, modulo connOwnSpan
+	// (connVersionOf). The counter goes first: once it moves, for a change of what all clients
+	// connect to or once after a restore (store's installRoutines), the version passes every one
+	// handed out before, whatever count the restore brought back. The count tells the client's
+	// own changes apart unless connOwnSpan of them come between two questions of its app.
+	connOwnSpan = 1000
 )
+
+// connVersionOf is the version of the servers of a client whose own changes number own
+// (db.GetSubConnUserRow.Conn) at the connections' counter version.
+func connVersionOf(version, own int64) int64 { return version*connOwnSpan + own%connOwnSpan }
 
 // changesAnswer is the answer of GET changes.
 type changesAnswer struct {
@@ -66,7 +80,7 @@ func (h *Handler) appChanges(w http.ResponseWriter, r *http.Request, c appCall) 
 		return
 	}
 	q := r.URL.Query()
-	ask := connAsk{h: h, r: r, u: c.u, format: q.Get("format")}
+	ask := connAsk{h: h, r: r, u: c.u, conn: c.conn, format: q.Get("format")}
 	wait := changesWait(q.Get("wait"))
 	hold := wait > 0 && !subrelay.IsRelay(r.Context())
 	moved := h.ownApps.watch.next() // taken first: a move while it is looked at wakes the hold
@@ -102,33 +116,36 @@ func changesWait(s string) time.Duration {
 	return time.Duration(min(n, changesMaxWait)) * time.Second
 }
 
-// connAsk is an app's question of GET changes: its request, its subscription and the format of
-// its fetch (?format=, "" for the one its User-Agent asks).
+// connAsk is an app's question of GET changes: its request, its subscription with the count of
+// its own changes (appCall.conn) and the format of its fetch (?format=, "" for the one its
+// User-Agent asks).
 type connAsk struct {
 	h      *Handler
 	r      *http.Request
 	u      db.User
+	conn   int64
 	format string
 }
 
 // now is the version of the app's servers now, and whether it differs from since's; a since
-// that is no version (none, a bad one) is a change. While since's counter is the config's (the
-// panel's cache rebuilds it once the counter moved) the servers are taken to be the same;
-// past it they are made (served).
+// that is no version (none, a bad one) is a change. While since's version is the client's at the
+// config's counter (the panel's cache rebuilds it once the counter moved) the servers are taken
+// to be the same; past it they are made (served).
 func (a connAsk) now(since string) (string, bool, error) {
 	cfg, err := a.h.cfg(a.r.Context())
 	if err != nil {
 		return "", false, err
 	}
-	version, fingerprint, ok := serve.ParseConnVersion(since)
-	if ok && version == cfg.ConnVersion {
+	version := connVersionOf(cfg.ConnVersion, a.conn)
+	held, fingerprint, ok := serve.ParseConnVersion(since)
+	if ok && held == version {
 		return since, false, nil
 	}
 	ps, err := a.served(cfg)
 	if err != nil {
 		return "", false, err
 	}
-	return serve.ConnVersion(cfg.ConnVersion, ps), !ok || serve.ConnFingerprint(ps) != fingerprint, nil
+	return serve.ConnVersion(version, ps), !ok || serve.ConnFingerprint(ps) != fingerprint, nil
 }
 
 // served are the servers the app's fetch would hold now (serve.Preview.Served; none for a stub

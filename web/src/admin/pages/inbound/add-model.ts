@@ -66,6 +66,15 @@ export function routerPortNote(
 /** A preset with a REALITY site to pick (presets.NewConfig): VLESS and Trojan on no certificate of the node's. */
 export const presetReality = (p: Pick<Preset, "type" | "domain_cert">): boolean => SECURED.has(p.type) && !p.domain_cert;
 
+/** The apps that alone get a preset's protocol, as the key of its badge (with "Note", of its note): the Clash apps, and SMProxy with them for Mieru. */
+export type OnlyApps = "clashOnly" | "clashAndSMProxy";
+
+/** The apps that alone get p's protocol; null where most apps get it. */
+export const onlyApps = (p: Pick<Preset, "apps" | "smproxy">): OnlyApps | null => {
+  if (p.apps !== "mihomo") return null;
+  return p.smproxy ? "clashAndSMProxy" : "clashOnly";
+};
+
 /** A schema form on REALITY: VLESS or Trojan with that security, which WebSocket cannot carry. */
 export const schemaReality = (type: string, f: FieldValues): boolean => SECURED.has(type) && (f.security ?? "reality") === "reality" && f.transport !== "ws";
 

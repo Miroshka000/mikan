@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { hiddenWith } from "./app-list";
 
-// A platform as full as it gets: six built-in apps and twenty of the admin's (subpage.MaxOwnApps).
-const full = ["mikan", "clashfest", "happ", "incy", "v2raytun", "hiddify", ...Array.from({ length: 20 }, (_, i) => `own-${i}`)];
+// A platform as full as it gets: Android's built-in apps and twenty of the admin's (subpage.MaxOwnApps).
+const full = ["mikan", "clashfest", "happ", "incy", "v2raytun", "hiddify", "smproxy", ...Array.from({ length: 20 }, (_, i) => `own-${i}`)];
 
 describe("hiddenWith", () => {
   const ids = ["happ", "incy", "own-a"];

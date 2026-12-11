@@ -5698,7 +5698,7 @@ export interface components {
             /** @description Ссылка, которая добавляет подписку в приложение. Подстановки: {url} (адрес подписки как есть), {url_enc} (он же в percent-encoding), {name} (бренд в percent-encoding). Пусто у своего приложения без кнопки «Добавить» */
             link: string;
             name: string;
-            /** @description Подпись под названием. У встроенных это её ключ: easiest, free, stable, openSource, modern, bestWindows, tun, oneButton, allProtocols, everything; у своих приложений это текст */
+            /** @description Подпись под названием. У встроенных это её ключ: easiest, free, stable, openSource, modern, bestWindows, tun, oneButton, allProtocols, everything, moreProtocols; у своих приложений это текст */
             note: string;
             /** @description Своё приложение админа (apps.own) */
             own: boolean;
@@ -7239,7 +7239,7 @@ export interface components {
             sub_name: string;
         };
         InboundView: {
-            /** @description Приложения, которым подключение попадает в подписку: mihomo, xray, singbox, stash, other */
+            /** @description Приложения, которым подключение попадает в подписку: mihomo, xray, singbox, stash, other; smproxy, когда из приложений без своего семейства его получает только SMProxy (Mieru) */
             apps: string[];
             auto: components["schemas"]["AutoView"];
             /** @description Панель сама переносит подключение на другой порт, если его блокируют (и включено в настройках) */
@@ -7342,6 +7342,8 @@ export interface components {
             nested_tls?: boolean;
             network: string;
             shared?: boolean;
+            /** @description Кроме Clash-приложений подключение получает SMProxy: из приложений без своего семейства только он (Mieru, по своей ссылке mierus://) */
+            smproxy?: boolean;
             /** @description Подключение этого пресета можно поставить за SNI-роутер ноды на общий 443: VLESS, Trojan или AnyTLS по TCP с TLS или REALITY. У своего конфига становится известно после записи шаблона */
             sni443_possible: boolean;
             sub_name: string;

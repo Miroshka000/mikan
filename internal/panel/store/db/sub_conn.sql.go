@@ -22,13 +22,89 @@ func (q *Queries) BumpSubConnVersion(ctx context.Context) (int64, error) {
 	return version, err
 }
 
+const compactSubConnUsers = `-- name: CompactSubConnUsers :execrows
+WITH gone AS (
+  DELETE FROM sub_conn_users c
+  WHERE c.user_id IN (SELECT s.user_id FROM sub_conn_users s GROUP BY s.user_id HAVING COUNT(*) > 1)
+     OR NOT EXISTS (SELECT 1 FROM users u WHERE u.id = c.user_id)
+  RETURNING c.user_id, c.n
+)
+INSERT INTO sub_conn_users (user_id, n)
+SELECT g.user_id, CAST(SUM(g.n) AS BIGINT) FROM gone g
+WHERE EXISTS (SELECT 1 FROM users u WHERE u.id = g.user_id)
+GROUP BY g.user_id
+`
+
+// The housekeeping's: each client's rows become one row with their sum, which the client's
+// count reads, and the rows of clients that are gone go. Rows added meanwhile stay as they are.
+func (q *Queries) CompactSubConnUsers(ctx context.Context) (int64, error) {
+	result, err := q.db.ExecContext(ctx, compactSubConnUsers)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const getSubConnUser = `-- name: GetSubConnUser :one
+SELECT users.id, users.name, users.contact, users.note, users.tags, users.status, users.tariff_id, users.traffic_limit, users.device_limit, users.reset_strategy, users.period_days, users.period_start, users.used_up, users.used_down, users.total_up, users.total_down, users.expires_at, users.inbounds, users.sub_token, users.slot_id, users.online_at, users.created_at, users.updated_at, users.billing_day, users.source, users.hidden, users.folder_id, users.speed_limit, users.device_mode, users.extra_devices, users.extra_devices_until, CAST((SELECT COALESCE(SUM(c.n), 0) FROM sub_conn_users c WHERE c.user_id = users.id) AS BIGINT) AS conn
+FROM users WHERE users.sub_token = $1
+`
+
+type GetSubConnUserRow struct {
+	User User
+	Conn int64
+}
+
+// A subscription's user by its token, with the count of the changes of what it may connect to
+// of its own (migration 0100). One statement reads both, so no change of the user's row is
+// left out of the count it goes with: the version of its servers is the count's (subsrc).
+func (q *Queries) GetSubConnUser(ctx context.Context, subToken string) (GetSubConnUserRow, error) {
+	row := q.db.QueryRowContext(ctx, getSubConnUser, subToken)
+	var i GetSubConnUserRow
+	err := row.Scan(
+		&i.User.ID,
+		&i.User.Name,
+		&i.User.Contact,
+		&i.User.Note,
+		&i.User.Tags,
+		&i.User.Status,
+		&i.User.TariffID,
+		&i.User.TrafficLimit,
+		&i.User.DeviceLimit,
+		&i.User.ResetStrategy,
+		&i.User.PeriodDays,
+		&i.User.PeriodStart,
+		&i.User.UsedUp,
+		&i.User.UsedDown,
+		&i.User.TotalUp,
+		&i.User.TotalDown,
+		&i.User.ExpiresAt,
+		&i.User.Inbounds,
+		&i.User.SubToken,
+		&i.User.SlotID,
+		&i.User.OnlineAt,
+		&i.User.CreatedAt,
+		&i.User.UpdatedAt,
+		&i.User.BillingDay,
+		&i.User.Source,
+		&i.User.Hidden,
+		&i.User.FolderID,
+		&i.User.SpeedLimit,
+		&i.User.DeviceMode,
+		&i.User.ExtraDevices,
+		&i.User.ExtraDevicesUntil,
+		&i.Conn,
+	)
+	return i, err
+}
+
 const getSubConnVersion = `-- name: GetSubConnVersion :one
 SELECT version FROM sub_conn_version WHERE id = 1
 `
 
 // The version of what the subscriptions' clients connect to (migration 0090): the triggers move
 // it with every change of an inbound's connection, an address for clients, a node's address or a
-// group's, and of the panel's own address.
+// group's, the servers a tariff or a group of clients chooses, and of the panel's own address.
 func (q *Queries) GetSubConnVersion(ctx context.Context) (int64, error) {
 	row := q.db.QueryRowContext(ctx, getSubConnVersion)
 	var version int64

@@ -273,7 +273,9 @@ func TestRestoreList(t *testing.T) {
 		"3350; 2606 16440 FK CONSTRAINT public slots slots_user_fkey mikan\n"
 	own := "240; 1255 16600 FUNCTION public sub_conn_move() mikan\n" +
 		"241; 1255 16601 FUNCTION public sub_conn_bump() mikan\n" +
+		"242; 1255 16602 FUNCTION public sub_conn_term(bigint) mikan\n" +
 		"3410; 2620 16610 TRIGGER public inbounds inbounds_conn mikan\n" +
+		"3412; 2620 16612 TRIGGER public user_pools user_pools_conn_gone mikan\n" +
 		"3411; 2620 16611 TRIGGER public settings settings_conn_gone\n"
 	list, err := restoreList([]byte(";\n; Archive created at 2026-10-03\n;\n" + own + good))
 	if err != nil {
@@ -289,6 +291,7 @@ func TestRestoreList(t *testing.T) {
 		"234; 2620 16503 TRIGGER public users inbounds_conn mikan\n",
 		"235; 1255 16504 FUNCTION public sub_conn_bump(integer) mikan\n",
 		"236; 1255 16505 FUNCTION public sub_conn_bump(text, text) mikan\n",
+		"237; 1255 16506 FUNCTION public sub_conn_term(text) mikan\n",
 		"232; 3079 16502 EXTENSION - plpython3u\n",
 		"233; 0 0 ACL - SCHEMA public postgres\n",
 		"not a toc line\n",

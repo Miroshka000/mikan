@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"mikan/internal/sub/apps"
 	"mikan/internal/sub/build"
 	"mikan/internal/sub/model"
 	"mikan/internal/sub/routing"
@@ -24,6 +25,19 @@ func TestGoldenURIs(t *testing.T) {
 			subtest.Golden(t, v.Name+".uri.txt", []byte(links+"\n"))
 		})
 	}
+}
+
+// The share links SMProxy gets of a user with an inbound of each kind the default presets
+// leave out: Mieru's link as well (apps.App.MieruLink), none of the protocols only Clash
+// profiles carry.
+func TestGoldenURIsSMProxy(t *testing.T) {
+	v := subtest.EveryTypeVariant
+	v.App = apps.DetectApp("SMProxy/3.0.75/602-Android")
+	links, _, err := Links(v.User().Proxies())
+	if err != nil {
+		t.Fatal(err)
+	}
+	subtest.Golden(t, v.Name+".smproxy.uri.txt", []byte(links+"\n"))
 }
 
 // The xray JSON profile of every user in every mode, each of its configs checked by xray.

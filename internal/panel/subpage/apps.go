@@ -1,6 +1,7 @@
 package subpage
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 
@@ -17,7 +18,7 @@ type CatalogApp struct {
 	Icon   CatalogIcon `json:"icon"`
 	Link   string      `json:"link" doc:"Ссылка, которая добавляет подписку в приложение. Подстановки: {url} (адрес подписки как есть), {url_enc} (он же в percent-encoding), {name} (бренд в percent-encoding). Пусто у своего приложения без кнопки «Добавить»"`
 	Crypt  bool        `json:"crypt" doc:"Открывает шифрованную ссылку Happ вместо link, когда панель её даёт"`
-	Note   string      `json:"note" doc:"Подпись под названием. У встроенных это её ключ: easiest, free, stable, openSource, modern, bestWindows, tun, oneButton, allProtocols, everything; у своих приложений это текст"`
+	Note   string      `json:"note" doc:"Подпись под названием. У встроенных это её ключ: easiest, free, stable, openSource, modern, bestWindows, tun, oneButton, allProtocols, everything, moreProtocols; у своих приложений это текст"`
 	// I18n are an own app's note in the page's languages: a built-in app's is a key the page
 	// words in every language itself.
 	I18n map[string]NoteText `json:"i18n,omitempty" doc:"Подпись своего приложения на языках страницы (ru, en); где перевода нет, note"`
@@ -86,6 +87,9 @@ func (c *AppCatalog) dropDownloads() {
 // not what it is.
 type preset struct {
 	id, name, link string
+	// family is the core the page puts the app with, where it is another than the family its
+	// subscription goes by (apps.Catalog); "": that one.
+	family apps.Family
 	// crypt: the app opens the panel's encrypted link of Happ when the panel gives one, so the
 	// subscription's address stays hidden.
 	crypt bool
@@ -94,7 +98,9 @@ type preset struct {
 // presets are the built-in apps, by the ids of apps.Catalog. The names are the page's own,
 // which may differ from the panel's list (Clash Verge Rev there is Clash Verge). Mikan and
 // Kabosu each have a scheme of their own: the profile lands in them, not in whichever app
-// holds clash://.
+// holds clash://. SMProxy runs an Xray of its own, so the page has it with the Xray apps,
+// while its subscription is that of the apps of no family: share links, with the protocols
+// its build runs (apps.App).
 var presets = []preset{
 	{id: "mikan", name: "Mikan", link: "mikan://install-config?url={url_enc}&name={name}"},
 	{id: "kabosu", name: "Kabosu", link: "kabosu://install-config?url={url_enc}&name={name}"},
@@ -107,6 +113,7 @@ var presets = []preset{
 	{id: "v2raytun", name: "v2RayTun", link: "v2raytun://import/{url}"},
 	{id: "streisand", name: "Streisand", link: "streisand://import/{url}#{name}"},
 	{id: "hiddify", name: "Hiddify", link: "hiddify://import/{url}#{name}"},
+	{id: "smproxy", name: "SMProxy", link: "smproxy://add?url={url_enc}", family: apps.FamilyXray},
 }
 
 // presetPlace is a built-in app on a platform's list, with the note it has there.
@@ -116,21 +123,23 @@ type presetPlace struct{ id, note string }
 // first, since they take everything the subscription has, Mikan and Kabosu, mikan's own,
 // ahead of them. The notes are keys the page words (sub.notes in web/src/i18n).
 var presetShelves = map[string][]presetPlace{
-	"ios":     {{"happ", "easiest"}, {"incy", "modern"}, {"streisand", "free"}, {"v2raytun", "stable"}},
-	"android": {{"mikan", "everything"}, {"clashfest", "allProtocols"}, {"happ", "easiest"}, {"incy", "modern"}, {"v2raytun", "stable"}, {"hiddify", "openSource"}},
-	"windows": {{"kabosu", "tun"}, {"koala", "bestWindows"}, {"slothclash", "tun"}, {"verge", "tun"}, {"hiddify", "easiest"}},
-	"macos":   {{"kabosu", "tun"}, {"verge", "tun"}, {"slothclash", "tun"}, {"happ", "oneButton"}, {"hiddify", "openSource"}},
-	"linux":   {{"kabosu", "tun"}, {"slothclash", "tun"}, {"verge", "tun"}, {"hiddify", "openSource"}},
+	"ios":     {{"happ", "easiest"}, {"incy", "modern"}, {"streisand", "free"}, {"v2raytun", "stable"}, {"smproxy", "moreProtocols"}},
+	"android": {{"mikan", "everything"}, {"clashfest", "allProtocols"}, {"happ", "easiest"}, {"incy", "modern"}, {"v2raytun", "stable"}, {"hiddify", "openSource"}, {"smproxy", "moreProtocols"}},
+	"windows": {{"kabosu", "tun"}, {"koala", "bestWindows"}, {"slothclash", "tun"}, {"verge", "tun"}, {"hiddify", "easiest"}, {"smproxy", "moreProtocols"}},
+	"macos":   {{"kabosu", "tun"}, {"verge", "tun"}, {"slothclash", "tun"}, {"happ", "oneButton"}, {"hiddify", "openSource"}, {"smproxy", "moreProtocols"}},
+	"linux":   {{"kabosu", "tun"}, {"slothclash", "tun"}, {"verge", "tun"}, {"hiddify", "openSource"}, {"smproxy", "moreProtocols"}},
 }
 
 // presetDownloads are the download buttons the built-in apps come with, by app and platform:
 // the store pages and releases each app's developer links from its site or README, checked
-// by hand on 2026-11-28; the stores first, then GitHub, then other pages. A store does not
-// offer every app in every country, so the admin may replace a platform's buttons
-// (PlatformEdit): the Russian App Store has no Happ (one listing for iPhone and Mac), INCY,
-// Streisand or Hiddify for Mac, which the App Stores of Kazakhstan and Belarus have. Happ,
-// INCY and Streisand get their developer's site as well, which says how to get them. The App
-// Store page of v2RayTun and the Google Play page of Happ no longer open: no button there.
+// by hand on 2026-11-28, SMProxy's on 2026-12-11 (docs.smproxy.io, Download the app); the
+// stores first, then GitHub, then other pages. A store does not offer every app in every
+// country, so the admin may replace a platform's buttons (PlatformEdit): the Russian App
+// Store has no Happ (one listing for iPhone and Mac), INCY, Streisand or Hiddify for Mac,
+// which the App Stores of Kazakhstan and Belarus have. Happ, INCY and Streisand get their
+// developer's site as well, which says how to get them. The App Store page of v2RayTun and
+// the Google Play page of Happ no longer open: no button there. SMProxy has one App Store
+// listing for iPhone and Mac, and its files are on GitLab first, which GitHub mirrors.
 var presetDownloads = map[string]map[string][]AppDownload{
 	"happ": {
 		"ios":     {{Kind: KindAppStore, URL: "https://apps.apple.com/app/id6504287215"}, {Kind: KindLink, URL: "https://happ.info/", Label: "happ.info"}},
@@ -184,6 +193,23 @@ var presetDownloads = map[string]map[string][]AppDownload{
 		"macos":   {{Kind: KindAppStore, URL: "https://apps.apple.com/app/id6596777532"}, {Kind: KindGitHub, URL: "https://github.com/hiddify/hiddify-app/releases/latest"}},
 		"linux":   {{Kind: KindGitHub, URL: "https://github.com/hiddify/hiddify-app/releases/latest"}},
 	},
+	"smproxy": {
+		"ios": {{Kind: KindAppStore, URL: "https://apps.apple.com/app/id6783880283"}},
+		"android": {
+			{Kind: KindGooglePlay, URL: "https://play.google.com/store/apps/details?id=com.smartvpnru.app"},
+			{Kind: KindGitHub, URL: "https://github.com/SMProxy/smproxy-binary/releases/latest"},
+			{Kind: KindLink, URL: "https://gitlab.com/smproxy/smproxy-binary/-/packages", Label: "GitLab"},
+		},
+		"windows": {
+			{Kind: KindGitHub, URL: "https://github.com/SMProxy/smproxy-binary/releases/latest"},
+			{Kind: KindLink, URL: "https://gitlab.com/smproxy/smproxy-binary/-/packages", Label: "GitLab"},
+		},
+		"macos": {{Kind: KindAppStore, URL: "https://apps.apple.com/app/id6783880283"}},
+		"linux": {
+			{Kind: KindGitHub, URL: "https://github.com/SMProxy/smproxy-binary/releases/latest"},
+			{Kind: KindLink, URL: "https://gitlab.com/smproxy/smproxy-binary/-/packages", Label: "GitLab"},
+		},
+	},
 }
 
 // presetByID and shelfOf (the platforms each built-in app is on, with its place there) are
@@ -216,7 +242,7 @@ func presetApp(platform string, place presetPlace) CatalogApp {
 	// Every built-in app is a known one (TestPresetsAreKnownApps).
 	known, _ := apps.Lookup(p.id)
 	return CatalogApp{
-		ID: p.id, Name: p.name, Family: string(known.Family), Icon: CatalogIcon{Kind: IconLetter}, Link: p.link, Crypt: p.crypt, Note: place.note,
+		ID: p.id, Name: p.name, Family: string(cmp.Or(p.family, known.Family)), Icon: CatalogIcon{Kind: IconLetter}, Link: p.link, Crypt: p.crypt, Note: place.note,
 		Downloads: cloneDownloads(presetDownloads[p.id][platform]),
 	}
 }

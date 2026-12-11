@@ -233,8 +233,8 @@ func TestCDNClients(t *testing.T) {
 	}
 }
 
-// The protocols of mihomo's newer cores reach mihomo profiles only; Shadowsocks has an
-// ss:// link, with the user's own key next to the server's.
+// The protocols of mihomo's newer cores have no share link, save Mieru's own; Shadowsocks has
+// an ss:// link, with the user's own key next to the server's.
 func TestExtraTypes(t *testing.T) {
 	key := make([]byte, 16)
 	if _, err := rand.Read(key); err != nil {
@@ -266,7 +266,7 @@ func TestExtraTypes(t *testing.T) {
 		},
 		"type: mieru\n": func(m map[string]any, link string) {
 			// The Citrus server knows who sends UDP over Mieru: UDP on.
-			if m["type"] != "mieru" || m["transport"] != "TCP" || m["username"] != "s000001" || m["password"] != "S3cr3t+/=" || m["udp"] != true || link != "" {
+			if m["type"] != "mieru" || m["transport"] != "TCP" || m["username"] != "s000001" || m["password"] != "S3cr3t+/=" || m["udp"] != true || !strings.HasPrefix(link, "mierus://") {
 				t.Errorf("mieru client: %v %s", m, link)
 			}
 		},

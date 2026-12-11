@@ -4,6 +4,7 @@ import { lazy, Suspense } from "react";
 import { api, ApiError, errorText, unwrap, type Preset, type Schemas } from "../../../api/client";
 import { Pill, Skeleton } from "../../../components/ui";
 import { t, tMaybe } from "../../../i18n";
+import type { OnlyApps } from "./add-model";
 
 const loadEditor = () => import("../../../components/config-editor");
 const ConfigEditor = lazy(loadEditor);
@@ -31,11 +32,11 @@ export function Editor(props: { value: string; onChange: (v: string) => void; in
 }
 
 /** Badges of a preset that not every app or feature works with. */
-export function LimitBadges({ clashOnly, shared, nestedTLS = false }: { clashOnly: boolean; shared: boolean; nestedTLS?: boolean }) {
-  if (!clashOnly && !shared && !nestedTLS) return null;
+export function LimitBadges({ only = null, shared, nestedTLS = false }: { only?: OnlyApps | null; shared: boolean; nestedTLS?: boolean }) {
+  if (!only && !shared && !nestedTLS) return null;
   return (
     <span className="mt-1 flex flex-wrap gap-1.5">
-      {clashOnly ? <Pill tone="off">{t("inbounds.clashOnly")}</Pill> : null}
+      {only ? <Pill tone="off">{t(`inbounds.${only}`)}</Pill> : null}
       {shared ? <Pill tone="warn">{t("inbounds.sharedKey")}</Pill> : null}
       {nestedTLS ? <Pill tone="off">{t("inbounds.nestedTLS")}</Pill> : null}
     </span>
@@ -44,17 +45,17 @@ export function LimitBadges({ clashOnly, shared, nestedTLS = false }: { clashOnl
 
 /** What the admin gives up with the chosen preset, said before it is added. */
 export function LimitNotes({
-  clashOnly,
+  only = null,
   shared,
   domainCert = false,
   nestedTLS = false,
 }: {
-  clashOnly: boolean;
+  only?: OnlyApps | null;
   shared: boolean;
   domainCert?: boolean;
   nestedTLS?: boolean;
 }) {
-  if (!clashOnly && !shared && !domainCert && !nestedTLS) return null;
+  if (!only && !shared && !domainCert && !nestedTLS) return null;
   return (
     <div className="mb-4 flex flex-col gap-2" role="note">
       {shared ? (
@@ -65,7 +66,7 @@ export function LimitNotes({
           {t("inbounds.sharedWarn")}
         </div>
       ) : null}
-      {clashOnly ? <p className="text-xs text-[var(--ink-500)]">{t("inbounds.clashOnlyNote")}</p> : null}
+      {only ? <p className="text-xs text-[var(--ink-500)]">{t(`inbounds.${only}Note`)}</p> : null}
       {domainCert ? <p className="text-xs text-[var(--ink-500)]">{t("inbounds.domainCertNote")}</p> : null}
       {nestedTLS ? <p className="text-xs text-[var(--ink-500)]">{t("inbounds.nestedTLSNote")}</p> : null}
     </div>

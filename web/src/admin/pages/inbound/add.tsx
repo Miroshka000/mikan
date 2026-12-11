@@ -18,6 +18,7 @@ import {
   SHARED_PORT,
   addErrorPaths,
   addPlan,
+  onlyApps,
   presetReality,
   routerPortNote,
   schemaReality,
@@ -267,12 +268,12 @@ function PresetChoice({ presets, value, onChange }: { presets: readonly Preset[]
               <button key={p.id} type="button" role="radio" aria-checked={value === p.id} className="opt" onClick={() => onChange(p.id)}>
                 <span className="font-semibold">{presetTitle(p)}</span>
                 <span className="text-xs text-[var(--ink-500)]">{presetSummary(p)}</span>
-                <LimitBadges clashOnly={p.apps === "mihomo"} shared={!!p.shared} nestedTLS={!!p.nested_tls} />
+                <LimitBadges only={onlyApps(p)} shared={!!p.shared} nestedTLS={!!p.nested_tls} />
               </button>
             ))}
         </div>
       </Field>
-      {chosen ? <LimitNotes clashOnly={chosen.apps === "mihomo"} shared={!!chosen.shared} domainCert={!!chosen.domain_cert} nestedTLS={!!chosen.nested_tls} /> : null}
+      {chosen ? <LimitNotes only={onlyApps(chosen)} shared={!!chosen.shared} domainCert={!!chosen.domain_cert} nestedTLS={!!chosen.nested_tls} /> : null}
     </>
   );
 }
@@ -304,7 +305,7 @@ function SchemaChoice({
                 <span>{s.title}</span>
                 <Pill tone="off">{s.network.toUpperCase()}</Pill>
               </span>
-              <LimitBadges clashOnly={false} shared={!!s.shared} nestedTLS={false} />
+              <LimitBadges shared={!!s.shared} />
             </button>
           ))}
         </div>

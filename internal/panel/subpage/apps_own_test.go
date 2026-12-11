@@ -167,8 +167,8 @@ func TestCatalogOwnApps(t *testing.T) {
 	got, presets := c.Catalog(nil), Presets()
 	for platform, want := range map[string]string{
 		"ios":     "own-b," + ids(presets.IOS) + ",own-a",
-		"android": "mikan,clashfest,own-c,happ,incy,v2raytun,hiddify,own-a",
-		"windows": "kabosu,koala,slothclash,verge,own-b,own-c,hiddify,own-d",
+		"android": "mikan,clashfest,own-c,happ,incy,v2raytun,hiddify,smproxy,own-a",
+		"windows": "kabosu,koala,slothclash,verge,own-b,own-c,hiddify,smproxy,own-d",
 		"macos":   ids(presets.MacOS),
 		"linux":   ids(presets.Linux),
 	} {

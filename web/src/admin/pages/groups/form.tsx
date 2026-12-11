@@ -1,9 +1,9 @@
 import { useId, useState, type FormEvent } from "react";
 import type { Schemas } from "../../../api/client";
-import { useInbounds } from "../../../api/hooks";
-import { Button, Field, Segmented, Skeleton } from "../../../components/ui";
+import { Button, Field, Segmented } from "../../../components/ui";
 import { t } from "../../../i18n";
-import { byNode, TariffServersTree, type ServersDraft } from "../servers-tree";
+import { ChosenServersTree } from "../servers-tree";
+import type { ServersDraft } from "../servers-tree-model";
 import { ChipFields, type ChipDraft } from "../user-folders";
 import { groupServersBody } from "./model";
 
@@ -33,7 +33,6 @@ export function GroupForm({
   saveLabel?: string;
 }) {
   const uid = useId();
-  const inbounds = useInbounds();
   const [draft, setDraft] = useState(initial);
   const servers = draft.servers;
   const empty = !servers.all && servers.nodes.size === 0 && servers.inbounds.size === 0;
@@ -57,15 +56,7 @@ export function GroupForm({
             { value: "chosen", label: t("groups.serversChosen") },
           ]}
         />
-        {servers.all ? null : inbounds.isPending ? (
-          <Skeleton className="mt-2" style={{ height: 96 }} />
-        ) : (inbounds.data ?? []).length === 0 ? (
-          <p className="mt-2 text-xs text-[var(--ink-500)]">{t("pools.noInbounds")}</p>
-        ) : (
-          <div className="mt-2">
-            <TariffServersTree nodes={byNode(inbounds.data)} value={servers} onChange={(s) => setDraft({ ...draft, servers: s })} />
-          </div>
-        )}
+        {servers.all ? null : <ChosenServersTree value={servers} onChange={(s) => setDraft({ ...draft, servers: s })} />}
       </Field>
       <div className="flex justify-end gap-2">
         {onCancel ? (

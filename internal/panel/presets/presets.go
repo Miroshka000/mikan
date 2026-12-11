@@ -26,9 +26,13 @@ type Info struct {
 	Name    string `json:"default_name"`
 	SubName string `json:"sub_name"` // proxy name in subscriptions unless the admin sets one
 	Default bool   `json:"default"`  // created on a fresh install
-	// Apps: "mihomo" when only Clash apps (on the mihomo core) can use it; they alone get
-	// it in their subscription. Empty: most apps.
+	// Apps: "mihomo" when of the app families only Clash apps (on the mihomo core) can use
+	// it; they alone get it in their subscription, SMProxy with them where the next field is
+	// set. Empty: most apps.
 	Apps string `json:"apps,omitempty"`
+	// SMProxy: SMProxy gets it as well, the one app of no family that does (apps.For): Mieru,
+	// by Mieru's own link.
+	SMProxy bool `json:"smproxy,omitempty" doc:"Кроме Clash-приложений подключение получает SMProxy: из приложений без своего семейства только он (Mieru, по своей ссылке mierus://)"`
 	// Shared: one key for everyone. The node cannot tell users apart: no per-user traffic,
 	// limits, device binding or cut-off; a leaked key works until the key changes.
 	Shared bool `json:"shared,omitempty"`
@@ -93,7 +97,7 @@ var All = markSNI443([]Info{
 	{ID: PresetPQ, Title: "VLESS · REALITY · XHTTP · PQ", Summary: "XHTTP с постквантовым шифрованием VLESS: записанный сейчас трафик не расшифровать и в будущем. Нужен свежий клиент на mihomo или Xray; приложения на sing-box не подключатся", Type: "vless", Network: "tcp", Port: "2096", Name: "vless-pq", SubName: "VLESS PQ", NestedTLS: true},
 	{ID: "trusttunnel", Title: "TrustTunnel", Summary: "Протокол AdGuard: HTTP/2 на настоящем сертификате ноды. На запрос без ключа отвечает 407, как прокси, и активный сканер его узнаёт: не ставьте его на ноду, IP которой важно сберечь", Type: "trusttunnel", Network: "tcp", Port: "4443", Name: "trusttunnel", SubName: "TrustTunnel", Apps: "mihomo"},
 	{ID: "shadowquic", Title: "ShadowQUIC", Summary: "QUIC, который на чужие запросы отвечает как настоящий сайт (JLS). Запасной протокол по UDP", Type: "shadowquic", Network: "udp", Port: "4443", Name: "shadowquic", SubName: "ShadowQUIC", Apps: "mihomo"},
-	{ID: "mieru", Title: "Mieru", Summary: "Своё шифрование и случайный рисунок трафика. Только TCP", Type: "mieru", Network: "tcp", Port: "5443", Name: "mieru", SubName: "Mieru", Apps: "mihomo"},
+	{ID: "mieru", Title: "Mieru", Summary: "Своё шифрование и случайный рисунок трафика. Только TCP", Type: "mieru", Network: "tcp", Port: "5443", Name: "mieru", SubName: "Mieru", Apps: "mihomo", SMProxy: true},
 	{ID: "shadowsocks_2022", Title: "Shadowsocks-2022", Summary: "Классика, быстрый. У каждого пользователя свой ключ", Type: "shadowsocks", Network: "tcp", Port: "6443", Name: "shadowsocks", SubName: "Shadowsocks"},
 	{ID: "sudoku", Title: "Sudoku", Summary: "Прячет трафик под HTTP и текст. Один ключ на всех пользователей", Type: "sudoku", Network: "tcp", Port: "7443", Name: "sudoku", SubName: "Sudoku", Apps: "mihomo", Shared: true},
 	{ID: "snell", Title: "Snell", Summary: "Протокол Surge. Один ключ на всех пользователей", Type: "snell", Network: "tcp", Port: "9443", Name: "snell", SubName: "Snell", Apps: "mihomo", Shared: true},

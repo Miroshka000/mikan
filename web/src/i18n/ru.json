@@ -2402,6 +2402,8 @@
     },
     "clashOnly": "Только Clash-приложения",
     "clashOnlyNote": "Получат только Clash-приложения на свежем mihomo: Koala Clash, SlothClash, FlClash, Clash Verge, ClashFest. В Happ, v2RayTun, Hiddify его не будет.",
+    "clashAndSMProxy": "Clash-приложения и SMProxy",
+    "clashAndSMProxyNote": "Получат Clash-приложения на свежем mihomo (Koala Clash, SlothClash, FlClash, Clash Verge, ClashFest) и SMProxy. В Happ, v2RayTun, Hiddify его не будет.",
     "domainCertNote": "Настоящий сертификат будет на ноде панели, если у панели есть домен, и на ноде со своим сертификатом. На остальных нодах самоподписанный: приложения сверяют его по отпечатку из подписки, но снаружи порт уже не похож на обычный сайт.",
     "sharedKey": "Общий ключ",
     "wideRange": "Диапазон: {n, plural, one {# порт} few {# порта} other {# портов}}",
@@ -2414,7 +2416,8 @@
       "xray": "Happ, v2RayTun, INCY",
       "singbox": "Hiddify, Karing",
       "stash": "Stash",
-      "other": "Shadowrocket и другие"
+      "other": "Shadowrocket и другие",
+      "smproxy": "SMProxy"
     },
     "outbound": "Выход в интернет",
     "outboundDirect": "Напрямую",
@@ -4331,7 +4334,8 @@
       "tun": "Маршруты и режим TUN",
       "oneButton": "Одна кнопка",
       "allProtocols": "Все протоколы и маршруты",
-      "everything": "Всё из подписки: протоколы, маршруты, группы серверов"
+      "everything": "Всё из подписки: протоколы, маршруты, группы серверов",
+      "moreProtocols": "Xray с TUIC, AnyTLS и Mieru"
     },
     "howTo": "Как подключиться",
     "steps": {
@@ -7067,6 +7071,7 @@
     "all": "Все",
     "chosen": "Выбранные",
     "wholeNode": "Весь сервер, и новые протоколы",
+    "emptyNode": "Протоколов пока нет: новые войдут сами.",
     "none": "Ничего не выбрано",
     "off": "выключен",
     "asTariff": "Как в тарифе",

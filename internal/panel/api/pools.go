@@ -258,36 +258,23 @@ func (h *handlers) setPoolTariffs(ctx context.Context, in *groupTariffsInput) (*
 	return h.pool(ctx, in.ID)
 }
 
-// deletePool refuses while the pool holds what users paid for: deleting it would cascade
-// to their grants and to the catalog's packages, and a paid invoice of a package would
+// deletePool refuses while the pool holds what users paid for (poolInUse): deleting it would
+// cascade to their grants and to the catalog's packages, and a paid invoice of a package would
 // lose it. The traffic stays theirs; the admin waits for it to run out, or archives the
 // packages first.
 func (h *handlers) deletePool(ctx context.Context, in *userIDInput) (*struct{}, error) {
 	err := h.d.Store.Tx(ctx, func(q *db.Queries) error {
-		use, err := q.PoolUsage(ctx, db.PoolUsageParams{PoolID: sql.NullInt64{Int64: in.ID, Valid: true}, Now: h.d.Now().Unix()})
-		if err != nil {
+		if err := poolInUse(ctx, q, in.ID, h.d.Now().Unix()); err != nil {
 			return err
 		}
-		var details []error
-		for _, c := range []struct {
-			n    int64
-			code string
-		}{{use.Grants, "pool_has_grants"}, {use.Packages, "pool_has_packages"}, {use.Payments, "pool_has_payments"}} {
-			if c.n > 0 {
-				details = append(details, &huma.ErrorDetail{Location: "path.id", Message: c.code, Value: c.n})
-			}
-		}
-		if len(details) > 0 {
-			return huma.Error409Conflict("pool_in_use", details...)
-		}
-		promos, err := q.CountEnabledPromoCodesForPool(ctx, sql.NullInt64{Int64: in.ID, Valid: true})
-		if err != nil {
+		pool := sql.NullInt64{Int64: in.ID, Valid: true}
+		if err := q.ClearDisabledPromoPools(ctx, pool); err != nil {
 			return err
 		}
-		if promos > 0 {
-			return huma.Error409Conflict("pool_in_use", &huma.ErrorDetail{Location: "path.id", Message: "pool_has_active_promocodes", Value: promos})
-		}
-		if err := q.ClearDisabledPromoPools(ctx, sql.NullInt64{Int64: in.ID, Valid: true}); err != nil {
+		// Its inbounds leave it before the deletion takes its users' rows, rather than in
+		// whatever order the deletion's cascades go: they move the connections' version, which
+		// every writer takes before the users' rows (store/routines.go), a tariff's save too.
+		if err := q.ReleasePoolInbounds(ctx, pool); err != nil {
 			return err
 		}
 		n, err := q.DeleteTrafficPool(ctx, in.ID)
@@ -307,6 +294,36 @@ func (h *handlers) deletePool(ctx context.Context, in *userIDInput) (*struct{}, 
 	h.d.Changes.PoliciesChanged()
 	h.audit(ctx, sessionOf(ctx).AdminID, "pool.delete", "pool", strconv.FormatInt(in.ID, 10), nil)
 	return nil, nil
+}
+
+// poolInUse is pool_in_use while pool id holds what users paid for, at now: grants with traffic
+// left, packages of the catalog, invoices not closed, promo codes that give it; nil otherwise.
+func poolInUse(ctx context.Context, q *db.Queries, id, now int64) error {
+	pool := sql.NullInt64{Int64: id, Valid: true}
+	use, err := q.PoolUsage(ctx, db.PoolUsageParams{PoolID: pool, Now: now})
+	if err != nil {
+		return err
+	}
+	var details []error
+	for _, c := range []struct {
+		n    int64
+		code string
+	}{{use.Grants, "pool_has_grants"}, {use.Packages, "pool_has_packages"}, {use.Payments, "pool_has_payments"}} {
+		if c.n > 0 {
+			details = append(details, &huma.ErrorDetail{Location: "path.id", Message: c.code, Value: c.n})
+		}
+	}
+	if len(details) > 0 {
+		return huma.Error409Conflict("pool_in_use", details...)
+	}
+	promos, err := q.CountEnabledPromoCodesForPool(ctx, pool)
+	if err != nil {
+		return err
+	}
+	if promos > 0 {
+		return huma.Error409Conflict("pool_in_use", &huma.ErrorDetail{Location: "path.id", Message: "pool_has_active_promocodes", Value: promos})
+	}
+	return nil
 }
 
 func (h *handlers) userPools(ctx context.Context, in *userIDInput) (*userPoolsOutput, error) {

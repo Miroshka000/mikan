@@ -25,7 +25,7 @@ The protocols clients use to reach your nodes are in the **Servers** section, on
 | AnyTLS | 2083/tcp | |
 | TrustTunnel | 4443/tcp | Clash apps only; answers a request without a key with 407, so a scanner can tell it is a proxy |
 | ShadowQUIC | 4443/udp | Clash apps only |
-| Mieru | 5443/tcp | Clash apps only |
+| Mieru | 5443/tcp | Clash apps and SMProxy |
 | Shadowsocks-2022 | 6443/tcp | a key per client (AES methods), UDP inside TCP |
 | Sudoku | 7443/tcp | one key for everyone, Clash apps only |
 | Snell | 9443/tcp | one key for everyone, Clash apps only |
@@ -60,6 +60,8 @@ The subscription detects the app and sends it only what it can run. The connecti
 | TrustTunnel, ShadowQUIC, Mieru | yes | | |
 | Shadowsocks-2022 | yes | yes | yes |
 | Sudoku, Snell | yes | | |
+
+SMProxy gets Mieru too: it runs an Xray core of its own and takes a Mieru server as Mieru's simple link (`mierus://`). The other Xray apps and link apps do not get it.
 
 A Clash app gets the newer protocols only if it reports a recent enough core version: for example, Gecko needs mihomo 1.19.26+ and ShadowQUIC 1.19.29+. If the app doesn't report a version, these protocols are not sent to it.
 

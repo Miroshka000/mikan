@@ -42,7 +42,7 @@ type InboundView struct {
 	Status      string         `json:"status" enum:"ok,error,unknown"`
 	Error       string         `json:"error,omitempty"`
 	UpdatedAt   time.Time      `json:"updated_at"`
-	Apps        []string       `json:"apps" doc:"Приложения, которым подключение попадает в подписку: mihomo, xray, singbox, stash, other"`
+	Apps        []string       `json:"apps" doc:"Приложения, которым подключение попадает в подписку: mihomo, xray, singbox, stash, other; smproxy, когда из приложений без своего семейства его получает только SMProxy (Mieru)"`
 	Shared      bool           `json:"shared,omitempty" doc:"Один ключ на всех: учёт, лимиты и отключение по пользователям не работают"`
 	NodeCert    bool           `json:"node_cert,omitempty" doc:"Работает на сертификате ноды (Hysteria2, TUIC, AnyTLS, TrustTunnel, VLESS TLS): с самоподписанным в sing-box приложениях не появится"`
 	HostALPN    []string       `json:"host_alpn" doc:"ALPN, которые можно задать адресам для клиентов: у QUIC — из ALPN самого подключения, у TLS по TCP — h2 и http/1.1, без TLS ноды — ничего"`
@@ -296,9 +296,7 @@ func viewTemplate(ctx context.Context, v *InboundView, in db.Inbound, t proto.Te
 	v.Shared = proto.Shared(t)
 	v.NodeCert = t.NodeCert()
 	v.HostALPN, v.HostFragment = domain.HostALPNOf(t), domain.HostFragmentOf(t)
-	for _, f := range apps.For(proto.NeedsOf(t)) {
-		v.Apps = append(v.Apps, string(f))
-	}
+	v.Apps = apps.For(proto.NeedsOf(t))
 	v.Dest, v.ServerNames = presets.Dest(t)
 	c := t.Ext().Client
 	v.Client, v.ClientSNI, v.ClientHost = ClientEndpoint{Server: c.Server, Port: c.Port, SNI: c.SNI, Host: c.Host}, proto.ClientSNI(t), proto.ClientHost(t)

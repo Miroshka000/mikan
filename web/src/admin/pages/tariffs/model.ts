@@ -7,7 +7,7 @@ import { isKopecks, isStars, parseHundredths } from "../../../lib/validate";
 import { draftOf, settingsOf, type GroupDraft } from "../pools";
 import { resetToSave, startReset } from "../reset-rules";
 import { fitsTariff, quotasOf, type TariffQuotas } from "../sale-rules";
-import { serversBody, serversDraftOf, type ServersDraft } from "../servers-tree";
+import { serversBody, serversDraftOf, type ServersDraft } from "../servers-tree-model";
 import { modeOf, type DeviceMode } from "../user/device-mode";
 
 type Body = Schemas["TariffBody"];
