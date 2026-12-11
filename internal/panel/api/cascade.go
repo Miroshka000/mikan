@@ -64,17 +64,19 @@ const (
 )
 
 type CascadeRelay struct {
-	Port       string       `json:"port"`
-	Sources    []CascadeHop `json:"sources" doc:"Ноды, которые выходят через эту"`
-	Outbound   string       `json:"outbound" enum:"direct,warp,node" doc:"Куда эта нода выпускает их трафик"`
-	ExitNodeID *int64       `json:"exit_node_id,omitempty"`
-	Listener   string       `json:"listener" enum:"ok,busy,failed,unknown" doc:"Слушает ли нода порт служебного входа: busy, если порт занят другой программой"`
-	Error      string       `json:"error,omitempty" doc:"Почему служебный вход не запустился, как сказала нода"`
-	Dest       string       `json:"dest" doc:"Сайт маскировки REALITY служебного входа, host:port"`
-	ServerName string       `json:"server_name" doc:"Имя сайта (SNI), под которое маскируются подключения нод к служебному входу"`
-	AutoSNI    bool         `json:"auto_sni" doc:"Сайт держит панель: как у протоколов ноды, иначе подобранный рядом с сервером, и меняет его, когда он перестал работать"`
-	Target     string       `json:"target" enum:"own,protocol,picked,default,manual" doc:"Откуда сайт: own - свой домен сервера, protocol - как у протоколов ноды, picked - подобран рядом с сервером, default - www.microsoft.com, пока лучшего нет, manual - задан админом"`
-	AutoPort   bool         `json:"auto_port" doc:"Порт держит панель: переносит его, если порт занят другой программой или его режут между серверами (при включённом «Менять порт, если его блокируют»); false - порт задан админом и не меняется сам"`
+	Port          string       `json:"port"`
+	Sources       []CascadeHop `json:"sources" doc:"Ноды, которые выходят через эту"`
+	Outbound      string       `json:"outbound" enum:"direct,warp,node" doc:"Куда эта нода выпускает их трафик, который не взяли её правила (rules)"`
+	ExitNodeID    *int64       `json:"exit_node_id,omitempty"`
+	Rules         bool         `json:"rules" doc:"Трафик других нод сначала идёт по правилам роутинга этой ноды: по тем, что не называют ни подключений, ни клиентов и решают по адресу, порту или сети; что они не взяли, идёт по outbound"`
+	RulesOutdated bool         `json:"rules_outdated,omitempty" doc:"Нода старше этой настройки (0.5.3.2-rc.2): её правила трафик других нод не берут, он весь идёт по outbound, пока ноду не обновят"`
+	Listener      string       `json:"listener" enum:"ok,busy,failed,unknown" doc:"Слушает ли нода порт служебного входа: busy, если порт занят другой программой"`
+	Error         string       `json:"error,omitempty" doc:"Почему служебный вход не запустился, как сказала нода"`
+	Dest          string       `json:"dest" doc:"Сайт маскировки REALITY служебного входа, host:port"`
+	ServerName    string       `json:"server_name" doc:"Имя сайта (SNI), под которое маскируются подключения нод к служебному входу"`
+	AutoSNI       bool         `json:"auto_sni" doc:"Сайт держит панель: как у протоколов ноды, иначе подобранный рядом с сервером, и меняет его, когда он перестал работать"`
+	Target        string       `json:"target" enum:"own,protocol,picked,default,manual" doc:"Откуда сайт: own - свой домен сервера, protocol - как у протоколов ноды, picked - подобран рядом с сервером, default - www.microsoft.com, пока лучшего нет, manual - задан админом"`
+	AutoPort      bool         `json:"auto_port" doc:"Порт держит панель: переносит его, если порт занят другой программой или его режут между серверами (при включённом «Менять порт, если его блокируют»); false - порт задан админом и не меняется сам"`
 }
 
 type CascadeView struct {
@@ -87,8 +89,9 @@ type cascadeOutput struct{ Body CascadeView }
 type cascadePatchInput struct {
 	ID   int64 `path:"id" minimum:"1"`
 	Body struct {
-		Outbound   string `json:"outbound,omitempty" enum:"direct,warp,node" doc:"Куда выпускать трафик других нод, пришедший через эту; нет — как было"`
+		Outbound   string `json:"outbound,omitempty" enum:"direct,warp,node" doc:"Куда выпускать трафик других нод, пришедший через эту, который не взяли её правила; нет — как было"`
 		ExitNodeID int64  `json:"exit_node_id,omitempty" minimum:"0"`
+		Rules      *bool  `json:"rules,omitempty" doc:"true: трафик других нод сначала идёт по правилам роутинга этой ноды, остальное — по outbound; false: весь по outbound; нет — как было. Включение, при котором трафик пошёл бы по кругу или через слишком много нод, отклоняется"`
 		AutoSNI    *bool  `json:"auto_sni,omitempty" doc:"true: сайт маскировки служебного входа держит панель; false: dest и server_name задают его"`
 		Dest       string `json:"dest,omitempty" maxLength:"255" doc:"Сайт маскировки служебного входа, host:port; с auto_sni: false"`
 		ServerName string `json:"server_name,omitempty" maxLength:"253" doc:"Имя для подключений нод; нужно, когда в dest IP"`
@@ -154,7 +157,8 @@ func (h *handlers) hostOf(id int64) *nodeapi.HostPorts {
 }
 
 func (h *handlers) getCascade(ctx context.Context, in *nodeIDInput) (*cascadeOutput, error) {
-	if _, err := h.getNode(ctx, in.ID); err != nil {
+	node, err := h.getNode(ctx, in.ID)
+	if err != nil {
 		return nil, err
 	}
 	q := h.d.Store.Q
@@ -170,52 +174,11 @@ func (h *handlers) getCascade(ctx context.Context, in *nodeIDInput) (*cascadeOut
 	if err != nil {
 		return nil, err
 	}
-	out := &cascadeOutput{Body: CascadeView{Exits: []CascadeExit{}}}
-	r, err := q.GetNodeRelay(ctx, in.ID)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	relay, err := h.relayView(ctx, node, nodes, ins, names)
+	if err != nil {
 		return nil, err
 	}
-	// The relay runs, and goes on to its exit, only while some node leaves through it now.
-	live := false
-	if err == nil {
-		users, err := q.ListRelayUsers(ctx, in.ID)
-		if err != nil {
-			return nil, err
-		}
-		relays, err := q.ListNodeRelays(ctx)
-		if err != nil {
-			return nil, err
-		}
-		// The routing's rules and groups send other nodes' traffic through this one as well.
-		routing, err := domain.RoutingExits(ctx, q)
-		if err != nil {
-			return nil, err
-		}
-		users = domain.NewCascade(nodes, ins, relays).WithRouting(routing).RelaySources(in.ID, users)
-		live = len(users) > 0
-		var own []db.Inbound
-		for _, i := range ins {
-			if i.NodeID == in.ID {
-				own = append(own, i)
-			}
-		}
-		dest, sni := domain.RelayTargetOf(r)
-		v := &CascadeRelay{Port: r.Port, Sources: []CascadeHop{}, Outbound: r.Outbound, Listener: relayUnknown,
-			Dest: dest, ServerName: sni, AutoSNI: r.AutoSni != 0, Target: domain.RelayTargetSource(r, own), AutoPort: r.AutoPort != 0}
-		out.Body.Relay = v
-		for _, u := range users {
-			v.Sources = append(v.Sources, CascadeHop{NodeID: u.SrcNodeID, Name: names[u.SrcNodeID]})
-		}
-		if r.ExitNodeID.Valid {
-			id := r.ExitNodeID.Int64
-			v.Outbound, v.ExitNodeID = "node", &id
-		}
-		if live && h.d.Nodes != nil {
-			if hv, ok := h.d.Nodes.Health(in.ID); ok {
-				v.Listener, v.Error = relayListener(hv, r.Port)
-			}
-		}
-	}
+	out := &cascadeOutput{Body: CascadeView{Relay: relay, Exits: []CascadeExit{}}}
 	idx := map[int64]int{}
 	exit := func(id int64) *CascadeExit {
 		if i, ok := idx[id]; ok {
@@ -231,21 +194,98 @@ func (h *handlers) getCascade(ctx context.Context, in *nodeIDInput) (*cascadeOut
 			e.Inbounds = append(e.Inbounds, i.Name)
 		}
 	}
-	if live && r.ExitNodeID.Valid {
-		exit(r.ExitNodeID.Int64).Relay = true
+	// The relay goes on to its exit only while some node leaves through it now.
+	if relay != nil && len(relay.Sources) > 0 && relay.ExitNodeID != nil {
+		exit(*relay.ExitNodeID).Relay = true
 	}
 	if err := h.exitTransports(ctx, in.ID, nodes, out.Body.Exits); err != nil {
 		return nil, err
 	}
-	if h.d.Nodes != nil {
-		for i := range out.Body.Exits {
-			e := &out.Body.Exits[i]
-			if p, err := h.d.Nodes.Probe(ctx, in.ID, nodeapi.ExitName(e.NodeID)); err == nil {
-				e.Probe = probeView(p)
-			}
+	h.probeExits(ctx, in.ID, out.Body.Exits)
+	return out, nil
+}
+
+// relayView is node n's relay as the cascade page shows it, nil when it has none; nodes and
+// ins are all the panel's, names the nodes' names by id. The relay runs only while some node
+// leaves through it now: its sources.
+func (h *handlers) relayView(ctx context.Context, n db.Node, nodes []db.Node, ins []db.Inbound, names map[int64]string) (*CascadeRelay, error) {
+	r, err := h.d.Store.Q.GetNodeRelay(ctx, n.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	users, err := h.relaySources(ctx, n.ID, nodes, ins)
+	if err != nil {
+		return nil, err
+	}
+	var own []db.Inbound
+	for _, i := range ins {
+		if i.NodeID == n.ID {
+			own = append(own, i)
 		}
 	}
-	return out, nil
+	dest, sni := domain.RelayTargetOf(r)
+	v := &CascadeRelay{Port: r.Port, Sources: []CascadeHop{}, Outbound: r.Outbound, Rules: r.Rules != 0, RulesOutdated: h.transitOutdated(n),
+		Listener: relayUnknown, Dest: dest, ServerName: sni, AutoSNI: r.AutoSni != 0, Target: domain.RelayTargetSource(r, own), AutoPort: r.AutoPort != 0}
+	for _, u := range users {
+		v.Sources = append(v.Sources, CascadeHop{NodeID: u.SrcNodeID, Name: names[u.SrcNodeID]})
+	}
+	if r.ExitNodeID.Valid {
+		id := r.ExitNodeID.Int64
+		v.Outbound, v.ExitNodeID = "node", &id
+	}
+	if len(users) > 0 && h.d.Nodes != nil {
+		if hv, ok := h.d.Nodes.Health(n.ID); ok {
+			v.Listener, v.Error = relayListener(hv, r.Port)
+		}
+	}
+	return v, nil
+}
+
+// relaySources are the keys at node id's relay whose nodes leave through it now; nodes and ins
+// are all the panel's.
+func (h *handlers) relaySources(ctx context.Context, id int64, nodes []db.Node, ins []db.Inbound) ([]db.RelayUser, error) {
+	q := h.d.Store.Q
+	users, err := q.ListRelayUsers(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	relays, err := q.ListNodeRelays(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// The routing's rules and groups send other nodes' traffic through this one as well.
+	routing, err := domain.RoutingExits(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	return domain.NewCascade(nodes, ins, relays).WithRouting(routing).RelaySources(id, users), nil
+}
+
+// transitOutdated says whether node n is known to run a release whose rules do not take the
+// traffic other nodes pass through it (nodeapi.TransitRulesSince): the panel's own node runs
+// the panel's build, another goes by the version it reported.
+func (h *handlers) transitOutdated(n db.Node) bool {
+	if n.Address == "" || h.d.Nodes == nil {
+		return false
+	}
+	hv, ok := h.d.Nodes.Health(n.ID)
+	return ok && nodeapi.VersionLacks(hv.Health.Version, nodeapi.TransitRulesSince)
+}
+
+// probeExits fills in the checks node id made through its exits: the IP the sites see.
+func (h *handlers) probeExits(ctx context.Context, id int64, exits []CascadeExit) {
+	if h.d.Nodes == nil {
+		return
+	}
+	for i := range exits {
+		e := &exits[i]
+		if p, err := h.d.Nodes.Probe(ctx, id, nodeapi.ExitName(e.NodeID)); err == nil {
+			e.Probe = probeView(p)
+		}
+	}
 }
 
 func (h *handlers) patchCascade(ctx context.Context, in *cascadePatchInput) (*cascadeOutput, error) {
@@ -266,7 +306,7 @@ func (h *handlers) patchCascade(ctx context.Context, in *cascadePatchInput) (*ca
 		}
 	}
 	err = h.d.Store.Tx(ctx, func(q *db.Queries) error {
-		if b.Outbound != "" || b.AutoSNI != nil || b.AutoPort != nil {
+		if b.Outbound != "" || b.Rules != nil || b.AutoSNI != nil || b.AutoPort != nil {
 			if err := h.patchRelay(ctx, q, in, manual); err != nil {
 				return err
 			}
@@ -277,9 +317,20 @@ func (h *handlers) patchCascade(ctx context.Context, in *cascadePatchInput) (*ca
 		return nil, cascadePatchError(err)
 	}
 	h.d.Changes.SlotsChanged()
+	h.audit(ctx, sessionOf(ctx).AdminID, "node.cascade", "node", strconv.FormatInt(in.ID, 10), cascadeDetails(in, manual))
+	return h.getCascade(ctx, &nodeIDInput{ID: in.ID})
+}
+
+// cascadeDetails is what the journal keeps of a cascade patch; manual says the admin set the
+// relay's site.
+func cascadeDetails(in *cascadePatchInput, manual bool) map[string]any {
+	b := in.Body
 	details := map[string]any{"outbound": b.Outbound, "exit_node_id": b.ExitNodeID}
 	if len(b.Exits) > 0 {
 		details["exits"] = b.Exits
+	}
+	if b.Rules != nil {
+		details["rules"] = *b.Rules
 	}
 	if b.AutoSNI != nil {
 		details["auto_sni"] = *b.AutoSNI
@@ -293,13 +344,14 @@ func (h *handlers) patchCascade(ctx context.Context, in *cascadePatchInput) (*ca
 			details["port"] = strings.TrimSpace(b.Port)
 		}
 	}
-	h.audit(ctx, sessionOf(ctx).AdminID, "node.cascade", "node", strconv.FormatInt(in.ID, 10), details)
-	return h.getCascade(ctx, &nodeIDInput{ID: in.ID})
+	return details
 }
 
 // patchRelay is a patch's part of the node's relay, on the caller's transaction: where the
-// relay sends what other nodes pass on, its site and its port. The relay is made even before
-// anyone uses the node as an exit: the route is ready when they do.
+// relay sends what other nodes pass on (domain.SetRelayRoute), whether the node's rules take
+// it first (domain.SetRelayRules, judged with the route the patch sets), its site and its
+// port. The relay is made even before anyone uses the node as an exit: the route is ready
+// when they do.
 func (h *handlers) patchRelay(ctx context.Context, q *db.Queries, in *cascadePatchInput, manual bool) error {
 	b := in.Body
 	n, err := q.GetNode(ctx, in.ID)
@@ -310,7 +362,12 @@ func (h *handlers) patchRelay(ctx context.Context, q *db.Queries, in *cascadePat
 		return err
 	}
 	if b.Outbound != "" {
-		if err := h.setRelayRoute(ctx, q, in.ID, b.Outbound, b.ExitNodeID); err != nil {
+		if err := domain.SetRelayRoute(ctx, q, in.ID, b.Outbound, b.ExitNodeID, h.d.Now(), h.hostOf); err != nil {
+			return err
+		}
+	}
+	if b.Rules != nil {
+		if err := domain.SetRelayRules(ctx, q, in.ID, *b.Rules); err != nil {
 			return err
 		}
 	}
@@ -334,31 +391,18 @@ func (h *handlers) patchRelay(ctx context.Context, q *db.Queries, in *cascadePat
 	return domain.SetRelayPort(ctx, q, n, port, *b.AutoPort)
 }
 
-// setRelayRoute sends what other nodes pass on through node id out by outbound: directly,
-// through the node's WARP, or on through node exit, whose chain is checked and which gets a
-// key for this node (UseExit).
-func (h *handlers) setRelayRoute(ctx context.Context, q *db.Queries, id int64, outbound string, exit int64) error {
-	route := sql.NullInt64{}
-	if outbound == "node" {
-		if exit == 0 {
-			return domain.ErrNotFound
-		}
-		if err := domain.UseExit(ctx, q, id, exit, h.d.Now(), h.hostOf); err != nil {
-			return err
-		}
-		outbound, route = "direct", sql.NullInt64{Int64: exit, Valid: true}
-	}
-	return q.SetNodeRelayRoute(ctx, db.SetNodeRelayRouteParams{Outbound: outbound, ExitNodeID: route, NodeID: id})
-}
-
-// cascadePatchError maps what a cascade patch was refused for to the API's codes.
+// cascadePatchError maps what a cascade patch was refused for to the API's codes: a switch of
+// the rules into a loop is the routing's refusal at body.rules.
 func cascadePatchError(err error) error {
 	var pe *proto.Error
 	var busy *domain.PortInUseError
 	var link *linkError
+	var rules *domain.RoutingError
 	switch {
 	case errors.As(err, &link):
 		return link.field()
+	case errors.As(err, &rules):
+		return routingError(err)
 	case errors.As(err, &pe):
 		return relayTargetError(err)
 	case errors.Is(err, domain.ErrBadPort):

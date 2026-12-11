@@ -9,6 +9,7 @@ const relay = (over: Partial<Relay> = {}): Relay => ({
   port: "2053",
   sources: [],
   outbound: "direct",
+  rules: true,
   listener: "ok",
   dest: "www.example.com:443",
   server_name: "www.example.com",
@@ -53,6 +54,12 @@ describe("relay", () => {
     expect(relayRoute(undefined)).toEqual({ outbound: "direct", exit_node_id: undefined });
     expect(relayDraftOf(undefined)).toMatchObject({ auto: true, autoPort: true, dest: "", port: "" });
   });
+  it("takes the node's rules unless the node holds them off", () => {
+    // The relay a save makes takes them, unless a loop or too long a chain comes of them.
+    expect(relayDraftOf(undefined).rules).toBe(true);
+    expect(relayDraftOf(relay({ rules: false })).rules).toBe(false);
+    expect(relayDraftOf(relay()).rules).toBe(true);
+  });
 });
 
 describe("relayPatch", () => {
@@ -81,6 +88,24 @@ describe("relayPatch", () => {
     expect(p.body).toEqual({ outbound: "warp" });
     expect(p.changed).toBe(true);
     expect(p.siteMissing).toBe(false);
+  });
+  it("sends the node's rules only when the switch differs from what the node holds", () => {
+    const off = relay({ rules: false });
+    const kept = relayPatch(off, relayDraftOf(off));
+    expect(kept.body).not.toHaveProperty("rules");
+    expect(kept.changed).toBe(false);
+    const on = relayPatch(off, { ...relayDraftOf(off), rules: true });
+    expect(on.body).toEqual({ outbound: "direct", rules: true });
+    expect(on.changed).toBe(true);
+    expect(relayPatch(relay(), { ...relayDraftOf(relay()), rules: false }).body).toEqual({ outbound: "direct", rules: false });
+  });
+  it("turns the rules off on the relay the save makes, and leaves the default to the panel", () => {
+    const off = relayPatch(undefined, { ...relayDraftOf(undefined), rules: false });
+    expect(off.body).toEqual({ outbound: "direct", rules: false });
+    expect(off.changed).toBe(true);
+    const on = relayPatch(undefined, relayDraftOf(undefined));
+    expect(on.body).not.toHaveProperty("rules");
+    expect(on.changed).toBe(false);
   });
 });
 

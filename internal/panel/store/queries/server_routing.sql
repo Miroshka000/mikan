@@ -88,6 +88,16 @@ JOIN routing_rules r ON r.profile_id = np.profile_id
 WHERE np.enabled AND r.enabled AND r.target_kind IN ('node', 'group')
 ORDER BY np.node_id, np.sort, r.sort, r.id;
 
+-- name: ListTransitRuleTargets :many
+-- ListRoutingRuleTargets of the nodes whose relay takes their rules (node_relays.rules), with
+-- the rules' matches: domain.TransitRule keeps those that take the traffic of other nodes.
+SELECT np.node_id, r.id AS rule_id, r.target_kind, r.target_id::bigint AS target_id, r.match_json
+FROM node_routing_profiles np
+JOIN node_relays nr ON nr.node_id = np.node_id
+JOIN routing_rules r ON r.profile_id = np.profile_id
+WHERE nr.rules <> 0 AND np.enabled AND r.enabled AND r.target_kind IN ('node', 'group')
+ORDER BY np.node_id, np.sort, r.sort, r.id;
+
 -- name: ListRoutingRulesNaming :many
 -- The rules whose target is kind id, with their profiles' names: what still names a node, an
 -- external proxy or a group.

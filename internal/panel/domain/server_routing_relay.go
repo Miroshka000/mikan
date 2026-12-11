@@ -87,7 +87,9 @@ func RoutingExits(ctx context.Context, q *db.Queries) (map[int64][]int64, error)
 
 // useExits gives the exit of every edge of the rows keep takes its relay, and the source its
 // key there (UseExit), on the caller's transaction, after the change was written: a chain the
-// cascade does not allow refuses the change on field.
+// cascade does not allow refuses the change on field. The rules a relay takes for the traffic
+// of other nodes are judged then over the transit graph, the relays just made included: the
+// chains through each node whose transit rules the change touched, before it and after it.
 func (r *Routing) useExits(ctx context.Context, q *db.Queries, field string, keep func(db.ListRoutingRuleTargetsRow) bool) error {
 	rows, err := q.ListRoutingRuleTargets(ctx)
 	if err != nil || !slices.ContainsFunc(rows, keep) {
@@ -102,11 +104,26 @@ func (r *Routing) useExits(ctx context.Context, q *db.Queries, field string, kee
 			return chainErr(ctx, q, field, e, err)
 		}
 	}
+	g, err := loadTransit(ctx, q)
+	if err != nil {
+		return err
+	}
+	judged := map[int64]bool{}
+	for _, e := range g.ruleEdges(keep) {
+		if judged[e.from] {
+			continue
+		}
+		judged[e.from] = true
+		if refused, err := g.checkThrough(e.from); err != nil {
+			return chainErr(ctx, q, field, refused, err)
+		}
+	}
 	return nil
 }
 
-// chainErr is the refusal of an edge UseExit did not take, named "A → B" by the nodes' names;
-// any other error is returned as it is.
+// chainErr is the refusal of an edge the cascade does not take (UseExit,
+// transitGraph.checkThrough), named "A → B" by the nodes' names; any other error is returned as
+// it is.
 func chainErr(ctx context.Context, q *db.Queries, field string, e nodeEdge, err error) error {
 	var code string
 	switch {

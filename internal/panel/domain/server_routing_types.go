@@ -242,13 +242,15 @@ type GeoBases interface {
 	Asset(kind string) (nodeapi.GeoAsset, bool)
 }
 
-// RouteTestInput is a connection the route test follows through a node's rules.
+// RouteTestInput is a connection the route test follows through a node's rules: a client's of
+// the node, or with Transit one another node passes through the node's relay.
 type RouteTestInput struct {
 	Host      string `json:"host" minLength:"1" maxLength:"253" doc:"Домен или IP-адрес, куда идёт клиент"`
 	Port      int    `json:"port" minimum:"1" maximum:"65535"`
 	Network   string `json:"network" enum:"tcp,udp"`
 	InboundID int64  `json:"inbound_id,omitempty" minimum:"0" doc:"Подключение ноды, через которое пришёл клиент; 0 — любое"`
 	UserID    int64  `json:"user_id,omitempty" minimum:"0" doc:"Клиент; 0 — без клиента"`
+	Transit   bool   `json:"transit,omitempty" doc:"Транзит: соединение другой ноды, которое она выпускает через служебный вход этой ноды (каскад). Без inbound_id и user_id; у ноды должен быть служебный вход"`
 }
 
 // The stages of a node's rules, in their order: the route test says which one decided.
@@ -258,6 +260,7 @@ const (
 	StageEgress  = "egress"  // the egress filters: REJECT
 	StageRouting = "routing" // a rule of the server's routing
 	StageExit    = "exit"    // the inbound's cascade to another node
+	StageRelay   = "relay"   // the relay's route: on through another node, or WARP
 	StageWarp    = "warp"    // WARP, by the inbound or WARP's own routes
 	StageDefault = "default" // straight out
 )
@@ -268,17 +271,22 @@ const (
 	StepMiss       = "miss"
 	StepSkip       = "skip"        // off on this node: the inbound or the clients are not here
 	StepUnknownGeo = "unknown_geo" // its geo base is not on the panel: it cannot be checked
+	StepNotTransit = "not_transit" // the node's own clients' alone: the transit passes it
 )
 
 // RouteTestResult is where a connection leaves the node, and by which rule.
 type RouteTestResult struct {
-	Stage     string      `json:"stage" enum:"private,smtp,egress,routing,exit,warp,default"`
+	Stage     string      `json:"stage" enum:"private,smtp,egress,routing,exit,relay,warp,default"`
 	ProfileID int64       `json:"profile_id,omitempty"`
 	RuleID    int64       `json:"rule_id,omitempty"`
 	Target    RouteTarget `json:"target"`
 	Outbound  string      `json:"outbound" doc:"Выход в конфиге ноды: DIRECT, WARP, REJECT, NODE-<id>, EXT-<id>, GRP-<id>"`
 	Resolved  []string    `json:"resolved,omitempty" doc:"Адреса домена, как их видит панель, для правил по IP"`
-	Trace     []RouteStep `json:"trace" doc:"Правила роутинга ноды по порядку, до сработавшего"`
+	Trace     []RouteStep `json:"trace" doc:"Правила роутинга ноды по порядку, до сработавшего; у транзита пусто, пока её правила его не берут (relay_rules, rules_outdated)"`
+	// RelayRules and RulesOutdated let the page tell why a test of transit met no rule: the
+	// relay's switch, the node's release.
+	RelayRules    bool `json:"relay_rules,omitempty" doc:"Транзит: служебный вход ноды пускает трафик других нод сначала по её правилам роутинга («Сначала по правилам роутинга этой ноды» в «Выход и каскад»)"`
+	RulesOutdated bool `json:"rules_outdated,omitempty" doc:"Транзит: нода старше 0.5.3.2-rc.2, её правила трафик других нод не берут, пока её не обновят"`
 }
 
 // RouteTarget is a way out by kind, with the id and the name the page shows.
@@ -292,5 +300,5 @@ type RouteTarget struct {
 type RouteStep struct {
 	ProfileID int64  `json:"profile_id"`
 	RuleID    int64  `json:"rule_id"`
-	Result    string `json:"result" enum:"match,miss,skip,unknown_geo"`
+	Result    string `json:"result" enum:"match,miss,skip,unknown_geo,not_transit"`
 }

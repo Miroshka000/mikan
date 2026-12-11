@@ -78,10 +78,13 @@ func ValidTarget(s string) bool {
 // none of the connection's conditions is no rule. A rule with no condition at all matches
 // every connection.
 //
-// The node runs the rules for its own users alone: the traffic other nodes relay through it
-// goes the relay's way, as before. Slots are the slot names the panel resolved the rule's
-// clients, server groups and tariffs to on this node; with Audience set and no slot here the
-// rule matches no one on this node and is left out.
+// The node runs a rule for its own users, and with Transit for the traffic other nodes relay
+// through it as well; what no rule takes of that goes the relay's way. The panel sets Transit
+// on a rule that names no inbound and no client and decides by the connection, of a node whose
+// relay takes its rules; a node does not take the relay into a rule that names inbounds or
+// clients, or into one of no connection's condition, whatever Transit says. Slots are the slot
+// names the panel resolved the rule's clients, server groups and tariffs to on this node; with
+// Audience set and no slot here the rule matches no one on this node and is left out.
 type RoutingRule struct {
 	ID             int64    `json:"id"` // the panel's rule, for the node's report
 	Domains        []string `json:"domains,omitempty"`
@@ -96,7 +99,8 @@ type RoutingRule struct {
 	Audience       bool     `json:"audience,omitempty"`
 	Slots          []string `json:"slots,omitempty"`
 	Invert         bool     `json:"invert,omitempty"`
-	Target         string   `json:"target"` // ValidTarget
+	Transit        bool     `json:"transit,omitempty"` // nodes older than TransitRulesSince ignore it
+	Target         string   `json:"target"`            // ValidTarget
 }
 
 // HasDomains says whether the rule matches by the names of sites: a node that does not sniff
@@ -106,7 +110,8 @@ func (r RoutingRule) HasDomains() bool {
 }
 
 // HasDestination says whether the rule decides by where a connection goes: its users then
-// get a UDP session per destination, as the scoped egress rules give theirs.
+// get a UDP session per destination, as the scoped egress rules give theirs, but for a rule
+// of TCP alone, which decides no UDP packet by its destination.
 func (r RoutingRule) HasDestination() bool {
 	return r.HasDomains() || len(r.IPCIDRs) > 0 || len(r.GeoIPs) > 0 || len(r.DstPorts) > 0
 }

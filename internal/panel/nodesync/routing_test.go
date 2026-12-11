@@ -76,7 +76,7 @@ func routingFixture() (domain.NodeRouting, map[int64]string, func() *audience) {
 func TestBuildRouting(t *testing.T) {
 	nr, inbounds, aud := routingFixture()
 	bases := fakeGeo{nodeapi.GeoSite: []byte("site"), nodeapi.GeoIP: []byte("ip")}
-	r := buildRouting(1, nr, inbounds, aud, bases)
+	r := buildRouting(1, nr, inbounds, aud, bases, false)
 	type ruleView struct {
 		ID       int64
 		Target   string
@@ -121,7 +121,7 @@ func TestBuildRouting(t *testing.T) {
 	if r.geo == nil || r.geo.Geosite == nil || r.geo.Geosite.SHA256 != "sha-site" || r.geo.GeoIP == nil || r.geo.GeoIP.SHA256 != "sha-ip" {
 		t.Fatalf("geo: %+v", r.geo)
 	}
-	if r := buildRouting(1, nr, inbounds, aud, fakeGeo{nodeapi.GeoSite: []byte("site")}); r.geo == nil || r.geo.GeoIP != nil {
+	if r := buildRouting(1, nr, inbounds, aud, fakeGeo{nodeapi.GeoSite: []byte("site")}, false); r.geo == nil || r.geo.GeoIP != nil {
 		t.Fatalf("geo without the panel's geoip base: %+v", r.geo)
 	}
 	var auds []int64
@@ -131,17 +131,28 @@ func TestBuildRouting(t *testing.T) {
 	if !slices.Equal(auds, []int64{13, 14}) {
 		t.Fatalf("audiences: %v", auds)
 	}
+	// A node whose relay runs and takes its rules: those that name no inbound and no client and
+	// decide by the connection take the traffic of other nodes too, and only with the relay.
+	var transit []int64
+	for _, rule := range buildRouting(1, nr, inbounds, aud, bases, true).rules {
+		if rule.Transit {
+			transit = append(transit, rule.ID)
+		}
+	}
+	if !slices.Equal(transit, []int64{15, 16, 17, 19, 20}) || slices.ContainsFunc(r.rules, func(rule nodeapi.RoutingRule) bool { return rule.Transit }) {
+		t.Fatalf("transit rules: %v", transit)
+	}
 	// The same routing, read again, is the same state: maps read in another order change nothing.
 	for range 5 {
-		if again := buildRouting(1, nr, inbounds, aud, bases); jsonOf(stateOf(again)) != jsonOf(stateOf(r)) {
+		if again := buildRouting(1, nr, inbounds, aud, bases, false); jsonOf(stateOf(again)) != jsonOf(stateOf(r)) {
 			t.Fatal("the routing is built in another order")
 		}
 	}
 	// Without the panel's base no hash is named: the node leaves the rule out.
-	if r := buildRouting(1, nr, inbounds, aud, fakeGeo{}); r.geo != nil {
+	if r := buildRouting(1, nr, inbounds, aud, fakeGeo{}, false); r.geo != nil {
 		t.Fatalf("geo without a base: %+v", r.geo)
 	}
-	if r := buildRouting(1, nr, inbounds, aud, nil); r.geo != nil {
+	if r := buildRouting(1, nr, inbounds, aud, nil, false); r.geo != nil {
 		t.Fatalf("geo without the bases: %+v", r.geo)
 	}
 }

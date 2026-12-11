@@ -489,12 +489,35 @@ export const withoutAssigned = (list: readonly Assigned[], profile: number): Ass
 
 // ---------- the route test ----------
 
-export type TestForm = { host: string; port: string; network: "tcp" | "udp"; inbound: number; user: number };
+type TestInput = Schemas["RouteTestInput"];
+
+/** A test's form: a client's connection, or with transit one another node passes through the node. */
+export type TestForm = { host: string; port: string; network: "tcp" | "udp"; inbound: number; user: number; transit: boolean };
 
 /** The test's body; null while the host or the port is missing or wrong. */
-export function testBody(f: TestForm): Schemas["RouteTestInput"] | null {
+export function testBody(f: TestForm): TestInput | null {
   const host = f.host.trim();
   const port = numberField(f.port, 1, 65_535);
   if (!host || typeof port !== "number") return null;
-  return { host, port, network: f.network, inbound_id: f.inbound || undefined, user_id: f.user || undefined };
+  const body = { host, port, network: f.network };
+  return f.transit ? asTransit(body) : { ...body, inbound_id: f.inbound || undefined, user_id: f.user || undefined };
+}
+
+/** The same connection as transit: the relay carries no protocol of the node and no client. */
+export const asTransit = ({ host, port, network }: TestInput): TestInput => ({ host, port, network, transit: true });
+
+/**
+ * The form at another node, with the changes given. A protocol is one node's own, so the choice
+ * goes back to any: the panel refuses a test by a protocol the node has not got.
+ */
+export const atNode = (f: TestForm, changes: Partial<TestForm> = {}): TestForm => ({ ...f, ...changes, inbound: 0 });
+
+/**
+ * The node a tested connection leaves through, by a rule or the relay's route (NODE-<id>), for
+ * a test of transit there; none for any other way out: the node's own way straight out, a group,
+ * a node that is off (its rule fails closed).
+ */
+export function nextNode(r: Pick<Schemas["RouteTestResult"], "outbound">): number | undefined {
+  const way = routeTarget(r.outbound);
+  return way?.kind === "node" ? way.id : undefined;
 }

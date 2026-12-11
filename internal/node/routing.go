@@ -10,9 +10,11 @@ import (
 // The server's routing (nodeapi.RoutingRule, ProxyGroup, ExtOutbound): the panel sends it as
 // fields, and the node writes the core's config for it from the values that pass the nodeapi
 // checks. Its rules run after the node's REJECT rules (private networks, port 25, the egress
-// filters) and before the inbounds' cascades and WARP, for the node's own users alone. What
-// the node cannot write is left out and reported (RoutingStatus.Skipped); a rule whose way
-// out is not here fails closed, as REJECT, never straight out.
+// filters) and before the inbounds' cascades and WARP. They are the node's own users', but for
+// the transit rules (ruleMatch), which take the traffic other nodes relay through it as well:
+// what none of them takes goes the relay's way. What the node cannot write is left out and
+// reported (RoutingStatus.Skipped); a rule whose way out is not here fails closed, as REJECT,
+// never straight out.
 
 // routeEnv is what the routing's config depends on besides the state.
 type routeEnv struct {
@@ -29,10 +31,12 @@ type routing struct {
 	rules   []string         // the rules in force, in the state's order
 	names   map[string]bool  // the external proxies and groups in the config: what Probe may ask about
 	sniff   bool             // a rule in force matches by the names of sites
-	// The clients of the rules in force that decide by the destination: everyone (udpAll) or
-	// the slots by name and UUID. They get a UDP session per destination.
+	// The clients of the rules in force that decide a UDP packet by its destination: everyone
+	// (udpAll) or the slots by name and UUID, and the relay for a transit rule (udpRelay). They
+	// get a UDP session per destination.
 	udpAll   bool
 	udpSlots []string
+	udpRelay bool
 	status   nodeapi.RoutingStatus
 }
 
@@ -199,16 +203,19 @@ func (rt *routing) addRule(st nodeapi.DesiredState, p pendingRule) {
 		rt.skip(nodeapi.RoutingSkip{Rule: p.rule.ID, Reason: nodeapi.SkipTargetMissing})
 		target = "REJECT"
 	}
-	rt.rules = append(rt.rules, ruleLine(p.cond.expr, target))
+	rt.rules = append(rt.rules, ruleLine(p.cond, target))
 	rt.status.Rules++
 	rt.sniff = rt.sniff || p.rule.HasDomains()
-	if !p.rule.HasDestination() {
+	// A rule of TCP alone decides no UDP packet by where it goes: it takes none of them, or
+	// inverted, every one alike.
+	if !p.rule.HasDestination() || p.rule.Network == "tcp" {
 		return
 	}
 	if p.cond.users == nil {
 		rt.udpAll = true
 	}
 	rt.udpSlots = append(rt.udpSlots, p.cond.users...)
+	rt.udpRelay = rt.udpRelay || p.cond.transit
 }
 
 // target is the outbound of a rule's way out on this node; false when the node has none.
@@ -237,7 +244,9 @@ func hasExit(st nodeapi.DesiredState, name string) bool {
 }
 
 // udpSubjects are the clients that get a UDP session per destination: those of the scoped
-// egress rules and those of the routing's rules that decide by the destination.
+// egress rules and those of the routing's rules that decide a UDP packet by its destination,
+// and the relay for a transit rule. A transit rule names no client, so it sets udpAll as
+// well: the relay never gets such sessions without everyone.
 func udpSubjects(st nodeapi.DesiredState, rt routing) *subjects {
 	s := scopedSubjects(st)
 	if !rt.udpAll && len(rt.udpSlots) == 0 {
@@ -252,5 +261,6 @@ func udpSubjects(st nodeapi.DesiredState, rt routing) *subjects {
 	if rt.udpAll {
 		s.exempt = append(s.exempt, map[string]bool{}) // an "except" that exempts no one
 	}
+	s.relay = rt.udpRelay
 	return s
 }

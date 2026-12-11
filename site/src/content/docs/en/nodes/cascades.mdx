@@ -1,6 +1,6 @@
 ---
 title: Cascades
-description: Exit to the internet through another panel node, chains of three or more servers.
+description: Exit to the internet through another panel node, the exit node's routing rules, chains of three or more servers.
 ---
 
 A cascade sends a protocol's traffic through another node of the panel:
@@ -17,7 +17,7 @@ Clients connect to node A, and sites see node B's address. This way you can keep
 2. In the **Exit node** field choose node B.
 3. Save.
 
-The **Where other nodes' traffic goes next** field in the **Cascade** window is not needed for such a cascade: it is set on the exit node when the chain is longer, see below.
+The **Where other nodes' traffic goes next** field in the **Exit and cascade** window (⋯ on the node card) is not needed for such a cascade: it is set on the exit node when the chain is longer, see below. Whether node B's routing rules take node A's traffic is up to a switch in this window of node B, see [The exit node's routing rules](#the-exit-nodes-routing-rules).
 
 The panel itself opens a hidden relay on node B with a separate key for each source node. The relay listens on a TCP port: the first free one among the spare ports (2053, 2083, 2087, 2096, 2443, 3443, 4443, 5443, 6443, 7443, 8443, 9443, 10443, 11443, 12443), or a random one from 30000 to 59999 if all are taken.
 
@@ -27,9 +27,51 @@ Traffic is counted once, on the first node. A cascade does not need WARP.
 If the exit node is unavailable, this protocol's traffic does not go direct, the protocol simply does not work until the node is back. This way node A's address is not exposed by accident.
 :::
 
+## The exit node's routing rules
+
+:::note[Since 0.5.3.2-rc.2]
+The panel and the exit node need version 0.5.3.2-rc.2 or newer.
+:::
+
+With the **This node's routing rules first** switch on in node B's **Exit and cascade** window, the traffic other nodes pass through node B meets node B's server routing rules (Servers → Routing) first.
+
+An example: node A stands in Russia and sends a protocol out through node B in Germany. Node B has a rule "YouTube → WARP". With the switch on, this rule takes the YouTube of node A's clients too: it goes out through node B's WARP. With the switch off, the rule takes node B's own clients alone, and node A's traffic goes by the **Where other nodes' traffic goes next** field.
+
+Other nodes' traffic is taken by the rules where:
+
+- nothing is picked under **Whose connection**: no protocols, clients, client groups or plans;
+- at least one condition is set under **Where the connection goes**: domains, parts of a name, geosite, networks and IP addresses, geoip, ports or the network (TCP or UDP). A rule without such a condition takes none of other nodes' traffic.
+
+On node B other nodes' traffic goes this way:
+
+1. the node's blocks: private networks, port 25, outbound traffic filters;
+2. these rules, top down, up to the first that fits;
+3. the rest goes by the **Where other nodes' traffic goes next** field: direct, through node B's WARP or further down the chain. With "Direct" chosen, the domains and networks in node B's "Domains and networks through WARP" field go through its WARP, see [WARP](/mikan/en/nodes/warp/#what-to-send-through-warp).
+
+A rule of node B may send the traffic on to node C, which has rules and a switch of its own. So the panel checks every chain through the node, before it and after it, and does not save the switch, the **Where other nodes' traffic goes next** field, a rule's way out, a node's profiles or an exit group's members that would send other nodes' traffic round in a loop or through a chain longer than 8 hops, counted from the node the traffic starts at. Sending a relay the route it already has is not judged again, so a save of the relay's site or port goes through. When it refuses the switch or a change of the routing, it names the step the chain fails at, such as "That would be a loop: B → C".
+
+The panel does not see loops through external proxies: an external proxy (or an exit group with one) that leads to a protocol of one of this panel's nodes sends the traffic round when that protocol's traffic comes back through the same node.
+
+A relay the panel makes from 0.5.3.2-rc.2 on has the switch on from the start, unless that would make such a loop or chain: then the panel leaves it off without a word. Relays made before have it off, so the update moves no traffic by itself.
+
+A node older than 0.5.3.2-rc.2 does not take other nodes' traffic by its rules, and the window warns about it: until the node is updated, all of that traffic goes by the **Where other nodes' traffic goes next** field.
+
+Open TCP connections keep their way: connections opened after the save take the new one, and a client moves to it when it reconnects. Other nodes' UDP (QUIC, calls) may move to the new way at once, with its next packet, when the switch is turned on or off.
+
+**Servers → Routing → Route test** with "Other nodes' transit" under **Whose traffic** shows where a node sends another node's connection, and the "Test further on …" button takes the test on down the chain, node by node.
+
+### WARP through another node
+
+For the YouTube of node A's clients to go out through node B's WARP while the rest of their traffic still leaves from node A:
+
+1. on node A, a rule "YouTube → node B";
+2. on node B, a rule "YouTube → WARP" and the **This node's routing rules first** switch on.
+
+Node B needs WARP set up, see [WARP](/mikan/en/nodes/warp/).
+
 ## Relay camouflage
 
-The client's protocol does not go on between the nodes: node A connects to node B's relay over VLESS REALITY, and that connection looks like a site, as REALITY protocols do. The site is set in node B's **Cascade** window, the **Relay camouflage** field.
+The client's protocol does not go on between the nodes: node A connects to node B's relay over VLESS REALITY, and that connection looks like a site, as REALITY protocols do. The site is set in node B's **Exit and cascade** window, the **Relay camouflage** field.
 
 - **Automatic** (the default). The relay takes the site of node B's REALITY protocols, the server's own domain first, and changes with them. Without such protocols the panel finds a site next to the server as soon as nodes leave through node B, and replaces it when it stops working.
 - **My own site**. The site is set by hand, with the **Check** and **Find near the server** buttons, as for a protocol.
@@ -38,9 +80,9 @@ The relay keeps its keys when its site changes, and the source nodes take the ne
 
 ## Longer chains
 
-The **Cascade** button on a node card shows which nodes it sends traffic through, the check status (which address sites see) and the relay status: listening on a port, port taken, or did not start.
+The **Exit and cascade** window (⋯ on the node card) shows which nodes the node sends traffic through, the check status (which address sites see) and the relay status: listening on a port, port taken, or did not start.
 
-There is also the **Where other nodes' traffic goes next** field: direct, through this node's WARP, or through one more node. This is how chains of three or more servers are built. The panel will not save loops, and a protocol cannot choose its own node as the exit.
+There is also the **Where other nodes' traffic goes next** field: direct, through this node's WARP, or through one more node. This is how chains of three or more servers are built. The panel will not save loops or chains longer than 8 hops. A protocol cannot choose its own node as the exit.
 
 ## Checking a cascade
 
@@ -58,4 +100,4 @@ If another program has taken the relay's port, the relay moves to a free port by
 
 With the same switch the relay also moves when its port is dropped on the way between the servers: the exit node and the relay work, but the source nodes cannot reach it for half an hour in a row. This happens when a provider or censorship on the entry node's side does not let that port through. The relay goes to the next free spare port, at most once in 6 hours, and the source nodes follow by themselves. If at least one source node reaches the relay, or the exit node merely has no internet, the port stays.
 
-The port can also be set by hand: the exit node's **Cascade** window, the **Relay port** field, "My own port". Any free TCP port of the server will do, such as 443 if this node's protocols do not take it. The panel does not move a port set by hand, whether it is taken or dropped; "Automatic" brings the moves back.
+The port can also be set by hand: the exit node's **Exit and cascade** window, the **Relay port** field, "My own port". Any free TCP port of the server will do, such as 443 if this node's protocols do not take it. The panel does not move a port set by hand, whether it is taken or dropped; "Automatic" brings the moves back.

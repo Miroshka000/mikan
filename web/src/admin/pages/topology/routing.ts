@@ -1,10 +1,11 @@
 // The server's routing on the topology as data: the profiles of rules, the groups of ways out,
 // the external proxies and the ways out of a node itself as cards; a rule's way out as a link
-// from its row; the draft of the rules' new ways out beside the cascade's, what the server
-// would say to each, the order of their PATCHes and where the cards go. Pure, so the tests run
-// in node: names and words come from the caller (routing-view.ts).
-import { parseMember, ruleTarget, sameTarget, takesId, type Group, type Outbound, type Profile, type Rule, type Target } from "../server-routing/model";
-import { chainDeps, checkExit, COLUMN_STEP, EXIT_HEIGHT, ROW_GAP, serverNodeId, snap, type ChangeKey, type Draft, type Graph, type RouteIssue, type XY } from "./model";
+// from its row; the draft of the rules' new ways out beside the cascade's, the ways the rules
+// add to the transit of the relays that take them, what the server would say to each, the
+// order of their PATCHes and where the cards go. Pure, so the tests run in node: names and
+// words come from the caller (routing-view.ts).
+import { parseMember, ruleTarget, sameTarget, takesId, type Group, type Outbound, type Profile, type Rule, type RuleMatch, type Target } from "../server-routing/model";
+import { chainDeps, checkExit, COLUMN_STEP, EXIT_HEIGHT, ROW_GAP, serverNodeId, snap, transitChecker, type ChangeKey, type Draft, type Graph, type RouteIssue, type TransitRules, type XY } from "./model";
 
 /** The ways out of the node a rule runs on: straight out, its WARP, nowhere. */
 export type Way = "direct" | "warp" | "reject";
@@ -152,19 +153,85 @@ function targetExists(g: Graph, layer: Layer, t: Target): boolean {
 }
 
 /**
- * What the server would say to the rules of profile `p` going out by `t` under the cascade's
- * draft: a way out that is not there, then for each node the profile runs on and each node the
- * way leads to the chain of CheckExit. A node as its own way out is straight out: no issue.
+ * Whether a rule takes the traffic other nodes relay through its node as well (TransitRule in
+ * internal/panel/domain/cascade_transit.go): it names no protocol and no client, and decides by
+ * the connection itself, its destination, a port or the network. A rule of no condition takes
+ * none of it.
  */
-export function ruleIssue(g: Graph, d: Draft, layer: Layer, p: Profile, t: Target): RuleIssue | null {
+export function transitRule(m: RuleMatch): boolean {
+  const audience = [m.inbound_ids, m.user_ids, m.group_ids, m.tariff_ids].some((ids) => !!ids?.length);
+  const traffic = [m.domains, m.domain_suffixes, m.domain_keywords, m.geosites, m.ip_cidrs, m.geoips, m.dst_ports].some((list) => !!list?.length) || !!m.network;
+  return !audience && traffic;
+}
+
+/**
+ * The relay of node n takes the node's rules for the traffic of other nodes. A node without a
+ * relay has none to take them: the relay an apply makes for it takes them only when they bring
+ * no loop and no chain too long (takeRules in internal/panel/domain/relay_route.go), and rules
+ * taken so change no verdict the page gives, since every chain they lengthen or close runs
+ * through the node, where that check judged it. So the page leaves them out.
+ */
+const takesRules = (g: Graph, n: number): boolean => g.cascades.get(n)?.relay?.rules === true;
+
+/**
+ * The routing's part of the transit graph under the rules' draft (loadTransit in
+ * internal/panel/domain/cascade_transit.go): for each node whose relay takes its rules, the
+ * nodes the enabled transit rules of the profiles it runs lead to, a group's node members, the
+ * node itself never. A node's ways come in the order of the layer's profiles, by id, where the
+ * server takes the node's own order of them, which Profile.nodes does not carry: of two ways
+ * the server refuses, the page may name the other one.
+ */
+export function transitEdges(g: Graph, layer: Layer, rd: RuleDraft): TransitRules {
+  const out = new Map<number, number[]>();
+  for (const p of layer.profiles) {
+    const to = p.rules.filter((r) => r.enabled && transitRule(r.match)).flatMap((r) => targetNodes(layer, ruleTargetOf(rd, r)));
+    for (const n of runsOn(p).filter((x) => takesRules(g, x))) {
+      const ways = [...new Set([...(out.get(n) ?? []), ...to])].filter((x) => x !== n);
+      if (ways.length) out.set(n, ways);
+    }
+  }
+  return out;
+}
+
+/** A rule of the layer, in its profile. */
+type RuleAt = { rule: Rule; profile: Profile };
+
+/**
+ * What the transit graph says to a transit rule going out by `t`, the other rules as `rd` has
+ * them: from each node of its profile whose relay takes its rules and that `t` leads on from
+ * (checkThrough), all on the one graph the rule's new way makes. A rule for some protocols or
+ * clients takes no transit.
+ */
+function transitIssue(g: Graph, d: Draft, layer: Layer, rd: RuleDraft, at: RuleAt, t: Target): RouteIssue | null {
+  if (!transitRule(at.rule.match)) return null;
+  const to = targetNodes(layer, t);
+  const from = runsOn(at.profile).filter((n) => takesRules(g, n) && to.some((x) => x !== n));
+  if (!from.length) return null;
+  const through = transitChecker(g, d, transitEdges(g, layer, withRuleTarget(rd, at.rule, t)));
+  for (const n of from) {
+    const issue = through(n);
+    if (issue) return issue;
+  }
+  return null;
+}
+
+/**
+ * What the server would say to rule `at` going out by `t` under the drafts: a way out that is
+ * not there; for a rule that is on, then, for each node the profile runs on and each node the
+ * way leads to, the chain of CheckExit for the node's own clients, and for a transit rule the
+ * transit graph. The server judges no chain of a rule that is off: it leads nowhere. A node as
+ * its own way out is straight out: no issue.
+ */
+export function ruleIssue(g: Graph, d: Draft, layer: Layer, rd: RuleDraft, at: RuleAt, t: Target): RuleIssue | null {
   if (!targetExists(g, layer, t)) return "target_missing";
-  for (const from of runsOn(p)) {
+  if (!at.rule.enabled) return null;
+  for (const from of runsOn(at.profile)) {
     for (const to of targetNodes(layer, t)) {
       const issue = from === to ? null : checkExit(g, d, from, to);
       if (issue) return issue;
     }
   }
-  return null;
+  return transitIssue(g, d, layer, rd, at, t);
 }
 
 export type RuleVerdict = {
@@ -182,13 +249,13 @@ function targetOff(layer: Layer, t: Target): boolean {
   return false;
 }
 
-/** Every rule under both drafts; one the draft does not send only warns of what the cascade's draft does to its chain. */
+/** Every rule under both drafts; one the draft does not send only warns of what the drafts do to its chain. */
 export function judgeRules(g: Graph, d: Draft, layer: Layer, rd: RuleDraft): ReadonlyMap<number, RuleVerdict> {
   const out = new Map<number, RuleVerdict>();
-  for (const { rule, profile } of layer.rule.values()) {
-    const t = ruleTargetOf(rd, rule);
-    const issue = ruleIssue(g, d, layer, profile, t);
-    out.set(rule.id, { issue, blocking: !!issue && rd.has(rule.id), off: targetOff(layer, t) });
+  for (const at of layer.rule.values()) {
+    const t = ruleTargetOf(rd, at.rule);
+    const issue = ruleIssue(g, d, layer, rd, at, t);
+    out.set(at.rule.id, { issue, blocking: !!issue && rd.has(at.rule.id), off: targetOff(layer, t) });
   }
   return out;
 }
@@ -198,13 +265,24 @@ export function judgeRules(g: Graph, d: Draft, layer: Layer, rd: RuleDraft): Rea
 /** One PATCH of a rule with its new way out; it waits for the transits its chain goes through. */
 export type RuleStep = { key: RuleKey; rule: Rule; target: Target; after: ChangeKey[] };
 
-export function planRules(g: Graph, d: Draft, layer: Layer, rd: RuleDraft): RuleStep[] {
-  return [...rd].flatMap(([id, target]) => {
+/**
+ * The PATCHes of the rules' draft, to go around the cascade's calls (apply.ts): `first` the
+ * rules whose new way names no node (straight out, WARP, nowhere, a proxy, a group with no node
+ * or one that is off), which only take ways away and which the server judges for no chain, so
+ * the cascade's calls find those ways gone; `last` the rest, judged on the nodes' chains as the
+ * cascade's calls left them.
+ */
+export function planRules(g: Graph, d: Draft, layer: Layer, rd: RuleDraft): { first: RuleStep[]; last: RuleStep[] } {
+  const first: RuleStep[] = [];
+  const last: RuleStep[] = [];
+  for (const [id, target] of rd) {
     const at = layer.rule.get(id);
-    if (!at) return [];
-    const after = [...new Set(targetNodes(layer, target).flatMap((n) => chainDeps(g, d, n)))];
-    return [{ key: ruleKey(id), rule: at.rule, target, after }];
-  });
+    if (!at) continue;
+    const nodes = targetNodes(layer, target);
+    const after = [...new Set(nodes.flatMap((n) => chainDeps(g, d, n)))];
+    (nodes.length ? last : first).push({ key: ruleKey(id), rule: at.rule, target, after });
+  }
+  return { first, last };
 }
 
 /** The nodes whose cascade a rule's new way out moves: those its profile runs on, and the nodes of the old way and the new one. */

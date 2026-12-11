@@ -14,6 +14,7 @@ import (
 	"mikan/internal/nodetls"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/store"
+	"mikan/internal/panel/store/db"
 )
 
 // panelGeo is the panel's geo bases as the routing's checks see them: a geosite base with
@@ -141,6 +142,48 @@ func TestRoutingStateFromProfiles(t *testing.T) {
 	i := slices.IndexFunc(node.applied[1].RoutingRules, func(rr nodeapi.RoutingRule) bool { return rr.ID == r5.ID })
 	if i < 0 || node.applied[1].RoutingRules[i].Target != nodeapi.RouteDirect || len(node.applied[1].RoutingRules[i].Slots) == 0 {
 		t.Fatalf("the tariff's rule: %+v", node.applied[1].RoutingRules)
+	}
+
+	// B's relay runs for A and, made new, takes B's rules: of B's rules those that decide by the
+	// connection alone take A's traffic too; with the switch off none does. A's rules take no
+	// other node's traffic: no node leaves through A.
+	if slices.ContainsFunc(da.RoutingRules, func(rr nodeapi.RoutingRule) bool { return rr.Transit }) {
+		t.Fatalf("A runs no relay: %+v", da.RoutingRules)
+	}
+	pb, err := r.CreateProfile(ctx, domain.RoutingProfileInput{Name: "B's"})
+	noErr(t, err)
+	onB := func(in domain.RoutingRuleInput) int64 {
+		t.Helper()
+		rr, err := r.CreateRule(ctx, pb.ID, in)
+		noErr(t, err)
+		return rr.ID
+	}
+	ru := onB(domain.RoutingRuleInput{Enabled: true, Match: domain.RuleMatch{DomainSuffixes: []string{"ru.example"}}, TargetKind: domain.TargetDirect})
+	onB(domain.RoutingRuleInput{Enabled: true, Match: domain.RuleMatch{DomainSuffixes: []string{"t.example"}, TariffIDs: []int64{tariffs[2].ID}}, TargetKind: domain.TargetReject})
+	onB(domain.RoutingRuleInput{Enabled: true, TargetKind: domain.TargetWarp})
+	_, err = r.SetNodeProfiles(ctx, nb.ID, []domain.NodeProfile{{ProfileID: pb.ID, Enabled: true}})
+	noErr(t, err)
+	transitOfB := func() []int64 {
+		t.Helper()
+		state, err := b.desired(ctx)
+		noErr(t, err)
+		if len(state.RoutingRules) != 3 {
+			t.Fatalf("B's rules: %+v", state.RoutingRules)
+		}
+		var out []int64
+		for _, rr := range state.RoutingRules {
+			if rr.Transit {
+				out = append(out, rr.ID)
+			}
+		}
+		return out
+	}
+	if got := transitOfB(); !slices.Equal(got, []int64{ru}) {
+		t.Fatalf("B's rules for other nodes' traffic: %v, want %d", got, ru)
+	}
+	noErr(t, st.Tx(ctx, func(q *db.Queries) error { return domain.SetRelayRules(ctx, q, nb.ID, false) }))
+	if got := transitOfB(); len(got) != 0 {
+		t.Fatalf("B's relay does not take its rules, yet %v do", got)
 	}
 }
 

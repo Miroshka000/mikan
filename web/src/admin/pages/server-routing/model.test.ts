@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { moveId } from "../tariffs/reorder";
 import {
+  asTransit,
+  atNode,
   entryCount,
   goneInbounds,
   extConfig,
@@ -11,6 +13,7 @@ import {
   hasDomains,
   hasTraffic,
   memberValue,
+  nextNode,
   numberField,
   outboundBody,
   outboundForm,
@@ -41,6 +44,7 @@ import {
   type OutboundForm,
   type Profile,
   type Rule,
+  type TestForm,
 } from "./model";
 
 const rule = (id: number, over: Partial<Rule> = {}): Rule => ({
@@ -377,9 +381,31 @@ describe("a node's profiles", () => {
 
 describe("the route test", () => {
   it("needs a host and a port, and leaves out the inbound and the client not chosen", () => {
-    expect(testBody({ host: " youtube.com ", port: "443", network: "tcp", inbound: 0, user: 7 })).toEqual({ host: "youtube.com", port: 443, network: "tcp", user_id: 7 });
-    expect(testBody({ host: "", port: "443", network: "tcp", inbound: 0, user: 0 })).toBeNull();
-    expect(testBody({ host: "a.com", port: "0", network: "udp", inbound: 0, user: 0 })).toBeNull();
+    expect(testBody({ host: " youtube.com ", port: "443", network: "tcp", inbound: 0, user: 7, transit: false })).toEqual({ host: "youtube.com", port: 443, network: "tcp", user_id: 7 });
+    expect(testBody({ host: "", port: "443", network: "tcp", inbound: 0, user: 0, transit: false })).toBeNull();
+    expect(testBody({ host: "a.com", port: "0", network: "udp", inbound: 0, user: 0, transit: false })).toBeNull();
+  });
+
+  it("sends transit without the inbound and the client: the relay has neither", () => {
+    expect(testBody({ host: "a.com", port: "443", network: "udp", inbound: 3, user: 7, transit: true })).toStrictEqual({ host: "a.com", port: 443, network: "udp", transit: true });
+    expect(asTransit({ host: "a.com", port: 443, network: "tcp", inbound_id: 3, user_id: 7 })).toStrictEqual({ host: "a.com", port: 443, network: "tcp", transit: true });
+  });
+
+  it("goes on from the node a connection leaves through, and from no other way out", () => {
+    expect(nextNode({ outbound: "NODE-3" })).toBe(3);
+    // A rule to the node itself leaves straight out, and one to a node that is off fails closed.
+    expect(nextNode({ outbound: "DIRECT" })).toBeUndefined();
+    expect(nextNode({ outbound: "REJECT" })).toBeUndefined();
+    expect(nextNode({ outbound: "GRP-2" })).toBeUndefined();
+  });
+
+  it("goes back to any protocol at another node: the one picked is the last node's own", () => {
+    const form: TestForm = { host: "a.com", port: "443", network: "tcp", inbound: 3, user: 7, transit: false };
+    expect(atNode(form)).toStrictEqual({ ...form, inbound: 0 });
+    // The test further on is of transit; back with the node's clients it sends no protocol of the last node.
+    const further = atNode(form, { host: "b.com", port: "8443", network: "udp", transit: true });
+    expect(further).toStrictEqual({ host: "b.com", port: "8443", network: "udp", inbound: 0, user: 7, transit: true });
+    expect(testBody({ ...further, transit: false })).toEqual({ host: "b.com", port: 8443, network: "udp", user_id: 7 });
   });
 });
 

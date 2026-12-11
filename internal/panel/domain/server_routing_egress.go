@@ -9,12 +9,13 @@ import (
 
 // The egress filters as the route test meets them, ahead of the routing: the rules of the
 // clients (scoped) and the lists closed for everyone (global), every one of them REJECT, as
-// internal/node/filters.go renders them from what nodesync's nodeFilters sends.
+// internal/node/filters.go renders them from what nodesync's nodeFilters sends. The relay
+// meets the global ones alone: the clients' are the entry node's, which knows the client.
 
 // egressRejects says whether an egress filter refuses the connection.
 func (t *routeTest) egressRejects() bool {
 	e := t.filters.Egress
-	if e.Enabled && slices.ContainsFunc(e.Rules, t.scopedRejects) {
+	if t.relay == nil && e.Enabled && slices.ContainsFunc(e.Rules, t.scopedRejects) {
 		return true
 	}
 	if slices.ContainsFunc(e.Sites, func(s filters.SiteFilterOverride) bool { return !s.Allow && t.ownSite(s) }) {
@@ -59,11 +60,12 @@ func (t *routeTest) ownSite(s filters.SiteFilterOverride) bool {
 	return t.user != nil && s.UserID == t.user.id && t.suffixOf(s.Domain)
 }
 
-// allowedUnder says whether the client may reach the connection's host past a global block of
-// domain d: an override that allows d or a name under it, and the host under that.
+// allowedUnder says whether the connection may reach its host past a global block of domain d:
+// an override that allows d or a name under it, and the host under that. A client has its own;
+// the relay passes by any client's (relayPasses).
 func (t *routeTest) allowedUnder(d string) bool {
 	return slices.ContainsFunc(t.filters.Egress.Sites, func(s filters.SiteFilterOverride) bool {
-		return s.Allow && t.ownSite(s) && (s.Domain == d || strings.HasSuffix(s.Domain, "."+d))
+		return s.Allow && (t.ownSite(s) || t.relayPasses(s)) && (s.Domain == d || strings.HasSuffix(s.Domain, "."+d))
 	})
 }
 

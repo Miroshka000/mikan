@@ -2578,7 +2578,7 @@
             "type": "array"
           },
           "outbound": {
-            "description": "Куда выпускать трафик других нод, пришедший через эту; нет — как было",
+            "description": "Куда выпускать трафик других нод, пришедший через эту, который не взяли её правила; нет — как было",
             "enum": [
               "direct",
               "warp",
@@ -2590,6 +2590,10 @@
             "description": "Порт служебного входа, один TCP-порт; с auto_port: false",
             "maxLength": 5,
             "type": "string"
+          },
+          "rules": {
+            "description": "true: трафик других нод сначала идёт по правилам роутинга этой ноды, остальное — по outbound; false: весь по outbound; нет — как было. Включение, при котором трафик пошёл бы по кругу или через слишком много нод, отклоняется",
+            "type": "boolean"
           },
           "server_name": {
             "description": "Имя для подключений нод; нужно, когда в dest IP",
@@ -2633,7 +2637,7 @@
             "type": "string"
           },
           "outbound": {
-            "description": "Куда эта нода выпускает их трафик",
+            "description": "Куда эта нода выпускает их трафик, который не взяли её правила (rules)",
             "enum": [
               "direct",
               "warp",
@@ -2643,6 +2647,14 @@
           },
           "port": {
             "type": "string"
+          },
+          "rules": {
+            "description": "Трафик других нод сначала идёт по правилам роутинга этой ноды: по тем, что не называют ни подключений, ни клиентов и решают по адресу, порту или сети; что они не взяли, идёт по outbound",
+            "type": "boolean"
+          },
+          "rules_outdated": {
+            "description": "Нода старше этой настройки (0.5.3.2-rc.2): её правила трафик других нод не берут, он весь идёт по outbound, пока ноду не обновят",
+            "type": "boolean"
           },
           "server_name": {
             "description": "Имя сайта (SNI), под которое маскируются подключения нод к служебному входу",
@@ -2671,6 +2683,7 @@
           "port",
           "sources",
           "outbound",
+          "rules",
           "listener",
           "dest",
           "server_name",
@@ -14336,7 +14349,8 @@
               "match",
               "miss",
               "skip",
-              "unknown_geo"
+              "unknown_geo",
+              "not_transit"
             ],
             "type": "string"
           },
@@ -14436,6 +14450,10 @@
             "minimum": 1,
             "type": "integer"
           },
+          "transit": {
+            "description": "Транзит: соединение другой ноды, которое она выпускает через служебный вход этой ноды (каскад). Без inbound_id и user_id; у ноды должен быть служебный вход",
+            "type": "boolean"
+          },
           "user_id": {
             "description": "Клиент; 0 — без клиента",
             "format": "int64",
@@ -14461,6 +14479,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "relay_rules": {
+            "description": "Транзит: служебный вход ноды пускает трафик других нод сначала по её правилам роутинга («Сначала по правилам роутинга этой ноды» в «Выход и каскад»)",
+            "type": "boolean"
+          },
           "resolved": {
             "description": "Адреса домена, как их видит панель, для правил по IP",
             "items": {
@@ -14472,6 +14494,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "rules_outdated": {
+            "description": "Транзит: нода старше 0.5.3.2-rc.2, её правила трафик других нод не берут, пока её не обновят",
+            "type": "boolean"
+          },
           "stage": {
             "enum": [
               "private",
@@ -14479,6 +14505,7 @@
               "egress",
               "routing",
               "exit",
+              "relay",
               "warp",
               "default"
             ],
@@ -14488,7 +14515,7 @@
             "$ref": "#/components/schemas/RouteTarget"
           },
           "trace": {
-            "description": "Правила роутинга ноды по порядку, до сработавшего",
+            "description": "Правила роутинга ноды по порядку, до сработавшего; у транзита пусто, пока её правила его не берут (relay_rules, rules_outdated)",
             "items": {
               "$ref": "#/components/schemas/RouteStep"
             },

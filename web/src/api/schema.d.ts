@@ -5626,12 +5626,14 @@ export interface components {
             /** @description Как эта нода ходит к служебным входам своих нод выхода: только названные, остальные как были */
             exits?: components["schemas"]["CascadeLinkInput"][];
             /**
-             * @description Куда выпускать трафик других нод, пришедший через эту; нет — как было
+             * @description Куда выпускать трафик других нод, пришедший через эту, который не взяли её правила; нет — как было
              * @enum {string}
              */
             outbound?: "direct" | "warp" | "node";
             /** @description Порт служебного входа, один TCP-порт; с auto_port: false */
             port?: string;
+            /** @description true: трафик других нод сначала идёт по правилам роутинга этой ноды, остальное — по outbound; false: весь по outbound; нет — как было. Включение, при котором трафик пошёл бы по кругу или через слишком много нод, отклоняется */
+            rules?: boolean;
             /** @description Имя для подключений нод; нужно, когда в dest IP */
             server_name?: string;
         };
@@ -5652,11 +5654,15 @@ export interface components {
              */
             listener: "ok" | "busy" | "failed" | "unknown";
             /**
-             * @description Куда эта нода выпускает их трафик
+             * @description Куда эта нода выпускает их трафик, который не взяли её правила (rules)
              * @enum {string}
              */
             outbound: "direct" | "warp" | "node";
             port: string;
+            /** @description Трафик других нод сначала идёт по правилам роутинга этой ноды: по тем, что не называют ни подключений, ни клиентов и решают по адресу, порту или сети; что они не взяли, идёт по outbound */
+            rules: boolean;
+            /** @description Нода старше этой настройки (0.5.3.2-rc.2): её правила трафик других нод не берут, он весь идёт по outbound, пока ноду не обновят */
+            rules_outdated?: boolean;
             /** @description Имя сайта (SNI), под которое маскируются подключения нод к служебному входу */
             server_name: string;
             /** @description Ноды, которые выходят через эту */
@@ -9981,7 +9987,7 @@ export interface components {
             /** Format: int64 */
             profile_id: number;
             /** @enum {string} */
-            result: "match" | "miss" | "skip" | "unknown_geo";
+            result: "match" | "miss" | "skip" | "unknown_geo" | "not_transit";
             /** Format: int64 */
             rule_id: number;
         };
@@ -10015,6 +10021,8 @@ export interface components {
             network: "tcp" | "udp";
             /** Format: int64 */
             port: number;
+            /** @description Транзит: соединение другой ноды, которое она выпускает через служебный вход этой ноды (каскад). Без inbound_id и user_id; у ноды должен быть служебный вход */
+            transit?: boolean;
             /**
              * Format: int64
              * @description Клиент; 0 — без клиента
@@ -10026,14 +10034,18 @@ export interface components {
             outbound: string;
             /** Format: int64 */
             profile_id?: number;
+            /** @description Транзит: служебный вход ноды пускает трафик других нод сначала по её правилам роутинга («Сначала по правилам роутинга этой ноды» в «Выход и каскад») */
+            relay_rules?: boolean;
             /** @description Адреса домена, как их видит панель, для правил по IP */
             resolved?: string[];
             /** Format: int64 */
             rule_id?: number;
+            /** @description Транзит: нода старше 0.5.3.2-rc.2, её правила трафик других нод не берут, пока её не обновят */
+            rules_outdated?: boolean;
             /** @enum {string} */
-            stage: "private" | "smtp" | "egress" | "routing" | "exit" | "warp" | "default";
+            stage: "private" | "smtp" | "egress" | "routing" | "exit" | "relay" | "warp" | "default";
             target: components["schemas"]["RouteTarget"];
-            /** @description Правила роутинга ноды по порядку, до сработавшего */
+            /** @description Правила роутинга ноды по порядку, до сработавшего; у транзита пусто, пока её правила его не берут (relay_rules, rules_outdated) */
             trace: components["schemas"]["RouteStep"][];
         };
         Routes: {

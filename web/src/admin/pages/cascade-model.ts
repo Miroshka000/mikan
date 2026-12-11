@@ -29,12 +29,20 @@ export const relayRoute = (relay: Relay | undefined): ExitRoute => ({ outbound: 
 /** The relay is in use: other nodes leave through it, or it sends their traffic on past this server. */
 export const relayActive = (relay: Relay | undefined): boolean => !!relay && (relay.sources.length > 0 || relay.outbound !== "direct");
 
+/**
+ * The node's routing rules take other nodes' traffic before the route does. A node without a
+ * relay shows them on: the relay a save makes takes them unless a loop or too long a chain
+ * comes of them.
+ */
+const relayRules = (relay: Relay | undefined): boolean => relay?.rules ?? true;
+
 /** The relay form as its inputs hold it. */
-export type RelayDraft = { route: ExitRoute; auto: boolean; dest: string; sni: string; autoPort: boolean; port: string };
+export type RelayDraft = { route: ExitRoute; rules: boolean; auto: boolean; dest: string; sni: string; autoPort: boolean; port: string };
 
 export function relayDraftOf(relay: Relay | undefined): RelayDraft {
   return {
     route: relayRoute(relay),
+    rules: relayRules(relay),
     auto: relay?.auto_sni ?? true,
     dest: relay?.dest ?? "",
     sni: relay?.server_name ?? "",
@@ -59,14 +67,17 @@ export type RelayPatch = { body: CascadePatch; changed: boolean; siteMissing: bo
 
 export function relayPatch(relay: Relay | undefined, d: RelayDraft): RelayPatch {
   const ip = destIsIP(d.dest);
+  const rules = d.rules !== relayRules(relay);
   const target = targetChanged(relay, d);
   const port = portChanged(relay, d);
   const site = d.auto ? { auto_sni: true } : { auto_sni: false, dest: d.dest.trim(), ...(ip ? { server_name: d.sni.trim() } : {}) };
   const own = d.autoPort ? { auto_port: true } : { auto_port: false, port: d.port.trim() };
   return {
-    // The route goes every time: the body asks for it.
-    body: { ...routeFields(d.route), ...(target ? site : {}), ...(port ? own : {}) },
-    changed: !sameRoute(d.route, relayRoute(relay)) || target || port,
+    // The route goes every time: the body asks for it. The rules go only when switched: the
+    // relay a save makes takes them as the panel judges, off where a loop or too long a chain
+    // would come of them.
+    body: { ...routeFields(d.route), ...(rules ? { rules: d.rules } : {}), ...(target ? site : {}), ...(port ? own : {}) },
+    changed: !sameRoute(d.route, relayRoute(relay)) || rules || target || port,
     siteMissing: !!relay && !d.auto && (!d.dest.trim() || (ip && !d.sni.trim())),
     portMissing: !!relay && !d.autoPort && !d.port.trim(),
     exitMissing: d.route.outbound === "node" && !d.route.exit_node_id,
