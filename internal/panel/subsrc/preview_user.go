@@ -45,16 +45,19 @@ func (h *Handler) PreviewUser(ctx context.Context, u db.User, in PreviewInput) (
 	if err != nil {
 		return UserPreview{}, err
 	}
+	// The user and the count of its own changes in one read, as a fetch takes them
+	// (Subscription): the version the preview carries is that of the user it is made of, even
+	// when the user changed after the caller read it.
+	own, err := h.st.Q.GetSubConnUser(ctx, u.SubToken)
+	if err != nil {
+		return UserPreview{}, err
+	}
+	u = own.User
 	sub, err := h.subscriptionOf(ctx, u, cfg)
 	if err != nil {
 		return UserPreview{}, err
 	}
 	sub.dry = true
-	// The version of its servers a fetch carries, which an app would hold (Subscription).
-	own, err := h.st.Q.GetSubConnUser(ctx, u.SubToken)
-	if err != nil {
-		return UserPreview{}, err
-	}
 	sub.cfg.ConnVersion = connVersionOf(cfg.ConnVersion, own.Conn)
 	target := "/" + u.SubToken
 	if in.Format != "" {
