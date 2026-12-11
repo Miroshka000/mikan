@@ -1,7 +1,8 @@
 // The inspector of a route: a protocol's or a node transit's way out, with a select for it (the
 // keyboard's and the phone's way to change it), the server's word on the draft, the probe, the
-// port and the site the traffic looks like, the IP version of the cascade links, and the
-// ways to the protocol's form and to «Выход и каскад».
+// port and the site the traffic looks like, whether the node's rules take the transit first,
+// the IP version of the cascade links, and the ways to the protocol's form and to «Выход и
+// каскад».
 import { Pencil, Undo2, Waypoints } from "lucide-react";
 import { useId } from "react";
 import type { Inbound, Schemas } from "../../../api/client";
@@ -13,14 +14,15 @@ import { nodeLabel } from "../../../lib/node-label";
 import { exitLabel } from "../inbound/exit-text";
 import { hostPort } from "../inbound/shared";
 import { CASCADE_IP_VERSIONS, cascadeIPVersion } from "../nodes/ipv6-fields";
-import { connectIssue, ipKey, parseRouteValue, routeOf, routeValue, savedIPVersion, type Draft, type Graph, type Route, type Source } from "./model";
+import { connectIssue, ipKey, parseRouteValue, routeOf, routeValue, savedIPVersion, type Draft, type Graph, type Route, type Source, type TransitRules } from "./model";
 import { Fact, OutcomeNote, PanelHead, type InspectorCtx } from "./parts";
 import { noteOf, probeOf, probeText } from "./view";
 
 type Node = Schemas["NodeInfo"];
+type Relay = NonNullable<Schemas["CascadeView"]["relay"]>;
 
 /** The ways out a select offers a source: straight out, WARP, every other node; one the server would refuse is there but disabled, with why. */
-function routeOptions(g: Graph, d: Draft, s: Source): { value: string; label: string; disabled: boolean }[] {
+function routeOptions(g: Graph, d: Draft, transit: TransitRules, s: Source): { value: string; label: string; disabled: boolean }[] {
   const out = [
     { value: "direct", label: t("inbounds.outboundDirect"), disabled: false },
     { value: "warp", label: "WARP", disabled: false },
@@ -28,7 +30,7 @@ function routeOptions(g: Graph, d: Draft, s: Source): { value: string; label: st
   for (const n of g.servers) {
     if (n.id === s.node) continue;
     const r: Route = { outbound: "node", exit_node_id: n.id };
-    const issue = connectIssue(g, d, s, r);
+    const issue = connectIssue(g, d, transit, s, r);
     out.push({ value: routeValue(r), label: issue ? `${nodeLabel(n)} · ${t(`topology.issue.${issue}`)}` : nodeLabel(n), disabled: !!issue });
   }
   // A route to a node that is gone still shows as what is set now.
@@ -51,7 +53,7 @@ function RouteField({ s, ctx }: { s: Source; ctx: InspectorCtx }) {
           if (next) ctx.onRoute(s.key, next);
         }}
       >
-        {routeOptions(ctx.graph, ctx.draft, s).map((o) => (
+        {routeOptions(ctx.graph, ctx.draft, ctx.transit, s).map((o) => (
           <option key={o.value} value={o.value} disabled={o.disabled}>
             {o.label}
           </option>
@@ -111,10 +113,31 @@ function InboundFacts({ i, n }: { i: Inbound; n: Node | undefined }) {
   );
 }
 
-/** The transit of a node: who passes traffic through it, the entrance they reach and the site it looks like. */
+/**
+ * Whether the node's routing rules take the transit before its route does: the loops and the
+ * chains the map judges go by them too. A node too old for them sends all of it by the route.
+ */
+function RulesFact({ relay }: { relay: Relay }) {
+  return (
+    <Fact term={t("cascade.rules.label")}>
+      {t(relay.rules ? "cascade.rules.on" : "cascade.rules.off")}
+      {relay.rules && relay.rules_outdated ? <span className="block text-xs text-[var(--honey-600)]">{t("cascade.rules.outdated")}</span> : null}
+    </Fact>
+  );
+}
+
+/** The transit of a node: who passes traffic through it, the entrance they reach, the site it looks like and whether the node's rules take it first. */
 function RelayFacts({ node, ctx }: { node: number; ctx: InspectorCtx }) {
   const relay = ctx.graph.cascades.get(node)?.relay;
-  if (!relay?.sources.length) return <Fact term={t("topology.server.relay")}>{t("topology.inspector.dormant")}</Fact>;
+  const rules = relay ? <RulesFact relay={relay} /> : null;
+  if (!relay?.sources.length) {
+    return (
+      <>
+        <Fact term={t("topology.server.relay")}>{t("topology.inspector.dormant")}</Fact>
+        {rules}
+      </>
+    );
+  }
   const name = (id: number, given: string) => {
     const n = ctx.graph.server.get(id);
     return given || (n ? nodeLabel(n) : `#${id}`);
@@ -128,6 +151,7 @@ function RelayFacts({ node, ctx }: { node: number; ctx: InspectorCtx }) {
         </Fact>
       ) : null}
       {relay.server_name ? <Fact term={t("topology.inspector.masking")}>{relay.server_name}</Fact> : null}
+      {rules}
     </>
   );
 }

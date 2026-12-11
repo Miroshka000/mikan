@@ -1,0 +1,6 @@
+vless://0b4ddc4c-7c4f-4a36-9d62-6f1a44b8c4e1@vpn.example.com:443?encryption=none&fp=chrome&security=tls&sni=vpn.example.com&type=tcp#VLESS%20TLS
+vless://0b4ddc4c-7c4f-4a36-9d62-6f1a44b8c4e1@vpn.example.com:2053?encryption=none&fp=chrome&path=%2Fgolden-ws&security=tls&sni=vpn.example.com&type=ws#VLESS%20WS
+hysteria2://S3cr3t+%2F=@vpn.example.com:8443/?obfs=gecko&obfs-password=golden-gecko-password&sni=vpn.example.com#Hysteria2%20Gecko
+ss://2022-blake3-aes-128-gcm:AAECAwQFBgcICQoLDA0ODw==%3ArkvHPGi04pBDvWELP95stw==@vpn.example.com:8388#Shadowsocks%202022
+shadowquic://s000001:S3cr3t+%2F=@vpn.example.com:4444?sni=www.google.com#ShadowQUIC
+mierus://s000001:S3cr3t+%2F=@vpn.example.com?port=2999&profile=Mieru&protocol=TCP#Mieru

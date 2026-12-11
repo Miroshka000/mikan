@@ -9,7 +9,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useBlocker } from "@tanstack/react-router";
 import { RotateCcw } from "lucide-react";
-import { useState } from "react";
+import { useState, type Dispatch, type SetStateAction } from "react";
 import { api, ApiError, errorText, unwrap, type Schemas } from "../../../api/client";
 import { groupActions, qk, useGroupPage, useGroups } from "../../../api/hooks";
 import { SaveBar, WithPreview } from "../../../components/layout";
@@ -26,11 +26,12 @@ import type { TextLang } from "../../../sub/texts";
 import type { SETTINGS_PARTS } from "../../search";
 import { GroupBadge } from "../groups/badge";
 import { DocsSection } from "./sub-docs";
+import { shownPage } from "./sub-page-model";
 import { AppsSection } from "./sub-page/apps";
 import { BlocksSection } from "./sub-page/blocks";
 import { BrandSection } from "./sub-page/brand";
 import { CSSSection, LookSection } from "./sub-page/look";
-import { COLOR, type Asset, type Form, type Set, type View } from "./sub-page/parts";
+import type { Asset, Form, Set, View } from "./sub-page/parts";
 import { Preview } from "./sub-page/preview";
 import { langOfField } from "./sub-page/text-edits";
 
@@ -106,7 +107,33 @@ function GroupPageSettings({ group, section, onSection }: { group: number; secti
 }
 
 function Editor({ v, section, setSection, group }: { v: View; section: Section; setSection: (s: Section) => void; group?: PageGroup }) {
-  const qc = useQueryClient();
+  const ed = useSubPageEditor(v, group, setSection);
+  return (
+    <>
+      <WithPreview title={t("settings.page.preview")} preview={(bare) => <Preview v={ed.shown} draft={ed.shownDraft} platform={section === "apps" ? ed.appsTab : undefined} bare={bare} lang={ed.lang} setLang={ed.setLang} />}>
+        <SectionForm section={section} v={v} group={group} ed={ed} />
+        <div className="flex flex-wrap items-center gap-2 px-1">
+          <Button variant="ghost" size="sm" onClick={() => ed.setResetting(true)}>
+            <RotateCcw size={16} aria-hidden /> {t("settings.page.reset")}
+          </Button>
+          <span className="text-xs text-[var(--ink-500)]">{t("settings.page.resetHint")}</span>
+        </div>
+      </WithPreview>
+      <p className="sr-only" role="status" aria-live="polite">
+        {ed.live}
+      </p>
+      {/* A group that shows the panel's page gets its own with the first save, dirty or not. */}
+      <SaveBar dirty={ed.dirty || (!!group && !group.own)} saving={ed.save.isPending} onSave={ed.submit} onReset={ed.reset} label={group && !group.own ? t("settings.page.groupCreate") : undefined} />
+      <EditorQuestions v={v} ed={ed} />
+    </>
+  );
+}
+
+/**
+ * The editor's state: the draft and its save, the language and the apps' platform the form and
+ * the preview share, what the page reads out, the question on resetting and the one on leaving.
+ */
+function useSubPageEditor(v: View, group: PageGroup | undefined, setSection: (s: Section) => void) {
   const toast = useToast();
   const { draft, setDraft, dirty, reset } = useDraft<Form>({ config: v.config, brand_accent: group ? group.accent : v.brand_accent, brand: group ? group.brand : v.brand });
   // The platform the apps section edits: the preview opens the same tab.
@@ -115,8 +142,74 @@ function Editor({ v, section, setSection, group }: { v: View; section: Section; 
   const [lang, setLang] = useState<TextLang>("");
   const [live, setLive] = useState("");
   const [resetting, setResetting] = useState(false);
-  const set: Set = (f) => setDraft((d) => ({ ...d, config: f(d.config) }));
-  const save = useMutation({
+  const save = usePageSave(v, group, setDraft, (field) => {
+    // The first field the server refused: its section opens, in the field's language, on the
+    // platform of an apps' list.
+    setSection(sectionOf(field));
+    setLang(langOfField(field));
+    const platform = platformOf(field);
+    if (platform) setAppsTab(platform);
+  });
+  const { view: shown, draft: shownDraft, accentMissing } = shownPage(v, draft, group);
+  const submit = () => {
+    if (accentMissing) {
+      setSection("look");
+      toast.error(t("errors.api.color_required"));
+      return;
+    }
+    save.mutate(draft);
+  };
+  // Leaving the page, this section or this page's group drops the draft: ask first.
+  const leave = useBlocker({
+    shouldBlockFn: ({ current, next }) => {
+      const to = next.search as { tab?: string; group?: number };
+      return dirty && (current.pathname !== next.pathname || to.tab !== "page" || to.group !== group?.id);
+    },
+    enableBeforeUnload: () => dirty,
+    withResolver: true,
+  });
+  return { draft, setDraft, dirty, reset, appsTab, setAppsTab, lang, setLang, live, announce: setLive, resetting, setResetting, save, errors: fieldErrors(save.error), shown, shownDraft, accentMissing, submit, leave };
+}
+
+type SubPageEditor = ReturnType<typeof useSubPageEditor>;
+
+/** The editor's questions: whether to put the page's settings back to the defaults, and whether to leave with the draft unsaved. */
+function EditorQuestions({ v, ed }: { v: View; ed: SubPageEditor }) {
+  return (
+    <>
+      <Confirm
+        open={ed.resetting}
+        onOpenChange={ed.setResetting}
+        title={t("settings.page.resetTitle")}
+        text={t("settings.page.resetText")}
+        confirm={t("settings.page.resetConfirm")}
+        danger
+        onConfirm={() => {
+          ed.setDraft((d) => ({ ...d, config: structuredClone(v.defaults) }));
+          ed.setResetting(false);
+        }}
+      />
+      <Confirm
+        open={ed.leave.status === "blocked"}
+        onOpenChange={(open) => !open && ed.leave.reset?.()}
+        title={t("settings.page.leaveTitle")}
+        text={t("settings.page.leaveText")}
+        confirm={t("settings.page.leaveConfirm")}
+        danger
+        onConfirm={() => ed.leave.proceed?.()}
+      />
+    </>
+  );
+}
+
+/**
+ * The save of the editor's draft: the page, and on a group's own page the group's brand. The
+ * draft becomes the page as the server keeps it; onRefused hears of the first field it refused.
+ */
+function usePageSave(v: View, group: PageGroup | undefined, setDraft: Dispatch<SetStateAction<Form>>, onRefused: (field: string) => void) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  return useMutation({
     mutationFn: async (f: Form): Promise<{ saved: View; next: Form }> => {
       // A group's page goes with the group's own brand; the panel's name is the general settings'.
       if (group) {
@@ -143,111 +236,54 @@ function Editor({ v, section, setSection, group }: { v: View; section: Section; 
     },
     onError: (e) => {
       toast.error(errorText(e));
-      // The first field the server refused: its section opens, in the field's language, on the
-      // platform of an apps' list.
       const field = e instanceof ApiError ? Object.keys(e.fields)[0] : undefined;
       if (!field) return;
-      setSection(sectionOf(field));
-      setLang(langOfField(field));
-      const platform = platformOf(field);
-      if (platform) setAppsTab(platform);
+      onRefused(field);
     },
   });
-  const errors = fieldErrors(save.error);
-  // A group's own page without a colour of its own takes the panel's.
-  const accentShown = draft.brand_accent.trim() || (group ? v.brand_accent : "");
-  const accentMissing = draft.config.look.accent === "brand" && !COLOR.test(accentShown);
-  // The preview shows the page as the group's clients will: the group's own brand over the panel's.
-  const shown: View = group ? { ...v, brand: draft.brand.trim() || v.brand, logo: group.logo ?? v.logo, background: group.background ?? v.background } : v;
-  const shownDraft: Form = group ? { ...draft, brand_accent: accentShown } : draft;
-  const submit = () => {
-    if (accentMissing) {
-      setSection("look");
-      toast.error(t("errors.api.color_required"));
-      return;
-    }
-    save.mutate(draft);
-  };
-  // Leaving the page, this section or this page's group drops the draft: ask first.
-  const leave = useBlocker({
-    shouldBlockFn: ({ current, next }) => {
-      const to = next.search as { tab?: string; group?: number };
-      return dirty && (current.pathname !== next.pathname || to.tab !== "page" || to.group !== group?.id);
-    },
-    enableBeforeUnload: () => dirty,
-    withResolver: true,
-  });
+}
 
-  return (
-    <>
-      <WithPreview title={t("settings.page.preview")} preview={(bare) => <Preview v={shown} draft={shownDraft} platform={section === "apps" ? appsTab : undefined} bare={bare} lang={lang} setLang={setLang} />}>
-            {section === "look" ? (
-              <LookSection
-                draft={draft}
-                setDraft={setDraft}
-                set={set}
-                errors={errors}
-                accentMissing={accentMissing}
-                background={group ? group.background : v.background}
-                group={group ? { id: group.id, accent: v.brand_accent } : undefined}
-              />
-            ) : section === "brand" ? (
-              <BrandSection
-                draft={draft}
-                setDraft={setDraft}
-                set={set}
-                errors={errors}
-                logo={group ? group.logo : v.logo}
-                shownLogo={shown.logo}
-                brandName={v.brand}
-                group={group?.id}
-                lang={lang}
-                setLang={setLang}
-              />
-            ) : section === "blocks" ? (
-              <BlocksSection config={draft.config} set={set} errors={errors} announce={setLive} lang={lang} setLang={setLang} />
-            ) : section === "apps" ? (
-              <AppsSection config={draft.config} set={set} errors={errors} announce={setLive} platform={appsTab} setPlatform={setAppsTab} brand={v.brand} lang={lang} setLang={setLang} />
-            ) : section === "docs" ? (
-              <DocsSection announce={setLive} lang={lang} setLang={setLang} />
-            ) : (
-              <CSSSection config={draft.config} set={set} error={errors["config.css"]} />
-            )}
-          <div className="flex flex-wrap items-center gap-2 px-1">
-            <Button variant="ghost" size="sm" onClick={() => setResetting(true)}>
-              <RotateCcw size={16} aria-hidden /> {t("settings.page.reset")}
-            </Button>
-            <span className="text-xs text-[var(--ink-500)]">{t("settings.page.resetHint")}</span>
-          </div>
-      </WithPreview>
-      <p className="sr-only" role="status" aria-live="polite">
-        {live}
-      </p>
-      {/* A group that shows the panel's page gets its own with the first save, dirty or not. */}
-      <SaveBar dirty={dirty || (!!group && !group.own)} saving={save.isPending} onSave={submit} onReset={reset} label={group && !group.own ? t("settings.page.groupCreate") : undefined} />
-      <Confirm
-        open={resetting}
-        onOpenChange={setResetting}
-        title={t("settings.page.resetTitle")}
-        text={t("settings.page.resetText")}
-        confirm={t("settings.page.resetConfirm")}
-        danger
-        onConfirm={() => {
-          setDraft((d) => ({ ...d, config: structuredClone(v.defaults) }));
-          setResetting(false);
-        }}
-      />
-      <Confirm
-        open={leave.status === "blocked"}
-        onOpenChange={(open) => !open && leave.reset?.()}
-        title={t("settings.page.leaveTitle")}
-        text={t("settings.page.leaveText")}
-        confirm={t("settings.page.leaveConfirm")}
-        danger
-        onConfirm={() => leave.proceed?.()}
-      />
-    </>
-  );
+/** The form of the editor's open section. */
+function SectionForm({ section, v, group, ed }: { section: Section; v: View; group?: PageGroup; ed: SubPageEditor }) {
+  const { draft, setDraft, errors, lang, setLang, announce } = ed;
+  const set: Set = (f) => setDraft((d) => ({ ...d, config: f(d.config) }));
+  switch (section) {
+    case "look":
+      return (
+        <LookSection
+          draft={draft}
+          setDraft={setDraft}
+          set={set}
+          errors={errors}
+          accentMissing={ed.accentMissing}
+          background={group ? group.background : v.background}
+          group={group ? { id: group.id, accent: v.brand_accent } : undefined}
+        />
+      );
+    case "brand":
+      return (
+        <BrandSection
+          draft={draft}
+          setDraft={setDraft}
+          set={set}
+          errors={errors}
+          logo={group ? group.logo : v.logo}
+          shownLogo={ed.shown.logo}
+          brandName={v.brand}
+          group={group?.id}
+          lang={lang}
+          setLang={setLang}
+        />
+      );
+    case "blocks":
+      return <BlocksSection config={draft.config} set={set} errors={errors} announce={announce} lang={lang} setLang={setLang} />;
+    case "apps":
+      return <AppsSection config={draft.config} set={set} errors={errors} announce={announce} platform={ed.appsTab} setPlatform={ed.setAppsTab} brand={v.brand} lang={lang} setLang={setLang} />;
+    case "docs":
+      return <DocsSection announce={announce} lang={lang} setLang={setLang} />;
+    default:
+      return <CSSSection config={draft.config} set={set} error={errors["config.css"]} />;
+  }
 }
 
 /** The platform of an apps' list a field the API refused is in ("config.apps.android.order"); none for any other field. */

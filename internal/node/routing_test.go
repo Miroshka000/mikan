@@ -209,7 +209,8 @@ func route(t *testing.T, st nodeapi.DesiredState, m C.Metadata) string {
 }
 
 // One rule: any destination of its lists, and every other condition it sets; inverted, the
-// other way round; never for the relayed traffic, inverted or for every connection alike.
+// other way round; for the relayed traffic only as a transit rule that decides by the
+// connection alone, never as any other, inverted or for every connection alike.
 func TestRoutingRuleConditions(t *testing.T) {
 	base := nodeapi.DesiredState{
 		Inbounds: cascadeState(t).Inbounds,
@@ -261,6 +262,15 @@ func TestRoutingRuleConditions(t *testing.T) {
 		{"every connection", nodeapi.RoutingRule{}, C.Metadata{Host: "any.example"}, true},
 		{"not the relay", nodeapi.RoutingRule{}, C.Metadata{InName: nodeapi.RelayListener, Host: "any.example"}, false},
 		{"not the relay, inverted", nodeapi.RoutingRule{Invert: true, DomainSuffixes: []string{"a.example"}}, C.Metadata{InName: nodeapi.RelayListener, Host: "b.example"}, false},
+		{"transit, the relay", nodeapi.RoutingRule{Transit: true, DomainSuffixes: []string{"a.example"}}, C.Metadata{InName: nodeapi.RelayListener, Host: "a.example"}, true},
+		{"transit, its own users still", nodeapi.RoutingRule{Transit: true, DomainSuffixes: []string{"a.example"}}, C.Metadata{InName: in, Host: "a.example"}, true},
+		{"transit, inverted, the relay", nodeapi.RoutingRule{Transit: true, Invert: true, DomainSuffixes: []string{"a.example"}}, C.Metadata{InName: nodeapi.RelayListener, Host: "b.example"}, true},
+		{"transit, inverted, the relay to its own site", nodeapi.RoutingRule{Transit: true, Invert: true, DomainSuffixes: []string{"a.example"}}, C.Metadata{InName: nodeapi.RelayListener, Host: "a.example"}, false},
+		{"transit by a port, the relay", nodeapi.RoutingRule{Transit: true, DstPorts: []string{"443"}}, C.Metadata{InName: nodeapi.RelayListener, DstPort: 443}, true},
+		{"transit by the network, the relay", nodeapi.RoutingRule{Transit: true, Network: "udp"}, C.Metadata{InName: nodeapi.RelayListener, NetWork: C.UDP}, true},
+		{"transit for a client, not the relay", nodeapi.RoutingRule{Transit: true, DomainSuffixes: []string{"a.example"}, Audience: true, Slots: []string{"s1"}},
+			C.Metadata{InName: nodeapi.RelayListener, InUser: "s1", Host: "a.example"}, false},
+		{"transit for every connection, not the relay", nodeapi.RoutingRule{Transit: true}, C.Metadata{InName: nodeapi.RelayListener, Host: "any.example"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := route(t, rule(tc.rule), tc.m) == "REJECT"; got != tc.want {
@@ -449,9 +459,10 @@ func TestDestinationChecksCoverTheRouting(t *testing.T) {
 	}
 }
 
-// The clients of a rule that decides by the destination get a UDP session per destination,
-// everyone for a rule without clients; the pinned ones stay those of the scoped network rules,
-// or the exits' DNS of every cascade would go.
+// The clients of a rule that decides a UDP packet by its destination get a UDP session per
+// destination, everyone for a rule without clients; a rule of TCP alone gives no one such
+// sessions. The pinned ones stay those of the scoped network rules, or the exits' DNS of every
+// cascade would go.
 func TestRoutingSubjects(t *testing.T) {
 	st := routingState(t)
 	st.Filters = nil
@@ -474,6 +485,20 @@ func TestRoutingSubjects(t *testing.T) {
 	st.RoutingRules = st.RoutingRules[1:2]
 	if udpSubjects(st, planRouting(st, routeEnv{})) != nil {
 		t.Fatal("a rule without a destination changed the UDP sessions")
+	}
+	for _, r := range []nodeapi.RoutingRule{
+		{ID: 4, DstPorts: []string{"443"}, Network: "tcp", Target: "EXT-1"},
+		{ID: 4, Invert: true, DstPorts: []string{"443"}, Network: "tcp", Target: "EXT-1"},
+		{ID: 4, Audience: true, Slots: []string{"s1"}, DstPorts: []string{"443"}, Network: "tcp", Target: "EXT-1"},
+	} {
+		st.RoutingRules = []nodeapi.RoutingRule{r}
+		if udpSubjects(st, planRouting(st, routeEnv{})) != nil {
+			t.Fatalf("a rule of TCP alone changed the UDP sessions: %+v", r)
+		}
+	}
+	st.RoutingRules = []nodeapi.RoutingRule{{ID: 5, DstPorts: []string{"443"}, Network: "udp", Target: "EXT-1"}}
+	if !named(udpSubjects(st, planRouting(st, routeEnv{})), "") {
+		t.Fatal("a rule of UDP by the destination gives no one sessions per destination")
 	}
 }
 

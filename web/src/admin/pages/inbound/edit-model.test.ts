@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { Inbound } from "../../../api/client";
 import { looseErrors } from "../../../lib/fields";
+import { cdnFormOf } from "./cdn";
 import { editErrorPaths, inboundFormOf, inboundPatch, listenOf, partsOf, type InboundExtras, type InboundForm } from "./edit-model";
+import { XHTTP_DEFAULT } from "./xhttp";
 
 /** A VLESS REALITY protocol on TCP as the panel sends it. */
 const reality = (over: Partial<Inbound> = {}): Inbound => ({
@@ -153,6 +155,106 @@ describe("the PATCH of a protocol's form", () => {
   it("sends the protocol's own certificate, or drops it", () => {
     expect(patch(reality({ has_custom_cert: true, cert_pem: "A" }), {}, { clearCert: true })).toEqual({ body: { clear_cert: true } });
     expect(patch(reality(), {}, { certPem: " B ", keyPem: "K" })).toEqual({ body: { cert_pem: "B", key_pem: "K" } });
+  });
+});
+
+describe("the form of a protocol", () => {
+  it("starts empty with no protocol, on the defaults", () => {
+    const form = inboundFormOf(null);
+    expect(form).toEqual({
+      port: "",
+      dest: "",
+      sni: "",
+      fp: "",
+      obfs: "",
+      xhttp: XHTTP_DEFAULT,
+      outbound: "direct",
+      exitNode: 0,
+      poolId: 0,
+      inAuto: true,
+      name: "",
+      config: "",
+      autoPort: true,
+      autoSni: true,
+      listenMode: "all",
+      listenIP: "",
+      clientServer: "",
+      clientPort: "",
+      clientSni: "",
+      cdn: null,
+      sni443: false,
+      tags: "",
+    });
+    // A copy of the defaults of its own: an edit of the tuning leaves them be.
+    expect(form.xhttp).not.toBe(XHTTP_DEFAULT);
+  });
+
+  it("takes every field of a protocol as the panel sends it", () => {
+    const i = reality({
+      port: "8443",
+      server_names: ["www.microsoft.com", "microsoft.com"],
+      fingerprint: "firefox",
+      obfs: "gecko",
+      xhttp: { mode: "packet-up", x_padding_bytes: "100-1000" },
+      outbound: "node",
+      exit_node_id: 4,
+      pool_id: 2,
+      in_auto: false,
+      display_name: "Amsterdam",
+      config: "type: vless\nflow: x\n",
+      auto_port: false,
+      auto_sni: false,
+      listen: "10.0.0.5",
+      client: { server: "nl.example.com", port: 2053, sni: "nl.example.com", host: "" },
+      sni443: true,
+      tags: ["eu", "fast"],
+    });
+    expect(inboundFormOf(i)).toEqual({
+      port: "8443",
+      dest: "www.microsoft.com:443",
+      sni: "www.microsoft.com",
+      fp: "firefox",
+      obfs: "gecko",
+      xhttp: { ...XHTTP_DEFAULT, mode: "packet-up", x_padding_bytes: "100-1000" },
+      outbound: "node",
+      exitNode: 4,
+      poolId: 2,
+      inAuto: false,
+      name: "Amsterdam",
+      config: "type: vless\nflow: x\n",
+      autoPort: false,
+      autoSni: false,
+      listenMode: "custom",
+      listenIP: "10.0.0.5",
+      clientServer: "nl.example.com",
+      clientPort: "2053",
+      clientSni: "nl.example.com",
+      cdn: cdnFormOf(i),
+      sni443: true,
+      tags: "eu, fast",
+    });
+  });
+
+  it("fills what the protocol has none of with the defaults", () => {
+    const bare = reality({ dest: undefined, server_names: undefined, fingerprint: undefined, obfs: undefined, xhttp: undefined, exit_node_id: undefined, pool_id: undefined });
+    expect(inboundFormOf(bare)).toMatchObject({ dest: "", sni: "", fp: "", obfs: "", xhttp: XHTTP_DEFAULT, exitNode: 0, poolId: 0 });
+    expect(inboundFormOf(reality({ server_names: [] })).sni).toBe("");
+    // Port 0 is no port of the clients' own: the field stays empty.
+    expect(inboundFormOf(reality()).clientPort).toBe("");
+    expect(inboundFormOf(reality({ tags: [] })).tags).toBe("");
+  });
+
+  it("takes a loopback address for Localhost and any other for an address of its own", () => {
+    expect(inboundFormOf(reality({ listen: "" }))).toMatchObject({ listenMode: "all", listenIP: "" });
+    expect(inboundFormOf(reality({ listen: "127.0.0.1" }))).toMatchObject({ listenMode: "local", listenIP: "" });
+    expect(inboundFormOf(reality({ listen: "::1" }))).toMatchObject({ listenMode: "local", listenIP: "" });
+    expect(inboundFormOf(reality({ listen: "10.0.0.5" }))).toMatchObject({ listenMode: "custom", listenIP: "10.0.0.5" });
+  });
+
+  it("has the CDN's block for any protocol, on for one behind a CDN", () => {
+    expect(inboundFormOf(reality()).cdn).toMatchObject({ on: false, domain: "" });
+    const behind = reality({ client: { server: "cdn.example.com", port: 0, sni: "", host: "", cdn: { header: "CF-Connecting-IP", trusted: ["cloudflare"] } } });
+    expect(inboundFormOf(behind).cdn).toMatchObject({ on: true, domain: "cdn.example.com" });
   });
 });
 

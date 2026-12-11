@@ -14,9 +14,11 @@ import { useToast } from "../../components/toast";
 import { Field, Pill, Segmented, Skeleton } from "../../components/ui";
 import { SwitchRow } from "../../components/switch";
 import { t } from "../../i18n";
-import { bytes, days as daysText, GiB, rubles } from "../../lib/format";
+import { useFields, type FieldSetters } from "../../lib/draft";
+import { days as daysText, rubles } from "../../lib/format";
 import { useRecordDrawer } from "../../lib/opening";
-import { isKopecks, isLifetimeDays, isStars, isTrafficGB, LIFETIME_DAYS_PRESETS, parseDecimal, parseHundredths } from "../../lib/validate";
+import { LIFETIME_DAYS_PRESETS } from "../../lib/validate";
+import { packageBody, packageFormOf, packageLine, type PackageForm } from "./packages-model";
 import { canBuy, fitsTariff, quotasOf } from "./sale-rules";
 import { CardHead } from "../../components/layout";
 import { Select } from "../../components/select";
@@ -24,13 +26,6 @@ import { Select } from "../../components/select";
 type Package = Schemas["PackageView"];
 type Pool = Schemas["PoolView"];
 type Tariff = Schemas["TariffView"];
-export type Lifetime = Package["lifetime"];
-
-/** Where a package or a grant adds traffic: the main quota or a pool by name. */
-export function targetName(poolId: number | null | undefined, pools: Pool[] | undefined): string {
-  if (poolId == null) return t("pools.mainTraffic");
-  return pools?.find((p) => p.id === poolId)?.name ?? t("packages.poolGone");
-}
 
 /** The names of the tariffs that give the package as a gift with every payment. */
 function giftIn(p: Package, tariffs: Tariff[] | undefined): string[] {
@@ -40,17 +35,6 @@ function giftIn(p: Package, tariffs: Tariff[] | undefined): string[] {
 /** The tariffs that can buy the package now (canBuy). */
 function buyersOf(p: Package, tariffs: Tariff[], inbounds: Inbound[] | undefined): Tariff[] {
   return tariffs.filter((tr) => canBuy(p, fitsTariff(p, quotasOf(tr, inbounds)), tr.id));
-}
-
-/** A package in a line: "50 GB · WL · until used up". */
-export function packageLine(p: Package, pools: Pool[] | undefined): string {
-  return [bytes(p.bytes), targetName(p.pool_id, pools), lifetimeText(p.lifetime, p.days)].join(" · ");
-}
-
-/** How long a package lasts: until used up, until the period ends, or N days. */
-function lifetimeText(lifetime: Lifetime, days: number): string {
-  if (lifetime === "days") return t("packages.lifetimeDaysN", { days: daysText(days) });
-  return t(`packages.lifetime.${lifetime}`);
 }
 
 /** The packages; a new one is started from the page's header (`creating`) or the empty list. */
@@ -157,71 +141,8 @@ function PackageDrawer({
   inbounds: Inbound[] | undefined;
   selling: boolean;
 }) {
-  const qc = useQueryClient();
-  const toast = useToast();
   const p = pkg === "new" ? null : pkg;
-  const [name, setName] = useState(p?.name ?? "");
-  const [gb, setGb] = useState(p ? String(+(p.bytes / GiB).toFixed(2)) : "50");
-  const [pool, setPool] = useState(p?.pool_id ?? 0);
-  const [lifetime, setLifetime] = useState<Lifetime>(p?.lifetime ?? "used");
-  const [days, setDays] = useState(String(p?.days || 30));
-  const [stars, setStars] = useState(p?.price_stars != null ? String(p.price_stars) : "");
-  const [rub, setRub] = useState(p?.price_rub != null ? String(p.price_rub / 100) : "");
-  const [onSale, setOnSale] = useState(p?.on_sale ?? false);
-  // Sold to the chosen tariffs only (some), or to every tariff it fits.
-  const [some, setSome] = useState((p?.tariffs.length ?? 0) > 0);
-  const [chosen, setChosen] = useState<Set<number>>(() => new Set(p?.tariffs ?? []));
-  const [errors, setErrors] = useState<Record<string, string>>({});
-
-  const save = useMutation({
-    mutationFn: (body: Schemas["PackageBody"]) => (p ? unwrap(api.PUT("/api/v1/packages/{id}", { params: { path: { id: p.id } }, body })) : unwrap(api.POST("/api/v1/packages", { body }))),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk.packages });
-      toast.ok(p ? t("packages.saved") : t("packages.created"));
-    },
-    onError: (e) => {
-      onFormError(e, toast, setErrors);
-    },
-  });
-
-  // The tariffs the package as the form has it fits, and the ones that would buy it.
-  const draftFits = (tr: Tariff) => fitsTariff({ pool_id: pool || null }, quotasOf(tr, inbounds));
-  const draft = { on_sale: onSale, tariffs: some ? [...chosen] : [] };
-  const buyers = tariffs.filter((tr) => canBuy(draft, draftFits(tr), tr.id));
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    const errs: Record<string, string> = {};
-    const gbN = parseDecimal(gb);
-    const daysN = Number(days);
-    const starsN = Number(stars);
-    const rubN = parseHundredths(rub);
-    if (!name.trim()) errs.name = t("packages.errName");
-    if (!isTrafficGB(gbN)) errs.bytes = t("errors.api.bad_bytes");
-    if (lifetime === "days" && !isLifetimeDays(daysN)) errs.days = t("errors.api.bad_days");
-    if (stars.trim() && !isStars(starsN)) errs.price_stars = t("tariffs.errStars");
-    if (rub.trim() && !isKopecks(rubN)) errs.price_rub = t("tariffs.errRub");
-    if (onSale && !stars.trim() && !rub.trim()) errs.on_sale = t("errors.api.on_sale_no_price");
-    if (some && chosen.size === 0) errs.tariffs = t("packages.errTariffs");
-    setErrors(errs);
-    if (Object.keys(errs).length) return;
-    const body: Schemas["PackageBody"] = {
-      name: name.trim(),
-      bytes: Math.round(gbN * GiB),
-      pool_id: pool || undefined,
-      lifetime,
-      days: lifetime === "days" ? daysN : undefined,
-      price_stars: stars.trim() ? starsN : undefined,
-      price_rub: rubN ?? undefined,
-      on_sale: onSale,
-      tariffs: some ? [...chosen] : [],
-      // PUT replaces the package: keep its place in the list.
-      sort: p?.sort,
-    };
-    // The drawer shuts by the mutate's own callback: a late answer of an opening gone shuts nothing.
-    save.mutate(body, { onSuccess: onClose });
-  };
-
+  const { form, set, errors, save, submit } = usePackageForm(p, onClose);
   return (
     <Drawer
       open={open}
@@ -236,121 +157,203 @@ function PackageDrawer({
       }
     >
       <form id="package-form" onSubmit={submit} className="pt-5" noValidate>
-        <Field label={t("packages.name")} htmlFor="pk-name" error={errors.name}>
-          <input id="pk-name" className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder={t("packages.namePlaceholder")} aria-invalid={!!errors.name} autoFocus />
-        </Field>
-        <Field label={t("packages.size")} htmlFor="pk-gb" error={errors.bytes}>
-          <div className="flex items-center gap-2">
-            <input id="pk-gb" className="input max-w-[140px]" inputMode="decimal" value={gb} onChange={(e) => setGb(e.target.value)} aria-invalid={!!errors.bytes} />
-            <span className="text-[var(--ink-500)]">{t("units.gb")}</span>
-          </div>
-        </Field>
-        <Field label={t("packages.target")} htmlFor="pk-pool" hint={t("packages.targetHint")} error={errors.pool_id}>
-          <Select id="pk-pool" className="input max-w-[320px]" value={pool} onChange={(e) => setPool(Number(e.target.value))}>
-            <option value={0}>{t("pools.mainTraffic")}</option>
-            {pools.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        {tariffs.length ? (
-          <Field label={t("packages.tariffs")} hint={some ? t("packages.tariffsHint") : undefined} error={errors.tariffs}>
-            <Segmented
-              label={t("packages.tariffs")}
-              value={some ? "some" : "all"}
-              onChange={(v) => setSome(v === "some")}
-              options={[
-                { value: "all", label: t("packages.tariffsAll") },
-                { value: "some", label: t("packages.tariffsSome") },
-              ]}
-            />
-            {some ? (
-              <ul className="row-list mt-2 rounded-2xl border border-[var(--hairline)] px-3">
-                {tariffs.map((tr) => {
-                  const fits = draftFits(tr);
-                  return (
-                    <li key={tr.id}>
-                      <label className={`flex items-center gap-2 py-2 text-[13px] ${fits ? "" : "text-[var(--ink-400)]"}`}>
-                        <input
-                          type="checkbox"
-                          className="check"
-                          checked={chosen.has(tr.id)}
-                          onChange={(e) => {
-                            const next = new Set(chosen);
-                            if (e.target.checked) next.add(tr.id);
-                            else next.delete(tr.id);
-                            setChosen(next);
-                          }}
-                        />
-                        <span className="min-w-0 flex-1 truncate">{tr.name}</span>
-                        {fits ? null : <span className="text-xs">{t("packages.notFit")}</span>}
-                      </label>
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : null}
-            {buyers.length ? (
-              <p className="mt-2 text-xs">
-                <span className="text-[var(--ink-500)]">{t("packages.buyers")}: </span>
-                <span className="text-[var(--ink-700)]">{buyers.map((tr) => tr.name).join(", ")}</span>
-              </p>
-            ) : onSale ? (
-              <p className="mt-2 text-xs text-[var(--honey-600)]" role="status">
-                {t("packages.buyersNone")}
-              </p>
-            ) : (
-              <p className="mt-2 text-xs text-[var(--ink-500)]">{t("packages.buyersOff")}</p>
-            )}
-          </Field>
-        ) : null}
-        <Field label={t("packages.lifetimeLabel")} htmlFor={lifetime === "days" ? "pk-days" : undefined} hint={t(`packages.lifetimeHint.${lifetime}`)} error={errors.days ?? errors.lifetime}>
-          <Segmented
-            label={t("packages.lifetimeLabel")}
-            value={lifetime}
-            onChange={setLifetime}
-            options={[
-              { value: "used", label: t("packages.lifetime.used") },
-              { value: "period", label: t("packages.lifetime.period") },
-              { value: "days", label: t("packages.lifetimeDays") },
-            ]}
-          />
-          {lifetime === "days" ? (
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <input id="pk-days" className="input max-w-[100px]" inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value)} aria-invalid={!!errors.days} />
-              {LIFETIME_DAYS_PRESETS.map((n) => (
-                <button key={n} type="button" className="chip-btn" onClick={() => setDays(String(n))}>
-                  {daysText(n)}
-                </button>
-              ))}
-            </div>
-          ) : null}
-        </Field>
-        <div className="border-t border-[var(--hairline)] pt-4" role="group" aria-label={t("tariffs.sale")}>
-          <SwitchRow className="mb-3 py-0" title={t("tariffs.sale")} label={t("tariffs.onSale")} sub={selling ? t("packages.saleSub") : t("packages.sellingOff")} checked={onSale} onChange={setOnSale} />
-          {errors.on_sale ? (
-            <p className="mb-3 text-xs text-[var(--berry-600)]" role="alert">
-              {errors.on_sale}
-            </p>
-          ) : null}
-          <div className="grid gap-x-3 sm:grid-cols-2">
-            <Field label={t("tariffs.priceStars")} htmlFor="pk-stars" error={errors.price_stars}>
-              <div className="flex items-center gap-2">
-                <input id="pk-stars" className="input max-w-[140px]" inputMode="numeric" value={stars} onChange={(e) => setStars(e.target.value)} placeholder="75" aria-invalid={!!errors.price_stars} />
-                <span className="text-[var(--ink-500)]">⭐</span>
-              </div>
-            </Field>
-            <Field label={t("tariffs.priceRub")} htmlFor="pk-rub" hint={t("tariffs.priceRubHint")} error={errors.price_rub}>
-              <div className="flex items-center gap-2">
-                <input id="pk-rub" className="input max-w-[140px]" inputMode="decimal" value={rub} onChange={(e) => setRub(e.target.value)} placeholder="79" aria-invalid={!!errors.price_rub} />
-                <span className="text-[var(--ink-500)]">₽</span>
-              </div>
-            </Field>
-          </div>
-        </div>
+        <PackageTrafficFields form={form} set={set} errors={errors} pools={pools} />
+        {tariffs.length ? <PackageTariffsField form={form} set={set} tariffs={tariffs} inbounds={inbounds} error={errors.tariffs} /> : null}
+        <PackageLifetimeField form={form} set={set} errors={errors} />
+        <PackageSaleFields form={form} set={set} selling={selling} errors={errors} />
       </form>
     </Drawer>
+  );
+}
+
+/** The package's form: its fields, from p or a new one's, the refusals under them, and the save, which shuts the drawer. */
+function usePackageForm(p: Package | null, onClose: () => void) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [form, set] = useFields(() => packageFormOf(p));
+  const [errors, setErrors] = useState<Record<string, string>>({});
+
+  const save = useMutation({
+    mutationFn: (body: Schemas["PackageBody"]) => (p ? unwrap(api.PUT("/api/v1/packages/{id}", { params: { path: { id: p.id } }, body })) : unwrap(api.POST("/api/v1/packages", { body }))),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: qk.packages });
+      toast.ok(p ? t("packages.saved") : t("packages.created"));
+    },
+    onError: (e) => {
+      onFormError(e, toast, setErrors);
+    },
+  });
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const made = packageBody(form, p?.sort);
+    if ("errors" in made) {
+      setErrors(made.errors);
+      return;
+    }
+    setErrors({});
+    // The drawer shuts by the mutate's own callback: a late answer of an opening gone shuts nothing.
+    save.mutate(made.body, { onSuccess: onClose });
+  };
+  return { form, set, errors, save, submit };
+}
+
+/** What the package is: its name, its size and where it adds traffic, the main quota or a group's. */
+function PackageTrafficFields({ form, set, errors, pools }: { form: PackageForm; set: FieldSetters<PackageForm>; errors: Record<string, string>; pools: Pool[] }) {
+  const { name, gb, pool } = form;
+  return (
+    <>
+      <Field label={t("packages.name")} htmlFor="pk-name" error={errors.name}>
+        <input id="pk-name" className="input" value={name} onChange={(e) => set.name(e.target.value)} maxLength={60} placeholder={t("packages.namePlaceholder")} aria-invalid={!!errors.name} autoFocus />
+      </Field>
+      <Field label={t("packages.size")} htmlFor="pk-gb" error={errors.bytes}>
+        <div className="flex items-center gap-2">
+          <input id="pk-gb" className="input max-w-[140px]" inputMode="decimal" value={gb} onChange={(e) => set.gb(e.target.value)} aria-invalid={!!errors.bytes} />
+          <span className="text-[var(--ink-500)]">{t("units.gb")}</span>
+        </div>
+      </Field>
+      <Field label={t("packages.target")} htmlFor="pk-pool" hint={t("packages.targetHint")} error={errors.pool_id}>
+        <Select id="pk-pool" className="input max-w-[320px]" value={pool} onChange={(e) => set.pool(Number(e.target.value))}>
+          <option value={0}>{t("pools.mainTraffic")}</option>
+          {pools.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </Select>
+      </Field>
+    </>
+  );
+}
+
+/** Whom the package is sold to: every tariff it fits, or the chosen ones; and the tariffs that would buy it as the form has it. */
+function PackageTariffsField({ form, set, tariffs, inbounds, error }: { form: PackageForm; set: FieldSetters<PackageForm>; tariffs: Tariff[]; inbounds: Inbound[] | undefined; error?: string }) {
+  const { pool, onSale, some, chosen } = form;
+  // The tariffs the package as the form has it fits, and the ones that would buy it.
+  const draftFits = (tr: Tariff) => fitsTariff({ pool_id: pool || null }, quotasOf(tr, inbounds));
+  const draft = { on_sale: onSale, tariffs: some ? [...chosen] : [] };
+  const buyers = tariffs.filter((tr) => canBuy(draft, draftFits(tr), tr.id));
+  return (
+    <Field label={t("packages.tariffs")} hint={some ? t("packages.tariffsHint") : undefined} error={error}>
+      <Segmented
+        label={t("packages.tariffs")}
+        value={some ? "some" : "all"}
+        onChange={(v) => set.some(v === "some")}
+        options={[
+          { value: "all", label: t("packages.tariffsAll") },
+          { value: "some", label: t("packages.tariffsSome") },
+        ]}
+      />
+      {some ? <ChosenTariffs tariffs={tariffs} chosen={chosen} set={set} draftFits={draftFits} /> : null}
+      <BuyersNote buyers={buyers} onSale={onSale} />
+    </Field>
+  );
+}
+
+/** The tariffs to tick for a package sold to the chosen ones; one the package does not fit says so. */
+function ChosenTariffs({ tariffs, chosen, set, draftFits }: { tariffs: Tariff[]; chosen: Set<number>; set: FieldSetters<PackageForm>; draftFits: (tr: Tariff) => boolean }) {
+  return (
+    <ul className="row-list mt-2 rounded-2xl border border-[var(--hairline)] px-3">
+      {tariffs.map((tr) => {
+        const fits = draftFits(tr);
+        return (
+          <li key={tr.id}>
+            <label className={`flex items-center gap-2 py-2 text-[13px] ${fits ? "" : "text-[var(--ink-400)]"}`}>
+              <input
+                type="checkbox"
+                className="check"
+                checked={chosen.has(tr.id)}
+                onChange={(e) => {
+                  const next = new Set(chosen);
+                  if (e.target.checked) next.add(tr.id);
+                  else next.delete(tr.id);
+                  set.chosen(next);
+                }}
+              />
+              <span className="min-w-0 flex-1 truncate">{tr.name}</span>
+              {fits ? null : <span className="text-xs">{t("packages.notFit")}</span>}
+            </label>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** The tariffs that would buy the package; none on sale says why. */
+function BuyersNote({ buyers, onSale }: { buyers: Tariff[]; onSale: boolean }) {
+  if (buyers.length) {
+    return (
+      <p className="mt-2 text-xs">
+        <span className="text-[var(--ink-500)]">{t("packages.buyers")}: </span>
+        <span className="text-[var(--ink-700)]">{buyers.map((tr) => tr.name).join(", ")}</span>
+      </p>
+    );
+  }
+  if (onSale) {
+    return (
+      <p className="mt-2 text-xs text-[var(--honey-600)]" role="status">
+        {t("packages.buyersNone")}
+      </p>
+    );
+  }
+  return <p className="mt-2 text-xs text-[var(--ink-500)]">{t("packages.buyersOff")}</p>;
+}
+
+/** How long the package lasts: until used up, until the period ends, or a number of days. */
+function PackageLifetimeField({ form, set, errors }: { form: PackageForm; set: FieldSetters<PackageForm>; errors: Record<string, string> }) {
+  const { lifetime, days } = form;
+  return (
+    <Field label={t("packages.lifetimeLabel")} htmlFor={lifetime === "days" ? "pk-days" : undefined} hint={t(`packages.lifetimeHint.${lifetime}`)} error={errors.days ?? errors.lifetime}>
+      <Segmented
+        label={t("packages.lifetimeLabel")}
+        value={lifetime}
+        onChange={set.lifetime}
+        options={[
+          { value: "used", label: t("packages.lifetime.used") },
+          { value: "period", label: t("packages.lifetime.period") },
+          { value: "days", label: t("packages.lifetimeDays") },
+        ]}
+      />
+      {lifetime === "days" ? (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <input id="pk-days" className="input max-w-[100px]" inputMode="numeric" value={days} onChange={(e) => set.days(e.target.value)} aria-invalid={!!errors.days} />
+          {LIFETIME_DAYS_PRESETS.map((n) => (
+            <button key={n} type="button" className="chip-btn" onClick={() => set.days(String(n))}>
+              {daysText(n)}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </Field>
+  );
+}
+
+/** The sale: whether the package is on sale, and its prices in Stars and in rubles. */
+function PackageSaleFields({ form, set, selling, errors }: { form: PackageForm; set: FieldSetters<PackageForm>; selling: boolean; errors: Record<string, string> }) {
+  const { onSale, stars, rub } = form;
+  return (
+    <div className="border-t border-[var(--hairline)] pt-4" role="group" aria-label={t("tariffs.sale")}>
+      <SwitchRow className="mb-3 py-0" title={t("tariffs.sale")} label={t("tariffs.onSale")} sub={selling ? t("packages.saleSub") : t("packages.sellingOff")} checked={onSale} onChange={set.onSale} />
+      {errors.on_sale ? (
+        <p className="mb-3 text-xs text-[var(--berry-600)]" role="alert">
+          {errors.on_sale}
+        </p>
+      ) : null}
+      <div className="grid gap-x-3 sm:grid-cols-2">
+        <Field label={t("tariffs.priceStars")} htmlFor="pk-stars" error={errors.price_stars}>
+          <div className="flex items-center gap-2">
+            <input id="pk-stars" className="input max-w-[140px]" inputMode="numeric" value={stars} onChange={(e) => set.stars(e.target.value)} placeholder="75" aria-invalid={!!errors.price_stars} />
+            <span className="text-[var(--ink-500)]">⭐</span>
+          </div>
+        </Field>
+        <Field label={t("tariffs.priceRub")} htmlFor="pk-rub" hint={t("tariffs.priceRubHint")} error={errors.price_rub}>
+          <div className="flex items-center gap-2">
+            <input id="pk-rub" className="input max-w-[140px]" inputMode="decimal" value={rub} onChange={(e) => set.rub(e.target.value)} placeholder="79" aria-invalid={!!errors.price_rub} />
+            <span className="text-[var(--ink-500)]">₽</span>
+          </div>
+        </Field>
+      </div>
+    </div>
   );
 }

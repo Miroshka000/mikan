@@ -12,7 +12,7 @@ import { safeHref } from "../lib/url";
 import { appIcon, appNote, appRows, detect, waysToGet, type AppCatalog, type AppRow, type CatalogApp, type IconSource, type Platform, type Source } from "./apps";
 import { Devices } from "./devices";
 import { outside } from "./net";
-import { backdropStyle, blockTitle, MINI_APP_ONLY, orderApps, PLATFORMS, type DocItem, type DocView, type PageBlock, type PageConfig, type PageLook } from "./page";
+import { backdropStyle, blockTitle, MINI_APP_ONLY, orderApps, PLATFORMS, type BlockType, type DocItem, type DocView, type PageBlock, type PageConfig, type PageLook } from "./page";
 import { serversBlock } from "./servers";
 import { localApp, localBlock, localDoc, textIn, type TextLang } from "./texts";
 import type { Info } from "./types";
@@ -104,55 +104,44 @@ export function PageBlocks(p: BlocksProps) {
   );
 }
 
+/** What a block of each type shows; null when it has nothing to show. */
+const BLOCK_VIEWS: Record<BlockType, (b: PageBlock, p: BlocksProps) => ReactNode> = {
+  announce: (b, p) => (p.info.announce ? <Announce block={b} text={p.info.announce} url={p.info.announce_url} /> : null),
+  status: (_, p) => <Status info={p.info} selling={!!p.selling} />,
+  promo: (_, p) => p.promo ?? null,
+  shop: (_, p) => p.shop ?? null,
+  traffic: (b, p) => <Traffic block={b} info={p.info} buy={p.buy} />,
+  devices: (b, p) => (p.info.binding || p.info.devices?.length ? <Devices info={p.info} subURL={p.subURL} reload={p.reload} title={b.title} /> : null),
+  apps: (b, p) => <Apps key={p.platform} block={b} info={p.info} config={p.config} lang={p.lang} catalog={p.catalog} iconSrc={p.iconSrc} docs={p.docs} subURL={p.subURL} tgMode={p.tgMode} platform={p.platform} onOpenDoc={p.onOpenDoc} />,
+  guide: (b) => <Guide block={b} />,
+  instructions: (b, p) => (p.docs.length ? <Instructions block={b} docs={p.docs.map((d) => localDoc(d, p.lang))} onOpen={p.onOpenDoc} /> : null),
+  link: (b, p) => <SubLink block={b} subURL={p.subURL} qr={p.config.apps.qr} />,
+  reissue: (_, p) => p.reissue ?? null,
+  locations: (b, p) => <Servers block={b} info={p.info} />,
+  telegram: (b, p) => {
+    const telegram = safeHref(p.info.telegram);
+    return telegram && !p.tgMode ? (
+      <a className="btn btn-glass btn-block h-12 rounded-2xl" href={telegram} target="_blank" rel="noreferrer noopener">
+        <Send size={18} aria-hidden /> {blockTitle(b, t("sub.openTelegram"))}
+      </a>
+    ) : null;
+  },
+  support: (b, p) => {
+    const support = safeHref(p.info.support_url, { tg: true });
+    return support ? (
+      <a className="btn btn-glass btn-block h-12 rounded-2xl" href={support} target="_blank" rel="noreferrer noopener" {...outside(support)}>
+        <LifeBuoy size={18} aria-hidden /> {blockTitle(b, t("sub.support"))}
+      </a>
+    ) : null;
+  },
+  text: (b, p) => (b.text ? <TextBlock block={b} tgMode={p.tgMode} /> : null),
+  links: (b) => (b.links?.length ? <Links block={b} /> : null),
+};
+
 function block(b: PageBlock, p: BlocksProps): ReactNode {
-  const { info } = p;
-  switch (b.type) {
-    case "announce":
-      return info.announce ? <Announce block={b} text={info.announce} url={info.announce_url} /> : null;
-    case "status":
-      return <Status info={info} selling={!!p.selling} />;
-    case "promo":
-      return p.promo ?? null;
-    case "shop":
-      return p.shop ?? null;
-    case "traffic":
-      return <Traffic block={b} info={info} buy={p.buy} />;
-    case "devices":
-      return info.binding || info.devices?.length ? <Devices info={info} subURL={p.subURL} reload={p.reload} title={b.title} /> : null;
-    case "apps":
-      return <Apps key={p.platform} block={b} info={info} config={p.config} lang={p.lang} catalog={p.catalog} iconSrc={p.iconSrc} docs={p.docs} subURL={p.subURL} tgMode={p.tgMode} platform={p.platform} onOpenDoc={p.onOpenDoc} />;
-    case "guide":
-      return <Guide block={b} />;
-    case "instructions":
-      return p.docs.length ? <Instructions block={b} docs={p.docs.map((d) => localDoc(d, p.lang))} onOpen={p.onOpenDoc} /> : null;
-    case "link":
-      return <SubLink block={b} subURL={p.subURL} qr={p.config.apps.qr} />;
-    case "reissue":
-      return p.reissue ?? null;
-    case "locations":
-      return <Servers block={b} info={info} />;
-    case "telegram": {
-      const telegram = safeHref(info.telegram);
-      return telegram && !p.tgMode ? (
-        <a className="btn btn-glass btn-block h-12 rounded-2xl" href={telegram} target="_blank" rel="noreferrer noopener">
-          <Send size={18} aria-hidden /> {blockTitle(b, t("sub.openTelegram"))}
-        </a>
-      ) : null;
-    }
-    case "support": {
-      const support = safeHref(info.support_url, { tg: true });
-      return support ? (
-        <a className="btn btn-glass btn-block h-12 rounded-2xl" href={support} target="_blank" rel="noreferrer noopener" {...outside(support)}>
-          <LifeBuoy size={18} aria-hidden /> {blockTitle(b, t("sub.support"))}
-        </a>
-      ) : null;
-    }
-    case "text":
-      return b.text ? <TextBlock block={b} tgMode={p.tgMode} /> : null;
-    case "links":
-      return b.links?.length ? <Links block={b} /> : null;
-  }
-  return null;
+  // A block of a type this page does not know shows nothing. Not Object.hasOwn: it is newer than
+  // some phones' WebViews that open this page, and this runs for every block.
+  return Object.prototype.hasOwnProperty.call(BLOCK_VIEWS, b.type) ? BLOCK_VIEWS[b.type](b, p) : null;
 }
 
 /** A block's heading: the admin's own, or its usual one. */

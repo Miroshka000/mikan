@@ -9,7 +9,7 @@ import type { Names } from "../server-routing/text";
 import type { DraftKey, Outcome } from "./apply";
 import type { Selection } from "./canvas";
 import type { TopologyViewProps } from "./index";
-import type { Draft, Graph, Route, SourceKey } from "./model";
+import type { Draft, Graph, Route, SourceKey, TransitRules } from "./model";
 import type { CascadeIPVersion } from "../nodes/ipv6-fields";
 import type { Layer, RuleDraft } from "./routing";
 import type { RuleVerdicts } from "./routing-view";
@@ -19,6 +19,8 @@ import type { Verdicts } from "./view";
 export type InspectorCtx = {
   graph: Graph;
   draft: Draft;
+  /** Where the relays that take their node's rules send traffic on by them, under the rules' draft. */
+  transit: TransitRules;
   verdicts: Verdicts;
   /** The server's routing, null while it is not read; its rules' draft and what the server would say to them. */
   layer: Layer | null;

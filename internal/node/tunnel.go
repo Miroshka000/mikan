@@ -90,8 +90,14 @@ func peekFirst(bc *N.BufferedConn) []byte {
 }
 
 func (t *Tunnel) HandleUDPPacket(p C.UDPPacket, m *C.Metadata) {
-	if m.Type == C.INNER || m.InName == nodeapi.RelayListener {
+	if m.Type == C.INNER {
 		t.inner.HandleUDPPacket(p, m)
+		return
+	}
+	// The relay's packets go past a user's checks, as its connections do: the source node has
+	// made them. A transit rule by the destination still gives them a session per destination.
+	if m.InName == nodeapi.RelayListener {
+		t.forwardUDP(p, m)
 		return
 	}
 	if paymentUser(m.InUser) || !t.reg.admitFrom(m.SrcIP) {
@@ -117,7 +123,7 @@ func (t *Tunnel) HandleUDPPacket(p C.UDPPacket, m *C.Metadata) {
 }
 
 func (t *Tunnel) forwardUDP(p C.UDPPacket, m *C.Metadata) {
-	if t.udpSubjects.Load().has(m) {
+	if t.udpSubjects.Load().perDestination(m) {
 		source := p.LocalAddr()
 		key := source.String() + "\x00" + m.RemoteAddress()
 		p = destinationPacket{p, N.NewCustomAddr(source.Network(), key, source)}
@@ -125,9 +131,11 @@ func (t *Tunnel) forwardUDP(p C.UDPPacket, m *C.Metadata) {
 	t.inner.HandleUDPPacket(p, m)
 }
 
-// The core normally reuses one UDP route for a client socket. A scoped filter's verdict
-// applies to a single destination on that socket, so the clients the rules decide for
-// get a session per destination; everyone else keeps one per socket (full-cone NAT).
+// The core normally reuses one UDP route for a client socket, and for a UDP connection of
+// the relay. A scoped filter's verdict, or a rule's by the destination, applies to a single
+// destination on that socket, so the clients the rules decide for, and the relay while a
+// transit rule decides by the destination, get a session per destination; everyone else
+// keeps one per socket (full-cone NAT).
 type destinationPacket struct {
 	C.UDPPacket
 	source net.Addr

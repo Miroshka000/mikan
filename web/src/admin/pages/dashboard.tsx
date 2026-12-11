@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Plus, ShieldCheck } from "lucide-react";
 import { useMemo, useState } from "react";
-import { api, errorText, unwrap, type NodeMode, type Overview, type User } from "../../api/client";
+import { api, errorText, unwrap, type Inbound, type NodeMode, type Overview, type Schemas, type User } from "../../api/client";
 import { onePeriod, qk, useInbounds, useLocalNode, useNode, useNodes, useNodeShares, useOverview, userActions, useServerTraffic, useSettings, useUserMutation, useUsers } from "../../api/hooks";
 import { useSupportMode } from "../../api/support";
 import { buckets, TrafficChart, type Range } from "../../components/chart";
@@ -11,10 +11,11 @@ import { SwitchRow } from "../../components/switch";
 import { useToast } from "../../components/toast";
 import { Avatar, Bar, Button, ErrorState, PageHeader, Pill, Segmented, Skeleton, StatePill } from "../../components/ui";
 import { getLocale, t } from "../../i18n";
-import { bits, bytes, dateShort, expiryText, maskedAs, num, uptime } from "../../lib/format";
+import { bits, bytes, dateShort, expiryText, maskedAs, num } from "../../lib/format";
 import { nodeLabel } from "../../lib/node-label";
 import { nodesHealth, ownNode, runningNodes } from "../../lib/local-node";
 import { CardHead } from "../../components/layout";
+import { memPercent, serverSub } from "./dashboard-model";
 import { NodeTrafficDrawer } from "./node-traffic";
 import { NodeStatus } from "./nodes/status";
 
@@ -337,13 +338,25 @@ function ServerCard() {
 function OwnServerCard() {
   const node = useNode();
   const inbounds = useInbounds();
-  const [allInbounds, setAllInbounds] = useState(false);
-  const n = node.data;
-  const list = inbounds.data ?? [];
-  const memPct = n && n.system.mem_total ? (n.system.mem_used / n.system.mem_total) * 100 : 0;
   return (
     <section className="card glass reveal xl:flex xl:h-0 xl:min-h-full xl:flex-col" style={{ "--i": 5 } as React.CSSProperties} aria-labelledby="srv-title">
-      <CardHead title={t("shell.server")} sub={n?.ok ? `${n.core}${n.started_at ? ` · ${t("dashboard.uptime", { uptime: uptime(n.started_at) })}` : ""}` : t("dashboard.nodeState")} aside={n ? n.ok ? <Pill tone="ok">{t("shell.running")}</Pill> : <Pill tone="bad">{t("shell.offline")}</Pill> : null} id="srv-title" />
+      <ServerHead node={node} />
+      <ServerMetrics n={node.data} />
+      <InboundList inbounds={inbounds} />
+      <div className="panel-soft mt-3 flex shrink-0 items-start gap-2 p-3 text-xs leading-4 text-[var(--ink-600)]">
+        <ShieldCheck size={16} className="shrink-0 text-[var(--leaf-500)]" aria-hidden />
+        <span>{t("dashboard.safetyNote")}</span>
+      </div>
+    </section>
+  );
+}
+
+/** The server card's title, whether its node runs, and a word when the node does not answer or its state could not be read. */
+function ServerHead({ node }: { node: ReturnType<typeof useNode> }) {
+  const n = node.data;
+  return (
+    <>
+      <CardHead title={t("shell.server")} sub={serverSub(n)} aside={n ? n.ok ? <Pill tone="ok">{t("shell.running")}</Pill> : <Pill tone="bad">{t("shell.offline")}</Pill> : null} id="srv-title" />
       {n && !n.ok ? (
         <div className="banner err mb-4" role="alert">
           <span>
@@ -358,28 +371,45 @@ function OwnServerCard() {
           <CardError error={node.error} onRetry={() => void node.refetch()} />
         )
       ) : null}
-      <div className="mb-4 grid grid-cols-3 gap-2">
-        <div className="metric">
-          <div className="metric-label">CPU</div>
-          <div className="metric-value num">
-            {n ? Math.round(n.system.cpu_percent) : "—"}
-            <small>%</small>
-          </div>
-          <Bar pct={n?.system.cpu_percent ?? 0} className="mt-2" label="CPU" />
+    </>
+  );
+}
+
+/** The server's load: its processor, its memory and what comes in from the network. */
+function ServerMetrics({ n }: { n: Schemas["NodeView"] | undefined }) {
+  const memPct = memPercent(n);
+  return (
+    <div className="mb-4 grid grid-cols-3 gap-2">
+      <div className="metric">
+        <div className="metric-label">CPU</div>
+        <div className="metric-value num">
+          {n ? Math.round(n.system.cpu_percent) : "—"}
+          <small>%</small>
         </div>
-        <div className="metric">
-          <div className="metric-label">{t("dashboard.memory")}</div>
-          <div className="metric-value num">
-            {n ? Math.round(memPct) : "—"}
-            <small>%</small>
-          </div>
-          <Bar pct={memPct} className="mt-2" label={t("dashboard.memory")} />
-        </div>
-        <div className="metric">
-          <div className="metric-label">{t("dashboard.netDown")}</div>
-          <div className="metric-value num text-[15px]">{n ? bits(n.system.net_rx_bps) : "—"}</div>
-        </div>
+        <Bar pct={n?.system.cpu_percent ?? 0} className="mt-2" label="CPU" />
       </div>
+      <div className="metric">
+        <div className="metric-label">{t("dashboard.memory")}</div>
+        <div className="metric-value num">
+          {n ? Math.round(memPct) : "—"}
+          <small>%</small>
+        </div>
+        <Bar pct={memPct} className="mt-2" label={t("dashboard.memory")} />
+      </div>
+      <div className="metric">
+        <div className="metric-label">{t("dashboard.netDown")}</div>
+        <div className="metric-value num text-[15px]">{n ? bits(n.system.net_rx_bps) : "—"}</div>
+      </div>
+    </div>
+  );
+}
+
+/** The server's protocols, each with whether it works. */
+function InboundList({ inbounds }: { inbounds: ReturnType<typeof useInbounds> }) {
+  const [allInbounds, setAllInbounds] = useState(false);
+  const list = inbounds.data ?? [];
+  return (
+    <>
       {inbounds.isError && !inbounds.data ? <CardError error={inbounds.error} onRetry={() => void inbounds.refetch()} /> : null}
       {/* Beside the chart (xl) the card is as tall as its row and the protocols scroll in it;
           stacked, the first few are shown and the rest open on request. */}
@@ -397,24 +427,7 @@ function OwnServerCard() {
           : null}
         {inbounds.data && list.length === 0 ? <p className="py-3 text-[13px] text-[var(--ink-500)]">{t("inbounds.emptyTitle")}</p> : null}
         {list.map((l, i) => (
-          <div key={l.id} className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-3${i >= INBOUNDS_SHOWN && !allInbounds ? " max-xl:hidden" : ""}`}>
-            <div className="min-w-0">
-              <div className="text-[13px] font-medium">{l.sub_name}</div>
-              <div className="truncate text-xs text-[var(--ink-500)]">
-                {l.port}/{l.network}
-                {l.dest ? ` · ${t("inbounds.maskedAs", { dest: maskedAs(l) })}` : ""}
-              </div>
-            </div>
-            {!l.enabled ? (
-              <Pill tone="off">{t("inbounds.off")}</Pill>
-            ) : l.status === "error" ? (
-              <Pill tone="bad">{t("inbounds.error")}</Pill>
-            ) : l.status === "ok" ? (
-              <Pill tone="ok">{t("inbounds.ok")}</Pill>
-            ) : (
-              <Pill tone="off">…</Pill>
-            )}
-          </div>
+          <InboundRow key={l.id} l={l} folded={i >= INBOUNDS_SHOWN && !allInbounds} />
         ))}
       </div>
       {list.length > INBOUNDS_SHOWN ? (
@@ -422,11 +435,31 @@ function OwnServerCard() {
           {allInbounds ? t("dashboard.lessInbounds") : t("dashboard.moreInbounds", { n: list.length - INBOUNDS_SHOWN })}
         </button>
       ) : null}
-      <div className="panel-soft mt-3 flex shrink-0 items-start gap-2 p-3 text-xs leading-4 text-[var(--ink-600)]">
-        <ShieldCheck size={16} className="shrink-0 text-[var(--leaf-500)]" aria-hidden />
-        <span>{t("dashboard.safetyNote")}</span>
+    </>
+  );
+}
+
+/** A protocol of the server: its name, its port and network, and its state; a folded one is hidden while the cards are stacked. */
+function InboundRow({ l, folded }: { l: Inbound; folded: boolean }) {
+  return (
+    <div className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-3${folded ? " max-xl:hidden" : ""}`}>
+      <div className="min-w-0">
+        <div className="text-[13px] font-medium">{l.sub_name}</div>
+        <div className="truncate text-xs text-[var(--ink-500)]">
+          {l.port}/{l.network}
+          {l.dest ? ` · ${t("inbounds.maskedAs", { dest: maskedAs(l) })}` : ""}
+        </div>
       </div>
-    </section>
+      {!l.enabled ? (
+        <Pill tone="off">{t("inbounds.off")}</Pill>
+      ) : l.status === "error" ? (
+        <Pill tone="bad">{t("inbounds.error")}</Pill>
+      ) : l.status === "ok" ? (
+        <Pill tone="ok">{t("inbounds.ok")}</Pill>
+      ) : (
+        <Pill tone="off">…</Pill>
+      )}
+    </div>
   );
 }
 

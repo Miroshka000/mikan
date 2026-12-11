@@ -62,7 +62,8 @@ func Encode(links string) []byte {
 // Link is p's share link, "" for a protocol with no link an app reads: only Clash profiles
 // carry those. Mieru's link is its own simple one, which goes where apps.App.Supports lets
 // Mieru through: to SMProxy of the apps that take links (apps.App.MieruLink), and to a mihomo
-// app that asks for links.
+// app that asks for links. ShadowQUIC's is SMProxy's own (apps.App.QUICLinks), and so is
+// Gecko on a Hysteria2 link.
 func Link(p model.Proxy) string {
 	if p.RawFormats != nil && p.RawFormats.URI != "" {
 		return renderCustomURI(p.RawFormats.URI, p)
@@ -122,8 +123,26 @@ func Link(p model.Proxy) string {
 		q.Set("port", strconv.Itoa(p.Port))
 		q.Set("protocol", "TCP")
 		return "mierus://" + url.UserPassword(p.Username, p.Password).String() + "@" + authorityHost(p.Server) + "?" + q.Encode() + "#" + name
+	case "shadowquic":
+		return shadowQUICLink(p, addr, name)
 	}
 	return ""
+}
+
+// shadowQUICLink is SMProxy's ShadowQUIC link (docs.smproxy.io, Link formats): the user and the
+// password, and the JLS site's name as sni, its only parameter we set. SMProxy refuses a
+// parameter it does not know, so none of the TLS ones go in, and the link has no ALPN: a
+// listener on another ALPN than h3, the default, gets none. UDP goes in datagrams, as in the
+// Clash profile.
+func shadowQUICLink(p model.Proxy, addr, name string) string {
+	if len(p.ALPN) > 1 || len(p.ALPN) == 1 && p.ALPN[0] != "h3" {
+		return ""
+	}
+	q := url.Values{}
+	if p.TLS != nil && p.TLS.SNI != "" {
+		q.Set("sni", p.TLS.SNI)
+	}
+	return "shadowquic://" + url.UserPassword(p.Username, p.Password).String() + "@" + addr + "?" + q.Encode() + "#" + name
 }
 
 // authorityHost is server as a link's authority takes it: an IPv6 address in brackets, as

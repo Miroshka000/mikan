@@ -1,21 +1,16 @@
 import { Check } from "lucide-react";
-import { useState, type FormEvent } from "react";
-import { ApiError, errorText } from "../../../api/client";
-import { userActions, useTariffs, useUserMutation } from "../../../api/hooks";
+import type { UseQueryResult } from "@tanstack/react-query";
+import type { Tariff } from "../../../api/client";
 import { Drawer, DrawerFooter } from "../../../components/overlay";
-import { MAX_TAGS, parseTags } from "../../../components/tags";
-import { useToast } from "../../../components/toast";
 import { Button, Field, Segmented, Skeleton } from "../../../components/ui";
 import { t } from "../../../i18n";
-import { tariffSummary } from "../tariffs";
-import { BatchNameFields, MAX_BATCH, MAX_START } from "./batch-names";
+import { tariffSummary } from "../tariffs/card-model";
+import { BatchNameFields } from "./batch-names";
 import { BatchResult } from "./batch-result";
-import { defaultTariffId, draftOf, emptyDraft, hasNumber, specOf, type BatchUser, type Draft, type Template } from "./model";
+import { useCreateUser, type CreateUser } from "./drawer-state";
+import type { Draft } from "./model";
 import { OverTariff, Placement } from "./spec-fields";
 import { TemplateBar } from "./template-bar";
-
-type Mode = "one" | "many";
-type Errors = Partial<Record<string, string>>;
 
 /**
  * A new client, or a batch of them under one name pattern: a template of clients fills the
@@ -24,81 +19,8 @@ type Errors = Partial<Record<string, string>>;
  * Mounted anew at each opening (useRecordDrawer): the form starts empty.
  */
 export function CreateUserDrawer({ open, onClose, onClosed, onCreated }: { open: boolean; onClose: () => void; onClosed: () => void; onCreated: (id: number) => void }) {
-  const tariffs = useTariffs();
-  const toast = useToast();
-  const create = useUserMutation(userActions.create, "users");
-  const batch = useUserMutation(userActions.batch, "users");
-  const [mode, setMode] = useState<Mode>("one");
-  const [picked, setPicked] = useState<Template | null>(null);
-  const [draft, setDraft] = useState<Draft>(() => emptyDraft());
-  const [name, setName] = useState("");
-  const [contact, setContact] = useState("");
-  const [count, setCount] = useState("10");
-  const [start, setStart] = useState("1");
-  const [errors, setErrors] = useState<Errors>({});
-  const [made, setMade] = useState<BatchUser[] | null>(null);
-  // Until a tariff is picked the form holds the usual one (defaultTariffId).
-  const form = draft.tariffId !== undefined ? draft : { ...draft, tariffId: defaultTariffId(tariffs.data) };
-  const tariff = tariffs.data?.find((tr) => tr.id === form.tariffId);
-
-  const pick = (tpl: Template | null) => {
-    setPicked(tpl);
-    setDraft(tpl ? draftOf(tpl) : emptyDraft(form.tariffId));
-    setErrors({});
-  };
-
-  // A refusal of the names (taken, no number) says nothing any more once they change.
-  const namesChanged = () => setErrors((e) => ({ ...e, name_pattern: undefined, count: undefined, start: undefined }));
-
-  const fail = (err: unknown) => {
-    if (err instanceof ApiError && Object.keys(err.fields).length) setErrors(err.fields);
-    else toast.error(errorText(err));
-  };
-
-  const n = Number(count);
-  const from = Number(start);
-  const countOk = n >= 1 && n <= MAX_BATCH;
-  const startOk = start !== "" && from <= MAX_START;
-  const check = (): Errors => {
-    const errs: Errors = {};
-    // A template's tariff archived since is no longer offered: the admin picks another.
-    if (!tariff) errs.tariff_id = t(form.tariffId !== undefined && tariffs.data ? "userCreate.tariffGone" : "userCreate.tariffRequired");
-    if (mode === "one" && !name.trim()) errs.name = t("userCreate.nameRequired");
-    if (mode === "many" && !countOk) errs.count = t("errors.api.batch_count");
-    if (mode === "many" && !startOk) errs.start = t("userCreate.startBad");
-    if (mode === "many" && !hasNumber(form.pattern)) errs.name_pattern = t("errors.api.name_pattern_number");
-    if (parseTags(form.tags).length > MAX_TAGS) errs.tags = t("tags.many", { n: MAX_TAGS });
-    return errs;
-  };
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    const errs = check();
-    setErrors(errs);
-    if (Object.keys(errs).length) return;
-    const spec = { ...specOf(form), template_id: picked?.id };
-    if (mode === "many") {
-      batch.mutate({ ...spec, count: n, start: from, name_pattern: form.pattern.trim() }, { onSuccess: (r) => setMade(r.users), onError: fail });
-      return;
-    }
-    create.mutate(
-      { ...spec, name: name.trim(), contact: contact.trim() || undefined },
-      {
-        // mutate does not wait for a promise its callback returns: the copy is chained here,
-        // and the drawer hears of the client once the toast says whether the link was copied.
-        onSuccess: (u) => {
-          void navigator.clipboard
-            .writeText(u.sub_url)
-            .then(
-              () => toast.ok(t("userCreate.createdCopied", { name: u.name })),
-              () => toast.ok(t("userCreate.created", { name: u.name })),
-            )
-            .finally(() => onCreated(u.id));
-        },
-        onError: fail,
-      },
-    );
-  };
-
+  const f = useCreateUser(onCreated);
+  const { mode, made, setMade, create, batch, countOk, n } = f;
   const footer = made ? (
     <>
       <Button variant="ghost" onClick={() => setMade(null)}>
@@ -122,90 +44,110 @@ export function CreateUserDrawer({ open, onClose, onClosed, onCreated }: { open:
       meta={made ? undefined : mode === "one" ? t("userCreate.meta") : t("userCreate.metaMany")}
       footer={footer}
     >
-      {made ? (
-        <BatchResult users={made} />
+      {made ? <BatchResult users={made} /> : <CreateUserForm f={f} />}
+    </Drawer>
+  );
+}
+
+/** The form of the drawer: one client or a batch, the template, the names, the tariff and what goes over it. */
+function CreateUserForm({ f }: { f: CreateUser }) {
+  const { tariffs, mode, setMode, setErrors, picked, pick, form, setDraft, tariff, errors, submit } = f;
+  return (
+    <div className="flex flex-col gap-4 pt-5">
+      <Segmented
+        label={t("userCreate.mode")}
+        value={mode}
+        onChange={(m) => {
+          setMode(m);
+          setErrors({});
+        }}
+        block
+        options={[
+          { value: "one", label: t("userCreate.modeOne") },
+          { value: "many", label: t("userCreate.modeMany") },
+        ]}
+      />
+      {/* Out of the form: the template's own dialog is a form of its own. */}
+      <TemplateBar picked={picked} onPick={pick} draft={form} />
+      <form id="create-user" onSubmit={submit} className="flex flex-col gap-4" noValidate>
+        <div>
+          <CreateNames f={f} />
+          <TariffChoice tariffs={tariffs} draft={form} setDraft={setDraft} error={errors.tariff_id} />
+        </div>
+        <div>
+          <OverTariff draft={form} setDraft={setDraft} tariff={tariff} />
+          <Placement draft={form} setDraft={setDraft} errors={errors} />
+        </div>
+      </form>
+    </div>
+  );
+}
+
+/** The names: the one client's with a contact of theirs, or a batch's count, first number and pattern. */
+function CreateNames({ f }: { f: CreateUser }) {
+  const { errors, form, setDraft, namesChanged } = f;
+  if (f.mode === "one") {
+    return (
+      <>
+        <Field label={t("userCreate.name")} htmlFor="nu-name" hint={t("userCreate.nameHint")} error={errors.name}>
+          <input id="nu-name" className="input" placeholder={t("userCreate.namePlaceholder")} value={f.name} onChange={(e) => f.setName(e.target.value)} aria-invalid={!!errors.name} maxLength={100} autoFocus autoComplete="off" />
+        </Field>
+        <Field label={t("userCreate.contact")} htmlFor="nu-contact" hint={t("userCreate.contactHint")}>
+          <input id="nu-contact" className="input" placeholder="@telegram" value={f.contact} onChange={(e) => f.setContact(e.target.value)} maxLength={100} autoComplete="off" />
+        </Field>
+      </>
+    );
+  }
+  return (
+    <BatchNameFields
+      count={f.count}
+      start={f.start}
+      pattern={form.pattern}
+      errors={errors}
+      onCount={(v) => {
+        f.setCount(v);
+        namesChanged();
+      }}
+      onStart={(v) => {
+        f.setStart(v);
+        namesChanged();
+      }}
+      onPattern={(pattern) => {
+        setDraft((d) => ({ ...d, pattern }));
+        namesChanged();
+      }}
+    />
+  );
+}
+
+/** The tariff of the new client: one of those offered, each with what it gives and its price. */
+function TariffChoice({ tariffs, draft, setDraft, error }: { tariffs: UseQueryResult<Tariff[]>; draft: Draft; setDraft: CreateUser["setDraft"]; error?: string }) {
+  return (
+    <Field label={t("userCreate.tariff")} error={error} hint={t("userCreate.tariffHint")}>
+      {tariffs.isPending ? (
+        <div className="grid grid-cols-2 gap-2">
+          <Skeleton style={{ height: 76, borderRadius: 16 }} />
+          <Skeleton style={{ height: 76, borderRadius: 16 }} />
+        </div>
       ) : (
-        <div className="flex flex-col gap-4 pt-5">
-          <Segmented
-            label={t("userCreate.mode")}
-            value={mode}
-            onChange={(m) => {
-              setMode(m);
-              setErrors({});
-            }}
-            block
-            options={[
-              { value: "one", label: t("userCreate.modeOne") },
-              { value: "many", label: t("userCreate.modeMany") },
-            ]}
-          />
-          {/* Out of the form: the template's own dialog is a form of its own. */}
-          <TemplateBar picked={picked} onPick={pick} draft={form} />
-          <form id="create-user" onSubmit={submit} className="flex flex-col gap-4" noValidate>
-            <div>
-              {mode === "one" ? (
-                <>
-                  <Field label={t("userCreate.name")} htmlFor="nu-name" hint={t("userCreate.nameHint")} error={errors.name}>
-                    <input id="nu-name" className="input" placeholder={t("userCreate.namePlaceholder")} value={name} onChange={(e) => setName(e.target.value)} aria-invalid={!!errors.name} maxLength={100} autoFocus autoComplete="off" />
-                  </Field>
-                  <Field label={t("userCreate.contact")} htmlFor="nu-contact" hint={t("userCreate.contactHint")}>
-                    <input id="nu-contact" className="input" placeholder="@telegram" value={contact} onChange={(e) => setContact(e.target.value)} maxLength={100} autoComplete="off" />
-                  </Field>
-                </>
-              ) : (
-                <BatchNameFields
-                  count={count}
-                  start={start}
-                  pattern={form.pattern}
-                  errors={errors}
-                  onCount={(v) => {
-                    setCount(v);
-                    namesChanged();
-                  }}
-                  onStart={(v) => {
-                    setStart(v);
-                    namesChanged();
-                  }}
-                  onPattern={(pattern) => {
-                    setDraft((d) => ({ ...d, pattern }));
-                    namesChanged();
-                  }}
-                />
-              )}
-              <Field label={t("userCreate.tariff")} error={errors.tariff_id} hint={t("userCreate.tariffHint")}>
-                {tariffs.isPending ? (
-                  <div className="grid grid-cols-2 gap-2">
-                    <Skeleton style={{ height: 76, borderRadius: 16 }} />
-                    <Skeleton style={{ height: 76, borderRadius: 16 }} />
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" role="radiogroup" aria-label={t("userCreate.tariff")}>
-                    {(tariffs.data ?? []).map((tr) => (
-                      <button
-                        key={tr.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={form.tariffId === tr.id}
-                        className="opt"
-                        // Another tariff has a word of its own on the wait.
-                        onClick={() => setDraft((d) => ({ ...d, tariffId: tr.id, wait: undefined }))}
-                      >
-                        <span className="font-semibold">{tr.name}</span>
-                        <span className="text-xs text-[var(--ink-500)]">{tariffSummary(tr)}</span>
-                        {tr.price_label ? <span className="mt-1 text-[13px] font-medium text-[var(--mikan-700)]">{tr.price_label}</span> : null}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </Field>
-            </div>
-            <div>
-              <OverTariff draft={form} setDraft={setDraft} tariff={tariff} />
-              <Placement draft={form} setDraft={setDraft} errors={errors} />
-            </div>
-          </form>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" role="radiogroup" aria-label={t("userCreate.tariff")}>
+          {(tariffs.data ?? []).map((tr) => (
+            <button
+              key={tr.id}
+              type="button"
+              role="radio"
+              aria-checked={draft.tariffId === tr.id}
+              className="opt"
+              // Another tariff has a word of its own on the wait.
+              onClick={() => setDraft((d) => ({ ...d, tariffId: tr.id, wait: undefined }))}
+            >
+              <span className="font-semibold">{tr.name}</span>
+              <span className="text-xs text-[var(--ink-500)]">{tariffSummary(tr)}</span>
+              {tr.price_label ? <span className="mt-1 text-[13px] font-medium text-[var(--mikan-700)]">{tr.price_label}</span> : null}
+            </button>
+          ))}
         </div>
       )}
-    </Drawer>
+    </Field>
   );
 }

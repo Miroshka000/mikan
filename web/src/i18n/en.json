@@ -1044,6 +1044,8 @@
       "routing_geo_kind": "Unknown base: geosite or geoip",
       "routing_probe_target": "The node's config has no such way out: {value}",
       "routing_test_host": "A domain or an IP address: {value}",
+      "routing_test_transit": "Transit takes no protocol and no client",
+      "routing_test_no_relay": "No node goes out through this one: it has no relay entry",
       "routing_in_use": "It is still in use: remove what refers to it first",
       "routing_ref_rule": "rule {value}",
       "routing_ref_group": "group {value}",
@@ -5466,7 +5468,7 @@
     "inboundsNone": "None yet",
     "inboundsHint": "Picked in a protocol's settings: “Way out to the internet → WARP”.",
     "routes": "Domains and networks through WARP",
-    "routesHint": "For every protocol of the node. One per line: example.com (with its subdomains), 104.16.0.0/13 (a network).",
+    "routesHint": "For every protocol of the node and for the traffic of other nodes it sends out directly. One per line: example.com (with its subdomains), 104.16.0.0/13 (a network).",
     "saved": "WARP saved",
     "delete": "Delete WARP",
     "deleteTitle": "Delete the node's WARP?",
@@ -5519,6 +5521,13 @@
       "warp": "Through this node's WARP: WARP must be set up.",
       "node": "Further down the chain, through one more node."
     },
+    "rules": {
+      "label": "This node's routing rules first",
+      "hint": "Other nodes' traffic goes by this node's routing rules first: those that pick no protocols and no clients and set an address, a port or a network. What the rules do not take goes the way chosen above. The node's blocks (private networks, port 25, outbound traffic filters) come before the rules.",
+      "outdated": "The node is older than 0.5.3.2-rc.2: other nodes' traffic all goes the way chosen above. Its rules take it once the node is updated.",
+      "on": "On",
+      "off": "Off"
+    },
     "saved": "Cascade saved",
     "protocols": {
       "title": "This node's protocols (where clients go out)",
@@ -5556,8 +5565,8 @@
     },
     "transit": {
       "title": "Transit of other nodes (relay)",
-      "folded": "Transit (for chains of 3+ servers)",
-      "foldedSub": "Needed when other nodes go out to the internet through this one"
+      "folded": "Transit (when other nodes go out through this one)",
+      "foldedSub": "Where their traffic goes next, and whether this node's routing rules take it first"
     }
   },
   "pools": {
@@ -7632,7 +7641,7 @@
       "network": "Network",
       "anyNetwork": "Any",
       "whose": "Whose connection",
-      "whoseHint": "Nothing picked: every client of the node. The rules leave alone the traffic other nodes pass through this one.",
+      "whoseHint": "Nothing picked: every client of the node. With an address, a port or a network set, such a rule takes the traffic other nodes pass through this one as well, when «This node's routing rules first» is on in the node's «Exit and cascade».",
       "inbounds": "Protocols",
       "inboundsHint": "On a node the rule sees that node's protocols alone.",
       "allInbounds": "All the node's protocols",
@@ -7803,6 +7812,10 @@
       "client": "Client",
       "clientHint": "For the rules by clients, groups and plans.",
       "noClient": "No client",
+      "whose": "Whose traffic",
+      "clients": "The node's clients",
+      "transit": "Other nodes' transit",
+      "transitHint": "A connection another node sends out through this one by a cascade.",
       "run": "Test the route",
       "empty": "Fill in the form and press «Test the route»: here comes which rule takes the connection and where the traffic goes.",
       "stage": {
@@ -7811,9 +7824,14 @@
         "egress": "The outbound filter: blocked",
         "routing": "A routing rule took it",
         "exit": "The protocol's cascade: through another node",
+        "relay": "Transit: as chosen in «Exit and cascade»",
         "warp": "WARP of the protocol or of its routes",
         "default": "No rule fits: direct"
       },
+      "transitWarp": "This node's WARP routes",
+      "rulesOff": "This node's rules take no transit: «This node's routing rules first» is off in «Exit and cascade».",
+      "rulesOutdated": "The node is older than 0.5.3.2-rc.2: its rules take no transit until it is updated.",
+      "further": "Test further on {name}",
       "byRule": "Rule: {profile} / {rule}",
       "openRule": "Open the rule",
       "resolved": "The domain's addresses: {list}",
@@ -7823,7 +7841,8 @@
         "match": "took it",
         "miss": "did not fit",
         "skip": "not on this node",
-        "unknown_geo": "no geo base"
+        "unknown_geo": "no geo base",
+        "not_transit": "the node's clients only"
       }
     }
   }

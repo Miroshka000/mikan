@@ -38,6 +38,10 @@ type routeTest struct {
 	filters filters.Config
 	clients []routeClient // the clients with a slot, read for the first rule with an audience
 	loaded  bool
+	// relay is the node's relay a test of transit comes in by; nil for a client's test.
+	relay    *db.NodeRelay
+	outdated bool           // the node's release runs no rule for the relay (TransitLookup)
+	slotted  map[int64]bool // the clients with a slot, whose allowed names the relay passes by
 }
 
 // routeClient is a client as the rules select them.
@@ -47,18 +51,27 @@ type routeClient struct {
 
 // EvaluateRoute follows a connection through node id's rules as the node orders them
 // (StagePrivate to StageDefault) and says where it leaves. A rule whose geo base the panel
-// does not hold is StepUnknownGeo, and the test goes on past it.
-func (r *Routing) EvaluateRoute(ctx context.Context, nodeID int64, in RouteTestInput) (RouteTestResult, error) {
+// does not hold is StepUnknownGeo, and the test goes on past it. A test of transit (in.Transit)
+// follows what another node passes through the node's relay; outdated is the API's word on
+// whether the node's release runs the transit rules, the domain having no node's health.
+func (r *Routing) EvaluateRoute(ctx context.Context, nodeID int64, in RouteTestInput, outdated TransitLookup) (RouteTestResult, error) {
 	host, addr, ok := testHost(in.Host)
 	if !ok {
 		return RouteTestResult{}, routingErr("host", codeTestHost, refusedValue(in.Host))
 	}
-	t, err := r.loadRouteTest(ctx, nodeID, in)
+	// The relay carries other nodes' traffic: no inbound of this node's and no client.
+	if in.Transit && (in.InboundID != 0 || in.UserID != 0) {
+		return RouteTestResult{}, routingErr("transit", codeTestTransit, nil)
+	}
+	t, err := r.loadRouteTest(ctx, nodeID, in, outdated)
 	if err != nil {
 		return RouteTestResult{}, err
 	}
 	t.host = host
 	res := RouteTestResult{Trace: []RouteStep{}}
+	if t.relay != nil {
+		res.RelayRules, res.RulesOutdated = t.relay.Rules != 0, t.outdated
+	}
 	if addr.IsValid() {
 		t.addrs = []netip.Addr{addr}
 	} else if addrs, err := r.lookup(ctx, host); err == nil {
@@ -81,7 +94,7 @@ func testHost(s string) (host string, addr netip.Addr, ok bool) {
 	return host, netip.Addr{}, ok
 }
 
-func (r *Routing) loadRouteTest(ctx context.Context, nodeID int64, in RouteTestInput) (*routeTest, error) {
+func (r *Routing) loadRouteTest(ctx context.Context, nodeID int64, in RouteTestInput, outdated TransitLookup) (*routeTest, error) {
 	q := r.Store.Q
 	node, err := q.GetNode(ctx, nodeID)
 	if err != nil {
@@ -94,6 +107,14 @@ func (r *Routing) loadRouteTest(ctx context.Context, nodeID int64, in RouteTestI
 	if err := t.loadUser(ctx, q, in.UserID); err != nil {
 		return nil, err
 	}
+	if t.filters, err = filters.Load(ctx, settings.New(q)); err != nil {
+		return nil, err
+	}
+	if in.Transit {
+		if err := t.loadRelay(ctx, q, outdated); err != nil {
+			return nil, err
+		}
+	}
 	if t.routing, err = LoadNodeRouting(ctx, q, nodeID); err != nil {
 		return nil, err
 	}
@@ -103,9 +124,6 @@ func (r *Routing) loadRouteTest(ctx context.Context, nodeID int64, in RouteTestI
 	}
 	for _, n := range nodes {
 		t.nodes[n.ID] = n
-	}
-	if t.filters, err = filters.Load(ctx, settings.New(q)); err != nil {
-		return nil, err
 	}
 	return t, t.loadWarp(ctx, q)
 }
@@ -179,9 +197,12 @@ func (t *routeTest) run(ctx context.Context, res RouteTestResult) (RouteTestResu
 	if err != nil || matched {
 		return res, err
 	}
+	if out, ok := t.relayRoute(res); ok {
+		return out, nil
+	}
 	if in := t.inbound; in != nil && in.ExitNodeID.Valid {
-		x := in.ExitNodeID.Int64
-		return leave(res, StageExit, RouteTarget{Kind: TargetNode, ID: x, Name: t.nodes[x].Name}, nodeapi.ExitName(x)), nil
+		target, outbound := t.target(TargetNode, in.ExitNodeID.Int64)
+		return leave(res, StageExit, target, outbound), nil
 	}
 	if t.viaWarp() {
 		return leave(res, StageWarp, RouteTarget{Kind: TargetWarp, Name: nodeapi.RouteWarp}, nodeapi.RouteWarp), nil
@@ -195,8 +216,11 @@ func leave(res RouteTestResult, stage string, target RouteTarget, outbound strin
 }
 
 // runRules looks at the node's rules in order up to the first that matches, each a step of
-// the trace.
+// the trace; at none while the node runs none for the relay (runsRules).
 func (t *routeTest) runRules(ctx context.Context, res *RouteTestResult) (bool, error) {
+	if !t.runsRules() {
+		return false, nil
+	}
 	for _, rule := range t.routing.Rules {
 		step, err := t.step(ctx, rule.Match)
 		if err != nil {
@@ -212,7 +236,8 @@ func (t *routeTest) runRules(ctx context.Context, res *RouteTestResult) (bool, e
 	return false, nil
 }
 
-// step is what the node makes of one rule for the connection.
+// step is what the node makes of one rule for the connection. The relay goes past every rule
+// the node runs but a transit one: the node writes the others for its own clients alone.
 func (t *routeTest) step(ctx context.Context, m RuleMatch) (string, error) {
 	if len(m.InboundIDs) > 0 && !slices.ContainsFunc(m.InboundIDs, func(id int64) bool { return t.ownIns[id] }) {
 		return StepSkip, nil
@@ -222,6 +247,9 @@ func (t *routeTest) step(ctx context.Context, m RuleMatch) (string, error) {
 		if err != nil || !here {
 			return StepSkip, err
 		}
+	}
+	if t.relay != nil && !TransitRule(m) {
+		return StepNotTransit, nil
 	}
 	if len(m.Geosites) > 0 && !t.geoLoaded(nodeapi.GeoSite) || len(m.GeoIPs) > 0 && !t.geoLoaded(nodeapi.GeoIP) {
 		return StepUnknownGeo, nil
@@ -343,8 +371,11 @@ func slotClients(ctx context.Context, q *db.Queries) ([]routeClient, error) {
 	return out, nil
 }
 
-// target is where a matching rule sends the connection, by the name the node's config gives
-// it: a way out that is not there or is off fails closed, as REJECT.
+// target is where a matching rule, an inbound's cascade or the relay's route sends the
+// connection, by the name the node's config gives it: a way out that is not there or is off
+// fails closed, as REJECT, as a cascade's exit the node cannot reach does (nodesync's
+// unreachableExit). A cascade's exit is never the node itself: the panel refuses that
+// (ErrExitSelf).
 func (t *routeTest) target(kind string, id int64) (RouteTarget, string) {
 	rt := RouteTarget{Kind: kind, ID: id}
 	up, name := true, nodeapi.RouteReject

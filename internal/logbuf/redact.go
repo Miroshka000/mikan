@@ -22,7 +22,7 @@ var rules = []struct {
 	{re: regexp.MustCompile(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)`), repl: "[redacted private key]"},
 	// Share links carry the credentials of a protocol, and subscription links the way into a
 	// user's profile.
-	{re: regexp.MustCompile(`(?i)\b(vless|vmess|trojan|ssr?|hysteria2?|hy2|tuic|anytls|wireguard|socks5?|mierus?|trusttunnel|clash|happ|v2rayng|sing-box|singbox)://[^\s"'<>\\]+`), repl: "${1}://" + Mark},
+	{re: regexp.MustCompile(`(?i)\b(vless|vmess|trojan|ssr?|hysteria2?|hy2|tuic|anytls|wireguard|socks5?|mierus?|shadowquic|trusttunnel|clash|happ|v2rayng|sing-box|singbox)://[^\s"'<>\\]+`), repl: "${1}://" + Mark},
 	// user:password@ in a URL.
 	{re: regexp.MustCompile(`(?i)(\b[a-z][a-z0-9+.-]*://)[^\s/@:"']+:[^\s/@"']+@`), repl: "${1}" + Mark + "@"},
 	{re: regexp.MustCompile(`(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{6,}`), repl: "${1} " + Mark},

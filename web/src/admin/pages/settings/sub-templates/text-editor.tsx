@@ -12,9 +12,10 @@ import { bytes } from "../../../../lib/format";
 import { BackButton, NameFields, useLeaveGuard, useSaveTemplate } from "./editor-parts";
 import { HowItWorks } from "./how";
 import { LivePreview } from "./live-preview";
-import { coreName, firstOfCore, readyName, type Core, type Ready, type Saved, type View } from "./model";
+import { coreName, readyName, type Core, type Ready, type Saved, type View } from "./model";
 import { ReadyTemplates } from "./ready";
 import { ClashSnippets, SavedSnippets } from "./snippets";
+import { saveDisabled, textChanged, textStart } from "./text-editor-model";
 
 const ConfigEditor = lazy(() => import("../../../../components/config-editor"));
 
@@ -42,15 +43,38 @@ export function NewTextEditor({ v, core, onClose, onSaved }: { v: View; core: Co
  * core, a saved one, or a simple one opened as text (start: its YAML, which takes the place of
  * the routing when it is saved).
  */
-export function TextEditor({
-  v,
-  core,
-  saved,
-  start,
-  startError,
-  onClose,
-  onSaved,
-}: {
+export function TextEditor(props: TextEditorProps) {
+  const { v, core, saved, startError } = props;
+  useLocale();
+  const ed = useTextEditor(props);
+  const { first, name, setName, hidden, errors } = ed;
+  return (
+    <div className="flex flex-col gap-4">
+      <BackButton onClick={ed.guard.back} />
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <section className="card glass min-w-0">
+          <form onSubmit={ed.submit} noValidate className="flex flex-col gap-4">
+            <CardHead title={saved ? saved.name : t("settings.subTemplates.newTitle", { core: coreName(core) })} sub={t(`settings.subTemplates.apps.${core}`)} />
+            {ed.asText ? <div className="banner info">{t("settings.subTemplates.asText.banner")}</div> : null}
+            {startError ? <div className="banner info">{t("settings.subTemplates.startFailed", { error: startError })}</div> : null}
+            <NameFields name={name} setName={setName} def={ed.def} setDef={ed.setDef} error={errors.name} defaultSub={t("settings.subTemplates.defaultSwitchSub")} />
+            {hidden ? (
+              <div className="banner info">{t("settings.subTemplates.hidden")}</div>
+            ) : (
+              <TextBody v={v} core={core} body={ed.body} setBody={ed.setBody} error={errors.body} onReady={(r) => !saved && name === first.name && setName(readyName(r))} />
+            )}
+            {/* A new template opens with a working config: it may be saved as it is. */}
+            <FormActions dirty={ed.dirty} saving={ed.save.isPending} disabled={saveDisabled(ed.fields, !!saved, ed.dirty, hidden)} onReset={ed.reset} />
+          </form>
+        </section>
+        {hidden ? null : <LivePreview of={ed.previewOf} empty={t("settings.subTemplates.previewEmpty")} />}
+      </div>
+      {ed.guard.dialog}
+    </div>
+  );
+}
+
+type TextEditorProps = {
   v: View;
   core: Core;
   saved?: Saved;
@@ -58,18 +82,19 @@ export function TextEditor({
   startError?: string;
   onClose: () => void;
   onSaved: (t: Saved) => void;
-}) {
-  useLocale();
-  const initial = start?.text ?? saved?.body ?? "";
-  const startName = start?.name ?? saved?.name ?? coreName(core);
-  const startDef = start?.def ?? (saved ? saved.default : firstOfCore(v, core));
-  const [name, setName] = useState(startName);
-  const [body, setBody] = useState(initial);
-  const [def, setDef] = useState(startDef);
+};
+
+/** The editor's fields as typed against what it opened with, their save, and the question on leaving them unsaved. */
+function useTextEditor({ v, core, saved, start, onClose, onSaved }: TextEditorProps) {
+  const first = textStart(v, core, saved, start);
+  const [name, setName] = useState(first.name);
+  const [body, setBody] = useState(first.body);
+  const [def, setDef] = useState(first.def);
   const hidden = !!saved?.hidden;
   // A simple template opened as text is a change until it is saved as text.
   const asText = !!start?.fromSimple;
-  const dirty = asText || name !== startName || def !== startDef || (!hidden && body !== initial);
+  const fields = { body, name, def };
+  const dirty = textChanged(fields, first, asText, hidden);
   const save = useSaveTemplate(saved, core, onSaved);
   const errors = fieldErrors(save.error);
   const guard = useLeaveGuard(dirty, save.isPending, onClose);
@@ -77,38 +102,15 @@ export function TextEditor({
   const reset = asText
     ? undefined
     : () => {
-        setName(startName);
-        setBody(initial);
-        setDef(startDef);
+        setName(first.name);
+        setBody(first.body);
+        setDef(first.def);
       };
   const submit = (e: FormEvent) => {
     e.preventDefault();
     save.mutate({ name, def, content: hidden ? {} : { body } });
   };
-  return (
-    <div className="flex flex-col gap-4">
-      <BackButton onClick={guard.back} />
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <section className="card glass min-w-0">
-          <form onSubmit={submit} noValidate className="flex flex-col gap-4">
-            <CardHead title={saved ? saved.name : t("settings.subTemplates.newTitle", { core: coreName(core) })} sub={t(`settings.subTemplates.apps.${core}`)} />
-            {asText ? <div className="banner info">{t("settings.subTemplates.asText.banner")}</div> : null}
-            {startError ? <div className="banner info">{t("settings.subTemplates.startFailed", { error: startError })}</div> : null}
-            <NameFields name={name} setName={setName} def={def} setDef={setDef} error={errors.name} defaultSub={t("settings.subTemplates.defaultSwitchSub")} />
-            {hidden ? (
-              <div className="banner info">{t("settings.subTemplates.hidden")}</div>
-            ) : (
-              <TextBody v={v} core={core} body={body} setBody={setBody} error={errors.body} onReady={(r) => !saved && name === startName && setName(readyName(r))} />
-            )}
-            {/* A new template opens with a working config: it may be saved as it is. */}
-            <FormActions dirty={dirty} saving={save.isPending} disabled={(!!saved && !dirty) || !name.trim() || (!hidden && !body.trim())} onReset={reset} />
-          </form>
-        </section>
-        {hidden ? null : <LivePreview of={previewOf} empty={t("settings.subTemplates.previewEmpty")} />}
-      </div>
-      {guard.dialog}
-    </div>
-  );
+  return { first, name, setName, body, setBody, def, setDef, hidden, asText, fields, dirty, save, errors, guard, previewOf, reset, submit };
 }
 
 /**

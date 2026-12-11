@@ -10,16 +10,15 @@ import { Confirm, Drawer } from "../../../../components/overlay";
 import { useToast } from "../../../../components/toast";
 import { Button } from "../../../../components/ui";
 import { t } from "../../../../i18n";
-import { same } from "../../../../lib/draft";
 import { fieldErrors } from "../../../../lib/fields";
 import type { CatalogApp, Platform } from "../../../../sub/apps";
 import type { TextLang } from "../../../../sub/texts";
 import { PLATFORM_NAMES, useSubDocs } from "../sub-docs";
-import { cleanDownloads, iconOf, scopedErrors, withAppEdit, withPresetIcon } from "./app-edits";
+import { appChanged, downloadsUntranslated, iconError } from "./app-editor-model";
+import { scopedErrors, withAppEdit, withPresetIcon } from "./app-edits";
 import { DocField, Downloads, rowErrorOf, rowsOf, shownDoc, type Row } from "./app-fields";
 import { IconPicker, iconReady, useIconFile, type IconFile } from "./app-icon";
 import { useDiscardGuard } from "./parts";
-import { downloadsLack } from "./text-edits";
 import { NoTranslation, showRefusal, TextLangBar } from "./text-lang";
 
 type View = Schemas["SubPageAppsView"];
@@ -37,10 +36,44 @@ type Props = {
   onClose: () => void;
 };
 
-export function AppEditor({ view, app, platform, lang: editorLang, onClose }: Props) {
-  const toast = useToast();
-  const docs = useSubDocs();
-  const save = useSubPageAppsMutation();
+export function AppEditor(props: Props) {
+  const { view, app, platform } = props;
+  const ed = useAppEditor(props);
+  return (
+    <>
+      <Drawer
+        open
+        onOpenChange={(open) => !open && ed.close()}
+        title={app.name}
+        meta={
+          <>
+            <span>{PLATFORM_NAMES[platform]}</span>
+            {ed.edited ? <span className="tag">{t("settings.page.appEdited")}</span> : null}
+          </>
+        }
+        footer={
+          <>
+            <Button variant="ghost" onClick={ed.close}>
+              {t("common.cancel")}
+            </Button>
+            <Button variant="primary" type="submit" form="app-edit-form" loading={ed.busy} disabled={!ed.dirty}>
+              {t("common.save")}
+            </Button>
+          </>
+        }
+      >
+        <AppEditorForm view={view} app={app} platform={platform} ed={ed} />
+      </Drawer>
+      {ed.leaveDialog}
+    </>
+  );
+}
+
+/**
+ * The dialog's fields as edited: the language of their texts, the icon and a picture picked for
+ * it, the download buttons and the instruction, and what they come to against the app as saved.
+ */
+function useAppFields({ view, app, platform, lang: editorLang }: Props, docs: ReturnType<typeof useSubDocs>) {
   const [lang, setLang] = useState(editorLang);
   const savedIcon = view.apps.presets[app.id]?.icon ?? LETTER;
   const [icon, setIcon] = useState<AppIcon>(savedIcon);
@@ -48,105 +81,111 @@ export function AppEditor({ view, app, platform, lang: editorLang, onClose }: Pr
   const picture = useIconFile(app.id);
   const [rows, setRows] = useState<Row[]>(() => rowsOf(app.downloads));
   const [doc, setDoc] = useState(app.doc);
+  const preset = view.presets[platform].find((a) => a.id === app.id)?.downloads ?? [];
+  const downloads = rows.map((r) => r.d);
+  const docShown = shownDoc(docs, doc);
+  const changed = appChanged(app, savedIcon, icon, { downloads, doc: docShown });
+  return {
+    docs,
+    lang,
+    setLang,
+    icon,
+    setIcon,
+    file,
+    setFile,
+    picture,
+    rows,
+    setRows,
+    setDoc,
+    preset,
+    downloads,
+    docShown,
+    changed,
+    dirty: changed || file !== null,
+    edited: !!view.apps.presets[app.id]?.platforms?.[platform],
+    untranslated: downloadsUntranslated(downloads, preset, lang),
+    ready: iconReady(icon, view.icons[app.id], file),
+  };
+}
+
+/** The dialog's state: its fields, the save of the app on this platform with the picture after it, and the way back to the built-in app. */
+function useAppEditor(props: Props) {
+  const { app, platform, onClose } = props;
+  const toast = useToast();
+  const docs = useSubDocs();
+  const save = useSubPageAppsMutation();
+  const f = useAppFields(props, docs);
   // The rows in the order of the last save: the server names a refused one by its place then,
   // and its error stays with it when the rows move.
   const [sent, setSent] = useState<number[]>([]);
   // Once a save was tried, an image icon with no picture is said at the picker as it is put right.
   const [tried, setTried] = useState(false);
-  const preset = view.presets[platform].find((a) => a.id === app.id)?.downloads ?? [];
-  const edited = !!view.apps.presets[app.id]?.platforms?.[platform];
-  const downloads = rows.map((r) => r.d);
-  // The built-in buttons' texts are names (happ.info, F-Droid): only the admin's own call for a translation.
-  const untranslated = !!lang && !same(cleanDownloads(downloads), cleanDownloads(preset)) && downloadsLack(downloads, lang);
-  const docShown = shownDoc(docs, doc);
-  const changed = !same(iconOf(icon), iconOf(savedIcon)) || docShown !== app.doc || !same(cleanDownloads(downloads), cleanDownloads(app.downloads));
-  const dirty = changed || file !== null;
-  const { close, dialog: leaveDialog } = useDiscardGuard(dirty, onClose, t("settings.page.appLeaveText"));
+  const { close, dialog: leaveDialog } = useDiscardGuard(f.dirty, onClose, t("settings.page.appLeaveText"));
   const prefix = `presets.${app.id}.`;
   const errors = scopedErrors(fieldErrors(save.error), prefix);
-  const here = scopedErrors(errors, `platforms.${platform}.`);
-  const ready = iconReady(icon, view.icons[app.id], file);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    setSent(rows.map((r) => r.key));
+    setSent(f.rows.map((r) => r.key));
     setTried(true);
-    picture.reset();
-    if (!ready) return;
-    if (changed) {
+    f.picture.reset();
+    if (!f.ready) return;
+    if (f.changed) {
       try {
-        await save.mutateAsync((apps) => withPresetIcon(withAppEdit(apps, app.id, platform, { downloads, doc: docShown }, preset), app.id, icon));
+        await save.mutateAsync((apps) => withPresetIcon(withAppEdit(apps, app.id, platform, { downloads: f.downloads, doc: f.docShown }, f.preset), app.id, f.icon));
       } catch (err) {
-        showRefusal(err, scopedErrors(fieldErrors(err), prefix), toast, setLang);
+        showRefusal(err, scopedErrors(fieldErrors(err), prefix), toast, f.setLang);
         return;
       }
     }
-    if (!(await picture.send(file))) return;
-    setFile(null);
+    if (!(await f.picture.send(f.file))) return;
+    f.setFile(null);
     toast.ok(t("settings.page.appSaved", { name: app.name }));
     onClose();
   };
   const reset = () =>
-    save.mutate((apps) => withAppEdit(apps, app.id, platform, null, preset), {
+    save.mutate((apps) => withAppEdit(apps, app.id, platform, null, f.preset), {
       onSuccess: () => {
         toast.ok(t("settings.page.appResetDone", { name: app.name }));
         onClose();
       },
       onError: (e) => toast.error(errorText(e)),
     });
-  const busy = save.isPending || picture.pending;
+  const busy = save.isPending || f.picture.pending;
+  return { ...f, save, sent, tried, close, leaveDialog, errors, here: scopedErrors(errors, `platforms.${platform}.`), submit, reset, busy };
+}
+
+type AppEditorState = ReturnType<typeof useAppEditor>;
+
+/** The dialog's form: the icon on every platform, and on this one the download buttons, the instruction and the way back to the built-in app. */
+function AppEditorForm({ view, app, platform, ed }: { view: View; app: CatalogApp; platform: Platform; ed: AppEditorState }) {
   return (
-    <>
-      <Drawer
-        open
-        onOpenChange={(open) => !open && close()}
-        title={app.name}
-        meta={
-          <>
-            <span>{PLATFORM_NAMES[platform]}</span>
-            {edited ? <span className="tag">{t("settings.page.appEdited")}</span> : null}
-          </>
-        }
-        footer={
-          <>
-            <Button variant="ghost" onClick={close}>
-              {t("common.cancel")}
-            </Button>
-            <Button variant="primary" type="submit" form="app-edit-form" loading={busy} disabled={!dirty}>
-              {t("common.save")}
-            </Button>
-          </>
-        }
-      >
-        <form id="app-edit-form" onSubmit={(e) => void submit(e)} noValidate className="pt-4">
-          <p className="text-[13px] text-[var(--ink-600)]">{t("settings.page.appShared")}</p>
-          <TextLangBar value={lang} onChange={setLang} className="mt-4" />
-          <section className="dr-sec mt-4">
-            <h3>{t("settings.page.appEveryPlatform")}</h3>
-            <IconPicker
-              id="app-icon"
-              appId={app.id}
-              name={app.name}
-              icon={icon}
-              setIcon={setIcon}
-              uploaded={view.icons[app.id]}
-              file={file}
-              setFile={setFile}
-              error={(tried && !ready ? t("settings.page.appIconMissing") : "") || picture.error || errors["icon.emoji"] || errors["icon.kind"]}
-            />
-          </section>
-          <section className="dr-sec">
-            <h3>
-              {PLATFORM_NAMES[platform]}
-              {untranslated ? <NoTranslation /> : null}
-            </h3>
-            <Downloads idPrefix="dl" rows={rows} setRows={setRows} platform={platform} lang={lang} rowError={rowErrorOf(sent, here)} listError={here.downloads} />
-            <DocField id="app-doc" docs={docs} value={docShown} onChange={setDoc} error={here.doc} />
-          </section>
-          {edited ? <ResetApp app={app} platform={platform} pending={save.isPending} onReset={reset} /> : null}
-        </form>
-      </Drawer>
-      {leaveDialog}
-    </>
+    <form id="app-edit-form" onSubmit={(e) => void ed.submit(e)} noValidate className="pt-4">
+      <p className="text-[13px] text-[var(--ink-600)]">{t("settings.page.appShared")}</p>
+      <TextLangBar value={ed.lang} onChange={ed.setLang} className="mt-4" />
+      <section className="dr-sec mt-4">
+        <h3>{t("settings.page.appEveryPlatform")}</h3>
+        <IconPicker
+          id="app-icon"
+          appId={app.id}
+          name={app.name}
+          icon={ed.icon}
+          setIcon={ed.setIcon}
+          uploaded={view.icons[app.id]}
+          file={ed.file}
+          setFile={ed.setFile}
+          error={iconError(ed.tried, ed.ready, ed.picture.error, ed.errors)}
+        />
+      </section>
+      <section className="dr-sec">
+        <h3>
+          {PLATFORM_NAMES[platform]}
+          {ed.untranslated ? <NoTranslation /> : null}
+        </h3>
+        <Downloads idPrefix="dl" rows={ed.rows} setRows={ed.setRows} platform={platform} lang={ed.lang} rowError={rowErrorOf(ed.sent, ed.here)} listError={ed.here.downloads} />
+        <DocField id="app-doc" docs={ed.docs} value={ed.docShown} onChange={ed.setDoc} error={ed.here.doc} />
+      </section>
+      {ed.edited ? <ResetApp app={app} platform={platform} pending={ed.save.isPending} onReset={ed.reset} /> : null}
+    </form>
   );
 }
 

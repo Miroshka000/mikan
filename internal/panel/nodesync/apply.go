@@ -30,7 +30,8 @@ func (s *Syncer) desiredPin(ctx context.Context, snap *snapshot) (st nodeapi.Des
 	if err != nil {
 		return st, "", err
 	}
-	if err := s.desiredWays(ctx, n, snap.inbounds, &st); err != nil {
+	transit, err := s.desiredWays(ctx, n, snap.inbounds, &st)
+	if err != nil {
 		return st, "", err
 	}
 	endpoint, err := domain.EndpointName(ctx, s.m.set, n)
@@ -46,7 +47,7 @@ func (s *Syncer) desiredPin(ctx context.Context, snap *snapshot) (st nodeapi.Des
 	}
 	st.Torrent = snap.torrent.Block()
 	st.Filters = nodeFilters(snap)
-	if err := s.routing(ctx, n, snap, &st); err != nil {
+	if err := s.routing(ctx, n, snap, transit, &st); err != nil {
 		return st, "", err
 	}
 	st.DNS = snap.exitDNS.State()
@@ -70,25 +71,27 @@ func (s *Syncer) desiredPin(ctx context.Context, snap *snapshot) (st nodeapi.Des
 
 // desiredWays fills the ways out of node n that st carries besides its inbounds: the
 // cascade's relay and exits, WARP, the REALITY target on the node's own domain and the IP
-// version of its egress.
-func (s *Syncer) desiredWays(ctx context.Context, n db.Node, inbounds []db.Inbound, st *nodeapi.DesiredState) (err error) {
+// version of its egress. transit says whether the relay runs and takes the node's rules
+// (node_relays.rules): the node's routing marks its transit rules then (routing).
+func (s *Syncer) desiredWays(ctx context.Context, n db.Node, inbounds []db.Inbound, st *nodeapi.DesiredState) (transit bool, err error) {
 	cas, err := domain.LoadCascadeWith(ctx, s.m.st.Q, inbounds)
 	if err != nil {
-		return err
+		return false, err
 	}
-	if st.Relay, st.Exits, err = s.cascade(ctx, n, inbounds, cas); err != nil {
-		return err
+	var relay *db.NodeRelay
+	if st.Relay, relay, st.Exits, err = s.cascade(ctx, n, inbounds, cas); err != nil {
+		return false, err
 	}
-	if st.Warp, err = s.warp(ctx, n, inbounds, st.Relay != nil); err != nil {
-		return err
+	if st.Warp, err = s.warp(ctx, n, inbounds, relay); err != nil {
+		return false, err
 	}
 	// The REALITY target on the node's own domain: the panel's HTTPS next to its own node, a
 	// remote node's own site on loopback (selfsteal.go).
 	if st.SelfStealPort, st.SelfStealServe, err = s.selfSteal(ctx, n); err != nil {
-		return err
+		return false, err
 	}
 	st.EgressIPVersion = n.EgressIpVersion
-	return nil
+	return relay != nil && relay.Rules != 0, nil
 }
 
 // desiredInbounds are the inbounds of snap node n runs, endpoint its name for the clients.
@@ -366,9 +369,9 @@ func stateKey(st nodeapi.DesiredState) uint64 {
 }
 
 // warp is the node's WARP outbound, nil when it has none or it is off. Inbounds set to
-// WARP on a node without it simply leave directly. relay says whether the node runs its
-// relay listener (cascade).
-func (s *Syncer) warp(ctx context.Context, n db.Node, inbounds []db.Inbound, relay bool) (*nodeapi.Warp, error) {
+// WARP on a node without it simply leave directly. relay is the node's relay while it runs
+// (cascade), nil otherwise.
+func (s *Syncer) warp(ctx context.Context, n db.Node, inbounds []db.Inbound, relay *db.NodeRelay) (*nodeapi.Warp, error) {
 	w, err := s.m.st.Q.GetNodeWarp(ctx, n.ID)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && w.Enabled == 0 {
 		return nil, nil
@@ -391,46 +394,25 @@ func (s *Syncer) warp(ctx context.Context, n db.Node, inbounds []db.Inbound, rel
 		}
 	}
 	// Traffic other nodes relay through this one may leave by WARP too.
-	if !relay {
-		return out, nil
-	}
-	if r, err := s.m.st.Q.GetNodeRelay(ctx, n.ID); err == nil && r.Outbound == "warp" && !r.ExitNodeID.Valid {
+	if relay != nil && relay.Outbound == "warp" && !relay.ExitNodeID.Valid {
 		out.Inbounds = append(out.Inbounds, nodeapi.RelayListener)
 	}
 	return out, nil
 }
 
 // cascade is the node's part in cascades: its relay listener when other nodes leave
-// through it now (cas), and the other nodes it sends inbounds (and its own relay) to. Keys
-// and relays are made by the API when an exit is chosen; a missing one leaves that exit
-// out, and the inbounds behind it fail instead of going direct. A key of a node that no
-// longer leaves through this one stays in the database, out of the listener.
-func (s *Syncer) cascade(ctx context.Context, n db.Node, inbounds []db.Inbound, cas *domain.Cascade) (*nodeapi.Relay, []nodeapi.Exit, error) {
-	q := s.m.st.Q
+// through it now (cas), with the relay's row (relayOf), and the other nodes it sends inbounds
+// (and its own relay) to. Keys and relays are made by the API when an exit is chosen; a
+// missing one leaves that exit out, and the inbounds behind it fail instead of going direct.
+// A key of a node that no longer leaves through this one stays in the database, out of the
+// listener.
+func (s *Syncer) cascade(ctx context.Context, n db.Node, inbounds []db.Inbound, cas *domain.Cascade) (*nodeapi.Relay, *db.NodeRelay, []nodeapi.Exit, error) {
 	if n.Enabled == 0 {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
-	var relay *nodeapi.Relay
-	own, err := q.GetNodeRelay(ctx, n.ID)
-	hasRelay := err == nil
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return nil, nil, err
-	}
-	if hasRelay {
-		users, err := q.ListRelayUsers(ctx, n.ID)
-		if err != nil {
-			return nil, nil, err
-		}
-		if users = cas.RelaySources(n.ID, users); len(users) > 0 {
-			t, err := proto.Parse(own.Config)
-			if err != nil {
-				return nil, nil, err
-			}
-			relay = &nodeapi.Relay{Port: own.Port, Config: t.JSON()}
-			for _, u := range users {
-				relay.Users = append(relay.Users, nodeapi.Slot{Name: domain.RelayUserName(u.SrcNodeID), UUID: u.Uuid})
-			}
-		}
+	relay, own, err := s.relayOf(ctx, n, cas)
+	if err != nil {
+		return nil, nil, nil, err
 	}
 	// Which listeners go to which exit, in the order exits first appear.
 	routes := map[int64][]string{}
@@ -446,7 +428,7 @@ func (s *Syncer) cascade(ctx context.Context, n db.Node, inbounds []db.Inbound, 
 			add(in.ExitNodeID.Int64, in.Name)
 		}
 	}
-	if relay != nil && own.ExitNodeID.Valid {
+	if own != nil && own.ExitNodeID.Valid {
 		add(own.ExitNodeID.Int64, nodeapi.RelayListener)
 	}
 	var exits []nodeapi.Exit
@@ -460,7 +442,36 @@ func (s *Syncer) cascade(ctx context.Context, n db.Node, inbounds []db.Inbound, 
 		e.Inbounds = routes[id]
 		exits = append(exits, e)
 	}
-	return relay, exits, nil
+	return relay, own, exits, nil
+}
+
+// relayOf is node n's relay listener while other nodes leave through it now (cas), with the
+// relay's row; both nil while it does not run.
+func (s *Syncer) relayOf(ctx context.Context, n db.Node, cas *domain.Cascade) (*nodeapi.Relay, *db.NodeRelay, error) {
+	q := s.m.st.Q
+	own, err := q.GetNodeRelay(ctx, n.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	users, err := q.ListRelayUsers(ctx, n.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if users = cas.RelaySources(n.ID, users); len(users) == 0 {
+		return nil, nil, nil
+	}
+	t, err := proto.Parse(own.Config)
+	if err != nil {
+		return nil, nil, err
+	}
+	relay := &nodeapi.Relay{Port: own.Port, Config: t.JSON()}
+	for _, u := range users {
+		relay.Users = append(relay.Users, nodeapi.Slot{Name: domain.RelayUserName(u.SrcNodeID), UUID: u.Uuid})
+	}
+	return relay, &own, nil
 }
 
 // exitTo is the outbound from node src to node id's relay, over the IP version of their link

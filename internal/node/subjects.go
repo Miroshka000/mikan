@@ -14,6 +14,7 @@ import (
 type subjects struct {
 	named  map[string]bool
 	exempt []map[string]bool // one set per "except" rule
+	relay  bool              // the relay's UDP too: a transit rule decides by the destination
 }
 
 // scopedSubjects collects the clients of the blocking scoped rules of these kinds, of
@@ -63,4 +64,15 @@ func (s *subjects) has(m *C.Metadata) bool {
 		}
 	}
 	return false
+}
+
+// perDestination reports whether a UDP packet of m gets a session of its own destination: a
+// local connection the rules decide for, and the relay's while a transit rule decides by the
+// destination. It is for the UDP sessions alone: has decides the pinning, and a relayed
+// connection pinned here would have its name resolved here, past the exit's DNS.
+func (s *subjects) perDestination(m *C.Metadata) bool {
+	if s != nil && s.relay && m.InName == nodeapi.RelayListener {
+		return true
+	}
+	return s.has(m)
 }

@@ -621,8 +621,9 @@ const RelayListener = "mikan~relay"
 // Relay is a node's door for other nodes of the panel: a VLESS REALITY listener with a
 // key per source node. Its connections carry no subscriber, so they pass the per-user
 // accounting and limits (the source node already applied them); the REJECT rules still
-// hold. Where the relay's traffic leaves is decided like any inbound's: IN-NAME rules of
-// Warp.Inbounds or an Exit's Inbounds may name RelayListener.
+// hold. The routing's rules with Transit take the relay's traffic first; where the rest leaves
+// is decided like any inbound's: IN-NAME rules of Warp.Inbounds or an Exit's Inbounds may name
+// RelayListener.
 type Relay struct {
 	Port   string          `json:"port"`
 	Config json.RawMessage `json:"config"` // proto.Template as JSON

@@ -8,20 +8,97 @@ import { useToast } from "../../../components/toast";
 import { Field } from "../../../components/ui";
 import { t } from "../../../i18n";
 import { formErrors, looseErrors, onFormError } from "../../../lib/fields";
-import { destIsIP } from "../../../lib/format";
 import { copyTargets } from "../../../lib/local-node";
 import { nodeLabel } from "../../../lib/node-label";
 import { useOpening } from "../../../lib/opening";
+import { copyErrorPaths, copyPlan } from "./copy-model";
 import { RealitySite } from "./reality-site";
 import { Select } from "../../../components/select";
+
+type Node = Schemas["NodeInfo"];
+
+/** A copy: the protocol copied, what the copy changes, and the opening of the drawer it was made in. */
+type CopyVars = { id: number; body: Schemas["CopyInboundInputBody"]; at: number };
+
+/**
+ * The copy, and what each end of it does: the protocols refresh on a copy made, and the drawer
+ * closes; a refusal goes under the form's fields. The drawer closes or fills only while the
+ * opening it was made in lasts (useOpening).
+ */
+function useCopy(opening: { readonly current: number }, onClose: () => void, setErrors: (errors: Record<string, string>) => void) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  return useMutation({
+    mutationFn: ({ id, body }: CopyVars) => unwrap(api.POST("/api/v1/inbounds/{id}/copy", { params: { path: { id } }, body })),
+    onSuccess: (v, { at }) => {
+      void qc.invalidateQueries({ queryKey: qk.inbounds });
+      toast.ok(t("inbounds.copy.done", { name: v.sub_name, port: v.port }));
+      if (at === opening.current) onClose();
+    },
+    onError: (e, { at }) => {
+      if (at === opening.current) onFormError(e, toast, (fields) => setErrors(formErrors(fields)));
+      else toast.error(errorText(e));
+    },
+  });
+}
 
 /**
  * Copies a set-up protocol to the same or another node: the same settings with keys of its
  * own; only the port and, for REALITY, the masking site may change.
  */
 export function CopyDrawer({ inbound, onClose }: { inbound: Inbound | null; onClose: () => void }) {
-  const qc = useQueryClient();
-  const toast = useToast();
+  const c = useCopyForm(inbound, onClose);
+  const { chosen, errors, setErrors } = c;
+  return (
+    <Drawer
+      open={!!inbound}
+      onOpenChange={(v) => !v && onClose()}
+      title={t("inbounds.copy.title", { name: inbound?.sub_name ?? "" })}
+      meta={inbound ? `${inbound.title} · ${inbound.name}` : undefined}
+      footer={
+        <DrawerFooter form="copy-inbound" onCancel={onClose} loading={c.copy.isPending && c.copy.variables?.id === inbound?.id}>
+          {t("inbounds.copy.submit")}
+        </DrawerFooter>
+      }
+    >
+      <form id="copy-inbound" onSubmit={c.submit} className="pt-5" noValidate>
+        <Refusals list={looseErrors(errors, copyErrorPaths({ others: c.others, reality: c.reality, dest: c.dest }))} />
+        <p className="banner info mb-4" role="note">
+          {t("inbounds.copy.lead")}
+        </p>
+        {c.others ? <NodeField targets={c.targets} value={chosen} error={errors.node_id} onChange={c.setNodeId} /> : null}
+        <PortField
+          inbound={inbound}
+          value={c.port}
+          error={errors.port}
+          onChange={(v) => {
+            c.setPort(v);
+            setErrors(({ port: _, ...rest }) => rest);
+          }}
+        />
+        {c.reality && inbound ? (
+          <RealitySite
+            id="cp"
+            nodeId={chosen}
+            dest={c.dest}
+            sni={c.sni}
+            errors={errors}
+            setErrors={setErrors}
+            destHint={t("inbounds.copy.destHint")}
+            onChange={(d, s) => {
+              c.setDest(d);
+              c.setSni(s);
+            }}
+          />
+        ) : null}
+        <p className="text-xs text-[var(--ink-500)]">{c.sameNode ? t("inbounds.copy.noteSame") : t("inbounds.copy.noteOther")}</p>
+      </form>
+    </Drawer>
+  );
+}
+
+/** The copy's form: the node, the port and the REALITY site, filled anew at each opening, the refusals under them, and the copy. */
+function useCopyForm(inbound: Inbound | null, onClose: () => void) {
   const nodes = useNodes();
   const localNode = useLocalNode();
   const [nodeId, setNodeId] = useState(0);
@@ -39,18 +116,7 @@ export function CopyDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
   }, [inbound]);
   // A slow copy closes, or fills with its refusal, only the opening it was made in.
   const opening = useOpening(inbound);
-  const copy = useMutation({
-    mutationFn: ({ id, body }: { id: number; body: Schemas["CopyInboundInputBody"]; at: number }) => unwrap(api.POST("/api/v1/inbounds/{id}/copy", { params: { path: { id } }, body })),
-    onSuccess: (v, { at }) => {
-      void qc.invalidateQueries({ queryKey: qk.inbounds });
-      toast.ok(t("inbounds.copy.done", { name: v.sub_name, port: v.port }));
-      if (at === opening.current) onClose();
-    },
-    onError: (e, { at }) => {
-      if (at === opening.current) onFormError(e, toast, (fields) => setErrors(formErrors(fields)));
-      else toast.error(errorText(e));
-    },
-  });
+  const copy = useCopy(opening, onClose, setErrors);
   const reality = inbound?.dest !== undefined;
   // An own node a panel that runs alone does not run takes no copy (copyTargets).
   const { targets, chosen } = copyTargets(nodes.data ?? [], localNode, nodeId);
@@ -58,82 +124,46 @@ export function CopyDrawer({ inbound, onClose }: { inbound: Inbound | null; onCl
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!inbound) return;
-    const body: Schemas["CopyInboundInputBody"] = {};
-    if (!sameNode) body.node_id = chosen;
-    if (port.trim()) body.port = port.trim();
-    if (reality && dest.trim() && (dest.trim() !== inbound.dest || sni.trim() !== (inbound.server_names?.[0] ?? ""))) {
-      if (destIsIP(dest) && !sni.trim()) {
-        setErrors({ server_name: t("inbounds.sniRequired") });
-        return;
-      }
-      body.dest = dest.trim();
-      if (destIsIP(dest)) body.server_name = sni.trim();
+    const plan = copyPlan(inbound, { node: chosen, port, dest, sni });
+    if ("errors" in plan) {
+      setErrors(plan.errors);
+      return;
     }
-    copy.mutate({ id: inbound.id, body, at: opening.current });
+    copy.mutate({ id: inbound.id, body: plan.body, at: opening.current });
   };
   const others = targets.length > 1 || !sameNode;
-  // The refusals the fields show; the others (the template the other node's core refused) go over the form.
-  const shown = ["port", ...(others ? ["node_id"] : []), ...(reality ? ["dest", ...(destIsIP(dest) ? ["server_name"] : [])] : [])];
+  return { setNodeId, port, setPort, dest, setDest, sni, setSni, errors, setErrors, copy, reality, targets, chosen, sameNode, submit, others };
+}
+
+/** The node the copy goes to, of the nodes that run; one turned off is listed but cannot be picked. */
+function NodeField({ targets, value, error, onChange }: { targets: readonly Node[]; value: number; error?: string; onChange: (id: number) => void }) {
   return (
-    <Drawer
-      open={!!inbound}
-      onOpenChange={(v) => !v && onClose()}
-      title={t("inbounds.copy.title", { name: inbound?.sub_name ?? "" })}
-      meta={inbound ? `${inbound.title} · ${inbound.name}` : undefined}
-      footer={
-        <DrawerFooter form="copy-inbound" onCancel={onClose} loading={copy.isPending && copy.variables?.id === inbound?.id}>
-          {t("inbounds.copy.submit")}
-        </DrawerFooter>
-      }
-    >
-      <form id="copy-inbound" onSubmit={submit} className="pt-5" noValidate>
-        <Refusals list={looseErrors(errors, shown)} />
-        <p className="banner info mb-4" role="note">
-          {t("inbounds.copy.lead")}
-        </p>
-        {others ? (
-          <Field label={t("inbounds.copy.node")} htmlFor="cp-node" error={errors.node_id}>
-            <Select id="cp-node" className="input max-w-[320px]" value={chosen} onChange={(e) => setNodeId(Number(e.target.value))}>
-              {targets.map((n) => (
-                <option key={n.id} value={n.id} disabled={!n.enabled}>
-                  {nodeLabel(n)}
-                  {n.enabled ? "" : ` — ${t("nodes.disabled")}`}
-                </option>
-              ))}
-            </Select>
-          </Field>
-        ) : null}
-        <Field label={t("inbounds.portLabel")} htmlFor="cp-port" hint={t("inbounds.copy.portHint", { port: inbound?.port ?? "" })} error={errors.port}>
-          <input
-            id="cp-port"
-            className="input max-w-[200px]"
-            inputMode="numeric"
-            value={port}
-            onChange={(e) => {
-              setPort(e.target.value);
-              setErrors(({ port: _, ...rest }) => rest);
-            }}
-            placeholder={inbound?.port}
-            aria-invalid={!!errors.port}
-          />
-        </Field>
-        {reality && inbound ? (
-          <RealitySite
-            id="cp"
-            nodeId={chosen}
-            dest={dest}
-            sni={sni}
-            errors={errors}
-            setErrors={setErrors}
-            destHint={t("inbounds.copy.destHint")}
-            onChange={(d, s) => {
-              setDest(d);
-              setSni(s);
-            }}
-          />
-        ) : null}
-        <p className="text-xs text-[var(--ink-500)]">{sameNode ? t("inbounds.copy.noteSame") : t("inbounds.copy.noteOther")}</p>
-      </form>
-    </Drawer>
+    <Field label={t("inbounds.copy.node")} htmlFor="cp-node" error={error}>
+      <Select id="cp-node" className="input max-w-[320px]" value={value} onChange={(e) => onChange(Number(e.target.value))}>
+        {targets.map((n) => (
+          <option key={n.id} value={n.id} disabled={!n.enabled}>
+            {nodeLabel(n)}
+            {n.enabled ? "" : ` — ${t("nodes.disabled")}`}
+          </option>
+        ))}
+      </Select>
+    </Field>
+  );
+}
+
+/** The copy's port; left empty, the copy takes the original's, or the first free one when that is taken. */
+function PortField({ inbound, value, error, onChange }: { inbound: Inbound | null; value: string; error?: string; onChange: (v: string) => void }) {
+  return (
+    <Field label={t("inbounds.portLabel")} htmlFor="cp-port" hint={t("inbounds.copy.portHint", { port: inbound?.port ?? "" })} error={error}>
+      <input
+        id="cp-port"
+        className="input max-w-[200px]"
+        inputMode="numeric"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={inbound?.port}
+        aria-invalid={!!error}
+      />
+    </Field>
   );
 }

@@ -5,10 +5,10 @@
 // in the «Роутинг» view.
 import "../server-routing/routing.css";
 import { ListOrdered, Pencil, Server, Undo2 } from "lucide-react";
-import { useId } from "react";
+import { useId, useMemo } from "react";
 import { Select } from "../../../components/select";
 import { Button, Field, Pill } from "../../../components/ui";
-import { t } from "../../../i18n";
+import { t, useLocale } from "../../../i18n";
 import { parseTarget, ruleTarget, sameTarget, targetValue, type Group, type Outbound, type Profile, type Rule, type Target } from "../server-routing/model";
 import { RuleChips } from "../server-routing/parts";
 import { targetChoices } from "../server-routing/target-choices";
@@ -75,25 +75,34 @@ export function RulesTo({ target, ctx }: { target: Target; ctx: InspectorCtx }) 
 
 function TargetField({ layer, rule, profile, ctx }: { layer: Layer; rule: Rule; profile: Profile; ctx: InspectorCtx }) {
   const id = useId();
-  const now = ruleTargetOf(ctx.rules, rule);
-  // A way out the server would refuse under the map's draft is offered, disabled, with why.
-  const issueOf = (to: Target) => {
-    const issue = ruleIssue(ctx.graph, ctx.draft, layer, profile, to);
-    return issue ? issueWord(issue) : null;
-  };
+  const locale = useLocale();
+  const { graph, draft, rules, names } = ctx;
+  const value = targetValue(ruleTargetOf(rules, rule));
+  // A way out the server would refuse under the map's draft is offered, disabled, with why. Each
+  // is judged over the whole map: worked out again when the drafts or the routing change, not on
+  // every render.
+  const choices = useMemo(() => {
+    const issueOf = (to: Target) => {
+      const issue = ruleIssue(graph, draft, layer, rules, { rule, profile }, to);
+      return issue ? issueWord(issue) : null;
+    };
+    return targetChoices(names, value, issueOf);
+    // The words are in the page's language: they follow it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [graph, draft, layer, rules, rule, profile, names, value, locale]);
   return (
     <Field label={t("serverRouting.target.label")} htmlFor={id}>
       <Select
         id={id}
         className="input"
-        value={targetValue(now)}
+        value={value}
         disabled={ctx.busy}
         onChange={(e) => {
           const next = parseTarget(e.target.value);
           if (next) ctx.onRuleTarget(rule.id, next);
         }}
       >
-        {targetChoices(ctx.names, targetValue(now), issueOf)}
+        {choices}
       </Select>
     </Field>
   );

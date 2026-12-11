@@ -1,4 +1,4 @@
-import { InfiniteQueryObserver, QueryClient, type InfiniteData } from "@tanstack/react-query";
+import { focusManager, InfiniteQueryObserver, QueryClient, type InfiniteData } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import { appReportKey } from "./app-reports";
 import type { User } from "./client";
@@ -16,29 +16,35 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 /**
  * The pages after the first one of a list of nine as the users page reads them, three a page
  * (the first page 16, 15, 14): each read takes the rows as the panel has them when it is asked
- * for, and comes when told (answer: every read asked so far, in order). rename: the change of
- * client 12 is saved.
+ * for, and comes when told (answer: every read asked so far, in order; fail: they fail). rename:
+ * the change of a client is saved, 12 unless told. retry: how many times a failed read is tried
+ * again, at once.
  */
-function morePages(qc: QueryClient) {
-  let name = "user-12";
+function morePages(qc: QueryClient, retry = 0) {
+  const names = new Map<number, string>();
   let asked = 0;
-  const reads: (() => void)[] = [];
-  const rowsAt = (offset: number) => (offset === 3 ? [user(13), user(12, name), user(11)] : [user(10), user(9), user(8)]);
+  const reads: { come: () => void; fail: () => void }[] = [];
+  const row = (id: number) => user(id, names.get(id));
+  const rowsAt = (offset: number) => (offset === 3 ? [row(13), row(12), row(11)] : [row(10), row(9), row(8)]);
   const ask = (offset: number) => {
     const items = rowsAt(offset);
     asked++;
-    return new Promise<UsersPage>((resolve) => reads.push(() => resolve({ ...page(9), items })));
+    return new Promise<UsersPage>((resolve, reject) => reads.push({ come: () => resolve({ ...page(9), items }), fail: () => reject(new Error("read failed")) }));
   };
   qc.setQueryData(qk.usersHead(filter, 3), page(9, 16, 15, 14));
-  const observer = new InfiniteQueryObserver(qc, usersMoreOptions(filter, 3, 3, ask));
+  const observer = new InfiniteQueryObserver(qc, { ...usersMoreOptions(filter, 3, 3, ask), retry, retryDelay: 0 });
   const stop = observer.subscribe(() => undefined);
+  const rows = () => (qc.getQueryData<InfiniteData<MorePage, number>>(qk.usersMore(filter, 3))?.pages ?? []).flatMap((p) => p.items);
   return {
     observer,
     stop,
     asked: () => asked,
-    answer: () => reads.splice(0).forEach((come) => come()),
-    rename: () => (name = "renamed"),
-    nameOf12: () => (qc.getQueryData<InfiniteData<MorePage, number>>(qk.usersMore(filter, 3))?.pages ?? []).flatMap((p) => p.items).find((u) => u.id === 12)?.name,
+    answer: () => reads.splice(0).forEach((r) => r.come()),
+    fail: () => reads.splice(0).forEach((r) => r.fail()),
+    rename: (id = 12, to = "renamed") => names.set(id, to),
+    ids: () => rows().map((u) => u.id),
+    nameOf: (id: number) => rows().find((u) => u.id === id)?.name,
+    nameOf12: () => rows().find((u) => u.id === 12)?.name,
   };
 }
 
@@ -103,54 +109,188 @@ describe("a row of the user in the lists kept", () => {
     expect(qc.getQueryData<User>(qk.user(4))?.name).toBe("renamed");
   });
 
-  // A read of the pages after the first that left before the change and comes after its answer
-  // would replace every page, the row the answer put there too: it is read again instead.
-  describe("is not put back as it was by a read of the pages after the first under way", () => {
-    /** The change of client 12 saved while `more` reads, then every read asked comes in order. */
-    async function changeWhileRead(qc: QueryClient, more: ReturnType<typeof morePages>) {
+});
+
+/** The change of client 12 saved while `more` reads, then every read asked comes in order. */
+async function changeWhileRead(qc: QueryClient, more: ReturnType<typeof morePages>) {
+  await settle();
+  more.rename();
+  await putUser(qc, user(12, "renamed"));
+  await settle();
+  more.answer();
+  await settle();
+}
+
+/** The pages after the first loaded, then the next one asked for: it is under way. */
+async function nextPageUnderWay(qc: QueryClient, retry = 0) {
+  const more = morePages(qc, retry);
+  await settle();
+  more.answer();
+  await settle();
+  void more.observer.fetchNextPage();
+  await settle();
+  return more;
+}
+
+// A read of the pages after the first that left before the change and comes after its answer
+// would replace every page, the row the answer put there too: it is read again instead, or, a
+// read of the next page, it is let come and the row is put again in what it brought (#384).
+describe("a row of the user is not put back as it was by a read of the pages after the first under way", () => {
+  it("their first read", async () => {
+    const qc = new QueryClient();
+    const more = morePages(qc);
+    await changeWhileRead(qc, more);
+    expect(more.nameOf12()).toBe("renamed");
+    expect(more.asked()).toBe(2);
+    more.stop();
+  });
+
+  it("a read of them again", async () => {
+    const qc = new QueryClient();
+    const more = morePages(qc);
+    await settle();
+    more.answer();
+    await settle();
+    void more.observer.refetch();
+    await changeWhileRead(qc, more);
+    expect(more.nameOf12()).toBe("renamed");
+    expect(more.asked()).toBe(3);
+    more.stop();
+  });
+
+  it("the read of the next page, which goes on and comes with the pages as they were when it was asked for", async () => {
+    const qc = new QueryClient();
+    const more = await nextPageUnderWay(qc);
+    await changeWhileRead(qc, more);
+    expect(more.nameOf12()).toBe("renamed");
+    // The next page came without the button pressed again, and no page was read twice.
+    expect(more.ids()).toEqual([13, 12, 11, 10, 9, 8]);
+    expect(more.asked()).toBe(2);
+    expect(qc.getQueryCache().hasListeners()).toBe(false);
+    more.stop();
+  });
+
+  it("the read of the next page under two changes, one of a row of that page", async () => {
+    const qc = new QueryClient();
+    const more = await nextPageUnderWay(qc);
+    more.rename(12);
+    await putUser(qc, user(12, "renamed"));
+    more.rename(9);
+    await putUser(qc, user(9, "renamed"));
+    more.answer();
+    await settle();
+    expect([more.nameOf(12), more.nameOf(9)]).toEqual(["renamed", "renamed"]);
+    expect(more.asked()).toBe(2);
+    expect(qc.getQueryCache().hasListeners()).toBe(false);
+    more.stop();
+  });
+
+  it("the read of the next page under two changes of one client, the later one kept", async () => {
+    const qc = new QueryClient();
+    const more = await nextPageUnderWay(qc);
+    more.rename(12, "first");
+    await putUser(qc, user(12, "first"));
+    more.rename(12, "second");
+    await putUser(qc, user(12, "second"));
+    more.answer();
+    await settle();
+    expect(more.nameOf12()).toBe("second");
+    expect(more.ids()).toEqual([13, 12, 11, 10, 9, 8]);
+    expect(qc.getQueryCache().hasListeners()).toBe(false);
+    more.stop();
+  });
+});
+
+describe("a row of the user changed while the next page is read, the read under way", () => {
+  it("the read of the next page asked for again while the change is put, which comes with the row too", async () => {
+    const qc = new QueryClient();
+    const more = await nextPageUnderWay(qc);
+    more.rename();
+    const put = putUser(qc, user(12, "renamed"));
+    // Asked for once more before the row is written: this read takes the pages as they were.
+    void more.observer.fetchNextPage();
+    await put;
+    await settle();
+    more.answer();
+    await settle();
+    expect(more.nameOf12()).toBe("renamed");
+    expect(more.ids()).toEqual([13, 12, 11, 10, 9, 8]);
+    expect(qc.getQueryCache().hasListeners()).toBe(false);
+    more.stop();
+  });
+
+  it("a read of the next page waiting to try again while the tab is hidden, which goes on with the row", async () => {
+    const qc = new QueryClient();
+    qc.mount();
+    focusManager.setFocused(false);
+    try {
+      const more = await nextPageUnderWay(qc, 1);
+      // The first try fails; the tab is hidden, so the second one waits for it.
+      more.fail();
       await settle();
+      await settle();
+      expect(qc.getQueryCache().find({ queryKey: qk.usersMore(filter, 3) })?.state.fetchStatus).toBe("paused");
       more.rename();
       await putUser(qc, user(12, "renamed"));
+      focusManager.setFocused(true);
       await settle();
       more.answer();
       await settle();
+      expect(more.nameOf12()).toBe("renamed");
+      expect(more.ids()).toEqual([13, 12, 11, 10, 9, 8]);
+      expect(qc.getQueryCache().hasListeners()).toBe(false);
+      more.stop();
+    } finally {
+      focusManager.setFocused(undefined);
+      qc.unmount();
     }
+  });
 
-    it("their first read", async () => {
-      const qc = new QueryClient();
-      const more = morePages(qc);
-      await changeWhileRead(qc, more);
-      expect(more.nameOf12()).toBe("renamed");
-      expect(more.asked()).toBe(2);
-      more.stop();
-    });
+  it("a read of the next page left with the users page, which keeps the row as put", async () => {
+    const qc = new QueryClient();
+    const more = await nextPageUnderWay(qc);
+    more.rename();
+    await putUser(qc, user(12, "renamed"));
+    // The page is left: its read is called off, and its late answer goes nowhere.
+    more.stop();
+    await settle();
+    more.answer();
+    await settle();
+    expect(more.nameOf12()).toBe("renamed");
+    expect(more.ids()).toEqual([13, 12, 11]);
+    expect(qc.getQueryCache().hasListeners()).toBe(false);
+  });
 
-    it("a read of them again", async () => {
-      const qc = new QueryClient();
-      const more = morePages(qc);
-      await settle();
-      more.answer();
-      await settle();
-      void more.observer.refetch();
-      await changeWhileRead(qc, more);
-      expect(more.nameOf12()).toBe("renamed");
-      expect(more.asked()).toBe(3);
-      more.stop();
-    });
+  it("a read of the next page that another read replaces, which brings the rows as they are now", async () => {
+    const qc = new QueryClient();
+    const more = await nextPageUnderWay(qc);
+    more.rename();
+    await putUser(qc, user(12, "renamed"));
+    // Renamed once more elsewhere, then the loaded pages are read again (the first page ends
+    // elsewhere): that read calls the next page off and brings the name as it is now.
+    more.rename(12, "renamed again");
+    void more.observer.refetch();
+    await settle();
+    more.answer();
+    await settle();
+    expect(more.nameOf12()).toBe("renamed again");
+    expect(more.ids()).toEqual([13, 12, 11]);
+    expect(qc.getQueryCache().hasListeners()).toBe(false);
+    more.stop();
+  });
 
-    it("the read of the next page, which comes with the pages as they were when it was asked for", async () => {
-      const qc = new QueryClient();
-      const more = morePages(qc);
-      await settle();
-      more.answer();
-      await settle();
-      void more.observer.fetchNextPage();
-      await changeWhileRead(qc, more);
-      expect(more.nameOf12()).toBe("renamed");
-      // The next page is asked for again by the button, which stays.
-      expect(more.observer.getCurrentResult().hasNextPage).toBe(true);
-      more.stop();
-    });
+  it("a read of the next page that fails, which leaves the row as put and the button", async () => {
+    const qc = new QueryClient();
+    const more = await nextPageUnderWay(qc);
+    more.rename();
+    await putUser(qc, user(12, "renamed"));
+    more.fail();
+    await settle();
+    expect(more.nameOf12()).toBe("renamed");
+    expect(more.ids()).toEqual([13, 12, 11]);
+    expect(more.observer.getCurrentResult().hasNextPage).toBe(true);
+    expect(qc.getQueryCache().hasListeners()).toBe(false);
+    more.stop();
   });
 });
 

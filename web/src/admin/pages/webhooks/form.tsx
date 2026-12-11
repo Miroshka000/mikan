@@ -2,7 +2,7 @@
 // shows a new secret once, and the question before a secret is replaced or an address deleted.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, ExternalLink, KeyRound, RefreshCw, Trash2 } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import type { FormEvent } from "react";
 import { api, errorText, unwrap } from "../../../api/client";
 import { Drawer, DrawerFooter, useConfirmAction } from "../../../components/overlay";
 import { Button, Field, Segmented, Skeleton } from "../../../components/ui";
@@ -10,9 +10,11 @@ import { SwitchRow } from "../../../components/switch";
 import { useToast } from "../../../components/toast";
 import { t } from "../../../i18n";
 import { useCopy } from "../../../lib/copy";
+import { useFields, type FieldSetters } from "../../../lib/draft";
 import { fieldErrors } from "../../../lib/fields";
 import { dateShort } from "../../../lib/format";
 import { docsPage, eventLabel, groupedTypes, webhookKeys, type Webhook } from "./common";
+import { canSave, eventsError, formOf, webhookBody, type WebhookBody, type WebhookForm } from "./form-model";
 
 /** A secret that was just made, shown once: the panel keeps it only to sign with. */
 export type MadeSecret = { secret: string; name: string };
@@ -36,30 +38,72 @@ function useEventTypes(enabled: boolean) {
 export function WebhookDrawer({ target, open, onClose, onClosed, onSecret }: { target: Webhook | "new"; open: boolean; onClose: () => void; onClosed: () => void; onSecret: (s: MadeSecret) => void }) {
   const edited = target === "new" ? null : target;
   const types = useEventTypes(open);
-  const [name, setName] = useState(edited?.name ?? "");
-  const [url, setUrl] = useState(edited?.url ?? "");
-  const [all, setAll] = useState(!edited || edited.events.length === 0);
-  const [picked, setPicked] = useState<Set<string>>(() => new Set(edited?.events ?? []));
-  const [enabled, setEnabled] = useState(edited?.enabled ?? true);
-  const [allowLocal, setAllowLocal] = useState(edited?.allow_local ?? false);
+  const [form, set] = useFields(() => formOf(edited));
 
   const save = useSaveWebhook(edited, onSecret);
 
   const errors = fieldErrors(save.error);
+  const savable = canSave(form);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     // The call's own onSuccess shuts the drawer: it is dropped with this opening, so a late answer
     // leaves alone a drawer opened since.
-    if (canSave && !save.isPending) save.mutate({ name: name.trim(), url: url.trim(), events: all ? [] : [...picked], enabled, allow_local: allowLocal }, { onSuccess: onClose });
+    if (savable && !save.isPending) save.mutate(webhookBody(form), { onSuccess: onClose });
   };
-  const canSave = name.trim() !== "" && url.trim() !== "" && (all || picked.size > 0);
-  const toggle = (type: string) =>
-    setPicked((p) => {
-      const next = new Set(p);
-      if (!next.delete(type)) next.add(type);
-      return next;
-    });
 
+  const { rotating, deleting } = useAddressActions(onSecret, onClose);
+
+  return (
+    <>
+      <Drawer
+        open={open}
+        onOpenChange={(v) => !v && onClose()}
+        onClosed={onClosed}
+        title={edited ? t("webhooks.editTitle") : t("webhooks.newTitle")}
+        footer={
+          <DrawerFooter form="webhook-form" onCancel={onClose} loading={save.isPending} disabled={!savable}>
+            {edited ? t("common.save") : t("webhooks.create")}
+          </DrawerFooter>
+        }
+      >
+        <form id="webhook-form" onSubmit={submit} className="pt-5" noValidate>
+          {save.error && Object.keys(errors).length === 0 ? (
+            <div className="banner err mb-4" role="alert">
+              {errorText(save.error)}
+            </div>
+          ) : null}
+          <AddressFields form={form} set={set} errors={errors} />
+          <EventsField form={form} set={set} types={types} refused={errors.events} fromNow={!!edited} />
+          <SwitchRow label={t("webhooks.enabled")} sub={t("webhooks.enabledSub")} checked={form.enabled} onChange={set.enabled} />
+          <SwitchRow label={t("webhooks.allowLocal")} sub={t("webhooks.allowLocalSub")} warn checked={form.allowLocal} onChange={set.allowLocal} />
+        </form>
+        {edited ? <SecretAndDelete edited={edited} onRotate={() => rotating.ask(edited)} onDelete={() => deleting.ask(edited)} /> : null}
+      </Drawer>
+      {rotating.dialog}
+      {deleting.dialog}
+    </>
+  );
+}
+
+/** The save of the form: a new address is made (its secret is shown, whatever is open by then), an old one changed. */
+function useSaveWebhook(edited: Webhook | null, onSecret: (s: MadeSecret) => void) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  return useMutation({
+    mutationFn: async (body: WebhookBody): Promise<{ secret?: string }> =>
+      edited
+        ? unwrap(api.PATCH("/api/v1/webhooks/{id}", { params: { path: { id: edited.id } }, body })).then(() => ({}))
+        : unwrap(api.POST("/api/v1/webhooks", { body })),
+    onSuccess: (r, body) => {
+      void qc.invalidateQueries({ queryKey: webhookKeys.all });
+      if (r.secret) onSecret({ secret: r.secret, name: body.name });
+      else toast.ok(t("webhooks.saved"));
+    },
+  });
+}
+
+/** The questions before a saved address gets a new secret or is deleted; either, once done, shuts the drawer. */
+function useAddressActions(onSecret: (s: MadeSecret) => void, onClose: () => void) {
   const rotating = useConfirmAction({
     mutationFn: (w: Webhook) => unwrap(api.POST("/api/v1/webhooks/{id}/secret", { params: { path: { id: w.id } } })),
     invalidate: [webhookKeys.all],
@@ -81,106 +125,59 @@ export function WebhookDrawer({ target, open, onClose, onClosed, onSecret }: { t
     confirm: t("webhooks.delete"),
     danger: true,
   });
+  return { rotating, deleting };
+}
 
+/** The address's name and where its events go. */
+function AddressFields({ form, set, errors }: { form: WebhookForm; set: FieldSetters<WebhookForm>; errors: Record<string, string> }) {
   return (
     <>
-      <Drawer
-        open={open}
-        onOpenChange={(v) => !v && onClose()}
-        onClosed={onClosed}
-        title={edited ? t("webhooks.editTitle") : t("webhooks.newTitle")}
-        footer={
-          <DrawerFooter form="webhook-form" onCancel={onClose} loading={save.isPending} disabled={!canSave}>
-            {edited ? t("common.save") : t("webhooks.create")}
-          </DrawerFooter>
-        }
-      >
-        <form id="webhook-form" onSubmit={submit} className="pt-5" noValidate>
-          {save.error && Object.keys(errors).length === 0 ? (
-            <div className="banner err mb-4" role="alert">
-              {errorText(save.error)}
-            </div>
-          ) : null}
-          <Field label={t("webhooks.name")} htmlFor="wh-name" hint={t("webhooks.nameHint")} error={errors.name}>
-            <input id="wh-name" className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder={t("webhooks.namePlaceholder")} autoComplete="off" aria-invalid={!!errors.name} />
-          </Field>
-          <Field label={t("webhooks.url")} htmlFor="wh-url" hint={t("webhooks.urlHint")} error={errors.url}>
-            <input
-              id="wh-url"
-              className="input mono"
-              type="url"
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-              maxLength={2048}
-              placeholder="https://example.com/mikan-webhook"
-              autoComplete="off"
-              autoCapitalize="off"
-              spellCheck={false}
-              aria-invalid={!!errors.url}
-            />
-          </Field>
-          <Field label={t("webhooks.eventsLabel")} hint={all ? t("webhooks.eventsAllHint") : t("webhooks.eventsChosenHint")} error={errors.events ?? (!all && picked.size === 0 ? t("webhooks.eventsNone") : undefined)}>
-            <Segmented
-              label={t("webhooks.eventsLabel")}
-              value={all ? "all" : "chosen"}
-              onChange={(v) => setAll(v === "all")}
-              options={[
-                { value: "all", label: t("webhooks.eventsAll") },
-                { value: "chosen", label: t("webhooks.eventsChosen") },
-              ]}
-            />
-          </Field>
-          {all ? null : (
-            <EventPicker types={types} picked={picked} onToggle={toggle} fromNow={!!edited} />
-          )}
-          <SwitchRow label={t("webhooks.enabled")} sub={t("webhooks.enabledSub")} checked={enabled} onChange={setEnabled} />
-          <SwitchRow label={t("webhooks.allowLocal")} sub={t("webhooks.allowLocalSub")} warn checked={allowLocal} onChange={setAllowLocal} />
-        </form>
-        {edited ? (
-          <div className="mt-4 flex flex-col gap-4 border-t border-[var(--hairline)] pt-4">
-            <div>
-              <div className="text-[13px] font-medium">{t("webhooks.secretTitle")}</div>
-              <div className="panel-soft mt-2 flex flex-wrap items-center justify-between gap-3 p-3">
-                <div className="min-w-0 text-[13px]">
-                  <div className="mono">{t("webhooks.secretNow", { hint: edited.secret_hint, date: dateShort(edited.secret_at) })}</div>
-                  <p className="mt-1 text-xs text-[var(--ink-500)]">{t("webhooks.secretNote")}</p>
-                </div>
-                <Button size="sm" onClick={() => rotating.ask(edited)}>
-                  <RefreshCw size={16} aria-hidden /> {t("webhooks.rotate")}
-                </Button>
-              </div>
-            </div>
-            <div>
-              <Button variant="danger" size="sm" onClick={() => deleting.ask(edited)}>
-                <Trash2 size={16} aria-hidden /> {t("webhooks.delete")}
-              </Button>
-            </div>
-          </div>
-        ) : null}
-      </Drawer>
-      {rotating.dialog}
-      {deleting.dialog}
+      <Field label={t("webhooks.name")} htmlFor="wh-name" hint={t("webhooks.nameHint")} error={errors.name}>
+        <input id="wh-name" className="input" value={form.name} onChange={(e) => set.name(e.target.value)} maxLength={60} placeholder={t("webhooks.namePlaceholder")} autoComplete="off" aria-invalid={!!errors.name} />
+      </Field>
+      <Field label={t("webhooks.url")} htmlFor="wh-url" hint={t("webhooks.urlHint")} error={errors.url}>
+        <input
+          id="wh-url"
+          className="input mono"
+          type="url"
+          value={form.url}
+          onChange={(e) => set.url(e.target.value)}
+          maxLength={2048}
+          placeholder="https://example.com/mikan-webhook"
+          autoComplete="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          aria-invalid={!!errors.url}
+        />
+      </Field>
     </>
   );
 }
 
-type Body = { name: string; url: string; events: string[]; enabled: boolean; allow_local: boolean };
-
-/** The save of the form: a new address is made (its secret is shown, whatever is open by then), an old one changed. */
-function useSaveWebhook(edited: Webhook | null, onSecret: (s: MadeSecret) => void) {
-  const qc = useQueryClient();
-  const toast = useToast();
-  return useMutation({
-    mutationFn: async (body: Body): Promise<{ secret?: string }> =>
-      edited
-        ? unwrap(api.PATCH("/api/v1/webhooks/{id}", { params: { path: { id: edited.id } }, body })).then(() => ({}))
-        : unwrap(api.POST("/api/v1/webhooks", { body })),
-    onSuccess: (r, body) => {
-      void qc.invalidateQueries({ queryKey: webhookKeys.all });
-      if (r.secret) onSecret({ secret: r.secret, name: body.name });
-      else toast.ok(t("webhooks.saved"));
-    },
-  });
+/** Which events the address is told of: every one, or those picked from the list. */
+function EventsField({ form, set, types, refused, fromNow }: { form: WebhookForm; set: FieldSetters<WebhookForm>; types: ReturnType<typeof useEventTypes>; refused: string | undefined; fromNow: boolean }) {
+  const toggle = (type: string) =>
+    set.picked((p) => {
+      const next = new Set(p);
+      if (!next.delete(type)) next.add(type);
+      return next;
+    });
+  return (
+    <>
+      <Field label={t("webhooks.eventsLabel")} hint={form.all ? t("webhooks.eventsAllHint") : t("webhooks.eventsChosenHint")} error={eventsError(form, refused)}>
+        <Segmented
+          label={t("webhooks.eventsLabel")}
+          value={form.all ? "all" : "chosen"}
+          onChange={(v) => set.all(v === "all")}
+          options={[
+            { value: "all", label: t("webhooks.eventsAll") },
+            { value: "chosen", label: t("webhooks.eventsChosen") },
+          ]}
+        />
+      </Field>
+      {form.all ? null : <EventPicker types={types} picked={form.picked} onToggle={toggle} fromNow={fromNow} />}
+    </>
+  );
 }
 
 /** The events to choose from, by what they are about; with a type the panel gains later, its own name. */
@@ -212,6 +209,31 @@ function EventPicker({ types, picked, onToggle, fromNow }: { types: ReturnType<t
         </fieldset>
       ))}
       {fromNow ? <p className="text-xs text-[var(--ink-500)]">{t("webhooks.eventsFromNow")}</p> : null}
+    </div>
+  );
+}
+
+/** A saved address's secret, with the way to make a new one, and the way to delete the address. */
+function SecretAndDelete({ edited, onRotate, onDelete }: { edited: Webhook; onRotate: () => void; onDelete: () => void }) {
+  return (
+    <div className="mt-4 flex flex-col gap-4 border-t border-[var(--hairline)] pt-4">
+      <div>
+        <div className="text-[13px] font-medium">{t("webhooks.secretTitle")}</div>
+        <div className="panel-soft mt-2 flex flex-wrap items-center justify-between gap-3 p-3">
+          <div className="min-w-0 text-[13px]">
+            <div className="mono">{t("webhooks.secretNow", { hint: edited.secret_hint, date: dateShort(edited.secret_at) })}</div>
+            <p className="mt-1 text-xs text-[var(--ink-500)]">{t("webhooks.secretNote")}</p>
+          </div>
+          <Button size="sm" onClick={onRotate}>
+            <RefreshCw size={16} aria-hidden /> {t("webhooks.rotate")}
+          </Button>
+        </div>
+      </div>
+      <div>
+        <Button variant="danger" size="sm" onClick={onDelete}>
+          <Trash2 size={16} aria-hidden /> {t("webhooks.delete")}
+        </Button>
+      </div>
     </div>
   );
 }

@@ -1,6 +1,7 @@
-// What each page keeps in its URL. Kept apart from the pages: the router checks the search
-// of a route before its (lazy) page is loaded, so these must not pull the pages into the
-// first chunk.
+// What each page keeps in its URL, and what each route takes from its address (the router's
+// validateSearch): the values its page knows; anything else a hand-made or an old link brings
+// is dropped. Kept apart from the pages: the router checks the search of a route before its
+// (lazy) page is loaded, so these must not pull the pages into the first chunk.
 import type { User } from "../api/client";
 
 /** An id in the address: a whole number from 1; anything else is none. */
@@ -11,6 +12,11 @@ export function positiveId(v: unknown): number | undefined {
 /** A filter of the users' list that is "none" or an id; anything else is no filter. */
 export function noneOrId(v: unknown): number | "none" | undefined {
   return v === "none" ? "none" : positiveId(v);
+}
+
+/** A flag in the address: true, as a value or as text; anything else is none. */
+function flag(v: unknown): true | undefined {
+  return v === true || v === "true" ? true : undefined;
 }
 
 export const USER_STATES = ["all", "active", "expiring", "limited", "expired", "disabled"] as const;
@@ -85,3 +91,89 @@ export type DiagSearch = { tab?: (typeof DIAG_TABS)[number]; source?: string };
 
 /** The operator's entry page: `ended` after a link that stopped working under them. */
 export type SupportSearch = { ended?: true };
+
+/** The sign-in page's address: where to go once signed in. */
+export function loginSearch(s: Record<string, unknown>): { next?: string } {
+  return { next: typeof s.next === "string" ? s.next : undefined };
+}
+
+export function supportSearch(s: Record<string, unknown>): SupportSearch {
+  return { ended: flag(s.ended) };
+}
+
+export function usersSearch(s: Record<string, unknown>): UsersSearch {
+  return {
+    state: USER_STATES.includes(s.state as (typeof USER_STATES)[number]) ? (s.state as UsersSearch["state"]) : "all",
+    q: typeof s.q === "string" ? s.q : "",
+    user: positiveId(s.user),
+    create: flag(s.create),
+    // A folder or a group is "none" or an id; anything else in a hand-made link is dropped.
+    folder: noneOrId(s.folder),
+    group: noneOrId(s.group),
+    source: USER_SOURCES.includes(s.source as (typeof USER_SOURCES)[number]) && s.source !== "all" ? (s.source as UsersSearch["source"]) : undefined,
+    hidden: s.hidden === "show" || s.hidden === "only" ? s.hidden : undefined,
+  };
+}
+
+export function tariffsSearch(s: Record<string, unknown>): TariffsSearch {
+  return {
+    tab: TARIFF_TABS.includes(s.tab as TariffsSearch["tab"]) ? (s.tab as TariffsSearch["tab"]) : "tariffs",
+  };
+}
+
+/** The servers page's address: the view, and the routing's own places only in the routing view. */
+export function nodesSearch(s: Record<string, unknown>): NodesSearch {
+  const view = s.view === "topology" || s.view === "routing" ? s.view : undefined;
+  const routing = view === "routing";
+  return {
+    node: positiveId(s.node),
+    add: flag(s.add),
+    view,
+    rtab: routing && ROUTING_TABS.includes(s.rtab as RoutingTab) && s.rtab !== "profiles" ? (s.rtab as NodesSearch["rtab"]) : undefined,
+    profile: routing ? positiveId(s.profile) : undefined,
+    rule: routing ? positiveId(s.rule) : undefined,
+  };
+}
+
+export function diagSearch(s: Record<string, unknown>): DiagSearch {
+  return {
+    tab: DIAG_TABS.includes(s.tab as (typeof DIAG_TABS)[number]) && s.tab !== "logs" ? (s.tab as DiagSearch["tab"]) : undefined,
+    source: typeof s.source === "string" && /^(panel|node:\d{1,9})$/.test(s.source) && s.source !== "panel" ? s.source : undefined,
+  };
+}
+
+export function settingsSearch(s: Record<string, unknown>): SettingsSearch {
+  // Sections that moved keep their old links working: the Clash rules are a part of the
+  // routing now, its old simple view is the mode, the own YAML is a subscription
+  // template, the torrent blocker is an addon (its link goes on in the route's beforeLoad).
+  if (s.tab === "rules") return { tab: "routing", part: "rules" };
+  if (s.tab === "routing" && s.part === "simple") return { tab: "routing", part: "mode" };
+  if (s.tab === "routing" && s.part === "yaml") return { tab: "subscription", part: "templates" };
+  if (s.tab === "routing" && s.part === "torrent") return { tab: "routing", part: "torrent" };
+  const tab = SETTINGS_TABS.includes(s.tab as SettingsSearch["tab"]) ? (s.tab as SettingsSearch["tab"]) : "general";
+  const parts: readonly string[] | undefined = (SETTINGS_PARTS as Record<string, readonly string[]>)[tab];
+  // The page's editor edits a group's own page with the group's id; any other tab has none.
+  const group = tab === "page" ? noneOrId(s.group) : undefined;
+  return { tab, part: parts && typeof s.part === "string" && parts.includes(s.part) ? s.part : undefined, group: typeof group === "number" ? group : undefined };
+}
+
+export function addonsSearch(s: Record<string, unknown>): AddonsSearch {
+  return {
+    tab: ADDON_TABS.includes(s.tab as (typeof ADDON_TABS)[number]) && s.tab !== "installed" ? (s.tab as AddonsSearch["tab"]) : undefined,
+    q: typeof s.q === "string" && s.q.trim() ? s.q.slice(0, 100) : undefined,
+    kind: ADDON_KINDS.includes(s.kind as (typeof ADDON_KINDS)[number]) ? (s.kind as AddonsSearch["kind"]) : undefined,
+  };
+}
+
+export function telegramSearch(s: Record<string, unknown>): TelegramSearch {
+  return {
+    tab: TELEGRAM_TABS.includes(s.tab as TelegramSearch["tab"]) ? (s.tab as TelegramSearch["tab"]) : "connect",
+  };
+}
+
+export function paymentsSearch(s: Record<string, unknown>): PaymentsSearch {
+  return {
+    tab: PAYMENT_TABS.includes(s.tab as (typeof PAYMENT_TABS)[number]) ? (s.tab as PaymentsSearch["tab"]) : undefined,
+    promo: PROMO_TABS.includes(s.promo as (typeof PROMO_TABS)[number]) ? (s.promo as PaymentsSearch["promo"]) : undefined,
+  };
+}

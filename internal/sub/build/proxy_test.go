@@ -233,8 +233,8 @@ func TestCDNClients(t *testing.T) {
 	}
 }
 
-// The protocols of mihomo's newer cores have no share link, save Mieru's own; Shadowsocks has
-// an ss:// link, with the user's own key next to the server's.
+// The protocols of mihomo's newer cores have no share link, save Mieru's own and SMProxy's
+// ShadowQUIC; Shadowsocks has an ss:// link, with the user's own key next to the server's.
 func TestExtraTypes(t *testing.T) {
 	key := make([]byte, 16)
 	if _, err := rand.Read(key); err != nil {
@@ -257,7 +257,8 @@ func TestExtraTypes(t *testing.T) {
 			}
 		},
 		"type: shadowquic\njls-upstream: {addr: www.google.com:443, sni: www.google.com}\nalpn: [h3]\n": func(m map[string]any, link string) {
-			if m["type"] != "shadowquic" || m["username"] != "s000001" || m["password"] != "S3cr3t+/=" || m["sni"] != "www.google.com" || m["udp"] != true || link != "" {
+			// SMProxy's link: the JLS site's name its one parameter.
+			if m["type"] != "shadowquic" || m["username"] != "s000001" || m["password"] != "S3cr3t+/=" || m["sni"] != "www.google.com" || m["udp"] != true || link != "shadowquic://s000001:S3cr3t+%2F=@vpn.example.com:4443?sni=www.google.com#X" {
 				t.Errorf("shadowquic client: %v %s", m, link)
 			}
 			if a, _ := m["alpn"].([]string); len(a) != 1 || a[0] != "h3" {

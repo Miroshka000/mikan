@@ -913,6 +913,54 @@ func (q *Queries) ListRoutingRulesNaming(ctx context.Context, arg ListRoutingRul
 	return items, nil
 }
 
+const listTransitRuleTargets = `-- name: ListTransitRuleTargets :many
+SELECT np.node_id, r.id AS rule_id, r.target_kind, r.target_id::bigint AS target_id, r.match_json
+FROM node_routing_profiles np
+JOIN node_relays nr ON nr.node_id = np.node_id
+JOIN routing_rules r ON r.profile_id = np.profile_id
+WHERE nr.rules <> 0 AND np.enabled AND r.enabled AND r.target_kind IN ('node', 'group')
+ORDER BY np.node_id, np.sort, r.sort, r.id
+`
+
+type ListTransitRuleTargetsRow struct {
+	NodeID     int64
+	RuleID     int64
+	TargetKind string
+	TargetID   int64
+	MatchJson  string
+}
+
+// ListRoutingRuleTargets of the nodes whose relay takes their rules (node_relays.rules), with
+// the rules' matches: domain.TransitRule keeps those that take the traffic of other nodes.
+func (q *Queries) ListTransitRuleTargets(ctx context.Context) ([]ListTransitRuleTargetsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listTransitRuleTargets)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTransitRuleTargetsRow{}
+	for rows.Next() {
+		var i ListTransitRuleTargetsRow
+		if err := rows.Scan(
+			&i.NodeID,
+			&i.RuleID,
+			&i.TargetKind,
+			&i.TargetID,
+			&i.MatchJson,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const renumberProfileRoutingRules = `-- name: RenumberProfileRoutingRules :exec
 UPDATE routing_rules r SET sort = o.n
 FROM (SELECT x.id, row_number() OVER (ORDER BY x.sort, x.id) AS n FROM routing_rules x WHERE x.profile_id = $1) o

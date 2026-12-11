@@ -1,9 +1,11 @@
 import { Hourglass, Laptop, Layers, Pencil, Smartphone } from "lucide-react";
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { Button, Pill } from "../components/ui";
 import { t, tMaybe } from "../i18n";
 import { DEVICE_NAME_MAX, desktopOS, deviceDetails, deviceLabel, reportedName } from "../lib/devices";
-import { ago, bytes, dateShort, period, time } from "../lib/format";
+import { ago, bytes } from "../lib/format";
+import { deviceRules, devicesNote, pause, unbindAfterText, type DeviceRules } from "./devices-model";
+import { useDeviceActions, type DeviceActions } from "./devices-state";
 import { postJSON } from "./net";
 import type { Device, Info } from "./types";
 import { serverNow } from "../lib/now";
@@ -80,81 +82,81 @@ function RenameForm({ d, subURL, onDone }: { d: Device; subURL: string; onDone: 
   );
 }
 
-/** A pause in hours, whole days as days. */
-function pause(hours: number): string {
-  return hours % 24 === 0 ? t("sub.periodDays", { n: hours / 24 }) : t("sub.pauseHours", { n: hours });
+/** The question before a device is unbound: it disconnects at once, and when it may connect again. */
+function UnbindConfirm({ d, name, returnHours, actions }: { d: Device; name: string; returnHours: number; actions: DeviceActions }) {
+  return (
+    <div className="mt-2 rounded-2xl bg-[var(--hover)] p-3" role="group" aria-label={t("sub.unbindLabel", { name })}>
+      <p className="text-[13px] text-[var(--ink-700)]">{t("sub.unbindWarn")}</p>
+      {returnHours !== 0 && !d.shared ? (
+        <p className="mt-1 text-[13px] font-medium text-[var(--ink-800)]">
+          {returnHours < 0 ? t("sub.unbindWarnNever") : t("sub.unbindWarnReturn", { pause: pause(returnHours) })}
+        </p>
+      ) : null}
+      <div className="mt-2 flex justify-end gap-2">
+        <Button variant="ghost" size="sm" disabled={actions.busy} autoFocus onClick={actions.cancel}>
+          {t("common.cancel")}
+        </Button>
+        <Button variant="danger-solid" size="sm" loading={actions.busy} onClick={() => void actions.unbind(d.id)}>
+          {t("sub.unbindYes")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** A device's row: its icon, its name and what its app reported, the buttons to rename and unbind it, and the form or the question they open. */
+function DeviceItem({ d, subURL, rules, actions }: { d: Device; subURL: string; rules: DeviceRules; actions: DeviceActions }) {
+  const name = deviceName(d);
+  const meta = deviceDetails(d, !d.shared);
+  const renaming = actions.renaming === d.id;
+  const asked = actions.confirm === d.id;
+  return (
+    <li className="py-2">
+      <div className="grid grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-3">
+        <span className="grid h-10 w-10 place-items-center rounded-xl border border-[var(--hairline)] bg-[var(--surface-solid)] text-[var(--ink-600)]" aria-hidden>
+          {d.shared ? <Layers size={18} /> : desktopOS.test(d.os) ? <Laptop size={18} /> : <Smartphone size={18} />}
+        </span>
+        <div className="min-w-0">
+          <div className="truncate text-sm font-semibold">{name}</div>
+          <div className="text-xs break-words text-[var(--ink-500)]">
+            {meta ? `${meta} · ` : ""}
+            {d.used ? `${bytes(d.used)} · ` : ""}
+            {ago(d.last_seen)}
+          </div>
+        </div>
+        {asked ? null : (
+          <div className="flex items-center gap-1">
+            <button
+              id={`rename-${d.id}`}
+              type="button"
+              className="icon-btn"
+              aria-label={t("sub.renameLabel", { name })}
+              aria-expanded={renaming}
+              title={t("sub.rename")}
+              onClick={() => actions.toggleRename(d.id)}
+            >
+              <Pencil size={16} aria-hidden />
+            </button>
+            {rules.wait || rules.off ? null : (
+              <Button id={`unbind-${d.id}`} size="sm" disabled={actions.busy} onClick={() => actions.ask(d.id)} aria-label={t("sub.unbindLabel", { name })}>
+                {t("sub.unbind")}
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+      {renaming ? <RenameForm d={d} subURL={subURL} onDone={(saved) => void actions.doneRenaming(d.id, saved)} /> : null}
+      {asked ? <UnbindConfirm d={d} name={name} returnHours={rules.returnHours} actions={actions} /> : null}
+    </li>
+  );
 }
 
 /** The subscriber's own devices: each holds a place; they unbind them within the admin's rules. */
 export function Devices({ info, subURL, reload, title }: { info: Info; subURL: string; reload: () => Promise<void>; title?: string }) {
-  const [confirm, setConfirm] = useState<number | null>(null);
-  const [renaming, setRenaming] = useState<number | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  // The button that opened the confirmation: focus goes back to it, not to the page's top.
-  const opener = useRef<number | null>(null);
+  const actions = useDeviceActions(subURL, reload);
   const list = info.devices ?? [];
-  // The online mode has no places to run out of: the limit is for devices connected at once.
-  const online = info.device_mode === "online";
-  const full = !online && info.device_limit > 0 && list.length >= info.device_limit;
-  const wait = info.unbind_after && new Date(info.unbind_after).getTime() > serverNow() ? info.unbind_after : "";
-  const returnHours = info.return_hours ?? 0;
-  const left = info.unbinds_left ?? -1;
-  // Only the admin unbinds: no buttons, and the note says whom to ask.
-  const off = !!info.unbind_off;
-  const note = [
-    t("sub.devicesNote"),
-    online ? t("sub.devicesNoteOnline") : "",
-    off ? t("sub.unbindOff") : "",
-    !off && left >= 0 && !wait ? t("sub.unbindLeft", { left, limit: info.unbind_limit ?? 0, period: period(info.unbind_days ?? 1) }) : "",
-    !off && returnHours > 0 ? t("sub.returnNote", { pause: pause(returnHours) }) : "",
-    !off && returnHours < 0 ? t("sub.returnNever") : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
-
-  useEffect(() => {
-    if (confirm !== null || opener.current === null) return;
-    // Cancelled: the button is back, give it the focus again.
-    document.getElementById(`unbind-${opener.current}`)?.focus();
-    opener.current = null;
-  }, [confirm]);
-
-  const ask = (id: number) => {
-    opener.current = id;
-    setRenaming(null);
-    setConfirm(id);
-  };
-
-  const doneRenaming = async (id: number, saved: boolean) => {
-    if (saved) await reload();
-    setRenaming(null);
-    document.getElementById(`rename-${id}`)?.focus();
-  };
-
-  const unbind = async (id: number) => {
-    setBusy(true);
-    setError("");
-    try {
-      const r = await postJSON<{ unbind_after: string }>(`${subURL}/devices/${id}/unbind`);
-      if (r.status === 429) {
-        const b = r.data;
-        setError(b.unbind_after ? t("sub.unbindAfter", { date: dateShort(b.unbind_after), time: time(b.unbind_after) }) : t("sub.unbindFailed"));
-      } else if (!r.ok) {
-        setError(t("sub.unbindFailed"));
-      }
-      // The device is gone from the list (or the answer says why not): focus the heading
-      // once the list is back, a button that no longer exists cannot keep it.
-      opener.current = null;
-      setConfirm(null);
-      await reload();
-      document.getElementById("devices-title")?.focus();
-    } catch {
-      setError(t("sub.unbindFailed"));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const rules = deviceRules(info, serverNow());
+  const { online, full, wait } = rules;
 
   return (
     <section className="glass sub-card p-4" aria-labelledby="devices-title">
@@ -172,7 +174,7 @@ export function Devices({ info, subURL, reload, title }: { info: Info; subURL: s
           <Hourglass size={18} className="mt-0.5 shrink-0 text-[var(--mikan-600)]" aria-hidden />
           <div className="text-[13px]">
             <p className="font-medium text-[var(--ink-800)]">{t("sub.unbindLimitTitle")}</p>
-            <p className="text-[var(--ink-600)]">{t("sub.unbindAfter", { date: dateShort(wait), time: time(wait) })}</p>
+            <p className="text-[var(--ink-600)]">{unbindAfterText(wait)}</p>
           </div>
         </div>
       ) : null}
@@ -180,77 +182,17 @@ export function Devices({ info, subURL, reload, title }: { info: Info; subURL: s
         <p className="text-[13px] text-[var(--ink-500)]">{t("sub.devicesEmpty")}</p>
       ) : (
         <ul className="row-list">
-          {list.map((d) => {
-            const name = deviceName(d);
-            const meta = deviceDetails(d, !d.shared);
-            return (
-              <li key={d.id} className="py-2">
-                <div className="grid grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-3">
-                  <span className="grid h-10 w-10 place-items-center rounded-xl border border-[var(--hairline)] bg-[var(--surface-solid)] text-[var(--ink-600)]" aria-hidden>
-                    {d.shared ? <Layers size={18} /> : desktopOS.test(d.os) ? <Laptop size={18} /> : <Smartphone size={18} />}
-                  </span>
-                  <div className="min-w-0">
-                    <div className="truncate text-sm font-semibold">{name}</div>
-                    <div className="text-xs break-words text-[var(--ink-500)]">
-                      {meta ? `${meta} · ` : ""}
-                      {d.used ? `${bytes(d.used)} · ` : ""}
-                      {ago(d.last_seen)}
-                    </div>
-                  </div>
-                  {confirm === d.id ? null : (
-                    <div className="flex items-center gap-1">
-                      <button
-                        id={`rename-${d.id}`}
-                        type="button"
-                        className="icon-btn"
-                        aria-label={t("sub.renameLabel", { name })}
-                        aria-expanded={renaming === d.id}
-                        title={t("sub.rename")}
-                        onClick={() => {
-                          setConfirm(null);
-                          setRenaming(renaming === d.id ? null : d.id);
-                        }}
-                      >
-                        <Pencil size={16} aria-hidden />
-                      </button>
-                      {wait || off ? null : (
-                        <Button id={`unbind-${d.id}`} size="sm" disabled={busy} onClick={() => ask(d.id)} aria-label={t("sub.unbindLabel", { name })}>
-                          {t("sub.unbind")}
-                        </Button>
-                      )}
-                    </div>
-                  )}
-                </div>
-                {renaming === d.id ? <RenameForm d={d} subURL={subURL} onDone={(saved) => void doneRenaming(d.id, saved)} /> : null}
-                {confirm === d.id ? (
-                  <div className="mt-2 rounded-2xl bg-[var(--hover)] p-3" role="group" aria-label={t("sub.unbindLabel", { name })}>
-                    <p className="text-[13px] text-[var(--ink-700)]">{t("sub.unbindWarn")}</p>
-                    {returnHours !== 0 && !d.shared ? (
-                      <p className="mt-1 text-[13px] font-medium text-[var(--ink-800)]">
-                        {returnHours < 0 ? t("sub.unbindWarnNever") : t("sub.unbindWarnReturn", { pause: pause(returnHours) })}
-                      </p>
-                    ) : null}
-                    <div className="mt-2 flex justify-end gap-2">
-                      <Button variant="ghost" size="sm" disabled={busy} autoFocus onClick={() => setConfirm(null)}>
-                        {t("common.cancel")}
-                      </Button>
-                      <Button variant="danger-solid" size="sm" loading={busy} onClick={() => void unbind(d.id)}>
-                        {t("sub.unbindYes")}
-                      </Button>
-                    </div>
-                  </div>
-                ) : null}
-              </li>
-            );
-          })}
+          {list.map((d) => (
+            <DeviceItem key={d.id} d={d} subURL={subURL} rules={rules} actions={actions} />
+          ))}
         </ul>
       )}
-      {error ? (
+      {actions.error ? (
         <p className="mt-2 text-[13px] text-[var(--berry-600)]" role="alert">
-          {error}
+          {actions.error}
         </p>
       ) : null}
-      <p className="mt-2 text-xs text-[var(--ink-500)]">{note}</p>
+      <p className="mt-2 text-xs text-[var(--ink-500)]">{devicesNote(info, rules)}</p>
     </section>
   );
 }

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { moveId } from "../tariffs/reorder";
 import {
+  asTransit,
+  atNode,
   entryCount,
   goneInbounds,
   extConfig,
@@ -11,6 +13,7 @@ import {
   hasDomains,
   hasTraffic,
   memberValue,
+  nextNode,
   numberField,
   outboundBody,
   outboundForm,
@@ -34,11 +37,14 @@ import {
   withoutAssigned,
   withRule,
   withRuleOrder,
+  SS_CIPHERS,
+  type ExtSettings,
   type Group,
   type Outbound,
   type OutboundForm,
   type Profile,
   type Rule,
+  type TestForm,
 } from "./model";
 
 const rule = (id: number, over: Partial<Rule> = {}): Rule => ({
@@ -269,6 +275,93 @@ describe("an external proxy's form and body", () => {
     const f = outboundForm(outbound({ type: "vless", ip_version: "dual", config: { tls: true, network: "grpc", service_name: "svc", alpn: ["h2"] } }));
     expect([f.security, f.transport, f.serviceName, f.alpn, f.ipVersion, f.port]).toEqual(["tls", "grpc", "svc", "h2", "", "1080"]);
   });
+  it("starts a new proxy as socks5 and on, with nothing typed", () => {
+    expect(outboundForm()).toEqual({
+      name: "",
+      type: "socks5",
+      server: "",
+      port: "",
+      ipVersion: "",
+      username: "",
+      secret: "",
+      clearSecret: false,
+      cipher: SS_CIPHERS[0],
+      security: "none",
+      sni: "",
+      alpn: "",
+      fingerprint: "",
+      publicKey: "",
+      shortID: "",
+      flow: "",
+      transport: "",
+      path: "",
+      host: "",
+      serviceName: "",
+      udp: false,
+      enabled: true,
+      note: "",
+    });
+  });
+  it("reads every setting of a saved proxy, of any type, and never its secret", () => {
+    const config: ExtSettings = {
+      username: "u",
+      cipher: "aes-256-gcm",
+      tls: true,
+      sni: "www.example.com",
+      alpn: ["h2", "http/1.1"],
+      fingerprint: "chrome",
+      reality_public_key: "key",
+      reality_short_id: "ab",
+      flow: "xtls-rprx-vision",
+      network: "ws",
+      path: "/ws",
+      host: "cdn.example.com",
+      service_name: "svc",
+      udp: true,
+    };
+    const saved = outbound({ name: "NL", type: "vless", server: "203.0.113.5", port: 443, ip_version: "ipv6-prefer", has_secret: true, enabled: false, note: "spare", config });
+    expect(outboundForm(saved)).toEqual({
+      name: "NL",
+      type: "vless",
+      server: "203.0.113.5",
+      port: "443",
+      ipVersion: "ipv6-prefer",
+      username: "u",
+      secret: "",
+      clearSecret: false,
+      cipher: "aes-256-gcm",
+      security: "reality",
+      sni: "www.example.com",
+      alpn: "h2, http/1.1",
+      fingerprint: "chrome",
+      publicKey: "key",
+      shortID: "ab",
+      flow: "xtls-rprx-vision",
+      transport: "ws",
+      path: "/ws",
+      host: "cdn.example.com",
+      serviceName: "svc",
+      udp: true,
+      enabled: false,
+      note: "spare",
+    });
+  });
+  it("takes REALITY by its key, TLS only when on, and ws or grpc alone for a transport", () => {
+    const form = (config: ExtSettings) => outboundForm(outbound({ type: "vless", config }));
+    expect(form({ tls: false, reality_public_key: "key" }).security).toBe("reality");
+    expect(form({ tls: true, reality_public_key: "" }).security).toBe("tls");
+    expect(form({ tls: false }).security).toBe("none");
+    expect(form({}).security).toBe("none");
+    expect(form({ network: "grpc" }).transport).toBe("grpc");
+    expect(form({ network: "tcp" }).transport).toBe("");
+    expect(form({ network: "h2" }).transport).toBe("");
+  });
+  it("keeps an empty cipher as saved, and a port 0, an unknown IP version or no settings at all as a new proxy's", () => {
+    const f = outboundForm(outbound({ port: 0, ip_version: "dual", config: { cipher: "", udp: false } }));
+    expect([f.port, f.ipVersion, f.cipher, f.udp]).toEqual(["", "", "", false]);
+    const bare = outboundForm(outbound({ config: undefined }));
+    expect([bare.cipher, bare.security, bare.transport, bare.alpn, bare.udp]).toEqual([SS_CIPHERS[0], "none", "", "", false]);
+  });
 });
 
 describe("a node's profiles", () => {
@@ -288,9 +381,31 @@ describe("a node's profiles", () => {
 
 describe("the route test", () => {
   it("needs a host and a port, and leaves out the inbound and the client not chosen", () => {
-    expect(testBody({ host: " youtube.com ", port: "443", network: "tcp", inbound: 0, user: 7 })).toEqual({ host: "youtube.com", port: 443, network: "tcp", user_id: 7 });
-    expect(testBody({ host: "", port: "443", network: "tcp", inbound: 0, user: 0 })).toBeNull();
-    expect(testBody({ host: "a.com", port: "0", network: "udp", inbound: 0, user: 0 })).toBeNull();
+    expect(testBody({ host: " youtube.com ", port: "443", network: "tcp", inbound: 0, user: 7, transit: false })).toEqual({ host: "youtube.com", port: 443, network: "tcp", user_id: 7 });
+    expect(testBody({ host: "", port: "443", network: "tcp", inbound: 0, user: 0, transit: false })).toBeNull();
+    expect(testBody({ host: "a.com", port: "0", network: "udp", inbound: 0, user: 0, transit: false })).toBeNull();
+  });
+
+  it("sends transit without the inbound and the client: the relay has neither", () => {
+    expect(testBody({ host: "a.com", port: "443", network: "udp", inbound: 3, user: 7, transit: true })).toStrictEqual({ host: "a.com", port: 443, network: "udp", transit: true });
+    expect(asTransit({ host: "a.com", port: 443, network: "tcp", inbound_id: 3, user_id: 7 })).toStrictEqual({ host: "a.com", port: 443, network: "tcp", transit: true });
+  });
+
+  it("goes on from the node a connection leaves through, and from no other way out", () => {
+    expect(nextNode({ outbound: "NODE-3" })).toBe(3);
+    // A rule to the node itself leaves straight out, and one to a node that is off fails closed.
+    expect(nextNode({ outbound: "DIRECT" })).toBeUndefined();
+    expect(nextNode({ outbound: "REJECT" })).toBeUndefined();
+    expect(nextNode({ outbound: "GRP-2" })).toBeUndefined();
+  });
+
+  it("goes back to any protocol at another node: the one picked is the last node's own", () => {
+    const form: TestForm = { host: "a.com", port: "443", network: "tcp", inbound: 3, user: 7, transit: false };
+    expect(atNode(form)).toStrictEqual({ ...form, inbound: 0 });
+    // The test further on is of transit; back with the node's clients it sends no protocol of the last node.
+    const further = atNode(form, { host: "b.com", port: "8443", network: "udp", transit: true });
+    expect(further).toStrictEqual({ host: "b.com", port: "8443", network: "udp", inbound: 0, user: 7, transit: true });
+    expect(testBody({ ...further, transit: false })).toEqual({ host: "b.com", port: 8443, network: "udp", user_id: 7 });
   });
 });
 

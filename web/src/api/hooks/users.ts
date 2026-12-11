@@ -1,12 +1,13 @@
 // The users (clients): the lists, a user's card and its views, and what a change of them reads
 // again (user-cache.ts says how).
-import { infiniteQueryOptions, keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData, type QueryClient, type QueryFilters, type UseQueryResult } from "@tanstack/react-query";
+import { infiniteQueryOptions, keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData, type Query, type QueryClient, type QueryFilters, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import type { UsersSearch } from "../../admin/search";
 import { offsetAfter } from "../../lib/paging";
 import { api, unwrap, type Schemas, type User } from "../client";
 import { boundaryOf, DEVICE_VIEWS, moreStale, touchedByUser, USER_VIEWS, userIdOf, userOf, withUserRow, type MorePage, type UsersPage } from "../user-cache";
 import { qk } from "./keys";
+import { nextPageOf } from "./users-model";
 
 /** What the list is asked for: left out, a part of the filter is "any" (hidden: everyone, as
  * the API has it; the Users page asks for "hide"). */
@@ -84,8 +85,9 @@ export function usersMoreOptions(f: UsersFilter, limit: number, firstEnd: number
  * after it ("show more") are asked again when who is in the list may have changed: a user
  * added or deleted here, a bulk action, or a first page that ends elsewhere than when they
  * were asked for (a client added or gone in the background, moreStale). A change of one user
- * puts its row in them from the answer, and reads them again if a read of them was under way
- * (putUser). A picker asks for fewer a page (`limit`) and polls nothing.
+ * puts its row in them from the answer, and reads them again if a read of them was under way,
+ * a read of the next page aside: that one goes on (putUser). A picker asks for fewer a page
+ * (`limit`) and polls nothing.
  */
 export function useUsersPages(f: UsersFilter, opts: { limit?: number; poll?: boolean } = {}): UsersPages {
   const limit = opts.limit ?? USERS_PAGE;
@@ -110,25 +112,22 @@ export function useUsersPages(f: UsersFilter, opts: { limit?: number; poll?: boo
   });
   const first = head.isPlaceholderData ? undefined : head.data;
   // Where the first page ends now, while the pages after it follow another end: they are read
-  // again, once for each new end; a read that failed waits for the button or the next end.
+  // again, once for each new end; a read that failed waits for the button or the next end. A
+  // read of the next page under way is let come first and read again with them: called off, the
+  // button would have to be pressed again (a change of a client that moves the end, #384).
   const stale = wanted && moreStale(first, more.data?.pages) ? boundaryOf(first) : "";
-  const { refetch: refetchMore } = more;
+  const { refetch: refetchMore, isFetchingNextPage: nextUnderWay } = more;
   useEffect(() => {
-    if (stale) void refetchMore();
-  }, [stale, refetchMore]);
+    if (stale && !nextUnderWay) void refetchMore();
+  }, [stale, nextUnderWay, refetchMore]);
   const loaded = wanted ? more.data?.pages : undefined;
   // The same array while no page changed: the list's rows are worked out from it.
   const pages = useMemo(() => head.data && [head.data, ...(loaded ?? [])], [head.data, loaded]);
   return {
     head,
     pages,
-    // While the pages after the first follow another end, the last one read may end before the
-    // list does now: the button stays, waits while they are read again, and reads them again
-    // if that failed.
-    hasNextPage: loaded ? more.hasNextPage || stale !== "" : !!first && offsetAfter(0, first) !== undefined,
-    isFetchingNextPage: wanted && (more.isFetchingNextPage || (more.isPending && more.isFetching) || (stale !== "" && more.isFetching)),
+    ...nextPageOf(more, { wanted, loaded, first, stale }),
     fetchNextPage: () => (!wanted ? setMoreOf(filter) : stale ? void refetchMore() : void more.fetchNextPage()),
-    nextPageError: wanted && more.isError && !more.isFetching ? more.error : null,
   };
 }
 
@@ -201,24 +200,60 @@ export function useUserNodes(id: number) {
  */
 type UserScope = "user" | "devices" | "users";
 
-/** The reads of the pages after the first under way: the answer of one replaces all its pages. */
-const MORE_READS: QueryFilters = { queryKey: [...qk.users, "pages"], fetchStatus: "fetching", predicate: (q) => q.queryKey[4] === "more" };
+/**
+ * The reads of the pages after the first under way, or waiting to go on (offline, or a retry
+ * while the tab is hidden): the answer of one replaces all its pages.
+ */
+const MORE_READS: QueryFilters = { queryKey: [...qk.users, "pages"], predicate: (q) => q.queryKey[4] === "more" && q.state.fetchStatus !== "idle" };
+
+/** A read of the next page of them ("show more"), as InfiniteQueryObserver.fetchNextPage asks for it. */
+const nextPageRead = (q: Query) => q.state.fetchMeta?.fetchMore?.direction === "forward";
+
+/** Once the read of `q` under way has come, `fix` goes over what it wrote; called off or failed, it wrote nothing. */
+function afterRead(qc: QueryClient, q: Query, fix: (d: InfiniteData<UsersPage, number>) => InfiniteData<UsersPage, number>) {
+  const stop = qc.getQueryCache().subscribe((e) => {
+    if (e.query !== q) return;
+    if (e.type === "removed") return stop();
+    if (e.type !== "updated") return;
+    // A read of all the pages in its place brings the rows as they are when it left; one more
+    // read of the next page takes the pages kept here, as this one did, and is waited for.
+    if (e.action.type === "fetch" && !nextPageRead(q)) return stop();
+    // A write of the cache meanwhile (setQueryData) leaves the read under way.
+    if (q.state.fetchStatus !== "idle") return;
+    stop();
+    if (e.action.type !== "success" || e.action.manual) return;
+    // Written once every listener has seen the read come: written here, it would reach the
+    // listeners of the other changes first, as a write of the cache, and they would miss the read.
+    // Undefined, when the row was not in the pages, writes nothing.
+    queueMicrotask(() =>
+      qc.setQueryData<InfiniteData<UsersPage, number>>(q.queryKey, (d) => {
+        const next = d && fix(d);
+        return next === d ? undefined : next;
+      }),
+    );
+  });
+}
 
 /**
  * The card and every row of the user show it as the server answered. Reads under way may have
  * left before the change, and their late answer would put the user as it was back, so they are
  * called off first. The card is not read again after the change: the answer gave it. The pages
  * after the first are, at once: called off alone, they would keep following the end they did
- * (moreStale would not ask again), and a first read of them would never come. The lists' first
+ * (moreStale would not ask again), and a first read of them would never come. A read of the
+ * next page goes on instead, or the button would have to be pressed again: it comes with the
+ * pages as they were when it left, and the row is put in them again then. The lists' first
  * pages are read again after any change (refreshUser), which calls off theirs.
  */
 export async function putUser(qc: QueryClient, u: User) {
-  const moreReads = qc.getQueryCache().findAll(MORE_READS);
-  await Promise.all([qc.cancelQueries({ queryKey: qk.user(u.id), exact: true }), qc.cancelQueries(MORE_READS)]);
+  const reads = qc.getQueryCache().findAll(MORE_READS);
+  const nextReads = reads.filter(nextPageRead);
+  const rereads = reads.filter((q) => !nextReads.includes(q));
+  for (const q of nextReads) afterRead(qc, q, (d) => withUserRow(d, u));
+  await Promise.all([qc.cancelQueries({ queryKey: qk.user(u.id), exact: true }), qc.cancelQueries({ predicate: (q) => rereads.includes(q) })]);
   qc.setQueryData(qk.user(u.id), u);
   qc.setQueriesData<UsersPage | InfiniteData<UsersPage, number>>({ queryKey: [...qk.users, "list"] }, (d) => d && withUserRow(d, u));
   qc.setQueriesData<UsersPage | InfiniteData<UsersPage, number>>({ queryKey: [...qk.users, "pages"] }, (d) => d && withUserRow(d, u));
-  void qc.refetchQueries({ predicate: (q) => moreReads.includes(q) });
+  void qc.refetchQueries({ predicate: (q) => rereads.includes(q) });
 }
 
 /** Every view of the users read again, with the counts of the dashboard, the folders and the groups. */

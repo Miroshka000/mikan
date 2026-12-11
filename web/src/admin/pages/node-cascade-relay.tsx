@@ -1,12 +1,14 @@
 // The second block of «Выход и каскад»: the relay, the node's hidden entry other nodes of a
-// chain leave the internet through, and where it sends their traffic next. Folded while no
-// node uses it and it sends nothing on: only chains of three servers and more need it.
+// chain leave the internet through, where it sends their traffic next, and whether the node's
+// routing rules take that traffic first. Folded while no node uses it and it sends nothing on:
+// it matters once other nodes leave through this one.
 import { useMutation, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
-import { useId } from "react";
+import { useId, type Dispatch, type SetStateAction } from "react";
 import { api, errorText, unwrap, type Schemas } from "../../api/client";
 import { qk, useNodes } from "../../api/hooks";
 import { Disclosure } from "../../components/layout";
 import { QueryBoundary } from "../../components/query";
+import { SwitchRow } from "../../components/switch";
 import { useToast } from "../../components/toast";
 import { Button, Field, Pill, Segmented, Skeleton } from "../../components/ui";
 import { t } from "../../i18n";
@@ -50,18 +52,11 @@ export function RelayBlock({ nodeId, cascade }: { nodeId: number; cascade: UseQu
 /** A save of the relay form: the body, the route it leaves and the draft sent, whose route it takes. */
 type RelaySave = { body: Schemas["CascadePatchInputBody"]; before: ExitRoute; sent: RelayDraft };
 
-function RelayForm({ nodeId, c }: { nodeId: number; c: Cascade }) {
+/** The save of node nodeId's relay form: the draft takes the panel's answer, and the exits the route left and took are read anew. */
+function useRelaySave(nodeId: number, setDraft: Dispatch<SetStateAction<RelayDraft>>) {
   const qc = useQueryClient();
   const toast = useToast();
-  const nodes = useNodes();
-  const relay = c.relay;
-  // «Проверить» refetches `c`: the chosen route and site survive it.
-  const { draft, setDraft } = useDraft<RelayDraft>(relayDraftOf(relay));
-  // Asking for WARP asks the node: only for the warning of a route through it.
-  const warp = useWarp(nodeId, draft.route.outbound === "warp");
-  const set = (part: Partial<RelayDraft>) => setDraft((d) => ({ ...d, ...part }));
-  const patch = relayPatch(relay, draft);
-  const save = useMutation({
+  return useMutation({
     mutationFn: ({ body }: RelaySave) => unwrap(api.PATCH("/api/v1/nodes/{id}/cascade", { params: { path: { id: nodeId } }, body })),
     onSuccess: (view, { before, sent }) => {
       // The answer is this node's cascade, fresh; the exits it left and took are stale.
@@ -71,6 +66,18 @@ function RelayForm({ nodeId, c }: { nodeId: number; c: Cascade }) {
       toast.ok(t("cascade.saved"));
     },
   });
+}
+
+function RelayForm({ nodeId, c }: { nodeId: number; c: Cascade }) {
+  const nodes = useNodes();
+  const relay = c.relay;
+  // «Проверить» refetches `c`: the chosen route and site survive it.
+  const { draft, setDraft } = useDraft<RelayDraft>(relayDraftOf(relay));
+  // Asking for WARP asks the node: only for the warning of a route through it.
+  const warp = useWarp(nodeId, draft.route.outbound === "warp");
+  const set = (part: Partial<RelayDraft>) => setDraft((d) => ({ ...d, ...part }));
+  const patch = relayPatch(relay, draft);
+  const save = useRelaySave(nodeId, setDraft);
   const fields = fieldErrors(save.error);
   const blocked = !patch.changed || patch.exitMissing || patch.siteMissing || patch.portMissing;
   return (
@@ -89,6 +96,7 @@ function RelayForm({ nodeId, c }: { nodeId: number; c: Cascade }) {
         </div>
       ) : null}
       <RelayRoute nodeId={nodeId} c={c} draft={draft} set={set} nodes={nodes.data} warp={warp.data} error={fields.exit_node_id} />
+      <RelayRules relay={relay} draft={draft} set={set} error={fields.rules} />
       <div className="form-actions">
         <Button variant="primary" loading={save.isPending} disabled={blocked} onClick={() => save.mutate({ body: patch.body, before: relayRoute(relay), sent: draft })}>
           {t("common.save")}
@@ -206,6 +214,31 @@ function RelayRoute({ nodeId, c, draft, set, nodes, warp, error }: DraftProps & 
         {checked ? <ProbeLine exit={exitOf(c, saved)} loading={false} /> : null}
       </Field>
       <ExitWarning route={draft.route} nodes={nodes} warp={warp} />
+    </>
+  );
+}
+
+/**
+ * Whether the node's routing rules take other nodes' traffic before the route above does. Shown
+ * before the relay is there too: the save makes it, as for the route. A node too old for it is
+ * worth a word only while the switch is on: off, its age changes nothing. The server refuses a
+ * switch that would send the traffic round in a loop or through a chain longer than 8 hops,
+ * naming the step it is refused at (A → B).
+ */
+function RelayRules({ relay, draft, set, error }: DraftProps & { relay: Relay | undefined; error?: string }) {
+  return (
+    <>
+      <SwitchRow className="pt-0" label={t("cascade.rules.label")} sub={t("cascade.rules.hint")} checked={draft.rules} onChange={(rules) => set({ rules })} />
+      {relay?.rules_outdated && draft.rules ? (
+        <p className="mb-3 text-xs text-[var(--honey-600)]" role="status">
+          {t("cascade.rules.outdated")}
+        </p>
+      ) : null}
+      {error ? (
+        <p className="mb-3 text-xs text-[var(--berry-600)]" role="alert">
+          {error}
+        </p>
+      ) : null}
     </>
   );
 }

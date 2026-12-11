@@ -43,27 +43,48 @@ export type InboundForm = {
 export function inboundFormOf(i: Inbound | null): InboundForm {
   return {
     port: i?.port ?? "",
+    ...wireFormOf(i),
+    ...routeFormOf(i),
+    name: i?.display_name ?? "",
+    config: i?.config ?? "",
+    autoPort: i?.auto_port ?? true,
+    autoSni: i?.auto_sni ?? true,
+    ...clientFormOf(i),
+    sni443: i?.sni443 ?? false,
+    tags: i?.tags.join(", ") ?? "",
+  };
+}
+
+/** The REALITY site of inbound i and what clients greet the node with: the fingerprint, the obfuscation, the XHTTP tuning. */
+function wireFormOf(i: Inbound | null): Pick<InboundForm, "dest" | "sni" | "fp" | "obfs" | "xhttp"> {
+  return {
     dest: i?.dest ?? "",
     sni: i?.server_names?.[0] ?? "",
     fp: i?.fingerprint ?? "",
     obfs: i?.obfs ?? "",
     xhttp: { ...XHTTP_DEFAULT, ...i?.xhttp },
+  };
+}
+
+/** Where the traffic of inbound i goes out, the group of servers it is in and whether the automatic choice takes it. */
+function routeFormOf(i: Inbound | null): Pick<InboundForm, "outbound" | "exitNode" | "poolId" | "inAuto"> {
+  return {
     outbound: i?.outbound ?? "direct",
     exitNode: i?.exit_node_id ?? 0,
     poolId: i?.pool_id ?? 0,
     inAuto: i?.in_auto ?? true,
-    name: i?.display_name ?? "",
-    config: i?.config ?? "",
-    autoPort: i?.auto_port ?? true,
-    autoSni: i?.auto_sni ?? true,
+  };
+}
+
+/** The listen address of inbound i and where its clients connect: the address, port and name they get, or the CDN in front of the node. */
+function clientFormOf(i: Inbound | null): Pick<InboundForm, "listenMode" | "listenIP" | "clientServer" | "clientPort" | "clientSni" | "cdn"> {
+  return {
     listenMode: i ? listenAt(i.listen) : "all",
     listenIP: i && listenAt(i.listen) === "custom" ? i.listen : "",
     clientServer: i?.client.server ?? "",
     clientPort: i?.client.port ? String(i.client.port) : "",
     clientSni: i?.client.sni ?? "",
     cdn: i ? cdnFormOf(i) : null,
-    sni443: i?.sni443 ?? false,
-    tags: i?.tags.join(", ") ?? "",
   };
 }
 

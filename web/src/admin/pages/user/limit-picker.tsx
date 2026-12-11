@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Button } from "../../../components/ui";
 import { t } from "../../../i18n";
+import { typedLimit } from "./limit-picker-model";
 
 /**
  * A limit: a few common values, none (∞) unless unlimited is false, and at the end
@@ -10,37 +11,9 @@ import { t } from "../../../i18n";
  * given, is a first choice that leaves the limit to something else (a template's "as in the
  * tariff"): it stands for value undefined, and ∞ for null alone.
  */
-export function LimitPicker({
-  label,
-  value,
-  presets,
-  min,
-  max,
-  unit,
-  fieldUnit,
-  format = String,
-  unlimited = true,
-  inherit,
-  busy,
-  onChange,
-}: {
-  label: string;
-  value: number | null | undefined;
-  presets: number[];
-  min: number;
-  max: number;
-  unit?: string;
-  fieldUnit?: string;
-  format?: (n: number) => string;
-  unlimited?: boolean;
-  inherit?: { label: string; onPick: () => void };
-  busy?: boolean;
-  onChange: (n: number | null, done: () => void) => void;
-}) {
+export function LimitPicker({ label, value, presets, min, max, unit, fieldUnit, format = String, unlimited = true, inherit, busy, onChange }: LimitPickerProps) {
   const [typing, setTyping] = useState<string | null>(null);
   const own = value != null && !presets.includes(value);
-  const n = Number(typing);
-  const ok = typing !== null && typing.trim() !== "" && Number.isInteger(n) && n >= min && n <= max;
   const pick = (v: number | null) => onChange(v, () => setTyping(null));
   const none = inherit ? value === null : value == null;
   return (
@@ -78,41 +51,77 @@ export function LimitPicker({
         </div>
         {unit ? <span className="text-xs text-[var(--ink-500)]">{unit}</span> : null}
       </div>
-      {typing !== null ? (
-        <form
-          data-local-escape
-          className="flex flex-wrap items-center gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (ok) pick(n);
-          }}
-        >
-          <label className="input-unit max-w-[180px] flex-1">
-            <input
-              className="input"
-              inputMode="numeric"
-              autoFocus
-              value={typing}
-              onChange={(e) => setTyping(e.target.value.replace(/[^\d]/g, ""))}
-              onKeyDown={(e) => {
-                // Escape closes the field; the drawer leaves it alone (data-local-escape).
-                if (e.key === "Escape") setTyping(null);
-              }}
-              aria-label={label}
-              aria-invalid={typing !== "" && !ok}
-              placeholder={`${min}–${max}`}
-            />
-            {(fieldUnit ?? unit) ? <span>{fieldUnit ?? unit}</span> : null}
-          </label>
-          <Button size="sm" type="submit" disabled={!ok} loading={busy}>
-            {t("userDrawer.limitSet")}
-          </Button>
-          <Button size="sm" variant="ghost" type="button" onClick={() => setTyping(null)}>
-            {t("common.cancel")}
-          </Button>
-          {typing !== "" && !ok ? <span className="w-full text-xs text-[var(--berry-600)]">{t("userDrawer.limitRange", { min, max })}</span> : null}
-        </form>
-      ) : null}
+      {typing !== null ? <LimitField label={label} typing={typing} setTyping={setTyping} min={min} max={max} unit={fieldUnit ?? unit} busy={busy} onSet={pick} /> : null}
     </div>
   );
 }
+
+type LimitPickerProps = {
+  label: string;
+  value: number | null | undefined;
+  presets: number[];
+  min: number;
+  max: number;
+  unit?: string;
+  fieldUnit?: string;
+  format?: (n: number) => string;
+  unlimited?: boolean;
+  inherit?: { label: string; onPick: () => void };
+  busy?: boolean;
+  onChange: (n: number | null, done: () => void) => void;
+};
+
+/**
+ * The field "Other" opens, with what is typed in it: a whole number in [min, max] is set by
+ * the button or Enter (onSet); Escape or Cancel closes the field (setTyping null).
+ */
+function LimitField({ label, typing, setTyping, min, max, unit, busy, onSet }: LimitFieldProps) {
+  const n = typedLimit(typing, min, max);
+  const ok = n !== null;
+  return (
+    <form
+      data-local-escape
+      className="flex flex-wrap items-center gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (n !== null) onSet(n);
+      }}
+    >
+      <label className="input-unit max-w-[180px] flex-1">
+        <input
+          className="input"
+          inputMode="numeric"
+          autoFocus
+          value={typing}
+          onChange={(e) => setTyping(e.target.value.replace(/[^\d]/g, ""))}
+          onKeyDown={(e) => {
+            // Escape closes the field; the drawer leaves it alone (data-local-escape).
+            if (e.key === "Escape") setTyping(null);
+          }}
+          aria-label={label}
+          aria-invalid={typing !== "" && !ok}
+          placeholder={`${min}–${max}`}
+        />
+        {unit ? <span>{unit}</span> : null}
+      </label>
+      <Button size="sm" type="submit" disabled={!ok} loading={busy}>
+        {t("userDrawer.limitSet")}
+      </Button>
+      <Button size="sm" variant="ghost" type="button" onClick={() => setTyping(null)}>
+        {t("common.cancel")}
+      </Button>
+      {typing !== "" && !ok ? <span className="w-full text-xs text-[var(--berry-600)]">{t("userDrawer.limitRange", { min, max })}</span> : null}
+    </form>
+  );
+}
+
+type LimitFieldProps = {
+  label: string;
+  typing: string;
+  setTyping: (typing: string | null) => void;
+  min: number;
+  max: number;
+  unit?: string;
+  busy?: boolean;
+  onSet: (n: number) => void;
+};

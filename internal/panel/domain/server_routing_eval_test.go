@@ -95,19 +95,20 @@ func TestEvaluateRoute(t *testing.T) {
 		{"straight out", RouteTestInput{Host: "203.0.113.5", Port: 443, Network: "tcp"}, StageDefault, "DIRECT", 0,
 			append(head, StepMiss, StepMiss, StepMiss, StepMiss)},
 	} {
-		got, err := k.r.EvaluateRoute(k.ctx, own, c.in)
+		got, err := k.r.EvaluateRoute(k.ctx, own, c.in, nil)
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
 		checkRoute(t, c, got)
 	}
-	got, err := k.r.EvaluateRoute(k.ctx, own, RouteTestInput{Host: "app.example.net", Port: 8443, Network: "tcp", UserID: u2.ID})
+	got, err := k.r.EvaluateRoute(k.ctx, own, RouteTestInput{Host: "app.example.net", Port: 8443, Network: "tcp", UserID: u2.ID}, nil)
 	if err != nil || !reflect.DeepEqual(got.Resolved, []string{"198.51.100.20"}) || got.Target != (RouteTarget{Kind: TargetNode, ID: own, Name: k.nodeName(own)}) {
 		t.Fatalf("resolved %v, target %+v: %v", got.Resolved, got.Target, err)
 	}
 }
 
-// After the rules: the inbound's cascade, then WARP by the inbound or WARP's routes.
+// After the rules: the inbound's cascade, failing closed while its node is off, then WARP by
+// the inbound or WARP's routes.
 func TestEvaluateRouteAfterTheRules(t *testing.T) {
 	k := newRoutingKit(t)
 	const own = int64(1)
@@ -134,22 +135,28 @@ func TestEvaluateRouteAfterTheRules(t *testing.T) {
 		{"WARP's network for a name", RouteTestInput{Host: "svc.example.net", Port: 443, Network: "tcp"}, StageWarp, "WARP", 0, []string{}},
 		{"none", RouteTestInput{Host: "203.0.113.5", Port: 443, Network: "tcp"}, StageDefault, "DIRECT", 0, []string{}},
 	} {
-		got, err := k.r.EvaluateRoute(k.ctx, own, c.in)
+		got, err := k.r.EvaluateRoute(k.ctx, own, c.in, nil)
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
 		checkRoute(t, c, got)
 	}
-	_, err = k.r.EvaluateRoute(k.ctx, own, RouteTestInput{Host: "bad host", Port: 443, Network: "tcp"})
+	// The exit off: the node gets an exit it cannot reach, and the inbound's traffic fails there.
+	k.exec("UPDATE nodes SET enabled = 0 WHERE id = $1", b.ID)
+	got, err := k.r.EvaluateRoute(k.ctx, own, RouteTestInput{Host: "203.0.113.5", Port: 443, Network: "tcp", InboundID: ins[0].ID}, nil)
+	if err != nil || got.Stage != StageExit || got.Outbound != nodeapi.RouteReject || got.Target != (RouteTarget{Kind: TargetNode, ID: b.ID, Name: "B"}) {
+		t.Fatalf("the exit off: %+v %v", got, err)
+	}
+	_, err = k.r.EvaluateRoute(k.ctx, own, RouteTestInput{Host: "bad host", Port: 443, Network: "tcp"}, nil)
 	wantRoutingErr(t, err, "host", codeTestHost, "bad host")
 	bIn, err := k.st.Q.CreateInbound(k.ctx, db.CreateInboundParams{NodeID: b.ID, Name: "b-in", Preset: "custom", Port: "8443", Config: "{}",
 		CreatedAt: k.now.Unix(), UpdatedAt: k.now.Unix()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = k.r.EvaluateRoute(k.ctx, own, RouteTestInput{Host: "a.example", Port: 443, Network: "tcp", InboundID: bIn.ID})
+	_, err = k.r.EvaluateRoute(k.ctx, own, RouteTestInput{Host: "a.example", Port: 443, Network: "tcp", InboundID: bIn.ID}, nil)
 	wantRoutingErr(t, err, "inbound_id", codeMatchInbound, bIn.ID)
-	_, err = k.r.EvaluateRoute(k.ctx, own, RouteTestInput{Host: "a.example", Port: 443, Network: "tcp", UserID: 9999})
+	_, err = k.r.EvaluateRoute(k.ctx, own, RouteTestInput{Host: "a.example", Port: 443, Network: "tcp", UserID: 9999}, nil)
 	wantRoutingErr(t, err, "user_id", codeMatchUser, int64(9999))
 }
 
@@ -162,12 +169,12 @@ func TestEvaluateRouteGeo(t *testing.T) {
 	site := k.rule(p.ID, RoutingRuleInput{Enabled: true, Match: RuleMatch{Geosites: []string{"youtube"}}, TargetKind: TargetWarp})
 	ip := k.rule(p.ID, RoutingRuleInput{Enabled: true, Match: RuleMatch{GeoIPs: []string{"nl"}}, TargetKind: TargetDirect})
 	k.assign(1, NodeProfile{ProfileID: p.ID, Enabled: true})
-	got, err := k.r.EvaluateRoute(k.ctx, 1, RouteTestInput{Host: "www.youtube.com", Port: 443, Network: "tcp"})
+	got, err := k.r.EvaluateRoute(k.ctx, 1, RouteTestInput{Host: "www.youtube.com", Port: 443, Network: "tcp"}, nil)
 	// The node has no WARP: the rule fails closed.
 	if err != nil || got.RuleID != site.ID || got.Outbound != "REJECT" || got.Target.Kind != TargetWarp {
 		t.Fatalf("geosite: %+v %v", got, err)
 	}
-	got, err = k.r.EvaluateRoute(k.ctx, 1, RouteTestInput{Host: "198.51.100.7", Port: 443, Network: "tcp"})
+	got, err = k.r.EvaluateRoute(k.ctx, 1, RouteTestInput{Host: "198.51.100.7", Port: 443, Network: "tcp"}, nil)
 	if err != nil || got.RuleID != ip.ID || got.Outbound != "DIRECT" {
 		t.Fatalf("geoip: %+v %v", got, err)
 	}
@@ -222,7 +229,7 @@ func TestEvaluateRouteInvertKeepsItsClients(t *testing.T) {
 		{"its client, its site", RouteTestInput{Host: "a.keep.example", Port: 443, Network: "tcp", UserID: u1.ID}, StageDefault, "DIRECT", 0, []string{StepMiss}},
 		{"another client", RouteTestInput{Host: "else.example", Port: 443, Network: "tcp", UserID: u2.ID}, StageDefault, "DIRECT", 0, []string{StepMiss}},
 	} {
-		got, err := k.r.EvaluateRoute(k.ctx, own, c.in)
+		got, err := k.r.EvaluateRoute(k.ctx, own, c.in, nil)
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}

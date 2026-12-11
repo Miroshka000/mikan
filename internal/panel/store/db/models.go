@@ -493,6 +493,7 @@ type NodeRelay struct {
 	CreatedAt  int64
 	AutoSni    int64
 	AutoPort   int64
+	Rules      int64
 }
 
 type NodeRoutingProfile struct {

@@ -2,20 +2,22 @@
 // with the public one the panel gets for it, and an own certificate in its place, in one place.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { LoaderCircle, RefreshCw } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import { api, errorText, unwrap, type Schemas } from "../../../api/client";
 import { qk } from "../../../api/hooks";
-import { AcmeAttempts, AcmeProblem } from "../../../components/acme";
+import { AcmeAttempts, AcmeProblem, RenewButton } from "../../../components/acme";
 import { OwnCertForm, type PemPair } from "../../../components/cert-drawer";
 import { Disclosure } from "../../../components/layout";
 import { useToast } from "../../../components/toast";
-import { Button, Field } from "../../../components/ui";
+import { Field } from "../../../components/ui";
 import { t } from "../../../i18n";
 import { nodeCertSummary } from "./cert-summary";
+import { canGetNow } from "./cert-tab-model";
 import type { TabProps } from "./edit-model";
 
 type Node = Schemas["NodeInfo"];
+type Order = Schemas["NodeStatus"];
 
 /** pem: the own certificate being put in, kept by the drawer so a tab switched away keeps it. */
 export function CertTab({ form, edit, errors, node, pem, onPem }: TabProps & { pem: PemPair; onPem: Dispatch<SetStateAction<PemPair>> }) {
@@ -66,10 +68,6 @@ function TLSCert({ node }: { node: Node }) {
   const tls = node.tls;
   const order = tls?.acme;
   const ordering = renew.isPending || !!order?.ordering;
-  // The panel orders only for a remote node without an own certificate; a node too old to
-  // answer the CA's check is updated first, which its card offers.
-  const canOrder = !!order && tls?.kind !== "custom" && !(order.error === "node_outdated" && node.behind);
-  const needed = tls?.kind !== "acme" || !!order?.error;
   return (
     <div className="dr-sec">
       <div className="text-xs text-[var(--ink-500)]">{t("cert.now")}</div>
@@ -77,25 +75,38 @@ function TLSCert({ node }: { node: Node }) {
         {summary.text}
         {tls?.kind === "acme" && tls.pinned ? <span className="text-xs text-[var(--ink-500)]"> · {t("certs.applying")}</span> : null}
       </p>
-      {ordering ? (
-        <p className="mt-2 flex items-center gap-2 text-xs text-[var(--ink-500)]" role="status">
-          <LoaderCircle size={16} className="spin" aria-hidden /> {t("certs.nodeOrdering")}
-        </p>
-      ) : order?.error ? (
-        <AcmeProblem code={order.error} detail={order.error_detail} holder={order.holder} retryAt={order.retry_at} host={order.identifier} node className="mt-2" />
-      ) : null}
+      <OrderState ordering={ordering} order={order} />
       <AcmeAttempts attempts={order?.attempts} className="mt-2" />
       {tls?.pinned && tls.kind !== "acme" ? <p className="mt-2 text-xs text-[var(--ink-500)]">{t("certs.pinnedNoteNode")}</p> : null}
-      {canOrder && needed ? (
-        <div className="mt-3">
-          <Button size="sm" loading={renew.isPending} disabled={ordering} onClick={() => renew.mutate(node.id)}>
-            <RefreshCw size={16} aria-hidden /> {order?.error ? t("certs.retry") : t("certs.getNow")}
-          </Button>
-        </div>
-      ) : null}
+      <GetNowButton node={node} renew={renew} ordering={ordering} />
     </div>
   );
 }
+
+/** How the order of the node's public certificate goes, or why it failed. */
+function OrderState({ ordering, order }: { ordering: boolean; order: Order | undefined }) {
+  if (ordering) {
+    return (
+      <p className="mt-2 flex items-center gap-2 text-xs text-[var(--ink-500)]" role="status">
+        <LoaderCircle size={16} className="spin" aria-hidden /> {t("certs.nodeOrdering")}
+      </p>
+    );
+  }
+  if (!order?.error) return null;
+  return <AcmeProblem code={order.error} detail={order.error_detail} holder={order.holder} retryAt={order.retry_at} host={order.identifier} node className="mt-2" />;
+}
+
+/** «Получить сейчас», or «Повторить» after a failed order, where the panel orders for the node; off while an order runs. */
+function GetNowButton({ node, renew, ordering }: { node: Node; renew: Renew; ordering: boolean }) {
+  if (!canGetNow(node)) return null;
+  return (
+    <div className="mt-3">
+      <RenewButton loading={renew.isPending} disabled={ordering} retry={!!node.tls?.acme?.error} onClick={() => renew.mutate(node.id)} />
+    </div>
+  );
+}
+
+type Renew = ReturnType<typeof useRenew>;
 
 /** «Получить сейчас»: the answer goes into the node's line at once, the list is fetched again after. */
 function useRenew() {

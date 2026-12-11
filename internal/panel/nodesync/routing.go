@@ -61,15 +61,16 @@ type nodeRouting struct {
 // routing puts node n's server routing into st (buildRouting) and keeps its rules' clients for
 // applyPolicyChange. The other nodes it leaves through join st.Exits with no inbound of their
 // own; one that cannot be reached is left out, and the node fails its rules closed. A disabled
-// node runs no routing: it serves nothing.
-func (s *Syncer) routing(ctx context.Context, n db.Node, snap *snapshot, st *nodeapi.DesiredState) error {
+// node runs no routing: it serves nothing. transit says whether the node's relay runs and takes
+// the node's rules (desiredWays).
+func (s *Syncer) routing(ctx context.Context, n db.Node, snap *snapshot, transit bool, st *nodeapi.DesiredState) error {
 	var r nodeRouting
 	if n.Enabled != 0 {
 		nr, err := domain.LoadNodeRouting(ctx, s.m.st.Q, s.id)
 		if err != nil {
 			return err
 		}
-		r = buildRouting(s.id, nr, inboundNames(s.id, snap.inbounds, st.Inbounds), snap.audience, s.m.geo)
+		r = buildRouting(s.id, nr, inboundNames(s.id, snap.inbounds, st.Inbounds), snap.audience, s.m.geo, transit)
 	}
 	st.RoutingRules, st.ProxyGroups, st.ExtOutbounds, st.Geo = r.rules, r.groups, r.exts, r.geo
 	for _, id := range r.exits {
@@ -106,8 +107,10 @@ func inboundNames(self int64, all []db.Inbound, running []nodeapi.Inbound) map[i
 // groups and external proxies the rules reach, by id; the other nodes they leave through; the
 // geo bases the node's rules need, those that match nobody here included (geoAssets). The
 // node's own node is DIRECT: "leave here". Ways out are named as they are, a disabled one too:
-// the node fails a rule closed for a way it was not sent.
-func buildRouting(self int64, nr domain.NodeRouting, inbounds map[int64]string, aud func() *audience, geo GeoFiles) nodeRouting {
+// the node fails a rule closed for a way it was not sent. transit says whether the node's relay
+// runs and takes its rules: the rules that take other nodes' traffic (domain.TransitRule) say
+// so then.
+func buildRouting(self int64, nr domain.NodeRouting, inbounds map[int64]string, aud func() *audience, geo GeoFiles, transit bool) nodeRouting {
 	var r nodeRouting
 	reached := map[string]map[int64]bool{domain.TargetGroup: {}, domain.TargetExt: {}, domain.TargetNode: {}}
 	for _, rule := range nr.Rules {
@@ -116,6 +119,7 @@ func buildRouting(self int64, nr domain.NodeRouting, inbounds map[int64]string, 
 			continue
 		}
 		out.Target = wayName(self, rule.TargetKind, rule.TargetID)
+		out.Transit = transit && domain.TransitRule(rule.Match)
 		if ids, ok := reached[rule.TargetKind]; ok {
 			ids[rule.TargetID] = true
 		}

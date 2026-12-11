@@ -9,8 +9,9 @@ import (
 
 // ruleCond is what a routing rule matches, written as one expression of the core's rules.
 type ruleCond struct {
-	expr  string   // "" matches every connection
-	users []string // the slots it names, by name and UUID; nil: every client
+	expr    string   // "" matches every connection
+	users   []string // the slots it names, by name and UUID; nil: every client
+	transit bool     // it takes the traffic other nodes relay through this one as well
 }
 
 // maxPortRanges is how many ports and ranges the core takes in one DST-PORT.
@@ -22,6 +23,11 @@ const maxPortRanges = 28
 //
 // Any value that does not pass its check leaves the whole rule out: a rule with an entry
 // less would match less, and one with its only entry gone would match everything.
+//
+// The rule takes the relay's traffic when the panel marks it Transit and the node agrees: it
+// names no inbound and no client, which the relay has not, and it decides by the connection.
+// A rule of no condition of the connection would take all of the relay's traffic and leave
+// none to the relay's own way.
 func ruleMatch(st nodeapi.DesiredState, r nodeapi.RoutingRule, geo *geoHeld) (c ruleCond, here bool, reason string) {
 	dest, okDest := destination(r)
 	ports, okPorts := portsCond(r.DstPorts)
@@ -46,17 +52,22 @@ func ruleMatch(st nodeapi.DesiredState, r nodeapi.RoutingRule, geo *geoHeld) (c 
 		}
 		traffic = "NOT,((" + traffic + "))"
 	}
+	transit := r.Transit && traffic != "" && inbounds == "" && users == ""
 	// IN-USER is a linear scan: last, so it runs only for connections the rest let through.
-	return ruleCond{expr: allOf(nonEmpty(traffic, inbounds, users)), users: ids}, true, ""
+	return ruleCond{expr: allOf(nonEmpty(traffic, inbounds, users)), users: ids, transit: transit}, true, ""
 }
 
-// ruleLine is a routing rule for the node's own users: the traffic other nodes relay through
-// it goes the relay's way, whatever the rule says and whether or not it is inverted.
-func ruleLine(expr, target string) string {
-	if expr == "" {
+// ruleLine is a routing rule as the core runs it. A transit rule takes the traffic other nodes
+// relay through the node as well; any other is the node's own users': the relay goes its way
+// past it, whatever the rule says and whether or not it is inverted.
+func ruleLine(c ruleCond, target string) string {
+	switch {
+	case c.transit:
+		return c.expr + "," + target
+	case c.expr == "":
 		return localRule + "," + target
 	}
-	return "AND,((" + localRule + "),(" + expr + "))," + target
+	return "AND,((" + localRule + "),(" + c.expr + "))," + target
 }
 
 // destList is one list of a rule's destinations and the core's rule for one of its entries.

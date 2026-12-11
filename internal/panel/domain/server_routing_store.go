@@ -39,16 +39,17 @@ func groupView(g db.EgressGroup) (EgressGroup, error) {
 		CreatedAt: g.CreatedAt, UpdatedAt: g.UpdatedAt}, nil
 }
 
-func ruleMatch(r db.RoutingRule) (RuleMatch, error) {
+// ruleMatch reads the match of rule id as the database keeps it (match_json).
+func ruleMatch(id int64, raw string) (RuleMatch, error) {
 	var m RuleMatch
-	if err := json.Unmarshal([]byte(r.MatchJson), &m); err != nil {
-		return RuleMatch{}, fmt.Errorf("routing rule %d: match: %w", r.ID, err)
+	if err := json.Unmarshal([]byte(raw), &m); err != nil {
+		return RuleMatch{}, fmt.Errorf("routing rule %d: match: %w", id, err)
 	}
 	return m, nil
 }
 
 func ruleView(r db.RoutingRule) (RoutingRule, error) {
-	m, err := ruleMatch(r)
+	m, err := ruleMatch(r.ID, r.MatchJson)
 	return RoutingRule{ID: r.ID, ProfileID: r.ProfileID, Sort: r.Sort, Enabled: r.Enabled, Name: r.Name, Match: m,
 		TargetKind: r.TargetKind, TargetID: r.TargetID.Int64, Note: r.Note, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}, err
 }

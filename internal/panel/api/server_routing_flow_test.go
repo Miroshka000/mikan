@@ -326,6 +326,65 @@ func TestRoutingRelayChains(t *testing.T) {
 	}
 }
 
+// cascadePath is node id's cascade.
+func cascadePath(id int64) string { return fmt.Sprintf("/api/v1/nodes/%d/cascade", id) }
+
+// A node's relay takes the node's rules, a new relay unless a loop or too long a chain comes of
+// it: the cascade shows the switch, and whether the node runs a release that knows it. Switched
+// on into a loop it is refused at body.rules with the two nodes' names, and nothing is written
+// or journaled; a patch of the switch alone makes the relay of a node that has none.
+func TestRelayTakesTheRules(t *testing.T) {
+	f := newRoutingFixture(t)
+	ctx := context.Background()
+	ru := map[string]any{"domain_suffixes": []string{"example.ru"}}
+	toThird, toFar := f.newProfile("to third"), f.newProfile("to far")
+	f.newRule(toThird.ID, map[string]any{"enabled": true, "match": ru, "target_kind": "node", "target_id": 3})
+	f.newRule(toFar.ID, map[string]any{"enabled": true, "match": ru, "target_kind": "node", "target_id": 2})
+	// Third's relay, made for far, takes its rules; far's, made then for third, would send
+	// third's traffic back to third, and does not.
+	f.assign(2, toThird.ID)
+	f.assign(3, toFar.ID)
+	var far, third CascadeView
+	f.ok(http.MethodGet, cascadePath(2), nil, http.StatusOK, &far)
+	f.ok(http.MethodGet, cascadePath(3), nil, http.StatusOK, &third)
+	if far.Relay == nil || far.Relay.Rules || third.Relay == nil || !third.Relay.Rules {
+		t.Fatalf("far's relay %+v, third's %+v", far.Relay, third.Relay)
+	}
+	journaled := f.audited("node.cascade")
+	pr := f.refused(http.MethodPatch, cascadePath(2), map[string]any{"rules": true}, http.StatusUnprocessableEntity, "routing_exit_cycle")
+	if pr.Errors[0].Location != "body.rules" || pr.Errors[0].Value != "far → third" {
+		t.Fatalf("a loop: %+v", pr.Errors)
+	}
+	if r, err := f.st.GetNodeRelay(ctx, 2); err != nil || r.Rules != 0 || f.audited("node.cascade") != journaled {
+		t.Fatalf("a refused switch: %+v %v, journal %d", r, err, f.audited("node.cascade"))
+	}
+	f.ok(http.MethodPatch, cascadePath(3), map[string]any{"rules": false}, http.StatusOK, &third)
+	f.ok(http.MethodPatch, cascadePath(2), map[string]any{"rules": true}, http.StatusOK, &far)
+	if third.Relay.Rules || !far.Relay.Rules || f.audited("node.cascade") != journaled+2 {
+		t.Fatalf("third's relay %+v, far's %+v, journal %d", third.Relay, far.Relay, f.audited("node.cascade"))
+	}
+	rows, err := f.st.ListAudit(ctx, db.ListAuditParams{BeforeID: 1 << 62, Lim: 1})
+	if err != nil || len(rows) != 1 || !strings.Contains(rows[0].Details.String, `"rules":true`) {
+		t.Fatalf("the journal: %+v %v", rows, err)
+	}
+	// The panel's own node has no relay: the switch alone makes it.
+	var own CascadeView
+	f.ok(http.MethodPatch, cascadePath(1), map[string]any{"rules": false}, http.StatusOK, &own)
+	if own.Relay == nil || own.Relay.Rules {
+		t.Fatalf("the panel's node: %+v", own.Relay)
+	}
+	// A remote node that reported a release from before the switch runs without it; the
+	// panel's own node runs the panel's build, and a node that has not reported is not known to.
+	old := nodesync.HealthView{OK: true, Health: nodeapi.Health{Version: "0.5.3.1"}}
+	f.nodes.health[1], f.nodes.health[2] = old, old
+	f.ok(http.MethodGet, cascadePath(2), nil, http.StatusOK, &far)
+	f.ok(http.MethodGet, cascadePath(1), nil, http.StatusOK, &own)
+	f.ok(http.MethodGet, cascadePath(3), nil, http.StatusOK, &third)
+	if !far.Relay.RulesOutdated || own.Relay.RulesOutdated || third.Relay.RulesOutdated {
+		t.Fatalf("outdated: far %v, own %v, third %v", far.Relay.RulesOutdated, own.Relay.RulesOutdated, third.Relay.RulesOutdated)
+	}
+}
+
 // A rule of GEOSITE or GEOIP needs the base on the panel, and a name the base has.
 func TestRoutingGeoRules(t *testing.T) {
 	f := newRoutingFixture(t)
@@ -459,5 +518,50 @@ func TestRoutingRouteTest(t *testing.T) {
 	}
 	if res := test("example.org", 443); res.Stage != domain.StageDefault || res.RuleID != 0 {
 		t.Fatalf("another site: %+v", res)
+	}
+}
+
+// The route test of transit follows what another node passes through the node's relay: the
+// node's transit rules, then the relay's route, and it says whether the relay takes the rules
+// and whether the node's release knows them, by the version it reported: the panel's own node
+// runs the panel's build. A test of transit names no client and needs the node's relay, or it
+// is refused at body.transit.
+func TestRoutingRouteTestTransit(t *testing.T) {
+	f := newRoutingFixture(t)
+	p := f.newProfile("EU")
+	r := f.newRule(p.ID, map[string]any{"enabled": true, "match": map[string]any{"domain_suffixes": []string{"example.com"}}, "target_kind": "node", "target_id": 3})
+	f.assign(2, p.ID)
+	transit := map[string]any{"host": "www.example.com", "port": 443, "network": "tcp", "transit": true}
+	test := func(node int64) domain.RouteTestResult {
+		var res domain.RouteTestResult
+		f.ok(http.MethodPost, nodeRoutingPath(node)+"/test", transit, http.StatusOK, &res)
+		return res
+	}
+	pr := f.refused(http.MethodPost, nodeRoutingPath(2)+"/test", transit, http.StatusUnprocessableEntity, "routing_test_no_relay")
+	if pr.Errors[0].Location != "body.transit" {
+		t.Fatalf("a node with no relay: %+v", pr.Errors)
+	}
+	var cascade CascadeView
+	f.ok(http.MethodPatch, cascadePath(2), map[string]any{"rules": true}, http.StatusOK, &cascade)
+	if res := test(2); res.Stage != domain.StageRouting || res.RuleID != r.ID || res.Outbound != nodeapi.ExitName(3) || !res.RelayRules || res.RulesOutdated {
+		t.Fatalf("a transit rule: %+v", res)
+	}
+	// The next node: its relay, made for far's rule, sends it straight out.
+	if res := test(3); res.Stage != domain.StageDefault || res.Outbound != "DIRECT" || len(res.Trace) != 0 {
+		t.Fatalf("the next node: %+v", res)
+	}
+	client := map[string]any{"host": "www.example.com", "port": 443, "network": "tcp", "transit": true, "user_id": 1}
+	pr = f.refused(http.MethodPost, nodeRoutingPath(2)+"/test", client, http.StatusUnprocessableEntity, "routing_test_transit")
+	if pr.Errors[0].Location != "body.transit" {
+		t.Fatalf("transit of a client: %+v", pr.Errors)
+	}
+	old := nodesync.HealthView{OK: true, Health: nodeapi.Health{Version: "0.5.3.1"}}
+	f.nodes.health[1], f.nodes.health[2] = old, old
+	if res := test(2); res.Stage != domain.StageDefault || len(res.Trace) != 0 || !res.RelayRules || !res.RulesOutdated {
+		t.Fatalf("a node of an older release: %+v", res)
+	}
+	f.ok(http.MethodPatch, cascadePath(1), map[string]any{"rules": true}, http.StatusOK, &cascade)
+	if res := test(1); !res.RelayRules || res.RulesOutdated {
+		t.Fatalf("the panel's own node: %+v", res)
 	}
 }

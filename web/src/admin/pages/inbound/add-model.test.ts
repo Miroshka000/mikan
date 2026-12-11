@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { ProtocolSchema } from "../../../api/client";
+import type { Preset, ProtocolSchema } from "../../../api/client";
 import {
+  addChoice,
   addErrorPaths,
   addPlan,
+  addTraits,
   onlyApps,
   portSpans,
   postPort,
@@ -182,5 +184,122 @@ describe("addErrorPaths", () => {
   it("names the schema's fields the form draws", () => {
     const schema: ProtocolSchema = { type: "trojan", title: "Trojan", network: "tcp", default_port: "443", fields: [{ key: "password", kind: "secret" }] };
     expect(addErrorPaths(form({ kind: "schema", schema, reality: false }))).toEqual(["port", "exit_node_id", "display_name", "password", "fields.password"]);
+  });
+});
+
+/** A preset as the panel lists it: VLESS REALITY over XHTTP unless `over` says otherwise. */
+const listedPreset = (over: Partial<Preset> = {}): Preset => ({
+  id: "vless_reality_xhttp",
+  type: "vless",
+  title: "VLESS REALITY XHTTP",
+  summary: "",
+  sub_name: "NL",
+  default: true,
+  default_name: "vless-reality-xhttp",
+  default_port: "443",
+  network: "tcp",
+  sni443_possible: true,
+  ...over,
+});
+
+/** A protocol of the schemas as the panel lists it. */
+const listedSchema = (over: Partial<ProtocolSchema> = {}): ProtocolSchema => ({ type: "vless", title: "VLESS", network: "tcp", default_port: "443", fields: [], ...over });
+
+const xhttpPreset = listedPreset();
+const hy2Preset = listedPreset({ id: "hysteria2", type: "hysteria2", network: "udp", sni443_possible: false });
+const vless = listedSchema();
+const hy2 = listedSchema({ type: "hysteria2", title: "Hysteria2", network: "udp" });
+const presets = [xhttpPreset, hy2Preset];
+const schemas = [vless, hy2];
+
+/** The picks of a drawer just opened: none but the preset the form starts on. */
+const opened = { kind: null, preset: "vless_reality_xhttp", type: null };
+
+describe("what the add form's picks choose", () => {
+  it("opens on a preset on a node in the automatic mode and on a schema's form on any other", () => {
+    expect(addChoice(opened, "auto", presets, schemas).kind).toBe("preset");
+    expect(addChoice(opened, "manual", presets, schemas).kind).toBe("schema");
+    expect(addChoice(opened, "expert", presets, schemas).kind).toBe("schema");
+  });
+
+  it("keeps the kind the admin picked, whatever the node's mode", () => {
+    expect(addChoice({ ...opened, kind: "custom" }, "auto", presets, schemas).kind).toBe("custom");
+    expect(addChoice({ ...opened, kind: "preset" }, "expert", presets, schemas).kind).toBe("preset");
+  });
+
+  it("takes the first of the schemas until a type is picked, and VLESS while they load", () => {
+    const first = addChoice(opened, "manual", presets, [hy2, vless]);
+    expect(first.type).toBe("hysteria2");
+    expect(first.schema).toBe(hy2);
+    expect(addChoice(opened, "manual", presets, undefined)).toMatchObject({ type: "vless", schema: undefined });
+    expect(addChoice(opened, "manual", presets, [])).toMatchObject({ type: "vless", schema: undefined });
+  });
+
+  it("keeps the type the admin picked, an empty one too, with no schema where the list has none of it", () => {
+    expect(addChoice({ ...opened, type: "hysteria2" }, "manual", presets, schemas).schema).toBe(hy2);
+    expect(addChoice({ ...opened, type: "trojan" }, "manual", presets, schemas)).toMatchObject({ type: "trojan", schema: undefined });
+    expect(addChoice({ ...opened, type: "" }, "manual", presets, schemas)).toMatchObject({ type: "", schema: undefined });
+  });
+
+  it("finds the preset picked in the list, none before it loads or for an id it lacks", () => {
+    expect(addChoice(opened, "auto", presets, schemas).preset).toBe(xhttpPreset);
+    expect(addChoice({ ...opened, preset: "hysteria2" }, "auto", presets, schemas).preset).toBe(hy2Preset);
+    expect(addChoice(opened, "auto", undefined, schemas).preset).toBeUndefined();
+    expect(addChoice({ ...opened, preset: "gone" }, "auto", presets, schemas).preset).toBeUndefined();
+  });
+});
+
+type Choice = ReturnType<typeof addChoice>;
+
+/** A choice of the VLESS REALITY XHTTP preset, the VLESS schema chosen beside it. */
+const chosen = (over: Partial<Choice> = {}): Choice => ({ kind: "preset", type: "vless", preset: xhttpPreset, schema: vless, ...over });
+
+describe("what the chosen protocol makes of the add form", () => {
+  it("adds the preset or the schema of the kind, none for an own config or before its list loads", () => {
+    expect(addTraits(chosen(), {}, false, null).proto).toBe(xhttpPreset);
+    expect(addTraits(chosen({ kind: "schema" }), {}, false, null).proto).toBe(vless);
+    expect(addTraits(chosen({ kind: "custom" }), {}, false, null).proto).toBeUndefined();
+    expect(addTraits(chosen({ preset: undefined }), {}, false, null).proto).toBeUndefined();
+  });
+
+  it("puts behind the shared 443 what the node's router can take: where the router is on, until the admin picks", () => {
+    expect(addTraits(chosen(), {}, true, null)).toMatchObject({ possible: true, sni443: true });
+    expect(addTraits(chosen(), {}, false, null)).toMatchObject({ possible: true, sni443: false });
+    expect(addTraits(chosen(), {}, true, false)).toMatchObject({ possible: true, sni443: false });
+    expect(addTraits(chosen(), {}, false, true)).toMatchObject({ possible: true, sni443: true });
+    expect(addTraits(chosen({ kind: "schema" }), {}, true, null)).toMatchObject({ possible: true, sni443: true });
+  });
+
+  it("keeps off the shared 443 what the router cannot take, and anything before its list loads", () => {
+    expect(addTraits(chosen({ preset: hy2Preset }), {}, true, true)).toMatchObject({ possible: false, sni443: false });
+    expect(addTraits(chosen({ kind: "schema", schema: hy2 }), {}, true, true)).toMatchObject({ possible: false, sni443: false });
+    expect(addTraits(chosen({ preset: undefined }), {}, true, true)).toMatchObject({ possible: false, sni443: false });
+  });
+
+  it("leaves the shared 443 to an own config itself", () => {
+    const own = addTraits(chosen({ kind: "custom" }), {}, true, true);
+    expect(own.possible).toBe(false);
+    expect(own.sni443).toBeUndefined();
+  });
+
+  it("shows the REALITY site of a preset on it, whatever a schema's form left behind", () => {
+    expect(addTraits(chosen(), {}, false, null).reality).toBe(true);
+    expect(addTraits(chosen(), { security: "tls" }, false, null).reality).toBe(true);
+    expect(addTraits(chosen({ preset: listedPreset({ domain_cert: true }) }), {}, false, null).reality).toBe(false);
+    expect(addTraits(chosen({ preset: hy2Preset }), {}, false, null).reality).toBe(false);
+    expect(addTraits(chosen({ preset: undefined }), {}, false, null).reality).toBe(false);
+  });
+
+  it("shows the REALITY site of a schema's form as its fields set it", () => {
+    expect(addTraits(chosen({ kind: "schema" }), {}, false, null).reality).toBe(true);
+    expect(addTraits(chosen({ kind: "schema" }), { security: "reality", transport: "tcp" }, false, null).reality).toBe(true);
+    expect(addTraits(chosen({ kind: "schema" }), { security: "tls" }, false, null).reality).toBe(false);
+    expect(addTraits(chosen({ kind: "schema" }), { transport: "ws" }, false, null).reality).toBe(false);
+    expect(addTraits(chosen({ kind: "schema", schema: hy2 }), {}, false, null).reality).toBe(false);
+    expect(addTraits(chosen({ kind: "schema", schema: undefined }), {}, false, null).reality).toBe(false);
+  });
+
+  it("shows no REALITY site for an own config", () => {
+    expect(addTraits(chosen({ kind: "custom" }), {}, false, null).reality).toBe(false);
   });
 });

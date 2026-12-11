@@ -100,7 +100,7 @@ func LoadNodeRouting(ctx context.Context, q *db.Queries, nodeID int64) (NodeRout
 	}
 	exts, groups := map[int64]bool{}, map[int64]bool{}
 	for _, row := range rows {
-		m, err := ruleMatch(row)
+		m, err := ruleMatch(row.ID, row.MatchJson)
 		if err != nil {
 			return out, err
 		}

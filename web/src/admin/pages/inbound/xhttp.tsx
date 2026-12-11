@@ -4,6 +4,7 @@ import { Field, Segmented } from "../../../components/ui";
 import { SwitchRow } from "../../../components/switch";
 import { t } from "../../../i18n";
 import { Select } from "../../../components/select";
+import { defaultDataKey, namedPlacement, strongTuning, token, withClientDataPlacement, withDataPlacement, withObfs, withUploadMethod } from "./xhttp-model";
 
 export type XHTTP = Schemas["XHTTPTuning"];
 
@@ -46,14 +47,6 @@ const KEY_HINT = { header: "X-Session", cookie: "x_session", query: "x_session" 
 const SEQ_KEY_HINT = { header: "X-Seq", cookie: "x_seq", query: "x_seq" } as const;
 const SESSION_TABLES = ["hex", "base36", "Base62", "number", "alphabet", "Alphabet", "HEX", "BASE36", "ALPHABET"];
 
-/** A short random token for the padding's key: a fixed one would be a mark of its own. */
-function token() {
-  const abc = "abcdefghijklmnopqrstuvwxyz";
-  const a = new Uint8Array(6);
-  crypto.getRandomValues(a);
-  return Array.from(a, (x) => abc[x % abc.length]).join("");
-}
-
 type Preset = "standard" | "noise" | "max";
 
 // Ready sets: what most admins want without reading the Xray docs. "max" changes how the
@@ -87,46 +80,13 @@ function presetOf(x: XHTTP): Preset | "own" {
   return "own";
 }
 
+/** The tab's form: the tuning and its setter, which every group of its fields edits alike. */
+type TuningProps = { value: XHTTP; onChange: (x: XHTTP) => void };
+
 /** The XHTTP tab: the server's settings, which reach the apps, and the apps' own reuse of
  * connections. An empty field is the core's default. */
-export function XhttpTuning({ value, onChange, error }: { value: XHTTP; onChange: (x: XHTTP) => void; error?: string }) {
-  const set = (k: keyof XHTTP) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => onChange({ ...value, [k]: e.target.value });
+export function XhttpTuning({ value, onChange, error }: TuningProps & { error?: string }) {
   const current = presetOf(value);
-  // A placement other than the default moves things where an older app does not look.
-  const strong =
-    value.x_padding_obfs_mode ||
-    value.uplink_http_method !== "" ||
-    value.client_uplink_http_method !== "" ||
-    value.client_uplink_data_placement !== "" ||
-    !["", "path"].includes(value.session_placement ?? "") ||
-    !["", "path"].includes(value.seq_placement ?? "") ||
-    !["", "body"].includes(value.uplink_data_placement ?? "");
-  const input = (k: keyof XHTTP, placeholder: string, label: string, hint?: string, numeric = true, list?: string) => (
-    <Field label={label} htmlFor={`x-${k}`} hint={hint}>
-      <input id={`x-${k}`} className="input mono" value={(value[k] as string) ?? ""} onChange={set(k)} placeholder={placeholder} inputMode={numeric ? "numeric" : undefined} list={list} autoComplete="off" spellCheck={false} />
-    </Field>
-  );
-  const placement = (k: "session_placement" | "seq_placement", label: string) => (
-    <Field label={label} htmlFor={`x-${k}`}>
-      <Select id={`x-${k}`} className="input" value={value[k] ?? ""} onChange={set(k)}>
-        <option value="">path</option>
-        <option value="query">query</option>
-        <option value="header">header</option>
-        <option value="cookie">cookie</option>
-      </Select>
-    </Field>
-  );
-  // header and cookie carry the upload only in packet-up and only under a name.
-  const setData = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const v = e.target.value as XHTTP["uplink_data_placement"];
-    const named = v === "header" || v === "cookie";
-    onChange({
-      ...value,
-      uplink_data_placement: v,
-      mode: named ? "packet-up" : value.mode,
-      uplink_data_key: named && !value.uplink_data_key ? (v === "header" ? "X-Data" : "x_data") : value.uplink_data_key,
-    });
-  };
   return (
     <div className="flex flex-col gap-1">
       <p className="mb-2 text-[13px] text-[var(--ink-500)]">{t("inbounds.xhttp.intro")}</p>
@@ -140,7 +100,7 @@ export function XhttpTuning({ value, onChange, error }: { value: XHTTP; onChange
           {current === "own" ? <span className="self-center text-xs text-[var(--ink-500)]">{t("inbounds.xhttp.presets.own")}</span> : null}
         </div>
       </Field>
-      {strong ? (
+      {strongTuning(value) ? (
         <div className="mb-3 flex items-start gap-2 rounded-xl border border-[var(--hairline)] bg-[var(--honey-50)] p-3 text-xs text-[var(--honey-600)]" role="note">
           <TriangleAlert size={16} className="mt-px shrink-0" aria-hidden />
           <span>{t("inbounds.xhttp.strongWarn")}</span>
@@ -166,14 +126,30 @@ export function XhttpTuning({ value, onChange, error }: { value: XHTTP; onChange
         />
       </Field>
 
+      <PaddingFields value={value} onChange={onChange} />
+      <UploadFields value={value} onChange={onChange} />
+      <ClientUploadFields value={value} onChange={onChange} />
+      <SessionFields value={value} onChange={onChange} />
+      <ServerFields value={value} onChange={onChange} />
+      <ReuseFields value={value} onChange={onChange} />
+    </div>
+  );
+}
+
+/** The padding: its size and, obfuscated, where it goes, how it is filled, its key and its header. */
+function PaddingFields(p: TuningProps) {
+  const { value, onChange } = p;
+  const set = setterOf(p);
+  return (
+    <>
       <h3 className="mt-3 mb-1 text-[13px] font-semibold">{t("inbounds.xhttp.padding")}</h3>
-      {input("x_padding_bytes", "100-1000", t("inbounds.xhttp.paddingBytes"), t("inbounds.xhttp.rangeHint"))}
+      <TuningField {...p} field="x_padding_bytes" placeholder="100-1000" label={t("inbounds.xhttp.paddingBytes")} hint={t("inbounds.xhttp.rangeHint")} />
       <SwitchRow
         className="py-2"
         label={t("inbounds.xhttp.obfs")}
         sub={t("inbounds.xhttp.obfsHint")}
         checked={!!value.x_padding_obfs_mode}
-        onChange={(v) => onChange({ ...value, x_padding_obfs_mode: v, x_padding_key: v && !value.x_padding_key ? token() : value.x_padding_key })}
+        onChange={(v) => onChange(withObfs(value, v))}
       />
       {value.x_padding_obfs_mode ? (
         <div className="grid gap-x-3 sm:grid-cols-2">
@@ -193,11 +169,19 @@ export function XhttpTuning({ value, onChange, error }: { value: XHTTP; onChange
               <option value="tokenish">tokenish</option>
             </Select>
           </Field>
-          {input("x_padding_key", "x_padding", t("inbounds.xhttp.key"))}
-          {input("x_padding_header", "Referer", t("inbounds.xhttp.header"))}
+          <TuningField {...p} field="x_padding_key" placeholder="x_padding" label={t("inbounds.xhttp.key")} />
+          <TuningField {...p} field="x_padding_header" placeholder="Referer" label={t("inbounds.xhttp.header")} />
         </div>
       ) : null}
+    </>
+  );
+}
 
+/** The server's upload: its method, its chunk and its largest request. */
+function UploadFields(p: TuningProps) {
+  const { value, onChange } = p;
+  return (
+    <>
       <h3 className="mt-3 mb-1 text-[13px] font-semibold">{t("inbounds.xhttp.upload")}</h3>
       <div className="grid gap-x-3 sm:grid-cols-3">
         <Field label={t("inbounds.xhttp.uplinkMethod")} htmlFor="x-uplink" hint={value.uplink_http_method === "GET" ? t("inbounds.xhttp.getHint") : undefined}>
@@ -205,11 +189,7 @@ export function XhttpTuning({ value, onChange, error }: { value: XHTTP; onChange
             id="x-uplink"
             className="input"
             value={value.uplink_http_method}
-            onChange={(e) => {
-              const m = e.target.value as XHTTP["uplink_http_method"];
-              // A GET is an upload only in packet-up.
-              onChange({ ...value, uplink_http_method: m, mode: m === "GET" ? "packet-up" : value.mode });
-            }}
+            onChange={(e) => onChange(withUploadMethod(value, "uplink_http_method", e.target.value as XHTTP["uplink_http_method"]))}
           >
             <option value="">POST</option>
             <option value="PUT">PUT</option>
@@ -217,10 +197,18 @@ export function XhttpTuning({ value, onChange, error }: { value: XHTTP; onChange
             <option value="GET">GET</option>
           </Select>
         </Field>
-        {input("uplink_chunk_size", "", t("inbounds.xhttp.chunk"))}
-        {input("sc_max_each_post_bytes", "1000000", t("inbounds.xhttp.maxPost"))}
+        <TuningField {...p} field="uplink_chunk_size" placeholder="" label={t("inbounds.xhttp.chunk")} />
+        <TuningField {...p} field="sc_max_each_post_bytes" placeholder="1000000" label={t("inbounds.xhttp.maxPost")} />
       </div>
+    </>
+  );
+}
 
+/** The apps' own upload over the server's: its method, where its data go and its chunk. */
+function ClientUploadFields(p: TuningProps) {
+  const { value, onChange } = p;
+  return (
+    <>
       <h3 className="mt-3 mb-1 text-[13px] font-semibold">{t("inbounds.xhttp.clientUpload")}</h3>
       <p className="mb-2 text-xs text-[var(--ink-500)]">{t("inbounds.xhttp.clientUploadHint")}</p>
       <div className="grid gap-x-3 sm:grid-cols-2">
@@ -233,10 +221,7 @@ export function XhttpTuning({ value, onChange, error }: { value: XHTTP; onChange
             id="x-client-uplink"
             className="input"
             value={value.client_uplink_http_method ?? ""}
-            onChange={(e) => {
-              const m = e.target.value as XHTTP["client_uplink_http_method"];
-              onChange({ ...value, client_uplink_http_method: m, mode: m === "GET" ? "packet-up" : value.mode });
-            }}
+            onChange={(e) => onChange(withUploadMethod(value, "client_uplink_http_method", e.target.value as XHTTP["client_uplink_http_method"]))}
           >
             <option value="">{t("inbounds.xhttp.asServer")}</option>
             <option value="POST">POST</option>
@@ -250,16 +235,7 @@ export function XhttpTuning({ value, onChange, error }: { value: XHTTP; onChange
             id="x-client-placement"
             className="input"
             value={value.client_uplink_data_placement ?? ""}
-            onChange={(e) => {
-              const v = e.target.value as XHTTP["client_uplink_data_placement"];
-              const named = v === "header" || v === "cookie";
-              onChange({
-                ...value,
-                client_uplink_data_placement: v,
-                mode: named ? "packet-up" : value.mode,
-                client_uplink_data_key: named && !value.client_uplink_data_key ? value.uplink_data_key || (v === "header" ? "X-Data" : "x_data") : value.client_uplink_data_key,
-              });
-            }}
+            onChange={(e) => onChange(withClientDataPlacement(value, e.target.value as XHTTP["client_uplink_data_placement"]))}
           >
             <option value="">{t("inbounds.xhttp.asServer")}</option>
             <option value="body">body</option>
@@ -267,23 +243,32 @@ export function XhttpTuning({ value, onChange, error }: { value: XHTTP; onChange
             <option value="cookie">cookie</option>
           </Select>
         </Field>
-        {value.client_uplink_data_placement === "header" || value.client_uplink_data_placement === "cookie"
-          ? input("client_uplink_data_key", value.client_uplink_data_placement === "header" ? "X-Data" : "x_data", t("inbounds.xhttp.key"), t("inbounds.xhttp.clientKeyHint"), false)
-          : null}
-        {input("client_uplink_chunk_size", value.uplink_chunk_size || "", t("inbounds.xhttp.chunk"), t("inbounds.xhttp.rangeHint"))}
+        {namedPlacement(value.client_uplink_data_placement) ? (
+          <TuningField {...p} field="client_uplink_data_key" placeholder={defaultDataKey(value.client_uplink_data_placement)} label={t("inbounds.xhttp.key")} hint={t("inbounds.xhttp.clientKeyHint")} numeric={false} />
+        ) : null}
+        <TuningField {...p} field="client_uplink_chunk_size" placeholder={value.uplink_chunk_size || ""} label={t("inbounds.xhttp.chunk")} hint={t("inbounds.xhttp.rangeHint")} />
       </div>
+    </>
+  );
+}
 
+/** Where requests carry the session id, the request number and the upload data, and how the apps make the session id. */
+function SessionFields(p: TuningProps) {
+  const { value, onChange } = p;
+  const setData = (e: React.ChangeEvent<HTMLSelectElement>) => onChange(withDataPlacement(value, e.target.value as XHTTP["uplink_data_placement"]));
+  return (
+    <>
       <h3 className="mt-3 mb-1 text-[13px] font-semibold">{t("inbounds.xhttp.sessionGroup")}</h3>
       <p className="mb-2 text-xs text-[var(--ink-500)]">{t("inbounds.xhttp.sessionIntro")}</p>
       <div className="grid gap-x-3 sm:grid-cols-2">
-        {placement("session_placement", t("inbounds.xhttp.sessionPlace"))}
-        {value.session_placement && value.session_placement !== "path"
-          ? input("session_key", KEY_HINT[value.session_placement as keyof typeof KEY_HINT] ?? "", t("inbounds.xhttp.key"), undefined, false)
-          : null}
-        {placement("seq_placement", t("inbounds.xhttp.seqPlace"))}
-        {value.seq_placement && value.seq_placement !== "path"
-          ? input("seq_key", SEQ_KEY_HINT[value.seq_placement as keyof typeof SEQ_KEY_HINT] ?? "", t("inbounds.xhttp.key"), undefined, false)
-          : null}
+        <PlacementField {...p} field="session_placement" label={t("inbounds.xhttp.sessionPlace")} />
+        {value.session_placement && value.session_placement !== "path" ? (
+          <TuningField {...p} field="session_key" placeholder={KEY_HINT[value.session_placement as keyof typeof KEY_HINT] ?? ""} label={t("inbounds.xhttp.key")} numeric={false} />
+        ) : null}
+        <PlacementField {...p} field="seq_placement" label={t("inbounds.xhttp.seqPlace")} />
+        {value.seq_placement && value.seq_placement !== "path" ? (
+          <TuningField {...p} field="seq_key" placeholder={SEQ_KEY_HINT[value.seq_placement as keyof typeof SEQ_KEY_HINT] ?? ""} label={t("inbounds.xhttp.key")} numeric={false} />
+        ) : null}
         <Field label={t("inbounds.xhttp.dataPlace")} htmlFor="x-uplink_data_placement" hint={t("inbounds.xhttp.dataHint")}>
           <Select id="x-uplink_data_placement" className="input" value={value.uplink_data_placement ?? ""} onChange={setData}>
             <option value="">body</option>
@@ -292,35 +277,88 @@ export function XhttpTuning({ value, onChange, error }: { value: XHTTP; onChange
             <option value="auto">auto</option>
           </Select>
         </Field>
-        {value.uplink_data_placement === "header" || value.uplink_data_placement === "cookie"
-          ? input("uplink_data_key", value.uplink_data_placement === "header" ? "X-Data" : "x_data", t("inbounds.xhttp.key"), undefined, false)
-          : null}
-        {input("session_table", "hex", t("inbounds.xhttp.idTable"), t("inbounds.xhttp.idTableHint"), false, "x-session-tables")}
-        {value.session_table ? input("session_length", "16-32", t("inbounds.xhttp.idLength"), t("inbounds.xhttp.idLengthHint")) : null}
+        {namedPlacement(value.uplink_data_placement) ? (
+          <TuningField {...p} field="uplink_data_key" placeholder={defaultDataKey(value.uplink_data_placement)} label={t("inbounds.xhttp.key")} numeric={false} />
+        ) : null}
+        <TuningField {...p} field="session_table" placeholder="hex" label={t("inbounds.xhttp.idTable")} hint={t("inbounds.xhttp.idTableHint")} numeric={false} list="x-session-tables" />
+        {value.session_table ? <TuningField {...p} field="session_length" placeholder="16-32" label={t("inbounds.xhttp.idLength")} hint={t("inbounds.xhttp.idLengthHint")} /> : null}
       </div>
       <datalist id="x-session-tables">
         {SESSION_TABLES.map((n) => (
           <option key={n} value={n} />
         ))}
       </datalist>
+    </>
+  );
+}
 
+/** The server's padding of an open upload, its queue of uploads and the mark on its answers. */
+function ServerFields(p: TuningProps) {
+  const { value, onChange } = p;
+  return (
+    <>
       <h3 className="mt-3 mb-1 text-[13px] font-semibold">{t("inbounds.xhttp.serverGroup")}</h3>
       <div className="grid gap-x-3 sm:grid-cols-2">
-        {input("sc_stream_up_server_secs", "20-80", t("inbounds.xhttp.serverSecs"), t("inbounds.xhttp.serverSecsHint"))}
-        {input("sc_max_buffered_posts", "30", t("inbounds.xhttp.bufferedPosts"), t("inbounds.xhttp.bufferedPostsHint"))}
+        <TuningField {...p} field="sc_stream_up_server_secs" placeholder="20-80" label={t("inbounds.xhttp.serverSecs")} hint={t("inbounds.xhttp.serverSecsHint")} />
+        <TuningField {...p} field="sc_max_buffered_posts" placeholder="30" label={t("inbounds.xhttp.bufferedPosts")} hint={t("inbounds.xhttp.bufferedPostsHint")} />
       </div>
       <SwitchRow className="py-2" label={t("inbounds.xhttp.noSse")} sub={t("inbounds.xhttp.noSseHint")} checked={!!value.no_sse_header} onChange={(v) => onChange({ ...value, no_sse_header: v })} />
+    </>
+  );
+}
 
+/** How the apps reuse their connections. */
+function ReuseFields(p: TuningProps) {
+  return (
+    <>
       <h3 className="mt-3 mb-1 text-[13px] font-semibold">{t("inbounds.xhttp.reuse")}</h3>
       <p className="mb-2 text-xs text-[var(--ink-500)]">{t("inbounds.xhttp.reuseHint")}</p>
       <div className="grid gap-x-3 sm:grid-cols-2">
-        {input("xmux_max_concurrency", "16-32", t("inbounds.xhttp.concurrency"))}
-        {input("xmux_max_connections", "", t("inbounds.xhttp.connections"), t("inbounds.xhttp.connectionsHint"))}
-        {input("xmux_c_max_reuse_times", "", t("inbounds.xhttp.reuseTimes"))}
-        {input("xmux_h_max_request_times", "600-900", t("inbounds.xhttp.requestTimes"))}
-        {input("xmux_h_max_reusable_secs", "1800-3000", t("inbounds.xhttp.reusableSecs"))}
-        {input("sc_min_posts_interval_ms", "30", t("inbounds.xhttp.postInterval"))}
+        <TuningField {...p} field="xmux_max_concurrency" placeholder="16-32" label={t("inbounds.xhttp.concurrency")} />
+        <TuningField {...p} field="xmux_max_connections" placeholder="" label={t("inbounds.xhttp.connections")} hint={t("inbounds.xhttp.connectionsHint")} />
+        <TuningField {...p} field="xmux_c_max_reuse_times" placeholder="" label={t("inbounds.xhttp.reuseTimes")} />
+        <TuningField {...p} field="xmux_h_max_request_times" placeholder="600-900" label={t("inbounds.xhttp.requestTimes")} />
+        <TuningField {...p} field="xmux_h_max_reusable_secs" placeholder="1800-3000" label={t("inbounds.xhttp.reusableSecs")} />
+        <TuningField {...p} field="sc_min_posts_interval_ms" placeholder="30" label={t("inbounds.xhttp.postInterval")} />
       </div>
-    </div>
+    </>
   );
+}
+
+/** A field of the tuning under the id x-<field>; numeric ones bring up the keyboard of digits. */
+function TuningField({ value, onChange, field, placeholder, label, hint, numeric = true, list }: TuningProps & { field: keyof XHTTP; placeholder: string; label: string; hint?: string; numeric?: boolean; list?: string }) {
+  return (
+    <Field label={label} htmlFor={`x-${field}`} hint={hint}>
+      <input
+        id={`x-${field}`}
+        className="input mono"
+        value={(value[field] as string) ?? ""}
+        onChange={setterOf({ value, onChange })(field)}
+        placeholder={placeholder}
+        inputMode={numeric ? "numeric" : undefined}
+        list={list}
+        autoComplete="off"
+        spellCheck={false}
+      />
+    </Field>
+  );
+}
+
+/** Where requests carry the session id or the request number: the path (empty), a query, a header or a cookie. */
+function PlacementField({ value, onChange, field, label }: TuningProps & { field: "session_placement" | "seq_placement"; label: string }) {
+  return (
+    <Field label={label} htmlFor={`x-${field}`}>
+      <Select id={`x-${field}`} className="input" value={value[field] ?? ""} onChange={setterOf({ value, onChange })(field)}>
+        <option value="">path</option>
+        <option value="query">query</option>
+        <option value="header">header</option>
+        <option value="cookie">cookie</option>
+      </Select>
+    </Field>
+  );
+}
+
+/** The handler that writes a field's text or a list's pick under k. */
+function setterOf({ value, onChange }: TuningProps) {
+  return (k: keyof XHTTP) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => onChange({ ...value, [k]: e.target.value });
 }

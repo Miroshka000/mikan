@@ -12,7 +12,7 @@ import { bytes, dateShort, days, months, termMonths } from "../../../lib/format"
 import { draftOf, GroupModesField, modeShort, settingsOf, type GroupDraft } from "../pools";
 import { ResetPicker } from "../reset-picker";
 import { renewsTraffic, resetToSend, startReset, type Reset } from "../reset-rules";
-import { tariffSummary } from "../tariffs";
+import { tariffSummary } from "../tariffs/card-model";
 import { LimitPicker } from "./limit-picker";
 import { Section, Stat } from "./section";
 

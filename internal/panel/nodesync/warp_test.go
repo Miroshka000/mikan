@@ -3,8 +3,12 @@ package nodesync
 import (
 	"context"
 	"encoding/base64"
+	"slices"
 	"testing"
+	"time"
 
+	"mikan/internal/nodeapi"
+	"mikan/internal/panel/domain"
 	"mikan/internal/panel/store/db"
 )
 
@@ -56,5 +60,52 @@ func TestWarpInDesiredState(t *testing.T) {
 	d, _ = local.desired(ctx)
 	if d.Warp != nil || stateKey(d) == key {
 		t.Fatal("turning WARP off must reach the node")
+	}
+}
+
+// What other nodes pass through a node's relay leaves by the node's WARP while the relay runs
+// and its route says WARP; straight out, or with no node leaving through the relay, WARP does
+// not name it.
+func TestRelayLeavesByWarp(t *testing.T) {
+	local, _, st, _, _ := setup(t)
+	ctx := context.Background()
+	q := st.Q
+	remote, _ := addRemote(t, local, st)
+	if err := domain.UseExit(ctx, q, local.id, remote.id, time.Now(), nil); err != nil {
+		t.Fatal(err)
+	}
+	ins, _ := q.ListInbounds(ctx)
+	i := slices.IndexFunc(ins, func(in db.Inbound) bool { return in.NodeID == local.id })
+	if err := q.SetInboundExit(ctx, db.SetInboundExitParams{ExitNodeID: nullID(remote.id), Outbound: "direct", ID: ins[i].ID}); err != nil {
+		t.Fatal(err)
+	}
+	local.m.changes.Add(1) // the inbounds changed behind the snapshot's back
+	if err := q.SaveNodeWarp(ctx, db.SaveNodeWarpParams{NodeID: remote.id, Source: "import", PrivateKey: "priv", PeerPublicKey: "pub",
+		Endpoint: "162.159.192.1:2408", Ipv4: "172.16.0.2", Mtu: 1280, Routes: "[]", CreatedAt: 1, UpdatedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	relayByWarp := func() bool {
+		t.Helper()
+		d, err := remote.desired(ctx)
+		if err != nil || d.Warp == nil {
+			t.Fatalf("the relay's node: WARP %+v, %v", d.Warp, err)
+		}
+		return slices.Contains(d.Warp.Inbounds, nodeapi.RelayListener)
+	}
+	if relayByWarp() {
+		t.Fatal("a relay going straight out leaves by WARP")
+	}
+	if err := q.SetNodeRelayRoute(ctx, db.SetNodeRelayRouteParams{Outbound: "warp", NodeID: remote.id}); err != nil {
+		t.Fatal(err)
+	}
+	if !relayByWarp() {
+		t.Fatal("a relay set to WARP goes straight out")
+	}
+	if err := q.SetInboundExit(ctx, db.SetInboundExitParams{Outbound: "direct", ID: ins[i].ID}); err != nil {
+		t.Fatal(err)
+	}
+	local.m.changes.Add(1)
+	if relayByWarp() {
+		t.Fatal("a relay no node leaves through leaves by WARP")
 	}
 }

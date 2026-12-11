@@ -1,5 +1,6 @@
-import type { Schemas } from "../../../api/client";
-import { parseTags } from "../../../components/tags";
+import type { Schemas, Tariff } from "../../../api/client";
+import { MAX_TAGS, parseTags } from "../../../components/tags";
+import { t } from "../../../i18n";
 
 export type Template = Schemas["UserTemplateView"];
 export type TemplateBody = Schemas["UserTemplateBody"];
@@ -125,3 +126,38 @@ function csvCell(s: string): string {
 
 /** The clients a batch made as a table to open in a spreadsheet. */
 export const csvOf = (users: BatchUser[]) => ["name,link", ...users.map((u) => `${csvCell(u.name)},${csvCell(u.sub_url)}`)].join("\r\n") + "\r\n";
+
+/** One client, or a batch of them under one name pattern. */
+export type Mode = "one" | "many";
+
+/** The refusals of the form by the field they stand under. */
+export type Errors = Partial<Record<string, string>>;
+
+/** What the check reads of the drawer. */
+export type CreateCheck = {
+  mode: Mode;
+  form: Draft;
+  /** The tariff the form holds, when it is one of those offered. */
+  tariff: Tariff | undefined;
+  /** The tariffs offered, once they are known. */
+  tariffs: Tariff[] | undefined;
+  /** The name of the one client, as typed. */
+  name: string;
+  /** Whether the batch's count is one the API takes: 1 to MAX_BATCH. */
+  countOk: boolean;
+  /** Whether the batch's first number is one the API takes: up to MAX_START. */
+  startOk: boolean;
+};
+
+/** What the form would be refused for, by field: empty when it may be sent. */
+export function createErrors({ mode, form, tariff, tariffs, name, countOk, startOk }: CreateCheck): Errors {
+  const errs: Errors = {};
+  // A template's tariff archived since is no longer offered: the admin picks another.
+  if (!tariff) errs.tariff_id = t(form.tariffId !== undefined && tariffs ? "userCreate.tariffGone" : "userCreate.tariffRequired");
+  if (mode === "one" && !name.trim()) errs.name = t("userCreate.nameRequired");
+  if (mode === "many" && !countOk) errs.count = t("errors.api.batch_count");
+  if (mode === "many" && !startOk) errs.start = t("userCreate.startBad");
+  if (mode === "many" && !hasNumber(form.pattern)) errs.name_pattern = t("errors.api.name_pattern_number");
+  if (parseTags(form.tags).length > MAX_TAGS) errs.tags = t("tags.many", { n: MAX_TAGS });
+  return errs;
+}

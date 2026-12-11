@@ -1,4 +1,4 @@
-import type { Schemas } from "../../../../api/client";
+import type { ApiError, Schemas } from "../../../../api/client";
 import { tidyServers } from "./balance";
 
 /** The routing of the built-in profile, the settings' or a simple template's: what the parts edit. */
@@ -66,6 +66,38 @@ export const DNS_PRESETS: { id: string; dns: DNS }[] = [
  * core's, routes_servers_xray): every other one is the lists'. */
 export const serversRefused = (code: string | undefined) => (code ?? "").startsWith("routes_servers");
 
+/** What partErrors reads of an ApiError: the texts, the codes and the values of its fields. */
+type Refusal = Pick<ApiError, "fields" | "codes" | "values">;
+
+/** A refusal of the save as the parts show it: the routes' text goes to the lists or to the server groups. */
+type PartErrors = { lists?: string; rules?: string; badLine: number; servers?: { text: string; ofCore: boolean } };
+
+/** The part a refusal of the server names, so a save from another part shows where it went wrong. */
+export function partOf(e: Pick<ApiError, "fields" | "codes">): RoutingPart | null {
+  if (e.fields.sub_rules) return "rules";
+  if (serversRefused(e.codes.sub_routes)) return "advanced";
+  if (e.fields.sub_routes) return "lists";
+  return null;
+}
+
+/** Where each part shows a refusal of the routing's save; sentRules are the rules the save sent, rules the draft's. */
+export function partErrors(e: Refusal | null, sentRules: string | undefined, rules: string): PartErrors {
+  const errors = e?.fields ?? {};
+  const routesCode = e?.codes.sub_routes;
+  return {
+    lists: serversRefused(routesCode) ? undefined : errors.sub_routes,
+    rules: errors.sub_rules,
+    // The line a refusal names is of the rules as they were sent: once they change, another rule may be on it.
+    badLine: errors.sub_rules && typeof e?.values.sub_rules === "number" && sentRules === rules ? e.values.sub_rules : 0,
+    servers: errors.sub_routes && serversRefused(routesCode) ? { text: errors.sub_routes, ofCore: routesCode !== "routes_servers" } : undefined,
+  };
+}
+
+const serversEmpty = (servers: Routes["servers"]) => !servers?.auto && !servers?.interval && !servers?.no_countries && !servers?.mihomo && !servers?.singbox && !servers?.xray;
+const tuneEmpty = (tune: Routes["tune"]) => !tune?.block_quic && !tune?.sniffer && !tune?.real_ip;
+// Empty as the server's DNS.Empty() sees it: the default nameserver counts, though no field here shows it.
+const dnsEmpty = (dns: Routes["dns"]) => !dns?.nameserver?.length && !dns?.proxy_server_nameserver?.length && !dns?.default_nameserver?.length && !dns?.policy?.length;
+
 // What is empty is left out, as the server leaves it: a draft that was emptied again is not a change.
 export function tidy(r: Routes): Routes {
   const out = { ...r };
@@ -73,10 +105,9 @@ export function tidy(r: Routes): Routes {
   if (!out.direct?.length) delete out.direct;
   if (!out.lists?.length) delete out.lists;
   if (out.servers) out.servers = tidyServers(out.servers);
-  const s = out.servers;
-  if (!s?.auto && !s?.interval && !s?.no_countries && !s?.mihomo && !s?.singbox && !s?.xray) delete out.servers;
-  if (!out.tune?.block_quic && !out.tune?.sniffer && !out.tune?.real_ip) delete out.tune;
-  if (!out.dns?.nameserver?.length && !out.dns?.proxy_server_nameserver?.length && !out.dns?.policy?.length) delete out.dns;
+  if (serversEmpty(out.servers)) delete out.servers;
+  if (tuneEmpty(out.tune)) delete out.tune;
+  if (dnsEmpty(out.dns)) delete out.dns;
   return out;
 }
 
@@ -98,5 +129,5 @@ const policyText = (p: DNS["policy"]) => (p ?? []).map((x) => `${x.match}: ${x.s
 /** The DNS of the device as the fields show it: a server a line, a policy a line. */
 export type DnsText = { nameserver: string; proxy: string; policy: string };
 export const dnsTextOf = (dns: DNS | undefined): DnsText => ({ nameserver: (dns?.nameserver ?? []).join("\n"), proxy: (dns?.proxy_server_nameserver ?? []).join("\n"), policy: policyText(dns?.policy) });
-/** The DNS the fields' text stands for. */
-export const dnsOfText = (text: DnsText): DNS => ({ nameserver: lines(text.nameserver), proxy_server_nameserver: lines(text.proxy), policy: parsePolicy(text.policy) });
+/** The DNS the fields' text stands for, over kept: what no field shows (the default nameserver, set over the API) stays. */
+export const dnsOfText = (text: DnsText, kept?: DNS): DNS => ({ ...kept, nameserver: lines(text.nameserver), proxy_server_nameserver: lines(text.proxy), policy: parsePolicy(text.policy) });

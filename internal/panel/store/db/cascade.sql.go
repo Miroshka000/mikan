@@ -29,7 +29,7 @@ func (q *Queries) AddRelayUser(ctx context.Context, arg AddRelayUserParams) erro
 const createNodeRelay = `-- name: CreateNodeRelay :one
 INSERT INTO node_relays (node_id, port, config, created_at) VALUES ($1, $2, $3, $4)
 ON CONFLICT (node_id) DO UPDATE SET node_id = excluded.node_id
-RETURNING node_id, port, config, outbound, exit_node_id, created_at, auto_sni, auto_port
+RETURNING node_id, port, config, outbound, exit_node_id, created_at, auto_sni, auto_port, rules
 `
 
 type CreateNodeRelayParams struct {
@@ -56,12 +56,13 @@ func (q *Queries) CreateNodeRelay(ctx context.Context, arg CreateNodeRelayParams
 		&i.CreatedAt,
 		&i.AutoSni,
 		&i.AutoPort,
+		&i.Rules,
 	)
 	return i, err
 }
 
 const getNodeRelay = `-- name: GetNodeRelay :one
-SELECT node_id, port, config, outbound, exit_node_id, created_at, auto_sni, auto_port FROM node_relays WHERE node_id = $1
+SELECT node_id, port, config, outbound, exit_node_id, created_at, auto_sni, auto_port, rules FROM node_relays WHERE node_id = $1
 `
 
 func (q *Queries) GetNodeRelay(ctx context.Context, nodeID int64) (NodeRelay, error) {
@@ -76,6 +77,7 @@ func (q *Queries) GetNodeRelay(ctx context.Context, nodeID int64) (NodeRelay, er
 		&i.CreatedAt,
 		&i.AutoSni,
 		&i.AutoPort,
+		&i.Rules,
 	)
 	return i, err
 }
@@ -118,7 +120,7 @@ func (q *Queries) GetRelayUser(ctx context.Context, arg GetRelayUserParams) (str
 }
 
 const listNodeRelays = `-- name: ListNodeRelays :many
-SELECT node_id, port, config, outbound, exit_node_id, created_at, auto_sni, auto_port FROM node_relays ORDER BY node_id
+SELECT node_id, port, config, outbound, exit_node_id, created_at, auto_sni, auto_port, rules FROM node_relays ORDER BY node_id
 `
 
 func (q *Queries) ListNodeRelays(ctx context.Context) ([]NodeRelay, error) {
@@ -139,6 +141,7 @@ func (q *Queries) ListNodeRelays(ctx context.Context) ([]NodeRelay, error) {
 			&i.CreatedAt,
 			&i.AutoSni,
 			&i.AutoPort,
+			&i.Rules,
 		); err != nil {
 			return nil, err
 		}
@@ -272,6 +275,20 @@ type SetNodeRelayRouteParams struct {
 
 func (q *Queries) SetNodeRelayRoute(ctx context.Context, arg SetNodeRelayRouteParams) error {
 	_, err := q.db.ExecContext(ctx, setNodeRelayRoute, arg.Outbound, arg.ExitNodeID, arg.NodeID)
+	return err
+}
+
+const setNodeRelayRules = `-- name: SetNodeRelayRules :exec
+UPDATE node_relays SET rules = $1 WHERE node_id = $2
+`
+
+type SetNodeRelayRulesParams struct {
+	Rules  int64
+	NodeID int64
+}
+
+func (q *Queries) SetNodeRelayRules(ctx context.Context, arg SetNodeRelayRulesParams) error {
+	_, err := q.db.ExecContext(ctx, setNodeRelayRules, arg.Rules, arg.NodeID)
 	return err
 }
 

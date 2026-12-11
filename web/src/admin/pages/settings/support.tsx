@@ -22,6 +22,7 @@ import { ago, bytes, time, timeLeft } from "../../../lib/format";
 import { nodeLabel, serverName, useServers } from "../../../lib/node-label";
 import { useNow } from "../../../lib/now";
 import { useSaveSettings } from "./shared";
+import { accessOf, grantBody, grantReady, newGrant, type GrantForm, type Hours, type Level } from "./support-model";
 import { CardHead } from "../../../components/layout";
 import { Select } from "../../../components/select";
 
@@ -30,8 +31,6 @@ const SUPPORT_BOT = "https://t.me/MikanSup_bot";
 /** What lets the support terminal in on a server for a day: the server's own root decides, off by default. */
 const TERMINAL_ON = "sudo mikan support-access on --for 24h";
 
-type Level = SupportGrant["level"];
-type Hours = 2 | 6 | 24;
 const LEVELS: Level[] = ["view", "change", "terminal"];
 const HOURS: Hours[] = [2, 6, 24];
 
@@ -348,46 +347,53 @@ function Journal({ actions, onRecording }: { actions: SupportAction[]; onRecordi
 
 /* ----------------------------------------------------------------- the form */
 
-/** A code as the support bot gives it: eight letters and digits, typed with or without dashes. */
-const normCode = (v: string) => v.replace(/[\s-]/g, "").toUpperCase();
-const codeOK = (v: string) => /^[A-Z0-9]{8}$/.test(normCode(v));
+/** A part of the access form: the form, its setter, and the server's refusals by field. */
+type FormPart = { form: GrantForm; set: (p: Partial<GrantForm>) => void; errors: Record<string, string> };
 
 function GrantDrawer({ open, replacing, onClose, onMade }: { open: boolean; replacing: boolean; onClose: () => void; onMade: (ticket: number) => void }) {
+  const g = useGrantForm(onClose, onMade);
+  const { form, set, errors, totp, create } = g;
+  return (
+    <Drawer
+      open={open}
+      onOpenChange={(v) => !v && g.close()}
+      title={t("support.form.title")}
+      footer={
+        <DrawerFooter form="support-grant" onCancel={g.close} loading={create.isPending} disabled={!g.ready}>
+          {t("support.form.submit")}
+        </DrawerFooter>
+      }
+    >
+      <form id="support-grant" onSubmit={g.submit} className="pt-5" noValidate>
+        {replacing ? (
+          <div className="banner warn mb-4" role="note">
+            <ShieldAlert size={18} className="shrink-0" aria-hidden />
+            <span>{t("support.form.replaces")}</span>
+          </div>
+        ) : null}
+        {create.error && !Object.keys(errors).length ? <div className="banner err mb-4" role="alert">{errorText(create.error)}</div> : null}
+        <TicketCodeField form={form} set={set} errors={errors} />
+        <AccessFields form={form} set={set} extended={g.extended} />
+        {g.extended && !g.terminal ? <ReauthFields form={form} set={set} errors={errors} totp={totp} /> : null}
+        <Field label={t("support.form.note")} htmlFor="support-note" hint={t("support.form.noteHint")} error={errors.note}>
+          <input id="support-note" className="input" value={form.note} maxLength={200} onChange={(e) => set({ note: e.target.value })} autoComplete="off" aria-invalid={!!errors.note} />
+        </Field>
+        {g.terminal ? <TerminalFields form={form} set={set} errors={errors} totp={totp} servers={g.servers} onToggle={g.toggle} /> : null}
+      </form>
+    </Drawer>
+  );
+}
+
+/** The access form: its fields, whether the admin has 2FA, the servers a terminal can open on, and the grant made of it. */
+function useGrantForm(onClose: () => void, onMade: (ticket: number) => void) {
   const qc = useQueryClient();
   const me = useQuery(meQuery);
   const totp = !!me.data?.admin.totp_enabled;
-  const [hours, setHours] = useState<Hours>(2);
-  const [level, setLevel] = useState<Level>("view");
-  const [people, setPeople] = useState(false);
-  const [extendedOn, setExtended] = useState(false);
-  const [note, setNote] = useState("");
-  const [targets, setTargets] = useState<string[]>([]);
-  const [password, setPassword] = useState("");
-  const [code, setCode] = useState("");
-  const [ticketCode, setTicketCode] = useState("");
-  const [understood, setUnderstood] = useState(false);
-  const terminal = level === "terminal";
-  // The mode adds writes: a view access has none to add.
-  const extended = extendedOn && level !== "view";
-  // A root shell, and the admin's own operations, take the password.
-  const reauth = terminal || extended;
+  const [form, setForm] = useState(newGrant);
+  const { terminal, extended } = accessOf(form);
   const servers = useServers();
   const create = useMutation({
-    mutationFn: () =>
-      unwrap(
-        api.POST("/api/v1/support/grants", {
-          body: {
-            code: normCode(ticketCode),
-            hours,
-            level,
-            show_people: people,
-            extended: extended || undefined,
-            note: note.trim() || undefined,
-            ...(terminal ? { terminal_targets: targets } : {}),
-            ...(reauth ? { password, totp: code || undefined } : {}),
-          },
-        }),
-      ),
+    mutationFn: () => unwrap(api.POST("/api/v1/support/grants", { body: grantBody(form) })),
     onSuccess: (r) => {
       void qc.invalidateQueries({ queryKey: supportKey.grants });
       reset();
@@ -395,20 +401,11 @@ function GrantDrawer({ open, replacing, onClose, onMade }: { open: boolean; repl
     },
   });
   const reset = () => {
-    setHours(2);
-    setLevel("view");
-    setPeople(false);
-    setExtended(false);
-    setNote("");
-    setTargets([]);
-    setPassword("");
-    setCode("");
-    setTicketCode("");
-    setUnderstood(false);
+    setForm(newGrant());
     create.reset();
   };
-  const errors = fieldErrors(create.error);
-  const ready = codeOK(ticketCode) && (!terminal || (targets.length > 0 && understood)) && (!reauth || (!!password && (!totp || code.length === 6)));
+  const set = (p: Partial<GrantForm>) => setForm((f) => ({ ...f, ...p }));
+  const ready = grantReady(form, totp);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (ready && !create.isPending) create.mutate();
@@ -417,112 +414,109 @@ function GrantDrawer({ open, replacing, onClose, onMade }: { open: boolean; repl
     reset();
     onClose();
   };
-  const toggle = (id: string) => setTargets((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
-  const reauthFields = (
+  const toggle = (id: string) => setForm((f) => ({ ...f, targets: f.targets.includes(id) ? f.targets.filter((x) => x !== id) : [...f.targets, id] }));
+  return { form, set, errors: fieldErrors(create.error), totp, terminal, extended, servers, create, ready, submit, close, toggle };
+}
+
+/** How long the access lasts and what it reaches: its level, people's data, and the extended mode above viewing. */
+function AccessFields({ form, set, extended }: Omit<FormPart, "errors"> & { extended: boolean }) {
+  return (
+    <>
+      <Field label={t("support.form.hours")}>
+        <Segmented<`${Hours}`> label={t("support.form.hours")} value={`${form.hours}`} onChange={(v) => set({ hours: Number(v) as Hours })} options={HOURS.map((h) => ({ value: `${h}` as const, label: t("support.form.hoursN", { n: h }) }))} />
+      </Field>
+      <Field label={t("support.form.level")} hint={t(`support.form.levelHint.${form.level}`)}>
+        <Segmented<Level> label={t("support.form.level")} value={form.level} onChange={(level) => set({ level })} options={LEVELS.map((l) => ({ value: l, label: t(`support.level.${l}`) }))} />
+      </Field>
+      <SwitchRow className="mb-4" label={t("support.form.people")} sub={form.people ? t("support.form.peopleOn") : t("support.form.peopleOff")} warn={form.people} checked={form.people} onChange={(people) => set({ people })} />
+      {form.level !== "view" ? (
+        <SwitchRow
+          className="mb-4"
+          label={t("support.form.extended")}
+          sub={extended ? t("support.form.extendedOn") : t("support.form.extendedOff")}
+          warn={extended}
+          checked={extended}
+          onChange={(extendedOn) => set({ extendedOn })}
+        />
+      ) : null}
+    </>
+  );
+}
+
+/** The code from a paid ticket, and the way to the support bot that gives it. */
+function TicketCodeField({ form, set, errors }: FormPart) {
+  return (
+    <Field
+      label={t("support.form.code")}
+      htmlFor="support-code"
+      hint={
+        <>
+          {t("support.form.codeHint")}{" "}
+          <a className="link-btn inline-flex items-center gap-1" href={SUPPORT_BOT} target="_blank" rel="noopener noreferrer">
+            {t("support.form.codeGet")} <ExternalLink size={12} aria-hidden />
+          </a>
+        </>
+      }
+      error={errors.code}
+    >
+      <input
+        id="support-code"
+        className="input mono max-w-[200px] uppercase tracking-[0.2em]"
+        value={form.ticketCode}
+        maxLength={11}
+        onChange={(e) => set({ ticketCode: e.target.value })}
+        autoComplete="off"
+        autoCapitalize="characters"
+        spellCheck={false}
+        aria-invalid={!!errors.code}
+        required
+      />
+    </Field>
+  );
+}
+
+/** The admin's password, and the 2FA code where it is on: a root shell and the extended mode take them. */
+function ReauthFields({ form, set, errors, totp }: FormPart & { totp: boolean }) {
+  return (
     <>
       <Field label={t("login.password")} htmlFor="support-pw" hint={t("support.form.passwordHint")} error={errors.password}>
-        <input id="support-pw" type="password" className="input" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" aria-invalid={!!errors.password} />
+        <input id="support-pw" type="password" className="input" value={form.password} onChange={(e) => set({ password: e.target.value })} autoComplete="current-password" aria-invalid={!!errors.password} />
       </Field>
       {totp ? (
         <Field label={t("settings.totpCode")} htmlFor="support-totp" error={errors.totp}>
-          <input id="support-totp" className="input mono max-w-[160px] tracking-[0.2em]" inputMode="numeric" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.trim())} autoComplete="one-time-code" aria-invalid={!!errors.totp} />
+          <input id="support-totp" className="input mono max-w-[160px] tracking-[0.2em]" inputMode="numeric" maxLength={6} value={form.code} onChange={(e) => set({ code: e.target.value.trim() })} autoComplete="one-time-code" aria-invalid={!!errors.totp} />
         </Field>
       ) : null}
     </>
   );
+}
+
+/** A root shell's part of the form: the warning, the servers it opens, the password and the admin's word. */
+function TerminalFields({ form, set, errors, totp, servers, onToggle }: FormPart & { totp: boolean; servers: { id: string; label: string }[]; onToggle: (id: string) => void }) {
   return (
-    <Drawer
-      open={open}
-      onOpenChange={(v) => !v && close()}
-      title={t("support.form.title")}
-      footer={
-        <DrawerFooter form="support-grant" onCancel={close} loading={create.isPending} disabled={!ready}>
-          {t("support.form.submit")}
-        </DrawerFooter>
-      }
-    >
-      <form id="support-grant" onSubmit={submit} className="pt-5" noValidate>
-        {replacing ? (
-          <div className="banner warn mb-4" role="note">
-            <ShieldAlert size={18} className="shrink-0" aria-hidden />
-            <span>{t("support.form.replaces")}</span>
-          </div>
-        ) : null}
-        {create.error && !Object.keys(errors).length ? <div className="banner err mb-4" role="alert">{errorText(create.error)}</div> : null}
-        <Field
-          label={t("support.form.code")}
-          htmlFor="support-code"
-          hint={
-            <>
-              {t("support.form.codeHint")}{" "}
-              <a className="link-btn inline-flex items-center gap-1" href={SUPPORT_BOT} target="_blank" rel="noopener noreferrer">
-                {t("support.form.codeGet")} <ExternalLink size={12} aria-hidden />
-              </a>
-            </>
-          }
-          error={errors.code}
-        >
-          <input
-            id="support-code"
-            className="input mono max-w-[200px] uppercase tracking-[0.2em]"
-            value={ticketCode}
-            maxLength={11}
-            onChange={(e) => setTicketCode(e.target.value)}
-            autoComplete="off"
-            autoCapitalize="characters"
-            spellCheck={false}
-            aria-invalid={!!errors.code}
-            required
-          />
-        </Field>
-        <Field label={t("support.form.hours")}>
-          <Segmented<`${Hours}`> label={t("support.form.hours")} value={`${hours}`} onChange={(v) => setHours(Number(v) as Hours)} options={HOURS.map((h) => ({ value: `${h}` as const, label: t("support.form.hoursN", { n: h }) }))} />
-        </Field>
-        <Field label={t("support.form.level")} hint={t(`support.form.levelHint.${level}`)}>
-          <Segmented<Level> label={t("support.form.level")} value={level} onChange={setLevel} options={LEVELS.map((l) => ({ value: l, label: t(`support.level.${l}`) }))} />
-        </Field>
-        <SwitchRow className="mb-4" label={t("support.form.people")} sub={people ? t("support.form.peopleOn") : t("support.form.peopleOff")} warn={people} checked={people} onChange={setPeople} />
-        {level !== "view" ? (
-          <SwitchRow
-            className="mb-4"
-            label={t("support.form.extended")}
-            sub={extended ? t("support.form.extendedOn") : t("support.form.extendedOff")}
-            warn={extended}
-            checked={extended}
-            onChange={setExtended}
-          />
-        ) : null}
-        {extended && !terminal ? reauthFields : null}
-        <Field label={t("support.form.note")} htmlFor="support-note" hint={t("support.form.noteHint")} error={errors.note}>
-          <input id="support-note" className="input" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} autoComplete="off" aria-invalid={!!errors.note} />
-        </Field>
-        {terminal ? (
-          <fieldset className="mb-4 rounded-2xl border border-[var(--berry-600)] p-4">
-            <legend className="px-2 text-[13px] font-semibold text-[var(--berry-600)]">{t("support.form.termTitle")}</legend>
-            <div className="banner err mb-4" role="note">
-              <ShieldAlert size={18} className="shrink-0" aria-hidden />
-              <span>{t("support.form.termWarn")}</span>
-            </div>
-            <TerminalOnHost />
-            <Field label={t("support.form.targets")} hint={t("support.form.targetsHint")} error={errors.terminal_targets}>
-              <div className="flex flex-col gap-2">
-                {servers.map((s) => (
-                  <label key={s.id} className="flex items-center gap-2 text-[13px]">
-                    <input type="checkbox" className="check shrink-0" checked={targets.includes(s.id)} onChange={() => toggle(s.id)} />
-                    <span className="min-w-0 truncate">{s.label}</span>
-                  </label>
-                ))}
-              </div>
-            </Field>
-            {reauthFields}
-            <label className="flex items-start gap-2 text-[13px] text-[var(--ink-700)]">
-              <input type="checkbox" className="check mt-0.5 shrink-0" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} />
-              <span>{t("support.form.understood")}</span>
+    <fieldset className="mb-4 rounded-2xl border border-[var(--berry-600)] p-4">
+      <legend className="px-2 text-[13px] font-semibold text-[var(--berry-600)]">{t("support.form.termTitle")}</legend>
+      <div className="banner err mb-4" role="note">
+        <ShieldAlert size={18} className="shrink-0" aria-hidden />
+        <span>{t("support.form.termWarn")}</span>
+      </div>
+      <TerminalOnHost />
+      <Field label={t("support.form.targets")} hint={t("support.form.targetsHint")} error={errors.terminal_targets}>
+        <div className="flex flex-col gap-2">
+          {servers.map((s) => (
+            <label key={s.id} className="flex items-center gap-2 text-[13px]">
+              <input type="checkbox" className="check shrink-0" checked={form.targets.includes(s.id)} onChange={() => onToggle(s.id)} />
+              <span className="min-w-0 truncate">{s.label}</span>
             </label>
-          </fieldset>
-        ) : null}
-      </form>
-    </Drawer>
+          ))}
+        </div>
+      </Field>
+      <ReauthFields form={form} set={set} errors={errors} totp={totp} />
+      <label className="flex items-start gap-2 text-[13px] text-[var(--ink-700)]">
+        <input type="checkbox" className="check mt-0.5 shrink-0" checked={form.understood} onChange={(e) => set({ understood: e.target.checked })} />
+        <span>{t("support.form.understood")}</span>
+      </label>
+    </fieldset>
   );
 }
 

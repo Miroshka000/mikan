@@ -82,89 +82,116 @@ export function ManifestForm({
   );
 }
 
-function FieldControl({ id, f, value, onChange, error, disabled }: { id: string; f: ManifestField; value: string | boolean | undefined; onChange: (v: string | boolean) => void; error?: string; disabled?: boolean }) {
-  const label = localized(f.label, f.key);
-  const help = localized(f.help, "");
-  const text = typeof value === "string" ? value : "";
+/** What a field's control is drawn from: the field, the form's value of it and its callbacks. */
+type ControlProps = { id: string; f: ManifestField; value: string | boolean | undefined; onChange: (v: string | boolean) => void; error?: string; disabled?: boolean };
 
-  if (f.unsupported)
-    return (
-      <div className="banner warn mb-4" style={WIDE} role="status">
-        <span className="min-w-0 flex-1 break-words">{t("addons.form.unsupported", { label, type: f.type })}</span>
-      </div>
-    );
+/** The same with the field's label and help in the panel's language and the value as text. */
+type Control = ControlProps & { label: string; help: string; text: string };
 
-  if (f.type === "bool") {
-    const noteId = error || help ? `${id}-note` : undefined;
-    return (
-      <div className="mb-4" style={WIDE}>
-        <label className="flex items-center gap-2 text-[13px]">
-          <input type="checkbox" id={id} className="check" checked={value === true} onChange={(e) => onChange(e.target.checked)} disabled={disabled} aria-invalid={!!error} aria-describedby={noteId} /> {label}
-        </label>
-        {error ? (
-          <div className="mt-1 text-xs text-[var(--berry-600)]" role="alert" id={noteId}>
-            {error}
-          </div>
-        ) : help ? (
-          <div className="mt-1 text-xs text-[var(--ink-500)]" id={noteId}>
-            {help}
-          </div>
-        ) : null}
-      </div>
-    );
-  }
+// Plain functions draw the controls, not components: when a field's type changes, React keeps
+// what the old control and the new one share (the Field, its input) instead of making it anew.
+function FieldControl(props: ControlProps) {
+  const { f, value } = props;
+  const c: Control = { ...props, label: localized(f.label, f.key), help: localized(f.help, ""), text: typeof value === "string" ? value : "" };
+  if (f.unsupported) return unsupportedNote(c);
+  if (f.type === "bool") return checkboxControl(c);
+  if (f.type === "select") return selectControl(c);
+  if (f.type === "number") return numberControl(c);
+  if (f.type === "text" || f.type === "code") return textAreaControl(c);
+  return lineControl(c);
+}
 
-  const common = { id, value: text, disabled, "aria-invalid": !!error, "aria-required": f.required || undefined, placeholder: placeholder(f) };
+/** A field of a type this panel does not know: a note where its control would be. */
+function unsupportedNote({ f, label }: Control) {
+  return (
+    <div className="banner warn mb-4" style={WIDE} role="status">
+      <span className="min-w-0 flex-1 break-words">{t("addons.form.unsupported", { label, type: f.type })}</span>
+    </div>
+  );
+}
 
-  if (f.type === "select") {
-    const options = f.options ?? [];
-    const byDefault = options.find((o) => o.value === f.default);
-    return (
-      <Field label={label} htmlFor={id} hint={help || undefined} error={error}>
-        <Select id={id} className="input" value={text} disabled={disabled} aria-invalid={!!error} aria-required={f.required || undefined} onChange={(e) => onChange(e.target.value)}>
-          <option value="">{byDefault ? t("addons.form.byDefault", { value: localized(byDefault.label, byDefault.value) }) : t("addons.form.notChosen")}</option>
-          {options.map((o) => (
-            <option key={o.value} value={o.value}>
-              {localized(o.label, o.value)}
-            </option>
-          ))}
-        </Select>
+function checkboxControl({ id, value, onChange, error, disabled, label, help }: Control) {
+  const noteId = error || help ? `${id}-note` : undefined;
+  return (
+    <div className="mb-4" style={WIDE}>
+      <label className="flex items-center gap-2 text-[13px]">
+        <input type="checkbox" id={id} className="check" checked={value === true} onChange={(e) => onChange(e.target.checked)} disabled={disabled} aria-invalid={!!error} aria-describedby={noteId} /> {label}
+      </label>
+      {error ? (
+        <div className="mt-1 text-xs text-[var(--berry-600)]" role="alert" id={noteId}>
+          {error}
+        </div>
+      ) : help ? (
+        <div className="mt-1 text-xs text-[var(--ink-500)]" id={noteId}>
+          {help}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** The addon's options; the empty one leaves the addon its default. */
+function selectControl({ id, f, text, onChange, error, disabled, label, help }: Control) {
+  const options = f.options ?? [];
+  const byDefault = options.find((o) => o.value === f.default);
+  return (
+    <Field label={label} htmlFor={id} hint={help || undefined} error={error}>
+      <Select id={id} className="input" value={text} disabled={disabled} aria-invalid={!!error} aria-required={f.required || undefined} onChange={(e) => onChange(e.target.value)}>
+        <option value="">{byDefault ? t("addons.form.byDefault", { value: localized(byDefault.label, byDefault.value) }) : t("addons.form.notChosen")}</option>
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {localized(o.label, o.value)}
+          </option>
+        ))}
+      </Select>
+    </Field>
+  );
+}
+
+/** The props the controls of typed text share. */
+export function textProps({ id, f, text, error, disabled }: Pick<Control, "id" | "f" | "text" | "error" | "disabled">) {
+  return { id, value: text, disabled, "aria-invalid": !!error, "aria-required": f.required || undefined, placeholder: placeholder(f) };
+}
+
+function numberControl(c: Control) {
+  const { id, f, onChange, error, label, help } = c;
+  return (
+    <Field label={label} htmlFor={id} hint={help || rangeHint(f)} error={error}>
+      <input {...textProps(c)} className="input mono" type="number" inputMode="numeric" step={1} min={f.min} max={f.max} onChange={(e) => onChange(e.target.value)} autoComplete="off" />
+    </Field>
+  );
+}
+
+/** Text of several lines; code is not wrapped. */
+function textAreaControl(c: Control) {
+  const { id, f, onChange, error, label, help } = c;
+  const code = f.type === "code";
+  return (
+    <div style={WIDE}>
+      <Field label={label} htmlFor={id} hint={help || (code ? t("addons.form.codeHint") : undefined)} error={error}>
+        <textarea
+          {...textProps(c)}
+          className={code ? "input mono min-h-[240px] overflow-auto whitespace-pre [tab-size:2]" : f.secret ? "input min-h-[96px] [-webkit-text-security:disc]" : "input min-h-[96px]"}
+          wrap={code ? "off" : undefined}
+          maxLength={code ? 65536 : 4096}
+          spellCheck={false}
+          autoCapitalize="off"
+          autoCorrect="off"
+          autoComplete="off"
+          onChange={(e) => onChange(e.target.value)}
+        />
       </Field>
-    );
-  }
+    </div>
+  );
+}
 
-  if (f.type === "number")
-    return (
-      <Field label={label} htmlFor={id} hint={help || rangeHint(f)} error={error}>
-        <input {...common} className="input mono" type="number" inputMode="numeric" step={1} min={f.min} max={f.max} onChange={(e) => onChange(e.target.value)} autoComplete="off" />
-      </Field>
-    );
-
-  if (f.type === "text" || f.type === "code") {
-    const code = f.type === "code";
-    return (
-      <div style={WIDE}>
-        <Field label={label} htmlFor={id} hint={help || (code ? t("addons.form.codeHint") : undefined)} error={error}>
-          <textarea
-            {...common}
-            className={code ? "input mono min-h-[240px] overflow-auto whitespace-pre [tab-size:2]" : f.secret ? "input min-h-[96px] [-webkit-text-security:disc]" : "input min-h-[96px]"}
-            wrap={code ? "off" : undefined}
-            maxLength={code ? 65536 : 4096}
-            spellCheck={false}
-            autoCapitalize="off"
-            autoCorrect="off"
-            autoComplete="off"
-            onChange={(e) => onChange(e.target.value)}
-          />
-        </Field>
-      </div>
-    );
-  }
-
+/** One line of text; a secret's is not shown as typed. */
+function lineControl(c: Control) {
+  const { id, f, onChange, error, label, help } = c;
   return (
     <Field label={label} htmlFor={id} hint={help || undefined} error={error}>
       <input
-        {...common}
+        {...textProps(c)}
         className="input mono"
         type={f.secret ? "password" : "text"}
         maxLength={4096}

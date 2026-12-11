@@ -1,5 +1,7 @@
-// A new protocol without its screen: one POST carries all of it, the REALITY site with the name
-// for one given by IP, the shared 443 and the way out.
+// A new protocol without its screen: what the admin's picks in its form come to (the kind of
+// the form and the protocol it adds, with what the node's mode and the schemas suggest where
+// nothing is picked yet) and what that protocol makes of the form; one POST carries all of it,
+// the REALITY site with the name for one given by IP, the shared 443 and the way out.
 import type { Preset, ProtocolSchema, Schemas } from "../../../api/client";
 import { t } from "../../../i18n";
 import { destIsIP } from "../../../lib/format";
@@ -158,4 +160,54 @@ export function addPlan(f: AddForm, nodeId: number): AddPlan | { errors: Record<
   if (Object.keys(errors).length) return { errors };
   const post = postBody(f, nodeId, port);
   return post && { post, route: f.route };
+}
+
+/** The admin's picks (useAddState); null takes what the node's mode and the schemas suggest. */
+type AddPicks = { kind: AddKind | null; preset: string; type: string | null };
+
+/** The form's kind and the schema's type, and the preset and the schema they choose: none of a list not loaded yet, or of an id it lacks. */
+type AddChoice = { kind: AddKind; type: string; preset: Preset | undefined; schema: ProtocolSchema | undefined };
+
+/**
+ * What the picks choose: the kind picked, else a preset on a node in the automatic mode and a
+ * schema's form on any other; the schema's type picked, else the first of the schemas, VLESS
+ * while they load.
+ */
+export function addChoice(picks: AddPicks, nodeMode: Schemas["NodeInfo"]["mode"], presets: readonly Preset[] | undefined, schemas: readonly ProtocolSchema[] | undefined): AddChoice {
+  const type = picks.type ?? schemas?.[0]?.type ?? "vless";
+  return {
+    kind: picks.kind ?? (nodeMode === "auto" ? "preset" : "schema"),
+    type,
+    preset: presets?.find((p) => p.id === picks.preset),
+    schema: schemas?.find((s) => s.type === type),
+  };
+}
+
+/** What the chosen protocol makes of the form. */
+type AddTraits = {
+  /** The protocol added: the preset or the schema chosen; none for an own config, or of a list not loaded yet. */
+  proto: Preset | ProtocolSchema | undefined;
+  /** The node's SNI router can take it. */
+  possible: boolean;
+  /** Behind the shared 443; undefined for an own config. */
+  sni443: boolean | undefined;
+  /** The form shows the REALITY site. */
+  reality: boolean;
+};
+
+/**
+ * What the chosen protocol makes of the form: whether the node's SNI router can take it and
+ * whether it goes behind it (pickedSni443, the admin's pick; null: where the router is on), and
+ * whether the form shows the REALITY site, which for a schema's form follows its fields.
+ */
+export function addTraits(c: AddChoice, fields: FieldValues, nodeRouter: boolean, pickedSni443: boolean | null): AddTraits {
+  const proto = c.kind === "preset" ? c.preset : c.kind === "schema" ? c.schema : undefined;
+  const possible = !!proto && sni443Possible(proto);
+  return {
+    proto,
+    possible,
+    // An own config says itself whether it goes behind the router: the form leaves it be.
+    sni443: c.kind === "custom" ? undefined : sni443On(possible, nodeRouter, pickedSni443),
+    reality: c.kind === "preset" ? !!c.preset && presetReality(c.preset) : c.kind === "schema" && !!c.schema && schemaReality(c.schema.type, fields),
+  };
 }

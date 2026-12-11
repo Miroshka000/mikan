@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Layers, Plus, Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { api, apiCodeText, errorText, unwrap, type NodeProfile, type ProfileItem, type Schemas } from "../../../api/client";
+import { api, apiCodeText, errorText, unwrap, type NodeProfile, type Preset, type ProfileItem, type ProtocolSchema, type Schemas } from "../../../api/client";
 import { qk, useInboundSchema, useNodeProfiles, useNodes, usePresets } from "../../../api/hooks";
 import { Confirm, Drawer } from "../../../components/overlay";
 import { Select } from "../../../components/select";
@@ -11,7 +11,8 @@ import { Button, EmptyState, ErrorState, Field, Pill, Skeleton } from "../../../
 import { t } from "../../../i18n";
 import { nodeLabel } from "../../../lib/node-label";
 import { SchemaForm } from "../inbound/schema-form";
-import { defaultFieldsForSchema, normalizeFieldsForSubmit, type FieldValues } from "../inbound/schema-model";
+import { defaultFieldsForSchema } from "../inbound/schema-model";
+import { draftItems, itemBody, newDraftItem, type DraftItem } from "./profiles-drawer-model";
 
 type Outcome = Schemas["NodeApplyOutcome"];
 
@@ -117,17 +118,47 @@ export function NodeProfilesDrawer({ open, onClose }: { open: boolean; onClose: 
   );
 }
 
-type DraftItem = {
-  kind: "preset" | "schema";
-  preset: string;
-  type: string;
-  fields: FieldValues;
-  port: string;
-  displayName: string;
-  raw?: ProfileItem;
-};
-
 function ProfileEditor({ profile, onDone }: { profile?: NodeProfile; onDone: () => void }) {
+  const f = useProfileForm(profile, onDone);
+  return (
+    <form onSubmit={f.submit} className="space-y-4">
+      <Field label={t("nodes.profiles.nameLabel")} htmlFor="np-name">
+        <input id="np-name" className="input" value={f.name} onChange={(e) => f.setName(e.target.value)} required />
+      </Field>
+      <Field label={t("nodes.profiles.descLabel")} htmlFor="np-desc">
+        <input id="np-desc" className="input" value={f.description} onChange={(e) => f.setDescription(e.target.value)} />
+      </Field>
+      <div className="space-y-3">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-semibold text-[var(--ink-500)]">{t("nodes.profiles.itemsLabel")}</span>
+          <Button size="sm" variant="ghost" onClick={() => f.setItems((prev) => [...prev, newDraftItem(f.presetList, f.schemaList)])}>
+            <Plus size={14} aria-hidden /> {t("nodes.profiles.addItem")}
+          </Button>
+        </div>
+        {f.items.map((it, idx) => (
+          <ProfileItemEditor
+            key={idx}
+            item={it}
+            idx={idx}
+            presets={f.presetList}
+            schemas={f.schemaList}
+            edit={(patch) => f.updateItem(idx, patch)}
+            remove={f.items.length > 1 ? () => f.setItems((prev) => prev.filter((_, i) => i !== idx)) : undefined}
+          />
+        ))}
+      </div>
+      <div className="flex justify-end gap-2 pt-2">
+        <Button onClick={onDone}>{t("common.cancel")}</Button>
+        <Button type="submit" variant="primary" loading={f.save.isPending} disabled={!f.name.trim() || f.items.length === 0}>
+          {t("common.save")}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** The profile's form: its name, description and protocols as edited, the lists they are picked from, and the save. */
+function useProfileForm(profile: NodeProfile | undefined, onDone: () => void) {
   const presets = usePresets();
   const schemas = useInboundSchema();
   const qc = useQueryClient();
@@ -135,20 +166,7 @@ function ProfileEditor({ profile, onDone }: { profile?: NodeProfile; onDone: () 
 
   const [name, setName] = useState(profile?.name ?? "");
   const [description, setDescription] = useState(profile?.description ?? "");
-  const [items, setItems] = useState<DraftItem[]>(() => {
-    if (profile && profile.items.length > 0) {
-      return profile.items.map((it) => ({
-        kind: it.type && !it.preset ? "schema" : "preset",
-        preset: it.preset ?? "vless_reality_xhttp",
-        type: it.type ?? "vless",
-        fields: (it.fields ?? {}) as FieldValues,
-        port: it.port ?? "",
-        displayName: it.display_name ?? "",
-        raw: it,
-      }));
-    }
-    return [{ kind: "preset", preset: "vless_reality_xhttp", type: "vless", fields: {}, port: "", displayName: "" }];
-  });
+  const [items, setItems] = useState<DraftItem[]>(() => draftItems(profile));
 
   const save = useMutation({
     mutationFn: (payload: { name: string; description: string; items: ProfileItem[] }) =>
@@ -168,133 +186,111 @@ function ProfileEditor({ profile, onDone }: { profile?: NodeProfile; onDone: () 
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const out: ProfileItem[] = items.map((it) => {
-      const base: ProfileItem = { ...(it.raw ?? {}) };
-      if (it.port.trim()) base.port = it.port.trim();
-      else delete base.port;
-      if (it.displayName.trim()) base.display_name = it.displayName.trim();
-      else delete base.display_name;
-      if (it.kind === "schema") {
-        const sch = schemas.data?.find((s) => s.type === it.type);
-        delete base.preset;
-        delete base.config;
-        base.type = it.type;
-        base.fields = sch ? normalizeFieldsForSubmit(sch, it.fields) : it.fields;
-      } else {
-        delete base.type;
-        delete base.fields;
-        if (it.preset !== "custom") delete base.config;
-        base.preset = it.preset;
-      }
-      return base;
-    });
+    const out: ProfileItem[] = items.map((it) => itemBody(it, schemas.data));
     save.mutate({ name: name.trim(), description: description.trim(), items: out });
   };
 
   const schemaList = schemas.data ?? [];
   const presetList = (presets.data ?? []).filter((p) => p.id !== "custom");
+  return { name, setName, description, setDescription, items, setItems, updateItem, save, submit, schemaList, presetList };
+}
 
+/** A protocol of the profile: a preset, or a schema type with its fields, on a port and under a name of its own. remove: none for the only one. */
+function ProfileItemEditor({
+  item,
+  idx,
+  presets,
+  schemas,
+  edit,
+  remove,
+}: {
+  item: DraftItem;
+  idx: number;
+  presets: Preset[];
+  schemas: ProtocolSchema[];
+  edit: (patch: Partial<DraftItem>) => void;
+  remove?: () => void;
+}) {
   return (
-    <form onSubmit={submit} className="space-y-4">
-      <Field label={t("nodes.profiles.nameLabel")} htmlFor="np-name">
-        <input id="np-name" className="input" value={name} onChange={(e) => setName(e.target.value)} required />
-      </Field>
-      <Field label={t("nodes.profiles.descLabel")} htmlFor="np-desc">
-        <input id="np-desc" className="input" value={description} onChange={(e) => setDescription(e.target.value)} />
-      </Field>
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-semibold text-[var(--ink-500)]">{t("nodes.profiles.itemsLabel")}</span>
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() =>
-              setItems((prev) => [
-                ...prev,
-                { kind: "preset", preset: presetList[0]?.id ?? "vless_reality_xhttp", type: schemaList[0]?.type ?? "vless", fields: {}, port: "", displayName: "" },
-              ])
-            }
-          >
-            <Plus size={14} aria-hidden /> {t("nodes.profiles.addItem")}
+    <div className="panel-soft space-y-3 rounded-2xl p-3">
+      <div className="flex items-center justify-between gap-2">
+        <ItemKindSelect item={item} schemas={schemas} edit={edit} />
+        {remove ? (
+          <Button size="sm" variant="ghost" aria-label={t("nodes.profiles.removeItem", { n: idx + 1 })} onClick={remove}>
+            <Trash2 size={14} aria-hidden />
           </Button>
-        </div>
-        {items.map((it, idx) => {
-          const sch = schemaList.find((s) => s.type === it.type);
-          return (
-            <div key={idx} className="panel-soft space-y-3 rounded-2xl p-3">
-              <div className="flex items-center justify-between gap-2">
-                <Select
-                  className="input max-w-[180px]"
-                  value={it.kind}
-                  onChange={(e) => {
-                    const kind = e.target.value as "preset" | "schema";
-                    const nextSch = schemaList.find((s) => s.type === it.type);
-                    updateItem(idx, {
-                      kind,
-                      fields: kind === "schema" && nextSch ? defaultFieldsForSchema(nextSch) : it.fields,
-                    });
-                  }}
-                >
-                  <option value="preset">{t("inbounds.addKindPreset")}</option>
-                  <option value="schema">{t("inbounds.addKindSchema")}</option>
-                </Select>
-                {items.length > 1 ? (
-                  <Button size="sm" variant="ghost" aria-label={t("nodes.profiles.removeItem", { n: idx + 1 })} onClick={() => setItems((prev) => prev.filter((_, i) => i !== idx))}>
-                    <Trash2 size={14} aria-hidden />
-                  </Button>
-                ) : null}
-              </div>
-              {it.kind === "preset" ? (
-                <Field label={t("inbounds.protocol")}>
-                  <Select className="input" value={it.preset} onChange={(e) => updateItem(idx, { preset: e.target.value })}>
-                    {presetList.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.default_name || p.id} ({p.default_port}/{p.network})
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-              ) : (
-                <>
-                  <Field label={t("inbounds.protocol")}>
-                    <Select
-                      className="input"
-                      value={it.type}
-                      onChange={(e) => {
-                        const nextType = e.target.value;
-                        const nextSch = schemaList.find((s) => s.type === nextType);
-                        updateItem(idx, { type: nextType, fields: nextSch ? defaultFieldsForSchema(nextSch) : {} });
-                      }}
-                    >
-                      {schemaList.map((s) => (
-                        <option key={s.type} value={s.type}>
-                          {s.title} ({s.default_port}/{s.network})
-                        </option>
-                      ))}
-                    </Select>
-                  </Field>
-                  {sch ? <SchemaForm schema={sch} values={it.fields} onChange={(fields) => updateItem(idx, { fields })} /> : null}
-                </>
-              )}
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Field label={t("inbounds.portLabel")}>
-                  <input className="input" value={it.port} onChange={(e) => updateItem(idx, { port: e.target.value })} placeholder={t("nodes.profiles.portDefault")} />
-                </Field>
-                <Field label={t("inbounds.displayName")}>
-                  <input className="input" value={it.displayName} onChange={(e) => updateItem(idx, { displayName: e.target.value })} />
-                </Field>
-              </div>
-            </div>
-          );
-        })}
+        ) : null}
       </div>
-      <div className="flex justify-end gap-2 pt-2">
-        <Button onClick={onDone}>{t("common.cancel")}</Button>
-        <Button type="submit" variant="primary" loading={save.isPending} disabled={!name.trim() || items.length === 0}>
-          {t("common.save")}
-        </Button>
+      {item.kind === "preset" ? (
+        <Field label={t("inbounds.protocol")}>
+          <Select className="input" value={item.preset} onChange={(e) => edit({ preset: e.target.value })}>
+            {presets.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.default_name || p.id} ({p.default_port}/{p.network})
+              </option>
+            ))}
+          </Select>
+        </Field>
+      ) : (
+        <SchemaItemFields item={item} schemas={schemas} edit={edit} />
+      )}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label={t("inbounds.portLabel")}>
+          <input className="input" value={item.port} onChange={(e) => edit({ port: e.target.value })} placeholder={t("nodes.profiles.portDefault")} />
+        </Field>
+        <Field label={t("inbounds.displayName")}>
+          <input className="input" value={item.displayName} onChange={(e) => edit({ displayName: e.target.value })} />
+        </Field>
       </div>
-    </form>
+    </div>
+  );
+}
+
+/** The kind of a protocol of the profile: a preset, or a schema type, which starts on the schema's default fields. */
+function ItemKindSelect({ item, schemas, edit }: { item: DraftItem; schemas: ProtocolSchema[]; edit: (patch: Partial<DraftItem>) => void }) {
+  return (
+    <Select
+      className="input max-w-[180px]"
+      value={item.kind}
+      onChange={(e) => {
+        const kind = e.target.value as "preset" | "schema";
+        const nextSch = schemas.find((s) => s.type === item.type);
+        edit({
+          kind,
+          fields: kind === "schema" && nextSch ? defaultFieldsForSchema(nextSch) : item.fields,
+        });
+      }}
+    >
+      <option value="preset">{t("inbounds.addKindPreset")}</option>
+      <option value="schema">{t("inbounds.addKindSchema")}</option>
+    </Select>
+  );
+}
+
+/** A schema type of the profile and its fields; another type starts on its own default fields. */
+function SchemaItemFields({ item, schemas, edit }: { item: DraftItem; schemas: ProtocolSchema[]; edit: (patch: Partial<DraftItem>) => void }) {
+  const sch = schemas.find((s) => s.type === item.type);
+  return (
+    <>
+      <Field label={t("inbounds.protocol")}>
+        <Select
+          className="input"
+          value={item.type}
+          onChange={(e) => {
+            const nextType = e.target.value;
+            const nextSch = schemas.find((s) => s.type === nextType);
+            edit({ type: nextType, fields: nextSch ? defaultFieldsForSchema(nextSch) : {} });
+          }}
+        >
+          {schemas.map((s) => (
+            <option key={s.type} value={s.type}>
+              {s.title} ({s.default_port}/{s.network})
+            </option>
+          ))}
+        </Select>
+      </Field>
+      {sch ? <SchemaForm schema={sch} values={item.fields} onChange={(fields) => edit({ fields })} /> : null}
+    </>
   );
 }
 

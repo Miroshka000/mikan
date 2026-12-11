@@ -7,9 +7,9 @@ import { SwitchRow } from "../../../components/switch";
 import { t } from "../../../i18n";
 import { useDraft } from "../../../lib/draft";
 import { fieldErrors } from "../../../lib/fields";
-import { certRefusal } from "./cert-refusal";
+import { certRefusal, type CertRefusal } from "./cert-refusal";
 import { CertRefusalNote } from "./former-domains";
-import { useSaveSettings } from "./shared";
+import { useSaveSettings, type SaveSettings } from "./shared";
 import { SubInstall } from "./sub-install";
 
 type Settings = Schemas["SettingsView"];
@@ -33,23 +33,7 @@ export function SubDomainCard({ s }: { s: Settings }) {
     <section className="card glass reveal" style={{ "--i": 1 } as React.CSSProperties}>
       <form onSubmit={submit} noValidate>
         <CardHead title={t("settings.subDomain.title")} sub={t("settings.subDomain.sub")} aside={s.sub_domain ? <Pill tone="ok">{s.sub_domain}</Pill> : null} />
-        <Field
-          label={t("settings.subDomain.field")}
-          htmlFor="s-sub-domain"
-          hint={t("settings.subDomain.hint", { domain: s.domain || s.public_host || "—" })}
-          error={error}
-        >
-          <input
-            id="s-sub-domain"
-            className="input mono max-w-[360px]"
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            placeholder="sub.example.com"
-            aria-invalid={!!error}
-            spellCheck={false}
-            autoComplete="off"
-          />
-        </Field>
+        <DomainField s={s} value={draft} onChange={setDraft} error={error} />
         <SwitchRow label={t("settings.subDomain.external")} sub={t("settings.subDomain.externalHint")} checked={external} onChange={setExternal} />
         <p className="text-xs text-[var(--ink-500)]">{t("settings.subDomain.note")}</p>
         <div className="mt-3">
@@ -57,24 +41,8 @@ export function SubDomainCard({ s }: { s: Settings }) {
             {t("settings.subInstall.title")}
           </Button>
         </div>
-        {refusal && changed ? (
-          <div className="mt-3">
-            <CertRefusalNote
-              r={refusal}
-              retrying={save.isPending && !save.variables?.force_domain}
-              forcing={save.isPending && !!save.variables?.force_domain}
-              onRetry={() => save.mutate({ sub_domain: next, sub_external: external })}
-              onForce={() => save.mutate({ sub_domain: next, sub_external: external, force_domain: true })}
-            />
-          </div>
-        ) : null}
-        <FormActions saving={save.isPending && save.variables?.sub_domain === next} disabled={!changed}>
-          {s.sub_domain ? (
-            <Button variant="ghost" loading={save.isPending && save.variables?.sub_domain === ""} onClick={() => save.mutate({ sub_domain: "", sub_external: false })}>
-              {t("settings.subDomain.off")}
-            </Button>
-          ) : null}
-        </FormActions>
+        {refusal && changed ? <SubDomainRefusal r={refusal} save={save} next={next} external={external} /> : null}
+        <SubDomainActions s={s} save={save} next={next} disabled={!changed} />
       </form>
       {installing ? <SubInstall s={s} initialDomain={next} close={() => setInstalling(false)} onInstalled={(domain) => {
         setDraft(domain);
@@ -83,6 +51,57 @@ export function SubDomainCard({ s }: { s: Settings }) {
       }} /> : null}
       {s.sub_domain && !s.sub_external && s.sub_certificate ? <SubCertificate s={s} c={s.sub_certificate} /> : null}
     </section>
+  );
+}
+
+/** The subscription domain as typed; the hint names the panel's own address the links have without it. */
+function DomainField({ s, value, onChange, error }: { s: Settings; value: string; onChange: (domain: string) => void; error?: string }) {
+  return (
+    <Field
+      label={t("settings.subDomain.field")}
+      htmlFor="s-sub-domain"
+      hint={t("settings.subDomain.hint", { domain: s.domain || s.public_host || "—" })}
+      error={error}
+    >
+      <input
+        id="s-sub-domain"
+        className="input mono max-w-[360px]"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="sub.example.com"
+        aria-invalid={!!error}
+        spellCheck={false}
+        autoComplete="off"
+      />
+    </Field>
+  );
+}
+
+/** The new domain's certificate is not there yet: try again, or save the domain without one. */
+function SubDomainRefusal({ r, save, next, external }: { r: CertRefusal; save: SaveSettings; next: string; external: boolean }) {
+  return (
+    <div className="mt-3">
+      <CertRefusalNote
+        r={r}
+        retrying={save.isPending && !save.variables?.force_domain}
+        forcing={save.isPending && !!save.variables?.force_domain}
+        onRetry={() => save.mutate({ sub_domain: next, sub_external: external })}
+        onForce={() => save.mutate({ sub_domain: next, sub_external: external, force_domain: true })}
+      />
+    </div>
+  );
+}
+
+/** The save of the domain typed, and the way back to links on the panel's own address. */
+function SubDomainActions({ s, save, next, disabled }: { s: Settings; save: SaveSettings; next: string; disabled: boolean }) {
+  return (
+    <FormActions saving={save.isPending && save.variables?.sub_domain === next} disabled={disabled}>
+      {s.sub_domain ? (
+        <Button variant="ghost" loading={save.isPending && save.variables?.sub_domain === ""} onClick={() => save.mutate({ sub_domain: "", sub_external: false })}>
+          {t("settings.subDomain.off")}
+        </Button>
+      ) : null}
+    </FormActions>
   );
 }
 

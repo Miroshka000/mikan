@@ -21,10 +21,10 @@ import { Canvas, type Selection } from "./canvas";
 import { useCascades, useRoutingLayer, useWarps, type RoutingRead } from "./data";
 import type { TopologyViewProps } from "./index";
 import { Inspector } from "./inspector";
-import { buildGraph, draftSize, EMPTY_DRAFT, ipKey, judge, prune, serverNodeId, warpServers, withIPVersion, withoutApplied, withRoute, type Change, type Draft, type Graph, type Route, type SourceKey, type XY } from "./model";
+import { buildGraph, draftSize, EMPTY_DRAFT, ipKey, judge, prune, serverNodeId, warpServers, withIPVersion, withoutApplied, withRoute, type Change, type Draft, type Graph, type Route, type SourceKey, type TransitRules, type XY } from "./model";
 import type { InspectorCtx } from "./parts";
 import { livePlaced, loadPlaced, savePlaced, type Placed } from "./positions";
-import { judgeRules, layerShown, NO_RULES, pruneRules, ruleChanges, ruleKey, withoutAppliedRules, withRuleTarget, type Layer, type RuleDraft } from "./routing";
+import { judgeRules, layerShown, NO_RULES, pruneRules, ruleChanges, ruleKey, transitEdges, withoutAppliedRules, withRuleTarget, type Layer, type RuleDraft } from "./routing";
 import type { RuleVerdicts } from "./routing-view";
 import { DraftBar } from "./savebar";
 import { Legend, Toolbar } from "./toolbar";
@@ -32,6 +32,8 @@ import { Legend, Toolbar } from "./toolbar";
 type Node = Schemas["NodeInfo"];
 
 const NO_VERDICTS: RuleVerdicts = new Map();
+/** Until the routing is read, no relay's rules lead anywhere. */
+const NO_TRANSIT: TransitRules = new Map();
 
 /**
  * Where the admin put the cards, kept in the browser; a reset puts every card back to the auto
@@ -151,10 +153,11 @@ function useTopologyModel(nodes: readonly Node[], inbounds: readonly Inbound[]) 
   const drafting = useDraftState(graph, layer);
   const warpIds = useMemo(() => warpServers(graph, drafting.draft), [graph, drafting.draft]);
   const warps = useWarps(warpIds);
-  const verdicts = useMemo(() => judge(graph, drafting.draft, (r, node) => exitProblem(r, nodes, warps.get(node))), [graph, drafting.draft, nodes, warps]);
+  const transit = useMemo(() => (layer ? transitEdges(graph, layer, drafting.rules) : NO_TRANSIT), [graph, layer, drafting.rules]);
+  const verdicts = useMemo(() => judge(graph, drafting.draft, transit, (r, node) => exitProblem(r, nodes, warps.get(node))), [graph, drafting.draft, transit, nodes, warps]);
   const ruleVerdicts = useMemo(() => (layer ? judgeRules(graph, drafting.draft, layer, drafting.rules) : NO_VERDICTS), [graph, drafting.draft, layer, drafting.rules]);
   const names = useMemo<Names>(() => ({ nodes, groups: layer?.groups ?? [], outbounds: layer?.outbounds ?? [], inbounds }), [nodes, layer, inbounds]);
-  return { cascades, routing, graph, warps, verdicts, ruleVerdicts, names, ...drafting };
+  return { cascades, routing, graph, warps, transit, verdicts, ruleVerdicts, names, ...drafting };
 }
 
 /** The apply of the draft, its end said in a toast. */
@@ -177,6 +180,7 @@ type Model = ReturnType<typeof useTopologyModel>;
 const inspectorCtx = (m: Model, busy: boolean, select: (s: Selection) => void, actions: TopologyViewProps): InspectorCtx => ({
   graph: m.graph,
   draft: m.draft,
+  transit: m.transit,
   verdicts: m.verdicts,
   layer: m.routing.layer,
   rules: m.rules,
@@ -206,6 +210,7 @@ function CanvasCard({ m, selection, setSelection, busy }: { m: Model; selection:
       <Canvas
         graph={m.graph}
         draft={m.draft}
+        transit={m.transit}
         verdicts={m.verdicts}
         layer={m.routing.layer}
         rules={m.rules}

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"math/rand/v2"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -35,20 +36,11 @@ var (
 const maxChain = 8
 
 // CheckExit says whether traffic of node from may leave through node to: to exists, is
-// on, is not from, and the relays after it never lead back to from.
+// on, is not from, and the relays after it never lead back to from. It judges the ways of a
+// node's own users; a relay's way on is judged over the transit graph (SetRelayRoute).
 func CheckExit(ctx context.Context, q *db.Queries, from, to int64) error {
-	if from == to {
-		return ErrExitSelf
-	}
-	n, err := q.GetNode(ctx, to)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrNotFound
-	}
-	if err != nil {
+	if _, err := exitNode(ctx, q, from, to); err != nil {
 		return err
-	}
-	if n.Enabled == 0 {
-		return ErrExitOff
 	}
 	seen := map[int64]bool{from: true}
 	cur := to
@@ -69,6 +61,25 @@ func CheckExit(ctx context.Context, q *db.Queries, from, to int64) error {
 	return ErrExitLong
 }
 
+// exitNode is node to, which traffic of node from would leave through: ErrExitSelf when it
+// is from, ErrNotFound when it is not there, ErrExitOff when it is disabled.
+func exitNode(ctx context.Context, q *db.Queries, from, to int64) (db.Node, error) {
+	if from == to {
+		return db.Node{}, ErrExitSelf
+	}
+	n, err := q.GetNode(ctx, to)
+	if errors.Is(err, sql.ErrNoRows) {
+		return db.Node{}, ErrNotFound
+	}
+	if err != nil {
+		return db.Node{}, err
+	}
+	if n.Enabled == 0 {
+		return db.Node{}, ErrExitOff
+	}
+	return n, nil
+}
+
 // RelayPort picks the port of a cascade relay: the first free one of PortPool (installers
 // open those in the firewall) that is not in skip, else a high one.
 func RelayPort(ports PortMap, skip map[string]bool) (int, bool) {
@@ -86,7 +97,9 @@ func RelayPort(ports PortMap, skip map[string]bool) (int, bool) {
 }
 
 // EnsureRelay gives node its relay listener when it has none, on a free TCP port; host is
-// what the node's server reports as listening, nil when it did not.
+// what the node's server reports as listening, nil when it did not. A new relay takes the
+// node's rules unless a loop or too long a chain comes of it (takeRules); a relay there was is
+// returned as it is.
 func EnsureRelay(ctx context.Context, q *db.Queries, node db.Node, now time.Time, host *nodeapi.HostPorts) (db.NodeRelay, error) {
 	if r, err := q.GetNodeRelay(ctx, node.ID); err == nil {
 		return r, nil
@@ -101,9 +114,22 @@ func EnsureRelay(ctx context.Context, q *db.Queries, node db.Node, now time.Time
 	if !ok {
 		return db.NodeRelay{}, ErrNoPort
 	}
-	reality, err := presets.NewReality(presets.DefaultDest)
+	t, err := relayTemplate(ctx, q, node)
 	if err != nil {
 		return db.NodeRelay{}, err
+	}
+	r, err := q.CreateNodeRelay(ctx, db.CreateNodeRelayParams{NodeID: node.ID, Port: strconv.Itoa(port), Config: proto.Marshal(t), CreatedAt: now.Unix()})
+	if err != nil {
+		return db.NodeRelay{}, err
+	}
+	return takeRules(ctx, q, r)
+}
+
+// relayTemplate is the config of a new relay of node: VLESS REALITY with keys of its own.
+func relayTemplate(ctx context.Context, q *db.Queries, node db.Node) (proto.Template, error) {
+	reality, err := presets.NewReality(presets.DefaultDest)
+	if err != nil {
+		return nil, err
 	}
 	t := proto.Template{"type": "vless", "reality-config": reality}
 	// The relay shows the site the node's own protocols show (RelayTarget); without one the
@@ -111,21 +137,21 @@ func EnsureRelay(ctx context.Context, q *db.Queries, node db.Node, now time.Time
 	// node serves it on now: a protocol that still names an older one is not followed.
 	ins, err := q.ListNodeInbounds(ctx, node.ID)
 	if err != nil {
-		return db.NodeRelay{}, err
+		return nil, err
 	}
 	selfSteal, err := SelfStealPort(ctx, q, node)
 	if err != nil {
-		return db.NodeRelay{}, err
+		return nil, err
 	}
 	if dest, sni, ok := RelayTarget(ins); ok && (!onServer(dest) || onPort(dest, selfSteal)) {
 		if err := presets.SetDest(t, dest, sni); err != nil {
-			return db.NodeRelay{}, err
+			return nil, err
 		}
 	}
 	if err := proto.Validate(t, proto.Options{SelfStealPort: selfSteal}); err != nil {
-		return db.NodeRelay{}, err
+		return nil, err
 	}
-	return q.CreateNodeRelay(ctx, db.CreateNodeRelayParams{NodeID: node.ID, Port: strconv.Itoa(port), Config: proto.Marshal(t), CreatedAt: now.Unix()})
+	return t, nil
 }
 
 // MoveRelay moves node's relay from port from to port to, the way another program that
@@ -185,10 +211,15 @@ func UseExit(ctx context.Context, q *db.Queries, src, exit int64, now time.Time,
 	if err != nil {
 		return err
 	}
-	if _, err := EnsureRelay(ctx, q, x, now, host.of(exit)); err != nil {
+	return relayFor(ctx, q, x, src, now, host)
+}
+
+// relayFor gives node x its relay and node src a key there, as an exit of src's.
+func relayFor(ctx context.Context, q *db.Queries, x db.Node, src int64, now time.Time, host HostLookup) error {
+	if _, err := EnsureRelay(ctx, q, x, now, host.of(x.ID)); err != nil {
 		return err
 	}
-	_, err = RelayUser(ctx, q, exit, src)
+	_, err := RelayUser(ctx, q, x.ID, src)
 	return err
 }
 
@@ -263,9 +294,10 @@ type MovedExit struct {
 }
 
 // MoveExits sends what went out through node from out through another node instead: the
-// first remote node on, other than from, that the chain allows (CheckExit). The panel's own
-// node is never picked: it is the one the traffic came to leave. With none, straight out.
-// The new exit gets its relay and key as with UseExit.
+// first remote node on, other than from, that the chain allows, an inbound's by CheckExit
+// (moveInbound) and a relay's by the chains through it over the transit graph, before it and
+// after it (moveRelay). The panel's own node is never picked: it is the one the traffic came to
+// leave. With none, straight out. The new exit gets its relay and key as with UseExit.
 func MoveExits(ctx context.Context, q *db.Queries, from int64, now time.Time, host HostLookup) ([]MovedExit, error) {
 	uses, err := ExitUsesOf(ctx, q, from)
 	if err != nil || len(uses.Inbounds) == 0 && len(uses.Relays) == 0 {
@@ -275,41 +307,78 @@ func MoveExits(ctx context.Context, q *db.Queries, from int64, now time.Time, ho
 	if err != nil {
 		return nil, err
 	}
-	pick := func(src int64) (int64, error) {
-		for _, n := range nodes {
-			if n.ID == from || n.ID == src || n.Address == "" || n.Enabled == 0 {
-				continue
-			}
-			switch err := CheckExit(ctx, q, src, n.ID); {
-			case err == nil:
-				return n.ID, UseExit(ctx, q, src, n.ID, now, host)
-			case errors.Is(err, ErrExitCycle), errors.Is(err, ErrExitLong), errors.Is(err, ErrExitOff), errors.Is(err, ErrExitSelf):
-			default:
-				return 0, err
-			}
-		}
-		return 0, nil
-	}
+	nodes = slices.DeleteFunc(nodes, func(n db.Node) bool { return n.ID == from || n.Address == "" || n.Enabled == 0 })
 	var out []MovedExit
 	for _, in := range uses.Inbounds {
-		to, err := pick(in.NodeID)
+		to, err := moveInbound(ctx, q, in, nodes, now, host)
 		if err != nil {
-			return nil, err
-		}
-		if err := q.SetInboundExit(ctx, db.SetInboundExitParams{ExitNodeID: sql.NullInt64{Int64: to, Valid: to != 0}, Outbound: "direct", ID: in.ID}); err != nil {
 			return nil, err
 		}
 		out = append(out, MovedExit{Inbound: in.Name, Node: in.NodeID, To: to})
 	}
 	for _, src := range uses.Relays {
-		to, err := pick(src)
+		to, err := moveRelay(ctx, q, from, src, nodes, now, host)
 		if err != nil {
-			return nil, err
-		}
-		if err := q.SetNodeRelayRoute(ctx, db.SetNodeRelayRouteParams{Outbound: "direct", ExitNodeID: sql.NullInt64{Int64: to, Valid: to != 0}, NodeID: src}); err != nil {
 			return nil, err
 		}
 		out = append(out, MovedExit{Node: src, To: to})
 	}
 	return out, nil
+}
+
+// moveInbound sends inbound in out through the first of nodes, other than its own, that its
+// node's users may leave through (CheckExit), or straight out (0).
+func moveInbound(ctx context.Context, q *db.Queries, in db.Inbound, nodes []db.Node, now time.Time, host HostLookup) (int64, error) {
+	to, err := firstExit(ctx, q, in.NodeID, nodes)
+	if err != nil {
+		return 0, err
+	}
+	if to != 0 {
+		if err := UseExit(ctx, q, in.NodeID, to, now, host); err != nil {
+			return 0, err
+		}
+	}
+	return to, q.SetInboundExit(ctx, db.SetInboundExitParams{ExitNodeID: sql.NullInt64{Int64: to, Valid: to != 0}, Outbound: "direct", ID: in.ID})
+}
+
+// firstExit is the first of nodes, other than src, that node src's users may leave through
+// (CheckExit); 0 when none does. The nodes are on, as read on the caller's transaction, and
+// src is passed by: CheckExit can refuse one only for a loop or too long a chain.
+func firstExit(ctx context.Context, q *db.Queries, src int64, nodes []db.Node) (int64, error) {
+	for _, n := range nodes {
+		if n.ID == src {
+			continue
+		}
+		switch err := CheckExit(ctx, q, src, n.ID); {
+		case err == nil:
+			return n.ID, nil
+		case errors.Is(err, ErrExitCycle), errors.Is(err, ErrExitLong):
+		default:
+			return 0, err
+		}
+	}
+	return 0, nil
+}
+
+// moveRelay sends node src's relay, which went on through node from, on through the first of
+// nodes, other than src, with which the chains through src, before it and after it, have no
+// loop and none too long (transitGraph.allowsWay), or straight out (0). From is going: its own
+// ways on are out of the graph and block no pick, and the moves made before are in it. The
+// route is written before the exit's relay is made, as with SetRelayRoute, so that a new
+// relay's rules keep to it.
+func moveRelay(ctx context.Context, q *db.Queries, from, src int64, nodes []db.Node, now time.Time, host HostLookup) (int64, error) {
+	g, err := loadTransit(ctx, q)
+	if err != nil {
+		return 0, err
+	}
+	g.drop(from)
+	i := slices.IndexFunc(nodes, func(n db.Node) bool { return n.ID != src && g.allowsWay(src, n.ID) })
+	if i < 0 {
+		return 0, q.SetNodeRelayRoute(ctx, db.SetNodeRelayRouteParams{Outbound: "direct", NodeID: src})
+	}
+	x := nodes[i]
+	if err := q.SetNodeRelayRoute(ctx, db.SetNodeRelayRouteParams{Outbound: "direct", ExitNodeID: sql.NullInt64{Int64: x.ID, Valid: true}, NodeID: src}); err != nil {
+		return 0, err
+	}
+	return x.ID, relayFor(ctx, q, x, src, now, host)
 }

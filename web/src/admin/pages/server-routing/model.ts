@@ -362,21 +362,12 @@ export type OutboundForm = {
   note: string;
 };
 
-/** A saved IP version as the form keeps it: "dual" and anything unknown are the default, "". */
-export const ipVersionOf = (v: string | undefined): IPVersion => (IP_VERSIONS as readonly string[]).includes(v ?? "") ? (v as IPVersion) : "";
+/** A saved IP version as the form keeps it: none (a new proxy), "dual" and anything unknown are the default, "". */
+export const ipVersionOf = (v = ""): IPVersion => ((IP_VERSIONS as readonly string[]).includes(v) ? (v as IPVersion) : "");
 
-export function outboundForm(o?: Outbound): OutboundForm {
-  const c: ExtSettings = o?.config ?? {};
+/** A saved proxy's TLS and transport as the form keeps them, vlessConfig the other way round. */
+function vlessForm(c: ExtSettings): Pick<OutboundForm, "security" | "sni" | "alpn" | "fingerprint" | "publicKey" | "shortID" | "flow" | "transport" | "path" | "host" | "serviceName"> {
   return {
-    name: o?.name ?? "",
-    type: o?.type ?? "socks5",
-    server: o?.server ?? "",
-    port: o?.port ? String(o.port) : "",
-    ipVersion: ipVersionOf(o?.ip_version),
-    username: c.username ?? "",
-    secret: "",
-    clearSecret: false,
-    cipher: c.cipher ?? SS_CIPHERS[0],
     security: c.reality_public_key ? "reality" : c.tls ? "tls" : "none",
     sni: c.sni ?? "",
     alpn: (c.alpn ?? []).join(", "),
@@ -388,9 +379,26 @@ export function outboundForm(o?: Outbound): OutboundForm {
     path: c.path ?? "",
     host: c.host ?? "",
     serviceName: c.service_name ?? "",
+  };
+}
+
+export function outboundForm(o?: Outbound): OutboundForm {
+  const saved: Partial<Outbound> = o ?? {};
+  const c: ExtSettings = saved.config ?? {};
+  return {
+    name: saved.name ?? "",
+    type: saved.type ?? "socks5",
+    server: saved.server ?? "",
+    port: saved.port ? String(saved.port) : "",
+    ipVersion: ipVersionOf(saved.ip_version),
+    username: c.username ?? "",
+    secret: "",
+    clearSecret: false,
+    cipher: c.cipher ?? SS_CIPHERS[0],
+    ...vlessForm(c),
     udp: c.udp ?? false,
-    enabled: o?.enabled ?? true,
-    note: o?.note ?? "",
+    enabled: saved.enabled ?? true,
+    note: saved.note ?? "",
   };
 }
 
@@ -481,12 +489,35 @@ export const withoutAssigned = (list: readonly Assigned[], profile: number): Ass
 
 // ---------- the route test ----------
 
-export type TestForm = { host: string; port: string; network: "tcp" | "udp"; inbound: number; user: number };
+type TestInput = Schemas["RouteTestInput"];
+
+/** A test's form: a client's connection, or with transit one another node passes through the node. */
+export type TestForm = { host: string; port: string; network: "tcp" | "udp"; inbound: number; user: number; transit: boolean };
 
 /** The test's body; null while the host or the port is missing or wrong. */
-export function testBody(f: TestForm): Schemas["RouteTestInput"] | null {
+export function testBody(f: TestForm): TestInput | null {
   const host = f.host.trim();
   const port = numberField(f.port, 1, 65_535);
   if (!host || typeof port !== "number") return null;
-  return { host, port, network: f.network, inbound_id: f.inbound || undefined, user_id: f.user || undefined };
+  const body = { host, port, network: f.network };
+  return f.transit ? asTransit(body) : { ...body, inbound_id: f.inbound || undefined, user_id: f.user || undefined };
+}
+
+/** The same connection as transit: the relay carries no protocol of the node and no client. */
+export const asTransit = ({ host, port, network }: TestInput): TestInput => ({ host, port, network, transit: true });
+
+/**
+ * The form at another node, with the changes given. A protocol is one node's own, so the choice
+ * goes back to any: the panel refuses a test by a protocol the node has not got.
+ */
+export const atNode = (f: TestForm, changes: Partial<TestForm> = {}): TestForm => ({ ...f, ...changes, inbound: 0 });
+
+/**
+ * The node a tested connection leaves through, by a rule or the relay's route (NODE-<id>), for
+ * a test of transit there; none for any other way out: the node's own way straight out, a group,
+ * a node that is off (its rule fails closed).
+ */
+export function nextNode(r: Pick<Schemas["RouteTestResult"], "outbound">): number | undefined {
+  const way = routeTarget(r.outbound);
+  return way?.kind === "node" ? way.id : undefined;
 }

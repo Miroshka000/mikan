@@ -183,17 +183,24 @@ function relayNext(g: Graph, d: Draft, node: number): number | undefined {
   return r?.outbound === "node" ? r.exit_node_id : undefined;
 }
 
-/**
- * What the server says to traffic of node `from` leaving through node `to` (CheckExit in
- * internal/panel/domain/cascade.go): another node, one that is there and on, and a chain of
- * transits after it that never comes back and stays within MAX_CHAIN.
- */
-export function checkExit(g: Graph, d: Draft, from: number, to: number | undefined): RouteIssue | null {
-  if (to === undefined) return "exit_not_found";
+/** What the server says to node `to` as the way out of node `from` (exitNode in internal/panel/domain/cascade.go): another node, one that is there and on. */
+function exitIssue(g: Graph, from: number, to: number): RouteIssue | null {
   if (from === to) return "exit_self";
   const exit = g.server.get(to);
   if (!exit) return "exit_not_found";
-  if (!exit.enabled) return "exit_off";
+  return exit.enabled ? null : "exit_off";
+}
+
+/**
+ * What the server says to the clients of node `from` leaving through node `to` (CheckExit in
+ * internal/panel/domain/cascade.go): `to` as a way out, and after it a chain of relays, by
+ * their routes alone, that never comes back and stays within MAX_CHAIN. From the relay of `to`
+ * on their traffic is transit, whose ways the server judges as they change (checkThrough).
+ */
+export function checkExit(g: Graph, d: Draft, from: number, to: number | undefined): RouteIssue | null {
+  if (to === undefined) return "exit_not_found";
+  const issue = exitIssue(g, from, to);
+  if (issue) return issue;
   const seen = new Set([from]);
   let cur = to;
   for (let hop = 0; hop < MAX_CHAIN; hop++) {
@@ -206,9 +213,141 @@ export function checkExit(g: Graph, d: Draft, from: number, to: number | undefin
   return "exit_too_long";
 }
 
-function issueOf(g: Graph, d: Draft, s: Source): RouteIssue | null {
+/**
+ * The routing's part of the transit graph: the nodes the transit rules of each node send the
+ * traffic its relay takes on to, while the relay takes the node's rules (routing.ts
+ * transitEdges). Empty for the cascade alone.
+ */
+export type TransitRules = ReadonlyMap<number, readonly number[]>;
+
+/** Where the relay of each node sends the traffic of other nodes on to. */
+type TransitGraph = ReadonlyMap<number, readonly number[]>;
+
+/** Puts `v` at the end of the list of `k`. */
+function append(m: Map<number, number[]>, k: number, v: number) {
+  const list = m.get(k);
+  if (list) list.push(v);
+  else m.set(k, [v]);
+}
+
+/**
+ * The transit graph under the draft (loadTransit in internal/panel/domain/cascade_transit.go):
+ * each node's relay's route first, then the ways of its transit rules, each node once and the
+ * node itself never.
+ */
+function transitGraph(g: Graph, d: Draft, rules: TransitRules): TransitGraph {
+  const next = new Map<number, number[]>();
+  const add = (from: number, to: number) => {
+    if (from !== to && !next.get(from)?.includes(to)) append(next, from, to);
+  };
+  for (const n of g.servers) {
+    const to = relayNext(g, d, n.id);
+    if (to !== undefined) add(n.id, to);
+  }
+  for (const [from, list] of rules) for (const to of list) add(from, to);
+  return next;
+}
+
+/** The transit graph walked backwards: the nodes whose relay sends traffic on to each node. */
+function reversed(next: TransitGraph): TransitGraph {
+  const back = new Map<number, number[]>();
+  for (const [from, list] of next) for (const to of list) append(back, to, from);
+  return back;
+}
+
+/**
+ * The hops of the longest way on from node `to`, walked depth first with node `from` on the way
+ * already; null when a way comes back to a node on the way: a loop. A node walked whole keeps
+ * its hops for the next way that reaches it: a diamond is walked once, and is no loop.
+ */
+function longestWay(next: TransitGraph, from: number, to: number): number | null {
+  const onPath = new Set([from]);
+  const hops = new Map<number, number>();
+  const walk = (n: number): number | null => {
+    if (onPath.has(n)) return null;
+    const known = hops.get(n);
+    if (known !== undefined) return known;
+    onPath.add(n);
+    let most = 0;
+    for (const m of next.get(n) ?? []) {
+      const h = walk(m);
+      if (h === null) return null;
+      most = Math.max(most, h + 1);
+    }
+    onPath.delete(n);
+    hops.set(n, most);
+    return most;
+  };
+  return walk(to);
+}
+
+/**
+ * What the transit graph says to the relay of node `from` sending traffic on to node `to`
+ * (chain): a way on from `to` that comes back to a node on the way, `from` too, is a loop, named
+ * before a length; `to` and MAX_CHAIN-2 more nodes is the longest chain. A relay is never where
+ * its traffic starts: it came a hop before it at least, and the cascade from the node it
+ * started at stays within MAX_CHAIN hops, as CheckExit counts them.
+ */
+function chain(next: TransitGraph, from: number, to: number): RouteIssue | null {
+  const hops = longestWay(next, from, to);
+  if (hops === null) return "exit_cycle";
+  return hops >= MAX_CHAIN - 1 ? "exit_too_long" : null;
+}
+
+/** The nodes whose relay's traffic may come to node n, one hop before it or more, n left out (feeders). */
+function feeders(back: TransitGraph, n: number): Set<number> {
+  // A Set's walk meets what is added to it on the way: it goes on up to every node before n.
+  const before = new Set([n]);
+  for (const v of before) for (const u of back.get(v) ?? []) before.add(u);
+  before.delete(n);
+  return before;
+}
+
+/** The ways a change at node n is judged on: each way on from n, then each way into n or into a node before it, by the id of the node it leaves. */
+function waysThrough(next: TransitGraph, back: TransitGraph, n: number): (readonly [from: number, to: number])[] {
+  const before = feeders(back, n);
+  const on = (from: number) => (next.get(from) ?? []).map((to) => [from, to] as const);
+  const into = [...before].sort((a, b) => a - b).flatMap(on);
+  return [...on(n), ...into.filter(([, to]) => to === n || before.has(to))];
+}
+
+/** What the server says to a change at a node over a transit graph: the issue, null for none. */
+type TransitCheck = (n: number) => RouteIssue | null;
+
+/**
+ * What the server says to a change at one node after another over the transit graph under the
+ * draft (checkThrough in internal/panel/domain/cascade_transit.go): the chains through the
+ * node, after it and before it, each way as chain judges it, the first one refused naming the
+ * issue. A longer way on from a node makes the chains of the nodes before it longer too. The
+ * graph and its reverse are built once for every node judged on them: a map of hundreds of
+ * nodes is judged per way out a select offers and per card a drawn link may end at.
+ */
+export function transitChecker(g: Graph, d: Draft, rules: TransitRules): TransitCheck {
+  const next = transitGraph(g, d, rules);
+  const back = reversed(next);
+  return (n) => {
+    for (const [from, to] of waysThrough(next, back, n)) {
+      const issue = chain(next, from, to);
+      if (issue) return issue;
+    }
+    return null;
+  };
+}
+
+/** What the server says to a change at node n over the transit graph under the draft (transitChecker). */
+export const checkThrough = (g: Graph, d: Draft, rules: TransitRules, n: number) => transitChecker(g, d, rules)(n);
+
+/**
+ * What the server says to a route under the draft: a protocol's clients leave through the exit
+ * node's relay (CheckExit); a transit goes on there by every way of the transit graph under the
+ * same draft (SetRelayRoute: the exit node, then `through`).
+ */
+function issueOf(g: Graph, d: Draft, through: TransitCheck, s: Source): RouteIssue | null {
   const r = routeOf(d, s);
-  return r.outbound === "node" ? checkExit(g, d, s.node, r.exit_node_id) : null;
+  if (r.outbound !== "node") return null;
+  if (s.inbound) return checkExit(g, d, s.node, r.exit_node_id);
+  if (r.exit_node_id === undefined) return "exit_not_found";
+  return exitIssue(g, s.node, r.exit_node_id) ?? through(s.node);
 }
 
 /** Whether an apply sends this route: it changed, or it is the transit of a node whose IP version changed. */
@@ -224,13 +363,15 @@ export type Verdict = {
 };
 
 /**
- * Every route under the draft. The server checks a route only when it is set, so a route the
- * draft does not send only warns of what the draft does to its chain.
+ * Every route under the draft, the transits with the rules' draft (`rules`). The server checks
+ * a route only when it is set, so a route the draft does not send only warns of what the draft
+ * does to its chain.
  */
-export function judge(g: Graph, d: Draft, problemOf: (r: Route, node: number) => ExitProblem | null): ReadonlyMap<SourceKey, Verdict> {
+export function judge(g: Graph, d: Draft, rules: TransitRules, problemOf: (r: Route, node: number) => ExitProblem | null): ReadonlyMap<SourceKey, Verdict> {
   const out = new Map<SourceKey, Verdict>();
+  const through = transitChecker(g, d, rules);
   for (const s of g.sources) {
-    const issue = issueOf(g, d, s);
+    const issue = issueOf(g, d, through, s);
     out.set(s.key, { issue, blocking: !!issue && sent(d, s), problem: problemOf(routeOf(d, s), s.node) });
   }
   return out;
@@ -266,7 +407,10 @@ export function routeTo(target: string, from: number): Route | null {
 }
 
 /** What the server would say to `s` going to `r`, all else of the draft kept. */
-export const connectIssue = (g: Graph, d: Draft, s: Source, r: Route) => issueOf(g, withRoute(d, s, r), s);
+export function connectIssue(g: Graph, d: Draft, rules: TransitRules, s: Source, r: Route): RouteIssue | null {
+  const next = withRoute(d, s, r);
+  return issueOf(g, next, (n) => checkThrough(g, next, rules, n), s);
+}
 
 /** The canvas draws every protocol, and a transit once traffic passes it or it goes elsewhere than straight out. */
 export const drawn = (d: Draft, s: Source) => !!s.inbound || s.live || routeOf(d, s).outbound !== "direct";
@@ -299,7 +443,14 @@ export function chainDeps(g: Graph, d: Draft, start: number | undefined): Change
   return out;
 }
 
-/** The transits of `nodes` far end first: each is set once the chain after it is as drafted. */
+/** Node n has no relay yet, as its cascade was read: the first call that names it as an exit, or sets its transit, makes one. */
+export const noRelay = (g: Graph, n: number) => g.cascades.has(n) && !g.cascades.get(n)?.relay;
+
+/**
+ * The transits of `nodes` in the order they are set: far end first, each once the chain after
+ * it is as drafted. A relay the apply makes has its rules pinned around these calls
+ * (pinnedRelays in apply.ts), so the order does not decide them.
+ */
 function farEndFirst(g: Graph, d: Draft, nodes: readonly number[]): number[] {
   const want = new Set(nodes);
   const seen = new Set<number>();
@@ -332,26 +483,31 @@ function inboundsStep(group: readonly Source[], r: Route, after: ChangeKey[]): S
 }
 
 /**
- * The calls that apply a draft, in an order the server takes at every step: it checks a route
- * to another node against the chain as it is at that moment. First everything that leaves
- * to the internet or WARP (nothing is checked, and a link that goes leaves no loop behind),
- * then the transits to other nodes, far end first, then the protocols to other nodes, one
- * call per exit node, and last the IP version of a node whose transit stays. A step lists
- * the transits it goes through: when one of them fails, it waits.
+ * The calls that apply a draft, in an order the server takes at every step as far as the
+ * relays' routes go: it checks a route to another node against the chain as it is at that
+ * moment. First everything that leaves to the internet or WARP (nothing is checked, and a
+ * link that goes leaves no loop behind), then the transits to other nodes and those of the
+ * nodes without a relay, far end first (farEndFirst), then the protocols to other nodes, one call per exit
+ * node, and last the IP version of a node whose transit stays. A step lists the transits it
+ * goes through: when one of them fails, it waits. The order follows the relays' routes alone,
+ * not the ways their rules add: a step those ways get refused goes again after the others
+ * (apply.ts).
  */
 export function planApply(g: Graph, d: Draft): Step[] {
   const changed = g.sources.filter((s) => d.routes.has(s.key));
   const to = (s: Source) => routeOf(d, s);
   const protocols = changed.filter((s) => s.inbound);
   const transits = changed.filter((s) => !s.inbound);
+  // A node without a relay has no link to drop: its call makes the relay.
+  const leaving = (s: Source) => to(s).outbound !== "node" && !noRelay(g, s.node);
   const steps: Step[] = [];
   for (const outbound of ["direct", "warp"] as const) {
     const group = protocols.filter((s) => to(s).outbound === outbound);
     if (group.length) steps.push(inboundsStep(group, { outbound }, []));
   }
-  for (const s of transits) if (to(s).outbound !== "node") steps.push(relayStep(g, d, s.node, to(s)));
-  const onward = transits.filter((s) => to(s).outbound === "node").map((s) => s.node);
-  for (const node of farEndFirst(g, d, onward)) steps.push(relayStep(g, d, node, relayRoute(g, d, node)));
+  for (const s of transits) if (leaving(s)) steps.push(relayStep(g, d, s.node, to(s)));
+  const ordered = farEndFirst(g, d, transits.filter((s) => !leaving(s)).map((s) => s.node));
+  for (const node of ordered) steps.push(relayStep(g, d, node, relayRoute(g, d, node)));
   const exits = [...new Set(protocols.filter((s) => to(s).outbound === "node").map((s) => to(s).exit_node_id))];
   for (const exit of exits) {
     const group = protocols.filter((s) => to(s).outbound === "node" && to(s).exit_node_id === exit);

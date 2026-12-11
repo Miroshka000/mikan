@@ -2,7 +2,7 @@
 // card fills them with, and the user's section. A value only describes: nothing a user may do
 // or a node carries depends on it.
 import { ArrowDown, ArrowUp, Pencil, Plus, Tags, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { ApiError, errorText, type Schemas, type User } from "../../api/client";
 import { customFieldActions, qk, useCustomFieldMutation, useCustomFields, useOrderMutation, userActions, useUserMutation } from "../../api/hooks";
 import { CardHead } from "../../components/layout";
@@ -192,16 +192,7 @@ export function UserFieldsSection({ u }: { u: User }) {
 export function CustomFieldsCard() {
   const fields = useCustomFields();
   const toast = useToast();
-  const create = useCustomFieldMutation(customFieldActions.create, { values: false });
-  const rename = useCustomFieldMutation(customFieldActions.rename, { values: false });
-  const [scope, setScope] = useState<Scope>("user");
-  const [label, setLabel] = useState("");
-  const [key, setKey] = useState<string | null>(null); // null: from the label
-  const [kind, setKind] = useState<Kind>("text");
   const [renaming, setRenaming] = useState<CustomField | null>(null);
-  const shownKey = key ?? keyFrom(label);
-  const errors = fieldErrors(create.error);
-  const fail = (e: unknown) => toast.error(errorText(e));
   const deleting = useConfirmAction({
     mutationFn: (f: CustomField) => customFieldActions.remove(f.id),
     // The field's values go off the users and the nodes with it.
@@ -212,7 +203,7 @@ export function CustomFieldsCard() {
     confirm: t("common.delete"),
     danger: true,
   });
-  const order = useOrderMutation({ keys: [qk.customFields], save: customFieldActions.order, ids: (body: Schemas["OrderCustomFieldsInputBody"]) => body.ids, onError: fail });
+  const order = useOrderMutation({ keys: [qk.customFields], save: customFieldActions.order, ids: (body: Schemas["OrderCustomFieldsInputBody"]) => body.ids, onError: (e) => toast.error(errorText(e)) });
   const [said, setSaid] = useState("");
   const move = (list: CustomField[], i: number, step: -1 | 1) => {
     const f = list[i]!;
@@ -224,132 +215,180 @@ export function CustomFieldsCard() {
     <section className="card glass">
       <CardHead title={t("customFields.title")} sub={t("customFields.sub")} aside={<Tags size={20} className="text-[var(--ink-300)]" aria-hidden />} />
       <QueryBoundary query={fields} pending={<Skeleton style={{ height: 64 }} />}>
-        {(all) => (
-          <div className="space-y-4">
-            {SCOPES.map((s) => {
-              const list = all.filter((f) => f.scope === s);
-              return (
-                <div key={s}>
-                  <div className="mb-1 text-[13px] font-medium">{t(`customFields.scope.${s}`)}</div>
-                  {list.length === 0 ? (
-                    <p className="text-xs text-[var(--ink-500)]">{t("customFields.none")}</p>
-                  ) : (
-                    <ul className="row-list">
-                      {list.map((f, i) => (
-                        <li key={f.id} className="flex items-center justify-between gap-3 py-2">
-                          <div className="min-w-0">
-                            <div className="truncate text-[13px] font-medium">{f.label}</div>
-                            <div className="text-xs text-[var(--ink-500)]">
-                              <span className="mono">{f.key}</span> · {t(`customFields.kind.${f.kind}`)} · {t("customFields.values", { n: f.values })}
-                            </div>
-                          </div>
-                          <div className="flex shrink-0 gap-1">
-                            <button type="button" id={upId(f.id)} className="icon-btn" aria-label={t("customFields.up", { name: f.label })} disabled={i === 0} onClick={() => move(list, i, -1)}>
-                              <ArrowUp size={16} aria-hidden />
-                            </button>
-                            <button type="button" id={downId(f.id)} className="icon-btn" aria-label={t("customFields.down", { name: f.label })} disabled={i === list.length - 1} onClick={() => move(list, i, 1)}>
-                              <ArrowDown size={16} aria-hidden />
-                            </button>
-                            <button type="button" className="icon-btn" aria-label={t("customFields.rename")} onClick={() => setRenaming(f)}>
-                              <Pencil size={16} aria-hidden />
-                            </button>
-                            <button type="button" className="icon-btn" aria-label={t("common.delete")} onClick={() => deleting.ask(f)}>
-                              <Trash2 size={16} aria-hidden />
-                            </button>
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
+        {(all) => <FieldsByScope all={all} onMove={move} onRename={setRenaming} onDelete={deleting.ask} />}
       </QueryBoundary>
       <p className="sr-only" role="status" aria-live="polite">
         {said}
       </p>
 
-      <form
-        className="mt-4 border-t border-[var(--hairline)] pt-4"
-        onSubmit={(e) => {
-          e.preventDefault();
-          create.mutate(
-            { scope, key: shownKey, label: label.trim(), kind },
-            {
-              onSuccess: (f) => {
-                toast.ok(t("customFields.created", { label: f.label }));
-                setLabel("");
-                setKey(null);
-                create.reset();
-              },
-              onError: (e) => !(e instanceof ApiError && Object.keys(e.fields).length) && fail(e),
-            },
-          );
-        }}
-        noValidate
-      >
-        <div className="grid gap-x-3 sm:grid-cols-2">
-          <Field label={t("customFields.scopeLabel")} htmlFor="cf-scope">
-            <Select id="cf-scope" className="input" value={scope} onChange={(e) => setScope(e.target.value as Scope)}>
-              {SCOPES.map((s) => (
-                <option key={s} value={s}>
-                  {t(`customFields.scope.${s}`)}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label={t("customFields.kindLabel")} htmlFor="cf-kind" hint={t("customFields.kindHint")}>
-            <Select id="cf-kind" className="input" value={kind} onChange={(e) => setKind(e.target.value as Kind)}>
-              {KINDS.map((k) => (
-                <option key={k} value={k}>
-                  {t(`customFields.kind.${k}`)}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label={t("customFields.label")} htmlFor="cf-label" error={errors.label}>
-            <input id="cf-label" className="input" maxLength={64} value={label} onChange={(e) => setLabel(e.target.value)} placeholder={t("customFields.labelPlaceholder")} autoComplete="off" aria-invalid={!!errors.label} />
-          </Field>
-          <Field label={t("customFields.key")} htmlFor="cf-key" hint={t("customFields.keyHint")} error={errors.key}>
-            <input id="cf-key" className="input mono" maxLength={32} value={shownKey} onChange={(e) => setKey(e.target.value.toLowerCase())} placeholder="order_no" autoComplete="off" aria-invalid={!!errors.key} />
-          </Field>
-        </div>
-        <Button type="submit" variant="glass" loading={create.isPending} disabled={!label.trim() || !/^[a-z][a-z0-9_]{0,31}$/.test(shownKey)}>
-          <Plus size={16} aria-hidden /> {t("customFields.add")}
-        </Button>
-      </form>
+      <NewFieldForm />
 
-      <NameDialog
-        open={!!renaming}
-        onOpenChange={(v) => {
-          if (!v) {
-            setRenaming(null);
-            rename.reset();
-          }
-        }}
-        title={t("customFields.renameTitle")}
-        label={t("customFields.label")}
-        initial={renaming?.label ?? ""}
-        maxLength={64}
-        error={fieldErrors(rename.error).label}
-        loading={rename.isPending}
-        onSubmit={(next) =>
-          renaming &&
-          rename.mutate(
-            { id: renaming.id, label: next },
-            {
-              onSuccess: () => {
-                setRenaming(null);
-                rename.reset();
-              },
-              onError: (e) => !(e instanceof ApiError && e.fields.label) && fail(e),
-            },
-          )
-        }
-      />
+      <RenameFieldDialog renaming={renaming} onClose={() => setRenaming(null)} />
       {deleting.dialog}
     </section>
+  );
+}
+
+/** The fields of users and of nodes, each in its order, with the buttons that move, rename and delete one. */
+function FieldsByScope({
+  all,
+  onMove,
+  onRename,
+  onDelete,
+}: {
+  all: CustomField[];
+  onMove: (list: CustomField[], i: number, step: -1 | 1) => void;
+  onRename: (f: CustomField) => void;
+  onDelete: (f: CustomField) => void;
+}) {
+  return (
+    <div className="space-y-4">
+      {SCOPES.map((s) => {
+        const list = all.filter((f) => f.scope === s);
+        return (
+          <div key={s}>
+            <div className="mb-1 text-[13px] font-medium">{t(`customFields.scope.${s}`)}</div>
+            {list.length === 0 ? (
+              <p className="text-xs text-[var(--ink-500)]">{t("customFields.none")}</p>
+            ) : (
+              <ul className="row-list">
+                {list.map((f, i) => (
+                  <FieldRow key={f.id} f={f} i={i} list={list} onMove={onMove} onRename={onRename} onDelete={onDelete} />
+                ))}
+              </ul>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** A field at place i of its scope's list: its name, key, kind and how many have a value of it, with its buttons. */
+function FieldRow({ f, i, list, onMove, onRename, onDelete }: { f: CustomField; i: number; list: CustomField[]; onMove: (list: CustomField[], i: number, step: -1 | 1) => void; onRename: (f: CustomField) => void; onDelete: (f: CustomField) => void }) {
+  return (
+    <li className="flex items-center justify-between gap-3 py-2">
+      <div className="min-w-0">
+        <div className="truncate text-[13px] font-medium">{f.label}</div>
+        <div className="text-xs text-[var(--ink-500)]">
+          <span className="mono">{f.key}</span> · {t(`customFields.kind.${f.kind}`)} · {t("customFields.values", { n: f.values })}
+        </div>
+      </div>
+      <div className="flex shrink-0 gap-1">
+        <button type="button" id={upId(f.id)} className="icon-btn" aria-label={t("customFields.up", { name: f.label })} disabled={i === 0} onClick={() => onMove(list, i, -1)}>
+          <ArrowUp size={16} aria-hidden />
+        </button>
+        <button type="button" id={downId(f.id)} className="icon-btn" aria-label={t("customFields.down", { name: f.label })} disabled={i === list.length - 1} onClick={() => onMove(list, i, 1)}>
+          <ArrowDown size={16} aria-hidden />
+        </button>
+        <button type="button" className="icon-btn" aria-label={t("customFields.rename")} onClick={() => onRename(f)}>
+          <Pencil size={16} aria-hidden />
+        </button>
+        <button type="button" className="icon-btn" aria-label={t("common.delete")} onClick={() => onDelete(f)}>
+          <Trash2 size={16} aria-hidden />
+        </button>
+      </div>
+    </li>
+  );
+}
+
+/** The form that adds a field: whose it is, its kind, its name, and its key in the API, made of the name until the admin types one. */
+function NewFieldForm() {
+  const { create, scope, setScope, label, setLabel, setKey, kind, setKind, shownKey, errors, submit } = useNewField();
+  return (
+    <form className="mt-4 border-t border-[var(--hairline)] pt-4" onSubmit={submit} noValidate>
+      <div className="grid gap-x-3 sm:grid-cols-2">
+        <Field label={t("customFields.scopeLabel")} htmlFor="cf-scope">
+          <Select id="cf-scope" className="input" value={scope} onChange={(e) => setScope(e.target.value as Scope)}>
+            {SCOPES.map((s) => (
+              <option key={s} value={s}>
+                {t(`customFields.scope.${s}`)}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label={t("customFields.kindLabel")} htmlFor="cf-kind" hint={t("customFields.kindHint")}>
+          <Select id="cf-kind" className="input" value={kind} onChange={(e) => setKind(e.target.value as Kind)}>
+            {KINDS.map((k) => (
+              <option key={k} value={k}>
+                {t(`customFields.kind.${k}`)}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label={t("customFields.label")} htmlFor="cf-label" error={errors.label}>
+          <input id="cf-label" className="input" maxLength={64} value={label} onChange={(e) => setLabel(e.target.value)} placeholder={t("customFields.labelPlaceholder")} autoComplete="off" aria-invalid={!!errors.label} />
+        </Field>
+        <Field label={t("customFields.key")} htmlFor="cf-key" hint={t("customFields.keyHint")} error={errors.key}>
+          <input id="cf-key" className="input mono" maxLength={32} value={shownKey} onChange={(e) => setKey(e.target.value.toLowerCase())} placeholder="order_no" autoComplete="off" aria-invalid={!!errors.key} />
+        </Field>
+      </div>
+      <Button type="submit" variant="glass" loading={create.isPending} disabled={!label.trim() || !/^[a-z][a-z0-9_]{0,31}$/.test(shownKey)}>
+        <Plus size={16} aria-hidden /> {t("customFields.add")}
+      </Button>
+    </form>
+  );
+}
+
+/** The new field as typed, and its creation, which empties the name and the key for the next one. */
+function useNewField() {
+  const toast = useToast();
+  const create = useCustomFieldMutation(customFieldActions.create, { values: false });
+  const [scope, setScope] = useState<Scope>("user");
+  const [label, setLabel] = useState("");
+  const [key, setKey] = useState<string | null>(null); // null: from the label
+  const [kind, setKind] = useState<Kind>("text");
+  const shownKey = key ?? keyFrom(label);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    create.mutate(
+      { scope, key: shownKey, label: label.trim(), kind },
+      {
+        onSuccess: (f) => {
+          toast.ok(t("customFields.created", { label: f.label }));
+          setLabel("");
+          setKey(null);
+          create.reset();
+        },
+        onError: (e) => !(e instanceof ApiError && Object.keys(e.fields).length) && toast.error(errorText(e)),
+      },
+    );
+  };
+  return { create, scope, setScope, label, setLabel, setKey, kind, setKind, shownKey, errors: fieldErrors(create.error), submit };
+}
+
+/** The dialog that renames the field `renaming`, shut while there is none. */
+function RenameFieldDialog({ renaming, onClose }: { renaming: CustomField | null; onClose: () => void }) {
+  const toast = useToast();
+  const rename = useCustomFieldMutation(customFieldActions.rename, { values: false });
+  return (
+    <NameDialog
+      open={!!renaming}
+      onOpenChange={(v) => {
+        if (!v) {
+          onClose();
+          rename.reset();
+        }
+      }}
+      title={t("customFields.renameTitle")}
+      label={t("customFields.label")}
+      initial={renaming?.label ?? ""}
+      maxLength={64}
+      error={fieldErrors(rename.error).label}
+      loading={rename.isPending}
+      onSubmit={(next) =>
+        renaming &&
+        rename.mutate(
+          { id: renaming.id, label: next },
+          {
+            onSuccess: () => {
+              onClose();
+              rename.reset();
+            },
+            onError: (e) => !(e instanceof ApiError && e.fields.label) && toast.error(errorText(e)),
+          },
+        )
+      }
+    />
   );
 }

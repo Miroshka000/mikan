@@ -1,7 +1,6 @@
 // Lint for what tsc does not see: the rules of hooks, what an effect depends on, promises
 // nobody waits for and code too tangled to review. The format is not linted: the code's own
-// is the style. What the code had when a rule came is in eslint-suppressions.json: only new
-// code has to pass (eslint --prune-suppressions drops what got fixed).
+// is the style. There is no baseline: all of src passes every rule.
 import { defineConfig } from "eslint/config";
 import reactHooks from "eslint-plugin-react-hooks";
 import globals from "globals";

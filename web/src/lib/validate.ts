@@ -50,6 +50,11 @@ export function parseHundredths(text: string): number | null {
   return /^\d{1,9}(\.\d{1,2})?$/.test(s) ? Math.round(Number(s) * 100) : null;
 }
 
+/** A price in Stars and in kopecks as its two inputs hold it, the kopecks in rubles (parseHundredths reads them back): empty where there is none. */
+export function priceInputs(p: { price_stars?: number | null; price_rub?: number | null } | null | undefined): { stars: string; rub: string } {
+  return { stars: p?.price_stars != null ? String(p.price_stars) : "", rub: p?.price_rub != null ? String(p.price_rub / 100) : "" };
+}
+
 export const isStars = (n: number) => Number.isInteger(n) && n >= STARS_MIN && n <= STARS_MAX;
 export const isKopecks = (n: number | null): n is number => n !== null && Number.isFinite(n) && n >= RUB_KOPECKS_MIN && n <= RUB_KOPECKS_MAX;
 export const isTrafficGB = (gb: number) => Number.isFinite(gb) && gb >= TRAFFIC_GB_MIN && gb <= TRAFFIC_GB_MAX;

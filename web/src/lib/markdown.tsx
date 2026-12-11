@@ -1,5 +1,6 @@
 import { Fragment, type AnchorHTMLAttributes, type ReactNode } from "react";
 import { inlineMarkdown } from "./inline-md";
+import { markdownBlocks, type MarkdownBlock } from "./markdown-blocks";
 
 // The Markdown the admin writes for the subscription page (instructions, text blocks):
 // headings, paragraphs, lists, quotes, code, rules and images, with the inline marks of
@@ -64,76 +65,33 @@ function lines(ls: string[], link?: LinkProps): ReactNode[] {
   ));
 }
 
-const HEADING = /^(#{1,6})\s+(.*)$/;
-const BULLET = /^\s*[-*+]\s+(.*)$/;
-const NUMBER = /^\s*\d{1,3}[.)]\s+(.*)$/;
-const QUOTE = /^\s*>\s?(.*)$/;
-const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/;
-const FENCE = /^\s*```/;
-
 /** The blocks of md as React nodes. */
 export function Markdown({ text, className = "md", link }: { text: string; className?: string; link?: LinkProps }) {
-  const src = text.replace(/\r\n?/g, "\n").split("\n");
-  const out: ReactNode[] = [];
-  let i = 0;
-  const key = () => out.length;
-  while (i < src.length) {
-    const line = src[i]!;
-    if (line.trim() === "") {
-      i++;
-      continue;
-    }
-    if (FENCE.test(line)) {
-      const code: string[] = [];
-      i++;
-      while (i < src.length && !FENCE.test(src[i]!)) code.push(src[i++]!);
-      i++;
-      out.push(
-        <pre key={key()}>
-          <code>{code.join("\n")}</code>
-        </pre>,
+  return <div className={className}>{markdownBlocks(text).map((b, key) => blockNode(b, key, link))}</div>;
+}
+
+/** A block as its element, keyed by its place among the blocks. */
+function blockNode(b: MarkdownBlock, key: number, link?: LinkProps): ReactNode {
+  switch (b.kind) {
+    case "code":
+      return (
+        <pre key={key}>
+          <code>{b.text}</code>
+        </pre>
       );
-      continue;
+    case "heading": {
+      const content = inline(b.text, link);
+      return b.level === 1 ? <h1 key={key}>{content}</h1> : b.level === 2 ? <h2 key={key}>{content}</h2> : <h3 key={key}>{content}</h3>;
     }
-    const h = HEADING.exec(line);
-    if (h) {
-      const level = Math.min(h[1]!.length, 3);
-      const content = inline(h[2]!.replace(/\s+#+\s*$/, ""), link);
-      out.push(level === 1 ? <h1 key={key()}>{content}</h1> : level === 2 ? <h2 key={key()}>{content}</h2> : <h3 key={key()}>{content}</h3>);
-      i++;
-      continue;
+    case "rule":
+      return <hr key={key} />;
+    case "list": {
+      const lis = b.items.map((it, n) => <li key={n}>{lines(it, link)}</li>);
+      return b.ordered ? <ol key={key}>{lis}</ol> : <ul key={key}>{lis}</ul>;
     }
-    if (RULE.test(line)) {
-      out.push(<hr key={key()} />);
-      i++;
-      continue;
-    }
-    const list = BULLET.test(line) ? BULLET : NUMBER.test(line) ? NUMBER : null;
-    if (list) {
-      // Items of one kind; an indented line goes on with the item above it.
-      const items: string[][] = [];
-      while (i < src.length && src[i]!.trim() !== "") {
-        const m = list.exec(src[i]!);
-        if (m) items.push([m[1]!]);
-        else if (items.length && /^\s+\S/.test(src[i]!)) items[items.length - 1]!.push(src[i]!.trim());
-        else break;
-        i++;
-      }
-      const lis = items.map((it, n) => <li key={n}>{lines(it, link)}</li>);
-      out.push(list === NUMBER ? <ol key={key()}>{lis}</ol> : <ul key={key()}>{lis}</ul>);
-      continue;
-    }
-    if (QUOTE.test(line)) {
-      const q: string[] = [];
-      while (i < src.length && QUOTE.test(src[i]!)) q.push(QUOTE.exec(src[i++]!)![1]!);
-      out.push(<blockquote key={key()}>{lines(q, link)}</blockquote>);
-      continue;
-    }
-    const para: string[] = [];
-    while (i < src.length && src[i]!.trim() !== "" && !HEADING.test(src[i]!) && !FENCE.test(src[i]!) && !BULLET.test(src[i]!) && !NUMBER.test(src[i]!) && !QUOTE.test(src[i]!) && !RULE.test(src[i]!)) {
-      para.push(src[i++]!);
-    }
-    out.push(<p key={key()}>{lines(para, link)}</p>);
+    case "quote":
+      return <blockquote key={key}>{lines(b.lines, link)}</blockquote>;
+    case "paragraph":
+      return <p key={key}>{lines(b.lines, link)}</p>;
   }
-  return <div className={className}>{out}</div>;
 }

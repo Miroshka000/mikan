@@ -205,9 +205,12 @@ func nodePredates(err error) bool {
 }
 
 // testNodeRouting is the route test; the domain refuses a host that is neither an address nor
-// a name (routing_test_host).
+// a name (routing_test_host), and a test of transit that names a client or an inbound
+// (routing_test_transit) or comes to a node with no relay (routing_test_no_relay). Whether the
+// node's release runs the transit rules is the version it reported (transitOutdated), which
+// the domain does not see.
 func (h *handlers) testNodeRouting(ctx context.Context, in *nodeRoutingTestInput) (*nodeRoutingTestOutput, error) {
-	res, err := h.d.Routing.EvaluateRoute(ctx, in.ID, in.Body)
+	res, err := h.d.Routing.EvaluateRoute(ctx, in.ID, in.Body, h.transitOutdated)
 	if err != nil {
 		return nil, routingError(err)
 	}

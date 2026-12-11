@@ -27,7 +27,7 @@ import type { Target } from "../server-routing/model";
 import type { Names } from "../server-routing/text";
 import { ConnectingContext, type Connecting } from "./connecting";
 import { edgeTypes } from "./edge";
-import { autoLayout, connectIssue, EXIT_HEIGHT, GRID, routeTo, savedLinks, serverHeight, serverNodeId, type Draft, type ExitKind, type Graph, type Link, type Route, type SourceKey, type XY } from "./model";
+import { autoLayout, connectIssue, EXIT_HEIGHT, GRID, routeTo, savedLinks, serverHeight, serverNodeId, type Draft, type ExitKind, type Graph, type Link, type Route, type SourceKey, type TransitRules, type XY } from "./model";
 import { nodeTypes } from "./nodes";
 import type { Placed } from "./positions";
 import { groupNodeId, memberGroupOf, ruleIssue, ruleKey, ruleOf, routingLayout, spotHeight, targetAt, type Layer, type RoutingSpot, type RuleDraft } from "./routing";
@@ -143,23 +143,23 @@ function afterPicks(cur: Selection, picks: readonly SelectionChange[], as: (id: 
 const withSelected = <T extends { selected?: boolean }>(x: T, on: boolean): T => (!!x.selected === on ? x : { ...x, selected: on });
 
 /** Where a link drawn from a row may end: a route of the cascade or a rule's new way out, each as the server takes it. */
-function useLinkTargets({ graph, draft, layer, onRoute, onRuleTarget }: CanvasProps) {
+function useLinkTargets({ graph, draft, transit, layer, rules, onRoute, onRuleTarget }: CanvasProps) {
   const routeFor = useCallback(
     (handle: string | null | undefined, target: string): { key: SourceKey; route: Route } | null => {
       const s = handle ? graph.source.get(handle as SourceKey) : undefined;
       const r = s ? routeTo(target, s.node) : null;
-      return s && r && !connectIssue(graph, draft, s, r) ? { key: s.key, route: r } : null;
+      return s && r && !connectIssue(graph, draft, transit, s, r) ? { key: s.key, route: r } : null;
     },
-    [graph, draft],
+    [graph, draft, transit],
   );
   const ruleFor = useCallback(
     (handle: string | null | undefined, target: string): { id: number; target: Target } | null => {
       const id = ruleOf(handle);
       const at = id === null ? undefined : layer?.rule.get(id);
       const to = targetAt(target);
-      return layer && at && to && !ruleIssue(graph, draft, layer, at.profile, to) ? { id: at.rule.id, target: to } : null;
+      return layer && at && to && !ruleIssue(graph, draft, layer, rules, at, to) ? { id: at.rule.id, target: to } : null;
     },
-    [graph, draft, layer],
+    [graph, draft, layer, rules],
   );
   const valid = useCallback((handle: string | null | undefined, target: string) => !!(routeFor(handle, target) ?? ruleFor(handle, target)), [routeFor, ruleFor]);
   /** Puts the link into the draft; the selection it leaves, or null when it may not go there. */
@@ -250,6 +250,8 @@ const FLOW_OPTIONS = {
 export type CanvasProps = {
   graph: Graph;
   draft: Draft;
+  /** Where the relays that take their node's rules send traffic on by them, under the rules' draft. */
+  transit: TransitRules;
   verdicts: Verdicts;
   /** The server's routing; null while it is not read. */
   layer: Layer | null;

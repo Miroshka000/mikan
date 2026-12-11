@@ -18,6 +18,9 @@ const (
 	SelfStealSince = "0.5.2.1-rc.16"
 	// RelayIPv6Since: the relay listens over IPv6 as well.
 	RelayIPv6Since = "0.5.2.1-rc.16"
+	// TransitRulesSince: the node's routing rules take the traffic other nodes relay through
+	// it (RoutingRule.Transit).
+	TransitRulesSince = "0.5.3.2-rc.2"
 )
 
 // VersionHas says whether a node that reported version v has what came with release first:

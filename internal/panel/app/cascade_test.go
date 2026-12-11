@@ -74,6 +74,14 @@ func TestCascadeOverHTTP(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &bv) != nil || bv.Relay.Port == "" || len(bv.Relay.Sources) != 1 || bv.Relay.Sources[0].NodeID != 1 || bv.Relay.Outbound != "direct" {
 		t.Fatalf("B's relay: %d %s", resp.StatusCode, body)
 	}
+	// A new relay takes its node's rules; the switch alone turns them off.
+	if !strings.Contains(string(body), `"rules":true`) || strings.Contains(string(body), "rules_outdated") {
+		t.Fatalf("B's relay takes no rules: %s", body)
+	}
+	if resp, body := h.do(http.MethodPatch, api+"/nodes/"+id(b.ID)+"/cascade", map[string]any{"rules": false}, csrf); resp.StatusCode != http.StatusOK ||
+		!strings.Contains(string(body), `"rules":false`) || !strings.Contains(string(body), `"outbound":"direct"`) {
+		t.Fatalf("B's rules off: %d %s", resp.StatusCode, body)
+	}
 	if _, body := h.do(http.MethodGet, api+"/nodes/1/cascade", nil, nil); !strings.Contains(string(body), `"inbounds":["`+ins[0].Name+`"]`) {
 		t.Fatalf("node 1 exits: %s", body)
 	}

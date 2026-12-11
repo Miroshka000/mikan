@@ -53,6 +53,8 @@ const (
 	codeProfileMissing   = "routing_profile_missing"
 	codeProfileDuplicate = "routing_profile_duplicate"
 	codeTestHost         = "routing_test_host"
+	codeTestTransit      = "routing_test_transit"
+	codeTestNoRelay      = "routing_test_no_relay"
 )
 
 // The settings of a group the API leaves out: what the nodes take for them.

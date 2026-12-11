@@ -4,16 +4,17 @@
 // panel's own server.
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { CircleCheck, CircleMinus, CircleX, ClipboardCopy, Copy, Globe, KeyRound, Pencil, RefreshCw, Stethoscope, TriangleAlert, ArrowUpCircle } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { api, errorText, unwrap, type Schemas } from "../../api/client";
 import { useNodes } from "../../api/hooks";
 import { Drawer } from "../../components/overlay";
 import { Button, Skeleton } from "../../components/ui";
 import { getLocale, t, tMaybe } from "../../i18n";
 import { useCopy } from "../../lib/copy";
-import { ago, bytes, portOf } from "../../lib/format";
+import { ago, bytes } from "../../lib/format";
 import { nodeLabel } from "../../lib/node-label";
 import { NodeGeoCheck } from "./geo-check";
+import { internetLine, joinDone, joinList, joinReady, type JoinProblem, type JoinStep } from "./node-check-model";
 import { CardHead } from "../../components/layout";
 
 type Node = Schemas["NodeInfo"];
@@ -23,9 +24,6 @@ type Params = Record<string, string>;
 
 /** What the buttons of a fix do; a fix without its action shows only its words. */
 export type FixActions = { rekey?: () => void; update?: () => void; edit?: () => void };
-
-/** The link failures after the port opened: something answered on it, the node or not. */
-const ANSWER_CODES = ["pin_mismatch", "tls", "http_status"];
 
 /** Commands of the fixes that only the server can do, filled with the item's facts. */
 function commands(fix: string | undefined, p: Params): string[] {
@@ -466,7 +464,17 @@ export function SkewLine({ n }: { n: Node }) {
   );
 }
 
-type Step = { key: string; status: "done" | "wait" | "fail"; text: string; extra?: ReactNode };
+/** Why a step of a node being added failed, in the node's words, and the fix. */
+function StepProblem({ problem: { reason, fix }, actions }: { problem: JoinProblem; actions: FixActions }) {
+  // A failed internet has no code of the node's: its step says what failed, and its fix is a command.
+  if (!reason) return <Fix fix={fix} />;
+  return (
+    <>
+      <p className="mt-1 text-[13px] text-[var(--berry-600)]">{codeText(reason.code, reason.params)}</p>
+      <Fix fix={fix} params={reason.params} actions={actions} />
+    </>
+  );
+}
 
 /**
  * The steps of a node being added, as the panel sees them: polled while the key drawer is
@@ -478,78 +486,26 @@ export function JoinProgress({ id, actions }: { id: number; actions: FixActions 
   const [settled, setSettled] = useState(false);
   const nodes = useNodes(!settled);
   const n = nodes.data?.find((x) => x.id === id);
-  const ready = !!n && n.status === "ok" && n.listeners > 0 && n.listeners_ok === n.listeners;
   const internet = useQuery({
     queryKey: ["node-join-check", id],
     queryFn: ({ signal }) => unwrap(api.POST("/api/v1/nodes/{id}/check", { params: { path: { id } }, signal })),
-    enabled: ready,
+    enabled: joinReady(n),
     staleTime: Infinity,
     // Each opened drawer asks afresh: a node rekeyed later is a new join.
     gcTime: 0,
     // The node's way out may come up a little after its protocols: a failed line is asked
     // again until it passes or the drawer closes.
-    refetchInterval: (q) =>
-      q.state.status === "error" || q.state.data?.items.find((i) => i.id === "node_internet")?.status === "fail" ? 10_000 : false,
+    refetchInterval: (q) => (q.state.status === "error" || internetLine(q.state.data)?.status === "fail" ? 10_000 : false),
     retry: 1,
   });
-  const net = internet.data?.items.find((i) => i.id === "node_internet");
-  const old = internet.data?.items.some((i) => i.id === "diagnose" && i.code === "old_node");
-  // A node that is ready has the earlier steps behind it (installed, reached, key); the last
-  // is the internet from the node, or a node too old to be asked.
-  const done = ready && (net?.status === "ok" || !!old);
+  const done = joinDone(n, internet.data);
   useEffect(() => {
     if (done) setSettled(true);
   }, [done]);
   if (!n) {
     return nodes.isPending ? <CheckSkeleton rows={4} /> : null;
   }
-  const code = n.error_code ?? "";
-  const hello = n.hello;
-  const ok = n.status === "ok";
-  const port = portOf(n.address);
-  const answered = ANSWER_CODES.includes(code);
-  const installed = ok || !!hello || answered;
-  const reached = ok || answered;
-  // Installed for sure (it said hello), and the panel still cannot get to its port.
-  const blocked = !reached && !!hello && !hello.ok;
-  const keyBad = code === "pin_mismatch" || code === "tls" || code === "http_status";
-  const steps: Step[] = [
-    { key: "install", status: installed ? "done" : "wait", text: installed ? t("nodeCheck.join.installDone") : t("nodeCheck.join.install") },
-    {
-      key: "reach",
-      status: reached ? "done" : blocked ? "fail" : "wait",
-      text: reached ? t("nodeCheck.join.reach", { port }) : t("nodeCheck.join.reachWait", { port }),
-      extra: blocked ? (
-        <>
-          <p className="mt-1 text-[13px] text-[var(--berry-600)]">{codeText(hello?.code ?? code, hello?.params ?? n.error_params)}</p>
-          <Fix fix={(hello?.code ?? code) === "refused" ? "start_node" : (hello?.code ?? code) === "unreachable" ? "check_host" : "open_port"} params={hello?.params ?? n.error_params} actions={actions} />
-        </>
-      ) : null,
-    },
-    {
-      key: "key",
-      status: ok ? "done" : keyBad ? "fail" : "wait",
-      text: ok ? t("nodeCheck.join.key") : t("nodeCheck.join.keyWait"),
-      extra: keyBad ? (
-        <>
-          <p className="mt-1 text-[13px] text-[var(--berry-600)]">{codeText(code, n.error_params)}</p>
-          <Fix fix={code === "pin_mismatch" ? "rekey" : code === "tls" ? "free_port" : "start_node"} params={n.error_params} actions={actions} />
-        </>
-      ) : null,
-    },
-    {
-      key: "protocols",
-      status: ready ? "done" : ok && n.listeners > 0 ? "fail" : "wait",
-      text: ok && n.listeners > 0 ? t("nodeCheck.join.protocols", { ok: n.listeners_ok, total: n.listeners }) : t("nodeCheck.join.protocolsWait"),
-    },
-  ];
-  steps.push({
-    key: "internet",
-    status: net?.status === "ok" ? "done" : net?.status === "fail" ? "fail" : "wait",
-    text:
-      net?.status === "ok" ? t("nodeCheck.join.internet") : net?.status === "fail" ? t("nodeCheck.join.internetFail") : old ? t("nodeCheck.join.internetSkip") : t("nodeCheck.join.internetWait"),
-    extra: net?.status === "fail" ? <Fix fix="check_outbound" /> : null,
-  });
+  const { steps, installed } = joinList(n, internet.data);
   return (
     <section className="mt-5" aria-labelledby="join-title">
       <h3 id="join-title" className="text-[15px] font-semibold text-[var(--ink-900)]">
@@ -557,19 +513,7 @@ export function JoinProgress({ id, actions }: { id: number; actions: FixActions 
       </h3>
       <ol className="mt-2" aria-live="polite">
         {steps.map((s) => (
-          <li key={s.key} className="flex gap-3 py-2">
-            <StatusMark status={s.status === "done" ? "ok" : s.status === "fail" ? "fail" : "skip"} />
-            <div className="min-w-0 flex-1">
-              <div className="text-[13px] text-[var(--ink-900)]">
-                {s.text}
-                <span className="sr-only">
-                  {" "}
-                  ({s.status === "done" ? t("nodeCheck.join.stepDone") : s.status === "fail" ? t("nodeCheck.join.stepFail") : t("nodeCheck.join.stepWait")})
-                </span>
-              </div>
-              {s.extra}
-            </div>
-          </li>
+          <JoinStepRow key={s.key} s={s} actions={actions} />
         ))}
       </ol>
       {!installed ? <p className="mt-1 text-xs text-[var(--ink-500)]">{t("nodeCheck.join.installHint")}</p> : null}
@@ -582,6 +526,25 @@ export function JoinProgress({ id, actions }: { id: number; actions: FixActions 
         <p className="mt-3 text-xs text-[var(--ink-500)]">{t("nodeCheck.join.closeHint")}</p>
       )}
     </section>
+  );
+}
+
+/** A step of the join with its state, and what to do about it when it fails. */
+function JoinStepRow({ s, actions }: { s: JoinStep; actions: FixActions }) {
+  return (
+    <li className="flex gap-3 py-2">
+      <StatusMark status={s.status === "done" ? "ok" : s.status === "fail" ? "fail" : "skip"} />
+      <div className="min-w-0 flex-1">
+        <div className="text-[13px] text-[var(--ink-900)]">
+          {s.text}
+          <span className="sr-only">
+            {" "}
+            ({s.status === "done" ? t("nodeCheck.join.stepDone") : s.status === "fail" ? t("nodeCheck.join.stepFail") : t("nodeCheck.join.stepWait")})
+          </span>
+        </div>
+        {s.problem ? <StepProblem problem={s.problem} actions={actions} /> : null}
+      </div>
+    </li>
   );
 }
 

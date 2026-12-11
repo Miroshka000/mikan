@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { cleanCSS } from "../sub/page";
 import { same } from "./draft";
 import { splitList } from "./list";
-import { isKopecks, isStars, parseDecimal, parseHundredths, typedPort } from "./validate";
+import { isKopecks, isStars, parseDecimal, parseHundredths, priceInputs, typedPort } from "./validate";
 
 describe("numbers as typed", () => {
   it("take a comma for the decimal point", () => {
@@ -23,6 +23,26 @@ describe("numbers as typed", () => {
     expect(isKopecks(Number.NaN)).toBe(false);
     expect(isKopecks(null)).toBe(false);
     expect(isKopecks(100)).toBe(true);
+  });
+});
+
+describe("priceInputs", () => {
+  it("shows the Stars as they are and the kopecks in rubles, the way parseHundredths reads them back", () => {
+    expect(priceInputs({ price_stars: 75, price_rub: 7950 })).toEqual({ stars: "75", rub: "79.5" });
+    expect(priceInputs({ price_stars: 1, price_rub: 199 })).toEqual({ stars: "1", rub: "1.99" });
+    expect(parseHundredths(priceInputs({ price_stars: null, price_rub: 150050 }).rub)).toBe(150050);
+  });
+
+  it("keeps a price of 0, and leaves a field empty where there is no price", () => {
+    expect(priceInputs({ price_stars: 0, price_rub: 0 })).toEqual({ stars: "0", rub: "0" });
+    expect(priceInputs({ price_stars: null, price_rub: null })).toEqual({ stars: "", rub: "" });
+    expect(priceInputs({ price_stars: 5, price_rub: null })).toEqual({ stars: "5", rub: "" });
+    expect(priceInputs({})).toEqual({ stars: "", rub: "" });
+  });
+
+  it("leaves both empty for no price at all", () => {
+    expect(priceInputs(null)).toEqual({ stars: "", rub: "" });
+    expect(priceInputs(undefined)).toEqual({ stars: "", rub: "" });
   });
 });
 

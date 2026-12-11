@@ -8,12 +8,11 @@ import { MAX_TAGS } from "../../../components/tags";
 import { Field } from "../../../components/ui";
 import { t } from "../../../i18n";
 import { bytes, days, emojiName, GiB } from "../../../lib/format";
-import { tariffTerm } from "../tariffs";
+import { tariffTerm } from "../tariffs/card-model";
 import { LimitPicker } from "../user/limit-picker";
-import type { Draft, Limit } from "./model";
+import type { Draft, Errors, Limit } from "./model";
 
 type SetDraft = (f: (d: Draft) => Draft) => void;
-type Errors = Partial<Record<string, string>>;
 type LimitKey = "traffic" | "devices" | "speed" | "term";
 
 /** A limit's own value in words, or none: what the folded section says it holds. */
