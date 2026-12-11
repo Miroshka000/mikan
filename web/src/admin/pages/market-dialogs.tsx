@@ -131,12 +131,8 @@ function AdminWarning() {
   );
 }
 
-/**
- * The approval: the admin sees exactly what the catalog's build asks for and sends that very
- * list back; a catalog that changed in between is refused by the server and shown again.
- */
-export function ApproveDialog({ entry, granted, onClose }: { entry: MarketEntry | null; granted: string[]; onClose: () => void }) {
-  const install = useInstallMarket({ onDone: onClose });
+/** The boxes the admin ticks for one build: that they take the risk of code mikan has not seen, and that they compared the author's new key. */
+function useApprovalTicks(entry: MarketEntry | null) {
   const [risk, setRisk] = useState(false);
   const [keyTaken, setKeyTaken] = useState(false);
   // Each build is confirmed on its own: a box ticked for another one does not carry over.
@@ -144,8 +140,48 @@ export function ApproveDialog({ entry, granted, onClose }: { entry: MarketEntry 
     setRisk(false);
     setKeyTaken(false);
   }, [entry?.id, entry?.digest]);
+  return { risk, setRisk, keyTaken, setKeyTaken };
+}
+
+/**
+ * What the build asks for (the new permissions marked), where it comes from and what it runs, and
+ * the boxes to tick. Which boxes there are is the dialog's word: its confirm waits for the same ones.
+ */
+function ApprovalTerms({ entry, granted, other, keyChanged, ticks }: { entry: MarketEntry; granted: string[]; other: boolean; keyChanged: boolean; ticks: ReturnType<typeof useApprovalTicks> }) {
+  const fresh = entry.installed ? entry.permissions.filter((p) => !granted.includes(p)) : [];
+  return (
+    <>
+      <PermissionList perms={entry.permissions} fresh={fresh} />
+      {entry.origin ? <OriginWarning origin={entry.origin} className="mt-4" /> : null}
+      {entry.image ? <BuildChange entry={entry} /> : null}
+      {keyChanged ? (
+        <ShieldBanner tone="err" className="mt-4">
+          {t("market.keyChangedText", { fingerprint: entry.fingerprint ?? "" })}
+        </ShieldBanner>
+      ) : null}
+      {actsAsAdmin(entry.permissions) ? <AdminWarning /> : null}
+      {other ? (
+        <Tick checked={ticks.risk} onChange={ticks.setRisk}>
+          {t(entry.installed ? "market.riskUpdate" : "market.riskInstall")}
+        </Tick>
+      ) : null}
+      {keyChanged ? (
+        <Tick checked={ticks.keyTaken} onChange={ticks.setKeyTaken}>
+          {t("market.keyCompared", { fingerprint: entry.fingerprint ?? "" })}
+        </Tick>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * The approval: the admin sees exactly what the catalog's build asks for and sends that very
+ * list back; a catalog that changed in between is refused by the server and shown again.
+ */
+export function ApproveDialog({ entry, granted, onClose }: { entry: MarketEntry | null; granted: string[]; onClose: () => void }) {
+  const install = useInstallMarket({ onDone: onClose });
+  const ticks = useApprovalTicks(entry);
   const name = entry ? localized(entry.name, entry.id) : "";
-  const fresh = entry?.installed ? entry.permissions.filter((p) => !granted.includes(p)) : [];
   const other = !!entry?.origin;
   const keyChanged = !!entry?.key_changed;
   return (
@@ -157,32 +193,10 @@ export function ApproveDialog({ entry, granted, onClose }: { entry: MarketEntry 
       confirm={t(entry?.installed ? "market.approveUpdate" : "market.approve")}
       danger={other}
       loading={install.isPending}
-      confirmDisabled={other && (!risk || (keyChanged && !keyTaken))}
+      confirmDisabled={other && (!ticks.risk || (keyChanged && !ticks.keyTaken))}
       onConfirm={() => entry && install.mutate({ entry, ack: other, acceptKey: keyChanged ? entry.fingerprint : undefined })}
     >
-      {entry ? (
-        <>
-          <PermissionList perms={entry.permissions} fresh={fresh} />
-          {entry.origin ? <OriginWarning origin={entry.origin} className="mt-4" /> : null}
-          {entry.image ? <BuildChange entry={entry} /> : null}
-          {keyChanged ? (
-            <ShieldBanner tone="err" className="mt-4">
-              {t("market.keyChangedText", { fingerprint: entry.fingerprint ?? "" })}
-            </ShieldBanner>
-          ) : null}
-          {actsAsAdmin(entry.permissions) ? <AdminWarning /> : null}
-          {other ? (
-            <Tick checked={risk} onChange={setRisk}>
-              {t(entry.installed ? "market.riskUpdate" : "market.riskInstall")}
-            </Tick>
-          ) : null}
-          {keyChanged ? (
-            <Tick checked={keyTaken} onChange={setKeyTaken}>
-              {t("market.keyCompared", { fingerprint: entry.fingerprint ?? "" })}
-            </Tick>
-          ) : null}
-        </>
-      ) : null}
+      {entry ? <ApprovalTerms entry={entry} granted={granted} other={other} keyChanged={keyChanged} ticks={ticks} /> : null}
     </Confirm>
   );
 }

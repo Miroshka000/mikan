@@ -11,11 +11,12 @@ import { useToast } from "../../components/toast";
 import { QueryBoundary } from "../../components/query";
 import { Button, Field, Pill, Segmented, Skeleton } from "../../components/ui";
 import { SwitchRow } from "../../components/switch";
-import { t, tMaybe } from "../../i18n";
+import { t } from "../../i18n";
 import { commit, useDraft } from "../../lib/draft";
 import { fieldErrors } from "../../lib/fields";
 import { ago } from "../../lib/format";
 import { warpQuery } from "./node-queries";
+import { exitText, failedCheck, nodeDown, noReservedHint, statusPill, whyDown } from "./node-warp-model";
 
 type Warp = Schemas["WarpView"];
 
@@ -125,10 +126,94 @@ function Setup({ nodeId }: { nodeId: number }) {
   );
 }
 
+/** WARP's state as its last check saw it, and the hint of a config without Reserved. */
+function WarpStatus({ w, checking, onCheck }: { w: Warp; checking: boolean; onCheck: () => void }) {
+  const s = w.status;
+  const pill = statusPill(w);
+  const bad = failedCheck(w);
+  return (
+    <>
+      <div className="panel-soft mb-4 p-3" role="status">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2 text-[13px] font-semibold">
+            {t("warp.statusTitle")}
+            <Pill tone={pill.tone}>{pill.text}</Pill>
+          </div>
+          <Button size="sm" variant="ghost" loading={checking} onClick={onCheck} aria-label={t("warp.check")}>
+            <RefreshCw size={14} aria-hidden /> {t("warp.check")}
+          </Button>
+        </div>
+        {s && w.enabled && !nodeDown(s) ? (
+          <div className="mt-2 text-xs text-[var(--ink-500)]">
+            {exitText(s)} · {ago(s.checked_at)}
+          </div>
+        ) : w.enabled && !nodeDown(s) ? (
+          <div className="mt-2 text-xs text-[var(--ink-500)]">{t("warp.nodeUnreachable")}</div>
+        ) : null}
+        {bad ? (
+          <div className="mt-2">
+            <p className="text-[13px] text-[var(--ink-700)]">{whyDown(bad.error, w.endpoint)}</p>
+            {bad.detail ? <p className="mono mt-1 break-words text-xs text-[var(--ink-500)]">{bad.detail}</p> : null}
+          </div>
+        ) : null}
+      </div>
+      {noReservedHint(w) ? (
+        <div className="banner warn mb-4" role="status">
+          {t("warp.noReserved")}
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 /** A save of WARP's form: the draft and the license sent, which the answer replaces only while they are still in the form. */
 type WarpSave = { sent: { enabled: boolean; routes: string }; key: string };
 
 function Configured({ nodeId, w, onCheck, checking, onClose }: { nodeId: number; w: Warp; onCheck: () => void; checking: boolean; onClose: () => void }) {
+  const form = useWarpForm(nodeId, w, onClose);
+  const { save, fields } = form;
+  return (
+    <>
+      <WarpStatus w={w} checking={checking} onCheck={onCheck} />
+
+      {save.error && !Object.keys(fields).length ? <div className="banner err mb-4" role="alert">{errorText(save.error)}</div> : null}
+      <SwitchRow className="mb-4" label={t("warp.enabled")} sub={t("warp.enabledSub")} checked={form.enabled} onChange={form.setEnabled} />
+
+      <WarpFacts w={w} />
+
+      <Field label={t("warp.routes")} htmlFor="w-routes" hint={t("warp.routesHint")} error={fields.routes}>
+        <textarea
+          id="w-routes"
+          className="input mono min-h-[120px] py-2 text-xs"
+          value={form.routes}
+          onChange={(e) => form.setRoutes(e.target.value)}
+          placeholder={"openai.com\nnetflix.com\n104.16.0.0/13"}
+          spellCheck={false}
+          aria-invalid={!!fields.routes}
+        />
+      </Field>
+
+      {w.source === "register" && !w.plus ? (
+        <Field label={t("warp.license")} htmlFor="w-lic2" hint={t("warp.licenseHint")} error={fields.license}>
+          <input id="w-lic2" className="input mono" value={form.license} onChange={(e) => form.setLicense(e.target.value)} placeholder="xxxxxxxx-xxxxxxxx-xxxxxxxx" autoComplete="off" spellCheck={false} />
+        </Field>
+      ) : null}
+
+      <div className="form-actions">
+        <Button variant="danger" className="mr-auto" onClick={() => form.setRemove(true)}>
+          <Trash2 size={16} aria-hidden /> {t("warp.delete")}
+        </Button>
+        <Button variant="primary" loading={save.isPending} onClick={() => save.mutate({ sent: { enabled: form.enabled, routes: form.routes }, key: form.license })}>
+          {t("common.save")}
+        </Button>
+      </div>
+      <Confirm open={form.remove} onOpenChange={form.setRemove} title={t("warp.deleteTitle")} text={t("warp.deleteText")} confirm={t("warp.delete")} danger loading={form.del.isPending} onConfirm={form.removeWarp} />
+    </>
+  );
+}
+
+/** WARP's form: on or off and the routes as a draft, a license typed, their save, and the removal of WARP once asked. */
+function useWarpForm(nodeId: number, w: Warp, onClose: () => void) {
   const qc = useQueryClient();
   const toast = useToast();
   // The status check refetches `w`: the typed routes survive it.
@@ -156,14 +241,7 @@ function Configured({ nodeId, w, onCheck, checking, onClose }: { nodeId: number;
       toast.ok(t("warp.saved"));
     },
   });
-  const del = useMutation({
-    mutationFn: () => unwrap(api.DELETE("/api/v1/nodes/{id}/warp", { params: { path: { id: nodeId } } })),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk.warp(nodeId) });
-      toast.ok(t("warp.deleted"));
-    },
-    onError: (e) => toast.error(errorText(e)),
-  });
+  const del = useWarpDelete(nodeId);
   // The drawer closes only while it is still this node's: the callbacks of mutate() die with the
   // body, which another node's opening replaces.
   const removeWarp = () =>
@@ -173,56 +251,27 @@ function Configured({ nodeId, w, onCheck, checking, onClose }: { nodeId: number;
         onClose();
       },
     });
-  const fields = fieldErrors(save.error);
-  const s = w.status;
-  // The panel could not ask: that says nothing about WARP itself.
-  const nodeDown = s?.error === "node_unreachable";
-  const bad = w.enabled && s && !s.ok ? s : null;
+  return { enabled, setEnabled, routes, setRoutes, license, setLicense, remove, setRemove, save, fields: fieldErrors(save.error), del, removeWarp };
+}
+
+/** The removal of the node's WARP. */
+function useWarpDelete(nodeId: number) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  return useMutation({
+    mutationFn: () => unwrap(api.DELETE("/api/v1/nodes/{id}/warp", { params: { path: { id: nodeId } } })),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: qk.warp(nodeId) });
+      toast.ok(t("warp.deleted"));
+    },
+    onError: (e) => toast.error(errorText(e)),
+  });
+}
+
+/** The account WARP has and its endpoint, and the node's inbounds that pick it. */
+function WarpFacts({ w }: { w: Warp }) {
   return (
     <>
-      <div className="panel-soft mb-4 p-3" role="status">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2 text-[13px] font-semibold">
-            {t("warp.statusTitle")}
-            {!w.enabled ? (
-              <Pill tone="off">{t("warp.off")}</Pill>
-            ) : !s || nodeDown ? (
-              <Pill tone="off">{t("warp.unknown")}</Pill>
-            ) : s.ok ? (
-              <Pill tone="ok">{s.warp === "plus" ? "WARP+" : t("warp.works")}</Pill>
-            ) : (
-              <Pill tone="bad">{t("warp.down")}</Pill>
-            )}
-          </div>
-          <Button size="sm" variant="ghost" loading={checking} onClick={onCheck} aria-label={t("warp.check")}>
-            <RefreshCw size={14} aria-hidden /> {t("warp.check")}
-          </Button>
-        </div>
-        {s && w.enabled && !nodeDown ? (
-          <div className="mt-2 text-xs text-[var(--ink-500)]">
-            {s.ok ? t("warp.exit", { ip: s.ip ?? "", colo: s.colo ?? "" }) : t("warp.downText")} · {ago(s.checked_at)}
-          </div>
-        ) : w.enabled && !nodeDown ? (
-          <div className="mt-2 text-xs text-[var(--ink-500)]">{t("warp.nodeUnreachable")}</div>
-        ) : null}
-        {bad ? (
-          <div className="mt-2">
-            <p className="text-[13px] text-[var(--ink-700)]">
-              {tMaybe(`warp.why.${bad.error ?? "failed"}`, { endpoint: w.endpoint ?? "" }) ?? t("warp.whyUnknown", { code: bad.error ?? "" })}
-            </p>
-            {bad.detail ? <p className="mono mt-1 break-words text-xs text-[var(--ink-500)]">{bad.detail}</p> : null}
-          </div>
-        ) : null}
-      </div>
-      {w.no_reserved && w.enabled && !s?.ok ? (
-        <div className="banner warn mb-4" role="status">
-          {t("warp.noReserved")}
-        </div>
-      ) : null}
-
-      {save.error && !Object.keys(fields).length ? <div className="banner err mb-4" role="alert">{errorText(save.error)}</div> : null}
-      <SwitchRow className="mb-4" label={t("warp.enabled")} sub={t("warp.enabledSub")} checked={enabled} onChange={setEnabled} />
-
       <dl className="mb-4 grid grid-cols-2 gap-3 text-xs">
         <div>
           <dt className="text-[var(--ink-500)]">{t("warp.account")}</dt>
@@ -239,34 +288,6 @@ function Configured({ nodeId, w, onCheck, checking, onClose }: { nodeId: number;
         <p className="text-xs text-[var(--ink-500)]">{w.inbounds.length ? w.inbounds.join(", ") : t("warp.inboundsNone")}</p>
         <p className="mt-1 text-xs text-[var(--ink-500)]">{t("warp.inboundsHint")}</p>
       </div>
-
-      <Field label={t("warp.routes")} htmlFor="w-routes" hint={t("warp.routesHint")} error={fields.routes}>
-        <textarea
-          id="w-routes"
-          className="input mono min-h-[120px] py-2 text-xs"
-          value={routes}
-          onChange={(e) => setRoutes(e.target.value)}
-          placeholder={"openai.com\nnetflix.com\n104.16.0.0/13"}
-          spellCheck={false}
-          aria-invalid={!!fields.routes}
-        />
-      </Field>
-
-      {w.source === "register" && !w.plus ? (
-        <Field label={t("warp.license")} htmlFor="w-lic2" hint={t("warp.licenseHint")} error={fields.license}>
-          <input id="w-lic2" className="input mono" value={license} onChange={(e) => setLicense(e.target.value)} placeholder="xxxxxxxx-xxxxxxxx-xxxxxxxx" autoComplete="off" spellCheck={false} />
-        </Field>
-      ) : null}
-
-      <div className="form-actions">
-        <Button variant="danger" className="mr-auto" onClick={() => setRemove(true)}>
-          <Trash2 size={16} aria-hidden /> {t("warp.delete")}
-        </Button>
-        <Button variant="primary" loading={save.isPending} onClick={() => save.mutate({ sent: { enabled, routes }, key: license })}>
-          {t("common.save")}
-        </Button>
-      </div>
-      <Confirm open={remove} onOpenChange={setRemove} title={t("warp.deleteTitle")} text={t("warp.deleteText")} confirm={t("warp.delete")} danger loading={del.isPending} onConfirm={removeWarp} />
     </>
   );
 }

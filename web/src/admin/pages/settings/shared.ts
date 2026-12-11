@@ -21,3 +21,6 @@ export function useSaveSettings() {
     },
   });
 }
+
+/** A card's save, handed to the parts of the card that save through it. */
+export type SaveSettings = ReturnType<typeof useSaveSettings>;

@@ -179,14 +179,29 @@ export function worthRetry(failures: number, e: unknown): boolean {
 /** Human-readable message for errors the UI does not handle specially. */
 export function errorText(e: unknown): string {
   if (!(e instanceof ApiError)) return t("errors.generic");
-  if (e.status === 0) return e.detail === "timeout" ? t("errors.timeout") : e.detail === "aborted" ? t("errors.aborted") : t("errors.network");
+  if (e.status === 0) return unansweredText(e.detail);
   if (e.status === 503 && e.detail === "no_free_slots") return t("errors.noSlots");
   if (e.status === 503) return t("errors.nodeDown");
   // A support operator is refused with a code that says why (read-only access, a closed part).
-  if (e.status === 403) return (e.detail ? tMaybe(`errors.api.${e.detail}`) : undefined) ?? t("errors.forbidden");
+  if (e.status === 403) return knownCodeText(e.detail) ?? t("errors.forbidden");
   if (e.status === 404) return t("errors.notFound");
-  if (e.status === 400 || e.status === 409 || e.status === 422) return Object.values(e.fields)[0] || tMaybe(`errors.api.${e.detail}`) || t("errors.checkInput");
+  if (e.status === 400 || e.status === 409 || e.status === 422) return refusedInputText(e);
   if (e.status === 429) return t("errors.tooMany", { s: e.retryAfter || 60 });
   // A known code says more than "server error" (502 tg_unreachable, say).
-  return (e.detail ? tMaybe(`errors.api.${e.detail}`) : undefined) ?? t("errors.server");
+  return knownCodeText(e.detail) ?? t("errors.server");
+}
+
+/** What a request that got no answer says, by why it got none (unansweredWhy). */
+function unansweredText(why: string): string {
+  return why === "timeout" ? t("errors.timeout") : why === "aborted" ? t("errors.aborted") : t("errors.network");
+}
+
+/** The text of the code an error came with, when the dictionary has one. */
+export function knownCodeText(code: string): string | undefined {
+  return code ? tMaybe(`errors.api.${code}`) : undefined;
+}
+
+/** A request refused for what it holds: the first field's error, else what its code says. */
+function refusedInputText(e: ApiError): string {
+  return Object.values(e.fields)[0] || tMaybe(`errors.api.${e.detail}`) || t("errors.checkInput");
 }

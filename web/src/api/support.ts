@@ -31,7 +31,7 @@ export const whoamiQuery = {
 /**
  * What the operator's session is (level, end, nodes), or undefined when the page is the
  * admin's own. The router loads it for an operator before any page renders (see
- * router.tsx); `poll` keeps it fresh in one place so a grant that ended is noticed.
+ * router-session.ts); `poll` keeps it fresh in one place so a grant that ended is noticed.
  */
 export function useSupportMode(poll = false): SupportWhoami | undefined {
   const known = useQuery({ ...whoamiQuery, enabled: false }).data;

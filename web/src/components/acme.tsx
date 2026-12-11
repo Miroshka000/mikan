@@ -8,7 +8,8 @@ import { qk } from "../api/hooks";
 import { t, tMaybe } from "../i18n";
 import { useCopy } from "../lib/copy";
 import { dateTime } from "../lib/format";
-import { CertDrawer, certUntil, type CertInfo } from "./cert-drawer";
+import { isOwnCertError, orderFailed, ownCertInfo } from "./acme-model";
+import { CertDrawer, certUntil } from "./cert-drawer";
 import { Drawer } from "./overlay";
 import { useToast } from "./toast";
 import { Button, ErrorState, Pill, Skeleton } from "./ui";
@@ -62,81 +63,19 @@ export function CertPill({ c, pending }: { c: CertStatus; pending: string }) {
  * settings keep under field; an order still running is asked about again in 15 s, as is a
  * certificate the server puts back after an own one is removed.
  */
-export function CertStatusBlock({
-  c,
-  field,
-  renew,
-  save,
-  clear,
-  drawer,
-  note,
-  switching,
-  canRenew = true,
-  onUseZeroSSL,
-}: {
-  c: CertStatus;
-  field: "certificate" | "sub_certificate";
-  renew: () => Promise<CertStatus>;
-  save: (cert: string, key: string) => Promise<Schemas["SettingsView"]>;
-  clear: () => Promise<unknown>;
-  drawer: { title: string; meta?: string; lead: string; clearLabel: string; clearText: string };
-  note?: string;
-  switching?: string;
-  canRenew?: boolean;
-  onUseZeroSSL?: () => void;
-}) {
-  const qc = useQueryClient();
-  const toast = useToast();
+export function CertStatusBlock({ c, field, renew, save, clear, drawer, note, switching, canRenew = true, onUseZeroSSL }: CertStatusProps) {
+  const { qc, order, outcome, later } = useCertOrder(field, renew);
   const [own, setOwn] = useState(false);
   const [checking, setChecking] = useState(false);
-  // The outcome of "Get now" shows here, under the button, not only as a toast.
-  const [outcome, setOutcome] = useState<"got" | "running" | null>(null);
-  const later = () => window.setTimeout(() => void qc.invalidateQueries({ queryKey: qk.settings }), 15_000);
-  const order = useMutation({
-    mutationFn: renew,
-    onMutate: () => setOutcome(null),
-    onSuccess: (st) => {
-      qc.setQueryData<Schemas["SettingsView"]>(qk.settings, (old) => (old ? { ...old, [field]: st } : old));
-      setOutcome(st.ordering ? "running" : st.error ? null : "got");
-      if (st.ordering) later();
-    },
-    onError: (e) => toast.error(errorText(e)),
-  });
   const custom = c.kind === "custom";
-  // The own certificate as the drawer shows it; a broken one is shown by its error.
-  const current: CertInfo | null = custom ? { names: c.names, issuer: c.issuer, not_after: c.not_after, trusted: c.trusted } : c.error?.startsWith("custom_") ? { error: c.error } : null;
-  const failed = !!c.error && !c.error.startsWith("custom_") && c.error !== "no_public_host";
+  const current = ownCertInfo(c);
   return (
     <>
-      {c.ordering || order.isPending ? (
-        <p className="mb-3 flex items-center gap-2 text-[13px] text-[var(--ink-600)]" role="status">
-          <LoaderCircle size={16} className="spin" aria-hidden /> {t("certs.ordering")}
-        </p>
-      ) : c.error ? (
-        c.error.startsWith("custom_") ? (
-          <p className="mb-3 text-[13px] text-[var(--berry-600)]" role="alert">
-            {tMaybe(`errors.acme.${c.error}`) ?? c.error}
-          </p>
-        ) : (
-          <AcmeProblem code={c.error} detail={c.error_detail} holder={c.holder} retryAt={c.retry_at} host={c.identifier} className="mb-3" />
-        )
-      ) : outcome ? (
-        <p className="mb-3 text-[13px] text-[var(--leaf-700)]" role="status">
-          {outcome === "got" ? t("certs.got") : t("certs.stillRunning")}
-        </p>
-      ) : switching ? (
-        <p className="mb-3 text-[13px] text-[var(--ink-600)]" role="status">
-          {switching}
-        </p>
-      ) : null}
+      <OrderState c={c} pending={order.isPending} outcome={outcome} switching={switching} />
       {note ? <p className="mb-3 text-xs text-[var(--ink-500)]">{note}</p> : null}
       <AcmeAttempts attempts={c.attempts} className="mb-3" />
       <div className="flex flex-wrap gap-2">
-        {!custom && canRenew ? (
-          <Button size="sm" loading={order.isPending} disabled={order.isPending || c.ordering} onClick={() => order.mutate()}>
-            <RefreshCw size={16} aria-hidden /> {failed ? t("certs.retry") : t("certs.getNow")}
-          </Button>
-        ) : null}
+        {!custom && canRenew ? <RenewButton loading={order.isPending} disabled={order.isPending || c.ordering} retry={orderFailed(c)} onClick={() => order.mutate()} /> : null}
         <Button size="sm" onClick={() => setChecking(true)}>
           <Stethoscope size={16} aria-hidden /> {t("certs.check")}
         </Button>
@@ -163,6 +102,87 @@ export function CertStatusBlock({
         clearText={drawer.clearText}
       />
     </>
+  );
+}
+
+type CertStatusProps = {
+  c: CertStatus;
+  field: "certificate" | "sub_certificate";
+  renew: () => Promise<CertStatus>;
+  save: (cert: string, key: string) => Promise<Schemas["SettingsView"]>;
+  clear: () => Promise<unknown>;
+  drawer: { title: string; meta?: string; lead: string; clearLabel: string; clearText: string };
+  note?: string;
+  switching?: string;
+  canRenew?: boolean;
+  onUseZeroSSL?: () => void;
+};
+
+/** "Get now": the order of the certificate and its outcome, and a read of the settings again in 15 s (later). */
+function useCertOrder(field: CertStatusProps["field"], renew: () => Promise<CertStatus>) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  // The outcome of "Get now" shows here, under the button, not only as a toast.
+  const [outcome, setOutcome] = useState<OrderOutcome | null>(null);
+  const later = () => window.setTimeout(() => void qc.invalidateQueries({ queryKey: qk.settings }), 15_000);
+  const order = useMutation({
+    mutationFn: renew,
+    onMutate: () => setOutcome(null),
+    onSuccess: (st) => {
+      qc.setQueryData<Schemas["SettingsView"]>(qk.settings, (old) => (old ? { ...old, [field]: st } : old));
+      setOutcome(st.ordering ? "running" : st.error ? null : "got");
+      if (st.ordering) later();
+    },
+    onError: (e) => toast.error(errorText(e)),
+  });
+  return { qc, order, outcome, later };
+}
+
+/** What "Get now" got: a certificate, or an order still running. */
+type OrderOutcome = "got" | "running";
+
+/**
+ * How the certificate's order goes: running, why it failed or the own certificate was refused,
+ * what "Get now" got, or the switch to another CA. pending: "Get now" waits for its answer.
+ */
+function OrderState({ c, pending, outcome, switching }: { c: CertStatus; pending: boolean; outcome: OrderOutcome | null; switching?: string }) {
+  if (c.ordering || pending) {
+    return (
+      <p className="mb-3 flex items-center gap-2 text-[13px] text-[var(--ink-600)]" role="status">
+        <LoaderCircle size={16} className="spin" aria-hidden /> {t("certs.ordering")}
+      </p>
+    );
+  }
+  if (c.error) {
+    return isOwnCertError(c.error) ? (
+      <p className="mb-3 text-[13px] text-[var(--berry-600)]" role="alert">
+        {tMaybe(`errors.acme.${c.error}`) ?? c.error}
+      </p>
+    ) : (
+      <AcmeProblem code={c.error} detail={c.error_detail} holder={c.holder} retryAt={c.retry_at} host={c.identifier} className="mb-3" />
+    );
+  }
+  if (outcome) {
+    return (
+      <p className="mb-3 text-[13px] text-[var(--leaf-700)]" role="status">
+        {outcome === "got" ? t("certs.got") : t("certs.stillRunning")}
+      </p>
+    );
+  }
+  if (!switching) return null;
+  return (
+    <p className="mb-3 text-[13px] text-[var(--ink-600)]" role="status">
+      {switching}
+    </p>
+  );
+}
+
+/** "Get now" for a public certificate, or "Retry" where getting it failed. */
+export function RenewButton({ loading, disabled, retry, onClick }: { loading: boolean; disabled?: boolean; retry: boolean; onClick: () => void }) {
+  return (
+    <Button size="sm" loading={loading} disabled={disabled} onClick={onClick}>
+      <RefreshCw size={16} aria-hidden /> {retry ? t("certs.retry") : t("certs.getNow")}
+    </Button>
   );
 }
 
@@ -288,18 +308,63 @@ function checkText(c: Check): string {
 
 /** "Check the certificate": what apps see from outside, with a fix for each problem. */
 function CertCheckDrawer({ open, onClose, onUseZeroSSL }: { open: boolean; onClose: () => void; onUseZeroSSL?: () => void }) {
-  const qc = useQueryClient();
-  const toast = useToast();
   const run = useMutation({ mutationFn: () => unwrap(api.POST("/api/v1/settings/certificate/check")) });
   const { mutate, reset } = run;
   useEffect(() => {
     if (open) mutate();
     else reset();
   }, [open, mutate, reset]);
+  const fixes = useCertFixes(() => run.mutate());
+  const report: Report | undefined = run.data;
+
+  return (
+    <Drawer
+      open={open}
+      onOpenChange={(v) => !v && onClose()}
+      title={t("certs.checkTitle")}
+      wide
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            {t("common.close")}
+          </Button>
+          <Button variant="primary" loading={run.isPending} disabled={run.isPending} onClick={() => run.mutate()}>
+            <RefreshCw size={16} aria-hidden /> {t("certs.checkAgain")}
+          </Button>
+        </>
+      }
+    >
+      <p className="pt-5 text-[13px] text-[var(--ink-600)]">{t("certs.checkLead")}</p>
+      {run.isPending ? (
+        <div className="mt-4 grid gap-2" aria-busy="true" aria-label={t("certs.checkTitle")}>
+          {[0, 1, 2, 3, 4].map((i) => (
+            <Skeleton key={i} style={{ height: 56 }} />
+          ))}
+        </div>
+      ) : run.isError ? (
+        <div className="mt-4">
+          <ErrorState title={t("certs.checkFailed")} text={errorText(run.error)} onRetry={() => run.mutate()} />
+        </div>
+      ) : report ? (
+        <CheckReport report={report} fixes={fixes} onClose={onClose} onUseZeroSSL={onUseZeroSSL} />
+      ) : null}
+    </Drawer>
+  );
+}
+
+type CertFixes = ReturnType<typeof useCertFixes>;
+
+/**
+ * What the fixes of the check do. One that went through has the settings and the nodes fetched
+ * again and runs the check again (recheck); asking a node to update fetches the nodes alone.
+ */
+function useCertFixes(recheck: () => void) {
+  const qc = useQueryClient();
+  const toast = useToast();
   const after = () => {
     void qc.invalidateQueries({ queryKey: qk.settings });
     void qc.invalidateQueries({ queryKey: qk.nodes });
-    run.mutate();
+    recheck();
   };
   const renew = useMutation({
     mutationFn: () => unwrap(api.POST("/api/v1/settings/certificate/renew")),
@@ -333,116 +398,88 @@ function CertCheckDrawer({ open, onClose, onUseZeroSSL }: { open: boolean; onClo
     },
     onError: (e) => toast.error(errorText(e)),
   });
-  const report: Report | undefined = run.data;
-  const fails = report?.checks.filter((c) => c.status === "fail").length ?? 0;
-  const warns = report?.checks.filter((c) => c.status === "warn").length ?? 0;
+  return { renew, renewSub, renewNode, update };
+}
 
-  const fix = (c: Check) => {
-    const f = c.fix;
-    if (!f) return null;
-    switch (f.action) {
-      case "renew":
-        return (
-          <Button size="sm" loading={renew.isPending} disabled={renew.isPending} onClick={() => renew.mutate()}>
-            <RefreshCw size={16} aria-hidden /> {c.status === "fail" ? t("certs.retry") : t("certs.getNow")}
-          </Button>
-        );
-      case "renew_sub":
-        return (
-          <Button size="sm" loading={renewSub.isPending} disabled={renewSub.isPending} onClick={() => renewSub.mutate()}>
-            <RefreshCw size={16} aria-hidden /> {c.status === "fail" ? t("certs.retry") : t("certs.getNow")}
-          </Button>
-        );
-      case "renew_node":
-        return (
-          <Button size="sm" loading={renewNode.isPending && renewNode.variables === f.node_id} disabled={renewNode.isPending} onClick={() => f.node_id && renewNode.mutate(f.node_id)}>
-            <RefreshCw size={16} aria-hidden /> {c.status === "fail" ? t("certs.retry") : t("certs.getNow")}
-          </Button>
-        );
-      case "update_node":
-        return (
-          <Button size="sm" loading={update.isPending && update.variables === f.node_id} disabled={update.isPending} onClick={() => f.node_id && update.mutate(f.node_id)}>
-            {t("certs.updateNode")}
-          </Button>
-        );
-      case "use_zerossl":
-        if (!onUseZeroSSL) return null;
-        return (
-          <Button
-            size="sm"
-            onClick={() => {
-              onClose();
-              onUseZeroSSL();
-            }}
-          >
-            {t("certs.useZerossl")}
-          </Button>
-        );
-      case "copy":
-        return f.command ? <CommandToCopy command={f.command} label={c.node_id ? t("certs.onNode") : t("certs.onServer")} /> : null;
-    }
-    return null;
-  };
-
+/** The findings of the check: how many failed and warn, then each with its fix. */
+function CheckReport({ report, fixes, onClose, onUseZeroSSL }: { report: Report; fixes: CertFixes; onClose: () => void; onUseZeroSSL?: () => void }) {
+  const fails = report.checks.filter((c) => c.status === "fail").length;
+  const warns = report.checks.filter((c) => c.status === "warn").length;
   return (
-    <Drawer
-      open={open}
-      onOpenChange={(v) => !v && onClose()}
-      title={t("certs.checkTitle")}
-      wide
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            {t("common.close")}
-          </Button>
-          <Button variant="primary" loading={run.isPending} disabled={run.isPending} onClick={() => run.mutate()}>
-            <RefreshCw size={16} aria-hidden /> {t("certs.checkAgain")}
-          </Button>
-        </>
-      }
-    >
-      <p className="pt-5 text-[13px] text-[var(--ink-600)]">{t("certs.checkLead")}</p>
-      {run.isPending ? (
-        <div className="mt-4 grid gap-2" aria-busy="true" aria-label={t("certs.checkTitle")}>
-          {[0, 1, 2, 3, 4].map((i) => (
-            <Skeleton key={i} style={{ height: 56 }} />
-          ))}
-        </div>
-      ) : run.isError ? (
-        <div className="mt-4">
-          <ErrorState title={t("certs.checkFailed")} text={errorText(run.error)} onRetry={() => run.mutate()} />
-        </div>
-      ) : report ? (
-        <>
-          <div className="mt-4 flex items-center gap-2" role="status">
-            {fails + warns === 0 ? <Pill tone="ok">{t("certs.allGood")}</Pill> : <Pill tone={fails ? "bad" : "warn"}>{t("certs.summary", { fail: fails, warn: warns })}</Pill>}
-          </div>
-          <ul className="row-list mt-3">
-            {report.checks.map((c, i) => (
-              <li key={`${c.id}-${c.node_id ?? 0}-${c.params?.port ?? ""}-${c.params?.inbound ?? ""}-${i}`} className="flex gap-3 py-3">
-                <span className="pt-0.5">{ICON[c.status]}</span>
-                <div className="min-w-0 flex-1">
-                  <div className="text-xs text-[var(--ink-500)]">
-                    {tMaybe(`certCheck.title.${c.id}`) ?? c.id}
-                    {c.node ? ` · ${t("certs.node", { name: c.node })}` : ""}
-                    {c.id.startsWith("sub_") && c.params?.domain ? ` · ${c.params.domain}` : ""}
-                  </div>
-                  {c.code === "acme_error" || c.code === "node_acme_error" ? (
-                    <AcmeProblem code={c.params?.error ?? ""} detail={c.detail} holder={c.params?.holder} retryAt={c.params?.retry_at} className="mt-0.5" />
-                  ) : (
-                    <>
-                      <p className="mt-0.5 text-[13px] text-[var(--ink-800)]">{checkText(c)}</p>
-                      {c.params?.holder ? <p className="mt-1 text-xs text-[var(--ink-600)]">{t("certs.holder", { holder: c.params.holder })}</p> : null}
-                      <Details text={c.detail} />
-                    </>
-                  )}
-                  {c.fix ? <div className="mt-2 flex flex-wrap gap-2">{fix(c)}</div> : null}
-                </div>
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : null}
-    </Drawer>
+    <>
+      <div className="mt-4 flex items-center gap-2" role="status">
+        {fails + warns === 0 ? <Pill tone="ok">{t("certs.allGood")}</Pill> : <Pill tone={fails ? "bad" : "warn"}>{t("certs.summary", { fail: fails, warn: warns })}</Pill>}
+      </div>
+      <ul className="row-list mt-3">
+        {report.checks.map((c, i) => (
+          <CheckRow key={`${c.id}-${c.node_id ?? 0}-${c.params?.port ?? ""}-${c.params?.inbound ?? ""}-${i}`} c={c}>
+            <CheckFix c={c} fixes={fixes} onClose={onClose} onUseZeroSSL={onUseZeroSSL} />
+          </CheckRow>
+        ))}
+      </ul>
+    </>
   );
+}
+
+/** A finding: what was checked and where, what was found, and under it its fix (children) when it has one. */
+function CheckRow({ c, children }: { c: Check; children: ReactNode }) {
+  return (
+    <li className="flex gap-3 py-3">
+      <span className="pt-0.5">{ICON[c.status]}</span>
+      <div className="min-w-0 flex-1">
+        <div className="text-xs text-[var(--ink-500)]">
+          {tMaybe(`certCheck.title.${c.id}`) ?? c.id}
+          {c.node ? ` · ${t("certs.node", { name: c.node })}` : ""}
+          {c.id.startsWith("sub_") && c.params?.domain ? ` · ${c.params.domain}` : ""}
+        </div>
+        {c.code === "acme_error" || c.code === "node_acme_error" ? (
+          <AcmeProblem code={c.params?.error ?? ""} detail={c.detail} holder={c.params?.holder} retryAt={c.params?.retry_at} className="mt-0.5" />
+        ) : (
+          <>
+            <p className="mt-0.5 text-[13px] text-[var(--ink-800)]">{checkText(c)}</p>
+            {c.params?.holder ? <p className="mt-1 text-xs text-[var(--ink-600)]">{t("certs.holder", { holder: c.params.holder })}</p> : null}
+            <Details text={c.detail} />
+          </>
+        )}
+        {c.fix ? <div className="mt-2 flex flex-wrap gap-2">{children}</div> : null}
+      </div>
+    </li>
+  );
+}
+
+/** The fix of a finding: a button that gets a certificate, updates a node or switches to ZeroSSL, or a command to run. */
+function CheckFix({ c, fixes, onClose, onUseZeroSSL }: { c: Check; fixes: CertFixes; onClose: () => void; onUseZeroSSL?: () => void }) {
+  const f = c.fix;
+  if (!f) return null;
+  const { renew, renewSub, renewNode, update } = fixes;
+  switch (f.action) {
+    case "renew":
+      return <RenewButton loading={renew.isPending} disabled={renew.isPending} retry={c.status === "fail"} onClick={() => renew.mutate()} />;
+    case "renew_sub":
+      return <RenewButton loading={renewSub.isPending} disabled={renewSub.isPending} retry={c.status === "fail"} onClick={() => renewSub.mutate()} />;
+    case "renew_node":
+      return <RenewButton loading={renewNode.isPending && renewNode.variables === f.node_id} disabled={renewNode.isPending} retry={c.status === "fail"} onClick={() => f.node_id && renewNode.mutate(f.node_id)} />;
+    case "update_node":
+      return (
+        <Button size="sm" loading={update.isPending && update.variables === f.node_id} disabled={update.isPending} onClick={() => f.node_id && update.mutate(f.node_id)}>
+          {t("certs.updateNode")}
+        </Button>
+      );
+    case "use_zerossl":
+      if (!onUseZeroSSL) return null;
+      return (
+        <Button
+          size="sm"
+          onClick={() => {
+            onClose();
+            onUseZeroSSL();
+          }}
+        >
+          {t("certs.useZerossl")}
+        </Button>
+      );
+    case "copy":
+      return f.command ? <CommandToCopy command={f.command} label={c.node_id ? t("certs.onNode") : t("certs.onServer")} /> : null;
+  }
+  return null;
 }

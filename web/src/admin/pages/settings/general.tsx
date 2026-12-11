@@ -20,7 +20,7 @@ import { useSaveSettings } from "./shared";
 import { certRefusal } from "./cert-refusal";
 import { CertRefusalNote, FormerDomains } from "./former-domains";
 import { Select } from "../../../components/select";
-import { serverNow } from "../../../lib/now";
+import { lastRunText, releasePill, updateWait } from "./general-model";
 
 const serviceForm = (s: Schemas["SettingsView"]) => ({ brand: s.brand, public_host: s.public_host, domain: s.domain, support_url: s.support_url, quiet_hour_utc: s.quiet_hour_utc });
 
@@ -317,9 +317,100 @@ function NotesList({ lines }: { lines: string[] }) {
   );
 }
 
+/** The release the panel runs beside the newest one, when that was checked, and why the newest is not known or not reached at once. */
+function ReleaseStatus({ v }: { v: Schemas["UpdatesView"] }) {
+  const pill = releasePill(v);
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <span className="font-semibold">mikan {v.current}</span>
+        <Pill tone={pill.tone}>{pill.text}</Pill>
+        {v.checked_at > 0 ? <span className="text-xs text-[var(--ink-500)]">{t("settings.updatesChecked", { ago: ago(new Date(v.checked_at * 1000).toISOString()) })}</span> : null}
+      </div>
+      {v.error && v.error !== "no_release" ? <p className="mt-2 text-xs text-[var(--berry-600)]">{t("settings.updatesError", { e: v.error })}</p> : null}
+      {v.unreachable && v.newest ? <p className="mt-2 text-xs text-[var(--honey-600)]">{t("settings.updatesUnreachable", { v: v.newest })}</p> : null}
+      {v.available && v.newest && !v.unreachable ? (
+        <p className="mt-2 text-xs text-[var(--ink-500)]">{t("settings.updatesHop", { v: v.latest, newest: v.newest })}</p>
+      ) : null}
+    </>
+  );
+}
+
+/** What changed in the release the panel can update to: in the page's language, else in English. */
+function ReleaseNotes({ v }: { v: Schemas["UpdatesView"] }) {
+  const notes = v.notes[getLocale()] || v.notes.en || "";
+  return v.available && notes ? (
+    <div className="panel-soft mt-4 p-3">
+      <div className="mb-2 text-xs font-semibold text-[var(--ink-500)]">{t("settings.updatesChanges", { v: v.latest })}</div>
+      <NotesList key={v.latest} lines={notes.split("\n").filter((l) => l.trim())} />
+    </div>
+  ) : null;
+}
+
+/** The button that asks the host to update, and while it waits, what the server does or that it has not taken the request. */
+function UpdateRequest({ v, waiting, stale, requesting, onRequest }: { v: Schemas["UpdatesView"]; waiting: boolean; stale: boolean; requesting: boolean; onRequest: () => void }) {
+  return (
+    <>
+      {v.available || waiting ? (
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <Button variant="primary" loading={requesting || (waiting && !stale)} disabled={waiting} onClick={onRequest}>
+            {waiting ? t("settings.updatesWaiting") : t("settings.updatesNow", { v: v.latest })}
+          </Button>
+        </div>
+      ) : null}
+      {waiting && !stale ? <p className="mt-2 text-xs text-[var(--ink-500)]">{t("settings.updatesWaitingText")}</p> : null}
+      {stale ? <p className="mt-2 text-xs text-[var(--honey-600)]">{t("settings.updatesStale")}</p> : null}
+    </>
+  );
+}
+
 /** The release the panel runs, the newest one and the host updater's last run. */
 export function UpdatesCard() {
   const u = useUpdates();
+  const { check, patch, request, confirm, setConfirm } = useUpdateActions();
+  const v = u.data;
+  // Without data yet: the skeleton, or the error with a retry in a card. (With data the card below
+  // shows it, and a failed refresh adds the notice at its top.)
+  if (!v) {
+    return (
+      <QueryBoundary query={u} pending={<Skeleton style={{ height: 180, borderRadius: 20 }} />} wrap={(state) => <section className="card glass">{state}</section>}>
+        {() => null}
+      </QueryBoundary>
+    );
+  }
+  const { waiting, stale } = updateWait(v);
+  return (
+    <section id="updates" className="card glass reveal">
+      {u.isError ? <StaleNotice onRetry={() => void u.refetch()} retrying={u.isFetching} /> : null}
+      <CardHead
+        title={t("settings.updates")}
+        sub={t("settings.updatesSub")}
+        aside={<Button size="sm" loading={check.isPending} onClick={() => check.mutate()}>
+          <RefreshCw size={16} aria-hidden /> {t("settings.updatesCheck")}
+        </Button>}
+      />
+      <ReleaseStatus v={v} />
+      <ReleaseNotes v={v} />
+      <UpdateRequest v={v} waiting={waiting} stale={stale} requesting={request.isPending} onRequest={() => setConfirm(true)} />
+      {v.host && !waiting ? (
+        <p className={clsx("mt-3 text-xs", v.host.state === "failed" ? "text-[var(--berry-600)]" : "text-[var(--ink-500)]")}>{lastRunText(v.host, v.latest)}</p>
+      ) : null}
+      <UpdateSwitches v={v} patch={patch} />
+      <Confirm
+        open={confirm}
+        onOpenChange={setConfirm}
+        title={t("settings.updatesConfirmTitle", { v: v.latest })}
+        text={t("settings.updatesConfirmText")}
+        confirm={t("settings.updatesConfirm")}
+        loading={request.isPending}
+        onConfirm={() => request.mutate()}
+      />
+    </section>
+  );
+}
+
+/** What the card asks of the server: a check for a new release, a change of its switches, and the update once confirmed. */
+function useUpdateActions() {
   const qc = useQueryClient();
   const toast = useToast();
   const [confirm, setConfirm] = useState(false);
@@ -346,95 +437,25 @@ export function UpdatesCard() {
     },
     onError: fail,
   });
-  const v = u.data;
-  // Without data yet: the skeleton, or the error with a retry in a card. (With data the card below
-  // shows it, and a failed refresh adds the notice at its top.)
-  if (!v) {
-    return (
-      <QueryBoundary query={u} pending={<Skeleton style={{ height: 180, borderRadius: 20 }} />} wrap={(state) => <section className="card glass">{state}</section>}>
-        {() => null}
-      </QueryBoundary>
-    );
-  }
-  const notes = v.notes[getLocale()] || v.notes.en || "";
-  const running = v.host?.state === "running";
-  const waiting = v.requested_at > 0 || running;
-  // requested_at is the server's time: its clock says whether the request is two minutes old.
-  const stale = v.requested_at > 0 && !running && serverNow() / 1000 - v.requested_at > 120;
-  const lastAt = v.host?.at ? ago(v.host.at) : "";
+  return { check, patch, request, confirm, setConfirm };
+}
+
+/** The card's switches: automatic updates, the nodes after the panel, the beta channel and the goals. */
+function UpdateSwitches({ v, patch }: { v: Schemas["UpdatesView"]; patch: ReturnType<typeof useUpdateActions>["patch"] }) {
   return (
-    <section id="updates" className="card glass reveal">
-      {u.isError ? <StaleNotice onRetry={() => void u.refetch()} retrying={u.isFetching} /> : null}
-      <CardHead
-        title={t("settings.updates")}
-        sub={t("settings.updatesSub")}
-        aside={<Button size="sm" loading={check.isPending} onClick={() => check.mutate()}>
-          <RefreshCw size={16} aria-hidden /> {t("settings.updatesCheck")}
-        </Button>}
-      />
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <span className="font-semibold">mikan {v.current}</span>
-        {v.available ? (
-          <Pill tone="warn">{t("settings.updatesOut", { v: v.latest })}</Pill>
-        ) : v.unreachable && v.newest ? (
-          <Pill tone="warn">{t("settings.updatesOut", { v: v.newest })}</Pill>
-        ) : v.latest ? (
-          <Pill tone="ok">{t("settings.updatesLatest")}</Pill>
-        ) : (
-          <Pill tone="off">{v.error === "no_release" ? t("settings.updatesNoRelease") : v.checked_at ? t("settings.updatesUnknown") : t("settings.updatesNever")}</Pill>
-        )}
-        {v.checked_at > 0 ? <span className="text-xs text-[var(--ink-500)]">{t("settings.updatesChecked", { ago: ago(new Date(v.checked_at * 1000).toISOString()) })}</span> : null}
-      </div>
-      {v.error && v.error !== "no_release" ? <p className="mt-2 text-xs text-[var(--berry-600)]">{t("settings.updatesError", { e: v.error })}</p> : null}
-      {v.unreachable && v.newest ? <p className="mt-2 text-xs text-[var(--honey-600)]">{t("settings.updatesUnreachable", { v: v.newest })}</p> : null}
-      {v.available && v.newest && !v.unreachable ? (
-        <p className="mt-2 text-xs text-[var(--ink-500)]">{t("settings.updatesHop", { v: v.latest, newest: v.newest })}</p>
-      ) : null}
-      {v.available && notes ? (
-        <div className="panel-soft mt-4 p-3">
-          <div className="mb-2 text-xs font-semibold text-[var(--ink-500)]">{t("settings.updatesChanges", { v: v.latest })}</div>
-          <NotesList key={v.latest} lines={notes.split("\n").filter((l) => l.trim())} />
-        </div>
-      ) : null}
-      {v.available || waiting ? (
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          <Button variant="primary" loading={request.isPending || (waiting && !stale)} disabled={waiting} onClick={() => setConfirm(true)}>
-            {waiting ? t("settings.updatesWaiting") : t("settings.updatesNow", { v: v.latest })}
-          </Button>
-        </div>
-      ) : null}
-      {waiting && !stale ? <p className="mt-2 text-xs text-[var(--ink-500)]">{t("settings.updatesWaitingText")}</p> : null}
-      {stale ? <p className="mt-2 text-xs text-[var(--honey-600)]">{t("settings.updatesStale")}</p> : null}
-      {v.host && !waiting ? (
-        <p className={clsx("mt-3 text-xs", v.host.state === "failed" ? "text-[var(--berry-600)]" : "text-[var(--ink-500)]")}>
-          {v.host.state === "failed"
-            ? t("settings.updatesLastFailed", { v: v.host.version || v.latest, from: v.host.from, e: v.host.error.split("\n")[0] ?? "" })
-            : t("settings.updatesLastOk", { v: v.host.version, from: v.host.from, ago: lastAt })}
-        </p>
-      ) : null}
-      <ul className="row-list mt-4 border-t border-[var(--hairline)]">
-        <li>
-          <SwitchRow label={t("settings.updatesAuto")} sub={t("settings.updatesAutoSub")} checked={v.auto} disabled={patch.isPending} onChange={(on) => patch.mutate({ auto: on })} />
-        </li>
-        <li>
-          <SwitchRow label={t("settings.updatesNodes")} sub={t("settings.updatesNodesSub")} checked={v.nodes_follow} disabled={patch.isPending} onChange={(on) => patch.mutate({ nodes_follow: on })} />
-        </li>
-        <li>
-          <SwitchRow label={t("settings.updatesBeta")} sub={t("settings.updatesBetaSub")} checked={v.channel === "beta"} disabled={patch.isPending} onChange={(on) => patch.mutate({ channel: on ? "beta" : "stable" })} />
-        </li>
-        <li>
-          <SwitchRow label={t("settings.updatesGoals")} sub={t("settings.updatesGoalsSub")} checked={v.show_goals} disabled={patch.isPending} onChange={(on) => patch.mutate({ show_goals: on })} />
-        </li>
-      </ul>
-      <Confirm
-        open={confirm}
-        onOpenChange={setConfirm}
-        title={t("settings.updatesConfirmTitle", { v: v.latest })}
-        text={t("settings.updatesConfirmText")}
-        confirm={t("settings.updatesConfirm")}
-        loading={request.isPending}
-        onConfirm={() => request.mutate()}
-      />
-    </section>
+    <ul className="row-list mt-4 border-t border-[var(--hairline)]">
+      <li>
+        <SwitchRow label={t("settings.updatesAuto")} sub={t("settings.updatesAutoSub")} checked={v.auto} disabled={patch.isPending} onChange={(on) => patch.mutate({ auto: on })} />
+      </li>
+      <li>
+        <SwitchRow label={t("settings.updatesNodes")} sub={t("settings.updatesNodesSub")} checked={v.nodes_follow} disabled={patch.isPending} onChange={(on) => patch.mutate({ nodes_follow: on })} />
+      </li>
+      <li>
+        <SwitchRow label={t("settings.updatesBeta")} sub={t("settings.updatesBetaSub")} checked={v.channel === "beta"} disabled={patch.isPending} onChange={(on) => patch.mutate({ channel: on ? "beta" : "stable" })} />
+      </li>
+      <li>
+        <SwitchRow label={t("settings.updatesGoals")} sub={t("settings.updatesGoalsSub")} checked={v.show_goals} disabled={patch.isPending} onChange={(on) => patch.mutate({ show_goals: on })} />
+      </li>
+    </ul>
   );
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import type { Schemas } from "../../api/client";
 import { t } from "../../i18n";
-import { paymentState } from "./market-common";
+import { paymentState, stillLoading, type Market } from "./market-common";
 
 // The module reaches the API client, which reads the page's address when it loads.
 vi.mock("../../api/client", () => ({ api: {}, unwrap: (v: unknown) => v }));
@@ -25,5 +26,25 @@ describe("paymentState", () => {
     expect(paymentState({ enabled: true, available: false }, undefined)).toEqual({ tone: "off", text: t("addons.payNotTaking") });
     expect(paymentState(ready, undefined)).toEqual({ tone: "ok", text: t("addons.payAccepts") });
     expect(paymentState({ enabled: false, available: false }, undefined)).toEqual({ tone: "off", text: t("addons.off") });
+  });
+});
+
+describe("stillLoading", () => {
+  const market: Market = { catalog: [], community: [], installed: [], host_ready: true, supported: true };
+  const payments: Schemas["AddonsView"] = { catalog: [], installed: [], supported: true };
+  /** A list as its query has it: what came, and whether the last read failed. */
+  const read = <T>(data: T | undefined, isError = false) => ({ data, isError });
+
+  it("waits while either list has not come and its read has not failed", () => {
+    expect(stillLoading(read(undefined), read(payments))).toBe(true);
+    expect(stillLoading(read(market), read(undefined))).toBe(true);
+    expect(stillLoading(read(undefined), read(undefined))).toBe(true);
+    expect(stillLoading(read(undefined, true), read(undefined))).toBe(true);
+  });
+  it("waits for neither a list whose read failed nor two that came", () => {
+    expect(stillLoading(read(undefined, true), read(payments))).toBe(false);
+    expect(stillLoading(read(market), read(undefined, true))).toBe(false);
+    expect(stillLoading(read(undefined, true), read(undefined, true))).toBe(false);
+    expect(stillLoading(read(market), read(payments))).toBe(false);
   });
 });

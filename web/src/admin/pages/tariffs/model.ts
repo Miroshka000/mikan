@@ -1,17 +1,20 @@
-// A tariff's form without its screen: the fields as the inputs hold them, and the body the form
-// sends of them, or the errors of its fields. Pure, so the tests run in node.
-import type { Schemas, Tariff } from "../../../api/client";
+// A tariff's form without its screen: the fields as the inputs hold them, what they give and how
+// the buyer reads them, and the body the form sends of them, or the errors of its fields. Pure,
+// so the tests run in node.
+import type { Inbound, Schemas, Tariff } from "../../../api/client";
 import { t } from "../../../i18n";
-import { GiB, termMonths } from "../../../lib/format";
-import { isKopecks, isStars, parseHundredths } from "../../../lib/validate";
+import { bytes, GiB, termMonths } from "../../../lib/format";
+import { isKopecks, isStars, parseDecimal, parseHundredths, priceInputs } from "../../../lib/validate";
+import { packageLine } from "../packages-model";
 import { draftOf, settingsOf, type GroupDraft } from "../pools";
 import { resetToSave, startReset } from "../reset-rules";
-import { fitsTariff, quotasOf, type TariffQuotas } from "../sale-rules";
+import { fitsTariff, quotasOf, servedGroups, serversHas, type TariffQuotas } from "../sale-rules";
 import { serversBody, serversDraftOf, type ServersDraft } from "../servers-tree-model";
 import { modeOf, type DeviceMode } from "../user/device-mode";
 
 type Body = Schemas["TariffBody"];
-type Errors = Record<string, string>;
+/** The refusals of the form's fields, under the names of the body's fields. */
+export type Errors = Record<string, string>;
 
 /** What the server accepts of a description for buyers (domain.CleanDescription). */
 export const DESCRIPTION_MAX = 300;
@@ -73,49 +76,140 @@ export type TariffForm = {
   waits: boolean;
 };
 
-/** The form of tariff tr; a new one's without. The one place that maps a tariff to the form. */
-export function formOf(tr: Tariff | null): TariffForm {
+/** The limits of tariff tr as the form holds them; a new one's 150 GB on 3 bound devices and no speed limit. */
+function limitFields(tr: Tariff | null): Pick<TariffForm, "unlimited" | "gb" | "devicesUnlimited" | "devices" | "deviceMode" | "speedUnlimited" | "speed"> {
   return {
-    name: tr?.name ?? "",
     unlimited: tr ? tr.traffic_limit == null : false,
     // Parts of a gigabyte as they are: a round number would save 1.5 GB as 2.
     gb: tr?.traffic_limit != null ? String(Math.round((tr.traffic_limit / GiB) * 100) / 100) : "150",
-    duration: String(tr?.duration_days ?? 30),
-    term: tr?.billing_day != null ? "day" : "days",
-    monthsN: tr?.billing_day != null && !tr.duration_days ? "0" : String(termMonths(tr?.duration_days ?? 30)),
-    billingDay: String(tr?.billing_day ?? new Date().getDate()),
     devicesUnlimited: tr ? tr.device_limit == null : false,
     devices: String(tr?.device_limit ?? 3),
     deviceMode: tr ? modeOf(tr) : "bound",
     speedUnlimited: tr?.speed_limit == null,
     speed: String(tr?.speed_limit ?? 100),
-    reset: tr ? startReset(quotasOf(tr), tr.reset_strategy) : "period",
-    price: tr?.price_label ?? "",
-    description: tr?.description ?? "",
-    onSale: tr?.on_sale ?? false,
+  };
+}
+
+/** The first term of tariff tr as the form holds it: days, or months up to the billing day; a new one's 30 days. */
+function termFields(tr: Tariff | null): Pick<TariffForm, "duration" | "term" | "monthsN" | "billingDay"> {
+  return {
+    duration: String(tr?.duration_days ?? 30),
+    term: tr?.billing_day != null ? "day" : "days",
+    monthsN: tr?.billing_day != null && !tr.duration_days ? "0" : String(termMonths(tr?.duration_days ?? 30)),
+    billingDay: String(tr?.billing_day ?? new Date().getDate()),
+  };
+}
+
+/** What tariff tr includes as the form holds it: the servers, the mode of each server group, the gifts and the clients' group. */
+function contentsFields(tr: Tariff | null): Pick<TariffForm, "servers" | "groups" | "gifts" | "clientGroup"> {
+  return {
     servers: serversDraftOf(tr?.servers),
     // The view lists every group with the tariff's mode; a new tariff has them all on the main traffic.
     groups: Object.fromEntries((tr?.pools ?? []).map((p) => [p.pool_id, draftOf(p)])),
     gifts: new Set(tr?.gifts ?? []),
     clientGroup: tr?.group_id ?? 0,
-    stars: tr?.price_stars != null ? String(tr.price_stars) : "",
-    rub: tr?.price_rub != null ? String(tr.price_rub / 100) : "",
+  };
+}
+
+/** How tariff tr is sold as the form holds it: on sale or not, its prices, the devices bought over its limit and the terms after the first. */
+function saleFields(tr: Tariff | null): Pick<TariffForm, "onSale" | "stars" | "rub" | "devMax" | "devStars" | "devRub" | "more"> {
+  const devicePrice = priceInputs(tr?.extra_devices);
+  return {
+    onSale: tr?.on_sale ?? false,
+    ...priceInputs(tr),
     devMax: String(tr?.extra_devices.max ?? 0),
-    devStars: tr?.extra_devices.price_stars != null ? String(tr.extra_devices.price_stars) : "",
-    devRub: tr?.extra_devices.price_rub != null ? String(tr.extra_devices.price_rub / 100) : "",
-    carry: tr?.carry_over ?? "inherit",
-    waits: tr?.starts_on_connect ?? false,
+    devStars: devicePrice.stars,
+    devRub: devicePrice.rub,
     more: (tr?.terms ?? []).slice(1).map((x) => ({
       key: nextKey++,
       days: tr?.billing_day != null ? (x.days ? String(termMonths(x.days)) : "0") : String(x.days),
-      stars: x.price_stars != null ? String(x.price_stars) : "",
-      rub: x.price_rub != null ? String(x.price_rub / 100) : "",
+      ...priceInputs(x),
     })),
+  };
+}
+
+/** The form of tariff tr; a new one's without. The one place that maps a tariff to the form. */
+export function formOf(tr: Tariff | null): TariffForm {
+  return {
+    name: tr?.name ?? "",
+    ...limitFields(tr),
+    ...termFields(tr),
+    reset: tr ? startReset(quotasOf(tr), tr.reset_strategy) : "period",
+    price: tr?.price_label ?? "",
+    description: tr?.description ?? "",
+    ...contentsFields(tr),
+    ...saleFields(tr),
+    carry: tr?.carry_over ?? "inherit",
+    waits: tr?.starts_on_connect ?? false,
   };
 }
 
 /** The first term has an end: a subscription can wait for its first connection to start it. */
 export const termEnds = (f: Pick<TariffForm, "term" | "monthsN" | "duration">): boolean => (f.term === "day" ? Number(f.monthsN) > 0 : Number(f.duration) > 0);
+
+/** What the form gives now (sale-rules), of the clients' groups and the protocols as far as they have loaded. */
+export function formQuotas(f: Pick<TariffForm, "unlimited" | "groups" | "servers" | "clientGroup">, clientGroups: Schemas["GroupView"][] | undefined, inbounds: Inbound[] | undefined): TariffQuotas {
+  // The clients' group stands in for the tariff's servers once it chose its own: what a
+  // client of the tariff stands on, which the gifts are held to (as the server holds them).
+  const byGroup = clientGroups?.find((g) => g.id === f.clientGroup && !g.servers.as_tariff);
+  const stands = byGroup ? { all: false, nodes: byGroup.servers.nodes, inbounds: byGroup.servers.inbounds } : f.servers;
+  return { trafficLimited: !f.unlimited, groups: f.groups, served: inbounds ? servedGroups(stands, inbounds) : undefined };
+}
+
+/** The day the monthly reset falls on, as its choice names it: the billing day typed while the term goes up to one and it is a day of a month; none (the 1st) otherwise. */
+export const monthlyResetDay = (f: Pick<TariffForm, "term" | "billingDay">): number | null =>
+  f.term === "day" && Number(f.billingDay) >= 1 && Number(f.billingDay) <= 31 ? Number(f.billingDay) : null;
+
+/** The tariff as the buyer reads it in the bot and the Mini App, as its preview in the form shows it. */
+export type Preview = {
+  name: string;
+  traffic: number | null;
+  devices: number | null;
+  online: boolean;
+  speed: number | null;
+  groups: { name: string; draft: GroupDraft; serving: boolean }[];
+  gifts: string[];
+  description: string;
+};
+
+/** The preview of the form as typed, of the lists as far as they have loaded; giftable: the packages of the list that fit what it gives now. */
+export function previewOf(
+  f: TariffForm,
+  lists: { pools: Schemas["PoolView"][] | undefined; inbounds: Inbound[] | undefined; packages: Schemas["PackageView"][] | undefined; giftable: Schemas["PackageView"][] },
+): Preview {
+  return {
+    name: f.name.trim() || t("tariffs.namePlaceholder"),
+    traffic: f.unlimited ? null : Math.round(Number(f.gb.replace(",", ".")) * GiB) || null,
+    devices: f.devicesUnlimited ? null : Number(f.devices) || null,
+    online: f.deviceMode === "online",
+    speed: f.speedUnlimited ? null : Number(f.speed) || null,
+    groups: (lists.pools ?? []).map((g) => ({
+      name: g.name,
+      draft: f.groups[g.id] ?? draftOf(undefined),
+      // A group shows when the tariff includes a server of it.
+      // As the bot shows it (billing.contents): a group with a protocol that is on.
+      serving: (lists.inbounds ?? []).some((i) => i.enabled && g.inbound_ids.includes(i.id) && serversHas(f.servers, i)),
+    })),
+    gifts: (lists.packages ?? []).filter((p) => f.gifts.has(p.id) && lists.giftable.includes(p)).map((p) => packageLine(p, lists.pools)),
+    description: f.description.trim(),
+  };
+}
+
+/** A server group's line in the preview: its name and how the tariff has it, a limit of its own with the traffic typed ("—" while that is no amount). */
+export function groupLine(g: { name: string; draft: GroupDraft }): string {
+  switch (g.draft.mode) {
+    case "own": {
+      const gb = parseDecimal(g.draft.gb.trim());
+      return t("tariffs.groupOwn", { name: g.name, gb: gb > 0 ? bytes(Math.round(gb * GiB)) : "—" });
+    }
+    case "unlimited":
+      return t("tariffs.groupUnlimited", { name: g.name });
+    case "closed":
+      return t("tariffs.groupClosed", { name: g.name });
+    default:
+      return t("tariffs.groupIn", { name: g.name });
+  }
+}
 
 /** What the body takes from beyond the form: the lists it was made against, and the tariff as saved. */
 export type TariffContext = {

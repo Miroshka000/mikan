@@ -365,18 +365,9 @@ export type OutboundForm = {
 /** A saved IP version as the form keeps it: "dual" and anything unknown are the default, "". */
 export const ipVersionOf = (v: string | undefined): IPVersion => (IP_VERSIONS as readonly string[]).includes(v ?? "") ? (v as IPVersion) : "";
 
-export function outboundForm(o?: Outbound): OutboundForm {
-  const c: ExtSettings = o?.config ?? {};
+/** A saved proxy's TLS and transport as the form keeps them, vlessConfig the other way round. */
+function vlessForm(c: ExtSettings): Pick<OutboundForm, "security" | "sni" | "alpn" | "fingerprint" | "publicKey" | "shortID" | "flow" | "transport" | "path" | "host" | "serviceName"> {
   return {
-    name: o?.name ?? "",
-    type: o?.type ?? "socks5",
-    server: o?.server ?? "",
-    port: o?.port ? String(o.port) : "",
-    ipVersion: ipVersionOf(o?.ip_version),
-    username: c.username ?? "",
-    secret: "",
-    clearSecret: false,
-    cipher: c.cipher ?? SS_CIPHERS[0],
     security: c.reality_public_key ? "reality" : c.tls ? "tls" : "none",
     sni: c.sni ?? "",
     alpn: (c.alpn ?? []).join(", "),
@@ -388,9 +379,26 @@ export function outboundForm(o?: Outbound): OutboundForm {
     path: c.path ?? "",
     host: c.host ?? "",
     serviceName: c.service_name ?? "",
+  };
+}
+
+export function outboundForm(o?: Outbound): OutboundForm {
+  const saved: Partial<Outbound> = o ?? {};
+  const c: ExtSettings = saved.config ?? {};
+  return {
+    name: saved.name ?? "",
+    type: saved.type ?? "socks5",
+    server: saved.server ?? "",
+    port: saved.port ? String(saved.port) : "",
+    ipVersion: ipVersionOf(saved.ip_version),
+    username: c.username ?? "",
+    secret: "",
+    clearSecret: false,
+    cipher: c.cipher ?? SS_CIPHERS[0],
+    ...vlessForm(c),
     udp: c.udp ?? false,
-    enabled: o?.enabled ?? true,
-    note: o?.note ?? "",
+    enabled: saved.enabled ?? true,
+    note: saved.note ?? "",
   };
 }
 

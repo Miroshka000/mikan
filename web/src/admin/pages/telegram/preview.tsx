@@ -6,6 +6,7 @@ import { useSettings } from "../../../api/hooks";
 import { CardHead } from "../../../components/layout";
 import { t, useLocale } from "../../../i18n";
 import { TgHtml, useTgPreview } from "../telegram-text";
+import { menuRows, withSamples } from "./preview-model";
 import { rise, slide, type Config, type MenuButton, type View } from "./shared";
 
 /** A subscription link for the previews: the bot puts the subscriber's own in its place. */
@@ -46,19 +47,9 @@ export function Preview({ draft, v, bare }: { draft: Config; v: View; bare?: boo
   const source = draft.texts.main || v.defaults.main;
   const html = useTgPreview(source, sample);
   // Until the panel answers, the text as typed with the samples in it.
-  const text = source.replace(/\{(\w+)\}/g, (m, k: string) => sample[k] ?? m);
+  const text = withSamples(source, sample);
   const reduce = useReducedMotion();
-  const rows: MenuButton[][] = [];
-  for (const b of draft.buttons) {
-    if (!b.on || (b.action === "support" && !support) || (b.action === "app" && !(draft.mini_app && v.mini_app_url))) continue;
-    const last = rows[rows.length - 1];
-    if (b.row && last && last.length < 3) last.push(b);
-    else rows.push([b]);
-  }
-  // The bot adds «Промокоды» under the buttons itself while the Mini App is on.
-  if (draft.promo_button && draft.mini_app && v.mini_app_url) {
-    rows.push([{ id: "promo", action: "app", label: t("telegram.promoLabel"), on: true, row: false }]);
-  }
+  const rows = menuRows(draft, v.mini_app_url, support);
   return (
     <section {...(bare ? {} : rise(1))} aria-label={t("telegram.preview")}>
       {bare ? (
@@ -68,29 +59,7 @@ export function Preview({ draft, v, bare }: { draft: Config; v: View; bare?: boo
       )}
       <div className="tg-chat">
         <div className="tg-bubble">{html.data && !html.isError ? <TgHtml html={html.data.html} /> : text}</div>
-        <motion.div className="tg-keyboard" layout={!reduce} transition={slide}>
-          <AnimatePresence initial={false} mode="popLayout">
-            {rows.map((r) => (
-              <motion.div key={r[0]!.id} className="tg-row" layout={!reduce} transition={slide}>
-                <AnimatePresence initial={false} mode="popLayout">
-                  {r.map((b) => (
-                    <motion.span
-                      key={b.id}
-                      className="tg-btn"
-                      layout={!reduce}
-                      initial={reduce ? false : { opacity: 0, scale: 0.85 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.85 }}
-                      transition={slide}
-                    >
-                      {b.label}
-                    </motion.span>
-                  ))}
-                </AnimatePresence>
-              </motion.div>
-            ))}
-          </AnimatePresence>
-        </motion.div>
+        <MenuKeyboard rows={rows} reduce={reduce} />
       </div>
       {!v.mini_app_url && draft.buttons.some((b) => b.action === "app" && b.on) ? (
         <p className="mt-3 flex items-start gap-2 text-xs text-[var(--ink-500)]">
@@ -98,5 +67,34 @@ export function Preview({ draft, v, bare }: { draft: Config; v: View; bare?: boo
         </p>
       ) : null}
     </section>
+  );
+}
+
+/** The menu's buttons under the text, sliding to their new place as they are moved, shown or hidden. */
+function MenuKeyboard({ rows, reduce }: { rows: MenuButton[][]; reduce: boolean | null }) {
+  return (
+    <motion.div className="tg-keyboard" layout={!reduce} transition={slide}>
+      <AnimatePresence initial={false} mode="popLayout">
+        {rows.map((r) => (
+          <motion.div key={r[0]!.id} className="tg-row" layout={!reduce} transition={slide}>
+            <AnimatePresence initial={false} mode="popLayout">
+              {r.map((b) => (
+                <motion.span
+                  key={b.id}
+                  className="tg-btn"
+                  layout={!reduce}
+                  initial={reduce ? false : { opacity: 0, scale: 0.85 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.85 }}
+                  transition={slide}
+                >
+                  {b.label}
+                </motion.span>
+              ))}
+            </AnimatePresence>
+          </motion.div>
+        ))}
+      </AnimatePresence>
+    </motion.div>
   );
 }

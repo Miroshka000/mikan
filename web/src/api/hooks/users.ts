@@ -7,6 +7,7 @@ import { offsetAfter } from "../../lib/paging";
 import { api, unwrap, type Schemas, type User } from "../client";
 import { boundaryOf, DEVICE_VIEWS, moreStale, touchedByUser, USER_VIEWS, userIdOf, userOf, withUserRow, type MorePage, type UsersPage } from "../user-cache";
 import { qk } from "./keys";
+import { nextPageOf } from "./users-model";
 
 /** What the list is asked for: left out, a part of the filter is "any" (hidden: everyone, as
  * the API has it; the Users page asks for "hide"). */
@@ -122,13 +123,8 @@ export function useUsersPages(f: UsersFilter, opts: { limit?: number; poll?: boo
   return {
     head,
     pages,
-    // While the pages after the first follow another end, the last one read may end before the
-    // list does now: the button stays, waits while they are read again, and reads them again
-    // if that failed.
-    hasNextPage: loaded ? more.hasNextPage || stale !== "" : !!first && offsetAfter(0, first) !== undefined,
-    isFetchingNextPage: wanted && (more.isFetchingNextPage || (more.isPending && more.isFetching) || (stale !== "" && more.isFetching)),
+    ...nextPageOf(more, { wanted, loaded, first, stale }),
     fetchNextPage: () => (!wanted ? setMoreOf(filter) : stale ? void refetchMore() : void more.fetchNextPage()),
-    nextPageError: wanted && more.isError && !more.isFetching ? more.error : null,
   };
 }
 

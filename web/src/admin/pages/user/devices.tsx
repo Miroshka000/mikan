@@ -88,22 +88,14 @@ function reported(d: BoundDevice): string {
   return d.hwid ? reportedName(d) || t("userDrawer.device") : t("userDrawer.sharedPlace");
 }
 
+/** A bound device and what the admin picked to do with it. */
+type DevicePick = { d: BoundDevice; act: "unbind" | "ban" | "rename" };
+
 function BoundDevices({ u }: { u: User }) {
   const settings = useSettings();
   const bound = useBoundDevices(u.id);
-  const unbind = useUserMutation(userActions.unbindDevice, "devices");
-  const ban = useUserMutation(userActions.banDevice, "devices");
-  const rename = useUserMutation(userActions.renameDevice, "devices");
-  const toast = useToast();
-  const [pick, setPick] = useState<{ d: BoundDevice; act: "unbind" | "ban" | "rename" } | null>(null);
+  const actions = useDeviceActions(u);
   const list = bound.data ?? [];
-  const close = () => {
-    rename.reset();
-    setPick(null);
-  };
-  const fail = (e: unknown) => toast.error(errorText(e));
-  // A refused name stands under the field; anything else is a toast.
-  const renameError = rename.error instanceof ApiError ? rename.error.fields.name : undefined;
   if (!settings.data?.device_binding && list.length === 0) return <DeviceBans u={u} />;
   return (
     <>
@@ -117,56 +109,119 @@ function BoundDevices({ u }: { u: User }) {
             <p className="text-[13px] text-[var(--ink-500)]">{t("userDrawer.boundEmpty")}</p>
           ) : (
             <ul className="flex flex-col gap-2">
-              {devs.map((d) => {
-                const name = deviceName(d);
-                const meta = deviceDetails(d, !!d.hwid);
-                return (
-                  <li key={d.id} className="panel-soft grid grid-cols-[36px_minmax(0,1fr)_auto] items-center gap-3 p-2">
-                    <span className="grid h-9 w-9 place-items-center rounded-[10px] bg-[var(--hover)] text-[var(--ink-600)]" aria-hidden>
-                      {!d.hwid ? <Layers size={18} /> : desktopOS.test(d.os) ? <Laptop size={18} /> : <Smartphone size={18} />}
-                    </span>
-                    <div className="min-w-0">
-                      <div className="truncate text-[13px] font-medium" title={name}>
-                        {name}
-                      </div>
-                      <div className="truncate text-xs text-[var(--ink-500)]">
-                        {meta ? `${meta} · ` : ""}
-                        {d.online ? <span className="text-[var(--leaf-700)]">{t("users.onlineNow")}</span> : ago(d.last_seen)}
-                      </div>
-                      <div className="truncate text-xs text-[var(--ink-500)]">
-                        {d.last_ip
-                          ? t("userDrawer.deviceSeen", { ip: maskIP(d.last_ip), when: dateShort(d.created_at) })
-                          : t("userDrawer.deviceBoundAt", { when: dateShort(d.created_at) })}
-                      </div>
-                      {d.traffic_up + d.traffic_down > 0 ? (
-                        <div className="num text-xs text-[var(--ink-500)]" title={t("userDrawer.deviceTrafficHint")}>
-                          {t("userDrawer.deviceTraffic", { down: bytes(d.traffic_down), up: bytes(d.traffic_up) })}
-                        </div>
-                      ) : null}
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <button type="button" className="icon-btn" aria-label={t("userDrawer.renameDeviceLabel", { name })} title={t("userDrawer.renameDevice")} onClick={() => setPick({ d, act: "rename" })}>
-                        <Pencil size={16} aria-hidden />
-                      </button>
-                      {/* Only a device with its own id: the shared place is anyone's app without one. */}
-                      {d.hwid ? (
-                        <button type="button" className="icon-btn" aria-label={t("userDrawer.banLabel", { name })} title={t("userDrawer.ban")} onClick={() => setPick({ d, act: "ban" })}>
-                          <Ban size={16} aria-hidden />
-                        </button>
-                      ) : null}
-                      <button type="button" className="icon-btn" aria-label={t("userDrawer.unbindLabel", { name })} title={t("userDrawer.unbind")} onClick={() => setPick({ d, act: "unbind" })}>
-                        <Unlink size={16} aria-hidden />
-                      </button>
-                    </div>
-                  </li>
-                );
-              })}
+              {devs.map((d) => (
+                <BoundDeviceRow key={d.id} d={d} onPick={actions.setPick} />
+              ))}
             </ul>
           )
         }
       </QueryBoundary>
       <p className="mt-2 text-xs text-[var(--ink-500)]">{settings.data?.device_require_hwid ? t("userDrawer.boundNoteStrict") : t("userDrawer.boundNote")}</p>
       <DeviceBans u={u} />
+      <DeviceDialogs actions={actions} />
+    </>
+  );
+}
+
+/** A bound device: what it is, where and when it was seen, its traffic, and the buttons to rename, ban or unbind it. */
+function BoundDeviceRow({ d, onPick }: { d: BoundDevice; onPick: (pick: DevicePick) => void }) {
+  const name = deviceName(d);
+  const meta = deviceDetails(d, !!d.hwid);
+  return (
+    <li className="panel-soft grid grid-cols-[36px_minmax(0,1fr)_auto] items-center gap-3 p-2">
+      <span className="grid h-9 w-9 place-items-center rounded-[10px] bg-[var(--hover)] text-[var(--ink-600)]" aria-hidden>
+        {!d.hwid ? <Layers size={18} /> : desktopOS.test(d.os) ? <Laptop size={18} /> : <Smartphone size={18} />}
+      </span>
+      <div className="min-w-0">
+        <div className="truncate text-[13px] font-medium" title={name}>
+          {name}
+        </div>
+        <div className="truncate text-xs text-[var(--ink-500)]">
+          {meta ? `${meta} · ` : ""}
+          {d.online ? <span className="text-[var(--leaf-700)]">{t("users.onlineNow")}</span> : ago(d.last_seen)}
+        </div>
+        <div className="truncate text-xs text-[var(--ink-500)]">
+          {d.last_ip
+            ? t("userDrawer.deviceSeen", { ip: maskIP(d.last_ip), when: dateShort(d.created_at) })
+            : t("userDrawer.deviceBoundAt", { when: dateShort(d.created_at) })}
+        </div>
+        {d.traffic_up + d.traffic_down > 0 ? (
+          <div className="num text-xs text-[var(--ink-500)]" title={t("userDrawer.deviceTrafficHint")}>
+            {t("userDrawer.deviceTraffic", { down: bytes(d.traffic_down), up: bytes(d.traffic_up) })}
+          </div>
+        ) : null}
+      </div>
+      <div className="flex items-center gap-1">
+        <button type="button" className="icon-btn" aria-label={t("userDrawer.renameDeviceLabel", { name })} title={t("userDrawer.renameDevice")} onClick={() => onPick({ d, act: "rename" })}>
+          <Pencil size={16} aria-hidden />
+        </button>
+        {/* Only a device with its own id: the shared place is anyone's app without one. */}
+        {d.hwid ? (
+          <button type="button" className="icon-btn" aria-label={t("userDrawer.banLabel", { name })} title={t("userDrawer.ban")} onClick={() => onPick({ d, act: "ban" })}>
+            <Ban size={16} aria-hidden />
+          </button>
+        ) : null}
+        <button type="button" className="icon-btn" aria-label={t("userDrawer.unbindLabel", { name })} title={t("userDrawer.unbind")} onClick={() => onPick({ d, act: "unbind" })}>
+          <Unlink size={16} aria-hidden />
+        </button>
+      </div>
+    </li>
+  );
+}
+
+type DeviceActions = ReturnType<typeof useDeviceActions>;
+
+/**
+ * The bound device picked for an action, and the actions its dialogs confirm: the unbind, the
+ * ban and the new name, each closing the dialog once it is done. They belong to the list, not
+ * to its dialogs: the answer to a mutation reaches its callbacks only while the component that
+ * asked is mounted, and the dialogs go once the list has nothing but bans to show.
+ */
+function useDeviceActions(u: User) {
+  const unbind = useUserMutation(userActions.unbindDevice, "devices");
+  const ban = useUserMutation(userActions.banDevice, "devices");
+  const rename = useUserMutation(userActions.renameDevice, "devices");
+  const toast = useToast();
+  const [pick, setPick] = useState<DevicePick | null>(null);
+  const close = () => {
+    rename.reset();
+    setPick(null);
+  };
+  const fail = (e: unknown) => toast.error(errorText(e));
+  // A refused name stands under the field; anything else is a toast.
+  const renameError = rename.error instanceof ApiError ? rename.error.fields.name : undefined;
+  // What the unbind and the ban of device d do once done: say so, and close the dialog.
+  const doneWith = (d: BoundDevice, word: "userDrawer.unbound" | "userDrawer.banned") => ({
+    onSuccess: () => {
+      toast.ok(t(word, { name: deviceName(d) }));
+      close();
+    },
+    onError: fail,
+  });
+  const confirmUnbind = () => pick && unbind.mutate({ id: u.id, device: pick.d.id }, doneWith(pick.d, "userDrawer.unbound"));
+  const confirmBan = () => pick && ban.mutate({ id: u.id, device: pick.d.id }, doneWith(pick.d, "userDrawer.banned"));
+  const submitName = (name: string) =>
+    pick &&
+    rename.mutate(
+      { id: u.id, device: pick.d.id, name },
+      {
+        onSuccess: (r) => {
+          toast.ok(r.name ? t("userDrawer.deviceRenamed", { name: r.name }) : t("userDrawer.deviceNameCleared"));
+          close();
+        },
+        onError: (e) => {
+          if (!(e instanceof ApiError && e.fields.name)) fail(e);
+        },
+      },
+    );
+  return { pick, setPick, close, unbind, ban, rename, renameError, confirmUnbind, confirmBan, submitName };
+}
+
+/** The dialogs of the picked bound device: to unbind it, to ban it and to rename it. */
+function DeviceDialogs({ actions }: { actions: DeviceActions }) {
+  const { pick, close, unbind, ban, rename, renameError, confirmUnbind, confirmBan, submitName } = actions;
+  return (
+    <>
       <Confirm
         open={pick?.act === "unbind"}
         onOpenChange={(v) => !v && close()}
@@ -175,19 +230,7 @@ function BoundDevices({ u }: { u: User }) {
         confirm={t("userDrawer.unbind")}
         danger
         loading={unbind.isPending}
-        onConfirm={() =>
-          pick &&
-          unbind.mutate(
-            { id: u.id, device: pick.d.id },
-            {
-              onSuccess: () => {
-                toast.ok(t("userDrawer.unbound", { name: deviceName(pick.d) }));
-                close();
-              },
-              onError: fail,
-            },
-          )
-        }
+        onConfirm={confirmUnbind}
       />
       <Confirm
         open={pick?.act === "ban"}
@@ -197,19 +240,7 @@ function BoundDevices({ u }: { u: User }) {
         confirm={t("userDrawer.ban")}
         danger
         loading={ban.isPending}
-        onConfirm={() =>
-          pick &&
-          ban.mutate(
-            { id: u.id, device: pick.d.id },
-            {
-              onSuccess: () => {
-                toast.ok(t("userDrawer.banned", { name: deviceName(pick.d) }));
-                close();
-              },
-              onError: fail,
-            },
-          )
-        }
+        onConfirm={confirmBan}
       />
       <NameDialog
         open={pick?.act === "rename"}
@@ -223,21 +254,7 @@ function BoundDevices({ u }: { u: User }) {
         optional
         error={renameError}
         loading={rename.isPending}
-        onSubmit={(name) =>
-          pick &&
-          rename.mutate(
-            { id: u.id, device: pick.d.id, name },
-            {
-              onSuccess: (r) => {
-                toast.ok(r.name ? t("userDrawer.deviceRenamed", { name: r.name }) : t("userDrawer.deviceNameCleared"));
-                close();
-              },
-              onError: (e) => {
-                if (!(e instanceof ApiError && e.fields.name)) fail(e);
-              },
-            },
-          )
-        }
+        onSubmit={submitName}
       />
     </>
   );

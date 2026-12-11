@@ -7,7 +7,8 @@ import { t } from "../../i18n";
 import { useUrlSearchText } from "../../lib/url-search";
 import type { AddonKind } from "../search";
 import type { AddonActions } from "./addons-installed";
-import { CatalogCard, CatalogSkeleton, toItem } from "./addons-catalog";
+import { CatalogCard, CatalogSkeleton } from "./addons-catalog";
+import { toItem } from "./addons-catalog-model";
 import { queuedIds, type Market } from "./market-common";
 import { KindChips, ShieldBanner } from "./market-parts";
 

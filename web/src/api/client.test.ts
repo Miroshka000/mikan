@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { t } from "../i18n";
-import { api, ApiError, errorText, setCsrf, unwrap, worthRetry } from "./client";
+import { api, ApiError, errorText, knownCodeText, setCsrf, unwrap, worthRetry } from "./client";
 
 // The client takes fetch when it is made: the panel's answers are given before it is imported.
 const panel = vi.hoisted(() => {
@@ -83,6 +83,79 @@ describe("a request the panel did not answer", () => {
     const e = await refused(new TypeError("Failed to fetch"));
     expect((e as ApiError).status).toBe(0);
     expect(errorText(e)).toBe(t("errors.network"));
+  });
+});
+
+describe("the text of an error the page does not handle itself", () => {
+  const failed = (status: number, body: object = {}, retryAfter = 0) => errorText(new ApiError(status, body, retryAfter));
+
+  it("is the generic one for an error that is not the API's", () => {
+    for (const e of [new Error("x"), "text", undefined, null, { status: 404 }]) expect(errorText(e)).toBe(t("errors.generic"));
+  });
+
+  it("says why a request got no answer", () => {
+    expect(failed(0, { detail: "timeout" })).toBe(t("errors.timeout"));
+    expect(failed(0, { detail: "aborted" })).toBe(t("errors.aborted"));
+    expect(failed(0, { detail: "network" })).toBe(t("errors.network"));
+    expect(failed(0, { detail: "tg_unreachable" })).toBe(t("errors.network"));
+    expect(failed(0)).toBe(t("errors.network"));
+  });
+
+  it("tells a panel out of free places from a node that is down", () => {
+    expect(failed(503, { detail: "no_free_slots" })).toBe(t("errors.noSlots"));
+    expect(failed(503, { detail: "tg_unreachable" })).toBe(t("errors.nodeDown"));
+    expect(failed(503)).toBe(t("errors.nodeDown"));
+  });
+
+  it("gives a refusal its code's text, and says the session is old for a code with none", () => {
+    expect(failed(403, { detail: "tg_unreachable" })).toBe(t("errors.api.tg_unreachable"));
+    expect(failed(403, { detail: "no_such_code" })).toBe(t("errors.forbidden"));
+    expect(failed(403)).toBe(t("errors.forbidden"));
+  });
+
+  it("says a thing is not found whatever its code", () => {
+    expect(failed(404, { detail: "tg_unreachable" })).toBe(t("errors.notFound"));
+    expect(failed(404)).toBe(t("errors.notFound"));
+  });
+
+  it("gives refused input the first field's error, else its code's text, else asks to check it", () => {
+    const fields = [
+      { location: "body.name", message: "name_in_use", value: "VLESS" },
+      { location: "body.port", message: "port_in_use", value: "Trojan" },
+    ];
+    for (const status of [400, 409, 422]) {
+      expect(failed(status, { detail: "tg_unreachable", errors: fields })).toBe(t("errors.api.name_in_use", { value: "VLESS" }));
+      // A field's empty error does not count, and the next field's is not looked for.
+      expect(failed(status, { detail: "tg_unreachable", errors: [{ location: "body.x", message: "" }, ...fields] })).toBe(t("errors.api.tg_unreachable"));
+      // An error with no field is no field's.
+      expect(failed(status, { detail: "tg_unreachable", errors: [{ message: "name_in_use" }] })).toBe(t("errors.api.tg_unreachable"));
+      expect(failed(status, { detail: "no_such_code" })).toBe(t("errors.checkInput"));
+      expect(failed(status)).toBe(t("errors.checkInput"));
+    }
+  });
+
+  it("says how long to wait, a minute when the panel did not say", () => {
+    expect(failed(429, {}, 30)).toBe(t("errors.tooMany", { s: 30 }));
+    expect(failed(429)).toBe(t("errors.tooMany", { s: 60 }));
+    expect(failed(429, {}, Number.NaN)).toBe(t("errors.tooMany", { s: 60 }));
+  });
+
+  it("gives any other status its code's text, else calls it the server's error", () => {
+    expect(failed(502, { detail: "tg_unreachable" })).toBe(t("errors.api.tg_unreachable"));
+    expect(failed(500, { detail: "no_such_code" })).toBe(t("errors.server"));
+    expect(failed(500)).toBe(t("errors.server"));
+    expect(failed(401)).toBe(t("errors.server"));
+  });
+});
+
+describe("the text of a code", () => {
+  it("is the dictionary's text of a code it has", () => {
+    expect(knownCodeText("tg_unreachable")).toBe(t("errors.api.tg_unreachable"));
+  });
+
+  it("is none for a code the dictionary lacks, and for no code at all", () => {
+    expect(knownCodeText("no_such_code")).toBeUndefined();
+    expect(knownCodeText("")).toBeUndefined();
   });
 });
 

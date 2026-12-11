@@ -74,6 +74,23 @@ export function parseStringList(raw: string): string[] {
   return out;
 }
 
+/** The options a select field offers: WebSocket cannot carry REALITY, so security drops it while the transport is ws. */
+export function selectFieldOptions(field: SchemaField, values: FieldValues): string[] {
+  return field.key === "security" && values.transport === "ws"
+    ? (field.options ?? []).filter((o) => o !== "reality")
+    : (field.options ?? []);
+}
+
+/** The option a select field shows: its value, else the schema's default, else the first option offered. */
+export function selectFieldValue(field: SchemaField, value: unknown, options: string[]): string {
+  return typeof value === "string" ? value : typeof field.default === "string" ? field.default : (options[0] ?? "");
+}
+
+/** Whether a bool field's switch is on: one on by default stays on until it is turned off. */
+export function boolFieldChecked(field: SchemaField, value: unknown): boolean {
+  return field.default === true ? value !== false : Boolean(value);
+}
+
 /** Normalizes form values into a clean payload matching the backend schema. */
 export function normalizeFieldsForSubmit(schema: ProtocolSchema, values: FieldValues, omitKeys?: ReadonlySet<string>): FieldValues {
   const out: FieldValues = {};
@@ -165,39 +182,54 @@ function normalizeOne(f: SchemaField, raw: unknown, omitKeys?: ReadonlySet<strin
     case "string":
     case "text":
     case "select":
-    case "secret": {
-      const s = typeof raw === "string" ? raw.trim() : "";
-      return s === "" ? undefined : s;
-    }
-    case "int": {
-      if (raw === "") return undefined;
-      const n = typeof raw === "number" ? raw : Number(raw);
-      if (!Number.isInteger(n)) return undefined;
-      if (n === 0) return f.min === 0 ? 0 : undefined;
-      return n;
-    }
-    case "bool": {
-      const b = Boolean(raw);
-      if (f.default === true) return b ? undefined : false;
-      return b ? true : undefined;
-    }
-    case "string_list": {
-      const list = Array.isArray(raw) ? raw.map((x) => String(x).trim()).filter(Boolean) : parseStringList(String(raw));
-      return list.length > 0 ? list : undefined;
-    }
-    case "object": {
-      if (!f.fields || typeof raw !== "object") return undefined;
-      const src = raw as FieldValues;
-      const obj: FieldValues = {};
-      const nextPrefix = prefix ? `${prefix}.${f.key}` : f.key;
-      for (const sub of f.fields) {
-        if (omitKeys?.has(`${nextPrefix}.${sub.key}`)) continue;
-        const val = normalizeOne(sub, src[sub.key], omitKeys, nextPrefix);
-        if (val !== undefined) obj[sub.key] = val;
-      }
-      return Object.keys(obj).length > 0 ? obj : undefined;
-    }
+    case "secret":
+      return normalizeString(raw);
+    case "int":
+      return normalizeInt(f, raw);
+    case "bool":
+      return normalizeBool(f, raw);
+    case "string_list":
+      return normalizeStringList(raw);
+    case "object":
+      return normalizeObject(f, raw, omitKeys, prefix);
   }
+}
+
+function normalizeString(raw: unknown): string | undefined {
+  const s = typeof raw === "string" ? raw.trim() : "";
+  return s === "" ? undefined : s;
+}
+
+function normalizeInt(f: SchemaField, raw: unknown): number | undefined {
+  if (raw === "") return undefined;
+  const n = typeof raw === "number" ? raw : Number(raw);
+  if (!Number.isInteger(n)) return undefined;
+  if (n === 0) return f.min === 0 ? 0 : undefined;
+  return n;
+}
+
+function normalizeBool(f: SchemaField, raw: unknown): boolean | undefined {
+  const b = Boolean(raw);
+  if (f.default === true) return b ? undefined : false;
+  return b ? true : undefined;
+}
+
+function normalizeStringList(raw: unknown): string[] | undefined {
+  const list = Array.isArray(raw) ? raw.map((x) => String(x).trim()).filter(Boolean) : parseStringList(String(raw));
+  return list.length > 0 ? list : undefined;
+}
+
+function normalizeObject(f: SchemaField, raw: NonNullable<unknown>, omitKeys: ReadonlySet<string> | undefined, prefix: string): FieldValues | undefined {
+  if (!f.fields || typeof raw !== "object") return undefined;
+  const src = raw as FieldValues;
+  const obj: FieldValues = {};
+  const nextPrefix = prefix ? `${prefix}.${f.key}` : f.key;
+  for (const sub of f.fields) {
+    if (omitKeys?.has(`${nextPrefix}.${sub.key}`)) continue;
+    const val = normalizeOne(sub, src[sub.key], omitKeys, nextPrefix);
+    if (val !== undefined) obj[sub.key] = val;
+  }
+  return Object.keys(obj).length > 0 ? obj : undefined;
 }
 
 /** Deterministic deep equality for comparing initial vs edited schema values. */
@@ -216,6 +248,12 @@ function sortKeys(v: unknown): unknown {
     return out;
   }
   return v;
+}
+
+/** Whether the form offers to generate the secret of the field with this key. */
+export function canGenerateFieldSecret(key: string): boolean {
+  // Do not offer client-side generation for X25519 keys (backend generates real X25519 keys when left blank).
+  return key === "obfs-password" || key === "password" || key === "key" || key === "psk";
 }
 
 /** Generates a random secret suitable for the field (hex token or base64 SS2022 key). */

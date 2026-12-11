@@ -34,6 +34,8 @@ import {
   withoutAssigned,
   withRule,
   withRuleOrder,
+  SS_CIPHERS,
+  type ExtSettings,
   type Group,
   type Outbound,
   type OutboundForm,
@@ -268,6 +270,94 @@ describe("an external proxy's form and body", () => {
   it("reads a saved proxy into the form", () => {
     const f = outboundForm(outbound({ type: "vless", ip_version: "dual", config: { tls: true, network: "grpc", service_name: "svc", alpn: ["h2"] } }));
     expect([f.security, f.transport, f.serviceName, f.alpn, f.ipVersion, f.port]).toEqual(["tls", "grpc", "svc", "h2", "", "1080"]);
+  });
+  it("starts a new proxy as socks5 and on, with nothing typed", () => {
+    expect(outboundForm()).toEqual({
+      name: "",
+      type: "socks5",
+      server: "",
+      port: "",
+      // ipVersionOf lets a missing version through as it is: IP_VERSIONS holds "".
+      ipVersion: undefined,
+      username: "",
+      secret: "",
+      clearSecret: false,
+      cipher: SS_CIPHERS[0],
+      security: "none",
+      sni: "",
+      alpn: "",
+      fingerprint: "",
+      publicKey: "",
+      shortID: "",
+      flow: "",
+      transport: "",
+      path: "",
+      host: "",
+      serviceName: "",
+      udp: false,
+      enabled: true,
+      note: "",
+    });
+  });
+  it("reads every setting of a saved proxy, of any type, and never its secret", () => {
+    const config: ExtSettings = {
+      username: "u",
+      cipher: "aes-256-gcm",
+      tls: true,
+      sni: "www.example.com",
+      alpn: ["h2", "http/1.1"],
+      fingerprint: "chrome",
+      reality_public_key: "key",
+      reality_short_id: "ab",
+      flow: "xtls-rprx-vision",
+      network: "ws",
+      path: "/ws",
+      host: "cdn.example.com",
+      service_name: "svc",
+      udp: true,
+    };
+    const saved = outbound({ name: "NL", type: "vless", server: "203.0.113.5", port: 443, ip_version: "ipv6-prefer", has_secret: true, enabled: false, note: "spare", config });
+    expect(outboundForm(saved)).toEqual({
+      name: "NL",
+      type: "vless",
+      server: "203.0.113.5",
+      port: "443",
+      ipVersion: "ipv6-prefer",
+      username: "u",
+      secret: "",
+      clearSecret: false,
+      cipher: "aes-256-gcm",
+      security: "reality",
+      sni: "www.example.com",
+      alpn: "h2, http/1.1",
+      fingerprint: "chrome",
+      publicKey: "key",
+      shortID: "ab",
+      flow: "xtls-rprx-vision",
+      transport: "ws",
+      path: "/ws",
+      host: "cdn.example.com",
+      serviceName: "svc",
+      udp: true,
+      enabled: false,
+      note: "spare",
+    });
+  });
+  it("takes REALITY by its key, TLS only when on, and ws or grpc alone for a transport", () => {
+    const form = (config: ExtSettings) => outboundForm(outbound({ type: "vless", config }));
+    expect(form({ tls: false, reality_public_key: "key" }).security).toBe("reality");
+    expect(form({ tls: true, reality_public_key: "" }).security).toBe("tls");
+    expect(form({ tls: false }).security).toBe("none");
+    expect(form({}).security).toBe("none");
+    expect(form({ network: "grpc" }).transport).toBe("grpc");
+    expect(form({ network: "tcp" }).transport).toBe("");
+    expect(form({ network: "h2" }).transport).toBe("");
+  });
+  it("keeps an empty cipher as saved, and a port 0, an unknown IP version or no settings at all as a new proxy's", () => {
+    const f = outboundForm(outbound({ port: 0, ip_version: "dual", config: { cipher: "", udp: false } }));
+    expect([f.port, f.ipVersion, f.cipher, f.udp]).toEqual(["", "", "", false]);
+    const bare = outboundForm(outbound({ config: undefined }));
+    expect([bare.cipher, bare.security, bare.transport, bare.alpn, bare.udp]).toEqual([SS_CIPHERS[0], "none", "", "", false]);
   });
 });
 

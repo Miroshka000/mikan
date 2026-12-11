@@ -7,12 +7,12 @@ import { Select } from "../../../components/select";
 import { SwitchRow } from "../../../components/switch";
 import { t } from "../../../i18n";
 import { commit, useDraft } from "../../../lib/draft";
-import { safeHref } from "../../../lib/url";
 import { fieldErrors } from "../../../lib/fields";
 import { FingerprintSelect } from "../../../components/fingerprint-select";
 import { ReissueRules } from "./reissue-rules";
 import { UnbindRulesEditor } from "./unbind-rules";
-import { useSaveSettings } from "./shared";
+import { useSaveSettings, type SaveSettings } from "./shared";
+import { shopLink, typedSubPort } from "./subscription-model";
 import { TITLE_VARS, unknownVars } from "../../../lib/title-vars";
 import { ownNode } from "../../../lib/local-node";
 
@@ -35,16 +35,12 @@ export function SubPortCard({ s }: { s: Schemas["SettingsView"] }) {
   const own = ownNode(nodes.data, localNode)?.id;
   // Who holds a port over TCP on the panel's own server.
   const holder = (p: number) => (inbounds.data ?? []).find((i) => i.node_id === own && i.enabled && i.network === "tcp" && i.port === String(p))?.name;
-  const value = Number(port);
-  const valid = port.trim() === "" || (Number.isInteger(value) && value >= 1 && value <= 65535);
-  const next = port.trim() === "" ? 0 : value;
+  const { valid, next } = typedSubPort(port);
   const changed = next !== (s.sub_port ?? 0);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (valid) save.mutate({ sub_port: next });
   };
-  const current = s.sub_port || s.panel_port;
-  const shopURL = payments?.enabled && payments.website && payments.allow_new && s.sub_base_url && safeHref(s.sub_base_url + "shop");
   return (
     <section className="card glass reveal" style={{ "--i": 1 } as React.CSSProperties}>
       <form onSubmit={submit} noValidate>
@@ -54,13 +50,7 @@ export function SubPortCard({ s }: { s: Schemas["SettingsView"] }) {
             {t("settings.subPortBusy", { port: s.sub_port, panel: s.panel_port })}
           </div>
         ) : null}
-        {s.sub_base_url ? (
-          <div className="panel-soft mb-4 p-3">
-            <div className="text-xs text-[var(--ink-500)]">{t("settings.subPortLinks")}</div>
-            <div className="mono truncate text-[13px]">{s.sub_base_url.replace(/[^/]+\/$/, "…")}</div>
-            {shopURL ? <a href={shopURL} className="mt-2 inline-block text-sm underline" target="_blank" rel="noopener noreferrer">{t("settings.webShop")}</a> : null}
-          </div>
-        ) : null}
+        {s.sub_base_url ? <SubLinks s={s} payments={payments} /> : null}
         <Field label={t("settings.subPortField")} htmlFor="s-sub-port" hint={t("settings.subPortHint", { panel: s.panel_port })} error={error ?? (valid ? undefined : t("settings.subPortInvalid"))}>
           <input
             id="s-sub-port"
@@ -72,35 +62,61 @@ export function SubPortCard({ s }: { s: Schemas["SettingsView"] }) {
             aria-invalid={!!error || !valid}
           />
         </Field>
-        <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label={t(localNode ? "settings.subPortQuick" : "settings.subPortQuickAlone")}>
-          {OPEN_PORTS.map((p) => {
-            const who = p === s.panel_port ? t("settings.subPortPanel") : holder(p);
-            return (
-              <button
-                key={p}
-                type="button"
-                className="chip"
-                aria-pressed={port === String(p)}
-                disabled={!!who}
-                title={p === s.panel_port ? t("errors.api.sub_port_panel") : who ? t("settings.subPortHeld", { name: who }) : undefined}
-                onClick={() => setPort(String(p))}
-              >
-                <span className="mono">{p}</span>
-                {who ? <span className="text-[var(--ink-400)]"> · {who}</span> : null}
-              </button>
-            );
-          })}
-        </div>
+        <QuickPorts panelPort={s.panel_port} port={port} setPort={setPort} holder={holder} withNode={!!localNode} />
         <p className="text-xs text-[var(--ink-500)]">{t(localNode ? "settings.subPortNote" : "settings.subPortNoteAlone")}</p>
-        <FormActions saving={save.isPending && save.variables?.sub_port === next} disabled={!changed || !valid}>
-          {s.sub_port ? (
-            <Button variant="ghost" loading={save.isPending && save.variables?.sub_port === 0} onClick={() => save.mutate({ sub_port: 0 })}>
-              {t("settings.subPortOff", { port: current === s.sub_port ? s.panel_port : current })}
-            </Button>
-          ) : null}
-        </FormActions>
+        <SubPortActions s={s} save={save} next={next} disabled={!changed || !valid} />
       </form>
     </section>
+  );
+}
+
+/** The ports of OPEN_PORTS, a tap each; one the panel or a protocol of its own node holds cannot be picked. */
+function QuickPorts({ panelPort, port, setPort, holder, withNode }: { panelPort: number; port: string; setPort: (port: string) => void; holder: (p: number) => string | undefined; withNode: boolean }) {
+  return (
+    <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label={t(withNode ? "settings.subPortQuick" : "settings.subPortQuickAlone")}>
+      {OPEN_PORTS.map((p) => {
+        const who = p === panelPort ? t("settings.subPortPanel") : holder(p);
+        return (
+          <button
+            key={p}
+            type="button"
+            className="chip"
+            aria-pressed={port === String(p)}
+            disabled={!!who}
+            title={p === panelPort ? t("errors.api.sub_port_panel") : who ? t("settings.subPortHeld", { name: who }) : undefined}
+            onClick={() => setPort(String(p))}
+          >
+            <span className="mono">{p}</span>
+            {who ? <span className="text-[var(--ink-400)]"> · {who}</span> : null}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Where the links lead now, their secret path hidden, and the shop at the same address. */
+function SubLinks({ s, payments }: { s: Schemas["SettingsView"]; payments: ReturnType<typeof usePaymentSettings>["data"] }) {
+  const shopURL = shopLink(payments, s.sub_base_url);
+  return (
+    <div className="panel-soft mb-4 p-3">
+      <div className="text-xs text-[var(--ink-500)]">{t("settings.subPortLinks")}</div>
+      <div className="mono truncate text-[13px]">{s.sub_base_url.replace(/[^/]+\/$/, "…")}</div>
+      {shopURL ? <a href={shopURL} className="mt-2 inline-block text-sm underline" target="_blank" rel="noopener noreferrer">{t("settings.webShop")}</a> : null}
+    </div>
+  );
+}
+
+/** The save of the port typed, and the way back to the panel's port for the links. */
+function SubPortActions({ s, save, next, disabled }: { s: Schemas["SettingsView"]; save: SaveSettings; next: number; disabled: boolean }) {
+  return (
+    <FormActions saving={save.isPending && save.variables?.sub_port === next} disabled={disabled}>
+      {s.sub_port ? (
+        <Button variant="ghost" loading={save.isPending && save.variables?.sub_port === 0} onClick={() => save.mutate({ sub_port: 0 })}>
+          {t("settings.subPortOff", { port: s.panel_port })}
+        </Button>
+      ) : null}
+    </FormActions>
   );
 }
 

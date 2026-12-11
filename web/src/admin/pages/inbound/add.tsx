@@ -1,159 +1,29 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { api, errorText, unwrap, type Inbound, type Preset, type ProtocolSchema, type Schemas } from "../../../api/client";
-import { useInboundSchema, useNodes, usePresets } from "../../../api/hooks";
+import type { Preset, ProtocolSchema, Schemas } from "../../../api/client";
+import { useNodes } from "../../../api/hooks";
 import { Drawer, DrawerFooter } from "../../../components/overlay";
 import { Refusals } from "../../../components/refusals";
-import { useToast } from "../../../components/toast";
 import { Button, Field, Pill, Segmented } from "../../../components/ui";
 import { t } from "../../../i18n";
-import { useFields } from "../../../lib/draft";
-import { useOpening } from "../../../lib/opening";
-import { formErrors, looseErrors, onFormError, withoutErrors } from "../../../lib/fields";
+import { looseErrors } from "../../../lib/fields";
 import { nodeLabel } from "../../../lib/node-label";
-import { ExitPicker, ExitWarning, exitHint, refreshExits } from "../node-cascade-exit";
+import { ExitPicker, ExitWarning, exitHint } from "../node-cascade-exit";
 import { useWarp } from "../node-warp";
-import {
-  REALITY_SITE_KEYS,
-  SHARED_PORT,
-  addErrorPaths,
-  addPlan,
-  onlyApps,
-  presetReality,
-  routerPortNote,
-  schemaReality,
-  sni443On,
-  sni443Possible,
-  type AddForm,
-  type AddKind,
-  type AddPlan,
-} from "./add-model";
-import { exitChangeNodes, type ExitRoute } from "./exit-state";
+import { REALITY_SITE_KEYS, SHARED_PORT, addErrorPaths, onlyApps, routerPortNote, type AddKind } from "./add-model";
+import { useAddEditor, type AddEditor } from "./add-state";
+import type { ExitRoute } from "./exit-state";
 import { SchemaForm } from "./schema-form";
-import { defaultFieldsForSchema, type FieldValues } from "./schema-model";
-import { Editor, LimitBadges, LimitNotes, ValidateResult, preloadEditor, presetSummary, presetTitle, useValidate } from "./shared";
+import { Editor, LimitBadges, LimitNotes, ValidateResult, presetSummary, presetTitle, type useValidate } from "./shared";
 import { RealitySite, Sni443Switch } from "./reality-site";
 
 type Node = Schemas["NodeInfo"];
 
-/** The form's fields past the protocol itself: the shared 443 (null: as the node suggests), the REALITY site and the way out. */
-const extrasOf = () => ({ sni443: null as boolean | null, dest: "", sni: "", route: { outbound: "direct" } as ExitRoute });
-
-/** What the add shows in its form: the server's refusals under the fields. */
-type AddFormSink = { setErrors: (errors: Record<string, string>) => void; resetValidate: () => void };
-
-/** An add: the POST, whether the node's SNI router is on, and the opening of the drawer it was made in. */
-type AddVars = { plan: AddPlan; router: boolean; at: number };
-
-/**
- * The add, and what each end of it does: the drawer closes on a protocol added; on a refusal
- * it stays as it was, with the refusal under its fields, to fix and try again. Only while the
- * opening it was made in lasts (useOpening): a slow add leaves alone a drawer opened since.
- */
-function useAdd(opening: { readonly current: number }, onClose: () => void, form: AddFormSink) {
-  const qc = useQueryClient();
-  const toast = useToast();
-  const added = (inbound: Inbound, { plan, router, at }: AddVars) => {
-    void refreshExits(qc, exitChangeNodes([{ node_id: inbound.node_id, after: plan.route }]));
-    const vars = { name: inbound.sub_name, port: inbound.port };
-    toast.ok(inbound.sni443 && router ? t("inbounds.addedShared", vars) : t("inbounds.addedOn", vars));
-    if (at === opening.current) onClose();
-  };
-  return useMutation({
-    mutationFn: ({ plan }: AddVars) => unwrap(api.POST("/api/v1/inbounds", { body: plan.post })),
-    onSuccess: added,
-    onError: (e, { at }) => {
-      if (at !== opening.current) {
-        toast.error(errorText(e));
-        return;
-      }
-      form.resetValidate();
-      onFormError(e, toast, (fields) => form.setErrors(formErrors(fields)));
-    },
-  });
-}
-
 /** A new protocol on `node` (open while it is set). */
 export function AddDrawer({ node, onClose }: { node: Node | null; onClose: () => void }) {
-  const presets = usePresets();
-  const schemas = useInboundSchema();
-  const validate = useValidate();
-  const { reset: resetValidate } = validate;
-  const open = !!node;
-  const nodeId = node?.id ?? 0;
-  const nodeRouter = !!node?.sni_router;
-  const nodeMode = node?.mode ?? "auto";
-  // The admin's picks; null takes what the node's mode and the schemas suggest, so data that
-  // arrives after the drawer opened fills the defaults without wiping a draft.
-  const [pickedKind, setPickedKind] = useState<AddKind | null>(null);
-  const [preset, setPreset] = useState<string>("vless_reality_xhttp");
-  const [pickedType, setPickedType] = useState<string | null>(null);
-  const [editedFields, setEditedFields] = useState<FieldValues | null>(null);
-  const [displayName, setDisplayName] = useState("");
-  const [port, setPort] = useState("");
-  const [config, setConfig] = useState("");
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [extra, setExtra, replaceExtra] = useFields(extrasOf);
-  const kind = pickedKind ?? (nodeMode === "auto" ? "preset" : "schema");
-  const protoType = pickedType ?? schemas.data?.[0]?.type ?? "vless";
-  const chosenSchema = schemas.data?.find((s) => s.type === protoType);
-  const chosenPreset = presets.data?.find((p) => p.id === preset);
-  const schemaFields = useMemo(() => editedFields ?? (chosenSchema ? defaultFieldsForSchema(chosenSchema) : {}), [editedFields, chosenSchema]);
-  const proto = kind === "preset" ? chosenPreset : kind === "schema" ? chosenSchema : undefined;
-  const possible = !!proto && sni443Possible(proto);
-  // An own config says itself whether it goes behind the router: the form leaves it be.
-  const sni443 = kind === "custom" ? undefined : sni443On(possible, nodeRouter, extra.sni443);
-  const reality = kind === "preset" ? !!chosenPreset && presetReality(chosenPreset) : kind === "schema" && !!chosenSchema && schemaReality(chosenSchema.type, schemaFields);
-
-  useEffect(() => {
-    if (!open) return;
-    setPickedKind(null);
-    setPickedType(null);
-    setEditedFields(null);
-    setPort("");
-    setDisplayName("");
-    setErrors({});
-    setConfig(t("inbounds.customSkeleton"));
-    replaceExtra(extrasOf());
-    resetValidate();
-  }, [open, resetValidate, replaceExtra]);
-
-  useEffect(() => {
-    if (kind === "custom" && open) preloadEditor();
-  }, [kind, open]);
-
-  const clearErrors = (...keys: string[]) => setErrors(withoutErrors(...keys));
-
-  const selectProtoType = (typ: string) => {
-    setPickedType(typ);
-    setEditedFields(null);
-    setErrors({});
-  };
-
-  const editConfig = (v: string) => {
-    setConfig(v);
-    clearErrors("config");
-    validate.reset();
-  };
-
-  const opening = useOpening(node);
-  const create = useAdd(opening, onClose, { setErrors, resetValidate });
-
-  const form: AddForm = { kind, preset, schema: chosenSchema, fields: schemaFields, config, displayName, port, reality, dest: extra.dest, sni: extra.sni, sni443, route: extra.route };
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    const plan = addPlan(form, nodeId);
-    if (!plan) return;
-    if ("errors" in plan) {
-      setErrors(plan.errors);
-      return;
-    }
-    create.mutate({ plan, router: nodeRouter, at: opening.current });
-  };
-
+  const ed = useAddEditor(node, onClose);
+  const { kind, nodeId, extra, setExtra, errors, create } = ed;
   return (
     <Drawer
-      open={open}
+      open={ed.open}
       onOpenChange={(v) => !v && onClose()}
       title={t("inbounds.newTitle")}
       meta={node ? t("inbounds.newOn", { name: nodeLabel(node) }) : kind === "custom" ? t("inbounds.customMeta") : t("inbounds.newMeta")}
@@ -163,81 +33,111 @@ export function AddDrawer({ node, onClose }: { node: Node | null; onClose: () =>
         </DrawerFooter>
       }
     >
-      <form id="add-inbound" onSubmit={submit} className="pt-5" noValidate>
-        <Refusals list={looseErrors(errors, addErrorPaths(form))} />
-        <div className="mb-4">
-          <Segmented<AddKind>
-            block
-            label={t("inbounds.addKindLabel")}
-            value={kind}
-            onChange={(v) => {
-              setPickedKind(v);
-              setErrors({});
-            }}
-            options={[
-              { value: "preset", label: t("inbounds.addKindPreset") },
-              { value: "schema", label: t("inbounds.addKindSchema") },
-              { value: "custom", label: t("inbounds.addKindCustom") },
-            ]}
-          />
-        </div>
+      <form id="add-inbound" onSubmit={ed.submit} className="pt-5" noValidate>
+        <Refusals list={looseErrors(errors, addErrorPaths(ed.form))} />
+        <ProtocolChoice ed={ed} />
 
-        {kind === "preset" ? <PresetChoice presets={presets.data} value={preset} onChange={setPreset} /> : null}
-        {kind === "schema" ? (
-          <SchemaChoice schemas={schemas.data} value={protoType} onChange={selectProtoType} chosen={chosenSchema} name={displayName} onName={setDisplayName} error={errors.display_name} />
-        ) : null}
-
-        <PortField
-          kind={kind}
-          value={port}
-          onChange={(v) => {
-            setPort(v);
-            clearErrors("port");
-          }}
-          error={errors.port}
-          sni443={!!sni443}
-          router={nodeRouter}
-          proto={proto}
-        />
-        {possible && sni443 !== undefined ? (
-          <Sni443Switch className="mb-2" on={sni443} router={nodeRouter} setErrors={setErrors} onChange={setExtra.sni443} />
-        ) : null}
-        {reality ? (
-          <RealitySite
-            id="in"
-            nodeId={nodeId}
-            dest={extra.dest}
-            sni={extra.sni}
-            errors={errors}
-            setErrors={setErrors}
-            onChange={(dest, sni) => {
-              setExtra.dest(dest);
-              setExtra.sni(sni);
-            }}
-          />
-        ) : null}
+        <ListenFields ed={ed} />
         <AddExit
           nodeId={nodeId}
-          open={open}
+          open={ed.open}
           route={extra.route}
           error={errors.exit_node_id}
           onChange={(route) => {
             setExtra.route(route);
-            clearErrors("exit_node_id");
+            ed.clearErrors("exit_node_id");
           }}
         />
 
-        {kind === "schema" && chosenSchema ? (
-          <div className="mt-2">
-            <SchemaForm schema={chosenSchema} values={schemaFields} onChange={setEditedFields} errors={errors} omitKeys={reality ? REALITY_SITE_KEYS : undefined} />
-          </div>
-        ) : null}
-
-        {kind === "custom" ? (
-          <CustomConfig value={config} onChange={editConfig} error={errors.config} validate={validate} onValidate={() => validate.mutate({ config, node_id: nodeId, port: port.trim() || undefined })} />
-        ) : null}
+        <ProtocolSettings ed={ed} />
       </form>
     </Drawer>
+  );
+}
+
+/** Where the protocol listens: its port, behind the node's shared 443 or not, and the REALITY site it masks as. */
+function ListenFields({ ed }: { ed: AddEditor }) {
+  const { kind, nodeId, nodeRouter, sni443, extra, setExtra, errors, setErrors } = ed;
+  return (
+    <>
+      <PortField
+        kind={kind}
+        value={ed.port}
+        onChange={(v) => {
+          ed.setPort(v);
+          ed.clearErrors("port");
+        }}
+        error={errors.port}
+        sni443={!!sni443}
+        router={nodeRouter}
+        proto={ed.proto}
+      />
+      {ed.possible && sni443 !== undefined ? (
+        <Sni443Switch className="mb-2" on={sni443} router={nodeRouter} setErrors={setErrors} onChange={setExtra.sni443} />
+      ) : null}
+      {ed.reality ? (
+        <RealitySite
+          id="in"
+          nodeId={nodeId}
+          dest={extra.dest}
+          sni={extra.sni}
+          errors={errors}
+          setErrors={setErrors}
+          onChange={(dest, sni) => {
+            setExtra.dest(dest);
+            setExtra.sni(sni);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+/** What is added: a preset, a protocol of the schemas with its name in subscriptions, or an own config. */
+function ProtocolChoice({ ed }: { ed: AddEditor }) {
+  const { kind, errors } = ed;
+  return (
+    <>
+      <div className="mb-4">
+        <Segmented<AddKind>
+          block
+          label={t("inbounds.addKindLabel")}
+          value={kind}
+          onChange={(v) => {
+            ed.setPickedKind(v);
+            ed.setErrors({});
+          }}
+          options={[
+            { value: "preset", label: t("inbounds.addKindPreset") },
+            { value: "schema", label: t("inbounds.addKindSchema") },
+            { value: "custom", label: t("inbounds.addKindCustom") },
+          ]}
+        />
+      </div>
+
+      {kind === "preset" ? <PresetChoice presets={ed.presets} value={ed.preset} onChange={ed.setPreset} /> : null}
+      {kind === "schema" ? (
+        <SchemaChoice schemas={ed.schemas} value={ed.protoType} onChange={ed.selectProtoType} chosen={ed.chosenSchema} name={ed.displayName} onName={ed.setDisplayName} error={errors.display_name} />
+      ) : null}
+    </>
+  );
+}
+
+/** The protocol's own settings under the form: a schema's fields, or the template of an own config and its check. */
+function ProtocolSettings({ ed }: { ed: AddEditor }) {
+  const { kind, chosenSchema, errors, validate, config } = ed;
+  return (
+    <>
+      {kind === "schema" && chosenSchema ? (
+        <div className="mt-2">
+          <SchemaForm schema={chosenSchema} values={ed.schemaFields} onChange={ed.setEditedFields} errors={errors} omitKeys={ed.reality ? REALITY_SITE_KEYS : undefined} />
+        </div>
+      ) : null}
+
+      {kind === "custom" ? (
+        <CustomConfig value={config} onChange={ed.editConfig} error={errors.config} validate={validate} onValidate={() => validate.mutate({ config, node_id: ed.nodeId, port: ed.port.trim() || undefined })} />
+      ) : null}
+    </>
   );
 }
 

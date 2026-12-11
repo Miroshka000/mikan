@@ -1,10 +1,10 @@
 name: lint
 
 # Linters on what a change brings: a pull request is measured against its base, a push to
-# dev against the commit dev was at before it (scripts/lint/base.sh). What the code had
-# when a rule came is not reported until someone touches it; for ESLint that is
-# web/eslint-suppressions.json. The rolling pull request from dev into main is skipped:
-# every push it brings was linted on its way into dev.
+# dev against the commit dev was at before it (scripts/lint/base.sh). For the Go linters,
+# what the code had when a rule came is not reported until someone touches it. ESLint has
+# no such baseline: all of web/src passes it. The rolling pull request from dev into main
+# is skipped: every push it brings was linted on its way into dev.
 #
 # Every action is pinned to a commit and every tool to the sha256 of its release archive,
 # as in ci.yml, so that a moved tag cannot change what runs.

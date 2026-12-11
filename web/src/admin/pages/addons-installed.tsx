@@ -9,10 +9,11 @@ import { Confirm } from "../../components/overlay";
 import { StaleNotice } from "../../components/query";
 import { useToast } from "../../components/toast";
 import { Button, EmptyState, Pill, Skeleton } from "../../components/ui";
-import { t, tMaybe, type Key } from "../../i18n";
+import { t, type Key } from "../../i18n";
 import { localized } from "../../lib/localized";
 import type { AddonKind } from "../search";
 import { Group, Item, Row, RowMenu, type State } from "./addon-row";
+import { botError, botOrphaned, botSub, installedLoad, marketGroups } from "./addons-installed-model";
 import { StorageRow } from "./addons-storage";
 import { useInstallMarket, useInstallPayment, useRemoveAddon, useRequested } from "./market-dialogs";
 import { KIND_ICONS, botStatus, entryOf, hasPages, installMarket, installPayment, marketName, marketReady, pagesPath, paymentState, queuedIds, sourceLabel, unofficial, type BotPhase, type Market, type MarketEntry, type MarketInstalled } from "./market-common";
@@ -47,43 +48,16 @@ export function InstalledTab({ market, pay, act }: { market: UseQueryResult<Mark
   const selling = usePaymentSettings().data?.enabled;
   const queued = queuedIds(m, p);
   const ready = marketReady(m);
-  const bots = m?.installed.filter((a) => a.kind === "bot" || a.id === slot) ?? [];
-  const others = m?.installed.filter((a) => !bots.includes(a)) ?? [];
-  const loading = (!m && !market.isError) || (!p && !pay.isError);
-  const empty = !!m && !!p && m.installed.length === 0 && p.installed.length === 0;
-  const stale = (market.isError && !!m) || (pay.isError && !!p);
+  const { bots, others } = marketGroups(m, slot);
+  const { loading, empty, stale } = installedLoad(market, pay);
   return (
     <>
-      {stale ? (
-        <StaleNotice
-          onRetry={() => {
-            void market.refetch();
-            void pay.refetch();
-          }}
-          retrying={market.isFetching || pay.isFetching}
-        />
-      ) : null}
-      {market.isError && !m ? <LoadError text={t("addons.loadMarketFailed")} error={market.error} onRetry={() => void market.refetch()} retrying={market.isFetching} /> : null}
-      {pay.isError && !p ? <LoadError text={t("addons.loadPaymentsFailed")} error={pay.error} onRetry={() => void pay.refetch()} retrying={pay.isFetching} /> : null}
-      {m?.installed
-        .filter((a) => a.origin?.revoked)
-        .map((a) => (
-          <ShieldBanner key={a.id} tone="err">
-            {t("market.revokedInstalled", { name: marketName(a.id, m), reason: a.origin?.revoked ?? "" })}
-          </ShieldBanner>
-        ))}
+      <LoadNotices market={market} pay={pay} stale={stale} />
+      <RevokedBanners m={m} />
       <Updates m={m} p={p} ready={ready} queued={queued} />
-      {tg?.enabled && slotView && !slotView.addon && !slotView.auto ? <NoBotBanner m={m} ready={ready} queued={queued} act={act} /> : null}
+      {botOrphaned(tg, slotView) ? <NoBotBanner m={m} ready={ready} queued={queued} act={act} /> : null}
       {loading ? <GroupSkeleton /> : null}
-      {empty ? (
-        <section className="card glass reveal">
-          <EmptyState icon={PackagePlus} title={t("market.empty")} text={t("addons.emptyInstalled")}>
-            <Button variant="primary" onClick={() => act.catalog()}>
-              {t("addons.openCatalog")}
-            </Button>
-          </EmptyState>
-        </section>
-      ) : null}
+      {empty ? <NothingInstalled onCatalog={() => act.catalog()} /> : null}
       {m && bots.length ? (
         <Group title={t("addons.groupBot")} i={1}>
           {bots.map((a) => (
@@ -105,11 +79,65 @@ export function InstalledTab({ market, pay, act }: { market: UseQueryResult<Mark
           ))}
         </Group>
       ) : null}
-      <Group title={t("addons.groupBuiltin")} i={4}>
-        <TorrentRow />
-        <FiltersRow />
-        <StorageRow />
-      </Group>
+      <BuiltinGroup />
+    </>
+  );
+}
+
+/** Nothing installed yet: the way to the catalog. */
+function NothingInstalled({ onCatalog }: { onCatalog: () => void }) {
+  return (
+    <section className="card glass reveal">
+      <EmptyState icon={PackagePlus} title={t("market.empty")} text={t("addons.emptyInstalled")}>
+        <Button variant="primary" onClick={onCatalog}>
+          {t("addons.openCatalog")}
+        </Button>
+      </EmptyState>
+    </section>
+  );
+}
+
+/** The tools built into the panel, installed always. */
+function BuiltinGroup() {
+  return (
+    <Group title={t("addons.groupBuiltin")} i={4}>
+      <TorrentRow />
+      <FiltersRow />
+      <StorageRow />
+    </Group>
+  );
+}
+
+/** A list shown from before because its last read failed, or one not read at all: each with a retry. */
+function LoadNotices({ market, pay, stale }: { market: UseQueryResult<Market>; pay: ReturnType<typeof useAddons>; stale: boolean }) {
+  return (
+    <>
+      {stale ? (
+        <StaleNotice
+          onRetry={() => {
+            void market.refetch();
+            void pay.refetch();
+          }}
+          retrying={market.isFetching || pay.isFetching}
+        />
+      ) : null}
+      {market.isError && !market.data ? <LoadError text={t("addons.loadMarketFailed")} error={market.error} onRetry={() => void market.refetch()} retrying={market.isFetching} /> : null}
+      {pay.isError && !pay.data ? <LoadError text={t("addons.loadPaymentsFailed")} error={pay.error} onRetry={() => void pay.refetch()} retrying={pay.isFetching} /> : null}
+    </>
+  );
+}
+
+/** Each installed addon mikan revoked, with the reason, over the lists. */
+function RevokedBanners({ m }: { m: Market | undefined }) {
+  return (
+    <>
+      {m?.installed
+        .filter((a) => a.origin?.revoked)
+        .map((a) => (
+          <ShieldBanner key={a.id} tone="err">
+            {t("market.revokedInstalled", { name: marketName(a.id, m), reason: a.origin?.revoked ?? "" })}
+          </ShieldBanner>
+        ))}
     </>
   );
 }
@@ -253,55 +281,22 @@ function botState(holds: boolean, slot: string | undefined, tg: Telegram | undef
 }
 
 function BotRow({ a, m, tg, slot, ready, queued, act }: { a: MarketInstalled; m: Market; tg: Telegram | undefined; slot: string | undefined; ready: boolean; queued: boolean; act: AddonActions }) {
-  const qc = useQueryClient();
-  const toast = useToast();
   const [give, setGive] = useState(false);
   const name = marketName(a.id, m);
   const entry = entryOf(a.id, m);
   const holds = !!slot && slot === a.id;
   const canHold = slot !== undefined && !holds && a.granted.includes("bot");
-  const hand = useMutation({
-    mutationFn: () => unwrap(api.PUT("/api/v1/telegram/bot-addon", { body: { addon: a.id } })),
-    onSuccess: (v) => {
-      qc.setQueryData(qk.botSlot, v);
-      void qc.invalidateQueries({ queryKey: qk.telegram });
-      setGive(false);
-      toast.ok(t("addons.giveBotDone", { name }));
-    },
-    onError: (e) => toast.error(errorText(e)),
-  });
-  const sub = [
-    holds && tg?.bot ? `@${tg.bot.username}` : t(`market.kind.${a.kind}`),
-    holds && tg ? t("addons.subsN", { n: tg.linked }) : null,
-    a.version ? `v${a.version}` : sourceLabel(a),
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  const error = holds && tg?.enabled && tg.error ? (tMaybe(`telegram.err.${tg.error}`) ?? tg.error) : null;
+  const hand = useHandBot(a.id, name, () => setGive(false));
   const holder = slot ? marketName(slot, m) : "";
   return (
     <Row
       icon={Bot}
       name={name}
       marks={<AddonMarks a={a} entry={entry} queued={queued} />}
-      sub={sub}
-      error={error}
+      sub={botSub(a, holds, tg)}
+      error={botError(holds, tg)}
       state={botState(holds, slot, tg)}
-      actions={
-        <>
-          {canHold ? (
-            <Button size="sm" onClick={() => setGive(true)} disabled={queued}>
-              <Send size={16} aria-hidden /> {t("addons.giveBot")}
-            </Button>
-          ) : null}
-          <OpenPagesLink a={a} name={name} />
-          {holds || a.id === OFFICIAL_BOT ? (
-            <Link to="/addons/telegram" search={{ tab: "connect" }} className="btn btn-glass btn-sm">
-              {t("addons.configure")}
-            </Link>
-          ) : null}
-        </>
-      }
+      actions={<BotActions a={a} name={name} holds={holds} canHold={canHold} queued={queued} onGive={() => setGive(true)} />}
       menu={
         <>
           <MarketMenu a={a} name={name} entry={entry} ready={ready} queued={queued} act={act} removeNote={holds || !slot ? t("addons.removeBotText") : undefined}>
@@ -323,6 +318,41 @@ function BotRow({ a, m, tg, slot, ready, queued, act }: { a: MarketInstalled; m:
         </>
       }
     />
+  );
+}
+
+/** Hands the panel's bot to the addon id: it answers in the bot from then on. */
+function useHandBot(id: string, name: string, onDone: () => void) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  return useMutation({
+    mutationFn: () => unwrap(api.PUT("/api/v1/telegram/bot-addon", { body: { addon: id } })),
+    onSuccess: (v) => {
+      qc.setQueryData(qk.botSlot, v);
+      void qc.invalidateQueries({ queryKey: qk.telegram });
+      onDone();
+      toast.ok(t("addons.giveBotDone", { name }));
+    },
+    onError: (e) => toast.error(errorText(e)),
+  });
+}
+
+/** A bot addon's buttons: the bot handed to it, its pages, and the bot's settings while it holds the bot (or is the official one). */
+function BotActions({ a, name, holds, canHold, queued, onGive }: { a: MarketInstalled; name: string; holds: boolean; canHold: boolean; queued: boolean; onGive: () => void }) {
+  return (
+    <>
+      {canHold ? (
+        <Button size="sm" onClick={onGive} disabled={queued}>
+          <Send size={16} aria-hidden /> {t("addons.giveBot")}
+        </Button>
+      ) : null}
+      <OpenPagesLink a={a} name={name} />
+      {holds || a.id === OFFICIAL_BOT ? (
+        <Link to="/addons/telegram" search={{ tab: "connect" }} className="btn btn-glass btn-sm">
+          {t("addons.configure")}
+        </Link>
+      ) : null}
+    </>
   );
 }
 

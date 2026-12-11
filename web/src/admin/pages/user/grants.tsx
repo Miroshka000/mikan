@@ -12,7 +12,7 @@ import { Button, Field, Pill, Segmented, Skeleton } from "../../../components/ui
 import { t } from "../../../i18n";
 import { bytes, dateShort, days as daysText, GiB } from "../../../lib/format";
 import { isLifetimeDays, isTrafficGB, LIFETIME_DAYS_PRESETS, parseDecimal } from "../../../lib/validate";
-import { targetName, type Lifetime } from "../packages";
+import { targetName, type Lifetime } from "../packages-model";
 import { Select } from "../../../components/select";
 
 type Grant = Schemas["GrantView"];

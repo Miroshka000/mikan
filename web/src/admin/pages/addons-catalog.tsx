@@ -1,102 +1,43 @@
 import type { UseQueryResult } from "@tanstack/react-query";
 import { Download, ExternalLink, Search, Star, Store, Wallet } from "lucide-react";
-import { errorText, type Schemas } from "../../api/client";
+import { errorText } from "../../api/client";
 import type { useAddons } from "../../api/hooks";
 import { Button, EmptyState, ErrorState, Pill, Skeleton } from "../../components/ui";
 import { t } from "../../i18n";
 import { num } from "../../lib/format";
-import { localized } from "../../lib/localized";
 import { safeHref } from "../../lib/url";
 import { useUrlSearchText } from "../../lib/url-search";
 import { ADDON_KINDS, type AddonKind } from "../search";
+import { actionLabel, catalogItems, catalogLoad, kindLabel, searchItems, type Item } from "./addons-catalog-model";
 import type { AddonActions } from "./addons-installed";
 import { useInstallMarket, useInstallPayment, permLabel } from "./market-dialogs";
-import { KIND_ICONS, actsAsAdmin, marketReady, queuedIds, sortPermissions, unofficial, type Kind, type Market, type MarketEntry } from "./market-common";
+import { KIND_ICONS, actsAsAdmin, marketReady, queuedIds, sortPermissions, unofficial, type Market } from "./market-common";
 import { KindChips, OriginMark } from "./market-parts";
-
-type ItemKind = Kind | "payment";
-
-/** One entry of either catalog, as a card shows it. */
-export type Item = {
-  id: string;
-  kind: ItemKind;
-  name: string;
-  text: string;
-  version: string;
-  homepage: string;
-  installed: boolean;
-  update: boolean;
-  /** Protocol 2 only: what it asks for, and the entry the approval shows. */
-  market?: MarketEntry;
-};
-
-const KIND_ORDER: ItemKind[] = ["bot", "payment", "ui", "generic"];
-
-function kindLabel(k: ItemKind): string {
-  return k === "payment" ? t("addons.kindPayment") : t(`market.kind.${k}`);
-}
-
-export function toItem(e: Schemas["AddonCatalogEntry"] | MarketEntry, kind: ItemKind, market?: MarketEntry): Item {
-  return { id: e.id, kind, name: localized(e.name, e.id), text: localized(e.description, ""), version: e.version, homepage: e.homepage, installed: e.installed, update: e.update, market };
-}
 
 /**
  * Both catalogs in one grid, the payment methods and the addons of protocol 2: searched and
  * filtered by kind (both kept in the URL), each card with what installing it means.
  */
-export function CatalogTab({
-  market,
-  pay,
-  act,
-  q,
-  kind,
-  onSearch,
-}: {
-  market: UseQueryResult<Market>;
-  pay: ReturnType<typeof useAddons>;
-  act: AddonActions;
-  q: string;
-  kind: AddonKind | undefined;
-  onSearch: (next: { q?: string; kind?: AddonKind }) => void;
-}) {
+export function CatalogTab({ market, pay, act, q, kind, onSearch }: CatalogTabProps) {
   const m = market.data;
   const p = pay.data;
   const { text, setText, clear } = useUrlSearchText(q, (next) => onSearch({ q: next.trim() ? next : undefined }));
 
-  const payFailed = (pay.isError && !p) || !!p?.catalog_error;
-  const marketFailed = (market.isError && !m) || !!m?.catalog_error;
-  const loading = (!p && !pay.isError) || (!m && !market.isError);
+  const { payFailed, marketFailed, loading } = catalogLoad(market, pay);
   const retry = () => {
     void pay.refetch();
     void market.refetch();
   };
   const queued = queuedIds(m, p);
-  const items: Item[] = [...(p?.catalog ?? []).map((e) => toItem(e, "payment")), ...(m?.catalog ?? []).map((e) => toItem(e, e.kind, e))].sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || a.name.localeCompare(b.name));
-  const needle = q.trim().toLowerCase();
-  const found = needle ? items.filter((i) => [i.name, i.text, i.id, kindLabel(i.kind), i.market?.origin?.title ?? ""].some((s) => s.toLowerCase().includes(needle))) : items;
+  const items = catalogItems(m, p);
+  const found = searchItems(items, q);
   const shown = kind ? found.filter((i) => i.kind === kind) : found;
   const counts = (k?: AddonKind) => (k ? found.filter((i) => i.kind === k).length : found.length);
 
   return (
     <>
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <KindChips kinds={ADDON_KINDS} value={kind} count={counts} loading={loading} onChange={(k) => onSearch({ kind: k })} />
-        <label className="search-field lg:max-w-[360px]">
-          <Search size={16} aria-hidden />
-          <input type="search" placeholder={t("addons.searchPlaceholder")} value={text} onChange={(e) => setText(e.target.value)} aria-label={t("addons.searchLabel")} />
-        </label>
-      </div>
-      {payFailed !== marketFailed && !loading ? (
-        <div className="banner warn flex-wrap" role="status">
-          <span className="min-w-[min(100%,240px)] flex-1">
-            {payFailed ? t("addons.partialPayments") : t("addons.partialMarket")}
-            {pay.isError && !p ? ` ${errorText(pay.error)}` : market.isError && !m ? ` ${errorText(market.error)}` : ""}
-          </span>
-          <Button size="sm" loading={pay.isFetching || market.isFetching} onClick={retry}>
-            {t("common.retry")}
-          </Button>
-        </div>
-      ) : null}
+      <CatalogSearch kind={kind} count={counts} loading={loading} onKind={(k) => onSearch({ kind: k })} text={text} setText={setText} />
+      {payFailed !== marketFailed && !loading ? <PartialBanner market={market} pay={pay} payFailed={payFailed} onRetry={retry} /> : null}
       {loading ? (
         <CatalogSkeleton />
       ) : payFailed && marketFailed ? (
@@ -108,18 +49,12 @@ export function CatalogTab({
           <EmptyState icon={Store} title={t("addons.catalogEmpty")} text={t("market.catalogEmptyText")} />
         </section>
       ) : shown.length === 0 ? (
-        <section className="card glass">
-          <EmptyState search title={t("addons.nothingFound")} text={t("addons.nothingFoundText")}>
-            <Button
-              onClick={() => {
-                clear();
-                onSearch({ q: undefined, kind: undefined });
-              }}
-            >
-              {t("addons.resetSearch")}
-            </Button>
-          </EmptyState>
-        </section>
+        <NothingFound
+          onReset={() => {
+            clear();
+            onSearch({ q: undefined, kind: undefined });
+          }}
+        />
       ) : (
         <ul className="addon-catalog" aria-label={t("addons.tabs.catalog")}>
           {shown.map((i, n) => (
@@ -128,6 +63,54 @@ export function CatalogTab({
         </ul>
       )}
     </>
+  );
+}
+
+type CatalogTabProps = {
+  market: UseQueryResult<Market>;
+  pay: ReturnType<typeof useAddons>;
+  act: AddonActions;
+  q: string;
+  kind: AddonKind | undefined;
+  onSearch: (next: { q?: string; kind?: AddonKind }) => void;
+};
+
+/** The kinds to filter the catalogs by, each with how many it holds, and the search over them. */
+function CatalogSearch({ kind, count, loading, onKind, text, setText }: { kind: AddonKind | undefined; count: (k?: AddonKind) => number; loading: boolean; onKind: (k?: AddonKind) => void; text: string; setText: (text: string) => void }) {
+  return (
+    <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+      <KindChips kinds={ADDON_KINDS} value={kind} count={count} loading={loading} onChange={onKind} />
+      <label className="search-field lg:max-w-[360px]">
+        <Search size={16} aria-hidden />
+        <input type="search" placeholder={t("addons.searchPlaceholder")} value={text} onChange={(e) => setText(e.target.value)} aria-label={t("addons.searchLabel")} />
+      </label>
+    </div>
+  );
+}
+
+/** Nothing of the catalogs matches the search or the kind: the way back to all of it. */
+function NothingFound({ onReset }: { onReset: () => void }) {
+  return (
+    <section className="card glass">
+      <EmptyState search title={t("addons.nothingFound")} text={t("addons.nothingFoundText")}>
+        <Button onClick={onReset}>{t("addons.resetSearch")}</Button>
+      </EmptyState>
+    </section>
+  );
+}
+
+/** One catalog failed and the other did not: which one is missing, the error of its read when that failed, and a retry of both. */
+function PartialBanner({ market, pay, payFailed, onRetry }: { market: UseQueryResult<Market>; pay: ReturnType<typeof useAddons>; payFailed: boolean; onRetry: () => void }) {
+  return (
+    <div className="banner warn flex-wrap" role="status">
+      <span className="min-w-[min(100%,240px)] flex-1">
+        {payFailed ? t("addons.partialPayments") : t("addons.partialMarket")}
+        {pay.isError && !pay.data ? ` ${errorText(pay.error)}` : market.isError && !market.data ? ` ${errorText(market.error)}` : ""}
+      </span>
+      <Button size="sm" loading={pay.isFetching || market.isFetching} onClick={onRetry}>
+        {t("common.retry")}
+      </Button>
+    </div>
   );
 }
 
@@ -155,12 +138,10 @@ export function CatalogCard({ item: i, index, m, p, queued, act }: { item: Item;
   const install = useInstallPayment();
   const update = useInstallMarket();
   const Icon = i.kind === "payment" ? Wallet : KIND_ICONS[i.kind];
-  const href = safeHref(i.homepage);
   const e = i.market;
   // An addon mikan revoked installs no more, from the registry or from a source of its repository.
   const blocked = i.kind === "payment" ? !p?.supported : !marketReady(m) || !!e?.origin?.revoked;
   const busy = install.isPending || update.isPending;
-  const repo = safeHref(e?.origin?.repo);
   const act1 = () => {
     if (!e) install.mutate(i.id);
     // Code mikan has not looked at goes in only through the dialog that asks the admin to
@@ -182,64 +163,88 @@ export function CatalogCard({ item: i, index, m, p, queued, act }: { item: Item;
         </div>
       </div>
       {i.text ? <p className="addon-card-text">{i.text}</p> : null}
-      <div className="flex flex-wrap items-center gap-1">
-        {e?.origin ? (
-          <OriginMark origin={e.origin} />
-        ) : (
-          <span className="tag">{t("addons.official")}</span>
-        )}
-        {e ? (
-          <span title={e.permissions.length ? sortPermissions(e.permissions).map(permLabel).join(", ") : undefined}>
-            <Pill tone={actsAsAdmin(e.permissions) ? "warn" : "off"}>{t("addons.permsBadge", { n: e.permissions.length })}</Pill>
-          </span>
-        ) : null}
-        {e?.stars ? (
-          <span className="inline-flex items-center gap-1 text-xs text-[var(--ink-500)]" title={t("market.stars")}>
-            <Star size={12} aria-hidden /> <span className="num">{num(e.stars)}</span>
-          </span>
-        ) : null}
-        {e?.downloads ? (
-          <span className="inline-flex items-center gap-1 text-xs text-[var(--ink-500)]" title={t("market.downloads")}>
-            <Download size={12} aria-hidden /> <span className="num">{num(e.downloads)}</span>
-          </span>
-        ) : null}
-        {repo ? (
-          <a className="link-btn ml-1 inline-flex items-center gap-1 text-xs" href={repo} target="_blank" rel="noopener noreferrer">
-            {t("market.repo")} <ExternalLink size={12} aria-hidden />
-          </a>
-        ) : null}
-        {href && href !== repo ? (
-          <a className="link-btn ml-1 inline-flex items-center gap-1 text-xs" href={href} target="_blank" rel="noopener noreferrer">
-            {t("addons.homepage")} <ExternalLink size={12} aria-hidden />
-          </a>
-        ) : null}
-      </div>
-      <div className="addon-card-foot">
-        {i.installed && !i.update ? (
-          <>
-            <Pill tone="ok">{t("addons.installed")}</Pill>
-            {i.kind === "payment" ? (
-              <Button size="sm" onClick={() => act.payment(i.id)}>
-                {t("addons.configure")}
-              </Button>
-            ) : null}
-          </>
-        ) : (
-          <>
-            {i.installed ? <Pill tone={e?.wider ? "warn" : "off"}>{e?.wider ? t("market.widerReady") : t("market.updateReady")}</Pill> : <span />}
-            <Button
-              size="sm"
-              variant={i.installed ? "glass" : "primary"}
-              loading={busy || queued}
-              disabled={blocked}
-              onClick={act1}
-              aria-label={`${i.installed ? (e?.wider ? t("addons.reviewPerms") : t("addons.update")) : t("addons.install")}: ${i.name}`}
-            >
-              {queued ? t("addons.queued") : i.installed ? (e?.wider ? t("addons.reviewPerms") : t("addons.update")) : t("addons.install")}
-            </Button>
-          </>
-        )}
-      </div>
+      <CardFacts item={i} />
+      <CardFoot item={i} busy={busy} queued={queued} blocked={blocked} onAction={act1} act={act} />
     </li>
+  );
+}
+
+/** Whose the addon is, how many permissions it asks for, its stars and downloads, and its links. */
+function CardFacts({ item: i }: { item: Item }) {
+  const e = i.market;
+  const href = safeHref(i.homepage);
+  const repo = safeHref(e?.origin?.repo);
+  return (
+    <div className="flex flex-wrap items-center gap-1">
+      {e?.origin ? (
+        <OriginMark origin={e.origin} />
+      ) : (
+        <span className="tag">{t("addons.official")}</span>
+      )}
+      {e ? <PermsPill perms={e.permissions} /> : null}
+      {e?.stars ? (
+        <span className="inline-flex items-center gap-1 text-xs text-[var(--ink-500)]" title={t("market.stars")}>
+          <Star size={12} aria-hidden /> <span className="num">{num(e.stars)}</span>
+        </span>
+      ) : null}
+      {e?.downloads ? (
+        <span className="inline-flex items-center gap-1 text-xs text-[var(--ink-500)]" title={t("market.downloads")}>
+          <Download size={12} aria-hidden /> <span className="num">{num(e.downloads)}</span>
+        </span>
+      ) : null}
+      {repo ? (
+        <a className="link-btn ml-1 inline-flex items-center gap-1 text-xs" href={repo} target="_blank" rel="noopener noreferrer">
+          {t("market.repo")} <ExternalLink size={12} aria-hidden />
+        </a>
+      ) : null}
+      {href && href !== repo ? (
+        <a className="link-btn ml-1 inline-flex items-center gap-1 text-xs" href={href} target="_blank" rel="noopener noreferrer">
+          {t("addons.homepage")} <ExternalLink size={12} aria-hidden />
+        </a>
+      ) : null}
+    </div>
+  );
+}
+
+/** How many permissions the addon asks for, a warning when they make it as good as an admin; their names in the hint. */
+function PermsPill({ perms }: { perms: string[] }) {
+  return (
+    <span title={perms.length ? sortPermissions(perms).map(permLabel).join(", ") : undefined}>
+      <Pill tone={actsAsAdmin(perms) ? "warn" : "off"}>{t("addons.permsBadge", { n: perms.length })}</Pill>
+    </span>
+  );
+}
+
+/** An installed addon's mark with a payment method's settings, or the button that installs the addon, updates it or shows what its new build asks for. */
+function CardFoot({ item: i, busy, queued, blocked, onAction, act }: { item: Item; busy: boolean; queued: boolean; blocked: boolean; onAction: () => void; act: AddonActions }) {
+  const wider = i.market?.wider;
+  const action = actionLabel(i);
+  return (
+    <div className="addon-card-foot">
+      {i.installed && !i.update ? (
+        <>
+          <Pill tone="ok">{t("addons.installed")}</Pill>
+          {i.kind === "payment" ? (
+            <Button size="sm" onClick={() => act.payment(i.id)}>
+              {t("addons.configure")}
+            </Button>
+          ) : null}
+        </>
+      ) : (
+        <>
+          {i.installed ? <Pill tone={wider ? "warn" : "off"}>{wider ? t("market.widerReady") : t("market.updateReady")}</Pill> : <span />}
+          <Button
+            size="sm"
+            variant={i.installed ? "glass" : "primary"}
+            loading={busy || queued}
+            disabled={blocked}
+            onClick={onAction}
+            aria-label={`${action}: ${i.name}`}
+          >
+            {queued ? t("addons.queued") : action}
+          </Button>
+        </>
+      )}
+    </div>
   );
 }

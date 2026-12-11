@@ -1,13 +1,11 @@
 import { Field } from "../../../components/ui";
 import { t } from "../../../i18n";
-import { batchRange, hasNumber } from "./model";
+import { batchRange, hasNumber, type Errors } from "./model";
 
 /** How many clients a batch makes at most, and the first number it may start from: the API's
  * limits (domain.MaxBatch, the body's maximum of start). */
 export const MAX_BATCH = 500;
 export const MAX_START = 999_999_999;
-
-type Errors = Partial<Record<string, string>>;
 
 /** A whole number typed in a field: anything but digits is dropped as it is typed. */
 function DigitsField({ id, label, hint, error, value, onChange }: { id: string; label: string; hint?: string; error?: string; value: string; onChange: (v: string) => void }) {

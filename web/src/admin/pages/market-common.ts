@@ -33,6 +33,14 @@ export function serverQueue(m: Market | undefined, p: Payments | undefined) {
   return m?.queue ?? p?.queue ?? [];
 }
 
+/** A list as its query has it: the data once it came, and whether the last read failed. */
+export type ListRead<T> = { data: T | undefined; isError: boolean };
+
+/** One of the two lists has not come yet and its read has not failed. */
+export function stillLoading(market: ListRead<Market>, pay: ListRead<Payments>): boolean {
+  return (!market.data && !market.isError) || (!pay.data && !pay.isError);
+}
+
 /**
  * What an install sends beside the permissions: for an unofficial addon, the admin's word that
  * they take the risk (every install and every update), and the author's new key they compared.
