@@ -7035,7 +7035,7 @@
         "additionalProperties": false,
         "properties": {
           "apps": {
-            "description": "Приложения, которым подключение попадает в подписку: mihomo, xray, singbox, stash, other; smproxy, когда из приложений без своего семейства его получает только SMProxy (Mieru)",
+            "description": "Приложения, которым подключение попадает в подписку: mihomo, xray, singbox, stash, other; smproxy, когда из приложений без своего семейства его получает только SMProxy (Mieru, ShadowQUIC, Hysteria2 с Gecko)",
             "items": {
               "type": "string"
             },
@@ -7295,7 +7295,7 @@
             "type": "boolean"
           },
           "smproxy": {
-            "description": "Кроме Clash-приложений подключение получает SMProxy: из приложений без своего семейства только он (Mieru, по своей ссылке mierus://)",
+            "description": "Кроме Clash-приложений подключение получает SMProxy: из приложений без своего семейства только он (Mieru по ссылке mierus://, ShadowQUIC и Hysteria2 с Gecko по ссылкам SMProxy)",
             "type": "boolean"
           },
           "sni443_possible": {

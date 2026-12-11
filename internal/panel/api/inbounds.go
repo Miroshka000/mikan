@@ -42,7 +42,7 @@ type InboundView struct {
 	Status      string         `json:"status" enum:"ok,error,unknown"`
 	Error       string         `json:"error,omitempty"`
 	UpdatedAt   time.Time      `json:"updated_at"`
-	Apps        []string       `json:"apps" doc:"Приложения, которым подключение попадает в подписку: mihomo, xray, singbox, stash, other; smproxy, когда из приложений без своего семейства его получает только SMProxy (Mieru)"`
+	Apps        []string       `json:"apps" doc:"Приложения, которым подключение попадает в подписку: mihomo, xray, singbox, stash, other; smproxy, когда из приложений без своего семейства его получает только SMProxy (Mieru, ShadowQUIC, Hysteria2 с Gecko)"`
 	Shared      bool           `json:"shared,omitempty" doc:"Один ключ на всех: учёт, лимиты и отключение по пользователям не работают"`
 	NodeCert    bool           `json:"node_cert,omitempty" doc:"Работает на сертификате ноды (Hysteria2, TUIC, AnyTLS, TrustTunnel, VLESS TLS): с самоподписанным в sing-box приложениях не появится"`
 	HostALPN    []string       `json:"host_alpn" doc:"ALPN, которые можно задать адресам для клиентов: у QUIC — из ALPN самого подключения, у TLS по TCP — h2 и http/1.1, без TLS ноды — ничего"`

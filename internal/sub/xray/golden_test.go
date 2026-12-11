@@ -29,15 +29,21 @@ func TestGoldenURIs(t *testing.T) {
 
 // The share links SMProxy gets of a user with an inbound of each kind the default presets
 // leave out: Mieru's link as well (apps.App.MieruLink), none of the protocols only Clash
-// profiles carry.
+// profiles carry. Its desktop build 432 gets ShadowQUIC's link and Gecko on Hysteria2's
+// (apps.App.QUICLinks); Android, whose first build with them SMProxy does not name, neither.
 func TestGoldenURIsSMProxy(t *testing.T) {
-	v := subtest.EveryTypeVariant
-	v.App = apps.DetectApp("SMProxy/3.0.75/602-Android")
-	links, _, err := Links(v.User().Proxies())
-	if err != nil {
-		t.Fatal(err)
+	for file, ua := range map[string]string{
+		".smproxy.uri.txt":         "SMProxy/3.0.75/602-Android",
+		".smproxy-desktop.uri.txt": "SMProxy/2.1.0/432-Windows",
+	} {
+		v := subtest.EveryTypeVariant
+		v.App = apps.DetectApp(ua)
+		links, _, err := Links(v.User().Proxies())
+		if err != nil {
+			t.Fatal(err)
+		}
+		subtest.Golden(t, v.Name+file, []byte(links+"\n"))
 	}
-	subtest.Golden(t, v.Name+".smproxy.uri.txt", []byte(links+"\n"))
 }
 
 // The xray JSON profile of every user in every mode, each of its configs checked by xray.

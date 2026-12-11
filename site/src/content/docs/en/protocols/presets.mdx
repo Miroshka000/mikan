@@ -20,11 +20,11 @@ The protocols clients use to reach your nodes are in the **Servers** section, on
 | CDN · VLESS · XHTTP | 2083/tcp | through a CDN (Cloudflare, Yandex and others), since 0.5.2.0, see [Behind a CDN](/mikan/en/protocols/cdn/) |
 | CDN · VLESS · XHTTP · GET | 2087/tcp | for CDNs that do not pass POST to the origin: data in a header, since 0.5.2.0 |
 | Hysteria2 | 443/udp | QUIC, a port range can be set |
-| Hysteria2 · Gecko | 2443/udp | Hysteria2 with Gecko obfuscation, Clash apps only |
+| Hysteria2 · Gecko | 2443/udp | Hysteria2 with Gecko obfuscation, Clash apps and SMProxy |
 | TUIC v5 | 8443/udp | |
 | AnyTLS | 2083/tcp | |
 | TrustTunnel | 4443/tcp | Clash apps only; answers a request without a key with 407, so a scanner can tell it is a proxy |
-| ShadowQUIC | 4443/udp | Clash apps only |
+| ShadowQUIC | 4443/udp | Clash apps and SMProxy |
 | Mieru | 5443/tcp | Clash apps and SMProxy |
 | Shadowsocks-2022 | 6443/tcp | a key per client (AES methods), UDP inside TCP |
 | Sudoku | 7443/tcp | one key for everyone, Clash apps only |
@@ -61,7 +61,7 @@ The subscription detects the app and sends it only what it can run. The connecti
 | Shadowsocks-2022 | yes | yes | yes |
 | Sudoku, Snell | yes | | |
 
-SMProxy gets Mieru too: it runs an Xray core of its own and takes a Mieru server as Mieru's simple link (`mierus://`). The other Xray apps and link apps do not get it.
+SMProxy gets Mieru too: it runs an Xray core of its own and takes a Mieru server as Mieru's simple link (`mierus://`). It also gets ShadowQUIC and Hysteria2 with Gecko as its own links, from Windows and Linux build 432 and Apple build 511; Android does not get them until SMProxy names its first build with them. The other Xray apps and link apps get none of the three.
 
 A Clash app gets the newer protocols only if it reports a recent enough core version: for example, Gecko needs mihomo 1.19.26+ and ShadowQUIC 1.19.29+. If the app doesn't report a version, these protocols are not sent to it.
 
@@ -72,7 +72,7 @@ The **Configure** button opens the tabs "Main", "Masking" (XHTTP only) and "Conf
 - **Name in the subscription**: how the connection is named in apps.
 - **Port**. For Hysteria2 you can set a range, for example `20000-20099`: clients hop between ports, so blocking a single port is pointless. Open the whole range for UDP in the firewall. A range is at most 1000 ports: the node opens a socket on each port. A node on a core older than Citrus 1.0.0-beta.4 also runs a server of its own on each port, about 120 KB of memory. A hundred ports is enough. A wider range set before 0.5.3.0 keeps working, and the protocol's card warns about it.
 - **Camouflage site (REALITY)**: `www.microsoft.com:443` by default. The buttons are "Check" and "Find near the server" (looks for sites in the same /24 network as the node). If the panel has a domain, you can pick your own domain; since 0.5.3.0 the panel's domain or the subscriptions' domain typed by hand (`domain:443`) on the panel's own node means the same, the panel's HTTPS asked for by that name. If an IP is given instead of a name, the "Site domain (SNI)" field is required.
-- **Obfuscation** for Hysteria2: Salamander or Gecko. Gecko cuts the QUIC handshake into pieces of random size with padding, against DPI that recognizes QUIC by packet sizes. Only Clash apps on mihomo 1.19.26+ receive it, so keep a plain Hysteria2 next to it.
+- **Obfuscation** for Hysteria2: Salamander or Gecko. Gecko cuts the QUIC handshake into pieces of random size with padding, against DPI that recognizes QUIC by packet sizes. Only Clash apps on mihomo 1.19.26+ and SMProxy's builds that run it receive it, so keep a plain Hysteria2 next to it.
 - **TLS fingerprint**: as in the settings (Chrome by default), Chrome, Firefox, Safari, iOS, Android, Edge, 360, QQ, a random browser, or "Own…" with any uTLS profile name, for example `chrome120`. The shared default is set in **Settings → Subscription**. Hysteria2 and TUIC have no fingerprint.
 - **Way out to the internet**: direct, [WARP](/mikan/en/nodes/warp/) or [via a node](/mikan/en/nodes/cascades/).
 - **Server group**: the group decides which traffic the protocol spends: the main one, a limit of its own, none, or it is not included in the plan. A protocol in no group spends the main traffic. See [Server groups and traffic packages](/mikan/en/billing/pools/).
