@@ -10,8 +10,8 @@ import (
 	"mikan/internal/panel/domain"
 )
 
-// Hysteria2 with Gecko over the admin API: the preset goes to mihomo apps alone, and a
-// plain Hysteria2 switches its obfuscation both ways, keeping its password.
+// Hysteria2 with Gecko over the admin API: the preset goes to mihomo apps and SMProxy alone
+// (#407), and a plain Hysteria2 switches its obfuscation both ways, keeping its password.
 func TestGeckoOverHTTP(t *testing.T) {
 	h := newHarness(t)
 	if err := domain.Seed(t.Context(), h.st, h.now); err != nil {
@@ -33,7 +33,7 @@ func TestGeckoOverHTTP(t *testing.T) {
 	resp, body := h.do(http.MethodPost, api, map[string]any{"preset": "hysteria2_gecko"}, csrf)
 	var g view
 	if resp.StatusCode != http.StatusCreated || json.Unmarshal(body, &g) != nil || g.Obfs == nil || *g.Obfs != "gecko" ||
-		len(g.Apps) != 1 || g.Apps[0] != "mihomo" || g.Name != "hysteria2-gecko" {
+		!geckoApps(g.Apps) || g.Name != "hysteria2-gecko" {
 		t.Fatalf("gecko preset: %d %s", resp.StatusCode, body)
 	}
 
@@ -54,7 +54,7 @@ func TestGeckoOverHTTP(t *testing.T) {
 	path := api + "/" + strconv.FormatInt(hy.ID, 10)
 	resp, body = h.do(http.MethodPatch, path, map[string]any{"obfs": "gecko"}, csrf)
 	var sw view
-	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &sw) != nil || *sw.Obfs != "gecko" || len(sw.Apps) != 1 {
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &sw) != nil || *sw.Obfs != "gecko" || !geckoApps(sw.Apps) {
 		t.Fatalf("to gecko: %d %s", resp.StatusCode, body)
 	}
 	resp, body = h.do(http.MethodPatch, path, map[string]any{"obfs": "salamander"}, csrf)
@@ -70,4 +70,9 @@ func TestGeckoOverHTTP(t *testing.T) {
 			}
 		}
 	}
+}
+
+// geckoApps: Gecko is mihomo's own, and SMProxy takes it by its link (#407).
+func geckoApps(apps []string) bool {
+	return len(apps) == 2 && apps[0] == "mihomo" && apps[1] == "smproxy"
 }
