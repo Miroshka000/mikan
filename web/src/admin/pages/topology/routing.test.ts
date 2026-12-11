@@ -288,7 +288,7 @@ describe("the ways out a rule's select offers", () => {
     const at = { rule: p.rules[1]!, profile: p };
     const started = performance.now();
     const refused = g.servers.filter((n) => ruleIssue(g, EMPTY_DRAFT, l, NO_RULES, at, { kind: "node", id: n.id }));
-    expect(performance.now() - started).toBeLessThan(1500);
+    expect(performance.now() - started).toBeLessThan(500);
     expect(refused).toEqual([]);
   });
 });

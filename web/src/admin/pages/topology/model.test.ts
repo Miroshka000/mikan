@@ -200,23 +200,30 @@ describe("checkThrough", () => {
     ]);
     expect(at1(...ladder)).toBe("exit_too_long");
   });
-  it("is moved by no rules of a relay whose own chains pass with them: those of a relay an apply makes need no judging", () => {
+  it("is moved by no rules of a relay whose own chains pass with them", () => {
     // Small maps drawn at random, the same each run: node n's rule ways, where checkThrough
-    // passes n with them (takeRules), change no node's verdict.
+    // passes n with them (takeRules), change no node's verdict. About two relays in five go on
+    // to another node, the rest straight out, and now and then a line near MAX_CHAIN hops
+    // brings length verdicts in. The high bits of the generator: its low ones repeat.
     let seed = 1;
     const pick = (k: number) => {
       seed = (seed * 1664525 + 1013904223) >>> 0;
-      return 1 + (seed % k);
+      return 1 + ((seed >>> 16) % k);
     };
+    let kept = 0;
     for (let round = 0; round < 3000; round++) {
       const k = 3 + pick(12);
-      const g = graph(k, [], Object.fromEntries(Array.from({ length: k }, (_, i) => [i + 1, pick(k)])));
-      const saved = Array.from({ length: pick(k) }, (): Edge => [pick(k), pick(k)]);
+      const relays = Object.fromEntries(Array.from({ length: k }, (_, i) => [i + 1, pick(5) <= 2 ? pick(k) : 0]).filter(([, to]) => to !== 0));
+      const g = graph(k, [], relays);
+      const saved = Array.from({ length: pick(3) - 1 }, (): Edge => [pick(k), pick(k)]);
+      if (round % 10 === 0 && k > MAX_CHAIN) saved.push(...line(1, MAX_CHAIN - 2));
       const n = pick(k);
       const taken = ways(...saved, ...Array.from({ length: pick(2) }, (): Edge => [n, pick(k)]));
       if (checkThrough(g, EMPTY_DRAFT, taken, n)) continue;
+      kept++;
       for (const m of g.servers) expect([m.id, checkThrough(g, EMPTY_DRAFT, taken, m.id)]).toEqual([m.id, checkThrough(g, EMPTY_DRAFT, ways(...saved), m.id)]);
     }
+    expect(kept).toBeGreaterThan(1000);
   });
   it("counts the chains of the ways into the node, and into the nodes before it", () => {
     // 1 → 2 → 3 by the relays; node 3's rule leads into a chain of MAX_CHAIN-3 hops: counted
