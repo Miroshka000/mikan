@@ -444,30 +444,22 @@ export function chainDeps(g: Graph, d: Draft, start: number | undefined): Change
 }
 
 /** Node n has no relay yet, as its cascade was read: the first call that names it as an exit, or sets its transit, makes one. */
-const noRelay = (g: Graph, n: number) => g.cascades.has(n) && !g.cascades.get(n)?.relay;
+export const noRelay = (g: Graph, n: number) => g.cascades.has(n) && !g.cascades.get(n)?.relay;
 
 /**
  * The transits of `nodes` in the order they are set: far end first, each once the chain after
- * it is as drafted, but a node without a relay after the drafted transits into it. The first of
- * them makes its relay, and a new relay takes the node's rules unless a loop or too long a
- * chain comes of it (takeRules in internal/panel/domain/relay_route.go): judged with the ways
- * into it there, as drafted, rather than before them.
+ * it is as drafted. A relay the apply makes has its rules pinned around these calls
+ * (pinnedRelays in apply.ts), so the order does not decide them.
  */
-function transitOrder(g: Graph, d: Draft, nodes: readonly number[]): number[] {
+function farEndFirst(g: Graph, d: Draft, nodes: readonly number[]): number[] {
   const want = new Set(nodes);
-  const into = new Map<number, number[]>();
-  for (const n of nodes) {
-    const to = relayNext(g, d, n);
-    if (to !== undefined && noRelay(g, to)) append(into, to, n);
-  }
   const seen = new Set<number>();
   const out: number[] = [];
   const visit = (n: number) => {
     if (seen.has(n)) return;
     seen.add(n);
-    into.get(n)?.forEach(visit);
     const next = relayNext(g, d, n);
-    if (next !== undefined && !noRelay(g, next)) visit(next);
+    if (next !== undefined) visit(next);
     if (want.has(n)) out.push(n);
   };
   nodes.forEach(visit);
@@ -495,7 +487,7 @@ function inboundsStep(group: readonly Source[], r: Route, after: ChangeKey[]): S
  * relays' routes go: it checks a route to another node against the chain as it is at that
  * moment. First everything that leaves to the internet or WARP (nothing is checked, and a
  * link that goes leaves no loop behind), then the transits to other nodes and those of the
- * nodes without a relay (transitOrder), then the protocols to other nodes, one call per exit
+ * nodes without a relay, far end first (farEndFirst), then the protocols to other nodes, one call per exit
  * node, and last the IP version of a node whose transit stays. A step lists the transits it
  * goes through: when one of them fails, it waits. The order follows the relays' routes alone,
  * not the ways their rules add: a step those ways get refused goes again after the others
@@ -514,7 +506,7 @@ export function planApply(g: Graph, d: Draft): Step[] {
     if (group.length) steps.push(inboundsStep(group, { outbound }, []));
   }
   for (const s of transits) if (leaving(s)) steps.push(relayStep(g, d, s.node, to(s)));
-  const ordered = transitOrder(g, d, transits.filter((s) => !leaving(s)).map((s) => s.node));
+  const ordered = farEndFirst(g, d, transits.filter((s) => !leaving(s)).map((s) => s.node));
   for (const node of ordered) steps.push(relayStep(g, d, node, relayRoute(g, d, node)));
   const exits = [...new Set(protocols.filter((s) => to(s).outbound === "node").map((s) => to(s).exit_node_id))];
   for (const exit of exits) {

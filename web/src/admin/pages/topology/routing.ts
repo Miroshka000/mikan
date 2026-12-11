@@ -166,12 +166,26 @@ export function transitRule(m: RuleMatch): boolean {
 
 /**
  * The relay of node n takes the node's rules for the traffic of other nodes. A node without a
- * relay has none to take them: the relay an apply makes for it takes them only when they bring
- * no loop and no chain too long (takeRules in internal/panel/domain/relay_route.go), and rules
- * taken so change no verdict the page gives, since every chain they lengthen or close runs
- * through the node, where that check judged it. So the page leaves them out.
+ * relay has none to take them: the apply makes its relay with them off and turns them on last,
+ * when they bring no loop and no chain too long on the drafted graph (pinnedRelays in apply.ts,
+ * as takeRules in internal/panel/domain/relay_route.go judges a new relay), and rules taken so
+ * change no verdict the page gives, since every chain they lengthen or close runs through the
+ * node, where that check judged it. So the page leaves them out.
  */
 const takesRules = (g: Graph, n: number): boolean => g.cascades.get(n)?.relay?.rules === true;
+
+/** For each node that `keep` takes and the profiles run on, where its enabled transit rules lead under the rules' draft, the node itself never. */
+export function ruleWays(layer: Layer, rd: RuleDraft, keep: (n: number) => boolean): TransitRules {
+  const out = new Map<number, number[]>();
+  for (const p of layer.profiles) {
+    const to = p.rules.filter((r) => r.enabled && transitRule(r.match)).flatMap((r) => targetNodes(layer, ruleTargetOf(rd, r)));
+    for (const n of runsOn(p).filter(keep)) {
+      const ways = [...new Set([...(out.get(n) ?? []), ...to])].filter((x) => x !== n);
+      if (ways.length) out.set(n, ways);
+    }
+  }
+  return out;
+}
 
 /**
  * The routing's part of the transit graph under the rules' draft (loadTransit in
@@ -182,15 +196,7 @@ const takesRules = (g: Graph, n: number): boolean => g.cascades.get(n)?.relay?.r
  * the server refuses, the page may name the other one.
  */
 export function transitEdges(g: Graph, layer: Layer, rd: RuleDraft): TransitRules {
-  const out = new Map<number, number[]>();
-  for (const p of layer.profiles) {
-    const to = p.rules.filter((r) => r.enabled && transitRule(r.match)).flatMap((r) => targetNodes(layer, ruleTargetOf(rd, r)));
-    for (const n of runsOn(p).filter((x) => takesRules(g, x))) {
-      const ways = [...new Set([...(out.get(n) ?? []), ...to])].filter((x) => x !== n);
-      if (ways.length) out.set(n, ways);
-    }
-  }
-  return out;
+  return ruleWays(layer, rd, (n) => takesRules(g, n));
 }
 
 /** A rule of the layer, in its profile. */

@@ -372,15 +372,17 @@ describe("planApply", () => {
     // In the servers' order the first call would come back to 1 and be refused.
     expect(serverTakes(g, [...steps].reverse())).toBe(false);
   });
-  it("sets the transit of a node without a relay after the drafted transits into it: the first of them makes its relay", () => {
-    // 2 and 3 have none yet. A new relay takes its node's rules unless a loop or too long a chain
-    // comes of it: judged with the ways into it there, as drafted.
+  it("sets the transits of nodes without a relay far end first too, each waiting for the chain after it", () => {
+    // 2 and 3 have none yet: their own calls make them, their rules pinned around the apply
+    // (pinnedRelays in apply.ts), so the order need not wait for the ways into them.
     const g = buildGraph([node(1), node(2), node(3), node(4)], [], new Map([[1, cascade()], [2, { exits: [] }], [3, { exits: [] }], [4, cascade()]]));
     const d = set(g, set(g, set(g, EMPTY_DRAFT, relayKey(3), toNode(4)), relayKey(2), toNode(3)), relayKey(1), toNode(2));
-    expect(kinds(planApply(g, d))).toEqual(["relay 1→2", "relay 2→3", "relay 3→4"]);
+    const steps = planApply(g, d);
+    expect(kinds(steps)).toEqual(["relay 3→4", "relay 2→3", "relay 1→2"]);
+    expect(steps[2]!.after).toContain(relayKey(2));
     // Straight out too: a node without a relay has no link to drop first.
     const warp = set(g, set(g, EMPTY_DRAFT, relayKey(2), { outbound: "warp" }), relayKey(1), toNode(2));
-    expect(kinds(planApply(g, warp))).toEqual(["relay 1→2", "relay 2→warp"]);
+    expect(kinds(planApply(g, warp))).toEqual(["relay 2→warp", "relay 1→2"]);
   });
   it("sends the protocols that go one way in one call", () => {
     const g = graph(3, [inbound(10, 1), inbound(11, 2), inbound(12, 1)]);

@@ -1,5 +1,6 @@
 // Applying a draft: the rules of the server's routing whose new way out names no node, the calls
-// planApply orders, then the other rules, one after another, each answer put into the cache at
+// planApply orders, then the other rules, the relays the apply makes made first with their rules
+// off and turned on last where they may be (pinnedRelays), one after another, each answer put into the cache at
 // once, and what failed kept with its error. The server judges each call against what the calls
 // before it left: one refused for a loop or too long a chain goes again after the others. A step
 // that goes through a transit whose own change failed waits; everything else still goes. The run
@@ -10,8 +11,8 @@ import { qk, routingActions } from "../../../api/hooks";
 import { routeFields } from "../inbound/exit-state";
 import { cascadeIPPatch } from "../nodes/ipv6-fields";
 import { ruleInput, withRule, type Profile } from "../server-routing/model";
-import { draftSize, pickDraft, planApply, touchedNodes, type ChangeKey, type Draft, type Graph, type Step } from "./model";
-import { pickRules, planRules, ruleOf, ruleTouchedNodes, type Layer, type RuleDraft, type RuleKey, type RuleStep } from "./routing";
+import { draftSize, noRelay, pickDraft, planApply, touchedNodes, transitChecker, type ChangeKey, type Draft, type Graph, type Step } from "./model";
+import { pickRules, planRules, ruleOf, ruleTouchedNodes, ruleWays, targetNodes, transitEdges, type Layer, type RuleDraft, type RuleKey, type RuleStep } from "./routing";
 
 /** A call that has not answered by then counts as failed: the button must not spin forever. */
 const CALL_TIMEOUT_MS = 30_000;
@@ -25,8 +26,8 @@ export type DraftKey = ChangeKey | RuleKey;
 /** What an apply sends: the cascade's draft over its graph, and the rules' over the routing (none while it is not read). */
 export type Sent = { graph: Graph; draft: Draft; layer: Layer | null; rules: RuleDraft };
 
-/** How an apply sends its calls: a step of the cascade's draft, and a rule with its new way out. */
-export type Senders = { route: (s: Step) => Promise<void>; rule: (s: RuleStep) => Promise<void> };
+/** How an apply sends its calls: a step of the cascade's draft, a rule with its new way out, and whether a node's relay takes its rules. */
+export type Senders = { route: (s: Step) => Promise<void>; rule: (s: RuleStep) => Promise<void>; relayRules: (node: number, on: boolean) => Promise<void> };
 
 export type Applied = {
   /** The part of the cascade's draft the server took. */
@@ -76,6 +77,13 @@ async function sendRule(qc: QueryClient, step: RuleStep): Promise<void> {
   qc.setQueryData<Profile[]>(qk.routingProfiles, (old) => (old ? withRule(old, rule) : old));
 }
 
+/** Whether node's relay takes its rules (pinnedRelays); the PATCH makes the relay when it has none, and answers its cascade. */
+async function sendRelayRules(qc: QueryClient, node: number, rules: boolean): Promise<void> {
+  const signal = AbortSignal.timeout(CALL_TIMEOUT_MS);
+  const view = await unwrap(api.PATCH("/api/v1/nodes/{id}/cascade", { params: { path: { id: node } }, body: { rules }, signal }));
+  qc.setQueryData(qk.cascade(node), view);
+}
+
 function stepError(e: unknown): string {
   // A call of several protocols names the one that stopped it.
   const name = e instanceof ApiError ? e.values.exit_node_id : undefined;
@@ -94,12 +102,42 @@ type Call = { keys: readonly DraftKey[]; after: readonly DraftKey[]; send: () =>
  * ways away; the cascade's calls (planApply); the other rules, judged on the chains the
  * cascade's calls left (planRules).
  */
-function planCalls({ graph: g, draft: d, layer, rules }: Sent, senders: Senders): Call[] {
-  const routes = planApply(g, d).map((s): Call => ({ keys: s.keys, after: s.after, send: () => senders.route(s) }));
+function planCalls(sent: Sent, senders: Senders): Call[] {
+  const { graph: g, draft: d, layer, rules } = sent;
+  const steps = planApply(g, d);
+  const routes = steps.map((s): Call => ({ keys: s.keys, after: s.after, send: () => senders.route(s) }));
   if (!layer) return routes;
   const rule = (s: RuleStep): Call => ({ keys: [s.key], after: s.after, send: () => senders.rule(s) });
   const { first, last } = planRules(g, d, layer, rules);
-  return [...first.map(rule), ...routes, ...last.map(rule)];
+  const pins = pinnedRelays(sent, layer, steps, [...first, ...last]);
+  const pin = (on: boolean) => (node: number): Call => ({ keys: [], after: [], send: () => senders.relayRules(node, on) });
+  return [...pins.off.map(pin(false)), ...first.map(rule), ...routes, ...last.map(rule), ...pins.on.map(pin(true))];
+}
+
+/**
+ * The relays the apply makes whose node's transit rules lead somewhere. Made by the calls
+ * themselves, a relay would take its rules on the graph of that moment (takeRules), before every
+ * drafted way into it is there, and refuse a call the page judged fine. So each is made with its
+ * rules off before any call names it, and they are turned on after the others when they bring no
+ * loop and no chain too long on the drafted graph, as takeRules judges, node by node by id.
+ */
+function pinnedRelays({ graph: g, draft: d, rules }: Sent, layer: Layer, steps: readonly Step[], ruleSteps: readonly RuleStep[]): { off: number[]; on: number[] } {
+  const named = new Set<number>();
+  for (const s of steps) {
+    if (s.kind === "relay") named.add(s.node);
+    if (s.route.outbound === "node" && s.route.exit_node_id !== undefined) named.add(s.route.exit_node_id);
+  }
+  for (const s of ruleSteps) if (s.rule.enabled) targetNodes(layer, s.target).forEach((n) => named.add(n));
+  const ways = ruleWays(layer, rules, (n) => named.has(n) && noRelay(g, n));
+  const off = [...ways.keys()].sort((a, b) => a - b);
+  const taken = new Map(transitEdges(g, layer, rules));
+  const on = off.filter((n) => {
+    const withRules = new Map(taken).set(n, ways.get(n)!);
+    if (transitChecker(g, d, withRules)(n)) return false;
+    taken.set(n, ways.get(n)!);
+    return true;
+  });
+  return { off, on };
 }
 
 /** A call a pass held back: refused for a chain, with the server's words, or (null) waiting for one that was. */
@@ -176,7 +214,7 @@ function refresh(qc: QueryClient, { graph, draft, layer, rules }: Sent) {
 export function useApplyDraft(onDone: (r: Applied) => void, onFail: (e: unknown) => void) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (sent: Sent) => applyDraft(sent, { route: (s) => send(qc, sent.graph, s), rule: (s) => sendRule(qc, s) }),
+    mutationFn: (sent: Sent) => applyDraft(sent, { route: (s) => send(qc, sent.graph, s), rule: (s) => sendRule(qc, s), relayRules: (n, on) => sendRelayRules(qc, n, on) }),
     onSuccess: onDone,
     onError: onFail,
     onSettled: (_r, _e, sent) => refresh(qc, sent),

@@ -93,7 +93,15 @@ function panel(n: number, saved: Record<number, Relay>, layer: Layer | null = nu
         if (issue) throw refusal("target_id", ROUTING[issue]!);
       }
     });
-  const senders: Senders = { route, rule };
+  // PATCH /nodes/{id}/cascade {rules}: the node's relay, then the switch, judged on the chains through the node when turned on.
+  const relayRules = (id: number, on: boolean) =>
+    call(`rules ${id} ${on ? "on" : "off"}`, () => {
+      ensure(id);
+      relays.set(id, { ...relays.get(id)!, rules: on });
+      const issue = on ? through(id) : null;
+      if (issue) throw refusal("rules", ROUTING[issue]!);
+    });
+  const senders: Senders = { route, rule, relayRules };
   return { senders, log, relay: (id: number) => relays.get(id) };
 }
 
@@ -133,7 +141,7 @@ describe("the apply against the panel's own order of checks", () => {
     expect(p.log).toEqual(["relay 1→2", "rule 1→2"]);
   });
 
-  it("makes the relay of a node that has none with the drafted transit into it, which its rules are judged with", async () => {
+  it("makes the relay of a node that has none with its rules off first, and leaves them off where they would loop", async () => {
     // N (2) has no relay yet, and its rule sends other nodes' traffic on to D (1); the draft
     // sends D's transit on to N and N's on to X (3).
     const layer = buildLayer([profile(1, [rule(1, 1, { target_kind: "node", target_id: 1 })], [2])], [], []);
@@ -142,14 +150,27 @@ describe("the apply against the panel's own order of checks", () => {
     const d = set(g, set(g, EMPTY_DRAFT, relayKey(2), toNode(3)), relayKey(1), toNode(2));
     const p = panel(3, saved, layer);
     const r = await applyDraft({ graph: g, draft: d, layer, rules: NO_RULES }, p.senders);
-    expect(p.log).toEqual(["relay 1→2", "relay 2→3"]);
+    // Far end first, D's transit waiting for N's; N's rules would send D's traffic back to D.
+    expect(p.log).toEqual(["rules 2 off", "relay 2→3", "relay 1→2"]);
     expect([r.applied.routes.size, r.failures.size]).toEqual([2, 0]);
-    // N's rules would send D's traffic back to D: its relay, made for D, does not take them.
     expect(p.relay(2)?.rules).toBe(false);
-    // N first: its relay takes its rules, and D → N loops for good.
-    const late = panel(3, saved, layer);
-    for (const s of [...planApply(g, d)].reverse()) await late.senders.route(s).catch(() => undefined);
-    expect(late.log).toEqual(["relay 2→3", "relay 1→2 refused"]);
+    // Unpinned, N's own call makes its relay with its rules on, and D → N loops for good.
+    const unpinned = panel(3, saved, layer);
+    for (const s of planApply(g, d)) await unpinned.senders.route(s).catch(() => undefined);
+    expect(unpinned.log).toEqual(["relay 2→3", "relay 1→2 refused"]);
+  });
+
+  it("turns the rules of a relay it made on last, where they bring no loop on the drafted graph", async () => {
+    // N (2) has no relay yet, and its rule sends other nodes' traffic on to X (3); the draft
+    // sends D's (1) transit on to N.
+    const layer = buildLayer([profile(1, [rule(1, 1, { target_kind: "node", target_id: 3 })], [2])], [], []);
+    const saved = { 1: relay(), 3: relay() };
+    const g = graph(3, saved);
+    const p = panel(3, saved, layer);
+    const r = await applyDraft({ graph: g, draft: set(g, EMPTY_DRAFT, relayKey(1), toNode(2)), layer, rules: NO_RULES }, p.senders);
+    expect(p.log).toEqual(["rules 2 off", "relay 1→2", "rules 2 on"]);
+    expect([r.applied.routes.size, r.failures.size]).toEqual([1, 0]);
+    expect(p.relay(2)?.rules).toBe(true);
   });
 });
 
@@ -171,6 +192,7 @@ describe("the retry of a call refused for a chain", () => {
         third ||= s.kind === "relay" && s.node === 3;
       },
       rule: async () => undefined,
+      relayRules: async () => undefined,
     };
     return { senders, log };
   }
