@@ -1,8 +1,9 @@
 // The servers as a tree, a node and its protocols under it: what a tariff includes, what a
 // server group holds and what a client may use are picked the same way.
 import { useId, type ReactNode } from "react";
-import type { Inbound } from "../../api/client";
-import { useNodes } from "../../api/hooks";
+import { errorText, type Inbound } from "../../api/client";
+import { useInbounds, useNodes } from "../../api/hooks";
+import { Skeleton } from "../../components/ui";
 import { t } from "../../i18n";
 import { nodeLabel } from "../../lib/node-label";
 import { groupByNode } from "./nodes/protocols-model";
@@ -107,7 +108,7 @@ export function ServersTree({
  * too, so that it can be seen and unticked. What was saved shows as saved: a node's protocols
  * saved one by one stay so until a box of that node is clicked.
  */
-export function TariffServersTree({ nodes, value, onChange }: { nodes: NodeInbounds[]; value: ServersDraft; onChange: (d: ServersDraft) => void }) {
+function TariffServersTree({ nodes, value, onChange }: { nodes: NodeInbounds[]; value: ServersDraft; onChange: (d: ServersDraft) => void }) {
   return (
     <ServersTree
       nodes={shownNodes(nodes, value)}
@@ -118,5 +119,29 @@ export function TariffServersTree({ nodes, value, onChange }: { nodes: NodeInbou
       nodeHint={t("servers.wholeNode")}
       emptyHint={t("servers.emptyNode")}
     />
+  );
+}
+
+/**
+ * The "Chosen" servers of a tariff or a client group, as their forms show them: the tree once
+ * the protocols are read, their error when they are not. With no protocols on the panel the tree
+ * still shows the nodes chosen whole, so that they can be unticked; with none of those either,
+ * it says there is nothing to choose.
+ */
+export function ChosenServersTree({ value, onChange }: { value: ServersDraft; onChange: (d: ServersDraft) => void }) {
+  const inbounds = useInbounds();
+  if (inbounds.isPending) return <Skeleton className="mt-2" style={{ height: 96 }} />;
+  if (inbounds.isError) {
+    return (
+      <p className="mt-2 text-xs text-[var(--berry-600)]" role="alert">
+        {errorText(inbounds.error)}
+      </p>
+    );
+  }
+  if (inbounds.data.length === 0 && value.nodes.size === 0) return <p className="mt-2 text-xs text-[var(--ink-500)]">{t("pools.noInbounds")}</p>;
+  return (
+    <div className="mt-2">
+      <TariffServersTree nodes={byNode(inbounds.data)} value={value} onChange={onChange} />
+    </div>
   );
 }
