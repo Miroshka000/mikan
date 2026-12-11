@@ -362,8 +362,8 @@ export type OutboundForm = {
   note: string;
 };
 
-/** A saved IP version as the form keeps it: "dual" and anything unknown are the default, "". */
-export const ipVersionOf = (v: string | undefined): IPVersion => (IP_VERSIONS as readonly string[]).includes(v ?? "") ? (v as IPVersion) : "";
+/** A saved IP version as the form keeps it: none (a new proxy), "dual" and anything unknown are the default, "". */
+export const ipVersionOf = (v = ""): IPVersion => ((IP_VERSIONS as readonly string[]).includes(v) ? (v as IPVersion) : "");
 
 /** A saved proxy's TLS and transport as the form keeps them, vlessConfig the other way round. */
 function vlessForm(c: ExtSettings): Pick<OutboundForm, "security" | "sni" | "alpn" | "fingerprint" | "publicKey" | "shortID" | "flow" | "transport" | "path" | "host" | "serviceName"> {

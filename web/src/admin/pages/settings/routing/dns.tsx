@@ -18,7 +18,7 @@ export function useDeviceDns(dns: DNS | undefined, setRoutes: SetRoutes) {
     },
     onText: (next: DnsText) => {
       setText(next);
-      setRoutes((r: Routes) => ({ ...r, dns: dnsOfText(next) }));
+      setRoutes((r: Routes) => ({ ...r, dns: dnsOfText(next, r.dns) }));
     },
     reset: (to: DNS | undefined) => setText(dnsTextOf(to)),
   };

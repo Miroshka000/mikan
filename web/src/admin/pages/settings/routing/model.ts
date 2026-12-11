@@ -95,7 +95,8 @@ export function partErrors(e: Refusal | null, sentRules: string | undefined, rul
 
 const serversEmpty = (servers: Routes["servers"]) => !servers?.auto && !servers?.interval && !servers?.no_countries && !servers?.mihomo && !servers?.singbox && !servers?.xray;
 const tuneEmpty = (tune: Routes["tune"]) => !tune?.block_quic && !tune?.sniffer && !tune?.real_ip;
-const dnsEmpty = (dns: Routes["dns"]) => !dns?.nameserver?.length && !dns?.proxy_server_nameserver?.length && !dns?.policy?.length;
+// Empty as the server's DNS.Empty() sees it: the default nameserver counts, though no field here shows it.
+const dnsEmpty = (dns: Routes["dns"]) => !dns?.nameserver?.length && !dns?.proxy_server_nameserver?.length && !dns?.default_nameserver?.length && !dns?.policy?.length;
 
 // What is empty is left out, as the server leaves it: a draft that was emptied again is not a change.
 export function tidy(r: Routes): Routes {
@@ -128,5 +129,5 @@ const policyText = (p: DNS["policy"]) => (p ?? []).map((x) => `${x.match}: ${x.s
 /** The DNS of the device as the fields show it: a server a line, a policy a line. */
 export type DnsText = { nameserver: string; proxy: string; policy: string };
 export const dnsTextOf = (dns: DNS | undefined): DnsText => ({ nameserver: (dns?.nameserver ?? []).join("\n"), proxy: (dns?.proxy_server_nameserver ?? []).join("\n"), policy: policyText(dns?.policy) });
-/** The DNS the fields' text stands for. */
-export const dnsOfText = (text: DnsText): DNS => ({ nameserver: lines(text.nameserver), proxy_server_nameserver: lines(text.proxy), policy: parsePolicy(text.policy) });
+/** The DNS the fields' text stands for, over kept: what no field shows (the default nameserver, set over the API) stays. */
+export const dnsOfText = (text: DnsText, kept?: DNS): DNS => ({ ...kept, nameserver: lines(text.nameserver), proxy_server_nameserver: lines(text.proxy), policy: parsePolicy(text.policy) });

@@ -28,6 +28,8 @@ export function useDeviceActions(subURL: string, reload: () => Promise<void>) {
   };
 
   const toggleRename = (id: number) => {
+    // Not a cancel: the rename field keeps the focus, the unbind button asked about does not take it back.
+    opener.current = null;
     setConfirm(null);
     setRenaming(renaming === id ? null : id);
   };

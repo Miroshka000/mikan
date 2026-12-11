@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { freeListName, partErrors, partOf, tidy, withListPatch, type List, type Routes } from "./model";
+import { dnsOfText, freeListName, partErrors, partOf, tidy, withListPatch, type List, type Routes } from "./model";
 
 const list = (name: string, patch: Partial<List> = {}): List => ({ name, url: "https://example.com/l.yaml", behavior: "classical", format: "yaml", target: "vpn", ...patch });
 
@@ -25,7 +25,7 @@ describe("tidy", () => {
     const unset: Routes = {
       servers: { auto: "", interval: 0, no_countries: false },
       tune: { block_quic: false, sniffer: false, real_ip: false },
-      dns: { nameserver: [], proxy_server_nameserver: [], policy: [] },
+      dns: { nameserver: [], proxy_server_nameserver: [], default_nameserver: [], policy: [] },
     };
     expect(tidy(unset)).toEqual({});
   });
@@ -43,7 +43,7 @@ describe("tidy", () => {
   });
   it("keeps the tuning for any one switch and the DNS for any one list", () => {
     for (const tune of [{ block_quic: true }, { sniffer: true }, { real_ip: true }]) expect(tidy({ tune })).toEqual({ tune });
-    for (const dns of [{ nameserver: ["1.1.1.1"] }, { proxy_server_nameserver: ["1.1.1.1"] }, { policy: [{ match: "+.ru", servers: ["77.88.8.8"] }] }]) expect(tidy({ dns })).toEqual({ dns });
+    for (const dns of [{ nameserver: ["1.1.1.1"] }, { proxy_server_nameserver: ["1.1.1.1"] }, { default_nameserver: ["1.1.1.1"] }, { policy: [{ match: "+.ru", servers: ["77.88.8.8"] }] }]) expect(tidy({ dns })).toEqual({ dns });
   });
   it("leaves the routes it is given as they were", () => {
     const routes: Routes = { direct: [], servers: { auto: "fallback", mihomo: { interval: 0 } } };
@@ -103,5 +103,19 @@ describe("partOf", () => {
     expect(partOf(refused({}))).toBeNull();
     expect(partOf(refused({ sub_routing: "bad mode" }, { sub_routing: "bad_mode" }))).toBeNull();
     expect(partOf(refused({ sub_rules: "", sub_routes: "" }, { sub_routes: "routes_list_format" }))).toBeNull();
+  });
+});
+
+describe("the DNS the fields' text stands for", () => {
+  const text = { nameserver: "1.1.1.1\n\n 8.8.8.8 ", proxy: "", policy: "+.ru: 77.88.8.8, 77.88.8.1" };
+
+  it("reads a server a line and a policy a line", () => {
+    expect(dnsOfText(text)).toEqual({ nameserver: ["1.1.1.1", "8.8.8.8"], proxy_server_nameserver: [], policy: [{ match: "+.ru", servers: ["77.88.8.8", "77.88.8.1"] }] });
+  });
+
+  it("keeps what the fields do not show, the default nameserver set over the API", () => {
+    const kept = { nameserver: ["9.9.9.9"], default_nameserver: ["223.5.5.5"] };
+    expect(dnsOfText(text, kept)).toEqual({ ...dnsOfText(text), default_nameserver: ["223.5.5.5"] });
+    expect(kept).toEqual({ nameserver: ["9.9.9.9"], default_nameserver: ["223.5.5.5"] });
   });
 });

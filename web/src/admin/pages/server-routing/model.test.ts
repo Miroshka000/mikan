@@ -277,8 +277,7 @@ describe("an external proxy's form and body", () => {
       type: "socks5",
       server: "",
       port: "",
-      // ipVersionOf lets a missing version through as it is: IP_VERSIONS holds "".
-      ipVersion: undefined,
+      ipVersion: "",
       username: "",
       secret: "",
       clearSecret: false,
