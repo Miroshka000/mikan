@@ -85,7 +85,7 @@ fn private_key(_: Option<char>, rest: &str) -> Option<(usize, String)> {
     Some((n, "[redacted private key]".into()))
 }
 
-const SCHEMES: [&str; 21] = [
+const SCHEMES: [&str; 22] = [
     "vless",
     "vmess",
     "trojan",
@@ -101,6 +101,7 @@ const SCHEMES: [&str; 21] = [
     "socks",
     "mieru",
     "mierus",
+    "shadowquic",
     "trusttunnel",
     "clash",
     "happ",
@@ -349,6 +350,12 @@ mod tests {
                 format!("link mierus://s000001:{TOK}@vpn.example.com?port=2999&profile=Mieru&protocol=TCP#Mieru"),
                 "vpn.example.com".into(),
                 "link mierus://",
+            ),
+            (
+                "shadowquic link",
+                format!("link shadowquic://s000001:{TOK}@vpn.example.com:4443?sni=www.google.com#ShadowQUIC"),
+                "vpn.example.com".into(),
+                "link shadowquic://",
             ),
             ("telegram token", format!("GET https://api.telegram.org/bot123456789:{TOK}/getUpdates"), TOK.into(), "getUpdates"),
             ("url password", "dial https://admin:hunter2pass@host:8080/x".into(), "hunter2pass".into(), "host:8080"),

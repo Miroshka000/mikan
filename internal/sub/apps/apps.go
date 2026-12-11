@@ -43,9 +43,10 @@ type App struct {
 	Legacy   bool // Hiddify before 4: sing-box of 2024, before AnyTLS
 	// NoAnyTLS and NoTUIC: a share-link app's build lacks a protocol the apps that take links
 	// mostly run. MieruLink: the app reads Mieru's own link, which no other app that takes
-	// links does; a mihomo app gets Mieru by its core (mihomoSince). SMProxy tells the three
-	// by its build and system (smproxyApp).
-	NoAnyTLS, NoTUIC, MieruLink bool
+	// links does; a mihomo app gets Mieru by its core (mihomoSince). QUICLinks: the app reads
+	// ShadowQUIC's link and Gecko's obfuscation on a Hysteria2 link, which no other app that
+	// takes links does. SMProxy tells the four by its build and system (smproxyApp).
+	NoAnyTLS, NoTUIC, MieruLink, QUICLinks bool
 	// Whole: the app runs a whole sing-box config, route and DNS too (the official SFA,
 	// SFI, SFM, SFT); the others take its outbounds and route by their own settings.
 	Whole bool
@@ -199,22 +200,26 @@ func Detect(userAgent, deviceOS string) App {
 	return App{Family: FamilyOther}
 }
 
-// smproxyFirst are SMProxy's first builds with AnyTLS and with TUIC, by system
-// (docs.smproxy.io, Link formats and Deep links): a system's build grows on every release,
-// and an Android TV counts as Android.
-var smproxyFirst = map[string]struct{ anytls, tuic int }{
-	"android":   {557, 469},
-	"androidtv": {557, 469},
-	"ios":       {421, 346},
-	"macos":     {421, 346},
-	"tvos":      {421, 346},
-	"windows":   {310, 240},
-	"linux":     {310, 240},
+// smproxyFirst are SMProxy's first builds with AnyTLS, with TUIC, and with ShadowQUIC and
+// Hysteria2's Gecko (quic), by system (docs.smproxy.io, Link formats, Deep links and the
+// browser extension's page, which names desktop 432 and Apple 511 for the last two): a
+// system's build grows on every release, and an Android TV counts as Android. A quic of 0:
+// the documents name no build there yet, and none gets them.
+var smproxyFirst = map[string]struct{ anytls, tuic, quic int }{
+	"android":   {557, 469, 0},
+	"androidtv": {557, 469, 0},
+	"ios":       {421, 346, 511},
+	"macos":     {421, 346, 511},
+	"tvos":      {421, 346, 511},
+	"windows":   {310, 240, 432},
+	"linux":     {310, 240, 432},
 }
 
-// smproxyApp: SMProxy takes the links of every protocol, AnyTLS and TUIC from the builds
-// that run them, Mieru's on every system of smproxyFirst (ua lowercase): the documents name
-// no first build with it, and a build without it skips the link and keeps the rest. One that
+// smproxyApp: SMProxy takes the links of every protocol, AnyTLS, TUIC, ShadowQUIC and Gecko
+// from the builds that run them, Mieru's on every system of smproxyFirst (ua lowercase): the
+// documents name no first build with it, and a build without it skips the link and keeps the
+// rest. A build before ShadowQUIC and Gecko would show an error on such a server, as its
+// documents say of an obfuscation it does not know, so they wait for the build. One that
 // does not say its build and system, or a system with none of them (its browser extension),
 // is taken for a build without them.
 func smproxyApp(ua string) App {
@@ -228,7 +233,8 @@ func smproxyApp(ua string) App {
 		return without
 	}
 	build, _ := strconv.Atoi(m[1])
-	return App{Family: FamilyOther, NoAnyTLS: build < first.anytls, NoTUIC: build < first.tuic, MieruLink: true}
+	return App{Family: FamilyOther, NoAnyTLS: build < first.anytls, NoTUIC: build < first.tuic, MieruLink: true,
+		QUICLinks: first.quic > 0 && build >= first.quic}
 }
 
 // mihomoApp reads a mihomo app's core and features from its User-Agent (lowercase).
@@ -299,7 +305,7 @@ func (a App) Supports(n proto.Needs) bool {
 			return true
 		}
 	default: // what a share link can carry
-		if n.Gecko {
+		if n.Gecko && !a.QUICLinks {
 			return false
 		}
 		switch n.Type {
@@ -311,6 +317,8 @@ func (a App) Supports(n proto.Needs) bool {
 			return !a.NoAnyTLS
 		case "mieru":
 			return a.MieruLink
+		case "shadowquic":
+			return a.QUICLinks
 		}
 	}
 	return false
@@ -318,18 +326,19 @@ func (a App) Supports(n proto.Needs) bool {
 
 // For lists who gets an inbound, for the admin panel: the families, and SMProxy ("smproxy",
 // its catalog id) where it alone of the apps of no family does. The panel calls that family
-// "Shadowrocket and others", which would not be so of Mieru (App.MieruLink).
+// "Shadowrocket and others", which would not be so of Mieru, ShadowQUIC and Gecko
+// (App.MieruLink, App.QUICLinks).
 func For(n proto.Needs) []string {
 	out := []string{}
 	for _, f := range Families {
 		// A mihomo core of today: what the families can do at best. The apps of no family
-		// count as most of them are, with no MieruLink.
+		// count as most of them are, with no MieruLink or QUICLinks.
 		if (App{Family: f, Core: Version{99}}).Supports(n) {
 			out = append(out, string(f))
 		}
 	}
-	// SMProxy as its builds of today are: every protocol of smproxyFirst and Mieru's link.
-	if !slices.Contains(out, string(FamilyOther)) && (App{Family: FamilyOther, MieruLink: true}).Supports(n) {
+	// SMProxy as its newest builds are: every protocol of smproxyFirst and Mieru's link.
+	if !slices.Contains(out, string(FamilyOther)) && (App{Family: FamilyOther, MieruLink: true, QUICLinks: true}).Supports(n) {
 		out = append(out, "smproxy")
 	}
 	return out

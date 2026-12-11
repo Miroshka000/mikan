@@ -100,6 +100,7 @@ func TestSupports(t *testing.T) {
 	tt, sq := proto.Needs{Type: "trusttunnel"}, proto.Needs{Type: "shadowquic"}
 	ss, snell := proto.Needs{Type: "shadowsocks"}, proto.Needs{Type: "snell"}
 	mieru, sudoku := proto.Needs{Type: "mieru"}, proto.Needs{Type: "sudoku"}
+	gecko := proto.Needs{Type: "hysteria2", Gecko: true}
 	cases := []struct {
 		ua   string
 		yes  []proto.Needs
@@ -115,12 +116,14 @@ func TestSupports(t *testing.T) {
 		{"HiddifyNext/2.5.7 like ClashMeta", []proto.Needs{vision, tuic}, []proto.Needs{anytls, xhttp}, "Hiddify's sing-box predates AnyTLS"},
 		{"HiddifyNext/4.1.1 (android) like ClashMeta v2ray sing-box", []proto.Needs{vision, tuic, anytls}, []proto.Needs{xhttp, pq}, "Hiddify 4 runs sing-box 1.13"},
 		{"Stash/2.8.0", []proto.Needs{vision, tuic, snell}, []proto.Needs{tt, sq}, "Stash reads its own flavor of the newer types"},
-		{"Shadowrocket/2592", []proto.Needs{xhttp, tuic, anytls, ss}, []proto.Needs{tt, snell, mieru, sudoku}, "links only, and no Mieru's link (MieruLink)"},
+		{"Shadowrocket/2592", []proto.Needs{xhttp, tuic, anytls, ss}, []proto.Needs{tt, snell, mieru, sudoku, sq, gecko}, "links only, and no Mieru's, ShadowQUIC's or Gecko's link (MieruLink, QUICLinks)"},
 		{"SMProxy/2.0.5/422-Android", []proto.Needs{xhttp, pq, vision, ss, mieru, {Type: "hysteria2"}}, []proto.Needs{tuic, anytls, tt, sq, snell, sudoku}, "an Android build before SMProxy's TUIC (469) and AnyTLS (557)"},
-		{"SMProxy/3.0.1/557-Android", []proto.Needs{xhttp, pq, vision, tuic, anytls, ss, mieru, {Type: "hysteria2"}}, []proto.Needs{tt, sq, snell, sudoku}, "SMProxy's own Xray core runs AnyTLS, TUIC and Mieru too"},
+		{"SMProxy/3.0.1/557-Android", []proto.Needs{xhttp, pq, vision, tuic, anytls, ss, mieru, {Type: "hysteria2"}}, []proto.Needs{tt, sq, gecko, snell, sudoku}, "SMProxy's own Xray core runs AnyTLS, TUIC and Mieru too; Android names no build with ShadowQUIC and Gecko"},
 		{"SMProxy/2.0.17/346-iOS", []proto.Needs{vision, tuic, mieru}, []proto.Needs{anytls}, "Apple: TUIC from 346, AnyTLS from 421"},
-		{"SMProxy/2.0.2/310-Windows", []proto.Needs{tuic, anytls, mieru}, nil, "Windows and Linux: TUIC from 240, AnyTLS from 310"},
-		{"SMProxy/0.1.6/6-BrowserChromium", []proto.Needs{vision}, []proto.Needs{tuic, anytls, mieru}, "the browser extension has none of them"},
+		{"SMProxy/2.0.2/310-Windows", []proto.Needs{tuic, anytls, mieru}, []proto.Needs{sq, gecko}, "Windows and Linux: TUIC from 240, AnyTLS from 310"},
+		{"SMProxy/2.1.0/432-Linux", []proto.Needs{tuic, anytls, mieru, sq, gecko}, []proto.Needs{tt, snell, sudoku}, "Windows and Linux: ShadowQUIC and Gecko from 432"},
+		{"SMProxy/3.1.0/511-iOS", []proto.Needs{tuic, anytls, mieru, sq, gecko}, nil, "Apple: ShadowQUIC and Gecko from 511"},
+		{"SMProxy/0.1.10/10-BrowserChromium", []proto.Needs{vision}, []proto.Needs{tuic, anytls, mieru, sq, gecko}, "the browser extension has none of them"},
 	}
 	for _, c := range cases {
 		app := DetectApp(c.ua)
@@ -136,10 +139,13 @@ func TestSupports(t *testing.T) {
 		}
 	}
 	// Who gets an inbound, as the admin panel names it: the families, and SMProxy where it alone
-	// of the apps of no family does. Mieru goes to it, not to "Shadowrocket and others".
+	// of the apps of no family does. Mieru, ShadowQUIC and Gecko go to it, not to
+	// "Shadowrocket and others".
 	for n, want := range map[proto.Needs][]string{
 		tt:     {"mihomo"},
 		mieru:  {"mihomo", "smproxy"},
+		sq:     {"mihomo", "smproxy"},
+		gecko:  {"mihomo", "smproxy"},
 		tuic:   {"mihomo", "singbox", "stash", "other"},
 		ss:     {"mihomo", "xray", "singbox", "stash", "other"},
 		sudoku: {"mihomo"},
@@ -200,7 +206,8 @@ func TestMihomoVersionGates(t *testing.T) {
 }
 
 // Gecko goes only to mihomo apps that name a core of 1.19.26 or later: an older core
-// fails the whole profile on it, and the other cores got it too late to tell apart.
+// fails the whole profile on it, and the other cores got it too late to tell apart. Of
+// the apps that take links, SMProxy from the builds that read it (TestSMProxyProtocolsByBuild).
 func TestGeckoOnlyForNewMihomo(t *testing.T) {
 	g := proto.Needs{Type: "hysteria2", Gecko: true}
 	for ua, want := range map[string]bool{
@@ -225,7 +232,8 @@ func TestGeckoOnlyForNewMihomo(t *testing.T) {
 	if !DetectApp("Happ/3.4.1").Supports(proto.Needs{Type: "hysteria2"}) {
 		t.Error("plain Hysteria2 must still reach Xray apps")
 	}
-	if fams := For(g); len(fams) != 1 || fams[0] != string(FamilyMihomo) {
+	// Of the apps that take links, SMProxy alone reads Gecko (QUICLinks).
+	if fams := For(g); !reflect.DeepEqual(fams, []string{string(FamilyMihomo), "smproxy"}) {
 		t.Errorf("apps for Gecko: %v", fams)
 	}
 }
@@ -477,26 +485,33 @@ func TestDetectCoreFeatures(t *testing.T) {
 // formats): one build short of either has it not, and one that does not say its build or
 // system is taken for an older one. Mieru's link goes to every build of a system it runs on,
 // as the documents name no first one: an older build skips the link and keeps the rest.
+// ShadowQUIC and Gecko come with desktop 432 and Apple 511; Android names no build yet.
 func TestSMProxyProtocolsByBuild(t *testing.T) {
-	for ua, want := range map[string][3]bool{ // AnyTLS, TUIC, Mieru
-		"SMProxy/3.0.1/557-Android":       {true, true, true},
-		"SMProxy/3.0.0/556-Android":       {false, true, true},
-		"SMProxy/2.0.9/469-Android":       {false, true, true},
-		"SMProxy/2.0.9/468-Android":       {false, false, true},
-		"SMProxy/3.0.2/560-AndroidTV":     {true, true, true},
-		"SMProxy/3.0.35/421-macOS":        {true, true, true},
-		"SMProxy/3.0.34/420-tvOS":         {false, true, true},
-		"SMProxy/2.0.16/345-iOS":          {false, false, true},
-		"SMProxy/2.0.2/309-Linux":         {false, true, true},
-		"SMProxy/2.0.1/239-Linux":         {false, false, true},
-		"SMProxy/0.1.6/6-BrowserChromium": {false, false, false},
-		"SMProxy/9.0.0/999-Plan9":         {false, false, false},
-		"SMProxy/2.0.5":                   {false, false, false},
+	for ua, want := range map[string][4]bool{ // AnyTLS, TUIC, Mieru, ShadowQUIC and Gecko
+		"SMProxy/3.0.1/557-Android":       {true, true, true, false},
+		"SMProxy/9.0.0/9999-Android":      {true, true, true, false},
+		"SMProxy/3.0.0/556-Android":       {false, true, true, false},
+		"SMProxy/2.0.9/469-Android":       {false, true, true, false},
+		"SMProxy/2.0.9/468-Android":       {false, false, true, false},
+		"SMProxy/3.0.2/560-AndroidTV":     {true, true, true, false},
+		"SMProxy/3.1.0/511-macOS":         {true, true, true, true},
+		"SMProxy/3.0.99/510-iOS":          {true, true, true, false},
+		"SMProxy/3.0.35/421-macOS":        {true, true, true, false},
+		"SMProxy/3.0.34/420-tvOS":         {false, true, true, false},
+		"SMProxy/2.0.16/345-iOS":          {false, false, true, false},
+		"SMProxy/2.1.0/432-Windows":       {true, true, true, true},
+		"SMProxy/2.0.99/431-Linux":        {true, true, true, false},
+		"SMProxy/2.0.2/309-Linux":         {false, true, true, false},
+		"SMProxy/2.0.1/239-Linux":         {false, false, true, false},
+		"SMProxy/0.1.6/6-BrowserChromium": {false, false, false, false},
+		"SMProxy/9.0.0/999-Plan9":         {false, false, false, false},
+		"SMProxy/2.0.5":                   {false, false, false, false},
 	} {
 		a := DetectApp(ua)
-		got := [3]bool{a.Supports(proto.Needs{Type: "anytls"}), a.Supports(proto.Needs{Type: "tuic"}), a.Supports(proto.Needs{Type: "mieru"})}
-		if a.Family != FamilyOther || got != want {
-			t.Errorf("%s: %+v, want AnyTLS, TUIC, Mieru %v", ua, a, want)
+		sq, gecko := a.Supports(proto.Needs{Type: "shadowquic"}), a.Supports(proto.Needs{Type: "hysteria2", Gecko: true})
+		got := [4]bool{a.Supports(proto.Needs{Type: "anytls"}), a.Supports(proto.Needs{Type: "tuic"}), a.Supports(proto.Needs{Type: "mieru"}), sq}
+		if a.Family != FamilyOther || got != want || gecko != sq {
+			t.Errorf("%s: %+v, want AnyTLS, TUIC, Mieru, ShadowQUIC and Gecko %v", ua, a, want)
 		}
 	}
 }

@@ -7239,7 +7239,7 @@ export interface components {
             sub_name: string;
         };
         InboundView: {
-            /** @description Приложения, которым подключение попадает в подписку: mihomo, xray, singbox, stash, other; smproxy, когда из приложений без своего семейства его получает только SMProxy (Mieru) */
+            /** @description Приложения, которым подключение попадает в подписку: mihomo, xray, singbox, stash, other; smproxy, когда из приложений без своего семейства его получает только SMProxy (Mieru, ShadowQUIC, Hysteria2 с Gecko) */
             apps: string[];
             auto: components["schemas"]["AutoView"];
             /** @description Панель сама переносит подключение на другой порт, если его блокируют (и включено в настройках) */
@@ -7342,7 +7342,7 @@ export interface components {
             nested_tls?: boolean;
             network: string;
             shared?: boolean;
-            /** @description Кроме Clash-приложений подключение получает SMProxy: из приложений без своего семейства только он (Mieru, по своей ссылке mierus://) */
+            /** @description Кроме Clash-приложений подключение получает SMProxy: из приложений без своего семейства только он (Mieru по ссылке mierus://, ShadowQUIC и Hysteria2 с Gecko по ссылкам SMProxy) */
             smproxy?: boolean;
             /** @description Подключение этого пресета можно поставить за SNI-роутер ноды на общий 443: VLESS, Trojan или AnyTLS по TCP с TLS или REALITY. У своего конфига становится известно после записи шаблона */
             sni443_possible: boolean;
