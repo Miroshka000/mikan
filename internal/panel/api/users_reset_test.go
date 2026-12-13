@@ -2,13 +2,17 @@ package api
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
+	"mikan/internal/panel/domain"
 	"mikan/internal/panel/store/db"
+	"mikan/internal/panel/store/storetest"
 )
 
 // A client's own reset through the API: PATCH sets it and the next reset follows, a reset
@@ -203,5 +207,61 @@ func TestUserPatchThroughTheAPI(t *testing.T) {
 	}
 	if got, err := h.getUser(ctx, &userIDInput{ID: id}); err != nil || got.Body.Name != c || !maps.Equal(got.Body.CustomFields, map[string]string{"order_no": "42"}) {
 		t.Fatalf("after the refusals: %+v %v", got, err)
+	}
+}
+
+// A rename fails before anything is written when the old name cannot be read: the journal
+// would keep it as a rename from no name.
+func TestUserRenameWithoutTheOldNameWritesNothing(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	h, st, _ := lifecycleEnv(t, &now)
+	ctx := context.Background()
+	tariffs, err := st.Q.ListTariffs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := &createUserInput{}
+	in.Body.Name, in.Body.TariffID = "a", tariffs[1].ID
+	created, err := h.createUser(ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := created.Body.ID
+	// Only the first read of the user fails, the one of the name it had: the update reads the
+	// row again on its own transaction, and that read goes through.
+	broken := errors.New("the database fails")
+	reads := 0
+	faulty, err := storetest.WithFault(ctx, st, func(query string) error {
+		if strings.HasPrefix(query, "-- name: GetUser ") {
+			reads++
+			if reads == 1 {
+				return broken
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer faulty.Close()
+	h.d.Users = domain.NewUsers(faulty, domain.NewPool(faulty, h.d.Now), noChanges{}, h.d.Now)
+
+	b := "b"
+	patch := &patchUserInput{ID: id}
+	patch.Body.Name = &b
+	if _, err := h.updateUser(ctx, patch); !errors.Is(err, broken) {
+		t.Fatalf("a rename without the old name: %v", err)
+	}
+	if u, err := st.Q.GetUser(ctx, id); err != nil || u.Name != "a" {
+		t.Fatalf("the failed rename was written: %+v %v", u, err)
+	}
+	rows, err := st.Q.ListAudit(ctx, db.ListAuditParams{BeforeID: 1 << 62, Lim: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rows {
+		if r.Action == "user.update" {
+			t.Fatalf("the failed rename was journaled: %s", r.Details.String)
+		}
 	}
 }

@@ -142,12 +142,15 @@ func (h *handlers) updateUser(ctx context.Context, in *patchUserInput) (*userOut
 	}
 	p := userPatch(in)
 	// A rename is written down with the old name: the journal is where the admin finds who
-	// a user was called before.
+	// a user was called before, so the rename is not made without it. A user that is not
+	// there has none, and the update below answers 404 for it.
 	var before string
 	if b.Name != nil {
-		if old, err := h.d.Users.Get(ctx, in.ID); err == nil {
-			before = old.Name
+		old, err := h.d.Users.Get(ctx, in.ID)
+		if err != nil && !errors.Is(err, domain.ErrNotFound) {
+			return nil, err
 		}
+		before = old.Name
 	}
 	fields, err := checkFieldValues(ctx, h.d.Store.Q, "user", b.CustomFields)
 	if err != nil {
