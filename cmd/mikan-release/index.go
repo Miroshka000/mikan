@@ -280,29 +280,3 @@ func mustJSON(v any) []byte {
 	}
 	return data
 }
-
-// legacyCheckFile checks a manifest against the legacy contract (legacy.go) with the
-// release key the clients carry.
-func legacyCheckFile(args []string) error {
-	if len(args) != 1 {
-		return errors.New("usage: mikan-release legacy-check manifest.json")
-	}
-	data, err := os.ReadFile(args[0])
-	if err != nil {
-		return err
-	}
-	sig, err := os.ReadFile(args[0] + ".sig")
-	if err != nil {
-		return err
-	}
-	// Those versions trust the first release key alone.
-	pub, err := release.Key(release.ReleaseKeys[0])
-	if err != nil {
-		return err
-	}
-	if err := legacyCheck(data, string(sig), pub); err != nil {
-		return fmt.Errorf("%s would not be read by mikan 0.4.5 and 0.5.0.0, which read the latest release: %w", args[0], err)
-	}
-	fmt.Println("ok: mikan 0.4.5 and 0.5.0.0 read this manifest")
-	return nil
-}

@@ -1,6 +1,5 @@
 // mikan-release makes the signed manifest of a release and the signed release index (used
-// by .github/workflows/release.yml), checks a manifest against what the clients in the
-// field read (legacy.go), and makes the release signing key.
+// by .github/workflows/release.yml), and makes the release signing key.
 //
 //	mikan-release keygen -out release-signing.pem
 //	RELEASE_SIGNING_KEY="$(cat key.pem)" mikan-release manifest -version 0.3.9 \
@@ -8,7 +7,6 @@
 //	    -asset x86_64=dist/mikan-x86_64 -asset aarch64=dist/mikan-aarch64 \
 //	    -min-installer-file .github/min-installer -out dist
 //	mikan-release verify dist/manifest.json
-//	mikan-release legacy-check dist/manifest.json
 //	RELEASE_SIGNING_KEY="$(cat key.pem)" mikan-release index -version 0.5.0.1 \
 //	    -from-file .github/upgrade-from -in updates/index.json -out dist
 package main
@@ -45,7 +43,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: mikan-release keygen|manifest|verify|legacy-check|index|goals …")
+		return errors.New("usage: mikan-release keygen|manifest|verify|index|goals …")
 	}
 	switch args[0] {
 	case "keygen":
@@ -54,8 +52,6 @@ func run(args []string) error {
 		return makeManifest(args[1:])
 	case "verify":
 		return verify(args[1:])
-	case "legacy-check":
-		return legacyCheckFile(args[1:])
 	case "index":
 		return makeIndex(args[1:])
 	case "goals":

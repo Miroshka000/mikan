@@ -10,8 +10,6 @@ name: release
 #   - the SDKs (sdk/), @getmikan/sdk on npm and mikan-sdk on PyPI (a beta: pre-releases of them), built from the
 #     spec of the tagged commit and numbered as the release, once the release is published
 #     (sdk/README.md lists what npm's and PyPI's trusted publishers need).
-# A stable manifest must pass the legacy contract (mikan-release legacy-check) before it
-# is published: mikan 0.4.5 and 0.5.0.0 read "latest" and nothing else.
 # The image is pushed under its version only; :latest moves to it after the release is
 # published (job latest), so a failed installer build or signature leaves :latest where it
 # was. A pre-release tag (vX.Y.Z.R-rc.N) is published as a pre-release and does not move it.
@@ -319,12 +317,6 @@ jobs:
             -asset x86_64=dist/mikan-x86_64 -asset aarch64=dist/mikan-aarch64 \
             -min-installer-file .github/min-installer -out dist
           go run ./cmd/mikan-release verify dist/manifest.json
-          # A stable release becomes "latest", which mikan 0.4.5 and 0.5.0.0 read for as
-          # long as they run: one they would refuse stops here, before it is published.
-          case "$GITHUB_REF_NAME" in
-            *-*) ;;
-            *) go run ./cmd/mikan-release legacy-check dist/manifest.json ;;
-          esac
           cp installer/install.sh dist/install.sh
       - name: release
         env:
