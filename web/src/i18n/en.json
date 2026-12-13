@@ -207,7 +207,9 @@
     "staleData": "Could not refresh, showing the last data received.",
     "crashTitle": "This page broke",
     "crashText": "Something went wrong while showing this page. Reload it, saved data is untouched.",
-    "reload": "Reload the page"
+    "reload": "Reload the page",
+    "drawerWidth": "Window width",
+    "drawerWidthHint": "Drag to make the window wider; double-click for the usual width"
   },
   "nav": {
     "overview": "Overview",

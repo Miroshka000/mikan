@@ -352,7 +352,15 @@
   /* drawer */
   .scrim { position: fixed; inset: 0; background: var(--scrim); z-index: 40; }
   .drawer { position: fixed; top: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); width: min(480px, calc(100vw - 32px)); border-radius: var(--r-xl); z-index: 50; display: flex; flex-direction: column; overflow: hidden; }
-  .drawer.wide { width: min(560px, calc(100vw - 32px)); }
+  .drawer.wide { width: min(var(--drawer-w, 560px), calc(100vw - 32px)); }
+  /* The left edge of a drawer the admin drags wider (components/overlay.tsx DrawerEdge): a grip
+     shows under the pointer and on focus. A phone's drawer takes the screen already. */
+  .dr-edge { position: absolute; top: 0; bottom: 0; left: 0; z-index: 2; width: 10px; cursor: ew-resize; touch-action: none; user-select: none; }
+  .dr-edge::after { content: ""; position: absolute; top: 50%; left: 3px; width: 4px; height: 48px; margin-top: -24px; border-radius: 2px; background: var(--ink-300); opacity: 0; transition: opacity 0.15s; }
+  .dr-edge:hover::after, .dr-edge[data-dragging]::after { opacity: 1; }
+  .dr-edge:focus-visible { outline: none; }
+  .dr-edge:focus-visible::after { opacity: 1; background: var(--mikan-600); }
+  @media (max-width: 640px) { .dr-edge { display: none; } }
   .dr-head { display: flex; align-items: flex-start; gap: 16px; padding: 20px 20px 16px; border-bottom: 1px solid var(--hairline); }
   .dr-title h2 { font: 500 20px/28px var(--font-display-stack); letter-spacing: -0.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dr-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 8px; font-size: 12px; color: var(--ink-500); }
