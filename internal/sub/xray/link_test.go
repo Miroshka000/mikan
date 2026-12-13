@@ -223,6 +223,21 @@ func TestLinkOfAProxyWithoutOptionalParts(t *testing.T) {
 	}
 }
 
+// A VLESS link takes VLESS Encryption in place of none, beside the flow; a Hysteria2 link the
+// range the app hops its ports over (mport), beside the obfuscation.
+func TestLinkEncryptionAndHoppingPorts(t *testing.T) {
+	vless := model.Proxy{Name: "PQ", Type: "vless", Server: "203.0.113.10", Port: 443, UUID: subtest.Keys.UUID,
+		Encryption: "mlkem768x25519plus.native.1rtt.pub", Flow: "xtls-rprx-vision"}
+	if got, want := Link(vless), "vless://"+subtest.Keys.UUID+"@203.0.113.10:443?encryption=mlkem768x25519plus.native.1rtt.pub&flow=xtls-rprx-vision#PQ"; got != want {
+		t.Errorf("vless:\n%s\nwant\n%s", got, want)
+	}
+	hy2 := model.Proxy{Name: "H", Type: "hysteria2", Server: "203.0.113.10", Port: 443, Ports: "20000-30000", Password: "p",
+		Obfs: &model.Obfs{Type: "salamander", Password: "o"}}
+	if got, want := Link(hy2), "hysteria2://p@203.0.113.10:443/?mport=20000-30000&obfs=salamander&obfs-password=o#H"; got != want {
+		t.Errorf("hysteria2:\n%s\nwant\n%s", got, want)
+	}
+}
+
 // An own share link's {raw_name} is the name on one line: a line break in a name written to
 // the database past the panel adds no link of its own to the list.
 func TestCustomURIRawNameStaysOnItsLine(t *testing.T) {
