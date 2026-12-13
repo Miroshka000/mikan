@@ -58,7 +58,7 @@ func (b *Bot) noticeMessage(ctx context.Context, cfg Config, w *words, u model.U
 		}
 	}
 	if kind != "traffic_90" {
-		rows = append(rows, []tgapi.Button{{Text: labelOf(cfg, "renew", "💳"), CallbackData: "r"}})
+		rows = append(rows, []tgapi.Button{{Text: labelOf(cfg, "renew", "💳"), IconCustomEmojiID: iconOf(cfg, "renew"), CallbackData: "r"}})
 	}
 	var kb *tgapi.Keyboard
 	if len(rows) > 0 {
@@ -81,7 +81,7 @@ func ReissuedMessage(ctx context.Context, be Backend, log *slog.Logger, cfg Conf
 	}
 	text = render(tpl, varsOf(ctx, be, log, w, u, now))
 	if url := MiniAppURL(ctx, be, cfg); url != "" {
-		kb = &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{{{Text: labelOf(cfg, "app", w.openPage), WebApp: &tgapi.WebApp{URL: url}}}}}
+		kb = &tgapi.Keyboard{InlineKeyboard: [][]tgapi.Button{{{Text: labelOf(cfg, "app", w.openPage), IconCustomEmojiID: iconOf(cfg, "app"), WebApp: &tgapi.WebApp{URL: url}}}}}
 	}
 	return text, kb, cfg.QuietNight && night(now)
 }

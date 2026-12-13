@@ -7756,6 +7756,8 @@ export interface components {
         MenuButton: {
             /** @enum {string} */
             action: "sub" | "devices" | "connect" | "renew" | "support" | "app" | "url" | "page";
+            /** @description Премиум-эмодзи перед надписью: id или код из команды /emoji в чате администратора. Видно, если у владельца бота Telegram Premium */
+            icon?: string;
             /** @description Постоянный id кнопки */
             id: string;
             label: string;

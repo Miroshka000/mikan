@@ -467,6 +467,7 @@
       "discord_unreachable": "Discord is unreachable from this server. Try again later",
       "tg_buttons": "Up to 20 buttons, built-in ones once each",
       "tg_button_label": "Every button needs a label of up to 40 characters",
+      "tg_button_icon": "A button's premium emoji is a number (id) or a code from the /emoji command",
       "tg_button_url": "A button link is https:// or tg://",
       "tg_button_text": "A page needs a text of up to 3000 characters",
       "tg_text": "A text is longer than 3000 characters",
@@ -4848,6 +4849,9 @@
     "deleteButton": "Delete “{name}”",
     "sameRow": "same row as the previous one",
     "buttonUrl": "Button link",
+    "buttonIcon": "Premium emoji",
+    "buttonIconLabel": "Premium emoji of the «{name}» button",
+    "buttonIconHint": "Before the label: a number, or a code from the /emoji command in the admin chat. Shows if the bot's owner has Telegram Premium; then take the plain emoji out of the label",
     "pageText": "Page text",
     "pagePlaceholder": "E.g. rules, FAQ, payment details",
     "addLink": "Link button",
@@ -5060,6 +5064,9 @@
       "link": "link",
       "quote": "quote",
       "tail": "Lists are plain text; \\* keeps a star as is",
+      "emoji": "Premium emoji",
+      "emojiHow": "the /emoji command in the admin chat gives the code. They show if the bot's owner has Telegram Premium, everyone else sees the plain emoji",
+      "emojiTitle": "Premium emoji: Telegram shows its picture",
       "preview": "How it arrives in Telegram"
     },
     "reissuedHint": "Sent to the client when you reissue their link in the client card with “Send the new link to Telegram” ticked. {link}: the new link; a text without it gets the link at the end"

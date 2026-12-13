@@ -8311,6 +8311,10 @@
             ],
             "type": "string"
           },
+          "icon": {
+            "description": "Премиум-эмодзи перед надписью: id или код из команды /emoji в чате администратора. Видно, если у владельца бота Telegram Premium",
+            "type": "string"
+          },
           "id": {
             "description": "Постоянный id кнопки",
             "type": "string"

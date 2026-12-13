@@ -16,6 +16,10 @@ import (
 //
 //	**bold**  *italic* _italic_  __underline__  ~~strike~~  ||spoiler||
 //	`code`  ```block```  > quote  # heading (bold)  [text](https://…)  \* a literal mark
+//	![👍](tg://emoji?id=5368324170671202286)  a premium emoji, Telegram's own Markdown
+//
+// A premium emoji shows for a bot whose owner has Telegram Premium; to everyone else, and
+// where Telegram refuses it, its plain emoji does (tgapi withoutCustomEmoji).
 //
 // Lists stay text as typed. What does not parse (a mark without its pair, a link to
 // anything but https, http or tg) stays as the admin typed it, escaped: a text never makes
@@ -169,6 +173,19 @@ func inline(s string, text func(string) string, open mark) string {
 			plain.WriteString(s[i : i+n])
 			i += n
 			continue
+		case c == '!' && i+1 < len(s) && s[i+1] == '[':
+			if end, alt, id, ok := customEmoji(s, i); ok {
+				flush()
+				out.WriteString(`<tg-emoji emoji-id="` + id + `">` + html.EscapeString(alt) + "</tg-emoji>")
+				i = end
+				continue
+			}
+			// One Telegram would not take stays as typed, not a link to the emoji.
+			if end, _, href, ok := link(s, i+1); ok && strings.HasPrefix(href, "tg://emoji") {
+				plain.WriteString(s[i:end])
+				i = end
+				continue
+			}
 		case c == '[' && open&markLink == 0:
 			if end, label, href, ok := link(s, i); ok {
 				flush()
@@ -278,6 +295,41 @@ func link(s string, i int) (end int, label, href string, ok bool) {
 		return 0, "", "", false
 	}
 	return j + 2 + k + 1, label, dest, true
+}
+
+// customEmoji reads ![👍](tg://emoji?id=…) at s[i]: a premium emoji by its id, with the plain
+// emoji that stands for it, as /emoji in the admin's chat gives them (tgate). Telegram wants
+// an emoji there: a word or a space is no emoji, and the whole stays text.
+func customEmoji(s string, i int) (end int, alt, id string, ok bool) {
+	m := customEmojiRe.FindStringSubmatchIndex(s[i:])
+	if m == nil {
+		return 0, "", "", false
+	}
+	alt, id = s[i+m[2]:i+m[3]], s[i+m[4]:i+m[5]]
+	if !emojiAlt(alt) {
+		return 0, "", "", false
+	}
+	return i + m[1], alt, id, true
+}
+
+var customEmojiRe = regexp.MustCompile(`^!\[([^\[\]\s]{1,32})\]\(tg://emoji\?id=([0-9]{1,19})\)`)
+
+// emojiAlt: an emoji, as far as a few runes tell. Letters, digits alone and punctuation are
+// not; a keycap (1️⃣) is.
+func emojiAlt(s string) bool {
+	if utf8.RuneCountInString(s) > 10 {
+		return false
+	}
+	pictured := false
+	for _, r := range s {
+		switch {
+		case unicode.IsLetter(r) || unicode.IsSpace(r) || r == '<' || r == '>' || r == '&':
+			return false
+		case r >= 0x80:
+			pictured = true
+		}
+	}
+	return pictured
 }
 
 // textLinks are what a link of the admin's text may open: web pages and Telegram links, as

@@ -40,6 +40,10 @@ type MenuButton struct {
 	Row    bool   `json:"row" doc:"В одном ряду с предыдущей"`
 	URL    string `json:"url,omitempty" doc:"Для action=url: https:// или tg://"`
 	Text   string `json:"text,omitempty" doc:"Для action=page: текст страницы"`
+	// Icon is a premium emoji before the label (Telegram's icon_custom_emoji_id), for a bot
+	// whose owner has Telegram Premium: its id, or the code /emoji gives in the admin's chat,
+	// kept as the id.
+	Icon string `json:"icon,omitempty" doc:"Премиум-эмодзи перед надписью: id или код из команды /emoji в чате администратора. Видно, если у владельца бота Telegram Premium"`
 }
 
 // Texts the admin writes. Variables: {name} {brand} {until} {days} {used} {left} {limit}
@@ -103,10 +107,24 @@ const (
 var (
 	ErrButtons     = errors.New("tg_buttons")
 	ErrButtonLabel = errors.New("tg_button_label")
+	ErrButtonIcon  = errors.New("tg_button_icon")
 	ErrButtonURL   = errors.New("tg_button_url")
 	ErrButtonText  = errors.New("tg_button_text")
 	ErrText        = errors.New("tg_text")
 )
+
+// iconID is the id of a button's premium emoji, from the id or from the code of a text
+// (![👍](tg://emoji?id=…)); none stays none. false: neither.
+func iconID(s string) (string, bool) {
+	s = strings.TrimSpace(s)
+	if m := customEmojiRe.FindStringSubmatch(s); len(m) == 3 && len(m[0]) == len(s) {
+		return m[2], true
+	}
+	if s == "" || len(s) <= 19 && strings.Trim(s, "0123456789") == "" {
+		return s, true
+	}
+	return "", false
+}
 
 // Validate checks a config from the admin panel and fills in defaults.
 func (c *Config) Validate() error {
@@ -123,6 +141,11 @@ func (c *Config) Validate() error {
 		if b.Label == "" || utf8.RuneCountInString(b.Label) > maxLabel {
 			return ErrButtonLabel
 		}
+		icon, ok := iconID(b.Icon)
+		if !ok {
+			return ErrButtonIcon
+		}
+		b.Icon = icon
 		switch b.Action {
 		case "url":
 			if !tgapi.SafeURL(b.URL) {

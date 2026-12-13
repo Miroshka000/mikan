@@ -119,6 +119,18 @@ export function MenuCard({ draft, setDraft }: { draft: Config; setDraft: (c: Con
                     <input type="checkbox" className="check" checked={b.row} onChange={(e) => set(i, { row: e.target.checked })} /> {t("telegram.sameRow")}
                   </label>
                 ) : null}
+                <label className="flex min-w-0 items-center gap-1.5" title={t("telegram.buttonIconHint")}>
+                  {t("telegram.buttonIcon")}
+                  <input
+                    className="input mono h-8 w-[190px] min-w-0 text-xs"
+                    value={b.icon ?? ""}
+                    maxLength={80}
+                    inputMode="numeric"
+                    placeholder="5368324170671202286"
+                    onChange={(e) => set(i, { icon: e.target.value })}
+                    aria-label={t("telegram.buttonIconLabel", { name: b.label })}
+                  />
+                </label>
               </div>
               {b.action === "url" ? <input className="input mono mt-2" value={b.url ?? ""} onChange={(e) => set(i, { url: e.target.value })} placeholder="https://… / tg://…" aria-label={t("telegram.buttonUrl")} /> : null}
               {b.action === "page" ? (

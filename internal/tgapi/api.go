@@ -14,9 +14,12 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"mikan/internal/httpjson"
 	"mikan/internal/textutil"
@@ -195,6 +198,8 @@ type Message struct {
 	From      *User  `json:"from"`
 	Chat      Chat   `json:"chat"`
 	Text      string `json:"text"`
+	// Entities mark up Text: the premium emoji an admin sends with /emoji are among them.
+	Entities []MessageEntity `json:"entities,omitempty"`
 	// SuccessfulPayment: a Stars invoice was paid (a service message from Telegram).
 	SuccessfulPayment *SuccessfulPayment `json:"successful_payment"`
 	// RefundedPayment: a Stars payment was refunded (a service message from Telegram).
@@ -203,6 +208,47 @@ type Message struct {
 	// sent as one included (a top-up's screenshot).
 	Photo    []PhotoSize `json:"photo,omitempty"`
 	Document *Document   `json:"document,omitempty"`
+}
+
+// MessageEntity marks a part of a message's text, by an offset and a length in UTF-16 code
+// units, as Telegram counts them.
+type MessageEntity struct {
+	Type          string `json:"type"`
+	Offset        int    `json:"offset"`
+	Length        int    `json:"length"`
+	CustomEmojiID string `json:"custom_emoji_id,omitempty"`
+}
+
+// CustomEmoji is a premium emoji of a message: its id, and the plain emoji that stands for it
+// where it cannot show.
+type CustomEmoji struct{ ID, Emoji string }
+
+// CustomEmoji are the premium emoji of the message's text in order, each once.
+func (m *Message) CustomEmoji() []CustomEmoji {
+	units := utf16.Encode([]rune(m.Text))
+	var out []CustomEmoji
+	seen := map[string]bool{}
+	for _, e := range m.Entities {
+		if e.Type != "custom_emoji" || !customEmojiID(e.CustomEmojiID) || seen[e.CustomEmojiID] || e.Offset < 0 || e.Length <= 0 || e.Offset+e.Length > len(units) {
+			continue
+		}
+		seen[e.CustomEmojiID] = true
+		out = append(out, CustomEmoji{ID: e.CustomEmojiID, Emoji: string(utf16.Decode(units[e.Offset : e.Offset+e.Length]))})
+	}
+	return out
+}
+
+// customEmojiID: a premium emoji's id is a number, at most 19 digits.
+func customEmojiID(id string) bool {
+	if id == "" || len(id) > 19 {
+		return false
+	}
+	for _, c := range []byte(id) {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 type PhotoSize struct {
@@ -258,10 +304,14 @@ func (u *Update) UnmarshalJSON(b []byte) error {
 
 // Button is an inline keyboard button: one of callback data, a link or the Mini App.
 type Button struct {
-	Text         string  `json:"text"`
-	CallbackData string  `json:"callback_data,omitempty"`
-	URL          string  `json:"url,omitempty"`
-	WebApp       *WebApp `json:"web_app,omitempty"`
+	Text string `json:"text"`
+	// IconCustomEmojiID is a premium emoji before the text (Bot API 9.4): it shows for a bot
+	// whose owner has Telegram Premium. A button Telegram refuses for it goes again without
+	// it (withoutCustomEmoji).
+	IconCustomEmojiID string  `json:"icon_custom_emoji_id,omitempty"`
+	CallbackData      string  `json:"callback_data,omitempty"`
+	URL               string  `json:"url,omitempty"`
+	WebApp            *WebApp `json:"web_app,omitempty"`
 }
 
 type WebApp struct {
@@ -270,6 +320,30 @@ type WebApp struct {
 
 type Keyboard struct {
 	InlineKeyboard [][]Button `json:"inline_keyboard"`
+}
+
+// withoutIcons is a copy of the keyboard with no premium emoji on its buttons; nil when it
+// had none.
+func (k *Keyboard) withoutIcons() *Keyboard {
+	if k == nil {
+		return nil
+	}
+	var out *Keyboard
+	for i, row := range k.InlineKeyboard {
+		for j, b := range row {
+			if b.IconCustomEmojiID == "" {
+				continue
+			}
+			if out == nil {
+				out = &Keyboard{InlineKeyboard: make([][]Button, len(k.InlineKeyboard))}
+				for r := range k.InlineKeyboard {
+					out.InlineKeyboard[r] = slices.Clone(k.InlineKeyboard[r])
+				}
+			}
+			out.InlineKeyboard[i][j].IconCustomEmojiID = ""
+		}
+	}
+	return out
 }
 
 // Me is getMe: the token's bot.
@@ -326,12 +400,25 @@ func (c *Client) Send(ctx context.Context, chat int64, text string, kb *Keyboard
 	if kb != nil {
 		in["reply_markup"] = kb
 	}
-	err := c.call(ctx, "sendMessage", in, &m)
-	if unparsable(err) {
-		asPlain(in, text)
-		err = c.call(ctx, "sendMessage", in, &m)
-	}
+	err := c.post(ctx, "sendMessage", in, "text", &m)
 	return m, err
+}
+
+// post makes a request whose field is an HTML text of the admin's make-up. What Telegram
+// refuses of it goes again with less rather than not at all: without the premium emoji
+// first (an id Telegram does not know), then as plain text.
+func (c *Client) post(ctx context.Context, method string, in map[string]any, field string, out any) error {
+	text, _ := in[field].(string)
+	err := c.call(ctx, method, in, out)
+	if emojiRefused(err) && withoutCustomEmoji(in, field) {
+		err = c.call(ctx, method, in, out)
+	}
+	if unparsable(err) {
+		in[field] = PlainText(text)
+		delete(in, "parse_mode")
+		err = c.call(ctx, method, in, out)
+	}
+	return err
 }
 
 // unparsable: Telegram refused the message's HTML. The admin's texts are made to parse
@@ -341,10 +428,31 @@ func unparsable(err error) bool {
 	return errors.As(err, &ae) && ae.Code == 400 && strings.Contains(strings.ToLower(ae.Description), "can't parse entities")
 }
 
-// asPlain makes a request's HTML text plain.
-func asPlain(in map[string]any, text string) {
-	in["text"] = PlainText(text)
-	delete(in, "parse_mode")
+// emojiRefused: Telegram refused what a request holds, not the message being the same again.
+// A premium emoji it does not take may be why.
+func emojiRefused(err error) bool {
+	var ae *APIError
+	return errors.As(err, &ae) && ae.Code == 400 && !strings.Contains(ae.Description, "message is not modified")
+}
+
+// tgEmoji is a premium emoji of the HTML text (tgbot/markdown.go), with its plain emoji.
+var tgEmoji = regexp.MustCompile(`<tg-emoji emoji-id="[0-9]+">([^<]*)</tg-emoji>`)
+
+// withoutCustomEmoji takes the premium emoji out of a request: each of the text's gives way
+// to its plain emoji, the buttons lose theirs. false: it had none.
+func withoutCustomEmoji(in map[string]any, field string) bool {
+	changed := false
+	if s, ok := in[field].(string); ok && tgEmoji.MatchString(s) {
+		in[field] = tgEmoji.ReplaceAllString(s, "$1")
+		changed = true
+	}
+	if kb, ok := in["reply_markup"].(*Keyboard); ok {
+		if plain := kb.withoutIcons(); plain != nil {
+			in["reply_markup"] = plain
+			changed = true
+		}
+	}
+	return changed
 }
 
 // PlainText is what an HTML message reads as text: for the rare text Telegram still
@@ -387,11 +495,7 @@ func (c *Client) SendToTopic(ctx context.Context, chat string, thread int64, tex
 	if thread != 0 {
 		in["message_thread_id"] = thread
 	}
-	err := c.call(ctx, "sendMessage", in, &m)
-	if unparsable(err) {
-		asPlain(in, text)
-		err = c.call(ctx, "sendMessage", in, &m)
-	}
+	err := c.post(ctx, "sendMessage", in, "text", &m)
 	return m, err
 }
 
@@ -414,12 +518,7 @@ func (c *Client) Edit(ctx context.Context, chat, msg int64, text string, kb *Key
 	if kb != nil {
 		in["reply_markup"] = kb
 	}
-	err := c.call(ctx, "editMessageText", in, nil)
-	if unparsable(err) {
-		asPlain(in, text)
-		err = c.call(ctx, "editMessageText", in, nil)
-	}
-	return notModified(err)
+	return notModified(c.post(ctx, "editMessageText", in, "text", nil))
 }
 
 // notModified: an edit to the same content is no error.
@@ -624,11 +723,6 @@ func (c *Client) File(parent context.Context, fileID string) ([]byte, error) {
 func (c *Client) SendPhoto(ctx context.Context, chat int64, fileID, caption string) (Message, error) {
 	var m Message
 	in := map[string]any{"chat_id": chat, "photo": fileID, "caption": caption, "parse_mode": "HTML"}
-	err := c.call(ctx, "sendPhoto", in, &m)
-	if unparsable(err) {
-		in["caption"] = PlainText(caption)
-		delete(in, "parse_mode")
-		err = c.call(ctx, "sendPhoto", in, &m)
-	}
+	err := c.post(ctx, "sendPhoto", in, "caption", &m)
 	return m, err
 }

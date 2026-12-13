@@ -135,14 +135,14 @@ func (b *Bot) screen(ctx context.Context, cfg Config, chat int64, data, notice s
 		if offers, _ := b.offers(ctx); len(offers) > 0 {
 			text, kb := b.shopList(ctx, w, fmt.Sprintf(w.renewTitle, u.Name), "t", notice, nil)
 			if sup := b.supportURL(ctx); sup != "" {
-				kb.InlineKeyboard = append(kb.InlineKeyboard, []tgapi.Button{{Text: labelOf(cfg, "support", w.support), URL: sup}})
+				kb.InlineKeyboard = append(kb.InlineKeyboard, []tgapi.Button{{Text: labelOf(cfg, "support", w.support), IconCustomEmojiID: iconOf(cfg, "support"), URL: sup}})
 			}
 			kb.InlineKeyboard = append(kb.InlineKeyboard, back)
 			return text, kb
 		}
 		rows := [][]tgapi.Button{}
 		if sup := b.supportURL(ctx); sup != "" {
-			rows = append(rows, []tgapi.Button{{Text: labelOf(cfg, "support", w.support), URL: sup}})
+			rows = append(rows, []tgapi.Button{{Text: labelOf(cfg, "support", w.support), IconCustomEmojiID: iconOf(cfg, "support"), URL: sup}})
 		}
 		return withNotice(render(pick(cfg.Texts.Renew, w.renew), vars)), &tgapi.Keyboard{InlineKeyboard: append(rows, back)}
 	case "p":
@@ -191,7 +191,7 @@ func (b *Bot) welcome(ctx context.Context, cfg Config, w *words, chat int64, not
 		rows = append(rows, []tgapi.Button{btn})
 	}
 	if sup := b.supportURL(ctx); sup != "" {
-		rows = append(rows, []tgapi.Button{{Text: labelOf(cfg, "support", w.support), URL: sup}})
+		rows = append(rows, []tgapi.Button{{Text: labelOf(cfg, "support", w.support), IconCustomEmojiID: iconOf(cfg, "support"), URL: sup}})
 	}
 	if rows == nil {
 		return text, nil
@@ -234,6 +234,7 @@ func (b *Bot) menu(ctx context.Context, cfg Config, w *words, chat int64, subs i
 		default:
 			continue
 		}
+		btn.IconCustomEmojiID = mb.Icon
 		if mb.Row && len(rows) > 0 && len(rows[len(rows)-1]) < 3 {
 			rows[len(rows)-1] = append(rows[len(rows)-1], btn)
 		} else {
