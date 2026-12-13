@@ -203,9 +203,7 @@ Menü için `mikan` komutunu çalıştırın veya komutları doğrudan kullanın
 
 Panel günde bir kez yeni sürüm olup olmadığına bakar ve nelerin değiştiğini gösterir. Ayarlarda **otomatik güncellemeyi** açın veya **Güncelle**'ye basın: sunucudaki güncelleyici imajı GitHub Packages'tan çeker, yedek alır, veritabanını taşır, yeniden başlatır ve yeni sürüm sağlıklı şekilde ayağa kalkmazsa geri alır. Her sürüm manifestosu imzalıdır.
 
-0.4.4 veya daha eskisindeyseniz önce 0.4.5'e güncelleyin. 0.5'e ve PostgreSQL'e geçiş de ardından Güncelle düğmesiyle gelir. 0.4.5'i atladıysanız yukarıdaki kurulum komutu mevcut bir sunucuyu günceller.
-
-27 Aralık 2026'dan itibaren sürümler, 0.5.2.0'dan eski sunucuların güvenmediği ikinci sürüm imzalama anahtarıyla imzalanır: bu sunucuları, 0.4.x dahil, o tarihten önce güncelleyin. Bu tarihten sonra böyle bir sunucu, [Güncellemeler sayfasında](https://miroshka000.github.io/mikan/en/operations/updates/#release-signing-key-change) anlatıldığı gibi elle güncellenir.
+13 Aralık 2026'dan itibaren sürümler, 0.5.2.0'dan eski sunucuların güvenmediği ikinci sürüm imzalama anahtarıyla imzalanır: bu sunucular, 0.4.x dahil, [Güncellemeler sayfasında](https://miroshka000.github.io/mikan/en/operations/updates/#release-signing-key-change) anlatıldığı gibi elle güncellenir.
 
 ## Kaynaktan derleme
 
