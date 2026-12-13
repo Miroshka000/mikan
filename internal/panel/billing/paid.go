@@ -81,19 +81,8 @@ func (s *Service) StarsPaid(ctx context.Context, tgID int64, payload, chargeID, 
 // paid marks the payment paid (once) and applies it.
 func (s *Service) paid(ctx context.Context, p db.Payment, externalID string) error {
 	if s.d.Promo != nil {
-		r, err := s.d.Promo.GetPaymentRedemption(ctx, p.ID)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		if handled, err := s.refundIfPaidLate(ctx, p, externalID); err != nil || handled {
 			return err
-		}
-		late := err == nil && promo.PaidLate(r, paymentTime(p, s.d.Now().Unix()))
-		if late {
-			handled, err := s.refundLatePromoPayment(ctx, p.ID, externalID)
-			if err != nil {
-				return err
-			}
-			if handled {
-				return nil
-			}
 		}
 	}
 	n, err := s.d.Store.Q.MarkPaymentPaid(ctx, db.MarkPaymentPaidParams{ExternalID: sql.NullString{String: externalID, Valid: true},
@@ -125,6 +114,23 @@ func (s *Service) paid(ctx context.Context, p db.Payment, externalID string) err
 		}
 	}
 	return err
+}
+
+// refundIfPaidLate gives the money of p back, before it is marked paid, when it came after
+// its promo discount ran out (promo.PaidLate): at that price it buys nothing. It says
+// whether p was handled so (refundLatePromoPayment), and then nothing more is done for it.
+func (s *Service) refundIfPaidLate(ctx context.Context, p db.Payment, externalID string) (bool, error) {
+	r, err := s.d.Promo.GetPaymentRedemption(ctx, p.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !promo.PaidLate(r, paymentTime(p, s.d.Now().Unix())) {
+		return false, nil
+	}
+	return s.refundLatePromoPayment(ctx, p.ID, externalID)
 }
 
 // secondCharge handles a report of an invoice already paid with another charge: a second

@@ -36,25 +36,14 @@ func (s *Service) Invoice(ctx context.Context, req InvoiceRequest) (db.Payment, 
 	if err := s.promoGuard(ctx, req.Provider, req.PromoCode); err != nil {
 		return db.Payment{}, err
 	}
-	q := s.d.Store.Q
 	t, term, amount, currency, err := s.tariffOrder(ctx, req.UserID, req.TariffID, req.TermDays, req.Provider, s.Available(ctx))
 	if err != nil {
 		return db.Payment{}, err
 	}
 	termDays := sql.NullInt64{Int64: term.Days, Valid: true}
-	kind := "renew"
-	if req.UserID == 0 {
-		kind = "new"
-		if !s.Config(ctx).AllowNew {
-			return db.Payment{}, ErrNewOff
-		}
-		if n, err := q.CountTgLinksOf(ctx, req.TgID); err != nil {
-			return db.Payment{}, err
-		} else if n >= s.d.MaxLinks {
-			return db.Payment{}, ErrTooManySubs
-		}
-	} else if link, err := q.GetTgLink(ctx, req.UserID); err != nil || link.TgID != req.TgID {
-		return db.Payment{}, ErrNotYours
+	kind, err := s.checkBuyer(ctx, req)
+	if err != nil {
+		return db.Payment{}, err
 	}
 	unlock, err := s.lockBuyer(ctx, req.TgID)
 	if err != nil {
@@ -94,6 +83,31 @@ func (s *Service) Invoice(ctx context.Context, req InvoiceRequest) (db.Payment, 
 	}
 	lang, _ := s.d.Settings.Lang(ctx)
 	return s.openPayment(ctx, p, t.Name, model.Describe(model.Tariff(t), term.Days, lang))
+}
+
+// checkBuyer refuses a new subscription while new buyers are not let in (ErrNewOff) or the
+// account holds MaxLinks of them already (ErrTooManySubs), and a renewal of a subscription
+// that is not the account's own (ErrNotYours). Otherwise it says what req buys: "new" or
+// "renew".
+func (s *Service) checkBuyer(ctx context.Context, req InvoiceRequest) (string, error) {
+	q := s.d.Store.Q
+	if req.UserID != 0 {
+		if link, err := q.GetTgLink(ctx, req.UserID); err != nil || link.TgID != req.TgID {
+			return "", ErrNotYours
+		}
+		return "renew", nil
+	}
+	if !s.Config(ctx).AllowNew {
+		return "", ErrNewOff
+	}
+	n, err := q.CountTgLinksOf(ctx, req.TgID)
+	if err != nil {
+		return "", err
+	}
+	if n >= s.d.MaxLinks {
+		return "", ErrTooManySubs
+	}
+	return "new", nil
 }
 
 func (s *Service) tariffOrder(ctx context.Context, userID, tariffID int64, days *int64, provider string, av Available) (db.Tariff, domain.Term, int64, string, error) {

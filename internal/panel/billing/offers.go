@@ -133,21 +133,38 @@ func (s *Service) contents(ctx context.Context, ts []db.Tariff) (map[int64][]Off
 	groups, gifts := map[int64][]OfferGroup{}, map[int64][]OfferGift{}
 	for _, t := range ts {
 		serves := servers.OfTariff(t.ID).Groups(ins)
-		for _, p := range pools {
-			if serves[p.ID] {
-				mode, limit := domain.TariffPoolMode(byTariff[t.ID], p.ID)
-				groups[t.ID] = append(groups[t.ID], OfferGroup{Name: p.Name, Mode: mode, Limit: limit.Int64})
-			}
-		}
-		for _, id := range giftIDs[t.ID] {
-			p, ok := byID[id]
-			if !ok || p.Archived != 0 || !domain.PackageForTariff(t, byTariff[t.ID], p, serves) {
-				continue
-			}
-			gifts[t.ID] = append(gifts[t.ID], OfferGift{Package: p, Pool: names[p.PoolID.Int64]})
-		}
+		groups[t.ID] = offerGroups(pools, byTariff[t.ID], serves)
+		gifts[t.ID] = offerGifts(t, byTariff[t.ID], serves, giftIDs[t.ID], byID, names)
 	}
 	return groups, gifts, nil
+}
+
+// offerGroups are the groups of pools the servers of a tariff serve (serves), each in the
+// mode the tariff's rows tariffPools give it.
+func offerGroups(pools []db.TrafficPool, tariffPools []db.TariffPool, serves map[int64]bool) []OfferGroup {
+	var out []OfferGroup
+	for _, p := range pools {
+		if serves[p.ID] {
+			mode, limit := domain.TariffPoolMode(tariffPools, p.ID)
+			out = append(out, OfferGroup{Name: p.Name, Mode: mode, Limit: limit.Int64})
+		}
+	}
+	return out
+}
+
+// offerGifts are the packages ids of tariff t, looked up in byID, that a payment will grant:
+// those not archived that add to a quota the tariff gives (domain.PackageForTariff, with its
+// rows tariffPools and the groups serves), each with its group's name from names.
+func offerGifts(t db.Tariff, tariffPools []db.TariffPool, serves map[int64]bool, ids []int64, byID map[int64]db.TrafficPackage, names map[int64]string) []OfferGift {
+	var out []OfferGift
+	for _, id := range ids {
+		p, ok := byID[id]
+		if !ok || p.Archived != 0 || !domain.PackageForTariff(t, tariffPools, p, serves) {
+			continue
+		}
+		out = append(out, OfferGift{Package: p, Pool: names[p.PoolID.Int64]})
+	}
+	return out
 }
 
 // Term is the offer's term of so many days; nil days: the tariff's first term, the one an
