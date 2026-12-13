@@ -515,8 +515,8 @@ func TestNodeListKeyAndSet(t *testing.T) {
 }
 
 // admin url prints the panel's link alone on stdout and the login on stderr, reset-path
-// gives the panel a new link, and disable-2fa turns an admin's 2FA off: each on the store
-// the environment names, as on the server.
+// gives the panel a new link, and disable-2fa turns an admin's 2FA off. adminCmd runs each
+// on the store the environment names, as on the server, and refuses a panel not set up.
 func TestAdminURLResetPathAndDisable2FA(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -527,10 +527,6 @@ func TestAdminURLResetPathAndDisable2FA(t *testing.T) {
 	defer st.Close()
 	t.Setenv("MIKAN_DATABASE_URL", schemaDSN(t, st))
 	t.Setenv("MIKAN_DATA_DIR", dir)
-	run := func(args ...string) (string, string, error) {
-		t.Helper()
-		return osOutput(t, func() error { return adminCmd(ctx, args, panelVersion) })
-	}
 	notSetUp := "the panel is not set up: run `mikan admin bootstrap`"
 	for _, c := range []struct {
 		args []string
@@ -543,8 +539,8 @@ func TestAdminURLResetPathAndDisable2FA(t *testing.T) {
 		{[]string{"disable-2fa"}, "no admins: the panel is not set up"},
 		{[]string{"disable-2fa", "--bogus"}, "flag provided but not defined: -bogus"},
 	} {
-		if out, _, err := run(c.args...); err == nil || !strings.Contains(err.Error(), c.want) || out != "" {
-			t.Errorf("admin %v: %v, stdout %q", c.args, err, out)
+		if err := adminCmd(ctx, c.args, panelVersion); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("admin %v: %v", c.args, err)
 		}
 	}
 	last := func() db.AuditLog {
@@ -561,14 +557,24 @@ func TestAdminURLResetPathAndDisable2FA(t *testing.T) {
 	}
 
 	set := settings.New(st.Q)
+	run := func(cmd func(context.Context, *store.Store, *settings.Settings, io.Writer, io.Writer) error) (string, string, error) {
+		var out, errOut bytes.Buffer
+		err := cmd(ctx, st, set, &out, &errOut)
+		return out.String(), errOut.String(), err
+	}
+	disable := func(args ...string) (string, string, error) {
+		var out, errOut bytes.Buffer
+		err := disable2FA(ctx, st, args, &out, &errOut)
+		return out.String(), errOut.String(), err
+	}
 	args := []string{"--public-host", "203.0.113.10", "--port", "21355", "--username", "owner", "--admin-path", "OldSecretPath123", "--password-stdin"}
 	if err := bootstrap(ctx, st, set, config.Config{}, args, strings.NewReader("correct-horse-battery\n"), io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if out, errOut, err := run("url"); err != nil || out != "https://203.0.113.10:21355/OldSecretPath123/\n" || errOut != "Login: owner\n" {
+	if out, errOut, err := run(urlCmd); err != nil || out != "https://203.0.113.10:21355/OldSecretPath123/\n" || errOut != "Login: owner\n" {
 		t.Fatalf("url: %v, stdout %q, stderr %q", err, out, errOut)
 	}
-	out, errOut, err := run("reset-path")
+	out, errOut, err := run(resetPath)
 	path, perr := set.String(ctx, settings.KeyAdminPath)
 	if err != nil || perr != nil || path == "OldSecretPath123" || errOut != "" ||
 		out != "New link (the old one stops working within 5 seconds):\nhttps://203.0.113.10:21355/"+path+"/\n" {
@@ -585,10 +591,10 @@ func TestAdminURLResetPathAndDisable2FA(t *testing.T) {
 	if err := st.Q.SetAdminTOTP(ctx, db.SetAdminTOTPParams{TotpSecret: sql.NullString{String: "JBSWY3DPEHPK3PXP", Valid: true}, ID: a.ID}); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := run("disable-2fa", "--username", "nobody"); err == nil || err.Error() != `no admin "nobody"` {
+	if _, _, err := disable("--username", "nobody"); err == nil || err.Error() != `no admin "nobody"` {
 		t.Fatalf("an unknown admin: %v", err)
 	}
-	if out, errOut, err := run("disable-2fa", "--username", "Owner"); err != nil || out != "2FA is off for owner.\n" || errOut != "" {
+	if out, errOut, err := disable("--username", "Owner"); err != nil || out != "2FA is off for owner.\n" || errOut != "" {
 		t.Fatalf("disable-2fa: %v, stdout %q, stderr %q", err, out, errOut)
 	}
 	if a, err := st.Q.GetAdmin(ctx, a.ID); err != nil || a.TotpSecret.Valid {
@@ -602,40 +608,10 @@ func TestAdminURLResetPathAndDisable2FA(t *testing.T) {
 	if _, err := st.Q.CreateAdmin(ctx, db.CreateAdminParams{Username: "second", PasswordHash: a.PasswordHash, CreatedAt: time.Now().Unix()}); err != nil {
 		t.Fatal(err)
 	}
-	if out, errOut, err := run("url"); err != nil || out != "https://203.0.113.10:21355/"+path+"/\n" || errOut != "" {
+	if out, errOut, err := run(urlCmd); err != nil || out != "https://203.0.113.10:21355/"+path+"/\n" || errOut != "" {
 		t.Fatalf("url with two admins: %v, stdout %q, stderr %q", err, out, errOut)
 	}
-	if _, _, err := run("disable-2fa"); err == nil || err.Error() != "there are several admins: pass --username" {
+	if _, _, err := disable(); err == nil || err.Error() != "there are several admins: pass --username" {
 		t.Fatalf("disable-2fa with two admins: %v", err)
 	}
-}
-
-// osOutput runs f with os.Stdout and os.Stderr going to files and says what it wrote to
-// each: the admin subcommands write to the process's own, which the host script reads.
-func osOutput(t *testing.T, f func() error) (stdout, stderr string, err error) {
-	t.Helper()
-	dir := t.TempDir()
-	outFile, err := os.Create(filepath.Join(dir, "stdout"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer outFile.Close()
-	errFile, err := os.Create(filepath.Join(dir, "stderr"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer errFile.Close()
-	was, wasErr := os.Stdout, os.Stderr
-	os.Stdout, os.Stderr = outFile, errFile
-	defer func() { os.Stdout, os.Stderr = was, wasErr }()
-	ran := f()
-	out, err := os.ReadFile(outFile.Name())
-	if err != nil {
-		t.Fatal(err)
-	}
-	errOut, err := os.ReadFile(errFile.Name())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(out), string(errOut), ran
 }

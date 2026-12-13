@@ -31,109 +31,163 @@ func certCmd(ctx context.Context, st *store.Store, set *settings.Settings, dataD
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
+	target, err := newCertTarget(ctx, st, set, dataDir, *node)
+	if err != nil {
+		return err
+	}
+	switch args[0] {
+	case "set":
+		return target.install(ctx, st, set, stdin, stdout, stderr)
+	case "clear":
+		return target.remove(ctx, st, stdout, stderr)
+	case "show":
+		target.show(ctx, set, stdout)
+		return nil
+	}
+	return fmt.Errorf("unknown cert command %q: set, clear or show", args[0])
+}
+
+// certTarget is whose own certificate a cert command acts on: the node's, or the panel's when
+// node is 0. name is how the output and the activity log call it.
+type certTarget struct {
+	node int64
+	// nodeHost is where clients reach the node: a certificate is publicly trusted for a name.
+	nodeHost string
+	name     string
+	now      time.Time
+	panelDir string
+	nodes    *tlscert.NodeStore
+}
+
+// newCertTarget looks up the node --node names, 0 for the panel; the own certificates are
+// kept under dataDir.
+func newCertTarget(ctx context.Context, st *store.Store, set *settings.Settings, dataDir string, node int64) (certTarget, error) {
 	now := time.Now()
 	panelDir := filepath.Join(dataDir, "tls", "custom")
 	nodes := tlscert.NewNodeStore(filepath.Join(dataDir, "tls", "custom-nodes"), time.Now)
-	// nodeHost is where clients reach the node: a certificate is publicly trusted for a name.
 	var nodeHost string
-	if *node != 0 {
-		n, err := st.Q.GetNode(ctx, *node)
+	if node != 0 {
+		n, err := st.Q.GetNode(ctx, node)
 		if err != nil {
-			return fmt.Errorf("no node %d: see mikan admin node list", *node)
+			return certTarget{}, fmt.Errorf("no node %d: see mikan admin node list", node)
 		}
 		nodeHost = domain.NodeHost(n)
 		if n.Address == "" { // the panel's own node
 			if nodeHost, err = panelHost(ctx, set); err != nil {
-				return err
+				return certTarget{}, err
 			}
 		}
 	}
-	target := "the panel"
-	if *node != 0 {
-		target = fmt.Sprintf("node %d", *node)
+	name := "the panel"
+	if node != 0 {
+		name = fmt.Sprintf("node %d", node)
 	}
-	switch args[0] {
-	case "set":
-		// One stream with both: the certificate blocks and the key block are told apart.
-		raw, err := io.ReadAll(io.LimitReader(stdin, 2*tlscert.MaxPEM))
-		if err != nil {
-			return err
-		}
-		if *node != 0 {
-			cert, err := nodes.Set(*node, raw, raw)
-			if err != nil {
-				return certCLIError(err, "")
-			}
-			describe(stdout, target, tlscert.Describe(cert, nodeHost, now))
-			fmt.Fprintln(stdout, "The node gets it with its next sync, within a minute.")
-		} else {
-			cert, err := tlscert.ParseCustom(raw, raw, now)
-			if err != nil {
-				return certCLIError(err, "")
-			}
-			host, err := panelHost(ctx, set)
-			if err != nil {
-				return err
-			}
-			if host != "" && !tlscert.Covers(cert.Leaf, host) {
-				return certCLIError(tlscert.ErrWrongHost, host)
-			}
-			if err := tlscert.SaveCustom(panelDir, cert); err != nil {
-				return err
-			}
-			describe(stdout, target, tlscert.Describe(cert, host, now))
-			reloadPanel(stdout)
-		}
-		journal(ctx, st, audit.Entry{Action: "cli.certificate", TargetType: "certificate", TargetID: target, Details: map[string]any{"kind": "custom"}}, stderr)
-		return nil
-	case "clear":
-		var err error
-		if *node != 0 {
-			err = nodes.Clear(*node)
-		} else {
-			err = tlscert.RemoveCustom(panelDir)
-		}
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(stdout, "Removed the own certificate of %s.\n", target)
-		if *node == 0 {
-			reloadPanel(stdout)
-		}
-		journal(ctx, st, audit.Entry{Action: "cli.certificate", TargetType: "certificate", TargetID: target, Details: map[string]any{"kind": "automatic"}}, stderr)
-		return nil
-	case "show":
-		var (
-			cert *tlscert.Info
-			err  error
-		)
-		if *node != 0 {
-			c, _, e := nodes.Get(*node, nodeHost)
-			if c != nil {
-				i := tlscert.Describe(c, nodeHost, now)
-				cert = &i
-			}
-			err = e
-		} else if tlscert.HasCustom(panelDir) {
-			c, e := tlscert.LoadCustom(panelDir, now)
-			if e == nil {
-				host, _ := panelHost(ctx, set)
-				i := tlscert.Describe(c, host, now)
-				cert = &i
-			}
-			err = e
-		}
-		switch {
-		case err != nil:
-			fmt.Fprintf(stdout, "%s has an own certificate that is not used: %v\n", target, err)
-		case cert == nil:
-			fmt.Fprintf(stdout, "%s has no own certificate.\n", target)
-		default:
-			describe(stdout, target, *cert)
-		}
-		return nil
+	return certTarget{node: node, nodeHost: nodeHost, name: name, now: now, panelDir: panelDir, nodes: nodes}, nil
+}
+
+// install makes the chain and the key on stdin the target's own certificate.
+func (t certTarget) install(ctx context.Context, st *store.Store, set *settings.Settings, stdin io.Reader, stdout, stderr io.Writer) error {
+	// One stream with both: the certificate blocks and the key block are told apart.
+	raw, err := io.ReadAll(io.LimitReader(stdin, 2*tlscert.MaxPEM))
+	if err != nil {
+		return err
 	}
-	return fmt.Errorf("unknown cert command %q: set, clear or show", args[0])
+	if t.node != 0 {
+		err = t.installOnNode(raw, stdout)
+	} else {
+		err = t.installOnPanel(ctx, set, raw, stdout)
+	}
+	if err != nil {
+		return err
+	}
+	journal(ctx, st, audit.Entry{Action: "cli.certificate", TargetType: "certificate", TargetID: t.name, Details: map[string]any{"kind": "custom"}}, stderr)
+	return nil
+}
+
+// installOnNode keeps raw as the node's own certificate, which the node takes with its next
+// sync.
+func (t certTarget) installOnNode(raw []byte, stdout io.Writer) error {
+	cert, err := t.nodes.Set(t.node, raw, raw)
+	if err != nil {
+		return certCLIError(err, "")
+	}
+	describe(stdout, t.name, tlscert.Describe(cert, t.nodeHost, t.now))
+	fmt.Fprintln(stdout, "The node gets it with its next sync, within a minute.")
+	return nil
+}
+
+// installOnPanel saves raw as the panel's own certificate, which has to cover the panel's
+// address, and has the running panel serve it.
+func (t certTarget) installOnPanel(ctx context.Context, set *settings.Settings, raw []byte, stdout io.Writer) error {
+	cert, err := tlscert.ParseCustom(raw, raw, t.now)
+	if err != nil {
+		return certCLIError(err, "")
+	}
+	host, err := panelHost(ctx, set)
+	if err != nil {
+		return err
+	}
+	if host != "" && !tlscert.Covers(cert.Leaf, host) {
+		return certCLIError(tlscert.ErrWrongHost, host)
+	}
+	if err := tlscert.SaveCustom(t.panelDir, cert); err != nil {
+		return err
+	}
+	describe(stdout, t.name, tlscert.Describe(cert, host, t.now))
+	reloadPanel(stdout)
+	return nil
+}
+
+// remove drops the target's own certificate for the automatic one; the running panel is told
+// of its own.
+func (t certTarget) remove(ctx context.Context, st *store.Store, stdout, stderr io.Writer) error {
+	var err error
+	if t.node != 0 {
+		err = t.nodes.Clear(t.node)
+	} else {
+		err = tlscert.RemoveCustom(t.panelDir)
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "Removed the own certificate of %s.\n", t.name)
+	if t.node == 0 {
+		reloadPanel(stdout)
+	}
+	journal(ctx, st, audit.Entry{Action: "cli.certificate", TargetType: "certificate", TargetID: t.name, Details: map[string]any{"kind": "automatic"}}, stderr)
+	return nil
+}
+
+// show says what the target's own certificate is, or why one that is there is not used.
+func (t certTarget) show(ctx context.Context, set *settings.Settings, stdout io.Writer) {
+	var (
+		cert *tlscert.Info
+		err  error
+	)
+	if t.node != 0 {
+		c, _, e := t.nodes.Get(t.node, t.nodeHost)
+		if c != nil {
+			i := tlscert.Describe(c, t.nodeHost, t.now)
+			cert = &i
+		}
+		err = e
+	} else if tlscert.HasCustom(t.panelDir) {
+		c, e := tlscert.LoadCustom(t.panelDir, t.now)
+		if e == nil {
+			host, _ := panelHost(ctx, set)
+			i := tlscert.Describe(c, host, t.now)
+			cert = &i
+		}
+		err = e
+	}
+	switch {
+	case err != nil:
+		fmt.Fprintf(stdout, "%s has an own certificate that is not used: %v\n", t.name, err)
+	case cert == nil:
+		fmt.Fprintf(stdout, "%s has no own certificate.\n", t.name)
+	default:
+		describe(stdout, t.name, *cert)
+	}
 }
 
 func panelHost(ctx context.Context, set *settings.Settings) (string, error) {

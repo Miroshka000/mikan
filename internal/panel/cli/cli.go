@@ -133,16 +133,7 @@ func adminCmd(ctx context.Context, args []string, version string) error {
 	case "bootstrap":
 		return bootstrap(ctx, st, set, cfg, args[1:], os.Stdin, os.Stdout)
 	case "url":
-		u, err := panelURL(ctx, set)
-		if err != nil {
-			return err
-		}
-		login := ""
-		if a, err := findAdmin(ctx, st, ""); err == nil {
-			login = a.Username
-		}
-		printURL(os.Stdout, os.Stderr, u, login)
-		return nil
+		return urlCmd(ctx, st, set, os.Stdout, os.Stderr)
 	case "domain":
 		return domainCmd(ctx, st, set, args[1:], dnscheck.New(), os.Stdout)
 	case "address":
@@ -152,17 +143,7 @@ func adminCmd(ctx context.Context, args []string, version string) error {
 	case "reset-password":
 		return resetPassword(ctx, st, args[1:], os.Stdin, os.Stdout)
 	case "reset-path":
-		if err := settings.Set(ctx, set, settings.KeyAdminPath, secure.Token(24)); err != nil {
-			return err
-		}
-		journal(ctx, st, audit.Entry{Action: "cli.reset_path"}, os.Stderr)
-		u, err := panelURL(ctx, set)
-		if err != nil {
-			return err
-		}
-		fmt.Println("New link (the old one stops working within 5 seconds):")
-		fmt.Println(u)
-		return nil
+		return resetPath(ctx, st, set, os.Stdout, os.Stderr)
 	case "cert":
 		return certCmd(ctx, st, set, cfg.DataDir, args[1:], os.Stdin, os.Stdout, os.Stderr)
 	case "node":
@@ -172,24 +153,60 @@ func adminCmd(ctx context.Context, args []string, version string) error {
 	case "targets":
 		return targetsCmd(ctx, st, set, cfg, args[1:], os.Stdout, os.Stderr)
 	case "disable-2fa":
-		fs := flag.NewFlagSet("disable-2fa", flag.ContinueOnError)
-		username := fs.String("username", "", "admin login (may be left out when there is one admin)")
-		if err := fs.Parse(args[1:]); err != nil {
-			return err
-		}
-		a, err := findAdmin(ctx, st, *username)
-		if err != nil {
-			return err
-		}
-		if err := st.Q.SetAdminTOTP(ctx, db.SetAdminTOTPParams{ID: a.ID}); err != nil {
-			return err
-		}
-		journal(ctx, st, audit.Entry{Action: "cli.disable_2fa", TargetType: "admin", TargetID: a.Username}, os.Stderr)
-		fmt.Printf("2FA is off for %s.\n", a.Username)
-		return nil
+		return disable2FA(ctx, st, args[1:], os.Stdout, os.Stderr)
 	default:
 		return fmt.Errorf("unknown admin subcommand %q\n\n%s", args[0], usage)
 	}
+}
+
+// urlCmd is `admin url`: the panel's link, and the login while the panel has one admin
+// (printURL says where each goes).
+func urlCmd(ctx context.Context, st *store.Store, set *settings.Settings, stdout, stderr io.Writer) error {
+	u, err := panelURL(ctx, set)
+	if err != nil {
+		return err
+	}
+	login := ""
+	if a, err := findAdmin(ctx, st, ""); err == nil {
+		login = a.Username
+	}
+	printURL(stdout, stderr, u, login)
+	return nil
+}
+
+// resetPath gives the panel a new secret link and prints it.
+func resetPath(ctx context.Context, st *store.Store, set *settings.Settings, stdout, stderr io.Writer) error {
+	if err := settings.Set(ctx, set, settings.KeyAdminPath, secure.Token(24)); err != nil {
+		return err
+	}
+	journal(ctx, st, audit.Entry{Action: "cli.reset_path"}, stderr)
+	u, err := panelURL(ctx, set)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(stdout, "New link (the old one stops working within 5 seconds):")
+	fmt.Fprintln(stdout, u)
+	return nil
+}
+
+// disable2FA turns off the 2FA of the admin --username names, which may be left out when
+// there is one admin.
+func disable2FA(ctx context.Context, st *store.Store, args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("disable-2fa", flag.ContinueOnError)
+	username := fs.String("username", "", "admin login (may be left out when there is one admin)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	a, err := findAdmin(ctx, st, *username)
+	if err != nil {
+		return err
+	}
+	if err := st.Q.SetAdminTOTP(ctx, db.SetAdminTOTPParams{ID: a.ID}); err != nil {
+		return err
+	}
+	journal(ctx, st, audit.Entry{Action: "cli.disable_2fa", TargetType: "admin", TargetID: a.Username}, stderr)
+	fmt.Fprintf(stdout, "2FA is off for %s.\n", a.Username)
+	return nil
 }
 
 // bootstrap sets the panel up. --node-mode is the mode of new nodes and of the panel's own
