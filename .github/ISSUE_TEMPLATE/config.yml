@@ -1,0 +1,14 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 💬 Forum
+    url: https://t.me/+I2JFR7DbPow1ZmQy
+    about: Questions about installing and setting up mikan. Help there is free.
+  - name: 🛟 Paid support
+    url: https://miroshka000.github.io/mikan/en/support/paid/
+    about: An operator looks into your panel through temporary access. The rules and prices are on the page.
+  - name: 📖 Documentation
+    url: https://miroshka000.github.io/mikan/en/
+    about: Installation, nodes, protocols, subscriptions and the FAQ.
+  - name: 🔒 Report a vulnerability
+    url: https://github.com/Miroshka000/mikan/security/advisories/new
+    about: Privately, not in a public issue.
