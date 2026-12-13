@@ -1,6 +1,7 @@
 package mihomo
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"reflect"
@@ -15,6 +16,7 @@ import (
 	"mikan/internal/sub/build"
 	"mikan/internal/sub/model"
 	"mikan/internal/sub/profile"
+	"mikan/internal/sub/ready"
 	"mikan/internal/sub/routing"
 	"mikan/internal/sub/subtest"
 )
@@ -556,5 +558,59 @@ func TestBaseSkeleton(t *testing.T) {
 	fresh, _ := embeddedYAML(baseYAML)
 	if !reflect.DeepEqual(base, fresh) {
 		t.Fatalf("rendering changed base.yaml: %#v", base)
+	}
+}
+
+// The built-in profile, the starter an admin's own begins with and the ready templates open
+// no local proxy and no control API. A port the profile asks for takes no password, and an
+// app that opens it as written (Clash Meta for Android) lets every other app on the device
+// out through the node, where it sees the node's address; the apps that need a local port
+// open their own. A port of an admin's own template is the admin's: it stays, the first of
+// the settings.
+func TestNoLocalPort(t *testing.T) {
+	listens := []string{"mixed-port", "port", "socks-port", "redir-port", "tproxy-port", "listeners", "external-controller", "external-controller-tls"}
+	check := func(name string, raw []byte) {
+		t.Helper()
+		var cfg map[string]any
+		if err := yaml.Unmarshal(raw, &cfg); err != nil || len(cfg) == 0 {
+			t.Fatalf("%s: %v\n%s", name, err, raw)
+		}
+		for _, k := range listens {
+			if v, ok := cfg[k]; ok {
+				t.Errorf("%s listens: %s: %v", name, k, v)
+			}
+		}
+	}
+	for _, k := range listens {
+		if _, ok := base[k]; ok {
+			t.Errorf("base.yaml listens: %s", k)
+		}
+	}
+	for _, v := range append(slices.Clip(subtest.Variants), subtest.EveryTypeVariant) {
+		p := goldenProfile(v)
+		for _, mode := range subtest.Modes {
+			raw, err := Render(p, v.Groups.WithDefaults("en"), mode)
+			if err != nil {
+				t.Fatal(err)
+			}
+			check(v.Name+"/"+string(mode), raw)
+			if !p.App.TakesOwnProfile() {
+				continue
+			}
+			starter, err := Starter(p, v.Groups, mode)
+			if err != nil {
+				t.Fatal(err)
+			}
+			check(v.Name+"/"+string(mode)+" starter", starter)
+		}
+	}
+	for _, r := range ready.All() {
+		if r.Core == model.CoreMihomo && !r.Starter {
+			check(r.ID, []byte(r.Body))
+		}
+	}
+	own, _, err := Template(profileOf(subtest.Multi()), subtest.OwnTemplate+"mixed-port: 7890\n")
+	if err != nil || !bytes.HasPrefix(own, []byte("mixed-port: 7890\n")) {
+		t.Fatalf("an own template's port: %v\n%.200s", err, own)
 	}
 }

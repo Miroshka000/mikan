@@ -1,7 +1,10 @@
 # What every built-in Clash profile starts with: the panel adds the DNS servers, the
 # proxies, the groups and the rules. These keys come first in a profile, in this order;
 # the keys under them come out in alphabetical order, as written here.
-mixed-port: 7890
+# No local port (mixed-port, port, socks-port): the profile's one takes no password, and an
+# app that opens it as written (Clash Meta for Android) lets every other app on the device
+# out through it, where it sees the node's address. The apps that need a local port open
+# their own.
 allow-lan: false
 mode: rule
 log-level: warning
