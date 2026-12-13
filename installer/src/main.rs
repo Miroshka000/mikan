@@ -34,6 +34,7 @@ mod terminal;
 #[cfg(test)]
 mod testdir;
 mod text;
+mod timesync;
 mod tui;
 mod ufw;
 mod update;

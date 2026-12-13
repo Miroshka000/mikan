@@ -190,6 +190,7 @@ pub fn ports_allowed(kind: Kind) -> &'static str {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Step {
     Packages,
+    Clock,
     Docker,
     Image,
     Files,
@@ -200,7 +201,7 @@ pub enum Step {
 
 impl Step {
     pub fn all(node: bool) -> Vec<Step> {
-        let mut s = vec![Step::Packages, Step::Docker, Step::Image, Step::Files];
+        let mut s = vec![Step::Packages, Step::Clock, Step::Docker, Step::Image, Step::Files];
         if !node {
             s.push(Step::Bootstrap);
         }
@@ -211,6 +212,7 @@ impl Step {
     pub fn label(self) -> &'static str {
         match self {
             Step::Packages => "Package manager",
+            Step::Clock => "Time synchronization",
             Step::Docker => "Docker",
             Step::Image => "mikan image",
             Step::Files => "Files in /opt/mikan",
@@ -287,7 +289,9 @@ mod tests {
 
     #[test]
     fn steps() {
-        assert_eq!(Step::all(false).len(), 7);
+        assert_eq!(Step::all(false).len(), 8);
+        // The clock before anything that goes over TLS: Docker's repository, the image.
+        assert_eq!(Step::all(true)[1], Step::Clock);
         assert!(!Step::all(true).contains(&Step::Bootstrap));
     }
 

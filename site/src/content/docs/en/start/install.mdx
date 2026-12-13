@@ -12,7 +12,7 @@ import { Steps } from '@astrojs/starlight/components';
 - **Memory:** 400 MB or more, less only with a warning. Docker takes about 300 MB and mikan about 60 MB more.
 - **Disk:** at least 1 GB of free space where Docker lives, ideally 3 GB or more.
 - **Access:** root (`sudo`).
-- **Time:** the server clock must be synchronized, otherwise TLS and REALITY work poorly.
+- **Time:** the server clock must be synchronized, otherwise TLS and REALITY work poorly. If synchronization is off, the installer turns it on itself, see the Installation step.
 - **A domain** is optional. Without one, the panel gets a Let's Encrypt certificate for the IP address.
 
 ## The command
@@ -47,7 +47,9 @@ A step-by-step wizard opens in the terminal:
 
 9. **Node mode**: Auto sets up the default connections (VLESS XHTTP, Hysteria2, TUIC, VLESS Vision), Manual and Expert start without them. The mode can be changed later for each node and in the panel's settings. For a panel without a node, it is the mode of the nodes you add.
 
-10. **Installation**: the image of the latest signed release and PostgreSQL 18, files in `/opt/mikan`, the admin account and secret links, network setup, start.
+10. **Installation**: time synchronization, the image of the latest signed release and PostgreSQL 18, files in `/opt/mikan`, the admin account and secret links, network setup, start.
+
+    From 0.5.4.0 the installer turns time synchronization on itself: `timedatectl set-ntp true`, and where systemd knows no time service, it starts the one installed (chrony, ntp) or installs `systemd-timesyncd`. A clock that is already synchronized or that your own service keeps is left alone. In a container (LXC, OpenVZ) the host keeps the clock, and the installer changes nothing there. If it cannot turn synchronization on, the install goes on, and the step shows the command to run.
 
 11. **REALITY camouflage**: for up to a minute the installer looks for sites near the server and offers you one to choose. A panel without a node skips this step: the sites are chosen for a node.
 
