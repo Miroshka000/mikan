@@ -205,6 +205,18 @@ func (h *handlers) registerNodeWarp(ctx context.Context, in *warpRegisterInput) 
 		d := warpDetail("body", err)
 		if strings.HasPrefix(d.Message, "warp_license") {
 			d.Location = "body.license"
+		} else {
+			// The page says it in a few words; the log keeps Cloudflare's status, or why this
+			// server did not get its answer (a block or a network that cannot reach it).
+			attrs := []any{"node", in.ID, "err", d.Message}
+			var we *warp.Error
+			if errors.As(err, &we) && we.Status != 0 {
+				attrs = append(attrs, "status", we.Status)
+			}
+			if cause := errors.Unwrap(err); cause != nil {
+				attrs = append(attrs, "cause", cause)
+			}
+			h.d.Log.Warn("warp: Cloudflare did not register an account", attrs...)
 		}
 		return nil, huma.Error422UnprocessableEntity("warp", d)
 	}
