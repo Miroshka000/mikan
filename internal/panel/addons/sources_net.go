@@ -125,27 +125,9 @@ var (
 // URL (http://127.0.0.1:<port>/… in development). Anything with credentials, a query or a
 // fragment is refused, and so is a host that is no public name or address.
 func (n *sourceNet) parseURL(s string) (canonical string, gh *ghRepo, err error) {
-	s = strings.TrimSpace(s)
-	if s == "" || len(s) > 512 || strings.IndexFunc(s, func(r rune) bool { return unicode.IsControl(r) || unicode.IsSpace(r) }) >= 0 {
-		return "", nil, ErrSourceURL
-	}
-	if !strings.Contains(s, "://") {
-		if !strings.HasPrefix(strings.ToLower(s), "github.com/") {
-			return "", nil, ErrSourceURL
-		}
-		s = "https://" + s
-	}
-	u, err := url.Parse(s)
-	if err != nil || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Opaque != "" || u.Hostname() == "" {
-		return "", nil, ErrSourceURL
-	}
-	u.Host = strings.ToLower(u.Host)
-	host := u.Hostname()
-	switch {
-	case u.Scheme == "https" && netaddr.PublicHost(host):
-	case n.dev && u.Scheme == "http" && host == "127.0.0.1":
-	default:
-		return "", nil, ErrSourceURL
+	u, err := n.allowedURL(s)
+	if err != nil {
+		return "", nil, err
 	}
 	if u.Scheme == "https" && u.Host == "github.com" {
 		// A repository, or a file of one of its releases; nothing else on github.com is a file.
@@ -166,6 +148,35 @@ func (n *sourceNet) parseURL(s string) (canonical string, gh *ghRepo, err error)
 		return "", nil, ErrSourceURL
 	}
 	return u.String(), nil, nil
+}
+
+// allowedURL is s as a URL the panel may fetch from, its host in lower case: https to a public
+// name or address (plain http to 127.0.0.1 in development) with no credentials, query or
+// fragment; github.com/… with no scheme is read as https. Anything else is ErrSourceURL.
+func (n *sourceNet) allowedURL(s string) (*url.URL, error) {
+	s = strings.TrimSpace(s)
+	if s == "" || len(s) > 512 || strings.IndexFunc(s, func(r rune) bool { return unicode.IsControl(r) || unicode.IsSpace(r) }) >= 0 {
+		return nil, ErrSourceURL
+	}
+	if !strings.Contains(s, "://") {
+		if !strings.HasPrefix(strings.ToLower(s), "github.com/") {
+			return nil, ErrSourceURL
+		}
+		s = "https://" + s
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Opaque != "" || u.Hostname() == "" {
+		return nil, ErrSourceURL
+	}
+	u.Host = strings.ToLower(u.Host)
+	host := u.Hostname()
+	switch {
+	case u.Scheme == "https" && netaddr.PublicHost(host):
+	case n.dev && u.Scheme == "http" && host == "127.0.0.1":
+	default:
+		return nil, ErrSourceURL
+	}
+	return u, nil
 }
 
 // ghAsset is a file of a GitHub release.
