@@ -79,54 +79,78 @@ func Link(p model.Proxy) string {
 	name := url.PathEscape(p.Name)
 	switch p.Type {
 	case "vless":
-		q.Set("encryption", "none")
-		if p.Encryption != "" {
-			q.Set("encryption", p.Encryption)
-		}
-		if p.Flow != "" {
-			q.Set("flow", p.Flow)
-		}
-		return "vless://" + p.UUID + "@" + addr + "?" + q.Encode() + "#" + name
+		return vlessLink(p, q, addr, name)
 	case "trojan":
 		return "trojan://" + url.PathEscape(p.Password) + "@" + addr + "?" + q.Encode() + "#" + name
 	case "hysteria2":
-		if p.Ports != "" {
-			q.Set("mport", p.Ports)
-		}
-		if o := p.Obfs; o != nil {
-			q.Set("obfs", o.Type)
-			q.Set("obfs-password", o.Password)
-		}
-		return "hysteria2://" + url.PathEscape(p.Password) + "@" + addr + "/?" + q.Encode() + "#" + name
+		return hysteria2Link(p, q, addr, name)
 	case "tuic":
-		// TUIC relays UDP packet by packet ("native"), not over a stream.
-		q.Set("congestion_control", p.Congestion)
-		if len(p.ALPN) > 0 {
-			q.Set("alpn", p.ALPN[0])
-		}
-		q.Set("udp_relay_mode", "native")
-		return "tuic://" + p.UUID + ":" + url.PathEscape(p.Password) + "@" + addr + "?" + q.Encode() + "#" + name
+		return tuicLink(p, q, addr, name)
 	case "anytls":
-		// The scheme has no TLS settings of its own: the name and the pin only.
-		q.Del("security")
-		q.Del("fp")
-		return "anytls://" + url.PathEscape(p.Password) + "@" + addr + "/?" + q.Encode() + "#" + name
+		return anyTLSLink(p, q, addr, name)
 	case "shadowsocks":
 		// SIP002 for 2022 methods: "method:key" percent-encoded, not base64.
 		return "ss://" + url.UserPassword(p.Cipher, p.Password).String() + "@" + addr + "#" + name
 	case "mieru":
-		// Mieru's simple link, as its own client writes it (mieru export config simple): the
-		// port and its transport go in the query, TCP alone as the panel's Mieru runs, and the
-		// link must name a profile. All the client needs of the server is in it; the rest, such
-		// as multiplexing, is the client's own choice.
-		q.Set("profile", p.Name)
-		q.Set("port", strconv.Itoa(p.Port))
-		q.Set("protocol", "TCP")
-		return "mierus://" + url.UserPassword(p.Username, p.Password).String() + "@" + authorityHost(p.Server) + "?" + q.Encode() + "#" + name
+		return mieruLink(p, q, name)
 	case "shadowquic":
 		return shadowQUICLink(p, addr, name)
 	}
 	return ""
+}
+
+// vlessLink is p's VLESS link; q already has its TLS and transport settings.
+func vlessLink(p model.Proxy, q url.Values, addr, name string) string {
+	q.Set("encryption", "none")
+	if p.Encryption != "" {
+		q.Set("encryption", p.Encryption)
+	}
+	if p.Flow != "" {
+		q.Set("flow", p.Flow)
+	}
+	return "vless://" + p.UUID + "@" + addr + "?" + q.Encode() + "#" + name
+}
+
+// hysteria2Link is p's Hysteria2 link; q already has its TLS and transport settings.
+func hysteria2Link(p model.Proxy, q url.Values, addr, name string) string {
+	if p.Ports != "" {
+		q.Set("mport", p.Ports)
+	}
+	if o := p.Obfs; o != nil {
+		q.Set("obfs", o.Type)
+		q.Set("obfs-password", o.Password)
+	}
+	return "hysteria2://" + url.PathEscape(p.Password) + "@" + addr + "/?" + q.Encode() + "#" + name
+}
+
+// tuicLink is p's TUIC link; q already has its TLS and transport settings.
+func tuicLink(p model.Proxy, q url.Values, addr, name string) string {
+	// TUIC relays UDP packet by packet ("native"), not over a stream.
+	q.Set("congestion_control", p.Congestion)
+	if len(p.ALPN) > 0 {
+		q.Set("alpn", p.ALPN[0])
+	}
+	q.Set("udp_relay_mode", "native")
+	return "tuic://" + p.UUID + ":" + url.PathEscape(p.Password) + "@" + addr + "?" + q.Encode() + "#" + name
+}
+
+// anyTLSLink is p's AnyTLS link; q already has its TLS and transport settings.
+func anyTLSLink(p model.Proxy, q url.Values, addr, name string) string {
+	// The scheme has no TLS settings of its own: the name and the pin only.
+	q.Del("security")
+	q.Del("fp")
+	return "anytls://" + url.PathEscape(p.Password) + "@" + addr + "/?" + q.Encode() + "#" + name
+}
+
+// mieruLink is Mieru's simple link, as its own client writes it (mieru export config simple): the
+// port and its transport go in the query, TCP alone as the panel's Mieru runs, and the
+// link must name a profile. All the client needs of the server is in it; the rest, such
+// as multiplexing, is the client's own choice.
+func mieruLink(p model.Proxy, q url.Values, name string) string {
+	q.Set("profile", p.Name)
+	q.Set("port", strconv.Itoa(p.Port))
+	q.Set("protocol", "TCP")
+	return "mierus://" + url.UserPassword(p.Username, p.Password).String() + "@" + authorityHost(p.Server) + "?" + q.Encode() + "#" + name
 }
 
 // shadowQUICLink is SMProxy's ShadowQUIC link (docs.smproxy.io, Link formats): the user and the
