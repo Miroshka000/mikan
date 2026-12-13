@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { ChevronRight, Copy, Fingerprint, KeyRound, LogOut, ShieldCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, errorText, unwrap, type Schemas } from "../../../api/client";
@@ -14,7 +14,7 @@ import { t } from "../../../i18n";
 import { useCopy } from "../../../lib/copy";
 import { fieldErrors, onFormError } from "../../../lib/fields";
 import { ago, dateShort } from "../../../lib/format";
-import { createPasskey, passkeyCancelled, passkeysSupported } from "../../../lib/passkey";
+import { createPasskey, forgetPasskey, passkeyCancelled, passkeysSupported } from "../../../lib/passkey";
 import { IdentitiesCard } from "./identities";
 
 export function AccessCard({ s }: { s: Schemas["SettingsView"] }) {
@@ -376,12 +376,14 @@ function TwoFactorCard({ bare }: { bare?: boolean }) {
 
 /**
  * Passkeys: a way in beside the password. Adding one asks for the password (and the code when
- * 2FA is on) before the browser makes the key; the panel needs its domain for them.
+ * 2FA is on) before the browser makes the key; the panel needs its domain for them. Deleting one
+ * ends the sessions it opened, this one too when it was opened with it.
  */
 function PasskeysCard({ s, bare }: { s: Schemas["SettingsView"]; bare?: boolean }) {
   const me = useQuery(meQuery);
   const qc = useQueryClient();
   const toast = useToast();
+  const navigate = useNavigate();
   const [name, setName] = useState("");
   const [pw, setPw] = useState("");
   const [code, setCode] = useState("");
@@ -411,10 +413,20 @@ function PasskeysCard({ s, bare }: { s: Schemas["SettingsView"]; bare?: boolean 
     },
   });
   const remove = useMutation({
-    mutationFn: (id: number) => unwrap(api.DELETE("/api/v1/auth/passkeys/{id}", { params: { path: { id } } })),
-    onSuccess: () => {
+    mutationFn: (key: Schemas["PasskeyView"]) => unwrap(api.DELETE("/api/v1/auth/passkeys/{id}", { params: { path: { id: key.id } } })),
+    onSuccess: (_, key) => {
       setDeleting(null);
+      // This browser stops offering the key now; another device does at its next try to sign in with it.
+      if (s.domain) void forgetPasskey(s.domain, key.credential_id);
+      // The sessions the key opened ended with it: this one too, if it was one of them.
+      if (key.current) {
+        toast.ok(t("settings.passkeyDeletedSignedOut"));
+        qc.clear();
+        void navigate({ to: "/login", search: {} });
+        return;
+      }
       void qc.invalidateQueries({ queryKey: qk.passkeys });
+      void qc.invalidateQueries({ queryKey: qk.sessions });
       toast.ok(t("settings.passkeyDeleted"));
     },
     onError: (e) => toast.error(errorText(e)),
@@ -480,11 +492,11 @@ function PasskeysCard({ s, bare }: { s: Schemas["SettingsView"]; bare?: boolean 
           if (!open) setDeleting(null);
         }}
         title={t("settings.passkeyDeleteTitle")}
-        text={t("settings.passkeyDeleteText")}
+        text={deleting?.current ? t("settings.passkeyDeleteCurrentText") : t("settings.passkeyDeleteText")}
         confirm={t("common.delete")}
         danger
         loading={remove.isPending}
-        onConfirm={() => deleting && remove.mutate(deleting.id)}
+        onConfirm={() => deleting && remove.mutate(deleting)}
       />
     </Part>
   );

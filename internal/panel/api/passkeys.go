@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -27,6 +28,7 @@ import (
 // profile (after the password, and the code when 2FA is on), then signs in with it alone. A
 // passkey is a key on the admin's device unlocked by its PIN or biometrics (user verification
 // is required), so it stands for the password and the code together and asks for neither.
+// A session it opens goes with it: deleting the key signs out the devices it signed in.
 
 const (
 	maxPasskeys = 20
@@ -39,10 +41,12 @@ const (
 )
 
 type PasskeyView struct {
-	ID         int64      `json:"id"`
-	Name       string     `json:"name"`
-	CreatedAt  time.Time  `json:"created_at"`
-	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
+	ID           int64      `json:"id"`
+	Name         string     `json:"name"`
+	CredentialID string     `json:"credential_id" doc:"Идентификатор ключа (base64url), как его знает устройство: после удаления браузеру называют его, чтобы он перестал предлагать ключ"`
+	Current      bool       `json:"current" doc:"Эта сессия открыта этим ключом: удаление ключа завершит и её"`
+	CreatedAt    time.Time  `json:"created_at"`
+	LastUsedAt   *time.Time `json:"last_used_at,omitempty"`
 }
 
 type passkeysOutput struct{ Body []PasskeyView }
@@ -158,6 +162,16 @@ func (u *passkeyUser) WebAuthnName() string                       { return u.adm
 func (u *passkeyUser) WebAuthnDisplayName() string                { return u.admin.Username }
 func (u *passkeyUser) WebAuthnCredentials() []webauthn.Credential { return u.creds }
 
+// key is the admin's passkey of credential id, if the admin has it.
+func (u *passkeyUser) key(id []byte) (db.AdminPasskey, bool) {
+	for _, r := range u.rows {
+		if bytes.Equal(r.CredentialID, id) {
+			return r, true
+		}
+	}
+	return db.AdminPasskey{}, false
+}
+
 func (h *handlers) loadPasskeyUser(ctx context.Context, admin db.Admin) (*passkeyUser, error) {
 	rows, err := h.d.Store.Q.ListAdminPasskeys(ctx, admin.ID)
 	if err != nil {
@@ -172,18 +186,24 @@ func (h *handlers) loadPasskeyUser(ctx context.Context, admin db.Admin) (*passke
 	return u, nil
 }
 
-func viewPasskey(p db.AdminPasskey) PasskeyView {
-	return PasskeyView{ID: p.ID, Name: p.Name, CreatedAt: store.Time(p.CreatedAt), LastUsedAt: store.TimePtr(p.LastUsedAt)}
+// viewPasskey is p as the admin of session sess sees it.
+func viewPasskey(p db.AdminPasskey, sess db.Session) PasskeyView {
+	return PasskeyView{
+		ID: p.ID, Name: p.Name, CredentialID: base64.RawURLEncoding.EncodeToString(p.CredentialID),
+		Current:   sess.PasskeyID.Valid && sess.PasskeyID.Int64 == p.ID,
+		CreatedAt: store.Time(p.CreatedAt), LastUsedAt: store.TimePtr(p.LastUsedAt),
+	}
 }
 
 func (h *handlers) listPasskeys(ctx context.Context, _ *struct{}) (*passkeysOutput, error) {
-	rows, err := h.d.Store.Q.ListAdminPasskeys(ctx, sessionOf(ctx).AdminID)
+	sess := sessionOf(ctx)
+	rows, err := h.d.Store.Q.ListAdminPasskeys(ctx, sess.AdminID)
 	if err != nil {
 		return nil, err
 	}
 	out := &passkeysOutput{Body: make([]PasskeyView, 0, len(rows))}
 	for _, r := range rows {
-		out.Body = append(out.Body, viewPasskey(r))
+		out.Body = append(out.Body, viewPasskey(r, sess))
 	}
 	return out, nil
 }
@@ -274,9 +294,12 @@ func (h *handlers) addPasskey(ctx context.Context, in *passkeyAddInput) (*passke
 		return nil, err
 	}
 	h.audit(ctx, admin.ID, "auth.passkey_added", "passkey", strconv.FormatInt(row.ID, 10), map[string]any{"name": name})
-	return &passkeyOutput{Body: viewPasskey(row)}, nil
+	return &passkeyOutput{Body: viewPasskey(row, sessionOf(ctx))}, nil
 }
 
+// deletePasskey deletes a passkey and, with it, the sessions it opened (sessions.passkey_id),
+// this one too when it was opened with the key (PasskeyView.current): a lost device keeps
+// none of the panel.
 func (h *handlers) deletePasskey(ctx context.Context, in *passkeyIDInput) (*struct{}, error) {
 	adminID := sessionOf(ctx).AdminID
 	n, err := h.d.Store.Q.DeleteAdminPasskey(ctx, db.DeleteAdminPasskeyParams{ID: in.ID, AdminID: adminID})
@@ -353,12 +376,20 @@ func (h *handlers) passkeyLogin(ctx context.Context, in *passkeyLoginInput) (*lo
 		return nil, err
 	}
 	var user *passkeyUser
+	// The answer names an admin the way this panel's keys do, whether or not the panel has
+	// that admin and the key.
+	var ours bool
 	refuse := func(reason string, err error) error {
 		h.d.Log.Info("passkey sign-in refused", "reason", reason, "err", err)
 		if user != nil {
 			h.loginFailed(ctx, user.admin.Username, true, reason, blocked)
 		} else {
 			h.audit(ctx, 0, "auth.login_failed", "admin", "passkey", map[string]any{"reason": reason, "blocked": blocked})
+		}
+		// A key the panel no longer has (deleted, or its admin gone) is told apart: the login
+		// page then has the browser forget it, which would otherwise keep offering it.
+		if reason == "passkey_unknown" {
+			return huma.Error401Unauthorized("passkey_unknown")
 		}
 		return huma.Error401Unauthorized("invalid_passkey")
 	}
@@ -371,6 +402,7 @@ func (h *handlers) passkeyLogin(ctx context.Context, in *passkeyLoginInput) (*lo
 		if len(handle) != 8 {
 			return nil, errors.New("not a handle of this panel")
 		}
+		ours = true
 		admin, err := h.d.Store.Q.GetAdmin(ctx, int64(binary.BigEndian.Uint64(handle)))
 		if err != nil {
 			if !errors.Is(err, sql.ErrNoRows) {
@@ -388,6 +420,13 @@ func (h *handlers) passkeyLogin(ctx context.Context, in *passkeyLoginInput) (*lo
 		return nil, lookupErr
 	}
 	if err != nil {
+		known := false
+		if user != nil {
+			_, known = user.key(parsed.RawID)
+		}
+		if ours && !known {
+			return nil, refuse("passkey_unknown", err)
+		}
 		return nil, refuse("bad_passkey", err)
 	}
 	// The signature counter went back: two copies of the key exist, one of them not the
@@ -395,26 +434,30 @@ func (h *handlers) passkeyLogin(ctx context.Context, in *passkeyLoginInput) (*lo
 	if cred.Authenticator.CloneWarning {
 		return nil, refuse("passkey_cloned", nil)
 	}
-	var row db.AdminPasskey
-	for _, r := range user.rows {
-		if bytes.Equal(r.CredentialID, cred.ID) {
-			row = r
-		}
-	}
+	row, _ := user.key(cred.ID)
 	raw, err := json.Marshal(cred)
 	if err != nil {
 		return nil, err
 	}
-	if err := h.d.Store.Q.UseAdminPasskey(ctx, db.UseAdminPasskeyParams{Credential: string(raw), LastUsedAt: sql.NullInt64{Int64: now.Unix(), Valid: true}, ID: row.ID}); err != nil {
-		return nil, err
-	}
-
-	admin := user.admin
-	h.d.IPLimit.Reset(ipKey)
-	token, sess, err := h.d.Sessions.Create(ctx, admin.ID, c.IP, c.UserAgent)
+	// The key may have been deleted since it was read: then it opens nothing.
+	n, err := h.d.Store.Q.UseAdminPasskey(ctx, db.UseAdminPasskeyParams{Credential: string(raw), LastUsedAt: sql.NullInt64{Int64: now.Unix(), Valid: true}, ID: row.ID})
 	if err != nil {
 		return nil, err
 	}
+	if n == 0 {
+		return nil, refuse("passkey_unknown", nil)
+	}
+
+	admin := user.admin
+	// The session goes with the key; one deleted this instant leaves it nothing to go with.
+	token, sess, err := h.d.Sessions.CreatePasskey(ctx, admin.ID, row.ID, c.IP, c.UserAgent)
+	if store.IsForeignKey(err) {
+		return nil, refuse("passkey_unknown", err)
+	}
+	if err != nil {
+		return nil, err
+	}
+	h.d.IPLimit.Reset(ipKey)
 	if err := h.d.Store.Q.SetAdminLastLogin(ctx, db.SetAdminLastLoginParams{LastLoginAt: sql.NullInt64{Int64: now.Unix(), Valid: true}, ID: admin.ID}); err != nil {
 		return nil, err
 	}

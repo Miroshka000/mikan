@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, ApiError, errorText, knownCodeText, setCsrf, unwrap, type Schemas } from "../../api/client";
 import { qk } from "../../api/hooks";
 import { t } from "../../i18n";
-import { getPasskey, passkeyCancelled } from "../../lib/passkey";
+import { forgetPasskey, getPasskey, passkeyCancelled, passkeyRpId } from "../../lib/passkey";
 import { localPath } from "../../lib/url";
 
 /** A sign-in through GitHub or Telegram waiting for its answer: the ticket GitHub left or Telegram's signed result. */
@@ -124,7 +124,13 @@ function usePasskeyMutation(form: LoginForm, signedIn: SignedIn) {
     mutationFn: async () => {
       const begin = await unwrap(api.POST("/api/v1/auth/login/passkey/begin"));
       const credential = await getPasskey(begin.options);
-      return unwrap(api.POST("/api/v1/auth/login/passkey", { body: { ceremony: begin.ceremony, credential } }));
+      try {
+        return await unwrap(api.POST("/api/v1/auth/login/passkey", { body: { ceremony: begin.ceremony, credential } }));
+      } catch (e) {
+        // A key the panel no longer has (deleted in the settings): the browser is told to forget it, or it would keep offering it.
+        if (e instanceof ApiError && e.detail === "passkey_unknown") await forgetPasskey(passkeyRpId(begin.options), credential.id);
+        throw e;
+      }
     },
     onSuccess: signedIn,
     onError: (e) => {
@@ -136,6 +142,10 @@ function usePasskeyMutation(form: LoginForm, signedIn: SignedIn) {
       // The browser refuses a passkey of the panel's domain at another address (its IP).
       if (e instanceof DOMException && e.name === "SecurityError") {
         setError(t("login.passkeyAddress"));
+        return;
+      }
+      if (e instanceof ApiError && e.detail === "passkey_unknown") {
+        setError(t("login.passkeyUnknown"));
         return;
       }
       setError(e instanceof ApiError && e.status !== 401 ? errorText(e) : t("login.passkeyFailed"));

@@ -6736,6 +6736,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "current": {
+            "description": "Эта сессия открыта через этот аккаунт: его отвязка завершит и её",
+            "type": "boolean"
+          },
           "id": {
             "format": "int64",
             "type": "integer"
@@ -6760,6 +6764,7 @@
           "id",
           "provider",
           "name",
+          "current",
           "created_at"
         ],
         "type": "object"
@@ -7869,12 +7874,17 @@
             "description": "Можно войти через GitHub",
             "type": "boolean"
           },
+          "passkey": {
+            "description": "Можно войти по ключу доступа (passkey): у панели есть домен и хотя бы один ключ",
+            "type": "boolean"
+          },
           "telegram": {
             "description": "Можно войти через Telegram",
             "type": "boolean"
           }
         },
         "required": [
+          "passkey",
           "github",
           "telegram"
         ],
@@ -10734,6 +10744,14 @@
             "format": "date-time",
             "type": "string"
           },
+          "credential_id": {
+            "description": "Идентификатор ключа (base64url), как его знает устройство: после удаления браузеру называют его, чтобы он перестал предлагать ключ",
+            "type": "string"
+          },
+          "current": {
+            "description": "Эта сессия открыта этим ключом: удаление ключа завершит и её",
+            "type": "boolean"
+          },
           "id": {
             "format": "int64",
             "type": "integer"
@@ -10749,6 +10767,8 @@
         "required": [
           "id",
           "name",
+          "credential_id",
+          "current",
           "created_at"
         ],
         "type": "object"

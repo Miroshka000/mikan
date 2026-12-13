@@ -148,7 +148,7 @@ func (q *Queries) ListAdminIdentities(ctx context.Context, adminID int64) ([]Adm
 	return items, nil
 }
 
-const useAdminIdentity = `-- name: UseAdminIdentity :exec
+const useAdminIdentity = `-- name: UseAdminIdentity :execrows
 UPDATE admin_identities SET last_used_at = $1, name = $2 WHERE id = $3
 `
 
@@ -158,8 +158,12 @@ type UseAdminIdentityParams struct {
 	ID         int64
 }
 
-// After a sign-in: when, and the account's name as it is now.
-func (q *Queries) UseAdminIdentity(ctx context.Context, arg UseAdminIdentityParams) error {
-	_, err := q.db.ExecContext(ctx, useAdminIdentity, arg.LastUsedAt, arg.Name, arg.ID)
-	return err
+// After a sign-in: when, and the account's name as it is now. 0 rows: the account was
+// unlinked meanwhile, and the sign-in is refused.
+func (q *Queries) UseAdminIdentity(ctx context.Context, arg UseAdminIdentityParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, useAdminIdentity, arg.LastUsedAt, arg.Name, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

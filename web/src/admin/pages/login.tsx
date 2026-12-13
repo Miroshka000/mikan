@@ -125,7 +125,8 @@ function OtherWays({ signIn }: { signIn: SignIn }) {
   const { wait } = form;
   return (
     <>
-      {passkeysSupported() ? (
+      {/* A passkey is offered while the panel has one: once the last is deleted, the button goes. */}
+      {passkeysSupported() && methods.data?.passkey ? (
         <>
           <div className="my-4 flex items-center gap-3 text-xs text-[var(--ink-500)]">
             <span className="h-px flex-1 bg-[var(--hairline)]" aria-hidden />

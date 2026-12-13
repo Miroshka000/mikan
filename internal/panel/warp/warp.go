@@ -42,13 +42,17 @@ type Account struct {
 }
 
 // Error is a short code for the admin panel; Status is Cloudflare's HTTP status when it
-// refused (warp_refused).
+// refused (warp_refused), Err what went wrong underneath when Cloudflare did not answer or its
+// answer could not be read, for the panel's log.
 type Error struct {
 	Code   string
 	Status int
+	Err    error
 }
 
 func (e *Error) Error() string { return e.Code }
+
+func (e *Error) Unwrap() error { return e.Err }
 
 type Client struct {
 	API string
@@ -93,9 +97,9 @@ func (c Client) do(ctx context.Context, method, path, token string, in, out any)
 	case errors.As(err, &se):
 		return &Error{Code: "warp_refused", Status: se.Code}
 	case httpjson.Unreachable(err):
-		return &Error{Code: "warp_unreachable"}
+		return &Error{Code: "warp_unreachable", Err: err}
 	}
-	return &Error{Code: "warp_bad_answer"}
+	return &Error{Code: "warp_bad_answer", Err: err}
 }
 
 type registration struct {

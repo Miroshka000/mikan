@@ -389,6 +389,11 @@ func (h *handlers) changePassword(ctx context.Context, in *passwordInput) (*stru
 		// the linked accounts, unless the admin keeps them: one made from a hijacked session
 		// would otherwise outlive the reaction.
 		if in.Body.RevokeKeys == nil || *in.Body.RevokeKeys {
+			// This session has just given the password: it stays, though the passkey or the
+			// account it was opened with goes (and would take the session along).
+			if err := q.DetachSession(ctx, sess.IDHash); err != nil {
+				return err
+			}
 			var err error
 			if keys, err = q.DeleteAPIKeysOf(ctx, admin.ID); err != nil {
 				return err

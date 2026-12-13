@@ -290,6 +290,8 @@ func stubNames(lines []string, main string) []string {
 // names tell the subscriber what happened and what to do, so the app does not just fail on
 // every server. The admin's own text (Config.InactiveText) takes the variables of the title,
 // and its lines are entries of their own (StubLines).
+// One whose main traffic ran out keeps the servers of its groups apart from it that still
+// connect, and gets the notice only once it has none (profileFetch.inbounds).
 
 // inactiveError is a subscription that cannot connect, with what its notice says.
 type inactiveError struct{ text string }
