@@ -68,7 +68,7 @@ func (s *Service) webAvailable(ctx context.Context, cfg Config) Available {
 	if !cfg.Enabled || !cfg.Website {
 		return Available{}
 	}
-	return Available{Addons: s.availableAddons(ctx)}
+	return Available{Addons: s.availableAddons(ctx, false)}
 }
 
 func (s *Service) WebOffers(ctx context.Context, u db.User) ([]Offer, Available, error) {

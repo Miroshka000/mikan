@@ -214,9 +214,15 @@ func numberValue(f addons.Field, v any) (any, bool) {
 	return n, true
 }
 
+// telegramBuyer is the capability of an adapter whose provider takes a payment from the
+// payer's Telegram account (Tribute): every invoice carries the buyer's Telegram id, so the
+// adapter is offered only to a buyer who has one, in the bot and the Mini App.
+const telegramBuyer = "telegram_buyer"
+
 // availableAddons are the adapters that take rubles now: installed and running, switched
-// on, with their required settings. Their descriptions are cached, so this asks nothing.
-func (s *Service) availableAddons(ctx context.Context) []string {
+// on, with their required settings; outside Telegram (the web shop), not the ones that need
+// the buyer's Telegram account. Their descriptions are cached, so this asks nothing.
+func (s *Service) availableAddons(ctx context.Context, inTelegram bool) []string {
 	if s.d.Addons == nil {
 		return nil
 	}
@@ -234,7 +240,7 @@ func (s *Service) availableAddons(ctx context.Context) []string {
 			continue
 		}
 		info, err := s.d.Addons.Info(ctx, id)
-		if err != nil || !info.Takes("RUB") || !complete(info, c) {
+		if err != nil || !info.Takes("RUB") || !complete(info, c) || !inTelegram && info.Can(telegramBuyer) {
 			continue
 		}
 		out = append(out, id)
@@ -338,16 +344,26 @@ func (s *Service) openAddonInvoice(ctx context.Context, p db.Payment, descriptio
 	if s.d.SubBase != nil {
 		sub = s.d.SubBase(ctx)
 	}
+	info, _ := s.d.Addons.Info(ctx, id)
 	browserCheckout := false
 	if returnURL != "" {
-		info, _ := s.d.Addons.Info(ctx, id)
 		browserCheckout = info.Can("browser_checkout")
 		if !info.Can("receipt_email") {
 			email = ""
 		}
 	}
+	var tgID int64
+	if info.Can(telegramBuyer) {
+		// The provider takes the payment from this account only: a payment of the web shop
+		// has none (the shop does not offer such an adapter there).
+		if p.TgID == 0 {
+			return sql.NullString{}, "", ErrProviderOff
+		}
+		tgID = p.TgID
+	}
 	inv, err := cl.CreateInvoice(ctx, addons.InvoiceRequest{Settings: cfg.Values, PaymentID: p.ID, IdempotencyKey: "mikan-" + strconv.FormatInt(p.ID, 10),
-		Amount: p.Amount, Currency: p.Currency, Description: description, ReturnURL: returnTo, ReceiptEmail: email, BrowserCheckout: browserCheckout, WebhookURL: s.AddonWebhookURL(ctx, id, sub)})
+		Amount: p.Amount, Currency: p.Currency, Description: description, ReturnURL: returnTo, ReceiptEmail: email, BrowserCheckout: browserCheckout, TgID: tgID,
+		WebhookURL: s.AddonWebhookURL(ctx, id, sub)})
 	if err != nil {
 		return sql.NullString{}, "", err
 	}

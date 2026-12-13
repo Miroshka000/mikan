@@ -187,7 +187,10 @@ type InvoiceRequest struct {
 	ReturnURL       string   `json:"return_url"`
 	ReceiptEmail    string   `json:"receipt_email,omitempty"`
 	BrowserCheckout bool     `json:"browser_checkout,omitempty"`
-	WebhookURL      string   `json:"webhook_url"`
+	// TgID is the buyer's Telegram user id, for an adapter with the telegram_buyer
+	// capability only: its provider takes the payment from that Telegram account (Tribute).
+	TgID       int64  `json:"tg_id,omitempty"`
+	WebhookURL string `json:"webhook_url"`
 }
 
 type Invoice struct {

@@ -3,6 +3,16 @@
 Each release has a section in English and in Russian; the release workflow puts them in
 the signed manifest, and the panel shows the one in its language.
 
+## 0.5.4.0
+
+### en
+
+- **Tribute** (Payments → Payment methods from the marketplace → Add; #375): the marketplace's new `tribute` adapter takes payments through [Tribute](https://tribute.tg): the buyer pays in Tribute's Mini App in Telegram, by card, SBP, Wallet or Stars. Tribute makes no invoice for a sum, so the admin creates a digital product in Tribute for every price the shop sells at, and the purchase of the product of the invoice's price pays the invoice, matched by the buyer's Telegram account. The panel now sends such an adapter (one with the new `telegram_buyer` capability) the buyer's Telegram id with every invoice, and offers it in the bot and the Mini App only: the web shop (`/shop` and the shop on the subscription page) does not show it, as a buyer there may have no Telegram account. A promo code's discount does not apply to it, as to any way to pay that cannot refund. Other adapters never get the buyer's Telegram id. Thanks to BeykusY for the idea.
+
+### ru
+
+- **Tribute** («Платежи» → «Способы оплаты из маркетплейса» → «Добавить»; #375): новый адаптер маркетплейса `tribute` принимает оплату через [Tribute](https://tribute.tg): покупатель платит в Mini App Tribute в Telegram картой, СБП, Wallet или звёздами. Счёт на произвольную сумму Tribute не выставляет, поэтому админ создаёт в Tribute цифровой товар на каждую цену магазина, и покупка товара с ценой счёта оплачивает счёт, а покупатель определяется по Telegram-аккаунту. Теперь панель передаёт такому адаптеру (с новой возможностью `telegram_buyer`) Telegram ID покупателя с каждым счётом и предлагает его только в боте и Mini App: в веб-магазине (`/shop` и магазин на странице подписки) его нет, потому что у покупателя там может не быть Telegram. Скидка по промокоду к нему не применяется, как и к любому способу оплаты без возвратов. Другие адаптеры Telegram ID покупателя не получают. Спасибо BeykusY за идею.
+
 ## 0.5.3.2
 
 ### en
