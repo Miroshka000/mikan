@@ -454,7 +454,9 @@ func (h *Handler) serveProfile(f *profileFetch) Outcome {
 // inbounds are the inbounds of f's profile and the keys to them: the renewal profile's for a
 // subscription that ended and has one, with f's routing left to the mode; the user's own
 // otherwise. An *inactiveError: the subscription cannot connect, and the panel says so in place
-// of the servers (inactiveNotice).
+// of the servers (inactiveNotice). One whose main traffic ran out still connects to its server
+// groups apart from it, so it gets their servers in place of the notice while it has any
+// (apart).
 func (f *profileFetch) inbounds(keys proto.Slot) (proto.Slot, []model.Inbound, error) {
 	ctx := f.r.Context()
 	if f.u.State == StateExpired {
@@ -478,7 +480,21 @@ func (f *profileFetch) inbounds(keys proto.Slot) (proto.Slot, []model.Inbound, e
 		}
 	}
 	if notice := inactiveNotice(f.cfg, f.u.State, f.vars); notice != nil {
-		return keys, nil, notice
+		if f.u.State != StateLimited {
+			return keys, nil, notice
+		}
+		ins, err := f.sub.Inbounds(ctx)
+		if err != nil {
+			return keys, nil, err
+		}
+		g, err := f.sub.Groups(ctx)
+		if err != nil {
+			return keys, nil, err
+		}
+		if ins = apart(ins, g); len(ins) == 0 {
+			return keys, nil, notice
+		}
+		return keys, ins, nil
 	}
 	ins, err := f.sub.Inbounds(ctx)
 	return keys, ins, err

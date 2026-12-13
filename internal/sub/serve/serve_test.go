@@ -693,6 +693,46 @@ func TestInactiveNotice(t *testing.T) {
 	}
 }
 
+// A subscription whose main traffic ran out still connects to its server groups apart from it,
+// which the nodes let it into: it gets their servers in place of the notice, without the
+// servers of the main traffic that the nodes turn away. A group on the main traffic or with its
+// own limit used up leaves it the notice, and so does an ended term whatever its groups.
+func TestInactiveNoticeKeepsTheGroupsApart(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		state State
+		group AppGroup
+		apart bool
+	}{
+		{"without a limit", StateLimited, AppGroup{ID: 7, Name: "VPS", Mode: GroupUnlimited, State: "active"}, true},
+		{"own limit with traffic left", StateLimited, AppGroup{ID: 7, Name: "WL", Mode: GroupOwn, Limit: ptr(50 << 30), Left: ptr(1 << 30), State: "active"}, true},
+		{"own limit used up", StateLimited, AppGroup{ID: 7, Name: "WL", Mode: GroupOwn, Limit: ptr(50 << 30), Left: ptr(0), State: "exhausted"}, false},
+		{"on the main traffic", StateLimited, AppGroup{ID: 7, Name: "Main", Mode: GroupMain, State: "active"}, false},
+		{"term over", StateExpired, AppGroup{ID: 7, Name: "VPS", Mode: GroupUnlimited, State: "active"}, false},
+	} {
+		sub := newSub(t, apps.Policy{NoBuiltin: true})
+		sub.cfg.InactiveServer = true
+		sub.user.State = c.state
+		sub.groups, sub.pool = AppGroups{V: 1, Groups: []AppGroup{c.group}}, 7
+		w := fetch(t, sub, "v2rayNG/1.10.20")
+		e := oneEntry(t, sub)
+		if !c.apart {
+			if e.Outcome != OutcomeStub || !strings.HasPrefix(stubName(t, w), "⛔") {
+				t.Errorf("%s: %s %q, want the notice", c.name, e.Outcome, stubName(t, w))
+			}
+			continue
+		}
+		raw, err := base64.StdEncoding.DecodeString(w.Body.String())
+		if err != nil {
+			t.Fatalf("%s: not links: %q", c.name, w.Body)
+		}
+		links := strings.Fields(string(raw))
+		if w.Code != 200 || e.Outcome != OutcomeServed || len(links) != 1 || !strings.HasSuffix(links[0], "#VLESS%20XHTTP") || sub.fetched != 1 {
+			t.Errorf("%s: %d %s, Fetched %d times, want the group's server alone: %q", c.name, w.Code, e.Outcome, sub.fetched, links)
+		}
+	}
+}
+
 func testGroups() AppGroups {
 	return AppGroups{V: 1, Groups: []AppGroup{{ID: 7, Name: "Video", Mode: GroupOwn, Limit: ptr(10 << 30), Left: ptr(3 << 30), State: "active", Proxies: []string{"NL"}}}}
 }
