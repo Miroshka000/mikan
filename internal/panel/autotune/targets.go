@@ -110,27 +110,10 @@ func (t *Tuner) checkNodeTargets(ctx context.Context, w *world, n db.Node) (foun
 		if dest == "" {
 			continue
 		}
-		key := strings.ToLower(dest)
-		if len(names) > 0 {
-			key += "/" + strings.ToLower(names[0])
-		}
-		if prev, ok := seen[key]; ok {
-			if prev != nil {
-				t.noteTarget(x.ID, dest, *prev)
-				if !prev.OK {
-					found = append(found, targetCandidate{n, x, tpl})
-				} else if dest == presets.DefaultDest {
-					stock = append(stock, targetCandidate{n, x, tpl})
-				}
-			}
+		r := t.checkTargetOnce(ctx, seen, n, x, tpl, dest, names)
+		if r == nil {
 			continue
 		}
-		r, err := t.checkTarget(ctx, n.ID, x, tpl, true)
-		if err != nil {
-			seen[key] = nil
-			continue
-		}
-		seen[key] = &r
 		if !r.OK {
 			found = append(found, targetCandidate{n, x, tpl})
 		} else if dest == presets.DefaultDest {
@@ -138,6 +121,29 @@ func (t *Tuner) checkNodeTargets(ctx context.Context, w *world, n db.Node) (foun
 		}
 	}
 	return found, stock
+}
+
+// checkTargetOnce checks x's REALITY target (dest, names) and returns the answer, nil when the
+// site failed to be asked about. A site already asked about for another inbound of node n in
+// the round (seen) is not asked again: x takes that answer, noted for it as well.
+func (t *Tuner) checkTargetOnce(ctx context.Context, seen map[string]*nodeapi.TargetResult, n db.Node, x db.Inbound, tpl proto.Template, dest string, names []string) *nodeapi.TargetResult {
+	key := strings.ToLower(dest)
+	if len(names) > 0 {
+		key += "/" + strings.ToLower(names[0])
+	}
+	if prev, ok := seen[key]; ok {
+		if prev != nil {
+			t.noteTarget(x.ID, dest, *prev)
+		}
+		return prev
+	}
+	r, err := t.checkTarget(ctx, n.ID, x, tpl, true)
+	if err != nil {
+		seen[key] = nil
+		return nil
+	}
+	seen[key] = &r
+	return &r
 }
 
 // replaceFailedTarget replaces c's REALITY target once it failed TargetFails checks in a row,

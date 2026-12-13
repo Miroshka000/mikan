@@ -39,17 +39,8 @@ func (t *Tuner) remedy(ctx context.Context, w *world, n db.Node, x db.Inbound, r
 	}
 	portFree := w.now.Sub(h.lastPort) >= t.o.Cooldown
 	sniFree := w.now.Sub(h.lastSNI) >= t.o.Cooldown
-	// The apps saw the handshake fail or cut: the DPI blocks the site's name, which a new
-	// port would keep. Without another site, the steps below still may help.
-	if sniOK && sniFree && rep.CutOff() && rep.Handshakes() && t.replaceTarget(ctx, w, n, x, tpl, "blocked", why) {
+	if sniOK && sniFree && t.replaceTargetFirst(ctx, w, n, x, tpl, rep, why) {
 		return
-	}
-	if sniOK && sniFree {
-		// Cut off and the target fails: one failed check is enough here. Without another
-		// target, a new port may still help.
-		if r, err := t.checkTarget(ctx, n.ID, x, tpl, false); err == nil && !r.OK && t.replaceTarget(ctx, w, n, x, tpl, "target_down", why) {
-			return
-		}
 	}
 	if portOK && portFree {
 		t.movePort(ctx, w, n, x, "blocked", why)
@@ -68,6 +59,21 @@ func (t *Tuner) remedy(ctx context.Context, w *world, n db.Node, x db.Inbound, r
 		return
 	}
 	t.setStuck(x.ID, "exhausted")
+}
+
+// replaceTargetFirst gives x a new target before a new port is tried, when the site is what
+// fails: the apps saw its handshake fail (rep), or its REALITY target is down. It reports
+// whether the target changed.
+func (t *Tuner) replaceTargetFirst(ctx context.Context, w *world, n db.Node, x db.Inbound, tpl proto.Template, rep ReportVerdict, why Why) bool {
+	// The apps saw the handshake fail or cut: the DPI blocks the site's name, which a new
+	// port would keep. Without another site, the steps below still may help.
+	if rep.CutOff() && rep.Handshakes() && t.replaceTarget(ctx, w, n, x, tpl, "blocked", why) {
+		return true
+	}
+	// Cut off and the target fails: one failed check is enough here. Without another
+	// target, a new port may still help.
+	r, err := t.checkTarget(ctx, n.ID, x, tpl, false)
+	return err == nil && !r.OK && t.replaceTarget(ctx, w, n, x, tpl, "target_down", why)
 }
 
 // nodePorts is node's port map with what its server listens on, as the node last said.
