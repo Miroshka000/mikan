@@ -64,6 +64,17 @@ mikan addon remove yookassa    # stop and remove; settings and history stay
 
 Adapters are installed only by the mikan program on the host: the panel itself does not see Docker.
 
+### Tribute
+
+From 0.5.4.0 the catalog has [Tribute](https://tribute.tg): the buyer pays in Tribute's Mini App in Telegram, by card, SBP, Wallet or Stars, as your Tribute account allows. Tribute makes no invoice for a sum, so:
+
+- create a digital product in Tribute for every price the shop sells at: each plan and term, a renewal with extra devices, each package and device. A price without a product cannot be paid with Tribute;
+- the panel tells the adapter the buyer's Telegram account, and the purchase of the product of the invoice's price by that account pays the invoice. So Tribute is offered in the bot and the Mini App only, not in the web shop (`/shop` and the shop on the subscription page);
+- Tribute cannot be asked about a purchase afterwards, so its adapter takes it from Tribute's signed notification. The API key and the notification URL from the adapter's card both go in Tribute: the author dashboard → ⋯ → Settings → API keys;
+- a promo code's discount does not apply to Tribute, as to any way to pay that cannot refund, and refunds are made in Tribute's dashboard.
+
+The adapter's [README](https://github.com/getmikan/marketplace/tree/main/payments/tribute) has the details.
+
 ## Balance and campaigns
 
 0.5.2.0 adds two more things to **Payments**:

@@ -31,6 +31,7 @@ const adapterSecret = "sk_live_ADAPTERsecret0"
 type fakeAdapter struct {
 	id          string // what /v1/info answers as; "fake" when empty
 	noRefund    bool
+	telegram    bool   // the telegram_buyer capability
 	settings    string // the "settings" array of /v1/info; the default three when empty
 	mu          sync.Mutex
 	status      map[string]addons.Status
@@ -66,6 +67,9 @@ func (f *fakeAdapter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		caps := []string{"webhook"}
 		if !f.noRefund {
 			caps = append(caps, "refund")
+		}
+		if f.telegram {
+			caps = append(caps, telegramBuyer)
 		}
 		capsJSON, _ := json.Marshal(caps)
 		fields := f.settings
@@ -324,7 +328,7 @@ func TestAddonPayment(t *testing.T) {
 		t.Fatalf("invoice: %+v", p)
 	}
 	if inv := fa.invoices[0]; inv.WebhookURL != "https://panel.example:2053/sub/pay/addon/fake/"+e.token || inv.IdempotencyKey != "mikan-"+strconv.FormatInt(p.ID, 10) ||
-		inv.ReturnURL != "https://t.me/mikan_test_bot" {
+		inv.ReturnURL != "https://t.me/mikan_test_bot" || inv.TgID != 0 {
 		t.Fatalf("invoice request: %+v", inv)
 	}
 	if again := e.invoice(555, 0, "addon:fake"); again.ID != p.ID {
@@ -374,6 +378,39 @@ func TestAddonPayment(t *testing.T) {
 	}
 	if strings.Contains(e.logs.String(), adapterSecret) {
 		t.Fatal("the adapter's secret is in the log")
+	}
+}
+
+// An adapter whose provider takes a payment from the payer's Telegram account (Tribute) gets
+// the buyer's Telegram id with every invoice, and is offered only where the buyer has one: in
+// the bot and the Mini App, not in the web shop.
+func TestAddonTelegramBuyer(t *testing.T) {
+	e, fa, dir := adapterEnv(t, "tribute")
+	fa.telegram = true
+	runAdapter(t, dir, "tribute", fa)
+	ctx := context.Background()
+	if _, err := e.s.SetAddonConfig(ctx, "tribute", true, addons.Settings{"shop_id": "12", "secret_key": adapterSecret}); err != nil {
+		t.Fatal(err)
+	}
+	if av := e.s.Available(ctx); len(av.Addons) != 1 || av.Addons[0] != "tribute" {
+		t.Fatalf("in Telegram: %v", av.Addons)
+	}
+	if web := e.s.webAvailable(ctx, Config{Enabled: true, Website: true}); len(web.Addons) != 0 {
+		t.Fatalf("offered in the web shop: %v", web.Addons)
+	}
+	p := e.invoice(555, 0, "addon:tribute")
+	if len(fa.invoices) != 1 || fa.invoices[0].TgID != 555 || fa.invoices[0].PaymentID != p.ID {
+		t.Fatalf("invoice request: %+v", fa.invoices)
+	}
+	// A payment without a Telegram account, as the web shop makes them, opens nothing.
+	web := db.Payment{ID: p.ID + 1, Provider: "addon:tribute", Amount: 19900, Currency: "RUB"}
+	if _, _, err := e.s.openAddonInvoice(ctx, web, "VPN", "https://panel.example:2053/sub/shop", ""); !errors.Is(err, ErrProviderOff) || len(fa.invoices) != 1 {
+		t.Fatalf("without a Telegram account: %v, %d invoices", err, len(fa.invoices))
+	}
+	fa.set(p.ExternalID.String, func(s *addons.Status) { s.Status = "paid" })
+	e.s.Reconcile(ctx)
+	if e.payment(p.ID).Status != "applied" {
+		t.Fatalf("paid: %s", e.payment(p.ID).Status)
 	}
 }
 

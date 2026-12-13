@@ -127,7 +127,7 @@ func (s *Service) Available(ctx context.Context) Available {
 	tg := s.telegram()
 	av := Available{
 		Stars:  c.Stars && tg != nil && tg.BotURL(ctx) != "",
-		Addons: s.availableAddons(ctx),
+		Addons: s.availableAddons(ctx, true),
 	}
 	if c.Balance.On() {
 		av.Balance = c.Balance
