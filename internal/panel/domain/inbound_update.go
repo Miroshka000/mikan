@@ -150,11 +150,21 @@ func (s *Inbounds) update(ctx context.Context, id int64, p InboundPatch) (prev, 
 	if err != nil {
 		return fail(err)
 	}
+	saved, err := s.savePatched(ctx, node, prev, next, p, listens, network)
+	if err != nil {
+		return fail(err)
+	}
+	return prev, saved, nil
+}
+
+// savePatched writes next, the checked row, on one transaction while the inbound is still
+// prev (lockUnchanged), and returns the row as saved. listens and network are checkPatched's.
+func (s *Inbounds) savePatched(ctx context.Context, node db.Node, prev, next db.Inbound, p InboundPatch, listens bool, network string) (db.Inbound, error) {
 	client := p.ForClients()
 	// The transaction may run again (Store.Tx): it reads next, the checked row, and keeps
 	// what it wrote in saved, so a failed last read leaves the next run nothing to lose.
 	var saved db.Inbound
-	err = s.st.Tx(ctx, func(q *db.Queries) error {
+	err := s.st.Tx(ctx, func(q *db.Queries) error {
 		if err := lockUnchanged(ctx, q, prev, p.defaultHost); err != nil {
 			return err
 		}
@@ -170,14 +180,11 @@ func (s *Inbounds) update(ctx context.Context, id int64, p InboundPatch) (prev, 
 		if err := s.writePatch(ctx, q, prev, next, p, client); err != nil {
 			return err
 		}
-		row, err := q.GetInbound(ctx, id)
+		row, err := q.GetInbound(ctx, prev.ID)
 		saved = row
 		return err
 	})
-	if err != nil {
-		return fail(err)
-	}
-	return prev, saved, nil
+	return saved, err
 }
 
 // patchRow applies the patch's fields that are columns of their own, the template aside.
@@ -617,16 +624,20 @@ func templateEdits(p InboundPatch) []templateEdit {
 		edits = append(edits, templateEdit{"xhttp", func(t proto.Template) error { return proto.SetXHTTP(t, *p.XHTTP) }})
 	}
 	if c := p.Client; c != nil {
-		edits = append(edits, templateEdit{"client", func(t proto.Template) error {
-			if err := proto.SetClientEndpoint(t, strings.TrimSpace(c.Server), c.Port, strings.TrimSpace(c.SNI), strings.TrimSpace(c.Host)); err != nil {
-				return err
-			}
-			if c.CDN != nil && strings.TrimSpace(c.Server) == "" {
-				// The apps connect to the CDN's domain: without it they would go to the node.
-				return &proto.Error{Code: "cdn_server_needed", Field: "mikan.client.server"}
-			}
-			return proto.SetCDN(t, c.CDN)
-		}})
+		edits = append(edits, templateEdit{"client", func(t proto.Template) error { return applyClient(t, c) }})
 	}
 	return edits
+}
+
+// applyClient writes where clients connect (c) into t, and the CDN they reach the node
+// through with it.
+func applyClient(t proto.Template, c *ClientEndpoint) error {
+	if err := proto.SetClientEndpoint(t, strings.TrimSpace(c.Server), c.Port, strings.TrimSpace(c.SNI), strings.TrimSpace(c.Host)); err != nil {
+		return err
+	}
+	if c.CDN != nil && strings.TrimSpace(c.Server) == "" {
+		// The apps connect to the CDN's domain: without it they would go to the node.
+		return &proto.Error{Code: "cdn_server_needed", Field: "mikan.client.server"}
+	}
+	return proto.SetCDN(t, c.CDN)
 }

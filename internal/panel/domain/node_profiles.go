@@ -261,21 +261,8 @@ func planProfile(ctx context.Context, q *db.Queries, inbounds *Inbounds, node db
 func (p profilePlan) write(ctx context.Context, st *store.Store, inbounds *Inbounds) (removed, created int, err error) {
 	err = st.Tx(ctx, func(q *db.Queries) error {
 		removed, created = 0, 0 // the transaction may run again (Store.Tx): only the committed one counts
-		cur, err := q.ListNodeInbounds(ctx, p.node.ID)
-		if err != nil {
+		if err := p.checkUnchanged(ctx, q); err != nil {
 			return err
-		}
-		if !slices.Equal(cur, p.existing) {
-			return errStale
-		}
-		if p.replace {
-			remove, err := removableInbounds(ctx, q, cur)
-			if err != nil {
-				return err
-			}
-			if !slices.Equal(remove, p.remove) {
-				return errStale
-			}
 		}
 		for _, id := range p.remove {
 			if err := q.DeleteInbound(ctx, id); err != nil {
@@ -298,6 +285,28 @@ func (p profilePlan) write(ctx context.Context, st *store.Store, inbounds *Inbou
 		return 0, 0, err
 	}
 	return removed, created, nil
+}
+
+// checkUnchanged is errStale while the node's inbounds are not the ones p was planned on, or
+// replace mode would remove others of them now.
+func (p profilePlan) checkUnchanged(ctx context.Context, q *db.Queries) error {
+	cur, err := q.ListNodeInbounds(ctx, p.node.ID)
+	if err != nil {
+		return err
+	}
+	if !slices.Equal(cur, p.existing) {
+		return errStale
+	}
+	if p.replace {
+		remove, err := removableInbounds(ctx, q, cur)
+		if err != nil {
+			return err
+		}
+		if !slices.Equal(remove, p.remove) {
+			return errStale
+		}
+	}
+	return nil
 }
 
 // removableInbounds are the inbounds of existing that may go together: those whose going
