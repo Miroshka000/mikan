@@ -11,6 +11,7 @@ import { resetToSave, startReset } from "../reset-rules";
 import { fitsTariff, quotasOf, servedGroups, serversHas, type TariffQuotas } from "../sale-rules";
 import { serversBody, serversDraftOf, type ServersDraft } from "../servers-tree-model";
 import { modeOf, type DeviceMode } from "../user/device-mode";
+import { boostDraftOf, fupDraftOf, validateBoostDraft, validateFUPDraft, type BoostDraft, type FUPDraft } from "./speed-model";
 
 type Body = Schemas["TariffBody"];
 /** The refusals of the form's fields, under the names of the body's fields. */
@@ -53,6 +54,8 @@ export type TariffForm = {
   ipLimitUnlimited: boolean;
   speed: string;
   speedUnlimited: boolean;
+  fup: FUPDraft;
+  boost: BoostDraft;
   reset: Tariff["reset_strategy"];
   price: string;
   description: string;
@@ -79,7 +82,7 @@ export type TariffForm = {
 };
 
 /** The limits of tariff tr as the form holds them; a new one's 150 GB on 3 bound devices and no speed limit. */
-function limitFields(tr: Tariff | null): Pick<TariffForm, "unlimited" | "gb" | "devicesUnlimited" | "devices" | "deviceMode" | "ipLimitUnlimited" | "ipLimit" | "speedUnlimited" | "speed"> {
+function limitFields(tr: Tariff | null): Pick<TariffForm, "unlimited" | "gb" | "devicesUnlimited" | "devices" | "deviceMode" | "ipLimitUnlimited" | "ipLimit" | "speedUnlimited" | "speed" | "fup" | "boost"> {
   const defaultIp = tr?.device_limit != null ? tr.device_limit + 2 : 5;
   return {
     unlimited: tr ? tr.traffic_limit == null : false,
@@ -92,6 +95,8 @@ function limitFields(tr: Tariff | null): Pick<TariffForm, "unlimited" | "gb" | "
     ipLimit: String(tr?.ip_limit ?? defaultIp),
     speedUnlimited: tr?.speed_limit == null,
     speed: String(tr?.speed_limit ?? 100),
+    fup: fupDraftOf(tr?.fup),
+    boost: boostDraftOf(tr?.boost),
   };
 }
 
@@ -315,6 +320,11 @@ function extraDevicesOf(f: TariffForm): { body: Body["extra_devices"]; errors: E
   return { body: { max, price_stars: p.price_stars ?? null, price_rub: p.price_rub ?? null }, errors };
 }
 
+function ipLimitFields(f: TariffForm): Pick<Body, "ip_limit" | "clear_ip_limit"> {
+  if (f.deviceMode !== "bound") return { ip_limit: undefined, clear_ip_limit: undefined };
+  return f.ipLimitUnlimited ? { ip_limit: undefined, clear_ip_limit: true } : { ip_limit: Number(f.ipLimit), clear_ip_limit: undefined };
+}
+
 /**
  * The body the form saves, or the errors of its fields. What has not loaded is not sent: a
  * missing field keeps the tariff's own, an empty list would wipe its groups and gifts (and open
@@ -325,7 +335,10 @@ export function tariffBody(f: TariffForm, ctx: TariffContext): { body: Body } | 
   const first = firstTerm(f);
   const sale = termsOf(f, first.days);
   const extra = extraDevicesOf(f);
-  const errors = { ...(groups.error ? { pools: groups.error } : {}), ...limitErrors(f), ...first.errors, ...sale.errors, ...extra.errors };
+  const baseSpeed = f.speedUnlimited ? null : Number(f.speed) || null;
+  const fupRes = validateFUPDraft(f.fup, baseSpeed);
+  const boostRes = validateBoostDraft(f.boost, baseSpeed);
+  const errors = { ...(groups.error ? { pools: groups.error } : {}), ...limitErrors(f), ...first.errors, ...sale.errors, ...extra.errors, ...fupRes.errors, ...boostRes.errors };
   if (Object.keys(errors).length) return { errors };
   const toDay = f.term === "day";
   return {
@@ -337,9 +350,12 @@ export function tariffBody(f: TariffForm, ctx: TariffContext): { body: Body } | 
       billing_day: toDay ? Number(f.billingDay) : undefined,
       device_limit: f.devicesUnlimited ? undefined : Number(f.devices),
       device_mode: f.deviceMode,
-      ip_limit: f.deviceMode === "bound" && !f.ipLimitUnlimited ? Number(f.ipLimit) : undefined,
-      clear_ip_limit: f.deviceMode === "bound" && f.ipLimitUnlimited ? true : undefined,
+      ...ipLimitFields(f),
       speed_limit: f.speedUnlimited ? undefined : Number(f.speed),
+      fup: fupRes.config,
+      clear_fup: !f.fup.enabled || undefined,
+      boost: boostRes.config,
+      clear_boost: !f.boost.enabled || undefined,
       reset_strategy: resetToSave(ctx.draft, f.reset),
       price_label: f.price.trim() || undefined,
       description: f.description.trim() || undefined,

@@ -25,39 +25,42 @@ type TelegramLink struct {
 }
 
 type UserView struct {
-	Telegram      *TelegramLink `json:"telegram,omitempty" doc:"Только в карточке пользователя"`
-	Legacy        *LegacyLinks  `json:"legacy,omitempty" doc:"Старые ссылки подписки из панели, откуда импортирован пользователь. Только в карточке и не для ключа только на чтение: это тоже ссылка"`
-	ID            int64         `json:"id"`
-	Name          string        `json:"name"`
-	Contact       string        `json:"contact"`
-	Note          string        `json:"note"`
-	Tags          []string      `json:"tags"`
-	State         string        `json:"state" enum:"active,expiring,limited,expired,disabled"`
-	TariffID      *int64        `json:"tariff_id"`
-	TrafficLimit  *int64        `json:"traffic_limit" doc:"Байты за период; null — без лимита"`
-	TrafficExtra  int64         `json:"traffic_extra" doc:"Байты, оставшиеся в пакетах трафика основного лимита: тратятся после лимита тарифа"`
-	UsedUp        int64         `json:"used_up"`
-	UsedDown      int64         `json:"used_down"`
-	TotalUp       int64         `json:"total_up"`
-	TotalDown     int64         `json:"total_down"`
-	DeviceLimit   *int64        `json:"device_limit"`
-	DeviceMode    string        `json:"device_mode" enum:"bound,online" doc:"Как считается лимит устройств: bound: привязанные устройства (места), online: любое число устройств, считаются только одновременно онлайн"`
-	IPLimit       *int64        `json:"ip_limit" doc:"Лимит одновременных IP в режиме bound; null — без ограничения по IP (в режиме online не используется)"`
-	SpeedLimit    *int64        `json:"speed_limit" doc:"Мбит/с в каждую сторону; null — без ограничения"`
-	ResetStrategy string        `json:"reset_strategy" enum:"none,month_start,period" doc:"month_start — раз в месяц: в день оплаты, без него 1-го числа"`
-	ResetsAt      *time.Time    `json:"resets_at"`
-	ExpiresAt     *time.Time    `json:"expires_at"`
-	BillingDay    *int64        `json:"billing_day" doc:"День месяца, в который заканчивается срок (1–31); null — продление днями"`
-	Inbounds      []int64       `json:"inbounds" doc:"Разрешённые подключения; пусто — все"`
-	SubURL        string        `json:"sub_url"`
-	Online        bool          `json:"online"`
-	OnlineIPs     []string      `json:"online_ips"`
-	BoundDevices  int64         `json:"bound_devices" doc:"Привязанные устройства: с привязкой это занятые места"`
-	OnlineAt      *time.Time    `json:"online_at"`
-	TorrentBan    *time.Time    `json:"torrent_ban" doc:"До какого времени действует бан блокировщика торрентов; null — бана нет"`
-	Source        string        `json:"source" enum:"admin,bot,web,trial,free,import" doc:"Откуда пользователь: admin — создан в панели или по ключу API, bot — куплен в боте, web — куплен на сайте, trial — пробный период бота, free — бесплатный тариф из бота или Mini App, import — перенесён из другой панели. Заполняется при создании, не меняется"`
-	FolderID      *int64        `json:"folder_id" doc:"Папка пользователя; null — вне папок"`
-	GroupID       *int64        `json:"group_id" doc:"Своя группа клиента, заданная в карточке; null — группа его тарифа"`
+	Telegram      *TelegramLink          `json:"telegram,omitempty" doc:"Только в карточке пользователя"`
+	Legacy        *LegacyLinks           `json:"legacy,omitempty" doc:"Старые ссылки подписки из панели, откуда импортирован пользователь. Только в карточке и не для ключа только на чтение: это тоже ссылка"`
+	ID            int64                  `json:"id"`
+	Name          string                 `json:"name"`
+	Contact       string                 `json:"contact"`
+	Note          string                 `json:"note"`
+	Tags          []string               `json:"tags"`
+	State         string                 `json:"state" enum:"active,expiring,limited,expired,disabled"`
+	TariffID      *int64                 `json:"tariff_id"`
+	TrafficLimit  *int64                 `json:"traffic_limit" doc:"Байты за период; null — без лимита"`
+	TrafficExtra  int64                  `json:"traffic_extra" doc:"Байты, оставшиеся в пакетах трафика основного лимита: тратятся после лимита тарифа"`
+	UsedUp        int64                  `json:"used_up"`
+	UsedDown      int64                  `json:"used_down"`
+	TotalUp       int64                  `json:"total_up"`
+	TotalDown     int64                  `json:"total_down"`
+	DeviceLimit   *int64                 `json:"device_limit"`
+	DeviceMode    string                 `json:"device_mode" enum:"bound,online" doc:"Как считается лимит устройств: bound: привязанные устройства (места), online: любое число устройств, считаются только одновременно онлайн"`
+	IPLimit       *int64                 `json:"ip_limit" doc:"Лимит одновременных IP в режиме bound; null — без ограничения по IP (в режиме online не используется)"`
+	SpeedLimit    *int64                 `json:"speed_limit" doc:"Мбит/с в каждую сторону; null — без ограничения"`
+	FUP           domain.UserFUPConfig   `json:"fup" doc:"Переопределение FUP для клиента: inherit, off или custom"`
+	Boost         domain.UserBoostConfig `json:"boost" doc:"Переопределение правил автобуста для клиента: inherit, off или custom"`
+	SpeedState    SpeedStateView         `json:"speed_state" doc:"Текущее фактическое состояние скорости (обычный режим / FUP / активный буст)"`
+	ResetStrategy string                 `json:"reset_strategy" enum:"none,month_start,period" doc:"month_start — раз в месяц: в день оплаты, без него 1-го числа"`
+	ResetsAt      *time.Time             `json:"resets_at"`
+	ExpiresAt     *time.Time             `json:"expires_at"`
+	BillingDay    *int64                 `json:"billing_day" doc:"День месяца, в который заканчивается срок (1–31); null — продление днями"`
+	Inbounds      []int64                `json:"inbounds" doc:"Разрешённые подключения; пусто — все"`
+	SubURL        string                 `json:"sub_url"`
+	Online        bool                   `json:"online"`
+	OnlineIPs     []string               `json:"online_ips"`
+	BoundDevices  int64                  `json:"bound_devices" doc:"Привязанные устройства: с привязкой это занятые места"`
+	OnlineAt      *time.Time             `json:"online_at"`
+	TorrentBan    *time.Time             `json:"torrent_ban" doc:"До какого времени действует бан блокировщика торрентов; null — бана нет"`
+	Source        string                 `json:"source" enum:"admin,bot,web,trial,free,import" doc:"Откуда пользователь: admin — создан в панели или по ключу API, bot — куплен в боте, web — куплен на сайте, trial — пробный период бота, free — бесплатный тариф из бота или Mini App, import — перенесён из другой панели. Заполняется при создании, не меняется"`
+	FolderID      *int64                 `json:"folder_id" doc:"Папка пользователя; null — вне папок"`
+	GroupID       *int64                 `json:"group_id" doc:"Своя группа клиента, заданная в карточке; null — группа его тарифа"`
 	// EffectiveGroupID is the group the user is in: its own, or its tariff's.
 	EffectiveGroupID *int64 `json:"effective_group_id" doc:"Группа, в которой клиент сейчас: своя (group_id) или его тарифа; null — ни в какой. От неё зависят серверы и адреса, которые он видит"`
 	Hidden           bool   `json:"hidden" doc:"Скрыт из списка пользователей. Только прячет строку: подписка, оплата и ноды работают как у всех, счётчики обзора не меняются"`
@@ -82,11 +85,13 @@ type userEnv struct {
 	waiting map[int64]bool
 	next    map[int64]domain.NextTariff
 	fields  map[int64]map[string]string // the admin's own fields, by user
+	boosts  map[int64]db.UserBoost
 	// members is the group of its own of each of the answer's users that has one (groupsOf),
 	// tariffGroups the group of every tariff that has one: a user without a group of its own
 	// is in its tariff's (domain.GroupOf).
 	members      map[int64]int64
 	tariffGroups map[int64]int64
+	tariffFUP    map[int64]*domain.FUPConfig
 }
 
 // groupsOf reads the groups of their own of the users of ids into e: one read for the whole
@@ -123,7 +128,18 @@ func (h *handlers) lifecycleOf(ctx context.Context, e *userEnv, ids []int64) err
 		return err
 	}
 	e.fields, err = userFields(ctx, h.d.Store.Q, ids)
-	return err
+	if err != nil {
+		return err
+	}
+	boostRows, err := h.d.Store.Q.ListUserBoostsOf(ctx, ids)
+	if err != nil {
+		return err
+	}
+	e.boosts = make(map[int64]db.UserBoost, len(boostRows))
+	for _, b := range boostRows {
+		e.boosts[b.UserID] = b
+	}
+	return nil
 }
 
 // linkBase is where the subscription links of the answer start: "" when the panel has no
@@ -145,16 +161,26 @@ func subLink(base, token string) string {
 	return base + "/" + token
 }
 
-func (h *handlers) userEnv(ctx context.Context) userEnv {
+func (h *handlers) userEnv(ctx context.Context) (userEnv, error) {
 	e := userEnv{subBase: h.linkBase(ctx)}
 	e.online = h.online()
 	// Without them every user shows only the group of its own.
 	if g, err := domain.TariffGroupIDs(ctx, h.d.Store.Q); err == nil {
 		e.tariffGroups = g
 	}
+	spRows, err := h.d.Store.Q.ListTariffSpeedPolicies(ctx)
+	if err != nil {
+		return e, err
+	}
+	e.tariffFUP = make(map[int64]*domain.FUPConfig, len(spRows))
+	for _, r := range spRows {
+		if cfg := domain.DecodeFUP(r.Fup); cfg != nil {
+			e.tariffFUP[r.ID] = cfg
+		}
+	}
 	// The list still shows without them: a ban is a note on a user, not the user.
 	if h.d.Settings == nil {
-		return e
+		return e, nil
 	}
 	if c, err := torrent.Load(ctx, h.d.Settings); err == nil && c.Enabled {
 		if rows, err := h.d.Store.Q.ActiveTorrentBans(ctx, h.d.Now().Unix()); err == nil {
@@ -164,7 +190,7 @@ func (h *handlers) userEnv(ctx context.Context) userEnv {
 			}
 		}
 	}
-	return e
+	return e, nil
 }
 
 // online is who is online by slot name: nobody when the panel runs without nodes.
@@ -182,7 +208,9 @@ func (h *handlers) viewUser(u db.User, slots []string, bound int64, grants domai
 		State: domain.State(u, grants.Main(u.ID), now), TariffID: store.Int64Ptr(u.TariffID),
 		TrafficLimit: store.Int64Ptr(u.TrafficLimit), TrafficExtra: grants.Main(u.ID), UsedUp: u.UsedUp, UsedDown: u.UsedDown,
 		TotalUp: u.TotalUp, TotalDown: u.TotalDown, DeviceLimit: store.Int64Ptr(u.DeviceLimit), DeviceMode: u.DeviceMode,
-		IPLimit: store.Int64Ptr(u.IpLimit), SpeedLimit: store.Int64Ptr(u.SpeedLimit), ResetStrategy: u.ResetStrategy, ExpiresAt: store.TimePtr(u.ExpiresAt),
+		IPLimit: store.Int64Ptr(u.IpLimit), SpeedLimit: store.Int64Ptr(u.SpeedLimit),
+		FUP: domain.DecodeUserFUP(u.Fup), Boost: domain.DecodeUserBoost(u.Boost),
+		SpeedState: h.viewSpeedState(u, env, now), ResetStrategy: u.ResetStrategy, ExpiresAt: store.TimePtr(u.ExpiresAt),
 		BillingDay: store.Int64Ptr(u.BillingDay),
 		Inbounds:   domain.DecodeInbounds(u.Inbounds), OnlineAt: store.TimePtr(u.OnlineAt),
 		CreatedAt: store.Time(u.CreatedAt), OnlineIPs: []string{}, BoundDevices: bound,
@@ -268,6 +296,7 @@ func (h *handlers) registerUsers() {
 	huma.Register(h.api, huma.Operation{OperationID: "device-bans", Method: http.MethodGet, Path: "/api/v1/users/{id}/device-bans", Summary: "Заблокированные устройства пользователя", Tags: tags}, h.deviceBans)
 	huma.Register(h.api, huma.Operation{OperationID: "unban-device", Method: http.MethodDelete, Path: "/api/v1/users/{id}/device-bans/{ban}", Summary: "Разблокировать устройство: оно снова сможет привязаться", Tags: tags, DefaultStatus: http.StatusNoContent}, h.unbanDevice)
 	h.registerUserOnline(tags)
+	h.registerUserBoost(tags)
 	h.registerLifecycle()
 }
 
@@ -318,7 +347,10 @@ func (h *handlers) userResult(ctx context.Context, u db.User, err error) (*userO
 	if err != nil {
 		return nil, err
 	}
-	env := h.userEnv(ctx)
+	env, err := h.userEnv(ctx)
+	if err != nil {
+		return nil, err
+	}
 	if err := h.lifecycleOf(ctx, &env, []int64{u.ID}); err != nil {
 		return nil, err
 	}

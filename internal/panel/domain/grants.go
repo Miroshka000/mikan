@@ -108,7 +108,25 @@ type TrafficBatch struct {
 	// Node is the node that carried the batch: what the users' statistics count is counted
 	// to it too, so the nodes' traffic adds up to the users'. 0: no node (not counted).
 	Node int64
+	// FUPUsers names the users whose effective FUP is configured; only they get
+	// fup_traffic_minute rows written (nil or empty writes none).
+	FUPUsers map[int64]bool
 }
+
+// TrafficDelta is one user's traffic counted in a single batch, split by main and pools.
+type TrafficDelta struct {
+	Main int64
+	Pool int64
+}
+
+// TrafficOutcome reports what CountTraffic accounted for FUP and boost updates.
+type TrafficOutcome struct {
+	UserTraffic  map[int64]TrafficDelta
+	ExcludeFUP   map[int64]bool
+	BoostChanged bool
+}
+
+type userTrafficSums struct{ main, pool Bytes }
 
 // CountTraffic counts a batch on q's transaction in a few set-based statements: the
 // users' counters, the pools', the statistics, and what went past a base quota taken
@@ -118,7 +136,52 @@ type TrafficBatch struct {
 // (and period resets, which lock the user first too) take turns per user instead of
 // aborting each other; every counter adds in place, and what the grants pay is worked out
 // from the counters the locked rows return and from the grants locked after them.
-func CountTraffic(ctx context.Context, q *db.Queries, b TrafficBatch, now time.Time) error {
+func CountTraffic(ctx context.Context, q *db.Queries, b TrafficBatch, now time.Time) (TrafficOutcome, error) {
+	var outcome TrafficOutcome
+	pools, err := lockBatchPools(ctx, q, b)
+	if err != nil {
+		return outcome, err
+	}
+	b, err = mainGroupsToMain(ctx, q, b, pools)
+	if err != nil {
+		return outcome, err
+	}
+	byUser := aggregateBatchByUser(b, pools)
+	if len(byUser) == 0 {
+		return outcome, nil
+	}
+	users, err := lockBatchUsers(ctx, q, byUser)
+	if err != nil || len(users) == 0 {
+		return outcome, err
+	}
+	// What each user's row takes (main + pool totals) and what its hourly/daily stats record.
+	p, stats := buildUserTrafficParams(users, byUser, &outcome)
+	counted, err := q.AddUsersTraffic(ctx, p)
+	if err != nil {
+		return outcome, err
+	}
+	// What went past a base quota is paid from grants after the pool counters update.
+	over := mainOverflow(counted, byUser)
+	if err := applyUserPoolsTraffic(ctx, q, b, pools, users, over); err != nil {
+		return outcome, err
+	}
+	if err := spendGrants(ctx, q, over, now); err != nil {
+		return outcome, err
+	}
+	if outcome.ExcludeFUP, outcome.BoostChanged, err = spendBoosts(ctx, q, users, outcome.UserTraffic, now); err != nil {
+		return outcome, err
+	}
+	// Counted traffic is the first connection a waiting term waits for (starts.go): its
+	// clock runs from this batch on, under the same locks.
+	if _, err := startWaiting(ctx, q, users, now, events.StartedByConnection); err != nil {
+		return outcome, err
+	}
+	return outcome, recordTrafficStats(ctx, q, b.Node, users, stats, outcome, b.FUPUsers, now)
+}
+
+// lockBatchPools locks the existing server-group rows referenced by b.Pools in id order and
+// returns the set of pool ids that still exist.
+func lockBatchPools(ctx context.Context, q *db.Queries, b TrafficBatch) (map[int64]bool, error) {
 	var poolIDs []int64
 	seen := map[int64]bool{}
 	for k, t := range b.Pools {
@@ -128,26 +191,26 @@ func CountTraffic(ctx context.Context, q *db.Queries, b TrafficBatch, now time.T
 		}
 	}
 	pools := map[int64]bool{}
-	if len(poolIDs) > 0 {
-		slices.Sort(poolIDs)
-		ids, err := q.LockTrafficPools(ctx, poolIDs)
-		if err != nil {
-			return err
-		}
-		for _, id := range ids {
-			pools[id] = true
-		}
+	if len(poolIDs) == 0 {
+		return pools, nil
 	}
-	b, err := mainGroupsToMain(ctx, q, b, pools)
+	slices.Sort(poolIDs)
+	ids, err := q.LockTrafficPools(ctx, poolIDs)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	// What each user's row takes: main traffic and the traffic of pools that still exist.
-	type sums struct{ main, pool Bytes }
-	byUser := map[int64]*sums{}
-	of := func(id int64) *sums {
+	for _, id := range ids {
+		pools[id] = true
+	}
+	return pools, nil
+}
+
+// aggregateBatchByUser sums each user's main and live-pool bytes from b.
+func aggregateBatchByUser(b TrafficBatch, pools map[int64]bool) map[int64]*userTrafficSums {
+	byUser := map[int64]*userTrafficSums{}
+	of := func(id int64) *userTrafficSums {
 		if byUser[id] == nil {
-			byUser[id] = &sums{}
+			byUser[id] = &userTrafficSums{}
 		}
 		return byUser[id]
 	}
@@ -163,32 +226,38 @@ func CountTraffic(ctx context.Context, q *db.Queries, b TrafficBatch, now time.T
 			s.pool.Up, s.pool.Down = s.pool.Up+t.Up, s.pool.Down+t.Down
 		}
 	}
-	if len(byUser) == 0 {
-		return nil
-	}
+	return byUser
+}
+
+// lockBatchUsers locks the existing users present in byUser in id order.
+func lockBatchUsers(ctx context.Context, q *db.Queries, byUser map[int64]*userTrafficSums) ([]int64, error) {
 	want := make([]int64, 0, len(byUser))
 	for id := range byUser {
 		want = append(want, id)
 	}
 	slices.Sort(want)
-	users, err := q.LockUsers(ctx, want)
-	if err != nil || len(users) == 0 {
-		return err
-	}
+	return q.LockUsers(ctx, want)
+}
+
+// buildUserTrafficParams builds the batch parameters for what each user's row takes and the
+// same bytes the users' statistics record, while populating outcome.UserTraffic.
+func buildUserTrafficParams(users []int64, byUser map[int64]*userTrafficSums, outcome *TrafficOutcome) (db.AddUsersTrafficParams, db.AddTrafficHourlyBatchParams) {
+	outcome.UserTraffic = make(map[int64]TrafficDelta, len(users))
 	var p db.AddUsersTrafficParams
 	var stats db.AddTrafficHourlyBatchParams
 	for _, id := range users {
 		s := byUser[id]
+		outcome.UserTraffic[id] = TrafficDelta{Main: s.main.Up + s.main.Down, Pool: s.pool.Up + s.pool.Down}
 		p.Ids, p.Up, p.Down = append(p.Ids, id), append(p.Up, s.main.Up), append(p.Down, s.main.Down)
 		p.PoolUp, p.PoolDown = append(p.PoolUp, s.pool.Up), append(p.PoolDown, s.pool.Down)
 		stats.UserIds = append(stats.UserIds, id)
 		stats.Up, stats.Down = append(stats.Up, s.main.Up+s.pool.Up), append(stats.Down, s.main.Down+s.pool.Down)
 	}
-	counted, err := q.AddUsersTraffic(ctx, p)
-	if err != nil {
-		return err
-	}
-	// What went past a base quota, by user and target (pool 0: the main traffic).
+	return p, stats
+}
+
+// mainOverflow computes what went past each user's base main quota so grants can cover it.
+func mainOverflow(counted []db.AddUsersTrafficRow, byUser map[int64]*userTrafficSums) map[[2]int64]int64 {
 	over := map[[2]int64]int64{}
 	for _, r := range counted {
 		m := byUser[r.ID].main
@@ -196,53 +265,91 @@ func CountTraffic(ctx context.Context, q *db.Queries, b TrafficBatch, now time.T
 			over[[2]int64{r.ID, 0}] = n
 		}
 	}
+	return over
+}
+
+// applyUserPoolsTraffic adds each locked user's pool bytes and records any pool quota overflow.
+func applyUserPoolsTraffic(ctx context.Context, q *db.Queries, b TrafficBatch, pools map[int64]bool, users []int64, over map[[2]int64]int64) error {
 	locked := make(map[int64]bool, len(users))
 	for _, id := range users {
 		locked[id] = true
 	}
-	var pp db.AddUserPoolsTrafficParams
 	keys := make([][2]int64, 0, len(b.Pools))
 	for k, t := range b.Pools {
 		if t != (Bytes{}) && pools[k[1]] && locked[k[0]] {
 			keys = append(keys, k)
 		}
 	}
+	if len(keys) == 0 {
+		return nil
+	}
 	slices.SortFunc(keys, func(a, b [2]int64) int { return cmp.Or(cmp.Compare(a[0], b[0]), cmp.Compare(a[1], b[1])) })
+	var pp db.AddUserPoolsTrafficParams
 	for _, k := range keys {
 		t := b.Pools[k]
 		pp.UserIds, pp.PoolIds, pp.Up, pp.Down = append(pp.UserIds, k[0]), append(pp.PoolIds, k[1]), append(pp.Up, t.Up), append(pp.Down, t.Down)
 	}
-	if len(keys) > 0 {
-		rows, err := q.AddUserPoolsTraffic(ctx, pp)
-		if err != nil {
-			return err
-		}
-		for _, r := range rows {
-			t := b.Pools[[2]int64{r.UserID, r.PoolID}]
-			if n := Overflow(r.TrafficLimit, r.Used-t.Up-t.Down, t.Up+t.Down); n > 0 {
-				over[[2]int64{r.UserID, r.PoolID}] = n
-			}
-		}
-	}
-	if err := spendGrants(ctx, q, over, now); err != nil {
+	rows, err := q.AddUserPoolsTraffic(ctx, pp)
+	if err != nil {
 		return err
 	}
-	// Counted traffic is the first connection a waiting term waits for (starts.go): its
-	// clock runs from this batch on, under the same locks.
-	if _, err := startWaiting(ctx, q, users, now, events.StartedByConnection); err != nil {
-		return err
+	for _, r := range rows {
+		t := b.Pools[[2]int64{r.UserID, r.PoolID}]
+		if n := Overflow(r.TrafficLimit, r.Used-t.Up-t.Down, t.Up+t.Down); n > 0 {
+			over[[2]int64{r.UserID, r.PoolID}] = n
+		}
 	}
+	return nil
+}
+
+// recordTrafficStats writes hourly and daily user statistics, per-minute FUP rows for
+// FUP-enabled users, and (when nodeID != 0) the same bytes for the node.
+func recordTrafficStats(ctx context.Context, q *db.Queries, nodeID int64, users []int64, stats db.AddTrafficHourlyBatchParams, outcome TrafficOutcome, fupUsers map[int64]bool, now time.Time) error {
 	if err := q.AddTrafficHourlyBatch(ctx, db.AddTrafficHourlyBatchParams{UserIds: stats.UserIds, Hour: now.Unix() / 3600, Up: stats.Up, Down: stats.Down}); err != nil {
 		return err
 	}
 	if err := q.AddTrafficDailyBatch(ctx, db.AddTrafficDailyBatchParams{UserIds: stats.UserIds, Day: now.Unix() / 86400, Up: stats.Up, Down: stats.Down}); err != nil {
 		return err
 	}
-	if b.Node == 0 {
+	if err := recordFUPMinutes(ctx, q, users, outcome, fupUsers, now); err != nil {
+		return err
+	}
+	if nodeID == 0 {
 		return nil
 	}
-	// The same bytes the users' statistics just took (users and pools deleted meanwhile
-	// are not in them), so the sum over nodes equals the sum over users.
+	return recordNodeTrafficStats(ctx, q, nodeID, stats, now)
+}
+
+// recordFUPMinutes persists per-minute traffic ONLY for users in fupUsers (whose effective
+// FUP is set) so panels without FUP do zero writes here.
+func recordFUPMinutes(ctx context.Context, q *db.Queries, users []int64, outcome TrafficOutcome, fupUsers map[int64]bool, now time.Time) error {
+	if len(fupUsers) == 0 {
+		return nil
+	}
+	var fup db.AddFUPTrafficMinuteBatchParams
+	fup.Minute = now.Unix() / 60
+	for _, id := range users {
+		if !fupUsers[id] || outcome.ExcludeFUP[id] {
+			continue
+		}
+		d := outcome.UserTraffic[id]
+		all := d.Main + d.Pool
+		if d.Main <= 0 && all <= 0 {
+			continue
+		}
+		fup.UserIds = append(fup.UserIds, id)
+		fup.MainBytes = append(fup.MainBytes, d.Main)
+		fup.AllBytes = append(fup.AllBytes, all)
+	}
+	if len(fup.UserIds) == 0 {
+		return nil
+	}
+	return q.AddFUPTrafficMinuteBatch(ctx, fup)
+}
+
+// recordNodeTrafficStats writes the same bytes the users' statistics just took to the node's
+// counters and the same bytes by user on this node.
+func recordNodeTrafficStats(ctx context.Context, q *db.Queries, nodeID int64, stats db.AddTrafficHourlyBatchParams, now time.Time) error {
 	var up, down int64
 	for i := range stats.UserIds {
 		up, down = up+stats.Up[i], down+stats.Down[i]
@@ -250,18 +357,72 @@ func CountTraffic(ctx context.Context, q *db.Queries, b TrafficBatch, now time.T
 	if up == 0 && down == 0 {
 		return nil
 	}
-	if err := q.AddNodeTraffic(ctx, db.AddNodeTrafficParams{NodeID: b.Node, Hour: now.Unix() / 3600, Day: now.Unix() / 86400, Up: up, Down: down}); err != nil {
+	if err := q.AddNodeTraffic(ctx, db.AddNodeTrafficParams{NodeID: nodeID, Hour: now.Unix() / 3600, Day: now.Unix() / 86400, Up: up, Down: down}); err != nil {
 		return err
 	}
-	// The same bytes by user on this node, and the user seen on it now: one row a pair,
-	// added to in place, for the node's clients and the user's nodes.
-	pairs := db.AddUserNodeTrafficParams{NodeID: b.Node, Now: now.Unix()}
+	pairs := db.AddUserNodeTrafficParams{NodeID: nodeID, Now: now.Unix()}
 	for i, id := range stats.UserIds {
 		if stats.Up[i] != 0 || stats.Down[i] != 0 {
 			pairs.UserIds, pairs.Up, pairs.Down = append(pairs.UserIds, id), append(pairs.Up, stats.Up[i]), append(pairs.Down, stats.Down[i])
 		}
 	}
 	return q.AddUserNodeTraffic(ctx, pairs)
+}
+
+// spendBoosts deducts accounted batch traffic from active volume-limited speed boosts and
+// removes expired or exhausted rows. It returns which users had an active exclude_fup boost.
+func spendBoosts(ctx context.Context, q *db.Queries, users []int64, deltas map[int64]TrafficDelta, now time.Time) (map[int64]bool, bool, error) {
+	boosts, err := q.LockUserBoostsForUsers(ctx, users)
+	if err != nil || len(boosts) == 0 {
+		return nil, false, err
+	}
+	var exclude map[int64]bool
+	var drop []int64
+	changed := false
+	for _, b := range boosts {
+		ex, rm, ch, err := spendOneBoost(ctx, q, b, deltas[b.UserID], now)
+		if err != nil {
+			return nil, false, err
+		}
+		if ex {
+			if exclude == nil {
+				exclude = map[int64]bool{}
+			}
+			exclude[b.UserID] = true
+		}
+		if rm {
+			drop = append(drop, b.UserID)
+		}
+		changed = changed || ch
+	}
+	if len(drop) > 0 {
+		if _, err := q.DeleteUserBoosts(ctx, drop); err != nil {
+			return nil, false, err
+		}
+	}
+	return exclude, changed, nil
+}
+
+// spendOneBoost applies one user's batch delta to its active boost, flagging expired or
+// exhausted boosts for deletion and reporting whether the batch traffic is excluded from FUP.
+func spendOneBoost(ctx context.Context, q *db.Queries, b db.UserBoost, d TrafficDelta, now time.Time) (excludeFUP, drop, changed bool, err error) {
+	if !BoostActive(b, now) {
+		return false, true, true, nil
+	}
+	excludeFUP = b.ExcludeFup
+	spent := d.Main + d.Pool
+	if !b.RemainingBytes.Valid || spent <= 0 {
+		return excludeFUP, false, false, nil
+	}
+	rem := max(0, b.RemainingBytes.Int64-spent)
+	if rem == 0 {
+		return excludeFUP, true, true, nil
+	}
+	err = q.SetUserBoostRemaining(ctx, db.SetUserBoostRemainingParams{
+		RemainingBytes: sql.NullInt64{Int64: rem, Valid: true},
+		UserID:         b.UserID,
+	})
+	return excludeFUP, false, false, err
 }
 
 // mainGroupsToMain moves the traffic of the server groups that count to the user's main
@@ -295,7 +456,7 @@ func mainGroupsToMain(ctx context.Context, q *db.Queries, b TrafficBatch, exist 
 			apart[[2]int64{r.UserID, r.PoolID}] = true
 		}
 	}
-	out := TrafficBatch{Main: make(map[int64]Bytes, len(b.Main)), Pools: make(map[[2]int64]Bytes, len(b.Pools)), Node: b.Node}
+	out := TrafficBatch{Main: make(map[int64]Bytes, len(b.Main)), Pools: make(map[[2]int64]Bytes, len(b.Pools)), Node: b.Node, FUPUsers: b.FUPUsers}
 	for id, t := range b.Main {
 		out.Main[id] = t
 	}
@@ -373,14 +534,20 @@ func startPeriods(ctx context.Context, q *db.Queries, ids []int64, now time.Time
 	if err := q.ResetUsersPools(ctx, ids); err != nil {
 		return err
 	}
-	return q.EndUsersPeriodGrants(ctx, db.EndUsersPeriodGrantsParams{Now: now.Unix(), Ids: ids})
+	if err := q.EndUsersPeriodGrants(ctx, db.EndUsersPeriodGrantsParams{Now: now.Unix(), Ids: ids}); err != nil {
+		return err
+	}
+	return GrantResetBoosts(ctx, q, ids, now)
 }
 
 func endPeriod(ctx context.Context, q *db.Queries, userID int64, now time.Time) error {
 	if err := q.ResetUserPools(ctx, userID); err != nil {
 		return err
 	}
-	return q.EndPeriodGrants(ctx, db.EndPeriodGrantsParams{Now: now.Unix(), UserID: userID})
+	if err := q.EndPeriodGrants(ctx, db.EndPeriodGrantsParams{Now: now.Unix(), UserID: userID}); err != nil {
+		return err
+	}
+	return GrantResetBoosts(ctx, q, []int64{userID}, now)
 }
 
 // GrantSpec is traffic to give a user.

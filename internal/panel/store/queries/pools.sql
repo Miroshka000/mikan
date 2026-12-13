@@ -172,6 +172,8 @@ UPDATE users u SET
   device_mode    = CASE WHEN sqlc.arg(devices)::BOOLEAN THEN t.device_mode ELSE u.device_mode END,
   ip_limit       = CASE WHEN sqlc.arg(devices)::BOOLEAN THEN t.ip_limit + u.extra_devices ELSE u.ip_limit END,
   speed_limit    = CASE WHEN sqlc.arg(speed)::BOOLEAN THEN t.speed_limit ELSE u.speed_limit END,
+  fup            = CASE WHEN sqlc.arg(speed)::BOOLEAN THEN NULL ELSE u.fup END,
+  boost          = CASE WHEN sqlc.arg(speed)::BOOLEAN THEN NULL ELSE u.boost END,
   updated_at     = sqlc.arg(now)::BIGINT
 FROM tariffs t
 WHERE t.id = sqlc.arg(tariff_id)::BIGINT AND u.tariff_id = t.id;

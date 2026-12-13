@@ -203,6 +203,9 @@ func (s *Users) switchNext(ctx context.Context, q *db.Queries, u db.User, now ti
 	if u, err = q.GetUser(ctx, u.ID); err != nil {
 		return u, err
 	}
+	if err := grantAutoBoostTx(ctx, q, u, DecodeTariffBoost(t.Boost), BoostTriggerSwitch, now); err != nil {
+		return u, err
+	}
 	if err := grantCarry(ctx, q, u, carried, 0, now); err != nil {
 		return u, err
 	}

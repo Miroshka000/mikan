@@ -29,6 +29,8 @@ type Patch struct {
 	ClearIPLimit        bool
 	SpeedLimit          *int64 // Mbit/s each way
 	ClearSpeedLimit     bool
+	FUP                 *UserFUPConfig
+	Boost               *UserBoostConfig
 	ExpiresAt           *time.Time
 	ClearExpiry         bool
 	BillingDay          *int64 // 1–31: terms end on that day of the month
@@ -138,10 +140,14 @@ func (s *Users) updateOn(ctx context.Context, q *db.Queries, id int64, p Patch) 
 	now := s.now().Unix()
 	par := UserParams(u, now)
 	mode := u.DeviceMode
+	var switchedTariff *db.Tariff
 	if p.TariffID != nil {
-		if mode, err = patchTariff(ctx, q, u, *p.TariffID, now, &par); err != nil {
+		t, err := patchTariff(ctx, q, u, *p.TariffID, now, &par)
+		if err != nil {
 			return db.User{}, err
 		}
+		mode = t.DeviceMode
+		switchedTariff = &t
 	}
 	if mode, err = s.patchFields(&par, p, mode); err != nil {
 		return db.User{}, err
@@ -152,6 +158,15 @@ func (s *Users) updateOn(ctx context.Context, q *db.Queries, id int64, p Patch) 
 	}
 	if err := setDeviceMode(ctx, q, &out, mode, now); err != nil {
 		return out, err
+	}
+	if switchedTariff != nil {
+		trigger := BoostTriggerSwitch
+		if u.TariffID.Valid && u.TariffID.Int64 == switchedTariff.ID {
+			trigger = BoostTriggerRenew
+		}
+		if err := grantAutoBoostTx(ctx, q, out, DecodeTariffBoost(switchedTariff.Boost), trigger, time.Unix(now, 0)); err != nil {
+			return out, err
+		}
 	}
 	// Where the user is listed is not one of the fields above: it changes on its own
 	// statements, and the row returned follows.

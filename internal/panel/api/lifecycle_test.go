@@ -277,7 +277,8 @@ func TestUserLifecycleThroughTheAPI(t *testing.T) {
 
 	// A subscription that connected may not wait any more.
 	if err := st.TxRC(ctx, func(q *db.Queries) error {
-		return domain.CountTraffic(ctx, q, domain.TrafficBatch{Main: map[int64]domain.Bytes{id: {Down: 1}}}, now)
+		_, err := domain.CountTraffic(ctx, q, domain.TrafficBatch{Main: map[int64]domain.Bytes{id: {Down: 1}}}, now)
+		return err
 	}); err != nil {
 		t.Fatal(err)
 	}

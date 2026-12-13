@@ -23,6 +23,13 @@ const storeEvery = 10 * time.Second
 // would hold places in the device limit on the other nodes.
 const failedPullsBlank = 3
 
+type pendingSpeedOutcome struct {
+	epoch   string
+	seq     int64
+	outcome domain.TrafficOutcome
+	at      time.Time
+}
+
 func (s *Syncer) pullCounters(ctx context.Context) {
 	c, err := s.node.Counters(ctx)
 	if !s.liveView(c, err) {
@@ -33,6 +40,12 @@ func (s *Syncer) pullCounters(ctx context.Context) {
 		s.log.Error("counters position", "err", err)
 		return
 	}
+	if p := s.pendingSpeed; p != nil {
+		s.pendingSpeed = nil
+		if p.epoch == epoch && p.seq <= seq {
+			s.m.recordSpeedOutcome(p.outcome, p.at)
+		}
+	}
 	if c.Idle && c.Epoch == epoch {
 		return // no traffic, nothing cut: only the live view above was of use
 	}
@@ -40,16 +53,32 @@ func (s *Syncer) pullCounters(ctx context.Context) {
 	if !s.batchDue(ctx, c, epoch, seq, now) {
 		return
 	}
+	cfgs, ready := s.m.activeFUPConfigs()
+	if !ready {
+		// Wait until startup warmup or the first snapshot publishes FUP eligibility so a
+		// post-restart batch does not drop fup_traffic_minute rows and advance counters_seq.
+		return
+	}
 	c = s.vet(c, now)
 	// See domain.CountTraffic for why READ COMMITTED is enough: batches of different nodes
 	// take turns on the users' rows instead of aborting each other.
-	err = s.m.st.TxRC(ctx, func(q *db.Queries) error { return s.storeBatch(ctx, q, c, epoch, now) })
+	var outcome domain.TrafficOutcome
+	err = s.m.st.TxRC(ctx, func(q *db.Queries) error {
+		var err error
+		outcome, err = s.storeBatch(ctx, q, c, epoch, cfgs, now)
+		return err
+	})
 	if err != nil {
 		s.posKnown = false // read it again: the transaction may have committed after all
+		if len(outcome.UserTraffic) > 0 || outcome.BoostChanged {
+			s.pendingSpeed = &pendingSpeedOutcome{epoch: c.Epoch, seq: c.Seq, outcome: outcome, at: now}
+		}
 		s.log.Error("store counters", "err", err)
 		return
 	}
+	s.pendingSpeed = nil
 	s.stored(ctx, c, epoch, now)
+	s.m.recordSpeedOutcome(outcome, now)
 }
 
 // liveView keeps who the node's counters c say is online, for the live view; false when the
@@ -100,38 +129,40 @@ func (s *Syncer) batchDue(ctx context.Context, c nodeapi.Counters, epoch string,
 }
 
 // storeBatch writes the batch c, which follows the position at epoch, in q.
-func (s *Syncer) storeBatch(ctx context.Context, q *db.Queries, c nodeapi.Counters, epoch string, now time.Time) error {
+func (s *Syncer) storeBatch(ctx context.Context, q *db.Queries, c nodeapi.Counters, epoch string, cfgs map[int64]domain.FUPConfig, now time.Time) (domain.TrafficOutcome, error) {
 	rows, err := q.SlotOwners(ctx, slotNames(c))
 	if err != nil {
-		return err
+		return domain.TrafficOutcome{}, err
 	}
 	owner := make(map[string]int64, len(rows))
 	for _, r := range rows {
 		owner[r.SlotName] = r.UserID
 	}
 	b, renewal := s.trafficBatch(c, owner)
-	if err := domain.CountTraffic(ctx, q, b, now); err != nil {
-		return err
+	b.FUPUsers = fupUserSet(cfgs)
+	outcome, err := domain.CountTraffic(ctx, q, b, now)
+	if err != nil {
+		return domain.TrafficOutcome{}, err
 	}
 	if err := addPaymentTraffic(ctx, q, renewal); err != nil {
-		return err
+		return domain.TrafficOutcome{}, err
 	}
 	// Each slot's own total, main and pools: what every bound device used.
 	if err := countSlots(ctx, q, c, owner); err != nil {
-		return err
+		return domain.TrafficOutcome{}, err
 	}
 	if err := countSites(ctx, q, c, owner, now); err != nil {
-		return err
+		return domain.TrafficOutcome{}, err
 	}
 	if err := s.countRelay(ctx, q, c, now); err != nil {
-		return err
+		return domain.TrafficOutcome{}, err
 	}
 	if c.Epoch != epoch {
 		if err := q.SetNodeState(ctx, db.SetNodeStateParams{Key: stateKeyOf("counters_epoch", s.id), Value: c.Epoch}); err != nil {
-			return err
+			return domain.TrafficOutcome{}, err
 		}
 	}
-	return q.SetNodeState(ctx, db.SetNodeStateParams{Key: stateKeyOf("counters_seq", s.id), Value: strconv.FormatInt(c.Seq, 10)})
+	return outcome, q.SetNodeState(ctx, db.SetNodeStateParams{Key: stateKeyOf("counters_seq", s.id), Value: strconv.FormatInt(c.Seq, 10)})
 }
 
 // slotNames are the slots of the batch c: of the main traffic and of the pools.

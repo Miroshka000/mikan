@@ -321,6 +321,9 @@ export const userActions = {
   /** Close the user's open connections and keep the access: on every node, or one node's of one set of keys. */
   resetConnections: ({ id, ...body }: { id: number } & Schemas["ResetConnectionsInputBody"]) =>
     unwrap(api.POST("/api/v1/users/{id}/reset-connections", { params: { path: { id } }, body })),
+  grantBoost: ({ id, body }: { id: number; body: Schemas["GrantBoostInputBody"] }) =>
+    unwrap(api.POST("/api/v1/users/{id}/boost", { params: { path: { id } }, body })),
+  revokeBoost: (id: number) => unwrap(api.DELETE("/api/v1/users/{id}/boost", { params: { path: { id } } })),
 };
 
 /** One paid period: a month up to the billing day, or 30 days without one. */

@@ -98,8 +98,17 @@ func (s *Syncer) policiesFrom(snap *snapshot) (epoch string, out []nodeapi.Polic
 		names := slotsOf[u.ID]
 		sort.Strings(names)
 		access := domain.AccessOf(u, snap.servers.Of(u))
+		var effFUP *domain.FUPConfig
+		if cfg, ok := snap.effFUP[u.ID]; ok {
+			effFUP = &cfg
+		}
+		var boostPtr *db.UserBoost
+		if b, ok := snap.boosts[u.ID]; ok {
+			boostPtr = &b
+		}
+		speedMbps := int(s.m.speed.ResolveEffectiveSpeed(u, effFUP, boostPtr, now).EffectiveMbps)
 		for _, name := range names {
-			p := userPolicy(u, grants.Main(u.ID), name, seq, now, here, access, shut[u.ID], others[name])
+			p := userPolicy(u, grants.Main(u.ID), name, seq, now, here, access, shut[u.ID], others[name], speedMbps)
 			if snap.payment.InboundID != 0 && u.ExpiresAt.Valid {
 				p.ExpiresAt = u.ExpiresAt.Int64
 			}
@@ -167,17 +176,15 @@ func shutInbounds(snap *snapshot, inPool map[int64][]int64) map[int64]map[int64]
 // the user's main grants, added to the quota, here the node's inbounds by id, access what
 // the user may connect to (the card's protocols, its group's or its tariff's servers) and shut the
 // inbounds here the user's tariff leaves out (a closed group).
-func userPolicy(u db.User, grants int64, name string, seq int64, now time.Time, here []db.Inbound, access domain.Access, shut map[int64]bool, otherIPs []string) nodeapi.Policy {
+func userPolicy(u db.User, grants int64, name string, seq int64, now time.Time, here []db.Inbound, access domain.Access, shut map[int64]bool, otherIPs []string, speedMbps int) nodeapi.Policy {
 	// A user whose main traffic ran out still gets in: the node turns away the inbounds that
 	// count to it (outside every group, or in one in the main traffic; QuotaRemaining 0) and
 	// keeps the groups with traffic of their own left.
 	state := domain.State(u, grants, now)
 	p := nodeapi.Policy{Slot: name, Allowed: domain.CanConnect(state) || state == domain.StateLimited, BaseSeq: seq, OtherIPs: otherIPs,
 		QuotaRemaining: model.TrafficLeft(u.TrafficLimit, u.UsedUp+u.UsedDown, grants),
-		DeviceLimit:    domain.EffectiveIPLimit(u)}
-	if u.SpeedLimit.Valid {
-		p.SpeedMbps = int(u.SpeedLimit.Int64)
-	}
+		DeviceLimit:    domain.EffectiveIPLimit(u),
+		SpeedMbps:      speedMbps}
 	// The user's devices are slots of their own: they share the user's speed and the
 	// node's fair share as one.
 	p.Group = strconv.FormatInt(u.ID, 10)

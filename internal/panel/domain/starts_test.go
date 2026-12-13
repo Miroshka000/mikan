@@ -42,7 +42,8 @@ func waiting(t *testing.T, st *store.Store, id int64) bool {
 func traffic(t *testing.T, st *store.Store, id int64, now time.Time) {
 	t.Helper()
 	if err := st.TxRC(context.Background(), func(q *db.Queries) error {
-		return CountTraffic(context.Background(), q, TrafficBatch{Main: map[int64]Bytes{id: {Down: 1000}}}, now)
+		_, err := CountTraffic(context.Background(), q, TrafficBatch{Main: map[int64]Bytes{id: {Down: 1000}}}, now)
+		return err
 	}); err != nil {
 		t.Fatal(err)
 	}

@@ -209,6 +209,9 @@ func (s *Users) createOfTariff(ctx context.Context, q *db.Queries, in CreateInpu
 	if source == UserFromImport {
 		return u, nil
 	}
+	if err := grantAutoBoostTx(ctx, q, u, DecodeTariffBoost(t.Boost), BoostTriggerCreate, time.Unix(now, 0)); err != nil {
+		return u, err
+	}
 	wait := in.StartsOnConnect
 	if wait == nil {
 		tl, err := LoadTariffLifecycle(ctx, q, t.ID)
@@ -297,8 +300,15 @@ func (s *Users) Purchase(ctx context.Context, q *db.Queries, in PurchaseInput) (
 			return u, false, err
 		}
 	}
+	trigger := BoostTriggerSwitch
+	if u.TariffID.Valid && u.TariffID.Int64 == t.ID {
+		trigger = BoostTriggerRenew
+	}
 	keep := in.KeepExtraDevices && u.TariffID.Valid && u.TariffID.Int64 == t.ID
 	if u, err = takeTariff(ctx, q, u, t, tariffTake{base: base, days: termDays(t, in.Term), keepExtra: keep, turnOn: true}, now); err != nil {
+		return u, false, err
+	}
+	if err := grantAutoBoostTx(ctx, q, u, DecodeTariffBoost(t.Boost), trigger, now); err != nil {
 		return u, false, err
 	}
 	if !in.ResetTraffic {
@@ -318,7 +328,7 @@ func (s *Users) Purchase(ctx context.Context, q *db.Queries, in PurchaseInput) (
 // a caller that forgot it.
 func UserParams(u db.User, now int64) db.UpdateUserParams {
 	return db.UpdateUserParams{Name: u.Name, Contact: u.Contact, Note: u.Note, Tags: u.Tags, Status: u.Status, TariffID: u.TariffID,
-		TrafficLimit: u.TrafficLimit, DeviceLimit: u.DeviceLimit, SpeedLimit: u.SpeedLimit, IpLimit: u.IpLimit,
+		TrafficLimit: u.TrafficLimit, DeviceLimit: u.DeviceLimit, SpeedLimit: u.SpeedLimit, IpLimit: u.IpLimit, Fup: u.Fup, Boost: u.Boost,
 		ResetStrategy: u.ResetStrategy, PeriodDays: u.PeriodDays, PeriodStart: u.PeriodStart,
 		ExpiresAt: u.ExpiresAt, Inbounds: u.Inbounds, BillingDay: u.BillingDay, UpdatedAt: now, ID: u.ID}
 }

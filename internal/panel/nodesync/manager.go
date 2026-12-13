@@ -50,12 +50,16 @@ var ErrNoNode = errors.New("no node")
 // pool, devices. Every node gets the same slots and policies, so one subscription works
 // on all of them; traffic and devices add up across nodes.
 type Manager struct {
-	st      *store.Store
-	set     *settings.Settings
-	pool    *domain.Pool
-	connect Connect
-	log     *slog.Logger
-	now     func() time.Time
+	st            *store.Store
+	set           *settings.Settings
+	pool          *domain.Pool
+	speed         *domain.SpeedTracker
+	speedWarmed   atomic.Bool
+	warmupRunning atomic.Bool
+	warmupWg      sync.WaitGroup
+	connect       Connect
+	log           *slog.Logger
+	now           func() time.Time
 
 	nodesDirty chan struct{}
 	hub        *events.Hub // woken after a node was told down or up (liveness.go); nil: no one waits
@@ -112,9 +116,12 @@ type running struct {
 }
 
 func NewManager(st *store.Store, set *settings.Settings, pool *domain.Pool, connect Connect, log *slog.Logger, now func() time.Time) *Manager {
-	return &Manager{st: st, set: set, pool: pool, connect: connect, log: log, now: now,
+	return &Manager{st: st, set: set, pool: pool, speed: domain.NewSpeedTracker(), connect: connect, log: log, now: now,
 		nodesDirty: make(chan struct{}, 1), running: map[int64]*running{}, batches: map[int64]*nodeBatches{}, storeInterval: storeEvery}
 }
+
+// SpeedTracker returns the panel-wide FUP rolling window tracker.
+func (m *Manager) SpeedTracker() *domain.SpeedTracker { return m.speed }
 
 // SetEvents connects the hub that wakes the addons reading the feed; call it before Run.
 func (m *Manager) SetEvents(h *events.Hub) { m.hub = h }
@@ -124,6 +131,9 @@ func (m *Manager) SetEvents(h *events.Hub) { m.hub = h }
 func (m *Manager) SetFrontSeed(seed string) { m.frontSeed = seed }
 
 func (m *Manager) Run(ctx context.Context) {
+	// Run initial FUP warmup off the node startup path so a slow history query never delays
+	// the first reconcile; maintain retries it asynchronously if it fails or races.
+	m.startWarmupSpeed(ctx)
 	m.reconcile(ctx)
 	maintain := time.NewTicker(30 * time.Second)
 	defer maintain.Stop()
@@ -131,6 +141,7 @@ func (m *Manager) Run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			m.stopAll()
+			m.warmupWg.Wait()
 			return
 		case <-m.nodesDirty:
 			m.reconcile(ctx)
@@ -138,6 +149,32 @@ func (m *Manager) Run(ctx context.Context) {
 			m.maintain(ctx)
 		}
 	}
+}
+
+// startWarmupSpeed launches at most one asynchronous FUP warmup attempt off the manager
+// loop (for both startup and upkeep retries) so slow history reads never block reconcile,
+// boost expiry, or nodesDirty handling.
+func (m *Manager) startWarmupSpeed(ctx context.Context) {
+	if m.speedWarmed.Load() || !m.warmupRunning.CompareAndSwap(false, true) {
+		return
+	}
+	m.warmupWg.Go(func() {
+		defer m.warmupRunning.Store(false)
+		if m.speedWarmed.Load() {
+			return
+		}
+		entered, err := m.speed.WarmupActive(ctx, m.st.Q, m.now())
+		if err != nil {
+			if !errors.Is(err, context.Canceled) {
+				m.log.Warn("warmup fup tracker", "err", err)
+			}
+			return
+		}
+		m.speedWarmed.Store(true)
+		if entered {
+			m.PoliciesChanged()
+		}
+	})
 }
 
 // PoliciesChanged and SlotsChanged implement domain.Changes for all nodes at once.
@@ -528,6 +565,8 @@ func (m *Manager) maintain(ctx context.Context) {
 		m.log.Error("period resets", "err", err)
 	}
 	m.maintainPool(ctx, now)
+	m.startWarmupSpeed(ctx)
+	m.maintainSpeed(ctx, now)
 	m.prune(ctx, now)
 	if err := m.recordDevices(ctx, now); err != nil {
 		m.log.Error("record devices", "err", err)
@@ -571,6 +610,9 @@ func (m *Manager) prune(ctx context.Context, now time.Time) {
 	if err := m.st.Q.PruneTorrentHits(ctx, now.Add(-torrentKeep).Unix()); err != nil {
 		m.log.Error("prune torrent hits", "err", err)
 		return
+	}
+	if err := m.st.Q.DeleteOldFUPTrafficMinutes(ctx, now.Unix()/60-domain.FUPMaxWindowMinutes); err != nil {
+		m.log.Error("prune fup traffic minutes", "err", err)
 	}
 	m.lastPrune = now
 }

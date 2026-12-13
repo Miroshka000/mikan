@@ -27,7 +27,11 @@ var (
 // without wrappers; they are tagged json:"-" so the bot's RPC wire stays unchanged.
 var panelOnlyRPCFields = map[string]bool{
 	"model.User.IpLimit":   true,
+	"model.User.Fup":       true,
+	"model.User.Boost":     true,
 	"model.Tariff.IpLimit": true,
+	"model.Tariff.Fup":     true,
+	"model.Tariff.Boost":   true,
 }
 
 // Everything the screens get over the Panel API crosses as JSON whole: no field of the

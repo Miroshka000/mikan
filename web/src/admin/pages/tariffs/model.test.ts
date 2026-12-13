@@ -5,6 +5,7 @@ import { bytes, GiB } from "../../../lib/format";
 import { packageLine } from "../packages-model";
 import type { GroupDraft } from "../pools";
 import { formOf, formQuotas, groupLine, monthlyResetDay, newTerm, previewOf, tariffBody, type TariffContext, type TariffForm } from "./model";
+import { fupDraftOf, newFUPTier } from "./speed-model";
 
 const ctx: TariffContext = { pools: [], packages: [], draft: { trafficLimited: true, groups: {} }, savedGroup: 0 };
 
@@ -45,6 +46,28 @@ const saved = (edit: Partial<Tariff> = {}): Tariff =>
 // The fields the rules read; the rest of a view does not matter to them.
 const inbound = (id: number, node: number, pool: number | undefined, enabled = true) => ({ id, node_id: node, pool_id: pool, enabled }) as Inbound;
 
+const defaultFup = {
+  enabled: false,
+  window: "60",
+  hysteresis: "80",
+  cooldown: "5",
+  scope: "all" as const,
+  tiers: [{ key: expect.any(Number), gb: "10", speed: "20" }],
+};
+
+const defaultBoost = {
+  enabled: false,
+  unlimited: true,
+  speed: "200",
+  duration: "60",
+  volumeGb: "",
+  excludeFup: true,
+  onCreate: true,
+  onRenew: true,
+  onSwitch: false,
+  onReset: false,
+};
+
 describe("the form of a tariff", () => {
   // A tariff without a billing day offers the day the form is opened on.
   beforeEach(() => {
@@ -71,6 +94,8 @@ describe("the form of a tariff", () => {
       ipLimit: "5",
       speedUnlimited: true,
       speed: "100",
+      fup: defaultFup,
+      boost: defaultBoost,
       reset: "period",
       price: "",
       description: "",
@@ -106,6 +131,8 @@ describe("the form of a tariff", () => {
       ipLimit: "7",
       speedUnlimited: false,
       speed: "50",
+      fup: defaultFup,
+      boost: defaultBoost,
       reset: "month_start",
       price: "$5",
       description: "Fast",
@@ -369,5 +396,99 @@ describe("the body of a tariff's form", () => {
     expect(online.clear_ip_limit).toBeUndefined();
     expect(Object.keys(errorsOf(form({ deviceMode: "bound", ipLimitUnlimited: false, ipLimit: "0" })))).toEqual(["ip_limit"]);
     expect(Object.keys(errorsOf(form({ deviceMode: "bound", ipLimitUnlimited: false, ipLimit: "1001" })))).toEqual(["ip_limit"]);
+  });
+
+  it("validates and serializes FUP tiers and boost config", () => {
+    const base = form({
+      speedUnlimited: false,
+      speed: "100",
+      fup: {
+        enabled: true,
+        window: "60",
+        hysteresis: "80",
+        cooldown: "10",
+        scope: "main",
+        tiers: [newFUPTier("5", "50"), newFUPTier("15", "10")],
+      },
+      boost: {
+        enabled: true,
+        unlimited: false,
+        speed: "250",
+        duration: "120",
+        volumeGb: "10",
+        excludeFup: true,
+        onCreate: true,
+        onRenew: false,
+        onSwitch: true,
+        onReset: false,
+      },
+    });
+    const body = bodyOf(base);
+    expect(body.fup).toEqual({
+      window_minutes: 60,
+      hysteresis_percent: 80,
+      cooldown_minutes: 10,
+      scope: "main",
+      tiers: [
+        { threshold_bytes: 5 * GiB, speed_mbps: 50 },
+        { threshold_bytes: 15 * GiB, speed_mbps: 10 },
+      ],
+    });
+    expect(body.clear_fup).toBeUndefined();
+    expect(body.boost).toEqual({
+      speed_mbps: 250,
+      unlimited: false,
+      duration_minutes: 120,
+      volume_bytes: 10 * GiB,
+      exclude_fup: true,
+      triggers: { on_create: true, on_renew: false, on_switch: true, on_reset: false },
+    });
+    expect(body.clear_boost).toBeUndefined();
+
+    // Invalid FUP: speed >= base speed, non-ascending thresholds, non-descending speeds.
+    expect(Object.keys(errorsOf({ ...base, fup: { ...base.fup, tiers: [newFUPTier("5", "100")] } }))).toEqual(["fup.tiers"]);
+    expect(Object.keys(errorsOf({ ...base, fup: { ...base.fup, tiers: [newFUPTier("10", "50"), newFUPTier("10", "20")] } }))).toEqual(["fup.tiers"]);
+    expect(Object.keys(errorsOf({ ...base, fup: { ...base.fup, tiers: [newFUPTier("5", "20"), newFUPTier("10", "30")] } }))).toEqual(["fup.tiers"]);
+
+    // Invalid boost: speed <= base speed, no bound, no triggers.
+    expect(Object.keys(errorsOf({ ...base, boost: { ...base.boost, speed: "100" } }))).toEqual(["boost.speed_mbps"]);
+    expect(Object.keys(errorsOf({ ...base, boost: { ...base.boost, duration: "", volumeGb: "" } }))).toEqual(["boost"]);
+    expect(Object.keys(errorsOf({ ...base, boost: { ...base.boost, onCreate: false, onSwitch: false } }))).toEqual(["boost.triggers"]);
+  });
+
+  it("preserves zero cooldown and fractional GiB byte thresholds on round-trip", () => {
+    const smallBytes = Math.round(0.001 * GiB);
+    const t1 = Math.round(1.001 * GiB);
+    const t2 = Math.round(1.002 * GiB);
+    const draft = fupDraftOf({
+      window_minutes: 30,
+      hysteresis_percent: 80,
+      cooldown_minutes: 0,
+      scope: "all",
+      tiers: [
+        { threshold_bytes: smallBytes, speed_mbps: 50 },
+        { threshold_bytes: t1, speed_mbps: 30 },
+        { threshold_bytes: t2, speed_mbps: 10 },
+      ],
+    });
+    expect(draft.cooldown).toBe("0");
+    const body = bodyOf(form({ speedUnlimited: false, speed: "100", fup: draft }));
+    expect(body.fup?.cooldown_minutes).toBe(0);
+    expect(body.fup?.tiers.map((x) => x.threshold_bytes)).toEqual([smallBytes, t1, t2]);
+    // Adjacent 1-byte thresholds must stay distinct and ascending after reload.
+    const adj1 = 10_737_418_241;
+    const adj2 = 10_737_418_242;
+    const adjDraft = fupDraftOf({
+      window_minutes: 60,
+      cooldown_minutes: 0,
+      tiers: [
+        { threshold_bytes: adj1, speed_mbps: 50 },
+        { threshold_bytes: adj2, speed_mbps: 10 },
+      ],
+    });
+    const adjBody = bodyOf(form({ speedUnlimited: false, speed: "100", fup: adjDraft }));
+    expect(adjBody.fup?.tiers.map((x) => x.threshold_bytes)).toEqual([adj1, adj2]);
+    // Omitted cooldown on an existing config also loads as 0 instead of silently adding 5m.
+    expect(fupDraftOf({ window_minutes: 30, tiers: [{ threshold_bytes: GiB, speed_mbps: 20 }] }).cooldown).toBe("0");
   });
 });

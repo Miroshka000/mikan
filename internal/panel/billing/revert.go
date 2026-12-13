@@ -24,11 +24,28 @@ import (
 
 const day = int64(24 * time.Hour / time.Second)
 
+// boostSnap records the user's active speed boost before a payment overwrote it so a refund
+// can restore it if still active.
+type boostSnap struct {
+	SpeedMbps      int64  `json:"speed_mbps"`
+	Unlimited      bool   `json:"unlimited,omitempty"`
+	ExpiresAt      *int64 `json:"expires_at,omitempty"`
+	VolumeBytes    *int64 `json:"volume_bytes,omitempty"`
+	RemainingBytes *int64 `json:"remaining_bytes,omitempty"`
+	ExcludeFUP     bool   `json:"exclude_fup,omitempty"`
+	Source         string `json:"source"`
+	CreatedAt      int64  `json:"created_at"`
+}
+
 // limitsState holds limit fields added in 0.5.4.0; payments before 0.5.4.0 have none: the
 // user keeps theirs (or, for an unchanged migrated bound payment, returns to the prior
 // device_limit).
 type limitsState struct {
-	IPLimit *int64 `json:"ip_limit"`
+	IPLimit        *int64     `json:"ip_limit"`
+	FUP            *string    `json:"fup,omitempty"`
+	Boost          *string    `json:"boost,omitempty"`
+	ActiveBoost    *boostSnap `json:"active_boost,omitempty"`
+	GrantedBoostAt *int64     `json:"granted_boost_at,omitempty"`
 }
 
 // userState is the part of a user a purchase changes.
@@ -58,7 +75,8 @@ type revertInfo struct {
 
 func stateOf(u db.User) *userState {
 	return &userState{Status: u.Status, TariffID: store.Int64Ptr(u.TariffID), TrafficLimit: store.Int64Ptr(u.TrafficLimit), DeviceLimit: store.Int64Ptr(u.DeviceLimit),
-		SpeedLimit: store.Int64Ptr(u.SpeedLimit), DeviceMode: u.DeviceMode, Limits: &limitsState{IPLimit: store.Int64Ptr(u.IpLimit)},
+		SpeedLimit: store.Int64Ptr(u.SpeedLimit), DeviceMode: u.DeviceMode,
+		Limits:        &limitsState{IPLimit: store.Int64Ptr(u.IpLimit), FUP: nullStrPtr(u.Fup), Boost: nullStrPtr(u.Boost)},
 		ResetStrategy: u.ResetStrategy, BillingDay: store.Int64Ptr(u.BillingDay), ExpiresAt: store.Int64Ptr(u.ExpiresAt),
 		ExtraDevices: &u.ExtraDevices, ExtraDevicesUntil: store.Int64Ptr(u.ExtraDevicesUntil)}
 }
@@ -67,7 +85,7 @@ func stateOf(u db.User) *userState {
 // status are the admin's to change, so they are not compared.
 func (s *userState) sameOffer(u db.User) bool {
 	o := stateOf(u)
-	if s.Limits != nil && !eqPtr(s.Limits.IPLimit, o.Limits.IPLimit) {
+	if s.Limits != nil && (!eqPtr(s.Limits.IPLimit, o.Limits.IPLimit) || !eqStrPtr(s.Limits.FUP, o.Limits.FUP) || !eqStrPtr(s.Limits.Boost, o.Limits.Boost)) {
 		return false
 	}
 	return eqPtr(s.TariffID, o.TariffID) && eqPtr(s.TrafficLimit, o.TrafficLimit) && eqPtr(s.DeviceLimit, o.DeviceLimit) && eqPtr(s.SpeedLimit, o.SpeedLimit) && eqPtr(s.BillingDay, o.BillingDay) &&
@@ -76,6 +94,25 @@ func (s *userState) sameOffer(u db.User) bool {
 
 func eqPtr(a, b *int64) bool {
 	return (a == nil) == (b == nil) && (a == nil || *a == *b)
+}
+
+func eqStrPtr(a, b *string) bool {
+	return (a == nil) == (b == nil) && (a == nil || *a == *b)
+}
+
+func nullStrPtr(s sql.NullString) *string {
+	if !s.Valid {
+		return nil
+	}
+	v := s.String
+	return &v
+}
+
+func toNullStr(p *string) sql.NullString {
+	if p == nil {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: *p, Valid: true}
 }
 
 // restorePreLimitsIP restores the migrated ip_limit for payments made before 0.5.4.0 when
@@ -101,16 +138,94 @@ func restorePreLimitsIP(par *db.UpdateUserParams, u db.User, prior, set *userSta
 	}
 }
 
+func boostSnapOf(b db.UserBoost) *boostSnap {
+	return &boostSnap{
+		SpeedMbps:      b.SpeedMbps,
+		Unlimited:      b.Unlimited,
+		ExpiresAt:      store.Int64Ptr(b.ExpiresAt),
+		VolumeBytes:    store.Int64Ptr(b.VolumeBytes),
+		RemainingBytes: store.Int64Ptr(b.RemainingBytes),
+		ExcludeFUP:     b.ExcludeFup,
+		Source:         b.Source,
+		CreatedAt:      b.CreatedAt,
+	}
+}
+
+func loadBoostSnap(ctx context.Context, q *db.Queries, userID int64) (*boostSnap, error) {
+	b, err := q.GetUserBoost(ctx, userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return boostSnapOf(b), nil
+}
+
+func sameBoostSnap(a, b *boostSnap) bool {
+	if (a == nil) != (b == nil) {
+		return false
+	}
+	if a == nil {
+		return true
+	}
+	return a.SpeedMbps == b.SpeedMbps && a.Unlimited == b.Unlimited && a.ExcludeFUP == b.ExcludeFUP &&
+		a.Source == b.Source && a.CreatedAt == b.CreatedAt &&
+		eqPtr(a.ExpiresAt, b.ExpiresAt) && eqPtr(a.VolumeBytes, b.VolumeBytes) && eqPtr(a.RemainingBytes, b.RemainingBytes)
+}
+
 // purchaseRevert is what Apply records for a tariff payment: prior is the user before the
-// purchase (hadPrior false: there was none, the payment created u).
-func purchaseRevert(created, hadPrior bool, prior, u db.User) string {
+// purchase (hadPrior false: there was none, the payment created u); priorBoost and afterBoost
+// capture any auto-boost the payment granted so a refund can undo only this payment's grant.
+func purchaseRevert(created, hadPrior bool, prior, u db.User, priorBoost, afterBoost *boostSnap) string {
 	// Set is kept for a created user too: a later renewal may build on that term.
 	ri := revertInfo{Created: created, Set: stateOf(u)}
 	if !created && hadPrior {
 		ri.Prior = stateOf(prior)
 	}
+	if afterBoost != nil && afterBoost.Source == domain.BoostSourceTariff && !sameBoostSnap(priorBoost, afterBoost) {
+		at := afterBoost.CreatedAt
+		ri.Set.Limits.GrantedBoostAt = &at
+		if ri.Prior != nil && priorBoost != nil {
+			ri.Prior.Limits.ActiveBoost = priorBoost
+		}
+	}
 	b, _ := json.Marshal(ri)
 	return string(b)
+}
+
+// rollbackPaymentBoost undoes an auto-boost granted by this payment when it is still the
+// user's active boost row, preserving unrelated manual grants or grants from later payments.
+func rollbackPaymentBoost(ctx context.Context, q *db.Queries, userID int64, ri revertInfo, later, now int64) error {
+	if later > 0 || ri.Set == nil || ri.Set.Limits == nil || ri.Set.Limits.GrantedBoostAt == nil {
+		return nil
+	}
+	cur, err := q.GetUserBoost(ctx, userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if cur.Source != domain.BoostSourceTariff || cur.CreatedAt != *ri.Set.Limits.GrantedBoostAt {
+		return nil
+	}
+	if !ri.Created && ri.Prior != nil && ri.Prior.Limits != nil && ri.Prior.Limits.ActiveBoost != nil {
+		pb := ri.Prior.Limits.ActiveBoost
+		activeTime := pb.ExpiresAt == nil || *pb.ExpiresAt > now
+		activeVol := pb.RemainingBytes == nil || *pb.RemainingBytes > 0
+		if activeTime && activeVol {
+			_, err = q.UpsertUserBoost(ctx, db.UpsertUserBoostParams{
+				UserID: userID, SpeedMbps: pb.SpeedMbps, Unlimited: pb.Unlimited,
+				ExpiresAt: domain.NullInt(pb.ExpiresAt), VolumeBytes: domain.NullInt(pb.VolumeBytes),
+				RemainingBytes: domain.NullInt(pb.RemainingBytes), ExcludeFup: pb.ExcludeFUP,
+				Source: pb.Source, CreatedAt: pb.CreatedAt,
+			})
+			return err
+		}
+	}
+	_, err = q.DeleteUserBoost(ctx, userID)
+	return err
 }
 
 // Reverted says what a refund took back, for the audit log and the buyer's message.
@@ -195,6 +310,9 @@ func (s *Service) takeBackTariff(ctx context.Context, q *db.Queries, p db.Paymen
 		if u, err = q.UpdateUser(ctx, par); err != nil {
 			return rv, u, err
 		}
+		if err := rollbackPaymentBoost(ctx, q, u.ID, ri, later, now); err != nil {
+			return rv, u, err
+		}
 		return rv, u, domain.EndWaitOn(ctx, q, u.ID)
 	}
 	days, err := s.termOf(ctx, q, p)
@@ -214,7 +332,7 @@ func (s *Service) takeBackTariff(ctx context.Context, q *db.Queries, p db.Paymen
 			par.Status, par.TariffID, par.TrafficLimit, par.DeviceLimit = ri.Prior.Status, domain.NullInt(ri.Prior.TariffID), domain.NullInt(ri.Prior.TrafficLimit), domain.NullInt(ri.Prior.DeviceLimit)
 			par.ResetStrategy, par.BillingDay, par.SpeedLimit = ri.Prior.ResetStrategy, domain.NullInt(ri.Prior.BillingDay), domain.NullInt(ri.Prior.SpeedLimit)
 			if ri.Prior.Limits != nil {
-				par.IpLimit = domain.NullInt(ri.Prior.Limits.IPLimit)
+				par.IpLimit, par.Fup, par.Boost = domain.NullInt(ri.Prior.Limits.IPLimit), toNullStr(ri.Prior.Limits.FUP), toNullStr(ri.Prior.Limits.Boost)
 			} else {
 				restorePreLimitsIP(&par, u, ri.Prior, ri.Set)
 			}
@@ -240,6 +358,9 @@ func (s *Service) takeBackTariff(ctx context.Context, q *db.Queries, p db.Paymen
 			return rv, u, err
 		}
 		u.DeviceMode = ri.Prior.DeviceMode
+	}
+	if err := rollbackPaymentBoost(ctx, q, u.ID, ri, later, now); err != nil {
+		return rv, u, err
 	}
 	switch {
 	case !rv.TariffRestored:
