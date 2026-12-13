@@ -19,13 +19,15 @@ import (
 )
 
 // ReleaseKeys are the public halves of the release keys a build trusts (raw Ed25519, base64):
-// a manifest or the release index signed by any of them is the project's. The first signs the
-// releases now; the second is trusted ahead, so the release workflow can move to it and leave
-// no panel or installer behind (installer/src/release.rs and install.sh hold the same list).
-// The private halves live only in the RELEASE_SIGNING_KEY secret of the release workflow and
-// with the maintainer.
+// a manifest or the release index signed by any of them is the project's. Only the second
+// release key is left, and it signs every release and the index. The first, which mikan
+// 0.5.1.0 and older trust alone, is out: it also lay in the CI secrets of the marketplace's
+// repositories, so whoever could read those could sign a release with it. A spare key is
+// trusted ahead with one more line in each list of these keys (here, installer/src/release.rs
+// and install.sh), well before the releases move to it, so that no panel or installer is left
+// behind. The private half lives only in the RELEASE_SIGNING_KEY secret of the GitHub
+// environment "release" and with the maintainer.
 var ReleaseKeys = []string{
-	"Z3wSIPBSaJxh5CsGO8eINI0aM0kyrQ46EcJSNeH85W8=",
 	"J4DbLqhnFdx8ncEiF4BQOW1aucukNCCgMhcZ18pCWFw=",
 }
 
