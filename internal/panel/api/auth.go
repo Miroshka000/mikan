@@ -247,6 +247,40 @@ func (h *handlers) login(ctx context.Context, in *loginInput) (*loginOutput, err
 	return &loginOutput{SetCookie: sessionCookie(token, auth.MaxTTL), Body: h.meBody(admin, sess.CsrfToken)}, nil
 }
 
+// LoginLock is a sign-in locked after failed attempts (#374): the address they came from,
+// the admin's name when they named one (never a name nobody has: it is often a password
+// typed in the wrong field), what failed last and until when nothing is let in.
+type LoginLock struct {
+	IP     string
+	Admin  string
+	Reason string
+	Until  time.Time
+}
+
+// lockedOut passes a locked sign-in on to LoginLocked. target is the journal's: an admin's
+// name, or what stands for an attempt without one ("unknown:…", "passkey", "telegram"). The
+// lock lasts while the address's allowance is spent, or the name's.
+func (h *handlers) lockedOut(ctx context.Context, target, reason string) {
+	if h.d.LoginLocked == nil {
+		return
+	}
+	c, now := clientOf(ctx), h.d.Now()
+	lock := LoginLock{IP: c.IP, Reason: reason}
+	_, wait := h.d.IPLimit.Allowed("ip:"+auth.ClientKey(c.IP), now)
+	if admin, err := h.d.Store.Q.GetAdminByUsername(ctx, target); err == nil {
+		lock.Admin = admin.Username
+		if _, w := h.d.UserLimit.Allowed("user:"+admin.Username, now); w > wait {
+			wait = w
+		}
+	}
+	// A sign-in let in since (another tab, the owner) took the lock off already.
+	if wait <= 0 {
+		return
+	}
+	lock.Until = now.Add(wait)
+	h.d.LoginLocked(ctx, lock)
+}
+
 // loginFailed writes the audit entry of a refused login (the attempt itself was counted
 // when it started). A name nobody has is not kept as typed: it is often a password pasted
 // into the wrong field, and the log is readable; a short hash tells repeats apart.

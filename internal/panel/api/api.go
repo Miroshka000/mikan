@@ -161,6 +161,9 @@ type Deps struct {
 	// AddressCheck is the panel's last look at its server's address (selfaddr.Watcher);
 	// nil where the panel does not look (development, tests).
 	AddressCheck func() selfaddr.AddressStatus
+	// LoginLocked tells the admin that the sign-in was just locked after failed attempts
+	// (lockedOut); nil: nobody is told, the journal has it.
+	LoginLocked func(ctx context.Context, l LoginLock)
 	// SetCert installs the admin's own certificate for the panel, ClearCert goes back to
 	// Let's Encrypt; nil in development.
 	SetCert   func(ctx context.Context, certPEM, keyPEM []byte) error
@@ -556,5 +559,11 @@ func (h *handlers) audit(ctx context.Context, adminID int64, action, targetType,
 	})
 	if err != nil {
 		h.d.Log.Warn("audit write failed", "action", action, "err", err)
+	}
+	// A failed sign-in that used up an allowance locked the sign-in, whichever way it came
+	// (a password, a code, a passkey, GitHub, Telegram): the admin is told.
+	if d, ok := details.(map[string]any); ok && action == "auth.login_failed" && d["blocked"] == true {
+		reason, _ := d["reason"].(string)
+		h.lockedOut(ctx, targetID, reason)
 	}
 }
