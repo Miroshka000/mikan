@@ -235,29 +235,47 @@ func checkConfig(cfg map[string]any) error {
 	for _, x := range outs {
 		tags[str(x.(map[string]any)["tag"])] = true
 	}
-	known := func(tag string) bool { return tag == "" || tags[tag] }
 	for _, x := range outs {
-		o := x.(map[string]any)
-		tag := str(o["tag"])
-		switch str(o["type"]) {
-		case "selector", "urltest":
-			members, ok := o["outbounds"].([]any)
-			if !ok || len(members) == 0 {
-				return model.TemplateErr("template_group_empty", tag)
-			}
-			for _, m := range members {
-				if s, ok := m.(string); !ok || !tags[s] {
-					return model.TemplateErr("template_group_member", tag+" → "+str(m))
-				}
-			}
-			if d := str(o["default"]); !known(d) {
-				return model.TemplateErr("template_group_member", tag+" → "+d)
-			}
-		}
-		if d := str(o["detour"]); !known(d) {
-			return model.TemplateErr("template_detour", tag+" → "+d)
+		if err := checkOutbound(x.(map[string]any), tags); err != nil {
+			return err
 		}
 	}
+	if err := checkRoute(cfg, tags); err != nil {
+		return err
+	}
+	return checkDNS(cfg, tags)
+}
+
+// checkOutbound checks the outbound o of a filled template whose outbounds are tags: the
+// members of a group must be among them, and its default and the outbound o dials through
+// must be one of them, or none.
+func checkOutbound(o map[string]any, tags map[string]bool) error {
+	tag := str(o["tag"])
+	switch str(o["type"]) {
+	case "selector", "urltest":
+		members, ok := o["outbounds"].([]any)
+		if !ok || len(members) == 0 {
+			return model.TemplateErr("template_group_empty", tag)
+		}
+		for _, m := range members {
+			if s, ok := m.(string); !ok || !tags[s] {
+				return model.TemplateErr("template_group_member", tag+" → "+str(m))
+			}
+		}
+		if d := str(o["default"]); !knownOutbound(tags, d) {
+			return model.TemplateErr("template_group_member", tag+" → "+d)
+		}
+	}
+	if d := str(o["detour"]); !knownOutbound(tags, d) {
+		return model.TemplateErr("template_detour", tag+" → "+d)
+	}
+	return nil
+}
+
+// checkRoute checks the route of the filled template cfg whose outbounds are tags: the
+// outbounds its rule sets download through, its rules send to and its final, and the rule
+// sets its rules read, must be there.
+func checkRoute(cfg map[string]any, tags map[string]bool) error {
 	route, ok := cfg["route"].(map[string]any)
 	if !ok && cfg["route"] != nil {
 		return model.TemplateErr("template_shape", "route")
@@ -274,7 +292,7 @@ func checkConfig(cfg map[string]any) error {
 			return model.TemplateErr("template_rule_set_tag", strconv.Itoa(i+1))
 		}
 		sets[tag] = true
-		if d := str(s["download_detour"]); !known(d) {
+		if d := str(s["download_detour"]); !knownOutbound(tags, d) {
 			return model.TemplateErr("template_detour", tag+" → "+d)
 		}
 	}
@@ -287,9 +305,15 @@ func checkConfig(cfg map[string]any) error {
 			return err
 		}
 	}
-	if f := str(route["final"]); !known(f) {
+	if f := str(route["final"]); !knownOutbound(tags, f) {
 		return model.TemplateErr("template_final", f)
 	}
+	return nil
+}
+
+// checkDNS checks the DNS of the filled template cfg whose outbounds are tags: the outbounds
+// its servers dial through must be there.
+func checkDNS(cfg map[string]any, tags map[string]bool) error {
 	dns, ok := cfg["dns"].(map[string]any)
 	if !ok && cfg["dns"] != nil {
 		return model.TemplateErr("template_shape", "dns")
@@ -300,12 +324,16 @@ func checkConfig(cfg map[string]any) error {
 	}
 	for _, x := range servers {
 		s, _ := x.(map[string]any)
-		if d := str(s["detour"]); !known(d) {
+		if d := str(s["detour"]); !knownOutbound(tags, d) {
 			return model.TemplateErr("template_detour", str(s["tag"])+" → "+d)
 		}
 	}
 	return nil
 }
+
+// knownOutbound says whether tag may stand where a filled template whose outbounds are tags
+// names an outbound: one of them, or none.
+func knownOutbound(tags map[string]bool, tag string) bool { return tag == "" || tags[tag] }
 
 // checkRule checks a route rule at its place n: the outbound it sends to and the rule sets
 // it reads, of the rules inside a logical one too.
