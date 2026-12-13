@@ -87,38 +87,8 @@ func LoadConfig(ctx context.Context, d ConfigDeps) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	brand, _, err := settings.Get[string](ctx, set, settings.KeyBrand)
+	cfg, domainName, err := profileConfig(ctx, d, conn)
 	if err != nil {
-		return Config{}, err
-	}
-	if brand == "" {
-		brand = "VPN"
-	}
-	support, _, err := settings.Get[string](ctx, set, settings.KeySupportURL)
-	if err != nil {
-		return Config{}, err
-	}
-	lang, err := set.Lang(ctx)
-	if err != nil {
-		return Config{}, err
-	}
-	var domainName, subDomain, publicHost, mode, fingerprint, rules, fragment string
-	var groups submodel.GroupNames
-	for key, dst := range map[string]*string{settings.KeyDomain: &domainName, settings.KeySubDomain: &subDomain, settings.KeyPublicHost: &publicHost, settings.KeyGroupMain: &groups.Main, settings.KeyGroupAuto: &groups.Auto,
-		settings.KeyRouting: &mode, settings.KeyFingerprint: &fingerprint, settings.KeyRules: &rules, settings.KeyTLSFragment: &fragment} {
-		if *dst, err = set.String(ctx, key); err != nil {
-			return Config{}, err
-		}
-	}
-	cfg := Config{Config: serve.Config{Brand: brand, SupportURL: support, Groups: groups, Mode: routing.ParseMode(mode), Fingerprint: fingerprint, Fragment: domain.TLSFragment(fragment),
-		Direct: []string{publicHost, domainName, subDomain}, Lang: lang, Rules: routing.ServedRules(rules, groups.WithDefaults(lang)), ConnVersion: conn}}
-	if cfg.Routes, _, err = settings.Get[routing.Routes](ctx, set, settings.KeyRoutes); err != nil {
-		return Config{}, err
-	}
-	if cfg.Templates, cfg.Routings, err = LoadTemplates(ctx, d.Q, groups.WithDefaults(lang)); err != nil {
-		return Config{}, err
-	}
-	if cfg.Sections, err = loadSections(ctx, d.Q); err != nil {
 		return Config{}, err
 	}
 	if cfg.Binding, err = set.On(ctx, settings.DeviceBinding); err != nil {
@@ -127,45 +97,123 @@ func LoadConfig(ctx context.Context, d ConfigDeps) (Config, error) {
 	if cfg.RequireHWID, err = set.On(ctx, settings.RequireHWID); err != nil {
 		return Config{}, err
 	}
-	cfg.SubBase = d.SubBase(ctx)
-	var legacyKind string
-	if legacyKind, err = set.String(ctx, settings.KeyLegacySubKind); err != nil {
+	if err := loadLinks(ctx, d, &cfg); err != nil {
 		return Config{}, err
 	}
-	cfg.Legacy.Kind = panelimport.Kind(legacyKind)
-	if cfg.Legacy.Secret, err = set.String(ctx, settings.KeyLegacySubSecret); err != nil {
+	if err := loadApps(ctx, d, &cfg); err != nil {
 		return Config{}, err
 	}
-	if cfg.App.Enabled, err = set.On(ctx, settings.AppBranding); err != nil {
-		return Config{}, err
-	}
-	if cfg.Happ.HideSettings, err = set.On(ctx, settings.HappHide); err != nil {
-		return Config{}, err
-	}
-	if cfg.InactiveServer, err = set.On(ctx, settings.InactiveServer); err != nil {
-		return Config{}, err
-	}
-	if cfg.XrayJSON, err = set.On(ctx, settings.XrayJSON); err != nil {
-		return Config{}, err
-	}
-	if cfg.InactiveText, err = set.String(ctx, settings.KeyInactiveText); err != nil {
-		return Config{}, err
-	}
-	policy, err := LoadPolicy(ctx, d.Q, set, d.Log)
-	if err != nil {
-		return Config{}, err
-	}
-	if cfg.Responses, err = apps.NewResponder(policy); err != nil {
-		return Config{}, err
-	}
-	cfg.LogDays = LogDays(ctx, set)
-	cfg.ReportDays = ReportDays(ctx, set)
 	if err := loadAppearance(ctx, d.Q, &cfg); err != nil {
 		return Config{}, err
 	}
+	if err := loadTexts(ctx, d, &cfg); err != nil {
+		return Config{}, err
+	}
+	if err := loadNodes(ctx, d, ep, domainName, &cfg); err != nil {
+		return Config{}, err
+	}
+	return cfg, nil
+}
+
+// profileConfig is the config the profiles are made by, conn its version: the brand with its
+// support link, the language, the panel's hosts, the groups' names, the routing with the
+// admin's rules and routes, the TLS fingerprint and fragment, the templates and the sections.
+// domainName is the panel's domain, the SNI of its own node.
+func profileConfig(ctx context.Context, d ConfigDeps, conn int64) (Config, string, error) {
+	set := d.Settings
+	brand, _, err := settings.Get[string](ctx, set, settings.KeyBrand)
+	if err != nil {
+		return Config{}, "", err
+	}
+	if brand == "" {
+		brand = "VPN"
+	}
+	support, _, err := settings.Get[string](ctx, set, settings.KeySupportURL)
+	if err != nil {
+		return Config{}, "", err
+	}
+	lang, err := set.Lang(ctx)
+	if err != nil {
+		return Config{}, "", err
+	}
+	var domainName, subDomain, publicHost, mode, fingerprint, rules, fragment string
+	var groups submodel.GroupNames
+	for key, dst := range map[string]*string{settings.KeyDomain: &domainName, settings.KeySubDomain: &subDomain, settings.KeyPublicHost: &publicHost, settings.KeyGroupMain: &groups.Main, settings.KeyGroupAuto: &groups.Auto,
+		settings.KeyRouting: &mode, settings.KeyFingerprint: &fingerprint, settings.KeyRules: &rules, settings.KeyTLSFragment: &fragment} {
+		if *dst, err = set.String(ctx, key); err != nil {
+			return Config{}, "", err
+		}
+	}
+	cfg := Config{Config: serve.Config{Brand: brand, SupportURL: support, Groups: groups, Mode: routing.ParseMode(mode), Fingerprint: fingerprint, Fragment: domain.TLSFragment(fragment),
+		Direct: []string{publicHost, domainName, subDomain}, Lang: lang, Rules: routing.ServedRules(rules, groups.WithDefaults(lang)), ConnVersion: conn}}
+	if cfg.Routes, _, err = settings.Get[routing.Routes](ctx, set, settings.KeyRoutes); err != nil {
+		return Config{}, "", err
+	}
+	if cfg.Templates, cfg.Routings, err = LoadTemplates(ctx, d.Q, groups.WithDefaults(lang)); err != nil {
+		return Config{}, "", err
+	}
+	if cfg.Sections, err = loadSections(ctx, d.Q); err != nil {
+		return Config{}, "", err
+	}
+	return cfg, domainName, nil
+}
+
+// loadLinks reads into cfg where the subscriptions' links lead (SubBase), and how the signed
+// links of the panel users were imported from are checked.
+func loadLinks(ctx context.Context, d ConfigDeps, cfg *Config) (err error) {
+	cfg.SubBase = d.SubBase(ctx)
+	var legacyKind string
+	if legacyKind, err = d.Settings.String(ctx, settings.KeyLegacySubKind); err != nil {
+		return err
+	}
+	cfg.Legacy.Kind = panelimport.Kind(legacyKind)
+	if cfg.Legacy.Secret, err = d.Settings.String(ctx, settings.KeyLegacySubSecret); err != nil {
+		return err
+	}
+	return nil
+}
+
+// loadApps reads into cfg how the subscriptions meet the apps: whether the apps that read
+// operator headers take the brand and Happ hides its settings, the notice in place of the
+// servers, xray's JSON for the apps that run it and the response rules; with how long the
+// requests and the apps' reports are kept.
+func loadApps(ctx context.Context, d ConfigDeps, cfg *Config) (err error) {
+	set := d.Settings
+	if cfg.App.Enabled, err = set.On(ctx, settings.AppBranding); err != nil {
+		return err
+	}
+	if cfg.Happ.HideSettings, err = set.On(ctx, settings.HappHide); err != nil {
+		return err
+	}
+	if cfg.InactiveServer, err = set.On(ctx, settings.InactiveServer); err != nil {
+		return err
+	}
+	if cfg.XrayJSON, err = set.On(ctx, settings.XrayJSON); err != nil {
+		return err
+	}
+	if cfg.InactiveText, err = set.String(ctx, settings.KeyInactiveText); err != nil {
+		return err
+	}
+	policy, err := LoadPolicy(ctx, d.Q, set, d.Log)
+	if err != nil {
+		return err
+	}
+	if cfg.Responses, err = apps.NewResponder(policy); err != nil {
+		return err
+	}
+	cfg.LogDays = LogDays(ctx, set)
+	cfg.ReportDays = ReportDays(ctx, set)
+	return nil
+}
+
+// loadTexts reads into cfg the subscriptions' settings kept as text: the title and the
+// announcement, the brand's colour and logo, Happ's routing, provider and crypt; with the
+// tariffs' names for {tariff} in the title and the notices, and the logos uploaded for the
+// pages.
+func loadTexts(ctx context.Context, d ConfigDeps, cfg *Config) error {
 	tariffs, err := d.Q.ListTariffs(ctx)
 	if err != nil {
-		return Config{}, err
+		return err
 	}
 	cfg.Tariffs = make(map[int64]string, len(tariffs))
 	for _, t := range tariffs {
@@ -174,8 +222,8 @@ func LoadConfig(ctx context.Context, d ConfigDeps) (Config, error) {
 	for key, dst := range map[string]*string{settings.KeySubTitle: &cfg.Title, settings.KeyAnnounce: &cfg.Announce, settings.KeyAnnounceURL: &cfg.AnnounceURL,
 		settings.KeyBrandAccent: &cfg.App.Accent, settings.KeyBrandLogo: &cfg.App.LogoURL,
 		settings.KeyHappRouting: &cfg.Happ.Routing, settings.KeyHappProvider: &cfg.Happ.ProviderID, settings.KeyHappCrypt: &cfg.HappCrypt} {
-		if *dst, err = set.String(ctx, key); err != nil {
-			return Config{}, err
+		if *dst, err = d.Settings.String(ctx, key); err != nil {
+			return err
 		}
 	}
 	// The apps take the logo uploaded for the page when no link of its own is given, and a
@@ -183,65 +231,87 @@ func LoadConfig(ctx context.Context, d ConfigDeps) (Config, error) {
 	if cfg.App.Enabled && cfg.SubBase != "" {
 		assets, err := d.Pages.Assets(ctx)
 		if err != nil {
-			return Config{}, err
+			return err
 		}
 		if a, ok := assets[subpage.AssetLogo]; ok && cfg.App.LogoURL == "" {
 			cfg.App.LogoURL = cfg.SubBase + "/" + subpage.AssetPath(subpage.AssetLogo, a.Hash)
 		}
 		cfg.GroupLogos = groupLogos(cfg.SubBase, assets)
 	}
-	if cfg.PaymentAccess, err = domain.LoadPaymentAccess(ctx, set); err != nil {
-		return Config{}, err
+	return nil
+}
+
+// loadNodes reads into cfg the nodes turned on as the subscriptions reach them, the panel's own
+// at ep under domainName, and the payment access: its inbound is served while the node of the
+// inbound lets a payment through.
+func loadNodes(ctx context.Context, d ConfigDeps, ep settings.Endpoint, domainName string, cfg *Config) (err error) {
+	if cfg.PaymentAccess, err = domain.LoadPaymentAccess(ctx, d.Settings); err != nil {
+		return err
 	}
 	var payment db.Inbound
 	if cfg.PaymentAccess.InboundID != 0 {
 		payment, err = d.Q.GetInbound(ctx, cfg.PaymentAccess.InboundID)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return Config{}, err
+			return err
 		}
 	}
 	nodes, err := d.Q.ListNodes(ctx)
 	if err != nil {
-		return Config{}, err
+		return err
 	}
 	for _, n := range nodes {
 		if n.Enabled == 0 || n.Address == "" && d.LocalNodeOff {
 			continue
 		}
-		sn := submodel.Node{ID: n.ID, Name: n.Name, Endpoint: submodel.Endpoint{Host: ep.Host, SNI: domainName}}
-		if n.Address != "" {
-			sn.Endpoint = submodel.Endpoint{Host: domain.NodeHost(n), SNI: n.Domain}
-			sn.Hosts = []string{n.PublicHost, n.Domain}
-		}
-		sn.Endpoint.SNIRouter = n.SniRouter != 0
-		var hv NodeHealth
-		known := false
-		if d.Nodes != nil && n.Address != "" {
-			hv, known = d.Nodes.Health(n.ID)
-		}
-		// A node older than the Shadowsocks-2022 key per user runs one key for everyone: its
-		// links carry that one until it is updated. A version that is not a release (a
-		// build of the source) is taken as new.
-		if known && nodeapi.VersionLacks(hv.Version, nodeapi.SSUsersSince) {
-			sn.SSOneKey = true
-		}
+		sn, hv, known := subNode(d, n, ep, domainName)
 		if payment.NodeID == n.ID && cfg.PaymentAccess.Matches(payment) && (n.Address == "" || hv.OK && hv.PaymentAccess) {
 			cfg.PaymentInbound = payment
 		}
 		sn.NoAuto = outOfAuto(n.NoAuto, hv, known, d.Now())
-		if d.TLS != nil {
-			if pin, err := d.TLS.Pick(n); err == nil {
-				sn.Endpoint.PinSHA256 = pin
-			}
-			// What the node serves, as of the last state it took: a certificate picked now
-			// reaches it with the next state, and the links follow once it has.
-			if d.Nodes != nil {
-				if pin, ok := d.Nodes.ServedPin(n.ID); ok {
-					sn.Endpoint.PinSHA256 = pin
-				}
-			}
-		}
+		pinNode(d, n, &sn)
 		cfg.Nodes = append(cfg.Nodes, sn)
 	}
-	return cfg, nil
+	return nil
+}
+
+// subNode is node n as a server of the subscriptions, the panel's own node reached at ep under
+// domainName; hv is the last health check d.Nodes has of a remote one, known false while there
+// is none.
+func subNode(d ConfigDeps, n db.Node, ep settings.Endpoint, domainName string) (submodel.Node, NodeHealth, bool) {
+	sn := submodel.Node{ID: n.ID, Name: n.Name, Endpoint: submodel.Endpoint{Host: ep.Host, SNI: domainName}}
+	if n.Address != "" {
+		sn.Endpoint = submodel.Endpoint{Host: domain.NodeHost(n), SNI: n.Domain}
+		sn.Hosts = []string{n.PublicHost, n.Domain}
+	}
+	sn.Endpoint.SNIRouter = n.SniRouter != 0
+	var hv NodeHealth
+	known := false
+	if d.Nodes != nil && n.Address != "" {
+		hv, known = d.Nodes.Health(n.ID)
+	}
+	// A node older than the Shadowsocks-2022 key per user runs one key for everyone: its
+	// links carry that one until it is updated. A version that is not a release (a
+	// build of the source) is taken as new.
+	if known && nodeapi.VersionLacks(hv.Version, nodeapi.SSUsersSince) {
+		sn.SSOneKey = true
+	}
+	return sn, hv, known
+}
+
+// pinNode puts the pin of node n's certificate in its links, sn's endpoint; without d.TLS they
+// go unpinned.
+func pinNode(d ConfigDeps, n db.Node, sn *submodel.Node) {
+	if d.TLS == nil {
+		return
+	}
+	if pin, err := d.TLS.Pick(n); err == nil {
+		sn.Endpoint.PinSHA256 = pin
+	}
+	// What the node serves, as of the last state it took: a certificate picked now
+	// reaches it with the next state, and the links follow once it has.
+	if d.Nodes != nil {
+		if pin, ok := d.Nodes.ServedPin(n.ID); ok {
+			sn.Endpoint.PinSHA256 = pin
+		}
+	}
 }
