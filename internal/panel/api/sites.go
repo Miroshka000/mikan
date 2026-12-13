@@ -5,20 +5,25 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/settings"
+	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
 )
 
 // Where the subscriptions go, while the admin has it on: the nodes sum the bytes by site,
-// the panel keeps them by day for a few days. No times, no client addresses.
+// the panel keeps them by day for a few days. No times, no client addresses. The admin may
+// delete what was kept at any time, the switch on or off.
 
 type TrafficDetailView struct {
 	Enabled bool `json:"enabled" doc:"Ноды считают трафик подписок по сайтам"`
 	Days    int  `json:"days" doc:"Сколько дней хранить"`
+	// Since is the first day kept: whether there is anything to delete.
+	Since *time.Time `json:"since,omitempty" doc:"С какого дня (UTC) хранится собранное; нет поля — ничего не собрано"`
 }
 
 type trafficDetailOutput struct{ Body TrafficDetailView }
@@ -53,6 +58,8 @@ func (h *handlers) registerSites() {
 	huma.Register(h.api, huma.Operation{OperationID: "get-traffic-detail", Method: http.MethodGet, Path: "/api/v1/traffic-detail", Summary: "Детализация трафика по сайтам", Tags: []string{"filters"}}, h.getTrafficDetail)
 	huma.Register(h.api, huma.Operation{OperationID: "put-traffic-detail", Metadata: sessionOnly, Extensions: sessionOnlyExt, Method: http.MethodPut, Path: "/api/v1/traffic-detail", Summary: "Включить или выключить детализацию по сайтам",
 		Description: "Ноды получают её со своим состоянием; ноды старше неё не считают.", Tags: []string{"filters"}}, h.putTrafficDetail)
+	huma.Register(h.api, huma.Operation{OperationID: "clear-traffic-detail", Metadata: sessionOnly, Extensions: sessionOnlyExt, Method: http.MethodDelete, Path: "/api/v1/traffic-detail/sites", Summary: "Удалить собранный трафик по сайтам",
+		Description: "Всё, что ноды насчитали по сайтам, у всех подписок. Включённая детализация продолжает считать с нуля.", Tags: []string{"filters"}}, h.clearTrafficDetail)
 	huma.Register(h.api, huma.Operation{OperationID: "user-sites", Method: http.MethodGet, Path: "/api/v1/users/{id}/sites", Summary: "Куда ходит подписка: трафик по сайтам", Tags: []string{"users"}}, h.userSites)
 }
 
@@ -66,7 +73,23 @@ func (h *handlers) getTrafficDetail(ctx context.Context, _ *struct{}) (*trafficD
 	if err != nil {
 		return nil, err
 	}
+	since, err := h.d.Store.Q.UserSitesSince(ctx)
+	if err != nil {
+		return nil, err
+	}
+	v.Since = store.TimePtr(sql.NullInt64{Int64: since, Valid: since > 0})
 	return &trafficDetailOutput{Body: v}, nil
+}
+
+// clearTrafficDetail deletes the sites of every subscription. What the nodes counted since
+// their last batch still comes: the count goes on from there.
+func (h *handlers) clearTrafficDetail(ctx context.Context, _ *struct{}) (*trafficDetailOutput, error) {
+	n, err := h.d.Store.Q.ClearUserSites(ctx)
+	if err != nil {
+		return nil, err
+	}
+	h.audit(ctx, sessionOf(ctx).AdminID, "traffic_detail.clear", "settings", settings.KeyTrafficDetail, map[string]any{"rows": n})
+	return h.getTrafficDetail(ctx, nil)
 }
 
 func (h *handlers) putTrafficDetail(ctx context.Context, in *putTrafficDetailInput) (*trafficDetailOutput, error) {

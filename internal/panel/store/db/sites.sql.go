@@ -42,6 +42,19 @@ func (q *Queries) AddUserSites(ctx context.Context, arg AddUserSitesParams) erro
 	return err
 }
 
+const clearUserSites = `-- name: ClearUserSites :execrows
+DELETE FROM user_sites
+`
+
+// Everything the nodes counted by site, of every subscription: the admin's clean slate.
+func (q *Queries) ClearUserSites(ctx context.Context) (int64, error) {
+	result, err := q.db.ExecContext(ctx, clearUserSites)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const pruneUserSites = `-- name: PruneUserSites :execrows
 DELETE FROM user_sites WHERE day < $1
 `
@@ -93,4 +106,16 @@ func (q *Queries) UserSites(ctx context.Context, arg UserSitesParams) ([]UserSit
 		return nil, err
 	}
 	return items, nil
+}
+
+const userSitesSince = `-- name: UserSitesSince :one
+SELECT coalesce(min(day), 0)::bigint AS since FROM user_sites
+`
+
+// The first day kept, 0 when nothing is: by the day's index, without reading the rows.
+func (q *Queries) UserSitesSince(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, userSitesSince)
+	var since int64
+	err := row.Scan(&since)
+	return since, err
 }

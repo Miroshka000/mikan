@@ -43,6 +43,8 @@ The **Where clients go** card on the filters page, **off** by default.
 
 Only totals are kept: how many bytes per site for each subscription per day. **No times, client addresses or single connections.** A node older than the panel does not count sites.
 
+Under the settings the card shows the day from which the data are kept. **Delete collected** deletes the traffic by site of every subscription at once, and it cannot be restored. Counting stays as it is: when it is on, it starts again from zero. The deletion is written to the activity log. The button is new in 0.5.4.0.
+
 ### Where it shows
 
 The client's card has a **Where it goes** block: sites by falling traffic with a bar. The period: 1, 7 or 30 days. Small sites are gathered into an "other sites" row. The client’s filter rules remain visible when counting is off.
@@ -53,6 +55,6 @@ Block for everyone adds the domain to the global list and enables outgoing traff
 
 ### API
 
-`GET /api/v1/traffic-detail` and `PUT /api/v1/traffic-detail` (turn on or off, days kept), `GET /api/v1/users/{id}/sites?days=7` (a subscription's sites).
+`GET /api/v1/traffic-detail` and `PUT /api/v1/traffic-detail` (turn on or off, days kept; the answer has `since`, the day from which the data are kept), `DELETE /api/v1/traffic-detail/sites` (delete the collected data, from the admin's session only, not with an API key), `GET /api/v1/users/{id}/sites?days=7` (a subscription's sites).
 
 Set rules by audience in `egress.rules` with `PATCH /api/v1/filters`. Use `PUT /api/v1/filters/site` for actions on individual domains.

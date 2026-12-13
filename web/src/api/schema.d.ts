@@ -3889,6 +3889,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/traffic-detail/sites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Удалить собранный трафик по сайтам
+         * @description Всё, что ноды насчитали по сайтам, у всех подписок. Включённая детализация продолжает считать с нуля.
+         */
+        delete: operations["clear-traffic-detail"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/updates": {
         parameters: {
             query?: never;
@@ -11597,6 +11617,11 @@ export interface components {
             days: number;
             /** @description Ноды считают трафик подписок по сайтам */
             enabled: boolean;
+            /**
+             * Format: date-time
+             * @description С какого дня (UTC) хранится собранное; нет поля — ничего не собрано
+             */
+            since?: string;
         };
         TrafficOutputBody: {
             points: components["schemas"]["TrafficPoint"][];
@@ -21812,6 +21837,35 @@ export interface operations {
                 "application/json": components["schemas"]["PutTrafficDetailInputBody"];
             };
         };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrafficDetailView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "clear-traffic-detail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description OK */
             200: {

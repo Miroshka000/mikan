@@ -56,6 +56,8 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		// Migration 0098: a section's deletion lets its servers go (the foreign key's SET NULL).
 		{"UPDATE inbound_hosts SET section_id = NULL WHERE section_id = 1", "inbound_hosts", "inbound_hosts_section"},
 		{"SELECT count(*) FROM inbound_hosts WHERE section_id = 1", "inbound_hosts", "inbound_hosts_section"},
+		// The first day of the sites kept (UserSitesSince), on the filters' page.
+		{"SELECT coalesce(min(day), 0)::bigint AS since FROM user_sites", "user_sites", "user_sites_day"},
 	} {
 		rows, err := conn.QueryContext(ctx, "EXPLAIN "+c.sql)
 		if err != nil {

@@ -18712,6 +18712,11 @@
           "enabled": {
             "description": "Ноды считают трафик подписок по сайтам",
             "type": "boolean"
+          },
+          "since": {
+            "description": "С какого дня (UTC) хранится собранное; нет поля — ничего не собрано",
+            "format": "date-time",
+            "type": "string"
           }
         },
         "required": [
@@ -33060,6 +33065,39 @@
           }
         },
         "summary": "Включить или выключить детализацию по сайтам",
+        "tags": [
+          "filters"
+        ],
+        "x-session-only": true
+      }
+    },
+    "/api/v1/traffic-detail/sites": {
+      "delete": {
+        "description": "Всё, что ноды насчитали по сайтам, у всех подписок. Включённая детализация продолжает считать с нуля.",
+        "operationId": "clear-traffic-detail",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrafficDetailView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Удалить собранный трафик по сайтам",
         "tags": [
           "filters"
         ],

@@ -3844,7 +3844,13 @@
       "on": "Count traffic by site",
       "onSub": "The node works a little harder: the connections go through a counter.",
       "keep": "Keep, days",
-      "keepHint": "Older is removed once a day, 1 to 90."
+      "keepHint": "Older is removed once a day, 1 to 90.",
+      "since": "Collected since {date}.",
+      "none": "Nothing collected yet.",
+      "clear": "Delete collected",
+      "clearTitle": "Delete the traffic by site?",
+      "clearText": "The traffic by site of every subscription is deleted and cannot be restored. If counting is on, it starts again from zero.",
+      "cleared": "Traffic by site deleted"
     },
     "routesLeaveText": "The routing changes are not saved yet and will be lost.",
     "subParts": {
@@ -7262,6 +7268,10 @@
         "delete": "Webhook address deleted",
         "rotate": "Webhook secret replaced",
         "test": "Test event sent to a webhook address"
+      },
+      "traffic_detail": {
+        "update": "Traffic by site changed",
+        "clear": "Traffic by site deleted"
       }
     },
     "target": {
