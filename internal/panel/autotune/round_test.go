@@ -154,3 +154,56 @@ func TestRoundsDoNotOverlap(t *testing.T) {
 		t.Fatalf("%d checks open at once: two rounds ran together", slow.most)
 	}
 }
+
+// unansweredChecks are fakeNodes whose node answers no target check: the check is never made
+// (the node is down, the panel does not reach it).
+type unansweredChecks struct{ *fakeNodes }
+
+func (u unansweredChecks) CheckTarget(context.Context, int64, nodeapi.TargetCheckRequest) (nodeapi.TargetResult, error) {
+	u.checks.Add(1)
+	return nodeapi.TargetResult{}, nodeapi.ErrUnavailable
+}
+
+// A site the node did not answer about is no answer: another inbound on it is not asked about
+// again in the round, nothing is noted for either, and neither leaves the site.
+func TestUnansweredSharedTargetIsNoAnswer(t *testing.T) {
+	e := setup(t)
+	e.tn.nodes = unansweredChecks{e.nodes}
+	e.nodes.found = []nodeapi.TargetResult{good("203.0.113.44:443", "shop.example.org")}
+	e.step(t, 0)
+	if checks := e.nodes.checks.Load(); checks != 1 {
+		t.Fatalf("the shared site was asked about %d times", checks)
+	}
+	for _, name := range []string{"vless-xhttp", "vless-vision"} {
+		if s, ok := e.tn.Status(e.inbound(t, name).ID); !ok || !s.TargetAt.IsZero() || s.TargetError != "" {
+			t.Fatalf("%s: a check never made is shown: %+v", name, s)
+		}
+	}
+	if ev := e.events(t); len(ev) != 0 {
+		t.Fatalf("events: %+v", ev)
+	}
+}
+
+// A cut-off inbound whose target the node does not answer about keeps its site and gets a new
+// port: a check never made is no failed one.
+func TestUnansweredTargetStillMovesThePort(t *testing.T) {
+	e := setup(t)
+	e.tn.nodes = unansweredChecks{e.nodes}
+	e.nodes.found = []nodeapi.TargetResult{good("203.0.113.44:443", "shop.example.org")}
+	e.worked(t)
+	e.reaches("hysteria2", "tuic", "vless-vision")
+	e.step(t, 0)
+	e.step(t, DefaultOptions().Hold)
+	x := e.inbound(t, "vless-xhttp")
+	if x.Port != "2053" || sniOf(t, x) != "www.microsoft.com" {
+		t.Fatalf("port %s, sni %s: want a new port and the old target", x.Port, sniOf(t, x))
+	}
+	if ev := e.events(t); len(ev) != 1 || ev[0].Kind != "port" || ev[0].Reason != "blocked" {
+		t.Fatalf("events: %+v", ev)
+	}
+	// The two rounds that check targets ask about the shared site once each; the cut-off
+	// inbound's own check has none to reuse and asks once more before its port moves.
+	if checks := e.nodes.checks.Load(); checks != 3 {
+		t.Fatalf("%d target checks", checks)
+	}
+}
