@@ -2,12 +2,15 @@ package billing
 
 import (
 	"context"
+	"database/sql"
+	"slices"
 	"testing"
 	"time"
 
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/model"
 	"mikan/internal/panel/store/db"
+	"mikan/internal/panel/store/storetest"
 )
 
 // The tariff's gift comes with every payment for it, a grant of that payment: the
@@ -67,5 +70,63 @@ func TestDescribeContents(t *testing.T) {
 	}
 	if len(model.DescribeContents(Offer{}.Model(), "ru")) != 0 {
 		t.Fatal("a plan without groups or gifts says nothing more")
+	}
+}
+
+// An offer says what its tariff is made of: each group a server of the tariff is in, in the
+// tariff's mode of it, and each gift a payment will grant, with its group's name. A group no
+// server is in, an archived package and one that adds to no quota of the tariff are left
+// out; a tariff that gives no gift has none.
+func TestOffersSayWhatTheTariffIsMadeOf(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	q := e.st.Q
+	pool := func(name string, served bool) db.TrafficPool {
+		t.Helper()
+		p, err := q.CreateTrafficPool(ctx, db.CreateTrafficPoolParams{Name: name, CreatedAt: 1})
+		must(t, err)
+		if served {
+			_, err = storetest.ServePool(ctx, q, p.ID)
+			must(t, err)
+		}
+		return p
+	}
+	eu, wl := pool("EU", true), pool("WL", true)
+	pool("Dark", false)
+	must(t, q.AddTariffPool(ctx, db.AddTariffPoolParams{TariffID: e.sale.ID, PoolID: wl.ID, Mode: domain.PoolOwn,
+		TrafficLimit: sql.NullInt64{Int64: 50 * domain.GiB, Valid: true}}))
+	pk := domain.NewPackages(e.st, func() time.Time { return e.now })
+	gift := func(name string, poolID int64) db.TrafficPackage {
+		t.Helper()
+		p, err := pk.Create(ctx, domain.PackageInput{Name: name, Bytes: domain.GiB, PoolID: poolID, Lifetime: domain.LifetimeUsed})
+		must(t, err)
+		return p
+	}
+	mainGift, wlGift, euGift, oldGift := gift("main", 0), gift("wl", wl.ID), gift("eu", eu.ID), gift("old", 0)
+	must(t, pk.Archive(ctx, oldGift.ID))
+	for _, p := range []db.TrafficPackage{mainGift, wlGift, euGift, oldGift} {
+		must(t, q.AddTariffGift(ctx, db.AddTariffGiftParams{TariffID: e.sale.ID, PackageID: p.ID}))
+	}
+	plain, err := q.CreateTariff(ctx, db.CreateTariffParams{Name: "plain", DurationDays: 30, ResetStrategy: "none",
+		PriceStars: sql.NullInt64{Int64: 10, Valid: true}, OnSale: 1, Sort: 9, CreatedAt: e.now.Unix()})
+	must(t, err)
+
+	offers, _, err := e.s.Offers(ctx)
+	must(t, err)
+	got := map[int64]Offer{}
+	for _, o := range offers {
+		got[o.Tariff.ID] = o
+	}
+	sale := got[e.sale.ID]
+	if want := []OfferGroup{{Name: "EU", Mode: domain.PoolMain}, {Name: "WL", Mode: domain.PoolOwn, Limit: 50 * domain.GiB}}; !slices.Equal(sale.Groups, want) {
+		t.Fatalf("the sale tariff's groups: %+v", sale.Groups)
+	}
+	if len(sale.Gifts) != 2 || sale.Gifts[0].Package.ID != mainGift.ID || sale.Gifts[0].Pool != "" ||
+		sale.Gifts[1].Package.ID != wlGift.ID || sale.Gifts[1].Pool != "WL" {
+		t.Fatalf("the sale tariff's gifts: %+v", sale.Gifts)
+	}
+	other, ok := got[plain.ID]
+	if want := []OfferGroup{{Name: "EU", Mode: domain.PoolMain}, {Name: "WL", Mode: domain.PoolMain}}; !ok || !slices.Equal(other.Groups, want) || other.Gifts != nil {
+		t.Fatalf("a tariff without gifts: %+v", other)
 	}
 }

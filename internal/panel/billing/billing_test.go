@@ -511,6 +511,29 @@ func TestInvoiceRefusals(t *testing.T) {
 	}
 }
 
+// A count of the account's subscriptions the database does not give is its trouble, not a
+// refusal: the error is returned as it is, and no invoice is opened.
+func TestInvoiceLinksCountFailure(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	down := errors.New("disk full")
+	faulty, err := storetest.WithFault(ctx, e.st, func(query string) error {
+		if strings.HasPrefix(query, "-- name: CountTgLinksOf ") {
+			return down
+		}
+		return nil
+	})
+	must(t, err)
+	defer faulty.Close()
+	e.s.d.Store = faulty
+	if _, err := e.s.Invoice(ctx, InvoiceRequest{TgID: 555, TariffID: e.sale.ID, Provider: Stars}); !errors.Is(err, down) {
+		t.Fatalf("a count that failed answered %v", err)
+	}
+	if n, err := e.st.Q.CountRecentInvoices(ctx, db.CountRecentInvoicesParams{TgID: 555, CreatedAt: 0}); err != nil || n != 0 {
+		t.Fatalf("%d invoices (%v), want none", n, err)
+	}
+}
+
 // Taps at once: the same purchase gives one invoice, and different ones together cannot
 // pass the hourly limit, also when two panels (services) share the database.
 func TestConcurrentInvoices(t *testing.T) {
@@ -662,6 +685,31 @@ func TestStarsPaidSavedButNotApplied(t *testing.T) {
 	}
 	if got := e.payment(p.ID); got.Status != "refunded" || len(e.tg.refunds) != 1 || e.tg.refunds[0] != "ch-1" {
 		t.Fatalf("after the refund: %+v %v", got, e.tg.refunds)
+	}
+}
+
+// A payment whose promo code reservation cannot be read is not marked paid: the error is
+// returned as it is, so the bot offers the payment again, and nothing is given meanwhile.
+func TestStarsPaidReservationUnreadable(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	p := e.invoice(555, 0, Stars)
+	down := errors.New("disk full")
+	faulty, err := storetest.WithFault(ctx, e.st, func(query string) error {
+		if strings.HasPrefix(query, "-- name: GetPromoRedemptionByPayment ") {
+			return down
+		}
+		return nil
+	})
+	must(t, err)
+	defer faulty.Close()
+	e.s.d.Promo = promo.New(faulty, func() time.Time { return e.now })
+	err = e.s.StarsPaid(ctx, 555, p.Payload, "ch-1", "XTR", 150)
+	if !errors.Is(err, down) || errors.Is(err, ErrRecorded) {
+		t.Fatalf("an unreadable reservation answered %v", err)
+	}
+	if got := e.payment(p.ID); got.Status != "pending" || got.ExternalID.Valid || e.users() != 0 {
+		t.Fatalf("payment %+v, users %d", got, e.users())
 	}
 }
 
