@@ -16,7 +16,9 @@
 // its tag (the manifest of that release, from as the tag's .github/upgrade-from or seed
 // says), the goals against main's .github/goals.json. The same bytes are signed, and the
 // signature replaces the old one; index.json itself stays, as without it the release workflow
-// starts the index anew from seed.
+// starts the index anew from seed. From the download until the new signature is up nothing
+// else writes the index (no tag is pushed, goals.yml does not run): a pair that no longer
+// matches stops the next index or goals job.
 //
 //	gh release download updates -p index.json -D resign
 //	openssl pkeyutl -sign -inkey key.pem -rawin -in resign/index.json | base64 -w0 >resign/index.json.sig

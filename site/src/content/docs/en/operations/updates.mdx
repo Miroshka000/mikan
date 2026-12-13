@@ -52,6 +52,8 @@ The panel's version is shown in **Settings → System → Updates** (before 0.5.
 
 Update the panel and the nodes to 0.5.2.0 or newer the usual way: with the **Update to X** button in the Updates card, or with `mikan update` on the server. From an old version the server goes through the intermediate ones by itself. The panel updates the nodes when the "Update the other servers too" switch is on; otherwise use the **Update** button on a node's card.
 
+A server on 0.4.x whose `mikan` command is already the new one (the install command below puts it there) does not update with `mikan update`: run the installer of 0.5.3.1 on it, on the panel and on every node, as at the end of the section below.
+
 ### After 27 December
 
 On a server below 0.5.2.0 the panel's update check fails (the Updates card shows `release: bad signature`), and `mikan update` stops at the signature check (`signature does not match the release key`). Update such a server, the panel and every node, with the install command:
