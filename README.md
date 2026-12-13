@@ -204,9 +204,7 @@ Run `mikan` for the menu, or use the commands directly:
 
 The panel checks for a new release once a day and shows what changed. Turn on **auto-update** in settings, or press **Update**: the host updater pulls the image from GitHub Packages, backs up, migrates the database, restarts and rolls back if the new version does not come up healthy. Every release manifest is signed.
 
-On 0.4.4 or older, update to 0.4.5 first; the move to 0.5 and PostgreSQL then comes through the Update button too. If you skipped 0.4.5, the install command above updates an existing server.
-
-From 27 December 2026 releases are signed with the second release key, which servers below 0.5.2.0 do not trust: update them, 0.4.x included, before that date. After it, such a server is updated by hand, as the [Updates page](https://miroshka000.github.io/mikan/en/operations/updates/#release-signing-key-change) says.
+From 13 December 2026 releases are signed with the second release key, which servers below 0.5.2.0 do not trust: such servers, 0.4.x included, are updated by hand, as the [Updates page](https://miroshka000.github.io/mikan/en/operations/updates/#release-signing-key-change) says.
 
 ## Building from source
 
