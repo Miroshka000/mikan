@@ -3,7 +3,9 @@ package cli
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"mikan/internal/nodetls"
 	"mikan/internal/panel/config"
 	"mikan/internal/panel/dnscheck"
 	"mikan/internal/panel/domain"
@@ -356,4 +359,283 @@ func TestHealthProbeTakesTheOwnSite(t *testing.T) {
 			t.Errorf("status %d: %v", status, err)
 		}
 	}
+}
+
+// node list says where each node's API is and where its clients connect, the panel's own
+// node as local; node key gives a remote node a new join key, which says hello to the
+// panel's address; node set saves what its flags change. A refusal says what is wrong.
+func TestNodeListKeyAndSet(t *testing.T) {
+	ctx := context.Background()
+	st, err := storetest.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := domain.Seed(ctx, st, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	prev := nodeDNS
+	nodeDNS = nil // the domains of this test lead nowhere: no DNS asked
+	defer func() { nodeDNS = prev }()
+	set := settings.New(st.Q)
+	if err := settings.Set(ctx, set, settings.KeyPublicHost, "203.0.113.10"); err != nil {
+		t.Fatal(err)
+	}
+	if err := settings.Set(ctx, set, settings.KeyPanelPort, 21355); err != nil {
+		t.Fatal(err)
+	}
+	data := t.TempDir()
+	run := func(args ...string) (string, string, error) {
+		var out, errOut bytes.Buffer
+		err := nodeCmd(ctx, st, data, panelVersion, args, &out, &errOut)
+		return out.String(), errOut.String(), err
+	}
+	if _, _, err := run("add", "--name", "B", "--host", "198.51.100.20", "--api-port", "40000", "--domain", "b.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	nodes, err := st.Q.ListNodes(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := nodes[len(nodes)-1]
+	id := strconv.FormatInt(b.ID, 10)
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{nil, "node needs list, add, key or set"},
+		{[]string{"move"}, `unknown node subcommand "move"`},
+		{[]string{"add", "--name", " ", "--host", "198.51.100.30"}, "--name and --host are required"},
+		{[]string{"add", "--bogus"}, "flag provided but not defined: -bogus"},
+		{[]string{"key"}, "name the node by its ID: mikan admin node list"},
+		{[]string{"key", "0"}, `bad node ID "0"`},
+		{[]string{"key", "99"}, "no node 99"},
+		{[]string{"key", "1"}, "the panel's own node needs no key"},
+		{[]string{"set"}, "name the node by its ID: mikan admin node list"},
+		{[]string{"set", "99", "--name", "C"}, "no node 99"},
+		{[]string{"set", id, "--bogus"}, "flag provided but not defined: -bogus"},
+		{[]string{"set", id, "--mode", "fast"}, "--mode: want auto, manual or expert"},
+	} {
+		if _, _, err := run(c.args...); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("node %v: %v", c.args, err)
+		}
+	}
+
+	key, said, err := run("key", id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, err := nodetls.DecodeKey(key)
+	if err != nil || k.PanelURL != "https://203.0.113.10:21355" || k.Host != "b.example.com" || strings.Count(key, "\n") != 1 || said != "The node's old key no longer works.\n" {
+		t.Fatalf("node key: %q %+v %v, said %q", key, k, err, said)
+	}
+	if n, err := st.Q.GetNode(ctx, b.ID); err != nil || n.CertSha256 == b.CertSha256 {
+		t.Fatalf("the node's old key still works: %v", err)
+	}
+	if rows, err := st.Q.ListAudit(ctx, db.ListAuditParams{BeforeID: 1 << 62, Lim: 1}); err != nil || len(rows) != 1 || rows[0].Action != "cli.node_rekey" || rows[0].TargetID.String != id {
+		t.Fatalf("activity log: %+v %v", rows, err)
+	}
+	// A panel whose address cannot be read gives a key without it: the node waits for the
+	// panel then.
+	if err := st.Q.SetSetting(ctx, db.SetSettingParams{Key: settings.KeyPanelPort, Value: `"x"`}); err != nil {
+		t.Fatal(err)
+	}
+	key, _, err = run("key", id)
+	if k, kerr := nodetls.DecodeKey(key); err != nil || kerr != nil || k.PanelURL != "" {
+		t.Fatalf("a key without the panel's address: %+v %v %v", k, err, kerr)
+	}
+	if err := settings.Set(ctx, set, settings.KeyPanelPort, 21355); err != nil {
+		t.Fatal(err)
+	}
+
+	if out, said, err := run("set", id, "--enabled=false", "--mode", "manual"); err != nil || out != "" || said != "Node "+id+" \"B\" saved. The panel applies the changes within 30 seconds.\n" {
+		t.Fatalf("node set: %v, said %q %q", err, out, said)
+	}
+	if n, err := st.Q.GetNode(ctx, b.ID); err != nil || n.Enabled != 0 || n.Mode != domain.NodeModeManual || n.Name != "B" || n.Domain != "b.example.com" {
+		t.Fatalf("node set saved %+v %v", n, err)
+	}
+	out, said, err := run("list")
+	want := "ID  NAME  MODE    API ADDRESS          CLIENTS CONNECT TO   ENABLED\n" +
+		"1         auto    local                the panel's address  yes\n" +
+		id + "   B     manual  198.51.100.20:40000  b.example.com        no\n"
+	if err != nil || out != want || said != "" {
+		t.Fatalf("node list: %v\n%s\nwant\n%s", err, out, want)
+	}
+
+	// The panel's certificate for its nodes comes first: without it no node is added and no
+	// key changes.
+	notDir := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(notDir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before, err := st.Q.GetNode(ctx, b.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"add", "--name", "C", "--host", "198.51.100.30"}, {"key", id}} {
+		var out, errOut bytes.Buffer
+		if err := nodeCmd(ctx, st, notDir, panelVersion, args, &out, &errOut); err == nil || out.Len() != 0 || errOut.Len() != 0 {
+			t.Errorf("node %v without the panel's certificate: %v, said %q %q", args, err, out.String(), errOut.String())
+		}
+	}
+	if n, err := st.Q.GetNode(ctx, b.ID); err != nil || n.CertSha256 != before.CertSha256 {
+		t.Fatalf("the key changed without the panel's certificate: %v", err)
+	}
+
+	// What the database refuses is passed on as it is.
+	faulty, err := storetest.WithFault(ctx, st, func(query string) error {
+		if strings.HasPrefix(query, "-- name: ListNodes ") || strings.HasPrefix(query, "-- name: SetNodeCert ") {
+			return errors.New("disk full")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer faulty.Close()
+	for _, args := range [][]string{{"list"}, {"key", id}} {
+		var out, errOut bytes.Buffer
+		if err := nodeCmd(ctx, faulty, data, panelVersion, args, &out, &errOut); err == nil || !strings.Contains(err.Error(), "disk full") || out.Len() != 0 {
+			t.Errorf("node %v on a failing database: %v, stdout %q", args, err, out.String())
+		}
+	}
+
+	// The rules a node is checked against are read before anything is written.
+	if err := st.Q.SetSetting(ctx, db.SetSettingParams{Key: settings.KeyGroupMain, Value: "{"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"add", "--name", "C", "--host", "198.51.100.30"}, {"set", id, "--name", "C"}} {
+		if _, _, err := run(args...); err == nil || !strings.Contains(err.Error(), "setting "+settings.KeyGroupMain) {
+			t.Errorf("node %v without its rules: %v", args, err)
+		}
+	}
+	if after, err := st.Q.ListNodes(ctx); err != nil || len(after) != len(nodes) || after[len(after)-1].Name != "B" {
+		t.Fatalf("nodes after the refusals: %+v %v", after, err)
+	}
+}
+
+// admin url prints the panel's link alone on stdout and the login on stderr, reset-path
+// gives the panel a new link, and disable-2fa turns an admin's 2FA off: each on the store
+// the environment names, as on the server.
+func TestAdminURLResetPathAndDisable2FA(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	st, err := storetest.Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	t.Setenv("MIKAN_DATABASE_URL", schemaDSN(t, st))
+	t.Setenv("MIKAN_DATA_DIR", dir)
+	run := func(args ...string) (string, string, error) {
+		t.Helper()
+		return osOutput(t, func() error { return adminCmd(ctx, args, panelVersion) })
+	}
+	notSetUp := "the panel is not set up: run `mikan admin bootstrap`"
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{nil, "admin needs a subcommand"},
+		{[]string{"nope"}, `unknown admin subcommand "nope"`},
+		{[]string{"url"}, notSetUp},
+		{[]string{"reset-path"}, notSetUp},
+		{[]string{"disable-2fa"}, "no admins: the panel is not set up"},
+		{[]string{"disable-2fa", "--bogus"}, "flag provided but not defined: -bogus"},
+	} {
+		if out, _, err := run(c.args...); err == nil || !strings.Contains(err.Error(), c.want) || out != "" {
+			t.Errorf("admin %v: %v, stdout %q", c.args, err, out)
+		}
+	}
+	last := func() db.AuditLog {
+		t.Helper()
+		rows, err := st.Q.ListAudit(ctx, db.ListAuditParams{BeforeID: 1 << 62, Lim: 1})
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("activity log: %+v %v", rows, err)
+		}
+		return rows[0]
+	}
+	// A new link is saved before the panel's address is read.
+	if e := last(); e.Action != "cli.reset_path" {
+		t.Fatalf("the reset of the link is not in the activity log: %+v", e)
+	}
+
+	set := settings.New(st.Q)
+	args := []string{"--public-host", "203.0.113.10", "--port", "21355", "--username", "owner", "--admin-path", "OldSecretPath123", "--password-stdin"}
+	if err := bootstrap(ctx, st, set, config.Config{}, args, strings.NewReader("correct-horse-battery\n"), io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if out, errOut, err := run("url"); err != nil || out != "https://203.0.113.10:21355/OldSecretPath123/\n" || errOut != "Login: owner\n" {
+		t.Fatalf("url: %v, stdout %q, stderr %q", err, out, errOut)
+	}
+	out, errOut, err := run("reset-path")
+	path, perr := set.String(ctx, settings.KeyAdminPath)
+	if err != nil || perr != nil || path == "OldSecretPath123" || errOut != "" ||
+		out != "New link (the old one stops working within 5 seconds):\nhttps://203.0.113.10:21355/"+path+"/\n" {
+		t.Fatalf("reset-path: %v %v, stdout %q, stderr %q", err, perr, out, errOut)
+	}
+	if e := last(); e.Action != "cli.reset_path" || e.TargetID.Valid {
+		t.Fatalf("activity log: %+v", e)
+	}
+
+	a, err := st.Q.GetAdminByUsername(ctx, "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Q.SetAdminTOTP(ctx, db.SetAdminTOTPParams{TotpSecret: sql.NullString{String: "JBSWY3DPEHPK3PXP", Valid: true}, ID: a.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := run("disable-2fa", "--username", "nobody"); err == nil || err.Error() != `no admin "nobody"` {
+		t.Fatalf("an unknown admin: %v", err)
+	}
+	if out, errOut, err := run("disable-2fa", "--username", "Owner"); err != nil || out != "2FA is off for owner.\n" || errOut != "" {
+		t.Fatalf("disable-2fa: %v, stdout %q, stderr %q", err, out, errOut)
+	}
+	if a, err := st.Q.GetAdmin(ctx, a.ID); err != nil || a.TotpSecret.Valid {
+		t.Fatalf("2FA stays on: %+v %v", a, err)
+	}
+	if e := last(); e.Action != "cli.disable_2fa" || e.TargetType.String != "admin" || e.TargetID.String != "owner" {
+		t.Fatalf("activity log: %+v", e)
+	}
+
+	// With several admins the link goes without a login, and disable-2fa wants a name.
+	if _, err := st.Q.CreateAdmin(ctx, db.CreateAdminParams{Username: "second", PasswordHash: a.PasswordHash, CreatedAt: time.Now().Unix()}); err != nil {
+		t.Fatal(err)
+	}
+	if out, errOut, err := run("url"); err != nil || out != "https://203.0.113.10:21355/"+path+"/\n" || errOut != "" {
+		t.Fatalf("url with two admins: %v, stdout %q, stderr %q", err, out, errOut)
+	}
+	if _, _, err := run("disable-2fa"); err == nil || err.Error() != "there are several admins: pass --username" {
+		t.Fatalf("disable-2fa with two admins: %v", err)
+	}
+}
+
+// osOutput runs f with os.Stdout and os.Stderr going to files and says what it wrote to
+// each: the admin subcommands write to the process's own, which the host script reads.
+func osOutput(t *testing.T, f func() error) (stdout, stderr string, err error) {
+	t.Helper()
+	dir := t.TempDir()
+	outFile, err := os.Create(filepath.Join(dir, "stdout"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer outFile.Close()
+	errFile, err := os.Create(filepath.Join(dir, "stderr"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer errFile.Close()
+	was, wasErr := os.Stdout, os.Stderr
+	os.Stdout, os.Stderr = outFile, errFile
+	defer func() { os.Stdout, os.Stderr = was, wasErr }()
+	ran := f()
+	out, err := os.ReadFile(outFile.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	errOut, err := os.ReadFile(errFile.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out), string(errOut), ran
 }
