@@ -167,3 +167,13 @@ After expiry, subscribers can refresh their existing subscription link to get th
 The node permits TCP on port 443 to Telegram addresses and the approved HTTPS hostnames. The subscription page is reachable on its configured HTTPS port. The list includes YooKassa and CryptoBot domains. Add the exact hostnames your payment flow uses, including bank confirmation pages. Test the checkout in the app your subscribers use. The node blocks UDP and other destinations and accounts for renewal traffic separately.
 
 The renewal profile keeps the panel's routing mode. With **Russian sites direct**, Russian checkout and bank pages bypass the tunnel, while Telegram and everything else go through the node. From the node, renewal traffic leaves the same way as the selected inbound's traffic: through its cascade or WARP, if it has one.
+
+## SMProxy import link encryption
+
+In **Settings → Subscription → SMProxy**, choose **Off — ordinary link** (the default) or **crypt2**. The administrator saves this choice; API: `PATCH /api/v1/settings` with `{"smproxy_crypt":"off"}` or `{"smproxy_crypt":"crypt2"}`. This setting is session-only, not writable by API keys.
+
+`crypt2` changes only the SMProxy Add link on the subscription page, including the Mini App browser handoff, to `smproxy://crypt2/…`. Other apps, the subscription URL and response format, HWID and access rules are unchanged. The ordinary page URL remains available: this is convenient encrypted import, not DRM or provider authentication.
+
+The panel encrypts locally with SMProxy's published public key: RSA-3072 OAEP SHA-256/MGF1 SHA-256 wraps a random AES-256-GCM key; nonce12 and AAD `SMProxy crypt2`. The envelope is `kid8 + wrapped384 + nonce12 + ciphertext + tag16`, unpadded base64url. Every encoding uses fresh randomness. No private app key or external encryption service is used. Format/key reference: [SMProxy](https://docs.smproxy.io/en/dev-docs/deep-links-smproxy/).
+
+`/<token>/info` supplies `smproxy_link` only when enabled. An encoding failure supplies an empty field: the page hides only the SMProxy Add button, without downgrading crypt2 to a plain import or failing the subscription. Turning encryption off omits the field and restores ordinary import.

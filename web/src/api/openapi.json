@@ -11511,6 +11511,13 @@
             ],
             "type": "string"
           },
+          "smproxy_crypt": {
+            "enum": [
+              "off",
+              "crypt2"
+            ],
+            "type": "string"
+          },
           "sub_announce": {
             "description": "До 10 строк: страница подписки и Mini App показывают их с переносами; INCY, Mikan, Kabosu и SMProxy получают до 5 строк, другие приложения одну строку; в приложения уходит до 200 символов",
             "maxLength": 1000,
@@ -15732,6 +15739,14 @@
             ],
             "type": "string"
           },
+          "smproxy_crypt": {
+            "description": "Кнопка SMProxy: off — обычная ссылка, crypt2 — локальное шифрование ссылки импорта публичным ключом SMProxy; без внешнего сервиса. Не шифрует ответ подписки",
+            "enum": [
+              "off",
+              "crypt2"
+            ],
+            "type": "string"
+          },
           "sub_announce": {
             "description": "Объявление над профилем в приложениях (заголовок announce): Happ и v2RayTun показывают его под названием подписки; пусто — нет. Те же переменные, что в sub_title",
             "type": "string"
@@ -15849,6 +15864,7 @@
           "sub_payment_access",
           "sub_inactive_server",
           "sub_inactive_text",
+          "smproxy_crypt",
           "sub_xray_json",
           "sub_log_days",
           "site_template",

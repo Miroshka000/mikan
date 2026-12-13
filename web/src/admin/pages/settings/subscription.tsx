@@ -221,8 +221,20 @@ export function InactiveCard({ s }: { s: Schemas["SettingsView"] }) {
   );
 }
 
-// What the apps show besides the servers: an announcement for every app that reads one,
-// and the brand for the apps that read operator headers (ClashFest, SlothClash).
+// Explicit local-only encryption of the SMProxy import button; ordinary links stay default.
+export function SMProxyCard({ s }: { s: Schemas["SettingsView"] }) {
+  const save = useSaveSettings();
+  return (
+    <section className="card glass reveal">
+      <CardHead title="SMProxy" sub={t("settings.smproxyCryptHint")} />
+      <Field label={t("settings.smproxyCrypt")} error={fieldErrors(save.error).smproxy_crypt}>
+        <Select aria-label={t("settings.smproxyCrypt")} value={s.smproxy_crypt} disabled={save.isPending} onChange={(e) => save.mutate({ smproxy_crypt: e.target.value as "off" | "crypt2" })}><option value="off">{t("settings.smproxyPlain")}</option><option value="crypt2">crypt2</option></Select>
+      </Field>
+    </section>
+  );
+}
+
+// App announcements and operator branding, independent of encrypted import links.
 export function AppsCard({ s }: { s: Schemas["SettingsView"] }) {
   const save = useSaveSettings();
   const { draft: form, setDraft: setForm, dirty, reset } = useDraft(appsForm(s));

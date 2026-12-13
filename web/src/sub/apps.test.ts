@@ -288,3 +288,18 @@ describe("waysToGet", () => {
     expect(waysToGet({ downloads: [], doc: 0 }, published)).toEqual({ sources: [], doc: 0, toggles: false });
   });
 });
+
+describe("SMProxy crypt2 import", () => {
+  const smproxy = app("smproxy://add?url={url_enc}");
+  it("keeps plain imports by default and uses the explicitly provided crypt2 URL", () => {
+    const crypt = "smproxy://crypt2/" + "A".repeat(600);
+    expect(appLink(smproxy, values)).toBe(`smproxy://add?url=${enc(url)}`);
+    expect(appLink(smproxy, { ...values, smproxy: crypt })).toBe(crypt);
+    expect(appLink(app("happ://add/{url}"), { ...values, smproxy: crypt })).toBe(`happ://add/${url}`);
+  });
+  it("never downgrades a failed or invalid encrypted link to plain import", () => {
+    for (const smproxy of ["", "javascript:alert(1)", "happ://crypt5/x", "smproxy://add?url=x", "smproxy://crypt2/a b"]) {
+      expect(appLink(app("smproxy://add?url={url_enc}"), { ...values, smproxy })).toBeNull();
+    }
+  });
+});

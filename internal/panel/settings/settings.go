@@ -161,6 +161,7 @@ const (
 	KeyHappProvider = "happ_provider_id"
 	KeyHappHide     = "happ_hide_settings"
 	KeyHappCrypt    = "happ_crypt"
+	KeySMProxyCrypt = "smproxy_crypt" // empty/off by default; crypt2: local import URL encryption
 	// KeyLegacySubPath is the path of the subscription links of the panel users were
 	// imported from: "sub" for Marzban, PasarGuard and 3x-ui, "api/sub" for Remnawave. The old
 	// tokens lead to the users (legacy_sub_tokens); empty: off.

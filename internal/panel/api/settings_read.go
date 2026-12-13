@@ -53,6 +53,7 @@ func (h *handlers) readTexts(ctx context.Context, v *SettingsView) error {
 	get(settings.KeyHappRouting, &v.HappRouting)
 	get(settings.KeyHappProvider, &v.HappProviderID)
 	get(settings.KeyHappCrypt, &v.HappCrypt)
+	get(settings.KeySMProxyCrypt, &v.SMProxyCrypt)
 	get(settings.KeyPublicHost, &v.PublicHost)
 	get(settings.KeyDomain, &v.Domain)
 	get(settings.KeySubDomain, &v.SubDomain)
@@ -169,6 +170,7 @@ func (h *handlers) readSubPages(ctx context.Context, v *SettingsView) error {
 		return err
 	}
 	v.HappCrypt = cmp.Or(v.HappCrypt, "off")
+	v.SMProxyCrypt = cmp.Or(v.SMProxyCrypt, "off")
 	if v.Brand == "" {
 		v.Brand = "VPN"
 	}

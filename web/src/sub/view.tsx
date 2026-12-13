@@ -258,7 +258,7 @@ export function firstPlatform(config: PageConfig, detected: Platform): Platform 
 
 /** Each platform's apps the page offers (appRows), in the page's order, the admin's texts of them in lang. */
 function platformRows(catalog: AppCatalog, config: PageConfig, lang: TextLang, info: Info, subURL: string): Record<Platform, AppRow[]> {
-  const values = { url: subURL, brand: info.brand, happ: info.happ_link };
+  const values = { url: subURL, brand: info.brand, happ: info.happ_link, smproxy: info.smproxy_link };
   const rows = (k: Platform) => appRows(orderApps(catalog[k], config.apps[k]), info.blocked_apps, values).map((r) => ({ ...r, app: localApp(r.app, lang) }));
   return Object.fromEntries(PLATFORMS.map((k) => [k, rows(k)])) as Record<Platform, AppRow[]>;
 }

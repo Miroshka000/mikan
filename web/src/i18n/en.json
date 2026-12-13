@@ -2719,6 +2719,10 @@
     "addedShared": "«{name}» added behind the shared port 443 (inner {port})"
   },
   "settings": {
+    "smproxyCrypt": "Import link encryption",
+    "smproxyPlain": "Off — ordinary link",
+    "smproxyCryptHint": "Optional crypt2 for the SMProxy Add button. Encrypted locally with the public key; no external service. The subscription response and ordinary page URL remain unchanged.",
+
     "subtitle": "Server address, subscription look and sign-in security",
     "service": "Your service",
     "serviceSub": "Name, server address and support",

@@ -8941,6 +8941,8 @@ export interface components {
             quiet_hour_utc?: number;
             /** @enum {string} */
             site_template?: "" | "maintenance" | "cats" | "custom";
+            /** @enum {string} */
+            smproxy_crypt?: "off" | "crypt2";
             /** @description До 10 строк: страница подписки и Mini App показывают их с переносами; INCY, Mikan, Kabosu и SMProxy получают до 5 строк, другие приложения одну строку; в приложения уходит до 200 символов */
             sub_announce?: string;
             /** @description https://… или tg://… */
@@ -10462,6 +10464,11 @@ export interface components {
              * @enum {string}
              */
             site_template: "" | "maintenance" | "cats" | "custom";
+            /**
+             * @description Кнопка SMProxy: off — обычная ссылка, crypt2 — локальное шифрование ссылки импорта публичным ключом SMProxy; без внешнего сервиса. Не шифрует ответ подписки
+             * @enum {string}
+             */
+            smproxy_crypt: "off" | "crypt2";
             /** @description Объявление над профилем в приложениях (заголовок announce): Happ и v2RayTun показывают его под названием подписки; пусто — нет. Те же переменные, что в sub_title */
             sub_announce: string;
             /** @description Куда ведёт нажатие на объявление */

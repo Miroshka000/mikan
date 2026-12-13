@@ -46,7 +46,8 @@ type Config struct {
 	PaymentInbound db.Inbound
 	// HappCrypt is how the subscription page's Happ button hides the subscription address:
 	// "" plain, HappCryptAPI by Happ's own service, HappCryptLocal by the panel itself.
-	HappCrypt string
+	HappCrypt    string
+	SMProxyCrypt string // empty/off: plain import; crypt2: local SMProxy import URL
 	// Legacy checks the signed links of the panel users were imported from (Legacy).
 	Legacy panelimport.Verifier
 	// Tariffs names the tariffs, for {tariff} in the title and the notices.
@@ -348,6 +349,8 @@ type Info struct {
 	// HappLink is the Happ button's crypt link: the app opens the subscription without
 	// showing its address. Absent: the plain happ://add/ link.
 	HappLink string `json:"happ_link,omitempty"`
+	// Nil: ordinary import. Present but empty: encryption failed; hide only SMProxy Add.
+	SMProxyLink *string `json:"smproxy_link,omitempty"`
 	// BlockedApps are the apps of the page's catalog the admin turned away (apps.Catalog
 	// ids): they would get a stub, so "Connect a device" does not offer them.
 	BlockedApps []string `json:"blocked_apps,omitempty"`
@@ -394,6 +397,13 @@ func (h *Handler) info(ctx context.Context, w http.ResponseWriter, sub *subscrip
 		out.HappLink = link
 	} else {
 		h.warn("happ_link", "subscription: no Happ crypt link", "err", err)
+	}
+	if cfg.SMProxyCrypt != "" && cfg.SMProxyCrypt != "off" {
+		link, err := smproxyLink(cfg, u.SubToken)
+		out.SMProxyLink = &link
+		if err != nil {
+			h.warn("smproxy_link", "subscription: no SMProxy crypt2 link")
+		}
 	}
 	if cfg.Binding {
 		devs, err := h.stateBound(ctx, u.ID, "")

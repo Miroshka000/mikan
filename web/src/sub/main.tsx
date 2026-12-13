@@ -238,7 +238,7 @@ function useOpenRequestedApp(current: Info | null, subURL: string, pub: PagePubl
     launched.current = true;
     history.replaceState(null, "", location.pathname + location.search);
     const app = PLATFORMS.flatMap((k) => pub.catalog[k]).find((a) => a.id === want && !current.blocked_apps?.includes(a.id));
-    const link = app && appLink(app, { url: subURL, brand: current.brand, happ: current.happ_link });
+    const link = app && appLink(app, { url: subURL, brand: current.brand, happ: current.happ_link, smproxy: current.smproxy_link });
     if (link) location.href = link;
   }, [current, subURL, pub]);
 }

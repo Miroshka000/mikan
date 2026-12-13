@@ -221,7 +221,7 @@ func loadTexts(ctx context.Context, d ConfigDeps, cfg *Config) error {
 	}
 	for key, dst := range map[string]*string{settings.KeySubTitle: &cfg.Title, settings.KeyAnnounce: &cfg.Announce, settings.KeyAnnounceURL: &cfg.AnnounceURL,
 		settings.KeyBrandAccent: &cfg.App.Accent, settings.KeyBrandLogo: &cfg.App.LogoURL,
-		settings.KeyHappRouting: &cfg.Happ.Routing, settings.KeyHappProvider: &cfg.Happ.ProviderID, settings.KeyHappCrypt: &cfg.HappCrypt} {
+		settings.KeyHappRouting: &cfg.Happ.Routing, settings.KeyHappProvider: &cfg.Happ.ProviderID, settings.KeyHappCrypt: &cfg.HappCrypt, settings.KeySMProxyCrypt: &cfg.SMProxyCrypt} {
 		if *dst, err = d.Settings.String(ctx, key); err != nil {
 			return err
 		}

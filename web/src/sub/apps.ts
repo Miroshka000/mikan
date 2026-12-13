@@ -57,7 +57,7 @@ function escaped(link: string): string {
 }
 
 /** What an app's link is filled with: the subscription's address, the brand and Happ's crypt link when the panel gives one. */
-export type LinkValues = { url: string; brand: string; happ?: string };
+export type LinkValues = { url: string; brand: string; happ?: string; smproxy?: string };
 
 /**
  * The link that adds the subscription to app: its template with {url} (the address as it
@@ -68,6 +68,9 @@ export type LinkValues = { url: string; brand: string; happ?: string };
 export function appLink(app: Pick<CatalogApp, "link" | "crypt">, v: LinkValues): string | null {
   const scheme = templateScheme(app.link);
   if (!scheme) return null;
+  if (scheme === "smproxy" && v.smproxy !== undefined) {
+    return /^smproxy:\/\/crypt2\/[A-Za-z0-9_-]+$/.test(v.smproxy) ? v.smproxy : null;
+  }
   // The crypt link is the same app's, or none is opened: the plain one would show the
   // address the admin chose to hide.
   if (app.crypt && v.happ) return appScheme(v.happ) === scheme ? escaped(v.happ) : null;

@@ -30,6 +30,7 @@ type SettingsView struct {
 
 	InactiveServer bool   `json:"sub_inactive_server" doc:"Подписка, которая не может подключиться (кончился срок или трафик, отключена), получает вместо серверов записи с объяснением"`
 	InactiveText   string `json:"sub_inactive_text" doc:"Свой текст этих записей: каждая строка — запись, строка длиннее 40 символов продолжается в следующей, до 10 записей; пусто — свой по причине. Переменные как в названии подписки"`
+	SMProxyCrypt   string `json:"smproxy_crypt" enum:"off,crypt2" doc:"Кнопка SMProxy: off — обычная ссылка, crypt2 — локальное шифрование ссылки импорта публичным ключом SMProxy; без внешнего сервиса. Не шифрует ответ подписки"`
 	XrayJSON       bool   `json:"sub_xray_json" doc:"Happ и INCY получают полные конфиги Xray (JSON) вместо ссылок: маршрутизация, DNS и «Авто» панели доходят до них; запрос с ?format= получает свой формат в любом случае"`
 	SubLogDays     int    `json:"sub_log_days" doc:"Сколько дней хранится журнал запросов подписок: время, адрес, приложение, сработавшее правило, ответ; 0 — журнал выключен"`
 	SiteTemplate   string `json:"site_template" enum:",maintenance,cats,custom" doc:"Первая страница по адресу панели для посторонних: пусто — ответ 404, maintenance — технические работы, cats — котики-кликер"`
@@ -118,6 +119,7 @@ type patchSettingsBody = struct {
 
 	InactiveServer  *bool                `json:"sub_inactive_server,omitempty"`
 	InactiveText    *string              `json:"sub_inactive_text,omitempty" maxLength:"400"`
+	SMProxyCrypt    *string              `json:"smproxy_crypt,omitempty" enum:"off,crypt2"`
 	XrayJSON        *bool                `json:"sub_xray_json,omitempty"`
 	SubLogDays      *int                 `json:"sub_log_days,omitempty" minimum:"0" maximum:"90"`
 	SiteTemplate    *string              `json:"site_template,omitempty" enum:",maintenance,cats,custom"`

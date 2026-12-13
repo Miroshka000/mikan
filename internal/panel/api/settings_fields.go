@@ -106,6 +106,12 @@ var settingFields = []settingField{
 		}
 		return settings.Set(ctx, set, settings.KeyHappCrypt, v)
 	}),
+	custom("smproxy_crypt", true, func(b *patchSettingsBody) *string { return b.SMProxyCrypt }, func(ctx context.Context, set *settings.Settings, v string) error {
+		if v == "off" {
+			v = ""
+		}
+		return settings.Set(ctx, set, settings.KeySMProxyCrypt, v)
+	}),
 	// Who the panel's and the nodes' certificates come from, and the account's secret.
 	text("acme_ca", settings.KeyACMECA, true, func(b *patchSettingsBody) *string { return b.ACMECA }),
 	text("acme_email", settings.KeyACMEEmail, true, func(b *patchSettingsBody) *string { return b.ACMEEmail }),

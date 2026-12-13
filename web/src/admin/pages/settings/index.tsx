@@ -21,7 +21,7 @@ import { AccessCard, ApiCard, CertificateCard, LoginCard, SessionsCard } from ".
 import { SalesCard } from "./sales";
 import { SecurityPresetsCard, TLSFragmentCard } from "./security-presets";
 import { SupportCard } from "./support";
-import { AppsCard, DevicesCard, InactiveCard, PaymentAccessCard, SubPortCard, SubscriptionCard, XrayJSONCard } from "./subscription";
+import { AppsCard, DevicesCard, InactiveCard, PaymentAccessCard, SubPortCard, SubscriptionCard, XrayJSONCard, SMProxyCard } from "./subscription";
 import { SubDomainCard } from "./sub-domain";
 import { SiteCard } from "./site";
 import { HappCard } from "./happ";
@@ -122,6 +122,7 @@ export function SettingsPage() {
                     <DevicesCard s={s} />
                     <AppsCard s={s} />
                     <HappCard s={s} />
+                    <SMProxyCard s={s} />
                     <SubscriptionCard s={s} />
                     <InactiveCard s={s} />
                     <PaymentAccessCard s={s} />
