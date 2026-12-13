@@ -136,9 +136,17 @@ function BoundDeviceRow({ d, onPick }: { d: BoundDevice; onPick: (pick: DevicePi
         <div className="truncate text-[13px] font-medium" title={name}>
           {name}
         </div>
-        <div className="truncate text-xs text-[var(--ink-500)]">
-          {meta ? `${meta} · ` : ""}
-          {d.online ? <span className="text-[var(--leaf-700)]">{t("users.onlineNow")}</span> : ago(d.last_seen)}
+        {/* The model and the app give way, whether it is online now stays whole. */}
+        <div className="flex min-w-0 text-xs text-[var(--ink-500)]">
+          {meta ? (
+            <span className="min-w-0 truncate" title={meta}>
+              {meta}
+            </span>
+          ) : null}
+          <span className="shrink-0 whitespace-nowrap">
+            {meta ? "\u00a0· " : ""}
+            {d.online ? <span className="text-[var(--leaf-700)]">{t("users.onlineNow")}</span> : ago(d.last_seen)}
+          </span>
         </div>
         <div className="truncate text-xs text-[var(--ink-500)]">
           {d.last_ip

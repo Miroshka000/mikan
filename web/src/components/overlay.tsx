@@ -2,8 +2,9 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useId, useState, type FormEvent, type ReactNode } from "react";
+import { useId, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { t } from "../i18n";
+import { clampWidth, DRAWER_WIDE, keepWidth, keyWidth, readWidth, widest } from "../lib/drawer-width";
 import { confirmActionOptions, type ConfirmDone } from "./confirm-action";
 import { useToast } from "./toast";
 import { Button, Field } from "./ui";
@@ -19,6 +20,7 @@ export function Drawer({
   children,
   footer,
   wide,
+  resizable,
   titleAction,
   layoutScroll,
 }: {
@@ -35,10 +37,13 @@ export function Drawer({
   footer?: ReactNode;
   /** A record's card with many sections: a little wider than a form. */
   wide?: boolean;
+  /** A wide drawer the admin may drag wider by its left edge, the width kept in this browser under this name. */
+  resizable?: string;
   /** The body holds items that move under the pointer (a list dragged into order): motion measures its scroll. */
   layoutScroll?: boolean;
 }) {
   const reduce = useReducedMotion();
+  const [width, setWidth] = useState(() => (wide && resizable ? readWidth(resizable) : null));
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <AnimatePresence onExitComplete={onClosed}>
@@ -50,11 +55,13 @@ export function Drawer({
             <Dialog.Content asChild forceMount aria-describedby={undefined} onEscapeKeyDown={keepOpenForLocalEscape}>
               <motion.aside
                 className={wide ? "drawer wide glass-strong" : "drawer glass-strong"}
+                style={width ? ({ "--drawer-w": `${width}px` } as CSSProperties) : undefined}
                 initial={reduce ? { opacity: 0 } : { x: "110%" }}
                 animate={reduce ? { opacity: 1 } : { x: 0 }}
                 exit={reduce ? { opacity: 0 } : { x: "110%" }}
                 transition={{ type: "spring", stiffness: 380, damping: 40 }}
               >
+                {wide && resizable ? <DrawerEdge name={resizable} width={width ?? DRAWER_WIDE} setWidth={setWidth} /> : null}
                 <header className="dr-head">
                   {lead}
                   <div className="dr-title min-w-0 flex-1">
@@ -94,6 +101,64 @@ export function Drawer({
  * The footer sits outside the <form>, so the button names it by id (`form`). `children` is
  * the submit button's label.
  */
+/**
+ * The left edge of a resizable drawer: dragged, or moved by the arrow keys as a splitter, it
+ * makes the drawer wider; a double click gives the drawer back its own width. What it is left
+ * at is kept once the pointer lets go. On a phone the drawer takes the screen and the edge is
+ * hidden (styles/app.css).
+ */
+function DrawerEdge({ name, width, setWidth }: { name: string; width: number; setWidth: (w: number | null) => void }) {
+  const drag = useRef<{ x: number; from: number; to: number } | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const settle = (w: number | null) => {
+    setWidth(w === null || w <= DRAWER_WIDE ? null : w);
+    keepWidth(name, w);
+  };
+  const stop = () => {
+    if (!drag.current) return;
+    settle(drag.current.to);
+    drag.current = null;
+    setDragging(false);
+  };
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={t("common.drawerWidth")}
+      aria-valuemin={DRAWER_WIDE}
+      aria-valuemax={widest(window.innerWidth)}
+      aria-valuenow={clampWidth(width, window.innerWidth)}
+      tabIndex={0}
+      className="dr-edge"
+      data-dragging={dragging || undefined}
+      title={t("common.drawerWidthHint")}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        // From the width as drawn: a window narrower than the width kept has fitted it.
+        const from = e.currentTarget.parentElement?.getBoundingClientRect().width ?? width;
+        drag.current = { x: e.clientX, from, to: from };
+        setDragging(true);
+      }}
+      onPointerMove={(e) => {
+        if (!drag.current) return;
+        drag.current.to = clampWidth(drag.current.from + drag.current.x - e.clientX, window.innerWidth);
+        setWidth(drag.current.to);
+      }}
+      onPointerUp={stop}
+      onLostPointerCapture={stop}
+      onKeyDown={(e) => {
+        const w = keyWidth(e.key, clampWidth(width, window.innerWidth), window.innerWidth);
+        if (w === null) return;
+        e.preventDefault();
+        settle(w);
+      }}
+      onDoubleClick={() => settle(null)}
+    />
+  );
+}
+
 export function DrawerFooter({
   form,
   onCancel,

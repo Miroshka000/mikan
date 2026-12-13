@@ -43,6 +43,15 @@ function nodes(parent: Node): ReactNode[] {
         <Fragment key={i}>{inner}</Fragment>
       );
     }
+    // A premium emoji: its plain emoji, which is what Telegram shows where the bot may not
+    // use premium ones; the panel cannot draw the premium one itself.
+    if (tag === "tg-emoji") {
+      return (
+        <span key={i} className="tg-emoji" title={t("telegram.md.emojiTitle")}>
+          {inner}
+        </span>
+      );
+    }
     if (tag === "tg-spoiler") {
       return (
         <span key={i} className="tg-spoiler" title={t("telegram.md.spoiler")}>
@@ -107,7 +116,8 @@ export function MarkdownHint() {
           </code>{" "}
         </Fragment>
       ))}
-      <code className="mono">[{t("telegram.md.link")}](https://…)</code> <code className="mono">&gt; {t("telegram.md.quote")}</code>. {t("telegram.md.tail")}
+      <code className="mono">[{t("telegram.md.link")}](https://…)</code> <code className="mono">&gt; {t("telegram.md.quote")}</code>. {t("telegram.md.tail")}.{" "}
+      {t("telegram.md.emoji")} <code className="mono">![👍](tg://emoji?id=…)</code>: {t("telegram.md.emojiHow")}
     </p>
   );
 }

@@ -207,7 +207,9 @@
     "staleData": "Could not refresh, showing the last data received.",
     "crashTitle": "This page broke",
     "crashText": "Something went wrong while showing this page. Reload it, saved data is untouched.",
-    "reload": "Reload the page"
+    "reload": "Reload the page",
+    "drawerWidth": "Window width",
+    "drawerWidthHint": "Drag to make the window wider; double-click for the usual width"
   },
   "nav": {
     "overview": "Overview",
@@ -465,6 +467,7 @@
       "discord_unreachable": "Discord is unreachable from this server. Try again later",
       "tg_buttons": "Up to 20 buttons, built-in ones once each",
       "tg_button_label": "Every button needs a label of up to 40 characters",
+      "tg_button_icon": "A button's premium emoji is a number (id) or a code from the /emoji command",
       "tg_button_url": "A button link is https:// or tg://",
       "tg_button_text": "A page needs a text of up to 3000 characters",
       "tg_text": "A text is longer than 3000 characters",
@@ -3795,10 +3798,10 @@
       "title": "When a subscription does not work",
       "sub": "What a client sees in the app once the term or traffic is over or the subscription is turned off",
       "on": "Show a notice in place of the servers",
-      "onSub": "The client sees one entry that explains it in the app, not a list of servers that do not connect.",
+      "onSub": "The client sees entries that explain it in the app, not a list of servers that do not connect.",
       "offSub": "Now the client sees every server but cannot connect to any.",
       "text": "Own text",
-      "textHint": "Empty: the words by the reason: the term is over, the traffic is used up or the subscription is off. Variables work, up to 120 characters.",
+      "textHint": "Empty: the words by the reason: the term is over, the traffic is used up or the subscription is off. Variables work, up to 400 characters. Each line is an entry of its own, and a line longer than 40 characters goes on in the next: the apps show one line of a name. Up to 10 entries.",
       "placeholder": "⛔ The subscription has ended — renew in @your_bot"
     },
     "site": {
@@ -3846,7 +3849,13 @@
       "on": "Count traffic by site",
       "onSub": "The node works a little harder: the connections go through a counter.",
       "keep": "Keep, days",
-      "keepHint": "Older is removed once a day, 1 to 90."
+      "keepHint": "Older is removed once a day, 1 to 90.",
+      "since": "Collected since {date}.",
+      "none": "Nothing collected yet.",
+      "clear": "Delete collected",
+      "clearTitle": "Delete the traffic by site?",
+      "clearText": "The traffic by site of every subscription is deleted and cannot be restored. If counting is on, it starts again from zero.",
+      "cleared": "Traffic by site deleted"
     },
     "routesLeaveText": "The routing changes are not saved yet and will be lost.",
     "subParts": {
@@ -3857,7 +3866,7 @@
     },
     "subApps": {
       "title": "Apps",
-      "sub": "Which apps get the servers. A blocked app gets one entry with your text in place of the servers, takes no device place and is not offered on the subscription page.",
+      "sub": "Which apps get the servers. A blocked app gets entries with your text in place of the servers, takes no device place and is not offered on the subscription page.",
       "family": {
         "mihomo": "Clash and mihomo",
         "xray": "Xray",
@@ -3879,7 +3888,7 @@
       "textTitle": "Stub text",
       "textSub": "What the owner of a blocked app sees in place of the list of servers.",
       "text": "Text of the entry",
-      "textHint": "One line, up to 200 characters. Name the app to install. Empty: the built-in text that lists the apps still allowed.",
+      "textHint": "Up to 200 characters. Each line is an entry of its own, and a line longer than 40 characters goes on in the next. Name the app to install. Empty: the built-in text that lists the apps still allowed.",
       "textPlaceholder": "This app is not supported, install Happ",
       "preview": "What a blocked app shows"
     },
@@ -3970,7 +3979,7 @@
         "403": "A 403 with no content: the app shows an error.",
         "404": "The usual 404, like the panel's on addresses that are not its own.",
         "serve": "The profile, as without a rule: below you can change the format, add headers or not require a device ID.",
-        "stub": "One entry in place of the servers: \"the app is not supported, install…\". The app gets no keys and takes no device place.",
+        "stub": "Entries of text in place of the servers: \"the app is not supported, install…\". The app gets no keys and takes no device place.",
         "html": "Your page as it is. No script runs on it.",
         "drop": "The connection is closed with no answer: the client sees it cut."
       },
@@ -3998,7 +4007,7 @@
       "skipHwid": "Do not require a device ID",
       "skipHwidSub": "An app with no ID gets its keys even if the panel requires an ID of every app: such devices share one place.",
       "stubText": "Text of the entry",
-      "stubTextHint": "Empty: the built-in text that lists the apps still allowed. Up to 200 characters, one line.",
+      "stubTextHint": "Empty: the built-in text that lists the apps still allowed. Up to 200 characters. Each line is an entry of its own, and a line longer than 40 characters goes on in the next.",
       "page": "Page",
       "pageHint": "HTML as it is, with no scripts: the answer forbids them by its security policy. Characters: {used} of {max}.",
       "dropNote": "The client gets no answer and no code: the connection is just closed.",
@@ -4846,6 +4855,9 @@
     "deleteButton": "Delete “{name}”",
     "sameRow": "same row as the previous one",
     "buttonUrl": "Button link",
+    "buttonIcon": "Premium emoji",
+    "buttonIconLabel": "Premium emoji of the «{name}» button",
+    "buttonIconHint": "Before the label: a number, or a code from the /emoji command in the admin chat. Shows if the bot's owner has Telegram Premium; then take the plain emoji out of the label",
     "pageText": "Page text",
     "pagePlaceholder": "E.g. rules, FAQ, payment details",
     "addLink": "Link button",
@@ -5058,6 +5070,9 @@
       "link": "link",
       "quote": "quote",
       "tail": "Lists are plain text; \\* keeps a star as is",
+      "emoji": "Premium emoji",
+      "emojiHow": "the /emoji command in the admin chat gives the code. They show if the bot's owner has Telegram Premium, everyone else sees the plain emoji",
+      "emojiTitle": "Premium emoji: Telegram shows its picture",
       "preview": "How it arrives in Telegram"
     },
     "reissuedHint": "Sent to the client when you reissue their link in the client card with “Send the new link to Telegram” ticked. {link}: the new link; a text without it gets the link at the end"
@@ -7268,6 +7283,10 @@
         "delete": "Webhook address deleted",
         "rotate": "Webhook secret replaced",
         "test": "Test event sent to a webhook address"
+      },
+      "traffic_detail": {
+        "update": "Traffic by site changed",
+        "clear": "Traffic by site deleted"
       }
     },
     "target": {

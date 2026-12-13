@@ -3889,6 +3889,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/traffic-detail/sites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Удалить собранный трафик по сайтам
+         * @description Всё, что ноды насчитали по сайтам, у всех подписок. Включённая детализация продолжает считать с нуля.
+         */
+        delete: operations["clear-traffic-detail"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/updates": {
         parameters: {
             query?: never;
@@ -7740,6 +7760,8 @@ export interface components {
         MenuButton: {
             /** @enum {string} */
             action: "sub" | "devices" | "connect" | "renew" | "support" | "app" | "url" | "page";
+            /** @description Премиум-эмодзи перед надписью: id или код из команды /emoji в чате администратора. Видно, если у владельца бота Telegram Premium */
+            icon?: string;
             /** @description Постоянный id кнопки */
             id: string;
             label: string;
@@ -9557,7 +9579,7 @@ export interface components {
         PutSubAppsInputBody: {
             /** @description Идентификаторы заблокированных приложений из списка */
             blocked: string[];
-            /** @description Один ряд текста: приложение показывает его вместо серверов */
+            /** @description Текст, который приложение показывает вместо серверов: каждая строка — запись, строка длиннее 40 символов продолжается в следующей, до 10 записей */
             text: string;
         };
         PutSubImageInputBody: {
@@ -10455,9 +10477,9 @@ export interface components {
             sub_group_auto: string;
             /** @description Главная группа в Clash-приложениях */
             sub_group_main: string;
-            /** @description Подписка, которая не может подключиться (кончился срок или трафик, отключена), получает вместо серверов одну запись с объяснением */
+            /** @description Подписка, которая не может подключиться (кончился срок или трафик, отключена), получает вместо серверов записи с объяснением */
             sub_inactive_server: boolean;
-            /** @description Свой текст этой записи; пусто — свой по причине. Переменные как в названии подписки */
+            /** @description Свой текст этих записей: каждая строка — запись, строка длиннее 40 символов продолжается в следующей, до 10 записей; пусто — свой по причине. Переменные как в названии подписки */
             sub_inactive_text: string;
             /** @description Установка или обновление внешнего mikan-sub. Добавьте --domain с доменом подписок */
             sub_install_command?: string;
@@ -10676,9 +10698,9 @@ export interface components {
         };
         SubAppsView: {
             apps: components["schemas"]["SubAppView"][];
-            /** @description Что увидит заблокированное приложение: свой текст или встроенный на языке панели */
+            /** @description Что увидит заблокированное приложение: свой текст или встроенный на языке панели, по записи на строку */
             preview: string;
-            /** @description Свой текст записи заблокированного приложения; пусто — встроенный */
+            /** @description Свой текст записей заблокированного приложения; пусто — встроенный */
             text: string;
         };
         SubDocBody: {
@@ -10967,7 +10989,7 @@ export interface components {
              * @description Шаблон подписки, из которого собран профиль; 0 — встроенный профиль
              */
             template: number;
-            /** @description Текст заглушки */
+            /** @description Текст заглушки, по записи на строку */
             text: string;
         };
         SubRulesView: {
@@ -11605,6 +11627,11 @@ export interface components {
             days: number;
             /** @description Ноды считают трафик подписок по сайтам */
             enabled: boolean;
+            /**
+             * Format: date-time
+             * @description С какого дня (UTC) хранится собранное; нет поля — ничего не собрано
+             */
+            since?: string;
         };
         TrafficOutputBody: {
             points: components["schemas"]["TrafficPoint"][];
@@ -21820,6 +21847,35 @@ export interface operations {
                 "application/json": components["schemas"]["PutTrafficDetailInputBody"];
             };
         };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrafficDetailView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "clear-traffic-detail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description OK */
             200: {

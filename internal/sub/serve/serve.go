@@ -111,8 +111,9 @@ type Config struct {
 	// Lang is the panel's default language, "" when unset: default group names and the
 	// notices in place of servers are in it.
 	Lang string
-	// InactiveServer: a subscription that cannot connect gets one notice in place of its
-	// servers (stub.go), InactiveText its words ("": the built-in ones by state).
+	// InactiveServer: a subscription that cannot connect gets a notice in place of its
+	// servers (stub.go), InactiveText its words, an entry a line ("": the built-in ones by
+	// state).
 	InactiveServer bool
 	InactiveText   string
 	// Responses decides a request by its headers before anything is made for it: the apps

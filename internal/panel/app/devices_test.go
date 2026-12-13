@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -65,22 +64,18 @@ func TestDeviceBindingOverHTTP(t *testing.T) {
 		}
 	}
 	resp, links := fetch("fourth-0123456789")
-	if resp.Header.Get("X-Hwid-Max-Devices-Reached") != "true" || !strings.Contains(links, "127.0.0.1:1") || strings.Count(links, "://") != 1 {
+	if resp.Header.Get("X-Hwid-Max-Devices-Reached") != "true" || !onlyStub(links) {
 		t.Fatalf("a fourth device gets the stub: %v %q", resp.Header, links)
 	}
 	// The stub's name is the notice the app shows; it is in the panel's language.
-	notice := func(links string) string {
-		name, _ := url.PathUnescape(links[strings.LastIndex(links, "#")+1:])
-		return name
-	}
-	if n := notice(links); !strings.HasPrefix(n, "⛔ Все места") {
+	if n := stubNotice(links); !strings.HasPrefix(n, "⛔ Все места") {
 		t.Fatalf("notice without a language: %q", n)
 	}
 	if err := settings.Set(ctx, set, settings.KeyDefaultLang, "en"); err != nil {
 		t.Fatal(err)
 	}
-	if _, links := fetch("fourth-0123456789"); !strings.HasPrefix(notice(links), "⛔ All device places are taken") {
-		t.Fatalf("notice in English: %q", notice(links))
+	if _, links := fetch("fourth-0123456789"); !strings.HasPrefix(stubNotice(links), "⛔ All device places are taken") {
+		t.Fatalf("notice in English: %q", stubNotice(links))
 	}
 
 	resp, body := h.do(http.MethodGet, sub+"/info", nil, nil)
@@ -124,8 +119,8 @@ func TestDeviceBindingOverHTTP(t *testing.T) {
 		t.Fatalf("the rules on the page: %+v %s", rules, body)
 	}
 	// The unbound phone, its app still open, asks again: it waits out the pause, told so.
-	if resp, links := fetch("phone-0123456789"); resp.StatusCode != http.StatusOK || !strings.Contains(links, "127.0.0.1:1") || notice(links) != "⏸ This device was unbound — it can connect again in 24 h" {
-		t.Fatalf("the unbound phone comes back at once: %q", notice(links))
+	if resp, links := fetch("phone-0123456789"); resp.StatusCode != http.StatusOK || !strings.Contains(links, "127.0.0.1:1") || stubNotice(links) != "⏸ This device was unbound — it can connect again in 24 h" {
+		t.Fatalf("the unbound phone comes back at once: %q", stubNotice(links))
 	}
 
 	if resp, _ := h.login(password, ""); resp.StatusCode != http.StatusOK {
@@ -203,8 +198,8 @@ func TestDeviceBindingOverHTTP(t *testing.T) {
 	if resp, _ := h.do(http.MethodPost, third, nil, map[string]string{"Sec-Fetch-Site": "same-origin"}); resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("one of three a week: %d", resp.StatusCode)
 	}
-	if _, links := fetch("tablet-0123456789"); notice(links) != "⏸ This device was unbound — only the administrator can let it connect again" {
-		t.Fatalf("the never stub: %q", notice(links))
+	if _, links := fetch("tablet-0123456789"); stubNotice(links) != "⏸ This device was unbound — only the administrator can let it connect again" {
+		t.Fatalf("the never stub: %q", stubNotice(links))
 	}
 	resp, body = h.do(http.MethodGet, "/"+adminPath+"/api/v1/users/"+strconv.FormatInt(u.ID, 10)+"/device-bans", nil, nil)
 	if !strings.Contains(string(body), `"forever":true`) || strings.Contains(string(body), "9999") {

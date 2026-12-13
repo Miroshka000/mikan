@@ -63,8 +63,20 @@ The bot's texts, button pages and broadcasts take Markdown:
 | `> quote` at the start of a line | a quote |
 | `# Heading` | a bold line |
 | `[text](https://…)` | a link: https, http or tg |
+| `![👍](tg://emoji?id=…)` | a premium emoji |
 
 Lists are written as plain text. A backslash keeps a mark as is: `\*`. Variables like `{name}` are filled in after the formatting, so a name with stars or tags stays text. Unpaired marks and links to other addresses stay as written, and if Telegram still refuses a message, the bot sends it without formatting. Older texts without markup look as before. Under the field you edit you see how the message arrives in Telegram.
+
+### Premium emoji
+
+From 0.5.4.0 the bot's texts and the main menu's buttons can carry custom emoji from Telegram's sets. Telegram shows them only if the bot's owner has Telegram Premium (or the bot has a username bought on Fragment); everyone else sees the plain emoji the code holds. In a channel Telegram always shows the plain emoji.
+
+The bot itself gives an emoji's code: connect the [admin chat](/mikan/en/operations/alerts/) and send the bot `/emoji` there with the premium emoji you need, in one message. The bot answers with a line for each: a code like `![👍](tg://emoji?id=5368324170671202286)` for a text and a number for a button.
+
+- **In a text**, paste the code where the emoji goes. The preview marks such an emoji: the panel shows its plain one.
+- **On a button**, paste the number or the whole code into the **Premium emoji** field under the button's label. The emoji goes before the label, so take the plain emoji out of the label. The renewal and subscription page buttons of the notices get the same emoji.
+
+If Telegram does not take an emoji (a wrong number, say), the bot sends the message with the plain emoji instead of not at all.
 
 ## Notifications
 

@@ -84,7 +84,8 @@ type Action struct {
 	// SkipHWID gives a device that sends no id keys all the same, whatever the panel
 	// requires of devices (serve).
 	SkipHWID bool `json:"skip_hwid,omitempty"`
-	// Text is the words of the stub's entry (stub); empty: the built-in ones.
+	// Text is the words of the stub's entries (stub), an entry a line (serve.StubLines); empty:
+	// the built-in ones.
 	Text string `json:"text,omitempty" maxLength:"200"`
 	// HTML is the page (html), shown as it is, with no scripts: the answer carries a
 	// policy that forbids them, so a page cannot be turned against the subscriber.

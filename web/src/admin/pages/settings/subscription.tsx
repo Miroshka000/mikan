@@ -172,8 +172,9 @@ export function SubscriptionCard({ s }: { s: Schemas["SettingsView"] }) {
   );
 }
 
-// A subscription that cannot connect (its term or traffic over, turned off) gets one notice
-// in place of its servers: the built-in words by what happened, or the admin's own.
+// A subscription that cannot connect (its term or traffic over, turned off) gets a notice in
+// place of its servers: the built-in words by what happened, or the admin's own, an entry of
+// the app's list a line (serve.StubLines).
 export function InactiveCard({ s }: { s: Schemas["SettingsView"] }) {
   const save = useSaveSettings();
   const { draft: text, setDraft: setText, dirty, reset } = useDraft(s.sub_inactive_text);
@@ -202,7 +203,7 @@ export function InactiveCard({ s }: { s: Schemas["SettingsView"] }) {
               hint={unknown.length ? `${t("settings.inactive.textHint")} ${t("settings.unknownVars", { vars: unknown.join(" ") })}` : t("settings.inactive.textHint")}
               error={errors.sub_inactive_text}
             >
-              <input id="s-inactive-text" className="input" value={text} onChange={(e) => setText(e.target.value)} maxLength={120} placeholder={t("settings.inactive.placeholder")} aria-invalid={!!errors.sub_inactive_text} />
+              <textarea id="s-inactive-text" className="input min-h-[72px]" rows={3} value={text} onChange={(e) => setText(e.target.value)} maxLength={400} placeholder={t("settings.inactive.placeholder")} aria-invalid={!!errors.sub_inactive_text} />
             </Field>
             <div className="-mt-1 mb-3 flex flex-wrap items-center gap-2" role="group" aria-label={t("settings.titleVars")}>
               <span className="text-xs text-[var(--ink-500)]">{t("settings.titleVars")}</span>

@@ -104,6 +104,13 @@ fn note(tx: &Sender<Event>, s: Step, text: impl Into<String>) {
 fn run(plan: &Plan, tx: &Sender<Event>) -> StepResult<()> {
     let node = plan.node();
     step(tx, Step::Packages, || wait_packages(tx))?;
+    step(tx, Step::Clock, || {
+        let mut log = |l: &str| {
+            let _ = tx.send(Event::Log(l.to_owned()));
+        };
+        note(tx, Step::Clock, crate::timesync::ensure(&mut log));
+        Ok(())
+    })?;
     step(tx, Step::Docker, || ensure_docker(plan, tx))?;
     let (image, version) = step(tx, Step::Image, || prepare_images(plan, tx))?;
 

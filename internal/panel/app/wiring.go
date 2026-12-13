@@ -323,6 +323,7 @@ func (w *wiring) upkeep() {
 	if p.NodeUpdates != nil {
 		p.Alerts.WatchNodeUpdates(p.NodeUpdates)
 	}
+	deps.LoginLocked = p.tellAdminOfLockout
 	// The server's name in a backup's file name: its domain, else its address.
 	serverName := func(ctx context.Context) string {
 		if d, err := set.String(ctx, settings.KeyDomain); err == nil && d != "" {

@@ -227,7 +227,7 @@ Which apps get the format:
 - **An app a response rule names**: a rule can force the `xray` format.
 - **A client of an old link** of a panel the users were imported from, if the client type after the token is `v2ray-json`, `v2ray_json`, `xray-json`, `xray_json` or `json`, for example `/sub/<token>/v2ray-json`. On such links the type is the format: `clash`, `clash-meta`, `clash_meta`, `clashmeta`, `mihomo` and `stash` give Clash; `v2ray`, `links`, `links-base64`, `links_base64`, `base64`, `xray-base64` and `xray_base64` give links; a type mikan has no format for (`sing-box`, for example) is left to `User-Agent`. An explicit `?format=` on the same link wins. More about old links is in [Import](/mikan/en/operations/import/).
 
-The other Xray apps (v2RayTun, v2rayNG, v2rayN and the like) get links until the format is checked on them. A notice in place of the servers goes out as links in this format too (see [below](#a-notice-in-place-of-the-servers)): one placeholder server needs no routing. Of the headers of a profile, `Content-Disposition` and `X-Mikan-Groups` do not go with this format.
+The other Xray apps (v2RayTun, v2rayNG, v2rayN and the like) get links until the format is checked on them. A notice in place of the servers goes out as links in this format too (see [below](#a-notice-in-place-of-the-servers)): placeholder servers need no routing. Of the headers of a profile, `Content-Disposition` and `X-Mikan-Groups` do not go with this format.
 
 ### Splitting the TLS handshake
 
@@ -401,7 +401,7 @@ http-auth-mode: auto
 
 ### A notice in place of the servers
 
-When there are no keys or the profile is empty, the panel answers `200` with a profile in the same format (links, for the Xray format) that holds one placeholder server: its name explains the reason (in the panel's language) and shows where the servers would be. The headers of the term, traffic, page, announcement, branding and Happ and the client group's own headers are the same as in an ordinary answer (`routing` only with the notice that the app has nothing to run), `Content-Type` follows the format, and `Content-Disposition`, `X-Mikan-Groups` and `X-Mikan-Sections` are absent. The binding headers of the table above are added to them.
+When there are no keys or the profile is empty, the panel answers `200` with a profile in the same format (links, for the Xray format) that holds placeholder servers: their names explain the reason (in the panel's language) and show where the servers would be. The text is split into entries, a server each, so that the app shows it whole instead of cutting it: a line of the text starts a new entry, a line longer than 40 characters goes on in the next, and there are at most 10 entries. Entries that read the same differ by an invisible character at the end, as the apps take no two servers of one name. The headers of the term, traffic, page, announcement, branding and Happ and the client group's own headers are the same as in an ordinary answer (`routing` only with the notice that the app has nothing to run), `Content-Type` follows the format, and `Content-Disposition`, `X-Mikan-Groups` and `X-Mikan-Sections` are absent. The binding headers of the table above are added to them.
 
 | Reason | Additional headers |
 |---|---|

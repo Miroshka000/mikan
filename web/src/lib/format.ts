@@ -76,6 +76,12 @@ export function dateLong(iso: string): string {
   return df({ day: "numeric", month: "long", year: "numeric" }, "long").format(new Date(iso));
 }
 
+/** A day the panel counts in UTC (the sites by day) as "11 декабря 2026 г.": the day itself,
+ * whatever the browser's time zone. */
+export function utcDay(iso: string): string {
+  return df({ day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }, "utcday").format(new Date(iso));
+}
+
 /** A moment as "21 октября, 14:05": a certificate's term, when an order may go again. */
 export function dateTime(iso: string): string {
   return df({ day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", hour12: false }, "datetime").format(new Date(iso));

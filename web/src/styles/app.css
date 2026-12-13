@@ -338,6 +338,8 @@
   .tg-bubble blockquote { margin: 4px 0; padding: 0 0 0 8px; border-left: 3px solid #2481cc; }
   .tg-spoiler { border-radius: 4px; background: rgba(15, 20, 25, 0.16); color: transparent; transition: color 0.15s; }
   .tg-spoiler:hover { color: inherit; }
+  /* A premium emoji, drawn as its plain one: a soft mark says Telegram shows its own picture. */
+  .tg-emoji { border-radius: 6px; padding: 0 1px; background: rgba(255, 196, 0, 0.22); box-shadow: 0 0 0 1px rgba(255, 196, 0, 0.45); }
   .tg-keyboard { margin-top: 4px; display: flex; flex-direction: column; gap: 4px; }
   .tg-row { display: flex; gap: 4px; }
   .tg-btn { flex: 1; min-width: 0; border-radius: 10px; background: rgba(40, 60, 30, 0.28); color: #fff; font-size: 12px; font-weight: 500; line-height: 16px; padding: 8px; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -352,7 +354,15 @@
   /* drawer */
   .scrim { position: fixed; inset: 0; background: var(--scrim); z-index: 40; }
   .drawer { position: fixed; top: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); width: min(480px, calc(100vw - 32px)); border-radius: var(--r-xl); z-index: 50; display: flex; flex-direction: column; overflow: hidden; }
-  .drawer.wide { width: min(560px, calc(100vw - 32px)); }
+  .drawer.wide { width: min(var(--drawer-w, 560px), calc(100vw - 32px)); }
+  /* The left edge of a drawer the admin drags wider (components/overlay.tsx DrawerEdge): a grip
+     shows under the pointer and on focus. A phone's drawer takes the screen already. */
+  .dr-edge { position: absolute; top: 0; bottom: 0; left: 0; z-index: 2; width: 10px; cursor: ew-resize; touch-action: none; user-select: none; }
+  .dr-edge::after { content: ""; position: absolute; top: 50%; left: 3px; width: 4px; height: 48px; margin-top: -24px; border-radius: 2px; background: var(--ink-300); opacity: 0; transition: opacity 0.15s; }
+  .dr-edge:hover::after, .dr-edge[data-dragging]::after { opacity: 1; }
+  .dr-edge:focus-visible { outline: none; }
+  .dr-edge:focus-visible::after { opacity: 1; background: var(--mikan-600); }
+  @media (max-width: 640px) { .dr-edge { display: none; } }
   .dr-head { display: flex; align-items: flex-start; gap: 16px; padding: 20px 20px 16px; border-bottom: 1px solid var(--hairline); }
   .dr-title h2 { font: 500 20px/28px var(--font-display-stack); letter-spacing: -0.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dr-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 8px; font-size: 12px; color: var(--ink-500); }

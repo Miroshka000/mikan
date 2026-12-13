@@ -87,8 +87,10 @@ type Panel struct {
 	users     *domain.Users // the housekeeping moves their lifecycle on (maintain)
 	ipLimit   *auth.Limiter
 	userLimit *auth.Limiter
-	now       func() time.Time
-	log       *slog.Logger
+	// lockouts holds back the notices of locked sign-ins that come close together.
+	lockouts lockouts
+	now      func() time.Time
+	log      *slog.Logger
 }
 
 type Options struct {

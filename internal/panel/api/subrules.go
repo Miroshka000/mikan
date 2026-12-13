@@ -36,8 +36,8 @@ type SubAppView struct {
 
 type SubAppsView struct {
 	Apps    []SubAppView `json:"apps"`
-	Text    string       `json:"text" doc:"Свой текст записи заблокированного приложения; пусто — встроенный"`
-	Preview string       `json:"preview" doc:"Что увидит заблокированное приложение: свой текст или встроенный на языке панели"`
+	Text    string       `json:"text" doc:"Свой текст записей заблокированного приложения; пусто — встроенный"`
+	Preview string       `json:"preview" doc:"Что увидит заблокированное приложение: свой текст или встроенный на языке панели, по записи на строку"`
 }
 
 type subAppsOutput struct{ Body SubAppsView }
@@ -45,7 +45,7 @@ type subAppsOutput struct{ Body SubAppsView }
 type putSubAppsInput struct {
 	Body struct {
 		Blocked []string `json:"blocked" maxItems:"64" doc:"Идентификаторы заблокированных приложений из списка"`
-		Text    string   `json:"text" maxLength:"200" doc:"Один ряд текста: приложение показывает его вместо серверов"`
+		Text    string   `json:"text" maxLength:"200" doc:"Текст, который приложение показывает вместо серверов: каждая строка — запись, строка длиннее 40 символов продолжается в следующей, до 10 записей"`
 	}
 }
 
@@ -97,7 +97,7 @@ type SubRuleTest struct {
 	Format   string        `json:"format" doc:"Формат профиля или заглушки; пусто, когда профиля в ответе нет"`
 	Headers  []apps.Header `json:"headers" doc:"Заголовки, которые добавляет правило"`
 	SkipHWID bool          `json:"skip_hwid"`
-	Text     string        `json:"text" doc:"Текст заглушки"`
+	Text     string        `json:"text" doc:"Текст заглушки, по записи на строку"`
 	Template int64         `json:"template" doc:"Шаблон подписки, из которого собран профиль; 0 — встроенный профиль"`
 }
 

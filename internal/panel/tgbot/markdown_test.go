@@ -55,6 +55,13 @@ func TestMarkdownHTML(t *testing.T) {
 		{"**a `**` b**", "<b>a <code>**</code> b</b>"},
 		{"**a\nb**", "<b>a\nb</b>"},
 		{"> **x** [y](https://e.com)", `<blockquote><b>x</b> <a href="https://e.com">y</a></blockquote>`},
+		// Premium emoji, Telegram's own Markdown: the plain emoji stays inside for whoever
+		// cannot see it; inside marks and links too, never inside code.
+		{"![👍](tg://emoji?id=5368324170671202286) Hi", `<tg-emoji emoji-id="5368324170671202286">👍</tg-emoji> Hi`},
+		{"**![🔥](tg://emoji?id=1)hot**", `<b><tg-emoji emoji-id="1">🔥</tg-emoji>hot</b>`},
+		{"[![🇷🇺](tg://emoji?id=2) site](https://e.com)", `<a href="https://e.com"><tg-emoji emoji-id="2">🇷🇺</tg-emoji> site</a>`},
+		{"![1️⃣](tg://emoji?id=3)", `<tg-emoji emoji-id="3">1️⃣</tg-emoji>`},
+		{"`![👍](tg://emoji?id=4)`", "<code>![👍](tg://emoji?id=4)</code>"},
 		// Escapes.
 		{`\*not italic\*`, "*not italic*"},
 		{`\_x\_ \\`, `_x_ \`},
@@ -92,6 +99,17 @@ func TestMarkdownBroken(t *testing.T) {
 		{"****", "****"},
 		{"<script>alert(1)</script>", "&lt;script&gt;alert(1)&lt;/script&gt;"},
 		{"**<i>x</i>**", "<b>&lt;i&gt;x&lt;/i&gt;</b>"},
+		// A premium emoji Telegram would refuse stays as typed: no emoji, no id, a word.
+		{"![ok](tg://emoji?id=1)", "![ok](tg://emoji?id=1)"},
+		{"![1](tg://emoji?id=1)", "![1](tg://emoji?id=1)"},
+		{"![👍 👍](tg://emoji?id=1)", "![👍 👍](tg://emoji?id=1)"},
+		{"![👍](tg://emoji?id=)", "![👍](tg://emoji?id=)"},
+		{"![👍](tg://emoji?id=12345678901234567890)", "![👍](tg://emoji?id=12345678901234567890)"},
+		{"![👍](tg://emoji?id=1x)", "![👍](tg://emoji?id=1x)"},
+		{"![<b>](tg://emoji?id=1)", "![&lt;b&gt;](tg://emoji?id=1)"},
+		{"![👍](https://e.com)", "!<a href=\"https://e.com\">👍</a>"},
+		{"!", "!"},
+		{"wow![", "wow!["},
 	} {
 		if got := markdownHTML(c.in, func(s string) string { return fill(s, nil) }); got != c.want {
 			t.Errorf("%q:\n got %q\nwant %q", c.in, got, c.want)
@@ -102,7 +120,7 @@ func TestMarkdownBroken(t *testing.T) {
 // Every tag the converter opens it closes, in order, whatever the input: Telegram refuses
 // a message with a tag out of place.
 func TestMarkdownBalanced(t *testing.T) {
-	marks := []string{"*", "**", "_", "__", "~~", "||", "`", "```", "[", "](https://e.com)", "> ", "# ", "\n", "\\", "a", " ", "<", "&"}
+	marks := []string{"*", "**", "_", "__", "~~", "||", "`", "```", "[", "](https://e.com)", "> ", "# ", "\n", "\\", "a", " ", "<", "&", "![👍](tg://emoji?id=1)", "!["}
 	seed := uint32(1)
 	next := func() int {
 		seed = seed*1664525 + 1013904223

@@ -178,3 +178,55 @@ func TestMoveMenuButtonRecognizesExplicitDefaultPort(t *testing.T) {
 		t.Fatal(app)
 	}
 }
+
+// /emoji in the admin's chat answers with the codes of the premium emoji sent along, for the
+// texts and the buttons; without any, with how to ask. Another chat's /emoji, and a command
+// that only begins the same, go to the bot as any message does.
+func TestEmojiCodes(t *testing.T) {
+	e := setup(t)
+	if err := settings.Set(e.ctx, e.set, KeyInfraAdminChat, int64(555)); err != nil {
+		t.Fatal(err)
+	}
+	answer := func(chat int64, from int) string {
+		t.Helper()
+		var got string
+		e.tg.until(t, from, func(cs []call) bool {
+			for _, c := range cs {
+				if c.method == "sendMessage" && c.body["chat_id"] == float64(chat) {
+					got = text(c)
+					return true
+				}
+			}
+			return false
+		})
+		return got
+	}
+	n := e.tg.count()
+	e.tg.push(tgapi.Update{Message: &tgapi.Message{MessageID: 41, From: &tgapi.User{ID: 555}, Chat: tgapi.Chat{ID: 555, Type: "private"}, Text: "/emoji 👍 🔥",
+		Entities: []tgapi.MessageEntity{{Type: "bot_command", Length: 6}, {Type: "custom_emoji", Offset: 7, Length: 2, CustomEmojiID: "5368324170671202286"},
+			{Type: "custom_emoji", Offset: 10, Length: 2, CustomEmojiID: "5379748062124056162"}}}})
+	got := answer(555, n)
+	for _, want := range []string{
+		`<tg-emoji emoji-id="5368324170671202286">👍</tg-emoji> <code>![👍](tg://emoji?id=5368324170671202286)</code> <code>5368324170671202286</code>`,
+		`<code>![🔥](tg://emoji?id=5379748062124056162)</code>`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("the codes %q, want %q in them", got, want)
+		}
+	}
+	n = e.tg.count()
+	e.say(555, "/emoji@mikan_test_bot")
+	if got := answer(555, n); !strings.Contains(got, "Пришлите /emoji") {
+		t.Fatalf("no emoji: %q", got)
+	}
+	n = e.tg.count()
+	e.say(777, "/emoji")
+	if got := answer(777, n); got != "menu" {
+		t.Fatalf("a subscriber's /emoji: %q", got)
+	}
+	n = e.tg.count()
+	e.say(555, "/emojis")
+	if got := answer(555, n); got != "menu" {
+		t.Fatalf("another command: %q", got)
+	}
+}

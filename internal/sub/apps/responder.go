@@ -13,7 +13,7 @@ import (
 type Policy struct {
 	// Blocked are ids of Catalog's apps that get a stub in place of the servers.
 	Blocked []string
-	// Text is the stub's words for a blocked app; empty: the built-in ones.
+	// Text is the stub's words for a blocked app, an entry a line; empty: the built-in ones.
 	Text  string
 	Rules []Rule
 	// NoBuiltin turns the built-in rules off.

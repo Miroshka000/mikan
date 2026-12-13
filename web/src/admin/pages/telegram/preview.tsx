@@ -88,6 +88,11 @@ function MenuKeyboard({ rows, reduce }: { rows: MenuButton[][]; reduce: boolean 
                   exit={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.85 }}
                   transition={slide}
                 >
+                  {b.icon ? (
+                    <span className="tg-emoji mr-1" title={t("telegram.md.emojiTitle")}>
+                      ✦
+                    </span>
+                  ) : null}
                   {b.label}
                 </motion.span>
               ))}

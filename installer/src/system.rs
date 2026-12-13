@@ -367,7 +367,7 @@ pub fn checks_for(kind: Kind, resume: bool) -> Vec<Check> {
     });
     out.push(match clock_synced() {
         Some(true) => Check::new("Clock", Level::Ok, "synchronized"),
-        Some(false) => Check::new("Clock", Level::Warn, "not synchronized: TLS and REALITY need the right time (timedatectl set-ntp true)"),
+        Some(false) => Check::new("Clock", Level::Warn, "not synchronized: the installer turns it on, TLS and REALITY need the right time"),
         None => Check::new("Clock", Level::Warn, "cannot tell: keep it synchronized, TLS and REALITY need the right time"),
     });
     out.extend(port_checks(kind, resume, port_owner));

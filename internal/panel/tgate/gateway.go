@@ -14,6 +14,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"html"
 	"log/slog"
 	"net"
 	"net/http"
@@ -22,6 +23,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"mikan/internal/pace"
 	"mikan/internal/panel/billing"
@@ -531,6 +534,56 @@ func (g *Gateway) adminLink(ctx context.Context, out *tgapi.Outbox, m *tgapi.Mes
 	return true
 }
 
+// emojiCodes answers /emoji in the infrastructure admin's chat with the premium emoji sent
+// along: each as the code a text of the bot takes and the id a menu button takes (tgbot).
+// Telegram tells an emoji's id to whoever receives it, the bot here: this is where the
+// admin learns it. false: not such a message, or another chat's.
+func (g *Gateway) emojiCodes(ctx context.Context, out *tgapi.Outbox, m *tgapi.Message) bool {
+	if !emojiCommand(m.Text) {
+		return false
+	}
+	chat := m.Chat.ID
+	if admin, ok, err := g.InfrastructureAdminChat(ctx); err != nil || !ok || admin != chat {
+		return false
+	}
+	w := wordsFor(g.Lang(ctx))
+	text := w.emojiNone
+	if found := m.CustomEmoji(); len(found) > 0 {
+		lines := []string{w.emojiCodes}
+		for _, e := range found[:min(len(found), maxEmojiCodes)] {
+			emoji := html.EscapeString(e.Emoji)
+			lines = append(lines, `<tg-emoji emoji-id="`+e.ID+`">`+emoji+`</tg-emoji> <code>![`+emoji+`](tg://emoji?id=`+e.ID+`)</code> <code>`+e.ID+`</code>`)
+		}
+		text = strings.Join(lines, "\n")
+	}
+	out.Reply(chat, "emoji", 1, func(ctx context.Context, c *tgapi.Client) error {
+		_, err := c.Send(ctx, chat, text, nil, false)
+		return err
+	})
+	return true
+}
+
+// maxEmojiCodes keeps the answer to /emoji within a message.
+const maxEmojiCodes = 30
+
+// emojiCommand: the text is the /emoji command (to this bot by name or not), whatever follows.
+func emojiCommand(text string) bool {
+	rest, ok := strings.CutPrefix(strings.TrimSpace(text), "/emoji")
+	if !ok {
+		return false
+	}
+	word := func(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
+	if bot, ok := strings.CutPrefix(rest, "@"); ok {
+		if i := strings.IndexFunc(bot, func(r rune) bool { return !word(r) }); i >= 0 {
+			rest = bot[i:]
+		} else {
+			rest = ""
+		}
+	}
+	r, _ := utf8.DecodeRuneInString(rest)
+	return rest == "" || !word(r)
+}
+
 func (g *Gateway) poll(ctx context.Context, c *tgapi.Client) {
 	me, err := c.Me(ctx)
 	if err != nil {
@@ -768,7 +821,7 @@ func (g *Gateway) handle(ctx context.Context, c *tgapi.Client, up tgapi.Update) 
 	case up.Message != nil && up.Message.From != nil && up.Message.Chat.Type == "private":
 		m := up.Message
 		chat, now := m.Chat.ID, g.d.Now().Unix()
-		if g.flooding(chat) || g.adminLink(ctx, out, m) {
+		if g.flooding(chat) || g.adminLink(ctx, out, m) || g.emojiCodes(ctx, out, m) {
 			return nil
 		}
 		_ = g.d.Store.Q.UpsertTgChat(ctx, db.UpsertTgChatParams{TgID: chat, Username: m.From.Username, FirstName: m.From.FirstName, CreatedAt: now, UpdatedAt: now})

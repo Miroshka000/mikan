@@ -161,12 +161,17 @@ func directRules(hosts []string) []string {
 	return out
 }
 
-// Stub is a profile of one placeholder server named after why there are no others: the
-// app shows it where the servers would be. main is the main group's name.
-func Stub(name, main string) []byte {
+// Stub is a profile of placeholder servers named after why there are no others, in order:
+// the app shows them where the servers would be. The names are unique, none the main
+// group's, which main is.
+func Stub(names []string, main string) []byte {
+	proxies := make([]map[string]any, 0, len(names))
+	for _, name := range names {
+		proxies = append(proxies, map[string]any{"name": name, "type": "socks5", "server": "127.0.0.1", "port": 1})
+	}
 	body, _ := marshalYAML(map[string]any{
-		"proxies":      []map[string]any{{"name": name, "type": "socks5", "server": "127.0.0.1", "port": 1}},
-		"proxy-groups": []map[string]any{{"name": main, "type": "select", "proxies": []string{name}}},
+		"proxies":      proxies,
+		"proxy-groups": []map[string]any{{"name": main, "type": "select", "proxies": names}},
 		"rules":        []string{"MATCH," + main},
 	})
 	return body

@@ -33,6 +33,7 @@ export function UserDrawer({ id, onClose }: { id?: number; onClose: () => void }
   return (
     <Drawer
       wide
+      resizable="user"
       open={!!id}
       onOpenChange={(v) => !v && onClose()}
       title={u?.name ?? t("userDrawer.fallbackTitle")}

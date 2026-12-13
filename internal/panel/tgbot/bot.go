@@ -408,3 +408,14 @@ func labelOf(cfg Config, action, def string) string {
 	}
 	return def
 }
+
+// iconOf is the premium emoji the admin put on the menu's button of action, "" for none: the
+// same button elsewhere (a notice's) has it too.
+func iconOf(cfg Config, action string) string {
+	for _, btn := range cfg.Buttons {
+		if btn.Action == action {
+			return btn.Icon
+		}
+	}
+	return ""
+}

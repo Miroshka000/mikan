@@ -48,10 +48,14 @@ func LinkNotes(ps []model.Proxy) []model.Note {
 	return out
 }
 
-// Stub is the link of one placeholder server named after why there are no others: the app
-// shows it where the servers would be.
-func Stub(name string) string {
-	return "vless://00000000-0000-0000-0000-000000000000@127.0.0.1:1?encryption=none&type=tcp#" + url.PathEscape(name)
+// Stub is the links of placeholder servers named after why there are no others, a line
+// each, in order: the app shows them where the servers would be.
+func Stub(names ...string) string {
+	lines := make([]string, len(names))
+	for i, name := range names {
+		lines[i] = "vless://00000000-0000-0000-0000-000000000000@127.0.0.1:1?encryption=none&type=tcp#" + url.PathEscape(name)
+	}
+	return strings.Join(lines, "\n")
 }
 
 // Encode is a subscription of links as the apps fetch it: the base64 of the lines.

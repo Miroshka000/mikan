@@ -16,3 +16,11 @@ GROUP BY site ORDER BY sum(up) + sum(down) DESC LIMIT sqlc.arg(lim);
 
 -- name: PruneUserSites :execrows
 DELETE FROM user_sites WHERE day < $1;
+
+-- name: ClearUserSites :execrows
+-- Everything the nodes counted by site, of every subscription: the admin's clean slate.
+DELETE FROM user_sites;
+
+-- name: UserSitesSince :one
+-- The first day kept, 0 when nothing is: by the day's index, without reading the rows.
+SELECT coalesce(min(day), 0)::bigint AS since FROM user_sites;

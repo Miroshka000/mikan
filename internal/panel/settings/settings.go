@@ -112,7 +112,7 @@ const (
 	KeyAnnounceURL = "sub_announce_url"
 	// KeySubTitle is the profile's name in the apps (serve.Config.Title); empty: the brand.
 	KeySubTitle = "sub_title"
-	// A subscription that cannot connect gets one notice in place of its servers
+	// A subscription that cannot connect gets a notice in place of its servers
 	// (serve.Config.InactiveServer), with the admin's words or the built-in ones.
 	KeyInactiveServer = "sub_inactive_server"
 	// KeyXrayJSON: the apps that run whole xray configs (Happ, INCY) get the xray JSON profile
