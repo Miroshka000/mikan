@@ -48,6 +48,9 @@ use exchange::{Asked, Phase, auto_on, clear_update_dir, report, status_ended, ta
 use hops::{INDEX_TRIES, INDEX_WAIT, Step, hand_off, next_hop, retry_refused, self_update, upto_channel, upto_from_env, upto_step};
 use recovery::{Failed, Footing, Outcome, Recovery, Snapshot, decide_recovery, recover};
 
+/// The page with how a server the release key change left behind updates.
+const KEY_CHANGE_GUIDE: &str = "https://miroshka000.github.io/mikan/en/operations/updates/#release-signing-key-change";
+
 /// What `mikan update` was asked for.
 #[derive(clap::Args, Clone, Debug, Default)]
 pub struct UpdateArgs {
@@ -223,11 +226,13 @@ fn update_to(a: &UpdateArgs, say: &mut dyn FnMut(&str), progress: &mut dyn FnMut
     at.from.clone_from(&current);
     at.version.clone_from(&current);
     let Some(target) = resolve_target(a, &install, &current, say, progress, at)? else { return Ok(()) };
-    // The release index sends a server still on SQLite through the last release that moves
-    // it; an image named by hand is checked here, before anything changes.
+    // A server still on SQLite goes through the last release that moves it, where the release
+    // index sends it. A release that came another way is checked here, before anything
+    // changes: an image named by hand, or the latest release, which answers when that
+    // release's manifest is refused (it is signed with the retired first release key).
     if !install.node && install.config.get("MIKAN_DATABASE_URL").is_none() && !release::moves_sqlite(&target.version) {
         bail!(
-            "mikan {} no longer moves the database from SQLite: update to mikan {} first, it moves it to PostgreSQL (`mikan update` with no image goes there by itself); nothing was changed",
+            "mikan {} no longer moves the database from SQLite: update to mikan {} first, it moves it to PostgreSQL ({KEY_CHANGE_GUIDE} says how since the release key change); nothing was changed",
             target.version,
             release::LAST_SQLITE_MOVE
         );
