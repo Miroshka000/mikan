@@ -558,9 +558,23 @@ func mayRouteByKey(v string) bool { return !nodeapi.VersionLacks(v, nodeapi.ByKe
 // gives a request that is not its client's: the node's certificate and its front page.
 func sniRouter(inbounds []nodeapi.Inbound, nodeDomain string, front bool, own ...string) *nodeapi.SNIRouter {
 	r := &nodeapi.SNIRouter{}
-	taken := map[string]bool{}
-	busy := false // TCP 443 held by an inbound outside the router
-	origin := ""  // the first inbound behind a CDN or another server
+	taken, busy, cdn := routeMarked(r, inbounds, nodeDomain)
+	if front {
+		r.Stub = frontStub(append([]string{nodeDomain}, own...), taken, cdn)
+	}
+	if len(r.Routes) == 0 && (len(r.Stub) == 0 || busy) {
+		return nil
+	}
+	return r
+}
+
+// routeMarked puts the inbounds marked for the router r behind it, each by the names its
+// clients ask for, the first REALITY one as the default; the first inbound behind a CDN or
+// another server is the default over it. It says which names they take, whether an inbound
+// outside the router holds TCP 443, and whether one is behind a CDN or another server.
+func routeMarked(r *nodeapi.SNIRouter, inbounds []nodeapi.Inbound, nodeDomain string) (taken map[string]bool, busy, cdn bool) {
+	taken = map[string]bool{}
+	origin := "" // the first inbound behind a CDN or another server
 	for _, in := range inbounds {
 		t, err := proto.Parse(string(in.Config))
 		if err != nil {
@@ -585,11 +599,5 @@ func sniRouter(inbounds []nodeapi.Inbound, nodeDomain string, front bool, own ..
 	if origin != "" {
 		r.Default = origin
 	}
-	if front {
-		r.Stub = frontStub(append([]string{nodeDomain}, own...), taken, origin != "")
-	}
-	if len(r.Routes) == 0 && (len(r.Stub) == 0 || busy) {
-		return nil
-	}
-	return r
+	return taken, busy, origin != ""
 }

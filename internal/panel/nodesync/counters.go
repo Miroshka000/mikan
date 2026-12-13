@@ -240,41 +240,12 @@ func (s *Syncer) vet(c nodeapi.Counters, now time.Time) nodeapi.Counters {
 		return t.Up >= 0 && t.Down >= 0 && t.Up <= limit && t.Down <= limit
 	}
 	var dropped []string
-	slots := make(map[string]nodeapi.Traffic, len(c.Slots))
-	for slot, t := range c.Slots {
-		if sane(t) {
-			slots[slot] = t
-		} else {
-			dropped = append(dropped, slot)
-		}
-	}
-	c.Slots = slots
+	c.Slots, dropped = vetTraffic(c.Slots, sane, "", dropped)
 	if len(c.Pools) > 0 {
-		pools := make(map[string]map[string]nodeapi.Traffic, len(c.Pools))
-		for slot, byPool := range c.Pools {
-			for pool, t := range byPool {
-				if !sane(t) {
-					dropped = append(dropped, slot+"/"+pool)
-					continue
-				}
-				if pools[slot] == nil {
-					pools[slot] = map[string]nodeapi.Traffic{}
-				}
-				pools[slot][pool] = t
-			}
-		}
-		c.Pools = pools
+		c.Pools, dropped = vetPools(c.Pools, sane, dropped)
 	}
 	if len(c.Relay) > 0 {
-		relay := make(map[string]nodeapi.Traffic, len(c.Relay))
-		for src, t := range c.Relay {
-			if sane(t) {
-				relay[src] = t
-			} else {
-				dropped = append(dropped, nodeapi.RelayListener+"/"+src)
-			}
-		}
-		c.Relay = relay
+		c.Relay, dropped = vetTraffic(c.Relay, sane, nodeapi.RelayListener+"/", dropped)
 	}
 	if len(dropped) > 0 && now.Sub(s.vetLogged) >= time.Minute {
 		s.vetLogged = now
@@ -282,6 +253,34 @@ func (s *Syncer) vet(c nodeapi.Counters, now time.Time) nodeapi.Counters {
 		s.log.Warn("the node reported traffic it cannot have carried: ignored", "slots", len(dropped), "first", dropped[0])
 	}
 	return c
+}
+
+// vetTraffic keeps of traffic, by slot, by one slot's pool or by the relay's source, what sane
+// lets through; the rest goes to dropped by its key, after prefix.
+func vetTraffic(traffic map[string]nodeapi.Traffic, sane func(nodeapi.Traffic) bool, prefix string, dropped []string) (map[string]nodeapi.Traffic, []string) {
+	kept := make(map[string]nodeapi.Traffic, len(traffic))
+	for key, t := range traffic {
+		if sane(t) {
+			kept[key] = t
+		} else {
+			dropped = append(dropped, prefix+key)
+		}
+	}
+	return kept, dropped
+}
+
+// vetPools keeps of pools, by slot and pool, what sane lets through, and a slot left with
+// none goes; the rest goes to dropped as slot/pool.
+func vetPools(pools map[string]map[string]nodeapi.Traffic, sane func(nodeapi.Traffic) bool, dropped []string) (map[string]map[string]nodeapi.Traffic, []string) {
+	kept := make(map[string]map[string]nodeapi.Traffic, len(pools))
+	for slot, byPool := range pools {
+		var inSlot map[string]nodeapi.Traffic
+		inSlot, dropped = vetTraffic(byPool, sane, slot+"/", dropped)
+		if len(inSlot) > 0 {
+			kept[slot] = inSlot
+		}
+	}
+	return kept, dropped
 }
 
 // countersPos is the stored counters position. Only this loop writes it (a removed node's

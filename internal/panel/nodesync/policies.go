@@ -79,36 +79,9 @@ func (s *Syncer) sendPolicies(ctx context.Context, epoch string, ps []nodeapi.Po
 func (s *Syncer) policiesFrom(snap *snapshot) (epoch string, out []nodeapi.Policy, slotUser map[string]int64, payment *nodeapi.PaymentAccess) {
 	pos := snap.counters[s.id]
 	epoch, seq := pos.epoch, pos.seq
-	slotUser = make(map[string]int64, len(snap.owners))
-	slotsOf := map[int64][]string{}
-	for _, o := range snap.owners {
-		slotUser[o.SlotName] = o.UserID
-		slotsOf[o.UserID] = append(slotsOf[o.UserID], o.SlotName)
-	}
-	var here []db.Inbound
-	inPool := map[int64][]int64{} // pool → its inbounds on this node
-	for _, in := range snap.inbounds {
-		if in.NodeID == s.id {
-			here = append(here, in)
-			if in.PoolID.Valid {
-				inPool[in.PoolID.Int64] = append(inPool[in.PoolID.Int64], in.ID)
-			}
-		}
-	}
-	slices.SortFunc(here, func(a, b db.Inbound) int { return cmp.Compare(a.ID, b.ID) })
-	// The inbounds here each user's tariff leaves out, through the server groups they are in.
-	shut := map[int64]map[int64]bool{}
-	for _, up := range snap.pools {
-		if up.Mode != domain.PoolClosed {
-			continue
-		}
-		for _, id := range inPool[up.PoolID] {
-			if shut[up.UserID] == nil {
-				shut[up.UserID] = map[int64]bool{}
-			}
-			shut[up.UserID][id] = true
-		}
-	}
+	slotUser, slotsOf := slotUsers(snap)
+	here, inPool := s.inboundsHere(snap)
+	shut := shutInbounds(snap, inPool)
 	others := s.m.otherIPs(s.id, slotUser)
 	now := s.m.now()
 	grants := snap.grants
@@ -145,6 +118,49 @@ func (s *Syncer) policiesFrom(snap *snapshot) (epoch string, out []nodeapi.Polic
 		out = append(out, ps...)
 	}
 	return epoch, out, slotUser, payment
+}
+
+// slotUsers are the users of the snapshot's slots, slot → user, and each user's slots.
+func slotUsers(snap *snapshot) (map[string]int64, map[int64][]string) {
+	slotUser := make(map[string]int64, len(snap.owners))
+	slotsOf := map[int64][]string{}
+	for _, o := range snap.owners {
+		slotUser[o.SlotName] = o.UserID
+		slotsOf[o.UserID] = append(slotsOf[o.UserID], o.SlotName)
+	}
+	return slotUser, slotsOf
+}
+
+// inboundsHere are the node's inbounds in the snapshot, by id, and each server group's among
+// them.
+func (s *Syncer) inboundsHere(snap *snapshot) ([]db.Inbound, map[int64][]int64) {
+	here := domain.NodeInbounds(snap.inbounds, s.id)
+	inPool := map[int64][]int64{} // pool → its inbounds on this node
+	for _, in := range here {
+		if in.PoolID.Valid {
+			inPool[in.PoolID.Int64] = append(inPool[in.PoolID.Int64], in.ID)
+		}
+	}
+	slices.SortFunc(here, func(a, b db.Inbound) int { return cmp.Compare(a.ID, b.ID) })
+	return here, inPool
+}
+
+// shutInbounds are the inbounds here each user's tariff leaves out, through the server groups
+// they are in (inPool: each group's inbounds here).
+func shutInbounds(snap *snapshot, inPool map[int64][]int64) map[int64]map[int64]bool {
+	shut := map[int64]map[int64]bool{}
+	for _, up := range snap.pools {
+		if up.Mode != domain.PoolClosed {
+			continue
+		}
+		for _, id := range inPool[up.PoolID] {
+			if shut[up.UserID] == nil {
+				shut[up.UserID] = map[int64]bool{}
+			}
+			shut[up.UserID][id] = true
+		}
+	}
+	return shut
 }
 
 // userPolicy is the user's rules for one of the user's slots; grants is what is left of
