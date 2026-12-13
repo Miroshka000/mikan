@@ -27,7 +27,8 @@ import (
 // account, through the admin's own OAuth app, and a Telegram one, through the panel's bot.
 // The admin links one from the profile (after the password, and the code when 2FA is on);
 // then signing in with it stands for the password, and the code is still asked when 2FA is
-// on: the account is one factor, held by someone else's service.
+// on: the account is one factor, held by someone else's service. A session it opens goes
+// with it: unlinking the account signs out the devices it signed in.
 //
 // GitHub sends the browser back to the panel's callback, which trades the code for the
 // account's id and sends the browser on to the admin's page: a link is made there and then
@@ -84,12 +85,14 @@ type IdentityView struct {
 	ID         int64      `json:"id"`
 	Provider   string     `json:"provider" enum:"github,telegram"`
 	Name       string     `json:"name" doc:"Имя аккаунта там: логин GitHub, @username или имя в Telegram"`
+	Current    bool       `json:"current" doc:"Эта сессия открыта через этот аккаунт: его отвязка завершит и её"`
 	CreatedAt  time.Time  `json:"created_at"`
 	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
 }
 
-func viewIdentity(r db.AdminIdentity) IdentityView {
-	v := IdentityView{ID: r.ID, Provider: r.Provider, Name: r.Name, CreatedAt: store.Time(r.CreatedAt)}
+// viewIdentity is r as the admin of session sess sees it.
+func viewIdentity(r db.AdminIdentity, sess db.Session) IdentityView {
+	v := IdentityView{ID: r.ID, Provider: r.Provider, Name: r.Name, Current: sess.IdentityID.Valid && sess.IdentityID.Int64 == r.ID, CreatedAt: store.Time(r.CreatedAt)}
 	if r.LastUsedAt.Valid {
 		t := store.Time(r.LastUsedAt.Int64)
 		v.LastUsedAt = &t
@@ -151,6 +154,7 @@ type identityIDInput struct {
 
 type loginMethodsOutput struct {
 	Body struct {
+		Passkey  bool `json:"passkey" doc:"Можно войти по ключу доступа (passkey): у панели есть домен и хотя бы один ключ"`
 		GitHub   bool `json:"github" doc:"Можно войти через GitHub"`
 		Telegram bool `json:"telegram" doc:"Можно войти через Telegram"`
 	}
@@ -263,17 +267,20 @@ func (h *handlers) telegramBot(ctx context.Context) (token, username string, err
 }
 
 func (h *handlers) listIdentities(ctx context.Context, _ *struct{}) (*identitiesOutput, error) {
-	rows, err := h.d.Store.Q.ListAdminIdentities(ctx, sessionOf(ctx).AdminID)
+	sess := sessionOf(ctx)
+	rows, err := h.d.Store.Q.ListAdminIdentities(ctx, sess.AdminID)
 	if err != nil {
 		return nil, err
 	}
 	out := &identitiesOutput{Body: []IdentityView{}}
 	for _, r := range rows {
-		out.Body = append(out.Body, viewIdentity(r))
+		out.Body = append(out.Body, viewIdentity(r, sess))
 	}
 	return out, nil
 }
 
+// deleteIdentity unlinks an account and ends the sessions it opened (sessions.identity_id),
+// this one too when it was opened with the account (IdentityView.current).
 func (h *handlers) deleteIdentity(ctx context.Context, in *identityIDInput) (*struct{}, error) {
 	adminID := sessionOf(ctx).AdminID
 	n, err := h.d.Store.Q.DeleteAdminIdentity(ctx, db.DeleteAdminIdentityParams{ID: in.ID, AdminID: adminID})
@@ -563,7 +570,20 @@ func (h *handlers) githubLogin(ctx context.Context, in *githubLoginInput) (*logi
 	if !ok || now.After(t.expires) || t.ip != auth.ClientKey(c.IP) {
 		return nil, huma.Error401Unauthorized("identity_expired")
 	}
-	out, err := h.identityLogin(ctx, t.identity, t.name, in.Body.TOTP, ipKey, blocked)
+	// The ticket says whose account GitHub vouched for; whether the account still opens an
+	// admin, and which, is read now: it may have been unlinked since the ticket was made.
+	r, err := h.d.Store.Q.GetAdminIdentity(ctx, db.GetAdminIdentityParams{Provider: t.identity.Provider, Subject: t.identity.Subject})
+	if errors.Is(err, sql.ErrNoRows) {
+		h.identityMu.Lock()
+		delete(h.identityTickets, in.Body.Ticket)
+		h.identityMu.Unlock()
+		h.audit(ctx, 0, "auth.login_failed", "admin", "github", map[string]any{"reason": "identity_unknown", "blocked": blocked})
+		return nil, huma.Error401Unauthorized("identity_unknown")
+	}
+	if err != nil {
+		return nil, err
+	}
+	out, err := h.identityLogin(ctx, r, t.name, in.Body.TOTP, ipKey, blocked)
 	if err == nil {
 		h.identityMu.Lock()
 		delete(h.identityTickets, in.Body.Ticket)
@@ -607,14 +627,28 @@ func (h *handlers) identityLogin(ctx context.Context, r db.AdminIdentity, name, 
 	if name == "" {
 		name = r.Name
 	}
-	if err := h.d.Store.Q.UseAdminIdentity(ctx, db.UseAdminIdentityParams{LastUsedAt: sql.NullInt64{Int64: now.Unix(), Valid: true}, Name: name, ID: r.ID}); err != nil {
-		return nil, err
+	gone := func() error {
+		h.audit(ctx, 0, "auth.login_failed", "admin", r.Provider, map[string]any{"reason": "identity_unknown", "blocked": blocked})
+		return huma.Error401Unauthorized("identity_unknown")
 	}
-	h.d.IPLimit.Reset(ipKey)
-	token, sess, err := h.d.Sessions.Create(ctx, admin.ID, c.IP, c.UserAgent)
+	// The account may have been unlinked since it was read: then it opens nothing.
+	n, err := h.d.Store.Q.UseAdminIdentity(ctx, db.UseAdminIdentityParams{LastUsedAt: sql.NullInt64{Int64: now.Unix(), Valid: true}, Name: name, ID: r.ID})
 	if err != nil {
 		return nil, err
 	}
+	if n == 0 {
+		return nil, gone()
+	}
+	// The session goes with the account; one unlinked this instant leaves it nothing to go
+	// with.
+	token, sess, err := h.d.Sessions.CreateIdentity(ctx, admin.ID, r.ID, c.IP, c.UserAgent)
+	if store.IsForeignKey(err) {
+		return nil, gone()
+	}
+	if err != nil {
+		return nil, err
+	}
+	h.d.IPLimit.Reset(ipKey)
 	if err := h.d.Store.Q.SetAdminLastLogin(ctx, db.SetAdminLastLoginParams{LastLoginAt: sql.NullInt64{Int64: now.Unix(), Valid: true}, ID: admin.ID}); err != nil {
 		return nil, err
 	}
@@ -736,12 +770,24 @@ func (h *handlers) linkTelegram(ctx context.Context, in *telegramLinkInput) (*id
 	}
 	h.spendTelegram(u)
 	h.audit(ctx, adminID, "auth.identity_added", "identity", strconv.FormatInt(row.ID, 10), map[string]any{"provider": providerTelegram, "name": name})
-	return &identityOutput{Body: viewIdentity(row)}, nil
+	return &identityOutput{Body: viewIdentity(row, sessionOf(ctx))}, nil
 }
 
 func (h *handlers) loginMethods(ctx context.Context, _ *struct{}) (*loginMethodsOutput, error) {
 	out := &loginMethodsOutput{}
-	// A way in is offered once it is set up and someone has linked an account to it.
+	// A way in is offered once it is set up and someone has linked an account to it, or
+	// added a passkey: with the last one deleted, the login page offers it no more.
+	_, domain, err := h.panelOrigin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if domain != "" {
+		n, err := h.d.Store.Q.CountAdminPasskeys(ctx)
+		if err != nil {
+			return nil, err
+		}
+		out.Body.Passkey = n > 0
+	}
 	id, secret, err := h.githubApp(ctx)
 	if err != nil {
 		return nil, err
@@ -757,9 +803,7 @@ func (h *handlers) loginMethods(ctx context.Context, _ *struct{}) (*loginMethods
 	if err != nil {
 		return nil, err
 	}
-	if _, domain, err := h.panelOrigin(ctx); err != nil {
-		return nil, err
-	} else if token != "" && domain != "" {
+	if token != "" && domain != "" {
 		n, err := h.d.Store.Q.CountAdminIdentities(ctx, providerTelegram)
 		if err != nil {
 			return nil, err

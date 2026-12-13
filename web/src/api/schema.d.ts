@@ -7123,6 +7123,8 @@ export interface components {
         IdentityView: {
             /** Format: date-time */
             created_at: string;
+            /** @description Эта сессия открыта через этот аккаунт: его отвязка завершит и её */
+            current: boolean;
             /** Format: int64 */
             id: number;
             /** Format: date-time */
@@ -7573,6 +7575,8 @@ export interface components {
         LoginMethodsOutputBody: {
             /** @description Можно войти через GitHub */
             github: boolean;
+            /** @description Можно войти по ключу доступа (passkey): у панели есть домен и хотя бы один ключ */
+            passkey: boolean;
             /** @description Можно войти через Telegram */
             telegram: boolean;
         };
@@ -8621,6 +8625,10 @@ export interface components {
         PasskeyView: {
             /** Format: date-time */
             created_at: string;
+            /** @description Идентификатор ключа (base64url), как его знает устройство: после удаления браузеру называют его, чтобы он перестал предлагать ключ */
+            credential_id: string;
+            /** @description Эта сессия открыта этим ключом: удаление ключа завершит и её */
+            current: boolean;
             /** Format: int64 */
             id: number;
             /** Format: date-time */

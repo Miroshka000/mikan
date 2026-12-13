@@ -40,8 +40,10 @@ UPDATE admins SET last_login_at = $1 WHERE id = $2;
 
 -- name: CreateSession :exec
 -- support_grant_id is set for a support operator's session (internal/panel/support), NULL for the admin's own.
-INSERT INTO sessions (id_hash, admin_id, csrf_token, created_at, last_seen_at, expires_at, ip, user_agent, support_grant_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9);
+-- passkey_id or identity_id is the passkey or the linked account the admin signed in with: the
+-- session goes with it.
+INSERT INTO sessions (id_hash, admin_id, csrf_token, created_at, last_seen_at, expires_at, ip, user_agent, support_grant_id, passkey_id, identity_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11);
 
 -- name: GetSession :one
 SELECT * FROM sessions WHERE id_hash = $1;
@@ -57,6 +59,11 @@ DELETE FROM sessions WHERE admin_id = $1;
 
 -- name: DeleteAdminSessionsExcept :exec
 DELETE FROM sessions WHERE admin_id = $1 AND id_hash <> $2;
+
+-- name: DetachSession :exec
+-- The session gave the password again (a password change): it stays when the passkey or the
+-- linked account it was opened with goes.
+UPDATE sessions SET passkey_id = NULL, identity_id = NULL WHERE id_hash = $1;
 
 -- name: ListAdminSessions :many
 -- The admin's own sessions: an operator's belong to its grant, which the admin ends there.

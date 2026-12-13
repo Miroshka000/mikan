@@ -8,7 +8,7 @@ const setup = (github: Partial<Schemas["GitHubProvider"]> = {}, telegram: Partia
   telegram: { bot: "mikan_panel_bot", domain: "panel.example.com", ...telegram },
 });
 
-const linked = (id: number, provider: Provider): Schemas["IdentityView"] => ({ id, provider, name: "admin", created_at: "2026-12-01T10:00:00Z" });
+const linked = (id: number, provider: Provider): Schemas["IdentityView"] => ({ id, provider, name: "admin", current: false, created_at: "2026-12-01T10:00:00Z" });
 
 describe("the services an account can be linked from", () => {
   it("are both once GitHub's app and Telegram's bot are set up", () => {

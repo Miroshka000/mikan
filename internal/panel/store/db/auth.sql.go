@@ -48,8 +48,8 @@ func (q *Queries) CreateAdmin(ctx context.Context, arg CreateAdminParams) (Admin
 }
 
 const createSession = `-- name: CreateSession :exec
-INSERT INTO sessions (id_hash, admin_id, csrf_token, created_at, last_seen_at, expires_at, ip, user_agent, support_grant_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+INSERT INTO sessions (id_hash, admin_id, csrf_token, created_at, last_seen_at, expires_at, ip, user_agent, support_grant_id, passkey_id, identity_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 `
 
 type CreateSessionParams struct {
@@ -62,9 +62,13 @@ type CreateSessionParams struct {
 	Ip             string
 	UserAgent      string
 	SupportGrantID sql.NullInt64
+	PasskeyID      sql.NullInt64
+	IdentityID     sql.NullInt64
 }
 
 // support_grant_id is set for a support operator's session (internal/panel/support), NULL for the admin's own.
+// passkey_id or identity_id is the passkey or the linked account the admin signed in with: the
+// session goes with it.
 func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) error {
 	_, err := q.db.ExecContext(ctx, createSession,
 		arg.IDHash,
@@ -76,6 +80,8 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) er
 		arg.Ip,
 		arg.UserAgent,
 		arg.SupportGrantID,
+		arg.PasskeyID,
+		arg.IdentityID,
 	)
 	return err
 }
@@ -123,6 +129,17 @@ type DeleteStaleSessionsParams struct {
 
 func (q *Queries) DeleteStaleSessions(ctx context.Context, arg DeleteStaleSessionsParams) error {
 	_, err := q.db.ExecContext(ctx, deleteStaleSessions, arg.Now, arg.IdleBefore)
+	return err
+}
+
+const detachSession = `-- name: DetachSession :exec
+UPDATE sessions SET passkey_id = NULL, identity_id = NULL WHERE id_hash = $1
+`
+
+// The session gave the password again (a password change): it stays when the passkey or the
+// linked account it was opened with goes.
+func (q *Queries) DetachSession(ctx context.Context, idHash string) error {
+	_, err := q.db.ExecContext(ctx, detachSession, idHash)
 	return err
 }
 
@@ -184,7 +201,7 @@ func (q *Queries) GetOrCreateSetting(ctx context.Context, arg GetOrCreateSetting
 }
 
 const getSession = `-- name: GetSession :one
-SELECT id_hash, admin_id, csrf_token, created_at, last_seen_at, expires_at, ip, user_agent, support_grant_id FROM sessions WHERE id_hash = $1
+SELECT id_hash, admin_id, csrf_token, created_at, last_seen_at, expires_at, ip, user_agent, support_grant_id, passkey_id, identity_id FROM sessions WHERE id_hash = $1
 `
 
 func (q *Queries) GetSession(ctx context.Context, idHash string) (Session, error) {
@@ -200,6 +217,8 @@ func (q *Queries) GetSession(ctx context.Context, idHash string) (Session, error
 		&i.Ip,
 		&i.UserAgent,
 		&i.SupportGrantID,
+		&i.PasskeyID,
+		&i.IdentityID,
 	)
 	return i, err
 }
@@ -244,7 +263,7 @@ func (q *Queries) InsertAudit(ctx context.Context, arg InsertAuditParams) error 
 }
 
 const listAdminSessions = `-- name: ListAdminSessions :many
-SELECT id_hash, admin_id, csrf_token, created_at, last_seen_at, expires_at, ip, user_agent, support_grant_id FROM sessions WHERE admin_id = $1 AND support_grant_id IS NULL ORDER BY last_seen_at DESC
+SELECT id_hash, admin_id, csrf_token, created_at, last_seen_at, expires_at, ip, user_agent, support_grant_id, passkey_id, identity_id FROM sessions WHERE admin_id = $1 AND support_grant_id IS NULL ORDER BY last_seen_at DESC
 `
 
 // The admin's own sessions: an operator's belong to its grant, which the admin ends there.
@@ -267,6 +286,8 @@ func (q *Queries) ListAdminSessions(ctx context.Context, adminID int64) ([]Sessi
 			&i.Ip,
 			&i.UserAgent,
 			&i.SupportGrantID,
+			&i.PasskeyID,
+			&i.IdentityID,
 		); err != nil {
 			return nil, err
 		}

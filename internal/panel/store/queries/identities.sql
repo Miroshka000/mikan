@@ -10,8 +10,9 @@ INSERT INTO admin_identities (admin_id, provider, subject, name, created_at)
 VALUES ($1, $2, $3, $4, $5)
 RETURNING *;
 
--- name: UseAdminIdentity :exec
--- After a sign-in: when, and the account's name as it is now.
+-- name: UseAdminIdentity :execrows
+-- After a sign-in: when, and the account's name as it is now. 0 rows: the account was
+-- unlinked meanwhile, and the sign-in is refused.
 UPDATE admin_identities SET last_used_at = $1, name = $2 WHERE id = $3;
 
 -- name: DeleteAdminIdentity :execrows
