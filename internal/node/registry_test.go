@@ -254,6 +254,42 @@ func TestDeviceHoldsItsPlaceWhileTheCoreListsIt(t *testing.T) {
 	}
 }
 
+// The live view is of the slots the node has now. A slot removed, or replaced under its name
+// by one of a new UUID, still has its last bytes cut into the next batch, but drain no longer
+// takes in who is online on it: what it saw last is not live, and must not stand in for the
+// new slot of the same name.
+func TestLiveViewLeavesRemovedSlotsOut(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	core := &fakeCore{}
+	r := NewRegistry("e1", 0, time.Minute, func() time.Time { return now }, core)
+	r.SetSlots([]nodeapi.Slot{{Name: "s1", UUID: "u1"}, {Name: "s2", UUID: "u2"}})
+	r.SetInbounds(map[string]bool{"vless": false})
+	r.SetPolicies("e1", []nodeapi.Policy{{Slot: "s1", Allowed: true, QuotaRemaining: -1}, {Slot: "s2", Allowed: true, QuotaRemaining: -1}})
+	core.online("vless", "s1", "203.0.113.1", 1, now)
+	core.online("vless", "s2", "203.0.113.2", 1, now)
+	if c := r.Counters(); len(c.Online) != 2 {
+		t.Fatalf("both devices online: %+v", c.Online)
+	}
+
+	// s1 comes under a new UUID and s2 goes: the core lets their devices go and lists the new
+	// s1's.
+	r.SetSlots([]nodeapi.Slot{{Name: "s1", UUID: "u1-new"}})
+	core.online("vless", "s1", "203.0.113.1", -1, now)
+	core.online("vless", "s2", "203.0.113.2", -1, now)
+	core.online("vless", "s1", "198.51.100.1", 1, now)
+	core.moved("vless", "s2", 7, 7)
+	c := r.Counters()
+	if c.Slots["s2"] != (nodeapi.Traffic{Up: 7, Down: 7}) {
+		t.Fatalf("the removed slot's last traffic: %v", c.Slots)
+	}
+	if got := c.Online["s1"]; got.Conns != 1 || !reflect.DeepEqual(got.IPs, []string{"198.51.100.1"}) {
+		t.Errorf("the new s1 online: %+v", got)
+	}
+	if got, ok := c.Online["s2"]; ok {
+		t.Errorf("the removed s2 online: %+v", got)
+	}
+}
+
 // The core cuts a user of one inbound at the quota left by itself, to the byte: each
 // inbound gets the quota it counts to as a budget, counted anew only when the panel sends
 // a quota, never re-set by the registry's own drains.

@@ -2,6 +2,7 @@ package node
 
 import (
 	"maps"
+	"slices"
 
 	"mikan/internal/nodeapi"
 )
@@ -37,21 +38,18 @@ func (r *Registry) Counters() nodeapi.Counters {
 		r.pending, r.replays = r.replays[0], r.replays[1:]
 	}
 	r.mu.Lock()
-	all := make([]*slot, 0, len(r.byName)+len(r.retired))
-	for _, s := range r.byName {
-		all = append(all, s)
-	}
+	current := values(r.byName)
+	var retired []*slot
 	if r.pending == nil {
-		all = append(all, r.retired...)
-		r.retired = nil
+		retired, r.retired = r.retired, nil
 	}
 	r.mu.Unlock()
 
 	batch := r.pending
 	if batch == nil {
-		batch = r.cut(all)
+		batch = r.cut(slices.Concat(current, retired))
 	}
-	return r.withLiveView(*batch, all)
+	return r.withLiveView(*batch, current)
 }
 
 // cut takes the bytes no batch has taken yet, of the slots in all and of the relay, into a
@@ -115,11 +113,13 @@ func (s *slot) cutInto(b *nodeapi.Counters) {
 }
 
 // withLiveView is out, a copy of the batch, with the live view on it as of the last drain:
-// who is online on the slots in all, and the relay's open connections by source. The live
-// view is no part of the batch.
-func (r *Registry) withLiveView(out nodeapi.Counters, all []*slot) nodeapi.Counters {
+// who is online on the current slots, and the relay's open connections by source. The live
+// view is no part of the batch. A removed slot is left out even while its last bytes are
+// cut: drain no longer takes in who is online on it, and what it saw last would stand in for
+// the live view of a new slot of the same name.
+func (r *Registry) withLiveView(out nodeapi.Counters, current []*slot) nodeapi.Counters {
 	out.Online = map[string]nodeapi.Online{}
-	for _, s := range all {
+	for _, s := range current {
 		s.mu.Lock()
 		o := s.online
 		s.mu.Unlock()
