@@ -10,6 +10,18 @@ import (
 	"database/sql"
 )
 
+const countAdminPasskeys = `-- name: CountAdminPasskeys :one
+SELECT COUNT(*) FROM admin_passkeys
+`
+
+// Whether anyone signs in with a passkey: the login page offers it only then.
+func (q *Queries) CountAdminPasskeys(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countAdminPasskeys)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createAdminPasskey = `-- name: CreateAdminPasskey :one
 INSERT INTO admin_passkeys (admin_id, credential_id, name, credential, created_at)
 VALUES ($1, $2, $3, $4, $5)
@@ -111,7 +123,7 @@ func (q *Queries) ListAdminPasskeys(ctx context.Context, adminID int64) ([]Admin
 	return items, nil
 }
 
-const useAdminPasskey = `-- name: UseAdminPasskey :exec
+const useAdminPasskey = `-- name: UseAdminPasskey :execrows
 UPDATE admin_passkeys SET credential = $1, last_used_at = $2 WHERE id = $3
 `
 
@@ -121,8 +133,12 @@ type UseAdminPasskeyParams struct {
 	ID         int64
 }
 
-// After a sign-in: the record with the new signature counter, and when.
-func (q *Queries) UseAdminPasskey(ctx context.Context, arg UseAdminPasskeyParams) error {
-	_, err := q.db.ExecContext(ctx, useAdminPasskey, arg.Credential, arg.LastUsedAt, arg.ID)
-	return err
+// After a sign-in: the record with the new signature counter, and when. 0 rows: the passkey
+// was deleted meanwhile, and the sign-in is refused.
+func (q *Queries) UseAdminPasskey(ctx context.Context, arg UseAdminPasskeyParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, useAdminPasskey, arg.Credential, arg.LastUsedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

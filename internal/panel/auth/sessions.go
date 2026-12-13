@@ -35,37 +35,42 @@ func NewSessions(q *db.Queries, now func() time.Time, log *slog.Logger) *Session
 
 // Create returns the raw cookie token; only its SHA-256 is stored.
 func (s *Sessions) Create(ctx context.Context, adminID int64, ip, userAgent string) (string, db.Session, error) {
-	return s.create(ctx, adminID, sql.NullInt64{}, 0, ip, userAgent)
+	return s.create(ctx, db.CreateSessionParams{AdminID: adminID, Ip: ip, UserAgent: userAgent}, 0)
+}
+
+// CreatePasskey is Create for a sign-in with the passkey of id passkeyID: the session ends
+// when the passkey is deleted (sessions.passkey_id).
+func (s *Sessions) CreatePasskey(ctx context.Context, adminID, passkeyID int64, ip, userAgent string) (string, db.Session, error) {
+	return s.create(ctx, db.CreateSessionParams{AdminID: adminID, PasskeyID: sql.NullInt64{Int64: passkeyID, Valid: true}, Ip: ip, UserAgent: userAgent}, 0)
+}
+
+// CreateIdentity is Create for a sign-in with the linked account (GitHub, Telegram) of id
+// identityID: the session ends when the account is unlinked (sessions.identity_id).
+func (s *Sessions) CreateIdentity(ctx context.Context, adminID, identityID int64, ip, userAgent string) (string, db.Session, error) {
+	return s.create(ctx, db.CreateSessionParams{AdminID: adminID, IdentityID: sql.NullInt64{Int64: identityID, Valid: true}, Ip: ip, UserAgent: userAgent}, 0)
 }
 
 // CreateSupport makes the session of a support operator for a grant: it acts for the
 // admin who opened the grant and ends with the grant, at expires (unix seconds) at the
 // latest.
 func (s *Sessions) CreateSupport(ctx context.Context, adminID, grantID, expires int64, ip, userAgent string) (string, db.Session, error) {
-	return s.create(ctx, adminID, sql.NullInt64{Int64: grantID, Valid: true}, expires, ip, userAgent)
+	return s.create(ctx, db.CreateSessionParams{AdminID: adminID, SupportGrantID: sql.NullInt64{Int64: grantID, Valid: true}, Ip: ip, UserAgent: userAgent}, expires)
 }
 
-func (s *Sessions) create(ctx context.Context, adminID int64, grant sql.NullInt64, expires int64, ip, userAgent string) (string, db.Session, error) {
+// create stores the session p is (whose, from where, and what it goes with) under a new
+// token, with its times and CSRF token.
+func (s *Sessions) create(ctx context.Context, p db.CreateSessionParams, expires int64) (string, db.Session, error) {
 	token := secure.Token(43)
 	now := s.now().Unix()
 	// The header is the client's: a cut character or bytes that are not UTF-8 would make the
 	// row unwritable and the sign-in fail.
-	userAgent = textutil.Clip(userAgent, 256)
+	p.UserAgent = textutil.Clip(p.UserAgent, 256)
 	end := now + int64(MaxTTL/time.Second)
 	if expires > 0 {
 		end = min(end, expires)
 	}
-	p := db.CreateSessionParams{
-		IDHash:         secure.SHA256Hex(token),
-		AdminID:        adminID,
-		CsrfToken:      secure.Token(32),
-		CreatedAt:      now,
-		LastSeenAt:     now,
-		ExpiresAt:      end,
-		Ip:             ip,
-		UserAgent:      userAgent,
-		SupportGrantID: grant,
-	}
+	p.IDHash, p.CsrfToken = secure.SHA256Hex(token), secure.Token(32)
+	p.CreatedAt, p.LastSeenAt, p.ExpiresAt = now, now, end
 	if err := s.q.CreateSession(ctx, p); err != nil {
 		return "", db.Session{}, err
 	}

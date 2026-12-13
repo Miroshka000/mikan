@@ -302,3 +302,141 @@ func TestTelegramIdentity(t *testing.T) {
 		}
 	}
 }
+
+// signedInAs sends requests from the session a sign-in answered rec with.
+func (f *hostFixture) signedInAs(rec *httptest.ResponseRecorder) func(method, path string) (int, string) {
+	f.t.Helper()
+	ck, err := http.ParseSetCookie(rec.Header().Get("Set-Cookie"))
+	if err != nil {
+		f.t.Fatalf("no session cookie: %v", err)
+	}
+	var me struct {
+		CSRFToken string `json:"csrf_token"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &me); err != nil {
+		f.t.Fatal(err)
+	}
+	return func(method, path string) (int, string) {
+		f.t.Helper()
+		req := httptest.NewRequest(method, path, nil)
+		req.AddCookie(ck)
+		req.Header.Set("X-CSRF-Token", me.CSRFToken)
+		out := httptest.NewRecorder()
+		f.handler.ServeHTTP(out, req)
+		return out.Code, out.Body.String()
+	}
+}
+
+// identityID is the id of the admin's account of provider.
+func (f *hostFixture) identityID(provider string) string {
+	f.t.Helper()
+	_, body := f.send(http.MethodGet, "/api/v1/auth/identities", "")
+	var list []struct {
+		ID       int64  `json:"id"`
+		Provider string `json:"provider"`
+	}
+	if err := json.Unmarshal([]byte(body), &list); err != nil {
+		f.t.Fatal(err)
+	}
+	for _, i := range list {
+		if i.Provider == provider {
+			return strconv.FormatInt(i.ID, 10)
+		}
+	}
+	f.t.Fatalf("no %s account: %s", provider, body)
+	return ""
+}
+
+// Unlinking an account ends the sessions it opened, the one that unlinks it too when it was
+// opened with the account; the password's session stays.
+func TestUnlinkedIdentityEndsItsSessions(t *testing.T) {
+	f := newIdentityFixture(t)
+	ctx := context.Background()
+	const token = "123456:SECRET-token"
+	if err := settings.Set(ctx, f.deps.Settings, tgate.KeyToken, token); err != nil {
+		t.Fatal(err)
+	}
+	if err := settings.Set(ctx, f.deps.Settings, tgate.KeyBot, tgapi.User{ID: 123456, Username: "mikanbot"}); err != nil {
+		t.Fatal(err)
+	}
+	// Each signature is taken once: each link and sign-in signs at a time of its own.
+	link := func(ago time.Duration) {
+		t.Helper()
+		if code, body := f.send(http.MethodPost, "/api/v1/auth/identities/telegram/begin", `{"password": "`+identityPassword+`"}`); code != http.StatusOK {
+			t.Fatalf("begin: %d %s", code, body)
+		}
+		if code, body := f.send(http.MethodPost, "/api/v1/auth/identities/telegram", `{"result": "`+signTelegram(token, 777, "ann", f.deps.Now().Add(-ago))+`"}`); code != http.StatusCreated {
+			t.Fatalf("link: %d %s", code, body)
+		}
+	}
+	signIn := func(ago time.Duration) func(method, path string) (int, string) {
+		t.Helper()
+		rec := f.public(http.MethodPost, "/api/v1/auth/login/telegram", `{"result": "`+signTelegram(token, 777, "ann", f.deps.Now().Add(-ago))+`"}`)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("sign-in: %d %s", rec.Code, rec.Body.String())
+		}
+		return f.signedInAs(rec)
+	}
+	link(0)
+	phone, laptop := signIn(time.Minute), signIn(2*time.Minute)
+	if _, body := phone(http.MethodGet, "/api/v1/auth/identities"); !strings.Contains(body, `"current":true`) {
+		t.Fatalf("the phone's list: %s", body)
+	}
+	if _, body := f.send(http.MethodGet, "/api/v1/auth/identities", ""); !strings.Contains(body, `"current":false`) {
+		t.Fatalf("the password session's list: %s", body)
+	}
+	if code, body := f.send(http.MethodDelete, "/api/v1/auth/identities/"+f.identityID(providerTelegram), ""); code != http.StatusNoContent {
+		t.Fatalf("unlink: %d %s", code, body)
+	}
+	for name, s := range map[string]func(string, string) (int, string){"phone": phone, "laptop": laptop} {
+		if code, _ := s(http.MethodGet, "/api/v1/auth/me"); code != http.StatusUnauthorized {
+			t.Errorf("the %s's session opened with the unlinked account: %d, want 401", name, code)
+		}
+	}
+	if code, _ := f.send(http.MethodGet, "/api/v1/auth/me", ""); code != http.StatusOK {
+		t.Errorf("the password's session after the unlink: %d", code)
+	}
+
+	// Unlinked from the session it opened, the account ends that session as well.
+	link(3 * time.Minute)
+	phone = signIn(4 * time.Minute)
+	if code, body := phone(http.MethodDelete, "/api/v1/auth/identities/"+f.identityID(providerTelegram)); code != http.StatusNoContent {
+		t.Fatalf("unlink from its own session: %d %s", code, body)
+	}
+	if code, _ := phone(http.MethodGet, "/api/v1/auth/me"); code != http.StatusUnauthorized {
+		t.Errorf("the session of the unlinked account: %d, want 401", code)
+	}
+}
+
+// A GitHub ticket made before the account was unlinked signs nobody in.
+func TestGitHubTicketOfAnUnlinkedAccount(t *testing.T) {
+	f := newIdentityFixture(t)
+	fakeGitHub(t)
+	const base = "https://panel.example.com:8443/" + hostAdminPath
+	if code, body := f.send(http.MethodPut, "/api/v1/auth/identity-providers/github", `{"client_id": "cid", "client_secret": "sec"}`); code != http.StatusOK {
+		t.Fatalf("the app: %d %s", code, body)
+	}
+	callback := func(state string) string {
+		t.Helper()
+		rec := f.public(http.MethodGet, "/api/v1/auth/github/callback?code=good&state="+state, "")
+		if rec.Code != http.StatusFound {
+			t.Fatalf("callback: %d %s", rec.Code, rec.Body.String())
+		}
+		return rec.Header().Get("Location")
+	}
+	_, body := f.send(http.MethodPost, "/api/v1/auth/identities/github/begin", `{"password": "`+identityPassword+`"}`)
+	if got := callback(stateOf(t, body)); got != base+"/settings?tab=security#identity=github" {
+		t.Fatalf("link: %s", got)
+	}
+	rec := f.public(http.MethodPost, "/api/v1/auth/login/github/begin", "")
+	tk, ok := strings.CutPrefix(callback(stateOf(t, rec.Body.String())), base+"/login#github=")
+	if !ok {
+		t.Fatal("no ticket")
+	}
+	if code, body := f.send(http.MethodDelete, "/api/v1/auth/identities/"+f.identityID(providerGitHub), ""); code != http.StatusNoContent {
+		t.Fatalf("unlink: %d %s", code, body)
+	}
+	if rec := f.public(http.MethodPost, "/api/v1/auth/login/github", `{"ticket": "`+tk+`"}`); rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), "identity_unknown") {
+		t.Fatalf("the ticket of an unlinked account: %d %s", rec.Code, rec.Body.String())
+	}
+}

@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { Copy, LogIn } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, errorText, knownCodeText, unwrap, type Schemas } from "../../../api/client";
@@ -35,9 +36,12 @@ function takeFragment(): URLSearchParams | null {
 /**
  * Accounts of GitHub and Telegram the admin signs in with. Linking one asks for the password
  * (and the code when 2FA is on), then the browser goes to the service and comes back here.
+ * Unlinking one ends the sessions it opened, this one too when it was opened with it.
  */
 export function IdentitiesCard({ bare }: { bare?: boolean }) {
   const me = useQuery(meQuery);
+  const qc = useQueryClient();
+  const navigate = useNavigate();
   const totp = !!me.data?.admin.totp_enabled;
   const list = useQuery({ queryKey: qk.identities, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/auth/identities", { signal })) });
   const providers = useQuery({ queryKey: qk.identityProviders, queryFn: ({ signal }) => unwrap(api.GET("/api/v1/auth/identity-providers", { signal })) });
@@ -45,10 +49,16 @@ export function IdentitiesCard({ bare }: { bare?: boolean }) {
   const linkForm = useLinkForm(totp);
   const deleting = useConfirmAction({
     mutationFn: (i: Schemas["IdentityView"]) => unwrap(api.DELETE("/api/v1/auth/identities/{id}", { params: { path: { id: i.id } } })),
-    invalidate: [qk.identities],
-    okText: () => t("settings.identityDeleted"),
+    invalidate: [qk.identities, qk.sessions],
+    okText: (i) => (i.current ? t("settings.identityDeletedSignedOut") : t("settings.identityDeleted")),
+    // The sessions the account opened ended with it: this one too, if it was one of them.
+    onDone: (i) => {
+      if (!i.current) return;
+      qc.clear();
+      void navigate({ to: "/login", search: {} });
+    },
     title: () => t("settings.identityDeleteTitle"),
-    text: () => t("settings.identityDeleteText"),
+    text: (i) => (i.current ? t("settings.identityDeleteCurrentText") : t("settings.identityDeleteText")),
     confirm: t("settings.identityUnlink"),
     danger: true,
   });

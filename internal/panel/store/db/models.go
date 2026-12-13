@@ -684,6 +684,8 @@ type Session struct {
 	Ip             string
 	UserAgent      string
 	SupportGrantID sql.NullInt64
+	PasskeyID      sql.NullInt64
+	IdentityID     sql.NullInt64
 }
 
 type Setting struct {

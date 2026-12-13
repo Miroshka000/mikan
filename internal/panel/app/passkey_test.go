@@ -175,8 +175,10 @@ func TestPasskeyAddAndSignIn(t *testing.T) {
 	if resp, body, _ := h.passkeyLogin(other, dev, cred); resp.StatusCode != http.StatusUnauthorized || !strings.Contains(string(body), "invalid_passkey") {
 		t.Fatalf("sign-in from another origin: %d %s", resp.StatusCode, body)
 	}
+	// A key the panel does not have is told apart, for the login page to have the browser
+	// forget it; a known key's bad answer is not.
 	stranger := virtualwebauthn.NewCredential(virtualwebauthn.KeyTypeEC2)
-	if resp, body, _ := h.passkeyLogin(passkeyRP, dev, stranger); resp.StatusCode != http.StatusUnauthorized {
+	if resp, body, _ := h.passkeyLogin(passkeyRP, dev, stranger); resp.StatusCode != http.StatusUnauthorized || !strings.Contains(string(body), "passkey_unknown") {
 		t.Fatalf("sign-in with an unknown key: %d %s", resp.StatusCode, body)
 	}
 
