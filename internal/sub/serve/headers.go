@@ -7,19 +7,22 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"mikan/internal/sub/apps"
+	"mikan/internal/sub/model"
+	"mikan/internal/sub/routing"
 	"mikan/internal/sub/xray"
 	"mikan/internal/textutil"
 )
 
 // Every header the answer to a subscription carries is set here: the traffic and term the
 // apps show, the profile's name and file, the operator's page, announcement and branding,
-// what Happ and INCY take beside the profile, the device binding's notices and the Mikan
-// app's server groups.
+// what Happ and INCY take beside the profile, the device binding's notices, the Mikan
+// app's server groups and the apps it offers to keep out of the VPN.
 
 // userInfoHeaders: the traffic and term apps show. With traffic packages left the total
 // is what the user can reach: what is used plus what is left.
@@ -367,6 +370,46 @@ func groupsHeaders(hd http.Header, g AppGroups) {
 	if v := g.header(); v != "" {
 		hd.Set(GroupsHeader, v)
 	}
+}
+
+// PresetHeader names a region's list of apps that ClashFest and the Mikan app built on it
+// offer the user to keep out of the VPN (banks, state services, shops, carriers): the app
+// asks once for a profile and a list and moves nothing by itself (apps.Doc.Bypass). An app
+// kept out of the VPN does not go out through the node, so it never sees the node's address.
+// "none" takes the recommendation back.
+const PresetHeader = "X-Bypass-Preset"
+
+// bypassRU is the list of the Russian apps, by the name routing.DirectSets has for them too.
+const bypassRU = "ru"
+
+// bypassPreset is the list of apps the built-in profile made by cfg recommends keeping out of
+// the VPN: the Russian ones where the profile itself sends what is Russian past the tunnel, by
+// its mode (every one but routing.All) or by the apps and sites the admin sends past it
+// (routing.DirectSets); "" where everything goes through the VPN, and the panel recommends
+// nothing the admin did not ask for.
+func bypassPreset(cfg Config) string {
+	if cfg.Mode != routing.All || slices.Contains(cfg.Routes.Direct, bypassRU) {
+		return bypassRU
+	}
+	return ""
+}
+
+// bypassHeader puts PresetHeader on the answer that carries the Clash profile made of t by cfg
+// (Config.Routed), for any app, as the branding goes: the apps that read it are mihomo's. Only
+// the built-in profile says what to recommend (bypassPreset): an own template routes its own
+// way, which the panel reads no recommendation off, and the built-in profile that goes out in
+// place of an own one that does not render (render) recommends nothing either. False when hd
+// gets none.
+func bypassHeader(hd http.Header, cfg Config, t model.Template) bool {
+	if t.Body != "" {
+		return false
+	}
+	preset := bypassPreset(cfg)
+	if preset == "" {
+		return false
+	}
+	hd.Set(PresetHeader, preset)
+	return true
 }
 
 // ruleHeaders are the headers a response rule adds, over the panel's own: the admin may

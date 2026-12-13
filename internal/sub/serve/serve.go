@@ -568,9 +568,18 @@ func (h *Handler) writeClash(f *profileFetch, app apps.App, prof profile.Profile
 		return err
 	}
 	f.ex.trace.profile(prof, ps)
+	f.bypass(t)
 	h.groupsHeader(f.r.Context(), f.w.Header(), f.r, f.sub, ps)
 	f.send(body, ps, profileTitle(f.cfg, f.vars), gs)
 	return nil
+}
+
+// bypass puts the list of apps to keep out of the VPN on the answer with the Clash profile made
+// of t (bypassHeader). The admin's own headers and a response rule's stay over it.
+func (f *profileFetch) bypass(t model.Template) {
+	if hd := f.w.Header(); bypassHeader(hd, f.cfg, t) {
+		answerHeaders(hd, f.cfg, f.ex.dec)
+	}
 }
 
 // writeSingBox writes the sing-box config of prof made of t.
