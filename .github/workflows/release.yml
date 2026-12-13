@@ -324,11 +324,12 @@ jobs:
           cp installer/install.sh dist/install.sh
       # The release index (internal/release/index.go) lives on the "updates" pre-release,
       # which never becomes "latest". The current index is carried on only with a valid
-      # signature of the release key; when there is none yet, it starts from the releases
-      # before it. A pre-release goes in as beta and leaves "latest" alone. The index is made
-      # before the release is published and uploaded once the release it points to exists: an
-      # index the key cannot carry on (one a key out of the list signed) stops the job before
-      # the release is published, and the job can run again.
+      # signature of the key that signs now; when there is none yet, it starts from the
+      # releases before it. A pre-release goes in as beta and leaves "latest" alone. The index
+      # is made before the release is published and uploaded once the release it points to
+      # exists: an index another key signed, even one still in the list (the move to a spare
+      # key), stops the job before the release is published; once it is signed again by hand
+      # (cmd/mikan-release says how), the job can run again.
       - name: index
         env:
           GH_TOKEN: ${{ github.token }}
