@@ -16,6 +16,9 @@ jobs:
   index:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
+    # It signs the index: the release key is a secret of the environment "release", which
+    # takes main's runs once the maintainer approves them (release.yml says more).
+    environment: release
     # The release workflow writes the same index: one writer at a time, each carrying the
     # other's work on.
     concurrency:
@@ -30,6 +33,9 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          # No cache, as in release.yml: a cache another run wrote would put its files into
+          # the job that holds the release key.
+          cache: false
       - name: index
         env:
           GH_TOKEN: ${{ github.token }}
