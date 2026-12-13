@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -76,8 +77,11 @@ func TestRegister(t *testing.T) {
 	if _, err := c.SetLicense(context.Background(), a.ID, "wrong", "aB3dE5fG-hI7jK9lM-nO1pQ3rS"); !errors.As(err, &refused) || refused.Code != "warp_refused" || refused.Status != 401 {
 		t.Fatalf("someone else's registration: %v", err)
 	}
-	if _, err := (Client{API: "http://127.0.0.1:1"}).Register(context.Background(), ""); code(err) != "warp_unreachable" {
-		t.Fatalf("unreachable: %v", err)
+	// No answer keeps why for the panel's log: the dial that failed.
+	_, err = (Client{API: "http://127.0.0.1:1"}).Register(context.Background(), "")
+	var dial *net.OpError
+	if code(err) != "warp_unreachable" || !errors.As(err, &dial) {
+		t.Fatalf("unreachable: %v, underneath: %v", err, errors.Unwrap(err))
 	}
 }
 

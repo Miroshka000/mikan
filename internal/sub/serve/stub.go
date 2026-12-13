@@ -132,6 +132,8 @@ func (h *Handler) stub(w http.ResponseWriter, cfg Config, ex *exchange, reason e
 // one "server" in place of the list when the admin turns it on (Config.InactiveServer): its
 // name tells the subscriber what happened and what to do, so the app does not just fail on
 // every server. The admin's own text (Config.InactiveText) takes the variables of the title.
+// One whose main traffic ran out keeps the servers of its groups apart from it that still
+// connect, and gets the notice only once it has none (profileFetch.inbounds).
 
 // inactiveError is a subscription that cannot connect, with what its notice says.
 type inactiveError struct{ text string }

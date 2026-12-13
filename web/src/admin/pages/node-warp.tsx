@@ -16,7 +16,7 @@ import { commit, useDraft } from "../../lib/draft";
 import { fieldErrors } from "../../lib/fields";
 import { ago } from "../../lib/format";
 import { warpQuery } from "./node-queries";
-import { exitText, failedCheck, nodeDown, noReservedHint, statusPill, whyDown } from "./node-warp-model";
+import { exitText, failedCheck, nodeDown, noReservedHint, setupRefusal, statusPill, whyDown } from "./node-warp-model";
 
 type Warp = Schemas["WarpView"];
 
@@ -79,6 +79,7 @@ function Setup({ nodeId }: { nodeId: number }) {
   });
   const err = (how === "register" ? register.error : load.error) as unknown;
   const fields = fieldErrors(err);
+  const refusal = setupRefusal(err);
   return (
     <>
       <p className="mb-4 text-[13px] text-[var(--ink-600)]">{t("warp.intro")}</p>
@@ -92,7 +93,7 @@ function Setup({ nodeId }: { nodeId: number }) {
         ]}
       />
       <div className="mt-4">
-        {err && !Object.keys(fields).length ? <div className="banner err mb-4" role="alert">{errorText(err)}</div> : null}
+        {refusal ? <div className="banner err mb-4" role="alert">{refusal}</div> : null}
         {how === "register" ? (
           <>
             <p className="mb-3 text-xs text-[var(--ink-500)]">{t("warp.registerHint")}</p>

@@ -1,7 +1,8 @@
 // WARP's state on a node without its screen: the word for it, what its last check found and why
 // it is down, and when a config without Reserved is worth a hint. Pure, so the tests run in node.
-import type { Schemas } from "../../api/client";
+import { errorText, type Schemas } from "../../api/client";
 import { t, tMaybe } from "../../i18n";
+import { fieldErrors } from "../../lib/fields";
 
 type Warp = Schemas["WarpView"];
 type WarpCheck = Schemas["WarpCheck"];
@@ -39,4 +40,15 @@ export function whyDown(error: string | undefined, endpoint: string | undefined)
 /** A config without Reserved and WARP on but not working: Cloudflare may be dropping it for that. */
 export function noReservedHint(w: Warp): boolean {
   return !!w.no_reserved && w.enabled && !w.status?.ok;
+}
+
+/**
+ * What the setup form says over its fields when a registration or an import failed: anything no
+ * field of it shows, such as Cloudflare's refusal of a registration, which comes at the body, or
+ * no answer at all; "" while there is no failure or the key's or the config's field says it.
+ */
+export function setupRefusal(err: unknown): string {
+  if (!err) return "";
+  const fields = fieldErrors(err);
+  return fields.license || fields.config ? "" : errorText(err);
 }

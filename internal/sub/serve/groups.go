@@ -39,6 +39,24 @@ type AppGroup struct {
 	Proxies []string `json:"proxies"`
 }
 
+// apart are the inbounds of ins that a subscription whose main traffic ran out still connects
+// to: those of its groups g apart from the main traffic, without a limit or with an own limit
+// not used up (the source leaves out the servers of one used up already). The nodes turn the
+// subscription away from the rest, the servers that spend the main traffic, so they go.
+func apart(ins []model.Inbound, g AppGroups) []model.Inbound {
+	connects := make(map[int64]bool, len(g.Groups))
+	for _, x := range g.Groups {
+		connects[x.ID] = x.Mode == GroupUnlimited || x.Mode == GroupOwn && x.State != "exhausted"
+	}
+	var out []model.Inbound
+	for _, in := range ins {
+		if in.Pool != 0 && connects[in.Pool] {
+			out = append(out, in)
+		}
+	}
+	return out
+}
+
 // named is g with the servers of each group named among ps, the proxies of the profile the
 // app gets, and without the groups left with nothing to show: one on the main traffic with
 // no servers to name, one apart without a limit with no servers and no traffic used. An own

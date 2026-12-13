@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { Schemas } from "../../api/client";
+import { ApiError, type Schemas } from "../../api/client";
 import { t } from "../../i18n";
-import { exitText, failedCheck, nodeDown, noReservedHint, statusPill, whyDown } from "./node-warp-model";
+import { exitText, failedCheck, nodeDown, noReservedHint, setupRefusal, statusPill, whyDown } from "./node-warp-model";
 
 type Warp = Schemas["WarpView"];
 type WarpCheck = Schemas["WarpCheck"];
@@ -105,5 +105,22 @@ describe("noReservedHint", () => {
     expect(noReservedHint(warp({ ...own, enabled: false }))).toBe(false);
     expect(noReservedHint(warp({ ...own, no_reserved: false, status: failed() }))).toBe(false);
     expect(noReservedHint(warp({ status: failed() }))).toBe(false);
+  });
+});
+
+describe("setupRefusal", () => {
+  const refusal = (location: string, message: string, value?: number) => new ApiError(422, { detail: "warp", errors: [{ location, message, value }] });
+  it("says Cloudflare's refusal of a registration, which comes at the body, over the form", () => {
+    expect(setupRefusal(refusal("body", "warp_refused_429"))).toBe(t("errors.api.warp_refused_429"));
+    expect(setupRefusal(refusal("body", "warp_refused", 403))).toBe(t("errors.api.warp_refused", { value: 403 }));
+    expect(setupRefusal(refusal("body", "warp_unreachable"))).toBe(t("errors.api.warp_unreachable"));
+  });
+  it("leaves to its field what the key's or the config's field says", () => {
+    expect(setupRefusal(refusal("body.license", "warp_license_format"))).toBe("");
+    expect(setupRefusal(refusal("body.config", "warp_conf_incomplete"))).toBe("");
+  });
+  it("says a failure without fields, and nothing without a failure", () => {
+    expect(setupRefusal(new ApiError(503, {}))).toBe(t("errors.nodeDown"));
+    expect(setupRefusal(null)).toBe("");
   });
 });
