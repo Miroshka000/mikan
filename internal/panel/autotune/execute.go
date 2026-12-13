@@ -54,11 +54,9 @@ func (t *Tuner) remedy(ctx context.Context, w *world, n db.Node, x db.Inbound, r
 		t.replaceTarget(ctx, w, n, x, tpl, reason, why)
 		return
 	}
-	if !portFree || !sniFree {
-		t.setStuck(x.ID, "waiting")
-		return
-	}
-	t.setStuck(x.ID, "exhausted")
+	// Every step that is due was tried above: here the port or the target changed lately,
+	// and after a port move another target waits for Escalate.
+	t.setStuck(x.ID, "waiting")
 }
 
 // replaceTargetFirst gives x a new target before a new port is tried, when the site is what
