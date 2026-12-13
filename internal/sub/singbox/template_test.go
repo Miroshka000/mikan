@@ -160,6 +160,58 @@ func TestCheckOwnTemplate(t *testing.T) {
 	}
 }
 
+// The check also looks at a group's default, an outbound's detour, a rule set's tag and
+// download detour, and the shapes of the route, its rule sets and the DNS; of several faults
+// it tells the first in the config's order: the outbounds (a group's members, its default,
+// the detour), the route (its rule sets, its rules, its final), the DNS.
+func TestCheckOwnTemplateInOrder(t *testing.T) {
+	prof := profileOf(subtest.Multi())
+	for _, c := range []struct {
+		name, src, code, detail string
+	}{
+		{"a default nobody defines", `{"outbounds": [{"type": "selector", "tag": "a", "mikan": {}, "default": "b"}]}`, "template_group_member", "a → b"},
+		{"a member that is no name", `{"outbounds": [{"type": "selector", "tag": "a", "outbounds": [1]}]}`, "template_group_member", "a → 1"},
+		{"members of another kind", `{"outbounds": [{"type": "urltest", "tag": "a", "outbounds": "b"}]}`, "template_group_empty", "a"},
+		{"a detour to nowhere", `{"outbounds": [{"type": "socks", "tag": "a", "server": "10.0.0.1", "server_port": 1080, "detour": "b"}]}`, "template_detour", "a → b"},
+		{"a route of another kind", `{"route": []}`, "template_shape", "route"},
+		{"rule sets of another kind", `{"route": {"rule_set": {}}}`, "template_shape", "route.rule_set"},
+		{"a rule set without a tag", `{"route": {"rule_set": [{"type": "inline", "tag": "s", "rules": []}, {"type": "remote", "url": "https://example.com/r.srs"}]}}`, "template_rule_set_tag", "2"},
+		{"a rule set downloaded through nowhere", `{"route": {"rule_set": [{"type": "remote", "tag": "s", "url": "https://example.com/s.srs", "download_detour": "b"}]}}`, "template_detour", "s → b"},
+		{"DNS of another kind", `{"dns": []}`, "template_shape", "dns"},
+		{"DNS servers of another kind", `{"dns": {"servers": {}}}`, "template_shape", "dns.servers"},
+		{"a group's members before its default", `{"outbounds": [{"type": "selector", "tag": "a", "outbounds": ["b"], "default": "c"}]}`, "template_group_member", "a → b"},
+		{"a group's default before its detour", `{"outbounds": [{"type": "selector", "tag": "a", "mikan": {}, "default": "c", "detour": "d"}]}`, "template_group_member", "a → c"},
+		{"the outbounds in their order", `{"outbounds": [{"type": "socks", "tag": "a", "server": "10.0.0.1", "server_port": 1080, "detour": "b"}, {"type": "selector", "tag": "c", "outbounds": ["d"]}]}`, "template_detour", "a → b"},
+		{"the outbounds before the route", `{"outbounds": [{"type": "socks", "tag": "a", "server": "10.0.0.1", "server_port": 1080, "detour": "b"}], "route": []}`, "template_detour", "a → b"},
+		{"the rule sets before the rules", `{"route": {"rule_set": [{"type": "remote", "url": "https://example.com/r.srs"}], "rules": {}}}`, "template_rule_set_tag", "1"},
+		{"the rules before the final", `{"route": {"rules": [{"outbound": "b"}], "final": "c"}}`, "template_rule_target", "1 (b)"},
+		{"the route before the DNS", `{"route": {"final": "c"}, "dns": []}`, "template_final", "c"},
+	} {
+		err := CheckTemplate(prof, c.src)
+		var te *model.TemplateError
+		if !errors.As(err, &te) || te.Code != c.code || te.Detail != c.detail {
+			t.Errorf("%s: %v, want %s %s", c.name, err, c.code, c.detail)
+		}
+	}
+	// Each of those places naming what is there passes.
+	src := `{
+	  "dns": {"servers": [{"type": "https", "tag": "remote", "server": "1.1.1.1", "detour": "a"}]},
+	  "outbounds": [
+	    {"type": "selector", "tag": "a", "outbounds": ["out"], "mikan": {}, "default": "out"},
+	    {"type": "socks", "tag": "s", "server": "10.0.0.1", "server_port": 1080, "detour": "out"},
+	    {"type": "direct", "tag": "out"}
+	  ],
+	  "route": {
+	    "rule_set": [{"type": "remote", "tag": "r", "url": "https://example.com/r.srs", "download_detour": "a"}],
+	    "rules": [{"rule_set": "r", "outbound": "s"}],
+	    "final": "a"
+	  }
+	}`
+	if err := CheckTemplate(prof, src); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // The example to start from is a template that renders, with the panel's group names.
 func TestExample(t *testing.T) {
 	g := model.GroupNames{Main: `Прокси "мой"`, Auto: "Fast"}
