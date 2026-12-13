@@ -6,16 +6,16 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"mikan/internal/sub/apps"
-	"mikan/internal/sub/model"
 	"net/url"
 	"reflect"
 	"strings"
 	"testing"
 
 	"mikan/internal/proto"
+	"mikan/internal/sub/apps"
 	"mikan/internal/sub/build"
 	"mikan/internal/sub/mihomo"
+	"mikan/internal/sub/model"
 	"mikan/internal/sub/xray"
 )
 

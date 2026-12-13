@@ -67,8 +67,12 @@ func Encode(links string) []byte {
 	return []byte(base64.StdEncoding.EncodeToString([]byte(links)))
 }
 
-// linkFor is p's share link for app, or empty when app cannot read it. Mieru's
-// own link is selected by apps.App.Supports, as are ShadowQUIC and Hysteria2 Gecko.
+// linkFor is p's share link for app, "" for a protocol with no link an app reads: only Clash
+// profiles carry those. Mieru's link is its own simple one, which goes where apps.App.Supports
+// lets Mieru through: to SMProxy of the apps that take links (apps.App.MieruLink), and to a
+// mihomo app that asks for links. ShadowQUIC's is SMProxy's own (apps.App.QUICLinks), and so
+// is Gecko on a Hysteria2 link; a ShadowQUIC listener on an ALPN other than h3 alone has one
+// only for an app that reads it (apps.App.ShadowQUICALPN).
 func linkFor(p model.Proxy, app apps.App) string {
 	if p.RawFormats != nil && p.RawFormats.URI != "" {
 		return renderCustomURI(p.RawFormats.URI, p)
