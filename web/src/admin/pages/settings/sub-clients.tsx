@@ -85,11 +85,11 @@ function ClientsCard({ v }: { v: Schemas["SubAppsView"] }) {
       <Card title={t("settings.subApps.textTitle")} sub={t("settings.subApps.textSub")} i={1}>
         <form onSubmit={submit} noValidate>
           <Field label={t("settings.subApps.text")} htmlFor="s-blocked-text" hint={t("settings.subApps.textHint")} error={error}>
-            <input id="s-blocked-text" className="input" value={text} onChange={(e) => setText(e.target.value)} maxLength={200} placeholder={t("settings.subApps.textPlaceholder")} aria-invalid={!!error} />
+            <textarea id="s-blocked-text" className="input min-h-[72px]" rows={3} value={text} onChange={(e) => setText(e.target.value)} maxLength={200} placeholder={t("settings.subApps.textPlaceholder")} aria-invalid={!!error} />
           </Field>
           <div className="panel-soft mb-3 p-3">
             <div className="text-xs text-[var(--ink-500)]">{t("settings.subApps.preview")}</div>
-            <div className="mt-1 text-[13px] break-words">{v.preview}</div>
+            <div className="mt-1 text-[13px] break-words whitespace-pre-line">{v.preview}</div>
           </div>
           {/* One save carries the switches and the text: the text waits while a switch saves, or it would send the old switches back. */}
           <FormActions dirty={dirty} saving={save.isPending && save.variables?.text !== v.text} disabled={save.isPending} onReset={reset} />

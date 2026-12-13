@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -51,10 +50,6 @@ func TestRenameAndBanOverHTTP(t *testing.T) {
 		resp, body := h.do(http.MethodGet, "/"+subPath+"/"+token+"?format=uri", nil, hdr)
 		links, _ := base64.StdEncoding.DecodeString(string(body))
 		return resp, string(links)
-	}
-	notice := func(links string) string {
-		name, _ := url.PathUnescape(links[strings.LastIndex(links, "#")+1:])
-		return name
 	}
 	const phone, tablet = "phone-0123456789", "tablet-0123456789"
 	for _, id := range []string{phone, tablet} {
@@ -195,7 +190,7 @@ func TestRenameAndBanOverHTTP(t *testing.T) {
 		t.Fatalf("ban: %d %s", resp.StatusCode, body)
 	}
 	resp, links := fetch(u.SubToken, phone)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(links, "127.0.0.1:1") || strings.Count(links, "://") != 1 || notice(links) != "⛔ Устройство заблокировано" {
+	if resp.StatusCode != http.StatusOK || !onlyStub(links) || stubNotice(links) != "⛔ Устройство заблокировано" {
 		t.Fatalf("a banned device gets only the notice: %q", links)
 	}
 	resp, body = h.do(http.MethodGet, sub+"?format=clash", nil, map[string]string{"User-Agent": "clash-verge/v2", "X-Hwid": phone})
@@ -214,7 +209,7 @@ func TestRenameAndBanOverHTTP(t *testing.T) {
 	if err := settings.Set(ctx, set, settings.KeyDeviceBinding, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, links := fetch(u.SubToken, phone); notice(links) != "⛔ Устройство заблокировано" {
+	if _, links := fetch(u.SubToken, phone); stubNotice(links) != "⛔ Устройство заблокировано" {
 		t.Fatalf("banned without binding: %q", links)
 	}
 	if _, links := fetch(u.SubToken, tablet); strings.Contains(links, "127.0.0.1:1") {

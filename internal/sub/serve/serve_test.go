@@ -138,18 +138,23 @@ func rule(name, ua string, do apps.Action) apps.Rule {
 }
 
 // stubName is the name of the placeholder entry of a stub in the format of a link list.
+// stubName is the names of a stub's links, a line each.
 func stubName(t *testing.T, w *httptest.ResponseRecorder) string {
 	t.Helper()
 	raw, err := base64.StdEncoding.DecodeString(w.Body.String())
 	if err != nil {
 		t.Fatalf("not links: %q", w.Body.String())
 	}
-	_, frag, _ := strings.Cut(string(raw), "#")
-	name, err := url.PathUnescape(strings.TrimSpace(frag))
-	if err != nil {
-		t.Fatal(err)
+	var names []string
+	for link := range strings.SplitSeq(string(raw), "\n") {
+		_, frag, _ := strings.Cut(link, "#")
+		name, err := url.PathUnescape(strings.TrimSpace(frag))
+		if err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, name)
 	}
-	return name
+	return strings.Join(names, "\n")
 }
 
 func oneEntry(t *testing.T, sub *fakeSub) LogEntry {
@@ -405,16 +410,18 @@ func TestBlockedAppGetsAStubWithoutKeys(t *testing.T) {
 	if w.Code != 200 || len(sub.keys) != 0 {
 		t.Fatalf("%d, %d keys: a blocked app must not take a device's place", w.Code, len(sub.keys))
 	}
-	if got := stubName(t, w); got != "⛔ This app is not supported — install INCY, Koala Clash or Mikan" {
+	if got := stubName(t, w); got != "⛔ This app is not supported —\ninstall INCY, Koala Clash or Mikan" {
 		t.Errorf("stub: %q", got)
 	}
 	if e := oneEntry(t, sub); e.Outcome != OutcomeStub || e.Rule != apps.RuleApps || e.App != "shadowrocket" || e.Format != FormatURI {
 		t.Errorf("%+v", e)
 	}
-	// The admin's own words, in the format of the app: a Clash app gets a Clash stub.
+	// The admin's own words, in the format of the app: a Clash app gets a Clash stub, an entry
+	// a line of the text.
 	sub.cfg.Responses, _ = apps.NewResponder(apps.Policy{NoBuiltin: true, Blocked: []string{"koala"}, Text: "Use Happ\nfrom the store"})
 	w = fetch(t, sub, "koala-clash/1.4.1")
-	if !strings.HasPrefix(w.Header().Get("Content-Type"), "text/yaml") || !strings.Contains(w.Body.String(), "Use Happ from the store") {
+	if !strings.HasPrefix(w.Header().Get("Content-Type"), "text/yaml") || !strings.Contains(w.Body.String(), "name: Use Happ\n") ||
+		!strings.Contains(w.Body.String(), "name: from the store\n") {
 		t.Errorf("%v\n%.300s", w.Header(), w.Body)
 	}
 	// An app that is not blocked is served.
@@ -615,29 +622,29 @@ func TestKeysErrorStubs(t *testing.T) {
 		hdr     map[string]string
 	}{
 		{"no hwid", ErrNoHWID, nil,
-			"⛔ The app does not send a device ID — install Happ, Koala Clash or INCY",
-			"⛔ Приложение не сообщает ID устройства — поставьте Happ, Koala Clash или INCY", noHWID},
+			"⛔ The app does not send a device ID —\ninstall Happ, Koala Clash or INCY",
+			"⛔ Приложение не сообщает ID устройства —\nпоставьте Happ, Koala Clash или INCY", noHWID},
 		{"no hwid, some apps blocked", ErrNoHWID, []string{"koala"},
-			"⛔ The app does not send a device ID — install Happ or INCY",
-			"⛔ Приложение не сообщает ID устройства — поставьте Happ или INCY", noHWID},
+			"⛔ The app does not send a device ID —\ninstall Happ or INCY",
+			"⛔ Приложение не сообщает ID устройства —\nпоставьте Happ или INCY", noHWID},
 		{"no hwid, one app left", ErrNoHWID, []string{"happ", "koala"},
-			"⛔ The app does not send a device ID — install INCY",
-			"⛔ Приложение не сообщает ID устройства — поставьте INCY", noHWID},
+			"⛔ The app does not send a device ID —\ninstall INCY",
+			"⛔ Приложение не сообщает ID устройства —\nпоставьте INCY", noHWID},
 		{"no hwid, every app blocked", ErrNoHWID, []string{"happ", "koala", "incy"},
-			"⛔ The app does not send a device ID — open the subscription link in a browser",
-			"⛔ Приложение не сообщает ID устройства — откройте ссылку подписки в браузере", noHWID},
+			"⛔ The app does not send a device ID —\nopen the subscription link in a browser",
+			"⛔ Приложение не сообщает ID устройства —\nоткройте ссылку подписки в браузере", noHWID},
 		{"banned", ErrDeviceBanned, nil,
 			"⛔ This device is blocked",
 			"⛔ Устройство заблокировано", map[string]string{}},
 		{"unbound until", &UnboundError{Until: testNow.Add(90 * time.Minute)}, nil,
-			"⏸ This device was unbound — it can connect again in 2 h",
-			"⏸ Устройство отвязано — подключится снова через 2 ч", map[string]string{}},
+			"⏸ This device was unbound —\nit can connect again in 2 h",
+			"⏸ Устройство отвязано —\nподключится снова через 2 ч", map[string]string{}},
 		{"unbound, the time is past", &UnboundError{Until: testNow.Add(-time.Minute)}, nil,
-			"⏸ This device was unbound — it can connect again in 1 h",
-			"⏸ Устройство отвязано — подключится снова через 1 ч", map[string]string{}},
+			"⏸ This device was unbound —\nit can connect again in 1 h",
+			"⏸ Устройство отвязано —\nподключится снова через 1 ч", map[string]string{}},
 		{"unbound forever", &UnboundError{Until: testNow.Add(time.Hour), Forever: true}, nil,
-			"⏸ This device was unbound — only the administrator can let it connect again",
-			"⏸ Устройство отвязано — подключить его снова может только администратор", map[string]string{}},
+			"⏸ This device was unbound —\nonly the administrator\ncan let it connect again",
+			"⏸ Устройство отвязано —\nподключить его снова может\nтолько администратор", map[string]string{}},
 	} {
 		for lang, want := range map[string]string{"en": c.en, "ru": c.ru} {
 			sub := newSub(t, apps.Policy{NoBuiltin: true, Blocked: c.blocked})
@@ -671,14 +678,18 @@ func TestInactiveNotice(t *testing.T) {
 		lang, text string
 		want       string
 	}{
-		{StateLimited, "en", "", "⛔ The traffic is used up — buy more or renew in the bot"},
-		{StateLimited, "ru", "", "⛔ Трафик закончился — докупите или продлите подписку в боте"},
-		{StateDisabled, "en", "", "⛔ The subscription is turned off — write to support"},
-		{StateDisabled, "ru", "", "⛔ Подписка отключена — напишите в поддержку"},
-		{StateLimited, "en", "{name}, top up at {brand}\nnow", "u, top up at Mikan now"},
+		{StateLimited, "en", "", "⛔ The traffic is used up —\nbuy more or renew in the bot"},
+		{StateLimited, "ru", "", "⛔ Трафик закончился —\nдокупите или продлите подписку в боте"},
+		{StateDisabled, "en", "", "⛔ The subscription is turned off —\nwrite to support"},
+		{StateDisabled, "ru", "", "⛔ Подписка отключена —\nнапишите в поддержку"},
+		// The admin's lines are entries of their own, and a long one goes on in the next.
+		{StateLimited, "en", "{name}, top up at {brand}\nnow", "u, top up at Mikan\nnow"},
 		{StateDisabled, "ru", "{name} — напишите в {brand}", "u — напишите в Mikan"},
+		{StateDisabled, "ru", "Подписка {name} отключена. Чтобы её включить, напишите в поддержку {brand}",
+			"Подписка u отключена.\nЧтобы её включить,\nнапишите в поддержку Mikan"},
 		// The admin's text that fills to nothing gives way to the built-in one.
-		{StateLimited, "en", "{tariff}", "⛔ The traffic is used up — buy more or renew in the bot"},
+		{StateLimited, "en", "{tariff}", "⛔ The traffic is used up —\nbuy more or renew in the bot"},
+		{StateLimited, "en", "{tariff}\n \n", "⛔ The traffic is used up —\nbuy more or renew in the bot"},
 	} {
 		sub := newSub(t, apps.Policy{NoBuiltin: true})
 		sub.cfg.Lang, sub.cfg.InactiveServer, sub.cfg.InactiveText = c.lang, true, c.text
@@ -794,7 +805,7 @@ func TestPanelFailuresAre500(t *testing.T) {
 	}
 	w = httptest.NewRecorder()
 	if out := handlerOf(sub).profileFailed(w, sub.cfg, &exchange{format: FormatURI}, model.ErrNoProxies); out != OutcomeStub ||
-		stubName(t, w) != "⛔ There are no servers this app can use — open the subscription link in a browser" {
+		stubName(t, w) != "⛔ There are no servers\nthis app can use —\nopen the subscription link in a browser" {
 		t.Errorf("no proxies: %q %q", out, stubName(t, w))
 	}
 }

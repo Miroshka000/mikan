@@ -172,15 +172,22 @@ func TestMieruLink(t *testing.T) {
 	}
 }
 
-// A subscription is base64 of the lines, a stub one placeholder named after the reason.
+// A subscription is base64 of the lines, a stub a placeholder a line, each named after the
+// reason, in order.
 func TestEncodeAndStub(t *testing.T) {
-	raw, err := base64.StdEncoding.DecodeString(string(Encode(Stub("⛔ Нет мест"))))
+	raw, err := base64.StdEncoding.DecodeString(string(Encode(Stub("⛔ Нет мест —", "откройте ссылку в браузере"))))
 	if err != nil {
 		t.Fatal(err)
 	}
-	u, err := url.Parse(string(raw))
-	if err != nil || u.Scheme != "vless" || u.Host != "127.0.0.1:1" || u.Fragment != "⛔ Нет мест" {
-		t.Fatalf("stub: %s %v", raw, err)
+	lines := strings.Split(string(raw), "\n")
+	for i, want := range []string{"⛔ Нет мест —", "откройте ссылку в браузере"} {
+		if len(lines) != 2 {
+			t.Fatalf("stub: %q", raw)
+		}
+		u, err := url.Parse(lines[i])
+		if err != nil || u.Scheme != "vless" || u.Host != "127.0.0.1:1" || u.Fragment != want {
+			t.Errorf("stub %d: %s %v", i, lines[i], err)
+		}
 	}
 }
 

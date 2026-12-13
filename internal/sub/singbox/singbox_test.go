@@ -12,6 +12,7 @@ import (
 	"mikan/internal/sub/profile"
 	"mikan/internal/sub/routing"
 	"mikan/internal/sub/subtest"
+	"mikan/internal/sub/subtest/corecheck"
 )
 
 // profileOf is the Clash profile of a test user the config is made of.
@@ -205,4 +206,36 @@ func TestGRPCKeepalive(t *testing.T) {
 	if tr := o["transport"].(map[string]any); tr["type"] != "grpc" || tr["service_name"] != "api" || tr["idle_timeout"] != "15s" || tr["ping_timeout"] != "10s" {
 		t.Fatalf("transport: %v", tr)
 	}
+}
+
+// A stub of several entries is a config sing-box takes: an outbound each, in the main
+// selector in order.
+func TestStubOfSeveralEntries(t *testing.T) {
+	names := []string{"⛔ The subscription has ended —", "renew it in the bot", "———", "———\u200b"}
+	raw := Stub(names, "VPN")
+	var c sbConfig
+	if err := json.Unmarshal(raw, &c); err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Outbounds) != len(names)+1 || c.Outbounds[0]["tag"] != "VPN" {
+		t.Fatalf("outbounds: %v", c.Outbounds)
+	}
+	for i, name := range names {
+		if c.Outbounds[i+1]["tag"] != name || c.Outbounds[i+1]["type"] != "socks" {
+			t.Errorf("outbound %d: %v", i+1, c.Outbounds[i+1])
+		}
+	}
+	if got, _ := json.Marshal(c.Outbounds[0]["outbounds"]); string(got) != mustJSON(t, names) {
+		t.Errorf("selector: %s", got)
+	}
+	t.Run("sing-box", func(t *testing.T) { corecheck.SingBox(t, raw) })
+}
+
+func mustJSON(t *testing.T, v any) string {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }

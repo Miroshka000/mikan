@@ -64,14 +64,15 @@ func RenderServed(ctx context.Context, p profile.Profile, g model.GroupNames, m 
 	return body, Carried(pl.panel), pl.built, err
 }
 
-// Stub is a config of one placeholder outbound named after why there are no others: the
-// app shows it where the servers would be. main is the main group's name.
-func Stub(name, main string) []byte {
-	body, _ := json.MarshalIndent(map[string]any{
-		"outbounds": []map[string]any{{"type": "selector", "tag": main, "outbounds": []string{name}},
-			{"type": "socks", "tag": name, "server": "127.0.0.1", "server_port": 1}},
-		"route": map[string]any{"final": main},
-	}, "", "  ")
+// Stub is a config of placeholder outbounds named after why there are no others, in order:
+// the app shows them where the servers would be. The names are unique, none the main
+// group's, which main is.
+func Stub(names []string, main string) []byte {
+	outbounds := []map[string]any{{"type": "selector", "tag": main, "outbounds": names}}
+	for _, name := range names {
+		outbounds = append(outbounds, map[string]any{"type": "socks", "tag": name, "server": "127.0.0.1", "server_port": 1})
+	}
+	body, _ := json.MarshalIndent(map[string]any{"outbounds": outbounds, "route": map[string]any{"final": main}}, "", "  ")
 	return body
 }
 

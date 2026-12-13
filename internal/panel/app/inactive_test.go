@@ -40,14 +40,6 @@ func TestInactiveServer(t *testing.T) {
 		links, _ := base64.StdEncoding.DecodeString(string(body))
 		return string(links)
 	}
-	notice := func(links string) string {
-		i := strings.LastIndex(links, "#")
-		if i < 0 {
-			return ""
-		}
-		s, _ := url.PathUnescape(strings.TrimSpace(links[i+1:]))
-		return s
-	}
 	if _, err := h.st.DB.ExecContext(ctx, "UPDATE users SET expires_at = $1 WHERE id = $2", h.now.Add(-time.Hour).Unix(), u.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -58,13 +50,13 @@ func TestInactiveServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	links := fetch()
-	if strings.Count(links, "://") != 1 || !strings.Contains(links, "127.0.0.1:1") || !strings.Contains(notice(links), "Подписка закончилась") {
+	if !onlyStub(links) || !strings.Contains(stubNotice(links), "Подписка закончилась") {
 		t.Fatalf("expired: %q", links)
 	}
 	if err := settings.Set(ctx, set, settings.KeyInactiveText, "⛔ {tariff} ended {date}, renew: @bot"); err != nil {
 		t.Fatal(err)
 	}
-	if got := notice(fetch()); !strings.HasPrefix(got, "⛔ "+tariffs[1].Name+" ended ") || !strings.HasSuffix(got, "@bot") {
+	if got := stubNotice(fetch()); !strings.HasPrefix(got, "⛔ "+tariffs[1].Name+" ended ") || !strings.HasSuffix(got, "@bot") {
 		t.Fatalf("own text: %q", got)
 	}
 	// A subscription that can connect is not touched.
@@ -74,4 +66,23 @@ func TestInactiveServer(t *testing.T) {
 	if links := fetch(); strings.Contains(links, "127.0.0.1:1") {
 		t.Fatalf("active: %.200s", links)
 	}
+}
+
+// stubNotice is the notice of a stub in links (URI form): the names of its entries in
+// order, one text again.
+func stubNotice(links string) string {
+	var names []string
+	for l := range strings.Lines(links) {
+		if i := strings.LastIndex(l, "#"); i >= 0 {
+			name, _ := url.PathUnescape(strings.TrimSpace(l[i+1:]))
+			names = append(names, strings.TrimRight(name, "\u200b"))
+		}
+	}
+	return strings.Join(names, " ")
+}
+
+// onlyStub: the links are a stub's entries and nothing else.
+func onlyStub(links string) bool {
+	n := strings.Count(links, "://")
+	return n > 0 && n == strings.Count(links, "@127.0.0.1:1?")
 }

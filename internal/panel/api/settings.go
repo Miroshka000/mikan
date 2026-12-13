@@ -28,8 +28,8 @@ type SettingsView struct {
 
 	PaymentAccess domain.PaymentAccess `json:"sub_payment_access"`
 
-	InactiveServer bool   `json:"sub_inactive_server" doc:"Подписка, которая не может подключиться (кончился срок или трафик, отключена), получает вместо серверов одну запись с объяснением"`
-	InactiveText   string `json:"sub_inactive_text" doc:"Свой текст этой записи; пусто — свой по причине. Переменные как в названии подписки"`
+	InactiveServer bool   `json:"sub_inactive_server" doc:"Подписка, которая не может подключиться (кончился срок или трафик, отключена), получает вместо серверов записи с объяснением"`
+	InactiveText   string `json:"sub_inactive_text" doc:"Свой текст этих записей: каждая строка — запись, строка длиннее 40 символов продолжается в следующей, до 10 записей; пусто — свой по причине. Переменные как в названии подписки"`
 	XrayJSON       bool   `json:"sub_xray_json" doc:"Happ и INCY получают полные конфиги Xray (JSON) вместо ссылок: маршрутизация, DNS и «Авто» панели доходят до них; запрос с ?format= получает свой формат в любом случае"`
 	SubLogDays     int    `json:"sub_log_days" doc:"Сколько дней хранится журнал запросов подписок: время, адрес, приложение, сработавшее правило, ответ; 0 — журнал выключен"`
 	SiteTemplate   string `json:"site_template" enum:",maintenance,cats,custom" doc:"Первая страница по адресу панели для посторонних: пусто — ответ 404, maintenance — технические работы, cats — котики-кликер"`
@@ -117,7 +117,7 @@ type patchSettingsBody = struct {
 	PaymentAccess *domain.PaymentAccess `json:"sub_payment_access,omitempty"`
 
 	InactiveServer  *bool                `json:"sub_inactive_server,omitempty"`
-	InactiveText    *string              `json:"sub_inactive_text,omitempty" maxLength:"120"`
+	InactiveText    *string              `json:"sub_inactive_text,omitempty" maxLength:"400"`
 	XrayJSON        *bool                `json:"sub_xray_json,omitempty"`
 	SubLogDays      *int                 `json:"sub_log_days,omitempty" minimum:"0" maximum:"90"`
 	SiteTemplate    *string              `json:"site_template,omitempty" enum:",maintenance,cats,custom"`

@@ -99,7 +99,7 @@ function Answer({ r }: { r: Result }) {
       {r.text ? (
         <>
           <dt className="text-[var(--ink-500)]">{t("settings.subRules.test.text")}</dt>
-          <dd className="break-words">{r.text}</dd>
+          <dd className="break-words whitespace-pre-line">{r.text}</dd>
         </>
       ) : null}
       {r.skip_hwid ? (

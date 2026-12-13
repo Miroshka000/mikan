@@ -12,6 +12,7 @@ import (
 	C "github.com/metacubex/mihomo/constant"
 	_ "github.com/metacubex/mihomo/hub/executor" // provides config's go:linkname temporaryUpdateGeneral
 	"github.com/metacubex/mihomo/log"
+	"go.yaml.in/yaml/v3"
 
 	"mikan/internal/proto"
 	"mikan/internal/sub/apps"
@@ -248,5 +249,32 @@ func coreAccepts(t *testing.T, raw []byte) {
 	rc.DNS.FallbackFilter.GeoIP, rc.DNS.FallbackFilter.GeoSite = false, nil
 	if _, err := config.ParseRawConfig(rc); err != nil {
 		t.Fatalf("mihomo refuses the profile: %v\n%s", err, raw)
+	}
+}
+
+// A stub of several entries is a profile the core loads: every entry a proxy of its own, in
+// the main group in order, a repeated line told apart by its invisible mark (stubNames).
+func TestStubLoadsInCitrus(t *testing.T) {
+	names := []string{"⛔ The subscription has ended —", "renew it in the bot", "———", "———\u200b"}
+	raw := Stub(names, "VPN")
+	coreAccepts(t, raw)
+	var p struct {
+		Proxies []struct {
+			Name string `yaml:"name"`
+		} `yaml:"proxies"`
+		Groups []struct {
+			Name    string   `yaml:"name"`
+			Proxies []string `yaml:"proxies"`
+		} `yaml:"proxy-groups"`
+	}
+	if err := yaml.Unmarshal(raw, &p); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, x := range p.Proxies {
+		got = append(got, x.Name)
+	}
+	if !slices.Equal(got, names) || len(p.Groups) != 1 || p.Groups[0].Name != "VPN" || !slices.Equal(p.Groups[0].Proxies, names) {
+		t.Errorf("proxies %q, groups %+v", got, p.Groups)
 	}
 }

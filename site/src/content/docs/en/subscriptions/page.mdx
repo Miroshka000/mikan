@@ -135,10 +135,10 @@ The **Announcement** and **Announcement link** (https:// or tg://) are shown on 
 ## When a subscription does not work
 
 :::note[New in 0.5.2.0]
-The notice in place of the servers is new in 0.5.2.0.
+The notice in place of the servers is new in 0.5.2.0. From 0.5.4.0 a long text is split into several entries, and an own text may be up to 400 characters.
 :::
 
-When the term or traffic is over or the subscription is turned off, an app used to show every server, but none of them connected. Now **Settings → Subscription** has a **When a subscription does not work** card. The **Show a notice in place of the servers** switch replaces the list of servers with one entry that explains what happened and what to do.
+When the term or traffic is over or the subscription is turned off, an app used to show every server, but none of them connected. Now **Settings → Subscription** has a **When a subscription does not work** card. The **Show a notice in place of the servers** switch replaces the list of servers with entries that explain what happened and what to do.
 
 While the switch is off, the client sees every server, as before. On, it gives an entry by the reason:
 
@@ -146,7 +146,7 @@ While the switch is off, the client sees every server, as before. On, it gives a
 - the traffic is used up: buy more traffic or renew in the bot;
 - the subscription is turned off: write to support.
 
-The **Own text** field replaces these words with yours. Empty: the words by the reason. The variables from the table above work in the text, for example `{tariff}`, up to 120 characters. An example: `⛔ Plan {tariff} has ended, renew in @your_bot`. The subscription page in a browser does not change: it still shows the term, traffic and devices.
+The **Own text** field replaces these words with yours. Empty: the words by the reason. The variables from the table above work in the text, for example `{tariff}`, up to 400 characters. Each line of the text becomes an entry of its own, a line longer than 40 characters goes on in the next, and there are at most 10 entries: this way the app shows the text whole instead of cutting it. An example: `⛔ Plan {tariff} has ended, renew in @your_bot`. The subscription page in a browser does not change: it still shows the term, traffic and devices.
 
 The `{tariff}` variable works in the subscription name and the announcement too, not only in the notice.
 

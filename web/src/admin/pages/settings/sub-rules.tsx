@@ -313,7 +313,7 @@ function ActionEditor({ id, at, a, onChange, errors, limits, formats }: { id: st
       {has("serve") ? <SwitchRow label={t("settings.subRules.skipHwid")} sub={t("settings.subRules.skipHwidSub")} checked={!!a.skip_hwid} onChange={(skip_hwid) => set({ skip_hwid })} /> : null}
       {has("stub") ? (
         <Field label={t("settings.subRules.stubText")} htmlFor={`${id}-text`} hint={t("settings.subRules.stubTextHint")} error={errors[`${at}.text`]}>
-          <input id={`${id}-text`} className="input" value={a.text ?? ""} maxLength={limits.text} aria-invalid={!!errors[`${at}.text`]} onChange={(e) => set({ text: e.target.value })} />
+          <textarea id={`${id}-text`} className="input min-h-[72px]" rows={3} value={a.text ?? ""} maxLength={limits.text} aria-invalid={!!errors[`${at}.text`]} onChange={(e) => set({ text: e.target.value })} />
         </Field>
       ) : null}
       {has("html") ? (
