@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -150,9 +151,10 @@ func (n *sourceNet) parseURL(s string) (canonical string, gh *ghRepo, err error)
 	return u.String(), nil, nil
 }
 
-// allowedURL is s as a URL the panel may fetch from, its host in lower case: https to a public
-// name or address (plain http to 127.0.0.1 in development) with no credentials, query or
-// fragment; github.com/… with no scheme is read as https. Anything else is ErrSourceURL.
+// allowedURL is s as a URL the panel may fetch from, its host written one way (canonicalHost):
+// https to a public name or address (plain http to 127.0.0.1 in development) with no
+// credentials, query or fragment; github.com/… with no scheme is read as https. Anything else
+// is ErrSourceURL.
 func (n *sourceNet) allowedURL(s string) (*url.URL, error) {
 	s = strings.TrimSpace(s)
 	if s == "" || len(s) > 512 || strings.IndexFunc(s, func(r rune) bool { return unicode.IsControl(r) || unicode.IsSpace(r) }) >= 0 {
@@ -168,7 +170,6 @@ func (n *sourceNet) allowedURL(s string) (*url.URL, error) {
 	if err != nil || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Opaque != "" || u.Hostname() == "" {
 		return nil, ErrSourceURL
 	}
-	u.Host = strings.ToLower(u.Host)
 	host := u.Hostname()
 	switch {
 	case u.Scheme == "https" && netaddr.PublicHost(host):
@@ -176,7 +177,32 @@ func (n *sourceNet) allowedURL(s string) (*url.URL, error) {
 	default:
 		return nil, ErrSourceURL
 	}
+	u.Host = canonicalHost(u)
 	return u, nil
+}
+
+// defaultPort is the port a URL of the scheme connects to when it names none.
+var defaultPort = map[string]string{"https": "443", "http": "80"}
+
+// canonicalHost is u's host written one way: in lower case, without the dot that closes a full
+// name and without the port its scheme connects to anyway. github.com:443 and GitHub.com. are
+// github.com to DNS and to the connection, so they are to the rules that compare hosts too (a
+// GitHub repository, GitHub's hand-over to its asset hosts), and a source is kept under one
+// address however it was typed.
+func canonicalHost(u *url.URL) string {
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	port := u.Port()
+	// A port is a number, which leading zeros do not change: :0443 connects to 443 too.
+	if p, err := strconv.ParseUint(port, 10, 16); err == nil {
+		port = strconv.FormatUint(p, 10)
+	}
+	if port != "" && port != defaultPort[u.Scheme] {
+		host += ":" + port
+	}
+	return host
 }
 
 // ghAsset is a file of a GitHub release.

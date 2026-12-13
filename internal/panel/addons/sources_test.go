@@ -207,11 +207,30 @@ func TestSourceParseURL(t *testing.T) {
 		"https://raw.githubusercontent.com/owner/repo/main/index.json":    "https://raw.githubusercontent.com/owner/repo/main/index.json",
 		"https://example.com:8443/a/b/mikan-addon.json":                   "https://example.com:8443/a/b/mikan-addon.json",
 		"https://github.com/owner/repo/releases/download/v1/x/index.json": "https://github.com/owner/repo/releases/download/v1/x/index.json",
+		// The port a scheme has anyway and the dot that closes a full name leave the host what it is.
+		"https://github.com:443/owner/repo":                                  "github.com/owner/repo",
+		"https://GitHub.com./owner/repo":                                     "github.com/owner/repo",
+		"https://github.com.:443/owner/repo/releases/download/v1/index.json": "https://github.com/owner/repo/releases/download/v1/index.json",
+		"https://example.com:443/mikan-addon.json":                           "https://example.com/mikan-addon.json",
+		"https://example.com./mikan-addon.json":                              "https://example.com/mikan-addon.json",
+		"https://example.com:/mikan-addon.json":                              "https://example.com/mikan-addon.json",
+		"https://example.com.:8443/mikan-addon.json":                         "https://example.com:8443/mikan-addon.json",
+		"https://example.com:80/mikan-addon.json":                            "https://example.com:80/mikan-addon.json",
+		"https://[2606:4700::1111]:443/mikan-addon.json":                     "https://[2606:4700::1111]/mikan-addon.json",
+		"http://127.0.0.1:80/mikan-addon.json":                               "http://127.0.0.1/mikan-addon.json",
+		// A port is a number, written with leading zeros or not.
+		"https://github.com:0443/owner/repo":         "github.com/owner/repo",
+		"https://example.com:08443/mikan-addon.json": "https://example.com:8443/mikan-addon.json",
+		"http://127.0.0.1:08080/mikan-addon.json":    "http://127.0.0.1:8080/mikan-addon.json",
 	}
 	for in, want := range good {
 		got, _, err := n.parseURL(in)
 		if err != nil || got != want {
 			t.Errorf("%q: %q %v, want %q", in, got, err, want)
+		}
+		// The address a source is kept under is read as itself each time the source is fetched.
+		if again, _, err := n.parseURL(want); err != nil || again != want {
+			t.Errorf("%q read again: %q %v", want, again, err)
 		}
 	}
 	for _, in := range []string{
@@ -222,6 +241,11 @@ func TestSourceParseURL(t *testing.T) {
 		"github.com/owner", "github.com/owner/", "github.com//repo", "github.com/ow ner/repo", "github.com/owner/repo/issues",
 		"https://github.com/owner/repo/tree/main", "https://github.com/owner/repo/releases", "github.com/-bad/repo", "github.com/owner/..",
 		"https://example.com/a\nb.json", "http://127.0.0.2:8080/index.json", "http://localhost:8080/index.json", "https://" + strings.Repeat("a", 600) + ".com/x.json",
+		// Nothing else on github.com is a file however it is written, and a port or a closing dot
+		// lets through nothing that is refused without them.
+		"https://github.com:443/owner/repo/issues", "https://github.com./owner/repo/tree/main", "https://github.com../owner/repo",
+		"https://github.com:0443/owner/repo/issues",
+		"https://localhost.:443/index.json", "http://127.0.0.1.:8080/index.json",
 	} {
 		if got, _, err := n.parseURL(in); !errors.Is(err, ErrSourceURL) {
 			t.Errorf("%q: %q %v, want source_url_invalid", in, got, err)
@@ -727,6 +751,44 @@ func TestSourceGitHubHandOverIsLimitedToItsAssetHosts(t *testing.T) {
 	n.assetHosts = map[string]bool{strings.TrimPrefix(evil.srv.URL, "http://"): true}
 	if _, err := m.FetchSource(t.Context(), "github.com/owner/repo", SourcePin{}); !errors.Is(err, ErrSourceRedirect) {
 		t.Fatalf("a hand-over to another host: %v", err)
+	}
+}
+
+// githubCom answers as GitHub does, however a request writes the host: the API names the
+// latest release's file, a repository is a web page, and a release download is handed over to
+// the asset host, which has the file. It is a transport: github.com:443 is no address a test
+// server can have.
+type githubCom struct{ file []byte }
+
+func (g githubCom) RoundTrip(r *http.Request) (*http.Response, error) {
+	w := httptest.NewRecorder()
+	switch host, path := strings.TrimSuffix(strings.TrimSuffix(r.URL.Host, ":443"), "."), r.URL.Path; {
+	case host == "api.github.com" && path == "/repos/owner/repo/releases/latest":
+		_, _ = w.WriteString(`{"assets": [{"name": "mikan-addon.json", "browser_download_url": "https://github.com/owner/repo/releases/download/v1/mikan-addon.json"}]}`)
+	case host == "github.com" && path == "/owner/repo":
+		_, _ = w.WriteString("<!DOCTYPE html><title>owner/repo</title>")
+	case host == "github.com" && strings.HasPrefix(path, "/owner/repo/releases/download/"):
+		http.Redirect(w, r, "https://release-assets.githubusercontent.com"+strings.TrimPrefix(path, "/owner/repo/releases/download"), http.StatusFound)
+	case host == "release-assets.githubusercontent.com" && path == "/v1/mikan-addon.json":
+		_, _ = w.Write(g.file)
+	default:
+		http.NotFound(w, r)
+	}
+	return w.Result(), nil
+}
+
+// github.com written with its port or the dot that closes the name is GitHub all the same: the
+// repository is read from its latest release, and a file of a release comes through the
+// hand-over to the asset host.
+func TestSourceGitHubWrittenAnotherWay(t *testing.T) {
+	n := newSourceNet(false)
+	n.client.Transport = githubCom{file: mustJSON(t, entryDoc("hello", "b"))}
+	m := srcManager(t, n)
+	for _, src := range []string{"https://github.com:443/owner/repo", "https://github.com./owner/repo",
+		"https://github.com:443/owner/repo/releases/download/v1/mikan-addon.json", "https://github.com./owner/repo/releases/download/v1/mikan-addon.json"} {
+		if doc, err := m.FetchSource(t.Context(), src, SourcePin{}); err != nil || len(doc.Entries) != 1 {
+			t.Errorf("%s: %+v %v", src, doc, err)
+		}
 	}
 }
 
