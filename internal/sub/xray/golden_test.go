@@ -18,7 +18,7 @@ import (
 func TestGoldenURIs(t *testing.T) {
 	for _, v := range subtest.CoreVariants {
 		t.Run(v.Name, func(t *testing.T) {
-			links, _, err := Links(v.Base().Proxies())
+			links, _, err := Links(v.Base().Proxies(), apps.App{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -30,7 +30,7 @@ func TestGoldenURIs(t *testing.T) {
 // The share links SMProxy gets of a user with an inbound of each kind the default presets
 // leave out: Mieru's link as well (apps.App.MieruLink), none of the protocols only Clash
 // profiles carry. Its desktop build 432 gets ShadowQUIC's link and Gecko on Hysteria2's
-// (apps.App.QUICLinks); Android, whose first build with them SMProxy does not name, neither.
+// (apps.App.QUICLinks); the Android 602 fixture predates their first Android build 660.
 func TestGoldenURIsSMProxy(t *testing.T) {
 	for file, ua := range map[string]string{
 		".smproxy.uri.txt":         "SMProxy/3.0.75/602-Android",
@@ -38,7 +38,7 @@ func TestGoldenURIsSMProxy(t *testing.T) {
 	} {
 		v := subtest.EveryTypeVariant
 		v.App = apps.DetectApp(ua)
-		links, _, err := Links(v.User().Proxies())
+		links, _, err := Links(v.User().Proxies(), v.App)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -96,7 +96,7 @@ func TestGoldenSections(t *testing.T) {
 	for _, v := range subtest.SectionVariants {
 		t.Run(v.Name, func(t *testing.T) {
 			u := v.Base()
-			links, _, err := Links(build.Prefixed(u.Proxies(), u.Build.Sections))
+			links, _, err := Links(build.Prefixed(u.Proxies(), u.Build.Sections), apps.App{})
 			if err != nil {
 				t.Fatal(err)
 			}

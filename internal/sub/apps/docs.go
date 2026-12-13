@@ -104,5 +104,12 @@ var Docs = []Doc{
 	{ID: "shadowrocket"},
 	{ID: "foxray"},
 	// Its lines: up to five (serve's linesApps).
-	{ID: "smproxy", Announce: true, Sources: []string{"https://docs.smproxy.io/en/dev-docs/link-formats/", "https://docs.smproxy.io/en/dev-docs/subscription-metadata/"}},
+	// SMProxy feature metadata is available from Android 665, Apple Full 518 / Lite 20,
+	// Windows/Linux 438 and browser extension 0.1.13 (docs.smproxy.io, Subscription metadata).
+	{ID: "smproxy", Term: true, Support: true, HWID: HWIDAlways, Announce: true, Features: []string{FeatureGroups, FeatureConn, FeatureSections},
+		Sources: []string{
+			"https://docs.smproxy.io/en/dev-docs/link-formats/",
+			"https://docs.smproxy.io/en/dev-docs/subscription-metadata/",
+			"https://docs.smproxy.io/en/dev-docs/request-headers-client-server/",
+		}},
 }

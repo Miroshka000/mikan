@@ -3,6 +3,7 @@ package presets_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/url"
 	"testing"
 
@@ -70,7 +71,7 @@ func TestVLESSTLSPresets(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", id, err)
 		}
-		link := xray.Link(c)
+		link := shareLink(t, c)
 		u, err := url.Parse(link)
 		if err != nil {
 			t.Fatal(err)
@@ -111,9 +112,19 @@ func TestVLESSTLSPresets(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		u, _ = url.Parse(xray.Link(c))
+		u, _ = url.Parse(shareLink(t, c))
 		if u.Query().Get("pcs") != "ab12" || mihomo.Proxy(c)["fingerprint"] != "ab12" {
-			t.Fatalf("%s pinned: %s %v", id, xray.Link(c), mihomo.Proxy(c))
+			t.Fatalf("%s pinned: %s %v", id, shareLink(t, c), mihomo.Proxy(c))
 		}
 	}
+}
+
+// shareLink is the one-proxy fixture's URI, empty for a proxy with no share link.
+func shareLink(t *testing.T, p model.Proxy) string {
+	t.Helper()
+	links, _, err := xray.Links([]model.Proxy{p}, apps.App{})
+	if err != nil && !errors.Is(err, model.ErrNoProxies) {
+		t.Fatal(err)
+	}
+	return links
 }

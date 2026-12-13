@@ -10,7 +10,6 @@ import (
 	"mikan/internal/sub/build"
 	"mikan/internal/sub/mihomo"
 	"mikan/internal/sub/model"
-	"mikan/internal/sub/xray"
 )
 
 func TestRawClientFormatsAndCustomCertPin(t *testing.T) {
@@ -57,7 +56,7 @@ mikan:
 	if clash["tfo"] != true || clash["idle-session-check-interval"] != 30 {
 		t.Fatalf("clash raw format override missing: %+v", clash)
 	}
-	uri := xray.Link(p)
+	uri := shareLink(t, p)
 	want := "anytls://sec123@203.0.113.10:443?sni=edge.example.com&custom=1#CustomAnyTLS"
 	if uri != want {
 		t.Fatalf("custom URI = %q, want %q", uri, want)

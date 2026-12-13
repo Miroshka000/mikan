@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"mikan/internal/sub/apps"
 	"mikan/internal/sub/mihomo"
 	"mikan/internal/sub/model"
 	"mikan/internal/sub/profile"
@@ -156,8 +157,8 @@ func TestJSONOutbounds(t *testing.T) {
 	if x["path"] != "/x" || x["host"] != "h.example.com" || x["mode"] != "packet-up" || string(extra) != `{"xPaddingBytes":"100-1000","xmux":{"maxConcurrency":"16-32"}}` {
 		t.Fatalf("xhttp: %v", x)
 	}
-	if !strings.Contains(Link(ps[3]), "extra=%7B%22xPaddingBytes%22%3A%22100-1000%22%2C%22xmux%22%3A%7B%22maxConcurrency%22%3A%2216-32%22%7D%7D") {
-		t.Fatalf("the link carries the same extra: %s", Link(ps[3]))
+	if !strings.Contains(linkFor(ps[3], apps.App{}), "extra=%7B%22xPaddingBytes%22%3A%22100-1000%22%2C%22xmux%22%3A%7B%22maxConcurrency%22%3A%2216-32%22%7D%7D") {
+		t.Fatalf("the link carries the same extra: %s", linkFor(ps[3], apps.App{}))
 	}
 	if s := get(of("trojan"), "settings").(map[string]any)["servers"].([]any)[0].(map[string]any); s["password"] != "pw" || get(of("trojan"), "streamSettings", "security") != "tls" {
 		t.Fatalf("trojan: %v", of("trojan"))

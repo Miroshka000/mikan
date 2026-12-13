@@ -16,6 +16,7 @@ import (
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/subsrc"
 	"mikan/internal/proto"
+	"mikan/internal/sub/apps"
 	"mikan/internal/sub/build"
 	submodel "mikan/internal/sub/model"
 	"mikan/internal/sub/xray"
@@ -170,7 +171,7 @@ func TestBusyInboundMovesByItself(t *testing.T) {
 	}
 	keys := proto.Slot{Name: slot.Name, UUID: slot.Uuid, Secret: slot.Secret}
 	links, _, err := xray.Links(build.Proxies(build.Profile{Keys: keys, Inbounds: []submodel.Inbound{subsrc.Inbound(e.inbound(t, "vless-xhttp"), nil)},
-		Nodes: []submodel.Node{{ID: 1, Endpoint: submodel.Endpoint{Host: "203.0.113.10"}}}}))
+		Nodes: []submodel.Node{{ID: 1, Endpoint: submodel.Endpoint{Host: "203.0.113.10"}}}}), apps.App{})
 	if err != nil || !strings.Contains(links, "@203.0.113.10:2053?") {
 		t.Fatalf("subscription: %s %v", links, err)
 	}

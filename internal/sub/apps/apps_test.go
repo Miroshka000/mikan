@@ -118,7 +118,7 @@ func TestSupports(t *testing.T) {
 		{"Stash/2.8.0", []proto.Needs{vision, tuic, snell}, []proto.Needs{tt, sq}, "Stash reads its own flavor of the newer types"},
 		{"Shadowrocket/2592", []proto.Needs{xhttp, tuic, anytls, ss}, []proto.Needs{tt, snell, mieru, sudoku, sq, gecko}, "links only, and no Mieru's, ShadowQUIC's or Gecko's link (MieruLink, QUICLinks)"},
 		{"SMProxy/2.0.5/422-Android", []proto.Needs{xhttp, pq, vision, ss, mieru, {Type: "hysteria2"}}, []proto.Needs{tuic, anytls, tt, sq, snell, sudoku}, "an Android build before SMProxy's TUIC (469) and AnyTLS (557)"},
-		{"SMProxy/3.0.1/557-Android", []proto.Needs{xhttp, pq, vision, tuic, anytls, ss, mieru, {Type: "hysteria2"}}, []proto.Needs{tt, sq, gecko, snell, sudoku}, "SMProxy's own Xray core runs AnyTLS, TUIC and Mieru too; Android names no build with ShadowQUIC and Gecko"},
+		{"SMProxy/3.0.1/557-Android", []proto.Needs{xhttp, pq, vision, tuic, anytls, ss, mieru, {Type: "hysteria2"}}, []proto.Needs{tt, sq, gecko, snell, sudoku}, "SMProxy's own Xray core runs AnyTLS, TUIC and Mieru too; Android before ShadowQUIC and Gecko build 660"},
 		{"SMProxy/2.0.17/346-iOS", []proto.Needs{vision, tuic, mieru}, []proto.Needs{anytls}, "Apple: TUIC from 346, AnyTLS from 421"},
 		{"SMProxy/2.0.2/310-Windows", []proto.Needs{tuic, anytls, mieru}, []proto.Needs{sq, gecko}, "Windows and Linux: TUIC from 240, AnyTLS from 310"},
 		{"SMProxy/2.1.0/432-Linux", []proto.Needs{tuic, anytls, mieru, sq, gecko}, []proto.Needs{tt, snell, sudoku}, "Windows and Linux: ShadowQUIC and Gecko from 432"},
@@ -485,11 +485,14 @@ func TestDetectCoreFeatures(t *testing.T) {
 // formats): one build short of either has it not, and one that does not say its build or
 // system is taken for an older one. Mieru's link goes to every build of a system it runs on,
 // as the documents name no first one: an older build skips the link and keeps the rest.
-// ShadowQUIC and Gecko come with desktop 432 and Apple 511; Android names no build yet.
+// ShadowQUIC and Gecko come with desktop 432, Apple 511 and Android/Android TV 660.
 func TestSMProxyProtocolsByBuild(t *testing.T) {
 	for ua, want := range map[string][4]bool{ // AnyTLS, TUIC, Mieru, ShadowQUIC and Gecko
+		"SMProxy/3.0.10/659-Android":      {true, true, true, false},
+		"SMProxy/3.0.11/660-Android":      {true, true, true, true},
+		"SMProxy/3.0.11/660-AndroidTV":    {true, true, true, true},
 		"SMProxy/3.0.1/557-Android":       {true, true, true, false},
-		"SMProxy/9.0.0/9999-Android":      {true, true, true, false},
+		"SMProxy/9.0.0/9999-Android":      {true, true, true, true},
 		"SMProxy/3.0.0/556-Android":       {false, true, true, false},
 		"SMProxy/2.0.9/469-Android":       {false, true, true, false},
 		"SMProxy/2.0.9/468-Android":       {false, false, true, false},

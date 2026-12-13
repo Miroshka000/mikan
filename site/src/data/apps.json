@@ -630,11 +630,18 @@
       "format": "uri",
       "refused": false,
       "announce": 5,
-      "term": false,
-      "support": false,
+      "term": true,
+      "support": true,
+      "hwid": "always",
+      "features": [
+        "groups",
+        "conn",
+        "sections"
+      ],
       "sources": [
         "https://docs.smproxy.io/en/dev-docs/link-formats/",
-        "https://docs.smproxy.io/en/dev-docs/subscription-metadata/"
+        "https://docs.smproxy.io/en/dev-docs/subscription-metadata/",
+        "https://docs.smproxy.io/en/dev-docs/request-headers-client-server/"
       ]
     }
   ]

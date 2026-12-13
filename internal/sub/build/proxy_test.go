@@ -5,14 +5,17 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/url"
 	"reflect"
 	"strings"
 	"testing"
 
 	"mikan/internal/proto"
+	"mikan/internal/sub/apps"
 	"mikan/internal/sub/build"
 	"mikan/internal/sub/mihomo"
+	"mikan/internal/sub/model"
 	"mikan/internal/sub/xray"
 )
 
@@ -44,7 +47,7 @@ func client(t *testing.T, tpl proto.Template, in build.Input) (map[string]any, s
 	if err != nil {
 		t.Fatal(err)
 	}
-	return mihomo.Proxy(p), xray.Link(p)
+	return mihomo.Proxy(p), shareLink(t, p)
 }
 
 func reality(priv string) string {
@@ -625,4 +628,14 @@ func TestSectionsReachTheClient(t *testing.T) {
 			}
 		}
 	}
+}
+
+// shareLink is the one-proxy fixture's URI, empty for a proxy with no share link.
+func shareLink(t *testing.T, p model.Proxy) string {
+	t.Helper()
+	links, _, err := xray.Links([]model.Proxy{p}, apps.App{})
+	if err != nil && !errors.Is(err, model.ErrNoProxies) {
+		t.Fatal(err)
+	}
+	return links
 }
