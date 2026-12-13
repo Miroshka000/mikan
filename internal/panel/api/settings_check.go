@@ -64,20 +64,9 @@ func (h *handlers) checkSettings(ctx context.Context, b *patchSettingsBody) ([]e
 
 // checkSettingsForm checks the access to payments, the addresses and the devices' rules.
 func (h *handlers) checkSettingsForm(ctx context.Context, b *patchSettingsBody) ([]error, error) {
-	var details []error
-	if b.PaymentAccess != nil {
-		cfg := b.PaymentAccess
-		if err := cfg.Validate(); err != nil {
-			details = append(details, fieldDetail("body.sub_payment_access", err.Error(), nil))
-		} else if cfg.InboundID != 0 {
-			in, err := h.d.Store.Q.GetInbound(ctx, cfg.InboundID)
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return nil, err
-			}
-			if !cfg.Matches(in) {
-				details = append(details, fieldDetail("body.sub_payment_access.inbound_id", "payment_access_inbound", nil))
-			}
-		}
+	details, err := h.checkPaymentAccess(ctx, b.PaymentAccess)
+	if err != nil {
+		return nil, err
 	}
 	if b.PublicHost != nil && !hostname.Valid(*b.PublicHost) {
 		details = append(details, fieldDetail("body.public_host", "public_host_invalid", nil))
@@ -101,6 +90,28 @@ func (h *handlers) checkSettingsForm(ctx context.Context, b *patchSettingsBody) 
 	if b.SubDomain != nil {
 		if d := strings.TrimSpace(*b.SubDomain); d != "" && (!hostname.Name(d) || hostname.Reserved(d)) {
 			details = append(details, fieldDetail("body.sub_domain", "sub_domain_invalid", nil))
+		}
+	}
+	return details, nil
+}
+
+// checkPaymentAccess checks the access to payments the body sets, cfg (nil when it sets
+// none): its limits and domains, which Validate puts in the form they are saved in, then
+// whether its inbound may serve it (PaymentAccess.Matches).
+func (h *handlers) checkPaymentAccess(ctx context.Context, cfg *domain.PaymentAccess) ([]error, error) {
+	if cfg == nil {
+		return nil, nil
+	}
+	var details []error
+	if err := cfg.Validate(); err != nil {
+		details = append(details, fieldDetail("body.sub_payment_access", err.Error(), nil))
+	} else if cfg.InboundID != 0 {
+		in, err := h.d.Store.Q.GetInbound(ctx, cfg.InboundID)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		if !cfg.Matches(in) {
+			details = append(details, fieldDetail("body.sub_payment_access.inbound_id", "payment_access_inbound", nil))
 		}
 	}
 	return details, nil
@@ -130,6 +141,13 @@ func (h *handlers) checkSettingsTexts(ctx context.Context, b *patchSettingsBody)
 	if b.BrandLogoURL != nil && *b.BrandLogoURL != "" && !textutil.ValidLink(strings.TrimSpace(*b.BrandLogoURL), serve.LogoLinks) {
 		details = append(details, fieldDetail("body.brand_logo_url", "url_invalid", nil))
 	}
+	return h.checkHapp(ctx, b, details)
+}
+
+// checkHapp checks Happ's own settings and adds what it refuses to details: the routing, the
+// provider id, and that hiding the servers' settings in Happ comes with a provider id, the
+// body's or the saved one, since Happ ignores the header without one.
+func (h *handlers) checkHapp(ctx context.Context, b *patchSettingsBody, details []error) ([]error, error) {
 	if b.HappRouting != nil && strings.TrimSpace(*b.HappRouting) != "" && !xray.ValidHappRouting(strings.TrimSpace(*b.HappRouting)) {
 		details = append(details, fieldDetail("body.happ_routing", "happ_routing", nil))
 	}

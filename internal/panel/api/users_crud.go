@@ -140,6 +140,39 @@ func (h *handlers) updateUser(ctx context.Context, in *patchUserInput) (*userOut
 	if b.ExpiresAt != nil && (b.ExpiresAt.Year() < 0 || b.ExpiresAt.Year() > 9999) {
 		return nil, fieldErr("body.expires_at", "bad_expiry")
 	}
+	p := userPatch(in)
+	// A rename is written down with the old name: the journal is where the admin finds who
+	// a user was called before.
+	var before string
+	if b.Name != nil {
+		if old, err := h.d.Users.Get(ctx, in.ID); err == nil {
+			before = old.Name
+		}
+	}
+	fields, err := checkFieldValues(ctx, h.d.Store.Q, "user", b.CustomFields)
+	if err != nil {
+		return nil, err
+	}
+	var u db.User
+	// Only the own fields: nothing of the user's access changes, so nothing is told to the nodes.
+	if p == (domain.Patch{}) && b.CustomFields != nil {
+		u, err = h.d.Users.Get(ctx, in.ID)
+	} else {
+		u, err = h.d.Users.Update(ctx, in.ID, p)
+	}
+	if err == nil {
+		h.audit(ctx, sessionOf(ctx).AdminID, "user.update", "user", strconv.FormatInt(in.ID, 10), userUpdateAudit(in, u, before))
+		if len(fields) > 0 {
+			err = h.d.Store.Tx(ctx, func(q *db.Queries) error { return setUserFields(ctx, q, u.ID, fields) })
+		}
+	}
+	return h.userResult(ctx, u, err)
+}
+
+// userPatch is the change the body asks of the user, in the domain's terms: 0 as the folder,
+// the group or the billing day takes the user's away.
+func userPatch(in *patchUserInput) domain.Patch {
+	b := in.Body
 	p := domain.Patch{
 		Name: b.Name, Contact: b.Contact, Note: b.Note, Tags: b.Tags, Disabled: b.Disabled,
 		TrafficLimit: b.TrafficLimit, ClearTrafficLimit: b.TrafficUnlimited,
@@ -169,46 +202,28 @@ func (h *handlers) updateUser(ctx context.Context, in *patchUserInput) (*userOut
 			p.BillingDay = b.BillingDay
 		}
 	}
-	// A rename is written down with the old name: the journal is where the admin finds who
-	// a user was called before.
-	var before string
-	if b.Name != nil {
-		if old, err := h.d.Users.Get(ctx, in.ID); err == nil {
-			before = old.Name
-		}
+	return p
+}
+
+// userUpdateAudit is what the audit log keeps of a change of user u: the name it had before,
+// when the request renamed it, and the keys of the admin's own fields the request named.
+func userUpdateAudit(in *patchUserInput, u db.User, before string) any {
+	b := in.Body
+	var details map[string]any
+	if b.Name != nil && u.Name != before {
+		details = map[string]any{"name": u.Name, "name_was": before}
 	}
-	fields, err := checkFieldValues(ctx, h.d.Store.Q, "user", b.CustomFields)
-	if err != nil {
-		return nil, err
+	if len(b.CustomFields) > 0 {
+		if details == nil {
+			details = map[string]any{}
+		}
+		details["custom_fields"] = slices.Sorted(maps.Keys(b.CustomFields))
 	}
-	var u db.User
-	// Only the own fields: nothing of the user's access changes, so nothing is told to the nodes.
-	if p == (domain.Patch{}) && b.CustomFields != nil {
-		u, err = h.d.Users.Get(ctx, in.ID)
-	} else {
-		u, err = h.d.Users.Update(ctx, in.ID, p)
+	if details == nil {
+		// A nil any, not a nil map inside one: the journal then stores no details.
+		return nil
 	}
-	if err == nil {
-		var details map[string]any
-		if b.Name != nil && u.Name != before {
-			details = map[string]any{"name": u.Name, "name_was": before}
-		}
-		if len(b.CustomFields) > 0 {
-			if details == nil {
-				details = map[string]any{}
-			}
-			details["custom_fields"] = slices.Sorted(maps.Keys(b.CustomFields))
-		}
-		var d any // no details: nil, not an empty map
-		if details != nil {
-			d = details
-		}
-		h.audit(ctx, sessionOf(ctx).AdminID, "user.update", "user", strconv.FormatInt(in.ID, 10), d)
-		if len(fields) > 0 {
-			err = h.d.Store.Tx(ctx, func(q *db.Queries) error { return setUserFields(ctx, q, u.ID, fields) })
-		}
-	}
-	return h.userResult(ctx, u, err)
+	return details
 }
 
 func (h *handlers) deleteUser(ctx context.Context, in *userIDInput) (*struct{}, error) {
