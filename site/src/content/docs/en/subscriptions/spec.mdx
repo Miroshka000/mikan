@@ -211,7 +211,7 @@ The file name is made of the profile's title (`Profile-Title`): the characters `
 
 ### The Xray format
 
-The body is a JSON array of whole Xray configs, for apps that run Xray-core and take a list of configs in place of links. The array is the client's choice of a server, so the panel's routing, DNS and automatic choice reach the app, which a list of links cannot carry. Every element is a complete config: its `remarks` is the name the app shows, it has a SOCKS inbound on port 10808 and an HTTP one on 10809, the servers it needs, and the panel's routing and DNS in Xray's own terms. The list goes in this order:
+The body is a JSON array of whole Xray configs, for apps that run Xray-core and take a list of configs in place of links. The array is the client's choice of a server, so the panel's routing, DNS and automatic choice reach the app, which a list of links cannot carry. Every element is a complete config: its `remarks` is the name the app shows, it has a SOCKS inbound on port 10808 and an HTTP one on 10809, the servers it needs, and the panel's routing and DNS in Xray's own terms. The inbounds listen on `127.0.0.1` and ask for no password: Happ is told to put one on them itself, see [Happ and INCY](#happ-and-incy). The list goes in this order:
 
 1. a config per automatic group: the automatic choice, then the countries (and the groups of an own Clash template, as far as Xray can read them). Its `remarks` is the group's name, and an Xray balancer tests the group's servers and picks the best;
 2. a config per server, named as the server is in the links: with its section's prefix when the section sets one (see [Server sections](#server-sections)).
@@ -357,18 +357,21 @@ The number of places goes only when device binding is on and the client has a li
 
 ### Happ and INCY
 
-Only Happ and INCY get these headers; they are told by `User-Agent` (it has `happ` or `incy`). Other apps do not see them. They are set in the Happ card of **Settings → Subscription**, more in [Happ](/mikan/en/subscriptions/happ/).
+Only Happ and INCY get these headers; they are told by `User-Agent` (it has `happ` or `incy`). Other apps do not see them. `routing`, `providerid` and `hide-settings` are set in the Happ card of **Settings → Subscription**, and `socks-auth-mode` and `http-auth-mode` go with no setting, more in [Happ](/mikan/en/subscriptions/happ/).
 
 | Header | To | Value |
 |---|---|---|
 | `routing` | Happ and INCY | the routing profile, a link |
 | `providerid` | Happ | the provider ID at happ-proxy.com |
 | `hide-settings` | Happ | `1`: hide the server settings |
+| `socks-auth-mode` | Happ | `auto`: a password on the local SOCKS proxy |
+| `http-auth-mode` | Happ | `auto`: a password on the local HTTP proxy |
 
 - `routing` for Happ is a link `happ://routing/onadd/…` (the profile is added and turned on), `happ://routing/add/…` (only added) or `happ://routing/off`. After the prefix comes the base64 of a JSON profile, as Happ itself exports it. If "From the routing settings" is chosen, the panel makes the profile itself from the rules of **Settings → Routing**: the sites and IPs that go direct, through the proxy or nowhere, with no groups and no process names. INCY gets the same link with the `incy://` scheme, and `providerid` and `hide-settings` do not go to it. "From the routing settings" has `UseChunkFiles: "false"` (the app does not cut the geo files down to the profile's categories, since the Xray configs need others too; INCY also gets its own spelling `useChunkFiles: false`) and `LastUpdated` (without a newer one INCY does not replace a profile it saved before, and Happ loads the geo files again once a week at most).
 - `routing` goes with an answer that has servers, and with a notice in place of the servers when no server was found for the app. The answer to `HEAD` and a notice given before the servers (a response rule or an app not taken, no place for the device, no device ID, a device blocked or unbound, an inactive subscription) go without it: the app keeps the routing it has.
 - `providerid`: Latin letters, digits, `-` and `_`, 1 to 64 characters.
 - `hide-settings` goes only together with `providerid`: without a provider ID Happ would not accept hiding. `providerid` and `hide-settings` go with every answer to Happ, `HEAD` and a notice in place of the servers included.
+- `socks-auth-mode` and `http-auth-mode` go with every answer to Happ from 0.5.4.0, `HEAD` and a notice in place of the servers included, whatever format Happ gets. With `auto` Happ makes a login and a password itself and puts them in the configs, the inbounds of [the Xray format](#the-xray-format) among them, and in its own tunnel. Without a password any other app on the device goes out through Happ's local proxies and learns the server's address. A header of the same name from a [response rule](#response-rules) or from [the client group's own headers](#client-groups) goes over the panel's: Happ also takes `disable`, `from-json` and `manual`, see [its documentation](https://www.happ.su/main/dev-docs/app-management). INCY reads no such header: it sets up the inbounds of a config by its own settings, and [its documentation](https://docs.incy.cc/en/full-xray-config/) says the password on the local proxies is on by default on iPhone and iPad.
 
 An example for Happ:
 
@@ -376,6 +379,8 @@ An example for Happ:
 routing: happ://routing/onadd/eyJOYW1lIjoibWlrYW4iLCJHbG9iYWxQcm94eSI6…
 providerid: Ab3dE9fG
 hide-settings: 1
+socks-auth-mode: auto
+http-auth-mode: auto
 ```
 
 ### A notice in place of the servers

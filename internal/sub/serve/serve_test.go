@@ -987,6 +987,38 @@ func TestHappRoutingOfTheClashTemplate(t *testing.T) {
 	}
 }
 
+// Happ is told to put a password on its local proxies with every answer, a HEAD's and a
+// stub's too, whatever format it gets and with no setting; INCY and the other apps are not,
+// and the admin's own header says otherwise.
+func TestHappLocalProxiesTakeAPassword(t *testing.T) {
+	auth := func(w *httptest.ResponseRecorder) [2]string {
+		return [2]string{w.Header().Get("socks-auth-mode"), w.Header().Get("http-auth-mode")}
+	}
+	sub := newSub(t, apps.Policy{NoBuiltin: true, Rules: []apps.Rule{rule("stub", "turned-away", apps.Action{Respond: apps.RespondStub})}})
+	for _, json := range []bool{true, false} {
+		sub.cfg.XrayJSON = json
+		for name, w := range map[string]*httptest.ResponseRecorder{
+			"GET":       fetch(t, sub, "Happ/3.4.1"),
+			"HEAD":      fetchAs(t, sub, http.MethodHead, "/"+testToken, "Happ/3.4.1"),
+			"stub":      fetch(t, sub, "Happ/3.4.1 turned-away"),
+			"the links": fetchAs(t, sub, http.MethodGet, "/"+testToken+"?format=uri", "Happ/3.4.1"),
+		} {
+			if w.Code != http.StatusOK || auth(w) != [2]string{"auto", "auto"} {
+				t.Errorf("Xray configs %v, %s: %d %v", json, name, w.Code, w.Header())
+			}
+		}
+		for _, ua := range []string{"INCY/2.1.0", "INCY/2.1 Happ", "v2RayTun/5.1", "mihomo/1.19.31", "MikanApp/1.0"} {
+			if w := fetch(t, sub, ua); w.Code != http.StatusOK || auth(w) != [2]string{} {
+				t.Errorf("Xray configs %v, %s: %d %v", json, ua, w.Code, w.Header())
+			}
+		}
+	}
+	sub.cfg.Headers = []apps.Header{{Name: "socks-auth-mode", Value: "disable"}}
+	if w := fetch(t, sub, "Happ/3.4.1"); auth(w) != [2]string{"disable", "auto"} || len(w.Header().Values("socks-auth-mode")) != 1 {
+		t.Errorf("the admin's own mode: %v", w.Header())
+	}
+}
+
 // Config.Profile hands the renderers every setting of the profile; only the app is the
 // Clash profile's to set.
 func TestConfigProfile(t *testing.T) {

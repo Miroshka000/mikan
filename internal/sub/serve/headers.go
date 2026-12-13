@@ -261,17 +261,29 @@ var happProvider = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 // "-" and "_"; anything else would not survive a header.
 func ValidHappProviderID(s string) bool { return happProvider.MatchString(s) }
 
-// appHeaders are Happ's provider headers, which every answer to Happ carries, a HEAD's and
-// a stub's too. Other apps never get them; INCY reads none of them, and a User-Agent that
-// names both apps is INCY's.
+// appHeaders are the headers Happ alone reads, which every answer to Happ carries, a HEAD's
+// and a stub's too. Other apps never get them; INCY reads none of them, and a User-Agent
+// that names both apps is INCY's.
 func appHeaders(hd http.Header, ua string, cfg Config) {
 	if !apps.Named("incy", ua) && apps.Named("happ", ua) {
 		happHeaders(hd, cfg.Happ)
 	}
 }
 
-// happHeaders are the provider headers Happ reads.
+// happInboundAuth is the mode of Happ's local proxies the panel asks for: Happ makes a login
+// and a password itself and puts them in the configs and in its own tunnel.
+const happInboundAuth = "auto"
+
+// happHeaders are the headers Happ reads: the password on its local proxies, and with a
+// provider ID the provider's own.
 func happHeaders(h http.Header, c Happ) {
+	// Happ's local SOCKS and HTTP proxies, the inbounds of the Xray configs among them
+	// (xray's socksPort and httpPort), take no password unless the subscription asks for one:
+	// any other app on the device then goes out through them and sees the node's address.
+	// A header of the admin's own or of a response rule goes over these (answerHeaders), with
+	// "disable", "from-json" or "manual". A Happ older than the headers does not read them.
+	h.Set("socks-auth-mode", happInboundAuth)
+	h.Set("http-auth-mode", happInboundAuth)
 	if c.ProviderID == "" {
 		return
 	}

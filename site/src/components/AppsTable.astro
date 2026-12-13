@@ -57,6 +57,7 @@ const t = {
 		brand: (b: string) => `бренд: ${b}`,
 		routing: 'маршрутизация Happ: routing',
 		provider: (hs: string) => `настройки провайдера Happ: ${hs}`,
+		auth: (hs: string) => `пароль на локальных прокси Happ: ${hs}`,
 		fragment: {
 			clash: 'дробление TLS: fragment-opts',
 			own: 'дробление TLS: fragment-opts, если просит fragment',
@@ -85,6 +86,7 @@ const t = {
 		brand: (b: string) => `branding: ${b}`,
 		routing: "Happ's routing: routing",
 		provider: (hs: string) => `Happ's provider settings: ${hs}`,
+		auth: (hs: string) => `the password on Happ's local proxies: ${hs}`,
 		fragment: {
 			clash: 'TLS split: fragment-opts',
 			own: 'TLS split: fragment-opts when it asks for fragment',
@@ -127,8 +129,10 @@ function more(a: App): string[] {
 	if (a.brand) out.push(t.brand(a.brand));
 	const happ = a.happ ?? [];
 	if (happ.includes('routing')) out.push(t.routing);
-	const provider = happ.filter((h) => h !== 'routing');
+	const auth = happ.filter((h) => h.endsWith('-auth-mode'));
+	const provider = happ.filter((h) => h !== 'routing' && !auth.includes(h));
 	if (provider.length) out.push(t.provider(provider.join(', ')));
+	if (auth.length) out.push(t.auth(auth.join(', ')));
 	if (a.features?.length) out.push(`X-Mikan-Features: ${a.features.join(', ')}`);
 	if (a.fragment) out.push(label(t.fragment, a.fragment) + (a.fragment_since ? ` (${t.since(a.fragment_since)})` : ''));
 	return out;

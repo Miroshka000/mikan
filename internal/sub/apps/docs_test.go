@@ -164,7 +164,7 @@ func appsDocJSON(t *testing.T) []byte {
 		if d.Announce {
 			a.Announce = announceLines(t, answer)
 		}
-		for _, h := range []string{"routing", "providerid", "hide-settings"} {
+		for _, h := range []string{"routing", "providerid", "hide-settings", "socks-auth-mode", "http-auth-mode"} {
 			if answer.Get(h) != "" {
 				a.Happ = append(a.Happ, h)
 			}
