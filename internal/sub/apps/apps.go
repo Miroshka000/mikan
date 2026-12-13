@@ -45,8 +45,9 @@ type App struct {
 	// mostly run. MieruLink: the app reads Mieru's own link, which no other app that takes
 	// links does; a mihomo app gets Mieru by its core (mihomoSince). QUICLinks: the app reads
 	// ShadowQUIC's link and Gecko's obfuscation on a Hysteria2 link, which no other app that
-	// takes links does. SMProxy tells the four by its build and system (smproxyApp).
-	NoAnyTLS, NoTUIC, MieruLink, QUICLinks bool
+	// takes links does. ShadowQUICALPN: the app reads a custom ALPN in a ShadowQUIC link.
+	// SMProxy tells the five by its build and system (smproxyApp).
+	NoAnyTLS, NoTUIC, MieruLink, QUICLinks, ShadowQUICALPN bool
 	// Whole: the app runs a whole sing-box config, route and DNS too (the official SFA,
 	// SFI, SFM, SFT); the others take its outbounds and route by their own settings.
 	Whole bool
@@ -201,18 +202,18 @@ func Detect(userAgent, deviceOS string) App {
 }
 
 // smproxyFirst are SMProxy's first builds with AnyTLS, with TUIC, and with ShadowQUIC and
-// Hysteria2's Gecko (quic), by system (docs.smproxy.io, Link formats, Deep links and the
-// browser extension's page, which names desktop 432 and Apple 511 for the last two): a
-// system's build grows on every release, and an Android TV counts as Android. A quic of 0:
-// the documents name no build there yet, and none gets them.
-var smproxyFirst = map[string]struct{ anytls, tuic, quic int }{
-	"android":   {557, 469, 0},
-	"androidtv": {557, 469, 0},
-	"ios":       {421, 346, 511},
-	"macos":     {421, 346, 511},
-	"tvos":      {421, 346, 511},
-	"windows":   {310, 240, 432},
-	"linux":     {310, 240, 432},
+// Hysteria2's Gecko (quic), by system. Published build thresholds:
+// https://docs.smproxy.io/en/dev-docs/link-formats/#shadowquic-and-hysteria-2-gecko
+// A system's build grows on every release; Android TV counts as Android.
+// ALPN is a separate capability. Zero means no build of that system has it yet.
+var smproxyFirst = map[string]struct{ anytls, tuic, quic, alpn int }{
+	"android":   {557, 469, 660, 662},
+	"androidtv": {557, 469, 660, 662},
+	"ios":       {421, 346, 511, 513},
+	"macos":     {421, 346, 511, 513},
+	"tvos":      {421, 346, 511, 513},
+	"windows":   {310, 240, 432, 435},
+	"linux":     {310, 240, 432, 435},
 }
 
 // smproxyApp: SMProxy takes the links of every protocol, AnyTLS, TUIC, ShadowQUIC and Gecko
@@ -234,7 +235,7 @@ func smproxyApp(ua string) App {
 	}
 	build, _ := strconv.Atoi(m[1])
 	return App{Family: FamilyOther, NoAnyTLS: build < first.anytls, NoTUIC: build < first.tuic, MieruLink: true,
-		QUICLinks: first.quic > 0 && build >= first.quic}
+		QUICLinks: first.quic > 0 && build >= first.quic, ShadowQUICALPN: first.alpn > 0 && build >= first.alpn}
 }
 
 // mihomoApp reads a mihomo app's core and features from its User-Agent (lowercase).

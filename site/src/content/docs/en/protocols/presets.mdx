@@ -61,7 +61,7 @@ The subscription detects the app and sends it only what it can run. The connecti
 | Shadowsocks-2022 | yes | yes | yes |
 | Sudoku, Snell | yes | | |
 
-SMProxy gets Mieru too: it runs an Xray core of its own and takes a Mieru server as Mieru's simple link (`mierus://`). It also gets ShadowQUIC and Hysteria2 with Gecko as its own links, from Windows and Linux build 432 and Apple build 511; Android does not get them until SMProxy names its first build with them. The other Xray apps and link apps get none of the three.
+SMProxy gets Mieru too: it runs an Xray core of its own and takes a Mieru server as Mieru's simple link (`mierus://`). It also gets ShadowQUIC and Hysteria2 with Gecko as its own links, from Windows and Linux build 432, Apple build 511 and Android/Android TV build 660. Custom ShadowQUIC ALPN requires Windows/Linux 435, Apple 513 or Android/Android TV 662; older builds only receive default `h3` servers. Default links omit `alpn` for every build. The other Xray apps and link apps get none of the three.
 
 A Clash app gets the newer protocols only if it reports a recent enough core version: for example, Gecko needs mihomo 1.19.26+ and ShadowQUIC 1.19.29+. If the app doesn't report a version, these protocols are not sent to it.
 

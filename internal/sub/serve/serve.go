@@ -550,7 +550,7 @@ func (h *Handler) writeProfile(f *profileFetch, app apps.App, proxies []model.Pr
 	case FormatXray:
 		err = h.writeXray(f, app, prof, tpl)
 	default:
-		err = h.writeLinks(f, prof)
+		err = h.writeLinks(f, app, prof)
 	}
 	if err != nil {
 		return h.profileFailed(f.w, f.cfg, f.ex, err)
@@ -614,8 +614,8 @@ func (h *Handler) writeXray(f *profileFetch, app apps.App, prof profile.Profile,
 }
 
 // writeLinks writes the share links of prof's servers, named with their sections' prefixes.
-func (h *Handler) writeLinks(f *profileFetch, prof profile.Profile) error {
-	links, ps, err := xray.Links(build.Prefixed(prof.Proxies, prof.Sections))
+func (h *Handler) writeLinks(f *profileFetch, app apps.App, prof profile.Profile) error {
+	links, ps, err := xray.Links(build.Prefixed(prof.Proxies, prof.Sections), app)
 	if err != nil {
 		return err
 	}
