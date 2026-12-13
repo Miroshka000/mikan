@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -253,6 +254,65 @@ func TestCountersFromANodeAreVetted(t *testing.T) {
 	s.pullCounters(ctx) // offered again once the interval is over: acknowledged
 	if len(fake.acked) != 1 || fake.acked[0] != 1 {
 		t.Fatalf("the batch is still acknowledged, or the node offers it for ever: %v", fake.acked)
+	}
+}
+
+// What vet keeps of a batch: each amount, a slot's, a pool's or the relay's, is weighed
+// against what a link carries in the time since the batch stored last, ten minutes at least
+// and a week before the first. The rest of the batch comes back as it came, and the log
+// names what was dropped, the first in order, at most once a minute.
+func TestVetDropsWhatNoLinkCarries(t *testing.T) {
+	var logged bytes.Buffer
+	s := &Syncer{log: slog.New(slog.NewTextHandler(&logged, nil))}
+	now := time.Unix(1_800_000_000, 0)
+	const warn = `level=WARN msg="the node reported traffic it cannot have carried: ignored" `
+	week := int64(7*24*3600) * maxBytesPerSecond
+	c := s.vet(nodeapi.Counters{Epoch: "e", Seq: 3,
+		Slots: map[string]nodeapi.Traffic{"s1": {Up: week, Down: week}, "s2": {Up: week + 1}, "s3": {Down: -1}},
+		Pools: map[string]map[string]nodeapi.Traffic{"s1": {"1": {Up: 5}, "2": {Up: -5}}, "s2": {"3": {Down: week + 1}}},
+		Relay: map[string]nodeapi.Traffic{"relay-4": {Up: 7}, "relay-5": {Up: -7}},
+	}, now)
+	want := nodeapi.Counters{Epoch: "e", Seq: 3,
+		Slots: map[string]nodeapi.Traffic{"s1": {Up: week, Down: week}},
+		Pools: map[string]map[string]nodeapi.Traffic{"s1": {"1": {Up: 5}}},
+		Relay: map[string]nodeapi.Traffic{"relay-4": {Up: 7}},
+	}
+	if !reflect.DeepEqual(c, want) {
+		t.Fatalf("before the first stored batch: %+v, want %+v", c, want)
+	}
+	if !strings.HasSuffix(logged.String(), warn+"slots=5 first=mikan~relay/relay-5\n") || strings.Count(logged.String(), "\n") != 1 {
+		t.Fatalf("logged %q", logged.String())
+	}
+	// An hour and half a minute after the batch stored last, that long's worth goes; the
+	// log, half a minute after its line, says nothing.
+	s.lastStored = now.Add(-time.Hour)
+	limit := int64(3630) * maxBytesPerSecond
+	c = s.vet(nodeapi.Counters{Slots: map[string]nodeapi.Traffic{"s1": {Up: limit}, "s2": {Up: limit + 1}}}, now.Add(30*time.Second))
+	if want := (nodeapi.Counters{Slots: map[string]nodeapi.Traffic{"s1": {Up: limit}}}); !reflect.DeepEqual(c, want) {
+		t.Fatalf("an hour on: %+v, want %+v", c, want)
+	}
+	if strings.Count(logged.String(), "\n") != 1 {
+		t.Fatalf("said again within the minute: %q", logged.String())
+	}
+	// A minute after a stored batch, ten minutes' worth goes, and a minute after its line
+	// the log says it again. Empty pools and relay stay empty.
+	s.lastStored = now
+	limit = int64(600) * maxBytesPerSecond
+	c = s.vet(nodeapi.Counters{Slots: map[string]nodeapi.Traffic{"s1": {Down: limit}, "s2": {Down: limit + 1}},
+		Pools: map[string]map[string]nodeapi.Traffic{}, Relay: map[string]nodeapi.Traffic{}}, now.Add(time.Minute))
+	if want := (nodeapi.Counters{Slots: map[string]nodeapi.Traffic{"s1": {Down: limit}},
+		Pools: map[string]map[string]nodeapi.Traffic{}, Relay: map[string]nodeapi.Traffic{}}); !reflect.DeepEqual(c, want) {
+		t.Fatalf("a minute on: %+v, want %+v", c, want)
+	}
+	if !strings.HasSuffix(logged.String(), warn+"slots=1 first=s2\n") || strings.Count(logged.String(), "\n") != 2 {
+		t.Fatalf("logged %q", logged.String())
+	}
+	// An empty batch: slots of none, no pools or relay, and nothing to say.
+	if c := s.vet(nodeapi.Counters{}, now.Add(time.Hour)); len(c.Slots) != 0 || len(c.Pools) != 0 || len(c.Relay) != 0 {
+		t.Fatalf("an empty batch: %+v", c)
+	}
+	if strings.Count(logged.String(), "\n") != 2 {
+		t.Fatalf("an empty batch is said: %q", logged.String())
 	}
 }
 

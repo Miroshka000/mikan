@@ -579,6 +579,16 @@ func TestSNIRouterRoutes(t *testing.T) {
 	}
 }
 
+// An inbound whose config does not parse is left out of the router: no route, and no hold
+// on TCP 443 either, so the front page keeps the router.
+func TestSNIRouterLeavesOutAConfigThatDoesNotParse(t *testing.T) {
+	broken := nodeapi.Inbound{Name: "broken", Port: "443", Config: []byte("{")}
+	r := sniRouter([]nodeapi.Inbound{broken}, "node.example.net", true)
+	if r == nil || len(r.Routes) != 0 || r.Default != "" || !slices.Equal(r.Stub, []string{"node.example.net"}) {
+		t.Fatalf("router: %+v", r)
+	}
+}
+
 // The front page takes the node's own domain, a ClientHello with no name only on a node
 // without one (TestSNIRouterNamelessHello); a domain an inbound asks for stays the inbound's.
 // With nothing marked the page alone keeps the router, unless an inbound of the node's own
