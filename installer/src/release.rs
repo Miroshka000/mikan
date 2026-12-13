@@ -13,10 +13,12 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
 /// The public halves of the release keys, the same as internal/release.ReleaseKeys: a
-/// manifest or the release index signed by any of them is the project's. The first signs the
-/// releases now; the second is trusted ahead, so the releases can move to it and leave no
-/// installer behind.
-pub const RELEASE_KEYS: [&str; 2] = ["Z3wSIPBSaJxh5CsGO8eINI0aM0kyrQ46EcJSNeH85W8=", "J4DbLqhnFdx8ncEiF4BQOW1aucukNCCgMhcZ18pCWFw="];
+/// manifest or the release index signed by any of them is the project's. Only the second
+/// release key is left, and it signs every release and the index; the first is out
+/// (ReleaseKeys says why). A spare key is trusted ahead with one more entry here, in
+/// ReleaseKeys and in install.sh, well before the releases move to it, so that no installer is
+/// left behind.
+pub const RELEASE_KEYS: [&str; 1] = ["J4DbLqhnFdx8ncEiF4BQOW1aucukNCCgMhcZ18pCWFw="];
 
 /// The public half of the official catalog's key (internal/release.CatalogKey). The catalog is
 /// signed in its context (CATALOG_CONTEXT), and its signature is published as SIG_SUFFIX.
@@ -607,6 +609,29 @@ mod tests {
         let docker_hub = manifest("0.3.9", "docker.io/someone/mikan");
         let sig = STANDARD.encode(signer.sign(&docker_hub).to_bytes());
         assert!(parse(&docker_hub, &sig, &[key]).is_err());
+    }
+
+    // A key out of the list signs nothing the installer takes; a key made here stands in for
+    // the retired first release key. The installer's own keys refuse its manifest and its
+    // index, and so do the keys left after a key is taken out, while a list that still holds
+    // it (an installer from before) takes both, as it takes the key that stays.
+    #[test]
+    fn a_retired_key_is_refused() {
+        let retired = SigningKey::from_bytes(&[9; 32]);
+        let kept = SigningKey::from_bytes(&[10; 32]);
+        let data = manifest("0.3.9", "ghcr.io/miroshka000/mikan");
+        let index = br#"{"schema":1,"releases":[{"version":"0.3.9","channel":"stable","manifest":"https://x/m.json","from":"0.3.0"}]}"#;
+        let sign = |key: &SigningKey, doc: &[u8]| STANDARD.encode(key.sign(doc).to_bytes());
+        for list in [keys().unwrap(), vec![kept.verifying_key()]] {
+            assert!(verify(&data, &sign(&retired, &data), &list, "manifest").is_err());
+            assert!(parse(&data, &sign(&retired, &data), &list).is_err());
+            assert!(parse_index(index, &sign(&retired, index), &list).is_err());
+        }
+        let before = [retired.verifying_key(), kept.verifying_key()];
+        for key in [&retired, &kept] {
+            parse(&data, &sign(key, &data), &before).unwrap();
+            assert_eq!(parse_index(index, &sign(key, index), &before).unwrap().len(), 1);
+        }
     }
 
     // A later release adds a field to the signed manifest (a minimum version, a channel):

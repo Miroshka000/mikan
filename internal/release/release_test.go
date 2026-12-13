@@ -267,9 +267,36 @@ func TestNotesFor(t *testing.T) {
 }
 
 // The support desk knows the official build by this fingerprint (mikan-bot keeps a copy):
-// a changed or an added release key changes it, and the desk must be told.
+// a changed, an added or a removed release key changes it, and the desk must be told.
 func TestKeyFingerprint(t *testing.T) {
-	if got := KeyFingerprint(); got != "0570ab89f762390c" {
+	if got := KeyFingerprint(); got != "ddd9987739f7b9f1" {
 		t.Fatalf("KeyFingerprint() = %s", got)
+	}
+}
+
+// A key out of the list signs nothing a build takes; a key made here stands in for the
+// retired first release key. The build's own keys refuse its manifest and its index, and so
+// do the keys left after a key is taken out, while a list that still holds it (a build from
+// before) takes both, as it takes the key that stays.
+func TestRetiredKeyIsRefused(t *testing.T) {
+	retiredPub, retired, _ := ed25519.GenerateKey(rand.Reader)
+	keptPub, kept, _ := ed25519.GenerateKey(rand.Reader)
+	data := manifest(t)
+	index := []byte(`{"schema":1,"releases":[{"version":"0.3.9","channel":"stable","manifest":"https://x/m.json","from":"0.3.0"}]}`)
+	for name, keys := range map[string][]ed25519.PublicKey{"the build's": TrustedKeys(), "the kept": {keptPub}} {
+		if _, err := Parse(data, Sign(data, retired), keys...); !errors.Is(err, ErrSignature) {
+			t.Errorf("%s keys take a manifest of the retired key: %v", name, err)
+		}
+		if _, err := ParseIndex(index, Sign(index, retired), keys...); !errors.Is(err, ErrSignature) {
+			t.Errorf("%s keys take an index of the retired key: %v", name, err)
+		}
+	}
+	for _, priv := range []ed25519.PrivateKey{retired, kept} {
+		if _, err := Parse(data, Sign(data, priv), retiredPub, keptPub); err != nil {
+			t.Errorf("a manifest of a listed key: %v", err)
+		}
+		if _, err := ParseIndex(index, Sign(index, priv), retiredPub, keptPub); err != nil {
+			t.Errorf("an index of a listed key: %v", err)
+		}
 	}
 }

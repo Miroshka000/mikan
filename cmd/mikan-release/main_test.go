@@ -90,6 +90,27 @@ func (f *fixture) manifest(args []string) (release.Manifest, error) {
 
 const changelog = "## 0.5.0.1\n### en\n- patch\n\n### ru\n- заплатка\n\n## 0.4.4\n### en\n- old\n\n### ru\n- старое\n"
 
+// The tool signs with a release key the builds trust and with nothing else: what another key
+// signs reaches no server. The fixture's key, made here, stands in for the retired first
+// release key, which the builds' own list no longer holds.
+func TestOnlyATrustedKeySigns(t *testing.T) {
+	f := newFixture(t, changelog)
+	trust(t, release.TrustedKeys()...)
+	out := filepath.Join(f.dir, "release")
+	for name, err := range map[string]error{
+		"manifest": makeManifest(f.args("0.5.0.1")),
+		"index":    makeIndex([]string{"-version", "0.5.0.1", "-from", "0.4.5", "-seed", "-out", out}),
+		"goals":    makeGoals([]string{"-in", filepath.Join(out, "index.json"), "-out", out}),
+	} {
+		if err == nil || !strings.Contains(err.Error(), "none of release.ReleaseKeys") {
+			t.Errorf("%s with a key out of the list: %v", name, err)
+		}
+	}
+	if written, _ := os.ReadDir(out); len(written) != 0 {
+		t.Fatalf("written with a key out of the list: %v", written)
+	}
+}
+
 func TestManifestCarriesOnlyAnExplicitInstallerRequirement(t *testing.T) {
 	f := newFixture(t, changelog)
 	// Without the flag a release asks for no installer: a failed self-update must not

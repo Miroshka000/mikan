@@ -26,11 +26,11 @@ REPO="Miroshka000/mikan"
 BASE="https://github.com/$REPO/releases/latest/download"
 INDEX="https://github.com/$REPO/releases/download/updates/index.json"
 
-# The public halves of the release keys, which sign every release's manifest.json and the
-# release index: the same keys as internal/release.ReleaseKeys (installer/src/release.rs
-# checks that these lines match them). A signature of any of them is the release's.
-PUBKEYS='MCowBQYDK2VwAyEAZ3wSIPBSaJxh5CsGO8eINI0aM0kyrQ46EcJSNeH85W8=
-MCowBQYDK2VwAyEAJ4DbLqhnFdx8ncEiF4BQOW1aucukNCCgMhcZ18pCWFw='
+# The public halves of the release keys, one per line, which sign every release's
+# manifest.json and the release index: the same keys as internal/release.ReleaseKeys
+# (installer/src/release.rs checks that these lines match them), today the second release
+# key alone. A signature of any of them is the release's.
+PUBKEYS='MCowBQYDK2VwAyEAJ4DbLqhnFdx8ncEiF4BQOW1aucukNCCgMhcZ18pCWFw='
 
 fail() {
   echo "mikan: $*" >&2
