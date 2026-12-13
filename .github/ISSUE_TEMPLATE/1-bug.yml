@@ -1,0 +1,90 @@
+name: 🐛 Bug report
+description: Something in mikan does not work. Only for a server with nothing but mikan on it.
+labels: ["🐛 bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > ⛔ **Support only for a server with nothing but mikan on it.**
+        > If the server runs anything besides mikan and its official addons (another panel such as 3x-ui, Marzban or Remnawave, Xray or sing-box, Amnezia, WireGuard, OpenVPN or Outline, websites, bots, other containers or services), there is no support.
+        >
+        > ⛔ **Поддержка только для сервера, на котором нет ничего, кроме mikan.**
+        > Если на сервере помимо mikan и его официальных аддонов есть что-то ещё (другая панель вроде 3x-ui, Marzban или Remnawave, Xray или sing-box, Amnezia, WireGuard, OpenVPN или Outline, сайты, боты, другие контейнеры или сервисы), поддержки не будет.
+
+        Setup questions go to the [forum](https://t.me/+I2JFR7DbPow1ZmQy). Forks and builds from other sources are not supported.
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: Before you submit
+      options:
+        - label: "**Nothing but mikan is installed on this server.** Otherwise there is no support. / **На сервере нет ничего, кроме mikan.** Иначе поддержки не будет."
+          required: true
+        - label: I use the official mikan, installed by this repository's installer (image `ghcr.io/miroshka000/mikan`).
+          required: true
+        - label: I searched the [existing issues](https://github.com/Miroshka000/mikan/issues?q=is%3Aissue) and found nothing about this.
+          required: true
+  - type: input
+    id: version
+    attributes:
+      label: mikan version
+      description: "`mikan status` shows it."
+      placeholder: 0.5.3.1
+    validations:
+      required: true
+  - type: input
+    id: server
+    attributes:
+      label: Server
+      description: OS, architecture, and whether this server has the panel, a node or both.
+      placeholder: Ubuntu 24.04, amd64, panel with its own node
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Installer, updates or the mikan command
+        - Panel
+        - Users and plans
+        - Nodes and protocols
+        - Subscriptions and client apps
+        - Telegram bot and Mini App
+        - Payments
+        - API and addons
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead. Screenshots help.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open …
+        2. Press …
+        3. See …
+  - type: textarea
+    id: doctor
+    attributes:
+      label: mikan doctor
+      description: Run `mikan doctor` on the server, or **Diagnostics → Run the check** in the panel, and paste the result.
+      render: shell
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: "`mikan logs panel` or `mikan logs node` around the time of the problem, or **Diagnostics → Logs** in the panel. Check them for keys, links, your domain and IP addresses before you post."
+      render: shell
+  - type: input
+    id: client
+    attributes:
+      label: Client app
+      description: For problems with subscriptions or connections, the app, its version and the device.
+      placeholder: Happ 3.2 on Android 15

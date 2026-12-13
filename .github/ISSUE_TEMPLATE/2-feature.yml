@@ -1,0 +1,49 @@
+name: ✨ Feature request
+description: An idea for mikan
+labels: ["✨ feature"]
+body:
+  - type: markdown
+    attributes:
+      value: One idea per issue. Start with the problem, then the solution you have in mind.
+  - type: checkboxes
+    id: search
+    attributes:
+      label: Before you submit
+      options:
+        - label: I searched the [existing issues](https://github.com/Miroshka000/mikan/issues?q=is%3Aissue) and found nothing like this.
+          required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Installer, updates or the mikan command
+        - Panel
+        - Users and plans
+        - Nodes and protocols
+        - Subscriptions and client apps
+        - Telegram bot and Mini App
+        - Payments
+        - API and addons
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What you want to do and what gets in the way now.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Solution
+      description: How it should work in the panel, the bot or the subscription.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Other ways you tried or use now.
