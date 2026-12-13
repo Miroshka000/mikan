@@ -2,11 +2,18 @@ package subsrc
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"mikan/internal/panel/domain"
+	"mikan/internal/panel/presets"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
@@ -168,5 +175,212 @@ func TestLoadConfigWithoutLocalNode(t *testing.T) {
 		if !reflect.DeepEqual(got, c.want) {
 			t.Errorf("local node off %v: nodes %v, want %v", c.off, got, c.want)
 		}
+	}
+}
+
+// The apps take the logo uploaded for the page when the brand has no link of its own, and the
+// clients of a group with a logo of its own that one (forGroup). Without the brand in the apps
+// or without the subscriptions' address, the uploads are not looked at.
+func TestLoadConfigLogos(t *testing.T) {
+	ctx := context.Background()
+	st := openStore(t)
+	set := settings.New(st.Q)
+	for name, hash := range map[string]string{subpage.AssetLogo: "p1", subpage.GroupAsset(subpage.AssetLogo, 7): "g7", subpage.AssetBackground: "b1"} {
+		if err := st.Q.PutSubAsset(ctx, db.PutSubAssetParams{Name: name, ContentType: "image/png", Data: []byte("\x89PNG"), Hash: hash, UpdatedAt: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const base, own = "https://vpn.example.com/sub", "https://cdn.example.com/logo.png"
+	groups := map[int64]string{7: base + "/brand/logo-g7?v=g7"}
+	for _, c := range []struct {
+		name       string
+		brand      bool
+		base, link string
+		logo       string
+		groups     map[int64]string
+	}{
+		{"the page's logo", true, base, "", base + "/brand/logo?v=p1", groups},
+		{"a link of its own", true, base, own, own, groups},
+		{"no brand in the apps", false, base, "", "", nil},
+		{"no address", true, "", own, own, nil},
+	} {
+		for k, v := range map[string]any{settings.KeyAppBranding: c.brand, settings.KeyBrandLogo: c.link} {
+			if err := settings.Set(ctx, set, k, v); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cfg, err := LoadConfig(ctx, ConfigDeps{Settings: set, Q: st.Q, Pages: subpage.NewService(st.Q), Now: time.Now,
+			SubBase: func(context.Context) string { return c.base }})
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if cfg.App.LogoURL != c.logo || !reflect.DeepEqual(cfg.GroupLogos, c.groups) {
+			t.Errorf("%s: logo %q, the groups' %#v; want %q, %#v", c.name, cfg.App.LogoURL, cfg.GroupLogos, c.logo, c.groups)
+		}
+	}
+}
+
+// The inbound of the payment access is served while its node lets a payment through: the
+// panel's own node always, another only while its last health check finds it up and able to.
+// An inbound that is gone leaves the config without one, and the config is still made.
+func TestLoadConfigPaymentInbound(t *testing.T) {
+	ctx := context.Background()
+	st := openStore(t)
+	set := settings.New(st.Q)
+	nl, err := st.Q.CreateNode(ctx, db.CreateNodeParams{Name: "nl", Address: "198.51.100.1:2222", PublicHost: "198.51.100.1", CreatedAt: 1, UpdatedAt: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	vless := func(node int64, name string) db.Inbound {
+		t.Helper()
+		config, err := presets.NewConfig("vless_reality_vision", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		in, err := st.Q.CreateInbound(ctx, db.CreateInboundParams{NodeID: node, Name: name, Preset: "vless_reality_vision", Port: "443", Config: config, CreatedAt: 1, UpdatedAt: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return in
+	}
+	own, remote := vless(store.LocalNode, "own"), vless(nl.ID, "nl")
+	able := map[int64]NodeHealth{nl.ID: {OK: true, PaymentAccess: true}}
+	for _, c := range []struct {
+		name    string
+		inbound int64
+		health  map[int64]NodeHealth
+		want    db.Inbound
+	}{
+		{"on the panel's own node", own.ID, nil, own},
+		{"on a node able to", remote.ID, able, remote},
+		{"on a node too old for it", remote.ID, map[int64]NodeHealth{nl.ID: {OK: true}}, db.Inbound{}},
+		{"on a node that does not answer", remote.ID, map[int64]NodeHealth{nl.ID: {PaymentAccess: true}}, db.Inbound{}},
+		{"on a node never checked", remote.ID, nil, db.Inbound{}},
+		{"gone", remote.ID + 1000, able, db.Inbound{}},
+		{"none", 0, able, db.Inbound{}},
+	} {
+		access := domain.PaymentAccess{InboundID: c.inbound, Days: 3, TrafficMiB: 150, SpeedMbps: 1, Domains: []string{}}
+		if err := settings.Set(ctx, set, domain.KeyPaymentAccess, access); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := LoadConfig(ctx, ConfigDeps{Settings: set, Q: st.Q, Pages: subpage.NewService(st.Q), Now: time.Now,
+			SubBase: func(context.Context) string { return "" }, Nodes: fakeNodes{health: c.health}})
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if !reflect.DeepEqual(cfg.PaymentAccess, access) || !reflect.DeepEqual(cfg.PaymentInbound, c.want) {
+			t.Errorf("%s: access %+v, inbound %d; want %+v, %d", c.name, cfg.PaymentAccess, cfg.PaymentInbound.ID, access, c.want.ID)
+		}
+	}
+}
+
+// A read that fails stops LoadConfig: its error comes back as it is, with no config. Each read
+// fails alone in its turn; with all of them failing, the version's error comes back, as the
+// version is read first: a change made meanwhile moves it past the one an app holds.
+func TestLoadConfigStopsAtAFailedRead(t *testing.T) {
+	ctx := context.Background()
+	st := openStore(t)
+	set := settings.New(st.Q)
+	// The brand in the apps and an inbound of the payment access: the uploads and the inbound
+	// are read too.
+	for k, v := range map[string]any{settings.KeyAppBranding: true, domain.KeyPaymentAccess: domain.PaymentAccess{InboundID: 1, Days: 3, TrafficMiB: 150, SpeedMbps: 1}} {
+		if err := settings.Set(ctx, set, k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d := ConfigDeps{Settings: set, Q: st.Q, Pages: subpage.NewService(st.Q), Now: time.Now, SubBase: func(context.Context) string { return "https://vpn.example.com/sub" }}
+	if _, err := LoadConfig(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	// read is one of LoadConfig's reads: fail makes it fail, undo puts back what fail changed,
+	// failed tells its error as it is.
+	type read struct {
+		what       string
+		fail, undo func() error
+		failed     func(err error) bool
+	}
+	exec := func(query string, args ...any) func() error {
+		return func() error {
+			_, err := st.DB.ExecContext(ctx, query, args...)
+			return err
+		}
+	}
+	// setting stores v, a value the key's reader does not take, under key; undo puts back the
+	// raw value stored before, or no row where there was none.
+	setting := func(key string, v any) read {
+		was, err := st.Q.GetSetting(ctx, key)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			t.Fatal(err)
+		}
+		undo := func() error { return st.Q.SetSetting(ctx, db.SetSettingParams{Key: key, Value: was}) }
+		if err != nil {
+			undo = exec("DELETE FROM settings WHERE key = $1", key)
+		}
+		return read{key, func() error { return settings.Set(ctx, set, key, v) }, undo,
+			func(err error) bool { return strings.HasPrefix(err.Error(), "setting "+key+": ") }}
+	}
+	// table takes a table away, and undo brings it back: the database's error names it, 42P01
+	// (undefined_table).
+	table := func(name string) read {
+		gone := name + "_gone"
+		return read{name, exec("ALTER TABLE " + name + " RENAME TO " + gone), exec("ALTER TABLE " + gone + " RENAME TO " + name),
+			func(err error) bool {
+				var pg *pgconn.PgError
+				return errors.As(err, &pg) && pg.Code == "42P01" && strings.Contains(pg.Message, `"`+name+`"`) && err.Error() == pg.Error()
+			}}
+	}
+	reads := []read{
+		table("sub_conn_version"),
+		setting(settings.KeyPanelPort, "x"),
+		setting(settings.KeyBrand, 1),
+		setting(settings.KeySupportURL, 1),
+		setting(settings.KeyDefaultLang, 1),
+		// One of the texts read together, in no order among them.
+		setting(settings.KeyRouting, 1),
+		setting(settings.KeyRoutes, "x"),
+		table("sub_templates"),
+		table("server_sections"),
+		setting(settings.DeviceBinding.Key, "on"),
+		setting(settings.RequireHWID.Key, "on"),
+		setting(settings.KeyLegacySubKind, 1),
+		setting(settings.KeyLegacySubSecret, 1),
+		setting(settings.AppBranding.Key, "on"),
+		setting(settings.HappHide.Key, "on"),
+		setting(settings.InactiveServer.Key, "on"),
+		setting(settings.XrayJSON.Key, "on"),
+		setting(settings.KeyInactiveText, 1),
+		// The response rules (LoadPolicy).
+		setting(settings.KeySubBlockedText, 1),
+		table("user_group_appearance"),
+		table("tariffs"),
+		// One of the texts read together, in no order among them.
+		setting(settings.KeyAnnounce, 1),
+		table("sub_assets"),
+		setting(domain.KeyPaymentAccess, "x"),
+		table("inbounds"),
+		table("nodes"),
+	}
+	for i, r := range reads {
+		if err := r.fail(); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := LoadConfig(ctx, d)
+		if err == nil || !r.failed(err) {
+			t.Fatalf("read %d of %d failing (%s): %v", i+1, len(reads), r.what, err)
+		}
+		if !reflect.ValueOf(cfg).IsZero() {
+			t.Errorf("read %d failing (%s): a config with the error: %+v", i+1, r.what, cfg)
+		}
+		if err := r.undo(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, r := range reads {
+		if err := r.fail(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := LoadConfig(ctx, d); err == nil || !reads[0].failed(err) {
+		t.Fatalf("all %d reads failing: %v, want the version's error (%s)", len(reads), err, reads[0].what)
 	}
 }
