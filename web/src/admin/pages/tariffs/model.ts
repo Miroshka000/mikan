@@ -49,6 +49,8 @@ export type TariffForm = {
   devices: string;
   devicesUnlimited: boolean;
   deviceMode: DeviceMode;
+  ipLimit: string;
+  ipLimitUnlimited: boolean;
   speed: string;
   speedUnlimited: boolean;
   reset: Tariff["reset_strategy"];
@@ -77,7 +79,8 @@ export type TariffForm = {
 };
 
 /** The limits of tariff tr as the form holds them; a new one's 150 GB on 3 bound devices and no speed limit. */
-function limitFields(tr: Tariff | null): Pick<TariffForm, "unlimited" | "gb" | "devicesUnlimited" | "devices" | "deviceMode" | "speedUnlimited" | "speed"> {
+function limitFields(tr: Tariff | null): Pick<TariffForm, "unlimited" | "gb" | "devicesUnlimited" | "devices" | "deviceMode" | "ipLimitUnlimited" | "ipLimit" | "speedUnlimited" | "speed"> {
+  const defaultIp = tr?.device_limit != null ? tr.device_limit + 2 : 5;
   return {
     unlimited: tr ? tr.traffic_limit == null : false,
     // Parts of a gigabyte as they are: a round number would save 1.5 GB as 2.
@@ -85,6 +88,8 @@ function limitFields(tr: Tariff | null): Pick<TariffForm, "unlimited" | "gb" | "
     devicesUnlimited: tr ? tr.device_limit == null : false,
     devices: String(tr?.device_limit ?? 3),
     deviceMode: tr ? modeOf(tr) : "bound",
+    ipLimitUnlimited: tr ? tr.ip_limit == null : true,
+    ipLimit: String(tr?.ip_limit ?? defaultIp),
     speedUnlimited: tr?.speed_limit == null,
     speed: String(tr?.speed_limit ?? 100),
   };
@@ -223,18 +228,27 @@ export type TariffContext = {
   savedGroup: number;
 };
 
-/** The limits the tariff gives and what it is called: the errors of their fields. */
-function limitErrors(f: TariffForm): Errors {
+/** Checks name, description and servers selection. */
+function metaErrors(f: TariffForm): Errors {
   const errs: Errors = {};
-  const gbN = Number(f.gb.replace(",", "."));
-  const devN = Number(f.devices);
-  const speedN = Number(f.speed);
   if (!f.servers.all && f.servers.nodes.size === 0 && f.servers.inbounds.size === 0) errs.servers = t("errors.api.servers_empty");
   if (!f.name.trim()) errs.name = t("tariffs.errName");
-  if ([...f.description.trim()].length > DESCRIPTION_MAX) errs.description = t("errors.api.description_too_long");
-  else if (f.description.trim().split("\n").length > DESCRIPTION_LINES) errs.description = t("errors.api.description_too_many_lines");
+  const desc = f.description.trim();
+  if ([...desc].length > DESCRIPTION_MAX) errs.description = t("errors.api.description_too_long");
+  else if (desc.split("\n").length > DESCRIPTION_LINES) errs.description = t("errors.api.description_too_many_lines");
+  return errs;
+}
+
+/** The limits the tariff gives and what it is called: the errors of their fields. */
+function limitErrors(f: TariffForm): Errors {
+  const errs = metaErrors(f);
+  const gbN = Number(f.gb.replace(",", "."));
+  const devN = Number(f.devices);
+  const ipN = Number(f.ipLimit);
+  const speedN = Number(f.speed);
   if (!f.unlimited && (!Number.isFinite(gbN) || gbN <= 0)) errs.traffic_limit = t("tariffs.errTraffic");
   if (!f.devicesUnlimited && (!Number.isInteger(devN) || devN < 1 || devN > 100)) errs.device_limit = t("tariffs.errDevices");
+  if (f.deviceMode === "bound" && !f.ipLimitUnlimited && (!Number.isInteger(ipN) || ipN < 1 || ipN > 1000)) errs.ip_limit = t("tariffs.errIpLimit");
   if (!f.speedUnlimited && (!Number.isInteger(speedN) || speedN < 1 || speedN > 100000)) errs.speed_limit = t("tariffs.errSpeed");
   return errs;
 }
@@ -323,6 +337,8 @@ export function tariffBody(f: TariffForm, ctx: TariffContext): { body: Body } | 
       billing_day: toDay ? Number(f.billingDay) : undefined,
       device_limit: f.devicesUnlimited ? undefined : Number(f.devices),
       device_mode: f.deviceMode,
+      ip_limit: f.deviceMode === "bound" && !f.ipLimitUnlimited ? Number(f.ipLimit) : undefined,
+      clear_ip_limit: f.deviceMode === "bound" && f.ipLimitUnlimited ? true : undefined,
       speed_limit: f.speedUnlimited ? undefined : Number(f.speed),
       reset_strategy: resetToSave(ctx.draft, f.reset),
       price_label: f.price.trim() || undefined,

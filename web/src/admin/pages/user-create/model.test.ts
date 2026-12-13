@@ -11,6 +11,7 @@ const template = (over: Partial<Template> = {}): Template => ({
   tariff_id: 2,
   traffic_limit: 50 * GiB,
   device_limit: 0,
+  ip_limit: null,
   speed_limit: null,
   term_days: 30,
   starts_on_connect: true,

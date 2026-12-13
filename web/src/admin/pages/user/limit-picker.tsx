@@ -84,6 +84,7 @@ function LimitField({ label, typing, setTyping, min, max, unit, busy, onSet }: L
       className="flex flex-wrap items-center gap-2"
       onSubmit={(e) => {
         e.preventDefault();
+        e.stopPropagation();
         if (n !== null) onSet(n);
       }}
     >

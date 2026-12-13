@@ -840,6 +840,7 @@ type Tariff struct {
 	DevicePriceRub   sql.NullInt64
 	DeviceExtraMax   int64
 	ChosenServers    int64
+	IpLimit          sql.NullInt64
 }
 
 type TariffGift struct {
@@ -1027,6 +1028,7 @@ type User struct {
 	DeviceMode        string
 	ExtraDevices      int64
 	ExtraDevicesUntil sql.NullInt64
+	IpLimit           sql.NullInt64
 }
 
 type UserFieldValue struct {
@@ -1156,6 +1158,7 @@ type UserTemplate struct {
 	NamePattern     string
 	CreatedAt       int64
 	UpdatedAt       int64
+	IpLimit         sql.NullInt64
 }
 
 type WebCheckout struct {

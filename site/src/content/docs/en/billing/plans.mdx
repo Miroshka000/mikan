@@ -11,6 +11,7 @@ description: Plans with a term, traffic and several sale terms, users, devices a
 - **Term**: "In days" (0 means no expiry) or "To a day of the month": N months and a billing day. The first term ends on the nearest such day, but not sooner than 15 days from now. In a month without that day, the term ends on the last day.
 - **Term from the first connection**: a switch under the term, which appears when the term has an end. The term of new subscriptions on the plan starts when the client first connects, not when the subscription is made, see [Subscription lifecycle](/mikan/en/billing/lifecycle/#term-from-the-first-connection).
 - **Devices at once**: from 1 to 100, or unlimited.
+- **Concurrent IP limit** (since 0.5.4.0, in "Bound devices" mode): from 1 to 1000, or unlimited. Caps how many IP addresses may be connected at once across all nodes, separately from bound devices. Setting it 1–2 higher than the device limit avoids hitting the cap when switching between Wi-Fi and mobile data; leaving it unlimited checks only bound device IDs. In "Online at once" mode the field is not used — the device limit itself caps concurrent addresses.
 - **Speed** in Mbit/s, or unlimited: each way, for all of the user's devices together. A user's own speed is set in their card next to the plan: 10, 25, 50, 100, other or ∞. Each node holds the cap on its own, and with [channel sharing](/mikan/en/nodes/nodes/#share-the-channel-evenly) the plan's speed stays the ceiling.
 - **When to reset traffic**: every 30 days, on the 1st (or on the billing day), never.
 - **Leftover traffic**: whether what is left unused goes into the new period on a renewal and on a move to this plan: "As in the rules", "Carry over" or "Do not carry over". The field is there for plans with a traffic limit, details in [Subscription lifecycle](/mikan/en/billing/lifecycle/#leftover-traffic).
@@ -69,7 +70,7 @@ A subscriber unbinds devices themselves on the subscription page, in the Mini Ap
 
 On a plan and on each client the device limit counts in one of two ways (in the plan form and in the client card, the Devices block):
 
-- **Bound devices**: as described above, each device with an ID takes a place, and no more than the limit can be bound.
+- **Bound devices**: as described above, each device with an ID takes a place, and no more than the limit can be bound. A separate **Concurrent IP limit** (since 0.5.4.0) can be set alongside it so nodes also cap active IP addresses, left unlimited (bound IDs only), or combined with no device limit (IP cap only). Buying an extra device bumps a set IP limit by one as well.
 - **Online at once**: any number of devices may be bound, and only the ones connected at the same moment count. The server turns the extra ones away; it tells devices apart by address, so a phone on mobile data and a laptop at home count as two. Handy when a client cares more about switching between their own devices than about staying within places. The bot, the Mini App and the subscription page say "up to N at once".
 
 A client takes the plan's mode with its other limits when created, paid for or moved to another plan, and the client card can change it separately.

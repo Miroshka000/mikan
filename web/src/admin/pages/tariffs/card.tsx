@@ -81,6 +81,7 @@ function TariffFacts({ tr, names }: { tr: Tariff; names: TariffNames }) {
       <Item label={t("users.colExpiry")} value={tr.starts_on_connect && tr.duration_days ? t("tariffs.termFromConnect", { term: tariffTerm(tr) }) : tariffTerm(tr)} />
       <Item label={t("users.colDevices")} value={tr.device_limit != null ? (modeOf(tr) === "online" ? t("deviceMode.shortOnline", { n: tr.device_limit }) : String(tr.device_limit)) : t("users.unlimited")} />
       <Item label={t("tariffs.speed")} value={tr.speed_limit != null ? t("tariffs.speedShort", { n: tr.speed_limit }) : t("users.unlimited")} />
+      {modeOf(tr) === "bound" && tr.ip_limit != null ? <Item label={t("tariffs.ipLimit")} value={t("tariffs.ipLimitShort", { n: tr.ip_limit })} /> : null}
       <Item label={t("tariffs.reset")} value={resetLabel(tr)} />
       <Item label={t("nav.users")} value={t("tariffs.subscribers", { n: tr.subscribers })} />
       {tr.traffic_limit != null && tr.carry_over !== "inherit" ? <Item label={t("tariffs.carry")} value={t(`tariffs.carryShort.${tr.carry_over}`)} /> : null}

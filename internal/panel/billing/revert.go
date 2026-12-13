@@ -24,17 +24,25 @@ import (
 
 const day = int64(24 * time.Hour / time.Second)
 
+// limitsState holds limit fields added in 0.5.4.0; payments before 0.5.4.0 have none: the
+// user keeps theirs (or, for an unchanged migrated bound payment, returns to the prior
+// device_limit).
+type limitsState struct {
+	IPLimit *int64 `json:"ip_limit"`
+}
+
 // userState is the part of a user a purchase changes.
 type userState struct {
-	Status        string `json:"status"`
-	TariffID      *int64 `json:"tariff_id"`
-	TrafficLimit  *int64 `json:"traffic_limit"`
-	DeviceLimit   *int64 `json:"device_limit"`
-	SpeedLimit    *int64 `json:"speed_limit,omitempty"` // payments before speed caps have none: no cap then
-	DeviceMode    string `json:"device_mode,omitempty"` // payments before the modes have none: the user keeps theirs
-	ResetStrategy string `json:"reset_strategy"`
-	BillingDay    *int64 `json:"billing_day"`
-	ExpiresAt     *int64 `json:"expires_at"`
+	Status        string       `json:"status"`
+	TariffID      *int64       `json:"tariff_id"`
+	TrafficLimit  *int64       `json:"traffic_limit"`
+	DeviceLimit   *int64       `json:"device_limit"`
+	SpeedLimit    *int64       `json:"speed_limit,omitempty"` // payments before speed caps have none: no cap then
+	DeviceMode    string       `json:"device_mode,omitempty"` // payments before the modes have none: the user keeps theirs
+	Limits        *limitsState `json:"limits,omitempty"`      // payments before 0.5.4.0 have none; see limitsState
+	ResetStrategy string       `json:"reset_strategy"`
+	BillingDay    *int64       `json:"billing_day"`
+	ExpiresAt     *int64       `json:"expires_at"`
 	// The places bought on top: payments before them have none, and the user keeps theirs.
 	ExtraDevices      *int64 `json:"extra_devices,omitempty"`
 	ExtraDevicesUntil *int64 `json:"extra_devices_until,omitempty"`
@@ -50,7 +58,8 @@ type revertInfo struct {
 
 func stateOf(u db.User) *userState {
 	return &userState{Status: u.Status, TariffID: store.Int64Ptr(u.TariffID), TrafficLimit: store.Int64Ptr(u.TrafficLimit), DeviceLimit: store.Int64Ptr(u.DeviceLimit),
-		SpeedLimit: store.Int64Ptr(u.SpeedLimit), DeviceMode: u.DeviceMode, ResetStrategy: u.ResetStrategy, BillingDay: store.Int64Ptr(u.BillingDay), ExpiresAt: store.Int64Ptr(u.ExpiresAt),
+		SpeedLimit: store.Int64Ptr(u.SpeedLimit), DeviceMode: u.DeviceMode, Limits: &limitsState{IPLimit: store.Int64Ptr(u.IpLimit)},
+		ResetStrategy: u.ResetStrategy, BillingDay: store.Int64Ptr(u.BillingDay), ExpiresAt: store.Int64Ptr(u.ExpiresAt),
 		ExtraDevices: &u.ExtraDevices, ExtraDevicesUntil: store.Int64Ptr(u.ExtraDevicesUntil)}
 }
 
@@ -58,12 +67,38 @@ func stateOf(u db.User) *userState {
 // status are the admin's to change, so they are not compared.
 func (s *userState) sameOffer(u db.User) bool {
 	o := stateOf(u)
+	if s.Limits != nil && !eqPtr(s.Limits.IPLimit, o.Limits.IPLimit) {
+		return false
+	}
 	return eqPtr(s.TariffID, o.TariffID) && eqPtr(s.TrafficLimit, o.TrafficLimit) && eqPtr(s.DeviceLimit, o.DeviceLimit) && eqPtr(s.SpeedLimit, o.SpeedLimit) && eqPtr(s.BillingDay, o.BillingDay) &&
 		s.ResetStrategy == o.ResetStrategy && (s.DeviceMode == "" || s.DeviceMode == o.DeviceMode)
 }
 
 func eqPtr(a, b *int64) bool {
 	return (a == nil) == (b == nil) && (a == nil || *a == *b)
+}
+
+// restorePreLimitsIP restores the migrated ip_limit for payments made before 0.5.4.0 when
+// ip_limit still matches what migration 0103 gave the payment's applied state.
+func restorePreLimitsIP(par *db.UpdateUserParams, u db.User, prior, set *userState) {
+	priorMode := prior.DeviceMode
+	if priorMode == "" {
+		priorMode = u.DeviceMode
+	}
+	if priorMode == domain.DeviceModeOnline {
+		return
+	}
+	setMode := set.DeviceMode
+	if setMode == "" {
+		setMode = u.DeviceMode
+	}
+	var migrated *int64
+	if setMode != domain.DeviceModeOnline {
+		migrated = set.DeviceLimit
+	}
+	if eqPtr(store.Int64Ptr(u.IpLimit), migrated) {
+		par.IpLimit = domain.NullInt(prior.DeviceLimit)
+	}
 }
 
 // purchaseRevert is what Apply records for a tariff payment: prior is the user before the
@@ -178,6 +213,11 @@ func (s *Service) takeBackTariff(ctx context.Context, q *db.Queries, p db.Paymen
 		if ok {
 			par.Status, par.TariffID, par.TrafficLimit, par.DeviceLimit = ri.Prior.Status, domain.NullInt(ri.Prior.TariffID), domain.NullInt(ri.Prior.TrafficLimit), domain.NullInt(ri.Prior.DeviceLimit)
 			par.ResetStrategy, par.BillingDay, par.SpeedLimit = ri.Prior.ResetStrategy, domain.NullInt(ri.Prior.BillingDay), domain.NullInt(ri.Prior.SpeedLimit)
+			if ri.Prior.Limits != nil {
+				par.IpLimit = domain.NullInt(ri.Prior.Limits.IPLimit)
+			} else {
+				restorePreLimitsIP(&par, u, ri.Prior, ri.Set)
+			}
 			rv.TariffRestored = true
 			if ri.Prior.TariffID != nil {
 				restoreTariff = *ri.Prior.TariffID

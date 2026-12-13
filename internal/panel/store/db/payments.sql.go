@@ -13,9 +13,10 @@ import (
 const addUserExtraDevice = `-- name: AddUserExtraDevice :one
 UPDATE users
 SET device_limit = CASE WHEN device_limit IS NULL THEN NULL ELSE device_limit + 1 END,
+    ip_limit = CASE WHEN ip_limit IS NULL THEN NULL ELSE ip_limit + 1 END,
     extra_devices = extra_devices + 1, extra_devices_until = $1, updated_at = $2
 WHERE id = $3
-RETURNING id, name, contact, note, tags, status, tariff_id, traffic_limit, device_limit, reset_strategy, period_days, period_start, used_up, used_down, total_up, total_down, expires_at, inbounds, sub_token, slot_id, online_at, created_at, updated_at, billing_day, source, hidden, folder_id, speed_limit, device_mode, extra_devices, extra_devices_until
+RETURNING id, name, contact, note, tags, status, tariff_id, traffic_limit, device_limit, reset_strategy, period_days, period_start, used_up, used_down, total_up, total_down, expires_at, inbounds, sub_token, slot_id, online_at, created_at, updated_at, billing_day, source, hidden, folder_id, speed_limit, device_mode, extra_devices, extra_devices_until, ip_limit
 `
 
 type AddUserExtraDeviceParams struct {
@@ -25,6 +26,7 @@ type AddUserExtraDeviceParams struct {
 }
 
 // One more place bought: the limit grows with it, an unlimited one stays unlimited.
+// A set IP limit grows with it too so extra devices do not hit the old IP ceiling.
 func (q *Queries) AddUserExtraDevice(ctx context.Context, arg AddUserExtraDeviceParams) (User, error) {
 	row := q.db.QueryRowContext(ctx, addUserExtraDevice, arg.Until, arg.UpdatedAt, arg.ID)
 	var i User
@@ -60,6 +62,7 @@ func (q *Queries) AddUserExtraDevice(ctx context.Context, arg AddUserExtraDevice
 		&i.DeviceMode,
 		&i.ExtraDevices,
 		&i.ExtraDevicesUntil,
+		&i.IpLimit,
 	)
 	return i, err
 }
@@ -164,6 +167,7 @@ func (q *Queries) CreatePayment(ctx context.Context, arg CreatePaymentParams) (P
 const expireExtraDevices = `-- name: ExpireExtraDevices :many
 UPDATE users
 SET device_limit = CASE WHEN device_limit IS NULL THEN NULL ELSE GREATEST(device_limit - extra_devices, 1) END,
+    ip_limit = CASE WHEN ip_limit IS NULL THEN NULL ELSE GREATEST(ip_limit - extra_devices, 1) END,
     extra_devices = 0, extra_devices_until = NULL, updated_at = $1
 WHERE extra_devices > 0 AND extra_devices_until IS NOT NULL AND extra_devices_until <= $1
 RETURNING id, device_limit
@@ -622,7 +626,7 @@ func (q *Queries) ListPendingPayments(ctx context.Context, createdAt int64) ([]P
 }
 
 const listTariffsOnSale = `-- name: ListTariffsOnSale :many
-SELECT id, name, traffic_limit, duration_days, device_limit, reset_strategy, price_label, sort, archived, created_at, billing_day, price_stars, price_rub, on_sale, speed_limit, description, device_mode, device_price_stars, device_price_rub, device_extra_max, chosen_servers FROM tariffs WHERE archived = 0 AND on_sale = 1 ORDER BY sort, id
+SELECT id, name, traffic_limit, duration_days, device_limit, reset_strategy, price_label, sort, archived, created_at, billing_day, price_stars, price_rub, on_sale, speed_limit, description, device_mode, device_price_stars, device_price_rub, device_extra_max, chosen_servers, ip_limit FROM tariffs WHERE archived = 0 AND on_sale = 1 ORDER BY sort, id
 `
 
 func (q *Queries) ListTariffsOnSale(ctx context.Context) ([]Tariff, error) {
@@ -656,6 +660,7 @@ func (q *Queries) ListTariffsOnSale(ctx context.Context) ([]Tariff, error) {
 			&i.DevicePriceRub,
 			&i.DeviceExtraMax,
 			&i.ChosenServers,
+			&i.IpLimit,
 		); err != nil {
 			return nil, err
 		}
@@ -907,9 +912,10 @@ func (q *Queries) SetUserExtraDevices(ctx context.Context, arg SetUserExtraDevic
 const takeUserExtraDevice = `-- name: TakeUserExtraDevice :one
 UPDATE users
 SET device_limit = CASE WHEN device_limit IS NULL THEN NULL ELSE GREATEST(device_limit - 1, 1) END,
+    ip_limit = CASE WHEN ip_limit IS NULL THEN NULL ELSE GREATEST(ip_limit - 1, 1) END,
     extra_devices = extra_devices - 1, updated_at = $1
 WHERE id = $2 AND extra_devices > 0
-RETURNING id, name, contact, note, tags, status, tariff_id, traffic_limit, device_limit, reset_strategy, period_days, period_start, used_up, used_down, total_up, total_down, expires_at, inbounds, sub_token, slot_id, online_at, created_at, updated_at, billing_day, source, hidden, folder_id, speed_limit, device_mode, extra_devices, extra_devices_until
+RETURNING id, name, contact, note, tags, status, tariff_id, traffic_limit, device_limit, reset_strategy, period_days, period_start, used_up, used_down, total_up, total_down, expires_at, inbounds, sub_token, slot_id, online_at, created_at, updated_at, billing_day, source, hidden, folder_id, speed_limit, device_mode, extra_devices, extra_devices_until, ip_limit
 `
 
 type TakeUserExtraDeviceParams struct {
@@ -953,6 +959,7 @@ func (q *Queries) TakeUserExtraDevice(ctx context.Context, arg TakeUserExtraDevi
 		&i.DeviceMode,
 		&i.ExtraDevices,
 		&i.ExtraDevicesUntil,
+		&i.IpLimit,
 	)
 	return i, err
 }

@@ -41,7 +41,8 @@ type UserView struct {
 	TotalUp       int64         `json:"total_up"`
 	TotalDown     int64         `json:"total_down"`
 	DeviceLimit   *int64        `json:"device_limit"`
-	DeviceMode    string        `json:"device_mode" enum:"bound,online" doc:"Как считается лимит устройств: bound: привязанные устройства, online: любое число устройств, считаются только одновременно онлайн"`
+	DeviceMode    string        `json:"device_mode" enum:"bound,online" doc:"Как считается лимит устройств: bound: привязанные устройства (места), online: любое число устройств, считаются только одновременно онлайн"`
+	IPLimit       *int64        `json:"ip_limit" doc:"Лимит одновременных IP в режиме bound; null — без ограничения по IP (в режиме online не используется)"`
 	SpeedLimit    *int64        `json:"speed_limit" doc:"Мбит/с в каждую сторону; null — без ограничения"`
 	ResetStrategy string        `json:"reset_strategy" enum:"none,month_start,period" doc:"month_start — раз в месяц: в день оплаты, без него 1-го числа"`
 	ResetsAt      *time.Time    `json:"resets_at"`
@@ -181,7 +182,7 @@ func (h *handlers) viewUser(u db.User, slots []string, bound int64, grants domai
 		State: domain.State(u, grants.Main(u.ID), now), TariffID: store.Int64Ptr(u.TariffID),
 		TrafficLimit: store.Int64Ptr(u.TrafficLimit), TrafficExtra: grants.Main(u.ID), UsedUp: u.UsedUp, UsedDown: u.UsedDown,
 		TotalUp: u.TotalUp, TotalDown: u.TotalDown, DeviceLimit: store.Int64Ptr(u.DeviceLimit), DeviceMode: u.DeviceMode,
-		SpeedLimit: store.Int64Ptr(u.SpeedLimit), ResetStrategy: u.ResetStrategy, ExpiresAt: store.TimePtr(u.ExpiresAt),
+		IPLimit: store.Int64Ptr(u.IpLimit), SpeedLimit: store.Int64Ptr(u.SpeedLimit), ResetStrategy: u.ResetStrategy, ExpiresAt: store.TimePtr(u.ExpiresAt),
 		BillingDay: store.Int64Ptr(u.BillingDay),
 		Inbounds:   domain.DecodeInbounds(u.Inbounds), OnlineAt: store.TimePtr(u.OnlineAt),
 		CreatedAt: store.Time(u.CreatedAt), OnlineIPs: []string{}, BoundDevices: bound,
@@ -280,6 +281,8 @@ func mapDomainErr(err error) error {
 		return fieldErr("body.billing_day", "bad_billing_day")
 	case errors.Is(err, domain.ErrBadSpeedLimit):
 		return fieldErr("body.speed_limit", "bad_speed_limit")
+	case errors.Is(err, domain.ErrBadIPLimit):
+		return fieldErr("body.ip_limit", "bad_ip_limit")
 	case errors.Is(err, domain.ErrBanShared):
 		return refusal("device_no_hwid")
 	}

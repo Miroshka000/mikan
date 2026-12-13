@@ -67,6 +67,8 @@ describe("the form of a tariff", () => {
       devicesUnlimited: false,
       devices: "3",
       deviceMode: "bound",
+      ipLimitUnlimited: true,
+      ipLimit: "5",
       speedUnlimited: true,
       speed: "100",
       reset: "period",
@@ -100,6 +102,8 @@ describe("the form of a tariff", () => {
       devicesUnlimited: false,
       devices: "5",
       deviceMode: "online",
+      ipLimitUnlimited: true,
+      ipLimit: "7",
       speedUnlimited: false,
       speed: "50",
       reset: "month_start",
@@ -351,5 +355,19 @@ describe("the body of a tariff's form", () => {
     const made = tariffBody(form(), { ...ctx, pools: undefined, packages: undefined });
     expect("body" in made && made.body.pools).toBeUndefined();
     expect("body" in made && made.body.gifts).toBeUndefined();
+  });
+
+  it("serializes and validates separate concurrent ip_limit in bound mode", () => {
+    const finite = bodyOf(form({ deviceMode: "bound", devices: "3", ipLimitUnlimited: false, ipLimit: "5" }));
+    expect(finite.ip_limit).toBe(5);
+    expect(finite.clear_ip_limit).toBeUndefined();
+    const unlim = bodyOf(form({ deviceMode: "bound", ipLimitUnlimited: true, ipLimit: "5" }));
+    expect(unlim.ip_limit).toBeUndefined();
+    expect(unlim.clear_ip_limit).toBe(true);
+    const online = bodyOf(form({ deviceMode: "online", ipLimitUnlimited: false, ipLimit: "5" }));
+    expect(online.ip_limit).toBeUndefined();
+    expect(online.clear_ip_limit).toBeUndefined();
+    expect(Object.keys(errorsOf(form({ deviceMode: "bound", ipLimitUnlimited: false, ipLimit: "0" })))).toEqual(["ip_limit"]);
+    expect(Object.keys(errorsOf(form({ deviceMode: "bound", ipLimitUnlimited: false, ipLimit: "1001" })))).toEqual(["ip_limit"]);
   });
 });

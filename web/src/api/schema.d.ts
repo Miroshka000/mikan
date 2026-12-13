@@ -6133,6 +6133,11 @@ export interface components {
              * @description Своя группа клиента; не передана — группа тарифа
              */
             group_id?: number;
+            /**
+             * Format: int64
+             * @description Одновременных IP в режиме bound; 0 — без лимита; не передан — как в тарифе
+             */
+            ip_limit?: number;
             name: string;
             note?: string;
             /**
@@ -6182,6 +6187,11 @@ export interface components {
              * @description Своя группа клиента; не передана — группа тарифа
              */
             group_id?: number;
+            /**
+             * Format: int64
+             * @description Одновременных IP в режиме bound; 0 — без лимита; не передан — как в тарифе
+             */
+            ip_limit?: number;
             /** @description Имена клиентов: {n} — номер клиента, {nnn} — номер не короче трёх цифр (007) */
             name_pattern: string;
             note?: string;
@@ -9050,6 +9060,13 @@ export interface components {
             /** @description Скрыть пользователя из списка или вернуть в него; доступ он не теряет */
             hidden?: boolean;
             inbounds?: number[];
+            /**
+             * Format: int64
+             * @description Лимит одновременных IP на всех нодах в режиме bound
+             */
+            ip_limit?: number;
+            /** @description Снять лимит одновременных IP */
+            ip_unlimited?: boolean;
             name?: string;
             never_expires?: boolean;
             note?: string;
@@ -9746,7 +9763,7 @@ export interface components {
             /** Format: int64 */
             device_limit: number | null;
             /**
-             * @description Как считается лимит устройств: bound: привязанные устройства, online: любое число устройств, считаются только одновременно онлайн
+             * @description Как считается лимит устройств: bound: привязанные устройства (места), online: любое число устройств, считаются только одновременно онлайн
              * @enum {string}
              */
             device_mode: "bound" | "online";
@@ -9773,6 +9790,11 @@ export interface components {
             id: number;
             /** @description Разрешённые подключения; пусто — все */
             inbounds: number[];
+            /**
+             * Format: int64
+             * @description Лимит одновременных IP в режиме bound; null — без ограничения по IP (в режиме online не используется)
+             */
+            ip_limit: number | null;
             /** @description Старые ссылки подписки из панели, откуда импортирован пользователь. Только в карточке и не для ключа только на чтение: это тоже ссылка */
             legacy?: components["schemas"]["LegacyLinks"];
             name: string;
@@ -11179,6 +11201,8 @@ export interface components {
              * @enum {string}
              */
             carry_over?: "inherit" | "on" | "off";
+            /** @description Снять лимит одновременных IP (без ограничения) */
+            clear_ip_limit?: boolean;
             /** @description Текст для покупателей, виден в боте и Mini App рядом со строкой из лимитов: чем тариф отличается, когда лимиты этого не показывают («с белыми списками»). Простой текст до 300 символов и до 5 строк; не передан или пустой — только строка из лимитов */
             description?: string;
             /** Format: int64 */
@@ -11199,6 +11223,11 @@ export interface components {
              * @description Группа для клиентов тарифа без своей группы; 0 — никакой. Не передан — без изменений (у нового тарифа — никакой). Действует сразу на всех клиентов тарифа
              */
             group_id?: number;
+            /**
+             * Format: int64
+             * @description Максимум одновременных IP на всех нодах в режиме bound (в режиме online игнорируется). Не передан — без изменений (у нового тарифа — без лимита); снять лимит — clear_ip_limit
+             */
+            ip_limit?: number;
             name: string;
             /** @description Продавать в боте и Mini App; нужна хотя бы одна цена */
             on_sale?: boolean;
@@ -11275,6 +11304,11 @@ export interface components {
             group_id: number | null;
             /** Format: int64 */
             id: number;
+            /**
+             * Format: int64
+             * @description Лимит одновременных IP в режиме bound; null — без ограничения по IP (в режиме online не используется)
+             */
+            ip_limit: number | null;
             name: string;
             /** @description Продаётся в боте и Mini App */
             on_sale: boolean;
@@ -11846,6 +11880,11 @@ export interface components {
              * @description Своя группа клиента; не передана — группа тарифа
              */
             group_id?: number;
+            /**
+             * Format: int64
+             * @description Одновременных IP в режиме bound; 0 — без лимита; не передан — как в тарифе
+             */
+            ip_limit?: number;
             name: string;
             /** @description Имена клиентов пачки: {n} — номер, {nnn} — номер не короче трёх цифр (007); не передан — предложит панель */
             name_pattern?: string;
@@ -11889,6 +11928,11 @@ export interface components {
             group_id: number | null;
             /** Format: int64 */
             id: number;
+            /**
+             * Format: int64
+             * @description Одновременных IP в режиме bound; 0 — без лимита; null — как в тарифе
+             */
+            ip_limit: number | null;
             name: string;
             /** @description Имена клиентов пачки, как name_pattern у POST /users/batch; пусто — предложит панель */
             name_pattern: string;
@@ -11937,7 +11981,7 @@ export interface components {
             /** Format: int64 */
             device_limit: number | null;
             /**
-             * @description Как считается лимит устройств: bound: привязанные устройства, online: любое число устройств, считаются только одновременно онлайн
+             * @description Как считается лимит устройств: bound: привязанные устройства (места), online: любое число устройств, считаются только одновременно онлайн
              * @enum {string}
              */
             device_mode: "bound" | "online";
@@ -11964,6 +12008,11 @@ export interface components {
             id: number;
             /** @description Разрешённые подключения; пусто — все */
             inbounds: number[];
+            /**
+             * Format: int64
+             * @description Лимит одновременных IP в режиме bound; null — без ограничения по IP (в режиме online не используется)
+             */
+            ip_limit: number | null;
             /** @description Старые ссылки подписки из панели, откуда импортирован пользователь. Только в карточке и не для ключа только на чтение: это тоже ссылка */
             legacy?: components["schemas"]["LegacyLinks"];
             name: string;

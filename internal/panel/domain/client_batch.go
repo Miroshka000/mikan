@@ -30,6 +30,7 @@ type ClientSpec struct {
 	TariffID        int64
 	TrafficLimit    *int64 // bytes a period
 	DeviceLimit     *int64
+	IPLimit         *int64 // concurrent IPs in bound mode
 	SpeedLimit      *int64 // Mbit/s each way
 	TermDays        *int64
 	StartsOnConnect *bool
@@ -52,6 +53,7 @@ func (s ClientSpec) overTariff(t db.Tariff) db.Tariff {
 	}
 	over(s.TrafficLimit, &t.TrafficLimit)
 	over(s.DeviceLimit, &t.DeviceLimit)
+	over(s.IPLimit, &t.IpLimit)
 	over(s.SpeedLimit, &t.SpeedLimit)
 	return t
 }
@@ -163,6 +165,9 @@ func (s *Users) CreateMany(ctx context.Context, names []string, spec ClientSpec)
 func (s *Users) createClients(ctx context.Context, q *db.Queries, names []string, contact string, spec ClientSpec) ([]db.User, error) {
 	if v := spec.SpeedLimit; v != nil && *v != 0 && !ValidSpeedLimit(*v) {
 		return nil, ErrBadSpeedLimit
+	}
+	if v := spec.IPLimit; v != nil && *v != 0 && !ValidIPLimit(*v) {
+		return nil, ErrBadIPLimit
 	}
 	t, err := liveTariff(ctx, q, spec.TariffID, false)
 	if err != nil {

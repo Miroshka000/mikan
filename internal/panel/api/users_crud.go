@@ -60,6 +60,8 @@ type patchUserInput struct {
 		DeviceLimit      *int64            `json:"device_limit,omitempty" minimum:"1" maximum:"100"`
 		DevicesUnlimited bool              `json:"devices_unlimited,omitempty"`
 		DeviceMode       *string           `json:"device_mode,omitempty" enum:"bound,online" doc:"Как считается лимит устройств: bound: привязанные устройства, online: любое число, считаются только одновременно онлайн"`
+		IPLimit          *int64            `json:"ip_limit,omitempty" minimum:"1" maximum:"1000" doc:"Лимит одновременных IP на всех нодах в режиме bound"`
+		IPUnlimited      bool              `json:"ip_unlimited,omitempty" doc:"Снять лимит одновременных IP"`
 		SpeedLimit       *int64            `json:"speed_limit,omitempty" minimum:"1" maximum:"100000" doc:"Скорость, Мбит/с в каждую сторону"`
 		SpeedUnlimited   bool              `json:"speed_unlimited,omitempty" doc:"Снять ограничение скорости"`
 		ResetStrategy    *string           `json:"reset_strategy,omitempty" enum:"none,month_start,period" doc:"Когда обнулять трафик этому клиенту: основной и групп со своим лимитом. Продление, смена тарифа и применение тарифа к выданным подпискам снова ставят сброс тарифа; с tariff_id в том же запросе действует этот. Начавшийся период остаётся: если по новому правилу он уже прошёл, трафик обнулится при ближайшей проверке"`
@@ -180,6 +182,7 @@ func userPatch(in *patchUserInput) domain.Patch {
 		Name: b.Name, Contact: b.Contact, Note: b.Note, Tags: b.Tags, Disabled: b.Disabled,
 		TrafficLimit: b.TrafficLimit, ClearTrafficLimit: b.TrafficUnlimited,
 		DeviceLimit: b.DeviceLimit, ClearDeviceLimit: b.DevicesUnlimited, DeviceMode: b.DeviceMode,
+		IPLimit: b.IPLimit, ClearIPLimit: b.IPUnlimited,
 		SpeedLimit: b.SpeedLimit, ClearSpeedLimit: b.SpeedUnlimited, ResetStrategy: b.ResetStrategy,
 		ExpiresAt: b.ExpiresAt, ClearExpiry: b.NeverExpires, Inbounds: b.Inbounds, TariffID: b.TariffID, Hidden: b.Hidden,
 		StartsOnConnect: b.StartsOnConnect,

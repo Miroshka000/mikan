@@ -25,6 +25,8 @@ type Patch struct {
 	ClearTrafficLimit   bool
 	DeviceLimit         *int64
 	ClearDeviceLimit    bool
+	IPLimit             *int64 // concurrent IPs in bound mode
+	ClearIPLimit        bool
 	SpeedLimit          *int64 // Mbit/s each way
 	ClearSpeedLimit     bool
 	ExpiresAt           *time.Time
@@ -137,7 +139,7 @@ func (s *Users) updateOn(ctx context.Context, q *db.Queries, id int64, p Patch) 
 	par := UserParams(u, now)
 	mode := u.DeviceMode
 	if p.TariffID != nil {
-		if mode, err = patchTariff(ctx, q, u.ID, *p.TariffID, now, &par); err != nil {
+		if mode, err = patchTariff(ctx, q, u, *p.TariffID, now, &par); err != nil {
 			return db.User{}, err
 		}
 	}

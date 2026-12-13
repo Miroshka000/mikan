@@ -58,6 +58,7 @@ type User struct {
 	DeviceMode        string         `json:"DeviceMode"`
 	ExtraDevices      int64          `json:"ExtraDevices"`
 	ExtraDevicesUntil sql.NullInt64  `json:"ExtraDevicesUntil"`
+	IpLimit           sql.NullInt64  `json:"-"`
 }
 
 // TgChat is a Telegram account's chat with the bot.
@@ -113,6 +114,7 @@ type Tariff struct {
 	DevicePriceRub   sql.NullInt64 `json:"DevicePriceRub"`
 	DeviceExtraMax   int64         `json:"DeviceExtraMax"`
 	ChosenServers    int64         `json:"ChosenServers"`
+	IpLimit          sql.NullInt64 `json:"-"`
 }
 
 // Payment is a payment.

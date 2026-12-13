@@ -104,8 +104,10 @@ UPDATE tariffs SET device_price_stars = $1, device_price_rub = $2, device_extra_
 
 -- name: AddUserExtraDevice :one
 -- One more place bought: the limit grows with it, an unlimited one stays unlimited.
+-- A set IP limit grows with it too so extra devices do not hit the old IP ceiling.
 UPDATE users
 SET device_limit = CASE WHEN device_limit IS NULL THEN NULL ELSE device_limit + 1 END,
+    ip_limit = CASE WHEN ip_limit IS NULL THEN NULL ELSE ip_limit + 1 END,
     extra_devices = extra_devices + 1, extra_devices_until = sqlc.narg(until), updated_at = sqlc.arg(updated_at)
 WHERE id = sqlc.arg(id)
 RETURNING *;
@@ -114,6 +116,7 @@ RETURNING *;
 -- A refunded place goes back; the limit never falls under one.
 UPDATE users
 SET device_limit = CASE WHEN device_limit IS NULL THEN NULL ELSE GREATEST(device_limit - 1, 1) END,
+    ip_limit = CASE WHEN ip_limit IS NULL THEN NULL ELSE GREATEST(ip_limit - 1, 1) END,
     extra_devices = extra_devices - 1, updated_at = sqlc.arg(updated_at)
 WHERE id = sqlc.arg(id) AND extra_devices > 0
 RETURNING *;
@@ -126,6 +129,7 @@ UPDATE users SET extra_devices = sqlc.arg(extra_devices), extra_devices_until = 
 -- (never under one), an unlimited one stays unlimited.
 UPDATE users
 SET device_limit = CASE WHEN device_limit IS NULL THEN NULL ELSE GREATEST(device_limit - extra_devices, 1) END,
+    ip_limit = CASE WHEN ip_limit IS NULL THEN NULL ELSE GREATEST(ip_limit - extra_devices, 1) END,
     extra_devices = 0, extra_devices_until = NULL, updated_at = sqlc.arg(now)
 WHERE extra_devices > 0 AND extra_devices_until IS NOT NULL AND extra_devices_until <= sqlc.arg(now)
 RETURNING id, device_limit;
