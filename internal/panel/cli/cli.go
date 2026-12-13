@@ -174,8 +174,14 @@ func urlCmd(ctx context.Context, st *store.Store, set *settings.Settings, stdout
 	return nil
 }
 
-// resetPath gives the panel a new secret link and prints it.
+// resetPath gives the panel a new secret link and prints it. A panel with no link yet is
+// refused, as `admin url` refuses it, before anything is written: bootstrap makes its first
+// link, and a path saved here would put a change of link in the activity log and stop the
+// panel from warning at its start that it is not set up.
 func resetPath(ctx context.Context, st *store.Store, set *settings.Settings, stdout, stderr io.Writer) error {
+	if _, err := panelURL(ctx, set); err != nil {
+		return err
+	}
 	if err := settings.Set(ctx, set, settings.KeyAdminPath, secure.Token(24)); err != nil {
 		return err
 	}

@@ -543,6 +543,16 @@ func TestAdminURLResetPathAndDisable2FA(t *testing.T) {
 			t.Errorf("admin %v: %v", c.args, err)
 		}
 	}
+	// A panel not set up is refused before anything is written: reset-path saves no link,
+	// bootstrap makes the first one, and the activity log stays empty.
+	set := settings.New(st.Q)
+	if path, err := set.String(ctx, settings.KeyAdminPath); err != nil || path != "" {
+		t.Fatalf("reset-path saved a link on a panel not set up: %q %v", path, err)
+	}
+	if rows, err := st.Q.ListAudit(ctx, db.ListAuditParams{BeforeID: 1 << 62, Lim: 1}); err != nil || len(rows) != 0 {
+		t.Fatalf("the activity log of a panel not set up: %+v %v", rows, err)
+	}
+
 	last := func() db.AuditLog {
 		t.Helper()
 		rows, err := st.Q.ListAudit(ctx, db.ListAuditParams{BeforeID: 1 << 62, Lim: 1})
@@ -551,12 +561,6 @@ func TestAdminURLResetPathAndDisable2FA(t *testing.T) {
 		}
 		return rows[0]
 	}
-	// A new link is saved before the panel's address is read.
-	if e := last(); e.Action != "cli.reset_path" {
-		t.Fatalf("the reset of the link is not in the activity log: %+v", e)
-	}
-
-	set := settings.New(st.Q)
 	run := func(cmd func(context.Context, *store.Store, *settings.Settings, io.Writer, io.Writer) error) (string, string, error) {
 		var out, errOut bytes.Buffer
 		err := cmd(ctx, st, set, &out, &errOut)
