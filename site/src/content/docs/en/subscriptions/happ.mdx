@@ -1,9 +1,9 @@
 ---
 title: Happ
-description: The encrypted happ://crypt5 link, a routing profile, and hidden server settings.
+description: The encrypted happ://crypt5 link, a routing profile, hidden server settings, and the password on Happ's local proxies.
 ---
 
-Happ has its own card in **Settings → Subscription**. Only Happ receives its headers; other apps don't see them. The headers themselves are described in the [Subscription specification](/mikan/en/subscriptions/spec/#happ-and-incy).
+Happ has its own card in **Settings → Subscription**. Only Happ receives its headers; other apps don't see them. The headers themselves are described in the [Subscription specification](/mikan/en/subscriptions/spec/#happ-and-incy). The [password on the local proxies](#password-on-the-local-proxies) has no setting in the card: the panel always asks Happ for it.
 
 ## Encrypted link
 
@@ -31,6 +31,24 @@ INCY gets the same profile. "From the routing settings" asks Happ and INCY not t
 
 - **Provider ID** from happ-proxy.com: Latin letters, digits, `-` and `_`, up to 64 characters.
 - **Hide server settings**: the user won't see the server parameters in Happ. Works only with a saved Provider ID.
+
+## Password on the local proxies
+
+:::note[New in 0.5.4.0]
+The panel asks Happ for the password from 0.5.4.0.
+:::
+
+Happ keeps a local SOCKS proxy and a local HTTP proxy on the device, and the Xray configs the panel gives it have them too, on ports 10808 and 10809. By default they ask for no password, so any other app on the same device can go out through them and learn the address of your server. Apps that look for VPNs do exactly that.
+
+So with every answer the panel sends Happ `socks-auth-mode: auto` and `http-auth-mode: auto`. Happ then makes a login and a password itself and puts them in the configs and in its own tunnel. The user sets nothing. Another program on the device that went through Happ's local port without a password no longer gets through it: if your clients need that, turn the password off as below. A Happ too old to know these headers ignores them.
+
+There is no switch for it. To tell Happ otherwise, add the same headers with your own values in a response rule for Happ (**Settings → Subscription → Response rules**, `User-Agent` contains `happ`) or among a client group's own headers. They go over the panel's:
+
+- `disable`: no password;
+- `from-json`: the inbound settings of a config as they are written, for an Xray template of your own that sets a password itself;
+- `manual`: your own login and password, in `socks-auth-user`, `socks-auth-password`, `http-auth-user` and `http-auth-password`.
+
+The values are Happ's own, see [its documentation](https://www.happ.su/main/dev-docs/app-management).
 
 :::note[New in 0.5.3.0]
 With the **Xray configs for Happ and INCY** switch on (**Settings → Subscription → Apps**, on by default) Happ gets the routes of **Settings → Routing**, the DNS and the automatic choice inside its configs, see [the Xray format](/mikan/en/subscriptions/spec/#the-xray-format). With the switch off Happ gets links, and these routes don't reach it: use a routing profile.

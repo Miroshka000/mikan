@@ -32,6 +32,10 @@ The header does not change the answer's format: `User-Agent` still decides it. C
 
 An app that sends `X-Mikan-Features: groups` shows the client's server groups with traffic of their own and their servers, see [Server groups for the Mikan app](/mikan/en/subscriptions/spec/#server-groups-for-the-mikan-app). With the word `sections` the app gets the server sections the administrator made and may show the servers under their headings, see [Server sections](/mikan/en/subscriptions/spec/#server-sections).
 
+### Apps past the VPN
+
+From 0.5.4.0 the panel recommends Mikan the list of Russian apps to keep out of the VPN (`X-Bypass-Preset: ru`): banks, state services, shops, carriers. Mikan asks the user once and moves nothing by itself. An app kept out of the VPN does not go out through your server and never sees its address. The header goes when the built-in profile itself sends what is Russian past the VPN; when exactly, and how to recommend another list or none, is in [Apps past the VPN](/mikan/en/subscriptions/spec/#apps-past-the-vpn). Kabosu does not read this header.
+
 ### Term, balance and renewal
 
 The app shows the term, the traffic (with traffic packages), the plan, the speed limit, the devices and the rules of unbinding them. The balance shows when the panel keeps [balances](/mikan/en/billing/balance/) and the subscription is linked to a Telegram account. When the term is over and [payment access after expiry](/mikan/en/subscriptions/page/#payment-access-after-expiry) still lasts, the app sees until when it is open and how much traffic is left in it.

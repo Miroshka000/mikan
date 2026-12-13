@@ -9,7 +9,6 @@
 # In Happ and INCY (Xray configs) these lists do not work and everything goes through the
 # VPN, Russian sites too: give those apps another template with a response rule, or turn
 # their Xray configs off.
-mixed-port: 7890
 allow-lan: false
 mode: rule
 log-level: warning

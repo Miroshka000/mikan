@@ -53,6 +53,9 @@ type Doc struct {
 	Fragment string
 	// FragmentSince is the app's first release that gets the split, when the ones before did not.
 	FragmentSince string
+	// Bypass: it offers the user to keep the apps of the list the panel names out of the VPN
+	// (serve.PresetHeader).
+	Bypass bool
 	// Sources are where the app's documents or source say what it does.
 	Sources []string
 }
@@ -60,13 +63,13 @@ type Doc struct {
 // Docs are the Catalog's apps, in its order.
 var Docs = []Doc{
 	{ID: "mikan", Term: true, Support: true, Announce: true, HWID: HWIDAlways, Brand: BrandMobile, Features: []string{FeatureGroups, FeatureConn, FeatureSections}, Fragment: FragmentOwn,
-		Sources: []string{"https://github.com/getmikan/MikanApp"}},
+		Bypass: true, Sources: []string{"https://github.com/getmikan/MikanApp"}},
 	{ID: "kabosu", Term: true, Support: true, Announce: true, HWID: HWIDDefault, Brand: BrandDesktop, Features: []string{FeatureGroups, FeatureConn, FeatureSections}, Fragment: FragmentOwn,
 		Sources: []string{"https://github.com/getmikan/Kabosu"}},
 	{ID: "koala", Term: true, Support: true, Announce: true, HWID: HWIDAlways,
 		Sources: []string{"https://github.com/coolcoala/koala-clash/blob/main/src/main/config/profile.ts"}},
 	{ID: "clashfest", Term: true, Support: true, Announce: true, HWID: HWIDAlways, Brand: BrandMobile, Fragment: FragmentClash,
-		Sources: []string{"https://github.com/Nemu-x/ClashFest/blob/feat/init-clashfest/docs/supported-headers.md"}},
+		Bypass: true, Sources: []string{"https://github.com/Nemu-x/ClashFest/blob/feat/init-clashfest/docs/supported-headers.md"}},
 	{ID: "slothclash", Term: true, Support: true, HWID: HWIDDefault, Brand: BrandDesktop, Fragment: FragmentClash, FragmentSince: "0.10.1",
 		Sources: []string{"https://github.com/Nemu-x/SlothClash"}},
 	{ID: "flclash", Variant: "FlClashX", HWID: HWIDAlways, Sources: []string{"https://github.com/pluralplay/FlClashX"}},

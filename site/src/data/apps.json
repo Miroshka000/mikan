@@ -16,6 +16,7 @@
       "format": "clash",
       "refused": false,
       "announce": 5,
+      "bypass": true,
       "term": true,
       "support": true,
       "hwid": "always",
@@ -98,6 +99,7 @@
       "format": "clash",
       "refused": false,
       "announce": 1,
+      "bypass": true,
       "term": true,
       "support": true,
       "hwid": "always",
@@ -309,7 +311,9 @@
       "happ": [
         "routing",
         "providerid",
-        "hide-settings"
+        "hide-settings",
+        "socks-auth-mode",
+        "http-auth-mode"
       ],
       "term": true,
       "support": true,

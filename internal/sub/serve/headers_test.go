@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"mikan/internal/sub/apps"
 	"mikan/internal/textutil"
 )
 
@@ -205,17 +206,33 @@ func TestStubHeaders(t *testing.T) {
 func TestHappHeaders(t *testing.T) {
 	h := http.Header{}
 	appHeaders(h, "Happ/3.4.1", Config{Happ: Happ{Routing: "happ://routing/off", HideSettings: true}})
-	if len(h) != 0 {
-		t.Fatalf("without a provider id Happ takes no provider headers, and the routing goes with the servers: %v", h)
+	// The password on the local proxies needs no provider ID and no setting.
+	if h.Get("socks-auth-mode") != "auto" || h.Get("http-auth-mode") != "auto" || len(h) != 2 {
+		t.Fatalf("without a provider id Happ takes the local proxies' password alone, and the routing goes with the servers: %v", h)
 	}
 	routingHeader(h, "Happ/3.4.1", Config{Happ: Happ{Routing: "happ://routing/off", HideSettings: true}}, "")
-	if h.Get("routing") != "happ://routing/off" || len(h) != 1 {
+	if h.Get("routing") != "happ://routing/off" || len(h) != 3 {
 		t.Fatalf("routing: %v", h)
 	}
 	h = http.Header{}
 	appHeaders(h, "Happ/3.4.1", Config{Happ: Happ{ProviderID: "p1", HideSettings: true}})
-	if h.Get("providerid") != "p1" || h.Get("hide-settings") != "1" || h.Get("routing") != "" {
+	if h.Get("providerid") != "p1" || h.Get("hide-settings") != "1" || h.Get("routing") != "" || h.Get("socks-auth-mode") != "auto" || h.Get("http-auth-mode") != "auto" {
 		t.Fatalf("provider headers: %v", h)
+	}
+	// The admin's own header, or a response rule's, goes over the panel's.
+	for _, own := range []struct {
+		cfg Config
+		dec apps.Decision
+	}{
+		{cfg: Config{Headers: []apps.Header{{Name: "Socks-Auth-Mode", Value: "disable"}, {Name: "http-auth-mode", Value: "from-json"}}}},
+		{dec: apps.Decision{Action: apps.Action{Headers: []apps.Header{{Name: "socks-auth-mode", Value: "disable"}, {Name: "HTTP-Auth-Mode", Value: "from-json"}}}}},
+	} {
+		h = http.Header{}
+		appHeaders(h, "Happ/3.4.1", own.cfg)
+		answerHeaders(h, own.cfg, own.dec)
+		if h.Get("socks-auth-mode") != "disable" || h.Get("http-auth-mode") != "from-json" || len(h.Values("socks-auth-mode")) != 1 {
+			t.Fatalf("the admin's own mode of the local proxies: %v", h)
+		}
 	}
 	if routingHeader(h, "Happ/3.4.1", Config{Happ: Happ{ProviderID: "p1"}}, "") || h.Get("routing") != "" {
 		t.Fatalf("no routing set: %v", h)
@@ -230,7 +247,7 @@ func TestHappHeaders(t *testing.T) {
 	incy := Config{Happ: Happ{Routing: "happ://routing/off", ProviderID: "p1"}}
 	appHeaders(h, "INCY/2.0.8/iOS", incy)
 	routingHeader(h, "INCY/2.0.8/iOS", incy, "")
-	if h.Get("routing") != "incy://routing/off" || h.Get("providerid") != "" {
+	if h.Get("routing") != "incy://routing/off" || h.Get("providerid") != "" || len(h) != 1 {
 		t.Fatalf("INCY: %v", h)
 	}
 	// The panel's own profile: INCY's, which keeps the geodata whole and replaces the one saved.

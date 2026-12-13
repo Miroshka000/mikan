@@ -987,6 +987,112 @@ func TestHappRoutingOfTheClashTemplate(t *testing.T) {
 	}
 }
 
+// Happ is told to put a password on its local proxies with every answer, a HEAD's and a
+// stub's too, whatever format it gets and with no setting; INCY and the other apps are not,
+// and the admin's own header says otherwise.
+func TestHappLocalProxiesTakeAPassword(t *testing.T) {
+	auth := func(w *httptest.ResponseRecorder) [2]string {
+		return [2]string{w.Header().Get("socks-auth-mode"), w.Header().Get("http-auth-mode")}
+	}
+	sub := newSub(t, apps.Policy{NoBuiltin: true, Rules: []apps.Rule{rule("stub", "turned-away", apps.Action{Respond: apps.RespondStub})}})
+	for _, json := range []bool{true, false} {
+		sub.cfg.XrayJSON = json
+		for name, w := range map[string]*httptest.ResponseRecorder{
+			"GET":       fetch(t, sub, "Happ/3.4.1"),
+			"HEAD":      fetchAs(t, sub, http.MethodHead, "/"+testToken, "Happ/3.4.1"),
+			"stub":      fetch(t, sub, "Happ/3.4.1 turned-away"),
+			"the links": fetchAs(t, sub, http.MethodGet, "/"+testToken+"?format=uri", "Happ/3.4.1"),
+		} {
+			if w.Code != http.StatusOK || auth(w) != [2]string{"auto", "auto"} {
+				t.Errorf("Xray configs %v, %s: %d %v", json, name, w.Code, w.Header())
+			}
+		}
+		for _, ua := range []string{"INCY/2.1.0", "INCY/2.1 Happ", "v2RayTun/5.1", "mihomo/1.19.31", "MikanApp/1.0"} {
+			if w := fetch(t, sub, ua); w.Code != http.StatusOK || auth(w) != [2]string{} {
+				t.Errorf("Xray configs %v, %s: %d %v", json, ua, w.Code, w.Header())
+			}
+		}
+	}
+	sub.cfg.Headers = []apps.Header{{Name: "socks-auth-mode", Value: "disable"}}
+	if w := fetch(t, sub, "Happ/3.4.1"); auth(w) != [2]string{"disable", "auto"} || len(w.Header().Values("socks-auth-mode")) != 1 {
+		t.Errorf("the admin's own mode: %v", w.Header())
+	}
+}
+
+// The built-in Clash profile that sends what is Russian past the tunnel names the list of apps
+// to offer to keep out of the VPN, to any app: ClashFest and the Mikan app read it. A HEAD, a
+// stub and the links go without it, as do an own template and the mode that sends everything
+// through the VPN; the admin's own header stays over the panel's.
+func TestBypassPresetGoesWithTheBuiltInProfile(t *testing.T) {
+	const mikan = "mihomo Mikan/1.5.0"
+	preset := func(w *httptest.ResponseRecorder) []string { return w.Header().Values(PresetHeader) }
+	sub := newSub(t, apps.Policy{NoBuiltin: true, Rules: []apps.Rule{rule("stub", "turned-away", apps.Action{Respond: apps.RespondStub})}})
+	for _, mode := range []routing.Mode{"", routing.RUDirect, routing.Blocked} {
+		sub.cfg.Mode = mode
+		for name, w := range map[string]*httptest.ResponseRecorder{
+			"the Mikan app":  fetch(t, sub, mikan),
+			"ClashFest":      fetch(t, sub, "mihomo/1.19.32 ClashFest/1.2.0 (xdrive; fragment)"),
+			"another Clash":  fetch(t, sub, "clash-verge/v2.4.2"),
+			"Stash":          fetch(t, sub, "Stash/3.1.1 Clash/1.9.0"),
+			"Clash for Happ": fetchAs(t, sub, http.MethodGet, "/"+testToken+"?format=clash", "Happ/3.4.1"),
+		} {
+			if w.Code != http.StatusOK || !slices.Equal(preset(w), []string{"ru"}) || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/yaml") {
+				t.Errorf("%q, %s: %d %v", mode, name, w.Code, w.Header())
+			}
+		}
+		for name, w := range map[string]*httptest.ResponseRecorder{
+			"HEAD":     fetchAs(t, sub, http.MethodHead, "/"+testToken, mikan),
+			"stub":     fetch(t, sub, mikan+" turned-away"),
+			"links":    fetchAs(t, sub, http.MethodGet, "/"+testToken+"?format=uri", mikan),
+			"sing-box": fetchAs(t, sub, http.MethodGet, "/"+testToken+"?format=singbox", "SFA/1.12.4"),
+			"Xray":     fetchAs(t, sub, http.MethodGet, "/"+testToken+"?format=xray", "Happ/3.4.1"),
+		} {
+			if w.Code != http.StatusOK || len(preset(w)) != 0 {
+				t.Errorf("%q, %s: %d %v", mode, name, w.Code, w.Header())
+			}
+		}
+	}
+
+	// Everything through the VPN: nothing to recommend, unless the admin sends the Russian apps
+	// and sites past the tunnel by hand.
+	sub.cfg.Mode = routing.All
+	if w := fetch(t, sub, mikan); w.Code != http.StatusOK || len(preset(w)) != 0 {
+		t.Errorf("everything through the VPN: %d %v", w.Code, w.Header())
+	}
+	sub.cfg.Routes = routing.Routes{Direct: []string{"ru"}}
+	if w := fetch(t, sub, mikan); w.Code != http.StatusOK || !slices.Equal(preset(w), []string{"ru"}) {
+		t.Errorf("the Russian apps past the tunnel: %d %v", w.Code, w.Header())
+	}
+
+	// An own template routes its own way; a simple one is the built-in profile of its routing.
+	sub.cfg.Mode, sub.cfg.Routes = routing.RUDirect, routing.Routes{}
+	sub.cfg.Templates = []model.Template{{ID: 1, Core: model.CoreMihomo, Default: true, Body: ownClash}}
+	if w := fetch(t, sub, mikan); w.Code != http.StatusOK || len(preset(w)) != 0 || !strings.Contains(w.Body.String(), "mine.example") {
+		t.Errorf("an own template: %d %v", w.Code, w.Header())
+	}
+	sub.cfg.Templates = []model.Template{{ID: 9, Core: model.CoreMihomo, Simple: true, Default: true}}
+	sub.cfg.Routings = map[int64]Routing{9: {Mode: routing.All}}
+	if w := fetch(t, sub, mikan); w.Code != http.StatusOK || len(preset(w)) != 0 {
+		t.Errorf("a simple template that sends everything through the VPN: %d %v", w.Code, w.Header())
+	}
+	sub.cfg.Mode, sub.cfg.Routings = routing.All, map[int64]Routing{9: {Mode: routing.Blocked}}
+	if w := fetch(t, sub, mikan); w.Code != http.StatusOK || !slices.Equal(preset(w), []string{"ru"}) {
+		t.Errorf("a simple template that sends the Russian past the tunnel: %d %v", w.Code, w.Header())
+	}
+
+	// The admin's own header and a response rule's go over the panel's, "none" among them.
+	sub.cfg.Templates, sub.cfg.Mode = nil, routing.RUDirect
+	sub.cfg.Headers = []apps.Header{{Name: "x-bypass-preset", Value: "none"}}
+	if w := fetch(t, sub, mikan); !slices.Equal(preset(w), []string{"none"}) || w.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("the admin's own: %v", w.Header())
+	}
+	ruled := newSub(t, apps.Policy{NoBuiltin: true, Rules: []apps.Rule{rule("iran", "mikan", apps.Action{Headers: []apps.Header{{Name: PresetHeader, Value: "ir"}}})}})
+	ruled.cfg.Headers = sub.cfg.Headers
+	if w := fetch(t, ruled, mikan); !slices.Equal(preset(w), []string{"ir"}) {
+		t.Errorf("a response rule's: %v", w.Header())
+	}
+}
+
 // Config.Profile hands the renderers every setting of the profile; only the app is the
 // Clash profile's to set.
 func TestConfigProfile(t *testing.T) {
