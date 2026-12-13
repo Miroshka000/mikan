@@ -49,56 +49,75 @@ func (r *Registry) Counters() nodeapi.Counters {
 
 	batch := r.pending
 	if batch == nil {
-		b := &nodeapi.Counters{Epoch: r.epoch, Seq: r.seq + 1, Slots: map[string]nodeapi.Traffic{}}
-		for _, s := range all {
-			up, down := s.up.Swap(0), s.down.Swap(0)
-			if up != 0 || down != 0 {
-				t := b.Slots[s.name]
-				b.Slots[s.name] = nodeapi.Traffic{Up: t.Up + up, Down: t.Down + down}
-			}
-			s.mu.Lock()
-			for site, t := range s.sites {
-				if b.Sites == nil {
-					b.Sites = map[string]map[string]nodeapi.Traffic{}
-				}
-				if b.Sites[s.name] == nil {
-					b.Sites[s.name] = map[string]nodeapi.Traffic{}
-				}
-				cur := b.Sites[s.name][site]
-				b.Sites[s.name][site] = nodeapi.Traffic{Up: cur.Up + t[0], Down: cur.Down + t[1]}
-			}
-			s.sites = nil
-			for pool, pb := range s.pools {
-				up, down := pb.up.Swap(0), pb.down.Swap(0)
-				if up == 0 && down == 0 {
-					continue
-				}
-				if b.Pools == nil {
-					b.Pools = map[string]map[string]nodeapi.Traffic{}
-				}
-				if b.Pools[s.name] == nil {
-					b.Pools[s.name] = map[string]nodeapi.Traffic{}
-				}
-				t := b.Pools[s.name][pool]
-				b.Pools[s.name][pool] = nodeapi.Traffic{Up: t.Up + up, Down: t.Down + down}
-			}
-			s.mu.Unlock()
-		}
-		r.relayMu.Lock()
-		b.Relay, r.relayBytes = r.relayBytes, nil
-		r.relayMu.Unlock()
-		// A batch without traffic is not cut: it would cost the panel a transaction every
-		// couple of seconds to learn nothing. The reply says Idle, so the panel keeps to
-		// the live view; an older panel takes it for the last batch again and drops it.
-		if len(b.Slots) > 0 || len(b.Pools) > 0 || len(b.Sites) > 0 || len(b.Relay) > 0 {
-			r.seq = b.Seq
-			r.pending = b
-		} else {
-			b.Seq, b.Idle = r.seq, true
-		}
-		batch = b
+		batch = r.cut(all)
 	}
-	out := *batch
+	return r.withLiveView(*batch, all)
+}
+
+// cut takes the bytes no batch has taken yet, of the slots in all and of the relay, into a
+// new batch, outstanding from now on, or into the idle reply when there are none. The
+// caller holds batchMu.
+func (r *Registry) cut(all []*slot) *nodeapi.Counters {
+	b := &nodeapi.Counters{Epoch: r.epoch, Seq: r.seq + 1, Slots: map[string]nodeapi.Traffic{}}
+	for _, s := range all {
+		s.cutInto(b)
+	}
+	r.relayMu.Lock()
+	b.Relay, r.relayBytes = r.relayBytes, nil
+	r.relayMu.Unlock()
+	// A batch without traffic is not cut: it would cost the panel a transaction every
+	// couple of seconds to learn nothing. The reply says Idle, so the panel keeps to
+	// the live view; an older panel takes it for the last batch again and drops it.
+	if len(b.Slots) > 0 || len(b.Pools) > 0 || len(b.Sites) > 0 || len(b.Relay) > 0 {
+		r.seq = b.Seq
+		r.pending = b
+	} else {
+		b.Seq, b.Idle = r.seq, true
+	}
+	return b
+}
+
+// cutInto moves what the slot counted since the last batch into b, its bytes by site and by
+// traffic pool too.
+func (s *slot) cutInto(b *nodeapi.Counters) {
+	up, down := s.up.Swap(0), s.down.Swap(0)
+	if up != 0 || down != 0 {
+		t := b.Slots[s.name]
+		b.Slots[s.name] = nodeapi.Traffic{Up: t.Up + up, Down: t.Down + down}
+	}
+	s.mu.Lock()
+	for site, t := range s.sites {
+		if b.Sites == nil {
+			b.Sites = map[string]map[string]nodeapi.Traffic{}
+		}
+		if b.Sites[s.name] == nil {
+			b.Sites[s.name] = map[string]nodeapi.Traffic{}
+		}
+		cur := b.Sites[s.name][site]
+		b.Sites[s.name][site] = nodeapi.Traffic{Up: cur.Up + t[0], Down: cur.Down + t[1]}
+	}
+	s.sites = nil
+	for pool, pb := range s.pools {
+		up, down := pb.up.Swap(0), pb.down.Swap(0)
+		if up == 0 && down == 0 {
+			continue
+		}
+		if b.Pools == nil {
+			b.Pools = map[string]map[string]nodeapi.Traffic{}
+		}
+		if b.Pools[s.name] == nil {
+			b.Pools[s.name] = map[string]nodeapi.Traffic{}
+		}
+		t := b.Pools[s.name][pool]
+		b.Pools[s.name][pool] = nodeapi.Traffic{Up: t.Up + up, Down: t.Down + down}
+	}
+	s.mu.Unlock()
+}
+
+// withLiveView is out, a copy of the batch, with the live view on it as of the last drain:
+// who is online on the slots in all, and the relay's open connections by source. The live
+// view is no part of the batch.
+func (r *Registry) withLiveView(out nodeapi.Counters, all []*slot) nodeapi.Counters {
 	out.Online = map[string]nodeapi.Online{}
 	for _, s := range all {
 		s.mu.Lock()
