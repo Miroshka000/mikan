@@ -3,6 +3,8 @@ package release
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
@@ -271,6 +273,19 @@ func TestNotesFor(t *testing.T) {
 func TestKeyFingerprint(t *testing.T) {
 	if got := KeyFingerprint(); got != "ddd9987739f7b9f1" {
 		t.Fatalf("KeyFingerprint() = %s", got)
+	}
+}
+
+// The first release key is retired for good: it lay in the CI secrets of the marketplace's
+// repositories, and it never comes back into ReleaseKeys (nor so into installer/src/release.rs
+// and install.sh, which the installer's tests hold to this list). Its text stays out of the
+// tree: it is known here by KeyFingerprint of a list that holds it alone.
+func TestRetiredKeyStaysOut(t *testing.T) {
+	const retired = "f278e3dde3431658"
+	for _, k := range ReleaseKeys {
+		if sum := sha256.Sum256([]byte(k)); hex.EncodeToString(sum[:8]) == retired {
+			t.Errorf("the retired first release key is back in ReleaseKeys: %s", k)
+		}
 	}
 }
 

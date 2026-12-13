@@ -84,7 +84,9 @@ func makeIndex(args []string) error {
 		if err != nil {
 			return err
 		}
-		// The index carried on is the one the release key signed, as its readers check it.
+		// The index carried on is one the signing key signed, checked as its readers check
+		// it: one of another key, even a key the readers still trust, is signed again by hand
+		// first (main.go says how).
 		if _, err := release.ParseIndex(data, string(sig), pub); err != nil {
 			return fmt.Errorf("%s: %w", *in, err)
 		}

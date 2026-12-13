@@ -44,7 +44,7 @@ Every mikan release is signed with the project's key, and a server installs only
 
 ### Who it affects
 
-Servers below version 0.5.2.0: they trust the first key alone. Version 0.5.2.0 and newer trust the second one and update as usual.
+Servers below version 0.5.2.0: they trust the first key alone. Version 0.5.2.0 and newer trust the second one and update as usual. Versions from 0.5.2.0 to 0.5.3.x still trust the first key too: update them to 0.5.4.0 or newer, the first release that does not.
 
 The panel's version is shown in **Settings → System → Updates** (before 0.5.0.3 in **Settings → General → Updates**), a node's version on its card. On the server, the first line of `mikan status` names the version.
 
@@ -52,9 +52,11 @@ The panel's version is shown in **Settings → System → Updates** (before 0.5.
 
 Update the panel and the nodes to 0.5.2.0 or newer the usual way: with the **Update to X** button in the Updates card, or with `mikan update` on the server. From an old version the server goes through the intermediate ones by itself. The panel updates the nodes when the "Update the other servers too" switch is on; otherwise use the **Update** button on a node's card.
 
+A server on 0.4.x whose `mikan` command is already the new one (the install command below puts it there) does not update with `mikan update`: run the installer of 0.5.3.1 on it, on the panel and on every node, as at the end of the section below.
+
 ### After 27 December
 
-A server below 0.5.2.0 no longer sees new versions, and `mikan update` stops at the signature check (`signature does not match the release key`). Update such a server, the panel and every node, with the install command:
+On a server below 0.5.2.0 the panel's update check fails (the Updates card shows `release: bad signature`), and `mikan update` stops at the signature check (`signature does not match the release key`). Update such a server, the panel and every node, with the install command:
 
 ```bash
 curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install.sh | sudo bash -s -- --yes
@@ -63,8 +65,14 @@ curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install
 On a server where mikan is installed it does not install it anew: it downloads the new `mikan` program, checked against the release signed with the second key, and updates the server as `mikan update` does: a backup first, and the data and settings stay. Without `--yes` the command opens the `mikan` menu, where the update is in the **Update** section.
 
 :::caution[Versions 0.4.x]
-A server on 0.4.x moves to PostgreSQL through 0.5.0.4, which is signed with the first key. Update such a server before 27 December: after that date the command above stops with an error and leaves the panel as it was.
+A server on 0.4.x goes through 0.5.0.4, which is signed with the first key: there the panel's database moves to PostgreSQL. The command above cannot take it there: on the panel it stops with an error and leaves the panel as it was, with the new `mikan` command already in place. Update such a server before 27 December, or after it with the installer of 0.5.3.1 below.
 :::
+
+The installer of 0.5.3.1 still trusts the first key. Run it on a server on 0.4.x, the panel and every node: it takes the server through 0.5.0.4 to the newest release, and the `mikan` command becomes the newest one.
+
+```bash
+curl -fsSL https://github.com/Miroshka000/mikan/releases/download/v0.5.3.1/install.sh | sudo bash -s -- --release 0.5.3.1 --yes
+```
 
 ### Checking the build
 
@@ -75,7 +83,7 @@ The installer and the panel check the signature of every release themselves: the
 Since version 0.5 the panel runs on PostgreSQL. The update moves all the data by itself: subscription links, VPN keys, user IDs, counters, payments and settings do not change. A backup is made first, and the old SQLite database stays on disk.
 
 :::caution[Versions 0.4.4 and older]
-Update to 0.4.5 first, with the button or `mikan update`. After that, 0.5 arrives the usual way. If you skipped 0.4.5, the install command from the README updates an existing server. All of this before 27 December 2026, see [Release signing key change](#release-signing-key-change).
+Update to 0.4.5 first, with the button or `mikan update`. After that, 0.5 arrives the usual way. If you skipped 0.4.5, the install command from the README updates an existing server. All of this before 27 December 2026; after that date, see [Release signing key change](#release-signing-key-change).
 :::
 
 If the move fails, the panel stays stopped and both databases are kept. Run the update again.

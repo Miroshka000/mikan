@@ -206,6 +206,8 @@ El panel busca una versión nueva una vez al día y muestra qué ha cambiado. Ac
 
 Si estás en la 0.4.4 o anterior, actualiza primero a la 0.4.5; el paso a la 0.5 y a PostgreSQL llega después también con el botón Actualizar. Si te saltaste la 0.4.5, el comando de instalación de arriba actualiza un servidor existente.
 
+Desde el 27 de diciembre de 2026 las versiones se firman con la segunda clave de firma de versiones, en la que los servidores anteriores a la 0.5.2.0 no confían: actualízalos antes de esa fecha, también los de la 0.4.x. Después, un servidor así se actualiza a mano, como explica la [página de actualizaciones](https://miroshka000.github.io/mikan/en/operations/updates/#release-signing-key-change).
+
 ## Compilar desde el código fuente
 
 ```bash

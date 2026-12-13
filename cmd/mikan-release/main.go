@@ -9,6 +9,20 @@
 //	mikan-release verify dist/manifest.json
 //	RELEASE_SIGNING_KEY="$(cat key.pem)" mikan-release index -version 0.5.0.1 \
 //	    -from-file .github/upgrade-from -in updates/index.json -out dist
+//
+// index and goals carry on only an index signed by the key they sign with. Before the first
+// release of another key (a spare one trusted ahead, or the one left when a key is retired),
+// the index on the "updates" release is checked and signed again by hand: each entry against
+// its tag (the manifest of that release, from as the tag's .github/upgrade-from or seed
+// says), the goals against main's .github/goals.json. The same bytes are signed, and the
+// signature replaces the old one; index.json itself stays, as without it the release workflow
+// starts the index anew from seed. From the download until the new signature is up nothing
+// else writes the index (no tag is pushed, goals.yml does not run): a pair that no longer
+// matches stops the next index or goals job.
+//
+//	gh release download updates -p index.json -D resign
+//	openssl pkeyutl -sign -inkey key.pem -rawin -in resign/index.json | base64 -w0 >resign/index.json.sig
+//	gh release upload updates resign/index.json.sig --clobber
 package main
 
 import (
