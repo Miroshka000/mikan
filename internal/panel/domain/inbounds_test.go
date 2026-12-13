@@ -520,3 +520,39 @@ func TestKeepClient(t *testing.T) {
 		t.Fatalf("the refused change wrote %q (%v), want %q", after.Config, err, back.Config)
 	}
 }
+
+// The apps reach an inbound behind a CDN at the CDN's domain: the form's client that puts it
+// behind one with no server is refused by its field and writes nothing, and with the server
+// the template takes the CDN.
+func TestUpdateClientBehindACDN(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	st, s := inbounds(t, &now, nil)
+	ctx := context.Background()
+	ws, err := s.Create(ctx, NewInbound{Preset: "vless_tls_ws"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := st.Q.GetInbound(ctx, ws.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cdn := &proto.CDN{Header: "CF-Connecting-IP", Trusted: []string{proto.TrustedCloudflare}}
+	var edit *EditError
+	if _, _, err := s.Update(ctx, ws.ID, InboundPatch{Client: &ClientEndpoint{Server: " ", CDN: cdn}}); !errors.As(err, &edit) || edit.Field != "client" || edit.Err.Code != "cdn_server_needed" || edit.Err.Field != "mikan.client.server" {
+		t.Fatalf("a CDN with no server: %v", err)
+	}
+	if after, err := st.Q.GetInbound(ctx, ws.ID); err != nil || after != before {
+		t.Fatalf("the refused client changed the inbound:\n%+v\n%+v", before, after)
+	}
+	_, next, err := s.Update(ctx, ws.ID, InboundPatch{Client: &ClientEndpoint{Server: " cdn.example.com ", CDN: cdn}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tpl, err := proto.Parse(next.Config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := proto.CDNOf(tpl); tpl.Ext().Client.Server != "cdn.example.com" || got == nil || got.Header != cdn.Header || len(got.Trusted) != 1 || got.Trusted[0] != proto.TrustedCloudflare {
+		t.Fatalf("the template behind the CDN: %s", next.Config)
+	}
+}

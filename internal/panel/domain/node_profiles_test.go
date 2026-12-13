@@ -3,12 +3,15 @@ package domain
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"mikan/internal/nodeapi"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
+	"mikan/internal/panel/store/storetest"
 )
 
 // meantime is a node that, while it checks a profile's new inbound, lets someone else change
@@ -208,5 +211,56 @@ func TestApplyingAProfileGivesUpOnANodeThatKeepsChanging(t *testing.T) {
 	}
 	if _, err := s.Find(ctx, 1, "anytls"); !errors.Is(err, ErrUnknownInbound) {
 		t.Fatalf("a refused profile was written: %v", err)
+	}
+}
+
+// faultArmer is a node that arms a fault when it checks a profile's new inbound. The check
+// comes after the plan's reads of the node and before its transaction, so an armed fault
+// fails the transaction's look at the node and leaves the plan's alone.
+type faultArmer struct{ armed bool }
+
+func (a *faultArmer) Validate(context.Context, int64, nodeapi.ValidateRequest) error {
+	a.armed = true
+	return nil
+}
+
+// The database failing on the transaction's look at the node (its inbounds, and in replace
+// mode the tariffs that keep to them) is the node's error: it gets nothing of the profile.
+func TestApplyingAProfileFailsTheNodeOnTheDatabasesFailure(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	armer := &faultArmer{}
+	st, s := inbounds(t, &now, armer)
+	ctx := context.Background()
+	id := saveProfile(t, st, now, ProfileItem{Preset: "anytls"})
+	before, err := st.Q.ListNodeInbounds(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	broken := errors.New("the database fails")
+	for _, c := range []struct {
+		query   string
+		replace bool
+	}{
+		{"-- name: ListNodeInbounds ", false},
+		{"-- name: ListTariffInboundPins ", true},
+	} {
+		armer.armed = false
+		faulty, err := storetest.WithFault(ctx, st, func(query string) error {
+			if armer.armed && strings.HasPrefix(query, c.query) {
+				return broken
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := ApplyNodeProfile(ctx, faulty, s, id, []int64{1}, c.replace)
+		faulty.Close()
+		if err != nil || len(res) != 1 || !errors.Is(res[0].Err, broken) || res[0].Created != 0 || res[0].Removed != 0 || res[0].Skipped != 0 {
+			t.Fatalf("%s: %+v %v", c.query, res, err)
+		}
+		if after, err := st.Q.ListNodeInbounds(ctx, 1); err != nil || !slices.Equal(after, before) {
+			t.Fatalf("%s: the node has %+v (%v)", c.query, after, err)
+		}
 	}
 }
