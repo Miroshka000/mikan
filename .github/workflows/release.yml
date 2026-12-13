@@ -10,8 +10,6 @@ name: release
 #   - the SDKs (sdk/), @getmikan/sdk on npm and mikan-sdk on PyPI (a beta: pre-releases of them), built from the
 #     spec of the tagged commit and numbered as the release, once the release is published
 #     (sdk/README.md lists what npm's and PyPI's trusted publishers need).
-# A stable manifest must pass the legacy contract (mikan-release legacy-check) before it
-# is published: mikan 0.4.5 and 0.5.0.0 read "latest" and nothing else.
 # The image is pushed under its version only; :latest moves to it after the release is
 # published (job latest), so a failed installer build or signature leaves :latest where it
 # was. A pre-release tag (vX.Y.Z.R-rc.N) is published as a pre-release and does not move it.
@@ -28,14 +26,16 @@ name: release
 # setup-node package-manager-cache: false, setup-zig use-cache: false, no rust-cache): a
 # cache another run wrote could put its files into what the release signs and publishes.
 #
+# RELEASE_SIGNING_KEY is a secret of the GitHub environment "release", and only the jobs that
+# sign name it (publish here, index in goals.yml): the environment takes runs of v* tags and
+# of main alone, each once the maintainer approves it, so a run from another branch, or one
+# nobody approved, never gets the key. The environment, its rules and the secret live in the
+# repository's settings and come before a workflow names them: an environment that does not
+# exist would be made on the fly, with no rule.
+#
 # What stays open: a pre-release tag on dev runs dev's own release.yml, cmd/mikan-release and
-# internal/release with RELEASE_SIGNING_KEY, the one key that signs every channel's manifest
-# and the index, so whoever can merge into dev and push a tag can sign a stable release (and
-# goals.yml run by hand from a branch is that branch's file). It closes once the key is a
-# secret of a GitHub environment "release" that only v* tags and main deploy from, with a
-# required reviewer, and the jobs that sign (publish here, index in goals.yml) name it. The
-# environment and its secret come first, in the repository's settings: named here before
-# that, the environment would be made on the fly with no rule, and nothing would change.
+# internal/release, and the key that signs a beta signs the index every channel reads too:
+# the approval of a beta's publish job is where dev's code is let near the key.
 on:
   push:
     tags: ["v*"]
@@ -289,6 +289,8 @@ jobs:
   publish:
     needs: [image, installer]
     runs-on: ubuntu-24.04
+    # The job that signs: the release key is the environment's secret (see the top).
+    environment: release
     # One release at a time writes the index: the second waits and carries the first on.
     concurrency:
       group: release-index
@@ -319,25 +321,14 @@ jobs:
             -asset x86_64=dist/mikan-x86_64 -asset aarch64=dist/mikan-aarch64 \
             -min-installer-file .github/min-installer -out dist
           go run ./cmd/mikan-release verify dist/manifest.json
-          # A stable release becomes "latest", which mikan 0.4.5 and 0.5.0.0 read for as
-          # long as they run: one they would refuse stops here, before it is published.
-          case "$GITHUB_REF_NAME" in
-            *-*) ;;
-            *) go run ./cmd/mikan-release legacy-check dist/manifest.json ;;
-          esac
           cp installer/install.sh dist/install.sh
-      - name: release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          pre=""
-          case "$GITHUB_REF_NAME" in *-*) pre="--prerelease" ;; esac
-          gh release create "$GITHUB_REF_NAME" $pre --verify-tag --title "mikan ${GITHUB_REF_NAME#v}" --notes-file dist/notes.md \
-            dist/install.sh dist/mikan-x86_64 dist/mikan-aarch64 dist/manifest.json dist/manifest.json.sig
       # The release index (internal/release/index.go) lives on the "updates" pre-release,
       # which never becomes "latest". The current index is carried on only with a valid
-      # signature; when there is none yet, it starts from the releases before it. A
-      # pre-release goes in as beta and leaves "latest" alone.
+      # signature of the release key; when there is none yet, it starts from the releases
+      # before it. A pre-release goes in as beta and leaves "latest" alone. The index is made
+      # before the release is published and uploaded once the release it points to exists: an
+      # index the key cannot carry on (one a key out of the list signed) stops the job before
+      # the release is published, and the job can run again.
       - name: index
         env:
           GH_TOKEN: ${{ github.token }}
@@ -364,7 +355,18 @@ jobs:
           esac
           # shellcheck disable=SC2086 # $current is two words or one
           go run ./cmd/mikan-release index -version "$version" -from-file .github/upgrade-from $current -out dist
-          gh release upload updates dist/index.json dist/index.json.sig --clobber
+      - name: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pre=""
+          case "$GITHUB_REF_NAME" in *-*) pre="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" $pre --verify-tag --title "mikan ${GITHUB_REF_NAME#v}" --notes-file dist/notes.md \
+            dist/install.sh dist/mikan-x86_64 dist/mikan-aarch64 dist/manifest.json dist/manifest.json.sig
+      - name: index upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload updates dist/index.json dist/index.json.sig --clobber
 
   # :latest names the image of the newest published release: it moves only once the
   # release exists, and never to a pre-release. The tag points at the pushed digest, so

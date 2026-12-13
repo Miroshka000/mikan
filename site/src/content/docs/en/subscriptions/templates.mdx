@@ -100,6 +100,7 @@ rules:
 - A group that ends up with no servers for this app gets REJECT.
 - After your `MATCH,<group>` the panel adds `MATCH,REJECT`, and before your rules it puts direct routes to the addresses of the panel and nodes.
 - While Clash has a default template, the **Routing** settings (mode, services, DNS, custom rules) don't reach Clash apps.
+- A local port in a template (`mixed-port`, `port`, `socks-port`) takes no password. An app that opens it as written, such as Clash Meta for Android, lets every other app on the device out through your server, where it learns the server's address. From 0.5.4.0 the built-in profile, "Start from the routing settings" and the ready templates have no such port: the apps that need a local port open their own. A template saved before that may still hold `mixed-port: 7890`. Remove the line, unless a bare mihomo core runs this profile: without the line it listens on no port.
 - sing-box and Xray made of a Clash template resolve IPv6 addresses as mihomo does: only with `dns.ipv6: true` and without `ipv6: false` for the whole profile. OR, NOT and nested AND rules reach sing-box as its logical rules; Xray has no such rules, and the preview says so.
 
 :::note[New in 0.5.3.0]

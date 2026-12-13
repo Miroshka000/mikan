@@ -7,7 +7,6 @@
 # a push to their repository cannot reroute the apps until the admin moves the pin.
 # In Happ and INCY (Xray configs) these lists do not work and everything goes direct:
 # give those apps another template with a response rule, or turn their Xray configs off.
-mixed-port: 7890
 allow-lan: false
 mode: rule
 log-level: warning

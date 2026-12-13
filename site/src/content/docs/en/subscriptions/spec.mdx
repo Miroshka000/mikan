@@ -13,7 +13,7 @@ HTTP header names are case-insensitive, so read them without regard to case. The
 
 ## Request
 
-A subscription is served at the link the panel gives the client, on `GET`. A `HEAD` request returns the headers of the term, traffic, page, announcement, binding, branding and Happ, the client group's own headers and a response rule's headers, without a body: this is how apps learn the term and traffic. `Content-Type`, `Content-Disposition`, `X-Mikan-Groups`, `X-Mikan-Conn`, `X-Mikan-Sections`, `routing` and the reason headers of a notice in place of the servers are not on it, on `HEAD` the panel neither binds a device nor hands out keys, and a `HEAD` does not go into the request log.
+A subscription is served at the link the panel gives the client, on `GET`. A `HEAD` request returns the headers of the term, traffic, page, announcement, binding, branding and Happ, the client group's own headers and a response rule's headers, without a body: this is how apps learn the term and traffic. `Content-Type`, `Content-Disposition`, `X-Mikan-Groups`, `X-Mikan-Conn`, `X-Mikan-Sections`, `X-Bypass-Preset`, `routing` and the reason headers of a notice in place of the servers are not on it, on `HEAD` the panel neither binds a device nor hands out keys, and a `HEAD` does not go into the request log.
 
 What the panel reads from the request:
 
@@ -121,7 +121,7 @@ curl -sS -D - -o /dev/null \
 
 ## Answer
 
-The headers of the term and traffic, page and announcement, binding, branding and Happ, and the client group's own headers go with a profile and with a notice in place of the servers (see [A notice in place of the servers](#a-notice-in-place-of-the-servers)), and `Content-Disposition`, `X-Mikan-Groups` and `X-Mikan-Sections` go with a profile only; for `routing` see [Happ and INCY](#happ-and-incy). On `HEAD` all go except `Content-Type`, `Content-Disposition`, `X-Mikan-Groups`, `X-Mikan-Conn`, `X-Mikan-Sections`, `routing` and the reason headers of the binding table. An example answer to the request above with binding, support and an announcement turned on:
+The headers of the term and traffic, page and announcement, binding, branding and Happ, and the client group's own headers go with a profile and with a notice in place of the servers (see [A notice in place of the servers](#a-notice-in-place-of-the-servers)), and `Content-Disposition`, `X-Mikan-Groups`, `X-Mikan-Sections` and `X-Bypass-Preset` go with a profile only; for `routing` see [Happ and INCY](#happ-and-incy). On `HEAD` all go except `Content-Type`, `Content-Disposition`, `X-Mikan-Groups`, `X-Mikan-Conn`, `X-Mikan-Sections`, `X-Bypass-Preset`, `routing` and the reason headers of the binding table. An example answer to the request above with binding, support and an announcement turned on:
 
 ```http
 HTTP/1.1 200 OK
@@ -211,7 +211,7 @@ The file name is made of the profile's title (`Profile-Title`): the characters `
 
 ### The Xray format
 
-The body is a JSON array of whole Xray configs, for apps that run Xray-core and take a list of configs in place of links. The array is the client's choice of a server, so the panel's routing, DNS and automatic choice reach the app, which a list of links cannot carry. Every element is a complete config: its `remarks` is the name the app shows, it has a SOCKS inbound on port 10808 and an HTTP one on 10809, the servers it needs, and the panel's routing and DNS in Xray's own terms. The list goes in this order:
+The body is a JSON array of whole Xray configs, for apps that run Xray-core and take a list of configs in place of links. The array is the client's choice of a server, so the panel's routing, DNS and automatic choice reach the app, which a list of links cannot carry. Every element is a complete config: its `remarks` is the name the app shows, it has a SOCKS inbound on port 10808 and an HTTP one on 10809, the servers it needs, and the panel's routing and DNS in Xray's own terms. The inbounds listen on `127.0.0.1` and ask for no password: Happ is told to put one on them itself, see [Happ and INCY](#happ-and-incy). The list goes in this order:
 
 1. a config per automatic group: the automatic choice, then the countries (and the groups of an own Clash template, as far as Xray can read them). Its `remarks` is the group's name, and an Xray balancer tests the group's servers and picks the best;
 2. a config per server, named as the server is in the links: with its section's prefix when the section sets one (see [Server sections](#server-sections)).
@@ -355,20 +355,39 @@ All the fields but the first go only when they have a value. The name and the cl
 
 The number of places goes only when device binding is on and the client has a limit of places. In the "Online at once" mode there are no places, and these two headers are absent.
 
+### Apps past the VPN
+
+:::note[New in 0.5.4.0]
+The panel sends this header from 0.5.4.0.
+:::
+
+ClashFest and Mikan can keep chosen apps out of the VPN, and they hold lists of a region's apps for it: banks, state services, shops, carriers. `X-Bypass-Preset` names the list the service recommends. The app then asks the user once whether to keep the installed apps of that list out of the VPN, and moves nothing by itself. An app kept out of the VPN does not go out through the server, so it never sees the server's address.
+
+| Header | Value |
+|---|---|
+| `X-Bypass-Preset` | `ru`: the list of Russian apps |
+
+- The header goes only with a Clash profile the panel makes itself, the built-in one or a [simple template's](/mikan/en/subscriptions/templates/#simple-template), and only when that profile sends what is Russian past the VPN anyway: in the modes "Russian sites direct" and "Only what is blocked", or in "Everything through the VPN" with the Russian apps and sites of **Settings → Routing → Past the VPN** turned on. A profile of an own Clash template routes its own way and goes without the header, as do a notice in place of the servers and an answer to `HEAD`.
+- Any app that gets such a profile gets the header, as it does the branding: ClashFest and Mikan read it, and other apps pass it by. Which apps read it is in [Compatible apps](/mikan/en/subscriptions/compatible-apps/).
+- To recommend another list or none, add the header yourself in a [response rule](#response-rules) or among [the client group's own headers](#client-groups): yours goes over the panel's. `none` takes the recommendation back, and the other lists the apps hold are `ir` and `cn`.
+
 ### Happ and INCY
 
-Only Happ and INCY get these headers; they are told by `User-Agent` (it has `happ` or `incy`). Other apps do not see them. They are set in the Happ card of **Settings → Subscription**, more in [Happ](/mikan/en/subscriptions/happ/).
+Only Happ and INCY get these headers; they are told by `User-Agent` (it has `happ` or `incy`). Other apps do not see them. `routing`, `providerid` and `hide-settings` are set in the Happ card of **Settings → Subscription**, and `socks-auth-mode` and `http-auth-mode` go with no setting, more in [Happ](/mikan/en/subscriptions/happ/).
 
 | Header | To | Value |
 |---|---|---|
 | `routing` | Happ and INCY | the routing profile, a link |
 | `providerid` | Happ | the provider ID at happ-proxy.com |
 | `hide-settings` | Happ | `1`: hide the server settings |
+| `socks-auth-mode` | Happ | `auto`: a password on the local SOCKS proxy |
+| `http-auth-mode` | Happ | `auto`: a password on the local HTTP proxy |
 
 - `routing` for Happ is a link `happ://routing/onadd/…` (the profile is added and turned on), `happ://routing/add/…` (only added) or `happ://routing/off`. After the prefix comes the base64 of a JSON profile, as Happ itself exports it. If "From the routing settings" is chosen, the panel makes the profile itself from the rules of **Settings → Routing**: the sites and IPs that go direct, through the proxy or nowhere, with no groups and no process names. INCY gets the same link with the `incy://` scheme, and `providerid` and `hide-settings` do not go to it. "From the routing settings" has `UseChunkFiles: "false"` (the app does not cut the geo files down to the profile's categories, since the Xray configs need others too; INCY also gets its own spelling `useChunkFiles: false`) and `LastUpdated` (without a newer one INCY does not replace a profile it saved before, and Happ loads the geo files again once a week at most).
 - `routing` goes with an answer that has servers, and with a notice in place of the servers when no server was found for the app. The answer to `HEAD` and a notice given before the servers (a response rule or an app not taken, no place for the device, no device ID, a device blocked or unbound, an inactive subscription) go without it: the app keeps the routing it has.
 - `providerid`: Latin letters, digits, `-` and `_`, 1 to 64 characters.
 - `hide-settings` goes only together with `providerid`: without a provider ID Happ would not accept hiding. `providerid` and `hide-settings` go with every answer to Happ, `HEAD` and a notice in place of the servers included.
+- `socks-auth-mode` and `http-auth-mode` go with every answer to Happ from 0.5.4.0, `HEAD` and a notice in place of the servers included, whatever format Happ gets. With `auto` Happ makes a login and a password itself and puts them in the configs, the inbounds of [the Xray format](#the-xray-format) among them, and in its own tunnel. Without a password any other app on the device goes out through Happ's local proxies and learns the server's address. A header of the same name from a [response rule](#response-rules) or from [the client group's own headers](#client-groups) goes over the panel's: Happ also takes `disable`, `from-json` and `manual`, see [its documentation](https://www.happ.su/main/dev-docs/app-management). INCY reads no such header: the password on its local proxies is the app's own setting, and a subscription cannot turn it on. [Its documentation](https://docs.incy.cc/en/full-xray-config/) says it is on by default on iPhone and iPad.
 
 An example for Happ:
 
@@ -376,6 +395,8 @@ An example for Happ:
 routing: happ://routing/onadd/eyJOYW1lIjoibWlrYW4iLCJHbG9iYWxQcm94eSI6…
 providerid: Ab3dE9fG
 hide-settings: 1
+socks-auth-mode: auto
+http-auth-mode: auto
 ```
 
 ### A notice in place of the servers

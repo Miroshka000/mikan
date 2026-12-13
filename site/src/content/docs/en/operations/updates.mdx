@@ -1,6 +1,6 @@
 ---
 title: Updates
-description: The update button, nightly auto-update, beta versions, signed releases, rollback and the move to PostgreSQL.
+description: The update button, nightly auto-update, beta versions, signed releases and the signing key change, rollback and the move to PostgreSQL.
 ---
 
 Once a day the panel checks whether a new release is out and shows what changed. Updates are done by the `mikan` program on the host: the panel itself does not touch Docker.
@@ -38,12 +38,44 @@ Ctrl+C or `systemctl stop` during an update stops the command that runs: the ste
 
 Servers read a signed list of releases, not "latest" on GitHub. Each release has a signed manifest, its signature is checked with a key built into the installer, and the binary's hash is verified. If the target version cannot be reached directly, the server goes through the intermediate ones by itself.
 
+## Release signing key change
+
+Every mikan release is signed with the project's key, and a server installs only a release signed with a key it trusts. From 27 December 2026 releases are signed with the second key only. The first key was also kept in the build settings of the marketplace's repositories, where more people could reach it than should. So that nobody can sign a fake release with it, it is retired: new versions of mikan do not trust it.
+
+### Who it affects
+
+Servers below version 0.5.2.0: they trust the first key alone. Version 0.5.2.0 and newer trust the second one and update as usual.
+
+The panel's version is shown in **Settings → System → Updates** (before 0.5.0.3 in **Settings → General → Updates**), a node's version on its card. On the server, the first line of `mikan status` names the version.
+
+### Before 27 December
+
+Update the panel and the nodes to 0.5.2.0 or newer the usual way: with the **Update to X** button in the Updates card, or with `mikan update` on the server. From an old version the server goes through the intermediate ones by itself. The panel updates the nodes when the "Update the other servers too" switch is on; otherwise use the **Update** button on a node's card.
+
+### After 27 December
+
+A server below 0.5.2.0 no longer sees new versions, and `mikan update` stops at the signature check (`signature does not match the release key`). Update such a server, the panel and every node, with the install command:
+
+```bash
+curl -fsSL https://github.com/Miroshka000/mikan/releases/latest/download/install.sh | sudo bash -s -- --yes
+```
+
+On a server where mikan is installed it does not install it anew: it downloads the new `mikan` program, checked against the release signed with the second key, and updates the server as `mikan update` does: a backup first, and the data and settings stay. Without `--yes` the command opens the `mikan` menu, where the update is in the **Update** section.
+
+:::caution[Versions 0.4.x]
+A server on 0.4.x moves to PostgreSQL through 0.5.0.4, which is signed with the first key. Update such a server before 27 December: after that date the command above stops with an error and leaves the panel as it was.
+:::
+
+### Checking the build
+
+The installer and the panel check the signature of every release themselves: there is nothing to compare by hand. When you open [access for support](/mikan/en/operations/support-access/), the support bot checks by the fingerprint of the keys the panel trusts that it is an official mikan build. For builds after the key change the fingerprint is `ddd9987739f7b9f1`.
+
 ## Moving to PostgreSQL
 
 Since version 0.5 the panel runs on PostgreSQL. The update moves all the data by itself: subscription links, VPN keys, user IDs, counters, payments and settings do not change. A backup is made first, and the old SQLite database stays on disk.
 
 :::caution[Versions 0.4.4 and older]
-Update to 0.4.5 first, with the button or `mikan update`. After that, 0.5 arrives the usual way. If you skipped 0.4.5, the install command from the README updates an existing server.
+Update to 0.4.5 first, with the button or `mikan update`. After that, 0.5 arrives the usual way. If you skipped 0.4.5, the install command from the README updates an existing server. All of this before 27 December 2026, see [Release signing key change](#release-signing-key-change).
 :::
 
 If the move fails, the panel stays stopped and both databases are kept. Run the update again.
