@@ -2,7 +2,7 @@
 // or a proxy. fallback takes the first member that answers, url-test the quickest, load-balance
 // spreads the connections; the members go in the order of preference.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, Layers, Pencil, Plus, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Copy, Layers, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
 import { errorText } from "../../../api/client";
 import { qk, routingActions, useRoutingGroups, useRoutingMutation } from "../../../api/hooks";
@@ -17,7 +17,7 @@ import { t } from "../../../i18n";
 import { errorAt, looseErrors, onFormError } from "../../../lib/fields";
 import { moved } from "../../../lib/reorder";
 import { openedOf, useDrawerForm } from "./drawer-form";
-import { groupBody, groupForm, groupNumbers, INTERVAL, MAX_GROUP_MEMBERS, memberValue, parseMember, TOLERANCE, type Balance, type Group, type GroupForm, type Strategy } from "./model";
+import { groupBody, groupCopy, groupForm, groupNumbers, INTERVAL, MAX_GROUP_MEMBERS, memberValue, parseMember, TOLERANCE, type Balance, type Group, type GroupForm, type Strategy } from "./model";
 import { useRoutingNames } from "./names";
 import { optionGroup, RemoveConfirm, type Choice } from "./parts";
 import { memberLabel, membersText, type Names } from "./text";
@@ -27,10 +27,19 @@ const BALANCES: Balance[] = ["consistent-hashing", "round-robin", "sticky-sessio
 /** The fields of the body the form shows the refusals of. */
 const GROUP_FIELDS = ["name", "strategy", "members", "test_url", "interval_sec", "tolerance_ms"];
 
+/** A new group that starts as a copy of a saved one. */
+type CopyOf = { copy: Group };
+/** What the drawer is open for: a saved group, a new one, or a copy of one; null while it is closed. */
+type Editing = Group | "new" | CopyOf | null;
+
+const isCopy = (e: Editing): e is CopyOf => e !== null && e !== "new" && "copy" in e;
+/** The saved group the drawer changes: none for a new one, a copy too. */
+const savedOf = (e: Editing): Group | undefined => (e === null || e === "new" || isCopy(e) ? undefined : e);
+
 export function GroupsTab() {
   const groups = useRoutingGroups();
   const names = useRoutingNames();
-  const [editing, setEditing] = useState<Group | "new" | null>(null);
+  const [editing, setEditing] = useState<Editing>(null);
   const [removing, setRemoving] = useState<Group | null>(null);
   const remove = useRoutingMutation((g: Group) => routingActions.removeGroup(g.id));
   return (
@@ -49,7 +58,7 @@ export function GroupsTab() {
             <ul className="row-list" aria-label={t("serverRouting.tabs.groups")}>
               {list.map((g) => (
                 <li key={g.id} className="py-3">
-                  <GroupRow group={g} names={names} onEdit={() => setEditing(g)} onRemove={() => setRemoving(g)} />
+                  <GroupRow group={g} names={names} onEdit={() => setEditing(g)} onCopy={() => setEditing({ copy: g })} onRemove={() => setRemoving(g)} />
                 </li>
               ))}
             </ul>
@@ -62,7 +71,7 @@ export function GroupsTab() {
   );
 }
 
-function GroupRow({ group: g, names, onEdit, onRemove }: { group: Group; names: Names; onEdit: () => void; onRemove: () => void }) {
+function GroupRow({ group: g, names, onEdit, onCopy, onRemove }: { group: Group; names: Names; onEdit: () => void; onCopy: () => void; onRemove: () => void }) {
   const toast = useToast();
   const switching = useRoutingMutation((enabled: boolean) => routingActions.updateGroup({ id: g.id, body: { ...groupBody(groupForm(g)), enabled } }));
   return (
@@ -78,6 +87,9 @@ function GroupRow({ group: g, names, onEdit, onRemove }: { group: Group; names: 
       <Switch checked={g.enabled} disabled={switching.isPending} label={t("serverRouting.groups.enabled", { name: g.name })} onChange={(v) => switching.mutate(v, { onError: (e) => toast.error(errorText(e)) })} />
       <button type="button" className="icon-btn" aria-label={t("serverRouting.groups.edit", { name: g.name })} title={t("serverRouting.groups.edit", { name: g.name })} onClick={onEdit}>
         <Pencil size={16} aria-hidden />
+      </button>
+      <button type="button" className="icon-btn" aria-label={t("serverRouting.groups.copy", { name: g.name })} title={t("serverRouting.groups.copy", { name: g.name })} onClick={onCopy}>
+        <Copy size={16} aria-hidden />
       </button>
       <button type="button" className="icon-btn" aria-label={t("serverRouting.groups.delete", { name: g.name })} title={t("serverRouting.groups.delete", { name: g.name })} onClick={onRemove}>
         <Trash2 size={16} aria-hidden />
@@ -172,11 +184,12 @@ function CheckFields({ id, form, set, errors }: { id: string; form: GroupForm; s
   );
 }
 
-function useSaveGroup(editing: Group | "new" | null, done: () => void, setErrors: (e: Record<string, string>) => void) {
+/** A group saved: the changes of a saved one, or a new one (a copy too). */
+function useSaveGroup(saved: Group | undefined, done: () => void, setErrors: (e: Record<string, string>) => void) {
   const qc = useQueryClient();
   const toast = useToast();
   return useMutation({
-    mutationFn: (form: GroupForm) => (editing && editing !== "new" ? routingActions.updateGroup({ id: editing.id, body: groupBody(form) }) : routingActions.createGroup(groupBody(form))),
+    mutationFn: (form: GroupForm) => (saved ? routingActions.updateGroup({ id: saved.id, body: groupBody(form) }) : routingActions.createGroup(groupBody(form))),
     onSuccess: (g) => {
       toast.ok(t("serverRouting.groups.saved", { name: g.name }));
       done();
@@ -186,10 +199,16 @@ function useSaveGroup(editing: Group | "new" | null, done: () => void, setErrors
   });
 }
 
-function GroupDrawer({ editing, names, onClose }: { editing: Group | "new" | null; names: Names; onClose: () => void }) {
+/** The drawer's title: a saved group's name, a copy's, or a new group's. */
+const titleOf = (e: Editing): string => (isCopy(e) ? t("serverRouting.groups.copyTitle", { name: e.copy.name }) : (savedOf(e)?.name ?? t("serverRouting.groups.newTitle")));
+
+function GroupDrawer({ editing, names, onClose }: { editing: Editing; names: Names; onClose: () => void }) {
   const id = useId();
-  const { form, setForm, errors, setErrors } = useDrawerForm(openedOf(editing), () => groupForm(editing && editing !== "new" ? editing : undefined));
-  const save = useSaveGroup(editing, onClose, setErrors);
+  const saved = savedOf(editing);
+  const opened = isCopy(editing) ? `copy:${editing.copy.id}` : openedOf(editing);
+  // A copy starts from its group's settings, under a name the groups have not taken.
+  const { form, setForm, errors, setErrors } = useDrawerForm(opened, () => (isCopy(editing) ? groupCopy(editing.copy, names.groups) : groupForm(saved)));
+  const save = useSaveGroup(saved, onClose, setErrors);
   const set = (p: Partial<GroupForm>) => setForm((f) => ({ ...f, ...p }));
   const wrong = groupNumbers(form);
   const ready = !!form.name.trim() && form.members.length > 0 && !wrong.interval && !wrong.tolerance;
@@ -201,8 +220,8 @@ function GroupDrawer({ editing, names, onClose }: { editing: Group | "new" | nul
     <Drawer
       open={editing !== null}
       onOpenChange={(v) => !v && onClose()}
-      title={editing && editing !== "new" ? editing.name : t("serverRouting.groups.newTitle")}
-      meta={editing && editing !== "new" ? `GRP-${editing.id}` : undefined}
+      title={titleOf(editing)}
+      meta={saved ? `GRP-${saved.id}` : undefined}
       footer={
         <DrawerFooter form={id} onCancel={onClose} loading={save.isPending} disabled={!ready}>
           {t("common.save")}

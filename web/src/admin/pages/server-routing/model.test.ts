@@ -7,7 +7,9 @@ import {
   goneInbounds,
   extConfig,
   firstCondition,
+  freeName,
   groupBody,
+  groupCopy,
   groupForm,
   groupNumbers,
   hasDomains,
@@ -221,6 +223,21 @@ describe("a group's form and body", () => {
     expect(groupNumbers({ ...groupForm(g), interval: "10" })).toEqual({ interval: true, tolerance: false });
     expect(groupNumbers({ ...groupForm(g), interval: "0", tolerance: "x" })).toEqual({ interval: false, tolerance: true });
     expect(groupNumbers({ ...groupForm(g), strategy: "fallback", tolerance: "x" })).toEqual({ interval: false, tolerance: false });
+  });
+  it("copies a group whole, under a name no group has", () => {
+    expect(groupCopy(g, [g])).toEqual({ ...groupForm(g), name: "EU-2" });
+    expect(groupCopy(g, [g, { name: "EU-2" }, { name: "EU-3" }]).name).toBe("EU-4");
+    expect(groupCopy(g, [{ name: "eu-2" }, g]).name).toBe("EU-2");
+  });
+  it("names a copy the original's way while that is free, and cuts a long name for the number", () => {
+    expect(freeName("EU", [])).toBe("EU");
+    const long = "Нидерланды".repeat(7).slice(0, 64);
+    expect(freeName(long, [long])).toBe(`${long.slice(0, 62)}-2`);
+    const toNine = Array.from({ length: 8 }, (_, i) => `${long.slice(0, 62)}-${i + 2}`);
+    expect(freeName(long, [long, ...toNine])).toBe(`${long.slice(0, 61)}-10`);
+    // A character outside the BMP is one, as the panel counts them.
+    const fruit = "🍊".repeat(64);
+    expect([...freeName(fruit, [fruit])]).toHaveLength(64);
   });
 });
 
