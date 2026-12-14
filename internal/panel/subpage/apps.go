@@ -132,14 +132,18 @@ var presetShelves = map[string][]presetPlace{
 
 // presetDownloads are the download buttons the built-in apps come with, by app and platform:
 // the store pages and releases each app's developer links from its site or README, checked
-// by hand on 2026-11-28, SMProxy's on 2026-12-11 (docs.smproxy.io, Download the app); the
+// by hand on 2026-11-28, SMProxy's on 2026-12-14 (docs.smproxy.io, Download the app); the
 // stores first, then GitHub, then other pages. A store does not offer every app in every
 // country, so the admin may replace a platform's buttons (PlatformEdit): the Russian App
 // Store has no Happ (one listing for iPhone and Mac), INCY, Streisand or Hiddify for Mac,
 // which the App Stores of Kazakhstan and Belarus have. Happ, INCY and Streisand get their
 // developer's site as well, which says how to get them. The App Store page of v2RayTun and
 // the Google Play page of Happ no longer open: no button there. SMProxy has one App Store
-// listing for iPhone and Mac, and its files are on GitLab first, which GitHub mirrors.
+// listing for iPhone and Mac, and its files are on GitLab first, which GitHub mirrors. Its
+// developer links the files themselves, in GitLab's package release v1.2.0, where every
+// build replaces them under the same name: so GitLab's button is the installer on Windows
+// and the APK on Android, downloaded at once (#433). Linux has four files, DEB and RPM for
+// x64 and ARM64, so there it is the list of the packages.
 var presetDownloads = map[string]map[string][]AppDownload{
 	"happ": {
 		"ios":     {{Kind: KindAppStore, URL: "https://apps.apple.com/app/id6504287215"}, {Kind: KindLink, URL: "https://happ.info/", Label: "happ.info"}},
@@ -198,11 +202,11 @@ var presetDownloads = map[string]map[string][]AppDownload{
 		"android": {
 			{Kind: KindGooglePlay, URL: "https://play.google.com/store/apps/details?id=com.smartvpnru.app"},
 			{Kind: KindGitHub, URL: "https://github.com/SMProxy/smproxy-binary/releases/latest"},
-			{Kind: KindLink, URL: "https://gitlab.com/smproxy/smproxy-binary/-/packages", Label: "GitLab"},
+			{Kind: KindLink, URL: "https://gitlab.com/api/v4/projects/85891243/packages/generic/release/v1.2.0/SMProxy.apk", Label: "GitLab"},
 		},
 		"windows": {
 			{Kind: KindGitHub, URL: "https://github.com/SMProxy/smproxy-binary/releases/latest"},
-			{Kind: KindLink, URL: "https://gitlab.com/smproxy/smproxy-binary/-/packages", Label: "GitLab"},
+			{Kind: KindLink, URL: "https://gitlab.com/api/v4/projects/85891243/packages/generic/release/v1.2.0/SMProxy-Setup.exe", Label: "GitLab"},
 		},
 		"macos": {{Kind: KindAppStore, URL: "https://apps.apple.com/app/id6783880283"}},
 		"linux": {

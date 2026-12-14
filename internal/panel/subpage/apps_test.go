@@ -192,6 +192,19 @@ func TestPresetDownloads(t *testing.T) {
 	}
 }
 
+// SMProxy's GitLab button on Windows and Android downloads the app at once, from the package
+// its developer links and every build replaces, not the list of the project's packages (#433).
+func TestSMProxyGitLabIsTheFile(t *testing.T) {
+	const release = "https://gitlab.com/api/v4/projects/85891243/packages/generic/release/v1.2.0/"
+	presets := Presets()
+	for list, file := range map[*[]CatalogApp]string{&presets.Windows: "SMProxy-Setup.exe", &presets.Android: "SMProxy.apk"} {
+		d := find(t, *list, "smproxy").Downloads
+		if i := slices.IndexFunc(d, func(d AppDownload) bool { return d.Label == "GitLab" }); i < 0 || d[i].URL != release+file {
+			t.Errorf("SMProxy's buttons %+v, want GitLab's to be %s", d, release+file)
+		}
+	}
+}
+
 func downloads(d ...AppDownload) *[]AppDownload { return &d }
 
 func edit(id, platform string, e PlatformEdit) AppsConfig {
