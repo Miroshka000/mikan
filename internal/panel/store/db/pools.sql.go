@@ -95,6 +95,7 @@ UPDATE users u SET
   reset_strategy = CASE WHEN $1::BOOLEAN THEN t.reset_strategy ELSE u.reset_strategy END,
   device_limit   = CASE WHEN $2::BOOLEAN THEN t.device_limit + u.extra_devices ELSE u.device_limit END,
   device_mode    = CASE WHEN $2::BOOLEAN THEN t.device_mode ELSE u.device_mode END,
+  ip_limit       = CASE WHEN $2::BOOLEAN THEN t.ip_limit + u.extra_devices ELSE u.ip_limit END,
   speed_limit    = CASE WHEN $3::BOOLEAN THEN t.speed_limit ELSE u.speed_limit END,
   updated_at     = $4::BIGINT
 FROM tariffs t
@@ -110,9 +111,9 @@ type ApplyTariffLimitsParams struct {
 }
 
 // The users of a tariff take its values of the chosen parts now (ApplyTariffToAll), each
-// only the columns of its part: the traffic per period and its reset, the device limit (with
-// the devices bought on top, an unlimited one staying unlimited) and how it counts, the
-// speed. What they used and their terms stay.
+// only the columns of its part: the traffic per period and its reset, the device and IP
+// limits (with the devices bought on top, an unlimited one staying unlimited) and how they
+// count, the speed. What they used and their terms stay.
 func (q *Queries) ApplyTariffLimits(ctx context.Context, arg ApplyTariffLimitsParams) error {
 	_, err := q.db.ExecContext(ctx, applyTariffLimits,
 		arg.Traffic,

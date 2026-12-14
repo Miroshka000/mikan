@@ -140,10 +140,10 @@ function TermFields({ ed }: Props) {
   );
 }
 
-/** How many devices a subscription has at once, and how they are counted. */
+/** How many devices a subscription has at once, how they are counted, and optional concurrent IP cap. */
 function DeviceFields({ ed }: Props) {
   const { form, set, errors } = ed;
-  const { devices, devicesUnlimited, deviceMode } = form;
+  const { devices, devicesUnlimited, deviceMode, ipLimit, ipLimitUnlimited } = form;
   return (
     <>
       <Field label={t("tariffs.devicesAtOnce")} htmlFor="t-dev" error={errors.device_limit}>
@@ -159,6 +159,24 @@ function DeviceFields({ ed }: Props) {
           <DeviceModePicker value={deviceMode} onChange={set.deviceMode} />
         </Field>
       )}
+      {deviceMode === "bound" ? (
+        <Field label={t("tariffs.ipLimit")} htmlFor="t-ip-limit" hint={t("tariffs.ipLimitHint")} error={errors.ip_limit}>
+          <div className="flex items-center gap-2">
+            <input
+              id="t-ip-limit"
+              className="input max-w-[100px]"
+              inputMode="numeric"
+              value={ipLimitUnlimited ? "" : ipLimit}
+              disabled={ipLimitUnlimited}
+              onChange={(e) => set.ipLimit(e.target.value)}
+              aria-invalid={!!errors.ip_limit}
+            />
+            <label className="ml-auto flex items-center gap-2 text-[13px]">
+              <input type="checkbox" className="check" checked={ipLimitUnlimited} onChange={(e) => set.ipLimitUnlimited(e.target.checked)} /> {t("users.unlimited")}
+            </label>
+          </div>
+        </Field>
+      ) : null}
     </>
   );
 }

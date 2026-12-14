@@ -16,6 +16,7 @@ export type Draft = {
   tariffId?: number;
   traffic: Limit; // bytes a period
   devices: Limit;
+  ipLimit: Limit;
   speed: Limit; // Mbit/s each way
   term: Limit; // days; null never ends
   /** Whether the term waits for the first connection; undefined: as the tariff says. */
@@ -35,6 +36,7 @@ export const emptyDraft = (tariffId?: number): Draft => ({
   tariffId,
   traffic: undefined,
   devices: undefined,
+  ipLimit: undefined,
   speed: undefined,
   term: undefined,
   folderId: null,
@@ -67,6 +69,7 @@ export function draftOf(t: Template): Draft {
     tariffId: t.tariff_id,
     traffic: limitOf(t.traffic_limit),
     devices: limitOf(t.device_limit),
+    ipLimit: limitOf(t.ip_limit),
     speed: limitOf(t.speed_limit),
     term: limitOf(t.term_days),
     wait: t.starts_on_connect ?? undefined,
@@ -84,6 +87,7 @@ export function specOf(d: Draft): Spec {
     tariff_id: d.tariffId ?? 0,
     traffic_limit: limitBody(d.traffic),
     device_limit: limitBody(d.devices),
+    ip_limit: limitBody(d.ipLimit),
     speed_limit: limitBody(d.speed),
     term_days: limitBody(d.term),
     starts_on_connect: d.wait,

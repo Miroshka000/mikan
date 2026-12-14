@@ -33,20 +33,17 @@ func takeTariff(ctx context.Context, q *db.Queries, u db.User, t db.Tariff, take
 	if !billingDay.Valid {
 		billingDay = u.BillingDay
 	}
-	devices, extra, until := t.DeviceLimit, int64(0), sql.NullInt64{}
+	var extra int64
+	var until sql.NullInt64
 	switch {
 	case take.keepExtra && u.ExtraDevices > 0:
 		extra = u.ExtraDevices
 	case u.ExtraDevices > 0 && u.ExtraDevicesUntil.Valid && u.ExtraDevicesUntil.Int64 > now.Unix():
 		extra, until = u.ExtraDevices, u.ExtraDevicesUntil
 	}
-	if devices.Valid {
-		devices.Int64 += extra
-	}
-	if extra != u.ExtraDevices || until != u.ExtraDevicesUntil {
-		if err := q.SetUserExtraDevices(ctx, db.SetUserExtraDevicesParams{ExtraDevices: extra, Until: until, ID: u.ID}); err != nil {
-			return u, err
-		}
+	devices, ipLimit, err := applyTariffExtras(ctx, q, u, t, extra, until)
+	if err != nil {
+		return u, err
 	}
 	par := UserParams(u, now.Unix())
 	if take.turnOn {
@@ -54,8 +51,9 @@ func takeTariff(ctx context.Context, q *db.Queries, u db.User, t db.Tariff, take
 	}
 	par.TariffID = sql.NullInt64{Int64: t.ID, Valid: true}
 	par.TrafficLimit, par.DeviceLimit, par.SpeedLimit, par.ResetStrategy = t.TrafficLimit, devices, t.SpeedLimit, t.ResetStrategy
+	par.IpLimit = ipLimit
 	par.ExpiresAt, par.BillingDay = tariffExpiry(take.base, durationTariff{take.days, billingDay}), billingDay
-	u, err := q.UpdateUser(ctx, par)
+	u, err = q.UpdateUser(ctx, par)
 	if err != nil {
 		return u, err
 	}
@@ -67,6 +65,30 @@ func takeTariff(ctx context.Context, q *db.Queries, u db.User, t db.Tariff, take
 
 // ErrBadBillingDay: a billing day is 1–31.
 var ErrBadBillingDay = errors.New("bad_billing_day")
+
+// MaxIPLimit bounds the concurrent IP limit alongside bound HWID devices.
+const MaxIPLimit = 1000
+
+// ErrBadIPLimit: a concurrent IP limit is 1–MaxIPLimit.
+var ErrBadIPLimit = errors.New("bad_ip_limit")
+
+// ValidIPLimit says whether n is a concurrent IP limit the panel takes.
+func ValidIPLimit(n int64) bool { return n >= 1 && n <= MaxIPLimit }
+
+// EffectiveIPLimit returns the concurrent IP cap enforced on nodes (0 = unlimited):
+// in online mode device_limit caps concurrent IPs; in bound mode ip_limit does.
+func EffectiveIPLimit(u db.User) int {
+	if u.DeviceMode == DeviceModeOnline {
+		if u.DeviceLimit.Valid {
+			return int(u.DeviceLimit.Int64)
+		}
+		return 0
+	}
+	if u.IpLimit.Valid {
+		return int(u.IpLimit.Int64)
+	}
+	return 0
+}
 
 // MaxSpeedLimit bounds a speed cap: 100 Gbit/s, past any server's port.
 const MaxSpeedLimit = 100_000
@@ -87,18 +109,50 @@ func ValidResetStrategy(s string) bool {
 	return false
 }
 
+// applyTariffExtras writes back u's extra_devices when they change and returns t's
+// device_limit and ip_limit with those extra places added (unlimited stays NULL).
+func applyTariffExtras(ctx context.Context, q *db.Queries, u db.User, t db.Tariff, extra int64, until sql.NullInt64) (sql.NullInt64, sql.NullInt64, error) {
+	if extra != u.ExtraDevices || until != u.ExtraDevicesUntil {
+		if err := q.SetUserExtraDevices(ctx, db.SetUserExtraDevicesParams{ExtraDevices: extra, Until: until, ID: u.ID}); err != nil {
+			return sql.NullInt64{}, sql.NullInt64{}, err
+		}
+	}
+	devices := t.DeviceLimit
+	if devices.Valid {
+		devices.Int64 += extra
+	}
+	ipLimit := t.IpLimit
+	if ipLimit.Valid {
+		ipLimit.Int64 += extra
+	}
+	return devices, ipLimit, nil
+}
+
 // patchTariff gives par the limits of tariff id and a term of it from now, and the user its
 // pools; it returns the tariff's device mode. An archived tariff is not taken.
-func patchTariff(ctx context.Context, q *db.Queries, userID, tariffID, now int64, par *db.UpdateUserParams) (string, error) {
+func patchTariff(ctx context.Context, q *db.Queries, u db.User, tariffID, now int64, par *db.UpdateUserParams) (string, error) {
 	t, err := liveTariff(ctx, q, tariffID, false)
 	if err != nil {
 		return "", err
 	}
+	var extra int64
+	var until sql.NullInt64
+	switch {
+	case u.ExtraDevices > 0 && u.ExtraDevicesUntil.Valid && u.ExtraDevicesUntil.Int64 > now:
+		extra, until = u.ExtraDevices, u.ExtraDevicesUntil
+	case u.ExtraDevices > 0 && !u.ExtraDevicesUntil.Valid && u.TariffID.Valid && u.TariffID.Int64 == t.ID:
+		// Places bought to keep on renewal have no expiry date; keep them when re-applying the same tariff.
+		extra = u.ExtraDevices
+	}
+	devices, ipLimit, err := applyTariffExtras(ctx, q, u, t, extra, until)
+	if err != nil {
+		return "", err
+	}
 	par.TariffID = sql.NullInt64{Int64: t.ID, Valid: true}
-	par.TrafficLimit, par.DeviceLimit, par.ResetStrategy, par.BillingDay = t.TrafficLimit, t.DeviceLimit, t.ResetStrategy, t.BillingDay
-	par.SpeedLimit = t.SpeedLimit
+	par.TrafficLimit, par.DeviceLimit, par.ResetStrategy, par.BillingDay = t.TrafficLimit, devices, t.ResetStrategy, t.BillingDay
+	par.SpeedLimit, par.IpLimit = t.SpeedLimit, ipLimit
 	par.ExpiresAt = tariffExpiry(time.Unix(now, 0), durationTariff{t.DurationDays, t.BillingDay})
-	return t.DeviceMode, ApplyTariffPools(ctx, q, userID, t.ID)
+	return t.DeviceMode, ApplyTariffPools(ctx, q, u.ID, t.ID)
 }
 
 // patchTerms applies when the user's traffic is reset and the day its terms end on.
@@ -151,5 +205,21 @@ func patchLimits(par *db.UpdateUserParams, p Patch, mode string) (string, error)
 		}
 		par.SpeedLimit = NullInt(p.SpeedLimit)
 	}
+	if err := patchIPLimit(par, p); err != nil {
+		return "", err
+	}
 	return mode, nil
+}
+
+func patchIPLimit(par *db.UpdateUserParams, p Patch) error {
+	switch {
+	case p.ClearIPLimit:
+		par.IpLimit = sql.NullInt64{}
+	case p.IPLimit != nil:
+		if !ValidIPLimit(*p.IPLimit) {
+			return ErrBadIPLimit
+		}
+		par.IpLimit = NullInt(p.IPLimit)
+	}
+	return nil
 }

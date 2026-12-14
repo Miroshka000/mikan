@@ -13,7 +13,7 @@ import { LimitPicker } from "../user/limit-picker";
 import type { Draft, Errors, Limit } from "./model";
 
 type SetDraft = (f: (d: Draft) => Draft) => void;
-type LimitKey = "traffic" | "devices" | "speed" | "term";
+type LimitKey = "traffic" | "devices" | "ipLimit" | "speed" | "term";
 
 /** A limit's own value in words, or none: what the folded section says it holds. */
 function limitWord(v: Limit, word: (n: number) => string): string | null {
@@ -22,6 +22,7 @@ function limitWord(v: Limit, word: (n: number) => string): string | null {
 }
 
 const devicesWord = (n: number) => t("userDrawer.devicesShort", { n });
+const ipWord = (n: number) => t("userDrawer.ipLimitShort", { n });
 const speedWord = (n: number) => t("tariffs.speedShort", { n });
 
 /**
@@ -38,7 +39,7 @@ export function OverTariff({ draft, setDraft, tariff }: { draft: Draft; setDraft
     set(k, n === null ? null : n * scale);
     done();
   };
-  const own = [limitWord(draft.traffic, bytes), limitWord(draft.devices, devicesWord), limitWord(draft.speed, speedWord), limitWord(draft.term, days)].filter(
+  const own = [limitWord(draft.traffic, bytes), limitWord(draft.devices, devicesWord), limitWord(draft.ipLimit, ipWord), limitWord(draft.speed, speedWord), limitWord(draft.term, days)].filter(
     (x): x is string => x !== null,
   );
   // The wait means nothing to a term that never ends.
@@ -71,6 +72,17 @@ export function OverTariff({ draft, setDraft, tariff }: { draft: Draft; setDraft
           inherit={inherit("devices", (tr) => orNone(tr.device_limit, devicesWord))}
           onChange={pick("devices")}
         />
+        {tariff?.device_mode !== "online" ? (
+          <LimitPicker
+            label={t("userCreate.ipLimit")}
+            value={draft.ipLimit}
+            presets={[2, 3, 5, 10]}
+            min={1}
+            max={1000}
+            inherit={inherit("ipLimit", (tr) => orNone(tr.ip_limit, ipWord))}
+            onChange={pick("ipLimit")}
+          />
+        ) : null}
         <LimitPicker
           label={t("userCreate.speed")}
           value={draft.speed}

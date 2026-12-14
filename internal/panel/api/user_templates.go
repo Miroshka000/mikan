@@ -31,6 +31,7 @@ type ClientSpecBody struct {
 	TariffID        int64    `json:"tariff_id" minimum:"1"`
 	TrafficLimit    *int64   `json:"traffic_limit,omitempty" minimum:"0" doc:"Байты за период; 0 — без лимита; не передан — как в тарифе"`
 	DeviceLimit     *int64   `json:"device_limit,omitempty" minimum:"0" maximum:"100" doc:"Устройств; 0 — без лимита; не передан — как в тарифе"`
+	IPLimit         *int64   `json:"ip_limit,omitempty" minimum:"0" maximum:"1000" doc:"Одновременных IP в режиме bound; 0 — без лимита; не передан — как в тарифе"`
 	SpeedLimit      *int64   `json:"speed_limit,omitempty" minimum:"0" maximum:"100000" doc:"Мбит/с в каждую сторону; 0 — без ограничения; не передан — как в тарифе"`
 	TermDays        *int64   `json:"term_days,omitempty" minimum:"0" maximum:"3650" doc:"Срок в днях с создания; 0 — бессрочно; не передан — как в тарифе"`
 	StartsOnConnect *bool    `json:"starts_on_connect,omitempty" doc:"Срок начнётся с первого подключения; не задано — как у тарифа"`
@@ -50,7 +51,7 @@ func byTemplate(details map[string]any, templateID int64) map[string]any {
 }
 
 func (b ClientSpecBody) spec() domain.ClientSpec {
-	return domain.ClientSpec{TariffID: b.TariffID, TrafficLimit: b.TrafficLimit, DeviceLimit: b.DeviceLimit, SpeedLimit: b.SpeedLimit,
+	return domain.ClientSpec{TariffID: b.TariffID, TrafficLimit: b.TrafficLimit, DeviceLimit: b.DeviceLimit, IPLimit: b.IPLimit, SpeedLimit: b.SpeedLimit,
 		TermDays: b.TermDays, StartsOnConnect: b.StartsOnConnect, FolderID: b.FolderID, GroupID: b.GroupID, Tags: b.Tags, Note: b.Note}
 }
 
@@ -61,6 +62,7 @@ type UserTemplateView struct {
 	TariffID        int64     `json:"tariff_id"`
 	TrafficLimit    *int64    `json:"traffic_limit" doc:"Байты за период; 0 — без лимита; null — как в тарифе"`
 	DeviceLimit     *int64    `json:"device_limit" doc:"0 — без лимита; null — как в тарифе"`
+	IPLimit         *int64    `json:"ip_limit" doc:"Одновременных IP в режиме bound; 0 — без лимита; null — как в тарифе"`
 	SpeedLimit      *int64    `json:"speed_limit" doc:"Мбит/с в каждую сторону; 0 — без ограничения; null — как в тарифе"`
 	TermDays        *int64    `json:"term_days" doc:"Срок в днях; 0 — бессрочно; null — как в тарифе"`
 	StartsOnConnect *bool     `json:"starts_on_connect" doc:"null — как у тарифа"`
@@ -106,7 +108,7 @@ func (h *handlers) registerUserTemplates() {
 
 func userTemplateView(r db.UserTemplate) UserTemplateView {
 	return UserTemplateView{ID: r.ID, Name: r.Name, TariffID: r.TariffID, TrafficLimit: store.Int64Ptr(r.TrafficLimit), DeviceLimit: store.Int64Ptr(r.DeviceLimit),
-		SpeedLimit: store.Int64Ptr(r.SpeedLimit), TermDays: store.Int64Ptr(r.TermDays), StartsOnConnect: store.BoolPtr(r.StartsOnConnect),
+		IPLimit: store.Int64Ptr(r.IpLimit), SpeedLimit: store.Int64Ptr(r.SpeedLimit), TermDays: store.Int64Ptr(r.TermDays), StartsOnConnect: store.BoolPtr(r.StartsOnConnect),
 		FolderID: store.Int64Ptr(r.FolderID), GroupID: store.Int64Ptr(r.GroupID), Tags: domain.DecodeTags(r.Tags), Note: r.Note,
 		NamePattern: r.NamePattern, UpdatedAt: store.Time(r.UpdatedAt)}
 }
@@ -142,7 +144,7 @@ func userTemplateRow(ctx context.Context, q *db.Queries, b userTemplateBody, sel
 		return row, err
 	}
 	return db.CreateUserTemplateParams{Name: name, TariffID: b.TariffID, TrafficLimit: domain.NullInt(b.TrafficLimit), DeviceLimit: domain.NullInt(b.DeviceLimit),
-		SpeedLimit: domain.NullInt(b.SpeedLimit), TermDays: domain.NullInt(b.TermDays), StartsOnConnect: domain.NullBool(b.StartsOnConnect),
+		IpLimit: domain.NullInt(b.IPLimit), SpeedLimit: domain.NullInt(b.SpeedLimit), TermDays: domain.NullInt(b.TermDays), StartsOnConnect: domain.NullBool(b.StartsOnConnect),
 		FolderID: domain.NullInt(b.FolderID), GroupID: domain.NullInt(b.GroupID), Tags: tags, Note: b.Note, NamePattern: strings.TrimSpace(b.NamePattern)}, nil
 }
 
@@ -227,7 +229,7 @@ func (h *handlers) updateUserTemplate(ctx context.Context, in *putUserTemplateIn
 			return err
 		}
 		r, err = q.UpdateUserTemplate(ctx, db.UpdateUserTemplateParams{ID: in.ID, Name: row.Name, TariffID: row.TariffID, TrafficLimit: row.TrafficLimit,
-			DeviceLimit: row.DeviceLimit, SpeedLimit: row.SpeedLimit, TermDays: row.TermDays, StartsOnConnect: row.StartsOnConnect, FolderID: row.FolderID,
+			DeviceLimit: row.DeviceLimit, IpLimit: row.IpLimit, SpeedLimit: row.SpeedLimit, TermDays: row.TermDays, StartsOnConnect: row.StartsOnConnect, FolderID: row.FolderID,
 			GroupID: row.GroupID, Tags: row.Tags, Note: row.Note, NamePattern: row.NamePattern, At: h.d.Now().Unix()})
 		return err
 	})

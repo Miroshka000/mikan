@@ -23,9 +23,16 @@ var (
 	contextType = reflect.TypeFor[context.Context]()
 )
 
+// Panel-only columns kept on model.User and model.Tariff solely so store rows convert to them
+// without wrappers; they are tagged json:"-" so the bot's RPC wire stays unchanged.
+var panelOnlyRPCFields = map[string]bool{
+	"model.User.IpLimit":   true,
+	"model.Tariff.IpLimit": true,
+}
+
 // Everything the screens get over the Panel API crosses as JSON whole: no field of the
-// arguments and results is unexported or left out of JSON, or the addon would see less
-// than the panel's screens do.
+// arguments and results is unexported or left out of JSON (except panelOnlyRPCFields), or the
+// addon would see less than the panel's screens do.
 func TestRPCTypesCrossWhole(t *testing.T) {
 	marshaler := reflect.TypeFor[json.Marshaler]()
 	seen := map[reflect.Type]bool{}
@@ -44,6 +51,9 @@ func TestRPCTypesCrossWhole(t *testing.T) {
 		case reflect.Struct:
 			for i := range tp.NumField() {
 				f := tp.Field(i)
+				if f.IsExported() && f.Tag.Get("json") == "-" && panelOnlyRPCFields[tp.String()+"."+f.Name] {
+					continue
+				}
 				if !f.IsExported() || f.Tag.Get("json") == "-" {
 					t.Errorf("%s: %s.%s does not cross", path, tp, f.Name)
 				}

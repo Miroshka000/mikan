@@ -46,7 +46,7 @@ func (q *Queries) CompactSubConnUsers(ctx context.Context) (int64, error) {
 }
 
 const getSubConnUser = `-- name: GetSubConnUser :one
-SELECT users.id, users.name, users.contact, users.note, users.tags, users.status, users.tariff_id, users.traffic_limit, users.device_limit, users.reset_strategy, users.period_days, users.period_start, users.used_up, users.used_down, users.total_up, users.total_down, users.expires_at, users.inbounds, users.sub_token, users.slot_id, users.online_at, users.created_at, users.updated_at, users.billing_day, users.source, users.hidden, users.folder_id, users.speed_limit, users.device_mode, users.extra_devices, users.extra_devices_until, CAST((SELECT COALESCE(SUM(c.n), 0) FROM sub_conn_users c WHERE c.user_id = users.id) AS BIGINT) AS conn
+SELECT users.id, users.name, users.contact, users.note, users.tags, users.status, users.tariff_id, users.traffic_limit, users.device_limit, users.reset_strategy, users.period_days, users.period_start, users.used_up, users.used_down, users.total_up, users.total_down, users.expires_at, users.inbounds, users.sub_token, users.slot_id, users.online_at, users.created_at, users.updated_at, users.billing_day, users.source, users.hidden, users.folder_id, users.speed_limit, users.device_mode, users.extra_devices, users.extra_devices_until, users.ip_limit, CAST((SELECT COALESCE(SUM(c.n), 0) FROM sub_conn_users c WHERE c.user_id = users.id) AS BIGINT) AS conn
 FROM users WHERE users.sub_token = $1
 `
 
@@ -93,6 +93,7 @@ func (q *Queries) GetSubConnUser(ctx context.Context, subToken string) (GetSubCo
 		&i.User.DeviceMode,
 		&i.User.ExtraDevices,
 		&i.User.ExtraDevicesUntil,
+		&i.User.IpLimit,
 		&i.Conn,
 	)
 	return i, err

@@ -214,7 +214,7 @@ func TestTariffPlaceHeldWhileSaved(t *testing.T) {
 	saved := make(chan error, 1)
 	go func() {
 		saved <- f.deps.Store.TxRC(ctx, func(q *db.Queries) error {
-			place, err := tariffSort(ctx, q, ids[0], nil)
+			place, _, err := tariffSort(ctx, q, ids[0], nil)
 			if err != nil {
 				return err
 			}

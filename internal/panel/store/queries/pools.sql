@@ -162,14 +162,15 @@ INSERT INTO tariff_inbounds (tariff_id, inbound_id) VALUES ($1, $2) ON CONFLICT 
 
 -- name: ApplyTariffLimits :exec
 -- The users of a tariff take its values of the chosen parts now (ApplyTariffToAll), each
--- only the columns of its part: the traffic per period and its reset, the device limit (with
--- the devices bought on top, an unlimited one staying unlimited) and how it counts, the
--- speed. What they used and their terms stay.
+-- only the columns of its part: the traffic per period and its reset, the device and IP
+-- limits (with the devices bought on top, an unlimited one staying unlimited) and how they
+-- count, the speed. What they used and their terms stay.
 UPDATE users u SET
   traffic_limit  = CASE WHEN sqlc.arg(traffic)::BOOLEAN THEN t.traffic_limit ELSE u.traffic_limit END,
   reset_strategy = CASE WHEN sqlc.arg(traffic)::BOOLEAN THEN t.reset_strategy ELSE u.reset_strategy END,
   device_limit   = CASE WHEN sqlc.arg(devices)::BOOLEAN THEN t.device_limit + u.extra_devices ELSE u.device_limit END,
   device_mode    = CASE WHEN sqlc.arg(devices)::BOOLEAN THEN t.device_mode ELSE u.device_mode END,
+  ip_limit       = CASE WHEN sqlc.arg(devices)::BOOLEAN THEN t.ip_limit + u.extra_devices ELSE u.ip_limit END,
   speed_limit    = CASE WHEN sqlc.arg(speed)::BOOLEAN THEN t.speed_limit ELSE u.speed_limit END,
   updated_at     = sqlc.arg(now)::BIGINT
 FROM tariffs t

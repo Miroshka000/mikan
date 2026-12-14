@@ -25,6 +25,7 @@ type TariffView struct {
 	DurationDays  int64         `json:"duration_days" doc:"0 — бессрочно"`
 	DeviceLimit   *int64        `json:"device_limit"`
 	DeviceMode    string        `json:"device_mode" enum:"bound,online" doc:"Как считается лимит устройств: bound: привязанные устройства (места), online: любое число устройств, считаются только одновременно онлайн"`
+	IPLimit       *int64        `json:"ip_limit" doc:"Лимит одновременных IP в режиме bound; null — без ограничения по IP (в режиме online не используется)"`
 	SpeedLimit    *int64        `json:"speed_limit" doc:"Мбит/с в каждую сторону; null — без ограничения"`
 	ResetStrategy string        `json:"reset_strategy" enum:"none,month_start,period"`
 	BillingDay    *int64        `json:"billing_day" doc:"День месяца, в который заканчивается срок; null — срок в днях"`
@@ -120,7 +121,7 @@ type TermView struct {
 
 func viewTariff(t db.Tariff, terms []db.TariffTerm) TariffView {
 	v := TariffView{ID: t.ID, Name: t.Name, TrafficLimit: store.Int64Ptr(t.TrafficLimit),
-		DurationDays: t.DurationDays, DeviceLimit: store.Int64Ptr(t.DeviceLimit), DeviceMode: t.DeviceMode,
+		DurationDays: t.DurationDays, DeviceLimit: store.Int64Ptr(t.DeviceLimit), DeviceMode: t.DeviceMode, IPLimit: store.Int64Ptr(t.IpLimit),
 		SpeedLimit: store.Int64Ptr(t.SpeedLimit), ResetStrategy: t.ResetStrategy, BillingDay: store.Int64Ptr(t.BillingDay), PriceLabel: t.PriceLabel, Description: t.Description, Sort: t.Sort,
 		PriceStars: store.Int64Ptr(t.PriceStars), PriceRub: store.Int64Ptr(t.PriceRub), OnSale: t.OnSale != 0,
 		ExtraDevices: ExtraDevices{PriceStars: store.Int64Ptr(t.DevicePriceStars), PriceRub: store.Int64Ptr(t.DevicePriceRub), Max: t.DeviceExtraMax}}
@@ -147,6 +148,8 @@ type tariffBody struct {
 	DurationDays  int64         `json:"duration_days" minimum:"0" maximum:"3650"`
 	DeviceLimit   *int64        `json:"device_limit,omitempty" minimum:"1" maximum:"100"`
 	DeviceMode    string        `json:"device_mode,omitempty" enum:"bound,online" doc:"bound: лимит это число привязанных устройств; online: привязывать можно любое число, считаются устройства, одновременно подключённые к серверам. Не передан: у нового тарифа bound, у существующего без изменений"`
+	IPLimit       *int64        `json:"ip_limit,omitempty" minimum:"1" maximum:"1000" doc:"Максимум одновременных IP на всех нодах в режиме bound (в режиме online игнорируется). Не передан — без изменений (у нового тарифа — без лимита); снять лимит — clear_ip_limit"`
+	ClearIPLimit  bool          `json:"clear_ip_limit,omitempty" doc:"Снять лимит одновременных IP (без ограничения)"`
 	SpeedLimit    *int64        `json:"speed_limit,omitempty" minimum:"1" maximum:"100000" doc:"Скорость, Мбит/с в каждую сторону; не передана — без ограничения"`
 	ResetStrategy string        `json:"reset_strategy" enum:"none,month_start,period" default:"none"`
 	BillingDay    *int64        `json:"billing_day,omitempty" minimum:"1" maximum:"31" doc:"Срок до этого числа месяца: месяц = от дня оплаты до дня оплаты"`
@@ -275,14 +278,14 @@ func (h *handlers) createTariff(ctx context.Context, in *tariffInput) (*tariffOu
 		if err := lockTariffGroup(ctx, q, b.GroupID); err != nil {
 			return err
 		}
-		place, err := tariffSort(ctx, q, 0, b.Sort)
+		place, _, err := tariffSort(ctx, q, 0, b.Sort)
 		if err != nil {
 			return err
 		}
 		t, err = q.CreateTariff(ctx, db.CreateTariffParams{Name: strings.TrimSpace(b.Name), TrafficLimit: domain.NullInt(b.TrafficLimit),
 			DurationDays: first.Days, DeviceLimit: domain.NullInt(b.DeviceLimit), ResetStrategy: b.ResetStrategy, PriceLabel: b.PriceLabel,
 			Sort: place, CreatedAt: h.d.Now().Unix(), BillingDay: domain.NullInt(b.BillingDay), PriceStars: first.PriceStars, PriceRub: first.PriceRub, OnSale: domain.Flag(b.OnSale),
-			SpeedLimit: domain.NullInt(b.SpeedLimit), Description: description})
+			SpeedLimit: domain.NullInt(b.SpeedLimit), Description: description, IpLimit: tariffIPLimit(b, sql.NullInt64{})})
 		if err != nil {
 			return err
 		}
@@ -319,7 +322,10 @@ func (h *handlers) updateTariff(ctx context.Context, in *tariffUpdateInput) (*ta
 		if err := lockTariffGroup(ctx, q, b.GroupID); err != nil {
 			return err
 		}
-		place, err := tariffSort(ctx, q, in.ID, b.Sort)
+		// tariffSort locks the tariff row FOR NO KEY UPDATE until the transaction ends, so
+		// cur holds the latest committed sort and ip_limit (and later policies) without racing
+		// a concurrent reorder or edit.
+		place, cur, err := tariffSort(ctx, q, in.ID, b.Sort)
 		if err != nil {
 			return err
 		}
@@ -342,7 +348,7 @@ func (h *handlers) updateTariff(ctx context.Context, in *tariffUpdateInput) (*ta
 		t, err = q.UpdateTariff(ctx, db.UpdateTariffParams{Name: strings.TrimSpace(b.Name), TrafficLimit: domain.NullInt(b.TrafficLimit),
 			DurationDays: first.Days, DeviceLimit: domain.NullInt(b.DeviceLimit), ResetStrategy: b.ResetStrategy, PriceLabel: b.PriceLabel,
 			Sort: place, BillingDay: domain.NullInt(b.BillingDay), PriceStars: first.PriceStars, PriceRub: first.PriceRub, OnSale: domain.Flag(b.OnSale), ID: in.ID,
-			SpeedLimit: domain.NullInt(b.SpeedLimit), Description: description})
+			SpeedLimit: domain.NullInt(b.SpeedLimit), Description: description, IpLimit: tariffIPLimit(b, cur.IpLimit)})
 		if err != nil {
 			return err
 		}
@@ -373,19 +379,38 @@ func (h *handlers) updateTariff(ctx context.Context, in *tariffUpdateInput) (*ta
 	return h.tariffOut(ctx, t)
 }
 
-// tariffSort is the place on the list a body gives the tariff id (0: a new one): the place it
-// names; without one, a new tariff goes last, and one that is there keeps its own, held until
-// the transaction ends so that an order saved meanwhile is not written over. Two tariffs made
-// at the same moment may share a place: the list breaks the tie by id, the order they came in.
-func tariffSort(ctx context.Context, q *db.Queries, id int64, body *int64) (int64, error) {
-	if body != nil {
-		return *body, nil
+// tariffIPLimit resolves the tariff's ip_limit from b: clear_ip_limit removes it, an explicit
+// value sets it, and leaving both out keeps existing (unlimited on a new tariff).
+func tariffIPLimit(b tariffBody, existing sql.NullInt64) sql.NullInt64 {
+	if b.ClearIPLimit {
+		return sql.NullInt64{}
 	}
+	if b.IPLimit != nil {
+		return domain.NullInt(b.IPLimit)
+	}
+	return existing
+}
+
+// tariffSort is the place on the list a body gives the tariff id (0: a new one), together
+// with the locked row when id > 0: for an existing tariff it holds FOR NO KEY UPDATE on the
+// row until the transaction ends so omitted sort, ip_limit, or policies cannot race a
+// concurrent reorder or edit; for a new tariff without sort it goes last.
+func tariffSort(ctx context.Context, q *db.Queries, id int64, body *int64) (int64, db.Tariff, error) {
 	if id > 0 {
-		return q.LockTariffSort(ctx, id)
+		cur, err := q.LockTariff(ctx, id)
+		if err != nil {
+			return 0, db.Tariff{}, err
+		}
+		if body != nil {
+			return *body, cur, nil
+		}
+		return cur.Sort, cur, nil
+	}
+	if body != nil {
+		return *body, db.Tariff{}, nil
 	}
 	last, err := q.MaxTariffSort(ctx)
-	return last + 1, err
+	return last + 1, db.Tariff{}, err
 }
 
 // setTariffMode writes the mode the body names on the tariff t (just written) and in t; an

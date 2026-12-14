@@ -33,6 +33,7 @@ export function tariffSummary(tr: Tariff): string {
     tr.traffic_limit != null ? bytes(tr.traffic_limit) : t("users.unlimited"),
     tariffTerm(tr),
     tr.device_limit != null ? t(modeOf(tr) === "online" ? "deviceMode.shortOnline" : "userDrawer.devicesShort", { n: tr.device_limit }) : t("tariffs.devicesUnlimitedShort"),
+    ...(modeOf(tr) === "bound" && tr.ip_limit != null && tr.ip_limit !== tr.device_limit ? [t("tariffs.ipLimitShort", { n: tr.ip_limit })] : []),
     ...(tr.speed_limit != null ? [t("tariffs.speedShort", { n: tr.speed_limit })] : []),
   ];
   return parts.join(" · ");

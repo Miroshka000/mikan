@@ -45,6 +45,22 @@ export function DevicesSection({ u }: { u: User }) {
             onChange={(m) => update.mutate({ id: u.id, body: { device_mode: m } }, { onError: (e) => toast.error(errorText(e)) })}
           />
         ) : null}
+        {modeOf(u) === "bound" ? (
+          <div>
+            <LimitPicker
+              label={t("userDrawer.ipLimit")}
+              value={u.ip_limit}
+              presets={[1, 2, 3, 5, 10]}
+              min={1}
+              max={1000}
+              busy={update.isPending}
+              onChange={(n, done) =>
+                update.mutate({ id: u.id, body: n === null ? { ip_unlimited: true } : { ip_limit: n } }, { onSuccess: done, onError: (e) => toast.error(errorText(e)) })
+              }
+            />
+            <p className="mt-1.5 text-xs text-[var(--ink-500)]">{t("userDrawer.ipLimitHint")}</p>
+          </div>
+        ) : null}
       </div>
       <BoundDevices u={u} />
       <OnlineNow u={u} />

@@ -3945,6 +3945,13 @@
             "minimum": 1,
             "type": "integer"
           },
+          "ip_limit": {
+            "description": "Одновременных IP в режиме bound; 0 — без лимита; не передан — как в тарифе",
+            "format": "int64",
+            "maximum": 1000,
+            "minimum": 0,
+            "type": "integer"
+          },
           "name": {
             "maxLength": 100,
             "minLength": 1,
@@ -4030,6 +4037,13 @@
             "description": "Своя группа клиента; не передана — группа тарифа",
             "format": "int64",
             "minimum": 1,
+            "type": "integer"
+          },
+          "ip_limit": {
+            "description": "Одновременных IP в режиме bound; 0 — без лимита; не передан — как в тарифе",
+            "format": "int64",
+            "maximum": 1000,
+            "minimum": 0,
             "type": "integer"
           },
           "name_pattern": {
@@ -11803,6 +11817,17 @@
             },
             "type": "array"
           },
+          "ip_limit": {
+            "description": "Лимит одновременных IP на всех нодах в режиме bound",
+            "format": "int64",
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "ip_unlimited": {
+            "description": "Снять лимит одновременных IP",
+            "type": "boolean"
+          },
           "name": {
             "maxLength": 100,
             "minLength": 1,
@@ -13727,7 +13752,7 @@
             ]
           },
           "device_mode": {
-            "description": "Как считается лимит устройств: bound: привязанные устройства, online: любое число устройств, считаются только одновременно онлайн",
+            "description": "Как считается лимит устройств: bound: привязанные устройства (места), online: любое число устройств, считаются только одновременно онлайн",
             "enum": [
               "bound",
               "online"
@@ -13780,6 +13805,14 @@
               "type": "integer"
             },
             "type": "array"
+          },
+          "ip_limit": {
+            "description": "Лимит одновременных IP в режиме bound; null — без ограничения по IP (в режиме online не используется)",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "legacy": {
             "$ref": "#/components/schemas/LegacyLinks",
@@ -13949,6 +13982,7 @@
           "total_down",
           "device_limit",
           "device_mode",
+          "ip_limit",
           "speed_limit",
           "reset_strategy",
           "resets_at",
@@ -17644,6 +17678,10 @@
             ],
             "type": "string"
           },
+          "clear_ip_limit": {
+            "description": "Снять лимит одновременных IP (без ограничения)",
+            "type": "boolean"
+          },
           "description": {
             "description": "Текст для покупателей, виден в боте и Mini App рядом со строкой из лимитов: чем тариф отличается, когда лимиты этого не показывают («с белыми списками»). Простой текст до 300 символов и до 5 строк; не передан или пустой — только строка из лимитов",
             "type": "string"
@@ -17685,6 +17723,13 @@
             "description": "Группа для клиентов тарифа без своей группы; 0 — никакой. Не передан — без изменений (у нового тарифа — никакой). Действует сразу на всех клиентов тарифа",
             "format": "int64",
             "minimum": 0,
+            "type": "integer"
+          },
+          "ip_limit": {
+            "description": "Максимум одновременных IP на всех нодах в режиме bound (в режиме online игнорируется). Не передан — без изменений (у нового тарифа — без лимита); снять лимит — clear_ip_limit",
+            "format": "int64",
+            "maximum": 1000,
+            "minimum": 1,
             "type": "integer"
           },
           "name": {
@@ -17840,6 +17885,14 @@
             "format": "int64",
             "type": "integer"
           },
+          "ip_limit": {
+            "description": "Лимит одновременных IP в режиме bound; null — без ограничения по IP (в режиме online не используется)",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "name": {
             "type": "string"
           },
@@ -17930,6 +17983,7 @@
           "duration_days",
           "device_limit",
           "device_mode",
+          "ip_limit",
           "speed_limit",
           "reset_strategy",
           "billing_day",
@@ -19262,6 +19316,13 @@
             "minimum": 1,
             "type": "integer"
           },
+          "ip_limit": {
+            "description": "Одновременных IP в режиме bound; 0 — без лимита; не передан — как в тарифе",
+            "format": "int64",
+            "maximum": 1000,
+            "minimum": 0,
+            "type": "integer"
+          },
           "name": {
             "maxLength": 60,
             "minLength": 1,
@@ -19350,6 +19411,14 @@
             "format": "int64",
             "type": "integer"
           },
+          "ip_limit": {
+            "description": "Одновременных IP в режиме bound; 0 — без лимита; null — как в тарифе",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "name": {
             "type": "string"
           },
@@ -19412,6 +19481,7 @@
           "tariff_id",
           "traffic_limit",
           "device_limit",
+          "ip_limit",
           "speed_limit",
           "term_days",
           "starts_on_connect",
@@ -19462,7 +19532,7 @@
             ]
           },
           "device_mode": {
-            "description": "Как считается лимит устройств: bound: привязанные устройства, online: любое число устройств, считаются только одновременно онлайн",
+            "description": "Как считается лимит устройств: bound: привязанные устройства (места), online: любое число устройств, считаются только одновременно онлайн",
             "enum": [
               "bound",
               "online"
@@ -19515,6 +19585,14 @@
               "type": "integer"
             },
             "type": "array"
+          },
+          "ip_limit": {
+            "description": "Лимит одновременных IP в режиме bound; null — без ограничения по IP (в режиме online не используется)",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "legacy": {
             "$ref": "#/components/schemas/LegacyLinks",
@@ -19670,6 +19748,7 @@
           "total_down",
           "device_limit",
           "device_mode",
+          "ip_limit",
           "speed_limit",
           "reset_strategy",
           "resets_at",

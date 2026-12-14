@@ -173,10 +173,8 @@ func userPolicy(u db.User, grants int64, name string, seq int64, now time.Time, 
 	// keeps the groups with traffic of their own left.
 	state := domain.State(u, grants, now)
 	p := nodeapi.Policy{Slot: name, Allowed: domain.CanConnect(state) || state == domain.StateLimited, BaseSeq: seq, OtherIPs: otherIPs,
-		QuotaRemaining: model.TrafficLeft(u.TrafficLimit, u.UsedUp+u.UsedDown, grants)}
-	if u.DeviceLimit.Valid {
-		p.DeviceLimit = int(u.DeviceLimit.Int64)
-	}
+		QuotaRemaining: model.TrafficLeft(u.TrafficLimit, u.UsedUp+u.UsedDown, grants),
+		DeviceLimit:    domain.EffectiveIPLimit(u)}
 	if u.SpeedLimit.Valid {
 		p.SpeedMbps = int(u.SpeedLimit.Int64)
 	}

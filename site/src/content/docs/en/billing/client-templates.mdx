@@ -18,7 +18,7 @@ A batch is made whole or not at all. If even one of its names belongs to another
 
 The **plan** sets the term, the traffic, the device limit and the speed. Over it, the **Own values over the plan** block sets your own:
 
-- **traffic per period**, **devices**, **speed** and **term**: as in the plan (the button says how much that is), none (∞) or a value of your own;
+- **traffic per period**, **devices**, **IP limit** (for plans in bound mode), **speed** and **term**: as in the plan (the button says how much that is), none (∞) or a value of your own;
 - **term from the first connection**: until the client connects the term stands still, handy when the links are handed out in advance.
 
 The **Folder, group and tags** block says where the clients go: a folder (only the order of the list), a [client group](/mikan/en/billing/groups/) (it decides which servers and addresses the client sees; without one, the plan's group), tags separated by commas (clients can be found by them in the list) and a note.
@@ -46,5 +46,5 @@ A template only fills the form: the clients made from it keep nothing of it, and
 ## API
 
 - `GET`, `POST /api/v1/user-templates`, `PUT`, `DELETE /api/v1/user-templates/{id}`: the templates. In a template a limit or a term of `null` means as in the plan, `0` none or never ending.
-- `POST /api/v1/users/batch`: a batch with `count`, `name_pattern`, `start` and what each client gets (`tariff_id`, `traffic_limit`, `device_limit`, `speed_limit`, `term_days`, `starts_on_connect`, `folder_id`, `group_id`, `tags`, `note`; a field left out comes from the plan). It answers the clients made, with `sub_url`. A taken name answers `409 user_names_taken` with the first taken names; a support operator who is not shown the clients gets `403 support_denied`. `template_id` goes to the activity log only.
+- `POST /api/v1/users/batch`: a batch with `count`, `name_pattern`, `start` and what each client gets (`tariff_id`, `traffic_limit`, `device_limit`, `ip_limit`, `speed_limit`, `term_days`, `starts_on_connect`, `folder_id`, `group_id`, `tags`, `note`; a field left out comes from the plan). It answers the clients made, with `sub_url`. A taken name answers `409 user_names_taken` with the first taken names; a support operator who is not shown the clients gets `403 support_denied`. `template_id` goes to the activity log only.
 - `POST /api/v1/users` takes the same fields of what the client gets, for one client.
