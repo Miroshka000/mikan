@@ -26,6 +26,8 @@ export const MAX_RULE_ENTRIES = 1000;
 export const MAX_NODE_PROFILES = 16;
 /** The members of a group at most (domain.MaxGroupMembers). */
 export const MAX_GROUP_MEMBERS = 32;
+/** The characters of a name at most: a profile's, a rule's, a group's, a proxy's (domain.MaxRoutingName). */
+const MAX_NAME = 64;
 
 // ---------- lists typed one entry a line ----------
 
@@ -296,6 +298,25 @@ export function groupForm(g?: Group): GroupForm {
     enabled: g?.enabled ?? true,
   };
 }
+
+/**
+ * A name no other one has, for a copy: the original's, else with -2, -3… after it, as the
+ * panel names a protocol's copy. The name gives way to the number, so the whole stays within
+ * MAX_NAME characters.
+ */
+export function freeName(name: string, taken: readonly string[]): string {
+  const used = new Set(taken);
+  const chars = [...name];
+  let out = name;
+  for (let n = 2; used.has(out); n++) {
+    const tail = `-${n}`;
+    out = chars.slice(0, MAX_NAME - tail.length).join("") + tail;
+  }
+  return out;
+}
+
+/** A new group's form as a copy of group g: all it has, under a name none of the groups has. */
+export const groupCopy = (g: Group, groups: readonly Pick<Group, "name">[]): GroupForm => ({ ...groupForm(g), name: freeName(g.name, groups.map((x) => x.name)) });
 
 /** Which numbers of a group's form are wrong: the interval (0 is the default, else 30 s to a day), the tolerance of url-test. */
 export function groupNumbers(f: GroupForm): { interval: boolean; tolerance: boolean } {

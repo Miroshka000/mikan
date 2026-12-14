@@ -16,7 +16,7 @@ import { t } from "../../../i18n";
 import { onFormError } from "../../../lib/fields";
 import type { RoutingAddress } from "../../search";
 import { openedOf, useDrawerForm } from "./drawer-form";
-import type { Profile } from "./model";
+import type { Profile, Rule } from "./model";
 import { useRoutingNames } from "./names";
 import { RemoveConfirm } from "./parts";
 import { RuleDrawer } from "./rule-drawer";
@@ -105,12 +105,13 @@ function AssignedLine({ profile, names, onNodes }: { profile: Profile; names: Na
 }
 
 function ProfilePanel({ profile, names, address, go, onEdit, onRemove }: { profile: Profile; names: Names; address: RoutingAddress; go: Go; onEdit: () => void; onRemove: () => void }) {
-  const [adding, setAdding] = useState(false);
+  // A rule being added: a new one, or a copy of one ({ copy }); null while none is.
+  const [adding, setAdding] = useState<{ copy?: Rule } | null>(null);
   // A rule named in the address opens its form: the topology's and the route test's way in.
   const opened = address.rule === undefined ? undefined : profile.rules.find((r) => r.id === address.rule);
   const actions = (
     <div className="flex items-center gap-1">
-      <Button size="sm" variant="primary" onClick={() => setAdding(true)}>
+      <Button size="sm" variant="primary" onClick={() => setAdding({})}>
         <Plus size={16} aria-hidden /> {t("serverRouting.rules.add")}
       </Button>
       <button type="button" className="icon-btn" aria-label={t("serverRouting.profiles.edit", { name: profile.name })} title={t("serverRouting.profiles.edit", { name: profile.name })} onClick={onEdit}>
@@ -125,14 +126,19 @@ function ProfilePanel({ profile, names, address, go, onEdit, onRemove }: { profi
     <section className="card glass min-w-0">
       <CardHead title={profile.name} sub={profile.description || undefined} aside={actions} />
       <AssignedLine profile={profile} names={names} onNodes={() => go({ rtab: "nodes" })} />
-      <RuleList profile={profile} names={names} onEdit={(r) => go({ profile: profile.id, rule: r.id })} />
+      <RuleList profile={profile} names={names} onEdit={(r) => go({ profile: profile.id, rule: r.id })} onCopy={(r) => setAdding({ copy: r })} />
       <RuleDrawer
         profile={profile}
         rule={opened}
-        open={adding || opened !== undefined}
+        copy={adding?.copy}
+        open={adding !== null || opened !== undefined}
         onClose={() => {
-          setAdding(false);
+          setAdding(null);
           if (opened) go({ profile: profile.id });
+        }}
+        onAdded={(r) => {
+          // A copy sent to another profile: that profile is shown, with the copy last.
+          if (r.profile_id !== profile.id) go({ profile: r.profile_id });
         }}
       />
     </section>

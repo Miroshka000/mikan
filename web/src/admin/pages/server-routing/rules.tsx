@@ -3,7 +3,7 @@
 // meanwhile on the server (routing_rule_order_mismatch) is read again and said so. A row is
 // what the rule takes, where it sends it and its switch.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, Pencil, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Copy, Pencil, Trash2 } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { ApiError, errorText } from "../../../api/client";
 import { qk, routingActions, useRoutingMutation } from "../../../api/hooks";
@@ -94,7 +94,7 @@ function useRuleMoves(profile: Profile, byId: ReadonlyMap<number, Rule>) {
   return { ids, saved, said, pending: order.isPending, reorder, drop, move };
 }
 
-export function RuleList({ profile, names, onEdit }: { profile: Profile; names: Names; onEdit: (r: Rule) => void }) {
+export function RuleList({ profile, names, onEdit, onCopy }: { profile: Profile; names: Names; onEdit: (r: Rule) => void; onCopy: (r: Rule) => void }) {
   const byId = useMemo(() => new Map(profile.rules.map((r) => [r.id, r])), [profile.rules]);
   const moves = useRuleMoves(profile, byId);
   const { ids, pending } = moves;
@@ -118,6 +118,7 @@ export function RuleList({ profile, names, onEdit }: { profile: Profile; names: 
               onMove={(step) => moves.move(i, step)}
               onSwitch={(enabled) => switching.mutate({ rule: r, enabled })}
               onEdit={() => onEdit(r)}
+              onCopy={() => onCopy(r)}
               onRemove={() => setRemoving(r)}
             />
           ) : null;
@@ -141,10 +142,11 @@ type RowProps = {
   onMove: (step: -1 | 1) => void;
   onSwitch: (enabled: boolean) => void;
   onEdit: () => void;
+  onCopy: () => void;
   onRemove: () => void;
 };
 
-function RuleRow({ rule, place, names, canUp, canDown, switching, onMove, onSwitch, onEdit, onRemove }: RowProps) {
+function RuleRow({ rule, place, names, canUp, canDown, switching, onMove, onSwitch, onEdit, onCopy, onRemove }: RowProps) {
   const name = ruleName(rule, place);
   return (
     <div className="rt-rule" data-off={!rule.enabled || undefined}>
@@ -166,6 +168,9 @@ function RuleRow({ rule, place, names, canUp, canDown, switching, onMove, onSwit
         </button>
         <button type="button" className="icon-btn" aria-label={t("serverRouting.rules.edit", { name })} title={t("serverRouting.rules.edit", { name })} onClick={onEdit}>
           <Pencil size={16} aria-hidden />
+        </button>
+        <button type="button" className="icon-btn" aria-label={t("serverRouting.rules.copy", { name })} title={t("serverRouting.rules.copy", { name })} onClick={onCopy}>
+          <Copy size={16} aria-hidden />
         </button>
         <button type="button" className="icon-btn" aria-label={t("serverRouting.rules.delete", { name })} title={t("serverRouting.rules.delete", { name })} onClick={onRemove}>
           <Trash2 size={16} aria-hidden />
