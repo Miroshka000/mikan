@@ -4295,6 +4295,7 @@
     "give": "Support",
     "any": "Support without a goal",
     "all": "All goals",
+    "comment": "Donations for every goal go through one link. In the comment to your donation (the Message field in Tribute), write which goal it is for.",
     "progress": "{title}: {raised} of {target} raised"
   },
   "sub": {
