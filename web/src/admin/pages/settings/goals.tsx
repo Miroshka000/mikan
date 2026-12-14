@@ -58,6 +58,8 @@ export function GoalsCard() {
           );
         })}
       </ul>
+      {/* Every goal takes money through the one link: the donor names the goal in the comment. */}
+      {active.some((g) => g.status === "open") ? <p className="mt-3 text-xs text-[var(--ink-500)]">{t("goals.comment")}</p> : null}
       <div className="form-actions">
         <a className="link-btn form-actions-note inline-flex items-center gap-1 text-[13px]" href={goalsPage(lang)} target="_blank" rel="noopener noreferrer">
           {t("goals.all")} <ExternalLink size={14} aria-hidden />

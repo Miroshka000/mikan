@@ -8,25 +8,25 @@
         "ru": "Перенос панели на новый сервер одной командой: клиенты, тарифы, ноды и настройки переезжают, ссылки подписок продолжают работать.",
         "en": "Move the panel to a new server with one command: clients, plans, nodes and settings come along, subscription links keep working."
       },
-      "target": 100, "raised": 31, "currency": "USD", "status": "done", "version": "0.5.3.0", "url": "https://t.me/tribute/app?startapp=g6qS"
+      "target": 100, "raised": 31, "currency": "USD", "status": "done", "version": "0.5.3.0"
     },
     {
       "id": "external-subs",
       "title": {"ru": "Внешние подписки как ноды", "en": "External subscriptions as nodes"},
       "about": {
-        "ru": "Добавить чужую подписку по ссылке: панель сама подтягивает её серверы, обновляет их и раздаёт клиентам под вашим названием. Для перепродажи.",
-        "en": "Add someone else's subscription by link: the panel pulls its servers, keeps them updated and hands them to your clients under your name. For resellers."
+        "ru": "Добавить чужую подписку по ссылке: панель сама подтягивает её серверы, обновляет их и раздаёт клиентам под вашим названием. Для перепродажи. При донате напишите название цели в комментарии (поле «Сообщение» в Tribute).",
+        "en": "Add someone else's subscription by link: the panel pulls its servers, keeps them updated and hands them to your clients under your name. For resellers. When you donate, write the goal's name in the comment (the Message field in Tribute)."
       },
-      "target": 300, "raised": 0, "currency": "USD", "status": "open", "url": "https://t.me/tribute/app?startapp=g6qT"
+      "target": 300, "raised": 0, "currency": "USD", "status": "open"
     },
     {
       "id": "admin-bot",
       "title": {"ru": "Админ-бот в Telegram", "en": "Admin bot in Telegram"},
       "about": {
-        "ru": "Команда /admin в боте: клиенты, подписки, устройства и ноды прямо из Telegram, без входа в панель.",
-        "en": "An /admin command in the bot: clients, subscriptions, devices and nodes right from Telegram, without opening the panel."
+        "ru": "Команда /admin в боте: клиенты, подписки, устройства и ноды прямо из Telegram, без входа в панель. При донате напишите название цели в комментарии (поле «Сообщение» в Tribute).",
+        "en": "An /admin command in the bot: clients, subscriptions, devices and nodes right from Telegram, without opening the panel. When you donate, write the goal's name in the comment (the Message field in Tribute)."
       },
-      "target": 200, "raised": 5, "currency": "USD", "status": "open", "url": "https://t.me/tribute/app?startapp=g6qU"
+      "target": 200, "raised": 5, "currency": "USD", "status": "open"
     },
     {
       "id": "device-addon",
@@ -35,7 +35,7 @@
         "ru": "Клиент сам докупает +1 устройство к подписке в боте и Mini App, без продления тарифа.",
         "en": "A client buys one more device for the subscription in the bot and the Mini App, without renewing the plan."
       },
-      "target": 50, "raised": 0, "currency": "USD", "status": "done", "version": "0.5.1.1", "url": "https://t.me/tribute/app?startapp=g6qV"
+      "target": 50, "raised": 0, "currency": "USD", "status": "done", "version": "0.5.1.1"
     },
     {
       "id": "utm",
@@ -44,16 +44,16 @@
         "ru": "Ссылки на бота с меткой кампании и статистика: сколько людей пришло, купило и продлило по каждой рекламе.",
         "en": "Bot links tagged by campaign, with stats: how many came, bought and renewed from each ad."
       },
-      "target": 50, "raised": 0, "currency": "USD", "status": "done", "version": "0.5.1.1", "url": "https://t.me/tribute/app?startapp=g6qW"
+      "target": 50, "raised": 0, "currency": "USD", "status": "done", "version": "0.5.1.1"
     },
     {
       "id": "grace-access",
       "title": {"ru": "День на продление", "en": "A day to renew"},
       "about": {
-        "ru": "После окончания подписки клиент ещё сутки может открыть Telegram через один сервер, чтобы продлить её в боте.",
-        "en": "After the subscription ends, a client keeps Telegram on one server for a day to renew it in the bot."
+        "ru": "После окончания подписки клиент ещё сутки может открыть Telegram через один сервер, чтобы продлить её в боте. При донате напишите название цели в комментарии (поле «Сообщение» в Tribute).",
+        "en": "After the subscription ends, a client keeps Telegram on one server for a day to renew it in the bot. When you donate, write the goal's name in the comment (the Message field in Tribute)."
       },
-      "target": 50, "raised": 4, "currency": "USD", "status": "open", "url": "https://t.me/tribute/app?startapp=g6qX"
+      "target": 50, "raised": 4, "currency": "USD", "status": "open"
     },
     {
       "id": "sub-domain",
@@ -62,7 +62,7 @@
         "ru": "Отдельный домен или поддомен для ссылок подписки, отдельно от панели и серверов. Ссылки не меняются при переезде панели.",
         "en": "A separate domain or subdomain for subscription links, apart from the panel and the servers. Links stay the same when the panel moves."
       },
-      "target": 50, "raised": 10, "currency": "USD", "status": "done", "version": "0.5.1.1", "url": "https://t.me/tribute/app?startapp=g6qY"
+      "target": 50, "raised": 10, "currency": "USD", "status": "done", "version": "0.5.1.1"
     },
     {
       "id": "node-clients",
@@ -71,7 +71,7 @@
         "ru": "Кто подключается через ноду, когда был последний раз и сколько трафика. И наоборот: в карточке клиента его ноды и трафик на каждой.",
         "en": "Who connects through a node, when they were last seen and how much traffic. And the other way round: a client's nodes and traffic on each."
       },
-      "target": 50, "raised": 0, "currency": "USD", "status": "done", "version": "0.5.3.0", "url": "https://t.me/tribute/app?startapp=g6r1"
+      "target": 50, "raised": 0, "currency": "USD", "status": "done", "version": "0.5.3.0"
     },
     {
       "id": "inbound-copy",
@@ -80,7 +80,7 @@
         "ru": "Скопировать настроенный протокол на ту же или другую ноду и поменять только порт или SNI, не настраивая всё заново.",
         "en": "Copy a set-up protocol to the same or another node and change only the port or SNI, without setting it all up again."
       },
-      "target": 50, "raised": 0, "currency": "USD", "status": "done", "version": "0.5.1.1", "url": "https://t.me/tribute/app?startapp=g6r0"
+      "target": 50, "raised": 0, "currency": "USD", "status": "done", "version": "0.5.1.1"
     },
     {
       "id": "inbound-order",
@@ -89,97 +89,97 @@
         "ru": "Одно окно со всеми подключениями, которые получают клиенты, и их порядок перетаскиванием. Например, сгруппировать по стране выхода.",
         "en": "One screen with every connection clients get, ordered by dragging. For example, grouped by exit country."
       },
-      "target": 50, "raised": 0, "currency": "USD", "status": "done", "version": "0.5.3.0", "url": "https://t.me/tribute/app?startapp=g6r2"
+      "target": 50, "raised": 0, "currency": "USD", "status": "done", "version": "0.5.3.0"
     },
     {
       "id": "pay-demo",
       "title": {"ru": "Демо-режим оплаты", "en": "Payment demo mode"},
       "about": {
-        "ru": "Платёжные системы при подключении проверяют, как в боте устроены тарифы и оплата. Демо-режим показывает тарифы, цены и порядок оплаты заранее, а кнопка оплаты честно пишет, что оплата скоро заработает.",
-        "en": "Payment systems check how plans and payment work in the bot before they connect it. The demo mode shows the plans, prices and payment steps in advance, and the pay button says plainly that payment is coming soon."
+        "ru": "Платёжные системы при подключении проверяют, как в боте устроены тарифы и оплата. Демо-режим показывает тарифы, цены и порядок оплаты заранее, а кнопка оплаты честно пишет, что оплата скоро заработает. При донате напишите название цели в комментарии (поле «Сообщение» в Tribute).",
+        "en": "Payment systems check how plans and payment work in the bot before they connect it. The demo mode shows the plans, prices and payment steps in advance, and the pay button says plainly that payment is coming soon. When you donate, write the goal's name in the comment (the Message field in Tribute)."
       },
-      "target": 50, "raised": 0, "currency": "USD", "status": "open", "url": "https://t.me/tribute/app?startapp=g6r3"
+      "target": 50, "raised": 0, "currency": "USD", "status": "open"
     },
     {
       "id": "ai-key",
       "title": {"ru": "Ключ для ИИ-агента", "en": "A key for AI agents"},
       "about": {
-        "ru": "Отдельный уровень доступа к API, при котором ИИ не может удалить или сломать важное, и MCP-сервер для подключения к ChatGPT и другим агентам.",
-        "en": "A separate API access level that keeps an AI from deleting or breaking anything important, and an MCP server to connect ChatGPT and other agents."
+        "ru": "Отдельный уровень доступа к API, при котором ИИ не может удалить или сломать важное, и MCP-сервер для подключения к ChatGPT и другим агентам. При донате напишите название цели в комментарии (поле «Сообщение» в Tribute).",
+        "en": "A separate API access level that keeps an AI from deleting or breaking anything important, and an MCP server to connect ChatGPT and other agents. When you donate, write the goal's name in the comment (the Message field in Tribute)."
       },
-      "target": 50, "raised": 0, "currency": "USD", "status": "open", "url": "https://t.me/tribute/app?startapp=g6r4"
+      "target": 50, "raised": 0, "currency": "USD", "status": "open"
     },
     {
       "id": "support-tickets",
       "title": {"ru": "Тикеты поддержки", "en": "Support tickets"},
       "about": {
-        "ru": "Клиент пишет в поддержку прямо в Mini App или в боте, а вы отвечаете из админки: переписка по тикетам, статусы и уведомления.",
-        "en": "A client writes to support right in the Mini App or the bot, and you answer from the admin panel: conversations by ticket, statuses and notifications."
+        "ru": "Клиент пишет в поддержку прямо в Mini App или в боте, а вы отвечаете из админки: переписка по тикетам, статусы и уведомления. При донате напишите название цели в комментарии (поле «Сообщение» в Tribute).",
+        "en": "A client writes to support right in the Mini App or the bot, and you answer from the admin panel: conversations by ticket, statuses and notifications. When you donate, write the goal's name in the comment (the Message field in Tribute)."
       },
-      "target": 200, "raised": 0, "currency": "USD", "status": "open", "url": "https://t.me/tribute/app?startapp=g6rS"
+      "target": 200, "raised": 0, "currency": "USD", "status": "open"
     },
     {
       "id": "referrals",
       "title": {"ru": "Реферальная программа", "en": "Referral program"},
       "about": {
-        "ru": "Личная ссылка у каждого клиента: за приглашённых друзей, которые купили подписку, он получает бонусные дни.",
-        "en": "A personal link for every client: they get bonus days for each invited friend who buys a subscription."
+        "ru": "Личная ссылка у каждого клиента: за приглашённых друзей, которые купили подписку, он получает бонусные дни. При донате напишите название цели в комментарии (поле «Сообщение» в Tribute).",
+        "en": "A personal link for every client: they get bonus days for each invited friend who buys a subscription. When you donate, write the goal's name in the comment (the Message field in Tribute)."
       },
-      "target": 100, "raised": 10, "currency": "USD", "status": "open", "url": "https://t.me/tribute/app?startapp=g6rT"
+      "target": 100, "raised": 10, "currency": "USD", "status": "open"
     },
     {
       "id": "gift-subs",
       "title": {"ru": "Подарочные подписки", "en": "Gift subscriptions"},
       "about": {
-        "ru": "Оплатить доступ другому человеку в боте или Mini App и отправить ему ссылку-подарок, которую он активирует у себя.",
-        "en": "Pay for someone else's access in the bot or the Mini App and send them a gift link they activate on their own account."
+        "ru": "Оплатить доступ другому человеку в боте или Mini App и отправить ему ссылку-подарок, которую он активирует у себя. При донате напишите название цели в комментарии (поле «Сообщение» в Tribute).",
+        "en": "Pay for someone else's access in the bot or the Mini App and send them a gift link they activate on their own account. When you donate, write the goal's name in the comment (the Message field in Tribute)."
       },
-      "target": 100, "raised": 0, "currency": "USD", "status": "open", "url": "https://t.me/tribute/app?startapp=g6rU"
+      "target": 100, "raised": 0, "currency": "USD", "status": "open"
     },
     {
       "id": "status-page",
       "title": {"ru": "Страница статуса нод", "en": "Node status page"},
       "about": {
-        "ru": "Публичная страница: какие серверы работают сейчас и их аптайм за последние дни, чтобы клиенты сами видели, что происходит.",
-        "en": "A public page with the servers that work right now and their uptime over the last days, so clients see for themselves what is going on."
+        "ru": "Публичная страница: какие серверы работают сейчас и их аптайм за последние дни, чтобы клиенты сами видели, что происходит. При донате напишите название цели в комментарии (поле «Сообщение» в Tribute).",
+        "en": "A public page with the servers that work right now and their uptime over the last days, so clients see for themselves what is going on. When you donate, write the goal's name in the comment (the Message field in Tribute)."
       },
-      "target": 100, "raised": 0, "currency": "USD", "status": "open", "url": "https://t.me/tribute/app?startapp=g6rV"
+      "target": 100, "raised": 0, "currency": "USD", "status": "open"
     },
     {
       "id": "email",
       "title": {"ru": "Уведомления на почту", "en": "E-mail notifications"},
       "about": {
-        "ru": "Письма клиентам о сроке и трафике, о продлении и рассылки, как в боте, для тех, кто не пользуется Telegram.",
-        "en": "E-mails to clients about the term and traffic, renewals and broadcasts, as in the bot, for those who do not use Telegram."
+        "ru": "Письма клиентам о сроке и трафике, о продлении и рассылки, как в боте, для тех, кто не пользуется Telegram. При донате напишите название цели в комментарии (поле «Сообщение» в Tribute).",
+        "en": "E-mails to clients about the term and traffic, renewals and broadcasts, as in the bot, for those who do not use Telegram. When you donate, write the goal's name in the comment (the Message field in Tribute)."
       },
-      "target": 150, "raised": 0, "currency": "USD", "status": "open", "url": "https://t.me/tribute/app?startapp=g6rW"
+      "target": 150, "raised": 0, "currency": "USD", "status": "open"
     },
     {
       "id": "awg",
       "title": {"ru": "Протокол AmneziaWG", "en": "AmneziaWG protocol"},
       "about": {
-        "ru": "AmneziaWG (AWG) как протокол на нодах: WireGuard с маскировкой от блокировок, ключи создаются сами, как у остальных протоколов.",
-        "en": "AmneziaWG (AWG) as a protocol on the nodes: WireGuard disguised against blocking, with keys made automatically like for the other protocols."
+        "ru": "AmneziaWG (AWG) как протокол на нодах: WireGuard с маскировкой от блокировок, ключи создаются сами, как у остальных протоколов. При донате напишите название цели в комментарии (поле «Сообщение» в Tribute).",
+        "en": "AmneziaWG (AWG) as a protocol on the nodes: WireGuard disguised against blocking, with keys made automatically like for the other protocols. When you donate, write the goal's name in the comment (the Message field in Tribute)."
       },
-      "target": 200, "raised": 5, "currency": "USD", "status": "open", "url": "https://t.me/tribute/app?startapp=g6rX"
+      "target": 200, "raised": 5, "currency": "USD", "status": "open"
     },
     {
       "id": "vk-turn",
       "title": {"ru": "VK TURN proxy", "en": "VK TURN proxy"},
       "about": {
-        "ru": "Подключение через TURN-серверы звонков VK: трафик выглядит как обычный звонок и проходит там, где режут всё остальное.",
-        "en": "A connection through the TURN servers of VK calls: the traffic looks like an ordinary call and gets through where everything else is cut."
+        "ru": "Подключение через TURN-серверы звонков VK: трафик выглядит как обычный звонок и проходит там, где режут всё остальное. При донате напишите название цели в комментарии (поле «Сообщение» в Tribute).",
+        "en": "A connection through the TURN servers of VK calls: the traffic looks like an ordinary call and gets through where everything else is cut. When you donate, write the goal's name in the comment (the Message field in Tribute)."
       },
-      "target": 200, "raised": 10, "currency": "USD", "status": "open", "url": "https://t.me/tribute/app?startapp=g6rY"
+      "target": 200, "raised": 10, "currency": "USD", "status": "open"
     },
     {
       "id": "cascade-routes",
       "title": {"ru": "Маршруты каскадов в один клик", "en": "One-click cascade routes"},
       "about": {
-        "ru": "Заранее заданные цепочки нод и быстрое переключение: заблокировали ноду, выбираете другой маршрут одной кнопкой, без перенастройки протоколов.",
-        "en": "Chains of nodes set up in advance and a quick switch: when a node is blocked, pick another route with one button instead of reconfiguring protocols."
+        "ru": "Заранее заданные цепочки нод и быстрое переключение: заблокировали ноду, выбираете другой маршрут одной кнопкой, без перенастройки протоколов. При донате напишите название цели в комментарии (поле «Сообщение» в Tribute).",
+        "en": "Chains of nodes set up in advance and a quick switch: when a node is blocked, pick another route with one button instead of reconfiguring protocols. When you donate, write the goal's name in the comment (the Message field in Tribute)."
       },
-      "target": 50, "raised": 0, "currency": "USD", "status": "open", "url": "https://t.me/tribute/app?startapp=g6rZ"
+      "target": 50, "raised": 0, "currency": "USD", "status": "open"
     },
     {
       "id": "xray-auto",
@@ -188,25 +188,25 @@
         "ru": "Группа автовыбора со своим названием, как в Clash-приложениях, и для Happ, v2RayTun и других приложений на Xray: приложение само держит самый быстрый рабочий сервер.",
         "en": "An auto choice group with your own name, as in Clash apps, for Happ, v2RayTun and other Xray apps too: the app keeps the fastest working server by itself."
       },
-      "target": 50, "raised": 0, "currency": "USD", "status": "done", "version": "0.5.3.0", "url": "https://t.me/tribute/app?startapp=g6s0"
+      "target": 50, "raised": 0, "currency": "USD", "status": "done", "version": "0.5.3.0"
     },
     {
       "id": "auto-renew",
       "title": {"ru": "Автопродление подписки", "en": "Subscription auto-renewal"},
       "about": {
-        "ru": "Подписка продлевается сама: клиент один раз соглашается на автоплатёж, и в день окончания с карты (ЮKassa) или Stars (подписка Telegram) списывается оплата за следующий срок. Отключить можно в боте и Mini App.",
-        "en": "The subscription renews itself: the client agrees to autopay once, and on the last day the next term is charged to the card (YooKassa) or in Stars (a Telegram subscription). It can be turned off in the bot and the Mini App."
+        "ru": "Подписка продлевается сама: клиент один раз соглашается на автоплатёж, и в день окончания с карты (ЮKassa) или Stars (подписка Telegram) списывается оплата за следующий срок. Отключить можно в боте и Mini App. При донате напишите название цели в комментарии (поле «Сообщение» в Tribute).",
+        "en": "The subscription renews itself: the client agrees to autopay once, and on the last day the next term is charged to the card (YooKassa) or in Stars (a Telegram subscription). It can be turned off in the bot and the Mini App. When you donate, write the goal's name in the comment (the Message field in Tribute)."
       },
-      "target": 50, "raised": 0, "currency": "USD", "status": "open", "url": "https://t.me/tribute/app?startapp=g6ta"
+      "target": 50, "raised": 0, "currency": "USD", "status": "open"
     },
     {
       "id": "franchise",
       "title": {"ru": "Франшиза: свои реселлеры", "en": "Franchise: resellers of your own"},
       "about": {
-        "ru": "Дайте партнёру свою витрину на ваших серверах: его бот, бренд, тарифы и цены, а вы видите его продажи и получаете свою долю с каждой оплаты.",
-        "en": "Give a partner a shop of their own on your servers: their bot, brand, plans and prices, while you see their sales and take your share of every payment."
+        "ru": "Дайте партнёру свою витрину на ваших серверах: его бот, бренд, тарифы и цены, а вы видите его продажи и получаете свою долю с каждой оплаты. При донате напишите название цели в комментарии (поле «Сообщение» в Tribute).",
+        "en": "Give a partner a shop of their own on your servers: their bot, brand, plans and prices, while you see their sales and take your share of every payment. When you donate, write the goal's name in the comment (the Message field in Tribute)."
       },
-      "target": 150, "raised": 0, "currency": "USD", "status": "open", "url": "https://t.me/tribute/app?startapp=g6tb"
+      "target": 150, "raised": 0, "currency": "USD", "status": "open"
     },
     {
       "id": "vless-tls",
@@ -215,7 +215,7 @@
         "ru": "Протокол VLESS с обычным TLS и настоящим сертификатом домена вашей панели, как у обычного сайта. Ещё один вариант подключения рядом с REALITY.",
         "en": "VLESS with plain TLS and the real certificate of your panel domain, like any website. One more way to connect next to REALITY."
       },
-      "target": 10, "raised": 10, "currency": "USD", "status": "done", "version": "0.5.0.3", "url": "https://t.me/tribute/app?startapp=g6qZ"
+      "target": 10, "raised": 10, "currency": "USD", "status": "done", "version": "0.5.0.3"
     }
   ]
 }
