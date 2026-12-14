@@ -33,6 +33,7 @@ const t = {
 		status: { open: 'Идёт сбор', working: 'Собрано, в работе', done: 'Готово' },
 		give: 'Поддержать',
 		giveAny: 'Поддержать без цели',
+		comment: 'Донаты на все цели идут по одной ссылке. В комментарии к донату (поле «Сообщение» в Tribute) напишите, на какую цель отправляете деньги.',
 		doneIn: 'Вышло в',
 		doneTitle: 'Уже сделано на ваши деньги',
 		none: 'Сейчас открытых целей нет. Поддержать проект можно и так.',
@@ -43,6 +44,7 @@ const t = {
 		status: { open: 'Collecting', working: 'Collected, in work', done: 'Done' },
 		give: 'Support',
 		giveAny: 'Support without a goal',
+		comment: 'Donations for every goal go through one link. In the comment to your donation (the Message field in Tribute), write which goal it is for.',
 		doneIn: 'Shipped in',
 		doneTitle: 'Already made with your money',
 		none: 'No open goals right now. You can still support the project.',
@@ -89,6 +91,8 @@ const pct = (g: Goal) => Math.min(100, Math.round((g.raised / g.target) * 100));
 			))
 		}
 	</ul>
+	{/* Every goal takes money through the one link: the donor names the goal in the comment. */}
+	{active.some((g) => g.status === 'open') ? <p class="comment">{t.comment}</p> : null}
 	{compact ? null : <a class="any" href={goals.donate} rel="noopener" target="_blank">{t.giveAny}</a>}
 	{
 		!compact && done.length > 0 ? (
@@ -261,6 +265,15 @@ const pct = (g: Goal) => Math.min(100, Math.round((g.raised / g.target) * 100));
 	.none {
 		margin: 0;
 		color: var(--mk-muted);
+	}
+
+	.comment {
+		margin: 0;
+		padding: 0.75rem 1rem;
+		border-radius: var(--mk-radius);
+		background: var(--mk-accent-soft);
+		color: var(--mk-ink);
+		font-size: 0.9375rem;
 	}
 
 	.done h3 {
