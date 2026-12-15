@@ -11,6 +11,7 @@ import { renewsTraffic } from "../reset-rules";
 import { DeviceModePicker } from "../user/device-mode";
 import { ContentsSection } from "./drawer-contents";
 import { SaleSection } from "./drawer-sale";
+import { TariffBoostSection, TariffFUPSection } from "./drawer-speed";
 import { useTariffEditor, type TariffEditor } from "./drawer-state";
 import { DESCRIPTION_MAX, monthlyResetDay, termEnds } from "./model";
 
@@ -39,6 +40,8 @@ export function TariffDrawer({ tariff, open, onClose, onClosed }: { tariff: Tari
         <TermFields ed={ed} />
         <DeviceFields ed={ed} />
         <SpeedField ed={ed} />
+        <TariffFUPSection ed={ed} />
+        <TariffBoostSection ed={ed} />
         <PeriodFields ed={ed} />
         <ContentsSection ed={ed} />
         <SaleSection ed={ed} />

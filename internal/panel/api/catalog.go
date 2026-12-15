@@ -19,29 +19,31 @@ import (
 )
 
 type TariffView struct {
-	ID            int64         `json:"id"`
-	Name          string        `json:"name"`
-	TrafficLimit  *int64        `json:"traffic_limit" doc:"Байты; null — без лимита"`
-	DurationDays  int64         `json:"duration_days" doc:"0 — бессрочно"`
-	DeviceLimit   *int64        `json:"device_limit"`
-	DeviceMode    string        `json:"device_mode" enum:"bound,online" doc:"Как считается лимит устройств: bound: привязанные устройства (места), online: любое число устройств, считаются только одновременно онлайн"`
-	IPLimit       *int64        `json:"ip_limit" doc:"Лимит одновременных IP в режиме bound; null — без ограничения по IP (в режиме online не используется)"`
-	SpeedLimit    *int64        `json:"speed_limit" doc:"Мбит/с в каждую сторону; null — без ограничения"`
-	ResetStrategy string        `json:"reset_strategy" enum:"none,month_start,period"`
-	BillingDay    *int64        `json:"billing_day" doc:"День месяца, в который заканчивается срок; null — срок в днях"`
-	PriceLabel    string        `json:"price_label"`
-	Description   string        `json:"description" doc:"Текст для покупателей: чем тариф отличается, когда лимиты этого не показывают; до 300 символов, до 5 строк, пустой — только строка из лимитов"`
-	PriceStars    *int64        `json:"price_stars" doc:"Цена в Telegram Stars; null — не продаётся за Stars"`
-	PriceRub      *int64        `json:"price_rub" doc:"Цена в копейках (ЮKassa, CryptoBot); null — не продаётся за рубли"`
-	OnSale        bool          `json:"on_sale" doc:"Продаётся в боте и Mini App"`
-	Terms         []TermView    `json:"terms" doc:"Сроки, на которые продаётся тариф, по порядку; первый — тот же, что duration_days, price_stars и price_rub"`
-	ExtraDevices  ExtraDevices  `json:"extra_devices" doc:"Докупка устройств в боте и Mini App: цена одного и сколько можно докупить"`
-	Servers       ServersView   `json:"servers" doc:"Какие серверы входят в тариф: все или выбранные. Действует сразу на всех клиентов тарифа; клиент со своим списком протоколов в карточке остаётся при нём, клиент в группе со своими серверами видит серверы группы"`
-	GroupID       *int64        `json:"group_id" doc:"Группа, в которой клиенты тарифа без своей группы: покупатели и пробные попадают в неё сами; null — ни в какой"`
-	Pools         []PoolSetting `json:"pools" doc:"Как тариф держит каждую группу серверов; группа без настройки тарифа — в основном трафике. Режим и лимит действуют на новых клиентов, при продлении, смене тарифа и по «Применить к выданным подпискам»; закрытие и открытие группы действует сразу на всех клиентов тарифа"`
-	Gifts         []int64       `json:"gifts" doc:"Пакеты трафика в подарок при каждой оплате тарифа: покупке и продлении"`
-	Subscribers   int64         `json:"subscribers" doc:"Сколько подписок выдано на этом тарифе"`
-	Sort          int64         `json:"sort" doc:"Место в списке: по нему, затем по id тарифы идут в панели, в боте, Mini App и на сайте"`
+	ID            int64                     `json:"id"`
+	Name          string                    `json:"name"`
+	TrafficLimit  *int64                    `json:"traffic_limit" doc:"Байты; null — без лимита"`
+	DurationDays  int64                     `json:"duration_days" doc:"0 — бессрочно"`
+	DeviceLimit   *int64                    `json:"device_limit"`
+	DeviceMode    string                    `json:"device_mode" enum:"bound,online" doc:"Как считается лимит устройств: bound: привязанные устройства (места), online: любое число устройств, считаются только одновременно онлайн"`
+	IPLimit       *int64                    `json:"ip_limit" doc:"Лимит одновременных IP в режиме bound; null — без ограничения по IP (в режиме online не используется)"`
+	SpeedLimit    *int64                    `json:"speed_limit" doc:"Мбит/с в каждую сторону; null — без ограничения"`
+	FUP           *domain.FUPConfig         `json:"fup" doc:"Политика честного использования скорости (FUP); null — выключена"`
+	Boost         *domain.TariffBoostConfig `json:"boost" doc:"Автоматический буст скорости от тарифа; null — выключен"`
+	ResetStrategy string                    `json:"reset_strategy" enum:"none,month_start,period"`
+	BillingDay    *int64                    `json:"billing_day" doc:"День месяца, в который заканчивается срок; null — срок в днях"`
+	PriceLabel    string                    `json:"price_label"`
+	Description   string                    `json:"description" doc:"Текст для покупателей: чем тариф отличается, когда лимиты этого не показывают; до 300 символов, до 5 строк, пустой — только строка из лимитов"`
+	PriceStars    *int64                    `json:"price_stars" doc:"Цена в Telegram Stars; null — не продаётся за Stars"`
+	PriceRub      *int64                    `json:"price_rub" doc:"Цена в копейках (ЮKassa, CryptoBot); null — не продаётся за рубли"`
+	OnSale        bool                      `json:"on_sale" doc:"Продаётся в боте и Mini App"`
+	Terms         []TermView                `json:"terms" doc:"Сроки, на которые продаётся тариф, по порядку; первый — тот же, что duration_days, price_stars и price_rub"`
+	ExtraDevices  ExtraDevices              `json:"extra_devices" doc:"Докупка устройств в боте и Mini App: цена одного и сколько можно докупить"`
+	Servers       ServersView               `json:"servers" doc:"Какие серверы входят в тариф: все или выбранные. Действует сразу на всех клиентов тарифа; клиент со своим списком протоколов в карточке остаётся при нём, клиент в группе со своими серверами видит серверы группы"`
+	GroupID       *int64                    `json:"group_id" doc:"Группа, в которой клиенты тарифа без своей группы: покупатели и пробные попадают в неё сами; null — ни в какой"`
+	Pools         []PoolSetting             `json:"pools" doc:"Как тариф держит каждую группу серверов; группа без настройки тарифа — в основном трафике. Режим и лимит действуют на новых клиентов, при продлении, смене тарифа и по «Применить к выданным подпискам»; закрытие и открытие группы действует сразу на всех клиентов тарифа"`
+	Gifts         []int64                   `json:"gifts" doc:"Пакеты трафика в подарок при каждой оплате тарифа: покупке и продлении"`
+	Subscribers   int64                     `json:"subscribers" doc:"Сколько подписок выдано на этом тарифе"`
+	Sort          int64                     `json:"sort" doc:"Место в списке: по нему, затем по id тарифы идут в панели, в боте, Mini App и на сайте"`
 	// The tariff's own part of the lifecycle (domain.TariffLifecycle).
 	CarryOver       string `json:"carry_over" enum:"inherit,on,off" doc:"Перенос остатка трафика в новый период при продлении и переходе на этот тариф: inherit — как в правилах подписок, on — переносить, off — нет"`
 	StartsOnConnect bool   `json:"starts_on_connect" doc:"Срок новой подписки на этом тарифе начинается с первого подключения, а не с создания"`
@@ -122,7 +124,8 @@ type TermView struct {
 func viewTariff(t db.Tariff, terms []db.TariffTerm) TariffView {
 	v := TariffView{ID: t.ID, Name: t.Name, TrafficLimit: store.Int64Ptr(t.TrafficLimit),
 		DurationDays: t.DurationDays, DeviceLimit: store.Int64Ptr(t.DeviceLimit), DeviceMode: t.DeviceMode, IPLimit: store.Int64Ptr(t.IpLimit),
-		SpeedLimit: store.Int64Ptr(t.SpeedLimit), ResetStrategy: t.ResetStrategy, BillingDay: store.Int64Ptr(t.BillingDay), PriceLabel: t.PriceLabel, Description: t.Description, Sort: t.Sort,
+		SpeedLimit: store.Int64Ptr(t.SpeedLimit), FUP: domain.DecodeFUP(t.Fup), Boost: domain.DecodeTariffBoost(t.Boost),
+		ResetStrategy: t.ResetStrategy, BillingDay: store.Int64Ptr(t.BillingDay), PriceLabel: t.PriceLabel, Description: t.Description, Sort: t.Sort,
 		PriceStars: store.Int64Ptr(t.PriceStars), PriceRub: store.Int64Ptr(t.PriceRub), OnSale: t.OnSale != 0,
 		ExtraDevices: ExtraDevices{PriceStars: store.Int64Ptr(t.DevicePriceStars), PriceRub: store.Int64Ptr(t.DevicePriceRub), Max: t.DeviceExtraMax}}
 	for _, term := range domain.TariffTerms(t, terms) {
@@ -143,27 +146,31 @@ func (b termBody) term() domain.Term {
 
 // A tariff is sold for at most 12 terms: the maxItems tag of terms is the limit.
 type tariffBody struct {
-	Name          string        `json:"name" minLength:"1" maxLength:"60"`
-	TrafficLimit  *int64        `json:"traffic_limit,omitempty" minimum:"1"`
-	DurationDays  int64         `json:"duration_days" minimum:"0" maximum:"3650"`
-	DeviceLimit   *int64        `json:"device_limit,omitempty" minimum:"1" maximum:"100"`
-	DeviceMode    string        `json:"device_mode,omitempty" enum:"bound,online" doc:"bound: лимит это число привязанных устройств; online: привязывать можно любое число, считаются устройства, одновременно подключённые к серверам. Не передан: у нового тарифа bound, у существующего без изменений"`
-	IPLimit       *int64        `json:"ip_limit,omitempty" minimum:"1" maximum:"1000" doc:"Максимум одновременных IP на всех нодах в режиме bound (в режиме online игнорируется). Не передан — без изменений (у нового тарифа — без лимита); снять лимит — clear_ip_limit"`
-	ClearIPLimit  bool          `json:"clear_ip_limit,omitempty" doc:"Снять лимит одновременных IP (без ограничения)"`
-	SpeedLimit    *int64        `json:"speed_limit,omitempty" minimum:"1" maximum:"100000" doc:"Скорость, Мбит/с в каждую сторону; не передана — без ограничения"`
-	ResetStrategy string        `json:"reset_strategy" enum:"none,month_start,period" default:"none"`
-	BillingDay    *int64        `json:"billing_day,omitempty" minimum:"1" maximum:"31" doc:"Срок до этого числа месяца: месяц = от дня оплаты до дня оплаты"`
-	PriceLabel    string        `json:"price_label,omitempty" maxLength:"40"`
-	Description   string        `json:"description,omitempty" doc:"Текст для покупателей, виден в боте и Mini App рядом со строкой из лимитов: чем тариф отличается, когда лимиты этого не показывают («с белыми списками»). Простой текст до 300 символов и до 5 строк; не передан или пустой — только строка из лимитов"`
-	PriceStars    *int64        `json:"price_stars,omitempty" minimum:"1" maximum:"10000" doc:"Цена в Telegram Stars"`
-	PriceRub      *int64        `json:"price_rub,omitempty" minimum:"100" maximum:"100000000" doc:"Цена в копейках: 19900 — 199 ₽"`
-	OnSale        bool          `json:"on_sale,omitempty" doc:"Продавать в боте и Mini App; нужна хотя бы одна цена"`
-	Terms         []termBody    `json:"terms,omitempty" maxItems:"12" doc:"Все сроки по порядку, когда тариф продаётся на несколько; тогда duration_days, price_stars и price_rub берутся из первого. Не передан — первый срок из duration_days, price_stars и price_rub, остальные без изменений"`
-	Servers       *serversBody  `json:"servers,omitempty" doc:"Какие серверы входят в тариф: все или выбранные ноды и протоколы. Не передан — без изменений (у нового тарифа — все)"`
-	GroupID       *int64        `json:"group_id,omitempty" minimum:"0" doc:"Группа для клиентов тарифа без своей группы; 0 — никакой. Не передан — без изменений (у нового тарифа — никакой). Действует сразу на всех клиентов тарифа"`
-	Pools         []PoolSetting `json:"pools,omitempty" maxItems:"100" doc:"Как тариф держит группы серверов; не названная группа — в основном трафике. Не передан — без изменений"`
-	Gifts         []int64       `json:"gifts,omitempty" maxItems:"20" doc:"Пакеты трафика в подарок при каждой оплате тарифа; каждый должен добавлять к квоте, которую тариф даёт: к основному трафику с лимитом или к группе со своим лимитом. Не передан — без изменений"`
-	ExtraDevices  *ExtraDevices `json:"extra_devices,omitempty" doc:"Докупка устройств; не передана — без изменений (у нового тарифа — нет). Нужен лимит устройств"`
+	Name          string                    `json:"name" minLength:"1" maxLength:"60"`
+	TrafficLimit  *int64                    `json:"traffic_limit,omitempty" minimum:"1"`
+	DurationDays  int64                     `json:"duration_days" minimum:"0" maximum:"3650"`
+	DeviceLimit   *int64                    `json:"device_limit,omitempty" minimum:"1" maximum:"100"`
+	DeviceMode    string                    `json:"device_mode,omitempty" enum:"bound,online" doc:"bound: лимит это число привязанных устройств; online: привязывать можно любое число, считаются устройства, одновременно подключённые к серверам. Не передан: у нового тарифа bound, у существующего без изменений"`
+	IPLimit       *int64                    `json:"ip_limit,omitempty" minimum:"1" maximum:"1000" doc:"Максимум одновременных IP на всех нодах в режиме bound (в режиме online игнорируется). Не передан — без изменений (у нового тарифа — без лимита); снять лимит — clear_ip_limit"`
+	ClearIPLimit  bool                      `json:"clear_ip_limit,omitempty" doc:"Снять лимит одновременных IP (без ограничения)"`
+	SpeedLimit    *int64                    `json:"speed_limit,omitempty" minimum:"1" maximum:"100000" doc:"Скорость, Мбит/с в каждую сторону; не передана — без ограничения"`
+	FUP           *domain.FUPConfig         `json:"fup,omitempty" doc:"Настройка FUP (честное использование скорости); не передана — без изменений (у нового тарифа — выключена)"`
+	ClearFUP      bool                      `json:"clear_fup,omitempty" doc:"Отключить FUP у тарифа"`
+	Boost         *domain.TariffBoostConfig `json:"boost,omitempty" doc:"Настройка автоматического буста скорости; не передана — без изменений (у нового тарифа — выключен)"`
+	ClearBoost    bool                      `json:"clear_boost,omitempty" doc:"Отключить автоматический буст у тарифа"`
+	ResetStrategy string                    `json:"reset_strategy" enum:"none,month_start,period" default:"none"`
+	BillingDay    *int64                    `json:"billing_day,omitempty" minimum:"1" maximum:"31" doc:"Срок до этого числа месяца: месяц = от дня оплаты до дня оплаты"`
+	PriceLabel    string                    `json:"price_label,omitempty" maxLength:"40"`
+	Description   string                    `json:"description,omitempty" doc:"Текст для покупателей, виден в боте и Mini App рядом со строкой из лимитов: чем тариф отличается, когда лимиты этого не показывают («с белыми списками»). Простой текст до 300 символов и до 5 строк; не передан или пустой — только строка из лимитов"`
+	PriceStars    *int64                    `json:"price_stars,omitempty" minimum:"1" maximum:"10000" doc:"Цена в Telegram Stars"`
+	PriceRub      *int64                    `json:"price_rub,omitempty" minimum:"100" maximum:"100000000" doc:"Цена в копейках: 19900 — 199 ₽"`
+	OnSale        bool                      `json:"on_sale,omitempty" doc:"Продавать в боте и Mini App; нужна хотя бы одна цена"`
+	Terms         []termBody                `json:"terms,omitempty" maxItems:"12" doc:"Все сроки по порядку, когда тариф продаётся на несколько; тогда duration_days, price_stars и price_rub берутся из первого. Не передан — первый срок из duration_days, price_stars и price_rub, остальные без изменений"`
+	Servers       *serversBody              `json:"servers,omitempty" doc:"Какие серверы входят в тариф: все или выбранные ноды и протоколы. Не передан — без изменений (у нового тарифа — все)"`
+	GroupID       *int64                    `json:"group_id,omitempty" minimum:"0" doc:"Группа для клиентов тарифа без своей группы; 0 — никакой. Не передан — без изменений (у нового тарифа — никакой). Действует сразу на всех клиентов тарифа"`
+	Pools         []PoolSetting             `json:"pools,omitempty" maxItems:"100" doc:"Как тариф держит группы серверов; не названная группа — в основном трафике. Не передан — без изменений"`
+	Gifts         []int64                   `json:"gifts,omitempty" maxItems:"20" doc:"Пакеты трафика в подарок при каждой оплате тарифа; каждый должен добавлять к квоте, которую тариф даёт: к основному трафику с лимитом или к группе со своим лимитом. Не передан — без изменений"`
+	ExtraDevices  *ExtraDevices             `json:"extra_devices,omitempty" doc:"Докупка устройств; не передана — без изменений (у нового тарифа — нет). Нужен лимит устройств"`
 	// Sort left out keeps the order PUT /api/v1/tariffs/order set: a client that does not
 	// know the field does not move the tariff.
 	Sort *int64 `json:"sort,omitempty" doc:"Место в списке, по возрастанию. Не передано: новый тариф встаёт последним, у существующего место без изменений. Порядок всех тарифов сразу задаёт PUT /api/v1/tariffs/order"`
@@ -269,6 +276,10 @@ func (h *handlers) createTariff(ctx context.Context, in *tariffInput) (*tariffOu
 	if err != nil {
 		return nil, err
 	}
+	fupJSON, boostJSON, err := encodeTariffSpeedPolicies(b, sql.NullString{}, sql.NullString{})
+	if err != nil {
+		return nil, err
+	}
 	first := terms[0]
 	var t db.Tariff
 	// The catalog holds no invariant across rows (a pool deleted meanwhile fails on its
@@ -285,7 +296,7 @@ func (h *handlers) createTariff(ctx context.Context, in *tariffInput) (*tariffOu
 		t, err = q.CreateTariff(ctx, db.CreateTariffParams{Name: strings.TrimSpace(b.Name), TrafficLimit: domain.NullInt(b.TrafficLimit),
 			DurationDays: first.Days, DeviceLimit: domain.NullInt(b.DeviceLimit), ResetStrategy: b.ResetStrategy, PriceLabel: b.PriceLabel,
 			Sort: place, CreatedAt: h.d.Now().Unix(), BillingDay: domain.NullInt(b.BillingDay), PriceStars: first.PriceStars, PriceRub: first.PriceRub, OnSale: domain.Flag(b.OnSale),
-			SpeedLimit: domain.NullInt(b.SpeedLimit), Description: description, IpLimit: tariffIPLimit(b, sql.NullInt64{})})
+			SpeedLimit: domain.NullInt(b.SpeedLimit), Description: description, IpLimit: tariffIPLimit(b, sql.NullInt64{}), Fup: fupJSON, Boost: boostJSON})
 		if err != nil {
 			return err
 		}
@@ -344,11 +355,15 @@ func (h *handlers) updateTariff(ctx context.Context, in *tariffUpdateInput) (*ta
 		if err != nil {
 			return err
 		}
+		fupJSON, boostJSON, err := encodeTariffSpeedPolicies(b, cur.Fup, cur.Boost)
+		if err != nil {
+			return err
+		}
 		first := terms[0]
 		t, err = q.UpdateTariff(ctx, db.UpdateTariffParams{Name: strings.TrimSpace(b.Name), TrafficLimit: domain.NullInt(b.TrafficLimit),
 			DurationDays: first.Days, DeviceLimit: domain.NullInt(b.DeviceLimit), ResetStrategy: b.ResetStrategy, PriceLabel: b.PriceLabel,
 			Sort: place, BillingDay: domain.NullInt(b.BillingDay), PriceStars: first.PriceStars, PriceRub: first.PriceRub, OnSale: domain.Flag(b.OnSale), ID: in.ID,
-			SpeedLimit: domain.NullInt(b.SpeedLimit), Description: description, IpLimit: tariffIPLimit(b, cur.IpLimit)})
+			SpeedLimit: domain.NullInt(b.SpeedLimit), Description: description, IpLimit: tariffIPLimit(b, cur.IpLimit), Fup: fupJSON, Boost: boostJSON})
 		if err != nil {
 			return err
 		}
@@ -372,8 +387,8 @@ func (h *handlers) updateTariff(ctx context.Context, in *tariffUpdateInput) (*ta
 	if err != nil {
 		return nil, err
 	}
-	if in.Body.Pools != nil || in.Body.Servers != nil || in.Body.GroupID != nil {
-		h.d.Changes.PoliciesChanged() // a group or a server closed or opened for the tariff's users
+	if in.Body.Pools != nil || in.Body.Servers != nil || in.Body.GroupID != nil || in.Body.FUP != nil || in.Body.ClearFUP {
+		h.d.Changes.PoliciesChanged() // a group, server or FUP policy changed for the tariff's users
 	}
 	h.audit(ctx, sessionOf(ctx).AdminID, "tariff.update", "tariff", strconv.FormatInt(t.ID, 10), nil)
 	return h.tariffOut(ctx, t)
@@ -389,6 +404,39 @@ func tariffIPLimit(b tariffBody, existing sql.NullInt64) sql.NullInt64 {
 		return domain.NullInt(b.IPLimit)
 	}
 	return existing
+}
+
+func encodeTariffSpeedPolicies(b tariffBody, existingFUP, existingBoost sql.NullString) (fupOut, boostOut sql.NullString, err error) {
+	fupOut, err = resolveTariffPolicy(b.ClearFUP, b.FUP, existingFUP, b.SpeedLimit, domain.ValidateFUP, domain.EncodeFUP)
+	if err != nil {
+		return sql.NullString{}, sql.NullString{}, mapDomainErr(err)
+	}
+	boostOut, err = resolveTariffPolicy(b.ClearBoost, b.Boost, existingBoost, b.SpeedLimit, domain.ValidateTariffBoost, domain.EncodeTariffBoost)
+	if err != nil {
+		return sql.NullString{}, sql.NullString{}, mapDomainErr(err)
+	}
+	return fupOut, boostOut, nil
+}
+
+func resolveTariffPolicy[T any](
+	clear bool,
+	incoming *T,
+	existing sql.NullString,
+	speedLimit *int64,
+	validate func(T, *int64) (T, error),
+	encode func(*T) (sql.NullString, error),
+) (sql.NullString, error) {
+	if clear {
+		return sql.NullString{}, nil
+	}
+	if incoming != nil {
+		norm, err := validate(*incoming, speedLimit)
+		if err != nil {
+			return sql.NullString{}, err
+		}
+		return encode(&norm)
+	}
+	return existing, nil
 }
 
 // tariffSort is the place on the list a body gives the tariff id (0: a new one), together

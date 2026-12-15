@@ -150,6 +150,7 @@ func (w *wiring) nodes() {
 	w.deps.Online = p.Nodes.Online
 	w.deps.NodeOnline = p.Nodes.OnlineByNode
 	w.deps.ResetSlots = p.Nodes.ResetSlots
+	w.deps.Speed = p.Nodes.SpeedTracker()
 	w.deps.Nodes = p.Nodes
 	p.NodeUpdates = nodeupdate.New(w.st, w.set, p.Nodes, o.Version, o.Log, o.Now)
 	w.deps.NodeUpdates = p.NodeUpdates

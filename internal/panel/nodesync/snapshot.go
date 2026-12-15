@@ -30,6 +30,8 @@ type snapshot struct {
 	slots       []db.Slot
 	grants      domain.GrantsLeft
 	pools       []db.UserPool
+	effFUP      map[int64]domain.FUPConfig
+	boosts      map[int64]db.UserBoost
 	servers     domain.ServerBook // what every user stands on: its group's or its tariff's servers
 	counters    map[int64]counterPos
 	torrent     torrent.Config
@@ -89,6 +91,12 @@ func (m *Manager) snapshot(ctx context.Context, node int64) (*snapshot, error) {
 		m.unpin(node)
 		return nil, err
 	}
+	if err := m.speed.SyncConfigs(ctx, m.st.Q, s.effFUP, m.now()); err != nil {
+		// Never block unrelated node updates on a FUP history refill: keep the previous
+		// coherent FUP config map for this snapshot; the next upkeep pass retries it.
+		m.log.Warn("sync fup configs", "err", err)
+		s.effFUP, _ = m.activeFUPConfigs()
+	}
 	s.changes, s.batches = changes, batches
 	m.snap = s
 	return s, nil
@@ -101,9 +109,27 @@ func (m *Manager) readSnapshot(ctx context.Context, lists *filters.ListsCache) (
 	}
 	defer tx.Rollback()
 	q := m.st.Q.WithTx(tx)
-	s = &snapshot{counters: map[int64]counterPos{}, bans: map[int64]int64{}, lists: lists}
+	s = &snapshot{counters: map[int64]counterPos{}, bans: map[int64]int64{}, boosts: map[int64]db.UserBoost{}, lists: lists}
 	if s.users, err = q.ListUsers(ctx); err != nil {
 		return nil, err
+	}
+	spRows, err := q.ListTariffSpeedPolicies(ctx)
+	if err != nil {
+		return nil, err
+	}
+	tariffFUP := make(map[int64]*domain.FUPConfig, len(spRows))
+	for _, r := range spRows {
+		if cfg := domain.DecodeFUP(r.Fup); cfg != nil {
+			tariffFUP[r.ID] = cfg
+		}
+	}
+	s.effFUP = effectiveFUPMap(s.users, tariffFUP)
+	bRows, err := q.ListUserBoosts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, b := range bRows {
+		s.boosts[b.UserID] = b
 	}
 	if s.owners, err = q.ListSlotUsers(ctx); err != nil {
 		return nil, err

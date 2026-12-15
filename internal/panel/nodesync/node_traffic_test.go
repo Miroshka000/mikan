@@ -161,7 +161,8 @@ func TestNodeTrafficSkipsANodeThatIsGone(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = st.Tx(ctx, func(q *db.Queries) error {
-		return domain.CountTraffic(ctx, q, domain.TrafficBatch{Main: map[int64]domain.Bytes{u.ID: {Up: 4, Down: 6}}, Node: 4242}, *now)
+		_, err := domain.CountTraffic(ctx, q, domain.TrafficBatch{Main: map[int64]domain.Bytes{u.ID: {Up: 4, Down: 6}}, Node: 4242}, *now)
+		return err
 	})
 	if err != nil {
 		t.Fatalf("a batch of a node that is gone: %v", err)

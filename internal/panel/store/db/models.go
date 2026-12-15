@@ -281,6 +281,13 @@ type FreePlan struct {
 	CreatedAt int64
 }
 
+type FupTrafficMinute struct {
+	UserID    int64
+	Minute    int64
+	MainBytes int64
+	AllBytes  int64
+}
+
 type ImportedAccount struct {
 	Source string
 	TgID   int64
@@ -841,6 +848,8 @@ type Tariff struct {
 	DeviceExtraMax   int64
 	ChosenServers    int64
 	IpLimit          sql.NullInt64
+	Fup              sql.NullString
+	Boost            sql.NullString
 }
 
 type TariffGift struct {
@@ -1029,6 +1038,20 @@ type User struct {
 	ExtraDevices      int64
 	ExtraDevicesUntil sql.NullInt64
 	IpLimit           sql.NullInt64
+	Fup               sql.NullString
+	Boost             sql.NullString
+}
+
+type UserBoost struct {
+	UserID         int64
+	SpeedMbps      int64
+	Unlimited      bool
+	ExpiresAt      sql.NullInt64
+	VolumeBytes    sql.NullInt64
+	RemainingBytes sql.NullInt64
+	ExcludeFup     bool
+	Source         string
+	CreatedAt      int64
 }
 
 type UserFieldValue struct {

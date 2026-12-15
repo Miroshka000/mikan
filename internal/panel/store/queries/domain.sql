@@ -12,14 +12,14 @@ SELECT id FROM tariffs WHERE id = ANY(sqlc.arg(ids)::bigint[]) ORDER BY id;
 SELECT count(*) FROM tariffs;
 
 -- name: CreateTariff :one
-INSERT INTO tariffs (name, traffic_limit, duration_days, device_limit, reset_strategy, price_label, sort, created_at, billing_day, price_stars, price_rub, on_sale, speed_limit, description, ip_limit)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+INSERT INTO tariffs (name, traffic_limit, duration_days, device_limit, reset_strategy, price_label, sort, created_at, billing_day, price_stars, price_rub, on_sale, speed_limit, description, ip_limit, fup, boost)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
 RETURNING *;
 
 -- name: UpdateTariff :one
 UPDATE tariffs
 SET name = $1, traffic_limit = $2, duration_days = $3, device_limit = $4, reset_strategy = $5, price_label = $6, sort = $7, billing_day = $8,
-    price_stars = $9, price_rub = $10, on_sale = $11, speed_limit = $13, description = $14, ip_limit = $15
+    price_stars = $9, price_rub = $10, on_sale = $11, speed_limit = $13, description = $14, ip_limit = $15, fup = $16, boost = $17
 WHERE id = $12
 RETURNING *;
 
@@ -121,7 +121,7 @@ WHERE reset_strategy = 'month_start'
 UPDATE users
 SET name = $1, contact = $2, note = $3, tags = $4, status = $5, tariff_id = $6, traffic_limit = $7, device_limit = $8,
     reset_strategy = $9, period_days = $10, period_start = $11, expires_at = $12, inbounds = $13, updated_at = $14, billing_day = $15,
-    speed_limit = $17, ip_limit = $18
+    speed_limit = $17, ip_limit = $18, fup = $19, boost = $20
 WHERE id = $16
 RETURNING *;
 

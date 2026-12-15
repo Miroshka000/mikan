@@ -342,7 +342,8 @@ func TestUsersListState(t *testing.T) {
 		}
 	}
 	if err := e.s.d.Store.TxRC(ctx, func(q *db.Queries) error {
-		return domain.CountTraffic(ctx, q, domain.TrafficBatch{Main: map[int64]domain.Bytes{limited.ID: {Down: 2000}, packed.ID: {Down: 2000}}}, *e.now)
+		_, err := domain.CountTraffic(ctx, q, domain.TrafficBatch{Main: map[int64]domain.Bytes{limited.ID: {Down: 2000}, packed.ID: {Down: 2000}}}, *e.now)
+		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -374,7 +375,8 @@ func TestUserCard(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := e.s.d.Store.TxRC(ctx, func(q *db.Queries) error {
-		return domain.CountTraffic(ctx, q, domain.TrafficBatch{Main: map[int64]domain.Bytes{u.ID: {Up: gib, Down: 3 * gib}}}, *e.now)
+		_, err := domain.CountTraffic(ctx, q, domain.TrafficBatch{Main: map[int64]domain.Bytes{u.ID: {Up: gib, Down: 3 * gib}}}, *e.now)
+		return err
 	}); err != nil {
 		t.Fatal(err)
 	}

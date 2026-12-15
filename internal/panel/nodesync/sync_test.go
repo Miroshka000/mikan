@@ -63,6 +63,11 @@ func setup(t *testing.T) (*Syncer, *fakeNode, *store.Store, *domain.Users, *time
 	pool := domain.NewPool(st, clock)
 	m := NewManager(st, settings.New(st.Q), pool, func(db.Node) (Target, error) { return Target{}, ErrNoNode },
 		slog.New(slog.NewTextHandler(io.Discard, nil)), clock)
+	// Publish the initial empty FUP map as startup warmup/snapshot would, so tests driving
+	// pullCounters directly without Run can store batches immediately.
+	if err := m.speed.SyncConfigs(ctx, st.Q, nil, now); err != nil {
+		t.Fatal(err)
+	}
 	node := &fakeNode{}
 	s := m.attach(t, LocalNode, Target{Node: node, TLS: fakeTLS, Local: true})
 	return s, node, st, domain.NewUsers(st, pool, m, clock), &now
@@ -498,16 +503,30 @@ func TestHealthCarriesAppliedPorts(t *testing.T) {
 	}
 }
 
-// A user's cap and group reach every slot of the user: the node holds the devices as one.
+// A user's speed cap and group reach every slot of the user through policiesFrom: the node
+// holds the devices as one and pushes a new shape whenever the cap changes.
 func TestPolicyCarriesSpeedCap(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
-	u := db.User{ID: 42, Status: "active", SpeedLimit: sql.NullInt64{Int64: 30, Valid: true}}
-	p := userPolicy(u, 0, "s1", 1, now, nil, domain.AccessOf(u, domain.AllServers), nil, nil)
-	if p.SpeedMbps != 30 || p.Group != "42" {
+	s := &Syncer{id: 1, m: &Manager{now: func() time.Time { return now }, speed: domain.NewSpeedTracker(), running: map[int64]*running{}}}
+	snap := &snapshot{
+		users: []db.User{
+			{ID: 42, Status: "active", SpeedLimit: sql.NullInt64{Int64: 30, Valid: true}},
+			{ID: 43, Status: "active"},
+		},
+		owners: []db.ListSlotUsersRow{
+			{SlotName: "s1", UserID: 42},
+			{SlotName: "s2", UserID: 43},
+		},
+	}
+	_, ps, _, _ := s.policiesFrom(snap)
+	bySlot := map[string]nodeapi.Policy{}
+	for _, p := range ps {
+		bySlot[p.Slot] = p
+	}
+	if p := bySlot["s1"]; p.SpeedMbps != 30 || p.Group != "42" {
 		t.Fatalf("cap and group: %+v", p)
 	}
-	u.SpeedLimit = sql.NullInt64{}
-	if p := userPolicy(u, 0, "s2", 1, now, nil, domain.AccessOf(u, domain.AllServers), nil, nil); p.SpeedMbps != 0 || p.Group != "42" {
+	if p := bySlot["s2"]; p.SpeedMbps != 0 || p.Group != "43" {
 		t.Fatalf("no cap: %+v", p)
 	}
 	a := nodeapi.PolicyShape([]nodeapi.Policy{{Slot: "s1", SpeedMbps: 30}})

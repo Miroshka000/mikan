@@ -51,7 +51,7 @@ func takeTariff(ctx context.Context, q *db.Queries, u db.User, t db.Tariff, take
 	}
 	par.TariffID = sql.NullInt64{Int64: t.ID, Valid: true}
 	par.TrafficLimit, par.DeviceLimit, par.SpeedLimit, par.ResetStrategy = t.TrafficLimit, devices, t.SpeedLimit, t.ResetStrategy
-	par.IpLimit = ipLimit
+	par.IpLimit, par.Fup, par.Boost = ipLimit, sql.NullString{}, sql.NullString{}
 	par.ExpiresAt, par.BillingDay = tariffExpiry(take.base, durationTariff{take.days, billingDay}), billingDay
 	u, err = q.UpdateUser(ctx, par)
 	if err != nil {
@@ -129,11 +129,11 @@ func applyTariffExtras(ctx context.Context, q *db.Queries, u db.User, t db.Tarif
 }
 
 // patchTariff gives par the limits of tariff id and a term of it from now, and the user its
-// pools; it returns the tariff's device mode. An archived tariff is not taken.
-func patchTariff(ctx context.Context, q *db.Queries, u db.User, tariffID, now int64, par *db.UpdateUserParams) (string, error) {
+// pools; it returns the tariff so callers can apply its device mode and auto-boost.
+func patchTariff(ctx context.Context, q *db.Queries, u db.User, tariffID, now int64, par *db.UpdateUserParams) (db.Tariff, error) {
 	t, err := liveTariff(ctx, q, tariffID, false)
 	if err != nil {
-		return "", err
+		return db.Tariff{}, err
 	}
 	var extra int64
 	var until sql.NullInt64
@@ -146,13 +146,14 @@ func patchTariff(ctx context.Context, q *db.Queries, u db.User, tariffID, now in
 	}
 	devices, ipLimit, err := applyTariffExtras(ctx, q, u, t, extra, until)
 	if err != nil {
-		return "", err
+		return db.Tariff{}, err
 	}
 	par.TariffID = sql.NullInt64{Int64: t.ID, Valid: true}
 	par.TrafficLimit, par.DeviceLimit, par.ResetStrategy, par.BillingDay = t.TrafficLimit, devices, t.ResetStrategy, t.BillingDay
 	par.SpeedLimit, par.IpLimit = t.SpeedLimit, ipLimit
+	par.Fup, par.Boost = sql.NullString{}, sql.NullString{}
 	par.ExpiresAt = tariffExpiry(time.Unix(now, 0), durationTariff{t.DurationDays, t.BillingDay})
-	return t.DeviceMode, ApplyTariffPools(ctx, q, u.ID, t.ID)
+	return t, ApplyTariffPools(ctx, q, u.ID, t.ID)
 }
 
 // patchTerms applies when the user's traffic is reset and the day its terms end on.
@@ -208,6 +209,9 @@ func patchLimits(par *db.UpdateUserParams, p Patch, mode string) (string, error)
 	if err := patchIPLimit(par, p); err != nil {
 		return "", err
 	}
+	if err := patchSpeedPolicies(par, p); err != nil {
+		return "", err
+	}
 	return mode, nil
 }
 
@@ -221,5 +225,34 @@ func patchIPLimit(par *db.UpdateUserParams, p Patch) error {
 		}
 		par.IpLimit = NullInt(p.IPLimit)
 	}
+	return nil
+}
+
+func patchSpeedPolicies(par *db.UpdateUserParams, p Patch) error {
+	var baseSpeed *int64
+	if par.SpeedLimit.Valid {
+		v := par.SpeedLimit.Int64
+		baseSpeed = &v
+	}
+	if err := patchUserPolicy(&par.Fup, p.FUP, baseSpeed, ValidateUserFUP); err != nil {
+		return err
+	}
+	return patchUserPolicy(&par.Boost, p.Boost, baseSpeed, ValidateUserBoost)
+}
+
+func patchUserPolicy[T any](
+	dst *sql.NullString,
+	incoming *T,
+	baseSpeed *int64,
+	validate func(T, *int64) (sql.NullString, error),
+) error {
+	if incoming == nil {
+		return nil
+	}
+	raw, err := validate(*incoming, baseSpeed)
+	if err != nil {
+		return err
+	}
+	*dst = raw
 	return nil
 }

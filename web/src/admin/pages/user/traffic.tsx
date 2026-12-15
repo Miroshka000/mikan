@@ -15,6 +15,7 @@ import { renewsTraffic, resetToSend, startReset, type Reset } from "../reset-rul
 import { tariffSummary } from "../tariffs/card-model";
 import { LimitPicker } from "./limit-picker";
 import { Section, Stat } from "./section";
+import { UserSpeedControls } from "./speed-controls";
 
 export function TariffSection({ u }: { u: User }) {
   const tariffs = useTariffs();
@@ -30,6 +31,7 @@ export function TariffSection({ u }: { u: User }) {
           <div className="font-display text-base font-medium tracking-tight">{current?.name ?? t("userDrawer.customTerms")}</div>
           <div className="mt-0.5 text-xs text-[var(--ink-500)]">
             {u.traffic_limit != null ? bytes(u.traffic_limit) : t("userDrawer.noTrafficLimit")} · {u.device_limit != null ? t(u.device_mode === "online" ? "deviceMode.shortOnline" : "userDrawer.devicesShort", { n: u.device_limit }) : t("userDrawer.noDeviceLimit")}
+            {u.device_mode !== "online" && u.ip_limit != null && u.ip_limit !== u.device_limit ? ` · ${t("userDrawer.ipLimitShort", { n: u.ip_limit })}` : ""}
             {u.speed_limit != null ? ` · ${t("tariffs.speedShort", { n: u.speed_limit })}` : ""}
             {current?.price_label ? ` · ${current.price_label}` : ""}
           </div>
@@ -217,6 +219,7 @@ function SpeedRow({ u }: { u: User }) {
         }
       />
       <p className="mt-2 text-xs text-[var(--ink-500)]">{t("userDrawer.speedHint")}</p>
+      <UserSpeedControls u={u} />
     </div>
   );
 }

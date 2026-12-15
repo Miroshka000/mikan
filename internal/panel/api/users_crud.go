@@ -50,31 +50,33 @@ type createUserInput struct {
 type patchUserInput struct {
 	ID   int64 `path:"id" minimum:"1"`
 	Body struct {
-		Name             *string           `json:"name,omitempty" minLength:"1" maxLength:"100"`
-		Contact          *string           `json:"contact,omitempty" maxLength:"100"`
-		Note             *string           `json:"note,omitempty" maxLength:"2000"`
-		Tags             *[]string         `json:"tags,omitempty" maxItems:"20"`
-		Disabled         *bool             `json:"disabled,omitempty"`
-		TrafficLimit     *int64            `json:"traffic_limit,omitempty" minimum:"0"`
-		TrafficUnlimited bool              `json:"traffic_unlimited,omitempty"`
-		DeviceLimit      *int64            `json:"device_limit,omitempty" minimum:"1" maximum:"100"`
-		DevicesUnlimited bool              `json:"devices_unlimited,omitempty"`
-		DeviceMode       *string           `json:"device_mode,omitempty" enum:"bound,online" doc:"Как считается лимит устройств: bound: привязанные устройства, online: любое число, считаются только одновременно онлайн"`
-		IPLimit          *int64            `json:"ip_limit,omitempty" minimum:"1" maximum:"1000" doc:"Лимит одновременных IP на всех нодах в режиме bound"`
-		IPUnlimited      bool              `json:"ip_unlimited,omitempty" doc:"Снять лимит одновременных IP"`
-		SpeedLimit       *int64            `json:"speed_limit,omitempty" minimum:"1" maximum:"100000" doc:"Скорость, Мбит/с в каждую сторону"`
-		SpeedUnlimited   bool              `json:"speed_unlimited,omitempty" doc:"Снять ограничение скорости"`
-		ResetStrategy    *string           `json:"reset_strategy,omitempty" enum:"none,month_start,period" doc:"Когда обнулять трафик этому клиенту: основной и групп со своим лимитом. Продление, смена тарифа и применение тарифа к выданным подпискам снова ставят сброс тарифа; с tariff_id в том же запросе действует этот. Начавшийся период остаётся: если по новому правилу он уже прошёл, трафик обнулится при ближайшей проверке"`
-		ExpiresAt        *time.Time        `json:"expires_at,omitempty"`
-		NeverExpires     bool              `json:"never_expires,omitempty"`
-		BillingDay       *int64            `json:"billing_day,omitempty" minimum:"0" maximum:"31" doc:"День оплаты 1–31; 0 — убрать"`
-		Inbounds         *[]int64          `json:"inbounds,omitempty"`
-		TariffID         *int64            `json:"tariff_id,omitempty" minimum:"1" doc:"Применить тариф: лимиты из тарифа, срок — от сегодня"`
-		Hidden           *bool             `json:"hidden,omitempty" doc:"Скрыть пользователя из списка или вернуть в него; доступ он не теряет"`
-		FolderID         *int64            `json:"folder_id,omitempty" minimum:"0" doc:"Положить в папку; 0 — убрать из папки"`
-		GroupID          *int64            `json:"group_id,omitempty" minimum:"0" doc:"Своя группа клиента: от неё зависят серверы и адреса, которые он видит; 0 — убрать свою, клиент вернётся в группу тарифа"`
-		CustomFields     map[string]string `json:"custom_fields,omitempty" maxProperties:"30" doc:"Значения своих полей по ключу, только названные; пустая строка стирает значение"`
-		StartsOnConnect  *bool             `json:"starts_on_connect,omitempty" doc:"true — срок ждёт первого подключения (только у не подключавшегося, со сроком впереди: иначе 422 already_connected, no_term_end, term_ended); false — запустить ждущий срок сейчас. Дата окончания, заданная вручную (expires_at, never_expires), тоже запускает его и остаётся как задана"`
+		Name             *string                 `json:"name,omitempty" minLength:"1" maxLength:"100"`
+		Contact          *string                 `json:"contact,omitempty" maxLength:"100"`
+		Note             *string                 `json:"note,omitempty" maxLength:"2000"`
+		Tags             *[]string               `json:"tags,omitempty" maxItems:"20"`
+		Disabled         *bool                   `json:"disabled,omitempty"`
+		TrafficLimit     *int64                  `json:"traffic_limit,omitempty" minimum:"0"`
+		TrafficUnlimited bool                    `json:"traffic_unlimited,omitempty"`
+		DeviceLimit      *int64                  `json:"device_limit,omitempty" minimum:"1" maximum:"100"`
+		DevicesUnlimited bool                    `json:"devices_unlimited,omitempty"`
+		DeviceMode       *string                 `json:"device_mode,omitempty" enum:"bound,online" doc:"Как считается лимит устройств: bound: привязанные устройства, online: любое число, считаются только одновременно онлайн"`
+		IPLimit          *int64                  `json:"ip_limit,omitempty" minimum:"1" maximum:"1000" doc:"Лимит одновременных IP на всех нодах в режиме bound"`
+		IPUnlimited      bool                    `json:"ip_unlimited,omitempty" doc:"Снять лимит одновременных IP"`
+		SpeedLimit       *int64                  `json:"speed_limit,omitempty" minimum:"1" maximum:"100000" doc:"Скорость, Мбит/с в каждую сторону"`
+		SpeedUnlimited   bool                    `json:"speed_unlimited,omitempty" doc:"Снять ограничение скорости"`
+		FUP              *domain.UserFUPConfig   `json:"fup,omitempty" doc:"Переопределение FUP для клиента: inherit, off или custom"`
+		Boost            *domain.UserBoostConfig `json:"boost,omitempty" doc:"Переопределение правил автобуста для клиента: inherit, off или custom"`
+		ResetStrategy    *string                 `json:"reset_strategy,omitempty" enum:"none,month_start,period" doc:"Когда обнулять трафик этому клиенту: основной и групп со своим лимитом. Продление, смена тарифа и применение тарифа к выданным подпискам снова ставят сброс тарифа; с tariff_id в том же запросе действует этот. Начавшийся период остаётся: если по новому правилу он уже прошёл, трафик обнулится при ближайшей проверке"`
+		ExpiresAt        *time.Time              `json:"expires_at,omitempty"`
+		NeverExpires     bool                    `json:"never_expires,omitempty"`
+		BillingDay       *int64                  `json:"billing_day,omitempty" minimum:"0" maximum:"31" doc:"День оплаты 1–31; 0 — убрать"`
+		Inbounds         *[]int64                `json:"inbounds,omitempty"`
+		TariffID         *int64                  `json:"tariff_id,omitempty" minimum:"1" doc:"Применить тариф: лимиты из тарифа, срок — от сегодня"`
+		Hidden           *bool                   `json:"hidden,omitempty" doc:"Скрыть пользователя из списка или вернуть в него; доступ он не теряет"`
+		FolderID         *int64                  `json:"folder_id,omitempty" minimum:"0" doc:"Положить в папку; 0 — убрать из папки"`
+		GroupID          *int64                  `json:"group_id,omitempty" minimum:"0" doc:"Своя группа клиента: от неё зависят серверы и адреса, которые он видит; 0 — убрать свою, клиент вернётся в группу тарифа"`
+		CustomFields     map[string]string       `json:"custom_fields,omitempty" maxProperties:"30" doc:"Значения своих полей по ключу, только названные; пустая строка стирает значение"`
+		StartsOnConnect  *bool                   `json:"starts_on_connect,omitempty" doc:"true — срок ждёт первого подключения (только у не подключавшегося, со сроком впереди: иначе 422 already_connected, no_term_end, term_ended); false — запустить ждущий срок сейчас. Дата окончания, заданная вручную (expires_at, never_expires), тоже запускает его и остаётся как задана"`
 	}
 }
 
@@ -183,7 +185,7 @@ func userPatch(in *patchUserInput) domain.Patch {
 		TrafficLimit: b.TrafficLimit, ClearTrafficLimit: b.TrafficUnlimited,
 		DeviceLimit: b.DeviceLimit, ClearDeviceLimit: b.DevicesUnlimited, DeviceMode: b.DeviceMode,
 		IPLimit: b.IPLimit, ClearIPLimit: b.IPUnlimited,
-		SpeedLimit: b.SpeedLimit, ClearSpeedLimit: b.SpeedUnlimited, ResetStrategy: b.ResetStrategy,
+		SpeedLimit: b.SpeedLimit, ClearSpeedLimit: b.SpeedUnlimited, FUP: b.FUP, Boost: b.Boost, ResetStrategy: b.ResetStrategy,
 		ExpiresAt: b.ExpiresAt, ClearExpiry: b.NeverExpires, Inbounds: b.Inbounds, TariffID: b.TariffID, Hidden: b.Hidden,
 		StartsOnConnect: b.StartsOnConnect,
 	}

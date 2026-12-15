@@ -14,3 +14,11 @@ sql:
           # NULL jsonb (pqtype.NullRawMessage) is a dependency for nothing.
           - column: sub_templates.routing
             go_type: database/sql.NullString
+          - column: tariffs.fup
+            go_type: database/sql.NullString
+          - column: tariffs.boost
+            go_type: database/sql.NullString
+          - column: users.fup
+            go_type: database/sql.NullString
+          - column: users.boost
+            go_type: database/sql.NullString

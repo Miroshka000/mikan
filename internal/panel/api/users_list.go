@@ -350,7 +350,10 @@ func (h *handlers) pageViews(ctx context.Context, ids []int64) ([]UserView, erro
 	if err != nil {
 		return nil, err
 	}
-	env := h.userEnv(ctx)
+	env, err := h.userEnv(ctx)
+	if err != nil {
+		return nil, err
+	}
 	if err := h.lifecycleOf(ctx, &env, ids); err != nil {
 		return nil, err
 	}

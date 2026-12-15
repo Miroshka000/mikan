@@ -82,8 +82,11 @@ type Deps struct {
 	// ResetSlots has a node (0: every node) close the slots' connections and keep their
 	// access (nodesync.Manager.ResetSlots); nil when the panel runs without nodes.
 	ResetSlots func(ctx context.Context, node int64, slots []string) []nodesync.ConnReset
-	Cert       func() acme.Status
-	RenewCert  func()
+	// Speed reads a user's live effective speed, FUP window usage and active boost
+	// (nodesync.Manager.SpeedTracker); nil when the panel runs without nodes.
+	Speed     *domain.SpeedTracker
+	Cert      func() acme.Status
+	RenewCert func()
 	// RenewCertNow tries the panel's certificate now and waits up to wait for the outcome;
 	// done is false when the order still runs then. nil in development.
 	RenewCertNow func(ctx context.Context, wait time.Duration) (st acme.Status, done bool)

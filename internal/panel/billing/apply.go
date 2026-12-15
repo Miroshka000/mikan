@@ -103,7 +103,11 @@ func (s *Service) applyOn(ctx context.Context, q *db.Queries, id int64, cfg Conf
 		if err := markApplied(ctx, q, id, a.user.ID, s.d.Now()); err != nil {
 			return err
 		}
-		return q.SetPaymentRevert(ctx, db.SetPaymentRevertParams{Revert: purchaseRevert(true, false, db.User{}, a.user), ID: id})
+		afterBoost, err := loadBoostSnap(ctx, q, a.user.ID)
+		if err != nil {
+			return err
+		}
+		return q.SetPaymentRevert(ctx, db.SetPaymentRevertParams{Revert: purchaseRevert(true, false, db.User{}, a.user, nil, afterBoost), ID: id})
 	}
 	return s.applyPurchase(ctx, q, cfg, lang, a)
 }
@@ -115,6 +119,12 @@ func (s *Service) applyPurchase(ctx context.Context, q *db.Queries, cfg Config, 
 	userID, prior, hadPrior, err := renewal(ctx, q, pay)
 	if err != nil {
 		return err
+	}
+	var priorBoost *boostSnap
+	if hadPrior {
+		if priorBoost, err = loadBoostSnap(ctx, q, prior.ID); err != nil {
+			return err
+		}
 	}
 	web := strings.HasPrefix(pay.Payload, webPayloadPrefix)
 	in, err := purchaseInput(ctx, q, pay, userID, cfg, lang, web)
@@ -138,7 +148,11 @@ func (s *Service) applyPurchase(ctx context.Context, q *db.Queries, cfg Config, 
 	if err := markApplied(ctx, q, pay.ID, a.user.ID, s.d.Now()); err != nil {
 		return err
 	}
-	return q.SetPaymentRevert(ctx, db.SetPaymentRevertParams{Revert: purchaseRevert(a.created, hadPrior, prior, a.user), ID: pay.ID})
+	afterBoost, err := loadBoostSnap(ctx, q, a.user.ID)
+	if err != nil {
+		return err
+	}
+	return q.SetPaymentRevert(ctx, db.SetPaymentRevertParams{Revert: purchaseRevert(a.created, hadPrior, prior, a.user, priorBoost, afterBoost), ID: pay.ID})
 }
 
 // renewal is the user a renewal is for, and the user as it was (hadPrior), whose change is

@@ -95,6 +95,71 @@
         ],
         "type": "object"
       },
+      "ActiveBoostView": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "exclude_fup": {
+            "description": "Не учитывать трафик буста в пороге FUP",
+            "type": "boolean"
+          },
+          "expires_at": {
+            "description": "Когда буст истечёт по времени; null — без лимита по времени",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "remaining_bytes": {
+            "description": "Оставшийся объём буста в байтах; null — без лимита по объёму",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "source": {
+            "description": "Источник буста: tariff — от тарифа, manual — выдан вручную",
+            "enum": [
+              "tariff",
+              "manual"
+            ],
+            "type": "string"
+          },
+          "speed_mbps": {
+            "description": "Скорость буста, Мбит/с (0 при unlimited=true)",
+            "format": "int64",
+            "type": "integer"
+          },
+          "unlimited": {
+            "description": "Без ограничения скорости на время буста",
+            "type": "boolean"
+          },
+          "volume_bytes": {
+            "description": "Исходный лимит объёма в байтах; null — без лимита по объёму",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "speed_mbps",
+          "unlimited",
+          "expires_at",
+          "volume_bytes",
+          "remaining_bytes",
+          "exclude_fup",
+          "source",
+          "created_at"
+        ],
+        "type": "object"
+      },
       "AddSourceInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -1799,6 +1864,28 @@
           "title": {
             "maxLength": 60,
             "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "BoostTriggers": {
+        "additionalProperties": false,
+        "properties": {
+          "on_create": {
+            "description": "Выдавать при создании подписки",
+            "type": "boolean"
+          },
+          "on_renew": {
+            "description": "Выдавать при продлении подписки",
+            "type": "boolean"
+          },
+          "on_reset": {
+            "description": "Выдавать при сбросе периода трафика",
+            "type": "boolean"
+          },
+          "on_switch": {
+            "description": "Выдавать при смене тарифа",
+            "type": "boolean"
           }
         },
         "type": "object"
@@ -5067,6 +5154,76 @@
         ],
         "type": "object"
       },
+      "FUPConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "cooldown_minutes": {
+            "description": "Минимальное время удержания ступени перед возвратом (минуты, по умолчанию 5; 0 — без задержки)",
+            "format": "int64",
+            "maximum": 1440,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "hysteresis_percent": {
+            "description": "Процент порога, на уровне или ниже которого ступень снимается (50–100, по умолчанию 80; при 100 — строго ниже порога)",
+            "format": "int64",
+            "maximum": 100,
+            "minimum": 50,
+            "type": "integer"
+          },
+          "scope": {
+            "description": "Учитываемый трафик: all — весь, main — только основной без отдельных пулов",
+            "enum": [
+              "all",
+              "main"
+            ],
+            "type": "string"
+          },
+          "tiers": {
+            "description": "Ступени снижения скорости по возрастанию порога",
+            "items": {
+              "$ref": "#/components/schemas/FUPTier"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "type": "array"
+          },
+          "window_minutes": {
+            "description": "Скользящее окно оценки расхода в минутах (5–1440, по умолчанию 60)",
+            "format": "int64",
+            "maximum": 1440,
+            "minimum": 5,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tiers"
+        ],
+        "type": "object"
+      },
+      "FUPTier": {
+        "additionalProperties": false,
+        "properties": {
+          "speed_mbps": {
+            "description": "Скорость на этой ступени (Мбит/с)",
+            "format": "int64",
+            "maximum": 100000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "threshold_bytes": {
+            "description": "Порог расхода за скользящее окно (байты)",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "threshold_bytes",
+          "speed_mbps"
+        ],
+        "type": "object"
+      },
       "FieldWhen": {
         "additionalProperties": false,
         "properties": {
@@ -5505,6 +5662,45 @@
           "currency",
           "status"
         ],
+        "type": "object"
+      },
+      "GrantBoostInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "duration_minutes": {
+            "description": "Длительность буста в минутах (взаимоисключающе с expires_at)",
+            "format": "int64",
+            "maximum": 525600,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "exclude_fup": {
+            "description": "Не учитывать трафик во время буста в скользящем окне FUP",
+            "type": "boolean"
+          },
+          "expires_at": {
+            "description": "Точное время окончания буста (взаимоисключающе с duration_minutes)",
+            "format": "date-time",
+            "type": "string"
+          },
+          "speed_mbps": {
+            "description": "Скорость буста, Мбит/с (выше базовой полки; 0 при unlimited=true)",
+            "format": "int64",
+            "maximum": 100000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "unlimited": {
+            "description": "Без ограничения скорости на время буста",
+            "type": "boolean"
+          },
+          "volume_bytes": {
+            "description": "Лимит объёма буста в байтах",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
         "type": "object"
       },
       "GrantInputBody": {
@@ -11758,6 +11954,10 @@
             "minimum": 0,
             "type": "integer"
           },
+          "boost": {
+            "$ref": "#/components/schemas/UserBoostConfig",
+            "description": "Переопределение правил автобуста для клиента: inherit, off или custom"
+          },
           "contact": {
             "maxLength": 100,
             "type": "string"
@@ -11799,6 +11999,10 @@
             "format": "int64",
             "minimum": 0,
             "type": "integer"
+          },
+          "fup": {
+            "$ref": "#/components/schemas/UserFUPConfig",
+            "description": "Переопределение FUP для клиента: inherit, off или custom"
           },
           "group_id": {
             "description": "Своя группа клиента: от неё зависят серверы и адреса, которые он видит; 0 — убрать свою, клиент вернётся в группу тарифа",
@@ -13725,6 +13929,10 @@
               "null"
             ]
           },
+          "boost": {
+            "$ref": "#/components/schemas/UserBoostConfig",
+            "description": "Переопределение правил автобуста для клиента: inherit, off или custom"
+          },
           "bound_devices": {
             "description": "Привязанные устройства: с привязкой это занятые места",
             "format": "int64",
@@ -13781,6 +13989,10 @@
               "integer",
               "null"
             ]
+          },
+          "fup": {
+            "$ref": "#/components/schemas/UserFUPConfig",
+            "description": "Переопределение FUP для клиента: inherit, off или custom"
           },
           "group_id": {
             "description": "Своя группа клиента, заданная в карточке; null — группа его тарифа",
@@ -13879,6 +14091,10 @@
               "integer",
               "null"
             ]
+          },
+          "speed_state": {
+            "$ref": "#/components/schemas/SpeedStateView",
+            "description": "Текущее фактическое состояние скорости (обычный режим / FUP / активный буст)"
           },
           "starts_on_connect": {
             "description": "Срок ждёт первого подключения: до него стоит на месте, expires_at уходит вперёд вместе с часами (обновляется раз в 10 минут), подписка показывает весь срок",
@@ -13984,6 +14200,9 @@
           "device_mode",
           "ip_limit",
           "speed_limit",
+          "fup",
+          "boost",
+          "speed_state",
           "reset_strategy",
           "resets_at",
           "expires_at",
@@ -16173,6 +16392,68 @@
         ],
         "type": "object"
       },
+      "SpeedStateView": {
+        "additionalProperties": false,
+        "properties": {
+          "boost": {
+            "$ref": "#/components/schemas/ActiveBoostView",
+            "description": "Активный буст скорости; null — нет"
+          },
+          "effective_mbps": {
+            "description": "Действующая скорость сейчас, Мбит/с; null — без ограничения",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "fup_tier": {
+            "description": "Индекс активной ступени FUP (0..N-1); null — ступень не активна",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "fup_tier_speed_mbps": {
+            "description": "Скорость активной ступени FUP, Мбит/с; null — ступень не активна",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "fup_window_minutes": {
+            "description": "Окно оценки FUP в минутах (0 если FUP выключен)",
+            "format": "int64",
+            "type": "integer"
+          },
+          "fup_window_used": {
+            "description": "Расход трафика за текущее окно FUP в байтах",
+            "format": "int64",
+            "type": "integer"
+          },
+          "mode": {
+            "description": "Текущий режим скорости: normal, fup или boost",
+            "enum": [
+              "normal",
+              "fup",
+              "boost"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "effective_mbps",
+          "mode",
+          "fup_window_used",
+          "fup_window_minutes",
+          "fup_tier",
+          "fup_tier_speed_mbps",
+          "boost"
+        ],
+        "type": "object"
+      },
       "SpeedTestView": {
         "additionalProperties": false,
         "properties": {
@@ -17669,6 +17950,10 @@
             "minimum": 1,
             "type": "integer"
           },
+          "boost": {
+            "$ref": "#/components/schemas/TariffBoostConfig",
+            "description": "Настройка автоматического буста скорости; не передана — без изменений (у нового тарифа — выключен)"
+          },
           "carry_over": {
             "description": "Перенос остатка трафика: inherit — как в правилах подписок, on, off. Не передан — без изменений (у нового тарифа — inherit)",
             "enum": [
@@ -17677,6 +17962,14 @@
               "off"
             ],
             "type": "string"
+          },
+          "clear_boost": {
+            "description": "Отключить автоматический буст у тарифа",
+            "type": "boolean"
+          },
+          "clear_fup": {
+            "description": "Отключить FUP у тарифа",
+            "type": "boolean"
           },
           "clear_ip_limit": {
             "description": "Снять лимит одновременных IP (без ограничения)",
@@ -17709,6 +18002,10 @@
           "extra_devices": {
             "$ref": "#/components/schemas/ExtraDevices",
             "description": "Докупка устройств; не передана — без изменений (у нового тарифа — нет). Нужен лимит устройств"
+          },
+          "fup": {
+            "$ref": "#/components/schemas/FUPConfig",
+            "description": "Настройка FUP (честное использование скорости); не передана — без изменений (у нового тарифа — выключена)"
           },
           "gifts": {
             "description": "Пакеты трафика в подарок при каждой оплате тарифа; каждый должен добавлять к квоте, которую тариф даёт: к основному трафику с лимитом или к группе со своим лимитом. Не передан — без изменений",
@@ -17817,6 +18114,47 @@
         ],
         "type": "object"
       },
+      "TariffBoostConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "duration_minutes": {
+            "description": "Длительность буста в минутах (0 — без лимита по времени)",
+            "format": "int64",
+            "maximum": 525600,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "exclude_fup": {
+            "description": "Не учитывать трафик буста в скользящем окне FUP",
+            "type": "boolean"
+          },
+          "speed_mbps": {
+            "description": "Скорость буста, Мбит/с (0 при unlimited=true)",
+            "format": "int64",
+            "maximum": 100000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "triggers": {
+            "$ref": "#/components/schemas/BoostTriggers",
+            "description": "События автоматической выдачи буста"
+          },
+          "unlimited": {
+            "description": "Без ограничения скорости на время буста",
+            "type": "boolean"
+          },
+          "volume_bytes": {
+            "description": "Лимит объёма буста в байтах (0 — без лимита по объёму)",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "triggers"
+        ],
+        "type": "object"
+      },
       "TariffView": {
         "additionalProperties": false,
         "properties": {
@@ -17827,6 +18165,10 @@
               "integer",
               "null"
             ]
+          },
+          "boost": {
+            "$ref": "#/components/schemas/TariffBoostConfig",
+            "description": "Автоматический буст скорости от тарифа; null — выключен"
           },
           "carry_over": {
             "description": "Перенос остатка трафика в новый период при продлении и переходе на этот тариф: inherit — как в правилах подписок, on — переносить, off — нет",
@@ -17864,6 +18206,10 @@
           "extra_devices": {
             "$ref": "#/components/schemas/ExtraDevices",
             "description": "Докупка устройств в боте и Mini App: цена одного и сколько можно докупить"
+          },
+          "fup": {
+            "$ref": "#/components/schemas/FUPConfig",
+            "description": "Политика честного использования скорости (FUP); null — выключена"
           },
           "gifts": {
             "description": "Пакеты трафика в подарок при каждой оплате тарифа: покупке и продлении",
@@ -17985,6 +18331,8 @@
           "device_mode",
           "ip_limit",
           "speed_limit",
+          "fup",
+          "boost",
           "reset_strategy",
           "billing_day",
           "price_label",
@@ -19050,6 +19398,28 @@
         ],
         "type": "object"
       },
+      "UserBoostConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "boost": {
+            "$ref": "#/components/schemas/TariffBoostConfig",
+            "description": "Своя конфигурация автобуста (только при mode=custom)"
+          },
+          "mode": {
+            "description": "inherit — как у тарифа, off — автобуст отключён, custom — свои правила автобуста",
+            "enum": [
+              "inherit",
+              "off",
+              "custom"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "type": "object"
+      },
       "UserCounts": {
         "additionalProperties": false,
         "properties": {
@@ -19085,6 +19455,28 @@
           "limited",
           "expired",
           "disabled"
+        ],
+        "type": "object"
+      },
+      "UserFUPConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "fup": {
+            "$ref": "#/components/schemas/FUPConfig",
+            "description": "Своя конфигурация FUP (только при mode=custom)"
+          },
+          "mode": {
+            "description": "inherit — как у тарифа, off — отключён для клиента, custom — своя настройка",
+            "enum": [
+              "inherit",
+              "off",
+              "custom"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode"
         ],
         "type": "object"
       },
@@ -19505,6 +19897,10 @@
               "null"
             ]
           },
+          "boost": {
+            "$ref": "#/components/schemas/UserBoostConfig",
+            "description": "Переопределение правил автобуста для клиента: inherit, off или custom"
+          },
           "bound_devices": {
             "description": "Привязанные устройства: с привязкой это занятые места",
             "format": "int64",
@@ -19561,6 +19957,10 @@
               "integer",
               "null"
             ]
+          },
+          "fup": {
+            "$ref": "#/components/schemas/UserFUPConfig",
+            "description": "Переопределение FUP для клиента: inherit, off или custom"
           },
           "group_id": {
             "description": "Своя группа клиента, заданная в карточке; null — группа его тарифа",
@@ -19660,6 +20060,10 @@
               "null"
             ]
           },
+          "speed_state": {
+            "$ref": "#/components/schemas/SpeedStateView",
+            "description": "Текущее фактическое состояние скорости (обычный режим / FUP / активный буст)"
+          },
           "starts_on_connect": {
             "description": "Срок ждёт первого подключения: до него стоит на месте, expires_at уходит вперёд вместе с часами (обновляется раз в 10 минут), подписка показывает весь срок",
             "type": "boolean"
@@ -19750,6 +20154,9 @@
           "device_mode",
           "ip_limit",
           "speed_limit",
+          "fup",
+          "boost",
+          "speed_state",
           "reset_strategy",
           "resets_at",
           "expires_at",
@@ -33990,6 +34397,100 @@
           }
         },
         "summary": "Отчёты о проблемах из приложений пользователя",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/users/{id}/boost": {
+      "delete": {
+        "operationId": "revoke-user-boost",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Досрочно снять активный буст скорости",
+        "tags": [
+          "users"
+        ]
+      },
+      "post": {
+        "operationId": "grant-user-boost",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrantBoostInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Выдать буст скорости клиенту",
         "tags": [
           "users"
         ]

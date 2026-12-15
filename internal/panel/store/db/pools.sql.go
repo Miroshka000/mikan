@@ -97,6 +97,8 @@ UPDATE users u SET
   device_mode    = CASE WHEN $2::BOOLEAN THEN t.device_mode ELSE u.device_mode END,
   ip_limit       = CASE WHEN $2::BOOLEAN THEN t.ip_limit + u.extra_devices ELSE u.ip_limit END,
   speed_limit    = CASE WHEN $3::BOOLEAN THEN t.speed_limit ELSE u.speed_limit END,
+  fup            = CASE WHEN $3::BOOLEAN THEN NULL ELSE u.fup END,
+  boost          = CASE WHEN $3::BOOLEAN THEN NULL ELSE u.boost END,
   updated_at     = $4::BIGINT
 FROM tariffs t
 WHERE t.id = $5::BIGINT AND u.tariff_id = t.id

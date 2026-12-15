@@ -4108,6 +4108,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users/{id}/boost": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Выдать буст скорости клиенту */
+        post: operations["grant-user-boost"];
+        /** Досрочно снять активный буст скорости */
+        delete: operations["revoke-user-boost"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/{id}/bound-devices": {
         parameters: {
             query?: never;
@@ -4626,6 +4644,39 @@ export interface components {
             /** Format: int64 */
             template?: number;
             text?: string;
+        };
+        ActiveBoostView: {
+            /** Format: date-time */
+            created_at: string;
+            /** @description Не учитывать трафик буста в пороге FUP */
+            exclude_fup: boolean;
+            /**
+             * Format: date-time
+             * @description Когда буст истечёт по времени; null — без лимита по времени
+             */
+            expires_at: string | null;
+            /**
+             * Format: int64
+             * @description Оставшийся объём буста в байтах; null — без лимита по объёму
+             */
+            remaining_bytes: number | null;
+            /**
+             * @description Источник буста: tariff — от тарифа, manual — выдан вручную
+             * @enum {string}
+             */
+            source: "tariff" | "manual";
+            /**
+             * Format: int64
+             * @description Скорость буста, Мбит/с (0 при unlimited=true)
+             */
+            speed_mbps: number;
+            /** @description Без ограничения скорости на время буста */
+            unlimited: boolean;
+            /**
+             * Format: int64
+             * @description Исходный лимит объёма в байтах; null — без лимита по объёму
+             */
+            volume_bytes: number | null;
         };
         AddSourceInputBody: {
             /** @description Публичный ключ автора, ed25519 в base64, если админ знает его заранее: источник принимается, только если подписан им */
@@ -5283,6 +5334,16 @@ export interface components {
             /** @description Только у блока text: Markdown */
             text?: string;
             title?: string;
+        };
+        BoostTriggers: {
+            /** @description Выдавать при создании подписки */
+            on_create?: boolean;
+            /** @description Выдавать при продлении подписки */
+            on_renew?: boolean;
+            /** @description Выдавать при сбросе периода трафика */
+            on_reset?: boolean;
+            /** @description Выдавать при смене тарифа */
+            on_switch?: boolean;
         };
         BotPreview: {
             /**
@@ -6566,6 +6627,42 @@ export interface components {
              */
             price_stars: number | null;
         };
+        FUPConfig: {
+            /**
+             * Format: int64
+             * @description Минимальное время удержания ступени перед возвратом (минуты, по умолчанию 5; 0 — без задержки)
+             */
+            cooldown_minutes?: number;
+            /**
+             * Format: int64
+             * @description Процент порога, на уровне или ниже которого ступень снимается (50–100, по умолчанию 80; при 100 — строго ниже порога)
+             */
+            hysteresis_percent?: number;
+            /**
+             * @description Учитываемый трафик: all — весь, main — только основной без отдельных пулов
+             * @enum {string}
+             */
+            scope?: "all" | "main";
+            /** @description Ступени снижения скорости по возрастанию порога */
+            tiers: components["schemas"]["FUPTier"][];
+            /**
+             * Format: int64
+             * @description Скользящее окно оценки расхода в минутах (5–1440, по умолчанию 60)
+             */
+            window_minutes?: number;
+        };
+        FUPTier: {
+            /**
+             * Format: int64
+             * @description Скорость на этой ступени (Мбит/с)
+             */
+            speed_mbps: number;
+            /**
+             * Format: int64
+             * @description Порог расхода за скользящее окно (байты)
+             */
+            threshold_bytes: number;
+        };
         FieldWhen: {
             equals?: string;
             field: string;
@@ -6722,6 +6819,32 @@ export interface components {
             };
             url?: string;
             version?: string;
+        };
+        GrantBoostInputBody: {
+            /**
+             * Format: int64
+             * @description Длительность буста в минутах (взаимоисключающе с expires_at)
+             */
+            duration_minutes?: number;
+            /** @description Не учитывать трафик во время буста в скользящем окне FUP */
+            exclude_fup?: boolean;
+            /**
+             * Format: date-time
+             * @description Точное время окончания буста (взаимоисключающе с duration_minutes)
+             */
+            expires_at?: string;
+            /**
+             * Format: int64
+             * @description Скорость буста, Мбит/с (выше базовой полки; 0 при unlimited=true)
+             */
+            speed_mbps?: number;
+            /** @description Без ограничения скорости на время буста */
+            unlimited?: boolean;
+            /**
+             * Format: int64
+             * @description Лимит объёма буста в байтах
+             */
+            volume_bytes?: number;
         };
         GrantInputBody: {
             /**
@@ -9031,6 +9154,8 @@ export interface components {
              * @description День оплаты 1–31; 0 — убрать
              */
             billing_day?: number;
+            /** @description Переопределение правил автобуста для клиента: inherit, off или custom */
+            boost?: components["schemas"]["UserBoostConfig"];
             contact?: string;
             /** @description Значения своих полей по ключу, только названные; пустая строка стирает значение */
             custom_fields?: {
@@ -9052,6 +9177,8 @@ export interface components {
              * @description Положить в папку; 0 — убрать из папки
              */
             folder_id?: number;
+            /** @description Переопределение FUP для клиента: inherit, off или custom */
+            fup?: components["schemas"]["UserFUPConfig"];
             /**
              * Format: int64
              * @description Своя группа клиента: от неё зависят серверы и адреса, которые он видит; 0 — убрать свою, клиент вернётся в группу тарифа
@@ -9748,6 +9875,8 @@ export interface components {
              * @description День месяца, в который заканчивается срок (1–31); null — продление днями
              */
             billing_day: number | null;
+            /** @description Переопределение правил автобуста для клиента: inherit, off или custom */
+            boost: components["schemas"]["UserBoostConfig"];
             /**
              * Format: int64
              * @description Привязанные устройства: с привязкой это занятые места
@@ -9779,6 +9908,8 @@ export interface components {
              * @description Папка пользователя; null — вне папок
              */
             folder_id: number | null;
+            /** @description Переопределение FUP для клиента: inherit, off или custom */
+            fup: components["schemas"]["UserFUPConfig"];
             /**
              * Format: int64
              * @description Своя группа клиента, заданная в карточке; null — группа его тарифа
@@ -9822,6 +9953,8 @@ export interface components {
              * @description Мбит/с в каждую сторону; null — без ограничения
              */
             speed_limit: number | null;
+            /** @description Текущее фактическое состояние скорости (обычный режим / FUP / активный буст) */
+            speed_state: components["schemas"]["SpeedStateView"];
             /** @description Срок ждёт первого подключения: до него стоит на месте, expires_at уходит вперёд вместе с часами (обновляется раз в 10 минут), подписка показывает весь срок */
             starts_on_connect: boolean;
             /** @enum {string} */
@@ -10639,6 +10772,40 @@ export interface components {
             limit: number;
             sources: components["schemas"]["SourceView"][];
         };
+        SpeedStateView: {
+            /** @description Активный буст скорости; null — нет */
+            boost: components["schemas"]["ActiveBoostView"];
+            /**
+             * Format: int64
+             * @description Действующая скорость сейчас, Мбит/с; null — без ограничения
+             */
+            effective_mbps: number | null;
+            /**
+             * Format: int64
+             * @description Индекс активной ступени FUP (0..N-1); null — ступень не активна
+             */
+            fup_tier: number | null;
+            /**
+             * Format: int64
+             * @description Скорость активной ступени FUP, Мбит/с; null — ступень не активна
+             */
+            fup_tier_speed_mbps: number | null;
+            /**
+             * Format: int64
+             * @description Окно оценки FUP в минутах (0 если FUP выключен)
+             */
+            fup_window_minutes: number;
+            /**
+             * Format: int64
+             * @description Расход трафика за текущее окно FUP в байтах
+             */
+            fup_window_used: number;
+            /**
+             * @description Текущий режим скорости: normal, fup или boost
+             * @enum {string}
+             */
+            mode: "normal" | "fup" | "boost";
+        };
         SpeedTestView: {
             /** Format: date-time */
             at: string;
@@ -11196,11 +11363,17 @@ export interface components {
              * @description Срок до этого числа месяца: месяц = от дня оплаты до дня оплаты
              */
             billing_day?: number;
+            /** @description Настройка автоматического буста скорости; не передана — без изменений (у нового тарифа — выключен) */
+            boost?: components["schemas"]["TariffBoostConfig"];
             /**
              * @description Перенос остатка трафика: inherit — как в правилах подписок, on, off. Не передан — без изменений (у нового тарифа — inherit)
              * @enum {string}
              */
             carry_over?: "inherit" | "on" | "off";
+            /** @description Отключить автоматический буст у тарифа */
+            clear_boost?: boolean;
+            /** @description Отключить FUP у тарифа */
+            clear_fup?: boolean;
             /** @description Снять лимит одновременных IP (без ограничения) */
             clear_ip_limit?: boolean;
             /** @description Текст для покупателей, виден в боте и Mini App рядом со строкой из лимитов: чем тариф отличается, когда лимиты этого не показывают («с белыми списками»). Простой текст до 300 символов и до 5 строк; не передан или пустой — только строка из лимитов */
@@ -11216,6 +11389,8 @@ export interface components {
             duration_days: number;
             /** @description Докупка устройств; не передана — без изменений (у нового тарифа — нет). Нужен лимит устройств */
             extra_devices?: components["schemas"]["ExtraDevices"];
+            /** @description Настройка FUP (честное использование скорости); не передана — без изменений (у нового тарифа — выключена) */
+            fup?: components["schemas"]["FUPConfig"];
             /** @description Пакеты трафика в подарок при каждой оплате тарифа; каждый должен добавлять к квоте, которую тариф даёт: к основному трафику с лимитом или к группе со своим лимитом. Не передан — без изменений */
             gifts?: number[];
             /**
@@ -11268,12 +11443,37 @@ export interface components {
             /** Format: int64 */
             traffic_limit?: number;
         };
+        TariffBoostConfig: {
+            /**
+             * Format: int64
+             * @description Длительность буста в минутах (0 — без лимита по времени)
+             */
+            duration_minutes?: number;
+            /** @description Не учитывать трафик буста в скользящем окне FUP */
+            exclude_fup?: boolean;
+            /**
+             * Format: int64
+             * @description Скорость буста, Мбит/с (0 при unlimited=true)
+             */
+            speed_mbps?: number;
+            /** @description События автоматической выдачи буста */
+            triggers: components["schemas"]["BoostTriggers"];
+            /** @description Без ограничения скорости на время буста */
+            unlimited?: boolean;
+            /**
+             * Format: int64
+             * @description Лимит объёма буста в байтах (0 — без лимита по объёму)
+             */
+            volume_bytes?: number;
+        };
         TariffView: {
             /**
              * Format: int64
              * @description День месяца, в который заканчивается срок; null — срок в днях
              */
             billing_day: number | null;
+            /** @description Автоматический буст скорости от тарифа; null — выключен */
+            boost: components["schemas"]["TariffBoostConfig"];
             /**
              * @description Перенос остатка трафика в новый период при продлении и переходе на этот тариф: inherit — как в правилах подписок, on — переносить, off — нет
              * @enum {string}
@@ -11295,6 +11495,8 @@ export interface components {
             duration_days: number;
             /** @description Докупка устройств в боте и Mini App: цена одного и сколько можно докупить */
             extra_devices: components["schemas"]["ExtraDevices"];
+            /** @description Политика честного использования скорости (FUP); null — выключена */
+            fup: components["schemas"]["FUPConfig"];
             /** @description Пакеты трафика в подарок при каждой оплате тарифа: покупке и продлении */
             gifts: number[];
             /**
@@ -11766,6 +11968,15 @@ export interface components {
             /** @description Новые сверху */
             items: components["schemas"]["AppReportItem"][];
         };
+        UserBoostConfig: {
+            /** @description Своя конфигурация автобуста (только при mode=custom) */
+            boost?: components["schemas"]["TariffBoostConfig"];
+            /**
+             * @description inherit — как у тарифа, off — автобуст отключён, custom — свои правила автобуста
+             * @enum {string}
+             */
+            mode: "inherit" | "off" | "custom";
+        };
         UserCounts: {
             /** Format: int64 */
             active: number;
@@ -11779,6 +11990,15 @@ export interface components {
             expiring: number;
             /** Format: int64 */
             limited: number;
+        };
+        UserFUPConfig: {
+            /** @description Своя конфигурация FUP (только при mode=custom) */
+            fup?: components["schemas"]["FUPConfig"];
+            /**
+             * @description inherit — как у тарифа, off — отключён для клиента, custom — своя настройка
+             * @enum {string}
+             */
+            mode: "inherit" | "off" | "custom";
         };
         UserNode: {
             /**
@@ -11966,6 +12186,8 @@ export interface components {
              * @description День месяца, в который заканчивается срок (1–31); null — продление днями
              */
             billing_day: number | null;
+            /** @description Переопределение правил автобуста для клиента: inherit, off или custom */
+            boost: components["schemas"]["UserBoostConfig"];
             /**
              * Format: int64
              * @description Привязанные устройства: с привязкой это занятые места
@@ -11997,6 +12219,8 @@ export interface components {
              * @description Папка пользователя; null — вне папок
              */
             folder_id: number | null;
+            /** @description Переопределение FUP для клиента: inherit, off или custom */
+            fup: components["schemas"]["UserFUPConfig"];
             /**
              * Format: int64
              * @description Своя группа клиента, заданная в карточке; null — группа его тарифа
@@ -12040,6 +12264,8 @@ export interface components {
              * @description Мбит/с в каждую сторону; null — без ограничения
              */
             speed_limit: number | null;
+            /** @description Текущее фактическое состояние скорости (обычный режим / FUP / активный буст) */
+            speed_state: components["schemas"]["SpeedStateView"];
             /** @description Срок ждёт первого подключения: до него стоит на месте, expires_at уходит вперёд вместе с часами (обновляется раз в 10 минут), подписка показывает весь срок */
             starts_on_connect: boolean;
             /** @enum {string} */
@@ -22483,6 +22709,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserAppReportsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "grant-user-boost": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GrantBoostInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "revoke-user-boost": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserView"];
                 };
             };
             /** @description Error */

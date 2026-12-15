@@ -78,6 +78,7 @@ type Syncer struct {
 	vetLogged    time.Time
 	pos          counterPos // the stored counters position, once read: only this loop writes it
 	posKnown     bool
+	pendingSpeed *pendingSpeedOutcome
 
 	// Only the torrent loop touches this: the blocker's state last recorded for the node
 	// ("0", "1"; "" until read).
