@@ -196,69 +196,85 @@ func TestFUPBoostLifecycleWarmupAndSetBasedReset(t *testing.T) {
 	}
 }
 
-// A batch stored while the warmup reads the users is in the history it reads next, so the
-// warmup must not take it from the batches captured during that read too: counted twice, it
-// would throttle a client still under its threshold.
+// A batch stored while the warmup reads the users is in the history rows the warmup reads
+// next, whether it is stamped with the warmup's minute or a later one, and the warmup must
+// count it once: counted twice, it would throttle a client still under its threshold; lost,
+// it would leave one over its threshold unthrottled.
 func TestWarmupCountsBatchStoredWhileUsersAreReadOnce(t *testing.T) {
-	now := time.Unix(1_800_000_000, 0)
-	st, users, _ := setup(t, &now)
-	ctx := context.Background()
-	tariffs, _ := st.Q.ListTariffs(ctx)
-	tf := tariffs[1]
-	cfg := FUPConfig{WindowMinutes: 60, Tiers: []FUPTier{{ThresholdBytes: 1000, SpeedMbps: 15}}}
-	fupRaw, err := EncodeFUP(&cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.Q.UpdateTariff(ctx, db.UpdateTariffParams{
-		Name: tf.Name, TrafficLimit: tf.TrafficLimit, DurationDays: tf.DurationDays,
-		DeviceLimit: tf.DeviceLimit, IpLimit: tf.IpLimit,
-		SpeedLimit: sql.NullInt64{Int64: 100, Valid: true}, ResetStrategy: tf.ResetStrategy,
-		PriceLabel: tf.PriceLabel, Sort: tf.Sort, ID: tf.ID, Fup: fupRaw,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	created, err := users.Create(ctx, CreateInput{Name: "alice", TariffID: tf.ID})
-	if err != nil {
-		t.Fatal(err)
-	}
-	u, err := st.Q.GetUser(ctx, created.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tracker := NewSpeedTracker()
-	// The first snapshot has published the map, so batches are recorded while the warmup runs.
-	if err := tracker.SyncConfigs(ctx, st.Q, map[int64]FUPConfig{u.ID: cfg}, now); err != nil {
-		t.Fatal(err)
-	}
-	store := func(bytes int64) {
-		if err := st.Q.AddFUPTrafficMinuteBatch(ctx, db.AddFUPTrafficMinuteBatchParams{
-			UserIds: []int64{u.ID}, Minute: now.Unix() / 60, MainBytes: []int64{bytes}, AllBytes: []int64{bytes},
-		}); err != nil {
-			t.Fatal(err)
-		}
-		tracker.RecordAndEvaluate(u.ID, bytes, 0, now)
-	}
-	store(300)
-	stored := false
-	faulty, err := storetest.WithFault(ctx, st, func(query string) error {
-		if !stored && strings.HasPrefix(query, "-- name: ListUsers ") {
-			stored = true
-			store(400) // committed and recorded while the warmup reads the users
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer faulty.Close()
-	if _, err := tracker.WarmupActive(ctx, faulty.Q, now); err != nil {
-		t.Fatal(err)
-	}
-	if !stored {
-		t.Fatal("the warmup did not read the users")
-	}
-	if s := tracker.ResolveSpeed(u, &cfg, nil, now); s.FUPWindowUsed != 700 || s.Mode != SpeedModeNormal {
-		t.Fatalf("700 bytes under a threshold of 1000 must count once and leave the client unthrottled: %+v", s)
+	for _, tc := range []struct {
+		name  string
+		after time.Duration // how long after the warmup's now the batch is stamped
+	}{
+		{"same minute", 0},
+		{"next minute", time.Minute},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			now := time.Unix(1_800_000_000, 0)
+			st, users, _ := setup(t, &now)
+			ctx := context.Background()
+			tariffs, _ := st.Q.ListTariffs(ctx)
+			tf := tariffs[1]
+			cfg := FUPConfig{WindowMinutes: 60, Tiers: []FUPTier{{ThresholdBytes: 1000, SpeedMbps: 15}}}
+			fupRaw, err := EncodeFUP(&cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := st.Q.UpdateTariff(ctx, db.UpdateTariffParams{
+				Name: tf.Name, TrafficLimit: tf.TrafficLimit, DurationDays: tf.DurationDays,
+				DeviceLimit: tf.DeviceLimit, IpLimit: tf.IpLimit,
+				SpeedLimit: sql.NullInt64{Int64: 100, Valid: true}, ResetStrategy: tf.ResetStrategy,
+				PriceLabel: tf.PriceLabel, Sort: tf.Sort, ID: tf.ID, Fup: fupRaw,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			created, err := users.Create(ctx, CreateInput{Name: "alice", TariffID: tf.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			u, err := st.Q.GetUser(ctx, created.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tracker := NewSpeedTracker()
+			// The first snapshot has published the map, so batches are recorded while the warmup runs.
+			if err := tracker.SyncConfigs(ctx, st.Q, map[int64]FUPConfig{u.ID: cfg}, now); err != nil {
+				t.Fatal(err)
+			}
+			store := func(bytes int64, at time.Time) {
+				if err := st.Q.AddFUPTrafficMinuteBatch(ctx, db.AddFUPTrafficMinuteBatchParams{
+					UserIds: []int64{u.ID}, Minute: at.Unix() / 60, MainBytes: []int64{bytes}, AllBytes: []int64{bytes},
+				}); err != nil {
+					t.Fatal(err)
+				}
+				tracker.RecordAndEvaluate(u.ID, bytes, 0, at)
+			}
+			store(300, now)
+			at := now.Add(tc.after)
+			stored := false
+			faulty, err := storetest.WithFault(ctx, st, func(query string) error {
+				if !stored && strings.HasPrefix(query, "-- name: ListUsers ") {
+					stored = true
+					store(400, at) // committed and recorded while the warmup reads the users
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer faulty.Close()
+			if _, err := tracker.WarmupActive(ctx, faulty.Q, now); err != nil {
+				t.Fatal(err)
+			}
+			if !stored {
+				t.Fatal("the warmup did not read the users")
+			}
+			if s := tracker.ResolveSpeed(u, &cfg, nil, at); s.FUPWindowUsed != 700 || s.Mode != SpeedModeNormal {
+				t.Fatalf("700 bytes under a threshold of 1000 must count once and leave the client unthrottled: %+v", s)
+			}
+			store(400, at)
+			if s := tracker.ResolveSpeed(u, &cfg, nil, at); s.FUPWindowUsed != 1100 || s.Mode != SpeedModeFUP {
+				t.Fatalf("1100 bytes over a threshold of 1000 must throttle the client: %+v", s)
+			}
+		})
 	}
 }
