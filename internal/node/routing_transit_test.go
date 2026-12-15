@@ -182,10 +182,12 @@ func relayEchoes(t *testing.T, e *Engine, port uint16) bool {
 	t.Helper()
 	client, conn := net.Pipe()
 	defer client.Close()
-	go e.tun.HandleTCPConn(conn, relayed(C.TCP, port))
+	// The deadline goes on before the handler starts: a refused connection closes the pipe,
+	// and SetDeadline on a closed pipe fails.
 	if err := client.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
+	go e.tun.HandleTCPConn(conn, relayed(C.TCP, port))
 	if _, err := client.Write([]byte(through)); err != nil {
 		return false
 	}
