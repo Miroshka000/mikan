@@ -285,7 +285,8 @@ func TestSpeedTrackerGuardsReadOnlyAndBucketSizing(t *testing.T) {
 		t.Fatal(err)
 	}
 	tr3.RecordAndEvaluate(12, 600, 0, t0)
-	startGen, rc3, _ := tr3.warmupStart()
+	startGen, _ := tr3.warmupStart()
+	rc3 := tr3.beginCapture()
 	entered, stale := tr3.applyWarmup(
 		startGen,
 		map[int64]FUPConfig{12: cfg60},
@@ -382,7 +383,8 @@ func TestSpeedTrackerConcurrencyAndAtomicityRegressions(t *testing.T) {
 	if err := trSame.SyncConfigs(ctx, nil, map[int64]FUPConfig{20: cfgAll}, t0); err != nil {
 		t.Fatal(err)
 	}
-	startGenSame, rcSame, _ := trSame.warmupStart()
+	startGenSame, _ := trSame.warmupStart()
+	rcSame := trSame.beginCapture()
 	// Snapshot republishes identical map between warmupStart and applyWarmup.
 	if err := trSame.SyncConfigs(ctx, nil, map[int64]FUPConfig{20: cfgAll}, t0); err != nil {
 		t.Fatal(err)
@@ -392,7 +394,8 @@ func TestSpeedTrackerConcurrencyAndAtomicityRegressions(t *testing.T) {
 	}
 
 	trWarm := NewSpeedTracker()
-	startGen, rcWarm, _ := trWarm.warmupStart()
+	startGen, _ := trWarm.warmupStart()
+	rcWarm := trWarm.beginCapture()
 	if err := trWarm.SyncConfigs(ctx, nil, map[int64]FUPConfig{20: cfgAll}, t0); err != nil {
 		t.Fatal(err)
 	}
@@ -415,7 +418,8 @@ func TestSpeedTrackerConcurrencyAndAtomicityRegressions(t *testing.T) {
 	// At t0+6m: the 600 bytes slid out of the 5m window, only 1 byte arrived at t0+5m,
 	// yet 10m cooldown from t0 still holds tier 0 when warmup succeeds.
 	t6m := t0.Add(6 * time.Minute)
-	genCD, rcCD, _ := trWarmCD.warmupStart()
+	genCD, _ := trWarmCD.warmupStart()
+	rcCD := trWarmCD.beginCapture()
 	entered, stale := trWarmCD.applyWarmup(
 		genCD,
 		map[int64]FUPConfig{30: cfg5m},
@@ -438,7 +442,8 @@ func TestSpeedTrackerConcurrencyAndAtomicityRegressions(t *testing.T) {
 		t.Fatal(err)
 	}
 	trConcWarm.RecordAndEvaluate(40, 300, 0, t0)
-	gen40, rc40, _ := trConcWarm.warmupStart()
+	gen40, _ := trConcWarm.warmupStart()
+	rc40 := trConcWarm.beginCapture()
 	// DB read sees 300 bytes; before swap, 800 more bytes arrive (even across a minute boundary).
 	trConcWarm.RecordAndEvaluate(40, 800, 0, t0.Add(time.Minute))
 	entered, stale = trConcWarm.applyWarmup(

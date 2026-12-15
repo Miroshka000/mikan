@@ -153,6 +153,12 @@ func (st *SpeedTracker) beginCaptureLocked() *rebuildCapture {
 	return rc
 }
 
+func (st *SpeedTracker) beginCapture() *rebuildCapture {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.beginCaptureLocked()
+}
+
 func (st *SpeedTracker) endCapture(rc *rebuildCapture) {
 	if rc == nil {
 		return
@@ -417,7 +423,7 @@ func collectCountingChanges(prev, active map[int64]FUPConfig, addRefill func(uid
 }
 
 func (st *SpeedTracker) applySyncConfigs(active map[int64]FUPConfig, refillIDs []int64, rows []db.FupTrafficMinute, rc *rebuildCapture, now time.Time, nowMin int64) {
-	byUser := groupFUPRows(rows, active, nowMin)
+	byUser := groupFUPRows(rows, active)
 	rebuilt := make(map[int64]*userSpeedTrack, len(refillIDs))
 	for _, uid := range refillIDs {
 		if cfg, ok := active[uid]; ok && len(cfg.Tiers) > 0 {
@@ -437,10 +443,10 @@ func (st *SpeedTracker) applySyncConfigs(active map[int64]FUPConfig, refillIDs [
 	st.publishActiveLocked(active)
 }
 
-func groupFUPRows(rows []db.FupTrafficMinute, active map[int64]FUPConfig, nowMin int64) map[int64][]db.FupTrafficMinute {
+func groupFUPRows(rows []db.FupTrafficMinute, active map[int64]FUPConfig) map[int64][]db.FupTrafficMinute {
 	byUser := make(map[int64][]db.FupTrafficMinute)
 	for _, r := range rows {
-		if _, ok := active[r.UserID]; !ok || r.Minute < 0 || r.Minute > nowMin {
+		if _, ok := active[r.UserID]; !ok || r.Minute < 0 {
 			continue
 		}
 		byUser[r.UserID] = append(byUser[r.UserID], r)
@@ -485,19 +491,22 @@ func (st *SpeedTracker) swapRefilledLocked(uid int64, tr *userSpeedTrack, now ti
 	}
 }
 
+// rebuildTrackFromRows counts every row the history query returned. A row stamped after
+// nowMin counts too, at its own minute: its batch was stored before the query, and a rebuild
+// captures only the batches recorded from right before the query on, while the warmup reads
+// the users between its now and that point, so nothing else would count such a batch.
 func rebuildTrackFromRows(c FUPConfig, rows []db.FupTrafficMinute, nowMin int64) *userSpeedTrack {
 	tr := newUserSpeedTrack(c, fupConfigHash(c))
 	curStep := nowMin / tr.stepMin
 	minStep := curStep - int64(len(tr.buckets)) + 1
+	var later []db.FupTrafficMinute
 	for _, r := range rows {
-		if r.Minute < 0 || r.Minute > nowMin {
+		if r.Minute > nowMin {
+			later = append(later, r)
 			continue
 		}
-		amt := r.AllBytes
-		if c.Scope == FUPScopeMain {
-			amt = r.MainBytes
-		}
-		if amt <= 0 {
+		amt := fupRowBytes(c, r)
+		if r.Minute < 0 || amt <= 0 {
 			continue
 		}
 		step := r.Minute / tr.stepMin
@@ -509,7 +518,17 @@ func rebuildTrackFromRows(c FUPConfig, rows []db.FupTrafficMinute, nowMin int64)
 		b.bytes += amt
 		tr.sum += amt
 	}
+	for _, r := range later {
+		tr.addLocked(r.Minute, fupRowBytes(c, r), r.Minute)
+	}
 	return tr
+}
+
+func fupRowBytes(c FUPConfig, r db.FupTrafficMinute) int64 {
+	if c.Scope == FUPScopeMain {
+		return r.MainBytes
+	}
+	return r.AllBytes
 }
 
 // WarmupActive seeds rolling buckets from fup_traffic_minute ONLY for users whose effective
@@ -531,18 +550,23 @@ func (st *SpeedTracker) WarmupActive(ctx context.Context, q *db.Queries, now tim
 }
 
 func (st *SpeedTracker) warmupOnce(ctx context.Context, q *db.Queries, now time.Time) (entered, stale bool, err error) {
-	startGen, rc, already := st.warmupStart()
+	startGen, already := st.warmupStart()
 	if already {
 		return false, false, nil
 	}
-	defer st.endCapture(rc)
 	effByUser, userIDs, maxWin, err := loadActiveFUPUsers(ctx, q)
 	if err != nil {
 		return false, false, err
 	}
 	nowMin := now.Unix() / 60
 	var rows []db.FupTrafficMinute
+	var rc *rebuildCapture
 	if len(userIDs) > 0 {
+		// Capture from here, right before the history query, as planRefills does: a batch
+		// stored while the users were read is in the rows already, even one stamped after
+		// nowMin (see rebuildTrackFromRows), and would count twice.
+		rc = st.beginCapture()
+		defer st.endCapture(rc)
 		sinceMin := nowMin - int64(maxWin) + 1
 		rows, err = q.ListRecentFUPTrafficMinutesForUsers(ctx, db.ListRecentFUPTrafficMinutesForUsersParams{
 			SinceMinute: sinceMin,
@@ -556,13 +580,10 @@ func (st *SpeedTracker) warmupOnce(ctx context.Context, q *db.Queries, now time.
 	return entered, stale, nil
 }
 
-func (st *SpeedTracker) warmupStart() (gen uint64, rc *rebuildCapture, warmed bool) {
+func (st *SpeedTracker) warmupStart() (gen uint64, warmed bool) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	if st.warmed {
-		return st.gen, nil, true
-	}
-	return st.gen, st.beginCaptureLocked(), false
+	return st.gen, st.warmed
 }
 
 func loadActiveFUPUsers(ctx context.Context, q *db.Queries) (map[int64]FUPConfig, []int64, int, error) {
@@ -603,7 +624,7 @@ func loadActiveFUPUsers(ctx context.Context, q *db.Queries) (map[int64]FUPConfig
 }
 
 func (st *SpeedTracker) applyWarmup(startGen uint64, effByUser map[int64]FUPConfig, rows []db.FupTrafficMinute, rc *rebuildCapture, now time.Time, nowMin int64) (entered, stale bool) {
-	byUser := groupFUPRows(rows, effByUser, nowMin)
+	byUser := groupFUPRows(rows, effByUser)
 	rebuilt := make(map[int64]*userSpeedTrack, len(byUser))
 	for uid, urows := range byUser {
 		rebuilt[uid] = rebuildTrackFromRows(effByUser[uid].Normalized(), urows, nowMin)
