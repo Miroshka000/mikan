@@ -153,6 +153,12 @@ func (st *SpeedTracker) beginCaptureLocked() *rebuildCapture {
 	return rc
 }
 
+func (st *SpeedTracker) beginCapture() *rebuildCapture {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.beginCaptureLocked()
+}
+
 func (st *SpeedTracker) endCapture(rc *rebuildCapture) {
 	if rc == nil {
 		return
@@ -531,18 +537,22 @@ func (st *SpeedTracker) WarmupActive(ctx context.Context, q *db.Queries, now tim
 }
 
 func (st *SpeedTracker) warmupOnce(ctx context.Context, q *db.Queries, now time.Time) (entered, stale bool, err error) {
-	startGen, rc, already := st.warmupStart()
+	startGen, already := st.warmupStart()
 	if already {
 		return false, false, nil
 	}
-	defer st.endCapture(rc)
 	effByUser, userIDs, maxWin, err := loadActiveFUPUsers(ctx, q)
 	if err != nil {
 		return false, false, err
 	}
 	nowMin := now.Unix() / 60
 	var rows []db.FupTrafficMinute
+	var rc *rebuildCapture
 	if len(userIDs) > 0 {
+		// Capture from here, right before the history query, as planRefills does: a batch
+		// stored while the users were read is in the rows already and would count twice.
+		rc = st.beginCapture()
+		defer st.endCapture(rc)
 		sinceMin := nowMin - int64(maxWin) + 1
 		rows, err = q.ListRecentFUPTrafficMinutesForUsers(ctx, db.ListRecentFUPTrafficMinutesForUsersParams{
 			SinceMinute: sinceMin,
@@ -556,13 +566,10 @@ func (st *SpeedTracker) warmupOnce(ctx context.Context, q *db.Queries, now time.
 	return entered, stale, nil
 }
 
-func (st *SpeedTracker) warmupStart() (gen uint64, rc *rebuildCapture, warmed bool) {
+func (st *SpeedTracker) warmupStart() (gen uint64, warmed bool) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	if st.warmed {
-		return st.gen, nil, true
-	}
-	return st.gen, st.beginCaptureLocked(), false
+	return st.gen, st.warmed
 }
 
 func loadActiveFUPUsers(ctx context.Context, q *db.Queries) (map[int64]FUPConfig, []int64, int, error) {
