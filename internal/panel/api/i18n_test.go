@@ -47,10 +47,13 @@ var codeSources = []struct {
 }
 
 var (
-	failCode    = regexp.MustCompile(`\bfail\(\s*"([a-z][a-z0-9_]*)"\s*[,)]`)
-	structCode  = regexp.MustCompile(`\bCode:\s*"([a-z][a-z0-9_]*)"\s*[,}]`)
-	routingCode = regexp.MustCompile(`"(routing_[a-z0-9_]+)"`)
-	sectionCode = regexp.MustCompile(`\bfieldErr\([^\n]*"(section_[a-z0-9_]+)"\)`)
+	// generatedFile marks generated tables, such as the addon contract's error codes: they list
+	// codes, they do not send them, so the scan skips them.
+	generatedFile = regexp.MustCompile(`(?m)^// Code generated .* DO NOT EDIT\.$`)
+	failCode      = regexp.MustCompile(`\bfail\(\s*"([a-z][a-z0-9_]*)"\s*[,)]`)
+	structCode    = regexp.MustCompile(`\bCode:\s*"([a-z][a-z0-9_]*)"\s*[,}]`)
+	routingCode   = regexp.MustCompile(`"(routing_[a-z0-9_]+)"`)
+	sectionCode   = regexp.MustCompile(`\bfieldErr\([^\n]*"(section_[a-z0-9_]+)"\)`)
 )
 
 // codesByText reach the web as text with no literal the scan sees.
@@ -116,6 +119,9 @@ func TestErrorCodesHaveTexts(t *testing.T) {
 			raw, err := os.ReadFile(path)
 			if err != nil {
 				return err
+			}
+			if generatedFile.Match(raw) {
+				return nil
 			}
 			rel, _ := filepath.Rel(root, path)
 			for _, re := range src.patterns {
