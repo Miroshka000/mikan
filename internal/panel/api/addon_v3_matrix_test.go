@@ -92,6 +92,7 @@ var matrixOps = []matrixOp{
 // The matrix «operation × selector × object» of §19 step 3 on the real API and database: an
 // object answers when the one selector granted reaches it and the scope allows that selector
 // for the operation; any other answers 404 object_denied, the same as one that does not exist.
+// A selector the operation excludes answers 403 object_denied whatever the object.
 func TestAddonV3ObjectMatrix(t *testing.T) {
 	w := newV3World(t)
 	shared := usersInReach(w)
@@ -107,10 +108,16 @@ func TestAddonV3ObjectMatrix(t *testing.T) {
 			}
 			w.grant(matrixGrant(mark.Scope, sel, m.fields), map[string]v3auth.Segment{mark.Scope: {Tags: []string{matrixTag}}})
 			name := m.op + "/" + string(sel)
-			usable := slices.Contains(spec.Scopes[mark.Scope].Objects, spec.Selector(sel)) && !slices.Contains(m.excluded, sel)
-			checkMatrixCall(t, name+"/in reach", w, m, objects.in, usable, m.ok)
-			checkMatrixCall(t, name+"/out of reach", w, m, objects.out, sel == addonauth.SelectorAll, m.ok)
-			checkMatrixCall(t, name+"/missing", w, m, objects.missing, sel == addonauth.SelectorAll, m.missingUnderAll)
+			excluded := slices.Contains(m.excluded, sel)
+			refusal := http.StatusNotFound
+			if excluded {
+				refusal = http.StatusForbidden
+			}
+			usable := !excluded && slices.Contains(spec.Scopes[mark.Scope].Objects, spec.Selector(sel))
+			all := !excluded && sel == addonauth.SelectorAll
+			checkMatrixCall(t, name+"/in reach", w, m, objects.in, usable, m.ok, refusal)
+			checkMatrixCall(t, name+"/out of reach", w, m, objects.out, all, m.ok, refusal)
+			checkMatrixCall(t, name+"/missing", w, m, objects.missing, all, m.missingUnderAll, refusal)
 		}
 	}
 }
@@ -125,14 +132,14 @@ func matrixGrant(scope string, sel addonauth.Selector, fields []addonauth.FieldC
 }
 
 // checkMatrixCall calls m on id: through, the handler answers passed; otherwise the call is
-// refused with 404 object_denied before the handler runs.
-func checkMatrixCall(t *testing.T, name string, w *v3World, m matrixOp, id int64, through bool, passed int) {
+// refused with the status refusal and object_denied before the handler runs.
+func checkMatrixCall(t *testing.T, name string, w *v3World, m matrixOp, id int64, through bool, passed, refusal int) {
 	t.Helper()
 	got := w.addon(m.method, fmt.Sprintf(m.path, id), m.body)
 	switch {
 	case through && got.status != passed:
 		t.Errorf("%s: %d %s, want %d", name, got.status, got.body, passed)
-	case !through && (got.status != http.StatusNotFound || got.detail != "object_denied"):
-		t.Errorf("%s: %d %s, want 404 object_denied", name, got.status, got.body)
+	case !through && (got.status != refusal || got.detail != "object_denied"):
+		t.Errorf("%s: %d %s, want %d object_denied", name, got.status, got.body, refusal)
 	}
 }

@@ -103,8 +103,9 @@ func objectIDs(resource string) (in, out string) {
 
 // TestOperationSelectorObjectMatrix runs Match and Decide for every operation of the contract
 // with an object, every selector of its scope and an object in and out of it: out is always
-// 404 object_denied, in is let through unless the operation excludes the selector or the
-// selector cannot name such an object.
+// 404 object_denied, in is let through unless the selector cannot name such an object. A
+// selector the operation excludes is 403 object_denied for either object, so that refusal
+// tells nothing of the object.
 func TestOperationSelectorObjectMatrix(t *testing.T) {
 	ops := objectOperations(t)
 	if len(ops) == 0 {
@@ -121,7 +122,15 @@ func TestOperationSelectorObjectMatrix(t *testing.T) {
 				p := objPrincipal(op.Scope, sel)
 				p.Grant[op.Scope] = fullPermission(scope, sel)
 				in, out := objectIDs(op.Object.Resource)
-				want := resolverOpens(op.Object.Resource, sel) && !slices.Contains(op.ExcludedObjects, sel)
+				if slices.Contains(op.ExcludedObjects, sel) {
+					for _, id := range []string{in, out} {
+						if got := decideFor(t, p, op, id); !deniedAsExcluded(got) {
+							t.Fatalf("selector the operation excludes, object %s: %+v, want 403 object_denied", id, got)
+						}
+					}
+					return
+				}
+				want := resolverOpens(op.Object.Resource, sel)
 				if got := decideFor(t, p, op, in); got.Allowed != want || (!want && !deniedAsMissing(got)) {
 					t.Fatalf("object in the selector: %+v, want allowed=%v", got, want)
 				}
@@ -147,4 +156,8 @@ func decideFor(t *testing.T, p Principal, op contractOperation, id string) addon
 
 func deniedAsMissing(d addonauth.Decision) bool {
 	return d.Code == addonauth.CodeObjectDenied && d.Status == http.StatusNotFound
+}
+
+func deniedAsExcluded(d addonauth.Decision) bool {
+	return d.Code == addonauth.CodeObjectDenied && d.Status == http.StatusForbidden
 }
