@@ -220,13 +220,13 @@ description: "Каждая операция /api/v1 панели для аддо
 
 ## Сессия, очередь, KV и алерты
 
-Эти операции есть у каждой установки и области не требуют.
+Сессия, очередь и KV есть у каждой установки и области не требуют. Алерты требуют области alerts:send.
 
 | Метод и путь | Область | Mikan-Interaction | Ключ | Что делает |
 |---|---|---|---|---|
 | `POST /api/v1/addon/session` | — | — | — | рукопожатие: Authorization: Bootstrap mab_… меняется на токен mat_ на 15 минут |
 | `GET /api/v1/addon/openapi.json` | — | — | — | спецификация API, урезанная по гранту установки |
-| `POST /api/v1/addon/inbox/poll` | — | — | — | длинный опрос очереди по полосам |
+| `POST /api/v1/addon/inbox/poll` | — | — | — | длинный опрос очереди по полосам; если за wait_ms элементов нет — 200 с {"items": []} |
 | `POST /api/v1/addon/inbox/{lease}` | — | — | — | ответ на элемент |
 | `POST /api/v1/addon/inbox/{lease}/extend` | — | — | — | продлить аренду элемента |
 | `POST /api/v1/addon/inbox/ack` | — | — | — | подтвердить события пачкой |
@@ -254,7 +254,11 @@ description: "Каждая операция /api/v1 панели для аддо
 {"lanes": ["interactive", "control"], "max": 8, "wait_ms": 25000}
 ```
 
-Ответ: 200 без тела.
+Ответ 200:
+
+```json
+{"items": [{"id": "upd_77812", "lease": "l_9a3f…", "lane": "interactive", "kind": "ui.rpc", "deadline_ms": 10000, "ctx": {"page": "settings", "caller": {"admin_ref": "…", "role": "owner", "lang": "ru"}}, "body": {"method": "summary", "params": {}}}]}
+```
 
 ### `POST /api/v1/addon/inbox/{lease}`
 
