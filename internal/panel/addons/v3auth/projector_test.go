@@ -4,10 +4,15 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"regexp"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 	"github.com/danielgtaylor/huma/v2"
+
+	"mikan/internal/panel/addons/spec"
 )
 
 const testSchemaPrefix = "#/components/schemas/"
@@ -31,6 +36,7 @@ func testRegistry() huma.Registry {
 	schemas["UserView"] = objectSchema(map[string]*huma.Schema{
 		"id": numSchema, "name": strSchema, "contact": strSchema, "note": strSchema, "sub_url": strSchema,
 		"inbounds":      {Type: huma.TypeArray, Items: numSchema},
+		"online_ips":    {Type: huma.TypeArray, Items: strSchema},
 		"custom_fields": {Type: huma.TypeObject, AdditionalProperties: strSchema},
 		"telegram":      schemaRef("TelegramLink"),
 		"legacy":        schemaRef("LegacyLinks"),
@@ -47,6 +53,7 @@ func testRegistry() huma.Registry {
 		"group_counts": {Type: huma.TypeObject, AdditionalProperties: schemaRef("TelegramLink")},
 	})
 	schemas["BoundDeviceView"] = objectSchema(map[string]*huma.Schema{"id": numSchema, "hwid": strSchema, "name": strSchema, "last_ip": strSchema})
+	schemas["UserOnlineView"] = objectSchema(map[string]*huma.Schema{"node_id": numSchema, "online_ips": {Type: huma.TypeArray, Items: strSchema}})
 	schemas["NotInFieldsYAML"] = objectSchema(map[string]*huma.Schema{"id": numSchema})
 	return reg
 }
@@ -137,8 +144,90 @@ func TestProjectByFieldClass(t *testing.T) {
 func TestProjectNeverSecret(t *testing.T) {
 	body := `{"id":1,"hwid":"abc","name":"phone","last_ip":"10.0.0.1"}`
 	got := projectJSON(t, projPrincipal(grantWith("devices:read", addonauth.ClassPII, addonauth.ClassSecret)), "devices:read", schemaRef("BoundDeviceView"), body)
-	if want := decodeJSON(t, `{"id":1,"name":"phone","last_ip":"10.0.0.1"}`); !reflect.DeepEqual(got, want) {
+	if want := decodeJSON(t, `{"id":1,"name":"phone","last_ip":"10.0.0.0/24"}`); !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+// Outside traffic.detail:read an address of class pii reaches an addon only as its network:
+// /24 of IPv4, /48 of IPv6 (§9.1, §9.4). What is no address does not reach it at all.
+func TestProjectCutsIPsToNetworks(t *testing.T) {
+	devices := projPrincipal(grantWith("devices:read", addonauth.ClassPII))
+	users := projPrincipal(grantWith("users:read", addonauth.ClassPII))
+	lastIP := func(v string) string { return `{"id":1,"last_ip":` + v + `}` }
+	onlineIPs := func(v string) string { return `{"id":7,"online_ips":` + v + `}` }
+	cases := []struct {
+		name, scope, schema string
+		p                   Principal
+		body, want          string
+	}{
+		{"IPv4", "devices:read", "BoundDeviceView", devices, lastIP(`"203.0.113.45"`), lastIP(`"203.0.113.0/24"`)},
+		{"IPv6", "devices:read", "BoundDeviceView", devices, lastIP(`"2001:db8:1234:5678::9"`), lastIP(`"2001:db8:1234::/48"`)},
+		{"IPv4 in IPv6", "devices:read", "BoundDeviceView", devices, lastIP(`"::ffff:203.0.113.45"`), lastIP(`"203.0.113.0/24"`)},
+		{"IPv6 with a zone", "devices:read", "BoundDeviceView", devices, lastIP(`"fe80::1:2:3:4%eth0"`), lastIP(`"fe80::/48"`)},
+		{"no address", "devices:read", "BoundDeviceView", devices, lastIP(`"router.example"`), `{"id":1}`},
+		{"address and port", "devices:read", "BoundDeviceView", devices, lastIP(`"203.0.113.45:443"`), `{"id":1}`},
+		{"empty", "devices:read", "BoundDeviceView", devices, lastIP(`""`), `{"id":1}`},
+		{"no string", "devices:read", "BoundDeviceView", devices, lastIP(`7`), `{"id":1}`},
+		{"null", "devices:read", "BoundDeviceView", devices, lastIP(`null`), lastIP(`null`)},
+		{"list", "users:read", "UserView", users, onlineIPs(`["198.51.100.77","198.51.100.78","2001:db8:1234:5678::9"]`),
+			onlineIPs(`["198.51.100.0/24","198.51.100.0/24","2001:db8:1234::/48"]`)},
+		{"list with what is no address", "users:read", "UserView", users, onlineIPs(`["x","198.51.100.77",5,null,"",["10.0.0.1"]]`),
+			onlineIPs(`["198.51.100.0/24"]`)},
+		{"empty list", "users:read", "UserView", users, onlineIPs(`[]`), onlineIPs(`[]`)},
+		{"list of no list", "users:read", "UserView", users, onlineIPs(`{"a":"198.51.100.77"}`), `{"id":7}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := projectJSON(t, tc.p, tc.scope, schemaRef(tc.schema), tc.body)
+			if want := decodeJSON(t, tc.want); !reflect.DeepEqual(got, want) {
+				t.Errorf("got %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+// traffic.detail:read is the consent to see online IPs: its answers keep the addresses whole,
+// while the same grant's other scopes cut them.
+func TestProjectKeepsIPsUnderTrafficDetail(t *testing.T) {
+	grant := grantWith("traffic.detail:read")
+	grant["users:read"] = addonauth.Permission{Objects: []addonauth.Selector{addonauth.SelectorAll}, Fields: []addonauth.FieldClass{addonauth.ClassPII}}
+	ips := `["198.51.100.77","2001:db8:1234:5678::9"]`
+	online := `{"node_id":1,"online_ips":` + ips + `}`
+	if got := projectJSON(t, projPrincipal(grant), "traffic.detail:read", schemaRef("UserOnlineView"), online); !reflect.DeepEqual(got, decodeJSON(t, online)) {
+		t.Errorf("traffic.detail:read: got %v, want the addresses whole", got)
+	}
+	want := decodeJSON(t, `{"id":7,"online_ips":["198.51.100.0/24","2001:db8:1234::/48"]}`)
+	if got := projectJSON(t, projPrincipal(grant), "users:read", schemaRef("UserView"), `{"id":7,"online_ips":`+ips+`}`); !reflect.DeepEqual(got, want) {
+		t.Errorf("users:read beside traffic.detail:read: got %v, want %v", got, want)
+	}
+}
+
+// ipFieldName is how fields.yaml names a field of IP addresses: ip or ips as a word of the
+// snake_case name (ip, last_ip, online_ips, ip_from).
+var ipFieldName = regexp.MustCompile(`(^|_)ips?(_|$)`)
+
+// Every field of class pii named as an address is in ipFields, so a new one is cut to its
+// network rather than sent whole; every row of ipFields is such a field of fields.yaml, so a
+// rename there does not leave the table pointing at nothing (§9.4). The projector reads the
+// OpenAPI schemas only, so the model.* keys are not its to check.
+func TestIPFieldsCoverEveryAddress(t *testing.T) {
+	for key, fields := range spec.FieldClasses {
+		if !strings.HasPrefix(key, schemaKeyPrefix) {
+			continue
+		}
+		for name, class := range fields {
+			if class == spec.FieldPii && ipFieldName.MatchString(name) && !slices.Contains(ipFields[key], name) {
+				t.Errorf("%s.%s: an address of class pii that ipFields does not cut", key, name)
+			}
+		}
+	}
+	for key, names := range ipFields {
+		for _, name := range names {
+			if spec.FieldClasses[key][name] != spec.FieldPii {
+				t.Errorf("ipFields: %s.%s is no field of class pii in fields.yaml", key, name)
+			}
+		}
 	}
 }
 

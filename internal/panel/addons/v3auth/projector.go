@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -31,14 +32,39 @@ var errScopeNotGranted = errors.New("v3auth: the scope is not in the grant")
 // neverOpen are the classes no grant opens to any addon (§9.1).
 var neverOpen = []spec.FieldClass{spec.FieldAdmin, spec.FieldSecret}
 
+// ipFields are the fields of class pii that hold IP addresses, a string or a list of strings,
+// by the keys of fields.yaml. pii opens an address only as its network (§9.1, §9.4): the
+// whole one is for wholeIPScope, whose consent names online IPs.
+var ipFields = map[string][]string{
+	"openapi.AppReportItem":   {"ip"},
+	"openapi.BoundDeviceView": {"last_ip"},
+	"openapi.DeviceView":      {"ip"},
+	"openapi.ReissueResult":   {"online_ips"},
+	"openapi.SubLogItem":      {"ip"},
+	"openapi.TorrentHitView":  {"ip"},
+	"openapi.UserOnlineView":  {"online_ips"},
+	"openapi.UserView":        {"online_ips"},
+}
+
+// wholeIPScope is the scope whose answers keep IP addresses whole.
+const wholeIPScope = "traffic.detail:read"
+
+// The leading bits of an address an addon sees outside wholeIPScope (§9.4).
+const (
+	ipv4NetworkBits = 24
+	ipv6NetworkBits = 48
+)
+
 // Projector cuts an answer to an addon down to the field classes its grant opens (§6.4,
 // §9.1): public under any scope, the scope's base class, the optional classes the grant asked
 // for (pii with fields: [pii]; credential only as the base of users.link:read and the like);
 // admin and secret never. A field without a class in fields.yaml (spec.FieldClasses) is
 // dropped, so a field added later stays closed until someone classes it. A field's class
 // bounds the whole value: an object or a list under it is projected again by its own schema.
-// It runs on the JSON the operation wrote, by the OpenAPI schema of that answer, for an
-// addon's request only: the admin's session, mk_ keys and support get the answer as it is.
+// An IP address (ipFields) goes as its network, /24 or /48, under every scope but
+// traffic.detail:read. It runs on the JSON the operation wrote, by the OpenAPI schema of that
+// answer, for an addon's request only: the admin's session, mk_ keys and support get the
+// answer as it is.
 type Projector struct {
 	registry huma.Registry
 }
@@ -77,7 +103,7 @@ func (pr *Projector) Project(p Principal, scope string, schema *huma.Schema, bod
 	if err != nil {
 		return nil, err
 	}
-	out, err := projection{registry: pr.registry, open: open}.value(body, schema)
+	out, err := projection{registry: pr.registry, open: open, cutIPs: scope != wholeIPScope}.value(body, schema)
 	if err != nil {
 		return nil, fmt.Errorf("v3auth: projection of the answer under %s: %w", scope, err)
 	}
@@ -132,10 +158,12 @@ func mapValues(s *huma.Schema) *huma.Schema {
 	return values
 }
 
-// projection is one answer's walk: the classes open to the addon over the document's schemas.
+// projection is one answer's walk: the classes open to the addon over the document's schemas,
+// and whether its IP addresses go as their networks.
 type projection struct {
 	registry huma.Registry
 	open     []spec.FieldClass
+	cutIPs   bool
 }
 
 // value projects raw by schema s: a named schema by its classes, a list or a map element by
@@ -166,7 +194,8 @@ func (pj projection) object(raw json.RawMessage, ref string) (json.RawMessage, e
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		return nil, fmt.Errorf("%s: %w", schemaName(ref), err)
 	}
-	classes := spec.FieldClasses[schemaKeyPrefix+schemaName(ref)]
+	schemaKey := schemaKeyPrefix + schemaName(ref)
+	classes := spec.FieldClasses[schemaKey]
 	schema := pj.registry.SchemaFromRef(ref)
 	kept := make(map[string]json.RawMessage, len(fields))
 	for name, v := range fields {
@@ -174,13 +203,76 @@ func (pj projection) object(raw json.RawMessage, ref string) (json.RawMessage, e
 		if !ok || !slices.Contains(pj.open, class) {
 			continue
 		}
-		projected, err := pj.value(v, fieldSchema(schema, name))
+		projected, err := pj.field(schemaKey, name, v, fieldSchema(schema, name))
 		if err != nil {
 			return nil, fmt.Errorf("%s.%s: %w", schemaName(ref), name, err)
 		}
-		kept[name] = projected
+		if projected != nil {
+			kept[name] = projected
+		}
 	}
 	return marshal(kept)
+}
+
+// field projects v, the value of the open field name, by the field's schema s; schemaKey names
+// the object's schema as fields.yaml does. An IP field goes as networks unless the answer
+// keeps addresses whole; nil: nothing of v goes out.
+func (pj projection) field(schemaKey, name string, v json.RawMessage, s *huma.Schema) (json.RawMessage, error) {
+	if pj.cutIPs && slices.Contains(ipFields[schemaKey], name) {
+		return networks(v)
+	}
+	return pj.value(v, s)
+}
+
+// networks is the value of an IP field with each address cut to its network (networkOf): a
+// string, or a list of strings that keeps only its addresses; null stays null. A value that is
+// neither an address nor a list is nil: what the panel cannot cut does not go out at all.
+func networks(raw json.RawMessage) (json.RawMessage, error) {
+	if isNull(raw) {
+		return raw, nil
+	}
+	var list []json.RawMessage
+	if json.Unmarshal(raw, &list) == nil {
+		return marshal(networksOf(list))
+	}
+	// Not a list: one address, or nothing.
+	n, ok := networkOf(raw)
+	if !ok {
+		return nil, nil
+	}
+	return marshal(n)
+}
+
+// networksOf are the networks of the addresses of a list in its order, one for each address:
+// two addresses of one network stay two, so how many are online is still known.
+func networksOf(list []json.RawMessage) []string {
+	cut := make([]string, 0, len(list))
+	for _, e := range list {
+		if n, ok := networkOf(e); ok {
+			cut = append(cut, n)
+		}
+	}
+	return cut
+}
+
+// networkOf is the network of the address a JSON string holds, in the form 198.51.100.0/24 or
+// 2001:db8:1234::/48: the leading ipv4NetworkBits of IPv4 (an IPv4 address mapped into IPv6
+// counts as IPv4), ipv6NetworkBits of IPv6, without a zone. ok is false for anything else.
+func networkOf(raw json.RawMessage) (string, bool) {
+	var s string
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return "", false
+	}
+	addr, err := netip.ParseAddr(s)
+	if err != nil {
+		return "", false
+	}
+	addr = addr.Unmap()
+	bits := ipv6NetworkBits
+	if addr.Is4() {
+		bits = ipv4NetworkBits
+	}
+	return netip.PrefixFrom(addr, bits).Masked().String(), true
 }
 
 // list projects every element by the items' schema.

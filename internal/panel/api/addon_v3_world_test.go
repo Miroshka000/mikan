@@ -33,6 +33,7 @@ const (
 	v3Digest = "sha256:build"
 	v3Peer   = "172.30.0.5:40000"
 	v3Other  = "172.30.0.9:40000"
+	v3Node   = 1 // the node every slot of w.online is reported by
 )
 
 var v3Start = time.Unix(1_800_000_000, 0)
@@ -48,6 +49,7 @@ type v3World struct {
 	cookie   string       // the admin's session
 	token    string       // the installation's mat_
 	keyCount atomic.Int64
+	online   atomic.Pointer[map[string]nodeapi.Online] // who the nodes report online, by slot name; nil: nobody
 }
 
 func newV3World(t *testing.T) *v3World {
@@ -97,15 +99,29 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 		Version: "test", Store: st, Settings: set, Sessions: sessions, Now: w.now, Log: log,
 		IPLimit: auth.NewLimiter(10, time.Minute, time.Minute, time.Hour), UserLimit: auth.NewLimiter(10, time.Minute, time.Minute, time.Hour), TOTP: auth.NewTOTPGuard(),
 		Users: w.users, Pool: pool, Changes: noChanges{}, Packages: domain.NewPackages(st, w.now),
-		Billing:   billing.New(billing.Deps{Store: st, Settings: set, Users: w.users, Log: log, Now: w.now}),
-		SubBase:   func(context.Context) string { return "https://203.0.113.10:21355/s" },
-		Online:    func() map[string]nodeapi.Online { return map[string]nodeapi.Online{} },
-		AddonGate: gate,
+		Billing:    billing.New(billing.Deps{Store: st, Settings: set, Users: w.users, Log: log, Now: w.now}),
+		SubBase:    func(context.Context) string { return "https://203.0.113.10:21355/s" },
+		Online:     w.liveOnline,
+		NodeOnline: w.nodeOnline,
+		AddonGate:  gate,
 	})
 	if err != nil {
 		w.t.Fatal(err)
 	}
 	return handler
+}
+
+// liveOnline is what the nodes report online now: the map w.online holds, nobody without one.
+func (w *v3World) liveOnline() map[string]nodeapi.Online {
+	if online := w.online.Load(); online != nil {
+		return *online
+	}
+	return map[string]nodeapi.Online{}
+}
+
+// nodeOnline is liveOnline as the one node v3Node reports it.
+func (w *v3World) nodeOnline() map[int64]map[string]nodeapi.Online {
+	return map[int64]map[string]nodeapi.Online{v3Node: w.liveOnline()}
 }
 
 // v3Bootstrap is the host's bootstrap of an epoch; the last character carries no bits past
