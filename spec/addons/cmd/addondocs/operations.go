@@ -15,6 +15,7 @@ var areaTitles = map[string]string{
 	"settings": "Настройки и система",
 }
 
+//nolint:gosec // G101 reads the reason code admin_credentials as a secret; these are never.yaml codes and their titles.
 var neverReasons = map[string]string{
 	"admin_credentials": "вход и учётки админа",
 	"support":           "поддержка",

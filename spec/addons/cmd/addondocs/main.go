@@ -35,7 +35,7 @@ func run(dir string) error {
 		return err
 	}
 	pages := render(c)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return err
 	}
 	names := make([]string, 0, len(pages))
@@ -44,7 +44,7 @@ func run(dir string) error {
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(pages[name]), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(pages[name]), 0o600); err != nil {
 			return err
 		}
 	}
