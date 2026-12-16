@@ -20965,6 +20965,7 @@
         "tags": [
           "addons"
         ],
+        "x-mikan-never": "platform",
         "x-session-only": true
       },
       "post": {
@@ -21005,6 +21006,7 @@
         "tags": [
           "addons"
         ],
+        "x-mikan-never": "platform",
         "x-session-only": true
       }
     },
@@ -21049,6 +21051,7 @@
         "tags": [
           "addons"
         ],
+        "x-mikan-never": "platform",
         "x-session-only": true
       }
     },
@@ -21105,6 +21108,7 @@
         "tags": [
           "addons"
         ],
+        "x-mikan-never": "platform",
         "x-session-only": true
       }
     },
@@ -21137,6 +21141,7 @@
         "tags": [
           "addons"
         ],
+        "x-mikan-never": "platform",
         "x-session-only": true
       },
       "put": {
@@ -21177,6 +21182,7 @@
         "tags": [
           "addons"
         ],
+        "x-mikan-never": "platform",
         "x-session-only": true
       }
     },
@@ -21209,6 +21215,7 @@
         "tags": [
           "payments"
         ],
+        "x-mikan-never": "money",
         "x-session-only": true
       }
     },
@@ -21262,6 +21269,7 @@
         "tags": [
           "payments"
         ],
+        "x-mikan-never": "money",
         "x-session-only": true
       }
     },
@@ -21305,6 +21313,7 @@
         "tags": [
           "payments"
         ],
+        "x-mikan-never": "money",
         "x-session-only": true
       }
     },
@@ -21348,6 +21357,7 @@
         "tags": [
           "payments"
         ],
+        "x-mikan-never": "money",
         "x-session-only": true
       }
     },
@@ -21391,6 +21401,7 @@
         "tags": [
           "addons"
         ],
+        "x-mikan-never": "platform",
         "x-session-only": true
       }
     },
@@ -21444,6 +21455,7 @@
         "tags": [
           "addons"
         ],
+        "x-mikan-never": "platform",
         "x-session-only": true
       }
     },
@@ -21478,7 +21490,8 @@
         "summary": "Ключи API",
         "tags": [
           "api-keys"
-        ]
+        ],
+        "x-mikan-never": "admin_credentials"
       },
       "post": {
         "operationId": "create-api-key",
@@ -21517,7 +21530,8 @@
         "summary": "Создать ключ API",
         "tags": [
           "api-keys"
-        ]
+        ],
+        "x-mikan-never": "admin_credentials"
       }
     },
     "/api/v1/api-keys/{id}": {
@@ -21553,7 +21567,8 @@
         "summary": "Отозвать ключ API",
         "tags": [
           "api-keys"
-        ]
+        ],
+        "x-mikan-never": "admin_credentials"
       }
     },
     "/api/v1/app-reports/{id}": {
@@ -21589,7 +21604,8 @@
         "summary": "Удалить отчёт о проблеме",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-never": "support"
       },
       "get": {
         "description": "Отмечает отчёт прочитанным.",
@@ -21631,7 +21647,13 @@
         "summary": "Отчёт о проблеме с логами приложения",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "app_report"
+        },
+        "x-mikan-scope": "traffic.detail:read"
       }
     },
     "/api/v1/audit": {
@@ -21690,6 +21712,7 @@
         "tags": [
           "settings"
         ],
+        "x-mikan-never": "data_dump",
         "x-session-only": true
       }
     },
@@ -21758,7 +21781,8 @@
         "summary": "Возврат с GitHub",
         "tags": [
           "auth"
-        ]
+        ],
+        "x-mikan-never": "admin_credentials"
       }
     },
     "/api/v1/auth/identities": {
@@ -21792,7 +21816,8 @@
         "summary": "Аккаунты для входа (GitHub, Telegram)",
         "tags": [
           "auth"
-        ]
+        ],
+        "x-mikan-never": "admin_credentials"
       }
     },
     "/api/v1/auth/identities/github/begin": {
@@ -21833,7 +21858,8 @@
         "summary": "Начать привязку GitHub",
         "tags": [
           "auth"
-        ]
+        ],
+        "x-mikan-never": "admin_credentials"
       }
     },
     "/api/v1/auth/identities/telegram": {
@@ -21874,7 +21900,8 @@
         "summary": "Привязать Telegram",
         "tags": [
           "auth"
-        ]
+        ],
+        "x-mikan-never": "admin_credentials"
       }
     },
     "/api/v1/auth/identities/telegram/begin": {
@@ -21915,7 +21942,8 @@
         "summary": "Начать привязку Telegram",
         "tags": [
           "auth"
-        ]
+        ],
+        "x-mikan-never": "admin_credentials"
       }
     },
     "/api/v1/auth/identities/{id}": {
@@ -21951,7 +21979,8 @@
         "summary": "Отвязать аккаунт",
         "tags": [
           "auth"
-        ]
+        ],
+        "x-mikan-never": "admin_credentials"
       }
     },
     "/api/v1/auth/identity-providers": {
@@ -21982,7 +22011,8 @@
         "summary": "Настройка входа через GitHub и Telegram",
         "tags": [
           "auth"
-        ]
+        ],
+        "x-mikan-never": "admin_credentials"
       }
     },
     "/api/v1/auth/identity-providers/github": {
@@ -22023,7 +22053,8 @@
         "summary": "OAuth-приложение GitHub",
         "tags": [
           "auth"
-        ]
+        ],
+        "x-mikan-never": "admin_credentials"
       }
     },
     "/api/v1/auth/login": {
@@ -22074,7 +22105,8 @@
         "summary": "Вход",
         "tags": [
           "auth"
-        ]
+        ],
+        "x-mikan-never": "admin_credentials"
       }
     },
     "/api/v1/auth/login/github": {
@@ -22125,7 +22157,8 @@
         "summary": "Вход через GitHub",
         "tags": [
           "auth"
-        ]
+        ],
+        "x-mikan-never": "admin_credentials"
       }
     },
     "/api/v1/auth/login/github/begin": {
@@ -22159,7 +22192,8 @@
         "summary": "Начать вход через GitHub",
         "tags": [
           "auth"
-        ]
+        ],
+        "x-mikan-never": "admin_credentials"
       }
     },
     "/api/v1/auth/login/methods": {
@@ -22193,7 +22227,8 @@
         "summary": "Способы входа",
         "tags": [
           "auth"
-        ]
+        ],
+        "x-mikan-never": "admin_credentials"
       }
     },
     "/api/v1/auth/login/passkey": {
@@ -22244,7 +22279,8 @@
         "summary": "Вход по passkey",
         "tags": [
           "auth"
-        ]
+        ],
+        "x-mikan-never": "admin_credentials"
       }
     },
     "/api/v1/auth/login/passkey/begin": {
@@ -22278,7 +22314,8 @@
         "summary": "Начать вход по passkey",
         "tags": [
           "auth"
-        ]
+        ],
+        "x-mikan-never": "admin_credentials"
       }
     },
     "/api/v1/auth/login/telegram": {
@@ -22329,7 +22366,8 @@
         "summary": "Вход через Telegram",
         "tags": [
           "auth"
-        ]
+        ],
+        "x-mikan-never": "admin_credentials"
       }
     },
     "/api/v1/auth/login/telegram/begin": {
@@ -22363,7 +22401,8 @@
         "summary": "Начать вход через Telegram",
         "tags": [
           "auth"
-        ]
+        ],
+        "x-mikan-never": "admin_credentials"
       }
     },
     "/api/v1/auth/logout": {
@@ -22394,7 +22433,8 @@
         "summary": "Выход",
         "tags": [
           "auth"
-        ]
+        ],
+        "x-mikan-never": "admin_credentials"
       }
     },
     "/api/v1/auth/me": {
@@ -22425,7 +22465,8 @@
         "summary": "Текущий админ",
         "tags": [
           "auth"
-        ]
+        ],
+        "x-mikan-never": "admin_credentials"
       }
     },
     "/api/v1/auth/passkeys": {
@@ -22459,7 +22500,8 @@
         "summary": "Ключи входа (passkey)",
         "tags": [
           "auth"
-        ]
+        ],
+        "x-mikan-never": "admin_credentials"
       },
       "post": {
         "operationId": "add-passkey",
@@ -22498,7 +22540,8 @@
         "summary": "Добавить passkey",
         "tags": [
           "auth"
-        ]
+        ],
+        "x-mikan-never": "admin_credentials"
       }
     },
     "/api/v1/auth/passkeys/begin": {
@@ -22539,7 +22582,8 @@
         "summary": "Начать добавление passkey",
         "tags": [
           "auth"
-        ]
+        ],
+        "x-mikan-never": "admin_credentials"
       }
     },
     "/api/v1/auth/passkeys/{id}": {
@@ -22575,7 +22619,8 @@
         "summary": "Удалить passkey",
         "tags": [
           "auth"
-        ]
+        ],
+        "x-mikan-never": "admin_credentials"
       }
     },
     "/api/v1/auth/password": {
@@ -22609,7 +22654,8 @@
         "summary": "Сменить пароль",
         "tags": [
           "auth"
-        ]
+        ],
+        "x-mikan-never": "admin_credentials"
       }
     },
     "/api/v1/auth/sessions": {
@@ -22643,7 +22689,8 @@
         "summary": "Активные сессии",
         "tags": [
           "auth"
-        ]
+        ],
+        "x-mikan-never": "admin_credentials"
       }
     },
     "/api/v1/auth/sessions/{id}": {
@@ -22679,7 +22726,8 @@
         "summary": "Завершить сессию",
         "tags": [
           "auth"
-        ]
+        ],
+        "x-mikan-never": "admin_credentials"
       }
     },
     "/api/v1/auth/totp/disable": {
@@ -22713,7 +22761,8 @@
         "summary": "Выключить 2FA",
         "tags": [
           "auth"
-        ]
+        ],
+        "x-mikan-never": "admin_credentials"
       }
     },
     "/api/v1/auth/totp/enable": {
@@ -22754,7 +22803,8 @@
         "summary": "Включить 2FA",
         "tags": [
           "auth"
-        ]
+        ],
+        "x-mikan-never": "admin_credentials"
       }
     },
     "/api/v1/auth/totp/setup": {
@@ -22795,7 +22845,8 @@
         "summary": "Начать настройку 2FA",
         "tags": [
           "auth"
-        ]
+        ],
+        "x-mikan-never": "admin_credentials"
       }
     },
     "/api/v1/balance": {
@@ -22829,7 +22880,8 @@
         "summary": "Группы балансировки и загрузка их нод",
         "tags": [
           "node"
-        ]
+        ],
+        "x-mikan-scope": "nodes:read"
       }
     },
     "/api/v1/balance/{group}/redistribute": {
@@ -22871,7 +22923,9 @@
         "summary": "Распределить клиентов группы заново: каждый попадёт на самую свободную ноду при следующем обновлении подписки",
         "tags": [
           "node"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write"
       }
     },
     "/api/v1/balances/{tg_id}": {
@@ -22914,7 +22968,13 @@
         "summary": "Баланс Telegram-аккаунта и история",
         "tags": [
           "payments"
-        ]
+        ],
+        "x-mikan-object": {
+          "from": "path",
+          "name": "tg_id",
+          "resource": "account"
+        },
+        "x-mikan-scope": "balance:read"
       }
     },
     "/api/v1/balances/{tg_id}/adjust": {
@@ -22968,6 +23028,7 @@
         "tags": [
           "payments"
         ],
+        "x-mikan-never": "money",
         "x-session-only": true
       }
     },
@@ -23017,7 +23078,8 @@
         "summary": "Рекламные кампании и их статистика",
         "tags": [
           "campaigns"
-        ]
+        ],
+        "x-mikan-scope": "campaigns:read"
       },
       "post": {
         "operationId": "create-campaign",
@@ -23056,7 +23118,9 @@
         "summary": "Создать кампанию: ссылку на бота с меткой",
         "tags": [
           "campaigns"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "campaigns:write"
       }
     },
     "/api/v1/campaigns/{id}": {
@@ -23092,7 +23156,14 @@
         "summary": "Удалить кампанию: пришедшие по ней люди перестают к ней относиться",
         "tags": [
           "campaigns"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "campaign"
+        },
+        "x-mikan-scope": "campaigns:write"
       },
       "patch": {
         "operationId": "update-campaign",
@@ -23143,7 +23214,14 @@
         "summary": "Переименовать кампанию или убрать в архив",
         "tags": [
           "campaigns"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "campaign"
+        },
+        "x-mikan-scope": "campaigns:write"
       }
     },
     "/api/v1/custom-fields": {
@@ -23177,7 +23255,8 @@
         "summary": "Свои поля пользователей и нод",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-scope": "users.fields:read"
       },
       "post": {
         "operationId": "create-custom-field",
@@ -23216,7 +23295,8 @@
         "summary": "Добавить своё поле",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-never": "server"
       }
     },
     "/api/v1/custom-fields/order": {
@@ -23250,7 +23330,8 @@
         "summary": "Порядок своих полей",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-never": "server"
       }
     },
     "/api/v1/custom-fields/{id}": {
@@ -23286,7 +23367,8 @@
         "summary": "Удалить своё поле вместе с его значениями",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-never": "server"
       },
       "patch": {
         "operationId": "update-custom-field",
@@ -23337,7 +23419,8 @@
         "summary": "Переименовать своё поле",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-never": "server"
       }
     },
     "/api/v1/exit-dns": {
@@ -23368,7 +23451,8 @@
         "summary": "DNS на выходе",
         "tags": [
           "nodes"
-        ]
+        ],
+        "x-mikan-scope": "traffic-control:write"
       },
       "put": {
         "description": "Ноды получают настройку со своим состоянием; ноды старше неё её не применяют.",
@@ -23409,6 +23493,8 @@
         "tags": [
           "nodes"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write",
         "x-session-only": true
       }
     },
@@ -23440,7 +23526,8 @@
         "summary": "Фильтры трафика",
         "tags": [
           "filters"
-        ]
+        ],
+        "x-mikan-scope": "traffic-control:write"
       },
       "patch": {
         "description": "Каждый переданный фильтр заменяется целиком. Ноды получают его со своим состоянием; ноды старше фильтров его не применяют.",
@@ -23480,7 +23567,9 @@
         "summary": "Настроить фильтры трафика",
         "tags": [
           "filters"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write"
       }
     },
     "/api/v1/filters/lists": {
@@ -23512,6 +23601,7 @@
         "tags": [
           "filters"
         ],
+        "x-mikan-never": "egress_bypass",
         "x-session-only": true
       },
       "post": {
@@ -23552,6 +23642,7 @@
         "tags": [
           "filters"
         ],
+        "x-mikan-never": "egress_bypass",
         "x-session-only": true
       }
     },
@@ -23589,6 +23680,7 @@
         "tags": [
           "filters"
         ],
+        "x-mikan-never": "egress_bypass",
         "x-session-only": true
       },
       "patch": {
@@ -23641,6 +23733,7 @@
         "tags": [
           "filters"
         ],
+        "x-mikan-never": "egress_bypass",
         "x-session-only": true
       }
     },
@@ -23685,6 +23778,7 @@
         "tags": [
           "filters"
         ],
+        "x-mikan-never": "egress_bypass",
         "x-session-only": true
       }
     },
@@ -23726,7 +23820,9 @@
         "summary": "Изменить фильтр домена из карточки клиента",
         "tags": [
           "filters"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write"
       }
     },
     "/api/v1/folders": {
@@ -23760,7 +23856,8 @@
         "summary": "Папки пользователей",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-scope": "users:read"
       },
       "post": {
         "operationId": "create-folder",
@@ -23799,7 +23896,9 @@
         "summary": "Создать папку",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "org:write"
       }
     },
     "/api/v1/folders/order": {
@@ -23833,7 +23932,9 @@
         "summary": "Порядок папок",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "org:write"
       }
     },
     "/api/v1/folders/{id}": {
@@ -23869,7 +23970,9 @@
         "summary": "Удалить папку: её пользователи остаются, но вне папок",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "org:write"
       },
       "patch": {
         "operationId": "update-folder",
@@ -23920,7 +24023,9 @@
         "summary": "Изменить папку",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "org:write"
       }
     },
     "/api/v1/groups": {
@@ -23954,7 +24059,8 @@
         "summary": "Группы клиентов",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-scope": "users:read"
       },
       "post": {
         "operationId": "create-group",
@@ -23993,7 +24099,9 @@
         "summary": "Создать группу клиентов",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "org:write"
       }
     },
     "/api/v1/groups/order": {
@@ -24027,7 +24135,9 @@
         "summary": "Порядок групп клиентов",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "org:write"
       }
     },
     "/api/v1/groups/{id}": {
@@ -24064,7 +24174,9 @@
         "summary": "Удалить группу: её клиенты и тарифы остаются без неё",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "org:write"
       },
       "patch": {
         "operationId": "update-group",
@@ -24115,7 +24227,9 @@
         "summary": "Изменить группу клиентов",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "org:write"
       }
     },
     "/api/v1/groups/{id}/page": {
@@ -24152,6 +24266,8 @@
         "tags": [
           "users"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "pages:write",
         "x-session-only": true
       },
       "get": {
@@ -24193,7 +24309,8 @@
         "summary": "Страница подписки группы",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-scope": "pages:write"
       },
       "put": {
         "operationId": "put-group-page",
@@ -24245,6 +24362,8 @@
         "tags": [
           "users"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "pages:write",
         "x-session-only": true
       }
     },
@@ -24294,6 +24413,8 @@
         "tags": [
           "users"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "pages:write",
         "x-session-only": true
       },
       "get": {
@@ -24362,7 +24483,8 @@
         "summary": "Свой логотип или фон группы",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-scope": "pages:write"
       },
       "put": {
         "operationId": "put-group-page-image",
@@ -24426,6 +24548,8 @@
         "tags": [
           "users"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "pages:write",
         "x-session-only": true
       }
     },
@@ -24452,6 +24576,7 @@
         "tags": [
           "settings"
         ],
+        "x-mikan-never": "data_dump",
         "x-session-only": true
       },
       "post": {
@@ -24493,6 +24618,7 @@
         "tags": [
           "settings"
         ],
+        "x-mikan-never": "data_dump",
         "x-session-only": true
       }
     },
@@ -24536,6 +24662,7 @@
         "tags": [
           "settings"
         ],
+        "x-mikan-never": "data_dump",
         "x-session-only": true
       }
     },
@@ -24568,6 +24695,7 @@
         "tags": [
           "settings"
         ],
+        "x-mikan-never": "data_dump",
         "x-session-only": true
       },
       "patch": {
@@ -24608,6 +24736,7 @@
         "tags": [
           "settings"
         ],
+        "x-mikan-never": "data_dump",
         "x-session-only": true
       }
     },
@@ -24651,6 +24780,7 @@
         "tags": [
           "settings"
         ],
+        "x-mikan-never": "data_dump",
         "x-session-only": true
       }
     },
@@ -24683,6 +24813,7 @@
         "tags": [
           "settings"
         ],
+        "x-mikan-never": "data_dump",
         "x-session-only": true
       }
     },
@@ -24730,7 +24861,8 @@
         "summary": "Подключения",
         "tags": [
           "inbounds"
-        ]
+        ],
+        "x-mikan-scope": "inbounds:read"
       },
       "post": {
         "operationId": "create-inbound",
@@ -24769,7 +24901,8 @@
         "summary": "Добавить подключение",
         "tags": [
           "inbounds"
-        ]
+        ],
+        "x-mikan-never": "node_keys"
       }
     },
     "/api/v1/inbounds/check-target": {
@@ -24824,7 +24957,8 @@
         "summary": "Проверить сайт как цель REALITY",
         "tags": [
           "inbounds"
-        ]
+        ],
+        "x-mikan-never": "egress_bypass"
       }
     },
     "/api/v1/inbounds/exit": {
@@ -24868,7 +25002,9 @@
         "summary": "Выход в интернет для нескольких подключений разом: напрямую, через WARP или через ноду",
         "tags": [
           "inbounds"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write"
       }
     },
     "/api/v1/inbounds/order": {
@@ -24903,7 +25039,8 @@
         "summary": "Порядок серверов в подписке",
         "tags": [
           "inbounds"
-        ]
+        ],
+        "x-mikan-scope": "traffic-control:write"
       },
       "put": {
         "operationId": "order-servers",
@@ -24935,7 +25072,9 @@
         "summary": "Задать порядок серверов в подписке",
         "tags": [
           "inbounds"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write"
       }
     },
     "/api/v1/inbounds/scan-targets": {
@@ -24981,7 +25120,8 @@
         "summary": "Подобрать цели REALITY рядом с сервером",
         "tags": [
           "inbounds"
-        ]
+        ],
+        "x-mikan-never": "egress_bypass"
       }
     },
     "/api/v1/inbounds/schema": {
@@ -25015,7 +25155,8 @@
         "summary": "Схема полей по типам подключений",
         "tags": [
           "inbounds"
-        ]
+        ],
+        "x-mikan-scope": "inbounds:read"
       }
     },
     "/api/v1/inbounds/validate": {
@@ -25056,7 +25197,8 @@
         "summary": "Проверить шаблон листенера без сохранения",
         "tags": [
           "inbounds"
-        ]
+        ],
+        "x-mikan-never": "node_keys"
       }
     },
     "/api/v1/inbounds/{id}": {
@@ -25092,7 +25234,8 @@
         "summary": "Удалить подключение",
         "tags": [
           "inbounds"
-        ]
+        ],
+        "x-mikan-never": "node_keys"
       },
       "patch": {
         "operationId": "update-inbound",
@@ -25143,7 +25286,9 @@
         "summary": "Изменить подключение",
         "tags": [
           "inbounds"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "inbounds:write"
       }
     },
     "/api/v1/inbounds/{id}/copy": {
@@ -25196,7 +25341,8 @@
         "summary": "Скопировать подключение: те же настройки с новыми ключами, на ту же или другую ноду",
         "tags": [
           "inbounds"
-        ]
+        ],
+        "x-mikan-never": "node_keys"
       }
     },
     "/api/v1/inbounds/{id}/hosts": {
@@ -25242,7 +25388,8 @@
         "summary": "Адреса подключения для клиентов",
         "tags": [
           "inbounds"
-        ]
+        ],
+        "x-mikan-scope": "traffic-control:write"
       },
       "post": {
         "operationId": "add-inbound-host",
@@ -25294,6 +25441,8 @@
         "tags": [
           "inbounds"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write",
         "x-session-only": true
       }
     },
@@ -25341,6 +25490,8 @@
         "tags": [
           "inbounds"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write",
         "x-session-only": true
       },
       "put": {
@@ -25403,6 +25554,8 @@
         "tags": [
           "inbounds"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write",
         "x-session-only": true
       }
     },
@@ -25434,7 +25587,8 @@
         "summary": "Правила подписок: перенос остатка трафика и удаление неактивных",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-scope": "lifecycle:read"
       },
       "put": {
         "description": "Удаление неактивных меняет только сессия админа: ключу API и поддержке — 403 session_only / support_extended.",
@@ -25474,7 +25628,8 @@
         "summary": "Изменить правила подписок",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-never": "server"
       }
     },
     "/api/v1/lifecycle/inactive": {
@@ -25520,7 +25675,8 @@
         "summary": "Кого достаёт удаление неактивных: пробный прогон, ничего не удаляет",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-scope": "lifecycle:read"
       }
     },
     "/api/v1/logs": {
@@ -25580,7 +25736,8 @@
         "summary": "Последние строки лога панели или ноды",
         "tags": [
           "diagnostics"
-        ]
+        ],
+        "x-mikan-never": "data_dump"
       }
     },
     "/api/v1/marketplace": {
@@ -25612,6 +25769,7 @@
         "tags": [
           "addons"
         ],
+        "x-mikan-never": "platform",
         "x-session-only": true
       }
     },
@@ -25654,6 +25812,7 @@
         "tags": [
           "addons"
         ],
+        "x-mikan-never": "platform",
         "x-session-only": true
       }
     },
@@ -25707,6 +25866,7 @@
         "tags": [
           "addons"
         ],
+        "x-mikan-never": "platform",
         "x-session-only": true
       }
     },
@@ -25750,6 +25910,7 @@
         "tags": [
           "addons"
         ],
+        "x-mikan-never": "platform",
         "x-session-only": true
       }
     },
@@ -25785,7 +25946,8 @@
         "summary": "Метрики в формате Prometheus",
         "tags": [
           "stats"
-        ]
+        ],
+        "x-mikan-scope": "stats:read"
       }
     },
     "/api/v1/node": {
@@ -25831,7 +25993,13 @@
         "summary": "Состояние ноды",
         "tags": [
           "node"
-        ]
+        ],
+        "x-mikan-object": {
+          "from": "query",
+          "name": "id",
+          "resource": "node"
+        },
+        "x-mikan-scope": "nodes:read"
       }
     },
     "/api/v1/node-profiles": {
@@ -25865,7 +26033,8 @@
         "summary": "Профили подключений для нод",
         "tags": [
           "node"
-        ]
+        ],
+        "x-mikan-scope": "inbounds:read"
       },
       "post": {
         "operationId": "create-node-profile",
@@ -25905,6 +26074,7 @@
         "tags": [
           "node"
         ],
+        "x-mikan-never": "node_keys",
         "x-session-only": true
       }
     },
@@ -25942,6 +26112,7 @@
         "tags": [
           "node"
         ],
+        "x-mikan-never": "node_keys",
         "x-session-only": true
       },
       "patch": {
@@ -25994,6 +26165,7 @@
         "tags": [
           "node"
         ],
+        "x-mikan-never": "node_keys",
         "x-session-only": true
       }
     },
@@ -26048,6 +26220,7 @@
         "tags": [
           "node"
         ],
+        "x-mikan-never": "node_keys",
         "x-session-only": true
       }
     },
@@ -26095,7 +26268,8 @@
         "summary": "Ноды",
         "tags": [
           "node"
-        ]
+        ],
+        "x-mikan-scope": "nodes:read"
       },
       "post": {
         "operationId": "create-node",
@@ -26135,6 +26309,7 @@
         "tags": [
           "node"
         ],
+        "x-mikan-never": "node_keys",
         "x-session-only": true
       }
     },
@@ -26170,6 +26345,7 @@
         "tags": [
           "node"
         ],
+        "x-mikan-never": "node_keys",
         "x-session-only": true
       }
     },
@@ -26205,6 +26381,7 @@
         "tags": [
           "node"
         ],
+        "x-mikan-never": "server",
         "x-session-only": true
       }
     },
@@ -26242,6 +26419,7 @@
         "tags": [
           "node"
         ],
+        "x-mikan-never": "node_keys",
         "x-session-only": true
       },
       "patch": {
@@ -26294,6 +26472,7 @@
         "tags": [
           "node"
         ],
+        "x-mikan-never": "node_keys",
         "x-session-only": true
       }
     },
@@ -26338,7 +26517,13 @@
         "summary": "Автоматические смены на ноде",
         "tags": [
           "node"
-        ]
+        ],
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "node"
+        },
+        "x-mikan-scope": "inbounds:read"
       }
     },
     "/api/v1/nodes/{id}/balance": {
@@ -26391,7 +26576,14 @@
         "summary": "Группа балансировки ноды и сколько клиентов она принимает",
         "tags": [
           "node"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "node"
+        },
+        "x-mikan-scope": "traffic-control:write"
       }
     },
     "/api/v1/nodes/{id}/cascade": {
@@ -26434,7 +26626,13 @@
         "summary": "Каскад ноды: выходы и служебный вход",
         "tags": [
           "node"
-        ]
+        ],
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "node"
+        },
+        "x-mikan-scope": "inbounds:read"
       },
       "patch": {
         "operationId": "update-node-cascade",
@@ -26486,6 +26684,7 @@
         "tags": [
           "node"
         ],
+        "x-mikan-never": "node_keys",
         "x-session-only": true
       }
     },
@@ -26523,6 +26722,7 @@
         "tags": [
           "node"
         ],
+        "x-mikan-never": "node_keys",
         "x-session-only": true
       },
       "put": {
@@ -26575,6 +26775,7 @@
         "tags": [
           "node"
         ],
+        "x-mikan-never": "node_keys",
         "x-session-only": true
       }
     },
@@ -26618,7 +26819,8 @@
         "summary": "Получить публичный сертификат ноды сейчас (ждёт до 90 с)",
         "tags": [
           "node"
-        ]
+        ],
+        "x-mikan-never": "node_keys"
       }
     },
     "/api/v1/nodes/{id}/check": {
@@ -26661,7 +26863,14 @@
         "summary": "Проверить ноду: связь, версия, часы, протоколы, порты, интернет, каскад",
         "tags": [
           "node"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "node"
+        },
+        "x-mikan-scope": "nodes.check:run"
       }
     },
     "/api/v1/nodes/{id}/check-russia": {
@@ -26704,7 +26913,14 @@
         "summary": "Проверить порты ноды из России через Globalping",
         "tags": [
           "node"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "node"
+        },
+        "x-mikan-scope": "nodes.check:run"
       }
     },
     "/api/v1/nodes/{id}/clients": {
@@ -26782,7 +26998,13 @@
         "summary": "Клиенты ноды",
         "tags": [
           "node"
-        ]
+        ],
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "node"
+        },
+        "x-mikan-scope": "traffic.detail:read"
       }
     },
     "/api/v1/nodes/{id}/defaults": {
@@ -26826,6 +27048,7 @@
         "tags": [
           "node"
         ],
+        "x-mikan-never": "node_keys",
         "x-session-only": true
       }
     },
@@ -26886,7 +27109,13 @@
         "summary": "Отчёты устройств о подключениях ноды",
         "tags": [
           "node"
-        ]
+        ],
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "node"
+        },
+        "x-mikan-scope": "traffic.detail:read"
       }
     },
     "/api/v1/nodes/{id}/doctor": {
@@ -26930,7 +27159,8 @@
         "summary": "mikan doctor на сервере ноды",
         "tags": [
           "node"
-        ]
+        ],
+        "x-mikan-never": "server"
       }
     },
     "/api/v1/nodes/{id}/geo": {
@@ -26974,7 +27204,14 @@
         "summary": "Страна IP ноды по геобазам",
         "tags": [
           "node"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "node"
+        },
+        "x-mikan-scope": "nodes.check:run"
       }
     },
     "/api/v1/nodes/{id}/key": {
@@ -27018,6 +27255,7 @@
         "tags": [
           "node"
         ],
+        "x-mikan-never": "node_keys",
         "x-session-only": true
       }
     },
@@ -27062,7 +27300,14 @@
         "summary": "Регион ноды в сервисах",
         "tags": [
           "node"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "node"
+        },
+        "x-mikan-scope": "nodes.check:run"
       }
     },
     "/api/v1/nodes/{id}/restart": {
@@ -27107,6 +27352,7 @@
         "tags": [
           "node"
         ],
+        "x-mikan-never": "server",
         "x-session-only": true
       }
     },
@@ -27150,7 +27396,13 @@
         "summary": "Профили роутинга ноды и как они применились",
         "tags": [
           "routing"
-        ]
+        ],
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "node"
+        },
+        "x-mikan-scope": "traffic-control:write"
       },
       "put": {
         "operationId": "put-node-routing",
@@ -27202,6 +27454,13 @@
         "tags": [
           "routing"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "node"
+        },
+        "x-mikan-scope": "traffic-control:write",
         "x-session-only": true
       }
     },
@@ -27255,7 +27514,8 @@
         "summary": "Проверить выход роутинга с ноды: IP и задержка",
         "tags": [
           "routing"
-        ]
+        ],
+        "x-mikan-never": "egress_bypass"
       }
     },
     "/api/v1/nodes/{id}/routing/test": {
@@ -27308,7 +27568,8 @@
         "summary": "Тест маршрута: какое правило сработает и куда уйдёт трафик",
         "tags": [
           "routing"
-        ]
+        ],
+        "x-mikan-never": "egress_bypass"
       }
     },
     "/api/v1/nodes/{id}/speedtest": {
@@ -27352,7 +27613,14 @@
         "summary": "Проверить скорость ноды",
         "tags": [
           "node"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "node"
+        },
+        "x-mikan-scope": "nodes.check:run"
       }
     },
     "/api/v1/nodes/{id}/speedtests": {
@@ -27411,7 +27679,13 @@
         "summary": "История проверок скорости ноды",
         "tags": [
           "node"
-        ]
+        ],
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "node"
+        },
+        "x-mikan-scope": "nodes:read"
       }
     },
     "/api/v1/nodes/{id}/traffic": {
@@ -27468,7 +27742,13 @@
         "summary": "График трафика ноды",
         "tags": [
           "node"
-        ]
+        ],
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "node"
+        },
+        "x-mikan-scope": "traffic:read"
       }
     },
     "/api/v1/nodes/{id}/update": {
@@ -27512,6 +27792,7 @@
         "tags": [
           "node"
         ],
+        "x-mikan-never": "server",
         "x-session-only": true
       }
     },
@@ -27548,7 +27829,8 @@
         "summary": "Удалить WARP ноды",
         "tags": [
           "node"
-        ]
+        ],
+        "x-mikan-never": "node_keys"
       },
       "get": {
         "operationId": "get-node-warp",
@@ -27599,7 +27881,8 @@
         "summary": "WARP ноды",
         "tags": [
           "node"
-        ]
+        ],
+        "x-mikan-never": "node_keys"
       },
       "patch": {
         "operationId": "update-node-warp",
@@ -27650,7 +27933,8 @@
         "summary": "Включить WARP, списки доменов, ключ WARP+",
         "tags": [
           "node"
-        ]
+        ],
+        "x-mikan-never": "node_keys"
       }
     },
     "/api/v1/nodes/{id}/warp/import": {
@@ -27704,6 +27988,7 @@
         "tags": [
           "node"
         ],
+        "x-mikan-never": "node_keys",
         "x-session-only": true
       }
     },
@@ -27758,6 +28043,7 @@
         "tags": [
           "node"
         ],
+        "x-mikan-never": "node_keys",
         "x-session-only": true
       }
     },
@@ -27792,7 +28078,8 @@
         "summary": "Пакеты трафика",
         "tags": [
           "tariffs"
-        ]
+        ],
+        "x-mikan-scope": "catalog:read"
       },
       "post": {
         "operationId": "create-package",
@@ -27831,7 +28118,13 @@
         "summary": "Создать пакет трафика",
         "tags": [
           "tariffs"
-        ]
+        ],
+        "x-mikan-budget": [
+          "price_rub",
+          "price_stars"
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "catalog:write"
       }
     },
     "/api/v1/packages/{id}": {
@@ -27867,7 +28160,14 @@
         "summary": "Убрать пакет в архив",
         "tags": [
           "tariffs"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "package"
+        },
+        "x-mikan-scope": "catalog:write"
       },
       "put": {
         "operationId": "update-package",
@@ -27918,7 +28218,18 @@
         "summary": "Изменить пакет трафика",
         "tags": [
           "tariffs"
-        ]
+        ],
+        "x-mikan-budget": [
+          "price_rub",
+          "price_stars"
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "package"
+        },
+        "x-mikan-scope": "catalog:write"
       }
     },
     "/api/v1/payments": {
@@ -28011,7 +28322,8 @@
         "summary": "История платежей",
         "tags": [
           "payments"
-        ]
+        ],
+        "x-mikan-scope": "billing.payments:read"
       }
     },
     "/api/v1/payments/settings": {
@@ -28043,6 +28355,7 @@
         "tags": [
           "payments"
         ],
+        "x-mikan-never": "money",
         "x-session-only": true
       },
       "patch": {
@@ -28083,6 +28396,7 @@
         "tags": [
           "payments"
         ],
+        "x-mikan-never": "money",
         "x-session-only": true
       }
     },
@@ -28127,6 +28441,7 @@
         "tags": [
           "payments"
         ],
+        "x-mikan-never": "money",
         "x-session-only": true
       }
     },
@@ -28172,6 +28487,7 @@
         "tags": [
           "payments"
         ],
+        "x-mikan-never": "money",
         "x-session-only": true
       }
     },
@@ -28206,7 +28522,8 @@
         "summary": "Группы серверов",
         "tags": [
           "inbounds"
-        ]
+        ],
+        "x-mikan-scope": "inbounds:read"
       },
       "post": {
         "operationId": "create-pool",
@@ -28245,7 +28562,9 @@
         "summary": "Создать группу серверов",
         "tags": [
           "inbounds"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write"
       }
     },
     "/api/v1/pools/{id}": {
@@ -28281,7 +28600,9 @@
         "summary": "Удалить группу серверов: её подключения вернутся к основным серверам; пока в ней есть оплаченный трафик, группа остаётся",
         "tags": [
           "inbounds"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write"
       },
       "patch": {
         "operationId": "rename-pool",
@@ -28332,7 +28653,9 @@
         "summary": "Переименовать группу серверов",
         "tags": [
           "inbounds"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write"
       }
     },
     "/api/v1/pools/{id}/inbounds": {
@@ -28385,7 +28708,9 @@
         "summary": "Подключения группы серверов",
         "tags": [
           "inbounds"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write"
       }
     },
     "/api/v1/pools/{id}/tariffs": {
@@ -28438,7 +28763,9 @@
         "summary": "Как тарифы держат группу серверов",
         "tags": [
           "inbounds"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write"
       }
     },
     "/api/v1/presets": {
@@ -28472,7 +28799,8 @@
         "summary": "Доступные пресеты подключений",
         "tags": [
           "inbounds"
-        ]
+        ],
+        "x-mikan-scope": "inbounds:read"
       }
     },
     "/api/v1/promocodes": {
@@ -28528,7 +28856,8 @@
         "summary": "Промокоды",
         "tags": [
           "promocodes"
-        ]
+        ],
+        "x-mikan-scope": "promo:read"
       },
       "post": {
         "operationId": "create-promocode",
@@ -28567,7 +28896,13 @@
         "summary": "Создать промокод",
         "tags": [
           "promocodes"
-        ]
+        ],
+        "x-mikan-budget": [
+          "value",
+          "max_uses"
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "promo:write"
       }
     },
     "/api/v1/promocodes/redemptions": {
@@ -28634,7 +28969,8 @@
         "summary": "История промокодов",
         "tags": [
           "promocodes"
-        ]
+        ],
+        "x-mikan-scope": "promo:read"
       }
     },
     "/api/v1/promocodes/stats": {
@@ -28665,7 +29001,8 @@
         "summary": "Статистика промокодов",
         "tags": [
           "promocodes"
-        ]
+        ],
+        "x-mikan-scope": "promo:read"
       }
     },
     "/api/v1/promocodes/{id}": {
@@ -28700,7 +29037,14 @@
         "summary": "Удалить промокод",
         "tags": [
           "promocodes"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "promocode"
+        },
+        "x-mikan-scope": "promo:write"
       },
       "put": {
         "operationId": "update-promocode",
@@ -28750,7 +29094,18 @@
         "summary": "Изменить промокод",
         "tags": [
           "promocodes"
-        ]
+        ],
+        "x-mikan-budget": [
+          "value",
+          "max_uses"
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "promocode"
+        },
+        "x-mikan-scope": "promo:write"
       }
     },
     "/api/v1/promocodes/{id}/enabled": {
@@ -28802,7 +29157,14 @@
         "summary": "Включить или выключить промокод",
         "tags": [
           "promocodes"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "promocode"
+        },
+        "x-mikan-scope": "promo:write"
       }
     },
     "/api/v1/routing/geo": {
@@ -28833,7 +29195,8 @@
         "summary": "Geo-базы роутинга на панели",
         "tags": [
           "routing"
-        ]
+        ],
+        "x-mikan-never": "egress_bypass"
       },
       "patch": {
         "operationId": "update-routing-geo",
@@ -28873,6 +29236,7 @@
         "tags": [
           "routing"
         ],
+        "x-mikan-never": "egress_bypass",
         "x-session-only": true
       }
     },
@@ -28919,7 +29283,8 @@
         "summary": "Категории geosite или коды geoip загруженной базы",
         "tags": [
           "routing"
-        ]
+        ],
+        "x-mikan-never": "egress_bypass"
       }
     },
     "/api/v1/routing/geo/refresh": {
@@ -28961,6 +29326,7 @@
         "tags": [
           "routing"
         ],
+        "x-mikan-never": "egress_bypass",
         "x-session-only": true
       }
     },
@@ -28995,7 +29361,8 @@
         "summary": "Группы выхода",
         "tags": [
           "routing"
-        ]
+        ],
+        "x-mikan-scope": "traffic-control:write"
       },
       "post": {
         "operationId": "create-routing-group",
@@ -29035,6 +29402,8 @@
         "tags": [
           "routing"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write",
         "x-session-only": true
       }
     },
@@ -29072,6 +29441,8 @@
         "tags": [
           "routing"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write",
         "x-session-only": true
       },
       "patch": {
@@ -29124,6 +29495,8 @@
         "tags": [
           "routing"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write",
         "x-session-only": true
       }
     },
@@ -29158,7 +29531,8 @@
         "summary": "Внешние прокси серверного роутинга",
         "tags": [
           "routing"
-        ]
+        ],
+        "x-mikan-scope": "traffic-control:write"
       },
       "post": {
         "operationId": "create-routing-outbound",
@@ -29198,6 +29572,8 @@
         "tags": [
           "routing"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write",
         "x-session-only": true
       }
     },
@@ -29235,6 +29611,8 @@
         "tags": [
           "routing"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write",
         "x-session-only": true
       },
       "patch": {
@@ -29287,6 +29665,8 @@
         "tags": [
           "routing"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write",
         "x-session-only": true
       }
     },
@@ -29321,7 +29701,8 @@
         "summary": "Профили правил с правилами и нодами",
         "tags": [
           "routing"
-        ]
+        ],
+        "x-mikan-scope": "traffic-control:write"
       },
       "post": {
         "operationId": "create-routing-profile",
@@ -29361,6 +29742,8 @@
         "tags": [
           "routing"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write",
         "x-session-only": true
       }
     },
@@ -29398,6 +29781,8 @@
         "tags": [
           "routing"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write",
         "x-session-only": true
       },
       "patch": {
@@ -29450,6 +29835,8 @@
         "tags": [
           "routing"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write",
         "x-session-only": true
       }
     },
@@ -29506,6 +29893,8 @@
         "tags": [
           "routing"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write",
         "x-session-only": true
       }
     },
@@ -29555,6 +29944,8 @@
         "tags": [
           "routing"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write",
         "x-session-only": true
       }
     },
@@ -29604,6 +29995,8 @@
         "tags": [
           "routing"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write",
         "x-session-only": true
       },
       "patch": {
@@ -29668,6 +30061,8 @@
         "tags": [
           "routing"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write",
         "x-session-only": true
       }
     },
@@ -29703,7 +30098,8 @@
         "summary": "Разделы серверов в подписке",
         "tags": [
           "inbounds"
-        ]
+        ],
+        "x-mikan-scope": "inbounds:read"
       },
       "post": {
         "description": "Новый раздел встаёт последним. Серверы попадают в раздел через порядок серверов (section_ids) или через поле section_id адреса подключения.",
@@ -29743,7 +30139,9 @@
         "summary": "Создать раздел серверов",
         "tags": [
           "inbounds"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write"
       }
     },
     "/api/v1/sections/order": {
@@ -29777,7 +30175,9 @@
         "summary": "Порядок разделов серверов",
         "tags": [
           "inbounds"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write"
       }
     },
     "/api/v1/sections/{id}": {
@@ -29813,7 +30213,9 @@
         "summary": "Удалить раздел: его серверы остаются без раздела",
         "tags": [
           "inbounds"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write"
       },
       "patch": {
         "operationId": "update-section",
@@ -29864,7 +30266,9 @@
         "summary": "Изменить раздел серверов",
         "tags": [
           "inbounds"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write"
       }
     },
     "/api/v1/security/presets": {
@@ -29895,7 +30299,8 @@
         "summary": "На каком пресете безопасности стоит панель",
         "tags": [
           "settings"
-        ]
+        ],
+        "x-mikan-never": "server"
       }
     },
     "/api/v1/security/presets/{preset}/apply": {
@@ -29950,7 +30355,8 @@
         "summary": "Применить пресет безопасности",
         "tags": [
           "settings"
-        ]
+        ],
+        "x-mikan-never": "server"
       }
     },
     "/api/v1/security/presets/{preset}/plan": {
@@ -30005,7 +30411,8 @@
         "summary": "Что изменит пресет безопасности",
         "tags": [
           "settings"
-        ]
+        ],
+        "x-mikan-never": "server"
       }
     },
     "/api/v1/settings": {
@@ -30036,7 +30443,8 @@
         "summary": "Настройки",
         "tags": [
           "settings"
-        ]
+        ],
+        "x-mikan-never": "admin_paths"
       },
       "patch": {
         "operationId": "update-settings",
@@ -30075,7 +30483,8 @@
         "summary": "Изменить настройки",
         "tags": [
           "settings"
-        ]
+        ],
+        "x-mikan-never": "admin_paths"
       }
     },
     "/api/v1/settings/app-reports": {
@@ -30106,7 +30515,8 @@
         "summary": "Приём отчётов о проблемах из приложений",
         "tags": [
           "settings"
-        ]
+        ],
+        "x-mikan-never": "server"
       },
       "put": {
         "operationId": "put-app-report-settings",
@@ -30146,6 +30556,7 @@
         "tags": [
           "settings"
         ],
+        "x-mikan-never": "server",
         "x-session-only": true
       }
     },
@@ -30171,6 +30582,7 @@
         "tags": [
           "settings"
         ],
+        "x-mikan-never": "node_keys",
         "x-session-only": true
       },
       "put": {
@@ -30211,6 +30623,7 @@
         "tags": [
           "settings"
         ],
+        "x-mikan-never": "node_keys",
         "x-session-only": true
       }
     },
@@ -30242,7 +30655,8 @@
         "summary": "Проверить сертификаты панели и нод снаружи: что отдают порты, DNS, порт 80, заказы",
         "tags": [
           "settings"
-        ]
+        ],
+        "x-mikan-never": "node_keys"
       }
     },
     "/api/v1/settings/certificate/renew": {
@@ -30273,7 +30687,8 @@
         "summary": "Получить сертификат панели сейчас: ждёт до 90 с и отвечает тем, что вышло (ordering — заказ ещё идёт)",
         "tags": [
           "settings"
-        ]
+        ],
+        "x-mikan-never": "node_keys"
       }
     },
     "/api/v1/settings/former-domains/{name}": {
@@ -30316,6 +30731,7 @@
         "tags": [
           "settings"
         ],
+        "x-mikan-never": "admin_paths",
         "x-session-only": true
       }
     },
@@ -30348,6 +30764,7 @@
         "tags": [
           "settings"
         ],
+        "x-mikan-never": "admin_paths",
         "x-session-only": true
       }
     },
@@ -30379,7 +30796,8 @@
         "summary": "Сервисы и списки для маршрутизации",
         "tags": [
           "settings"
-        ]
+        ],
+        "x-mikan-scope": "traffic-control:write"
       }
     },
     "/api/v1/settings/routes/preview": {
@@ -30420,7 +30838,8 @@
         "summary": "Профиль Clash с этой маршрутизацией, без сохранения",
         "tags": [
           "settings"
-        ]
+        ],
+        "x-mikan-scope": "traffic-control:write"
       }
     },
     "/api/v1/settings/site-page": {
@@ -30451,7 +30870,8 @@
         "summary": "Своя заглушка: документ конструктора",
         "tags": [
           "settings"
-        ]
+        ],
+        "x-mikan-scope": "pages:write"
       },
       "put": {
         "operationId": "put-site-page",
@@ -30490,7 +30910,9 @@
         "summary": "Сохранить свою заглушку",
         "tags": [
           "settings"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "pages:write"
       }
     },
     "/api/v1/settings/sub-certificate": {
@@ -30515,6 +30937,7 @@
         "tags": [
           "settings"
         ],
+        "x-mikan-never": "node_keys",
         "x-session-only": true
       },
       "put": {
@@ -30555,6 +30978,7 @@
         "tags": [
           "settings"
         ],
+        "x-mikan-never": "node_keys",
         "x-session-only": true
       }
     },
@@ -30586,7 +31010,8 @@
         "summary": "Получить сертификат домена подписки сейчас: ждёт до 90 с и отвечает тем, что вышло",
         "tags": [
           "settings"
-        ]
+        ],
+        "x-mikan-never": "node_keys"
       }
     },
     "/api/v1/stats/nodes": {
@@ -30634,7 +31059,8 @@
         "summary": "Трафик по нодам",
         "tags": [
           "stats"
-        ]
+        ],
+        "x-mikan-scope": "stats:read"
       }
     },
     "/api/v1/stats/overview": {
@@ -30665,7 +31091,8 @@
         "summary": "Показатели дашборда",
         "tags": [
           "stats"
-        ]
+        ],
+        "x-mikan-scope": "stats:read"
       }
     },
     "/api/v1/stats/traffic": {
@@ -30712,7 +31139,8 @@
         "summary": "Трафик сервера",
         "tags": [
           "stats"
-        ]
+        ],
+        "x-mikan-scope": "stats:read"
       }
     },
     "/api/v1/sub-apps": {
@@ -30743,7 +31171,8 @@
         "summary": "Известные приложения: какие получают серверы",
         "tags": [
           "sub-rules"
-        ]
+        ],
+        "x-mikan-scope": "traffic-control:write"
       },
       "put": {
         "operationId": "put-sub-apps",
@@ -30783,6 +31212,8 @@
         "tags": [
           "sub-rules"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write",
         "x-session-only": true
       }
     },
@@ -30814,7 +31245,8 @@
         "summary": "Инструкции страницы подписки",
         "tags": [
           "sub-page"
-        ]
+        ],
+        "x-mikan-scope": "pages:write"
       },
       "post": {
         "operationId": "create-sub-doc",
@@ -30854,6 +31286,8 @@
         "tags": [
           "sub-page"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "pages:write",
         "x-session-only": true
       }
     },
@@ -30896,6 +31330,8 @@
         "tags": [
           "sub-page"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "pages:write",
         "x-session-only": true
       }
     },
@@ -30933,6 +31369,8 @@
         "tags": [
           "sub-page"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "pages:write",
         "x-session-only": true
       },
       "put": {
@@ -30985,6 +31423,8 @@
         "tags": [
           "sub-page"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "pages:write",
         "x-session-only": true
       }
     },
@@ -31016,7 +31456,8 @@
         "summary": "Страница подписки: вид, блоки, приложения",
         "tags": [
           "sub-page"
-        ]
+        ],
+        "x-mikan-scope": "pages:write"
       },
       "put": {
         "operationId": "update-sub-page",
@@ -31056,6 +31497,8 @@
         "tags": [
           "sub-page"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "pages:write",
         "x-session-only": true
       }
     },
@@ -31087,7 +31530,8 @@
         "summary": "Приложения страницы подписки: встроенные, правки и свои",
         "tags": [
           "sub-page"
-        ]
+        ],
+        "x-mikan-scope": "pages:write"
       },
       "put": {
         "operationId": "update-sub-page-apps",
@@ -31127,6 +31571,8 @@
         "tags": [
           "sub-page"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "pages:write",
         "x-session-only": true
       }
     },
@@ -31165,6 +31611,8 @@
         "tags": [
           "sub-page"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "pages:write",
         "x-session-only": true
       },
       "get": {
@@ -31222,7 +31670,8 @@
         "summary": "Значок приложения страницы подписки",
         "tags": [
           "sub-page"
-        ]
+        ],
+        "x-mikan-scope": "pages:write"
       },
       "put": {
         "operationId": "put-sub-page-app-icon",
@@ -31275,6 +31724,8 @@
         "tags": [
           "sub-page"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "pages:write",
         "x-session-only": true
       }
     },
@@ -31314,6 +31765,8 @@
         "tags": [
           "sub-page"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "pages:write",
         "x-session-only": true
       },
       "get": {
@@ -31372,7 +31825,8 @@
         "summary": "Загруженная картинка страницы подписки",
         "tags": [
           "sub-page"
-        ]
+        ],
+        "x-mikan-scope": "pages:write"
       },
       "put": {
         "operationId": "put-sub-page-image",
@@ -31426,6 +31880,8 @@
         "tags": [
           "sub-page"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "pages:write",
         "x-session-only": true
       }
     },
@@ -31457,7 +31913,8 @@
         "summary": "Правила ответа на запрос подписки",
         "tags": [
           "sub-rules"
-        ]
+        ],
+        "x-mikan-scope": "traffic-control:write"
       },
       "put": {
         "operationId": "put-sub-rules",
@@ -31497,6 +31954,8 @@
         "tags": [
           "sub-rules"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write",
         "x-session-only": true
       }
     },
@@ -31539,7 +31998,8 @@
         "summary": "Какое правило сработает на такой запрос",
         "tags": [
           "sub-rules"
-        ]
+        ],
+        "x-mikan-scope": "traffic-control:write"
       }
     },
     "/api/v1/sub-snippets": {
@@ -31590,7 +32050,8 @@
         "summary": "Сниппеты для шаблонов подписки",
         "tags": [
           "sub-templates"
-        ]
+        ],
+        "x-mikan-scope": "traffic-control:write"
       },
       "post": {
         "operationId": "create-sub-snippet",
@@ -31630,6 +32091,8 @@
         "tags": [
           "sub-templates"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write",
         "x-session-only": true
       }
     },
@@ -31667,6 +32130,8 @@
         "tags": [
           "sub-templates"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write",
         "x-session-only": true
       },
       "patch": {
@@ -31719,6 +32184,8 @@
         "tags": [
           "sub-templates"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write",
         "x-session-only": true
       }
     },
@@ -31750,7 +32217,8 @@
         "summary": "Шаблоны подписки по ядрам",
         "tags": [
           "sub-templates"
-        ]
+        ],
+        "x-mikan-scope": "traffic-control:write"
       },
       "post": {
         "operationId": "create-sub-template",
@@ -31790,6 +32258,8 @@
         "tags": [
           "sub-templates"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write",
         "x-session-only": true
       }
     },
@@ -31832,7 +32302,8 @@
         "summary": "Профиль из шаблона, без сохранения",
         "tags": [
           "sub-templates"
-        ]
+        ],
+        "x-mikan-scope": "traffic-control:write"
       }
     },
     "/api/v1/sub-templates/ready": {
@@ -31864,7 +32335,8 @@
         "summary": "Готовые шаблоны подписки",
         "tags": [
           "sub-templates"
-        ]
+        ],
+        "x-mikan-scope": "traffic-control:write"
       }
     },
     "/api/v1/sub-templates/ready/{id}": {
@@ -31907,7 +32379,8 @@
         "summary": "Готовый шаблон подписки с текстом",
         "tags": [
           "sub-templates"
-        ]
+        ],
+        "x-mikan-scope": "traffic-control:write"
       }
     },
     "/api/v1/sub-templates/{id}": {
@@ -31944,6 +32417,8 @@
         "tags": [
           "sub-templates"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write",
         "x-session-only": true
       },
       "get": {
@@ -31985,7 +32460,8 @@
         "summary": "Шаблон подписки с текстом",
         "tags": [
           "sub-templates"
-        ]
+        ],
+        "x-mikan-scope": "traffic-control:write"
       },
       "patch": {
         "operationId": "update-sub-template",
@@ -32037,6 +32513,8 @@
         "tags": [
           "sub-templates"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write",
         "x-session-only": true
       }
     },
@@ -32089,7 +32567,8 @@
         "summary": "Вход оператора по ссылке доступа",
         "tags": [
           "support-operator"
-        ]
+        ],
+        "x-mikan-never": "support"
       }
     },
     "/api/v1/support/grants": {
@@ -32121,6 +32600,7 @@
         "tags": [
           "support"
         ],
+        "x-mikan-never": "support",
         "x-session-only": true
       },
       "post": {
@@ -32162,6 +32642,7 @@
         "tags": [
           "support"
         ],
+        "x-mikan-never": "support",
         "x-session-only": true
       }
     },
@@ -32200,6 +32681,7 @@
         "tags": [
           "support"
         ],
+        "x-mikan-never": "support",
         "x-session-only": true
       }
     },
@@ -32225,7 +32707,8 @@
         "summary": "Закончить работу и выйти",
         "tags": [
           "support-operator"
-        ]
+        ],
+        "x-mikan-never": "support"
       }
     },
     "/api/v1/support/recordings": {
@@ -32272,6 +32755,7 @@
         "tags": [
           "support"
         ],
+        "x-mikan-never": "support",
         "x-session-only": true
       }
     },
@@ -32339,6 +32823,7 @@
         "tags": [
           "support"
         ],
+        "x-mikan-never": "support",
         "x-session-only": true
       }
     },
@@ -32371,7 +32856,8 @@
         "summary": "Чей доступ и до какого времени",
         "tags": [
           "support-operator"
-        ]
+        ],
+        "x-mikan-never": "support"
       }
     },
     "/api/v1/system/check": {
@@ -32402,7 +32888,8 @@
         "summary": "Проверить сервер панели",
         "tags": [
           "settings"
-        ]
+        ],
+        "x-mikan-never": "server"
       }
     },
     "/api/v1/system/doctor": {
@@ -32434,7 +32921,8 @@
         "summary": "mikan doctor на сервере панели",
         "tags": [
           "settings"
-        ]
+        ],
+        "x-mikan-never": "server"
       }
     },
     "/api/v1/system/geo": {
@@ -32476,7 +32964,8 @@
         "summary": "Страна IP любого сервера по геобазам",
         "tags": [
           "settings"
-        ]
+        ],
+        "x-mikan-never": "egress_bypass"
       }
     },
     "/api/v1/system/reach": {
@@ -32518,7 +33007,8 @@
         "summary": "Проверить, открываются ли порты сервера из России",
         "tags": [
           "settings"
-        ]
+        ],
+        "x-mikan-never": "egress_bypass"
       }
     },
     "/api/v1/system/restart": {
@@ -32551,6 +33041,7 @@
         "tags": [
           "settings"
         ],
+        "x-mikan-never": "server",
         "x-session-only": true
       }
     },
@@ -32585,7 +33076,8 @@
         "summary": "Тарифы",
         "tags": [
           "tariffs"
-        ]
+        ],
+        "x-mikan-scope": "catalog:read"
       },
       "post": {
         "operationId": "create-tariff",
@@ -32624,7 +33116,15 @@
         "summary": "Создать тариф",
         "tags": [
           "tariffs"
-        ]
+        ],
+        "x-mikan-budget": [
+          "price_rub",
+          "price_stars",
+          "terms",
+          "extra_devices"
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "catalog:write"
       }
     },
     "/api/v1/tariffs/order": {
@@ -32658,7 +33158,9 @@
         "summary": "Порядок тарифов",
         "tags": [
           "tariffs"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "catalog:write"
       }
     },
     "/api/v1/tariffs/{id}": {
@@ -32694,7 +33196,14 @@
         "summary": "Убрать тариф в архив",
         "tags": [
           "tariffs"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "tariff"
+        },
+        "x-mikan-scope": "catalog:write"
       },
       "put": {
         "operationId": "update-tariff",
@@ -32745,7 +33254,20 @@
         "summary": "Изменить тариф",
         "tags": [
           "tariffs"
-        ]
+        ],
+        "x-mikan-budget": [
+          "price_rub",
+          "price_stars",
+          "terms",
+          "extra_devices"
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "tariff"
+        },
+        "x-mikan-scope": "catalog:write"
       }
     },
     "/api/v1/tariffs/{id}/apply": {
@@ -32798,7 +33320,8 @@
         "summary": "Применить тариф к уже выданным подпискам: выбранные части тарифа заменят свои значения клиентов, срок и израсходованное останутся",
         "tags": [
           "tariffs"
-        ]
+        ],
+        "x-mikan-never": "server"
       }
     },
     "/api/v1/telegram": {
@@ -32829,7 +33352,8 @@
         "summary": "Telegram-бот",
         "tags": [
           "telegram"
-        ]
+        ],
+        "x-mikan-never": "platform"
       },
       "patch": {
         "operationId": "update-telegram",
@@ -32869,6 +33393,7 @@
         "tags": [
           "telegram"
         ],
+        "x-mikan-never": "platform",
         "x-session-only": true
       }
     },
@@ -32901,6 +33426,7 @@
         "tags": [
           "telegram"
         ],
+        "x-mikan-never": "data_dump",
         "x-session-only": true
       },
       "patch": {
@@ -32941,6 +33467,7 @@
         "tags": [
           "telegram"
         ],
+        "x-mikan-never": "data_dump",
         "x-session-only": true
       }
     },
@@ -32974,6 +33501,7 @@
         "tags": [
           "telegram"
         ],
+        "x-mikan-never": "data_dump",
         "x-session-only": true
       }
     },
@@ -33006,6 +33534,7 @@
         "tags": [
           "addons"
         ],
+        "x-mikan-never": "platform",
         "x-session-only": true
       },
       "put": {
@@ -33046,6 +33575,7 @@
         "tags": [
           "addons"
         ],
+        "x-mikan-never": "platform",
         "x-session-only": true
       }
     },
@@ -33088,6 +33618,7 @@
         "tags": [
           "telegram"
         ],
+        "x-mikan-never": "platform",
         "x-session-only": true
       }
     },
@@ -33113,6 +33644,7 @@
         "tags": [
           "telegram"
         ],
+        "x-mikan-never": "platform",
         "x-session-only": true
       },
       "post": {
@@ -33143,6 +33675,7 @@
         "tags": [
           "telegram"
         ],
+        "x-mikan-never": "platform",
         "x-session-only": true
       }
     },
@@ -33184,7 +33717,8 @@
         "summary": "Как бот отправит текст с Markdown",
         "tags": [
           "telegram"
-        ]
+        ],
+        "x-mikan-scope": "service:read"
       }
     },
     "/api/v1/topups": {
@@ -33255,7 +33789,8 @@
         "summary": "Заявки на пополнение баланса",
         "tags": [
           "payments"
-        ]
+        ],
+        "x-mikan-scope": "billing.topups:read"
       }
     },
     "/api/v1/topups/{id}/decide": {
@@ -33309,6 +33844,7 @@
         "tags": [
           "payments"
         ],
+        "x-mikan-never": "money",
         "x-session-only": true
       }
     },
@@ -33365,7 +33901,8 @@
         "summary": "Скриншот перевода",
         "tags": [
           "payments"
-        ]
+        ],
+        "x-mikan-never": "money"
       }
     },
     "/api/v1/torrent": {
@@ -33396,7 +33933,8 @@
         "summary": "Блокировка торрентов",
         "tags": [
           "torrent"
-        ]
+        ],
+        "x-mikan-scope": "traffic-control:write"
       },
       "patch": {
         "operationId": "update-torrent",
@@ -33435,7 +33973,9 @@
         "summary": "Настроить блокировку торрентов",
         "tags": [
           "torrent"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write"
       }
     },
     "/api/v1/torrent/hits": {
@@ -33506,7 +34046,8 @@
         "summary": "Пойманные торренты",
         "tags": [
           "torrent"
-        ]
+        ],
+        "x-mikan-scope": "traffic.detail:read"
       }
     },
     "/api/v1/traffic-detail": {
@@ -33537,7 +34078,8 @@
         "summary": "Детализация трафика по сайтам",
         "tags": [
           "filters"
-        ]
+        ],
+        "x-mikan-scope": "traffic.detail:read"
       },
       "put": {
         "description": "Ноды получают её со своим состоянием; ноды старше неё не считают.",
@@ -33578,6 +34120,8 @@
         "tags": [
           "filters"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write",
         "x-session-only": true
       }
     },
@@ -33611,6 +34155,8 @@
         "tags": [
           "filters"
         ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "traffic-control:write",
         "x-session-only": true
       }
     },
@@ -33642,7 +34188,8 @@
         "summary": "Обновления",
         "tags": [
           "settings"
-        ]
+        ],
+        "x-mikan-never": "server"
       },
       "patch": {
         "operationId": "update-updates",
@@ -33682,6 +34229,7 @@
         "tags": [
           "settings"
         ],
+        "x-mikan-never": "server",
         "x-session-only": true
       }
     },
@@ -33713,7 +34261,8 @@
         "summary": "Проверить обновления сейчас",
         "tags": [
           "settings"
-        ]
+        ],
+        "x-mikan-never": "server"
       }
     },
     "/api/v1/updates/request": {
@@ -33745,6 +34294,7 @@
         "tags": [
           "settings"
         ],
+        "x-mikan-never": "server",
         "x-session-only": true
       }
     },
@@ -33779,7 +34329,8 @@
         "summary": "Шаблоны клиентов",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-scope": "catalog:read"
       },
       "post": {
         "operationId": "create-user-template",
@@ -33818,7 +34369,9 @@
         "summary": "Создать шаблон клиентов",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "org:write"
       }
     },
     "/api/v1/user-templates/{id}": {
@@ -33854,7 +34407,9 @@
         "summary": "Удалить шаблон клиентов: созданные по нему клиенты остаются",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "org:write"
       },
       "put": {
         "description": "Клиенты, созданные по шаблону раньше, не меняются.",
@@ -33906,7 +34461,9 @@
         "summary": "Изменить шаблон клиентов целиком",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "org:write"
       }
     },
     "/api/v1/users": {
@@ -34053,7 +34610,8 @@
         "summary": "Список пользователей",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-scope": "users:read"
       },
       "post": {
         "operationId": "create-user",
@@ -34092,7 +34650,9 @@
         "summary": "Создать пользователя по тарифу",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "users:create"
       }
     },
     "/api/v1/users/batch": {
@@ -34134,7 +34694,12 @@
         "summary": "Создать пачку клиентов",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-budget": [
+          "count"
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-scope": "users:create"
       }
     },
     "/api/v1/users/bulk": {
@@ -34175,7 +34740,8 @@
         "summary": "Массовое действие",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-never": "server"
       }
     },
     "/api/v1/users/bulk/preview": {
@@ -34216,7 +34782,8 @@
         "summary": "Что сделает массовое действие: без изменений, для подтверждения",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-never": "server"
       }
     },
     "/api/v1/users/{id}": {
@@ -34252,7 +34819,14 @@
         "summary": "Удалить пользователя",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "user"
+        },
+        "x-mikan-scope": "users:delete"
       },
       "get": {
         "operationId": "get-user",
@@ -34293,7 +34867,13 @@
         "summary": "Пользователь",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "user"
+        },
+        "x-mikan-scope": "users:read"
       },
       "patch": {
         "operationId": "update-user",
@@ -34344,7 +34924,14 @@
         "summary": "Изменить пользователя",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "user"
+        },
+        "x-mikan-scope": "users:write"
       }
     },
     "/api/v1/users/{id}/app-reports": {
@@ -34399,7 +34986,13 @@
         "summary": "Отчёты о проблемах из приложений пользователя",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "user"
+        },
+        "x-mikan-scope": "traffic.detail:read"
       }
     },
     "/api/v1/users/{id}/boost": {
@@ -34442,7 +35035,14 @@
         "summary": "Досрочно снять активный буст скорости",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "user"
+        },
+        "x-mikan-scope": "users:moderate"
       },
       "post": {
         "operationId": "grant-user-boost",
@@ -34493,7 +35093,17 @@
         "summary": "Выдать буст скорости клиенту",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-budget": [
+          "volume_bytes"
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "user"
+        },
+        "x-mikan-scope": "users:grant"
       }
     },
     "/api/v1/users/{id}/bound-devices": {
@@ -34539,7 +35149,13 @@
         "summary": "Устройства, привязанные к подписке",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "user"
+        },
+        "x-mikan-scope": "devices:read"
       }
     },
     "/api/v1/users/{id}/bound-devices/{device}": {
@@ -34585,7 +35201,14 @@
         "summary": "Отвязать устройство: его ключи сгорают",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "user"
+        },
+        "x-mikan-scope": "users:moderate"
       },
       "patch": {
         "operationId": "rename-device",
@@ -34646,7 +35269,14 @@
         "summary": "Переименовать привязанное устройство",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "user"
+        },
+        "x-mikan-scope": "users:write"
       }
     },
     "/api/v1/users/{id}/bound-devices/{device}/ban": {
@@ -34699,7 +35329,14 @@
         "summary": "Заблокировать устройство: отвязать и не давать привязаться снова по его ID",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "user"
+        },
+        "x-mikan-scope": "users:moderate"
       }
     },
     "/api/v1/users/{id}/device-bans": {
@@ -34745,7 +35382,13 @@
         "summary": "Заблокированные устройства пользователя",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "user"
+        },
+        "x-mikan-scope": "users:read"
       }
     },
     "/api/v1/users/{id}/device-bans/{ban}": {
@@ -34791,7 +35434,14 @@
         "summary": "Разблокировать устройство: оно снова сможет привязаться",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "user"
+        },
+        "x-mikan-scope": "users:moderate"
       }
     },
     "/api/v1/users/{id}/devices": {
@@ -34837,7 +35487,13 @@
         "summary": "Адреса, с которых заходил пользователь",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "user"
+        },
+        "x-mikan-scope": "traffic.detail:read"
       }
     },
     "/api/v1/users/{id}/extend": {
@@ -34890,7 +35546,18 @@
         "summary": "Продлить",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-budget": [
+          "days",
+          "months"
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "user"
+        },
+        "x-mikan-scope": "users:grant"
       }
     },
     "/api/v1/users/{id}/grants": {
@@ -34936,7 +35603,13 @@
         "summary": "Пакеты трафика пользователя",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "user"
+        },
+        "x-mikan-scope": "users:read"
       },
       "post": {
         "operationId": "grant-traffic",
@@ -34987,7 +35660,17 @@
         "summary": "Начислить трафик",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-budget": [
+          "bytes"
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "user"
+        },
+        "x-mikan-scope": "users:grant"
       }
     },
     "/api/v1/users/{id}/happ-link": {
@@ -35030,7 +35713,13 @@
         "summary": "Шифрованная ссылка Happ на подписку пользователя",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "user"
+        },
+        "x-mikan-scope": "users.link:read"
       }
     },
     "/api/v1/users/{id}/next-tariff": {
@@ -35066,7 +35755,14 @@
         "summary": "Убрать следующий тариф",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "user"
+        },
+        "x-mikan-scope": "users:grant"
       },
       "put": {
         "operationId": "set-next-tariff",
@@ -35117,7 +35813,18 @@
         "summary": "Следующий тариф: включится сам, когда кончится срок",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-budget": [
+          "tariff_id",
+          "term_days"
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "user"
+        },
+        "x-mikan-scope": "users:grant"
       }
     },
     "/api/v1/users/{id}/nodes": {
@@ -35164,7 +35871,13 @@
         "summary": "Ноды пользователя",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "user"
+        },
+        "x-mikan-scope": "traffic:read"
       }
     },
     "/api/v1/users/{id}/online": {
@@ -35210,7 +35923,13 @@
         "summary": "Где пользователь онлайн сейчас: ноды, устройства, адреса",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "user"
+        },
+        "x-mikan-scope": "traffic.detail:read"
       }
     },
     "/api/v1/users/{id}/pools": {
@@ -35256,7 +35975,13 @@
         "summary": "Группы серверов пользователя",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "user"
+        },
+        "x-mikan-scope": "users:read"
       },
       "put": {
         "operationId": "set-user-pools",
@@ -35310,7 +36035,17 @@
         "summary": "Как подписка пользователя держит группы серверов",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-budget": [
+          "pools.traffic_limit"
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "user"
+        },
+        "x-mikan-scope": "users:grant"
       }
     },
     "/api/v1/users/{id}/reissue": {
@@ -35362,7 +36097,14 @@
         "summary": "Перевыпустить ссылку",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "user"
+        },
+        "x-mikan-scope": "users:moderate"
       }
     },
     "/api/v1/users/{id}/reset-connections": {
@@ -35415,7 +36157,14 @@
         "summary": "Сбросить соединения: ноды закрывают открытые соединения, доступ остаётся, приложения подключаются заново",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "user"
+        },
+        "x-mikan-scope": "users:moderate"
       }
     },
     "/api/v1/users/{id}/reset-traffic": {
@@ -35458,7 +36207,14 @@
         "summary": "Сбросить трафик",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "user"
+        },
+        "x-mikan-scope": "users:grant"
       }
     },
     "/api/v1/users/{id}/sites": {
@@ -35513,7 +36269,13 @@
         "summary": "Куда ходит подписка: трафик по сайтам",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "user"
+        },
+        "x-mikan-scope": "traffic.detail:read"
       }
     },
     "/api/v1/users/{id}/sub-log": {
@@ -35568,7 +36330,13 @@
         "summary": "Журнал запросов подписки пользователя",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "user"
+        },
+        "x-mikan-scope": "traffic.detail:read"
       }
     },
     "/api/v1/users/{id}/sub-preview": {
@@ -35622,7 +36390,13 @@
         "summary": "Что получит клиент: ответ на запрос его подписки",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "user"
+        },
+        "x-mikan-scope": "users.link:read"
       }
     },
     "/api/v1/users/{id}/telegram": {
@@ -35658,7 +36432,8 @@
         "summary": "Отвязать подписку от Telegram",
         "tags": [
           "telegram"
-        ]
+        ],
+        "x-mikan-never": "platform"
       }
     },
     "/api/v1/users/{id}/torrent-ban/lift": {
@@ -35701,7 +36476,14 @@
         "summary": "Снять торрент-бан пользователя",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-idempotency": "required",
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "user"
+        },
+        "x-mikan-scope": "users:moderate"
       }
     },
     "/api/v1/users/{id}/traffic": {
@@ -35758,7 +36540,13 @@
         "summary": "График трафика пользователя",
         "tags": [
           "users"
-        ]
+        ],
+        "x-mikan-object": {
+          "from": "path",
+          "name": "id",
+          "resource": "user"
+        },
+        "x-mikan-scope": "traffic:read"
       }
     },
     "/api/v1/webhooks": {
@@ -35790,6 +36578,7 @@
         "tags": [
           "webhooks"
         ],
+        "x-mikan-never": "platform",
         "x-session-only": true
       },
       "post": {
@@ -35830,6 +36619,7 @@
         "tags": [
           "webhooks"
         ],
+        "x-mikan-never": "egress_bypass",
         "x-session-only": true
       }
     },
@@ -35862,6 +36652,7 @@
         "tags": [
           "webhooks"
         ],
+        "x-mikan-never": "platform",
         "x-session-only": true
       }
     },
@@ -35899,6 +36690,7 @@
         "tags": [
           "webhooks"
         ],
+        "x-mikan-never": "platform",
         "x-session-only": true
       },
       "patch": {
@@ -35951,6 +36743,7 @@
         "tags": [
           "webhooks"
         ],
+        "x-mikan-never": "platform",
         "x-session-only": true
       }
     },
@@ -36035,6 +36828,7 @@
         "tags": [
           "webhooks"
         ],
+        "x-mikan-never": "platform",
         "x-session-only": true
       }
     },
@@ -36079,6 +36873,7 @@
         "tags": [
           "webhooks"
         ],
+        "x-mikan-never": "platform",
         "x-session-only": true
       }
     },
@@ -36123,6 +36918,7 @@
         "tags": [
           "webhooks"
         ],
+        "x-mikan-never": "egress_bypass",
         "x-session-only": true
       }
     }

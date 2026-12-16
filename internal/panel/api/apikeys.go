@@ -197,23 +197,8 @@ func (h *handlers) bearer(ctx huma.Context, next func(huma.Context), mutating bo
 		_ = huma.WriteErr(h.api, ctx, http.StatusUnauthorized, "unauthorized")
 		return
 	}
-	if key.Scope == "subscription" {
-		_ = huma.WriteErr(h.api, ctx, http.StatusForbidden, "subscription_only_key")
-		return
-	}
-	op := ctx.Operation()
-	if only, _ := op.Metadata["sessionOnly"].(bool); only {
-		_ = huma.WriteErr(h.api, ctx, http.StatusForbidden, "session_only")
-		return
-	}
-	for _, tag := range op.Tags {
-		if slices.Contains(sessionOnlyTags, tag) {
-			_ = huma.WriteErr(h.api, ctx, http.StatusForbidden, "session_only")
-			return
-		}
-	}
-	if mutating && key.Scope != "full" {
-		_ = huma.WriteErr(h.api, ctx, http.StatusForbidden, "read_only_key")
+	if status, code := apiKeyGate(ctx.Operation(), mutating, key.Scope); status != 0 {
+		_ = huma.WriteErr(h.api, ctx, status, code)
 		return
 	}
 	if err := h.d.Store.Q.TouchAPIKey(ctx.Context(), db.TouchAPIKeyParams{LastUsedAt: sql.NullInt64{Int64: now.Unix(), Valid: true}, LastIp: c.IP,
@@ -222,6 +207,27 @@ func (h *handlers) bearer(ctx huma.Context, next func(huma.Context), mutating bo
 	}
 	ctx = huma.WithValue(ctx, keySession, db.Session{AdminID: key.AdminID})
 	next(huma.WithValue(ctx, keyAPIKey, key))
+}
+
+// apiKeyGate is the decision for an operation a live API key of scope called: 0 lets it
+// through, otherwise the status and the code to refuse with. A subscription key reaches no
+// operation, a session-only one takes no key, and a read key only reads.
+func apiKeyGate(op *huma.Operation, mutating bool, scope string) (int, string) {
+	if scope == "subscription" {
+		return http.StatusForbidden, "subscription_only_key"
+	}
+	if only, _ := op.Metadata["sessionOnly"].(bool); only {
+		return http.StatusForbidden, "session_only"
+	}
+	for _, tag := range op.Tags {
+		if slices.Contains(sessionOnlyTags, tag) {
+			return http.StatusForbidden, "session_only"
+		}
+	}
+	if mutating && scope != "full" {
+		return http.StatusForbidden, "read_only_key"
+	}
+	return 0, ""
 }
 
 // apiKeyOf is the key a request came with, if any.
