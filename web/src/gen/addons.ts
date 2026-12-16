@@ -168,7 +168,7 @@ export const ADDON_SCOPES = {
   },
   "users:grant": {
     title: { ru: "Подписки: начисление", en: "Subscriptions: grant" },
-    consent: { ru: "Начислять дни и трафик {objects}: до {days_per_day} дн. и {bytes_per_day} в сутки", en: "Grant days and traffic to {objects}: up to {days_per_day} days and {bytes_per_day} a day" },
+    consent: { ru: "Начислять дни и трафик {objects} и менять тариф: до {days_per_day} дн., {bytes_per_day} и {switches_per_day} смен тарифа в сутки", en: "Grant days and traffic to {objects} and switch their tariff: up to {days_per_day} days, {bytes_per_day} and {switches_per_day} tariff switches a day" },
     phase: "1",
     objects: { allowed: ["subject", "contacts", "own", "segment", "all", "event"], default: "subject" },
     fields: { base: "public", optional: [] },

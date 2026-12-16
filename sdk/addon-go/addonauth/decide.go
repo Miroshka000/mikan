@@ -130,16 +130,27 @@ func fieldsHeld(perm Permission, required []FieldClass) bool {
 }
 
 // decideObject answers 404 for an object out of reach, so that probing ids tells nothing
-// of what exists; the code stays object_denied for the audit (§4.7).
+// of what exists; the code stays object_denied for the audit (§4.7). A scope without
+// selectors (allowed: [] in scopes.yaml) opens every object of its resource.
 func decideObject(r Request, op operationRule, rule scopeRule, perm Permission) Decision {
+	if len(rule.objects) == 0 {
+		return allowed
+	}
 	selectors := usableSelectors(rule, op, perm)
 	if r.Object != nil || op.object != nil {
+		// Only excluded selectors: the grant does not open the operation for any object,
+		// so 403 tells nothing of the object (operations/*.yaml, excluded_objects).
+		if len(selectors) == 0 && slices.ContainsFunc(perm.Objects, func(s Selector) bool {
+			return slices.Contains(op.excludedObjects, s)
+		}) {
+			return refuse(CodeObjectDenied, "")
+		}
 		if r.Object != nil && objectMatches(selectors, r.Object.Selectors) {
 			return allowed
 		}
 		return Decision{Code: CodeObjectDenied, Status: http.StatusNotFound}
 	}
-	if op.interaction || len(rule.objects) == 0 {
+	if op.interaction {
 		return allowed
 	}
 	for _, s := range selectors {

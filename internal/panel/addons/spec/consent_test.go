@@ -7,7 +7,7 @@ import (
 
 func consentOf(t *testing.T, g Grant, tier Tier, lang Lang) string {
 	t.Helper()
-	a, err := Assess(g, tier)
+	a, err := Assess(g, tier, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,10 +32,10 @@ func TestConsentTexts(t *testing.T) {
 		{"users:read with pii", Permission{Scope: "users:read", Objects: SelectorContacts, Fields: []FieldClass{FieldPii}}, TierCommunity, LangEn,
 			"See the add-on's contacts: state, tariff, expiry and traffic, name and Telegram"},
 		{"users:grant with limits and a size", Permission{Scope: "users:grant", Objects: SelectorContacts,
-			Limits: map[string]int64{"days_per_day": 300, "bytes_per_day": 100 * tib}}, TierCommunity, LangRu,
-			"Начислять дни и трафик контактам аддона: до 300 дн. и 100 ТиБ в сутки"},
+			Limits: map[string]int64{"days_per_day": 300, "bytes_per_day": 100 * tib, "switches_per_day": 5}}, TierCommunity, LangRu,
+			"Начислять дни и трафик контактам аддона и менять тариф: до 300 дн., 100 ТиБ и 5 смен тарифа в сутки"},
 		{"users:grant defaults", Permission{Scope: "users:grant"}, TierCommunity, LangEn,
-			"Grant days and traffic to the interacting subscriber: up to 30 days and 0 B a day"},
+			"Grant days and traffic to the interacting subscriber and switch their tariff: up to 30 days, 0 B and 0 tariff switches a day"},
 		{"genitive after у", Permission{Scope: "users.fields:read", Objects: SelectorAll}, TierCommunity, LangRu,
 			"Видеть поля, которые завёл админ, и их значения у всех подписчиков"},
 		{"nominative in brackets", Permission{Scope: "promo:read", Objects: SelectorAll}, TierCommunity, LangRu,
@@ -78,7 +78,7 @@ func TestConsentShowsSelfWrittenSegmentAsAll(t *testing.T) {
 }
 
 func TestConsentRefusesLimitAboveMax(t *testing.T) {
-	a, err := Assess(Grant{Permissions: []Permission{{Scope: "users:grant", Limits: map[string]int64{"days_per_day": 4000}}}}, TierCommunity)
+	a, err := Assess(Grant{Permissions: []Permission{{Scope: "users:grant", Limits: map[string]int64{"days_per_day": 4000}}}}, TierCommunity, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestConsentRendersEveryScope(t *testing.T) {
 			for _, fields := range [][]FieldClass{nil, s.OptionalFields} {
 				p := Permission{Scope: name, Objects: sel, Fields: fields, Refs: []string{"acme/referrals"}}
 				for _, tier := range tiers {
-					a, err := Assess(Grant{Permissions: []Permission{p}}, tier)
+					a, err := Assess(Grant{Permissions: []Permission{p}}, tier, false)
 					if err != nil {
 						t.Fatalf("%s{%s}: %v", name, sel, err)
 					}

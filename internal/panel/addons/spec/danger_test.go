@@ -55,7 +55,7 @@ func TestAssessDanger(t *testing.T) {
 			if tier == "" {
 				tier = TierCommunity
 			}
-			got, err := Assess(tc.grant, tier)
+			got, err := Assess(tc.grant, tier, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -91,7 +91,7 @@ func TestAssessSelfWrittenSegment(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := Assess(tc.grant, TierCommunity)
+			got, err := Assess(tc.grant, TierCommunity, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -109,7 +109,7 @@ func TestAssessSelfWrittenSegment(t *testing.T) {
 // K2 turns a segment into all, and all with pii is K1.
 func TestAssessSelfWrittenSegmentWithPii(t *testing.T) {
 	got, err := Assess(Grant{Namespace: "acme", Permissions: []Permission{{Scope: "users:annotate"},
-		{Scope: "devices:read", Objects: SelectorSegment, SegmentFields: []string{"x.acme.k"}, Fields: []FieldClass{FieldPii}}}}, TierCommunity)
+		{Scope: "devices:read", Objects: SelectorSegment, SegmentFields: []string{"x.acme.k"}, Fields: []FieldClass{FieldPii}}}}, TierCommunity, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestAssessRefusesWhatTheCatalogueDoesNot(t *testing.T) {
 		"credential asked":    {Scope: "users:read", Fields: []FieldClass{FieldCredential}},
 		"unknown limit":       {Scope: "users:grant", Limits: map[string]int64{"rps_per_day": 1}},
 	} {
-		if _, err := Assess(Grant{Permissions: []Permission{p}}, TierCommunity); err == nil {
+		if _, err := Assess(Grant{Permissions: []Permission{p}}, TierCommunity, false); err == nil {
 			t.Errorf("%s: no error", name)
 		}
 	}
@@ -137,7 +137,7 @@ func TestAssessRefusesARepeatedScope(t *testing.T) {
 	g := Grant{Permissions: []Permission{
 		{Scope: "users:read", Fields: []FieldClass{FieldPii}},
 		{Scope: "users:read", Objects: SelectorAll}}}
-	if _, err := Assess(g, TierCommunity); err == nil {
+	if _, err := Assess(g, TierCommunity, false); err == nil {
 		t.Error("no error")
 	}
 }
@@ -154,19 +154,39 @@ func TestAssessAntiFraudHookWithoutOutputChannels(t *testing.T) {
 		"bot commands too": {Permissions: []Permission{trial}, Contributes: []string{"bot.commands"}},
 	}
 	for name, g := range refused {
-		if _, err := Assess(g, TierCommunity); err == nil {
+		if _, err := Assess(g, TierCommunity, false); err == nil {
 			t.Errorf("%s: no error", name)
 		}
 	}
 	quiet := Grant{
 		Permissions: []Permission{trial, {Scope: "hooks:before.device.bind"}, {Scope: "users:read"}},
 		Contributes: []string{"hooks", "events.subscribe"}, SettingsExtensions: []string{"x-mikan-class"}}
-	if got, err := Assess(quiet, TierCommunity); err != nil || got.Danger != DangerSens {
+	if got, err := Assess(quiet, TierCommunity, false); err != nil || got.Danger != DangerSens {
 		t.Errorf("a quiet grant: %v %v", got.Danger, err)
 	}
 	official := Grant{Permissions: []Permission{trial}, Egress: []string{"api.example.com"}}
-	if got, err := Assess(official, TierOfficial); err != nil || got.Danger != DangerCrit {
+	if got, err := Assess(official, TierOfficial, false); err != nil || got.Danger != DangerCrit {
 		t.Errorf("official with egress: %v %v", got.Danger, err)
+	}
+}
+
+// scopes.yaml: in developer mode local holds an anti-fraud hook as ov does, without the
+// output-channel limit and without the milder level; outside it the limit stays.
+func TestAssessAntiFraudHookInDeveloperMode(t *testing.T) {
+	withEgress := Grant{Permissions: []Permission{{Scope: "hooks:before.trial"}}, Egress: []string{"api.example.com"}}
+	if _, err := Assess(withEgress, TierLocal, false); err == nil {
+		t.Error("local without developer mode: no error")
+	}
+	if _, err := Assess(withEgress, TierCommunity, true); err == nil {
+		t.Error("developer mode lifted the limit for community")
+	}
+	got, err := Assess(withEgress, TierLocal, true)
+	if err != nil || got.Danger != DangerCrit {
+		t.Errorf("local in developer mode with egress: %v %v", got.Danger, err)
+	}
+	quiet := Grant{Permissions: []Permission{{Scope: "hooks:before.trial"}}}
+	if got, err := Assess(quiet, TierLocal, true); err != nil || got.Danger != DangerCrit {
+		t.Errorf("local in developer mode without channels: %v %v", got.Danger, err)
 	}
 }
 

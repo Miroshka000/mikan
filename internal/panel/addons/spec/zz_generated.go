@@ -658,7 +658,7 @@ var Scopes = map[string]Scope{
 			{Name: "switches_per_day", Default: Amount{N: 0, Set: true}, Max: Amount{N: 1000, Set: true}, Tiers: nil}},
 		TierLimits: nil,
 		Title:      Text{Ru: "Подписки: начисление", En: "Subscriptions: grant"},
-		Consent:    Text{Ru: "Начислять дни и трафик {objects}: до {days_per_day} дн. и {bytes_per_day} в сутки", En: "Grant days and traffic to {objects}: up to {days_per_day} days and {bytes_per_day} a day"}},
+		Consent:    Text{Ru: "Начислять дни и трафик {objects} и менять тариф: до {days_per_day} дн., {bytes_per_day} и {switches_per_day} смен тарифа в сутки", En: "Grant days and traffic to {objects} and switch their tariff: up to {days_per_day} days, {bytes_per_day} and {switches_per_day} tariff switches a day"}},
 	"users:moderate": {Name: "users:moderate", Phase: "1", Resource: "user", Tiers: []Tier{TierCore, TierOfficial, TierVerified, TierCommunity, TierLocal}, DevMode: false, Exclusive: false,
 		Objects: []Selector{SelectorSubject, SelectorContacts, SelectorOwn, SelectorSegment, SelectorAll}, DefaultObjects: SelectorSubject, BaseFields: FieldPublic, OptionalFields: nil,
 		Danger: ScopeDanger{Base: DangerCrit, Objects: nil, Fields: nil, Tiers: nil, Combos: nil},

@@ -58,8 +58,20 @@ func TestDecideRefuses(t *testing.T) {
 			CodeObjectDenied, http.StatusNotFound, ""},
 		{"a balance by tg_id needs pii in the grant", Request{Operation: "get-balance", Tier: TierCommunity, Grant: Grant{"balance:read": perm(SelectorAll)}, Object: object()},
 			CodeScopeDenied, http.StatusForbidden, "balance:read"},
-		{"own does not open a balance by tg_id", Request{Operation: "get-balance", Tier: TierCommunity, Grant: Grant{"balance:read": {Objects: []Selector{SelectorOwn}, Fields: []FieldClass{ClassPII}}}, Object: object(SelectorOwn)},
+		{"own does not open a balance by tg_id, whatever the object", Request{Operation: "get-balance", Tier: TierCommunity, Grant: Grant{"balance:read": {Objects: []Selector{SelectorOwn}, Fields: []FieldClass{ClassPII}}}, Object: object(SelectorOwn)},
+			CodeObjectDenied, http.StatusForbidden, ""},
+		{"a balance out of the rest of the selectors answers 404", Request{Operation: "get-balance", Tier: TierCommunity, Grant: Grant{"balance:read": {Objects: []Selector{SelectorOwn, SelectorSegment}, Fields: []FieldClass{ClassPII}}}, Object: object(SelectorOwn)},
 			CodeObjectDenied, http.StatusNotFound, ""},
+		{"a restricted scope still checks the object", Request{Operation: "delete-campaign", Tier: TierCommunity, Grant: Grant{"campaigns:write": perm(SelectorOwn)}, Object: object(), HasIdempotencyKey: true},
+			CodeObjectDenied, http.StatusNotFound, ""},
+		{"a global scope still wants the grant", Request{Operation: "node-health", Tier: TierCommunity, Grant: everything, Object: object()},
+			CodeScopeDenied, http.StatusForbidden, "nodes:read"},
+		{"a global scope still wants the tier", Request{Operation: "put-node-routing", Tier: TierCommunity, Grant: Grant{"traffic-control:write": {}}, Object: object(), HasIdempotencyKey: true},
+			CodeTierDenied, http.StatusForbidden, "traffic-control:write"},
+		{"a global scope still wants the idempotency key", Request{Operation: "run-node-speedtest", Tier: TierCommunity, Grant: Grant{"nodes.check:run": {Limits: map[string]int64{"checks_per_day": 5}}}, Object: object()},
+			CodeIdempotencyRequired, http.StatusPreconditionRequired, ""},
+		{"a global scope still wants the budget", Request{Operation: "run-node-speedtest", Tier: TierCommunity, Grant: Grant{"nodes.check:run": {}}, Object: object(), HasIdempotencyKey: true},
+			CodeBudgetExhausted, http.StatusTooManyRequests, "checks_per_day"},
 		{"account operation without an interaction", Request{Operation: "get-account", Tier: TierCommunity, Grant: everything},
 			CodeInteractionRequired, http.StatusForbidden, ""},
 		{"mutation without an idempotency key", Request{Operation: "update-user", Tier: TierCommunity, Grant: everything, Object: object(SelectorOwn)},
@@ -106,6 +118,31 @@ func TestDecideAllows(t *testing.T) {
 				t.Errorf("Decide = %+v, want allowed", got)
 			}
 		})
+	}
+}
+
+// A scope without selectors opens every object of its resource: an object operation under
+// it passes the object check with any match, and the rest of the checks still run.
+func TestDecideGlobalScopeObjects(t *testing.T) {
+	var found []string
+	for id, op := range operations {
+		rule, ok := scopes[op.scope]
+		if op.object == nil || !ok || len(rule.objects) > 0 {
+			continue
+		}
+		found = append(found, id)
+		limits := map[string]int64{}
+		for _, b := range rule.budgets {
+			limits[b] = 1
+		}
+		req := Request{Operation: id, Tier: TierOfficial, Grant: Grant{op.scope: {Limits: limits}}, Object: object(),
+			HasInteraction: true, HasIdempotencyKey: true}
+		if got := Decide(req); got != allowed {
+			t.Errorf("%s (%s): Decide = %+v, want allowed", id, op.scope, got)
+		}
+	}
+	if len(found) == 0 {
+		t.Fatal("no object operation under a scope without selectors")
 	}
 }
 

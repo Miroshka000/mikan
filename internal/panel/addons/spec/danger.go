@@ -73,8 +73,9 @@ type AssessedPermission struct {
 
 // Assess computes the danger of a grant by §4.2: each permission is the max of its base, its
 // selector and its fields, the grant is the max of its permissions, and then the combination
-// rules apply. Thresholds of limits are not computed: scopes.yaml defines none.
-func Assess(g Grant, tier Tier) (Assessment, error) {
+// rules apply. Thresholds of limits are not computed: scopes.yaml defines none. devMode is the
+// owner's developer mode (§2.8); it matters for the local tier only.
+func Assess(g Grant, tier Tier, devMode bool) (Assessment, error) {
 	a := Assessment{Tier: tier}
 	seen := map[string]bool{}
 	for _, p := range g.Permissions {
@@ -94,13 +95,13 @@ func Assess(g Grant, tier Tier) (Assessment, error) {
 		}
 		a.Permissions = append(a.Permissions, AssessedPermission{Permission: p, Objects: objects})
 	}
-	if err := checkTierLimits(g, tier); err != nil {
+	if err := checkTierLimits(g, tier, devMode); err != nil {
 		return Assessment{}, err
 	}
 	a.applySelectorCombos(g)
 	for i := range a.Permissions {
 		ap := &a.Permissions[i]
-		ap.Danger = permissionDanger(Scopes[ap.Scope], ap.Objects, ap.Fields, tier)
+		ap.Danger = permissionDanger(Scopes[ap.Scope], ap.Objects, ap.Fields, tier, devMode)
 		a.Danger = max(a.Danger, ap.Danger)
 	}
 	a.applyDangerCombos(g)
@@ -133,12 +134,12 @@ func checkPermission(p Permission) (Scope, error) {
 
 // checkTierLimits refuses a grant whose scope the tier may hold only without output
 // channels while the grant has one: the tier's milder level assumes the data stays (§7.6).
-func checkTierLimits(g Grant, tier Tier) error {
+func checkTierLimits(g Grant, tier Tier, devMode bool) error {
 	for _, p := range g.Permissions {
-		if !Scopes[p.Scope].TierLimits[tier].NoOutputChannels {
+		if !noOutputChannels(Scopes[p.Scope], tier, devMode) {
 			continue
 		}
-		if channel := outputChannel(g, tier); channel != "" {
+		if channel := outputChannel(g, tier, devMode); channel != "" {
 			return fmt.Errorf("%s: %s may hold it only without output channels, the grant has %s", p.Scope, tier, channel)
 		}
 	}
@@ -148,7 +149,7 @@ func checkTierLimits(g Grant, tier Tier) error {
 // outputChannel names an output channel of the grant, "" when there is none. Channels are
 // more than can be listed (§4.2), so a permission other than a read or a scope held to the
 // same rule counts as one.
-func outputChannel(g Grant, tier Tier) string {
+func outputChannel(g Grant, tier Tier, devMode bool) string {
 	if len(g.Egress) > 0 {
 		return "egress " + g.Egress[0]
 	}
@@ -163,17 +164,29 @@ func outputChannel(g Grant, tier Tier) string {
 		}
 	}
 	for _, p := range g.Permissions {
-		if !strings.HasSuffix(p.Scope, ":read") && !Scopes[p.Scope].TierLimits[tier].NoOutputChannels {
+		if !strings.HasSuffix(p.Scope, ":read") && !noOutputChannels(Scopes[p.Scope], tier, devMode) {
 			return "scope " + p.Scope
 		}
 	}
 	return ""
 }
 
-// permissionDanger is max(base, objects[selector], fields[class]); a tier's entry replaces the base.
-func permissionDanger(s Scope, objects Selector, fields []FieldClass, tier Tier) Danger {
+// noOutputChannels says whether the tier holds the scope only in a grant without output channels.
+func noOutputChannels(s Scope, tier Tier, devMode bool) bool {
+	return !heldAsOV(s, tier, devMode) && s.TierLimits[tier].NoOutputChannels
+}
+
+// heldAsOV says whether local holds a dev_mode scope as ov does: in developer mode the tier's
+// limits do not apply, and neither does the milder level that rests on them (scopes.yaml).
+func heldAsOV(s Scope, tier Tier, devMode bool) bool {
+	return devMode && tier == TierLocal && s.DevMode
+}
+
+// permissionDanger is max(base, objects[selector], fields[class]); a tier's entry replaces the
+// base unless local holds the scope as ov.
+func permissionDanger(s Scope, objects Selector, fields []FieldClass, tier Tier, devMode bool) Danger {
 	d := s.Danger.Base
-	if byTier, ok := s.Danger.Tiers[tier]; ok {
+	if byTier, ok := s.Danger.Tiers[tier]; ok && !heldAsOV(s, tier, devMode) {
 		d = byTier
 	}
 	d = max(d, s.Danger.Objects[objects])
