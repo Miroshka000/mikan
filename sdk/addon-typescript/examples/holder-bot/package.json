@@ -1,0 +1,14 @@
+{
+  "name": "@getmikan-examples/holder-bot",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Mikan addon v3 example: a bot holder in TypeScript with no dependencies",
+  "type": "module",
+  "engines": {
+    "node": ">=23.6"
+  },
+  "scripts": {
+    "start": "node bot.ts",
+    "dry-run": "node bot.ts --dry-run"
+  }
+}

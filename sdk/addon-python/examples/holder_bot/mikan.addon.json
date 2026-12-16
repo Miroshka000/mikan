@@ -1,0 +1,62 @@
+{
+  "manifest": 3,
+  "ref": "example/holder-bot-py",
+  "version": "0.1.0",
+  "name": {"ru": "Пример держателя бота на Python", "en": "Bot holder example in Python"},
+  "description": {
+    "ru": "Меню подписки, покупка через кассу панели, уведомления и посты в чат персонала",
+    "en": "Subscription menu, purchases via the panel checkout, notices and staff chat posts"
+  },
+  "homepage": "https://github.com/Miroshka000/mikan/tree/dev/sdk/addon-python/examples/holder_bot",
+  "publisher": {"ns": "example", "key": "ed25519:MCowBQYDK2VwAyEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="},
+  "engines": {"addon-api": ">=3.0 <4"},
+  "runtime": {
+    "type": "container",
+    "image": "ghcr.io/example/holder-bot-py",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "mem_mb": 64,
+    "cpus": 0.25
+  },
+  "permissions": [
+    {"scope": "bot:holder", "limits": {"messages_per_day": 100},
+     "why": {"ru": "Вести бота сервиса: меню, покупки и ответы подписчикам", "en": "Run the service bot: menu, purchases and replies"}},
+    {"scope": "bot:notices",
+     "why": {"ru": "Сообщать подписчику об оплате, сроке и трафике", "en": "Tell subscribers about payments, expiry and traffic"}},
+    {"scope": "bot:chats", "limits": {"messages_per_day": 200}, "optional": true,
+     "why": {"ru": "Публиковать оплаты в чат персонала, который выдаст админ", "en": "Post payments to the staff chat the admin grants"}},
+    {"scope": "accounts:read", "objects": "subject",
+     "why": {"ru": "Показать собеседнику его подписки, офферы и баланс", "en": "Show the subscriber their subscriptions, offers and balance"}},
+    {"scope": "billing:invoice", "objects": "subject",
+     "why": {"ru": "Выставить счёт через кассу панели по кнопке подписчика", "en": "Issue an invoice via the panel checkout when the subscriber asks"}}
+  ],
+  "settings": {
+    "type": "object",
+    "properties": {
+      "welcome": {
+        "type": "string",
+        "default": "Здравствуйте! Это бот сервиса.",
+        "title": {"ru": "Приветствие", "en": "Welcome text"}
+      },
+      "staff_posts": {
+        "type": "boolean",
+        "default": true,
+        "title": {"ru": "Публиковать оплаты в чат персонала", "en": "Post payments to the staff chat"}
+      },
+      "status_url": {
+        "type": "string",
+        "format": "url",
+        "x-mikan-egress": true,
+        "x-mikan-links": true,
+        "title": {"ru": "Страница статуса сервиса", "en": "Service status page"},
+        "description": {
+          "ru": "Кнопка в меню бота; «Проверить» открывает её через egress-прокси",
+          "en": "A button in the bot menu; Check opens it through the egress proxy"
+        }
+      }
+    },
+    "required": ["welcome"]
+  },
+  "contributes": {
+    "bot": {"holder": true}
+  }
+}
