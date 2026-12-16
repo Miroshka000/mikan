@@ -62,6 +62,8 @@ operations:
     path: /api/v1/balances/{tg_id}
     scope: balance:read
     object: {from: path, name: tg_id, resource: account}
+    requires_fields: [pii]
+    excluded_objects: [own]
     fields: [pii]
     note: "tg_id в пути — pii (§9.1): операция принимается только при balance:read с fields: [pii], иначе 403 scope_denied. tg_id вне селектора — тот же 403 object_denied, без различия между «нет такого» и «нет доступа»: иначе перебор tg_id показал бы, кто клиент сервиса (К1). Без pii баланс читается только через GET /accounts/{account}/balance (accounts:read, §16.9.3). Селектор own для баланса не применяется: 403 object_denied"
   - op: adjust-balance

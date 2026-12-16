@@ -211,17 +211,20 @@ areas:
       - op: get-user-grants-left
         method: GET
         path: "/api/v1/users/{id}/grants-left"
+        object: {from: path, name: id, resource: user}
         scope: users:read
         ru: "сколько пакетов и устройств подписка ещё может получить по тарифу"
       - op: get-user-unbind-state
         method: GET
         path: "/api/v1/users/{id}/unbind-state"
+        object: {from: path, name: id, resource: user}
         scope: users:read
         ru: "сколько отвязок устройств осталось подписчику и когда откроется следующая"
         response: {left: 1, next_at: "2026-12-17T10:00:00Z"}
       - op: get-user-reissue-state
         method: GET
         path: "/api/v1/users/{id}/reissue-state"
+        object: {from: path, name: id, resource: user}
         scope: users:read
         ru: "сколько перевыпусков ссылки осталось подписчику и когда откроется следующий"
         response: {left: 0, next_at: "2026-12-20T10:00:00Z"}

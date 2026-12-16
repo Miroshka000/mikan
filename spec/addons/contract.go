@@ -221,18 +221,23 @@ type OperationsFile struct {
 	Operations []Operation `yaml:"operations"`
 }
 
-// Operation is one panel API operation with its scope or its never reason.
+// Operation is one panel API operation with its scope or its never reason. RequiresFields
+// are the classes the permission must hold for the call to be taken at all: an object
+// addressed by a pii key such as tg_id tells who is a client by 200 or 404 alone.
+// ExcludedObjects are selectors of the scope that do not open the operation.
 type Operation struct {
-	Op          string     `yaml:"op"`
-	Method      string     `yaml:"method"`
-	Path        string     `yaml:"path"`
-	Scope       string     `yaml:"scope"`
-	Never       string     `yaml:"never"`
-	Object      *ObjectRef `yaml:"object"`
-	Fields      []string   `yaml:"fields"`
-	Budget      []string   `yaml:"budget"`
-	Idempotency string     `yaml:"idempotency"`
-	Note        string     `yaml:"note"`
+	Op              string     `yaml:"op"`
+	Method          string     `yaml:"method"`
+	Path            string     `yaml:"path"`
+	Scope           string     `yaml:"scope"`
+	Never           string     `yaml:"never"`
+	Object          *ObjectRef `yaml:"object"`
+	Fields          []string   `yaml:"fields"`
+	RequiresFields  []string   `yaml:"requires_fields"`
+	ExcludedObjects []string   `yaml:"excluded_objects"`
+	Budget          []string   `yaml:"budget"`
+	Idempotency     string     `yaml:"idempotency"`
+	Note            string     `yaml:"note"`
 }
 
 // ObjectRef says where the operation's object comes from.
@@ -261,17 +266,18 @@ type AddonAPIArea struct {
 
 // AddonAPIOperation is one addon-only operation with example bodies.
 type AddonAPIOperation struct {
-	Op          string    `yaml:"op"`
-	Method      string    `yaml:"method"`
-	Path        string    `yaml:"path"`
-	Scope       string    `yaml:"scope"`
-	Interaction string    `yaml:"interaction"`
-	Idempotency string    `yaml:"idempotency"`
-	Ru          string    `yaml:"ru"`
-	Query       string    `yaml:"query"`
-	Request     yaml.Node `yaml:"request"`
-	Status      int       `yaml:"status"`
-	Response    yaml.Node `yaml:"response"`
+	Op          string     `yaml:"op"`
+	Method      string     `yaml:"method"`
+	Path        string     `yaml:"path"`
+	Scope       string     `yaml:"scope"`
+	Object      *ObjectRef `yaml:"object"`
+	Interaction string     `yaml:"interaction"`
+	Idempotency string     `yaml:"idempotency"`
+	Ru          string     `yaml:"ru"`
+	Query       string     `yaml:"query"`
+	Request     yaml.Node  `yaml:"request"`
+	Status      int        `yaml:"status"`
+	Response    yaml.Node  `yaml:"response"`
 }
 
 // ── budgets.yaml ─────────────────────────────────────────────────────────────
