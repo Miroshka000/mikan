@@ -1,0 +1,95 @@
+# Возможности хоста (§12.2, §14.1). Хост пишет их списком тем же touch, что сейчас host_version
+# (installer/src/addon.rs:465-472); это заменяет HostTakes и permsSince (addons/grants.go:74-90).
+# Аддон или вклад, которому нужна возможность, которой у хоста нет, получает 409 host_outdated (§14.2).
+# Версию хоста панель не сравнивает: только наличие имён из этого списка.
+# requires — без каких возможностей эта не имеет смысла; needed_for — что панель без неё не запускает.
+
+format: 1
+features:
+  addons-v3:
+    since: "3.0"
+    phase: 1
+    title: {ru: "Аддоны v3", en: "Addons v3"}
+    summary:
+      ru: "Хост знает заявку протокола 3 (runtime), все состояния установки (§11.4), не снимает контейнеры остановленных установок и хранит записи v1 и v2 остановленными"
+      en: "The host takes protocol 3 requests (runtime), knows every install state (§11.4), keeps containers of stopped installs and keeps v1 and v2 entries stopped"
+    requires: [bridge-subnet, nft, stop, uid, egress]
+    needed_for: [runtime.container, runtime.external]
+    spec: ["§11.4", "§16.5"]
+
+  bridge-subnet:
+    since: "3.0"
+    phase: 1
+    title: {ru: "Мост с подсетью", en: "Bridge with a subnet"}
+    summary:
+      ru: "Мост mikan-addons-v3 с фиксированной подсетью, enable_icc=false и статическими IP, которые выдаёт хост"
+      en: "The mikan-addons-v3 bridge with a fixed subnet, enable_icc=false and static IPs the host hands out"
+    requires: []
+    needed_for: [runtime.container]
+    spec: ["§10.1"]
+
+  nft:
+    since: "3.0"
+    phase: 1
+    title: {ru: "Таблица nftables", en: "nftables table"}
+    summary:
+      ru: "Своя таблица inet mikan_addons без ufw: запрет forward и трафика между контейнерами, input только на шлюз, запрет соединений хоста к аддонам"
+      en: "Own inet mikan_addons table, no ufw: no forward or container-to-container traffic, input to the gateway only, no host connections to addons"
+    requires: [bridge-subnet]
+    needed_for: [runtime.container]
+    spec: ["§10.2"]
+
+  stop:
+    since: "3.0"
+    phase: 1
+    title: {ru: "Аварийный стоп", en: "Emergency stop"}
+    summary:
+      ru: "Path-юнит addons/stop/<iid> без общего lock: drop на IP установки и docker stop"
+      en: "Path unit addons/stop/<iid> without the shared lock: drop on the install's IP and docker stop"
+    requires: [nft]
+    needed_for: [runtime.container]
+    spec: ["§11.5", "§4.9"]
+
+  uid:
+    since: "3.0"
+    phase: 1
+    title: {ru: "UID на установку", en: "UID per install"}
+    summary:
+      ru: "Свой UID каждому контейнеру из диапазона хоста вместо общего 65532"
+      en: "Own UID for each container from the host's range instead of the shared 65532"
+    requires: []
+    needed_for: [runtime.container]
+    spec: ["§10.1", "§11.1"]
+
+  egress:
+    since: "3.0"
+    phase: 1
+    title: {ru: "Egress-прокси", en: "Egress proxy"}
+    summary:
+      ru: "Хост запускает egress-прокси (только CONNECT, проверка SNI, политика из файла панели) и DNS без резолвера"
+      en: "The host runs the egress proxy (CONNECT only, SNI check, policy from the panel's file) and DNS without a resolver"
+    requires: [bridge-subnet, nft]
+    needed_for: [runtime.container]
+    spec: ["§10.3", "§10.4"]
+
+  wasm:
+    since: "3.0"            # имя зарезервировано в 3.0, хост пишет его с ф.3
+    phase: 3
+    title: {ru: "WASM", en: "WASM"}
+    summary:
+      ru: "Отдельный рабочий процесс для модулей WASM: без сети и секретов, свой UID, новый экземпляр на вызов"
+      en: "A separate worker for WASM modules: no network or secrets, own UID, a fresh instance per call"
+    requires: [addons-v3, uid]
+    needed_for: [runtime.wasm, transform.formats]
+    spec: ["§11.2"]
+
+  node-addons:
+    since: "3.0"            # имя зарезервировано в 3.0, хост пишет его с ф.3
+    phase: 3
+    title: {ru: "Аддоны на нодах", en: "Addons on nodes"}
+    summary:
+      ru: "Root-хост ноды запускает часть аддона по заявке панели: свой UID, возможности из закрытого списка, своя таблица nftables"
+      en: "The node's root host runs the addon's node part on the panel's request: own UID, capabilities from a closed list, own nftables table"
+    requires: [addons-v3, uid, nft]
+    needed_for: [contributes.node.protocol, contributes.node.data]
+    spec: ["§8.11", "§8.12"]

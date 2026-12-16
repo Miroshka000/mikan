@@ -1,0 +1,291 @@
+---
+title: Свой бот на v3
+description: Как запустить своего Telegram-бота на панели с аддонами v3. Процесс на сервере панели держит бота через прокси Bot API, токен бота и платежи остаются у панели.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+:::caution[Предварительно]
+Аддоны v3 ещё не вышли. Это документация по утверждённой спецификации для тех, кто готовит аддон заранее. До беты детали могут уточняться; изменения записываются в [историю изменений](/mikan/addons-v3/changelog/).
+:::
+
+Эта страница заменит [инструкцию для v2](/mikan/api/own-bot/) в день релиза v3. До релиза свой бот подключается по инструкции для v2.
+
+Бот подписчиков в панели можно отдать своему коду на любом фреймворке: aiogram, grammY, python-telegram-bot, go-telegram/bot. Панель остаётся шлюзом к Telegram: она хранит настоящий токен бота, опрашивает Telegram, принимает платежи и соблюдает лимиты Telegram на отправку. Ваш бот говорит с ней так же, как с `api.telegram.org`, только по адресу панели и со своим токеном.
+
+## Свой токен или свой код
+
+- **Нужен только свой бот в Telegram** со своим именем и аватаркой, а отвечать подписчикам будет бот панели: создайте бота у [@BotFather](https://t.me/BotFather) и вставьте его токен в **Telegram → Подключение** ([подробнее](/mikan/billing/telegram/)). Больше ничего не нужно.
+- **Нужна своя логика**: свои команды, свои ответы, своя база. Тогда к тому же боту подключается ваш код, как описано ниже. Токен от BotFather по-прежнему вводится в **Telegram → Подключение**, ваш код получает свой токен.
+
+## Как это устроено
+
+- Ваш процесс — установка аддона уровня `local` с рантаймом `external`: процесс админа на сервере панели. Образ для него не нужен.
+- Право `bot:holder` делает установку держателем бота. Держатель получает апдейты через `getUpdates` и отвечает через прокси Bot API панели. Держатель на панели один.
+- Прокси отвечает по адресу `MIKAN_BOT_API` на те же запросы, что Telegram: `<MIKAN_BOT_API>/bot<токен>/<метод>`. Фреймворку достаточно сменить адрес сервера Bot API.
+- Токен держателя выглядит как `<число>:mbt_…`. Это не токен от BotFather: настоящий токен прокси подставляет сам.
+- Режим разработчика не нужен: `bot:holder` открыт всем уровням.
+
+:::caution
+Код своего бота mikan не проверяет. Держатель видит личные сообщения подписчиков, которые писали боту, и отвечает от имени бота. Окно согласия так и пишет: «код никто не проверял». Ставьте только код, которому доверяете как себе.
+:::
+
+## Что нужно
+
+- Бот подключён в панели: **Telegram → Подключение**, токен от [@BotFather](https://t.me/BotFather).
+- Бот написан на long polling (`getUpdates`). Вебхуки прокси не принимает: `setWebhook` закрыт, а `deleteWebhook` панель отвечает сама и вебхук бота не трогает.
+- Процесс работает на сервере панели. Прокси слушает на `127.0.0.1`, а токен привязан к адресу, с которого пришёл запрос.
+- Доступ к серверу под root: учётные данные выдаёт команда `mikan`.
+- Пароль админа: право держателя критичное, его одобряют паролем и кодом 2FA, если 2FA включена.
+
+## Подключить
+
+<Steps>
+
+1. **Заведите установку.** В разделе **Аддоны** заведите свою установку: уровень `local`, рантайм «внешний процесс» (`external`), право «Держатель бота» (`bot:holder`) и только те права, которые боту ещё нужны. Манифест форма пишет сама. Главное в нём:
+
+   ```json
+   {
+     "engines": {"addon-api": ">=3.0 <4"},
+     "runtime": {"type": "external"},
+     "permissions": [
+       {"scope": "bot:holder", "why": {"ru": "Свой бот вместо официального"}}
+     ],
+     "contributes": {"bot": {"holder": true}}
+   }
+   ```
+
+   Одобрите согласие паролем и кодом 2FA, если 2FA включена. ID установки (`iid`) показан на её странице.
+
+   Если бот был аддоном v2, новую установку не заводите. На карточке остановленного аддона («протокол удалён») нажмите «Установить версию v3» и отметьте в окне согласия перенос данных: KV и настройки перейдут к версии v3. Новая установка начинается без данных и с новыми ручками `acc_`. Подробнее — в [руководстве по переходу](/mikan/addons-v3/migrate-v2/#перенос-данных-и-согласия).
+
+2. **Выдайте учётные данные.** На сервере, под root:
+
+   ```bash
+   mikan addon credentials <iid> --owner <uid>
+   ```
+
+   `<uid>` — пользователь системы, от которого работает бот. Команда пишет два файла, которые может читать только этот пользователь и root: bootstrap для SDK и токен бота. Токена нет ни в переменных окружения, ни в `state.json`, ни в бэкапе.
+
+3. **Запустите бота.** Боту нужны адрес прокси и токен из файла:
+
+   ```bash
+   export MIKAN_BOT_API=http://127.0.0.1:<порт>            # прокси Bot API на сервере панели
+   export MIKAN_BOT_TOKEN_FILE=/путь/к/файлу/bot_token      # файл из шага 2
+   # для покупок, подписок и уведомлений ещё два значения:
+   export MIKAN_API=http://127.0.0.1:<порт>                # слушатель аддонов, тот же адрес
+   export MIKAN_BOOTSTRAP_FILE=/путь/к/файлу/bootstrap     # файл из шага 2
+   ```
+
+   Это те же имена, что в примерах держателя. Токен лучше читать из файла при старте, а не копировать в unit или `.env`.
+
+4. **Передайте бота установке.** На странице установки сделайте её держателем бота. После этого официальный бот перестаёт отвечать подписчикам, а ваш получает апдейты. Держатель получает только апдейты, которые пришли после одобрения права и после передачи бота.
+
+</Steps>
+
+## Примеры
+
+Каждый фреймворк достаточно направить на `MIKAN_BOT_API`. Остальной код не меняется.
+
+```python
+# aiogram 3
+import asyncio
+import os
+from pathlib import Path
+
+from aiogram import Bot, Dispatcher
+from aiogram.client.session.aiohttp import AiohttpSession
+from aiogram.client.telegram import TelegramAPIServer
+from aiogram.filters import CommandStart
+from aiogram.types import Message
+
+token = Path(os.environ["MIKAN_BOT_TOKEN_FILE"]).read_text().strip()
+session = AiohttpSession(api=TelegramAPIServer.from_base(os.environ["MIKAN_BOT_API"]))
+bot = Bot(token, session=session)
+dp = Dispatcher()
+
+
+@dp.message(CommandStart())
+async def start(message: Message) -> None:
+    await message.answer("Привет из своего бота")
+
+
+asyncio.run(dp.start_polling(bot))
+```
+
+```ts
+// grammY
+import { readFileSync } from "node:fs";
+import { Bot } from "grammy";
+
+const token = readFileSync(process.env.MIKAN_BOT_TOKEN_FILE!, "utf8").trim();
+const bot = new Bot(token, { client: { apiRoot: process.env.MIKAN_BOT_API! } });
+
+bot.command("start", (ctx) => ctx.reply("Привет из своего бота"));
+bot.start();
+```
+
+```python
+# python-telegram-bot 21
+import os
+from pathlib import Path
+
+from telegram import Update
+from telegram.ext import Application, CommandHandler, ContextTypes
+
+token = Path(os.environ["MIKAN_BOT_TOKEN_FILE"]).read_text().strip()
+
+
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    await update.message.reply_text("Привет из своего бота")
+
+
+app = Application.builder().token(token).base_url(os.environ["MIKAN_BOT_API"] + "/bot").build()
+app.add_handler(CommandHandler("start", start))
+app.run_polling()
+```
+
+```go
+// go-telegram/bot
+package main
+
+import (
+	"context"
+	"log"
+	"os"
+	"os/signal"
+	"strings"
+
+	"github.com/go-telegram/bot"
+	"github.com/go-telegram/bot/models"
+)
+
+func main() {
+	raw, err := os.ReadFile(os.Getenv("MIKAN_BOT_TOKEN_FILE"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+
+	b, err := bot.New(strings.TrimSpace(string(raw)),
+		bot.WithServerURL(os.Getenv("MIKAN_BOT_API")),
+		bot.WithDefaultHandler(reply),
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+	b.Start(ctx)
+}
+
+func reply(ctx context.Context, b *bot.Bot, update *models.Update) {
+	if update.Message == nil {
+		return
+	}
+	if _, err := b.SendMessage(ctx, &bot.SendMessageParams{
+		ChatID: update.Message.Chat.ID,
+		Text:   "Привет из своего бота",
+	}); err != nil {
+		log.Printf("send: %v", err)
+	}
+}
+```
+
+Фреймворки проверяют, что токен состоит из числа, двоеточия и строки. Токен `<число>:mbt_…` эту проверку проходит.
+
+## Что панель делает сама
+
+- **Платежи Stars.** `pre_checkout_query` и `successful_payment` до бота не доходят, платежи ведёт панель.
+- **Привязка подписки.** `/start <код>` с живым кодом привязки и сообщение с адресом подписки панель разбирает сама. Боту приходит обычный `/start`, адрес подписки вымаран, а итог лежит в поле `mikan.link` апдейта. Остальные `/start`, в том числе метки кампаний, идут боту как есть.
+- **Кнопки панели.** Нажатия кнопок с `callback_data`, который начинается с `~`, обрабатывает панель. Сам бот такие кнопки отправлять не может: ответ 403.
+
+## Поле mikan в апдейте
+
+К каждому личному апдейту панель добавляет поле:
+
+```json
+"mikan": {"account": "acc_…", "interaction": "itx_…", "link": {"result": "linked", "user": 1042}}
+```
+
+`link` есть только после `/start` с кодом или адресом подписки. `result` — `linked`, `already`, `expired`, `invalid`, `limit` или `asked`.
+
+Фреймворки лишнее поле пропускают, бот работает и без него. Оно нужно, чтобы работать с подпиской собеседника через SDK. grammY отдаёт апдейт как есть (`ctx.update`), python-telegram-bot кладёт неизвестные поля в `api_kwargs`, aiogram — в `model_extra`. go-telegram/bot лишние поля отбрасывает: для меню подписки и покупок с ним нужен свой разбор `getUpdates`.
+
+В aiogram 3 хендлер получает `Message`, а поле лежит в апдейте. Апдейт приходит в хендлер аргументом `event_update`:
+
+```python
+from aiogram.filters import CommandStart
+from aiogram.types import Message, Update
+
+@dp.message(CommandStart())
+async def start(message: Message, event_update: Update) -> None:
+    mikan = (event_update.model_extra or {}).get("mikan") or {}
+    account, interaction = mikan.get("account"), mikan.get("interaction")
+    # GET {MIKAN_API}/api/v1/accounts/{account}?expand=subscriptions,offers,balance
+    # с заголовками Authorization: Bearer mat_… и Mikan-Interaction: interaction
+```
+
+Без `Mikan-Interaction` запросы к подписке собеседника получают 403 `interaction_required`.
+
+## Что разрешает прокси
+
+Список методов и правила для каждого параметра — в [справочнике методов Bot API](/mikan/addons-v3/reference/bot-methods/). Главное:
+
+- **Кому писать.** `chat_id` — только число: личный чат того, кто писал боту, или чат и канал, которые админ выдал установке (право `bot:chats`). `@username` и другие чаты дают 403 `chat_denied`. Чаты админа и алертов панели закрыты.
+- **Что править и удалять.** Свои сообщения и входящие личные сообщения не старше 48 часов.
+- **Закрыто всегда.** Платежи и Stars (`sendInvoice`, `createInvoiceLink`, `refundStarPayment`), `setWebhook`, `logOut`, `close`, имя и описание бота, администрирование чатов, `forwardMessage`, `copyMessage`. Ответ 403 `bot_method_denied`.
+- **Команды и меню.** `setMyCommands` — только для области по умолчанию, панель сливает их со своими командами. Кнопка меню — только `web_app` с адресом `{{mikan:mini_app}}`.
+- **Ссылки.** Ссылки в тексте, кнопках, медиа по URL и превью ведут только на разрешённые хосты, иначе 403 `link_host_denied`. Ссылку подписки бот значением не получает: её подставляет панель по плейсхолдеру `{{mikan:sub_link}}`. Подробнее — в разделе [бот](/mikan/addons-v3/bot/).
+- **Сколько писать.** Ответы, правки и удаления в рамках апдейта бюджет не тратят. Сообщения в личные чаты по своей инициативе тратят бюджет `messages_per_day` области `bot:holder`, по умолчанию 1000 в сутки. Посты в выданные чаты тратят свой бюджет `messages_per_day` области `bot:chats`. Исходящие сообщения панель отправляет через свою очередь по лимитам Telegram.
+
+**Отказы прокси** приходят в формате Bot API, поэтому фреймворк разбирает их как обычные ошибки Telegram: `{"ok": false, "error_code": 403, "description": "chat_denied: …"}`. `error_code` — статус HTTP, код панели — первое слово `description` до двоеточия, при 429 есть `parameters.retry_after`. Ошибки самого Telegram кода панели в начале не несут. Все коды — в [справочнике ошибок](/mikan/addons-v3/reference/errors/).
+
+## Покупки, подписки и баланс
+
+Ключ `mk_` своему боту больше не нужен и не работает: на слушателе аддонов он даёт 403 `admin_credential_refused`, а панель не сохраняет похожие значения в настройках. Меню подписки, покупки и баланс бот делает через API аддонов. SDK для этого ещё не вышли. До них клиентом служат примеры держателя: в Python-примере `panel.py` делает рукопожатие, обновляет `mat_` на 2/3 срока и повторяет запрос при `token_expired`, а `inbox.py` опрашивает очередь и подтверждает события. Протокол описан на странице [как работает аддон](/mikan/addons-v3/runtime/).
+
+- Клиент берёт адрес API из `MIKAN_API` (слушатель аддонов на `127.0.0.1`) и bootstrap из файла, который выдала `mikan addon credentials`, и меняет его на токен доступа `mat_` запросом `POST /api/v1/addon/session`.
+- Права добавляются к установке: `accounts:read` для экрана подписки, предложений и баланса, `billing:invoice` для счетов, пробного периода и пополнений, `accounts:act` для меню и текущей подписки. Новое право админ одобряет заново.
+- Запросы к `/api/v1/accounts/{account}/…` идут с заголовком `Mikan-Interaction` из поля `mikan.interaction` апдейта. Так бот работает только с подпиской того, кто ему пишет.
+- Экран подписки читается одним запросом: `GET /api/v1/accounts/{account}?expand=subscriptions,offers,balance,membership,devices,pools`.
+- Счёт создаёт `POST /api/v1/accounts/{account}/invoices`. В ответе есть `pay_url`, и кнопка оплаты с ним проходит проверку ссылок.
+- Об оплатах и сроках подписок тех, кто писал боту, рассказывают уведомления держателю (`bot:notices`). Уведомление о действии самого подписчика, например об оплате, несёт `account` и `interaction`: с ними бот ставит оплаченную подписку текущей и рисует свежее меню.
+- Все эти операции с областями и примерами — в [справочнике операций](/mikan/addons-v3/reference/operations/).
+
+### Уведомления в своём процессе
+
+Уведомления `bot:notices` и сообщения о выдаче чатов `getUpdates` не возвращает. Они лежат в очереди `inbox` слушателя аддонов. Рядом с опросом `getUpdates` запустите второй цикл:
+
+1. Рукопожатие `POST /api/v1/addon/session` с bootstrap из файла.
+2. Опрос `POST /api/v1/addon/inbox/poll` с `{"lanes": ["events", "control"], "wait_ms": 25000}`.
+3. Элементы `bot.notice` обработайте и подтвердите `POST /api/v1/addon/inbox/ack` с `{"lane": "events", "upto": <id>}`.
+4. На `grant.changed` перечитайте `GET /api/v1/bot/chats`.
+
+Без этого цикла уведомления копятся. Если бот отстанет больше чем на 7 дней, придёт `gap`. Формат элементов — на странице [как работает аддон](/mikan/addons-v3/runtime/#очередь-inbox).
+
+Готовые держатели бота с SDK: [на Go](https://github.com/Miroshka000/mikan/tree/dev/sdk/addon-go/examples/holder-bot), [на TypeScript](https://github.com/Miroshka000/mikan/tree/dev/sdk/addon-typescript/examples/holder-bot), [на Python](https://github.com/Miroshka000/mikan/tree/dev/sdk/addon-python/examples/holder_bot). Обзор примеров — на странице [примеры](/mikan/addons-v3/examples/).
+
+## Токен и его срок
+
+- Токен работает, пока у установки есть одобренное право `bot:holder` и она держит бота. Если админ приостановит или отзовёт установку, следующий запрос получит отказ сразу.
+- Токен принимается только на слушателе аддонов. На публичном адресе панели ответ 401 `wrong_listener`.
+- `mikan addon rotate <iid>` выдаёт новые файлы, старые токены перестают работать. Фреймворки читают токен один раз при старте, поэтому после смены перезапустите бота.
+- Процесс `external` работает вне контейнера аддонов, и [egress-прокси](/mikan/addons-v3/proxy/) к нему не относится. В Telegram он всё равно ходит только через `MIKAN_BOT_API`: токена от BotFather у него нет.
+
+## Образом вместо своего процесса
+
+Бота можно упаковать в Docker-образ и поставить как аддон с рантаймом `container`. Тогда панель сама запускает контейнер и сама задаёт ему `MIKAN_BOT_API`, а токен кладёт в `/run/mikan/bot_token`. Выход в интернет у контейнера идёт через [egress-прокси](/mikan/addons-v3/proxy/). Подробнее — [рантайм](/mikan/addons-v3/runtime/) и [бот](/mikan/addons-v3/bot/).
+
+## Что изменилось по сравнению с v2
+
+| В [инструкции для v2](/mikan/api/own-bot/) | В v3 |
+|---|---|
+| **Аддоны → Режим разработчика**, вид «Telegram-бот» | установка `local` с рантаймом `external` и правом `bot:holder`, режим разработчика не нужен |
+| адрес и токен из `/opt/mikan/addons/state.json` | `mikan addon credentials <iid> --owner <uid>` пишет файлы для указанного пользователя |
+| `MIKAN_BOT_API_URL` | `MIKAN_BOT_API` |
+| `MIKAN_BOT_TOKEN=0:<panel_token>` | токен `<число>:mbt_…` из файла, путь в `MIKAN_BOT_TOKEN_FILE` |
+| «Ещё действия» → **Отдать бота** | установка становится держателем бота на своей странице |
+| ключ `mk_` для покупок и подписок | SDK v3 и права установки |
+| события панели (право «События») | уведомления держателю `bot:notices` |
+
+Токен v2 прокси v3 не принимает: ответ 410 `protocol_removed`. Остальное о переходе — в [руководстве по переходу с v2](/mikan/addons-v3/migrate-v2/).

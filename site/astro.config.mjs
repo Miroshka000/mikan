@@ -176,6 +176,33 @@ export default defineConfig({
 					],
 				},
 				{
+					label: 'Аддоны v3 (предварительно)',
+					translations: { en: 'Addons v3 (preview)' },
+					items: [
+						{ slug: 'addons-v3' },
+						{ slug: 'addons-v3/migrate-v2' },
+						{ slug: 'addons-v3/manifest' },
+						{ slug: 'addons-v3/runtime' },
+						{ slug: 'addons-v3/bot' },
+						{ slug: 'addons-v3/proxy' },
+						{ slug: 'addons-v3/own-bot' },
+						{ slug: 'addons-v3/examples' },
+						{
+							label: 'Справочник',
+							translations: { en: 'Addon API reference' },
+							items: [
+								{ slug: 'addons-v3/reference/scopes' },
+								{ slug: 'addons-v3/reference/operations' },
+								{ slug: 'addons-v3/reference/events' },
+								{ slug: 'addons-v3/reference/errors' },
+								{ slug: 'addons-v3/reference/budgets' },
+								{ slug: 'addons-v3/reference/bot-methods' },
+							],
+						},
+						{ slug: 'addons-v3/changelog' },
+					],
+				},
+				{
 					label: 'Справка',
 					translations: { en: 'Reference' },
 					items: [{ slug: 'faq' }, { slug: 'changelog' }, { slug: 'support' }, { slug: 'support/paid' }],

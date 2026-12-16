@@ -1,0 +1,112 @@
+# Потолок официального бота telegram 3.x (§16.3, §16.7, §2.4).
+# Из файла генерируются потолок в коде панели, auto_install каталога v3 и проверка CI маркетплейса.
+format: 1
+since: "3.0"
+
+addon:
+  ref: getmikan/telegram
+  iid: telegram                # прежний id: данные и буфер апдейтов остаются (§16.6)
+  tier: official
+  major: 3                     # версии 3.x; бот 0.5.1.0 остаётся только в замороженном index.json
+  image: ghcr.io/getmikan/telegram
+  build: "из SHA коммита mikan со своей версией 3.x, а не клоном тега"
+  points: [bot.holder]
+
+# Потолок: больше этого панель официальному боту без согласия админа не выдаёт.
+# Грант v3 = права манифеста ∩ отображение(грант v2) ∩ потолок (§16.7).
+# required: true — без области установка остаётся в pending_consent.
+ceiling:
+  - scope: bot:holder
+    required: true
+  - scope: bot:notices
+    required: true
+  - scope: accounts:read
+    objects: [subject]
+    required: true
+  - scope: accounts:act
+    objects: [subject]
+    required: true
+  - scope: accounts:link
+    objects: [subject]
+    required: true
+    ru: "у official опасность sens, без бюджета transfers_per_day; перенос и отвязка — с подтверждением владельца (§8.5)"
+  - scope: billing:invoice
+    objects: [subject]
+    required: true
+  - scope: service:read
+    required: true
+  - scope: catalog:read
+    required: true
+  - scope: users:read
+    objects: [subject]
+    fields: [pii]
+    required: true
+    ru: "имя подписки — pii, бот показывает его подписчику почти в каждом тексте (tgbot/screens.go:83, 479)"
+  - scope: devices:read
+    objects: [subject]
+    fields: [pii]
+    required: true
+    ru: "метки устройств — pii"
+
+# Чего у бота нет, с причиной: проверка CI отвергает манифест, который это просит.
+excluded:
+  "events.*:read": "уведомления держателю приходят через bot:notices без доступа к подписке (§7.5); events{all} v2 не переносится"
+  users.link:read: "ссылки только плейсхолдерами (§8.3)"
+  bot:send: "держатель пишет через прокси (§8.2); область приходит в ф.2"
+  bot:chats: "официальный бот не публикует в выданные чаты"
+  alerts:send: "алерты админу шлёт панель"
+
+# KV своего пространства области не требует (§4.3).
+storage: [kv]
+
+# Отображение гранта v2 официального бота (officialBotPermissions: app/botaddon.go:28-29) по §16.9.1.
+# CI проверяет, что каждая область потолка выводится из этого гранта, то есть перенос не шире одобренного.
+v2:
+  grant: [bot, users:read, users:write, billing:invoice, events, kv]
+  map:
+    bot: [bot:holder, bot:notices, service:read, catalog:read, accounts:read]
+    users:read:
+      - accounts:read
+      - {scope: users:read, objects: [subject], fields: [pii]}
+      - {scope: devices:read, objects: [subject], fields: [pii]}
+    users:write: [accounts:act, accounts:link]
+    billing:invoice:
+      - {scope: billing:invoice, objects: [subject]}
+      - catalog:read
+    events: []                 # у бота заменено bot:notices
+    kv: [storage.kv]
+
+# Автоустановка, когда бот включён, а держателя нет (app/botaddon.go:17-23), остаётся.
+auto_install:
+  # Генерируется в документ аддона каталога v3 как auto_install.scopes (§2.4): все области ceiling.
+  from: ceiling
+  when:
+    - "бот Telegram включён в панели"
+    - "у панели нет держателя бота"
+    - "админ не удалял официальный бот (AutoBotKey не false)"
+    - "в каталоге v3 есть версия 3.x, цепочка подписей «корень → свежесть → документ → манифест» сходится"
+  official_install: "официальной считается только установка из каталога (source пустой) с образом ghcr.io/getmikan/telegram@… (§16.5, шаг 2); своя установка с тем же id официальной не считается"
+  grant: "права манифеста ∩ потолок; лишнее не выдаётся"
+  audit: true
+  retry_after: 1h              # неудачная установка ждёт час до новой попытки (app/botaddon.go:31-32)
+
+# Проверки CI маркетплейса: каталог v3 не публикуется, если любая не прошла (§16.3).
+ci:
+  - id: ceiling_covers_manifest
+    ru: "каждая область манифеста с селекторами и полями покрыта потолком"
+  - id: v2_covers_manifest
+    ru: "каждая область манифеста выводится из v2.grant через v2.map"
+  - id: required_granted
+    ru: "все required из ceiling есть в манифесте: иначе установка встала бы в pending_consent"
+  - id: excluded_absent
+    ru: "манифест не просит ничего из excluded"
+  - id: auto_install_generated
+    ru: "auto_install в документе аддона совпадает со сгенерированным из этого файла"
+  - id: community_rules
+    ru: "манифест проходит проверку уровня community, кроме auto_install"
+  - id: no_panel_imports
+    ru: "depguard: бот не импортирует пакеты панели (mikan/internal/panel/...), живёт только на публичном API"
+  - id: build_from_commit
+    ru: "образ собран из SHA коммита mikan, версия 3.x, запись только в каталоге v3"
+  - id: stand_screens
+    ru: "на стенде бот рисует все восемь системных экранов и уведомления с переменными текстов (golden-тесты на эмуляторе и на панели через /api/v1)"

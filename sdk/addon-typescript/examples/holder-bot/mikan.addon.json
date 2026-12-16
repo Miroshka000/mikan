@@ -1,0 +1,63 @@
+{
+  "manifest": 3,
+  "ref": "example/holder-bot",
+  "version": "0.1.0",
+  "name": {"ru": "Пример: бот-держатель", "en": "Example: bot holder"},
+  "description": {
+    "ru": "Меню подписки, покупка через кассу панели, уведомления и посты в чат персонала",
+    "en": "Subscription menu, purchases via the panel checkout, notices and posts to a staff chat"
+  },
+  "homepage": "https://github.com/Miroshka000/mikan/tree/dev/sdk/addon-typescript/examples/holder-bot",
+  "publisher": {"ns": "example", "key": "ed25519:MCowBQYDK2VwAyEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="},
+  "engines": {"addon-api": ">=3.0 <4"},
+  "runtime": {
+    "type": "container",
+    "image": "ghcr.io/example/holder-bot",
+    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "mem_mb": 128,
+    "cpus": 0.25
+  },
+  "permissions": [
+    {"scope": "bot:holder", "limits": {"messages_per_day": 500},
+     "why": {"ru": "Вести бота сервиса: меню, покупки, ответы подписчикам"}},
+    {"scope": "bot:notices",
+     "why": {"ru": "Сообщать подписчикам об оплате, сроке и трафике"}},
+    {"scope": "accounts:read", "objects": "subject",
+     "why": {"ru": "Показать подписчику его подписки и предложения одним экраном"}},
+    {"scope": "billing:invoice", "objects": "subject",
+     "why": {"ru": "Выставить счёт через кассу панели, когда подписчик нажал «Купить»"}},
+    {"scope": "bot:chats", "optional": true, "limits": {"messages_per_day": 200},
+     "why": {"ru": "Писать персоналу об оплатах в чат, который вы выдадите аддону"}}
+  ],
+  "settings": {
+    "type": "object",
+    "properties": {
+      "welcome_text": {
+        "type": "string",
+        "default": "Здравствуйте! Это ваш VPN-бот.",
+        "title": {"ru": "Приветствие в меню", "en": "Menu greeting"}
+      },
+      "post_payments": {
+        "type": "boolean",
+        "default": true,
+        "title": {"ru": "Писать об оплатах в чат персонала", "en": "Post payments to the staff chat"}
+      },
+      "staff_chat": {
+        "type": "integer",
+        "x-mikan-ref": "chat",
+        "title": {"ru": "Чат персонала", "en": "Staff chat"},
+        "description": {"ru": "Один из чатов, выданных аддону; пусто — первый выданный"}
+      },
+      "status_url": {
+        "type": "string",
+        "format": "url",
+        "x-mikan-egress": true,
+        "title": {"ru": "Страница статуса сервиса", "en": "Service status page"},
+        "description": {"ru": "Кнопка «Проверить» открывает её через egress-прокси"}
+      }
+    }
+  },
+  "contributes": {
+    "bot": {"holder": true}
+  }
+}

@@ -1,0 +1,329 @@
+# Разметка операций раздела «Настройки» для аддонов v3: область или «никогда» (§4.3, §6.2, §6.3).
+# Почти всё здесь — чисто админское и закрыто для аддонов.
+format: 1
+area: settings
+operations:
+  - op: list-api-keys
+    method: GET
+    path: /api/v1/api-keys
+    never: admin_credentials
+  - op: create-api-key
+    method: POST
+    path: /api/v1/api-keys
+    never: admin_credentials
+  - op: delete-api-key
+    method: DELETE
+    path: "/api/v1/api-keys/{id}"
+    never: admin_credentials
+  - op: list-audit
+    method: GET
+    path: /api/v1/audit
+    never: data_dump
+  - op: github-callback
+    method: GET
+    path: /api/v1/auth/github/callback
+    never: admin_credentials
+  - op: list-identities
+    method: GET
+    path: /api/v1/auth/identities
+    never: admin_credentials
+  - op: github-link-begin
+    method: POST
+    path: /api/v1/auth/identities/github/begin
+    never: admin_credentials
+  - op: link-telegram
+    method: POST
+    path: /api/v1/auth/identities/telegram
+    never: admin_credentials
+  - op: telegram-link-begin
+    method: POST
+    path: /api/v1/auth/identities/telegram/begin
+    never: admin_credentials
+  - op: delete-identity
+    method: DELETE
+    path: "/api/v1/auth/identities/{id}"
+    never: admin_credentials
+  - op: identity-providers
+    method: GET
+    path: /api/v1/auth/identity-providers
+    never: admin_credentials
+  - op: set-github-app
+    method: PUT
+    path: /api/v1/auth/identity-providers/github
+    never: admin_credentials
+  - op: login
+    method: POST
+    path: /api/v1/auth/login
+    never: admin_credentials
+  - op: github-login
+    method: POST
+    path: /api/v1/auth/login/github
+    never: admin_credentials
+  - op: github-login-begin
+    method: POST
+    path: /api/v1/auth/login/github/begin
+    never: admin_credentials
+  - op: login-methods
+    method: GET
+    path: /api/v1/auth/login/methods
+    never: admin_credentials
+  - op: passkey-login
+    method: POST
+    path: /api/v1/auth/login/passkey
+    never: admin_credentials
+  - op: passkey-login-begin
+    method: POST
+    path: /api/v1/auth/login/passkey/begin
+    never: admin_credentials
+  - op: telegram-login
+    method: POST
+    path: /api/v1/auth/login/telegram
+    never: admin_credentials
+  - op: telegram-login-begin
+    method: POST
+    path: /api/v1/auth/login/telegram/begin
+    never: admin_credentials
+  - op: logout
+    method: POST
+    path: /api/v1/auth/logout
+    never: admin_credentials
+  - op: me
+    method: GET
+    path: /api/v1/auth/me
+    never: admin_credentials
+  - op: list-passkeys
+    method: GET
+    path: /api/v1/auth/passkeys
+    never: admin_credentials
+  - op: add-passkey
+    method: POST
+    path: /api/v1/auth/passkeys
+    never: admin_credentials
+  - op: passkey-begin
+    method: POST
+    path: /api/v1/auth/passkeys/begin
+    never: admin_credentials
+  - op: delete-passkey
+    method: DELETE
+    path: "/api/v1/auth/passkeys/{id}"
+    never: admin_credentials
+  - op: change-password
+    method: POST
+    path: /api/v1/auth/password
+    never: admin_credentials
+  - op: list-sessions
+    method: GET
+    path: /api/v1/auth/sessions
+    never: admin_credentials
+  - op: revoke-session
+    method: DELETE
+    path: "/api/v1/auth/sessions/{id}"
+    never: admin_credentials
+  - op: totp-disable
+    method: POST
+    path: /api/v1/auth/totp/disable
+    never: admin_credentials
+  - op: totp-enable
+    method: POST
+    path: /api/v1/auth/totp/enable
+    never: admin_credentials
+  - op: totp-setup
+    method: POST
+    path: /api/v1/auth/totp/setup
+    never: admin_credentials
+  - op: import-cancel
+    method: DELETE
+    path: /api/v1/import
+    never: data_dump
+  - op: import-run
+    method: POST
+    path: /api/v1/import
+    never: data_dump
+    note: "панель ещё и ходит по адресу из ввода (egress_bypass); §6.3 относит /import* к data_dump"
+  - op: import-bot
+    method: POST
+    path: /api/v1/import/bot
+    never: data_dump
+    note: "панель ещё и ходит по адресу из ввода (egress_bypass); §6.3 относит /import* к data_dump"
+  - op: get-legacy-links
+    method: GET
+    path: /api/v1/import/legacy
+    never: data_dump
+  - op: update-legacy-links
+    method: PATCH
+    path: /api/v1/import/legacy
+    never: data_dump
+  - op: import-preview
+    method: POST
+    path: /api/v1/import/preview
+    never: data_dump
+    note: "панель ещё и ходит по адресу из ввода (egress_bypass); §6.3 относит /import* к data_dump"
+  - op: import-status
+    method: GET
+    path: /api/v1/import/status
+    never: data_dump
+  - op: get-security-preset
+    method: GET
+    path: /api/v1/security/presets
+    never: server
+    note: "состояние защиты сервера; в таблице §6.3 нет, чисто админское, как /settings (§4.3)"
+  - op: apply-security-preset
+    method: POST
+    path: "/api/v1/security/presets/{preset}/apply"
+    never: server
+  - op: plan-security-preset
+    method: POST
+    path: "/api/v1/security/presets/{preset}/plan"
+    never: server
+    note: обработчик требует сессию админа (requireSession) и может сканировать сайты REALITY рядом с нодами
+  - op: get-settings
+    method: GET
+    path: /api/v1/settings
+    never: admin_paths
+    note: "ответ содержит admin_url, sub_base_url, домены и настройки ACME (§6.4); §4.3: /settings — никогда"
+  - op: update-settings
+    method: PATCH
+    path: /api/v1/settings
+    never: admin_paths
+    note: есть поля session=true (api/settings_fields.go); §4.3 относит весь /settings к never.yaml
+  - op: get-app-report-settings
+    method: GET
+    path: /api/v1/settings/app-reports
+    never: server
+    note: админская настройка из /settings; точной причины в §6.3 нет
+  - op: put-app-report-settings
+    method: PUT
+    path: /api/v1/settings/app-reports
+    never: server
+    note: "только сессия, как sub_log_days: выключение приёма удаляет сохранённые отчёты"
+  - op: clear-certificate
+    method: DELETE
+    path: /api/v1/settings/certificate
+    never: node_keys
+  - op: set-certificate
+    method: PUT
+    path: /api/v1/settings/certificate
+    never: node_keys
+    note: загружает закрытый ключ TLS панели
+  - op: check-certificate
+    method: POST
+    path: /api/v1/settings/certificate/check
+    never: node_keys
+    note: "панель проверяет снаружи порты, DNS и порт 80 свои и нод; адреса из настроек, не из ввода"
+  - op: renew-certificate
+    method: POST
+    path: /api/v1/settings/certificate/renew
+    never: node_keys
+    note: "заказ ACME, ждёт до 90 с"
+  - op: remove-former-domain
+    method: DELETE
+    path: "/api/v1/settings/former-domains/{name}"
+    never: admin_paths
+  - op: reset-admin-path
+    method: POST
+    path: /api/v1/settings/reset-admin-path
+    never: admin_paths
+  - op: routes-catalog
+    method: GET
+    path: /api/v1/settings/routes/catalog
+    scope: traffic-control:write
+    note: "статичный список сервисов для редактора маршрутизации; области чтения маршрутизации нет, взята область редактора (строже nodes:read)"
+  - op: routes-preview
+    method: POST
+    path: /api/v1/settings/routes/preview
+    scope: traffic-control:write
+    note: "без побочных эффектов (ключ идемпотентности не нужен), но профиль Clash содержит адреса нод, которые nodes:read скрывает; ключи — заглушки"
+  - op: get-site-page
+    method: GET
+    path: /api/v1/settings/site-page
+    scope: pages:write
+    note: "чтение документа, который пишет та же область; §6.3 относит /settings/site-page к pages:write"
+  - op: put-site-page
+    method: PUT
+    path: /api/v1/settings/site-page
+    scope: pages:write
+    idempotency: required
+  - op: clear-sub-certificate
+    method: DELETE
+    path: /api/v1/settings/sub-certificate
+    never: node_keys
+  - op: set-sub-certificate
+    method: PUT
+    path: /api/v1/settings/sub-certificate
+    never: node_keys
+    note: загружает закрытый ключ TLS домена подписки
+  - op: renew-sub-certificate
+    method: POST
+    path: /api/v1/settings/sub-certificate/renew
+    never: node_keys
+    note: "заказ ACME, ждёт до 90 с"
+  - op: support-enter
+    method: POST
+    path: /api/v1/support/enter
+    never: support
+  - op: list-support-grants
+    method: GET
+    path: /api/v1/support/grants
+    never: support
+  - op: create-support-grant
+    method: POST
+    path: /api/v1/support/grants
+    never: support
+  - op: revoke-support-grant
+    method: DELETE
+    path: "/api/v1/support/grants/{id}"
+    never: support
+  - op: support-leave
+    method: POST
+    path: /api/v1/support/leave
+    never: support
+  - op: list-support-recordings
+    method: GET
+    path: /api/v1/support/recordings
+    never: support
+  - op: get-support-recording
+    method: GET
+    path: "/api/v1/support/recordings/{name}"
+    never: support
+  - op: support-whoami
+    method: GET
+    path: /api/v1/support/whoami
+    never: support
+  - op: check-server
+    method: POST
+    path: /api/v1/system/check
+    never: server
+  - op: doctor-server
+    method: POST
+    path: /api/v1/system/doctor
+    never: server
+  - op: check-geo
+    method: POST
+    path: /api/v1/system/geo
+    never: egress_bypass
+  - op: check-reach
+    method: POST
+    path: /api/v1/system/reach
+    never: egress_bypass
+  - op: restart-server
+    method: POST
+    path: /api/v1/system/restart
+    never: server
+  - op: get-updates
+    method: GET
+    path: /api/v1/updates
+    never: server
+    note: "§4.3: /updates — никогда"
+  - op: update-updates
+    method: PATCH
+    path: /api/v1/updates
+    never: server
+  - op: check-updates
+    method: POST
+    path: /api/v1/updates/check
+    never: server
+    note: панель сразу обращается к ленте релизов
+  - op: request-update
+    method: POST
+    path: /api/v1/updates/request
+    never: server

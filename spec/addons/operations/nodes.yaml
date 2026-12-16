@@ -1,0 +1,267 @@
+# Операции части API «nodes» (ноды, балансировка, проверки, статистика, торренты): область или «никогда».
+# Правила: спецификация аддонов v3, §4.3, §4.6, §4.7, §6.2, §6.3, §6.7, §9.1.
+format: 1
+area: nodes
+operations:
+  - op: list-balance
+    method: GET
+    path: /api/v1/balance
+    scope: nodes:read
+  - op: redistribute-balance
+    method: POST
+    path: /api/v1/balance/{group}/redistribute
+    scope: traffic-control:write
+    idempotency: required
+    note: перераспределяет клиентов между нодами группы; это маршрутизация нод, а не каталог или папки (§4.3)
+  - op: get-exit-dns
+    method: GET
+    path: /api/v1/exit-dns
+    scope: traffic-control:write
+    note: >-
+      области чтения для настроек трафика в §4.3 нет; свои DoH-адреса могут нести личный id резолвера,
+      поэтому чтение отдано области записи, а не nodes:read
+  - op: update-exit-dns
+    method: PUT
+    path: /api/v1/exit-dns
+    scope: traffic-control:write
+    idempotency: required
+  - op: get-logs
+    method: GET
+    path: /api/v1/logs
+    never: data_dump
+  - op: metrics
+    method: GET
+    path: /api/v1/metrics
+    scope: stats:read
+    note: >-
+      text/plain, сериализатор полей к нему не применим; метки только по нодам и подключениям (имена,
+      без адресов), по подписчикам — только счётчики
+  - op: node-health
+    method: GET
+    path: /api/v1/node
+    scope: nodes:read
+    object: {from: query, name: id, resource: node}
+    note: error и listeners[].error — слова ошибки ноды, могут нести адрес; в fields.yaml не public
+  - op: list-node-profiles
+    method: GET
+    path: /api/v1/node-profiles
+    scope: inbounds:read
+    note: items[].fields и items[].config несут ключи подключений; в fields.yaml — secret, как ключи инбаундов
+  - op: create-node-profile
+    method: POST
+    path: /api/v1/node-profiles
+    never: node_keys
+    note: профиль — шаблон подключений с ключами; inbounds:write даёт только enabled, порт и SNI (§4.3)
+  - op: delete-node-profile
+    method: DELETE
+    path: /api/v1/node-profiles/{id}
+    never: node_keys
+  - op: update-node-profile
+    method: PATCH
+    path: /api/v1/node-profiles/{id}
+    never: node_keys
+  - op: apply-node-profile
+    method: POST
+    path: /api/v1/node-profiles/{id}/apply
+    never: node_keys
+    note: создаёт подключения с новыми ключами на нодах, с replace удаляет незанятые
+  - op: list-nodes
+    method: GET
+    path: /api/v1/nodes
+    scope: nodes:read
+    note: адреса, порт API и ключи нод в fields.yaml не public (§4.3 «ноды без адресов и ключей»)
+  - op: create-node
+    method: POST
+    path: /api/v1/nodes
+    never: node_keys
+  - op: order-nodes
+    method: PUT
+    path: /api/v1/nodes/order
+    never: node_keys
+  - op: update-nodes
+    method: POST
+    path: /api/v1/nodes/update-all
+    never: server
+  - op: delete-node
+    method: DELETE
+    path: /api/v1/nodes/{id}
+    never: node_keys
+  - op: update-node
+    method: PATCH
+    path: /api/v1/nodes/{id}
+    never: node_keys
+  - op: node-auto-events
+    method: GET
+    path: /api/v1/nodes/{id}/auto-events
+    scope: inbounds:read
+    object: {from: path, name: id, resource: node}
+    note: смены порта и сайта маскировки подключений — данные инбаундов, а не ноды
+  - op: set-node-balance
+    method: PUT
+    path: /api/v1/nodes/{id}/balance
+    scope: traffic-control:write
+    object: {from: path, name: id, resource: node}
+    idempotency: required
+    note: группа и ёмкость ноды решают, на какую ноду попадёт клиент; сейчас не session-only, но строже — ov
+  - op: get-node-cascade
+    method: GET
+    path: /api/v1/nodes/{id}/cascade
+    scope: inbounds:read
+    object: {from: path, name: id, resource: node}
+    note: >-
+      relay — служебный вход (порт, dest, SNI), поэтому inbounds:read; exits[].probe.ip — адрес выхода,
+      в fields.yaml не public
+  - op: update-node-cascade
+    method: PATCH
+    path: /api/v1/nodes/{id}/cascade
+    never: node_keys
+  - op: clear-node-certificate
+    method: DELETE
+    path: /api/v1/nodes/{id}/certificate
+    never: node_keys
+  - op: set-node-certificate
+    method: PUT
+    path: /api/v1/nodes/{id}/certificate
+    never: node_keys
+  - op: renew-node-certificate
+    method: POST
+    path: /api/v1/nodes/{id}/certificate/renew
+    never: node_keys
+    note: сертификаты чисто админские (§4.3, абзац над таблицей; §6.3 /nodes/{id}/certificate)
+  - op: check-node
+    method: POST
+    path: /api/v1/nodes/{id}/check
+    scope: nodes.check:run
+    object: {from: path, name: id, resource: node}
+    idempotency: required
+    note: >-
+      ничего не меняет, но списывает checks_per_day: ключ не даёт повтору списать дважды;
+      items[].params, items[].detail несут адреса — не public, итог без адресов (§4.3)
+  - op: check-node-russia
+    method: POST
+    path: /api/v1/nodes/{id}/check-russia
+    scope: nodes.check:run
+    object: {from: path, name: id, resource: node}
+    idempotency: required
+    note: адрес ноды берётся из БД, не из ввода, поэтому не egress_bypass
+  - op: node-clients
+    method: GET
+    path: /api/v1/nodes/{id}/clients
+    scope: traffic.detail:read
+    object: {from: path, name: id, resource: node}
+    fields: [pii]
+    note: user_name и online_ips; список подписчиков фильтруется селектором области в SQL (§4.7)
+  - op: seed-node-defaults
+    method: POST
+    path: /api/v1/nodes/{id}/defaults
+    never: node_keys
+    note: создаёт подключения с новыми ключами; inbounds:write этого не даёт
+  - op: node-device-reports
+    method: GET
+    path: /api/v1/nodes/{id}/device-reports
+    scope: traffic.detail:read
+    object: {from: path, name: id, resource: node}
+  - op: doctor-node
+    method: POST
+    path: /api/v1/nodes/{id}/doctor
+    never: server
+  - op: check-node-geo
+    method: POST
+    path: /api/v1/nodes/{id}/geo
+    scope: nodes.check:run
+    object: {from: path, name: id, resource: node}
+    idempotency: required
+    note: адрес ноды из БД уходит в публичные геобазы; в ответе только страны
+  - op: rekey-node
+    method: POST
+    path: /api/v1/nodes/{id}/key
+    never: node_keys
+  - op: check-node-regions
+    method: POST
+    path: /api/v1/nodes/{id}/regions
+    scope: nodes.check:run
+    object: {from: path, name: id, resource: node}
+    idempotency: required
+  - op: restart-node
+    method: POST
+    path: /api/v1/nodes/{id}/restart
+    never: server
+  - op: run-node-speedtest
+    method: POST
+    path: /api/v1/nodes/{id}/speedtest
+    scope: nodes.check:run
+    object: {from: path, name: id, resource: node}
+    idempotency: required
+    note: >-
+      тяжелее прочих проверок (до 350 МБ, пользователи ноды чувствуют нагрузку); держат панельный
+      кулдаун 5 минут на ноду и checks_per_day
+  - op: list-node-speedtests
+    method: GET
+    path: /api/v1/nodes/{id}/speedtests
+    scope: nodes:read
+    object: {from: path, name: id, resource: node}
+  - op: node-traffic
+    method: GET
+    path: /api/v1/nodes/{id}/traffic
+    scope: traffic:read
+    object: {from: path, name: id, resource: node}
+    note: сумма по всем подписчикам ноды, отфильтровать её селектором нельзя — отдаётся только при all
+  - op: update-node-version
+    method: POST
+    path: /api/v1/nodes/{id}/update
+    never: server
+  - op: delete-node-warp
+    method: DELETE
+    path: /api/v1/nodes/{id}/warp
+    never: node_keys
+  - op: get-node-warp
+    method: GET
+    path: /api/v1/nodes/{id}/warp
+    never: node_keys
+    note: ключ WireGuard и лицензия WARP+ (§6.3 /nodes/{id}/warp/*)
+  - op: update-node-warp
+    method: PATCH
+    path: /api/v1/nodes/{id}/warp
+    never: node_keys
+  - op: import-node-warp
+    method: POST
+    path: /api/v1/nodes/{id}/warp/import
+    never: node_keys
+  - op: register-node-warp
+    method: POST
+    path: /api/v1/nodes/{id}/warp/register
+    never: node_keys
+  - op: stats-nodes
+    method: GET
+    path: /api/v1/stats/nodes
+    scope: stats:read
+  - op: stats-overview
+    method: GET
+    path: /api/v1/stats/overview
+    scope: stats:read
+    fields: [pii]
+    note: top_month[].name — имена подписчиков; у stats:read нет fields.optional, поэтому без pii сериализатор их вырезает
+  - op: stats-traffic
+    method: GET
+    path: /api/v1/stats/traffic
+    scope: stats:read
+  - op: get-torrent
+    method: GET
+    path: /api/v1/torrent
+    scope: traffic-control:write
+    fields: [pii]
+    note: >-
+      настройка блокировщика нод — «фильтры» traffic-control:write; области чтения нет; exempt[].name —
+      имена подписчиков
+  - op: update-torrent
+    method: PATCH
+    path: /api/v1/torrent
+    scope: traffic-control:write
+    idempotency: required
+    note: бан до 30 суток всем пойманным и список исключений по id подписок; бан одного подписчика — users:moderate
+  - op: list-torrent-hits
+    method: GET
+    path: /api/v1/torrent/hits
+    scope: traffic.detail:read
+    fields: [pii]
+    note: user_name и ip подключения

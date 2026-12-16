@@ -1,0 +1,802 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://getmikan.dev/spec/addons/3/manifest.schema.json",
+  "title": "Mikan addon manifest v3",
+  "description": "mikan.addon.json (§3). Signed as a detached mikan.addon.json.sig: Ed25519 over the file bytes as they are, prefixed by the context line \"mikan addon manifest v3\\n\", with the key in publisher.key (§2.3). The signature is not a field of the manifest: the bytes it covers must not change after signing. At most 64 KiB; strict parse: unknown fields, repeated keys and text after the JSON are rejected.",
+  "$comment": "Rules JSON Schema cannot hold and the panel checks in code: ref's ns equals publisher.ns; reserved ns (getmikan, mikan, core, local, legacy, x) by tier; source required for verified; why required for sens and crit grants (danger from scopes.yaml); '*.' egress masks and ov-only scopes by tier; secret hosts within egress or a setting with x-mikan-egress; x-mikan-egress and x-mikan-links only on a string field of format url or host or on an array whose items are such; scope, selector, fields and limits against scopes.yaml and budgets.yaml; unknown contributes key without optional -> 409 panel_outdated (§3.4).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["manifest", "ref", "version", "name", "description", "publisher", "engines", "runtime"],
+  "properties": {
+    "manifest": {"const": 3},
+    "ref": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{1,38}/[a-z][a-z0-9-]{1,31}$",
+      "description": "<ns>/<name> (§2.1)"
+    },
+    "version": {"$ref": "#/$defs/semver"},
+    "name": {"$ref": "#/$defs/i18nRequired"},
+    "description": {"$ref": "#/$defs/i18nRequired"},
+    "homepage": {"$ref": "#/$defs/httpsUrl"},
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repo", "commit"],
+      "properties": {
+        "repo": {"type": "string", "pattern": "^[a-z0-9.-]+(/[A-Za-z0-9._-]+){2,}$", "maxLength": 256},
+        "commit": {"type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"}
+      }
+    },
+    "publisher": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ns", "key"],
+      "properties": {
+        "ns": {"$ref": "#/$defs/ns"},
+        "key": {
+          "type": "string",
+          "pattern": "^ed25519:[A-Za-z0-9+/]+={0,2}$",
+          "maxLength": 128,
+          "description": "ed25519:<base64 SubjectPublicKeyInfo DER> of the key that signed this manifest"
+        }
+      }
+    },
+    "engines": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["addon-api"],
+      "properties": {
+        "addon-api": {
+          "type": "string",
+          "pattern": "^(\\s*(>=|>|<=|<|=|\\^|~)?\\s*[0-9]+(\\.[0-9]+){0,2}\\s*)+$",
+          "maxLength": 64,
+          "description": "semver range of the addon API, e.g. \">=3.0 <4\""
+        },
+        "features": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 64,
+          "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$", "maxLength": 64},
+          "description": "panel features the addon cannot run without (§12.2); a panel without one refuses the install with 409 panel_outdated. An open list: a new panel minor adds features."
+        }
+      }
+    },
+    "runtime": {"$ref": "#/$defs/runtime"},
+    "contacts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "window_days": {"type": "integer", "minimum": 1, "maximum": 365, "default": 30},
+        "why": {"$ref": "#/$defs/i18nRequired"}
+      }
+    },
+    "permissions": {
+      "type": "array",
+      "maxItems": 128,
+      "items": {"$ref": "#/$defs/permission"}
+    },
+    "egress": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {"$ref": "#/$defs/egressRule"}
+    },
+    "secrets": {
+      "type": "object",
+      "maxProperties": 32,
+      "propertyNames": {"$ref": "#/$defs/identifier"},
+      "additionalProperties": {"$ref": "#/$defs/secret"}
+    },
+    "settings": {"$ref": "#/$defs/settingsSchema"},
+    "contributes": {"$ref": "#/$defs/contributes"}
+  },
+
+  "$defs": {
+    "semver": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?(\\+[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$",
+      "maxLength": 64
+    },
+    "ns": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,38}$"},
+    "identifier": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"},
+    "slug": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$"},
+    "hostname": {
+      "type": "string",
+      "pattern": "^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$",
+      "description": "exact lowercase DNS name; no IP literals, no port"
+    },
+    "hostnameOrMask": {
+      "type": "string",
+      "pattern": "^(\\*\\.)?(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$",
+      "description": "exact name; a leading '*.' only for official and verified (§3.2)"
+    },
+    "httpsUrl": {"type": "string", "pattern": "^https://[^\\s]+$", "maxLength": 2048},
+    "sha256": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "lang": {"type": "string", "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$"},
+    "i18n": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 32,
+      "propertyNames": {"$ref": "#/$defs/lang"},
+      "additionalProperties": {"type": "string", "minLength": 1, "maxLength": 2000}
+    },
+    "i18nRequired": {
+      "$comment": "by language, at least ru or en (§3.2)",
+      "allOf": [{"$ref": "#/$defs/i18n"}],
+      "anyOf": [{"required": ["ru"]}, {"required": ["en"]}]
+    },
+    "settingRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["setting"],
+      "properties": {"setting": {"$ref": "#/$defs/identifier"}},
+      "description": "value taken from a settings field; for a host, the field must carry x-mikan-egress (§9.3)"
+    },
+
+    "runtime": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {"enum": ["container", "external", "wasm"]}
+      },
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "required": ["type", "image", "digest"],
+          "properties": {
+            "type": {"const": "container"},
+            "image": {"type": "string", "pattern": "^[a-z0-9]+([._-][a-z0-9]+)*(:[0-9]+)?(/[a-z0-9]+([._-][a-z0-9]+)*)+$", "maxLength": 255},
+            "digest": {"$ref": "#/$defs/sha256"},
+            "mem_mb": {"type": "integer", "minimum": 64, "maximum": 512, "default": 128},
+            "cpus": {"type": "number", "minimum": 0.1, "maximum": 1, "default": 0.25}
+          }
+        },
+        {
+          "$comment": "a process of the admin on 127.0.0.1, tier local only (§11.3)",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": {"type": {"const": "external"}}
+        },
+        {
+          "$comment": "phase 3 (§11.2); the module and its ABI are not fixed yet",
+          "additionalProperties": false,
+          "required": ["type", "module"],
+          "properties": {
+            "type": {"const": "wasm"},
+            "module": {"$ref": "#/$defs/sha256"},
+            "mem_mb": {"type": "integer", "minimum": 16, "maximum": 512}
+          }
+        }
+      ]
+    },
+
+    "permission": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scope"],
+      "properties": {
+        "scope": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)*:[a-z][a-z0-9_.-]*$",
+          "maxLength": 64,
+          "description": "a scope of scopes.yaml, e.g. users:read, events.payments:read, hooks:before.invoice"
+        },
+        "objects": {
+          "enum": ["subject", "contacts", "own", "segment", "all", "event"],
+          "description": "selector (§4.1); allowed ones and the default are per scope in scopes.yaml"
+        },
+        "refs": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,38}/[a-z][a-z0-9-]{1,31}$"},
+          "description": "events.x:read only: the addons whose x.* events are read (§7.4)"
+        },
+        "fields": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"enum": ["pii", "credential"]},
+          "description": "field classes asked above the scope's base (§9.1); admin and secret never reach addons"
+        },
+        "limits": {
+          "type": "object",
+          "maxProperties": 16,
+          "propertyNames": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"},
+          "additionalProperties": {
+            "oneOf": [
+              {"type": "integer", "minimum": 0},
+              {"type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?(B|KiB|MiB|GiB|TiB)$"}
+            ]
+          },
+          "description": "ceilings the addon asks; units and windows in budgets.yaml, maxima in scopes.yaml (§4.6)"
+        },
+        "optional": {"type": "boolean", "default": false},
+        "why": {"$ref": "#/$defs/i18nRequired"}
+      }
+    },
+
+    "egressRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["host"],
+      "properties": {
+        "host": {"$ref": "#/$defs/hostnameOrMask"},
+        "ports": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {"type": "integer", "minimum": 1, "maximum": 65535},
+          "default": [443]
+        }
+      }
+    },
+
+    "secret": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title"],
+      "properties": {
+        "title": {"$ref": "#/$defs/i18nRequired"},
+        "description": {"$ref": "#/$defs/i18n"},
+        "hosts": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {"oneOf": [{"$ref": "#/$defs/hostname"}, {"$ref": "#/$defs/settingRef"}]},
+          "description": "where the secret may be sent: hosts of egress or a settings field with x-mikan-egress; never Telegram or the panel (§9.3)"
+        },
+        "inject": {"$ref": "#/$defs/inject"},
+        "delivery": {
+          "enum": ["ref", "value"],
+          "default": "ref",
+          "description": "value: GET /api/v1/addon/secrets/{name} and /hmac; the grant becomes crit (§9.3)"
+        },
+        "oauth2": {
+          "$comment": "phase 2 (§9.3): the panel runs the login and refreshes tokens; client_id and client_secret come from the admin",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["authorize_url", "token_url"],
+          "properties": {
+            "authorize_url": {"$ref": "#/$defs/httpsUrl"},
+            "token_url": {"$ref": "#/$defs/httpsUrl"},
+            "scopes": {"type": "array", "maxItems": 32, "items": {"type": "string", "minLength": 1, "maxLength": 256}}
+          }
+        }
+      }
+    },
+
+    "inject": {
+      "description": "where the panel puts the secret in a request (§9.3); exactly one form",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["header"],
+          "properties": {
+            "header": {"type": "string", "pattern": "^[A-Za-z0-9-]{1,64}$"},
+            "format": {"type": "string", "pattern": "^[^{}]*\\{\\}[^{}]*$", "maxLength": 128, "default": "{}"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["query"],
+          "properties": {"query": {"type": "string", "pattern": "^[A-Za-z0-9_.-]{1,64}$"}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["body"],
+          "properties": {"body": {"type": "string", "pattern": "^(/([^~/]|~[01])*)+$", "maxLength": 256, "description": "JSON Pointer into a JSON body"}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["basic"],
+          "properties": {
+            "basic": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["user"],
+              "properties": {
+                "user": {
+                  "oneOf": [{"type": "string", "minLength": 1, "maxLength": 256}, {"$ref": "#/$defs/settingRef"}],
+                  "description": "user name: a constant or a settings field; the password is the secret"
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path"],
+          "properties": {"path": {"type": "string", "pattern": "^/[^{}?#]*\\{\\}[^{}?#]*$", "maxLength": 256, "description": "path segment with a prefix, e.g. /bot{}/"}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["form"],
+          "properties": {"form": {"type": "string", "pattern": "^[A-Za-z0-9_.\\[\\]-]{1,64}$"}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["url"],
+          "properties": {"url": {"const": true, "description": "the secret is the whole URL; its host must be in hosts"}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["sigv4"],
+          "properties": {
+            "sigv4": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["service", "region", "key_id"],
+              "properties": {
+                "service": {"type": "string", "pattern": "^[a-z0-9-]{1,32}$"},
+                "region": {"oneOf": [{"type": "string", "pattern": "^[a-z0-9-]{1,32}$"}, {"$ref": "#/$defs/settingRef"}]},
+                "key_id": {"oneOf": [{"type": "string", "minLength": 1, "maxLength": 128}, {"$ref": "#/$defs/settingRef"}], "description": "access key id; the secret is the secret access key"}
+              }
+            }
+          }
+        }
+      ]
+    },
+
+    "settingsSchema": {
+      "$comment": "a closed subset of JSON Schema 2020-12 (§3.3); no secrets here, they go to secrets{}",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "properties"],
+      "properties": {
+        "type": {"const": "object"},
+        "properties": {
+          "type": "object",
+          "maxProperties": 64,
+          "propertyNames": {"$ref": "#/$defs/identifier"},
+          "additionalProperties": {"$ref": "#/$defs/settingField"}
+        },
+        "required": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/identifier"}}
+      }
+    },
+    "settingField": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title"],
+      "properties": {
+        "type": {"enum": ["string", "integer", "number", "boolean", "array", "object"]},
+        "enum": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 256,
+          "uniqueItems": true,
+          "items": {"type": ["string", "integer", "number"]}
+        },
+        "title": {"$ref": "#/$defs/i18nRequired"},
+        "description": {"$ref": "#/$defs/i18n"},
+        "default": true,
+        "minimum": {"type": "number"},
+        "maximum": {"type": "number"},
+        "pattern": {"type": "string", "maxLength": 512},
+        "format": {"enum": ["url", "email", "host"]},
+        "items": {"$ref": "#/$defs/settingField"},
+        "properties": {
+          "type": "object",
+          "maxProperties": 64,
+          "propertyNames": {"$ref": "#/$defs/identifier"},
+          "additionalProperties": {"$ref": "#/$defs/settingField"}
+        },
+        "required": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/identifier"}},
+        "x-mikan-ref": {
+          "enum": ["tariff", "group", "folder", "node", "inbound", "segment", "chat"],
+          "description": "a native picker of a panel object; the value is its id"
+        },
+        "x-mikan-egress": {
+          "type": "boolean",
+          "description": "the host of this url or host field, or of each item of an array of url or host strings, joins egress after the admin's consent; on any other field the panel refuses the manifest"
+        },
+        "x-mikan-links": {
+          "type": "boolean",
+          "description": "the host of this url or host field, or of each item of an array of url or host strings, joins the bot's message link hosts after consent (§8.3); an add-on page cannot add a host itself, the admin enters it in such a settings field"
+        }
+      },
+      "anyOf": [{"required": ["type"]}, {"required": ["enum"]}]
+    },
+
+    "eventField": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "x-mikan-class"],
+      "properties": {
+        "type": {"enum": ["string", "integer", "number", "boolean", "array", "object"]},
+        "description": {"$ref": "#/$defs/i18n"},
+        "enum": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": ["string", "integer"]}},
+        "x-mikan-class": {
+          "enum": ["public", "pii"],
+          "description": "no credential or secret in events (§7.4); a publisher whose grant reads pii has all x.* fields counted as pii"
+        },
+        "items": {"$ref": "#/$defs/eventField"},
+        "properties": {
+          "type": "object",
+          "maxProperties": 64,
+          "propertyNames": {"$ref": "#/$defs/identifier"},
+          "additionalProperties": {"$ref": "#/$defs/eventField"}
+        },
+        "required": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/identifier"}}
+      }
+    },
+
+    "contributes": {
+      "description": "a closed set of keys (§3.4, §8). A key a panel does not know refuses the install with 409 panel_outdated, unless its value carries optional: true; then it goes to the grant's inactive list.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "events": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "optional": {"type": "boolean"},
+            "subscribe": {
+              "type": "array",
+              "uniqueItems": true,
+              "maxItems": 128,
+              "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_-]+)*(\\.\\*)?$", "maxLength": 128},
+              "description": "event types of events.yaml (payment.paid) or x.<ns>.<name>.* of other addons"
+            },
+            "publish": {
+              "type": "array",
+              "maxItems": 64,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["type", "schema"],
+                "properties": {
+                  "type": {"type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$", "maxLength": 64, "description": "short type; the panel prefixes x.<ns>.<name>. from the token (§7.4)"},
+                  "schema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["type", "properties"],
+                    "properties": {
+                      "type": {"const": "object"},
+                      "properties": {
+                        "type": "object",
+                        "maxProperties": 64,
+                        "propertyNames": {"$ref": "#/$defs/identifier"},
+                        "additionalProperties": {"$ref": "#/$defs/eventField"}
+                      },
+                      "required": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/identifier"}}
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+
+        "bot": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "optional": {"type": "boolean"},
+            "commands": {
+              "type": "array",
+              "maxItems": 32,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["command", "description"],
+                "properties": {
+                  "command": {"type": "string", "pattern": "^[a-z0-9_]{1,32}$"},
+                  "description": {"$ref": "#/$defs/i18nRequired"},
+                  "pass_through": {"type": "boolean", "default": false, "description": "the holder also gets the update (§8.1)"}
+                }
+              }
+            },
+            "menu": {
+              "type": "array",
+              "maxItems": 16,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "text"],
+                "properties": {
+                  "id": {"$ref": "#/$defs/slug"},
+                  "text": {"$ref": "#/$defs/i18nRequired"}
+                }
+              },
+              "description": "buttons of the bot's menu that the panel merges with core's (§8.1)"
+            },
+            "deeplinks": {
+              "type": "array",
+              "maxItems": 16,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["prefix"],
+                "properties": {"prefix": {"type": "string", "pattern": "^[a-z0-9]{1,8}$"}}
+              },
+              "description": "/start x<n>_<prefix>_<payload> reaches this installation (§8.1)"
+            },
+            "callbacks": {"type": "boolean", "description": "presses of buttons the panel sent for this installation (~<n>:) reach it"},
+            "input": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "dialog": {"type": "boolean", "default": false, "description": "a dialog lease up to 24 h with the panel's End button, for support"}
+              },
+              "description": "free-text leases (bot.input, up to 10 minutes)"
+            },
+            "links": {
+              "type": "array",
+              "maxItems": 32,
+              "uniqueItems": true,
+              "items": {"$ref": "#/$defs/hostname"},
+              "description": "hosts allowed in links of the addon's messages; an output channel in the consent (§8.3)"
+            },
+            "holder": {"type": "boolean", "description": "the bot holder point (§8.2); needs bot:holder"},
+            "miniapp": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["pages"],
+              "properties": {
+                "pages": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 16,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["id"],
+                    "properties": {
+                      "id": {"$ref": "#/$defs/slug"},
+                      "title": {"$ref": "#/$defs/i18n"}
+                    }
+                  }
+                }
+              },
+              "description": "pages shown in the panel's shell <SubBase>/tg/x/<iid>/<page> (§8.7)"
+            }
+          }
+        },
+
+        "ui": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["bundle"],
+          "properties": {
+            "optional": {"type": "boolean"},
+            "bundle": {"$ref": "#/$defs/sha256"},
+            "pages": {
+              "type": "array",
+              "maxItems": 16,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "title"],
+                "properties": {
+                  "id": {"$ref": "#/$defs/slug"},
+                  "title": {"$ref": "#/$defs/i18nRequired"},
+                  "nav": {"type": "boolean", "default": false}
+                }
+              }
+            },
+            "slots": {
+              "type": "array",
+              "maxItems": 16,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["point", "page"],
+                "properties": {
+                  "point": {"enum": ["nav.page", "dashboard.widget", "user.card.section", "node.card.section", "payment.card.section"]},
+                  "page": {"$ref": "#/$defs/slug"}
+                }
+              }
+            }
+          }
+        },
+
+        "routes": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "type", "path"],
+            "properties": {
+              "id": {"$ref": "#/$defs/slug"},
+              "type": {"enum": ["page", "api", "webhook"]},
+              "path": {"type": "string", "pattern": "^/[A-Za-z0-9._~{}/-]*$", "maxLength": 256},
+              "auth": {"enum": ["telegram", "identity", "email"]},
+              "headers": {
+                "type": "array",
+                "maxItems": 8,
+                "uniqueItems": true,
+                "items": {"type": "string", "pattern": "^[A-Za-z0-9-]{1,64}$"},
+                "description": "request headers passed to the addon: signature headers of a webhook, the addon's own token header of an api"
+              },
+              "cors": {
+                "type": "array",
+                "maxItems": 8,
+                "uniqueItems": true,
+                "items": {"type": "string", "pattern": "^https://[a-z0-9.-]+(:[0-9]{1,5})?$"},
+                "description": "api only: declared CORS origins"
+              },
+              "optional": {"type": "boolean"}
+            }
+          }
+        },
+
+        "jobs": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id"],
+            "properties": {
+              "id": {"$ref": "#/$defs/slug"},
+              "cron": {"type": "string", "pattern": "^\\S+( \\S+){4}$", "maxLength": 128},
+              "every": {"type": "string", "pattern": "^[1-9][0-9]*(m|h|d)$", "description": "at least 1 minute"},
+              "deadline_s": {"type": "integer", "minimum": 1, "maximum": 900},
+              "optional": {"type": "boolean"}
+            },
+            "oneOf": [{"required": ["cron"]}, {"required": ["every"]}]
+          }
+        },
+
+        "notify": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["channels"],
+          "properties": {
+            "optional": {"type": "boolean"},
+            "channels": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "title", "address"],
+                "properties": {
+                  "id": {"$ref": "#/$defs/slug"},
+                  "title": {"$ref": "#/$defs/i18nRequired"},
+                  "address": {
+                    "description": "where the recipient's address comes from (§8.8)",
+                    "oneOf": [
+                      {"const": "email"},
+                      {"type": "object", "additionalProperties": false, "required": ["identity"], "properties": {"identity": {"$ref": "#/$defs/slug"}}},
+                      {"type": "object", "additionalProperties": false, "required": ["field"], "properties": {"field": {"$ref": "#/$defs/identifier"}}}
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+
+        "transform": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "optional": {"type": "boolean"},
+            "policy": {"type": "boolean", "description": "subscription.transform policy (§8.10), phase 2"},
+            "servers": {"type": "boolean", "description": "own servers in the subscription, ov, phase 3"},
+            "formats": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "module"],
+                "properties": {
+                  "id": {"$ref": "#/$defs/slug"},
+                  "module": {"$ref": "#/$defs/sha256"}
+                }
+              },
+              "description": "subscription.format: WASM pure functions over the projection, ov, phase 3"
+            }
+          }
+        },
+
+        "identity": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["ns"],
+          "properties": {
+            "optional": {"type": "boolean"},
+            "ns": {"$ref": "#/$defs/slug", "description": "namespace of external identities, e.g. discord (§8.13, 3.1)"},
+            "title": {"$ref": "#/$defs/i18n"}
+          }
+        },
+
+        "hooks": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["point"],
+            "properties": {
+              "point": {"enum": ["before.invoice", "before.trial", "before.free_plan", "before.user.create", "before.promo.resolve", "before.device.bind", "before.user.remove", "before.tariff.switch"]},
+              "optional": {"type": "boolean"}
+            }
+          },
+          "description": "before.* hooks (§7.6), phase 3, ov; community only deny on three points"
+        },
+
+        "node": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "optional": {"type": "boolean"},
+            "protocol": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "images"],
+              "properties": {
+                "id": {"$ref": "#/$defs/slug"},
+                "images": {
+                  "type": "object",
+                  "minProperties": 1,
+                  "propertyNames": {"enum": ["amd64", "arm64"]},
+                  "additionalProperties": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["image", "digest"],
+                    "properties": {
+                      "image": {"type": "string", "maxLength": 255},
+                      "digest": {"$ref": "#/$defs/sha256"}
+                    }
+                  }
+                }
+              },
+              "description": "node.protocol (§8.11), official phase 3"
+            },
+            "data": {"type": "boolean", "description": "node.data (§8.12), official phase 3"}
+          }
+        },
+
+        "payment": {
+          "$comment": "internal point payment.provider (§8.14): official only and outside the SDK; points.yaml marks it internal. Not in the §3.4 table; the key name is this draft's.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["currencies", "api_hosts", "checkout_hosts"],
+          "properties": {
+            "currencies": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {"type": "string", "pattern": "^[A-Z]{3,5}$"}
+            },
+            "capabilities": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {"enum": ["webhook", "refund", "receipt_email", "browser_checkout", "telegram_buyer"]}
+            },
+            "api_hosts": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "uniqueItems": true,
+              "items": {"$ref": "#/$defs/hostname"},
+              "description": "the adapter's only egress; a new host is a crit consent even for official"
+            },
+            "checkout_hosts": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "uniqueItems": true,
+              "items": {"$ref": "#/$defs/hostname"},
+              "description": "hosts a pay_url may point to (Р2)"
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,287 @@
+# Операции части API «catalog» (кампании, тарифы, пакеты, промокоды, выдача и страница подписки): область или «никогда».
+# Правила: спецификация аддонов v3, §4.3, §4.6, §4.7, §6.2, §6.3, §6.7, §9.1.
+format: 1
+area: catalog
+operations:
+  - op: list-campaigns
+    method: GET
+    path: /api/v1/campaigns
+    scope: campaigns:read
+  - op: create-campaign
+    method: POST
+    path: /api/v1/campaigns
+    scope: campaigns:write
+    idempotency: required
+  - op: delete-campaign
+    method: DELETE
+    path: "/api/v1/campaigns/{id}"
+    scope: campaigns:write
+    object: {from: path, name: id, resource: campaign}
+    idempotency: required
+    note: "удаление снимает метку с пришедших по кампании: с селектором own — только свои кампании"
+  - op: update-campaign
+    method: PATCH
+    path: "/api/v1/campaigns/{id}"
+    scope: campaigns:write
+    object: {from: path, name: id, resource: campaign}
+    idempotency: required
+  - op: list-packages
+    method: GET
+    path: /api/v1/packages
+    scope: catalog:read
+  - op: create-package
+    method: POST
+    path: /api/v1/packages
+    scope: catalog:write
+    budget: [price_rub, price_stars]
+    idempotency: required
+    note: "budget здесь — поля, по которым проверяются границы цены админа (§4.6): цена за ГиБ в границах package_price_per_gib_bounds; без заданного диапазона — 403 budget_exhausted. changes_per_day списывается за вызов"
+  - op: archive-package
+    method: DELETE
+    path: "/api/v1/packages/{id}"
+    scope: catalog:write
+    object: {from: path, name: id, resource: package}
+    idempotency: required
+  - op: update-package
+    method: PUT
+    path: "/api/v1/packages/{id}"
+    scope: catalog:write
+    object: {from: path, name: id, resource: package}
+    budget: [price_rub, price_stars]
+    idempotency: required
+    note: "цена за ГиБ в границах package_price_per_gib_bounds, как у create-package"
+  - op: list-promocodes
+    method: GET
+    path: /api/v1/promocodes
+    scope: promo:read
+  - op: create-promocode
+    method: POST
+    path: /api/v1/promocodes
+    scope: promo:write
+    idempotency: required
+    budget: [value, max_uses]
+    note: "аддону доступен только type=percent; value сверяется с discount_pct_max, codes_per_day — за вызов. type=fixed, days и traffic — 403 budget_exhausted, пока для них нет своих бюджетов: fixed дал бы скидку до 100% цены (promo.discountAmount), days и traffic начисляли бы дни и байты мимо бюджетов users:grant. max_uses обязателен и не больше uses_per_code_max"
+  - op: list-promocode-redemptions
+    method: GET
+    path: /api/v1/promocodes/redemptions
+    scope: promo:read
+    fields: [pii]
+    note: "в строках истории tg_id активировавшего (класс pii, §9.1); без pii поле вырезается. q с ID клиента или Telegram ID принимается только при promo:read с fields: [pii], иначе 403 scope_denied: по ответу проверялось бы, клиент ли этот tg_id. Поиск по коду — всегда"
+  - op: promocode-stats
+    method: GET
+    path: /api/v1/promocodes/stats
+    scope: promo:read
+  - op: delete-promocode
+    method: DELETE
+    path: "/api/v1/promocodes/{id}"
+    scope: promo:write
+    object: {from: path, name: id, resource: promocode}
+    idempotency: required
+  - op: update-promocode
+    method: PUT
+    path: "/api/v1/promocodes/{id}"
+    scope: promo:write
+    object: {from: path, name: id, resource: promocode}
+    budget: [value, max_uses]
+    idempotency: required
+    note: "как у create-promocode: только type=percent, value не выше discount_pct_max, max_uses обязателен и не больше uses_per_code_max"
+  - op: enable-promocode
+    method: POST
+    path: "/api/v1/promocodes/{id}/enabled"
+    scope: promo:write
+    object: {from: path, name: id, resource: promocode}
+    idempotency: required
+  - op: get-sub-apps
+    method: GET
+    path: /api/v1/sub-apps
+    scope: traffic-control:write
+    note: "области чтения выдачи нет, взята область редактора (как routes-catalog в settings.yaml)"
+  - op: put-sub-apps
+    method: PUT
+    path: /api/v1/sub-apps
+    scope: traffic-control:write
+    idempotency: required
+  - op: list-sub-docs
+    method: GET
+    path: /api/v1/sub-docs
+    scope: pages:write
+    note: "§6.3 относит /sub-docs* к pages:write целиком, включая чтение"
+  - op: create-sub-doc
+    method: POST
+    path: /api/v1/sub-docs
+    scope: pages:write
+    idempotency: required
+  - op: order-sub-docs
+    method: PUT
+    path: /api/v1/sub-docs/order
+    scope: pages:write
+    idempotency: required
+  - op: delete-sub-doc
+    method: DELETE
+    path: "/api/v1/sub-docs/{id}"
+    scope: pages:write
+    idempotency: required
+  - op: update-sub-doc
+    method: PUT
+    path: "/api/v1/sub-docs/{id}"
+    scope: pages:write
+    idempotency: required
+  - op: get-sub-page
+    method: GET
+    path: /api/v1/sub-page
+    scope: pages:write
+    note: "§6.3 относит /sub-page* к pages:write целиком, включая чтение"
+  - op: update-sub-page
+    method: PUT
+    path: /api/v1/sub-page
+    scope: pages:write
+    idempotency: required
+  - op: get-sub-page-apps
+    method: GET
+    path: /api/v1/sub-page/apps
+    scope: pages:write
+  - op: update-sub-page-apps
+    method: PUT
+    path: /api/v1/sub-page/apps
+    scope: pages:write
+    idempotency: required
+  - op: delete-sub-page-app-icon
+    method: DELETE
+    path: "/api/v1/sub-page/apps/{id}/icon"
+    scope: pages:write
+    idempotency: required
+  - op: get-sub-page-app-icon
+    method: GET
+    path: "/api/v1/sub-page/apps/{id}/icon"
+    scope: pages:write
+  - op: put-sub-page-app-icon
+    method: PUT
+    path: "/api/v1/sub-page/apps/{id}/icon"
+    scope: pages:write
+    idempotency: required
+  - op: delete-sub-page-image
+    method: DELETE
+    path: "/api/v1/sub-page/images/{name}"
+    scope: pages:write
+    idempotency: required
+  - op: get-sub-page-image
+    method: GET
+    path: "/api/v1/sub-page/images/{name}"
+    scope: pages:write
+    note: "картинка и так видна на публичной странице подписки, но §6.3 относит /sub-page* к pages:write"
+  - op: put-sub-page-image
+    method: PUT
+    path: "/api/v1/sub-page/images/{name}"
+    scope: pages:write
+    idempotency: required
+  - op: get-sub-rules
+    method: GET
+    path: /api/v1/sub-rules
+    scope: traffic-control:write
+    note: "области чтения правил выдачи нет, взята область редактора"
+  - op: put-sub-rules
+    method: PUT
+    path: /api/v1/sub-rules
+    scope: traffic-control:write
+    idempotency: required
+  - op: test-sub-rules
+    method: POST
+    path: /api/v1/sub-rules/test
+    scope: traffic-control:write
+    note: "без побочных эффектов, ключ идемпотентности не нужен; раскрывает действующие правила выдачи"
+  - op: list-sub-snippets
+    method: GET
+    path: /api/v1/sub-snippets
+    scope: traffic-control:write
+    note: "тело сниппета сейчас скрыто от mk_ read и поддержки (hidesSecrets): в нём бывают ключи outbound; класс поля body в fields.yaml не определён (§9.1)"
+  - op: create-sub-snippet
+    method: POST
+    path: /api/v1/sub-snippets
+    scope: traffic-control:write
+    idempotency: required
+  - op: delete-sub-snippet
+    method: DELETE
+    path: "/api/v1/sub-snippets/{id}"
+    scope: traffic-control:write
+    idempotency: required
+  - op: update-sub-snippet
+    method: PATCH
+    path: "/api/v1/sub-snippets/{id}"
+    scope: traffic-control:write
+    idempotency: required
+  - op: list-sub-templates
+    method: GET
+    path: /api/v1/sub-templates
+    scope: traffic-control:write
+    note: "тело и routing шаблона сейчас скрыты hidesSecrets, как у сниппетов"
+  - op: create-sub-template
+    method: POST
+    path: /api/v1/sub-templates
+    scope: traffic-control:write
+    idempotency: required
+  - op: preview-sub-template
+    method: POST
+    path: /api/v1/sub-templates/preview
+    scope: traffic-control:write
+    note: "без побочных эффектов, ключ идемпотентности не нужен; профиль содержит адреса нод, которые nodes:read скрывает (как routes-preview); {{snippet:…}} в теле сейчас только для сессии"
+  - op: list-ready-sub-templates
+    method: GET
+    path: /api/v1/sub-templates/ready
+    scope: traffic-control:write
+    note: "статичный список встроенных шаблонов; области чтения нет, взята область редактора"
+  - op: get-ready-sub-template
+    method: GET
+    path: "/api/v1/sub-templates/ready/{id}"
+    scope: traffic-control:write
+    note: "стартовый шаблон mikan собирается из настроек панели (TemplatePreview), с адресами нод, как preview-sub-template"
+  - op: delete-sub-template
+    method: DELETE
+    path: "/api/v1/sub-templates/{id}"
+    scope: traffic-control:write
+    idempotency: required
+  - op: get-sub-template
+    method: GET
+    path: "/api/v1/sub-templates/{id}"
+    scope: traffic-control:write
+    note: "тело и routing шаблона сейчас скрыты hidesSecrets, как у list-sub-templates"
+  - op: update-sub-template
+    method: PATCH
+    path: "/api/v1/sub-templates/{id}"
+    scope: traffic-control:write
+    idempotency: required
+  - op: list-tariffs
+    method: GET
+    path: /api/v1/tariffs
+    scope: catalog:read
+  - op: create-tariff
+    method: POST
+    path: /api/v1/tariffs
+    scope: catalog:write
+    budget: [price_rub, price_stars, terms, extra_devices]
+    idempotency: required
+    note: "цена сверяется с price_per_30d_bounds в пересчёте на 30 дней для каждого срока terms[] и duration_days; без заданного диапазона — 403 budget_exhausted. duration_days=0, terms[].days=0 (бессрочно), traffic_limit=0 (без лимита), gifts, group_id, servers и pools аддону не принимаются: 403 budget_exhausted. Цена 0 — только если админ задал min 0 явно"
+  - op: order-tariffs
+    method: PUT
+    path: /api/v1/tariffs/order
+    scope: catalog:write
+    idempotency: required
+    note: "переставляет все тарифы сразу: с селектором own допустимо только при одних своих тарифах в теле"
+  - op: archive-tariff
+    method: DELETE
+    path: "/api/v1/tariffs/{id}"
+    scope: catalog:write
+    object: {from: path, name: id, resource: tariff}
+    idempotency: required
+  - op: update-tariff
+    method: PUT
+    path: "/api/v1/tariffs/{id}"
+    scope: catalog:write
+    object: {from: path, name: id, resource: tariff}
+    budget: [price_rub, price_stars, terms, extra_devices]
+    idempotency: required
+    note: "как у create-tariff: цена в границах price_per_30d_bounds на 30 дней; бессрочно, без лимита трафика, gifts, group_id, servers и pools — 403 budget_exhausted: серверы, группа и пулы тарифа действуют сразу на всех его клиентов, это шире «цен» из §4.3"
+  - op: apply-tariff
+    method: POST
+    path: "/api/v1/tariffs/{id}/apply"
+    never: server
+    note: "массовое действие, как bulk-users в users.yaml: переписывает трафик, устройства, скорость и группы всех подписок тарифа (ApplyTariffToAll). Объект — тариф, поэтому селектор users:grant (subject, contacts, own, segment) не проверить, бюджеты bytes_per_day не списать, а группы — это org:write. Вместе с catalog:write (поднять трафик тарифа) дало бы трафик всем мимо бюджета. Аддон начисляет по одной подписке. Причины в §6.3 нет"

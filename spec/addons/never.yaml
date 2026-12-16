@@ -1,0 +1,179 @@
+# Операции «никогда для аддонов»: недоступны любому уровню, включая official (§6.3).
+# Формат §4.4: match по тегу OpenAPI или по списку operationId, reason — код причины из §6.3.
+# operationId — из web/src/api/openapi.json. Каждая операция входит ровно в одно правило.
+# Вход и учётки админа
+- match: {tag: auth}
+  reason: admin_credentials
+- match: {ops: [list-api-keys, create-api-key, delete-api-key]}
+  reason: admin_credentials
+
+# Поддержка. WebSocket /support/terminal в OpenAPI не описан: его закрывает слушатель
+# аддонов тем же кодом причины (§6.3), а не эта таблица.
+- match:
+    ops:
+      - support-enter
+      - support-leave
+      - support-whoami
+      - list-support-grants
+      - create-support-grant
+      - revoke-support-grant
+      - list-support-recordings
+      - get-support-recording
+      - delete-app-report
+  reason: support
+
+# Обслуживание сервера
+- match:
+    ops:
+      - restart-server
+      - restart-node
+      - doctor-server
+      - doctor-node
+      - check-server
+      - update-updates
+      - request-update
+      - update-node-version
+      - update-nodes
+      - apply-security-preset
+      - apply-tariff
+      - bulk-users
+      - bulk-users-preview
+      - check-updates
+      - create-custom-field
+      - delete-custom-field
+      - get-app-report-settings
+      - get-security-preset
+      - get-updates
+      - order-custom-fields
+      - plan-security-preset
+      - put-app-report-settings
+      - update-custom-field
+      - update-lifecycle
+  reason: server
+
+# Журналы и копии
+- match:
+    ops:
+      - get-logs
+      - list-audit
+      - get-telegram-backup
+      - update-telegram-backup
+      - send-telegram-backup
+      - import-run
+      - import-cancel
+      - import-preview
+      - import-status
+      - import-bot
+      - get-legacy-links
+      - update-legacy-links
+  reason: data_dump
+
+# Деньги. /addons* — платёжные адаптеры v1 (тег payments); страницы аддонов /addons/{id}/ui* — ниже, в platform.
+- match:
+    ops:
+      - get-payment-settings
+      - update-payment-settings
+      - refund-payment
+      - mark-payment-refunded
+      - decide-topup
+      - get-topup-photo
+      - adjust-balance
+      - list-addons
+      - update-addon
+      - install-addon
+      - remove-addon
+  reason: money
+
+# Ноды, сертификаты: ключи и сертификаты нод и панели.
+# /nodes/{id}/warp/* в §6.3 — только подпути (import, register); GET, PATCH и DELETE /nodes/{id}/warp сюда не входят.
+- match:
+    ops:
+      - create-node
+      - rekey-node
+      - update-node
+      - delete-node
+      - order-nodes
+      - set-node-certificate
+      - clear-node-certificate
+      - renew-node-certificate
+      - update-node-cascade
+      - import-node-warp
+      - register-node-warp
+      - set-certificate
+      - clear-certificate
+      - check-certificate
+      - renew-certificate
+      - set-sub-certificate
+      - clear-sub-certificate
+      - renew-sub-certificate
+      - apply-node-profile
+      - copy-inbound
+      - create-inbound
+      - create-node-profile
+      - delete-inbound
+      - delete-node-profile
+      - delete-node-warp
+      - get-node-warp
+      - seed-node-defaults
+      - update-node-profile
+      - update-node-warp
+      - validate-inbound
+  reason: node_keys
+
+# Пути и домены админки. /settings целиком «чисто админское» (§4.3): get-settings и update-settings
+# закрыты операцией, не только поля PATCH /settings с session=true (api/settings_fields.go:12-23).
+- match: {ops: [remove-former-domain, reset-admin-path, get-settings, update-settings]}
+  reason: admin_paths
+
+# Аддоны, бот, вебхуки. POST /webhooks и /webhooks/{id}/test — ниже, в egress_bypass.
+- match:
+    ops:
+      - list-marketplace
+      - install-external-addon
+      - install-marketplace
+      - remove-marketplace
+      - list-addon-sources
+      - add-addon-source
+      - delete-addon-source
+      - refresh-addon-source
+      - get-addon-storage
+      - set-addon-storage
+      - get-addon-page
+      - call-addon-page
+      - get-bot-addon
+      - set-bot-addon
+      - update-telegram
+      - telegram-infrastructure-connect
+      - telegram-infrastructure-disconnect
+      - telegram-broadcast
+      - list-webhooks
+      - list-webhook-events
+      - update-webhook
+      - delete-webhook
+      - list-webhook-deliveries
+      - rotate-webhook-secret
+      - get-telegram
+      - unlink-telegram
+  reason: platform
+
+# Запросы панели по адресу из ввода
+- match:
+    ops:
+      - create-webhook
+      - test-webhook
+      - list-ingress-lists
+      - create-ingress-list
+      - update-ingress-list
+      - delete-ingress-list
+      - refresh-ingress-list
+      - get-routing-geo
+      - update-routing-geo
+      - list-routing-geo-names
+      - refresh-routing-geo
+      - probe-node-routing
+      - check-target
+      - scan-targets
+      - check-geo
+      - check-reach
+      - test-node-routing
+  reason: egress_bypass

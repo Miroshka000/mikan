@@ -1,0 +1,574 @@
+# Типы событий протокола аддонов v3 и уведомлений держателю бота (§7).
+# Единственный источник для кодогенерации, проверок CI и справочника авторов (§4.4, §4.5).
+format: 1
+
+# Field types used below. Money is never a string or a float (§7.2).
+types:
+  int64: {json: integer}
+  int: {json: integer}
+  bool: {json: boolean}
+  string: {json: string}
+  time: {json: string, format: "RFC 3339, UTC"}
+  bytes: {json: integer, unit: byte}
+  money: {json: object, shape: {minor: int64, currency: string, exp: int}}
+  handle: {json: string, pattern: "^acc_[A-Z2-7]{20}$"}   # per-install HMAC of the account (§4.7)
+  enum: {json: string, open: true}   # 3.x adds values in a minor; SDKs ignore unknown ones (§14.2)
+
+# Field classes are the ones of fields.yaml (§9.1). Events never carry credential or secret.
+classes_allowed: [public, pii]
+
+envelope:
+  fields:
+    id: {type: int64, class: public}        # feed id: delivery order equals commit order (§7.3)
+    type: {type: string, class: public}
+    v: {type: int, class: public}           # shape version of data for this type
+    at: {type: time, class: public}
+    subject:
+      user: {type: int64, class: public}    # subscription id; absent when the event has none
+      account: {type: handle, class: public}
+      tg_id: {type: int64, class: pii}      # only with fields: [pii]
+    data: {type: object}                    # per type, below
+  example:
+    id: 81234
+    type: payment.paid
+    v: 1
+    at: "2026-12-13T19:40:07Z"
+    subject: {user: 1042, account: acc_Q5TZ2M4K7W3C9R1B6N0D}
+    data: {amount: {minor: 19900, currency: RUB, exp: 2}, method: yookassa, offer: t_month}
+
+# One scope per group (§7.1). Selectors filter by the event's subject on read (§7.3).
+groups:
+  payments:
+    scope: events.payments:read
+    since: "3.0"
+    phase: 1
+    title: {ru: "События оплат", en: "Payment events"}
+    objects: {allowed: [contacts, own, segment, all]}
+    fields: {base: public, optional: [pii]}
+    danger: {base: sens, combine: [K1]}
+    tiers: [core, official, verified, community, local]
+  users:
+    scope: events.users:read
+    since: "3.0"
+    phase: 1
+    title: {ru: "События подписок", en: "Subscription events"}
+    objects: {allowed: [contacts, own, segment, all]}
+    fields: {base: public, optional: [pii]}
+    danger: {base: sens, combine: [K1]}
+    tiers: [core, official, verified, community, local]
+  devices:
+    scope: events.devices:read
+    since: "3.0"
+    phase: 1
+    title: {ru: "События устройств", en: "Device events"}
+    objects: {allowed: [contacts, own, segment, all]}
+    fields: {base: public, optional: [pii]}
+    danger: {base: sens, combine: [K1]}
+    tiers: [core, official, verified, community, local]
+  nodes:
+    scope: events.nodes:read
+    since: "3.0"
+    phase: 1
+    title: {ru: "События нод", en: "Node events"}
+    objects: {allowed: [all], default: all}
+    fields: {base: public}
+    danger: {base: low}
+    tiers: [core, official, verified, community, local]
+  promo:
+    scope: events.promo:read
+    since: "3.0"
+    phase: 1
+    title: {ru: "События промокодов", en: "Promo code events"}
+    objects: {allowed: [contacts, own, segment, all]}
+    fields: {base: public, optional: [pii]}
+    danger: {base: sens, combine: [K1]}
+    tiers: [core, official, verified, community, local]
+  x:
+    scope: events.x:read
+    phase: 2
+    title: {ru: "События других аддонов", en: "Other addons' events"}
+    objects: {allowed: [refs]}            # refs: [<ns>/<name>, ...] of the publishers
+    fields: {base: public, optional: [pii]}
+    danger: {base: by_field_class}        # pii fields need users:read{pii} of the same reach (§7.4)
+    tiers: [core, official, verified, community, local]
+  system:
+    scope: null                           # delivered to every installation that reads any group
+    since: "3.0"
+    phase: 1
+    title: {ru: "Служебные", en: "Service"}
+
+# Reusable field sets. user_state is what a subscription looks like right after the event.
+fieldsets:
+  user_state:
+    state: {type: enum, values: [active, expiring, limited, expired, off], class: public}
+    tariff: {type: int64, class: public}
+    expires_at: {type: time, class: public, optional: true}     # absent: no end
+    traffic_limit: {type: bytes, class: public, optional: true} # absent: no limit
+    name: {type: string, class: pii}
+
+events:
+  # --- payments ---
+  payment.created:
+    group: payments
+    since: "3.0"
+    phase: 1
+    new_in_v3: true
+    title: {ru: "Создан счёт", en: "Invoice created"}
+    subject: [user, account]
+    data:
+      payment: {type: int64, class: public}
+      kind: {type: enum, values: [new, renew, package, trial, device, topup], class: public}
+      amount: {type: money, class: public}
+      method: {type: string, class: public}   # stars | balance | <adapter id>
+      offer: {type: string, class: public, optional: true}
+      expires_at: {type: time, class: public, optional: true}
+  payment.paid:
+    group: payments
+    since: "3.0"
+    phase: 1
+    title: {ru: "Оплата прошла", en: "Payment applied"}
+    subject: [user, account]
+    data:
+      payment: {type: int64, class: public}
+      kind: {type: enum, values: [new, renew, package, trial, device], class: public}
+      amount: {type: money, class: public}
+      method: {type: string, class: public}
+      offer: {type: string, class: public, optional: true}
+      tariff: {type: int64, class: public, optional: true}
+      package: {type: int64, class: public, optional: true}
+      term_days: {type: int64, class: public, optional: true}
+      created: {type: bool, class: public, optional: true}   # the payment made the subscription
+  payment.failed:
+    group: payments
+    since: "3.0"
+    phase: 1
+    new_in_v3: true
+    title: {ru: "Оплата не прошла", en: "Payment failed"}
+    subject: [user, account]
+    data:
+      payment: {type: int64, class: public}
+      kind: {type: enum, values: [new, renew, package, trial, device, topup], class: public}
+      amount: {type: money, class: public}
+      method: {type: string, class: public}
+      offer: {type: string, class: public, optional: true}
+      reason: {type: enum, values: [declined, canceled, error], class: public}
+  payment.expired:
+    group: payments
+    since: "3.0"
+    phase: 1
+    new_in_v3: true
+    title: {ru: "Счёт истёк без оплаты", en: "Invoice expired unpaid"}
+    subject: [user, account]
+    data:
+      payment: {type: int64, class: public}
+      kind: {type: enum, values: [new, renew, package, trial, device, topup], class: public}
+      amount: {type: money, class: public}
+      method: {type: string, class: public}
+      offer: {type: string, class: public, optional: true}
+  payment.refunded:
+    group: payments
+    since: "3.0"
+    phase: 1
+    title: {ru: "Возврат оплаты", en: "Payment refunded"}
+    subject: [user, account]   # user absent when the subscription is gone
+    data:
+      payment: {type: int64, class: public}
+      kind: {type: enum, values: [new, renew, package, trial, device], class: public}
+      amount: {type: money, class: public}
+      method: {type: string, class: public}
+      offer: {type: string, class: public, optional: true}
+      tariff: {type: int64, class: public, optional: true}
+      package: {type: int64, class: public, optional: true}
+      term_days: {type: int64, class: public, optional: true}
+      disabled: {type: bool, class: public, optional: true}  # the subscription was turned off
+      by_hand: {type: bool, class: public, optional: true}   # the admin returned the money outside the provider
+  balance.topup:
+    group: payments
+    since: "3.0"
+    phase: 1
+    title: {ru: "Решение по пополнению баланса", en: "Balance top-up decided"}
+    subject: [account]
+    data:
+      topup: {type: int64, class: public}
+      status: {type: enum, values: [approved, rejected], class: public}
+      amount: {type: money, class: public}
+      balance: {type: money, class: public}                 # after the decision
+      reason: {type: string, class: public, optional: true} # rejected: the admin's words meant for the subscriber
+
+  # --- users ---
+  user.created:
+    group: users
+    since: "3.0"
+    phase: 1
+    title: {ru: "Создана подписка", en: "Subscription created"}
+    subject: [user, account]
+    data:
+      source: {type: enum, values: [admin, bot, site, trial, free, addon], class: public}
+      $include: user_state
+  user.updated:
+    group: users
+    since: "3.0"
+    phase: 1
+    new_in_v3: true
+    title: {ru: "Подписка изменена", en: "Subscription updated"}
+    subject: [user, account]
+    data:
+      changed: {type: "list<string>", class: public}   # names of user_state fields and tags, folder, groups, device_limit
+      by: {type: enum, values: [admin, addon, subscriber, panel], class: public}
+      $include: user_state
+  user.granted:
+    group: users
+    since: "3.0"
+    phase: 1
+    title: {ru: "Начислены дни или трафик", en: "Days or traffic granted"}
+    subject: [user, account]
+    data:
+      days: {type: int64, class: public, optional: true}
+      bytes: {type: bytes, class: public, optional: true}
+      pool: {type: int64, class: public, optional: true}
+      addon: {type: string, class: public}   # ref of the granting addon, <ns>/<name>
+      $include: user_state
+  user.started:
+    group: users
+    since: "3.0"
+    phase: 1
+    title: {ru: "Срок подписки пошёл", en: "Subscription term started"}
+    subject: [user, account]
+    data:
+      by: {type: enum, values: [connection, admin], class: public}
+      $include: user_state
+  user.switched:
+    group: users
+    since: "3.0"
+    phase: 1
+    title: {ru: "Сменился тариф по окончании срока", en: "Next tariff took over"}
+    subject: [user, account]
+    data:
+      from_tariff: {type: int64, class: public, optional: true}
+      carried: {type: bytes, class: public, optional: true}  # old period's traffic taken into the new one
+      $include: user_state
+  user.expiring:
+    group: users
+    since: "3.0"
+    phase: 1
+    title: {ru: "Подписка скоро закончится", en: "Subscription ends soon"}
+    subject: [user, account]
+    data:
+      days: {type: int, values: [3, 1], class: public}
+      expires_at: {type: time, class: public}
+  user.expired:
+    group: users
+    since: "3.0"
+    phase: 1
+    title: {ru: "Подписка закончилась", en: "Subscription ended"}
+    subject: [user, account]
+    data:
+      expires_at: {type: time, class: public}
+  user.removed:
+    group: users
+    since: "3.0"
+    phase: 1
+    title: {ru: "Подписка удалена панелью", en: "Subscription removed by the panel"}
+    subject: [user, account]
+    data:
+      by: {type: enum, values: [inactive], class: public}
+      expired_at: {type: time, class: public}
+      online_at: {type: time, class: public, optional: true}
+      days: {type: int, class: public}
+  user.reissued:
+    group: users
+    since: "3.0"
+    phase: 1
+    new_in_v3: true
+    title: {ru: "Ссылка подписки перевыпущена", en: "Subscription link reissued"}
+    subject: [user, account]
+    data:
+      by: {type: enum, values: [subscriber, admin, addon], class: public}   # the link itself is credential and never here
+  traffic.90:
+    group: users
+    since: "3.0"
+    phase: 1
+    title: {ru: "Израсходовано 90% трафика", en: "90% of traffic used"}
+    subject: [user, account]
+    data:
+      period_from: {type: time, class: public}
+  traffic.100:
+    group: users
+    since: "3.0"
+    phase: 1
+    title: {ru: "Трафик закончился", en: "Traffic used up"}
+    subject: [user, account]
+    data:
+      period_from: {type: time, class: public}
+  trial.started:
+    group: users
+    since: "3.0"
+    phase: 1
+    title: {ru: "Выдан пробный период", en: "Trial started"}
+    subject: [user, account]
+    data:
+      tariff: {type: int64, class: public}
+      paid: {type: bool, class: public, optional: true}
+      payment: {type: int64, class: public, optional: true}
+  trial.not_given:
+    group: users
+    since: "3.0"
+    phase: 1
+    title: {ru: "Оплаченный пробный период не выдан", en: "Paid trial not given"}
+    subject: [account]
+    data:
+      payment: {type: int64, class: public}
+      amount: {type: money, class: public}
+      method: {type: string, class: public}
+      tariff: {type: int64, class: public, optional: true}
+      term_days: {type: int64, class: public, optional: true}
+      reason: {type: enum, values: [trial_used], class: public}
+      refund: {type: enum, values: [auto, manual], class: public}
+  account.linked:
+    group: users
+    since: "3.0"
+    phase: 1
+    new_in_v3: true
+    title: {ru: "Подписка привязана к аккаунту", en: "Subscription linked to an account"}
+    subject: [user, account]
+    data:
+      via: {type: enum, values: [code, link, transfer, admin], class: public}
+      from_account: {type: handle, class: public, optional: true}   # previous owner on a transfer
+
+  # --- devices ---
+  device.bound:
+    group: devices
+    since: "3.0"
+    phase: 1
+    title: {ru: "Устройство привязано", en: "Device bound"}
+    subject: [user]
+    data:
+      device: {type: int64, class: public}
+      platform: {type: string, class: public, optional: true}
+      label: {type: string, class: pii, optional: true}
+      shared: {type: bool, class: public, optional: true}
+      hwid: {type: string, class: public, optional: true}   # HMAC of the HWID per installation, never the HWID (§9.1)
+  device.unbound:
+    group: devices
+    since: "3.0"
+    phase: 1
+    title: {ru: "Устройство отвязано", en: "Device unbound"}
+    subject: [user]
+    data:
+      device: {type: int64, class: public}
+      platform: {type: string, class: public, optional: true}
+      label: {type: string, class: pii, optional: true}
+      shared: {type: bool, class: public, optional: true}
+      hwid: {type: string, class: public, optional: true}
+      by: {type: enum, values: [subscriber, admin, ban, idle, reissue, limit], class: public}
+
+  # --- nodes: no subject, no addresses ---
+  node.down:
+    group: nodes
+    since: "3.0"
+    phase: 1
+    title: {ru: "Нода перестала отвечать", en: "Node down"}
+    subject: []
+    data:
+      node: {type: int64, class: public}
+      name: {type: string, class: public}
+      code: {type: string, class: public, optional: true}
+      since: {type: time, class: public}
+  node.up:
+    group: nodes
+    since: "3.0"
+    phase: 1
+    title: {ru: "Нода снова отвечает", en: "Node up"}
+    subject: []
+    data:
+      node: {type: int64, class: public}
+      name: {type: string, class: public}
+      down_since: {type: time, class: public}
+  inbound.changed:
+    group: nodes
+    since: "3.0"
+    phase: 1
+    new_in_v3: true
+    title: {ru: "Инбаунд изменён", en: "Inbound changed"}
+    subject: []
+    data:
+      inbound: {type: int64, class: public}
+      node: {type: int64, class: public, optional: true}
+      changed: {type: "list<string>", class: public}   # enabled, port, sni, ...: names only, no keys or addresses
+      by: {type: enum, values: [admin, addon, panel], class: public}
+
+  # --- promo ---
+  promo.redeemed:
+    group: promo
+    since: "3.0"
+    phase: 1
+    new_in_v3: true
+    title: {ru: "Применён промокод", en: "Promo code redeemed"}
+    subject: [user, account]
+    data:
+      promo: {type: int64, class: public}
+      code: {type: string, class: public}
+      discount_pct: {type: int, class: public, optional: true}
+      discount: {type: money, class: public, optional: true}
+      payment: {type: int64, class: public, optional: true}
+
+  # --- other addons' events (§7.4) ---
+  "x.<ns>.<name>.<type>":
+    group: x
+    phase: 2
+    template: true
+    title: {ru: "Событие аддона", en: "Addon event"}
+    subject: [user, account]
+    data:
+      $schema: manifest   # declared in the publisher's manifest with a class per field
+    rules:
+      ru:
+        - "полный тип x.<ns>.<name>.<type> панель берёт из токена, а не из тела"
+        - "поле без класса не публикуется; классов credential и secret в событиях нет"
+        - "если в любой области чтения публикующего есть pii, все поля считаются pii"
+        - "поля pii получает только читатель с users:read{pii} того же охвата"
+        - "квота publish_per_min (budgets.yaml)"
+      en:
+        - "the panel takes the full type x.<ns>.<name>.<type> from the token, not the body"
+        - "a field without a class is not published; credential and secret are not allowed"
+        - "when any read scope of the publisher has pii, every field counts as pii"
+        - "pii fields reach only a reader with users:read{pii} of the same reach"
+        - "quota publish_per_min (budgets.yaml)"
+
+  # --- service items of the events lane ---
+  gap:
+    group: system
+    since: "3.0"
+    phase: 1
+    title: {ru: "Пропуск в ленте", en: "Feed gap"}
+    subject: []
+    data:
+      after: {type: int64, class: public}    # the cursor the installation stood at
+      resume: {type: int64, class: public}   # first id still kept; events in between are gone
+    note:
+      ru: "аддон отстал больше срока хранения ленты (7 дней): пропущенное он добирает списками"
+      en: "the addon fell behind the 7-day feed retention: it catches up with lists"
+
+# Notices to the bot holder (§7.5): scope bot:notices, item kind bot.notice in lane events.
+# Only for recipients in tg_chats. The body is texts' variables plus the subscription's
+# machine fields the bot's rules filter on; never a payment method, a payment id or a link.
+# account comes only with interaction: the holder already maps tg_id to the handle from its
+# updates, and without the handle the interaction could not reach /accounts/{account}/*,
+# so the bot could not make the paid subscription current as it does now (§7.5).
+notices:
+  scope: bot:notices
+  since: "3.0"
+  phase: 1
+  item_kind: bot.notice
+  lane: events
+  consent:
+    ru: "Видит оплаты и сроки подписчиков, которые писали боту: сумма, тариф, Telegram ID"
+    en: "Sees payments and terms of subscribers who wrote to the bot: amount, tariff, Telegram ID"
+  body:
+    type: {type: string, class: public}
+    tg_id: {type: int64, class: pii}            # the recipient; the holder sees it by the proxy's nature
+    user: {type: int64, class: public, optional: true}   # for {{mikan:sub_link:<user>}}
+    interaction:
+      type: string
+      class: public
+      optional: true
+      ru: "взаимодействие аккаунта получателя на 10 минут; есть у типов с взаимодействием"
+    account:
+      type: handle
+      class: public
+      optional: true
+      ru: "ручка аккаунта получателя в этой установке; есть, когда есть interaction"
+    tariff_id:
+      type: int64
+      class: public
+      optional: true
+      ru: "id тарифа подписки; есть, когда есть user"
+    expires_at:
+      type: time
+      class: public
+      optional: true
+      ru: "конец срока подписки; нет у бессрочной"
+    state:
+      type: enum
+      values: [active, expiring, limited, expired, off]
+      class: public
+      optional: true
+      ru: "состояние подписки, как в наборе user_state; есть, когда есть user"
+    vars:
+      type: "map<string,string|money>"
+      class: public
+      ru: "переменные текста; для фильтров и расчётов берите tariff_id и expires_at"
+    package_offers: {type: bool, class: public, optional: true}
+    device_offer: {type: bool, class: public, optional: true}
+  # Variables the panel computes, as the bot's texts use them now.
+  var_sets:
+    subscription:
+      name: {ru: "имя подписки", en: "subscription name"}
+      tariff: {ru: "название тарифа", en: "tariff name"}
+      until: {ru: "дата окончания или «бессрочно»", en: "end date or “forever”"}
+      days: {ru: "сколько дней осталось", en: "days left"}
+      term: {ru: "срок одной строкой", en: "term as one line"}
+      state: {ru: "состояние словами", en: "state in words"}
+      used: {ru: "израсходовано трафика", en: "traffic used"}
+      limit: {ru: "лимит трафика или «без лимита»", en: "traffic limit or “no limit”"}
+      left: {ru: "осталось трафика", en: "traffic left"}
+      traffic: {ru: "трафик одной строкой", en: "traffic as one line"}
+      reset: {ru: "когда трафик обновится", en: "when traffic resets"}
+      devices: {ru: "устройства: «2 из 3» или число", en: "devices: “2 of 3” or a count"}
+    payment:
+      amount: {type: money, ru: "сумма", en: "amount"}
+      kind: {ru: "что оплачено: new, renew, package, device", en: "what was paid: new, renew, package, device"}
+    topup:
+      amount: {type: money, ru: "сумма пополнения", en: "top-up amount"}
+      balance: {type: money, ru: "баланс после решения", en: "balance after the decision"}
+      status: {ru: "approved или rejected", en: "approved or rejected"}
+      reason: {ru: "причина отказа словами админа", en: "the admin's reason for a rejection"}
+  types:
+    payment.paid:
+      vars: [subscription, payment]
+      flags: [created]               # the payment made the subscription: welcome with the link placeholder
+      interaction: true
+    payment.refunded:
+      vars: [subscription, payment]
+      flags: [disabled]
+      user_optional: true            # the subscription may be gone: then only payment vars
+      interaction: true
+    trial.not_given:
+      vars: [payment]
+      sent_when: {refund: manual}    # an automatic refund is told by payment.refunded
+      interaction: false
+    user.expiring:
+      vars: [subscription]
+      interaction: false
+    user.expired:
+      vars: [subscription]
+      interaction: false
+    traffic.90:
+      vars: [subscription]
+      offers: [package_offers]
+      interaction: false
+    traffic.100:
+      vars: [subscription]
+      offers: [package_offers]
+      interaction: false
+    balance.topup:
+      vars: [topup]
+      interaction: true
+    account.transfer.confirmed:
+      vars: [subscription]
+      ref: "§8.5"
+      interaction: true
+    account.transfer.declined:
+      vars: [subscription]
+      ref: "§8.5"
+      interaction: true
+  example:
+    type: payment.paid
+    tg_id: 5550123
+    user: 1042
+    interaction: itx_7QmR2K9W
+    account: acc_Q5TZ2M4K7W3C9R1B6N0D
+    tariff_id: 3
+    expires_at: "2027-01-16T19:40:07Z"
+    state: active
+    vars: {name: "Телефон", tariff: "Месяц", until: "16.01.2027", days: 31, amount: {minor: 19900, currency: RUB, exp: 2}, kind: renew}

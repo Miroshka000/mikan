@@ -1,0 +1,458 @@
+# Разметка операций раздела «Пользователи» для аддонов v3: область или «никогда» (§4.3, §6.2, §6.3).
+# Счётные бюджеты (changes_per_day, actions_per_day, users_per_day) списываются за вызов по области и в budget не пишутся.
+format: 1
+area: users
+operations:
+  - op: delete-app-report
+    method: DELETE
+    path: "/api/v1/app-reports/{id}"
+    never: support
+    note: >-
+      уборка отчётов поддержки; §6.3 относит /app-reports* к traffic.detail:read, но это область чтения,
+      удаление ею не открывается
+  - op: get-app-report
+    method: GET
+    path: "/api/v1/app-reports/{id}"
+    scope: traffic.detail:read
+    object: {from: path, name: id, resource: app_report}
+    fields: [pii]
+    note: >-
+      объект — подписка отчёта; middleware сверяет селектор по владельцу отчёта (§4.7).
+      ip, device_name и text (слова подписчика) — pii
+  - op: list-custom-fields
+    method: GET
+    path: /api/v1/custom-fields
+    scope: users.fields:read
+    note: в ответе и поля нод (scope=node); аддону отдаются только поля пользователей
+  - op: create-custom-field
+    method: POST
+    path: /api/v1/custom-fields
+    never: server
+    note: >-
+      поле и его класс (public, pii, admin) задаёт админ (§4.3); иначе аддон завёл бы поле public
+      и положил в него ПДн. Причины «чисто админское» в §6.3 нет, взята server, как у /settings
+  - op: order-custom-fields
+    method: PUT
+    path: /api/v1/custom-fields/order
+    never: server
+    note: схема своих полей — решение админа (§4.3)
+  - op: delete-custom-field
+    method: DELETE
+    path: "/api/v1/custom-fields/{id}"
+    never: server
+    note: схема своих полей — решение админа (§4.3); удаляет и значения у всех подписок
+  - op: update-custom-field
+    method: PATCH
+    path: "/api/v1/custom-fields/{id}"
+    never: server
+    note: схема своих полей — решение админа (§4.3)
+  - op: list-folders
+    method: GET
+    path: /api/v1/folders
+    scope: users:read
+    note: области чтения папок нет; папки — поля public подписки (§9.1)
+  - op: create-folder
+    method: POST
+    path: /api/v1/folders
+    scope: org:write
+    idempotency: required
+  - op: order-folders
+    method: PUT
+    path: /api/v1/folders/order
+    scope: org:write
+    idempotency: required
+  - op: delete-folder
+    method: DELETE
+    path: "/api/v1/folders/{id}"
+    scope: org:write
+    idempotency: required
+  - op: update-folder
+    method: PATCH
+    path: "/api/v1/folders/{id}"
+    scope: org:write
+    idempotency: required
+  - op: list-groups
+    method: GET
+    path: /api/v1/groups
+    scope: users:read
+    note: >-
+      области чтения групп нет; группы — поля public подписки (§9.1). hosts[].address и
+      appearance (addresses, headers, announce_url, support_url) — адреса подключения и оформление
+      выдачи: nodes:read адресов не даёт (§4.3), поэтому в fields.yaml им нужен класс admin,
+      иначе users:read (low, все уровни) раскрыл бы адреса серверов
+  - op: create-group
+    method: POST
+    path: /api/v1/groups
+    scope: org:write
+    idempotency: required
+  - op: order-groups
+    method: PUT
+    path: /api/v1/groups/order
+    scope: org:write
+    idempotency: required
+  - op: delete-group
+    method: DELETE
+    path: "/api/v1/groups/{id}"
+    scope: org:write
+    idempotency: required
+  - op: update-group
+    method: PATCH
+    path: "/api/v1/groups/{id}"
+    scope: org:write
+    idempotency: required
+    note: >-
+      группа решает, какие серверы видят её клиенты; поэтому org:write (crit), а не users:write.
+      Поле appearance (адреса подключения, заголовки и шаблоны выдачи, announce_url, support_url)
+      аддону не принимается: 403. Это область traffic-control:write (ov) и ссылки на чужой хост;
+      сейчас оно только из сессии админа, не ключом API
+  - op: delete-group-page
+    method: DELETE
+    path: "/api/v1/groups/{id}/page"
+    scope: pages:write
+    idempotency: required
+  - op: get-group-page
+    method: GET
+    path: "/api/v1/groups/{id}/page"
+    scope: pages:write
+    note: области чтения страниц нет; §6.3 относит /groups/{id}/page* к pages:write целиком
+  - op: put-group-page
+    method: PUT
+    path: "/api/v1/groups/{id}/page"
+    scope: pages:write
+    idempotency: required
+  - op: delete-group-page-image
+    method: DELETE
+    path: "/api/v1/groups/{id}/page/images/{name}"
+    scope: pages:write
+    idempotency: required
+  - op: get-group-page-image
+    method: GET
+    path: "/api/v1/groups/{id}/page/images/{name}"
+    scope: pages:write
+    note: области чтения страниц нет; §6.3 относит /groups/{id}/page* к pages:write целиком
+  - op: put-group-page-image
+    method: PUT
+    path: "/api/v1/groups/{id}/page/images/{name}"
+    scope: pages:write
+    idempotency: required
+  - op: get-lifecycle
+    method: GET
+    path: /api/v1/lifecycle
+    scope: lifecycle:read
+  - op: update-lifecycle
+    method: PUT
+    path: /api/v1/lifecycle
+    never: server
+    note: >-
+      области записи жизненного цикла в §4.3 нет; правило удаляет неактивные подписки массово.
+      Причины «чисто админское» в §6.3 нет, взята server
+  - op: list-inactive-users
+    method: GET
+    path: /api/v1/lifecycle/inactive
+    scope: lifecycle:read
+    fields: [pii]
+    note: items[].user_name — имя подписки (pii)
+  - op: list-user-templates
+    method: GET
+    path: /api/v1/user-templates
+    scope: catalog:read
+    note: >-
+      области чтения шаблонов клиентов нет; шаблон — тариф с поправками, ближе всего к каталогу.
+      note шаблона — класс admin
+  - op: create-user-template
+    method: POST
+    path: /api/v1/user-templates
+    scope: org:write
+    idempotency: required
+    note: «шаблоны подписок» в org:write (§4.3) поняты как шаблоны клиентов; /sub-templates* — это traffic-control:write
+  - op: delete-user-template
+    method: DELETE
+    path: "/api/v1/user-templates/{id}"
+    scope: org:write
+    idempotency: required
+  - op: update-user-template
+    method: PUT
+    path: "/api/v1/user-templates/{id}"
+    scope: org:write
+    idempotency: required
+  - op: list-users
+    method: GET
+    path: /api/v1/users
+    scope: users:read
+    fields: [pii, credential]
+    note: >-
+      при subject — 403 object_denied, при остальных селекторах фильтр в SQL (§4.7). q для аддона ищет
+      только по полям, которые открывает грант: метки (public) всегда, имя только с fields: [pii];
+      contact и note (admin) в поиск аддона не входят никогда, иначе подбором по префиксу они читаются
+      мимо сериализатора. Если q задан, а pii в гранте нет, ищутся только метки. sub_url — только
+      с users.link:read, contact и note не отдаются никому
+  - op: create-user
+    method: POST
+    path: /api/v1/users
+    scope: users:create
+    idempotency: required
+    fields: [pii, credential]
+    note: >-
+      только тариф из разрешённых, имя, теги, папка; template_id — только для журнала. Поправки сверх
+      тарифа (traffic_limit, term_days, starts_on_connect, device_limit, ip_limit, speed_limit, group_id)
+      и note, contact (admin) аддону не принимаются: 403. custom_fields — только с users.fields:write.
+      tariff_id вне limits.tariffs — 403 budget_exhausted
+  - op: create-users-batch
+    method: POST
+    path: /api/v1/users/batch
+    scope: users:create
+    budget: [count]
+    idempotency: required
+    fields: [credential]
+    note: count списывает users_per_day целиком, в одной транзакции; поправки сверх тарифа и tariff_id вне limits.tariffs — как у create-user
+  - op: bulk-users
+    method: POST
+    path: /api/v1/users/bulk
+    never: server
+    note: >-
+      смешанные действия по фильтру (extend, reset, disable, delete, move, group): у операции одна
+      область (§6.2), а здесь нужны users:grant, users:moderate, users:delete, users:write, org:write,
+      и фильтр обходит селектор объектов. Аддон делает действия по одной подписке. Причины в §6.3 нет
+  - op: bulk-users-preview
+    method: POST
+    path: /api/v1/users/bulk/preview
+    never: server
+    note: предпросмотр нужен только для bulk-users, который закрыт
+  - op: delete-user
+    method: DELETE
+    path: "/api/v1/users/{id}"
+    scope: users:delete
+    object: {from: path, name: id, resource: user}
+    idempotency: required
+  - op: get-user
+    method: GET
+    path: "/api/v1/users/{id}"
+    scope: users:read
+    object: {from: path, name: id, resource: user}
+    fields: [pii, credential]
+    note: telegram (tg_id, tg_username) — pii; sub_url — только с users.link:read; contact и note — admin
+  - op: update-user
+    method: PATCH
+    path: "/api/v1/users/{id}"
+    scope: users:write
+    object: {from: path, name: id, resource: user}
+    idempotency: required
+    fields: [pii, credential]
+    note: >-
+      users:write даёт только name, tags, folder_id; custom_fields — users.fields:write; disabled —
+      users:moderate; group_id — org:write. Остальное аддону не принимается (403): expires_at,
+      never_expires, starts_on_connect, billing_day, tariff_id, traffic_limit/_unlimited,
+      device_limit/_unlimited, device_mode, ip_limit/_unlimited, speed_limit/_unlimited, reset_strategy,
+      inbounds, fup, boost — это начисления абсолютным значением, которые бюджет users:grant не выражает
+      (дни и трафик аддон начисляет через extend-user, grant-traffic, set-next-tariff); hidden прячет
+      подписку из списка админа; contact и note — класс admin. Middleware сверяет поля тела с грантом.
+      Нужна разметка областей по полям тела (§6.2)
+  - op: user-app-reports
+    method: GET
+    path: "/api/v1/users/{id}/app-reports"
+    scope: traffic.detail:read
+    object: {from: path, name: id, resource: user}
+    fields: [pii]
+    note: ip, device_name и text — pii, как у get-app-report
+  - op: revoke-user-boost
+    method: DELETE
+    path: "/api/v1/users/{id}/boost"
+    scope: users:moderate
+    object: {from: path, name: id, resource: user}
+    idempotency: required
+    fields: [pii, credential]
+    note: снятие буста урезает сервис без денег, как выключение; буст в §4.3 не назван
+  - op: grant-user-boost
+    method: POST
+    path: "/api/v1/users/{id}/boost"
+    scope: users:grant
+    object: {from: path, name: id, resource: user}
+    budget: [volume_bytes]
+    idempotency: required
+    fields: [pii, credential]
+    note: >-
+      буст в §4.3 и §4.6 не назван; volume_bytes списывает bytes_per_day. Буст без volume_bytes
+      (только срок или unlimited) бюджетом не выражается и аддону не принимается (403 budget_exhausted,
+      как mode=unlimited у set-user-pools), пока нет своего бюджета, например boosts_per_day
+  - op: user-bound-devices
+    method: GET
+    path: "/api/v1/users/{id}/bound-devices"
+    scope: devices:read
+    object: {from: path, name: id, resource: user}
+    fields: [pii]
+    note: name и last_ip — pii (IP усечён до /24 и /48); hwid — secret, наружу только HMAC на установку (§9.1)
+  - op: unbind-device
+    method: DELETE
+    path: "/api/v1/users/{id}/bound-devices/{device}"
+    scope: users:moderate
+    object: {from: path, name: id, resource: user}
+    idempotency: required
+    note: >-
+      устройство должно принадлежать подписке из пути. Отвязка подписчиком в его лимитах — отдельная
+      операция accounts:act (§16.9.3: POST /users/{id}/devices/{device}/unbind)
+  - op: rename-device
+    method: PATCH
+    path: "/api/v1/users/{id}/bound-devices/{device}"
+    scope: users:write
+    object: {from: path, name: id, resource: user}
+    idempotency: required
+    fields: [pii]
+    note: метка устройства — канал вывода, как имя подписки (К1, §4.2); переименование доступа не меняет, поэтому не users:moderate
+  - op: ban-device
+    method: POST
+    path: "/api/v1/users/{id}/bound-devices/{device}/ban"
+    scope: users:moderate
+    object: {from: path, name: id, resource: user}
+    idempotency: required
+    fields: [pii]
+  - op: device-bans
+    method: GET
+    path: "/api/v1/users/{id}/device-bans"
+    scope: users:read
+    object: {from: path, name: id, resource: user}
+    fields: [pii]
+    note: >-
+      по §4.3 баны устройств — users:read; label — pii, hwid — secret (только HMAC), admin — класс admin.
+      Строже было бы devices:read
+  - op: unban-device
+    method: DELETE
+    path: "/api/v1/users/{id}/device-bans/{ban}"
+    scope: users:moderate
+    object: {from: path, name: id, resource: user}
+    idempotency: required
+  - op: user-devices
+    method: GET
+    path: "/api/v1/users/{id}/devices"
+    scope: traffic.detail:read
+    object: {from: path, name: id, resource: user}
+    fields: [pii]
+    note: >-
+      это история IP-адресов подписки, а не привязанные устройства, поэтому не devices:read. §16.9.3
+      называет подресурс devices под devices:read: для бота это user-bound-devices или новый подресурс
+  - op: extend-user
+    method: POST
+    path: "/api/v1/users/{id}/extend"
+    scope: users:grant
+    object: {from: path, name: id, resource: user}
+    budget: [days, months]
+    idempotency: required
+    fields: [pii, credential]
+    note: months переводится в дни по фактическому продлению и списывает days_per_day
+  - op: user-grants
+    method: GET
+    path: "/api/v1/users/{id}/grants"
+    scope: users:read
+    object: {from: path, name: id, resource: user}
+  - op: grant-traffic
+    method: POST
+    path: "/api/v1/users/{id}/grants"
+    scope: users:grant
+    object: {from: path, name: id, resource: user}
+    budget: [bytes]
+    idempotency: required
+    note: days здесь — срок жизни пакета, а не дни подписки, и days_per_day не списывает
+  - op: user-happ-link
+    method: GET
+    path: "/api/v1/users/{id}/happ-link"
+    scope: users.link:read
+    object: {from: path, name: id, resource: user}
+  - op: clear-next-tariff
+    method: DELETE
+    path: "/api/v1/users/{id}/next-tariff"
+    scope: users:grant
+    object: {from: path, name: id, resource: user}
+    idempotency: required
+    note: снимает заданное той же областью; может отменить оплаченный следующий тариф, поэтому не users:write
+  - op: set-next-tariff
+    method: PUT
+    path: "/api/v1/users/{id}/next-tariff"
+    scope: users:grant
+    object: {from: path, name: id, resource: user}
+    budget: [tariff_id, term_days]
+    idempotency: required
+    fields: [pii, credential]
+    note: tariff_id списывает switches_per_day, term_days — days_per_day; при switched=true тариф применяется сразу
+  - op: user-nodes
+    method: GET
+    path: "/api/v1/users/{id}/nodes"
+    scope: traffic:read
+    object: {from: path, name: id, resource: user}
+    note: счётчики по нодам без адресов; online — признак «сейчас на ноде» без IP
+  - op: user-online
+    method: GET
+    path: "/api/v1/users/{id}/online"
+    scope: traffic.detail:read
+    object: {from: path, name: id, resource: user}
+    fields: [pii]
+  - op: user-pools
+    method: GET
+    path: "/api/v1/users/{id}/pools"
+    scope: users:read
+    object: {from: path, name: id, resource: user}
+  - op: set-user-pools
+    method: PUT
+    path: "/api/v1/users/{id}/pools"
+    scope: users:grant
+    object: {from: path, name: id, resource: user}
+    budget: [pools.traffic_limit]
+    idempotency: required
+    note: >-
+      mode=unlimited даёт трафик без лимита и bytes_per_day не выражается: без бюджета
+      bytes_per_day без предела такой режим отклоняется (403 budget_exhausted)
+  - op: reissue-user
+    method: POST
+    path: "/api/v1/users/{id}/reissue"
+    scope: users:moderate
+    object: {from: path, name: id, resource: user}
+    idempotency: required
+    fields: [pii, credential]
+    note: >-
+      §16.9.3 отдаёт этот же путь accounts:act с взаимодействием, а у операции одна область (§6.2):
+      перевыпуск подписчиком в его лимитах нужен отдельной операцией под /accounts/{account}.
+      notify_telegram — сообщение подписчику от панели
+  - op: reset-user-connections
+    method: POST
+    path: "/api/v1/users/{id}/reset-connections"
+    scope: users:moderate
+    object: {from: path, name: id, resource: user}
+    idempotency: required
+  - op: reset-user-traffic
+    method: POST
+    path: "/api/v1/users/{id}/reset-traffic"
+    scope: users:grant
+    object: {from: path, name: id, resource: user}
+    idempotency: required
+    fields: [pii, credential]
+    note: >-
+      сброс возвращает израсходованный трафик; полей тела нет, панель списывает bytes_per_day
+      на сброшенный объём сама
+  - op: user-sites
+    method: GET
+    path: "/api/v1/users/{id}/sites"
+    scope: traffic.detail:read
+    object: {from: path, name: id, resource: user}
+  - op: user-sub-log
+    method: GET
+    path: "/api/v1/users/{id}/sub-log"
+    scope: traffic.detail:read
+    object: {from: path, name: id, resource: user}
+    fields: [pii]
+  - op: user-sub-preview
+    method: POST
+    path: "/api/v1/users/{id}/sub-preview"
+    scope: users.link:read
+    object: {from: path, name: id, resource: user}
+    note: >-
+      ничего не меняет, поэтому без Idempotency-Key. Ключи — заглушки, но адреса серверов, SNI и имя
+      подписки — те же, что по ссылке; nodes:read адресов не даёт, поэтому область ссылки (ov)
+  - op: lift-torrent-ban
+    method: POST
+    path: "/api/v1/users/{id}/torrent-ban/lift"
+    scope: users:moderate
+    object: {from: path, name: id, resource: user}
+    idempotency: required
+  - op: user-traffic
+    method: GET
+    path: "/api/v1/users/{id}/traffic"
+    scope: traffic:read
+    object: {from: path, name: id, resource: user}

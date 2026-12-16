@@ -1,0 +1,906 @@
+# Классы полей моделей и схем ответов, которые может видеть аддон (§9.1, формат §4.4).
+# public — по области; pii — по области с fields: [pii]; credential — только ov по
+# users.link:read; admin — никому из аддонов; secret — никогда (HWID — только HMAC на установку).
+# Ключи model.* — структуры internal/panel/model, поля по именам Go.
+# Ключи openapi.* — схемы web/src/api/openapi.json, поля по именам JSON.
+# Поле-объект со своей схемой классом задаёт верхнюю границу: вложенная схема ниже уточняет поля.
+
+# ---------------------------------------------------------------- подписки (users:*)
+
+model.User:
+  ID: public
+  Name: pii
+  Contact: admin            # заметка админа; почта покупателя с сайта тоже здесь до ф.2 (§9.1)
+  Note: admin
+  Tags: public
+  Status: public
+  TariffID: public
+  TrafficLimit: public
+  DeviceLimit: public
+  ResetStrategy: public
+  PeriodDays: public
+  PeriodStart: public
+  UsedUp: public
+  UsedDown: public
+  TotalUp: public
+  TotalDown: public
+  ExpiresAt: public
+  Inbounds: public
+  SubToken: credential      # sub_url, Happ-ссылка и QR строятся из него
+  SlotID: admin             # слот нода-ключ: внутренняя адресация, аддону не нужна
+  OnlineAt: public
+  CreatedAt: public
+  UpdatedAt: public
+  BillingDay: public
+  Source: public
+  Hidden: public
+  FolderID: public
+  SpeedLimit: public
+  DeviceMode: public
+  ExtraDevices: public
+  ExtraDevicesUntil: public
+  IpLimit: public
+  Fup: public
+  Boost: public
+
+openapi.UserView:
+  id: public
+  name: pii
+  contact: admin
+  note: admin
+  tags: public
+  state: public
+  tariff_id: public
+  next_tariff: public
+  traffic_limit: public
+  traffic_extra: public
+  device_limit: public
+  device_mode: public
+  bound_devices: public
+  ip_limit: public
+  reset_strategy: public
+  resets_at: public
+  billing_day: public
+  used_up: public
+  used_down: public
+  total_up: public
+  total_down: public
+  expires_at: public
+  starts_on_connect: public
+  created_at: public
+  online: public
+  online_at: public
+  online_ips: pii           # усекаются до /24 и /48 без traffic.detail:read (§9.4)
+  inbounds: public
+  folder_id: public
+  group_id: public
+  effective_group_id: public
+  hidden: public
+  source: public
+  speed_limit: public
+  speed_state: public
+  fup: public
+  boost: public
+  torrent_ban: public
+  custom_fields: admin      # класс каждого ключа задаёт админ (users.fields:read, §4.3); без области — admin
+  telegram: pii
+  legacy: credential        # legacy.url — старая ссылка подписки целиком
+  sub_url: credential
+
+# Ответ перевыпуска — та же карточка и два признака уведомления.
+openapi.ReissueResult:
+  id: public
+  name: pii
+  contact: admin
+  note: admin
+  tags: public
+  state: public
+  tariff_id: public
+  next_tariff: public
+  traffic_limit: public
+  traffic_extra: public
+  device_limit: public
+  device_mode: public
+  bound_devices: public
+  ip_limit: public
+  reset_strategy: public
+  resets_at: public
+  billing_day: public
+  used_up: public
+  used_down: public
+  total_up: public
+  total_down: public
+  expires_at: public
+  starts_on_connect: public
+  created_at: public
+  online: public
+  online_at: public
+  online_ips: pii           # усекаются до /24 и /48 без traffic.detail:read (§9.4)
+  inbounds: public
+  folder_id: public
+  group_id: public
+  effective_group_id: public
+  hidden: public
+  source: public
+  speed_limit: public
+  speed_state: public
+  fup: public
+  boost: public
+  torrent_ban: public
+  custom_fields: admin      # класс каждого ключа задаёт админ (users.fields:read, §4.3); без области — admin
+  telegram: pii
+  legacy: credential        # legacy.url — старая ссылка подписки целиком
+  sub_url: credential
+  telegram_notified: public
+  telegram_error: public
+
+openapi.ListUsersOutputBody:
+  items: public             # элементы — openapi.UserView
+  total: public
+  users_total: public
+  hidden_total: public
+  counts: public
+  folder_counts: public
+  group_counts: public
+  source_counts: public
+
+openapi.UserCounts:
+  all: public
+  active: public
+  expiring: public
+  limited: public
+  expired: public
+  disabled: public
+
+openapi.TelegramLink:
+  id: pii                   # tg_id
+  name: pii
+  username: pii
+
+openapi.LegacyLinks:
+  source: public
+  active: public
+  url: credential
+
+openapi.NextTariffView:
+  tariff_id: public
+  term_days: public
+
+openapi.SpeedStateView:
+  mode: public
+  effective_mbps: public
+  fup_tier: public
+  fup_tier_speed_mbps: public
+  fup_window_minutes: public
+  fup_window_used: public
+  boost: public
+
+openapi.ActiveBoostView:
+  source: public
+  speed_mbps: public
+  unlimited: public
+  volume_bytes: public
+  remaining_bytes: public
+  exclude_fup: public
+  created_at: public
+  expires_at: public
+
+openapi.UserBoostConfig:
+  mode: public
+  boost: public
+
+openapi.UserFUPConfig:
+  mode: public
+  fup: public
+
+openapi.UserPoolView:
+  pool_id: public
+  name: public
+  mode: public
+  traffic_limit: public
+  extra: public
+  used_up: public
+  used_down: public
+  exhausted: public
+
+openapi.GrantView:
+  id: public
+  bytes: public
+  remaining: public
+  lifetime: public
+  pool_id: public
+  package_name: public
+  payment_id: public
+  source: public
+  active: public
+  created_at: public
+  expires_at: public
+  note: admin
+
+openapi.HappLinkOutputBody:
+  link: credential
+
+openapi.ConnResetView:
+  node_id: public
+  node_name: public
+  status: public
+  closed: public
+
+openapi.InactiveOutputBody:
+  days: public
+  due: public
+  kept: public
+  on: public
+  items: public             # элементы — openapi.InactiveView
+
+openapi.InactiveView:
+  user_id: public
+  user_name: pii
+  tariff_id: public
+  expires_at: public
+  online_at: public
+  keep: public
+
+openapi.CustomFieldView:
+  id: public
+  key: public
+  label: public
+  kind: public
+  scope: public
+  values: public
+
+# ---------------------------------------------------------------- трафик (traffic:read, traffic.detail:read)
+
+openapi.TrafficOutputBody:
+  points: public
+
+openapi.TrafficPoint:
+  t: public
+  up: public
+  down: public
+
+openapi.UserNode:
+  node_id: public
+  node_name: public
+  local: public
+  online: public
+  up: public
+  down: public
+  last_seen: public
+
+# traffic.detail:read (ov): значения pii отдаются этой области целиком, без усечения IP.
+openapi.UserOnlineView:
+  node_id: public
+  node_name: public
+  conns: public
+  device_id: public
+  online_ips: pii
+
+openapi.UserSitesOutputBody:
+  enabled: public
+  keep_days: public
+  items: pii                # посещённые сайты — openapi.SiteBytes
+
+openapi.SiteBytes:
+  site: pii
+  up: public
+  down: public
+
+openapi.TorrentHitView:
+  id: public
+  at: public
+  user_id: public
+  user_name: pii
+  node_id: public
+  node_name: public
+  inbound: public
+  network: public
+  kind: public
+  hits: public
+  ip: pii
+  dest: pii
+  banned_until: public
+  lifted_at: public
+
+openapi.UserSubLogOutputBody:
+  days: public
+  items: pii                # openapi.SubLogItem
+
+openapi.SubLogItem:
+  at: public
+  app: public
+  app_name: public
+  agent: pii
+  ip: pii
+  format: public
+  outcome: public
+  rule: public
+
+openapi.UserAppReportsOutputBody:
+  days: public
+  items: pii                # openapi.AppReportItem
+
+openapi.AppReportItem:
+  id: public
+  at: public
+  app: public
+  agent: pii
+  device_id: public
+  device_name: pii
+  model: public
+  os: public
+  os_version: public
+  ip: pii
+  text: pii                 # слова подписчика
+  logs_cut: public
+  logs_size: public
+  seen: admin
+
+# ---------------------------------------------------------------- устройства (devices:read)
+
+model.BoundDevice:
+  ID: public
+  UserID: public
+  Hwid: secret              # наружу только HMAC на установку
+  SlotID: admin
+  Os: public
+  OsVersion: public
+  Model: public
+  App: public
+  LastIp: pii
+  CreatedAt: public
+  LastSeen: public
+  Name: pii
+
+openapi.BoundDeviceView:
+  id: public
+  hwid: secret              # наружу только HMAC на установку
+  name: pii
+  app: public
+  model: public
+  os: public
+  os_version: public
+  last_ip: pii
+  created_at: public
+  last_seen: public
+  online: public
+  traffic_up: public
+  traffic_down: public
+
+openapi.DeviceView:
+  ip: pii
+  first_seen: public
+  last_seen: public
+  online: public
+
+openapi.DeviceBanView:
+  id: public
+  hwid: secret
+  label: pii
+  banned_at: public
+  until: public
+  forever: public
+  admin: admin
+
+# ---------------------------------------------------------------- аккаунты бота (accounts:*, bot:holder)
+
+model.TgChat:
+  TgID: pii
+  Username: pii
+  FirstName: pii
+  MenuMsgID: public
+  Current: public
+  Blocked: public
+  CreatedAt: public
+  UpdatedAt: public
+  CampaignID: public
+  CampaignAt: public
+
+# ---------------------------------------------------------------- платежи и счета (billing.*, balance:read)
+
+model.Payment:
+  ID: public
+  Provider: public
+  Payload: secret           # нагрузка провайдера (§9.1)
+  ExternalID: public
+  TgID: pii
+  Kind: public
+  UserID: public
+  TariffID: public
+  PackageID: public
+  TariffName: public
+  Amount: public
+  Currency: public
+  Status: public
+  Error: public
+  PayUrl: credential        # не входит в billing.payments:read; ответ billing:invoice отдаёт pay_url только своего счёта
+  CreatedAt: public
+  PaidAt: public
+  AppliedAt: public
+  RefundedAt: public
+  TermDays: public
+  Revert: admin             # снимок для отката применения
+
+openapi.PaymentsOutputBody:
+  items: public             # openapi.PaymentView
+  totals: public
+
+openapi.PaymentView:
+  id: public
+  provider: public
+  external_id: public
+  kind: public
+  status: public
+  error: public
+  amount: public
+  currency: public
+  tariff_name: public
+  term_days: public
+  user_id: public
+  user_name: pii
+  tg_id: pii
+  tg_username: pii
+  created_at: public
+  paid_at: public
+  applied_at: public
+  refunded_at: public
+
+openapi.PaymentTotal:
+  currency: public
+  count: public
+  total: public
+
+model.Topup:
+  ID: public
+  TgID: pii
+  Amount: public
+  Currency: public
+  Photo: admin              # скриншот перевода видит только админ
+  Status: public
+  CreatedAt: public
+  DecidedAt: public
+  AdminID: admin
+  Reason: public
+
+openapi.TopupsOutputBody:
+  items: public             # openapi.TopupView
+  pending: public
+
+openapi.TopupView:
+  id: public
+  tg_id: pii
+  tg_username: pii
+  amount: public
+  currency: public
+  balance: public
+  photo: admin
+  status: public
+  reason: public
+  created_at: public
+  decided_at: public
+
+model.BalanceOp:
+  ID: public
+  TgID: pii
+  Amount: public
+  Kind: public
+  PaymentID: public
+  TopupID: public
+  AdminID: admin
+  Note: admin
+  CreatedAt: public
+
+openapi.BalanceView:
+  tg_id: pii
+  balance: public
+  currency: public
+  ops: public               # openapi.BalanceOpView
+  imported: public          # openapi.ImportedPaymentView
+
+openapi.BalanceOpView:
+  id: public
+  amount: public
+  kind: public
+  payment_id: public
+  note: admin
+  created_at: public
+
+openapi.ImportedPaymentView:
+  source: public
+  kind: public
+  method: public
+  amount: public
+  currency: public
+  description: public
+  created_at: public
+
+# Почта покупателя с сайта (billing:checkout, ф.2): из web_checkouts.receipt_email в поле email (§9.1).
+db.WebCheckout:
+  PaymentID: public
+  ReceiptEmail: pii
+  TokenHash: secret
+
+# ---------------------------------------------------------------- тарифы и каталог (catalog:*)
+
+model.Tariff:
+  ID: public
+  Name: public
+  TrafficLimit: public
+  DurationDays: public
+  DeviceLimit: public
+  ResetStrategy: public
+  PriceLabel: public
+  Sort: public
+  Archived: public
+  CreatedAt: public
+  BillingDay: public
+  PriceStars: public
+  PriceRub: public
+  OnSale: public
+  SpeedLimit: public
+  Description: public
+  DeviceMode: public
+  DevicePriceStars: public
+  DevicePriceRub: public
+  DeviceExtraMax: public
+  ChosenServers: public
+  IpLimit: public
+  Fup: public
+  Boost: public
+
+openapi.TariffView:
+  id: public
+  name: public
+  description: public
+  price_label: public
+  price_rub: public
+  price_stars: public
+  terms: public
+  on_sale: public
+  sort: public
+  duration_days: public
+  billing_day: public
+  starts_on_connect: public
+  traffic_limit: public
+  reset_strategy: public
+  carry_over: public
+  device_limit: public
+  device_mode: public
+  extra_devices: public
+  ip_limit: public
+  speed_limit: public
+  fup: public
+  boost: public
+  gifts: public
+  group_id: public
+  pools: public
+  servers: public
+  subscribers: public
+
+openapi.TermView:
+  days: public
+  price_rub: public
+  price_stars: public
+
+openapi.ExtraDevices:
+  max: public
+  price_rub: public
+  price_stars: public
+
+openapi.PoolSetting:
+  pool_id: public
+  mode: public
+  traffic_limit: public
+
+openapi.ServersView:
+  all: public
+  nodes: public
+  inbounds: public
+
+openapi.TariffBoostConfig:
+  speed_mbps: public
+  unlimited: public
+  volume_bytes: public
+  duration_minutes: public
+  exclude_fup: public
+  triggers: public
+
+openapi.FUPConfig:
+  scope: public
+  window_minutes: public
+  cooldown_minutes: public
+  hysteresis_percent: public
+  tiers: public
+
+openapi.FUPTier:
+  threshold_bytes: public
+  speed_mbps: public
+
+model.TrafficPackage:
+  ID: public
+  Name: public
+  Bytes: public
+  PoolID: public
+  Lifetime: public
+  Days: public
+  PriceStars: public
+  PriceRub: public
+  OnSale: public
+  Sort: public
+  Archived: public
+  CreatedAt: public
+
+openapi.PackageView:
+  id: public
+  name: public
+  bytes: public
+  pool_id: public
+  lifetime: public
+  days: public
+  price_rub: public
+  price_stars: public
+  on_sale: public
+  sort: public
+  tariffs: public
+
+openapi.PoolView:
+  id: public
+  name: public
+  inbound_ids: public
+  inbounds: public
+
+# ---------------------------------------------------------------- промокоды и кампании (promo:*, campaigns:*)
+
+openapi.PromoListOutputBody:
+  items: public             # openapi.PromoCodeView
+  total: public
+
+openapi.PromoCodeView:
+  id: public
+  code: public
+  name: public
+  description: public
+  type: public
+  value: public
+  currency: public
+  max_discount: public
+  min_order: public
+  max_uses: public
+  per_user_limit: public
+  used_count: public
+  discount_ttl: public
+  first_purchase_only: public
+  new_users_only: public
+  tariff_ids: public
+  pool_id: public
+  starts_at: public
+  ends_at: public
+  enabled: public
+  status: public
+  created_at: public
+  created_by: admin
+
+openapi.PromoRedemptionsOutputBody:
+  items: public             # openapi.PromoRedemptionView
+  total: public
+
+openapi.PromoRedemptionView:
+  id: public
+  promo_id: public
+  code: public
+  user_id: public
+  tg_id: pii
+  payment_id: public
+  status: public
+  original_amount: public
+  discount_amount: public
+  final_amount: public
+  currency: public
+  days: public
+  bytes: public
+  redeemed_at: public
+  expires_at: public
+
+openapi.PromoStatsView:
+  promo_codes: public
+  active: public
+  successful_activations: public
+  discount_orders: public
+  discount_amount: public
+  bonus_days: public
+  bonus_bytes: public
+
+openapi.CampaignView:
+  id: public
+  code: public
+  name: public
+  link: public
+  archived: public
+  came: public
+  bought: public
+  renewed: public
+  revenue_rub: public
+  revenue_stars: public
+  created_at: public
+
+# ---------------------------------------------------------------- организация (org:write, users:read)
+
+openapi.FolderView:
+  id: public
+  name: public
+  color: public
+  emoji: public
+  users: public
+
+openapi.GroupView:
+  id: public
+  name: public
+  color: public
+  emoji: public
+  users: public
+  own_users: public
+  tariffs: public
+  servers: public
+  hosts: admin              # адреса для клиентов
+  appearance: admin         # заголовки ответов, адреса страницы подписки
+
+openapi.GroupServers:
+  as_tariff: public
+  nodes: public
+  inbounds: public
+
+# ---------------------------------------------------------------- ноды и инбаунды (nodes:read, inbounds:*)
+# «Ноды без адресов и ключей» (§4.3): адреса и сведения о сервере — admin, ключи — secret.
+
+openapi.NodeInfo:
+  id: public
+  name: public
+  public_name: public
+  country: public
+  status: public
+  enabled: public
+  local: public
+  in_auto: public
+  tags: public
+  version: public
+  behind: public
+  can_update: public
+  update: public
+  mode: public
+  conns: public
+  inbounds: public
+  listeners: public
+  listeners_ok: public
+  capacity: public
+  channel_mbps: public
+  fair_share: public
+  balance_group: public
+  traffic_24h: public
+  cascade_24h: public
+  cpu_percent: public
+  proc_cpu_percent: public
+  mem_total: public
+  mem_used: public
+  checked_at: public
+  last_ok_at: public
+  error_code: public
+  error_since: public
+  missing_defaults: public
+  egress_ip_version: public
+  ipv6_ok: public
+  address: admin
+  server_host: admin
+  host: admin
+  domain: admin
+  ipv6_host: admin
+  ipv6_detected: admin
+  api_allow: admin
+  api_lockdown: admin
+  api_lock_error: admin
+  own_ports: admin
+  front_page: admin
+  http_redirect: admin
+  redirect_error: admin
+  router_error: admin
+  sni_router: admin
+  sni_by_key: admin
+  self_steal: admin
+  self_steal_error: admin
+  error: admin              # текст ошибки связи несёт адрес
+  error_params: admin       # host и port API ноды
+  hello: admin              # адрес ноды и IP, с которого пришёл hello
+  certificate: admin
+  tls: admin
+  cascade: admin
+  clock_skew: admin
+  billing: admin            # оплата сервера у хостера
+  vps_traffic: admin
+  next_payment: admin
+  custom_fields: admin      # класс ключа задаёт админ (scope node)
+
+openapi.UpdateStatus:
+  state: public
+  version: public
+  from: public
+  at: public
+  error: public
+
+openapi.NodeShare:
+  id: public
+  name: public
+  local: public
+  up: public
+  down: public
+  bytes: public
+  cascade: public
+
+openapi.NodeSharesOutputBody:
+  items: public
+  since: public
+  total: public
+
+openapi.InboundView:
+  id: public
+  node_id: public
+  name: public
+  title: public
+  display_name: public
+  sub_name: public
+  preset: public
+  type: public
+  network: public
+  enabled: public
+  status: public
+  error: public
+  port: public              # inbounds:write меняет порт (§4.3)
+  server_names: public      # inbounds:write меняет SNI
+  dest: public
+  tags: public
+  pool_id: public
+  in_auto: public
+  apps: public
+  shared: public
+  sni443: public
+  sni443_possible: public
+  cdn_possible: public
+  client_host: public
+  client_sni: public
+  host_alpn: public
+  host_fragment: public
+  auto_port: public
+  auto_sni: public
+  node_cert: public
+  has_custom_cert: public
+  updated_at: public
+  outbound: public
+  exit_node_id: public
+  obfs: public
+  fingerprint: public
+  listen: admin
+  client: admin             # адрес, порт и SNI для клиентов
+  client_formats: admin
+  cert_pem: admin
+  auto: admin
+  sni_clash: admin
+  xhttp: admin
+  config: secret            # шаблон листенера несёт ключи протокола
+  fields: secret            # поля протокола по схеме: приватный ключ REALITY, пароли
+
+# ---------------------------------------------------------------- агрегаты (stats:read)
+
+openapi.OverviewOutputBody:
+  generated_at: public
+  users_total: public
+  users_active: public
+  expiring_7d: public
+  online: public
+  traffic_today: public
+  traffic_yesterday: public
+  slots_assigned: public
+  slots_free: public
+  top_month: public         # openapi.TopUser
+
+openapi.TopUser:
+  id: public
+  name: pii
+  bytes: public
