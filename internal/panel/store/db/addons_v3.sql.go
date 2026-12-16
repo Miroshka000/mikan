@@ -431,6 +431,33 @@ func (q *Queries) PruneAddonTokens(ctx context.Context, arg PruneAddonTokensPara
 	return result.RowsAffected()
 }
 
+const refundAddonBudget = `-- name: RefundAddonBudget :exec
+UPDATE addon_budget_use SET used = used - $1::BIGINT
+WHERE iid = $2::TEXT AND scope = $3::TEXT AND budget = $4::TEXT
+  AND window_start = $5::BIGINT AND used >= $1::BIGINT
+`
+
+type RefundAddonBudgetParams struct {
+	Amount      int64
+	Iid         string
+	Scope       string
+	Budget      string
+	WindowStart int64
+}
+
+// Gives back what a refused call spent in its window. It never takes the count below zero,
+// and a window already swept has nothing left to give back.
+func (q *Queries) RefundAddonBudget(ctx context.Context, arg RefundAddonBudgetParams) error {
+	_, err := q.db.ExecContext(ctx, refundAddonBudget,
+		arg.Amount,
+		arg.Iid,
+		arg.Scope,
+		arg.Budget,
+		arg.WindowStart,
+	)
+	return err
+}
+
 const saveAddonIdempotency = `-- name: SaveAddonIdempotency :execrows
 INSERT INTO addon_idempotency (iid, key, request_sha256, status, body, created_at, expires_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7)

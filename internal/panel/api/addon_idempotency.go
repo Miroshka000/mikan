@@ -39,9 +39,9 @@ func (e *budgetExhausted) Error() string { return "budget exhausted: " + e.budge
 // addonIdempotent runs a mutation once per Idempotency-Key (§6.7) and spends its budgets
 // (§4.6). The handlers open their own transactions (Store.Tx in 65 places of the package and
 // more in domain), so the key's check and the spending run in one short transaction before
-// the action and the answer is kept in another after it. The cost: an action that fails or
-// a panel that stops between the two has spent the budget without the effect, and only a
-// 2xx is kept, so the retry of a refusal or a 5xx runs and spends again. A budget is never
+// the action and the answer is kept in another after it. A refusal (4xx) changed nothing and
+// gets its units back; a 5xx or a panel that stops between the two keeps them spent, as it
+// may have acted. Only a 2xx is kept, so the retry of a refusal or a 5xx runs and spends again. A budget is never
 // passed: the spending is the conditional UPDATE of BudgetStore. The key is one addonCall
 // let through (keepableKey).
 func (h *handlers) addonIdempotent(ctx huma.Context, next func(huma.Context), p v3auth.Principal, mark addonauth.Mark) {
@@ -65,21 +65,46 @@ func (h *handlers) addonIdempotent(ctx huma.Context, next func(huma.Context), p 
 	defer gate.release(p.IID, key)
 	sum := sha256.Sum256(body)
 	call := keyedCall{iid: p.IID, key: key, sha: hex.EncodeToString(sum[:])}
-	if done := h.addonBeforeAction(ctx, p, mark.Scope, call); done {
+	spent, done := h.addonBeforeAction(ctx, p, mark.Scope, call)
+	if done {
 		return
 	}
 	rec := &answerRecorder{humaContext: ctx, body: bytes.NewReader(body)}
 	next(rec)
 	h.addonKeep(ctx, call, rec)
+	h.addonRefundRefusal(ctx, rec.Status(), spent)
+}
+
+// addonRefundRefusal gives back what a call spent when it was refused (4xx, huma's 422 of the
+// schema included): the handler wrote nothing or rolled its transaction back. The request's
+// context may be gone with the client; the refund is made all the same.
+func (h *handlers) addonRefundRefusal(ctx huma.Context, status int, spent []v3auth.BudgetSpend) {
+	if status < http.StatusBadRequest || status >= http.StatusInternalServerError || len(spent) == 0 {
+		return
+	}
+	bg := context.WithoutCancel(ctx.Context())
+	gate := h.d.AddonGate
+	err := gate.Tx(bg, func(q *db.Queries) error {
+		for _, s := range spent {
+			if err := gate.Budgets.Refund(bg, q, s); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		h.d.Log.Error("addon budget: refusal not refunded", "op", ctx.Operation().OperationID, "err", err)
+	}
 }
 
 // keyedCall is one mutation by its key and the sha256 of its body.
 type keyedCall struct{ iid, key, sha string }
 
-// addonBeforeAction replays the key's kept answer or spends the call's budgets; true: the
-// request is answered.
-func (h *handlers) addonBeforeAction(ctx huma.Context, p v3auth.Principal, scope string, call keyedCall) bool {
+// addonBeforeAction replays the key's kept answer or spends the call's budgets, which it
+// returns; done: the request is answered.
+func (h *handlers) addonBeforeAction(ctx huma.Context, p v3auth.Principal, scope string, call keyedCall) (spent []v3auth.BudgetSpend, done bool) {
 	gate, now := h.d.AddonGate, h.d.Now()
+	spends := addonSpends(p, scope, now)
 	var kept v3auth.IdempotencyRecord
 	var found bool
 	err := gate.Tx(ctx.Context(), func(q *db.Queries) error {
@@ -87,7 +112,7 @@ func (h *handlers) addonBeforeAction(ctx huma.Context, p v3auth.Principal, scope
 		if kept, found, err = gate.Idempotency.Stored(ctx.Context(), q, call.iid, call.key, now); err != nil || found {
 			return err
 		}
-		return spendBudgets(ctx.Context(), gate.Budgets, q, addonSpends(p, scope, now))
+		return spendBudgets(ctx.Context(), gate.Budgets, q, spends)
 	})
 	var exhausted *budgetExhausted
 	switch {
@@ -101,9 +126,9 @@ func (h *handlers) addonBeforeAction(ctx huma.Context, p v3auth.Principal, scope
 	case found:
 		replay(ctx, kept)
 	default:
-		return false
+		return spends, false
 	}
-	return true
+	return nil, true
 }
 
 func spendBudgets(ctx context.Context, budgets v3auth.BudgetStore, q *db.Queries, spends []v3auth.BudgetSpend) error {

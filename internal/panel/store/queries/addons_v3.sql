@@ -114,6 +114,13 @@ WHERE sqlc.arg(amount)::BIGINT <= sqlc.arg(budget_limit)::BIGINT
 ON CONFLICT (iid, scope, budget, window_start) DO UPDATE SET used = addon_budget_use.used + EXCLUDED.used
 WHERE addon_budget_use.used + EXCLUDED.used <= sqlc.arg(budget_limit)::BIGINT;
 
+-- name: RefundAddonBudget :exec
+-- Gives back what a refused call spent in its window. It never takes the count below zero,
+-- and a window already swept has nothing left to give back.
+UPDATE addon_budget_use SET used = used - sqlc.arg(amount)::BIGINT
+WHERE iid = sqlc.arg(iid)::TEXT AND scope = sqlc.arg(scope)::TEXT AND budget = sqlc.arg(budget)::TEXT
+  AND window_start = sqlc.arg(window_start)::BIGINT AND used >= sqlc.arg(amount)::BIGINT;
+
 -- name: AddonObjectInSegment :one
 -- Whether a subscription (kind user), or an account (kind account) with at least one
 -- subscription, is in the admin's segment (§4.1): every non-empty list must hold. The group

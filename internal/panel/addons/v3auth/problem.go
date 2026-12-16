@@ -1,8 +1,11 @@
 package v3auth
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 	"github.com/danielgtaylor/huma/v2"
@@ -43,6 +46,37 @@ func (p *Problem) SetLang(lang spec.Lang) {
 	if e, ok := spec.Errors[p.Detail]; ok {
 		p.Hint = e.Hint.In(lang)
 	}
+}
+
+// MarshalJSON writes the problem with the hint's {value} placeholder filled from the first
+// error's value, as errors.yaml promises the author. Until then the hint stays the template
+// of its language, so SetLang can still switch it whoever set the errors.
+func (p *Problem) MarshalJSON() ([]byte, error) {
+	type plain Problem // the same fields without this method
+	out := plain(*p)
+	out.Hint = p.filledHint()
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false) // a hint shows {{mikan:import:<app>}} as it is
+	if err := enc.Encode(out); err != nil {
+		return nil, err
+	}
+	return bytes.TrimRight(b.Bytes(), "\n"), nil
+}
+
+// filledHint is the hint with errors[0].value in its placeholder. A refusal that has no value
+// to give, such as a suspension the admin gave no reason for, loses the aside " ({reason})"
+// rather than show the author a template; any other placeholder stays.
+func (p *Problem) filledHint() string {
+	e, ok := spec.Errors[p.Detail]
+	if !ok || e.Value == "" {
+		return p.Hint
+	}
+	placeholder := "{" + e.Value + "}"
+	if len(p.Errors) == 0 || p.Errors[0] == nil || p.Errors[0].Value == nil {
+		return strings.ReplaceAll(p.Hint, " ("+placeholder+")", "")
+	}
+	return strings.ReplaceAll(p.Hint, placeholder, fmt.Sprint(p.Errors[0].Value))
 }
 
 func (p *Problem) Error() string { return p.Detail }

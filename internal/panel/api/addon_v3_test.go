@@ -316,6 +316,31 @@ func TestAddonV3CreateUserTariffs(t *testing.T) {
 	}
 }
 
+// A refused call changed nothing and costs nothing: with users_per_day 1, a create off the
+// tariff list gives its unit back, so the next one on the list still creates.
+func TestAddonV3RefusalGivesTheBudgetBack(t *testing.T) {
+	w := newV3World(t)
+	tariffs, err := w.st.Q.ListTariffs(context.Background())
+	if err != nil || len(tariffs) < 2 {
+		t.Fatalf("seeded tariffs: %d %v", len(tariffs), err)
+	}
+	listed, other := tariffs[0].ID, tariffs[len(tariffs)-1].ID
+	grant := createUsers(listed)
+	p := grant[scopeUsersCreate]
+	p.Limits = map[string]int64{"users_per_day": 1}
+	grant[scopeUsersCreate] = p
+	w.grant(grant, nil)
+	expect(t, "off the list", w.addon(http.MethodPost, "/api/v1/users", fmt.Sprintf(`{"name":"off","tariff_id":%d}`, other)),
+		http.StatusForbidden, "budget_exhausted")
+	expect(t, "listed", w.addon(http.MethodPost, "/api/v1/users", fmt.Sprintf(`{"name":"on","tariff_id":%d}`, listed)),
+		http.StatusCreated, "")
+	expect(t, "past the day", w.addon(http.MethodPost, "/api/v1/users", fmt.Sprintf(`{"name":"on2","tariff_id":%d}`, listed)),
+		http.StatusTooManyRequests, "budget_exhausted")
+	if used := w.count(`SELECT coalesce(sum(used), 0) FROM addon_budget_use WHERE scope = 'users:create'`); used != 1 {
+		t.Fatalf("users_per_day used = %d, want 1", used)
+	}
+}
+
 // A traffic reset gives back the whole volume used: until the panel spends bytes_per_day on
 // it, the operation is closed to an addon whatever its limits, and spends nothing (§4.6).
 func TestAddonV3ResetTrafficClosed(t *testing.T) {

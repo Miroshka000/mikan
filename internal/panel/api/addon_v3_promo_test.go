@@ -133,10 +133,10 @@ func TestAddonV3EnablePromocodeWithinCaps(t *testing.T) {
 	if n := w.count(`SELECT count(*) FROM audit_log WHERE action = 'promocode.enabled'`); n != 0 {
 		t.Errorf("refused calls wrote %d audit lines", n)
 	}
-	// The gate spends a call's unit of codes_per_day before the handler runs (addonIdempotent),
-	// so each refusal has cost that unit, and nothing past it.
-	if used := w.count(`SELECT COALESCE(sum(used), 0) FROM addon_budget_use WHERE budget = 'codes_per_day'`); used != int64(len(refused)) {
-		t.Errorf("codes_per_day used %d after %d refusals", used, len(refused))
+	// The gate spends a call's unit of codes_per_day before the handler runs (addonIdempotent)
+	// and gives it back when the handler refuses: the refusals have cost nothing.
+	if used := w.count(`SELECT COALESCE(sum(used), 0) FROM addon_budget_use WHERE budget = 'codes_per_day'`); used != 0 {
+		t.Errorf("codes_per_day used %d after %d refusals, want 0", used, len(refused))
 	}
 
 	expect(t, "within the caps", w.addon(http.MethodPost, path(fine), `{"enabled":true}`), http.StatusOK, "")

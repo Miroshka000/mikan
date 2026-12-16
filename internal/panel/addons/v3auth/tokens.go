@@ -60,8 +60,8 @@ func (s *Tokens) Exchange(ctx context.Context, bootstrap string, peer netip.Addr
 		return Session{}, refuse(addonauth.CodeBootstrapInvalid)
 	}
 	now := s.now()
-	if ok, wait := s.limiter.AllowSession(inst.IID, now); !ok {
-		return Session{}, rateLimited(wait)
+	if limit, wait := s.limiter.AllowSession(inst.IID, now); limit != "" {
+		return Session{}, rateLimited(limit, wait)
 	}
 	if err := checkLive(inst, inst.CredentialEpoch, inst.RunningDigest); err != nil {
 		return Session{}, err
@@ -256,7 +256,9 @@ func refuseMissing(err error, code addonauth.Code, what string) error {
 }
 
 // rateLimited is 429 rate_limited with Retry-After in whole seconds, at least one.
-func rateLimited(wait time.Duration) error {
+func rateLimited(limit string, wait time.Duration) error {
 	secs := max(1, int64(math.Ceil(wait.Seconds())))
-	return huma.ErrorWithHeaders(refuse(addonauth.CodeRateLimited), http.Header{"Retry-After": {strconv.FormatInt(secs, 10)}})
+	p := refuse(addonauth.CodeRateLimited)
+	p.Errors = []*huma.ErrorDetail{{Message: string(addonauth.CodeRateLimited), Value: limit}}
+	return huma.ErrorWithHeaders(p, http.Header{"Retry-After": {strconv.FormatInt(secs, 10)}})
 }
