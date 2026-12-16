@@ -50,3 +50,18 @@ func TestAddonSpendsCountersOnly(t *testing.T) {
 		}
 	}
 }
+
+// A refusal gives back every unit but a node check's, whose first probe may have run.
+func TestRefundableKeepsNodeChecks(t *testing.T) {
+	spent := []v3auth.BudgetSpend{
+		{Scope: "nodes.check:run", Budget: "checks_per_day", Amount: 1},
+		{Scope: "users:write", Budget: "changes_per_day", Amount: 1},
+	}
+	got := refundable(spent)
+	if len(got) != 1 || got[0].Budget != "changes_per_day" {
+		t.Fatalf("refundable = %+v, want changes_per_day alone", got)
+	}
+	if len(spent) != 2 || spent[0].Budget != "checks_per_day" {
+		t.Fatal("refundable changed what it was given")
+	}
+}

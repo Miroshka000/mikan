@@ -75,11 +75,28 @@ func (h *handlers) addonIdempotent(ctx huma.Context, next func(huma.Context), p 
 	h.addonRefundRefusal(ctx, rec.Status(), spent)
 }
 
+// keptOnRefusal are the units whose operations work outside the panel before they can refuse:
+// a node check's first probe may have run when the measuring service answers the second with
+// 429, so its unit stays spent.
+var keptOnRefusal = []string{"node_checks"}
+
+// refundable is what of spent a refusal gives back: all but keptOnRefusal.
+func refundable(spent []v3auth.BudgetSpend) []v3auth.BudgetSpend {
+	return slices.DeleteFunc(slices.Clone(spent), func(s v3auth.BudgetSpend) bool {
+		return slices.Contains(keptOnRefusal, spec.Budgets[s.Budget].Unit)
+	})
+}
+
 // addonRefundRefusal gives back what a call spent when it was refused (4xx, huma's 422 of the
 // schema included): the handler wrote nothing or rolled its transaction back. The request's
-// context may be gone with the client; the refund is made all the same.
+// context may be gone with the client; the refund is made all the same. A refund the database
+// fails to record leaves the units spent: the journal says so.
 func (h *handlers) addonRefundRefusal(ctx huma.Context, status int, spent []v3auth.BudgetSpend) {
-	if status < http.StatusBadRequest || status >= http.StatusInternalServerError || len(spent) == 0 {
+	if status < http.StatusBadRequest || status >= http.StatusInternalServerError {
+		return
+	}
+	spent = refundable(spent)
+	if len(spent) == 0 {
 		return
 	}
 	bg := context.WithoutCancel(ctx.Context())
