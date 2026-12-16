@@ -190,5 +190,5 @@ description: "Типы событий аддонов v3 по группам: о�
 Пример тела:
 
 ```json
-{"type": "payment.paid", "tg_id": 5550123, "user": 1042, "interaction": "itx_7QmR2K9W", "account": "acc_Q5TZ2M4K7W3C9R1B6N0D", "tariff_id": 3, "expires_at": "2027-01-16T19:40:07Z", "state": "active", "vars": {"name": "Телефон", "tariff": "Месяц", "until": "16.01.2027", "days": 31, "amount": {"minor": 19900, "currency": "RUB", "exp": 2}, "kind": "renew"}}
+{"type": "payment.paid", "tg_id": 5550123, "user": 1042, "interaction": "itx_7QmR2K9W", "account": "acc_Q5TZ2M4K7W3C9R1B6N0D", "tariff_id": 3, "expires_at": "2027-01-16T19:40:07Z", "state": "active", "vars": {"name": "Телефон", "tariff": "Месяц", "until": "16.01.2027", "days": "31", "amount": {"minor": 19900, "currency": "RUB", "exp": 2}, "kind": "renew"}}
 ```

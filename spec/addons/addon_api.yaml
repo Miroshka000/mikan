@@ -276,7 +276,7 @@ areas:
   - name: addon
     title: {ru: "Сессия, очередь, KV и алерты", en: "Session, inbox, KV and alerts"}
     intro:
-      ru: "Эти операции есть у каждой установки и области не требуют."
+      ru: "Сессия, очередь и KV есть у каждой установки и области не требуют. Алерты требуют области alerts:send."
     operations:
       - op: create-addon-session
         method: POST
@@ -290,8 +290,11 @@ areas:
       - op: poll-addon-inbox
         method: POST
         path: /api/v1/addon/inbox/poll
-        ru: "длинный опрос очереди по полосам"
+        ru: 'длинный опрос очереди по полосам; если за wait_ms элементов нет — 200 с {"items": []}'
         request: {lanes: [interactive, control], max: 8, wait_ms: 25000}
+        response:
+          items:
+            - {id: upd_77812, lease: "l_9a3f…", lane: interactive, kind: ui.rpc, deadline_ms: 10000, ctx: {page: settings, caller: {admin_ref: "…", role: owner, lang: ru}}, body: {method: summary, params: {}}}
       - op: answer-addon-inbox
         method: POST
         path: "/api/v1/addon/inbox/{lease}"
