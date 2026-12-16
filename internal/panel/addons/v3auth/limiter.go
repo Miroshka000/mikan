@@ -13,6 +13,10 @@ const (
 	budgetMutations = "mutations"
 )
 
+// SessionsLimit names the limit of sessions a minute in a refusal (rate_limited's value): it
+// is no budget of budgets.yaml, the host sets it (§4.6).
+const SessionsLimit = "sessions_per_minute"
+
 // Limiter is the panel's RateLimiter: fixed windows in memory, one second for requests and
 // one minute for sessions. It counts by installation and its current epoch: a new epoch starts
 // the count over, and ten sessions of one epoch share one allowance (§4.6). The panel is one
@@ -45,8 +49,9 @@ func NewLimiter() *Limiter {
 	}
 }
 
-// Allow implements RateLimiter: a refused call is not counted.
-func (l *Limiter) Allow(iid string, epoch int64, mutating bool, now time.Time) (bool, time.Duration) {
+// Allow implements RateLimiter: a refused call is not counted, and the refusal names the
+// limit it hit, rps before mutations.
+func (l *Limiter) Allow(iid string, epoch int64, mutating bool, now time.Time) (string, time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	sec := now.Unix()
@@ -55,18 +60,21 @@ func (l *Limiter) Allow(iid string, epoch int64, mutating bool, now time.Time) (
 		w = &callWindow{epoch: epoch, second: sec}
 		l.callWindows[iid] = w
 	}
-	if w.all >= l.rps || (mutating && w.mutating >= l.mutations) {
-		return false, time.Unix(sec+1, 0).Sub(now)
+	switch {
+	case w.all >= l.rps:
+		return budgetRPS, time.Unix(sec+1, 0).Sub(now)
+	case mutating && w.mutating >= l.mutations:
+		return budgetMutations, time.Unix(sec+1, 0).Sub(now)
 	}
 	w.all++
 	if mutating {
 		w.mutating++
 	}
-	return true, 0
+	return "", 0
 }
 
 // AllowSession implements RateLimiter.
-func (l *Limiter) AllowSession(iid string, now time.Time) (bool, time.Duration) {
+func (l *Limiter) AllowSession(iid string, now time.Time) (string, time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	minute := now.Unix() / 60
@@ -76,8 +84,8 @@ func (l *Limiter) AllowSession(iid string, now time.Time) (bool, time.Duration) 
 		l.sessionWindows[iid] = w
 	}
 	if w.count >= l.sessions {
-		return false, time.Unix((minute+1)*60, 0).Sub(now)
+		return SessionsLimit, time.Unix((minute+1)*60, 0).Sub(now)
 	}
 	w.count++
-	return true, 0
+	return "", 0
 }

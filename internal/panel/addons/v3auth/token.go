@@ -71,6 +71,6 @@ type TokenService interface {
 // epoch rather than by token (§4.6, §6.5); a false answer is 429 rate_limited with
 // Retry-After of wait.
 type RateLimiter interface {
-	Allow(iid string, epoch int64, mutating bool, now time.Time) (ok bool, wait time.Duration)
-	AllowSession(iid string, now time.Time) (ok bool, wait time.Duration)
+	Allow(iid string, epoch int64, mutating bool, now time.Time) (refused string, wait time.Duration)
+	AllowSession(iid string, now time.Time) (refused string, wait time.Duration)
 }

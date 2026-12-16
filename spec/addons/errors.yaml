@@ -289,8 +289,8 @@ errors:
     retry: true
     text: {ru: "Бюджет исчерпан", en: "Budget exhausted"}
     hint:
-      ru: "Бюджет {budget} на это окно исчерпан и откроется после Retry-After. Поднять его может админ"
-      en: "The {budget} budget for this window is used up and reopens after Retry-After. The admin can raise it"
+      ru: "Бюджет {budget} исчерпан. Окно (429) откроется после Retry-After, предел или список (403) меняет только админ"
+      en: "The {budget} budget is used up. A window (429) reopens after Retry-After; a cap or a list (403) only the admin can change"
     refs: ["§4.6"]
 
   # --- bot holder, chats and messages ---

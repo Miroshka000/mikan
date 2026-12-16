@@ -11,29 +11,29 @@ func TestLimiterCountsByInstallationAndSecond(t *testing.T) {
 	l := NewLimiter()
 	now := time.Unix(1_800_000_000, 250_000_000)
 	for i := range 5 {
-		if ok, _ := l.Allow("a", 1, true, now); !ok {
-			t.Fatalf("mutation %d refused", i)
+		if limit, _ := l.Allow("a", 1, true, now); limit != "" {
+			t.Fatalf("mutation %d refused by %s", i, limit)
 		}
 	}
-	ok, wait := l.Allow("a", 1, true, now)
-	if ok || wait != 750*time.Millisecond {
-		t.Fatalf("6th mutation: %v, wait %v", ok, wait)
+	limit, wait := l.Allow("a", 1, true, now)
+	if limit != budgetMutations || wait != 750*time.Millisecond {
+		t.Fatalf("6th mutation: %q, wait %v", limit, wait)
 	}
 	for i := range 15 {
-		if ok, _ := l.Allow("a", 1, false, now); !ok {
-			t.Fatalf("read %d refused", i)
+		if limit, _ := l.Allow("a", 1, false, now); limit != "" {
+			t.Fatalf("read %d refused by %s", i, limit)
 		}
 	}
-	if ok, _ := l.Allow("a", 1, false, now); ok {
-		t.Fatal("21st request in a second let through")
+	if limit, _ := l.Allow("a", 1, false, now); limit != budgetRPS {
+		t.Fatalf("21st request in a second: %q, want %s", limit, budgetRPS)
 	}
-	if ok, _ := l.Allow("b", 1, false, now); !ok {
+	if limit, _ := l.Allow("b", 1, false, now); limit != "" {
 		t.Fatal("another installation shares the count")
 	}
-	if ok, _ := l.Allow("a", 1, false, now.Add(time.Second)); !ok {
+	if limit, _ := l.Allow("a", 1, false, now.Add(time.Second)); limit != "" {
 		t.Fatal("the next second is still refused")
 	}
-	if ok, _ := l.Allow("a", 2, true, now.Add(time.Second)); !ok {
+	if limit, _ := l.Allow("a", 2, true, now.Add(time.Second)); limit != "" {
 		t.Fatal("a new epoch does not start the count over")
 	}
 }
@@ -42,18 +42,18 @@ func TestLimiterSessionsPerMinute(t *testing.T) {
 	l := NewLimiter()
 	now := time.Unix(1_800_000_030, 0)
 	for i := range SessionsPerMinute {
-		if ok, _ := l.AllowSession("a", now); !ok {
+		if limit, _ := l.AllowSession("a", now); limit != "" {
 			t.Fatalf("session %d refused", i)
 		}
 	}
-	ok, wait := l.AllowSession("a", now)
-	if ok || wait != 30*time.Second {
-		t.Fatalf("7th session: %v, wait %v", ok, wait)
+	limit, wait := l.AllowSession("a", now)
+	if limit != SessionsLimit || wait != 30*time.Second {
+		t.Fatalf("7th session: %q, wait %v", limit, wait)
 	}
-	if ok, _ := l.AllowSession("b", now); !ok {
+	if limit, _ := l.AllowSession("b", now); limit != "" {
 		t.Fatal("another installation shares the sessions")
 	}
-	if ok, _ := l.AllowSession("a", now.Add(30*time.Second)); !ok {
+	if limit, _ := l.AllowSession("a", now.Add(30*time.Second)); limit != "" {
 		t.Fatal("the next minute is still refused")
 	}
 }

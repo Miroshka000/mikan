@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -65,11 +66,14 @@ func (f *fakeTokens) RevokeInstall(context.Context, string) (int64, error) { ret
 
 type fakeLimits struct{ deny bool }
 
-func (f *fakeLimits) Allow(string, int64, bool, time.Time) (bool, time.Duration) {
-	return !f.deny, 1500 * time.Millisecond
+func (f *fakeLimits) Allow(string, int64, bool, time.Time) (string, time.Duration) {
+	if f.deny {
+		return "rps", 1500 * time.Millisecond
+	}
+	return "", 0
 }
 
-func (f *fakeLimits) AllowSession(string, time.Time) (bool, time.Duration) { return true, 0 }
+func (f *fakeLimits) AllowSession(string, time.Time) (string, time.Duration) { return "", 0 }
 
 // fakeObjects: the user "7" is the installation's own, any other matches nothing.
 type fakeObjects struct{ calls int }
@@ -189,9 +193,13 @@ type addonAnswer struct {
 	status     int
 	detail     string
 	value      string
+	hint       string
 	retryAfter string
 	body       string
 }
+
+// unfilledHint is a {name} the panel should have filled from errors[0].value.
+var unfilledHint = regexp.MustCompile(`(?:^|[^{])\{[a-z_]+\}`)
 
 // call sends a request; headers go in pairs of name and value.
 func call(h http.Handler, method, path, body string, headers ...string) addonAnswer {
@@ -207,7 +215,7 @@ func call(h http.Handler, method, path, body string, headers ...string) addonAns
 	raw, _ := io.ReadAll(rec.Body)
 	var p v3auth.Problem
 	_ = json.Unmarshal(raw, &p)
-	a := addonAnswer{status: rec.Code, detail: p.Detail, retryAfter: rec.Header().Get("Retry-After"), body: string(raw)}
+	a := addonAnswer{status: rec.Code, detail: p.Detail, hint: p.Hint, retryAfter: rec.Header().Get("Retry-After"), body: string(raw)}
 	if len(p.Errors) > 0 {
 		a.value, _ = p.Errors[0].Value.(string)
 	}
@@ -218,6 +226,9 @@ func expect(t *testing.T, name string, got addonAnswer, status int, detail strin
 	t.Helper()
 	if got.status != status || got.detail != detail {
 		t.Errorf("%s: %d %q, want %d %q (%s)", name, got.status, got.detail, status, detail, got.body)
+	}
+	if unfilledHint.MatchString(got.hint) {
+		t.Errorf("%s: the hint keeps its placeholder: %q", name, got.hint)
 	}
 }
 

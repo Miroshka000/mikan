@@ -579,7 +579,7 @@ func (w *panelWriter) writeErrors(f addonspec.ErrorsFile) error {
 		if err != nil {
 			return fmt.Errorf("%s hint: %w", code, err)
 		}
-		fmt.Fprintf(&w.b, "\t%q: {Code: %q, Status: %d,\n\t\tText: %s,\n\t\tHint: %s},\n", code, code, e.Status, text, hint)
+		fmt.Fprintf(&w.b, "\t%q: {Code: %q, Status: %d, Value: %q,\n\t\tText: %s,\n\t\tHint: %s},\n", code, code, e.Status, e.Value, text, hint)
 	}
 	w.b.WriteString("}\n")
 	return nil
@@ -733,6 +733,7 @@ type Budget struct {
 type ErrorCode struct {
 	Code       string
 	Status     int
+	Value      string // what errors[0].value carries; it fills the hint's {Value}
 	Text, Hint Text
 }
 `

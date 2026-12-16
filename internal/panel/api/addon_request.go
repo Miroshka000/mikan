@@ -43,8 +43,10 @@ func (h *handlers) addonRequest(ctx huma.Context, next func(huma.Context)) {
 		h.addonFail(ctx, "addon token", err)
 		return
 	}
-	if ok, wait := h.d.AddonGate.Limits.Allow(p.IID, p.Epoch, mutates(ctx.Operation().Method), h.d.Now()); !ok {
-		h.addonRefuse(ctx, v3auth.NewProblem(addonauth.CodeRateLimited, addonLang(ctx)), wait)
+	if limit, wait := h.d.AddonGate.Limits.Allow(p.IID, p.Epoch, mutates(ctx.Operation().Method), h.d.Now()); limit != "" {
+		refusal := v3auth.NewProblem(addonauth.CodeRateLimited, addonLang(ctx))
+		refusal.Errors = []*huma.ErrorDetail{{Message: string(addonauth.CodeRateLimited), Value: limit}}
+		h.addonRefuse(ctx, refusal, wait)
 		return
 	}
 	h.addonCall(ctx, next, p)

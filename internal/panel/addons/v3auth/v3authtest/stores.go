@@ -218,16 +218,20 @@ func (l *Limiter) Deny(wait time.Duration) {
 	l.deny = wait
 }
 
-func (l *Limiter) Allow(string, int64, bool, time.Time) (bool, time.Duration) {
-	return l.answer()
+func (l *Limiter) Allow(string, int64, bool, time.Time) (string, time.Duration) {
+	return l.answer("rps")
 }
 
-func (l *Limiter) AllowSession(string, time.Time) (bool, time.Duration) {
-	return l.answer()
+func (l *Limiter) AllowSession(string, time.Time) (string, time.Duration) {
+	return l.answer(v3auth.SessionsLimit)
 }
 
-func (l *Limiter) answer() (bool, time.Duration) {
+// answer refuses past limit while Deny holds a wait.
+func (l *Limiter) answer(limit string) (string, time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.deny == 0, l.deny
+	if l.deny == 0 {
+		return "", 0
+	}
+	return limit, l.deny
 }

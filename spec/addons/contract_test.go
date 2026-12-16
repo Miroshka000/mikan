@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -526,6 +527,26 @@ func TestErrors(t *testing.T) {
 	for _, r := range refs {
 		if !seen[r] {
 			t.Errorf("bot_methods.yaml: error %q is not in errors.yaml", r)
+		}
+	}
+}
+
+// hintPlaceholder is a {name} of a hint, filled from errors[0].value; {{…}} is text the author
+// writes as it is, such as the {{mikan:import:<app>}} placeholder of bot links.
+var hintPlaceholder = regexp.MustCompile(`(?:^|[^{])\{([a-z_]+)\}`)
+
+// A hint names only what errors[0].value carries (value), so the panel can fill it: any other
+// placeholder would reach the author as it is.
+func TestErrorHintPlaceholders(t *testing.T) {
+	c := load(t)
+	for _, code := range c.Errors.Errors.Keys {
+		e := c.Errors.Errors.Items[code]
+		for lang, hint := range e.Hint {
+			for _, m := range hintPlaceholder.FindAllStringSubmatch(hint, -1) {
+				if m[1] != e.Value {
+					t.Errorf("errors.yaml %s: the %s hint has {%s}, errors[0].value is %q", code, lang, m[1], e.Value)
+				}
+			}
 		}
 	}
 }
