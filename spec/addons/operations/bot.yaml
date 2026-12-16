@@ -1,0 +1,209 @@
+# Операции части API «bot» (аддоны, оплата, Telegram, вебхуки): область или «никогда».
+# Правила: спецификация аддонов v3, §4.3, §4.7, §6.2, §6.3, §6.7, §9.1.
+format: 1
+area: bot
+operations:
+  - op: list-addon-sources
+    method: GET
+    path: /api/v1/addon-sources
+    never: platform
+  - op: add-addon-source
+    method: POST
+    path: /api/v1/addon-sources
+    never: platform
+  - op: delete-addon-source
+    method: DELETE
+    path: /api/v1/addon-sources/{id}
+    never: platform
+  - op: refresh-addon-source
+    method: POST
+    path: /api/v1/addon-sources/{id}/refresh
+    never: platform
+  - op: get-addon-storage
+    method: GET
+    path: /api/v1/addon-storage
+    never: platform
+  - op: set-addon-storage
+    method: PUT
+    path: /api/v1/addon-storage
+    never: platform
+  - op: list-addons
+    method: GET
+    path: /api/v1/addons
+    never: money
+    note: платёжные адаптеры /addons* (§6.3, «Деньги»)
+  - op: update-addon
+    method: PATCH
+    path: /api/v1/addons/{id}
+    never: money
+    note: платёжные адаптеры /addons* (§6.3, «Деньги»)
+  - op: install-addon
+    method: POST
+    path: /api/v1/addons/{id}/install
+    never: money
+    note: платёжные адаптеры /addons* (§6.3, «Деньги»)
+  - op: remove-addon
+    method: POST
+    path: /api/v1/addons/{id}/remove
+    never: money
+    note: платёжные адаптеры /addons* (§6.3, «Деньги»)
+  - op: get-addon-page
+    method: GET
+    path: /api/v1/addons/{id}/ui
+    never: platform
+    note: /addons/{id}/ui* стоит в группе «Аддоны, бот, вебхуки», а не среди платёжных адаптеров (§6.3)
+  - op: call-addon-page
+    method: POST
+    path: /api/v1/addons/{id}/ui/rpc
+    never: platform
+    note: /addons/{id}/ui* стоит в группе «Аддоны, бот, вебхуки», а не среди платёжных адаптеров (§6.3)
+  - op: get-balance
+    method: GET
+    path: /api/v1/balances/{tg_id}
+    scope: balance:read
+    object: {from: path, name: tg_id, resource: account}
+    fields: [pii]
+    note: "tg_id в пути — pii (§9.1): операция принимается только при balance:read с fields: [pii], иначе 403 scope_denied. tg_id вне селектора — тот же 403 object_denied, без различия между «нет такого» и «нет доступа»: иначе перебор tg_id показал бы, кто клиент сервиса (К1). Без pii баланс читается только через GET /accounts/{account}/balance (accounts:read, §16.9.3). Селектор own для баланса не применяется: 403 object_denied"
+  - op: adjust-balance
+    method: POST
+    path: /api/v1/balances/{tg_id}/adjust
+    never: money
+  - op: list-marketplace
+    method: GET
+    path: /api/v1/marketplace
+    never: platform
+  - op: install-external-addon
+    method: POST
+    path: /api/v1/marketplace/external
+    never: platform
+  - op: install-marketplace
+    method: POST
+    path: /api/v1/marketplace/{id}/install
+    never: platform
+  - op: remove-marketplace
+    method: POST
+    path: /api/v1/marketplace/{id}/remove
+    never: platform
+  - op: list-payments
+    method: GET
+    path: /api/v1/payments
+    scope: billing.payments:read
+    fields: [pii]
+    note: в элементах tg_id, tg_username и user_name (pii); totals за 30 дней сейчас считаются по всем платежам, поэтому при own и segment их нужно фильтровать в SQL или не отдавать; фильтр user_id — тоже через селектор в SQL (§4.7)
+  - op: get-payment-settings
+    method: GET
+    path: /api/v1/payments/settings
+    never: money
+  - op: update-payment-settings
+    method: PATCH
+    path: /api/v1/payments/settings
+    never: money
+  - op: refund-payment
+    method: POST
+    path: /api/v1/payments/{id}/refund
+    never: money
+  - op: mark-payment-refunded
+    method: POST
+    path: /api/v1/payments/{id}/refunded-by-hand
+    never: money
+  - op: get-telegram
+    method: GET
+    path: /api/v1/telegram
+    never: platform
+    note: в §6.3 явно нет, решено строже. Ответ отдаёт mini_app_url (§6.4 запрещает), адрес прокси бота, настройки алертов админа и признаки токена; держатель читает настройки через GET /api/v1/bot/config по bot:holder (§8.2)
+  - op: update-telegram
+    method: PATCH
+    path: /api/v1/telegram
+    never: platform
+  - op: get-telegram-backup
+    method: GET
+    path: /api/v1/telegram/backup
+    never: data_dump
+  - op: update-telegram-backup
+    method: PATCH
+    path: /api/v1/telegram/backup
+    never: data_dump
+  - op: send-telegram-backup
+    method: POST
+    path: /api/v1/telegram/backup/send
+    never: data_dump
+  - op: get-bot-addon
+    method: GET
+    path: /api/v1/telegram/bot-addon
+    never: platform
+  - op: set-bot-addon
+    method: PUT
+    path: /api/v1/telegram/bot-addon
+    never: platform
+  - op: telegram-broadcast
+    method: POST
+    path: /api/v1/telegram/broadcast
+    never: platform
+    note: рассылка для аддонов — отдельная точка bot:broadcast (ф.2, §8.4)
+  - op: telegram-infrastructure-disconnect
+    method: DELETE
+    path: /api/v1/telegram/infrastructure/connect
+    never: platform
+  - op: telegram-infrastructure-connect
+    method: POST
+    path: /api/v1/telegram/infrastructure/connect
+    never: platform
+  - op: telegram-preview
+    method: POST
+    path: /api/v1/telegram/preview
+    scope: service:read
+    note: чистая функция tgbot.Render без состояния и сети; POST без побочных действий, поэтому без Idempotency-Key. В §6.3 нет; если область не нужна (Render уходит в общий пакет, §16.3), можно перевести в never platform
+  - op: list-topups
+    method: GET
+    path: /api/v1/topups
+    scope: billing.topups:read
+    fields: [pii]
+    note: в элементах tg_id и tg_username (pii); счётчик pending сейчас по всем заявкам, при own и segment его нужно считать по фильтру в SQL
+  - op: decide-topup
+    method: POST
+    path: /api/v1/topups/{id}/decide
+    never: money
+  - op: get-topup-photo
+    method: GET
+    path: /api/v1/topups/{id}/photo
+    never: money
+  - op: unlink-telegram
+    method: DELETE
+    path: /api/v1/users/{id}/telegram
+    never: platform
+    note: в §6.3 явно нет, решено строже. Отвязка админом без «Да» владельца обходила бы подтверждение §8.5; аддону — POST /api/v1/users/{id}/unlink по accounts:link. Точной причины в §6.3 нет, platform выбрана как ближайшая
+  - op: list-webhooks
+    method: GET
+    path: /api/v1/webhooks
+    never: platform
+  - op: create-webhook
+    method: POST
+    path: /api/v1/webhooks
+    never: egress_bypass
+  - op: list-webhook-events
+    method: GET
+    path: /api/v1/webhooks/events
+    never: platform
+  - op: delete-webhook
+    method: DELETE
+    path: /api/v1/webhooks/{id}
+    never: platform
+  - op: update-webhook
+    method: PATCH
+    path: /api/v1/webhooks/{id}
+    never: platform
+    note: >-
+      причина по §6.3 и never.yaml: /webhooks* — platform, egress_bypass только у POST /webhooks и /test.
+      PATCH меняет url и allow_local, то есть по сути это тот же запрос панели по адресу из ввода
+  - op: list-webhook-deliveries
+    method: GET
+    path: /api/v1/webhooks/{id}/deliveries
+    never: platform
+  - op: rotate-webhook-secret
+    method: POST
+    path: /api/v1/webhooks/{id}/secret
+    never: platform
+  - op: test-webhook
+    method: POST
+    path: /api/v1/webhooks/{id}/test
+    never: egress_bypass

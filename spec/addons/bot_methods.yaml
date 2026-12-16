@@ -1,0 +1,635 @@
+# Методы Bot API для держателя бота (bot:holder) через прокси панели: §8.2, §8.3, §6.6.
+# Закрытый список: метод или параметр вне файла — 403 bot_method_denied. Из файла генерируется код прокси.
+format: 1
+since: "3.0"
+scope: bot:holder
+endpoint: "/bot<n>:mbt_…/<method>"   # на слушателе аддонов; токен бота и polling остаются у панели
+
+# Отказ прокси — в формате Bot API: «любой фреймворк работает без доработок» (§8.2), а ответ
+# RFC 9457 aiogram и grammY разобрать не могут. Коды и статусы — из errors.yaml (§6.6).
+error_format:
+  ru: "Прокси отвечает на отказ в формате Bot API: ok false, error_code — статус HTTP, description — код ошибки, двоеточие и подсказка. Код — первое слово description. При 429 есть parameters.retry_after в секундах. Формат RFC 9457 — только у операций /api/v1"
+  en: "The proxy answers a refusal in the Bot API shape: ok false, error_code is the HTTP status, description is the error code, a colon and the hint. The code is the first word of description. A 429 carries parameters.retry_after in seconds. RFC 9457 is for /api/v1 operations only"
+  example: {ok: false, error_code: 403, description: "chat_denied: chat_id не из личных чатов бота и не из выданных чатов"}
+
+# Куда метод может писать. Поле chats есть у каждого метода: [contacts] или [contacts, granted].
+# granted стоит только у отправки, правки и удаления своих сообщений. У методов без адресата
+# (getMe, getUpdates, команды, кнопка меню) стоит [contacts]: они работают только в мире личных
+# чатов держателя, а параметра chat_id у них нет.
+chats:
+  contacts:
+    ru: "личный чат аккаунта из tg_chats, то есть писавшего боту"
+    chat_types: [private]
+  granted:
+    ru: "чат или канал, который админ выдал этой установке на странице аддона (bot:chats, §8.9)"
+    scope: bot:chats
+    chat_types: [group, supergroup, channel]
+    since: "3.0"
+  closed:
+    ru: "закрыты всегда, даже если аккаунт писал боту: чат инфраструктурного админа, чаты и темы алертов панели (§8.8)"
+    error: chat_denied
+
+# Порядок проверок прокси. Первый отказ — ответ; Telegram вызов не получает.
+checks:
+  - {step: method, ru: "метода нет в methods (в том числе он в never)", error: bot_method_denied}
+  - {step: param, ru: "параметра нет в params метода или он в denied_params", error: bot_method_denied}
+  - {step: chat, ru: "chat_id не число, не из chats метода, закрытый чат; @username — всегда отказ, в том числе у выданного канала", error: chat_denied}
+  - {step: thread, ru: "выдана тема форума, а message_thread_id нет или он другой", error: chat_denied}
+  - {step: rules, ru: "правила параметров: callback_data с «~», reply_parameters, message_id вне учёта, медиа панели", error: bot_method_denied}
+  - {step: placeholders, ru: "плейсхолдер чужой подписки, не на своём месте или с данными подписчика в выданном чате", error: placeholder_denied}
+  - {step: links, ru: "ссылка на хост вне списка §8.3 или схема клиентского приложения", error: link_host_denied}
+  - {step: length, ru: "после подстановки текст длиннее предела Telegram", error: message_too_long}
+
+# Учёт сообщений панели: на нём держатся правка, удаление, ответы и вымарывание контекста.
+ledger:
+  own:
+    ru: "сообщения, которые эта установка отправила через прокси: чат и message_id из ответа Telegram"
+  incoming:
+    ru: "входящие сообщения личных чатов, которые панель отдала этому держателю в getUpdates"
+  incoming_delete_window: 48h      # «чистый чат» официального бота (tgbot/config.go:22, 92)
+  granted_after_revoke: "после отзыва выданного чата в нём ничего: ни правки, ни удаления"
+  migrate_to_chat_id: "панель на новый id не переходит: выдача снимается, админ видит причину и выдаёт чат заново"
+
+# Параметры, запрещённые у всех методов, с причиной для документации.
+denied_params:
+  allow_paid_broadcast: "платная рассылка: 0,1 Stars с баланса бота за сообщение"
+  business_connection_id: "бизнес-аккаунты: чужие чаты от имени владельца аккаунта"
+  direct_messages_topic_id: "личные сообщения канала: вне контактов и выданных чатов"
+  suggested_post_parameters: "предложенные посты канала: платные, вне выданных чатов"
+  inline_message_id: "inline-режим закрыт: answerInlineQuery в never"
+
+# Правила параметров. Методы ссылаются на них по имени.
+rules:
+  chat:
+    type: integer
+    ru: "только число; @username — 403 chat_denied; чат из chats метода"
+  thread:
+    type: integer
+    ru: "у выданной темы форума обязателен и равен ей; у выданного чата без темы и в личном чате — как есть"
+  text:
+    type: string
+    max: 4096
+    links: true
+    placeholders: [sub_link, happ_link, import]
+    ru: "все URL текста и разметки проверяются по §8.3, включая голый текст; плейсхолдер — отдельный токен вне сущностей url и text_link"
+  caption:
+    type: string
+    max: 1024
+    links: true
+    placeholders: [sub_link, happ_link, import]
+    ru: "как text, предел подписи"
+  parse_mode:
+    type: string
+    enum: [HTML, MarkdownV2, Markdown]
+    ru: "по нему панель экранирует подставленное значение"
+  entities:
+    type: array
+    links: true
+    custom_emoji: allowed
+    ru: "сущности url и text_link проверяются по §8.3; после подстановки offset и length пересчитываются в UTF-16. custom_emoji (и тег tg-emoji в HTML) проходит как есть: ссылок он не несёт, а показать его Telegram даёт только боту с купленным именем"
+  link_preview:
+    type: object
+    fields:
+      is_disabled: flag
+      url: link
+      prefer_small_media: flag
+      prefer_large_media: flag
+      show_above_text: flag
+    ru: "url проверяется по §8.3; в сообщении с подстановкой панель сама ставит is_disabled = true"
+  flag:
+    type: boolean
+    ru: "true или false, передаётся как есть"
+  plain:
+    type: scalar
+    ru: "число или строка без ссылок, передаётся как есть"
+  effect:
+    type: string
+    ru: "message_effect_id; Telegram принимает его только в личных чатах"
+  reply:
+    type: object
+    fields:
+      message_id: reply_message
+      allow_sending_without_reply: flag
+    denied:
+      chat_id: "отдал бы чужое сообщение в external_reply"
+      quote: "по отказу Telegram текст чужой ссылки подбирался бы посимвольно"
+      quote_parse_mode: "часть quote"
+      quote_entities: "часть quote"
+      quote_position: "часть quote"
+      checklist_task_id: "чек-листы бизнес-аккаунтов"
+    ru: "reply_parameters; поля вне списка — 403 bot_method_denied"
+  reply_message:
+    type: integer
+    ledger:
+      contacts: [own, incoming]
+      granted: [own]
+    ru: "своё сообщение этой установки или входящее личное, которое панель отдала этому держателю; в выданном чате — только своё"
+  own_message:
+    type: integer
+    ledger: {contacts: [own], granted: [own]}
+    ru: "только своё сообщение этой установки: чужие Telegram и сам править не даёт"
+  deletable_message:
+    type: integer
+    ledger:
+      contacts: [own, incoming]
+      granted: [own]
+    ru: "своё без срока; входящее личное не старше 48 часов; в выданном чате — только своё"
+  deletable_messages:
+    type: array
+    items: deletable_message
+    min: 1
+    max: 100
+  pinnable_message:
+    type: integer
+    ledger: {contacts: [own, incoming]}
+  markup:
+    type: object
+    ru: "клавиатура; в выданном чате — только inline_keyboard с url, callback_data и copy_text"
+    inline_keyboard:
+      fields:
+        text: plain
+        url: {rule: link, placeholders_whole: [sub_link, import]}
+        callback_data: {type: string, max_bytes: 64, deny_prefix: "~", ru: "префикс «~» ставит только панель (§8.1, §8.5)"}
+        web_app: {fields: {url: mini_app_url}}
+        login_url:
+          fields:
+            url: {rule: link, hosts: [panel], ru: "только домены панели"}
+            forward_text: plain
+            bot_username: {type: string, ru: "только бот сервиса"}
+            request_write_access: flag
+        copy_text: {fields: {text: {type: string, max: 256, placeholders: [sub_link, happ_link]}}}
+      denied:
+        icon_custom_emoji_id: "вне закрытого списка полей кнопки 3.0; откроется только новой версией протокола с записью в истории изменений"
+        style: "вне закрытого списка полей кнопки 3.0"
+        pay: "оплату ведёт панель; sendInvoice в never"
+        callback_game: "игры не поддерживаются"
+        switch_inline_query: "inline-режим закрыт"
+        switch_inline_query_current_chat: "inline-режим закрыт"
+        switch_inline_query_chosen_chat: "inline-режим закрыт"
+    keyboard:
+      fields:
+        text: plain
+        web_app: {fields: {url: mini_app_url}}
+      options: [is_persistent, resize_keyboard, one_time_keyboard, input_field_placeholder, selective]
+      denied:
+        icon_custom_emoji_id: "вне закрытого списка полей кнопки 3.0"
+        style: "вне закрытого списка полей кнопки 3.0"
+        request_contact: "телефон подписчика мимо областей и согласия"
+        request_location: "геопозиция подписчика мимо областей и согласия"
+        request_users: "id других аккаунтов мимо областей"
+        request_chat: "id чатов мимо bot:chats"
+        request_poll: "опросы не в списке методов"
+    remove_keyboard: {fields: [remove_keyboard, selective]}
+    force_reply: {fields: [force_reply, input_field_placeholder, selective]}
+  link:
+    type: string
+    ru: "URL по §8.3: домены панели, хосты contributes.bot.links и одобренных настроек, адреса из настроек бота, точный pay_url своего счёта, t.me на бота сервиса, поддержку и выданные чаты; схемы клиентских приложений — 403"
+  mini_app_url:
+    type: string
+    placeholders_whole: [mini_app, miniapp]
+    ru: "только {{mikan:mini_app[#<фрагмент>]}} или {{mikan:miniapp:<page>}} целиком"
+  media:
+    type: input_file
+    accepts: [file_id, url, upload]
+    ru: "file_id — по правилу file_id; URL проверяется по §8.3: Telegram скачивает его сам, мимо egress; файл — по правилу upload"
+  photo_media:
+    type: input_file
+    accepts: [file_id, url, upload, placeholder]
+    placeholders_whole: [sub_qr]
+    ru: "как media; вместо фото можно {{mikan:sub_qr[:<user>]}}, QR рисует панель"
+  thumbnail:
+    type: input_file
+    accepts: [upload, url]
+    ru: "URL проверяется по §8.3; файл — по правилу upload"
+  input_media:
+    type: object
+    ru: "InputMedia*: media по правилу media (у photo — photo_media), caption по caption, thumbnail по thumbnail"
+    types: [photo, video, animation, audio, document]
+  media_group:
+    type: array
+    items: input_media
+    min: 2
+    max: 10
+  callback_query:
+    type: string
+    ru: "id нажатия из апдейта, который панель отдала этому держателю; нажатия кнопок «~» панель не отдаёт"
+  callback_url:
+    type: string
+    ru: "только t.me на бота сервиса"
+  commands:
+    type: array
+    ru: "панель сливает команды держателя с командами core; конфликт решается в пользу core"
+  command_scope:
+    type: object
+    enum_type: [default]
+    ru: "только область по умолчанию или без scope"
+  menu_button:
+    type: object
+    types:
+      web_app: {fields: {text: plain, web_app: {fields: {url: mini_app_url}}}}
+      commands: {}
+      default: {}
+    ru: "кнопка Mini App — только плейсхолдером; commands и default ссылок не несут"
+  file_id:
+    type: string
+    ru: "file_id файла этого бота: бот один, поэтому file_id из любого ответа годится для любого чата. Медиа панели (QR) приходят без file_id, а их file_id дают 403 bot_method_denied"
+  upload:
+    type: multipart
+    max_bytes: 52428800
+    photo_max_bytes: 10485760
+    ru: "файл частью multipart/form-data. В media у InputMedia и в thumbnail файл задаётся ссылкой attach://<имя части> на часть того же запроса; ссылка без части и часть без ссылки — 403 bot_method_denied. Пределы как у Bot API; больший файл Telegram отклоняет своей ошибкой, и прокси передаёт её держателю. Содержимое файла панель не проверяет"
+  updates_offset:
+    type: integer
+    ru: "подтверждает все апдейты с меньшим update_id"
+  updates_limit:
+    type: integer
+    min: 1
+    max: 100
+  updates_timeout:
+    type: integer
+    ru: "секунды, панель урезает до своего предела long poll"
+  allowed_updates:
+    type: array
+    ru: "типы апдейтов; панель всё равно отдаёт только личные апдейты держателя"
+
+# Группы параметров, общие для отправки.
+param_groups:
+  send:
+    chat_id: chat
+    message_thread_id: thread
+    disable_notification: flag
+    protect_content: flag
+    message_effect_id: effect
+    reply_parameters: reply
+    reply_markup: markup
+  caption:
+    caption: caption
+    parse_mode: parse_mode
+    caption_entities: entities
+    show_caption_above_media: flag
+
+# Как вызов уходит: queued — через outbox панели по лимитам Telegram; direct — сразу;
+# local — панель отвечает сама и в Telegram не ходит.
+# message: true — вызов создаёт сообщение; вне взаимодействия и не в ответ на уведомление
+# оно тратит messages_per_day (§4.6, §8.2).
+methods:
+  getUpdates:
+    chats: [contacts]
+    call: local
+    params:
+      offset: updates_offset
+      limit: updates_limit
+      timeout: updates_timeout
+      allowed_updates: allowed_updates
+    ru: "только апдейты после начала гранта bot:holder и после переключения слота на эту установку; без перехваченных панелью, без направленных другим аддонам и без чата инфраструктурного админа (§8.2)"
+  getMe:
+    chats: [contacts]
+    call: direct
+    params: {}
+  deleteWebhook:
+    chats: [contacts]
+    call: local
+    params:
+      drop_pending_updates: flag
+    ru: "фреймворки зовут его перед polling: панель отвечает true сама; вебхук бота не трогается, drop_pending_updates подтверждает только буфер этого держателя"
+
+  sendMessage:
+    chats: [contacts, granted]
+    call: queued
+    message: true
+    groups: [send]
+    params:
+      text: text
+      parse_mode: parse_mode
+      entities: entities
+      link_preview_options: link_preview
+  sendPhoto:
+    chats: [contacts, granted]
+    call: queued
+    message: true
+    groups: [send, caption]
+    params:
+      photo: photo_media
+      has_spoiler: flag
+  sendDocument:
+    chats: [contacts, granted]
+    call: queued
+    message: true
+    groups: [send, caption]
+    params:
+      document: media
+      thumbnail: thumbnail
+      disable_content_type_detection: flag
+  sendVideo:
+    chats: [contacts, granted]
+    call: queued
+    message: true
+    groups: [send, caption]
+    params:
+      video: media
+      duration: plain
+      width: plain
+      height: plain
+      thumbnail: thumbnail
+      cover: media
+      start_timestamp: plain
+      has_spoiler: flag
+      supports_streaming: flag
+  sendAnimation:
+    chats: [contacts, granted]
+    call: queued
+    message: true
+    groups: [send, caption]
+    params:
+      animation: media
+      duration: plain
+      width: plain
+      height: plain
+      thumbnail: thumbnail
+      has_spoiler: flag
+  sendAudio:
+    chats: [contacts, granted]
+    call: queued
+    message: true
+    groups: [send, caption]
+    params:
+      audio: media
+      duration: plain
+      performer: plain
+      title: plain
+      thumbnail: thumbnail
+  sendVoice:
+    chats: [contacts, granted]
+    call: queued
+    message: true
+    groups: [send, caption]
+    params:
+      voice: media
+      duration: plain
+  sendSticker:
+    chats: [contacts, granted]
+    call: queued
+    message: true
+    groups: [send]
+    params:
+      sticker: media
+      emoji: plain
+  sendLocation:
+    chats: [contacts, granted]
+    call: queued
+    message: true
+    groups: [send]
+    params:
+      latitude: plain
+      longitude: plain
+      horizontal_accuracy: plain
+      live_period: plain
+      heading: plain
+      proximity_alert_radius: plain
+  sendMediaGroup:
+    chats: [contacts, granted]
+    call: queued
+    message: true
+    params:
+      chat_id: chat
+      message_thread_id: thread
+      media: media_group
+      disable_notification: flag
+      protect_content: flag
+      message_effect_id: effect
+      reply_parameters: reply
+  sendChatAction:
+    chats: [contacts]
+    call: queued
+    params:
+      chat_id: chat
+      message_thread_id: thread
+      action: plain
+    ru: "сообщения не создаёт, поэтому в выданных чатах не нужен"
+
+  editMessageText:
+    chats: [contacts, granted]
+    call: queued
+    params:
+      chat_id: chat
+      message_id: own_message
+      text: text
+      parse_mode: parse_mode
+      entities: entities
+      link_preview_options: link_preview
+      reply_markup: markup
+  editMessageCaption:
+    chats: [contacts, granted]
+    call: queued
+    params:
+      chat_id: chat
+      message_id: own_message
+      caption: caption
+      parse_mode: parse_mode
+      caption_entities: entities
+      show_caption_above_media: flag
+      reply_markup: markup
+  editMessageMedia:
+    chats: [contacts, granted]
+    call: queued
+    params:
+      chat_id: chat
+      message_id: own_message
+      media: input_media
+      reply_markup: markup
+  editMessageReplyMarkup:
+    chats: [contacts, granted]
+    call: queued
+    params:
+      chat_id: chat
+      message_id: own_message
+      reply_markup: markup
+  deleteMessage:
+    chats: [contacts, granted]
+    call: queued
+    params:
+      chat_id: chat
+      message_id: deletable_message
+  deleteMessages:
+    chats: [contacts, granted]
+    call: queued
+    params:
+      chat_id: chat
+      message_ids: deletable_messages
+
+  pinChatMessage:
+    chats: [contacts]
+    call: queued
+    params:
+      chat_id: chat
+      message_id: pinnable_message
+      disable_notification: flag
+  unpinChatMessage:
+    chats: [contacts]
+    call: queued
+    params:
+      chat_id: chat
+      message_id: pinnable_message
+  answerCallbackQuery:
+    chats: [contacts]
+    call: direct
+    params:
+      callback_query_id: callback_query
+      text: plain
+      show_alert: flag
+      url: callback_url
+      cache_time: plain
+  getChat:
+    chats: [contacts]
+    call: direct
+    params:
+      chat_id: chat
+    response: redacted
+    ru: "только для контактов бота; ответ вымаран по значению (§8.3)"
+  getFile:
+    chats: [contacts]
+    call: direct
+    params:
+      file_id: file_id
+
+  setMyCommands:
+    chats: [contacts]
+    call: direct
+    params:
+      commands: commands
+      scope: command_scope
+      language_code: plain
+  getMyCommands:
+    chats: [contacts]
+    call: direct
+    params:
+      scope: command_scope
+      language_code: plain
+  deleteMyCommands:
+    chats: [contacts]
+    call: direct
+    params:
+      scope: command_scope
+      language_code: plain
+    ru: "удаляет команды держателя; команды core панель оставляет"
+  setChatMenuButton:
+    chats: [contacts]
+    call: direct
+    params:
+      menu_button: menu_button
+    ru: "без chat_id: кнопка одна для всех личных чатов"
+  getChatMenuButton:
+    chats: [contacts]
+    call: direct
+    params: {}
+
+# В выданном чате — только отправка, правка и удаление своих сообщений. Ниже — что там закрыто
+# явно (§8.2). Методы из methods с chats: [contacts] дают в выданном чате 403 chat_denied,
+# методы вне methods — 403 bot_method_denied в любом чате.
+granted_denied:
+  - getChat
+  - getChatMember
+  - getChatAdministrators
+  - getChatMemberCount
+  - createChatInviteLink
+  - exportChatInviteLink
+  - editChatInviteLink
+  - pinChatMessage
+  - unpinChatMessage
+  - "ban*"
+  - "restrict*"
+  - "promote*"
+  - "setChat*"
+  - leaveChat
+
+# Методы «никогда»: не входят в methods ни в одной версии 3.x без новой области и согласия.
+# Генератор проверяет, что never и methods не пересекаются.
+never:
+  payments:
+    reason: "платежи и Stars ведёт панель (§8.2): баланс бота и возвраты только у неё"
+    methods: [sendInvoice, createInvoiceLink, answerShippingQuery, answerPreCheckoutQuery,
+              refundStarPayment, getStarTransactions, getMyStarBalance, editUserStarSubscription, sendPaidMedia]
+  gifts:
+    reason: "тратят Stars с баланса бота"
+    methods: [sendGift, giftPremiumSubscription, convertGiftToStars, upgradeGift, transferGift]
+  webhook_and_session:
+    reason: "polling и токен бота остаются у панели; deleteWebhook панель отвечает сама (methods)"
+    methods: [setWebhook, logOut, close]
+  bot_profile:
+    reason: "имя и описание бота задаёт админ"
+    methods: [setMyName, setMyDescription, setMyShortDescription, setMyDefaultAdministratorRights]
+  chat_admin:
+    reason: "администрирование чатов; членство в канале даёт accounts:read, управление участниками выданного чата выйдет после релиза v3 (§8.1)"
+    methods: [getChatMember, getChatAdministrators, getChatMemberCount,
+              banChatMember, unbanChatMember, banChatSenderChat, unbanChatSenderChat,
+              restrictChatMember, promoteChatMember, setChatAdministratorCustomTitle,
+              setChatPermissions, setChatPhoto, deleteChatPhoto, setChatTitle, setChatDescription,
+              setChatStickerSet, deleteChatStickerSet, unpinAllChatMessages, leaveChat,
+              approveChatJoinRequest, declineChatJoinRequest,
+              exportChatInviteLink, createChatInviteLink, editChatInviteLink, revokeChatInviteLink,
+              createChatSubscriptionInviteLink, editChatSubscriptionInviteLink,
+              createForumTopic, editForumTopic, closeForumTopic, reopenForumTopic, deleteForumTopic,
+              unpinAllForumTopicMessages, editGeneralForumTopic, closeGeneralForumTopic,
+              reopenGeneralForumTopic, hideGeneralForumTopic, unhideGeneralForumTopic,
+              unpinAllGeneralForumTopicMessages]
+  inline:
+    reason: "ответы inline и Web App уходят мимо проверки чатов и ссылок"
+    methods: [answerInlineQuery, savePreparedInlineMessage, answerWebAppQuery]
+  forward_and_copy:
+    reason: "перенесли бы сообщения мимо учёта панели и вымарывания эха"
+    methods: [forwardMessage, forwardMessages, copyMessage, copyMessages]
+  business:
+    reason: "бизнес-аккаунты: business_connection_id запрещён"
+    methods: [getBusinessConnection, readBusinessMessage, deleteBusinessMessages, postStory, editStory, deleteStory]
+
+# Что панель делает с ответами Telegram и апдейтами, прежде чем отдать их держателю (§8.2, §8.3).
+redaction:
+  echo:
+    ru: "подставленные значения и адреса и токены всех подписок (по шаблону) заменяются исходным плейсхолдером, сущности пересчитываются обратно"
+    values: [substituted_placeholders, subscription_urls, subscription_tokens]
+    paths:
+      - text
+      - caption
+      - reply_markup
+      - quote
+      - external_reply
+      - forward_origin
+      - reply_to_message
+      - pinned_message
+      - inline_query.query
+      - web_app_data
+      - getChat.result
+  panel_media:
+    ru: "медиа, нарисованные панелью (QR), приходят без file_id и file_unique_id, с маркером; send*, editMessageMedia и getFile с ними — 403"
+    strip: [file_id, file_unique_id]
+    marker: mikan_media
+  reply_context:
+    ru: "reply_to_message, external_reply и quote остаются, только если исходное сообщение есть в учёте этой установки; иначе панель их убирает"
+    fields: [reply_to_message, external_reply, quote]
+    keep_if_ledger: [own, incoming]
+
+# Апдейты getUpdates (§8.2).
+updates:
+  chat_types: [private]            # ф.1: апдейты выданных чатов идут аддонам с ф.2 (§8.1)
+  intercepted_by_panel:
+    - "платежи Stars: pre_checkout_query и successful_payment"
+    - "/start <код> с живым кодом привязки и сообщение с адресом подписки этой или прежней панели: держатель получает /start с полем mikan.link"
+    - "нажатия кнопок с префиксом «~»"
+  mikan_field:
+    ru: "панель добавляет к личному апдейту; фреймворки лишнее поле пропускают"
+    fields:
+      account: "acc_…"
+      interaction: "itx_…"
+      link:
+        result: [linked, already, expired, invalid, limit, asked]
+        user: integer
+
+# Частота и бюджеты держателя (§8.2, §4.6).
+limits:
+  calls_per_interaction: 30        # на один апдейт или уведомление
+  installation_rps: 200            # общий потолок установки
+  outbox: "исходящие сообщения ограничивает outbox панели по лимитам Telegram"
+  messages_per_day: "тратят только вызовы с message: true по инициативе держателя: вне взаимодействия и не в ответ на уведомление"
+  text_max: 4096
+  caption_max: 1024
+  copy_text_max: 256

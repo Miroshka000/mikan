@@ -1,0 +1,1156 @@
+# Каталог областей прав аддонов 3.0 (§4.3) в формате §4.4.
+# phase — фаза, в которой область открывается (§4.3, §8.0, §16.13, решения владельца §18).
+# Шаблоны §4.3 развёрнуты: events.<группа>:read — по группам §7.1, hooks:<точка> — по точкам §7.6.
+# Опасность гранта: max по правам, затем правила сочетаний из combos (§4.2); у области в danger.combos — какие из них её касаются.
+# Селекторы §4.1: subject, contacts, own, segment, all, event; сверх них granted (выданные чаты, §8.9),
+# bot_contacts (аккаунты из tg_chats, §8.2) и refs (источники событий x.*, §7.4). allowed: [] — область без объектов.
+# tiers: ov = [core, official, verified] с dev_mode: true (local получает в режиме разработчика, §2.8).
+# Бюджеты rps, mutations, egress, KV, x.*, intents и jobs действуют на установку, а не на область: они только в budgets.yaml.
+format: 1
+
+combos:
+  K1:
+    # Широкий охват с pii или credential — crit в любой области, включая события; канала вывода не ждёт.
+    when: {permission: {fields_any: [pii, credential], objects_any: [contacts, segment, all]}}
+    then: {danger: crit}
+  K2:
+    # Сегмент по полю, которое аддон меняет сам, для опасности, согласия и ревью считается all.
+    when: {permission: {objects: segment, predicate_uses_self_writable: true}}
+    self_writable:
+      users:annotate: ["x.<ns>.*"]
+      users:write: [tags, folder]
+    then: {treat_objects_as: all}
+  K3:
+    when: {secret: {delivery_any: [value, hmac]}}
+    then: {danger: crit}
+  K4:
+    when: {settings_field: {extensions_any: [x-mikan-egress, x-mikan-links]}}
+    then: {danger_min: sens}
+  K5:
+    when:
+      all_of:
+        - {permission: {scope: bot:holder}}
+        - {permission: {scope: users:read, fields_any: [pii]}}
+    then: {danger: crit}
+
+scopes:
+  # ── Подписчики ──────────────────────────────────────────────────────────────
+
+  users:read:
+    since: "3.0"
+    phase: "1"
+    resource: user
+    title: {ru: "Подписки: чтение", en: "Subscriptions: read"}
+    consent:
+      ru: "Видеть {objects}: состояние, тариф, срок и трафик{pii:, имя и Telegram}"
+      en: "See {objects}: state, tariff, expiry and traffic{pii:, name and Telegram}"
+    objects: {allowed: [subject, contacts, own, segment, all], default: subject}
+    fields: {base: public, optional: [pii]}
+    danger:
+      base: low
+      objects: {contacts: sens, segment: sens, all: sens}
+      fields: {pii: sens}
+      combos: [K1, K2, K5]
+    tiers: [core, official, verified, community, local]
+    review: {registry: auto, manual_if: {objects: [all], fields: [pii]}}
+    v2: [users:read, users:all]
+
+  users:annotate:
+    since: "3.0"
+    phase: "1"
+    resource: user
+    title: {ru: "Подписки: свои пометки", en: "Subscriptions: own annotations"}
+    consent:
+      ru: "Ставить свои пометки на {objects} и выбирать подписки по ним"
+      en: "Put own annotations on {objects} and select subscriptions by them"
+    objects: {allowed: [subject, contacts, own, segment, all], default: subject}
+    fields: {base: public}
+    danger: {base: low, combos: [K2]}
+    tiers: [core, official, verified, community, local]
+    review: {registry: auto}
+    v2: []
+
+  users:write:
+    since: "3.0"
+    phase: "1"
+    resource: user
+    title: {ru: "Подписки: имя, теги, папка", en: "Subscriptions: name, tags, folder"}
+    consent:
+      ru: "Менять имя, теги и папку {objects}: до {changes_per_day} правок в сутки"
+      en: "Change name, tags and folder of {objects}: up to {changes_per_day} changes a day"
+    objects: {allowed: [subject, own, segment, all], default: subject}
+    fields: {base: public}
+    danger: {base: sens, combos: [K2]}
+    tiers: [core, official, verified, community, local]
+    limits:
+      changes_per_day: {default: 0, max: 1000}
+    review: {registry: auto, manual_if: {objects: [all]}}
+    v2: []
+
+  users.fields:read:
+    since: "3.0"
+    phase: "1"
+    resource: user
+    title: {ru: "Поля админа: чтение", en: "Admin fields: read"}
+    consent:
+      ru: "Видеть поля, которые завёл админ, и их значения у {objects}{pii:, включая персональные}"
+      en: "See admin-defined fields and their values for {objects}{pii:, including personal ones}"
+    objects: {allowed: [subject, contacts, own, segment, all], default: subject}
+    # Класс задаёт админ при создании поля; поля класса admin аддону не выдаются (§9.1).
+    fields: {base: public, optional: [pii]}
+    danger: {base: low, fields: {pii: sens}, combos: [K1]}
+    tiers: [core, official, verified, community, local]
+    review: {registry: auto, manual_if: {objects: [all], fields: [pii]}}
+    v2: []
+
+  users.fields:write:
+    since: "3.0"
+    phase: "1"
+    resource: user
+    title: {ru: "Поля админа: запись", en: "Admin fields: write"}
+    consent:
+      ru: "Менять значения полей админа у {objects}{pii:, включая персональные}"
+      en: "Change admin field values for {objects}{pii:, including personal ones}"
+    objects: {allowed: [subject, contacts, own, segment, all], default: subject}
+    fields: {base: public, optional: [pii]}
+    danger: {base: low, fields: {pii: sens}, combos: [K1]}
+    tiers: [core, official, verified, community, local]
+    review: {registry: auto, manual_if: {objects: [all], fields: [pii]}}
+    v2: []
+
+  users:create:
+    since: "3.0"
+    phase: "1"
+    resource: user
+    title: {ru: "Подписки: создание", en: "Subscriptions: create"}
+    consent:
+      ru: "Создавать подписки только по тарифам {tariffs}: до {users_per_day} в сутки"
+      en: "Create subscriptions only on tariffs {tariffs}: up to {users_per_day} a day"
+    # Созданные подписки становятся own этой установки.
+    objects: {allowed: [], default: null}
+    fields: {base: public}
+    danger: {base: crit}
+    tiers: [core, official, verified, community, local]
+    limits:
+      users_per_day: {default: 0, max: 1000}
+      # Without a list every tariff would be allowed, the dearest and the endless ones too.
+      tariffs: {default: [], max: null}
+    review: {registry: manual}
+    v2: []
+
+  users:grant:
+    since: "3.0"
+    phase: "1"
+    resource: user
+    title: {ru: "Подписки: начисление", en: "Subscriptions: grant"}
+    consent:
+      ru: "Начислять дни и трафик {objects}: до {days_per_day} дн. и {bytes_per_day} в сутки"
+      en: "Grant days and traffic to {objects}: up to {days_per_day} days and {bytes_per_day} a day"
+    objects: {allowed: [subject, contacts, own, segment, all, event], default: subject}
+    fields: {base: public}
+    danger: {base: crit}
+    tiers: [core, official, verified, community, local]
+    limits:
+      days_per_day: {default: 30, max: 3650}
+      bytes_per_day: {default: 0, max: 100TiB}
+      switches_per_day: {default: 0, max: 1000}
+    review: {registry: manual}
+    v2: [users:grant]
+
+  users:moderate:
+    since: "3.0"
+    phase: "1"
+    resource: user
+    title: {ru: "Подписки: модерация", en: "Subscriptions: moderate"}
+    consent:
+      ru: "Выключать и включать {objects}, сбрасывать соединения, перевыпускать ссылку и отвязывать устройства: до {actions_per_day} действий в сутки"
+      en: "Disable and enable {objects}, reset connections, reissue links and unbind devices: up to {actions_per_day} actions a day"
+    objects: {allowed: [subject, contacts, own, segment, all], default: subject}
+    fields: {base: public}
+    danger: {base: crit}
+    tiers: [core, official, verified, community, local]
+    limits:
+      actions_per_day: {default: 50, max: 10000}
+    review: {registry: manual}
+    v2: []
+
+  users:delete:
+    since: "3.0"
+    phase: "1"
+    resource: user
+    title: {ru: "Подписки: удаление", en: "Subscriptions: delete"}
+    consent:
+      ru: "Удалять подписки, которые создал этот аддон"
+      en: "Delete subscriptions created by this add-on"
+    objects: {allowed: [own], default: own}
+    fields: {base: public}
+    danger: {base: crit}
+    tiers: [core, official, verified, community, local]
+    review: {registry: manual}
+    v2: []
+
+  users.link:read:
+    since: "3.0"
+    phase: "1"
+    resource: user
+    title: {ru: "Ссылки подписок", en: "Subscription links"}
+    consent:
+      ru: "Видеть ссылки подписок {objects}: с ними можно подключиться вместо подписчика"
+      en: "See subscription links of {objects}: anyone holding them can connect as the subscriber"
+    objects: {allowed: [subject, own, segment, all], default: subject}
+    fields: {base: credential}
+    danger: {base: crit}
+    tiers: [core, official, verified]
+    dev_mode: true
+    review: {registry: never}
+    v2: []
+
+  devices:read:
+    since: "3.0"
+    phase: "1"
+    resource: user
+    title: {ru: "Устройства", en: "Devices"}
+    consent:
+      ru: "Видеть устройства {objects}: платформу и время{pii:, названия устройств}"
+      en: "See devices of {objects}: platform and time{pii:, device labels}"
+    objects: {allowed: [subject, contacts, own, segment, all], default: subject}
+    # HWID наружу только HMAC на установку (§9.1).
+    fields: {base: public, optional: [pii]}
+    danger: {base: sens, combos: [K1]}
+    tiers: [core, official, verified, community, local]
+    review: {registry: auto, manual_if: {objects: [all], fields: [pii]}}
+    v2: [users:read]
+
+  traffic:read:
+    since: "3.0"
+    phase: "1"
+    resource: user
+    title: {ru: "Трафик", en: "Traffic"}
+    consent:
+      ru: "Видеть счётчики трафика {objects} по нодам и периодам"
+      en: "See traffic counters of {objects} by node and period"
+    objects: {allowed: [subject, contacts, own, segment, all], default: subject}
+    fields: {base: public}
+    danger:
+      base: low
+      objects: {contacts: sens, segment: sens, all: sens}
+    tiers: [core, official, verified, community, local]
+    review: {registry: auto}
+    v2: []
+
+  traffic.detail:read:
+    since: "3.0"
+    phase: "1"
+    resource: user
+    title: {ru: "Подробный трафик", en: "Traffic details"}
+    consent:
+      ru: "Видеть IP онлайн, посещённые сайты, торрент-срабатывания, журнал подписки и отчёты приложений {objects}"
+      en: "See online IPs, visited sites, torrent hits, subscription log and app reports of {objects}"
+    objects: {allowed: [subject, segment, all], default: subject}
+    fields: {base: pii}
+    danger: {base: crit}
+    tiers: [core, official, verified]
+    dev_mode: true
+    review: {registry: never}
+    v2: []
+
+  # ── Аккаунт во взаимодействии: только subject и только с Mikan-Interaction (§4.7) ──
+
+  accounts:read:
+    since: "3.0"
+    phase: "1"
+    resource: account
+    title: {ru: "Аккаунт собеседника: чтение", en: "Interacting account: read"}
+    consent:
+      ru: "Видеть то, что подписчик видит сам: его подписки, баланс, офферы, промокоды и членство в канале"
+      en: "See what the subscriber sees: their subscriptions, balance, offers, promo codes and channel membership"
+    objects: {allowed: [subject], default: subject}
+    fields: {base: public}
+    danger: {base: low}
+    tiers: [core, official, verified, community, local]
+    review: {registry: auto}
+    v2: [bot, users:read]
+
+  accounts:act:
+    since: "3.0"
+    phase: "1"
+    resource: account
+    title: {ru: "Аккаунт собеседника: действия", en: "Interacting account: actions"}
+    consent:
+      ru: "По просьбе подписчика менять меню и текущую подписку, метку кампании, перевыпускать его ссылку и отвязывать его устройство в его лимитах"
+      en: "On the subscriber's request change the menu and current subscription, campaign tag, reissue their link and unbind their device within their limits"
+    objects: {allowed: [subject], default: subject}
+    fields: {base: public}
+    danger: {base: sens}
+    tiers: [core, official, verified, community, local]
+    review: {registry: auto}
+    v2: [users:write]
+
+  accounts:link:
+    since: "3.0"
+    phase: "1"
+    resource: account
+    title: {ru: "Перенос и отвязка подписки", en: "Subscription transfer and unlink"}
+    consent:
+      ru: "Просить перенос и отвязку подписки; владелец подтверждает каждую просьбу кнопкой панели{transfers_per_day:, до {transfers_per_day} просьб в сутки}"
+      en: "Request subscription transfer and unlink; the owner confirms each request with a panel button{transfers_per_day:, up to {transfers_per_day} requests a day}"
+    objects: {allowed: [subject], default: subject}
+    fields: {base: public}
+    danger:
+      base: crit
+      tiers: {core: sens, official: sens}
+    tiers: [core, official, verified, community, local]
+    limits:
+      transfers_per_day: {default: 0, max: 100, tiers: [verified, community, local]}
+    review: {registry: manual}
+    v2: [users:write]
+
+  accounts:identity:
+    since: "3.1"
+    # Внешние личности приходят с API 3.1 вместе с ф.2 (§8.0, §8.13, §16.13).
+    phase: "3.1"
+    resource: account
+    title: {ru: "Внешние личности", en: "External identities"}
+    consent:
+      ru: "Привязывать к аккаунтам подписчиков их личности во внешних сервисах по коду панели: до {identities_per_day} в сутки"
+      en: "Link subscribers' external identities to their accounts by a panel code: up to {identities_per_day} a day"
+    objects: {allowed: [subject], default: subject}
+    fields: {base: public}
+    danger: {base: sens}
+    tiers: [core, official, verified, community, local]
+    limits:
+      identities_per_day: {default: 100, max: 10000}
+    review: {registry: auto}
+    v2: []
+
+  # ── Продажи и деньги ─────────────────────────────────────────────────────────
+
+  service:read:
+    since: "3.0"
+    phase: "1"
+    resource: service
+    title: {ru: "Сервис", en: "Service"}
+    consent:
+      ru: "Видеть бренд, адрес поддержки, правило привязки устройств и языки"
+      en: "See brand, support contact, device binding rule and languages"
+    objects: {allowed: [], default: null}
+    fields: {base: public}
+    danger: {base: low}
+    tiers: [core, official, verified, community, local]
+    review: {registry: auto}
+    v2: [bot]
+
+  catalog:read:
+    since: "3.0"
+    phase: "1"
+    resource: catalog
+    title: {ru: "Каталог: чтение", en: "Catalog: read"}
+    consent:
+      ru: "Видеть тарифы, пакеты, офферы, цены и способы оплаты"
+      en: "See tariffs, packages, offers, prices and payment methods"
+    objects: {allowed: [], default: null}
+    fields: {base: public}
+    danger: {base: low}
+    tiers: [core, official, verified, community, local]
+    review: {registry: auto}
+    v2: [bot, billing:invoice]
+
+  catalog:write:
+    since: "3.0"
+    # Свои товары аддона (kind=item) и офферы для сегмента добавляются в ф.2 (§4.3, §18 вопрос 16).
+    phase: "1"
+    resource: catalog
+    title: {ru: "Каталог: изменение", en: "Catalog: write"}
+    consent:
+      ru: "Менять тарифы, пакеты и офферы {objects} в границах цен админа: за 30 дней {price_per_30d_bounds}, за ГиБ {package_price_per_gib_bounds}; до {changes_per_day} правок в сутки. Бессрочные тарифы, тарифы без лимита трафика, подарки, серверы и группы аддон не задаёт"
+      en: "Change tariffs, packages and offers ({objects}) within the admin's price bounds: per 30 days {price_per_30d_bounds}, per GiB {package_price_per_gib_bounds}; up to {changes_per_day} changes a day. The add-on sets no endless or unlimited tariffs, gifts, servers or groups"
+    objects: {allowed: [own, all], default: own}
+    fields: {base: public}
+    danger: {base: crit}
+    tiers: [core, official, verified, community, local]
+    limits:
+      changes_per_day: {default: 0, max: 1000}
+      # null: the addon touches no prices until the admin sets a range (§4.3, §4.6).
+      price_per_30d_bounds: {default: null, max: null}
+      package_price_per_gib_bounds: {default: null, max: null}
+    review: {registry: manual}
+    v2: []
+
+  billing:invoice:
+    since: "3.0"
+    phase: "1"
+    resource: account
+    title: {ru: "Счета через кассу панели", en: "Invoices via the panel checkout"}
+    consent:
+      ru: "Выставлять собеседнику счёт, пробник, бесплатный тариф и пополнение через кассу панели; оплату с баланса подписчик подтверждает кнопкой панели"
+      en: "Issue invoices, trials, free plans and top-ups to the interacting subscriber via the panel checkout; balance payments are confirmed by the subscriber with a panel button"
+    objects: {allowed: [subject], default: subject}
+    fields: {base: public}
+    danger: {base: sens}
+    tiers: [core, official, verified, community, local]
+    review: {registry: auto}
+    v2: [billing:invoice]
+
+  billing:checkout:
+    since: "3.0"
+    phase: "2"
+    resource: order
+    title: {ru: "Заказ на сайте панели", en: "Web checkout on the panel site"}
+    consent:
+      ru: "Давать посетителям без Telegram ссылку на страницу заказа панели и видеть события своих заказов"
+      en: "Give visitors without Telegram a link to the panel's order page and see events of own orders"
+    objects: {allowed: [own], default: own}
+    fields: {base: public}
+    danger: {base: sens}
+    tiers: [core, official, verified, community, local]
+    review: {registry: auto}
+    v2: []
+
+  billing.payments:read:
+    since: "3.0"
+    phase: "1"
+    resource: payment
+    title: {ru: "Платежи", en: "Payments"}
+    consent:
+      ru: "Видеть платежи {objects}: сумму, способ, оффер и подписку{pii:, Telegram ID плательщика}"
+      en: "See payments of {objects}: amount, method, offer and subscription{pii:, payer's Telegram ID}"
+    objects: {allowed: [contacts, own, segment, all], default: own}
+    fields: {base: public, optional: [pii]}
+    danger: {base: sens, combos: [K1]}
+    tiers: [core, official, verified, community, local]
+    review: {registry: auto, manual_if: {objects: [all], fields: [pii]}}
+    v2: []
+
+  billing.topups:read:
+    since: "3.0"
+    phase: "1"
+    resource: topup
+    title: {ru: "Пополнения", en: "Top-ups"}
+    consent:
+      ru: "Видеть пополнения баланса {objects} для учёта{pii:, с Telegram ID}"
+      en: "See balance top-ups of {objects} for accounting{pii:, with Telegram ID}"
+    objects: {allowed: [own, segment, all], default: own}
+    fields: {base: public, optional: [pii]}
+    danger: {base: sens, combos: [K1]}
+    tiers: [core, official, verified, community, local]
+    review: {registry: auto, manual_if: {objects: [all], fields: [pii]}}
+    v2: []
+
+  balance:read:
+    since: "3.0"
+    phase: "1"
+    resource: account
+    title: {ru: "Балансы", en: "Balances"}
+    consent:
+      ru: "Видеть балансы {objects} для учёта{pii:, с Telegram ID}"
+      en: "See balances of {objects} for accounting{pii:, with Telegram ID}"
+    objects: {allowed: [own, segment, all], default: own}
+    fields: {base: public, optional: [pii]}
+    danger: {base: sens, combos: [K1]}
+    tiers: [core, official, verified, community, local]
+    review: {registry: auto, manual_if: {objects: [all], fields: [pii]}}
+    v2: []
+
+  promo:read:
+    since: "3.0"
+    phase: "1"
+    resource: promocode
+    title: {ru: "Промокоды: чтение", en: "Promo codes: read"}
+    consent:
+      ru: "Видеть промокоды ({objects}) и их погашения{pii:, с Telegram ID}"
+      en: "See promo codes ({objects}) and their redemptions{pii:, with Telegram ID}"
+    objects: {allowed: [own, all], default: own}
+    # Redemptions carry the redeemer's tg_id, and q finds a redemption by it: both are pii.
+    fields: {base: public, optional: [pii]}
+    danger: {base: low, fields: {pii: sens}}
+    tiers: [core, official, verified, community, local]
+    review: {registry: auto}
+    v2: []
+
+  promo:write:
+    since: "3.0"
+    phase: "1"
+    resource: promocode
+    title: {ru: "Промокоды: изменение", en: "Promo codes: write"}
+    consent:
+      ru: "Создавать и менять промокоды ({objects}): только скидка в процентах, до {discount_pct_max}%, до {codes_per_day} кодов в сутки, до {uses_per_code_max} активаций на код"
+      en: "Create and change promo codes ({objects}): percent discounts only, up to {discount_pct_max}%, up to {codes_per_day} codes a day, up to {uses_per_code_max} uses a code"
+    objects: {allowed: [own, all], default: own}
+    fields: {base: public}
+    danger: {base: crit}
+    tiers: [core, official, verified, community, local]
+    limits:
+      discount_pct_max: {default: 0, max: 100}
+      codes_per_day: {default: 0, max: 10000}
+      uses_per_code_max: {default: 0, max: 100000}
+    review: {registry: manual}
+    v2: []
+
+  campaigns:read:
+    since: "3.0"
+    phase: "1"
+    resource: campaign
+    title: {ru: "Кампании: чтение", en: "Campaigns: read"}
+    consent:
+      ru: "Видеть рекламные кампании ({objects}), их ссылки и статистику"
+      en: "See ad campaigns ({objects}), their links and statistics"
+    objects: {allowed: [own, all], default: own}
+    fields: {base: public}
+    danger: {base: low}
+    tiers: [core, official, verified, community, local]
+    review: {registry: auto}
+    v2: []
+
+  campaigns:write:
+    since: "3.0"
+    phase: "1"
+    resource: campaign
+    title: {ru: "Кампании: изменение", en: "Campaigns: write"}
+    consent:
+      ru: "Создавать и менять рекламные кампании ({objects}) и их ссылки /start"
+      en: "Create and change ad campaigns ({objects}) and their /start links"
+    objects: {allowed: [own, all], default: own}
+    fields: {base: public}
+    danger: {base: sens}
+    tiers: [core, official, verified, community, local]
+    review: {registry: auto, manual_if: {objects: [all]}}
+    v2: []
+
+  balance:credit:
+    since: "3.0"
+    phase: "1"
+    resource: account
+    title: {ru: "Начисление на баланс", en: "Balance credit"}
+    consent:
+      ru: "Начислять деньги на баланс {objects}: до {credit_minor_per_day} в сутки"
+      en: "Credit money to the balance of {objects}: up to {credit_minor_per_day} a day"
+    objects: {allowed: [subject, contacts, segment, event], default: subject}
+    fields: {base: public}
+    danger: {base: crit}
+    tiers: [core, official, verified, community, local]
+    limits:
+      credit_minor_per_day: {default: 0, max: 10000000}
+    review: {registry: manual}
+    v2: []
+
+  # ── Бот и сообщения ──────────────────────────────────────────────────────────
+
+  bot:send:
+    since: "3.0"
+    phase: "2"
+    resource: account
+    title: {ru: "Сообщения от бота", en: "Bot messages"}
+    consent:
+      ru: "Писать от бота сервиса {objects}: до {messages_per_day} сообщений в сутки"
+      en: "Message {objects} from the service bot: up to {messages_per_day} messages a day"
+    objects: {allowed: [subject, contacts], default: subject}
+    fields: {base: public}
+    danger: {base: sens}
+    tiers: [core, official, verified, community, local]
+    limits:
+      messages_per_day: {default: 1000, max: 100000}
+    review: {registry: auto}
+    v2: []
+
+  bot:chats:
+    since: "3.0"
+    # Решение владельца от 15.12.2026 (§18 вопрос 14): ф.1, но только у держателя и через его прокси;
+    # через bot:send — с ф.2 (§8.0).
+    phase: "1"
+    resource: chat
+    title: {ru: "Публикация в выданные чаты", en: "Posting to granted chats"}
+    consent:
+      ru: "Публиковать в чаты и каналы, которые вы выдадите аддону на его странице: до {messages_per_day} сообщений в сутки"
+      en: "Post to chats and channels you grant to the add-on on its page: up to {messages_per_day} messages a day"
+    objects: {allowed: [granted], default: granted}
+    fields: {base: public}
+    danger: {base: sens}
+    tiers: [core, official, verified, community, local]
+    requires_in_phase_1: [bot:holder]
+    limits:
+      messages_per_day: {default: 1000, max: 100000}
+    review: {registry: auto}
+    v2: []
+
+  bot:broadcast:
+    since: "3.0"
+    phase: "2"
+    resource: user
+    title: {ru: "Рассылка панелью", en: "Panel broadcast"}
+    consent:
+      ru: "Запускать рассылку панелью {objects}; получателей аддон не видит: до {recipients_per_day} получателей в сутки"
+      en: "Run panel broadcasts to {objects}; the add-on never sees recipients: up to {recipients_per_day} recipients a day"
+    objects: {allowed: [segment, all], default: segment}
+    fields: {base: public}
+    danger: {base: crit}
+    tiers: [core, official, verified, community, local]
+    limits:
+      recipients_per_day: {default: 0, max: 100000}
+    review: {registry: manual}
+    v2: []
+
+  bot:holder:
+    since: "3.0"
+    phase: "1"
+    resource: account
+    title: {ru: "Держатель бота", en: "Bot holder"}
+    consent:
+      ru: "Вести бота сервиса: получать личные сообщения и нажатия, кроме перехваченных панелью, и писать тем, кто писал боту; сообщений по своей инициативе до {messages_per_day} в сутки"
+      en: "Run the service bot: receive private messages and button presses except those the panel handles, and message people who wrote to the bot; up to {messages_per_day} self-initiated messages a day"
+    objects: {allowed: [bot_contacts], default: bot_contacts}
+    # tg_id писавших держатель видит по природе прокси (§9.1).
+    fields: {base: pii}
+    danger: {base: crit, combos: [K5]}
+    tiers: [core, official, verified, community, local]
+    exclusive: true
+    limits:
+      messages_per_day: {default: 1000, max: 100000}
+    review: {registry: manual}
+    v2: [bot]
+
+  bot:notices:
+    since: "3.0"
+    phase: "1"
+    resource: account
+    title: {ru: "Уведомления бота", en: "Bot notices"}
+    consent:
+      ru: "Видеть оплаты и сроки подписчиков, которые писали боту: сумма, тариф, Telegram ID"
+      en: "See payments and expiry of subscribers who wrote to the bot: amount, tariff, Telegram ID"
+    objects: {allowed: [bot_contacts], default: bot_contacts}
+    fields: {base: pii}
+    danger: {base: sens}
+    tiers: [core, official, verified, community, local]
+    # Только держатель бота (§4.3, §7.5).
+    requires: [bot:holder]
+    review: {registry: manual}
+    v2: [bot]
+
+  # ── Инфраструктура и сервис ──────────────────────────────────────────────────
+
+  nodes:read:
+    since: "3.0"
+    phase: "1"
+    resource: node
+    title: {ru: "Ноды", en: "Nodes"}
+    consent:
+      ru: "Видеть ноды без адресов и ключей"
+      en: "See nodes without addresses and keys"
+    objects: {allowed: [], default: null}
+    fields: {base: public}
+    danger: {base: low}
+    tiers: [core, official, verified, community, local]
+    review: {registry: auto}
+    v2: [nodes:read]
+
+  inbounds:read:
+    since: "3.0"
+    phase: "1"
+    resource: inbound
+    title: {ru: "Инбаунды: чтение", en: "Inbounds: read"}
+    consent:
+      ru: "Видеть инбаунды без ключей"
+      en: "See inbounds without keys"
+    objects: {allowed: [], default: null}
+    fields: {base: public}
+    danger: {base: low}
+    tiers: [core, official, verified, community, local]
+    review: {registry: auto}
+    v2: [inbounds:read]
+
+  inbounds:write:
+    since: "3.0"
+    phase: "1"
+    resource: inbound
+    title: {ru: "Инбаунды: изменение", en: "Inbounds: write"}
+    consent:
+      ru: "Включать и выключать инбаунды, менять порт и SNI: до {changes_per_day} правок в сутки"
+      en: "Enable and disable inbounds, change port and SNI: up to {changes_per_day} changes a day"
+    objects: {allowed: [], default: null}
+    fields: {base: public}
+    danger: {base: crit}
+    tiers: [core, official, verified, community, local]
+    limits:
+      changes_per_day: {default: 0, max: 1000}
+    review: {registry: manual}
+    v2: [inbounds:write]
+
+  traffic-control:write:
+    since: "3.0"
+    phase: "1"
+    resource: routing
+    title: {ru: "Управление трафиком", en: "Traffic control"}
+    consent:
+      ru: "Менять маршрутизацию, outbounds, маршрутизацию нод, шаблоны и сниппеты, правила и приложения выдачи, DNS выхода, хосты инбаундов и фильтры: до {changes_per_day} правок в сутки"
+      en: "Change routing, outbounds, node routing, templates and snippets, subscription rules and apps, exit DNS, inbound hosts and filters: up to {changes_per_day} changes a day"
+    objects: {allowed: [], default: null}
+    fields: {base: public}
+    danger: {base: crit}
+    tiers: [core, official, verified]
+    dev_mode: true
+    limits:
+      changes_per_day: {default: 0, max: 1000}
+    review: {registry: never}
+    v2: []
+
+  pages:write:
+    since: "3.0"
+    phase: "1"
+    resource: page
+    title: {ru: "Страницы на доменах панели", en: "Pages on panel domains"}
+    consent:
+      ru: "Менять страницы на доменах панели: сайт, страницу подписки, документацию и страницы групп"
+      en: "Change pages on panel domains: site, subscription page, docs and group pages"
+    objects: {allowed: [], default: null}
+    fields: {base: public}
+    danger: {base: crit}
+    tiers: [core, official, verified]
+    dev_mode: true
+    review: {registry: never}
+    v2: []
+
+  nodes.check:run:
+    since: "3.0"
+    phase: "1"
+    resource: node
+    title: {ru: "Проверка нод", en: "Node checks"}
+    consent:
+      ru: "Запускать проверку нод панелью, в том числе из России, без адресов в итоге: до {checks_per_day} проверок в сутки"
+      en: "Run panel checks of nodes, including from Russia, results without addresses: up to {checks_per_day} checks a day"
+    objects: {allowed: [], default: null}
+    fields: {base: public}
+    danger: {base: low}
+    tiers: [core, official, verified, community, local]
+    limits:
+      checks_per_day: {default: 24, max: 288}
+    review: {registry: auto}
+    v2: []
+
+  org:write:
+    since: "3.0"
+    phase: "1"
+    resource: org
+    title: {ru: "Папки, группы, шаблоны подписок", en: "Folders, groups, subscription templates"}
+    consent:
+      ru: "Менять папки, группы и шаблоны подписок: до {changes_per_day} правок в сутки"
+      en: "Change folders, groups and subscription templates: up to {changes_per_day} changes a day"
+    objects: {allowed: [], default: null}
+    fields: {base: public}
+    danger: {base: crit}
+    tiers: [core, official, verified, community, local]
+    limits:
+      changes_per_day: {default: 0, max: 1000}
+    review: {registry: manual}
+    v2: []
+
+  lifecycle:read:
+    since: "3.0"
+    phase: "1"
+    resource: user
+    title: {ru: "Жизненный цикл", en: "Lifecycle"}
+    consent:
+      ru: "Видеть настройки жизненного цикла и неактивные подписки"
+      en: "See lifecycle settings and inactive subscriptions"
+    objects: {allowed: [], default: null}
+    fields: {base: public}
+    danger: {base: low}
+    tiers: [core, official, verified, community, local]
+    review: {registry: auto}
+    v2: []
+
+  stats:read:
+    since: "3.0"
+    phase: "1"
+    resource: stats
+    title: {ru: "Статистика", en: "Statistics"}
+    consent:
+      ru: "Видеть агрегаты дашборда"
+      en: "See dashboard aggregates"
+    objects: {allowed: [], default: null}
+    fields: {base: public}
+    danger: {base: low}
+    tiers: [core, official, verified, community, local]
+    review: {registry: auto}
+    v2: []
+
+  alerts:send:
+    since: "3.0"
+    phase: "1"
+    resource: alert
+    title: {ru: "Алерты админу", en: "Admin alerts"}
+    consent:
+      ru: "Присылать вам уведомления в панели и в ваши каналы алертов с подписью аддона"
+      en: "Send you notifications in the panel and to your alert channels, signed with the add-on's name"
+    objects: {allowed: [], default: null}
+    fields: {base: public}
+    danger: {base: low}
+    tiers: [core, official, verified, community, local]
+    review: {registry: auto}
+    v2: [bot]
+
+  storage:series:
+    since: "3.0"
+    phase: "2"
+    resource: series
+    title: {ru: "Ряды данных", en: "Time series"}
+    consent:
+      ru: "Хранить ряды данных до 90 дней"
+      en: "Store time series for up to 90 days"
+    objects: {allowed: [], default: null}
+    fields: {base: public}
+    danger: {base: low}
+    tiers: [core, official, verified, community, local]
+    review: {registry: auto}
+    v2: []
+
+  # ── События по группам (§7.1): шаблон events.<группа>:read ───────────────────
+
+  events.payments:read:
+    since: "3.0"
+    phase: "1"
+    resource: payment
+    title: {ru: "События оплат", en: "Payment events"}
+    consent:
+      ru: "Получать события оплат и пополнений {objects}: сумма, способ, оффер, подписка{pii:, Telegram ID}"
+      en: "Receive payment and top-up events of {objects}: amount, method, offer, subscription{pii:, Telegram ID}"
+    objects: {allowed: [contacts, own, segment, all], default: own}
+    fields: {base: public, optional: [pii]}
+    danger: {base: sens, combos: [K1]}
+    tiers: [core, official, verified, community, local]
+    review: {registry: auto, manual_if: {objects: [all], fields: [pii]}}
+    v2: [events]
+
+  events.users:read:
+    since: "3.0"
+    phase: "1"
+    resource: user
+    title: {ru: "События подписок", en: "Subscription events"}
+    consent:
+      ru: "Получать события подписок {objects}: состояние, тариф, сроки, трафик{pii:, имя и Telegram ID}"
+      en: "Receive subscription events of {objects}: state, tariff, expiry, traffic{pii:, name and Telegram ID}"
+    objects: {allowed: [contacts, own, segment, all], default: own}
+    fields: {base: public, optional: [pii]}
+    danger: {base: sens, combos: [K1]}
+    tiers: [core, official, verified, community, local]
+    review: {registry: auto, manual_if: {objects: [all], fields: [pii]}}
+    v2: [events]
+
+  events.devices:read:
+    since: "3.0"
+    phase: "1"
+    resource: user
+    title: {ru: "События устройств", en: "Device events"}
+    consent:
+      ru: "Получать привязки и отвязки устройств {objects}: платформа{pii:, название устройства}"
+      en: "Receive device bind and unbind events of {objects}: platform{pii:, device label}"
+    objects: {allowed: [contacts, own, segment, all], default: own}
+    fields: {base: public, optional: [pii]}
+    danger: {base: sens, combos: [K1]}
+    tiers: [core, official, verified, community, local]
+    review: {registry: auto, manual_if: {objects: [all], fields: [pii]}}
+    v2: [events]
+
+  events.nodes:read:
+    since: "3.0"
+    phase: "1"
+    resource: node
+    title: {ru: "События нод", en: "Node events"}
+    consent:
+      ru: "Получать события нод и инбаундов без адресов"
+      en: "Receive node and inbound events without addresses"
+    objects: {allowed: [all], default: all}
+    fields: {base: public}
+    danger: {base: low}
+    tiers: [core, official, verified, community, local]
+    review: {registry: auto}
+    v2: [events]
+
+  events.promo:read:
+    since: "3.0"
+    phase: "1"
+    resource: promocode
+    title: {ru: "События промокодов", en: "Promo code events"}
+    consent:
+      ru: "Получать погашения промокодов {objects}: код, скидка, подписка"
+      en: "Receive promo code redemptions of {objects}: code, discount, subscription"
+    objects: {allowed: [contacts, own, segment, all], default: own}
+    fields: {base: public}
+    danger: {base: sens}
+    tiers: [core, official, verified, community, local]
+    review: {registry: auto}
+    v2: []
+
+  events.x:read:
+    since: "3.0"
+    phase: "2"
+    resource: event
+    title: {ru: "События других аддонов", en: "Other add-ons' events"}
+    consent:
+      ru: "Получать события аддонов {refs}{pii:, с персональными данными}"
+      en: "Receive events of add-ons {refs}{pii:, with personal data}"
+    # Источник задаётся списком refs; объект события читатель видит, только если имеет к нему доступ (§7.4).
+    objects: {allowed: [refs], default: refs}
+    # pii — только если у читателя есть users:read с pii и тем же охватом (§7.4).
+    fields: {base: public, optional: [pii]}
+    danger: {base: low, fields: {pii: sens}, combos: [K1]}
+    tiers: [core, official, verified, community, local]
+    review: {registry: auto, manual_if: {fields: [pii]}}
+    v2: []
+
+  # ── Области точек расширения ─────────────────────────────────────────────────
+
+  transform:policy:
+    since: "3.0"
+    phase: "2"
+    resource: subscription
+    title: {ru: "Политика выдачи", en: "Subscription policy"}
+    consent:
+      ru: "Менять порядок, имена и видимость серверов в подписках без смены адресов и ключей"
+      en: "Change order, names and visibility of servers in subscriptions without touching addresses and keys"
+    objects: {allowed: [], default: null}
+    fields: {base: public}
+    danger: {base: sens}
+    tiers: [core, official, verified, community, local]
+    review: {registry: auto}
+    v2: []
+
+  transform:servers:
+    since: "3.0"
+    phase: "3"
+    resource: subscription
+    title: {ru: "Свои серверы в подписке", en: "Own servers in subscriptions"}
+    consent:
+      ru: "Добавлять свои серверы в подписки; разницу вы увидите и одобрите"
+      en: "Add own servers to subscriptions; you review and approve the difference"
+    objects: {allowed: [], default: null}
+    fields: {base: public}
+    danger: {base: crit}
+    tiers: [core, official, verified]
+    dev_mode: true
+    review: {registry: never}
+    v2: []
+
+  transform:format:
+    since: "3.0"
+    phase: "3"
+    resource: subscription
+    title: {ru: "Свой формат подписки", en: "Own subscription format"}
+    consent:
+      ru: "Отдавать подписку в своём формате: модуль без сети, хранилища и секретов, ответ отдаёт панель"
+      en: "Serve subscriptions in an own format: a module without network, storage or secrets; the panel serves the answer"
+    objects: {allowed: [], default: null}
+    fields: {base: credential}
+    danger: {base: crit}
+    tiers: [core, official, verified]
+    dev_mode: true
+    review: {registry: never}
+    v2: []
+
+  # Шаблон hooks:<точка> развёрнут по точкам §7.6. Community с ф.3 — только deny, без каналов вывода,
+  # для трёх антифрод-точек; опасность у неё sens (§7.6).
+
+  hooks:before.invoice:
+    since: "3.0"
+    phase: "3"
+    resource: hook
+    title: {ru: "Хук перед счётом", en: "Hook before invoice"}
+    consent:
+      ru: "Запрещать счёт или давать скидку до {discount_pct_max}% до его создания"
+      en: "Deny an invoice or give a discount up to {discount_pct_max}% before it is created"
+    objects: {allowed: [], default: null}
+    fields: {base: public}
+    danger: {base: crit}
+    tiers: [core, official, verified]
+    dev_mode: true
+    limits:
+      discount_pct_max: {default: 0, max: 100}
+    review: {registry: never}
+    v2: []
+
+  hooks:before.trial:
+    since: "3.0"
+    phase: "3"
+    resource: hook
+    title: {ru: "Хук перед пробником", en: "Hook before trial"}
+    consent:
+      ru: "Запрещать выдачу пробника"
+      en: "Deny a trial"
+    objects: {allowed: [], default: null}
+    fields: {base: public}
+    danger: {base: crit, tiers: {community: sens, local: sens}}
+    tiers: [core, official, verified, community, local]
+    dev_mode: true
+    # Вне режима разработчика community и local получают только deny и только без каналов вывода (§7.6).
+    tier_limits:
+      community: {decisions: [deny], no_output_channels: true}
+      local: {decisions: [deny], no_output_channels: true}
+    review: {registry: manual}
+    v2: []
+
+  hooks:before.free_plan:
+    since: "3.0"
+    phase: "3"
+    resource: hook
+    title: {ru: "Хук перед бесплатным тарифом", en: "Hook before free plan"}
+    consent:
+      ru: "Запрещать выдачу бесплатного тарифа"
+      en: "Deny a free plan"
+    objects: {allowed: [], default: null}
+    fields: {base: public}
+    danger: {base: crit}
+    tiers: [core, official, verified]
+    dev_mode: true
+    review: {registry: never}
+    v2: []
+
+  hooks:before.user.create:
+    since: "3.0"
+    phase: "3"
+    resource: hook
+    title: {ru: "Хук перед созданием подписки", en: "Hook before subscription create"}
+    consent:
+      ru: "Запрещать создание подписки или ставить на неё теги и свои пометки"
+      en: "Deny subscription creation or set tags and own annotations on it"
+    objects: {allowed: [], default: null}
+    fields: {base: public}
+    danger: {base: crit, tiers: {community: sens, local: sens}}
+    tiers: [core, official, verified, community, local]
+    dev_mode: true
+    # Вне режима разработчика community и local получают только deny и только без каналов вывода (§7.6).
+    tier_limits:
+      community: {decisions: [deny], no_output_channels: true}
+      local: {decisions: [deny], no_output_channels: true}
+    review: {registry: manual}
+    v2: []
+
+  hooks:before.promo.resolve:
+    since: "3.0"
+    phase: "3"
+    resource: hook
+    title: {ru: "Хук при вводе промокода", en: "Hook on promo code entry"}
+    consent:
+      ru: "Давать свою скидку до {discount_pct_max}% или отклонять код при вводе"
+      en: "Give an own discount up to {discount_pct_max}% or reject the code on entry"
+    objects: {allowed: [], default: null}
+    fields: {base: public}
+    danger: {base: crit}
+    tiers: [core, official, verified]
+    dev_mode: true
+    limits:
+      discount_pct_max: {default: 0, max: 100}
+    review: {registry: never}
+    v2: []
+
+  hooks:before.device.bind:
+    since: "3.0"
+    phase: "3"
+    resource: hook
+    title: {ru: "Хук перед привязкой устройства", en: "Hook before device bind"}
+    consent:
+      ru: "Запрещать привязку нового устройства; HWID приходит только в виде HMAC"
+      en: "Deny binding a new device; HWID arrives only as an HMAC"
+    objects: {allowed: [], default: null}
+    fields: {base: public}
+    danger: {base: crit, tiers: {community: sens, local: sens}}
+    tiers: [core, official, verified, community, local]
+    dev_mode: true
+    # Вне режима разработчика community и local получают только deny и только без каналов вывода (§7.6).
+    tier_limits:
+      community: {decisions: [deny], no_output_channels: true}
+      local: {decisions: [deny], no_output_channels: true}
+    review: {registry: manual}
+    v2: []
+
+  hooks:before.user.remove:
+    since: "3.0"
+    phase: "3"
+    resource: hook
+    title: {ru: "Хук перед удалением подписок", en: "Hook before subscription removal"}
+    consent:
+      ru: "Запрещать удаление подписок по списку"
+      en: "Deny removal of listed subscriptions"
+    objects: {allowed: [], default: null}
+    fields: {base: public}
+    danger: {base: crit}
+    tiers: [core, official, verified]
+    dev_mode: true
+    review: {registry: never}
+    v2: []
+
+  hooks:before.tariff.switch:
+    since: "3.0"
+    phase: "3"
+    resource: hook
+    title: {ru: "Хук перед сменой тарифа", en: "Hook before tariff switch"}
+    consent:
+      ru: "Запрещать смену тарифа по списку"
+      en: "Deny tariff switches by list"
+    objects: {allowed: [], default: null}
+    fields: {base: public}
+    danger: {base: crit}
+    tiers: [core, official, verified]
+    dev_mode: true
+    review: {registry: never}
+    v2: []
+
+  node:protocol:
+    since: "3.0"
+    # Official — ф.3; verified появляется только в ф.4 (§2.5). Режима разработчика нет: сборку делает official.
+    phase: "3"
+    resource: node
+    title: {ru: "Протокол на нодах", en: "Node protocol"}
+    consent:
+      ru: "Запускать свой протокол подключения на нодах"
+      en: "Run an own connection protocol on nodes"
+    objects: {allowed: [], default: null}
+    fields: {base: public}
+    danger: {base: crit}
+    tiers: [core, official, verified]
+    review: {registry: never}
+    v2: []
+
+  node.data:write:
+    since: "3.0"
+    phase: "3"
+    resource: node
+    title: {ru: "Наборы для нод", en: "Node data sets"}
+    consent:
+      ru: "Передавать на ноды наборы CIDR, доменов и портов"
+      en: "Push CIDR, domain and port sets to nodes"
+    objects: {allowed: [], default: null}
+    fields: {base: public}
+    danger: {base: crit}
+    tiers: [core, official, verified]
+    review: {registry: never}
+    v2: []
+
+  net:via_node:
+    since: "3.0"
+    phase: "3"
+    resource: node
+    title: {ru: "Выход через ноду", en: "Egress via node"}
+    consent:
+      ru: "Выходить в сеть через ноду на объявленные хосты"
+      en: "Reach declared hosts through a node"
+    objects: {allowed: [], default: null}
+    fields: {base: public}
+    danger: {base: crit}
+    tiers: [core, official, verified]
+    dev_mode: true
+    review: {registry: never}
+    v2: []
+
+  notify:credentials:
+    since: "3.0"
+    phase: "2"
+    resource: user
+    title: {ru: "Ссылка подписки в уведомлениях", en: "Subscription link in notifications"}
+    consent:
+      ru: "Получать ссылку подписки в текстах уведомлений, которые доставляет аддон: с ней можно подключиться вместо подписчика"
+      en: "Receive the subscription link inside notifications the add-on delivers: anyone holding it can connect as the subscriber"
+    objects: {allowed: [], default: null}
+    fields: {base: credential}
+    danger: {base: crit}
+    tiers: [core, official, verified]
+    dev_mode: true
+    review: {registry: never}
+    v2: []

@@ -1,0 +1,239 @@
+# Бюджеты прав аддонов (§4.6): единица, окно, умолчание, максимум и к чему применяется.
+# Умолчания — из §4.6. Максимумы с пометкой «предложение» в спецификации не заданы и ждут решения владельца.
+# window: 1s, 1m, 1h, 1d — фиксированное окно (строка addon_budget_use с window_start); null — квота или граница без окна.
+# counter: memory — частота в памяти панели на установку и эпоху; tx — условный UPDATE в транзакции действия; size — занятый объём.
+format: 1
+budgets:
+  rps:
+    unit: requests
+    window: 1s
+    counter: memory
+    default: 20
+    max: 50
+    applies: [all]
+    # Держатель бота считает вызовы на взаимодействие, а не на установку (§8.2).
+    holder: {per_interaction: 30, installation_max: 200}
+
+  mutations:
+    unit: requests
+    window: 1s
+    counter: memory
+    default: 5
+    max: 20  # предложение
+    applies: [all]
+
+  days_per_day:
+    unit: days
+    window: 1d
+    counter: tx
+    default: 30
+    max: 3650
+    applies: [users:grant]
+
+  bytes_per_day:
+    unit: bytes
+    window: 1d
+    counter: tx
+    default: 0
+    max: 100TiB
+    applies: [users:grant]
+
+  switches_per_day:
+    unit: tariff_switches
+    window: 1d
+    counter: tx
+    default: 0
+    max: 1000
+    applies: [users:grant]
+
+  users_per_day:
+    unit: subscriptions
+    window: 1d
+    counter: tx
+    default: 0
+    max: 1000  # предложение
+    applies: [users:create]
+
+  # «По разрешённым тарифам» из §4.3: список id тарифов, который задаёт админ при согласии.
+  tariffs:
+    unit: tariff_ids
+    kind: allowlist
+    window: null
+    counter: tx
+    default: []
+    max: null  # список задаёт админ
+    applies: [users:create]
+    note:
+      ru: "tariff_id вне списка — 403 budget_exhausted; пустой список не разрешает ни одного тарифа"
+      en: "a tariff_id off the list is 403 budget_exhausted; an empty list allows no tariff"
+
+  actions_per_day:
+    unit: actions
+    window: 1d
+    counter: tx
+    default: 50
+    max: 10000  # предложение
+    applies: [users:moderate]
+
+  changes_per_day:
+    unit: changes
+    window: 1d
+    counter: tx
+    default: 0
+    max: 1000  # предложение
+    applies: [catalog:write, inbounds:write, traffic-control:write, users:write, org:write]
+
+  # «Границы цены» из §4.6: диапазон цен, который задаёт админ; в сутки не расходуется.
+  # Цена сверяется в пересчёте на 30 дней, иначе дешёвый длинный срок обходил бы границу.
+  price_per_30d_bounds:
+    unit: minor_currency
+    kind: range
+    window: null
+    counter: tx
+    default: null  # цены аддон не трогает, пока админ не задаст диапазон
+    max: null  # потолка нет: диапазон задаёт админ при согласии
+    applies: [catalog:write]
+    note:
+      ru: "диапазон по валюте, например {\"RUB\": {\"min\": 10000, \"max\": 50000}}; цена каждого срока terms[] и duration_days пересчитывается на 30 дней. Цена 0 — только если админ явно задал min 0"
+      en: "a range per currency, e.g. {\"RUB\": {\"min\": 10000, \"max\": 50000}}; each terms[] and duration_days price is scaled to 30 days. Price 0 only when the admin set min 0 explicitly"
+
+  package_price_per_gib_bounds:
+    unit: minor_currency
+    kind: range
+    window: null
+    counter: tx
+    default: null  # цены пакетов аддон не трогает, пока админ не задаст диапазон
+    max: null  # предложение: потолка нет, диапазон задаёт админ
+    applies: [catalog:write]
+    note:
+      ru: "диапазон цены пакета трафика за ГиБ по валюте"
+      en: "a range of a traffic package's price per GiB, per currency"
+
+  transfers_per_day:
+    unit: transfer_requests
+    window: 1d
+    counter: tx
+    default: 0
+    max: 100  # предложение
+    applies: [accounts:link]
+    tiers: [verified, community, local]  # у official перенос без бюджета (§4.3)
+
+  identities_per_day:
+    unit: identity_links
+    window: 1d
+    counter: tx
+    default: 100
+    max: 10000  # предложение
+    applies: [accounts:identity]
+
+  checks_per_day:
+    unit: node_checks
+    window: 1d
+    counter: tx
+    default: 24
+    max: 288  # предложение: раз в 5 минут
+    applies: [nodes.check:run]
+
+  credit_minor_per_day:
+    unit: minor_currency
+    window: 1d
+    counter: tx
+    default: 0
+    max: 10000000  # предложение: 100 000 в валюте с exp=2
+    applies: [balance:credit]
+
+  discount_pct_max:
+    unit: percent
+    kind: cap
+    window: null
+    counter: tx
+    default: 0
+    max: 100
+    applies: [promo:write, hooks:before.invoice, hooks:before.promo.resolve]
+
+  codes_per_day:
+    unit: promocodes
+    window: 1d
+    counter: tx
+    default: 0
+    max: 10000  # предложение
+    applies: [promo:write]
+
+  # Without a cap one code with max_uses=0 would serve any number of people (§4.3, §4.6).
+  uses_per_code_max:
+    unit: activations
+    kind: cap
+    window: null
+    counter: tx
+    default: 0
+    max: 100000  # предложение
+    applies: [promo:write]
+    note:
+      ru: "max_uses промокода обязателен и не больше этого числа"
+      en: "a promo code's max_uses is required and at most this number"
+
+  messages_per_day:
+    unit: messages
+    window: 1d
+    counter: tx
+    default: 1000
+    max: 100000  # предложение
+    applies: [bot:send, bot:chats, bot:holder]
+    # У держателя ответы, правки и удаления в рамках апдейта и тексты уведомлений не считаются (§8.2).
+    holder_counts: initiative_only
+    # Свой счётчик у каждой области: админ выдаёт бюджет постов в чаты отдельно от личных сообщений.
+    note:
+      ru: "у каждой области свой счётчик: посты в выданные чаты тратят бюджет bot:chats, сообщения в личные чаты по инициативе держателя — бюджет bot:holder"
+      en: "each scope counts on its own: posts to granted chats spend the bot:chats budget, the holder's own-initiative private messages spend the bot:holder budget"
+
+  recipients_per_day:
+    unit: recipients
+    window: 1d
+    counter: tx
+    default: 0
+    max: 100000  # предложение
+    applies: [bot:broadcast]
+
+  egress_mib_per_day:
+    unit: MiB
+    window: 1d
+    counter: tx
+    default: {community: 256, local: 256, official: 1024, verified: 1024}
+    max: 10240  # предложение
+    applies: [egress, net/fetch]
+
+  kv_mib:
+    unit: MiB
+    kind: quota
+    window: null
+    counter: size
+    default: 256  # addons.kv_limit_mib (addons/panelapi/kv.go:249-252)
+    max: 4096  # предложение
+    applies: [storage.kv]
+
+  publish_per_min:
+    unit: events
+    window: 1m
+    counter: memory
+    default: 60
+    max: 600  # предложение
+    applies: [x.*]
+    phase: "2"
+
+  intents_per_hour:
+    unit: intents
+    window: 1h
+    counter: tx
+    default: 10
+    max: 60  # предложение
+    applies: [intents]
+    phase: "2"
+
+  job_runs_per_day:
+    unit: job_runs
+    window: 1d
+    counter: tx
+    default: 1440
+    max: 14400  # предложение
+    applies: [jobs]
+    phase: "2"

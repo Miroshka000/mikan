@@ -1,0 +1,362 @@
+# Операции /api/v1, которые появляются в v3 только для аддонов: аккаунт собеседника, держатель
+# бота, сессия, очередь, KV и алерты (§4.7, §5.2, §8.2, §8.3, §8.5, §8.8, §8.9, §9.2, §12.3, §16.9.3).
+# reissue и unbind подписчика живут под /accounts/{account}/users/{id}: путь POST /users/{id}/reissue
+# занят админской операцией reissue-user (users:moderate), а у операции одна область (§6.2).
+# incr и пакет KV — на /kv-incr и /kv-batch: ключ может содержать «/», и /kv/{key}/incr был бы неоднозначен.
+# Их нет в маршрутах панели до v3, поэтому они живут отдельно от operations/ (там — таблица
+# «каждая операция панели → область или никогда», её сверяет тест в internal/panel/api).
+# Ответы — пример формы; полная схема по гранту — GET /api/v1/addon/openapi.json (§6.8).
+format: 1
+
+# Fields of an operation:
+#   op           unique id, never one of operations/*.yaml
+#   scope        the scope it needs; empty — any installation with a live token
+#   interaction  required — Mikan-Interaction of the account in the path (§4.7)
+#   idempotency  required — Idempotency-Key (§6.7)
+#   ru           what it does, for the reference page
+#   request      example body
+#   response     example body of the success answer; status when not 200
+areas:
+  - name: accounts
+    title: {ru: "Аккаунт собеседника", en: "The interlocutor's account"}
+    intro:
+      ru: >-
+        Все операции /api/v1/accounts/{account}/*, включая чтения, требуют заголовок Mikan-Interaction
+        с взаимодействием этого аккаунта. Ручку acc_ и взаимодействие itx_ панель кладёт в поле mikan
+        каждого личного апдейта и в уведомления bot:notices о действиях самого подписчика. Ручка из
+        события без взаимодействия даёт 404. Подписчика панель берёт из взаимодействия, а не из тела
+        запроса. Ручка acc_ постоянна для установки; у другой установки того же аддона она другая.
+    operations:
+      - op: get-account
+        method: GET
+        path: "/api/v1/accounts/{account}"
+        scope: accounts:read
+        interaction: required
+        ru: >-
+          экран бота одним запросом. expand — через запятую: subscriptions, offers, balance,
+          membership, devices, pools
+        query: "expand=subscriptions,offers,balance,membership"
+        response:
+          account: acc_Q5TZ2M4K7W3C9R1B6N0D
+          lang: ru
+          current: 1042
+          subscriptions:
+            - {user: 1042, name: "Телефон", tariff_id: 3, tariff: "Месяц", state: active, expires_at: "2027-01-16T19:40:07Z", until: "16.01.2027"}
+          offers:
+            - {id: t_month, kind: renew, user: 1042, title: "Месяц", price: {minor: 19900, currency: RUB, exp: 2}, methods: [yookassa, stars, balance]}
+          balance: {minor: 50000, currency: RUB, exp: 2}
+          membership: {required: true, member: true}
+      - op: get-account-membership
+        method: GET
+        path: "/api/v1/accounts/{account}/membership"
+        scope: accounts:read
+        interaction: required
+        ru: "членство в обязательном канале"
+      - op: list-account-promocodes
+        method: GET
+        path: "/api/v1/accounts/{account}/promocodes"
+        scope: accounts:read
+        interaction: required
+        ru: "промокоды, которые подписчик может применить"
+      - op: list-account-offers
+        method: GET
+        path: "/api/v1/accounts/{account}/offers"
+        scope: accounts:read
+        interaction: required
+        ru: "офферы по виду: kind=package, device, trial или free; без kind — продление и новые подписки"
+        query: "kind=package"
+        response:
+          items:
+            - {id: p_50g, kind: package, user: 1042, title: "50 ГБ", price: {minor: 15000, currency: RUB, exp: 2}, methods: [yookassa, balance]}
+      - op: get-account-balance
+        method: GET
+        path: "/api/v1/accounts/{account}/balance"
+        scope: accounts:read
+        interaction: required
+        ru: "баланс подписчика"
+        response: {balance: {minor: 50000, currency: RUB, exp: 2}}
+      - op: list-account-balance-history
+        method: GET
+        path: "/api/v1/accounts/{account}/balance/history"
+        scope: accounts:read
+        interaction: required
+        ru: "история баланса, курсором"
+      - op: get-account-topup-draft
+        method: GET
+        path: "/api/v1/accounts/{account}/topups/draft"
+        scope: accounts:read
+        interaction: required
+        ru: "незаконченное пополнение переводом, если есть"
+      - op: set-account-menu
+        method: PUT
+        path: "/api/v1/accounts/{account}/menu"
+        scope: accounts:act
+        interaction: required
+        idempotency: required
+        ru: "запомнить сообщение меню; состояние экрана, без строки аудита"
+        request: {message_id: 991}
+      - op: set-account-current
+        method: PUT
+        path: "/api/v1/accounts/{account}/current"
+        scope: accounts:act
+        interaction: required
+        idempotency: required
+        ru: "сделать подписку текущей; состояние экрана, без строки аудита"
+        request: {user: 1042}
+      - op: tag-account-campaign
+        method: POST
+        path: "/api/v1/accounts/{account}/campaign"
+        scope: accounts:act
+        interaction: required
+        idempotency: required
+        ru: "метка кампании из /start c_…"
+        request: {campaign: c_spring}
+      - op: create-account-invoice
+        method: POST
+        path: "/api/v1/accounts/{account}/invoices"
+        scope: billing:invoice
+        interaction: required
+        idempotency: required
+        ru: >-
+          счёт по офферу. Ответ содержит pay_url своего счёта, кнопка с ним проходит проверку ссылок.
+          Оплату с баланса, которую начал неофициальный аддон, подписчик подтверждает кнопкой панели:
+          тогда ответ — 202 confirmation_pending
+        request: {kind: renew, offer: t_month, user: 1042, method: yookassa}
+        status: 201
+        response: {payment: 88123, pay_url: "https://yoomoney.ru/checkout/payments/v2/contract?orderId=2f1c", amount: {minor: 19900, currency: RUB, exp: 2}, expires_at: "2026-12-16T20:40:07Z"}
+      - op: start-account-trial
+        method: POST
+        path: "/api/v1/accounts/{account}/trial"
+        scope: billing:invoice
+        interaction: required
+        idempotency: required
+        ru: "выдать пробную подписку, если она доступна"
+        response: {user: 1043}
+      - op: take-account-free-plan
+        method: POST
+        path: "/api/v1/accounts/{account}/free-plan"
+        scope: billing:invoice
+        interaction: required
+        idempotency: required
+        ru: "выдать бесплатный тариф, если он доступен"
+        response: {user: 1044}
+      - op: create-account-topup
+        method: POST
+        path: "/api/v1/accounts/{account}/topups"
+        scope: billing:invoice
+        interaction: required
+        idempotency: required
+        ru: "начать пополнение переводом"
+      - op: update-account-topup
+        method: PATCH
+        path: "/api/v1/accounts/{account}/topups/{id}"
+        scope: billing:invoice
+        interaction: required
+        idempotency: required
+        ru: "задать сумму пополнения"
+      - op: cancel-account-topup
+        method: DELETE
+        path: "/api/v1/accounts/{account}/topups/{id}"
+        scope: billing:invoice
+        interaction: required
+        idempotency: required
+        ru: "отменить пополнение"
+      - op: submit-account-topup
+        method: POST
+        path: "/api/v1/accounts/{account}/topups/{id}/submit"
+        scope: billing:invoice
+        interaction: required
+        idempotency: required
+        ru: "отправить пополнение админу на проверку"
+      - op: transfer-user
+        method: POST
+        path: "/api/v1/users/{id}/transfer"
+        scope: accounts:link
+        interaction: required
+        idempotency: required
+        ru: >-
+          перенос подписки на аккаунт собеседника. Панель спрашивает нынешнего владельца сама, итог
+          приходит уведомлением account.transfer.confirmed или declined
+        request: {to: acc_Q5TZ2M4K7W3C9R1B6N0D}
+        status: 202
+      - op: unlink-user
+        method: POST
+        path: "/api/v1/users/{id}/unlink"
+        scope: accounts:link
+        interaction: required
+        idempotency: required
+        ru: "отвязка подписки от аккаунта, тоже с подтверждением владельца"
+        status: 202
+      - op: reissue-account-user
+        method: POST
+        path: "/api/v1/accounts/{account}/users/{id}/reissue"
+        scope: accounts:act
+        interaction: required
+        idempotency: required
+        ru: >-
+          перевыпуск ссылки подписки по просьбе подписчика в его лимитах. Подписка должна принадлежать
+          аккаунту из пути. Новую ссылку панель шлёт владельцу сама, аддон её не видит. Отдельно от
+          reissue-user админского API: у операции одна область
+        response: {user: 1042, reissued: true}
+      - op: unbind-account-device
+        method: POST
+        path: "/api/v1/accounts/{account}/users/{id}/devices/{device}/unbind"
+        scope: accounts:act
+        interaction: required
+        idempotency: required
+        ru: >-
+          отвязка устройства по просьбе подписчика в его лимитах. Подписка должна принадлежать
+          аккаунту из пути, устройство — подписке
+        response: {user: 1042, device: 7, unbound: true}
+      - op: get-user-grants-left
+        method: GET
+        path: "/api/v1/users/{id}/grants-left"
+        scope: users:read
+        ru: "сколько пакетов и устройств подписка ещё может получить по тарифу"
+      - op: get-user-unbind-state
+        method: GET
+        path: "/api/v1/users/{id}/unbind-state"
+        scope: users:read
+        ru: "сколько отвязок устройств осталось подписчику и когда откроется следующая"
+        response: {left: 1, next_at: "2026-12-17T10:00:00Z"}
+      - op: get-user-reissue-state
+        method: GET
+        path: "/api/v1/users/{id}/reissue-state"
+        scope: users:read
+        ru: "сколько перевыпусков ссылки осталось подписчику и когда откроется следующий"
+        response: {left: 0, next_at: "2026-12-20T10:00:00Z"}
+
+  - name: bot
+    title: {ru: "Бот сервиса и держатель", en: "The service bot and its holder"}
+    intro:
+      ru: >-
+        Настройки бота, выданные чаты и ссылка подписки. Сами сообщения держатель шлёт через прокси
+        Bot API.
+    operations:
+      - op: get-bot-config
+        method: GET
+        path: /api/v1/bot/config
+        scope: bot:holder
+        ru: "настройки бота со страницы «Telegram»: меню, тексты, уведомления, обязательный канал, «чистый чат», тихая ночь; без токенов"
+        response:
+          menu: [{text: "Купить", action: shop}, {text: "Поддержка", url: "https://t.me/acme_support"}]
+          channel: {id: -1001234567890, url: "https://t.me/acme_news"}
+          clean_chat: true
+          quiet_night: {from: "23:00", to: "08:00"}
+      - op: list-bot-chats
+        method: GET
+        path: /api/v1/bot/chats
+        scope: bot:chats
+        ru: "чаты и каналы, которые админ выдал установке"
+        response:
+          items:
+            - {id: -1001234567890, type: supergroup, title: "Заказы", thread_id: 12, granted_at: "2026-12-10T09:00:00Z"}
+      - op: send-subscription-link
+        method: POST
+        path: /api/v1/bot/subscription-link
+        scope: bot:holder
+        idempotency: required
+        ru: "панель сама отправляет владельцу сообщение со ссылкой подписки; аддон ссылку не видит"
+        request: {user: 1042}
+      - op: get-service
+        method: GET
+        path: /api/v1/service
+        scope: service:read
+        ru: "бренд, адрес поддержки, правило привязки устройств, языки"
+        response: {brand: "Acme VPN", support_url: "https://t.me/acme_support", device_binding: hwid, langs: [ru, en]}
+      - op: get-shop
+        method: GET
+        path: /api/v1/shop
+        scope: catalog:read
+        ru: "настройки магазина: способы оплаты, пробник, бесплатный тариф"
+
+  - name: addon
+    title: {ru: "Сессия, очередь, KV и алерты", en: "Session, inbox, KV and alerts"}
+    intro:
+      ru: "Эти операции есть у каждой установки и области не требуют."
+    operations:
+      - op: create-addon-session
+        method: POST
+        path: /api/v1/addon/session
+        ru: "рукопожатие: Authorization: Bootstrap mab_… меняется на токен mat_ на 15 минут"
+        response: {token: "mat_…", expires_in: 900, addon_api: "3.0", addon: {iid: "i_7f3a", epoch: 4}, inbox: {max_wait_ms: 25000}}
+      - op: get-addon-openapi
+        method: GET
+        path: /api/v1/addon/openapi.json
+        ru: "спецификация API, урезанная по гранту установки"
+      - op: poll-addon-inbox
+        method: POST
+        path: /api/v1/addon/inbox/poll
+        ru: "длинный опрос очереди по полосам"
+        request: {lanes: [interactive, control], max: 8, wait_ms: 25000}
+      - op: answer-addon-inbox
+        method: POST
+        path: "/api/v1/addon/inbox/{lease}"
+        ru: "ответ на элемент"
+        request: {ok: true, result: {}}
+      - op: extend-addon-inbox
+        method: POST
+        path: "/api/v1/addon/inbox/{lease}/extend"
+        ru: "продлить аренду элемента"
+        request: {ms: 30000}
+      - op: ack-addon-inbox
+        method: POST
+        path: /api/v1/addon/inbox/ack
+        ru: "подтвердить события пачкой"
+        request: {lane: events, upto: 81240}
+      - op: list-addon-kv
+        method: GET
+        path: /api/v1/addon/kv
+        ru: >-
+          ключи со значениями по префиксу, курсором: prefix, cursor, limit от 1 до 1000. Ключ — 1–256
+          знаков из A-Z a-z 0-9 . _ : / -
+        query: "prefix=order:&limit=100"
+        response:
+          items:
+            - {key: "order:88123", value: {state: paid}, version: 3, expires_at: null}
+          next_cursor: null
+      - op: get-addon-kv
+        method: GET
+        path: "/api/v1/addon/kv/{key}"
+        ru: "значение и его версия в ETag; нет ключа или истёк TTL — 404"
+      - op: put-addon-kv
+        method: PUT
+        path: "/api/v1/addon/kv/{key}"
+        ru: >-
+          записать значение до 64 КиБ, больше — 413 kv_value_too_large. ?ttl= — секунды до 366 суток.
+          ?if_absent=1 пишет, только если живого значения нет. If-Match: <версия> пишет только поверх
+          этой версии (CAS). Условие не выполнено — 412 kv_version_mismatch, квота занята — 507
+          kv_quota_exceeded. Ответ — новая версия в теле и в ETag
+        response: {version: 4}
+      - op: delete-addon-kv
+        method: DELETE
+        path: "/api/v1/addon/kv/{key}"
+        ru: "удалить ключ, с If-Match — только эту версию (иначе 412 kv_version_mismatch); ответ 204"
+        status: 204
+      - op: incr-addon-kv
+        method: POST
+        path: /api/v1/addon/kv-incr
+        ru: "прибавить by к числу под ключом и вернуть итог; ключа нет — счёт с 0. ttl — как у put"
+        request: {key: "invites:1042", by: 1}
+        response: {key: "invites:1042", value: 3, version: 3}
+      - op: batch-addon-kv
+        method: POST
+        path: /api/v1/addon/kv-batch
+        ru: >-
+          до 100 операций get, put и delete одним запросом с теми же условиями, что у одиночных.
+          Операции независимы: у каждой свой статус в ответе
+        request:
+          ops:
+            - {op: get, key: "order:88123"}
+            - {op: put, key: "order:88124", value: {state: new}, if_absent: true}
+        response:
+          results:
+            - {status: 200, value: {state: paid}, version: 3}
+            - {status: 412, code: kv_version_mismatch}
+      - op: send-addon-alert
+        method: POST
+        path: /api/v1/addon/alerts
+        scope: alerts:send
+        idempotency: required
+        ru: "уведомление админу в панели и в его каналах алертов"
+        request: {level: warn, text: "Касса не отвечает 5 минут"}

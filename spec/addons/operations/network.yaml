@@ -1,0 +1,326 @@
+# Операции области «network»: подключения, группы и разделы серверов, роутинг, фильтры,
+# детализация трафика. Одна запись на операцию: scope (§4.3) или never (§6.3).
+format: 1
+area: network
+operations:
+  - op: get-filters
+    method: GET
+    path: /api/v1/filters
+    scope: traffic-control:write
+    fields: [pii]
+    note: Своей области чтения в §4.3 нет, чтение идёт под областью записи. Ответ несёт user_names и личные правила доменов клиентов; без pii имена вырезаются (§6.4).
+  - op: update-filters
+    method: PATCH
+    path: /api/v1/filters
+    scope: traffic-control:write
+    idempotency: required
+  - op: list-ingress-lists
+    method: GET
+    path: /api/v1/filters/lists
+    never: egress_bypass
+  - op: create-ingress-list
+    method: POST
+    path: /api/v1/filters/lists
+    never: egress_bypass
+  - op: delete-ingress-list
+    method: DELETE
+    path: /api/v1/filters/lists/{id}
+    never: egress_bypass
+  - op: update-ingress-list
+    method: PATCH
+    path: /api/v1/filters/lists/{id}
+    never: egress_bypass
+  - op: refresh-ingress-list
+    method: POST
+    path: /api/v1/filters/lists/{id}/refresh
+    never: egress_bypass
+  - op: set-site-filter
+    method: PUT
+    path: /api/v1/filters/site
+    scope: traffic-control:write
+    idempotency: required
+    note: user_id в теле задаёт личное правило клиента; у traffic-control:write нет селекторов, поэтому объектной проверки нет, доступ ко всем клиентам (ov, crit).
+  - op: list-inbounds
+    method: GET
+    path: /api/v1/inbounds
+    scope: inbounds:read
+    note: Адреса, ключи и секреты вырезает сериализатор по классам полей (§6.4, §9.1).
+  - op: create-inbound
+    method: POST
+    path: /api/v1/inbounds
+    never: node_keys
+    note: Создаёт ключи REALITY и VLESS Encryption на ноде; inbounds:write даёт только enabled, порт и SNI. По аналогии с POST /nodes.
+  - op: check-target
+    method: POST
+    path: /api/v1/inbounds/check-target
+    never: egress_bypass
+  - op: set-inbound-exits
+    method: POST
+    path: /api/v1/inbounds/exit
+    scope: traffic-control:write
+    idempotency: required
+    note: >-
+      Выход подключений напрямую, через WARP или ноду — это маршрутизация трафика подписчиков.
+      outbound=node заводит служебный вход и ключ на ноде выхода (UseExit), как правила роутинга с
+      целью-нодой; PATCH /nodes/{id}/cascade при этом never: node_keys (§6.3).
+  - op: list-server-order
+    method: GET
+    path: /api/v1/inbounds/order
+    scope: traffic-control:write
+    note: Ответ содержит адреса для клиентов (address, port), которых нет в inbounds:read; чтение под областью записи.
+  - op: order-servers
+    method: PUT
+    path: /api/v1/inbounds/order
+    scope: traffic-control:write
+    idempotency: required
+    note: Порядок серверов и их разделы во всех подписках; выбрана строгая область вместо org:write.
+  - op: scan-targets
+    method: POST
+    path: /api/v1/inbounds/scan-targets
+    never: egress_bypass
+  - op: list-inbound-schema
+    method: GET
+    path: /api/v1/inbounds/schema
+    scope: inbounds:read
+  - op: validate-inbound
+    method: POST
+    path: /api/v1/inbounds/validate
+    never: node_keys
+    note: Помощник создания и копирования (они never); подставляет скрытые секреты подключения inbound_id в шаблон.
+  - op: delete-inbound
+    method: DELETE
+    path: /api/v1/inbounds/{id}
+    never: node_keys
+    note: Удаление подключения рвёт трафик всех его подписчиков; по аналогии с DELETE /nodes/{id}.
+  - op: update-inbound
+    method: PATCH
+    path: /api/v1/inbounds/{id}
+    scope: inbounds:write
+    idempotency: required
+    note: Аддону открыты только поля enabled, port, server_name (§4.3); config, fields, dest, listen, client и прочие — 403.
+  - op: copy-inbound
+    method: POST
+    path: /api/v1/inbounds/{id}/copy
+    never: node_keys
+    note: Копия выпускает новые ключи на ноде, как create-inbound.
+  - op: list-inbound-hosts
+    method: GET
+    path: /api/v1/inbounds/{id}/hosts
+    scope: traffic-control:write
+    note: Адреса для клиентов; в inbounds:read их нет, чтение под областью записи хостов (§6.3).
+  - op: add-inbound-host
+    method: POST
+    path: /api/v1/inbounds/{id}/hosts
+    scope: traffic-control:write
+    idempotency: required
+  - op: delete-inbound-host
+    method: DELETE
+    path: /api/v1/inbounds/{id}/hosts/{host_id}
+    scope: traffic-control:write
+    idempotency: required
+  - op: update-inbound-host
+    method: PUT
+    path: /api/v1/inbounds/{id}/hosts/{host_id}
+    scope: traffic-control:write
+    idempotency: required
+  - op: get-node-routing
+    method: GET
+    path: /api/v1/nodes/{id}/routing
+    scope: traffic-control:write
+    object: {from: path, name: id, resource: node}
+    note: Своей области чтения роутинга в §4.3 нет, чтение под областью записи.
+  - op: put-node-routing
+    method: PUT
+    path: /api/v1/nodes/{id}/routing
+    scope: traffic-control:write
+    object: {from: path, name: id, resource: node}
+    idempotency: required
+  - op: probe-node-routing
+    method: POST
+    path: /api/v1/nodes/{id}/routing/probe
+    never: egress_bypass
+  - op: test-node-routing
+    method: POST
+    path: /api/v1/nodes/{id}/routing/test
+    never: egress_bypass
+    note: >-
+      EvaluateRoute резолвит имя host из тела системным резолвером панели и возвращает адреса
+      (domain/server_routing_eval.go:77): DNS-запрос по имени из ввода, как /system/geo (§6.3), и
+      обход запрета DNS в контейнере (§10.3). Открыть можно, если для аддонов панель примет только IP.
+  - op: list-pools
+    method: GET
+    path: /api/v1/pools
+    scope: inbounds:read
+    note: Имена групп и их подключений, без адресов.
+  - op: create-pool
+    method: POST
+    path: /api/v1/pools
+    scope: traffic-control:write
+    idempotency: required
+    note: Группы серверов решают, какие подключения получают тарифы; выбрана строгая область вместо org:write.
+  - op: delete-pool
+    method: DELETE
+    path: /api/v1/pools/{id}
+    scope: traffic-control:write
+    idempotency: required
+  - op: rename-pool
+    method: PATCH
+    path: /api/v1/pools/{id}
+    scope: traffic-control:write
+    idempotency: required
+  - op: set-pool-inbounds
+    method: PUT
+    path: /api/v1/pools/{id}/inbounds
+    scope: traffic-control:write
+    idempotency: required
+  - op: set-pool-tariffs
+    method: PUT
+    path: /api/v1/pools/{id}/tariffs
+    scope: traffic-control:write
+    idempotency: required
+    note: Закрытие группы действует сразу на клиентов тарифа; лимиты трафика групп по смыслу задевают и catalog:write.
+  - op: list-presets
+    method: GET
+    path: /api/v1/presets
+    scope: inbounds:read
+  - op: get-routing-geo
+    method: GET
+    path: /api/v1/routing/geo
+    never: egress_bypass
+    note: §6.3 относит /routing/geo* к egress_bypass, а таблица ov — «geo-настройки без обновления» к traffic-control:write; выбрано строже.
+  - op: update-routing-geo
+    method: PATCH
+    path: /api/v1/routing/geo
+    never: egress_bypass
+    note: Задаёт адреса, с которых панель сама скачивает базы; противоречие §6.3 то же, что у get-routing-geo.
+  - op: list-routing-geo-names
+    method: GET
+    path: /api/v1/routing/geo/names
+    never: egress_bypass
+    note: Под маской /routing/geo* из §6.3; само чтение безвредно, можно перенести в traffic-control:write.
+  - op: refresh-routing-geo
+    method: POST
+    path: /api/v1/routing/geo/refresh
+    never: egress_bypass
+  - op: list-routing-groups
+    method: GET
+    path: /api/v1/routing/groups
+    scope: traffic-control:write
+    note: Чтение под областью записи.
+  - op: create-routing-group
+    method: POST
+    path: /api/v1/routing/groups
+    scope: traffic-control:write
+    idempotency: required
+  - op: delete-routing-group
+    method: DELETE
+    path: /api/v1/routing/groups/{id}
+    scope: traffic-control:write
+    idempotency: required
+  - op: update-routing-group
+    method: PATCH
+    path: /api/v1/routing/groups/{id}
+    scope: traffic-control:write
+    idempotency: required
+  - op: list-routing-outbounds
+    method: GET
+    path: /api/v1/routing/outbounds
+    scope: traffic-control:write
+    note: Чтение под областью записи; учётные данные прокси — класс secret, вырезаются (§9.1).
+  - op: create-routing-outbound
+    method: POST
+    path: /api/v1/routing/outbounds
+    scope: traffic-control:write
+    idempotency: required
+  - op: delete-routing-outbound
+    method: DELETE
+    path: /api/v1/routing/outbounds/{id}
+    scope: traffic-control:write
+    idempotency: required
+  - op: update-routing-outbound
+    method: PATCH
+    path: /api/v1/routing/outbounds/{id}
+    scope: traffic-control:write
+    idempotency: required
+  - op: list-routing-profiles
+    method: GET
+    path: /api/v1/routing/profiles
+    scope: traffic-control:write
+    note: Чтение под областью записи.
+  - op: create-routing-profile
+    method: POST
+    path: /api/v1/routing/profiles
+    scope: traffic-control:write
+    idempotency: required
+  - op: delete-routing-profile
+    method: DELETE
+    path: /api/v1/routing/profiles/{id}
+    scope: traffic-control:write
+    idempotency: required
+  - op: update-routing-profile
+    method: PATCH
+    path: /api/v1/routing/profiles/{id}
+    scope: traffic-control:write
+    idempotency: required
+  - op: create-routing-rule
+    method: POST
+    path: /api/v1/routing/profiles/{id}/rules
+    scope: traffic-control:write
+    idempotency: required
+  - op: order-routing-rules
+    method: PUT
+    path: /api/v1/routing/profiles/{id}/rules/order
+    scope: traffic-control:write
+    idempotency: required
+  - op: delete-routing-rule
+    method: DELETE
+    path: /api/v1/routing/profiles/{id}/rules/{rule_id}
+    scope: traffic-control:write
+    idempotency: required
+  - op: update-routing-rule
+    method: PATCH
+    path: /api/v1/routing/profiles/{id}/rules/{rule_id}
+    scope: traffic-control:write
+    idempotency: required
+  - op: list-sections
+    method: GET
+    path: /api/v1/sections
+    scope: inbounds:read
+    note: Имена и префиксы разделов, без адресов.
+  - op: create-section
+    method: POST
+    path: /api/v1/sections
+    scope: traffic-control:write
+    idempotency: required
+    note: Разделы видны клиентам в подписке; выбрана строгая область вместо org:write.
+  - op: order-sections
+    method: PUT
+    path: /api/v1/sections/order
+    scope: traffic-control:write
+    idempotency: required
+  - op: delete-section
+    method: DELETE
+    path: /api/v1/sections/{id}
+    scope: traffic-control:write
+    idempotency: required
+  - op: update-section
+    method: PATCH
+    path: /api/v1/sections/{id}
+    scope: traffic-control:write
+    idempotency: required
+  - op: get-traffic-detail
+    method: GET
+    path: /api/v1/traffic-detail
+    scope: traffic.detail:read
+    note: По §6.3; ответ — только настройка (enabled, days, since), без данных подписок, так что хватило бы и более слабой области.
+  - op: put-traffic-detail
+    method: PUT
+    path: /api/v1/traffic-detail
+    scope: traffic-control:write
+    idempotency: required
+  - op: clear-traffic-detail
+    method: DELETE
+    path: /api/v1/traffic-detail/sites
+    scope: traffic-control:write
+    idempotency: required
+    note: Стирает собранный трафик по сайтам всех подписок; по §6.3 это traffic-control:write, можно и never.

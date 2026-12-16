@@ -1,0 +1,181 @@
+# Мост UI v3 (spec-v3 §8.6) и методы Telegram WebApp в Mini App (§8.7): закрытые списки.
+# Всё, чего нет в allowed, запрещено; never — то, что не откроется никогда, с причиной.
+format: 1
+
+bridge:
+  version: 3
+  transport: MessageChannel
+  # The port binds the bridge to the first, signed document of the frame: a sandbox
+  # without allow-top-navigation still lets the frame navigate itself, and a bridge
+  # keyed on origin "null" would accept any later document (§8.6).
+  port:
+    handed: once_per_iframe_element
+    after: first_load
+    on_foreign_load: destroy_frame_and_port   # panel shows «аддон ушёл со своей страницы», writes audit
+  # Shells that host an add-on frame and which phase opens them.
+  shells:
+    admin_page: {phase: 1, point: ui.pages}
+    admin_slot: {phase: 2, point: ui.slots}
+    miniapp: {phase: 2, point: bot.miniapp}
+    route_page: {phase: 2, point: routes}
+  not_listed: deny
+
+  # Messages. direction: to_frame (panel -> frame) or to_panel (frame -> panel).
+  # gesture: true means the panel acts only inside a user gesture in the frame.
+  messages:
+    init:
+      direction: to_frame
+      phase: 1
+      shells: [admin_page, admin_slot, miniapp]
+      fields: [bridge, page, slot, context, lang, theme, role, caps]
+      note: "bridge = 3; page или slot; context кладёт панель"
+    rpc:
+      direction: to_panel
+      phase: 1
+      gesture: false
+      shells: [admin_page, admin_slot, miniapp]
+      delivers_as: ui.rpc
+      # The panel, not the frame, fills the context, so the add-on knows its caller.
+      context_by_panel:
+        admin: [page, slot, object, caller.admin_ref, caller.role, caller.lang]
+        miniapp: [page, ctx.subject, ctx.interaction]
+      rules:
+        - "исполняется грантом аддона"
+        - "оператор поддержки видит страницу, только если грант не шире его уровня: «просмотр» — без изменяющих областей, без расширенного режима — без credential и pii; аудит «оператор через аддон»"
+    resize:
+      direction: to_panel
+      phase: 1
+      gesture: false
+      shells: [admin_page, admin_slot, miniapp]
+    toast:
+      direction: to_panel
+      phase: 1
+      gesture: false
+      shells: [admin_page, admin_slot, miniapp]
+      rules: ["рисует панель с именем аддона"]
+    confirm:
+      direction: to_panel
+      phase: 1
+      gesture: false
+      shells: [admin_page, admin_slot, miniapp]
+      rules: ["родной диалог панели с именем аддона"]
+    navigate:
+      direction: to_panel
+      phase: 1
+      gesture: true
+      shells: [admin_page, admin_slot]
+      targets:
+        - "страницы самого аддона"
+        - "просмотровые экраны панели без параметров действия"
+    copy:
+      direction: to_panel
+      phase: 1
+      gesture: true
+      shells: [admin_page, admin_slot, miniapp]
+      rules: ["копируемый текст виден в родном диалоге панели"]
+    download:
+      direction: to_panel
+      phase: 1
+      gesture: true
+      shells: [admin_page, admin_slot]
+      # §8.6 requires a closed list of types without naming them. Draft: data formats
+      # only; anything a browser renders as active content stays out (see never below).
+      types: [text/plain, text/csv, application/json, image/png]
+    open_external:
+      direction: to_panel
+      phase: 1
+      gesture: true
+      shells: [admin_page, admin_slot, miniapp, route_page]
+      hosts:
+        - "хосты из contributes.bot.links подписанного манифеста"
+        - "t.me"
+        - "{{mikan:shop[:<offer>]}} — страница заказа панели (billing:checkout)"
+    intent:
+      direction: to_panel
+      phase: 2
+      gesture: true
+      shells: [admin_page, admin_slot]
+      kinds_from: "points.yaml#/points/intents/kinds"
+      rules:
+        - "только из страницы или слота админки; из бота, задач и Mini App нет"
+        - "оператор поддержки — 403 support_denied"
+        - "не больше intents_per_hour"
+    checkout:
+      direction: to_panel
+      phase: 2
+      gesture: true
+      shells: [miniapp]
+      fields: [payment]
+      rules:
+        - "только счёт, который касса выдала этой установке"
+        - "оболочка открывает pay_url или openInvoice для Stars"
+    credential:
+      direction: to_panel
+      phase: 2
+      gesture: true
+      shells: [miniapp]
+      fields: [kind, user]
+      kinds: [sub_link, happ_link, qr]
+      rules:
+        - "значение показывает, копирует или рисует QR слой оболочки поверх кадра; кадр значения не получает"
+    telegram:
+      direction: to_panel
+      phase: 2
+      gesture: false
+      shells: [miniapp]
+      methods_from: "#/telegram_webapp/allowed"
+
+  never:
+    - what: "значение credential (ссылка подписки, Happ-ссылка, QR) в кадре"
+      reason: "И4: значение видит только ov по users.link:read; остальным его показывает панель"
+    - what: "второй порт или порт загрузке кадра, которую не начала панель"
+      reason: "иначе чужая неподписанная страница на домене аддонов получила бы мост"
+    - what: "navigate на экраны с параметрами действия и на страницы других аддонов"
+      reason: "переход сам выполнил бы действие от имени админа"
+    - what: "intent из бота, задач и сессии оператора поддержки"
+      reason: "intent исполняет собственная сессия админа после его подтверждения"
+    - what: "download типов text/html, image/svg+xml, application/javascript, application/xhtml+xml и исполняемых файлов"
+      reason: "активное содержимое открылось бы вне sandbox кадра"
+    - what: "прямой сетевой доступ кадра"
+      reason: "connect-src 'none': данные кадр получает только через rpc"
+
+# Telegram WebApp methods the Mini App shell forwards from the frame (§8.7).
+telegram_webapp:
+  phase: 2
+  not_listed: deny
+  allowed:
+    theme:
+      read: [themeParams, colorScheme]
+      events: [themeChanged]
+    close:
+      methods: [close]
+    main_button:
+      methods: [MainButton.setText, MainButton.setParams, MainButton.show, MainButton.hide,
+                MainButton.enable, MainButton.disable, MainButton.showProgress, MainButton.hideProgress]
+      events: [mainButtonClicked]
+    haptic:
+      methods: [HapticFeedback.impactOccurred, HapticFeedback.notificationOccurred,
+                HapticFeedback.selectionChanged]
+  # Methods outside the list that have a bridge equivalent; the shell applies the
+  # equivalent's rules instead of calling Telegram on the frame's behalf.
+  use_instead:
+    openLink: open_external
+    openTelegramLink: open_external
+    openInvoice: checkout
+  never:
+    - method: requestContact
+      reason: "отдаёт телефон подписчика"
+    - method: requestLocation
+      reason: "отдаёт место подписчика"
+    - method: switchInlineQuery
+      reason: "уносит текст с плейсхолдерами в чужой чат"
+    - method: shareMessage
+      reason: "уносит текст с плейсхолдерами в чужой чат"
+    - method: openInvoice
+      reason: "прямой вызов: оплата только сообщением checkout своего счёта"
+    - method: CloudStorage
+      reason: "хранилище всего бота, а не установки: его делят панель и все Mini App аддонов"
+    - method: initData
+      reason: "Т3: initData проверяет оболочка и аддону не отдаёт, контекст кладёт панель в ui.rpc"
+    - method: initDataUnsafe
+      reason: "Т3: те же данные без подписи"
