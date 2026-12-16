@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
 	"mikan/internal/hostchan"
 	"mikan/internal/logbuf"
@@ -378,7 +377,7 @@ func logInternal(log *slog.Logger, status int, err error) {
 func New(d Deps) (http.Handler, huma.API, error) {
 	hideInternal(d.Log)
 	mux := http.NewServeMux()
-	api := humago.New(mux, Config(d.Version))
+	api := newMarkedAPI(mux, Config(d.Version))
 	dummy, err := auth.HashPassword(secure.Token(32))
 	if err != nil {
 		return nil, nil, err
@@ -474,7 +473,7 @@ func noStore(next http.Handler) http.Handler {
 func (h *handlers) middleware(ctx huma.Context, next func(huma.Context)) {
 	ctx = huma.WithValue(ctx, keyClient, client{IP: server.ClientIP(http.Header{"X-Forwarded-For": {ctx.Header("X-Forwarded-For")}}, ctx.RemoteAddr(), h.d.TrustProxy), UserAgent: ctx.Header("User-Agent")})
 	op := ctx.Operation()
-	mutating := op.Method != http.MethodGet && op.Method != http.MethodHead
+	mutating := mutates(op.Method)
 	if mutating && !sameOrigin(ctx) {
 		_ = huma.WriteErr(h.api, ctx, http.StatusForbidden, "csrf")
 		return
@@ -513,6 +512,11 @@ func (h *handlers) middleware(ctx huma.Context, next func(huma.Context)) {
 		return
 	}
 	next(huma.WithValue(ctx, keySession, sess))
+}
+
+// mutates: a request of any method but GET and HEAD may change something.
+func mutates(method string) bool {
+	return method != http.MethodGet && method != http.MethodHead
 }
 
 // sameOrigin rejects cross-site browser requests. Non-browser clients send neither
