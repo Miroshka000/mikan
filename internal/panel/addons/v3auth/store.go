@@ -3,6 +3,7 @@ package v3auth
 import (
 	"context"
 	"errors"
+	"net/http"
 	"net/netip"
 	"time"
 
@@ -143,7 +144,15 @@ const (
 	EventKeyPrefix      = "evt:"
 )
 
-// IdempotencyRecord is a row of addon_idempotency: the answer a key got.
+// KeptAnswer: an answer of status is kept under its key, the 2xx of an action that happened.
+// A refusal changed nothing, so its key stays free and a retry runs anew; a 5xx may not have
+// happened.
+func KeptAnswer(status int) bool {
+	return status >= http.StatusOK && status < http.StatusMultipleChoices
+}
+
+// IdempotencyRecord is a row of addon_idempotency: the answer of the action a key ran, one
+// KeptAnswer takes.
 type IdempotencyRecord struct {
 	IID           string
 	Key           string
@@ -164,9 +173,16 @@ type IdempotencyStore interface {
 	Save(ctx context.Context, q *db.Queries, rec IdempotencyRecord) error
 }
 
-// BudgetSpend is one spending of a windowed budget (§4.6).
+// BudgetWindows are the windows of budgets.yaml the panel counts in addon_budget_use; 1s
+// (rps, mutations) is the rate limiter's, in memory.
+var BudgetWindows = map[string]time.Duration{"1m": time.Minute, "1h": time.Hour, "1d": 24 * time.Hour}
+
+// BudgetSpend is one spending of a windowed budget (§4.6). The counter is the scope's own, as
+// Limit is the grant's for that scope: one scope's calls never spend another's budget of the
+// same name.
 type BudgetSpend struct {
 	IID         string
+	Scope       string
 	Budget      string
 	WindowStart time.Time
 	Amount      int64
@@ -175,7 +191,8 @@ type BudgetSpend struct {
 
 // BudgetStore spends budgets by a conditional write in the caller's transaction, so a retry
 // of Store.Tx does not spend twice and a race does not pass the limit: INSERT … ON CONFLICT
-// (iid, budget, window_start) DO UPDATE SET used = used + $amount WHERE used + $amount <= $limit.
+// (iid, scope, budget, window_start) DO UPDATE SET used = used + $amount WHERE used + $amount
+// <= $limit.
 type BudgetStore interface {
 	// Spend is false when the limit would be passed: the caller rolls the action back and
 	// answers 429 budget_exhausted with Retry-After to the window's end.

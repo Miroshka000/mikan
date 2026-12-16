@@ -321,6 +321,116 @@ func (q *Queries) ListAddonObjectSources(ctx context.Context, arg ListAddonObjec
 	return items, nil
 }
 
+const pruneAddonBudgetUse = `-- name: PruneAddonBudgetUse :execrows
+DELETE FROM addon_budget_use
+WHERE window_start <= $1::BIGINT AND (iid, scope, budget, window_start) IN (
+  SELECT u.iid, u.scope, u.budget, u.window_start FROM addon_budget_use u
+  WHERE u.window_start <= $1::BIGINT
+  LIMIT $2::INT)
+`
+
+type PruneAddonBudgetUseParams struct {
+	Before int64
+	Batch  int32
+}
+
+func (q *Queries) PruneAddonBudgetUse(ctx context.Context, arg PruneAddonBudgetUseParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, pruneAddonBudgetUse, arg.Before, arg.Batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const pruneAddonIdempotency = `-- name: PruneAddonIdempotency :execrows
+DELETE FROM addon_idempotency
+WHERE expires_at <= $1::BIGINT AND (iid, key) IN (
+  SELECT d.iid, d.key FROM addon_idempotency d
+  WHERE d.expires_at <= $1::BIGINT
+  LIMIT $2::INT)
+`
+
+type PruneAddonIdempotencyParams struct {
+	Now   int64
+	Batch int32
+}
+
+// One batch of the sweep (v3store.Sweep) by the table's index on the time, as the four after
+// it. The outer condition repeats the inner one: the outer scan goes by the index too, and a
+// row renewed meanwhile (a Save over an expired answer, a new end of an interaction or of
+// what it opened) is not deleted.
+func (q *Queries) PruneAddonIdempotency(ctx context.Context, arg PruneAddonIdempotencyParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, pruneAddonIdempotency, arg.Now, arg.Batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const pruneAddonInteractions = `-- name: PruneAddonInteractions :execrows
+DELETE FROM addon_interactions
+WHERE expires_at <= $1::BIGINT AND hash IN (
+  SELECT i.hash FROM addon_interactions i
+  WHERE i.expires_at <= $1::BIGINT
+  LIMIT $2::INT)
+`
+
+type PruneAddonInteractionsParams struct {
+	Before int64
+	Batch  int32
+}
+
+func (q *Queries) PruneAddonInteractions(ctx context.Context, arg PruneAddonInteractionsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, pruneAddonInteractions, arg.Before, arg.Batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const pruneAddonObjectAccess = `-- name: PruneAddonObjectAccess :execrows
+DELETE FROM addon_object_access
+WHERE expires_at <= $1::BIGINT AND (iid, kind, object_id, source) IN (
+  SELECT a.iid, a.kind, a.object_id, a.source FROM addon_object_access a
+  WHERE a.expires_at IS NOT NULL AND a.expires_at <= $1::BIGINT
+  LIMIT $2::INT)
+`
+
+type PruneAddonObjectAccessParams struct {
+	Now   int64
+	Batch int32
+}
+
+// What an interaction or a slot opened; own has no end (NULL) and stays.
+func (q *Queries) PruneAddonObjectAccess(ctx context.Context, arg PruneAddonObjectAccessParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, pruneAddonObjectAccess, arg.Now, arg.Batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const pruneAddonTokens = `-- name: PruneAddonTokens :execrows
+DELETE FROM addon_tokens
+WHERE expires_at <= $1::BIGINT AND hash IN (
+  SELECT t.hash FROM addon_tokens t
+  WHERE t.expires_at <= $1::BIGINT
+  LIMIT $2::INT)
+`
+
+type PruneAddonTokensParams struct {
+	Before int64
+	Batch  int32
+}
+
+func (q *Queries) PruneAddonTokens(ctx context.Context, arg PruneAddonTokensParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, pruneAddonTokens, arg.Before, arg.Batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const saveAddonIdempotency = `-- name: SaveAddonIdempotency :execrows
 INSERT INTO addon_idempotency (iid, key, request_sha256, status, body, created_at, expires_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -359,15 +469,16 @@ func (q *Queries) SaveAddonIdempotency(ctx context.Context, arg SaveAddonIdempot
 }
 
 const spendAddonBudget = `-- name: SpendAddonBudget :execrows
-INSERT INTO addon_budget_use (iid, budget, window_start, used)
-SELECT $1::TEXT, $2::TEXT, $3::BIGINT, $4::BIGINT
-WHERE $4::BIGINT <= $5::BIGINT
-ON CONFLICT (iid, budget, window_start) DO UPDATE SET used = addon_budget_use.used + EXCLUDED.used
-WHERE addon_budget_use.used + EXCLUDED.used <= $5::BIGINT
+INSERT INTO addon_budget_use (iid, scope, budget, window_start, used)
+SELECT $1::TEXT, $2::TEXT, $3::TEXT, $4::BIGINT, $5::BIGINT
+WHERE $5::BIGINT <= $6::BIGINT
+ON CONFLICT (iid, scope, budget, window_start) DO UPDATE SET used = addon_budget_use.used + EXCLUDED.used
+WHERE addon_budget_use.used + EXCLUDED.used <= $6::BIGINT
 `
 
 type SpendAddonBudgetParams struct {
 	Iid         string
+	Scope       string
 	Budget      string
 	WindowStart int64
 	Amount      int64
@@ -378,6 +489,7 @@ type SpendAddonBudgetParams struct {
 func (q *Queries) SpendAddonBudget(ctx context.Context, arg SpendAddonBudgetParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, spendAddonBudget,
 		arg.Iid,
+		arg.Scope,
 		arg.Budget,
 		arg.WindowStart,
 		arg.Amount,
@@ -406,7 +518,8 @@ type TrimAddonTokensParams struct {
 }
 
 // Keeps the newest keep tokens of (iid, epoch) by the order they were issued in. Expired
-// ones stay until pushed out, so a late request with one still answers token_expired.
+// ones stay until pushed out or swept an hour after their end (PruneAddonTokens), so a late
+// request with one still answers token_expired.
 func (q *Queries) TrimAddonTokens(ctx context.Context, arg TrimAddonTokensParams) error {
 	_, err := q.db.ExecContext(ctx, trimAddonTokens, arg.Iid, arg.Epoch, arg.Keep)
 	return err

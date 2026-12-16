@@ -80,6 +80,27 @@ func TestIdempotencyKeyIsFreeAfterExpiry(t *testing.T) {
 	})
 }
 
+// Only the answer of an action that happened is kept: a refusal is no answer of the key.
+func TestIdempotencyKeepsSuccessesOnly(t *testing.T) {
+	st := openStore(t)
+	addInstall(t, st, "subs", 3)
+	ctx := context.Background()
+	at := time.Unix(1_800_000_000, 0)
+	var keys Idempotency
+	refusal := answer("subs", "k", "body", at)
+	refusal.Status = 422
+	err := st.Tx(ctx, func(q *db.Queries) error { return keys.Save(ctx, q, refusal) })
+	if err == nil {
+		t.Fatal("a 422 was kept")
+	}
+	inTx(ctx, t, st, func(q *db.Queries) error {
+		if _, ok, err := keys.Stored(ctx, q, "subs", "k", at); err != nil || ok {
+			t.Fatalf("answer of a refusal: %v, %v", ok, err)
+		}
+		return nil
+	})
+}
+
 // The answer is kept if and only if the action is.
 func TestIdempotencyRollsBackWithTheAction(t *testing.T) {
 	st := openStore(t)

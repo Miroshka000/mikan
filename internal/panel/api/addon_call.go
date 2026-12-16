@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
@@ -17,15 +18,18 @@ const accountParam = "account"
 // idempotencyHeader is the key of a mutation (§6.7).
 const idempotencyHeader = "Idempotency-Key"
 
+// idempotencyKeyMax is the longest key the panel keeps, in bytes (§6.7).
+const idempotencyKeyMax = 255
+
 // addonCall decides an authenticated installation's call by the operation's mark: never
-// and an unmarked route answer scope_never; then the interaction, the object and
-// addonauth.Decide; a mutation goes on through its idempotency key and budget, and the
-// answer goes out cut down to the grant's field classes.
+// and an unmarked route answer scope_never, a key the panel cannot keep idempotency_required;
+// then the interaction, the object and addonauth.Decide; a mutation goes on through its
+// idempotency key and budget, and the answer goes out cut down to the grant's field classes.
 func (h *handlers) addonCall(ctx huma.Context, next func(huma.Context), p v3auth.Principal) {
 	op := ctx.Operation()
 	mark, marked := op.Metadata[addonMarkKey].(addonauth.Mark)
-	if !marked || mark.Never != "" {
-		h.addonRefuse(ctx, decisionProblem(addonauth.Decision{Code: addonauth.CodeScopeNever, Status: http.StatusForbidden, Value: mark.Never}, addonLang(ctx)), 0)
+	if refusal := upfrontRefusal(ctx, mark, marked); refusal != nil {
+		h.addonRefuse(ctx, refusal, 0)
 		return
 	}
 	if mark.Interaction {
@@ -57,6 +61,39 @@ func (h *handlers) addonCall(ctx huma.Context, next func(huma.Context), p v3auth
 		return
 	}
 	next(ctx)
+}
+
+// upfrontRefusal is the refusal no lookup can change, nil when there is none: an operation
+// never open to an addon or not marked at all, or an Idempotency-Key the panel cannot keep.
+// The key is refused before anything reads it (the event of evt:, the kept answer) or spends
+// a budget: one past the index's 2704 bytes would never be kept, so each retry would run the
+// action again, and a byte outside ASCII fails the lookup as the panel's own 500. 255 bytes
+// is far more than the SDK's evt:, itx: and job: keys take.
+func upfrontRefusal(ctx huma.Context, mark addonauth.Mark, marked bool) *v3auth.Problem {
+	if !marked || mark.Never != "" {
+		return decisionProblem(addonauth.Decision{Code: addonauth.CodeScopeNever, Status: http.StatusForbidden, Value: mark.Never}, addonLang(ctx))
+	}
+	if key := ctx.Header(idempotencyHeader); key != "" && !keepableKey(key) {
+		p := v3auth.NewProblem(addonauth.CodeIdempotencyRequired, addonLang(ctx))
+		p.Errors = []*huma.ErrorDetail{{Location: "header." + idempotencyHeader,
+			Message: "must be 1 to " + strconv.Itoa(idempotencyKeyMax) + " visible ASCII characters (0x21-0x7E)"}}
+		return p
+	}
+	return nil
+}
+
+// keepableKey: key is 1 to idempotencyKeyMax visible ASCII characters, as the SDK's evt:,
+// itx: and job: keys are.
+func keepableKey(key string) bool {
+	if key == "" || len(key) > idempotencyKeyMax {
+		return false
+	}
+	for i := range len(key) {
+		if key[i] < '!' || key[i] > '~' {
+			return false
+		}
+	}
+	return true
 }
 
 // addonInteraction is the live interaction of Mikan-Interaction, nil without the header

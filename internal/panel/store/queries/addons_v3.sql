@@ -15,7 +15,8 @@ VALUES ($1, $2, $3, $4, $5, $6, $7);
 
 -- name: TrimAddonTokens :exec
 -- Keeps the newest keep tokens of (iid, epoch) by the order they were issued in. Expired
--- ones stay until pushed out, so a late request with one still answers token_expired.
+-- ones stay until pushed out or swept an hour after their end (PruneAddonTokens), so a late
+-- request with one still answers token_expired.
 DELETE FROM addon_tokens t
 WHERE t.iid = sqlc.arg(iid) AND t.epoch = sqlc.arg(epoch)
   AND t.seq NOT IN (
@@ -65,12 +66,52 @@ ON CONFLICT (iid, key) DO UPDATE SET request_sha256 = EXCLUDED.request_sha256,
   expires_at = EXCLUDED.expires_at
 WHERE addon_idempotency.expires_at <= EXCLUDED.created_at;
 
+-- name: PruneAddonIdempotency :execrows
+-- One batch of the sweep (v3store.Sweep) by the table's index on the time, as the four after
+-- it. The outer condition repeats the inner one: the outer scan goes by the index too, and a
+-- row renewed meanwhile (a Save over an expired answer, a new end of an interaction or of
+-- what it opened) is not deleted.
+DELETE FROM addon_idempotency
+WHERE expires_at <= sqlc.arg(now)::BIGINT AND (iid, key) IN (
+  SELECT d.iid, d.key FROM addon_idempotency d
+  WHERE d.expires_at <= sqlc.arg(now)::BIGINT
+  LIMIT sqlc.arg(batch)::INT);
+
+-- name: PruneAddonBudgetUse :execrows
+DELETE FROM addon_budget_use
+WHERE window_start <= sqlc.arg(before)::BIGINT AND (iid, scope, budget, window_start) IN (
+  SELECT u.iid, u.scope, u.budget, u.window_start FROM addon_budget_use u
+  WHERE u.window_start <= sqlc.arg(before)::BIGINT
+  LIMIT sqlc.arg(batch)::INT);
+
+-- name: PruneAddonTokens :execrows
+DELETE FROM addon_tokens
+WHERE expires_at <= sqlc.arg(before)::BIGINT AND hash IN (
+  SELECT t.hash FROM addon_tokens t
+  WHERE t.expires_at <= sqlc.arg(before)::BIGINT
+  LIMIT sqlc.arg(batch)::INT);
+
+-- name: PruneAddonInteractions :execrows
+DELETE FROM addon_interactions
+WHERE expires_at <= sqlc.arg(before)::BIGINT AND hash IN (
+  SELECT i.hash FROM addon_interactions i
+  WHERE i.expires_at <= sqlc.arg(before)::BIGINT
+  LIMIT sqlc.arg(batch)::INT);
+
+-- name: PruneAddonObjectAccess :execrows
+-- What an interaction or a slot opened; own has no end (NULL) and stays.
+DELETE FROM addon_object_access
+WHERE expires_at <= sqlc.arg(now)::BIGINT AND (iid, kind, object_id, source) IN (
+  SELECT a.iid, a.kind, a.object_id, a.source FROM addon_object_access a
+  WHERE a.expires_at IS NOT NULL AND a.expires_at <= sqlc.arg(now)::BIGINT
+  LIMIT sqlc.arg(batch)::INT);
+
 -- name: SpendAddonBudget :execrows
 -- No row written: the amount would pass the limit, on the first spending of the window too.
-INSERT INTO addon_budget_use (iid, budget, window_start, used)
-SELECT sqlc.arg(iid)::TEXT, sqlc.arg(budget)::TEXT, sqlc.arg(window_start)::BIGINT, sqlc.arg(amount)::BIGINT
+INSERT INTO addon_budget_use (iid, scope, budget, window_start, used)
+SELECT sqlc.arg(iid)::TEXT, sqlc.arg(scope)::TEXT, sqlc.arg(budget)::TEXT, sqlc.arg(window_start)::BIGINT, sqlc.arg(amount)::BIGINT
 WHERE sqlc.arg(amount)::BIGINT <= sqlc.arg(budget_limit)::BIGINT
-ON CONFLICT (iid, budget, window_start) DO UPDATE SET used = addon_budget_use.used + EXCLUDED.used
+ON CONFLICT (iid, scope, budget, window_start) DO UPDATE SET used = addon_budget_use.used + EXCLUDED.used
 WHERE addon_budget_use.used + EXCLUDED.used <= sqlc.arg(budget_limit)::BIGINT;
 
 -- name: AddonObjectInSegment :one

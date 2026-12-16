@@ -21,7 +21,7 @@ var bodyUnits = []string{"days", "bytes", "tariff_switches", "minor_currency", "
 func TestEveryCountedBudgetIsCallOrBody(t *testing.T) {
 	for _, name := range slices.Sorted(maps.Keys(spec.Budgets)) {
 		b := spec.Budgets[name]
-		if _, counted := budgetWindows[b.Window]; !counted || b.Kind != "" {
+		if _, counted := v3auth.BudgetWindows[b.Window]; !counted || b.Kind != "" {
 			continue
 		}
 		if slices.Contains(callUnits, b.Unit) == slices.Contains(bodyUnits, b.Unit) {
@@ -45,8 +45,8 @@ func TestAddonSpendsCountersOnly(t *testing.T) {
 	}
 	for scope, budget := range map[string]string{"users:moderate": "actions_per_day", "users:create": "users_per_day"} {
 		got := addonSpends(p, scope, now)
-		if len(got) != 1 || got[0].Budget != budget || got[0].Amount != 1 || got[0].Limit != p.Grant[scope].Limits[budget] {
-			t.Errorf("%s spends %+v, want one %s", scope, got, budget)
+		if len(got) != 1 || got[0].Scope != scope || got[0].Budget != budget || got[0].Amount != 1 || got[0].Limit != p.Grant[scope].Limits[budget] {
+			t.Errorf("%s spends %+v, want one %s of its own", scope, got, budget)
 		}
 	}
 }

@@ -143,6 +143,77 @@ func TestAddonV3Budget(t *testing.T) {
 	}
 }
 
+// A refusal is not kept under its key: nothing happened, and huma's 422 of the schema comes
+// back with the whole value sent, a MiB of it here. The key stays free, so the same key with
+// a valid body runs the action and keeps that answer (§6.7).
+func TestAddonV3RefusalIsNotKept(t *testing.T) {
+	w := newV3World(t)
+	w.grant(map[string]v3store.StoredPermission{"campaigns:write": {Objects: []addonauth.Selector{addonauth.SelectorOwn}}}, nil)
+	key := []string{idempotencyHeader, "evt:not-an-event:0"}
+	huge := w.addon(http.MethodPost, "/api/v1/campaigns", `{"name":"`+strings.Repeat("x", 1_000_000)+`"}`, key...)
+	if huge.status != http.StatusUnprocessableEntity || len(huge.body) < 1_000_000 {
+		t.Fatalf("a name of a MiB: %d, %d bytes", huge.status, len(huge.body))
+	}
+	if n := w.count(`SELECT count(*) FROM addon_idempotency`); n != 0 {
+		t.Fatalf("%d answers kept for a refusal", n)
+	}
+	expect(t, "the key again", w.addon(http.MethodPost, "/api/v1/campaigns", `{"name":"spring"}`, key...), http.StatusCreated, "")
+	if n := w.count(`SELECT count(*) FROM addon_idempotency WHERE status = $1`, http.StatusCreated); n != 1 {
+		t.Fatalf("%d answers kept for the created campaign, want 1", n)
+	}
+	if n := w.count(`SELECT count(*) FROM campaigns`); n != 1 {
+		t.Fatalf("%d campaigns, want the one valid call's", n)
+	}
+}
+
+// A key outside 1 to 255 visible ASCII characters is refused before the budget and the
+// action, again on a retry: never the panel's own 500, never the action twice. The admin's
+// requests do not read the header at all.
+func TestAddonV3MalformedIdempotencyKey(t *testing.T) {
+	w := newV3World(t)
+	w.grant(writeUsers(10), nil)
+	id := w.addUser("a")
+	path := fmt.Sprintf("/api/v1/users/%d", id)
+	malformed := map[string]string{"300 bytes": strings.Repeat("k", 300), "byte 0xFF": "itx:1:\xff", "a space": "itx 1"}
+	for name, key := range malformed {
+		for _, try := range []string{"first", "retry"} {
+			got := w.addon(http.MethodPatch, path, `{"name":"b"}`, idempotencyHeader, key)
+			expect(t, name+", "+try, got, http.StatusPreconditionRequired, "idempotency_required")
+			if !strings.Contains(got.body, `"location":"header.Idempotency-Key"`) {
+				t.Errorf("%s, %s: the refusal does not name the header: %s", name, try, got.body)
+			}
+		}
+	}
+	if u, err := w.st.Q.GetUser(context.Background(), id); err != nil || u.Name != "a" {
+		t.Errorf("a refused key renamed the subscription: %q, %v", u.Name, err)
+	}
+	if used := w.count(`SELECT coalesce(sum(used), 0) FROM addon_budget_use`); used != 0 {
+		t.Errorf("refused keys spent %d of the budget", used)
+	}
+	expect(t, "255 bytes", w.addon(http.MethodPatch, path, `{"name":"b"}`, idempotencyHeader, strings.Repeat("k", 255)), http.StatusOK, "")
+	for name, key := range malformed {
+		expect(t, "the admin, "+name, w.admin(http.MethodPatch, path, `{"name":"c"}`, idempotencyHeader, key), http.StatusOK, "")
+	}
+}
+
+// Each scope counts its own budget (budgets.yaml): users:write spending its changes_per_day
+// leaves org:write's whole, and org:write refuses past its own limit (§4.6). The admin's
+// changes spend no addon's budget.
+func TestAddonV3BudgetIsTheScopes(t *testing.T) {
+	w := newV3World(t)
+	perms := writeUsers(1000)
+	perms["org:write"] = v3store.StoredPermission{Limits: map[string]int64{"changes_per_day": 1}}
+	w.grant(perms, nil)
+	expect(t, "users:write", w.addon(http.MethodPatch, fmt.Sprintf("/api/v1/users/%d", w.addUser("a")), `{"name":"b"}`), http.StatusOK, "")
+	expect(t, "org:write", w.addon(http.MethodPost, "/api/v1/folders", `{"name":"f1"}`), http.StatusCreated, "")
+	got := w.addon(http.MethodPost, "/api/v1/folders", `{"name":"f2"}`)
+	expect(t, "org:write past its limit", got, http.StatusTooManyRequests, "budget_exhausted")
+	if got.value != "changes_per_day" {
+		t.Errorf("exhausted: value %q", got.value)
+	}
+	expect(t, "the admin", w.admin(http.MethodPost, "/api/v1/folders", `{"name":"f3"}`), http.StatusCreated, "")
+}
+
 // What an addon changes is the installation's in the journal, not the admin's (§6.9).
 func TestAddonV3Audit(t *testing.T) {
 	w := newV3World(t)

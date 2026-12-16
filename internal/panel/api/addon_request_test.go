@@ -100,13 +100,15 @@ func (f *fakeIdempotency) Save(_ context.Context, _ *db.Queries, rec v3auth.Idem
 	return nil
 }
 
+// fakeBudgets counts by scope and budget, as addon_budget_use does.
 type fakeBudgets struct{ used map[string]int64 }
 
 func (f *fakeBudgets) Spend(_ context.Context, _ *db.Queries, s v3auth.BudgetSpend) (bool, error) {
-	if f.used[s.Budget]+s.Amount > s.Limit {
+	counter := s.Scope + " " + s.Budget
+	if f.used[counter]+s.Amount > s.Limit {
 		return false, nil
 	}
-	f.used[s.Budget] += s.Amount
+	f.used[counter] += s.Amount
 	return true, nil
 }
 
@@ -351,8 +353,8 @@ func TestAddonIdempotencyAndBudget(t *testing.T) {
 	expect(t, "second", call(w.addon, http.MethodPatch, path, `{"name":"a"}`, append(authz, idempotencyHeader, "k2")...), http.StatusOK, "")
 	got := call(w.addon, http.MethodPatch, path, `{"name":"a"}`, append(authz, idempotencyHeader, "k3")...)
 	expect(t, "budget", got, http.StatusTooManyRequests, "budget_exhausted")
-	if got.value != "changes_per_day" || got.retryAfter == "" || w.runs != 2 || w.budgets.used["changes_per_day"] != 2 {
-		t.Errorf("budget: value %q, Retry-After %q, runs %d, used %d", got.value, got.retryAfter, w.runs, w.budgets.used["changes_per_day"])
+	if used := w.budgets.used["users:write changes_per_day"]; got.value != "changes_per_day" || got.retryAfter == "" || w.runs != 2 || used != 2 {
+		t.Errorf("budget: value %q, Retry-After %q, runs %d, used %d", got.value, got.retryAfter, w.runs, used)
 	}
 	expect(t, "someone else's user", call(w.addon, http.MethodPatch, "/api/v1/users/8", `{"name":"a"}`, append(authz, idempotencyHeader, "k4")...),
 		http.StatusNotFound, "object_denied")

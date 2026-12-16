@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"math"
 	"time"
 
 	"mikan/internal/panel/addons/v3auth"
@@ -37,10 +36,11 @@ func (Idempotency) Stored(ctx context.Context, q *db.Queries, iid, key string, n
 	}, true, nil
 }
 
-// Save keeps the answer, over an expired one of the same key only.
+// Save keeps the answer of an action that happened (v3auth.KeptAnswer), over an expired one
+// of the same key only.
 func (Idempotency) Save(ctx context.Context, q *db.Queries, rec v3auth.IdempotencyRecord) error {
-	if rec.Status < 0 || rec.Status > math.MaxInt32 {
-		return fmt.Errorf("v3store: answer of %q: status %d", rec.IID, rec.Status)
+	if !v3auth.KeptAnswer(rec.Status) {
+		return fmt.Errorf("v3store: answer of %q: status %d is not kept", rec.IID, rec.Status)
 	}
 	body := rec.Body
 	if body == nil {

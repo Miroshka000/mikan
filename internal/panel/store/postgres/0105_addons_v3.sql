@@ -42,7 +42,8 @@ CREATE TABLE addon_grants_v3 (
 
 -- Session tokens mat_ (§5.1): at most two live per installation and epoch, so the index
 -- leads with them; the cascade of an installation uses it too. seq is the order they were
--- issued in, which created_at in seconds cannot tell within one second.
+-- issued in, which created_at in seconds cannot tell within one second. The sweep takes a
+-- token an hour after its end by expires_at: those of past epochs nothing else pushes out.
 CREATE TABLE addon_tokens (
   hash       TEXT   PRIMARY KEY CHECK (hash ~ '^[0-9a-f]{64}$'),
   seq        BIGINT GENERATED ALWAYS AS IDENTITY,
@@ -54,6 +55,7 @@ CREATE TABLE addon_tokens (
   expires_at BIGINT NOT NULL
 );
 CREATE INDEX addon_tokens_iid_epoch ON addon_tokens (iid, epoch, seq);
+CREATE INDEX addon_tokens_expires ON addon_tokens (expires_at);
 
 -- Interactions itx_ (§4.7): an inbox item of the subscriber, by its hash. Step 7 writes them.
 CREATE TABLE addon_interactions (
@@ -101,13 +103,13 @@ CREATE TABLE addon_account_refs (
   UNIQUE (iid, tg_id)
 );
 
--- The answer an Idempotency-Key got (§6.7), written in the action's own transaction so the
--- answer is kept if and only if the action is. The sweep goes by expires_at alone.
+-- The answer of an action that happened under its Idempotency-Key (§6.7): a 2xx only, as a
+-- refusal changed nothing and leaves its key free. The sweep goes by expires_at alone.
 CREATE TABLE addon_idempotency (
   iid            TEXT    NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
-  key            TEXT    NOT NULL CHECK (key <> ''),
+  key            TEXT    NOT NULL CHECK (key ~ '^[!-~]{1,255}$'),
   request_sha256 TEXT    NOT NULL CHECK (request_sha256 ~ '^[0-9a-f]{64}$'),
-  status         INTEGER NOT NULL CHECK (status BETWEEN 100 AND 599),
+  status         INTEGER NOT NULL CHECK (status BETWEEN 200 AND 299),
   body           BYTEA   NOT NULL,
   created_at     BIGINT  NOT NULL,
   expires_at     BIGINT  NOT NULL CHECK (expires_at > created_at),
@@ -115,14 +117,18 @@ CREATE TABLE addon_idempotency (
 );
 CREATE INDEX addon_idempotency_expires ON addon_idempotency (expires_at);
 
--- Windowed budgets (§4.6), spent by a conditional write in the action's transaction.
+-- Windowed budgets (§4.6), spent by a conditional write in the action's transaction. A
+-- counter is its scope's: the limit is the grant's for that scope, so users:write spending its
+-- changes_per_day leaves org:write's whole (budgets.yaml: each scope counts on its own).
 CREATE TABLE addon_budget_use (
   iid          TEXT   NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
+  scope        TEXT   NOT NULL,
   budget       TEXT   NOT NULL,
   window_start BIGINT NOT NULL,
   used         BIGINT NOT NULL CHECK (used >= 0),
-  PRIMARY KEY (iid, budget, window_start)
+  PRIMARY KEY (iid, scope, budget, window_start)
 );
+CREATE INDEX addon_budget_use_window ON addon_budget_use (window_start);
 
 -- +goose Down
 DROP TABLE addon_budget_use;

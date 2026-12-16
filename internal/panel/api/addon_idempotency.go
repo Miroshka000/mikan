@@ -28,10 +28,6 @@ const addonBodyMax = 1 << 20
 // runs the action again.
 const keptAnswerMax = 1 << 20
 
-// budgetWindows are the windows of budgets.yaml the panel counts in the database; 1s (rps,
-// mutations) is the rate limiter's, in memory.
-var budgetWindows = map[string]time.Duration{"1m": time.Minute, "1h": time.Hour, "1d": 24 * time.Hour}
-
 // budgetExhausted aborts the transaction of the spending: the budget and when its window ends.
 type budgetExhausted struct {
 	budget string
@@ -44,9 +40,10 @@ func (e *budgetExhausted) Error() string { return "budget exhausted: " + e.budge
 // (§4.6). The handlers open their own transactions (Store.Tx in 65 places of the package and
 // more in domain), so the key's check and the spending run in one short transaction before
 // the action and the answer is kept in another after it. The cost: an action that fails or
-// a panel that stops between the two has spent the budget without the effect, and a 5xx is
-// not kept, so its retry runs and spends again. A budget is never passed: the spending is
-// the conditional UPDATE of BudgetStore.
+// a panel that stops between the two has spent the budget without the effect, and only a
+// 2xx is kept, so the retry of a refusal or a 5xx runs and spends again. A budget is never
+// passed: the spending is the conditional UPDATE of BudgetStore. The key is one addonCall
+// let through (keepableKey).
 func (h *handlers) addonIdempotent(ctx huma.Context, next func(huma.Context), p v3auth.Principal, mark addonauth.Mark) {
 	// What a call of a body budget spends (days, bytes, money) is the operation's own
 	// reckoning, which no handler gives yet: closed rather than free.
@@ -113,10 +110,10 @@ func spendBudgets(ctx context.Context, budgets v3auth.BudgetStore, q *db.Queries
 	for _, s := range spends {
 		ok, err := budgets.Spend(ctx, q, s)
 		if err != nil {
-			return fmt.Errorf("spend %s: %w", s.Budget, err)
+			return fmt.Errorf("spend %s of %s: %w", s.Budget, s.Scope, err)
 		}
 		if !ok {
-			return &budgetExhausted{budget: s.Budget, end: s.WindowStart.Add(budgetWindows[spec.Budgets[s.Budget].Window])}
+			return &budgetExhausted{budget: s.Budget, end: s.WindowStart.Add(v3auth.BudgetWindows[spec.Budgets[s.Budget].Window])}
 		}
 	}
 	return nil
@@ -131,7 +128,8 @@ var callUnits = []string{"actions", "changes", "subscriptions", "node_checks", "
 	"transfer_requests", "identity_links", "messages", "events", "intents", "job_runs"}
 
 // addonSpends are the windowed counters of scope that bind p's tier, one unit a call. The
-// limit is the grant's: a budget it leaves at zero is closed, as Decide reads it.
+// limit is the grant's for scope, and so is the counter: a budget it leaves at zero is
+// closed, as Decide reads it.
 func addonSpends(p v3auth.Principal, scope string, now time.Time) []v3auth.BudgetSpend {
 	var out []v3auth.BudgetSpend
 	for _, limit := range spec.Scopes[scope].Limits {
@@ -139,33 +137,32 @@ func addonSpends(p v3auth.Principal, scope string, now time.Time) []v3auth.Budge
 			continue
 		}
 		b := spec.Budgets[limit.Name]
-		window, counted := budgetWindows[b.Window]
+		window, counted := v3auth.BudgetWindows[b.Window]
 		if !counted || b.Kind != "" || !slices.Contains(callUnits, b.Unit) {
 			continue
 		}
-		out = append(out, v3auth.BudgetSpend{IID: p.IID, Budget: limit.Name, WindowStart: now.UTC().Truncate(window),
+		out = append(out, v3auth.BudgetSpend{IID: p.IID, Scope: scope, Budget: limit.Name, WindowStart: now.UTC().Truncate(window),
 			Amount: 1, Limit: p.Grant[scope].Limits[limit.Name]})
 	}
 	return out
 }
 
-// replay writes the answer kept for the key.
+// replay writes the answer kept for the key: a success, as addonKeep keeps no other.
 func replay(ctx huma.Context, kept v3auth.IdempotencyRecord) {
-	ct := "application/json"
-	if kept.Status >= http.StatusBadRequest {
-		ct = "application/problem+json"
-	}
-	ctx.SetHeader("Content-Type", ct)
+	ctx.SetHeader("Content-Type", "application/json")
 	ctx.SetStatus(kept.Status)
 	_, _ = ctx.BodyWriter().Write(kept.Body)
 }
 
-// addonKeep keeps the action's answer for its key. A 5xx is not kept: the action may not
-// have happened. The request's context may be gone with the client; the answer of an
-// action that happened is kept all the same.
+// addonKeep keeps the answer of an action that happened (v3auth.KeptAnswer) for its key. A
+// refusal changed nothing: huma's 422 of the schema comes before the handler, and a handler
+// refuses before it writes or rolls its transaction back. Kept, it would hold whatever the
+// request sent until the key expires, as huma's 422 repeats the value in errors[].value.
+// The request's context may be gone with the client; the answer of an action that happened
+// is kept all the same.
 func (h *handlers) addonKeep(ctx huma.Context, call keyedCall, rec *answerRecorder) {
 	status := rec.Status()
-	if status >= http.StatusInternalServerError || rec.overflow {
+	if !v3auth.KeptAnswer(status) || rec.overflow {
 		return
 	}
 	now := h.d.Now()

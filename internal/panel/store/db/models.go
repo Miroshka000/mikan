@@ -17,6 +17,7 @@ type AddonAccountRef struct {
 
 type AddonBudgetUse struct {
 	Iid         string
+	Scope       string
 	Budget      string
 	WindowStart int64
 	Used        int64

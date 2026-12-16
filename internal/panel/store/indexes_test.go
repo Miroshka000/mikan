@@ -58,6 +58,13 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		{"SELECT count(*) FROM inbound_hosts WHERE section_id = 1", "inbound_hosts", "inbound_hosts_section"},
 		// The first day of the sites kept (UserSitesSince), on the filters' page.
 		{"SELECT coalesce(min(day), 0)::bigint AS since FROM user_sites", "user_sites", "user_sites_day"},
+		// Migration 0105: the sweep of addons v3 (v3store.Sweep), a batch at a time. The
+		// interactions' index leads with iid: PostgreSQL 18 skips over the few installations.
+		{"DELETE FROM addon_idempotency WHERE expires_at <= 1 AND (iid, key) IN (SELECT d.iid, d.key FROM addon_idempotency d WHERE d.expires_at <= 1 LIMIT 1000)", "addon_idempotency", "addon_idempotency_expires"},
+		{"DELETE FROM addon_budget_use WHERE window_start <= 1 AND (iid, scope, budget, window_start) IN (SELECT u.iid, u.scope, u.budget, u.window_start FROM addon_budget_use u WHERE u.window_start <= 1 LIMIT 1000)", "addon_budget_use", "addon_budget_use_window"},
+		{"DELETE FROM addon_tokens WHERE expires_at <= 1 AND hash IN (SELECT t.hash FROM addon_tokens t WHERE t.expires_at <= 1 LIMIT 1000)", "addon_tokens", "addon_tokens_expires"},
+		{"DELETE FROM addon_interactions WHERE expires_at <= 1 AND hash IN (SELECT i.hash FROM addon_interactions i WHERE i.expires_at <= 1 LIMIT 1000)", "addon_interactions", "addon_interactions_iid"},
+		{"DELETE FROM addon_object_access WHERE expires_at <= 1 AND (iid, kind, object_id, source) IN (SELECT a.iid, a.kind, a.object_id, a.source FROM addon_object_access a WHERE a.expires_at IS NOT NULL AND a.expires_at <= 1 LIMIT 1000)", "addon_object_access", "addon_object_access_expires"},
 	} {
 		rows, err := conn.QueryContext(ctx, "EXPLAIN "+c.sql)
 		if err != nil {

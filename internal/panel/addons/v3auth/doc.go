@@ -19,17 +19,24 @@
 //	    contacts_window_days int, approved_by bigint NULL → admins, approved_at, dev_mode bool)
 //	    Step 5 owns the consent that writes it; this step only reads it.          §4.1, §4.9
 //	addon_tokens(hash text PK, seq identity, iid → addon_installs ON DELETE CASCADE, epoch,
-//	    digest, addr text, created_at, expires_at), INDEX (iid, epoch, seq)              §5.1
+//	    digest, addr text, created_at, expires_at), INDEX (iid, epoch, seq),
+//	    INDEX (expires_at) for the sweep                                                 §5.1
 //	addon_interactions(hash text PK, iid, account text, tg_id bigint, source, created_at,
 //	    expires_at), INDEX (iid, expires_at). Rows are written by step 7.              §4.7
 //	addon_object_access(iid, kind, object_id text, source 'interaction'|'slot'|'own',
 //	    expires_at bigint NULL (NULL for own), PK (iid, kind, object_id, source))        §4.7
 //	addon_contacts(iid, tg_id bigint, first_at, last_at, PK (iid, tg_id))               §4.7
 //	addon_account_refs(iid, ref text, tg_id bigint, PK (iid, ref), UNIQUE (iid, tg_id)) §4.7
-//	addon_idempotency(iid, key text, request_sha256 text, status int, body bytea,
-//	    created_at, expires_at, PK (iid, key)), INDEX (expires_at) for the sweep         §6.7
-//	addon_budget_use(iid, budget text, window_start bigint, used bigint,
-//	    PK (iid, budget, window_start))                                                  §4.6
+//	addon_idempotency(iid, key text (1-255 visible ASCII), request_sha256 text, status int
+//	    (a 2xx only), body bytea, created_at, expires_at, PK (iid, key)),
+//	    INDEX (expires_at) for the sweep                                                 §6.7
+//	addon_budget_use(iid, scope text, budget text, window_start bigint, used bigint,
+//	    PK (iid, scope, budget, window_start)), INDEX (window_start) for the sweep       §4.6
+//
+// v3store.Sweep, run by app.maintain every ten minutes, deletes what these tables keep past
+// its term, a batch at a time: answers past expires_at, windows of budgets that ended over a
+// day ago, tokens and interactions an hour after their end, objects an interaction or a slot
+// opened. A budget's counter is its scope's, as its limit is the grant's for the scope.
 //
 // Objects an installation created are rows of addon_object_access with source own rather than
 // a created_by_iid column on every table of objects (§4.7 names the column): one index serves

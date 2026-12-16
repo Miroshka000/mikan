@@ -47,6 +47,7 @@ type v3World struct {
 	users    *domain.Users
 	clock    atomic.Int64 // unix seconds: every request moves it on by one, past the rate's window
 	cookie   string       // the admin's session
+	csrf     string       // its CSRF token, for the admin's changes
 	token    string       // the installation's mat_
 	keyCount atomic.Int64
 	online   atomic.Pointer[map[string]nodeapi.Online] // who the nodes report online, by slot name; nil: nobody
@@ -70,9 +71,11 @@ func newV3World(t *testing.T) *v3World {
 		t.Fatal(err)
 	}
 	sessions := auth.NewSessions(st.Q, w.now, nil)
-	if w.cookie, _, err = sessions.Create(ctx, admin.ID, "127.0.0.1", "test"); err != nil {
+	cookie, sess, err := sessions.Create(ctx, admin.ID, "127.0.0.1", "test")
+	if err != nil {
 		t.Fatal(err)
 	}
+	w.cookie, w.csrf = cookie, sess.CsrfToken
 	w.handler = w.api(sessions)
 	w.install()
 	w.token = w.session(v3Peer, v3Bootstrap(1))
@@ -99,6 +102,7 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 		Version: "test", Store: st, Settings: set, Sessions: sessions, Now: w.now, Log: log,
 		IPLimit: auth.NewLimiter(10, time.Minute, time.Minute, time.Hour), UserLimit: auth.NewLimiter(10, time.Minute, time.Minute, time.Hour), TOTP: auth.NewTOTPGuard(),
 		Users: w.users, Pool: pool, Changes: noChanges{}, Packages: domain.NewPackages(st, w.now),
+		Campaigns:  domain.NewCampaigns(st, w.now),
 		Billing:    billing.New(billing.Deps{Store: st, Settings: set, Users: w.users, Log: log, Now: w.now}),
 		SubBase:    func(context.Context) string { return "https://203.0.113.10:21355/s" },
 		Online:     w.liveOnline,
@@ -204,6 +208,12 @@ func (w *v3World) addon(method, path, body string, headers ...string) addonAnswe
 		headers = append(headers, idempotencyHeader, "k-"+strconv.FormatInt(w.keyCount.Add(1), 10))
 	}
 	return call(w.via(v3Peer, true), method, path, body, headers...)
+}
+
+// admin calls the API as the admin's session on the main listener.
+func (w *v3World) admin(method, path, body string, headers ...string) addonAnswer {
+	headers = append([]string{"Cookie", auth.CookieName + "=" + w.cookie, "X-CSRF-Token", w.csrf}, headers...)
+	return call(w.via(v3Peer, false), method, path, body, headers...)
 }
 
 func hasHeader(headers []string, name string) bool {
