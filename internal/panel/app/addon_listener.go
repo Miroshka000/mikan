@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -25,13 +26,13 @@ const addonListenerShutdown = 5 * time.Second
 // with the request marked so that the API's middleware takes the addon's branch. A browser's
 // request (Origin) is refused, and a Host other than the listener's answers 421, so a page
 // that rebinds a name to the bridge reaches nothing (as the listener of Panel API v2 does).
-func addonListener(addr string, api http.Handler) http.Handler {
+func addonListener(addr netip.AddrPort, api http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Origin") != "" {
 			http.Error(w, "browser requests are refused", http.StatusForbidden)
 			return
 		}
-		if r.Host != addr {
+		if !sameEndpoint(r.Host, addr) {
 			http.Error(w, "misdirected request", http.StatusMisdirectedRequest)
 			return
 		}
@@ -43,16 +44,28 @@ func addonListener(addr string, api http.Handler) http.Handler {
 	})
 }
 
+// sameEndpoint: host is the listener's own address and port, whichever spelling of the address
+// the client kept ([0:0:0:0:0:0:0:1] for [::1]). A name never is, so DNS rebinding reaches
+// nothing.
+func sameEndpoint(host string, addr netip.AddrPort) bool {
+	got, err := netip.ParseAddrPort(host)
+	return err == nil && got.Addr().Unmap() == addr.Addr().Unmap() && got.Port() == addr.Port()
+}
+
 // serveAddonListener runs the addon listener on addr until ctx ends; addr "" is off.
 func serveAddonListener(ctx context.Context, addr string, api http.Handler) error {
 	if addr == "" {
 		return nil
 	}
+	endpoint, err := netip.ParseAddrPort(addr)
+	if err != nil {
+		return fmt.Errorf("addon listener %s: %w", addr, err)
+	}
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
 	if err != nil {
 		return fmt.Errorf("addon listener %s: %w", addr, err)
 	}
-	srv := httpServer(addonListener(addr, api))
+	srv := httpServer(addonListener(endpoint, api))
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
 	select {

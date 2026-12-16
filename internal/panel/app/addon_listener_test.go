@@ -22,13 +22,14 @@ func TestAddonListenerGuards(t *testing.T) {
 	api := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		reached, marked = true, v3auth.OnAddonListener(r.Context())
 	})
-	h := addonListener(addr, api)
+	h := addonListener(netip.MustParseAddrPort(addr), api)
 	for _, tc := range []struct {
 		name, host, path, origin string
 		want                     int
 	}{
 		{"browser", addr, "/api/v1/users", "https://evil.example", http.StatusForbidden},
 		{"another host", "panel.example:9311", "/api/v1/users", "", http.StatusMisdirectedRequest},
+		{"another port", "172.30.0.1:9312", "/api/v1/users", "", http.StatusMisdirectedRequest},
 		{"admin pages", addr, "/admin/", "", http.StatusNotFound},
 		{"api", addr, "/api/v1/users", "", http.StatusOK},
 	} {
@@ -41,6 +42,27 @@ func TestAddonListenerGuards(t *testing.T) {
 		h.ServeHTTP(w, r)
 		if w.Code != tc.want || reached != (tc.want == http.StatusOK) || marked != reached {
 			t.Errorf("%s: status %d, reached %v, marked %v", tc.name, w.Code, reached, marked)
+		}
+	}
+}
+
+// The Host is compared as an address: an IPv6 listener answers the long spelling of its own
+// address too, and a name still never matches.
+func TestAddonListenerHostSpellings(t *testing.T) {
+	h := addonListener(netip.MustParseAddrPort("[::1]:9311"), http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	for host, want := range map[string]int{
+		"[::1]:9311":              http.StatusOK,
+		"[0:0:0:0:0:0:0:1]:9311":  http.StatusOK,
+		"[::1]:9312":              http.StatusMisdirectedRequest,
+		"localhost:9311":          http.StatusMisdirectedRequest,
+		"[::ffff:127.0.0.1]:9311": http.StatusMisdirectedRequest,
+	} {
+		r := httptest.NewRequest(http.MethodGet, "http://placeholder/api/v1/users", nil)
+		r.Host = host
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Errorf("Host %s: %d, want %d", host, w.Code, want)
 		}
 	}
 }
@@ -64,7 +86,7 @@ func TestAddonListenerServesThePanelsGate(t *testing.T) {
 	bootstrap := v3auth.BootstrapPrefix + strings.Repeat("Q", v3auth.TokenChars-1) + "A"
 	h.p.AddonHost.Run("inst1", v3store.HostRuntime{Epoch: 1, RunningDigest: "sha256:b", Addr: netip.MustParseAddr("127.0.0.1")},
 		secure.SHA256Hex(bootstrap), "")
-	listener := addonListener(addr, h.p.addonsAPI)
+	listener := addonListener(netip.MustParseAddrPort(addr), h.p.addonsAPI)
 	send := func(handler http.Handler, method, path, body, authorization string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, "http://"+addr+path, strings.NewReader(body))
 		r.RemoteAddr = peer
