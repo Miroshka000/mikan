@@ -2163,6 +2163,7 @@ var operations = map[string]operationRule{
 		object:      &objectRef{from: "path", name: "id", resource: "user"},
 		fields:      []FieldClass{"pii", "credential"},
 		idempotency: true,
+		bodyBudgets: []string{"reset_bytes"},
 	},
 	"restart-node": {
 		method: "POST",

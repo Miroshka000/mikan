@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/subsrc"
@@ -25,9 +26,10 @@ const (
 )
 
 // maintain forgets what is too old to matter (daily traffic, the subscriptions' request log
-// and the apps' problem reports by their retention settings, the audit journal, devices nobody
-// has used for 90 days: their keys burn), folds each client's rows of connection changes into
-// one (sub_conn_users) and moves the subscriptions' lifecycle on.
+// and the apps' problem reports by their retention settings, the audit journal, what the
+// tables of addons v3 keep past its term, devices nobody has used for 90 days: their keys
+// burn), folds each client's rows of connection changes into one (sub_conn_users) and moves
+// the subscriptions' lifecycle on.
 func (p *Panel) maintain(ctx context.Context) {
 	now := p.now()
 	if err := p.st.Q.PrunePaymentAccessTraffic(ctx, now.Add(-paymentTrafficKeep).Unix()); err != nil {
@@ -68,6 +70,10 @@ func (p *Panel) maintain(ctx context.Context) {
 		p.log.Error("compact the clients' counts of connection changes", "err", err)
 	}
 	p.lifecycle(ctx)
+	// Last, as a backlog of the sweep after a long stop must not hold the lifecycle back.
+	if err := v3store.Sweep(ctx, p.st.Q, now); err != nil {
+		p.log.Error("sweep the addons v3 tables", "err", err)
+	}
 }
 
 // lifecycle is the housekeeping's round of the subscriptions' lifecycle (domain/lifecycle.go):

@@ -327,7 +327,8 @@ func (h *handlers) createPromocode(ctx context.Context, in *struct{ Body PromoBo
 		return nil, err
 	}
 	admin := sessionOf(ctx).AdminID
-	p := promoParams(in.Body, now, sql.NullInt64{Int64: admin, Valid: true})
+	// An addon's request has no admin (AdminID 0): the code is nobody's, not a missing admin's.
+	p := promoParams(in.Body, now, sql.NullInt64{Int64: admin, Valid: admin != 0})
 	var x db.PromoCode
 	err := h.d.Store.Tx(ctx, func(q *db.Queries) error {
 		if err := promoReferencesErr(ctx, q, in.Body); err != nil {
@@ -377,22 +378,34 @@ func (h *handlers) updatePromocode(ctx context.Context, in *struct {
 	h.audit(ctx, sessionOf(ctx).AdminID, "promocode.update", "promocode", strconv64(in.ID), nil)
 	return &promoOneOutput{Body: promoView(u, now)}, nil
 }
+
+// enablePromocode switches a code on or off. An addon switches a code on only within its
+// caps, checked on the switch's own transaction (addonEnableWithinCaps).
 func (h *handlers) enablePromocode(ctx context.Context, in *struct {
 	ID   int64 `path:"id"`
 	Body struct {
 		Enabled bool `json:"enabled"`
 	}
 }) (*promoOneOutput, error) {
-	n, e := h.d.Store.Q.SetPromoEnabled(ctx, db.SetPromoEnabledParams{ID: in.ID, Enabled: domain.Flag(in.Body.Enabled)})
-	if e != nil {
-		return nil, e
-	}
-	if n != 1 {
-		return nil, huma.Error404NotFound("not_found")
-	}
-	p, e := h.d.Store.Q.GetPromoCode(ctx, in.ID)
-	if e != nil {
-		return nil, e
+	var p db.PromoCode
+	err := h.d.Store.Tx(ctx, func(q *db.Queries) error {
+		if in.Body.Enabled {
+			if err := addonEnableWithinCaps(ctx, q, in.ID); err != nil {
+				return err
+			}
+		}
+		n, err := q.SetPromoEnabled(ctx, db.SetPromoEnabledParams{ID: in.ID, Enabled: domain.Flag(in.Body.Enabled)})
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return sql.ErrNoRows
+		}
+		p, err = q.GetPromoCode(ctx, in.ID)
+		return err
+	})
+	if err != nil {
+		return nil, promoSaveErr(err)
 	}
 	h.audit(ctx, sessionOf(ctx).AdminID, "promocode.enabled", "promocode", strconv64(in.ID), map[string]any{"enabled": in.Body.Enabled})
 	return &promoOneOutput{Body: promoView(p, h.d.Now())}, nil
@@ -413,6 +426,9 @@ func (h *handlers) deletePromocode(ctx context.Context, in *struct {
 func (h *handlers) listPromocodeRedemptions(ctx context.Context, in *promoRedemptionsInput) (*promoRedemptionsOutput, error) {
 	// The search goes to the database: a filter of the loaded page alone found only part.
 	q := strings.TrimSpace(in.Q)
+	if err := addonRedemptionSearch(ctx, q); err != nil {
+		return nil, err
+	}
 	xs, e := h.d.Store.Q.ListPromoRedemptionsWithCode(ctx, db.ListPromoRedemptionsWithCodeParams{Q: q, Lim: in.Limit, RowOffset: in.Offset})
 	if e != nil {
 		return nil, e

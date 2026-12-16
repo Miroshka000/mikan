@@ -1,0 +1,76 @@
+package v3store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/model"
+	"mikan/internal/panel/store/db"
+)
+
+// Subscriptions is v3auth.SubscriptionStore over the panel's own tables: tg_links for the
+// owner, users with their groups and grants for the segment.
+type Subscriptions struct {
+	q   *db.Queries
+	now func() time.Time
+}
+
+var _ v3auth.SubscriptionStore = (*Subscriptions)(nil)
+
+// NewSubscriptions reads through q; now is the clock a segment's states are worked out by.
+func NewSubscriptions(q *db.Queries, now func() time.Time) *Subscriptions {
+	return &Subscriptions{q: q, now: now}
+}
+
+func (s *Subscriptions) OwnerOf(ctx context.Context, userID int64) (int64, error) {
+	link, err := s.q.GetTgLink(ctx, userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, v3auth.ErrNotFound
+	}
+	if err != nil {
+		return 0, fmt.Errorf("v3store: owner of subscription %d: %w", userID, err)
+	}
+	return link.TgID, nil
+}
+
+// InSegment checks a segment with annotations by its other lists only: the resolver never
+// asks for one (segmentCheckable), as the panel has no annotations yet.
+func (s *Subscriptions) InSegment(ctx context.Context, kind string, id int64, seg v3auth.Segment) (bool, error) {
+	in, err := s.q.AddonObjectInSegment(ctx, db.AddonObjectInSegmentParams{
+		Kind: kind, ID: id, Tariffs: orEmpty(seg.Tariffs), Groups: orEmpty(seg.Groups), Folders: orEmpty(seg.Folders),
+		Tags: orEmpty(seg.Tags), States: orEmpty(seg.States),
+		Now: s.now().Unix(), ExpiringWithin: int64(model.ExpiringWindow / time.Second),
+	})
+	if err != nil {
+		return false, fmt.Errorf("v3store: %s %d in a segment: %w", kind, id, err)
+	}
+	return in, nil
+}
+
+// orEmpty is list, or an empty one for nil: a NULL array has no cardinality 0.
+func orEmpty[T any](list []T) []T {
+	if list == nil {
+		return []T{}
+	}
+	return list
+}
+
+// ClosedFeed is the event feed and the chats of bot:chats until their tables come with the
+// bot's step (§7.3, §8.9): no event opens an object and no chat is given, so the selectors
+// event and granted open nothing rather than everything.
+type ClosedFeed struct{}
+
+var (
+	_ v3auth.EventStore     = ClosedFeed{}
+	_ v3auth.ChatGrantStore = ClosedFeed{}
+)
+
+func (ClosedFeed) DeliveredEvent(context.Context, string, string, time.Time) (v3auth.DeliveredEvent, error) {
+	return v3auth.DeliveredEvent{}, v3auth.ErrNotFound
+}
+
+func (ClosedFeed) ChatGranted(context.Context, string, int64) (bool, error) { return false, nil }

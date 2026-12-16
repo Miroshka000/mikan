@@ -55,3 +55,28 @@ func TestLocalNodeEnv(t *testing.T) {
 		}
 	}
 }
+
+// MIKAN_ADDONS_LISTEN is off when unset and takes only an address of the server's own or
+// private network with a port: a wildcard, a public address or a name stops the start.
+func TestAddonsListenEnv(t *testing.T) {
+	for _, tc := range []struct {
+		value, want string
+		bad         bool
+	}{
+		{value: "", want: ""},
+		{value: "127.0.0.1:9311", want: "127.0.0.1:9311"},
+		{value: "172.30.0.1:9311", want: "172.30.0.1:9311"},
+		{value: "[::1]:9311", want: "[::1]:9311"},
+		{value: "0.0.0.0:9311", bad: true},
+		{value: "[::]:9311", bad: true},
+		{value: "203.0.113.7:9311", bad: true},
+		{value: "localhost:9311", bad: true},
+		{value: "127.0.0.1", bad: true},
+	} {
+		t.Setenv("MIKAN_ADDONS_LISTEN", tc.value)
+		got, err := addonsListenEnv("MIKAN_ADDONS_LISTEN")
+		if tc.bad != (err != nil) || got != tc.want {
+			t.Errorf("%q: got %q %v", tc.value, got, err)
+		}
+	}
+}

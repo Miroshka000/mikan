@@ -19,6 +19,7 @@ import (
 	"mikan/internal/panel/acme"
 	"mikan/internal/panel/addons"
 	"mikan/internal/panel/addons/pages"
+	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/audit"
 	"mikan/internal/panel/auth"
 	"mikan/internal/panel/autotune"
@@ -61,7 +62,9 @@ type Deps struct {
 	TOTP       *auth.TOTPGuard
 	TrustProxy bool
 	Log        *slog.Logger
-	Now        func() time.Time
+	// AddonGate serves the addon listener (spec §5, §6); nil: no addon gets in.
+	AddonGate *AddonGate
+	Now       func() time.Time
 	// LocalNodeOff is a panel installed without a node of its own (MIKAN_LOCAL_NODE=off): the
 	// UI is told so (local_node), and what would go to node 1 is refused (no_local_node).
 	LocalNodeOff bool
@@ -448,6 +451,7 @@ func New(d Deps) (http.Handler, huma.API, error) {
 	h.registerBotSlot()
 	h.registerAddonStorage()
 	h.registerAddonPages()
+	h.registerAddonSession()
 	h.registerWarp()
 	h.registerCascade()
 	h.registerServerRouting()
@@ -471,6 +475,15 @@ func noStore(next http.Handler) http.Handler {
 }
 
 func (h *handlers) middleware(ctx huma.Context, next func(huma.Context)) {
+	// The listener is chosen first: on the addon listener neither public operations nor the
+	// cookie nor X-Forwarded-For count (spec §5.3).
+	if v3auth.OnAddonListener(ctx.Context()) {
+		h.addonRequest(ctx, next)
+		return
+	}
+	if h.addonOnMainListener(ctx) {
+		return
+	}
 	ctx = huma.WithValue(ctx, keyClient, client{IP: server.ClientIP(http.Header{"X-Forwarded-For": {ctx.Header("X-Forwarded-For")}}, ctx.RemoteAddr(), h.d.TrustProxy), UserAgent: ctx.Header("User-Agent")})
 	op := ctx.Operation()
 	mutating := mutates(op.Method)
@@ -537,28 +550,11 @@ func sessionOf(ctx context.Context) db.Session {
 }
 
 func (h *handlers) audit(ctx context.Context, adminID int64, action, targetType, targetID string, details any) {
-	// What an API key did says which key: the admin may hand keys to several scripts.
-	// What a support operator did is not the admin's: no admin id, the actor is the grant.
-	var who map[string]any
-	if k, ok := apiKeyOf(ctx); ok {
-		who = map[string]any{"api_key": k.Prefix}
-	} else if actor, ok := supportActor(ctx); ok {
-		adminID, who = 0, map[string]any{"actor": actor}
-	}
-	if who != nil {
-		m := map[string]any{}
-		if d, isMap := details.(map[string]any); isMap {
-			for key, v := range d {
-				m[key] = v
-			}
-		} else if details != nil {
-			m["details"] = details
+	if who, admins := auditActorOf(ctx); who != nil {
+		if !admins {
+			adminID = 0
 		}
-		// The line says who acted whatever the details hold.
-		for key, v := range who {
-			m[key] = v
-		}
-		details = m
+		details = withAuditActor(details, who)
 	}
 	err := audit.Write(ctx, h.d.Store.Q, h.d.Now(), audit.Entry{
 		AdminID: adminID, Action: action, TargetType: targetType, TargetID: targetID,

@@ -12,6 +12,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
@@ -574,6 +575,9 @@ func (h *handlers) previewSubTemplate(ctx context.Context, in *previewSubTemplat
 	}
 	b := in.Body
 	if hidesSecrets(ctx) && strings.Contains(b.Body, "{{snippet:") {
+		if _, ok := v3auth.PrincipalOf(ctx); ok {
+			return nil, addonNever("body.body")
+		}
 		if _, ok := apiKeyOf(ctx); ok {
 			return nil, huma.Error403Forbidden("session_only", &huma.ErrorDetail{Location: "body.body", Message: "session_only"})
 		}

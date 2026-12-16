@@ -1,0 +1,265 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"net/netip"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"mikan/internal/nodeapi"
+	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/addons/v3auth/v3store"
+	"mikan/internal/panel/auth"
+	"mikan/internal/panel/billing"
+	"mikan/internal/panel/domain"
+	"mikan/internal/panel/secure"
+	"mikan/internal/panel/settings"
+	"mikan/internal/panel/store"
+	"mikan/internal/panel/store/db"
+	"mikan/internal/panel/store/storetest"
+)
+
+// The panel as it serves addons v3: the real API over PostgreSQL with the gate of
+// internal/panel/app (v3store and v3auth), one installation the host runs on the bridge.
+const (
+	v3IID    = "inst1"
+	v3Ref    = "acme/inst1"
+	v3Digest = "sha256:build"
+	v3Peer   = "172.30.0.5:40000"
+	v3Other  = "172.30.0.9:40000"
+	v3Node   = 1 // the node every slot of w.online is reported by
+)
+
+var v3Start = time.Unix(1_800_000_000, 0)
+
+type v3World struct {
+	t        *testing.T
+	st       *store.Store
+	handler  http.Handler
+	host     *v3store.HostTable
+	tokens   *v3auth.Tokens
+	users    *domain.Users
+	clock    atomic.Int64 // unix seconds: every request moves it on by one, past the rate's window
+	cookie   string       // the admin's session
+	csrf     string       // its CSRF token, for the admin's changes
+	token    string       // the installation's mat_
+	keyCount atomic.Int64
+	online   atomic.Pointer[map[string]nodeapi.Online] // who the nodes report online, by slot name; nil: nobody
+}
+
+func newV3World(t *testing.T) *v3World {
+	t.Helper()
+	ctx := context.Background()
+	st, err := storetest.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	w := &v3World{t: t, st: st}
+	w.clock.Store(v3Start.Unix())
+	if err := domain.Seed(ctx, st, v3Start); err != nil {
+		t.Fatal(err)
+	}
+	admin, err := st.Q.CreateAdmin(ctx, db.CreateAdminParams{Username: "admin", PasswordHash: "x", CreatedAt: v3Start.Unix()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions := auth.NewSessions(st.Q, w.now, nil)
+	cookie, sess, err := sessions.Create(ctx, admin.ID, "127.0.0.1", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.cookie, w.csrf = cookie, sess.CsrfToken
+	w.handler = w.api(sessions)
+	w.install()
+	w.token = w.session(v3Peer, v3Bootstrap(1))
+	return w
+}
+
+func (w *v3World) now() time.Time { return time.Unix(w.clock.Load(), 0) }
+
+// api is New with the gate app.addonsV3 wires.
+func (w *v3World) api(sessions *auth.Sessions) http.Handler {
+	w.t.Helper()
+	st := w.st
+	pool := domain.NewPool(st, w.now)
+	w.users = domain.NewUsers(st, pool, noChanges{}, w.now)
+	set := settings.New(st.Q)
+	limiter := v3auth.NewLimiter()
+	w.host = v3store.NewHostTable()
+	w.tokens = v3auth.NewTokens(v3store.NewInstalls(st.Q, w.host), v3store.NewTokens(st), v3store.NewInteractions(st.Q), limiter, w.now)
+	objects := v3auth.NewObjectResolver(v3auth.ObjectStores{Access: v3store.NewObjectAccess(st.Q),
+		Subscriptions: v3store.NewSubscriptions(st.Q, w.now), Events: v3store.ClosedFeed{}, Chats: v3store.ClosedFeed{}}, w.now)
+	gate := &AddonGate{Tokens: w.tokens, Limits: limiter, Objects: objects, Idempotency: v3store.Idempotency{}, Budgets: v3store.Budgets{}, Tx: st.Tx}
+	log := slog.New(slog.DiscardHandler)
+	handler, _, err := New(Deps{
+		Version: "test", Store: st, Settings: set, Sessions: sessions, Now: w.now, Log: log,
+		IPLimit: auth.NewLimiter(10, time.Minute, time.Minute, time.Hour), UserLimit: auth.NewLimiter(10, time.Minute, time.Minute, time.Hour), TOTP: auth.NewTOTPGuard(),
+		Users: w.users, Pool: pool, Changes: noChanges{}, Packages: domain.NewPackages(st, w.now),
+		Campaigns:  domain.NewCampaigns(st, w.now),
+		Billing:    billing.New(billing.Deps{Store: st, Settings: set, Users: w.users, Log: log, Now: w.now}),
+		SubBase:    func(context.Context) string { return "https://203.0.113.10:21355/s" },
+		Online:     w.liveOnline,
+		NodeOnline: w.nodeOnline,
+		AddonGate:  gate,
+	})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return handler
+}
+
+// liveOnline is what the nodes report online now: the map w.online holds, nobody without one.
+func (w *v3World) liveOnline() map[string]nodeapi.Online {
+	if online := w.online.Load(); online != nil {
+		return *online
+	}
+	return map[string]nodeapi.Online{}
+}
+
+// nodeOnline is liveOnline as the one node v3Node reports it.
+func (w *v3World) nodeOnline() map[int64]map[string]nodeapi.Online {
+	return map[int64]map[string]nodeapi.Online{v3Node: w.liveOnline()}
+}
+
+// v3Bootstrap is the host's bootstrap of an epoch; the last character carries no bits past
+// the 256 of the secret, as base64url without padding wants.
+func v3Bootstrap(epoch int) string {
+	return v3auth.BootstrapPrefix + strings.Repeat(string(rune('A'+epoch)), v3auth.TokenChars-1) + "A"
+}
+
+// install adds the installation with an empty grant and runs it in epoch 1.
+func (w *v3World) install() {
+	w.exec(`INSERT INTO addon_installs (iid, ref, tier, protocol, version, digest, state, epoch, created_at, updated_at)
+		VALUES ($1, $2, 'community', 3, '1.4.0', $3, 'running', 1, 1, 1)`, v3IID, v3Ref, v3Digest)
+	w.exec(`INSERT INTO addon_grants_v3 (iid, rev, state, digest, approved_at) VALUES ($1, 1, 'active', $2, 1)`, v3IID, v3Digest)
+	w.run(1)
+}
+
+// run is the host starting the container anew in epoch.
+func (w *v3World) run(epoch int) {
+	addr := netip.MustParseAddrPort(v3Peer).Addr()
+	w.host.Run(v3IID, v3store.HostRuntime{Epoch: int64(epoch), RunningDigest: v3Digest, Addr: addr}, secure.SHA256Hex(v3Bootstrap(epoch)), "")
+}
+
+// grant is the admin's consent of step 5: permissions and segments, read on the next request.
+func (w *v3World) grant(permissions map[string]v3store.StoredPermission, segments map[string]v3auth.Segment) {
+	w.t.Helper()
+	perms, err := json.Marshal(permissions)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	if segments == nil {
+		segments = map[string]v3auth.Segment{}
+	}
+	segs, err := json.Marshal(segments)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	w.exec(`UPDATE addon_grants_v3 SET permissions = $2, segments = $3, rev = rev + 1 WHERE iid = $1`, v3IID, string(perms), string(segs))
+}
+
+func (w *v3World) exec(query string, args ...any) {
+	w.t.Helper()
+	if _, err := w.st.DB.ExecContext(context.Background(), query, args...); err != nil {
+		w.t.Fatalf("%s: %v", query, err)
+	}
+}
+
+// session is the handshake from peer: the token given, or "" with the test failed.
+func (w *v3World) session(peer, bootstrap string) string {
+	w.t.Helper()
+	got := call(w.via(peer, true), http.MethodPost, sessionPath, sessionBody, "Authorization", v3auth.BootstrapScheme+bootstrap)
+	if got.status != http.StatusOK {
+		w.t.Fatalf("handshake: %d %s", got.status, got.body)
+	}
+	var out struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal([]byte(got.body), &out); err != nil {
+		w.t.Fatal(err)
+	}
+	return out.Token
+}
+
+// via is the API reached from peer on the addon listener or the main one.
+func (w *v3World) via(peer string, addonListener bool) http.Handler {
+	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		w.clock.Add(1)
+		r.RemoteAddr = peer
+		if addonListener {
+			r = r.WithContext(v3auth.WithAddonListener(r.Context()))
+		}
+		w.handler.ServeHTTP(rw, r)
+	})
+}
+
+// addon calls the API as the installation with its token; a mutation gets a fresh key
+// unless headers name one.
+func (w *v3World) addon(method, path, body string, headers ...string) addonAnswer {
+	headers = append([]string{"Authorization", bearerAccess + w.token}, headers...)
+	if mutates(method) && !hasHeader(headers, idempotencyHeader) {
+		headers = append(headers, idempotencyHeader, "k-"+strconv.FormatInt(w.keyCount.Add(1), 10))
+	}
+	return call(w.via(v3Peer, true), method, path, body, headers...)
+}
+
+// admin calls the API as the admin's session on the main listener.
+func (w *v3World) admin(method, path, body string, headers ...string) addonAnswer {
+	headers = append([]string{"Cookie", auth.CookieName + "=" + w.cookie, "X-CSRF-Token", w.csrf}, headers...)
+	return call(w.via(v3Peer, false), method, path, body, headers...)
+}
+
+func hasHeader(headers []string, name string) bool {
+	for i := 0; i+1 < len(headers); i += 2 {
+		if headers[i] == name {
+			return true
+		}
+	}
+	return false
+}
+
+// addUser makes a subscription of the first seeded tariff with tags.
+func (w *v3World) addUser(name string, tags ...string) int64 {
+	w.t.Helper()
+	tariffs, err := w.st.Q.ListTariffs(context.Background())
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	u, err := w.users.Create(context.Background(), domain.CreateInput{Name: name, Tags: tags, TariffID: tariffs[0].ID})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return u.ID
+}
+
+// insertID runs an INSERT … RETURNING id.
+func (w *v3World) insertID(query string, args ...any) int64 {
+	w.t.Helper()
+	var id int64
+	if err := w.st.DB.QueryRowContext(context.Background(), query, args...).Scan(&id); err != nil {
+		w.t.Fatalf("%s: %v", query, err)
+	}
+	return id
+}
+
+// own records that the installation created the object (§4.7).
+func (w *v3World) own(kind string, id int64) {
+	w.exec(`INSERT INTO addon_object_access (iid, kind, object_id, source) VALUES ($1, $2, $3, 'own')`, v3IID, kind, strconv.FormatInt(id, 10))
+}
+
+// count is a query of one integer.
+func (w *v3World) count(query string, args ...any) int64 {
+	w.t.Helper()
+	var n int64
+	if err := w.st.DB.QueryRowContext(context.Background(), query, args...).Scan(&n); err != nil {
+		w.t.Fatalf("%s: %v", query, err)
+	}
+	return n
+}

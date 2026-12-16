@@ -8,8 +8,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/danielgtaylor/huma/v2"
-
 	"mikan/internal/panel/botpanel"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/store"
@@ -106,6 +104,12 @@ type trafficOutput struct {
 }
 
 func (h *handlers) createUser(ctx context.Context, in *createUserInput) (*userOutput, error) {
+	if err := addonFieldsOnly(ctx, in.Body, addonUserCreateFields); err != nil {
+		return nil, err
+	}
+	if err := addonTariffAllowed(ctx, in.Body.TariffID); err != nil {
+		return nil, err
+	}
 	fields, err := checkFieldValues(ctx, h.d.Store.Q, "user", in.Body.CustomFields)
 	if err != nil {
 		return nil, err
@@ -141,6 +145,9 @@ func (h *handlers) getUser(ctx context.Context, in *userIDInput) (*userOutput, e
 
 func (h *handlers) updateUser(ctx context.Context, in *patchUserInput) (*userOutput, error) {
 	b := in.Body
+	if err := addonFieldsOnly(ctx, b, addonUserWriteFields); err != nil {
+		return nil, err
+	}
 	if b.ExpiresAt != nil && (b.ExpiresAt.Year() < 0 || b.ExpiresAt.Year() > 9999) {
 		return nil, fieldErr("body.expires_at", "bad_expiry")
 	}
@@ -273,7 +280,7 @@ func (h *handlers) reissueUser(ctx context.Context, in *reissueUserInput) (*reis
 	// The message goes to the subscriber's Telegram account, which an operator who may not see
 	// the subscribers is not shown: whether it went would tell it whether there is one.
 	if notify && hidesPeople(ctx) {
-		return nil, huma.Error403Forbidden("support_denied")
+		return nil, peopleDenied(ctx)
 	}
 	u, err := h.d.Users.Reissue(ctx, in.ID)
 	if err != nil {

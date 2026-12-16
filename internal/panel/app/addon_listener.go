@@ -1,0 +1,89 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"strings"
+	"time"
+
+	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/addons/v3auth/v3store"
+	"mikan/internal/panel/api"
+)
+
+// addonAPIPrefix is what the addon listener serves: the panel's /api/v1 and nothing else of
+// the admin's side (spec §6.1).
+const addonAPIPrefix = "/api/v1/"
+
+// addonListenerShutdown is how long the requests in flight get when the panel stops.
+const addonListenerShutdown = 5 * time.Second
+
+// addonListener serves the API's handler to addons on addr: the very handlers of /api/v1,
+// with the request marked so that the API's middleware takes the addon's branch. A browser's
+// request (Origin) is refused, and a Host other than the listener's answers 421, so a page
+// that rebinds a name to the bridge reaches nothing (as the listener of Panel API v2 does).
+func addonListener(addr string, api http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Origin") != "" {
+			http.Error(w, "browser requests are refused", http.StatusForbidden)
+			return
+		}
+		if r.Host != addr {
+			http.Error(w, "misdirected request", http.StatusMisdirectedRequest)
+			return
+		}
+		if !strings.HasPrefix(r.URL.Path, addonAPIPrefix) {
+			http.NotFound(w, r)
+			return
+		}
+		api.ServeHTTP(w, r.WithContext(v3auth.WithAddonListener(r.Context())))
+	})
+}
+
+// serveAddonListener runs the addon listener on addr until ctx ends; addr "" is off.
+func serveAddonListener(ctx context.Context, addr string, api http.Handler) error {
+	if addr == "" {
+		return nil
+	}
+	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
+	if err != nil {
+		return fmt.Errorf("addon listener %s: %w", addr, err)
+	}
+	srv := httpServer(addonListener(addr, api))
+	errc := make(chan error, 1)
+	go func() { errc <- srv.Serve(ln) }()
+	select {
+	case err := <-errc:
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return fmt.Errorf("addon listener %s: %w", addr, err)
+	case <-ctx.Done():
+	}
+	// ctx is done: the requests in flight get their time from a context that outlives it.
+	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), addonListenerShutdown)
+	defer cancel()
+	return srv.Shutdown(sctx)
+}
+
+// addonsV3 wires what the addon listener checks an addon of protocol v3 against (spec §5, §6):
+// its tokens and rate, the objects of its grant, the idempotency keys and budgets of its
+// mutations. The host of addons v3 tells the panel what it runs through Panel.AddonHost.
+func (w *wiring) addonsV3() {
+	st, now := w.st, w.o.Now
+	limiter := v3auth.NewLimiter()
+	w.p.AddonHost = v3store.NewHostTable()
+	installs := v3store.NewInstalls(st.Q, w.p.AddonHost)
+	w.p.AddonTokens = v3auth.NewTokens(installs, v3store.NewTokens(st), v3store.NewInteractions(st.Q), limiter, now)
+	feed := v3store.ClosedFeed{}
+	objects := v3auth.NewObjectResolver(v3auth.ObjectStores{
+		Access: v3store.NewObjectAccess(st.Q), Subscriptions: v3store.NewSubscriptions(st.Q, now), Events: feed, Chats: feed,
+	}, now)
+	w.deps.AddonGate = &api.AddonGate{
+		Tokens: w.p.AddonTokens, Limits: limiter, Objects: objects,
+		Idempotency: v3store.Idempotency{}, Budgets: v3store.Budgets{}, Tx: st.Tx,
+	}
+}

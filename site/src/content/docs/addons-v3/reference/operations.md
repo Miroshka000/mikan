@@ -737,7 +737,7 @@ description: "Каждая операция /api/v1 панели для аддо
 | `set-user-pools` | `PUT /api/v1/users/{id}/pools` | `users:grant` | `id` из пути: подписка | — | `pools.traffic_limit` | да |
 | `reissue-user` | `POST /api/v1/users/{id}/reissue` | `users:moderate` | `id` из пути: подписка | `pii`, `credential` | — | да |
 | `reset-user-connections` | `POST /api/v1/users/{id}/reset-connections` | `users:moderate` | `id` из пути: подписка | — | — | да |
-| `reset-user-traffic` | `POST /api/v1/users/{id}/reset-traffic` | `users:grant` | `id` из пути: подписка | `pii`, `credential` | — | да |
+| `reset-user-traffic` | `POST /api/v1/users/{id}/reset-traffic` | `users:grant` | `id` из пути: подписка | `pii`, `credential` | `reset_bytes` | да |
 | `user-sites` | `GET /api/v1/users/{id}/sites` | `traffic.detail:read` | `id` из пути: подписка | — | — | — |
 | `user-sub-log` | `GET /api/v1/users/{id}/sub-log` | `traffic.detail:read` | `id` из пути: подписка | `pii` | — | — |
 | `user-sub-preview` | `POST /api/v1/users/{id}/sub-preview` | `users.link:read` | `id` из пути: подписка | — | — | — |

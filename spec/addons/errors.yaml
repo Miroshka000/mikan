@@ -140,10 +140,10 @@ errors:
     since: "3.0"
     where: [addon_api]
     retry: false
-    text: {ru: "Список закрыт этим селектором", en: "Listing is closed for this selector"}
+    text: {ru: "Объект или список вне доступа гранта", en: "Object or list out of the grant's reach"}
     hint:
-      ru: "С селектором subject списков нет: читайте объект взаимодействия по ручке. Недоступный объект отвечает 404"
-      en: "The subject selector has no lists: read the interaction's object by its handle. An object out of reach answers 404"
+      ru: "404: объекта нет или он вне селекторов гранта. 403: списку нужен селектор all, или операция не принимает селектор гранта (own у get-balance)"
+      en: "404: no such object, or it is outside the grant's selectors. 403: a list needs the all selector, or the operation does not take the grant's selector (own for get-balance)"
     refs: ["§4.7"]
   interaction_required:
     status: 403

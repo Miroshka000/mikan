@@ -134,6 +134,11 @@ func seedListWorld(t *testing.T, ctx context.Context, st *store.Store, now time.
 	return w
 }
 
+// listQueries are the searches the oracle tests run: letter cases Go and PostgreSQL could
+// map apart, text across the fields, the tags' JSON, the own fields' values, a NUL.
+var listQueries = []string{"", "a", "A", "anna", "ФЁД", "фёд", "Ё", "ё", "οδοσ", "ΟΔΟΣ", "ΣΊΣΥΦΟΣ", "istanbul", "İ", "i", "straße",
+	"vip", "VIP", "друг", "a b", "a @", "[", `"`, `\u003c`, "<b>", "order-42", "заказ", "№7", "izm", "\x00", "a\x00", "  anna  ", "zzz"}
+
 // The list does in PostgreSQL what it did in Go (listOracle): for every filter the same
 // users in the same order, the same total, and on the first page the same counts; a later
 // page counts nothing. A bulk action by filter takes the users the list shows. The users sit
@@ -149,8 +154,7 @@ func TestUserListMatchesTheOracle(t *testing.T) {
 	groups := append([]string{"", "all", "none", "999999"}, w.groups...)
 	sources := append([]string{"", "all"}, domain.UserOrigins...)
 	hiddens := []string{"", "show", "hide", "only"}
-	queries := []string{"", "a", "A", "anna", "ФЁД", "фёд", "Ё", "ё", "οδοσ", "ΟΔΟΣ", "ΣΊΣΥΦΟΣ", "istanbul", "İ", "i", "straße",
-		"vip", "VIP", "друг", "a b", "a @", "[", `"`, `\u003c`, "<b>", "order-42", "заказ", "№7", "izm", "\x00", "a\x00", "  anna  ", "zzz"}
+	queries := listQueries
 	var filters []userFilterIn
 	for _, q := range queries {
 		for _, s := range states {
@@ -234,6 +238,35 @@ func TestUserListMatchesTheOracle(t *testing.T) {
 	// On a whole second the edges move: what ended at the second before is past.
 	now = time.Unix(1_800_000_001, 0)
 	run(filters[:len(queries)*len(states)])
+}
+
+// An addon's search is the list's own, over the fields its grant opens alone: the tags, and
+// the names with pii (the oracle's searched); never contact, note or the own fields.
+func TestUserListAddonSearchMatchesTheOracle(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	h, st, _ := lifecycleEnv(t, &now)
+	ctx := context.Background()
+	seedListWorld(t, ctx, st, now)
+	o := loadListOracle(t, ctx, st.Q, now)
+	for name, caller := range map[string]context.Context{"without pii": addonCtx(false, scopeUsersRead), "with pii": addonCtx(true)} {
+		for _, q := range listQueries {
+			f, err := newUserFilter(caller, "query.", userFilterIn{Query: q})
+			if err != nil {
+				t.Fatalf("%s q=%q: %v", name, q, err)
+			}
+			got, err := h.listUsers(caller, &listUsersInput{Query: q, Limit: 500})
+			if err != nil {
+				t.Fatalf("%s q=%q: %v", name, q, err)
+			}
+			var ids []int64
+			for _, u := range got.Body.Items {
+				ids = append(ids, u.ID)
+			}
+			if want := o.matching(f); !slices.Equal(ids, want) || got.Body.Total != len(want) {
+				t.Errorf("%s q=%q: %v (total %d), the oracle %v", name, q, ids, got.Body.Total, want)
+			}
+		}
+	}
 }
 
 // recordingDB remembers the statement a db.Queries over it ran last, with its arguments.

@@ -85,7 +85,8 @@ func panicOf(f func()) (msg string) {
 
 // The exported document marks every operation with exactly one of x-mikan-scope and
 // x-mikan-never, its route and x-mikan-* are what spec/addons/operations says, and every
-// operation of the contract is registered (spec §4.5, §6.2).
+// operation of the contract is registered (spec §4.5, §6.2). An operation of addon_api.yaml
+// is marked x-mikan-addon-only, with its scope when it has one.
 func TestAddonMarksFollowTheContract(t *testing.T) {
 	c, err := addonspec.Load()
 	if err != nil {
@@ -109,9 +110,36 @@ func TestAddonMarksFollowTheContract(t *testing.T) {
 			t.Errorf("%s: x-mikan-* are %v, the contract says %v", op.Op, got.marks, want)
 		}
 	}
-	for id := range exported {
-		t.Errorf("%s is registered but not in spec/addons/operations", id)
+	addonOnly := addonOnlyOps(c)
+	for id, got := range exported {
+		op, ok := addonOnly[id]
+		if !ok {
+			t.Errorf("%s is registered but not in spec/addons/operations", id)
+			continue
+		}
+		if want := jsonOf(t, addonOnlyExtensions(op)); !reflect.DeepEqual(got.marks, want) {
+			t.Errorf("%s: x-mikan-* are %v, addon_api.yaml says %v", id, got.marks, want)
+		}
 	}
+}
+
+// addonOnlyExtensions are the extensions of an operation of addon_api.yaml: addon-only, with
+// its scope when it needs one.
+func addonOnlyExtensions(op addonspec.AddonAPIOperation) map[string]any {
+	ext := map[string]any{"x-mikan-addon-only": true}
+	if op.Scope != "" {
+		ext["x-mikan-scope"] = op.Scope
+	}
+	if op.Object != nil {
+		ext["x-mikan-object"] = map[string]string{"from": op.Object.From, "name": op.Object.Name, "resource": op.Object.Resource}
+	}
+	if op.Idempotency != "" {
+		ext["x-mikan-idempotency"] = op.Idempotency
+	}
+	if op.Interaction != "" {
+		ext["x-mikan-interaction"] = op.Interaction
+	}
+	return ext
 }
 
 // The middleware finds the mark on the operation.

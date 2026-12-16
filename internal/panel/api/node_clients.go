@@ -76,7 +76,7 @@ func (h *handlers) registerNodeClients() {
 func (h *handlers) nodeClients(ctx context.Context, in *nodeClientsInput) (*nodeClientsOutput, error) {
 	q := strings.TrimSpace(in.Query)
 	if q != "" && hidesPeople(ctx) {
-		return nil, huma.Error403Forbidden("support_denied")
+		return nil, peopleDenied(ctx)
 	}
 	if _, err := h.getNode(ctx, in.ID); err != nil {
 		return nil, err

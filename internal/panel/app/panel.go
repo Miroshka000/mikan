@@ -19,6 +19,8 @@ import (
 	"mikan/internal/panel/acme"
 	"mikan/internal/panel/addons"
 	"mikan/internal/panel/addons/panelapi"
+	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/api"
 	"mikan/internal/panel/auth"
 	"mikan/internal/panel/autotune"
@@ -73,6 +75,12 @@ type Panel struct {
 	Support   *support.Service
 	Addons    *addons.Manager
 	AddonsAPI *panelapi.Server
+	// AddonHost is what the host of addons v3 runs, as it tells the panel; AddonTokens checks
+	// and revokes the addons' tokens against it (spec §5).
+	AddonHost   *v3store.HostTable
+	AddonTokens *v3auth.Tokens
+	// addonsAPI is the API's handler the addon listener of protocol v3 serves.
+	addonsAPI http.Handler
 	lists     *filters.Lists // the ingress filter's lists of scanners: Run downloads them
 	geoBases  *geo.Manager   // the routing's geo bases: Run downloads them; nil without DataDir
 	server    *server.Server
@@ -184,6 +192,7 @@ func NewPanel(st *store.Store, o Options) (*Panel, error) {
 	w.domain()
 	w.certs()
 	w.addons()
+	w.addonsV3()
 	w.billing()
 	w.telegram()
 	w.upkeep()
@@ -197,6 +206,7 @@ func NewPanel(st *store.Store, o Options) (*Panel, error) {
 	if err := w.subscriptions(); err != nil {
 		return nil, err
 	}
+	w.p.addonsAPI = apiHandler
 	w.server(apiHandler)
 	return w.p, nil
 }

@@ -45,14 +45,16 @@ func (a *markedAdapter) Handle(op *huma.Operation, handler func(huma.Context)) {
 	a.Adapter.Handle(op, handler)
 }
 
-// markForAddons gives an operation its mark from the contract (spec/addons/operations) as it
-// is registered. One the contract neither scopes nor marks never does not start: a new route
-// stays closed to addons until someone decides which it is (deny by default, spec §6.2).
+// markForAddons gives an operation its mark from the contract (spec/addons/operations, or
+// addon_api.yaml for an addon-only one) as it is registered. One the contract neither scopes
+// nor marks never does not start: a new route stays closed to addons until someone decides
+// which it is (deny by default, spec §6.2). An addon-only operation may go without a scope:
+// any installation with a live token calls it (the session, the inbox, KV).
 // The mark is bound by operationId, so the route must be the contract's too: a method or a
 // path changed under the same id would keep a mark decided for another operation.
 func markForAddons(_ *huma.OpenAPI, op *huma.Operation) {
 	mark, ok := addonauth.MarkOf(op.OperationID)
-	if !ok || (mark.Scope == "") == (mark.Never == "") {
+	if !ok || !decided(mark) {
 		panic(fmt.Sprintf("operation %s needs exactly one of scope and never in spec/addons/operations, then go run ./spec/addons/cmd/addongen", op.OperationID))
 	}
 	if op.Method != mark.Method || op.Path != mark.Path {
@@ -67,6 +69,15 @@ func markForAddons(_ *huma.OpenAPI, op *huma.Operation) {
 	op.Extensions = withEntries(op.Extensions, markExtensions(mark))
 }
 
+// decided: the contract says who may call the operation, a scope or never, or it is an
+// addon-only one, which is never never.
+func decided(m addonauth.Mark) bool {
+	if m.AddonOnly {
+		return m.Never == ""
+	}
+	return (m.Scope == "") != (m.Never == "")
+}
+
 // hasParam: the operation takes the parameter name in (path or query).
 func hasParam(op *huma.Operation, in, name string) bool {
 	return slices.ContainsFunc(op.Parameters, func(p *huma.Param) bool { return p.In == in && p.Name == name })
@@ -77,7 +88,13 @@ func markExtensions(m addonauth.Mark) map[string]any {
 	if m.Never != "" {
 		return map[string]any{"x-mikan-never": m.Never}
 	}
-	ext := map[string]any{"x-mikan-scope": m.Scope}
+	ext := map[string]any{}
+	if m.Scope != "" {
+		ext["x-mikan-scope"] = m.Scope
+	}
+	if m.AddonOnly {
+		ext["x-mikan-addon-only"] = true
+	}
 	if m.Object != nil {
 		ext["x-mikan-object"] = map[string]string{"from": m.Object.From, "name": m.Object.Name, "resource": m.Object.Resource}
 	}

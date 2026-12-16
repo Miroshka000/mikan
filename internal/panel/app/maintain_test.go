@@ -61,6 +61,74 @@ func TestMaintainCutsWhatOnlyGrows(t *testing.T) {
 	}
 }
 
+// The housekeeping sweeps what addons v3 keep past its term: the answers of keys (§6.7), the
+// windows of budgets that ended over a day ago (§4.6), tokens and interactions an hour after
+// their end (§5.1, §4.7) and what an interaction or a slot opened (§4.7). What is live stays,
+// and so does an object the installation made (own, without an end).
+func TestMaintainSweepsAddonsV3(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := h.st.DB.ExecContext(ctx, query, args...); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	exec(`INSERT INTO addon_installs (iid, ref, tier, protocol, version, digest, state, epoch, created_at, updated_at)
+		VALUES ('inst1', 'acme/inst1', 'community', 3, '1.0.0', 'sha256:build', 'running', 2, 1, 1)`)
+	// Each row carries its label in a text column: the key, the scope, the digest, the account,
+	// the object.
+	const (
+		answer      = `INSERT INTO addon_idempotency (iid, key, request_sha256, status, body, created_at, expires_at) VALUES ('inst1', $1, repeat('0', 64), 200, '', 1, $2)`
+		window      = `INSERT INTO addon_budget_use (iid, scope, budget, window_start, used) VALUES ('inst1', $1, 'changes_per_day', $2, 1)`
+		token       = `INSERT INTO addon_tokens (hash, iid, epoch, digest, addr, created_at, expires_at) VALUES (encode(sha256(convert_to($1, 'UTF8')), 'hex'), 'inst1', 1, $1, '172.30.0.5', 1, $2)`
+		interaction = `INSERT INTO addon_interactions (hash, iid, account, tg_id, source, created_at, expires_at) VALUES (encode(sha256(convert_to($1, 'UTF8')), 'hex'), 'inst1', $1, 7, 'bot', 1, $2)`
+		opened      = `INSERT INTO addon_object_access (iid, kind, object_id, source, expires_at) VALUES ('inst1', 'user', $1, 'interaction', $2)`
+	)
+	type row struct {
+		insert, label string
+		at            time.Time
+		stays         bool
+	}
+	day := 24 * time.Hour
+	today := h.now.UTC().Truncate(day)
+	rows := []row{
+		{answer, "answer-expired", h.now.Add(-time.Minute), false},
+		{answer, "answer-live", h.now.Add(time.Hour), true},
+		{window, "window-of-a-month-ago", today.Add(-30 * day), false},
+		{window, "window-of-two-days-ago", today.Add(-2 * day), false},
+		{window, "window-of-yesterday", today.Add(-day), true},
+		{window, "window-of-today", today, true},
+		{token, "token-of-a-past-epoch", h.now.Add(-9 * day), false},
+		{token, "token-expired-just-now", h.now.Add(-10 * time.Minute), true},
+		{interaction, "interaction-expired", h.now.Add(-2 * time.Hour), false},
+		{interaction, "interaction-expired-just-now", h.now.Add(-10 * time.Minute), true},
+		{opened, "object-of-an-ended-interaction", h.now.Add(-time.Minute), false},
+		{opened, "object-of-a-live-interaction", h.now.Add(time.Minute), true},
+	}
+	for _, r := range rows {
+		exec(r.insert, r.label, r.at.Unix())
+	}
+	exec(`INSERT INTO addon_object_access (iid, kind, object_id, source, expires_at) VALUES ('inst1', 'user', 'object-own', 'own', NULL)`)
+
+	h.p.maintain(ctx)
+
+	rows = append(rows, row{label: "object-own", stays: true})
+	for _, r := range rows {
+		var n int
+		err := h.st.DB.QueryRowContext(ctx, `SELECT count(*) FROM (SELECT key AS label FROM addon_idempotency
+			UNION ALL SELECT scope FROM addon_budget_use UNION ALL SELECT digest FROM addon_tokens
+			UNION ALL SELECT account FROM addon_interactions UNION ALL SELECT object_id FROM addon_object_access) kept
+			WHERE label = $1`, r.label).Scan(&n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (n == 1) != r.stays {
+			t.Errorf("%s: %d rows after the housekeeping, want it to stay: %v", r.label, n, r.stays)
+		}
+	}
+}
+
 // The housekeeping's round moves the lifecycle on: a waiting term keeps its whole term, a
 // next tariff takes over from a term that ends before the next round, and an inactive
 // subscription goes by the admin's rules, only once they are on.

@@ -1,0 +1,93 @@
+// Package v3auth is who an addon of protocol v3 is to the panel and what it may reach: the
+// principal of a request, the opaque tokens it comes with, the objects, idempotency keys and
+// budgets its calls are checked and spent against, the projection of answers by field class
+// and the RFC 9457 problems it is refused with (spec §4.1-§4.7, §5, §6, §9.1, §12.2, §15).
+// What a call may do is decided by addonauth.Decide (sdk/addon-go/addonauth); this package
+// feeds that decision and enforces what it cannot know: liveness, the object, the budget.
+//
+// # Tables
+//
+// All of them come in the one goose migration of the v3 release (§16.6: one file, one
+// transaction), 0105_addons_v3.sql, which the later steps extend until the release. Times are
+// unix seconds (bigint) as everywhere in the panel. Tokens are never stored: only the hex
+// sha256 of the whole token, prefix included.
+//
+//	addon_installs(iid text PK, ref, publisher_fp, tier, protocol smallint, version, digest,
+//	    state, epoch bigint, created_at, updated_at, UNIQUE(ref, publisher_fp))      §2.2, §16.6
+//	addon_grants_v3(iid PK → addon_installs ON DELETE CASCADE, rev bigint, state text
+//	    'active'|'suspended', digest, permissions jsonb, segments jsonb,
+//	    contacts_window_days int, approved_by bigint NULL → admins, approved_at, dev_mode bool)
+//	    Step 5 owns the consent that writes it; this step only reads it.          §4.1, §4.9
+//	addon_tokens(hash text PK, seq identity, iid → addon_installs ON DELETE CASCADE, epoch,
+//	    digest, addr text, created_at, expires_at), INDEX (iid, epoch, seq),
+//	    INDEX (expires_at) for the sweep                                                 §5.1
+//	addon_interactions(hash text PK, iid, account text, tg_id bigint, source, created_at,
+//	    expires_at), INDEX (iid, expires_at). Rows are written by step 7.              §4.7
+//	addon_object_access(iid, kind, object_id text, source 'interaction'|'slot'|'own',
+//	    expires_at bigint NULL (NULL for own), PK (iid, kind, object_id, source))        §4.7
+//	addon_contacts(iid, tg_id bigint, first_at, last_at, PK (iid, tg_id))               §4.7
+//	addon_account_refs(iid, ref text, tg_id bigint, PK (iid, ref), UNIQUE (iid, tg_id)) §4.7
+//	addon_idempotency(iid, key text (1-255 visible ASCII), request_sha256 text, status int
+//	    (a 2xx only), body bytea, created_at, expires_at, PK (iid, key)),
+//	    INDEX (expires_at) for the sweep                                                 §6.7
+//	addon_budget_use(iid, scope text, budget text, window_start bigint, used bigint,
+//	    PK (iid, scope, budget, window_start)), INDEX (window_start) for the sweep       §4.6
+//
+// v3store.Sweep, run by app.maintain every ten minutes, deletes what these tables keep past
+// its term, a batch at a time: answers past expires_at, windows of budgets that ended over a
+// day ago, tokens and interactions an hour after their end, objects an interaction or a slot
+// opened. A budget's counter is its scope's, as its limit is the grant's for the scope.
+//
+// Objects an installation created are rows of addon_object_access with source own rather than
+// a created_by_iid column on every table of objects (§4.7 names the column): one index serves
+// every resource, and a list filters by one join. The bootstrap mab_ and the bot token mbt_ are
+// the host's: their sha256 lives in the host's state with the installation's epoch, address
+// and running digest (§5.1), which InstallStore reads; the panel's tables have neither.
+// v3store.HostTable holds that state in the panel's memory; the host of addons v3 (step 6)
+// fills it through app.Panel.AddonHost. The event feed and the chats of bot:chats come with
+// the bot's step: until then v3store.ClosedFeed opens no object by event or granted.
+//
+// # The addon listener
+//
+// MIKAN_ADDONS_LISTEN (config.Config.AddonsListen: a loopback or private address with a port,
+// "" by default: off) starts an http.Server of its own in app.Serve (app/addon_listener.go). It
+// serves only /api/v1/ with the very http.Handler api.New returns, refuses a request with
+// Origin (403) or another Host (421), and marks the request's context by WithAddonListener.
+// Off, nothing changes for the admin, mk_ keys or support. The listeners of addons/panelapi
+// (v2) go with v2 in step 12.
+//
+// # The branch in api.middleware
+//
+// The listener is read first, before public operations, the CSRF check and the cookie:
+//
+//   - On the addon listener the client address is the socket's alone; X-Forwarded-For is not
+//     read (§5.2). Cookies are never read. "Bootstrap mab_…" is taken by create-addon-session
+//     only; "Bearer mat_…" by operations whose mark has a scope or is addon-only, everything
+//     else answers scope_never or scope_denied by Decide. mk_, ms_ or a session cookie answer
+//     403 admin_credential_refused; no credential at all answers 401 unauthorized.
+//   - On the main listener a token of an addon (mab_, mat_, mbt_) answers 401 wrong_listener
+//     before any key lookup, and an addon-only operation answers wrong_listener to every
+//     caller, the admin's session too. Nothing else changes: TestAccessDecisionsSnapshot keeps
+//     its rows, as addon-only operations are left out of it.
+//
+// After TokenService.Authenticate: RateLimiter (Limiter, in memory), then Mikan-Interaction
+// through TokenService.Interaction when the mark wants it, then ObjectResolver.Match for the
+// mark's object, then addonauth.Decide. A call of many objects (a list, an order) under a
+// grant without all is refused object_denied until the handlers filter their SQL by
+// ObjectResolver.ListFilter. The principal goes into the context with WithPrincipal and the
+// answer through Projector.Project, by ResponseSchema of the operation and the status.
+//
+// # sessionOf, audit, the session operation
+//
+// An addon gets no db.Session: sessionOf(ctx) is the zero session, AdminID 0, as the principal
+// is the installation and not the admin who approved it (§6.1). Every operation a scope opens
+// must work with AdminID 0 (the 190 places of step 3). h.audit takes the principal like
+// apiKeyOf and supportActor: AdminID 0, Details["actor"] = Principal.Actor() ("addon:<iid>",
+// audit.AddonActor), with addon_ref and addon_version beside it (§6.9).
+//
+// POST /api/v1/addon/session (create-addon-session of spec/addons/addon_api.yaml) is
+// registered in internal/panel/api like any operation, tag "addon". addonauth.Mark needs an
+// AddonOnly flag from the generator so markForAddons takes an addon-only operation without a
+// scope, and TestAddonOperationTableCoversRegisteredOps accepts a registered operation found
+// in addon_api.yaml as well as in operations/.
+package v3auth

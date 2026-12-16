@@ -9,10 +9,31 @@ import (
 	"encoding/json"
 )
 
+type AddonAccountRef struct {
+	Iid  string
+	Ref  string
+	TgID int64
+}
+
+type AddonBudgetUse struct {
+	Iid         string
+	Scope       string
+	Budget      string
+	WindowStart int64
+	Used        int64
+}
+
 type AddonCommunity struct {
 	AddonID string
 	Repo    string
 	Key     string
+}
+
+type AddonContact struct {
+	Iid     string
+	TgID    int64
+	FirstAt int64
+	LastAt  int64
 }
 
 type AddonCursor struct {
@@ -47,9 +68,56 @@ type AddonGrantKey struct {
 	CreatedAt int64
 }
 
+type AddonGrantsV3 struct {
+	Iid                string
+	Rev                int64
+	State              string
+	Digest             string
+	Permissions        json.RawMessage
+	Segments           json.RawMessage
+	ContactsWindowDays int32
+	ApprovedBy         sql.NullInt64
+	ApprovedAt         int64
+	DevMode            bool
+}
+
 type AddonIDClaim struct {
 	AddonID  string
 	SourceID int64
+}
+
+type AddonIdempotency struct {
+	Iid           string
+	Key           string
+	RequestSha256 string
+	Status        int32
+	Body          []byte
+	CreatedAt     int64
+	ExpiresAt     int64
+}
+
+type AddonInstall struct {
+	Iid         string
+	Ref         string
+	PublisherFp string
+	Tier        string
+	Protocol    int16
+	Version     string
+	Digest      string
+	State       string
+	Epoch       int64
+	CreatedAt   int64
+	UpdatedAt   int64
+}
+
+type AddonInteraction struct {
+	Hash      string
+	Iid       string
+	Account   string
+	TgID      int64
+	Source    string
+	CreatedAt int64
+	ExpiresAt int64
 }
 
 type AddonKv struct {
@@ -59,6 +127,14 @@ type AddonKv struct {
 	Version   int64
 	ExpiresAt sql.NullInt64
 	UpdatedAt int64
+}
+
+type AddonObjectAccess struct {
+	Iid       string
+	Kind      string
+	ObjectID  string
+	Source    string
+	ExpiresAt sql.NullInt64
 }
 
 type AddonOrigin struct {
@@ -75,6 +151,17 @@ type AddonSource struct {
 	AddedAt   int64
 	FetchedAt int64
 	Error     string
+}
+
+type AddonToken struct {
+	Hash      string
+	Seq       sql.NullInt64
+	Iid       string
+	Epoch     int64
+	Digest    string
+	Addr      string
+	CreatedAt int64
+	ExpiresAt int64
 }
 
 type AddonUpdate struct {

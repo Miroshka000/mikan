@@ -1,0 +1,68 @@
+package v3auth
+
+import (
+	"context"
+	"time"
+)
+
+// Resources an operation's object can be of: the resource values of spec/addons. A user is a
+// subscription, an account is a Telegram account by its tg_id, a chat is a chat id of Telegram.
+const (
+	ResourceUser      = "user"
+	ResourceAccount   = "account"
+	ResourceChat      = "chat"
+	ResourceNode      = "node"
+	ResourceTariff    = "tariff"
+	ResourcePackage   = "package"
+	ResourcePromocode = "promocode"
+	ResourceCampaign  = "campaign"
+	ResourceAppReport = "app_report"
+)
+
+// SubscriptionStore answers what the panel's own tables say of a subscription or an account.
+type SubscriptionStore interface {
+	// OwnerOf is the tg_id of the account a subscription belongs to (tg_links): ErrNotFound
+	// for a subscription without one and for one that does not exist.
+	OwnerOf(ctx context.Context, userID int64) (int64, error)
+	// InSegment says in one SQL query whether the object is in seg: a subscription of kind
+	// user, or an account of kind account with at least one subscription in it. Every
+	// non-empty list of seg must hold; an object that does not exist is in none.
+	InSegment(ctx context.Context, kind string, id int64, seg Segment) (bool, error)
+}
+
+// ObjectKey names one object: its resource and its canonical decimal id.
+type ObjectKey struct {
+	Kind string
+	ID   string
+}
+
+// DeliveredEvent is an event of the feed that the installation got (§7.3), as the event
+// selector needs it.
+type DeliveredEvent struct {
+	// Scope is the events.*:read scope it was delivered by: it must still be granted.
+	Scope string
+	// Objects are the objects the event names: the account and the subscription of a payment,
+	// the subscription of user.*. Nothing else is the event's object.
+	Objects []ObjectKey
+}
+
+// EventStore reads the event feed.
+type EventStore interface {
+	// DeliveredEvent is the event eventID as delivered to iid, while the feed keeps it (seven
+	// days before now); ErrNotFound for an event iid did not get or that has left the feed.
+	DeliveredEvent(ctx context.Context, iid, eventID string, now time.Time) (DeliveredEvent, error)
+}
+
+// ChatGrantStore is the chats the admin gave an installation for bot:chats (§8.9).
+type ChatGrantStore interface {
+	// ChatGranted: chatID is given to iid now; a revoked or migrated chat is not.
+	ChatGranted(ctx context.Context, iid string, chatID int64) (bool, error)
+}
+
+// ObjectStores are what the resolver reads; each is a single query per call.
+type ObjectStores struct {
+	Access        ObjectAccessStore
+	Subscriptions SubscriptionStore
+	Events        EventStore
+	Chats         ChatGrantStore
+}

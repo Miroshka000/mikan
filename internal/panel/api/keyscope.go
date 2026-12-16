@@ -4,6 +4,8 @@ import (
 	"context"
 
 	"github.com/danielgtaylor/huma/v2"
+
+	"mikan/internal/panel/addons/v3auth"
 )
 
 // What an API key (and a support operator) may see and do beyond the endpoint it is let
@@ -13,8 +15,12 @@ import (
 // able to turn against the admin: where clients are sent, the secret paths. The change
 // is one field of an endpoint a key may otherwise call, so the check is by field; field
 // names it in the answer. A support operator is refused as well, at every level, unless the
-// admin opened its grant in the extended mode (support.go: supportSessionOps).
+// admin opened its grant in the extended mode (support.go: supportSessionOps). An addon is
+// refused all but the fields its scope opens (addonSessionFields).
 func requireSession(ctx context.Context, field string) error {
+	if p, ok := v3auth.PrincipalOf(ctx); ok {
+		return addonSessionField(p, field)
+	}
 	if _, ok := apiKeyOf(ctx); ok {
 		return huma.Error403Forbidden("session_only", &huma.ErrorDetail{Location: "body." + field, Message: "session_only"})
 	}
@@ -43,6 +49,10 @@ func requireOwner(ctx context.Context, field string) error {
 // way into the admin (the secret paths, an own profile) stays out of its answers. The
 // subscribers' links are hidesLinks: the admin may let an operator see them.
 func hidesSecrets(ctx context.Context) bool {
+	// An addon gets connection configs only redacted, whatever its scope (spec §6.4).
+	if _, ok := v3auth.PrincipalOf(ctx); ok {
+		return true
+	}
 	if k, ok := apiKeyOf(ctx); ok {
 		return k.Scope != "full"
 	}

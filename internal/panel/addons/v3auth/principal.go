@@ -1,0 +1,96 @@
+package v3auth
+
+import (
+	"context"
+	"time"
+
+	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
+
+	"mikan/internal/panel/audit"
+)
+
+// Credential is what a request of an addon came with.
+type Credential string
+
+const (
+	// CredentialAccess is a session token mat_ from create-addon-session.
+	CredentialAccess Credential = "access"
+	// CredentialBot is the bot holder's token <n>:mbt_ on the Bot API proxy (§8.2).
+	CredentialBot Credential = "bot"
+)
+
+// Principal is the installation a request acts for: who it is, which build of it runs and
+// what the admin approved for that build. It is read anew on every request (§4.9), so a
+// narrowed grant or a suspension holds from the next one.
+type Principal struct {
+	IID     string
+	Ref     string // publisher/name, for the audit and the handshake
+	Version string
+	Epoch   int64 // the host's epoch of the container: a token of an older one is stale
+	Tier    addonauth.Tier
+	// DevMode is the owner's developer mode for a local installation (§2.8).
+	DevMode bool
+	// Digest is the running build's; a token is bound to it and the grant must name it.
+	Digest   string
+	GrantRev int64
+	Grant    addonauth.Grant
+	// Allowlists are the ids an allowlist budget of a scope lets through, by scope and budget
+	// (users:create: tariffs). A list the admin left empty, or none, lets nothing through.
+	Allowlists map[string]map[string][]int64
+	// Segments are the predicates of the permissions with objects segment, by scope.
+	Segments map[string]Segment
+	// ContactsWindow is how far back a contact opens the account (§4.1, contacts.window_days).
+	ContactsWindow time.Duration
+	// OwnerAdminID is the admin who approved the grant: the one told of exhausted budgets and
+	// whose developer mode DevMode is. It is never the request's session (sessionOf stays zero).
+	OwnerAdminID int64
+	Via          Credential
+	// Interaction is the live Mikan-Interaction of the request; nil without one. The
+	// subscriber of an account operation is its, never the body's (§4.7).
+	Interaction *Interaction
+}
+
+// Segment is the admin's predicate of a permission with objects segment (§4.1). An empty
+// list does not narrow; every list given must hold for the subscription.
+type Segment struct {
+	Tariffs []int64  `json:"tariffs,omitempty"`
+	Groups  []int64  `json:"groups,omitempty"`
+	Folders []int64  `json:"folders,omitempty"`
+	Tags    []string `json:"tags,omitempty"`
+	States  []string `json:"states,omitempty"`
+	// Annotations are x.<ns>.<key> values the subscription must carry.
+	Annotations map[string]string `json:"annotations,omitempty"`
+}
+
+// Actor is how the audit names the installation: "addon:<iid>", with AdminID 0 (§6.9).
+func (p Principal) Actor() string { return audit.AddonActor(p.IID) }
+
+type ctxKey int
+
+const (
+	keyPrincipal ctxKey = iota
+	keyAddonListener
+)
+
+// WithPrincipal is ctx of a request the addon middleware let in.
+func WithPrincipal(ctx context.Context, p Principal) context.Context {
+	return context.WithValue(ctx, keyPrincipal, p)
+}
+
+// PrincipalOf is the installation a request acts for; false: not an addon's request.
+func PrincipalOf(ctx context.Context) (Principal, bool) {
+	p, ok := ctx.Value(keyPrincipal).(Principal)
+	return p, ok
+}
+
+// WithAddonListener marks a request that came in on the addon listener. Only that listener's
+// handler sets it, before the API's middleware chooses its branch.
+func WithAddonListener(ctx context.Context) context.Context {
+	return context.WithValue(ctx, keyAddonListener, true)
+}
+
+// OnAddonListener: the request came in on the addon listener.
+func OnAddonListener(ctx context.Context) bool {
+	on, _ := ctx.Value(keyAddonListener).(bool)
+	return on
+}
