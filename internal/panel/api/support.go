@@ -12,6 +12,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/audit"
 	"mikan/internal/panel/auth"
 	"mikan/internal/panel/server"
@@ -126,8 +127,11 @@ func supportGate(op *huma.Operation, mutating bool, g db.SupportGrant) (int, str
 
 // hidesLinks: the credentials of the subscribers, their subscription links (and the old
 // ones of an imported panel), stay out of the answers of a "read" key, and of an operator
-// the admin did not let see the subscribers.
+// the admin did not let see the subscribers. An addon sees them under users.link:read alone.
 func hidesLinks(ctx context.Context) bool {
+	if p, ok := v3auth.PrincipalOf(ctx); ok {
+		return !addonGranted(p, scopeUsersLink)
+	}
 	if k, ok := apiKeyOf(ctx); ok && k.Scope != "full" {
 		return true
 	}
@@ -138,6 +142,9 @@ func hidesLinks(ctx context.Context) bool {
 // hidesPeople: a support operator the admin did not let see the subscribers. What would
 // answer a question about a person by its count or its order (a search) is closed to it.
 func hidesPeople(ctx context.Context) bool {
+	if p, ok := v3auth.PrincipalOf(ctx); ok {
+		return addonHidesPeople(p)
+	}
 	g, ok := supportGrantOf(ctx)
 	return ok && !g.ShowPeople
 }

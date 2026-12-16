@@ -421,11 +421,13 @@ operations:
     path: "/api/v1/users/{id}/reset-traffic"
     scope: users:grant
     object: {from: path, name: id, resource: user}
+    budget: [reset_bytes]
     idempotency: required
     fields: [pii, credential]
     note: >-
       сброс возвращает израсходованный трафик; полей тела нет, панель списывает bytes_per_day
-      на сброшенный объём сама
+      на сброшенный объём сама: reset_bytes в budget — этот объём, а не поле тела. Пока панель
+      его не считает, операция аддону закрыта, как другие операции с budget
   - op: user-sites
     method: GET
     path: "/api/v1/users/{id}/sites"

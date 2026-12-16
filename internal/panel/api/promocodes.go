@@ -327,7 +327,8 @@ func (h *handlers) createPromocode(ctx context.Context, in *struct{ Body PromoBo
 		return nil, err
 	}
 	admin := sessionOf(ctx).AdminID
-	p := promoParams(in.Body, now, sql.NullInt64{Int64: admin, Valid: true})
+	// An addon's request has no admin (AdminID 0): the code is nobody's, not a missing admin's.
+	p := promoParams(in.Body, now, sql.NullInt64{Int64: admin, Valid: admin != 0})
 	var x db.PromoCode
 	err := h.d.Store.Tx(ctx, func(q *db.Queries) error {
 		if err := promoReferencesErr(ctx, q, in.Body); err != nil {

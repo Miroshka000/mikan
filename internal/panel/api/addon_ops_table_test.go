@@ -34,9 +34,30 @@ func TestAddonOperationTableCoversRegisteredOps(t *testing.T) {
 			}
 		}
 	}
+	addonOnly := addonOnlyOps(c)
 	for id, reg := range ops {
-		if !seen[id] {
+		if seen[id] {
+			continue
+		}
+		op, ok := addonOnly[id]
+		if !ok {
 			t.Errorf("%s (%s %s): not in spec/addons/operations; give it a scope or a never reason", id, reg.Method, reg.Path)
+			continue
+		}
+		if reg.Method != op.Method || reg.Path != op.Path {
+			t.Errorf("spec/addons/addon_api.yaml %s: %s %s, the panel has %s %s", id, op.Method, op.Path, reg.Method, reg.Path)
 		}
 	}
+}
+
+// addonOnlyOps are the operations of addon_api.yaml by id: v3 adds them for addons only, so
+// they are not in operations/, and the panel registers them as their steps land.
+func addonOnlyOps(c *addonspec.Contract) map[string]addonspec.AddonAPIOperation {
+	out := map[string]addonspec.AddonAPIOperation{}
+	for _, area := range c.AddonAPI.Areas {
+		for _, op := range area.Operations {
+			out[op.Op] = op
+		}
+	}
+	return out
 }

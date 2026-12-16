@@ -48,6 +48,9 @@ type Config struct {
 	// LocalNodeOff: MIKAN_LOCAL_NODE=off is a panel installed without a node of its own
 	// (the installer's "panel only"): no node 1 is made or run, and there is no socket.
 	LocalNodeOff bool
+	// AddonsListen is the addon listener of protocol v3 (MIKAN_ADDONS_LISTEN, host:port): the
+	// bridge gateway or a loopback address, never a public one (spec §5.3, §6.1). "": off.
+	AddonsListen string
 }
 
 func FromEnv() (Config, error) {
@@ -92,6 +95,9 @@ func FromEnv() (Config, error) {
 	// "off" runs the panel without a node (UI development on a machine without mihomo).
 	if c.NodeSocket == "off" || c.LocalNodeOff {
 		c.NodeSocket = ""
+	}
+	if c.AddonsListen, err = addonsListenEnv("MIKAN_ADDONS_LISTEN"); err != nil {
+		return c, err
 	}
 	if c.Dev && !loopback(c.Listen) {
 		return c, fmt.Errorf("MIKAN_DEV=1 allowed only with a loopback MIKAN_PANEL_LISTEN, got %q", c.Listen)
@@ -151,4 +157,22 @@ func loopback(addr string) bool {
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
+}
+
+// addonsListenEnv reads the addon listener's address: an IP literal with a port on a
+// loopback or private network. A wildcard or a public address would put the addons' API, and
+// its tokens bound to the socket's address, on the internet.
+func addonsListenEnv(key string) (string, error) {
+	v := strings.TrimSpace(os.Getenv(key))
+	if v == "" {
+		return "", nil
+	}
+	ap, err := netip.ParseAddrPort(v)
+	if err != nil {
+		return "", fmt.Errorf("%s: want an address and a port, got %q", key, v)
+	}
+	if ip := ap.Addr().Unmap(); !ip.IsLoopback() && !ip.IsPrivate() {
+		return "", fmt.Errorf("%s: %s is no loopback or private address", key, ip)
+	}
+	return ap.String(), nil
 }

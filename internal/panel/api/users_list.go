@@ -9,8 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/danielgtaylor/huma/v2"
-
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/store/db"
 )
@@ -112,7 +110,7 @@ type userFilterIn struct {
 func newUserFilter(ctx context.Context, at string, in userFilterIn) (userFilter, error) {
 	f := userFilter{state: cmp.Or(in.State, "all"), source: cmp.Or(in.Source, "all"), hidden: cmp.Or(in.Hidden, "show"), query: strings.ToLower(strings.TrimSpace(in.Query))}
 	if f.query != "" && hidesPeople(ctx) {
-		return userFilter{}, huma.Error403Forbidden("support_denied")
+		return userFilter{}, peopleDenied(ctx)
 	}
 	var err error
 	if f.folder, err = parseFolderFilter(in.Folder, at+"folder"); err != nil {

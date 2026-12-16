@@ -49,7 +49,13 @@ func (h *handlers) createUsersBatch(ctx context.Context, in *createUsersBatchInp
 	// A batch refuses names other clients have, and so tells whether a name is a subscriber's:
 	// an operator who may not see the subscribers makes none, as it searches none.
 	if hidesPeople(ctx) {
-		return nil, huma.Error403Forbidden("support_denied")
+		return nil, peopleDenied(ctx)
+	}
+	if err := addonFieldsOnly(ctx, in.Body, addonUserCreateFields); err != nil {
+		return nil, err
+	}
+	if err := addonTariffAllowed(ctx, in.Body.TariffID); err != nil {
+		return nil, err
 	}
 	b := in.Body
 	names, err := domain.BatchNames(b.NamePattern, b.Start, b.Count)

@@ -140,10 +140,21 @@ func TestSupportGate(t *testing.T) {
 // registeredOps are the panel's operations, by id, as the API registers them.
 func registeredOps(t *testing.T) map[string]*huma.Operation {
 	t.Helper()
+	return operationsOf(registeredAPI(t))
+}
+
+// registeredAPI is the panel's API with every operation registered.
+func registeredAPI(t *testing.T) huma.API {
+	t.Helper()
 	_, api, err := New(Deps{Now: time.Now})
 	if err != nil {
 		t.Fatal(err)
 	}
+	return api
+}
+
+// operationsOf are api's operations by id.
+func operationsOf(api huma.API) map[string]*huma.Operation {
 	ops := map[string]*huma.Operation{}
 	for _, item := range api.OpenAPI().Paths {
 		for _, op := range []*huma.Operation{item.Get, item.Post, item.Put, item.Patch, item.Delete} {

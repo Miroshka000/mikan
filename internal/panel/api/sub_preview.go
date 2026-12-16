@@ -113,7 +113,7 @@ func (h *handlers) registerSubPreview() {
 func (h *handlers) userSubPreview(ctx context.Context, in *subPreviewInput) (*subPreviewOutput, error) {
 	// The answer is the subscriber's own: their name, traffic and term are in it.
 	if hidesPeople(ctx) {
-		return nil, huma.Error403Forbidden("support_denied")
+		return nil, peopleDenied(ctx)
 	}
 	if h.d.SubPreview == nil {
 		return nil, huma.Error404NotFound("not_found")

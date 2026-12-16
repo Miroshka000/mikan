@@ -470,6 +470,109 @@
         ],
         "type": "object"
       },
+      "AddonSessionAddon": {
+        "additionalProperties": false,
+        "properties": {
+          "epoch": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "iid": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "iid",
+          "ref",
+          "version",
+          "epoch"
+        ],
+        "type": "object"
+      },
+      "AddonSessionInbox": {
+        "additionalProperties": false,
+        "properties": {
+          "max_wait_ms": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "max_wait_ms"
+        ],
+        "type": "object"
+      },
+      "AddonSessionInputBody": {
+        "additionalProperties": true,
+        "properties": {
+          "addon_api": {
+            "description": "версии API аддонов, которые понимает SDK",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          },
+          "ref": {
+            "description": "publisher/name из манифеста; расхождение с установкой пишется в журнал",
+            "maxLength": 128,
+            "type": "string"
+          },
+          "sdk": {
+            "description": "SDK и его версия, для журнала",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "version": {
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "required": [
+          "sdk",
+          "addon_api"
+        ],
+        "type": "object"
+      },
+      "AddonSessionOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "addon": {
+            "$ref": "#/components/schemas/AddonSessionAddon"
+          },
+          "addon_api": {
+            "description": "старшая общая версия API аддонов",
+            "type": "string"
+          },
+          "expires_in": {
+            "description": "секунд до истечения токена",
+            "format": "int64",
+            "type": "integer"
+          },
+          "inbox": {
+            "$ref": "#/components/schemas/AddonSessionInbox"
+          },
+          "token": {
+            "description": "mat_…, показывается один раз",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "expires_in",
+          "addon_api",
+          "addon",
+          "inbox"
+        ],
+        "type": "object"
+      },
       "AddonStorageInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -21186,6 +21289,52 @@
         "x-session-only": true
       }
     },
+    "/api/v1/addon/session": {
+      "post": {
+        "description": "Только на слушателе аддонов: `Authorization: Bootstrap mab_…` меняется на токен `mat_…` на 15 минут. Живых токенов у установки в одной эпохе не больше двух: третий гасит самый старый. Отказы: 401 `bootstrap_invalid`, 403 `not_approved`, `grant_suspended`, `grant_digest`, 409 `epoch_stale`, 426 `api_unsupported`, 429 `rate_limited`.",
+        "operationId": "create-addon-session",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddonSessionInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddonSessionOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Рукопожатие аддона",
+        "tags": [
+          "addon"
+        ],
+        "x-mikan-addon-only": true
+      }
+    },
     "/api/v1/addons": {
       "get": {
         "operationId": "list-addons",
@@ -36207,6 +36356,9 @@
         "summary": "Сбросить трафик",
         "tags": [
           "users"
+        ],
+        "x-mikan-budget": [
+          "reset_bytes"
         ],
         "x-mikan-idempotency": "required",
         "x-mikan-object": {

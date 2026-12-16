@@ -421,6 +421,9 @@ func (h *handlers) createInbound(ctx context.Context, in *createInboundInput) (*
 
 func (h *handlers) updateInbound(ctx context.Context, in *patchInboundInput) (*inboundOutput, error) {
 	b := in.Body
+	if err := addonFieldsOnly(ctx, b, addonInboundFields); err != nil {
+		return nil, err
+	}
 	formats := b.ClientFormats != nil || (b.ClearClientFormats != nil && *b.ClearClientFormats)
 	cert := b.CertPEM != nil || b.KeyPEM != nil || (b.ClearCert != nil && *b.ClearCert)
 	if err := expertSession(ctx, formats, cert); err != nil {

@@ -270,6 +270,11 @@ func Serve(ctx context.Context, cfg config.Config, version string, web fs.FS) er
 		}
 	}()
 	running.Go(func() { p.Run(workers) })
+	running.Go(func() {
+		if err := serveAddonListener(workers, cfg.AddonsListen, p.addonsAPI); err != nil {
+			logger.Error("addon listener stopped", "err", err)
+		}
+	})
 	if certs != nil {
 		running.Go(func() { certs.Run(workers) })
 		running.Go(func() { subCerts.Run(workers) })

@@ -74,6 +74,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/addon/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Рукопожатие аддона
+         * @description Только на слушателе аддонов: `Authorization: Bootstrap mab_…` меняется на токен `mat_…` на 15 минут. Живых токенов у установки в одной эпохе не больше двух: третий гасит самый старый. Отказы: 401 `bootstrap_invalid`, 403 `not_approved`, `grant_suspended`, `grant_digest`, 409 `epoch_stale`, 426 `api_unsupported`, 429 `rate_limited`.
+         */
+        post: operations["create-addon-session"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/addons": {
         parameters: {
             query?: never;
@@ -4798,6 +4818,41 @@ export interface components {
             id: string;
             /** @enum {string} */
             state: "done" | "failed";
+        };
+        AddonSessionAddon: {
+            /** Format: int64 */
+            epoch: number;
+            iid: string;
+            ref: string;
+            version: string;
+        };
+        AddonSessionInbox: {
+            /** Format: int64 */
+            max_wait_ms: number;
+        };
+        AddonSessionInputBody: {
+            /** @description версии API аддонов, которые понимает SDK */
+            addon_api: string[];
+            /** @description publisher/name из манифеста; расхождение с установкой пишется в журнал */
+            ref?: string;
+            /** @description SDK и его версия, для журнала */
+            sdk: string;
+            version?: string;
+        } & {
+            [key: string]: unknown;
+        };
+        AddonSessionOutputBody: {
+            addon: components["schemas"]["AddonSessionAddon"];
+            /** @description старшая общая версия API аддонов */
+            addon_api: string;
+            /**
+             * Format: int64
+             * @description секунд до истечения токена
+             */
+            expires_in: number;
+            inbox: components["schemas"]["AddonSessionInbox"];
+            /** @description mat_…, показывается один раз */
+            token: string;
         };
         AddonStorageInputBody: {
             /**
@@ -12809,6 +12864,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AddonStorageView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-addon-session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonSessionInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonSessionOutputBody"];
                 };
             };
             /** @description Error */

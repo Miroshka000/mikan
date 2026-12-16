@@ -12,11 +12,13 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 	"github.com/coder/websocket"
 	"github.com/danielgtaylor/huma/v2"
 
 	"mikan/internal/hostchan"
 	"mikan/internal/nodeapi"
+	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/audit"
 	"mikan/internal/panel/server"
 	"mikan/internal/panel/store/db"
@@ -209,6 +211,12 @@ func (h *handlers) terminalOpenError(err error, target string) string {
 
 // terminalWS is the operator's way into a terminal.
 func (h *handlers) terminalWS(w http.ResponseWriter, r *http.Request) {
+	// The terminal is no operation of huma: the addon listener's middleware never sees it, and
+	// it is never for addons (spec §5.3, §6.3).
+	if v3auth.OnAddonListener(r.Context()) {
+		writeProblem(w, http.StatusForbidden, string(addonauth.CodeScopeNever))
+		return
+	}
 	// A page of another site may not drive a session with the operator's cookie.
 	if server.FetchSite(r.Header, r.Host) == server.SiteCross {
 		writeProblem(w, http.StatusForbidden, "csrf")

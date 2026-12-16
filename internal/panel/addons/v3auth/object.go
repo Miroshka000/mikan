@@ -1,0 +1,45 @@
+package v3auth
+
+import (
+	"context"
+	"time"
+
+	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
+)
+
+// ObjectQuery is the one object a call names, by its operation's mark.
+type ObjectQuery struct {
+	Scope string
+	Ref   addonauth.ObjectRef
+	ID    string // the parameter's value: a numeric id, acc_… of an account, a chat id
+	// EventKey is the Idempotency-Key when it is evt:<event id>:<n>: the event whose object
+	// selector event opens, once (§4.1). "" otherwise.
+	EventKey string
+}
+
+// ObjectResolver says how an object relates to a grant's selectors (§4.7): subject (the
+// interaction's subscriber and its subscriptions), contacts (addon_contacts within the
+// window), own (addon_object_access, source own), segment (the predicate, in SQL), event (the
+// object of an event the installation got by its scope), granted (chats the admin gave the
+// installation, bot:chats). all needs no lookup; Decide lets it through.
+type ObjectResolver interface {
+	// Match is the selectors of p's permission for q.Scope that the object belongs to; an
+	// object that does not exist matches none, so it answers 404 like one out of reach.
+	Match(ctx context.Context, p Principal, q ObjectQuery) (addonauth.ObjectMatch, error)
+	// ListFilter is what a list of scope may show p, for the handler's SQL: the filter is
+	// in the query, never applied after the rows are read (§4.7).
+	ListFilter(ctx context.Context, p Principal, scope string) (ListFilter, error)
+}
+
+// ListFilter is the union of the selectors of a permission that open lists. Its zero value
+// shows nothing.
+type ListFilter struct {
+	All bool
+	// OwnIID shows objects of addon_object_access with source own of this installation.
+	OwnIID string
+	// ContactsIID and ContactsSince show the accounts in addon_contacts of ContactsIID
+	// since then.
+	ContactsIID   string
+	ContactsSince time.Time
+	Segment       *Segment
+}

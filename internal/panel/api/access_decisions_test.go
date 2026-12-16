@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 	"github.com/danielgtaylor/huma/v2"
 
 	"mikan/internal/panel/store/db"
@@ -87,6 +88,10 @@ func accessDecisions(ops map[string]*huma.Operation) string {
 	}
 	b.WriteString("\n")
 	for _, id := range slices.Sorted(maps.Keys(ops)) {
+		// Only the addon listener serves an addon-only operation: no key or operator gets it.
+		if mark, _ := ops[id].Metadata[addonMarkKey].(addonauth.Mark); mark.AddonOnly {
+			continue
+		}
 		b.WriteString(id)
 		for _, c := range accessCallers {
 			b.WriteString("\t" + callerDecision(ops[id], c))

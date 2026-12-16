@@ -1,0 +1,76 @@
+package v3auth
+
+import (
+	"context"
+	"net/netip"
+	"time"
+)
+
+// The addon's credentials (§5.1). Each is the prefix and 43 base64url characters (256 bits).
+const (
+	BootstrapPrefix   = "mab_"
+	AccessPrefix      = "mat_"
+	BotTokenMarker    = ":mbt_" // the bot token is <n>:mbt_…, in the form Bot API clients expect
+	InteractionPrefix = "itx_"
+	TokenChars        = 43
+
+	// BootstrapScheme and AccessScheme are the Authorization schemes of mab_ and mat_.
+	BootstrapScheme = "Bootstrap "
+	AccessScheme    = "Bearer "
+	// InteractionHeader carries itx_ (§4.7).
+	InteractionHeader = "Mikan-Interaction"
+)
+
+const (
+	// AccessTTL is a mat_'s life; the SDK renews at two thirds of it.
+	AccessTTL = 15 * time.Minute
+	// LiveAccessPerEpoch: a new mat_ pushes out the oldest past two per installation and
+	// epoch, so that ten sessions do not make ten allowances (§4.6).
+	LiveAccessPerEpoch = 2
+	// SessionsPerMinute bounds create-addon-session per installation, each one audited.
+	SessionsPerMinute = 6
+)
+
+// Session is what create-addon-session gives: the token, shown once, and its principal.
+type Session struct {
+	Token     string
+	ExpiresAt time.Time
+	Principal Principal
+}
+
+// TokenService checks the addon's credentials. Every refusal is a *Problem with the code
+// and status of errors.yaml; any other error is the panel's own (500). peer is the socket's
+// address: X-Forwarded-For is never read on the addon listener (§5.2).
+type TokenService interface {
+	// Exchange takes a bootstrap mab_ for a mat_ (§5.2, §12.2): the installation by the
+	// bootstrap's sha256, then peer = its address, its epoch the host's, its grant active and
+	// for the running digest. Refusals: 401 bootstrap_invalid, 403 not_approved,
+	// grant_suspended, grant_digest, 409 epoch_stale, 429 rate_limited past SessionsPerMinute.
+	// The new token is stored with the oldest past LiveAccessPerEpoch dropped, in one
+	// transaction.
+	Exchange(ctx context.Context, bootstrap string, peer netip.Addr) (Session, error)
+	// Authenticate checks a mat_ on every request, in this order: known by sha256 (401
+	// unauthorized), not expired (401 token_expired), peer = the installation's address (401
+	// unauthorized), epoch current (409 epoch_stale), a grant (403 not_approved) that is
+	// active (403 grant_suspended) and for the running digest (403 grant_digest). The token
+	// holds no rights: they come from the grant read now (T5).
+	Authenticate(ctx context.Context, token string, peer netip.Addr) (Principal, error)
+	// AuthenticateBot checks the holder's <n>:mbt_ the same way, against the host's state,
+	// and wants bot:holder in the grant (step 7 serves the proxy behind it).
+	AuthenticateBot(ctx context.Context, token string, peer netip.Addr) (Principal, error)
+	// Interaction checks an itx_ of p's installation: 403 interaction_required when
+	// unknown, interaction_expired when past its time. Issuing them is step 7's.
+	Interaction(ctx context.Context, p Principal, token string) (Interaction, error)
+	// RevokeInstall drops every token of the installation: a suspension, a stop or a new
+	// epoch takes effect on the next request (§4.9). The number of tokens dropped goes to
+	// the audit line of the suspension.
+	RevokeInstall(ctx context.Context, iid string) (int64, error)
+}
+
+// RateLimiter counts the calls of an installation in the panel's memory, by installation and
+// epoch rather than by token (§4.6, §6.5); a false answer is 429 rate_limited with
+// Retry-After of wait.
+type RateLimiter interface {
+	Allow(iid string, epoch int64, mutating bool, now time.Time) (ok bool, wait time.Duration)
+	AllowSession(iid string, now time.Time) (ok bool, wait time.Duration)
+}
