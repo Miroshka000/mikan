@@ -27,3 +27,14 @@ func (Budgets) Spend(ctx context.Context, q *db.Queries, s v3auth.BudgetSpend) (
 	}
 	return n == 1, nil
 }
+
+// Refund implements v3auth.BudgetStore.
+func (Budgets) Refund(ctx context.Context, q *db.Queries, s v3auth.BudgetSpend) error {
+	err := q.RefundAddonBudget(ctx, db.RefundAddonBudgetParams{
+		Iid: s.IID, Scope: s.Scope, Budget: s.Budget, WindowStart: s.WindowStart.Unix(), Amount: s.Amount,
+	})
+	if err != nil {
+		return fmt.Errorf("v3store: refund budget %s of %s of %q: %w", s.Budget, s.Scope, s.IID, err)
+	}
+	return nil
+}

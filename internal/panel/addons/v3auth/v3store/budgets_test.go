@@ -95,6 +95,32 @@ func TestSpendIsTheScopes(t *testing.T) {
 	}
 }
 
+// A refused call gives back what it spent, and never more than the window holds.
+func TestRefundGivesTheSpendingBack(t *testing.T) {
+	st := openStore(t)
+	addInstall(t, st, "subs", 3)
+	if !spend(t, st, 1, 1) || spend(t, st, 1, 1) {
+		t.Fatal("want one spending within the limit of 1")
+	}
+	refund := func(amount int64) {
+		ctx := context.Background()
+		inTx(ctx, t, st, func(q *db.Queries) error {
+			return Budgets{}.Refund(ctx, q, v3auth.BudgetSpend{IID: "subs", Scope: budgetScope, Budget: "days_per_day", WindowStart: budgetWindow, Amount: amount})
+		})
+	}
+	refund(1)
+	if used := usedBudget(t, st); used != 0 {
+		t.Fatalf("used = %d after the refund, want 0", used)
+	}
+	refund(1)
+	if used := usedBudget(t, st); used != 0 {
+		t.Fatalf("used = %d after a refund of nothing, want 0", used)
+	}
+	if !spend(t, st, 1, 1) {
+		t.Fatal("the refunded unit is not spendable again")
+	}
+}
+
 // A spending is undone with the action that rolls back.
 func TestSpendRollsBackWithTheAction(t *testing.T) {
 	st := openStore(t)

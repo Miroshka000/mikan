@@ -116,6 +116,12 @@ func (f *fakeBudgets) Spend(_ context.Context, _ *db.Queries, s v3auth.BudgetSpe
 	return true, nil
 }
 
+func (f *fakeBudgets) Refund(_ context.Context, _ *db.Queries, s v3auth.BudgetSpend) error {
+	counter := s.Scope + " " + s.Budget
+	f.used[counter] = max(0, f.used[counter]-s.Amount)
+	return nil
+}
+
 func testPrincipal() v3auth.Principal {
 	own := []addonauth.Selector{addonauth.SelectorOwn}
 	return v3auth.Principal{IID: "inst1", Ref: "acme/bot", Version: "1.0.0", Tier: addonauth.TierCommunity, Grant: addonauth.Grant{
