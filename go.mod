@@ -3,6 +3,7 @@ module mikan
 go 1.27.5
 
 require (
+	github.com/Miroshka000/mikan/sdk/addon-go v0.0.0
 	github.com/coder/websocket v1.8.16
 	github.com/danielgtaylor/huma/v2 v2.41.0
 	github.com/descope/virtualwebauthn v1.0.5
@@ -177,3 +178,7 @@ replace github.com/metacubex/tls => github.com/getmikan/tls v0.1.9-0.20261018054
 replace github.com/metacubex/smux => github.com/getmikan/smux v0.0.0-20261017193300-1d830d820876
 
 replace github.com/metacubex/restls-client-go => github.com/getmikan/restls-client-go v0.1.10-0.20261020200739-f74a25fc969b
+
+// The addon SDK is a module of its own, so that addons import it without the panel; the
+// panel shares its decision tables (addonauth) through this replace (spec §13.1).
+replace github.com/Miroshka000/mikan/sdk/addon-go => ./sdk/addon-go

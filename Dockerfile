@@ -14,6 +14,8 @@ RUN pnpm build
 FROM --platform=$BUILDPLATFORM golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
+# go.mod replaces the addon SDK with ./sdk/addon-go: go mod download reads its go.mod.
+COPY sdk/addon-go/go.mod ./sdk/addon-go/
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY . .
 COPY --from=web /web/dist ./web/dist
