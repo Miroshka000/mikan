@@ -10,11 +10,14 @@
 --   group: any_group, or group_id (NULL: none), a user's group being its own, else its
 --     tariff's (domain.GroupOf);
 --   source and hidden: NULL takes any; states: empty (or NULL) takes any;
---   q: empty is no search, else it is in the name, contact, note and tags joined by spaces,
---     or in a value of the user's own fields (fv). Both sides are lowercased as Go lowercases
---     (pg_c_utf8: Unicode's simple case mapping, whatever the database's locale), and q is
---     compared as bytes, as strings.Contains does: a search may hold a NUL, which no text in
---     PostgreSQL does (nor may a text parameter), and is then found nowhere.
+--   q: empty is no search, else it is in the text the caller may search (api: userSearch):
+--     with search_admin_fields (the admin, a key, an operator) the name, contact, note and
+--     tags joined by spaces, or a value of the user's own fields (fv); without it (an addon:
+--     no field of class admin is an addon's, and the total and the ids would tell it) the
+--     name and the tags with search_name, else the tags alone. Both sides are lowercased as
+--     Go lowercases (pg_c_utf8: Unicode's simple case mapping, whatever the database's
+--     locale), and q is compared as bytes, as strings.Contains does: a search may hold a NUL,
+--     which no text in PostgreSQL does (nor may a text parameter), and is then found nowhere.
 -- The grants and the fields are joined, not looked up per user: a subquery in the CASE or
 -- the OR is costed as if it ran for every user, and a cost that high has PostgreSQL compile
 -- the query (JIT) for longer than it runs. Unused, both joins go away with their parameters.
@@ -26,7 +29,8 @@ LEFT JOIN (SELECT DISTINCT user_id FROM traffic_grants
            WHERE pool_id IS NULL AND remaining > 0 AND (expires_at IS NULL OR expires_at > sqlc.arg(now)::bigint)) g
   ON g.user_id = users.id
 LEFT JOIN (SELECT DISTINCT user_id FROM user_field_values
-           WHERE sqlc.arg(q)::bytea <> '' AND position(sqlc.arg(q)::bytea IN convert_to(lower(value COLLATE pg_c_utf8), 'UTF8')) > 0) fv
+           WHERE sqlc.arg(search_admin_fields)::boolean AND sqlc.arg(q)::bytea <> ''
+             AND position(sqlc.arg(q)::bytea IN convert_to(lower(value COLLATE pg_c_utf8), 'UTF8')) > 0) fv
   ON fv.user_id = users.id
 CROSS JOIN LATERAL (SELECT CASE
     WHEN users.status = 'disabled' THEN 'disabled'
@@ -42,7 +46,10 @@ WHERE (sqlc.arg(any_folder)::boolean OR users.folder_id = sqlc.narg(folder_id)::
   AND (sqlc.narg(hidden)::boolean IS NULL OR (users.hidden <> 0) = sqlc.narg(hidden)::boolean)
   AND (COALESCE(cardinality(sqlc.arg(states)::text[]), 0) = 0 OR s.state = ANY(sqlc.arg(states)::text[]))
   AND (sqlc.arg(q)::bytea = '' OR fv.user_id IS NOT NULL
-       OR position(sqlc.arg(q)::bytea IN convert_to(lower((users.name || ' ' || users.contact || ' ' || users.note || ' ' || users.tags) COLLATE pg_c_utf8), 'UTF8')) > 0)
+       OR position(sqlc.arg(q)::bytea IN convert_to(lower((CASE
+            WHEN sqlc.arg(search_admin_fields)::boolean THEN users.name || ' ' || users.contact || ' ' || users.note || ' ' || users.tags
+            WHEN sqlc.arg(search_name)::boolean THEN users.name || ' ' || users.tags
+            ELSE users.tags END) COLLATE pg_c_utf8), 'UTF8')) > 0)
 ORDER BY CASE WHEN sqlc.arg(attention)::boolean THEN CASE s.state WHEN 'limited' THEN 0 WHEN 'expiring' THEN 1 ELSE 2 END END,
   users.id DESC
 LIMIT sqlc.arg(lim)::bigint OFFSET sqlc.arg(off)::bigint;
@@ -57,7 +64,8 @@ LEFT JOIN (SELECT DISTINCT user_id FROM traffic_grants
            WHERE pool_id IS NULL AND remaining > 0 AND (expires_at IS NULL OR expires_at > sqlc.arg(now)::bigint)) g
   ON g.user_id = users.id
 LEFT JOIN (SELECT DISTINCT user_id FROM user_field_values
-           WHERE sqlc.arg(q)::bytea <> '' AND position(sqlc.arg(q)::bytea IN convert_to(lower(value COLLATE pg_c_utf8), 'UTF8')) > 0) fv
+           WHERE sqlc.arg(search_admin_fields)::boolean AND sqlc.arg(q)::bytea <> ''
+             AND position(sqlc.arg(q)::bytea IN convert_to(lower(value COLLATE pg_c_utf8), 'UTF8')) > 0) fv
   ON fv.user_id = users.id
 CROSS JOIN LATERAL (SELECT CASE
     WHEN users.status = 'disabled' THEN 'disabled'
@@ -73,7 +81,10 @@ WHERE (sqlc.arg(any_folder)::boolean OR users.folder_id = sqlc.narg(folder_id)::
   AND (sqlc.narg(hidden)::boolean IS NULL OR (users.hidden <> 0) = sqlc.narg(hidden)::boolean)
   AND (COALESCE(cardinality(sqlc.arg(states)::text[]), 0) = 0 OR s.state = ANY(sqlc.arg(states)::text[]))
   AND (sqlc.arg(q)::bytea = '' OR fv.user_id IS NOT NULL
-       OR position(sqlc.arg(q)::bytea IN convert_to(lower((users.name || ' ' || users.contact || ' ' || users.note || ' ' || users.tags) COLLATE pg_c_utf8), 'UTF8')) > 0);
+       OR position(sqlc.arg(q)::bytea IN convert_to(lower((CASE
+            WHEN sqlc.arg(search_admin_fields)::boolean THEN users.name || ' ' || users.contact || ' ' || users.note || ' ' || users.tags
+            WHEN sqlc.arg(search_name)::boolean THEN users.name || ' ' || users.tags
+            ELSE users.tags END) COLLATE pg_c_utf8), 'UTF8')) > 0);
 
 -- name: CountUserFacets :many
 -- How many users there are of each kind the list counts by on its first page: by folder (0:

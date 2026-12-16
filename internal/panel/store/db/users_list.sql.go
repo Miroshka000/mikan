@@ -88,42 +88,49 @@ LEFT JOIN (SELECT DISTINCT user_id FROM traffic_grants
            WHERE pool_id IS NULL AND remaining > 0 AND (expires_at IS NULL OR expires_at > $1::bigint)) g
   ON g.user_id = users.id
 LEFT JOIN (SELECT DISTINCT user_id FROM user_field_values
-           WHERE $2::bytea <> '' AND position($2::bytea IN convert_to(lower(value COLLATE pg_c_utf8), 'UTF8')) > 0) fv
+           WHERE $2::boolean AND $3::bytea <> ''
+             AND position($3::bytea IN convert_to(lower(value COLLATE pg_c_utf8), 'UTF8')) > 0) fv
   ON fv.user_id = users.id
 CROSS JOIN LATERAL (SELECT CASE
     WHEN users.status = 'disabled' THEN 'disabled'
     WHEN users.expires_at <= $1::bigint THEN 'expired'
     WHEN users.traffic_limit <= users.used_up + users.used_down AND g.user_id IS NULL THEN 'limited'
-    WHEN users.expires_at <= $1::bigint + $3::bigint THEN 'expiring'
+    WHEN users.expires_at <= $1::bigint + $4::bigint THEN 'expiring'
     ELSE 'active' END AS state) s
-WHERE ($4::boolean OR users.folder_id = $5::bigint
-       OR ($5::bigint IS NULL AND users.folder_id IS NULL))
-  AND ($6::boolean OR COALESCE(m.group_id, gt.group_id) = $7::bigint
-       OR ($7::bigint IS NULL AND COALESCE(m.group_id, gt.group_id) IS NULL))
-  AND ($8::text IS NULL OR users.source = $8::text)
-  AND ($9::boolean IS NULL OR (users.hidden <> 0) = $9::boolean)
-  AND (COALESCE(cardinality($10::text[]), 0) = 0 OR s.state = ANY($10::text[]))
-  AND ($2::bytea = '' OR fv.user_id IS NOT NULL
-       OR position($2::bytea IN convert_to(lower((users.name || ' ' || users.contact || ' ' || users.note || ' ' || users.tags) COLLATE pg_c_utf8), 'UTF8')) > 0)
+WHERE ($5::boolean OR users.folder_id = $6::bigint
+       OR ($6::bigint IS NULL AND users.folder_id IS NULL))
+  AND ($7::boolean OR COALESCE(m.group_id, gt.group_id) = $8::bigint
+       OR ($8::bigint IS NULL AND COALESCE(m.group_id, gt.group_id) IS NULL))
+  AND ($9::text IS NULL OR users.source = $9::text)
+  AND ($10::boolean IS NULL OR (users.hidden <> 0) = $10::boolean)
+  AND (COALESCE(cardinality($11::text[]), 0) = 0 OR s.state = ANY($11::text[]))
+  AND ($3::bytea = '' OR fv.user_id IS NOT NULL
+       OR position($3::bytea IN convert_to(lower((CASE
+            WHEN $2::boolean THEN users.name || ' ' || users.contact || ' ' || users.note || ' ' || users.tags
+            WHEN $12::boolean THEN users.name || ' ' || users.tags
+            ELSE users.tags END) COLLATE pg_c_utf8), 'UTF8')) > 0)
 `
 
 type CountUsersMatchingParams struct {
-	Now            int64
-	Q              []byte
-	ExpiringWithin int64
-	AnyFolder      bool
-	FolderID       sql.NullInt64
-	AnyGroup       bool
-	GroupID        sql.NullInt64
-	Source         sql.NullString
-	Hidden         sql.NullBool
-	States         []string
+	Now               int64
+	SearchAdminFields bool
+	Q                 []byte
+	ExpiringWithin    int64
+	AnyFolder         bool
+	FolderID          sql.NullInt64
+	AnyGroup          bool
+	GroupID           sql.NullInt64
+	Source            sql.NullString
+	Hidden            sql.NullBool
+	States            []string
+	SearchName        bool
 }
 
 // How many users the filter of ListUserIDsMatching matches.
 func (q *Queries) CountUsersMatching(ctx context.Context, arg CountUsersMatchingParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countUsersMatching,
 		arg.Now,
+		arg.SearchAdminFields,
 		arg.Q,
 		arg.ExpiringWithin,
 		arg.AnyFolder,
@@ -133,6 +140,7 @@ func (q *Queries) CountUsersMatching(ctx context.Context, arg CountUsersMatching
 		arg.Source,
 		arg.Hidden,
 		pq.Array(arg.States),
+		arg.SearchName,
 	)
 	var count int64
 	err := row.Scan(&count)
@@ -148,42 +156,48 @@ LEFT JOIN (SELECT DISTINCT user_id FROM traffic_grants
            WHERE pool_id IS NULL AND remaining > 0 AND (expires_at IS NULL OR expires_at > $1::bigint)) g
   ON g.user_id = users.id
 LEFT JOIN (SELECT DISTINCT user_id FROM user_field_values
-           WHERE $2::bytea <> '' AND position($2::bytea IN convert_to(lower(value COLLATE pg_c_utf8), 'UTF8')) > 0) fv
+           WHERE $2::boolean AND $3::bytea <> ''
+             AND position($3::bytea IN convert_to(lower(value COLLATE pg_c_utf8), 'UTF8')) > 0) fv
   ON fv.user_id = users.id
 CROSS JOIN LATERAL (SELECT CASE
     WHEN users.status = 'disabled' THEN 'disabled'
     WHEN users.expires_at <= $1::bigint THEN 'expired'
     WHEN users.traffic_limit <= users.used_up + users.used_down AND g.user_id IS NULL THEN 'limited'
-    WHEN users.expires_at <= $1::bigint + $3::bigint THEN 'expiring'
+    WHEN users.expires_at <= $1::bigint + $4::bigint THEN 'expiring'
     ELSE 'active' END AS state) s
-WHERE ($4::boolean OR users.folder_id = $5::bigint
-       OR ($5::bigint IS NULL AND users.folder_id IS NULL))
-  AND ($6::boolean OR COALESCE(m.group_id, gt.group_id) = $7::bigint
-       OR ($7::bigint IS NULL AND COALESCE(m.group_id, gt.group_id) IS NULL))
-  AND ($8::text IS NULL OR users.source = $8::text)
-  AND ($9::boolean IS NULL OR (users.hidden <> 0) = $9::boolean)
-  AND (COALESCE(cardinality($10::text[]), 0) = 0 OR s.state = ANY($10::text[]))
-  AND ($2::bytea = '' OR fv.user_id IS NOT NULL
-       OR position($2::bytea IN convert_to(lower((users.name || ' ' || users.contact || ' ' || users.note || ' ' || users.tags) COLLATE pg_c_utf8), 'UTF8')) > 0)
-ORDER BY CASE WHEN $11::boolean THEN CASE s.state WHEN 'limited' THEN 0 WHEN 'expiring' THEN 1 ELSE 2 END END,
+WHERE ($5::boolean OR users.folder_id = $6::bigint
+       OR ($6::bigint IS NULL AND users.folder_id IS NULL))
+  AND ($7::boolean OR COALESCE(m.group_id, gt.group_id) = $8::bigint
+       OR ($8::bigint IS NULL AND COALESCE(m.group_id, gt.group_id) IS NULL))
+  AND ($9::text IS NULL OR users.source = $9::text)
+  AND ($10::boolean IS NULL OR (users.hidden <> 0) = $10::boolean)
+  AND (COALESCE(cardinality($11::text[]), 0) = 0 OR s.state = ANY($11::text[]))
+  AND ($3::bytea = '' OR fv.user_id IS NOT NULL
+       OR position($3::bytea IN convert_to(lower((CASE
+            WHEN $2::boolean THEN users.name || ' ' || users.contact || ' ' || users.note || ' ' || users.tags
+            WHEN $12::boolean THEN users.name || ' ' || users.tags
+            ELSE users.tags END) COLLATE pg_c_utf8), 'UTF8')) > 0)
+ORDER BY CASE WHEN $13::boolean THEN CASE s.state WHEN 'limited' THEN 0 WHEN 'expiring' THEN 1 ELSE 2 END END,
   users.id DESC
-LIMIT $13::bigint OFFSET $12::bigint
+LIMIT $15::bigint OFFSET $14::bigint
 `
 
 type ListUserIDsMatchingParams struct {
-	Now            int64
-	Q              []byte
-	ExpiringWithin int64
-	AnyFolder      bool
-	FolderID       sql.NullInt64
-	AnyGroup       bool
-	GroupID        sql.NullInt64
-	Source         sql.NullString
-	Hidden         sql.NullBool
-	States         []string
-	Attention      bool
-	Off            int64
-	Lim            int64
+	Now               int64
+	SearchAdminFields bool
+	Q                 []byte
+	ExpiringWithin    int64
+	AnyFolder         bool
+	FolderID          sql.NullInt64
+	AnyGroup          bool
+	GroupID           sql.NullInt64
+	Source            sql.NullString
+	Hidden            sql.NullBool
+	States            []string
+	SearchName        bool
+	Attention         bool
+	Off               int64
+	Lim               int64
 }
 
 // A page of the users list (GET /api/v1/users), or the users a bulk action by filter takes:
@@ -198,11 +212,14 @@ type ListUserIDsMatchingParams struct {
 //	group: any_group, or group_id (NULL: none), a user's group being its own, else its
 //	  tariff's (domain.GroupOf);
 //	source and hidden: NULL takes any; states: empty (or NULL) takes any;
-//	q: empty is no search, else it is in the name, contact, note and tags joined by spaces,
-//	  or in a value of the user's own fields (fv). Both sides are lowercased as Go lowercases
-//	  (pg_c_utf8: Unicode's simple case mapping, whatever the database's locale), and q is
-//	  compared as bytes, as strings.Contains does: a search may hold a NUL, which no text in
-//	  PostgreSQL does (nor may a text parameter), and is then found nowhere.
+//	q: empty is no search, else it is in the text the caller may search (api: userSearch):
+//	  with search_admin_fields (the admin, a key, an operator) the name, contact, note and
+//	  tags joined by spaces, or a value of the user's own fields (fv); without it (an addon:
+//	  no field of class admin is an addon's, and the total and the ids would tell it) the
+//	  name and the tags with search_name, else the tags alone. Both sides are lowercased as
+//	  Go lowercases (pg_c_utf8: Unicode's simple case mapping, whatever the database's
+//	  locale), and q is compared as bytes, as strings.Contains does: a search may hold a NUL,
+//	  which no text in PostgreSQL does (nor may a text parameter), and is then found nowhere.
 //
 // The grants and the fields are joined, not looked up per user: a subquery in the CASE or
 // the OR is costed as if it ran for every user, and a cost that high has PostgreSQL compile
@@ -210,6 +227,7 @@ type ListUserIDsMatchingParams struct {
 func (q *Queries) ListUserIDsMatching(ctx context.Context, arg ListUserIDsMatchingParams) ([]int64, error) {
 	rows, err := q.db.QueryContext(ctx, listUserIDsMatching,
 		arg.Now,
+		arg.SearchAdminFields,
 		arg.Q,
 		arg.ExpiringWithin,
 		arg.AnyFolder,
@@ -219,6 +237,7 @@ func (q *Queries) ListUserIDsMatching(ctx context.Context, arg ListUserIDsMatchi
 		arg.Source,
 		arg.Hidden,
 		pq.Array(arg.States),
+		arg.SearchName,
 		arg.Attention,
 		arg.Off,
 		arg.Lim,

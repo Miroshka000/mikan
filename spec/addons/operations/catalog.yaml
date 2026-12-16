@@ -91,6 +91,7 @@ operations:
     scope: promo:write
     object: {from: path, name: id, resource: promocode}
     idempotency: required
+    note: "включённый код даёт скидку, поэтому аддон включает только код в пределах create-promocode, и код админа тоже: type=percent, value не выше discount_pct_max, max_uses задан и не больше uses_per_code_max. Иначе 403 budget_exhausted с нарушенным пределом в value, и код остаётся выключенным. Выключение не ограничено; codes_per_day — за вызов"
   - op: get-sub-apps
     method: GET
     path: /api/v1/sub-apps

@@ -72,14 +72,20 @@ func addonProblem(code addonauth.Code, detail *huma.ErrorDetail) *v3auth.Problem
 }
 
 // addonTariffAllowed refuses an addon a subscription on a tariff off its users:create list
-// (operations/users.yaml): an empty list allows none. It is 403, not the 429 of a spent
-// window: no window reopens a tariff the admin did not list.
+// (operations/users.yaml): an empty list allows none.
 func addonTariffAllowed(ctx context.Context, tariffID int64) error {
 	p, ok := v3auth.PrincipalOf(ctx)
 	if !ok || slices.Contains(p.Allowlists[scopeUsersCreate][budgetTariffs], tariffID) {
 		return nil
 	}
-	refusal := addonProblem(addonauth.CodeBudgetExhausted, &huma.ErrorDetail{Location: "body.tariff_id", Message: string(addonauth.CodeBudgetExhausted), Value: budgetTariffs})
+	return addonPastBudget("body.tariff_id", budgetTariffs)
+}
+
+// addonPastBudget refuses an addon a call past a budget that is no window (an allowlist, a
+// cap): budget_exhausted with the budget, at location. It is 403, not the 429 of a spent
+// window: no window reopens what the admin did not allow.
+func addonPastBudget(location, budget string) *v3auth.Problem {
+	refusal := addonProblem(addonauth.CodeBudgetExhausted, &huma.ErrorDetail{Location: location, Message: string(addonauth.CodeBudgetExhausted), Value: budget})
 	refusal.Status, refusal.Title = http.StatusForbidden, http.StatusText(http.StatusForbidden)
 	return refusal
 }

@@ -16,6 +16,7 @@ import (
 	"mikan/internal/panel/store/db"
 	"mikan/internal/panel/store/storetest"
 	"mikan/internal/panel/subsrc"
+	"mikan/internal/panel/support"
 )
 
 // addonCtx is a request of an addon whose grant holds scopes; users:read opens pii when
@@ -109,15 +110,31 @@ func TestAddonHides(t *testing.T) {
 	}
 }
 
-// A search by name without pii answers the addon in its terms, the operator in its own.
+// The users are searched as far as the caller sees them: an addon by the tags, and by the
+// names with pii, never by a field of class admin; the admin by every field; an operator who
+// may not see the subscribers not at all, refused in its terms. What hidesPeople closes
+// elsewhere answers the addon in its terms, the operator in its own.
 func TestPeopleDenied(t *testing.T) {
-	_, err := newUserFilter(addonCtx(false, scopeUsersRead), "", userFilterIn{Query: "ivan"})
-	p := addonRefusal(t, err)
-	if p.Status != http.StatusForbidden || p.Detail != string(addonauth.CodeScopeDenied) || p.Errors[0].Value != scopeUsersRead {
-		t.Fatalf("search without pii: %d %s %v", p.Status, p.Detail, p.Errors[0].Value)
+	for name, c := range map[string]struct {
+		ctx  context.Context
+		want userSearch
+	}{
+		"addon without pii": {addonCtx(false, scopeUsersRead), userSearch{}},
+		"addon with pii":    {addonCtx(true), userSearch{name: true}},
+		"admin":             {context.Background(), userSearch{name: true, adminFields: true}},
+	} {
+		if f, err := newUserFilter(c.ctx, "", userFilterIn{Query: "ivan"}); err != nil || f.search != c.want {
+			t.Errorf("%s searches %+v (%v), want %+v", name, f.search, err, c.want)
+		}
 	}
-	if _, err := newUserFilter(addonCtx(true), "", userFilterIn{Query: "ivan"}); err != nil {
-		t.Fatalf("search with pii: %v", err)
+	blind := context.WithValue(context.Background(), keySupport, supportCtx{grant: db.SupportGrant{Level: support.LevelChange}})
+	_, err := newUserFilter(blind, "", userFilterIn{Query: "ivan"})
+	if status, m := statusOf(t, err); status != http.StatusForbidden || m.Detail != "support_denied" {
+		t.Fatalf("operator without the subscribers: %d %s", status, m.Detail)
+	}
+	p := addonRefusal(t, peopleDenied(addonCtx(false, scopeUsersRead)))
+	if p.Status != http.StatusForbidden || p.Detail != string(addonauth.CodeScopeDenied) || p.Errors[0].Value != scopeUsersRead {
+		t.Fatalf("addon's refusal: %d %s %v", p.Status, p.Detail, p.Errors[0].Value)
 	}
 	if status, m := statusOf(t, peopleDenied(context.Background())); status != http.StatusForbidden || m.Detail != "support_denied" {
 		t.Fatalf("operator's refusal %d %s", status, m.Detail)

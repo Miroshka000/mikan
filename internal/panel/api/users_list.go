@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/store/db"
 )
@@ -92,9 +93,19 @@ const stateAttention = "attention"
 type userFilter struct {
 	state, source, hidden string
 	query                 string // lowercased and trimmed; empty: no search
+	search                userSearch
 	folder                folderFilter
 	// group is the group a user is in (its own, or its tariff's), read as the folder is.
 	group folderFilter
+}
+
+// userSearch is what the search looks through besides the tags. Its total and the ids it
+// finds tell whether the text is in a subscriber, however the answer is masked, so it looks
+// through no field the caller may not see.
+type userSearch struct {
+	name bool // the name (class pii)
+	// adminFields: contact, note and the values of the users' own fields (class admin).
+	adminFields bool
 }
 
 // userFilterIn is what newUserFilter reads, every field as the list's parameter of its name.
@@ -103,16 +114,16 @@ type userFilterIn struct {
 }
 
 // newUserFilter reads a filter whose fields are at at ("query." for the list, "body.filter."
-// for a bulk body); what is not given is the list's default. A search by name, contact, note
-// or tag tells with its total and the ids it finds whether the text is in a subscriber,
-// however the answer is masked: an operator who may not see the subscribers does not search
-// them.
+// for a bulk body); what is not given is the list's default. A search goes as far as the
+// caller may see (searchOf).
 func newUserFilter(ctx context.Context, at string, in userFilterIn) (userFilter, error) {
 	f := userFilter{state: cmp.Or(in.State, "all"), source: cmp.Or(in.Source, "all"), hidden: cmp.Or(in.Hidden, "show"), query: strings.ToLower(strings.TrimSpace(in.Query))}
-	if f.query != "" && hidesPeople(ctx) {
-		return userFilter{}, peopleDenied(ctx)
-	}
 	var err error
+	if f.query != "" {
+		if f.search, err = searchOf(ctx); err != nil {
+			return userFilter{}, err
+		}
+	}
 	if f.folder, err = parseFolderFilter(in.Folder, at+"folder"); err != nil {
 		return f, err
 	}
@@ -120,6 +131,20 @@ func newUserFilter(ctx context.Context, at string, in userFilterIn) (userFilter,
 		return f, fieldErrValue(at+"group", "bad_group", in.Group)
 	}
 	return f, nil
+}
+
+// searchOf is how far ctx's caller searches the users. An addon searches the tags, and the
+// names when users:read opens pii, but never a field of class admin (spec §9.1,
+// operations/users.yaml: list-users); an operator who may not see the subscribers does not
+// search them; anyone else searches every field the list shows.
+func searchOf(ctx context.Context) (userSearch, error) {
+	if p, ok := v3auth.PrincipalOf(ctx); ok {
+		return userSearch{name: !addonHidesPeople(p)}, nil
+	}
+	if hidesPeople(ctx) {
+		return userSearch{}, peopleDenied(ctx)
+	}
+	return userSearch{name: true, adminFields: true}, nil
 }
 
 // states are the states f takes, nil for any: active takes the expiring too, attention its
@@ -174,6 +199,7 @@ func (f userFilter) takesSource(source string) bool {
 // matchArgs are CountUsersMatching's arguments: f at now.
 func (f userFilter) matchArgs(now time.Time) db.CountUsersMatchingParams {
 	return db.CountUsersMatchingParams{Now: now.Unix(), ExpiringWithin: domain.ExpiringWithin, Q: []byte(f.query),
+		SearchName: f.search.name, SearchAdminFields: f.search.adminFields,
 		AnyFolder: f.folder.any, FolderID: f.folder.id, AnyGroup: f.group.any, GroupID: f.group.id,
 		Source: f.sourceArg(), Hidden: f.hiddenArg(), States: f.states()}
 }
@@ -182,6 +208,7 @@ func (f userFilter) matchArgs(now time.Time) db.CountUsersMatchingParams {
 func (f userFilter) pageArgs(now time.Time, limit, offset int) db.ListUserIDsMatchingParams {
 	a := f.matchArgs(now)
 	return db.ListUserIDsMatchingParams{Now: a.Now, ExpiringWithin: a.ExpiringWithin, Q: a.Q,
+		SearchName: a.SearchName, SearchAdminFields: a.SearchAdminFields,
 		AnyFolder: a.AnyFolder, FolderID: a.FolderID, AnyGroup: a.AnyGroup, GroupID: a.GroupID,
 		Source: a.Source, Hidden: a.Hidden, States: a.States,
 		Attention: f.state == stateAttention, Lim: int64(limit), Off: int64(offset)}

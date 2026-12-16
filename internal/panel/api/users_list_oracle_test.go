@@ -149,8 +149,20 @@ func (o listOracle) wants(f userFilter, u db.User, st string) bool {
 	} else if f.state != "all" && !(st == f.state || (f.state == domain.StateActive && st == domain.StateExpiring)) {
 		return false
 	}
-	return f.query == "" || strings.Contains(strings.ToLower(u.Name+" "+u.Contact+" "+u.Note+" "+u.Tags), f.query) ||
-		slices.ContainsFunc(o.fields[u.ID], func(v string) bool { return strings.Contains(v, f.query) })
+	return f.query == "" || o.searched(f, u)
+}
+
+// searched: f's search finds u in what it looks through (userSearch).
+func (o listOracle) searched(f userFilter, u db.User) bool {
+	text := u.Tags
+	switch {
+	case f.search.adminFields:
+		text = u.Name + " " + u.Contact + " " + u.Note + " " + u.Tags
+	case f.search.name:
+		text = u.Name + " " + u.Tags
+	}
+	return strings.Contains(strings.ToLower(text), f.query) ||
+		f.search.adminFields && slices.ContainsFunc(o.fields[u.ID], func(v string) bool { return strings.Contains(v, f.query) })
 }
 
 func (o listOracle) state(u db.User) string { return domain.State(u, o.grants.Main(u.ID), o.now) }
