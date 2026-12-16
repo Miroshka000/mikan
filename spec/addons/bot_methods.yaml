@@ -70,13 +70,13 @@ rules:
     type: string
     max: 4096
     links: true
-    placeholders: [sub_link, happ_link, import]
+    placeholders: [sub_link, happ_link, "import:happ"]
     ru: "все URL текста и разметки проверяются по §8.3, включая голый текст; плейсхолдер — отдельный токен вне сущностей url и text_link"
   caption:
     type: string
     max: 1024
     links: true
-    placeholders: [sub_link, happ_link, import]
+    placeholders: [sub_link, happ_link, "import:happ"]
     ru: "как text, предел подписи"
   parse_mode:
     type: string
@@ -148,7 +148,7 @@ rules:
     inline_keyboard:
       fields:
         text: plain
-        url: {rule: link, placeholders_whole: [sub_link, import]}
+        url: {rule: link, placeholders_whole: [sub_link, "import:happ"]}
         callback_data: {type: string, max_bytes: 64, deny_prefix: "~", ru: "префикс «~» ставит только панель (§8.1, §8.5)"}
         web_app: {fields: {url: mini_app_url}}
         login_url:
@@ -186,7 +186,7 @@ rules:
     ru: "URL по §8.3: домены панели, хосты contributes.bot.links и одобренных настроек, адреса из настроек бота, точный pay_url своего счёта, t.me на бота сервиса, поддержку и выданные чаты; схемы клиентских приложений — 403"
   mini_app_url:
     type: string
-    placeholders_whole: [mini_app, miniapp]
+    placeholders_whole: [mini_app, "miniapp:<page>"]
     ru: "только {{mikan:mini_app[#<фрагмент>]}} или {{mikan:miniapp:<page>}} целиком"
   media:
     type: input_file

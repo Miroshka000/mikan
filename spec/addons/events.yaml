@@ -571,4 +571,4 @@ notices:
     tariff_id: 3
     expires_at: "2027-01-16T19:40:07Z"
     state: active
-    vars: {name: "Телефон", tariff: "Месяц", until: "16.01.2027", days: 31, amount: {minor: 19900, currency: RUB, exp: 2}, kind: renew}
+    vars: {name: "Телефон", tariff: "Месяц", until: "16.01.2027", days: "31", amount: {minor: 19900, currency: RUB, exp: 2}, kind: renew}

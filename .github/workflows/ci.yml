@@ -125,6 +125,16 @@ jobs:
           test -z "$(gofmt -l internal cmd test)"
           go vet ./...
           go test -race -timeout 30m ./...
+      # The addon SDK is a module of its own (the panel takes it through replace in go.mod),
+      # so ./... above stops at its go.mod: addonauth's decisions are tested from its folder.
+      - name: go, sdk/addon-go
+        working-directory: sdk/addon-go
+        env:
+          CGO_ENABLED: "1"
+        run: |
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test -race ./...
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...
 

@@ -211,17 +211,20 @@ areas:
       - op: get-user-grants-left
         method: GET
         path: "/api/v1/users/{id}/grants-left"
+        object: {from: path, name: id, resource: user}
         scope: users:read
         ru: "сколько пакетов и устройств подписка ещё может получить по тарифу"
       - op: get-user-unbind-state
         method: GET
         path: "/api/v1/users/{id}/unbind-state"
+        object: {from: path, name: id, resource: user}
         scope: users:read
         ru: "сколько отвязок устройств осталось подписчику и когда откроется следующая"
         response: {left: 1, next_at: "2026-12-17T10:00:00Z"}
       - op: get-user-reissue-state
         method: GET
         path: "/api/v1/users/{id}/reissue-state"
+        object: {from: path, name: id, resource: user}
         scope: users:read
         ru: "сколько перевыпусков ссылки осталось подписчику и когда откроется следующий"
         response: {left: 0, next_at: "2026-12-20T10:00:00Z"}
@@ -273,7 +276,7 @@ areas:
   - name: addon
     title: {ru: "Сессия, очередь, KV и алерты", en: "Session, inbox, KV and alerts"}
     intro:
-      ru: "Эти операции есть у каждой установки и области не требуют."
+      ru: "Сессия, очередь и KV есть у каждой установки и области не требуют. Алерты требуют области alerts:send."
     operations:
       - op: create-addon-session
         method: POST
@@ -287,8 +290,11 @@ areas:
       - op: poll-addon-inbox
         method: POST
         path: /api/v1/addon/inbox/poll
-        ru: "длинный опрос очереди по полосам"
+        ru: 'длинный опрос очереди по полосам; если за wait_ms элементов нет — 200 с {"items": []}'
         request: {lanes: [interactive, control], max: 8, wait_ms: 25000}
+        response:
+          items:
+            - {id: upd_77812, lease: "l_9a3f…", lane: interactive, kind: ui.rpc, deadline_ms: 10000, ctx: {page: settings, caller: {admin_ref: "…", role: owner, lang: ru}}, body: {method: summary, params: {}}}
       - op: answer-addon-inbox
         method: POST
         path: "/api/v1/addon/inbox/{lease}"

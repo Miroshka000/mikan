@@ -44,7 +44,7 @@ description: Что менять в аддоне протокола 2, чтоб�
 | `GET /panel/v2/self` | `POST /api/v1/addon/session` при старте; SDK делает это сам |
 | `GET /panel/v2/events`, `POST /panel/v2/events/ack`; пуш `POST /v2/events` на адрес аддона | очередь `events` в `inbox` с подтверждением, по группам `events.<группа>:read` |
 | `GET /panel/v2/users`, `/panel/v2/users/{id}` | `GET /api/v1/users`, `/api/v1/users/{id}` с `users:read{all}` |
-| `POST /panel/v2/users/{id}/grant` | `POST /api/v1/users/{id}/grants` с `users:grant`; бюджет и заголовок `Idempotency-Key` |
+| `POST /panel/v2/users/{id}/grant` | дни — `POST /api/v1/users/{id}/extend` с `{"days": N}`; трафик — `POST /api/v1/users/{id}/grants` с `bytes`, `pool_id`, `lifetime` и сроком пакета `days` (в v2 `traffic_days`), причина — в `note`. Дни и трафик сразу — два вызова, у каждого свой `Idempotency-Key`. Обе операции — `users:grant` в бюджете |
 | `GET /panel/v2/nodes`, `/panel/v2/inbounds`, `PATCH /panel/v2/inbounds/{id}` | `GET /api/v1/nodes`, `/api/v1/inbounds`, `PATCH /api/v1/inbounds/{id}` с теми же областями |
 | `/panel/v2/kv*` | `/api/v1/addon/kv`, `/api/v1/addon/kv/{key}`, `/api/v1/addon/kv-incr`, `/api/v1/addon/kv-batch`; право не нужно, данные те же ([операции KV](/mikan/addons-v3/reference/operations/#сессия-очередь-kv-и-алерты)) |
 | `POST /panel/v2/bot/{method}` | операции из таблицы ниже |
@@ -63,7 +63,7 @@ description: Что менять в аддоне протокола 2, чтоб�
 | `Config` | — | `GET /api/v1/bot/config`: меню, тексты, уведомления, канал, без токенов | `bot:holder` |
 | `Brand`, `SupportURL`, `DeviceBinding` | — | `GET /api/v1/service` | `service:read` |
 | `MiniAppURL` | — | значения нет: плейсхолдер `{{mikan:mini_app}}` в кнопке `web_app` и кнопке меню | — |
-| `Tariff`, `Shop.Config`, `Shop.Offers`, `Shop.AddonName`, `Shop.TrialTariff` | — | `GET /api/v1/tariffs/{id}`, `GET /api/v1/shop` | `catalog:read` |
+| `Tariff`, `Shop.Config`, `Shop.Offers`, `Shop.AddonName`, `Shop.TrialTariff` | — | `GET /api/v1/tariffs` (тариф — из списка по `id`), `GET /api/v1/shop` | `catalog:read` |
 | `Member` | — | `GET /api/v1/accounts/{account}/membership` | `accounts:read` |
 | `Context`, `Chat`, `PromoCodes` | `users:read` | `GET /api/v1/accounts/{account}`, `…/promocodes` | `accounts:read` |
 | `User`, `Owner`, `GrantsLeft`, `Pools`, `UnbindState`, `ReissueState` | `users:read` | `GET /api/v1/users/{id}` и подресурсы `…/grants-left`, `…/pools`, `…/unbind-state`, `…/reissue-state`; владелец — поле `account` | `users:read` (`subject`) |

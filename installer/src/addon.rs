@@ -32,6 +32,7 @@ use crate::{clock, docker, panelfs, setup};
 mod archive;
 mod catalog;
 mod firewall;
+mod r#gen;
 mod project;
 mod queue;
 mod validate;
