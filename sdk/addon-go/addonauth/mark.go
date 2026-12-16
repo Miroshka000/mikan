@@ -1,5 +1,7 @@
 package addonauth
 
+import "slices"
+
 // Mark is how the contract marks one operation of /api/v1 (§6.2). The panel writes it into
 // its OpenAPI document as x-mikan-* extensions and keeps it on the operation, so that the
 // addon middleware reads the same table Decide does.
@@ -28,13 +30,14 @@ type ObjectRef struct {
 }
 
 // MarkOf is the mark of an operation by its operationId; false when the contract does not
-// know it, which closes it to addons (§6.2).
+// know it, which closes it to addons (§6.2). The mark is the caller's own copy: editing it
+// leaves the table, and every operation the panel marked from it, as they are.
 func MarkOf(operationID string) (Mark, bool) {
 	op, ok := operations[operationID]
 	if !ok {
 		return Mark{}, false
 	}
-	m := Mark{Method: op.method, Path: op.path, Scope: op.scope, Never: op.never, Idempotency: op.idempotency, Interaction: op.interaction, Budget: op.bodyBudgets, AddonOnly: op.addonOnly}
+	m := Mark{Method: op.method, Path: op.path, Scope: op.scope, Never: op.never, Idempotency: op.idempotency, Interaction: op.interaction, Budget: slices.Clone(op.bodyBudgets), AddonOnly: op.addonOnly}
 	if op.object != nil {
 		m.Object = &ObjectRef{From: op.object.from, Name: op.object.name, Resource: op.object.resource}
 	}
