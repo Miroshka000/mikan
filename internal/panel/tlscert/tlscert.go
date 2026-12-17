@@ -38,6 +38,25 @@ func (h *Holder) Get(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 	return c, nil
 }
 
+// load is the certificate held now; nil without one, and for no holder at all.
+func (h *Holder) load() *tls.Certificate {
+	if h == nil {
+		return nil
+	}
+	return h.cert.Load()
+}
+
+// covering is the certificate held now when it is valid for name, else nil. A domain moved
+// without its certificate made ready (saved without waiting, or written to the database)
+// leaves the one of the name before in its holder until its manager settles: served to the new
+// name, it would not do, and it would tell the old name to whoever asks.
+func (h *Holder) covering(name string) *tls.Certificate {
+	if c := h.load(); c != nil && c.Leaf != nil && Covers(c.Leaf, name) {
+		return c
+	}
+	return nil
+}
+
 // selfMu keeps the pair dir/self.{crt,key} whole: a certificate is made and written, or
 // read, by one caller at a time, so concurrent callers (a subscription, a node's sync)
 // never generate two pairs or read one half of each.
@@ -154,17 +173,21 @@ func PEM(dir string) (certPEM, keyPEM, pin string, err error) {
 	return string(c), string(k), nodetls.PinOfDER(block.Bytes), nil
 }
 
-// BySNI serves the subscription domain's certificate to clients that name that domain, a
-// former name's own to clients that still name it (links handed out before the domain
-// changed), and the panel's to the rest, the domain's own clients included while it has
-// none yet. A panel with a domain (SetPanelName) serves the names it answers at alone (Get).
+// BySNI serves the subscription domain's certificate to clients that name that domain, the
+// addons' domain's to clients that name it, a former name's own to clients that still name
+// it (links handed out before the domain changed), and the panel's to the rest, the
+// domains' own clients included while they have none valid for them yet. A panel with a
+// domain (SetPanelName) serves the names it answers at alone (Get).
 type BySNI struct {
 	Panel, Sub *Holder
+	// Addons is the addons' domain's certificate; nil: none.
+	Addons *Holder
 	// Local is what a client on the panel's own server that names nothing gets from a panel
 	// with a domain (NewLocalCert); nil: nothing.
 	Local  *tls.Certificate
 	name   atomic.Pointer[string]
 	panel  atomic.Pointer[string]
+	addons atomic.Pointer[string]
 	former atomic.Pointer[Former]
 }
 
@@ -203,6 +226,29 @@ func (b *BySNI) PanelName() string {
 	return ""
 }
 
+// SetAddonsName is the addons' domain now, as the panel serves it (never its own name:
+// settings.Address.AddonsName); "" when there is none.
+func (b *BySNI) SetAddonsName(name string) {
+	name = sniName(strings.TrimSpace(name))
+	b.addons.Store(&name)
+}
+
+// AddonsName is the addons' domain as SNI names come (lower-case, no final dot); "" when
+// there is none.
+func (b *BySNI) AddonsName() string {
+	if n := b.addons.Load(); n != nil {
+		return *n
+	}
+	return ""
+}
+
+// IsAddons says whether a request's host is the addons' domain: such requests reach nothing
+// of the panel's but the addons' pages.
+func (b *BySNI) IsAddons(host string) bool {
+	n := b.AddonsName()
+	return n != "" && sniName(host) == n
+}
+
 // SetFormer is the former names now; nil when there are none.
 func (b *BySNI) SetFormer(f *Former) { b.former.Store(f) }
 
@@ -231,7 +277,12 @@ func (b *BySNI) Get(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 		return b.strict(hello, name, panel), nil
 	}
 	if n := b.Name(); n != "" && strings.EqualFold(name, n) {
-		if c, err := b.Sub.Get(hello); err == nil {
+		if c := b.Sub.covering(name); c != nil {
+			return c, nil
+		}
+	}
+	if b.IsAddons(name) {
+		if c := b.Addons.covering(name); c != nil {
 			return c, nil
 		}
 	}
@@ -246,17 +297,20 @@ func (b *BySNI) Get(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 }
 
 // strict is the certificate for name at a panel whose domain is panel: the panel's own, the
-// subscription domain's, a former name's, and for a client on the panel's own server that
-// names nothing Local. Anyone else gets none, and the panel's, which names its domain, is not
-// shown to whoever scans the address. nil goes back to crypto/tls with no error: it then
-// answers unrecognized_name, as a web server does for a name it has no site for, where an
-// error would answer internal_error, which ordinary sites do not.
+// subscription domain's, the addons' domain's, a former name's, and for a client on the
+// panel's own server that names nothing Local. Anyone else gets none, and the panel's, which
+// names its domain, is not shown to whoever scans the address. nil goes back to crypto/tls
+// with no error: it then answers unrecognized_name, as a web server does for a name it has
+// no site for, where an error would answer internal_error, which ordinary sites do not.
 func (b *BySNI) strict(hello *tls.ClientHelloInfo, name, panel string) *tls.Certificate {
 	if name == panel {
 		return b.Panel.cert.Load()
 	}
 	if sub := b.Name(); name != "" && strings.EqualFold(name, sub) {
-		return b.subCert(name)
+		return b.ownCert(b.Sub, name)
+	}
+	if b.IsAddons(name) {
+		return b.ownCert(b.Addons, name)
 	}
 	if f := b.former.Load(); f != nil {
 		if h := f.Certs[name]; h != nil {
@@ -269,16 +323,14 @@ func (b *BySNI) strict(hello *tls.ClientHelloInfo, name, panel string) *tls.Cert
 	return nil
 }
 
-// subCert is the subscription domain's certificate; until it has one the panel's, when that
-// is valid for the name as well (a wildcard) and so shows no other domain; else none.
-func (b *BySNI) subCert(name string) *tls.Certificate {
-	if c := b.Sub.cert.Load(); c != nil {
+// ownCert is the certificate h keeps for name, a domain of the panel's besides its own (the
+// subscription domain, the addons' domain); until it has one valid for the name the panel's,
+// when that is valid for the name as well (a wildcard) and so shows no other domain; else none.
+func (b *BySNI) ownCert(h *Holder, name string) *tls.Certificate {
+	if c := h.covering(name); c != nil {
 		return c
 	}
-	if c := b.Panel.cert.Load(); c != nil && c.Leaf != nil && Covers(c.Leaf, name) {
-		return c
-	}
-	return nil
+	return b.Panel.covering(name)
 }
 
 // fromHere says whether c comes from the panel's own server: over loopback, or from the

@@ -14,7 +14,7 @@ import (
 )
 
 // The subscription domain: links on a name of their own, apart from the panel's, with a
-// certificate of their own (acme.NewSub). Requests to it reach the subscriptions alone.
+// certificate of their own (acme.SubDomain). Requests to it reach the subscriptions alone.
 
 // SubCerts is the subscription domain's certificate (acme.Manager).
 type SubCerts interface {
@@ -35,57 +35,25 @@ func (h *handlers) registerSubDomain() {
 		DefaultStatus: http.StatusNoContent}, h.clearSubCertificate)
 }
 
-// checkSubDomain says what is wrong with the subscription domain the request leaves: it
-// is not the panel's own name, and it leads to this server. Checked when it, the panel's
-// domain or the server's address changes; public DNS only when it or the address does.
-func (h *handlers) checkSubDomain(ctx context.Context, b *patchSettingsBody) ([]*huma.ErrorDetail, error) {
-	cur, err := h.d.Settings.String(ctx, settings.KeySubDomain)
-	if err != nil {
-		return nil, err
-	}
-	dom := cur
-	if b.SubDomain != nil {
-		dom = strings.TrimSpace(*b.SubDomain)
-	}
-	external, _, err := settings.Get[bool](ctx, h.d.Settings, settings.KeySubExternal)
-	if err != nil {
-		return nil, err
-	}
-	if b.SubExternal != nil {
-		external = *b.SubExternal
-	}
+// checkSubDomain says what is wrong with the subscription domain the request leaves (next;
+// prev is the address saved): it is not the panel's own name, and it leads to this server.
+// Checked when it, the panel's domain or the server's address is given; public DNS only when
+// it changes, comes back from an external mikan-sub, or the server's address moves.
+func (h *handlers) checkSubDomain(ctx context.Context, prev, next settings.Address) *huma.ErrorDetail {
+	dom := next.SubDomain
 	if dom == "" {
-		if external {
-			return []*huma.ErrorDetail{fieldDetail("body.sub_domain", "sub_domain_required", nil)}, nil
+		if next.SubExternal {
+			return fieldDetail("body.sub_domain", "sub_domain_required", nil)
 		}
-		return nil, nil
+		return nil
 	}
-	panelDomain, err := h.d.Settings.String(ctx, settings.KeyDomain)
-	if err != nil {
-		return nil, err
+	if strings.EqualFold(dom, next.Domain) {
+		return fieldDetail("body.sub_domain", "sub_domain_panel", nil)
 	}
-	if b.Domain != nil {
-		panelDomain = strings.TrimSpace(*b.Domain)
+	if next.SubExternal || strings.EqualFold(dom, prev.SubDomain) && !prev.SubExternal && !addressMoved(prev, next) {
+		return nil
 	}
-	if strings.EqualFold(dom, panelDomain) {
-		return []*huma.ErrorDetail{fieldDetail("body.sub_domain", "sub_domain_panel", nil)}, nil
-	}
-	if external {
-		return nil, nil
-	}
-	if dom == cur && b.PublicHost == nil && b.SubExternal == nil {
-		return nil, nil
-	}
-	host := ""
-	if b.PublicHost != nil {
-		host = strings.TrimSpace(*b.PublicHost)
-	} else if host, err = h.d.Settings.String(ctx, settings.KeyPublicHost); err != nil {
-		return nil, err
-	}
-	if d := h.domainHere(ctx, "body.sub_domain", dom, dnscheck.Own(host)); d != nil {
-		return []*huma.ErrorDetail{d}, nil
-	}
-	return nil, nil
+	return h.domainHere(ctx, "body.sub_domain", dom, dnscheck.Own(next.PublicHost))
 }
 
 func (h *handlers) renewSubCertificate(ctx context.Context, _ *struct{}) (*certificateOutput, error) {

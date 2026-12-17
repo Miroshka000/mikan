@@ -85,7 +85,7 @@ var formerRetry = 6 * time.Hour
 // serves their certificates.
 func (m *Manager) Formers(names *tlscert.BySNI) *Formers {
 	tlsDir := filepath.Dir(m.dir)
-	sub := filepath.Join(tlsDir, "sub")
+	sub := filepath.Join(tlsDir, SubDomain.Dir)
 	return &Formers{root: filepath.Join(tlsDir, "former"), iss: m.iss, set: m.set, names: names, challenge: m.challenge, log: m.log, now: m.now,
 		wake: make(chan struct{}, 1), state: map[string]*formerState{},
 		sources: []formerSource{{dir: m.dir}, {dir: filepath.Join(m.dir, prevDir)}, {dir: m.customDir, custom: true},

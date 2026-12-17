@@ -8128,6 +8128,8 @@ export interface components {
             supported: boolean;
         };
         MeBody: {
+            /** @description Панель работает с аддонами v3: их слушатель включён (MIKAN_ADDONS_LISTEN). false: настроек и разделов v3 нет, домен аддонов не принимается (409 addons_v3_off) */
+            addons_v3: boolean;
             admin: components["schemas"]["AdminView"];
             csrf_token: string;
             /** @description На сервере панели работает своя нода (установка «Панель и нода»). false: установлена только панель (MIKAN_LOCAL_NODE=off), VPN работает на удалённых нодах. Своей ноды (id 1) тогда нет, а оставшаяся в базе от бэкапа не запускается и не попадает в подписки; то, что ушло бы на неё (подключение без node_id, GET /api/v1/node без id), отклоняется с кодом no_local_node */
@@ -9278,6 +9280,8 @@ export interface components {
             acme_eab_hmac?: string;
             acme_eab_kid?: string;
             acme_email?: string;
+            /** @description Домен страниц аддонов, например addons.<домен панели>: ведёт на этот сервер, не домен панели, не её адрес (у панели без домена), не домен подписки и не прежнее имя панели; пусто — убрать, страницы откроются на адресе панели. Панель без аддонов v3 (MIKAN_ADDONS_LISTEN) новый домен не принимает (409 addons_v3_off), убрать прежний можно */
+            addons_domain?: string;
             any_port?: boolean;
             app_branding?: boolean;
             auto_node_address?: boolean;
@@ -10780,6 +10784,10 @@ export interface components {
             acme_eab_kid: string;
             /** @description E-mail для центра сертификации; ZeroSSL привязывает к нему аккаунт */
             acme_email: string;
+            /** @description Сертификат домена аддонов: kind off — домен не задан. Пока сертификата нет, страницы аддонов открываются на адресе панели */
+            addons_certificate?: components["schemas"]["Status"];
+            /** @description Домен страниц аддонов: отдельный от доменов панели и подписки, чтобы код аддона не работал на адресе админки; пусто — страницы открываются на адресе панели */
+            addons_domain: string;
             /** @description Последняя проверка адреса сервера: ведёт ли он на эту панель */
             address_check?: components["schemas"]["AddressStatus"];
             admin_url: string;
@@ -11102,7 +11110,7 @@ export interface components {
             identifier: string;
             issuer?: string;
             /**
-             * @description acme — выдан центром сертификации автоматически (ca), custom — свой, self-signed — временный самоподписанный, off — домен подписки не задан
+             * @description acme — выдан центром сертификации автоматически (ca), custom — свой, self-signed — временный самоподписанный, off — домен подписки или аддонов не задан
              * @enum {string}
              */
             kind: "self-signed" | "acme" | "custom" | "off";
@@ -11567,6 +11575,8 @@ export interface components {
             name: string;
         };
         SupportWhoami: {
+            /** @description Панель работает с аддонами v3: их слушатель включён (MIKAN_ADDONS_LISTEN). false: настроек и разделов v3 нет, домен аддонов не принимается (409 addons_v3_off) */
+            addons_v3: boolean;
             /** @description Для изменяющих запросов сессии оператора; у ключа ms_… нет */
             csrf_token?: string;
             /** Format: date-time */

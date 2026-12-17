@@ -56,6 +56,7 @@ func (h *handlers) readTexts(ctx context.Context, v *SettingsView) error {
 	get(settings.KeyPublicHost, &v.PublicHost)
 	get(settings.KeyDomain, &v.Domain)
 	get(settings.KeySubDomain, &v.SubDomain)
+	get(settings.KeyAddonsDomain, &v.AddonsDomain)
 	if err == nil {
 		v.SubExternal, _, err = settings.Get[bool](ctx, h.d.Settings, settings.KeySubExternal)
 	}
@@ -203,8 +204,8 @@ func (h *handlers) readAddresses(ctx context.Context, v *SettingsView) error {
 	return nil
 }
 
-// readCertificates reads the certificates of the panel, its former names and the subscription
-// domain, and the certificate authority's account.
+// readCertificates reads the certificates of the panel, its former names, the subscription
+// domain and the addons' domain, and the certificate authority's account.
 func (h *handlers) readCertificates(ctx context.Context, v *SettingsView) error {
 	v.Certificate = acme.Status{Kind: "self-signed", WantCA: acme.CALetsEncrypt}
 	if h.d.Cert != nil {
@@ -216,6 +217,10 @@ func (h *handlers) readCertificates(ctx context.Context, v *SettingsView) error 
 	if h.d.SubCerts != nil && !v.SubExternal {
 		st := h.d.SubCerts.Status()
 		v.SubCertificate = &st
+	}
+	if h.d.AddonsCert != nil {
+		st := h.d.AddonsCert()
+		v.AddonsCertificate = &st
 	}
 	var err error
 	if v.ACMECA, err = acme.ChosenCA(ctx, h.d.Settings); err != nil {

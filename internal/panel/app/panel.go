@@ -116,6 +116,9 @@ type Options struct {
 	// LocalNodeOff is a panel installed without a node of its own (MIKAN_LOCAL_NODE=off): no
 	// syncer runs node 1, its servers are in no subscription and nothing new goes to it.
 	LocalNodeOff bool
+	// AddonsV3: the addons of protocol v3 are on, their listener runs (MIKAN_ADDONS_LISTEN).
+	// Without it nothing of theirs is set up (api.Deps.AddonsV3).
+	AddonsV3 bool
 	// TLS picks the certificate of a node's protocols on TLS and the pin links carry for
 	// it; nil leaves links unpinned (tests).
 	TLS *NodeTLS
@@ -139,6 +142,9 @@ type Options struct {
 	// the panel runs no server, and in development.
 	SubDomain func(name string)
 	SubCerts  *acme.Manager
+	// AddonsCerts is the addons' domain's certificate (acme.AddonsDomain); nil where the panel
+	// runs no server, and in development.
+	AddonsCerts *acme.Manager
 	// Formers keeps the names the panel answered at before working, Names serves the
 	// certificates by the name clients ask for. nil where the panel runs no server; Formers
 	// nil in development too.

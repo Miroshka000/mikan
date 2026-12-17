@@ -1,6 +1,6 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { ArrowDownToLine, Cpu, Globe, LayoutTemplate, LifeBuoy, Link2, Route, ShieldCheck } from "lucide-react";
-import { useSettings } from "../../../api/hooks";
+import { useAddonsV3, useSettings } from "../../../api/hooks";
 import { useSupportMode } from "../../../api/support";
 import { SectionNav } from "../../../components/layout";
 import { QueryBoundary } from "../../../components/query";
@@ -9,6 +9,7 @@ import { PageHeader, Skeleton } from "../../../components/ui";
 import { t, type Key } from "../../../i18n";
 import { SETTINGS_PARTS, SETTINGS_TABS, type SettingsSearch } from "../../search";
 import { ClosedForSupport } from "../../support-closed";
+import { AddonsDomainCard } from "./addons-domain";
 import { AppCard } from "./app";
 import { AuditCard } from "./audit";
 import { AutoCard, LanguageCard, NodeModeCard, ServiceCard, UpdatesCard } from "./general";
@@ -64,6 +65,8 @@ export function SettingsPage() {
   const settings = useSettings();
   // A support operator has no account of their own here: the credentials, the sessions and the keys are closed to them.
   const operator = !!useSupportMode();
+  // Nothing of the addons v3 is shown before they are released, but on a panel that runs them.
+  const addonsV3 = useAddonsV3();
   const { tab, part, group } = useSearch({ from: "/_app/settings" });
   const navigate = useNavigate({ from: "/settings" });
   // The page's editor keeps the group whose page it edits across its parts.
@@ -106,6 +109,7 @@ export function SettingsPage() {
                   <ThemeCard />
                   <AppCard s={s} />
                   <CustomFieldsCard />
+                  {addonsV3 ? <AddonsDomainCard s={s} /> : null}
                 </>
               ) : tab === "subscription" ? (
                 subPart === "clients" ? (
