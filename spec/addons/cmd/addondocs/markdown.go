@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"go.yaml.in/yaml/v3"
+
+	addonspec "mikan/spec/addons"
 )
 
 // preliminary is the notice every page of the v3 section opens with.
@@ -105,16 +107,16 @@ func clean(s string) string {
 // ct is clean, then escaped for a cell.
 func ct(s string) string { return text(clean(s)) }
 
-// contractSize is a size of the contract such as 16MiB.
-var contractSize = regexp.MustCompile(`^([0-9]+)(B|KiB|MiB|GiB)$`)
+// sizeUnits are the units of a size the way the docs write them.
+var sizeUnits = map[string]string{"B": "Б", "KiB": "КиБ", "MiB": "МиБ", "GiB": "ГиБ", "TiB": "ТиБ"}
 
 // sizeText writes a size of the contract such as 16MiB the way the docs do: 16 МиБ.
 func sizeText(s string) string {
-	m := contractSize.FindStringSubmatch(s)
-	if m == nil {
+	size, err := addonspec.ParseSize(s)
+	if err != nil {
 		return text(s)
 	}
-	return m[1] + " " + map[string]string{"B": "Б", "KiB": "КиБ", "MiB": "МиБ", "GiB": "ГиБ"}[m[2]]
+	return strconv.FormatInt(size.N, 10) + " " + sizeUnits[size.Unit]
 }
 
 // sentence is ct of a text that stands as a paragraph: it ends with a full stop.

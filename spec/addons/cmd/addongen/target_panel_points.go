@@ -23,7 +23,7 @@ func (w *panelWriter) writePoints(f addonspec.PointsFile) error {
 		}
 	}
 	w.b.WriteString("}\n")
-	if err := w.writeContributions(f.Points); err != nil {
+	if err := w.writeContributions(f); err != nil {
 		return err
 	}
 	return w.writeInactiveReasons(f.InactiveReasons)
@@ -149,34 +149,20 @@ func (w *panelWriter) pointPart(name string, p addonspec.PointPart) (string, err
 		panelStrings(p.Budgets), panelStrings(p.HooksAllowed), panelStrings(p.May), p.RequiresNoOutputChannels), nil
 }
 
-// writeContributions writes the point and part of each contributes path; a path claimed twice
-// is a contract bug the contract's test also catches.
-func (w *panelWriter) writeContributions(f addonspec.Ordered[addonspec.Point]) error {
-	paths := map[string]string{}
-	claim := func(path *string, item string) error {
-		if path == nil {
-			return nil
-		}
-		if _, dup := paths[*path]; dup {
-			return fmt.Errorf("contributes %s is claimed twice", *path)
-		}
-		paths[*path] = item
-		return nil
-	}
-	for _, name := range f.Keys {
-		p := f.Items[name]
-		if err := claim(p.Contributes, fmt.Sprintf("{Point: %q}", name)); err != nil {
-			return err
-		}
-		for _, part := range p.Parts.Keys {
-			if err := claim(p.Parts.Items[part].Contributes, fmt.Sprintf("{Point: %q, Part: %q}", name, part)); err != nil {
-				return err
-			}
-		}
+// writeContributions writes the point and part of each contributes path.
+func (w *panelWriter) writeContributions(f addonspec.PointsFile) error {
+	paths, err := f.Contributions()
+	if err != nil {
+		return err
 	}
 	w.b.WriteString("\n// Contributions give the point, and the part, of each path of contributes in the manifest (§3.4).\nvar Contributions = map[string]Contribution{\n")
 	for _, path := range slices.Sorted(maps.Keys(paths)) {
-		fmt.Fprintf(&w.b, "\t%q: %s,\n", path, paths[path])
+		c := paths[path]
+		if c.Part == "" {
+			fmt.Fprintf(&w.b, "\t%q: {Point: %q},\n", path, c.Point)
+			continue
+		}
+		fmt.Fprintf(&w.b, "\t%q: {Point: %q, Part: %q},\n", path, c.Point, c.Part)
 	}
 	w.b.WriteString("}\n")
 	return nil

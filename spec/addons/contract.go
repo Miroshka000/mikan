@@ -504,15 +504,21 @@ type Phase struct {
 	Parts  map[string]int
 }
 
-// UnmarshalYAML takes an integer or a map of part -> phase.
+// UnmarshalYAML takes an integer or a map of part or tier -> phase that names at least one.
 func (p *Phase) UnmarshalYAML(n *yaml.Node) error {
 	if n.Kind == yaml.ScalarNode {
 		return n.Decode(&p.Single)
 	}
-	return n.Decode(&p.Parts)
+	if err := n.Decode(&p.Parts); err != nil {
+		return err
+	}
+	if len(p.Parts) == 0 {
+		return fmt.Errorf("line %d: a phase map names no part or tier", n.Line)
+	}
+	return nil
 }
 
-// Values are all phases the point uses.
+// Values are all phases the point uses, earliest first.
 func (p Phase) Values() []int {
 	if p.Parts == nil {
 		return []int{p.Single}
@@ -523,6 +529,57 @@ func (p Phase) Values() []int {
 	}
 	sort.Ints(out)
 	return out
+}
+
+// Of is the phase of key, a part or a tier of a point that opens by part or by tier; a point of
+// one phase opens whole in it, whatever the key. ok is false for a key its phases do not name.
+func (p Phase) Of(key string) (phase int, ok bool) {
+	if p.Parts == nil {
+		return p.Single, true
+	}
+	phase, ok = p.Parts[key]
+	return phase, ok
+}
+
+// Contribution is the point, and the part when it has one, that a path of contributes declares.
+type Contribution struct {
+	Point, Part string
+}
+
+func (c Contribution) String() string {
+	if c.Part == "" {
+		return c.Point
+	}
+	return c.Point + " part " + c.Part
+}
+
+// Contributions map each path of contributes to the point or part that declares it (§3.4).
+// The panel finds a contribution's phase, tiers and danger by its path, so a path claimed
+// twice is an error.
+func (f PointsFile) Contributions() (map[string]Contribution, error) {
+	out := map[string]Contribution{}
+	claim := func(path *string, c Contribution) error {
+		if path == nil {
+			return nil
+		}
+		if prev, dup := out[*path]; dup {
+			return fmt.Errorf("contributes %s is %s's and %s's", *path, prev, c)
+		}
+		out[*path] = c
+		return nil
+	}
+	for _, name := range f.Points.Keys {
+		p := f.Points.Items[name]
+		if err := claim(p.Contributes, Contribution{Point: name}); err != nil {
+			return nil, err
+		}
+		for _, part := range p.Parts.Keys {
+			if err := claim(p.Parts.Items[part].Contributes, Contribution{Point: name, Part: part}); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return out, nil
 }
 
 // PointDanger is the danger of a point, "scopes" meaning the max of its scopes.

@@ -329,31 +329,23 @@ func tiersOr(own, inherited []string) []string {
 	return inherited
 }
 
-// pointPhases compares a point's phases key by key. A key current no longer names opens
-// with the whole point, at its latest phase.
+// pointPhases compares when a point opens, part by part or tier by tier: none may open later
+// than released. A point of one phase that now opens by part or tier opens each of them no
+// later than it opened whole.
 func (r *breakReport) pointPhases(where string, released, current Phase) {
-	old := released.Parts
-	if old == nil {
-		old = map[string]int{"": released.Single}
+	if released.Parts == nil {
+		r.phaseRaised(where, strconv.Itoa(released.Single), strconv.Itoa(slices.Max(current.Values())))
+		return
 	}
-	for key, phase := range old {
-		label := where
-		if key != "" {
-			label = fmt.Sprintf("%s (%s)", where, key)
+	for _, key := range slices.Sorted(maps.Keys(released.Parts)) {
+		label := fmt.Sprintf("%s (%s)", where, key)
+		phase, ok := current.Of(key)
+		if !ok {
+			r.addf("%s: no phase now", label)
+			continue
 		}
-		r.phaseRaised(label, strconv.Itoa(phase), strconv.Itoa(phaseOf(current, key)))
+		r.phaseRaised(label, strconv.Itoa(released.Parts[key]), strconv.Itoa(phase))
 	}
-}
-
-func phaseOf(p Phase, key string) int {
-	if v, ok := p.Parts[key]; ok {
-		return v
-	}
-	values := p.Values()
-	if len(values) == 0 {
-		return p.Single
-	}
-	return slices.Max(values)
 }
 
 // lowered reports a ceiling that went down: what passed under it may not now.

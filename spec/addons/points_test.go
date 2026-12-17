@@ -1,34 +1,20 @@
 package addonspec
 
 import (
+	"fmt"
 	"maps"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 )
 
-// contributionPaths are the paths of contributes in points.yaml: path -> the point, or
-// point.part, that declares it.
-func contributionPaths(t *testing.T, c *Contract) map[string]string {
+// contributions are the paths of contributes in points.yaml with the point or part of each.
+func contributions(t *testing.T, c *Contract) map[string]Contribution {
 	t.Helper()
-	out := map[string]string{}
-	add := func(path *string, owner string) {
-		if path == nil {
-			return
-		}
-		if prev, dup := out[*path]; dup {
-			t.Errorf("points.yaml: contributes %s is %s's and %s's", *path, prev, owner)
-		}
-		out[*path] = owner
-	}
-	for _, name := range c.Points.Points.Keys {
-		p := c.Points.Points.Items[name]
-		add(p.Contributes, name)
-		for _, part := range p.Parts.Keys {
-			add(p.Parts.Items[part].Contributes, name+"."+part)
-		}
+	out, err := c.Points.Contributions()
+	if err != nil {
+		t.Fatalf("points.yaml: %v", err)
 	}
 	return out
 }
@@ -51,46 +37,150 @@ func schemaContributes(t *testing.T, c *Contract) map[string][]string {
 // would let a contribution in unchecked.
 func TestContributesPathsMatchPoints(t *testing.T) {
 	c := load(t)
-	paths := contributionPaths(t, c)
-	schema := schemaContributes(t, c)
-	for path, owner := range paths {
+	for _, m := range contributesMismatches(contributions(t, c), schemaContributes(t, c)) {
+		t.Error(m)
+	}
+}
+
+// The check finds a key of contributes that lost its point: an array such as routes or hooks,
+// which has no sub-keys, as well as a sub-key of an object such as ui.
+func TestContributesMismatchesFindOrphans(t *testing.T) {
+	for point, want := range map[string]string{
+		"routes":       "contributes.routes belongs to no point",
+		"hooks.before": "contributes.hooks belongs to no point",
+		"ui.pages":     "contributes.ui: [pages] belong to no point or part of points.yaml",
+	} {
+		c := load(t)
+		editItem(t, c.Points.Points, point, func(p *Point) { p.Contributes = nil })
+		if got := contributesMismatches(contributions(t, c), schemaContributes(t, c)); !slices.Contains(got, want) {
+			t.Errorf("%s without contributes: want %q, got %q", point, want, got)
+		}
+	}
+}
+
+// contributesMismatches lists what keeps the paths of points.yaml and the keys of contributes
+// in the schema, each with its sub-keys, from matching one to one.
+func contributesMismatches(paths map[string]Contribution, schema map[string][]string) []string {
+	var out []string
+	for _, path := range slices.Sorted(maps.Keys(paths)) {
 		key, sub, nested := strings.Cut(path, ".")
 		subs, ok := schema[key]
 		if !ok || nested && !slices.Contains(subs, sub) {
-			t.Errorf("points.yaml %s: contributes %s is not in manifest.schema.json", owner, path)
+			out = append(out, fmt.Sprintf("points.yaml %s: contributes %s is not in manifest.schema.json", paths[path], path))
 		}
 	}
 	for _, key := range slices.Sorted(maps.Keys(schema)) {
-		_, whole := paths[key]
-		var byPart, missing []string
-		for _, sub := range schema[key] {
-			if _, ok := paths[key+"."+sub]; ok {
-				byPart = append(byPart, sub)
-			} else {
-				missing = append(missing, sub)
-			}
-		}
-		switch {
-		case whole && len(byPart) > 0:
-			t.Errorf("contributes.%s is a point's as a whole and %v of it are other points'", key, byPart)
-		case !whole && len(missing) > 0:
-			t.Errorf("contributes.%s: %v belong to no point or part of points.yaml", key, missing)
+		if m := keyMismatch(key, schema[key], paths); m != "" {
+			out = append(out, m)
 		}
 	}
+	return out
+}
+
+// keyMismatch says what is wrong with one key of contributes: claimed whole and by part at
+// once, or with no point for it or for some of its sub-keys. An array such as routes has no
+// sub-keys, so only a point that claims it whole covers it.
+func keyMismatch(key string, subs []string, paths map[string]Contribution) string {
+	_, whole := paths[key]
+	var byPart, missing []string
+	for _, sub := range subs {
+		if _, ok := paths[key+"."+sub]; ok {
+			byPart = append(byPart, sub)
+		} else {
+			missing = append(missing, sub)
+		}
+	}
+	switch {
+	case whole && len(byPart) > 0:
+		return fmt.Sprintf("contributes.%s is a point's as a whole and %v of it are other points'", key, byPart)
+	case !whole && len(subs) == 0:
+		return fmt.Sprintf("contributes.%s belongs to no point", key)
+	case !whole && len(missing) > 0:
+		return fmt.Sprintf("contributes.%s: %v belong to no point or part of points.yaml", key, missing)
+	}
+	return ""
+}
+
+// A path two points or parts claim makes the paths unreadable: the panel would not know which
+// phase and tiers a contribution has.
+func TestContributionsRefuseAPathClaimedTwice(t *testing.T) {
+	c := load(t)
+	path := "routes"
+	editItem(t, c.Points.Points, "alerts", func(p *Point) { p.Contributes = &path })
+	if got, err := c.Points.Contributions(); err == nil {
+		t.Errorf("routes claimed by routes and alerts: got %v", got[path])
+	}
+}
+
+func TestPhaseOf(t *testing.T) {
+	single := Phase{Single: 2}
+	byPart := Phase{Parts: map[string]int{"groups": 1, "x_events": 2}}
+	for _, tc := range []struct {
+		p      Phase
+		key    string
+		want   int
+		wantOK bool
+	}{
+		{single, "", 2, true},
+		{single, "lane", 2, true},
+		{byPart, "groups", 1, true},
+		{byPart, "x_events", 2, true},
+		{byPart, "", 0, false},
+		{byPart, "wasm", 0, false},
+	} {
+		if got, ok := tc.p.Of(tc.key); got != tc.want || ok != tc.wantOK {
+			t.Errorf("%+v.Of(%q) = %d, %t; want %d, %t", tc.p, tc.key, got, ok, tc.want, tc.wantOK)
+		}
+	}
+}
+
+// A point that opens by part or by tier names its parts or tiers in phase, and the phase of
+// every path of contributes can be read from its point: the panel puts a contribution of a
+// phase it has not opened into inactive{phase} by it (§3.4).
+func TestPointPhasesNamePartsOrTiers(t *testing.T) {
+	c := load(t)
+	for _, name := range c.Points.Points.Keys {
+		p := c.Points.Points.Items[name]
+		for _, key := range slices.Sorted(maps.Keys(p.Phase.Parts)) {
+			if _, isPart := p.Parts.Get(key); !isPart && !slices.Contains(c.Points.Tiers, key) {
+				t.Errorf("points.yaml %s: phase %s is neither a part nor a tier", name, key)
+			}
+		}
+	}
+	paths := contributions(t, c)
+	for _, path := range slices.Sorted(maps.Keys(paths)) {
+		owner := paths[path]
+		if !phaseKnown(c.Points.Points.Items[owner.Point].Phase, owner.Part, c.Points.Tiers) {
+			t.Errorf("points.yaml %s: contributes %s has no phase of its own", owner, path)
+		}
+	}
+}
+
+// phaseKnown reports a contribution whose phase its point gives: the point's one phase, its
+// part's, or one by tier when the point opens by tier as a whole.
+func phaseKnown(p Phase, part string, tiers []string) bool {
+	if p.Parts == nil {
+		return true
+	}
+	if _, ok := p.Parts[part]; ok {
+		return true
+	}
+	for key := range p.Parts {
+		if !slices.Contains(tiers, key) {
+			return false
+		}
+	}
+	return true
 }
 
 // size reads a size of the contract such as 16MiB in bytes.
 func size(t *testing.T, s string) int64 {
 	t.Helper()
-	m := regexp.MustCompile(`^([0-9]+)(B|KiB|MiB|GiB)$`).FindStringSubmatch(s)
-	if m == nil {
-		t.Fatalf("size %q", s)
-	}
-	n, err := strconv.ParseInt(m[1], 10, 64)
+	sz, err := ParseSize(s)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return n << map[string]int{"B": 0, "KiB": 10, "MiB": 20, "GiB": 30}[m[2]]
+	return sz.Bytes()
 }
 
 // The bundle rules hold together: the body is no larger than what it unpacks to, the name

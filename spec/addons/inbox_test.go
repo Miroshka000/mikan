@@ -46,8 +46,12 @@ func TestInboxLanesMatchSpec(t *testing.T) {
 		if !slices.Equal(slices.Sorted(slices.Values(kinds)), slices.Sorted(slices.Values(want.kinds))) {
 			t.Errorf("lane %s: kinds %v, want %v", name, kinds, want.kinds)
 		}
-		if (l.ID != InboxIDInteger) != (name != "events") || l.Ack != (name == "events") {
-			t.Errorf("lane %s: id %s, ack %t: only events has integer ids and ack", name, l.ID, l.Ack)
+		wantID := InboxIDString
+		if name == "events" {
+			wantID = InboxIDInteger
+		}
+		if l.ID != wantID || l.Ack != (name == "events") {
+			t.Errorf("lane %s: id %s, ack %t: events has integer ids and ack, the other lanes string ids", name, l.ID, l.Ack)
 		}
 		if l.Extend != (l.ExtendMaxMS > 0) {
 			t.Errorf("lane %s: extend %t with extend_max_ms %d", name, l.Extend, l.ExtendMaxMS)
@@ -84,7 +88,10 @@ func checkKindSource(t *testing.T, c *Contract, w string, k InboxKind) {
 			t.Errorf("%s: point %q is not in points.yaml", w, k.Point)
 			return
 		}
-		if want := pointPhase(p, k.Part); k.Phase != want {
+		if _, isPart := p.Parts.Get(k.Part); k.Part != "" && !isPart {
+			t.Errorf("%s: part %q is not a part of %s", w, k.Part, k.Point)
+		}
+		if want := kindPhase(p, k.Part); k.Phase != want {
 			t.Errorf("%s: phase %d, point %s opens in %d", w, k.Phase, k.Point, want)
 		}
 	}
@@ -115,13 +122,13 @@ func decodeNotices(c *Contract, out any) error {
 	return yaml.Unmarshal(raw, out)
 }
 
-// pointPhase is the phase a point (or its part) opens in: the earliest of its phases when it
-// opens by tier or by part and no part is named.
-func pointPhase(p Point, part string) int {
-	if v, ok := p.Phase.Parts[part]; ok {
+// kindPhase is when a kind first comes: the phase of the part that brings it, or, for a point
+// that opens by tier, its earliest phase, as the kind comes once any tier has the point.
+func kindPhase(p Point, part string) int {
+	if v, ok := p.Phase.Of(part); ok {
 		return v
 	}
-	return slices.Min(p.Phase.Values())
+	return p.Phase.Values()[0]
 }
 
 // The payments lane is payment.provider's: its kinds are the point's items, its deadline the

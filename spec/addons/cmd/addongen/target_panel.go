@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"go/format"
 	"maps"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,12 +16,6 @@ import (
 
 // panelPath is the panel's tables of the contract; danger.go and consent.go next to it read them.
 const panelPath = "internal/panel/addons/spec/zz_generated.go"
-
-// panelSize is a size such as 100TiB in scopes.yaml and budgets.yaml.
-var panelSize = regexp.MustCompile(`^([0-9]+)(B|KiB|MiB|GiB|TiB)$`)
-
-// panelSizeShift is the power of two of each size unit.
-var panelSizeShift = map[string]uint{"B": 0, "KiB": 10, "MiB": 20, "GiB": 30, "TiB": 40}
 
 func init() {
 	register(target{name: "panel", render: renderPanel})
@@ -209,15 +202,11 @@ func panelAmount(v any) (string, error) {
 			return "Amount{}", nil
 		}
 	case string:
-		m := panelSize.FindStringSubmatch(x)
-		if m == nil {
-			break
+		size, err := addonspec.ParseSize(x)
+		if err != nil {
+			return "", err
 		}
-		n, err := strconv.ParseInt(m[1], 10, 64)
-		if err != nil || n > 1<<(62-panelSizeShift[m[2]]) {
-			return "", fmt.Errorf("size %q is out of range", x)
-		}
-		return fmt.Sprintf("Amount{N: %d, Set: true}", n<<panelSizeShift[m[2]]), nil
+		return fmt.Sprintf("Amount{N: %d, Set: true}", size.Bytes()), nil
 	}
 	return "", fmt.Errorf("amount %v: want a number, a size, null or []", v)
 }

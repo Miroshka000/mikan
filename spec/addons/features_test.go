@@ -80,7 +80,7 @@ func TestHostFeaturesNeededFor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	paths := contributionPaths(t, c)
+	paths := contributions(t, c)
 	for _, name := range c.HostFeatures.Features.Keys {
 		for _, need := range c.HostFeatures.Features.Items[name].NeededFor {
 			kind, rest, _ := strings.Cut(need, ".")

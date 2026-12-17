@@ -40,12 +40,19 @@ func writeTSPoints(w *tsWriter, c *addonspec.Contract) error {
 		}
 	}
 	w.line("} as const satisfies Readonly<Record<string, AddonPoint>>;")
+	paths, err := c.Points.Contributions()
+	if err != nil {
+		return fmt.Errorf("points.yaml: %w", err)
+	}
 	w.line("")
 	w.line("/** The point, and its part, of each path of contributes in the manifest (§3.4). */")
 	w.line("export const ADDON_CONTRIBUTIONS = {")
-	paths := tsContributions(c.Points.Points)
 	for _, path := range slices.Sorted(maps.Keys(paths)) {
-		w.line("  %s: %s,", tsKey(path), paths[path])
+		part := "null"
+		if p := paths[path].Part; p != "" {
+			part = tsString(p)
+		}
+		w.line("  %s: { point: %s, part: %s },", tsKey(path), tsString(paths[path].Point), part)
 	}
 	w.line("} as const satisfies Readonly<Record<string, AddonContribution>>;")
 	return nil
@@ -77,23 +84,6 @@ func writeTSPoint(w *tsWriter, name string, p addonspec.Point) error {
 	w.line("    internal: %t,", p.Internal)
 	w.line("  },")
 	return nil
-}
-
-// tsContributions are the contributes paths of points.yaml, each with its point and part.
-func tsContributions(points addonspec.Ordered[addonspec.Point]) map[string]string {
-	out := map[string]string{}
-	for _, name := range points.Keys {
-		p := points.Items[name]
-		if p.Contributes != nil {
-			out[*p.Contributes] = fmt.Sprintf("{ point: %s, part: null }", tsString(name))
-		}
-		for _, part := range p.Parts.Keys {
-			if path := p.Parts.Items[part].Contributes; path != nil {
-				out[*path] = fmt.Sprintf("{ point: %s, part: %s }", tsString(name), tsString(part))
-			}
-		}
-	}
-	return out
 }
 
 // tsTexts writes texts by name in the file's order.

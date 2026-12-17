@@ -1472,7 +1472,7 @@ export const ADDON_CONTRIBUTIONS = {
   "node.data": { point: "node.data", part: null },
   "node.protocol": { point: "node.protocol", part: null },
   "notify.channels": { point: "notify.channel", part: null },
-  payment: { point: "payment.provider", part: null },
+  payment: { point: "payment.provider", part: "lane" },
   routes: { point: "routes", part: null },
   "transform.formats": { point: "subscription.format", part: null },
   "transform.policy": { point: "subscription.transform", part: "policy" },

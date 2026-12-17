@@ -3,7 +3,23 @@ package main
 import (
 	"slices"
 	"testing"
+
+	addonspec "mikan/spec/addons"
 )
+
+// A lane's id is a number or a string; a typo such as strng would quietly read as a string.
+func TestWriteInboxRefusesAnUnknownLaneID(t *testing.T) {
+	c, err := addonspec.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lane := c.Inbox.Lanes.Items["control"]
+	lane.ID = "strng"
+	c.Inbox.Lanes.Items["control"] = lane
+	if err := (&panelWriter{}).writeInbox(c.Inbox); err == nil {
+		t.Error("lane control with id strng: no error")
+	}
+}
 
 // A panel of minor 3.N serves every minor from 3.0: 3.x only adds.
 func TestPanelAPIVersions(t *testing.T) {

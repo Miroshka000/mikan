@@ -663,7 +663,7 @@ points:
     since: "3.0"
     phase: {lane: 1, wasm: 3}
     section: "8.14"
-    contributes: payment   # internal key of manifest.schema.json, outside the §3.4 table
+    contributes: null   # by part: the lane's adapter declares contributes.payment
     internal: true   # owner's decision: official only, outside the public SDK and author docs
     title: {ru: "Способ оплаты", en: "Payment provider"}
     contract: >-
@@ -687,6 +687,12 @@ points:
       - "выход только на api_hosts; pay_url принимается только на checkout_hosts (Р2)"
       - "новый хост — расширение прав уровня crit, автообновлением не применяется"
       - "вебхук провайдера принимает панель; без опроса полосы payments способ скрыт, вебхук — 503 с Retry-After"
+    parts:
+      lane:
+        contributes: payment   # internal key of manifest.schema.json, outside the §3.4 table
+        contract: "Адаптер берёт работу полосой payments: элементы items ниже."
+      wasm:
+        contract: "Адаптер модулем WASM в отдельном процессе (§11.2)."
     # Present in every item of the lane, as with each protocol 1 call today.
     item_common_fields:
       settings: {type: object, class: public, note: "несекретные настройки установки"}

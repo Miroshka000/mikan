@@ -84,6 +84,9 @@ func (w *panelWriter) writeInbox(in addonspec.InboxFile) error {
 	w.b.WriteString("\n// Lanes of the inbox by name (§12.3).\nvar Lanes = map[string]Lane{\n")
 	for _, name := range slices.Sorted(maps.Keys(in.Lanes.Items)) {
 		l := in.Lanes.Items[name]
+		if l.ID != addonspec.InboxIDInteger && l.ID != addonspec.InboxIDString {
+			return fmt.Errorf("lane %s: id %q is neither %s nor %s", name, l.ID, addonspec.InboxIDInteger, addonspec.InboxIDString)
+		}
 		fmt.Fprintf(&w.b, "\t%q: {Name: %q, Since: %q, Phase: %d, IntegerIDs: %t, InFlight: %d, DeadlineMS: %s,\n\t\tLeaseMS: %d, Extend: %t, ExtendMaxMS: %d, Ack: %t, Point: %q, Kinds: %s},\n",
 			name, name, l.Since, l.Phase, l.ID == addonspec.InboxIDInteger, l.InFlight, panelRange(l.DeadlineMS),
 			l.LeaseMS, l.Extend, l.ExtendMaxMS, l.Ack, l.Point, panelStrings(kindsOfLane(in, name)))
