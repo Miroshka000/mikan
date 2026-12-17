@@ -1,5 +1,5 @@
-# squawk reads the migrations a change adds (lint.yml). They run before the panel serves:
-# store.Migrate takes the panel guard exclusively and the panel waits for it
+# squawk reads the migrations a change adds or changes (lint.yml). They run before the panel
+# serves: store.Migrate takes the panel guard exclusively and the panel waits for it
 # (internal/panel/store/guard.go), and goose gives each file a transaction of its own. So the
 # rules about locks and timeouts guard traffic there is none of. The schema ships with the
 # one program that reads it, so a drop or a rename breaks no other client, and a Down
