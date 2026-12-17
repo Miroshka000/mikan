@@ -453,6 +453,7 @@ func New(d Deps) (http.Handler, huma.API, error) {
 	h.registerAddonStorage()
 	h.registerAddonPages()
 	h.registerAddonSession()
+	h.registerAddonKV()
 	h.registerWarp()
 	h.registerCascade()
 	h.registerServerRouting()

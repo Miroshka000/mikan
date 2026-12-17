@@ -207,7 +207,7 @@ budgets:
     kind: quota
     window: null
     counter: size
-    default: 256  # addons.kv_limit_mib (addons/panelapi/kv.go:249-252)
+    default: 256  # addons.kv_limit_mib (addons/addonkv/limit.go)
     max: 4096  # предложение
     applies: [storage.kv]
 

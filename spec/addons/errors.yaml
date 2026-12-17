@@ -414,6 +414,17 @@ errors:
     value: budget
     refs: ["§9.2"]
 
+  kv_answer_full:
+    status: 413
+    since: "3.0"
+    where: [addon_api]
+    retry: false
+    text: {ru: "Ответ пакета уже полон", en: "The batch's answer is full"}
+    hint:
+      ru: "Ответ пакета KV несёт около 1 МиБ значений, get сверх этого получает этот код. Прочтите такие ключи отдельными GET"
+      en: "A KV batch answers about 1 MiB of values, and a get past that gets this code. Read those keys with a GET each"
+    refs: ["§9.2"]
+
   # --- install, host and bundle ---
   panel_outdated:
     status: 409

@@ -55,6 +55,7 @@ const (
 	CodeIdempotencyRequired    Code = "idempotency_required"
 	CodeInteractionExpired     Code = "interaction_expired"
 	CodeInteractionRequired    Code = "interaction_required"
+	CodeKVAnswerFull           Code = "kv_answer_full"
 	CodeKVQuotaExceeded        Code = "kv_quota_exceeded"
 	CodeKVValueTooLarge        Code = "kv_value_too_large"
 	CodeKVVersionMismatch      Code = "kv_version_mismatch"
@@ -112,6 +113,7 @@ var errorStatus = map[Code]int{
 	CodeIdempotencyRequired:    428,
 	CodeInteractionExpired:     403,
 	CodeInteractionRequired:    403,
+	CodeKVAnswerFull:           413,
 	CodeKVQuotaExceeded:        507,
 	CodeKVValueTooLarge:        413,
 	CodeKVVersionMismatch:      412,

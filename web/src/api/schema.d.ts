@@ -74,6 +74,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/addon/kv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ключи KV со значениями
+         * @description Живые ключи по префиксу в порядке ключей. Значение, которое является JSON в UTF-8, приходит в `value` как JSON без незначащих пробелов, другое — в `value_base64`; байт в байт значение отдаёт `GET /api/v1/addon/kv/{key}`. Страница — не больше `limit` ключей и около 1 МиБ значений, хотя бы одно: следующую даёт `cursor` из `next_cursor`, `null` — страница последняя.
+         */
+        get: operations["list-addon-kv"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon/kv-batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * До 100 операций KV разом
+         * @description Операции get, put и delete идут по порядку с теми же условиями, что отдельно: следующая видит, что сделала прошлая. У каждой свой статус и код; отказ одной не отменяет другие. Неверная операция — 422 всего пакета, и ни одна не выполняется. Тело — до 1 МиБ, больше — 413 `body_too_large`. Значение get приходит, как в списке; ответ несёт около 1 МиБ значений, get сверх этого получает 413 `kv_answer_full`.
+         */
+        post: operations["batch-addon-kv"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon/kv-incr": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Счётчик KV
+         * @description Прибавляет `by` к целому числу под ключом и отдаёт итог; живого значения нет — счёт с 0. Без `ttl` срок прежнего значения остаётся. Значение не целое число или итог не помещается в 64 бита — 422, квота занята — 507 `kv_quota_exceeded`.
+         */
+        post: operations["incr-addon-kv"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addon/kv/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Значение KV
+         * @description Значение — байты, как их записали, версия — в `ETag`. Нет ключа или истёк срок — 404.
+         */
+        get: operations["get-addon-kv"];
+        /**
+         * Записать значение KV
+         * @description Тело — значение до 64 КиБ, больше — 413 `kv_value_too_large`. `?if_absent=1` пишет, только если живого значения нет; `If-Match` — только поверх этой версии. Условие не выполнено — 412 `kv_version_mismatch`, квота занята — 507 `kv_quota_exceeded`. Ключ занимает в квоте свои байты, байты значения и ещё 80 байт. Версия растёт, пока у ключа есть значение; удалённый ключ начинает версии с 1.
+         */
+        put: operations["put-addon-kv"];
+        post?: never;
+        /**
+         * Удалить ключ KV
+         * @description С `If-Match` — только эту версию, иначе 412 `kv_version_mismatch`. Ключа нет — тоже 204. Следующая запись ключа начинает версии с 1.
+         */
+        delete: operations["delete-addon-kv"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/addon/session": {
         parameters: {
             query?: never;
@@ -4757,6 +4845,106 @@ export interface components {
             unsupported?: boolean;
             /** @description Текущее значение, кроме секретов */
             value?: unknown;
+        };
+        AddonKVBatchInputBody: {
+            ops: components["schemas"]["AddonKVOp"][];
+        } & {
+            [key: string]: unknown;
+        };
+        AddonKVBatchOutputBody: {
+            results: components["schemas"]["AddonKVResult"][];
+        };
+        AddonKVIncrInputBody: {
+            /**
+             * Format: int64
+             * @description Сколько прибавить, можно меньше нуля; без него 1
+             */
+            by?: number;
+            /** @description 1–256 знаков из A-Z a-z 0-9 . _ : / -, кроме «.» и «..» */
+            key: string;
+            /**
+             * Format: int64
+             * @description Секунды до истечения итога; без него срок прежнего значения остаётся
+             */
+            ttl?: number;
+        } & {
+            [key: string]: unknown;
+        };
+        AddonKVIncrOutputBody: {
+            key: string;
+            /**
+             * Format: int64
+             * @description Итог
+             */
+            value: number;
+            /** Format: int64 */
+            version: number;
+        };
+        AddonKVItem: {
+            /**
+             * Format: date-time
+             * @description Когда значение истечёт; null — живёт до удаления
+             */
+            expires_at: string | null;
+            key: string;
+            /** @description Значение, если это JSON в UTF-8: как JSON, без незначащих пробелов */
+            value?: unknown;
+            /** @description Значение в base64, если это не JSON; у элемента всегда одно из двух полей */
+            value_base64?: string;
+            /** Format: int64 */
+            version: number;
+        };
+        AddonKVListOutputBody: {
+            items: components["schemas"]["AddonKVItem"][];
+            /** @description cursor следующей страницы; null — эта последняя */
+            next_cursor: string | null;
+        };
+        AddonKVOp: {
+            /** @description put: только если живого значения нет */
+            if_absent?: boolean;
+            /**
+             * Format: int64
+             * @description put, delete: только поверх этой версии
+             */
+            if_match?: number;
+            /** @description 1–256 знаков из A-Z a-z 0-9 . _ : / -, кроме «.» и «..» */
+            key: string;
+            /** @enum {string} */
+            op: "get" | "put" | "delete";
+            /**
+             * Format: int64
+             * @description put: секунды до истечения
+             */
+            ttl?: number;
+            /** @description put: значение, любой JSON; хранится его текст */
+            value?: unknown;
+        } & {
+            [key: string]: unknown;
+        };
+        AddonKVPutOutputBody: {
+            /**
+             * Format: int64
+             * @description Новая версия
+             */
+            version: number;
+        };
+        AddonKVResult: {
+            /** @description Код отказа из справочника ошибок */
+            code?: string;
+            /**
+             * Format: int64
+             * @description Статус, как у такой же операции отдельно
+             */
+            status: number;
+            /** @description get: значение, если это JSON в UTF-8: как JSON, без незначащих пробелов */
+            value?: unknown;
+            /** @description get: значение в base64, если это не JSON */
+            value_base64?: string;
+            /**
+             * Format: int64
+             * @description get и put: версия значения
+             */
+            version?: number;
         };
         AddonOption: {
             label: {
@@ -12865,6 +13053,221 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AddonStorageView"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-addon-kv": {
+        parameters: {
+            query?: {
+                /** @description Начало ключей; пусто — все */
+                prefix?: string;
+                /** @description next_cursor прошлой страницы */
+                cursor?: string;
+                /** @description Ключей на странице, не больше */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonKVListOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "batch-addon-kv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonKVBatchInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonKVBatchOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "incr-addon-kv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonKVIncrInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonKVIncrOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-addon-kv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1–256 знаков из A-Z a-z 0-9 . _ : / -, кроме «.» и «..»; «/» в пути передаётся как %2F */
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Значение */
+            200: {
+                headers: {
+                    "Content-Type"?: string;
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "put-addon-kv": {
+        parameters: {
+            query?: {
+                /** @description Секунды до истечения, до 366 суток; без него значение живёт до удаления */
+                ttl?: number;
+                /** @description 1 — записать, только если живого значения нет */
+                if_absent?: boolean;
+            };
+            header?: {
+                /** @description Версия: записать только поверх неё */
+                "If-Match"?: string;
+            };
+            path: {
+                /** @description 1–256 знаков из A-Z a-z 0-9 . _ : / -, кроме «.» и «..»; «/» в пути передаётся как %2F */
+                key: string;
+            };
+            cookie?: never;
+        };
+        /** @description Значение, до 64 КиБ */
+        requestBody?: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonKVPutOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-addon-kv": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Версия: удалить только её */
+                "If-Match"?: string;
+            };
+            path: {
+                /** @description 1–256 знаков из A-Z a-z 0-9 . _ : / -, кроме «.» и «..»; «/» в пути передаётся как %2F */
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

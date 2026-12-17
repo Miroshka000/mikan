@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"mikan/internal/panel/addons"
+	"mikan/internal/panel/addons/addonkv"
 	"mikan/internal/panel/settings"
 )
 
@@ -137,7 +138,7 @@ func TestKVLimits(t *testing.T) {
 			t.Fatalf("key %q: %d %s", k, r.status, r.body)
 		}
 	}
-	if r := kv(s, newToken, http.MethodPut, "/big", bytes.Repeat([]byte("x"), MaxValue+1), nil); r.status != 413 {
+	if r := kv(s, newToken, http.MethodPut, "/big", bytes.Repeat([]byte("x"), addonkv.MaxValue+1), nil); r.status != 413 {
 		t.Fatalf("a value over the limit: %d", r.status)
 	}
 	if r := kv(s, newToken, http.MethodPut, "/t?ttl=0", []byte("v"), nil); r.status != 400 {
@@ -145,20 +146,20 @@ func TestKVLimits(t *testing.T) {
 	}
 	// 256 MiB when the admin set nothing; a limit of 1 MiB in the settings bounds an
 	// addon's store.
-	if mib, unlimited, err := KVLimitMiB(context.Background(), s.d.Settings); err != nil || unlimited || mib != DefaultKVMiB {
+	if mib, unlimited, err := addonkv.LimitMiB(context.Background(), s.d.Settings); err != nil || unlimited || mib != addonkv.DefaultMiB {
 		t.Fatalf("the default limit: %d %v %v", mib, unlimited, err)
 	}
 	const quota = 1 << 20
 	setLimit := func(mib int64) {
 		t.Helper()
-		if err := settings.Set(context.Background(), s.d.Settings, KVLimitKey, mib); err != nil {
+		if err := settings.Set(context.Background(), s.d.Settings, addonkv.LimitKey, mib); err != nil {
 			t.Fatal(err)
 		}
 	}
 	setLimit(1)
-	value := bytes.Repeat([]byte("x"), MaxValue)
+	value := bytes.Repeat([]byte("x"), addonkv.MaxValue)
 	n := 0
-	for ; n < quota/MaxValue+2; n++ {
+	for ; n < quota/addonkv.MaxValue+2; n++ {
 		r := kv(s, newToken, http.MethodPut, fmt.Sprintf("/fill/%03d", n), value, nil)
 		if r.status == http.StatusInsufficientStorage {
 			break
@@ -167,7 +168,7 @@ func TestKVLimits(t *testing.T) {
 			t.Fatalf("fill %d: %d %s", n, r.status, r.body)
 		}
 	}
-	if n == 0 || n > quota/MaxValue {
+	if n == 0 || n > quota/addonkv.MaxValue {
 		t.Fatalf("the quota took %d values of 64 KiB", n)
 	}
 	// rewriting a key in place is not counted twice
@@ -176,7 +177,7 @@ func TestKVLimits(t *testing.T) {
 	}
 	// none when the admin sets 0
 	setLimit(0)
-	if mib, unlimited, err := KVLimitMiB(context.Background(), s.d.Settings); err != nil || !unlimited || mib != 0 {
+	if mib, unlimited, err := addonkv.LimitMiB(context.Background(), s.d.Settings); err != nil || !unlimited || mib != 0 {
 		t.Fatalf("no limit: %d %v %v", mib, unlimited, err)
 	}
 	if r := kv(s, newToken, http.MethodPut, "/more", value, nil); r.status != 200 {

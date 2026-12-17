@@ -22,6 +22,7 @@ import (
 
 	"mikan/internal/netaddr"
 	"mikan/internal/panel/addons"
+	"mikan/internal/panel/addons/addonkv"
 	"mikan/internal/panel/domain"
 	"mikan/internal/panel/events"
 	"mikan/internal/panel/events/feed"
@@ -106,6 +107,7 @@ type Server struct {
 	talk    talking        // the accounts the bot addon is talking to (botrpc.go)
 	uploads chan struct{}  // files on their way through the Bot API proxy
 	push    pushTune       // the pauses of the push delivery (push.go); zero: the real ones
+	kv      *addonkv.Store // the addons' own store (kv.go), by the addon's id
 
 	mu    sync.Mutex
 	addrs map[string]bool // what it listens on: the Host a request must name
@@ -113,6 +115,8 @@ type Server struct {
 
 func New(d Deps) *Server {
 	s := &Server{d: d, mux: http.NewServeMux(), updates: events.NewHub(), uploads: make(chan struct{}, 4)}
+	// The store reads the clock of s.d at each call, which a test may set after New.
+	s.kv = addonkv.New(d.Store, d.Settings, func() time.Time { return s.d.Now() })
 	s.mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		Fail(w, http.StatusNotFound, "not_found", "no such method")
 	})
