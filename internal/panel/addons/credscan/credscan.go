@@ -22,12 +22,17 @@ const (
 	KindNodeKey Kind = "node_key"
 	// KindBackupPassword: the password of the panel's backups to Telegram.
 	KindBackupPassword Kind = "backup_password"
-	// KindTooLarge: the value is past a limit of the scan and was not checked to its end.
-	// Refuse it as too large.
+	// KindTooLarge: the value was not checked to its end. It is past a limit of the scan, holds
+	// a word or a node key LoadSecrets was not given, or is a Go value Scan does not read (a
+	// struct). Refuse it as too large.
 	KindTooLarge Kind = "too_large"
 )
 
-// Finding is a credential found in a value: what it is and where, never the value itself.
+// Finding is a credential found in a value: what it is and where, never the value itself. Kind
+// and Path name no secret of the panel's, only what of the value holds one: a refusal may carry
+// them. A value an addon sends itself (a ui.rpc call's body) is scanned with
+// PanelSecrets.Unguessable: compared with the secrets an admin chooses, the refusals would answer
+// the addon's guesses of them.
 type Finding struct {
 	Kind Kind
 	// Path is where in the value, written as request locations are: "smtp.password",
@@ -45,7 +50,7 @@ const (
 	// MaxNodes bounds the values of one scan: objects, arrays and scalars.
 	MaxNodes = 100_000
 	// MaxLookups bounds the distinct words and node keys of one value that LoadSecrets asks the
-	// database about.
+	// database about, and the words of each statement it asks in.
 	MaxLookups = 10_000
 )
 
@@ -53,10 +58,13 @@ const (
 // panel's secrets LoadSecrets read for v; with PanelSecrets{} only the shapes are found.
 //
 // v is a value as encoding/json decodes one into any (map[string]any, []any, string, float64 or
-// json.Number, bool, nil), a json.RawMessage, or a string or []byte of text. Any other Go value
-// is scanned as the JSON it encodes to.
+// json.Number, bool, nil), a json.RawMessage, a string or []byte of text, or a map, slice, array
+// or pointer of Go values (map[string][]byte, []string). Bytes are text wherever they are. A
+// value that writes its own JSON (json.Marshaler, encoding.TextMarshaler) is scanned as that
+// JSON. A struct is refused as KindTooLarge: give Scan what of it an addon gets, its JSON or a
+// map.
 func Scan(v any, s PanelSecrets) *Finding {
-	seen := lookups{}
+	seen := newLookups()
 	w := walk{check: func(str string) Kind { return s.kindOf(str, seen) }}
 	return w.value(v)
 }

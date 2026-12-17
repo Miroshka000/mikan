@@ -2,8 +2,10 @@ package credscan
 
 import (
 	"bytes"
+	"encoding"
 	"encoding/json"
 	"maps"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -35,8 +37,8 @@ func (w *walk) value(v any) *Finding {
 	return w.decoded(v)
 }
 
-// decoded walks v by its type; a Go value of a type JSON does not decode to is walked as the
-// JSON it encodes to.
+// decoded walks v by its type: a value that writes its own JSON as that JSON, one of another Go
+// type by its kind (goValue).
 func (w *walk) decoded(v any) *Finding {
 	switch t := v.(type) {
 	case nil, bool, float64:
@@ -53,7 +55,14 @@ func (w *walk) decoded(v any) *Finding {
 		return w.object(t)
 	case []any:
 		return w.array(t)
+	case json.Marshaler, encoding.TextMarshaler:
+		return w.marshalled(v)
 	}
+	return w.goValue(reflect.ValueOf(v))
+}
+
+// marshalled walks a value that writes its own JSON as that JSON: it is what an addon gets.
+func (w *walk) marshalled(v any) *Finding {
 	raw, err := json.Marshal(v)
 	if err != nil {
 		// A value with no JSON form cannot be read whole: it is refused as one past a limit.
@@ -118,15 +127,72 @@ func (w *walk) under(s step, v any) *Finding {
 	return f
 }
 
-// text checks one string of the value.
+// maxEncodings is how many times over a string is read again with its %XX decoded: an address
+// in an app's link (subpage.LinkURLEnc), that link in one shared on, and one more wrapping.
+const maxEncodings = 3
+
+// text checks one string of the value, and again with its %XX decoded while it holds some: an
+// address inside another is percent-encoded, as the subscription page's links that add a
+// subscription to an app carry its address.
 func (w *walk) text(str string) *Finding {
 	if len(str) > MaxString {
 		return w.found(KindTooLarge)
 	}
-	if kind := w.check(str); kind != "" {
-		return w.found(kind)
+	for decodings := 0; ; decodings++ {
+		if kind := w.check(str); kind != "" {
+			return w.found(kind)
+		}
+		if decodings == maxEncodings {
+			return nil
+		}
+		decoded, ok := percentDecoded(str)
+		if !ok {
+			return nil
+		}
+		str = decoded
 	}
-	return nil
+}
+
+// percentDecoded is str with each %XX of it decoded, once; what is no %XX, a lone "%" say, stays
+// as it is. ok is false when str holds none.
+func percentDecoded(str string) (decoded string, ok bool) {
+	var b strings.Builder
+	from := 0 // str[:from] is written to b
+	for i := strings.IndexByte(str, '%'); i >= 0 && i+2 < len(str); {
+		hi, okHi := hexDigit(str[i+1])
+		lo, okLo := hexDigit(str[i+2])
+		if okHi && okLo {
+			if from == 0 {
+				b.Grow(len(str))
+			}
+			b.WriteString(str[from:i])
+			b.WriteByte(hi<<4 | lo)
+			from = i + 3
+		}
+		next := strings.IndexByte(str[i+1:], '%')
+		if next < 0 {
+			break
+		}
+		i += 1 + next
+	}
+	if from == 0 {
+		return "", false
+	}
+	b.WriteString(str[from:])
+	return b.String(), true
+}
+
+// hexDigit is the value of a hexadecimal digit; ok is false for another character.
+func hexDigit(c byte) (value byte, ok bool) {
+	switch {
+	case '0' <= c && c <= '9':
+		return c - '0', true
+	case 'a' <= c && c <= 'f':
+		return c - 'a' + 10, true
+	case 'A' <= c && c <= 'F':
+		return c - 'A' + 10, true
+	}
+	return 0, false
 }
 
 func (w *walk) found(kind Kind) *Finding {

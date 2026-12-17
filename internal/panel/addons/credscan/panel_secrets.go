@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"mikan/internal/panel/panelimport"
 	"mikan/internal/panel/secure"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store/db"
@@ -22,8 +23,9 @@ const (
 	keyBackupPassword = "tg_backup_password"
 )
 
-// settingKeys are the settings LoadSecrets reads.
-var settingKeys = []string{keyBotToken, keyBackupPassword, settings.KeySubPath}
+// settingKeys are the settings LoadSecrets reads. The old panel's kind and secret check the
+// links Marzban or PasarGuard signed, as the panel checks them (panelimport.LoadLegacy).
+var settingKeys = []string{keyBotToken, keyBackupPassword, settings.KeySubPath, settings.KeyLegacySubKind, settings.KeyLegacySubSecret}
 
 // Where a row of CredscanSecrets comes from, its source.
 const (
@@ -52,9 +54,12 @@ type PanelSecrets struct {
 	botSecret      string // the bot token's part after the colon: the id before it is public
 	backupPassword string
 	subPath        string
-	words          map[string]Kind // words of the values that are a subscription's token or a webhook's secret
-	apiKeys        map[string]bool // hex sha256 of the panel's API keys among the values' words
-	nodePins       map[string]bool // pins of the nodes' certificates whose join keys the values hold
+	legacy         panelimport.Verifier // checks the links an old panel signed
+	words          map[string]Kind      // words of the values that are a subscription's token or a webhook's secret
+	apiKeys        map[string]bool      // hex sha256 of the panel's API keys among the values' words
+	nodePins       map[string]bool      // pins of the nodes' certificates whose join keys the values hold
+	askedWords     map[string]struct{}  // the words LoadSecrets asked the tables about; nil: none were
+	askedPins      map[string]struct{}  // the pins it asked about
 }
 
 // String keeps the secrets out of print and log lines.
@@ -63,21 +68,34 @@ func (PanelSecrets) String() string { return "credscan.PanelSecrets{…}" }
 // GoString keeps them out of %#v.
 func (s PanelSecrets) GoString() string { return s.String() }
 
-// LoadSecrets reads the panel's secrets Scan compares values with, in one query: the settings'
-// whole, the tables' only where the values hold them. Give it the values Scan will be given: a
-// secret of the tables that only another value holds is not read.
+// Unguessable is s without the secrets an admin chooses, the backups' password and the
+// subscriptions' path, to scan a value an addon sends itself: the body of a ui.rpc call.
+// Compared with such a value, they would answer the addon's guesses, a body of ten thousand
+// passwords halved call by call until the one refused is left. And an addon that knew one would
+// send it encoded: the comparison would keep nothing from it. The other secrets are long and
+// random, or signed: a refusal tells nothing of them.
+func (s PanelSecrets) Unguessable() PanelSecrets {
+	s.backupPassword, s.subPath = "", ""
+	return s
+}
+
+// LoadSecrets reads the panel's secrets Scan compares values with: the settings' whole, the
+// tables' only where the values hold them, MaxLookups words at most a statement. Give it the
+// values Scan will be given: Scan refuses as KindTooLarge a word or a node key LoadSecrets was
+// not asked about, of another value or past MaxLookups of its own. A sweep over many values
+// loads them a batch at a time: the words of a batch are kept until it is scanned.
 func LoadSecrets(ctx context.Context, q *db.Queries, values ...any) (PanelSecrets, error) {
 	c := candidatesOf(values)
-	rows, err := q.CredscanSecrets(ctx, db.CredscanSecretsParams{
-		SettingKeys: settingKeys,
-		Hashes:      slices.Collect(maps.Keys(c.hashes)),
-		Words:       slices.Collect(maps.Keys(c.words)),
-		Pins:        slices.Collect(maps.Keys(c.pins)),
-	})
+	rows, err := c.read(ctx, q)
 	if err != nil {
 		return PanelSecrets{}, fmt.Errorf("credscan: read the panel's secrets: %w", err)
 	}
-	return secretsOf(rows)
+	s, err := secretsOf(rows)
+	if err != nil {
+		return PanelSecrets{}, err
+	}
+	s.askedWords, s.askedPins = c.words, c.pins
+	return s, nil
 }
 
 // candidates are what of the values the database is asked about.
@@ -90,7 +108,7 @@ type candidates struct {
 func candidatesOf(values []any) candidates {
 	c := candidates{words: map[string]struct{}{}, hashes: map[string]struct{}{}, pins: map[string]struct{}{}}
 	for _, v := range values {
-		seen := lookups{}
+		seen := newLookups()
 		w := walk{check: func(str string) Kind { return seen.each(str, c.keep) }}
 		// Where the walk stops at a limit, Scan stops and reports it: nothing past it is needed.
 		_ = w.value(v)
@@ -109,6 +127,32 @@ func (c candidates) keep(word, pin string) Kind {
 		c.hashes[secure.SHA256Hex(word)] = struct{}{}
 	}
 	return ""
+}
+
+// read asks the database about the candidates in statements of MaxLookups of each at most, the
+// settings with the first: the words of a sweep over many values would make one statement of
+// millions.
+func (c candidates) read(ctx context.Context, q *db.Queries) ([]db.CredscanSecretsRow, error) {
+	words, hashes, pins := slices.Collect(maps.Keys(c.words)), slices.Collect(maps.Keys(c.hashes)), slices.Collect(maps.Keys(c.pins))
+	keys := settingKeys
+	var rows []db.CredscanSecretsRow
+	for from := 0; from == 0 || from < max(len(words), len(hashes), len(pins)); from += MaxLookups {
+		batch, err := q.CredscanSecrets(ctx, db.CredscanSecretsParams{
+			SettingKeys: keys, Hashes: batchOf(hashes, from), Words: batchOf(words, from), Pins: batchOf(pins, from),
+		})
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, batch...)
+		keys = nil
+	}
+	return rows, nil
+}
+
+// batchOf is the MaxLookups items of list from from on, fewer at its end.
+func batchOf(list []string, from int) []string {
+	from = min(from, len(list))
+	return list[from:min(from+MaxLookups, len(list))]
 }
 
 // secretsOf makes the secrets of the rows CredscanSecrets read.
@@ -135,25 +179,30 @@ func secretsOf(rows []db.CredscanSecretsRow) (PanelSecrets, error) {
 	return s, nil
 }
 
-// setting keeps the secret of a setting, stored as settings.Set writes it: a JSON string. The
-// spaces around it go: it is pasted without them as often as with.
+// setting keeps a setting, stored as settings.Set writes it: a JSON string. The secrets compared
+// lose the spaces around them, as they are pasted without them as often as with; the old
+// panel's are kept as the links are checked with them.
 func (s *PanelSecrets) setting(key, raw string) error {
 	var v string
 	if err := json.Unmarshal([]byte(raw), &v); err != nil {
 		// Not wrapped: a syntax error of encoding/json quotes the character it stopped at.
 		return fmt.Errorf("credscan: setting %s holds no string", key)
 	}
-	v = strings.TrimSpace(v)
 	switch key {
 	case keyBotToken:
+		v = strings.TrimSpace(v)
 		if _, secret, ok := strings.Cut(v, ":"); ok {
 			v = secret
 		}
 		s.botSecret = atLeast(v, minSecret)
 	case keyBackupPassword:
-		s.backupPassword = atLeast(v, minSecret)
+		s.backupPassword = atLeast(strings.TrimSpace(v), minSecret)
 	case settings.KeySubPath:
-		s.subPath = atLeast(v, minSubPath)
+		s.subPath = atLeast(strings.TrimSpace(v), minSubPath)
+	case settings.KeyLegacySubKind:
+		s.legacy.Kind = panelimport.Kind(v)
+	case settings.KeyLegacySubSecret:
+		s.legacy.Secret = v
 	}
 	return nil
 }
@@ -187,23 +236,44 @@ func (s PanelSecrets) settingSecretOf(str string) Kind {
 		return KindBackupPassword
 	case s.subPath != "" && subLink(str, s.subPath):
 		return KindSubscriptionLink
+	case s.legacy.Secret != "" && s.signedLinkIn(str):
+		return KindSubscriptionToken
 	}
 	return ""
 }
 
-// storedSecretOf is the secret of the tables a word or a node key's pin is, "" for none.
+// storedSecretOf is the secret of the tables a word or a node key's pin is, "" for none. One
+// LoadSecrets did not ask about is KindTooLarge: the load stopped short of it, or was for other
+// values, and a row of it may be there unread.
 func (s PanelSecrets) storedSecretOf(word, pin string) Kind {
-	switch {
-	case pin != "":
-		if s.nodePins[pin] {
+	if pin != "" {
+		switch {
+		case unread(s.askedPins, pin):
+			return KindTooLarge
+		case s.nodePins[pin]:
 			return KindNodeKey
 		}
+		return ""
+	}
+	switch {
+	case unread(s.askedWords, word):
+		return KindTooLarge
 	case s.words[word] != "":
 		return s.words[word]
 	case len(s.apiKeys) > 0 && strings.HasPrefix(word, apiKeyPrefix) && s.apiKeys[secure.SHA256Hex(word)]:
 		return KindAPIKey
 	}
 	return ""
+}
+
+// unread: LoadSecrets did not ask the tables about key. The zero value was never loaded and
+// compares nothing with the tables: nothing is unread to it.
+func unread(asked map[string]struct{}, key string) bool {
+	if asked == nil {
+		return false
+	}
+	_, ok := asked[key]
+	return !ok
 }
 
 // subLink: str holds an address whose path begins with the subscriptions' path, followed by

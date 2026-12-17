@@ -12,6 +12,7 @@ import (
 
 	"mikan/internal/nodetls"
 	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/panelimport"
 	"mikan/internal/panel/secure"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store/db"
@@ -194,9 +195,6 @@ func TestShortSettingsAreNotSecrets(t *testing.T) {
 // finding of a value is always the same one.
 func TestScanReportsWhere(t *testing.T) {
 	apiKey := apiKeyPrefix + secure.Token(apiKeyLen)
-	type form struct {
-		Token string `json:"token"`
-	}
 	for _, c := range []struct {
 		name  string
 		value any
@@ -212,7 +210,6 @@ func TestScanReportsWhere(t *testing.T) {
 		{"raw text that is no JSON", json.RawMessage(`key=` + apiKey), ""},
 		{"JSON with more after it", json.RawMessage(`{"a": 1} "` + apiKey + `"`), ""},
 		{"bytes of text", []byte("key: " + apiKey), ""},
-		{"a Go struct", form{Token: apiKey}, "token"},
 		{"a typed map", map[string]string{"k": apiKey}, "k"},
 	} {
 		f := Scan(c.value, PanelSecrets{})
@@ -334,6 +331,29 @@ func TestScanFindsSubLinksInLinearTime(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("a megabyte of the subscriptions' path takes longer than 5 s")
 	}
+}
+
+// Unguessable compares nothing an admin chose: a value an addon sent with the backups' password
+// or the subscriptions' path in it passes, so that a refusal answers none of the addon's
+// guesses. What is long and random is found as before, and s itself keeps every secret.
+func TestUnguessableLeavesOutTheAdminsChoices(t *testing.T) {
+	bot, password, subPath, token := botToken(), "correct horse battery staple", "AbCdEf123456", secure.Token(24)
+	s := secrets(t, setting(keyBotToken, bot), setting(keyBackupPassword, password), setting(settings.KeySubPath, subPath),
+		db.CredscanSecretsRow{Source: fromUsers, Secret: token},
+		setting(settings.KeyLegacySubKind, string(panelimport.Marzban)), setting(settings.KeyLegacySubSecret, legacySecret))
+	u := s.Unguessable()
+	for _, v := range []string{"guesses: " + password, "https://203.0.113.7/" + subPath + "/"} {
+		if f := Scan(v, u); f != nil {
+			t.Errorf("Scan(%q) = %+v, want nothing", v, f)
+		}
+		if f := Scan(v, s); f == nil {
+			t.Errorf("Scan(%q) with every secret found nothing", v)
+		}
+	}
+	_, botSecret, _ := strings.Cut(bot, ":")
+	wantKind(t, "the bot's token", Scan(botSecret, u), KindBotToken, botSecret)
+	wantKind(t, "a subscription's token", Scan("https://203.0.113.7/"+subPath+"/"+token, u), KindSubscriptionToken, token)
+	wantKind(t, "a link an old panel signed", Scan(marzbanToken, u), KindSubscriptionToken, marzbanToken)
 }
 
 // The secrets of the settings are compared without the spaces around them: a password saved

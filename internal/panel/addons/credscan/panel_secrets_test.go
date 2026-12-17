@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/x509"
 	"fmt"
+	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -13,10 +15,12 @@ import (
 
 	"mikan/internal/nodetls"
 	"mikan/internal/panel/addons/credscan"
+	"mikan/internal/panel/panelimport"
 	"mikan/internal/panel/secure"
 	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/storetest"
+	"mikan/internal/panel/subpage"
 	"mikan/internal/panel/tgate"
 	"mikan/internal/panel/tgbackup"
 	"mikan/internal/panel/webhooks"
@@ -39,6 +43,13 @@ func exec(t *testing.T, st *store.Store, query string, args ...any) {
 	}
 }
 
+// The old panel's secret and a link it signed, from panelimport's tests (tokens_test.go):
+// Marzban's own code made the token with the secret.
+const (
+	marzbanSecret = "s3cr3t-key-from-jwt-table"
+	marzbanToken  = "aXZhbl9wZXRyb3YsMTc1OTQwMDAwMAUGNuNGBJks"
+)
+
 // panelSecrets are one secret of each kind a panel keeps. The API key and the webhook secret
 // are of lengths no shape knows: what finds them is the query.
 type panelSecrets struct {
@@ -56,7 +67,10 @@ func seed(t *testing.T, st *store.Store) panelSecrets {
 		nodeKey: nodeKey,
 	}
 	set := settings.New(st.Q)
-	for key, value := range map[string]string{tgate.KeyToken: p.bot, tgbackup.KeyPassword: p.password, settings.KeySubPath: p.subPath} {
+	for key, value := range map[string]string{
+		tgate.KeyToken: p.bot, tgbackup.KeyPassword: p.password, settings.KeySubPath: p.subPath,
+		settings.KeyLegacySubKind: string(panelimport.Marzban), settings.KeyLegacySubSecret: marzbanSecret,
+	} {
 		if err := settings.Set(context.Background(), set, key, value); err != nil {
 			t.Fatal(err)
 		}
@@ -90,6 +104,7 @@ func TestLoadSecretsFindsEachLiveSecret(t *testing.T) {
 		{"webhook secret", []any{"x", "secret=" + p.webhook}, credscan.KindWebhookSecret},
 		{"subscription token", "ссылка: https://old.example.com/sub/" + p.subToken, credscan.KindSubscriptionToken},
 		{"imported subscription's token", p.legacy, credscan.KindSubscriptionToken},
+		{"a link the old panel signed", "https://old.example.com/sub/" + marzbanToken + "/clash", credscan.KindSubscriptionToken},
 		{"node key", map[string]any{"join": p.nodeKey}, credscan.KindNodeKey},
 		{"a bot's address of another bot", "https://api.telegram.org/bot7123456789:AAH" + secure.Token(32) + "/getMe", ""},
 		{"an API key of no one", "mk_" + secure.Token(48), ""},
@@ -97,6 +112,7 @@ func TestLoadSecretsFindsEachLiveSecret(t *testing.T) {
 		{"a token of no one", secure.Token(24), ""},
 		// The key a signed imported link is filed under ("name:…") is no token of a link.
 		{"the name in a signed imported link", p.signedName, ""},
+		{"a link signed with another secret", "https://old.example.com/sub/aXZhbl9wZXRyb3YsMTc1OTQwMDAwMAAAAAAAAAAA", ""},
 		{"a node key of another panel", other, ""},
 		{"a path of another site", "https://example.com/" + secure.Token(12) + "/x", ""},
 	} {
@@ -163,7 +179,7 @@ func TestLoadSecretsIsOneQuery(t *testing.T) {
 }
 
 // Secrets loaded for several values are found in each of them: a sweep over many values (the
-// data of addons at the move to v3) loads once.
+// data of addons at the move to v3) loads once for a batch of them.
 func TestLoadSecretsOfSeveralValues(t *testing.T) {
 	st := openStore(t)
 	p := seed(t, st)
@@ -203,6 +219,112 @@ func TestLoadSecretsReadsAsFarAsScanChecks(t *testing.T) {
 	}
 	if f := credscan.Scan(past, s); f == nil || f.Kind != credscan.KindTooLarge || f.Path != "["+strconv.Itoa(credscan.MaxLookups)+"]" {
 		t.Fatalf("past the limit: %+v", f)
+	}
+}
+
+// The subscription page's links that add a subscription to an app carry its address
+// percent-encoded ({url_enc}): with the live subscriptions' path and token, each built-in
+// app's link is found as the address itself is, and an old address of the token too.
+func TestLoadSecretsFindsEncodedSubscriptionLinks(t *testing.T) {
+	st := openStore(t)
+	p := seed(t, st)
+	presets := subpage.Presets()
+	var links []string
+	for _, app := range slices.Concat(presets.IOS, presets.Android, presets.Windows, presets.MacOS, presets.Linux) {
+		if strings.Contains(app.Link, subpage.LinkURLEnc) && !slices.Contains(links, app.Link) {
+			links = append(links, app.Link)
+		}
+	}
+	if len(links) == 0 {
+		t.Fatal("no built-in app's link takes the address percent-encoded")
+	}
+	address := "https://panel.example.com:8443/" + p.subPath + "/" + p.subToken
+	for _, link := range links {
+		deep := strings.NewReplacer(subpage.LinkURLEnc, url.QueryEscape(address), subpage.LinkName, url.QueryEscape("Мой VPN")).Replace(link)
+		if f := loadAndScan(t, st, deep); f == nil || f.Kind != credscan.KindSubscriptionLink {
+			t.Errorf("%s: finding %+v", link, f)
+		}
+	}
+	old := "clash://install-config?url=" + url.QueryEscape("https://old.example.com/sub/"+p.subToken)
+	if f := loadAndScan(t, st, old); f == nil || f.Kind != credscan.KindSubscriptionToken {
+		t.Errorf("an old address: finding %+v", f)
+	}
+}
+
+// loadAndScan loads the panel's secrets for v and scans it with them.
+func loadAndScan(t *testing.T, st *store.Store, v any) *credscan.Finding {
+	t.Helper()
+	s, err := credscan.LoadSecrets(context.Background(), st.Q, v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return credscan.Scan(v, s)
+}
+
+// Secrets loaded for a whole value know nothing of a word the load stopped short of: a part
+// scanned on its own is refused as too large, as the whole is, rather than passed. So is a
+// value they were never loaded for; one within the load passes.
+func TestScanRefusesWhatTheLoadDidNotRead(t *testing.T) {
+	st := openStore(t)
+	p := seed(t, st)
+	notes := make([]any, credscan.MaxLookups)
+	for i := range notes {
+		notes[i] = fmt.Sprintf("word%012d", i)
+	}
+	form := map[string]any{"a_notes": notes, "b_link": "https://old.example.com/sub/" + p.subToken}
+	s, err := credscan.LoadSecrets(context.Background(), st.Q, form)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f := credscan.Scan(form, s); f == nil || f.Kind != credscan.KindTooLarge || f.Path != "b_link" {
+		t.Fatalf("the whole: %+v", f)
+	}
+	for name, v := range map[string]any{"the part past the load": form["b_link"], "another value": "ссылка: " + secure.Token(24)} {
+		if f := credscan.Scan(v, s); f == nil || f.Kind != credscan.KindTooLarge {
+			t.Errorf("%s: finding %+v, want %s", name, f, credscan.KindTooLarge)
+		}
+	}
+	if f := credscan.Scan(form["a_notes"], s); f != nil {
+		t.Fatalf("the part the load read: %+v", f)
+	}
+}
+
+// A sweep over many values asks about their words in statements of MaxLookups words, never in
+// one of them all, and finds a secret whichever statement read it.
+func TestLoadSecretsAsksInBatches(t *testing.T) {
+	st := openStore(t)
+	p := seed(t, st)
+	var mu sync.Mutex
+	statements := 0
+	traced, err := storetest.WithFault(context.Background(), st, func(string) error {
+		mu.Lock()
+		defer mu.Unlock()
+		statements++
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { traced.Close() })
+	const perValue = 8000
+	values := make([]any, 3)
+	for v := range values {
+		words := make([]any, perValue)
+		for i := range words {
+			words[i] = fmt.Sprintf("value%d-word%08d", v, i)
+		}
+		values[v] = words
+	}
+	values[2].([]any)[perValue-1] = p.subToken
+	s, err := credscan.LoadSecrets(context.Background(), traced.Q, values...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (len(values)*perValue + credscan.MaxLookups - 1) / credscan.MaxLookups; statements != want {
+		t.Fatalf("%d statements, want %d", statements, want)
+	}
+	if f := credscan.Scan(values[2], s); f == nil || f.Kind != credscan.KindSubscriptionToken {
+		t.Fatalf("finding %+v", f)
 	}
 }
 
