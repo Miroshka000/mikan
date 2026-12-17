@@ -9,6 +9,7 @@
   },
   "scripts": {
     "start": "node bot.ts",
-    "dry-run": "node bot.ts --dry-run"
+    "dry-run": "node bot.ts --dry-run",
+    "test": "node --test \"test/*.test.ts\""
   }
 }

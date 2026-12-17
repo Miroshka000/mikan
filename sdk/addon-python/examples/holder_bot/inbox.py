@@ -23,6 +23,7 @@ class Inbox:
         self._control_handlers = {
             "configure": control.configure,
             "check": control.check,
+            "settings.changed": control.settings_changed,
             "grant.changed": control.grant_changed,
             "lifecycle.migrate": control.migrate,
             "stop": control.stop,

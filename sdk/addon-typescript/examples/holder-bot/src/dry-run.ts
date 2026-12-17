@@ -44,7 +44,7 @@ function scenario(ctx: BotContext): [string, () => Promise<void>][] {
     ["Button «buy» → payment method choice", () => handleUpdate(ctx, callback(2, "buy:month"))],
     ["Method chosen → invoice via billing:invoice and a pay_url button", () => handleUpdate(ctx, callback(3, "pay:month:yookassa"))],
     ["Button «my link» → {{mikan:sub_link:<user>}} placeholder", () => handleUpdate(ctx, callback(4, "link:1042"))],
-    ["inbox: bot.notice payment.paid → subscriber, staff chat and a fresh menu; configure; check", () => new InboxWorker(ctx).pollOnce(never)],
+    ["inbox: bot.notice payment.paid → subscriber, staff chat and a fresh menu; configure; check; settings.changed → settings read again", () => new InboxWorker(ctx).pollOnce(never)],
   ];
 }
 
@@ -85,7 +85,7 @@ function cannedAnswer(req: HttpRequest): unknown {
   const botMethod = /\/bot[^/]+\/(\w+)$/.exec(req.url)?.[1];
   if (botMethod) return botAnswer(botMethod);
   if (path === "/api/v1/addon/session") return HANDSHAKE;
-  if (path === "/api/v1/addon/settings") return { settings: { welcome_text: "Здравствуйте!", post_payments: true, status_url: "https://status.example.com" } };
+  if (path === "/api/v1/addon/settings") return { values: { welcome_text: "Здравствуйте!", post_payments: true, status_url: "https://status.example.com" }, secrets: {}, rev: 1, verified: "ok" };
   if (path === "/api/v1/bot/chats") return { items: [{ id: -1001234567890, type: "supergroup", title: "Персонал", thread_id: 12 }], next_cursor: null };
   if (path.endsWith("/invoices")) return { id: "inv_1", pay_url: "https://yoomoney.ru/checkout/payments/v2/contract?orderId=demo" };
   if (path.startsWith("/api/v1/accounts/")) return ACCOUNT_VIEW;
@@ -154,4 +154,5 @@ const INBOX_ITEMS = [
   },
   { id: "ctl_1", lease: "l_ctl1", lane: "control", kind: "configure", body: { settings: { welcome_text: "Привет!", staff_chat: 42 } } },
   { id: "ctl_2", lease: "l_ctl2", lane: "control", kind: "check", body: {} },
+  { id: "ctl_3", lease: "l_ctl3", lane: "control", kind: "settings.changed", body: { rev: 2 } },
 ];

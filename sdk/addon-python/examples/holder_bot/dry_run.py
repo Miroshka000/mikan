@@ -27,7 +27,8 @@ def run() -> int:
     app.prepare()
     _say("one round of getUpdates: /start after binding, buy, pay, link")
     app.updates.run_once()
-    _say("two rounds of the inbox: configure with a payment notice, then check")
+    _say("three rounds of the inbox: configure with a payment notice, check, then settings.changed")
+    app.inbox.run_once()
     app.inbox.run_once()
     app.inbox.run_once()
     _say(f"done: {transport.count} requests, none sent")
@@ -154,7 +155,8 @@ def _updates() -> list[dict]:
 
 
 def _inbox_rounds() -> list[dict]:
-    # The control lane has one item in flight (see the addons-v3/runtime docs), so check comes in the next poll.
+    # The control lane has one item in flight (see the addons-v3/runtime docs), so check and
+    # settings.changed come in the next polls; the latter makes the holder read the settings again.
     notice = {"type": "payment.paid", "tg_id": 5550123, "user": 1042,
               "account": "acc_Q5TZ2M4K7W3C9R1B6N0D", "interaction": "itx_9Zx",
               "tariff_id": 3, "state": "active", "expires_at": "2027-01-20T19:40:07Z",
@@ -165,5 +167,7 @@ def _inbox_rounds() -> list[dict]:
                                        "status_url": "http://insecure.example"},
                           "secrets_set": []}}
     check = {"id": "chk_1", "lease": "l_c2", "lane": "control", "kind": "check", "deadline_ms": 30000, "body": {}}
+    changed = {"id": "set_2", "lease": "l_c3", "lane": "control", "kind": "settings.changed", "deadline_ms": 30000,
+               "body": {"rev": 2}}
     event = {"id": 81240, "lease": "l_e1", "lane": "events", "kind": "bot.notice", "body": notice}
-    return [{"items": [configure, event]}, {"items": [check]}]
+    return [{"items": [configure, event]}, {"items": [check]}, {"items": [changed]}]

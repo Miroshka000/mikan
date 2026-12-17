@@ -1,4 +1,4 @@
-"""The control lane: configure, check, grant.changed, stop (see the addons-v3/runtime docs)."""
+"""The control lane: configure, check, settings.changed, grant.changed, stop (see the addons-v3/runtime docs)."""
 
 import logging
 from urllib.parse import urlsplit
@@ -37,6 +37,11 @@ class ControlHandler:
             problems.append(_problem("staff_posts", "no_chat", texts.CHECK_NO_CHATS))
             status = "warn" if status == "ok" else status
         return {"status": status, "problems": problems}
+
+    def settings_changed(self, _body: dict) -> dict:
+        # Every save comes here, forced and unchecked ones too: work with what the panel saved.
+        self._settings.reload()
+        return {}
 
     def grant_changed(self, _body: dict) -> dict:
         # A chat was granted or revoked, or a scope changed: re-read what the grant opens.

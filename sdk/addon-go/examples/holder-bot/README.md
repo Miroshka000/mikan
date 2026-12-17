@@ -14,7 +14,7 @@
 | Итог привязки | подписчик прислал код или адрес подписки, панель привязала её сама и положила итог в `mikan.link` апдейта `/start` | [бот](https://miroshka000.github.io/mikan/addons-v3/bot/) |
 | Уведомления | элементы `bot.notice` полосы `events` (`bot:notices`): текст собирается из переменных панели, курсор двигает `ack` | [бот](https://miroshka000.github.io/mikan/addons-v3/bot/), [рантайм](https://miroshka000.github.io/mikan/addons-v3/runtime/) |
 | Пост в чат персонала | после `payment.paid` пишет в чаты из `GET /api/v1/bot/chats` (`bot:chats`), без плейсхолдеров подписчика | [бот](https://miroshka000.github.io/mikan/addons-v3/bot/) |
-| Настройки | поля `settings` в манифесте; `configure` и `check` в полосе `control`; «Проверить» открывает страницу статуса через egress-прокси | [манифест](https://miroshka000.github.io/mikan/addons-v3/manifest/), [рантайм](https://miroshka000.github.io/mikan/addons-v3/runtime/), [прокси](https://miroshka000.github.io/mikan/addons-v3/proxy/) |
+| Настройки | поля `settings` в манифесте; `configure` и `check` в полосе `control`; сохранённые значения бот перечитывает по `settings.changed`, а значения из `configure` только проверяет; «Проверить» открывает страницу статуса через egress-прокси | [манифест](https://miroshka000.github.io/mikan/addons-v3/manifest/), [рантайм](https://miroshka000.github.io/mikan/addons-v3/runtime/), [прокси](https://miroshka000.github.io/mikan/addons-v3/proxy/) |
 
 Рантайм:
 - bootstrap `mab_` из файла меняется на `mat_` в `POST /api/v1/addon/session`; токен обновляется на 2/3 срока, одновременно идёт только одно рукопожатие ([рантайм](https://miroshka000.github.io/mikan/addons-v3/runtime/));
@@ -35,6 +35,7 @@
 | `inbox.go`, `control.go` | опрос полос, `ack`, ответы на элементы |
 | `telegram.go`, `updates.go`, `menu.go`, `account.go` | прокси Bot API, апдейты, меню, счёт, ссылка |
 | `notices.go`, `staff.go`, `settings.go`, `egress.go` | уведомления, чат персонала, настройки, egress |
+| `settings_test.go` | тесты настроек против заглушки панели: `configure` и `settings.changed` |
 
 ## Окружение и файлы
 
@@ -50,10 +51,11 @@
 
 ## Запуск
 
-Проверить сборку и посмотреть план запросов без сети и без файлов:
+Проверить сборку, посмотреть план запросов и прогнать тесты без сети и без файлов:
 
 ```sh
 go run . --dry-run
+go test ./...
 ```
 
 После беты v3, в контейнере: соберите образ, впишите digest в `runtime.digest`, подпишите манифест (`mikan-addon sign`) и поставьте аддон. Хост сам положит файлы и переменные.
