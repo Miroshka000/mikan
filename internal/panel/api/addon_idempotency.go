@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
@@ -69,22 +70,22 @@ func (h *handlers) addonIdempotent(ctx huma.Context, next func(huma.Context), p 
 	if done {
 		return
 	}
-	rec := &answerRecorder{humaContext: ctx, body: bytes.NewReader(body)}
+	outside := new(atomic.Bool)
+	rec := &answerRecorder{humaContext: huma.WithValue(ctx, keyOutsideWork, outside), body: bytes.NewReader(body)}
 	next(rec)
 	h.addonKeep(ctx, call, rec)
-	h.addonRefundRefusal(ctx, rec.Status(), spent)
+	if !outside.Load() {
+		h.addonRefundRefusal(ctx, rec.Status(), spent)
+	}
 }
 
-// keptOnRefusal are the units whose operations work outside the panel before they can refuse:
-// a node check's first probe may have run when the measuring service answers the second with
-// 429, so its unit stays spent.
-var keptOnRefusal = []string{"node_checks"}
-
-// refundable is what of spent a refusal gives back: all but keptOnRefusal.
-func refundable(spent []v3auth.BudgetSpend) []v3auth.BudgetSpend {
-	return slices.DeleteFunc(slices.Clone(spent), func(s v3auth.BudgetSpend) bool {
-		return slices.Contains(keptOnRefusal, spec.Budgets[s.Budget].Unit)
-	})
+// startOutsideWork says that the handler starts work outside the panel (a probe of a node, a
+// geo lookup): a refusal after it, such as the measuring service's 429 on a second probe, is no
+// call that did nothing, so its units stay spent. Outside an addon's call it does nothing.
+func startOutsideWork(ctx context.Context) {
+	if started, ok := ctx.Value(keyOutsideWork).(*atomic.Bool); ok {
+		started.Store(true)
+	}
 }
 
 // addonRefundRefusal gives back what a call spent when it was refused (4xx, huma's 422 of the
@@ -92,11 +93,7 @@ func refundable(spent []v3auth.BudgetSpend) []v3auth.BudgetSpend {
 // context may be gone with the client; the refund is made all the same. A refund the database
 // fails to record leaves the units spent: the journal says so.
 func (h *handlers) addonRefundRefusal(ctx huma.Context, status int, spent []v3auth.BudgetSpend) {
-	if status < http.StatusBadRequest || status >= http.StatusInternalServerError {
-		return
-	}
-	spent = refundable(spent)
-	if len(spent) == 0 {
+	if status < http.StatusBadRequest || status >= http.StatusInternalServerError || len(spent) == 0 {
 		return
 	}
 	bg := context.WithoutCancel(ctx.Context())

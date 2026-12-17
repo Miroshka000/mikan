@@ -1,12 +1,15 @@
 package api
 
 import (
+	"context"
 	"maps"
+	"net/http"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
+	"github.com/danielgtaylor/huma/v2"
 
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
@@ -51,17 +54,27 @@ func TestAddonSpendsCountersOnly(t *testing.T) {
 	}
 }
 
-// A refusal gives back every unit but a node check's, whose first probe may have run.
-func TestRefundableKeepsNodeChecks(t *testing.T) {
-	spent := []v3auth.BudgetSpend{
-		{Scope: "nodes.check:run", Budget: "checks_per_day", Amount: 1},
-		{Scope: "users:write", Budget: "changes_per_day", Amount: 1},
+// A refusal before any work outside the panel gives the unit back; one after the handler
+// started such work (a node's probe) keeps it, the same key paying again on a retry.
+func TestAddonRefusalRefundsUnlessWorkStarted(t *testing.T) {
+	w := newAddonWorld(t)
+	authz := []string{"Authorization", bearerAccess + testAccess}
+	patch := func(key string) addonAnswer {
+		return call(w.addon, http.MethodPatch, "/api/v1/users/7", `{"name":"a"}`, append(authz, idempotencyHeader, key)...)
 	}
-	got := refundable(spent)
-	if len(got) != 1 || got[0].Budget != "changes_per_day" {
-		t.Fatalf("refundable = %+v, want changes_per_day alone", got)
+	used := func() int64 { return w.budgets.used["users:write changes_per_day"] }
+	w.updateUser = func(context.Context) error { return huma.Error409Conflict("nothing_started") }
+	expect(t, "refused before any work", patch("r1"), http.StatusConflict, "nothing_started")
+	if used() != 0 {
+		t.Fatalf("used %d after a refusal before any work, want 0", used())
 	}
-	if len(spent) != 2 || spent[0].Budget != "checks_per_day" {
-		t.Fatal("refundable changed what it was given")
+	w.updateUser = func(ctx context.Context) error {
+		startOutsideWork(ctx)
+		return huma.Error429TooManyRequests("probe_limited")
 	}
+	expect(t, "refused past a probe", patch("r2"), http.StatusTooManyRequests, "probe_limited")
+	if used() != 1 {
+		t.Fatalf("used %d after a refusal past a probe, want 1", used())
+	}
+	startOutsideWork(context.Background()) // outside an addon's call: nothing to flag, no panic
 }

@@ -140,6 +140,9 @@ type addonWorld struct {
 	objects     *fakeObjects
 	budgets     *fakeBudgets
 	runs        int // actions the handlers ran
+	// updateUser, if set, is what update-user does before it answers: a refusal it returns
+	// is the handler's.
+	updateUser func(ctx context.Context) error
 }
 
 type userPathInput struct {
@@ -183,7 +186,14 @@ func newAddonWorld(t *testing.T) *addonWorld {
 	huma.Register(api, huma.Operation{OperationID: "get-user", Method: http.MethodGet, Path: "/api/v1/users/{id}"},
 		func(context.Context, *userPathInput) (*okOutput, error) { return ok(), nil })
 	huma.Register(api, huma.Operation{OperationID: "update-user", Method: http.MethodPatch, Path: "/api/v1/users/{id}"},
-		func(context.Context, *userPatchInput) (*okOutput, error) { return ok(), nil })
+		func(ctx context.Context, _ *userPatchInput) (*okOutput, error) {
+			if w.updateUser != nil {
+				if err := w.updateUser(ctx); err != nil {
+					return nil, err
+				}
+			}
+			return ok(), nil
+		})
 	huma.Register(api, huma.Operation{OperationID: "extend-user", Method: http.MethodPost, Path: "/api/v1/users/{id}/extend"},
 		func(context.Context, *userPathInput) (*okOutput, error) { return ok(), nil })
 	huma.Register(api, huma.Operation{OperationID: "get-account", Method: http.MethodGet, Path: "/api/v1/accounts/{account}"},

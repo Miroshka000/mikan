@@ -128,6 +128,7 @@ func (h *handlers) checkNode(ctx context.Context, in *nodeIDInput) (*checkOutput
 	if h.d.Nodes == nil {
 		return nil, huma.Error409Conflict("nodes_disabled")
 	}
+	startOutsideWork(ctx)
 	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
 	local := n.Address == ""
@@ -597,6 +598,7 @@ func (h *handlers) checkNodeRussia(ctx context.Context, in *nodeIDInput) (*russi
 	for i, p := range ports {
 		nums[i] = p.Port
 	}
+	startOutsideWork(ctx)
 	res, err := h.d.Reach.CheckTCP(ctx, host, nums)
 	if err != nil {
 		return nil, h.reachErr(err, "node", n.ID)
@@ -642,6 +644,7 @@ func (h *handlers) checkReach(ctx context.Context, in *reachInput) (*reachOutput
 		}
 	}
 	ports := slices.Compact(slices.Sorted(slices.Values(in.Body.Ports)))
+	startOutsideWork(ctx)
 	res, err := h.d.Reach.CheckTCP(ctx, host, ports)
 	if err != nil {
 		return nil, h.reachErr(err, "host", host)

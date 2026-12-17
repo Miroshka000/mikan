@@ -44,6 +44,7 @@ func (h *handlers) checkNodeRegions(ctx context.Context, in *nodeIDInput) (*regi
 	if h.d.Nodes == nil {
 		return nil, huma.Error502BadGateway("node_unavailable")
 	}
+	startOutsideWork(ctx)
 	res, err := h.d.Nodes.ServiceRegions(ctx, in.ID)
 	if err != nil {
 		var ne *nodeapi.Error
@@ -115,6 +116,7 @@ func (h *handlers) geo(ctx context.Context, host string) (ipgeo.GeoCheck, error)
 			return ipgeo.GeoCheck{}, fieldErr("body.host", "geo_dns")
 		}
 	}
+	startOutsideWork(ctx)
 	res, err := h.d.Geo.Lookup(ctx, addr)
 	switch {
 	case errors.Is(err, ipgeo.ErrHost):
