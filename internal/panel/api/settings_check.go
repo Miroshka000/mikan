@@ -6,6 +6,8 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -44,8 +46,9 @@ func mayPatchSettings(ctx context.Context, b *patchSettingsBody) error {
 }
 
 // checkSettings checks the body's values: their form, what they mean for the subscriptions,
-// then, if all that passed, the names in public DNS. The details are the fields refused.
-func (h *handlers) checkSettings(ctx context.Context, b *patchSettingsBody) ([]error, error) {
+// then, if all that passed, the names of the address the body leaves, prev being the one
+// saved, in public DNS too. The details are the fields refused.
+func (h *handlers) checkSettings(ctx context.Context, prev settings.Address, b *patchSettingsBody) ([]error, error) {
 	details, err := h.checkSettingsForm(ctx, b)
 	if err != nil {
 		return nil, err
@@ -59,7 +62,7 @@ func (h *handlers) checkSettings(ctx context.Context, b *patchSettingsBody) ([]e
 	if err != nil {
 		return nil, err
 	}
-	return h.checkSettingsNames(ctx, b, append(details, sub...))
+	return h.checkSettingsNames(ctx, prev, b, append(details, sub...))
 }
 
 // checkSettingsForm checks the access to payments, the addresses and the devices' rules.
@@ -83,16 +86,29 @@ func (h *handlers) checkSettingsForm(ctx context.Context, b *patchSettingsBody) 
 			details = append(details, fieldDetail("body.link_reissue."+fe.Field, fe.Code, nil))
 		}
 	}
+	return append(details, domainsForm(b)...), nil
+}
+
+// domainsForm checks the form of the domains the body gives: the panel's, and the
+// subscriptions' and the addons', each a name of its own a CA certifies apart from the panel's.
+func domainsForm(b *patchSettingsBody) []error {
+	var out []error
 	if b.Domain != nil && *b.Domain != "" && !hostname.Valid(*b.Domain) {
-		details = append(details, fieldDetail("body.domain", "domain_invalid", nil))
+		out = append(out, fieldDetail("body.domain", "domain_invalid", nil))
 	}
-	// The subscription domain is a name of its own: a CA certifies it apart from the panel's.
-	if b.SubDomain != nil {
-		if d := strings.TrimSpace(*b.SubDomain); d != "" && (!hostname.Name(d) || hostname.Reserved(d)) {
-			details = append(details, fieldDetail("body.sub_domain", "sub_domain_invalid", nil))
-		}
+	if b.SubDomain != nil && !extraNameForm(strings.TrimSpace(*b.SubDomain)) {
+		out = append(out, fieldDetail("body.sub_domain", "sub_domain_invalid", nil))
 	}
-	return details, nil
+	if b.AddonsDomain != nil && !extraNameForm(settings.FormerName(*b.AddonsDomain)) {
+		out = append(out, fieldDetail("body.addons_domain", "addons_domain_invalid", nil))
+	}
+	return out
+}
+
+// extraNameForm says whether name will do as a name of the panel's besides its own: none,
+// or a DNS name a CA certifies, never an address.
+func extraNameForm(name string) bool {
+	return name == "" || hostname.Name(name) && !hostname.Reserved(name)
 }
 
 // checkPaymentAccess checks the access to payments the body sets, cfg (nil when it sets
@@ -245,52 +261,75 @@ func (h *handlers) checkGroupsAndRules(ctx context.Context, b *patchSettingsBody
 	return details, nil
 }
 
-// checkSettingsNames checks that the domains lead to this server, once the cheap checks
-// passed (no details yet): it asks public DNS.
-func (h *handlers) checkSettingsNames(ctx context.Context, b *patchSettingsBody, details []error) ([]error, error) {
-	// The domain must lead to this server: checked when it or the server's address changes.
-	if (b.Domain != nil || b.PublicHost != nil) && len(details) == 0 {
-		d, err := h.checkDomainHere(ctx, b)
-		if err != nil {
+// checkSettingsNames checks the names of the address the request leaves (prev is the one
+// saved), once the cheap checks passed (no details yet): that each is a name of its own and
+// leads to this server, which asks public DNS. The first name refused is the one said.
+func (h *handlers) checkSettingsNames(ctx context.Context, prev settings.Address, b *patchSettingsBody, details []error) ([]error, error) {
+	domain := b.Domain != nil || b.PublicHost != nil
+	sub := domain || b.SubDomain != nil || b.SubExternal != nil
+	addons := domain || b.SubDomain != nil || b.AddonsDomain != nil
+	if len(details) > 0 || !sub && !addons {
+		return details, nil
+	}
+	next := nextAddress(prev, b)
+	var d *huma.ErrorDetail
+	if domain {
+		d = h.checkDomainHere(ctx, prev, next)
+	}
+	if d == nil && sub {
+		d = h.checkSubDomain(ctx, prev, next)
+	}
+	if d == nil && addons {
+		var err error
+		if d, err = h.checkAddonsDomain(ctx, prev, next, b); err != nil {
 			return nil, err
-		}
-		if d != nil {
-			details = append(details, d)
 		}
 	}
-	if (b.SubDomain != nil || b.SubExternal != nil || b.PublicHost != nil || b.Domain != nil) && len(details) == 0 {
-		ds, err := h.checkSubDomain(ctx, b)
-		if err != nil {
-			return nil, err
-		}
-		for _, d := range ds {
-			details = append(details, d)
-		}
+	if d != nil {
+		details = append(details, d)
 	}
 	return details, nil
 }
 
+// nextAddress is the panel's address as the request leaves it: prev with what the body
+// changes, in the form it is saved in.
+func nextAddress(prev settings.Address, b *patchSettingsBody) settings.Address {
+	next := prev
+	trimmed := func(dst, v *string) {
+		if v != nil {
+			*dst = strings.TrimSpace(*v)
+		}
+	}
+	trimmed(&next.Domain, b.Domain)
+	trimmed(&next.PublicHost, b.PublicHost)
+	trimmed(&next.SubDomain, b.SubDomain)
+	if b.AddonsDomain != nil {
+		next.AddonsDomain = settings.FormerName(*b.AddonsDomain)
+	}
+	if b.SubExternal != nil {
+		next.SubExternal = *b.SubExternal
+	}
+	if b.SubPort != nil {
+		next.SubPort = *b.SubPort
+	}
+	return next
+}
+
 // checkDomainHere checks the panel's domain, new or on a new address of the server, leads to
 // the server.
-func (h *handlers) checkDomainHere(ctx context.Context, b *patchSettingsBody) (*huma.ErrorDetail, error) {
-	cur, err := h.d.Settings.String(ctx, settings.KeyDomain)
-	if err != nil {
-		return nil, err
+func (h *handlers) checkDomainHere(ctx context.Context, prev, next settings.Address) *huma.ErrorDetail {
+	if next.Domain == "" || strings.EqualFold(next.Domain, prev.Domain) && !addressMoved(prev, next) {
+		return nil
 	}
-	dom := cur
-	if b.Domain != nil {
-		dom = strings.TrimSpace(*b.Domain)
-	}
-	if dom == "" || (dom == cur && b.PublicHost == nil) {
-		return nil, nil
-	}
-	var host string
-	if b.PublicHost != nil {
-		host = strings.TrimSpace(*b.PublicHost)
-	} else if host, err = h.d.Settings.String(ctx, settings.KeyPublicHost); err != nil {
-		return nil, err
-	}
-	return h.domainHere(ctx, "body.domain", dom, dnscheck.Own(host)), nil
+	return h.domainHere(ctx, "body.domain", next.Domain, dnscheck.Own(next.PublicHost))
+}
+
+// addressMoved says whether the server's address changes from prev to next: each name of the
+// panel's has to lead to the new one. A body that repeats the saved address, as the card of
+// the service sends it with every save, moves nothing, and public DNS is not asked again
+// about names that did not change.
+func addressMoved(prev, next settings.Address) bool {
+	return !strings.EqualFold(prev.PublicHost, next.PublicHost)
 }
 
 // checkRules checks the rules against the groups next they will meet: the body's rules, their
@@ -476,37 +515,51 @@ func (h *handlers) checkCA(ctx context.Context, ca, email, kid, hmac *string) ([
 }
 
 // stageNewNames gets the certificates of the names a change of the address brings ready
-// before it is saved: the panel's new name (its domain, or its address without one) and the
-// new subscription domain. A name that cannot have one yet is a field's error, with the
-// code of the CA's refusal as its value; cert_ordering when the order is still running.
+// before it is saved: the panel's new name (its domain, or its address without one), the new
+// subscription domain and the new addons' domain. Each has a manager of its own: they are
+// ordered side by side, so the request waits renewWait at most, well within the server's
+// write timeout. A name that cannot have one yet is a field's error, with the code of the
+// CA's refusal as its value; cert_ordering when the order is still running.
 func (h *handlers) stageNewNames(ctx context.Context, prev settings.Address, b *patchSettingsBody) []error {
-	next := prev
-	if b.Domain != nil {
-		next.Domain = strings.TrimSpace(*b.Domain)
+	names := h.newNames(prev, nextAddress(prev, b), b)
+	staged := make([]acme.Staged, len(names))
+	var wg sync.WaitGroup
+	for i, n := range names {
+		wg.Go(func() { staged[i] = n.stage(ctx, n.name, renewWait) })
 	}
-	if b.PublicHost != nil {
-		next.PublicHost = strings.TrimSpace(*b.PublicHost)
-	}
-	if b.SubExternal != nil {
-		next.SubExternal = *b.SubExternal
-	}
-	if b.SubDomain != nil {
-		next.SubDomain = strings.TrimSpace(*b.SubDomain)
-	}
+	wg.Wait()
 	var out []error
-	field := "body.domain"
-	if b.Domain == nil {
-		field = "body.public_host"
-	}
-	if h.d.StageCert != nil && next.Identifier() != "" && !strings.EqualFold(prev.Identifier(), next.Identifier()) {
-		if d := stagedDetail(field, h.d.StageCert(ctx, next.Identifier(), renewWait)); d != nil {
+	for i, n := range names {
+		if d := stagedDetail(n.field, staged[i]); d != nil {
 			out = append(out, d)
 		}
+	}
+	return out
+}
+
+// newName is a name a change of the address brings that has to have its certificate first:
+// the field its refusal goes to, and the manager's Stage that gets the certificate ready.
+type newName struct {
+	field, name string
+	stage       func(ctx context.Context, id string, wait time.Duration) acme.Staged
+}
+
+// newNames are the names the change from prev to next brings, which a CA certifies before
+// they are saved: those whose manager runs.
+func (h *handlers) newNames(prev, next settings.Address, b *patchSettingsBody) []newName {
+	var out []newName
+	if h.d.StageCert != nil && next.Identifier() != "" && !strings.EqualFold(prev.Identifier(), next.Identifier()) {
+		field := "body.domain"
+		if b.Domain == nil {
+			field = "body.public_host"
+		}
+		out = append(out, newName{field, next.Identifier(), h.d.StageCert})
 	}
 	if h.d.StageSubCert != nil && !next.SubExternal && next.SubDomain != "" && (prev.SubExternal || !strings.EqualFold(prev.SubDomain, next.SubDomain)) {
-		if d := stagedDetail("body.sub_domain", h.d.StageSubCert(ctx, next.SubDomain, renewWait)); d != nil {
-			out = append(out, d)
-		}
+		out = append(out, newName{"body.sub_domain", next.SubDomain, h.d.StageSubCert})
+	}
+	if h.d.StageAddonsCert != nil && next.AddonsDomain != "" && !strings.EqualFold(prev.AddonsDomain, next.AddonsDomain) {
+		out = append(out, newName{"body.addons_domain", next.AddonsDomain, h.d.StageAddonsCert})
 	}
 	return out
 }

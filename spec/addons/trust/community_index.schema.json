@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://getmikan.dev/spec/addons/3/trust/community_index.schema.json",
+  "title": "Mikan community registry root v3",
+  "description": "index.v3.json of the community registry (§2.4): signed with the registry key in the context \"mikan community index v3\\n\" on every run of its job, at most 1 MiB, expires at most 7 days ahead (trust.yaml). The registry has no separate freshness. Parsed strictly.",
+  "$comment": "Rules in code: seq never goes back and an equal seq comes only with the same bytes; a ref that comes twice in addons refuses the whole root, so no reader picks one of the two; the tier is the source's, not this field's: verified counts as community until phase 4 (§2.5); getmikan and the other reserved ns are refused; a ref drops out of the root only by a maintainer's PR, and a ref that drops out of a fresh verified root is revoked (§2.7). Its revocations act on installations from the registry and from third-party sources.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "seq", "expires", "addons"],
+  "properties": {
+    "format": {"const": 3},
+    "seq": {"$ref": "#/$defs/seq"},
+    "expires": {"$ref": "#/$defs/time"},
+    "addons": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ref", "tier", "doc", "doc_sha256", "summary"],
+        "properties": {
+          "ref": {"$ref": "#/$defs/ref"},
+          "tier": {"enum": ["community", "verified"]},
+          "doc": {"$ref": "#/$defs/docName"},
+          "doc_sha256": {"$ref": "#/$defs/sha256hex"},
+          "summary": {"$ref": "#/$defs/summary"}
+        }
+      }
+    },
+    "revoked_keys": {"type": "array", "items": {"$ref": "#/$defs/revokedKey"}},
+    "revoked_refs": {"type": "array", "items": {"$ref": "#/$defs/revokedRef"}}
+  },
+
+  "$defs": {
+    "seq": {"type": "integer", "minimum": 1, "maximum": 9007199254740991, "description": "grows with every publication of the document; the highest seen is kept"},
+    "time": {"type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z$", "description": "RFC 3339 in UTC, whole seconds"},
+    "fingerprint": {"type": "string", "pattern": "^SHA256:[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]$", "description": "SHA256: and base64 without padding of sha256 over the 32 raw key bytes"},
+    "sha256hex": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "ref": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,38}/[a-z][a-z0-9-]{1,31}$", "description": "<ns>/<name> (§2.1)"},
+    "docName": {"type": "string", "pattern": "^addon\\.[a-z0-9][a-z0-9-]{1,38}\\.[a-z][a-z0-9-]{1,31}\\.json$", "description": "addon.<ns>.<name>.json, relative to the root's address"},
+    "reason": {"type": "string", "minLength": 1, "maxLength": 500},
+    "semver": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?(\\+[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$",
+      "maxLength": 64
+    },
+    "lang": {"type": "string", "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$"},
+    "i18n": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 32,
+      "propertyNames": {"$ref": "#/$defs/lang"},
+      "additionalProperties": {"type": "string", "minLength": 1, "maxLength": 2000}
+    },
+    "i18nRequired": {
+      "$comment": "by language, at least ru or en (§3.2)",
+      "allOf": [{"$ref": "#/$defs/i18n"}],
+      "anyOf": [{"required": ["ru"]}, {"required": ["en"]}]
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "description", "version"],
+      "properties": {
+        "name": {"$ref": "#/$defs/i18nRequired"},
+        "description": {"$ref": "#/$defs/i18nRequired"},
+        "version": {"$ref": "#/$defs/semver"}
+      },
+      "description": "what a list of addons shows without reading the docs: the name and description of the latest version"
+    },
+    "revokedKey": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fp", "reason", "at"],
+      "properties": {"fp": {"$ref": "#/$defs/fingerprint"}, "reason": {"$ref": "#/$defs/reason"}, "at": {"$ref": "#/$defs/time"}}
+    },
+    "revokedRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref", "reason", "at"],
+      "properties": {"ref": {"$ref": "#/$defs/ref"}, "reason": {"$ref": "#/$defs/reason"}, "at": {"$ref": "#/$defs/time"}},
+      "description": "a whole addon revoked: installations are suspended with reason revoked"
+    }
+  },
+
+  "examples": [
+    {
+      "format": 3,
+      "seq": 1077,
+      "expires": "2026-12-24T03:17:00Z",
+      "addons": [
+        {"ref": "acme/referrals", "tier": "community",
+         "doc": "addon.acme.referrals.json", "doc_sha256": "d7ef439aa3f39f7666889e73ccd87aac53f6d7bf5bfac16fb75bdd9e8a90962d",
+         "summary": {"name": {"ru": "Рефералы", "en": "Referrals"},
+                     "description": {"ru": "Дни за приглашённых друзей", "en": "Days for invited friends"}, "version": "1.4.0"}}
+      ],
+      "revoked_refs": [{"ref": "evil/stealer", "reason": "sends subscription links away", "at": "2026-12-15T08:00:00Z"}]
+    }
+  ]
+}

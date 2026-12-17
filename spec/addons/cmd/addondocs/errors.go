@@ -45,6 +45,9 @@ func errorRow(name string, e addonspec.ErrorCode) []string {
 	if e.Value != "" {
 		todo += "<br>В `errors[0].value`: " + code(e.Value) + "."
 	}
+	for _, v := range e.Values.Keys {
+		todo += "<br>" + code(v) + ": " + ct(e.Values.Items[v]["ru"])
+	}
 	if len(e.Headers) > 0 {
 		todo += "<br>Заголовки: " + codes(e.Headers) + "."
 	}

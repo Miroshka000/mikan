@@ -1,10 +1,13 @@
--- name: GetAddonInstallV3 :one
--- Only protocol 3 runs: a stopped installation of v1 or v2 that step 10 kept is not found.
-SELECT i.iid, i.ref, i.version, i.tier,
-  g.rev AS grant_rev, g.state AS grant_state, g.digest AS grant_digest,
+-- name: GetAddonInstallV3 :many
+-- An installation with the slots of its grant, a row a slot, or one row without a slot when it
+-- has no grant. Only protocol 3 runs: a stopped installation of v1 or v2 that step 10 kept is
+-- not found.
+SELECT i.iid, i.ref, i.version, i.tier, i.state, i.state_reason, i.source_kind, i.source_id, i.manifest_sha256,
+  g.slot, g.rev AS grant_rev, g.state AS grant_state, g.suspend_reason, g.suspended_at, g.digest AS grant_digest,
+  g.manifest_sha256 AS grant_manifest_sha256, g.consent_sha256,
   COALESCE(g.permissions::TEXT, '{}')::TEXT AS permissions,
-  COALESCE(g.segments::TEXT, '{}')::TEXT AS segments, g.contacts_window_days,
-  g.approved_by, g.dev_mode
+  COALESCE(g.segments::TEXT, '{}')::TEXT AS segments, g.contacts_window_days, g.denied_optional,
+  COALESCE(g.inactive::TEXT, '[]')::TEXT AS inactive, g.events, g.ui_bundle, g.approved_by, g.dev_until
 FROM addon_installs i
 LEFT JOIN addon_grants_v3 g ON g.iid = i.iid
 WHERE i.iid = $1 AND i.protocol = 3;
@@ -105,6 +108,49 @@ WHERE expires_at <= sqlc.arg(now)::BIGINT AND (iid, kind, object_id, source) IN 
   SELECT a.iid, a.kind, a.object_id, a.source FROM addon_object_access a
   WHERE a.expires_at IS NOT NULL AND a.expires_at <= sqlc.arg(now)::BIGINT
   LIMIT sqlc.arg(batch)::INT);
+
+-- name: PruneRemovedAddonKV :execrows
+-- The KV of installations removed before (§9.4: kept 30 days), a batch at a time. The rows of
+-- the installations go after it (PruneRemovedAddonInstalls): another installation that takes a
+-- freed iid finds none of the KV of the one before. A batch passes over an installation whose
+-- row a transaction holds and holds the rows of the others until it ends: the pair taking its
+-- row back (v3store.RemovedKeep) gets the KV whole or none of it.
+DELETE FROM addon_kv
+WHERE (addon_id, key) IN (
+  SELECT k.addon_id, k.key FROM addon_installs i
+  JOIN addon_kv k ON k.addon_id = i.iid
+  WHERE i.removed_at <= sqlc.arg(before)::BIGINT
+  LIMIT sqlc.arg(batch)::INT
+  FOR SHARE OF i SKIP LOCKED);
+
+-- name: PruneRemovedAddonInstalls :execrows
+-- Installations removed before whose KV is gone, with what refers to them (ON DELETE CASCADE):
+-- the handles of their accounts above all. One taken back meanwhile has no removed_at, and one
+-- a transaction holds waits for the next round.
+DELETE FROM addon_installs
+WHERE removed_at <= sqlc.arg(before)::BIGINT AND iid IN (
+  SELECT i.iid FROM addon_installs i
+  WHERE i.removed_at <= sqlc.arg(before)::BIGINT
+    AND NOT EXISTS (SELECT 1 FROM addon_kv k WHERE k.addon_id = i.iid)
+  LIMIT sqlc.arg(batch)::INT
+  FOR UPDATE SKIP LOCKED);
+
+-- name: PruneAddonManifests :execrows
+-- Unsigned manifests, the admin's own of local/<name>, that no installation and no slot of a
+-- grant refers to. A signed one stays for good: a version is the bytes the panel first took
+-- signed, and a rollback to it long after its update has to meet them
+-- (addon_manifests_signed_version). A table that comes to refer to manifests joins the
+-- conditions: its foreign key would refuse the batch rather than lose a row. A manifest a
+-- transaction holds waits for the next round: an installation locks the one it takes again
+-- before it refers to it.
+DELETE FROM addon_manifests
+WHERE sha256 IN (
+  SELECT m.sha256 FROM addon_manifests m
+  WHERE m.publisher_fp = ''
+    AND NOT EXISTS (SELECT 1 FROM addon_installs i WHERE i.manifest_sha256 = m.sha256)
+    AND NOT EXISTS (SELECT 1 FROM addon_grants_v3 g WHERE g.manifest_sha256 = m.sha256)
+  LIMIT sqlc.arg(batch)::INT
+  FOR UPDATE SKIP LOCKED);
 
 -- name: SpendAddonBudget :execrows
 -- No row written: the amount would pass the limit, on the first spending of the window too.

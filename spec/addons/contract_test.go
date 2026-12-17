@@ -497,6 +497,12 @@ func TestBudgetsAreDeclared(t *testing.T) {
 	}
 }
 
+// errorWhere are the surfaces errors.yaml says a code is answered on.
+var errorWhere = []string{"addon_api", "handshake", "bot_proxy", "messages", "install", "admin", "ui_bundle", "legacy"}
+
+// errorValueName is what a value of a closed list is named like.
+var errorValueName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+
 func TestErrors(t *testing.T) {
 	c := load(t)
 	seen := map[string]bool{}
@@ -513,6 +519,10 @@ func TestErrors(t *testing.T) {
 		if e.Text["ru"] == "" || e.Text["en"] == "" || e.Hint["ru"] == "" || e.Hint["en"] == "" {
 			t.Errorf("errors.yaml %s: text and hint need ru and en", code)
 		}
+		if len(e.Where) == 0 || slices.ContainsFunc(e.Where, func(w string) bool { return !slices.Contains(errorWhere, w) }) {
+			t.Errorf("errors.yaml %s: where %v is not within %v", code, e.Where, errorWhere)
+		}
+		checkErrorValues(t, code, e)
 	}
 	bm := c.BotMethods
 	refs := []string{}
@@ -528,6 +538,30 @@ func TestErrors(t *testing.T) {
 		if !seen[r] {
 			t.Errorf("bot_methods.yaml: error %q is not in errors.yaml", r)
 		}
+	}
+}
+
+// checkErrorValues: a closed list of values belongs to a code that carries a value, and each
+// value is a name with its meaning in both languages.
+func checkErrorValues(t *testing.T, code string, e ErrorCode) {
+	t.Helper()
+	if len(e.Values.Keys) > 0 && e.Value == "" {
+		t.Errorf("errors.yaml %s: values without value", code)
+	}
+	for _, v := range e.Values.Keys {
+		if text := e.Values.Items[v]; !errorValueName.MatchString(v) || text["ru"] == "" || text["en"] == "" {
+			t.Errorf("errors.yaml %s values.%s: a name and ru and en", code, v)
+		}
+	}
+}
+
+// The reasons of grant_suspended are the ones the grant's states rest on (§4.9, §11.4); the
+// panel, the SDK and the admin's card read them from here.
+func TestGrantSuspendedReasons(t *testing.T) {
+	e, ok := load(t).Errors.Errors.Get("grant_suspended")
+	want := []string{"admin", "emergency_stop", "revoked", "key_revoked", "outdated", "dev_mode"}
+	if !ok || e.Value != "reason" || !slices.Equal(e.Values.Keys, want) {
+		t.Errorf("grant_suspended values %v, want %v", e.Values.Keys, want)
 	}
 }
 
@@ -706,6 +740,46 @@ func TestAddonAPIOperations(t *testing.T) {
 			if op.Ru == "" {
 				t.Errorf("%s: no ru text", where)
 			}
+			checkProtocolOperation(t, where, op)
 		}
+	}
+}
+
+// checkProtocolOperation: rate is empty or protocol; a call of the protocol is the addon's own
+// (no scope, no interaction, no key) and the contract shows what it answers, as an SDK is
+// written against that answer alone.
+func checkProtocolOperation(t *testing.T, where string, op AddonAPIOperation) {
+	t.Helper()
+	if op.Rate != "" && op.Rate != RateProtocol {
+		t.Errorf("%s: rate %q", where, op.Rate)
+	}
+	if op.Rate != RateProtocol {
+		return
+	}
+	if op.Scope != "" || op.Interaction != "" || op.Idempotency != "" {
+		t.Errorf("%s: a protocol call with a scope, an interaction or a key", where)
+	}
+	if op.Response.Kind == 0 && op.Status == 0 {
+		t.Errorf("%s: a protocol call without a response or a status", where)
+	}
+}
+
+// The handshake, the inbox, the settings and the status report are the protocol's calls: they
+// count in rps and not in mutations, or a poll and an answer would eat the addon's changes.
+// The list is pinned: a call marked protocol leaves the limit of changes, so adding one is a
+// decision, not a side effect of an edit.
+func TestProtocolOperations(t *testing.T) {
+	c := load(t)
+	var protocol []string
+	for _, a := range c.AddonAPI.Areas {
+		for _, op := range a.Operations {
+			if op.Rate == RateProtocol {
+				protocol = append(protocol, op.Op)
+			}
+		}
+	}
+	want := []string{"create-addon-session", "poll-addon-inbox", "answer-addon-inbox", "extend-addon-inbox", "ack-addon-inbox", "get-addon-settings", "report-addon-status"}
+	if !slices.Equal(protocol, want) {
+		t.Errorf("protocol calls %v, want %v", protocol, want)
 	}
 }

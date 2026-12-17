@@ -111,7 +111,8 @@ func TestMarketplaceAsksTheHostFirst(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := l.h.st.Q.PutAddonValue(ctx, db.PutAddonValueParams{AddonID: "telegram", Key: "k", Value: []byte("v"), Version: 1, UpdatedAt: 1}); err != nil {
+	if err := l.h.st.Q.PutAddonValues(ctx, db.PutAddonValuesParams{AddonID: "telegram", Keys: []string{"k"}, Vals: [][]byte{[]byte("v")},
+		Versions: []int64{1}, Expires: []int64{0}, UpdatedAt: 1}); err != nil {
 		t.Fatal(err)
 	}
 	if err := l.h.st.Q.AckAddonEvents(ctx, db.AckAddonEventsParams{AddonID: "telegram", LastID: 1, UpdatedAt: 1}); err != nil {

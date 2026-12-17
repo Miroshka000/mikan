@@ -52,9 +52,8 @@ func (h *handlers) addonIdempotent(ctx huma.Context, next func(huma.Context), p 
 		h.addonRefuse(ctx, decisionProblem(addonauth.Decision{Code: addonauth.CodeScopeDenied, Status: http.StatusForbidden, Value: mark.Scope}, addonLang(ctx)), 0)
 		return
 	}
-	body, err := io.ReadAll(io.LimitReader(ctx.BodyReader(), addonBodyMax+1))
-	if err != nil || len(body) > addonBodyMax {
-		_ = huma.WriteErr(h.api, ctx, http.StatusRequestEntityTooLarge, "body_too_large")
+	body, ok := h.readAddonBody(ctx, addonBodyMax)
+	if !ok {
 		return
 	}
 	key := ctx.Header(idempotencyHeader)
@@ -77,6 +76,23 @@ func (h *handlers) addonIdempotent(ctx huma.Context, next func(huma.Context), p 
 	if !outside.Load() {
 		h.addonRefundRefusal(ctx, rec.Status(), spent)
 	}
+}
+
+// readAddonBody reads the body of an addon's request, no more than limit: one byte past it is
+// answered 413 body_too_large, a body that could not be read 400. false: the request is
+// answered.
+func (h *handlers) readAddonBody(ctx huma.Context, limit int64) ([]byte, bool) {
+	body, err := io.ReadAll(io.LimitReader(ctx.BodyReader(), limit+1))
+	switch {
+	case err != nil:
+		h.d.Log.Debug("addon body not read", "op", ctx.Operation().OperationID, "err", err)
+		_ = huma.WriteErr(h.api, ctx, http.StatusBadRequest, "the body could not be read")
+		return nil, false
+	case int64(len(body)) > limit:
+		_ = huma.WriteErr(h.api, ctx, http.StatusRequestEntityTooLarge, "body_too_large")
+		return nil, false
+	}
+	return body, true
 }
 
 // markOutsideWork says that the call's work went outside the panel (a probe of a node, a

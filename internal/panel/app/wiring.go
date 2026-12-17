@@ -86,7 +86,7 @@ func newWiring(st *store.Store, o Options) *wiring {
 		deps: api.Deps{
 			Version: o.Version, Store: st, Settings: set, Sessions: p.sessions,
 			IPLimit: p.ipLimit, UserLimit: p.userLimit, TOTP: auth.NewTOTPGuard(),
-			TrustProxy: o.TrustProxy, Log: o.Log, Now: o.Now, Pool: pool, LocalNodeOff: o.LocalNodeOff,
+			TrustProxy: o.TrustProxy, Log: o.Log, Now: o.Now, Pool: pool, LocalNodeOff: o.LocalNodeOff, AddonsV3: o.AddonsV3,
 		},
 		subBase:      subBaseOf(set, set.SubEndpoint),
 		panelSubBase: subBaseOf(set, set.PanelSubEndpoint),
@@ -218,12 +218,15 @@ func (w *wiring) domain() {
 	deps.Balancer = domain.NewBalancer(w.st, o.Now, o.Log)
 }
 
-// certs wires the certificates: the panel's, the nodes' and their checks.
+// certs wires the certificates: the panel's, the addons' domain's, the nodes' and their checks.
 func (w *wiring) certs() {
 	o, p, deps := w.o, w.p, &w.deps
 	if o.Certs != nil {
 		deps.Cert, deps.RenewCert, deps.RenewCertNow = o.Certs.Status, o.Certs.Renew, o.Certs.RenewNow
 		deps.SetCert, deps.ClearCert = o.Certs.SetCustom, o.Certs.ClearCustom
+	}
+	if o.AddonsCerts != nil {
+		deps.AddonsCert = o.AddonsCerts.Status
 	}
 	if o.NodesACME != nil {
 		deps.RenewNodeCert, deps.WakeNodeCerts = o.NodesACME.Renew, o.NodesACME.Wake
@@ -384,8 +387,8 @@ func (w *wiring) subPreviews() {
 // address wires what hangs on the panel's address: it follows the address, whoever changed it.
 func (w *wiring) address() {
 	o, p, deps := w.o, w.p, &w.deps
-	p.address = &addressFollower{set: w.set, formers: o.Formers, certs: o.Certs, subCerts: o.SubCerts, names: o.Names, nodes: p.Nodes,
-		inbounds: deps.Inbounds, gateway: p.Gateway, log: o.Log, now: o.Now}
+	p.address = &addressFollower{set: w.set, formers: o.Formers, certs: o.Certs, subCerts: o.SubCerts, addonsCerts: o.AddonsCerts, names: o.Names,
+		nodes: p.Nodes, inbounds: deps.Inbounds, gateway: p.Gateway, log: o.Log, now: o.Now}
 	deps.AddressChanged = func(ctx context.Context) {
 		if err := p.address.Check(ctx); err != nil {
 			o.Log.Warn("address: not followed", "err", err)
@@ -396,6 +399,9 @@ func (w *wiring) address() {
 	}
 	if o.SubCerts != nil {
 		deps.StageSubCert = o.SubCerts.Stage
+	}
+	if o.AddonsCerts != nil {
+		deps.StageAddonsCert = o.AddonsCerts.Stage
 	}
 	if o.Formers != nil {
 		deps.Formers = o.Formers.Status

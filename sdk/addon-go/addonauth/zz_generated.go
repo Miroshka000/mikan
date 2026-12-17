@@ -31,35 +31,50 @@ const (
 )
 
 const (
+	CodeAddonRevoked           Code = "addon_revoked"
+	CodeAddonTimeout           Code = "addon_timeout"
+	CodeAddonUnavailable       Code = "addon_unavailable"
 	CodeAdminCredentialRefused Code = "admin_credential_refused"
 	CodeAPIUnsupported         Code = "api_unsupported"
+	CodeBodyTooLarge           Code = "body_too_large"
 	CodeBootstrapInvalid       Code = "bootstrap_invalid"
 	CodeBotMethodDenied        Code = "bot_method_denied"
 	CodeBudgetExhausted        Code = "budget_exhausted"
 	CodeBundleInvalid          Code = "bundle_invalid"
+	CodeCatalogStale           Code = "catalog_stale"
 	CodeChatDenied             Code = "chat_denied"
 	CodeChatNotOwned           Code = "chat_not_owned"
 	CodeConfirmationPending    Code = "confirmation_pending"
 	CodeEpochStale             Code = "epoch_stale"
 	CodeGrantDigest            Code = "grant_digest"
 	CodeGrantSuspended         Code = "grant_suspended"
+	CodeHolderTaken            Code = "holder_taken"
 	CodeHostOutdated           Code = "host_outdated"
 	CodeIdempotencyInProgress  Code = "idempotency_in_progress"
 	CodeIdempotencyMismatch    Code = "idempotency_mismatch"
 	CodeIdempotencyRequired    Code = "idempotency_required"
 	CodeInteractionExpired     Code = "interaction_expired"
 	CodeInteractionRequired    Code = "interaction_required"
+	CodeKVAnswerFull           Code = "kv_answer_full"
 	CodeKVQuotaExceeded        Code = "kv_quota_exceeded"
 	CodeKVValueTooLarge        Code = "kv_value_too_large"
 	CodeKVVersionMismatch      Code = "kv_version_mismatch"
+	CodeLeaseNotExtendable     Code = "lease_not_extendable"
+	CodeLeaseUnknown           Code = "lease_unknown"
 	CodeLinkHostDenied         Code = "link_host_denied"
+	CodeManifestInvalid        Code = "manifest_invalid"
+	CodeManifestSignature      Code = "manifest_signature"
 	CodeMessageTooLong         Code = "message_too_long"
 	CodeNotApproved            Code = "not_approved"
+	CodeNsReserved             Code = "ns_reserved"
 	CodeObjectDenied           Code = "object_denied"
 	CodePanelOutdated          Code = "panel_outdated"
 	CodePermissionsChanged     Code = "permissions_changed"
 	CodePlaceholderDenied      Code = "placeholder_denied"
+	CodeProblemsInvalid        Code = "problems_invalid"
 	CodeProtocolRemoved        Code = "protocol_removed"
+	CodePublisherMismatch      Code = "publisher_mismatch"
+	CodePublisherRevoked       Code = "publisher_revoked"
 	CodeRateLimited            Code = "rate_limited"
 	CodeScopeDenied            Code = "scope_denied"
 	CodeScopeNever             Code = "scope_never"
@@ -68,40 +83,56 @@ const (
 	CodeTokenExpired           Code = "token_expired"
 	CodeTOTPRequired           Code = "totp_required"
 	CodeUnauthorized           Code = "unauthorized"
+	CodeVersionUnsafe          Code = "version_unsafe"
 	CodeWrongListener          Code = "wrong_listener"
 )
 
 // errorStatus is the HTTP status of each code of errors.yaml.
 var errorStatus = map[Code]int{
+	CodeAddonRevoked:           409,
+	CodeAddonTimeout:           504,
+	CodeAddonUnavailable:       503,
 	CodeAdminCredentialRefused: 403,
 	CodeAPIUnsupported:         426,
+	CodeBodyTooLarge:           413,
 	CodeBootstrapInvalid:       401,
 	CodeBotMethodDenied:        403,
 	CodeBudgetExhausted:        429,
 	CodeBundleInvalid:          422,
+	CodeCatalogStale:           503,
 	CodeChatDenied:             403,
 	CodeChatNotOwned:           400,
 	CodeConfirmationPending:    202,
 	CodeEpochStale:             409,
 	CodeGrantDigest:            403,
 	CodeGrantSuspended:         403,
+	CodeHolderTaken:            409,
 	CodeHostOutdated:           409,
 	CodeIdempotencyInProgress:  409,
 	CodeIdempotencyMismatch:    422,
 	CodeIdempotencyRequired:    428,
 	CodeInteractionExpired:     403,
 	CodeInteractionRequired:    403,
+	CodeKVAnswerFull:           413,
 	CodeKVQuotaExceeded:        507,
 	CodeKVValueTooLarge:        413,
 	CodeKVVersionMismatch:      412,
+	CodeLeaseNotExtendable:     409,
+	CodeLeaseUnknown:           404,
 	CodeLinkHostDenied:         403,
+	CodeManifestInvalid:        422,
+	CodeManifestSignature:      403,
 	CodeMessageTooLong:         400,
 	CodeNotApproved:            403,
+	CodeNsReserved:             403,
 	CodeObjectDenied:           403,
 	CodePanelOutdated:          409,
 	CodePermissionsChanged:     409,
 	CodePlaceholderDenied:      403,
+	CodeProblemsInvalid:        422,
 	CodeProtocolRemoved:        410,
+	CodePublisherMismatch:      409,
+	CodePublisherRevoked:       409,
 	CodeRateLimited:            429,
 	CodeScopeDenied:            403,
 	CodeScopeNever:             403,
@@ -110,6 +141,7 @@ var errorStatus = map[Code]int{
 	CodeTokenExpired:           401,
 	CodeTOTPRequired:           403,
 	CodeUnauthorized:           401,
+	CodeVersionUnsafe:          409,
 	CodeWrongListener:          401,
 }
 
@@ -1216,6 +1248,11 @@ var operations = map[string]operationRule{
 		path:   "/api/v1/addons/{id}/ui",
 		never:  "platform",
 	},
+	"get-addon-settings": {
+		method:    "GET",
+		path:      "/api/v1/addon/settings",
+		addonOnly: true,
+	},
 	"get-addon-storage": {
 		method: "GET",
 		path:   "/api/v1/addon-storage",
@@ -1983,6 +2020,11 @@ var operations = map[string]operationRule{
 		path:      "/api/v1/addon/kv/{key}",
 		addonOnly: true,
 	},
+	"put-addon-ui-bundle": {
+		method:    "PUT",
+		path:      "/api/v1/addon/ui/bundle",
+		addonOnly: true,
+	},
 	"put-app-report-settings": {
 		method: "PUT",
 		path:   "/api/v1/settings/app-reports",
@@ -2138,6 +2180,17 @@ var operations = map[string]operationRule{
 		method: "POST",
 		path:   "/api/v1/settings/sub-certificate/renew",
 		never:  "node_keys",
+	},
+	"report-addon-status": {
+		method:    "POST",
+		path:      "/api/v1/addon/status",
+		addonOnly: true,
+	},
+	"request-addon-grant": {
+		method:      "POST",
+		path:        "/api/v1/addon/grant/requests",
+		idempotency: true,
+		addonOnly:   true,
 	},
 	"request-update": {
 		method: "POST",

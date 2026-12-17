@@ -31,6 +31,14 @@ func (b *bot) controlReply(ctx context.Context, item inboxItem) itemReply {
 		return itemReply{OK: true, Result: result}
 	case "check":
 		return itemReply{OK: true, Result: b.check(ctx)}
+	case "settings.changed":
+		// Every save comes here, forced and unchecked ones too: the values in
+		// GET /api/v1/addon/settings are the ones to work with.
+		if err := b.reloadSettings(ctx); err != nil {
+			b.log.Warn("settings reload failed", "err", err)
+			return itemReply{OK: false, Error: &itemError{Code: "reload_failed", Retry: true}}
+		}
+		return itemReply{OK: true}
 	case "grant.changed":
 		// A chat granted or revoked on the addon page arrives here (the addons-v3/bot docs).
 		if err := b.chats.reload(ctx, b.panel); err != nil {

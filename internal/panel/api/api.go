@@ -68,6 +68,11 @@ type Deps struct {
 	// LocalNodeOff is a panel installed without a node of its own (MIKAN_LOCAL_NODE=off): the
 	// UI is told so (local_node), and what would go to node 1 is refused (no_local_node).
 	LocalNodeOff bool
+	// AddonsV3: the panel runs the addons of protocol v3, their listener is on
+	// (MIKAN_ADDONS_LISTEN). Until they are released nothing of theirs is set up on a panel
+	// without it: the UI is told so (addons_v3), and the addons' domain is refused
+	// (addons_v3_off).
+	AddonsV3 bool
 
 	Users     *domain.Users
 	Inbounds  *domain.Inbounds
@@ -151,9 +156,13 @@ type Deps struct {
 	// SubCerts is that certificate. nil in development and tests.
 	SubDomain func(name string)
 	SubCerts  SubCerts
+	// AddonsCert is the addons' domain's certificate (acme.Manager.Status); nil in development
+	// and tests.
+	AddonsCert func() acme.Status
 	// StageCert gets the certificate for a new name of the panel ready before the name is
-	// saved (acme.Manager.Stage), StageSubCert the subscription domain's; nil in development.
-	StageCert, StageSubCert func(ctx context.Context, id string, wait time.Duration) acme.Staged
+	// saved (acme.Manager.Stage), StageSubCert the subscription domain's, StageAddonsCert the
+	// addons' domain's; nil in development.
+	StageCert, StageSubCert, StageAddonsCert func(ctx context.Context, id string, wait time.Duration) acme.Staged
 	// AddressChanged follows a change of the panel's address saved just now: the former
 	// names keep their certificates, the panel's node its self-steal site, the bot's button
 	// and the nodes follow; nil in tests.
@@ -453,6 +462,7 @@ func New(d Deps) (http.Handler, huma.API, error) {
 	h.registerAddonStorage()
 	h.registerAddonPages()
 	h.registerAddonSession()
+	h.registerAddonKV()
 	h.registerWarp()
 	h.registerCascade()
 	h.registerServerRouting()

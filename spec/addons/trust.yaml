@@ -1,0 +1,124 @@
+# Доверие v3 (§2.3–§2.7): подписи, ключи, документы каталога, реестра, источников и ротации,
+# их имена файлов, пределы и сроки. Схемы документов — trust/*.schema.json. Этот же файл со
+# схемами уходит в ассет addon-spec для маркетплейса.
+format: 1
+
+# Ed25519 over the context line and then the file's bytes as they are (§2.3). Verification is
+# strict: a key or an R of small order and a non-canonical encoding are refused, as the host's
+# verify_strict does.
+signature:
+  suffix: ".sig"                 # <file>.sig next to the file: base64 of the 64 bytes and a newline
+  key_prefix: "ed25519:"         # + base64 (std, padded) of the 44-byte SubjectPublicKeyInfo DER
+  key_spki_prefix: "302a300506032b6570032100"   # hex of the DER before the 32 raw key bytes
+  fingerprint_prefix: "SHA256:"  # + base64 without padding of sha256 over the 32 raw key bytes
+  note:
+    ru: "Подпись — Ed25519 над строкой контекста с переводом строки и затем байтами файла как есть, без канонизации. Файл подписи <файл>.sig — base64 от 64 байт подписи и перевод строки; пробелы в конце отбрасываются. Ключ — ed25519: и base64 от 44 байт SubjectPublicKeyInfo DER, любая другая форма DER отвергается. Отпечаток ключа — SHA256: и base64 без = от sha256 по 32 байтам ключа; так он показан админу и записан в отзывах. Ключи малого порядка и неканонические кодировки отвергаются"
+    en: "A signature is Ed25519 over the context line with its newline and then the file's bytes as they are, with no canonical form. The signature file <file>.sig is base64 of the 64 signature bytes and a newline; trailing spaces are dropped. A key is ed25519: and base64 of the 44-byte SubjectPublicKeyInfo DER; any other DER form is refused. A key's fingerprint is SHA256: and base64 without = of sha256 over the 32 key bytes; that is how the admin sees it and how revocations name it. Keys of small order and non-canonical encodings are refused"
+
+# Every signed document is parsed strictly before anything reads it (§2.3): at most its
+# max_bytes, UTF-8 without BOM, one JSON value and nothing after it, no repeated key and no key
+# repeated in another case, field names byte for byte, no unknown field, integers without a
+# fraction or an exponent. A root or an index whose addons repeat a ref, or in the catalog an
+# iid, is refused whole: the panel in Go and the host in Rust must not pick different entries.
+# A new shape comes only with a new format and a new file.
+strict_json:
+  ru: "Разбор строгий: не больше предела размера, UTF-8 без BOM, одно значение JSON и ничего после него, ни одного повтора ключа, в том числе в другом регистре, имена полей совпадают побайтно, неизвестных полей нет, целые без дробной части и экспоненты. Корень или индекс, где ref в addons повторяется, а у каталога и iid, отвергается целиком. Новая форма приходит только новым format и новым файлом"
+  en: "Parsing is strict: within the size limit, UTF-8 without BOM, one JSON value and nothing after it, no repeated key, also in another case, field names match byte for byte, no unknown fields, integers without a fraction or an exponent. A root or an index whose addons repeat a ref, or in the catalog an iid, is refused whole. A new shape comes only with a new format and a new file"
+
+# The tolerance for the server's clock when a document's expires or at is checked.
+clock_skew_s: 3600
+
+# Document fields:
+#   context           the signature's context line, newline included; "" when the document is
+#                     not signed itself and a hash in the document above holds it
+#   file              its name in a release, next to the catalog's or registry's root; <ns>,
+#                     <name> and <sha256> (hex) are filled in. Release assets are flat
+#   schema            its JSON Schema, from spec/addons
+#   max_bytes         its largest size
+#   expires_max_days  how far expires may be from now
+#   signer            whose key signs it
+documents:
+  manifest:
+    context: "mikan addon manifest v3\n"
+    file: "manifest.<sha256>.json"
+    schema: manifest.schema.json
+    max_bytes: 65536
+    signer: publisher
+    title: {ru: "Манифест версии", en: "Version manifest"}
+    note:
+      ru: "Автор подписывает mikan.addon.json ключом издателя. В релизе каталога или реестра манифест лежит по своему sha256, рядом его подпись manifest.<sha256>.json.sig, а документ аддона повторяет её полем manifest_sig. Неподписанным бывает только local/<имя>"
+      en: "The author signs mikan.addon.json with the publisher's key. In a catalog or registry release the manifest lies by its sha256 with the .sig next to it, and the doc of the addon repeats the signature in manifest_sig. Only local/<name> may be unsigned"
+  catalog_index:
+    context: "mikan catalog index v3\n"
+    file: "index.v3.json"
+    schema: trust/catalog_index.schema.json
+    max_bytes: 1048576
+    expires_max_days: 180
+    signer: catalog
+    title: {ru: "Корень каталога", en: "Catalog root"}
+    note:
+      ru: "Ключ каталога с ревьюером. Корень называет ключи свежести (timestamp_keys), документы аддонов с их sha256, отозванные ключи и аддоны. Каталог отзывает на всех уровнях"
+      en: "The catalog key, with a reviewer. The root names the freshness keys (timestamp_keys), the addons' docs with their sha256, the revoked keys and addons. The catalog revokes at every tier"
+  catalog_timestamp:
+    context: "mikan catalog timestamp v3\n"
+    file: "timestamp.v3.json"
+    schema: trust/catalog_timestamp.schema.json
+    max_bytes: 4096
+    expires_max_days: 7
+    signer: timestamp
+    title: {ru: "Свежесть каталога", en: "Catalog freshness"}
+    note:
+      ru: "Онлайн-ключ из timestamp_keys корня подписывает её каждый день. Она указывает на корень по seq и sha256: утёкший онлайн-ключ может только заморозить каталог, и не дольше срока корня"
+      en: "An online key of the root's timestamp_keys signs it daily. It points at the root by seq and sha256: a leaked online key can only freeze the catalog, and no longer than the root's term"
+  community_index:
+    context: "mikan community index v3\n"
+    file: "index.v3.json"
+    schema: trust/community_index.schema.json
+    max_bytes: 1048576
+    expires_max_days: 7
+    signer: registry
+    title: {ru: "Корень реестра", en: "Registry root"}
+    note:
+      ru: "Ключ реестра. Задание реестра переподписывает корень каждым прогоном, поэтому отдельной свежести нет. Реестр отзывает установки из реестра и сторонних источников"
+      en: "The registry key. The registry's job signs the root again on every run, so there is no separate freshness. The registry revokes installs from the registry and third-party sources"
+  source_index:
+    context: "mikan source index v3\n"
+    file: "index.v3.json"
+    schema: trust/source_index.schema.json
+    max_bytes: 1048576
+    expires_max_days: 30
+    signer: source
+    title: {ru: "Индекс источника", en: "Source index"}
+    note:
+      ru: "Ключ источника, закреплённый при его добавлении. Потолок — уровень community, платёжных записей нет, записи с чужим или зарезервированным ns отвергаются. Источник отзывает только свои записи"
+      en: "The source's key, pinned when the source is added. Its ceiling is the community tier, it has no payment entries, entries with another's or a reserved ns are refused. A source revokes only its own entries"
+  addon_doc:
+    context: ""
+    file: "addon.<ns>.<name>.json"
+    schema: trust/addon_doc.schema.json
+    max_bytes: 1048576
+    signer: ""
+    title: {ru: "Документ аддона", en: "Addon doc"}
+    note:
+      ru: "Своей подписи нет: целостность держит doc_sha256 записи корня. Версии с sha256 и подписью манифестов, digest образа, min_safe_version и отозванные версии. Версия, подписанная до ротации прежним ключом издателя, проверяется этим ключом, пока его не отозвали: откат на неё работает"
+      en: "No signature of its own: doc_sha256 of the root's entry holds it. The versions with the sha256 and signature of their manifests, the image digest, min_safe_version and revoked versions. A version signed before a rotation by the publisher's former key verifies with that key while it is not revoked: a rollback to it works"
+  publisher_doc:
+    context: ""
+    file: "publisher.<ns>.json"
+    schema: trust/publisher_doc.schema.json
+    max_bytes: 65536
+    signer: ""
+    title: {ru: "Документ издателя", en: "Publisher doc"}
+    note:
+      ru: "Своей подписи нет: целостность держит publisher.doc_sha256 документа аддона. Текущий ключ ns и цепочка документов ротации от первого ключа, каждый подписан ключом перед ним"
+      en: "No signature of its own: publisher.doc_sha256 of the addon doc holds it. The ns's current key and the chain of rotation documents from the first key, each signed by the key before it"
+  publisher_rotate:
+    context: "mikan publisher rotate v3\n"
+    file: "mikan.publisher.rotate.json"
+    schema: trust/publisher_rotate.schema.json
+    max_bytes: 4096
+    signer: publisher
+    title: {ru: "Ротация ключа издателя", en: "Publisher key rotation"}
+    note:
+      ru: "Старый ключ издателя подписывает новый. Панель принимает новый ключ для того же ns сама, если старый не отозван: грант и данные сохраняются. Без такого документа новый ключ — новый издатель и новая установка"
+      en: "The publisher's old key signs the new one. The panel takes the new key for the same ns by itself if the old one is not revoked: grant and data stay. Without such a document a new key is a new publisher and a new installation"

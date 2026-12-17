@@ -1,0 +1,67 @@
+# Возможности протокола (§12.2, §14.1): что умеют панель и SDK сверх самого API 3.0.
+# Рукопожатие отдаёт пересечение возможностей панели открытой фазы и возможностей из запроса
+# SDK. engines.features манифеста называет возможности панели, без которых аддон не работает:
+# если панель такой не знает или её фаза ещё не открыта, установка получает 409 panel_outdated,
+# в errors[0].value — имя возможности. Возможности хоста — отдельно, в host_features.yaml.
+format: 1
+
+# The minor of the addon API this contract describes. The panel serves it and every earlier
+# 3.x minor, as 3.x only adds (§14.2); the handshake picks the newest one both sides speak.
+addon_api: "3.0"
+
+# Entry fields:
+#   side     panel: the panel offers it, the handshake may return it and engines.features may
+#            name it; sdk: the SDK says it of itself, the panel keeps it on the install's card
+#   since    addon-api minor the name belongs to
+#   phase    phase of the release plan in which the side offers it
+#   spec     sections with the normative text
+features:
+  inbox.batch:
+    side: panel
+    since: "3.0"
+    phase: 1
+    title: {ru: "Пачки в опросе", en: "Batched polls"}
+    summary:
+      ru: "Опрос очереди отдаёт до max элементов за раз (до 100), а не по одному"
+      en: "An inbox poll returns up to max items at once (up to 100), not one at a time"
+    spec: ["§12.3"]
+
+  ui.bundle:
+    side: panel
+    since: "3.0"
+    phase: 1
+    title: {ru: "Бандл страниц", en: "Page bundle"}
+    summary:
+      ru: "Панель принимает бандл страниц PUT /api/v1/addon/ui/bundle и сама отдаёт его файлы кадру админки"
+      en: "The panel takes the page bundle with PUT /api/v1/addon/ui/bundle and serves its files to the admin's frame itself"
+    spec: ["§8.6", "§12.2"]
+
+  kv.batch:
+    side: panel
+    since: "3.0"
+    phase: 1
+    title: {ru: "Пакеты KV", en: "KV batches"}
+    summary:
+      ru: "POST /api/v1/addon/kv-batch: до 100 операций get, put и delete одним запросом"
+      en: "POST /api/v1/addon/kv-batch: up to 100 get, put and delete operations in one request"
+    spec: ["§9.2"]
+
+  bot.router:
+    side: panel
+    since: "3.0"
+    phase: 2
+    title: {ru: "Маршрутизатор бота", en: "Bot router"}
+    summary:
+      ru: "Команды, меню, ссылки /start, кнопки и свободный текст бота приходят аддону элементами полосы interactive"
+      en: "The bot's commands, menu, /start links, buttons and free text reach the addon as items of the interactive lane"
+    spec: ["§8.1"]
+
+  relay:
+    side: sdk
+    since: "3.0"
+    phase: 1
+    title: {ru: "Relay", en: "Relay"}
+    summary:
+      ru: "Аддон работает через mikan-addon relay: элементы очереди приходят его приложению локальными HTTP-запросами"
+      en: "The addon runs behind mikan-addon relay: inbox items reach its application as local HTTP requests"
+    spec: ["§12.6"]

@@ -115,6 +115,63 @@ func TestExchangeIssuesATokenOfTheInstallation(t *testing.T) {
 	}
 }
 
+// The principal is in developer mode while the mode its grant was approved in lasts (§2.8):
+// up to dev_until and not from it on, by the session, the token and the bot's token alike, and
+// never for a grant approved outside the mode. Developer mode opens the scopes ov of a local
+// installation (addonauth.Decide).
+func TestPrincipalIsInDevModeUntilDevUntil(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		until func(now time.Time) time.Time
+		want  bool
+	}{
+		{"an hour left", func(now time.Time) time.Time { return now.Add(time.Hour) }, true},
+		{"a second left", func(now time.Time) time.Time { return now.Add(time.Second) }, true},
+		{"it ends now", func(now time.Time) time.Time { return now }, false},
+		{"it ended a second ago", func(now time.Time) time.Time { return now.Add(-time.Second) }, false},
+		{"approved outside the mode", func(time.Time) time.Time { return time.Time{} }, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.grant(func(g *v3auth.GrantRecord) {
+				g.DevUntil = c.until(f.now)
+				g.Permissions = addonauth.Grant{"bot:holder": {}}
+			})
+			s := f.session(t)
+			p, err := f.svc.Authenticate(context.Background(), s.Token, addonAddr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			bot, err := f.svc.AuthenticateBot(context.Background(), botToken, addonAddr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if s.Principal.DevMode != c.want || p.DevMode != c.want || bot.DevMode != c.want {
+				t.Errorf("developer mode of the session %t, the token %t, the bot %t; want %t", s.Principal.DevMode, p.DevMode, bot.DevMode, c.want)
+			}
+		})
+	}
+}
+
+// A token issued in developer mode does not carry it past dev_until: each request reads the
+// grant anew.
+func TestDevModeEndsUnderALiveToken(t *testing.T) {
+	f := newFixture(t)
+	f.grant(func(g *v3auth.GrantRecord) { g.DevUntil = f.now.Add(time.Minute) })
+	s := f.session(t)
+	if !s.Principal.DevMode {
+		t.Fatal("no developer mode a minute before its end")
+	}
+	f.now = f.now.Add(time.Minute)
+	p, err := f.svc.Authenticate(context.Background(), s.Token, addonAddr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.DevMode {
+		t.Error("developer mode past dev_until by a token issued before it")
+	}
+}
+
 // An IPv4 peer of a dual-stack socket comes as ::ffff:a.b.c.d: it is the same address.
 func TestTokensTakeAMappedPeer(t *testing.T) {
 	f := newFixture(t)

@@ -68,8 +68,11 @@ type postureNode struct {
 
 // posture is the installation as a preset reads it.
 type posture struct {
-	nodes     []postureNode
-	own       []string // the panel's names that serve as a REALITY site on its own node
+	nodes []postureNode
+	own   []string // the panel's names that serve as a REALITY site on its own node
+	// addons is the addons' domain ("" none): a protocol of the panel's own node on it keeps
+	// it, as a name of the panel's own, but none is given it (panelNames).
+	addons    string
 	panelPort int
 	page      string // the panel's front page, "" none
 	pagePick  string // the page for where there is none

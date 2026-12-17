@@ -51,7 +51,8 @@ func operationsPage(c *addonspec.Contract) string {
 			never++
 		}
 	}
-	p.para("Первая часть страницы — операции, которые появляются в v3 только для аддонов: аккаунт собеседника, бот, сессия, очередь, KV и алерты. Вторая — операции панели, которые есть и у админки, с областью или причиной закрытия. Полную схему запросов и ответов по гранту своей установки отдаёт `GET /api/v1/addon/openapi.json`.")
+	p.para("Первая часть страницы — операции, которые появляются в v3 только для аддонов: аккаунт собеседника, бот, сессия, очередь, настройки, KV и алерты. Вторая — операции панели, которые есть и у админки, с областью или причиной закрытия. Полную схему запросов и ответов по гранту своей установки отдаёт `GET /api/v1/addon/openapi.json`.")
+	p.para("Колонка «Считается» — в какие пределы частоты входит вызов: `rps` — все запросы установки, `mutations` — изменяющие. Вызовы самого протокола (рукопожатие, очередь, настройки, отчёт о здоровье) входят только в `rps`. Пределы — в [справочнике бюджетов](/mikan/addons-v3/reference/budgets/).")
 	addonAPI(p, c.AddonAPI)
 	p.heading("Операции панели")
 	p.para(fmt.Sprintf("Всего операций: %d. Открыты по области: %d. Закрыты для любых аддонов, включая официальные: %d. Операция без области отвечает 403 `scope_denied`, закрытая — 403 `scope_never` с причиной.", len(ops), len(ops)-never, never))
@@ -105,13 +106,22 @@ func addonAPI(p *page, f addonspec.AddonAPIFile) {
 			if op.Idempotency == "required" {
 				key = "да"
 			}
-			rows = append(rows, []string{code(op.Method + " " + op.Path), orDash(code(op.Scope)), itx, key, ct(op.Ru)})
+			rows = append(rows, []string{code(op.Method + " " + op.Path), orDash(code(op.Scope)), itx, key, counted(op), ct(op.Ru)})
 		}
-		p.table([]string{"Метод и путь", "Область", "Mikan-Interaction", "Ключ", "Что делает"}, rows)
+		p.table([]string{"Метод и путь", "Область", "Mikan-Interaction", "Ключ", "Считается", "Что делает"}, rows)
 		for _, op := range a.Operations {
 			addonAPIExample(p, op)
 		}
 	}
+}
+
+// counted names the rate limits a call counts in: every call counts in rps, a change also in
+// mutations, but not a call of the protocol itself.
+func counted(op addonspec.AddonAPIOperation) string {
+	if op.Method == "GET" || op.Rate == addonspec.RateProtocol {
+		return "`rps`"
+	}
+	return "`rps`, `mutations`"
 }
 
 func addonAPIExample(p *page, op addonspec.AddonAPIOperation) {

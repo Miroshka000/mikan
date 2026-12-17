@@ -27,15 +27,18 @@ type Address struct {
 	Domain      string `json:"domain"`
 	SubExternal bool   `json:"sub_external,omitempty"`
 	SubDomain   string `json:"sub_domain"`
-	PublicHost  string `json:"public_host"`
-	PanelPort   int    `json:"panel_port,omitempty"`
-	SubPort     int    `json:"sub_port,omitempty"`
+	// AddonsDomain is the name the addons' pages are served from (KeyAddonsDomain); "" none,
+	// as in a snapshot of KeyAddressApplied saved before the setting came.
+	AddonsDomain string `json:"addons_domain,omitempty"`
+	PublicHost   string `json:"public_host"`
+	PanelPort    int    `json:"panel_port,omitempty"`
+	SubPort      int    `json:"sub_port,omitempty"`
 }
 
 // Address is the panel's address now.
 func (s *Settings) Address(ctx context.Context) (Address, error) {
 	var a Address
-	for key, dst := range map[string]*string{KeyDomain: &a.Domain, KeySubDomain: &a.SubDomain, KeyPublicHost: &a.PublicHost} {
+	for key, dst := range map[string]*string{KeyDomain: &a.Domain, KeySubDomain: &a.SubDomain, KeyAddonsDomain: &a.AddonsDomain, KeyPublicHost: &a.PublicHost} {
 		v, err := s.String(ctx, key)
 		if err != nil {
 			return Address{}, err
@@ -64,6 +67,17 @@ func (a Address) Identifier() string {
 	return a.PublicHost
 }
 
+// AddonsName is the addons' domain the panel serves as one: none while it is the panel's own
+// name (Identifier), where the admin panel, its API and the links stay. The settings page and
+// the CLI refuse such an addons' domain; one written to the database some other way must not
+// lock the admin out.
+func (a Address) AddonsName() string {
+	if FormerName(a.AddonsDomain) == FormerName(a.Identifier()) {
+		return ""
+	}
+	return a.AddonsDomain
+}
+
 // Names are the names the panel answers at now, as FormerName writes them.
 func (a Address) Names() []string {
 	var out []string
@@ -71,7 +85,7 @@ func (a Address) Names() []string {
 	if a.SubExternal {
 		sub = ""
 	}
-	for _, n := range []string{a.Domain, sub, a.Identifier()} {
+	for _, n := range []string{a.Domain, sub, a.Identifier(), a.AddonsDomain} {
 		if n = FormerName(n); n != "" && !slices.Contains(out, n) {
 			out = append(out, n)
 		}
@@ -81,7 +95,9 @@ func (a Address) Names() []string {
 
 // Same says whether b is the same address.
 func (a Address) Same(b Address) bool {
-	return a.PanelPort == b.PanelPort && a.SubPort == b.SubPort && a.SubExternal == b.SubExternal && strings.EqualFold(a.Domain, b.Domain) && strings.EqualFold(a.SubDomain, b.SubDomain) && strings.EqualFold(a.PublicHost, b.PublicHost)
+	return a.PanelPort == b.PanelPort && a.SubPort == b.SubPort && a.SubExternal == b.SubExternal &&
+		strings.EqualFold(a.Domain, b.Domain) && strings.EqualFold(a.SubDomain, b.SubDomain) &&
+		strings.EqualFold(a.AddonsDomain, b.AddonsDomain) && strings.EqualFold(a.PublicHost, b.PublicHost)
 }
 
 // Former is a name the panel answered at before (KeyFormerDomains): its domain, or its
@@ -115,6 +131,8 @@ func (s *Settings) Formers(ctx context.Context) ([]Former, error) {
 // that gets its first domain: its links named that address. A name the panel answers at
 // again leaves them. Only names a CA certifies are kept, the newest MaxFormers. A change of
 // the address alone adds nothing: the server moved, and the address it left leads nowhere.
+// Nor does an addons' domain left behind: no link went out with it, the admin panel alone
+// loads the pages it served.
 func NextFormers(list []Former, prev, next Address, now time.Time) []Former {
 	out := slices.Clone(list)
 	add := func(name string, sub bool) {
