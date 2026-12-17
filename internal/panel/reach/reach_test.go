@@ -158,12 +158,16 @@ func TestCheckTCPRefuses(t *testing.T) {
 	}
 }
 
+// A busy check sends nothing: an addon's call refused so gets its units back.
 func TestBusy(t *testing.T) {
-	_, c, _ := newFake(t)
+	f, c, _ := newFake(t)
 	c.run.Lock()
 	defer c.run.Unlock()
 	if _, err := c.CheckTCP(context.Background(), "example.com", []int{22}); !errors.Is(err, ErrBusy) {
 		t.Fatalf("busy: %v", err)
+	}
+	if len(f.bodies) != 0 {
+		t.Fatal("the service was asked")
 	}
 }
 

@@ -2,9 +2,13 @@ package api
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"slices"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,6 +17,7 @@ import (
 
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/reach"
 )
 
 // bodyUnits are the units of windowed budgets reckoned from what a call gives, never one a
@@ -69,12 +74,49 @@ func TestAddonRefusalRefundsUnlessWorkStarted(t *testing.T) {
 		t.Fatalf("used %d after a refusal before any work, want 0", used())
 	}
 	w.updateUser = func(ctx context.Context) error {
-		startOutsideWork(ctx)
+		markOutsideWork(ctx)
 		return huma.Error429TooManyRequests("probe_limited")
 	}
 	expect(t, "refused past a probe", patch("r2"), http.StatusTooManyRequests, "probe_limited")
 	if used() != 1 {
 		t.Fatalf("used %d after a refusal past a probe, want 1", used())
 	}
-	startOutsideWork(context.Background()) // outside an addon's call: nothing to flag, no panic
+	markOutsideWork(context.Background()) // outside an addon's call: nothing to flag, no panic
+}
+
+// Reach's refusals that send nothing (a bad host, a busy lock) give the units back; a refusal
+// past a request that went out to Globalping does not.
+func TestCheckTCPMarksOnlyWorkSent(t *testing.T) {
+	release := make(chan struct{})
+	reached := make(chan struct{}, 4)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		reached <- struct{}{}
+		<-release
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer srv.Close()
+	letGo := sync.OnceFunc(func() { close(release) })
+	defer letGo()
+	h := &handlers{d: Deps{Reach: reach.New(srv.URL, srv.Client(), time.Now)}}
+	marked := func(host string, ports []int) (bool, error) {
+		flag := new(atomic.Bool)
+		_, err := h.checkTCP(context.WithValue(context.Background(), keyOutsideWork, flag), host, ports)
+		return flag.Load(), err
+	}
+	if m, err := marked("example.com", nil); m || !errors.Is(err, reach.ErrHost) {
+		t.Fatalf("no ports: marked %v, %v", m, err)
+	}
+	sent := make(chan bool, 1)
+	go func() {
+		m, _ := marked("example.com", []int{22})
+		sent <- m
+	}()
+	<-reached
+	if m, err := marked("example.org", []int{22}); m || !errors.Is(err, reach.ErrBusy) {
+		t.Fatalf("busy: marked %v, %v", m, err)
+	}
+	letGo()
+	if !<-sent {
+		t.Fatal("refused past a sent request: not marked")
+	}
 }

@@ -79,10 +79,12 @@ func (h *handlers) addonIdempotent(ctx huma.Context, next func(huma.Context), p 
 	}
 }
 
-// startOutsideWork says that the handler starts work outside the panel (a probe of a node, a
-// geo lookup): a refusal after it, such as the measuring service's 429 on a second probe, is no
-// call that did nothing, so its units stay spent. Outside an addon's call it does nothing.
-func startOutsideWork(ctx context.Context) {
+// markOutsideWork says that the call's work went outside the panel (a probe of a node, a
+// Globalping measurement, a geo lookup): a refusal after it, such as the measuring service's
+// 429 on a second probe, is no call that did nothing, so its units stay spent. A handler marks
+// it once the service has answered, unless the answer is a refusal that sent nothing (a busy
+// lock, a node too old): those units are given back. Outside an addon's call it does nothing.
+func markOutsideWork(ctx context.Context) {
 	if started, ok := ctx.Value(keyOutsideWork).(*atomic.Bool); ok {
 		started.Store(true)
 	}
