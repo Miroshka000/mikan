@@ -27,13 +27,19 @@ const expiredKeep = time.Hour
 // the window afresh.
 var budgetUseKeep = slices.Max(slices.Collect(maps.Values(v3auth.BudgetWindows))) + 24*time.Hour
 
+// removedKeep is how long a removed installation keeps its row, the key of its handles and its
+// KV (§9.4): the same publisher's key installing the same ref meanwhile takes them back.
+const removedKeep = 30 * 24 * time.Hour
+
 // Sweep deletes what the tables of addons v3 keep past its term, with the rest of the panel's
 // housekeeping (app.maintain): the answers of idempotency keys (§6.7), the windows of
 // budgets long ended (§4.6), the tokens and interactions an hour after their end (§5.1,
-// §4.7: those of a past epoch nothing else pushes out) and what an interaction or a slot
-// opened (§4.7); own has no end. A table that fails does not stop the others.
+// §4.7: those of a past epoch nothing else pushes out), what an interaction or a slot
+// opened (§4.7; own has no end), installations removed 30 days ago with their KV (§9.4) and
+// the manifests nothing refers to then. A table that fails does not stop the others, and the
+// order holds: the KV of an installation before its row, the row before its manifest.
 func Sweep(ctx context.Context, q *db.Queries, now time.Time) error {
-	at, ended := now.Unix(), now.Add(-expiredKeep).Unix()
+	at, ended, removed := now.Unix(), now.Add(-expiredKeep).Unix(), now.Add(-removedKeep).Unix()
 	return errors.Join(
 		sweep(ctx, "answers of idempotency keys", func(ctx context.Context) (int64, error) {
 			return q.PruneAddonIdempotency(ctx, db.PruneAddonIdempotencyParams{Now: at, Batch: sweepBatch})
@@ -49,6 +55,15 @@ func Sweep(ctx context.Context, q *db.Queries, now time.Time) error {
 		}),
 		sweep(ctx, "objects an interaction or a slot opened", func(ctx context.Context) (int64, error) {
 			return q.PruneAddonObjectAccess(ctx, db.PruneAddonObjectAccessParams{Now: at, Batch: sweepBatch})
+		}),
+		sweep(ctx, "KV of removed installations", func(ctx context.Context) (int64, error) {
+			return q.PruneRemovedAddonKV(ctx, db.PruneRemovedAddonKVParams{Before: removed, Batch: sweepBatch})
+		}),
+		sweep(ctx, "removed installations", func(ctx context.Context) (int64, error) {
+			return q.PruneRemovedAddonInstalls(ctx, db.PruneRemovedAddonInstallsParams{Before: removed, Batch: sweepBatch})
+		}),
+		sweep(ctx, "manifests nothing refers to", func(ctx context.Context) (int64, error) {
+			return q.PruneAddonManifests(ctx, sweepBatch)
 		}),
 	)
 }

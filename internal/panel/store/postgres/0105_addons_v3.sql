@@ -5,40 +5,106 @@
 -- step 10 moves their data. Times are unix seconds. Tokens are never stored, only the hex
 -- sha256 of the whole token, prefix included: a dump of the database lets no one in.
 
+-- The signed manifests installations are approved with, by the hex sha256 of their bytes, kept
+-- as they came (§2.3, §3.2): what the admin approved is what the host runs. sig is the
+-- publisher's ed25519 signature, none for an unsigned local one. A signed version is one set of
+-- bytes: other bytes of the same (ref, key, version) are a swapped version and refused. The
+-- sweep deletes a manifest nothing refers to.
+CREATE TABLE addon_manifests (
+  sha256       TEXT   PRIMARY KEY,
+  body         BYTEA  NOT NULL CHECK (octet_length(body) <= 65536),
+  sig          BYTEA  CHECK (octet_length(sig) = 64),
+  ref          TEXT   NOT NULL CHECK (ref ~ '^[^/]+/[^/]+$'),
+  version      TEXT   NOT NULL,
+  publisher_fp TEXT   NOT NULL DEFAULT '',
+  created_at   BIGINT NOT NULL,
+  CONSTRAINT addon_manifests_sha256 CHECK (sha256 = encode(sha256(body), 'hex')),
+  CONSTRAINT addon_manifests_signed CHECK ((sig IS NULL) = (publisher_fp = ''))
+);
+CREATE UNIQUE INDEX addon_manifests_signed_version ON addon_manifests (ref, publisher_fp, version) WHERE publisher_fp <> '';
+
 -- An installation (§2.2). iid keeps the host's id grammar; ref is publisher/name, and another
 -- publisher key with the same ref is another installation (T9). publisher_fp is empty for an
--- unsigned one. protocol 1 or 2 marks an installation step 10 found stopped; only 3 runs.
+-- unsigned one. protocol 1 or 2 marks an installation step 10 found stopped; only 3 runs, the
+-- manifest it was approved with. state is §11.4's, for the admin and the host: what an
+-- installation may do is its grant's alone. source_kind says where it came from, source_id
+-- which source an admin added. handle_key is the key of its account handles acc_… (§4.7), 32
+-- random bytes made with the first handle. A removed installation keeps its row, the key and
+-- its KV 30 days (§9.4), for the same pair (ref, publisher_fp) to take back; then the sweep
+-- deletes them.
 CREATE TABLE addon_installs (
-  iid          TEXT     PRIMARY KEY CHECK (iid ~ '^[a-z0-9-]{1,32}$'),
-  ref          TEXT     NOT NULL CHECK (ref ~ '^[^/]+/[^/]+$'),
-  publisher_fp TEXT     NOT NULL DEFAULT '',
-  tier         TEXT     NOT NULL CHECK (tier IN ('core', 'official', 'verified', 'community', 'local')),
-  protocol     SMALLINT NOT NULL CHECK (protocol IN (1, 2, 3)),
-  version      TEXT     NOT NULL,
-  digest       TEXT     NOT NULL,
-  state        TEXT     NOT NULL CHECK (state IN ('running', 'stopped')),
-  epoch        BIGINT   NOT NULL DEFAULT 0 CHECK (epoch >= 0),
-  created_at   BIGINT   NOT NULL,
-  updated_at   BIGINT   NOT NULL,
-  UNIQUE (ref, publisher_fp)
+  iid             TEXT     PRIMARY KEY CHECK (iid ~ '^[a-z0-9-]{1,32}$'),
+  ref             TEXT     NOT NULL CHECK (ref ~ '^[^/]+/[^/]+$'),
+  publisher_fp    TEXT     NOT NULL DEFAULT '',
+  tier            TEXT     NOT NULL CHECK (tier IN ('core', 'official', 'verified', 'community', 'local')),
+  protocol        SMALLINT NOT NULL CHECK (protocol IN (1, 2, 3)),
+  version         TEXT     NOT NULL,
+  digest          TEXT     NOT NULL,
+  manifest_sha256 TEXT     REFERENCES addon_manifests(sha256),
+  source_kind     TEXT     NOT NULL CHECK (source_kind IN ('catalog', 'registry', 'source', 'local')),
+  source_id       BIGINT   REFERENCES addon_sources(id) ON DELETE RESTRICT,
+  state           TEXT     NOT NULL CHECK (state IN ('pending_consent', 'installing', 'running', 'degraded', 'suspended',
+                             'stopped', 'crashloop', 'revoked', 'outdated', 'removed')),
+  state_reason    TEXT     NOT NULL DEFAULT '',
+  epoch           BIGINT   NOT NULL DEFAULT 0 CHECK (epoch >= 0),
+  handle_key      BYTEA    CHECK (octet_length(handle_key) = 32),
+  created_at      BIGINT   NOT NULL,
+  updated_at      BIGINT   NOT NULL,
+  removed_at      BIGINT,
+  UNIQUE (ref, publisher_fp),
+  CONSTRAINT addon_installs_source CHECK ((source_kind = 'source') = (source_id IS NOT NULL)),
+  CONSTRAINT addon_installs_manifest CHECK (protocol <> 3 OR manifest_sha256 IS NOT NULL),
+  CONSTRAINT addon_installs_removed CHECK ((state = 'removed') = (removed_at IS NOT NULL))
 );
+CREATE INDEX addon_installs_manifest ON addon_installs (manifest_sha256);
+CREATE INDEX addon_installs_source ON addon_installs (source_id) WHERE source_id IS NOT NULL;
+CREATE INDEX addon_installs_removed ON addon_installs (removed_at) WHERE removed_at IS NOT NULL;
 
--- What the admin approved for one build (§4.1, §4.9): read on every request, so a narrowed
--- or suspended grant holds from the next one. permissions is {scope: {objects, fields,
--- limits, lists}}: lists are the allowlist budgets (tariffs); segments {scope: predicate}.
--- The consent of step 5 writes it.
+-- What the admin approved for one build, by its digest (§4.1, §4.9): read on every request,
+-- so a narrowed or suspended grant holds from the next one, and a build that tells no digest
+-- is no grant's. The slot current is the build the installation runs; next, an update's build
+-- the host has not started yet, which its handshake makes current (§11.5): until then the
+-- build that runs keeps its own grant. permissions is {scope: {objects, fields, limits, lists,
+-- ranges}}: lists are the allowlist budgets (tariffs), ranges the range ones (price bounds by
+-- currency). segments is {scope: predicate}, and no predicate is empty: a list left empty
+-- narrows nothing (§4.1), so an empty predicate would open every subscription.
+-- denied_optional, inactive and events are what the handshake tells of the grant (§12.2);
+-- ui_bundle is the sha256 the manifest names for the bundle of its pages. dev_until ends a
+-- grant approved in the owner's developer mode (§2.8).
 CREATE TABLE addon_grants_v3 (
-  iid                  TEXT    PRIMARY KEY REFERENCES addon_installs(iid) ON DELETE CASCADE,
+  iid                  TEXT    NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
+  slot                 TEXT    NOT NULL CHECK (slot IN ('current', 'next')),
   rev                  BIGINT  NOT NULL CHECK (rev > 0),
   state                TEXT    NOT NULL CHECK (state IN ('active', 'suspended')),
-  digest               TEXT    NOT NULL,
+  suspend_reason       TEXT    NOT NULL DEFAULT '' CHECK (suspend_reason IN ('', 'admin', 'emergency_stop', 'revoked',
+                                 'key_revoked', 'outdated', 'dev_mode')),
+  suspended_at         BIGINT,
+  suspended_by         BIGINT  REFERENCES admins(id) ON DELETE SET NULL,
+  digest               TEXT    NOT NULL CHECK (digest <> ''),
+  manifest_sha256      TEXT    NOT NULL REFERENCES addon_manifests(sha256),
+  consent_sha256       TEXT    NOT NULL CHECK (consent_sha256 ~ '^[0-9a-f]{64}$'),
   permissions          JSONB   NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(permissions) = 'object'),
   segments             JSONB   NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(segments) = 'object'),
   contacts_window_days INTEGER NOT NULL DEFAULT 30 CHECK (contacts_window_days BETWEEN 1 AND 365),
+  denied_optional      TEXT[]  NOT NULL DEFAULT '{}',
+  inactive             JSONB   NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(inactive) = 'array'),
+  events               TEXT[]  NOT NULL DEFAULT '{}',
+  ui_bundle            TEXT    NOT NULL DEFAULT '' CHECK (ui_bundle = '' OR ui_bundle ~ '^sha256:[0-9a-f]{64}$'),
   approved_by          BIGINT  REFERENCES admins(id) ON DELETE SET NULL,
   approved_at          BIGINT  NOT NULL,
-  dev_mode             BOOLEAN NOT NULL DEFAULT false
+  dev_until            BIGINT,
+  PRIMARY KEY (iid, slot),
+  CONSTRAINT addon_grants_v3_suspension CHECK ((state = 'suspended') = (suspend_reason <> '')),
+  CONSTRAINT addon_grants_v3_suspended_at CHECK ((state = 'suspended') = (suspended_at IS NOT NULL)),
+  CONSTRAINT addon_grants_v3_suspended_by CHECK (state = 'suspended' OR suspended_by IS NULL),
+  -- Built-in functions only: a dump that came with a function of its own is refused at
+  -- restore (cli.checkDump), and the panel makes its own after the tables (store.Routines).
+  CONSTRAINT addon_grants_v3_segment_not_empty CHECK (
+    NOT jsonb_path_exists(segments, '$.*.type() ? (@ != "object")')
+    AND NOT jsonb_path_exists(segments, '$.* ? (!(exists(@.tariffs[*]) || exists(@.groups[*]) || exists(@.folders[*])
+      || exists(@.tags[*]) || exists(@.states[*]) || exists(@.annotations.*)))'))
 );
+CREATE INDEX addon_grants_v3_manifest ON addon_grants_v3 (manifest_sha256);
 
 -- Session tokens mat_ (§5.1): at most two live per installation and epoch, so the index
 -- leads with them; the cascade of an installation uses it too. seq is the order they were
@@ -130,13 +196,42 @@ CREATE TABLE addon_budget_use (
 );
 CREATE INDEX addon_budget_use_window ON addon_budget_use (window_start);
 
+-- What the panel knows of an installation's process (§12.2, §12.4, §12.5): the rev of the
+-- grant the addon has seen (a newer one is grant.changed for it), the version an update moves
+-- from until the addon has migrated (lifecycle.migrate) and how often that failed, its last
+-- handshake with its SDK and the features agreed, what it reported of itself (status, code,
+-- message by language), the outcome of the last check with its problems, and the code of the
+-- last refusal, for the admin's card.
+CREATE TABLE addon_runtime (
+  iid              TEXT    PRIMARY KEY REFERENCES addon_installs(iid) ON DELETE CASCADE,
+  grant_rev_seen   BIGINT  NOT NULL DEFAULT 0 CHECK (grant_rev_seen >= 0),
+  migrate_from     TEXT    NOT NULL DEFAULT '',
+  migrate_failures INTEGER NOT NULL DEFAULT 0 CHECK (migrate_failures >= 0),
+  last_session_at  BIGINT  NOT NULL DEFAULT 0,
+  sdk              TEXT    NOT NULL DEFAULT '',
+  features         TEXT[]  NOT NULL DEFAULT '{}',
+  reported_status  TEXT    NOT NULL DEFAULT '',
+  reported_code    TEXT    NOT NULL DEFAULT '',
+  reported_message JSONB   NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(reported_message) = 'object'),
+  reported_at      BIGINT  NOT NULL DEFAULT 0,
+  check_status     TEXT    NOT NULL DEFAULT '' CHECK (check_status IN ('', 'ok', 'warn', 'fail')),
+  check_problems   JSONB   NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(check_problems) = 'array'),
+  check_at         BIGINT  NOT NULL DEFAULT 0,
+  refused_code     TEXT    NOT NULL DEFAULT '',
+  refused_at       BIGINT  NOT NULL DEFAULT 0
+);
+
 -- +goose Down
-DROP TABLE addon_budget_use;
-DROP TABLE addon_idempotency;
-DROP TABLE addon_account_refs;
-DROP TABLE addon_contacts;
-DROP TABLE addon_object_access;
-DROP TABLE addon_interactions;
-DROP TABLE addon_tokens;
-DROP TABLE addon_grants_v3;
-DROP TABLE addon_installs;
+-- IF EXISTS: the file grows in place until the release, and a database an earlier form of it
+-- made goes down by this one before it comes up again.
+DROP TABLE IF EXISTS addon_runtime;
+DROP TABLE IF EXISTS addon_budget_use;
+DROP TABLE IF EXISTS addon_idempotency;
+DROP TABLE IF EXISTS addon_account_refs;
+DROP TABLE IF EXISTS addon_contacts;
+DROP TABLE IF EXISTS addon_object_access;
+DROP TABLE IF EXISTS addon_interactions;
+DROP TABLE IF EXISTS addon_tokens;
+DROP TABLE IF EXISTS addon_grants_v3;
+DROP TABLE IF EXISTS addon_installs;
+DROP TABLE IF EXISTS addon_manifests;

@@ -66,3 +66,60 @@ func TestSweepOutlastsEveryBudgetWindow(t *testing.T) {
 		}
 	}
 }
+
+// An installation removed 30 days ago goes with its KV and the handles of its accounts (§9.4),
+// a backlog of KV larger than a batch included; one removed since keeps both, as a running one
+// does. A manifest goes once nothing refers to it.
+func TestSweepRemovedInstallations(t *testing.T) {
+	st := openStore(t)
+	ctx := context.Background()
+	now := time.Unix(1_800_000_000, 0)
+	day := 24 * time.Hour
+	for iid, removed := range map[string]time.Duration{"gone": 31 * day, "recent": 29 * day, "live": 0} {
+		addInstall(t, st, iid, 3)
+		if removed > 0 {
+			exec(t, st, `UPDATE addon_installs SET state = 'removed', removed_at = $2 WHERE iid = $1`, iid, now.Add(-removed).Unix())
+		}
+		keys := 3
+		if iid == "gone" {
+			keys = 2*sweepBatch + 5
+		}
+		exec(t, st, `INSERT INTO addon_kv (addon_id, key, value, version, updated_at)
+			SELECT $1, 'k-' || n, '\x00', 1, 1 FROM generate_series(1, $2::INT) n`, iid, keys)
+		exec(t, st, `INSERT INTO addon_account_refs (iid, ref, tg_id) VALUES ($1, 'acc_' || $1, 7)`, iid)
+	}
+	stale := addManifest(t, st, "acme/live", "1.3.0")
+
+	if err := Sweep(ctx, st.Q, now); err != nil {
+		t.Fatal(err)
+	}
+	count := func(query string, args ...any) int {
+		t.Helper()
+		var n int
+		if err := st.DB.QueryRowContext(ctx, query, args...).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	for iid, want := range map[string]int{"gone": 0, "recent": 1, "live": 1} {
+		if got := count(`SELECT count(*) FROM addon_installs WHERE iid = $1`, iid); got != want {
+			t.Errorf("%s: %d rows, want %d", iid, got, want)
+		}
+		if got := count(`SELECT count(*) FROM addon_account_refs WHERE iid = $1`, iid); got != want {
+			t.Errorf("%s: %d handles, want %d", iid, got, want)
+		}
+		if got := count(`SELECT count(*) FROM addon_kv WHERE addon_id = $1`, iid); got != 3*want {
+			t.Errorf("%s: %d keys, want %d", iid, got, 3*want)
+		}
+	}
+	for sha, want := range map[string]int{
+		sha256Hex(manifestBody("acme/recent", "1.4.0")): 1, stale: 0,
+	} {
+		if got := count(`SELECT count(*) FROM addon_manifests WHERE sha256 = $1`, sha); got != want {
+			t.Errorf("manifest %s: %d rows, want %d", sha, got, want)
+		}
+	}
+	if got := count(`SELECT count(*) FROM addon_manifests WHERE ref = 'acme/gone'`); got != 0 {
+		t.Errorf("the manifest of the installation swept: %d rows", got)
+	}
+}

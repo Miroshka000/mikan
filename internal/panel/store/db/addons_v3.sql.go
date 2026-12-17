@@ -132,51 +132,98 @@ func (q *Queries) GetAddonIdempotency(ctx context.Context, arg GetAddonIdempoten
 	return i, err
 }
 
-const getAddonInstallV3 = `-- name: GetAddonInstallV3 :one
-SELECT i.iid, i.ref, i.version, i.tier,
-  g.rev AS grant_rev, g.state AS grant_state, g.digest AS grant_digest,
+const getAddonInstallV3 = `-- name: GetAddonInstallV3 :many
+SELECT i.iid, i.ref, i.version, i.tier, i.state, i.state_reason, i.source_kind, i.source_id, i.manifest_sha256,
+  g.slot, g.rev AS grant_rev, g.state AS grant_state, g.suspend_reason, g.suspended_at, g.digest AS grant_digest,
+  g.manifest_sha256 AS grant_manifest_sha256, g.consent_sha256,
   COALESCE(g.permissions::TEXT, '{}')::TEXT AS permissions,
-  COALESCE(g.segments::TEXT, '{}')::TEXT AS segments, g.contacts_window_days,
-  g.approved_by, g.dev_mode
+  COALESCE(g.segments::TEXT, '{}')::TEXT AS segments, g.contacts_window_days, g.denied_optional,
+  COALESCE(g.inactive::TEXT, '[]')::TEXT AS inactive, g.events, g.ui_bundle, g.approved_by, g.dev_until
 FROM addon_installs i
 LEFT JOIN addon_grants_v3 g ON g.iid = i.iid
 WHERE i.iid = $1 AND i.protocol = 3
 `
 
 type GetAddonInstallV3Row struct {
-	Iid                string
-	Ref                string
-	Version            string
-	Tier               string
-	GrantRev           sql.NullInt64
-	GrantState         sql.NullString
-	GrantDigest        sql.NullString
-	Permissions        string
-	Segments           string
-	ContactsWindowDays sql.NullInt32
-	ApprovedBy         sql.NullInt64
-	DevMode            sql.NullBool
+	Iid                 string
+	Ref                 string
+	Version             string
+	Tier                string
+	State               string
+	StateReason         string
+	SourceKind          string
+	SourceID            sql.NullInt64
+	ManifestSha256      sql.NullString
+	Slot                sql.NullString
+	GrantRev            sql.NullInt64
+	GrantState          sql.NullString
+	SuspendReason       sql.NullString
+	SuspendedAt         sql.NullInt64
+	GrantDigest         sql.NullString
+	GrantManifestSha256 sql.NullString
+	ConsentSha256       sql.NullString
+	Permissions         string
+	Segments            string
+	ContactsWindowDays  sql.NullInt32
+	DeniedOptional      []string
+	Inactive            string
+	Events              []string
+	UiBundle            sql.NullString
+	ApprovedBy          sql.NullInt64
+	DevUntil            sql.NullInt64
 }
 
-// Only protocol 3 runs: a stopped installation of v1 or v2 that step 10 kept is not found.
-func (q *Queries) GetAddonInstallV3(ctx context.Context, iid string) (GetAddonInstallV3Row, error) {
-	row := q.db.QueryRowContext(ctx, getAddonInstallV3, iid)
-	var i GetAddonInstallV3Row
-	err := row.Scan(
-		&i.Iid,
-		&i.Ref,
-		&i.Version,
-		&i.Tier,
-		&i.GrantRev,
-		&i.GrantState,
-		&i.GrantDigest,
-		&i.Permissions,
-		&i.Segments,
-		&i.ContactsWindowDays,
-		&i.ApprovedBy,
-		&i.DevMode,
-	)
-	return i, err
+// An installation with the slots of its grant, a row a slot, or one row without a slot when it
+// has no grant. Only protocol 3 runs: a stopped installation of v1 or v2 that step 10 kept is
+// not found.
+func (q *Queries) GetAddonInstallV3(ctx context.Context, iid string) ([]GetAddonInstallV3Row, error) {
+	rows, err := q.db.QueryContext(ctx, getAddonInstallV3, iid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetAddonInstallV3Row{}
+	for rows.Next() {
+		var i GetAddonInstallV3Row
+		if err := rows.Scan(
+			&i.Iid,
+			&i.Ref,
+			&i.Version,
+			&i.Tier,
+			&i.State,
+			&i.StateReason,
+			&i.SourceKind,
+			&i.SourceID,
+			&i.ManifestSha256,
+			&i.Slot,
+			&i.GrantRev,
+			&i.GrantState,
+			&i.SuspendReason,
+			&i.SuspendedAt,
+			&i.GrantDigest,
+			&i.GrantManifestSha256,
+			&i.ConsentSha256,
+			&i.Permissions,
+			&i.Segments,
+			&i.ContactsWindowDays,
+			pq.Array(&i.DeniedOptional),
+			&i.Inactive,
+			pq.Array(&i.Events),
+			&i.UiBundle,
+			&i.ApprovedBy,
+			&i.DevUntil,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getAddonInteraction = `-- name: GetAddonInteraction :one
@@ -388,6 +435,25 @@ func (q *Queries) PruneAddonInteractions(ctx context.Context, arg PruneAddonInte
 	return result.RowsAffected()
 }
 
+const pruneAddonManifests = `-- name: PruneAddonManifests :execrows
+DELETE FROM addon_manifests
+WHERE sha256 IN (
+  SELECT m.sha256 FROM addon_manifests m
+  WHERE NOT EXISTS (SELECT 1 FROM addon_installs i WHERE i.manifest_sha256 = m.sha256)
+    AND NOT EXISTS (SELECT 1 FROM addon_grants_v3 g WHERE g.manifest_sha256 = m.sha256)
+  LIMIT $1::INT)
+`
+
+// Manifests no installation and no slot of a grant refers to. A table that comes to refer to
+// them joins the conditions: its foreign key would refuse the batch rather than lose a row.
+func (q *Queries) PruneAddonManifests(ctx context.Context, batch int32) (int64, error) {
+	result, err := q.db.ExecContext(ctx, pruneAddonManifests, batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const pruneAddonObjectAccess = `-- name: PruneAddonObjectAccess :execrows
 DELETE FROM addon_object_access
 WHERE expires_at <= $1::BIGINT AND (iid, kind, object_id, source) IN (
@@ -425,6 +491,55 @@ type PruneAddonTokensParams struct {
 
 func (q *Queries) PruneAddonTokens(ctx context.Context, arg PruneAddonTokensParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, pruneAddonTokens, arg.Before, arg.Batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const pruneRemovedAddonInstalls = `-- name: PruneRemovedAddonInstalls :execrows
+DELETE FROM addon_installs
+WHERE removed_at <= $1::BIGINT AND iid IN (
+  SELECT i.iid FROM addon_installs i
+  WHERE i.removed_at <= $1::BIGINT
+    AND NOT EXISTS (SELECT 1 FROM addon_kv k WHERE k.addon_id = i.iid)
+  LIMIT $2::INT)
+`
+
+type PruneRemovedAddonInstallsParams struct {
+	Before int64
+	Batch  int32
+}
+
+// Installations removed before whose KV is gone, with what refers to them (ON DELETE CASCADE):
+// the handles of their accounts above all. One taken back meanwhile has no removed_at.
+func (q *Queries) PruneRemovedAddonInstalls(ctx context.Context, arg PruneRemovedAddonInstallsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, pruneRemovedAddonInstalls, arg.Before, arg.Batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const pruneRemovedAddonKV = `-- name: PruneRemovedAddonKV :execrows
+DELETE FROM addon_kv
+WHERE (addon_id, key) IN (
+  SELECT k.addon_id, k.key FROM addon_installs i
+  JOIN addon_kv k ON k.addon_id = i.iid
+  WHERE i.removed_at <= $1::BIGINT
+  LIMIT $2::INT)
+`
+
+type PruneRemovedAddonKVParams struct {
+	Before int64
+	Batch  int32
+}
+
+// The KV of installations removed before (§9.4: kept 30 days), a batch at a time. The rows of
+// the installations go after it (PruneRemovedAddonInstalls): another installation that takes a
+// freed iid finds none of the KV of the one before.
+func (q *Queries) PruneRemovedAddonKV(ctx context.Context, arg PruneRemovedAddonKVParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, pruneRemovedAddonKV, arg.Before, arg.Batch)
 	if err != nil {
 		return 0, err
 	}

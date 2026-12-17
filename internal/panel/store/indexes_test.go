@@ -29,6 +29,10 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 	if _, err := conn.ExecContext(ctx, "SET enable_seqscan=off"); err != nil {
 		t.Fatal(err)
 	}
+	const (
+		removedKV       = "DELETE FROM addon_kv WHERE (addon_id, key) IN (SELECT k.addon_id, k.key FROM addon_installs i JOIN addon_kv k ON k.addon_id = i.iid WHERE i.removed_at <= 1 LIMIT 1000)"
+		unusedManifests = "DELETE FROM addon_manifests WHERE sha256 IN (SELECT m.sha256 FROM addon_manifests m WHERE NOT EXISTS (SELECT 1 FROM addon_installs i WHERE i.manifest_sha256 = m.sha256) AND NOT EXISTS (SELECT 1 FROM addon_grants_v3 g WHERE g.manifest_sha256 = m.sha256) LIMIT 1000)"
+	)
 	for _, c := range []struct{ sql, table, index string }{
 		{"DELETE FROM traffic_hourly WHERE hour < 1", "traffic_hourly", "traffic_hourly_hour"},
 		{"DELETE FROM traffic_daily WHERE day < 1", "traffic_daily", "traffic_daily_day"},
@@ -65,6 +69,13 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		{"DELETE FROM addon_tokens WHERE expires_at <= 1 AND hash IN (SELECT t.hash FROM addon_tokens t WHERE t.expires_at <= 1 LIMIT 1000)", "addon_tokens", "addon_tokens_expires"},
 		{"DELETE FROM addon_interactions WHERE expires_at <= 1 AND hash IN (SELECT i.hash FROM addon_interactions i WHERE i.expires_at <= 1 LIMIT 1000)", "addon_interactions", "addon_interactions_iid"},
 		{"DELETE FROM addon_object_access WHERE expires_at <= 1 AND (iid, kind, object_id, source) IN (SELECT a.iid, a.kind, a.object_id, a.source FROM addon_object_access a WHERE a.expires_at IS NOT NULL AND a.expires_at <= 1 LIMIT 1000)", "addon_object_access", "addon_object_access_expires"},
+		// The same sweep takes what a removed installation keeps 30 days, then the manifests
+		// nothing refers to: each anti-join goes by the index of its foreign key.
+		{removedKV, "addon_installs", "addon_installs_removed"},
+		{removedKV, "addon_kv", "addon_kv_pkey"},
+		{"DELETE FROM addon_installs WHERE removed_at <= 1 AND iid IN (SELECT i.iid FROM addon_installs i WHERE i.removed_at <= 1 AND NOT EXISTS (SELECT 1 FROM addon_kv k WHERE k.addon_id = i.iid) LIMIT 1000)", "addon_installs", "addon_installs_removed"},
+		{unusedManifests, "addon_installs", "addon_installs_manifest"},
+		{unusedManifests, "addon_grants_v3", "addon_grants_v3_manifest"},
 	} {
 		rows, err := conn.QueryContext(ctx, "EXPLAIN "+c.sql)
 		if err != nil {

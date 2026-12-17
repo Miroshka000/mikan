@@ -28,7 +28,8 @@ type Principal struct {
 	Version string
 	Epoch   int64 // the host's epoch of the container: a token of an older one is stale
 	Tier    addonauth.Tier
-	// DevMode is the owner's developer mode for a local installation (§2.8).
+	// DevMode: the grant was approved in the owner's developer mode for a local installation,
+	// and the mode is not over (GrantRecord.DevUntil, §2.8).
 	DevMode bool
 	// Digest is the running build's; a token is bound to it and the grant must name it.
 	Digest   string
@@ -60,6 +61,14 @@ type Segment struct {
 	States  []string `json:"states,omitempty"`
 	// Annotations are x.<ns>.<key> values the subscription must carry.
 	Annotations map[string]string `json:"annotations,omitempty"`
+}
+
+// Empty: the predicate has no list with anything in it and no annotation, {} and
+// {"tariffs": []} alike. A list left empty does not narrow, so an empty predicate would open
+// every subscription: migration 0105 refuses to store one.
+func (s Segment) Empty() bool {
+	return len(s.Tariffs) == 0 && len(s.Groups) == 0 && len(s.Folders) == 0 && len(s.Tags) == 0 &&
+		len(s.States) == 0 && len(s.Annotations) == 0
 }
 
 // Actor is how the audit names the installation: "addon:<iid>", with AdminID 0 (§6.9).
