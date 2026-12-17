@@ -7,11 +7,24 @@ format: 1
 tiers: [core, official, verified, community, local]
 danger_levels: [low, sens, crit]
 
+# Why a contribution or a scope of a valid manifest is not active: the grant's inactive list
+# {point | scope, reason} the handshake returns and the consent window shows (§3.4, §12.2).
+inactive_reasons:
+  phase:
+    ru: "Панель знает этот вклад или область, но их фаза ещё не открыта: они заработают в следующих версиях панели, а включение потребует нового согласия"
+    en: "The panel knows this contribution or scope, but its phase is not open yet: it starts working in a later panel version, and turning it on takes a new consent"
+  unsupported:
+    ru: "Панель не знает этот вклад или область: в манифесте у них optional: true, поэтому установка идёт без них"
+    en: "The panel does not know this contribution or scope: the manifest marks it optional: true, so the install goes on without it"
+
 # Entry fields:
 #   since        API minor the point belongs to; phase says when the panel opens it.
 #   phase        integer, or a map when parts of the point open in different phases.
 #   section      spec section with the normative text.
-#   contributes  manifest path that declares the point (§3.4); null when there is none.
+#   contributes  manifest path that declares the point (§3.4); null when there is none. A part
+#                may name its own path instead. Every path of contributes in
+#                manifest.schema.json belongs to exactly one point or part: the panel finds
+#                the phase and the tiers of a contribution by it (a test holds them together).
 #   internal     true: not part of the public SDK or author docs.
 #   scopes       scopes the point needs; [] means none (the grant still bounds the data).
 #   danger.base  level of the contribution itself, or "scopes" when it is the max of the
@@ -72,7 +85,7 @@ points:
   events:
     since: "3.0"
     section: "7.1"
-    contributes: events
+    contributes: null   # by part: subscribe and publish open in different phases
     title: {ru: "События", en: "Events"}
     contract: "Подписка на события по группам; публикация своих событий x.<ns>.<name>.*."
     scopes: ["events.<группа>:read"]
@@ -85,8 +98,10 @@ points:
     phase: {groups: 1, x_events: 2}
     parts:
       groups:
+        contributes: events.subscribe
         contract: "Подписка на группы и типы событий панели (§7.1)."
       x_events:
+        contributes: events.publish
         contract: "Свои события x.<ns>.<name>.* со схемой и классами полей (§7.4); чтение чужих — events.x:read."
         budgets: [publish_per_min]
 
@@ -196,6 +211,24 @@ points:
       - "ручное ревью в реестре; у источников и local согласие пишет «код никто не проверял»"
       - "вместе с users:read(pii) любого охвата грант crit (К5)"
 
+  bot.links:
+    since: "3.0"
+    phase: 1
+    section: "8.3"
+    contributes: bot.links
+    title: {ru: "Ссылки в сообщениях бота", en: "Links in bot messages"}
+    contract: >-
+      Хосты, на которые аддон ставит ссылки в своих сообщениях: в тексте, в кнопках и в медиа
+      по URL. Ссылки на приложения пишутся плейсхолдером {{mikan:import:<app>}}. Хост из поля
+      настроек с x-mikan-links добавляется к списку после согласия админа (§3.3).
+    # Links matter only with a way to send: bot.holder, bot:chats or, from phase 2, bot:send.
+    scopes: []
+    danger: {base: low}
+    tiers: [core, official, verified, community, local]
+    measures:
+      - "ссылка на хост вне списка — 403 link_host_denied"
+      - "в окне согласия хосты ссылок — канал вывода: опасность гранта считается вместе с тем, что он читает"
+
   bot.chats:
     since: "3.0"
     # Phase 1 is the owner's decision of 2026-12-15 (§18, question 14), not the proposed phase 2.
@@ -277,14 +310,64 @@ points:
     contributes: ui.pages
     title: {ru: "Страницы админки", en: "Admin pages"}
     contract: >-
-      Бандл статики по sha256 из манифеста: аддон загружает tar при рукопожатии
+      Бандл статики по sha256 из манифеста: аддон загружает tar или tar в gzip при рукопожатии
       (PUT /api/v1/addon/ui/bundle), панель отдаёт файлы с https://addons.<домен>/ui/<iid>/<sha256>/
-      или по запасному пути /_a/<iid>/<sha256>/. Кадр общается с панелью мостом v3 (bridge.yaml).
+      или по запасному пути /_a/<k>/<iid>/<sha256>/, где k = HMAC(ключ панели, iid|sha256).
+      Кадр общается с панелью мостом v3 (bridge.yaml).
     scopes: []   # data comes only through the grant's scopes
     danger: {base: scopes}
     tiers: [core, official, verified, community, local]
+    # What PUT /api/v1/addon/ui/bundle takes (§8.6). sha256 is over the body as uploaded, so
+    # contributes.ui.bundle is the sha256 of the .tar or .tar.gz file itself.
+    bundle:
+      formats: [tar, tar+gzip]     # ustar or PAX; the panel tells gzip by its first bytes 1f 8b
+      body_max: 16MiB
+      unpacked_max: 32MiB          # file contents after unpacking, counted as they are read
+      # The tar stream after gunzip, counted as it is read: headers, PAX and GNU long-name
+      # records, padding and what follows the archive's end. A gzip of 16 MiB may unpack into
+      # gigabytes of headers that unpacked_max never sees; this bounds them.
+      stream_max: 48MiB
+      files_max: 1000
+      # Entries of the archive, files and directories alike: directories are no files, and
+      # the headers that only describe the next entry are bounded by stream_max.
+      entries_max: 2000
+      path_max: 256                # bytes of one path, as it is checked
+      # Each path, of a file or a directory. tar writes a directory's name with a trailing "/"
+      # (assets/): a directory's name is checked without one dir_suffix, then the entry is
+      # skipped; a file's name never ends with it. A path comes once: a repeat, also of a
+      # directory and a file of one name after the suffix is cut, refuses the bundle.
+      name: '^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$'
+      dir_suffix: "/"
+      segments_denied: [".", ".."]   # the name pattern lets them through, so they are refused apart
+      entry: index.html            # every page opens it and learns its page from the bridge's init
+      # The only extensions, matched in lower case after the last dot of the file name; any
+      # other refuses the bundle. No wasm (the frame's CSP has no wasm-unsafe-eval), xml, xhtml.
+      types:
+        html: "text/html; charset=utf-8"
+        js: "text/javascript; charset=utf-8"
+        mjs: "text/javascript; charset=utf-8"
+        css: "text/css; charset=utf-8"
+        json: "application/json"
+        map: "application/json"
+        txt: "text/plain; charset=utf-8"
+        svg: "image/svg+xml"
+        png: "image/png"
+        jpg: "image/jpeg"
+        jpeg: "image/jpeg"
+        gif: "image/gif"
+        webp: "image/webp"
+        avif: "image/avif"
+        ico: "image/x-icon"
+        woff: "font/woff"
+        woff2: "font/woff2"
+        ttf: "font/ttf"
+        otf: "font/otf"
+    parts:
+      bundle:
+        contributes: ui.bundle
+        contract: "sha256 бандла, с которым пришли страницы; правила файла — bundle выше."
     measures:
-      - "разбор tar потоком в памяти: только обычные файлы, имена [A-Za-z0-9._-]+(/…)*, до 1000 файлов и 32 МиБ, иначе 422 bundle_invalid"
+      - "разбор tar или tar в gzip потоком в памяти: только обычные файлы и каталоги, имена [A-Za-z0-9._-]+(/…)* без сегментов . и .., имя каталога — без завершающего /, повтор пути — отказ; до 1000 файлов, 2000 записей, 32 МиБ после распаковки и 48 МиБ распакованного потока tar, иначе 422 bundle_invalid"
       - "файлы хранятся по sha256 содержимого, имя из tar на файловую систему не попадает; Content-Type из закрытой таблицы, nosniff"
       - "iframe sandbox=allow-scripts, CSP sandbox с connect-src 'none', Referrer-Policy: no-referrer"
       - "порт моста только первой загрузке кадра; чужая загрузка уничтожает кадр и пишется в аудит"
@@ -449,7 +532,7 @@ points:
   subscription.transform:
     since: "3.0"
     section: "8.10"
-    contributes: transform
+    contributes: null   # by part; transform.formats is subscription.format
     title: {ru: "Политика выдачи подписки", en: "Subscription policy"}
     contract: >-
       PUT /api/v1/addon/transform/policy: правила порядка, скрытия, имени и no_auto.
@@ -464,8 +547,10 @@ points:
       - "rename — шаблон из плейсхолдеров и до 32 символов без URL, @ и длинных чисел"
       - "превью у админа"
     parts:
-      policy: {}
+      policy:
+        contributes: transform.policy
       servers:
+        contributes: transform.servers
         contract: "Свои серверы аддона в подписке; админ видит разницу и одобряет."
         scopes: [transform:servers]
         danger: {base: crit}
@@ -478,7 +563,7 @@ points:
     since: "3.0"
     phase: 3
     section: "4.3"
-    contributes: null   # §3.4 has no key for it yet
+    contributes: transform.formats   # the §3.4 table has no row for it; the schema keeps it under transform
     title: {ru: "Свой формат подписки", en: "Custom subscription format"}
     contract: >-
       Модуль WASM, чистая функция над проекцией; ответ отдаёт панель по ссылке владельца
@@ -590,7 +675,7 @@ points:
     since: "3.0"
     phase: {lane: 1, wasm: 3}
     section: "8.14"
-    contributes: null
+    contributes: null   # by part: the lane's adapter declares contributes.payment
     internal: true   # owner's decision: official only, outside the public SDK and author docs
     title: {ru: "Способ оплаты", en: "Payment provider"}
     contract: >-
@@ -614,6 +699,12 @@ points:
       - "выход только на api_hosts; pay_url принимается только на checkout_hosts (Р2)"
       - "новый хост — расширение прав уровня crit, автообновлением не применяется"
       - "вебхук провайдера принимает панель; без опроса полосы payments способ скрыт, вебхук — 503 с Retry-After"
+    parts:
+      lane:
+        contributes: payment   # internal key of manifest.schema.json, outside the §3.4 table
+        contract: "Адаптер берёт работу полосой payments: элементы items ниже."
+      wasm:
+        contract: "Адаптер модулем WASM в отдельном процессе (§11.2)."
     # Present in every item of the lane, as with each protocol 1 call today.
     item_common_fields:
       settings: {type: object, class: public, note: "несекретные настройки установки"}

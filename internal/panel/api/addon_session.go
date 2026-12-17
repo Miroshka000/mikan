@@ -20,8 +20,9 @@ import (
 // bootstrap mab_ rather than a session token, which its handler checks itself.
 const addonSessionOp = "create-addon-session"
 
-// addonAPIVersions are the versions of the addon API this panel serves (§14.1).
-var addonAPIVersions = []string{"3.0"}
+// addonAPIVersions are the versions of the addon API this panel serves (§14.1), from the
+// contract's features.yaml.
+var addonAPIVersions = spec.AddonAPIVersions
 
 // addonInboxMaxWait is the longest wait of a long poll of the inbox the panel holds (§12.3).
 const addonInboxMaxWait = 25 * time.Second

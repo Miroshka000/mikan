@@ -13,6 +13,8 @@ format: 1
 #   scope        the scope it needs; empty — any installation with a live token
 #   interaction  required — Mikan-Interaction of the account in the path (§4.7)
 #   idempotency  required — Idempotency-Key (§6.7)
+#   rate         protocol — a call of the protocol itself: it counts in rps, never in mutations,
+#                so polls and answers do not eat the budget of the addon's own changes (§6.5)
 #   ru           what it does, for the reference page
 #   request      example body
 #   response     example body of the success answer; status when not 200
@@ -274,15 +276,51 @@ areas:
         ru: "настройки магазина: способы оплаты, пробник, бесплатный тариф"
 
   - name: addon
-    title: {ru: "Сессия, очередь, KV и алерты", en: "Session, inbox, KV and alerts"}
+    title: {ru: "Сессия, очередь, настройки, KV и алерты", en: "Session, inbox, settings, KV and alerts"}
     intro:
-      ru: "Сессия, очередь и KV есть у каждой установки и области не требуют. Алерты требуют области alerts:send."
+      ru: >-
+        Сессия, очередь, настройки, отчёт о здоровье, бандл страниц и KV есть у каждой установки и
+        области не требуют. Алерты требуют области alerts:send. Операции самого протокола (сессия,
+        очередь, настройки, отчёт о здоровье) считаются в частоте запросов rps, но не в mutations:
+        опрос и ответ на элемент не тратят предел изменений аддона.
     operations:
       - op: create-addon-session
         method: POST
         path: /api/v1/addon/session
-        ru: "рукопожатие: Authorization: Bootstrap mab_… меняется на токен mat_ на 15 минут"
-        response: {token: "mat_…", expires_in: 900, addon_api: "3.0", addon: {iid: "i_7f3a", epoch: 4}, inbox: {max_wait_ms: 25000}}
+        rate: protocol
+        ru: >-
+          рукопожатие: Authorization: Bootstrap mab_… меняется на токен mat_ на 15 минут. addon_api — старшая
+          версия, которую знают обе стороны; features — пересечение возможностей панели и SDK. В grant —
+          одобренные права: scopes с выбором админа, denied_optional (необязательные права, которые админ
+          не дал) и inactive — вклады и области, которые не работают: {point или scope, reason}, где reason
+          phase (фаза ещё не открыта) или unsupported (панель не знает, в манифесте optional). inbox.lanes —
+          полосы этой установки. ui_bundle есть, только если в манифесте есть contributes.ui; have: false
+          просит загрузить бандл. Отказы: 401 bootstrap_invalid; 403 not_approved, grant_suspended (причина
+          в errors[0].value), grant_digest; 409 epoch_stale; 426 api_unsupported; 429 rate_limited
+        request: {sdk: go/1.0.0, addon_api: ["3.0"], ref: acme/referrals, version: "1.4.0", ui_bundle: "sha256:9a0c…", features: [inbox.batch, ui.bundle, relay]}
+        response:
+          token: "mat_Qv8…"
+          expires_in: 900
+          addon_api: "3.0"
+          addon: {iid: referrals, ref: acme/referrals, version: "1.4.0", epoch: 7}
+          features: [inbox.batch, ui.bundle]
+          grant:
+            rev: 7
+            state: active
+            scopes:
+              - {scope: users:read, objects: subject}
+              - {scope: users:grant, objects: contacts, limits: {days_per_day: 60}}
+              - {scope: events.payments:read, objects: contacts}
+            contacts: {window_days: 180}
+            denied_optional: [billing.payments:read]
+            inactive:
+              - {point: bot.commands, reason: phase}
+              - {point: ui.slots, reason: phase}
+              - {scope: bot:send, reason: phase}
+          limits: {rps: 20, mutations: 5}
+          inbox: {lanes: [interactive, events, control], max_wait_ms: 25000}
+          ui_bundle: {have: false}
+          deprecations: []
       - op: get-addon-openapi
         method: GET
         path: /api/v1/addon/openapi.json
@@ -290,26 +328,89 @@ areas:
       - op: poll-addon-inbox
         method: POST
         path: /api/v1/addon/inbox/poll
-        ru: 'длинный опрос очереди по полосам; если за wait_ms элементов нет — 200 с {"items": []}'
-        request: {lanes: [interactive, control], max: 8, wait_ms: 25000}
+        rate: protocol
+        ru: >-
+          длинный опрос очереди по полосам: max — от 1 до 100 элементов, wait_ms — от 0 до 25000. Если за
+          wait_ms элементов нет — 200 с {"items": []}. Неизвестные полосы и полосы вне гранта опрос пропускает.
+          Ожидающих опросов у установки не больше 8, девятый получает 429 rate_limited. id элемента в полосе
+          events — число, которое берёт ack, в остальных — строка
+        request: {lanes: [interactive, events, control], max: 8, wait_ms: 25000}
         response:
           items:
-            - {id: upd_77812, lease: "l_9a3f…", lane: interactive, kind: ui.rpc, deadline_ms: 10000, ctx: {page: settings, caller: {admin_ref: "…", role: owner, lang: ru}}, body: {method: summary, params: {}}}
+            - {id: upd_77812, lease: "l_9a3f…", lane: interactive, kind: ui.rpc, deadline_ms: 10000, ctx: {page: settings, caller: {admin_ref: "adm_…", role: owner, lang: ru}}, body: {method: summary, params: {}}}
+            - {id: 81234, lease: "l_c41e…", lane: events, kind: event, deadline_ms: 60000, body: {id: 81234, type: payment.paid, v: 1, at: "2026-12-13T19:40:07Z", subject: {user: 1042, account: acc_Q5TZ2M4K7W3C9R1B6N0D}, data: {amount: {minor: 19900, currency: RUB, exp: 2}, method: yookassa, offer: t_month}}}
       - op: answer-addon-inbox
         method: POST
         path: "/api/v1/addon/inbox/{lease}"
-        ru: "ответ на элемент"
+        rate: protocol
+        ru: >-
+          ответ на элемент: {"ok": true, "result": …} или {"ok": false, "error": {"code", "retry"}}, до 1 МиБ.
+          Неизвестная, чужая или истёкшая аренда — 404 lease_unknown: ответ не дошёл. Проблемы, код или
+          сообщение сверх пределов справочника очереди — 422 problems_invalid: ответ не принят, аренда жива
+          до дедлайна
         request: {ok: true, result: {}}
+        status: 204
       - op: extend-addon-inbox
         method: POST
         path: "/api/v1/addon/inbox/{lease}/extend"
-        ru: "продлить аренду элемента"
+        rate: protocol
+        ru: >-
+          продлить аренду на ms от текущего момента, в пределах полосы: только events, control
+          (lifecycle.migrate) и jobs. Ответ — сколько теперь осталось. Отказы: 404 lease_unknown; 409
+          lease_not_extendable на полосах interactive и payments и у элементов control, кроме lifecycle.migrate
         request: {ms: 30000}
+        response: {deadline_ms: 30000}
       - op: ack-addon-inbox
         method: POST
         path: /api/v1/addon/inbox/ack
-        ru: "подтвердить события пачкой"
+        rate: protocol
+        ru: >-
+          подтвердить события пачкой: курсор полосы events двигается только вперёд и не дальше последнего
+          выданного id. Ответ — где курсор теперь
         request: {lane: events, upto: 81240}
+        response: {upto: 81240}
+      - op: get-addon-settings
+        method: GET
+        path: /api/v1/addon/settings
+        rate: protocol
+        ru: >-
+          значения настроек с типами из манифеста. Секретов в ответе нет, только признак set и время.
+          rev растёт с каждым сохранением; verified — итог проверки configure: ok, unchecked (аддон не
+          ответил) или forced (админ сохранил поверх проблем). После сохранения приходит элемент
+          settings.changed
+        response: {values: {bonus_days: 7, gift_tariff: 3}, secrets: {partner_token: {set: true, set_at: "2026-12-14T08:00:00Z"}}, rev: 4, verified: ok}
+      - op: report-addon-status
+        method: POST
+        path: /api/v1/addon/status
+        rate: protocol
+        ru: >-
+          сообщить админу о своей проблеме или о том, что она прошла: status — ok или degraded, code и
+          message по правилам problems справочника очереди, сверх них — 422 problems_invalid. Админ видит
+          это на карточке аддона. Не чаще раза в 10 секунд, иначе 429 rate_limited
+        request: {status: degraded, code: partner_api_down, message: {ru: "Партнёрский API не отвечает", en: "The partner API does not answer"}}
+        status: 204
+      - op: put-addon-ui-bundle
+        method: PUT
+        path: /api/v1/addon/ui/bundle
+        ru: >-
+          загрузить бандл страниц: тело — tar или tar в gzip до 16 МиБ, его sha256 равен contributes.ui.bundle
+          манифеста. Правила файла — в разделе «Бандл страниц» справочника очереди и на странице рантайма.
+          Повтор того же бандла — тоже 204; Idempotency-Key не нужен. Отказы: 413 body_too_large, 422
+          bundle_invalid, 429 rate_limited, пока идёт другая загрузка
+        status: 204
+      - op: request-addon-grant
+        method: POST
+        path: /api/v1/addon/grant/requests
+        idempotency: required
+        ru: >-
+          попросить у админа необязательное право манифеста, которое он не дал при согласии. Админ видит
+          просьбу на карточке аддона и отвечает: дать, отказать или не спрашивать. Одна просьба на область
+          раз в 7 дней, иначе 429 rate_limited с Retry-After. Область вне необязательных прав манифеста —
+          403 scope_denied. Ответ — состояние просьбы: pending, granted, denied или never (админ попросил
+          не спрашивать). Выданное право приходит элементом grant.changed
+        request: {scope: billing.payments:read, why: {ru: "Показывать статистику оплат приглашённых", en: "Show the invitees' payment stats"}}
+        status: 202
+        response: {scope: billing.payments:read, state: pending}
       - op: list-addon-kv
         method: GET
         path: /api/v1/addon/kv
