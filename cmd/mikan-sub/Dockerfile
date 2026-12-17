@@ -1,7 +1,7 @@
 # Build from the repository root: docker build -f cmd/mikan-sub/Dockerfile -t mikan-sub .
 # The Go of the release image's build (the Dockerfile at the root), the same line: the relay
 # a server runs comes from that image, and CI holds the two to each other.
-FROM golang:1.27.5@sha256:6db9523eb7ed8157357b9730693b4f860d7b087b22b3beda68c31f222a90f3c4 AS build
+FROM golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 COPY cmd/mikan-sub/ ./cmd/mikan-sub/
