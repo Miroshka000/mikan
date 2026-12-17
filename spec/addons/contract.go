@@ -23,6 +23,9 @@ import (
 //go:embed *.yaml official/*.yaml operations/*.yaml manifest.schema.json trust/*.schema.json
 var files embed.FS
 
+// manifestSchemaFile is the JSON Schema of the manifest, as trust.yaml names it.
+const manifestSchemaFile = "manifest.schema.json"
+
 // Contract is every file of the contract, parsed.
 type Contract struct {
 	Scopes       ScopesFile
@@ -920,7 +923,7 @@ func LoadFS(fsys fs.FS) (*Contract, error) {
 	if c.Operations, err = loadOperations(fsys); err != nil {
 		return nil, err
 	}
-	if c.ManifestSchema, err = loadSchema(fsys, "manifest.schema.json"); err != nil {
+	if c.ManifestSchema, err = loadSchema(fsys, manifestSchemaFile); err != nil {
 		return nil, err
 	}
 	c.TrustSchemas, err = loadTrustSchemas(fsys)

@@ -461,7 +461,7 @@ func TestJSONSchemaDependentRequired(t *testing.T) {
 // contractSchemas are manifest.schema.json and trust/*.schema.json, parsed, by path.
 func contractSchemas(t *testing.T, c *Contract) map[string]*jsonSchema {
 	t.Helper()
-	out := map[string]*jsonSchema{"manifest.schema.json": parseSchema(t, "manifest.schema.json", c.ManifestSchema)}
+	out := map[string]*jsonSchema{manifestSchemaFile: parseSchema(t, manifestSchemaFile, c.ManifestSchema)}
 	for name, raw := range c.TrustSchemas {
 		out[name] = parseSchema(t, name, raw)
 	}

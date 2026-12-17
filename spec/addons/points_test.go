@@ -24,7 +24,7 @@ func contributions(t *testing.T, c *Contract) map[string]Contribution {
 // sub-keys when it is an object; optional is a flag of the key, not a path.
 func schemaContributes(t *testing.T, c *Contract) map[string][]string {
 	t.Helper()
-	s := parseSchema(t, "manifest.schema.json", c.ManifestSchema)
+	s := parseSchema(t, manifestSchemaFile, c.ManifestSchema)
 	out := map[string][]string{}
 	for _, key := range schemaProperties(s, "/$defs/contributes") {
 		out[key] = slices.DeleteFunc(schemaProperties(s, "/$defs/contributes/properties/"+key), func(k string) bool { return k == "optional" })

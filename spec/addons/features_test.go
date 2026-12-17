@@ -75,7 +75,7 @@ func TestExampleEnginesFeaturesAreKnown(t *testing.T) {
 // points.yaml: the panel refuses what needs a missing feature by these names (§14.2).
 func TestHostFeaturesNeededFor(t *testing.T) {
 	c := load(t)
-	s := parseSchema(t, "manifest.schema.json", c.ManifestSchema)
+	s := parseSchema(t, manifestSchemaFile, c.ManifestSchema)
 	runtimes, err := s.resolve("/$defs/runtime/properties/type/enum")
 	if err != nil {
 		t.Fatal(err)

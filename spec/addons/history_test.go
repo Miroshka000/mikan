@@ -15,7 +15,9 @@ import (
 )
 
 // The breaking change detector of §4.5 and §14.2: in 3.x the contract only grows, so the
-// current one is compared with the contract of the last release kept in history/.
+// current one is compared with the contract of the last release kept in history/. The signed
+// documents of trust.yaml other than the manifest do not even grow: every panel reads the
+// same file strictly, so a new shape is a new document with its own format and file (§2.3).
 //
 // history/3.N is a copy of spec/addons as released with addon-api 3.N: every YAML file,
 // manifest.schema.json and trust/*.schema.json, in the same folders, byte for byte. The release PR of 3.N adds the
@@ -94,7 +96,8 @@ func versionParts(s string) ([]int, error) {
 	return parts, nil
 }
 
-// breakingChanges lists, sorted, what current takes away from what released promised.
+// breakingChanges lists, sorted, what current takes away from what released promised. The
+// signed documents of trust.yaml break in both directions: see trust and frozenSchema.
 func breakingChanges(released, current *Contract) []string {
 	r := &breakReport{}
 	r.scopes(released.Scopes.Scopes, current.Scopes.Scopes)
@@ -102,18 +105,19 @@ func breakingChanges(released, current *Contract) []string {
 	r.events(released.Events, current.Events)
 	r.errorCodes(released.Errors.Errors, current.Errors.Errors)
 	r.points(released.Points.Points, current.Points.Points)
+	r.contributions(released.Points, current.Points)
 	r.hostFeatures(released.HostFeatures.Features, current.HostFeatures.Features)
 	r.features(released.Features, current.Features)
 	r.inbox(released.Inbox, current.Inbox)
 	r.trust(released.Trust, current.Trust)
-	r.schema("manifest.schema.json", released.ManifestSchema, current.ManifestSchema)
+	r.schema(manifestSchemaFile, released.ManifestSchema, current.ManifestSchema)
 	for _, name := range slices.Sorted(maps.Keys(released.TrustSchemas)) {
 		cur, ok := current.TrustSchemas[name]
 		if !ok {
 			r.addf("%s: removed or renamed", name)
 			continue
 		}
-		r.schema(name, released.TrustSchemas[name], cur)
+		r.frozenSchema(name, released.TrustSchemas[name], cur)
 	}
 	slices.Sort(r.found)
 	return r.found
@@ -306,6 +310,63 @@ func (r *breakReport) points(released, current Ordered[Point]) {
 		r.narrowed(where+" intent kinds", old.Kinds.Keys, cur.Kinds.Keys)
 		r.partTiers(where, old, cur)
 		r.pointPhases(where, old.Phase, cur.Phase)
+		r.bundle(where, old.Bundle, cur.Bundle)
+	}
+}
+
+// contributions compares the manifest's paths of contributes: a path a released manifest
+// declares stays and declares the same point (§3.4); which part of the point holds it may
+// change, as the manifest does not say.
+func (r *breakReport) contributions(released, current PointsFile) {
+	old, errOld := released.Contributions()
+	cur, errCur := current.Contributions()
+	if err := errors.Join(errOld, errCur); err != nil {
+		r.addf("contributes: unreadable: %v", err)
+		return
+	}
+	for _, path := range slices.Sorted(maps.Keys(old)) {
+		where := "contributes " + path
+		c, ok := cur[path]
+		if !ok {
+			r.addf("%s: removed or renamed", where)
+			continue
+		}
+		r.changed(where, "point", old[path].Point, c.Point)
+	}
+}
+
+// bundle compares the rules a released bundle was built to (§8.6): a lower limit, a dropped
+// format or type, another name, suffix or entry and a newly denied segment refuse bundles
+// already out, and a type served as another breaks the pages that load it.
+func (r *breakReport) bundle(where string, released, current *BundleRules) {
+	if released == nil {
+		return
+	}
+	if current == nil {
+		r.addf("%s: bundle removed", where)
+		return
+	}
+	where += " bundle"
+	r.sizeLowered(where, "body_max", released.BodyMax, current.BodyMax)
+	r.sizeLowered(where, "unpacked_max", released.UnpackedMax, current.UnpackedMax)
+	r.sizeLowered(where, "stream_max", released.StreamMax, current.StreamMax)
+	r.lowered(where, "files_max", released.FilesMax, current.FilesMax)
+	r.lowered(where, "entries_max", released.EntriesMax, current.EntriesMax)
+	r.lowered(where, "path_max", released.PathMax, current.PathMax)
+	r.narrowed(where+" formats", released.Formats, current.Formats)
+	r.narrowed(where+" types", released.Types.Keys, current.Types.Keys)
+	for _, ext := range released.Types.Keys {
+		if served, ok := current.Types.Get(ext); ok {
+			r.changed(where+" type "+ext, "content type", released.Types.Items[ext], served)
+		}
+	}
+	r.changed(where, "name", released.Name, current.Name)
+	r.changed(where, "dir_suffix", released.DirSuffix, current.DirSuffix)
+	r.changed(where, "entry", released.Entry, current.Entry)
+	for _, seg := range current.SegmentsDenied {
+		if !slices.Contains(released.SegmentsDenied, seg) {
+			r.addf("%s: segment %q denied now", where, seg)
+		}
 	}
 }
 
@@ -362,6 +423,19 @@ func (r *breakReport) raised(where, what string, released, current int) {
 	}
 }
 
+// sizeLowered reports a size ceiling such as 16MiB that went down.
+func (r *breakReport) sizeLowered(where, what, released, current string) {
+	old, errOld := ParseSize(released)
+	cur, errCur := ParseSize(current)
+	if err := errors.Join(errOld, errCur); err != nil {
+		r.addf("%s: %s unreadable: %v", where, what, err)
+		return
+	}
+	if cur.Bytes() < old.Bytes() {
+		r.addf("%s: %s lowered from %s to %s", where, what, released, current)
+	}
+}
+
 // dropped reports a promise, such as extend or ack, that is gone.
 func (r *breakReport) dropped(where, what string, released, current bool) {
 	if released && !current {
@@ -402,7 +476,9 @@ func (r *breakReport) features(released, current FeaturesFile) {
 // where each kind comes.
 func (r *breakReport) inbox(released, current InboxFile) {
 	r.lowered("inbox poll", "max", released.Poll.Max.Max, current.Poll.Max.Max)
+	r.raised("inbox poll", "max min", released.Poll.Max.Min, current.Poll.Max.Min)
 	r.lowered("inbox poll", "wait_ms", released.Poll.WaitMS.Max, current.Poll.WaitMS.Max)
+	r.raised("inbox poll", "wait_ms min", released.Poll.WaitMS.Min, current.Poll.WaitMS.Min)
 	r.lowered("inbox poll", "pending_max", released.Poll.PendingMax, current.Poll.PendingMax)
 	r.lowered("inbox problems", "max", released.Problems.Max, current.Problems.Max)
 	r.lowered("inbox problems", "message_max", released.Problems.MessageMax, current.Problems.MessageMax)
@@ -441,8 +517,8 @@ func (r *breakReport) lane(where string, released, current InboxLane) {
 	r.phaseRaised(where, strconv.Itoa(released.Phase), strconv.Itoa(current.Phase))
 }
 
-// trust compares the documents a released panel and host verify: a new context, file or a
-// lower limit would refuse what the marketplace already publishes.
+// trust compares the documents a released panel and host verify. Who signs a document, in
+// which context and under which file name stays as released.
 func (r *breakReport) trust(released, current TrustFile) {
 	r.changed("trust signature", "suffix", released.Signature.Suffix, current.Signature.Suffix)
 	r.changed("trust signature", "key_prefix", released.Signature.KeyPrefix, current.Signature.KeyPrefix)
@@ -459,9 +535,23 @@ func (r *breakReport) trust(released, current TrustFile) {
 		old := released.Documents.Items[name]
 		r.changed(where, "context", old.Context, cur.Context)
 		r.changed(where, "file", old.File, cur.File)
-		r.lowered(where, "max_bytes", old.MaxBytes, cur.MaxBytes)
-		r.lowered(where, "expires_max_days", old.ExpiresMaxDays, cur.ExpiresMaxDays)
+		r.changed(where, "signer", old.Signer, cur.Signer)
+		r.trustLimits(where, old, cur)
 	}
+}
+
+// trustLimits compares a document's limits. A manifest says which addon-api it needs (§14.2),
+// so its limit may only grow. Any other document is one file that every panel reads, the
+// released ones too, and parses strictly (§2.3): a larger limit or a longer term lets the
+// marketplace publish what they refuse, a smaller one refuses what it already published. Its
+// limits change only with a new format and a new file, as a new document of trust.yaml.
+func (r *breakReport) trustLimits(where string, released, current TrustDocument) {
+	if released.Schema == manifestSchemaFile {
+		r.lowered(where, "max_bytes", released.MaxBytes, current.MaxBytes)
+		return
+	}
+	r.changed(where, "max_bytes", strconv.Itoa(released.MaxBytes), strconv.Itoa(current.MaxBytes))
+	r.changed(where, "expires_max_days", strconv.Itoa(released.ExpiresMaxDays), strconv.Itoa(current.ExpiresMaxDays))
 }
 
 // ── the detector on edited copies of the contract ─────────────────────────────────
@@ -475,7 +565,7 @@ type contractEdit struct {
 
 func TestBreakingChangeDetectorFindsBreaks(t *testing.T) {
 	released := load(t)
-	for _, tc := range breakingEdits() {
+	for _, tc := range slices.Concat(breakingEdits(), trustBreaks(), bundleBreaks()) {
 		t.Run(tc.name, func(t *testing.T) {
 			found := breakingChangesAfter(t, released, tc.edit)
 			if !slices.Contains(found, tc.want) {
@@ -605,9 +695,6 @@ func breakingEdits() []contractEdit {
 		{"trust context changed", func(t *testing.T, c *Contract) {
 			editItem(t, c.Trust.Documents, "catalog_index", func(d *TrustDocument) { d.Context = "mikan catalog v3\n" })
 		}, `trust document catalog_index: context changed from "mikan catalog index v3\n" to "mikan catalog v3\n"`},
-		{"trust term shortened", func(t *testing.T, c *Contract) {
-			editItem(t, c.Trust.Documents, "catalog_index", func(d *TrustDocument) { d.ExpiresMaxDays = 90 })
-		}, "trust document catalog_index: expires_max_days lowered from 180 to 90"},
 		{"manifest field required", func(t *testing.T, c *Contract) {
 			c.ManifestSchema = editSchema(t, c.ManifestSchema, func(root map[string]any) {
 				root["required"] = append(root["required"].([]any), "homepage")
@@ -636,7 +723,111 @@ func breakingEdits() []contractEdit {
 		{"trust schema removed", func(t *testing.T, c *Contract) {
 			delete(c.TrustSchemas, "trust/publisher_doc.schema.json")
 		}, "trust/publisher_doc.schema.json: removed or renamed"},
+		{"contributes path renamed", func(t *testing.T, c *Contract) {
+			path := "routes.list"
+			editItem(t, c.Points.Points, "routes", func(p *Point) { p.Contributes = &path })
+		}, "contributes routes: removed or renamed"},
+		{"contributes path given to another point", func(t *testing.T, c *Contract) {
+			path := "jobs"
+			editItem(t, c.Points.Points, "jobs", func(p *Point) { p.Contributes = nil })
+			editItem(t, c.Points.Points, "alerts", func(p *Point) { p.Contributes = &path })
+		}, `contributes jobs: point changed from "jobs" to "alerts"`},
+		{"poll wait floor raised", func(t *testing.T, c *Contract) {
+			c.Inbox.Poll.WaitMS.Min = 1000
+		}, "inbox poll: wait_ms min raised from 0 to 1000"},
+		{"poll max floor raised", func(t *testing.T, c *Contract) {
+			c.Inbox.Poll.Max.Min = 2
+		}, "inbox poll: max min raised from 1 to 2"},
 	}
+}
+
+// trustBreaks change signed documents. Each is one file that released panels and hosts parse
+// strictly, so it may neither take more nor refuse more than it did; the manifest alone grows.
+func trustBreaks() []contractEdit {
+	return []contractEdit{
+		{"trust term shortened", func(t *testing.T, c *Contract) {
+			editItem(t, c.Trust.Documents, "catalog_index", func(d *TrustDocument) { d.ExpiresMaxDays = 90 })
+		}, `trust document catalog_index: expires_max_days changed from "180" to "90"`},
+		{"trust term longer", func(t *testing.T, c *Contract) {
+			editItem(t, c.Trust.Documents, "source_index", func(d *TrustDocument) { d.ExpiresMaxDays = 60 })
+		}, `trust document source_index: expires_max_days changed from "30" to "60"`},
+		{"trust limit raised", func(t *testing.T, c *Contract) {
+			editItem(t, c.Trust.Documents, "catalog_index", func(d *TrustDocument) { d.MaxBytes = 4 << 20 })
+		}, `trust document catalog_index: max_bytes changed from "1048576" to "4194304"`},
+		{"trust signer changed", func(t *testing.T, c *Contract) {
+			editItem(t, c.Trust.Documents, "community_index", func(d *TrustDocument) { d.Signer = "catalog" })
+		}, `trust document community_index: signer changed from "registry" to "catalog"`},
+		{"manifest limit lowered", func(t *testing.T, c *Contract) {
+			editItem(t, c.Trust.Documents, "manifest", func(d *TrustDocument) { d.MaxBytes = 32 << 10 })
+		}, "trust document manifest: max_bytes lowered from 65536 to 32768"},
+		{"trust schema takes a new field", func(t *testing.T, c *Contract) {
+			editTrustSchema(t, c, "trust/catalog_index.schema.json", func(root map[string]any) {
+				schemaNode(t, root, "properties")["notes"] = map[string]any{"type": "string"}
+			})
+		}, "trust/catalog_index.schema.json /properties/notes: added"},
+		{"trust schema bound raised", func(t *testing.T, c *Contract) {
+			editTrustSchema(t, c, "trust/catalog_index.schema.json", func(root map[string]any) {
+				schemaNode(t, root, "properties", "timestamp_keys")["maxItems"] = json.Number("8")
+			})
+		}, "trust/catalog_index.schema.json /properties/timestamp_keys/maxItems: changed from 4 to 8"},
+		{"trust schema enum widened", func(t *testing.T, c *Contract) {
+			editTrustSchema(t, c, "trust/community_index.schema.json", func(root map[string]any) {
+				schemaNode(t, root, "properties", "addons", "items", "properties", "tier")["enum"] = []any{"community", "verified", "official"}
+			})
+		}, `trust/community_index.schema.json /properties/addons/items/properties/tier/enum: changed from ["community","verified"] to ["community","verified","official"]`},
+		{"trust schema bound lowered", func(t *testing.T, c *Contract) {
+			editTrustSchema(t, c, "trust/catalog_index.schema.json", func(root map[string]any) {
+				schemaNode(t, root, "$defs", "reason")["maxLength"] = json.Number("100")
+			})
+		}, "trust/catalog_index.schema.json /$defs/reason/maxLength: changed from 500 to 100"},
+		{"trust schema field dropped", func(t *testing.T, c *Contract) {
+			editTrustSchema(t, c, "trust/source_index.schema.json", func(root map[string]any) {
+				delete(schemaNode(t, root, "properties"), "revoked_refs")
+			})
+		}, "trust/source_index.schema.json /properties/revoked_refs: removed"},
+	}
+}
+
+// bundleBreaks narrow the rules a released bundle was built to (§8.6).
+func bundleBreaks() []contractEdit {
+	bundle := func(edit func(b *BundleRules)) func(*testing.T, *Contract) {
+		return func(t *testing.T, c *Contract) {
+			editItem(t, c.Points.Points, "ui.pages", func(p *Point) { edit(p.Bundle) })
+		}
+	}
+	return []contractEdit{
+		{"bundle removed", func(t *testing.T, c *Contract) {
+			editItem(t, c.Points.Points, "ui.pages", func(p *Point) { p.Bundle = nil })
+		}, "point ui.pages: bundle removed"},
+		{"bundle files lowered", bundle(func(b *BundleRules) { b.FilesMax = 10 }),
+			"point ui.pages bundle: files_max lowered from 1000 to 10"},
+		{"bundle entries lowered", bundle(func(b *BundleRules) { b.EntriesMax = 1000 }),
+			"point ui.pages bundle: entries_max lowered from 2000 to 1000"},
+		{"bundle stream lowered", bundle(func(b *BundleRules) { b.StreamMax = "32MiB" }),
+			"point ui.pages bundle: stream_max lowered from 48MiB to 32MiB"},
+		{"bundle format dropped", bundle(func(b *BundleRules) { b.Formats = []string{"tar"} }),
+			"point ui.pages bundle formats narrowed: tar+gzip dropped"},
+		{"bundle type dropped", bundle(func(b *BundleRules) { b.Types.Keys = without(b.Types.Keys, "svg") }),
+			"point ui.pages bundle types narrowed: svg dropped"},
+		{"bundle type served otherwise", bundle(func(b *BundleRules) { b.Types.Items["css"] = "text/plain" }),
+			`point ui.pages bundle type css: content type changed from "text/css; charset=utf-8" to "text/plain"`},
+		{"bundle name narrowed", bundle(func(b *BundleRules) { b.Name = "^[a-z0-9._-]+(/[a-z0-9._-]+)*$" }),
+			`point ui.pages bundle: name changed from "^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$" to "^[a-z0-9._-]+(/[a-z0-9._-]+)*$"`},
+		{"bundle segment denied", bundle(func(b *BundleRules) { b.SegmentsDenied = append(b.SegmentsDenied, "-") }),
+			`point ui.pages bundle: segment "-" denied now`},
+		{"bundle entry changed", bundle(func(b *BundleRules) { b.Entry = "main.html" }),
+			`point ui.pages bundle: entry changed from "index.html" to "main.html"`},
+	}
+}
+
+// editTrustSchema edits one schema of trust/ of a freshly loaded contract.
+func editTrustSchema(t *testing.T, c *Contract, name string, edit func(root map[string]any)) {
+	t.Helper()
+	raw, ok := c.TrustSchemas[name]
+	if !ok {
+		t.Fatalf("%s is not in the contract; pick another for this test", name)
+	}
+	c.TrustSchemas[name] = editSchema(t, raw, edit)
 }
 
 // editSchema edits a JSON Schema as decoded values and returns it encoded again.
@@ -705,8 +896,30 @@ func harmlessEdits() []contractEdit {
 			c.Features.AddonAPI = "3.1"
 			editItem(t, c.Inbox.Lanes, "interactive", func(l *InboxLane) { l.InFlight = 64 })
 		}, ""},
-		{"trust term longer", func(t *testing.T, c *Contract) {
-			editItem(t, c.Trust.Documents, "source_index", func(d *TrustDocument) { d.ExpiresMaxDays = 60 })
+		{"manifest limit raised", func(t *testing.T, c *Contract) {
+			editItem(t, c.Trust.Documents, "manifest", func(d *TrustDocument) { d.MaxBytes = 128 << 10 })
+		}, ""},
+		{"trust schema annotations changed", func(t *testing.T, c *Contract) {
+			editTrustSchema(t, c, "trust/catalog_index.schema.json", func(root map[string]any) {
+				root["$comment"] = "reworded"
+				schemaNode(t, root, "properties", "timestamp_keys")["description"] = "reworded"
+				schemaNode(t, root, "$defs", "summary")["description"] = "reworded"
+				root["examples"] = []any{}
+			})
+		}, ""},
+		{"bundle limits raised and a type added", func(t *testing.T, c *Contract) {
+			editItem(t, c.Points.Points, "ui.pages", func(p *Point) {
+				p.Bundle.UnpackedMax, p.Bundle.StreamMax, p.Bundle.FilesMax = "64MiB", "96MiB", 1500
+				p.Bundle.Types.Keys = append(p.Bundle.Types.Keys, "webm")
+				p.Bundle.Types.Items["webm"] = "video/webm"
+			})
+		}, ""},
+		{"contributes path moves within its point", func(t *testing.T, c *Contract) {
+			path := "payment"
+			editItem(t, c.Points.Points, "payment.provider", func(p *Point) {
+				p.Contributes = &path
+				editItem(t, p.Parts, "lane", func(part *PointPart) { part.Contributes = nil })
+			})
 		}, ""},
 		{"manifest relaxed", func(t *testing.T, c *Contract) {
 			c.ManifestSchema = editSchema(t, c.ManifestSchema, func(root map[string]any) {

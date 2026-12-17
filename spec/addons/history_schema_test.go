@@ -300,3 +300,135 @@ func (d *schemaDiff) alternatives(at string, o, c map[string]any) {
 		}
 	}
 }
+
+// ── the schemas of signed documents ─────────────────────────────────────────────────
+
+// frozenSchema reports each change of a trust schema but its annotations. A signed document
+// is one file that every panel and host reads, the released ones too, and parses strictly
+// (§2.3): a schema that takes more lets the marketplace publish what they refuse, one that
+// refuses more breaks the documents already out. A new shape comes with a new format and a
+// new file, as a new document of trust.yaml beside the released one.
+func (r *breakReport) frozenSchema(file string, released, current json.RawMessage) {
+	old, errOld := decodeJSON(released)
+	cur, errCur := decodeJSON(current)
+	if errOld != nil || errCur != nil {
+		r.addf("%s: unreadable: %v %v", file, errOld, errCur)
+		return
+	}
+	f := &frozenDiff{r: r, file: file}
+	f.node("", old, cur)
+}
+
+// frozenDiff walks two versions of a schema keyword by keyword.
+type frozenDiff struct {
+	r    *breakReport
+	file string
+}
+
+// Keywords whose value is no constraint by itself: a map of names (to schemas, or to the
+// names a field needs), one schema, or a list of schemas.
+var (
+	schemaNameMaps   = []string{"properties", "$defs", "dependentRequired"}
+	schemaChildren   = []string{"items", "additionalProperties", "propertyNames"}
+	schemaChildLists = []string{"allOf", "anyOf", "oneOf"}
+)
+
+// node compares two schemas; annotations do not count, $defs do as their names are
+// referred to.
+func (f *frozenDiff) node(at string, old, cur any) {
+	o, oMap := old.(map[string]any)
+	c, cMap := cur.(map[string]any)
+	if !oMap || !cMap {
+		f.value(at, old, cur)
+		return
+	}
+	for _, kw := range unionKeys(o, c) {
+		if kw == "$defs" || !slices.Contains(schemaAnnotations, kw) {
+			f.member(at+"/"+kw, kw, o, c, f.compareFor(kw))
+		}
+	}
+}
+
+// compareFor is how the values of a keyword compare.
+func (f *frozenDiff) compareFor(kw string) func(at string, old, cur any) {
+	switch {
+	case slices.Contains(schemaNameMaps, kw):
+		return func(at string, old, cur any) { f.names(at, kw, old, cur) }
+	case slices.Contains(schemaChildren, kw):
+		return f.node
+	case slices.Contains(schemaChildLists, kw):
+		return f.list
+	}
+	return f.value
+}
+
+// member reports a key present on one side alone and compares one present on both.
+func (f *frozenDiff) member(at, key string, o, c map[string]any, compare func(at string, old, cur any)) {
+	old, inOld := o[key]
+	cur, inCur := c[key]
+	switch {
+	case !inOld:
+		f.r.addf("%s %s: added", f.file, at)
+	case !inCur:
+		f.r.addf("%s %s: removed", f.file, at)
+	default:
+		compare(at, old, cur)
+	}
+}
+
+// names compares a map of names: each maps to a schema, or under dependentRequired to a list.
+func (f *frozenDiff) names(at, kw string, old, cur any) {
+	o, oMap := old.(map[string]any)
+	c, cMap := cur.(map[string]any)
+	if !oMap || !cMap {
+		f.value(at, old, cur)
+		return
+	}
+	compare := f.node
+	if kw == "dependentRequired" {
+		compare = f.value
+	}
+	for _, name := range unionKeys(o, c) {
+		f.member(at+"/"+name, name, o, c, compare)
+	}
+}
+
+// list compares lists of schemas item by item; lists of another length differ as a whole.
+func (f *frozenDiff) list(at string, old, cur any) {
+	o, oList := old.([]any)
+	c, cList := cur.([]any)
+	if !oList || !cList || len(o) != len(c) {
+		f.value(at, old, cur)
+		return
+	}
+	for i := range o {
+		f.node(fmt.Sprintf("%s/%d", at, i), o[i], c[i])
+	}
+}
+
+func (f *frozenDiff) value(at string, old, cur any) {
+	if !sameJSON(old, cur) {
+		f.r.addf("%s %s: changed from %s to %s", f.file, at, jsonText(old), jsonText(cur))
+	}
+}
+
+// unionKeys are the keys of both maps, sorted.
+func unionKeys(a, b map[string]any) []string {
+	keys := slices.Collect(maps.Keys(a))
+	for k := range b {
+		if _, ok := a[k]; !ok {
+			keys = append(keys, k)
+		}
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+// jsonText writes a decoded value back as compact JSON for a message.
+func jsonText(v any) string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return fmt.Sprint(v)
+	}
+	return string(b)
+}

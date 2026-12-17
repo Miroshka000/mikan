@@ -26,7 +26,7 @@ func TestTrustDocuments(t *testing.T) {
 	for _, name := range c.Trust.Documents.Keys {
 		d, w := c.Trust.Documents.Items[name], "trust.yaml "+name
 		named[d.Schema] = true
-		if _, ok := c.TrustSchemas[d.Schema]; !ok && d.Schema != "manifest.schema.json" {
+		if _, ok := c.TrustSchemas[d.Schema]; !ok && d.Schema != manifestSchemaFile {
 			t.Errorf("%s: schema %s is not in spec/addons", w, d.Schema)
 		}
 		if !slices.Contains(trustSigners, d.Signer) || (d.Signer == "") != (d.Context == "") {
@@ -113,7 +113,7 @@ func TestTrustSchemaExamples(t *testing.T) {
 func TestTrustSchemasAreClosed(t *testing.T) {
 	c := load(t)
 	for name, s := range contractSchemas(t, c) {
-		if name == "manifest.schema.json" {
+		if name == manifestSchemaFile {
 			continue
 		}
 		example := s.root.(map[string]any)["examples"].([]any)[0].(map[string]any)

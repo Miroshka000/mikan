@@ -29,7 +29,7 @@ type manifestPart struct {
 // The manifests of the SDK examples and the manifest pieces of the author docs pass the
 // schema: authors copy them, and the panel parses strictly what the docs teach.
 func TestManifestExamplesPassSchema(t *testing.T) {
-	s := parseSchema(t, "manifest.schema.json", load(t).ManifestSchema)
+	s := parseSchema(t, manifestSchemaFile, load(t).ManifestSchema)
 	sdk, err := filepath.Glob(sdkExamples)
 	if err != nil || len(sdk) == 0 {
 		t.Fatalf("no SDK example manifests at %s (%v)", sdkExamples, err)
