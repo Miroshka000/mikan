@@ -75,9 +75,9 @@ func TestAddonListenerServesThePanelsGate(t *testing.T) {
 	ctx := context.Background()
 	for _, q := range []string{
 		`INSERT INTO addon_manifests (sha256, body, ref, version, created_at)
-			VALUES (encode(sha256('{}'::bytea), 'hex'), '{}', 'acme/inst1', '1.0.0', 1)`,
+			VALUES (encode(sha256('{}'::bytea), 'hex'), '{}', 'local/inst1', '1.0.0', 1)`,
 		`INSERT INTO addon_installs (iid, ref, tier, protocol, version, digest, manifest_sha256, source_kind, state, epoch, created_at, updated_at)
-			VALUES ('inst1', 'acme/inst1', 'local', 3, '1.0.0', 'sha256:b', encode(sha256('{}'::bytea), 'hex'), 'local', 'running', 1, 1, 1)`,
+			VALUES ('inst1', 'local/inst1', 'local', 3, '1.0.0', 'sha256:b', encode(sha256('{}'::bytea), 'hex'), 'local', 'running', 1, 1, 1)`,
 		`INSERT INTO addon_grants_v3 (iid, slot, rev, state, digest, manifest_sha256, consent_sha256, permissions, approved_at)
 			VALUES ('inst1', 'current', 1, 'active', 'sha256:b', encode(sha256('{}'::bytea), 'hex'), repeat('c', 64),
 				'{"users:read": {"objects": ["all"]}}', 1)`,

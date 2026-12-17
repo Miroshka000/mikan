@@ -57,13 +57,15 @@ const (
 	InstallPendingConsent InstallState = "pending_consent" // an update waits for consent, the build before runs
 	InstallInstalling     InstallState = "installing"
 	InstallRunning        InstallState = "running"
-	InstallDegraded       InstallState = "degraded"
-	InstallSuspended      InstallState = "suspended"
-	InstallStopped        InstallState = "stopped"
-	InstallCrashloop      InstallState = "crashloop"
-	InstallRevoked        InstallState = "revoked"
-	InstallOutdated       InstallState = "outdated"
-	InstallRemoved        InstallState = "removed" // its data wait 30 days (§9.4)
+	// InstallDegraded is worked out from the health of a running installation for the admin's
+	// view and never stored: a stored one would outlive the trouble.
+	InstallDegraded  InstallState = "degraded"
+	InstallSuspended InstallState = "suspended"
+	InstallStopped   InstallState = "stopped"
+	InstallCrashloop InstallState = "crashloop"
+	InstallRevoked   InstallState = "revoked"
+	InstallOutdated  InstallState = "outdated"
+	InstallRemoved   InstallState = "removed" // its data wait 30 days (§9.4)
 )
 
 // SourceKind is where an installation came from (§2.4): its tier follows from it.

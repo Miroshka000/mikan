@@ -7,9 +7,12 @@
 
 -- The signed manifests installations are approved with, by the hex sha256 of their bytes, kept
 -- as they came (§2.3, §3.2): what the admin approved is what the host runs. sig is the
--- publisher's ed25519 signature, none for an unsigned local one. A signed version is one set of
--- bytes: other bytes of the same (ref, key, version) are a swapped version and refused. The
--- sweep deletes a manifest nothing refers to.
+-- publisher's ed25519 signature. Only the admin's own addon goes unsigned, and its ref is then
+-- local/<name>: no publisher signs in the namespace local (§2.1). A signed version is one set of
+-- bytes for good, as each publication has a version of its own (§3.2): other bytes of the same
+-- (ref, key, version) are a swapped version and refused. So the sweep keeps a signed manifest
+-- nothing refers to any more, for a rollback to its version (§2.7) to meet; it deletes an
+-- unsigned one nothing refers to.
 CREATE TABLE addon_manifests (
   sha256       TEXT   PRIMARY KEY,
   body         BYTEA  NOT NULL CHECK (octet_length(body) <= 65536),
@@ -19,19 +22,25 @@ CREATE TABLE addon_manifests (
   publisher_fp TEXT   NOT NULL DEFAULT '',
   created_at   BIGINT NOT NULL,
   CONSTRAINT addon_manifests_sha256 CHECK (sha256 = encode(sha256(body), 'hex')),
-  CONSTRAINT addon_manifests_signed CHECK ((sig IS NULL) = (publisher_fp = ''))
+  CONSTRAINT addon_manifests_signed CHECK ((sig IS NULL) = (publisher_fp = '')),
+  CONSTRAINT addon_manifests_unsigned CHECK ((publisher_fp = '') = (ref ~ '^local/'))
 );
 CREATE UNIQUE INDEX addon_manifests_signed_version ON addon_manifests (ref, publisher_fp, version) WHERE publisher_fp <> '';
+CREATE INDEX addon_manifests_unsigned ON addon_manifests (sha256) WHERE publisher_fp = '';
 
 -- An installation (§2.2). iid keeps the host's id grammar; ref is publisher/name, and another
--- publisher key with the same ref is another installation (T9). publisher_fp is empty for an
--- unsigned one. protocol 1 or 2 marks an installation step 10 found stopped; only 3 runs, the
--- manifest it was approved with. state is §11.4's, for the admin and the host: what an
--- installation may do is its grant's alone. source_kind says where it came from, source_id
--- which source an admin added. handle_key is the key of its account handles acc_… (§4.7), 32
--- random bytes made with the first handle. A removed installation keeps its row, the key and
--- its KV 30 days (§9.4), for the same pair (ref, publisher_fp) to take back; then the sweep
--- deletes them.
+-- publisher key with the same ref is another installation (T9). protocol 1 or 2 marks an
+-- installation step 10 found stopped, with the source and the key it had (§16.6); only 3 runs,
+-- the manifest it was approved with. Of 3 the source gives the tier, never the manifest
+-- (§2.5): the catalog official, the registry community (verified from phase 4), a source the
+-- admin added community, the admin's own addon local; and a local one of local/<name> alone
+-- has no publisher's key (publisher_fp ''). state is §11.4's, for the admin and the host: what
+-- an installation may do is its grant's alone; degraded the panel works out from the health
+-- and never stores. source_id is the source an admin added, which a removed installation lets
+-- go of: installing the pair again names its source anew. handle_key is the key of its account
+-- handles acc_… (§4.7), 32 random bytes made with the first handle. A removed installation
+-- keeps its row, the key and its KV 30 days (§9.4), for the same pair (ref, publisher_fp) to
+-- take back; then the sweep deletes them.
 CREATE TABLE addon_installs (
   iid             TEXT     PRIMARY KEY CHECK (iid ~ '^[a-z0-9-]{1,32}$'),
   ref             TEXT     NOT NULL CHECK (ref ~ '^[^/]+/[^/]+$'),
@@ -42,9 +51,9 @@ CREATE TABLE addon_installs (
   digest          TEXT     NOT NULL,
   manifest_sha256 TEXT     REFERENCES addon_manifests(sha256),
   source_kind     TEXT     NOT NULL CHECK (source_kind IN ('catalog', 'registry', 'source', 'local')),
-  source_id       BIGINT   REFERENCES addon_sources(id) ON DELETE RESTRICT,
-  state           TEXT     NOT NULL CHECK (state IN ('pending_consent', 'installing', 'running', 'degraded', 'suspended',
-                             'stopped', 'crashloop', 'revoked', 'outdated', 'removed')),
+  source_id       BIGINT   REFERENCES addon_sources(id) ON DELETE SET NULL,
+  state           TEXT     NOT NULL CHECK (state IN ('pending_consent', 'installing', 'running', 'suspended', 'stopped',
+                             'crashloop', 'revoked', 'outdated', 'removed')),
   state_reason    TEXT     NOT NULL DEFAULT '',
   epoch           BIGINT   NOT NULL DEFAULT 0 CHECK (epoch >= 0),
   handle_key      BYTEA    CHECK (octet_length(handle_key) = 32),
@@ -52,9 +61,14 @@ CREATE TABLE addon_installs (
   updated_at      BIGINT   NOT NULL,
   removed_at      BIGINT,
   UNIQUE (ref, publisher_fp),
-  CONSTRAINT addon_installs_source CHECK ((source_kind = 'source') = (source_id IS NOT NULL)),
+  -- Deleting a source sets source_id NULL, which this refuses while the installation lives.
+  CONSTRAINT addon_installs_source CHECK (CASE WHEN source_kind = 'source' THEN source_id IS NOT NULL OR state = 'removed'
+    ELSE source_id IS NULL END),
   CONSTRAINT addon_installs_manifest CHECK (protocol <> 3 OR manifest_sha256 IS NOT NULL),
-  CONSTRAINT addon_installs_removed CHECK ((state = 'removed') = (removed_at IS NOT NULL))
+  CONSTRAINT addon_installs_removed CHECK ((state = 'removed') = (removed_at IS NOT NULL)),
+  CONSTRAINT addon_installs_unsigned CHECK (protocol <> 3 OR (publisher_fp = '') = (source_kind = 'local' AND ref ~ '^local/')),
+  CONSTRAINT addon_installs_tier CHECK (protocol <> 3 OR CASE source_kind WHEN 'catalog' THEN tier = 'official'
+    WHEN 'registry' THEN tier IN ('community', 'verified') WHEN 'source' THEN tier = 'community' WHEN 'local' THEN tier = 'local' END)
 );
 CREATE INDEX addon_installs_manifest ON addon_installs (manifest_sha256);
 CREATE INDEX addon_installs_source ON addon_installs (source_id) WHERE source_id IS NOT NULL;
@@ -97,10 +111,17 @@ CREATE TABLE addon_grants_v3 (
   CONSTRAINT addon_grants_v3_suspension CHECK ((state = 'suspended') = (suspend_reason <> '')),
   CONSTRAINT addon_grants_v3_suspended_at CHECK ((state = 'suspended') = (suspended_at IS NOT NULL)),
   CONSTRAINT addon_grants_v3_suspended_by CHECK (state = 'suspended' OR suspended_by IS NULL),
-  -- Built-in functions only: a dump that came with a function of its own is refused at
-  -- restore (cli.checkDump), and the panel makes its own after the tables (store.Routines).
+  -- A predicate is an object of the lists of v3auth.Segment by their very names, each a list
+  -- and annotations an object, and one of them holds something. encoding/json takes a key in
+  -- any case, ſ for s as well, and null for no list: a "Tariffs" or a null beside a list would
+  -- leave Go an empty predicate where this saw one that narrows. Built-in functions only: a
+  -- dump that came with a function of its own is refused at restore (cli.checkDump), and the
+  -- panel makes its own after the tables (store.Routines). No path can fail on a value of
+  -- another type, so the order of the three does not matter.
   CONSTRAINT addon_grants_v3_segment_not_empty CHECK (
     NOT jsonb_path_exists(segments, '$.*.type() ? (@ != "object")')
+    AND NOT jsonb_path_exists(segments, '$.* ? (@.type() == "object").keyvalue() ? (!(@.value.type() == "array"
+      && @.key like_regex "^(tariffs|groups|folders|tags|states)$" || @.value.type() == "object" && @.key == "annotations"))')
     AND NOT jsonb_path_exists(segments, '$.* ? (!(exists(@.tariffs[*]) || exists(@.groups[*]) || exists(@.folders[*])
       || exists(@.tags[*]) || exists(@.states[*]) || exists(@.annotations.*)))'))
 );

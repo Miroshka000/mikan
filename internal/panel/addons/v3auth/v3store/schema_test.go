@@ -2,6 +2,7 @@ package v3store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"reflect"
@@ -12,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/store"
 )
 
 // schemaCase is a statement migration 0105 refuses, by the constraint that refuses it.
@@ -31,7 +33,7 @@ func TestSchemaRefusesBadRows(t *testing.T) {
 	exec(t, st, `INSERT INTO admins (id, username, password_hash, created_at) VALUES (1, 'owner', 'x', 1)`)
 	source := addSource(t, st)
 	manifest := addManifest(t, st, "acme/subs", "1.4.0")
-	cases := slices.Concat(installCases(source), manifestCases(), grantCases(manifest), runtimeCases())
+	cases := slices.Concat(installCases(source), trustCases(source), manifestCases(), grantCases(manifest), runtimeCases())
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			_, err := st.DB.ExecContext(context.Background(), c.query, c.args...)
@@ -45,6 +47,7 @@ func TestSchemaRefusesBadRows(t *testing.T) {
 func installCases(source int64) []schemaCase {
 	return []schemaCase{
 		{"a state outside §11.4", `UPDATE addon_installs SET state = 'paused'`, nil, "addon_installs_state_check"},
+		{"degraded, which the panel works out and never stores", `UPDATE addon_installs SET state = 'degraded'`, nil, "addon_installs_state_check"},
 		{"a source of no kind", `UPDATE addon_installs SET source_kind = 'mirror'`, nil, "addon_installs_source_kind_check"},
 		{"a source without its id", `UPDATE addon_installs SET source_kind = 'source'`, nil, "addon_installs_source"},
 		{"the id of a source on the registry's", `UPDATE addon_installs SET source_id = $1`, []any{source}, "addon_installs_source"},
@@ -55,8 +58,27 @@ func installCases(source int64) []schemaCase {
 	}
 }
 
+// trustCases break what an installation of protocol 3 is by where it came from (§2.5, §3.2):
+// only the admin's own one of the namespace local goes without a publisher's key, and the
+// source gives the tier, never the manifest.
+func trustCases(source int64) []schemaCase {
+	return []schemaCase{
+		{"an unsigned one from the registry", `UPDATE addon_installs SET publisher_fp = ''`, nil, "addon_installs_unsigned"},
+		{"an unsigned local one outside local/", `UPDATE addon_installs SET publisher_fp = '', tier = 'local', source_kind = 'local'`, nil,
+			"addon_installs_unsigned"},
+		{"a signed one of local/", `UPDATE addon_installs SET ref = 'local/subs', tier = 'local', source_kind = 'local'`, nil, "addon_installs_unsigned"},
+		{"official from the registry", `UPDATE addon_installs SET tier = 'official'`, nil, "addon_installs_tier"},
+		{"local from the registry", `UPDATE addon_installs SET tier = 'local'`, nil, "addon_installs_tier"},
+		{"core, the panel's own code", `UPDATE addon_installs SET tier = 'core'`, nil, "addon_installs_tier"},
+		{"a local one of the registry's tier", `UPDATE addon_installs SET source_kind = 'local'`, nil, "addon_installs_tier"},
+		{"verified from a source", `UPDATE addon_installs SET tier = 'verified', source_kind = 'source', source_id = $1`, []any{source},
+			"addon_installs_tier"},
+	}
+}
+
 func manifestCases() []schemaCase {
 	big := []byte(`{"pad": "` + strings.Repeat("x", 65536) + `"}`)
+	bare := []byte(`{"ref": "acme/bare"}`)
 	return []schemaCase{
 		{"a manifest over 64 KiB", `INSERT INTO addon_manifests (sha256, body, ref, version, created_at) VALUES ($1, $2, 'local/big', '1.0.0', 1)`,
 			[]any{sha256Hex(big), big}, "addon_manifests_body_check"},
@@ -64,8 +86,11 @@ func manifestCases() []schemaCase {
 			nil, "addon_manifests_sha256"},
 		{"a ref of no publisher", `UPDATE addon_manifests SET ref = 'subs'`, nil, "addon_manifests_ref_check"},
 		{"a signature not of 64 bytes", `UPDATE addon_manifests SET sig = $1`, []any{make([]byte, 63)}, "addon_manifests_sig_check"},
-		{"a signature without a key", `UPDATE addon_manifests SET publisher_fp = ''`, nil, "addon_manifests_signed"},
+		{"a signature without a key", `UPDATE addon_manifests SET publisher_fp = '', ref = 'local/subs'`, nil, "addon_manifests_signed"},
 		{"a key without a signature", `UPDATE addon_manifests SET sig = NULL`, nil, "addon_manifests_signed"},
+		{"an unsigned manifest outside local/", `INSERT INTO addon_manifests (sha256, body, ref, version, created_at) VALUES ($1, $2, 'acme/bare', '1.0.0', 1)`,
+			[]any{sha256Hex(bare), bare}, "addon_manifests_unsigned"},
+		{"a signed manifest of local/", `UPDATE addon_manifests SET ref = 'local/subs'`, nil, "addon_manifests_unsigned"},
 		{"other bytes of a signed version", `INSERT INTO addon_manifests (sha256, body, sig, ref, version, publisher_fp, created_at)
 			VALUES ($1, $2, $3, 'acme/subs', '1.4.0', 'SHA256:fp', 1)`,
 			[]any{sha256Hex([]byte(`{"swapped": true}`)), []byte(`{"swapped": true}`), make([]byte, 64)}, "addon_manifests_signed_version"},
@@ -110,8 +135,10 @@ func runtimeCases() []schemaCase {
 	}
 }
 
-// What the constraints let through: the build of an update in the slot next, an unsigned
-// local manifest rebuilt at one version, a segment by annotations alone (§4.1).
+// What the constraints let through: the build of an update in the slot next, the admin's own
+// unsigned addon rebuilt at one version and running, a segment by annotations alone (§4.1),
+// official from the catalog, and an installation of v2 without a key that step 10 keeps
+// stopped (§16.6): the rules of protocol 3 are not its.
 func TestSchemaTakesGoodRows(t *testing.T) {
 	st := openStore(t)
 	addInstall(t, st, "subs", 3)
@@ -121,35 +148,94 @@ func TestSchemaTakesGoodRows(t *testing.T) {
 		VALUES ('subs', 'next', 8, 'active', 'sha256:next', $1, repeat('d', 64), 2)`, next)
 	exec(t, st, `UPDATE addon_grants_v3 SET state = 'suspended', suspend_reason = 'emergency_stop', suspended_at = 5 WHERE slot = 'next'`)
 	exec(t, st, `UPDATE addon_grants_v3 SET segments = '{"users:read": {"annotations": {"x.acme.vip": "1"}}, "users:grant": {"states": ["active"]}}'`)
-	for _, body := range []string{`{"build": 1}`, `{"build": 2}`} {
-		exec(t, st, `INSERT INTO addon_manifests (sha256, body, ref, version, created_at) VALUES ($1, $2, 'local/dev', '0.1.0', 1)`,
-			sha256Hex([]byte(body)), []byte(body))
-	}
-	exec(t, st, `UPDATE addon_installs SET state = 'removed', removed_at = 9, handle_key = $1`, make([]byte, 32))
+	addLocalManifest(t, st, "dev", 1)
+	addLocalInstall(t, st, "dev", addLocalManifest(t, st, "dev", 2))
+	exec(t, st, `INSERT INTO addon_installs (iid, ref, tier, protocol, version, digest, source_kind, state, created_at, updated_at)
+		VALUES ('legacy', 'looksmm/legacy', 'community', 2, '2.1.0', '', 'registry', 'stopped', 1, 1)`)
+	exec(t, st, `UPDATE addon_installs SET tier = 'official', source_kind = 'catalog' WHERE iid = 'subs'`)
+	exec(t, st, `UPDATE addon_installs SET state = 'removed', removed_at = 9, handle_key = $1 WHERE iid = 'subs'`, make([]byte, 32))
 }
 
-// The schema refuses a predicate exactly when Segment.Empty reports it: what the consent may
-// not store is what the resolver must not match, as a list left empty narrows nothing (§4.1).
-func TestSchemaRefusesTheSegmentsGoCallsEmpty(t *testing.T) {
+// A source holds the installations it brought while they live, so the admin removes the addon
+// before its source. A removed one lets it go: what it keeps 30 days needs no source, and the
+// same pair installing again names its source anew (§9.4).
+func TestSchemaLetsARemovedInstallationGoOfItsSource(t *testing.T) {
+	st := openStore(t)
+	ctx := context.Background()
+	addInstall(t, st, "subs", 3)
+	source := addSource(t, st)
+	exec(t, st, `UPDATE addon_installs SET source_kind = 'source', source_id = $1`, source)
+	_, err := st.DB.ExecContext(ctx, `DELETE FROM addon_sources WHERE id = $1`, source)
+	if name := constraintOf(err); name != "addon_installs_source" {
+		t.Fatalf("the source of a running installation removed: %v (constraint %q)", err, name)
+	}
+	exec(t, st, `UPDATE addon_installs SET state = 'removed', removed_at = 9`)
+	exec(t, st, `DELETE FROM addon_sources WHERE id = $1`, source)
+	var kind string
+	var id sql.NullInt64
+	if err := st.DB.QueryRowContext(ctx, `SELECT source_kind, source_id FROM addon_installs WHERE iid = 'subs'`).Scan(&kind, &id); err != nil {
+		t.Fatal(err)
+	}
+	if kind != "source" || id.Valid {
+		t.Fatalf("the removed installation after its source went: %s %v, want source without an id", kind, id)
+	}
+}
+
+// The schema stores a predicate only as json.Marshal of a Segment writes it, and only when
+// something in it narrows: an empty predicate opens every subscription (§4.1). encoding/json
+// takes a key in any case, folding ſ into s as well, and a null for no list, so a key that is
+// not one of Segment's own names, or a list that is no list, could leave Go an empty predicate
+// where the check of 0105 saw one that narrows.
+func TestSchemaStoresOnlyTheSegmentsGoReadsAsNarrowing(t *testing.T) {
 	st := openStore(t)
 	addInstall(t, st, "subs", 3)
 	addGrant(t, st, "subs", nil)
-	for _, predicate := range []string{
-		`{}`, `{"tariffs": []}`, `{"tariffs": [], "groups": [], "folders": [], "tags": [], "states": []}`, `{"annotations": {}}`,
-		`{"nodes": [1]}`, `{"tariffs": [3]}`, `{"groups": [1]}`, `{"folders": [2]}`, `{"tags": ["vip"]}`, `{"states": ["active"]}`,
-		`{"annotations": {"x.acme.vip": "1"}}`, `{"tariffs": [], "tags": ["vip"]}`,
+	for _, c := range []struct {
+		predicate string
+		stored    bool
+	}{
+		{`{}`, false},
+		{`{"tariffs": []}`, false},
+		{`{"tariffs": [], "groups": [], "folders": [], "tags": [], "states": []}`, false},
+		{`{"annotations": {}}`, false},
+		{`{"nodes": [1]}`, false},
+		{`{"tariffs": [3]}`, true},
+		{`{"groups": [1]}`, true},
+		{`{"folders": [2]}`, true},
+		{`{"tags": ["vip"]}`, true},
+		{`{"states": ["active"]}`, true},
+		{`{"annotations": {"x.acme.vip": "1"}}`, true},
+		{`{"tariffs": [], "tags": ["vip"]}`, true},
+		{`{"tariffs": null}`, false},
+		{`{"tariffs": null, "groups": null, "folders": null, "tags": null, "states": null, "annotations": null}`, false},
+		{`{"tariffs": [3], "Tariffs": null}`, false},
+		{`{"tariffs": null, "Tariffs": [3]}`, false},
+		{`{"annotations": {"x.acme.vip": "1"}, "Annotations": null}`, false},
+		{`{"tags": ["vip"], "tagſ": null}`, false},
+		{`{"Tariffs": [3]}`, false},
+		{`{"tariffs": 3}`, false},
+		{`{"annotations": [{"x.acme.vip": "1"}]}`, false},
+		{`{"tariffs": [3], "tags": null}`, false},
+		{`{"tariffs": [3], "nodes": [1]}`, false},
 	} {
 		var seg v3auth.Segment
-		if err := json.Unmarshal([]byte(predicate), &seg); err != nil {
+		readErr := json.Unmarshal([]byte(c.predicate), &seg)
+		if c.stored && (readErr != nil || seg.Empty()) {
+			t.Fatalf("%s: Go reads it as no predicate (%v), yet the case has it stored", c.predicate, readErr)
+		}
+		if refused := setSegment(t, st, c.predicate); refused == c.stored {
+			t.Errorf("%s: refused %t, want stored %t", c.predicate, refused, c.stored)
+		}
+		if readErr != nil {
+			continue
+		}
+		// What Go read, written back as the consent writes it, is stored exactly when it narrows.
+		written, err := json.Marshal(seg)
+		if err != nil {
 			t.Fatal(err)
 		}
-		_, err := st.DB.ExecContext(context.Background(), `UPDATE addon_grants_v3 SET segments = jsonb_build_object('users:read', $1::jsonb)`, predicate)
-		refused := constraintOf(err) == "addon_grants_v3_segment_not_empty"
-		if err != nil && !refused {
-			t.Fatalf("%s: %v", predicate, err)
-		}
-		if refused != seg.Empty() {
-			t.Errorf("%s: refused %t, Segment.Empty %t", predicate, refused, seg.Empty())
+		if refused := setSegment(t, st, string(written)); refused != seg.Empty() {
+			t.Errorf("%s written as %s: refused %t, Segment.Empty %t", c.predicate, written, refused, seg.Empty())
 		}
 	}
 }
@@ -182,10 +268,22 @@ func TestSchemaTakesEveryFieldOfASegment(t *testing.T) {
 		if err := json.Unmarshal(predicate, &seg); err != nil || seg.Empty() {
 			t.Errorf("%s: Segment.Empty %t, %v", predicate, seg.Empty(), err)
 		}
-		if _, err := st.DB.ExecContext(context.Background(), `UPDATE addon_grants_v3 SET segments = jsonb_build_object('users:read', $1::jsonb)`, string(predicate)); err != nil {
-			t.Errorf("%s: %v", predicate, err)
+		if refused := setSegment(t, st, string(predicate)); refused {
+			t.Errorf("%s: refused", predicate)
 		}
 	}
+}
+
+// setSegment makes predicate the segment of users:read in the grant of subs; true when the
+// check of segments refuses it.
+func setSegment(t *testing.T, st *store.Store, predicate string) bool {
+	t.Helper()
+	_, err := st.DB.ExecContext(context.Background(), `UPDATE addon_grants_v3 SET segments = jsonb_build_object('users:read', $1::jsonb)`, predicate)
+	refused := constraintOf(err) == "addon_grants_v3_segment_not_empty"
+	if err != nil && !refused {
+		t.Fatalf("%s: %v", predicate, err)
+	}
+	return refused
 }
 
 // constraintOf is the constraint a statement broke, "" when it broke none.

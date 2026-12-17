@@ -47,6 +47,35 @@ func addManifest(t *testing.T, st *store.Store, ref, version string) string {
 	return sum
 }
 
+// addLocalManifest stores build n of the admin's own unsigned addon local/<name>, rebuilt at
+// one version (§3.2), and gives its hex sha256.
+func addLocalManifest(t *testing.T, st *store.Store, name string, build int) string {
+	t.Helper()
+	body := []byte(fmt.Sprintf(`{"manifest": 3, "ref": "local/%s", "build": %d}`, name, build))
+	sum := sha256Hex(body)
+	exec(t, st, `INSERT INTO addon_manifests (sha256, body, ref, version, created_at) VALUES ($1, $2, $3, '0.1.0', 1)`,
+		sum, body, "local/"+name)
+	return sum
+}
+
+// addLocalInstall adds the installation of the admin's own unsigned addon local/<name>, which
+// runs manifest.
+func addLocalInstall(t *testing.T, st *store.Store, name, manifest string) {
+	t.Helper()
+	exec(t, st, `INSERT INTO addon_installs (iid, ref, tier, protocol, version, digest, manifest_sha256, source_kind, state, created_at, updated_at)
+		VALUES ($1, $2, 'local', 3, '0.1.0', $3, $4, 'local', 'running', 1, 1)`, name, "local/"+name, "sha256:"+name, manifest)
+}
+
+// countRows is the number a query of count(*) gives.
+func countRows(t *testing.T, st *store.Store, query string, args ...any) int {
+	t.Helper()
+	var n int
+	if err := st.DB.QueryRowContext(context.Background(), query, args...).Scan(&n); err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+	return n
+}
+
 func sha256Hex(b []byte) string {
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])

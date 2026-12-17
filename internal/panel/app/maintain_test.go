@@ -75,9 +75,9 @@ func TestMaintainSweepsAddonsV3(t *testing.T) {
 		}
 	}
 	exec(`INSERT INTO addon_manifests (sha256, body, ref, version, created_at)
-		VALUES (encode(sha256('{}'::bytea), 'hex'), '{}', 'acme/inst1', '1.0.0', 1)`)
+		VALUES (encode(sha256('{}'::bytea), 'hex'), '{}', 'local/inst1', '1.0.0', 1)`)
 	exec(`INSERT INTO addon_installs (iid, ref, tier, protocol, version, digest, manifest_sha256, source_kind, state, epoch, created_at, updated_at)
-		VALUES ('inst1', 'acme/inst1', 'community', 3, '1.0.0', 'sha256:build', encode(sha256('{}'::bytea), 'hex'), 'registry', 'running', 2, 1, 1)`)
+		VALUES ('inst1', 'local/inst1', 'local', 3, '1.0.0', 'sha256:build', encode(sha256('{}'::bytea), 'hex'), 'local', 'running', 2, 1, 1)`)
 	// Each row carries its label in a text column: the key, the scope, the digest, the account,
 	// the object.
 	const (

@@ -27,19 +27,25 @@ const expiredKeep = time.Hour
 // the window afresh.
 var budgetUseKeep = slices.Max(slices.Collect(maps.Values(v3auth.BudgetWindows))) + 24*time.Hour
 
-// removedKeep is how long a removed installation keeps its row, the key of its handles and its
-// KV (§9.4): the same publisher's key installing the same ref meanwhile takes them back.
-const removedKeep = 30 * 24 * time.Hour
+// RemovedKeep is how long a removed installation keeps its row, the key of its handles and its
+// KV (§9.4): the same publisher's key installing the same ref meanwhile takes them back. Past
+// it the sweep deletes them, the KV a batch at a time and the row last, passing over a row a
+// transaction holds. So an installation takes the pair's removed row back only under a lock
+// on it (FOR UPDATE) and by the clock read after the lock, while removed_at is later than
+// now minus RemovedKeep; an older row it deletes first in the same transaction, with what is
+// left of its KV, as the sweep may have begun on it.
+const RemovedKeep = 30 * 24 * time.Hour
 
 // Sweep deletes what the tables of addons v3 keep past its term, with the rest of the panel's
 // housekeeping (app.maintain): the answers of idempotency keys (§6.7), the windows of
 // budgets long ended (§4.6), the tokens and interactions an hour after their end (§5.1,
 // §4.7: those of a past epoch nothing else pushes out), what an interaction or a slot
-// opened (§4.7; own has no end), installations removed 30 days ago with their KV (§9.4) and
-// the manifests nothing refers to then. A table that fails does not stop the others, and the
+// opened (§4.7; own has no end), installations removed RemovedKeep ago with their KV (§9.4)
+// and the unsigned manifests nothing refers to then: a signed one stays, so a version keeps
+// its bytes for good (addon_manifests). A table that fails does not stop the others, and the
 // order holds: the KV of an installation before its row, the row before its manifest.
 func Sweep(ctx context.Context, q *db.Queries, now time.Time) error {
-	at, ended, removed := now.Unix(), now.Add(-expiredKeep).Unix(), now.Add(-removedKeep).Unix()
+	at, ended, removed := now.Unix(), now.Add(-expiredKeep).Unix(), now.Add(-RemovedKeep).Unix()
 	return errors.Join(
 		sweep(ctx, "answers of idempotency keys", func(ctx context.Context) (int64, error) {
 			return q.PruneAddonIdempotency(ctx, db.PruneAddonIdempotencyParams{Now: at, Batch: sweepBatch})
@@ -62,7 +68,7 @@ func Sweep(ctx context.Context, q *db.Queries, now time.Time) error {
 		sweep(ctx, "removed installations", func(ctx context.Context) (int64, error) {
 			return q.PruneRemovedAddonInstalls(ctx, db.PruneRemovedAddonInstallsParams{Before: removed, Batch: sweepBatch})
 		}),
-		sweep(ctx, "manifests nothing refers to", func(ctx context.Context) (int64, error) {
+		sweep(ctx, "unsigned manifests nothing refers to", func(ctx context.Context) (int64, error) {
 			return q.PruneAddonManifests(ctx, sweepBatch)
 		}),
 	)

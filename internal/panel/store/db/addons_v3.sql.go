@@ -439,13 +439,20 @@ const pruneAddonManifests = `-- name: PruneAddonManifests :execrows
 DELETE FROM addon_manifests
 WHERE sha256 IN (
   SELECT m.sha256 FROM addon_manifests m
-  WHERE NOT EXISTS (SELECT 1 FROM addon_installs i WHERE i.manifest_sha256 = m.sha256)
+  WHERE m.publisher_fp = ''
+    AND NOT EXISTS (SELECT 1 FROM addon_installs i WHERE i.manifest_sha256 = m.sha256)
     AND NOT EXISTS (SELECT 1 FROM addon_grants_v3 g WHERE g.manifest_sha256 = m.sha256)
-  LIMIT $1::INT)
+  LIMIT $1::INT
+  FOR UPDATE SKIP LOCKED)
 `
 
-// Manifests no installation and no slot of a grant refers to. A table that comes to refer to
-// them joins the conditions: its foreign key would refuse the batch rather than lose a row.
+// Unsigned manifests, the admin's own of local/<name>, that no installation and no slot of a
+// grant refers to. A signed one stays for good: a version is the bytes the panel first took
+// signed, and a rollback to it long after its update has to meet them
+// (addon_manifests_signed_version). A table that comes to refer to manifests joins the
+// conditions: its foreign key would refuse the batch rather than lose a row. A manifest a
+// transaction holds waits for the next round: an installation locks the one it takes again
+// before it refers to it.
 func (q *Queries) PruneAddonManifests(ctx context.Context, batch int32) (int64, error) {
 	result, err := q.db.ExecContext(ctx, pruneAddonManifests, batch)
 	if err != nil {
@@ -503,7 +510,8 @@ WHERE removed_at <= $1::BIGINT AND iid IN (
   SELECT i.iid FROM addon_installs i
   WHERE i.removed_at <= $1::BIGINT
     AND NOT EXISTS (SELECT 1 FROM addon_kv k WHERE k.addon_id = i.iid)
-  LIMIT $2::INT)
+  LIMIT $2::INT
+  FOR UPDATE SKIP LOCKED)
 `
 
 type PruneRemovedAddonInstallsParams struct {
@@ -512,7 +520,8 @@ type PruneRemovedAddonInstallsParams struct {
 }
 
 // Installations removed before whose KV is gone, with what refers to them (ON DELETE CASCADE):
-// the handles of their accounts above all. One taken back meanwhile has no removed_at.
+// the handles of their accounts above all. One taken back meanwhile has no removed_at, and one
+// a transaction holds waits for the next round.
 func (q *Queries) PruneRemovedAddonInstalls(ctx context.Context, arg PruneRemovedAddonInstallsParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, pruneRemovedAddonInstalls, arg.Before, arg.Batch)
 	if err != nil {
@@ -527,7 +536,8 @@ WHERE (addon_id, key) IN (
   SELECT k.addon_id, k.key FROM addon_installs i
   JOIN addon_kv k ON k.addon_id = i.iid
   WHERE i.removed_at <= $1::BIGINT
-  LIMIT $2::INT)
+  LIMIT $2::INT
+  FOR SHARE OF i SKIP LOCKED)
 `
 
 type PruneRemovedAddonKVParams struct {
@@ -537,7 +547,9 @@ type PruneRemovedAddonKVParams struct {
 
 // The KV of installations removed before (§9.4: kept 30 days), a batch at a time. The rows of
 // the installations go after it (PruneRemovedAddonInstalls): another installation that takes a
-// freed iid finds none of the KV of the one before.
+// freed iid finds none of the KV of the one before. A batch passes over an installation whose
+// row a transaction holds and holds the rows of the others until it ends: the pair taking its
+// row back (v3store.RemovedKeep) gets the KV whole or none of it.
 func (q *Queries) PruneRemovedAddonKV(ctx context.Context, arg PruneRemovedAddonKVParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, pruneRemovedAddonKV, arg.Before, arg.Batch)
 	if err != nil {
