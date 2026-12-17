@@ -9,38 +9,40 @@ description: "Каждая операция /api/v1 панели для аддо
 Аддоны v3 ещё не вышли. Это документация по утверждённой спецификации для тех, кто готовит аддон заранее. До беты детали могут уточняться; изменения записываются в [историю изменений](/mikan/addons-v3/changelog/).
 :::
 
-Первая часть страницы — операции, которые появляются в v3 только для аддонов: аккаунт собеседника, бот, сессия, очередь, KV и алерты. Вторая — операции панели, которые есть и у админки, с областью или причиной закрытия. Полную схему запросов и ответов по гранту своей установки отдаёт `GET /api/v1/addon/openapi.json`.
+Первая часть страницы — операции, которые появляются в v3 только для аддонов: аккаунт собеседника, бот, сессия, очередь, настройки, KV и алерты. Вторая — операции панели, которые есть и у админки, с областью или причиной закрытия. Полную схему запросов и ответов по гранту своей установки отдаёт `GET /api/v1/addon/openapi.json`.
+
+Колонка «Считается» — в какие пределы частоты входит вызов: `rps` — все запросы установки, `mutations` — изменяющие. Вызовы самого протокола (рукопожатие, очередь, настройки, отчёт о здоровье) входят только в `rps`. Пределы — в [справочнике бюджетов](/mikan/addons-v3/reference/budgets/).
 
 ## Аккаунт собеседника
 
 Все операции /api/v1/accounts/{account}/*, включая чтения, требуют заголовок Mikan-Interaction с взаимодействием этого аккаунта. Ручку acc_ и взаимодействие itx_ панель кладёт в поле mikan каждого личного апдейта и в уведомления bot:notices о действиях самого подписчика. Ручка из события без взаимодействия даёт 404. Подписчика панель берёт из взаимодействия, а не из тела запроса. Ручка acc_ постоянна для установки; у другой установки того же аддона она другая.
 
-| Метод и путь | Область | Mikan-Interaction | Ключ | Что делает |
-|---|---|---|---|---|
-| `GET /api/v1/accounts/{account}` | `accounts:read` | да | — | экран бота одним запросом. expand — через запятую: subscriptions, offers, balance, membership, devices, pools |
-| `GET /api/v1/accounts/{account}/membership` | `accounts:read` | да | — | членство в обязательном канале |
-| `GET /api/v1/accounts/{account}/promocodes` | `accounts:read` | да | — | промокоды, которые подписчик может применить |
-| `GET /api/v1/accounts/{account}/offers` | `accounts:read` | да | — | офферы по виду: kind=package, device, trial или free; без kind — продление и новые подписки |
-| `GET /api/v1/accounts/{account}/balance` | `accounts:read` | да | — | баланс подписчика |
-| `GET /api/v1/accounts/{account}/balance/history` | `accounts:read` | да | — | история баланса, курсором |
-| `GET /api/v1/accounts/{account}/topups/draft` | `accounts:read` | да | — | незаконченное пополнение переводом, если есть |
-| `PUT /api/v1/accounts/{account}/menu` | `accounts:act` | да | да | запомнить сообщение меню; состояние экрана, без строки аудита |
-| `PUT /api/v1/accounts/{account}/current` | `accounts:act` | да | да | сделать подписку текущей; состояние экрана, без строки аудита |
-| `POST /api/v1/accounts/{account}/campaign` | `accounts:act` | да | да | метка кампании из /start c_… |
-| `POST /api/v1/accounts/{account}/invoices` | `billing:invoice` | да | да | счёт по офферу. Ответ содержит pay_url своего счёта, кнопка с ним проходит проверку ссылок. Оплату с баланса, которую начал неофициальный аддон, подписчик подтверждает кнопкой панели: тогда ответ — 202 confirmation_pending |
-| `POST /api/v1/accounts/{account}/trial` | `billing:invoice` | да | да | выдать пробную подписку, если она доступна |
-| `POST /api/v1/accounts/{account}/free-plan` | `billing:invoice` | да | да | выдать бесплатный тариф, если он доступен |
-| `POST /api/v1/accounts/{account}/topups` | `billing:invoice` | да | да | начать пополнение переводом |
-| `PATCH /api/v1/accounts/{account}/topups/{id}` | `billing:invoice` | да | да | задать сумму пополнения |
-| `DELETE /api/v1/accounts/{account}/topups/{id}` | `billing:invoice` | да | да | отменить пополнение |
-| `POST /api/v1/accounts/{account}/topups/{id}/submit` | `billing:invoice` | да | да | отправить пополнение админу на проверку |
-| `POST /api/v1/users/{id}/transfer` | `accounts:link` | да | да | перенос подписки на аккаунт собеседника. Панель спрашивает нынешнего владельца сама, итог приходит уведомлением account.transfer.confirmed или declined |
-| `POST /api/v1/users/{id}/unlink` | `accounts:link` | да | да | отвязка подписки от аккаунта, тоже с подтверждением владельца |
-| `POST /api/v1/accounts/{account}/users/{id}/reissue` | `accounts:act` | да | да | перевыпуск ссылки подписки по просьбе подписчика в его лимитах. Подписка должна принадлежать аккаунту из пути. Новую ссылку панель шлёт владельцу сама, аддон её не видит. Отдельно от reissue-user админского API: у операции одна область |
-| `POST /api/v1/accounts/{account}/users/{id}/devices/{device}/unbind` | `accounts:act` | да | да | отвязка устройства по просьбе подписчика в его лимитах. Подписка должна принадлежать аккаунту из пути, устройство — подписке |
-| `GET /api/v1/users/{id}/grants-left` | `users:read` | — | — | сколько пакетов и устройств подписка ещё может получить по тарифу |
-| `GET /api/v1/users/{id}/unbind-state` | `users:read` | — | — | сколько отвязок устройств осталось подписчику и когда откроется следующая |
-| `GET /api/v1/users/{id}/reissue-state` | `users:read` | — | — | сколько перевыпусков ссылки осталось подписчику и когда откроется следующий |
+| Метод и путь | Область | Mikan-Interaction | Ключ | Считается | Что делает |
+|---|---|---|---|---|---|
+| `GET /api/v1/accounts/{account}` | `accounts:read` | да | — | `rps` | экран бота одним запросом. expand — через запятую: subscriptions, offers, balance, membership, devices, pools |
+| `GET /api/v1/accounts/{account}/membership` | `accounts:read` | да | — | `rps` | членство в обязательном канале |
+| `GET /api/v1/accounts/{account}/promocodes` | `accounts:read` | да | — | `rps` | промокоды, которые подписчик может применить |
+| `GET /api/v1/accounts/{account}/offers` | `accounts:read` | да | — | `rps` | офферы по виду: kind=package, device, trial или free; без kind — продление и новые подписки |
+| `GET /api/v1/accounts/{account}/balance` | `accounts:read` | да | — | `rps` | баланс подписчика |
+| `GET /api/v1/accounts/{account}/balance/history` | `accounts:read` | да | — | `rps` | история баланса, курсором |
+| `GET /api/v1/accounts/{account}/topups/draft` | `accounts:read` | да | — | `rps` | незаконченное пополнение переводом, если есть |
+| `PUT /api/v1/accounts/{account}/menu` | `accounts:act` | да | да | `rps`, `mutations` | запомнить сообщение меню; состояние экрана, без строки аудита |
+| `PUT /api/v1/accounts/{account}/current` | `accounts:act` | да | да | `rps`, `mutations` | сделать подписку текущей; состояние экрана, без строки аудита |
+| `POST /api/v1/accounts/{account}/campaign` | `accounts:act` | да | да | `rps`, `mutations` | метка кампании из /start c_… |
+| `POST /api/v1/accounts/{account}/invoices` | `billing:invoice` | да | да | `rps`, `mutations` | счёт по офферу. Ответ содержит pay_url своего счёта, кнопка с ним проходит проверку ссылок. Оплату с баланса, которую начал неофициальный аддон, подписчик подтверждает кнопкой панели: тогда ответ — 202 confirmation_pending |
+| `POST /api/v1/accounts/{account}/trial` | `billing:invoice` | да | да | `rps`, `mutations` | выдать пробную подписку, если она доступна |
+| `POST /api/v1/accounts/{account}/free-plan` | `billing:invoice` | да | да | `rps`, `mutations` | выдать бесплатный тариф, если он доступен |
+| `POST /api/v1/accounts/{account}/topups` | `billing:invoice` | да | да | `rps`, `mutations` | начать пополнение переводом |
+| `PATCH /api/v1/accounts/{account}/topups/{id}` | `billing:invoice` | да | да | `rps`, `mutations` | задать сумму пополнения |
+| `DELETE /api/v1/accounts/{account}/topups/{id}` | `billing:invoice` | да | да | `rps`, `mutations` | отменить пополнение |
+| `POST /api/v1/accounts/{account}/topups/{id}/submit` | `billing:invoice` | да | да | `rps`, `mutations` | отправить пополнение админу на проверку |
+| `POST /api/v1/users/{id}/transfer` | `accounts:link` | да | да | `rps`, `mutations` | перенос подписки на аккаунт собеседника. Панель спрашивает нынешнего владельца сама, итог приходит уведомлением account.transfer.confirmed или declined |
+| `POST /api/v1/users/{id}/unlink` | `accounts:link` | да | да | `rps`, `mutations` | отвязка подписки от аккаунта, тоже с подтверждением владельца |
+| `POST /api/v1/accounts/{account}/users/{id}/reissue` | `accounts:act` | да | да | `rps`, `mutations` | перевыпуск ссылки подписки по просьбе подписчика в его лимитах. Подписка должна принадлежать аккаунту из пути. Новую ссылку панель шлёт владельцу сама, аддон её не видит. Отдельно от reissue-user админского API: у операции одна область |
+| `POST /api/v1/accounts/{account}/users/{id}/devices/{device}/unbind` | `accounts:act` | да | да | `rps`, `mutations` | отвязка устройства по просьбе подписчика в его лимитах. Подписка должна принадлежать аккаунту из пути, устройство — подписке |
+| `GET /api/v1/users/{id}/grants-left` | `users:read` | — | — | `rps` | сколько пакетов и устройств подписка ещё может получить по тарифу |
+| `GET /api/v1/users/{id}/unbind-state` | `users:read` | — | — | `rps` | сколько отвязок устройств осталось подписчику и когда откроется следующая |
+| `GET /api/v1/users/{id}/reissue-state` | `users:read` | — | — | `rps` | сколько перевыпусков ссылки осталось подписчику и когда откроется следующий |
 
 ### `GET /api/v1/accounts/{account}?expand=subscriptions,offers,balance,membership`
 
@@ -176,13 +178,13 @@ description: "Каждая операция /api/v1 панели для аддо
 
 Настройки бота, выданные чаты и ссылка подписки. Сами сообщения держатель шлёт через прокси Bot API.
 
-| Метод и путь | Область | Mikan-Interaction | Ключ | Что делает |
-|---|---|---|---|---|
-| `GET /api/v1/bot/config` | `bot:holder` | — | — | настройки бота со страницы «Telegram»: меню, тексты, уведомления, обязательный канал, «чистый чат», тихая ночь; без токенов |
-| `GET /api/v1/bot/chats` | `bot:chats` | — | — | чаты и каналы, которые админ выдал установке |
-| `POST /api/v1/bot/subscription-link` | `bot:holder` | — | да | панель сама отправляет владельцу сообщение со ссылкой подписки; аддон ссылку не видит |
-| `GET /api/v1/service` | `service:read` | — | — | бренд, адрес поддержки, правило привязки устройств, языки |
-| `GET /api/v1/shop` | `catalog:read` | — | — | настройки магазина: способы оплаты, пробник, бесплатный тариф |
+| Метод и путь | Область | Mikan-Interaction | Ключ | Считается | Что делает |
+|---|---|---|---|---|---|
+| `GET /api/v1/bot/config` | `bot:holder` | — | — | `rps` | настройки бота со страницы «Telegram»: меню, тексты, уведомления, обязательный канал, «чистый чат», тихая ночь; без токенов |
+| `GET /api/v1/bot/chats` | `bot:chats` | — | — | `rps` | чаты и каналы, которые админ выдал установке |
+| `POST /api/v1/bot/subscription-link` | `bot:holder` | — | да | `rps`, `mutations` | панель сама отправляет владельцу сообщение со ссылкой подписки; аддон ссылку не видит |
+| `GET /api/v1/service` | `service:read` | — | — | `rps` | бренд, адрес поддержки, правило привязки устройств, языки |
+| `GET /api/v1/shop` | `catalog:read` | — | — | `rps` | настройки магазина: способы оплаты, пробник, бесплатный тариф |
 
 ### `GET /api/v1/bot/config`
 
@@ -222,25 +224,25 @@ description: "Каждая операция /api/v1 панели для аддо
 
 Сессия, очередь, настройки, отчёт о здоровье, бандл страниц и KV есть у каждой установки и области не требуют. Алерты требуют области alerts:send. Операции самого протокола (сессия, очередь, настройки, отчёт о здоровье) считаются в частоте запросов rps, но не в mutations: опрос и ответ на элемент не тратят предел изменений аддона.
 
-| Метод и путь | Область | Mikan-Interaction | Ключ | Что делает |
-|---|---|---|---|---|
-| `POST /api/v1/addon/session` | — | — | — | рукопожатие: Authorization: Bootstrap mab_… меняется на токен mat_ на 15 минут. addon_api — старшая версия, которую знают обе стороны; features — пересечение возможностей панели и SDK. В grant — одобренные права: scopes с выбором админа, denied_optional (необязательные права, которые админ не дал) и inactive — вклады и области, которые не работают: {point или scope, reason}, где reason phase (фаза ещё не открыта) или unsupported (панель не знает, в манифесте optional). inbox.lanes — полосы этой установки. ui_bundle есть, только если в манифесте есть contributes.ui; have: false просит загрузить бандл. Отказы: 401 bootstrap_invalid; 403 not_approved, grant_suspended (причина в errors[0].value), grant_digest; 409 epoch_stale; 426 api_unsupported; 429 rate_limited |
-| `GET /api/v1/addon/openapi.json` | — | — | — | спецификация API, урезанная по гранту установки |
-| `POST /api/v1/addon/inbox/poll` | — | — | — | длинный опрос очереди по полосам: max — от 1 до 100 элементов, wait_ms — от 0 до 25000. Если за wait_ms элементов нет — 200 с {"items": []}. Неизвестные полосы и полосы вне гранта опрос пропускает. Ожидающих опросов у установки не больше 8, девятый получает 429 rate_limited. id элемента в полосе events — число, которое берёт ack, в остальных — строка |
-| `POST /api/v1/addon/inbox/{lease}` | — | — | — | ответ на элемент: {"ok": true, "result": …} или {"ok": false, "error": {"code", "retry"}}, до 1 МиБ. Неизвестная, чужая или истёкшая аренда — 404 lease_unknown: ответ не дошёл |
-| `POST /api/v1/addon/inbox/{lease}/extend` | — | — | — | продлить аренду на ms от текущего момента, в пределах полосы: только events, control (lifecycle.migrate) и jobs. Ответ — сколько теперь осталось |
-| `POST /api/v1/addon/inbox/ack` | — | — | — | подтвердить события пачкой: курсор полосы events двигается только вперёд и не дальше последнего выданного id. Ответ — где курсор теперь |
-| `GET /api/v1/addon/settings` | — | — | — | значения настроек с типами из манифеста. Секретов в ответе нет, только признак set и время. rev растёт с каждым сохранением; verified — итог проверки configure: ok, unchecked (аддон не ответил) или forced (админ сохранил поверх проблем). После сохранения приходит элемент settings.changed |
-| `POST /api/v1/addon/status` | — | — | — | сообщить админу о своей проблеме или о том, что она прошла: status — ok или degraded, code и message по правилам problems справочника очереди. Админ видит это на карточке аддона. Не чаще раза в 10 секунд, иначе 429 rate_limited |
-| `PUT /api/v1/addon/ui/bundle` | — | — | — | загрузить бандл страниц: тело — tar или tar в gzip до 16 МиБ, его sha256 равен contributes.ui.bundle манифеста. Правила файла — в справочнике очереди и на странице рантайма. Повтор того же бандла — тоже 204; Idempotency-Key не нужен. Отказы: 413 body_too_large, 422 bundle_invalid, 429 rate_limited, пока идёт другая загрузка |
-| `POST /api/v1/addon/grant/requests` | — | — | да | попросить у админа необязательное право манифеста, которое он не дал при согласии. Админ видит просьбу на карточке аддона и отвечает: дать, отказать или не спрашивать. Одна просьба на область раз в 7 дней, иначе 429 rate_limited с Retry-After. Область вне необязательных прав манифеста — 403 scope_denied. Ответ — состояние просьбы: pending, granted, denied или never (админ попросил не спрашивать). Выданное право приходит элементом grant.changed |
-| `GET /api/v1/addon/kv` | — | — | — | ключи со значениями по префиксу, курсором: prefix, cursor, limit от 1 до 1000. Ключ — 1–256 знаков из A-Z a-z 0-9. _: / - |
-| `GET /api/v1/addon/kv/{key}` | — | — | — | значение и его версия в ETag; нет ключа или истёк TTL — 404 |
-| `PUT /api/v1/addon/kv/{key}` | — | — | — | записать значение до 64 КиБ, больше — 413 kv_value_too_large. ?ttl= — секунды до 366 суток. ?if_absent=1 пишет, только если живого значения нет. If-Match: &lt;версия&gt; пишет только поверх этой версии (CAS). Условие не выполнено — 412 kv_version_mismatch, квота занята — 507 kv_quota_exceeded. Ответ — новая версия в теле и в ETag |
-| `DELETE /api/v1/addon/kv/{key}` | — | — | — | удалить ключ, с If-Match — только эту версию (иначе 412 kv_version_mismatch); ответ 204 |
-| `POST /api/v1/addon/kv-incr` | — | — | — | прибавить by к числу под ключом и вернуть итог; ключа нет — счёт с 0. ttl — как у put |
-| `POST /api/v1/addon/kv-batch` | — | — | — | до 100 операций get, put и delete одним запросом с теми же условиями, что у одиночных. Операции независимы: у каждой свой статус в ответе |
-| `POST /api/v1/addon/alerts` | `alerts:send` | — | да | уведомление админу в панели и в его каналах алертов |
+| Метод и путь | Область | Mikan-Interaction | Ключ | Считается | Что делает |
+|---|---|---|---|---|---|
+| `POST /api/v1/addon/session` | — | — | — | `rps` | рукопожатие: Authorization: Bootstrap mab_… меняется на токен mat_ на 15 минут. addon_api — старшая версия, которую знают обе стороны; features — пересечение возможностей панели и SDK. В grant — одобренные права: scopes с выбором админа, denied_optional (необязательные права, которые админ не дал) и inactive — вклады и области, которые не работают: {point или scope, reason}, где reason phase (фаза ещё не открыта) или unsupported (панель не знает, в манифесте optional). inbox.lanes — полосы этой установки. ui_bundle есть, только если в манифесте есть contributes.ui; have: false просит загрузить бандл. Отказы: 401 bootstrap_invalid; 403 not_approved, grant_suspended (причина в errors[0].value), grant_digest; 409 epoch_stale; 426 api_unsupported; 429 rate_limited |
+| `GET /api/v1/addon/openapi.json` | — | — | — | `rps` | спецификация API, урезанная по гранту установки |
+| `POST /api/v1/addon/inbox/poll` | — | — | — | `rps` | длинный опрос очереди по полосам: max — от 1 до 100 элементов, wait_ms — от 0 до 25000. Если за wait_ms элементов нет — 200 с {"items": []}. Неизвестные полосы и полосы вне гранта опрос пропускает. Ожидающих опросов у установки не больше 8, девятый получает 429 rate_limited. id элемента в полосе events — число, которое берёт ack, в остальных — строка |
+| `POST /api/v1/addon/inbox/{lease}` | — | — | — | `rps` | ответ на элемент: {"ok": true, "result": …} или {"ok": false, "error": {"code", "retry"}}, до 1 МиБ. Неизвестная, чужая или истёкшая аренда — 404 lease_unknown: ответ не дошёл |
+| `POST /api/v1/addon/inbox/{lease}/extend` | — | — | — | `rps` | продлить аренду на ms от текущего момента, в пределах полосы: только events, control (lifecycle.migrate) и jobs. Ответ — сколько теперь осталось |
+| `POST /api/v1/addon/inbox/ack` | — | — | — | `rps` | подтвердить события пачкой: курсор полосы events двигается только вперёд и не дальше последнего выданного id. Ответ — где курсор теперь |
+| `GET /api/v1/addon/settings` | — | — | — | `rps` | значения настроек с типами из манифеста. Секретов в ответе нет, только признак set и время. rev растёт с каждым сохранением; verified — итог проверки configure: ok, unchecked (аддон не ответил) или forced (админ сохранил поверх проблем). После сохранения приходит элемент settings.changed |
+| `POST /api/v1/addon/status` | — | — | — | `rps` | сообщить админу о своей проблеме или о том, что она прошла: status — ok или degraded, code и message по правилам problems справочника очереди. Админ видит это на карточке аддона. Не чаще раза в 10 секунд, иначе 429 rate_limited |
+| `PUT /api/v1/addon/ui/bundle` | — | — | — | `rps`, `mutations` | загрузить бандл страниц: тело — tar или tar в gzip до 16 МиБ, его sha256 равен contributes.ui.bundle манифеста. Правила файла — в справочнике очереди и на странице рантайма. Повтор того же бандла — тоже 204; Idempotency-Key не нужен. Отказы: 413 body_too_large, 422 bundle_invalid, 429 rate_limited, пока идёт другая загрузка |
+| `POST /api/v1/addon/grant/requests` | — | — | да | `rps`, `mutations` | попросить у админа необязательное право манифеста, которое он не дал при согласии. Админ видит просьбу на карточке аддона и отвечает: дать, отказать или не спрашивать. Одна просьба на область раз в 7 дней, иначе 429 rate_limited с Retry-After. Область вне необязательных прав манифеста — 403 scope_denied. Ответ — состояние просьбы: pending, granted, denied или never (админ попросил не спрашивать). Выданное право приходит элементом grant.changed |
+| `GET /api/v1/addon/kv` | — | — | — | `rps` | ключи со значениями по префиксу, курсором: prefix, cursor, limit от 1 до 1000. Ключ — 1–256 знаков из A-Z a-z 0-9. _: / - |
+| `GET /api/v1/addon/kv/{key}` | — | — | — | `rps` | значение и его версия в ETag; нет ключа или истёк TTL — 404 |
+| `PUT /api/v1/addon/kv/{key}` | — | — | — | `rps`, `mutations` | записать значение до 64 КиБ, больше — 413 kv_value_too_large. ?ttl= — секунды до 366 суток. ?if_absent=1 пишет, только если живого значения нет. If-Match: &lt;версия&gt; пишет только поверх этой версии (CAS). Условие не выполнено — 412 kv_version_mismatch, квота занята — 507 kv_quota_exceeded. Ответ — новая версия в теле и в ETag |
+| `DELETE /api/v1/addon/kv/{key}` | — | — | — | `rps`, `mutations` | удалить ключ, с If-Match — только эту версию (иначе 412 kv_version_mismatch); ответ 204 |
+| `POST /api/v1/addon/kv-incr` | — | — | — | `rps`, `mutations` | прибавить by к числу под ключом и вернуть итог; ключа нет — счёт с 0. ttl — как у put |
+| `POST /api/v1/addon/kv-batch` | — | — | — | `rps`, `mutations` | до 100 операций get, put и delete одним запросом с теми же условиями, что у одиночных. Операции независимы: у каждой свой статус в ответе |
+| `POST /api/v1/addon/alerts` | `alerts:send` | — | да | `rps`, `mutations` | уведомление админу в панели и в его каналах алертов |
 
 ### `POST /api/v1/addon/session`
 

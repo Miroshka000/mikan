@@ -105,6 +105,27 @@ func clean(s string) string {
 // ct is clean, then escaped for a cell.
 func ct(s string) string { return text(clean(s)) }
 
+// contractSize is a size of the contract such as 16MiB.
+var contractSize = regexp.MustCompile(`^([0-9]+)(B|KiB|MiB|GiB)$`)
+
+// sizeText writes a size of the contract such as 16MiB the way the docs do: 16 МиБ.
+func sizeText(s string) string {
+	m := contractSize.FindStringSubmatch(s)
+	if m == nil {
+		return text(s)
+	}
+	return m[1] + " " + map[string]string{"B": "Б", "KiB": "КиБ", "MiB": "МиБ", "GiB": "ГиБ"}[m[2]]
+}
+
+// sentence is ct of a text that stands as a paragraph: it ends with a full stop.
+func sentence(s string) string {
+	out := ct(s)
+	if out != "" && !strings.ContainsAny(out[len(out)-1:], ".!?:") {
+		out += "."
+	}
+	return out
+}
+
 // value formats a number, size, null or {min, max} of the contract.
 func value(v any) string {
 	switch x := v.(type) {

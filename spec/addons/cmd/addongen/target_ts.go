@@ -88,6 +88,28 @@ export type AddonError = {
   readonly status: number;
   readonly text: AddonText;
   readonly hint: AddonText;
+  /** What errors[0].value carries, such as scope or reason; null when the code carries none. */
+  readonly value: string | null;
+  /** The closed list of the value's names with what each means, when the list is fixed. */
+  readonly values: Readonly<Record<string, AddonText>>;
+};
+
+export type AddonPoint = {
+  readonly title: AddonText;
+  /** The phase it opens in, or the phases by part or tier when they differ (§8.0). */
+  readonly phase: number | Readonly<Record<string, number>>;
+  readonly tiers: readonly AddonTier[];
+  /** Its own level; null when it takes the max of its scopes' levels (§4.2). */
+  readonly danger: AddonDangerLevel | null;
+  /** local gets it only in the owner's developer mode (§2.8). */
+  readonly devMode: boolean;
+  /** Official only and outside the SDK (payment.provider). */
+  readonly internal: boolean;
+};
+
+export type AddonContribution = {
+  readonly point: AddonPointId;
+  readonly part: string | null;
 };
 `
 
@@ -96,7 +118,7 @@ func renderTS(c *addonspec.Contract) (map[string][]byte, error) {
 	w.raw(tsHeader)
 	writeTSVocabularies(w, c)
 	w.raw(tsTypes)
-	steps := []func(*tsWriter, *addonspec.Contract) error{writeTSScopes, writeTSBudgets, writeTSErrors}
+	steps := []func(*tsWriter, *addonspec.Contract) error{writeTSScopes, writeTSBudgets, writeTSErrors, writeTSReasons, writeTSPoints}
 	for _, step := range steps {
 		if err := step(w, c); err != nil {
 			return nil, err
@@ -113,10 +135,12 @@ func writeTSVocabularies(w *tsWriter, c *addonspec.Contract) {
 	w.vocabulary("ADDON_SELECTORS", "AddonSelector", "Object selectors of the scopes, from the narrowest (§4.1).", scopeSelectors(c))
 	w.vocabulary("ADDON_FIELD_CLASSES", "AddonFieldClass", "Field classes an addon may see or ask for (§9.1).", fieldClasses(c))
 	w.vocabulary("ADDON_SCOPE_PHASES", "AddonScopePhase", "Phases in which scopes open (§16.13).", scopePhases(c))
+	w.vocabulary("ADDON_INACTIVE_REASONS", "AddonInactiveReason", "Why a contribution or a scope of a valid manifest is not active (§3.4, §12.2).", c.Points.InactiveReasons.Keys)
 	w.line("")
 	w.line("export type AddonScopeId = keyof typeof ADDON_SCOPES;")
 	w.line("export type AddonBudgetId = keyof typeof ADDON_BUDGETS;")
 	w.line("export type AddonErrorCode = keyof typeof ADDON_ERRORS;")
+	w.line("export type AddonPointId = keyof typeof ADDON_POINTS;")
 }
 
 // scopeSelectors are the selectors the scopes use, in the order they first appear: the
@@ -288,7 +312,15 @@ func writeTSErrors(w *tsWriter, c *addonspec.Contract) error {
 		if err != nil {
 			return fmt.Errorf("error %s hint: %w", code, err)
 		}
-		w.line("  %s: { status: %d, text: %s, hint: %s },", tsKey(code), e.Status, text, hint)
+		values, err := tsTexts(e.Values)
+		if err != nil {
+			return fmt.Errorf("error %s values: %w", code, err)
+		}
+		value := "null"
+		if e.Value != "" {
+			value = tsString(e.Value)
+		}
+		w.line("  %s: { status: %d, text: %s, hint: %s, value: %s, values: %s },", tsKey(code), e.Status, text, hint, value, values)
 	}
 	w.line("} as const satisfies Readonly<Record<string, AddonError>>;")
 	return nil
