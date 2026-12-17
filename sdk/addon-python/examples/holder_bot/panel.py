@@ -32,6 +32,7 @@ class PanelClient:
         self._api_base = api_base
         self._bootstrap = bootstrap
         self._stopping = stopping
+        self._identity = config.read_identity()
         self._token = Secret("")
         self._refresh_at = 0.0
         self.grant: dict = {}
@@ -42,7 +43,7 @@ class PanelClient:
     def handshake(self) -> dict:
         """POST /api/v1/addon/session with the bootstrap file's mab_ (see the addons-v3/runtime docs)."""
         body = {"sdk": config.SDK_NAME, "addon_api": config.ADDON_API,
-                "ref": config.ADDON_REF, "version": config.ADDON_VERSION, "features": []}
+                "ref": self._identity.ref, "version": self._identity.version, "features": []}
         headers = {"Authorization": "Bootstrap " + self._bootstrap.reveal()}
         answer = self._send("POST", "/api/v1/addon/session", body, headers, timeout=REQUEST_TIMEOUT_S)
         if answer.status == 429 or answer.status >= 500:

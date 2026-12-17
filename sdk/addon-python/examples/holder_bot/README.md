@@ -43,10 +43,11 @@
 | `inbox.py` | очередь `inbox`: события и `control` |
 | `notices.py` | уведомления `bot:notices` |
 | `staff.py` | посты в выданные чаты |
-| `control.py` | `configure`, `check`, `grant.changed`, `stop` |
-| `settings_store.py` | значения настроек админа |
+| `control.py` | `configure`, `check`, `settings.changed`, `grant.changed`, `stop` |
+| `settings_store.py` | значения настроек админа: читаются при старте и после каждого `settings.changed` |
 | `egress.py` | проверка страницы статуса через egress-прокси |
 | `dry_run.py` | панель-заглушка для `--dry-run` |
+| `tests/` | тесты против заглушки панели: настройки и `ref` из манифеста |
 | `mikan.addon.json` | манифест v3 |
 | `Dockerfile` | образ аддона |
 
@@ -89,9 +90,10 @@
 ```sh
 python -m py_compile bot.py
 python bot.py --dry-run
+python -m unittest discover -s tests
 ```
 
-`--dry-run` запускает тот же код против заглушки панели и печатает каждый запрос: метод, адрес, `Mikan-Interaction`, `Idempotency-Key`, тело. Токены не печатаются. В сеть ничего не уходит. Сценарий: рукопожатие, настройки, выданные чаты, четыре апдейта (`/start` после привязки, выбор оффера, счёт, ссылка), затем два опроса очереди (`configure` с уведомлением об оплате, потом `check`).
+`--dry-run` запускает тот же код против заглушки панели и печатает каждый запрос: метод, адрес, `Mikan-Interaction`, `Idempotency-Key`, тело. Токены не печатаются. В сеть ничего не уходит. Сценарий: рукопожатие, настройки, выданные чаты, четыре апдейта (`/start` после привязки, выбор оффера, счёт, ссылка), затем три опроса очереди (`configure` с уведомлением об оплате, `check`, `settings.changed`). Тесты в `tests/` проверяют против такой же заглушки настройки и `ref` в рукопожатии, тоже без сети.
 
 ## Запуск против панели после беты
 
@@ -127,4 +129,6 @@ python bot.py
 - `GET /api/v1/bot/chats`: `items[]` с `id`, `type`, `title`, `thread_id`, `granted_at`;
 - `GET /api/v1/addon/settings`: значения в `values`;
 - вердикт `configure` лежит в `result` ответа на элемент: `{"ok": true, "result": {"ok": false, "problems": [...]}}`;
+- `configure` только проверяет значения, а сохранённые бот перечитывает по `settings.changed`: админ может сохранить и принудительно;
+- `ref` и версию для рукопожатия бот берёт из своего `mikan.addon.json`;
 - после уведомления об оплате бот берёт из него `account` и `interaction` и сразу присылает свежее меню.

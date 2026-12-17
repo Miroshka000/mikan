@@ -44,7 +44,7 @@ function scenario(ctx: BotContext): [string, () => Promise<void>][] {
     ["Button «buy» → payment method choice", () => handleUpdate(ctx, callback(2, "buy:month"))],
     ["Method chosen → invoice via billing:invoice and a pay_url button", () => handleUpdate(ctx, callback(3, "pay:month:yookassa"))],
     ["Button «my link» → {{mikan:sub_link:<user>}} placeholder", () => handleUpdate(ctx, callback(4, "link:1042"))],
-    ["inbox: bot.notice payment.paid → subscriber, staff chat and a fresh menu; configure; check", () => new InboxWorker(ctx).pollOnce(never)],
+    ["inbox: bot.notice payment.paid → subscriber, staff chat and a fresh menu; configure; check; settings.changed → settings read again", () => new InboxWorker(ctx).pollOnce(never)],
   ];
 }
 
@@ -154,4 +154,5 @@ const INBOX_ITEMS = [
   },
   { id: "ctl_1", lease: "l_ctl1", lane: "control", kind: "configure", body: { settings: { welcome_text: "Привет!", staff_chat: 42 } } },
   { id: "ctl_2", lease: "l_ctl2", lane: "control", kind: "check", body: {} },
+  { id: "ctl_3", lease: "l_ctl3", lane: "control", kind: "settings.changed", body: { rev: 2 } },
 ];

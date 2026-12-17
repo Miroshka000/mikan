@@ -25,7 +25,8 @@ func requestPlan() []plannedStep {
 		{"POST /bot<n>:mbt_…/sendMessage", "token in path", "text with {{mikan:sub_link:<user>}} as a separate token (the addons-v3/bot docs)"},
 		{"POST " + pollPath + " {lanes:[events]}", "Bearer mat_…", "bot.notice items with text variables (the addons-v3/bot and addons-v3/runtime docs)"},
 		{"POST " + ackPath, "Bearer mat_…", "moves the events cursor after handled notices (the addons-v3/runtime docs)"},
-		{"POST " + pollPath + " {lanes:[control]}", "Bearer mat_…", "configure, check, grant.changed, stop (the addons-v3/runtime docs)"},
+		{"POST " + pollPath + " {lanes:[control]}", "Bearer mat_…", "configure, check, settings.changed, grant.changed, stop (the addons-v3/runtime docs)"},
+		{"GET " + settingsPath, "Bearer mat_…", "on settings.changed: the saved values, forced and unchecked saves included; configure only proposed them (the addons-v3/runtime docs)"},
 		{"POST " + fmt.Sprintf(replyPathFmt, "{lease}"), "Bearer mat_…", "result of a control item"},
 		{"GET <status_url>", "via HTTPS_PROXY", "the check item opens the admin's status page through egress (the addons-v3/proxy docs)"},
 	}

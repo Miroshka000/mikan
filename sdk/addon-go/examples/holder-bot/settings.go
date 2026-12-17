@@ -99,8 +99,9 @@ type configureResult struct {
 	Problems []problem `json:"problems,omitempty"`
 }
 
-// configure validates the values the admin is saving. Accepted values are
-// applied at once, so the bot does not wait for a restart.
+// configure validates the values the admin is saving. They are only proposed:
+// the admin may save others by force, so the bot takes the saved values when
+// settings.changed comes (the addons-v3/runtime docs).
 func (b *bot) configure(body json.RawMessage) (configureResult, error) {
 	var in configureBody
 	if err := json.Unmarshal(body, &in); err != nil {
@@ -109,7 +110,6 @@ func (b *bot) configure(body json.RawMessage) (configureResult, error) {
 	if problems := validateSettings(in.Settings); len(problems) > 0 {
 		return configureResult{OK: false, Problems: problems}, nil
 	}
-	b.settings.set(in.Settings)
 	return configureResult{OK: true}, nil
 }
 

@@ -1,17 +1,32 @@
 """Where the holder finds the panel, its credentials and its proxies (see the addons-v3/runtime and addons-v3/migrate-v2 docs)."""
 
+import json
 import os
 from dataclasses import dataclass
+from pathlib import Path
 
 from credentials import Secret
 
 SDK_NAME = "python-example/0.1.0"
 ADDON_API = ["3.0"]
-ADDON_REF = "example/holder-bot-py"
-ADDON_VERSION = "0.1.0"
+MANIFEST_FILE = Path(__file__).with_name("mikan.addon.json")
 
 DEFAULT_BOOTSTRAP_FILE = "/run/mikan/bootstrap"
 DEFAULT_BOT_TOKEN_FILE = "/run/mikan/bot_token"
+
+
+@dataclass(frozen=True)
+class Identity:
+    ref: str
+    version: str
+
+
+def read_identity(manifest: Path = MANIFEST_FILE) -> Identity:
+    """The ref and version the handshake sends. The panel compares them with the installation
+    (see the addons-v3/runtime docs), so they come from the manifest itself and cannot drift from it."""
+    with open(manifest, encoding="utf-8") as handle:
+        fields = json.load(handle)
+    return Identity(fields["ref"], fields["version"])
 
 
 @dataclass(frozen=True)

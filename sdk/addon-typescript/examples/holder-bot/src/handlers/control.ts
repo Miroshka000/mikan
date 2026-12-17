@@ -4,8 +4,9 @@ import { validateSettings } from "../settings.ts";
 import { logInfo } from "../log.ts";
 
 // The control lane (the addons-v3/runtime docs): one item at a time, 10–60 s each. configure and check are the
-// admin's «Сохранить» and «Проверить» on the add-on page (the addons-v3/runtime docs); grant.changed comes
-// after a consent change or a chat grant (the addons-v3/bot docs); stop asks for a clean exit.
+// admin's «Сохранить» and «Проверить» on the add-on page (the addons-v3/runtime docs); settings.changed follows
+// every save; grant.changed comes after a consent change or a chat grant (the addons-v3/bot docs); stop asks
+// for a clean exit.
 
 export type ControlResult = Record<string, unknown>;
 
@@ -19,6 +20,10 @@ export async function handleControl(ctx: BotContext, kind: string, body: unknown
       return configure(ctx, (body ?? {}) as ConfigureBody);
     case "check":
       return check(ctx);
+    case "settings.changed":
+      // Every save comes here, forced and unchecked ones too: work with what the panel saved.
+      await ctx.settings.load();
+      return {};
     case "grant.changed":
       return grantChanged(ctx);
     case "stop":
@@ -31,13 +36,11 @@ export async function handleControl(ctx: BotContext, kind: string, body: unknown
   }
 }
 
-// The admin sees problems next to the fields, and nothing is saved until they fix them
-// or save anyway; so the values become current only after {ok: true}.
+// The admin sees problems next to the fields and may still save anyway, so the proposed
+// values are only checked here; the saved ones come with settings.changed.
 function configure(ctx: BotContext, body: ConfigureBody): ControlResult {
-  const proposed = body.settings ?? {};
-  const problems = validateSettings(proposed, ctx.chats.list());
+  const problems = validateSettings(body.settings ?? {}, ctx.chats.list());
   if (problems.length > 0) return { ok: false, problems };
-  ctx.settings.accept(proposed);
   return { ok: true };
 }
 
