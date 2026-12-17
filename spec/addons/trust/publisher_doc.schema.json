@@ -3,7 +3,7 @@
   "$id": "https://getmikan.dev/spec/addons/3/trust/publisher_doc.schema.json",
   "title": "Mikan publisher doc v3",
   "description": "publisher.<ns>.json of the catalog, the registry or a source (§2.6): the publisher's current key and the chain of its rotations. No signature of its own: publisher.doc_sha256 of the addon doc holds it. At most 64 KiB (trust.yaml). Parsed strictly.",
-  "$comment": "Rules in code: every rotation is a publisher_rotate document whose signature verifies with the key before it in the context \"mikan publisher rotate v3\\n\"; the chain starts at a key the panel has pinned, its seq grows, its ns is this ns, a rotation from a revoked key is refused, and the last new_key is key. Rotations come oldest first.",
+  "$comment": "Rules in code: every rotation is a publisher_rotate document whose signature verifies with the key before it in the context \"mikan publisher rotate v3\\n\"; the chain starts at a key the panel has pinned, its seq grows, its ns is this ns, a rotation from a revoked key is refused, and the last new_key is key. Rotations come oldest first. An addon doc names this file by publisher.doc only for this ns, with key as its publisher.key. Every key of the chain (the first one by old_fp) stays the publisher's while no revoked_keys names it: a version signed by it keeps verifying (§2.6).",
   "type": "object",
   "additionalProperties": false,
   "required": ["format", "ns", "key", "rotations"],

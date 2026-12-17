@@ -34,12 +34,7 @@
       "required": ["ns", "key"],
       "properties": {
         "ns": {"$ref": "#/$defs/ns"},
-        "key": {
-          "type": "string",
-          "pattern": "^ed25519:[A-Za-z0-9+/]+={0,2}$",
-          "maxLength": 128,
-          "description": "ed25519:<base64 SubjectPublicKeyInfo DER> of the key that signed this manifest"
-        }
+        "key": {"$ref": "#/$defs/key", "description": "the key that signed this manifest"}
       }
     },
     "engines": {
@@ -98,6 +93,7 @@
       "maxLength": 64
     },
     "ns": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,38}$"},
+    "key": {"type": "string", "pattern": "^ed25519:MCowBQYDK2VwAyEA[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$", "description": "ed25519: and base64 of the 44-byte SubjectPublicKeyInfo DER"},
     "identifier": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"},
     "slug": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$"},
     "hostname": {

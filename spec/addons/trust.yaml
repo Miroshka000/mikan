@@ -18,10 +18,12 @@ signature:
 # Every signed document is parsed strictly before anything reads it (§2.3): at most its
 # max_bytes, UTF-8 without BOM, one JSON value and nothing after it, no repeated key and no key
 # repeated in another case, field names byte for byte, no unknown field, integers without a
-# fraction or an exponent. A new shape comes only with a new format and a new file.
+# fraction or an exponent. A root or an index whose addons repeat a ref, or in the catalog an
+# iid, is refused whole: the panel in Go and the host in Rust must not pick different entries.
+# A new shape comes only with a new format and a new file.
 strict_json:
-  ru: "Разбор строгий: не больше предела размера, UTF-8 без BOM, одно значение JSON и ничего после него, ни одного повтора ключа, в том числе в другом регистре, имена полей совпадают побайтно, неизвестных полей нет, целые без дробной части и экспоненты. Новая форма приходит только новым format и новым файлом"
-  en: "Parsing is strict: within the size limit, UTF-8 without BOM, one JSON value and nothing after it, no repeated key, also in another case, field names match byte for byte, no unknown fields, integers without a fraction or an exponent. A new shape comes only with a new format and a new file"
+  ru: "Разбор строгий: не больше предела размера, UTF-8 без BOM, одно значение JSON и ничего после него, ни одного повтора ключа, в том числе в другом регистре, имена полей совпадают побайтно, неизвестных полей нет, целые без дробной части и экспоненты. Корень или индекс, где ref в addons повторяется, а у каталога и iid, отвергается целиком. Новая форма приходит только новым format и новым файлом"
+  en: "Parsing is strict: within the size limit, UTF-8 without BOM, one JSON value and nothing after it, no repeated key, also in another case, field names match byte for byte, no unknown fields, integers without a fraction or an exponent. A root or an index whose addons repeat a ref, or in the catalog an iid, is refused whole. A new shape comes only with a new format and a new file"
 
 # The tolerance for the server's clock when a document's expires or at is checked.
 clock_skew_s: 3600
@@ -98,8 +100,8 @@ documents:
     signer: ""
     title: {ru: "Документ аддона", en: "Addon doc"}
     note:
-      ru: "Своей подписи нет: целостность держит doc_sha256 записи корня. Версии с sha256 и подписью манифестов, digest образа, min_safe_version и отозванные версии"
-      en: "No signature of its own: doc_sha256 of the root's entry holds it. The versions with the sha256 and signature of their manifests, the image digest, min_safe_version and revoked versions"
+      ru: "Своей подписи нет: целостность держит doc_sha256 записи корня. Версии с sha256 и подписью манифестов, digest образа, min_safe_version и отозванные версии. Версия, подписанная до ротации прежним ключом издателя, проверяется этим ключом, пока его не отозвали: откат на неё работает"
+      en: "No signature of its own: doc_sha256 of the root's entry holds it. The versions with the sha256 and signature of their manifests, the image digest, min_safe_version and revoked versions. A version signed before a rotation by the publisher's former key verifies with that key while it is not revoked: a rollback to it works"
   publisher_doc:
     context: ""
     file: "publisher.<ns>.json"

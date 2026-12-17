@@ -549,3 +549,40 @@ func TestSchemaDefsAgree(t *testing.T) {
 		}
 	}
 }
+
+// The manifest schema refuses what its patterns alone would let through: a host longer than
+// DNS allows, with or without a mask, and a form field without a title. The items of an array
+// field need no title, and a field takes the bounds the author docs show.
+func TestManifestSchemaBounds(t *testing.T) {
+	s := parseSchema(t, manifestSchemaFile, load(t).ManifestSchema)
+	// dnsName is a valid name of 196+last characters: three labels of 63, then b… and com.
+	dnsName := func(last int) string {
+		return strings.Repeat(strings.Repeat("a", 63)+".", 3) + strings.Repeat("b", last) + ".com"
+	}
+	host := func(last int) string { return strconv.Quote(dnsName(last)) }
+	mask := func(last int) string { return strconv.Quote("*." + dnsName(last)) }
+	for _, tc := range []struct {
+		name, pointer, value string
+		valid                bool
+	}{
+		{"host of 253", "/$defs/hostname", host(57), true},
+		{"host of 254", "/$defs/hostname", host(58), false},
+		{"mask of 253", "/$defs/hostnameOrMask", mask(55), true},
+		{"mask of 254", "/$defs/hostnameOrMask", mask(56), false},
+		{"field without a title", "/$defs/settingProperty", `{"type": "string"}`, false},
+		{"object field whose property has no title", "/$defs/settingProperty",
+			`{"type": "object", "title": {"en": "Limits"}, "properties": {"days": {"type": "integer"}}}`, false},
+		{"field with length bounds", "/$defs/settingProperty",
+			`{"type": "string", "title": {"en": "Code"}, "minLength": 4, "maxLength": 16}`, true},
+		{"array field with bounds and untitled items", "/$defs/settingProperty",
+			`{"type": "array", "title": {"en": "Hosts"}, "minItems": 1, "maxItems": 4, "items": {"type": "string", "format": "host"}}`, true},
+	} {
+		v, err := decodeJSON([]byte(tc.value))
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if errs := s.validate(v, tc.pointer); (len(errs) == 0) != tc.valid {
+			t.Errorf("%s: valid %t, want %t (%q)", tc.name, len(errs) == 0, tc.valid, errs)
+		}
+	}
+}

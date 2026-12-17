@@ -51,7 +51,9 @@ func TestTrustDocuments(t *testing.T) {
 }
 
 // The prefixes of trust.yaml and the key and fingerprint patterns of the schemas say the
-// same: ed25519: and base64 of the 44-byte SPKI, SHA256: and base64 without padding.
+// same: ed25519: and base64 of the 44-byte SPKI, SHA256: and base64 without padding. A key is
+// written one way in every schema, the manifest's publisher.key included: a validator built
+// on a laxer pattern would pass a key the panel refuses.
 func TestTrustKeyForm(t *testing.T) {
 	c := load(t)
 	sig := c.Trust.Signature
@@ -60,14 +62,21 @@ func TestTrustKeyForm(t *testing.T) {
 		t.Fatalf("key_spki_prefix %q: want the hex of the 12 bytes before the key (%v)", sig.KeySPKIPrefix, err)
 	}
 	keyStart := "^" + sig.KeyPrefix + base64.StdEncoding.EncodeToString(der)
-	for name, s := range contractSchemas(t, c) {
+	schemas := contractSchemas(t, c)
+	for name, s := range schemas {
 		defs, _ := s.root.(map[string]any)["$defs"].(map[string]any)
-		if key, ok := defs["key"].(map[string]any); ok && !strings.HasPrefix(key["pattern"].(string), keyStart) {
-			t.Errorf("%s: $defs/key does not start with %s", name, keyStart)
-		}
 		if fp, ok := defs["fingerprint"].(map[string]any); ok && !strings.HasPrefix(fp["pattern"].(string), "^"+sig.FingerprintPrefix) {
 			t.Errorf("%s: $defs/fingerprint does not start with %s", name, sig.FingerprintPrefix)
 		}
+		walkSchema(s.root, "", func(at string, obj map[string]any) {
+			if p, _ := obj["pattern"].(string); strings.HasPrefix(p, "^"+sig.KeyPrefix) && !strings.HasPrefix(p, keyStart) {
+				t.Errorf("%s%s: a key pattern that does not start with %s", name, at, keyStart)
+			}
+		})
+	}
+	key, err := schemas[manifestSchemaFile].resolve("/properties/publisher/properties/key")
+	if ref, _ := key.(map[string]any)["$ref"].(string); err != nil || ref != "#/$defs/key" {
+		t.Errorf("manifest publisher.key is %v, want the $ref of $defs/key the trust schemas share (%v)", key, err)
 	}
 	if sig.Suffix != ".sig" || c.Trust.ClockSkewS <= 0 {
 		t.Errorf("suffix %q, clock_skew_s %d", sig.Suffix, c.Trust.ClockSkewS)
