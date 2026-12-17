@@ -94,15 +94,15 @@ export type AddonError = {
   readonly values: Readonly<Record<string, AddonText>>;
 };
 
+/**
+ * An extension point as the consent window names it. Who may declare it and how dangerous it
+ * is differ by tier and by part, so the server works them out and sends them with the window
+ * (§4.2, §4.8).
+ */
 export type AddonPoint = {
   readonly title: AddonText;
   /** The phase it opens in, or the phases by part or tier when they differ (§8.0). */
   readonly phase: number | Readonly<Record<string, number>>;
-  readonly tiers: readonly AddonTier[];
-  /** Its own level; null when it takes the max of its scopes' levels (§4.2). */
-  readonly danger: AddonDangerLevel | null;
-  /** local gets it only in the owner's developer mode (§2.8). */
-  readonly devMode: boolean;
   /** Official only and outside the SDK (payment.provider). */
   readonly internal: boolean;
 };

@@ -71,16 +71,9 @@ func writeTSPoint(w *tsWriter, name string, p addonspec.Point) error {
 		}
 		phase = tsObject(parts)
 	}
-	danger := "null"
-	if p.Danger.Base != pointDangerFromScopes {
-		danger = tsString(p.Danger.Base)
-	}
 	w.line("  %s: {", tsKey(name))
 	w.line("    title: %s,", title)
 	w.line("    phase: %s,", phase)
-	w.line("    tiers: %s,", tsStrings(p.Tiers))
-	w.line("    danger: %s,", danger)
-	w.line("    devMode: %t,", p.DevMode)
 	w.line("    internal: %t,", p.Internal)
 	w.line("  },")
 	return nil

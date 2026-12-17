@@ -101,15 +101,15 @@ export type AddonError = {
   readonly values: Readonly<Record<string, AddonText>>;
 };
 
+/**
+ * An extension point as the consent window names it. Who may declare it and how dangerous it
+ * is differ by tier and by part, so the server works them out and sends them with the window
+ * (§4.2, §4.8).
+ */
 export type AddonPoint = {
   readonly title: AddonText;
   /** The phase it opens in, or the phases by part or tier when they differ (§8.0). */
   readonly phase: number | Readonly<Record<string, number>>;
-  readonly tiers: readonly AddonTier[];
-  /** Its own level; null when it takes the max of its scopes' levels (§4.2). */
-  readonly danger: AddonDangerLevel | null;
-  /** local gets it only in the owner's developer mode (§2.8). */
-  readonly devMode: boolean;
   /** Official only and outside the SDK (payment.provider). */
   readonly internal: boolean;
 };
@@ -1225,233 +1225,146 @@ export const ADDON_POINTS = {
   "storage.kv": {
     title: { ru: "Хранилище ключ-значение", en: "Key-value storage" },
     phase: 1,
-    tiers: ["core", "official", "verified", "community", "local"],
-    danger: "low",
-    devMode: false,
     internal: false,
   },
   "storage.series": {
     title: { ru: "Временные ряды", en: "Time series" },
     phase: 2,
-    tiers: ["core", "official", "verified", "community", "local"],
-    danger: "low",
-    devMode: false,
     internal: false,
   },
   settings: {
     title: { ru: "Настройки", en: "Settings" },
     phase: 1,
-    tiers: ["core", "official", "verified", "community", "local"],
-    danger: "low",
-    devMode: false,
     internal: false,
   },
   events: {
     title: { ru: "События", en: "Events" },
     phase: { groups: 1, x_events: 2 },
-    tiers: ["core", "official", "verified", "community", "local"],
-    danger: null,
-    devMode: false,
     internal: false,
   },
   "bot.commands": {
     title: { ru: "Команды бота", en: "Bot commands" },
     phase: 2,
-    tiers: ["core", "official", "verified", "community", "local"],
-    danger: "low",
-    devMode: false,
     internal: false,
   },
   "bot.menu": {
     title: { ru: "Пункты меню бота", en: "Bot menu entries" },
     phase: 2,
-    tiers: ["core", "official", "verified", "community", "local"],
-    danger: "low",
-    devMode: false,
     internal: false,
   },
   "bot.deeplinks": {
     title: { ru: "Ссылки /start", en: "Start deeplinks" },
     phase: 2,
-    tiers: ["core", "official", "verified", "community", "local"],
-    danger: "low",
-    devMode: false,
     internal: false,
   },
   "bot.callbacks": {
     title: { ru: "Нажатия кнопок", en: "Button callbacks" },
     phase: 2,
-    tiers: ["core", "official", "verified", "community", "local"],
-    danger: "low",
-    devMode: false,
     internal: false,
   },
   "bot.input": {
     title: { ru: "Свободный текст", en: "Free-text input" },
     phase: 2,
-    tiers: ["core", "official", "verified", "community", "local"],
-    danger: "low",
-    devMode: false,
     internal: false,
   },
   "bot.holder": {
     title: { ru: "Держатель бота", en: "Bot holder" },
     phase: 1,
-    tiers: ["core", "official", "verified", "community", "local"],
-    danger: "crit",
-    devMode: false,
     internal: false,
   },
   "bot.links": {
     title: { ru: "Ссылки в сообщениях бота", en: "Links in bot messages" },
     phase: 1,
-    tiers: ["core", "official", "verified", "community", "local"],
-    danger: "low",
-    devMode: false,
     internal: false,
   },
   "bot.chats": {
     title: { ru: "Публикация в выданные чаты", en: "Posting to granted chats" },
     phase: { holder: 1, send: 2 },
-    tiers: ["core", "official", "verified", "community", "local"],
-    danger: "sens",
-    devMode: false,
     internal: false,
   },
   "bot.broadcast": {
     title: { ru: "Рассылка панелью", en: "Panel broadcast" },
     phase: 2,
-    tiers: ["core", "official", "verified", "community", "local"],
-    danger: "crit",
-    devMode: false,
     internal: false,
   },
   "bot.miniapp": {
     title: { ru: "Mini App", en: "Mini App" },
     phase: 2,
-    tiers: ["core", "official", "verified", "community", "local"],
-    danger: null,
-    devMode: false,
     internal: false,
   },
   "ui.pages": {
     title: { ru: "Страницы админки", en: "Admin pages" },
     phase: 1,
-    tiers: ["core", "official", "verified", "community", "local"],
-    danger: null,
-    devMode: false,
     internal: false,
   },
   "ui.slots": {
     title: { ru: "Слоты админки", en: "Admin slots" },
     phase: 2,
-    tiers: ["core", "official", "verified", "community", "local"],
-    danger: null,
-    devMode: false,
     internal: false,
   },
   routes: {
     title: { ru: "Публичные маршруты", en: "Public routes" },
     phase: 2,
-    tiers: ["core", "official", "verified", "community", "local"],
-    danger: null,
-    devMode: false,
     internal: false,
   },
   jobs: {
     title: { ru: "Задачи по расписанию", en: "Scheduled jobs" },
     phase: 2,
-    tiers: ["core", "official", "verified", "community", "local"],
-    danger: "low",
-    devMode: false,
     internal: false,
   },
   "notify.channel": {
     title: { ru: "Канал уведомлений", en: "Notification channel" },
     phase: 2,
-    tiers: ["core", "official", "verified", "community", "local"],
-    danger: "crit",
-    devMode: false,
     internal: false,
   },
   alerts: {
     title: { ru: "Алерты админу", en: "Admin alerts" },
     phase: 1,
-    tiers: ["core", "official", "verified", "community", "local"],
-    danger: "low",
-    devMode: false,
     internal: false,
   },
   intents: {
     title: { ru: "Разовые действия (intents)", en: "Intents" },
     phase: 2,
-    tiers: ["core", "official", "verified", "community", "local"],
-    danger: null,
-    devMode: false,
     internal: false,
   },
   "accounts.identity": {
     title: { ru: "Внешние личности", en: "External identities" },
     phase: 2,
-    tiers: ["core", "official", "verified", "community", "local"],
-    danger: "sens",
-    devMode: false,
     internal: false,
   },
   "subscription.transform": {
     title: { ru: "Политика выдачи подписки", en: "Subscription policy" },
     phase: { policy: 2, servers: 3, wasm: 3 },
-    tiers: ["core", "official", "verified", "community", "local"],
-    danger: "sens",
-    devMode: false,
     internal: false,
   },
   "subscription.format": {
     title: { ru: "Свой формат подписки", en: "Custom subscription format" },
     phase: 3,
-    tiers: ["core", "official", "verified"],
-    danger: "crit",
-    devMode: true,
     internal: false,
   },
   "hooks.before": {
     title: { ru: "Хуки before.*", en: "before.* hooks" },
     phase: { community: 3, official: 3, verified: 4 },
-    tiers: ["core", "official", "verified"],
-    danger: "crit",
-    devMode: true,
     internal: false,
   },
   "node.protocol": {
     title: { ru: "Протокол на нодах", en: "Node protocol" },
     phase: { official: 3, verified: 4 },
-    tiers: ["core", "official", "verified"],
-    danger: "crit",
-    devMode: false,
     internal: false,
   },
   "node.data": {
     title: { ru: "Данные для нод", en: "Node data sets" },
     phase: { official: 3, verified: 4 },
-    tiers: ["core", "official", "verified"],
-    danger: "crit",
-    devMode: true,
     internal: false,
   },
   "net.via_node": {
     title: { ru: "Выход через ноду", en: "Egress via node" },
     phase: 3,
-    tiers: ["core", "official", "verified"],
-    danger: "crit",
-    devMode: true,
     internal: false,
   },
   "payment.provider": {
     title: { ru: "Способ оплаты", en: "Payment provider" },
     phase: { lane: 1, wasm: 3 },
-    tiers: ["core", "official"],
-    danger: "crit",
-    devMode: false,
     internal: true,
   },
 } as const satisfies Readonly<Record<string, AddonPoint>>;
