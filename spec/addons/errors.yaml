@@ -9,6 +9,7 @@ format: 1
 #   where    which surface answers it: addon_api, handshake, bot_proxy, messages, install,
 #            admin (the admin's own session), ui_bundle, legacy (removed protocols)
 #   value    what errors[0].value holds, when the code carries one
+#   values   the closed list of what value may be, with what each means, when the list is fixed
 #   headers  response headers the code always sets
 #   retry    whether the same request may succeed later without a change by the author or admin
 #   text     short title for logs and the admin's screens
@@ -170,6 +171,25 @@ errors:
     since: "3.0"
     where: [handshake, addon_api]
     value: reason
+    values:
+      admin:
+        ru: "Приостановил админ. Вернуть может только он"
+        en: "The admin suspended it. Only the admin can resume it"
+      emergency_stop:
+        ru: "Аварийный стоп: админ остановил аддон кнопкой или командой mikan addon stop. Вернуть может только он"
+        en: "Emergency stop: the admin stopped the addon with the button or mikan addon stop. Only the admin can resume it"
+      revoked:
+        ru: "Каталог или реестр отозвал эту версию или весь аддон. Поможет обновление на неотозванную версию не ниже min_safe_version"
+        en: "The catalog or the registry revoked this version or the whole addon. An update to a version that is not revoked and not below min_safe_version helps"
+      key_revoked:
+        ru: "Ключ издателя отозван. Установку можно только удалить; под новым ключом это новая установка с новым согласием"
+        en: "The publisher's key is revoked. The installation can only be removed; under a new key it is a new installation with a new consent"
+      outdated:
+        ru: "Версия ниже min_safe_version каталога или реестра. Поможет обновление на версию не ниже неё"
+        en: "The version is below min_safe_version of the catalog or the registry. An update to a version not below it helps"
+      dev_mode:
+        ru: "Грант с правами режима разработчика, а режим выключен или истёк. Нужно новое одобрение при включённом режиме"
+        en: "The grant holds developer-mode scopes and the mode is off or expired. It takes a new approval while the mode is on"
     retry: false
     text: {ru: "Грант приостановлен", en: "Grant suspended"}
     hint:
@@ -427,4 +447,154 @@ errors:
     hint:
       ru: "Только обычные файлы с именами [A-Za-z0-9._-] без «..», не больше 1000 файлов и 32 МиБ; sha256 должен совпасть с манифестом"
       en: "Regular files only, names of [A-Za-z0-9._-] without “..”, at most 1000 files and 32 MiB; the sha256 must match the manifest"
+    note:
+      ru: "Значение — путь файла в архиве или нарушенное правило: manifest (в манифесте нет contributes.ui), sha256, index.html, files, size"
+      en: "The value is the file's path in the archive or the rule broken: manifest (the manifest has no contributes.ui), sha256, index.html, files, size"
     refs: ["§8.6"]
+  body_too_large:
+    status: 413
+    since: "3.0"
+    where: [addon_api, ui_bundle]
+    retry: false
+    text: {ru: "Тело запроса больше предела", en: "Request body over the limit"}
+    hint:
+      ru: "Тело запроса — до 1 МиБ, бандл UI — до 16 МиБ. Разбейте запрос или уменьшите бандл"
+      en: "A request body is at most 1 MiB, a UI bundle at most 16 MiB. Split the request or make the bundle smaller"
+    refs: ["§6.5", "§8.6"]
+
+  # --- manifest, trust chain and install ---
+  manifest_invalid:
+    status: 422
+    since: "3.0"
+    where: [install]
+    value: pointer
+    retry: false
+    text: {ru: "Манифест не прошёл проверку", en: "The manifest failed the check"}
+    hint:
+      ru: "Манифест нарушает схему или правило панели в {pointer}; пустое значение — весь файл: до 64 КиБ, UTF-8 без BOM, без повторов ключей и текста после JSON. Исправьте манифест и опубликуйте новую версию"
+      en: "The manifest breaks the schema or a panel rule at {pointer}; an empty value means the whole file: at most 64 KiB, UTF-8 without BOM, no repeated keys and no text after the JSON. Fix the manifest and publish a new version"
+    note:
+      ru: "Значение — JSON-указатель на поле манифеста, например /permissions/2/limits"
+      en: "The value is a JSON pointer to the manifest's field, such as /permissions/2/limits"
+    refs: ["§3", "§3.2"]
+  manifest_signature:
+    status: 403
+    since: "3.0"
+    where: [install]
+    retry: false
+    text: {ru: "Подпись манифеста не сходится", en: "The manifest signature does not verify"}
+    hint:
+      ru: "Подпись должна быть Ed25519 ключом из publisher.key над строкой «mikan addon manifest v3» с переводом строки и байтами mikan.addon.json как есть. Без подписи ставится только local/<имя>"
+      en: "The signature must be Ed25519 by the key in publisher.key over the line “mikan addon manifest v3” with its newline and the bytes of mikan.addon.json as they are. Only local/<name> installs without a signature"
+    refs: ["§2.3", "§3"]
+  publisher_mismatch:
+    status: 409
+    since: "3.0"
+    where: [install]
+    retry: false
+    text: {ru: "Ключ издателя не тот", en: "Wrong publisher key"}
+    hint:
+      ru: "Манифест подписан не тем ключом, что указан в каталоге, реестре или источнике, или ns закреплён за другим ключом. Подпишите ключом своего ns; смена ключа — документом ротации"
+      en: "The manifest is signed by another key than the catalog, the registry or the source names, or the ns is pinned to another key. Sign with the key of your ns; a key change goes through a rotation document"
+    refs: ["§2.1", "§2.4", "§2.6"]
+  publisher_revoked:
+    status: 409
+    since: "3.0"
+    where: [install, admin]
+    retry: false
+    text: {ru: "Ключ издателя отозван", en: "Publisher key revoked"}
+    hint:
+      ru: "Каталог или реестр отозвал ключ, которым подписан аддон. Под новым ключом издателя это новая установка с новым согласием"
+      en: "The catalog or the registry revoked the key the addon is signed with. Under a new publisher key it is a new installation with a new consent"
+    refs: ["§2.6", "§2.7"]
+  addon_revoked:
+    status: 409
+    since: "3.0"
+    where: [install, admin]
+    retry: false
+    text: {ru: "Версия или аддон отозваны", en: "Version or addon revoked"}
+    hint:
+      ru: "Каталог или реестр отозвал эту версию или весь аддон. Ставьте неотозванную версию не ниже min_safe_version"
+      en: "The catalog or the registry revoked this version or the whole addon. Install a version that is not revoked and not below min_safe_version"
+    refs: ["§2.7", "§11.5"]
+  version_unsafe:
+    status: 409
+    since: "3.0"
+    where: [install, admin]
+    value: min_safe_version
+    retry: false
+    text: {ru: "Версия ниже безопасной", en: "Version below the safe one"}
+    hint:
+      ru: "Версия ниже min_safe_version ({min_safe_version}) каталога или реестра: выберите версию не ниже неё"
+      en: "The version is below min_safe_version ({min_safe_version}) of the catalog or the registry: pick a version not below it"
+    refs: ["§2.7", "§11.5"]
+  catalog_stale:
+    status: 503
+    since: "3.0"
+    where: [install]
+    value: document
+    headers: [Retry-After]
+    retry: true
+    text: {ru: "Каталог устарел", en: "Catalog is stale"}
+    hint:
+      ru: "Срок свежести каталога или корня реестра либо источника истёк: новые установки и обновления закрыты, установленное работает. Повторите после Retry-After; если не помогает, проверьте время сервера"
+      en: "The freshness of the catalog or the root of the registry or source has expired: new installs and updates are closed, installed addons run. Retry after Retry-After; if that does not help, check the server's clock"
+    note:
+      ru: "Значение — документ доверия, срок которого истёк: catalog_timestamp, catalog_index, community_index или source_index"
+      en: "The value names the trust document that expired: catalog_timestamp, catalog_index, community_index or source_index"
+    refs: ["§2.4"]
+  ns_reserved:
+    status: 403
+    since: "3.0"
+    where: [install]
+    value: ns
+    retry: false
+    text: {ru: "Пространство имён зарезервировано", en: "Namespace reserved"}
+    hint:
+      ru: "Пространство {ns} зарезервировано: getmikan — только каталог, local — только неподписанные установки админа, mikan, core, legacy и x — никому. Возьмите своё"
+      en: "The namespace {ns} is reserved: getmikan is the catalog's, local is for the admin's unsigned installs, mikan, core, legacy and x are nobody's. Take your own"
+    refs: ["§2.1"]
+  holder_taken:
+    status: 409
+    since: "3.0"
+    where: [install]
+    value: iid
+    retry: false
+    text: {ru: "Держатель бота уже есть", en: "The bot already has a holder"}
+    hint:
+      ru: "Держатель бота у панели один, и это уже установка {iid}. Снимите bot:holder с неё или удалите её"
+      en: "A panel has one bot holder, and it is installation {iid} already. Take bot:holder from it or remove it"
+    refs: ["§8.2", "§4.2"]
+
+  # --- inbox and the admin's calls to the addon ---
+  lease_unknown:
+    status: 404
+    since: "3.0"
+    where: [addon_api]
+    retry: false
+    text: {ru: "Аренда неизвестна", en: "Unknown lease"}
+    hint:
+      ru: "Аренды нет, она чужая или уже истекла: элемент ушёл по дедлайну или вернулся в очередь. Ответ не дошёл; возьмите элемент следующим опросом"
+      en: "The lease does not exist, belongs to another installation or has expired: the item ran out of its deadline or went back to the queue. The answer was not taken; get the item with the next poll"
+    refs: ["§12.3"]
+  addon_unavailable:
+    status: 503
+    since: "3.0"
+    where: [admin]
+    headers: [Retry-After]
+    retry: true
+    text: {ru: "Аддон не забирает работу", en: "The addon takes no work"}
+    hint:
+      ru: "У аддона нет опроса нужной полосы дольше 5 секунд: он остановлен, упал или не держит опросы. Повторите после Retry-After и проверьте здоровье на карточке аддона"
+      en: "The addon has not polled the lane for more than 5 seconds: it is stopped, crashed or keeps no polls. Retry after Retry-After and check the health on the addon's card"
+    refs: ["§12.3", "§12.4"]
+  addon_timeout:
+    status: 504
+    since: "3.0"
+    where: [admin]
+    retry: true
+    text: {ru: "Аддон не ответил вовремя", en: "The addon did not answer in time"}
+    hint:
+      ru: "Аддон взял элемент, но не ответил до дедлайна. Повторите; если повторяется, смотрите журнал аддона"
+      en: "The addon took the item but did not answer before the deadline. Retry; if it repeats, look at the addon's log"
+    refs: ["§12.3"]

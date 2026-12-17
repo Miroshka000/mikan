@@ -1,6 +1,7 @@
 package addonspec
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -16,8 +17,8 @@ import (
 // The breaking change detector of §4.5 and §14.2: in 3.x the contract only grows, so the
 // current one is compared with the contract of the last release kept in history/.
 //
-// history/3.N is a copy of spec/addons as released with addon-api 3.N: every YAML file and
-// manifest.schema.json, in the same folders, byte for byte. The release PR of 3.N adds the
+// history/3.N is a copy of spec/addons as released with addon-api 3.N: every YAML file,
+// manifest.schema.json and trust/*.schema.json, in the same folders, byte for byte. The release PR of 3.N adds the
 // new folder by copying spec/addons, and nothing in history/ changes between releases: a
 // snapshot updated together with an edit would hide the break from this test. Older
 // snapshots stay, the generator takes since of each element from them (§14.1).
@@ -101,6 +102,19 @@ func breakingChanges(released, current *Contract) []string {
 	r.events(released.Events, current.Events)
 	r.errorCodes(released.Errors.Errors, current.Errors.Errors)
 	r.points(released.Points.Points, current.Points.Points)
+	r.hostFeatures(released.HostFeatures.Features, current.HostFeatures.Features)
+	r.features(released.Features, current.Features)
+	r.inbox(released.Inbox, current.Inbox)
+	r.trust(released.Trust, current.Trust)
+	r.schema("manifest.schema.json", released.ManifestSchema, current.ManifestSchema)
+	for _, name := range slices.Sorted(maps.Keys(released.TrustSchemas)) {
+		cur, ok := current.TrustSchemas[name]
+		if !ok {
+			r.addf("%s: removed or renamed", name)
+			continue
+		}
+		r.schema(name, released.TrustSchemas[name], cur)
+	}
 	slices.Sort(r.found)
 	return r.found
 }
@@ -179,7 +193,7 @@ func grantableClasses(f FieldsSpec) []string {
 // addon_api.yaml share one index: an addon-only operation moves to operations/ once the
 // panel routes it, and the move alone breaks nobody.
 type operationRule struct {
-	endpoint, scope, never, object, idempotency, interaction string
+	endpoint, scope, never, object, idempotency, interaction, rate string
 }
 
 func operationRules(c *Contract) map[string]operationRule {
@@ -194,7 +208,7 @@ func operationRules(c *Contract) map[string]operationRule {
 		for _, op := range area.Operations {
 			rules[op.Op] = operationRule{
 				endpoint: op.Method + " " + op.Path, scope: op.Scope,
-				idempotency: op.Idempotency, interaction: op.Interaction,
+				idempotency: op.Idempotency, interaction: op.Interaction, rate: op.Rate,
 			}
 		}
 	}
@@ -222,6 +236,10 @@ func (r *breakReport) operations(released, current map[string]operationRule) {
 		r.changed(where, "object", old.object, cur.object)
 		r.tightened(where, "idempotency", old.idempotency, cur.idempotency)
 		r.tightened(where, "interaction", old.interaction, cur.interaction)
+		// A protocol call that starts counting in mutations eats what the addon may change.
+		if old.rate == RateProtocol && cur.rate != RateProtocol {
+			r.addf("%s: rate protocol dropped", where)
+		}
 	}
 }
 
@@ -338,6 +356,122 @@ func phaseOf(p Phase, key string) int {
 	return slices.Max(values)
 }
 
+// lowered reports a ceiling that went down: what passed under it may not now.
+func (r *breakReport) lowered(where, what string, released, current int) {
+	if current < released {
+		r.addf("%s: %s lowered from %d to %d", where, what, released, current)
+	}
+}
+
+// raised reports a floor that went up.
+func (r *breakReport) raised(where, what string, released, current int) {
+	if current > released {
+		r.addf("%s: %s raised from %d to %d", where, what, released, current)
+	}
+}
+
+// dropped reports a promise, such as extend or ack, that is gone.
+func (r *breakReport) dropped(where, what string, released, current bool) {
+	if released && !current {
+		r.addf("%s: %s dropped", where, what)
+	}
+}
+
+func (r *breakReport) hostFeatures(released, current Ordered[HostFeature]) {
+	for _, name := range released.Keys {
+		where := "host feature " + name
+		cur, ok := current.Get(name)
+		if !ok {
+			r.addf("%s: removed or renamed", where)
+			continue
+		}
+		r.phaseRaised(where, strconv.Itoa(released.Items[name].Phase), strconv.Itoa(cur.Phase))
+	}
+}
+
+func (r *breakReport) features(released, current FeaturesFile) {
+	if versionAfter(released.AddonAPI, current.AddonAPI) {
+		r.addf("addon_api went back from %s to %s", released.AddonAPI, current.AddonAPI)
+	}
+	for _, name := range released.Features.Keys {
+		where := "feature " + name
+		cur, ok := current.Features.Get(name)
+		if !ok {
+			r.addf("%s: removed or renamed", where)
+			continue
+		}
+		old := released.Features.Items[name]
+		r.changed(where, "side", old.Side, cur.Side)
+		r.phaseRaised(where, strconv.Itoa(old.Phase), strconv.Itoa(cur.Phase))
+	}
+}
+
+// inbox compares what an SDK is written against: the poll's bounds, each lane's promises and
+// where each kind comes.
+func (r *breakReport) inbox(released, current InboxFile) {
+	r.lowered("inbox poll", "max", released.Poll.Max.Max, current.Poll.Max.Max)
+	r.lowered("inbox poll", "wait_ms", released.Poll.WaitMS.Max, current.Poll.WaitMS.Max)
+	r.lowered("inbox poll", "pending_max", released.Poll.PendingMax, current.Poll.PendingMax)
+	r.lowered("inbox problems", "max", released.Problems.Max, current.Problems.Max)
+	r.lowered("inbox problems", "message_max", released.Problems.MessageMax, current.Problems.MessageMax)
+	r.changed("inbox problems", "code", released.Problems.Code, current.Problems.Code)
+	r.changed("inbox answer", "body_max", released.Answer.BodyMax, current.Answer.BodyMax)
+	for _, name := range released.Lanes.Keys {
+		cur, ok := current.Lanes.Get(name)
+		if !ok {
+			r.addf("lane %s: removed or renamed", name)
+			continue
+		}
+		r.lane("lane "+name, released.Lanes.Items[name], cur)
+	}
+	for _, name := range released.Kinds.Keys {
+		where := "inbox kind " + name
+		cur, ok := current.Kinds.Get(name)
+		if !ok {
+			r.addf("%s: removed or renamed", where)
+			continue
+		}
+		old := released.Kinds.Items[name]
+		r.changed(where, "lane", old.Lane, cur.Lane)
+		r.phaseRaised(where, strconv.Itoa(old.Phase), strconv.Itoa(cur.Phase))
+	}
+}
+
+func (r *breakReport) lane(where string, released, current InboxLane) {
+	r.changed(where, "id", released.ID, current.ID)
+	r.lowered(where, "in_flight", released.InFlight, current.InFlight)
+	r.raised(where, "deadline_ms min", released.DeadlineMS.Min, current.DeadlineMS.Min)
+	r.lowered(where, "deadline_ms max", released.DeadlineMS.Max, current.DeadlineMS.Max)
+	r.lowered(where, "lease_ms", released.LeaseMS, current.LeaseMS)
+	r.lowered(where, "extend_max_ms", released.ExtendMaxMS, current.ExtendMaxMS)
+	r.dropped(where, "extend", released.Extend, current.Extend)
+	r.dropped(where, "ack", released.Ack, current.Ack)
+	r.phaseRaised(where, strconv.Itoa(released.Phase), strconv.Itoa(current.Phase))
+}
+
+// trust compares the documents a released panel and host verify: a new context, file or a
+// lower limit would refuse what the marketplace already publishes.
+func (r *breakReport) trust(released, current TrustFile) {
+	r.changed("trust signature", "suffix", released.Signature.Suffix, current.Signature.Suffix)
+	r.changed("trust signature", "key_prefix", released.Signature.KeyPrefix, current.Signature.KeyPrefix)
+	r.changed("trust signature", "key_spki_prefix", released.Signature.KeySPKIPrefix, current.Signature.KeySPKIPrefix)
+	r.changed("trust signature", "fingerprint_prefix", released.Signature.FingerprintPrefix, current.Signature.FingerprintPrefix)
+	r.lowered("trust", "clock_skew_s", released.ClockSkewS, current.ClockSkewS)
+	for _, name := range released.Documents.Keys {
+		where := "trust document " + name
+		cur, ok := current.Documents.Get(name)
+		if !ok {
+			r.addf("%s: removed or renamed", where)
+			continue
+		}
+		old := released.Documents.Items[name]
+		r.changed(where, "context", old.Context, cur.Context)
+		r.changed(where, "file", old.File, cur.File)
+		r.lowered(where, "max_bytes", old.MaxBytes, cur.MaxBytes)
+		r.lowered(where, "expires_max_days", old.ExpiresMaxDays, cur.ExpiresMaxDays)
+	}
+}
+
 // ── the detector on edited copies of the contract ─────────────────────────────────
 
 // contractEdit edits a freshly loaded contract the way a change of the YAML would.
@@ -348,9 +482,10 @@ type contractEdit struct {
 }
 
 func TestBreakingChangeDetectorFindsBreaks(t *testing.T) {
+	released := load(t)
 	for _, tc := range breakingEdits() {
 		t.Run(tc.name, func(t *testing.T) {
-			found := breakingChangesAfter(t, tc.edit)
+			found := breakingChangesAfter(t, released, tc.edit)
 			if !slices.Contains(found, tc.want) {
 				t.Errorf("want %q, found %q", tc.want, found)
 			}
@@ -359,19 +494,21 @@ func TestBreakingChangeDetectorFindsBreaks(t *testing.T) {
 }
 
 func TestBreakingChangeDetectorAllowsAdditions(t *testing.T) {
+	released := load(t)
 	for _, tc := range harmlessEdits() {
 		t.Run(tc.name, func(t *testing.T) {
-			if found := breakingChangesAfter(t, tc.edit); len(found) > 0 {
+			if found := breakingChangesAfter(t, released, tc.edit); len(found) > 0 {
 				t.Errorf("an addition or relaxation reported as breaking: %q", found)
 			}
 		})
 	}
 }
 
-// breakingChangesAfter compares the contract with an edited copy of itself.
-func breakingChangesAfter(t *testing.T, edit func(*testing.T, *Contract)) []string {
+// breakingChangesAfter compares the contract with an edited copy of itself. released is
+// shared by the cases and only read; each case edits a fresh load.
+func breakingChangesAfter(t *testing.T, released *Contract, edit func(*testing.T, *Contract)) []string {
 	t.Helper()
-	released, current := load(t), load(t)
+	current := load(t)
 	edit(t, current)
 	return breakingChanges(released, current)
 }
@@ -452,7 +589,91 @@ func breakingEdits() []contractEdit {
 		{"point phase split later", func(t *testing.T, c *Contract) {
 			editItem(t, c.Points.Points, "bot.commands", func(p *Point) { p.Phase = Phase{Parts: map[string]int{"a": 2, "b": 3}} })
 		}, "point bot.commands: phase raised from 2 to 3"},
+		{"protocol call counts in mutations", func(t *testing.T, c *Contract) {
+			editAddonOperation(t, c, "poll-addon-inbox", func(op *AddonAPIOperation) { op.Rate = "" })
+		}, "operation poll-addon-inbox: rate protocol dropped"},
+		{"host feature removed", func(t *testing.T, c *Contract) {
+			delete(c.HostFeatures.Features.Items, "egress")
+		}, "host feature egress: removed or renamed"},
+		{"feature phase raised", func(t *testing.T, c *Contract) {
+			editItem(t, c.Features.Features, "kv.batch", func(f *Feature) { f.Phase = 2 })
+		}, "feature kv.batch: phase raised from 1 to 2"},
+		{"addon-api went back", func(t *testing.T, c *Contract) {
+			c.Features.AddonAPI = "2.9"
+		}, "addon_api went back from 3.0 to 2.9"},
+		{"lane holds fewer", func(t *testing.T, c *Contract) {
+			editItem(t, c.Inbox.Lanes, "interactive", func(l *InboxLane) { l.InFlight = 16 })
+		}, "lane interactive: in_flight lowered from 32 to 16"},
+		{"lane loses ack", func(t *testing.T, c *Contract) {
+			editItem(t, c.Inbox.Lanes, "events", func(l *InboxLane) { l.Ack = false })
+		}, "lane events: ack dropped"},
+		{"kind moved to another lane", func(t *testing.T, c *Contract) {
+			editItem(t, c.Inbox.Kinds, "configure", func(k *InboxKind) { k.Lane = "interactive" })
+		}, `inbox kind configure: lane changed from "control" to "interactive"`},
+		{"trust context changed", func(t *testing.T, c *Contract) {
+			editItem(t, c.Trust.Documents, "catalog_index", func(d *TrustDocument) { d.Context = "mikan catalog v3\n" })
+		}, `trust document catalog_index: context changed from "mikan catalog index v3\n" to "mikan catalog v3\n"`},
+		{"trust term shortened", func(t *testing.T, c *Contract) {
+			editItem(t, c.Trust.Documents, "catalog_index", func(d *TrustDocument) { d.ExpiresMaxDays = 90 })
+		}, "trust document catalog_index: expires_max_days lowered from 180 to 90"},
+		{"manifest field required", func(t *testing.T, c *Contract) {
+			c.ManifestSchema = editSchema(t, c.ManifestSchema, func(root map[string]any) {
+				root["required"] = append(root["required"].([]any), "homepage")
+			})
+		}, "manifest.schema.json /: homepage became required"},
+		{"manifest enum narrowed", func(t *testing.T, c *Contract) {
+			c.ManifestSchema = editSchema(t, c.ManifestSchema, func(root map[string]any) {
+				schemaNode(t, root, "$defs", "runtime", "properties", "type")["enum"] = []any{"container", "external"}
+			})
+		}, "manifest.schema.json /properties/runtime/properties/type: enum narrowed: [wasm] dropped"},
+		{"manifest ceiling lowered", func(t *testing.T, c *Contract) {
+			c.ManifestSchema = editSchema(t, c.ManifestSchema, func(root map[string]any) {
+				schemaNode(t, root, "properties", "permissions")["maxItems"] = json.Number("64")
+			})
+		}, "manifest.schema.json /properties/permissions: maxItems moved from 128 to 64"},
+		{"manifest pattern changed", func(t *testing.T, c *Contract) {
+			c.ManifestSchema = editSchema(t, c.ManifestSchema, func(root map[string]any) {
+				schemaNode(t, root, "$defs", "ns")["pattern"] = "^[a-z]{2,39}$"
+			})
+		}, `manifest.schema.json /properties/publisher/properties/ns: pattern became ^[a-z]{2,39}$ (was ^[a-z0-9][a-z0-9-]{1,38}$)`},
+		{"manifest property removed", func(t *testing.T, c *Contract) {
+			c.ManifestSchema = editSchema(t, c.ManifestSchema, func(root map[string]any) {
+				delete(schemaNode(t, root, "$defs", "settingField", "properties"), "maxItems")
+			})
+		}, "manifest.schema.json /properties/settings/properties/properties/additionalProperties/properties/maxItems: takes nothing now"},
+		{"trust schema removed", func(t *testing.T, c *Contract) {
+			delete(c.TrustSchemas, "trust/publisher_doc.schema.json")
+		}, "trust/publisher_doc.schema.json: removed or renamed"},
 	}
+}
+
+// editSchema edits a JSON Schema as decoded values and returns it encoded again.
+func editSchema(t *testing.T, raw json.RawMessage, edit func(root map[string]any)) json.RawMessage {
+	t.Helper()
+	v, err := decodeJSON(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit(v.(map[string]any))
+	out, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// schemaNode is the object under path in a decoded schema; a missing one fails the test.
+func schemaNode(t *testing.T, root map[string]any, path ...string) map[string]any {
+	t.Helper()
+	node := root
+	for _, key := range path {
+		next, ok := node[key].(map[string]any)
+		if !ok {
+			t.Fatalf("schema has no %v; pick another for this test", path)
+		}
+		node = next
+	}
+	return node
 }
 
 func harmlessEdits() []contractEdit {
@@ -482,6 +703,26 @@ func harmlessEdits() []contractEdit {
 		}, ""},
 		{"point part opens earlier", func(t *testing.T, c *Contract) {
 			editItem(t, c.Points.Points, "events", func(p *Point) { p.Phase.Parts["x_events"] = 1 })
+		}, ""},
+		{"call becomes protocol", func(t *testing.T, c *Contract) {
+			editAddonOperation(t, c, "send-addon-alert", func(op *AddonAPIOperation) { op.Rate = RateProtocol })
+		}, ""},
+		{"feature and lane added, lane holds more", func(t *testing.T, c *Contract) {
+			c.Features.Features.Keys = append(c.Features.Features.Keys, "inbox.ws")
+			c.Features.Features.Items["inbox.ws"] = Feature{Side: FeatureSidePanel, Since: "3.1", Phase: 2}
+			c.Features.AddonAPI = "3.1"
+			editItem(t, c.Inbox.Lanes, "interactive", func(l *InboxLane) { l.InFlight = 64 })
+		}, ""},
+		{"trust term longer", func(t *testing.T, c *Contract) {
+			editItem(t, c.Trust.Documents, "source_index", func(d *TrustDocument) { d.ExpiresMaxDays = 60 })
+		}, ""},
+		{"manifest relaxed", func(t *testing.T, c *Contract) {
+			c.ManifestSchema = editSchema(t, c.ManifestSchema, func(root map[string]any) {
+				root["required"] = slices.DeleteFunc(root["required"].([]any), func(v any) bool { return v == "description" })
+				schemaNode(t, root, "properties", "permissions")["maxItems"] = json.Number("256")
+				schemaNode(t, root, "properties")["notes"] = map[string]any{"type": "string"}
+				schemaNode(t, root, "$defs", "settingField", "properties", "format")["enum"] = []any{"url", "email", "host", "uuid"}
+			})
 		}, ""},
 	}
 }
