@@ -68,6 +68,11 @@ type Deps struct {
 	// LocalNodeOff is a panel installed without a node of its own (MIKAN_LOCAL_NODE=off): the
 	// UI is told so (local_node), and what would go to node 1 is refused (no_local_node).
 	LocalNodeOff bool
+	// AddonsV3: the panel runs the addons of protocol v3, their listener is on
+	// (MIKAN_ADDONS_LISTEN). Until they are released nothing of theirs is set up on a panel
+	// without it: the UI is told so (addons_v3), and the addons' domain is refused
+	// (addons_v3_off).
+	AddonsV3 bool
 
 	Users     *domain.Users
 	Inbounds  *domain.Inbounds

@@ -49,3 +49,22 @@ func TestAddressAddonsDomain(t *testing.T) {
 		t.Fatalf("a former name taken back: %v", names(got))
 	}
 }
+
+// The addons' domain the panel serves is never its own name, its domain or, without one, its
+// address: the admin panel, its API and the links stay there. The settings page and the CLI
+// refuse such an addons' domain; one written to the database some other way locks no admin
+// out.
+func TestAddonsNameIsNeverThePanelsOwn(t *testing.T) {
+	for a, want := range map[Address]string{
+		{PublicHost: "203.0.113.7"}:                                                                     "",
+		{PublicHost: "203.0.113.7", AddonsDomain: "addons.example.com"}:                                 "addons.example.com",
+		{Domain: "vpn.example.com", PublicHost: "203.0.113.7", AddonsDomain: "addons.example.com"}:      "addons.example.com",
+		{Domain: "vpn.example.com", PublicHost: "203.0.113.7", AddonsDomain: "VPN.example.com."}:        "",
+		{PublicHost: "panel.example.com", AddonsDomain: "Panel.Example.com"}:                            "",
+		{Domain: "vpn.example.com", PublicHost: "panel.example.com", AddonsDomain: "panel.example.com"}: "panel.example.com",
+	} {
+		if got := a.AddonsName(); got != want {
+			t.Errorf("%+v: %q, want %q", a, got, want)
+		}
+	}
+}

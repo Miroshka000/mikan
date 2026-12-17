@@ -26,7 +26,7 @@ var telling = []string{"vpn", "proxy", "vless", "vmess", "xray", "v2ray", "troja
 type exposure struct {
 	node     db.Node
 	inbounds []db.Inbound // the node's, enabled or not
-	names    []string     // the panel's own names: its domain, the subscriptions' and the addons' (panelDomains)
+	names    []string     // the panel's own names: its domain, the subscriptions' and the addons' (panelNames)
 }
 
 // exposureItems are the lines of "Check node" about how the node looks from outside: one
@@ -36,12 +36,12 @@ func (h *handlers) exposureItems(ctx context.Context, n db.Node) []CheckItem {
 	if err != nil {
 		return nil
 	}
-	names, err := h.panelDomains(ctx)
+	names, err := h.panelNames(ctx)
 	if err != nil {
 		h.d.Log.Warn("exposure: the panel's names not read", "err", err)
 		return nil
 	}
-	return exposure{node: n, inbounds: ins, names: names}.items()
+	return exposure{node: n, inbounds: ins, names: names.all()}.items()
 }
 
 func (e exposure) items() []CheckItem {

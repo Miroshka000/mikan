@@ -274,10 +274,10 @@ func (h *handlers) checkSettingsNames(ctx context.Context, prev settings.Address
 	next := nextAddress(prev, b)
 	var d *huma.ErrorDetail
 	if domain {
-		d = h.checkDomainHere(ctx, prev, next, b)
+		d = h.checkDomainHere(ctx, prev, next)
 	}
 	if d == nil && sub {
-		d = h.checkSubDomain(ctx, prev, next, b)
+		d = h.checkSubDomain(ctx, prev, next)
 	}
 	if d == nil && addons {
 		var err error
@@ -317,11 +317,19 @@ func nextAddress(prev settings.Address, b *patchSettingsBody) settings.Address {
 
 // checkDomainHere checks the panel's domain, new or on a new address of the server, leads to
 // the server.
-func (h *handlers) checkDomainHere(ctx context.Context, prev, next settings.Address, b *patchSettingsBody) *huma.ErrorDetail {
-	if next.Domain == "" || next.Domain == prev.Domain && b.PublicHost == nil {
+func (h *handlers) checkDomainHere(ctx context.Context, prev, next settings.Address) *huma.ErrorDetail {
+	if next.Domain == "" || strings.EqualFold(next.Domain, prev.Domain) && !addressMoved(prev, next) {
 		return nil
 	}
 	return h.domainHere(ctx, "body.domain", next.Domain, dnscheck.Own(next.PublicHost))
+}
+
+// addressMoved says whether the server's address changes from prev to next: each name of the
+// panel's has to lead to the new one. A body that repeats the saved address, as the card of
+// the service sends it with every save, moves nothing, and public DNS is not asked again
+// about names that did not change.
+func addressMoved(prev, next settings.Address) bool {
+	return !strings.EqualFold(prev.PublicHost, next.PublicHost)
 }
 
 // checkRules checks the rules against the groups next they will meet: the body's rules, their

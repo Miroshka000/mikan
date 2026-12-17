@@ -135,7 +135,7 @@ type patchSettingsBody = struct {
 	Domain          *string              `json:"domain,omitempty" maxLength:"253"`
 	SubExternal     *bool                `json:"sub_external,omitempty"`
 	SubDomain       *string              `json:"sub_domain,omitempty" maxLength:"253" doc:"Домен для ссылок подписки, отдельный от домена панели; пусто — убрать. Старые ссылки продолжают работать"`
-	AddonsDomain    *string              `json:"addons_domain,omitempty" maxLength:"253" doc:"Домен страниц аддонов, например addons.<домен панели>: ведёт на этот сервер, не домен панели, не домен подписки и не прежнее имя панели; пусто — убрать, страницы откроются на адресе панели"`
+	AddonsDomain    *string              `json:"addons_domain,omitempty" maxLength:"253" doc:"Домен страниц аддонов, например addons.<домен панели>: ведёт на этот сервер, не домен панели, не её адрес (у панели без домена), не домен подписки и не прежнее имя панели; пусто — убрать, страницы откроются на адресе панели. Панель без аддонов v3 (MIKAN_ADDONS_LISTEN) новый домен не принимает (409 addons_v3_off), убрать прежний можно"`
 	ForceDomain     *bool                `json:"force_domain,omitempty" doc:"Сохранить новый домен или адрес, не дожидаясь сертификата на него (обычно панель сначала получает сертификат, а старое имя работает дальше)"`
 	QuietHourUTC    *int                 `json:"quiet_hour_utc,omitempty" minimum:"0" maximum:"23"`
 	SubGroupMain    *string              `json:"sub_group_main,omitempty" maxLength:"200"`
@@ -233,6 +233,9 @@ func (h *handlers) getSettings(ctx context.Context, _ *struct{}) (*settingsOutpu
 func (h *handlers) updateSettings(ctx context.Context, in *patchSettingsInput) (*settingsOutput, error) {
 	b := &in.Body
 	if err := mayPatchSettings(ctx, b); err != nil {
+		return nil, err
+	}
+	if err := h.mayGiveAddonsDomain(b); err != nil {
 		return nil, err
 	}
 	// The address before the change: the names it leaves behind keep working (former names),

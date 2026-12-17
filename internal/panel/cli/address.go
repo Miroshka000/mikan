@@ -49,15 +49,17 @@ func domainCmd(ctx context.Context, st *store.Store, set *settings.Settings, arg
 		if !hostname.Name(next.Domain) {
 			return fmt.Errorf("%q is not a domain name like vpn.example.com", fs.Arg(0))
 		}
-		if other := otherNameOf(prev, next.Domain); other != "" {
-			return fmt.Errorf("%s is %s already: give the panel a name of its own", next.Domain, other)
-		}
-		if err := domainHere(ctx, dns, next.Domain, prev.PublicHost); err != nil {
-			return err
-		}
 	}
 	if next.Identifier() == "" {
 		return errors.New("the panel needs an address without a domain: set it first with `mikan admin address IP`")
+	}
+	if err := ownName(prev, next); err != nil {
+		return err
+	}
+	if next.Domain != "" {
+		if err := domainHere(ctx, dns, next.Domain, prev.PublicHost); err != nil {
+			return err
+		}
 	}
 	return saveAddress(ctx, st, set, prev, next, "cli.domain", stdout)
 }
@@ -79,6 +81,9 @@ func addressCmd(ctx context.Context, st *store.Store, set *settings.Settings, ar
 	if !hostname.Valid(next.PublicHost) {
 		return fmt.Errorf("%q is not an IP address or a host name", args[0])
 	}
+	if err := ownName(prev, next); err != nil {
+		return err
+	}
 	if next.Domain != "" {
 		if err := domainHere(ctx, dns, next.Domain, next.PublicHost); err != nil {
 			return fmt.Errorf("the panel's domain does not lead to %s: %w", next.PublicHost, err)
@@ -87,10 +92,24 @@ func addressCmd(ctx context.Context, st *store.Store, set *settings.Settings, ar
 	return saveAddress(ctx, st, set, prev, next, "cli.address", stdout)
 }
 
+// ownName refuses the panel's name next brings, its domain or, without one, its address, when
+// prev has it as another name of the panel's (otherNameOf): the admin panel would be out of
+// reach at the name it is reached at.
+func ownName(prev, next settings.Address) error {
+	name := settings.FormerName(next.Identifier())
+	if strings.EqualFold(name, settings.FormerName(prev.Identifier())) {
+		return nil
+	}
+	if other := otherNameOf(prev, name); other != "" {
+		return fmt.Errorf("%s is %s already: give the panel a name of its own", name, other)
+	}
+	return nil
+}
+
 // otherNameOf says which of the panel's other names in a name already is: the subscriptions'
 // domain or the addons' domain ("" neither). Their requests reach the subscriptions or the
-// addons' pages alone, so neither can be the panel's domain; the settings page refuses them
-// too.
+// addons' pages alone, so neither can be the panel's domain, nor its address without one; the
+// settings page refuses them too.
 func otherNameOf(a settings.Address, name string) string {
 	switch {
 	case a.SubDomain != "" && strings.EqualFold(name, settings.FormerName(a.SubDomain)):

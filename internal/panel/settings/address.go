@@ -67,6 +67,17 @@ func (a Address) Identifier() string {
 	return a.PublicHost
 }
 
+// AddonsName is the addons' domain the panel serves as one: none while it is the panel's own
+// name (Identifier), where the admin panel, its API and the links stay. The settings page and
+// the CLI refuse such an addons' domain; one written to the database some other way must not
+// lock the admin out.
+func (a Address) AddonsName() string {
+	if FormerName(a.AddonsDomain) == FormerName(a.Identifier()) {
+		return ""
+	}
+	return a.AddonsDomain
+}
+
 // Names are the names the panel answers at now, as FormerName writes them.
 func (a Address) Names() []string {
 	var out []string

@@ -46,6 +46,7 @@ func TestAddonsDomainIsServedOnTheNextHandshake(t *testing.T) {
 	h := newHarness(t, func(o *Options) {
 		o.DNS = &dnscheck.Checker{Resolvers: []string{doh.URL}, HTTP: http.DefaultClient}
 		o.Names = names
+		o.AddonsV3 = true
 	})
 	ctx := t.Context()
 	set := settings.New(h.st.Q)
@@ -113,6 +114,39 @@ func TestAddonsDomainIsServedOnTheNextHandshake(t *testing.T) {
 	follow("addons.vpn.example.com")
 	if got := handshake(t, names, "addons.vpn.example.com"); got != "addons.vpn.example.com" {
 		t.Fatalf("the domain set outside the settings page: %q", got)
+	}
+}
+
+// An addons' domain that is the panel's own name, its domain or, without one, its address, is
+// none: the admin panel, its API and the links stay at that name. The settings page and the
+// CLI refuse such a domain; one written to the database some other way locks no admin out.
+func TestTheAddonsDomainIsNeverThePanelsOwnName(t *testing.T) {
+	names := &tlscert.BySNI{Panel: &tlscert.Holder{}, Sub: &tlscert.Holder{}, Addons: &tlscert.Holder{}}
+	follower := &addressFollower{names: names}
+	router := subDomainRouter{names: names,
+		sub: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("sub")) }),
+		all: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("all")) })}
+	admin := func(host string) string {
+		r := httptest.NewRequest(http.MethodGet, "/"+adminPath+"/", nil)
+		r.Host = host
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		return w.Body.String()
+	}
+	var prev settings.Address
+	for _, next := range []settings.Address{
+		{PublicHost: "panel.example.com", AddonsDomain: "Panel.example.com"},
+		{Domain: "vpn.example.com", PublicHost: "203.0.113.10", AddonsDomain: "vpn.example.com"},
+	} {
+		follower.serveNames(t.Context(), prev, next)
+		if got := admin(next.Identifier()); names.AddonsName() != "" || got != "all" {
+			t.Errorf("%+v: the addons' domain %q, the admin panel at the panel's name: %q", next, names.AddonsName(), got)
+		}
+		prev = next
+	}
+	follower.serveNames(t.Context(), prev, settings.Address{PublicHost: "panel.example.com", AddonsDomain: "addons.example.com"})
+	if names.AddonsName() != "addons.example.com" || admin("addons.example.com") == "all" || admin("panel.example.com") != "all" {
+		t.Fatalf("an addons' domain of its own: %q", names.AddonsName())
 	}
 }
 

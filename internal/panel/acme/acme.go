@@ -126,9 +126,11 @@ var (
 		return set.String(ctx, settings.KeySubDomain)
 	}}
 	// AddonsDomain is the addons' domain (settings.KeyAddonsDomain), which the addons' pages
-	// are served from.
+	// are served from: none while it is the panel's own name, whose certificate is the
+	// panel's (settings.Address.AddonsName).
 	AddonsDomain = ExtraName{Dir: "addons", Read: func(ctx context.Context, set *settings.Settings) (string, error) {
-		return set.String(ctx, settings.KeyAddonsDomain)
+		a, err := set.Address(ctx)
+		return a.AddonsName(), err
 	}}
 )
 

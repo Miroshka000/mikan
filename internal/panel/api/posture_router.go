@@ -56,10 +56,14 @@ func (p posture) planRouter(pn postureNode, routable []routableInbound, nc *node
 	// The node's own names and the port of the site they stand for: the panel's on the
 	// panel's node, a remote node's own site on another.
 	own, selfSteal := pn.own, pn.selfSteal
+	var kept []string
 	if pn.node.Address == "" && p.panelPort > 0 {
 		own, selfSteal = p.own, p.panelPort
+		if p.addons != "" {
+			kept = []string{p.addons}
+		}
 	}
-	r := &routerPlan{pn: pn, nc: nc, routable: routable, own: own, selfSteal: selfSteal, neighbors: p.neighbors, spare: pn.spare,
+	r := &routerPlan{pn: pn, nc: nc, routable: routable, own: own, kept: kept, selfSteal: selfSteal, neighbors: p.neighbors, spare: pn.spare,
 		names: nameClaims{share: pn.byKey, taken: map[string]bool{}, plain: map[string]bool{}}}
 	r.keep()
 	r.pick()
@@ -114,6 +118,7 @@ type routerPlan struct {
 	nc        *nodeChanges
 	routable  []routableInbound
 	own       []string // the node's own names
+	kept      []string // names of the node's own a protocol keeps, but none is given (the addons' domain)
 	selfSteal int      // the port of the site they stand for
 	neighbors bool     // a stranger's site next to the server may be taken (posture.neighbors)
 	names     nameClaims
@@ -139,7 +144,7 @@ func (r *routerPlan) keep() {
 		}
 		for _, name := range names {
 			ok = ok && !r.names.inWay(name, reality) && !(reality && scan.Weak(name))
-			foreign = foreign || !slices.Contains(r.own, name)
+			foreign = foreign || !slices.Contains(r.own, name) && !slices.Contains(r.kept, name)
 		}
 		if !ok {
 			continue

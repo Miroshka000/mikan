@@ -8600,6 +8600,10 @@
       "MeBody": {
         "additionalProperties": false,
         "properties": {
+          "addons_v3": {
+            "description": "Панель работает с аддонами v3: их слушатель включён (MIKAN_ADDONS_LISTEN). false: настроек и разделов v3 нет, домен аддонов не принимается (409 addons_v3_off)",
+            "type": "boolean"
+          },
           "admin": {
             "$ref": "#/components/schemas/AdminView"
           },
@@ -8614,7 +8618,8 @@
         "required": [
           "admin",
           "csrf_token",
-          "local_node"
+          "local_node",
+          "addons_v3"
         ],
         "type": "object"
       },
@@ -11702,7 +11707,7 @@
             "type": "string"
           },
           "addons_domain": {
-            "description": "Домен страниц аддонов, например addons.\u003cдомен панели\u003e: ведёт на этот сервер, не домен панели, не домен подписки и не прежнее имя панели; пусто — убрать, страницы откроются на адресе панели",
+            "description": "Домен страниц аддонов, например addons.\u003cдомен панели\u003e: ведёт на этот сервер, не домен панели, не её адрес (у панели без домена), не домен подписки и не прежнее имя панели; пусто — убрать, страницы откроются на адресе панели. Панель без аддонов v3 (MIKAN_ADDONS_LISTEN) новый домен не принимает (409 addons_v3_off), убрать прежний можно",
             "maxLength": 253,
             "type": "string"
           },
@@ -17950,6 +17955,10 @@
       "SupportWhoami": {
         "additionalProperties": false,
         "properties": {
+          "addons_v3": {
+            "description": "Панель работает с аддонами v3: их слушатель включён (MIKAN_ADDONS_LISTEN). false: настроек и разделов v3 нет, домен аддонов не принимается (409 addons_v3_off)",
+            "type": "boolean"
+          },
           "csrf_token": {
             "description": "Для изменяющих запросов сессии оператора; у ключа ms_… нет",
             "type": "string"
@@ -18006,7 +18015,8 @@
           "release_key",
           "nodes",
           "terminal_targets",
-          "local_node"
+          "local_node",
+          "addons_v3"
         ],
         "type": "object"
       },

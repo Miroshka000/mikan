@@ -86,7 +86,7 @@ func newWiring(st *store.Store, o Options) *wiring {
 		deps: api.Deps{
 			Version: o.Version, Store: st, Settings: set, Sessions: p.sessions,
 			IPLimit: p.ipLimit, UserLimit: p.userLimit, TOTP: auth.NewTOTPGuard(),
-			TrustProxy: o.TrustProxy, Log: o.Log, Now: o.Now, Pool: pool, LocalNodeOff: o.LocalNodeOff,
+			TrustProxy: o.TrustProxy, Log: o.Log, Now: o.Now, Pool: pool, LocalNodeOff: o.LocalNodeOff, AddonsV3: o.AddonsV3,
 		},
 		subBase:      subBaseOf(set, set.SubEndpoint),
 		panelSubBase: subBaseOf(set, set.PanelSubEndpoint),

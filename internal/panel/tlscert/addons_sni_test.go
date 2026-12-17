@@ -81,6 +81,39 @@ func TestBySNIAddonsDomain(t *testing.T) {
 	}
 }
 
+// A domain moved without its certificate made ready (saved without waiting, or written to the
+// database) keeps the certificate of the name before in its holder until its manager settles:
+// that one is never served to the new name, which it would not do for and which would learn the
+// old name from it. The new name gets a wildcard of the panel's that covers it, else none, as
+// before it had a certificate at all; at a panel without a domain, the panel's.
+func TestAMovedDomainGetsNoCertificateOfTheNameBefore(t *testing.T) {
+	b, panel, _ := strictPanel(t)
+	b.Addons = &Holder{}
+	b.Addons.Set(selfSignedFor(t, "a.example.com"))
+	b.SetAddonsName("b.example.com")
+	if c := served(t, b, "b.example.com", outside); c != nil {
+		t.Fatalf("the addons' domain moved: served %v", c.Leaf.DNSNames)
+	}
+	b.Sub.Set(selfSignedFor(t, "old-sub.example.com"))
+	if c := served(t, b, "sub.example.com", outside); c != nil {
+		t.Fatalf("the subscription domain moved: served %v", c.Leaf.DNSNames)
+	}
+	wildcard := selfSignedFor(t, "*.example.com")
+	b.Panel.Set(wildcard)
+	if served(t, b, "b.example.com", outside) != wildcard || served(t, b, "sub.example.com", outside) != wildcard {
+		t.Fatal("a wildcard of the panel's covers the new names")
+	}
+	b.Panel.Set(panel)
+	b.SetPanelName("")
+	if served(t, b, "b.example.com", outside) != panel || served(t, b, "sub.example.com", outside) != panel {
+		t.Fatal("a panel without a domain serves its own certificate to the new names")
+	}
+	b.Addons.Set(selfSignedFor(t, "b.example.com"))
+	if c := served(t, b, "B.example.com.", outside); c == nil || c.Leaf.DNSNames[0] != "b.example.com" {
+		t.Fatal("the new name's own certificate, once it has one")
+	}
+}
+
 // IsAddons tells the requests to the addons' domain, whatever the case and the final dot.
 func TestIsAddons(t *testing.T) {
 	b := &BySNI{Panel: &Holder{}, Sub: &Holder{}}

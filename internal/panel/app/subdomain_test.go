@@ -69,9 +69,4 @@ func TestAddonsDomainReachesNothingOfThePanel(t *testing.T) {
 			t.Errorf("%q: %s, want %s", host, got, want)
 		}
 	}
-	// A panel whose domain is the addons' one still has its admin panel there.
-	names.SetPanelName("addons.example.com")
-	if got := serve("addons.example.com", "/").Body.String(); got != "all" {
-		t.Fatalf("the panel's own domain: %s", got)
-	}
 }

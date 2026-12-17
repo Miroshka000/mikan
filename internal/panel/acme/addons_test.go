@@ -78,6 +78,15 @@ func TestAddonsDomainCertificate(t *testing.T) {
 		t.Fatalf("staged with the own certificate: %+v", s)
 	}
 
+	// The panel's own name is no addons' domain: nothing is ordered for it here, its
+	// certificate is the panel's.
+	if err := settings.Set(ctx, set, settings.KeyAddonsDomain, "VPN.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if id, err := m.identifier(ctx); err != nil || id != "" {
+		t.Fatalf("the panel's domain ordered for as the addons': %q %v", id, err)
+	}
+
 	if err := settings.Set(ctx, set, settings.KeyAddonsDomain, ""); err != nil {
 		t.Fatal(err)
 	}

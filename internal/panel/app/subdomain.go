@@ -13,7 +13,8 @@ import (
 // was before it changed, with the subscriptions alone: the admin panel, its API and the site
 // stay on the panel's address, so the domain handed to every client leads to nothing else.
 // The addons' domain, an origin of the addons' code (spec §8.6), reaches nothing of the
-// panel's either: every path there gets the plain 404 until the addons' pages are served.
+// panel's either: every path there gets the plain 404 until the addons' pages are served. It
+// is never the panel's own name (settings.Address.AddonsName), which keeps the admin panel.
 type subDomainRouter struct {
 	names    *tlscert.BySNI
 	sub, all http.Handler
@@ -24,7 +25,7 @@ func (h subDomainRouter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case h.names.IsSub(host):
 		h.sub.ServeHTTP(w, r)
-	case h.names.IsAddons(host) && !strings.EqualFold(host, h.names.PanelName()):
+	case h.names.IsAddons(host):
 		server.SecurityHeaders(w.Header())
 		server.NotFound(w)
 	default:

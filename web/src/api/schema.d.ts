@@ -7940,6 +7940,8 @@ export interface components {
             supported: boolean;
         };
         MeBody: {
+            /** @description Панель работает с аддонами v3: их слушатель включён (MIKAN_ADDONS_LISTEN). false: настроек и разделов v3 нет, домен аддонов не принимается (409 addons_v3_off) */
+            addons_v3: boolean;
             admin: components["schemas"]["AdminView"];
             csrf_token: string;
             /** @description На сервере панели работает своя нода (установка «Панель и нода»). false: установлена только панель (MIKAN_LOCAL_NODE=off), VPN работает на удалённых нодах. Своей ноды (id 1) тогда нет, а оставшаяся в базе от бэкапа не запускается и не попадает в подписки; то, что ушло бы на неё (подключение без node_id, GET /api/v1/node без id), отклоняется с кодом no_local_node */
@@ -9090,7 +9092,7 @@ export interface components {
             acme_eab_hmac?: string;
             acme_eab_kid?: string;
             acme_email?: string;
-            /** @description Домен страниц аддонов, например addons.<домен панели>: ведёт на этот сервер, не домен панели, не домен подписки и не прежнее имя панели; пусто — убрать, страницы откроются на адресе панели */
+            /** @description Домен страниц аддонов, например addons.<домен панели>: ведёт на этот сервер, не домен панели, не её адрес (у панели без домена), не домен подписки и не прежнее имя панели; пусто — убрать, страницы откроются на адресе панели. Панель без аддонов v3 (MIKAN_ADDONS_LISTEN) новый домен не принимает (409 addons_v3_off), убрать прежний можно */
             addons_domain?: string;
             any_port?: boolean;
             app_branding?: boolean;
@@ -11385,6 +11387,8 @@ export interface components {
             name: string;
         };
         SupportWhoami: {
+            /** @description Панель работает с аддонами v3: их слушатель включён (MIKAN_ADDONS_LISTEN). false: настроек и разделов v3 нет, домен аддонов не принимается (409 addons_v3_off) */
+            addons_v3: boolean;
             /** @description Для изменяющих запросов сессии оператора; у ключа ms_… нет */
             csrf_token?: string;
             /** Format: date-time */

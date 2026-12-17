@@ -34,11 +34,12 @@ type MeBody struct {
 // both carry: the UI reads it before any page.
 type PanelSetup struct {
 	LocalNode bool `json:"local_node" doc:"На сервере панели работает своя нода (установка «Панель и нода»). false: установлена только панель (MIKAN_LOCAL_NODE=off), VPN работает на удалённых нодах. Своей ноды (id 1) тогда нет, а оставшаяся в базе от бэкапа не запускается и не попадает в подписки; то, что ушло бы на неё (подключение без node_id, GET /api/v1/node без id), отклоняется с кодом no_local_node"`
+	AddonsV3  bool `json:"addons_v3" doc:"Панель работает с аддонами v3: их слушатель включён (MIKAN_ADDONS_LISTEN). false: настроек и разделов v3 нет, домен аддонов не принимается (409 addons_v3_off)"`
 }
 
 // panelSetup is the panel's PanelSetup.
 func (h *handlers) panelSetup() PanelSetup {
-	return PanelSetup{LocalNode: !h.d.LocalNodeOff}
+	return PanelSetup{LocalNode: !h.d.LocalNodeOff, AddonsV3: h.d.AddonsV3}
 }
 
 // meBody is what a signed-in admin is told of themselves and of the panel: by me and by

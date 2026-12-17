@@ -895,6 +895,8 @@
       "addons_domain_sub": "This is the subscription domain: enter another one, addons.your-domain for example",
       "addons_domain_former": "This is a former name of the panel: old links still work through it. Enter another one, or remove it from the former domains first",
       "addons_domain_taken": "This is the addons domain: enter another name, or change the addons domain first",
+      "addons_domain_address": "This is the panel's address: enter another name that points to this server",
+      "addons_v3_off": "Addons v3 are off on this panel",
       "extra_devices_unlimited": "Extra devices need a tariff with a device limit",
       "extra_devices_price": "Enter the device price in Stars or rubles",
       "campaign_code": "Tag: Latin letters, digits, _ and -, up to 32",

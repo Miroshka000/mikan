@@ -37,9 +37,9 @@ func (h *handlers) registerSubDomain() {
 
 // checkSubDomain says what is wrong with the subscription domain the request leaves (next;
 // prev is the address saved): it is not the panel's own name, and it leads to this server.
-// Checked when it, the panel's domain or the server's address changes; public DNS only when
-// it or the address does.
-func (h *handlers) checkSubDomain(ctx context.Context, prev, next settings.Address, b *patchSettingsBody) *huma.ErrorDetail {
+// Checked when it, the panel's domain or the server's address is given; public DNS only when
+// it changes, comes back from an external mikan-sub, or the server's address moves.
+func (h *handlers) checkSubDomain(ctx context.Context, prev, next settings.Address) *huma.ErrorDetail {
 	dom := next.SubDomain
 	if dom == "" {
 		if next.SubExternal {
@@ -50,7 +50,7 @@ func (h *handlers) checkSubDomain(ctx context.Context, prev, next settings.Addre
 	if strings.EqualFold(dom, next.Domain) {
 		return fieldDetail("body.sub_domain", "sub_domain_panel", nil)
 	}
-	if next.SubExternal || dom == prev.SubDomain && b.PublicHost == nil && b.SubExternal == nil {
+	if next.SubExternal || strings.EqualFold(dom, prev.SubDomain) && !prev.SubExternal && !addressMoved(prev, next) {
 		return nil
 	}
 	return h.domainHere(ctx, "body.sub_domain", dom, dnscheck.Own(next.PublicHost))

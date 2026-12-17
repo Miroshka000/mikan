@@ -134,13 +134,14 @@ func (a *addressFollower) follow(ctx context.Context, prev, next settings.Addres
 
 // serveNames hands the panel's TLS the names of the address now (tlscert.BySNI): the panel's
 // domain, with which strangers get no certificate at all, and the subscription and the addons'
-// domains, whose certificates follow them.
+// domains, whose certificates follow them. The addons' domain is never the panel's own name
+// (settings.Address.AddonsName): the admin panel stays there.
 func (a *addressFollower) serveNames(ctx context.Context, prev, next settings.Address) {
 	if a.names != nil {
 		a.names.SetPanelName(next.Domain)
-		a.names.SetAddonsName(next.AddonsDomain)
+		a.names.SetAddonsName(next.AddonsName())
 	}
-	if !strings.EqualFold(prev.AddonsDomain, next.AddonsDomain) && a.addonsCerts != nil {
+	if !strings.EqualFold(prev.AddonsName(), next.AddonsName()) && a.addonsCerts != nil {
 		// What the new name has already (the certificate made ready before it was saved, the
 		// admin's own) is served at once, on the next handshake; an order is the loop's.
 		a.addonsCerts.Load(ctx)
