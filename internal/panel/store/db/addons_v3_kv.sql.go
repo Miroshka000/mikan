@@ -13,21 +13,28 @@ import (
 )
 
 const addonKVSizeExcept = `-- name: AddonKVSizeExcept :one
-SELECT COALESCE(sum(octet_length(value) + octet_length(key)), 0)::BIGINT AS size
+SELECT COALESCE(sum(octet_length(value) + octet_length(key) + $2::BIGINT), 0)::BIGINT AS size
 FROM addon_kv
-WHERE addon_id = $1 AND key <> ALL($2::TEXT[])
-  AND (expires_at IS NULL OR expires_at > $3::BIGINT)
+WHERE addon_id = $1 AND key <> ALL($3::TEXT[])
+  AND (expires_at IS NULL OR expires_at > $4::BIGINT)
 `
 
 type AddonKVSizeExceptParams struct {
-	AddonID string
-	Keys    []string
-	Now     int64
+	AddonID  string
+	RowBytes int64
+	Keys     []string
+	Now      int64
 }
 
-// What the live values of addon_id take besides those of keys, as the quota counts them.
+// What the live values of addon_id take besides those of keys, as the quota counts them: the
+// bytes of each key and value and row_bytes more a key, for its row.
 func (q *Queries) AddonKVSizeExcept(ctx context.Context, arg AddonKVSizeExceptParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, addonKVSizeExcept, arg.AddonID, pq.Array(arg.Keys), arg.Now)
+	row := q.db.QueryRowContext(ctx, addonKVSizeExcept,
+		arg.AddonID,
+		arg.RowBytes,
+		pq.Array(arg.Keys),
+		arg.Now,
+	)
 	var size int64
 	err := row.Scan(&size)
 	return size, err
@@ -159,6 +166,17 @@ func (q *Queries) ListAddonValues(ctx context.Context, arg ListAddonValuesParams
 	return items, nil
 }
 
+const lockAddonKV = `-- name: LockAddonKV :exec
+SELECT pg_advisory_xact_lock(hashtextextended('mikan-addon-kv:' || $1::TEXT, 0))
+`
+
+// A write that may take room in the namespace addon_id, one at a time: the quota and the keys
+// no row holds yet are checked under this lock (READ COMMITTED, addonkv.Apply).
+func (q *Queries) LockAddonKV(ctx context.Context, addonID string) error {
+	_, err := q.db.ExecContext(ctx, lockAddonKV, addonID)
+	return err
+}
+
 const lockAddonValues = `-- name: LockAddonValues :many
 SELECT addon_id, key, value, version, expires_at, updated_at FROM addon_kv
 WHERE addon_id = $1 AND key = ANY($2::TEXT[])
@@ -173,8 +191,8 @@ type LockAddonValuesParams struct {
 
 // The rows of all the keys of a write at once, in key order: a batch is a few statements
 // whatever its size, and two writes over the same keys wait for each other rather than
-// deadlock. Expired rows too: a write over one carries its version on, so an old ETag never
-// matches again.
+// deadlock. Expired rows too: a write over one carries its version on until the prune drops
+// the row.
 func (q *Queries) LockAddonValues(ctx context.Context, arg LockAddonValuesParams) ([]AddonKv, error) {
 	rows, err := q.db.QueryContext(ctx, lockAddonValues, arg.AddonID, pq.Array(arg.Keys))
 	if err != nil {

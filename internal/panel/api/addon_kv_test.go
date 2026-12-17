@@ -178,9 +178,9 @@ func TestAddonKVQuota(t *testing.T) {
 	if err := settings.Set(context.Background(), settings.New(w.st.Q), addonkv.LimitKey, int64(1)); err != nil {
 		t.Fatal(err)
 	}
-	// A value takes its key and its bytes: 15 of these fit in a MiB, the 16th does not.
+	// A value takes its key, its bytes and RowBytes: 15 of these fit in a MiB, the 16th does not.
 	value := bytes.Repeat([]byte("x"), addonkv.MaxValue)
-	const quota, each = 1 << 20, len("fill:00") + addonkv.MaxValue
+	const quota, each = 1 << 20, len("fill:00") + addonkv.MaxValue + addonkv.RowBytes
 	for n := range quota / each {
 		if a := w.kv(http.MethodPut, fmt.Sprintf("%s/fill:%02d", kvPath, n), value); a.status != http.StatusOK {
 			t.Fatalf("value %d: %d %s", n, a.status, a.body)
@@ -194,7 +194,7 @@ func TestAddonKVQuota(t *testing.T) {
 	if b := spec.Budgets[kvBudget]; b.Kind != "quota" || b.Unit != "MiB" || b.Default.N != addonkv.DefaultMiB {
 		t.Errorf("budgets.yaml has no quota %s of %d MiB: %+v", kvBudget, addonkv.DefaultMiB, b)
 	}
-	if a := w.kv(http.MethodPut, kvPath+"/pad", value[:quota-quota/each*each-len("pad")]); a.status != http.StatusOK {
+	if a := w.kv(http.MethodPut, kvPath+"/pad", value[:quota-quota/each*each-len("pad")-addonkv.RowBytes]); a.status != http.StatusOK {
 		t.Fatalf("up to the quota exactly: %d %s", a.status, a.body)
 	}
 	expectKV(t, "a counter past the quota", w.kvJSON(http.MethodPost, kvPath+"-incr", map[string]any{"key": "n", "by": 1}, nil),

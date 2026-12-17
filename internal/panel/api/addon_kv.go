@@ -253,10 +253,10 @@ func (kv addonKV) list(ctx context.Context, in *addonKVListInput) (*addonKVListO
 		return nil, err
 	}
 	// A prefix and a cursor are keys or the start of one: anything else matches nothing.
-	if in.Prefix != "" && !addonkv.ValidKey(in.Prefix) {
+	if in.Prefix != "" && !addonkv.ValidPrefix(in.Prefix) {
 		return nil, fieldErr("query.prefix", addonkv.ErrBadKey.Error())
 	}
-	if in.Cursor != "" && !addonkv.ValidKey(in.Cursor) {
+	if in.Cursor != "" && !addonkv.ValidPrefix(in.Cursor) {
 		return nil, fieldErr("query.cursor", addonkv.ErrBadKey.Error())
 	}
 	page, next, err := kv.store.List(ctx, ns, in.Prefix, in.Cursor, in.Limit)

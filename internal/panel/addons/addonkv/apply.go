@@ -40,6 +40,12 @@ type Result struct {
 	Err   error
 }
 
+// writes: the operation changes the store.
+func (op Op) writes() bool { return op.Kind != OpGet }
+
+// grows: the operation may take room in the store, and may write a key no row holds yet.
+func (op Op) grows() bool { return op.Kind == OpPut || op.Kind == OpIncr }
+
 // check refuses what no value in the store could make right.
 func (op Op) check() error {
 	switch {
@@ -58,31 +64,38 @@ func (op Op) check() error {
 // They run in one transaction over the rows of their keys, locked at once, so a batch is a
 // few statements whatever its size; a batch of reads alone locks nothing. The error is the
 // batch's: a malformed operation (ErrBadKey, ErrBadTTL, ErrBadBatch) or the database's.
+//
+// The transaction is READ COMMITTED. A serializable one would take its scan of the namespace
+// for the quota as a predicate lock, which past a few pages covers the whole table: writers
+// of other addons, and deletes of the same one, would fail against it and retry, up to the
+// panel's 500. A batch that takes room locks its namespace instead (lockBatch), after which
+// each statement sees what the writer before it committed.
 func (s *Store) Apply(ctx context.Context, ns string, ops []Op) ([]Result, error) {
-	if len(ops) == 0 || len(ops) > MaxBatch {
-		return nil, ErrBadBatch
-	}
-	for _, op := range ops {
-		if err := op.check(); err != nil {
-			return nil, err
-		}
+	if err := checkBatch(ops); err != nil {
+		return nil, err
 	}
 	now := s.now().Unix()
 	keys := keysOf(ops)
-	if !slices.ContainsFunc(ops, func(op Op) bool { return op.Kind != OpGet }) {
+	if !slices.ContainsFunc(ops, Op.writes) {
 		rows, err := s.st.Q.GetAddonValues(ctx, db.GetAddonValuesParams{AddonID: ns, Keys: keys, Now: now})
 		if err != nil {
 			return nil, err
 		}
 		return newBatch(rows, now, 0).run(ops), nil
 	}
-	quota, err := s.quota(ctx)
-	if err != nil {
-		return nil, err
+	// A batch that only reads and deletes gives room back: it needs neither the quota nor the
+	// scan of the namespace, nor its lock.
+	grows := slices.ContainsFunc(ops, Op.grows)
+	var quota int64
+	if grows {
+		var err error
+		if quota, err = s.quota(ctx); err != nil {
+			return nil, err
+		}
 	}
 	var results []Result
-	err = s.st.Tx(ctx, func(q *db.Queries) error {
-		b, err := lockBatch(ctx, q, ns, keys, now, quota)
+	err := s.st.TxRC(ctx, func(q *db.Queries) error {
+		b, err := lockBatch(ctx, q, ns, keys, now, grows, quota)
 		if err != nil {
 			return err
 		}
@@ -93,6 +106,19 @@ func (s *Store) Apply(ctx context.Context, ns string, ops []Op) ([]Result, error
 		return nil, err
 	}
 	return results, nil
+}
+
+// checkBatch refuses a batch of no operations or too many, or one with a malformed operation.
+func checkBatch(ops []Op) error {
+	if len(ops) == 0 || len(ops) > MaxBatch {
+		return ErrBadBatch
+	}
+	for _, op := range ops {
+		if err := op.check(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // keysOf are the keys ops name, each once, in order.
@@ -114,13 +140,17 @@ type slot struct {
 
 func (v slot) live(now int64) bool { return v.version > 0 && (v.expires == 0 || v.expires > now) }
 
-// size is what the value takes of the quota while it lives: its key and its bytes.
+// size is what the value takes of the quota while it lives.
 func (v slot) size(key string, now int64) int64 {
 	if !v.live(now) {
 		return 0
 	}
-	return int64(len(key) + len(v.value))
+	return quotaSize(key, v.value)
 }
+
+// quotaSize is what a value under key takes of the quota: the bytes of both and RowBytes, as
+// AddonKVSizeExcept counts them.
+func quotaSize(key string, value []byte) int64 { return int64(len(key) + len(value) + RowBytes) }
 
 func (v slot) entry(key string) Entry {
 	return Entry{Key: key, Value: v.value, Version: v.version, ExpiresAt: v.expires}
@@ -148,15 +178,23 @@ func newBatch(rows []db.AddonKv, now, quota int64) *batch {
 }
 
 // lockBatch locks the rows of keys and reads what the rest of the namespace takes, which the
-// quota needs alone.
-func lockBatch(ctx context.Context, q *db.Queries, ns string, keys []string, now, quota int64) (*batch, error) {
+// quota needs alone. A batch that grows the namespace locks it first: one such batch of a
+// namespace at a time is what keeps its quota, and the keys no row holds yet (if_absent, an
+// incr from 0), to their checks, as no row lock covers a row not written yet. A batch that
+// reads and deletes locks only the rows it finds: it gives room back and writes no new key.
+func lockBatch(ctx context.Context, q *db.Queries, ns string, keys []string, now int64, grows bool, quota int64) (*batch, error) {
+	if grows {
+		if err := q.LockAddonKV(ctx, ns); err != nil {
+			return nil, err
+		}
+	}
 	rows, err := q.LockAddonValues(ctx, db.LockAddonValuesParams{AddonID: ns, Keys: keys})
 	if err != nil {
 		return nil, err
 	}
 	b := newBatch(rows, now, quota)
 	if quota > 0 {
-		others, err := q.AddonKVSizeExcept(ctx, db.AddonKVSizeExceptParams{AddonID: ns, Keys: keys, Now: now})
+		others, err := q.AddonKVSizeExcept(ctx, db.AddonKVSizeExceptParams{AddonID: ns, Keys: keys, Now: now, RowBytes: RowBytes})
 		if err != nil {
 			return nil, err
 		}
@@ -234,11 +272,13 @@ func (b *batch) incr(op Op) Result {
 	return b.set(op.Key, strconv.AppendInt(nil, sum, 10), expires)
 }
 
-// set writes value under key over whatever is there. The version goes on from the key's
-// last one, an expired value's too, so its old ETag never matches again.
+// set writes value under key over whatever is there. The version goes on from the row of the
+// key, an expired value's too until Prune drops it. A key deleted, here or before, has no row
+// to go on from and starts again at 1: an ETag read before the delete may match the new value,
+// as the package says.
 func (b *batch) set(key string, value []byte, expires int64) Result {
 	v := b.slots[key]
-	used := b.used - v.size(key, b.now) + int64(len(key)+len(value))
+	used := b.used - v.size(key, b.now) + quotaSize(key, value)
 	if b.quota > 0 && used > b.quota {
 		return Result{Err: ErrQuotaExceeded}
 	}

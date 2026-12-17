@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -155,13 +156,20 @@ func TestIfAbsentAndTTL(t *testing.T) {
 // operation.
 func TestLimits(t *testing.T) {
 	w := newKV(t)
-	for _, k := range []string{"", "a b", "ключ", strings.Repeat("k", 257), "a\x00"} {
+	for _, k := range []string{"", "a b", "ключ", strings.Repeat("k", 257), "a\x00", ".", ".."} {
 		if _, err := w.do(t, "a", Op{Kind: OpPut, Key: k, Value: []byte("v")}); !errors.Is(err, ErrBadKey) {
 			t.Errorf("key %q: %v", k, err)
 		}
 	}
-	if _, err := w.do(t, "a", Op{Kind: OpPut, Key: strings.Repeat("k", 256), Value: []byte("v")}); err != nil {
-		t.Errorf("a key of 256: %v", err)
+	for _, k := range []string{strings.Repeat("k", 256), "...", ".env", "a/../b", "./a"} {
+		if _, err := w.do(t, "a", Op{Kind: OpPut, Key: k, Value: []byte("v")}); err != nil {
+			t.Errorf("key %q: %v", k, err)
+		}
+	}
+	for _, p := range []string{".", "..", ".env"} {
+		if !ValidPrefix(p) {
+			t.Errorf("a prefix %q refused", p)
+		}
 	}
 	for _, ttl := range []int64{-1, MaxTTL + 1} {
 		if _, err := w.do(t, "a", Op{Kind: OpPut, Key: "t", Value: []byte("v"), TTL: ttl}); !errors.Is(err, ErrBadTTL) {
@@ -197,16 +205,16 @@ func TestQuota(t *testing.T) {
 	}
 	const quota = 1 << 20
 	w.setLimit(t, 1)
-	// A value takes its key and its bytes: 15 of these fit in a MiB, the 16th does not.
+	// A value takes its key, its bytes and RowBytes: 15 of these fit in a MiB, the 16th does not.
 	value := bytes.Repeat([]byte("x"), MaxValue)
-	const each = len("fill/000") + MaxValue
+	const each = len("fill/000") + MaxValue + RowBytes
 	for n := range quota/each + 1 {
 		_, err := w.do(t, "a", Op{Kind: OpPut, Key: fmt.Sprintf("fill/%03d", n), Value: value})
 		if fits := (n+1)*each <= quota; fits != (err == nil) || !fits && !errors.Is(err, ErrQuotaExceeded) {
 			t.Fatalf("value %d: %v", n, err)
 		}
 	}
-	pad := quota - quota/each*each - len("pad")
+	pad := quota - quota/each*each - len("pad") - RowBytes
 	if _, err := w.do(t, "a", Op{Kind: OpPut, Key: "pad", Value: value[:pad]}); err != nil {
 		t.Fatalf("up to the quota exactly: %v", err)
 	}
@@ -231,6 +239,167 @@ func TestQuota(t *testing.T) {
 	}
 	if _, err := w.do(t, "a", Op{Kind: OpPut, Key: "more", Value: value}); err != nil {
 		t.Fatalf("a write with no quota: %v", err)
+	}
+}
+
+// fill writes n rows of ns in one statement: keys k00001 and on, each holding value.
+func (w kvWorld) fill(t *testing.T, ns string, n int, value string) {
+	t.Helper()
+	if _, err := w.st.DB.ExecContext(context.Background(), `INSERT INTO addon_kv (addon_id, key, value, version, updated_at)
+		SELECT $1, 'k' || lpad(i::text, 5, '0'), convert_to($2, 'UTF8'), 1, 1 FROM generate_series(1, $3::int) AS i`, ns, value, n); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// race runs fn n times at once. The pool holds a connection for each before the start:
+// else the writers begin as their connections open, one after another, and never overlap.
+func (w kvWorld) race(t *testing.T, n int, fn func(i int)) {
+	t.Helper()
+	var warm sync.WaitGroup
+	for range n {
+		warm.Go(func() {
+			if _, err := w.st.DB.ExecContext(context.Background(), "SELECT pg_sleep(0.1)"); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	warm.Wait()
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Go(func() {
+			<-start
+			fn(i)
+		})
+	}
+	close(start)
+	wg.Wait()
+}
+
+// A key takes RowBytes of the quota besides its bytes and its value's: a namespace of tiny
+// values holds about as many as its MiB holds rows, not many times more.
+func TestQuotaCountsRows(t *testing.T) {
+	w := newKV(t)
+	w.setLimit(t, 1)
+	const each = len("k00001") + len("v") + RowBytes
+	w.fill(t, "a", (1<<20)/each, "v")
+	// What is left is less than a key of one byte with a value of one byte takes; without
+	// RowBytes the rows would have taken less than a tenth of the MiB.
+	if _, err := w.do(t, "a", Op{Kind: OpPut, Key: "k", Value: []byte("v")}); !errors.Is(err, ErrQuotaExceeded) {
+		t.Fatalf("one more tiny value: %v", err)
+	}
+	if _, err := w.do(t, "a", Op{Kind: OpPut, Key: "k00001", Value: []byte("w")}); err != nil {
+		t.Fatalf("a rewrite of the same size: %v", err)
+	}
+}
+
+// A batch that only reads and deletes gives room back and reads no quota: a setting the
+// panel cannot read stops the writes that take room and nothing else.
+func TestDeleteNeedsNoQuota(t *testing.T) {
+	w := newKV(t)
+	w.put(t, "a", "k1", "v")
+	w.put(t, "a", "k2", "v")
+	if err := settings.Set(context.Background(), w.set, LimitKey, "lots"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.do(t, "a", Op{Kind: OpPut, Key: "k3", Value: []byte("v")}); err == nil || errors.Is(err, ErrQuotaExceeded) {
+		t.Fatalf("a put under a setting the panel cannot read: %v", err)
+	}
+	if _, err := w.do(t, "a", Op{Kind: OpDelete, Key: "k1", IfMatch: version(1)}); err != nil {
+		t.Fatalf("a delete: %v", err)
+	}
+	results, err := w.Apply(context.Background(), "a", []Op{{Kind: OpGet, Key: "k2"}, {Kind: OpDelete, Key: "k2"}, {Kind: OpGet, Key: "k2"}})
+	if err != nil || results[0].Err != nil || results[1].Err != nil || !errors.Is(results[2].Err, ErrNotFound) {
+		t.Fatalf("a batch of reads and deletes: %+v %v", results, err)
+	}
+}
+
+// Writers that race for the last room of a namespace: exactly one gets it.
+func TestQuotaRace(t *testing.T) {
+	w := newKV(t)
+	w.setLimit(t, 1)
+	full := string(bytes.Repeat([]byte("x"), MaxValue))
+	for n := range 15 {
+		w.put(t, "a", fmt.Sprintf("fill/%03d", n), full)
+	}
+	// 15 values of 64 KiB under keys of 8 leave 64216 bytes: room for one value of 40000, not two.
+	const writers = 8
+	value := bytes.Repeat([]byte("y"), 40000)
+	errs := make([]error, writers)
+	w.race(t, writers, func(i int) {
+		_, errs[i] = w.Do(context.Background(), "a", Op{Kind: OpPut, Key: fmt.Sprintf("race/%d", i), Value: value})
+	})
+	won := 0
+	for _, err := range errs {
+		switch {
+		case err == nil:
+			won++
+		case !errors.Is(err, ErrQuotaExceeded):
+			t.Errorf("a writer failed: %v", err)
+		}
+	}
+	if won != 1 {
+		t.Fatalf("%d writers got the last room", won)
+	}
+}
+
+// Counters that race over a key no row holds yet: every incr counts, and each gets a version
+// of its own.
+func TestIncrRace(t *testing.T) {
+	w := newKV(t)
+	const writers = 16
+	versions := make([]int64, writers)
+	w.race(t, writers, func(i int) {
+		e, err := w.Do(context.Background(), "a", Op{Kind: OpIncr, Key: "n", By: 1})
+		if err != nil {
+			t.Errorf("incr %d: %v", i, err)
+		}
+		versions[i] = e.Version
+	})
+	if e, err := w.do(t, "a", Op{Kind: OpGet, Key: "n"}); err != nil || string(e.Value) != fmt.Sprint(writers) || e.Version != writers {
+		t.Fatalf("the count: %+v %v", e, err)
+	}
+	slices.Sort(versions)
+	for i, v := range versions {
+		if v != int64(i+1) {
+			t.Fatalf("versions %v", versions)
+		}
+	}
+}
+
+// Writers of different namespaces, and deletes in one of them, do not fail against each
+// other's reads of the quota: under a quota and over namespaces of thousands of rows none of
+// them retries a conflict.
+func TestWritesDoNotConflict(t *testing.T) {
+	w := newKV(t)
+	ctx := context.Background()
+	w.setLimit(t, DefaultMiB)
+	for ns := range 4 {
+		w.fill(t, fmt.Sprintf("ns%d", ns), 2000, "v")
+	}
+	before := w.st.Conflicts()
+	var wg sync.WaitGroup
+	for ns := range 4 {
+		wg.Go(func() {
+			for i := range 25 {
+				if _, err := w.Do(ctx, fmt.Sprintf("ns%d", ns), Op{Kind: OpPut, Key: fmt.Sprintf("p%02d", i), Value: []byte("x")}); err != nil {
+					t.Errorf("a put in ns%d: %v", ns, err)
+				}
+			}
+		})
+	}
+	for g := range 8 {
+		wg.Go(func() {
+			for i := range 10 {
+				if _, err := w.Do(ctx, "ns0", Op{Kind: OpDelete, Key: fmt.Sprintf("k%05d", g*10+i+1)}); err != nil {
+					t.Errorf("a delete: %v", err)
+				}
+			}
+		})
+	}
+	wg.Wait()
+	if n := w.st.Conflicts() - before; n != 0 {
+		t.Fatalf("%d conflicts retried", n)
 	}
 }
 
@@ -361,7 +530,7 @@ func TestListPages(t *testing.T) {
 		w.put(t, "big", fmt.Sprintf("k%02d", i), value)
 	}
 	first, next, err := w.List(ctx, "big", "", "", MaxList)
-	if err != nil || len(first) != listBytes/MaxValue || next != first[len(first)-1].Key {
+	if err != nil || len(first) != AnswerBytes/MaxValue || next != first[len(first)-1].Key {
 		t.Fatalf("the first page: %d values, next %q, %v", len(first), next, err)
 	}
 	rest, next, err := w.List(ctx, "big", "", next, MaxList)
@@ -401,13 +570,9 @@ func TestIfAbsentRace(t *testing.T) {
 	w := newKV(t)
 	const writers = 8
 	errs := make([]error, writers)
-	var wg sync.WaitGroup
-	for i := range writers {
-		wg.Go(func() {
-			_, errs[i] = w.Do(context.Background(), "a", Op{Kind: OpPut, Key: "once", Value: []byte(fmt.Sprint(i)), IfAbsent: true})
-		})
-	}
-	wg.Wait()
+	w.race(t, writers, func(i int) {
+		_, errs[i] = w.Do(context.Background(), "a", Op{Kind: OpPut, Key: "once", Value: []byte(fmt.Sprint(i)), IfAbsent: true})
+	})
 	won := 0
 	for _, err := range errs {
 		switch {

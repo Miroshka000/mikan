@@ -5,19 +5,25 @@ SELECT * FROM addon_kv
 WHERE addon_id = $1 AND key = ANY(sqlc.arg(keys)::TEXT[])
   AND (expires_at IS NULL OR expires_at > sqlc.arg(now)::BIGINT);
 
+-- name: LockAddonKV :exec
+-- A write that may take room in the namespace addon_id, one at a time: the quota and the keys
+-- no row holds yet are checked under this lock (READ COMMITTED, addonkv.Apply).
+SELECT pg_advisory_xact_lock(hashtextextended('mikan-addon-kv:' || sqlc.arg(addon_id)::TEXT, 0));
+
 -- name: LockAddonValues :many
 -- The rows of all the keys of a write at once, in key order: a batch is a few statements
 -- whatever its size, and two writes over the same keys wait for each other rather than
--- deadlock. Expired rows too: a write over one carries its version on, so an old ETag never
--- matches again.
+-- deadlock. Expired rows too: a write over one carries its version on until the prune drops
+-- the row.
 SELECT * FROM addon_kv
 WHERE addon_id = $1 AND key = ANY(sqlc.arg(keys)::TEXT[])
 ORDER BY key
 FOR UPDATE;
 
 -- name: AddonKVSizeExcept :one
--- What the live values of addon_id take besides those of keys, as the quota counts them.
-SELECT COALESCE(sum(octet_length(value) + octet_length(key)), 0)::BIGINT AS size
+-- What the live values of addon_id take besides those of keys, as the quota counts them: the
+-- bytes of each key and value and row_bytes more a key, for its row.
+SELECT COALESCE(sum(octet_length(value) + octet_length(key) + sqlc.arg(row_bytes)::BIGINT), 0)::BIGINT AS size
 FROM addon_kv
 WHERE addon_id = $1 AND key <> ALL(sqlc.arg(keys)::TEXT[])
   AND (expires_at IS NULL OR expires_at > sqlc.arg(now)::BIGINT);
