@@ -119,24 +119,6 @@ func (q *Queries) AddAddonUpdate(ctx context.Context, arg AddAddonUpdateParams) 
 	return err
 }
 
-const addonKVSize = `-- name: AddonKVSize :one
-SELECT COALESCE(sum(octet_length(value) + octet_length(key)), 0)::BIGINT AS size
-FROM addon_kv WHERE addon_id = $1 AND key <> $2 AND (expires_at IS NULL OR expires_at > $3::BIGINT)
-`
-
-type AddonKVSizeParams struct {
-	AddonID string
-	Key     string
-	Now     int64
-}
-
-func (q *Queries) AddonKVSize(ctx context.Context, arg AddonKVSizeParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, addonKVSize, arg.AddonID, arg.Key, arg.Now)
-	var size int64
-	err := row.Scan(&size)
-	return size, err
-}
-
 const claimAddonGrantKey = `-- name: ClaimAddonGrantKey :execrows
 INSERT INTO addon_grant_keys (addon_id, key, user_id, result, created_at) VALUES ($1, $2, $3, '', $4)
 ON CONFLICT (addon_id, key) DO NOTHING
@@ -273,23 +255,6 @@ func (q *Queries) DeleteAddonSource(ctx context.Context, id int64) error {
 	return err
 }
 
-const deleteAddonValue = `-- name: DeleteAddonValue :execrows
-DELETE FROM addon_kv WHERE addon_id = $1 AND key = $2
-`
-
-type DeleteAddonValueParams struct {
-	AddonID string
-	Key     string
-}
-
-func (q *Queries) DeleteAddonValue(ctx context.Context, arg DeleteAddonValueParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteAddonValue, arg.AddonID, arg.Key)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const getAddonCursor = `-- name: GetAddonCursor :one
 SELECT COALESCE((SELECT last_id FROM addon_cursors WHERE addon_id = $1), 0)::BIGINT AS last_id
 `
@@ -356,30 +321,6 @@ func (q *Queries) GetAddonSource(ctx context.Context, id int64) (AddonSource, er
 		&i.AddedAt,
 		&i.FetchedAt,
 		&i.Error,
-	)
-	return i, err
-}
-
-const getAddonValue = `-- name: GetAddonValue :one
-SELECT addon_id, key, value, version, expires_at, updated_at FROM addon_kv WHERE addon_id = $1 AND key = $2 AND (expires_at IS NULL OR expires_at > $3::BIGINT)
-`
-
-type GetAddonValueParams struct {
-	AddonID string
-	Key     string
-	Now     int64
-}
-
-func (q *Queries) GetAddonValue(ctx context.Context, arg GetAddonValueParams) (AddonKv, error) {
-	row := q.db.QueryRowContext(ctx, getAddonValue, arg.AddonID, arg.Key, arg.Now)
-	var i AddonKv
-	err := row.Scan(
-		&i.AddonID,
-		&i.Key,
-		&i.Value,
-		&i.Version,
-		&i.ExpiresAt,
-		&i.UpdatedAt,
 	)
 	return i, err
 }
@@ -651,29 +592,6 @@ func (q *Queries) LockAddonSources(ctx context.Context) error {
 	return err
 }
 
-const lockAddonValue = `-- name: LockAddonValue :one
-SELECT addon_id, key, value, version, expires_at, updated_at FROM addon_kv WHERE addon_id = $1 AND key = $2 FOR UPDATE
-`
-
-type LockAddonValueParams struct {
-	AddonID string
-	Key     string
-}
-
-func (q *Queries) LockAddonValue(ctx context.Context, arg LockAddonValueParams) (AddonKv, error) {
-	row := q.db.QueryRowContext(ctx, lockAddonValue, arg.AddonID, arg.Key)
-	var i AddonKv
-	err := row.Scan(
-		&i.AddonID,
-		&i.Key,
-		&i.Value,
-		&i.Version,
-		&i.ExpiresAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
 const pruneAddonEvents = `-- name: PruneAddonEvents :execrows
 DELETE FROM addon_events WHERE created_at < $1::BIGINT
 `
@@ -708,34 +626,6 @@ func (q *Queries) PruneAddonUpdates(ctx context.Context, before int64) (int64, e
 		return 0, err
 	}
 	return result.RowsAffected()
-}
-
-const putAddonValue = `-- name: PutAddonValue :exec
-INSERT INTO addon_kv (addon_id, key, value, version, expires_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6)
-ON CONFLICT (addon_id, key) DO UPDATE SET value = EXCLUDED.value, version = EXCLUDED.version,
-  expires_at = EXCLUDED.expires_at, updated_at = EXCLUDED.updated_at
-`
-
-type PutAddonValueParams struct {
-	AddonID   string
-	Key       string
-	Value     []byte
-	Version   int64
-	ExpiresAt sql.NullInt64
-	UpdatedAt int64
-}
-
-func (q *Queries) PutAddonValue(ctx context.Context, arg PutAddonValueParams) error {
-	_, err := q.db.ExecContext(ctx, putAddonValue,
-		arg.AddonID,
-		arg.Key,
-		arg.Value,
-		arg.Version,
-		arg.ExpiresAt,
-		arg.UpdatedAt,
-	)
-	return err
 }
 
 const releaseAddonClaim = `-- name: ReleaseAddonClaim :exec

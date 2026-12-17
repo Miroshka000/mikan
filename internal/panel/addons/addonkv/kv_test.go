@@ -1,0 +1,445 @@
+package addonkv
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"mikan/internal/panel/settings"
+	"mikan/internal/panel/store/storetest"
+)
+
+// kvWorld is a store over a real database and a clock the test moves.
+type kvWorld struct {
+	*Store
+	clock *time.Time
+}
+
+func newKV(t *testing.T) kvWorld {
+	t.Helper()
+	st, err := storetest.Open(context.Background(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	clock := time.Unix(1_800_000_000, 0)
+	return kvWorld{Store: New(st, settings.New(st.Q), func() time.Time { return clock }), clock: &clock}
+}
+
+func (w kvWorld) do(t *testing.T, ns string, op Op) (Entry, error) {
+	t.Helper()
+	return w.Do(context.Background(), ns, op)
+}
+
+func (w kvWorld) put(t *testing.T, ns, key, value string) Entry {
+	t.Helper()
+	e, err := w.do(t, ns, Op{Kind: OpPut, Key: key, Value: []byte(value)})
+	if err != nil {
+		t.Fatalf("put %s: %v", key, err)
+	}
+	return e
+}
+
+func (w kvWorld) setLimit(t *testing.T, mib int64) {
+	t.Helper()
+	if err := settings.Set(context.Background(), w.set, LimitKey, mib); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func version(v int64) *int64 { return &v }
+
+// A value comes back as it went in, and every write gives it the next version.
+func TestPutGetVersions(t *testing.T) {
+	w := newKV(t)
+	if e := w.put(t, "a", "chat:555", "menu=12"); e.Version != 1 || e.Key != "chat:555" {
+		t.Fatalf("first put: %+v", e)
+	}
+	if e := w.put(t, "a", "chat:555", "menu=13"); e.Version != 2 {
+		t.Fatalf("second put: %+v", e)
+	}
+	e, err := w.do(t, "a", Op{Kind: OpGet, Key: "chat:555"})
+	if err != nil || string(e.Value) != "menu=13" || e.Version != 2 || e.ExpiresAt != 0 {
+		t.Fatalf("get: %+v %v", e, err)
+	}
+	if _, err := w.do(t, "a", Op{Kind: OpGet, Key: "chat:556"}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a key never written: %v", err)
+	}
+	if e := w.put(t, "a", "empty", ""); e.Version != 1 {
+		t.Fatalf("an empty value: %+v", e)
+	}
+	if e, err := w.do(t, "a", Op{Kind: OpGet, Key: "empty"}); err != nil || len(e.Value) != 0 {
+		t.Fatalf("an empty value read back: %+v %v", e, err)
+	}
+}
+
+// If-Match makes a compare-and-set: a write or a delete over another version, or over no live
+// value, is refused and changes nothing.
+func TestCompareAndSet(t *testing.T) {
+	w := newKV(t)
+	w.put(t, "a", "k", "v1")
+	if _, err := w.do(t, "a", Op{Kind: OpPut, Key: "k", Value: []byte("v2"), IfMatch: version(7)}); !errors.Is(err, ErrVersionMismatch) {
+		t.Fatalf("a stale version: %v", err)
+	}
+	if e, err := w.do(t, "a", Op{Kind: OpPut, Key: "k", Value: []byte("v2"), IfMatch: version(1)}); err != nil || e.Version != 2 {
+		t.Fatalf("the current version: %+v %v", e, err)
+	}
+	if _, err := w.do(t, "a", Op{Kind: OpPut, Key: "none", Value: []byte("x"), IfMatch: version(1)}); !errors.Is(err, ErrVersionMismatch) {
+		t.Fatalf("If-Match over no value: %v", err)
+	}
+	if _, err := w.do(t, "a", Op{Kind: OpDelete, Key: "k", IfMatch: version(1)}); !errors.Is(err, ErrVersionMismatch) {
+		t.Fatalf("a delete of a stale version: %v", err)
+	}
+	if e, err := w.do(t, "a", Op{Kind: OpGet, Key: "k"}); err != nil || string(e.Value) != "v2" {
+		t.Fatalf("a refused delete removed the value: %+v %v", e, err)
+	}
+	if _, err := w.do(t, "a", Op{Kind: OpDelete, Key: "k", IfMatch: version(2)}); err != nil {
+		t.Fatalf("a delete of the current version: %v", err)
+	}
+	if _, err := w.do(t, "a", Op{Kind: OpGet, Key: "k"}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("deleted: %v", err)
+	}
+	if _, err := w.do(t, "a", Op{Kind: OpDelete, Key: "k"}); err != nil {
+		t.Fatalf("a delete of no value: %v", err)
+	}
+	if _, err := w.do(t, "a", Op{Kind: OpDelete, Key: "k", IfMatch: version(2)}); !errors.Is(err, ErrVersionMismatch) {
+		t.Fatalf("a conditional delete of no value: %v", err)
+	}
+}
+
+// if_absent writes only where no live value is; a value with a TTL is gone when it ends, and
+// its key's version goes on past it, so its old ETag never matches again.
+func TestIfAbsentAndTTL(t *testing.T) {
+	w := newKV(t)
+	mark := Op{Kind: OpPut, Key: "sent:917", Value: []byte("1"), IfAbsent: true, TTL: 60}
+	e, err := w.do(t, "a", mark)
+	if err != nil || e.ExpiresAt != w.clock.Unix()+60 {
+		t.Fatalf("mark: %+v %v", e, err)
+	}
+	if _, err := w.do(t, "a", mark); !errors.Is(err, ErrVersionMismatch) {
+		t.Fatalf("the second mark: %v", err)
+	}
+	*w.clock = w.clock.Add(60 * time.Second)
+	if _, err := w.do(t, "a", Op{Kind: OpGet, Key: "sent:917"}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("an expired value: %v", err)
+	}
+	if page, _, err := w.List(context.Background(), "a", "", "", 10); err != nil || len(page) != 0 {
+		t.Fatalf("an expired value listed: %+v %v", page, err)
+	}
+	if _, err := w.do(t, "a", Op{Kind: OpPut, Key: "sent:917", Value: []byte("x"), IfMatch: version(1)}); !errors.Is(err, ErrVersionMismatch) {
+		t.Fatalf("If-Match over an expired value: %v", err)
+	}
+	if e, err := w.do(t, "a", Op{Kind: OpPut, Key: "sent:917", Value: []byte("1"), IfAbsent: true}); err != nil || e.Version != 2 || e.ExpiresAt != 0 {
+		t.Fatalf("over an expired value, with the version going on: %+v %v", e, err)
+	}
+	if e, err := w.do(t, "a", Op{Kind: OpPut, Key: "long", Value: []byte("v"), TTL: MaxTTL}); err != nil || e.ExpiresAt != w.clock.Unix()+MaxTTL {
+		t.Fatalf("366 days: %+v %v", e, err)
+	}
+	w.put(t, "a", "gone", "v")
+	if _, err := w.do(t, "a", Op{Kind: OpPut, Key: "gone", Value: []byte("v"), TTL: 1}); err != nil {
+		t.Fatal(err)
+	}
+	*w.clock = w.clock.Add(2 * time.Second)
+	if n, err := w.Prune(context.Background()); err != nil || n != 1 {
+		t.Fatalf("prune: %d %v", n, err)
+	}
+}
+
+// What no value could make right refuses the whole call; a value too large refuses its own
+// operation.
+func TestLimits(t *testing.T) {
+	w := newKV(t)
+	for _, k := range []string{"", "a b", "ключ", strings.Repeat("k", 257), "a\x00"} {
+		if _, err := w.do(t, "a", Op{Kind: OpPut, Key: k, Value: []byte("v")}); !errors.Is(err, ErrBadKey) {
+			t.Errorf("key %q: %v", k, err)
+		}
+	}
+	if _, err := w.do(t, "a", Op{Kind: OpPut, Key: strings.Repeat("k", 256), Value: []byte("v")}); err != nil {
+		t.Errorf("a key of 256: %v", err)
+	}
+	for _, ttl := range []int64{-1, MaxTTL + 1} {
+		if _, err := w.do(t, "a", Op{Kind: OpPut, Key: "t", Value: []byte("v"), TTL: ttl}); !errors.Is(err, ErrBadTTL) {
+			t.Errorf("ttl %d: %v", ttl, err)
+		}
+	}
+	if _, err := w.do(t, "a", Op{Kind: OpPut, Key: "big", Value: bytes.Repeat([]byte("x"), MaxValue)}); err != nil {
+		t.Errorf("64 KiB: %v", err)
+	}
+	if _, err := w.do(t, "a", Op{Kind: OpPut, Key: "big", Value: bytes.Repeat([]byte("x"), MaxValue+1)}); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("a value over the limit: %v", err)
+	}
+	if _, err := w.Apply(context.Background(), "a", nil); !errors.Is(err, ErrBadBatch) {
+		t.Errorf("no operations: %v", err)
+	}
+	if _, err := w.Apply(context.Background(), "a", make([]Op, MaxBatch+1)); !errors.Is(err, ErrBadBatch) {
+		t.Errorf("101 operations: %v", err)
+	}
+	for _, limit := range []int{0, MaxList + 1} {
+		if _, _, err := w.List(context.Background(), "a", "", "", limit); !errors.Is(err, ErrBadLimit) {
+			t.Errorf("a page of %d: %v", limit, err)
+		}
+	}
+}
+
+// The admin's limit bounds a namespace: 256 MiB without a setting, a rewrite in place is not
+// counted twice, a delete gives room back, 0 is no bound, and each namespace has its own.
+func TestQuota(t *testing.T) {
+	w := newKV(t)
+	ctx := context.Background()
+	if mib, unlimited, err := LimitMiB(ctx, w.set); err != nil || unlimited || mib != DefaultMiB {
+		t.Fatalf("the default limit: %d %v %v", mib, unlimited, err)
+	}
+	const quota = 1 << 20
+	w.setLimit(t, 1)
+	// A value takes its key and its bytes: 15 of these fit in a MiB, the 16th does not.
+	value := bytes.Repeat([]byte("x"), MaxValue)
+	const each = len("fill/000") + MaxValue
+	for n := range quota/each + 1 {
+		_, err := w.do(t, "a", Op{Kind: OpPut, Key: fmt.Sprintf("fill/%03d", n), Value: value})
+		if fits := (n+1)*each <= quota; fits != (err == nil) || !fits && !errors.Is(err, ErrQuotaExceeded) {
+			t.Fatalf("value %d: %v", n, err)
+		}
+	}
+	pad := quota - quota/each*each - len("pad")
+	if _, err := w.do(t, "a", Op{Kind: OpPut, Key: "pad", Value: value[:pad]}); err != nil {
+		t.Fatalf("up to the quota exactly: %v", err)
+	}
+	if _, err := w.do(t, "a", Op{Kind: OpIncr, Key: "count", By: 1}); !errors.Is(err, ErrQuotaExceeded) {
+		t.Fatalf("an incr past the quota: %v", err)
+	}
+	if _, err := w.do(t, "a", Op{Kind: OpPut, Key: "fill/000", Value: value}); err != nil {
+		t.Fatalf("a rewrite at the quota: %v", err)
+	}
+	if _, err := w.do(t, "b", Op{Kind: OpPut, Key: "x", Value: value}); err != nil {
+		t.Fatalf("another namespace: %v", err)
+	}
+	if _, err := w.do(t, "a", Op{Kind: OpDelete, Key: "fill/000"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.do(t, "a", Op{Kind: OpPut, Key: "after-delete", Value: value[:MaxValue/2]}); err != nil {
+		t.Fatalf("the room a delete gave back: %v", err)
+	}
+	w.setLimit(t, 0)
+	if mib, unlimited, err := LimitMiB(ctx, w.set); err != nil || !unlimited || mib != 0 {
+		t.Fatalf("no limit: %d %v %v", mib, unlimited, err)
+	}
+	if _, err := w.do(t, "a", Op{Kind: OpPut, Key: "more", Value: value}); err != nil {
+		t.Fatalf("a write with no quota: %v", err)
+	}
+}
+
+// incr counts from 0 where no live value is, adds to a count, keeps the end of the value it
+// adds to unless it gets a TTL of its own, and refuses a value that is no count.
+func TestIncr(t *testing.T) {
+	w := newKV(t)
+	incr := func(key string, by, ttl int64) (Entry, error) {
+		t.Helper()
+		return w.do(t, "a", Op{Kind: OpIncr, Key: key, By: by, TTL: ttl})
+	}
+	if e, err := incr("invites:1042", 1, 0); err != nil || string(e.Value) != "1" || e.Version != 1 || e.ExpiresAt != 0 {
+		t.Fatalf("from zero: %+v %v", e, err)
+	}
+	if e, err := incr("invites:1042", 2, 0); err != nil || string(e.Value) != "3" || e.Version != 2 {
+		t.Fatalf("added: %+v %v", e, err)
+	}
+	if e, err := incr("invites:1042", -5, 0); err != nil || string(e.Value) != "-2" {
+		t.Fatalf("taken away: %+v %v", e, err)
+	}
+	if e, err := w.do(t, "a", Op{Kind: OpGet, Key: "invites:1042"}); err != nil || string(e.Value) != "-2" || e.Version != 3 {
+		t.Fatalf("read back: %+v %v", e, err)
+	}
+
+	end := w.clock.Unix() + 60
+	if e, err := incr("rate:1", 1, 60); err != nil || e.ExpiresAt != end {
+		t.Fatalf("with a ttl: %+v %v", e, err)
+	}
+	*w.clock = w.clock.Add(10 * time.Second)
+	if e, err := incr("rate:1", 1, 0); err != nil || string(e.Value) != "2" || e.ExpiresAt != end {
+		t.Fatalf("without a ttl the end stays: %+v %v", e, err)
+	}
+	*w.clock = w.clock.Add(60 * time.Second)
+	if e, err := incr("rate:1", 1, 0); err != nil || string(e.Value) != "1" || e.Version != 3 || e.ExpiresAt != 0 {
+		t.Fatalf("past the end it counts from zero: %+v %v", e, err)
+	}
+
+	w.put(t, "a", "text", `{"state":"paid"}`)
+	if _, err := incr("text", 1, 0); !errors.Is(err, ErrNotInteger) {
+		t.Fatalf("a value that is no count: %v", err)
+	}
+	w.put(t, "a", "top", fmt.Sprint(int64(math.MaxInt64)))
+	if _, err := incr("top", 1, 0); !errors.Is(err, ErrOverflow) {
+		t.Fatalf("past int64: %v", err)
+	}
+	w.put(t, "a", "bottom", fmt.Sprint(int64(math.MinInt64)))
+	if _, err := incr("bottom", -1, 0); !errors.Is(err, ErrOverflow) {
+		t.Fatalf("below int64: %v", err)
+	}
+	if e, err := incr("top", 0, 0); err != nil || string(e.Value) != fmt.Sprint(int64(math.MaxInt64)) {
+		t.Fatalf("by 0 at the top: %+v %v", e, err)
+	}
+}
+
+// A batch runs in order: a later operation sees what an earlier one did, the refusal of one
+// leaves the others be, and what the batch leaves is what the table keeps.
+func TestBatchRunsInOrder(t *testing.T) {
+	w := newKV(t)
+	w.put(t, "a", "old", "1")
+	results, err := w.Apply(context.Background(), "a", []Op{
+		{Kind: OpPut, Key: "lock", Value: []byte("me"), IfAbsent: true},
+		{Kind: OpPut, Key: "lock", Value: []byte("you"), IfAbsent: true},
+		{Kind: OpGet, Key: "lock"},
+		{Kind: OpPut, Key: "big", Value: bytes.Repeat([]byte("x"), MaxValue+1)},
+		{Kind: OpDelete, Key: "old", IfMatch: version(1)},
+		{Kind: OpGet, Key: "old"},
+		{Kind: OpPut, Key: "old", Value: []byte("again")},
+		{Kind: OpIncr, Key: "n", By: 2},
+		{Kind: OpIncr, Key: "n", By: 3},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []struct {
+		err     error
+		value   string
+		version int64
+	}{
+		{nil, "me", 1}, {ErrVersionMismatch, "", 0}, {nil, "me", 1}, {ErrTooLarge, "", 0},
+		{nil, "", 0}, {ErrNotFound, "", 0}, {nil, "again", 1}, {nil, "2", 1}, {nil, "5", 2},
+	}
+	for i, r := range results {
+		if !errors.Is(r.Err, want[i].err) || string(r.Entry.Value) != want[i].value || r.Entry.Version != want[i].version {
+			t.Errorf("op %d: %+v %v, want %+v", i, r.Entry, r.Err, want[i])
+		}
+	}
+	reads, err := w.Apply(context.Background(), "a", []Op{{Kind: OpGet, Key: "lock"}, {Kind: OpGet, Key: "old"}, {Kind: OpGet, Key: "n"},
+		{Kind: OpGet, Key: "big"}, {Kind: OpGet, Key: "lock"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := []string{}
+	for _, r := range reads {
+		got = append(got, fmt.Sprintf("%s/%d/%v", r.Entry.Value, r.Entry.Version, r.Err))
+	}
+	if strings.Join(got, " ") != "me/1/<nil> again/1/<nil> 5/2/<nil> /0/no such key me/1/<nil>" {
+		t.Errorf("the table after the batch: %v", got)
+	}
+}
+
+// Pages go by key past the cursor under the prefix, at most limit keys and about a MiB of
+// values; the last page says there is no next.
+func TestListPages(t *testing.T) {
+	w := newKV(t)
+	ctx := context.Background()
+	for _, k := range []string{"user/1", "user/2", "user/3", "order:1"} {
+		w.put(t, "a", k, "v-"+k)
+	}
+	page, next, err := w.List(ctx, "a", "user/", "", 2)
+	if err != nil || len(page) != 2 || page[0].Key != "user/1" || string(page[1].Value) != "v-user/2" || next != "user/2" {
+		t.Fatalf("first page: %+v %q %v", page, next, err)
+	}
+	page, next, err = w.List(ctx, "a", "user/", next, 2)
+	if err != nil || len(page) != 1 || page[0].Key != "user/3" || next != "" {
+		t.Fatalf("last page: %+v %q %v", page, next, err)
+	}
+	if page, next, err := w.List(ctx, "a", "user/", "", 3); err != nil || len(page) != 3 || next != "" {
+		t.Fatalf("a page of exactly what there is: %+v %q %v", page, next, err)
+	}
+	keys, next, err := w.Keys(ctx, "a", "", "", 3)
+	if err != nil || len(keys) != 3 || keys[0].Key != "order:1" || keys[0].Value != nil || next != "user/2" {
+		t.Fatalf("keys without values: %+v %q %v", keys, next, err)
+	}
+
+	// 20 values of 64 KiB are 1.25 MiB: the first page stops at a MiB, the second has the rest.
+	value := string(bytes.Repeat([]byte("v"), MaxValue))
+	for i := range 20 {
+		w.put(t, "big", fmt.Sprintf("k%02d", i), value)
+	}
+	first, next, err := w.List(ctx, "big", "", "", MaxList)
+	if err != nil || len(first) != listBytes/MaxValue || next != first[len(first)-1].Key {
+		t.Fatalf("the first page: %d values, next %q, %v", len(first), next, err)
+	}
+	rest, next, err := w.List(ctx, "big", "", next, MaxList)
+	if err != nil || len(rest) != 20-len(first) || rest[0].Key != fmt.Sprintf("k%02d", len(first)) || next != "" {
+		t.Fatalf("the second page: %d values, next %q, %v", len(rest), next, err)
+	}
+}
+
+// A namespace is the caller's own: what another one holds under the same key is neither read,
+// nor listed, nor changed, nor deleted.
+func TestNamespacesAreApart(t *testing.T) {
+	w := newKV(t)
+	ctx := context.Background()
+	w.put(t, "inst2", "secret", "theirs")
+	if _, err := w.do(t, "inst1", Op{Kind: OpGet, Key: "secret"}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("read across: %v", err)
+	}
+	if page, _, err := w.List(ctx, "inst1", "", "", 10); err != nil || len(page) != 0 {
+		t.Fatalf("listed across: %+v %v", page, err)
+	}
+	if _, err := w.do(t, "inst1", Op{Kind: OpPut, Key: "secret", Value: []byte("x"), IfMatch: version(1)}); !errors.Is(err, ErrVersionMismatch) {
+		t.Fatalf("a CAS over the other's version: %v", err)
+	}
+	if _, err := w.do(t, "inst1", Op{Kind: OpDelete, Key: "secret"}); err != nil {
+		t.Fatal(err)
+	}
+	if e := w.put(t, "inst1", "secret", "mine"); e.Version != 1 {
+		t.Fatalf("its own key starts anew: %+v", e)
+	}
+	if e, err := w.do(t, "inst2", Op{Kind: OpGet, Key: "secret"}); err != nil || string(e.Value) != "theirs" || e.Version != 1 {
+		t.Fatalf("the other's value after all that: %+v %v", e, err)
+	}
+}
+
+// Writers that race for one mark: exactly one gets it.
+func TestIfAbsentRace(t *testing.T) {
+	w := newKV(t)
+	const writers = 8
+	errs := make([]error, writers)
+	var wg sync.WaitGroup
+	for i := range writers {
+		wg.Go(func() {
+			_, errs[i] = w.Do(context.Background(), "a", Op{Kind: OpPut, Key: "once", Value: []byte(fmt.Sprint(i)), IfAbsent: true})
+		})
+	}
+	wg.Wait()
+	won := 0
+	for _, err := range errs {
+		switch {
+		case err == nil:
+			won++
+		case !errors.Is(err, ErrVersionMismatch):
+			t.Errorf("a writer failed: %v", err)
+		}
+	}
+	if won != 1 {
+		t.Fatalf("%d writers got the mark", won)
+	}
+}
+
+func TestIfMatchHeader(t *testing.T) {
+	for _, c := range []struct {
+		header string
+		want   int64
+	}{{`"4"`, 4}, {`4`, 4}, {` "12" `, 12}} {
+		if got, err := IfMatch(c.header); err != nil || got == nil || *got != c.want {
+			t.Errorf("%q: %v %v", c.header, got, err)
+		}
+	}
+	if got, err := IfMatch(""); err != nil || got != nil {
+		t.Errorf("no header: %v %v", got, err)
+	}
+	for _, header := range []string{`W/"4"`, "abc", `"4", "5"`, "*"} {
+		if _, err := IfMatch(header); !errors.Is(err, ErrBadIfMatch) {
+			t.Errorf("%q: %v", header, err)
+		}
+	}
+	if ETag(4) != `"4"` {
+		t.Errorf("ETag: %s", ETag(4))
+	}
+}
