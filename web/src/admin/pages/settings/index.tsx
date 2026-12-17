@@ -9,6 +9,7 @@ import { PageHeader, Skeleton } from "../../../components/ui";
 import { t, type Key } from "../../../i18n";
 import { SETTINGS_PARTS, SETTINGS_TABS, type SettingsSearch } from "../../search";
 import { ClosedForSupport } from "../../support-closed";
+import { AddonsDomainCard } from "./addons-domain";
 import { AppCard } from "./app";
 import { AuditCard } from "./audit";
 import { AutoCard, LanguageCard, NodeModeCard, ServiceCard, UpdatesCard } from "./general";
@@ -106,6 +107,7 @@ export function SettingsPage() {
                   <ThemeCard />
                   <AppCard s={s} />
                   <CustomFieldsCard />
+                  <AddonsDomainCard s={s} />
                 </>
               ) : tab === "subscription" ? (
                 subPart === "clients" ? (

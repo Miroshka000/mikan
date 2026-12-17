@@ -139,6 +139,9 @@ type Options struct {
 	// the panel runs no server, and in development.
 	SubDomain func(name string)
 	SubCerts  *acme.Manager
+	// AddonsCerts is the addons' domain's certificate (acme.AddonsDomain); nil where the panel
+	// runs no server, and in development.
+	AddonsCerts *acme.Manager
 	// Formers keeps the names the panel answered at before working, Names serves the
 	// certificates by the name clients ask for. nil where the panel runs no server; Formers
 	// nil in development too.

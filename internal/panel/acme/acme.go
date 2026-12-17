@@ -28,7 +28,7 @@ import (
 
 // Status is the panel's certificate as the admin panel shows it.
 type Status struct {
-	Kind       string    `json:"kind" enum:"self-signed,acme,custom,off" doc:"acme — выдан центром сертификации автоматически (ca), custom — свой, self-signed — временный самоподписанный, off — домен подписки не задан"`
+	Kind       string    `json:"kind" enum:"self-signed,acme,custom,off" doc:"acme — выдан центром сертификации автоматически (ca), custom — свой, self-signed — временный самоподписанный, off — домен подписки или аддонов не задан"`
 	Identifier string    `json:"identifier"`
 	NotAfter   time.Time `json:"not_after"`
 	// CA issued the certificate served (kind acme); WantCA is the one the next order goes to:
@@ -74,10 +74,11 @@ type Manager struct {
 	customMod time.Time
 	// journal keeps the latest orders, for the admin panel to list.
 	journal *journal
-	// sub: the certificate of the subscription domain (NewSub), apart from the panel's: none
-	// while the domain is unset, the panel's served then. ownChallenge: the challenge server
-	// is this manager's to close.
-	sub          bool
+	// extra is the name a manager of NewExtra looks after besides the panel's own, with a
+	// certificate kept apart from the panel's: none while the name is unset, the panel's
+	// served then. nil for the panel's own manager. ownChallenge: the challenge server is
+	// this manager's to close.
+	extra        *ExtraName
 	ownChallenge bool
 	// onChange hears of every change of Public: the local node gets that certificate with
 	// its state, which is sent again only on a change. announced is the last one told.
@@ -105,14 +106,40 @@ func New(dataDir string, holder *tlscert.Holder, fallback *tls.Certificate, set 
 	return m
 }
 
-// NewSub looks after the certificate of the subscription domain (settings.KeySubDomain):
-// ordered from the panel's CA, answered on the panel's port 80 (challenge), or the admin's
-// own, each kept apart from the panel's in tls/sub. While the domain is unset there is
-// none, and the panel's certificate is served for every name.
-func NewSub(dataDir string, holder *tlscert.Holder, set *settings.Settings, challenge *acmechallenge.Server, log *slog.Logger, now func() time.Time) *Manager {
-	root := filepath.Join(dataDir, "tls", "sub", "acme")
+// ExtraName is a name of the panel's besides its own (its domain, or its address without
+// one) that has a certificate of its own: the subscription domain, the addons' domain.
+type ExtraName struct {
+	// Dir is the directory under tls/ its certificates are kept in, apart from the panel's.
+	Dir string
+	// Read is the name now, as the settings say; "" while there is none.
+	Read func(ctx context.Context, set *settings.Settings) (string, error)
+}
+
+var (
+	// SubDomain is the subscription domain (settings.KeySubDomain): none while an external
+	// mikan-sub serves it, which orders its certificate itself.
+	SubDomain = ExtraName{Dir: "sub", Read: func(ctx context.Context, set *settings.Settings) (string, error) {
+		external, _, err := settings.Get[bool](ctx, set, settings.KeySubExternal)
+		if err != nil || external {
+			return "", err
+		}
+		return set.String(ctx, settings.KeySubDomain)
+	}}
+	// AddonsDomain is the addons' domain (settings.KeyAddonsDomain), which the addons' pages
+	// are served from.
+	AddonsDomain = ExtraName{Dir: "addons", Read: func(ctx context.Context, set *settings.Settings) (string, error) {
+		return set.String(ctx, settings.KeyAddonsDomain)
+	}}
+)
+
+// NewExtra looks after the certificate of the extra name e: ordered from the panel's CA,
+// answered on the panel's port 80 (challenge), or the admin's own, each kept apart from the
+// panel's in tls/<e.Dir>. While the name is unset there is none, and the panel's certificate
+// is served for every name.
+func NewExtra(dataDir string, e ExtraName, holder *tlscert.Holder, set *settings.Settings, challenge *acmechallenge.Server, log *slog.Logger, now func() time.Time) *Manager {
+	root := filepath.Join(dataDir, "tls", e.Dir, "acme")
 	m := &Manager{dir: root, iss: newIssuer(root, set), holder: holder, set: set, log: log, now: now, wake: make(chan struct{}, 1),
-		challenge: challenge, customDir: filepath.Join(dataDir, "tls", "sub", "custom"), journal: newJournal(root, log), sub: true}
+		challenge: challenge, customDir: filepath.Join(dataDir, "tls", e.Dir, "custom"), journal: newJournal(root, log), extra: &e}
 	m.status.Store(&Status{Kind: "off", WantCA: CALetsEncrypt, CheckedAt: now()})
 	return m
 }
@@ -334,12 +361,8 @@ func (m *Manager) ClearCustom() error {
 }
 
 func (m *Manager) identifier(ctx context.Context) (string, error) {
-	if m.sub {
-		external, _, err := settings.Get[bool](ctx, m.set, settings.KeySubExternal)
-		if err != nil || external {
-			return "", err
-		}
-		return m.set.String(ctx, settings.KeySubDomain)
+	if m.extra != nil {
+		return m.extra.Read(ctx, m.set)
 	}
 	d, err := m.set.String(ctx, settings.KeyDomain)
 	if err != nil || d != "" {
@@ -521,8 +544,8 @@ func (m *Manager) settle(ctx context.Context) (id, ca string, order bool) {
 	}
 	ca = EffectiveCA(chosen, id)
 	st.WantCA = ca
-	if m.sub && id == "" {
-		// No subscription domain: nothing to order, nothing of its own to serve.
+	if m.extra != nil && id == "" {
+		// The extra name is unset: nothing to order, nothing of its own to serve.
 		st.Kind = "off"
 		m.holder.Set(nil)
 		return id, ca, false

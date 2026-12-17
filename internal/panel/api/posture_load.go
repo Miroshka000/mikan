@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"slices"
-	"strings"
 
 	"mikan/internal/frontpage"
 	"mikan/internal/panel/domain"
@@ -61,20 +60,35 @@ func (h *handlers) posture(ctx context.Context, probe bool) (posture, error) {
 	p.fragment = domain.TLSFragment(fragment)
 	p.panelPort = targets.PanelPort(ctx, h.d.Settings)
 	deps := h.targetDeps(0)
-	for _, key := range []string{settings.KeyDomain, settings.KeySubDomain} {
-		name, err := h.d.Settings.String(ctx, key)
-		if err != nil {
-			return p, err
-		}
-		if name = strings.ToLower(strings.TrimSuffix(name, ".")); name == "" || slices.Contains(p.own, name) {
-			continue
-		}
+	names, err := h.panelDomains(ctx)
+	if err != nil {
+		return p, err
+	}
+	for _, name := range names {
 		if probe && !deps.Own(ctx, name).OK {
 			continue
 		}
 		p.own = append(p.own, name)
 	}
 	return p, nil
+}
+
+// panelDomains are the panel's own domains as saved: its domain, the subscriptions' and the
+// addons', each once, lower-case without the final dot. One the panel's HTTPS answers may be
+// the site of a REALITY protocol of the panel's own node (posture), and every one goes in the
+// clear in the connections to the server (exposure).
+func (h *handlers) panelDomains(ctx context.Context) ([]string, error) {
+	var out []string
+	for _, key := range []string{settings.KeyDomain, settings.KeySubDomain, settings.KeyAddonsDomain} {
+		name, err := h.d.Settings.String(ctx, key)
+		if err != nil {
+			return nil, err
+		}
+		if name = settings.FormerName(name); name != "" && !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	return out, nil
 }
 
 // ownSiteUp says whether remote node id said at its last check that its own site listens on

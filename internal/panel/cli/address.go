@@ -49,6 +49,9 @@ func domainCmd(ctx context.Context, st *store.Store, set *settings.Settings, arg
 		if !hostname.Name(next.Domain) {
 			return fmt.Errorf("%q is not a domain name like vpn.example.com", fs.Arg(0))
 		}
+		if other := otherNameOf(prev, next.Domain); other != "" {
+			return fmt.Errorf("%s is %s already: give the panel a name of its own", next.Domain, other)
+		}
 		if err := domainHere(ctx, dns, next.Domain, prev.PublicHost); err != nil {
 			return err
 		}
@@ -82,6 +85,20 @@ func addressCmd(ctx context.Context, st *store.Store, set *settings.Settings, ar
 		}
 	}
 	return saveAddress(ctx, st, set, prev, next, "cli.address", stdout)
+}
+
+// otherNameOf says which of the panel's other names in a name already is: the subscriptions'
+// domain or the addons' domain ("" neither). Their requests reach the subscriptions or the
+// addons' pages alone, so neither can be the panel's domain; the settings page refuses them
+// too.
+func otherNameOf(a settings.Address, name string) string {
+	switch {
+	case a.SubDomain != "" && strings.EqualFold(name, settings.FormerName(a.SubDomain)):
+		return "the subscriptions' domain"
+	case a.AddonsDomain != "" && strings.EqualFold(name, settings.FormerName(a.AddonsDomain)):
+		return "the addons' domain"
+	}
+	return ""
 }
 
 // domainHere says why the domain does not lead to this server, as the settings page does.
@@ -139,6 +156,9 @@ func showAddress(ctx context.Context, set *settings.Settings, a settings.Address
 	fmt.Fprintf(stdout, "Server address:  %s\n", orNone(a.PublicHost))
 	if a.SubDomain != "" {
 		fmt.Fprintf(stdout, "Subscriptions:   %s\n", a.SubDomain)
+	}
+	if a.AddonsDomain != "" {
+		fmt.Fprintf(stdout, "Addons:          %s\n", a.AddonsDomain)
 	}
 	list, err := set.Formers(ctx)
 	if err != nil {

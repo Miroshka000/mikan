@@ -59,6 +59,10 @@ var settingFields = []settingField{
 	text("public_host", settings.KeyPublicHost, true, func(b *patchSettingsBody) *string { return b.PublicHost }),
 	text("domain", settings.KeyDomain, true, func(b *patchSettingsBody) *string { return b.Domain }),
 	text("sub_domain", settings.KeySubDomain, true, func(b *patchSettingsBody) *string { return b.SubDomain }),
+	// Which origin the admin panel frames the addons' pages from (spec §8.6).
+	custom("addons_domain", true, func(b *patchSettingsBody) *string { return b.AddonsDomain }, func(ctx context.Context, set *settings.Settings, v string) error {
+		return settings.Set(ctx, set, settings.KeyAddonsDomain, settings.FormerName(v))
+	}),
 	flag("force_domain", true, func(b *patchSettingsBody) *bool { return b.ForceDomain }),
 	value("auto_public_host", settings.KeyAutoAddress, true, func(b *patchSettingsBody) *bool { return b.AutoAddress }),
 	value("auto_node_address", settings.KeyAutoNodeAddress, true, func(b *patchSettingsBody) *bool { return b.AutoNodeAddress }),

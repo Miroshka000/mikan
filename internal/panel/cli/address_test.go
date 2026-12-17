@@ -77,3 +77,39 @@ func TestDomainAndAddressCommands(t *testing.T) {
 		t.Fatalf("shown: %v %s", err, out.String())
 	}
 }
+
+// The panel's domain is a name of its own: `mikan domain` does not take the subscriptions'
+// or the addons' domain, whose requests reach the subscriptions or the addons' pages alone,
+// and the address it shows names both.
+func TestDomainCommandKeepsTheOtherNames(t *testing.T) {
+	ctx := context.Background()
+	st, err := storetest.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	set := settings.New(st.Q)
+	for k, v := range map[string]any{settings.KeyAdminPath: "adminpath0123456", settings.KeyPanelPort: 2053, settings.KeyPublicHost: "203.0.113.10",
+		settings.KeySubDomain: "sub.example.com", settings.KeyAddonsDomain: "addons.example.com"} {
+		if err := settings.Set(ctx, set, k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out bytes.Buffer
+	for name, says := range map[string]string{"Addons.example.com": "the addons' domain", "sub.example.com.": "the subscriptions' domain"} {
+		if err := domainCmd(ctx, st, set, []string{name}, nil, &out); err == nil || !strings.Contains(err.Error(), says) {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	if a, _ := set.Address(ctx); a.Domain != "" {
+		t.Fatalf("a refused name was saved: %+v", a)
+	}
+	if err := domainCmd(ctx, st, set, []string{"vpn.example.com"}, nil, &out); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err := domainCmd(ctx, st, set, nil, nil, &out); err != nil || !strings.Contains(out.String(), "Addons:          addons.example.com") ||
+		!strings.Contains(out.String(), "Subscriptions:   sub.example.com") {
+		t.Fatalf("shown: %v %s", err, out.String())
+	}
+}

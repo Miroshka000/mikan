@@ -11701,6 +11701,11 @@
             "maxLength": 254,
             "type": "string"
           },
+          "addons_domain": {
+            "description": "Домен страниц аддонов, например addons.\u003cдомен панели\u003e: ведёт на этот сервер, не домен панели, не домен подписки и не прежнее имя панели; пусто — убрать, страницы откроются на адресе панели",
+            "maxLength": 253,
+            "type": "string"
+          },
           "any_port": {
             "type": "boolean"
           },
@@ -15925,6 +15930,14 @@
             "description": "E-mail для центра сертификации; ZeroSSL привязывает к нему аккаунт",
             "type": "string"
           },
+          "addons_certificate": {
+            "$ref": "#/components/schemas/Status",
+            "description": "Сертификат домена аддонов: kind off — домен не задан. Пока сертификата нет, страницы аддонов открываются на адресе панели"
+          },
+          "addons_domain": {
+            "description": "Домен страниц аддонов: отдельный от доменов панели и подписки, чтобы код аддона не работал на адресе админки; пусто — страницы открываются на адресе панели",
+            "type": "string"
+          },
           "address_check": {
             "$ref": "#/components/schemas/AddressStatus",
             "description": "Последняя проверка адреса сервера: ведёт ли он на эту панель"
@@ -16217,6 +16230,7 @@
           "sub_external",
           "sub_domain",
           "former_domains",
+          "addons_domain",
           "panel_port",
           "sub_port",
           "quiet_hour_utc",
@@ -16658,7 +16672,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "acme — выдан центром сертификации автоматически (ca), custom — свой, self-signed — временный самоподписанный, off — домен подписки не задан",
+            "description": "acme — выдан центром сертификации автоматически (ca), custom — свой, self-signed — временный самоподписанный, off — домен подписки или аддонов не задан",
             "enum": [
               "self-signed",
               "acme",

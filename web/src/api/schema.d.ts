@@ -9090,6 +9090,8 @@ export interface components {
             acme_eab_hmac?: string;
             acme_eab_kid?: string;
             acme_email?: string;
+            /** @description Домен страниц аддонов, например addons.<домен панели>: ведёт на этот сервер, не домен панели, не домен подписки и не прежнее имя панели; пусто — убрать, страницы откроются на адресе панели */
+            addons_domain?: string;
             any_port?: boolean;
             app_branding?: boolean;
             auto_node_address?: boolean;
@@ -10592,6 +10594,10 @@ export interface components {
             acme_eab_kid: string;
             /** @description E-mail для центра сертификации; ZeroSSL привязывает к нему аккаунт */
             acme_email: string;
+            /** @description Сертификат домена аддонов: kind off — домен не задан. Пока сертификата нет, страницы аддонов открываются на адресе панели */
+            addons_certificate?: components["schemas"]["Status"];
+            /** @description Домен страниц аддонов: отдельный от доменов панели и подписки, чтобы код аддона не работал на адресе админки; пусто — страницы открываются на адресе панели */
+            addons_domain: string;
             /** @description Последняя проверка адреса сервера: ведёт ли он на эту панель */
             address_check?: components["schemas"]["AddressStatus"];
             admin_url: string;
@@ -10914,7 +10920,7 @@ export interface components {
             identifier: string;
             issuer?: string;
             /**
-             * @description acme — выдан центром сертификации автоматически (ca), custom — свой, self-signed — временный самоподписанный, off — домен подписки не задан
+             * @description acme — выдан центром сертификации автоматически (ca), custom — свой, self-signed — временный самоподписанный, off — домен подписки или аддонов не задан
              * @enum {string}
              */
             kind: "self-signed" | "acme" | "custom" | "off";

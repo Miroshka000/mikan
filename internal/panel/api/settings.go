@@ -43,6 +43,10 @@ type SettingsView struct {
 	SubDomain      string `json:"sub_domain" doc:"Свой домен для ссылок подписки; пусто — адрес панели"`
 	// FormerDomains are the names the panel answered at before (acme.Formers).
 	FormerDomains []acme.FormerStatus `json:"former_domains" doc:"Прежние домены панели и подписок (и адрес панели, у которой не было домена): старые ссылки, вебхуки и ключи нод работают через них, пока имя ведёт на сервер"`
+	// AddonsDomain is the name the addons' pages are served from (settings.KeyAddonsDomain).
+	AddonsDomain string `json:"addons_domain" doc:"Домен страниц аддонов: отдельный от доменов панели и подписки, чтобы код аддона не работал на адресе админки; пусто — страницы открываются на адресе панели"`
+	// AddonsCertificate is the addons' domain's own certificate; absent in development.
+	AddonsCertificate *acme.Status `json:"addons_certificate,omitempty" doc:"Сертификат домена аддонов: kind off — домен не задан. Пока сертификата нет, страницы аддонов открываются на адресе панели"`
 	// SubCertificate is the subscription domain's own certificate; absent in development.
 	SubCertificate  *acme.Status   `json:"sub_certificate,omitempty" doc:"Сертификат домена подписки: kind off — домен не задан"`
 	PanelPort       int            `json:"panel_port"`
@@ -131,6 +135,7 @@ type patchSettingsBody = struct {
 	Domain          *string              `json:"domain,omitempty" maxLength:"253"`
 	SubExternal     *bool                `json:"sub_external,omitempty"`
 	SubDomain       *string              `json:"sub_domain,omitempty" maxLength:"253" doc:"Домен для ссылок подписки, отдельный от домена панели; пусто — убрать. Старые ссылки продолжают работать"`
+	AddonsDomain    *string              `json:"addons_domain,omitempty" maxLength:"253" doc:"Домен страниц аддонов, например addons.<домен панели>: ведёт на этот сервер, не домен панели, не домен подписки и не прежнее имя панели; пусто — убрать, страницы откроются на адресе панели"`
 	ForceDomain     *bool                `json:"force_domain,omitempty" doc:"Сохранить новый домен или адрес, не дожидаясь сертификата на него (обычно панель сначала получает сертификат, а старое имя работает дальше)"`
 	QuietHourUTC    *int                 `json:"quiet_hour_utc,omitempty" minimum:"0" maximum:"23"`
 	SubGroupMain    *string              `json:"sub_group_main,omitempty" maxLength:"200"`
@@ -230,16 +235,17 @@ func (h *handlers) updateSettings(ctx context.Context, in *patchSettingsInput) (
 	if err := mayPatchSettings(ctx, b); err != nil {
 		return nil, err
 	}
-	details, err := h.checkSettings(ctx, b)
-	if err != nil {
-		return nil, err
-	}
-	// The address before the change: the names it leaves behind keep working (former names).
-	address := b.SubPort != nil || b.SubExternal != nil || b.SubDomain != nil || b.PublicHost != nil || b.Domain != nil
+	// The address before the change: the names it leaves behind keep working (former names),
+	// the names it brings are checked against it.
 	prev, err := h.d.Settings.Address(ctx)
 	if err != nil {
 		return nil, err
 	}
+	details, err := h.checkSettings(ctx, prev, b)
+	if err != nil {
+		return nil, err
+	}
+	address := b.SubPort != nil || b.SubExternal != nil || b.SubDomain != nil || b.AddonsDomain != nil || b.PublicHost != nil || b.Domain != nil
 	// A new name gets its certificate before a link points at it, the old one serves
 	// meanwhile; the admin may save without waiting.
 	if address && len(details) == 0 && (b.ForceDomain == nil || !*b.ForceDomain) {
@@ -370,6 +376,9 @@ func settingsAudit(b *patchSettingsBody, prev settings.Address) map[string]any {
 	}
 	if b.SubDomain != nil {
 		details["sub_domain"] = strings.TrimSpace(*b.SubDomain)
+	}
+	if b.AddonsDomain != nil && !strings.EqualFold(prev.AddonsDomain, settings.FormerName(*b.AddonsDomain)) {
+		details["addons_domain"] = map[string]string{"from": prev.AddonsDomain, "to": settings.FormerName(*b.AddonsDomain)}
 	}
 	if b.Domain != nil && !strings.EqualFold(prev.Domain, strings.TrimSpace(*b.Domain)) {
 		details["domain"] = map[string]string{"from": prev.Domain, "to": strings.TrimSpace(*b.Domain)}
