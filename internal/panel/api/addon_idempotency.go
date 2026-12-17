@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
@@ -69,15 +70,30 @@ func (h *handlers) addonIdempotent(ctx huma.Context, next func(huma.Context), p 
 	if done {
 		return
 	}
-	rec := &answerRecorder{humaContext: ctx, body: bytes.NewReader(body)}
+	outside := new(atomic.Bool)
+	rec := &answerRecorder{humaContext: huma.WithValue(ctx, keyOutsideWork, outside), body: bytes.NewReader(body)}
 	next(rec)
 	h.addonKeep(ctx, call, rec)
-	h.addonRefundRefusal(ctx, rec.Status(), spent)
+	if !outside.Load() {
+		h.addonRefundRefusal(ctx, rec.Status(), spent)
+	}
+}
+
+// markOutsideWork says that the call's work went outside the panel (a probe of a node, a
+// Globalping measurement, a geo lookup): a refusal after it, such as the measuring service's
+// 429 on a second probe, is no call that did nothing, so its units stay spent. A handler marks
+// it once the service has answered, unless the answer is a refusal that sent nothing (a busy
+// lock, a node too old): those units are given back. Outside an addon's call it does nothing.
+func markOutsideWork(ctx context.Context) {
+	if started, ok := ctx.Value(keyOutsideWork).(*atomic.Bool); ok {
+		started.Store(true)
+	}
 }
 
 // addonRefundRefusal gives back what a call spent when it was refused (4xx, huma's 422 of the
 // schema included): the handler wrote nothing or rolled its transaction back. The request's
-// context may be gone with the client; the refund is made all the same.
+// context may be gone with the client; the refund is made all the same. A refund the database
+// fails to record leaves the units spent: the journal says so.
 func (h *handlers) addonRefundRefusal(ctx huma.Context, status int, spent []v3auth.BudgetSpend) {
 	if status < http.StatusBadRequest || status >= http.StatusInternalServerError || len(spent) == 0 {
 		return

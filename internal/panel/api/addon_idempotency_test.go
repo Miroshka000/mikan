@@ -1,15 +1,23 @@
 package api
 
 import (
+	"context"
+	"errors"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"slices"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
+	"github.com/danielgtaylor/huma/v2"
 
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/reach"
 )
 
 // bodyUnits are the units of windowed budgets reckoned from what a call gives, never one a
@@ -48,5 +56,67 @@ func TestAddonSpendsCountersOnly(t *testing.T) {
 		if len(got) != 1 || got[0].Scope != scope || got[0].Budget != budget || got[0].Amount != 1 || got[0].Limit != p.Grant[scope].Limits[budget] {
 			t.Errorf("%s spends %+v, want one %s of its own", scope, got, budget)
 		}
+	}
+}
+
+// A refusal before any work outside the panel gives the unit back; one after the handler
+// started such work (a node's probe) keeps it, the same key paying again on a retry.
+func TestAddonRefusalRefundsUnlessWorkStarted(t *testing.T) {
+	w := newAddonWorld(t)
+	authz := []string{"Authorization", bearerAccess + testAccess}
+	patch := func(key string) addonAnswer {
+		return call(w.addon, http.MethodPatch, "/api/v1/users/7", `{"name":"a"}`, append(authz, idempotencyHeader, key)...)
+	}
+	used := func() int64 { return w.budgets.used["users:write changes_per_day"] }
+	w.updateUser = func(context.Context) error { return huma.Error409Conflict("nothing_started") }
+	expect(t, "refused before any work", patch("r1"), http.StatusConflict, "nothing_started")
+	if used() != 0 {
+		t.Fatalf("used %d after a refusal before any work, want 0", used())
+	}
+	w.updateUser = func(ctx context.Context) error {
+		markOutsideWork(ctx)
+		return huma.Error429TooManyRequests("probe_limited")
+	}
+	expect(t, "refused past a probe", patch("r2"), http.StatusTooManyRequests, "probe_limited")
+	if used() != 1 {
+		t.Fatalf("used %d after a refusal past a probe, want 1", used())
+	}
+	markOutsideWork(context.Background()) // outside an addon's call: nothing to flag, no panic
+}
+
+// Reach's refusals that send nothing (a bad host, a busy lock) give the units back; a refusal
+// past a request that went out to Globalping does not.
+func TestCheckTCPMarksOnlyWorkSent(t *testing.T) {
+	release := make(chan struct{})
+	reached := make(chan struct{}, 4)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		reached <- struct{}{}
+		<-release
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer srv.Close()
+	letGo := sync.OnceFunc(func() { close(release) })
+	defer letGo()
+	h := &handlers{d: Deps{Reach: reach.New(srv.URL, srv.Client(), time.Now)}}
+	marked := func(host string, ports []int) (bool, error) {
+		flag := new(atomic.Bool)
+		_, err := h.checkTCP(context.WithValue(context.Background(), keyOutsideWork, flag), host, ports)
+		return flag.Load(), err
+	}
+	if m, err := marked("example.com", nil); m || !errors.Is(err, reach.ErrHost) {
+		t.Fatalf("no ports: marked %v, %v", m, err)
+	}
+	sent := make(chan bool, 1)
+	go func() {
+		m, _ := marked("example.com", []int{22})
+		sent <- m
+	}()
+	<-reached
+	if m, err := marked("example.org", []int{22}); m || !errors.Is(err, reach.ErrBusy) {
+		t.Fatalf("busy: marked %v, %v", m, err)
+	}
+	letGo()
+	if !<-sent {
+		t.Fatal("refused past a sent request: not marked")
 	}
 }

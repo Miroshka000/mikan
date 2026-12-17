@@ -270,6 +270,7 @@ type ctxKey int
 const (
 	keyClient ctxKey = iota
 	keySession
+	keyOutsideWork // *atomic.Bool of an addon's call: see markOutsideWork
 )
 
 type client struct{ IP, UserAgent string }
