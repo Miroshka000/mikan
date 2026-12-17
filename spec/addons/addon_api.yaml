@@ -345,7 +345,9 @@ areas:
         rate: protocol
         ru: >-
           ответ на элемент: {"ok": true, "result": …} или {"ok": false, "error": {"code", "retry"}}, до 1 МиБ.
-          Неизвестная, чужая или истёкшая аренда — 404 lease_unknown: ответ не дошёл
+          Неизвестная, чужая или истёкшая аренда — 404 lease_unknown: ответ не дошёл. Проблемы, код или
+          сообщение сверх пределов справочника очереди — 422 problems_invalid: ответ не принят, аренда жива
+          до дедлайна
         request: {ok: true, result: {}}
         status: 204
       - op: extend-addon-inbox
@@ -354,7 +356,8 @@ areas:
         rate: protocol
         ru: >-
           продлить аренду на ms от текущего момента, в пределах полосы: только events, control
-          (lifecycle.migrate) и jobs. Ответ — сколько теперь осталось
+          (lifecycle.migrate) и jobs. Ответ — сколько теперь осталось. Отказы: 404 lease_unknown; 409
+          lease_not_extendable на полосах interactive и payments и у элементов control, кроме lifecycle.migrate
         request: {ms: 30000}
         response: {deadline_ms: 30000}
       - op: ack-addon-inbox
@@ -382,8 +385,8 @@ areas:
         rate: protocol
         ru: >-
           сообщить админу о своей проблеме или о том, что она прошла: status — ok или degraded, code и
-          message по правилам problems справочника очереди. Админ видит это на карточке аддона. Не чаще
-          раза в 10 секунд, иначе 429 rate_limited
+          message по правилам problems справочника очереди, сверх них — 422 problems_invalid. Админ видит
+          это на карточке аддона. Не чаще раза в 10 секунд, иначе 429 rate_limited
         request: {status: degraded, code: partner_api_down, message: {ru: "Партнёрский API не отвечает", en: "The partner API does not answer"}}
         status: 204
       - op: put-addon-ui-bundle

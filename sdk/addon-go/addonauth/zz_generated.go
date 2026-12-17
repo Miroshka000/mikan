@@ -58,6 +58,7 @@ const (
 	CodeKVQuotaExceeded        Code = "kv_quota_exceeded"
 	CodeKVValueTooLarge        Code = "kv_value_too_large"
 	CodeKVVersionMismatch      Code = "kv_version_mismatch"
+	CodeLeaseNotExtendable     Code = "lease_not_extendable"
 	CodeLeaseUnknown           Code = "lease_unknown"
 	CodeLinkHostDenied         Code = "link_host_denied"
 	CodeManifestInvalid        Code = "manifest_invalid"
@@ -69,6 +70,7 @@ const (
 	CodePanelOutdated          Code = "panel_outdated"
 	CodePermissionsChanged     Code = "permissions_changed"
 	CodePlaceholderDenied      Code = "placeholder_denied"
+	CodeProblemsInvalid        Code = "problems_invalid"
 	CodeProtocolRemoved        Code = "protocol_removed"
 	CodePublisherMismatch      Code = "publisher_mismatch"
 	CodePublisherRevoked       Code = "publisher_revoked"
@@ -113,6 +115,7 @@ var errorStatus = map[Code]int{
 	CodeKVQuotaExceeded:        507,
 	CodeKVValueTooLarge:        413,
 	CodeKVVersionMismatch:      412,
+	CodeLeaseNotExtendable:     409,
 	CodeLeaseUnknown:           404,
 	CodeLinkHostDenied:         403,
 	CodeManifestInvalid:        422,
@@ -124,6 +127,7 @@ var errorStatus = map[Code]int{
 	CodePanelOutdated:          409,
 	CodePermissionsChanged:     409,
 	CodePlaceholderDenied:      403,
+	CodeProblemsInvalid:        422,
 	CodeProtocolRemoved:        410,
 	CodePublisherMismatch:      409,
 	CodePublisherRevoked:       409,

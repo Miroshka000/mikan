@@ -577,6 +577,30 @@ errors:
       ru: "Аренды нет, она чужая или уже истекла: элемент ушёл по дедлайну или вернулся в очередь. Ответ не дошёл; возьмите элемент следующим опросом"
       en: "The lease does not exist, belongs to another installation or has expired: the item ran out of its deadline or went back to the queue. The answer was not taken; get the item with the next poll"
     refs: ["§12.3"]
+  lease_not_extendable:
+    status: 409
+    since: "3.0"
+    where: [addon_api]
+    retry: false
+    text: {ru: "Аренду нельзя продлить", en: "The lease cannot be extended"}
+    hint:
+      ru: "Продлеваются только аренды полос events и jobs и элемента lifecycle.migrate полосы control. Ответьте на элемент до его дедлайна"
+      en: "Only the leases of the events and jobs lanes and of lifecycle.migrate in the control lane extend. Answer the item before its deadline"
+    refs: ["§12.3"]
+  problems_invalid:
+    status: 422
+    since: "3.0"
+    where: [addon_api]
+    value: pointer
+    retry: false
+    text: {ru: "Тексты для админа сверх пределов", en: "Texts for the admin over the limits"}
+    hint:
+      ru: "{pointer} нарушает пределы текстов для админа: проблем до 50, сообщение до 500 знаков на язык, код из a-z, 0-9, «_» и «.» до 64 знаков. Ответ не принят: исправьте и отправьте снова, аренда элемента жива до его дедлайна"
+      en: "{pointer} breaks the limits of texts for the admin: up to 50 problems, a message of up to 500 characters a language, a code of a-z, 0-9, “_” and “.” up to 64 characters. It was not taken: fix it and send it again, the item's lease lives until its deadline"
+    note:
+      ru: "Значение — JSON-указатель в теле ответа на элемент или отчёта о здоровье, например /result/problems/3/message/ru"
+      en: "The value is a JSON pointer into the body of the answer or the status report, such as /result/problems/3/message/ru"
+    refs: ["§12.3", "§12.4", "§12.5"]
   addon_unavailable:
     status: 503
     since: "3.0"

@@ -3,6 +3,8 @@ package addonspec
 import (
 	"regexp"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 
 	"go.yaml.in/yaml/v3"
@@ -160,7 +162,8 @@ func TestInboxPollAndTexts(t *testing.T) {
 	if in.Poll.Max.Min != 1 || in.Poll.Max.Max != 100 || in.Poll.WaitMS.Max != 25000 || in.Poll.PendingMax != 8 {
 		t.Errorf("poll %+v", in.Poll)
 	}
-	if _, err := regexp.Compile(in.Problems.Code); err != nil || in.Problems.Max <= 0 || in.Problems.MessageMax <= 0 {
+	if _, err := regexp.Compile(in.Problems.Code); err != nil || in.Problems.Max <= 0 || in.Problems.MessageMax <= 0 ||
+		in.Problems.Note["ru"] == "" || in.Problems.Note["en"] == "" {
 		t.Errorf("problems %+v (%v)", in.Problems, err)
 	}
 	if in.Lease.Prefix != "l_" || in.Lease.Bits < 128 {
@@ -169,6 +172,26 @@ func TestInboxPollAndTexts(t *testing.T) {
 	for _, field := range []string{"id", "lease", "lane", "kind", "deadline_ms", "ctx", "body"} {
 		if _, ok := in.Item.Get(field); !ok {
 			t.Errorf("item: no %s", field)
+		}
+	}
+}
+
+// The refusals of the inbox are codes of errors.yaml with the statuses the protocol's texts
+// name, and problems_invalid gives the limits of problems: a limit changed in inbox.yaml alone
+// would show authors the old number.
+func TestInboxRefusals(t *testing.T) {
+	c := load(t)
+	for code, status := range map[string]int{"lease_unknown": 404, "lease_not_extendable": 409, "problems_invalid": 422, "addon_unavailable": 503} {
+		if e, ok := c.Errors.Errors.Get(code); !ok || e.Status != status {
+			t.Errorf("errors.yaml %s: status %d, want %d", code, e.Status, status)
+		}
+	}
+	e, _ := c.Errors.Errors.Get("problems_invalid")
+	for _, lang := range []string{"ru", "en"} {
+		for _, n := range []int{c.Inbox.Problems.Max, c.Inbox.Problems.MessageMax} {
+			if !strings.Contains(e.Hint[lang], strconv.Itoa(n)) {
+				t.Errorf("problems_invalid %s hint %q has no %d", lang, e.Hint[lang], n)
+			}
 		}
 	}
 }

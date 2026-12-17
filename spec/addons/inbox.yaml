@@ -50,11 +50,14 @@ answer:
 
 # Texts an addon shows the admin: problems of configure and check, error codes of answers,
 # POST /api/v1/addon/status. The panel shows them as plain text, without control and bidi
-# characters, and refuses an answer over these limits.
+# characters, and refuses an answer or a status over these limits.
 problems:
   max: 50              # problems in one answer
   message_max: 500     # characters of a message in one language
   code: '^[a-z0-9_.]{1,64}$'
+  note:
+    ru: "Ответ на элемент или отчёт о здоровье сверх этих пределов панель не принимает: 422 problems_invalid с указателем на поле. Аренда элемента при этом жива до его дедлайна, исправленный ответ можно отправить снова"
+    en: "The panel does not take an answer or a status report over these limits: 422 problems_invalid with a pointer to the field. The item's lease lives on until its deadline, so a fixed answer may be sent again"
 
 lease:
   prefix: "l_"
@@ -65,7 +68,8 @@ lease:
 #   in_flight      items of the installation the lane holds at once: leased and not answered
 #   deadline_ms    bounds of an item's deadline; jobs take their own deadline_s within them
 #   lease_ms       the lease of a batch, when the lane leases batches
-#   extend         POST /api/v1/addon/inbox/{lease}/extend works on the lane
+#   extend         POST /api/v1/addon/inbox/{lease}/extend works on the lane; on any other lane
+#                  it gets 409 lease_not_extendable
 #   extend_max_ms  the longest a lease may live with its extensions, from the delivery
 #   ack            POST /api/v1/addon/inbox/ack moves the lane's cursor
 #   point          only installations with this point get the lane
@@ -78,8 +82,8 @@ lanes:
     in_flight: 32
     deadline_ms: {min: 300, max: 15000}
     note:
-      ru: "Элемент отдаётся сразу ожидающему опросу; вызывающий ждёт ответа. Если ожидающего опроса нет, а прошлый закончился меньше 5 секунд назад, элемент ждёт следующего опроса до своего дедлайна, иначе вызывающий получает 503 addon_unavailable. Поэтому SDK держит не меньше двух ожидающих опросов этой полосы"
-      en: "An item goes to a waiting poll at once and the caller waits for the answer. With no waiting poll, an item waits for the next one until its deadline if the last poll ended less than 5 seconds ago; otherwise the caller gets 503 addon_unavailable. So an SDK keeps at least two polls of this lane waiting"
+      ru: "Элемент отдаётся сразу ожидающему опросу; вызывающий ждёт ответа. Без ожидающего опроса вид идёт по политике своей точки: hook не ждёт, панель сразу применяет политику сбоя хука; ui.rpc и route.request ждут следующего опроса до своего дедлайна, если прошлый закончился меньше 5 секунд назад, иначе вызывающий получает 503 addon_unavailable. Поэтому SDK держит не меньше двух ожидающих опросов этой полосы. Продлить элемент полосы нельзя: 409 lease_not_extendable"
+      en: "An item goes to a waiting poll at once and the caller waits for the answer. With no waiting poll each kind follows its point's policy: a hook does not wait, the panel applies the hook's failure policy at once; ui.rpc and route.request wait for the next poll until their deadline if the last poll ended less than 5 seconds ago, otherwise the caller gets 503 addon_unavailable. So an SDK keeps at least two polls of this lane waiting. An item of the lane cannot be extended: 409 lease_not_extendable"
   events:
     since: "3.0"
     phase: 1
@@ -115,8 +119,8 @@ lanes:
     extend: true
     extend_max_ms: 600000
     note:
-      ru: "По одному элементу. Продлевается только lifecycle.migrate: configure, check и stop ждёт админ или панель, их дедлайн не растёт. grant.changed, settings.changed и lifecycle.migrate панель выводит из своей базы, поэтому они переживают её перезапуск; configure, check и stop живут в памяти"
-      en: "One item at a time. Only lifecycle.migrate is extended: the admin or the panel waits for configure, check and stop, so their deadline does not grow. The panel derives grant.changed, settings.changed and lifecycle.migrate from its database, so they survive its restart; configure, check and stop live in memory"
+      ru: "По одному элементу. Продлевается только lifecycle.migrate, продление остальных — 409 lease_not_extendable: configure, check и stop ждёт админ или панель, их дедлайн не растёт. grant.changed, settings.changed и lifecycle.migrate панель выводит из своей базы, поэтому они переживают её перезапуск; configure, check и stop живут в памяти"
+      en: "One item at a time. Only lifecycle.migrate is extended, the others get 409 lease_not_extendable: the admin or the panel waits for configure, check and stop, so their deadline does not grow. The panel derives grant.changed, settings.changed and lifecycle.migrate from its database, so they survive its restart; configure, check and stop live in memory"
   payments:
     since: "3.0"
     phase: 1
@@ -126,8 +130,8 @@ lanes:
     deadline_ms: {min: 1000, max: 40000}
     point: payment.provider
     note:
-      ru: "Только у установки с внутренней точкой payment.provider. Без ожидающего опроса способ оплаты скрыт, а вебхук провайдера получает 503"
-      en: "Only for an installation with the internal point payment.provider. Without a waiting poll the payment method is hidden and the provider's webhook gets 503"
+      ru: "Только у установки с внутренней точкой payment.provider. Без ожидающего опроса способ оплаты скрыт, а вебхук провайдера получает 503. Продлить элемент полосы нельзя: 409 lease_not_extendable"
+      en: "Only for an installation with the internal point payment.provider. Without a waiting poll the payment method is hidden and the provider's webhook gets 503. An item of the lane cannot be extended: 409 lease_not_extendable"
 
 # Kind fields:
 #   point, part   the point (and part) whose contribution brings the kind; the phase is theirs

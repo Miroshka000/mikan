@@ -41,11 +41,13 @@ type InboxAnswer struct {
 }
 
 // InboxProblems limit the texts an addon shows the admin: problems of configure and check,
-// error codes of answers and the status it reports. Code is an RE2 pattern.
+// error codes of answers and the status it reports. Code is an RE2 pattern; Note says what
+// an answer over the limits gets.
 type InboxProblems struct {
 	Max        int    `yaml:"max"`
 	MessageMax int    `yaml:"message_max"`
 	Code       string `yaml:"code"`
+	Note       Text   `yaml:"note"`
 }
 
 // InboxLease is the form of a lease: a prefix and the bits of randomness after it.

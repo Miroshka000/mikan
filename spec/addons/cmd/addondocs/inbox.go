@@ -52,8 +52,9 @@ func inboxAnswer(p *page, in addonspec.InboxFile) {
 	p.json(&in.Answer.Error)
 	p.para(sentence(in.Answer.Note["ru"]))
 	p.heading("Тексты для админа")
-	p.para(fmt.Sprintf("Проблемы `configure` и `check`, коды ошибок в ответах и отчёт о здоровье админ видит простым текстом, без управляющих символов. Пределы: проблем в ответе — до %d, текст сообщения — до %d знаков на язык, код — %s. Ответ сверх пределов панель не принимает.",
+	p.para(fmt.Sprintf("Проблемы `configure` и `check`, коды ошибок в ответах и отчёт о здоровье админ видит простым текстом, без управляющих символов. Пределы: проблем в ответе — до %d, текст сообщения — до %d знаков на язык, код — %s.",
 		in.Problems.Max, in.Problems.MessageMax, code(in.Problems.Code)))
+	p.para(sentence(in.Problems.Note["ru"]))
 }
 
 func inboxLanes(p *page, c *addonspec.Contract) {
