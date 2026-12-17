@@ -277,7 +277,7 @@ func (h *handlers) checkSettingsNames(ctx context.Context, prev settings.Address
 		d = h.checkDomainHere(ctx, prev, next)
 	}
 	if d == nil && sub {
-		d = h.checkSubDomain(ctx, prev, next)
+		d = h.checkSubDomain(ctx, prev, next, b)
 	}
 	if d == nil && addons {
 		var err error

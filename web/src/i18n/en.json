@@ -890,6 +890,7 @@
       "sub_domain_invalid": "Subscription domain: a domain name, not an IP address",
       "sub_domain_panel": "This is the panel's domain: enter another one, sub.your-domain for example",
       "sub_domain_unset": "Save the subscription domain first",
+      "sub_domain_taken": "This is the subscription domain: enter another name, or change the subscription domain first",
       "addons_domain_invalid": "Addons domain: a domain name, not an IP address",
       "addons_domain_panel": "This is the panel's domain: enter another one, addons.your-domain for example",
       "addons_domain_sub": "This is the subscription domain: enter another one, addons.your-domain for example",
