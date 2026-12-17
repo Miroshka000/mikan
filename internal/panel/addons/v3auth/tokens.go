@@ -72,7 +72,7 @@ func (s *Tokens) Exchange(ctx context.Context, bootstrap string, peer netip.Addr
 	if err := s.tokens.IssueAccess(ctx, rec, LiveAccessPerEpoch); err != nil {
 		return Session{}, fmt.Errorf("v3auth: issue an access token of %s: %w", inst.IID, err)
 	}
-	return Session{Token: token, ExpiresAt: rec.ExpiresAt, Principal: principalOf(inst, CredentialAccess)}, nil
+	return Session{Token: token, ExpiresAt: rec.ExpiresAt, Principal: principalOf(inst, CredentialAccess, now)}, nil
 }
 
 // Authenticate implements TokenService.
@@ -93,7 +93,7 @@ func (s *Tokens) Authenticate(ctx context.Context, token string, peer netip.Addr
 	if err := checkLive(inst, rec.Epoch, rec.Digest); err != nil {
 		return Principal{}, err
 	}
-	return principalOf(inst, CredentialAccess), nil
+	return principalOf(inst, CredentialAccess, s.now()), nil
 }
 
 // liveAccess is the stored mat_ of token, refused when unknown or past its time.
@@ -135,7 +135,7 @@ func (s *Tokens) AuthenticateBot(ctx context.Context, token string, peer netip.A
 	if _, holder := inst.Grant.Permissions[botHolderScope]; !holder {
 		return Principal{}, refuse(addonauth.CodeScopeDenied)
 	}
-	return principalOf(inst, CredentialBot), nil
+	return principalOf(inst, CredentialBot, s.now()), nil
 }
 
 // Interaction implements TokenService. Another installation's itx_ is as unknown as a
@@ -186,13 +186,13 @@ func checkLive(inst Install, epoch int64, digest string) error {
 	return nil
 }
 
-// principalOf is the installation acting through via; inst has passed checkLive, so it has
-// a grant.
-func principalOf(inst Install, via Credential) Principal {
+// principalOf is the installation acting through via at now; inst has passed checkLive, so
+// it has a grant.
+func principalOf(inst Install, via Credential, now time.Time) Principal {
 	g := inst.Grant
 	return Principal{
 		IID: inst.IID, Ref: inst.Ref, Version: inst.Version, Epoch: inst.Epoch, Tier: inst.Tier,
-		DevMode: g.DevMode, Digest: inst.RunningDigest, GrantRev: g.Rev, Grant: g.Permissions, Allowlists: g.Allowlists,
+		DevMode: now.Before(g.DevUntil), Digest: inst.RunningDigest, GrantRev: g.Rev, Grant: g.Permissions, Allowlists: g.Allowlists,
 		Segments: g.Segments, ContactsWindow: time.Duration(g.ContactsWindowDays) * 24 * time.Hour,
 		OwnerAdminID: g.ApprovedBy, Via: via,
 	}

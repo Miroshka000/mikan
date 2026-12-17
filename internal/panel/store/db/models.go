@@ -70,15 +70,25 @@ type AddonGrantKey struct {
 
 type AddonGrantsV3 struct {
 	Iid                string
+	Slot               string
 	Rev                int64
 	State              string
+	SuspendReason      string
+	SuspendedAt        sql.NullInt64
+	SuspendedBy        sql.NullInt64
 	Digest             string
+	ManifestSha256     string
+	ConsentSha256      string
 	Permissions        json.RawMessage
 	Segments           json.RawMessage
 	ContactsWindowDays int32
+	DeniedOptional     []string
+	Inactive           json.RawMessage
+	Events             []string
+	UiBundle           string
 	ApprovedBy         sql.NullInt64
 	ApprovedAt         int64
-	DevMode            bool
+	DevUntil           sql.NullInt64
 }
 
 type AddonIDClaim struct {
@@ -97,17 +107,23 @@ type AddonIdempotency struct {
 }
 
 type AddonInstall struct {
-	Iid         string
-	Ref         string
-	PublisherFp string
-	Tier        string
-	Protocol    int16
-	Version     string
-	Digest      string
-	State       string
-	Epoch       int64
-	CreatedAt   int64
-	UpdatedAt   int64
+	Iid            string
+	Ref            string
+	PublisherFp    string
+	Tier           string
+	Protocol       int16
+	Version        string
+	Digest         string
+	ManifestSha256 sql.NullString
+	SourceKind     string
+	SourceID       sql.NullInt64
+	State          string
+	StateReason    string
+	Epoch          int64
+	HandleKey      []byte
+	CreatedAt      int64
+	UpdatedAt      int64
+	RemovedAt      sql.NullInt64
 }
 
 type AddonInteraction struct {
@@ -129,6 +145,16 @@ type AddonKv struct {
 	UpdatedAt int64
 }
 
+type AddonManifest struct {
+	Sha256      string
+	Body        []byte
+	Sig         []byte
+	Ref         string
+	Version     string
+	PublisherFp string
+	CreatedAt   int64
+}
+
 type AddonObjectAccess struct {
 	Iid       string
 	Kind      string
@@ -140,6 +166,25 @@ type AddonObjectAccess struct {
 type AddonOrigin struct {
 	AddonID  string
 	SourceID int64
+}
+
+type AddonRuntime struct {
+	Iid             string
+	GrantRevSeen    int64
+	MigrateFrom     string
+	MigrateFailures int32
+	LastSessionAt   int64
+	Sdk             string
+	Features        []string
+	ReportedStatus  string
+	ReportedCode    string
+	ReportedMessage json.RawMessage
+	ReportedAt      int64
+	CheckStatus     string
+	CheckProblems   json.RawMessage
+	CheckAt         int64
+	RefusedCode     string
+	RefusedAt       int64
 }
 
 type AddonSource struct {

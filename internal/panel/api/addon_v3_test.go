@@ -53,7 +53,7 @@ func TestAddonV3SuspensionDropsTokens(t *testing.T) {
 	w.grant(readUsers(), nil)
 	path := fmt.Sprintf("/api/v1/users/%d", w.addUser("a"))
 	expect(t, "active", w.addon(http.MethodGet, path, ""), http.StatusOK, "")
-	w.exec(`UPDATE addon_grants_v3 SET state = 'suspended' WHERE iid = $1`, v3IID)
+	w.exec(`UPDATE addon_grants_v3 SET state = 'suspended', suspend_reason = 'admin', suspended_at = 1 WHERE iid = $1`, v3IID)
 	dropped, err := w.tokens.RevokeInstall(context.Background(), v3IID)
 	if err != nil || dropped != 1 {
 		t.Fatalf("revoke: %d tokens, %v", dropped, err)
@@ -61,7 +61,7 @@ func TestAddonV3SuspensionDropsTokens(t *testing.T) {
 	expect(t, "suspended", w.addon(http.MethodGet, path, ""), http.StatusUnauthorized, "unauthorized")
 	expect(t, "handshake while suspended", call(w.via(v3Peer, true), http.MethodPost, sessionPath, sessionBody,
 		"Authorization", v3auth.BootstrapScheme+v3Bootstrap(1)), http.StatusForbidden, "grant_suspended")
-	w.exec(`UPDATE addon_grants_v3 SET state = 'active' WHERE iid = $1`, v3IID)
+	w.exec(`UPDATE addon_grants_v3 SET state = 'active', suspend_reason = '', suspended_at = NULL WHERE iid = $1`, v3IID)
 	expect(t, "dropped token after resuming", w.addon(http.MethodGet, path, ""), http.StatusUnauthorized, "unauthorized")
 }
 
@@ -70,7 +70,7 @@ func TestAddonV3SuspensionDropsTokens(t *testing.T) {
 func TestAddonV3SuspendedGrantRefusesLiveToken(t *testing.T) {
 	w := newV3World(t)
 	w.grant(readUsers(), nil)
-	w.exec(`UPDATE addon_grants_v3 SET state = 'suspended' WHERE iid = $1`, v3IID)
+	w.exec(`UPDATE addon_grants_v3 SET state = 'suspended', suspend_reason = 'admin', suspended_at = 1 WHERE iid = $1`, v3IID)
 	expect(t, "live token", w.addon(http.MethodGet, fmt.Sprintf("/api/v1/users/%d", w.addUser("a")), ""), http.StatusForbidden, "grant_suspended")
 }
 

@@ -109,10 +109,12 @@ jobs:
           zizmor --min-severity medium .github/workflows
       - name: shell scripts
         run: git ls-files -z '*.sh' installer/install.sh | xargs -0 shellcheck --severity warning
-      - name: migrations a change adds
+      # A changed migration as well: the one of an unreleased release grows in place (0105 for
+      # addons v3, §16.6), and a released one is never changed.
+      - name: migrations a change adds or changes
         run: |
-          added=$(git diff --name-only --diff-filter=A "$(sh scripts/lint/base.sh)" HEAD -- 'internal/panel/store/postgres/*.sql')
-          if [ -n "$added" ]; then
+          changed=$(git diff --name-only --diff-filter=AM "$(sh scripts/lint/base.sh)" HEAD -- 'internal/panel/store/postgres/*.sql')
+          if [ -n "$changed" ]; then
             # shellcheck disable=SC2086 # one path a line, none with spaces
-            squawk --config .squawk.toml $added
+            squawk --config .squawk.toml $changed
           fi

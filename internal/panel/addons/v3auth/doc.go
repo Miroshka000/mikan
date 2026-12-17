@@ -12,12 +12,26 @@
 // unix seconds (bigint) as everywhere in the panel. Tokens are never stored: only the hex
 // sha256 of the whole token, prefix included.
 //
+//	addon_manifests(sha256 text PK (hex of body), body bytea (64 KiB at most), sig bytea NULL
+//	    (64 bytes; NULL with publisher_fp '' alone: an unsigned one, of local/<name> alone),
+//	    ref, version, publisher_fp, created_at), UNIQUE (ref, publisher_fp, version) of signed
+//	    ones, kept for good; INDEX of unsigned ones for the sweep                     §2.1, §3.2
 //	addon_installs(iid text PK, ref, publisher_fp, tier, protocol smallint, version, digest,
-//	    state, epoch bigint, created_at, updated_at, UNIQUE(ref, publisher_fp))      §2.2, §16.6
-//	addon_grants_v3(iid PK → addon_installs ON DELETE CASCADE, rev bigint, state text
-//	    'active'|'suspended', digest, permissions jsonb, segments jsonb,
-//	    contacts_window_days int, approved_by bigint NULL → admins, approved_at, dev_mode bool)
-//	    Step 5 owns the consent that writes it; this step only reads it.          §4.1, §4.9
+//	    manifest_sha256 → addon_manifests (NULL for protocol 1 and 2 alone), source_kind
+//	    'catalog'|'registry'|'source'|'local', source_id → addon_sources SET NULL (of a source
+//	    alone; a removed one lets it go), state (the nine of §11.4 the panel stores: not
+//	    degraded), state_reason, epoch bigint, handle_key bytea NULL (32 bytes), created_at,
+//	    updated_at, removed_at (of a removed one alone), UNIQUE(ref, publisher_fp)). Protocol
+//	    3 takes its tier from source_kind (catalog official, registry community or verified,
+//	    source community, local local) and goes without a key as a local one of local/ alone.
+//	                                                                     §2.2, §2.5, §11.4, §16.6
+//	addon_grants_v3(iid → addon_installs ON DELETE CASCADE, slot 'current'|'next', rev bigint,
+//	    state 'active'|'suspended', suspend_reason (of a suspended one alone), suspended_at,
+//	    suspended_by → admins, digest, manifest_sha256 → addon_manifests, consent_sha256,
+//	    permissions jsonb, segments jsonb (Segment's own keys, each a list or, annotations,
+//	    an object; no empty predicate), contacts_window_days int,
+//	    denied_optional text[], inactive jsonb, events text[], ui_bundle, approved_by bigint
+//	    NULL → admins, approved_at, dev_until bigint NULL, PK (iid, slot))      §4.1, §4.9, §11.5
 //	addon_tokens(hash text PK, seq identity, iid → addon_installs ON DELETE CASCADE, epoch,
 //	    digest, addr text, created_at, expires_at), INDEX (iid, epoch, seq),
 //	    INDEX (expires_at) for the sweep                                                 §5.1
@@ -32,11 +46,17 @@
 //	    INDEX (expires_at) for the sweep                                                 §6.7
 //	addon_budget_use(iid, scope text, budget text, window_start bigint, used bigint,
 //	    PK (iid, scope, budget, window_start)), INDEX (window_start) for the sweep       §4.6
+//	addon_runtime(iid PK → addon_installs ON DELETE CASCADE, grant_rev_seen, migrate_from,
+//	    migrate_failures, last_session_at, sdk, features text[], reported_status,
+//	    reported_code, reported_message jsonb, reported_at, check_status, check_problems
+//	    jsonb, check_at, refused_code, refused_at)                        §12.2, §12.4, §12.5
 //
 // v3store.Sweep, run by app.maintain every ten minutes, deletes what these tables keep past
 // its term, a batch at a time: answers past expires_at, windows of budgets that ended over a
 // day ago, tokens and interactions an hour after their end, objects an interaction or a slot
-// opened. A budget's counter is its scope's, as its limit is the grant's for the scope.
+// opened, installations removed 30 days ago with their KV (§9.4), unsigned manifests nothing
+// refers to: a signed one stays, so a version keeps its bytes for good. A budget's counter is
+// its scope's, as its limit is the grant's for the scope.
 //
 // Objects an installation created are rows of addon_object_access with source own rather than
 // a created_by_iid column on every table of objects (§4.7 names the column): one index serves
