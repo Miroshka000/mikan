@@ -85,7 +85,7 @@ function cannedAnswer(req: HttpRequest): unknown {
   const botMethod = /\/bot[^/]+\/(\w+)$/.exec(req.url)?.[1];
   if (botMethod) return botAnswer(botMethod);
   if (path === "/api/v1/addon/session") return HANDSHAKE;
-  if (path === "/api/v1/addon/settings") return { settings: { welcome_text: "Здравствуйте!", post_payments: true, status_url: "https://status.example.com" } };
+  if (path === "/api/v1/addon/settings") return { values: { welcome_text: "Здравствуйте!", post_payments: true, status_url: "https://status.example.com" }, secrets: {}, rev: 1, verified: "ok" };
   if (path === "/api/v1/bot/chats") return { items: [{ id: -1001234567890, type: "supergroup", title: "Персонал", thread_id: 12 }], next_cursor: null };
   if (path.endsWith("/invoices")) return { id: "inv_1", pay_url: "https://yoomoney.ru/checkout/payments/v2/contract?orderId=demo" };
   if (path.startsWith("/api/v1/accounts/")) return ACCOUNT_VIEW;

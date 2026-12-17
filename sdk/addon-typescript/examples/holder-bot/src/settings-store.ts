@@ -7,7 +7,7 @@ import type { BotSettings } from "./settings.ts";
 // never in this answer, only a `set` flag (the addons-v3/runtime docs), and this example declares none.
 
 interface SettingsAnswer {
-  settings?: Record<string, unknown>;
+  values?: Record<string, unknown>;
 }
 
 export class SettingsStore {
@@ -24,7 +24,7 @@ export class SettingsStore {
 
   async load(): Promise<void> {
     const answer = await this.#panel.call<SettingsAnswer>({ method: "GET", path: "/api/v1/addon/settings" });
-    this.#current = parseSettings(answer.settings ?? {});
+    this.#current = parseSettings(answer.values ?? {});
   }
 
   accept(raw: Record<string, unknown>): void {

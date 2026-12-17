@@ -8,7 +8,7 @@
     "en": "Subscription menu, purchases via the panel checkout, notices and posts to a staff chat"
   },
   "homepage": "https://github.com/Miroshka000/mikan/tree/dev/sdk/addon-typescript/examples/holder-bot",
-  "publisher": {"ns": "example", "key": "ed25519:MCowBQYDK2VwAyEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="},
+  "publisher": {"ns": "example", "key": "ed25519:MCowBQYDK2VwAyEA2Ms8lqKe/oZm3IE5CoD2uJxTPbLoCRKlr6kJYrFnDDI="},
   "engines": {"addon-api": ">=3.0 <4"},
   "runtime": {
     "type": "container",
