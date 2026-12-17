@@ -10,8 +10,8 @@ import (
 func inboxPage(c *addonspec.Contract) string {
 	in := c.Inbox
 	p := newPage("Справочник: очередь inbox",
-		"Очередь inbox аддонов v3: опрос, полосы, виды элементов, пределы, сроки и формы ответов.")
-	p.para("Панель в аддон не ходит: работу аддон забирает сам длинным опросом со своим токеном и отвечает на каждый элемент. Операции очереди с примерами — в [справочнике операций](/mikan/addons-v3/reference/operations/), как устроена работа — на странице [рантайма](/mikan/addons-v3/runtime/).")
+		"Очередь inbox аддонов v3: опрос, полосы, виды элементов, пределы, сроки и формы ответов; правила бандла страниц.")
+	p.para("Панель в аддон не ходит: работу аддон забирает сам длинным опросом со своим токеном и отвечает на каждый элемент. Операции очереди с примерами — в [справочнике операций](/mikan/addons-v3/reference/operations/), как устроена работа — на странице [рантайма](/mikan/addons-v3/runtime/). В конце страницы — правила бандла страниц, который аддон загружает после рукопожатия.")
 	p.heading("Опрос")
 	var order []string
 	for _, lane := range in.Poll.Order {
@@ -31,6 +31,9 @@ func inboxPage(c *addonspec.Contract) string {
 	inboxAnswer(p, in)
 	inboxLanes(p, c)
 	inboxKinds(p, c)
+	if pt, ok := c.Points.Points.Get(bundlePoint); ok && pt.Bundle != nil {
+		inboxBundle(p, pt.Bundle)
+	}
 	return p.String()
 }
 

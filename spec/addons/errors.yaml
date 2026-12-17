@@ -445,11 +445,11 @@ errors:
     retry: false
     text: {ru: "Бандл UI нарушает правила", en: "UI bundle breaks the rules"}
     hint:
-      ru: "Только обычные файлы с именами [A-Za-z0-9._-] без «..», не больше 1000 файлов и 32 МиБ; sha256 должен совпасть с манифестом"
-      en: "Regular files only, names of [A-Za-z0-9._-] without “..”, at most 1000 files and 32 MiB; the sha256 must match the manifest"
+      ru: "Только обычные файлы и каталоги с именами [A-Za-z0-9._-] без «..», каждый путь один раз, не больше 1000 файлов и 32 МиБ; sha256 должен совпасть с манифестом"
+      en: "Regular files and directories only, names of [A-Za-z0-9._-] without “..”, each path once, at most 1000 files and 32 MiB; the sha256 must match the manifest"
     note:
-      ru: "Значение — путь файла в архиве или нарушенное правило: manifest (в манифесте нет contributes.ui), sha256, index.html, files, size"
-      en: "The value is the file's path in the archive or the rule broken: manifest (the manifest has no contributes.ui), sha256, index.html, files, size"
+      ru: "Значение — путь записи в архиве (в том числе повторённый) или нарушенное правило: manifest (в манифесте нет contributes.ui), sha256, index.html, files (больше 1000 файлов или 2000 записей вместе с каталогами), size (больше 32 МиБ содержимого или 48 МиБ распакованного потока tar)"
+      en: "The value is the entry's path in the archive (a repeated one too) or the rule broken: manifest (the manifest has no contributes.ui), sha256, index.html, files (over 1000 files or 2000 entries with the directories), size (over 32 MiB of contents or 48 MiB of the unpacked tar stream)"
     refs: ["§8.6"]
   body_too_large:
     status: 413

@@ -5,6 +5,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -183,18 +184,26 @@ func size(t *testing.T, s string) int64 {
 	return sz.Bytes()
 }
 
-// The bundle rules hold together: the body is no larger than what it unpacks to, the name
+// bundleRules are the rules of the bundle of ui.pages.
+func bundleRules(t *testing.T, c *Contract) *BundleRules {
+	t.Helper()
+	p, _ := c.Points.Points.Get("ui.pages")
+	if p.Bundle == nil {
+		t.Fatal("ui.pages has no bundle")
+	}
+	return p.Bundle
+}
+
+// The bundle rules hold together: the body is no larger than what it unpacks to, the tar
+// stream bounds the contents with room for headers, the entries bound the files, the name
 // pattern compiles and takes the entry, the type table has the entry's extension and none
 // of the types a frame must not run.
 func TestBundleRules(t *testing.T) {
-	c := load(t)
-	p, _ := c.Points.Points.Get("ui.pages")
-	b := p.Bundle
-	if b == nil {
-		t.Fatal("ui.pages has no bundle")
-	}
-	if size(t, b.BodyMax) > size(t, b.UnpackedMax) || b.FilesMax <= 0 || b.PathMax <= 0 {
-		t.Errorf("body_max %s, unpacked_max %s, files_max %d, path_max %d", b.BodyMax, b.UnpackedMax, b.FilesMax, b.PathMax)
+	b := bundleRules(t, load(t))
+	body, unpacked, stream := size(t, b.BodyMax), size(t, b.UnpackedMax), size(t, b.StreamMax)
+	if body > unpacked || unpacked >= stream || b.FilesMax <= 0 || b.EntriesMax < b.FilesMax || b.PathMax <= 0 {
+		t.Errorf("body_max %s, unpacked_max %s, stream_max %s, files_max %d, entries_max %d, path_max %d",
+			b.BodyMax, b.UnpackedMax, b.StreamMax, b.FilesMax, b.EntriesMax, b.PathMax)
 	}
 	if !slices.Equal(b.Formats, []string{"tar", "tar+gzip"}) {
 		t.Errorf("formats %v", b.Formats)
@@ -213,6 +222,85 @@ func TestBundleRules(t *testing.T) {
 	for _, ext := range b.Types.Keys {
 		if ext != strings.ToLower(ext) || slices.Contains([]string{"wasm", "xml", "xhtml", "xht", "exe"}, ext) {
 			t.Errorf("types: %s", ext)
+		}
+	}
+}
+
+// The texts of bundle_invalid give authors the limits of points.yaml: a limit changed in one
+// place only would show them the old number.
+func TestBundleInvalidNamesTheLimits(t *testing.T) {
+	c := load(t)
+	b := bundleRules(t, c)
+	e, _ := c.Errors.Errors.Get("bundle_invalid")
+	unpacked, err := ParseSize(b.UnpackedMax)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream, err := ParseSize(b.StreamMax)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, entries := strconv.Itoa(b.FilesMax), strconv.Itoa(b.EntriesMax)
+	for _, lang := range []string{"ru", "en"} {
+		for _, tc := range []struct {
+			text  string
+			wants []string
+		}{
+			{e.Hint[lang], []string{files, strconv.FormatInt(unpacked.N, 10)}},
+			{e.Note[lang], []string{files, entries, strconv.FormatInt(unpacked.N, 10), strconv.FormatInt(stream.N, 10)}},
+		} {
+			for _, want := range tc.wants {
+				if !strings.Contains(tc.text, want) {
+					t.Errorf("bundle_invalid %s: %q has no %s", lang, tc.text, want)
+				}
+			}
+		}
+	}
+}
+
+// bundlePathTaken applies the rules of one path the way the panel reads a tar: a directory's
+// name loses one dir_suffix, then the length, the pattern and the denied segments.
+func bundlePathTaken(b *BundleRules, name *regexp.Regexp, path string, dir bool) bool {
+	if dir {
+		path = strings.TrimSuffix(path, b.DirSuffix)
+	}
+	if len(path) > b.PathMax || !name.MatchString(path) {
+		return false
+	}
+	for _, seg := range strings.Split(path, "/") {
+		if slices.Contains(b.SegmentsDenied, seg) {
+			return false
+		}
+	}
+	return true
+}
+
+// tar writes a directory as assets/, so a directory's name is checked without that slash: a
+// plain tar of index.html and assets passes, while a file's name never ends with it.
+func TestBundleDirectoryNames(t *testing.T) {
+	b := bundleRules(t, load(t))
+	name := regexp.MustCompile(b.Name)
+	for _, tc := range []struct {
+		path      string
+		dir, want bool
+	}{
+		{"assets/", true, true},
+		{"assets/img/", true, true},
+		{"assets", true, true},
+		{"index.html", false, true},
+		{"assets/index-Bx9.js", false, true},
+		{"assets/", false, false},
+		{"assets//", true, false},
+		{"/", true, false},
+		{"./", true, false},
+		{"./index.html", false, false},
+		{"a/../index.html", false, false},
+		{"/index.html", false, false},
+		{strings.Repeat("a", b.PathMax) + "/", true, true},
+		{strings.Repeat("a", b.PathMax+1), false, false},
+	} {
+		if got := bundlePathTaken(b, name, tc.path, tc.dir); got != tc.want {
+			t.Errorf("%q (directory %t): taken %t, want %t", tc.path, tc.dir, got, tc.want)
 		}
 	}
 }

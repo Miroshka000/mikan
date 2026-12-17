@@ -312,7 +312,8 @@ points:
     contract: >-
       Бандл статики по sha256 из манифеста: аддон загружает tar или tar в gzip при рукопожатии
       (PUT /api/v1/addon/ui/bundle), панель отдаёт файлы с https://addons.<домен>/ui/<iid>/<sha256>/
-      или по запасному пути /_a/<iid>/<sha256>/. Кадр общается с панелью мостом v3 (bridge.yaml).
+      или по запасному пути /_a/<k>/<iid>/<sha256>/, где k = HMAC(ключ панели, iid|sha256).
+      Кадр общается с панелью мостом v3 (bridge.yaml).
     scopes: []   # data comes only through the grant's scopes
     danger: {base: scopes}
     tiers: [core, official, verified, community, local]
@@ -322,10 +323,21 @@ points:
       formats: [tar, tar+gzip]     # ustar or PAX; the panel tells gzip by its first bytes 1f 8b
       body_max: 16MiB
       unpacked_max: 32MiB          # file contents after unpacking, counted as they are read
+      # The tar stream after gunzip, counted as it is read: headers, PAX and GNU long-name
+      # records, padding and what follows the archive's end. A gzip of 16 MiB may unpack into
+      # gigabytes of headers that unpacked_max never sees; this bounds them.
+      stream_max: 48MiB
       files_max: 1000
-      path_max: 256                # bytes of one path
-      # Each path, file or directory; directory entries are skipped once their name passes.
+      # Entries of the archive, files and directories alike: directories are no files, and
+      # the headers that only describe the next entry are bounded by stream_max.
+      entries_max: 2000
+      path_max: 256                # bytes of one path, as it is checked
+      # Each path, of a file or a directory. tar writes a directory's name with a trailing "/"
+      # (assets/): a directory's name is checked without one dir_suffix, then the entry is
+      # skipped; a file's name never ends with it. A path comes once: a repeat, also of a
+      # directory and a file of one name after the suffix is cut, refuses the bundle.
       name: '^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$'
+      dir_suffix: "/"
       segments_denied: [".", ".."]   # the name pattern lets them through, so they are refused apart
       entry: index.html            # every page opens it and learns its page from the bridge's init
       # The only extensions, matched in lower case after the last dot of the file name; any
@@ -355,7 +367,7 @@ points:
         contributes: ui.bundle
         contract: "sha256 бандла, с которым пришли страницы; правила файла — bundle выше."
     measures:
-      - "разбор tar или tar в gzip потоком в памяти: только обычные файлы, имена [A-Za-z0-9._-]+(/…)* без сегментов . и .., до 1000 файлов и 32 МиБ после распаковки, иначе 422 bundle_invalid"
+      - "разбор tar или tar в gzip потоком в памяти: только обычные файлы и каталоги, имена [A-Za-z0-9._-]+(/…)* без сегментов . и .., имя каталога — без завершающего /, повтор пути — отказ; до 1000 файлов, 2000 записей, 32 МиБ после распаковки и 48 МиБ распакованного потока tar, иначе 422 bundle_invalid"
       - "файлы хранятся по sha256 содержимого, имя из tar на файловую систему не попадает; Content-Type из закрытой таблицы, nosniff"
       - "iframe sandbox=allow-scripts, CSP sandbox с connect-src 'none', Referrer-Policy: no-referrer"
       - "порт моста только первой загрузке кадра; чужая загрузка уничтожает кадр и пишется в аудит"

@@ -484,15 +484,20 @@ type Point struct {
 }
 
 // BundleRules are what PUT /api/v1/addon/ui/bundle takes (§8.6). Sizes are strings such as
-// 16MiB; Name is the RE2 pattern of each path; Types map a lower-case extension to the
+// 16MiB: UnpackedMax bounds the files' contents, StreamMax the whole tar stream after gunzip.
+// EntriesMax counts files and directories. Name is the RE2 pattern of each path, a
+// directory's checked without one DirSuffix. Types map a lower-case extension to the
 // Content-Type the file is served with, and no other extension is taken.
 type BundleRules struct {
 	Formats        []string        `yaml:"formats"`
 	BodyMax        string          `yaml:"body_max"`
 	UnpackedMax    string          `yaml:"unpacked_max"`
+	StreamMax      string          `yaml:"stream_max"`
 	FilesMax       int             `yaml:"files_max"`
+	EntriesMax     int             `yaml:"entries_max"`
 	PathMax        int             `yaml:"path_max"`
 	Name           string          `yaml:"name"`
+	DirSuffix      string          `yaml:"dir_suffix"`
 	SegmentsDenied []string        `yaml:"segments_denied"`
 	Entry          string          `yaml:"entry"`
 	Types          Ordered[string] `yaml:"types"`

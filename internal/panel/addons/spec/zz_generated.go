@@ -914,7 +914,7 @@ var Errors = map[string]ErrorCode{
 		Hint: Text{Ru: "Бюджет {budget} исчерпан. Окно (429) откроется после Retry-After, предел или список (403) меняет только админ", En: "The {budget} budget is used up. A window (429) reopens after Retry-After; a cap or a list (403) only the admin can change"}},
 	"bundle_invalid": {Code: "bundle_invalid", Status: 422, Value: "path", Values: nil,
 		Text: Text{Ru: "Бандл UI нарушает правила", En: "UI bundle breaks the rules"},
-		Hint: Text{Ru: "Только обычные файлы с именами [A-Za-z0-9._-] без «..», не больше 1000 файлов и 32 МиБ; sha256 должен совпасть с манифестом", En: "Regular files only, names of [A-Za-z0-9._-] without “..”, at most 1000 files and 32 MiB; the sha256 must match the manifest"}},
+		Hint: Text{Ru: "Только обычные файлы и каталоги с именами [A-Za-z0-9._-] без «..», каждый путь один раз, не больше 1000 файлов и 32 МиБ; sha256 должен совпасть с манифестом", En: "Regular files and directories only, names of [A-Za-z0-9._-] without “..”, each path once, at most 1000 files and 32 MiB; the sha256 must match the manifest"}},
 	"catalog_stale": {Code: "catalog_stale", Status: 503, Value: "document", Values: nil,
 		Text: Text{Ru: "Каталог устарел", En: "Catalog is stale"},
 		Hint: Text{Ru: "Срок свежести каталога или корня реестра либо источника истёк: новые установки и обновления закрыты, установленное работает. Повторите после Retry-After; если не помогает, проверьте время сервера", En: "The freshness of the catalog or the root of the registry or source has expired: new installs and updates are closed, installed addons run. Retry after Retry-After; if that does not help, check the server's clock"}},

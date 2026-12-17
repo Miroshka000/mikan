@@ -391,9 +391,9 @@ areas:
         path: /api/v1/addon/ui/bundle
         ru: >-
           загрузить бандл страниц: тело — tar или tar в gzip до 16 МиБ, его sha256 равен contributes.ui.bundle
-          манифеста. Правила файла — в справочнике очереди и на странице рантайма. Повтор того же бандла —
-          тоже 204; Idempotency-Key не нужен. Отказы: 413 body_too_large, 422 bundle_invalid, 429
-          rate_limited, пока идёт другая загрузка
+          манифеста. Правила файла — в разделе «Бандл страниц» справочника очереди и на странице рантайма.
+          Повтор того же бандла — тоже 204; Idempotency-Key не нужен. Отказы: 413 body_too_large, 422
+          bundle_invalid, 429 rate_limited, пока идёт другая загрузка
         status: 204
       - op: request-addon-grant
         method: POST
