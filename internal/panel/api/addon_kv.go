@@ -41,7 +41,7 @@ func (l *AddonHintLang) Resolve(ctx huma.Context) []error {
 
 type addonKVKeyInput struct {
 	AddonHintLang
-	Key string `path:"key" doc:"1–256 знаков из A-Z a-z 0-9 . _ : / -; «/» в пути передаётся как %2F"`
+	Key string `path:"key" doc:"1–256 знаков из A-Z a-z 0-9 . _ : / -, кроме «.» и «..»; «/» в пути передаётся как %2F"`
 }
 
 type addonKVGetOutput struct {
@@ -51,7 +51,7 @@ type addonKVGetOutput struct {
 }
 
 type addonKVPutInput struct {
-	Key      string `path:"key" doc:"1–256 знаков из A-Z a-z 0-9 . _ : / -; «/» в пути передаётся как %2F"`
+	Key      string `path:"key" doc:"1–256 знаков из A-Z a-z 0-9 . _ : / -, кроме «.» и «..»; «/» в пути передаётся как %2F"`
 	TTL      int64  `query:"ttl" minimum:"1" maximum:"31622400" doc:"Секунды до истечения, до 366 суток; без него значение живёт до удаления"`
 	IfAbsent bool   `query:"if_absent" doc:"1 — записать, только если живого значения нет"`
 	IfMatch  string `header:"If-Match" doc:"Версия: записать только поверх неё"`
@@ -81,7 +81,7 @@ type addonKVPutOutput struct {
 
 type addonKVDeleteInput struct {
 	AddonHintLang
-	Key     string `path:"key" doc:"1–256 знаков из A-Z a-z 0-9 . _ : / -; «/» в пути передаётся как %2F"`
+	Key     string `path:"key" doc:"1–256 знаков из A-Z a-z 0-9 . _ : / -, кроме «.» и «..»; «/» в пути передаётся как %2F"`
 	IfMatch string `header:"If-Match" doc:"Версия: удалить только её"`
 }
 
@@ -95,8 +95,8 @@ type addonKVListInput struct {
 // AddonKVItem is a key of the addon's store with its value.
 type AddonKVItem struct {
 	Key         string          `json:"key"`
-	Value       json.RawMessage `json:"value,omitempty" doc:"Значение, если это JSON"`
-	ValueBase64 *string         `json:"value_base64,omitempty" doc:"Значение в base64, если это не JSON"`
+	Value       json.RawMessage `json:"value,omitempty" doc:"Значение, если это JSON в UTF-8: как JSON, без незначащих пробелов"`
+	ValueBase64 *string         `json:"value_base64,omitempty" doc:"Значение в base64, если это не JSON; у элемента всегда одно из двух полей"`
 	Version     int64           `json:"version"`
 	ExpiresAt   *time.Time      `json:"expires_at" doc:"Когда значение истечёт; null — живёт до удаления"`
 }
@@ -112,7 +112,7 @@ type addonKVIncrInput struct {
 	AddonHintLang
 	Body struct {
 		_   struct{} `additionalProperties:"true"`
-		Key string   `json:"key" doc:"1–256 знаков из A-Z a-z 0-9 . _ : / -"`
+		Key string   `json:"key" doc:"1–256 знаков из A-Z a-z 0-9 . _ : / -, кроме «.» и «..»"`
 		By  *int64   `json:"by,omitempty" doc:"Сколько прибавить, можно меньше нуля; без него 1"`
 		TTL int64    `json:"ttl,omitempty" minimum:"1" maximum:"31622400" doc:"Секунды до истечения итога; без него срок прежнего значения остаётся"`
 	}
@@ -130,7 +130,7 @@ type addonKVIncrOutput struct {
 type AddonKVOp struct {
 	_        struct{}        `additionalProperties:"true"`
 	Op       string          `json:"op" enum:"get,put,delete"`
-	Key      string          `json:"key" doc:"1–256 знаков из A-Z a-z 0-9 . _ : / -"`
+	Key      string          `json:"key" doc:"1–256 знаков из A-Z a-z 0-9 . _ : / -, кроме «.» и «..»"`
 	Value    json.RawMessage `json:"value,omitempty" doc:"put: значение, любой JSON; хранится его текст"`
 	TTL      int64           `json:"ttl,omitempty" minimum:"1" maximum:"31622400" doc:"put: секунды до истечения"`
 	IfAbsent bool            `json:"if_absent,omitempty" doc:"put: только если живого значения нет"`
@@ -148,7 +148,7 @@ type addonKVBatchInput struct {
 // AddonKVResult is what one operation of a batch came to.
 type AddonKVResult struct {
 	Status      int             `json:"status" doc:"Статус, как у такой же операции отдельно"`
-	Value       json.RawMessage `json:"value,omitempty" doc:"get: значение, если это JSON"`
+	Value       json.RawMessage `json:"value,omitempty" doc:"get: значение, если это JSON в UTF-8: как JSON, без незначащих пробелов"`
 	ValueBase64 *string         `json:"value_base64,omitempty" doc:"get: значение в base64, если это не JSON"`
 	Version     int64           `json:"version,omitempty" doc:"get и put: версия значения"`
 	Code        string          `json:"code,omitempty" doc:"Код отказа из справочника ошибок"`
@@ -166,28 +166,32 @@ type addonKV struct{ store *addonkv.Store }
 func (h *handlers) registerAddonKV() {
 	kv := addonKV{store: addonkv.New(h.d.Store, h.d.Settings, h.d.Now)}
 	huma.Register(h.api, kvOperation("list-addon-kv", http.MethodGet, "/api/v1/addon/kv", "Ключи KV со значениями",
-		"Живые ключи по префиксу в порядке ключей. Значение, которое является JSON, приходит в `value` как есть, другое — в `value_base64`. "+
-			"Страница — не больше `limit` ключей и около 1 МиБ значений: следующую даёт `cursor` из `next_cursor`, `null` — страница последняя."), kv.list)
+		"Живые ключи по префиксу в порядке ключей. Значение, которое является JSON в UTF-8, приходит в `value` как JSON без незначащих пробелов, "+
+			"другое — в `value_base64`; байт в байт значение отдаёт `GET /api/v1/addon/kv/{key}`. Страница — не больше `limit` ключей и около 1 МиБ "+
+			"значений, хотя бы одно: следующую даёт `cursor` из `next_cursor`, `null` — страница последняя."), kv.list)
 	get := kvOperation("get-addon-kv", http.MethodGet, kvKeyPath, "Значение KV",
 		"Значение — байты, как их записали, версия — в `ETag`. Нет ключа или истёк срок — 404.")
 	get.Responses = map[string]*huma.Response{"200": {Description: "Значение", Content: kvBytes()}}
 	huma.Register(h.api, get, kv.get)
 	put := kvOperation("put-addon-kv", http.MethodPut, kvKeyPath, "Записать значение KV",
 		"Тело — значение до 64 КиБ, больше — 413 `kv_value_too_large`. `?if_absent=1` пишет, только если живого значения нет; "+
-			"`If-Match` — только поверх этой версии. Условие не выполнено — 412 `kv_version_mismatch`, квота занята — 507 `kv_quota_exceeded`.")
+			"`If-Match` — только поверх этой версии. Условие не выполнено — 412 `kv_version_mismatch`, квота занята — 507 `kv_quota_exceeded`. "+
+			"Ключ занимает в квоте свои байты, байты значения и ещё 80 байт. Версия растёт, пока у ключа есть значение; удалённый ключ начинает версии с 1.")
 	// The handler reads the body itself (addonKVPutInput.Resolve), so huma documents none.
 	put.RequestBody = &huma.RequestBody{Description: "Значение, до 64 КиБ", Content: kvBytes()}
 	huma.Register(h.api, put, kv.put)
 	del := kvOperation("delete-addon-kv", http.MethodDelete, kvKeyPath, "Удалить ключ KV",
-		"С `If-Match` — только эту версию, иначе 412 `kv_version_mismatch`. Ключа нет — тоже 204.")
+		"С `If-Match` — только эту версию, иначе 412 `kv_version_mismatch`. Ключа нет — тоже 204. Следующая запись ключа начинает версии с 1.")
 	del.DefaultStatus = http.StatusNoContent
 	huma.Register(h.api, del, kv.delete)
 	huma.Register(h.api, kvOperation("incr-addon-kv", http.MethodPost, "/api/v1/addon/kv-incr", "Счётчик KV",
-		"Прибавляет `by` к целому числу под ключом и отдаёт итог; живого значения нет — счёт с 0. "+
-			"Значение не целое число — 422, квота занята — 507 `kv_quota_exceeded`."), kv.incr)
+		"Прибавляет `by` к целому числу под ключом и отдаёт итог; живого значения нет — счёт с 0. Без `ttl` срок прежнего значения остаётся. "+
+			"Значение не целое число или итог не помещается в 64 бита — 422, квота занята — 507 `kv_quota_exceeded`."), kv.incr)
 	huma.Register(h.api, kvOperation("batch-addon-kv", http.MethodPost, "/api/v1/addon/kv-batch", "До 100 операций KV разом",
 		"Операции get, put и delete идут по порядку с теми же условиями, что отдельно: следующая видит, что сделала прошлая. "+
-			"У каждой свой статус и код; отказ одной не отменяет другие. Неверная операция — 422 всего пакета, и ни одна не выполняется."), kv.batch)
+			"У каждой свой статус и код; отказ одной не отменяет другие. Неверная операция — 422 всего пакета, и ни одна не выполняется. "+
+			"Тело — до 1 МиБ, больше — 413 `body_too_large`. Значение get приходит, как в списке; ответ несёт около 1 МиБ значений, "+
+			"get сверх этого получает 413 `kv_answer_full`."), kv.batch)
 }
 
 // kvOperation is an operation of the store: the addon listener's alone, with the
@@ -316,11 +320,30 @@ func (kv addonKV) batch(ctx context.Context, in *addonKVBatchInput) (*addonKVBat
 		return nil, err
 	}
 	out := &addonKVBatchOutput{}
-	out.Body.Results = make([]AddonKVResult, len(results))
-	for i, r := range results {
-		out.Body.Results[i] = kvResult(ops[i].Kind, r, in.lang)
-	}
+	out.Body.Results = kvResults(ops, results, in.lang)
 	return out, nil
+}
+
+// kvResults are the answers of a batch's operations. The values of its gets stop at about
+// addonkv.AnswerBytes, one value at least, as a page of the list does: a get whose value would
+// carry the answer past that is 413 kv_answer_full, and the addon reads that key alone. The
+// store has read them all by then, at most 100 values of 64 KiB; the bound keeps the answer
+// near a MiB, a third more in base64.
+func kvResults(ops []addonkv.Op, results []addonkv.Result, lang spec.Lang) []AddonKVResult {
+	out := make([]AddonKVResult, len(results))
+	carried := 0
+	for i, r := range results {
+		if ops[i].Kind == addonkv.OpGet && r.Err == nil {
+			if carried > 0 && carried+len(r.Entry.Value) > addonkv.AnswerBytes {
+				p := v3auth.NewProblem(addonauth.CodeKVAnswerFull, lang)
+				out[i] = AddonKVResult{Status: p.Status, Code: p.Detail}
+				continue
+			}
+			carried += len(r.Entry.Value)
+		}
+		out[i] = kvResult(ops[i].Kind, r, lang)
+	}
+	return out
 }
 
 // kvOpKinds are the operations a batch takes, by their name in it.

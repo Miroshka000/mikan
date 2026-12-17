@@ -294,6 +294,55 @@ func TestAddonKVSlashInKey(t *testing.T) {
 	}
 }
 
+// "." and ".." are no keys: in a path they name another address, so the panel refuses them
+// spelled %2E too, in a counter and in a batch. A key that only holds dots goes as any other.
+func TestAddonKVDotKeys(t *testing.T) {
+	w := newV3World(t)
+	for _, key := range []string{"%2E", "%2E%2E"} {
+		expectInvalid(t, "PUT "+key, w.kv(http.MethodPut, kvPath+"/"+key, []byte("v")), "path.key")
+	}
+	if a := w.kv(http.MethodPut, kvPath+"/..", []byte("v")); a.status < http.StatusMultipleChoices {
+		t.Fatalf("a path of ..: %d %s", a.status, a.body)
+	}
+	expectInvalid(t, "a counter of ..", w.kvJSON(http.MethodPost, kvPath+"-incr", map[string]any{"key": ".."}, nil), "body.key")
+	expectInvalid(t, "a batch of .", w.kvJSON(http.MethodPost, kvPath+"-batch",
+		map[string]any{"ops": []map[string]any{{"op": "put", "key": ".", "value": 1}}}, nil), "body.ops[0].key")
+	for _, key := range []string{"...", ".env", "a%2F..%2Fb", "%2E%2E%2Fb"} {
+		if a := w.kv(http.MethodPut, kvPath+"/"+key, []byte("v")); a.status != http.StatusOK {
+			t.Errorf("PUT %s: %d %s", key, a.status, a.body)
+		}
+	}
+	keys := []string{}
+	for _, item := range w.kvList("?prefix=.").Items {
+		keys = append(keys, item.Key)
+	}
+	if got := strings.Join(keys, " "); got != "... ../b .env" {
+		t.Fatalf("the keys under the prefix .: %s", got)
+	}
+}
+
+// A body past the operation's limit of a MiB is 413 body_too_large, the contract's code, and
+// nothing of it runs; a batch of 64 KiB values that stays under it goes.
+func TestAddonKVBodyTooLarge(t *testing.T) {
+	w := newV3World(t)
+	ops := make([]map[string]any, 20)
+	for i := range ops {
+		ops[i] = map[string]any{"op": "put", "key": fmt.Sprintf("big:%02d", i), "value": strings.Repeat("x", 60<<10)}
+	}
+	expectKV(t, "a batch of 1.2 MiB", w.kvJSON(http.MethodPost, kvPath+"-batch", map[string]any{"ops": ops}, nil),
+		http.StatusRequestEntityTooLarge, "body_too_large")
+	if list := w.kvList(""); len(list.Items) != 0 {
+		t.Fatalf("a refused batch wrote %d values", len(list.Items))
+	}
+	expectKV(t, "a counter of 2 MiB", w.kvJSON(http.MethodPost, kvPath+"-incr", map[string]any{"key": "n", "pad": strings.Repeat("x", 2<<20)}, nil),
+		http.StatusRequestEntityTooLarge, "body_too_large")
+	var got kvBatchAnswer
+	if a := w.kvJSON(http.MethodPost, kvPath+"-batch", map[string]any{"ops": ops[:16]}, &got); a.status != http.StatusOK ||
+		got.statuses() != strings.TrimSuffix(strings.Repeat("200, ", 16), ", ") {
+		t.Fatalf("a batch under a MiB: %d %s", a.status, got.statuses())
+	}
+}
+
 type kvIncr struct {
 	Key     string `json:"key"`
 	Value   int64  `json:"value"`
@@ -402,6 +451,41 @@ func TestAddonKVBatch(t *testing.T) {
 	}
 	if b := w.kv(http.MethodGet, kvPath+"/ok", nil); b.status != http.StatusNotFound {
 		t.Fatalf("a refused batch ran: %d", b.status)
+	}
+}
+
+// A batch's answer carries about a MiB of values, one at least: a get past that is 413
+// kv_answer_full, and the addon reads that key alone. The writes of the batch go as ever.
+func TestAddonKVBatchAnswerFull(t *testing.T) {
+	w := newV3World(t)
+	value := bytes.Repeat([]byte{0xff}, addonkv.MaxValue) // no JSON: the answer has it in base64
+	ops := []map[string]any{}
+	for i := range 20 {
+		key := fmt.Sprintf("big:%02d", i)
+		if a := w.kv(http.MethodPut, kvPath+"/"+key, value); a.status != http.StatusOK {
+			t.Fatalf("put %s: %d %s", key, a.status, a.body)
+		}
+		ops = append(ops, map[string]any{"op": "get", "key": key})
+	}
+	ops = append(ops, map[string]any{"op": "put", "key": "after", "value": 1})
+	var got kvBatchAnswer
+	a := w.kvJSON(http.MethodPost, kvPath+"-batch", map[string]any{"ops": ops}, &got)
+	// 16 values of 64 KiB make a MiB: the other 4 gets wait for a GET each.
+	want := strings.Repeat("200, ", 16) + strings.Repeat("413 kv_answer_full, ", 4) + "200"
+	if s := got.statuses(); a.status != http.StatusOK || s != want {
+		t.Fatalf("statuses: %d %s", a.status, s)
+	}
+	if len(a.body) > 3<<19 {
+		t.Fatalf("an answer of %d bytes", len(a.body))
+	}
+	if r := got.Results[15]; r.ValueBase64 == nil || *r.ValueBase64 != base64.StdEncoding.EncodeToString(value) {
+		t.Fatalf("the last value carried: %+v", r.Version)
+	}
+	if b := w.kv(http.MethodGet, kvPath+"/big:19", nil); b.status != http.StatusOK || !bytes.Equal(b.body, value) {
+		t.Fatalf("a key read alone: %d", b.status)
+	}
+	if b := w.kv(http.MethodGet, kvPath+"/after", nil); string(b.body) != "1" {
+		t.Fatalf("the put after the full answer: %d %s", b.status, b.body)
 	}
 }
 
