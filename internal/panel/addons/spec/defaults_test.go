@@ -98,8 +98,9 @@ func TestBudgetDefault(t *testing.T) {
 	}
 }
 
-// The budgets of the whole installation: the rates and KV always, egress with an egress host,
-// and those of the points its contributions run (§4.6).
+// The budgets of the whole installation: the rates always, egress with an egress host, and
+// those of the points its contributions run (§4.6). KV is not one: its quota is the panel's
+// setting addons.kv_limit_mib for every addon.
 func TestInstallBudgets(t *testing.T) {
 	cases := []struct {
 		name string
@@ -107,17 +108,17 @@ func TestInstallBudgets(t *testing.T) {
 		tier Tier
 		want map[string]int64
 	}{
-		{"no egress", Grant{}, TierCommunity, map[string]int64{"rps": 20, "mutations": 5, "kv_mib": 256}},
+		{"no egress", Grant{}, TierCommunity, map[string]int64{"rps": 20, "mutations": 5}},
 		{"egress of community", Grant{Egress: []EgressRule{{Host: "api.acme.dev", Ports: []int{443}}}}, TierCommunity,
-			map[string]int64{"rps": 20, "mutations": 5, "kv_mib": 256, "egress_mib_per_day": 256}},
+			map[string]int64{"rps": 20, "mutations": 5, "egress_mib_per_day": 256}},
 		{"a payment adapter's hosts", Grant{Payment: PaymentHosts{API: []string{"api.yookassa.ru"}}}, TierOfficial,
-			map[string]int64{"rps": 20, "mutations": 5, "kv_mib": 256, "egress_mib_per_day": 1024}},
+			map[string]int64{"rps": 20, "mutations": 5, "egress_mib_per_day": 1024}},
 		{"a settings host", Grant{SettingsExtensions: []string{ExtensionEgress}}, TierLocal,
-			map[string]int64{"rps": 20, "mutations": 5, "kv_mib": 256, "egress_mib_per_day": 256}},
+			map[string]int64{"rps": 20, "mutations": 5, "egress_mib_per_day": 256}},
 		{"jobs and own events", Grant{Contributes: []string{"jobs", "events.publish"}}, TierCommunity,
-			map[string]int64{"rps": 20, "mutations": 5, "kv_mib": 256, "job_runs_per_day": 1440, "publish_per_min": 60}},
+			map[string]int64{"rps": 20, "mutations": 5, "job_runs_per_day": 1440, "publish_per_min": 60}},
 		{"a scope's budget is the scope's", Grant{Contributes: []string{"bot.holder"}}, TierCommunity,
-			map[string]int64{"rps": 20, "mutations": 5, "kv_mib": 256}},
+			map[string]int64{"rps": 20, "mutations": 5}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

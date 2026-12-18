@@ -13,8 +13,9 @@ const (
 )
 
 // installBudgets of budgets.yaml bind every installation rather than a scope (§4.6): its
-// request rates and its KV, which needs no scope; budgetEgress binds one with a host to go to.
-var installBudgets = []string{"rps", "mutations", "kv_mib"}
+// request rates; budgetEgress binds one with a host to go to. KV is not here: its quota is the
+// panel's setting addons.kv_limit_mib for every addon (addonkv.LimitMiB).
+var installBudgets = []string{"rps", "mutations"}
 
 const budgetEgress = "egress_mib_per_day"
 
@@ -56,8 +57,8 @@ func BudgetDefault(name string, tier Tier) (int64, bool) {
 }
 
 // InstallBudgets are the numbers of the budgets that bind the whole installation for the
-// tier, with their defaults (§4.6): the request rates and KV always, egress with a host to go
-// to, and those of the points its contributions run that are no scope's.
+// tier, with their defaults (§4.6): the request rates always, egress with a host to go to, and
+// those of the points its contributions run that are no scope's.
 func InstallBudgets(g Grant, tier Tier) map[string]int64 {
 	names := slices.Clone(installBudgets)
 	if len(g.Egress) > 0 || len(g.Payment.API) > 0 || slices.Contains(g.SettingsExtensions, ExtensionEgress) {
