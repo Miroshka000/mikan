@@ -1,5 +1,10 @@
 // Texts of the landing page and the footer in both languages. Docs pages live in
 // src/content/docs (Russian) and src/content/docs/en (English).
+//
+// Each section of the landing says one thing, and says it once: the hero the promise, the
+// cards what the panel does on its own, the core block what Citrus gives, the table which
+// app gets which protocol, the phones what users see. A fact that already has a section is
+// not repeated in another one; see site/WRITING.md.
 
 export const links = {
 	github: 'https://github.com/Miroshka000/mikan',
@@ -9,6 +14,7 @@ export const links = {
 	sponsor: 'https://web.tribute.tg/d/U6e',
 	mihomo: 'https://github.com/MetaCubeX/mihomo',
 	citrus: 'https://github.com/getmikan/Citrus',
+	citrusSite: 'https://getmikan.github.io/Citrus/',
 };
 
 // Two lines, so the command fits the hero without wrapping in odd places; bash reads the
@@ -24,106 +30,95 @@ const docs = (lang: Lang, path: string) => `${import.meta.env.BASE_URL}${lang ==
 export const strings = {
 	ru: {
 		hero: {
-			title: 'Своя VPN-панель на ядре Citrus',
-			lead: 'Протоколы, ноды, подписки и Telegram-бот с оплатой в одной панели. Ставится одной командой, сама переживает блокировки. Бесплатная, с открытым кодом под GPL-3.0.',
-			requirements: 'Ubuntu 22.04+ или Debian 12+, amd64 или arm64. Установщик сам ставит Docker и в конце выдаёт ссылку на админку.',
+			title: 'VPN-панель, которая не требует присмотра',
+			lead: 'Поставьте mikan одной командой\u00a0— дальше она справится сама: подберёт маскировку, уйдёт от блокировок и выдаст каждому приложению настройки, которые у него заработают. Вы занимаетесь людьми, а не конфигами.',
+			requirements: 'Нужен сервер с Ubuntu 22.04+ или Debian 12+ (amd64 или arm64) и от 400 МБ памяти.',
 			primary: 'Установить',
 			secondary: 'Как это устроено',
 			art: 'Мандарин, символ mikan',
 		},
 		screens: {
-			title: 'Одна панель на всё',
-			lead: 'Настоящие экраны mikan. Есть светлая и тёмная темы, русский и английский интерфейс.',
+			title: 'Панель, в которой приятно работать',
+			lead: 'Настоящие экраны, а не макеты. Светлая и тёмная тема, русский и английский язык.',
 			label: 'Экраны панели',
 			items: {
-				dashboard: ['Обзор', 'Онлайн, трафик за сутки и состояние каждого подключения на одном экране.'],
-				users: ['Пользователи', 'Тарифы, сроки, трафик и устройства каждого подписчика, фильтры и действия над группой.'],
-				inbounds: ['Подключения', 'Протоколы с портами и маскировкой. Видно, какие приложения получают каждый из них.'],
-				telegram: ['Telegram', 'Бот настраивается прямо в панели: меню, тексты, уведомления и рассылки, с предпросмотром.'],
-				settings: ['Настройки', 'Подписка, маршрутизация для Clash, безопасность входа и импорт из других панелей.'],
+				dashboard: ['Обзор', 'С первого взгляда видно, всё ли в порядке: кто сейчас онлайн, сколько трафика ушло за сутки и как работает каждое подключение.'],
+				users: ['Пользователи', 'Срок, трафик и устройства каждого человека на одной строке. Нужных легко найти фильтром и поменять всем сразу.'],
+				inbounds: ['Подключения', 'Новый протокол добавляется из пресета, ключи создаются сами. На карточке видно, работает ли он и какие приложения его получают.'],
+				telegram: ['Telegram', 'Бот настраивается прямо здесь: меню, тексты, уведомления и рассылки. Предпросмотр сразу показывает, что увидит клиент.'],
+				settings: ['Настройки', 'Адрес сервера, оформление подписки и защита входа, а рядом короткие пояснения, что меняет каждая настройка.'],
 			} satisfies Record<Screen, [string, string]>,
 		},
 		features: {
-			title: 'Что внутри',
+			title: 'Что mikan берёт на себя',
 			items: [
 				{
-					title: 'Ядро Citrus внутри ноды',
-					text: 'Citrus, наш форк mihomo, встроен как библиотека, поэтому трафик считается по каждому соединению каждого пользователя. Тарифы по сроку и гигабайтам, лимит устройств и привязка к ним.',
-					href: docs('ru', 'start/overview/'),
+					title: 'Ставится без ручной настройки',
+					text: 'Установщик сам ставит Docker, получает HTTPS-сертификат, даже если домена нет, находит сайты для маскировки рядом с сервером и поднимает готовые подключения. Админка открывается только по секретной ссылке: посторонний её даже не найдёт.',
+					href: docs('ru', 'start/install/'),
 				},
 				{
-					title: 'Пятнадцать протоколов',
-					text: 'VLESS REALITY с Vision, XHTTP и gRPC, Hysteria2, TUIC, AnyTLS, Trojan, TrustTunnel, Mieru и другие. Каждый добавляется из пресета, ключи создаются сами.',
-					href: docs('ru', 'protocols/presets/'),
-				},
-				{
-					title: 'Сама переживает блокировки',
-					text: 'Если клиенты из разных сетей перестали доходить до протокола, панель переносит его на свободный HTTPS-порт или подбирает новый сайт маскировки рядом с сервером.',
+					title: 'Переживает блокировки',
+					text: 'Если клиенты из разных сетей перестают доходить до протокола, панель сама переносит его на свободный порт или меняет сайт маскировки. Приложения подхватят это при следующем обновлении подписки.',
 					href: docs('ru', 'protocols/autotune/'),
 				},
 				{
-					title: 'Ноды, каскады и WARP',
-					text: 'Удалённая нода ставится одной командой с ключом и обновляется из панели. Протокол может выходить в интернет через другую ноду или через Cloudflare WARP.',
-					href: docs('ru', 'nodes/nodes/'),
+					title: 'Обновляется без страха',
+					text: 'Перед каждым обновлением панель делает бэкап, а если новая версия не поднялась, откатывается. Упадёт нода или не продлится сертификат\u00a0— сразу напишет вам в Telegram.',
+					href: docs('ru', 'operations/updates/'),
 				},
 				{
-					title: 'Подписка под каждое приложение',
-					text: 'Подписка узнаёт Happ, v2RayTun, Koala Clash, Clash Verge, Hiddify и другие и отдаёт каждому только то, что оно запускает. Для Clash есть маршруты по сервисам.',
-					href: docs('ru', 'subscriptions/page/'),
-				},
-				{
-					title: 'Telegram-бот и Mini App',
-					text: 'Подписчики смотрят срок и устройства, покупают и продлевают доступ. Оплата через Telegram Stars и адаптеры маркетплейса: ЮKassa, CryptoBot.',
+					title: 'Клиенты справляются без вас',
+					text: 'В Telegram-боте и Mini App клиенты сами покупают и продлевают подписку, видят свои устройства и получают напоминания до конца срока. Пробный период, промокоды и пакеты трафика работают там же.',
 					href: docs('ru', 'billing/telegram/'),
 				},
 				{
-					title: 'Промокоды, пулы и пакеты',
-					text: 'Скидки, бонусные дни и трафик. Отдельный лимит для части протоколов, докупка гигабайтов в боте, пробный период.',
-					href: docs('ru', 'billing/promo-codes/'),
+					title: 'Растёт вместе с вами',
+					text: 'Новый сервер подключается командой с ключом из панели и дальше обновляется прямо из неё. Трафик можно выпускать через другой сервер или через Cloudflare WARP.',
+					href: docs('ru', 'nodes/nodes/'),
 				},
 				{
-					title: 'Переезд с других панелей',
-					text: 'Импорт пользователей из Marzban, PasarGuard, Remnawave и 3x-ui. Старые ссылки подписок работают, когда старый домен указывает на mikan.',
-					href: docs('ru', 'operations/import/'),
-				},
-				{
-					title: 'Спокойные обновления',
-					text: 'PostgreSQL, подписанные релизы, бэкап перед каждым обновлением и откат, если новая версия не поднялась. Бэкап базы может каждый день приходить в Telegram.',
-					href: docs('ru', 'operations/updates/'),
+					title: 'Переезд без новых ссылок',
+					text: 'Пользователи из Marzban, PasarGuard, Remnawave и 3x-ui переезжают вместе со сроком и трафиком. Переключите старый домен на mikan, и их прежние ссылки на подписку продолжат работать.',
+					href: docs('ru', 'start/migrate/'),
 				},
 			],
 		},
+		core: {
+			label: 'Под капотом',
+			title: 'Своё ядро\u00a0— Citrus',
+			lead: 'Большинство панелей строятся вокруг Xray. У mikan своё ядро\u00a0— Citrus, наш форк mihomo, который мы развиваем вместе с панелью. Нода встраивает его как библиотеку, а не запускает отдельной программой. Вот что это даёт:',
+			points: [
+				['Учёт до байта', 'Трафик считается внутри ядра, по каждому соединению каждого пользователя, включая UDP.'],
+				['Лимиты держит сервер', 'Скорость, число соединений и квоты ограничивает сама нода, и клиентский конфиг их не обойдёт.'],
+				['Без перезапусков', 'Новый пользователь подключается сразу, у удалённого соединения закрываются сразу, а остальные ничего не замечают.'],
+				['Проверено на настоящих клиентах', 'Автотесты гоняют протоколы Citrus против клиентов Xray и mihomo, поэтому подписка работает и в Happ, и в Clash-приложениях.'],
+			] as [string, string][],
+			more: 'Подробнее о Citrus',
+			site: 'Сайт Citrus',
+			art: 'Лайм, символ Citrus',
+		},
 		protocols: {
-			title: 'Каждому приложению то, что оно запускает',
-			lead: 'Подписка определяет приложение и не отдаёт ему протоколы, которые оно не поднимет. Никаких «у меня не работает» из-за неподходящего ключа.',
+			title: 'Каждому приложению\u00a0— то, что у\u00a0него заработает',
+			lead: 'Подписка узнаёт приложение по запросу и отдаёт только те протоколы, которые оно умеет запускать. Ключа, который «почему-то не работает», у ваших клиентов не будет.',
 			headers: ['Протокол', 'Clash-приложения', 'Happ, v2RayTun', 'Hiddify, Karing'],
 			yes: 'есть',
 			no: 'нет',
 			note: '¹ Один ключ на всех: учёта и лимитов по пользователям на этих протоколах нет.',
-			more: 'Все пресеты и их настройки',
+			more: 'Все протоколы и их настройки',
 			moreHref: docs('ru', 'protocols/presets/'),
 		},
 		phones: {
-			title: 'Страница подписки и Mini App',
-			text: 'Подписчик открывает ссылку в браузере или в Telegram и видит срок, трафик и устройства. Платформа определяется сама, а кнопка «Добавить» открывает подписку сразу в приложении: Happ, v2RayTun, Koala Clash, Hiddify и другие.',
-			link: 'Про подписки и приложения',
+			title: 'Удобно и на телефоне',
+			text: 'Клиент открывает ссылку на подписку в браузере или прямо в Telegram и видит, сколько дней и трафика у него осталось и какие устройства подключены. Платформа определяется сама, а кнопка «Добавить» открывает подписку сразу в нужном приложении. Панель на телефоне тоже работает, так что проверить, всё ли в порядке, можно откуда угодно.',
+			link: 'Про страницу подписки',
 			href: docs('ru', 'subscriptions/page/'),
 			alts: ['Страница подписки на телефоне', 'Обзор панели на телефоне'],
 		},
-		funding: {
-			badge: 'Идёт сбор на новые функции',
-			title: 'Сборы на функции',
-			lead: 'Функции, которые просит сообщество, мы делаем, когда на них собрана сумма. Выберите нужную и поддержите её.',
-			all: 'Все цели',
-		},
 		cta: {
-			title: 'Поставить на свой сервер',
-			text: 'Одна команда на чистом сервере. Дальше всё делается в панели, а команда mikan открывает меню управления.',
+			title: 'Сделано, чтобы было просто',
+			text: 'Мы делаем mikan, чтобы свой VPN было легко поднять и спокойно оставить работать. Панель бесплатная, код открыт. Чтобы попробовать, нужен только чистый сервер.',
 			docs: 'Читать про установку',
-			sponsorTitle: 'Поддержать проект',
-			sponsorText: 'mikan бесплатный и с открытым кодом. Если панель вам пригодилась, автора можно поддержать.',
-			sponsor: 'Поддержать на Tribute',
-			goals: 'На что собираем',
 			github: 'Код на GitHub',
 		},
 		header: {
@@ -135,7 +130,7 @@ export const strings = {
 		},
 		footer: {
 			label: 'Ссылки проекта',
-			license: 'mikan: свободная программа под GNU GPL v3. Внутри Citrus, форк mihomo (GPL-3.0).',
+			license: 'mikan\u00a0— свободная программа под GNU GPL v3. Её ядро Citrus\u00a0— форк mihomo, тоже под GPL-3.0.',
 			releases: 'Релизы',
 			issues: 'Сообщить о проблеме',
 			sponsor: 'Поддержать',
@@ -143,106 +138,95 @@ export const strings = {
 	},
 	en: {
 		hero: {
-			title: 'Your own VPN panel on the Citrus core',
-			lead: 'Protocols, nodes, subscriptions and a Telegram bot that takes payments, in one panel. One command to install, survives blocking on its own. Free and open source under GPL-3.0.',
-			requirements: 'Ubuntu 22.04+ or Debian 12+, amd64 or arm64. The installer sets up Docker by itself and prints your admin link at the end.',
+			title: 'A VPN panel that looks after itself',
+			lead: 'Install mikan with one command and it takes it from there: it picks the camouflage, dodges blocking and gives every app settings it can actually run. You look after people, not configs.',
+			requirements: 'Needs a server with Ubuntu 22.04+ or Debian 12+ (amd64 or arm64) and at least 400 MB of memory.',
 			primary: 'Install',
 			secondary: 'How it works',
 			art: 'A mandarin, the mikan mascot',
 		},
 		screens: {
-			title: 'One panel for all of it',
-			lead: 'Real screens of mikan. Light and dark themes, Russian and English interface.',
+			title: 'A panel that is nice to work in',
+			lead: 'Real screens, not mock-ups. Light and dark themes, English and Russian.',
 			label: 'Panel screens',
 			items: {
-				dashboard: ['Overview', 'Who is online, traffic for the day and the state of every protocol on one screen.'],
-				users: ['Users', 'Plans, terms, traffic and devices of every subscriber, with filters and bulk actions.'],
-				inbounds: ['Protocols', 'Protocols with their ports and camouflage, and which apps get each of them.'],
-				telegram: ['Telegram', 'The bot is set up right in the panel: menu, texts, notices and broadcasts, with a preview.'],
-				settings: ['Settings', 'Subscription, routing for Clash apps, sign-in security and imports from other panels.'],
+				dashboard: ['Overview', 'One look tells you whether all is well: who is online, how much traffic went through today and how every protocol is doing.'],
+				users: ['Users', 'Each person’s term, traffic and devices on one line. Find the ones you need with a filter and change them all at once.'],
+				inbounds: ['Protocols', 'A new protocol comes from a preset with its keys made for you. Each card shows whether it works and which apps receive it.'],
+				telegram: ['Telegram', 'The bot is set up right here: menu, texts, notices and broadcasts. The preview shows exactly what a subscriber will see.'],
+				settings: ['Settings', 'Server address, subscription look and sign-in security, with a short note on what each setting changes.'],
 			} satisfies Record<Screen, [string, string]>,
 		},
 		features: {
-			title: 'What is inside',
+			title: 'What mikan takes off your hands',
 			items: [
 				{
-					title: 'Citrus inside the node',
-					text: 'Citrus, our fork of mihomo, is embedded as a library, so traffic is counted per user on every connection. Plans by time and gigabytes, device limits and device binding.',
-					href: docs('en', 'start/overview/'),
+					title: 'Installs without the fiddling',
+					text: 'The installer sets up Docker, gets an HTTPS certificate even without a domain, finds camouflage sites near the server and brings up ready-made protocols. The admin panel opens only from a secret link, so strangers cannot even find it.',
+					href: docs('en', 'start/install/'),
 				},
 				{
-					title: 'Fifteen protocols',
-					text: 'VLESS REALITY with Vision, XHTTP and gRPC, Hysteria2, TUIC, AnyTLS, Trojan, TrustTunnel, Mieru and more. Each one comes from a preset with keys generated for you.',
-					href: docs('en', 'protocols/presets/'),
-				},
-				{
-					title: 'Survives blocking on its own',
-					text: 'When clients from different networks stop reaching a protocol, the panel moves it to a free HTTPS port or picks a new camouflage site next to the server.',
+					title: 'Survives blocking',
+					text: 'When users from different networks stop reaching a protocol, the panel moves it to a free port or swaps its camouflage site on its own. Apps pick up the change at their next subscription update.',
 					href: docs('en', 'protocols/autotune/'),
 				},
 				{
-					title: 'Nodes, cascades and WARP',
-					text: 'A remote node installs with one command and a key, and updates from the panel. A protocol can leave through another node or through Cloudflare WARP.',
-					href: docs('en', 'nodes/nodes/'),
+					title: 'Updates without fear',
+					text: 'The panel takes a backup before every update and rolls back if the new version does not come up. If a node goes down or a certificate fails to renew, it messages you in Telegram right away.',
+					href: docs('en', 'operations/updates/'),
 				},
 				{
-					title: 'A subscription for every app',
-					text: 'The subscription recognises Happ, v2RayTun, Koala Clash, Clash Verge, Hiddify and others and gives each only what it runs. Clash apps get routing by service.',
-					href: docs('en', 'subscriptions/page/'),
-				},
-				{
-					title: 'Telegram bot and Mini App',
-					text: 'Subscribers check their term and devices, buy and renew. Payments through Telegram Stars and marketplace adapters: YooKassa, CryptoBot.',
+					title: 'Users manage without you',
+					text: 'In the Telegram bot and Mini App users buy and renew their subscription, see their devices and get reminders before the term runs out. Free trials, promo codes and traffic packs work there too.',
 					href: docs('en', 'billing/telegram/'),
 				},
 				{
-					title: 'Promo codes, pools and packages',
-					text: 'Discounts, bonus days and traffic. A separate limit for some protocols, extra gigabytes sold in the bot, a free trial.',
-					href: docs('en', 'billing/promo-codes/'),
+					title: 'Grows with you',
+					text: 'A new server joins with a command and a key from the panel, and from then on it updates from the panel. Traffic can leave through another server or through Cloudflare WARP.',
+					href: docs('en', 'nodes/nodes/'),
 				},
 				{
-					title: 'Moving from other panels',
-					text: 'Import users from Marzban, PasarGuard, Remnawave and 3x-ui. Old subscription links keep working once the old domain points to mikan.',
-					href: docs('en', 'operations/import/'),
-				},
-				{
-					title: 'Calm updates',
-					text: 'PostgreSQL, signed releases, a backup before every update and a rollback if the new version does not come up. A database backup can arrive in Telegram daily.',
-					href: docs('en', 'operations/updates/'),
+					title: 'Move in, keep your links',
+					text: 'Users from Marzban, PasarGuard, Remnawave and 3x-ui come over with their term and traffic. Point the old domain at mikan and their old subscription links keep working.',
+					href: docs('en', 'start/migrate/'),
 				},
 			],
 		},
+		core: {
+			label: 'Under the hood',
+			title: 'Its own core: Citrus',
+			lead: 'Most panels are built around Xray. mikan has its own core, Citrus: our fork of mihomo, developed together with the panel. The node embeds it as a library instead of running it as a separate program. Here is what that gives you:',
+			points: [
+				['Every byte counted', 'Traffic is counted inside the core, per user and per connection, UDP included.'],
+				['Limits held by the server', 'Speed, connection count and quotas are enforced by the node itself, and no client config gets around them.'],
+				['No restarts', 'A new user connects at once, a removed one is cut off at once, and nobody else notices a thing.'],
+				['Tested against real clients', 'Automated tests run Citrus protocols against Xray and mihomo clients, so the subscription works in Happ and in Clash apps alike.'],
+			] as [string, string][],
+			more: 'More about Citrus',
+			site: 'Citrus website',
+			art: 'A lime, the Citrus mascot',
+		},
 		protocols: {
 			title: 'Every app gets what it can run',
-			lead: 'The subscription recognises the app and never hands it a protocol it cannot start, so nobody is left with a key that does not work.',
+			lead: 'The subscription recognises the app asking for it and sends only the protocols that app can start. Your users never end up with a key that just will not work.',
 			headers: ['Protocol', 'Clash apps', 'Happ, v2RayTun', 'Hiddify, Karing'],
 			yes: 'yes',
 			no: 'no',
 			note: '¹ One key for all users: no per-user accounting or limits on these.',
-			more: 'All presets and their settings',
+			more: 'All protocols and their settings',
 			moreHref: docs('en', 'protocols/presets/'),
 		},
 		phones: {
-			title: 'Subscription page and Mini App',
-			text: 'A subscriber opens the link in a browser or in Telegram and sees the term, traffic and devices. The platform is detected, and the Add button opens the subscription right in the app: Happ, v2RayTun, Koala Clash, Hiddify and more.',
-			link: 'About subscriptions and apps',
+			title: 'Made for the phone, too',
+			text: 'A user opens the subscription link in a browser or right inside Telegram and sees how many days and how much traffic are left and which devices are connected. The platform is detected, and the Add button opens the subscription straight in the right app. The panel works on a phone as well, so you can check that all is well from anywhere.',
+			link: 'About the subscription page',
 			href: docs('en', 'subscriptions/page/'),
 			alts: ['The subscription page on a phone', 'The panel overview on a phone'],
 		},
-		funding: {
-			badge: 'Collecting for new features',
-			title: 'Funding features',
-			lead: 'Features the community asks for get built once their sum is collected. Pick the one you need and support it.',
-			all: 'All goals',
-		},
 		cta: {
-			title: 'Put it on your server',
-			text: 'One command on a fresh server. Everything else happens in the panel, and the mikan command opens the management menu.',
+			title: 'Made to be simple',
+			text: 'We build mikan so that your own VPN is easy to set up and safe to leave running. The panel is free and the code is open. All you need to try it is a clean server.',
 			docs: 'Read about the install',
-			sponsorTitle: 'Support the project',
-			sponsorText: 'mikan is free and open source. If the panel is useful to you, you can support its author.',
-			sponsor: 'Support on Tribute',
-			goals: 'What we collect for',
 			github: 'Code on GitHub',
 		},
 		header: {
@@ -254,7 +238,7 @@ export const strings = {
 		},
 		footer: {
 			label: 'Project links',
-			license: 'mikan is free software under the GNU GPL v3. It embeds Citrus, a fork of mihomo (GPL-3.0).',
+			license: 'mikan is free software under the GNU GPL v3. Its core, Citrus, is a fork of mihomo, also under GPL-3.0.',
 			releases: 'Releases',
 			issues: 'Report a problem',
 			sponsor: 'Sponsor',
@@ -262,21 +246,25 @@ export const strings = {
 	},
 } as const;
 
-// From README.md: Clash apps (mihomo core), Xray apps, sing-box apps.
-export const protocolMatrix: [string, boolean, boolean, boolean, boolean?][] = [
+// Which app gets which protocol: the table "Who gets what" in protocols/presets.mdx, the
+// columns Clash apps (mihomo core), Xray apps, sing-box apps. A string names the only apps
+// of that column that get it. The fifth value marks a protocol with one key for all users.
+type Cell = boolean | string;
+export const protocolMatrix: [string, Cell, Cell, Cell, boolean?][] = [
 	['VLESS · REALITY · Vision', true, true, true],
 	['VLESS · REALITY · XHTTP', true, true, false],
 	['VLESS · REALITY · gRPC', true, true, true],
 	['VLESS PQ', true, true, false],
 	['Trojan · REALITY', true, true, true],
+	['VLESS · TLS · WebSocket', true, true, true],
+	['CDN · VLESS · XHTTP', true, true, false],
 	['Hysteria2', true, true, true],
 	['TUIC v5', true, false, true],
-	['AnyTLS', true, false, true],
+	['AnyTLS', true, false, 'Karing'],
 	['TrustTunnel', true, false, false],
 	['ShadowQUIC', true, false, false],
 	['Mieru', true, false, false],
-	['Shadowsocks-2022', true, true, true, true],
+	['Shadowsocks-2022', true, true, true],
 	['Sudoku', true, false, false, true],
 	['Snell', true, false, false, true],
-	['VMess', true, true, true],
 ];
