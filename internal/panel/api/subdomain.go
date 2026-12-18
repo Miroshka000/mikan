@@ -39,7 +39,7 @@ func (h *handlers) registerSubDomain() {
 // prev is the address saved): it is not the panel's own name, and it leads to this server.
 // Checked when it, the panel's domain or the server's address is given; public DNS only when
 // it changes, comes back from an external mikan-sub, or the server's address moves.
-func (h *handlers) checkSubDomain(ctx context.Context, prev, next settings.Address) *huma.ErrorDetail {
+func (h *handlers) checkSubDomain(ctx context.Context, prev, next settings.Address, b *patchSettingsBody) *huma.ErrorDetail {
 	dom := next.SubDomain
 	if dom == "" {
 		if next.SubExternal {
@@ -47,13 +47,34 @@ func (h *handlers) checkSubDomain(ctx context.Context, prev, next settings.Addre
 		}
 		return nil
 	}
-	if strings.EqualFold(dom, next.Domain) {
-		return fieldDetail("body.sub_domain", "sub_domain_panel", nil)
+	if d := subDomainClash(dom, next, b); d != nil {
+		return d
 	}
 	if next.SubExternal || strings.EqualFold(dom, prev.SubDomain) && !prev.SubExternal && !addressMoved(prev, next) {
 		return nil
 	}
 	return h.domainHere(ctx, "body.sub_domain", dom, dnscheck.Own(next.PublicHost))
+}
+
+// subDomainClash refuses the subscriptions' domain dom when next has it as the panel's own
+// name: its domain, or without one its address, which may be a host name. The refusal is at
+// the subscriptions' domain when the request gives it, else at the field the request moved
+// onto it.
+func subDomainClash(dom string, next settings.Address, b *patchSettingsBody) *huma.ErrorDetail {
+	name := settings.FormerName(dom)
+	var field string
+	switch {
+	case name == settings.FormerName(next.Domain):
+		field = "body.domain"
+	case next.Domain == "" && name == settings.FormerName(next.PublicHost):
+		field = addressField(b)
+	default:
+		return nil
+	}
+	if b.SubDomain != nil {
+		return fieldDetail("body.sub_domain", "sub_domain_panel", nil)
+	}
+	return fieldDetail(field, "sub_domain_taken", nil)
 }
 
 func (h *handlers) renewSubCertificate(ctx context.Context, _ *struct{}) (*certificateOutput, error) {
