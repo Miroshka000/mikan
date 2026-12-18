@@ -11,7 +11,8 @@ type Permission struct {
 	Segment Segment
 	// Refs are the addons whose events events.x:read reads (§7.4).
 	Refs []string
-	// Limits are numeric budgets; an unset one is the scope's default.
+	// Limits are numeric budgets. In what a manifest asks an unset one is the default
+	// (WithDefaults); in a grant an unset one allows nothing (§4.6).
 	Limits map[string]int64
 	// Lists are allowlist budgets such as tariffs.
 	Lists map[string][]int64

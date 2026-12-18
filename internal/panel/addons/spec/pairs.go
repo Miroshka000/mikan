@@ -13,9 +13,9 @@ type Pair struct {
 }
 
 // SettingsHost is a host the admin entered in a settings field with x-mikan-egress or
-// x-mikan-links (§3.3): consent covers it along with the field.
+// x-mikan-links, by the field's extension (§3.3): consent covers it along with the field.
 type SettingsHost struct {
-	Field, Extension, Host string
+	Extension, Host string
 }
 
 // settingsChannels are the channels that stand for the hosts of settings fields, by the

@@ -115,9 +115,9 @@ func TestPairsTakeTheSettingsHosts(t *testing.T) {
 		SettingsExtensions: []string{ExtensionEgress, ExtensionLinks}}
 	a := assess(t, g, TierCommunity)
 	hosts := []SettingsHost{
-		{Field: "crm", Extension: ExtensionEgress, Host: "crm.example.com"},
-		{Field: "shop", Extension: ExtensionLinks, Host: "shop.example.com"},
-		{Field: "crm_backup", Extension: ExtensionEgress, Host: "crm.example.com"},
+		{Extension: ExtensionEgress, Host: "crm.example.com"},
+		{Extension: ExtensionLinks, Host: "shop.example.com"},
+		{Extension: ExtensionEgress, Host: "crm.example.com"},
 	}
 	got := Pairs(a, hosts)
 	want := []Channel{{Kind: ChannelEgress, Target: "crm.example.com"}, {Kind: ChannelMessages, Target: "bot:chats"},
