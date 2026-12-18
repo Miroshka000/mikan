@@ -12,7 +12,10 @@
 -- bytes for good, as each publication has a version of its own (§3.2): other bytes of the same
 -- (ref, key, version) are a swapped version and refused. So the sweep keeps a signed manifest
 -- nothing refers to any more, for a rollback to its version (§2.7) to meet; it deletes an
--- unsigned one nothing refers to.
+-- unsigned one nothing refers to. publisher_fp is the one form of a key's fingerprint (§2.3):
+-- SHA256: and the base64 of 32 bytes without padding, whose last character carries no bits
+-- past the 256. revoked_keys[].fp of the catalog and the registry match it by the string, so a
+-- fingerprint of another form (the hex groups of v2) would be one no revocation ever reaches.
 CREATE TABLE addon_manifests (
   sha256       TEXT   PRIMARY KEY,
   body         BYTEA  NOT NULL CHECK (octet_length(body) <= 65536),
@@ -22,6 +25,7 @@ CREATE TABLE addon_manifests (
   publisher_fp TEXT   NOT NULL DEFAULT '',
   created_at   BIGINT NOT NULL,
   CONSTRAINT addon_manifests_sha256 CHECK (sha256 = encode(sha256(body), 'hex')),
+  CONSTRAINT addon_manifests_publisher_fp CHECK (publisher_fp = '' OR publisher_fp ~ '^SHA256:[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]$'),
   CONSTRAINT addon_manifests_signed CHECK ((sig IS NULL) = (publisher_fp = '')),
   CONSTRAINT addon_manifests_unsigned CHECK ((publisher_fp = '') = (ref ~ '^local/'))
 );
@@ -40,7 +44,8 @@ CREATE INDEX addon_manifests_unsigned ON addon_manifests (sha256) WHERE publishe
 -- go of: installing the pair again names its source anew. handle_key is the key of its account
 -- handles acc_… (§4.7), 32 random bytes made with the first handle. A removed installation
 -- keeps its row, the key and its KV 30 days (§9.4), for the same pair (ref, publisher_fp) to
--- take back; then the sweep deletes them.
+-- take back; then the sweep deletes them. publisher_fp has the manifests' one form of a
+-- fingerprint, of protocol 1 and 2 as well: step 10 writes a key of v2 in it, never its hex.
 CREATE TABLE addon_installs (
   iid             TEXT     PRIMARY KEY CHECK (iid ~ '^[a-z0-9-]{1,32}$'),
   ref             TEXT     NOT NULL CHECK (ref ~ '^[^/]+/[^/]+$'),
@@ -61,6 +66,7 @@ CREATE TABLE addon_installs (
   updated_at      BIGINT   NOT NULL,
   removed_at      BIGINT,
   UNIQUE (ref, publisher_fp),
+  CONSTRAINT addon_installs_publisher_fp CHECK (publisher_fp = '' OR publisher_fp ~ '^SHA256:[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]$'),
   -- Deleting a source sets source_id NULL, which this refuses while the installation lives.
   CONSTRAINT addon_installs_source CHECK (CASE WHEN source_kind = 'source' THEN source_id IS NOT NULL OR state = 'removed'
     ELSE source_id IS NULL END),

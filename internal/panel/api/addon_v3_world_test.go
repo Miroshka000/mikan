@@ -34,6 +34,8 @@ const (
 	v3Peer   = "172.30.0.5:40000"
 	v3Other  = "172.30.0.9:40000"
 	v3Node   = 1 // the node every slot of w.online is reported by
+	// v3PublisherFP is the fingerprint of the publisher's key, in the one form of §2.3.
+	v3PublisherFP = "SHA256:PqOVfzoFnkE4HpsV5mo2LZj1EAu570Lcy7azAEQ0FqQ"
 )
 
 var v3Start = time.Unix(1_800_000_000, 0)
@@ -138,8 +140,8 @@ func v3Bootstrap(epoch int) string {
 // and runs it in epoch 1.
 func (w *v3World) install() {
 	w.exec(`INSERT INTO addon_manifests (sha256, body, sig, ref, version, publisher_fp, created_at)
-		VALUES (encode(sha256(convert_to($1, 'UTF8')), 'hex'), convert_to($1, 'UTF8'), decode(repeat('00', 64), 'hex'), $2, '1.4.0', 'SHA256:fp', 1)`,
-		`{"ref": "`+v3Ref+`"}`, v3Ref)
+		VALUES (encode(sha256(convert_to($1, 'UTF8')), 'hex'), convert_to($1, 'UTF8'), decode(repeat('00', 64), 'hex'), $2, '1.4.0', $3, 1)`,
+		`{"ref": "`+v3Ref+`"}`, v3Ref, v3PublisherFP)
 	w.exec(`INSERT INTO addon_installs (iid, ref, publisher_fp, tier, protocol, version, digest, manifest_sha256, source_kind, state, epoch, created_at, updated_at)
 		SELECT $1, ref, publisher_fp, 'community', 3, '1.4.0', $2, sha256, 'registry', 'running', 1, 1, 1 FROM addon_manifests`, v3IID, v3Digest)
 	w.exec(`INSERT INTO addon_grants_v3 (iid, slot, rev, state, digest, manifest_sha256, consent_sha256, approved_at)

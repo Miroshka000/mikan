@@ -43,7 +43,7 @@ func addManifest(t *testing.T, st *store.Store, ref, version string) string {
 	body := manifestBody(ref, version)
 	sum := sha256Hex(body)
 	exec(t, st, `INSERT INTO addon_manifests (sha256, body, sig, ref, version, publisher_fp, created_at)
-		VALUES ($1, $2, $3, $4, $5, 'SHA256:fp', 1) ON CONFLICT DO NOTHING`, sum, body, make([]byte, 64), ref, version)
+		VALUES ($1, $2, $3, $4, $5, $6, 1) ON CONFLICT DO NOTHING`, sum, body, make([]byte, 64), ref, version, publisherFP)
 	return sum
 }
 
@@ -93,8 +93,8 @@ func addInstall(t *testing.T, st *store.Store, iid string, protocol int) {
 	}
 	exec(t, st, `INSERT INTO addon_installs (iid, ref, publisher_fp, tier, protocol, version, digest, state, source_kind,
 			manifest_sha256, epoch, created_at, updated_at)
-		VALUES ($1, $2, 'SHA256:fp', 'community', $3, '1.4.0', 'sha256:build', 'running', 'registry', $4, 1, 1, 1)`,
-		iid, ref, protocol, manifest)
+		VALUES ($1, $2, $3, 'community', $4, '1.4.0', 'sha256:build', 'running', 'registry', $5, 1, 1, 1)`,
+		iid, ref, publisherFP, protocol, manifest)
 }
 
 // addGrant gives iid the grant of its current build, approved in the owner's developer mode
@@ -128,6 +128,10 @@ func addSource(t *testing.T, st *store.Store) int64 {
 
 // devUntil is the end of the developer mode addGrant's grants were approved in.
 const devUntil = 1_900_000_000
+
+// publisherFP is the fingerprint of the publisher acme's key, in the one form of §2.3 (the
+// example of §2.6).
+const publisherFP = "SHA256:PqOVfzoFnkE4HpsV5mo2LZj1EAu570Lcy7azAEQ0FqQ"
 
 func hashOf(token string) string { return secure.SHA256Hex(token) }
 

@@ -33,7 +33,7 @@ func TestSchemaRefusesBadRows(t *testing.T) {
 	exec(t, st, `INSERT INTO admins (id, username, password_hash, created_at) VALUES (1, 'owner', 'x', 1)`)
 	source := addSource(t, st)
 	manifest := addManifest(t, st, "acme/subs", "1.4.0")
-	cases := slices.Concat(installCases(source), trustCases(source), manifestCases(), grantCases(manifest), runtimeCases())
+	cases := slices.Concat(installCases(source), trustCases(source), manifestCases(), fingerprintCases(), grantCases(manifest), runtimeCases())
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			_, err := st.DB.ExecContext(context.Background(), c.query, c.args...)
@@ -92,9 +92,33 @@ func manifestCases() []schemaCase {
 			[]any{sha256Hex(bare), bare}, "addon_manifests_unsigned"},
 		{"a signed manifest of local/", `UPDATE addon_manifests SET ref = 'local/subs'`, nil, "addon_manifests_unsigned"},
 		{"other bytes of a signed version", `INSERT INTO addon_manifests (sha256, body, sig, ref, version, publisher_fp, created_at)
-			VALUES ($1, $2, $3, 'acme/subs', '1.4.0', 'SHA256:fp', 1)`,
-			[]any{sha256Hex([]byte(`{"swapped": true}`)), []byte(`{"swapped": true}`), make([]byte, 64)}, "addon_manifests_signed_version"},
+			VALUES ($1, $2, $3, 'acme/subs', '1.4.0', $4, 1)`,
+			[]any{sha256Hex([]byte(`{"swapped": true}`)), []byte(`{"swapped": true}`), make([]byte, 64), publisherFP}, "addon_manifests_signed_version"},
 	}
+}
+
+// fingerprintCases break the one form of a key's fingerprint (§2.3) in a manifest and in an
+// installation, of protocol 2 as well: a revocation by revoked_keys[].fp matches the string,
+// so another form, the hex groups of v2 above all, would be a key no revocation reaches.
+func fingerprintCases() []schemaCase {
+	var cases []schemaCase
+	for _, bad := range []struct{ what, fp string }{
+		{"hex groups of v2", "ab:cd:ef:01:23:45:67:89"},
+		{"no prefix", publisherFP[len("SHA256:"):]},
+		{"the prefix in lower case", "sha256:" + publisherFP[len("SHA256:"):]},
+		{"padding", publisherFP + "="},
+		{"a character short", publisherFP[:len(publisherFP)-1]},
+		{"a character more", publisherFP + "A"},
+		{"base64url", "SHA256:" + strings.Repeat("-", 42) + "A"},
+		{"bits past the 256", publisherFP[:len(publisherFP)-1] + "R"},
+	} {
+		cases = append(cases,
+			schemaCase{"a manifest's key of " + bad.what, `UPDATE addon_manifests SET publisher_fp = $1`, []any{bad.fp}, "addon_manifests_publisher_fp"},
+			schemaCase{"an installation's key of " + bad.what, `UPDATE addon_installs SET publisher_fp = $1`, []any{bad.fp}, "addon_installs_publisher_fp"},
+			schemaCase{"a key of " + bad.what + " of protocol 2", `UPDATE addon_installs SET publisher_fp = $1, protocol = 2`, []any{bad.fp},
+				"addon_installs_publisher_fp"})
+	}
+	return cases
 }
 
 // grantCases break the grant of the current build; manifest is the one it was approved with.
