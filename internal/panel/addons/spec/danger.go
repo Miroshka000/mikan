@@ -184,7 +184,8 @@ func (a *Assessment) applySelectorCombos(g Grant) {
 	}
 }
 
-// applyDangerCombos runs the rules that lift the grant's level (K1, K3, K4, K5).
+// applyDangerCombos runs the rules that lift the grant's level (K1, K3, K4, K5) and the levels
+// of the permissions they are over.
 func (a *Assessment) applyDangerCombos(g Grant) {
 	for _, c := range Combos {
 		if c.Then.DangerAtLeast == 0 || !a.holds(c, g) {
@@ -192,6 +193,21 @@ func (a *Assessment) applyDangerCombos(g Grant) {
 		}
 		a.Combos = append(a.Combos, c.ID)
 		a.Danger = max(a.Danger, c.Then.DangerAtLeast)
+		a.liftMatched(c, g)
+	}
+}
+
+// liftMatched raises the permissions a rule's conditions name to the rule's level, so a line
+// of the window shows the level of its scope with the rules over it, and a change of the scope
+// asks the password by it (Р10). A rule over secrets or settings lifts the grant alone.
+func (a *Assessment) liftMatched(c Combo, g Grant) {
+	for i := range a.Permissions {
+		ap := &a.Permissions[i]
+		if slices.ContainsFunc(c.When, func(cond Condition) bool {
+			return cond.On == ConditionPermission && matchesPermission(cond, c, *ap, g)
+		}) {
+			ap.Danger = max(ap.Danger, c.Then.DangerAtLeast)
+		}
 	}
 }
 

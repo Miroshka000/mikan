@@ -1,6 +1,7 @@
 package spec
 
 import (
+	"maps"
 	"slices"
 	"testing"
 )
@@ -285,5 +286,45 @@ func TestAssessRefusesAnUnknownContribution(t *testing.T) {
 	g := Grant{Contributes: []string{"bot.everything"}}
 	if _, err := Assess(g, TierCommunity, false); err == nil {
 		t.Error("no error")
+	}
+}
+
+// A permission's level counts the rules over it (K1 over a wide read with pii, K5 over the
+// holder and users:read with pii): it is the threshold of the password when the admin raises
+// that scope (Р10) and the level the window shows on its line. Rules over the grant as a whole
+// (K3, K4) leave the lines alone.
+func TestAssessPermissionLevelsCountTheRulesOverThem(t *testing.T) {
+	cases := []struct {
+		name  string
+		grant Grant
+		want  map[string]Danger
+	}{
+		{name: "K1 over the wide read with pii",
+			grant: Grant{Permissions: []Permission{
+				{Scope: "users:read", Objects: SelectorAll, Fields: []FieldClass{FieldPii}},
+				{Scope: "users:write", Objects: SelectorAll}}},
+			want: map[string]Danger{"users:read": DangerCrit, "users:write": DangerSens}},
+		{name: "K5 over both its scopes",
+			grant: Grant{Permissions: []Permission{{Scope: "bot:holder"}, {Scope: "users:read", Fields: []FieldClass{FieldPii}}, {Scope: "catalog:read"}}},
+			want:  map[string]Danger{"bot:holder": DangerCrit, "users:read": DangerCrit, "catalog:read": DangerLow}},
+		{name: "K3 and K4 lift the grant, not a line",
+			grant: Grant{Permissions: []Permission{{Scope: "catalog:read"}},
+				Secrets: []Secret{{Name: "k", Delivery: DeliveryValue}}, SettingsExtensions: []string{ExtensionLinks}},
+			want: map[string]Danger{"catalog:read": DangerLow}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			a, err := Assess(tc.grant, TierCommunity, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := map[string]Danger{}
+			for _, ap := range a.Permissions {
+				got[ap.Scope] = ap.Danger
+			}
+			if !maps.Equal(got, tc.want) {
+				t.Errorf("got %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
