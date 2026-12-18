@@ -104,7 +104,7 @@ export const strings = {
 			headers: ['Протокол', 'Clash-приложения', 'Happ, v2RayTun', 'Hiddify, Karing'],
 			yes: 'есть',
 			no: 'нет',
-			note: '¹ Один ключ на всех: учёта и лимитов по пользователям на этих протоколах нет.',
+			notes: ['¹ Один ключ на всех: учёта и лимитов по пользователям на этих протоколах нет.', '² Hiddify получает AnyTLS с версии 4.'],
 			more: 'Все протоколы и их настройки',
 			moreHref: docs('ru', 'protocols/presets/'),
 		},
@@ -212,7 +212,7 @@ export const strings = {
 			headers: ['Protocol', 'Clash apps', 'Happ, v2RayTun', 'Hiddify, Karing'],
 			yes: 'yes',
 			no: 'no',
-			note: '¹ One key for all users: no per-user accounting or limits on these.',
+			notes: ['¹ One key for all users: no per-user accounting or limits on these.', '² Hiddify gets AnyTLS from version 4 on.'],
 			more: 'All protocols and their settings',
 			moreHref: docs('en', 'protocols/presets/'),
 		},
@@ -247,10 +247,9 @@ export const strings = {
 } as const;
 
 // Which app gets which protocol: the table "Who gets what" in protocols/presets.mdx, the
-// columns Clash apps (mihomo core), Xray apps, sing-box apps. A string names the only apps
-// of that column that get it. The fifth value marks a protocol with one key for all users.
-type Cell = boolean | string;
-export const protocolMatrix: [string, Cell, Cell, Cell, boolean?][] = [
+// columns Clash apps (mihomo core), Xray apps, sing-box apps. The fifth value is the number
+// of the row's note under the table (protocols.notes): 1 one key for all users, 2 Hiddify 4+.
+export const protocolMatrix: [string, boolean, boolean, boolean, (1 | 2)?][] = [
 	['VLESS · REALITY · Vision', true, true, true],
 	['VLESS · REALITY · XHTTP', true, true, false],
 	['VLESS · REALITY · gRPC', true, true, true],
@@ -260,11 +259,11 @@ export const protocolMatrix: [string, Cell, Cell, Cell, boolean?][] = [
 	['CDN · VLESS · XHTTP', true, true, false],
 	['Hysteria2', true, true, true],
 	['TUIC v5', true, false, true],
-	['AnyTLS', true, false, 'Karing'],
+	['AnyTLS', true, false, true, 2],
 	['TrustTunnel', true, false, false],
 	['ShadowQUIC', true, false, false],
 	['Mieru', true, false, false],
 	['Shadowsocks-2022', true, true, true],
-	['Sudoku', true, false, false, true],
-	['Snell', true, false, false, true],
+	['Sudoku', true, false, false, 1],
+	['Snell', true, false, false, 1],
 ];
