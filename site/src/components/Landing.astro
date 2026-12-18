@@ -139,22 +139,16 @@ const screens = Object.keys(t.screens.items) as Screen[];
 				</thead>
 				<tbody>
 					{
-						protocolMatrix.map(([name, clash, xray, singbox, shared]) => (
+						protocolMatrix.map(([name, clash, xray, singbox, note]) => (
 							<tr>
 								<th scope="row">
 									{name}
-									{shared && <sup>1</sup>}
+									{note && <sup>{note}</sup>}
 								</th>
 								{[clash, xray, singbox].map((ok) => (
 									<td class="c">
-										{typeof ok === 'string' ? (
-											<span class="only">{ok}</span>
-										) : (
-											<>
-												<span class={ok ? 'yes' : 'no'} aria-hidden="true" />
-												<span class="sr-only">{ok ? t.protocols.yes : t.protocols.no}</span>
-											</>
-										)}
+										<span class={ok ? 'yes' : 'no'} aria-hidden="true" />
+										<span class="sr-only">{ok ? t.protocols.yes : t.protocols.no}</span>
 									</td>
 								))}
 							</tr>
@@ -162,7 +156,7 @@ const screens = Object.keys(t.screens.items) as Screen[];
 					}
 				</tbody>
 			</table>
-			<p class="note">{t.protocols.note}</p>
+			<div class="note">{t.protocols.notes.map((n) => <p>{n}</p>)}</div>
 		</div>
 	</section>
 
@@ -734,16 +728,15 @@ const screens = Object.keys(t.screens.items) as Screen[];
 		background: var(--mk-hairline-strong);
 	}
 
-	.only {
-		font-size: 0.8125rem;
-		font-weight: 600;
-		color: var(--mk-accent-text);
-	}
 
 	.note {
 		padding: 0.75rem 1rem;
 		font-size: 0.8125rem;
 		color: var(--mk-muted);
+	}
+
+	.note p + p {
+		margin-top: 0.25rem;
 	}
 
 	.sr-only {
