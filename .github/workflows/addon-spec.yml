@@ -1,0 +1,122 @@
+name: addon-spec
+
+# A tag addon-spec-<version> publishes the addon contract of spec/addons as the signed asset
+# that the marketplace's validators of the catalog and the registry read (§4.5 of the addons
+# v3 spec): addon-spec-<version>.tgz with every YAML file, manifest.schema.json and
+# trust/*.schema.json, and its signature addon-spec-<version>.tgz.sig. While the contract may
+# still change the tags are candidates, addon-spec-3.0-rc.N, and the marketplace pins the
+# current one by sha256; addon-spec-3.0 comes once, with its frozen copy
+# spec/addons/history/3.0, before the catalog v3. spec/addons/cmd/addonspec takes only the
+# contract's own addon-api minor, refuses a candidate of a minor history/ holds and a final
+# asset that is not its frozen copy, and writes the same bytes from the same contract, so the
+# asset can be made again from its tag.
+#
+# The asset is signed as a release's own manifest.json is (release.yml): by the release key,
+# over its bytes as they are, base64 in <asset>.sig, with cmd/mikan-release.
+# RELEASE_SIGNING_KEY is a secret of the environment "release", and only the job that signs
+# names it. The environment lets in a run of a tag its rules list, addon-spec-* next to v*
+# (repository settings), once the maintainer approves it. The contract lives on dev until a
+# release of v3 reaches main, and the final asset comes before the catalog v3, so before any
+# such release: a tag on a commit that is on neither main nor dev stops at the first job,
+# before anything is built or signed. A spec release is never the repository's latest: the
+# installer and the panels read install.sh and manifest.json from releases/latest. Every
+# action is pinned to a commit (the comment is the version it was), and no job takes a cache:
+# one another run wrote could put its files into what is signed.
+on:
+  push:
+    tags: ["addon-spec-*"]
+
+permissions: {}
+
+jobs:
+  guard:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: the tagged commit is on main or dev
+        run: |
+          if ! [[ "$GITHUB_REF_NAME" =~ ^addon-spec-[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$ ]]; then
+            echo "::error::Invalid spec tag: $GITHUB_REF_NAME (want addon-spec-3.0-rc.1, or addon-spec-3.0 when the contract is frozen)"
+            exit 1
+          fi
+          for b in main dev; do
+            git fetch --no-tags origin "$b"
+            if git merge-base --is-ancestor "$GITHUB_SHA" "origin/$b"; then
+              exit 0
+            fi
+          done
+          echo "::error::$GITHUB_REF_NAME is on a commit that is on neither main nor dev"
+          exit 1
+
+  # Built and checked without the key: the job that signs runs nothing of the contract's code.
+  build:
+    needs: guard
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      # The contract passes its own checks and its generated code is current: commits reach
+      # dev without a pull request too.
+      - name: contract checks
+        run: go test ./spec/addons/...
+      - name: asset
+        run: go run ./spec/addons/cmd/addonspec -version "${GITHUB_REF_NAME#addon-spec-}" -out dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: addon-spec
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    # The job that signs: the release key is the environment's secret (see the top).
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: addon-spec
+          path: dist
+      - name: sign
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: go run ./cmd/mikan-release sign -in "dist/$GITHUB_REF_NAME.tgz"
+      - name: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          asset="dist/$GITHUB_REF_NAME.tgz"
+          version="${GITHUB_REF_NAME#addon-spec-}"
+          sum=$(sha256sum "$asset" | cut -d' ' -f1)
+          pre=""
+          case "$version" in *-rc.*) pre="--prerelease" ;; esac
+          {
+            echo "The addon protocol v3 contract at this tag, for the validators of the catalog and the registry: every YAML file of spec/addons, manifest.schema.json and trust/*.schema.json, in their folders."
+            echo
+            echo "- sha256 of $GITHUB_REF_NAME.tgz: $sum"
+            echo "- $GITHUB_REF_NAME.tgz.sig: the Ed25519 signature of the mikan release key over the file's bytes, in base64, as manifest.json.sig of a release"
+            echo "- the same bytes from this tag, with the Go that go.mod names: go run ./spec/addons/cmd/addonspec -version $version"
+          } >"$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" $pre --latest=false --verify-tag --title "addon spec $version" \
+            --notes-file "$RUNNER_TEMP/notes.md" "$asset" "$asset.sig"

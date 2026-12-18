@@ -27,11 +27,12 @@ name: release
 # cache another run wrote could put its files into what the release signs and publishes.
 #
 # RELEASE_SIGNING_KEY is a secret of the GitHub environment "release", and only the jobs that
-# sign name it (publish here, index in goals.yml): the environment takes runs of v* tags and
-# of main alone, each once the maintainer approves it, so a run from another branch, or one
-# nobody approved, never gets the key. The environment, its rules and the secret live in the
-# repository's settings and come before a workflow names them: an environment that does not
-# exist would be made on the fly, with no rule.
+# sign name it (publish here, index in goals.yml, publish in addon-spec.yml): the environment
+# takes runs of v* and addon-spec-* tags and of main alone, each once the maintainer approves
+# it, so a run from another branch, or one nobody approved, never gets the key. The
+# environment, its rules and the secret live in the repository's settings and come before
+# a workflow names them: an environment that does not exist would be made on the fly, with
+# no rule.
 #
 # What stays open: a pre-release tag on dev runs dev's own release.yml, cmd/mikan-release and
 # internal/release, and the key that signs a beta signs the index every channel reads too:
