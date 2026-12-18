@@ -1,0 +1,67 @@
+package spec
+
+import "slices"
+
+// Pair is a pair of the consent window: what a permission reads and every channel the grant
+// can send it out by (§4.2, И6). Objects is the selector as the permission counts (K2).
+type Pair struct {
+	Scope   string
+	Objects Selector
+	Fields  []FieldClass
+	Refs    []string
+	To      []Channel
+}
+
+// SettingsHost is a host the admin entered in a settings field with x-mikan-egress or
+// x-mikan-links (§3.3): consent covers it along with the field.
+type SettingsHost struct {
+	Field, Extension, Host string
+}
+
+// settingsChannels are the channels that stand for the hosts of settings fields, by the
+// extension of the field and with the kind an entered host takes.
+var settingsChannels = map[ChannelKind]struct {
+	extension string
+	kind      ChannelKind
+}{
+	ChannelSettingsEgress: {ExtensionEgress, ChannelEgress},
+	ChannelSettingsLinks:  {ExtensionLinks, ChannelLinks},
+}
+
+// Pairs pair every permission that reads with every channel of the grant: one approved read
+// and one approved channel make a possible leak, so the window shows them together (§15). The
+// hosts the admin entered in settings fields stand for their fields' channel. A grant with no
+// channel has no pairs.
+func Pairs(a Assessment, settingsHosts []SettingsHost) []Pair {
+	to := withSettingsHosts(a.Channels, settingsHosts)
+	if len(to) == 0 {
+		return nil
+	}
+	var out []Pair
+	for _, ap := range a.Permissions {
+		if reads(ap.Scope) {
+			out = append(out, Pair{Scope: ap.Scope, Objects: ap.Objects, Fields: ap.Fields, Refs: ap.Refs, To: slices.Clone(to)})
+		}
+	}
+	return out
+}
+
+// withSettingsHosts puts the hosts the admin entered in place of their fields' channel; a
+// field kind with no host entered yet keeps the channel that stands for it.
+func withSettingsHosts(cs []Channel, hosts []SettingsHost) []Channel {
+	var out channelList
+	for _, c := range cs {
+		sc, ok := settingsChannels[c.Kind]
+		entered := false
+		for _, h := range hosts {
+			if ok && h.Extension == sc.extension {
+				out.add(Channel{Kind: sc.kind, Target: h.Host})
+				entered = true
+			}
+		}
+		if !entered {
+			out.add(c)
+		}
+	}
+	return out
+}

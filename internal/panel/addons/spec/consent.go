@@ -165,9 +165,9 @@ var notSet = Text{Ru: "не заданы", En: "not set"}
 func (r consentRenderer) limitValue(limit ScopeLimit) (string, error) {
 	budget := Budgets[limit.Name]
 	switch budget.Kind {
-	case "allowlist":
+	case budgetAllowlist:
 		return r.listValue(limit.Name), nil
-	case "range":
+	case budgetRange:
 		return r.rangeValue(limit.Name), nil
 	}
 	n, ok := r.perm.Limits[limit.Name]
@@ -191,11 +191,7 @@ func (r consentRenderer) listValue(name string) string {
 	if len(ids) == 0 {
 		return notSet.In(r.lang)
 	}
-	out := make([]string, len(ids))
-	for i, id := range ids {
-		out[i] = strconv.FormatInt(id, 10)
-	}
-	return strings.Join(out, ", ")
+	return strings.Join(idStrings(ids), ", ")
 }
 
 func (r consentRenderer) rangeValue(name string) string {
@@ -205,7 +201,7 @@ func (r consentRenderer) rangeValue(name string) string {
 	}
 	out := make([]string, len(ranges))
 	for i, pr := range ranges {
-		out[i] = fmt.Sprintf("%s %d–%d", pr.Currency, pr.Min, pr.Max)
+		out[i] = rangeText(pr)
 	}
 	return strings.Join(out, "; ")
 }
