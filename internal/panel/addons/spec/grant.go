@@ -95,6 +95,12 @@ func (s Secret) delivery() string {
 	return s.Delivery
 }
 
+// hasHosts says whether the panel sends the secret anywhere: without a host it only verifies
+// signatures (§9.3).
+func (s Secret) hasHosts() bool {
+	return len(s.Hosts) > 0 || len(s.HostSettings) > 0
+}
+
 // PaymentAdapter is what of contributes.payment a consent covers (§8.14): API are the adapter's
 // only egress, Checkout the hosts a pay_url may lead a buyer to, and Capabilities what the
 // panel gives it: telegram_buyer the buyer's Telegram ID, receipt_email the buyer's e-mail

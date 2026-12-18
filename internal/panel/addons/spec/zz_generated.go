@@ -96,7 +96,8 @@ type Combo struct {
 	Then         ComboEffect
 }
 
-// Condition is one condition of a combo; empty lists do not narrow it.
+// Condition is one condition of a combo; empty lists do not narrow it. WithHosts holds a
+// secret to one with a host to be sent to: of its own or of a settings field.
 type Condition struct {
 	On                        ConditionOn
 	Scope                     string
@@ -104,6 +105,7 @@ type Condition struct {
 	FieldsAny                 []FieldClass
 	PredicateUsesSelfWritable bool
 	DeliveryAny               []string
+	WithHosts                 bool
 	ExtensionsAny             []string
 }
 
@@ -824,7 +826,7 @@ var Scopes = map[string]Scope{
 		Consent:    Text{Ru: "Менять имя, теги и папку {objects}: до {changes_per_day} правок в сутки", En: "Change name, tags and folder of {objects}: up to {changes_per_day} changes a day"}},
 }
 
-// Combos are the combination rules K1-K5 of §4.2 in the order of scopes.yaml.
+// Combos are the combination rules of §4.2 and §9.3 in the order of scopes.yaml.
 var Combos = []Combo{
 	{ID: "K1",
 		When: []Condition{
@@ -838,7 +840,7 @@ var Combos = []Combo{
 		Then:         ComboEffect{TreatObjectsAs: SelectorAll}},
 	{ID: "K3",
 		When: []Condition{
-			{On: ConditionSecret, DeliveryAny: []string{"value", "hmac"}}},
+			{On: ConditionSecret, DeliveryAny: []string{"value", "hmac"}, WithHosts: false}},
 		SelfWritable: nil,
 		Then:         ComboEffect{DangerAtLeast: DangerCrit}},
 	{ID: "K4",
@@ -852,6 +854,11 @@ var Combos = []Combo{
 			{On: ConditionPermission, Scope: "users:read", ObjectsAny: nil, FieldsAny: []FieldClass{FieldPii}, PredicateUsesSelfWritable: false}},
 		SelfWritable: nil,
 		Then:         ComboEffect{DangerAtLeast: DangerCrit}},
+	{ID: "K6",
+		When: []Condition{
+			{On: ConditionSecret, DeliveryAny: []string{"ref"}, WithHosts: true}},
+		SelfWritable: nil,
+		Then:         ComboEffect{DangerAtLeast: DangerSens}},
 }
 
 // Budgets are the budgets of §4.6 by name.

@@ -195,8 +195,8 @@ func (a *Assessment) applySelectorCombos(g Grant) {
 	}
 }
 
-// applyDangerCombos runs the rules that lift the grant's level (K1, K3, K4, K5) and the levels
-// of the permissions they are over.
+// applyDangerCombos runs the rules that lift the grant's level (K1, K3–K6) and the levels of
+// the permissions they are over.
 func (a *Assessment) applyDangerCombos(g Grant) {
 	for _, c := range Combos {
 		if c.Then.DangerAtLeast == 0 || !a.holds(c, g) {
@@ -232,7 +232,9 @@ func (a *Assessment) holds(c Combo, g Grant) bool {
 				return matchesPermission(cond, c, ap, g)
 			})
 		case ConditionSecret:
-			ok = slices.ContainsFunc(g.Secrets, func(s Secret) bool { return slices.Contains(cond.DeliveryAny, s.delivery()) })
+			ok = slices.ContainsFunc(g.Secrets, func(s Secret) bool {
+				return slices.Contains(cond.DeliveryAny, s.delivery()) && (!cond.WithHosts || s.hasHosts())
+			})
 		case ConditionSettingsField:
 			ok = anyIn(g.SettingsExtensions, cond.ExtensionsAny)
 		}

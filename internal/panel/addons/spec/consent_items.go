@@ -259,7 +259,7 @@ func SecretLines(g Grant, lang Lang) []SecretLine {
 		switch {
 		case s.delivery() == DeliveryValue:
 			text = fmt.Sprintf(secretByValue.In(lang), s.Name)
-		case len(hosts) == 0:
+		case !s.hasHosts():
 			text = fmt.Sprintf(secretKept.In(lang), s.Name)
 		default:
 			text = fmt.Sprintf(secretByRef.In(lang), joinWithAnd(hosts, lang), s.Name)

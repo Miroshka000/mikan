@@ -32,6 +32,11 @@ combos:
         - {permission: {scope: bot:holder}}
         - {permission: {scope: users:read, fields_any: [pii]}}
     then: {danger: crit}
+  K6:
+    # Секрет по ссылке с хостами даёт аддону любые запросы к ним от имени админа (§9.3).
+    # Без хостов секрет только сверяет подписи (/verify) и уровня не поднимает.
+    when: {secret: {delivery_any: [ref], with_hosts: true}}
+    then: {danger_min: sens}
 
 scopes:
   # ── Подписчики ──────────────────────────────────────────────────────────────
