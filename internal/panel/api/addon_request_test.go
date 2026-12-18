@@ -219,10 +219,15 @@ var unfilledHint = regexp.MustCompile(`(?:^|[^{])\{[a-z_]+\}`)
 
 // call sends a request; headers go in pairs of name and value.
 func call(h http.Handler, method, path, body string, headers ...string) addonAnswer {
-	r := httptest.NewRequest(method, path, strings.NewReader(body))
 	if body != "" {
-		r.Header.Set("Content-Type", "application/json")
+		headers = append([]string{"Content-Type", "application/json"}, headers...)
 	}
+	return send(h, method, path, strings.NewReader(body), headers...)
+}
+
+// send is call with a body of any reader, one that is still being written too.
+func send(h http.Handler, method, path string, body io.Reader, headers ...string) addonAnswer {
+	r := httptest.NewRequest(method, path, body)
 	for i := 0; i+1 < len(headers); i += 2 {
 		r.Header.Set(headers[i], headers[i+1])
 	}

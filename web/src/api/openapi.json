@@ -21953,6 +21953,55 @@
         "x-mikan-addon-only": true
       }
     },
+    "/api/v1/addon/ui/bundle": {
+      "put": {
+        "description": "Только на слушателе аддонов. Тело — tar (ustar или PAX) или tar в gzip до 16 МиБ, его sha256 равен `contributes.ui.bundle` манифеста запущенной сборки. Правила файла — в разделе «Бандл страниц» справочника очереди. Бандл с этим sha256 у панели уже есть — 204, тело не разбирается; `Idempotency-Key` не нужен. Отказы: 413 `body_too_large`; 422 `bundle_invalid` с путём записи или правилом в `errors[0].value`, ничего не записано; 429 `rate_limited` с `Retry-After`, пока идёт другая загрузка этой установки или две загрузки панели.",
+        "operationId": "put-addon-ui-bundle",
+        "requestBody": {
+          "content": {
+            "application/gzip": {
+              "schema": {
+                "contentMediaType": "application/octet-stream",
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "application/x-tar": {
+              "schema": {
+                "contentMediaType": "application/octet-stream",
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "description": "Архив бандла, до 16 МиБ",
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "summary": "Загрузить бандл страниц",
+        "tags": [
+          "addon"
+        ],
+        "x-mikan-addon-only": true
+      }
+    },
     "/api/v1/addons": {
       "get": {
         "operationId": "list-addons",

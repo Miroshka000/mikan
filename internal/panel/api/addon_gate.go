@@ -20,6 +20,12 @@ type AddonGate struct {
 	// Tx is the panel's store.Tx: the short transactions of the idempotency key and the
 	// budget before the action and of the kept answer after it.
 	Tx func(ctx context.Context, fn func(q *db.Queries) error) error
+	// UIBundles keeps the bundles of the addons' pages (§8.6); nil: the panel runs without a
+	// data directory and takes none.
+	UIBundles UIBundleStore
+
+	// uploads are the bundles read now (put-addon-ui-bundle).
+	uploads uploadSlots
 
 	// inFlight are the (installation, key) pairs whose action runs now: a second request with
 	// the same key answers idempotency_in_progress rather than running the action twice. The

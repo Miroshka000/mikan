@@ -1,0 +1,248 @@
+package api
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io"
+	"io/fs"
+	"net/http"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/Miroshka000/mikan/sdk/addon-go/uibundle"
+
+	"mikan/internal/panel/addons/v3auth/v3store"
+	"mikan/internal/panel/auth"
+)
+
+// uiEntry is one entry of a bundle a test builds: a regular file, or a symlink to link.
+type uiEntry struct{ name, body, link string }
+
+// uiTar is a PAX tar of entries.
+func uiTar(t *testing.T, entries ...uiEntry) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	w := tar.NewWriter(&b)
+	for _, e := range entries {
+		h := &tar.Header{Name: e.name, Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(len(e.body)), Format: tar.FormatPAX}
+		if e.link != "" {
+			h.Typeflag, h.Linkname, h.Size = tar.TypeSymlink, e.link, 0
+		}
+		if err := w.WriteHeader(h); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write([]byte(e.body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+func uiGzip(t *testing.T, b []byte) []byte {
+	t.Helper()
+	var out bytes.Buffer
+	z := gzip.NewWriter(&out)
+	if _, err := z.Write(b); err != nil {
+		t.Fatal(err)
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes()
+}
+
+// uiPage is the page a bundle cannot go without.
+var uiPage = uiEntry{name: uibundle.Entry, body: "<!doctype html><script src=./app.js></script>"}
+
+// bundleSum is the sha256 of a body in the form contributes.ui.bundle takes.
+func bundleSum(b []byte) string {
+	s := sha256.Sum256(b)
+	return "sha256:" + hex.EncodeToString(s[:])
+}
+
+// upload puts body as the installation's bundle on the addon listener.
+func (w *v3World) upload(body io.Reader) addonAnswer {
+	return send(w.via(v3Peer, true), http.MethodPut, uiBundlePath, body, "Authorization", bearerAccess+w.token)
+}
+
+// manifestBundle is the bundle the manifest of the running build names; "" for none.
+func (w *v3World) manifestBundle(bundle string) {
+	w.exec(`UPDATE addon_grants_v3 SET ui_bundle = $2 WHERE iid = $1`, v3IID, bundle)
+}
+
+// stored is what the panel keeps of bundles: rows of the index and files on disk.
+func (w *v3World) stored() (rows int64, files []string) {
+	w.t.Helper()
+	rows = w.count(`SELECT (SELECT count(*) FROM addon_ui_bundles) + (SELECT count(*) FROM addon_ui_files)`)
+	entries, err := os.ReadDir(w.uiDir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		w.t.Fatal(err)
+	}
+	for _, e := range entries {
+		files = append(files, e.Name())
+	}
+	return rows, files
+}
+
+// The bundle the manifest names goes in once: the panel has it then, its files on disk by
+// the sha256 of their contents, and a repeat answers 204 with not a byte of its body read.
+func TestAddonUIBundleUpload(t *testing.T) {
+	w := newV3World(t)
+	app := uiEntry{name: "assets/app.js", body: "app()"}
+	body := uiGzip(t, uiTar(t, uiPage, app))
+	w.manifestBundle(bundleSum(body))
+	expect(t, "the upload", w.upload(bytes.NewReader(body)), http.StatusNoContent, "")
+	have, err := v3store.NewUIBundles(w.st, w.uiDir, w.now).Have(context.Background(), v3IID, bundleSum(body))
+	if err != nil || !have {
+		t.Fatalf("after the upload: have %t, %v", have, err)
+	}
+	if rows, files := w.stored(); rows != 3 || len(files) != 2 {
+		t.Fatalf("stored %d rows and files %v, want a bundle of two files", rows, files)
+	}
+	expect(t, "a repeat, unread", w.upload(strings.NewReader("no tar at all")), http.StatusNoContent, "")
+}
+
+// A bundle that breaks a rule is refused whole, by the entry at fault or the rule, and nothing
+// of it is written: no index, no file. So is a bundle of rules kept but not the manifest's.
+func TestAddonUIBundleRefusals(t *testing.T) {
+	w := newV3World(t)
+	bomb := uiGzip(t, uiTar(t, uiPage, uiEntry{name: "big.txt", body: strings.Repeat("0", uibundle.UnpackedMax)}))
+	for name, c := range map[string]struct {
+		body  []byte
+		value string
+	}{
+		"a path out of the bundle":    {uiTar(t, uiPage, uiEntry{name: "../www/index.html", body: "x"}), "../www/index.html"},
+		"a symlink":                   {uiTar(t, uiPage, uiEntry{name: "app.js", link: "/etc/passwd"}), "app.js"},
+		"a gzip past 32 MiB unpacked": {bomb, "size"},
+		"no entry":                    {uiTar(t, uiEntry{name: "app.js", body: "x"}), uibundle.Entry},
+	} {
+		w.manifestBundle(bundleSum(c.body))
+		got := w.upload(bytes.NewReader(c.body))
+		expect(t, name, got, http.StatusUnprocessableEntity, "bundle_invalid")
+		if got.value != c.value {
+			t.Errorf("%s: value %q, want %q", name, got.value, c.value)
+		}
+	}
+	w.manifestBundle("sha256:" + strings.Repeat("0", 64))
+	got := w.upload(bytes.NewReader(uiTar(t, uiPage)))
+	expect(t, "another sha256", got, http.StatusUnprocessableEntity, "bundle_invalid")
+	if got.value != bundleOtherSHA256 {
+		t.Errorf("another sha256: value %q", got.value)
+	}
+	if rows, files := w.stored(); rows != 0 || len(files) != 0 {
+		t.Fatalf("after the refusals: %d rows, files %v", rows, files)
+	}
+}
+
+// A body of 16 MiB and a byte is 413 body_too_large, one of 16 MiB is taken; a build whose
+// manifest has no pages uploads nothing (422, manifest).
+func TestAddonUIBundleBounds(t *testing.T) {
+	w := newV3World(t)
+	over := append(uiTar(t, uiPage), make([]byte, uibundle.BodyMax)...)[:uibundle.BodyMax+1]
+	w.manifestBundle(bundleSum(over))
+	expect(t, "16 MiB and a byte", w.upload(bytes.NewReader(over)), http.StatusRequestEntityTooLarge, "body_too_large")
+	w.manifestBundle("")
+	got := w.upload(bytes.NewReader(uiTar(t, uiPage)))
+	expect(t, "no pages", got, http.StatusUnprocessableEntity, "bundle_invalid")
+	if got.value != bundleNoManifest {
+		t.Errorf("no pages: value %q", got.value)
+	}
+	if rows, files := w.stored(); rows != 0 || len(files) != 0 {
+		t.Fatalf("after the refusals: %d rows, files %v", rows, files)
+	}
+	whole := over[:uibundle.BodyMax]
+	w.manifestBundle(bundleSum(whole))
+	expect(t, "16 MiB", w.upload(bytes.NewReader(whole)), http.StatusNoContent, "")
+}
+
+// An installation uploads one bundle at a time: a second one while the first is read is 429
+// rate_limited with Retry-After, and the first goes on to the end.
+func TestAddonUIBundleOneUploadAtATime(t *testing.T) {
+	w := newV3World(t)
+	body := uiTar(t, uiPage)
+	w.manifestBundle(bundleSum(body))
+	pr, pw := io.Pipe()
+	t.Cleanup(func() { _ = pr.Close() }) // a write left waiting by a failure returns
+	first := make(chan addonAnswer, 1)
+	go func() { first <- w.upload(pr) }()
+	// The write returns once the handler reads the body: it holds its slot from then on. An
+	// answer before that would leave the write waiting for good.
+	written := make(chan error, 1)
+	go func() {
+		_, err := pw.Write(body[:512])
+		written <- err
+	}()
+	select {
+	case err := <-written:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case got := <-first:
+		t.Fatalf("the first upload answered before it read its body: %d %s", got.status, got.body)
+	}
+	second := w.upload(bytes.NewReader(body))
+	expect(t, "a second upload", second, http.StatusTooManyRequests, "rate_limited")
+	if second.retryAfter == "" || second.value != uploadsLimit {
+		t.Errorf("a second upload: Retry-After %q, value %q", second.retryAfter, second.value)
+	}
+	if _, err := pw.Write(body[512:]); err != nil {
+		t.Fatal(err)
+	}
+	if err := pw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, "the first upload", <-first, http.StatusNoContent, "")
+}
+
+// The panel reads two bundles at once, and an installation's one: a slot given back is free.
+func TestUploadSlots(t *testing.T) {
+	var u uploadSlots
+	releaseA, ok := u.take("a")
+	if !ok {
+		t.Fatal("the first upload found no slot")
+	}
+	if _, ok := u.take("a"); ok {
+		t.Fatal("a second upload of one installation took a slot")
+	}
+	releaseB, ok := u.take("b")
+	if !ok {
+		t.Fatal("another installation found no slot")
+	}
+	if _, ok := u.take("c"); ok {
+		t.Fatal("a third upload at once took a slot")
+	}
+	releaseA()
+	releaseC, ok := u.take("c")
+	if !ok {
+		t.Fatal("no slot after one was given back")
+	}
+	releaseB()
+	releaseC()
+}
+
+// The upload is the addon listener's alone, whoever calls on the main one, and a build whose
+// grant is suspended uploads nothing.
+func TestAddonUIBundleListenerAndGrant(t *testing.T) {
+	w := newV3World(t)
+	body := uiTar(t, uiPage)
+	w.manifestBundle(bundleSum(body))
+	main := w.via(v3Peer, false)
+	expect(t, "the addon's token on the main listener", send(main, http.MethodPut, uiBundlePath, bytes.NewReader(body),
+		"Authorization", bearerAccess+w.token), http.StatusUnauthorized, "wrong_listener")
+	expect(t, "the admin on the main listener", send(main, http.MethodPut, uiBundlePath, bytes.NewReader(body),
+		"Cookie", auth.CookieName+"="+w.cookie, "X-CSRF-Token", w.csrf), http.StatusUnauthorized, "wrong_listener")
+	w.exec(`UPDATE addon_grants_v3 SET state = 'suspended', suspend_reason = 'admin', suspended_at = 1 WHERE iid = $1`, v3IID)
+	expect(t, "a suspended grant", w.upload(bytes.NewReader(body)), http.StatusForbidden, "grant_suspended")
+	if rows, files := w.stored(); rows != 0 || len(files) != 0 {
+		t.Fatalf("after the refusals: %d rows, files %v", rows, files)
+	}
+}

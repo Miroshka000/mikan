@@ -42,6 +42,9 @@ type Principal struct {
 	Segments map[string]Segment
 	// ContactsWindow is how far back a contact opens the account (§4.1, contacts.window_days).
 	ContactsWindow time.Duration
+	// UIBundle is the sha256:… of the bundle of pages the manifest approved for this build
+	// names, the one it uploads (§8.6); "" without pages.
+	UIBundle string
 	// OwnerAdminID is the admin who approved the grant: the one told of exhausted budgets and
 	// whose developer mode DevMode is. It is never the request's session (sessionOf stays zero).
 	OwnerAdminID int64

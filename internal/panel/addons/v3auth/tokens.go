@@ -195,6 +195,7 @@ func principalOf(inst Install, via Credential, now time.Time) Principal {
 		DevMode: now.Before(g.DevUntil), Digest: inst.RunningDigest, GrantRev: g.Rev, Grant: g.Permissions, Allowlists: g.Allowlists,
 		Segments: g.Segments, ContactsWindow: time.Duration(g.ContactsWindowDays) * 24 * time.Hour,
 		OwnerAdminID: g.ApprovedBy, Via: via,
+		UIBundle: g.UIBundle,
 	}
 }
 

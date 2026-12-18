@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -21,6 +22,10 @@ const addonAPIPrefix = "/api/v1/"
 
 // addonListenerShutdown is how long the requests in flight get when the panel stops.
 const addonListenerShutdown = 5 * time.Second
+
+// addonUIDir is the folder of the files of the addons' page bundles in the data directory
+// (§8.6: data/panel/addons/v3/ui on the host), each by the sha256 of its contents.
+const addonUIDir = "addons/v3/ui"
 
 // addonListener serves the API's handler to addons on addr: the very handlers of /api/v1,
 // with the request marked so that the API's middleware takes the addon's branch. A browser's
@@ -98,5 +103,9 @@ func (w *wiring) addonsV3() {
 	w.deps.AddonGate = &api.AddonGate{
 		Tokens: w.p.AddonTokens, Limits: limiter, Objects: objects,
 		Idempotency: v3store.Idempotency{}, Budgets: v3store.Budgets{}, Tx: st.Tx,
+	}
+	if w.o.DataDir != "" {
+		w.p.addonUI = v3store.NewUIBundles(st, filepath.Join(w.o.DataDir, addonUIDir), now)
+		w.deps.AddonGate.UIBundles = w.p.addonUI
 	}
 }
