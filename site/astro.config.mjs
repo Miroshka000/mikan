@@ -26,7 +26,7 @@ export default defineConfig({
 		starlight({
 			title: 'mikan',
 			description:
-				'VPN-панель на ядре mihomo: установка одной командой, ноды и каскады, Telegram-бот с оплатой. Свободная, GPL-3.0.',
+				'VPN-панель на собственном ядре Citrus: ставится одной командой, сама уходит от блокировок, клиенты продлевают подписку в Telegram. Свободная, GPL-3.0.',
 			logo: { src: './src/assets/logo.webp', alt: '' },
 			favicon: '/favicon.png',
 			defaultLocale: 'root',

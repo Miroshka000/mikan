@@ -2,8 +2,7 @@
 import { Image } from 'astro:assets';
 import { Code } from '@astrojs/starlight/components';
 import mandarin from '../assets/mandarin.webp';
-import Goals from './Goals.astro';
-import goals from '../../../.github/goals.json';
+import lime from '../assets/citrus.webp';
 import { installCommand, links, protocolMatrix, strings, type Lang, type Screen } from '../landing';
 
 interface Props {
@@ -20,25 +19,11 @@ const shots = import.meta.glob<{ default: ImageMetadata }>('../../../.github/ass
 });
 const shot = (name: string) => shots[`../../../.github/assets/screens/${lang}/${name}.webp`].default;
 const screens = Object.keys(t.screens.items) as Screen[];
-// The goals still collecting money: a badge in the hero and a strip right under it.
-const collecting = goals.items.filter((g) => g.status === 'open').length;
 ---
 
 <div class="landing not-content">
 	<section class="hero" aria-labelledby="hero-title">
 		<div class="hero-copy">
-			{
-				collecting > 0 ? (
-					<a class="funding-badge" href="#funding-title">
-						<span class="dot" aria-hidden="true" />
-						{t.funding.badge}
-						<b>{collecting}</b>
-						<svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14">
-							<path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
-						</svg>
-					</a>
-				) : null
-			}
 			<h1 id="hero-title">{t.hero.title}</h1>
 			<p class="lead">{t.hero.lead}</p>
 			<div class="install">
@@ -59,21 +44,6 @@ const collecting = goals.items.filter((g) => g.status === 'open').length;
 			<span class="shade" aria-hidden="true"></span>
 		</div>
 	</section>
-
-	{
-		collecting > 0 ? (
-			<section class="block funding" aria-labelledby="funding-title">
-				<header class="block-head funding-head">
-					<div>
-						<h2 id="funding-title">{t.funding.title}</h2>
-						<p>{t.funding.lead}</p>
-					</div>
-					<a class="more" href={docs('support/')}>{t.funding.all}</a>
-				</header>
-				<Goals lang={lang} compact />
-			</section>
-		) : null
-	}
 
 	<section class="block" aria-labelledby="screens-title">
 		<header class="block-head">
@@ -129,6 +99,31 @@ const collecting = goals.items.filter((g) => g.status === 'open').length;
 		</ul>
 	</section>
 
+	<section class="block core" aria-labelledby="core-title">
+		<div class="core-copy">
+			<p class="core-label">{t.core.label}</p>
+			<h2 id="core-title">{t.core.title}</h2>
+			<p class="core-lead">{t.core.lead}</p>
+			<dl class="core-points">
+				{
+					t.core.points.map(([term, text]) => (
+						<div>
+							<dt>{term}</dt>
+							<dd>{text}</dd>
+						</div>
+					))
+				}
+			</dl>
+			<div class="actions">
+				<a class="btn btn-lime" href={docs('start/citrus/')}>{t.core.more}</a>
+				<a class="btn btn-core-ghost" href={links.citrusSite}>{t.core.site}</a>
+			</div>
+		</div>
+		<div class="core-art">
+			<Image src={lime} alt={t.core.art} widths={[240, 360, 480, 720]} sizes="(min-width: 60rem) 340px, 220px" loading="lazy" class="lime" />
+		</div>
+	</section>
+
 	<section class="block split" aria-labelledby="protocols-title">
 		<header class="block-head">
 			<h2 id="protocols-title">{t.protocols.title}</h2>
@@ -152,8 +147,14 @@ const collecting = goals.items.filter((g) => g.status === 'open').length;
 								</th>
 								{[clash, xray, singbox].map((ok) => (
 									<td class="c">
-										<span class={ok ? 'yes' : 'no'} aria-hidden="true" />
-										<span class="sr-only">{ok ? t.protocols.yes : t.protocols.no}</span>
+										{typeof ok === 'string' ? (
+											<span class="only">{ok}</span>
+										) : (
+											<>
+												<span class={ok ? 'yes' : 'no'} aria-hidden="true" />
+												<span class="sr-only">{ok ? t.protocols.yes : t.protocols.no}</span>
+											</>
+										)}
 									</td>
 								))}
 							</tr>
@@ -187,14 +188,6 @@ const collecting = goals.items.filter((g) => g.status === 'open').length;
 				<a class="btn btn-ghost" href={links.github}>{t.cta.github}</a>
 			</div>
 		</div>
-		<aside class="sponsor" aria-labelledby="sponsor-title">
-			<h3 id="sponsor-title">{t.cta.sponsorTitle}</h3>
-			<p>{t.cta.sponsorText}</p>
-			<div class="actions">
-				<a class="btn btn-accent" href={links.sponsor}>{t.cta.sponsor}</a>
-				<a class="btn btn-ghost" href={docs('support/')}>{t.cta.goals}</a>
-			</div>
-		</aside>
 	</section>
 </div>
 
@@ -351,15 +344,6 @@ const collecting = goals.items.filter((g) => g.status === 'open').length;
 		border-color: color-mix(in srgb, var(--mk-accent) 60%, transparent);
 	}
 
-	.btn-accent {
-		background: var(--mk-accent);
-		color: #1b1006;
-	}
-
-	.btn-accent:hover {
-		background: color-mix(in srgb, var(--mk-accent) 88%, #fff);
-	}
-
 	@media (min-width: 50rem) {
 		.hero {
 			grid-template-columns: minmax(0, 1fr) auto;
@@ -402,74 +386,6 @@ const collecting = goals.items.filter((g) => g.status === 'open').length;
 
 	.more:hover {
 		text-decoration-color: currentColor;
-	}
-
-	/* ---------- funding ---------- */
-
-	.funding-badge {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.5rem;
-		margin-bottom: 1.25rem;
-		padding: 0.375rem 0.75rem 0.375rem 0.625rem;
-		border-radius: 999px;
-		background: var(--mk-accent-soft);
-		border: 1px solid color-mix(in srgb, var(--mk-accent) 30%, transparent);
-		color: var(--mk-accent-text);
-		font-size: 0.875rem;
-		font-weight: 600;
-		text-decoration: none;
-		transition: border-color 0.2s var(--mk-ease);
-	}
-
-	.funding-badge:hover {
-		border-color: var(--mk-accent);
-	}
-
-	.funding-badge:focus-visible {
-		outline: 2px solid var(--mk-accent);
-		outline-offset: 2px;
-	}
-
-	.funding-badge b {
-		display: inline-grid;
-		place-items: center;
-		min-width: 1.25rem;
-		height: 1.25rem;
-		padding: 0 0.25rem;
-		border-radius: 999px;
-		background: var(--mk-orange);
-		color: var(--mk-on-orange);
-		font-size: 0.75rem;
-	}
-
-	.funding-badge .dot {
-		width: 0.5rem;
-		height: 0.5rem;
-		border-radius: 50%;
-		background: var(--mk-orange);
-	}
-
-	.funding-head {
-		max-width: none;
-		display: flex;
-		flex-wrap: wrap;
-		align-items: flex-end;
-		justify-content: space-between;
-		gap: 0.5rem 2rem;
-	}
-
-	.funding-head > div {
-		max-width: 40rem;
-	}
-
-	.funding-head .more {
-		margin-top: 0;
-	}
-
-	/* The strip comes right after the hero: closer than the other blocks. */
-	.funding {
-		margin-top: calc(var(--gap) * 0.6);
 	}
 
 	/* ---------- screenshots ---------- */
@@ -609,6 +525,131 @@ const collecting = goals.items.filter((g) => g.status === 'open').length;
 		line-height: 1.6;
 	}
 
+	/* ---------- the core ---------- */
+
+	/* The navy of the lime picture, in both themes: the picture sits on it without an edge. */
+	.core {
+		--core-bg: #01183a;
+		--core-ink: #f4f7fb;
+		--core-text: #c3cde2;
+		--core-lime: #cde45f;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: 1.5rem 3rem;
+		align-items: center;
+		padding: clamp(1.75rem, 1rem + 3vw, 3.5rem);
+		border-radius: var(--mk-radius-lg);
+		background: var(--core-bg);
+		color: var(--core-text);
+	}
+
+	:global([data-theme='dark']) .core {
+		box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+	}
+
+	.landing .core h2 {
+		color: var(--core-ink);
+	}
+
+	.core-label {
+		margin-bottom: 0.75rem !important;
+		font-size: 0.8125rem;
+		font-weight: 650;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+		color: var(--core-lime);
+	}
+
+	.core-lead {
+		margin-top: 1rem !important;
+		max-width: 40rem;
+		font-size: 1.0625rem;
+		line-height: 1.6;
+	}
+
+	.core-points {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+		gap: 1.25rem 2rem;
+		margin: 1.75rem 0 0;
+	}
+
+	.core-points dt {
+		display: flex;
+		align-items: flex-start;
+		gap: 0.5rem;
+		font-weight: 650;
+		color: var(--core-ink);
+	}
+
+	/* On the first line of a title that wraps. */
+	.core-points dt::before {
+		content: '';
+		flex: none;
+		width: 0.5rem;
+		height: 0.5rem;
+		margin-top: 0.5lh;
+		translate: 0 -50%;
+		border-radius: 50%;
+		background: var(--core-lime);
+	}
+
+	.core-points dd {
+		margin: 0.375rem 0 0;
+		font-size: 0.9375rem;
+		line-height: 1.6;
+	}
+
+	.btn-lime {
+		background: var(--core-lime);
+		color: #13200a;
+	}
+
+	.btn-lime:hover {
+		background: color-mix(in srgb, var(--core-lime) 86%, #fff);
+	}
+
+	.btn-core-ghost {
+		border: 1px solid rgba(255, 255, 255, 0.24);
+		color: var(--core-ink);
+	}
+
+	.btn-core-ghost:hover {
+		border-color: rgba(255, 255, 255, 0.5);
+	}
+
+	.core :is(.btn-lime, .btn-core-ghost):focus-visible {
+		outline: 2px solid var(--core-lime);
+		outline-offset: 2px;
+	}
+
+	.core-art {
+		order: -1;
+		justify-self: start;
+		width: 200px;
+	}
+
+	/* The painting's own navy fades into the block at the edges. */
+	.lime {
+		display: block;
+		width: 100%;
+		height: auto;
+		mask-image: linear-gradient(to right, transparent, #000 11%, #000 89%, transparent),
+			linear-gradient(to bottom, transparent, #000 7%, #000 86%, transparent);
+		mask-composite: intersect;
+	}
+
+	@media (min-width: 60rem) {
+		.core {
+			grid-template-columns: minmax(0, 1fr) 340px;
+		}
+		.core-art {
+			order: 0;
+			width: 340px;
+			justify-self: end;
+		}
+	}
+
 	/* ---------- protocol matrix ---------- */
 
 	.split {
@@ -693,6 +734,12 @@ const collecting = goals.items.filter((g) => g.status === 'open').length;
 		background: var(--mk-hairline-strong);
 	}
 
+	.only {
+		font-size: 0.8125rem;
+		font-weight: 600;
+		color: var(--mk-accent-text);
+	}
+
 	.note {
 		padding: 0.75rem 1rem;
 		font-size: 0.8125rem;
@@ -758,36 +805,13 @@ const collecting = goals.items.filter((g) => g.status === 'open').length;
 		border-top: 1px solid var(--mk-hairline);
 	}
 
+	.cta-main {
+		max-width: 46rem;
+	}
+
 	.cta-main p {
 		margin: 0.75rem 0 1.25rem;
-		max-width: 34rem;
+		max-width: 36rem;
 		font-size: 1.0625rem;
-	}
-
-	.sponsor {
-		padding: 1.5rem;
-		border-radius: var(--mk-radius-lg);
-		background: var(--mk-accent-soft);
-		border: 1px solid color-mix(in srgb, var(--mk-accent) 25%, transparent);
-		align-self: start;
-	}
-
-	.sponsor h3 {
-		margin: 0;
-		font-size: 1.125rem;
-		font-weight: 650;
-		color: var(--mk-ink);
-	}
-
-	.sponsor p {
-		margin: 0.5rem 0 1.25rem;
-		font-size: 0.9375rem;
-	}
-
-	@media (min-width: 60rem) {
-		.cta {
-			grid-template-columns: minmax(0, 1fr) 20rem;
-			gap: 4rem;
-		}
 	}
 </style>
