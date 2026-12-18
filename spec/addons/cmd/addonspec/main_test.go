@@ -28,7 +28,7 @@ func TestTwoRunsWriteTheSameBytes(t *testing.T) {
 	var assets [][]byte
 	for range 2 {
 		out := t.TempDir()
-		written, err := run(version, out, t.TempDir())
+		written, err := run(version, out, specHistory(t))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -56,7 +56,7 @@ func TestTwoRunsWriteTheSameBytes(t *testing.T) {
 // A version is the contract's own addon-api minor, with -rc.N while history/ does not hold
 // that minor; anything else is refused before anything is written.
 func TestVersionIsTheContractsMinor(t *testing.T) {
-	minor, history := contractMinor(t), t.TempDir()
+	minor, history := contractMinor(t), specHistory(t)
 	for _, v := range []string{minor + "-rc.1", minor + "-rc.12"} {
 		if err := checkVersion(v, minor, history); err != nil {
 			t.Errorf("%s: %v", v, err)
@@ -83,7 +83,7 @@ func TestVersionIsTheContractsMinor(t *testing.T) {
 // which must hold the files of the contract and only them, and that minor takes no more
 // candidates.
 func TestFinalVersionIsItsSnapshot(t *testing.T) {
-	minor, history := contractMinor(t), t.TempDir()
+	minor, history := contractMinor(t), specHistory(t)
 	snapshot := filepath.Join(history, minor)
 	copyContract(t, snapshot)
 	if _, err := run(minor, t.TempDir(), history); err != nil {
@@ -105,6 +105,39 @@ func TestFinalVersionIsItsSnapshot(t *testing.T) {
 			t.Errorf("%s: the final asset accepted", name)
 		}
 	}
+}
+
+// A history folder outside spec/addons, as the default path reads from another directory (this
+// test runs in the package's), is refused rather than taken for one without released minors:
+// there a candidate of a released minor would pass.
+func TestHistoryOutsideSpecAddonsIsRefused(t *testing.T) {
+	minor := contractMinor(t)
+	elsewhere := filepath.Join(t.TempDir(), "history")
+	copyContract(t, filepath.Join(elsewhere, minor))
+	for _, history := range []string{historyDir, elsewhere, filepath.Join(t.TempDir(), "spec", "addons", "history")} {
+		out := t.TempDir()
+		if _, err := run(minor+"-rc.2", out, history); err == nil || !strings.Contains(err.Error(), "repository root") {
+			t.Errorf("-history %s: %v, want a refusal", history, err)
+		}
+		if written, _ := os.ReadDir(out); len(written) != 0 {
+			t.Errorf("-history %s wrote %v", history, written)
+		}
+	}
+}
+
+// specHistory is history/ of a fresh spec/addons that holds features.yaml and no released
+// minor.
+func specHistory(t *testing.T) string {
+	t.Helper()
+	spec := t.TempDir()
+	features, err := os.ReadFile(filepath.Join("..", "..", featuresFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(spec, featuresFile), features, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(spec, "history")
 }
 
 // copyContract makes dir a fresh snapshot of the contract, as the release PR of a minor does.

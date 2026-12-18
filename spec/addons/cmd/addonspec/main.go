@@ -7,8 +7,9 @@
 //
 // The version is the contract's addon-api minor (features.yaml): 3.0-rc.N while the
 // contract may still change, then 3.0 once, together with its frozen copy
-// spec/addons/history/3.0. .github/workflows/addon-spec.yml runs it on a tag
-// addon-spec-<version>, then signs and publishes what it writes.
+// spec/addons/history/3.0. Run it from the repository root, where -history points by default.
+// .github/workflows/addon-spec.yml runs it on a tag addon-spec-<version>, then signs and
+// publishes what it writes.
 package main
 
 import (
@@ -24,8 +25,14 @@ import (
 	addonspec "mikan/spec/addons"
 )
 
-// historyDir holds the released contracts, one folder a minor, seen from the repository root.
-const historyDir = "spec/addons/history"
+const (
+	// historyDir holds the released contracts, one folder a minor, seen from the repository
+	// root.
+	historyDir = "spec/addons/history"
+	// featuresFile names the contract's minor. It sits next to history/ in spec/addons, so a
+	// history folder without it is not the contract's.
+	featuresFile = "features.yaml"
+)
 
 // versionPattern is a version of the asset: an addon-api minor, with -rc.N before its freeze.
 var versionPattern = regexp.MustCompile(`^([0-9]+\.[0-9]+)(-rc\.[1-9][0-9]*)?$`)
@@ -33,7 +40,7 @@ var versionPattern = regexp.MustCompile(`^([0-9]+\.[0-9]+)(-rc\.[1-9][0-9]*)?$`)
 func main() {
 	version := flag.String("version", "", "the asset's version: 3.0-rc.N before the contract is frozen, 3.0 with history/3.0")
 	out := flag.String("out", "dist", "directory of addon-spec-<version>.tgz")
-	history := flag.String("history", historyDir, "the released contracts, one folder a minor")
+	history := flag.String("history", historyDir, "the released contracts, one folder a minor, in spec/addons")
 	flag.Parse()
 	written, err := run(*version, *out, *history)
 	if err != nil {
@@ -77,11 +84,10 @@ func checkVersion(version, addonAPI, history string) error {
 		return fmt.Errorf("-version %s: the contract is addon-api %s (features.yaml)", version, addonAPI)
 	}
 	snapshot := filepath.Join(history, minor)
-	_, err := os.Stat(snapshot)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	released, err := isReleased(history, snapshot)
+	if err != nil {
 		return err
 	}
-	released := err == nil
 	switch {
 	case candidate && released:
 		return fmt.Errorf("-version %s: %s is released (%s), its candidates come before it", version, minor, snapshot)
@@ -94,4 +100,19 @@ func checkVersion(version, addonAPI, history string) error {
 		return fmt.Errorf("%s: %w", snapshot, err)
 	}
 	return nil
+}
+
+// isReleased says whether history holds snapshot. A missing snapshot reads as a minor not
+// released yet, so history must be the folder in spec/addons, next to features.yaml: looked
+// for anywhere else, from another directory or by a wrong -history, every minor would read as
+// not released and a candidate of a released one would pass.
+func isReleased(history, snapshot string) (bool, error) {
+	if _, err := os.Stat(filepath.Join(filepath.Dir(history), featuresFile)); err != nil {
+		return false, fmt.Errorf("-history %s is not the history/ of spec/addons, no %s next to it (%w): run from the repository root", history, featuresFile, err)
+	}
+	_, err := os.Stat(snapshot)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
 }
