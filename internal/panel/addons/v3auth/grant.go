@@ -97,11 +97,20 @@ func checkSegments(segments map[string]Segment) error {
 	return nil
 }
 
-// suspendRank orders the reasons by what lifts them (§4.9): the admin (1), a new approval
-// in developer mode (2), an update to a version neither revoked nor below min_safe_version (3),
-// removal alone (4).
-var suspendRank = map[SuspendReason]int{
-	SuspendAdmin: 1, SuspendEmergencyStop: 1, SuspendDevMode: 2, SuspendOutdated: 3, SuspendRevoked: 3, SuspendKeyRevoked: 4,
+// What lifts a suspension (§4.9), from the easiest: the admin himself, a new approval of the
+// build (in developer mode), an update to a version neither revoked nor below
+// min_safe_version, removal alone. What lifts a reason is all the rules of reasons go by.
+const (
+	liftedByAdmin = iota + 1
+	liftedByApproval
+	liftedByUpdate
+	liftedByRemoval
+)
+
+// liftedBy is what lifts each reason of grant_suspended.
+var liftedBy = map[SuspendReason]int{
+	SuspendAdmin: liftedByAdmin, SuspendEmergencyStop: liftedByAdmin, SuspendDevMode: liftedByApproval,
+	SuspendOutdated: liftedByUpdate, SuspendRevoked: liftedByUpdate, SuspendKeyRevoked: liftedByRemoval,
 }
 
 // Known: r is a value of grant_suspended in errors.yaml, which the addon reads in
@@ -113,20 +122,20 @@ func (r SuspendReason) Known() bool {
 
 // Resumable: the admin lifts the suspension himself (§4.9).
 func (r SuspendReason) Resumable() bool {
-	return r == SuspendAdmin || r == SuspendEmergencyStop
+	return liftedBy[r] == liftedByAdmin
 }
 
 // Replaces are the reasons a suspension for r takes the place of: those no harder to lift. A
 // grant keeps the reason harder to lift, so a suspension the admin could lift never hides a
 // revocation or the end of developer mode.
 func (r SuspendReason) Replaces() []SuspendReason {
-	rank, ok := suspendRank[r]
+	lift, ok := liftedBy[r]
 	if !ok {
 		return nil
 	}
 	var replaced []SuspendReason
-	for reason, other := range suspendRank {
-		if other <= rank {
+	for reason, other := range liftedBy {
+		if other <= lift {
 			replaced = append(replaced, reason)
 		}
 	}
@@ -139,13 +148,11 @@ func (r SuspendReason) Replaces() []SuspendReason {
 // again in current lifts what the admin or the end of developer mode suspended, but not a
 // version revoked or outdated, which an update to a safe one lifts.
 func (r SuspendReason) ApprovalLifts(slot GrantSlot) bool {
-	switch r {
-	case SuspendKeyRevoked:
-		return false
-	case SuspendRevoked, SuspendOutdated:
-		return slot == SlotNext
+	lift, ok := liftedBy[r]
+	if slot == SlotNext {
+		return ok && lift <= liftedByUpdate
 	}
-	return true
+	return ok && lift <= liftedByApproval
 }
 
 // InstallState is the state a suspension for r puts the installation in (§11.4): revoked by the
@@ -173,11 +180,16 @@ func (g GrantRecord) DevOver(now time.Time) bool {
 	return !g.DevUntil.IsZero() && !now.Before(g.DevUntil)
 }
 
-// HandshakeGrant is the slot the build that runs takes at its handshake (§11.5): next when it
-// is that build's, the slot the requests go by (Grant) otherwise. So an update of the very
-// image that runs takes over at the handshake as well.
+// RunsNext: the host runs the build of the approved update in next, the very image of the
+// build before included (§11.5). Its handshake makes next current.
+func (inst Install) RunsNext() bool {
+	return inst.Next != nil && inst.Next.Digest == inst.RunningDigest
+}
+
+// HandshakeGrant is the slot the build that runs takes at its handshake: next when it runs
+// that build, the slot the requests go by (Grant) otherwise.
 func (inst Install) HandshakeGrant() *GrantRecord {
-	if inst.Next != nil && inst.Next.Digest == inst.RunningDigest {
+	if inst.RunsNext() {
 		return inst.Next
 	}
 	return inst.Grant

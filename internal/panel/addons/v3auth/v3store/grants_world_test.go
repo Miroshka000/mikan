@@ -4,8 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
-	"net/http"
 	"strings"
 	"sync"
 	"testing"
@@ -217,24 +215,4 @@ func (r *hookRecorder) got() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return append([]string(nil), r.calls...)
-}
-
-// wantRefusal fails unless err is the refusal code with its status.
-func wantRefusal(t *testing.T, err error, status int, code addonauth.Code) {
-	t.Helper()
-	var p *v3auth.Problem
-	if !errors.As(err, &p) || p.Status != status || p.Detail != string(code) {
-		t.Fatalf("got %v, want %d %s", err, status, code)
-	}
-}
-
-// wantSuspended fails unless err is 403 grant_suspended with reason in errors[0].value.
-func wantSuspended(t *testing.T, err error, reason v3auth.SuspendReason) {
-	t.Helper()
-	wantRefusal(t, err, http.StatusForbidden, addonauth.CodeGrantSuspended)
-	var p *v3auth.Problem
-	errors.As(err, &p)
-	if len(p.Errors) != 1 || p.Errors[0].Value != string(reason) {
-		t.Fatalf("errors %+v, want the reason %s", p.Errors, reason)
-	}
 }

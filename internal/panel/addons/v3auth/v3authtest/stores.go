@@ -111,7 +111,7 @@ func (s *Installs) Exchange(_ context.Context, _ *db.Queries, inst v3auth.Instal
 	if err := v3auth.CheckHandshake(fresh, now); err != nil {
 		return v3auth.Install{}, err
 	}
-	if fresh.Next != nil && fresh.HandshakeGrant() == fresh.Next {
+	if fresh.RunsNext() {
 		current := *fresh.Next
 		current.Slot = v3auth.SlotCurrent
 		fresh.Grant, fresh.Next, fresh.State = &current, nil, v3auth.InstallRunning

@@ -74,15 +74,8 @@ func (s *Grants) Approve(ctx context.Context, q *db.Queries, a v3auth.Approval) 
 			return 0, err
 		}
 	}
-	action := "addon.approved"
-	if !a.Grant.DevUntil.IsZero() {
-		action = "addon.approved_in_dev_mode" // each approval in developer mode a line of its own (§2.8)
-	}
 	details := map[string]any{"slot": a.Slot, "rev": rev, "digest": a.Grant.Digest, "consent_sha256": a.Grant.ConsentSHA256}
-	if !a.Grant.DevUntil.IsZero() {
-		details["dev_until"] = a.Grant.DevUntil.Unix()
-	}
-	return rev, writeAudit(ctx, q, now, a.By, action, a.IID, details)
+	return rev, writeAudit(ctx, q, now, a.By, approvalAction("addon.approved", a.Grant.DevUntil, details), a.IID, details)
 }
 
 // Narrow makes the grant of the build that runs the narrower c, and an approved update's with
@@ -134,12 +127,18 @@ func (s *Grants) Raise(ctx context.Context, q *db.Queries, iid string, c v3auth.
 	if err != nil {
 		return 0, err
 	}
-	action := "addon.grant_raised"
-	if !c.DevUntil.IsZero() {
-		action = "addon.grant_raised_in_dev_mode"
-	}
 	details := map[string]any{"rev": rev, "consent_sha256": current.ConsentSHA256, "denied_optional": current.DeniedOptional}
-	return rev, writeAudit(ctx, q, now, c.By, action, iid, details)
+	return rev, writeAudit(ctx, q, now, c.By, approvalAction("addon.grant_raised", c.DevUntil, details), iid, details)
+}
+
+// approvalAction is the action of the line of an approval: one in the owner's developer mode,
+// which ends at devUntil, is an action of its own (§2.8), with the end among its details.
+func approvalAction(action string, devUntil time.Time, details map[string]any) string {
+	if devUntil.IsZero() {
+		return action
+	}
+	details["dev_until"] = devUntil.Unix()
+	return action + "_in_dev_mode"
 }
 
 // AfterCommit runs what follows a suspension, a stop or a removal of iid once the caller's

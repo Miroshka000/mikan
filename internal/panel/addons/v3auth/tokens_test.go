@@ -81,29 +81,6 @@ func (f *fixture) grant(change func(*v3auth.GrantRecord)) {
 	})
 }
 
-// wantProblem fails unless err is the refusal code with its status.
-func wantProblem(t *testing.T, err error, status int, code addonauth.Code) {
-	t.Helper()
-	var p *v3auth.Problem
-	if !errors.As(err, &p) {
-		t.Fatalf("got %v, want the refusal %s", err, code)
-	}
-	if p.Status != status || p.Detail != string(code) {
-		t.Fatalf("got %d %s, want %d %s", p.Status, p.Detail, status, code)
-	}
-}
-
-// wantSuspended fails unless err is 403 grant_suspended with reason in errors[0].value.
-func wantSuspended(t *testing.T, err error, reason v3auth.SuspendReason) {
-	t.Helper()
-	wantProblem(t, err, http.StatusForbidden, addonauth.CodeGrantSuspended)
-	var p *v3auth.Problem
-	errors.As(err, &p)
-	if len(p.Errors) != 1 || p.Errors[0].Location != "reason" || p.Errors[0].Value != string(reason) {
-		t.Fatalf("errors %+v, want the reason %s", p.Errors, reason)
-	}
-}
-
 func TestExchangeIssuesATokenOfTheInstallation(t *testing.T) {
 	f := newFixture(t)
 	s := f.session(t)
@@ -180,9 +157,9 @@ func TestDevModeOverRefuses(t *testing.T) {
 				g.Permissions = addonauth.Grant{"bot:holder": {}}
 			})
 			_, err := f.svc.Exchange(context.Background(), bootstrap, addonAddr)
-			wantSuspended(t, err, v3auth.SuspendDevMode)
+			v3authtest.WantSuspended(t, err, v3auth.SuspendDevMode)
 			_, err = f.svc.AuthenticateBot(context.Background(), botToken, addonAddr)
-			wantSuspended(t, err, v3auth.SuspendDevMode)
+			v3authtest.WantSuspended(t, err, v3auth.SuspendDevMode)
 		})
 	}
 }
@@ -200,7 +177,7 @@ func TestDevModeEndsUnderALiveToken(t *testing.T) {
 		t.Fatalf("a second before dev_until: %+v, %v", p, err)
 	}
 	f.now = f.now.Add(time.Second)
-	wantSuspended(t, f.authenticate(s.Token), v3auth.SuspendDevMode)
+	v3authtest.WantSuspended(t, f.authenticate(s.Token), v3auth.SuspendDevMode)
 }
 
 // An IPv4 peer of a dual-stack socket comes as ::ffff:a.b.c.d: it is the same address.
@@ -265,7 +242,7 @@ func TestExchangeRefusals(t *testing.T) {
 				tt.setup(f)
 			}
 			_, err := f.svc.Exchange(context.Background(), tt.bootstrap, tt.peer)
-			wantProblem(t, err, tt.status, tt.code)
+			v3authtest.WantRefusal(t, err, tt.status, tt.code)
 		})
 	}
 }
@@ -280,8 +257,8 @@ func TestSuspensionNamesItsReason(t *testing.T) {
 			s := f.session(t)
 			f.grant(func(g *v3auth.GrantRecord) { g.State, g.Reason = v3auth.GrantSuspended, reason })
 			_, err := f.svc.Exchange(context.Background(), bootstrap, addonAddr)
-			wantSuspended(t, err, reason)
-			wantSuspended(t, f.authenticate(s.Token), reason)
+			v3authtest.WantSuspended(t, err, reason)
+			v3authtest.WantSuspended(t, f.authenticate(s.Token), reason)
 		})
 	}
 	f := newFixture(t)
@@ -289,7 +266,7 @@ func TestSuspensionNamesItsReason(t *testing.T) {
 		i.Next = &v3auth.GrantRecord{Slot: v3auth.SlotNext, State: v3auth.GrantSuspended, Reason: v3auth.SuspendRevoked, Digest: testDigest}
 	})
 	_, err := f.svc.Exchange(context.Background(), bootstrap, addonAddr)
-	wantSuspended(t, err, v3auth.SuspendRevoked)
+	v3authtest.WantSuspended(t, err, v3auth.SuspendRevoked)
 }
 
 // The handshake of an update's build makes its grant current (§11.5): the session's principal
@@ -315,7 +292,7 @@ func TestExchangeIsRateLimited(t *testing.T) {
 	f := newFixture(t)
 	f.limiter.Deny(1500 * time.Millisecond)
 	_, err := f.svc.Exchange(context.Background(), bootstrap, addonAddr)
-	wantProblem(t, err, http.StatusTooManyRequests, addonauth.CodeRateLimited)
+	v3authtest.WantRefusal(t, err, http.StatusTooManyRequests, addonauth.CodeRateLimited)
 	var he huma.HeadersError
 	if !errors.As(err, &he) || he.GetHeaders().Get("Retry-After") != "2" {
 		t.Errorf("Retry-After of %v, want 2", err)
@@ -367,7 +344,7 @@ func TestAuthenticateRefusals(t *testing.T) {
 				tt.change(f)
 			}
 			_, err := f.svc.Authenticate(context.Background(), s.Token, tt.peer)
-			wantProblem(t, err, tt.status, tt.code)
+			v3authtest.WantRefusal(t, err, tt.status, tt.code)
 		})
 	}
 }
@@ -377,7 +354,7 @@ func TestAuthenticateRefusesWhatWasNeverIssued(t *testing.T) {
 	f.session(t)
 	for _, token := range []string{"", "mat_", secret(v3auth.AccessPrefix, 'Q'), bootstrap, secret(v3auth.AccessPrefix, '*'),
 		secret(v3auth.AccessPrefix, 'Q') + "Q", "mk_" + strings.Repeat("Q", v3auth.TokenChars)} {
-		wantProblem(t, f.authenticate(token), 401, addonauth.CodeUnauthorized)
+		v3authtest.WantRefusal(t, f.authenticate(token), 401, addonauth.CodeUnauthorized)
 	}
 }
 
@@ -387,7 +364,7 @@ func TestThirdTokenPushesOutTheFirst(t *testing.T) {
 	first := f.session(t)
 	second := f.session(t)
 	third := f.session(t)
-	wantProblem(t, f.authenticate(first.Token), 401, addonauth.CodeUnauthorized)
+	v3authtest.WantRefusal(t, f.authenticate(first.Token), 401, addonauth.CodeUnauthorized)
 	for _, s := range []v3auth.Session{second, third} {
 		if err := f.authenticate(s.Token); err != nil {
 			t.Errorf("a live token is refused: %v", err)
@@ -436,10 +413,10 @@ func TestInteraction(t *testing.T) {
 	}
 	for _, token := range []string{"", "itx_short", theirs, secret(v3auth.InteractionPrefix, 'U')} {
 		_, err := f.svc.Interaction(context.Background(), p, token)
-		wantProblem(t, err, 403, addonauth.CodeInteractionRequired)
+		v3authtest.WantRefusal(t, err, 403, addonauth.CodeInteractionRequired)
 	}
 	_, err = f.svc.Interaction(context.Background(), p, expired)
-	wantProblem(t, err, 403, addonauth.CodeInteractionExpired)
+	v3authtest.WantRefusal(t, err, 403, addonauth.CodeInteractionExpired)
 }
 
 func TestAuthenticateBot(t *testing.T) {
@@ -451,10 +428,10 @@ func TestAuthenticateBot(t *testing.T) {
 	}
 	for _, token := range []string{secret(v3auth.BotTokenMarker, 'T'), "12a" + secret(v3auth.BotTokenMarker, 'T'), "1" + secret(v3auth.BotTokenMarker, 'U'), bootstrap} {
 		_, err := f.svc.AuthenticateBot(context.Background(), token, addonAddr)
-		wantProblem(t, err, 401, addonauth.CodeUnauthorized)
+		v3authtest.WantRefusal(t, err, 401, addonauth.CodeUnauthorized)
 	}
 	_, err = f.svc.AuthenticateBot(context.Background(), botToken, strangerAddr)
-	wantProblem(t, err, 401, addonauth.CodeUnauthorized)
+	v3authtest.WantRefusal(t, err, 401, addonauth.CodeUnauthorized)
 }
 
 func TestAuthenticateBotRefusals(t *testing.T) {
@@ -482,7 +459,7 @@ func TestAuthenticateBotRefusals(t *testing.T) {
 			f := newFixture(t)
 			tt.change(f)
 			_, err := f.svc.AuthenticateBot(context.Background(), botToken, addonAddr)
-			wantProblem(t, err, tt.status, tt.code)
+			v3authtest.WantRefusal(t, err, tt.status, tt.code)
 		})
 	}
 }

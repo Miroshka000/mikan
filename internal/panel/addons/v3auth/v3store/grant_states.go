@@ -30,14 +30,14 @@ func (s *Grants) Suspend(ctx context.Context, q *db.Queries, iid string, reason 
 	if slots.current == nil {
 		return 0, v3auth.ErrNotFound
 	}
-	now := s.now()
+	now, replaces := s.now(), reason.Replaces()
 	_, err = q.SuspendAddonGrant(ctx, db.SuspendAddonGrantParams{Iid: iid, Reason: string(reason), At: now.Unix(),
-		SuspendedBy: nullID(by), Replaces: reasonNames(reason.Replaces())})
+		SuspendedBy: nullID(by), Replaces: reasonNames(replaces)})
 	if err != nil {
 		return 0, fmt.Errorf("v3store: suspend the grant of %q: %w", iid, err)
 	}
 	kept := reason
-	if cur := slots.current; cur.State == v3auth.GrantSuspended && !slices.Contains(reason.Replaces(), cur.Reason) {
+	if cur := slots.current; cur.State == v3auth.GrantSuspended && !slices.Contains(replaces, cur.Reason) {
 		kept = cur.Reason
 	}
 	if err := setState(ctx, q, iid, kept.InstallState(), string(kept), now); err != nil {
@@ -164,7 +164,7 @@ func (s *Grants) Exchange(ctx context.Context, q *db.Queries, inst v3auth.Instal
 	if err := v3auth.CheckHandshake(fresh, now); err != nil {
 		return v3auth.Install{}, err
 	}
-	if fresh.Next != nil && fresh.HandshakeGrant() == fresh.Next {
+	if fresh.RunsNext() {
 		return s.makeNextCurrent(ctx, q, fresh, now)
 	}
 	if fresh.State == v3auth.InstallInstalling {

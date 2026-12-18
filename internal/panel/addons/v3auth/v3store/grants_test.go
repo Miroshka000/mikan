@@ -12,6 +12,7 @@ import (
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 
 	"mikan/internal/panel/addons/v3auth"
+	"mikan/internal/panel/addons/v3auth/v3authtest"
 	"mikan/internal/panel/store/db"
 )
 
@@ -32,9 +33,9 @@ func TestSuspendRefusesTheNextRequest(t *testing.T) {
 		t.Fatalf("dropped %d tokens, want 1", tokens)
 	}
 	_, err := w.authenticate(s.Token)
-	wantRefusal(t, err, http.StatusUnauthorized, addonauth.CodeUnauthorized)
+	v3authtest.WantRefusal(t, err, http.StatusUnauthorized, addonauth.CodeUnauthorized)
 	_, err = w.handshake(1)
-	wantSuspended(t, err, v3auth.SuspendAdmin)
+	v3authtest.WantSuspended(t, err, v3auth.SuspendAdmin)
 	for _, table := range []string{"addon_tokens", "addon_interactions"} {
 		if n := countRows(t, w.st, `SELECT count(*) FROM `+table+` WHERE iid = $1`, worldIID); n != 0 {
 			t.Errorf("%d rows of %s", n, table)
@@ -83,7 +84,7 @@ func TestSuspendKeepsTheReasonHarderToLift(t *testing.T) {
 		t.Fatalf("after the key: %+v", g)
 	}
 	_, err := w.handshake(1)
-	wantSuspended(t, err, v3auth.SuspendKeyRevoked)
+	v3authtest.WantSuspended(t, err, v3auth.SuspendKeyRevoked)
 }
 
 // The admin resumes what he suspended himself, and nothing else (§4.9): the host starts the
@@ -248,7 +249,7 @@ func TestUpdateTakesOverAtItsHandshake(t *testing.T) {
 	}
 	w.run(2, "sha256:next")
 	_, err := w.authenticate(old.Token)
-	wantRefusal(t, err, http.StatusConflict, addonauth.CodeEpochStale)
+	v3authtest.WantRefusal(t, err, http.StatusConflict, addonauth.CodeEpochStale)
 	s := w.session(2)
 	if s.Principal.Version != "1.5.0" || s.Principal.GrantRev != 2 || s.Principal.Digest != "sha256:next" {
 		t.Fatalf("the new build's session %+v", s.Principal)
@@ -269,7 +270,7 @@ func TestUpdateTakesOverAtItsHandshake(t *testing.T) {
 	}
 	w.run(3, "sha256:other")
 	_, err = w.handshake(3)
-	wantRefusal(t, err, http.StatusForbidden, addonauth.CodeGrantDigest)
+	v3authtest.WantRefusal(t, err, http.StatusForbidden, addonauth.CodeGrantDigest)
 }
 
 // An update of the very image that runs takes over at the next handshake too: the slot next
@@ -308,9 +309,9 @@ func TestDevUntilEndsTheGrant(t *testing.T) {
 	}
 	w.wait(v3auth.AccessTTL / 2)
 	_, err := w.authenticate(s.Token)
-	wantSuspended(t, err, v3auth.SuspendDevMode)
+	v3authtest.WantSuspended(t, err, v3auth.SuspendDevMode)
 	_, err = w.handshake(1)
-	wantSuspended(t, err, v3auth.SuspendDevMode)
+	v3authtest.WantSuspended(t, err, v3auth.SuspendDevMode)
 }
 
 // A stop leaves the grant active and takes the tokens away; nothing of the installation gets
@@ -330,9 +331,9 @@ func TestStopAndStart(t *testing.T) {
 		t.Fatalf("after the stop: %s (%s), %+v", state, reason, w.slots())
 	}
 	_, err := w.authenticate(s.Token)
-	wantRefusal(t, err, http.StatusUnauthorized, addonauth.CodeUnauthorized)
+	v3authtest.WantRefusal(t, err, http.StatusUnauthorized, addonauth.CodeUnauthorized)
 	_, err = w.handshake(1)
-	wantRefusal(t, err, http.StatusUnauthorized, addonauth.CodeBootstrapInvalid)
+	v3authtest.WantRefusal(t, err, http.StatusUnauthorized, addonauth.CodeBootstrapInvalid)
 	err = w.tx(func(q *db.Queries) error {
 		_, err := w.grants.Stop(context.Background(), q, worldIID, 1)
 		return err
@@ -405,7 +406,7 @@ func TestRemove(t *testing.T) {
 		t.Errorf("audit %s", action)
 	}
 	_, err := w.handshake(1)
-	wantRefusal(t, err, http.StatusForbidden, addonauth.CodeNotApproved)
+	v3authtest.WantRefusal(t, err, http.StatusForbidden, addonauth.CodeNotApproved)
 	err = w.tx(func(q *db.Queries) error {
 		_, err := w.grants.Suspend(context.Background(), q, worldIID, v3auth.SuspendAdmin, 1)
 		return err

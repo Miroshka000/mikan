@@ -118,11 +118,8 @@ func (s *Tokens) Authenticate(ctx context.Context, token string, peer netip.Addr
 		return Principal{}, refuse(addonauth.CodeUnauthorized)
 	}
 	now := s.now()
-	if err := checkLive(inst, rec.Epoch, rec.Digest, now); err != nil {
+	if err := checkLive(inst, rec.Epoch, rec.Digest, now, addonauth.CodeUnauthorized); err != nil {
 		return Principal{}, err
-	}
-	if inst.State.Halted() {
-		return Principal{}, refuse(addonauth.CodeUnauthorized)
 	}
 	return principalOf(inst, CredentialAccess, now), nil
 }
@@ -161,11 +158,8 @@ func (s *Tokens) AuthenticateBot(ctx context.Context, token string, peer netip.A
 		return Principal{}, refuse(addonauth.CodeUnauthorized)
 	}
 	now := s.now()
-	if err := checkLive(inst, inst.CredentialEpoch, inst.RunningDigest, now); err != nil {
+	if err := checkLive(inst, inst.CredentialEpoch, inst.RunningDigest, now, addonauth.CodeUnauthorized); err != nil {
 		return Principal{}, err
-	}
-	if inst.State.Halted() {
-		return Principal{}, refuse(addonauth.CodeUnauthorized)
 	}
 	if _, holder := inst.Grant.Permissions[botHolderScope]; !holder {
 		return Principal{}, refuse(addonauth.CodeScopeDenied)
@@ -195,24 +189,20 @@ func (s *Tokens) Interaction(ctx context.Context, p Principal, token string) (In
 
 // CheckHandshake holds a handshake with the installation's bootstrap at now, before the
 // transaction that issues its token and in it: as checkLive does, with the slot the build that
-// runs takes at its handshake (HandshakeGrant), and a halted installation's bootstrap is no
-// good (401 bootstrap_invalid), as the host drops it with the container (§11.4).
+// runs takes at its handshake (HandshakeGrant), and a halted installation's bootstrap answers
+// 401 bootstrap_invalid.
 func CheckHandshake(inst Install, now time.Time) error {
 	inst.Grant = inst.HandshakeGrant()
-	if err := checkLive(inst, inst.CredentialEpoch, inst.RunningDigest, now); err != nil {
-		return err
-	}
-	if inst.State.Halted() {
-		return refuse(addonauth.CodeBootstrapInvalid)
-	}
-	return nil
+	return checkLive(inst, inst.CredentialEpoch, inst.RunningDigest, now, addonauth.CodeBootstrapInvalid)
 }
 
 // checkLive holds a credential of epoch issued for digest to the installation as it runs
 // now and to its grant at now: the epoch and the build first (409, the addon starts over),
 // then the grant (403, the admin has to act): none, suspended with its reason in
-// errors[0].value, past the developer mode it was approved in, or for another build.
-func checkLive(inst Install, epoch int64, digest string, now time.Time) error {
+// errors[0].value, past the developer mode it was approved in, or for another build. Last, a
+// stopped or removed installation's credential answers halted (401): the host drops its
+// credentials with the container (§11.4), and one issued as the stop committed opens nothing.
+func checkLive(inst Install, epoch int64, digest string, now time.Time, halted addonauth.Code) error {
 	if epoch != inst.Epoch || digest != inst.RunningDigest {
 		return refuse(addonauth.CodeEpochStale)
 	}
@@ -226,6 +216,8 @@ func checkLive(inst Install, epoch int64, digest string, now time.Time) error {
 		return refuse(addonauth.CodeGrantSuspended).WithValue(string(SuspendDevMode))
 	case g.Digest != inst.RunningDigest:
 		return refuse(addonauth.CodeGrantDigest)
+	case inst.State.Halted():
+		return refuse(halted)
 	}
 	return nil
 }
