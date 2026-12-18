@@ -130,8 +130,11 @@ func addSource(t *testing.T, st *store.Store) int64 {
 const devUntil = 1_900_000_000
 
 // publisherFP is the fingerprint of the publisher acme's key, in the one form of §2.3 (the
-// example of §2.6).
-const publisherFP = "SHA256:PqOVfzoFnkE4HpsV5mo2LZj1EAu570Lcy7azAEQ0FqQ"
+// example of §2.6); otherFP is another key of the same namespace.
+const (
+	publisherFP = "SHA256:PqOVfzoFnkE4HpsV5mo2LZj1EAu570Lcy7azAEQ0FqQ"
+	otherFP     = "SHA256:giszrYfBSKCiClunzV68qmjTahjnqtFlVUkD9SyoJ1c"
+)
 
 func hashOf(token string) string { return secure.SHA256Hex(token) }
 

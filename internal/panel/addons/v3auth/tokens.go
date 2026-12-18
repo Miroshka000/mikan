@@ -18,6 +18,7 @@ import (
 
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/secure"
+	"mikan/internal/panel/store/db"
 )
 
 // botHolderScope is the scope the holder's bot token works with (§5.1, §8.2).
@@ -32,6 +33,7 @@ const tokenBytes = 32
 // next request (§4.9, §5.2).
 type Tokens struct {
 	installs     InstallStore
+	handshake    Handshake
 	tokens       TokenStore
 	interactions InteractionStore
 	limiter      RateLimiter
@@ -40,13 +42,17 @@ type Tokens struct {
 
 var _ TokenService = (*Tokens)(nil)
 
-// NewTokens is the TokenService over the stores; now is the panel's clock.
-func NewTokens(installs InstallStore, tokens TokenStore, interactions InteractionStore, limiter RateLimiter, now func() time.Time) *Tokens {
-	return &Tokens{installs: installs, tokens: tokens, interactions: interactions, limiter: limiter, now: now}
+// NewTokens is the TokenService over the stores; handshake is the grant's side of a
+// handshake, in the transaction that issues its token, and now is the panel's clock.
+func NewTokens(installs InstallStore, handshake Handshake, tokens TokenStore, interactions InteractionStore, limiter RateLimiter,
+	now func() time.Time) *Tokens {
+	return &Tokens{installs: installs, handshake: handshake, tokens: tokens, interactions: interactions, limiter: limiter, now: now}
 }
 
 // Exchange implements TokenService. The rate of sessions is counted only once the bootstrap
-// and the address are the installation's: a stranger cannot spend its allowance.
+// and the address are the installation's: a stranger cannot spend its allowance. The checks
+// before the transaction refuse without opening one; the handshake checks the installation
+// again in it, under the lock of its row, and makes the build that runs current (§11.5).
 func (s *Tokens) Exchange(ctx context.Context, bootstrap string, peer netip.Addr) (Session, error) {
 	hash, ok := credentialHash(bootstrap, BootstrapPrefix)
 	if !ok {
@@ -63,16 +69,37 @@ func (s *Tokens) Exchange(ctx context.Context, bootstrap string, peer netip.Addr
 	if limit, wait := s.limiter.AllowSession(inst.IID, now); limit != "" {
 		return Session{}, rateLimited(limit, wait)
 	}
-	if err := checkLive(inst, inst.CredentialEpoch, inst.RunningDigest); err != nil {
+	if err := CheckHandshake(inst, now); err != nil {
 		return Session{}, err
 	}
 	token := AccessPrefix + newSecret()
 	rec := AccessRecord{Hash: secure.SHA256Hex(token), IID: inst.IID, Epoch: inst.Epoch, Digest: inst.RunningDigest,
 		Addr: peer.Unmap(), CreatedAt: now, ExpiresAt: now.Add(AccessTTL)}
-	if err := s.tokens.IssueAccess(ctx, rec, LiveAccessPerEpoch); err != nil {
-		return Session{}, fmt.Errorf("v3auth: issue an access token of %s: %w", inst.IID, err)
+	// The transaction may run again on a conflict: each run starts from the installation read
+	// before it.
+	var exchanged Install
+	err = s.tokens.IssueAccess(ctx, rec, LiveAccessPerEpoch, func(q *db.Queries) error {
+		var err error
+		exchanged, err = s.handshake.Exchange(ctx, q, inst, now)
+		return err
+	})
+	if err != nil {
+		return Session{}, handshakeFailure(err, inst.IID)
 	}
-	return Session{Token: token, ExpiresAt: rec.ExpiresAt, Principal: principalOf(inst, CredentialAccess, now)}, nil
+	return Session{Token: token, ExpiresAt: rec.ExpiresAt, Principal: principalOf(exchanged, CredentialAccess, now)}, nil
+}
+
+// handshakeFailure is the refusal the handshake's transaction came back with, as it is, or
+// the panel's own error.
+func handshakeFailure(err error, iid string) error {
+	var p *Problem
+	switch {
+	case errors.As(err, &p):
+		return p
+	case errors.Is(err, ErrNotFound):
+		return refuse(addonauth.CodeBootstrapInvalid)
+	}
+	return fmt.Errorf("v3auth: issue an access token of %s: %w", iid, err)
 }
 
 // Authenticate implements TokenService.
@@ -90,10 +117,14 @@ func (s *Tokens) Authenticate(ctx context.Context, token string, peer netip.Addr
 	if !sameAddr(peer, inst.Addr) || !sameAddr(peer, rec.Addr) {
 		return Principal{}, refuse(addonauth.CodeUnauthorized)
 	}
-	if err := checkLive(inst, rec.Epoch, rec.Digest); err != nil {
+	now := s.now()
+	if err := checkLive(inst, rec.Epoch, rec.Digest, now); err != nil {
 		return Principal{}, err
 	}
-	return principalOf(inst, CredentialAccess, s.now()), nil
+	if inst.State.Halted() {
+		return Principal{}, refuse(addonauth.CodeUnauthorized)
+	}
+	return principalOf(inst, CredentialAccess, now), nil
 }
 
 // liveAccess is the stored mat_ of token, refused when unknown or past its time.
@@ -129,13 +160,17 @@ func (s *Tokens) AuthenticateBot(ctx context.Context, token string, peer netip.A
 	if !sameAddr(peer, inst.Addr) {
 		return Principal{}, refuse(addonauth.CodeUnauthorized)
 	}
-	if err := checkLive(inst, inst.CredentialEpoch, inst.RunningDigest); err != nil {
+	now := s.now()
+	if err := checkLive(inst, inst.CredentialEpoch, inst.RunningDigest, now); err != nil {
 		return Principal{}, err
+	}
+	if inst.State.Halted() {
+		return Principal{}, refuse(addonauth.CodeUnauthorized)
 	}
 	if _, holder := inst.Grant.Permissions[botHolderScope]; !holder {
 		return Principal{}, refuse(addonauth.CodeScopeDenied)
 	}
-	return principalOf(inst, CredentialBot, s.now()), nil
+	return principalOf(inst, CredentialBot, now), nil
 }
 
 // Interaction implements TokenService. Another installation's itx_ is as unknown as a
@@ -158,19 +193,26 @@ func (s *Tokens) Interaction(ctx context.Context, p Principal, token string) (In
 	return it, nil
 }
 
-// RevokeInstall implements TokenService.
-func (s *Tokens) RevokeInstall(ctx context.Context, iid string) (int64, error) {
-	n, err := s.tokens.DeleteInstallTokens(ctx, iid)
-	if err != nil {
-		return 0, fmt.Errorf("v3auth: revoke the tokens of %s: %w", iid, err)
+// CheckHandshake holds a handshake with the installation's bootstrap at now, before the
+// transaction that issues its token and in it: as checkLive does, with the slot the build that
+// runs takes at its handshake (HandshakeGrant), and a halted installation's bootstrap is no
+// good (401 bootstrap_invalid), as the host drops it with the container (§11.4).
+func CheckHandshake(inst Install, now time.Time) error {
+	inst.Grant = inst.HandshakeGrant()
+	if err := checkLive(inst, inst.CredentialEpoch, inst.RunningDigest, now); err != nil {
+		return err
 	}
-	return n, nil
+	if inst.State.Halted() {
+		return refuse(addonauth.CodeBootstrapInvalid)
+	}
+	return nil
 }
 
 // checkLive holds a credential of epoch issued for digest to the installation as it runs
-// now and to its grant: the epoch and the build first (409, the addon starts over), then the
-// grant (403, the admin has to act).
-func checkLive(inst Install, epoch int64, digest string) error {
+// now and to its grant at now: the epoch and the build first (409, the addon starts over),
+// then the grant (403, the admin has to act): none, suspended with its reason in
+// errors[0].value, past the developer mode it was approved in, or for another build.
+func checkLive(inst Install, epoch int64, digest string, now time.Time) error {
 	if epoch != inst.Epoch || digest != inst.RunningDigest {
 		return refuse(addonauth.CodeEpochStale)
 	}
@@ -179,7 +221,9 @@ func checkLive(inst Install, epoch int64, digest string) error {
 	case g == nil:
 		return refuse(addonauth.CodeNotApproved)
 	case g.State != GrantActive:
-		return refuse(addonauth.CodeGrantSuspended)
+		return refuse(addonauth.CodeGrantSuspended).WithValue(string(g.Reason))
+	case g.DevOver(now):
+		return refuse(addonauth.CodeGrantSuspended).WithValue(string(SuspendDevMode))
 	case g.Digest != inst.RunningDigest:
 		return refuse(addonauth.CodeGrantDigest)
 	}

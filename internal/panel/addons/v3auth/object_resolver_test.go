@@ -312,7 +312,7 @@ func TestMatchSegment(t *testing.T) {
 	}
 }
 
-// emptySegments are the predicates without a list that holds something (Р7).
+// emptySegments are the predicates without a list that holds something (§4.1).
 var emptySegments = map[string]Segment{
 	"{}":                {},
 	`{"tariffs": []}`:   {Tariffs: []int64{}},

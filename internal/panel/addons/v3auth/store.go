@@ -206,15 +206,27 @@ type AccessRecord struct {
 	ExpiresAt time.Time
 }
 
-// TokenStore keeps the session tokens.
+// TokenStore keeps the session tokens. A change of a grant drops them in its own transaction
+// (v3store.Grants), so a suspension and its tokens' end commit together.
 type TokenStore interface {
 	// IssueAccess stores rec and deletes the oldest tokens of (rec.IID, rec.Epoch) beyond
-	// keep, in one short transaction.
-	IssueAccess(ctx context.Context, rec AccessRecord, keep int) error
+	// keep, in one short transaction after within ran in it: an error of within stores
+	// nothing and comes back wrapped.
+	IssueAccess(ctx context.Context, rec AccessRecord, keep int, within func(q *db.Queries) error) error
 	AccessByHash(ctx context.Context, hash string) (AccessRecord, error)
-	// DeleteInstallTokens drops the installation's tokens and interactions; the number of
-	// tokens dropped goes to the audit line of the suspension.
-	DeleteInstallTokens(ctx context.Context, iid string) (int64, error)
+}
+
+// Handshake is the grant's side of a handshake (§11.5, §12.2), in the transaction that issues
+// its session token.
+type Handshake interface {
+	// Exchange reads inst's installation anew in q, its row locked until q ends, so that a
+	// suspension, a stop or a removal that committed meanwhile is seen; the host's part of
+	// inst (epoch, running digest, address, the credential's epoch) stays. It checks the
+	// installation again by CheckHandshake at now, then the build that runs takes its grant:
+	// next becomes current when it is that build's, and an installation installing runs.
+	// The answer is the installation as the session's principal sees it, its Grant the slot
+	// in force.
+	Exchange(ctx context.Context, q *db.Queries, inst Install, now time.Time) (Install, error)
 }
 
 // InteractionSource is what opened an interaction (§4.7, §7.5).

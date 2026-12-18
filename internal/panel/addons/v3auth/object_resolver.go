@@ -111,7 +111,7 @@ func matchOf(s addonauth.Selector) addonauth.ObjectMatch {
 
 // segmentCheckable: the predicate narrows to something the panel can check. An empty one,
 // {} and {"tariffs": []} alike, would open every subscription, as a list left empty narrows
-// nothing (Р7); and the panel has no x.<ns>.* annotations yet (users:annotate brings them), so
+// nothing (§4.1); and the panel has no x.<ns>.* annotations yet (users:annotate brings them), so
 // a predicate over them cannot be checked. Either opens nothing rather than everything.
 func segmentCheckable(seg Segment) bool {
 	return !seg.Empty() && len(seg.Annotations) == 0

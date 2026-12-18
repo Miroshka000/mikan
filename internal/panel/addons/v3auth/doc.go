@@ -14,8 +14,9 @@
 //
 //	addon_manifests(sha256 text PK (hex of body), body bytea (64 KiB at most), sig bytea NULL
 //	    (64 bytes; NULL with publisher_fp '' alone: an unsigned one, of local/<name> alone),
-//	    ref, version, publisher_fp, created_at), UNIQUE (ref, publisher_fp, version) of signed
-//	    ones, kept for good; INDEX of unsigned ones for the sweep                     §2.1, §3.2
+//	    ref, version, publisher_fp (SHA256: and the unpadded base64 of 32 bytes, or ''),
+//	    created_at), UNIQUE (ref, publisher_fp, version) of signed ones, kept for good; INDEX of
+//	    unsigned ones for the sweep                                             §2.1, §2.3, §3.2
 //	addon_installs(iid text PK, ref, publisher_fp, tier, protocol smallint, version, digest,
 //	    manifest_sha256 → addon_manifests (NULL for protocol 1 and 2 alone), source_kind
 //	    'catalog'|'registry'|'source'|'local', source_id → addon_sources SET NULL (of a source
@@ -66,6 +67,20 @@
 // v3store.HostTable holds that state in the panel's memory; the host of addons v3 (step 6)
 // fills it through app.Panel.AddonHost. The event feed and the chats of bot:chats come with
 // the bot's step: until then v3store.ClosedFeed opens no object by event or granted.
+//
+// # Grants and states
+//
+// v3store.Grants is the one writer of addon_grants_v3 and of the states of protocol 3 (§4.8,
+// §4.9, §11.4, §11.5): Approve writes a slot, Narrow and Raise a new form of the scopes (rev+1),
+// Suspend and Resume by the reasons of grant_suspended (SuspendReason), Stop and Start the
+// admin's stop, Remove what §9.4 deletes at once. Each runs in the caller's transaction with
+// its line of the journal (audit.Write) and the drop of the tokens it ends, after the lock of
+// the installation's row; the inbox and the host are told after the commit (Hooks, through
+// Grants.AfterCommit), never inside it, and HostTable stays the host's to change. The
+// handshake is Grants.Exchange in the transaction that issues the token (Handshake): it reads
+// the installation anew under the lock, makes an update's slot next current when the host
+// runs its build and an installing one running. v3store.PickIID gives a new installation its
+// iid (§2.2) among those no installation and no addon of v1 or v2 holds.
 //
 // # The addon listener
 //

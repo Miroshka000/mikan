@@ -50,7 +50,7 @@ func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := &fixture{installs: v3authtest.NewInstalls(), tokens: v3authtest.NewTokens(), interactions: v3authtest.NewInteractions(),
 		limiter: &v3authtest.Limiter{}, now: time.Unix(1_800_000_000, 0)}
-	f.svc = v3auth.NewTokens(f.installs, f.tokens, f.interactions, f.limiter, func() time.Time { return f.now })
+	f.svc = v3auth.NewTokens(f.installs, f.installs, f.tokens, f.interactions, f.limiter, func() time.Time { return f.now })
 	f.installs.Put(v3auth.Install{IID: testIID, Ref: "acme/referrals", Version: "1.4.0", Tier: "community",
 		Epoch: testEpoch, RunningDigest: testDigest, Addr: addonAddr, Grant: &v3auth.GrantRecord{Rev: 3, State: v3auth.GrantActive,
 			Digest: testDigest, Permissions: addonauth.Grant{"users:read": {}}, ContactsWindowDays: 30, ApprovedBy: 1}})
@@ -93,6 +93,17 @@ func wantProblem(t *testing.T, err error, status int, code addonauth.Code) {
 	}
 }
 
+// wantSuspended fails unless err is 403 grant_suspended with reason in errors[0].value.
+func wantSuspended(t *testing.T, err error, reason v3auth.SuspendReason) {
+	t.Helper()
+	wantProblem(t, err, http.StatusForbidden, addonauth.CodeGrantSuspended)
+	var p *v3auth.Problem
+	errors.As(err, &p)
+	if len(p.Errors) != 1 || p.Errors[0].Location != "reason" || p.Errors[0].Value != string(reason) {
+		t.Fatalf("errors %+v, want the reason %s", p.Errors, reason)
+	}
+}
+
 func TestExchangeIssuesATokenOfTheInstallation(t *testing.T) {
 	f := newFixture(t)
 	s := f.session(t)
@@ -116,9 +127,9 @@ func TestExchangeIssuesATokenOfTheInstallation(t *testing.T) {
 }
 
 // The principal is in developer mode while the mode its grant was approved in lasts (§2.8):
-// up to dev_until and not from it on, by the session, the token and the bot's token alike, and
-// never for a grant approved outside the mode. Developer mode opens the scopes ov of a local
-// installation (addonauth.Decide).
+// up to dev_until, by the session, the token and the bot's token alike, and never for a grant
+// approved outside the mode. Developer mode opens the scopes ov of a local installation
+// (addonauth.Decide); from dev_until on the grant refuses (TestDevModeOverRefuses).
 func TestPrincipalIsInDevModeUntilDevUntil(t *testing.T) {
 	for _, c := range []struct {
 		name  string
@@ -127,8 +138,6 @@ func TestPrincipalIsInDevModeUntilDevUntil(t *testing.T) {
 	}{
 		{"an hour left", func(now time.Time) time.Time { return now.Add(time.Hour) }, true},
 		{"a second left", func(now time.Time) time.Time { return now.Add(time.Second) }, true},
-		{"it ends now", func(now time.Time) time.Time { return now }, false},
-		{"it ended a second ago", func(now time.Time) time.Time { return now.Add(-time.Second) }, false},
 		{"approved outside the mode", func(time.Time) time.Time { return time.Time{} }, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -153,8 +162,32 @@ func TestPrincipalIsInDevModeUntilDevUntil(t *testing.T) {
 	}
 }
 
-// A token issued in developer mode does not carry it past dev_until: each request reads the
-// grant anew.
+// A grant approved in developer mode holds scopes of the mode, so it ends with the mode
+// (§2.8): from dev_until on the session, the token and the bot's token are refused as
+// suspended for dev_mode, before the panel writes the suspension, and not a second earlier.
+func TestDevModeOverRefuses(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		until func(now time.Time) time.Time
+	}{
+		{"it ends now", func(now time.Time) time.Time { return now }},
+		{"it ended a second ago", func(now time.Time) time.Time { return now.Add(-time.Second) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.grant(func(g *v3auth.GrantRecord) {
+				g.DevUntil = c.until(f.now)
+				g.Permissions = addonauth.Grant{"bot:holder": {}}
+			})
+			_, err := f.svc.Exchange(context.Background(), bootstrap, addonAddr)
+			wantSuspended(t, err, v3auth.SuspendDevMode)
+			_, err = f.svc.AuthenticateBot(context.Background(), botToken, addonAddr)
+			wantSuspended(t, err, v3auth.SuspendDevMode)
+		})
+	}
+}
+
+// A token issued in developer mode does not outlive it: each request reads the grant anew.
 func TestDevModeEndsUnderALiveToken(t *testing.T) {
 	f := newFixture(t)
 	f.grant(func(g *v3auth.GrantRecord) { g.DevUntil = f.now.Add(time.Minute) })
@@ -162,14 +195,12 @@ func TestDevModeEndsUnderALiveToken(t *testing.T) {
 	if !s.Principal.DevMode {
 		t.Fatal("no developer mode a minute before its end")
 	}
-	f.now = f.now.Add(time.Minute)
-	p, err := f.svc.Authenticate(context.Background(), s.Token, addonAddr)
-	if err != nil {
-		t.Fatal(err)
+	f.now = f.now.Add(time.Minute - time.Second)
+	if p, err := f.svc.Authenticate(context.Background(), s.Token, addonAddr); err != nil || !p.DevMode {
+		t.Fatalf("a second before dev_until: %+v, %v", p, err)
 	}
-	if p.DevMode {
-		t.Error("developer mode past dev_until by a token issued before it")
-	}
+	f.now = f.now.Add(time.Second)
+	wantSuspended(t, f.authenticate(s.Token), v3auth.SuspendDevMode)
 }
 
 // An IPv4 peer of a dual-stack socket comes as ::ffff:a.b.c.d: it is the same address.
@@ -206,11 +237,26 @@ func TestExchangeRefusals(t *testing.T) {
 			f.installs.Update(testIID, func(i *v3auth.Install) { i.Grant = nil })
 		}, 403, addonauth.CodeNotApproved},
 		{"suspended", bootstrap, addonAddr, func(f *fixture) {
-			f.grant(func(g *v3auth.GrantRecord) { g.State = v3auth.GrantSuspended })
+			f.grant(func(g *v3auth.GrantRecord) { g.State, g.Reason = v3auth.GrantSuspended, v3auth.SuspendAdmin })
 		}, 403, addonauth.CodeGrantSuspended},
 		{"a grant for another build", bootstrap, addonAddr, func(f *fixture) {
 			f.grant(func(g *v3auth.GrantRecord) { g.Digest = "sha256:bbbb" })
 		}, 403, addonauth.CodeGrantDigest},
+		{"an update for another build", bootstrap, addonAddr, func(f *fixture) {
+			f.installs.Update(testIID, func(i *v3auth.Install) {
+				i.Next = &v3auth.GrantRecord{State: v3auth.GrantActive, Digest: "sha256:bbbb"}
+			})
+			f.grant(func(g *v3auth.GrantRecord) { g.Digest = "sha256:cccc" })
+		}, 403, addonauth.CodeGrantDigest},
+		{"the admin stopped it", bootstrap, addonAddr, func(f *fixture) {
+			f.installs.Update(testIID, func(i *v3auth.Install) { i.State = v3auth.InstallStopped })
+		}, 401, addonauth.CodeBootstrapInvalid},
+		{"the host stopped it", bootstrap, addonAddr, func(f *fixture) {
+			f.installs.Update(testIID, func(i *v3auth.Install) { i.State = v3auth.InstallCrashloop })
+		}, 401, addonauth.CodeBootstrapInvalid},
+		{"removed", bootstrap, addonAddr, func(f *fixture) {
+			f.installs.Update(testIID, func(i *v3auth.Install) { i.State = v3auth.InstallRemoved })
+		}, 401, addonauth.CodeBootstrapInvalid},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -221,6 +267,47 @@ func TestExchangeRefusals(t *testing.T) {
 			_, err := f.svc.Exchange(context.Background(), tt.bootstrap, tt.peer)
 			wantProblem(t, err, tt.status, tt.code)
 		})
+	}
+}
+
+// A suspended grant names why in errors[0].value, the handshake and every request alike
+// (§4.9, §12.2), the slot of an update as well.
+func TestSuspensionNamesItsReason(t *testing.T) {
+	for _, reason := range []v3auth.SuspendReason{v3auth.SuspendAdmin, v3auth.SuspendEmergencyStop, v3auth.SuspendRevoked,
+		v3auth.SuspendKeyRevoked, v3auth.SuspendOutdated, v3auth.SuspendDevMode} {
+		t.Run(string(reason), func(t *testing.T) {
+			f := newFixture(t)
+			s := f.session(t)
+			f.grant(func(g *v3auth.GrantRecord) { g.State, g.Reason = v3auth.GrantSuspended, reason })
+			_, err := f.svc.Exchange(context.Background(), bootstrap, addonAddr)
+			wantSuspended(t, err, reason)
+			wantSuspended(t, f.authenticate(s.Token), reason)
+		})
+	}
+	f := newFixture(t)
+	f.installs.Update(testIID, func(i *v3auth.Install) {
+		i.Next = &v3auth.GrantRecord{Slot: v3auth.SlotNext, State: v3auth.GrantSuspended, Reason: v3auth.SuspendRevoked, Digest: testDigest}
+	})
+	_, err := f.svc.Exchange(context.Background(), bootstrap, addonAddr)
+	wantSuspended(t, err, v3auth.SuspendRevoked)
+}
+
+// The handshake of an update's build makes its grant current (§11.5): the session's principal
+// acts by it, and the installation that installed runs.
+func TestExchangeMakesTheUpdateCurrent(t *testing.T) {
+	f := newFixture(t)
+	f.installs.Update(testIID, func(i *v3auth.Install) {
+		i.State = v3auth.InstallInstalling
+		i.Next = &v3auth.GrantRecord{Slot: v3auth.SlotNext, Rev: 4, State: v3auth.GrantActive, Digest: testDigest,
+			Permissions: addonauth.Grant{"users:write": {}}}
+	})
+	s := f.session(t)
+	if s.Principal.GrantRev != 4 || len(s.Principal.Grant) != 1 {
+		t.Fatalf("the session acts by %+v", s.Principal)
+	}
+	inst, err := f.installs.InstallByIID(context.Background(), testIID)
+	if err != nil || inst.Next != nil || inst.Grant.Slot != v3auth.SlotCurrent || inst.Grant.Rev != 4 || inst.State != v3auth.InstallRunning {
+		t.Fatalf("after the handshake %+v, %v", inst, err)
 	}
 }
 
@@ -264,6 +351,13 @@ func TestAuthenticateRefusals(t *testing.T) {
 		{"a grant for another build", addonAddr, func(f *fixture) {
 			f.grant(func(g *v3auth.GrantRecord) { g.Digest = "sha256:bbbb" })
 		}, 403, addonauth.CodeGrantDigest},
+		// A token that outlived the stop, issued as the stop committed, opens nothing.
+		{"the admin stopped it", addonAddr, func(f *fixture) {
+			f.installs.Update(testIID, func(i *v3auth.Install) { i.State = v3auth.InstallStopped })
+		}, 401, addonauth.CodeUnauthorized},
+		{"removed", addonAddr, func(f *fixture) {
+			f.installs.Update(testIID, func(i *v3auth.Install) { i.State = v3auth.InstallRemoved })
+		}, 401, addonauth.CodeUnauthorized},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -301,47 +395,10 @@ func TestThirdTokenPushesOutTheFirst(t *testing.T) {
 	}
 }
 
-// A suspension drops the rows of the tokens: the next request is refused even once the
-// grant is active again, and another installation's tokens stay.
-func TestSuspensionRevokesTheTokens(t *testing.T) {
-	f := newFixture(t)
-	a, b := f.session(t), f.session(t)
-	other := otherInstallation(t, f)
-	f.grant(func(g *v3auth.GrantRecord) { g.State = v3auth.GrantSuspended })
-	n, err := f.svc.RevokeInstall(context.Background(), testIID)
-	if err != nil || n != 2 {
-		t.Fatalf("revoked %d, %v; want 2", n, err)
-	}
-	f.grant(func(g *v3auth.GrantRecord) { g.State = v3auth.GrantActive })
-	for _, s := range []v3auth.Session{a, b} {
-		wantProblem(t, f.authenticate(s.Token), 401, addonauth.CodeUnauthorized)
-	}
-	if _, err := f.svc.Authenticate(context.Background(), other.Token, otherAddr); err != nil {
-		t.Errorf("another installation's token is refused: %v", err)
-	}
-}
-
-var otherAddr = netip.MustParseAddr("172.30.0.6")
-
-// otherInstallation adds a second installation with an active grant and opens its session.
-func otherInstallation(t *testing.T, f *fixture) v3auth.Session {
-	t.Helper()
-	const iid, digest = "shop", "sha256:cccc"
-	f.installs.Put(v3auth.Install{IID: iid, Epoch: 1, RunningDigest: digest, Addr: otherAddr,
-		Grant: &v3auth.GrantRecord{State: v3auth.GrantActive, Digest: digest}})
-	token := secret(v3auth.BootstrapPrefix, 'O')
-	f.installs.SetBootstrap(token, iid, 1)
-	s, err := f.svc.Exchange(context.Background(), token, otherAddr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return s
-}
-
 // A failing store is the panel's error, never a refusal that would tell the addon to give up.
 func TestStoreFailureIsNoRefusal(t *testing.T) {
 	broken := errors.New("connection refused")
-	svc := v3auth.NewTokens(failingInstalls{broken}, v3authtest.NewTokens(), v3authtest.NewInteractions(), &v3authtest.Limiter{}, time.Now)
+	svc := v3auth.NewTokens(failingInstalls{broken}, v3authtest.NewInstalls(), v3authtest.NewTokens(), v3authtest.NewInteractions(), &v3authtest.Limiter{}, time.Now)
 	_, err := svc.Exchange(context.Background(), bootstrap, addonAddr)
 	var p *v3auth.Problem
 	if !errors.Is(err, broken) || errors.As(err, &p) {
@@ -415,6 +472,10 @@ func TestAuthenticateBotRefusals(t *testing.T) {
 				g.Permissions = addonauth.Grant{"bot:holder": {}}
 			})
 		}, 403, addonauth.CodeGrantSuspended},
+		{"stopped", func(f *fixture) {
+			f.grant(func(g *v3auth.GrantRecord) { g.Permissions = addonauth.Grant{"bot:holder": {}} })
+			f.installs.Update(testIID, func(i *v3auth.Install) { i.State = v3auth.InstallStopped })
+		}, 401, addonauth.CodeUnauthorized},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -65,7 +65,8 @@ type Segment struct {
 
 // Empty: the predicate has no list with anything in it and no annotation, {} and
 // {"tariffs": []} alike. A list left empty does not narrow, so an empty predicate would open
-// every subscription: migration 0105 refuses to store one.
+// every subscription: a grant refuses one (Approval.Check, Narrowed), migration 0105 refuses
+// to store one, and the resolver opens nothing by one (§4.1).
 func (s Segment) Empty() bool {
 	return len(s.Tariffs) == 0 && len(s.Groups) == 0 && len(s.Folders) == 0 && len(s.Tags) == 0 &&
 		len(s.States) == 0 && len(s.Annotations) == 0

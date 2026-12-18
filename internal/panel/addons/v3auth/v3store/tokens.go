@@ -27,12 +27,17 @@ func NewTokens(st *store.Store) *Tokens {
 }
 
 // IssueAccess stores rec and pushes out the oldest tokens of (rec.IID, rec.Epoch) past keep,
-// in one serializable transaction: two sessions created at once cannot leave three live.
-func (s *Tokens) IssueAccess(ctx context.Context, rec v3auth.AccessRecord, keep int) error {
+// in one serializable transaction after within: two sessions created at once cannot leave
+// three live, and the handshake's own writes (Grants.Exchange) commit with the token or not
+// at all.
+func (s *Tokens) IssueAccess(ctx context.Context, rec v3auth.AccessRecord, keep int, within func(q *db.Queries) error) error {
 	if keep < 1 || keep > math.MaxInt32 {
 		return fmt.Errorf("v3store: keep %d tokens: out of range", keep)
 	}
 	err := s.st.Tx(ctx, func(q *db.Queries) error {
+		if err := within(q); err != nil {
+			return err
+		}
 		if err := q.InsertAddonToken(ctx, db.InsertAddonTokenParams{
 			Hash: rec.Hash, Iid: rec.IID, Epoch: rec.Epoch, Digest: rec.Digest, Addr: rec.Addr.String(),
 			CreatedAt: rec.CreatedAt.Unix(), ExpiresAt: rec.ExpiresAt.Unix(),
@@ -65,20 +70,17 @@ func (s *Tokens) AccessByHash(ctx context.Context, hash string) (v3auth.AccessRe
 	}, nil
 }
 
-// DeleteInstallTokens drops the installation's tokens and interactions in one transaction:
-// a suspension leaves neither a session nor an interaction to act by.
-func (s *Tokens) DeleteInstallTokens(ctx context.Context, iid string) (int64, error) {
-	var dropped int64
-	err := s.st.TxRC(ctx, func(q *db.Queries) error {
-		n, err := q.DeleteAddonTokens(ctx, iid)
-		if err != nil {
-			return err
-		}
-		dropped = n
-		return q.DeleteAddonInteractions(ctx, iid)
-	})
+// dropInstallTokens drops the installation's tokens and interactions in the caller's
+// transaction q, the one that changes its grant or state: a suspension, a stop or a removal
+// leaves neither a session nor an interaction to act by, and commits with them gone or not at
+// all. The number of tokens dropped goes to the audit line.
+func dropInstallTokens(ctx context.Context, q *db.Queries, iid string) (int64, error) {
+	dropped, err := q.DeleteAddonTokens(ctx, iid)
 	if err != nil {
 		return 0, fmt.Errorf("v3store: drop the tokens of %q: %w", iid, err)
+	}
+	if err := q.DeleteAddonInteractions(ctx, iid); err != nil {
+		return 0, fmt.Errorf("v3store: drop the interactions of %q: %w", iid, err)
 	}
 	return dropped, nil
 }

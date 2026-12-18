@@ -51,7 +51,7 @@ func newSessionPanel(t *testing.T) *sessionPanel {
 	p.installs.Put(v3auth.Install{IID: sessionIID, Ref: "acme/referrals", Version: "1.4.0", Epoch: sessionEpoch,
 		RunningDigest: sessionDigest, Addr: socketAddr(sessionPeer), Grant: &v3auth.GrantRecord{Rev: 2, State: v3auth.GrantActive, Digest: sessionDigest}})
 	p.installs.SetBootstrap(sessionBootstrap, sessionIID, sessionEpoch)
-	p.tokens = v3auth.NewTokens(p.installs, v3authtest.NewTokens(), v3authtest.NewInteractions(), p.limiter, time.Now)
+	p.tokens = v3auth.NewTokens(p.installs, p.installs, v3authtest.NewTokens(), v3authtest.NewInteractions(), p.limiter, time.Now)
 	p.api, _, err = New(Deps{Store: st, Now: time.Now, Log: slog.New(slog.DiscardHandler),
 		AddonGate: &AddonGate{Tokens: p.tokens, Limits: p.limiter}})
 	if err != nil {

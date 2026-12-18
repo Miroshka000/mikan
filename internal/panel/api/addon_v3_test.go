@@ -13,6 +13,7 @@ import (
 	"mikan/internal/panel/addons/v3auth"
 	"mikan/internal/panel/addons/v3auth/v3store"
 	"mikan/internal/panel/auth"
+	"mikan/internal/panel/store/db"
 )
 
 // readUsers is users:read over every subscription, with the classes asked for.
@@ -47,21 +48,33 @@ func TestAddonV3TokenBoundToAddressAndEpoch(t *testing.T) {
 }
 
 // A suspension holds from the next request, and the tokens it drops stay dropped when the
-// grant comes back (§4.9, §5.2 p. 4).
+// grant comes back (§4.9, §5.2 p. 4). The handshake names the reason (§12.2).
 func TestAddonV3SuspensionDropsTokens(t *testing.T) {
 	w := newV3World(t)
 	w.grant(readUsers(), nil)
 	path := fmt.Sprintf("/api/v1/users/%d", w.addUser("a"))
 	expect(t, "active", w.addon(http.MethodGet, path, ""), http.StatusOK, "")
-	w.exec(`UPDATE addon_grants_v3 SET state = 'suspended', suspend_reason = 'admin', suspended_at = 1 WHERE iid = $1`, v3IID)
-	dropped, err := w.tokens.RevokeInstall(context.Background(), v3IID)
+	var dropped int64
+	err := w.st.Tx(context.Background(), func(q *db.Queries) error {
+		var err error
+		dropped, err = w.grants.Suspend(context.Background(), q, v3IID, v3auth.SuspendEmergencyStop, 0)
+		return err
+	})
 	if err != nil || dropped != 1 {
-		t.Fatalf("revoke: %d tokens, %v", dropped, err)
+		t.Fatalf("suspend: %d tokens, %v", dropped, err)
 	}
 	expect(t, "suspended", w.addon(http.MethodGet, path, ""), http.StatusUnauthorized, "unauthorized")
-	expect(t, "handshake while suspended", call(w.via(v3Peer, true), http.MethodPost, sessionPath, sessionBody,
-		"Authorization", v3auth.BootstrapScheme+v3Bootstrap(1)), http.StatusForbidden, "grant_suspended")
-	w.exec(`UPDATE addon_grants_v3 SET state = 'active', suspend_reason = '', suspended_at = NULL WHERE iid = $1`, v3IID)
+	handshake := call(w.via(v3Peer, true), http.MethodPost, sessionPath, sessionBody, "Authorization", v3auth.BootstrapScheme+v3Bootstrap(1))
+	expect(t, "handshake while suspended", handshake, http.StatusForbidden, "grant_suspended")
+	if !strings.Contains(handshake.body, `"value":"emergency_stop"`) || !strings.Contains(handshake.body, "grant (emergency_stop)") {
+		t.Errorf("the handshake does not name the reason: %s", handshake.body)
+	}
+	if err := w.st.Tx(context.Background(), func(q *db.Queries) error {
+		_, err := w.grants.Resume(context.Background(), q, v3IID, 0)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 	expect(t, "dropped token after resuming", w.addon(http.MethodGet, path, ""), http.StatusUnauthorized, "unauthorized")
 }
 

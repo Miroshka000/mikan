@@ -46,6 +46,7 @@ type v3World struct {
 	handler  http.Handler
 	host     *v3store.HostTable
 	tokens   *v3auth.Tokens
+	grants   *v3store.Grants
 	users    *domain.Users
 	clock    atomic.Int64 // unix seconds: every request moves it on by one, past the rate's window
 	cookie   string       // the admin's session
@@ -95,7 +96,8 @@ func (w *v3World) api(sessions *auth.Sessions) http.Handler {
 	set := settings.New(st.Q)
 	limiter := v3auth.NewLimiter()
 	w.host = v3store.NewHostTable()
-	w.tokens = v3auth.NewTokens(v3store.NewInstalls(st.Q, w.host), v3store.NewTokens(st), v3store.NewInteractions(st.Q), limiter, w.now)
+	w.grants = v3store.NewGrants(v3auth.Hooks{}, w.now)
+	w.tokens = v3auth.NewTokens(v3store.NewInstalls(st.Q, w.host), w.grants, v3store.NewTokens(st), v3store.NewInteractions(st.Q), limiter, w.now)
 	objects := v3auth.NewObjectResolver(v3auth.ObjectStores{Access: v3store.NewObjectAccess(st.Q),
 		Subscriptions: v3store.NewSubscriptions(st.Q, w.now), Events: v3store.ClosedFeed{}, Chats: v3store.ClosedFeed{}}, w.now)
 	gate := &AddonGate{Tokens: w.tokens, Limits: limiter, Objects: objects, Idempotency: v3store.Idempotency{}, Budgets: v3store.Budgets{}, Tx: st.Tx}
