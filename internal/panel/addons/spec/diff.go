@@ -246,7 +246,9 @@ func (d *GrantDiff) ranges(scope, name string, old, next []PriceRange) {
 	}
 }
 
-// secrets compares the secrets by name: their hosts, inject and delivery (§9.3).
+// secrets compares the secrets by name: their hosts, inject and delivery (§9.3). Only a
+// delivery back to ref narrows: any other lets the addon see the secret or sign with it (K3),
+// and one the panel does not know yet counts as such.
 func (d *GrantDiff) secrets(old, next []Secret) {
 	d.set(DiffSecret, secretNames(old), secretNames(next))
 	for _, s := range next {
@@ -260,10 +262,10 @@ func (d *GrantDiff) secrets(old, next []Secret) {
 		e := DiffEntry{Axis: DiffSecretDelivery, Item: s.Name, Old: o.delivery(), New: s.delivery()}
 		switch {
 		case e.Old == e.New:
-		case e.New == DeliveryValue:
-			d.Widened = append(d.Widened, e)
-		default:
+		case e.New == DeliveryRef:
 			d.Narrowed = append(d.Narrowed, e)
+		default:
+			d.Widened = append(d.Widened, e)
 		}
 	}
 }

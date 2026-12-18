@@ -166,6 +166,7 @@ func TestNarrowGrantKeepsWhatTheAdminDoesNotChoose(t *testing.T) {
 	refused := map[string]func(*Grant){
 		"an egress host":    func(g *Grant) { g.Egress = append(g.Egress, EgressRule{Host: "evil.example", Ports: []int{443}}) },
 		"a secret by value": func(g *Grant) { g.Secrets[0].Delivery = DeliveryValue },
+		"a secret by hmac":  func(g *Grant) { g.Secrets[0].Delivery = "hmac" },
 		"a contribution":    func(g *Grant) { g.Contributes = append(g.Contributes, "bot.holder") },
 		"a link host":       func(g *Grant) { g.LinkHosts = append(g.LinkHosts, "evil.example") },
 		"another image":     func(g *Grant) { g.Runtime.Image = "ghcr.io/evil/bot" },
