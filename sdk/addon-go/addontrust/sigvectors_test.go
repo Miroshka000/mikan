@@ -298,7 +298,7 @@ func sigTextVectors(t *testing.T, sig string) []sigVector {
 		{Name: "a newline before it", Text: "\n" + sig},
 		{Name: "a line break inside it, which Go's base64 would skip", Text: sig[:44] + "\n" + sig[44:]},
 		{Name: "a space inside it", Text: sig[:44] + " " + sig[44:]},
-		{Name: "a no-break space after it", Text: sig + " "},
+		{Name: "a no-break space after it", Text: sig + "\u00a0"},
 		{Name: "a vertical tab after it", Text: sig + "\v"},
 		{Name: "a form feed after it", Text: sig + "\f"},
 		{Name: "base64url", Text: urlSafe(t, sig)},
@@ -489,5 +489,5 @@ func compactJSON(t *testing.T, v any) string {
 	if err := enc.Encode(v); err != nil {
 		t.Fatal(err)
 	}
-	return strings.ReplaceAll(strings.TrimSuffix(b.String(), "\n"), " ", ` `)
+	return strings.ReplaceAll(strings.TrimSuffix(b.String(), "\n"), "\u00a0", `\u00a0`)
 }

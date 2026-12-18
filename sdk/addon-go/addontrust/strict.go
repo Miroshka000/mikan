@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strconv"
 	"unicode/utf8"
 )
 
@@ -20,11 +21,13 @@ type DecodeError struct {
 	Reason string
 }
 
+// Error quotes the pointer: its keys come from the document and may hold line breaks or
+// bidi controls, which must not reach a log as they are.
 func (e *DecodeError) Error() string {
 	if e.Pointer == "" {
 		return "addontrust: " + e.Reason
 	}
-	return "addontrust: " + e.Pointer + ": " + e.Reason
+	return "addontrust: at " + strconv.Quote(e.Pointer) + ": " + e.Reason
 }
 
 // DecodeStrict reads b, a document of at most limit bytes, into v, a non-nil pointer, by the
@@ -44,14 +47,15 @@ func (e *DecodeError) Error() string {
 // that breaks them is refused before an unknown field is looked at, in the order a manifest
 // is checked in (§3.4, §14.2).
 //
-// v takes bool, strings, integers, floats, pointers, slices, maps with string keys, structs
-// by their exported fields and json tags (embedded fields and the ,string option are not
-// supported), empty interfaces and json.RawMessage, which gets the value's bytes as they are.
-// An empty interface gets map[string]any, []any, string, json.Number, bool or nil. No
-// UnmarshalJSON method is called: a type cannot loosen the rules.
+// v takes bool, strings, integers, floats, pointers, slices but []byte, maps with string
+// keys, structs by their exported fields and json tags (embedded fields and the ,string
+// option are not supported), empty interfaces and json.RawMessage, which gets the value's
+// bytes as they are. An empty interface gets map[string]any, []any, string, json.Number,
+// bool or nil. No UnmarshalJSON method is called: a type cannot loosen the rules.
 //
 // v changes only when the whole document is read: it gets a fresh value, not a merge with
-// what it held. A refused document gives a *DecodeError.
+// what it held. A refused document gives a *DecodeError; a v of a type DecodeStrict cannot
+// fill gives another error, as the fault is the caller's and not the document's.
 func DecodeStrict(b []byte, limit int, v any) error {
 	target := reflect.ValueOf(v)
 	if target.Kind() != reflect.Pointer || target.IsNil() {

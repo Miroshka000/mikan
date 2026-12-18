@@ -38,7 +38,7 @@
     {"name":"a newline before it","text":"\nGJuC9EKR0zSJzm+c8K2QU79e1FbqRDbh3ICwDRTgGD7mDiaHJHt6bRGQqsj9zhoj8TR9qTL10VDlKpPbmkF7AA==","error":true},
     {"name":"a line break inside it, which Go's base64 would skip","text":"GJuC9EKR0zSJzm+c8K2QU79e1FbqRDbh3ICwDRTgGD7m\nDiaHJHt6bRGQqsj9zhoj8TR9qTL10VDlKpPbmkF7AA==","error":true},
     {"name":"a space inside it","text":"GJuC9EKR0zSJzm+c8K2QU79e1FbqRDbh3ICwDRTgGD7m DiaHJHt6bRGQqsj9zhoj8TR9qTL10VDlKpPbmkF7AA==","error":true},
-    {"name":"a no-break space after it","text":"GJuC9EKR0zSJzm+c8K2QU79e1FbqRDbh3ICwDRTgGD7mDiaHJHt6bRGQqsj9zhoj8TR9qTL10VDlKpPbmkF7AA== ","error":true},
+    {"name":"a no-break space after it","text":"GJuC9EKR0zSJzm+c8K2QU79e1FbqRDbh3ICwDRTgGD7mDiaHJHt6bRGQqsj9zhoj8TR9qTL10VDlKpPbmkF7AA==\u00a0","error":true},
     {"name":"a vertical tab after it","text":"GJuC9EKR0zSJzm+c8K2QU79e1FbqRDbh3ICwDRTgGD7mDiaHJHt6bRGQqsj9zhoj8TR9qTL10VDlKpPbmkF7AA==\u000b","error":true},
     {"name":"a form feed after it","text":"GJuC9EKR0zSJzm+c8K2QU79e1FbqRDbh3ICwDRTgGD7mDiaHJHt6bRGQqsj9zhoj8TR9qTL10VDlKpPbmkF7AA==\f","error":true},
     {"name":"base64url","text":"GJuC9EKR0zSJzm-c8K2QU79e1FbqRDbh3ICwDRTgGD7mDiaHJHt6bRGQqsj9zhoj8TR9qTL10VDlKpPbmkF7AA==","error":true},

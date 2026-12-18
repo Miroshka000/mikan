@@ -40,7 +40,7 @@ func (d *decoder) value(v reflect.Value) error {
 	}
 	switch v.Kind() {
 	case reflect.Pointer:
-		return d.pointer(v)
+		return d.pointerValue(v)
 	case reflect.Interface:
 		return d.anyValue(v)
 	case reflect.Struct:
@@ -63,8 +63,9 @@ func (d *decoder) value(v reflect.Value) error {
 	return d.unsupported(v.Type())
 }
 
+// unsupported is no *DecodeError: the document is not at fault when the Go type is.
 func (d *decoder) unsupported(t reflect.Type) error {
-	return d.fail("DecodeStrict cannot read into " + t.String())
+	return fmt.Errorf("addontrust: DecodeStrict cannot read into %s, at %q", t, d.pointer())
 }
 
 // raw keeps the value's bytes: a later DecodeStrict of them reads them by the same rules.
@@ -90,7 +91,7 @@ func (d *decoder) null(v reflect.Value) error {
 	return nil
 }
 
-func (d *decoder) pointer(v reflect.Value) error {
+func (d *decoder) pointerValue(v reflect.Value) error {
 	elem := reflect.New(v.Type().Elem())
 	if err := d.value(elem.Elem()); err != nil {
 		return err
@@ -150,7 +151,7 @@ func (d *decoder) structValue(v reflect.Value) error {
 	}
 	fields, err := fieldsOf(v.Type())
 	if err != nil {
-		return d.fail(err.Error())
+		return fmt.Errorf("addontrust: at %q: %w", d.pointer(), err)
 	}
 	return d.object(func(key string) error {
 		i, ok := fields[key]

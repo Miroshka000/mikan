@@ -8,6 +8,8 @@ import (
 	"go/format"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	addonspec "mikan/spec/addons"
 )
@@ -56,8 +58,9 @@ func writeTrustContexts(b *bytes.Buffer, docs addonspec.Ordered[addonspec.TrustD
 		if title == "" || d.Signer == "" {
 			return fmt.Errorf("%s: a signed document wants a title and a signer", doc)
 		}
+		first, size := utf8.DecodeRuneInString(title)
 		fmt.Fprintf(b, "// %s is the context of the %s, signed with the %s key.\n%s Context = %q\n",
-			name, strings.ToLower(title[:1])+title[1:], d.Signer, name, d.Context)
+			name, string(unicode.ToLower(first))+title[size:], d.Signer, name, d.Context)
 		names = append(names, name)
 	}
 	if len(names) == 0 {

@@ -175,16 +175,6 @@ func TestDecodeStrictRefusesAtTheField(t *testing.T) {
 		{`{"Skipped":"x"}`, &tagged{}, "/Skipped"},
 		{`{"plain":"x"}`, &tagged{}, "/plain"},
 		{`{"hidden":"x"}`, &tagged{}, "/hidden"},
-		{`{"id":1}`, &embedded{}, ""},
-		{`{"n":"1"}`, &asString{}, ""},
-		{`{"C":1}`, &withChan{}, "/C"},
-		{`{"B":[1]}`, &withBytes{}, "/B"},
-		{`{"B":"AQ=="}`, &withBytes{}, "/B"},
-		{`{"M":{"1":"a"}}`, &intKeys{}, "/M"},
-		{`{"E":"x"}`, &withIface{}, "/E"},
-		{`{"E":null}`, &withIface{}, "/E"},
-		{`{"A":[1,2]}`, &withArray{}, "/A"},
-		{`{"x":"a"}`, sameName(), ""},
 	}
 	for _, c := range cases {
 		err := DecodeStrict([]byte(c.doc), 100, c.into)
@@ -192,6 +182,45 @@ func TestDecodeStrictRefusesAtTheField(t *testing.T) {
 		if !errors.As(err, &de) || de.Pointer != c.pointer {
 			t.Errorf("%s into %T: %v, want a refusal at %q", c.doc, c.into, err, c.pointer)
 		}
+	}
+}
+
+// A Go type DecodeStrict cannot fill is the caller's fault: no *DecodeError, which a panel
+// would answer as a bad document.
+func TestDecodeStrictUnsupportedTypes(t *testing.T) {
+	for _, c := range []struct {
+		doc  string
+		into any
+	}{
+		{`{"id":1}`, &embedded{}},
+		{`{"n":"1"}`, &asString{}},
+		{`{"C":1}`, &withChan{}},
+		{`{"B":[1]}`, &withBytes{}},
+		{`{"B":"AQ=="}`, &withBytes{}},
+		{`{"M":{"1":"a"}}`, &intKeys{}},
+		{`{"E":"x"}`, &withIface{}},
+		{`{"E":null}`, &withIface{}},
+		{`{"A":[1,2]}`, &withArray{}},
+		{`{"x":"a"}`, sameName()},
+	} {
+		err := DecodeStrict([]byte(c.doc), 100, c.into)
+		var de *DecodeError
+		if err == nil || errors.As(err, &de) {
+			t.Errorf("%s into %T: %v, want an error that is no *DecodeError", c.doc, c.into, err)
+		}
+	}
+}
+
+// Keys come from the document: Error quotes them, so a line break cannot forge a log line.
+func TestDecodeErrorQuotesThePointer(t *testing.T) {
+	var v strictSample
+	err := DecodeStrict([]byte(`{"a\nlevel=ERROR \u202e":1}`), 100, &v)
+	var de *DecodeError
+	if !errors.As(err, &de) || de.Pointer != "/a\nlevel=ERROR \u202e" {
+		t.Fatalf("%v, want an unknown field", err)
+	}
+	if msg := err.Error(); strings.ContainsAny(msg, "\n\u202e") {
+		t.Errorf("%q carries the key's controls as they are", msg)
 	}
 }
 
