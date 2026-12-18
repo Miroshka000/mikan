@@ -101,6 +101,7 @@ func TestOnlyATrustedKeySigns(t *testing.T) {
 		"manifest": makeManifest(f.args("0.5.0.1")),
 		"index":    makeIndex([]string{"-version", "0.5.0.1", "-from", "0.4.5", "-seed", "-out", out}),
 		"goals":    makeGoals([]string{"-in", filepath.Join(out, "index.json"), "-out", out}),
+		"sign":     signArchive([]string{"-in", filepath.Join(out, "addon-spec-3.0-rc.1.tgz")}),
 	} {
 		if err == nil || !strings.Contains(err.Error(), "none of release.ReleaseKeys") {
 			t.Errorf("%s with a key out of the list: %v", name, err)
