@@ -122,39 +122,108 @@ func TestDiffWidens(t *testing.T) {
 	}
 }
 
-// A narrowing applies by itself (§4.8): it is in the diff, and the diff does not widen.
+// A narrowing applies by itself (§4.8): it is in the diff, and the diff does not widen. Each
+// case makes the old grant wider or the next one narrower than the §3.1 example, or both.
 func TestDiffNarrows(t *testing.T) {
+	segment := func(tariffs ...int64) Permission {
+		return Permission{Scope: "users:read", Objects: SelectorSegment, Segment: Segment{Tariffs: tariffs}}
+	}
 	cases := []struct {
-		name     string
-		change   func(*Grant)
-		removed  []DiffEntry
-		narrowed []DiffEntry
+		name          string
+		wider, change func(*Grant)
+		removed       []DiffEntry
+		narrowed      []DiffEntry
 	}{
 		{name: "a scope gone", change: func(g *Grant) { g.Permissions = g.Permissions[:2] },
 			removed: []DiffEntry{{Axis: DiffScope, Scope: "events.payments:read"}}},
+		{name: "a field class gone", wider: func(g *Grant) { g.Permissions[0].Fields = []FieldClass{FieldPii} },
+			narrowed: []DiffEntry{{Axis: DiffFields, Scope: "users:read", Old: "pii"}}},
+		{name: "a narrower segment", wider: func(g *Grant) { g.Permissions[0] = segment(3, 5) },
+			change:   func(g *Grant) { g.Permissions[0] = segment(3) },
+			narrowed: []DiffEntry{{Axis: DiffSegment, Scope: "users:read"}}},
 		{name: "a lower limit", change: func(g *Grant) { g.Permissions[1].Limits = map[string]int64{"days_per_day": 30} },
 			narrowed: []DiffEntry{{Axis: DiffLimit, Scope: "users:grant", Item: "days_per_day", Old: "300", New: "30"}}},
 		{name: "a smaller contacts window", change: func(g *Grant) { g.ContactsWindowDays = 30 },
 			narrowed: []DiffEntry{{Axis: DiffContacts, Old: "365", New: "30"}}},
 		{name: "an egress host gone", change: func(g *Grant) { g.Egress = nil },
 			removed: []DiffEntry{{Axis: DiffEgress, Item: "api.acme.dev:443"}}},
+		{name: "an egress port gone", wider: func(g *Grant) { g.Egress[0].Ports = []int{443, 8443} },
+			removed: []DiffEntry{{Axis: DiffEgress, Item: "api.acme.dev:8443"}}},
+		{name: "a settings host gone", wider: func(g *Grant) { g.SettingsExtensions = []string{ExtensionLinks} },
+			removed: []DiffEntry{{Axis: DiffSettings, Item: ExtensionLinks}}},
+		{name: "a link host gone", wider: func(g *Grant) { g.LinkHosts = append(g.LinkHosts, "acme.io") },
+			removed: []DiffEntry{{Axis: DiffLinks, Item: "acme.io"}}},
+		{name: "a secret gone", wider: func(g *Grant) { g.Secrets = append(g.Secrets, Secret{Name: "smtp", Hosts: []string{"api.acme.dev"}}) },
+			removed: []DiffEntry{{Axis: DiffSecret, Item: "smtp"}}},
+		{name: "a secret's host gone", wider: func(g *Grant) { g.Secrets[0].Hosts = append(g.Secrets[0].Hosts, "cdn.acme.dev") },
+			narrowed: []DiffEntry{{Axis: DiffSecretHosts, Item: "partner_token", Old: "cdn.acme.dev"}}},
 		{name: "a secret by reference again", change: func(g *Grant) { g.Secrets[0].Delivery = "" },
 			narrowed: nil},
 		{name: "less memory", change: func(g *Grant) { g.Runtime.MemMB = 64 },
 			narrowed: []DiffEntry{{Axis: DiffRuntime, Item: "mem_mb", Old: "128", New: "64"}}},
+		{name: "fewer cpus", wider: func(g *Grant) { g.Runtime.CPUs = 0.5 },
+			narrowed: []DiffEntry{{Axis: DiffRuntime, Item: "cpus", Old: "0.5", New: "0.25"}}},
 		{name: "a contribution gone", change: func(g *Grant) { g.Contributes = g.Contributes[1:] },
 			removed: []DiffEntry{{Axis: DiffContribution, Item: "events.subscribe"}}},
+		{name: "a payment api host gone", wider: func(g *Grant) { g.Payment.API = []string{"api.yookassa.ru"} },
+			removed: []DiffEntry{{Axis: DiffPaymentAPI, Item: "api.yookassa.ru"}}},
+		{name: "a payment checkout host gone", wider: func(g *Grant) { g.Payment.Checkout = []string{"yoomoney.ru"} },
+			removed: []DiffEntry{{Axis: DiffPaymentCheckout, Item: "yoomoney.ru"}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			next := referralsGrant()
-			tc.change(&next)
-			d := Diff(referralsGrant(), next, TierCommunity)
+			old, next := referralsGrant(), referralsGrant()
+			if tc.wider != nil {
+				tc.wider(&old)
+			}
+			if tc.change != nil {
+				tc.change(&next)
+			}
+			d := Diff(old, next, TierCommunity)
 			if d.Widens() {
 				t.Errorf("widens: %+v %+v", d.Added, d.Widened)
 			}
 			if !slices.Equal(d.Removed, tc.removed) || !slices.Equal(d.Narrowed, tc.narrowed) {
 				t.Errorf("removed %+v narrowed %+v\nwant    %+v narrowed %+v", d.Removed, d.Narrowed, tc.removed, tc.narrowed)
+			}
+		})
+	}
+}
+
+// Refs and the values of a list are members: a new one widens, a gone one narrows. A range
+// compares by currency: a new currency or a range reaching out of the old one widens, one
+// inside it or a gone currency narrows (§4.8).
+func TestDiffRefsListsAndRanges(t *testing.T) {
+	refs := func(rs ...string) Permission { return Permission{Scope: "events.x:read", Refs: rs} }
+	usd := PriceRange{Currency: "USD", Min: 1, Max: 9}
+	const bounds = "price_per_30d_bounds"
+	cases := []struct {
+		name              string
+		old, next         Permission
+		widened, narrowed []DiffEntry
+	}{
+		{name: "a ref added", old: refs("acme/a"), next: refs("acme/a", "acme/b"),
+			widened: []DiffEntry{{Axis: DiffRefs, Scope: "events.x:read", New: "acme/b"}}},
+		{name: "a ref gone", old: refs("acme/a", "acme/b"), next: refs("acme/b"),
+			narrowed: []DiffEntry{{Axis: DiffRefs, Scope: "events.x:read", Old: "acme/a"}}},
+		{name: "a tariff added", old: withTariffs(3), next: withTariffs(3, 5),
+			widened: []DiffEntry{{Axis: DiffList, Scope: "users:create", Item: "tariffs", New: "5"}}},
+		{name: "a tariff gone", old: withTariffs(3, 5), next: withTariffs(5),
+			narrowed: []DiffEntry{{Axis: DiffList, Scope: "users:create", Item: "tariffs", Old: "3"}}},
+		{name: "a new currency", old: withPrices(rub(100, 500)), next: withPrices(rub(100, 500), usd),
+			widened: []DiffEntry{{Axis: DiffRange, Scope: "catalog:write", Item: bounds, New: "USD 1–9"}}},
+		{name: "a range reaching lower", old: withPrices(rub(100, 500)), next: withPrices(rub(50, 400)),
+			widened: []DiffEntry{{Axis: DiffRange, Scope: "catalog:write", Item: bounds, Old: "RUB 100–500", New: "RUB 50–400"}}},
+		{name: "a range inside", old: withPrices(rub(100, 500)), next: withPrices(rub(200, 400)),
+			narrowed: []DiffEntry{{Axis: DiffRange, Scope: "catalog:write", Item: bounds, Old: "RUB 100–500", New: "RUB 200–400"}}},
+		{name: "a currency gone", old: withPrices(rub(100, 500), usd), next: withPrices(rub(100, 500)),
+			narrowed: []DiffEntry{{Axis: DiffRange, Scope: "catalog:write", Item: bounds, Old: "USD 1–9"}}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			d := Diff(Grant{Permissions: []Permission{tc.old}}, Grant{Permissions: []Permission{tc.next}}, TierCommunity)
+			if !slices.Equal(d.Widened, tc.widened) || !slices.Equal(d.Narrowed, tc.narrowed) || len(d.Added)+len(d.Removed) != 0 {
+				t.Errorf("%+v\nwant widened %+v narrowed %+v", d, tc.widened, tc.narrowed)
 			}
 		})
 	}
