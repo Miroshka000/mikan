@@ -1,0 +1,59 @@
+// Package inbox is the panel's side of the inbox of protocol v3 (spec §12.3, inbox.yaml): the
+// lanes an addon takes its work from by long polls, and the items the panel puts into them.
+// The panel never calls an addon (§12.1): a caller puts an item into a lane and waits, a poll
+// of the addon takes it under a lease, and the addon answers the lease.
+//
+// # Lanes
+//
+// Dispatcher keeps the lanes of synchronous calls in memory, as the panel is one process:
+// interactive (ui.rpc; the bot and routes come in phase 2), payments (the transport of
+// payment.provider) and control (configure, check, stop, and what the panel derives from its
+// database). A caller waits on its item with Call until the answer, the deadline, a revocation
+// or its own context ends the wait. A lane the panel keeps in its database (events; jobs in
+// phase 2) is a LaneSource: Poll takes from it after the lanes in memory, and Wake wakes its
+// polls.
+//
+// The numbers are the contract's, generated from inbox.yaml into addons/spec: the items a lane
+// holds in flight (32 interactive, 16 payments, 1 control), the bounds of deadlines, the 8
+// polls an installation may hold, the form of a lease and the order a poll fills its answer in
+// (control, interactive, payments, events).
+//
+// # Leases and deadlines
+//
+// A lease is l_ and 128 random bits in hex, bound to the installation it went to: another
+// installation's lease is as unknown as a made-up one (404 lease_unknown). An item lives from
+// Call until its deadline. A taken item is in flight until it is answered or its deadline
+// frees its place in the lane. A queued item no poll took by its deadline fails its caller
+// with ErrUnavailable (503 addon_unavailable), a taken one left unanswered with ErrTimeout (504
+// addon_timeout). In memory only lifecycle.migrate of the control lane extends, up to 10
+// minutes from its delivery; the events lease is its source's to extend.
+//
+// # Liveness
+//
+// A lane of an installation is live while one of its polls is in progress and for 5 seconds
+// after the last one ended (§12.4). Call refuses at once with ErrUnavailable when the lane is
+// not live; otherwise the item waits for the next poll until its deadline, so the gap between
+// two polls of an SDK fails nothing. A hook alone never waits: it goes to a poll waiting now or
+// fails at once, so the panel applies the hook's failure policy. Live tells the installation's
+// health and billing whether the addon takes work.
+//
+// # Polls
+//
+// A poll serves the lanes it asks for that the panel knows and the grant gives; it skips the
+// rest, so a narrowed grant or a newer SDK breaks no poll (§12.3, §14.2). What its lanes hold
+// already goes to it at once, as the request's middleware read the credential. After any wait
+// the poll reads its credential again through Grantees: the token, its address and the grant
+// as they are now, with the lanes they give, so no item leaves for an installation suspended
+// or narrowed during the wait (§4.9, §5.2). An item of a lane in memory wakes one poll of the
+// lane; with nothing for it, a poll answers no items once its wait_ms is over.
+//
+// Revoke, which follows a suspension, a stop or a removal of the grant, fails the callers of
+// the installation, drops its leases, ends the liveness of its lanes and wakes its polls: a
+// woken poll hands out nothing and answers the refusal its credential gets now. Close, when the
+// panel stops, ends every poll at once with no items and fails every caller, so the addon
+// listener shuts down without waiting out the long polls.
+//
+// There is no database and no HTTP here: the operations of the addon API are the API
+// package's, and the events lane and the control items the panel derives from its database
+// are LaneSource and Call users of their own.
+package inbox
