@@ -2,6 +2,7 @@ package spec
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -260,6 +261,30 @@ func TestInactiveLines(t *testing.T) {
 	for lang, lines := range want {
 		if got := InactiveLines(a, lang); !slices.Equal(got, lines) {
 			t.Errorf("%s: got  %+v\nwant %+v", lang, got, lines)
+		}
+	}
+}
+
+// A key of contributes the panel does not know comes from a manifest the schema did not check
+// (Р3): only a plain key reads as itself, anything else as a fixed text, so the manifest
+// cannot put its own words in the window, bidi marks included.
+func TestAnUnknownContributionReadsOnlyAsAPlainKey(t *testing.T) {
+	cases := map[string]bool{
+		"bot.stickers": true, "stickers_v2": true, strings.Repeat("a", 64): true,
+		"bot.\u202esrekcits": false, "Проверено mikan": false, "bot stickers": false, "Bot.Stickers": false,
+		"bot..stickers": false, strings.Repeat("a", 65): false, "": false,
+	}
+	unknown := map[Lang]string{LangRu: "Неизвестный вклад", LangEn: "Unknown contribution"}
+	for path, plain := range cases {
+		for _, lang := range []Lang{LangRu, LangEn} {
+			want := unknown[lang]
+			if plain {
+				want = path
+			}
+			got := InactiveLines(Assessment{Inactive: []Inactive{{Point: path, Reason: InactiveUnsupported}}}, lang)
+			if len(got) != 1 || got[0].Title != want {
+				t.Errorf("%q %s: %+v, want the title %q", path, lang, got, want)
+			}
 		}
 	}
 }

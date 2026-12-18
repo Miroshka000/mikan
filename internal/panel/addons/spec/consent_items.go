@@ -2,6 +2,7 @@ package spec
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -184,19 +185,30 @@ func InactiveLines(a Assessment, lang Lang) []InactiveLine {
 	return out
 }
 
+// plainPath is a path of contributes as the panel's own read: dotted lowercase keys.
+var plainPath = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$`)
+
+// maxPlainPath is the longest path the window shows as it is.
+const maxPlainPath = 64
+
+// unknownContribution names a path of contributes the window does not show as it is.
+var unknownContribution = Text{Ru: "Неизвестный вклад", En: "Unknown contribution"}
+
 // contributionTitle names a path of contributes by its point's title, with the path for a
 // part: events.subscribe and events.publish are both of events. A path the panel does not
-// know reads as itself.
+// know comes from a manifest the schema did not check (Р3), so it reads as itself only when
+// plain: no words of the manifest's own, no bidi marks.
 func contributionTitle(path string, lang Lang) string {
-	c, ok := Contributions[path]
-	if !ok {
+	c, known := Contributions[path]
+	switch {
+	case known && c.Part != "":
+		return Points[c.Point].Title.In(lang) + " (" + path + ")"
+	case known:
+		return Points[c.Point].Title.In(lang)
+	case len(path) <= maxPlainPath && plainPath.MatchString(path):
 		return path
 	}
-	title := Points[c.Point].Title.In(lang)
-	if c.Part != "" {
-		return title + " (" + path + ")"
-	}
-	return title
+	return unknownContribution.In(lang)
 }
 
 // scopeTitle is a scope's title, its name for a scope the panel does not know.
