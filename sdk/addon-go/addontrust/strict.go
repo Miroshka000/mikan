@@ -1,0 +1,147 @@
+package addontrust
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"reflect"
+	"unicode/utf8"
+)
+
+// byteOrderMark is UTF-8's: a signed document does not start with it.
+var byteOrderMark = []byte{0xef, 0xbb, 0xbf}
+
+// DecodeError is a document DecodeStrict refused.
+type DecodeError struct {
+	// Pointer is the JSON pointer (RFC 6901) of the value or member at fault, such as
+	// /permissions/2/limits; empty for a fault of the document as a whole.
+	Pointer string
+	// Reason is the rule the document broke.
+	Reason string
+}
+
+func (e *DecodeError) Error() string {
+	if e.Pointer == "" {
+		return "addontrust: " + e.Reason
+	}
+	return "addontrust: " + e.Pointer + ": " + e.Reason
+}
+
+// DecodeStrict reads b, a document of at most limit bytes, into v, a non-nil pointer, by the
+// rules every signed document of trust v3 is read by (§2.3, trust.yaml strict_json): Go,
+// Rust and TypeScript must not read one set of bytes two ways, or the admin would approve one
+// manifest and the host run another. It refuses
+//   - a document over limit bytes, invalid UTF-8 and a byte-order mark;
+//   - anything but one JSON value (RFC 8259) with JSON's whitespace around it, nesting deeper
+//     than 64 and a lone surrogate in an escape;
+//   - a key twice in an object, also in another case of the ASCII letters A-Z;
+//   - in a struct, a key that matches no field's JSON name byte for byte, unknown fields
+//     included: there is no case folding as encoding/json does it;
+//   - for an integer, a fraction, an exponent, -0 and a value its type cannot hold;
+//   - null where Go has no nil: only pointers and interfaces take it.
+//
+// The whole document passes the first three rules before any field is read, so a document
+// that breaks them is refused before an unknown field is looked at, in the order a manifest
+// is checked in (§3.4, §14.2).
+//
+// v takes bool, strings, integers, floats, pointers, slices, maps with string keys, structs
+// by their exported fields and json tags (embedded fields and the ,string option are not
+// supported), empty interfaces and json.RawMessage, which gets the value's bytes as they are.
+// An empty interface gets map[string]any, []any, string, json.Number, bool or nil. No
+// UnmarshalJSON method is called: a type cannot loosen the rules.
+//
+// v changes only when the whole document is read: it gets a fresh value, not a merge with
+// what it held. A refused document gives a *DecodeError.
+func DecodeStrict(b []byte, limit int, v any) error {
+	target := reflect.ValueOf(v)
+	if target.Kind() != reflect.Pointer || target.IsNil() {
+		return errors.New("addontrust: DecodeStrict needs a non-nil pointer")
+	}
+	if limit <= 0 {
+		return errors.New("addontrust: DecodeStrict needs a limit above zero")
+	}
+	if err := checkDocument(b, limit); err != nil {
+		return err
+	}
+	out := reflect.New(target.Elem().Type())
+	d := decoder{scanner{data: b}}
+	d.skipSpace()
+	if err := d.value(out.Elem()); err != nil {
+		return err
+	}
+	target.Elem().Set(out.Elem())
+	return nil
+}
+
+// checkDocument refuses what is not strict JSON, whatever it is decoded into.
+func checkDocument(b []byte, limit int) error {
+	switch {
+	case len(b) > limit:
+		return &DecodeError{Reason: fmt.Sprintf("the document is %d bytes, over its limit of %d", len(b), limit)}
+	case bytes.HasPrefix(b, byteOrderMark):
+		return &DecodeError{Reason: "the document starts with a byte-order mark"}
+	case !utf8.Valid(b):
+		return &DecodeError{Reason: "the document is not valid UTF-8"}
+	}
+	s := scanner{data: b}
+	s.skipSpace()
+	if s.atEnd() {
+		return &DecodeError{Reason: "the document has no JSON value"}
+	}
+	if err := s.checkValue(); err != nil {
+		return err
+	}
+	s.skipSpace()
+	if !s.atEnd() {
+		return &DecodeError{Reason: "text after the JSON value"}
+	}
+	return nil
+}
+
+// checkValue reads one value by the syntax rules.
+func (s *scanner) checkValue() error {
+	var err error
+	switch c := s.peek(); {
+	case c == '{':
+		err = s.checkObject()
+	case c == '[':
+		err = s.array(func(int) error { return s.checkValue() })
+	case c == '"':
+		_, err = s.str()
+	case c == '-' || isDigit(c):
+		_, err = s.number()
+	default:
+		_, err = s.literal()
+	}
+	return err
+}
+
+// checkObject reads an object and refuses a key it already has, also in another case.
+// Folding only A-Z keeps the rule one that every language reads alike, and Go's
+// encoding/json, which folds more, never reads these documents: DecodeStrict matches field
+// names byte for byte.
+func (s *scanner) checkObject() error {
+	keys := map[string]string{}
+	return s.object(func(key string) error {
+		folded := foldASCII(key)
+		if prev, seen := keys[folded]; seen {
+			if prev == key {
+				return s.fail("the key is repeated")
+			}
+			return s.fail(fmt.Sprintf("the key repeats %q in another case", prev))
+		}
+		keys[folded] = key
+		return s.checkValue()
+	})
+}
+
+// foldASCII turns the ASCII capitals of s into small letters and leaves the rest.
+func foldASCII(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if 'A' <= c && c <= 'Z' {
+			b[i] = c + 'a' - 'A'
+		}
+	}
+	return string(b)
+}
