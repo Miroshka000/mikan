@@ -20,7 +20,8 @@ var ErrSignature = errors.New("addontrust: the signature does not hold")
 
 // Sign signs msg in ctx with key: the signature covers the context line and then msg as it
 // is, with no canonical form (§2.3). It returns the 64 bytes of the signature; a .sig file
-// holds them as base64 and a newline.
+// holds them as base64 and a newline (ParseSigFile), a document's field as base64 alone
+// (ParseSig).
 func Sign(ctx Context, key ed25519.PrivateKey, msg []byte) ([]byte, error) {
 	signed, err := ctx.signed(msg)
 	if err != nil {
@@ -83,12 +84,15 @@ func (c Context) signed(msg []byte) ([]byte, error) {
 	return append([]byte(c), msg...), nil
 }
 
-// ParseSig reads a signature as a .sig file next to a document holds it, and as manifest_sig
-// does: the standard base64, with padding, of its 64 bytes (§2.3). Spaces, tabs and line
-// breaks after it are dropped, as a file ends in a newline; anything else is refused, before
-// it or inside it too.
+// sigFileEnd is what a .sig file may hold after its signature: a file ends in a newline, and
+// an editor may leave a CR, spaces or tabs.
+const sigFileEnd = " \t\r\n"
+
+// ParseSig reads a signature as a document's field holds it, manifest_sig and
+// rotations[].sig: the standard base64, with padding, of its 64 bytes (§2.3) and nothing else,
+// as the trust schemas' $defs/sig has it. A .sig file is ParseSigFile's.
 func ParseSig(s string) ([]byte, error) {
-	sig, err := decodeBase64(strings.TrimRight(s, " \t\r\n"))
+	sig, err := decodeBase64(s)
 	if err != nil {
 		return nil, fmt.Errorf("addontrust: the signature: %w", err)
 	}
@@ -96,4 +100,11 @@ func ParseSig(s string) ([]byte, error) {
 		return nil, fmt.Errorf("addontrust: a signature is %d bytes, not %d", ed25519.SignatureSize, len(sig))
 	}
 	return sig, nil
+}
+
+// ParseSigFile reads a .sig file next to a document: the signature as ParseSig reads it, and
+// after it spaces, tabs, CR and LF, which are dropped. Anything else is refused, before the
+// signature or inside it too.
+func ParseSigFile(b []byte) ([]byte, error) {
+	return ParseSig(strings.TrimRight(string(b), sigFileEnd))
 }

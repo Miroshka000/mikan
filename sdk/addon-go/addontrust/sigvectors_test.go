@@ -40,7 +40,7 @@ var vectorContexts = map[string]Context{
 	"publisher_rotate":  ContextPublisherRotate,
 }
 
-const sigVectorsComment = "Ed25519 signatures of trust v3 (spec/addons/trust.yaml, §2.3) as the panel (sdk/addon-go/addontrust) and the host check them; both run this table, so the two cannot drift. In sdk/addon-go, go test ./addontrust -run TestSignatureVectorsAreCurrent -update writes it. contexts: the context line of each signed document, by its name in trust.yaml. keys: a key as a document writes it; a key to take has its 32 bytes (raw, hex) and fingerprint (fp), a test key also its seed (hex: RFC 8032 test vectors, no secret); error: true is a key to refuse. sigs: the text of a .sig file and the 64 bytes it holds (hex), or error: true; spaces, tabs, CR and LF after the base64 are dropped, nothing else. verify: a key's 32 bytes (pub, hex), a context by name, the signed document (msg, its text) and the signature (sig, base64). valid is what the strict check says: the context line before the bytes, no key or R of small order, S below L, points encoded canonically. plain is what Go's crypto/ed25519.Verify says of the same bytes, and ed25519-dalek's verify with it: the equation and S below L, nothing more. So each forgery shows the check that stops it."
+const sigVectorsComment = "Ed25519 signatures of trust v3 (spec/addons/trust.yaml, §2.3) as the panel (sdk/addon-go/addontrust) and the host check them; both run this table, so the two cannot drift. In sdk/addon-go, go test ./addontrust -run TestSignatureVectorsAreCurrent -update writes it. contexts: the context line of each signed document, by its name in trust.yaml. keys: a key as a document writes it; a key to take has its 32 bytes (raw, hex) and fingerprint (fp), a test key also its seed (hex: RFC 8032 test vectors, no secret); error: true is a key to refuse. sigs: the text of a signature in its form and the 64 bytes it holds (hex), or error: true. form: field is a signature in a document's field, manifest_sig and rotations[].sig: the base64 alone, as the trust schemas' $defs/sig has it. form: file is a .sig file next to a document: spaces, tabs, CR and LF after the base64 are dropped, nothing else. verify: a key's 32 bytes (pub, hex), a context by name, the signed document (msg, its text) and the signature (sig, base64). valid is what the strict check says: the context line before the bytes, no key or R of small order, S below L, points encoded canonically. plain is what Go's crypto/ed25519.Verify says of the same bytes, and ed25519-dalek's verify with it: the equation and S below L, nothing more. So each forgery shows the check that stops it."
 
 // sigVectors is signatures.json.
 type sigVectors struct {
@@ -62,10 +62,19 @@ type keyVector struct {
 
 type sigVector struct {
 	Name  string `json:"name"`
+	Form  string `json:"form"`
 	Text  string `json:"text"`
 	Hex   string `json:"hex,omitempty"`
 	Error bool   `json:"error,omitempty"`
 }
+
+// The forms of a signature in sigs.
+const (
+	// sigField is a signature in a document's field: ParseSig.
+	sigField = "field"
+	// sigFile is a .sig file next to a document: ParseSigFile.
+	sigFile = "file"
+)
 
 type verifyVector struct {
 	Name    string `json:"name"`
@@ -142,13 +151,23 @@ func checkKeyVector(t *testing.T, k keyVector) {
 
 func checkSigVector(t *testing.T, s sigVector) {
 	t.Helper()
-	sig, err := ParseSig(s.Text)
+	var sig []byte
+	var err error
+	switch s.Form {
+	case sigField:
+		sig, err = ParseSig(s.Text)
+	case sigFile:
+		sig, err = ParseSigFile([]byte(s.Text))
+	default:
+		t.Errorf("sig %s: unknown form %q", s.Name, s.Form)
+		return
+	}
 	if s.Error != (err != nil) {
-		t.Errorf("sig %s: %v, want an error: %v", s.Name, err, s.Error)
+		t.Errorf("sig %s as a %s: %v, want an error: %v", s.Name, s.Form, err, s.Error)
 		return
 	}
 	if err == nil && hex.EncodeToString(sig) != s.Hex {
-		t.Errorf("sig %s: %x, want %s", s.Name, sig, s.Hex)
+		t.Errorf("sig %s as a %s: %x, want %s", s.Name, s.Form, sig, s.Hex)
 	}
 }
 
@@ -277,43 +296,61 @@ func keyFormVectors(t *testing.T) []keyVector {
 	return out
 }
 
-// sigTextVectors are forms of the .sig file of one signature, sig in base64.
+// sigTextVectors are texts of one signature, sig in base64, in a document's field and in a
+// .sig file: only the file may end in spaces, tabs, CR and LF.
 func sigTextVectors(t *testing.T, sig string) []sigVector {
 	raw, err := base64.StdEncoding.DecodeString(sig)
 	if err != nil {
 		t.Fatal(err)
 	}
+	out := []sigVector{
+		{Name: "base64 alone, as manifest_sig holds it", Form: sigField, Text: sig},
+		{Name: "base64 and a newline, as a .sig file is written", Form: sigFile, Text: sig + "\n"},
+		{Name: "base64 alone", Form: sigFile, Text: sig},
+		{Name: "base64 and CRLF", Form: sigFile, Text: sig + "\r\n"},
+		{Name: "spaces, tabs and blank lines after it", Form: sigFile, Text: sig + " \t\r\n\n  "},
+	}
+	for i := range out {
+		out[i].Hex = hex.EncodeToString(raw)
+	}
+	for _, c := range []struct{ name, text string }{
+		{"a newline after it, which only a .sig file may end in", sig + "\n"},
+		{"CRLF after it", sig + "\r\n"},
+		{"a space after it", sig + " "},
+		{"a tab after it", sig + "\t"},
+	} {
+		out = append(out, sigVector{Name: c.name, Form: sigField, Text: c.text, Error: true})
+	}
+	return append(out, refusedSigVectors(t, sig, raw)...)
+}
+
+// refusedSigVectors are texts of the signature sig, whose bytes are raw, that neither form
+// takes.
+func refusedSigVectors(t *testing.T, sig string, raw []byte) []sigVector {
 	b64 := base64.StdEncoding.EncodeToString
-	taken := []sigVector{
-		{Name: "base64 and a newline, as a .sig file is written", Text: sig + "\n"},
-		{Name: "base64 alone, as manifest_sig holds it", Text: sig},
-		{Name: "base64 and CRLF", Text: sig + "\r\n"},
-		{Name: "spaces, tabs and blank lines after it", Text: sig + " \t\r\n\n  "},
+	var out []sigVector
+	for _, c := range []struct{ name, text string }{
+		{"a space before it", " " + sig},
+		{"a newline before it", "\n" + sig},
+		{"a line break inside it, which Go's base64 would skip", sig[:44] + "\n" + sig[44:]},
+		{"a space inside it", sig[:44] + " " + sig[44:]},
+		{"a no-break space after it", sig + "\u00a0"},
+		{"a vertical tab after it", sig + "\v"},
+		{"a form feed after it", sig + "\f"},
+		{"base64url", urlSafe(t, sig)},
+		{"the padding left out", strings.TrimRight(sig, "=")},
+		{"bits past the data in the last character", withTrailingBits(sig)},
+		{"63 bytes", b64(raw[:63])},
+		{"65 bytes", b64(append(slices.Clone(raw), 0))},
+		{"hex instead of base64", hex.EncodeToString(raw)},
+		{"empty", ""},
+		{"a newline alone", "\n"},
+	} {
+		for _, form := range []string{sigField, sigFile} {
+			out = append(out, sigVector{Name: c.name, Form: form, Text: c.text, Error: true})
+		}
 	}
-	for i := range taken {
-		taken[i].Hex = hex.EncodeToString(raw)
-	}
-	refused := []sigVector{
-		{Name: "a space before it", Text: " " + sig},
-		{Name: "a newline before it", Text: "\n" + sig},
-		{Name: "a line break inside it, which Go's base64 would skip", Text: sig[:44] + "\n" + sig[44:]},
-		{Name: "a space inside it", Text: sig[:44] + " " + sig[44:]},
-		{Name: "a no-break space after it", Text: sig + "\u00a0"},
-		{Name: "a vertical tab after it", Text: sig + "\v"},
-		{Name: "a form feed after it", Text: sig + "\f"},
-		{Name: "base64url", Text: urlSafe(t, sig)},
-		{Name: "the padding left out", Text: strings.TrimRight(sig, "=")},
-		{Name: "bits past the data in the last character", Text: withTrailingBits(sig)},
-		{Name: "63 bytes", Text: b64(raw[:63])},
-		{Name: "65 bytes", Text: b64(append(slices.Clone(raw), 0))},
-		{Name: "hex instead of base64", Text: hex.EncodeToString(raw)},
-		{Name: "empty", Text: ""},
-		{Name: "a newline alone", Text: "\n"},
-	}
-	for i := range refused {
-		refused[i].Error = true
-	}
-	return append(taken, refused...)
+	return out
 }
 
 // urlSafe writes s in base64url; s must have a character the two alphabets write apart.
