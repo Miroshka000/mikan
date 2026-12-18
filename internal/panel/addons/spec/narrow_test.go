@@ -43,7 +43,6 @@ func TestNarrowAllows(t *testing.T) {
 		{"all to own", perm("users:read", SelectorAll), perm("users:read", SelectorOwn)},
 		{"all to subject", perm("users:read", SelectorAll), perm("users:read", SelectorSubject)},
 		{"all to event", perm("users:grant", SelectorAll), perm("users:grant", SelectorEvent)},
-		{"contacts to subject", perm("users:read", SelectorContacts), perm("users:read", SelectorSubject)},
 		{"the admin sets the asked segment", perm("users:read", SelectorSegment), withSegment(perm("users:read", SelectorSegment), vip)},
 		{"a segment with fewer values", withSegment(perm("users:read", SelectorSegment), vip),
 			withSegment(perm("users:read", SelectorSegment), Segment{Tariffs: []int64{3}})},
@@ -84,6 +83,10 @@ func TestNarrowRefuses(t *testing.T) {
 		{"segment to all", withSegment(perm("users:read", SelectorSegment), tariff3), perm("users:read", SelectorAll), "beyond"},
 		{"contacts to own", perm("users:read", SelectorContacts), perm("users:read", SelectorOwn), "beyond"},
 		{"subject to contacts", perm("users:read", SelectorSubject), perm("users:read", SelectorContacts), "beyond"},
+		// A notice of the subscriber's own act and the admin's slot open the subject without
+		// making a contact (§4.7, §7.5): a payer who wrote 200 days ago is no contact of a 30-day
+		// window, but is the subject for 10 minutes after paying.
+		{"contacts to subject", perm("users:read", SelectorContacts), perm("users:read", SelectorSubject), "beyond"},
 		{"own to subject", perm("users:read", SelectorOwn), perm("users:read", SelectorSubject), "beyond"},
 		{"segment to subject", withSegment(perm("users:read", SelectorSegment), tariff3), perm("users:read", SelectorSubject), "beyond"},
 		{"event to subject", perm("users:grant", SelectorEvent), perm("users:grant", SelectorSubject), "beyond"},
@@ -132,13 +135,13 @@ func TestNarrowRefuses(t *testing.T) {
 // out, but not add one or widen the window (§4.8, §4.9).
 func TestNarrowGrant(t *testing.T) {
 	asked := Grant{ContactsWindowDays: 365, Permissions: []Permission{
-		perm("users:read", SelectorContacts),
+		perm("users:read", SelectorAll),
 		withLimits(perm("users:grant", SelectorContacts), map[string]int64{"days_per_day": 300})}}
 	allowed := map[string]Grant{
 		"the same":           asked,
 		"a smaller window":   {ContactsWindowDays: 30, Permissions: asked.Permissions},
 		"a scope left out":   {ContactsWindowDays: 365, Permissions: asked.Permissions[:1]},
-		"a narrower objects": {ContactsWindowDays: 365, Permissions: []Permission{perm("users:read", SelectorSubject)}},
+		"a narrower objects": {ContactsWindowDays: 365, Permissions: []Permission{perm("users:read", SelectorContacts)}},
 	}
 	for name, chosen := range allowed {
 		if err := NarrowGrant(asked, chosen); err != nil {
@@ -150,7 +153,7 @@ func TestNarrowGrant(t *testing.T) {
 		"no window":            {ContactsWindowDays: 0, Permissions: asked.Permissions},
 		"a scope not asked":    {ContactsWindowDays: 365, Permissions: append(asked.Permissions[:1:1], perm("devices:read", SelectorSubject))},
 		"a scope twice":        {ContactsWindowDays: 365, Permissions: []Permission{perm("users:read", SelectorSubject), perm("users:read", SelectorSubject)}},
-		"a permission widened": {ContactsWindowDays: 365, Permissions: []Permission{perm("users:read", SelectorAll)}},
+		"a permission widened": {ContactsWindowDays: 365, Permissions: []Permission{perm("users:grant", SelectorAll)}},
 	}
 	for name, chosen := range refused {
 		if err := NarrowGrant(asked, chosen); err == nil {

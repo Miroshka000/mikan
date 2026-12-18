@@ -8,12 +8,14 @@ import (
 )
 
 // coveredBy are the selectors that cover a selector besides itself (§4.1). all covers every
-// one; contacts covers the subject, who is a contact by talking to the addon (an admin's open
-// slot puts an object in the subject too, by the admin's own act). The rest cover none of each
-// other: a contact need not be own, an own subscription need not talk to the addon, a subject
-// need not be in a segment, and the object of an event is anyone's.
+// one; the rest cover none of each other. Contacts do not cover the subject: a notice of the
+// subscriber's own act and the admin's open slot put an account in the subject without making
+// it a contact (§4.7, §7.5), so a payer who wrote to the addon beyond the contacts window is
+// the subject for ten minutes after paying. A contact need not be own, an own subscription
+// need not talk to the addon, a subject need not be in a segment, and the object of an event
+// is anyone's.
 var coveredBy = map[Selector][]Selector{
-	SelectorSubject:  {SelectorContacts, SelectorAll},
+	SelectorSubject:  {SelectorAll},
 	SelectorContacts: {SelectorAll},
 	SelectorOwn:      {SelectorAll},
 	SelectorSegment:  {SelectorAll},

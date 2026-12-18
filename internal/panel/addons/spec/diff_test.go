@@ -53,6 +53,8 @@ func TestDiffWidens(t *testing.T) {
 			widened: []DiffEntry{{Axis: DiffObjects, Scope: "users:read", Old: "subject", New: "all"}}},
 		{name: "a selector of another kind", change: func(g *Grant) { g.Permissions[2].Objects = SelectorOwn },
 			widened: []DiffEntry{{Axis: DiffObjects, Scope: "events.payments:read", Old: "contacts", New: "own"}}},
+		{name: "the subject in place of contacts", change: func(g *Grant) { g.Permissions[1].Objects = SelectorSubject },
+			widened: []DiffEntry{{Axis: DiffObjects, Scope: "users:grant", Old: "contacts", New: "subject"}}},
 		{name: "a field class", change: func(g *Grant) { g.Permissions[0].Fields = []FieldClass{FieldPii} },
 			widened: []DiffEntry{{Axis: DiffFields, Scope: "users:read", New: "pii"}}},
 		{name: "a higher limit", change: func(g *Grant) { g.Permissions[1].Limits = map[string]int64{"days_per_day": 500} },
@@ -128,8 +130,6 @@ func TestDiffNarrows(t *testing.T) {
 	}{
 		{name: "a scope gone", change: func(g *Grant) { g.Permissions = g.Permissions[:2] },
 			removed: []DiffEntry{{Axis: DiffScope, Scope: "events.payments:read"}}},
-		{name: "a narrower selector", change: func(g *Grant) { g.Permissions[1].Objects = SelectorSubject },
-			narrowed: []DiffEntry{{Axis: DiffObjects, Scope: "users:grant", Old: "contacts", New: "subject"}}},
 		{name: "a lower limit", change: func(g *Grant) { g.Permissions[1].Limits = map[string]int64{"days_per_day": 30} },
 			narrowed: []DiffEntry{{Axis: DiffLimit, Scope: "users:grant", Item: "days_per_day", Old: "300", New: "30"}}},
 		{name: "a smaller contacts window", change: func(g *Grant) { g.ContactsWindowDays = 30 },
@@ -210,5 +210,11 @@ func TestDiffSelectors(t *testing.T) {
 	want := []DiffEntry{{Axis: DiffSegment, Scope: "devices:read"}}
 	if d := Diff(old, wider, TierCommunity); !slices.Equal(d.Widened, want) {
 		t.Errorf("widened %+v, want %+v", d.Widened, want)
+	}
+	all := Grant{Permissions: []Permission{{Scope: "users:read", Objects: SelectorAll}}}
+	own := Grant{Permissions: []Permission{{Scope: "users:read", Objects: SelectorOwn}}}
+	want = []DiffEntry{{Axis: DiffObjects, Scope: "users:read", Old: "all", New: "own"}}
+	if d := Diff(all, own, TierCommunity); d.Widens() || !slices.Equal(d.Narrowed, want) {
+		t.Errorf("all to own: %+v, want narrowed %+v", d, want)
 	}
 }
