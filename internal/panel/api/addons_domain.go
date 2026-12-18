@@ -67,7 +67,7 @@ func addonsDomainClash(dom string, next settings.Address, b *patchSettingsBody) 
 	case strings.EqualFold(dom, settings.FormerName(next.Domain)):
 		field, code = "body.domain", "addons_domain_panel"
 	case next.Domain == "" && strings.EqualFold(dom, settings.FormerName(next.PublicHost)):
-		field, code = "body.public_host", "addons_domain_address"
+		field, code = addressField(b), "addons_domain_address"
 	case strings.EqualFold(dom, settings.FormerName(next.SubDomain)):
 		field, code = "body.sub_domain", "addons_domain_sub"
 	default:

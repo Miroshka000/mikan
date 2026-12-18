@@ -127,6 +127,7 @@ func TestAddonsDomainIsNotThePanelsAddress(t *testing.T) {
 	setAll(t, set, map[string]any{settings.KeyDomain: "vpn.example.com", settings.KeyPublicHost: "addons.example.com"})
 	check("the domain taken off an address that is the addons' domain", patchSettingsBody{Domain: ptrTo(""), PublicHost: ptrTo("addons.example.com")},
 		"body.public_host addons_domain_taken <nil>")
+	check("the domain taken off alone", patchSettingsBody{Domain: ptrTo("")}, "body.domain addons_domain_taken <nil>")
 	check("the domain kept", patchSettingsBody{Brand: ptrTo("X"), Domain: ptrTo("vpn.example.com"), PublicHost: ptrTo("addons.example.com")})
 }
 

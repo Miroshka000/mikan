@@ -67,7 +67,7 @@ func subDomainClash(dom string, next settings.Address, b *patchSettingsBody) *hu
 	case name == settings.FormerName(next.Domain):
 		field = "body.domain"
 	case next.Domain == "" && name == settings.FormerName(next.PublicHost):
-		field = "body.public_host"
+		field = addressField(b)
 	default:
 		return nil
 	}

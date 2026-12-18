@@ -291,6 +291,15 @@ func (h *handlers) checkSettingsNames(ctx context.Context, prev settings.Address
 	return details, nil
 }
 
+// addressField is the field a request put the panel at its address with: the address itself,
+// or else the domain it took off, which leaves the panel reached at its address.
+func addressField(b *patchSettingsBody) string {
+	if b.PublicHost != nil {
+		return "body.public_host"
+	}
+	return "body.domain"
+}
+
 // nextAddress is the panel's address as the request leaves it: prev with what the body
 // changes, in the form it is saved in.
 func nextAddress(prev settings.Address, b *patchSettingsBody) settings.Address {

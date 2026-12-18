@@ -32,4 +32,9 @@ func TestSubDomainIsNotThePanelsAddress(t *testing.T) {
 	check("the address moved onto it", patchSettingsBody{PublicHost: ptrTo("Sub.example.com")}, "body.public_host sub_domain_taken <nil>")
 	check("the domain moved onto it", patchSettingsBody{Domain: ptrTo("sub.example.com")}, "body.domain sub_domain_taken <nil>")
 	check("an address of its own", patchSettingsBody{PublicHost: ptrTo("203.0.113.10")})
+
+	setAll(t, set, map[string]any{settings.KeyDomain: "vpn.example.com", settings.KeyPublicHost: "sub.example.com"})
+	check("the domain taken off alone", patchSettingsBody{Domain: ptrTo("")}, "body.domain sub_domain_taken <nil>")
+	check("the domain taken off with the address", patchSettingsBody{Domain: ptrTo(""), PublicHost: ptrTo("sub.example.com")}, "body.public_host sub_domain_taken <nil>")
+	check("the domain kept", patchSettingsBody{Brand: ptrTo("X")})
 }
