@@ -10,7 +10,8 @@
 //	mikan-release verify dist/manifest.json
 //	RELEASE_SIGNING_KEY="$(cat key.pem)" mikan-release index -version 0.5.0.1 \
 //	    -from-file .github/upgrade-from -in updates/index.json -out dist
-//	RELEASE_SIGNING_KEY="$(cat key.pem)" mikan-release sign -in dist/addon-spec-3.0-rc.1.tgz
+//	RELEASE_SIGNING_KEY="$(cat key.pem)" mikan-release sign -in dist/addon-spec-3.0-rc.1.tgz \
+//	    -sum spec/addons/asset.sha256
 //
 // index and goals carry on only an index signed by the key they sign with. Before the first
 // release of another key (a spare one trusted ahead, or the one left when a key is retired),
