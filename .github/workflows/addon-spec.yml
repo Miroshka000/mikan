@@ -2,26 +2,38 @@ name: addon-spec
 
 # A tag addon-spec-<version> publishes the addon contract of spec/addons as the signed asset
 # that the marketplace's validators of the catalog and the registry read (§4.5 of the addons
-# v3 spec): addon-spec-<version>.tgz with every YAML file, manifest.schema.json and
-# trust/*.schema.json, and its signature addon-spec-<version>.tgz.sig. While the contract may
-# still change the tags are candidates, addon-spec-3.0-rc.N, and the marketplace pins the
-# current one by sha256; addon-spec-3.0 comes once, with its frozen copy
+# v3 spec): addon-spec-<version>.tgz with every YAML file, manifest.schema.json,
+# trust/*.schema.json and json/<path>.json, a JSON copy of each YAML file for the marketplace,
+# which stays on the standard library; and its signature addon-spec-<version>.tgz.sig. While
+# the contract may still change the tags are candidates, addon-spec-3.0-rc.N, and the
+# marketplace pins the current one by sha256; addon-spec-3.0 comes once, with its frozen copy
 # spec/addons/history/3.0, before the catalog v3. spec/addons/cmd/addonspec takes only the
 # contract's own addon-api minor, refuses a candidate of a minor history/ holds and a final
 # asset that is not its frozen copy, and writes the same bytes from the same contract, so the
 # asset can be made again from its tag.
 #
-# The asset is signed as a release's own manifest.json is (release.yml): by the release key,
-# over its bytes as they are, base64 in <asset>.sig, with cmd/mikan-release.
-# RELEASE_SIGNING_KEY is a secret of the environment "release", and only the job that signs
-# names it. The environment lets in a run of a tag its rules list, addon-spec-* next to v*
-# (repository settings), once the maintainer approves it. The contract lives on dev until a
-# release of v3 reaches main, and the final asset comes before the catalog v3, so before any
-# such release: a tag on a commit that is on neither main nor dev stops at the first job,
-# before anything is built or signed. A spec release is never the repository's latest: the
-# installer and the panels read install.sh and manifest.json from releases/latest. Every
-# action is pinned to a commit (the comment is the version it was), and no job takes a cache:
-# one another run wrote could put its files into what is signed.
+# The asset is signed by the release key in a context of its own, the line
+# "mikan addon spec <version>" and a newline before the asset's bytes, base64 in <asset>.sig,
+# with cmd/mikan-release. RELEASE_SIGNING_KEY is a secret of the environment "release", and
+# only the job that signs names it. That job runs none of the contract's code, so it cannot
+# make the asset again: it signs only bytes of the sha256 the tagged commit keeps in
+# spec/addons/asset.sha256 (addongen writes it, and the contract checks of the build job fail
+# while it is stale), not whatever the job that built them uploaded.
+#
+# Before the environment lets in a run of addon-spec-* tags next to v* (repository settings),
+# the ruleset "release tags" must cover refs/tags/addon-spec-* as it covers refs/tags/v*:
+# creation, update and deletion, bypassed by admins alone. GitHub runs the workflow of the
+# tagged commit, so the guard below is no boundary: without the ruleset anyone with write could
+# tag a commit whose own addon-spec.yml has no guard, and only the maintainer's approval would
+# stop it, or move a tag the maintainer approved before its release is made (the last step
+# checks the tag still names the commit this run built).
+#
+# The contract lives on dev until a release of v3 reaches main, and the final asset comes before
+# the catalog v3, so before any such release: a tag on a commit that is on neither main nor dev
+# stops at the first job, before anything is built or signed. A spec release is never the
+# repository's latest: the installer and the panels read install.sh and manifest.json from
+# releases/latest. Every action is pinned to a commit (the comment is the version it was), and
+# no job takes a cache: one another run wrote could put its files into what is signed.
 on:
   push:
     tags: ["addon-spec-*"]
@@ -67,8 +79,8 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      # The contract passes its own checks and its generated code is current: commits reach
-      # dev without a pull request too.
+      # The contract passes its own checks and its generated code, asset.sha256 among it, is
+      # current: commits reach dev without a pull request too.
       - name: contract checks
         run: go test ./spec/addons/...
       - name: asset
@@ -101,7 +113,7 @@ jobs:
       - name: sign
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
-        run: go run ./cmd/mikan-release sign -in "dist/$GITHUB_REF_NAME.tgz"
+        run: go run ./cmd/mikan-release sign -in "dist/$GITHUB_REF_NAME.tgz" -sum spec/addons/asset.sha256
       - name: release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -112,11 +124,19 @@ jobs:
           pre=""
           case "$version" in *-rc.*) pre="--prerelease" ;; esac
           {
-            echo "The addon protocol v3 contract at this tag, for the validators of the catalog and the registry: every YAML file of spec/addons, manifest.schema.json and trust/*.schema.json, in their folders."
+            echo "The addon protocol v3 contract at this tag, for the validators of the catalog and the registry: every YAML file of spec/addons, manifest.schema.json and trust/*.schema.json, in their folders, and under json/ a JSON copy of each YAML file (json/scopes.json for scopes.yaml)."
             echo
-            echo "- sha256 of $GITHUB_REF_NAME.tgz: $sum"
-            echo "- $GITHUB_REF_NAME.tgz.sig: the Ed25519 signature of the mikan release key over the file's bytes, in base64, as manifest.json.sig of a release"
+            echo "- sha256 of $GITHUB_REF_NAME.tgz: $sum, as spec/addons/asset.sha256 at this tag holds it"
+            echo "- $GITHUB_REF_NAME.tgz.sig: the Ed25519 signature of the mikan release key, in base64, over the line \"mikan addon spec $version\" with its newline and then the file's bytes. The line names the version, so check it with the version you expect; the sha256 above is what to pin."
             echo "- the same bytes from this tag, with the Go that go.mod names: go run ./spec/addons/cmd/addonspec -version $version"
           } >"$RUNNER_TEMP/notes.md"
+          # The tag still names the commit this run built and signed: moved after the approval,
+          # it would carry the release on another commit than the signed bytes.
+          tagged=$(git ls-remote --tags origin | awk -v ref="refs/tags/$GITHUB_REF_NAME" \
+            '$2 == ref && !peeled { sha = $1 } $2 == ref "^{}" { sha = $1; peeled = 1 } END { print sha }')
+          if [ "$tagged" != "$GITHUB_SHA" ]; then
+            echo "::error::$GITHUB_REF_NAME names ${tagged:-no commit} now, not $GITHUB_SHA that this run built and signed"
+            exit 1
+          fi
           gh release create "$GITHUB_REF_NAME" $pre --latest=false --verify-tag --title "addon spec $version" \
             --notes-file "$RUNNER_TEMP/notes.md" "$asset" "$asset.sig"
