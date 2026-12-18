@@ -133,18 +133,111 @@ func TestPairsTakeTheSettingsHosts(t *testing.T) {
 }
 
 // What reads data: every read scope, the bot holder that gets private messages, the notices
-// of the holder and the hooks that get their input (§7.5, §7.6, §8.2).
+// of the holder, the hooks that get their input, the subscription links in the texts of
+// notifications, the subscription a format renders, the results of node checks and the events
+// of the orders billing:checkout makes (§4.3, §7.5, §7.6, §8.2, §8.8).
 func TestPairsReads(t *testing.T) {
 	g := Grant{Permissions: []Permission{
 		{Scope: "catalog:read"}, {Scope: "bot:holder"}, {Scope: "bot:notices"}, {Scope: "hooks:before.invoice"},
-		{Scope: "users:grant"}, {Scope: "alerts:send"}}}
+		{Scope: "hooks:before.trial"}, {Scope: "notify:credentials"}, {Scope: "transform:format"},
+		{Scope: "nodes.check:run"}, {Scope: "billing:checkout"},
+		{Scope: "users:grant"}, {Scope: "alerts:send"}, {Scope: "storage:series"}, {Scope: "net:via_node"}}}
 	var reads []string
 	for _, p := range Pairs(assess(t, g, TierOfficial), nil) {
 		reads = append(reads, p.Scope)
 	}
-	want := []string{"catalog:read", "bot:holder", "bot:notices", "hooks:before.invoice"}
+	want := []string{"catalog:read", "bot:holder", "bot:notices", "hooks:before.invoice", "hooks:before.trial",
+		"notify:credentials", "transform:format", "nodes.check:run", "billing:checkout"}
 	if !slices.Equal(reads, want) {
 		t.Errorf("reads %v, want %v", reads, want)
+	}
+}
+
+// notify:credentials hands the addon subscription links in the texts it delivers (§8.8): it is
+// a read that pairs with the hosts the texts go to, not a channel that changes data.
+func TestPairsOfSubscriptionLinksInNotifications(t *testing.T) {
+	g := Grant{Permissions: []Permission{{Scope: "notify:credentials"}, {Scope: "catalog:read"}},
+		Egress: []EgressRule{{Host: "smtp.acme.dev", Ports: []int{465}}}, Contributes: []string{"notify.channels"}}
+	to := []Channel{{Kind: ChannelEgress, Target: "smtp.acme.dev"}, {Kind: ChannelNotify, Target: "notify.channels"}}
+	want := []Pair{{Scope: "notify:credentials", To: to}, {Scope: "catalog:read", To: to}}
+	if got := Pairs(assess(t, g, TierOfficial), nil); !slices.EqualFunc(got, want, equalPair) {
+		t.Errorf("got  %+v\nwant %+v", got, want)
+	}
+}
+
+// A scope reads the objects it changes: the input of a hook is the subject its decision patches,
+// so its own change is no way out of what it reads. Other channels are.
+func TestAHookDoesNotPairWithItsOwnChange(t *testing.T) {
+	alone := Grant{Permissions: []Permission{{Scope: "hooks:before.invoice"}}}
+	a := assess(t, alone, TierOfficial)
+	if want := []Channel{{Kind: ChannelWrites, Target: "hooks:before.invoice"}}; !slices.Equal(a.Channels, want) {
+		t.Errorf("channels %v, want %v", a.Channels, want)
+	}
+	if got := Pairs(a, nil); len(got) != 0 {
+		t.Errorf("pairs %+v", got)
+	}
+	withEgress := Grant{Permissions: []Permission{{Scope: "hooks:before.invoice"}}, Egress: []EgressRule{{Host: "api.acme.dev"}}}
+	want := []Pair{{Scope: "hooks:before.invoice", To: []Channel{{Kind: ChannelEgress, Target: "api.acme.dev"}}}}
+	if got := Pairs(assess(t, withEgress, TierOfficial), nil); !slices.EqualFunc(got, want, equalPair) {
+		t.Errorf("got  %+v\nwant %+v", got, want)
+	}
+}
+
+// The holder writes to others than whose messages it reads, so its messages stay in its pair (§8.2).
+func TestTheHolderPairsWithItsMessages(t *testing.T) {
+	got := Pairs(assess(t, Grant{Permissions: []Permission{{Scope: "bot:holder"}}}, TierOfficial), nil)
+	want := []Pair{{Scope: "bot:holder", Objects: SelectorBotContacts, To: []Channel{{Kind: ChannelMessages, Target: "bot:holder"}}}}
+	if !slices.EqualFunc(got, want, equalPair) {
+		t.Errorf("got  %+v\nwant %+v", got, want)
+	}
+}
+
+// A scope is a channel by what it does: a hook that may only deny changes nothing, a series is
+// the addon's own storage, a node check reports without addresses, egress through a node goes
+// to egress's hosts (§8.12); alerts reach the admin's alert channels (§8.8).
+func TestScopesThatAreNoChannelOfTheirOwn(t *testing.T) {
+	quiet := []string{"hooks:before.trial", "hooks:before.free_plan", "hooks:before.device.bind", "hooks:before.user.remove",
+		"hooks:before.tariff.switch", "storage:series", "nodes.check:run", "net:via_node", "notify:credentials", "transform:format"}
+	for _, scope := range quiet {
+		if got := assess(t, Grant{Permissions: []Permission{{Scope: scope}}}, TierOfficial).Channels; len(got) != 0 {
+			t.Errorf("%s: channels %v", scope, got)
+		}
+	}
+	got := assess(t, Grant{Permissions: []Permission{{Scope: "alerts:send"}}}, TierOfficial).Channels
+	if want := []Channel{{Kind: ChannelAlerts, Target: "alerts:send"}}; !slices.Equal(got, want) {
+		t.Errorf("alerts:send: channels %v, want %v", got, want)
+	}
+}
+
+// Every scope is placed on purpose: a read by its name, any other in scopeFlows. A new scope
+// fails here until its author decides; a scope whose base class is personal data or
+// credentials, and every hook, hands the addon data.
+func TestEveryScopeHasAFlow(t *testing.T) {
+	for _, name := range ScopeNames {
+		_, placed := scopeFlows[name]
+		if read := strings.HasSuffix(name, ":read"); read == placed {
+			t.Errorf("%s: a read is placed by its name, any other scope in scopeFlows (placed: %t)", name, placed)
+		}
+		s := Scopes[name]
+		if (s.BaseFields == FieldPii || s.BaseFields == FieldCredential || s.Resource == "hook") && !flowOf(name).reads {
+			t.Errorf("%s hands the addon data, but does not read", name)
+		}
+	}
+	for name := range scopeFlows {
+		if _, ok := Scopes[name]; !ok {
+			t.Errorf("scopeFlows: unknown scope %s", name)
+		}
+	}
+}
+
+// The channel of a scope's messages has the selector as the scope counts: a broadcast to a
+// segment on tags the add-on writes goes to all (K2, §4.1).
+func TestMessagesCountTheSelectorAsK2Does(t *testing.T) {
+	g := Grant{Permissions: []Permission{{Scope: "users:read"}, {Scope: "users:write", Objects: SelectorOwn},
+		{Scope: "bot:broadcast", Objects: SelectorSegment, Segment: Segment{Tags: []string{"vip"}}}}}
+	got := assess(t, g, TierOfficial).Channels
+	if want := (Channel{Kind: ChannelMessages, Target: "bot:broadcast", Objects: SelectorAll}); !slices.Contains(got, want) {
+		t.Errorf("channels %v, want %v among them", got, want)
 	}
 }
 

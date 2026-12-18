@@ -34,6 +34,9 @@ const (
 	// ChannelWrites is a scope that changes data, which shows outside the panel in more ways
 	// than can be listed: the name of a subscription in its headers, a price, a promo code.
 	ChannelWrites ChannelKind = "writes"
+	// ChannelAlerts are the addon's alerts, which the panel also delivers to the admin's alert
+	// channels: a chat, a group with a topic, a Discord webhook (§8.8).
+	ChannelAlerts ChannelKind = "alerts"
 	// ChannelContribution is a contribution of no other kind.
 	ChannelContribution ChannelKind = "contribution"
 )
@@ -64,9 +67,60 @@ func (c Channel) String() string {
 	return string(c.Kind) + " " + c.Target
 }
 
-// messageScopes are the scopes that send the bot's messages: to the subject or contacts,
-// to granted chats, a panel broadcast, the holder's private chats.
-var messageScopes = []string{"bot:send", "bot:chats", "bot:broadcast", holderScope}
+// scopeFlow is what a scope does with data: whether it hands the addon data a pair shows, and
+// the kind of channel the scope is by itself, "" for none.
+type scopeFlow struct {
+	reads bool
+	out   ChannelKind
+}
+
+// The flows most scopes have.
+var (
+	flowRead     = scopeFlow{reads: true}
+	flowChange   = scopeFlow{out: ChannelWrites}
+	flowMessages = scopeFlow{out: ChannelMessages}
+	// flowReadChange reads the objects it changes: its own change is no way out of its read.
+	flowReadChange = scopeFlow{reads: true, out: ChannelWrites}
+)
+
+// scopeFlows place every scope whose name does not end in :read, which hands the addon data
+// and is no channel. A test holds this table to Scopes, so a new scope waits for its author.
+var scopeFlows = map[string]scopeFlow{
+	// Changes seen outside the panel (§4.2).
+	"users:annotate": flowChange, "users:write": flowChange, "users.fields:write": flowChange,
+	"users:create": flowChange, "users:grant": flowChange, "users:moderate": flowChange, "users:delete": flowChange,
+	"accounts:act": flowChange, "accounts:link": flowChange, "accounts:identity": flowChange,
+	"catalog:write": flowChange, "billing:invoice": flowChange, "promo:write": flowChange,
+	"campaigns:write": flowChange, "balance:credit": flowChange, "inbounds:write": flowChange,
+	"traffic-control:write": flowChange, "pages:write": flowChange, "org:write": flowChange,
+	"transform:policy": flowChange, "transform:servers": flowChange, "node:protocol": flowChange, "node.data:write": flowChange,
+	// The bot's messages; the holder also gets private messages and presses (§8.2).
+	"bot:send": flowMessages, "bot:chats": flowMessages, "bot:broadcast": flowMessages,
+	holderScope: {reads: true, out: ChannelMessages},
+	// Data with no channel of its own: the bot's notices (§7.5), the subscription links in the
+	// texts notify.channel delivers (§8.8), the subscription a format renders, the results of
+	// node checks without addresses, the input of a hook that may only deny (§7.6).
+	noticesScope: flowRead, "notify:credentials": flowRead, "transform:format": flowRead, "nodes.check:run": flowRead,
+	"hooks:before.trial": flowRead, "hooks:before.free_plan": flowRead, "hooks:before.device.bind": flowRead,
+	"hooks:before.user.remove": flowRead, "hooks:before.tariff.switch": flowRead,
+	// Reads of what they change: a hook whose decision may patch a discount, tags or annotations
+	// (points.yaml hooks.before); the events of the orders billing:checkout makes with its label.
+	"hooks:before.invoice": flowReadChange, "hooks:before.promo.resolve": flowReadChange,
+	"hooks:before.user.create": flowReadChange, "billing:checkout": flowReadChange,
+	// The admin's alert channels (§8.8).
+	"alerts:send": {out: ChannelAlerts},
+	// Neither: series are the addon's own storage, and egress through a node goes only to the
+	// hosts of egress (§8.12), which are channels themselves.
+	"storage:series": {}, "net:via_node": {},
+}
+
+// flowOf is what a scope does with data: a read's by its name, any other scope's by scopeFlows.
+func flowOf(scope string) scopeFlow {
+	if strings.HasSuffix(scope, ":read") {
+		return flowRead
+	}
+	return scopeFlows[scope]
+}
 
 // contributionChannels place every path of contributes: its channel, or none for one that
 // carries nothing out by itself. The holder writes as its scope does and the router's points
@@ -97,21 +151,24 @@ var contributionChannels = map[string]Channel{
 }
 
 // channels lists the ways data leaves the panel under the grant (§4.2), each once: hosts,
-// messages and their links, contributions, then the scopes that change data. A scope the
-// tier holds only without output channels is none itself (§7.6).
-func channels(g Grant, tier Tier, devMode bool) []Channel {
+// messages and their links, contributions, then the scopes that are channels by themselves.
+// perms are the grant's permissions with the selectors they count as (K2), so a channel of
+// messages goes to whom the scope reaches. A scope the tier holds only without output
+// channels is none itself (§7.6).
+func channels(g Grant, perms []AssessedPermission, tier Tier, devMode bool) []Channel {
 	var out channelList
 	out.addEgress(g)
-	out.addMessages(g)
+	out.addMessages(g, perms)
 	out.addLinks(g)
 	for _, path := range g.Contributes {
 		if c, ok := contributionChannel(path); ok && c.Kind != ChannelMessages {
 			out.add(c)
 		}
 	}
-	for _, p := range g.Permissions {
-		if writes(p.Scope) && !noOutputChannels(Scopes[p.Scope], tier, devMode) {
-			out.add(Channel{Kind: ChannelWrites, Target: p.Scope})
+	for _, ap := range perms {
+		kind := flowOf(ap.Scope).out
+		if kind != "" && kind != ChannelMessages && !noOutputChannels(Scopes[ap.Scope], tier, devMode) {
+			out.add(Channel{Kind: kind, Target: ap.Scope})
 		}
 	}
 	return out
@@ -139,14 +196,14 @@ func (l *channelList) addEgress(g Grant) {
 }
 
 // addMessages adds the scopes that send messages, then the contributions that do.
-func (l *channelList) addMessages(g Grant) {
-	for _, p := range g.Permissions {
-		if !slices.Contains(messageScopes, p.Scope) {
+func (l *channelList) addMessages(g Grant, perms []AssessedPermission) {
+	for _, ap := range perms {
+		if flowOf(ap.Scope).out != ChannelMessages {
 			continue
 		}
-		c := Channel{Kind: ChannelMessages, Target: p.Scope}
-		if s := Scopes[p.Scope]; len(s.Objects) > 1 {
-			c.Objects = objectsOf(s, p)
+		c := Channel{Kind: ChannelMessages, Target: ap.Scope}
+		if len(Scopes[ap.Scope].Objects) > 1 {
+			c.Objects = ap.Objects
 		}
 		l.add(c)
 	}
@@ -183,18 +240,6 @@ func contributionChannel(path string) (Channel, bool) {
 		return Channel{Kind: ChannelContribution, Target: path}, true
 	}
 	return c, c.Kind != ""
-}
-
-// reads says whether a scope hands the addon data a pair shows: a read, the holder's private
-// messages and the bot's notices, or the input of a hook (§7.5, §7.6, §8.2).
-func reads(scope string) bool {
-	return strings.HasSuffix(scope, ":read") || strings.HasPrefix(scope, "hooks:") ||
-		scope == holderScope || scope == noticesScope
-}
-
-// writes says whether a scope changes data rather than reads it or sends messages.
-func writes(scope string) bool {
-	return !strings.HasSuffix(scope, ":read") && scope != noticesScope && !slices.Contains(messageScopes, scope)
 }
 
 // channelNames lists channels for an error.

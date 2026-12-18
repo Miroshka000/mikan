@@ -187,6 +187,7 @@ func TestChannelTexts(t *testing.T) {
 		{Channel{Kind: ChannelFrames, Target: "ui.slots"}, "слоты аддона в админке", "the add-on's admin slots"},
 		{Channel{Kind: ChannelFrames, Target: "bot.miniapp"}, "Mini App аддона", "the add-on's Mini App"},
 		{Channel{Kind: ChannelWrites, Target: "users:write"}, "Подписки: имя, теги, папка (изменения)", "Subscriptions: name, tags, folder (changes)"},
+		{Channel{Kind: ChannelAlerts, Target: "alerts:send"}, "алерты вам в панели и в ваши каналы алертов", "alerts to you in the panel and to your alert channels"},
 		{Channel{Kind: ChannelContribution, Target: "identity"}, "Внешние личности", "External identities"},
 	}
 	for _, tc := range cases {

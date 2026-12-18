@@ -64,6 +64,7 @@ var channelTexts = map[Channel]Text{
 	{Kind: ChannelFrames, Target: "ui.pages"}:        {Ru: "страницы аддона в админке", En: "the add-on's admin pages"},
 	{Kind: ChannelFrames, Target: "ui.slots"}:        {Ru: "слоты аддона в админке", En: "the add-on's admin slots"},
 	{Kind: ChannelFrames, Target: "bot.miniapp"}:     {Ru: "Mini App аддона", En: "the add-on's Mini App"},
+	{Kind: ChannelAlerts, Target: "alerts:send"}:     {Ru: "алерты вам в панели и в ваши каналы алертов", En: "alerts to you in the panel and to your alert channels"},
 }
 
 // messagesTo start the text of a scope's messages to whom its selector names.

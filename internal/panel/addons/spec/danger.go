@@ -43,11 +43,11 @@ func Assess(g Grant, tier Tier, devMode bool) (Assessment, error) {
 	if err := a.addContributions(g.Contributes, devMode); err != nil {
 		return Assessment{}, err
 	}
-	a.Channels = channels(g, tier, devMode)
+	a.applySelectorCombos(g)
+	a.Channels = channels(g, a.Permissions, tier, devMode)
 	if err := checkTierLimits(g, tier, devMode, a.Channels); err != nil {
 		return Assessment{}, err
 	}
-	a.applySelectorCombos(g)
 	for i := range a.Permissions {
 		ap := &a.Permissions[i]
 		ap.Danger = permissionDanger(Scopes[ap.Scope], ap.Objects, ap.Fields, tier, devMode)
