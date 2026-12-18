@@ -162,6 +162,25 @@ func TestNarrowGrant(t *testing.T) {
 	}
 }
 
+// NarrowGrant holds chosen to the numbers asked carries. At consent the manifest's permissions
+// go through WithDefaults first, or a number the admin keeps at its default has none asked; on
+// a change the grant is asked as it is, so a limit it closed is not opened again to its default
+// without a password (§4.6, Р10).
+func TestNarrowGrantTakesFinalNumbers(t *testing.T) {
+	manifest := Grant{ContactsWindowDays: 30, Permissions: []Permission{{Scope: "users:moderate"}}}
+	atDefault := Grant{ContactsWindowDays: 30, Permissions: []Permission{WithDefaults(manifest.Permissions[0], TierCommunity)}}
+	if err := NarrowGrant(manifest, atDefault); err == nil {
+		t.Error("the manifest as it asks: allowed")
+	}
+	if err := NarrowGrant(atDefault, atDefault); err != nil {
+		t.Errorf("the manifest through WithDefaults: %v", err)
+	}
+	closed := Grant{ContactsWindowDays: 30, Permissions: []Permission{withLimits(perm("users:moderate", ""), map[string]int64{})}}
+	if err := NarrowGrant(closed, atDefault); err == nil {
+		t.Error("a closed limit opened to its default: allowed")
+	}
+}
+
 // What the admin does not choose stays as asked: a grant with a host, a secret, a
 // contribution or another runtime the manifest does not have is no narrowing.
 func TestNarrowGrantKeepsWhatTheAdminDoesNotChoose(t *testing.T) {

@@ -58,6 +58,11 @@ func Narrow(asked, chosen Permission) error {
 // the grant widens: no host, secret, contribution, runtime or publisher the manifest does not
 // have. A scope left out narrows; whether the admin may leave it out is the window's to say,
 // as consent lets the admin deny only an optional one (§4.8, §4.9).
+//
+// asked carries the final numbers, as Narrow's does: at consent the manifest's permissions
+// through WithDefaults, on a change the grant as it is. Unlike Diff, which compares what two
+// manifests ask, NarrowGrant fills in no default: a limit a grant leaves out allows nothing,
+// and a default would open it again without a password (Р10).
 func NarrowGrant(asked, chosen Grant) error {
 	if w := chosen.ContactsWindowDays; w < min(1, asked.ContactsWindowDays) {
 		return fmt.Errorf("contacts window of %d days is below 1", w)
