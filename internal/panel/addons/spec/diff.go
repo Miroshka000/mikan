@@ -80,10 +80,11 @@ func (e DiffEntry) String() string {
 }
 
 // Diff compares the grant a version asks with the one the version before asked, on every axis
-// of §4.8: scope, selector, field, limit, contacts window, host, link host, secret with its
-// inject, hosts and delivery, contribution, runtime, publisher, and a payment adapter's
-// api_hosts and checkout_hosts. Limits compare with the tier's defaults (WithDefaults). An
-// inactive contribution or scope is none: opening its phase adds it (§3.4).
+// of §4.8: scope, selector, field, limit, contacts window, host, a settings field that adds a
+// host, link host, secret with its inject, hosts and delivery, contribution, runtime,
+// publisher, and a payment adapter's api_hosts and checkout_hosts. Limits compare with the
+// tier's defaults (WithDefaults). An inactive contribution or scope is none: opening its phase
+// adds it (§3.4).
 //
 // Both grants are as the manifests ask them: the admin's choices (a denied optional scope, a
 // lower number, a narrower selector, the segment, lists, ranges and the contacts window) carry
@@ -99,7 +100,7 @@ func Diff(old, next Grant, tier Tier) GrantDiff {
 func (d *GrantDiff) grantAxes(old, next Grant) {
 	d.ordered(DiffContacts, "", "", int64(old.ContactsWindowDays), int64(next.ContactsWindowDays))
 	d.set(DiffEgress, egressItems(old.Egress), egressItems(next.Egress))
-	d.set(DiffSettings, old.SettingsExtensions, next.SettingsExtensions)
+	d.set(DiffSettings, hostExtensions(old.SettingsExtensions), hostExtensions(next.SettingsExtensions))
 	d.set(DiffLinks, old.LinkHosts, next.LinkHosts)
 	d.secrets(old.Secrets, next.Secrets)
 	d.set(DiffContribution, old.Contributes, next.Contributes)
@@ -276,6 +277,12 @@ func (d *GrantDiff) runtime(old, next Runtime) {
 	d.changed(DiffRuntime, "type", old.Type, next.Type)
 	d.ordered(DiffRuntime, "", "mem_mb", int64(old.MemMB), int64(next.MemMB))
 	rank(d, DiffEntry{Axis: DiffRuntime, Item: "cpus", Old: formatCPUs(old.CPUs), New: formatCPUs(next.CPUs)}, old.CPUs, next.CPUs)
+}
+
+// hostExtensions are those of the settings extensions that add a host the admin enters, to
+// egress or to the hosts of links: the others, such as x-mikan-ref, widen nothing (K4, §4.8).
+func hostExtensions(exts []string) []string {
+	return slices.DeleteFunc(slices.Clone(exts), func(e string) bool { return e != ExtensionEgress && e != ExtensionLinks })
 }
 
 // egressItems are the host:port pairs of egress rules; a rule without ports is its host.

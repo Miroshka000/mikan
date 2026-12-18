@@ -158,6 +158,21 @@ func TestDiffNarrows(t *testing.T) {
 	}
 }
 
+// Only the extensions that add a host the admin enters widen a grant (K4, §4.8): a version that
+// adds a field with x-mikan-ref, as gift_tariff of §3.1 is, keeps its rights.
+func TestDiffSettingsWidenByTheirHosts(t *testing.T) {
+	old := Grant{Permissions: []Permission{{Scope: "catalog:read"}}}
+	withRef := Grant{Permissions: old.Permissions, SettingsExtensions: []string{"x-mikan-ref"}}
+	if d := Diff(old, withRef, TierOfficial); len(d.Added)+len(d.Widened)+len(d.Removed)+len(d.Narrowed) != 0 {
+		t.Errorf("x-mikan-ref: %+v", d)
+	}
+	withLinks := Grant{Permissions: old.Permissions, SettingsExtensions: []string{"x-mikan-ref", ExtensionLinks}}
+	want := []DiffEntry{{Axis: DiffSettings, Item: ExtensionLinks}}
+	if d := Diff(withRef, withLinks, TierOfficial); !slices.Equal(d.Added, want) || len(d.Widened) != 0 {
+		t.Errorf("x-mikan-links: added %+v widened %+v, want added %+v", d.Added, d.Widened, want)
+	}
+}
+
 // A secret that goes back from value to reference narrows; ref is the default delivery.
 func TestDiffSecretDeliveryNarrows(t *testing.T) {
 	old := referralsGrant()
