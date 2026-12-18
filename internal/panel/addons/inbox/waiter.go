@@ -64,33 +64,44 @@ func (inst *install) detach(w *waiter, end time.Time) {
 	}
 }
 
-// wakeOne wakes the poll that came first of those waiting on lane, when the lane has an item to
-// take. One is enough: the woken poll takes what it has room for, and a poll that ends wakes the
-// next for what is left. Under d.mu.
+// wakeOne wakes the poll that came first of those waiting on lane, when a look at the lane may
+// find something. One is enough: the woken poll takes what it has room for, and a poll that
+// ends wakes the next for what is left. Under d.mu.
 func (inst *install) wakeOne(lane string) {
-	if !inst.lane(lane).takeable() {
+	if !inst.lane(lane).hasWork() {
 		return
 	}
-	for _, w := range inst.waiters {
-		if w.waiting && !w.revoked && w.serves(lane) {
-			w.signal()
-			return
-		}
+	if w := inst.firstWaiting(lane); w != nil {
+		w.signal()
 	}
 }
 
-// Wake wakes every poll of lane, of every installation, to take from the lane's source again:
-// the source calls it when the lane has something new. A poll reads its credential again
-// before it takes anything, so a wake for nothing costs that read and the source's look.
+// firstWaiting is the poll that came first of those waiting on lane now; nil when none does.
+// Under d.mu.
+func (inst *install) firstWaiting(lane string) *waiter {
+	for _, w := range inst.waiters {
+		if w.waiting && !w.revoked && w.serves(lane) {
+			return w
+		}
+	}
+	return nil
+}
+
+// Wake tells the polls of lane that its source has something new; the source calls it without
+// knowing whose the news is. In every installation with a poll of the lane one waiting poll
+// looks, and the news waits for the next look when none waits now. A poll reads its credential
+// again before it takes anything, and a source holds one batch of an installation at a time,
+// so a wake costs an installation one read and one look rather than one per poll.
 func (d *Dispatcher) Wake(lane string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for _, inst := range d.installs {
-		for _, w := range inst.waiters {
-			if !w.revoked && w.serves(lane) {
-				w.signal()
-			}
+		l := inst.lanes[lane]
+		if l == nil || l.active == 0 {
+			continue // no poll serves the lane: the next one looks first thing
 		}
+		l.news = true
+		inst.wakeOne(lane)
 	}
 }
 
@@ -125,14 +136,14 @@ func (d *Dispatcher) wait(ctx context.Context, w *waiter, expired <-chan struct{
 	}
 }
 
-// park marks w waiting, unless an item one of its lanes in memory may take came while it was
-// not waiting: Call wakes waiting polls alone.
+// park marks w waiting, unless one of its lanes got something while it was not waiting, an item
+// it may take or news of its source: Call and Wake wake waiting polls alone.
 func (d *Dispatcher) park(w *waiter) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	inst := d.installs[w.iid]
 	for _, lane := range w.lanes {
-		if inMemory(lane) && inst.lane(lane).takeable() {
+		if inst.lane(lane).hasWork() {
 			return false
 		}
 	}

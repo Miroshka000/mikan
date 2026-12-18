@@ -22,6 +22,7 @@ const (
 	otherIID   = "other"
 	testToken  = "mat_test"
 	laneEvents = "events"
+	laneJobs   = "jobs"
 )
 
 var testPeer = netip.MustParseAddr("172.31.0.5")
@@ -167,9 +168,12 @@ type polled struct {
 	err   error
 }
 
-// poll runs a poll of g in its own goroutine.
+// testCredential is what the test's polls come with.
+var testCredential = Credential{Token: testToken, Peer: testPeer}
+
+// poll runs a poll of g in its own goroutine, as its middleware read g just now.
 func (h *harness) poll(ctx context.Context, g Grantee, lanes []string, room int, wait time.Duration) <-chan polled {
-	return h.pollWith(ctx, PollRequest{Grantee: g, Credential: Credential{Token: testToken, Peer: testPeer},
+	return h.pollWith(ctx, PollRequest{Grantee: g, ReadAt: h.clock.Now(), Credential: testCredential,
 		Lanes: lanes, Max: room, Wait: wait})
 }
 
@@ -187,10 +191,16 @@ func (h *harness) pollWith(ctx context.Context, req PollRequest) <-chan polled {
 // and leaves them live for liveWindow.
 func (h *harness) pollNow(t *testing.T, lanes ...string) []Item {
 	t.Helper()
-	items, err := h.d.Poll(t.Context(), PollRequest{Grantee: h.g, Credential: Credential{Token: testToken, Peer: testPeer},
+	return h.pollNowAs(t, h.g, lanes...)
+}
+
+// pollNowAs is pollNow of the installation g, as its middleware read g just now.
+func (h *harness) pollNowAs(t *testing.T, g Grantee, lanes ...string) []Item {
+	t.Helper()
+	items, err := h.d.Poll(t.Context(), PollRequest{Grantee: g, ReadAt: h.clock.Now(), Credential: testCredential,
 		Lanes: lanes, Max: spec.InboxPollMaxItems})
 	if err != nil {
-		t.Fatalf("poll of %v: %v", lanes, err)
+		t.Fatalf("poll of %v by %s: %v", lanes, g.Principal.IID, err)
 	}
 	return items
 }
@@ -203,9 +213,14 @@ type called struct {
 
 // call runs a call of the test's installation in its own goroutine.
 func (h *harness) call(ctx context.Context, r Request) <-chan called {
+	return h.callAs(ctx, testIID, r)
+}
+
+// callAs runs a call of the installation iid in its own goroutine.
+func (h *harness) callAs(ctx context.Context, iid string, r Request) <-chan called {
 	out := make(chan called, 1)
 	go func() {
-		a, err := h.d.Call(ctx, testIID, r)
+		a, err := h.d.Call(ctx, iid, r)
 		out <- called{a, err}
 	}()
 	return out

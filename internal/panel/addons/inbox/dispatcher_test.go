@@ -136,25 +136,95 @@ func TestLanesHoldTheirItemsInFlight(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				h := newHarness(t)
 				h.pollNow(t, tc.lane)
-				for i := range tc.limit + 1 {
+				for i := range tc.limit {
 					h.queue(t, request(fmt.Sprintf("id_%d", i), tc.kind, tc.deadline))
 				}
 				items := h.pollNow(t, tc.lane)
 				if len(items) != tc.limit {
 					t.Fatalf("a poll of 100 got %d items, want the lane's %d", len(items), tc.limit)
 				}
+				h.queue(t, request("next", tc.kind, tc.deadline))
 				if more := h.pollNow(t, tc.lane); len(more) != 0 {
 					t.Fatalf("with the lane full a poll got %d items", len(more))
 				}
 				h.answer(t, items[0].Lease, `{}`)
 				rest := h.pollNow(t, tc.lane)
 				leaseOf(t, rest)
-				if want := fmt.Sprintf("id_%d", tc.limit); rest[0].ID.String() != want {
-					t.Fatalf("after an answer the poll got %s, want %s", rest[0].ID, want)
+				if rest[0].ID.String() != "next" {
+					t.Fatalf("after an answer the poll got %s, want next", rest[0].ID)
 				}
 			})
 		})
 	}
+}
+
+// Callers the panel does not control (a frame's ui.rpc, a provider's webhook) cannot pile up in
+// its memory: a lane queues as many items as it holds in flight, and refuses the next at once.
+func TestLaneQueuesNoMoreThanItHoldsInFlight(t *testing.T) {
+	for _, tc := range []struct {
+		lane, kind string
+		limit      int
+		deadline   time.Duration
+	}{
+		{laneInteractive, "ui.rpc", 32, 0},
+		{lanePayments, "payment.webhook", 16, 30 * time.Second},
+		{laneControl, "check", 1, 30 * time.Second},
+	} {
+		t.Run(tc.lane, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newHarness(t)
+				h.pollNow(t, tc.lane)
+				for i := range tc.limit {
+					h.queue(t, request(fmt.Sprintf("id_%d", i), tc.kind, tc.deadline))
+				}
+				if got := ended(t, h.call(t.Context(), request("one_more", tc.kind, tc.deadline))); !errors.Is(got.err, ErrUnavailable) {
+					t.Fatalf("a call past a full queue: %v, want ErrUnavailable at once", got.err)
+				}
+				if items := h.pollNow(t, tc.lane); len(items) != tc.limit {
+					t.Fatalf("a poll got %d items, want the %d queued", len(items), tc.limit)
+				}
+				h.queue(t, request("after", tc.kind, tc.deadline)) // the queue has room again
+			})
+		})
+	}
+}
+
+// Revoke ends what one installation has in the inbox and nothing of another's.
+func TestRevokeLeavesAnotherInstallationAlone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		other := grantee(otherIID, allLanes...)
+		h.pollNow(t, laneControl)
+		h.pollNowAs(t, other, laneControl)
+		mine := h.call(t.Context(), request("cfg_1", "configure", 30*time.Second))
+		theirs := h.callAs(t.Context(), otherIID, request("cfg_2", "configure", 30*time.Second))
+		synctest.Wait()
+		leaseOf(t, h.pollNow(t, laneControl))
+		theirLease := leaseOf(t, h.pollNowAs(t, other, laneControl))
+		myQueued := h.call(t.Context(), request("chk_1", "check", 30*time.Second))
+		theirQueued := h.callAs(t.Context(), otherIID, request("chk_2", "check", 30*time.Second))
+		synctest.Wait()
+		h.d.Revoke(testIID)
+		for _, c := range []<-chan called{mine, myQueued} {
+			if got := ended(t, c); !errors.Is(got.err, ErrUnavailable) {
+				t.Fatalf("a caller of the revoked installation: %v, want ErrUnavailable", got.err)
+			}
+		}
+		pending(t, theirs)
+		pending(t, theirQueued)
+		if !h.d.Live(otherIID, laneControl) {
+			t.Fatal("the other installation's lane is not live")
+		}
+		if err := h.d.Answer(otherIID, theirLease, Answer{OK: true}); err != nil {
+			t.Fatalf("the other installation's answer: %v", err)
+		}
+		if got := ended(t, theirs); got.err != nil {
+			t.Fatalf("the other installation's caller: %v", got.err)
+		}
+		if items := h.pollNowAs(t, other, laneControl); len(items) != 1 || items[0].ID.String() != "chk_2" {
+			t.Fatalf("the other installation's poll got %+v, want chk_2", items)
+		}
+	})
 }
 
 func TestRevokeWakesPollsAndFailsCallers(t *testing.T) {

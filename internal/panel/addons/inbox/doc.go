@@ -23,35 +23,42 @@
 // A lease is l_ and 128 random bits in hex, bound to the installation it went to: another
 // installation's lease is as unknown as a made-up one (404 lease_unknown). An item lives from
 // Call until its deadline. A taken item is in flight until it is answered or its deadline
-// frees its place in the lane. A queued item no poll took by its deadline fails its caller
-// with ErrUnavailable (503 addon_unavailable), a taken one left unanswered with ErrTimeout (504
-// addon_timeout). In memory only lifecycle.migrate of the control lane extends, up to 10
-// minutes from its delivery; the events lease is its source's to extend.
+// frees its place in the lane; the poll hands it out with what is left of its deadline then.
+// An item no poll handed out by its deadline fails its caller with ErrUnavailable (503
+// addon_unavailable), one handed out and left unanswered with ErrTimeout (504 addon_timeout).
+// In memory only lifecycle.migrate of the control lane extends, up to 10 minutes from its
+// delivery; the events lease is its source's to extend.
 //
 // # Liveness
 //
 // A lane of an installation is live while one of its polls is in progress and for 5 seconds
 // after the last one ended (§12.4). Call refuses at once with ErrUnavailable when the lane is
 // not live; otherwise the item waits for the next poll until its deadline, so the gap between
-// two polls of an SDK fails nothing. A hook alone never waits: it goes to a poll waiting now or
-// fails at once, so the panel applies the hook's failure policy. Live tells the installation's
-// health and billing whether the addon takes work.
+// two polls of an SDK fails nothing. A lane queues as many items as it holds in flight and
+// refuses the next one at once, so callers the panel does not control, a frame's ui.rpc or a
+// provider's webhook, cannot pile up in its memory. A hook alone never waits: it goes to a poll
+// waiting now or fails at once, so the panel applies the hook's failure policy. Live tells the
+// installation's health and billing whether the addon takes work.
 //
 // # Polls
 //
 // A poll serves the lanes it asks for that the panel knows and the grant gives; it skips the
 // rest, so a narrowed grant or a newer SDK breaks no poll (§12.3, §14.2). What its lanes hold
-// already goes to it at once, as the request's middleware read the credential. After any wait
-// the poll reads its credential again through Grantees: the token, its address and the grant
-// as they are now, with the lanes they give, so no item leaves for an installation suspended
-// or narrowed during the wait (§4.9, §5.2). An item of a lane in memory wakes one poll of the
-// lane; with nothing for it, a poll answers no items once its wait_ms is over.
+// already goes to it at once, as the request's middleware read the credential, when that read
+// is fresh: an addon may send the body long after the headers, so a read over a second old, or
+// one of an installation whose access was revoked within the last minute, is done again before
+// the poll serves any lane. After any wait the poll reads its credential again through
+// Grantees: the token, its address and the grant as they are now, with the lanes they give, so
+// no item leaves for an installation suspended or narrowed meanwhile (§4.9, §5.2). An item of
+// a lane in memory wakes one poll of the lane, and Wake, news of a source, one poll of the lane
+// in each installation; with nothing for it, a poll answers no items once its wait_ms is over.
 //
 // Revoke, which follows a suspension, a stop or a removal of the grant, fails the callers of
 // the installation, drops its leases, ends the liveness of its lanes and wakes its polls: a
 // woken poll hands out nothing and answers the refusal its credential gets now. Close, when the
 // panel stops, ends every poll at once with no items and fails every caller, so the addon
-// listener shuts down without waiting out the long polls.
+// listener shuts down without waiting out the long polls. A source is not asked for a poll
+// that is over; what it gave one that ended while it looked comes again when its lease ends.
 //
 // There is no database and no HTTP here: the operations of the addon API are the API
 // package's, and the events lane and the control items the panel derives from its database

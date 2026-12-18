@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
+	"github.com/danielgtaylor/huma/v2"
 
 	"mikan/internal/panel/addons/spec"
 )
@@ -42,6 +43,12 @@ func (id ItemID) MarshalJSON() ([]byte, error) {
 		return strconv.AppendInt(nil, id.number, 10), nil
 	}
 	return json.Marshal(id.text)
+}
+
+// Schema is what MarshalJSON writes, for the description of the addon API that SDKs build
+// their types from: huma would make an object of a struct with no exported field.
+func (ItemID) Schema(huma.Registry) *huma.Schema {
+	return &huma.Schema{OneOf: []*huma.Schema{{Type: huma.TypeInteger, Format: "int64"}, {Type: huma.TypeString}}}
 }
 
 // Item is one item of a poll's answer (inbox.yaml, item).
@@ -101,8 +108,10 @@ func (r Request) prepared() (Request, error) {
 }
 
 // Answer is the addon's answer to an item, the body of POST /api/v1/addon/inbox/{lease}.
-// Decoding it skips unknown fields, as an SDK of a later minor may send more (§14.2).
+// Decoding it skips unknown fields, as an SDK of a later minor may send more (§14.2): the
+// tags tell huma so, at both levels, as it refuses an unknown property by default.
 type Answer struct {
+	_      struct{}        `additionalProperties:"true"`
 	OK     bool            `json:"ok"`
 	Result json.RawMessage `json:"result,omitempty"`
 	Error  *AnswerError    `json:"error,omitempty"`
@@ -110,10 +119,13 @@ type Answer struct {
 
 // AnswerError is the addon's failure of an item.
 type AnswerError struct {
+	_ struct{} `additionalProperties:"true"`
 	// Code is the addon's own, under the rules of inbox.yaml problems.code: the admin sees it.
-	Code string `json:"code"`
-	// Retry: the item may be tried again later.
-	Retry bool `json:"retry"`
+	// huma does not require it, so a failure without it gets checked's refusal, which points
+	// the addon at /error/code, rather than huma's of a missing property.
+	Code string `json:"code" required:"false"`
+	// Retry: the item may be tried again later; an SDK may leave false out.
+	Retry bool `json:"retry,omitempty"`
 }
 
 // answerCode is what a code the addon shows the admin looks like.

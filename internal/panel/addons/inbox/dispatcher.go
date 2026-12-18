@@ -39,15 +39,16 @@ func (SystemClock) AfterFunc(d time.Duration, f func()) Timer { return time.Afte
 // What a caller's wait ends in, other than an answer.
 var (
 	// ErrUnavailable: the addon takes no work of the lane. No poll served it within liveWindow,
-	// none took the item by its deadline, the installation's access was revoked or the panel
-	// stops; the admin's call answers 503 addon_unavailable.
+	// its queue is full, no poll handed the item out by its deadline, the installation's access
+	// was revoked or the panel stops; the admin's call answers 503 addon_unavailable.
 	ErrUnavailable = errors.New("inbox: the addon takes no work of the lane")
-	// ErrTimeout: the addon took the item and did not answer it by its deadline; the admin's
-	// call answers 504 addon_timeout.
+	// ErrTimeout: a poll handed the item out and the addon did not answer it by its deadline;
+	// the admin's call answers 504 addon_timeout.
 	ErrTimeout = errors.New("inbox: the addon did not answer before the deadline")
 
-	errRevoked = fmt.Errorf("%w: the installation's access was revoked", ErrUnavailable)
-	errClosed  = fmt.Errorf("%w: the panel stops", ErrUnavailable)
+	errRevoked   = fmt.Errorf("%w: the installation's access was revoked", ErrUnavailable)
+	errClosed    = fmt.Errorf("%w: the panel stops", ErrUnavailable)
+	errQueueFull = fmt.Errorf("%w: its queue is full", ErrUnavailable)
 )
 
 // Dispatcher is the inbox of the panel's addons: the lanes in memory with their callers,
@@ -62,7 +63,10 @@ type Dispatcher struct {
 	mu       sync.Mutex
 	installs map[string]*install
 	leases   map[string]*call // the items in flight by lease
-	closed   bool
+	// revoked is when the access of an installation was last revoked, for revokedFor: a poll
+	// whose credential was read before then reads it again (fresh).
+	revoked map[string]time.Time
+	closed  bool
 }
 
 // install is one installation's part of the dispatcher.
@@ -81,7 +85,7 @@ func New(clock Clock, grantees Grantees, sources map[string]LaneSource) *Dispatc
 		}
 	}
 	return &Dispatcher{clock: clock, grantees: grantees, sources: maps.Clone(sources), done: make(chan struct{}),
-		installs: map[string]*install{}, leases: map[string]*call{}}
+		installs: map[string]*install{}, leases: map[string]*call{}, revoked: map[string]time.Time{}}
 }
 
 // install is the installation iid, made on first use.
@@ -110,16 +114,23 @@ func (inst *install) live(lane string, now time.Time) bool {
 	return l != nil && l.live(now)
 }
 
-// takes: the lane of r takes it at now. A hook needs a poll waiting on the lane now and a place
-// in flight for it; any other kind waits for the next poll while the lane is live.
-func (inst *install) takes(r Request, now time.Time) bool {
-	if r.Kind != hookKind {
-		return inst.live(r.Lane, now)
-	}
+// admits refuses r, which comes at now, unless its lane takes it. A hook needs a poll waiting on
+// the lane now and a place in flight for it; any other kind waits for the next poll while the
+// lane is live and its queue is not full.
+func (inst *install) admits(r Request, now time.Time) error {
 	l := inst.lanes[r.Lane]
-	return l != nil && len(l.queue)+l.inFlight < l.limit && slices.ContainsFunc(inst.waiters, func(w *waiter) bool {
-		return w.waiting && !w.revoked && w.serves(r.Lane)
-	})
+	hook := r.Kind == hookKind
+	switch {
+	case l == nil:
+		return ErrUnavailable
+	case hook && (len(l.queue)+l.inFlight >= l.limit || inst.firstWaiting(r.Lane) == nil):
+		return ErrUnavailable
+	case !hook && !l.live(now):
+		return ErrUnavailable
+	case l.full():
+		return errQueueFull
+	}
+	return nil
 }
 
 // forgetIdle drops an installation with nothing left to remember: no poll, no item and no
@@ -144,16 +155,18 @@ type call struct {
 	state    callState
 	lease    string    // while leased
 	deadline time.Time // when the caller stops waiting; Extend moves it
-	takenAt  time.Time // when a poll took it: extensions count from it
-	timer    Timer     // ends the call at its deadline
-	result   chan outcome
+	// deliveredAt is when a poll handed the item out, zero before: a deadline that passes
+	// before it is no fault of the addon's, and extensions count from it.
+	deliveredAt time.Time
+	timer       Timer // ends the call at its deadline
+	result      chan outcome
 }
 
 type callState int
 
 const (
 	queued callState = iota // waits for a poll to take it
-	leased                  // in flight: taken, not answered
+	leased                  // in flight: taken by a poll, not answered
 	done                    // answered, failed or withdrawn
 )
 
@@ -171,10 +184,10 @@ func (c *call) item(now time.Time) Item {
 
 // Call puts r into its lane for the installation iid and waits for the addon's answer: one with
 // ok false is an answer too, the caller reads its code. It fails with ErrUnavailable when no
-// poll served the lane within the last 5 seconds (for a hook: when none waits on it now) or
-// none took the item by its deadline, with ErrTimeout when the addon took it and did not
-// answer in time, and with ctx's error, the item then leaving the lane. A malformed r is the
-// caller's mistake.
+// poll served the lane within the last 5 seconds (for a hook: when none waits on it now), when
+// the lane's queue is full or when no poll handed the item out by its deadline, with
+// ErrTimeout when the addon had it and did not answer in time, and with ctx's error, the item
+// then leaving the lane. A malformed r is the caller's mistake.
 func (d *Dispatcher) Call(ctx context.Context, iid string, r Request) (Answer, error) {
 	r, err := r.prepared()
 	if err != nil {
@@ -196,7 +209,7 @@ func (d *Dispatcher) Call(ctx context.Context, iid string, r Request) (Answer, e
 	}
 }
 
-// enqueue puts r at the end of its lane if the lane is live, and wakes a poll that may take it.
+// enqueue puts r at the end of its lane if the lane admits it, and wakes a poll that may take it.
 func (d *Dispatcher) enqueue(iid string, r Request) (*call, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -205,8 +218,11 @@ func (d *Dispatcher) enqueue(iid string, r Request) (*call, error) {
 	}
 	now := d.clock.Now()
 	inst := d.installs[iid]
-	if inst == nil || !inst.takes(r, now) {
+	if inst == nil {
 		return nil, ErrUnavailable
+	}
+	if err := inst.admits(r, now); err != nil {
+		return nil, err
 	}
 	c := &call{iid: iid, req: r, state: queued, deadline: now.Add(r.Deadline), result: make(chan outcome, 1)}
 	l := inst.lane(r.Lane)
@@ -216,17 +232,18 @@ func (d *Dispatcher) enqueue(iid string, r Request) (*call, error) {
 	return c, nil
 }
 
-// expire ends c at its deadline: unavailable when no poll took it, a timeout when one did. A
-// timer of a deadline that Extend has moved finds the deadline ahead and leaves c alone.
+// expire ends c at its deadline: unavailable when no poll handed it out, a timeout when the
+// addon had it. A timer of a deadline that Extend has moved finds the deadline ahead and leaves
+// c alone.
 func (d *Dispatcher) expire(c *call) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if c.state == done || d.clock.Now().Before(c.deadline) {
 		return
 	}
-	err := ErrTimeout
-	if c.state == queued {
-		err = ErrUnavailable
+	err := ErrUnavailable
+	if !c.deliveredAt.IsZero() {
+		err = ErrTimeout
 	}
 	d.finish(c, outcome{err: err})
 }
@@ -275,10 +292,13 @@ func (d *Dispatcher) failCalls(iid string, inst *install, err error) {
 
 // Revoke ends what the installation iid has in the inbox once its grant is suspended, stopped
 // or removed: its callers fail with ErrUnavailable, its leases are gone, its lanes are not
-// live, and its polls wake to hand out nothing but the refusal their credential gets now.
+// live, and its polls wake to hand out nothing but the refusal their credential gets now. A
+// poll that comes within revokedFor reads its credential before it serves any lane, as its
+// middleware may have read it before the revocation.
 func (d *Dispatcher) Revoke(iid string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.noteRevocation(iid)
 	inst := d.installs[iid]
 	if inst == nil {
 		return
@@ -295,6 +315,14 @@ func (d *Dispatcher) Revoke(iid string) {
 		l.lastPoll = time.Time{}
 	}
 	d.forgetIdle(iid, inst)
+}
+
+// noteRevocation remembers that the access of iid was revoked now, and forgets the revocations
+// older than revokedFor, which no poll's credential predates any longer. Under d.mu.
+func (d *Dispatcher) noteRevocation(iid string) {
+	now := d.clock.Now()
+	maps.DeleteFunc(d.revoked, func(_ string, at time.Time) bool { return now.Sub(at) >= revokedFor })
+	d.revoked[iid] = now
 }
 
 // Close ends the inbox when the panel stops: every poll answers no items at once and every

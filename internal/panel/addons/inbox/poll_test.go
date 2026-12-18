@@ -181,7 +181,8 @@ func TestNinthPollIsRateLimited(t *testing.T) {
 			polls = append(polls, h.poll(t.Context(), h.g, []string{laneInteractive}, 1, 25*time.Second))
 		}
 		synctest.Wait()
-		_, err := h.d.Poll(t.Context(), PollRequest{Grantee: h.g, Lanes: []string{laneInteractive}, Max: 1, Wait: 25 * time.Second})
+		_, err := h.d.Poll(t.Context(), PollRequest{Grantee: h.g, ReadAt: h.clock.Now(), Credential: testCredential,
+			Lanes: []string{laneInteractive}, Max: 1, Wait: 25 * time.Second})
 		wantProblem(t, err, addonauth.CodeRateLimited, pendingPollsLimit)
 		if got := retryAfter(err); got != "1" {
 			t.Errorf("Retry-After %q, want 1", got)
@@ -203,7 +204,7 @@ func TestFailedSourcePutsTheItemsBack(t *testing.T) {
 		c := h.queue(t, request("call_1", "ui.rpc", 0))
 		broken := errors.New("the database is gone")
 		h.events.fail(broken)
-		_, err := h.d.Poll(t.Context(), PollRequest{Grantee: h.g, Credential: Credential{Token: testToken, Peer: testPeer},
+		_, err := h.d.Poll(t.Context(), PollRequest{Grantee: h.g, ReadAt: h.clock.Now(), Credential: testCredential,
 			Lanes: []string{laneInteractive, laneEvents}, Max: 8})
 		if !errors.Is(err, broken) {
 			t.Fatalf("got %v, want the source's error", err)
@@ -294,18 +295,187 @@ func TestPollRequestBounds(t *testing.T) {
 }
 
 func TestPollThatEndsPassesItsWakeOn(t *testing.T) {
+	for _, tc := range []struct {
+		name, lane string
+		wake       func(*testing.T, *harness)
+	}{
+		{"an item", laneInteractive, func(t *testing.T, h *harness) { h.call(t.Context(), request("call_1", "ui.rpc", 0)) }},
+		{"news of a source", laneEvents, func(_ *testing.T, h *harness) {
+			h.events.give(event(81234))
+			h.d.Wake(laneEvents)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newHarness(t)
+				// The first poll came with a token the panel no longer takes: woken first, it is refused.
+				stale := h.pollWith(t.Context(), PollRequest{Grantee: h.g, ReadAt: h.clock.Now(), Credential: Credential{Token: "mat_old", Peer: testPeer},
+					Lanes: []string{tc.lane}, Max: 1, Wait: 25 * time.Second})
+				pending(t, stale)
+				live := h.poll(t.Context(), h.g, []string{tc.lane}, 1, 25*time.Second)
+				pending(t, live)
+				tc.wake(t, h)
+				wantProblem(t, ended(t, stale).err, addonauth.CodeUnauthorized, "")
+				if got := ended(t, live); got.err != nil || len(got.items) != 1 {
+					t.Fatalf("the next poll got %+v, want the item the refused one was woken for", got)
+				}
+			})
+		})
+	}
+}
+
+func TestItemGoesOutWithWhatIsLeftOfItsDeadline(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newHarness(t)
-		// The first poll came with a token the panel no longer takes: woken first, it is refused.
-		stale := h.pollWith(t.Context(), PollRequest{Grantee: h.g, Credential: Credential{Token: "mat_old", Peer: testPeer},
-			Lanes: []string{laneInteractive}, Max: 1, Wait: 25 * time.Second})
-		pending(t, stale)
-		live := h.poll(t.Context(), h.g, []string{laneInteractive}, 1, 25*time.Second)
-		pending(t, live)
-		h.call(t.Context(), request("call_1", "ui.rpc", 0))
-		wantProblem(t, ended(t, stale).err, addonauth.CodeUnauthorized, "")
-		if got := ended(t, live); got.err != nil || len(got.items) != 1 {
-			t.Fatalf("the next poll got %+v, want the item the refused one was woken for", got)
+		h.pollNow(t, laneInteractive)
+		c := h.queue(t, request("call_1", "ui.rpc", 10*time.Second))
+		h.events.hook(func() { h.clock.Advance(3 * time.Second) }) // the look at the events lane takes 3 s
+		items := h.pollNow(t, laneInteractive, laneEvents)
+		lease := leaseOf(t, items)
+		if items[0].DeadlineMS != 7000 {
+			t.Fatalf("deadline_ms %d, want the 7000 left when the poll handed it out", items[0].DeadlineMS)
+		}
+		h.events.hook(nil)
+		h.clock.Advance(6 * time.Second)
+		h.answer(t, lease, `{}`)
+		if got := ended(t, c); got.err != nil {
+			t.Fatalf("call: %v", got.err)
 		}
 	})
+}
+
+func TestItemWhoseDeadlinePassedBeforeTheHandOutIsUnavailable(t *testing.T) {
+	for name, pass := range map[string]func(*fakeClock, time.Duration){
+		"its timer ran":         (*fakeClock).Advance,
+		"its timer has not run": (*fakeClock).Jump,
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newHarness(t)
+				h.pollNow(t, laneInteractive)
+				c := h.queue(t, request("call_1", "ui.rpc", time.Second))
+				h.events.hook(func() { pass(h.clock, 2*time.Second) }) // the look at the events lane outlasts the deadline
+				if items := h.pollNow(t, laneInteractive, laneEvents); len(items) != 0 {
+					t.Fatalf("got %+v, want no item past its deadline", items)
+				}
+				if got := ended(t, c); !errors.Is(got.err, ErrUnavailable) || errors.Is(got.err, ErrTimeout) {
+					t.Fatalf("call: %v, want ErrUnavailable: the addon never had the item", got.err)
+				}
+			})
+		})
+	}
+}
+
+func TestPollAsksNoSourceOnceItIsOver(t *testing.T) {
+	for name, end := range map[string]func(*harness, context.CancelFunc){
+		"revoked":           func(h *harness, _ context.CancelFunc) { h.d.Revoke(testIID) },
+		"the panel stops":   func(h *harness, _ context.CancelFunc) { h.d.Close() },
+		"the request ended": func(_ *harness, cancel context.CancelFunc) { cancel() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newHarness(t)
+				jobs := &fakeSource{}
+				h.d = New(h.clock, h.grantees, map[string]LaneSource{laneEvents: h.events, laneJobs: jobs})
+				t.Cleanup(h.d.Close)
+				h.g = grantee(testIID, laneEvents, laneJobs)
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				h.events.give(event(7))
+				jobs.give(Item{ID: TextID("run_1"), Lease: newLease(), Lane: laneJobs, Kind: "job", DeadlineMS: 60000, Body: json.RawMessage(`{}`)})
+				h.events.hook(func() { end(h, cancel) })
+				if got := ended(t, h.poll(ctx, h.g, []string{laneEvents, laneJobs}, 8, 0)); len(got.items) != 0 {
+					t.Fatalf("got %+v, want no items", got)
+				}
+				if takes, _ := jobs.stats(); takes != 0 {
+					t.Errorf("the jobs lane was asked %d times after the poll was over", takes)
+				}
+			})
+		})
+	}
+}
+
+// The middleware reads the credential before the body, which the addon may send up to the
+// server's read timeout later: a suspension in between must not let the poll act on it.
+func TestPollReadBeforeARevocationTakesNothing(t *testing.T) {
+	for name, wait := range map[string]time.Duration{"no wait": 0, "a long poll": 25 * time.Second} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newHarness(t)
+				h.events.give(event(81234))
+				readAt := h.clock.Now()
+				h.clock.Advance(500 * time.Millisecond) // within freshFor: the revocation alone makes it stale
+				h.grantees.set(Grantee{}, refuse(addonauth.CodeGrantSuspended, "admin"))
+				h.d.Revoke(testIID)
+				got := ended(t, h.pollWith(t.Context(), PollRequest{Grantee: h.g, ReadAt: readAt, Credential: testCredential,
+					Lanes: allLanes, Max: 8, Wait: wait}))
+				wantProblem(t, got.err, addonauth.CodeGrantSuspended, "admin")
+				if len(got.items) != 0 {
+					t.Errorf("a suspended installation got %+v", got.items)
+				}
+				if takes, _ := h.events.stats(); takes != 0 {
+					t.Errorf("the events lane was asked %d times", takes)
+				}
+				if h.d.Live(testIID, laneInteractive) {
+					t.Error("the refused poll made the lane live")
+				}
+				if _, err := h.d.Call(t.Context(), testIID, request("call_1", "ui.rpc", 0)); !errors.Is(err, ErrUnavailable) {
+					t.Errorf("a call after the refused poll: %v, want ErrUnavailable", err)
+				}
+			})
+		})
+	}
+}
+
+func TestPollWithAnOldCredentialReadsItAgain(t *testing.T) {
+	for name, age := range map[string]time.Duration{"read 2 s ago": 2 * time.Second, "no time of the read": -1} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newHarness(t)
+				h.pollNow(t, laneInteractive, laneControl)
+				h.queue(t, request("call_1", "ui.rpc", 0))
+				var readAt time.Time
+				if age > 0 {
+					readAt = h.clock.Now()
+					h.clock.Advance(age) // the addon sent its body slowly
+				}
+				h.grantees.set(grantee(testIID, laneControl), nil) // meanwhile the grant lost interactive
+				got := ended(t, h.pollWith(t.Context(), PollRequest{Grantee: h.g, ReadAt: readAt, Credential: testCredential,
+					Lanes: allLanes, Max: 8}))
+				if got.err != nil || len(got.items) != 0 || h.grantees.count() != 1 {
+					t.Fatalf("got %+v after %d reads, want no items after one", got, h.grantees.count())
+				}
+			})
+		})
+	}
+}
+
+func TestPollRevokedWhileItReadsItsCredentialTakesNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		h.pollNow(t, laneInteractive)
+		c := h.queue(t, request("call_1", "ui.rpc", 0))
+		h.grantees.hook(func() { h.d.Revoke(testIID) }) // the suspension commits during the read, which still finds the grant
+		got := ended(t, h.pollWith(t.Context(), PollRequest{Grantee: h.g, Credential: testCredential,
+			Lanes: []string{laneInteractive}, Max: 8}))
+		if got.err != nil || len(got.items) != 0 {
+			t.Fatalf("got %+v, want no items and no error", got)
+		}
+		if got := ended(t, c); !errors.Is(got.err, ErrUnavailable) {
+			t.Fatalf("call: %v, want ErrUnavailable", got.err)
+		}
+		if h.d.Live(testIID, laneInteractive) {
+			t.Error("the lane is live after the revocation")
+		}
+	})
+}
+
+// The lanes in memory come before the sources in the order of the answer, so a poll hands out
+// what it took from memory first.
+func TestLanesInMemoryComeFirstInTheOrder(t *testing.T) {
+	for i, lane := range spec.LaneOrder {
+		if inMemory(lane) != (i < len(memoryLanes)) {
+			t.Fatalf("the order %v puts %s at %d among %d lanes in memory", spec.LaneOrder, lane, i, len(memoryLanes))
+		}
+	}
 }

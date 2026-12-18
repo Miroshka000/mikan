@@ -130,8 +130,8 @@ lanes:
     deadline_ms: {min: 1000, max: 40000}
     point: payment.provider
     note:
-      ru: "Только у установки с внутренней точкой payment.provider. Без ожидающего опроса способ оплаты скрыт, а вебхук провайдера получает 503. Продлить элемент полосы нельзя: 409 lease_not_extendable"
-      en: "Only for an installation with the internal point payment.provider. Without a waiting poll the payment method is hidden and the provider's webhook gets 503. An item of the lane cannot be extended: 409 lease_not_extendable"
+      ru: "Только у установки с внутренней точкой payment.provider. Элемент отдаётся сразу ожидающему опросу. Без ожидающего опроса элемент ждёт следующего до своего дедлайна, если прошлый закончился меньше 5 секунд назад; если опроса полосы нет дольше 5 секунд, способ оплаты скрыт, а вебхук провайдера получает 503. Продлить элемент полосы нельзя: 409 lease_not_extendable"
+      en: "Only for an installation with the internal point payment.provider. An item goes to a waiting poll at once. With no waiting poll it waits for the next one until its deadline if the last poll ended less than 5 seconds ago; with no poll of the lane for over 5 seconds the payment method is hidden and the provider's webhook gets 503. An item of the lane cannot be extended: 409 lease_not_extendable"
 
 # Kind fields:
 #   point, part   the point (and part) whose contribution brings the kind; the phase is theirs

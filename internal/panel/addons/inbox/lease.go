@@ -50,10 +50,10 @@ func isLeaseUnknown(err error) bool {
 	return errors.As(err, &p) && p.Detail == string(addonauth.CodeLeaseUnknown)
 }
 
-// lease puts c in flight under a new lease at now. Under d.mu.
-func (d *Dispatcher) lease(c *call, l *laneState, now time.Time) {
+// lease puts c in flight under a new lease. Under d.mu.
+func (d *Dispatcher) lease(c *call, l *laneState) {
 	c.lease = newLease()
-	c.state, c.takenAt = leased, now
+	c.state = leased
 	d.leases[c.lease] = c
 	l.inFlight++
 }
@@ -131,7 +131,7 @@ func (d *Dispatcher) extendMemory(iid, lease string, by time.Duration) (time.Dur
 		return 0, true, refuse(addonauth.CodeLeaseNotExtendable, "")
 	}
 	// An extension never shortens a lease, and never takes it past its lane's limit.
-	by = min(by, c.takenAt.Add(extendLimit(c.req.Lane)).Sub(now))
+	by = min(by, c.deliveredAt.Add(extendLimit(c.req.Lane)).Sub(now))
 	if end := now.Add(by); end.After(c.deadline) {
 		c.deadline = end
 		c.timer.Stop()

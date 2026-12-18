@@ -108,8 +108,8 @@ func TestRevokedPollTakesNothing(t *testing.T) {
 		h.queue(t, request("call_1", "ui.rpc", 0))
 		w := newWaiter(testIID, []string{laneInteractive})
 		w.revoked = true
-		if items, calls := h.d.take(w, laneInteractive, 8); len(items) != 0 || len(calls) != 0 {
-			t.Fatalf("a revoked poll took %+v", items)
+		if calls := h.d.take(w, laneInteractive, 8); len(calls) != 0 {
+			t.Fatalf("a revoked poll took %d items", len(calls))
 		}
 	})
 }
@@ -126,8 +126,8 @@ func TestItemThatEndedBeforeTheRestoreStaysEnded(t *testing.T) {
 		if !errors.Is(got.err, broken) {
 			t.Fatalf("poll: %v, want the source's error", got.err)
 		}
-		if got := ended(t, c); !errors.Is(got.err, ErrTimeout) {
-			t.Fatalf("call: %v, want ErrTimeout", got.err)
+		if got := ended(t, c); !errors.Is(got.err, ErrUnavailable) || errors.Is(got.err, ErrTimeout) {
+			t.Fatalf("call: %v, want ErrUnavailable: no poll handed the item out", got.err)
 		}
 		h.events.hook(nil)
 		h.events.fail(nil)

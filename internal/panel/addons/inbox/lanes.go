@@ -64,13 +64,17 @@ func boundedDeadline(lane, kind string, d time.Duration) (time.Duration, error) 
 func millis(n int) time.Duration { return time.Duration(n) * time.Millisecond }
 
 // laneState is a lane of one installation: the items a caller waits on and the polls that
-// serve it. Items queue in memory lanes alone; every lane keeps its liveness.
+// serve it. Items queue in memory lanes alone, a lane of a source keeps the news of its source
+// instead, and every lane keeps its liveness.
 type laneState struct {
 	queue    []*call // waiting to be taken, oldest first
 	inFlight int     // taken and neither answered nor past their deadline
 	limit    int     // in_flight of inbox.yaml
 	active   int     // polls in progress that serve the lane
 	lastPoll time.Time
+	// news: the lane's source has had something new since a poll of the installation last
+	// looked at it.
+	news bool
 }
 
 func newLaneState(lane string) *laneState {
@@ -79,6 +83,15 @@ func newLaneState(lane string) *laneState {
 
 // takeable: a poll may take the item at the head of the queue now.
 func (l *laneState) takeable() bool { return len(l.queue) > 0 && l.inFlight < l.limit }
+
+// hasWork: a poll that looks at the lane now may find something to take.
+func (l *laneState) hasWork() bool { return l.news || l.takeable() }
+
+// full: the queue holds as many items as the lane holds in flight. One more would wait for the
+// addon to answer that many first and would mostly outwait its deadline; refused at once, the
+// callers the panel does not control (a frame's ui.rpc, a provider's webhook) cannot pile up in
+// its memory.
+func (l *laneState) full() bool { return len(l.queue) >= l.limit }
 
 // live: a poll serves the lane now, or the last one ended less than liveWindow ago.
 func (l *laneState) live(now time.Time) bool {

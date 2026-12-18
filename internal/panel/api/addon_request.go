@@ -44,9 +44,7 @@ func (h *handlers) addonRequest(ctx huma.Context, next func(huma.Context)) {
 		return
 	}
 	if limit, wait := h.d.AddonGate.Limits.Allow(p.IID, p.Epoch, mutates(ctx.Operation().Method), h.d.Now()); limit != "" {
-		refusal := v3auth.NewProblem(addonauth.CodeRateLimited, addonLang(ctx))
-		refusal.Errors = []*huma.ErrorDetail{{Message: string(addonauth.CodeRateLimited), Value: limit}}
-		h.addonRefuse(ctx, refusal, wait)
+		h.addonRefuse(ctx, v3auth.RateLimitedProblem(limit, addonLang(ctx)), wait)
 		return
 	}
 	h.addonCall(ctx, next, p)

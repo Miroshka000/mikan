@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
 	"github.com/danielgtaylor/huma/v2"
@@ -37,6 +40,22 @@ func NewProblem(code addonauth.Code, lang spec.Lang) *Problem {
 		panic(fmt.Sprintf("v3auth: error code %q is not in spec/addons/errors.yaml", code))
 	}
 	return &Problem{Type: problemType, Title: http.StatusText(e.Status), Status: e.Status, Detail: e.Code, Hint: e.Hint.In(lang)}
+}
+
+// RateLimitedProblem is 429 rate_limited naming the limit that ran out in errors[0].value: a
+// rate of budgets.yaml (rps, mutations), the sessions of a minute or the polls an installation
+// may hold.
+func RateLimitedProblem(limit string, lang spec.Lang) *Problem {
+	p := NewProblem(addonauth.CodeRateLimited, lang)
+	p.Errors = []*huma.ErrorDetail{{Message: string(addonauth.CodeRateLimited), Value: limit}}
+	return p
+}
+
+// RateLimited is RateLimitedProblem for a service or handler to return, with Retry-After in
+// whole seconds, at least one; its hint is English until the handler calls SetLang.
+func RateLimited(limit string, wait time.Duration) error {
+	secs := max(1, int64(math.Ceil(wait.Seconds())))
+	return huma.ErrorWithHeaders(RateLimitedProblem(limit, spec.LangEn), http.Header{"Retry-After": {strconv.FormatInt(secs, 10)}})
 }
 
 // SetLang puts the hint into lang: the services refuse in English, as they do not know the
