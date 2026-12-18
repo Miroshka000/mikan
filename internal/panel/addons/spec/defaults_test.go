@@ -119,6 +119,11 @@ func TestInstallBudgets(t *testing.T) {
 			map[string]int64{"rps": 20, "mutations": 5, "job_runs_per_day": 1440, "publish_per_min": 60}},
 		{"a scope's budget is the scope's", Grant{Contributes: []string{"bot.holder"}}, TierCommunity,
 			map[string]int64{"rps": 20, "mutations": 5}},
+		// intents has no path of contributes and works with the pages it requires (§8.9).
+		{"pages bring intents", Grant{Contributes: []string{"ui.pages", "ui.bundle"}}, TierCommunity,
+			map[string]int64{"rps": 20, "mutations": 5, "intents_per_hour": 10}},
+		{"no pages, no intents", Grant{Contributes: []string{"events.subscribe", "bot.links"}}, TierCommunity,
+			map[string]int64{"rps": 20, "mutations": 5}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

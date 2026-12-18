@@ -58,7 +58,8 @@ func BudgetDefault(name string, tier Tier) (int64, bool) {
 
 // InstallBudgets are the numbers of the budgets that bind the whole installation for the
 // tier, with their defaults (§4.6): the request rates always, egress with a host to go to, and
-// those of the points its contributions run that are no scope's.
+// those of the points its contributions run that are no scope's, a point no path declares
+// with the point it requires.
 func InstallBudgets(g Grant, tier Tier) map[string]int64 {
 	names := slices.Clone(installBudgets)
 	if len(g.Egress) > 0 || len(g.Payment.API) > 0 || slices.Contains(g.SettingsExtensions, ExtensionEgress) {
@@ -67,6 +68,7 @@ func InstallBudgets(g Grant, tier Tier) map[string]int64 {
 	for _, path := range g.Contributes {
 		names = append(names, contributionBudgets(path)...)
 	}
+	names = append(names, pathlessBudgets(g.Contributes)...)
 	out := map[string]int64{}
 	for _, name := range names {
 		if scopeBudget(name) {
@@ -101,6 +103,24 @@ func contributionBudgets(path string) []string {
 	}
 	p := Points[c.Point]
 	return append(slices.Clone(p.Budgets), p.Parts[c.Part].Budgets...)
+}
+
+// pathlessBudgets are the budgets of the points no path of contributes declares whose required
+// point the paths run (points.yaml requires_point): intents_per_hour with ui.pages, as an
+// intent comes from the add-on's pages (§8.9).
+func pathlessBudgets(paths []string) []string {
+	declared, run := map[string]bool{}, map[string]bool{}
+	for path, c := range Contributions {
+		declared[c.Point] = true
+		run[c.Point] = run[c.Point] || slices.Contains(paths, path)
+	}
+	var out []string
+	for name, p := range Points {
+		if !declared[name] && p.RequiresPoint != "" && run[p.RequiresPoint] {
+			out = append(out, p.Budgets...)
+		}
+	}
+	return out
 }
 
 // scopeBudget says whether some scope has the budget: the grant keeps it by scope, so it is
