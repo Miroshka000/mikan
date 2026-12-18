@@ -344,15 +344,17 @@ func vectorMsg(name string) string {
 func verifyVectors(t *testing.T) []verifyVector {
 	keyA := ed25519.NewKeyFromSeed(fromHex(t, seedA))
 	pubA := hex.EncodeToString(keyA.Public().(ed25519.PublicKey))
-	names := []string{"manifest", "catalog_index", "catalog_timestamp", "community_index", "source_index", "publisher_rotate"}
+	names := contextNames(t)
 	var out []verifyVector
 	for _, name := range names {
 		out = append(out, signedVector(name+" signed in its context", keyA, name, string(vectorContexts[name]), vectorMsg(name)))
 	}
-	manifestSig := out[0].Sig
-	for _, name := range names[1:] {
-		out = append(out, verifyVector{Name: "the manifest's signature checked as " + name, Pub: pubA, Context: name,
-			Msg: vectorMsg("manifest"), Sig: manifestSig})
+	manifestSig := out[slices.Index(names, "manifest")].Sig
+	for _, name := range names {
+		if name != "manifest" {
+			out = append(out, verifyVector{Name: "the manifest's signature checked as " + name, Pub: pubA, Context: name,
+				Msg: vectorMsg("manifest"), Sig: manifestSig})
+		}
 	}
 	out = append(out,
 		signedVector("the manifest signed over its bytes alone", keyA, "manifest", "", vectorMsg("manifest")),
@@ -367,6 +369,24 @@ func verifyVectors(t *testing.T) []verifyVector {
 		out[i].Plain = ed25519.Verify(fromHex(t, out[i].Pub), []byte(string(vectorContexts[out[i].Context])+out[i].Msg), mustBase64(t, out[i].Sig))
 	}
 	return out
+}
+
+// contextNames are the names of vectorContexts in the order of trust.yaml, which the
+// generated contexts keep.
+func contextNames(t *testing.T) []string {
+	byContext := map[Context]string{}
+	for name, ctx := range vectorContexts {
+		byContext[ctx] = name
+	}
+	names := make([]string, 0, len(contexts))
+	for _, ctx := range contexts {
+		name, ok := byContext[ctx]
+		if !ok {
+			t.Fatalf("context %q has no name in vectorContexts", ctx)
+		}
+		names = append(names, name)
+	}
+	return names
 }
 
 // signedVector is msg signed by crypto/ed25519 after prefix and checked in the context of name:

@@ -35,23 +35,8 @@ func TestSignAndVerifyInContext(t *testing.T) {
 	}
 }
 
-// A signature over the bare bytes or in a context of v2 does not pass in v3.
-func TestVerifyRefusesAnotherPrefix(t *testing.T) {
-	key := testKey(t)
-	pub := key.Public().(ed25519.PublicKey)
-	msg := []byte(`{"format": 3}`)
-	for prefix, ctx := range map[string]Context{
-		"":                     ContextManifest,
-		"mikan catalog v1\n":   ContextCatalogIndex,
-		"mikan community v1\n": ContextCommunityIndex,
-	} {
-		sig := ed25519.Sign(key, append([]byte(prefix), msg...))
-		if err := Verify(ctx, pub, msg, sig); !errors.Is(err, ErrSignature) {
-			t.Errorf("signed after %q, checked in %q: %v", prefix, ctx, err)
-		}
-	}
-}
-
+// A signature over the bare bytes or in a context of v2, and the forgeries, are the table
+// "verify" of signatures.json (TestSignatureVectors). Here: what the table cannot hold.
 func TestVerifyRefusesAChange(t *testing.T) {
 	key := testKey(t)
 	pub := key.Public().(ed25519.PublicKey)

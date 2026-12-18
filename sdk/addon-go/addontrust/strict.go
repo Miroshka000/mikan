@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -139,13 +140,13 @@ func (s *scanner) checkObject() error {
 	})
 }
 
-// foldASCII turns the ASCII capitals of s into small letters and leaves the rest.
+// foldASCII turns the ASCII capitals of s into small letters and leaves the rest; a key
+// without capitals, the usual one, comes back as it is, with nothing allocated.
 func foldASCII(s string) string {
-	b := []byte(s)
-	for i, c := range b {
-		if 'A' <= c && c <= 'Z' {
-			b[i] = c + 'a' - 'A'
+	return strings.Map(func(r rune) rune {
+		if 'A' <= r && r <= 'Z' {
+			return r + 'a' - 'A'
 		}
-	}
-	return string(b)
+		return r
+	}, s)
 }

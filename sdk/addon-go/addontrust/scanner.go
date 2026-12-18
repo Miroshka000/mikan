@@ -24,12 +24,12 @@ var literals = [...]string{"true", "false", "null"}
 var pointerEscaper = strings.NewReplacer("~", "~0", "/", "~1")
 
 // scanner reads a document by the grammar of RFC 8259. It keeps the path to the value it
-// reads, so a refusal names the value or member at fault.
+// reads, so a refusal names the value or member at fault; the path is as long as the objects
+// and arrays around that value are deep.
 type scanner struct {
-	data  []byte
-	pos   int
-	depth int
-	path  []step
+	data []byte
+	pos  int
+	path []step
 }
 
 // step is one step of the path: an object member's key, or an array element's index.
@@ -93,7 +93,7 @@ func (s *scanner) object(each func(key string) error) error {
 		return err
 	}
 	if s.consume('}') {
-		return s.close()
+		return nil
 	}
 	for {
 		key, err := s.memberKey()
@@ -108,7 +108,7 @@ func (s *scanner) object(each func(key string) error) error {
 		}
 		s.skipSpace()
 		if s.consume('}') {
-			return s.close()
+			return nil
 		}
 		if !s.consume(',') {
 			return s.fail("want , or } after a member")
@@ -123,7 +123,7 @@ func (s *scanner) array(each func(index int) error) error {
 		return err
 	}
 	if s.consume(']') {
-		return s.close()
+		return nil
 	}
 	for i := 0; ; i++ {
 		s.path = append(s.path, step{index: i})
@@ -134,7 +134,7 @@ func (s *scanner) array(each func(index int) error) error {
 		}
 		s.skipSpace()
 		if s.consume(']') {
-			return s.close()
+			return nil
 		}
 		if !s.consume(',') {
 			return s.fail("want , or ] after an element")
@@ -143,19 +143,14 @@ func (s *scanner) array(each func(index int) error) error {
 	}
 }
 
-// open enters an object or an array at its bracket.
+// open enters an object or an array at its bracket. The path to it has a step for each
+// object or array it is in, so it is the deepest allowed while that is below maxDepth.
 func (s *scanner) open() error {
-	if s.depth == maxDepth {
+	if len(s.path) >= maxDepth {
 		return s.fail(fmt.Sprintf("nested deeper than %d", maxDepth))
 	}
-	s.depth++
 	s.pos++
 	s.skipSpace()
-	return nil
-}
-
-func (s *scanner) close() error {
-	s.depth--
 	return nil
 }
 

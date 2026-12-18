@@ -22,8 +22,9 @@ var ErrSignature = errors.New("addontrust: the signature does not hold")
 // is, with no canonical form (§2.3). It returns the 64 bytes of the signature; a .sig file
 // holds them as base64 and a newline.
 func Sign(ctx Context, key ed25519.PrivateKey, msg []byte) ([]byte, error) {
-	if !slices.Contains(contexts, ctx) {
-		return nil, fmt.Errorf("addontrust: unknown context %q", ctx)
+	signed, err := ctx.signed(msg)
+	if err != nil {
+		return nil, err
 	}
 	if len(key) != ed25519.PrivateKeySize {
 		return nil, fmt.Errorf("addontrust: a private key is %d bytes, not %d", ed25519.PrivateKeySize, len(key))
@@ -33,7 +34,7 @@ func Sign(ctx Context, key ed25519.PrivateKey, msg []byte) ([]byte, error) {
 	if !bytes.Equal(ed25519.NewKeyFromSeed(key.Seed())[ed25519.SeedSize:], key[ed25519.SeedSize:]) {
 		return nil, errors.New("addontrust: the public half of the private key is not its seed's")
 	}
-	return ed25519.Sign(key, ctx.signed(msg)), nil
+	return ed25519.Sign(key, signed), nil
 }
 
 // Verify checks that sig, 64 bytes, signs msg in ctx under pub. It takes no more than
@@ -42,13 +43,14 @@ func Sign(ctx Context, key ed25519.PrivateKey, msg []byte) ([]byte, error) {
 // crypto/ed25519 alone takes a forgery under such a key. A signature that does not hold gives
 // an error that wraps ErrSignature.
 func Verify(ctx Context, pub ed25519.PublicKey, msg, sig []byte) error {
-	if !slices.Contains(contexts, ctx) {
-		return fmt.Errorf("addontrust: unknown context %q", ctx)
+	signed, err := ctx.signed(msg)
+	if err != nil {
+		return err
 	}
 	if err := checkSignature(pub, sig); err != nil {
 		return fmt.Errorf("%w: %w", ErrSignature, err)
 	}
-	if !ed25519.Verify(pub, ctx.signed(msg), sig) {
+	if !ed25519.Verify(pub, signed, sig) {
 		return ErrSignature
 	}
 	return nil
@@ -72,9 +74,13 @@ func checkSignature(pub ed25519.PublicKey, sig []byte) error {
 	return nil
 }
 
-// signed is what a signature in c covers: the context line, then msg.
-func (c Context) signed(msg []byte) []byte {
-	return append([]byte(c), msg...)
+// signed is what a signature in c covers: the context line, then msg. A context that is not
+// one of trust.yaml's is a mistake of the caller, not a signature that does not hold.
+func (c Context) signed(msg []byte) ([]byte, error) {
+	if !slices.Contains(contexts, c) {
+		return nil, fmt.Errorf("addontrust: unknown context %q", c)
+	}
+	return append([]byte(c), msg...), nil
 }
 
 // ParseSig reads a signature as a .sig file next to a document holds it, and as manifest_sig

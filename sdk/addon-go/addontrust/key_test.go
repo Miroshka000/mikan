@@ -27,7 +27,8 @@ func publisherKey(pub []byte) string {
 	return keyPrefix + base64.StdEncoding.EncodeToString(append([]byte(keySPKI), pub...))
 }
 
-// The key and fingerprint publish.mdx gives authors for the test key of the SDK examples.
+// The key and fingerprint publish.mdx gives authors for the test key of the SDK examples. The
+// keys to refuse are the table "keys" of signatures.json (TestSignatureVectors).
 func TestParsePublisherKeyOfTheExamples(t *testing.T) {
 	pub, err := ParsePublisherKey("ed25519:MCowBQYDK2VwAyEA2Ms8lqKe/oZm3IE5CoD2uJxTPbLoCRKlr6kJYrFnDDI=")
 	if err != nil {
@@ -35,32 +36,6 @@ func TestParsePublisherKeyOfTheExamples(t *testing.T) {
 	}
 	if fp := Fingerprint(pub); fp != "SHA256:b94bf04Ixp0s0kWxderOE1IeUDgzm+FmMum/VLe4ebY" {
 		t.Errorf("fingerprint %s", fp)
-	}
-}
-
-func TestParsePublisherKeyRefuses(t *testing.T) {
-	seed := make([]byte, ed25519.SeedSize)
-	pub := ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey)
-	good := publisherKey(pub)
-	if _, err := ParsePublisherKey(good); err != nil {
-		t.Fatalf("%s: %v", good, err)
-	}
-	for name, key := range map[string]string{
-		"the zero key of the former examples": publisherKey(make([]byte, 32)),
-		"a point not encoded canonically":     publisherKey(fromHex(t, "f0ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f")),
-		"no point":                            publisherKey(fromHex(t, "0200000000000000000000000000000000000000000000000000000000000000")),
-		"the 32 bytes without the DER":        keyPrefix + base64.StdEncoding.EncodeToString(pub),
-		"a byte more":                         keyPrefix + base64.StdEncoding.EncodeToString(append(append([]byte(keySPKI), pub...), 0)),
-		"the OID of X25519":                   keyPrefix + base64.StdEncoding.EncodeToString(append(fromHex(t, "302a300506032b656e032100"), pub...)),
-		"no prefix":                           good[len(keyPrefix):],
-		"the prefix in capitals":              "ED25519:" + good[len(keyPrefix):],
-		"a newline after it":                  good + "\n",
-		"a line break inside":                 good[:30] + "\n" + good[30:],
-		"base64 without padding":              good[:len(good)-1],
-	} {
-		if got, err := ParsePublisherKey(key); err == nil {
-			t.Errorf("%s: %x, want an error", name, got)
-		}
 	}
 }
 
