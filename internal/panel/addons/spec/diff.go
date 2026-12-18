@@ -42,9 +42,10 @@ const (
 // a host name has no colon.
 const settingHostPrefix = "setting:"
 
-// DiffEntry is one change. Scope is the permission's on the axes of a permission; Item the
-// field class, ref, budget, host, secret, path or part of the runtime; Old and New the values
-// compared, as text.
+// DiffEntry is one change. Scope is the permission's on the axes of a permission; Item what of
+// the axis changed: a budget, a host, a secret, a path, a part of the runtime. Old and New are
+// the values compared, or the member that went or came: a field class, a ref, a tariff id, a
+// secret's host.
 type DiffEntry struct {
 	Axis        DiffAxis
 	Scope, Item string
