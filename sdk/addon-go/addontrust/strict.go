@@ -50,13 +50,17 @@ func (e *DecodeError) Error() string {
 //
 // v takes bool, strings, integers, floats, pointers, slices but []byte, maps with string
 // keys, structs by their exported fields and json tags (embedded fields and the ,string
-// option are not supported), empty interfaces and json.RawMessage, which gets the value's
-// bytes as they are. An empty interface gets map[string]any, []any, string, json.Number,
-// bool or nil. No UnmarshalJSON method is called: a type cannot loosen the rules.
+// option are not supported), empty interfaces, json.RawMessage, which gets the value's bytes
+// as they are, and json.Number, which gets a number's text as it is and no string. An empty
+// interface gets map[string]any, []any, string, json.Number, bool or nil. A type with an
+// UnmarshalJSON, UnmarshalText or UnmarshalJSONFrom of its own, as time.Time and netip.Addr
+// have, is not supported: DecodeStrict calls none of them, so a check written there would be
+// skipped, and calling one would let a type loosen the rules.
 //
-// v changes only when the whole document is read: it gets a fresh value, not a merge with
-// what it held. A refused document gives a *DecodeError; a v of a type DecodeStrict cannot
-// fill gives another error, as the fault is the caller's and not the document's.
+// v's type is checked before the document is read: a v DecodeStrict cannot fill gives an
+// error that is no *DecodeError on the first call, whatever the document holds, as the fault
+// is the caller's. A refused document gives a *DecodeError. v changes only when the whole
+// document is read: it gets a fresh value, not a merge with what it held.
 func DecodeStrict(b []byte, limit int, v any) error {
 	target := reflect.ValueOf(v)
 	if target.Kind() != reflect.Pointer || target.IsNil() {
@@ -65,11 +69,15 @@ func DecodeStrict(b []byte, limit int, v any) error {
 	if limit <= 0 {
 		return errors.New("addontrust: DecodeStrict needs a limit above zero")
 	}
+	plan := planFor(target.Elem().Type())
+	if plan.err != nil {
+		return plan.err
+	}
 	if err := checkDocument(b, limit); err != nil {
 		return err
 	}
 	out := reflect.New(target.Elem().Type())
-	d := decoder{scanner{data: b}}
+	d := decoder{scanner: scanner{data: b}, fields: plan.fields}
 	d.skipSpace()
 	if err := d.value(out.Elem()); err != nil {
 		return err

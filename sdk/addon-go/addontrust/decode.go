@@ -5,29 +5,17 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
-	"slices"
 	"strconv"
 	"strings"
-	"sync"
 )
 
-// rawMessageType gets a value's bytes as they are.
-var rawMessageType = reflect.TypeFor[json.RawMessage]()
-
-// fieldTables keeps the JSON names of a struct type's fields: types do not change while a
-// program runs, and a document is read field by field.
-var fieldTables sync.Map // reflect.Type -> fieldTable
-
-// fieldTable maps a struct's JSON names to field indexes, or says why the struct cannot be read.
-type fieldTable struct {
-	index map[string]int
-	err   error
-}
-
-// decoder fills a Go value from a document checkDocument has passed: its syntax is sound, so
-// what is left to refuse is a type the value does not fit.
+// decoder fills a Go value from a document checkDocument has passed: its syntax is sound and
+// planFor has passed the value's type, so what is left to refuse is a value the type does not
+// take.
 type decoder struct {
 	scanner
+	// fields are the field tables of the struct types in the target, by type.
+	fields map[reflect.Type]map[string]int
 }
 
 // value reads the value at the scanner into v.
@@ -37,6 +25,9 @@ func (d *decoder) value(v reflect.Value) error {
 	}
 	if d.peek() == 'n' {
 		return d.null(v)
+	}
+	if v.Type() == numberType {
+		return d.numberValue(v)
 	}
 	switch v.Kind() {
 	case reflect.Pointer:
@@ -60,12 +51,8 @@ func (d *decoder) value(v reflect.Value) error {
 	case reflect.Float32, reflect.Float64:
 		return d.floatValue(v)
 	}
-	return d.unsupported(v.Type())
-}
-
-// unsupported is no *DecodeError: the document is not at fault when the Go type is.
-func (d *decoder) unsupported(t reflect.Type) error {
-	return fmt.Errorf("addontrust: DecodeStrict cannot read into %s, at %q", t, d.pointer())
+	// planFor refuses every other kind before a document is read.
+	return fmt.Errorf("addontrust: DecodeStrict cannot fill %s", v.Type())
 }
 
 // raw keeps the value's bytes: a later DecodeStrict of them reads them by the same rules.
@@ -80,10 +67,7 @@ func (d *decoder) raw(v reflect.Value) error {
 
 // null takes null where Go has a nil for it, as serde's Option does in the host.
 func (d *decoder) null(v reflect.Value) error {
-	switch k := v.Kind(); {
-	case k == reflect.Interface && v.NumMethod() != 0:
-		return d.unsupported(v.Type())
-	case k != reflect.Pointer && k != reflect.Interface:
+	if k := v.Kind(); k != reflect.Pointer && k != reflect.Interface {
 		return d.fail("null where a value is required")
 	}
 	d.pos += len("null")
@@ -101,9 +85,6 @@ func (d *decoder) pointerValue(v reflect.Value) error {
 }
 
 func (d *decoder) anyValue(v reflect.Value) error {
-	if v.NumMethod() != 0 {
-		return d.unsupported(v.Type())
-	}
 	x, err := d.anything()
 	if err != nil {
 		return err
@@ -149,10 +130,7 @@ func (d *decoder) structValue(v reflect.Value) error {
 	if d.peek() != '{' {
 		return d.fail("want an object")
 	}
-	fields, err := fieldsOf(v.Type())
-	if err != nil {
-		return fmt.Errorf("addontrust: at %q: %w", d.pointer(), err)
-	}
+	fields := d.fields[v.Type()]
 	return d.object(func(key string) error {
 		i, ok := fields[key]
 		if !ok {
@@ -163,13 +141,10 @@ func (d *decoder) structValue(v reflect.Value) error {
 }
 
 func (d *decoder) mapValue(v reflect.Value) error {
-	t := v.Type()
-	if t.Key().Kind() != reflect.String {
-		return d.unsupported(t)
-	}
 	if d.peek() != '{' {
 		return d.fail("want an object")
 	}
+	t := v.Type()
 	m := reflect.MakeMap(t)
 	err := d.object(func(key string) error {
 		elem := reflect.New(t.Elem()).Elem()
@@ -186,16 +161,11 @@ func (d *decoder) mapValue(v reflect.Value) error {
 	return nil
 }
 
-// sliceValue reads an array. []byte is refused: encoding/json reads it from base64, and
-// reading it here from an array of numbers instead would surprise.
 func (d *decoder) sliceValue(v reflect.Value) error {
-	t := v.Type()
-	if t.Elem().Kind() == reflect.Uint8 {
-		return d.unsupported(t)
-	}
 	if d.peek() != '[' {
 		return d.fail("want an array")
 	}
+	t := v.Type()
 	list := reflect.MakeSlice(t, 0, 0)
 	err := d.array(func(int) error {
 		elem := reflect.New(t.Elem()).Elem()
@@ -236,6 +206,17 @@ func (d *decoder) boolValue(v reflect.Value) error {
 	return nil
 }
 
+// numberValue gives json.Number a number's text as it is, as an empty interface gets it. A
+// string is refused: encoding/json takes "1" too, a second form of the same number.
+func (d *decoder) numberValue(v reflect.Value) error {
+	text, err := d.numberText("want a number")
+	if err != nil {
+		return err
+	}
+	v.SetString(text)
+	return nil
+}
+
 func (d *decoder) intValue(v reflect.Value) error {
 	text, err := d.integer()
 	if err != nil {
@@ -268,10 +249,7 @@ func (d *decoder) uintValue(v reflect.Value) error {
 // integer reads a number that must be an integer. -0 is refused with the fraction and the
 // exponent: the host's serde reads it as a float, which no integer field takes.
 func (d *decoder) integer() (string, error) {
-	if c := d.peek(); c != '-' && !isDigit(c) {
-		return "", d.fail("want an integer")
-	}
-	text, err := d.number()
+	text, err := d.numberText("want an integer")
 	if err != nil {
 		return "", err
 	}
@@ -282,10 +260,7 @@ func (d *decoder) integer() (string, error) {
 }
 
 func (d *decoder) floatValue(v reflect.Value) error {
-	if c := d.peek(); c != '-' && !isDigit(c) {
-		return d.fail("want a number")
-	}
-	text, err := d.number()
+	text, err := d.numberText("want a number")
 	if err != nil {
 		return err
 	}
@@ -297,52 +272,11 @@ func (d *decoder) floatValue(v reflect.Value) error {
 	return nil
 }
 
-// fieldsOf maps the JSON names of t's fields to their indexes.
-func fieldsOf(t reflect.Type) (map[string]int, error) {
-	if cached, ok := fieldTables.Load(t); ok {
-		table := cached.(fieldTable)
-		return table.index, table.err
+// numberText reads the number at the scanner and returns its text; what is not a number is
+// refused with want.
+func (d *decoder) numberText(want string) (string, error) {
+	if c := d.peek(); c != '-' && !isDigit(c) {
+		return "", d.fail(want)
 	}
-	index, err := readFields(t)
-	fieldTables.Store(t, fieldTable{index: index, err: err})
-	return index, err
-}
-
-func readFields(t reflect.Type) (map[string]int, error) {
-	index := map[string]int{}
-	for i := range t.NumField() {
-		name, err := fieldName(t.Field(i))
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", t, err)
-		}
-		if name == "" {
-			continue
-		}
-		if _, twice := index[name]; twice {
-			return nil, fmt.Errorf("%s has two fields named %q", t, name)
-		}
-		index[name] = i
-	}
-	return index, nil
-}
-
-// fieldName is a field's JSON name as encoding/json gives it, or "" for a field that takes
-// no part. An embedded field would bring encoding/json's rules of promotion along, and the
-// ,string option a second form of a number: neither is supported.
-func fieldName(f reflect.StructField) (string, error) {
-	if f.Anonymous {
-		return "", fmt.Errorf("embedded field %s is not supported", f.Name)
-	}
-	tag := f.Tag.Get("json")
-	if !f.IsExported() || tag == "-" {
-		return "", nil
-	}
-	name, options, _ := strings.Cut(tag, ",")
-	if slices.Contains(strings.Split(options, ","), "string") {
-		return "", fmt.Errorf("field %s: the string option is not supported", f.Name)
-	}
-	if name == "" {
-		return f.Name, nil
-	}
-	return name, nil
+	return d.number()
 }

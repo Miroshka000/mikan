@@ -3,10 +3,12 @@ package addontrust
 import (
 	"encoding/json"
 	"errors"
+	"net/netip"
 	"reflect"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // manifestLimit is the largest manifest (trust.yaml documents.manifest.max_bytes).
@@ -110,22 +112,66 @@ type (
 		Plain   string
 		hidden  string //nolint:unused // proves an unexported field takes no part
 	}
-	label    string
-	labels   map[label]label
-	small    struct{ N int8 }
-	tiny     struct{ N uint8 }
-	narrow   struct{ F float32 }
-	nested   struct{ P **strictInner }
+	label   string
+	labels  map[label]label
+	small   struct{ N int8 }
+	tiny    struct{ N uint8 }
+	narrow  struct{ F float32 }
+	nested  struct{ P **strictInner }
+	numbers struct {
+		N json.Number  `json:"n"`
+		P *json.Number `json:"p"`
+	}
+	linked struct {
+		Name string  `json:"name"`
+		Next *linked `json:"next"`
+	}
+	tree []tree
+
 	embedded struct{ strictInner }
 	asString struct {
 		N int `json:"n,string"`
 	}
-	withChan  struct{ C chan int }
-	withBytes struct{ B []byte }
-	intKeys   struct{ M map[int]string }
-	withIface struct{ E error }
-	withArray struct{ A [2]int }
+	withChan     struct{ C chan int }
+	withBytes    struct{ B []byte }
+	intKeys      struct{ M map[int]string }
+	withIface    struct{ E error }
+	withArray    struct{ A [2]int }
+	withTime     struct{ Expires time.Time }
+	withAddr     struct{ IP netip.Addr }
+	withRuntime  struct{ Type runtimeKind }
+	withHost     struct{ Host checkedHost }
+	withHostKeys struct{ Hosts map[checkedHost]string }
+	withTimes    struct{ At []*time.Time }
+	selfPointer  *selfPointer
 )
+
+// runtimeKind and checkedHost check their values in methods of their own, which encoding/json
+// calls and DecodeStrict would skip.
+type (
+	runtimeKind string
+	checkedHost string
+)
+
+func (k *runtimeKind) UnmarshalJSON(b []byte) error {
+	var s string
+	if err := json.Unmarshal(b, &s); err != nil {
+		return err
+	}
+	if s != "container" && s != "external" {
+		return errors.New("unknown runtime type")
+	}
+	*k = runtimeKind(s)
+	return nil
+}
+
+func (h *checkedHost) UnmarshalText(b []byte) error {
+	if strings.ContainsAny(string(b), "/@ ") {
+		return errors.New("not a host name")
+	}
+	*h = checkedHost(b)
+	return nil
+}
 
 // sameName is a struct with two fields of one JSON name, made at run time: go vet refuses to
 // let one be written down.
@@ -185,29 +231,72 @@ func TestDecodeStrictRefusesAtTheField(t *testing.T) {
 	}
 }
 
-// A Go type DecodeStrict cannot fill is the caller's fault: no *DecodeError, which a panel
-// would answer as a bad document.
-func TestDecodeStrictUnsupportedTypes(t *testing.T) {
+// A Go type DecodeStrict cannot fill is the caller's fault, found before the document is
+// read: no *DecodeError, which a panel would answer as a bad document, and the same error
+// whether the document holds the field, leaves it out or is broken. A type that decodes
+// itself is one: its check would be skipped, or it would take what the rules refuse.
+func TestDecodeStrictRefusesTheTypeWhateverTheDocument(t *testing.T) {
 	for _, c := range []struct {
-		doc  string
 		into any
+		doc  string // the field as encoding/json would take it
 	}{
-		{`{"id":1}`, &embedded{}},
-		{`{"n":"1"}`, &asString{}},
-		{`{"C":1}`, &withChan{}},
-		{`{"B":[1]}`, &withBytes{}},
-		{`{"B":"AQ=="}`, &withBytes{}},
-		{`{"M":{"1":"a"}}`, &intKeys{}},
-		{`{"E":"x"}`, &withIface{}},
-		{`{"E":null}`, &withIface{}},
-		{`{"A":[1,2]}`, &withArray{}},
-		{`{"x":"a"}`, sameName()},
+		{&embedded{}, `{"id":1}`},
+		{&asString{}, `{"n":"1"}`},
+		{&withChan{}, `{"C":1}`},
+		{&withBytes{}, `{"B":"AQ=="}`},
+		{&withBytes{}, `{"B":[1]}`},
+		{&intKeys{}, `{"M":{"1":"a"}}`},
+		{&withIface{}, `{"E":null}`},
+		{&withArray{}, `{"A":[1,2]}`},
+		{sameName(), `{"x":"a"}`},
+		{&withTime{}, `{"Expires":"2027-01-10T00:00:00Z"}`},
+		{&withAddr{}, `{"IP":"192.0.2.1"}`},
+		{&withRuntime{}, `{"Type":"container"}`},
+		{&withHost{}, `{"Host":"example.com"}`},
+		{&withHostKeys{}, `{"Hosts":{"example.com":"x"}}`},
+		{&withTimes{}, `{"At":[null]}`},
+		{new(time.Time), `"2027-01-10T00:00:00Z"`},
+		{new(selfPointer), `null`},
 	} {
-		err := DecodeStrict([]byte(c.doc), 100, c.into)
-		var de *DecodeError
-		if err == nil || errors.As(err, &de) {
-			t.Errorf("%s into %T: %v, want an error that is no *DecodeError", c.doc, c.into, err)
+		for _, doc := range []string{c.doc, `{}`, `"x"`, `{"a":1,"a":2}`} {
+			err := DecodeStrict([]byte(doc), 100, c.into)
+			var de *DecodeError
+			if err == nil || errors.As(err, &de) {
+				t.Errorf("%s into %T: %v, want an error that is no *DecodeError", doc, c.into, err)
+			}
 		}
+	}
+}
+
+// json.Number gets a number's text as it is, as an empty interface does, and no string:
+// encoding/json would take "1" too, a second form of the same number.
+func TestDecodeStrictNumber(t *testing.T) {
+	var v numbers
+	if err := DecodeStrict([]byte(`{"n":-0.50e+3,"p":123456789012345678901234567890}`), 100, &v); err != nil {
+		t.Fatal(err)
+	}
+	if v.N != "-0.50e+3" || v.P == nil || *v.P != "123456789012345678901234567890" {
+		t.Errorf("%+v, want the numbers' text as it is", v)
+	}
+	for _, doc := range []string{`{"n":"1"}`, `{"n":"NaN"}`, `{"n":null}`, `{"n":true}`, `{"p":"1"}`} {
+		err := DecodeStrict([]byte(doc), 100, &v)
+		var de *DecodeError
+		if !errors.As(err, &de) || de.Pointer == "" {
+			t.Errorf("%s: %v, want a refusal at the field", doc, err)
+		}
+	}
+}
+
+// A type that holds itself is checked once and read as deep as the document goes.
+func TestDecodeStrictRecursiveTypes(t *testing.T) {
+	var list linked
+	err := DecodeStrict([]byte(`{"name":"a","next":{"name":"b","next":null}}`), 100, &list)
+	if err != nil || list.Next == nil || list.Next.Name != "b" || list.Next.Next != nil {
+		t.Errorf("%+v (%v)", list, err)
+	}
+	var nodes tree
+	if err := DecodeStrict([]byte(`[[],[[]]]`), 100, &nodes); err != nil || len(nodes) != 2 || len(nodes[1]) != 1 {
+		t.Errorf("%v (%v)", nodes, err)
 	}
 }
 
