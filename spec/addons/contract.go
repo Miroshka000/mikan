@@ -895,6 +895,13 @@ func Load() (*Contract, error) {
 	return LoadFS(files)
 }
 
+// Files are the files of the contract by their slash paths in spec/addons, as the checkout
+// holds them: every YAML file, manifest.schema.json and trust/*.schema.json. The spec asset
+// for the marketplace packs them (cmd/addonspec), and history/3.N is a copy of them.
+func Files() fs.FS {
+	return files
+}
+
 // LoadFS parses a contract laid out like spec/addons; tests pass a modified copy.
 func LoadFS(fsys fs.FS) (*Contract, error) {
 	c := &Contract{}
