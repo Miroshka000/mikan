@@ -299,6 +299,25 @@ func TestMatchSegment(t *testing.T) {
 			t.Fatalf("got %v with predicates %v", got, w.seenSeg)
 		}
 	})
+	// A list left empty narrows nothing, so an empty predicate would hold for every
+	// subscription in SQL: it never gets there.
+	for name, seg := range emptySegments {
+		t.Run(name, func(t *testing.T) {
+			w, p := newObjWorld(), objPrincipal("users:read", addonauth.SelectorSegment)
+			p.Segments["users:read"] = seg
+			if got := objMatch(t, w, p, q); len(got) != 0 || len(w.seenSeg) != 0 {
+				t.Fatalf("got %v with predicates %v", got, w.seenSeg)
+			}
+		})
+	}
+}
+
+// emptySegments are the predicates without a list that holds something (Р7).
+var emptySegments = map[string]Segment{
+	"{}":                {},
+	`{"tariffs": []}`:   {Tariffs: []int64{}},
+	"every list empty":  {Tariffs: []int64{}, Groups: []int64{}, Folders: []int64{}, Tags: []string{}, States: []string{}},
+	"empty annotations": {Annotations: map[string]string{}},
 }
 
 func TestMatchEvent(t *testing.T) {
@@ -495,6 +514,16 @@ func TestListFilter(t *testing.T) {
 			t.Fatalf("got %+v, %v; want nothing", got, err)
 		}
 	})
+	for name, seg := range emptySegments {
+		t.Run(name, func(t *testing.T) {
+			p := grant(addonauth.SelectorSegment)
+			p.Segments["users:read"] = seg
+			got, err := r.ListFilter(context.Background(), p, "users:read")
+			if err != nil || got.Segment != nil || !sameFilter(got, ListFilter{}) {
+				t.Fatalf("got %+v, %v; want nothing", got, err)
+			}
+		})
+	}
 }
 
 func sameFilter(a, b ListFilter) bool {
