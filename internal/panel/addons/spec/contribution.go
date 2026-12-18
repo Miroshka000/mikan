@@ -29,9 +29,7 @@ func assessContribution(path string, tier Tier, devMode bool) (AssessedContribut
 // contributionDanger is the part's level when the part has one of its own, else the point's,
 // by the tier when the level gives one for it.
 func contributionDanger(p Point, part string, tier Tier, devMode bool) Danger {
-	// In developer mode local holds a dev_mode point as ov does: the milder level of its tier
-	// does not apply, as for a scope (heldAsOV).
-	byTier := !devMode || tier != TierLocal || !p.DevMode
+	byTier := pointByTier(p, tier, devMode)
 	d := p.Danger
 	if pp, ok := partOf(p, part, tier, byTier); ok && pp.Danger != nil {
 		d = *pp.Danger
@@ -40,6 +38,22 @@ func contributionDanger(p Point, part string, tier Tier, devMode bool) Danger {
 		return n
 	}
 	return d.Base
+}
+
+// contributionNoOutputChannels says whether the tier holds a contribution by a part it may have
+// only in a grant without output channels, as community holds hooks.before (§7.6): the part's
+// milder level assumes the data stays.
+func contributionNoOutputChannels(path string, tier Tier, devMode bool) bool {
+	c := Contributions[path]
+	p := Points[c.Point]
+	pp, ok := partOf(p, c.Part, tier, pointByTier(p, tier, devMode))
+	return ok && pp.RequiresNoOutputChannels
+}
+
+// pointByTier says whether the tier holds the point by its own terms: in developer mode local
+// holds a dev_mode point as ov does, without its tier's milder level, as for a scope (heldAsOV).
+func pointByTier(p Point, tier Tier, devMode bool) bool {
+	return !devMode || tier != TierLocal || !p.DevMode
 }
 
 // partOf is the part a contribution belongs to: the one its path names, else, when byTier, one

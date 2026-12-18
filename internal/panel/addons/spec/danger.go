@@ -124,18 +124,29 @@ func checkPermission(p Permission) (Scope, error) {
 	return scope, nil
 }
 
-// checkTierLimits refuses a grant whose scope the tier may hold only without output
-// channels while the grant has some: the tier's milder level assumes the data stays (§7.6).
+// checkTierLimits refuses a grant whose scope or contribution the tier may hold only without
+// output channels while the grant has some: the tier's milder level assumes the data stays
+// (§7.6), for the contribution of hooks as for the scopes of its hooks.
 func checkTierLimits(g Grant, tier Tier, devMode bool, out []Channel) error {
 	if len(out) == 0 {
 		return nil
 	}
+	var held []string
 	for _, p := range g.Permissions {
 		if noOutputChannels(Scopes[p.Scope], tier, devMode) {
-			return fmt.Errorf("%s: %s may hold it only without output channels, the grant has %s", p.Scope, tier, channelNames(out))
+			held = append(held, p.Scope)
 		}
 	}
-	return nil
+	for _, path := range g.Contributes {
+		if contributionNoOutputChannels(path, tier, devMode) {
+			held = append(held, "contributes "+path)
+		}
+	}
+	if len(held) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%s: %s may hold them only without output channels, the grant has %s",
+		strings.Join(held, ", "), tier, channelNames(out))
 }
 
 // noOutputChannels says whether the tier holds the scope only in a grant without output channels.

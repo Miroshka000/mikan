@@ -3,6 +3,7 @@ package spec
 import (
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -269,6 +270,26 @@ func TestAssessSkipsInactive(t *testing.T) {
 	got, err := Assess(g, TierCommunity, false)
 	if err != nil || got.Danger != DangerLow {
 		t.Errorf("got %s %v", got.Danger, err)
+	}
+}
+
+// §7.6 and points.yaml: community and local hold hooks.before by its part that requires a grant
+// without output channels, so the contribution refuses a channel even with no hook's scope;
+// official, and local in developer mode, hold the point itself.
+func TestAssessHookContributionWithoutOutputChannels(t *testing.T) {
+	g := Grant{Contributes: []string{"hooks"}, Egress: []EgressRule{{Host: "api.acme.dev"}}}
+	for _, tier := range []Tier{TierCommunity, TierLocal} {
+		if _, err := Assess(g, tier, false); err == nil || !strings.Contains(err.Error(), "egress api.acme.dev") {
+			t.Errorf("%s: %v", tier, err)
+		}
+	}
+	for _, tc := range []struct {
+		tier    Tier
+		devMode bool
+	}{{TierOfficial, false}, {TierLocal, true}} {
+		if got, err := Assess(g, tc.tier, tc.devMode); err != nil || got.Danger != DangerCrit {
+			t.Errorf("%s, developer mode %t: %v %v", tc.tier, tc.devMode, got.Danger, err)
+		}
 	}
 }
 
