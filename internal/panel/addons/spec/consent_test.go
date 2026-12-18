@@ -203,7 +203,7 @@ func TestChannelTexts(t *testing.T) {
 // Every channel Assess can name has a text: a test of the whole catalogue, as for scopes.
 func TestEveryChannelReads(t *testing.T) {
 	g := Grant{SettingsExtensions: []string{ExtensionEgress, ExtensionLinks}, LinkHosts: []string{"acme.dev"},
-		Egress: []EgressRule{{Host: "api.acme.dev"}}, Payment: PaymentHosts{API: []string{"a.example"}, Checkout: []string{"c.example"}}}
+		Egress: []EgressRule{{Host: "api.acme.dev"}}, Payment: PaymentAdapter{API: []string{"a.example"}, Checkout: []string{"c.example"}}}
 	for path, c := range contributionChannels {
 		if c.Kind != "" {
 			g.Contributes = append(g.Contributes, path)
@@ -291,7 +291,7 @@ func TestAnUnknownContributionReadsOnlyAsAPlainKey(t *testing.T) {
 
 func TestEgressLines(t *testing.T) {
 	g := Grant{Egress: []EgressRule{{Host: "api.acme.dev", Ports: []int{443}}, {Host: "mail.acme.dev", Ports: []int{465, 587}}},
-		Payment: PaymentHosts{API: []string{"api.yookassa.ru"}}, SettingsExtensions: []string{ExtensionEgress}}
+		Payment: PaymentAdapter{API: []string{"api.yookassa.ru"}}, SettingsExtensions: []string{ExtensionEgress}}
 	want := map[Lang][]string{
 		LangRu: {"Подключаться к api.acme.dev: порт 443", "Подключаться к mail.acme.dev: порты 465, 587",
 			"Подключаться к api.yookassa.ru", "Подключаться к хостам, которые вы укажете в настройках"},

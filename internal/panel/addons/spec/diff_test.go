@@ -101,6 +101,8 @@ func TestDiffWidens(t *testing.T) {
 			added: []DiffEntry{{Axis: DiffPaymentAPI, Item: "api.yookassa.ru"}}},
 		{name: "a payment checkout host", change: func(g *Grant) { g.Payment.Checkout = []string{"yoomoney.ru"} },
 			added: []DiffEntry{{Axis: DiffPaymentCheckout, Item: "yoomoney.ru"}}},
+		{name: "a payment capability", change: func(g *Grant) { g.Payment.Capabilities = []string{"telegram_buyer"} },
+			added: []DiffEntry{{Axis: DiffPaymentCapabilities, Item: "telegram_buyer"}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -170,6 +172,20 @@ func TestDiffSettingsWidenByTheirHosts(t *testing.T) {
 	want := []DiffEntry{{Axis: DiffSettings, Item: ExtensionLinks}}
 	if d := Diff(withRef, withLinks, TierOfficial); !slices.Equal(d.Added, want) || len(d.Widened) != 0 {
 		t.Errorf("x-mikan-links: added %+v widened %+v, want added %+v", d.Added, d.Widened, want)
+	}
+}
+
+// A payment adapter's capability says what of the buyer it gets: telegram_buyer the Telegram
+// ID, receipt_email the e-mail (points.yaml invoice_fields), so a new one waits for consent and
+// a gone one narrows.
+func TestDiffPaymentCapabilities(t *testing.T) {
+	old := Grant{Payment: PaymentAdapter{API: []string{"api.yookassa.ru"}, Capabilities: []string{"webhook", "refund"}}}
+	next := Grant{Payment: PaymentAdapter{API: []string{"api.yookassa.ru"}, Capabilities: []string{"webhook", "telegram_buyer"}}}
+	d := Diff(old, next, TierOfficial)
+	added := []DiffEntry{{Axis: DiffPaymentCapabilities, Item: "telegram_buyer"}}
+	removed := []DiffEntry{{Axis: DiffPaymentCapabilities, Item: "refund"}}
+	if !slices.Equal(d.Added, added) || !slices.Equal(d.Removed, removed) || len(d.Widened)+len(d.Narrowed) != 0 {
+		t.Errorf("%+v, want added %+v and removed %+v", d, added, removed)
 	}
 }
 

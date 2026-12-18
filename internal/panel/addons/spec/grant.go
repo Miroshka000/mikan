@@ -45,7 +45,7 @@ type Grant struct {
 	Contributes []string
 	// LinkHosts are the hosts of contributes.bot.links (§8.3).
 	LinkHosts []string
-	Payment   PaymentHosts
+	Payment   PaymentAdapter
 	Runtime   Runtime
 	// PublisherFP is the fingerprint of the publisher's key, "" for an unsigned local (§3.2).
 	PublisherFP string
@@ -95,10 +95,12 @@ func (s Secret) delivery() string {
 	return s.Delivery
 }
 
-// PaymentHosts are a payment adapter's hosts from contributes.payment (§8.14): API is its only
-// egress, Checkout the hosts a pay_url may lead a buyer to.
-type PaymentHosts struct {
-	API, Checkout []string
+// PaymentAdapter is what of contributes.payment a consent covers (§8.14): API are the adapter's
+// only egress, Checkout the hosts a pay_url may lead a buyer to, and Capabilities what the
+// panel gives it: telegram_buyer the buyer's Telegram ID, receipt_email the buyer's e-mail
+// (points.yaml invoice_fields), refund the refunds.
+type PaymentAdapter struct {
+	API, Checkout, Capabilities []string
 }
 
 // Runtime is what of the manifest's runtime a consent covers (§3.2). The digest is the build's

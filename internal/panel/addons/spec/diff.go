@@ -36,6 +36,9 @@ const (
 	DiffPublisher       DiffAxis = "publisher"
 	DiffPaymentAPI      DiffAxis = "payment.api_hosts"
 	DiffPaymentCheckout DiffAxis = "payment.checkout_hosts"
+	// DiffPaymentCapabilities are what a payment adapter is given (§8.14), the buyer's data among
+	// them; §4.8 names only its hosts.
+	DiffPaymentCapabilities DiffAxis = "payment.capabilities"
 )
 
 // settingHostPrefix marks a secret's host that is a settings field's, as "setting:crm_host":
@@ -82,9 +85,11 @@ func (e DiffEntry) String() string {
 // Diff compares the grant a version asks with the one the version before asked, on every axis
 // of §4.8: scope, selector, field, limit, contacts window, host, a settings field that adds a
 // host, link host, secret with its inject, hosts and delivery, contribution, runtime,
-// publisher, and a payment adapter's api_hosts and checkout_hosts. Limits compare with the
-// tier's defaults (WithDefaults). An inactive contribution or scope is none: opening its phase
-// adds it (§3.4).
+// publisher, and a payment adapter's api_hosts and checkout_hosts. A contribution compares by
+// its path; what within a path opens data or a way out is an axis of its own where the grant
+// carries it: the hosts of bot.links, and a payment adapter's hosts and capabilities, which
+// give it the buyer's Telegram ID or e-mail. Limits compare with the tier's defaults
+// (WithDefaults). An inactive contribution or scope is none: opening its phase adds it (§3.4).
 //
 // Both grants are as the manifests ask them: the admin's choices (a denied optional scope, a
 // lower number, a narrower selector, the segment, lists, ranges and the contacts window) carry
@@ -108,6 +113,7 @@ func (d *GrantDiff) grantAxes(old, next Grant) {
 	d.changed(DiffPublisher, "", old.PublisherFP, next.PublisherFP)
 	d.set(DiffPaymentAPI, old.Payment.API, next.Payment.API)
 	d.set(DiffPaymentCheckout, old.Payment.Checkout, next.Payment.Checkout)
+	d.set(DiffPaymentCapabilities, old.Payment.Capabilities, next.Payment.Capabilities)
 }
 
 // set compares the items of a set: a new one is added, a gone one removed.

@@ -76,7 +76,7 @@ func TestChannels(t *testing.T) {
 		Contributes: []string{"bot.holder", "bot.commands", "bot.input", "bot.links", "notify.channels", "routes",
 			"events.publish", "events.subscribe", "ui.pages", "ui.bundle", "ui.slots", "bot.miniapp", "jobs", "identity"},
 		LinkHosts: []string{"acme.dev"},
-		Payment:   PaymentHosts{API: []string{"api.yookassa.ru"}, Checkout: []string{"yoomoney.ru"}},
+		Payment:   PaymentAdapter{API: []string{"api.yookassa.ru"}, Checkout: []string{"yoomoney.ru"}},
 	}
 	want := []Channel{
 		{Kind: ChannelEgress, Target: "api.acme.dev"}, {Kind: ChannelEgress, Target: "cdn.acme.dev"},
