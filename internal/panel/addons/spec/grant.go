@@ -61,7 +61,8 @@ const (
 	ExtensionLinks  = "x-mikan-links"
 )
 
-// EgressRule is a host of the manifest's egress with its ports (§10.4).
+// EgressRule is a host of the manifest's egress with its ports, the manifest's default of 443
+// filled in by whoever reads the manifest (§3.2, §10.4).
 type EgressRule struct {
 	Host  string
 	Ports []int
