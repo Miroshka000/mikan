@@ -40,7 +40,7 @@ var vectorContexts = map[string]Context{
 	"publisher_rotate":  ContextPublisherRotate,
 }
 
-const sigVectorsComment = "Ed25519 signatures of trust v3 (spec/addons/trust.yaml, §2.3) as the panel (sdk/addon-go/addontrust) and the host check them; both run this table, so the two cannot drift. In sdk/addon-go, go test ./addontrust -run TestSignatureVectorsAreCurrent -update writes it. contexts: the context line of each signed document, by its name in trust.yaml. keys: a key as a document writes it; a key to take has its 32 bytes (raw, hex) and fingerprint (fp), a test key also its seed (hex: RFC 8032 test vectors, no secret); error: true is a key to refuse. sigs: the text of a signature in its form and the 64 bytes it holds (hex), or error: true. form: field is a signature in a document's field, manifest_sig and rotations[].sig: the base64 alone, as the trust schemas' $defs/sig has it. form: file is a .sig file next to a document: spaces, tabs, CR and LF after the base64 are dropped, nothing else. verify: a key's 32 bytes (pub, hex), a context by name, the signed document (msg, its text) and the signature (sig, base64). valid is what the strict check says: the context line before the bytes, no key or R of small order, S below L, points encoded canonically. plain is what Go's crypto/ed25519.Verify says of the same bytes, and ed25519-dalek's verify with it: the equation and S below L, nothing more. So each forgery shows the check that stops it."
+const sigVectorsComment = "Ed25519 signatures of trust v3 (spec/addons/trust.yaml, §2.3) as the panel (sdk/addon-go/addontrust) and the host check them; both run this table, so the two cannot drift. In sdk/addon-go, go test ./addontrust -run TestSignatureVectorsAreCurrent -update writes it. contexts: the context line of each signed document, by its name in trust.yaml. keys: a key as a document writes it; a key to take has its 32 bytes (raw, hex) and fingerprint (fp), a test key also its seed (hex: RFC 8032 test vectors, no secret); error: true is a key to refuse. sigs: the text of a signature in its form and the 64 bytes it holds (hex), or error: true. form: field is a signature in a document's field, manifest_sig and rotations[].sig: the base64 alone, as the trust schemas' $defs/sig has it. form: file is a .sig file next to a document: spaces, tabs, CR and LF after the base64 are dropped, nothing else. verify: a key's 32 bytes (pub, hex), a context by name, the signed document (msg, its text) and the signature (sig, base64). valid is what the strict check says: the context line before the bytes, no key or R of small order, S below L, points encoded canonically; a key of mixed order, a point of the subgroup plus one of small order, is taken, as there is no check of the subgroup. plain is what Go's crypto/ed25519.Verify says of the same bytes, and ed25519-dalek's verify with it: the equation and S below L, nothing more. So each forgery shows the check that stops it."
 
 // sigVectors is signatures.json.
 type sigVectors struct {
@@ -238,7 +238,11 @@ func keyVectors(t *testing.T) []keyVector {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out = append(out, keyVectorOf("the test key of the SDK examples, as publish.mdx shows it", examplesKey, examples[len(keySPKI):]))
+	mixed := mixedOrderKey(t)
+	out = append(out,
+		keyVectorOf("the test key of the SDK examples, as publish.mdx shows it", examplesKey, examples[len(keySPKI):]),
+		keyVectorOf("test key A plus a point of order 8: a key of mixed order, which verify_strict takes", publisherKey(mixed), mixed),
+	)
 	for _, c := range []struct{ name, point string }{
 		{"the zero key of the former SDK examples: y = 0, of order 4", "0000000000000000000000000000000000000000000000000000000000000000"},
 		{"the identity, of order 1", "0100000000000000000000000000000000000000000000000000000000000000"},
@@ -400,6 +404,7 @@ func verifyVectors(t *testing.T) []verifyVector {
 			Msg: strings.Replace(vectorMsg("manifest"), "1.0.0", "1.0.1", 1), Sig: manifestSig},
 		verifyVector{Name: "the manifest's signature checked under test key B", Context: "manifest", Msg: vectorMsg("manifest"), Sig: manifestSig,
 			Pub: hex.EncodeToString(ed25519.NewKeyFromSeed(fromHex(t, seedB)).Public().(ed25519.PublicKey))},
+		mixedOrderVector(t, keyA, mixedOrderKey(t)),
 	)
 	out = append(out, forgedVectors(t, keyA)...)
 	for i := range out {
@@ -483,21 +488,67 @@ func searchForgery(t *testing.T, name string, pub []byte) verifyVector {
 // signWithR signs msg in the manifest's context with R given: S = r + k*a with r = 0, which is
 // sound for R the identity in any encoding of it.
 func signWithR(t *testing.T, key ed25519.PrivateKey, r []byte, msg string) []byte {
+	if len(r) != 32 {
+		t.Fatalf("R of %d bytes", len(r))
+	}
+	k := challenge(r, key.Public().(ed25519.PublicKey), msg)
+	s := new(big.Int).Mod(k.Mul(k, secretScalar(key)), groupL)
+	return append(slices.Clone(r), littleEndianBytes(s)...)
+}
+
+// mixedOrderVector is a manifest signed under A + T, test key A plus a point T of order 8. With
+// a, the secret of A, the equation [S]B = R + [k](A + T) holds when [k]T is the identity,
+// that is when 8 divides k: the search takes the first manifest whose k does. verify_strict
+// and crypto/ed25519 take it, so a host that refused keys of mixed order, as a check of the
+// prime-order subgroup would, would refuse what the panel takes.
+func mixedOrderVector(t *testing.T, key ed25519.PrivateKey, mixed []byte) verifyVector {
+	base := basePoint(t)
+	for n := range 64 {
+		msg := fmt.Sprintf(`{"manifest": 3, "ref": "acme/mixed", "version": "1.0.%d"}`, n)
+		r := nonce(key, msg)
+		rPoint := base.times(r).encode()
+		k := challenge(rPoint, mixed, msg)
+		if new(big.Int).Mod(k, big.NewInt(8)).Sign() != 0 {
+			continue
+		}
+		s := new(big.Int).Mul(k, secretScalar(key))
+		s.Add(s, r).Mod(s, groupL)
+		v := vectorOf("under test key A plus a point of order 8, a key of mixed order: a signature whose k is a multiple of 8, which verify_strict takes",
+			mixed, msg, append(rPoint, littleEndianBytes(s)...))
+		v.Valid = true
+		return v
+	}
+	t.Fatal("no manifest whose k is a multiple of 8")
+	return verifyVector{}
+}
+
+// secretScalar is a of RFC 8032, 5.1.5: the first half of the hash of key's seed, pruned.
+func secretScalar(key ed25519.PrivateKey) *big.Int {
 	h := sha512.Sum512(key.Seed())
 	h[0] &= 248
 	h[31] &= 127
 	h[31] |= 64
-	a := littleEndian(h[:32])
-	kh := sha512.New()
-	kh.Write(r)
-	kh.Write(key.Public().(ed25519.PublicKey))
-	kh.Write([]byte(string(ContextManifest) + msg))
-	k := new(big.Int).Mod(littleEndian(kh.Sum(nil)), groupL)
-	s := new(big.Int).Mod(k.Mul(k, a), groupL)
-	if len(r) != 32 {
-		t.Fatalf("R of %d bytes", len(r))
-	}
-	return append(slices.Clone(r), littleEndianBytes(s)...)
+	return littleEndian(h[:32])
+}
+
+// nonce is r of RFC 8032, 5.1.6: the hash of the second half of the hash of key's seed and of
+// msg signed in the manifest's context, mod L.
+func nonce(key ed25519.PrivateKey, msg string) *big.Int {
+	h := sha512.Sum512(key.Seed())
+	d := sha512.New()
+	d.Write(h[32:])
+	d.Write([]byte(string(ContextManifest) + msg))
+	return new(big.Int).Mod(littleEndian(d.Sum(nil)), groupL)
+}
+
+// challenge is k of RFC 8032, 5.1.6: the hash of R, the key and msg signed in the manifest's
+// context, mod L.
+func challenge(r, pub []byte, msg string) *big.Int {
+	h := sha512.New()
+	h.Write(r)
+	h.Write(pub)
+	h.Write([]byte(string(ContextManifest) + msg))
+	return new(big.Int).Mod(littleEndian(h.Sum(nil)), groupL)
 }
 
 // littleEndianBytes writes n, below 2^256, in 32 bytes as Ed25519 writes numbers.

@@ -1,6 +1,8 @@
 package addontrust
 
 import (
+	"bytes"
+	"crypto/ed25519"
 	"math/big"
 	"testing"
 )
@@ -50,6 +52,14 @@ func (a point) add(b point) point {
 }
 
 func (a point) equal(b point) bool { return a.x.Cmp(b.x) == 0 && a.y.Cmp(b.y) == 0 }
+
+// encode writes a as RFC 8032, 5.1.2 does: y in 32 bytes, little-endian, and the low bit of x
+// in the top bit.
+func (a point) encode() []byte {
+	enc := littleEndianBytes(a.y)
+	enc[31] |= byte(a.x.Bit(0)) << 7
+	return enc
+}
 
 // times is [n]a by doubling and adding.
 func (a point) times(n *big.Int) point {
@@ -140,6 +150,38 @@ func TestCheckPoint(t *testing.T) {
 	// y = p + 3 is a point crypto/ed25519 takes: only the encoding is wrong.
 	if _, ok := decodePoint(fromHex(t, "0300000000000000000000000000000000000000000000000000000000000000")); !ok {
 		t.Error("y = 3 is no point: the case of y = p + 3 proves nothing")
+	}
+}
+
+// mixedOrderKey is test key A plus a point of order 8. Its order is 8L: it is no point of small
+// order, and verify_strict takes it as a key, as checkPoint does.
+func mixedOrderKey(t *testing.T) []byte {
+	t.Helper()
+	a, okA := decodePoint(ed25519.NewKeyFromSeed(fromHex(t, seedA)).Public().(ed25519.PublicKey))
+	torsion, okT := decodePoint(fromHex(t, "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05"))
+	if !okA || !okT {
+		t.Fatal("test key A or the point of order 8 does not decode")
+	}
+	return a.add(torsion).encode()
+}
+
+func TestMixedOrderKey(t *testing.T) {
+	enc := mixedOrderKey(t)
+	p, ok := decodePoint(enc)
+	if !ok || !bytes.Equal(p.encode(), enc) {
+		t.Fatalf("%x does not decode to itself", enc)
+	}
+	if p.times(groupL).equal(identity) || p.times(big.NewInt(8)).equal(identity) {
+		t.Error("of prime or of small order, not of both")
+	}
+	if !p.times(new(big.Int).Lsh(groupL, 3)).equal(identity) {
+		t.Error("[8L]P is not the identity")
+	}
+	if err := checkPoint(enc); err != nil {
+		t.Errorf("checkPoint refuses a key verify_strict takes: %v", err)
+	}
+	if base := basePoint(t); !bytes.Equal(base.encode(), fromHex(t, "5866666666666666666666666666666666666666666666666666666666666666")) {
+		t.Errorf("the base point encodes as %x", base.encode())
 	}
 }
 
