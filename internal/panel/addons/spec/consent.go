@@ -191,7 +191,7 @@ func (r consentRenderer) listValue(name string) string {
 	if len(ids) == 0 {
 		return notSet.In(r.lang)
 	}
-	return strings.Join(idStrings(ids), ", ")
+	return strings.Join(numberStrings(ids), ", ")
 }
 
 func (r consentRenderer) rangeValue(name string) string {
@@ -242,7 +242,7 @@ const (
 // author picks the case instead of getting a wrong one.
 var ruCaseAfter = map[string]ruCase{
 	"Видеть": caseAcc, "на": caseAcc, "включать": caseAcc,
-	"трафик": caseDat, "сервиса": caseDat, "панелью": caseDat,
+	"трафик": caseDat, "сервиса": caseDat, "панелью": caseDat, "бота": caseDat,
 	"у": caseGen, "папку": caseGen, "подписок": caseGen, "устройства": caseGen, "трафика": caseGen,
 	"приложений": caseGen, "платежи": caseGen, "баланса": caseGen, "балансы": caseGen, "баланс": caseGen,
 	"пополнений": caseGen, "устройств": caseGen, "промокодов": caseGen,

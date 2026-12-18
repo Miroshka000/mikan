@@ -60,7 +60,8 @@ func listWithin[T comparable](list, wider []T) bool {
 	if len(wider) == 0 {
 		return true
 	}
-	return len(list) > 0 && subset(list, wider)
+	_, outside := missing(list, wider)
+	return len(list) > 0 && !outside
 }
 
 func annotationsWithin(have, wider map[string]string) bool {
@@ -72,7 +73,12 @@ func annotationsWithin(have, wider map[string]string) bool {
 	return true
 }
 
-// subset says whether every value of have is in of.
-func subset[T comparable](have, of []T) bool {
-	return !slices.ContainsFunc(have, func(v T) bool { return !slices.Contains(of, v) })
+// missing is the first value of have that of does not hold, false when of holds them all.
+func missing[T comparable](have, of []T) (T, bool) {
+	i := slices.IndexFunc(have, func(v T) bool { return !slices.Contains(of, v) })
+	if i < 0 {
+		var none T
+		return none, false
+	}
+	return have[i], true
 }

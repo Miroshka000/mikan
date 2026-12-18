@@ -1,6 +1,7 @@
 package spec
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"net"
@@ -138,11 +139,15 @@ func (d *GrantDiff) members(axis DiffAxis, scope, item string, old, next []strin
 
 // ordered compares two numbers: a larger one widens.
 func (d *GrantDiff) ordered(axis DiffAxis, scope, item string, old, next int64) {
-	e := DiffEntry{Axis: axis, Scope: scope, Item: item, Old: strconv.FormatInt(old, 10), New: strconv.FormatInt(next, 10)}
-	switch {
-	case next > old:
+	rank(d, DiffEntry{Axis: axis, Scope: scope, Item: item, Old: strconv.FormatInt(old, 10), New: strconv.FormatInt(next, 10)}, old, next)
+}
+
+// rank puts e among the widened when next is above old and among the narrowed when below.
+func rank[T cmp.Ordered](d *GrantDiff, e DiffEntry, old, next T) {
+	switch cmp.Compare(next, old) {
+	case 1:
 		d.Widened = append(d.Widened, e)
-	case next < old:
+	case -1:
 		d.Narrowed = append(d.Narrowed, e)
 	}
 }
@@ -177,16 +182,11 @@ func (d *GrantDiff) permission(old, next Permission) {
 	d.objects(old, next)
 	d.members(DiffFields, next.Scope, "", fieldNames(old.Fields), fieldNames(next.Fields))
 	d.members(DiffRefs, next.Scope, "", old.Refs, next.Refs)
-	for _, name := range slices.Sorted(maps.Keys(next.Limits)) {
+	for _, name := range unionKeys(old.Limits, next.Limits) {
 		d.ordered(DiffLimit, next.Scope, name, old.Limits[name], next.Limits[name])
 	}
-	for _, name := range slices.Sorted(maps.Keys(old.Limits)) {
-		if _, kept := next.Limits[name]; !kept {
-			d.ordered(DiffLimit, next.Scope, name, old.Limits[name], 0)
-		}
-	}
 	for _, name := range unionKeys(old.Lists, next.Lists) {
-		d.members(DiffList, next.Scope, name, idStrings(old.Lists[name]), idStrings(next.Lists[name]))
+		d.members(DiffList, next.Scope, name, numberStrings(old.Lists[name]), numberStrings(next.Lists[name]))
 	}
 	for _, name := range unionKeys(old.Ranges, next.Ranges) {
 		d.ranges(next.Scope, name, old.Ranges[name], next.Ranges[name])
@@ -272,13 +272,7 @@ func (d *GrantDiff) runtime(old, next Runtime) {
 	d.changed(DiffRuntime, "image", old.Image, next.Image)
 	d.changed(DiffRuntime, "type", old.Type, next.Type)
 	d.ordered(DiffRuntime, "", "mem_mb", int64(old.MemMB), int64(next.MemMB))
-	e := DiffEntry{Axis: DiffRuntime, Item: "cpus", Old: formatCPUs(old.CPUs), New: formatCPUs(next.CPUs)}
-	switch {
-	case next.CPUs > old.CPUs:
-		d.Widened = append(d.Widened, e)
-	case next.CPUs < old.CPUs:
-		d.Narrowed = append(d.Narrowed, e)
-	}
+	rank(d, DiffEntry{Axis: DiffRuntime, Item: "cpus", Old: formatCPUs(old.CPUs), New: formatCPUs(next.CPUs)}, old.CPUs, next.CPUs)
 }
 
 // egressItems are the host:port pairs of egress rules; a rule without ports is its host.
@@ -320,10 +314,11 @@ func fieldNames(fs []FieldClass) []string {
 	return out
 }
 
-func idStrings(ids []int64) []string {
-	out := make([]string, len(ids))
-	for i, id := range ids {
-		out[i] = strconv.FormatInt(id, 10)
+// numberStrings write numbers in decimal: tariff ids, ports.
+func numberStrings[T int | int64](ns []T) []string {
+	out := make([]string, len(ns))
+	for i, n := range ns {
+		out[i] = strconv.FormatInt(int64(n), 10)
 	}
 	return out
 }

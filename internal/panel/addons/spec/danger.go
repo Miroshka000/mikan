@@ -234,10 +234,11 @@ func matchesPermission(cond Condition, c Combo, ap AssessedPermission, g Grant) 
 
 // usesSelfWritable says whether the segment filters on a field the grant lets the addon write.
 func usesSelfWritable(ap AssessedPermission, selfWritable map[string][]string, g Grant) bool {
+	fields := ap.Segment.Fields()
 	for _, p := range g.Permissions {
 		for _, pattern := range selfWritable[p.Scope] {
 			pattern = strings.ReplaceAll(pattern, "<ns>", g.Namespace)
-			if slices.ContainsFunc(ap.Segment.Fields(), func(f string) bool { return fieldMatches(pattern, f) }) {
+			if slices.ContainsFunc(fields, func(f string) bool { return fieldMatches(pattern, f) }) {
 				return true
 			}
 		}

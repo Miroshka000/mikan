@@ -100,8 +100,12 @@ func readText(p Pair, lang Lang) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("unknown scope %q", p.Scope)
 	}
+	who, err := readObjects(p, lang)
+	if err != nil {
+		return "", err
+	}
 	var covers []string
-	if who := readObjects(p, lang); who != "" {
+	if who != "" {
 		covers = append(covers, who)
 	}
 	fields := append([]FieldClass{s.BaseFields}, p.Fields...)
@@ -117,20 +121,16 @@ func readText(p Pair, lang Lang) (string, error) {
 	return s.Title.In(lang) + " (" + strings.Join(covers, ", ") + ")", nil
 }
 
-// readObjects names whom a read covers; the scopes of bot contacts and granted chats spell it
-// in their titles.
-func readObjects(p Pair, lang Lang) string {
+// readObjects names whom a read covers, in brackets after the title; the scopes of bot
+// contacts and granted chats spell it in their titles.
+func readObjects(p Pair, lang Lang) (string, error) {
 	if p.Objects == SelectorRefs {
-		return strings.Join(p.Refs, ", ")
+		return strings.Join(p.Refs, ", "), nil
 	}
-	w, ok := selectorWording[p.Objects]
-	switch {
-	case !ok:
-		return ""
-	case lang == LangRu:
-		return w.ru[caseNom]
+	if _, ok := selectorWording[p.Objects]; !ok {
+		return "", nil
 	}
-	return w.enShort
+	return objectsWording(p.Objects, "(", lang)
 }
 
 // ChannelText is how the consent window names a channel.
@@ -150,20 +150,12 @@ func ChannelText(c Channel, lang Lang) (string, error) {
 			return fmt.Sprintf(writesTo.In(lang), s.Title.In(lang)), nil
 		}
 	case ChannelMessages:
-		start, ok := messagesTo[c.Target]
-		if w, known := selectorWording[c.Objects]; ok && known {
-			return messagesText(start, w, lang), nil
+		if start, ok := messagesTo[c.Target]; ok {
+			who, err := objectsWording(c.Objects, start.In(lang), lang)
+			return start.In(lang) + " " + who, err
 		}
 	}
 	return "", fmt.Errorf("no consent text for channel %s", c)
-}
-
-// messagesText is «сообщения бота контактам аддона»: the Russian dative after the start.
-func messagesText(start Text, w objectsText, lang Lang) string {
-	if lang == LangRu {
-		return start.Ru + " " + w.ru[caseDat]
-	}
-	return start.En + " " + w.enWords
 }
 
 // ContributionLines render the contributions that work, in the grant's order.
@@ -181,9 +173,10 @@ func InactiveLines(a Assessment, lang Lang) []InactiveLine {
 	out := make([]InactiveLine, 0, len(a.Inactive))
 	for _, in := range a.Inactive {
 		line := InactiveLine{Point: in.Point, Scope: in.Scope, Reason: in.Reason, Note: InactiveReasons[in.Reason].In(lang)}
-		line.Title = contributionTitle(in.Point, lang)
 		if in.Scope != "" {
 			line.Title = scopeTitle(in.Scope, lang)
+		} else {
+			line.Title = contributionTitle(in.Point, lang)
 		}
 		out = append(out, line)
 	}
@@ -237,11 +230,7 @@ func egressText(host string, ports []int, lang Lang) string {
 	case 1:
 		return text + ": " + onPort.In(lang) + " " + strconv.Itoa(ports[0])
 	}
-	numbers := make([]string, len(ports))
-	for i, p := range ports {
-		numbers[i] = strconv.Itoa(p)
-	}
-	return text + ": " + onPorts.In(lang) + " " + strings.Join(numbers, ", ")
+	return text + ": " + onPorts.In(lang) + " " + strings.Join(numberStrings(ports), ", ")
 }
 
 // SecretLines render the secrets (§9.3): by reference the addon can make any request to the

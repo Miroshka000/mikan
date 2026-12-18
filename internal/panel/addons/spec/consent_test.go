@@ -201,8 +201,8 @@ func TestChannelTexts(t *testing.T) {
 func TestEveryChannelReads(t *testing.T) {
 	g := Grant{SettingsExtensions: []string{ExtensionEgress, ExtensionLinks}, LinkHosts: []string{"acme.dev"},
 		Egress: []EgressRule{{Host: "api.acme.dev"}}, Payment: PaymentHosts{API: []string{"a.example"}, Checkout: []string{"c.example"}}}
-	for path, rule := range contributionChannels {
-		if rule != "" {
+	for path, c := range contributionChannels {
+		if c.Kind != "" {
 			g.Contributes = append(g.Contributes, path)
 		}
 	}

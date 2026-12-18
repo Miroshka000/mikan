@@ -12,16 +12,11 @@ const (
 	budgetRange     = "range"
 )
 
-// Budgets of budgets.yaml that bind an installation rather than a scope (§4.6).
-const (
-	budgetRPS       = "rps"
-	budgetMutations = "mutations"
-	budgetKV        = "kv_mib"
-	budgetEgress    = "egress_mib_per_day"
-)
+// installBudgets of budgets.yaml bind every installation rather than a scope (§4.6): its
+// request rates and its KV, which needs no scope; budgetEgress binds one with a host to go to.
+var installBudgets = []string{"rps", "mutations", "kv_mib"}
 
-// installBudgets bind every installation: its request rates and its KV, which needs no scope.
-var installBudgets = []string{budgetRPS, budgetMutations, budgetKV}
+const budgetEgress = "egress_mib_per_day"
 
 // WithDefaults is p with the number of every budget of its scope that binds the tier: the one
 // p asks, else the default of scopes.yaml, else that of budgets.yaml for the tier. A grant

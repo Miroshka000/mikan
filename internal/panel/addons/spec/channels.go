@@ -68,18 +68,32 @@ func (c Channel) String() string {
 // to granted chats, a panel broadcast, the holder's private chats.
 var messageScopes = []string{"bot:send", "bot:chats", "bot:broadcast", holderScope}
 
-// contributionChannels place every path of contributes: its channel kind, or "" for one that
-// carries nothing out by itself. Links count with a way to send them and a payment adapter's
-// hosts by Payment; hooks, jobs and subscribed events carry nothing out, and their scopes say
-// what they do. A test holds this table to Contributions.
-var contributionChannels = map[string]ChannelKind{
-	"bot.holder": ChannelMessages, "bot.commands": ChannelMessages, "bot.menu": ChannelMessages,
-	"bot.deeplinks": ChannelMessages, "bot.callbacks": ChannelMessages, "bot.input": ChannelMessages,
-	"notify.channels": ChannelNotify, "routes": ChannelRoutes, "events.publish": ChannelEvents,
-	"ui.pages": ChannelFrames, "ui.bundle": ChannelFrames, "ui.slots": ChannelFrames, "bot.miniapp": ChannelFrames,
-	"identity": ChannelContribution, "transform.policy": ChannelContribution, "transform.servers": ChannelContribution,
-	"transform.formats": ChannelContribution, "node.protocol": ChannelContribution, "node.data": ChannelContribution,
-	"bot.links": "", "payment": "", "hooks": "", "jobs": "", "events.subscribe": "",
+// contributionChannels place every path of contributes: its channel, or none for one that
+// carries nothing out by itself. The holder writes as its scope does and the router's points
+// all reply; the bundle is the pages'. Links count with a way to send them and a payment
+// adapter's hosts by Payment; hooks, jobs and subscribed events carry nothing out, and their
+// scopes say what they do. A test holds this table to Contributions.
+var contributionChannels = map[string]Channel{
+	"bot.holder":        {Kind: ChannelMessages, Target: holderScope},
+	"bot.commands":      {Kind: ChannelMessages, Target: RouterTarget},
+	"bot.menu":          {Kind: ChannelMessages, Target: RouterTarget},
+	"bot.deeplinks":     {Kind: ChannelMessages, Target: RouterTarget},
+	"bot.callbacks":     {Kind: ChannelMessages, Target: RouterTarget},
+	"bot.input":         {Kind: ChannelMessages, Target: RouterTarget},
+	"notify.channels":   {Kind: ChannelNotify, Target: "notify.channels"},
+	"routes":            {Kind: ChannelRoutes, Target: "routes"},
+	"events.publish":    {Kind: ChannelEvents, Target: "events.publish"},
+	"ui.pages":          {Kind: ChannelFrames, Target: "ui.pages"},
+	"ui.bundle":         {Kind: ChannelFrames, Target: "ui.pages"},
+	"ui.slots":          {Kind: ChannelFrames, Target: "ui.slots"},
+	"bot.miniapp":       {Kind: ChannelFrames, Target: "bot.miniapp"},
+	"identity":          {Kind: ChannelContribution, Target: "identity"},
+	"transform.policy":  {Kind: ChannelContribution, Target: "transform.policy"},
+	"transform.servers": {Kind: ChannelContribution, Target: "transform.servers"},
+	"transform.formats": {Kind: ChannelContribution, Target: "transform.formats"},
+	"node.protocol":     {Kind: ChannelContribution, Target: "node.protocol"},
+	"node.data":         {Kind: ChannelContribution, Target: "node.data"},
+	"bot.links":         {}, "payment": {}, "hooks": {}, "jobs": {}, "events.subscribe": {},
 }
 
 // channels lists the ways data leaves the panel under the grant (§4.2), each once: hosts,
@@ -164,20 +178,11 @@ func (l *channelList) addLinks(g Grant) {
 // contributionChannel is the channel of a path of contributes, false for a quiet one. A path
 // the table does not know is not quiet: it is a contribution of its own.
 func contributionChannel(path string) (Channel, bool) {
-	kind, known := contributionChannels[path]
-	switch {
-	case !known:
+	c, known := contributionChannels[path]
+	if !known {
 		return Channel{Kind: ChannelContribution, Target: path}, true
-	case kind == "":
-		return Channel{}, false
-	case path == "bot.holder":
-		return Channel{Kind: kind, Target: holderScope}, true
-	case kind == ChannelMessages:
-		return Channel{Kind: kind, Target: RouterTarget}, true
-	case kind == ChannelFrames:
-		return Channel{Kind: kind, Target: Contributions[path].Point}, true
 	}
-	return Channel{Kind: kind, Target: path}, true
+	return c, c.Kind != ""
 }
 
 // reads says whether a scope hands the addon data a pair shows: a read, the holder's private

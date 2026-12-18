@@ -103,10 +103,8 @@ func narrowObjects(scope Scope, asked, chosen Permission) error {
 
 // narrowValues refuses a value of chosen that asked does not have.
 func narrowValues[T comparable](what string, asked, chosen []T) error {
-	for _, v := range chosen {
-		if !slices.Contains(asked, v) {
-			return fmt.Errorf("%s %v is not asked", what, v)
-		}
+	if v, out := missing(chosen, asked); out {
+		return fmt.Errorf("%s %v is not asked", what, v)
 	}
 	return nil
 }
