@@ -242,9 +242,42 @@ CREATE TABLE addon_runtime (
   refused_at       BIGINT  NOT NULL DEFAULT 0
 );
 
+-- The bundles of the addons' pages (§8.6): what an installation uploaded, by the sha256 of
+-- the body the manifest names (sha256:<hex>), with its count of files and their bytes
+-- unpacked. The files lie on disk in data/panel/addons/v3/ui, each by the hex sha256 of its
+-- contents: a name of the archive is a key here and never reaches the file system. A bundle
+-- is whole only with every file of it on disk: a copy of the database alone, such as the one
+-- in Telegram, has the index without the files, and the handshake asks for the bundle again
+-- (ui_bundle.have). The sweep drops a bundle no slot of its installation's grant names any
+-- more, and an hour after its last write a file no bundle refers to.
+CREATE TABLE addon_ui_bundles (
+  iid        TEXT    NOT NULL REFERENCES addon_installs(iid) ON DELETE CASCADE,
+  bundle     TEXT    NOT NULL CHECK (bundle ~ '^sha256:[0-9a-f]{64}$'),
+  files      INTEGER NOT NULL CHECK (files > 0),
+  bytes      BIGINT  NOT NULL CHECK (bytes >= 0),
+  created_at BIGINT  NOT NULL,
+  PRIMARY KEY (iid, bundle)
+);
+
+-- The files of a bundle by their path in it. blob is the hex sha256 of the contents, the
+-- file's name on disk: the sweep of the files finds by its index whether a bundle refers to
+-- one.
+CREATE TABLE addon_ui_files (
+  iid          TEXT NOT NULL,
+  bundle       TEXT NOT NULL,
+  path         TEXT NOT NULL CHECK (path <> ''),
+  blob         TEXT NOT NULL CHECK (blob ~ '^[0-9a-f]{64}$'),
+  content_type TEXT NOT NULL CHECK (content_type <> ''),
+  PRIMARY KEY (iid, bundle, path),
+  FOREIGN KEY (iid, bundle) REFERENCES addon_ui_bundles(iid, bundle) ON DELETE CASCADE
+);
+CREATE INDEX addon_ui_files_blob ON addon_ui_files (blob);
+
 -- +goose Down
 -- IF EXISTS: the file grows in place until the release, and a database an earlier form of it
 -- made goes down by this one before it comes up again.
+DROP TABLE IF EXISTS addon_ui_files;
+DROP TABLE IF EXISTS addon_ui_bundles;
 DROP TABLE IF EXISTS addon_runtime;
 DROP TABLE IF EXISTS addon_budget_use;
 DROP TABLE IF EXISTS addon_idempotency;

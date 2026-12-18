@@ -32,6 +32,8 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 	const (
 		removedKV       = "DELETE FROM addon_kv WHERE (addon_id, key) IN (SELECT k.addon_id, k.key FROM addon_installs i JOIN addon_kv k ON k.addon_id = i.iid WHERE i.removed_at <= 1 LIMIT 1000 FOR SHARE OF i SKIP LOCKED)"
 		unusedManifests = "DELETE FROM addon_manifests WHERE sha256 IN (SELECT m.sha256 FROM addon_manifests m WHERE m.publisher_fp = '' AND NOT EXISTS (SELECT 1 FROM addon_installs i WHERE i.manifest_sha256 = m.sha256) AND NOT EXISTS (SELECT 1 FROM addon_grants_v3 g WHERE g.manifest_sha256 = m.sha256) LIMIT 1000 FOR UPDATE SKIP LOCKED)"
+		unnamedUIFiles  = "DELETE FROM addon_ui_files WHERE (iid, bundle, path) IN (SELECT f.iid, f.bundle, f.path FROM addon_ui_bundles b JOIN addon_ui_files f ON f.iid = b.iid AND f.bundle = b.bundle WHERE NOT EXISTS (SELECT 1 FROM addon_grants_v3 g WHERE g.iid = b.iid AND g.ui_bundle = b.bundle) LIMIT 1000)"
+		emptyUIBundles  = "DELETE FROM addon_ui_bundles WHERE (iid, bundle) IN (SELECT b.iid, b.bundle FROM addon_ui_bundles b WHERE NOT EXISTS (SELECT 1 FROM addon_grants_v3 g WHERE g.iid = b.iid AND g.ui_bundle = b.bundle) AND NOT EXISTS (SELECT 1 FROM addon_ui_files f WHERE f.iid = b.iid AND f.bundle = b.bundle) LIMIT 1000)"
 	)
 	for _, c := range []struct{ sql, table, index string }{
 		{"DELETE FROM traffic_hourly WHERE hour < 1", "traffic_hourly", "traffic_hourly_hour"},
@@ -78,6 +80,13 @@ func TestTimeQueriesUseTheirIndex(t *testing.T) {
 		{unusedManifests, "addon_manifests", "addon_manifests_unsigned"},
 		{unusedManifests, "addon_installs", "addon_installs_manifest"},
 		{unusedManifests, "addon_grants_v3", "addon_grants_v3_manifest"},
+		// The bundles of the pages no slot of a grant names, their files first: each anti-join and
+		// join goes by a key. The sweep of the files on disk asks the index which names it holds.
+		{unnamedUIFiles, "addon_grants_v3", "addon_grants_v3_pkey"},
+		{unnamedUIFiles, "addon_ui_files", "addon_ui_files_pkey"},
+		{emptyUIBundles, "addon_grants_v3", "addon_grants_v3_pkey"},
+		{emptyUIBundles, "addon_ui_files", "addon_ui_files_pkey"},
+		{"SELECT DISTINCT blob FROM addon_ui_files WHERE blob = ANY(ARRAY['0'])", "addon_ui_files", "addon_ui_files_blob"},
 	} {
 		rows, err := conn.QueryContext(ctx, "EXPLAIN "+c.sql)
 		if err != nil {
