@@ -163,7 +163,8 @@ func TestPairReadTexts(t *testing.T) {
 	}
 }
 
-// Every kind of channel reads in both languages.
+// Every kind of channel reads in both languages; link hosts read as §8.3 and the author docs
+// promise: subscribers will get links to them.
 func TestChannelTexts(t *testing.T) {
 	cases := []struct {
 		c      Channel
@@ -171,8 +172,8 @@ func TestChannelTexts(t *testing.T) {
 	}{
 		{Channel{Kind: ChannelEgress, Target: "api.acme.dev"}, "api.acme.dev", "api.acme.dev"},
 		{Channel{Kind: ChannelSettingsEgress}, "хосты из настроек", "hosts from the settings"},
-		{Channel{Kind: ChannelLinks, Target: "acme.dev"}, "ссылки на acme.dev в сообщениях", "links to acme.dev in messages"},
-		{Channel{Kind: ChannelSettingsLinks}, "ссылки на хосты из настроек в сообщениях", "links to hosts from the settings in messages"},
+		{Channel{Kind: ChannelLinks, Target: "acme.dev"}, "подписчикам будут приходить ссылки на acme.dev", "subscribers will get links to acme.dev"},
+		{Channel{Kind: ChannelSettingsLinks}, "подписчикам будут приходить ссылки на хосты из настроек", "subscribers will get links to hosts from the settings"},
 		{Channel{Kind: ChannelMessages, Target: "bot:send", Objects: SelectorContacts}, "сообщения бота контактам аддона", "bot messages to the add-on's contacts"},
 		{Channel{Kind: ChannelMessages, Target: "bot:send", Objects: SelectorSubject}, "сообщения бота собеседнику", "bot messages to the interacting subscriber"},
 		{Channel{Kind: ChannelMessages, Target: "bot:holder"}, "сообщения бота тем, кто ему писал", "bot messages to those who wrote to the bot"},

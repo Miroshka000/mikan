@@ -38,7 +38,7 @@ type SecretLine struct {
 var (
 	withPersonalData = Text{Ru: "с персональными данными", En: "with personal data"}
 	withLinks        = Text{Ru: "со ссылками подписок", En: "with subscription links"}
-	linksTo          = Text{Ru: "ссылки на %s в сообщениях", En: "links to %s in messages"}
+	linksTo          = Text{Ru: "подписчикам будут приходить ссылки на %s", En: "subscribers will get links to %s"}
 	writesTo         = Text{Ru: "%s (изменения)", En: "%s (changes)"}
 	connectTo        = Text{Ru: "Подключаться к %s", En: "Connect to %s"}
 	onPort           = Text{Ru: "порт", En: "port"}
@@ -54,7 +54,7 @@ var (
 // channelTexts are the channels that read the same whatever the grant.
 var channelTexts = map[Channel]Text{
 	{Kind: ChannelSettingsEgress}:                    {Ru: "хосты из настроек", En: "hosts from the settings"},
-	{Kind: ChannelSettingsLinks}:                     {Ru: "ссылки на хосты из настроек в сообщениях", En: "links to hosts from the settings in messages"},
+	{Kind: ChannelSettingsLinks}:                     {Ru: "подписчикам будут приходить ссылки на хосты из настроек", En: "subscribers will get links to hosts from the settings"},
 	{Kind: ChannelMessages, Target: holderScope}:     {Ru: "сообщения бота тем, кто ему писал", En: "bot messages to those who wrote to the bot"},
 	{Kind: ChannelMessages, Target: "bot:chats"}:     {Ru: "посты в выданные чаты", En: "posts to granted chats"},
 	{Kind: ChannelMessages, Target: RouterTarget}:    {Ru: "ответы бота", En: "bot replies"},
