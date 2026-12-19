@@ -1041,6 +1041,19 @@ func TestRuleMatchesSubjectAndSkipsAutoRoutingForLightXray(t *testing.T) {
 	if w.Code != http.StatusOK || w.Header().Get("routing") == "" {
 		t.Fatalf("geodata xray template should keep auto routing header: code=%d routing=%q", w.Code, w.Header().Get("routing"))
 	}
+	// If a geodata-free Xray template fails to render and falls back to built-in Xray, the routing header stays on.
+	brokenLight := `{
+  "inbounds": [{"tag": "socks", "protocol": "socks", "listen": "127.0.0.1", "port": 10808}],
+  "outbounds": [{"tag": "direct", "protocol": "freedom"}],
+  "routing": {"domainStrategy": "AsIs", "rules": [{"network": "tcp,udp", "outboundTag": "missing"}]}
+}`
+	sub.cfg.Templates = []model.Template{{ID: 10, Core: model.CoreXray, Body: brokenLight}}
+	sub.cfg.Subject = apps.Subject{Tariff: 5, Group: 2}
+	w = httptest.NewRecorder()
+	handlerOf(sub).Serve(w, r, testToken)
+	if w.Code != http.StatusOK || w.Header().Get("routing") == "" {
+		t.Fatalf("fallback from broken light xray template should keep auto routing header: code=%d routing=%q", w.Code, w.Header().Get("routing"))
+	}
 }
 
 // Happ is told to put a password on its local proxies with every answer, a HEAD's and a

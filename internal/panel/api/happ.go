@@ -31,7 +31,7 @@ func (h *handlers) registerHapp() {
 	huma.Register(h.api, huma.Operation{OperationID: "user-happ-link", Method: http.MethodGet, Path: "/api/v1/users/{id}/happ-link",
 		Summary: "Шифрованная ссылка Happ на подписку пользователя", Tags: []string{"users"}}, h.userHappLink)
 	huma.Register(h.api, huma.Operation{OperationID: "happ-geo-check", Method: http.MethodPost, Path: "/api/v1/settings/happ/geo-check",
-		Summary: "Вес geoip и geosite профиля маршрутизации Happ", Tags: []string{"settings"}, Metadata: supportDiagnostic}, h.happGeoCheck)
+		Summary: "Вес geoip и geosite профиля маршрутизации Happ", Tags: []string{"settings"}}, h.happGeoCheck)
 }
 
 func (h *handlers) happGeoCheck(ctx context.Context, in *happGeoCheckInput) (*happGeoCheckOutput, error) {

@@ -49,16 +49,25 @@ func TestGeoWeightChecksAndCaching(t *testing.T) {
 		t.Fatalf("heavy link caching: w1=%+v w2=%+v calls=%d", w1, w2, calls.Load())
 	}
 
-	// Lightweight iOS preset uses no geo files.
+	// Lightweight iOS preset uses no geo files when auto routing is suppressed.
 	iosLight, _ := ready.Get("ios-light")
 	if gw := h.templatePreviewGeo(ctx, submodel.CoreXray, []byte(iosLight.Body), xray.HappRoutingAuto, false); gw != nil {
-		t.Fatalf("ios-light should have nil geo weight, got %+v", gw)
+		t.Fatalf("ios-light + auto should have nil geo weight, got %+v", gw)
+	}
+	// Explicit Happ routing link is still sent with ios-light and must be measured.
+	if gw := h.templatePreviewGeo(ctx, submodel.CoreXray, []byte(iosLight.Body), heavyLink, false); gw == nil || !gw.Exceeds || gw.Total != 60<<20 {
+		t.Fatalf("ios-light + explicit heavy link: %+v", gw)
 	}
 
-	// Xray template with geosite + auto Happ routing exceeds 50 MiB.
+	// Xray template with geosite or geoip + auto Happ routing warns on both runetfreedom files (~87 MiB).
+	wantAuto := pinnedGeoSizes[routing.RunetfreedomGeosite] + pinnedGeoSizes[routing.RunetfreedomGeoIP]
 	xrayGeo := `{"routing":{"rules":[{"domain":["geosite:category-ru"],"outboundTag":"direct"}]}}`
-	if gw := h.templatePreviewGeo(ctx, submodel.CoreXray, []byte(xrayGeo), xray.HappRoutingAuto, false); gw == nil || !gw.Exceeds || gw.Total != pinnedGeoSizes[routing.RunetfreedomGeosite] {
+	if gw := h.templatePreviewGeo(ctx, submodel.CoreXray, []byte(xrayGeo), xray.HappRoutingAuto, false); gw == nil || !gw.Exceeds || gw.Total != wantAuto {
 		t.Fatalf("xray geosite + auto: %+v", gw)
+	}
+	xrayPrivate := `{"routing":{"rules":[{"ip":["geoip:private"],"outboundTag":"direct"}]}}`
+	if gw := h.templatePreviewGeo(ctx, submodel.CoreXray, []byte(xrayPrivate), xray.HappRoutingAuto, false); gw == nil || !gw.Exceeds || gw.Total != wantAuto {
+		t.Fatalf("xray geoip:private + auto: %+v", gw)
 	}
 
 	// Clash profile with default MetaCubeX sizes stays under 50 MiB.
@@ -71,5 +80,52 @@ func TestGeoWeightChecksAndCaching(t *testing.T) {
 	clashHeavy := "geodata-mode: true\ngeox-url:\n  geosite: https://example.com/big-geosite.dat\n  geoip: https://example.com/big-geoip.dat\nrules:\n  - MATCH,VPN\n"
 	if gw := h.templatePreviewGeo(ctx, submodel.CoreMihomo, []byte(clashHeavy), "", false); gw == nil || !gw.Exceeds || gw.Total != 60<<20 {
 		t.Fatalf("clash heavy: %+v", gw)
+	}
+}
+
+func TestGeoMeasureDeadlineKeepsPinnedAndCached(t *testing.T) {
+	now := time.Unix(1700000000, 0)
+	h := NewHandler(nil, nil, nil, func() time.Time { return now }, nil, false)
+	var slowCalls atomic.Int32
+	h.SetGeoSizer(func(ctx context.Context, rawURL string) (int64, error) {
+		if rawURL == "https://example.com/cached-geosite.dat" {
+			return 7 << 20, nil
+		}
+		slowCalls.Add(1)
+		<-ctx.Done()
+		return 0, ctx.Err()
+	})
+
+	// Prime cache for one URL before the deadline expires.
+	cached := h.measureGeo(context.Background(), []GeoFile{{Kind: "geosite", URL: "https://example.com/cached-geosite.dat"}})
+	if cached == nil || cached.Total != 7<<20 {
+		t.Fatalf("prime cache: %+v", cached)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
+	defer cancel()
+	files := []GeoFile{
+		{Kind: "geosite", URL: "https://example.com/slow-1.dat"},
+		{Kind: "geosite", URL: "https://example.com/slow-2.dat"},
+		{Kind: "geosite", URL: "https://example.com/cached-geosite.dat"},
+		{Kind: "geoip", URL: routing.RunetfreedomGeoIP},
+	}
+	gw := h.measureGeo(ctx, files)
+	if gw == nil {
+		t.Fatal("expected partial geo weight")
+	}
+	if slowCalls.Load() != 1 {
+		t.Fatalf("expected only one slow lookup before deadline stops loop, got %d", slowCalls.Load())
+	}
+	wantTotal := int64(7<<20) + pinnedGeoSizes[routing.RunetfreedomGeoIP]
+	if gw.Total != wantTotal || gw.Files[0].Size != 0 || gw.Files[1].Size != 0 || gw.Files[2].Size != 7<<20 || gw.Files[3].Size != pinnedGeoSizes[routing.RunetfreedomGeoIP] {
+		t.Fatalf("unexpected partial geo weight: %+v", gw)
+	}
+	// Timed-out URLs must not poison the negative cache.
+	h.geo.mu.Lock()
+	_, poisoned := h.geo.cache["https://example.com/slow-1.dat"]
+	h.geo.mu.Unlock()
+	if poisoned {
+		t.Fatal("timed-out URL was written into negative cache")
 	}
 }

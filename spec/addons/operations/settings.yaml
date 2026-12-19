@@ -236,8 +236,8 @@ operations:
   - op: happ-geo-check
     method: POST
     path: /api/v1/settings/happ/geo-check
-    scope: traffic-control:write
-    note: "без побочных эффектов, проверяет размер geoip и geosite профиля Happ"
+    never: egress_bypass
+    note: "панель ходит по адресу из ввода (egress_bypass): Geositeurl и Geoipurl из профиля Happ"
   - op: get-site-page
     method: GET
     path: /api/v1/settings/site-page

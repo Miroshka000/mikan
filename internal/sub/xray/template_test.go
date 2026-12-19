@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"mikan/internal/sub/model"
+	"mikan/internal/sub/profile"
 	"mikan/internal/sub/ready"
 	"mikan/internal/sub/routing"
 	"mikan/internal/sub/subtest"
@@ -200,5 +201,56 @@ func TestTopLevelAskAndIOSLightPreset(t *testing.T) {
 	}
 	if err := CheckTemplate(p, `{"mikan": {"types": ["nonexistent"]}, "outbounds": []}`); !errors.Is(err, model.ErrNoProxies) {
 		t.Errorf("empty filter: got %v, want ErrNoProxies", err)
+	}
+}
+
+func TestTopLevelAskKeepsShownNames(t *testing.T) {
+	p := profile.Profile{
+		Sections: []model.Section{{ID: 1, Name: "S", Prefix: "X"}},
+		Proxies: []model.Proxy{
+			{Name: "A", Type: "vless", Server: "a.example", Port: 443, UUID: "11111111-1111-1111-1111-111111111111", Section: 1},
+			{Name: "XA", Type: "shadowsocks", Server: "b.example", Port: 8388, Cipher: "aes-256-gcm", Password: "pw"},
+		},
+	}
+	src := `{"mikan": {"types": ["vless", "trojan"]}, "outbounds": [{"tag": "direct", "protocol": "freedom"}], "routing": {"rules": [{"network": "tcp,udp", "outboundTag": "proxy"}]}}`
+	body, carried, err := TemplateServed(p, src)
+	if err != nil {
+		t.Fatalf("TemplateServed: %v", err)
+	}
+	var cfgs []map[string]any
+	if err := json.Unmarshal(body, &cfgs); err != nil {
+		t.Fatal(err)
+	}
+	if len(cfgs) != 1 || len(carried) != 1 {
+		t.Fatalf("got %d configs, %d carried", len(cfgs), len(carried))
+	}
+	if remark, _ := cfgs[0]["remarks"].(string); carried[0].Name != remark {
+		t.Fatalf("carried name %q != rendered remarks %q", carried[0].Name, remark)
+	}
+}
+
+func TestUsesGeodataVariants(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		src      string
+		wantSite bool
+		wantIP   bool
+	}{
+		{"string ip", `{"routing":{"rules":[{"ip":"geoip:ru","outboundTag":"direct"}]}}`, false, true},
+		{"comma string ip", `{"routing":{"rules":[{"ip":"10.0.0.0/8, geoip:ru","outboundTag":"direct"}]}}`, false, true},
+		{"sourceIP", `{"routing":{"rules":[{"sourceIP":["geoip:private"],"outboundTag":"direct"}]}}`, false, true},
+		{"source string", `{"routing":{"rules":[{"source":"geoip:ru","outboundTag":"direct"}]}}`, false, true},
+		{"dns hosts geosite", `{"dns":{"hosts":{"geosite:ru":"127.0.0.1"}}}`, true, false},
+		{"dns expectedIPs wins", `{"dns":{"servers":[{"expectedIPs":["1.1.1.1"],"expectIPs":["geoip:ru"]}]}}`, false, false},
+		{"dns expectIPs fallback", `{"dns":{"servers":[{"expectIPs":["geoip:ru"]}]}}`, false, true},
+		{"dns unexpectedIPs", `{"dns":{"servers":[{"unexpectedIPs":["geoip:ru"]}]}}`, false, true},
+		{"clean", `{"routing":{"rules":[{"domain":["domain:ru"],"ip":["10.0.0.0/8"],"outboundTag":"direct"}]}}`, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gs, gi := UsesGeodata(tc.src)
+			if gs != tc.wantSite || gi != tc.wantIP {
+				t.Fatalf("UsesGeodata = (%v, %v), want (%v, %v)", gs, gi, tc.wantSite, tc.wantIP)
+			}
+		})
 	}
 }

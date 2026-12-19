@@ -267,6 +267,7 @@ func (h *handlers) putSubRules(ctx context.Context, in *putSubRulesInput) (*subR
 		return nil, err
 	}
 	settings.Touch()
+	h.bumpSubConnVersion(ctx)
 	h.audit(ctx, sessionOf(ctx).AdminID, "sub_rules.update", "", "", map[string]any{"rules": len(in.Body.Rules), "builtin": in.Body.Builtin})
 	return h.getSubRules(ctx, nil)
 }

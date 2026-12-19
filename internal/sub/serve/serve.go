@@ -449,7 +449,9 @@ func (h *Handler) serveProfile(f *profileFetch) Outcome {
 		internalError(f.w)
 		return ""
 	}
-	f.happRouting()
+	if f.ex.format != FormatXray {
+		f.happRouting()
+	}
 	app := apps.DetectRequest(r.Header)
 	return h.writeProfile(f, app, h.proxies(f, app, keys, ins))
 }
@@ -504,20 +506,9 @@ func (f *profileFetch) inbounds(keys proto.Slot) (proto.Slot, []model.Inbound, e
 }
 
 // happRouting puts Happ's routing profile on the answer: the one of the Clash profile the
-// request gets, the renewal profile's for a renewal. An own Xray template that uses no
-// geodata skips auto routing so Happ/INCY on iOS do not download ~87 MiB of geo files.
-// A response rule's own headers stay over it.
+// request gets, the renewal profile's for a renewal. A response rule's own headers stay over it.
 func (f *profileFetch) happRouting() {
 	cfg, dec := f.cfg, f.ex.dec
-	if cfg.Happ.Routing == xray.HappRoutingAuto && f.ex.format == FormatXray {
-		app := apps.DetectRequest(f.r.Header)
-		tpl := ProfileTemplate(cfg.Templates, FormatXray, dec.Action.Template, app)
-		if tpl.Core == model.CoreXray && tpl.Body != "" {
-			if gs, gi := xray.UsesGeodata(tpl.Body); !gs && !gi {
-				return
-			}
-		}
-	}
 	clashCfg, clash := cfg.Routed(Template(cfg.Templates, FormatClash, dec.Action.Template))
 	if hd := f.w.Header(); routingHeader(hd, f.ua, clashCfg, clash.Body) {
 		answerHeaders(hd, cfg, dec)
@@ -617,12 +608,21 @@ func (h *Handler) writeSingBox(f *profileFetch, prof profile.Profile, t model.Te
 func (h *Handler) writeXray(f *profileFetch, app apps.App, prof profile.Profile, t model.Template) error {
 	prof.App = app // whether its xray splits the TLS hello by a mask (finalmask)
 	var ps []model.Proxy
+	var used model.Template
 	body, err := h.render(f.ex, t, func(t model.Template) (body []byte, err error) {
+		used = t
 		body, ps, err = xray.RenderServed(prof, f.cfg.Groups, f.cfg.Mode, t)
 		return body, err
 	})
 	if err != nil {
 		return err
+	}
+	// An own Xray template that rendered without geodata skips auto routing so Happ/INCY on
+	// iOS do not download ~87 MiB of geo files. Decide from the rendered body, not before.
+	if f.cfg.Happ.Routing != xray.HappRoutingAuto || used.Core != model.CoreXray || used.Body == "" {
+		f.happRouting()
+	} else if gs, gi := xray.ConfigUsesGeodata(body); gs || gi {
+		f.happRouting()
 	}
 	f.ex.trace.profile(prof, ps)
 	f.send(body, ps, "", routing.Groups{})

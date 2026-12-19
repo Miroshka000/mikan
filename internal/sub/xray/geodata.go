@@ -38,37 +38,75 @@ func ConfigUsesGeodata(raw []byte) (geosite, geoip bool) {
 
 func scanConfigGeodata(cfg map[string]any) (geosite, geoip bool) {
 	if rt, ok := cfg["routing"].(map[string]any); ok {
-		if rules, ok := rt["rules"].([]any); ok {
-			for _, item := range rules {
-				r, _ := item.(map[string]any)
-				geosite = geosite || hasPrefixInList(r["domain"], "geosite:")
-				geoip = geoip || hasPrefixInList(r["ip"], "geoip:")
+		s, i := scanRoutingGeodata(rt)
+		geosite = geosite || s
+		geoip = geoip || i
+	}
+	if dns, ok := cfg["dns"].(map[string]any); ok {
+		s, i := scanDNSGeodata(dns)
+		geosite = geosite || s
+		geoip = geoip || i
+	}
+	return geosite, geoip
+}
+
+func scanRoutingGeodata(rt map[string]any) (geosite, geoip bool) {
+	rules, ok := rt["rules"].([]any)
+	if !ok {
+		return false, false
+	}
+	for _, item := range rules {
+		r, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		geosite = geosite || hasPrefixInList(r["domain"], "geosite:") || hasPrefixInList(r["domains"], "geosite:")
+		geoip = geoip || hasPrefixInList(r["ip"], "geoip:") || hasPrefixInList(r["sourceIP"], "geoip:") || hasPrefixInList(r["source"], "geoip:")
+	}
+	return geosite, geoip
+}
+
+func scanDNSGeodata(dns map[string]any) (geosite, geoip bool) {
+	if hosts, ok := dns["hosts"].(map[string]any); ok {
+		for k := range hosts {
+			if strings.HasPrefix(strings.ToLower(strings.TrimSpace(k)), "geosite:") {
+				geosite = true
+				break
 			}
 		}
 	}
-	if dns, ok := cfg["dns"].(map[string]any); ok {
-		if servers, ok := dns["servers"].([]any); ok {
-			for _, item := range servers {
-				srv, ok := item.(map[string]any)
-				if !ok {
-					continue
-				}
-				geosite = geosite || hasPrefixInList(srv["domains"], "geosite:")
-				geoip = geoip || hasPrefixInList(srv["expectIPs"], "geoip:")
-			}
+	servers, ok := dns["servers"].([]any)
+	if !ok {
+		return geosite, false
+	}
+	for _, item := range servers {
+		srv, ok := item.(map[string]any)
+		if !ok {
+			continue
 		}
+		geosite = geosite || hasPrefixInList(srv["domains"], "geosite:")
+		expected := srv["expectedIPs"]
+		if _, has := srv["expectedIPs"]; !has {
+			expected = srv["expectIPs"]
+		}
+		geoip = geoip || hasPrefixInList(expected, "geoip:") || hasPrefixInList(srv["unexpectedIPs"], "geoip:")
 	}
 	return geosite, geoip
 }
 
 func hasPrefixInList(v any, prefix string) bool {
-	list, ok := v.([]any)
-	if !ok {
-		return false
-	}
-	for _, item := range list {
-		if s, ok := item.(string); ok && strings.HasPrefix(strings.ToLower(strings.TrimSpace(s)), prefix) {
-			return true
+	switch x := v.(type) {
+	case string:
+		for part := range strings.SplitSeq(x, ",") {
+			if strings.HasPrefix(strings.ToLower(strings.TrimSpace(part)), prefix) {
+				return true
+			}
+		}
+	case []any:
+		for _, item := range x {
+			if s, ok := item.(string); ok && strings.HasPrefix(strings.ToLower(strings.TrimSpace(s)), prefix) {
+				return true
+			}
 		}
 	}
 	return false

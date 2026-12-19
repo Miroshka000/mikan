@@ -27,10 +27,11 @@ const (
 	defaultLoyalGeosite     = "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat"
 	defaultLoyalGeoIP       = "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat"
 
-	geoCacheTTL    = 6 * time.Hour
-	geoNegCacheTTL = 5 * time.Minute
-	geoCacheMax    = 128
-	geoHeadTimeout = 3 * time.Second
+	geoCacheTTL       = 6 * time.Hour
+	geoNegCacheTTL    = 5 * time.Minute
+	geoCacheMax       = 128
+	geoHeadTimeout    = 3 * time.Second
+	geoMeasureTimeout = 5 * time.Second
 )
 
 // pinnedGeoSizes stores exact byte sizes for pinned release files so checks are instant and
@@ -107,9 +108,15 @@ func (g *geoSizer) size(ctx context.Context, rawURL string) int64 {
 	if headFn == nil {
 		headFn = g.fetcher.HeadSize
 	}
+	if ctx.Err() != nil {
+		return fallbackGeoSizes[rawURL]
+	}
 	n, err := headFn(ctx, rawURL)
 	ttl := geoCacheTTL
 	if err != nil {
+		if ctx.Err() != nil {
+			return fallbackGeoSizes[rawURL]
+		}
 		n = fallbackGeoSizes[rawURL]
 		ttl = geoNegCacheTTL
 	}
@@ -142,6 +149,15 @@ func (h *Handler) measureGeo(ctx context.Context, files []GeoFile) *GeoWeight {
 	if len(files) == 0 {
 		return nil
 	}
+	mctx, cancel := context.WithTimeout(ctx, geoMeasureTimeout)
+	defer cancel()
+	return h.measureGeoWithCtx(mctx, files)
+}
+
+func (h *Handler) measureGeoWithCtx(ctx context.Context, files []GeoFile) *GeoWeight {
+	if len(files) == 0 {
+		return nil
+	}
 	if h.geo == nil {
 		h.geo = newGeoSizer(h.now)
 	}
@@ -161,8 +177,10 @@ func (h *Handler) measureGeo(ctx context.Context, files []GeoFile) *GeoWeight {
 }
 
 func (h *Handler) heavierGeo(ctx context.Context, a, b []GeoFile) *GeoWeight {
-	wa := h.measureGeo(ctx, a)
-	wb := h.measureGeo(ctx, b)
+	mctx, cancel := context.WithTimeout(ctx, geoMeasureTimeout)
+	defer cancel()
+	wa := h.measureGeoWithCtx(mctx, a)
+	wb := h.measureGeoWithCtx(mctx, b)
 	if wb != nil && (wa == nil || wb.Total > wa.Total) {
 		return wb
 	}
@@ -193,7 +211,17 @@ func (h *Handler) templatePreviewGeo(ctx context.Context, core submodel.Core, bo
 		}
 		return h.measureGeo(ctx, clash)
 	case submodel.CoreXray:
-		return h.measureGeo(ctx, xrayGeoFiles(body, happRouting))
+		usesSite, usesIP := xray.ConfigUsesGeodata(body)
+		if !usesSite && !usesIP {
+			if happRouting != "" && happRouting != xray.HappRoutingAuto {
+				return h.measureGeo(ctx, happLinkGeoFiles(happRouting))
+			}
+			return nil
+		}
+		if happRouting != "" {
+			return h.heavierGeo(ctx, xrayGeoFiles(body, ""), happLinkGeoFiles(happRouting))
+		}
+		return h.measureGeo(ctx, xrayGeoFiles(body, ""))
 	case submodel.CoreSingBox:
 		return h.measureGeo(ctx, singboxGeoFiles(body))
 	}

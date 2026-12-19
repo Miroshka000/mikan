@@ -31643,7 +31643,7 @@
         "tags": [
           "settings"
         ],
-        "x-mikan-scope": "traffic-control:write"
+        "x-mikan-never": "egress_bypass"
       }
     },
     "/api/v1/settings/reset-admin-path": {

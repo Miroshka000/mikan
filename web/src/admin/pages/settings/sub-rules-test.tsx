@@ -71,7 +71,7 @@ export function RuleTester({
         </Field>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label={t("settings.subRules.test.tariff")} htmlFor="rule-test-tariff">
-            <Select id="rule-test-tariff" className="input" value={tariffId} onChange={(e) => setTariffId(e.target.value)}>
+            <Select id="rule-test-tariff" className="input" value={tariffId} onChange={(e) => { setTariffId(e.target.value); onResult(0); }}>
               <option value="">{t("settings.subRules.test.tariffNone")}</option>
               {tariffs.map((tr) => (
                 <option key={tr.id} value={String(tr.id)}>
@@ -81,7 +81,7 @@ export function RuleTester({
             </Select>
           </Field>
           <Field label={t("settings.subRules.test.group")} htmlFor="rule-test-group">
-            <Select id="rule-test-group" className="input" value={groupId} onChange={(e) => setGroupId(e.target.value)}>
+            <Select id="rule-test-group" className="input" value={groupId} onChange={(e) => { setGroupId(e.target.value); onResult(0); }}>
               <option value="">{t("settings.subRules.test.groupAuto")}</option>
               {groups.map((gr) => (
                 <option key={gr.id} value={String(gr.id)}>

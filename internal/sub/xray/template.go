@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 
-	"mikan/internal/sub/build"
 	"mikan/internal/sub/model"
 	"mikan/internal/sub/profile"
 	"mikan/internal/sub/routing"
@@ -131,7 +130,12 @@ func readFrame(p profile.Profile, src string) (frame, error) {
 	if err != nil {
 		return frame{}, err
 	}
-	f := frame{cfg: cfg, outs: outs, carried: build.Prefixed(carried, p.Sections), servers: map[string][]tagged{}}
+	prefixed := make([]model.Proxy, len(carried))
+	for i, x := range carried {
+		x.Name = outs[i].shown
+		prefixed[i] = x
+	}
+	f := frame{cfg: cfg, outs: outs, carried: prefixed, servers: map[string][]tagged{}}
 	if len(f.outs) == 0 {
 		return frame{}, model.ErrNoProxies
 	}

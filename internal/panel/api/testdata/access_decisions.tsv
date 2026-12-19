@@ -137,7 +137,7 @@ github-login	ok	ok	ok	ok	ok	ok	ok	ok
 github-login-begin	ok	ok	ok	ok	ok	ok	ok	ok
 grant-traffic	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 grant-user-boost	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
-happ-geo-check	read_only_key	ok	ok	ok	ok	ok	ok	ok
+happ-geo-check	read_only_key	ok	support_read_only	support_read_only	ok	ok	ok	ok
 identity-providers	session_only	session_only	support_denied	support_denied	support_denied	support_denied	support_denied	support_denied
 import-bot	session_only	session_only	support_extended	support_read_only	support_extended	ok	support_extended	ok
 import-cancel	session_only	session_only	support_read_only	support_read_only	ok	ok	ok	ok

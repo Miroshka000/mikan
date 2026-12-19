@@ -91,12 +91,12 @@ type Handler struct {
 	devices  Binder
 	reissuer Reissuer // nil: the Mini App has no new-link button
 	// trustProxy takes the client's IP from X-Forwarded-For (a reverse proxy in front).
-	trustProxy      bool
-	tg              Telegram         // nil: no bot
-	shop            *billing.Service // nil: nothing on sale
-	promos          *promo.Service
-	pages           *subpage.Service // nil: the page as built, nothing of the admin's
-	balance         balancer         // nil: every node shows
+	trustProxy bool
+	tg         Telegram         // nil: no bot
+	shop       *billing.Service // nil: nothing on sale
+	promos     *promo.Service
+	pages      *subpage.Service // nil: the page as built, nothing of the admin's
+	balance    balancer         // nil: every node shows
 	// happ keeps Happ crypt links, geo measures geoip/geosite file weights.
 	happ            *HappLinks
 	geo             *geoSizer
@@ -597,7 +597,7 @@ func (h *Handler) Preview(ctx context.Context, req PreviewRequest) (Preview, err
 	}
 	none := submodel.Template{}
 	geo := h.heavierGeo(ctx, clashGeoFiles(body), func() []GeoFile {
-		if req.Mode != routing.All && cfg.Happ.Routing != "" {
+		if cfg.Happ.Routing != "" {
 			return happLinkGeoFiles(cfg.Happ.Routing)
 		}
 		return nil

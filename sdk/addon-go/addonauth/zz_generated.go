@@ -1524,7 +1524,7 @@ var operations = map[string]operationRule{
 	"happ-geo-check": {
 		method: "POST",
 		path:   "/api/v1/settings/happ/geo-check",
-		scope:  "traffic-control:write",
+		never:  "egress_bypass",
 	},
 	"identity-providers": {
 		method: "GET",
