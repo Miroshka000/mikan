@@ -6,11 +6,14 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"mikan/internal/panel/billing"
 )
 
 func TestPaymentSettingsTrialTestTGIDs(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0).UTC()
-	h, _, _ := lifecycleEnv(t, &now)
+	h, st, users := lifecycleEnv(t, &now)
+	h.d.Billing = billing.New(billing.Deps{Store: st, Settings: h.d.Settings, Users: users, Log: h.d.Log, Now: h.d.Now})
 	ctx := context.Background()
 
 	// Bad (non-positive) ID is rejected.
