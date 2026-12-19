@@ -7,7 +7,7 @@ description: 'Groups of nodes that share their clients: places on a node, keepin
 Balancing is new in 0.5.2.0.
 :::
 
-When you have several nodes in one country or at one provider, put them into a **group**, and the load spreads over the servers instead of landing on the first one in the list. The group's clients are shared out between its nodes: each is kept on one of them and sees only that one in the subscription. Without a group, a client gets the protocols of every node.
+When you have several nodes in one country or at one provider, put them into a **group**, and the load spreads over the servers instead of landing on the first one in the list. The group's clients are shared out between its nodes: each is kept on one of them and sees only that one in the subscription. Balancing leaves nodes outside groups alone: a client gets them as without it, by their plan and client group.
 
 ## Make a group
 
