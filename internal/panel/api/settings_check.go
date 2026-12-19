@@ -277,7 +277,7 @@ func (h *handlers) checkSettingsNames(ctx context.Context, prev settings.Address
 		d = h.checkDomainHere(ctx, prev, next)
 	}
 	if d == nil && sub {
-		d = h.checkSubDomain(ctx, prev, next)
+		d = h.checkSubDomain(ctx, prev, next, b)
 	}
 	if d == nil && addons {
 		var err error
@@ -289,6 +289,15 @@ func (h *handlers) checkSettingsNames(ctx context.Context, prev settings.Address
 		details = append(details, d)
 	}
 	return details, nil
+}
+
+// addressField is the field a request put the panel at its address with: the address itself,
+// or else the domain it took off, which leaves the panel reached at its address.
+func addressField(b *patchSettingsBody) string {
+	if b.PublicHost != nil {
+		return "body.public_host"
+	}
+	return "body.domain"
 }
 
 // nextAddress is the panel's address as the request leaves it: prev with what the body
