@@ -398,6 +398,8 @@
       "trial_rub_min": "The trial's price in rubles: 1 ₽ or more",
       "bad_billing_day": "The billing day is a number from 1 to 31",
       "bad_expiry": "The end date: a year from 0000 to 9999",
+      "bad_tg_id": "Invalid Telegram ID: must be a positive number",
+      "expiry_conflict": "Provide either term in days or an exact expiry date",
       "extend_amount": "Give either days or months",
       "name_blank": "The name cannot be empty or start/end with spaces",
       "name_too_long": "At most 48 characters",
@@ -1145,6 +1147,43 @@
   },
   "dashboard": {
     "title": "Overview",
+    "customize": {
+      "open": "Customize",
+      "title": "Customize Overview",
+      "sub": "Choose cards, their order, clock, and date format. Saved in this browser.",
+      "cards": "Cards & order",
+      "cardsHint": "Drag rows to reorder, or hide cards you do not need.",
+      "card": {
+        "kpis": "KPIs (online, active, traffic)",
+        "traffic": "Traffic chart",
+        "server": "Server / nodes",
+        "attention": "Needs attention",
+        "top": "Top by traffic",
+        "node_traffic": "Traffic by node"
+      },
+      "time": "Clock & date format",
+      "timeHint": "Applied to the Overview and dates across the panel.",
+      "showClock": "Show clock in header",
+      "showClockSub": "Current time next to the date on the Overview page",
+      "timeZone": "Time zone",
+      "timeZoneBrowser": "Browser default",
+      "clockFormat": "Clock format",
+      "clockFormats": {
+        "24h": "24-hour",
+        "12h": "12-hour (AM/PM)"
+      },
+      "dateFormat": "Date format",
+      "dateFormats": {
+        "locale": "Follow interface language",
+        "dmy": "DD.MM.YYYY",
+        "ymd": "YYYY-MM-DD",
+        "mdy": "MM/DD/YYYY"
+      },
+      "preview": "Preview",
+      "reset": "Reset",
+      "emptyTitle": "All cards are hidden",
+      "emptyText": "Turn on cards in Overview settings."
+    },
     "statusOk": "everything works",
     "statusDown": "the node is not responding",
     "statusChecking": "checking the server…",
@@ -1208,6 +1247,20 @@
   },
   "users": {
     "loadFailed": "Could not load the list",
+    "sortLabel": "Sort",
+    "sortMenu": "Sort client list",
+    "sortBy": "Sort by",
+    "sortOrderLabel": "Order",
+    "sorts": {
+      "created": "Created date",
+      "traffic": "Traffic",
+      "expiry": "Expiry",
+      "name": "Name"
+    },
+    "orders": {
+      "asc": "Ascending",
+      "desc": "Descending"
+    },
     "emptyTitle": "No clients yet",
     "emptyText": "Create the first one: the subscription link and QR code appear right away.",
     "notFoundTitle": "Nobody found",
@@ -1632,6 +1685,11 @@
   },
   "userCreate": {
     "title": "New client",
+    "noTariff": "No tariff",
+    "noTariffSub": "Custom term and limits",
+    "customConditions": "Custom terms",
+    "exactExpiry": "Exact expiry date & time",
+    "exactExpiryHint": "Replaces term in days; leave empty to use the term above",
     "meta": "The subscription link appears right after creation",
     "submit": "Create and copy the link",
     "name": "Name",
@@ -1714,6 +1772,10 @@
   },
   "userDrawer": {
     "organise": "Folder and visibility",
+    "trafficLimit": "Main traffic limit",
+    "trafficLimitSaved": "Traffic limit updated",
+    "detachTariff": "No tariff (custom terms)",
+    "tariffDetached": "Tariff detached; current terms kept",
     "folder": "Folder",
     "noFolder": "No folder",
     "noFoldersYet": "No folders yet. Make them on the clients page with the “Folders” button.",
@@ -4616,6 +4678,27 @@
     "groupClosed": "not included"
   },
   "nodes": {
+    "select": "Select node “{name}”",
+    "bulk": {
+      "label": "Bulk node actions",
+      "selected": "Nodes selected: {n}",
+      "selectAll": "Select all",
+      "disable": "Disable",
+      "enable": "Enable",
+      "restart": "Restart",
+      "restartLocalOnly": "The panel's own node is restarted in Diagnostics",
+      "clear": "Clear selection",
+      "disableTitle": "Disable selected nodes ({n})?",
+      "disableText": "These nodes will stop serving clients until you enable them again.",
+      "restartTitle": "Restart selected nodes ({n})?",
+      "restartText": "Containers on the selected nodes will restart; active connections will drop briefly.",
+      "restartTextSkipLocal": "Only remote nodes will restart (the panel's own node is skipped — restart it in Diagnostics).",
+      "done": {
+        "disable": "Disabled: {ok}, failed: {failed}",
+        "enable": "Enabled: {ok}, failed: {failed}",
+        "restart": "Restart requested: {ok}, failed: {failed}"
+      }
+    },
     "subtitle": "Servers that run the VPN. The subscription includes the protocols of every enabled node, each in its own group.",
     "orderHint": "The nodes go in the subscription in this order, each node's servers together. If the servers are in sections, this holds within each section. Drag a node by the handle or move it with the keyboard: Space, the arrows, Space.",
     "orderServers": "Server order",
@@ -5426,6 +5509,9 @@
   },
   "payments": {
     "title": "Payments",
+    "trialTestIDs": "Test Telegram accounts",
+    "trialTestIDsSub": "Admin Telegram IDs separated by comma or space: the bot lets them claim the trial repeatedly to test the tariff and texts",
+    "trialTestErr": "Enter up to 50 positive Telegram IDs separated by comma or space",
     "subtitle": "Plans paid for in the bot and the Mini App: subscriptions are issued and renewed by themselves.",
     "sections": "Payment sections",
     "tabs": {

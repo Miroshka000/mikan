@@ -111,6 +111,8 @@ type CreateInput struct {
 	TariffID int64
 	// TermDays is the term bought (a payment's); invalid: the tariff's own.
 	TermDays sql.NullInt64
+	// ExpiresAt sets an exact end timestamp (instead of TermDays / tariff duration).
+	ExpiresAt *time.Time
 	// Source is where the user comes from; empty: UserFromAdmin. Every path that makes
 	// users names its own.
 	Source string
@@ -187,11 +189,19 @@ func (s *Users) createOfTariff(ctx context.Context, q *db.Queries, in CreateInpu
 	if err != nil {
 		return db.User{}, err
 	}
+	expiresAt := tariffExpiry(time.Unix(now, 0), durationTariff{termDays(t, in.TermDays), t.BillingDay})
+	if in.ExpiresAt != nil {
+		expiresAt = sql.NullInt64{Int64: store.ClampUnix(in.ExpiresAt.Unix()), Valid: true}
+	}
+	tariffID := sql.NullInt64{}
+	if t.ID != 0 {
+		tariffID = sql.NullInt64{Int64: t.ID, Valid: true}
+	}
 	u, err := q.CreateUser(ctx, db.CreateUserParams{
 		Name: strings.TrimSpace(in.Name), Contact: strings.TrimSpace(in.Contact), Note: in.Note, Tags: tags,
-		TariffID: sql.NullInt64{Int64: t.ID, Valid: true}, TrafficLimit: t.TrafficLimit, DeviceLimit: t.DeviceLimit, SpeedLimit: t.SpeedLimit,
+		TariffID: tariffID, TrafficLimit: t.TrafficLimit, DeviceLimit: t.DeviceLimit, SpeedLimit: t.SpeedLimit,
 		IpLimit: t.IpLimit, ResetStrategy: t.ResetStrategy, PeriodDays: 30, PeriodStart: now,
-		ExpiresAt:  tariffExpiry(time.Unix(now, 0), durationTariff{termDays(t, in.TermDays), t.BillingDay}),
+		ExpiresAt:  expiresAt,
 		BillingDay: t.BillingDay, SubToken: secure.Token(24), SlotID: sql.NullInt64{Int64: slot.ID, Valid: true}, CreatedAt: now, UpdatedAt: now,
 		Source: source,
 	})
@@ -201,32 +211,46 @@ func (s *Users) createOfTariff(ctx context.Context, q *db.Queries, in CreateInpu
 	if err := setDeviceMode(ctx, q, &u, t.DeviceMode, now); err != nil {
 		return u, err
 	}
-	if err := ApplyTariffPools(ctx, q, u.ID, t.ID); err != nil {
-		return u, err
+	if t.ID != 0 {
+		if err := ApplyTariffPools(ctx, q, u.ID, t.ID); err != nil {
+			return u, err
+		}
 	}
 	// Told in the same transaction, never of a user that rolled back. An import is a bulk move
 	// of people who already have their subscriptions: no one to welcome, and thousands of events.
 	if source == UserFromImport {
 		return u, nil
 	}
-	if err := grantAutoBoostTx(ctx, q, u, DecodeTariffBoost(t.Boost), BoostTriggerCreate, time.Unix(now, 0)); err != nil {
+	if t.ID != 0 {
+		if err := grantAutoBoostTx(ctx, q, u, DecodeTariffBoost(t.Boost), BoostTriggerCreate, time.Unix(now, 0)); err != nil {
+			return u, err
+		}
+	}
+	if err := s.applyCreateWait(ctx, q, u, t.ID, in.StartsOnConnect, time.Unix(now, 0)); err != nil {
 		return u, err
-	}
-	wait := in.StartsOnConnect
-	if wait == nil {
-		tl, err := LoadTariffLifecycle(ctx, q, t.ID)
-		if err != nil {
-			return u, err
-		}
-		wait = &tl.StartOnConnect
-	}
-	if *wait && u.ExpiresAt.Valid {
-		if err := waitForConnection(ctx, q, u.ID, time.Unix(now, 0)); err != nil {
-			return u, err
-		}
 	}
 	return u, feed.Emit(ctx, q, s.now(), events.UserCreated, u.ID, in.TgID, events.User{Source: source, TariffID: t.ID},
 		events.UserCreated+":"+strconv.FormatInt(u.ID, 10))
+}
+
+func (s *Users) applyCreateWait(ctx context.Context, q *db.Queries, u db.User, tariffID int64, wait *bool, now time.Time) error {
+	if !u.ExpiresAt.Valid {
+		return nil
+	}
+	shouldWait := false
+	if wait != nil {
+		shouldWait = *wait
+	} else if tariffID != 0 {
+		tl, err := LoadTariffLifecycle(ctx, q, tariffID)
+		if err != nil {
+			return err
+		}
+		shouldWait = tl.StartOnConnect
+	}
+	if !shouldWait {
+		return nil
+	}
+	return waitForConnection(ctx, q, u.ID, now)
 }
 
 // PurchaseInput is what a payment buys.

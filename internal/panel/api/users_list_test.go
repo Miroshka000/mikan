@@ -269,6 +269,61 @@ func TestUserListAddonSearchMatchesTheOracle(t *testing.T) {
 	}
 }
 
+func TestUserListSorting(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	h, st, _ := lifecycleEnv(t, &now)
+	ctx := context.Background()
+	insert := func(name string, createdAt, usedUp, usedDown int64, expires sql.NullInt64, token string) int64 {
+		var id int64
+		if err := st.DB.QueryRowContext(ctx, `INSERT INTO users (name, status, used_up, used_down, period_start, expires_at, sub_token, created_at, updated_at, source)
+			VALUES ($1, 'active', $2, $3, 1, $4, $5, $6, $6, 'admin') RETURNING id`,
+			name, usedUp, usedDown, expires, token, createdAt).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	t1 := insert("charlie", 100, 10, 5, sql.NullInt64{Int64: now.Unix() + 300, Valid: true}, "tok-1")
+	t2 := insert("Alpha", 300, 50, 50, sql.NullInt64{}, "tok-2")
+	t3 := insert("bravo", 200, 20, 10, sql.NullInt64{Int64: now.Unix() + 100, Valid: true}, "tok-3")
+	t4 := insert("delta", 200, 20, 10, sql.NullInt64{Int64: now.Unix() + 200, Valid: true}, "tok-4")
+
+	listIDs := func(caller context.Context, sort, order string) []int64 {
+		t.Helper()
+		res, err := h.listUsers(caller, &listUsersInput{Sort: sort, Order: order, Limit: 10})
+		if err != nil {
+			t.Fatalf("sort=%s order=%s: %v", sort, order, err)
+		}
+		out := make([]int64, len(res.Body.Items))
+		for i, u := range res.Body.Items {
+			out[i] = u.ID
+		}
+		return out
+	}
+
+	cases := []struct {
+		sort, order string
+		want        []int64
+	}{
+		{"created", "desc", []int64{t4, t3, t2, t1}}, // default uses users.id DESC
+		{"created", "asc", []int64{t1, t2, t3, t4}},
+		{"traffic", "desc", []int64{t2, t4, t3, t1}},
+		{"traffic", "asc", []int64{t1, t3, t4, t2}},
+		{"expiry", "asc", []int64{t3, t4, t1, t2}},  // NULLS LAST
+		{"expiry", "desc", []int64{t1, t4, t3, t2}}, // NULLS LAST
+		{"name", "asc", []int64{t2, t3, t1, t4}},
+		{"name", "desc", []int64{t4, t1, t3, t2}},
+	}
+	for _, tc := range cases {
+		if got := listIDs(ctx, tc.sort, tc.order); !slices.Equal(got, tc.want) {
+			t.Errorf("sort=%s order=%s: got %v, want %v", tc.sort, tc.order, got, tc.want)
+		}
+	}
+	// An addon without pii falls back to created sort instead of revealing name order.
+	if got := listIDs(addonCtx(false, scopeUsersRead), "name", "asc"); !slices.Equal(got, []int64{t1, t2, t3, t4}) {
+		t.Errorf("addon without pii sort=name asc: got %v, want created asc [%d %d %d %d]", got, t1, t2, t3, t4)
+	}
+}
+
 // recordingDB remembers the statement a db.Queries over it ran last, with its arguments.
 type recordingDB struct {
 	db.DBTX

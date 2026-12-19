@@ -1,4 +1,5 @@
 import { getLocale, t } from "../i18n";
+import { getDisplayPrefs } from "./display-prefs";
 import { serverNow } from "./now";
 
 export const GiB = 1024 ** 3;
@@ -13,10 +14,37 @@ function nf(max: number): Intl.NumberFormat {
   return f;
 }
 function df(opts: Intl.DateTimeFormatOptions, id: string): Intl.DateTimeFormat {
-  const key = `d${getLocale()}${id}`;
+  const { timeZone, clockFormat } = getDisplayPrefs();
+  const tz = opts.timeZone ?? (timeZone || undefined);
+  const key = `d${getLocale()}${id}|${tz ?? ""}|${clockFormat}`;
   let f = cache.get(key) as Intl.DateTimeFormat | undefined;
-  if (!f) cache.set(key, (f = new Intl.DateTimeFormat(getLocale(), opts)));
+  if (!f) cache.set(key, (f = new Intl.DateTimeFormat(getLocale(), tz ? { ...opts, timeZone: tz } : opts)));
   return f;
+}
+
+function zonedParts(d: Date, timeZone?: string): { y: string; m: string; day: string; h: string; min: string } {
+  const tz = timeZone || undefined;
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: tz,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(d);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  const h = get("hour");
+  return { y: get("year"), m: get("month"), day: get("day"), h: h === "24" ? "00" : h, min: get("minute") };
+}
+
+function numericDate(d: Date, withYear: boolean): string {
+  const { dateFormat, timeZone } = getDisplayPrefs();
+  const p = zonedParts(d, timeZone);
+  if (dateFormat === "dmy") return withYear ? `${p.day}.${p.m}.${p.y}` : `${p.day}.${p.m}`;
+  if (dateFormat === "ymd") return withYear ? `${p.y}-${p.m}-${p.day}` : `${p.m}-${p.day}`;
+  if (dateFormat === "mdy") return withYear ? `${p.m}/${p.day}/${p.y}` : `${p.m}/${p.day}`;
+  return "";
 }
 
 function scaled(v: number, units: string[], step: number, first: string): string {
@@ -69,11 +97,13 @@ export const months = (n: number) => t("time.months", { n });
 export const termMonths = (durationDays: number) => Math.max(1, Math.floor((durationDays + 15) / 30));
 
 export function dateShort(iso: string): string {
-  return df({ day: "numeric", month: "short" }, "short").format(new Date(iso));
+  const d = new Date(iso);
+  return numericDate(d, false) || df({ day: "numeric", month: "short" }, "short").format(d);
 }
 
 export function dateLong(iso: string): string {
-  return df({ day: "numeric", month: "long", year: "numeric" }, "long").format(new Date(iso));
+  const d = new Date(iso);
+  return numericDate(d, true) || df({ day: "numeric", month: "long", year: "numeric" }, "long").format(d);
 }
 
 /** A day the panel counts in UTC (the sites by day) as "11 декабря 2026 г.": the day itself,
@@ -82,24 +112,46 @@ export function utcDay(iso: string): string {
   return df({ day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }, "utcday").format(new Date(iso));
 }
 
-/** A moment as "21 октября, 14:05": a certificate's term, when an order may go again. */
+/** A moment as "21 октября, 14:05" (or formatted per user's date/clock prefs). */
 export function dateTime(iso: string): string {
-  return df({ day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", hour12: false }, "datetime").format(new Date(iso));
+  const d = new Date(iso);
+  const { clockFormat } = getDisplayPrefs();
+  const num = numericDate(d, true);
+  if (num) return `${num}, ${time(iso)}`;
+  return df({ day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", hour12: clockFormat === "12h" }, "datetime").format(d);
+}
+
+/** Today's heading date (weekday + date), respecting timezone and date format prefs. */
+export function formatToday(d: Date): string {
+  const { timeZone } = getDisplayPrefs();
+  const weekday = df({ weekday: "long", ...(timeZone ? { timeZone } : {}) }, "weekday").format(d);
+  const cap = `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)}`;
+  const num = numericDate(d, true);
+  if (num) return `${cap}, ${num}`;
+  const full = df({ weekday: "long", day: "numeric", month: "long" }, "today").format(d);
+  return `${full.charAt(0).toUpperCase()}${full.slice(1)}`;
+}
+
+/** Live clock string respecting timezone and 12h/24h preference. */
+export function formatClock(d: Date): string {
+  const { clockFormat } = getDisplayPrefs();
+  return df({ hour: "2-digit", minute: "2-digit", hour12: clockFormat === "12h" }, "clock").format(d);
 }
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
-/** The local calendar date of iso as an <input type="date"> value. */
-export function inputDate(iso: string): string {
+/** The local date and time (minute precision) of iso as an <input type="datetime-local"> value. */
+export function inputDateTime(iso: string): string {
   const d = new Date(iso);
-  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
-/** An <input type="date"> value at the local time of day of clock (now without one). */
-export function fromInputDate(date: string, clock?: string | null): string {
-  const [y, m, d] = date.split("-").map(Number);
-  const c = clock ? new Date(clock) : new Date();
-  const dt = new Date(y!, m! - 1, d!, c.getHours(), c.getMinutes(), c.getSeconds());
+/** An <input type="datetime-local"> value converted from browser local time to ISO UTC. */
+export function fromInputDateTime(val: string): string {
+  const [datePart, timePart = "00:00"] = val.split("T");
+  const [y, m, d] = datePart!.split("-").map(Number);
+  const [hh, mm] = timePart.split(":").map(Number);
+  const dt = new Date(y!, m! - 1, d!, hh ?? 0, mm ?? 0, 0);
   if (dt.getUTCFullYear() >= 10000) {
     return "9999-12-31T23:59:59.000Z";
   }
@@ -107,11 +159,17 @@ export function fromInputDate(date: string, clock?: string | null): string {
 }
 
 export function time(iso: string): string {
-  return df({ hour: "2-digit", minute: "2-digit", hour12: false }, "time").format(new Date(iso));
+  const { clockFormat } = getDisplayPrefs();
+  return df({ hour: "2-digit", minute: "2-digit", hour12: clockFormat === "12h" }, "time").format(new Date(iso));
 }
 
-/** A moment's local calendar day as a whole number, so days between are counted by dates: a clock change makes a day 23 or 25 hours. */
+/** A moment's calendar day as a whole number in the chosen timezone (or browser local). */
 const calendarDay = (ms: number) => {
+  const { timeZone } = getDisplayPrefs();
+  if (timeZone) {
+    const p = zonedParts(new Date(ms), timeZone);
+    return Date.UTC(Number(p.y), Number(p.m) - 1, Number(p.day)) / 86_400_000;
+  }
   const d = new Date(ms);
   return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000;
 };

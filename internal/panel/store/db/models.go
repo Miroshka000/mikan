@@ -1300,7 +1300,7 @@ type UserStart struct {
 type UserTemplate struct {
 	ID              int64
 	Name            string
-	TariffID        int64
+	TariffID        sql.NullInt64
 	TrafficLimit    sql.NullInt64
 	DeviceLimit     sql.NullInt64
 	SpeedLimit      sql.NullInt64

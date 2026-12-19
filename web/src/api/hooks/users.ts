@@ -11,7 +11,7 @@ import { nextPageOf } from "./users-model";
 
 /** What the list is asked for: left out, a part of the filter is "any" (hidden: everyone, as
  * the API has it; the Users page asks for "hide"). */
-type UsersFilter = Pick<UsersSearch, "q" | "folder" | "group" | "source"> & {
+type UsersFilter = Pick<UsersSearch, "q" | "folder" | "group" | "source" | "sort" | "order"> & {
   /** "attention": out of traffic, expiring and expired in that order, for the overview. */
   state: UsersSearch["state"] | "attention";
   hidden?: "hide" | "show" | "only";
@@ -24,6 +24,8 @@ const usersQuery = (f: UsersFilter) => ({
   group: f.group === undefined ? undefined : String(f.group),
   source: f.source,
   hidden: f.hidden,
+  sort: f.sort,
+  order: f.order,
 });
 
 /** A card or a picker that shows a few users asks for just those; `refetchInterval` false: no poll. */

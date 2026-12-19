@@ -37,6 +37,8 @@ export type NodeAction =
 export function NodeCard({
   n,
   idx,
+  selected,
+  onToggle,
   updating: asking,
   busy,
   onUpdate,
@@ -46,6 +48,8 @@ export function NodeCard({
   n: Node;
   /** Its place on the page, for the cards' staggered entrance. */
   idx: number;
+  selected?: boolean;
+  onToggle?: () => void;
   /** The request for this node is on its way to the panel. */
   updating: boolean;
   /** Some node's request is: no second one now. */
@@ -57,8 +61,8 @@ export function NodeCard({
 }) {
   const edit = () => onOpen({ kind: "edit" });
   return (
-    <section className="card glass reveal flex min-w-0 flex-col" style={{ "--i": idx } as CSSProperties}>
-      <NodeHead n={n} />
+    <section className={clsx("card glass reveal flex min-w-0 flex-col", selected && "ring-2 ring-[var(--mikan-400)]")} style={{ "--i": idx } as CSSProperties}>
+      <NodeHead n={n} selected={selected} onToggle={onToggle} />
       <IdleOwnNode n={n} />
       {n.status === "error" && n.enabled ? <NodeProblem n={n} onCheck={() => onOpen({ kind: "check" })} actions={{ rekey: () => onOpen({ kind: "rekey" }), update: updatable(n) ? onUpdate : undefined, edit }} /> : null}
       {n.status === "ok" ? <SkewLine n={n} /> : null}
@@ -85,10 +89,20 @@ export function NodeCard({
 }
 
 /** The name, where clients connect, what kind of node, its labels; its mode and whether it answers. */
-function NodeHead({ n }: { n: Node }) {
+function NodeHead({ n, selected, onToggle }: { n: Node; selected?: boolean; onToggle?: () => void }) {
   return (
     <div className="flex items-start justify-between gap-3">
-      <div className="min-w-0">
+      <div className="flex min-w-0 items-start gap-2.5">
+        {onToggle ? (
+          <input
+            type="checkbox"
+            className="check mt-1 shrink-0"
+            checked={!!selected}
+            onChange={onToggle}
+            aria-label={t("nodes.select", { name: nodeLabel(n) })}
+          />
+        ) : null}
+        <div className="min-w-0">
         <h2 className="font-display truncate text-lg font-medium tracking-tight">{nodeLabel(n)}</h2>
         <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--ink-500)]">
           <span className="mono min-w-0 break-all">{n.host || "—"}</span>
@@ -100,6 +114,7 @@ function NodeHead({ n }: { n: Node }) {
             </span>
           ) : null}
           <TagChips tags={n.tags} />
+        </div>
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-2">

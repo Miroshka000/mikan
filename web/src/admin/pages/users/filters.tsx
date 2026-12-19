@@ -1,14 +1,14 @@
 // The users page's filters: the chips of the states, the menu of the other filters (folders,
 // groups, sources, the hidden) and the filters of the menu that are on.
 import * as Menu from "@radix-ui/react-dropdown-menu";
-import { Check, SlidersHorizontal, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Check, SlidersHorizontal, X } from "lucide-react";
 import type { Schemas } from "../../../api/client";
 import { t } from "../../../i18n";
 import { num } from "../../../lib/format";
-import { USER_HIDDEN, USER_SOURCES, USER_STATES, type UsersSearch } from "../../search";
+import { USER_HIDDEN, USER_ORDERS, USER_SORTS, USER_SOURCES, USER_STATES, type UserOrder, type UserSort, type UsersSearch } from "../../search";
 import type { Group } from "../groups/model";
 import { FolderMark, type Folder } from "../user-folders";
-import { countIn, ID_FILTER_TEXTS, idChoiceOf, idFilterLabel, idFilterOf, menuFiltersOn, menuSections, type IdFilterKind, type MenuSection } from "./model";
+import { countIn, currentSort, ID_FILTER_TEXTS, idChoiceOf, idFilterLabel, idFilterOf, menuFiltersOn, menuSections, setSortPatch, type IdFilterKind, type MenuSection } from "./model";
 import type { RowLookups } from "./table";
 
 /** A row of chips: one line to scroll sideways on a phone, wrapping on a wide screen. */
@@ -56,6 +56,40 @@ export function StateChips({ state, counts, setFilter }: { state: UsersSearch["s
         </button>
       ))}
     </div>
+  );
+}
+
+/** The menu for choosing how the users list is sorted (works on desktop and phone cards). */
+export function SortMenu({ search, setFilter }: { search: UsersSearch; setFilter: SetFilter }) {
+  const { sort, order } = currentSort(search);
+  const custom = !(sort === "created" && order === "desc");
+  const Icon = order === "asc" ? ArrowUp : order === "desc" && custom ? ArrowDown : ArrowUpDown;
+  return (
+    <Menu.Root>
+      <Menu.Trigger asChild>
+        <button type="button" className="chip h-10 shrink-0" aria-pressed={custom} aria-label={t("users.sortMenu")}>
+          <Icon size={16} aria-hidden />
+          <span className="max-[480px]:sr-only">{custom ? t(`users.sorts.${sort}`) : t("users.sortLabel")}</span>
+        </button>
+      </Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Content className="menu glass-strong w-[240px]" align="end" sideOffset={8}>
+          <Menu.Label className="menu-label">{t("users.sortLabel")}</Menu.Label>
+          <Menu.RadioGroup value={sort} onValueChange={(v) => setFilter(setSortPatch(v as UserSort, order))} aria-label={t("users.sortBy")}>
+            {USER_SORTS.map((s) => (
+              <FilterItem key={s} value={s} label={t(`users.sorts.${s}`)} />
+            ))}
+          </Menu.RadioGroup>
+          <Menu.Separator className="menu-sep" />
+          <Menu.Label className="menu-label">{t("users.sortOrderLabel")}</Menu.Label>
+          <Menu.RadioGroup value={order} onValueChange={(v) => setFilter(setSortPatch(sort, v as UserOrder))} aria-label={t("users.sortOrderLabel")}>
+            {USER_ORDERS.map((o) => (
+              <FilterItem key={o} value={o} label={t(`users.orders.${o}`)} />
+            ))}
+          </Menu.RadioGroup>
+        </Menu.Content>
+      </Menu.Portal>
+    </Menu.Root>
   );
 }
 

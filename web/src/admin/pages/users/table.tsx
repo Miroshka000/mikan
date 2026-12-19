@@ -1,12 +1,13 @@
 // The users page's list as it is drawn: a row of the table on a wider screen, a card on a
 // phone, and the skeleton while the first page loads.
 import clsx from "clsx";
-import { ChevronRight, EyeOff } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight, EyeOff } from "lucide-react";
 import { memo } from "react";
 import { basePath, type Tariff, type User } from "../../../api/client";
 import { Avatar, Bar, Skeleton, StatePill } from "../../../components/ui";
 import { t, useLocale } from "../../../i18n";
 import { bytes, dateShort, days, expiryText, waitingDays } from "../../../lib/format";
+import type { UserOrder, UserSort } from "../../search";
 import { GroupBadge } from "../groups/badge";
 import type { Group } from "../groups/model";
 import { FolderBadge, type Folder } from "../user-folders";
@@ -17,6 +18,18 @@ export type RowLookups = { tariffById: Map<number, Tariff>; folderById: Map<numb
 /** What the table shows of the page's choice of users and changes in it (useUsersSelection). */
 export type TableChoice = { selected: ReadonlySet<number>; allSelected: boolean; matching: boolean; toggle: (id: number) => void; clear: () => void; selectAll: () => void };
 
+function SortHeader({ label, column, active, order, onSort }: { label: string; column: UserSort; active: boolean; order: UserOrder; onSort: (column: UserSort) => void }) {
+  const Icon = active ? (order === "asc" ? ArrowUp : ArrowDown) : ArrowUpDown;
+  return (
+    <th role="columnheader" aria-sort={active ? (order === "asc" ? "ascending" : "descending") : "none"}>
+      <button type="button" className="inline-flex items-center gap-1 hover:text-[var(--ink-900)]" onClick={() => onSort(column)}>
+        <span>{label}</span>
+        <Icon size={14} className={active ? "text-[var(--mikan-600)]" : "opacity-45"} aria-hidden />
+      </button>
+    </th>
+  );
+}
+
 /**
  * The users loaded, a row each, on a wider screen. Every row loaded is in the page, so the
  * browser's search and a screen reader find them all; a row off the screen skips its layout
@@ -24,7 +37,25 @@ export type TableChoice = { selected: ReadonlySet<number>; allSelected: boolean;
  * table's meaning from table elements laid out as blocks and grids, so the roles say it.
  * Below the columns' least widths the table scrolls sideways.
  */
-export function UsersTable({ rows, lookups, choice, binding, onOpen }: { rows: User[]; lookups: RowLookups; choice: TableChoice; binding: boolean; onOpen: (id: number) => void }) {
+export function UsersTable({
+  rows,
+  lookups,
+  choice,
+  binding,
+  sort,
+  order,
+  onSort,
+  onOpen,
+}: {
+  rows: User[];
+  lookups: RowLookups;
+  choice: TableChoice;
+  binding: boolean;
+  sort: UserSort;
+  order: UserOrder;
+  onSort: (column: UserSort) => void;
+  onOpen: (id: number) => void;
+}) {
   const { tariffById, folderById, groupById } = lookups;
   return (
     <div className="overflow-x-auto">
@@ -34,10 +65,10 @@ export function UsersTable({ rows, lookups, choice, binding, onOpen }: { rows: U
             <th role="columnheader">
               <input type="checkbox" className="check" checked={choice.allSelected || choice.matching} aria-label={t("users.selectAll")} onChange={() => (choice.allSelected || choice.matching ? choice.clear() : choice.selectAll())} />
             </th>
-            <th role="columnheader">{t("users.colUser")}</th>
+            <SortHeader label={t("users.colUser")} column="name" active={sort === "name"} order={order} onSort={onSort} />
             <th role="columnheader">{t("users.colTariff")}</th>
-            <th role="columnheader">{t("users.colTraffic")}</th>
-            <th role="columnheader">{t("users.colExpiry")}</th>
+            <SortHeader label={t("users.colTraffic")} column="traffic" active={sort === "traffic"} order={order} onSort={onSort} />
+            <SortHeader label={t("users.colExpiry")} column="expiry" active={sort === "expiry"} order={order} onSort={onSort} />
             <th role="columnheader">{t("users.colDevices")}</th>
             <th role="columnheader">{t("users.colStatus")}</th>
             <th role="columnheader">

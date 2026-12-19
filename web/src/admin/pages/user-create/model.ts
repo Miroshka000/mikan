@@ -1,6 +1,7 @@
 import type { Schemas, Tariff } from "../../../api/client";
 import { MAX_TAGS, parseTags } from "../../../components/tags";
 import { t } from "../../../i18n";
+import { fromInputDateTime } from "../../../lib/format";
 
 export type Template = Schemas["UserTemplateView"];
 export type TemplateBody = Schemas["UserTemplateBody"];
@@ -13,12 +14,16 @@ export type Limit = number | null | undefined;
 
 /** The form of a new client, one or a batch: what goes over the tariff, and the batch's names. */
 export type Draft = {
-  tariffId?: number;
+  /** undefined: not chosen yet; null: no tariff (custom limits and term); number: tariff id. */
+  tariffId?: number | null;
   traffic: Limit; // bytes a period
   devices: Limit;
   ipLimit: Limit;
   speed: Limit; // Mbit/s each way
+  resetStrategy?: Schemas["UserView"]["reset_strategy"];
   term: Limit; // days; null never ends
+  /** Exact local datetime string (YYYY-MM-DDTHH:mm) instead of term days. */
+  expiresAt: string;
   /** Whether the term waits for the first connection; undefined: as the tariff says. */
   wait?: boolean;
   folderId: number | null;
@@ -32,13 +37,15 @@ export type Draft = {
 /** The pattern a batch is named by when its template has none. */
 const DEFAULT_PATTERN = "client-{n}";
 
-export const emptyDraft = (tariffId?: number): Draft => ({
+export const emptyDraft = (tariffId?: number | null): Draft => ({
   tariffId,
   traffic: undefined,
   devices: undefined,
   ipLimit: undefined,
   speed: undefined,
+  resetStrategy: undefined,
   term: undefined,
+  expiresAt: "",
   folderId: null,
   groupId: null,
   tags: "",
@@ -49,9 +56,9 @@ export const emptyDraft = (tariffId?: number): Draft => ({
 /**
  * The tariff a new client starts with: of the ones a new panel has (Trial, Standard,
  * Unlimited) the usual choice for a customer is Standard, the second, not the 3-day trial;
- * with one tariff only, that one.
+ * with one tariff only, that one; with no tariffs, null (custom client).
  */
-export const defaultTariffId = (list?: { id: number }[]) => (list?.length ? list[Math.min(1, list.length - 1)]!.id : undefined);
+export const defaultTariffId = (list?: { id: number }[]): number | null | undefined => (list ? (list.length ? list[Math.min(1, list.length - 1)]!.id : null) : undefined);
 
 // The API says a limit with null for the tariff's own and 0 for none; the form the other way.
 function limitOf(v: number | null): Limit {
@@ -66,12 +73,14 @@ function limitBody(v: Limit): number | undefined {
 
 export function draftOf(t: Template): Draft {
   return {
-    tariffId: t.tariff_id,
+    tariffId: t.tariff_id ?? null,
     traffic: limitOf(t.traffic_limit),
     devices: limitOf(t.device_limit),
     ipLimit: limitOf(t.ip_limit),
     speed: limitOf(t.speed_limit),
+    resetStrategy: undefined,
     term: limitOf(t.term_days),
+    expiresAt: "",
     wait: t.starts_on_connect ?? undefined,
     folderId: t.folder_id,
     groupId: t.group_id,
@@ -83,13 +92,16 @@ export function draftOf(t: Template): Draft {
 
 /** What d sends for every client it makes: a field the form leaves to the tariff is left out. */
 export function specOf(d: Draft): Spec {
+  const hasExpiry = !!d.expiresAt.trim();
   return {
-    tariff_id: d.tariffId ?? 0,
+    tariff_id: d.tariffId ?? undefined,
     traffic_limit: limitBody(d.traffic),
     device_limit: limitBody(d.devices),
     ip_limit: limitBody(d.ipLimit),
     speed_limit: limitBody(d.speed),
-    term_days: limitBody(d.term),
+    reset_strategy: d.resetStrategy,
+    term_days: hasExpiry ? undefined : limitBody(d.term),
+    expires_at: hasExpiry ? fromInputDateTime(d.expiresAt) : undefined,
     starts_on_connect: d.wait,
     folder_id: d.folderId ?? undefined,
     group_id: d.groupId ?? undefined,
@@ -156,8 +168,9 @@ export type CreateCheck = {
 /** What the form would be refused for, by field: empty when it may be sent. */
 export function createErrors({ mode, form, tariff, tariffs, name, countOk, startOk }: CreateCheck): Errors {
   const errs: Errors = {};
-  // A template's tariff archived since is no longer offered: the admin picks another.
-  if (!tariff) errs.tariff_id = t(form.tariffId !== undefined && tariffs ? "userCreate.tariffGone" : "userCreate.tariffRequired");
+  // null means no tariff (custom client); a template's tariff archived since is no longer offered.
+  if (form.tariffId !== null && !tariff) errs.tariff_id = t(form.tariffId !== undefined && tariffs ? "userCreate.tariffGone" : "userCreate.tariffRequired");
+  if (form.expiresAt && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(form.expiresAt)) errs.expires_at = t("errors.api.bad_expiry");
   if (mode === "one" && !name.trim()) errs.name = t("userCreate.nameRequired");
   if (mode === "many" && !countOk) errs.count = t("errors.api.batch_count");
   if (mode === "many" && !startOk) errs.start = t("userCreate.startBad");

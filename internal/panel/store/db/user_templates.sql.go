@@ -21,7 +21,7 @@ RETURNING id, name, tariff_id, traffic_limit, device_limit, speed_limit, term_da
 
 type CreateUserTemplateParams struct {
 	Name            string
-	TariffID        int64
+	TariffID        sql.NullInt64
 	TrafficLimit    sql.NullInt64
 	DeviceLimit     sql.NullInt64
 	IpLimit         sql.NullInt64
@@ -170,7 +170,7 @@ RETURNING id, name, tariff_id, traffic_limit, device_limit, speed_limit, term_da
 
 type UpdateUserTemplateParams struct {
 	Name            string
-	TariffID        int64
+	TariffID        sql.NullInt64
 	TrafficLimit    sql.NullInt64
 	DeviceLimit     sql.NullInt64
 	IpLimit         sql.NullInt64

@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Plus, ShieldCheck } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Plus, ShieldCheck, SlidersHorizontal } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { api, errorText, unwrap, type Inbound, type NodeMode, type Overview, type Schemas, type User } from "../../api/client";
 import { onePeriod, qk, useInbounds, useLocalNode, useNode, useNodes, useNodeShares, useOverview, userActions, useServerTraffic, useSettings, useUserMutation, useUsers } from "../../api/hooks";
 import { useSupportMode } from "../../api/support";
@@ -9,47 +9,103 @@ import { buckets, TrafficChart, type Range } from "../../components/chart";
 import { QueryBoundary, StaleNotice } from "../../components/query";
 import { SwitchRow } from "../../components/switch";
 import { useToast } from "../../components/toast";
-import { Avatar, Bar, Button, ErrorState, PageHeader, Pill, Segmented, Skeleton, StatePill } from "../../components/ui";
+import { Avatar, Bar, Button, EmptyState, ErrorState, PageHeader, Pill, Segmented, Skeleton, StatePill } from "../../components/ui";
 import { getLocale, t } from "../../i18n";
-import { bits, bytes, dateShort, expiryText, maskedAs, num } from "../../lib/format";
+import { useDisplayPrefs } from "../../lib/display-prefs";
+import { bits, bytes, dateShort, expiryText, formatClock, formatToday, maskedAs, num } from "../../lib/format";
 import { nodeLabel } from "../../lib/node-label";
 import { nodesHealth, ownNode, runningNodes } from "../../lib/local-node";
 import { CardHead } from "../../components/layout";
+import { DashboardCustomizeDrawer } from "./dashboard-customize";
+import { isDefaultLayout, useDashboardLayout, type DashboardCardId } from "./dashboard-layout";
 import { memPercent, serverSub } from "./dashboard-model";
 import { NodeTrafficDrawer } from "./node-traffic";
 import { NodeStatus } from "./nodes/status";
 
+function useClockNow(enabled: boolean): Date {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    if (!enabled) return;
+    const id = window.setInterval(() => setNow(new Date()), 15_000);
+    return () => window.clearInterval(id);
+  }, [enabled]);
+  return now;
+}
+
 export function Dashboard() {
   const status = useServerStatus();
-  const today = new Intl.DateTimeFormat(getLocale(), { weekday: "long", day: "numeric", month: "long" }).format(new Date());
+  const prefs = useDisplayPrefs();
+  const layout = useDashboardLayout();
+  const [customizing, setCustomizing] = useState(false);
+  const now = useClockNow(prefs.showClock);
+  const today = formatToday(now);
+  const clockPart = prefs.showClock ? ` · ${formatClock(now)}${prefs.timeZone ? ` (${prefs.timeZone})` : ""}` : "";
+  const cards: Record<DashboardCardId, React.ReactNode> = {
+    kpis: <Kpis />,
+    traffic: <TrafficCard />,
+    server: <ServerCard />,
+    attention: <AttentionCard />,
+    top: <TopCard />,
+    node_traffic: <NodeTrafficCard />,
+  };
+  const visible = layout.order.filter((id) => !layout.hidden.includes(id));
+  const useDefault = isDefaultLayout(layout);
+
   return (
     <>
       <PageHeader
         title={t("dashboard.title")}
-        sub={`${today.charAt(0).toUpperCase()}${today.slice(1)} · ${status}`}
+        sub={`${today}${clockPart} · ${status}`}
         actions={
-          <Link to="/users" search={{ state: "all", q: "", create: true }} className="btn btn-primary">
-            <Plus size={18} aria-hidden />
-            <span className="max-[760px]:hidden">{t("dashboard.newUser")}</span>
-          </Link>
+          <div className="flex items-center gap-2">
+            <Button onClick={() => setCustomizing(true)} aria-label={t("dashboard.customize.open")}>
+              <SlidersHorizontal size={18} aria-hidden />
+              <span className="max-[760px]:hidden">{t("dashboard.customize.open")}</span>
+            </Button>
+            <Link to="/users" search={{ state: "all", q: "", create: true }} className="btn btn-primary">
+              <Plus size={18} aria-hidden />
+              <span className="max-[760px]:hidden">{t("dashboard.newUser")}</span>
+            </Link>
+          </div>
         }
       />
       <ModeWizardCard />
-      <Kpis />
-      {/* The chart and under it the subscriptions to attend to and the top users; the server
-          card has the column beside them and is exactly as tall (its protocols scroll), and
-          the two cards side by side share their height, so nothing leaves a hole. */}
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1.75fr)_minmax(0,1fr)]">
-        <div className="grid min-w-0 gap-4">
-          <TrafficCard />
-          <div className="grid grid-cols-[minmax(0,1fr)] gap-4 min-[1440px]:grid-cols-2">
-            <AttentionCard />
-            <TopCard />
+      {useDefault ? (
+        <>
+          <Kpis />
+          {/* The chart and under it the subscriptions to attend to and the top users; the server
+              card has the column beside them and is exactly as tall (its protocols scroll), and
+              the two cards side by side share their height, so nothing leaves a hole. */}
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1.75fr)_minmax(0,1fr)]">
+            <div className="grid min-w-0 gap-4">
+              <TrafficCard />
+              <div className="grid grid-cols-[minmax(0,1fr)] gap-4 min-[1440px]:grid-cols-2">
+                <AttentionCard />
+                <TopCard />
+              </div>
+            </div>
+            <ServerCard />
           </div>
+          <NodeTrafficCard />
+        </>
+      ) : visible.length === 0 ? (
+        <section className="card glass">
+          <EmptyState title={t("dashboard.customize.emptyTitle")} text={t("dashboard.customize.emptyText")}>
+            <Button variant="primary" onClick={() => setCustomizing(true)}>
+              <SlidersHorizontal size={18} aria-hidden /> {t("dashboard.customize.open")}
+            </Button>
+          </EmptyState>
+        </section>
+      ) : (
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
+          {visible.map((id) => (
+            <div key={id} className="min-w-0">
+              {cards[id]}
+            </div>
+          ))}
         </div>
-        <ServerCard />
-      </div>
-      <NodeTrafficCard />
+      )}
+      <DashboardCustomizeDrawer open={customizing} onOpenChange={setCustomizing} />
     </>
   );
 }

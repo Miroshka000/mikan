@@ -67,6 +67,13 @@ describe("the form and a template", () => {
       note: "class 7",
     });
     expect(specOf(emptyDraft(4))).toEqual({ tariff_id: 4, tags: [] });
+    expect(specOf(emptyDraft(null))).toEqual({ tags: [] });
+  });
+  it("sends expires_at instead of term_days when an exact datetime is chosen", () => {
+    const out = specOf({ ...emptyDraft(null), term: 30, expiresAt: "2026-12-31T15:30" });
+    expect(out.term_days).toBeUndefined();
+    expect(out.tariff_id).toBeUndefined();
+    expect(out.expires_at).toMatch(/Z$/);
   });
   it("round-trips a template through the form", () => {
     const t = template();
@@ -114,6 +121,7 @@ describe("createErrors", () => {
   it("passes a form that may be sent, one client or a batch", () => {
     expect(createErrors(check())).toEqual({});
     expect(createErrors(check({ mode: "many", name: "" }))).toEqual({});
+    expect(createErrors(check({ form: emptyDraft(null), tariff: undefined }))).toEqual({});
   });
 
   it("asks for a tariff while none is picked", () => {

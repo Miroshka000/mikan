@@ -74,6 +74,10 @@ operations:
     method: POST
     path: /api/v1/nodes
     never: node_keys
+  - op: bulk-nodes
+    method: POST
+    path: /api/v1/nodes/bulk
+    never: server
   - op: order-nodes
     method: PUT
     path: /api/v1/nodes/order

@@ -70,6 +70,7 @@ type patchUserInput struct {
 		BillingDay       *int64                  `json:"billing_day,omitempty" minimum:"0" maximum:"31" doc:"День оплаты 1–31; 0 — убрать"`
 		Inbounds         *[]int64                `json:"inbounds,omitempty"`
 		TariffID         *int64                  `json:"tariff_id,omitempty" minimum:"1" doc:"Применить тариф: лимиты из тарифа, срок — от сегодня"`
+		ClearTariff      bool                    `json:"clear_tariff,omitempty" doc:"Отвязать клиента от тарифа, оставив текущие лимиты и срок"`
 		Hidden           *bool                   `json:"hidden,omitempty" doc:"Скрыть пользователя из списка или вернуть в него; доступ он не теряет"`
 		FolderID         *int64                  `json:"folder_id,omitempty" minimum:"0" doc:"Положить в папку; 0 — убрать из папки"`
 		GroupID          *int64                  `json:"group_id,omitempty" minimum:"0" doc:"Своя группа клиента: от неё зависят серверы и адреса, которые он видит; 0 — убрать свою, клиент вернётся в группу тарифа"`
@@ -108,6 +109,9 @@ func (h *handlers) createUser(ctx context.Context, in *createUserInput) (*userOu
 		return nil, err
 	}
 	if err := addonTariffAllowed(ctx, in.Body.TariffID); err != nil {
+		return nil, err
+	}
+	if err := validateClientExpiry(in.Body.ClientSpecBody); err != nil {
 		return nil, err
 	}
 	fields, err := checkFieldValues(ctx, h.d.Store.Q, "user", in.Body.CustomFields)
@@ -193,7 +197,7 @@ func userPatch(in *patchUserInput) domain.Patch {
 		DeviceLimit: b.DeviceLimit, ClearDeviceLimit: b.DevicesUnlimited, DeviceMode: b.DeviceMode,
 		IPLimit: b.IPLimit, ClearIPLimit: b.IPUnlimited,
 		SpeedLimit: b.SpeedLimit, ClearSpeedLimit: b.SpeedUnlimited, FUP: b.FUP, Boost: b.Boost, ResetStrategy: b.ResetStrategy,
-		ExpiresAt: b.ExpiresAt, ClearExpiry: b.NeverExpires, Inbounds: b.Inbounds, TariffID: b.TariffID, Hidden: b.Hidden,
+		ExpiresAt: b.ExpiresAt, ClearExpiry: b.NeverExpires, Inbounds: b.Inbounds, TariffID: b.TariffID, ClearTariff: b.ClearTariff, Hidden: b.Hidden,
 		StartsOnConnect: b.StartsOnConnect,
 	}
 	if b.FolderID != nil {

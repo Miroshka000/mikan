@@ -11,6 +11,7 @@ import { LangSwitch } from "../components/lang";
 import { useToast } from "../components/toast";
 import { Avatar, Bar, Pill } from "../components/ui";
 import { t, useLocale } from "../i18n";
+import { useDisplayPrefs } from "../lib/display-prefs";
 import { num, uptime } from "../lib/format";
 import { nodesHealth } from "../lib/local-node";
 import { useNav } from "./use-nav";
@@ -31,6 +32,7 @@ function readFolded(): boolean {
 export function Shell() {
   const nav = useNav();
   useLocale(); // the sidebar and the bar read their texts at render time
+  useDisplayPrefs(); // re-render formatted dates and clocks when preferences change
   const overview = useOverview({ poll: false });
   const [folded, setFolded] = useState(readFolded);
   const fold = () =>

@@ -41,14 +41,14 @@ describe("the operator's entry page's address", () => {
 });
 
 describe("the users list's address", () => {
-  const none = { state: "all", q: "", user: undefined, create: undefined, folder: undefined, group: undefined, source: undefined, hidden: undefined };
+  const none = { state: "all", q: "", user: undefined, create: undefined, folder: undefined, group: undefined, source: undefined, hidden: undefined, sort: undefined, order: undefined };
 
   it("is every user, unfiltered, when the address has nothing", () => {
     expect(usersSearch({})).toStrictEqual(none);
   });
 
   it("keeps every filter it knows", () => {
-    expect(usersSearch({ state: "expired", q: "bob", user: "7", create: "true", folder: "none", group: 3, source: "bot", hidden: "only" })).toStrictEqual({
+    expect(usersSearch({ state: "expired", q: "bob", user: "7", create: "true", folder: "none", group: 3, source: "bot", hidden: "only", sort: "traffic", order: "asc" })).toStrictEqual({
       state: "expired",
       q: "bob",
       user: 7,
@@ -57,6 +57,8 @@ describe("the users list's address", () => {
       group: 3,
       source: "bot",
       hidden: "only",
+      sort: "traffic",
+      order: "asc",
     });
     expect(usersSearch({ create: true, folder: "4", group: "none", hidden: "show" })).toStrictEqual({ ...none, create: true, folder: 4, group: "none", hidden: "show" });
   });
@@ -66,11 +68,12 @@ describe("the users list's address", () => {
   });
 
   it("drops what a hand-made link gets wrong", () => {
-    expect(usersSearch({ state: "deleted", q: 5, user: "0", create: "1", folder: "x", group: -2, source: "robot", hidden: "all" })).toStrictEqual(none);
+    expect(usersSearch({ state: "deleted", q: 5, user: "0", create: "1", folder: "x", group: -2, source: "robot", hidden: "all", sort: "bogus", order: "sideways" })).toStrictEqual(none);
   });
 
-  it("leaves the defaults out: all sources, hidden users hidden", () => {
-    expect(usersSearch({ source: "all", hidden: "hide" })).toStrictEqual(none);
+  it("leaves the defaults out: all sources, hidden users hidden, created desc", () => {
+    expect(usersSearch({ source: "all", hidden: "hide", sort: "created", order: "desc" })).toStrictEqual(none);
+    expect(usersSearch({ sort: "created", order: "asc" })).toStrictEqual({ ...none, order: "asc" });
   });
 });
 

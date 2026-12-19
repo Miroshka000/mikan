@@ -2624,6 +2624,80 @@
         ],
         "type": "object"
       },
+      "BulkNodeResult": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "node_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "node_id",
+          "ok"
+        ],
+        "type": "object"
+      },
+      "BulkNodesInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "description": "disable — выключить, enable — включить, restart — перезапустить контейнеры",
+            "enum": [
+              "disable",
+              "enable",
+              "restart"
+            ],
+            "type": "string"
+          },
+          "ids": {
+            "description": "Ноды по id",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids",
+          "action"
+        ],
+        "type": "object"
+      },
+      "BulkNodesOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "affected": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "failed": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/BulkNodeResult"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "affected",
+          "failed",
+          "results"
+        ],
+        "type": "object"
+      },
       "BulkOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -4344,6 +4418,19 @@
             "minimum": 0,
             "type": "integer"
           },
+          "device_mode": {
+            "description": "Режим лимита устройств; не передан — как в тарифе (без тарифа: bound)",
+            "enum": [
+              "bound",
+              "online"
+            ],
+            "type": "string"
+          },
+          "expires_at": {
+            "description": "Точная дата и время окончания срока; нельзя одновременно с term_days",
+            "format": "date-time",
+            "type": "string"
+          },
           "folder_id": {
             "description": "Папка; не передана — вне папок",
             "format": "int64",
@@ -4372,6 +4459,15 @@
             "maxLength": 2000,
             "type": "string"
           },
+          "reset_strategy": {
+            "description": "Когда обнулять трафик; не передан — как в тарифе (без тарифа: none)",
+            "enum": [
+              "none",
+              "month_start",
+              "period"
+            ],
+            "type": "string"
+          },
           "speed_limit": {
             "description": "Мбит/с в каждую сторону; 0 — без ограничения; не передан — как в тарифе",
             "format": "int64",
@@ -4391,8 +4487,9 @@
             "type": "array"
           },
           "tariff_id": {
+            "description": "Тариф клиента; 0 или не задан — клиент без тарифа (свои условия)",
             "format": "int64",
-            "minimum": 1,
+            "minimum": 0,
             "type": "integer"
           },
           "template_id": {
@@ -4416,8 +4513,7 @@
           }
         },
         "required": [
-          "name",
-          "tariff_id"
+          "name"
         ],
         "type": "object"
       },
@@ -4437,6 +4533,19 @@
             "maximum": 100,
             "minimum": 0,
             "type": "integer"
+          },
+          "device_mode": {
+            "description": "Режим лимита устройств; не передан — как в тарифе (без тарифа: bound)",
+            "enum": [
+              "bound",
+              "online"
+            ],
+            "type": "string"
+          },
+          "expires_at": {
+            "description": "Точная дата и время окончания срока; нельзя одновременно с term_days",
+            "format": "date-time",
+            "type": "string"
           },
           "folder_id": {
             "description": "Папка; не передана — вне папок",
@@ -4467,6 +4576,15 @@
             "maxLength": 2000,
             "type": "string"
           },
+          "reset_strategy": {
+            "description": "Когда обнулять трафик; не передан — как в тарифе (без тарифа: none)",
+            "enum": [
+              "none",
+              "month_start",
+              "period"
+            ],
+            "type": "string"
+          },
           "speed_limit": {
             "description": "Мбит/с в каждую сторону; 0 — без ограничения; не передан — как в тарифе",
             "format": "int64",
@@ -4494,8 +4612,9 @@
             "type": "array"
           },
           "tariff_id": {
+            "description": "Тариф клиента; 0 или не задан — клиент без тарифа (свои условия)",
             "format": "int64",
-            "minimum": 1,
+            "minimum": 0,
             "type": "integer"
           },
           "template_id": {
@@ -4520,8 +4639,7 @@
         },
         "required": [
           "count",
-          "name_pattern",
-          "tariff_id"
+          "name_pattern"
         ],
         "type": "object"
       },
@@ -11879,6 +11997,15 @@
             "minimum": 0,
             "type": "integer"
           },
+          "trial_test_tg_ids": {
+            "description": "Telegram ID админов для повторного теста пробного периода",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
           "website": {
             "type": "boolean"
           }
@@ -12292,6 +12419,10 @@
             "$ref": "#/components/schemas/UserBoostConfig",
             "description": "Переопределение правил автобуста для клиента: inherit, off или custom"
           },
+          "clear_tariff": {
+            "description": "Отвязать клиента от тарифа, оставив текущие лимиты и срок",
+            "type": "boolean"
+          },
           "contact": {
             "maxLength": 100,
             "type": "string"
@@ -12576,6 +12707,14 @@
               "null"
             ]
           },
+          "trial_test_tg_ids": {
+            "description": "Telegram ID админов, которым бот выдаёт пробный период снова и снова для проверки тарифа и текстов",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
           "trials": {
             "description": "Сколько пробных подписок выдано",
             "format": "int64",
@@ -12595,6 +12734,7 @@
           "trial_tariff_id",
           "trial_stars",
           "trial_rub",
+          "trial_test_tg_ids",
           "trials",
           "free_tariff_id",
           "free_condition",
@@ -20044,6 +20184,19 @@
             "minimum": 0,
             "type": "integer"
           },
+          "device_mode": {
+            "description": "Режим лимита устройств; не передан — как в тарифе (без тарифа: bound)",
+            "enum": [
+              "bound",
+              "online"
+            ],
+            "type": "string"
+          },
+          "expires_at": {
+            "description": "Точная дата и время окончания срока; нельзя одновременно с term_days",
+            "format": "date-time",
+            "type": "string"
+          },
           "folder_id": {
             "description": "Папка; не передана — вне папок",
             "format": "int64",
@@ -20077,6 +20230,15 @@
             "maxLength": 2000,
             "type": "string"
           },
+          "reset_strategy": {
+            "description": "Когда обнулять трафик; не передан — как в тарифе (без тарифа: none)",
+            "enum": [
+              "none",
+              "month_start",
+              "period"
+            ],
+            "type": "string"
+          },
           "speed_limit": {
             "description": "Мбит/с в каждую сторону; 0 — без ограничения; не передан — как в тарифе",
             "format": "int64",
@@ -20096,8 +20258,9 @@
             "type": "array"
           },
           "tariff_id": {
+            "description": "Тариф клиента; 0 или не задан — клиент без тарифа (свои условия)",
             "format": "int64",
-            "minimum": 1,
+            "minimum": 0,
             "type": "integer"
           },
           "term_days": {
@@ -20115,8 +20278,7 @@
           }
         },
         "required": [
-          "name",
-          "tariff_id"
+          "name"
         ],
         "type": "object"
       },
@@ -20191,8 +20353,12 @@
             "type": "array"
           },
           "tariff_id": {
+            "description": "null — клиент без тарифа",
             "format": "int64",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "term_days": {
             "description": "Срок в днях; 0 — бессрочно; null — как в тарифе",
@@ -27077,6 +27243,49 @@
           "node"
         ],
         "x-mikan-never": "node_keys",
+        "x-session-only": true
+      }
+    },
+    "/api/v1/nodes/bulk": {
+      "post": {
+        "operationId": "bulk-nodes",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkNodesInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkNodesOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Массовое действие с нодами",
+        "tags": [
+          "node"
+        ],
+        "x-mikan-never": "server",
         "x-session-only": true
       }
     },
@@ -35329,6 +35538,38 @@
             }
           },
           {
+            "description": "Сортировка: created — по дате создания, traffic — по трафику за период, expiry — по дате окончания, name — по имени",
+            "explode": false,
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "default": "created",
+              "description": "Сортировка: created — по дате создания, traffic — по трафику за период, expiry — по дате окончания, name — по имени",
+              "enum": [
+                "created",
+                "traffic",
+                "expiry",
+                "name"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Направление сортировки: asc — по возрастанию, desc — по убыванию",
+            "explode": false,
+            "in": "query",
+            "name": "order",
+            "schema": {
+              "default": "desc",
+              "description": "Направление сортировки: asc — по возрастанию, desc — по убыванию",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "explode": false,
             "in": "query",
             "name": "limit",
@@ -35414,7 +35655,7 @@
             "description": "Error"
           }
         },
-        "summary": "Создать пользователя по тарифу",
+        "summary": "Создать пользователя",
         "tags": [
           "users"
         ],

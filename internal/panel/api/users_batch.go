@@ -58,6 +58,9 @@ func (h *handlers) createUsersBatch(ctx context.Context, in *createUsersBatchInp
 		return nil, err
 	}
 	b := in.Body
+	if err := validateClientExpiry(b.ClientSpecBody); err != nil {
+		return nil, err
+	}
 	names, err := domain.BatchNames(b.NamePattern, b.Start, b.Count)
 	if err != nil {
 		return nil, mapDomainErr(err)

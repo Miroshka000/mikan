@@ -23,9 +23,14 @@ export const USER_STATES = ["all", "active", "expiring", "limited", "expired", "
 export const USER_SOURCES = ["all", "admin", "bot", "web", "trial", "free", "import"] as const;
 /** Hidden users: left off the list, listed with the rest, or the only ones listed. */
 export const USER_HIDDEN = ["hide", "show", "only"] as const;
+export const USER_SORTS = ["created", "traffic", "expiry", "name"] as const;
+export const USER_ORDERS = ["asc", "desc"] as const;
+export type UserSort = (typeof USER_SORTS)[number];
+export type UserOrder = (typeof USER_ORDERS)[number];
 /**
  * The filters of the users list live in the URL, so a reload or a shared link keeps them.
- * What is the default (any folder, any group, any source, hidden left off) is left out of it.
+ * What is the default (any folder, any group, any source, hidden left off, created desc) is
+ * left out of it.
  * folder: "none" (outside folders) or a folder's id; group: "none" (in no group) or the id
  * of the group a client is in, its own or its tariff's.
  */
@@ -38,6 +43,8 @@ export type UsersSearch = {
   group?: number | "none";
   source?: Exclude<(typeof USER_SOURCES)[number], "all">;
   hidden?: Exclude<(typeof USER_HIDDEN)[number], "hide">;
+  sort?: UserSort;
+  order?: UserOrder;
 };
 
 /** The servers page as a list of node cards, as the topology of their exits, or as the server's routing. */
@@ -102,6 +109,9 @@ export function supportSearch(s: Record<string, unknown>): SupportSearch {
 }
 
 export function usersSearch(s: Record<string, unknown>): UsersSearch {
+  const sort = USER_SORTS.includes(s.sort as UserSort) && s.sort !== "created" ? (s.sort as UserSort) : undefined;
+  const rawOrder = USER_ORDERS.includes(s.order as UserOrder) ? (s.order as UserOrder) : undefined;
+  const order = sort === undefined && rawOrder === "desc" ? undefined : rawOrder;
   return {
     state: USER_STATES.includes(s.state as (typeof USER_STATES)[number]) ? (s.state as UsersSearch["state"]) : "all",
     q: typeof s.q === "string" ? s.q : "",
@@ -112,6 +122,8 @@ export function usersSearch(s: Record<string, unknown>): UsersSearch {
     group: noneOrId(s.group),
     source: USER_SOURCES.includes(s.source as (typeof USER_SOURCES)[number]) && s.source !== "all" ? (s.source as UsersSearch["source"]) : undefined,
     hidden: s.hidden === "show" || s.hidden === "only" ? s.hidden : undefined,
+    sort,
+    order,
   };
 }
 

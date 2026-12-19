@@ -241,6 +241,13 @@ func (b *Bot) menu(ctx context.Context, cfg Config, w *words, chat int64, subs i
 			rows = append(rows, []tgapi.Button{btn})
 		}
 	}
+	// Trial testers can claim the trial repeatedly even with a subscription already linked.
+	shop := b.d.Backend.Shop()
+	if o, _, ok := shop.TrialOffer(ctx, chat); ok {
+		rows = append(rows, []tgapi.Button{{Text: fmt.Sprintf(w.trialPaid, w.cheapest(model.Offer{Stars: o.Stars, Rub: o.Rub})), CallbackData: "tr"}})
+	} else if shop.TrialOpen(ctx, chat) {
+		rows = append(rows, []tgapi.Button{{Text: w.trial, CallbackData: "tr"}})
+	}
 	// The free plan comes back to the menu once the account's free subscription has ended.
 	if btn, ok := b.freeButton(ctx, cfg, w, chat); ok {
 		rows = append(rows, []tgapi.Button{btn})
