@@ -489,7 +489,9 @@
   .switch:disabled { opacity: 0.45; cursor: not-allowed; }
 
   /* menus, dialogs */
-  .menu { min-width: 200px; padding: 6px; border-radius: 16px; z-index: 70; }
+  /* A dropdown taller than the room the window leaves it (a client's plans, groups, folders)
+     scrolls inside it, 12px short of the window's edge, instead of running past it (#465). */
+  .menu { min-width: 200px; padding: 6px; border-radius: 16px; z-index: 70; max-height: calc(var(--radix-dropdown-menu-content-available-height) - 12px); overflow-y: auto; }
   .menu-item { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 10px; border-radius: 10px; font-size: 13px; font-weight: 500; color: var(--ink-700); outline: none; cursor: pointer; user-select: none; }
   .menu-item[data-highlighted] { background: var(--hover); color: var(--ink-900); }
   .menu-item.danger { color: var(--berry-600); }
