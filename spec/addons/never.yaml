@@ -175,5 +175,6 @@
       - scan-targets
       - check-geo
       - check-reach
+      - happ-geo-check
       - test-node-routing
   reason: egress_bypass

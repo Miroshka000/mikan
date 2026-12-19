@@ -2961,6 +2961,7 @@ var neverOperations = map[string]string{
 	"github-link-begin":                  "admin_credentials",
 	"github-login":                       "admin_credentials",
 	"github-login-begin":                 "admin_credentials",
+	"happ-geo-check":                     "egress_bypass",
 	"identity-providers":                 "admin_credentials",
 	"import-bot":                         "data_dump",
 	"import-cancel":                      "data_dump",
