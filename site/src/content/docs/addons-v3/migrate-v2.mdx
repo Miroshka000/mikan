@@ -46,7 +46,7 @@ description: Что менять в аддоне протокола 2, чтоб�
 | `GET /panel/v2/users`, `/panel/v2/users/{id}` | `GET /api/v1/users`, `/api/v1/users/{id}` с `users:read{all}` |
 | `POST /panel/v2/users/{id}/grant` | дни — `POST /api/v1/users/{id}/extend` с `{"days": N}`; трафик — `POST /api/v1/users/{id}/grants` с `bytes`, `pool_id`, `lifetime` и сроком пакета `days` (в v2 `traffic_days`), причина — в `note`. Дни и трафик сразу — два вызова, у каждого свой `Idempotency-Key`. Обе операции — `users:grant` в бюджете |
 | `GET /panel/v2/nodes`, `/panel/v2/inbounds`, `PATCH /panel/v2/inbounds/{id}` | `GET /api/v1/nodes`, `/api/v1/inbounds`, `PATCH /api/v1/inbounds/{id}` с теми же областями |
-| `/panel/v2/kv*` | `/api/v1/addon/kv`, `/api/v1/addon/kv/{key}`, `/api/v1/addon/kv-incr`, `/api/v1/addon/kv-batch`; право не нужно, данные те же ([операции KV](/mikan/addons-v3/reference/operations/#сессия-очередь-kv-и-алерты)) |
+| `/panel/v2/kv*` | `/api/v1/addon/kv`, `/api/v1/addon/kv/{key}`, `/api/v1/addon/kv-incr`, `/api/v1/addon/kv-batch`; право не нужно, данные те же ([операции KV](/mikan/addons-v3/reference/operations/#сессия-очередь-настройки-kv-и-алерты)) |
 | `POST /panel/v2/bot/{method}` | операции из таблицы ниже |
 | прокси Bot API `<адрес>/bot0:<токен>/<метод>` | `<MIKAN_BOT_API>/bot<n>:mbt_…/<метод>` у держателя бота |
 | `GET /v2/info`, `POST /v2/ui/rpc`, `GET /ui/*`, `/v2/health`, `/v2/check` на стороне аддона | манифест и рукопожатие, элемент `ui.rpc` в `inbox`, бандл страниц по хэшу ([страницы админки](/mikan/addons-v3/runtime/#страницы-админки)), здоровье по опросам, элемент `check` |

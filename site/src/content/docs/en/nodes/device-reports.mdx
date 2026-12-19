@@ -7,7 +7,7 @@ description: 'The mikan apps tell the panel which servers do not open for them a
 Device reports are new in 0.5.3.0.
 :::
 
-The mikan apps ([Mikan on Android and Kabosu on computers](/mikan/en/subscriptions/mikan-apps/)) check the servers of their profile and tell the panel which of them opened and which did not, and on which network the device was: the operator and the region. With these reports the admin sees blocks at real clients by operator, and the [automatic fixes](/mikan/en/protocols/autotune/) move a port or replace a camouflage site by them the same way as by the devices' activity on the nodes.
+The mikan apps ([Mikan on Android and Kabosu on computers](/mikan/en/subscriptions/mikan-apps/)) tell the panel by themselves which servers opened for them and which did not, and on which network the device was: the operator and the region. So you see blocks at real clients, by operator. The [automatic fixes](/mikan/en/protocols/autotune/) use these reports the same way as the devices' activity on the nodes: they move a port or replace a camouflage site.
 
 ## What an app sends
 
@@ -31,7 +31,7 @@ An error counts as a block only when, in the same report, the device got through
 
 ## How the automatic fixes use the reports
 
-The reports count next to the devices' activity. A protocol is taken as cut off by the reports when within the last 30 minutes (and after its last change) the reports of a block come from **at least three networks** and make at least a quarter of those that got through: the reports where the check passed, and the devices the node sees using this protocol. When the node's own traffic shows the protocol working for many, a few reports do not outweigh it. A network is an operator in its region. A report without an operator goes into the sums but is no network of its own.
+The reports count next to the devices' activity. A protocol is taken as cut off by the reports when within the last 30 minutes (and after its last change) the reports of a block come from **at least three networks**. They must also make at least a quarter of those that got through: the reports where the check passed, and the devices the node sees using this protocol. When the node's own traffic shows the protocol working for many, a few reports do not outweigh it. A network is an operator in its region. A report without an operator goes into the sums but is no network of its own.
 
 Within 45 minutes one subscription counts from one network only (see [below](#what-the-panel-counts)), so the three networks are three different subscriptions at least. One network, or the devices of one or two clients, do not move a port for everyone.
 

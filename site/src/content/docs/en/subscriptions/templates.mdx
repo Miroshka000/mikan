@@ -7,6 +7,8 @@ description: A simple template of switches for every app and your own config for
 Subscription templates are new in 0.5.3.0. Before, the panel had one own Clash profile; now it is the default Clash template.
 :::
 
+A template decides which settings an app's profile comes with: DNS, rules, server groups. [Routing](/mikan/en/subscriptions/routing/) is usually enough; templates are for when different apps or different clients need different profiles.
+
 A subscription template is one of two kinds:
 
 - **Simple**: switches and drag and drop, as in **Routing**, only its own. The panel makes the built-in profile of every app of them: Clash, Stash, sing-box and Xray. More: [Simple template](#simple-template).
@@ -22,7 +24,7 @@ Templates live in **Settings → Subscription → Templates**: the top shows wha
 | sing-box | JSON | The official sing-box apps (SFA, SFI, SFM) and links with `?format=singbox`. |
 | Xray | JSON | Happ and INCY while "Xray configs for Happ and INCY" is on (**Settings → Subscription**), and links with `?format=xray`. |
 
-Apps that get links only (v2RayTun, v2rayNG, Hiddify, Karing and others) get no templates.
+Apps that get links only get no templates; which apps those are is in the "Format" column of [Compatible apps](/mikan/en/subscriptions/compatible-apps/).
 
 ## Which template an app gets
 
@@ -69,7 +71,7 @@ A new own config opens with what the panel gives the apps now, not empty: Clash 
 
 The "Load a ready template" button shows only when a core has more than mikan's own, which the "Start from the routing settings" and "Insert an example" buttons already give.
 
-The privWL and Davoyan templates link the lists instead of copying them (Davoyan's lists have no license, so mikan holds none of them: the apps download them from his repository), and the links are pinned to a commit, as the built-in routes are: a change in the lists' repository does not reach the apps until you move the commit in the template's text yourself. The Clash templates reach sing-box and Xray too: the panel converts their groups and rules as it does for any Clash template of your own. sing-box gets the lists whole, while the Xray configs (Happ, INCY) get only what the app's geo files have, so the privWL and Davoyan lists do not reach them: in those apps the privWL template sends everything direct, and the Davoyan template sends everything through the VPN, Russian sites too.
+The privWL and Davoyan templates link the lists instead of copying them. Davoyan's lists have no license, so mikan holds none of them: the apps download them from his repository. The links are pinned to a commit, as the built-in routes are, so a change in the lists' repository does not reach the apps until you move the commit in the template's text yourself. The Clash templates reach sing-box and Xray too: the panel converts their groups and rules as it does for any Clash template of your own. sing-box gets the lists whole, while the Xray configs (Happ, INCY) get only what the app's geo files have, so the privWL and Davoyan lists do not reach them. In those apps the privWL template sends everything direct, and the Davoyan template sends everything through the VPN, Russian sites too.
 
 Only administrators see a template's text and a simple template's routing: API keys without full access and support operators get them hidden, as a template may hold your own servers, secrets and links to lists and DNS with keys.
 

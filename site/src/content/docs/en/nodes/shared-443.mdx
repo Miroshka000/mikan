@@ -9,7 +9,9 @@ import { Steps } from '@astrojs/starlight/components';
 The shared port 443 is new in 0.5.2.0.
 :::
 
-Port 443 looks the most ordinary on a server and is the least often blocked. But by default only one protocol can live on it. The shared port 443 is the node's **SNI router**: the node itself listens on 443 and hands connections to the right protocols by the site name the client gives at the start of the TLS handshake (SNI). So REALITY, VLESS and Trojan with TLS and AnyTLS live on 443 at once, and you need no nginx or HAProxy as in [Connecting behind a proxy](/mikan/en/protocols/behind-proxy/).
+Port 443 looks the most ordinary on a server and is the least often blocked, but by default only one protocol lives on it. The shared port 443 lets several live there at once: REALITY, VLESS and Trojan with TLS and AnyTLS, with no nginx or HAProxy as in [Connecting behind a proxy](/mikan/en/protocols/behind-proxy/).
+
+It is the node's **SNI router**: the node itself listens on 443 and hands connections to the protocols by the site name the client gives at the start of the TLS handshake (SNI).
 
 ## Turn it on
 
@@ -53,7 +55,14 @@ PROXY protocol is supported by the Citrus core that the nodes run on in the beta
 
 ## The "Secure" preset
 
-Since 0.5.3.0 everything on this page is turned on in one action: **Settings** → **Security** → **Security presets** → "Secure" → **Show the changes**. The panel lists, node by node, what it would change: which protocols go behind the shared 443, which get a new name (the panel's domain and the subscriptions' domain; strangers' sites next to the server only with the "Find sites next to the server" button), where the SNI router, the API lock and the front page are turned on, and that clients will [split the TLS handshake](/mikan/en/protocols/behind-proxy/) into TLS records. Nothing is written until you press **Apply**.
+Since 0.5.3.0 everything on this page is turned on in one action: **Settings** → **Security** → **Security presets** → "Secure" → **Show the changes**. The panel lists, node by node, what it would change:
+
+- which protocols go behind the shared 443;
+- which get a new name: the panel's domain and the subscriptions' domain, and strangers' sites next to the server only with the "Find sites next to the server" button;
+- where the SNI router, the API lock and the front page are turned on;
+- that clients will [split the TLS handshake](/mikan/en/protocols/behind-proxy/) into TLS records.
+
+Nothing is written until you press **Apply**.
 
 What the preset cannot do it names apart: a protocol with none of your names left, a protocol left on a stranger's site, port 443 held by a protocol that cannot share it, SSH among the "Open ports of the server". Clients connect to the old addresses until they refresh the subscription. "Standard" takes the protocols back to ports of their own the same way.
 
