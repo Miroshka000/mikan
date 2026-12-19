@@ -23,15 +23,26 @@ const (
 	OpRegex    = "regex"
 )
 
-// Cond tests one header of the request.
+// How a condition chooses what it tests. An empty kind is CondHeader so rules saved before
+// tariff and group conditions existed keep their meaning.
+const (
+	CondHeader = "header" // a request header
+	CondTariff = "tariff" // subscriber's tariff by ID ("" = no tariff)
+	CondGroup  = "group"  // subscriber's client group by ID ("" = no group)
+)
+
+// Cond tests one header of the request, or the subscriber's tariff or client group.
 type Cond struct {
-	// Header is any header's name: User-Agent, X-Device-Os, X-Hwid, a custom one.
-	Header string `json:"header" minLength:"1" maxLength:"64"`
-	Op     string `json:"op" enum:"equals,contains,regex"`
-	// Value is what the header is compared with. Empty equals means a header that is
-	// absent or empty; a regular expression is Go's RE2, so it always runs in linear time.
+	// Kind selects what is tested: header (default), tariff or group.
+	Kind string `json:"kind,omitempty" enum:"header,tariff,group"`
+	// Header is any header's name: User-Agent, X-Device-Os, X-Hwid, a custom one (CondHeader).
+	Header string `json:"header,omitempty" maxLength:"64"`
+	Op     string `json:"op,omitempty" enum:"equals,contains,regex"`
+	// Value is what the header is compared with, or the tariff/group id (empty = none).
+	// Empty equals means a header that is absent or empty; a regular expression is Go's RE2,
+	// so it always runs in linear time.
 	Value string `json:"value" maxLength:"256"`
-	// Not turns the test round: the header does not equal, contain or match.
+	// Not turns the test round: does not equal, contain or match.
 	Not bool `json:"not,omitempty"`
 }
 
@@ -130,6 +141,10 @@ type CheckOpts struct {
 	Formats []string
 	// Template says whether a template exists; nil: none does, so a rule may name none.
 	Template func(id int64) bool
+	// Tariff and Group say whether a tariff or client group id exists on save;
+	// nil skips existence check (so saved rules keep loading after a group is deleted).
+	Tariff func(id int64) bool
+	Group  func(id int64) bool
 }
 
 // CheckError is the first thing wrong with the rules: where, and a code the admin panel
@@ -225,14 +240,44 @@ func checkGroup(path, op string, conds []Cond, opts CheckOpts, outer bool) error
 		return bad(path+".conds", "resp_group_empty", "")
 	}
 	for i, c := range conds {
-		if err := c.check(path + ".conds." + strconv.Itoa(i)); err != nil {
+		if err := c.check(path+".conds."+strconv.Itoa(i), opts); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (c Cond) check(path string) error {
+func (c Cond) check(path string, opts CheckOpts) error {
+	switch c.Kind {
+	case "", CondHeader:
+		return c.checkHeader(path)
+	case CondTariff:
+		return c.checkEntityID(path, "resp_tariff", opts.Tariff)
+	case CondGroup:
+		return c.checkEntityID(path, "resp_group", opts.Group)
+	default:
+		return bad(path+".kind", "resp_kind", c.Kind)
+	}
+}
+
+func (c Cond) checkEntityID(path, code string, exists func(int64) bool) error {
+	if c.Op != "" && c.Op != OpEquals {
+		return bad(path+".op", "resp_op", c.Op)
+	}
+	if c.Value == "" {
+		return nil
+	}
+	id, err := strconv.ParseInt(c.Value, 10, 64)
+	if err != nil || id <= 0 || strconv.FormatInt(id, 10) != c.Value {
+		return bad(path+".value", code, c.Value)
+	}
+	if exists != nil && !exists(id) {
+		return bad(path+".value", code, c.Value)
+	}
+	return nil
+}
+
+func (c Cond) checkHeader(path string) error {
 	if !headerName.MatchString(c.Header) {
 		return bad(path+".header", "resp_header", c.Header)
 	}
@@ -350,9 +395,18 @@ func (r Rule) Clean() Rule {
 	r.Name = strings.TrimSpace(r.Name)
 	if r.When.Conds == nil {
 		r.When.Conds = []Cond{}
+	} else {
+		r.When.Conds = cleanConds(r.When.Conds)
 	}
 	if r.When.Groups == nil {
 		r.When.Groups = []Inner{}
+	} else {
+		groups := make([]Inner, len(r.When.Groups))
+		for i, g := range r.When.Groups {
+			g.Conds = cleanConds(g.Conds)
+			groups[i] = g
+		}
+		r.When.Groups = groups
 	}
 	a := r.Do
 	if a.Respond == "" {
@@ -397,3 +451,19 @@ func printable(s string) bool {
 // ValidHeaderName says whether s can name a header: what a condition and a rule's header
 // may be called.
 func ValidHeaderName(s string) bool { return headerName.MatchString(s) }
+
+func cleanConds(cs []Cond) []Cond {
+	out := make([]Cond, len(cs))
+	for i, c := range cs {
+		switch c.Kind {
+		case CondTariff, CondGroup:
+			c.Header = ""
+			c.Op = OpEquals
+			c.Value = strings.TrimSpace(c.Value)
+		default:
+			c.Kind = ""
+		}
+		out[i] = c
+	}
+	return out
+}

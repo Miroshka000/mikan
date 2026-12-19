@@ -53,7 +53,8 @@ type routesPreviewOutput struct {
 	Body struct {
 		Profile string `json:"profile" doc:"Профиль Clash (YAML) пользователя со всеми подключениями; ключи — заглушки"`
 		// Notes are empty for a starter.
-		Notes []submodel.Note `json:"notes" doc:"Что ядра sing-box и Xray делают с профилем, которого не могут передать как есть: ближайший вид группы; сервер, правило, список, политика DNS или категория, которые они опускают. И цели правил и сервисов, у которых нет серверов (target_empty): они идут в главную группу"`
+		Notes []submodel.Note   `json:"notes" doc:"Что ядра sing-box и Xray делают с профилем, которого не могут передать как есть: ближайший вид группы; сервер, правило, список, политика DNS или категория, которые они опускают. И цели правил и сервисов, у которых нет серверов (target_empty): они идут в главную группу"`
+		Geo   *subsrc.GeoWeight `json:"geo,omitempty" doc:"Размер geoip и geosite профиля и превышение лимита iOS (50 МиБ)"`
 	}
 }
 
@@ -159,7 +160,7 @@ func (h *handlers) routesPreview(ctx context.Context, in *routesPreviewInput) (*
 		return nil, err
 	}
 	out := &routesPreviewOutput{}
-	out.Body.Profile, out.Body.Notes = string(pv.Profile), pv.Notes
+	out.Body.Profile, out.Body.Notes, out.Body.Geo = string(pv.Profile), pv.Notes, pv.Geo
 	if out.Body.Notes == nil {
 		out.Body.Notes = []submodel.Note{}
 	}

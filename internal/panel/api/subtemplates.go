@@ -123,7 +123,8 @@ type previewSubTemplateInput struct {
 type previewSubTemplateOutput struct {
 	Body struct {
 		Profile string          `json:"profile" doc:"Что получит пользователь со всеми подключениями: профиль Clash (YAML), конфиг sing-box или список конфигов Xray (JSON); ключи — заглушки"`
-		Notes   []submodel.Note `json:"notes" doc:"Что sing-box и Xray делают с шаблоном Clash, которого не могут передать как есть: ближайший вид группы; сервер, правило, список, политика DNS или категория, которые они опускают. И цели правил и сервисов, у которых нет серверов (target_empty): они идут в главную группу"`
+		Notes   []submodel.Note   `json:"notes" doc:"Что sing-box и Xray делают с шаблоном Clash, которого не могут передать как есть: ближайший вид группы; сервер, правило, список, политика DNS или категория, которые они опускают. И цели правил и сервисов, у которых нет серверов (target_empty): они идут в главную группу"`
+		Geo     *subsrc.GeoWeight `json:"geo,omitempty" doc:"Размер geoip и geosite профиля и превышение лимита iOS (50 МиБ)"`
 	}
 }
 
@@ -610,7 +611,7 @@ func (h *handlers) previewSubTemplate(ctx context.Context, in *previewSubTemplat
 		return nil, err
 	}
 	out := &previewSubTemplateOutput{}
-	out.Body.Profile, out.Body.Notes = string(pv.Profile), pv.Notes
+	out.Body.Profile, out.Body.Notes, out.Body.Geo = string(pv.Profile), pv.Notes, pv.Geo
 	if out.Body.Notes == nil {
 		out.Body.Notes = []submodel.Note{}
 	}

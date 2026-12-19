@@ -1,0 +1,105 @@
+{
+  "mikan": {
+    "types": ["vless", "trojan"]
+  },
+  "log": {
+    "loglevel": "warning"
+  },
+  "dns": {
+    "tag": "dns",
+    "servers": [
+      {
+        "address": "77.88.8.8",
+        "domains": ["domain:ru", "domain:xn--p1ai", "domain:su"],
+        "skipFallback": true
+      },
+      "https://1.1.1.1/dns-query"
+    ],
+    "queryStrategy": "UseIPv4"
+  },
+  "inbounds": [
+    {
+      "tag": "socks",
+      "protocol": "socks",
+      "listen": "127.0.0.1",
+      "port": 10808,
+      "settings": {
+        "auth": "noauth",
+        "udp": true
+      },
+      "sniffing": {
+        "enabled": true,
+        "destOverride": ["http", "tls", "quic"]
+      }
+    },
+    {
+      "tag": "http",
+      "protocol": "http",
+      "listen": "127.0.0.1",
+      "port": 10809,
+      "sniffing": {
+        "enabled": true,
+        "destOverride": ["http", "tls", "quic"]
+      }
+    }
+  ],
+  "outbounds": [
+    {
+      "tag": "direct",
+      "protocol": "freedom"
+    },
+    {
+      "tag": "block",
+      "protocol": "blackhole"
+    },
+    {
+      "tag": "dns-out",
+      "protocol": "dns"
+    }
+  ],
+  "routing": {
+    "domainStrategy": "AsIs",
+    "rules": [
+      {
+        "inboundTag": ["dns"],
+        "ip": ["77.88.8.8"],
+        "outboundTag": "direct"
+      },
+      {
+        "inboundTag": ["dns"],
+        "outboundTag": "proxy"
+      },
+      {
+        "port": "53",
+        "outboundTag": "dns-out"
+      },
+      {
+        "network": "udp",
+        "port": "443",
+        "outboundTag": "block"
+      },
+      {
+        "ip": [
+          "10.0.0.0/8",
+          "100.64.0.0/10",
+          "127.0.0.0/8",
+          "169.254.0.0/16",
+          "172.16.0.0/12",
+          "192.168.0.0/16",
+          "::1/128",
+          "fc00::/7",
+          "fe80::/10"
+        ],
+        "outboundTag": "direct"
+      },
+      {
+        "domain": ["domain:ru", "domain:xn--p1ai", "domain:su"],
+        "outboundTag": "direct"
+      },
+      {
+        "network": "tcp,udp",
+        "outboundTag": "proxy"
+      }
+    ]
+  }
+}

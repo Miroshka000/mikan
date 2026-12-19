@@ -228,6 +228,32 @@ func (c *Client) checkRedirect(req *http.Request, via []*http.Request) error {
 	return nil
 }
 
+// HeadSize sends an HTTP HEAD request to rawURL and returns its Content-Length in bytes.
+// It checks rawURL with CheckURL and follows safe https redirects only.
+func (c *Client) HeadSize(ctx context.Context, rawURL string) (int64, error) {
+	if err := c.CheckURL(rawURL); err != nil {
+		return 0, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, rawURL, nil)
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("User-Agent", c.agent)
+	req.Header.Set("Accept-Encoding", "identity")
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 0, &StatusError{Code: resp.StatusCode, Status: resp.Status}
+	}
+	if resp.ContentLength < 0 {
+		return 0, errors.New("safefetch: unknown content length")
+	}
+	return resp.ContentLength, nil
+}
+
 // Fetch downloads rawURL into w: at most limit bytes as they come out of any compression.
 // status is the answer's, 0 when there was none; the error is a *StatusError, ErrTooBig, or
 // what broke the download (ErrBlocked and ErrRedirect among its causes).

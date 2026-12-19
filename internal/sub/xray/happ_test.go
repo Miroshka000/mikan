@@ -183,3 +183,20 @@ func goldenHapp(t *testing.T, file, link string) {
 	}
 	subtest.Golden(t, file, append(out.Bytes(), '\n'))
 }
+
+func TestHappRoutingGeoURLs(t *testing.T) {
+	if gs, gi, ok := HappRoutingGeoURLs(HappRoutingAuto); !ok || gs != routing.RunetfreedomGeosite || gi != routing.RunetfreedomGeoIP {
+		t.Fatalf("auto: %q %q %v", gs, gi, ok)
+	}
+	for _, empty := range []string{"", "happ://routing/off", "incy://routing/off", "not-a-link"} {
+		if _, _, ok := HappRoutingGeoURLs(empty); ok {
+			t.Errorf("%q should return ok=false", empty)
+		}
+	}
+	custom := base64.StdEncoding.EncodeToString([]byte(`{"Geositeurl":"https://example.com/gs.dat","Geoipurl":"https://example.com/gi.dat"}`))
+	for _, scheme := range []string{"happ://routing/onadd/", "happ://routing/add/", "incy://routing/onadd/"} {
+		if gs, gi, ok := HappRoutingGeoURLs(scheme + custom); !ok || gs != "https://example.com/gs.dat" || gi != "https://example.com/gi.dat" {
+			t.Errorf("%s: %q %q %v", scheme, gs, gi, ok)
+		}
+	}
+}

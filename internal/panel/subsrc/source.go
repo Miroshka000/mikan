@@ -16,6 +16,7 @@ import (
 	"mikan/internal/panel/store"
 	"mikan/internal/panel/store/db"
 	"mikan/internal/proto"
+	"mikan/internal/sub/apps"
 	submodel "mikan/internal/sub/model"
 	"mikan/internal/sub/serve"
 )
@@ -46,7 +47,9 @@ func (h *Handler) subscriptionOf(ctx context.Context, u db.User, cfg Config) (*s
 	if err != nil {
 		return nil, err
 	}
-	return &subscription{h: h, u: u, cfg: cfg.forGroup(group)}, nil
+	subCfg := cfg.forGroup(group)
+	subCfg.Subject = apps.Subject{Tariff: u.TariffID.Int64, Group: group}
+	return &subscription{h: h, u: u, cfg: subCfg}, nil
 }
 
 // subscription is one user's subscription as one request reads it (serve.Subscription).

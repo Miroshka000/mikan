@@ -1521,6 +1521,11 @@ var operations = map[string]operationRule{
 		idempotency: true,
 		bodyBudgets: []string{"volume_bytes"},
 	},
+	"happ-geo-check": {
+		method: "POST",
+		path:   "/api/v1/settings/happ/geo-check",
+		scope:  "traffic-control:write",
+	},
 	"identity-providers": {
 		method: "GET",
 		path:   "/api/v1/auth/identity-providers",

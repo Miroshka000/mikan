@@ -119,6 +119,8 @@ type Config struct {
 	// Responses decides a request by its headers before anything is made for it: the apps
 	// the admin blocked and the response rules (rules.go); nil serves every request.
 	Responses *apps.Responder
+	// Subject identifies the subscriber's tariff and client group for response rules.
+	Subject apps.Subject
 	// XrayJSON: the apps that run whole xray configs (apps.XrayJSON) get the xray JSON
 	// profile in place of share links; a request that names a format gets it either way.
 	XrayJSON bool
@@ -322,7 +324,7 @@ func (h *Handler) Serve(w http.ResponseWriter, r *http.Request, token string) {
 	// tester, which takes it as a header, does.
 	hdr := r.Header.Clone()
 	hdr.Set("Host", r.Host)
-	ex := &exchange{dec: cfg.Responses.Decide(hdr)}
+	ex := &exchange{dec: cfg.Responses.DecideFor(hdr, cfg.Subject)}
 	outcome := h.answer(w, r, sub, cfg, ex)
 	h.record(r, sub, ex, outcome)
 	if ex.abort {
@@ -502,9 +504,20 @@ func (f *profileFetch) inbounds(keys proto.Slot) (proto.Slot, []model.Inbound, e
 }
 
 // happRouting puts Happ's routing profile on the answer: the one of the Clash profile the
-// request gets, the renewal profile's for a renewal. A response rule's own headers stay over it.
+// request gets, the renewal profile's for a renewal. An own Xray template that uses no
+// geodata skips auto routing so Happ/INCY on iOS do not download ~87 MiB of geo files.
+// A response rule's own headers stay over it.
 func (f *profileFetch) happRouting() {
 	cfg, dec := f.cfg, f.ex.dec
+	if cfg.Happ.Routing == xray.HappRoutingAuto && f.ex.format == FormatXray {
+		app := apps.DetectRequest(f.r.Header)
+		tpl := ProfileTemplate(cfg.Templates, FormatXray, dec.Action.Template, app)
+		if tpl.Core == model.CoreXray && tpl.Body != "" {
+			if gs, gi := xray.UsesGeodata(tpl.Body); !gs && !gi {
+				return
+			}
+		}
+	}
 	clashCfg, clash := cfg.Routed(Template(cfg.Templates, FormatClash, dec.Action.Template))
 	if hd := f.w.Header(); routingHeader(hd, f.ua, clashCfg, clash.Body) {
 		answerHeaders(hd, cfg, dec)
@@ -603,11 +616,14 @@ func (h *Handler) writeSingBox(f *profileFetch, prof profile.Profile, t model.Te
 // config of its own, of an own template too, named with its section's prefix.
 func (h *Handler) writeXray(f *profileFetch, app apps.App, prof profile.Profile, t model.Template) error {
 	prof.App = app // whether its xray splits the TLS hello by a mask (finalmask)
-	body, err := h.render(f.ex, t, func(t model.Template) ([]byte, error) { return xray.Render(prof, f.cfg.Groups, f.cfg.Mode, t) })
+	var ps []model.Proxy
+	body, err := h.render(f.ex, t, func(t model.Template) (body []byte, err error) {
+		body, ps, err = xray.RenderServed(prof, f.cfg.Groups, f.cfg.Mode, t)
+		return body, err
+	})
 	if err != nil {
 		return err
 	}
-	ps := xray.Carried(build.Prefixed(prof.Proxies, prof.Sections))
 	f.ex.trace.profile(prof, ps)
 	f.send(body, ps, "", routing.Groups{})
 	return nil

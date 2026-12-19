@@ -97,6 +97,7 @@ type SubPreview struct {
 	Proxies        []SubPreviewProxy   `json:"proxies" doc:"Серверы в ответе, по порядку"`
 	Left           []SubPreviewLeft    `json:"left" doc:"Что из серверов панели в ответ не попало, и почему"`
 	Notes          []submodel.Note     `json:"notes" doc:"Что ядро формата (sing-box, Xray) делает с профилем по-своему или опускает"`
+	Geo            *subsrc.GeoWeight   `json:"geo,omitempty" doc:"Размер geoip и geosite ответа и превышение лимита iOS (50 МиБ)"`
 	Body           string              `json:"body" doc:"Тело ответа: профиль с ключами-заглушками, ссылки — раскрытыми из base64; токен ссылки скрыт. Пусто для страницы подписки"`
 	BodyCut        bool                `json:"body_cut,omitempty" doc:"Тело длиннее 2 МиБ и обрезано"`
 }
@@ -150,7 +151,7 @@ func (h *handlers) userSubPreview(ctx context.Context, in *subPreviewInput) (*su
 func (h *handlers) subPreviewView(ctx context.Context, p subsrc.UserPreview) (SubPreview, error) {
 	d := p.Decision
 	v := SubPreview{Status: p.Status, Outcome: string(p.Outcome), AppID: d.App.ID, AppName: d.App.Name, Rule: d.Rule, Position: d.Position, Respond: d.Responds(),
-		Format: p.Format, TemplateFailed: p.TemplateFailed, Stub: p.Stub, Device: p.Device, ByGroup: p.ByGroup, Own: p.Own,
+		Format: p.Format, TemplateFailed: p.TemplateFailed, Stub: p.Stub, Device: p.Device, ByGroup: p.ByGroup, Own: p.Own, Geo: p.Geo,
 		Headers: []SubPreviewHeader{}, Proxies: []SubPreviewProxy{}, Left: []SubPreviewLeft{}, Notes: p.Notes}
 	if v.Outcome == "" {
 		v.Outcome = "error"

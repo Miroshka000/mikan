@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"mikan/internal/sub/model"
+	"mikan/internal/sub/ready"
 	"mikan/internal/sub/routing"
 	"mikan/internal/sub/subtest"
 )
@@ -161,5 +162,43 @@ func TestXrayExample(t *testing.T) {
 	}
 	if w, s := shared(want[0]), shared(got); !reflect.DeepEqual(w, s) {
 		t.Fatalf("the example's skeleton:\n%v\nthe built-in config's:\n%v", s, w)
+	}
+}
+
+func TestTopLevelAskAndIOSLightPreset(t *testing.T) {
+	p := profileOf(subtest.Multi())
+	tpl, ok := ready.Get("ios-light")
+	if !ok {
+		t.Fatal("ios-light ready template missing")
+	}
+	if gs, gi := UsesGeodata(tpl.Body); gs || gi {
+		t.Fatalf("ios-light must not reference geodata: geosite=%v geoip=%v", gs, gi)
+	}
+	if err := CheckTemplate(p, tpl.Body); err != nil {
+		t.Fatalf("CheckTemplate(ios-light): %v", err)
+	}
+	body, carried, err := TemplateServed(p, tpl.Body)
+	if err != nil {
+		t.Fatalf("TemplateServed(ios-light): %v", err)
+	}
+	if len(carried) == 0 {
+		t.Fatal("expected carried proxies")
+	}
+	for _, x := range carried {
+		if x.Type != "vless" && x.Type != "trojan" {
+			t.Errorf("ios-light carried unexpected protocol %q (%s)", x.Type, x.Name)
+		}
+	}
+	if strings.Contains(string(body), `"mikan"`) {
+		t.Fatalf("output still contains top-level mikan key:\n%s", body)
+	}
+	if gs, gi := ConfigUsesGeodata(body); gs || gi {
+		t.Fatalf("rendered ios-light references geodata: geosite=%v geoip=%v", gs, gi)
+	}
+	if err := CheckTemplate(p, `{"mikan": {"typo": true}, "outbounds": []}`); err == nil {
+		t.Error("expected error for invalid top-level mikan ask")
+	}
+	if err := CheckTemplate(p, `{"mikan": {"types": ["nonexistent"]}, "outbounds": []}`); !errors.Is(err, model.ErrNoProxies) {
+		t.Errorf("empty filter: got %v, want ErrNoProxies", err)
 	}
 }

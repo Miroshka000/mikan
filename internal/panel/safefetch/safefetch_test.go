@@ -191,3 +191,33 @@ func TestFetch(t *testing.T) {
 		t.Fatalf("a local address: %v", err)
 	}
 }
+
+func TestHeadSize(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/sized", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodHead {
+			http.Error(w, "method", http.StatusMethodNotAllowed)
+			return
+		}
+		w.Header().Set("Content-Length", "1234567")
+		w.WriteHeader(http.StatusOK)
+	})
+	mux.HandleFunc("/gone", func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "gone", http.StatusGone) })
+	srv := httptest.NewTLSServer(mux)
+	defer srv.Close()
+	roots := x509.NewCertPool()
+	roots.AddCert(srv.Certificate())
+	loopback := netip.MustParseAddr("127.0.0.1")
+	c := New(Options{Allowed: func(a netip.Addr) bool { return a == loopback }, TLS: &tls.Config{RootCAs: roots}, Timeout: 5 * time.Second, Agent: "mikan-panel/test"})
+	ctx := context.Background()
+	if n, err := c.HeadSize(ctx, srv.URL+"/sized"); err != nil || n != 1234567 {
+		t.Fatalf("sized: %d %v", n, err)
+	}
+	var se *StatusError
+	if _, err := c.HeadSize(ctx, srv.URL+"/gone"); !errors.As(err, &se) || se.Code != http.StatusGone {
+		t.Fatalf("gone: %v", err)
+	}
+	if _, err := New(Options{}).HeadSize(ctx, srv.URL+"/sized"); !errors.Is(err, ErrURLLocal) {
+		t.Fatalf("private host: %v", err)
+	}
+}

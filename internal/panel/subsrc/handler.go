@@ -97,7 +97,9 @@ type Handler struct {
 	promos          *promo.Service
 	pages           *subpage.Service // nil: the page as built, nothing of the admin's
 	balance         balancer         // nil: every node shows
-	happ            *HappLinks       // Happ crypt links, kept per subscription
+	// happ keeps Happ crypt links, geo measures geoip/geosite file weights.
+	happ            *HappLinks
+	geo             *geoSizer
 	log             *slog.Logger
 	promoLimit      promoLimiter
 	shopPayLimit    *auth.Limiter
@@ -158,7 +160,7 @@ func (h *Handler) SetBalancer(b *domain.Balancer) {
 func (h *Handler) SetPages(s *subpage.Service) { h.pages = s }
 
 func NewHandler(st *store.Store, cfg func(ctx context.Context) (Config, error), page http.Handler, now func() time.Time, devices Binder, trustProxy bool) *Handler {
-	h := &Handler{st: st, cfg: cfg, page: page, now: now, devices: devices, trustProxy: trustProxy, log: slog.New(slog.DiscardHandler), happ: NewHappLinks(),
+	h := &Handler{st: st, cfg: cfg, page: page, now: now, devices: devices, trustProxy: trustProxy, log: slog.New(slog.DiscardHandler), happ: NewHappLinks(), geo: newGeoSizer(now),
 		shopPayLimit:    auth.NewLimiter(20, time.Minute, time.Minute, time.Minute),
 		shopOffersLimit: auth.NewLimiter(60, time.Minute, time.Minute, time.Minute),
 		shopStatusLimit: auth.NewLimiter(120, time.Minute, time.Minute, time.Minute), ownApps: newAppSide()}
@@ -564,6 +566,7 @@ type PreviewRequest struct {
 type Preview struct {
 	Profile []byte
 	Notes   []submodel.Note
+	Geo     *GeoWeight
 }
 
 // previewNotes are the notes of the cores on the Clash profile of p and t (the built-in one for
@@ -593,7 +596,13 @@ func (h *Handler) Preview(ctx context.Context, req PreviewRequest) (Preview, err
 		return Preview{}, err
 	}
 	none := submodel.Template{}
-	return Preview{Profile: body, Notes: previewNotes(prof, g, req.Mode, none)}, nil
+	geo := h.heavierGeo(ctx, clashGeoFiles(body), func() []GeoFile {
+		if req.Mode != routing.All && cfg.Happ.Routing != "" {
+			return happLinkGeoFiles(cfg.Happ.Routing)
+		}
+		return nil
+	}())
+	return Preview{Profile: body, Notes: previewNotes(prof, g, req.Mode, none), Geo: geo}, nil
 }
 
 // groupsOf are the groups of a profile: over, when set, in place of the saved ones.

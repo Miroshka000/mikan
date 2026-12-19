@@ -378,6 +378,9 @@ func (w *wiring) subPreviews() {
 		return w.subHandler.PreviewTemplate(ctx, req)
 	}
 	deps.HappLink = func(ctx context.Context, u db.User) (string, error) { return w.subHandler.HappLink(ctx, u) }
+	deps.HappGeoCheck = func(ctx context.Context, routing string) *subsrc.GeoWeight {
+		return w.subHandler.CheckHappGeo(ctx, routing)
+	}
 	deps.ServerNames = func(ctx context.Context) (map[int64]string, error) { return w.subHandler.ServerNames(ctx) }
 	deps.SubPreview = func(ctx context.Context, u db.User, in subsrc.PreviewInput) (subsrc.UserPreview, error) {
 		return w.subHandler.PreviewUser(ctx, u, in)

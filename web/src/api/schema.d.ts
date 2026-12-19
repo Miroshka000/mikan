@@ -2979,6 +2979,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings/happ/geo-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Вес geoip и geosite профиля маршрутизации Happ */
+        post: operations["happ-geo-check"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings/reset-admin-path": {
         parameters: {
             query?: never;
@@ -6150,10 +6167,12 @@ export interface components {
             };
         };
         Cond: {
-            header: string;
+            header?: string;
+            /** @enum {string} */
+            kind?: "header" | "tariff" | "group";
             not?: boolean;
             /** @enum {string} */
-            op: "equals" | "contains" | "regex";
+            op?: "equals" | "contains" | "regex";
             value: string;
         };
         Config: {
@@ -7015,6 +7034,16 @@ export interface components {
             /** @description https-адрес geosite.dat; пусто — MetaCubeX meta-rules-dat */
             geosite_url?: string;
         };
+        GeoFile: {
+            /** @enum {string} */
+            kind: "geosite" | "geoip";
+            /**
+             * Format: int64
+             * @description Размер файла в байтах; 0 — размер не удалось определить
+             */
+            size: number;
+            url: string;
+        };
         GeoInputBody: {
             /** @description IP или домен сервера */
             host: string;
@@ -7025,6 +7054,22 @@ export interface components {
             geosite: components["schemas"]["GeoBase"];
             /** @description Базы скачиваются сейчас */
             refreshing: boolean;
+        };
+        GeoWeight: {
+            /** @description true — файлы тяжелее лимита iOS (50 МиБ) */
+            exceeds: boolean;
+            /** @description Файлы geosite и geoip, которые использует профиль */
+            files: components["schemas"]["GeoFile"][];
+            /**
+             * Format: int64
+             * @description Лимит памяти приложения на iOS в байтах (50 МиБ)
+             */
+            limit: number;
+            /**
+             * Format: int64
+             * @description Суммарный размер файлов geoip и geosite в байтах
+             */
+            total: number;
         };
         GitHubProvider: {
             /** @description Authorization callback URL, который нужно указать в приложении GitHub; пусто, пока у панели нет адреса */
@@ -7362,6 +7407,10 @@ export interface components {
              * @description Сколько клиентов в группе: своей группой и через тариф, скрытые тоже
              */
             users: number;
+        };
+        HappGeoCheckInputBody: {
+            /** @description Профиль маршрутизации Happ: auto или ссылка happ://routing/… */
+            happ_routing: string;
         };
         HappLinkOutputBody: {
             /** @description happ://crypt5/…: Happ открывает подписку, не показывая её адрес; пусто — шифрованная ссылка выключена */
@@ -9741,6 +9790,8 @@ export interface components {
             starter?: boolean;
         };
         PreviewSubTemplateOutputBody: {
+            /** @description Размер geoip и geosite профиля и превышение лимита iOS (50 МиБ) */
+            geo?: components["schemas"]["GeoWeight"];
             /** @description Что sing-box и Xray делают с шаблоном Clash, которого не могут передать как есть: ближайший вид группы; сервер, правило, список, политика DNS или категория, которые они опускают. И цели правил и сервисов, у которых нет серверов (target_empty): они идут в главную группу */
             notes: components["schemas"]["Note"][];
             /** @description Что получит пользователь со всеми подключениями: профиль Clash (YAML), конфиг sing-box или список конфигов Xray (JSON); ключи — заглушки */
@@ -10506,6 +10557,8 @@ export interface components {
             sub_rules?: string;
         };
         RoutesPreviewOutputBody: {
+            /** @description Размер geoip и geosite профиля и превышение лимита iOS (50 МиБ) */
+            geo?: components["schemas"]["GeoWeight"];
             /** @description Что ядра sing-box и Xray делают с профилем, которого не могут передать как есть: ближайший вид группы; сервер, правило, список, политика DNS или категория, которые они опускают. И цели правил и сервисов, у которых нет серверов (target_empty): они идут в главную группу */
             notes: components["schemas"]["Note"][];
             /** @description Профиль Clash (YAML) пользователя со всеми подключениями; ключи — заглушки */
@@ -11274,6 +11327,8 @@ export interface components {
              * @enum {string}
              */
             format: "" | "clash" | "singbox" | "uri" | "xray" | "html";
+            /** @description Размер geoip и geosite ответа и превышение лимита iOS (50 МиБ) */
+            geo?: components["schemas"]["GeoWeight"];
             /**
              * Format: int64
              * @description Группа, в которой клиент сейчас
@@ -11967,10 +12022,20 @@ export interface components {
         TestSubRulesInputBody: {
             /** @description Встроенные правила вместо сохранённого выбора */
             builtin?: boolean;
+            /**
+             * Format: int64
+             * @description Группа клиентов для проверки правил; 0 — из тарифа или без группы
+             */
+            group_id?: number;
             /** @description Остальные заголовки запроса: X-Device-Os, Accept, свои */
             headers: components["schemas"]["Header"][];
             /** @description Правила вместо сохранённых: проверить, пока они не сохранены */
             rules?: components["schemas"]["Rule"][];
+            /**
+             * Format: int64
+             * @description Тариф подписчика для проверки правил; 0 — без тарифа
+             */
+            tariff_id?: number;
             /** @description User-Agent приложения */
             user_agent: string;
         };
@@ -20084,6 +20149,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SettingsView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "happ-geo-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HappGeoCheckInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GeoWeight"];
                 };
             };
             /** @description Error */

@@ -21,6 +21,29 @@ describe("cleanRule", () => {
     expect(cleanRule(rule({ respond: "drop", headers: [{ name: "X-A", value: "1" }] })).do).toEqual({ respond: "drop" });
     expect(cleanRule(rule({ respond: "stub", text: "  ", headers: [] })).do).toEqual({ respond: "stub" });
   });
+  it("normalizes tariff, group and header conditions", () => {
+    const r = cleanRule({
+      name: "ios",
+      enabled: true,
+      when: {
+        op: "and",
+        conds: [
+          { kind: "tariff", header: "User-Agent", op: "contains", value: " 5 ", not: true },
+          { kind: "header", header: "X-Device-Os", op: "equals", value: "ios", not: false },
+        ],
+        groups: [{ op: "or", conds: [{ kind: "group", header: "X-A", op: "regex", value: " 2 ", not: false }] }],
+      },
+      do: { respond: "serve" },
+    });
+    expect(r.when).toEqual({
+      op: "and",
+      conds: [
+        { kind: "tariff", op: "equals", value: "5", not: true },
+        { header: "X-Device-Os", op: "equals", value: "ios", not: false },
+      ],
+      groups: [{ op: "or", conds: [{ kind: "group", op: "equals", value: "2", not: false }] }],
+    });
+  });
 });
 
 describe("ruleLabel", () => {

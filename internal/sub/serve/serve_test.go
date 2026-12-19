@@ -998,6 +998,51 @@ func TestHappRoutingOfTheClashTemplate(t *testing.T) {
 	}
 }
 
+func TestRuleMatchesSubjectAndSkipsAutoRoutingForLightXray(t *testing.T) {
+	lightBody := `{
+  "mikan": {"types": ["vless"]},
+  "inbounds": [{"tag": "socks", "protocol": "socks", "listen": "127.0.0.1", "port": 10808}],
+  "outbounds": [{"tag": "direct", "protocol": "freedom"}],
+  "routing": {"domainStrategy": "AsIs", "rules": [{"network": "tcp,udp", "outboundTag": "proxy"}]}
+}`
+	geoBody := `{
+  "inbounds": [{"tag": "socks", "protocol": "socks", "listen": "127.0.0.1", "port": 10808}],
+  "outbounds": [{"tag": "direct", "protocol": "freedom"}],
+  "routing": {"domainStrategy": "AsIs", "rules": [{"domain": ["geosite:category-ru"], "outboundTag": "direct"}, {"network": "tcp,udp", "outboundTag": "proxy"}]}
+}`
+	sub := newSub(t, apps.Policy{NoBuiltin: true, Rules: []apps.Rule{
+		{Name: "ios-tariff-5", Enabled: true, When: apps.Group{Op: apps.And, Conds: []apps.Cond{
+			{Header: "X-Device-Os", Op: apps.OpEquals, Value: "ios"},
+			{Kind: apps.CondTariff, Value: "5"},
+		}}, Do: apps.Action{Respond: apps.RespondServe, Format: FormatXray, Template: 10}},
+	}})
+	sub.cfg.Happ.Routing = xray.HappRoutingAuto
+	sub.cfg.XrayJSON = true
+	sub.cfg.Templates = []model.Template{
+		{ID: 10, Core: model.CoreXray, Body: lightBody},
+		{ID: 11, Core: model.CoreXray, Default: true, Body: geoBody},
+	}
+	sub.cfg.Subject = apps.Subject{Tariff: 5, Group: 2}
+	r := httptest.NewRequest(http.MethodGet, "/"+testToken, nil)
+	r.Header.Set("User-Agent", "Happ/4.7.0")
+	r.Header.Set("X-Device-Os", "ios")
+	w := httptest.NewRecorder()
+	handlerOf(sub).Serve(w, r, testToken)
+	if w.Code != http.StatusOK || w.Header().Get("routing") != "" {
+		t.Fatalf("light xray template should omit auto routing header: code=%d routing=%q", w.Code, w.Header().Get("routing"))
+	}
+	if strings.Contains(w.Body.String(), "Hysteria2") || strings.Contains(w.Body.String(), `"mikan"`) {
+		t.Fatalf("light xray template should filter protocols and strip mikan key:\n%s", w.Body.String())
+	}
+	// Another tariff gets the default xray template with geosite, so auto routing stays on.
+	sub.cfg.Subject = apps.Subject{Tariff: 1, Group: 2}
+	w = httptest.NewRecorder()
+	handlerOf(sub).Serve(w, r, testToken)
+	if w.Code != http.StatusOK || w.Header().Get("routing") == "" {
+		t.Fatalf("geodata xray template should keep auto routing header: code=%d routing=%q", w.Code, w.Header().Get("routing"))
+	}
+}
+
 // Happ is told to put a password on its local proxies with every answer, a HEAD's and a
 // stub's too, whatever format it gets and with no setting; INCY and the other apps are not,
 // and the admin's own header says otherwise.

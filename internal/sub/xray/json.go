@@ -48,6 +48,23 @@ func Render(p profile.Profile, g model.GroupNames, m routing.Mode, t model.Templ
 	return json.MarshalIndent(pl.configs(), "", "  ")
 }
 
+// RenderServed renders the xray JSON profile of p made of t and returns the proxies the
+// generated configs actually carry, named with their sections' prefixes.
+func RenderServed(p profile.Profile, g model.GroupNames, m routing.Mode, t model.Template) ([]byte, []model.Proxy, error) {
+	if t.Core == model.CoreXray {
+		return TemplateServed(p, t.Body)
+	}
+	pl, err := planOf(p, g, m, t)
+	if err != nil {
+		return nil, nil, err
+	}
+	body, err := json.MarshalIndent(pl.configs(), "", "  ")
+	if err != nil {
+		return nil, nil, err
+	}
+	return body, Carried(build.Prefixed(p.Proxies, p.Sections)), nil
+}
+
 // Notes are what xray makes of the groups of p's profile it cannot carry as they are
 // (Balance), for the admin panel's preview: of the own Clash profile t, or of the built-in
 // groups, and of the targets of servers among these that xray carries none of (their rules

@@ -186,5 +186,6 @@ func (h *Handler) PreviewTemplate(ctx context.Context, req TemplatePreview) (Pre
 	if err != nil {
 		return Preview{}, err
 	}
+	out.Geo = h.templatePreviewGeo(ctx, req.Core, out.Profile, cfg.Happ.Routing, req.Routing != nil)
 	return out, nil
 }

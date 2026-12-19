@@ -12,6 +12,7 @@ EgressOutbound
 ExitDNSInfo
 FiltersView
 GeoCheck
+GeoWeight
 GroupPageView
 HostView
 Info

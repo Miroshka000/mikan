@@ -30,7 +30,7 @@ type Template struct {
 	Body    string
 }
 
-//go:embed *.yaml
+//go:embed *.yaml *.json
 var files embed.FS
 
 func file(name string) string {
@@ -60,6 +60,9 @@ var all = []Template{
 		Author: mikanAuthor, License: mikanLicense, Source: mikanSource, Starter: true},
 	{ID: "mikan-xray", Core: model.CoreXray, Name: "mikan", Summary: "Рабочий конфиг Xray: локальные SOCKS и HTTP, DNS через туннель, локальные сети напрямую",
 		Author: mikanAuthor, License: mikanLicense, Source: mikanSource, Starter: true},
+	{ID: "ios-light", Core: model.CoreXray, Name: "Лёгкий профиль · iOS (Happ, INCY)",
+		Summary: "Для iPhone и iPad с лимитом памяти 50 МБ: без geoip и geosite, без лишних протоколов (только VLESS и Trojan), блокировка QUIC, .ru/.рф/.su и локальные сети напрямую, остальное через VPN. Назначьте его правилом ответа для iOS (X-Device-Os = ios) или пары «телефон × тариф»",
+		Author: mikanAuthor, License: mikanLicense, Source: mikanSource, Body: file("ios-light.json")},
 	// The panel's "only what is blocked" and the address lists of privWL-clash it lacks.
 	{ID: "privwl-blocked", Core: model.CoreMihomo, Name: "privWL · только заблокированное",
 		Summary: "Через VPN только заблокированное и замедленное в России, Telegram и диапазоны адресов, которые замедляют (Cloudflare, AWS и другие); остальное напрямую. В Happ и INCY (конфиги Xray) списки privWL-clash не работают и всё идёт напрямую: дайте этим приложениям другой шаблон правилом ответа или выключите им конфиги Xray",
