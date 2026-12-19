@@ -226,8 +226,10 @@ func (s *Users) createOfTariff(ctx context.Context, q *db.Queries, in CreateInpu
 			return u, err
 		}
 	}
-	if err := s.applyCreateWait(ctx, q, u, t.ID, in.StartsOnConnect, time.Unix(now, 0)); err != nil {
-		return u, err
+	if in.ExpiresAt == nil {
+		if err := s.applyCreateWait(ctx, q, u, t.ID, in.StartsOnConnect, time.Unix(now, 0)); err != nil {
+			return u, err
+		}
 	}
 	return u, feed.Emit(ctx, q, s.now(), events.UserCreated, u.ID, in.TgID, events.User{Source: source, TariffID: t.ID},
 		events.UserCreated+":"+strconv.FormatInt(u.ID, 10))

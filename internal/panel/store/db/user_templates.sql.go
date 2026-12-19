@@ -11,12 +11,12 @@ import (
 )
 
 const createUserTemplate = `-- name: CreateUserTemplate :one
-INSERT INTO user_templates (name, tariff_id, traffic_limit, device_limit, ip_limit, speed_limit, term_days, starts_on_connect,
+INSERT INTO user_templates (name, tariff_id, traffic_limit, device_limit, device_mode, ip_limit, speed_limit, reset_strategy, term_days, starts_on_connect,
   folder_id, group_id, tags, note, name_pattern, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6,
-  $7, $8, $9, $10, $11,
-  $12, $13, $14, $14)
-RETURNING id, name, tariff_id, traffic_limit, device_limit, speed_limit, term_days, starts_on_connect, folder_id, group_id, tags, note, name_pattern, created_at, updated_at, ip_limit
+VALUES ($1, $2, $3, $4, $5, $6, $7,
+  $8, $9, $10, $11, $12, $13,
+  $14, $15, $16, $16)
+RETURNING id, name, tariff_id, traffic_limit, device_limit, speed_limit, term_days, starts_on_connect, folder_id, group_id, tags, note, name_pattern, created_at, updated_at, ip_limit, device_mode, reset_strategy
 `
 
 type CreateUserTemplateParams struct {
@@ -24,8 +24,10 @@ type CreateUserTemplateParams struct {
 	TariffID        sql.NullInt64
 	TrafficLimit    sql.NullInt64
 	DeviceLimit     sql.NullInt64
+	DeviceMode      sql.NullString
 	IpLimit         sql.NullInt64
 	SpeedLimit      sql.NullInt64
+	ResetStrategy   sql.NullString
 	TermDays        sql.NullInt64
 	StartsOnConnect sql.NullBool
 	FolderID        sql.NullInt64
@@ -42,8 +44,10 @@ func (q *Queries) CreateUserTemplate(ctx context.Context, arg CreateUserTemplate
 		arg.TariffID,
 		arg.TrafficLimit,
 		arg.DeviceLimit,
+		arg.DeviceMode,
 		arg.IpLimit,
 		arg.SpeedLimit,
+		arg.ResetStrategy,
 		arg.TermDays,
 		arg.StartsOnConnect,
 		arg.FolderID,
@@ -71,6 +75,8 @@ func (q *Queries) CreateUserTemplate(ctx context.Context, arg CreateUserTemplate
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.IpLimit,
+		&i.DeviceMode,
+		&i.ResetStrategy,
 	)
 	return i, err
 }
@@ -88,7 +94,7 @@ func (q *Queries) DeleteUserTemplate(ctx context.Context, id int64) (int64, erro
 }
 
 const getUserTemplate = `-- name: GetUserTemplate :one
-SELECT id, name, tariff_id, traffic_limit, device_limit, speed_limit, term_days, starts_on_connect, folder_id, group_id, tags, note, name_pattern, created_at, updated_at, ip_limit FROM user_templates WHERE id = $1
+SELECT id, name, tariff_id, traffic_limit, device_limit, speed_limit, term_days, starts_on_connect, folder_id, group_id, tags, note, name_pattern, created_at, updated_at, ip_limit, device_mode, reset_strategy FROM user_templates WHERE id = $1
 `
 
 func (q *Queries) GetUserTemplate(ctx context.Context, id int64) (UserTemplate, error) {
@@ -111,12 +117,14 @@ func (q *Queries) GetUserTemplate(ctx context.Context, id int64) (UserTemplate, 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.IpLimit,
+		&i.DeviceMode,
+		&i.ResetStrategy,
 	)
 	return i, err
 }
 
 const listUserTemplates = `-- name: ListUserTemplates :many
-SELECT id, name, tariff_id, traffic_limit, device_limit, speed_limit, term_days, starts_on_connect, folder_id, group_id, tags, note, name_pattern, created_at, updated_at, ip_limit FROM user_templates ORDER BY lower(name), id
+SELECT id, name, tariff_id, traffic_limit, device_limit, speed_limit, term_days, starts_on_connect, folder_id, group_id, tags, note, name_pattern, created_at, updated_at, ip_limit, device_mode, reset_strategy FROM user_templates ORDER BY lower(name), id
 `
 
 func (q *Queries) ListUserTemplates(ctx context.Context) ([]UserTemplate, error) {
@@ -145,6 +153,8 @@ func (q *Queries) ListUserTemplates(ctx context.Context) ([]UserTemplate, error)
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.IpLimit,
+			&i.DeviceMode,
+			&i.ResetStrategy,
 		); err != nil {
 			return nil, err
 		}
@@ -161,11 +171,12 @@ func (q *Queries) ListUserTemplates(ctx context.Context) ([]UserTemplate, error)
 
 const updateUserTemplate = `-- name: UpdateUserTemplate :one
 UPDATE user_templates SET name = $1, tariff_id = $2, traffic_limit = $3,
-  device_limit = $4, ip_limit = $5, speed_limit = $6, term_days = $7,
-  starts_on_connect = $8, folder_id = $9, group_id = $10,
-  tags = $11, note = $12, name_pattern = $13, updated_at = $14
-WHERE id = $15
-RETURNING id, name, tariff_id, traffic_limit, device_limit, speed_limit, term_days, starts_on_connect, folder_id, group_id, tags, note, name_pattern, created_at, updated_at, ip_limit
+  device_limit = $4, device_mode = $5, ip_limit = $6, speed_limit = $7,
+  reset_strategy = $8, term_days = $9,
+  starts_on_connect = $10, folder_id = $11, group_id = $12,
+  tags = $13, note = $14, name_pattern = $15, updated_at = $16
+WHERE id = $17
+RETURNING id, name, tariff_id, traffic_limit, device_limit, speed_limit, term_days, starts_on_connect, folder_id, group_id, tags, note, name_pattern, created_at, updated_at, ip_limit, device_mode, reset_strategy
 `
 
 type UpdateUserTemplateParams struct {
@@ -173,8 +184,10 @@ type UpdateUserTemplateParams struct {
 	TariffID        sql.NullInt64
 	TrafficLimit    sql.NullInt64
 	DeviceLimit     sql.NullInt64
+	DeviceMode      sql.NullString
 	IpLimit         sql.NullInt64
 	SpeedLimit      sql.NullInt64
+	ResetStrategy   sql.NullString
 	TermDays        sql.NullInt64
 	StartsOnConnect sql.NullBool
 	FolderID        sql.NullInt64
@@ -192,8 +205,10 @@ func (q *Queries) UpdateUserTemplate(ctx context.Context, arg UpdateUserTemplate
 		arg.TariffID,
 		arg.TrafficLimit,
 		arg.DeviceLimit,
+		arg.DeviceMode,
 		arg.IpLimit,
 		arg.SpeedLimit,
+		arg.ResetStrategy,
 		arg.TermDays,
 		arg.StartsOnConnect,
 		arg.FolderID,
@@ -222,6 +237,8 @@ func (q *Queries) UpdateUserTemplate(ctx context.Context, arg UpdateUserTemplate
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.IpLimit,
+		&i.DeviceMode,
+		&i.ResetStrategy,
 	)
 	return i, err
 }

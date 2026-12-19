@@ -11,6 +11,7 @@ import (
 	"mikan/internal/panel/model"
 	"mikan/internal/panel/promo"
 	"mikan/internal/panel/secure"
+	"mikan/internal/panel/settings"
 	"mikan/internal/panel/store/db"
 )
 
@@ -66,9 +67,22 @@ func (s *Service) TrialAllowed(ctx context.Context, tgID int64) bool {
 	return err == nil && ok
 }
 
+func (s *Service) isTrialTester(ctx context.Context, q *db.Queries, tgID int64) (bool, error) {
+	c, err := LoadConfig(ctx, settings.New(q))
+	if err != nil {
+		return false, err
+	}
+	return c.IsTrialTester(tgID), nil
+}
+
 func (s *Service) trialAllowed(ctx context.Context, q *db.Queries, tgID int64) (bool, error) {
-	if s.Config(ctx).IsTrialTester(tgID) {
-		return true, nil
+	tester, err := s.isTrialTester(ctx, q, tgID)
+	if err != nil {
+		return false, err
+	}
+	if tester {
+		n, err := q.CountTgLinksOf(ctx, tgID)
+		return n < s.d.MaxLinks, err
 	}
 	if taken, err := q.HasTrial(ctx, tgID); err != nil || taken {
 		return false, err
@@ -88,8 +102,13 @@ func (s *Service) trialAllowed(ctx context.Context, q *db.Queries, tgID int64) (
 // its own, a plan paid for. The trial a payment bought is given once, to someone who had
 // nothing.
 func (s *Service) trialAllowedFor(ctx context.Context, q *db.Queries, pay db.Payment) (bool, error) {
-	if s.Config(ctx).IsTrialTester(pay.TgID) {
-		return true, nil
+	tester, err := s.isTrialTester(ctx, q, pay.TgID)
+	if err != nil {
+		return false, err
+	}
+	if tester {
+		n, err := q.CountTgLinksOf(ctx, pay.TgID)
+		return n < s.d.MaxLinks, err
 	}
 	if taken, err := q.HasTrial(ctx, pay.TgID); err != nil || taken {
 		return false, err
@@ -99,6 +118,31 @@ func (s *Service) trialAllowedFor(ctx context.Context, q *db.Queries, pay db.Pay
 	}
 	n, err := q.CountUserPaidPaymentsExcept(ctx, db.CountUserPaidPaymentsExceptParams{TgID: pay.TgID, ID: pay.ID})
 	return n == 0, err
+}
+
+func (s *Service) checkFreeTrial(ctx context.Context, q *db.Queries, tgID int64) (bool, error) {
+	tester, err := s.isTrialTester(ctx, q, tgID)
+	if err != nil {
+		return false, err
+	}
+	if tester {
+		n, err := q.CountTgLinksOf(ctx, tgID)
+		if err != nil {
+			return false, err
+		}
+		if n >= s.d.MaxLinks {
+			return false, ErrTooManySubs
+		}
+		return true, nil
+	}
+	allowed, err := s.trialAllowed(ctx, q, tgID)
+	if err != nil {
+		return false, err
+	}
+	if !allowed {
+		return false, ErrTrialUsed
+	}
+	return false, nil
 }
 
 // Trial gives tgID the free trial: a subscription on the trial tariff, linked to the
@@ -113,15 +157,11 @@ func (s *Service) Trial(ctx context.Context, tgID int64) (db.User, error) {
 		return db.User{}, ErrTrialPaid
 	}
 	var u db.User
-	tester := s.Config(ctx).IsTrialTester(tgID)
 	run := func(q *db.Queries) error {
 		u = db.User{}
-		allowed, err := s.trialAllowed(ctx, q, tgID)
+		tester, err := s.checkFreeTrial(ctx, q, tgID)
 		if err != nil {
 			return err
-		}
-		if !allowed {
-			return ErrTrialUsed
 		}
 		now := s.d.Now()
 		if !tester {
@@ -261,7 +301,10 @@ func (s *Service) applyTrial(ctx context.Context, q *db.Queries, pay db.Payment)
 		return db.User{}, ErrTrialUsed
 	}
 	now := s.d.Now()
-	tester := s.Config(ctx).IsTrialTester(pay.TgID)
+	tester, err := s.isTrialTester(ctx, q, pay.TgID)
+	if err != nil {
+		return db.User{}, err
+	}
 	// The trial is taken on the transaction that gives it, so two invoices paid at once
 	// make one trial: the second finds it taken and is given back.
 	if !tester {

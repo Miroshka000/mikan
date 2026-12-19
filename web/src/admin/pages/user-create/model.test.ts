@@ -11,8 +11,10 @@ const template = (over: Partial<Template> = {}): Template => ({
   tariff_id: 2,
   traffic_limit: 50 * GiB,
   device_limit: 0,
+  device_mode: null,
   ip_limit: null,
   speed_limit: null,
+  reset_strategy: "period",
   term_days: 30,
   starts_on_connect: true,
   folder_id: 3,
@@ -60,6 +62,7 @@ describe("the form and a template", () => {
       tariff_id: 2,
       traffic_limit: 50 * GiB,
       device_limit: 0,
+      reset_strategy: "period",
       term_days: 30,
       starts_on_connect: true,
       folder_id: 3,
@@ -69,11 +72,21 @@ describe("the form and a template", () => {
     expect(specOf(emptyDraft(4))).toEqual({ tariff_id: 4, tags: [] });
     expect(specOf(emptyDraft(null))).toEqual({ tags: [] });
   });
-  it("sends expires_at instead of term_days when an exact datetime is chosen", () => {
-    const out = specOf({ ...emptyDraft(null), term: 30, expiresAt: "2026-12-31T15:30" });
+  it("sends expires_at instead of term_days when an exact datetime is chosen, and omits it from templates", () => {
+    const draft = { ...emptyDraft(null), term: 30, expiresAt: "2026-12-31T15:30", resetStrategy: "month_start" as const };
+    const out = specOf(draft);
     expect(out.term_days).toBeUndefined();
     expect(out.tariff_id).toBeUndefined();
+    expect(out.reset_strategy).toBe("month_start");
     expect(out.expires_at).toMatch(/Z$/);
+    const tpl = templateBody(draft, "Custom");
+    expect("expires_at" in tpl).toBe(false);
+    expect(tpl.reset_strategy).toBe("month_start");
+  });
+  it("drops reset_strategy when traffic is unlimited", () => {
+    const out = specOf({ ...emptyDraft(null), traffic: null, resetStrategy: "period" });
+    expect(out.traffic_limit).toBe(0);
+    expect(out.reset_strategy).toBeUndefined();
   });
   it("round-trips a template through the form", () => {
     const t = template();

@@ -1314,6 +1314,8 @@ type UserTemplate struct {
 	CreatedAt       int64
 	UpdatedAt       int64
 	IpLimit         sql.NullInt64
+	DeviceMode      sql.NullString
+	ResetStrategy   sql.NullString
 }
 
 type WebCheckout struct {

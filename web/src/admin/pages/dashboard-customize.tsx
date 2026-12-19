@@ -34,6 +34,7 @@ export function DashboardCustomizeDrawer({ open, onOpenChange }: { open: boolean
     <Drawer
       open={open}
       onOpenChange={onOpenChange}
+      layoutScroll
       title={t("dashboard.customize.title")}
       meta={t("dashboard.customize.sub")}
       footer={

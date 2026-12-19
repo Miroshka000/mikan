@@ -79,13 +79,22 @@ function TermFields({
  */
 export function OverTariff({ draft, setDraft, tariff, error }: { draft: Draft; setDraft: SetDraft; tariff?: Tariff; error?: string }) {
   const noTariff = draft.tariffId === null;
-  const set = (k: LimitKey, v: Limit) => setDraft((d) => ({ ...d, [k]: v }));
   // The first choice of each limit says what the tariff gives: "as in the tariff · 150 GB".
   const inherit = (k: LimitKey, said: (tr: Tariff) => string) =>
-    noTariff ? undefined : { label: t("userCreate.asTariff", { v: tariff ? said(tariff) : "…" }), onPick: () => set(k, undefined) };
+    noTariff
+      ? undefined
+      : {
+          label: t("userCreate.asTariff", { v: tariff ? said(tariff) : "…" }),
+          onPick: () => setDraft((d) => ({ ...d, [k]: undefined, ...(k === "term" ? { expiresAt: "" } : {}) })),
+        };
   const orNone = (v: number | null, word: (n: number) => string) => (v == null ? "∞" : word(v));
   const pick = (k: LimitKey, scale = 1) => (n: number | null, done: () => void) => {
-    setDraft((d) => ({ ...d, [k]: n === null ? null : n * scale, ...(k === "term" ? { expiresAt: "" } : {}) }));
+    setDraft((d) => ({
+      ...d,
+      [k]: n === null ? null : n * scale,
+      ...(k === "term" ? { expiresAt: "" } : {}),
+      ...(k === "traffic" && n === null ? { resetStrategy: undefined } : {}),
+    }));
     done();
   };
   const own = [
@@ -96,7 +105,7 @@ export function OverTariff({ draft, setDraft, tariff, error }: { draft: Draft; s
     draft.expiresAt ? draft.expiresAt.replace("T", " ") : limitWord(draft.term, days),
   ].filter((x): x is string => x !== null);
   const trafficLimited = draft.traffic != null || (!noTariff && draft.traffic === undefined && tariff?.traffic_limit != null);
-  const showReset = noTariff && trafficLimited;
+  const showReset = (noTariff && trafficLimited) || draft.resetStrategy !== undefined;
   const open = noTariff || own.length > 0 || draft.wait !== undefined || !!error;
   return (
     <details className="disclosure" open={open || undefined}>

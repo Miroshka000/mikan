@@ -20192,11 +20192,6 @@
             ],
             "type": "string"
           },
-          "expires_at": {
-            "description": "Точная дата и время окончания срока; нельзя одновременно с term_days",
-            "format": "date-time",
-            "type": "string"
-          },
           "folder_id": {
             "description": "Папка; не передана — вне папок",
             "format": "int64",
@@ -20293,6 +20288,13 @@
               "null"
             ]
           },
+          "device_mode": {
+            "description": "bound или online; null — как в тарифе",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "folder_id": {
             "description": "null — вне папок",
             "format": "int64",
@@ -20330,6 +20332,13 @@
           },
           "note": {
             "type": "string"
+          },
+          "reset_strategy": {
+            "description": "none, month_start или period; null — как в тарифе",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "speed_limit": {
             "description": "Мбит/с в каждую сторону; 0 — без ограничения; null — как в тарифе",
@@ -20387,8 +20396,10 @@
           "tariff_id",
           "traffic_limit",
           "device_limit",
+          "device_mode",
           "ip_limit",
           "speed_limit",
+          "reset_strategy",
           "term_days",
           "starts_on_connect",
           "folder_id",

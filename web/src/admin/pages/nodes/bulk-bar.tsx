@@ -10,7 +10,7 @@ import { useToast } from "../../../components/toast";
 import { Button } from "../../../components/ui";
 import { t } from "../../../i18n";
 import type { Node } from "../nodes";
-import { nodeBulkSummary } from "./bulk-model";
+import { MAX_BULK_NODES, nodeBulkSummary } from "./bulk-model";
 
 type BulkAction = Schemas["BulkNodesInputBody"]["action"];
 
@@ -19,11 +19,13 @@ export function NodesBulkBar({
   allCount,
   onSelectAll,
   clear,
+  clearIds,
 }: {
   chosen: Node[];
   allCount: number;
   onSelectAll: () => void;
   clear: () => void;
+  clearIds: (ids: readonly number[]) => void;
 }) {
   const qc = useQueryClient();
   const toast = useToast();
@@ -31,16 +33,16 @@ export function NodesBulkBar({
   const summary = nodeBulkSummary(chosen);
 
   const run = useMutation({
-    mutationFn: (action: BulkAction) =>
+    mutationFn: ({ action, ids }: { action: BulkAction; ids: number[] }) =>
       unwrap(
         api.POST("/api/v1/nodes/bulk", {
-          body: { ids: chosen.map((n) => n.id), action },
+          body: { ids, action },
         }),
       ),
-    onSuccess: (res, action) => {
+    onSuccess: (res, vars) => {
       setConfirm(null);
-      clear();
-      const label = t(`nodes.bulk.done.${action}`, { ok: res.affected, failed: res.failed });
+      clearIds(vars.ids);
+      const label = t(`nodes.bulk.done.${vars.action}`, { ok: res.affected, failed: res.failed });
       if (res.failed > 0 && res.affected === 0) toast.error(label);
       else toast.ok(label);
     },
@@ -54,28 +56,32 @@ export function NodesBulkBar({
     },
   });
 
+  const submit = (action: BulkAction) => {
+    run.mutate({ action, ids: chosen.slice(0, MAX_BULK_NODES).map((n) => n.id) });
+  };
+
   return (
     <>
-      <FloatingBar open={summary.count > 0} className="bulk-bar" label={t("nodes.bulk.label")}>
+      <FloatingBar open={summary.count > 0} className="bulk-bar flex-wrap justify-center" label={t("nodes.bulk.label")}>
         <span className="num mr-1 font-semibold whitespace-nowrap">{t("nodes.bulk.selected", { n: summary.count })}</span>
-        {summary.count < allCount ? (
+        {summary.count < Math.min(allCount, MAX_BULK_NODES) ? (
           <Button size="sm" variant="ghost" disabled={run.isPending} onClick={onSelectAll}>
             {t("nodes.bulk.selectAll")}
           </Button>
         ) : null}
         {summary.hasEnabled ? (
-          <Button size="sm" loading={run.isPending && run.variables === "disable"} disabled={run.isPending} onClick={() => setConfirm("disable")}>
+          <Button size="sm" loading={run.isPending && run.variables?.action === "disable"} disabled={run.isPending} onClick={() => setConfirm("disable")}>
             <Power size={16} aria-hidden />
             <span>{t("nodes.bulk.disable")}</span>
           </Button>
         ) : null}
         {summary.hasDisabled ? (
-          <Button size="sm" loading={run.isPending && run.variables === "enable"} disabled={run.isPending} onClick={() => run.mutate("enable")}>
+          <Button size="sm" loading={run.isPending && run.variables?.action === "enable"} disabled={run.isPending} onClick={() => submit("enable")}>
             <Power size={16} aria-hidden />
             <span>{t("nodes.bulk.enable")}</span>
           </Button>
         ) : null}
-        <Button size="sm" disabled={run.isPending || !summary.canRestart} loading={run.isPending && run.variables === "restart"} onClick={() => setConfirm("restart")} title={!summary.canRestart ? t("nodes.bulk.restartLocalOnly") : undefined}>
+        <Button size="sm" disabled={run.isPending || !summary.canRestart} loading={run.isPending && run.variables?.action === "restart"} onClick={() => setConfirm("restart")} title={!summary.canRestart ? t("nodes.bulk.restartLocalOnly") : undefined}>
           <RotateCw size={16} aria-hidden />
           <span>{t("nodes.bulk.restart")}</span>
         </Button>
@@ -92,7 +98,7 @@ export function NodesBulkBar({
         confirm={t("nodes.bulk.disable")}
         danger
         loading={run.isPending}
-        onConfirm={() => run.mutate("disable")}
+        onConfirm={() => submit("disable")}
       />
 
       <Confirm
@@ -102,7 +108,7 @@ export function NodesBulkBar({
         text={summary.hasLocal ? t("nodes.bulk.restartTextSkipLocal") : t("nodes.bulk.restartText")}
         confirm={t("nodes.bulk.restart")}
         loading={run.isPending}
-        onConfirm={() => run.mutate("restart")}
+        onConfirm={() => submit("restart")}
       />
     </>
   );

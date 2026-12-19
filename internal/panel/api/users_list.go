@@ -135,6 +135,15 @@ func newUserFilter(ctx context.Context, at string, in userFilterIn) (userFilter,
 	return f, nil
 }
 
+// canSeeNames tells whether ctx's caller may read subscriber names (class pii), regardless of
+// whether a search query is set.
+func canSeeNames(ctx context.Context) bool {
+	if p, ok := v3auth.PrincipalOf(ctx); ok {
+		return !addonHidesPeople(p)
+	}
+	return !hidesPeople(ctx)
+}
+
 // searchOf is how far ctx's caller searches the users. An addon searches the tags, and the
 // names when users:read opens pii, but never a field of class admin (spec §9.1,
 // operations/users.yaml: list-users); an operator who may not see the subscribers does not
@@ -329,8 +338,8 @@ func (h *handlers) listUsers(ctx context.Context, in *listUsersInput) (*listUser
 		return nil, err
 	}
 	sortBy, sortDir := cmp.Or(in.Sort, "created"), cmp.Or(in.Order, "desc")
-	// Addons without pii must not infer subscriber names through sorting.
-	if sortBy == "name" && !f.search.name {
+	// Addons without pii and operators who may not see subscribers must not infer names through sorting.
+	if sortBy == "name" && !canSeeNames(ctx) {
 		sortBy = "created"
 	}
 	now := h.d.Now()

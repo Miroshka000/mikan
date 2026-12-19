@@ -12430,11 +12430,6 @@ export interface components {
              */
             device_mode?: "bound" | "online";
             /**
-             * Format: date-time
-             * @description Точная дата и время окончания срока; нельзя одновременно с term_days
-             */
-            expires_at?: string;
-            /**
              * Format: int64
              * @description Папка; не передана — вне папок
              */
@@ -12488,6 +12483,8 @@ export interface components {
              * @description 0 — без лимита; null — как в тарифе
              */
             device_limit: number | null;
+            /** @description bound или online; null — как в тарифе */
+            device_mode: string | null;
             /**
              * Format: int64
              * @description null — вне папок
@@ -12509,6 +12506,8 @@ export interface components {
             /** @description Имена клиентов пачки, как name_pattern у POST /users/batch; пусто — предложит панель */
             name_pattern: string;
             note: string;
+            /** @description none, month_start или period; null — как в тарифе */
+            reset_strategy: string | null;
             /**
              * Format: int64
              * @description Мбит/с в каждую сторону; 0 — без ограничения; null — как в тарифе

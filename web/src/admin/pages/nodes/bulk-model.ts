@@ -3,9 +3,11 @@ import type { Schemas } from "../../../api/client";
 
 type Node = Schemas["NodeInfo"];
 
+export const MAX_BULK_NODES = 1000;
+
 export function toggleNodeSelection(selected: ReadonlySet<number>, id: number): Set<number> {
   const next = new Set(selected);
-  if (!next.delete(id)) next.add(id);
+  if (!next.delete(id) && next.size < MAX_BULK_NODES) next.add(id);
   return next;
 }
 

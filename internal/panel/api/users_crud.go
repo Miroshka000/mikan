@@ -39,7 +39,8 @@ type createUserInput struct {
 		Contact string `json:"contact,omitempty" maxLength:"100"`
 		// What the client gets over its tariff: a template of clients fills it in the form.
 		ClientSpecBody
-		TemplateID int64 `json:"template_id,omitempty" minimum:"1" doc:"Шаблон клиентов, из которого взяты значения: только для журнала"`
+		ExpiresAt  *time.Time `json:"expires_at,omitempty" doc:"Точная дата и время окончания срока; нельзя одновременно с term_days"`
+		TemplateID int64      `json:"template_id,omitempty" minimum:"1" doc:"Шаблон клиентов, из которого взяты значения: только для журнала"`
 		// CustomFields are values of the admin's own fields, by key.
 		CustomFields map[string]string `json:"custom_fields,omitempty" maxProperties:"30" doc:"Значения своих полей по ключу; пустая строка — без значения"`
 	}
@@ -111,14 +112,16 @@ func (h *handlers) createUser(ctx context.Context, in *createUserInput) (*userOu
 	if err := addonTariffAllowed(ctx, in.Body.TariffID); err != nil {
 		return nil, err
 	}
-	if err := validateClientExpiry(in.Body.ClientSpecBody); err != nil {
+	if err := validateClientExpiry(in.Body.TermDays, in.Body.ExpiresAt); err != nil {
 		return nil, err
 	}
 	fields, err := checkFieldValues(ctx, h.d.Store.Q, "user", in.Body.CustomFields)
 	if err != nil {
 		return nil, err
 	}
-	u, err := h.d.Users.CreateClient(ctx, in.Body.Name, in.Body.Contact, in.Body.spec())
+	spec := in.Body.spec()
+	spec.ExpiresAt = in.Body.ExpiresAt
+	u, err := h.d.Users.CreateClient(ctx, in.Body.Name, in.Body.Contact, spec)
 	if errors.Is(err, domain.ErrNotFound) {
 		return nil, fieldErr("body.tariff_id", "tariff_not_found")
 	}

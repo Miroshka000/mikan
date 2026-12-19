@@ -493,8 +493,9 @@ func (q *Queries) SetNodeTags(ctx context.Context, arg SetNodeTagsParams) error 
 	return err
 }
 
-const setNodesEnabled = `-- name: SetNodesEnabled :execrows
+const setNodesEnabled = `-- name: SetNodesEnabled :many
 UPDATE nodes SET enabled = $1, updated_at = $2 WHERE id = ANY($3::bigint[])
+RETURNING id
 `
 
 type SetNodesEnabledParams struct {
@@ -503,12 +504,27 @@ type SetNodesEnabledParams struct {
 	Ids       []int64
 }
 
-func (q *Queries) SetNodesEnabled(ctx context.Context, arg SetNodesEnabledParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setNodesEnabled, arg.Enabled, arg.UpdatedAt, pq.Array(arg.Ids))
+func (q *Queries) SetNodesEnabled(ctx context.Context, arg SetNodesEnabledParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, setNodesEnabled, arg.Enabled, arg.UpdatedAt, pq.Array(arg.Ids))
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected()
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const updateNode = `-- name: UpdateNode :one

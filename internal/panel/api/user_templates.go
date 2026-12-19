@@ -28,33 +28,47 @@ const maxUserTemplates = 50
 // ClientSpecBody is what a new client gets over its tariff, as a body sets it: a field left
 // out is the tariff's own (domain.ClientSpec). TariffID 0 creates a client without a tariff.
 type ClientSpecBody struct {
-	TariffID        int64      `json:"tariff_id,omitempty" minimum:"0" doc:"Тариф клиента; 0 или не задан — клиент без тарифа (свои условия)"`
-	TrafficLimit    *int64     `json:"traffic_limit,omitempty" minimum:"0" doc:"Байты за период; 0 — без лимита; не передан — как в тарифе"`
-	DeviceLimit     *int64     `json:"device_limit,omitempty" minimum:"0" maximum:"100" doc:"Устройств; 0 — без лимита; не передан — как в тарифе"`
-	DeviceMode      *string    `json:"device_mode,omitempty" enum:"bound,online" doc:"Режим лимита устройств; не передан — как в тарифе (без тарифа: bound)"`
-	IPLimit         *int64     `json:"ip_limit,omitempty" minimum:"0" maximum:"1000" doc:"Одновременных IP в режиме bound; 0 — без лимита; не передан — как в тарифе"`
-	SpeedLimit      *int64     `json:"speed_limit,omitempty" minimum:"0" maximum:"100000" doc:"Мбит/с в каждую сторону; 0 — без ограничения; не передан — как в тарифе"`
-	ResetStrategy   *string    `json:"reset_strategy,omitempty" enum:"none,month_start,period" doc:"Когда обнулять трафик; не передан — как в тарифе (без тарифа: none)"`
-	TermDays        *int64     `json:"term_days,omitempty" minimum:"0" maximum:"3650" doc:"Срок в днях с создания; 0 — бессрочно; не передан — как в тарифе"`
-	ExpiresAt       *time.Time `json:"expires_at,omitempty" doc:"Точная дата и время окончания срока; нельзя одновременно с term_days"`
-	StartsOnConnect *bool      `json:"starts_on_connect,omitempty" doc:"Срок начнётся с первого подключения; не задано — как у тарифа"`
-	FolderID        *int64     `json:"folder_id,omitempty" minimum:"1" doc:"Папка; не передана — вне папок"`
-	GroupID         *int64     `json:"group_id,omitempty" minimum:"1" doc:"Своя группа клиента; не передана — группа тарифа"`
-	Tags            []string   `json:"tags,omitempty" maxItems:"20"`
-	Note            string     `json:"note,omitempty" maxLength:"2000"`
+	TariffID        int64    `json:"tariff_id,omitempty" minimum:"0" doc:"Тариф клиента; 0 или не задан — клиент без тарифа (свои условия)"`
+	TrafficLimit    *int64   `json:"traffic_limit,omitempty" minimum:"0" doc:"Байты за период; 0 — без лимита; не передан — как в тарифе"`
+	DeviceLimit     *int64   `json:"device_limit,omitempty" minimum:"0" maximum:"100" doc:"Устройств; 0 — без лимита; не передан — как в тарифе"`
+	DeviceMode      *string  `json:"device_mode,omitempty" enum:"bound,online" doc:"Режим лимита устройств; не передан — как в тарифе (без тарифа: bound)"`
+	IPLimit         *int64   `json:"ip_limit,omitempty" minimum:"0" maximum:"1000" doc:"Одновременных IP в режиме bound; 0 — без лимита; не передан — как в тарифе"`
+	SpeedLimit      *int64   `json:"speed_limit,omitempty" minimum:"0" maximum:"100000" doc:"Мбит/с в каждую сторону; 0 — без ограничения; не передан — как в тарифе"`
+	ResetStrategy   *string  `json:"reset_strategy,omitempty" enum:"none,month_start,period" doc:"Когда обнулять трафик; не передан — как в тарифе (без тарифа: none)"`
+	TermDays        *int64   `json:"term_days,omitempty" minimum:"0" maximum:"3650" doc:"Срок в днях с создания; 0 — бессрочно; не передан — как в тарифе"`
+	StartsOnConnect *bool    `json:"starts_on_connect,omitempty" doc:"Срок начнётся с первого подключения; не задано — как у тарифа"`
+	FolderID        *int64   `json:"folder_id,omitempty" minimum:"1" doc:"Папка; не передана — вне папок"`
+	GroupID         *int64   `json:"group_id,omitempty" minimum:"1" doc:"Своя группа клиента; не передана — группа тарифа"`
+	Tags            []string `json:"tags,omitempty" maxItems:"20"`
+	Note            string   `json:"note,omitempty" maxLength:"2000"`
 }
 
-func validateClientExpiry(b ClientSpecBody) error {
-	if b.ExpiresAt == nil {
+func validateClientExpiry(termDays *int64, expiresAt *time.Time) error {
+	if expiresAt == nil {
 		return nil
 	}
-	if b.TermDays != nil {
+	if termDays != nil {
 		return fieldErr("body.expires_at", "expiry_conflict")
 	}
-	if b.ExpiresAt.Year() < 0 || b.ExpiresAt.Year() > 9999 {
+	if expiresAt.Year() < 0 || expiresAt.Year() > 9999 {
 		return fieldErr("body.expires_at", "bad_expiry")
 	}
 	return nil
+}
+
+func nullStr(v *string) sql.NullString {
+	if v == nil {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: *v, Valid: true}
+}
+
+func strPtr(v sql.NullString) *string {
+	if !v.Valid {
+		return nil
+	}
+	s := v.String
+	return &s
 }
 
 // byTemplate are the details of an audit record of clients made, with the template of clients
@@ -68,7 +82,7 @@ func byTemplate(details map[string]any, templateID int64) map[string]any {
 
 func (b ClientSpecBody) spec() domain.ClientSpec {
 	return domain.ClientSpec{TariffID: b.TariffID, TrafficLimit: b.TrafficLimit, DeviceLimit: b.DeviceLimit, DeviceMode: b.DeviceMode, IPLimit: b.IPLimit, SpeedLimit: b.SpeedLimit,
-		ResetStrategy: b.ResetStrategy, TermDays: b.TermDays, ExpiresAt: b.ExpiresAt, StartsOnConnect: b.StartsOnConnect, FolderID: b.FolderID, GroupID: b.GroupID, Tags: b.Tags, Note: b.Note}
+		ResetStrategy: b.ResetStrategy, TermDays: b.TermDays, StartsOnConnect: b.StartsOnConnect, FolderID: b.FolderID, GroupID: b.GroupID, Tags: b.Tags, Note: b.Note}
 }
 
 // UserTemplateView is a template of clients.
@@ -78,8 +92,10 @@ type UserTemplateView struct {
 	TariffID        *int64    `json:"tariff_id" doc:"null — клиент без тарифа"`
 	TrafficLimit    *int64    `json:"traffic_limit" doc:"Байты за период; 0 — без лимита; null — как в тарифе"`
 	DeviceLimit     *int64    `json:"device_limit" doc:"0 — без лимита; null — как в тарифе"`
+	DeviceMode      *string   `json:"device_mode" doc:"bound или online; null — как в тарифе"`
 	IPLimit         *int64    `json:"ip_limit" doc:"Одновременных IP в режиме bound; 0 — без лимита; null — как в тарифе"`
 	SpeedLimit      *int64    `json:"speed_limit" doc:"Мбит/с в каждую сторону; 0 — без ограничения; null — как в тарифе"`
+	ResetStrategy   *string   `json:"reset_strategy" doc:"none, month_start или period; null — как в тарифе"`
 	TermDays        *int64    `json:"term_days" doc:"Срок в днях; 0 — бессрочно; null — как в тарифе"`
 	StartsOnConnect *bool     `json:"starts_on_connect" doc:"null — как у тарифа"`
 	FolderID        *int64    `json:"folder_id" doc:"null — вне папок"`
@@ -124,7 +140,8 @@ func (h *handlers) registerUserTemplates() {
 
 func userTemplateView(r db.UserTemplate) UserTemplateView {
 	return UserTemplateView{ID: r.ID, Name: r.Name, TariffID: store.Int64Ptr(r.TariffID), TrafficLimit: store.Int64Ptr(r.TrafficLimit), DeviceLimit: store.Int64Ptr(r.DeviceLimit),
-		IPLimit: store.Int64Ptr(r.IpLimit), SpeedLimit: store.Int64Ptr(r.SpeedLimit), TermDays: store.Int64Ptr(r.TermDays), StartsOnConnect: store.BoolPtr(r.StartsOnConnect),
+		DeviceMode: strPtr(r.DeviceMode), IPLimit: store.Int64Ptr(r.IpLimit), SpeedLimit: store.Int64Ptr(r.SpeedLimit), ResetStrategy: strPtr(r.ResetStrategy),
+		TermDays: store.Int64Ptr(r.TermDays), StartsOnConnect: store.BoolPtr(r.StartsOnConnect),
 		FolderID: store.Int64Ptr(r.FolderID), GroupID: store.Int64Ptr(r.GroupID), Tags: domain.DecodeTags(r.Tags), Note: r.Note,
 		NamePattern: r.NamePattern, UpdatedAt: store.Time(r.UpdatedAt)}
 }
@@ -164,7 +181,8 @@ func userTemplateRow(ctx context.Context, q *db.Queries, b userTemplateBody, sel
 		tariffID = sql.NullInt64{Int64: b.TariffID, Valid: true}
 	}
 	return db.CreateUserTemplateParams{Name: name, TariffID: tariffID, TrafficLimit: domain.NullInt(b.TrafficLimit), DeviceLimit: domain.NullInt(b.DeviceLimit),
-		IpLimit: domain.NullInt(b.IPLimit), SpeedLimit: domain.NullInt(b.SpeedLimit), TermDays: domain.NullInt(b.TermDays), StartsOnConnect: domain.NullBool(b.StartsOnConnect),
+		DeviceMode: nullStr(b.DeviceMode), IpLimit: domain.NullInt(b.IPLimit), SpeedLimit: domain.NullInt(b.SpeedLimit), ResetStrategy: nullStr(b.ResetStrategy),
+		TermDays: domain.NullInt(b.TermDays), StartsOnConnect: domain.NullBool(b.StartsOnConnect),
 		FolderID: domain.NullInt(b.FolderID), GroupID: domain.NullInt(b.GroupID), Tags: tags, Note: b.Note, NamePattern: strings.TrimSpace(b.NamePattern)}, nil
 }
 
@@ -251,7 +269,8 @@ func (h *handlers) updateUserTemplate(ctx context.Context, in *putUserTemplateIn
 			return err
 		}
 		r, err = q.UpdateUserTemplate(ctx, db.UpdateUserTemplateParams{ID: in.ID, Name: row.Name, TariffID: row.TariffID, TrafficLimit: row.TrafficLimit,
-			DeviceLimit: row.DeviceLimit, IpLimit: row.IpLimit, SpeedLimit: row.SpeedLimit, TermDays: row.TermDays, StartsOnConnect: row.StartsOnConnect, FolderID: row.FolderID,
+			DeviceLimit: row.DeviceLimit, DeviceMode: row.DeviceMode, IpLimit: row.IpLimit, SpeedLimit: row.SpeedLimit, ResetStrategy: row.ResetStrategy,
+			TermDays: row.TermDays, StartsOnConnect: row.StartsOnConnect, FolderID: row.FolderID,
 			GroupID: row.GroupID, Tags: row.Tags, Note: row.Note, NamePattern: row.NamePattern, At: h.d.Now().Unix()})
 		return err
 	})

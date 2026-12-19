@@ -148,8 +148,8 @@ function TariffChoice({ tariffs, draft, setDraft, error }: { tariffs: UseQueryRe
               role="radio"
               aria-checked={draft.tariffId === tr.id}
               className="opt"
-              // Another tariff has a word of its own on the wait.
-              onClick={() => setDraft((d) => ({ ...d, tariffId: tr.id, wait: undefined }))}
+              // Another tariff has a word of its own on the wait and reset strategy.
+              onClick={() => setDraft((d) => ({ ...d, tariffId: tr.id, wait: undefined, resetStrategy: undefined }))}
             >
               <span className="font-semibold">{tr.name}</span>
               <span className="text-xs text-[var(--ink-500)]">{tariffSummary(tr)}</span>

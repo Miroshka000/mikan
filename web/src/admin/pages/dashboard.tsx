@@ -22,13 +22,12 @@ import { memPercent, serverSub } from "./dashboard-model";
 import { NodeTrafficDrawer } from "./node-traffic";
 import { NodeStatus } from "./nodes/status";
 
-function useClockNow(enabled: boolean): Date {
+function useClockNow(showClock: boolean): Date {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    if (!enabled) return;
-    const id = window.setInterval(() => setNow(new Date()), 15_000);
+    const id = window.setInterval(() => setNow(new Date()), showClock ? 15_000 : 60_000);
     return () => window.clearInterval(id);
-  }, [enabled]);
+  }, [showClock]);
   return now;
 }
 
@@ -84,7 +83,7 @@ export function Dashboard() {
                 <TopCard />
               </div>
             </div>
-            <ServerCard />
+            <ServerCard fillColumn />
           </div>
           <NodeTrafficCard />
         </>
@@ -384,18 +383,18 @@ function TrafficCard() {
 /** How many protocols the server card lists before "N more". */
 const INBOUNDS_SHOWN = 5;
 
-function ServerCard() {
+function ServerCard({ fillColumn }: { fillColumn?: boolean }) {
   const localNode = useLocalNode();
-  if (!localNode) return <NodesCard />;
-  return <OwnServerCard />;
+  if (!localNode) return <NodesCard fillColumn={fillColumn} />;
+  return <OwnServerCard fillColumn={fillColumn} />;
 }
 
 /** The panel's own server: its node's load and its protocols. */
-function OwnServerCard() {
+function OwnServerCard({ fillColumn }: { fillColumn?: boolean }) {
   const node = useNode();
   const inbounds = useInbounds();
   return (
-    <section className="card glass reveal xl:flex xl:h-0 xl:min-h-full xl:flex-col" style={{ "--i": 5 } as React.CSSProperties} aria-labelledby="srv-title">
+    <section className={fillColumn ? "card glass reveal xl:flex xl:h-0 xl:min-h-full xl:flex-col" : "card glass reveal flex flex-col"} style={{ "--i": 5 } as React.CSSProperties} aria-labelledby="srv-title">
       <ServerHead node={node} />
       <ServerMetrics n={node.data} />
       <InboundList inbounds={inbounds} />
@@ -520,12 +519,12 @@ function InboundRow({ l, folded }: { l: Inbound; folded: boolean }) {
 }
 
 /** A panel installed alone runs no VPN on its server: its nodes in place of it, each with whether it answers. */
-function NodesCard() {
+function NodesCard({ fillColumn }: { fillColumn?: boolean }) {
   const nodes = useNodes();
   const list = runningNodes(nodes.data ?? [], false);
   const { total, down } = nodesHealth(list, false);
   return (
-    <section className="card glass reveal xl:flex xl:h-0 xl:min-h-full xl:flex-col" style={{ "--i": 5 } as React.CSSProperties} aria-labelledby="srv-title">
+    <section className={fillColumn ? "card glass reveal xl:flex xl:h-0 xl:min-h-full xl:flex-col" : "card glass reveal flex flex-col"} style={{ "--i": 5 } as React.CSSProperties} aria-labelledby="srv-title">
       <CardHead
         title={t("nav.nodes")}
         sub={t("dashboard.panelOnly")}

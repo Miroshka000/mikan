@@ -7,7 +7,7 @@ export type Template = Schemas["UserTemplateView"];
 export type TemplateBody = Schemas["UserTemplateBody"];
 export type BatchUser = Schemas["BatchUser"];
 /** What a new client gets over its tariff, as the API takes it. */
-export type Spec = Omit<TemplateBody, "name" | "name_pattern">;
+export type Spec = Omit<TemplateBody, "name" | "name_pattern"> & { expires_at?: string };
 
 /** A limit of the form: undefined is the tariff's own, null none at all (∞), a number its own. */
 export type Limit = number | null | undefined;
@@ -78,7 +78,7 @@ export function draftOf(t: Template): Draft {
     devices: limitOf(t.device_limit),
     ipLimit: limitOf(t.ip_limit),
     speed: limitOf(t.speed_limit),
-    resetStrategy: undefined,
+    resetStrategy: (t.reset_strategy as Draft["resetStrategy"]) ?? undefined,
     term: limitOf(t.term_days),
     expiresAt: "",
     wait: t.starts_on_connect ?? undefined,
@@ -99,7 +99,7 @@ export function specOf(d: Draft): Spec {
     device_limit: limitBody(d.devices),
     ip_limit: limitBody(d.ipLimit),
     speed_limit: limitBody(d.speed),
-    reset_strategy: d.resetStrategy,
+    reset_strategy: d.traffic === null ? undefined : d.resetStrategy,
     term_days: hasExpiry ? undefined : limitBody(d.term),
     expires_at: hasExpiry ? fromInputDateTime(d.expiresAt) : undefined,
     starts_on_connect: d.wait,
@@ -110,7 +110,10 @@ export function specOf(d: Draft): Spec {
   };
 }
 
-export const templateBody = (d: Draft, name: string): TemplateBody => ({ name, name_pattern: d.pattern.trim() || undefined, ...specOf(d) });
+export const templateBody = (d: Draft, name: string): TemplateBody => {
+  const { expires_at: _expires, ...spec } = specOf(d);
+  return { name, name_pattern: d.pattern.trim() || undefined, ...spec };
+};
 
 /** Whether saving d over the template t would change it: what the button "update" offers. */
 export function draftDiffers(d: Draft, t: Template): boolean {

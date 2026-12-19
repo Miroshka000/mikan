@@ -243,7 +243,9 @@ func clientInput(ctx context.Context, q *db.Queries, t db.Tariff, contact string
 	if spec.TermDays != nil {
 		in.TermDays = sql.NullInt64{Int64: *spec.TermDays, Valid: true}
 	}
-	if in.StartsOnConnect == nil {
+	if spec.ExpiresAt != nil {
+		in.StartsOnConnect = nil
+	} else if in.StartsOnConnect == nil {
 		wait := false
 		if t.ID != 0 {
 			tl, err := LoadTariffLifecycle(ctx, q, t.ID)

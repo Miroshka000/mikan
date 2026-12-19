@@ -27,7 +27,7 @@ import { NodeTrafficDrawer } from "./node-traffic";
 import { WarpDrawer } from "./node-warp";
 import { BalanceGroups } from "./nodes-balance";
 import { NodesBulkBar } from "./nodes/bulk-bar";
-import { toggleNodeSelection } from "./nodes/bulk-model";
+import { MAX_BULK_NODES, toggleNodeSelection } from "./nodes/bulk-model";
 import { NodeCard, updatable, updating, type NodeAction } from "./nodes/card";
 import { AddNodeDrawer, EditNodeDrawer, KeyDrawer, type Joined } from "./nodes/drawers";
 import { NodeOrderPanel } from "./nodes/order-panel";
@@ -153,6 +153,7 @@ export function NodesPage() {
         allCount={list.shown.nodes.length}
         onSelectAll={list.selectAllNodes}
         clear={list.clearNodes}
+        clearIds={list.clearNodeIds}
       />
     </>
   );
@@ -234,6 +235,13 @@ function useListState(nodeList: Node[] | undefined, inboundList: Inbound[] | und
   const chosenNodes = useMemo(() => shown.nodes.filter((n) => selectedNodes.has(n.id)), [shown.nodes, selectedNodes]);
   const clear = useCallback(() => setSelected(new Set()), []);
   const clearNodes = useCallback(() => setSelectedNodes(new Set()), []);
+  const clearNodeIds = useCallback((ids: readonly number[]) => {
+    setSelectedNodes((s) => {
+      const next = new Set(s);
+      for (const id of ids) next.delete(id);
+      return next;
+    });
+  }, []);
   const pick = useCallback((id: number) => {
     setSelectedNodes(new Set());
     setSelected((s) => toggled(s, id));
@@ -244,14 +252,14 @@ function useListState(nodeList: Node[] | undefined, inboundList: Inbound[] | und
   }, []);
   const selectAllNodes = useCallback(() => {
     setSelected(new Set());
-    setSelectedNodes(new Set(shown.nodes.map((n) => n.id)));
+    setSelectedNodes(new Set(shown.nodes.slice(0, MAX_BULK_NODES).map((n) => n.id)));
   }, [shown.nodes]);
   const filterBy = (v: string) => {
     setTag(v);
     clear();
     clearNodes();
   };
-  return { byNode, items, filter, shown, chosen, chosenNodes, selected, selectedNodes, pick, pickNode, selectAllNodes, clear, clearNodes, filterBy };
+  return { byNode, items, filter, shown, chosen, chosenNodes, selected, selectedNodes, pick, pickNode, selectAllNodes, clear, clearNodes, clearNodeIds, filterBy };
 }
 
 function PageActions({

@@ -3,15 +3,29 @@ import { useSyncExternalStore } from "react";
 
 export function createStorageStore<T>(key: string, fallback: T, normalize: (raw: unknown) => T) {
   let cached: T | null = null;
+  let lastRaw: string | null | undefined = undefined;
   const listeners = new Set<() => void>();
 
-  const read = (): T => {
+  const readRaw = (): string | null => {
     try {
-      const raw = localStorage.getItem(key);
+      return localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  };
+
+  const parseRaw = (raw: string | null): T => {
+    try {
       return raw ? normalize(JSON.parse(raw)) : normalize(null);
     } catch {
       return normalize(null);
     }
+  };
+
+  const read = (): T => {
+    const raw = readRaw();
+    lastRaw = raw;
+    return parseRaw(raw);
   };
 
   const emit = () => {
@@ -27,8 +41,14 @@ export function createStorageStore<T>(key: string, fallback: T, normalize: (raw:
     const norm = normalize(next);
     cached = norm;
     try {
-      if (remove) localStorage.removeItem(key);
-      else localStorage.setItem(key, JSON.stringify(norm));
+      if (remove) {
+        localStorage.removeItem(key);
+        lastRaw = null;
+      } else {
+        const serialized = JSON.stringify(norm);
+        localStorage.setItem(key, serialized);
+        lastRaw = serialized;
+      }
     } catch {
       // private mode or storage quota
     }
@@ -39,6 +59,13 @@ export function createStorageStore<T>(key: string, fallback: T, normalize: (raw:
   const reset = (): T => set(fallback, true);
 
   const subscribe = (cb: () => void): (() => void) => {
+    if (listeners.size === 0) {
+      const raw = readRaw();
+      if (raw !== lastRaw) {
+        lastRaw = raw;
+        cached = parseRaw(raw);
+      }
+    }
     listeners.add(cb);
     const onStorage = (e: StorageEvent) => {
       if (e.key === key) {
@@ -60,6 +87,7 @@ export function createStorageStore<T>(key: string, fallback: T, normalize: (raw:
     use: (): T => useSyncExternalStore(subscribe, get, () => fallback),
     reloadForTest: () => {
       cached = null;
+      lastRaw = undefined;
     },
   };
 }

@@ -140,17 +140,34 @@ export function formatClock(d: Date): string {
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
-/** The local date and time (minute precision) of iso as an <input type="datetime-local"> value. */
+/** The date and time (minute precision) of iso in the selected timezone (or browser local) as an <input type="datetime-local"> value. */
 export function inputDateTime(iso: string): string {
   const d = new Date(iso);
+  const { timeZone } = getDisplayPrefs();
+  if (timeZone) {
+    const p = zonedParts(d, timeZone);
+    return `${p.y}-${p.m}-${p.day}T${p.h}:${p.min}`;
+  }
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
-/** An <input type="datetime-local"> value converted from browser local time to ISO UTC. */
+/** An <input type="datetime-local"> value converted from the selected timezone (or browser local) to ISO UTC. */
 export function fromInputDateTime(val: string): string {
   const [datePart, timePart = "00:00"] = val.split("T");
   const [y, m, d] = datePart!.split("-").map(Number);
   const [hh, mm] = timePart.split(":").map(Number);
+  const { timeZone } = getDisplayPrefs();
+  if (timeZone) {
+    const targetMs = Date.UTC(y!, m! - 1, d!, hh ?? 0, mm ?? 0, 0);
+    let guess = targetMs;
+    for (let i = 0; i < 2; i++) {
+      const p = zonedParts(new Date(guess), timeZone);
+      const seenMs = Date.UTC(Number(p.y), Number(p.m) - 1, Number(p.day), Number(p.h), Number(p.min), 0);
+      guess += targetMs - seenMs;
+    }
+    const dt = new Date(guess);
+    return dt.getUTCFullYear() >= 10000 ? "9999-12-31T23:59:59.000Z" : dt.toISOString();
+  }
   const dt = new Date(y!, m! - 1, d!, hh ?? 0, mm ?? 0, 0);
   if (dt.getUTCFullYear() >= 10000) {
     return "9999-12-31T23:59:59.000Z";

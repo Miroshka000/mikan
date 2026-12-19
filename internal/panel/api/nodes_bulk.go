@@ -81,40 +81,36 @@ func (h *handlers) bulkNodes(ctx context.Context, in *bulkNodesInput) (*bulkNode
 }
 
 func (h *handlers) bulkToggleNodes(ctx context.Context, ids []int64, enable bool) ([]BulkNodeResult, error) {
-	nodes, err := h.d.Store.Q.ListNodes(ctx)
-	if err != nil {
-		return nil, err
-	}
-	exists := make(map[int64]struct{}, len(nodes))
-	for _, n := range nodes {
-		exists[n.ID] = struct{}{}
-	}
-	found := make([]int64, 0, len(ids))
-	results := make([]BulkNodeResult, len(ids))
-	for i, id := range ids {
-		if _, ok := exists[id]; !ok {
-			results[i] = BulkNodeResult{NodeID: id, Error: "not_found"}
-			continue
-		}
-		found = append(found, id)
-		results[i] = BulkNodeResult{NodeID: id, OK: true}
-	}
-	if len(found) == 0 {
-		return results, nil
-	}
-	err = h.d.Store.Tx(ctx, func(q *db.Queries) error {
-		_, err := q.SetNodesEnabled(ctx, db.SetNodesEnabledParams{
+	updated := make(map[int64]struct{}, len(ids))
+	err := h.d.Store.Tx(ctx, func(q *db.Queries) error {
+		got, err := q.SetNodesEnabled(ctx, db.SetNodesEnabledParams{
 			Enabled:   domain.Flag(enable),
 			UpdatedAt: h.d.Now().Unix(),
-			Ids:       found,
+			Ids:       ids,
 		})
-		return err
+		if err != nil {
+			return err
+		}
+		for _, id := range got {
+			updated[id] = struct{}{}
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	h.nodesChanged()
-	h.d.Changes.SlotsChanged()
+	results := make([]BulkNodeResult, len(ids))
+	for i, id := range ids {
+		if _, ok := updated[id]; ok {
+			results[i] = BulkNodeResult{NodeID: id, OK: true}
+		} else {
+			results[i] = BulkNodeResult{NodeID: id, Error: "not_found"}
+		}
+	}
+	if len(updated) > 0 {
+		h.nodesChanged()
+		h.d.Changes.SlotsChanged()
+	}
 	return results, nil
 }
 
