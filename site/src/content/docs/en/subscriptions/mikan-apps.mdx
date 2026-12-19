@@ -7,7 +7,9 @@ description: "What the panel gives its own apps Mikan and Kabosu: the Citrus pro
 The special mode of the Mikan and Kabosu apps and their API appeared in 0.5.3.0.
 :::
 
-Mikan (Android) and Kabosu (desktop) are mikan's own apps on the Citrus core. Each of their requests to the panel, the subscription fetch included, carries the `X-Mikan-App` header with the app's name and version. By it the panel knows its own apps and answers them so:
+Mikan (Android) and Kabosu (desktop) are our own apps on the Citrus core. They work with the panel more closely than any other app: below is what they get, and at the end of the page, the API for app developers.
+
+Each of their requests to the panel, the subscription fetch included, carries the `X-Mikan-App` header with the app's name and version. By it the panel knows its own apps and answers them so:
 
 - a profile with every protocol Citrus runs;
 - the client's term, traffic, plan, devices and balance, and a renewal button that leads to where the panel sells;
@@ -22,7 +24,7 @@ An app that sends no `X-Mikan-App` gets the subscription as before.
 
 ### The Citrus protocols
 
-The panel counts a subscription fetch with a valid `X-Mikan-App` from an app on mihomo as one from a mihomo 1.19.32 or newer core, whatever `User-Agent` says: every Citrus release is built on that version. Without the header Kabosu, whose `User-Agent` has no core version, and Mikan, which sends `mihomo Mikan/<version>` when it does not know its core's version, would get no Hysteria2 with Gecko, no XHTTP with the GET uplink and none of the protocols the panel gives only a core of a known version: Mieru, Sudoku, TrustTunnel and ShadowQUIC. What Clash apps get is in [the presets table](/mikan/en/protocols/presets/#who-gets-what).
+The panel counts a subscription fetch with a valid `X-Mikan-App` from an app on mihomo as one from a mihomo 1.19.32 or newer core, whatever `User-Agent` says: every Citrus release is built on that version. Without the header, some protocols would not reach them. Kabosu's `User-Agent` has no core version, and Mikan sends `mihomo Mikan/<version>` when it does not know its core's version. They would then get no Hysteria2 with Gecko, no XHTTP with the GET uplink and none of the protocols the panel gives only a core of a known version: Mieru, Sudoku, TrustTunnel and ShadowQUIC. What Clash apps get is in [the presets table](/mikan/en/protocols/presets/#who-gets-what).
 
 REALITY with the post-quantum key exchange needs nothing to turn on: the panel writes `support-x25519mlkem768` for apps on mihomo, and Citrus offers X25519MLKEM768 by default.
 
