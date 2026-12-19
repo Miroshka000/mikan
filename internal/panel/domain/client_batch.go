@@ -28,7 +28,7 @@ const maxTakenShown = 5
 // waits for the first connection (nil: as the tariff says), the folder and the group (nil:
 // none of its own, the tariff's group), the labels and the note.
 type ClientSpec struct {
-	TariffID        int64 // 0: no tariff (custom limits and term directly)
+	TariffID        int64  // 0: no tariff (custom limits and term directly)
 	TrafficLimit    *int64 // bytes a period
 	DeviceLimit     *int64
 	DeviceMode      *string

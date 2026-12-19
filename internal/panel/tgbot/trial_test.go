@@ -25,9 +25,9 @@ type testerBackend struct {
 	shop Shop
 }
 
-func (b testerBackend) Shop() Shop                            { return b.shop }
-func (b testerBackend) MiniAppURL(context.Context) string     { return "" }
-func (b testerBackend) SupportURL(context.Context) string     { return "" }
+func (b testerBackend) Shop() Shop                        { return b.shop }
+func (b testerBackend) MiniAppURL(context.Context) string { return "" }
+func (b testerBackend) SupportURL(context.Context) string { return "" }
 
 type testerShop struct {
 	Shop
