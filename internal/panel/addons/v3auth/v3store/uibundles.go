@@ -2,7 +2,9 @@ package v3store
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -88,6 +90,9 @@ func (s *UIBundles) Have(ctx context.Context, iid, bundle string) (bool, error) 
 // written anew when it is there already, from another bundle or a Save before: its time is
 // then the write's, and the sweep of the files leaves it its hour.
 func (s *UIBundles) Save(ctx context.Context, iid string, b *uibundle.Bundle) error {
+	if err := checkContents(b.Files); err != nil {
+		return fmt.Errorf("v3store: bundle %s of %q: %w", b.SHA256, iid, err)
+	}
 	if err := s.writeFiles(b.Files); err != nil {
 		return fmt.Errorf("v3store: write the files of bundle %s of %q: %w", b.SHA256, iid, err)
 	}
@@ -104,6 +109,19 @@ func (s *UIBundles) Save(ctx context.Context, iid string, b *uibundle.Bundle) er
 	})
 	if err != nil {
 		return fmt.Errorf("v3store: index bundle %s of %q: %w", b.SHA256, iid, err)
+	}
+	return nil
+}
+
+// checkContents holds each of files to the sha256 of its data before any is written: the
+// name of its file on disk. A file named by another sum would land outside the folder or
+// over the contents of another, which the bundles of every installation share.
+func checkContents(files []uibundle.File) error {
+	for _, f := range files {
+		sum := sha256.Sum256(f.Data)
+		if hex.EncodeToString(sum[:]) != f.SHA256 {
+			return fmt.Errorf("file %q: %q is not the sha256 of its contents", f.Path, f.SHA256)
+		}
 	}
 	return nil
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -100,6 +101,32 @@ func TestUIBundlesSaveHaveFile(t *testing.T) {
 	slices.Sort(want)
 	if !slices.Equal(names, want) {
 		t.Fatalf("on disk: %v, want the three contents by their sha256", names)
+	}
+}
+
+// Save names a file on disk by the sha256 of its contents alone: a bundle with a file whose
+// SHA256 is not that of its data, another file's or a path, is refused before anything is
+// written, on disk or in the index. Files on disk are shared by every bundle of their contents.
+func TestUIBundlesSaveChecksEachFilesSHA256(t *testing.T) {
+	st := openStore(t)
+	addInstall(t, st, "subs", 3)
+	s, dir := openUIBundles(t, st)
+	for name, sum := range map[string]string{
+		"another file's": sha256Hex([]byte("<p>shop</p>")),
+		"a path out":     "../" + sha256Hex([]byte("app();")),
+		"none":           "",
+	} {
+		b := testBundle(1, map[string]string{"index.html": "<p>subs</p>", "app.js": "app();"})
+		b.Files[0].SHA256 = sum
+		if err := s.Save(context.Background(), "subs", b); err == nil {
+			t.Errorf("%s: saved", name)
+		}
+	}
+	if _, err := os.Stat(filepath.Dir(dir)); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the folders of the bundles: %v, want none made", err)
+	}
+	if n := countRows(t, st, `SELECT (SELECT count(*) FROM addon_ui_bundles) + (SELECT count(*) FROM addon_ui_files)`); n != 0 {
+		t.Errorf("%d rows of the index", n)
 	}
 }
 
@@ -217,6 +244,45 @@ func TestSweepFilesDropsWhatNoBundleRefersTo(t *testing.T) {
 	missing, _ := openUIBundles(t, st)
 	if err := missing.SweepFiles(context.Background()); err != nil {
 		t.Fatalf("no folder yet: %v", err)
+	}
+}
+
+// The sweeps keep what a bundle holds: a file another installation's bundle refers to stays
+// when the bundle of the first one goes, its hour long past, and a grant keeps the bundles of
+// both its slots, the running build's and the next one's, approved but not yet running.
+func TestSweepsKeepWhatABundleHolds(t *testing.T) {
+	st := openStore(t)
+	addInstall(t, st, "subs", 3)
+	addInstall(t, st, "shop", 3)
+	addGrant(t, st, "shop", nil)
+	s, dir := openUIBundles(t, st)
+	gone := testBundle(1, map[string]string{"index.html": "<p>subs</p>", "app.js": "shared();"})
+	current := testBundle(2, map[string]string{"index.html": "<p>shop</p>", "lib.js": "shared();"})
+	next := testBundle(3, map[string]string{"index.html": "<p>shop, next</p>"})
+	save(t, s, "subs", gone)
+	save(t, s, "shop", current)
+	save(t, s, "shop", next)
+	exec(t, st, `UPDATE addon_grants_v3 SET ui_bundle = $1 WHERE iid = 'shop'`, current.SHA256)
+	exec(t, st, `INSERT INTO addon_grants_v3 (iid, slot, rev, state, digest, manifest_sha256, consent_sha256, approved_at, ui_bundle)
+		SELECT iid, 'next', rev + 1, state, 'sha256:next', manifest_sha256, consent_sha256, approved_at, $1 FROM addon_grants_v3 WHERE iid = 'shop'`, next.SHA256)
+	hour := time.Now().Add(-uiFileKeep - time.Minute)
+	for _, name := range dirNames(t, dir) {
+		if err := os.Chtimes(filepath.Join(dir, name), hour, hour); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := Sweep(context.Background(), st.Q, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SweepFiles(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if have(t, s, "subs", gone.SHA256) || !have(t, s, "shop", current.SHA256) || !have(t, s, "shop", next.SHA256) {
+		t.Fatal("want the bundles of both slots of shop's grant alone, every file of them on disk")
+	}
+	if _, err := os.Stat(filepath.Join(dir, sha256Hex([]byte("<p>subs</p>")))); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the file of the swept bundle alone: %v, want it gone", err)
 	}
 }
 
