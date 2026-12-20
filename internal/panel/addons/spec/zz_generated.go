@@ -653,7 +653,7 @@ var Scopes = map[string]Scope{
 		Consent:    Text{Ru: "Получать ссылку подписки в текстах уведомлений, которые доставляет аддон: с ней можно подключиться вместо подписчика", En: "Receive the subscription link inside notifications the add-on delivers: anyone holding it can connect as the subscriber"}},
 	"org:write": {Name: "org:write", Phase: "1", Resource: "org", Tiers: []Tier{TierCore, TierOfficial, TierVerified, TierCommunity, TierLocal}, DevMode: false, Exclusive: false,
 		Objects: nil, DefaultObjects: "", BaseFields: FieldPublic, OptionalFields: nil,
-		Danger: ScopeDanger{Base: DangerCrit, Objects: nil, Fields: nil, Tiers: nil, Combos: nil},
+		Danger: ScopeDanger{Base: DangerCrit, Objects: nil, Fields: nil, Tiers: nil, Combos: []string{"K2"}},
 		Limits: []ScopeLimit{
 			{Name: "changes_per_day", Default: Amount{N: 0, Set: true}, Max: Amount{N: 1000, Set: true}, Tiers: nil}},
 		TierLimits: nil,
@@ -836,7 +836,7 @@ var Combos = []Combo{
 	{ID: "K2",
 		When: []Condition{
 			{On: ConditionPermission, Scope: "", ObjectsAny: []Selector{SelectorSegment}, FieldsAny: nil, PredicateUsesSelfWritable: true}},
-		SelfWritable: map[string][]string{"users:annotate": {"x.<ns>.*"}, "users:write": {"tags", "folder"}},
+		SelfWritable: map[string][]string{"org:write": {"group"}, "users:annotate": {"x.<ns>.*"}, "users:write": {"tags", "folder"}},
 		Then:         ComboEffect{TreatObjectsAs: SelectorAll}},
 	{ID: "K3",
 		When: []Condition{
