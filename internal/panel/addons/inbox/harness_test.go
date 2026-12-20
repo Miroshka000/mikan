@@ -187,6 +187,25 @@ func (h *harness) pollWith(ctx context.Context, req PollRequest) <-chan polled {
 	return out
 }
 
+// pollRecovering runs the poll req in its own goroutine as net/http runs a handler: a panic ends
+// the request, and the server goes on. The channel holds what the poll panicked with, nil when
+// it ended without a panic.
+func (h *harness) pollRecovering(ctx context.Context, req PollRequest) <-chan any {
+	out := make(chan any, 1)
+	go func() {
+		defer func() { out <- recover() }()
+		_, _ = h.d.Poll(ctx, req)
+	}()
+	return out
+}
+
+// pollRequest is a poll of lanes by the test's installation, whose credential its middleware
+// read just now, that may wait the longest.
+func (h *harness) pollRequest(lanes ...string) PollRequest {
+	return PollRequest{Grantee: h.g, ReadAt: h.clock.Now(), Credential: testCredential, Lanes: lanes,
+		Max: spec.InboxPollMaxItems, Wait: millis(spec.InboxPollWaitMaxMS)}
+}
+
 // pollNow is a poll of the test's installation that does not wait: it takes what lanes hold,
 // and leaves them live for liveWindow.
 func (h *harness) pollNow(t *testing.T, lanes ...string) []Item {

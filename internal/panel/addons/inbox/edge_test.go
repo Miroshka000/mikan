@@ -3,11 +3,14 @@ package inbox
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
+
+	"mikan/internal/panel/addons/spec"
 )
 
 func TestSystemClockRunsAndStopsItsTimers(t *testing.T) {
@@ -222,4 +225,80 @@ func TestWakesDuringTheReadAreSpentByTheLookThatFollows(t *testing.T) {
 			t.Fatalf("got %+v after %d reads, want the event after 2", got, h.grantees.count())
 		}
 	})
+}
+
+// A panic of Grantees or of a source, which net/http recovers as it does any handler's, ends the
+// poll as an error does: what it took from memory goes to the next poll, it no longer counts
+// among the installation's polls, and it keeps no lane live.
+func TestAPanicOfASourceOrGranteesCountsThePollOut(t *testing.T) {
+	for name, panicking := range map[string]panickingPoll{
+		"a source's Take":                takePanics,
+		"the read after a wake":          readAfterAWakePanics,
+		"the first read of a stale poll": staleReadPanics,
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := newHarness(t)
+				h.pollNow(t, laneInteractive, lanePayments) // the lanes are live: a call waits for the next poll
+				for i := range spec.InboxPendingPollsMax {
+					id := fmt.Sprintf("call_%d", i+1)
+					c, p := panicking(t, h, request(id, "ui.rpc", 0))
+					if p == nil {
+						t.Fatal("the poll did not panic")
+					}
+					items := h.pollNow(t, laneInteractive)
+					lease := leaseOf(t, items)
+					if got := items[0].ID.String(); got != id {
+						t.Fatalf("the next poll got %s, want %s", got, id)
+					}
+					h.answer(t, lease, `{}`)
+					if got := ended(t, c); got.err != nil {
+						t.Fatalf("call %s: %v", id, got.err)
+					}
+				}
+				h.clock.Advance(liveWindow)
+				if h.d.Live(testIID, laneInteractive) || h.d.Live(testIID, lanePayments) {
+					t.Fatal("a lane is live past liveWindow after the last poll that answered")
+				}
+				h.pollNow(t, laneInteractive, lanePayments) // no 429: the polls that panicked hold no place
+			})
+		})
+	}
+}
+
+// panickingPoll calls r, and a poll of the test's installation panics on its way. It returns the
+// call, which waits for the next poll, and what the poll panicked with.
+type panickingPoll func(t *testing.T, h *harness, r Request) (<-chan called, any)
+
+// bug panics as a bug of Grantees or of a source would.
+func bug() { panic("inbox test: a bug of Grantees or of a source") }
+
+// takePanics queues r, which the poll takes from memory before the source of the lane after it
+// panics.
+func takePanics(t *testing.T, h *harness, r Request) (<-chan called, any) {
+	c := h.queue(t, r)
+	h.events.hook(bug)
+	defer h.events.hook(nil)
+	return c, ended(t, h.pollRecovering(t.Context(), h.pollRequest(laneInteractive, lanePayments, laneEvents)))
+}
+
+// readAfterAWakePanics wakes a waiting poll with r, and the poll's read of its credential panics.
+func readAfterAWakePanics(t *testing.T, h *harness, r Request) (<-chan called, any) {
+	p := h.pollRecovering(t.Context(), h.pollRequest(laneInteractive, lanePayments))
+	pending(t, p)
+	h.grantees.hook(bug)
+	defer h.grantees.hook(nil)
+	c := h.call(t.Context(), r)
+	return c, ended(t, p)
+}
+
+// staleReadPanics queues r, and a poll whose credential its middleware read long ago panics as
+// it reads it again.
+func staleReadPanics(t *testing.T, h *harness, r Request) (<-chan called, any) {
+	c := h.queue(t, r)
+	h.grantees.hook(bug)
+	defer h.grantees.hook(nil)
+	req := h.pollRequest(laneInteractive, lanePayments)
+	req.ReadAt = time.Time{}
+	return c, ended(t, h.pollRecovering(t.Context(), req))
 }
