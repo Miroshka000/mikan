@@ -109,7 +109,7 @@ func TestRevokedPollTakesNothing(t *testing.T) {
 		h := newHarness(t)
 		h.pollNow(t, laneInteractive)
 		h.queue(t, request("call_1", "ui.rpc", 0))
-		w := newWaiter(testIID, []string{laneInteractive})
+		w := newWaiter(testIID, []string{laneInteractive}, nil)
 		w.revoked = true
 		if calls := h.d.take(w, laneInteractive, 8); len(calls) != 0 {
 			t.Fatalf("a revoked poll took %d items", len(calls))

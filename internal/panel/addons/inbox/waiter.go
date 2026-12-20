@@ -19,10 +19,13 @@ type waiter struct {
 	// revoked: Revoke took the poll out. It no longer counts for the liveness of its lanes and
 	// hands out nothing.
 	revoked bool
+	// stop ends the poll's context, with errPollOver: Close calls it, and Revoke for a poll
+	// that is not waiting.
+	stop context.CancelCauseFunc
 }
 
-func newWaiter(iid string, lanes []string) *waiter {
-	return &waiter{iid: iid, lanes: lanes, wake: make(chan struct{}, 1)}
+func newWaiter(iid string, lanes []string, stop context.CancelCauseFunc) *waiter {
+	return &waiter{iid: iid, lanes: lanes, wake: make(chan struct{}, 1), stop: stop}
 }
 
 // signal wakes w, or makes its next wait end at once, and w stops counting as waiting, so
@@ -118,14 +121,13 @@ type waitEnd int
 const (
 	woken     waitEnd = iota // a lane may have something, or the poll was revoked
 	timedOut                 // wait_ms is over
-	cancelled                // the request ended
-	closing                  // the panel stops
+	cancelled                // the poll's context ended: its request, Revoke or Close ended it
 )
 
-// wait blocks the poll until one of its lanes may have an item, until expired is closed, ctx
-// ends or the dispatcher closes. A Revoke or Close that came while the poll was not waiting
-// ends the wait at once all the same: the signal Revoke leaves stays in wake, d.done stays
-// closed.
+// wait blocks the poll until one of its lanes may have an item, until expired is closed or ctx,
+// the poll's context, ends. A Revoke or Close that came while the poll was not waiting ends the
+// wait at once all the same: the signal Revoke leaves stays in wake, and a context ended stays
+// ended.
 func (d *Dispatcher) wait(ctx context.Context, w *waiter, expired <-chan struct{}) waitEnd {
 	if !d.park(w) {
 		return woken
@@ -138,8 +140,6 @@ func (d *Dispatcher) wait(ctx context.Context, w *waiter, expired <-chan struct{
 		return timedOut
 	case <-ctx.Done():
 		return cancelled
-	case <-d.done:
-		return closing
 	}
 }
 

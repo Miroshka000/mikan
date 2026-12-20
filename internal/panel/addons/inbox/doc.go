@@ -57,8 +57,11 @@
 // the installation, drops its leases, ends the liveness of its lanes and wakes its polls: a
 // woken poll hands out nothing and answers the refusal its credential gets now. Close, when the
 // panel stops, ends every poll at once with no items and fails every caller, so the addon
-// listener shuts down without waiting out the long polls. A source is not asked for a poll
-// that is over; what it gave one that ended while it looked comes again when its lease ends.
+// listener shuts down without waiting out the long polls. A poll reads its credential and looks
+// at its sources with a context of its own, which Close ends, and Revoke for a poll that is not
+// waiting: a read or a look that waits on the database does not hold the poll, which answers no
+// items at once. A source is not asked for a poll that is over; what it gave one that ended
+// while it looked comes again when its lease ends.
 //
 // There is no database and no HTTP here: the operations of the addon API are the API
 // package's, and the events lane and the control items the panel derives from its database

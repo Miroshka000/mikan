@@ -42,14 +42,23 @@ type fakeGrantees struct {
 	err    error
 	reads  int
 	onRead func() // runs as a read starts
+	hangs  bool   // a read waits until its context ends
 }
 
-func (f *fakeGrantees) Grantee(_ context.Context, c Credential) (Grantee, error) {
+func (f *fakeGrantees) Grantee(ctx context.Context, c Credential) (Grantee, error) {
+	// A read with an ended context fails at once, as one of the database does.
+	if err := ctx.Err(); err != nil {
+		return Grantee{}, err
+	}
 	f.mu.Lock()
-	hook := f.onRead
+	hook, hangs := f.onRead, f.hangs
 	f.mu.Unlock()
 	if hook != nil {
 		hook()
+	}
+	if hangs {
+		<-ctx.Done()
+		return Grantee{}, ctx.Err()
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -73,6 +82,14 @@ func (f *fakeGrantees) hook(fn func()) {
 	f.onRead = fn
 }
 
+// hang makes every read from now on wait until its context ends, as one of a database that does
+// not answer.
+func (f *fakeGrantees) hang() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.hangs = true
+}
+
 func (f *fakeGrantees) count() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -88,14 +105,19 @@ type fakeSource struct {
 	lastRoom int
 	leases   map[string]time.Duration // what Extend leaves of a lease it knows
 	onTake   func()                   // runs as Take starts
+	hangs    bool                     // Take waits until its context ends
 }
 
-func (s *fakeSource) Take(_ context.Context, _ Grantee, room int) ([]Item, error) {
+func (s *fakeSource) Take(ctx context.Context, _ Grantee, room int) ([]Item, error) {
 	s.mu.Lock()
-	hook := s.onTake
+	hook, hangs := s.onTake, s.hangs
 	s.mu.Unlock()
 	if hook != nil {
 		hook()
+	}
+	if hangs {
+		<-ctx.Done()
+		return nil, ctx.Err()
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -136,6 +158,14 @@ func (s *fakeSource) hook(f func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.onTake = f
+}
+
+// hang makes every Take from now on wait until its context ends, as a database that does not
+// answer.
+func (s *fakeSource) hang() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.hangs = true
 }
 
 func (s *fakeSource) stats() (takes, lastRoom int) {
