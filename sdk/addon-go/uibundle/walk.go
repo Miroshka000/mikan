@@ -16,8 +16,6 @@ const (
 	blockSize = 512
 	// endOfArchive are the bytes of the two zero blocks that end a tar.
 	endOfArchive = 2 * blockSize
-	// paxPath is the PAX record of an entry's name.
-	paxPath = "path"
 )
 
 // sparseRecords start the PAX records of sparse files in GNU's, star's and Solaris' forms: the
@@ -122,9 +120,9 @@ func entryKind(h *tar.Header) (dir bool, err error) {
 }
 
 // checkHeaders holds entry h to the one reading every tar reader makes of it: header blocks
-// of ustar or PAX alone, at most one PAX header and no GNU long name (headerScan), and a PAX
-// record path that is the name archive/tar reads. The one it does not read is an empty path:
-// archive/tar keeps the header's name then, Python's tarfile takes none.
+// of ustar or PAX alone, at most one PAX header, no GNU long name and no old type
+// (headerScan), no link name, and PAX records as POSIX writes them, each with a value and a
+// size of decimal digits alone. A PAX record path is then the name every reader reads.
 func (w *walker) checkHeaders(h *tar.Header) error {
 	scan := &w.s.headers
 	switch {
@@ -132,9 +130,13 @@ func (w *walker) checkHeaders(h *tar.Header) error {
 		return entryRefusal(h.Name, scan.fault)
 	case scan.end != w.s.n:
 		return entryRefusal(h.Name, "its headers could not be followed block by block")
+	case h.Linkname != "":
+		return entryRefusal(h.Name, "a link name, by a PAX record linkpath or in its header: bsdtar unpacks a file of one as a hard link to the target and writes the file's data there")
+	case paxRecordsSize(h.PAXRecords) != scan.records:
+		return entryRefusal(h.Name, `its PAX records are not written as POSIX has them, each key once and each length in decimal digits alone: archive/tar reads "+16 path=app.js" as a path, the other readers drop the record`)
 	}
-	if path, ok := h.PAXRecords[paxPath]; ok && path != h.Name {
-		return entryRefusal(h.Name, "its PAX record path is not its name: tar readers differ on which one names it")
+	if reason := paxRecordsFault(h.PAXRecords); reason != "" {
+		return entryRefusal(h.Name, reason)
 	}
 	return nil
 }

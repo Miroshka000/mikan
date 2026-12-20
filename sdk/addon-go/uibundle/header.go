@@ -23,20 +23,27 @@ const (
 	starTrailer = "tar\x00"
 )
 
+// typeOldRegular is the type of a regular file of a tar older than ustar, which ustar keeps:
+// archive/tar reads it as a file or a directory by the entry's name, a PAX path included,
+// before the walk sees the entry, so only the block tells it.
+const typeOldRegular = '\x00'
+
 // headerScan follows in the tar stream the header blocks archive/tar reads for one entry: the
 // PAX headers that describe it, then its own header. archive/tar keeps those blocks to itself
 // and reads more than a bundle may hold, where tar readers differ: which of two PAX headers
-// before an entry names it, or of a PAX record path and a GNU long name. An archive the panel
-// took could then unpack to other files for a reviewer. So every block must be ustar or PAX,
-// and an entry has at most one PAX header and no GNU long name or link name.
+// before an entry names it, or of a PAX record path and a GNU long name, and whether a file
+// of the old type is a directory. An archive the panel took could then unpack to other files
+// for a reviewer. So every block must be ustar or PAX, an entry has at most one PAX header
+// and no GNU long name or link name, and its own header is of no old type.
 type headerScan struct {
 	// next is where in the stream the block being read starts.
 	next  int64
 	block [blockSize]byte
 	// fill is how much of the block the stream has read.
 	fill int
-	// pax counts the PAX headers of the entry.
-	pax int
+	// pax counts the PAX headers of the entry, records is the size of its records.
+	pax     int
+	records int64
 	// end is where the entry's own header ends, 0 until the stream has read it.
 	end int64
 	// fault is the first rule a block broke, for the author.
@@ -79,11 +86,14 @@ func (h *headerScan) inspect() {
 		case !ok:
 			h.fault = "the size of its PAX header is no octal number within the bounds of the stream"
 		default:
+			h.records = size
 			h.next += blockSize + size + blockPadding(size)
 			h.fill = 0
 		}
 	case tar.TypeGNULongName, tar.TypeGNULongLink:
 		h.fault = "a GNU long name or link name, of GNU tar's own format: only ustar or PAX is taken, as GNU tar writes with --format=pax"
+	case typeOldRegular:
+		h.fault = `the old type '\0' of a tar older than ustar: Python's tarfile takes the header's name that ends with "/" for a directory whatever PAX path renames it, so only the type '0' of a file is taken`
 	default:
 		h.end = h.next + blockSize
 	}

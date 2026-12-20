@@ -92,8 +92,12 @@ func rawHeader(name string, typ byte, size int64, gnu bool) []byte {
 	return b
 }
 
-// unameField is where a ustar header names the file's owner, in 32 bytes.
-const unameField = 265
+// Where a ustar header holds the link name, in 100 bytes, and the file's owner, in 32: fields
+// a test fills as another writer would.
+const (
+	linknameField = 157
+	unameField    = 265
+)
 
 // with is header b with value written at offset at: a field another writer fills otherwise.
 func with(b []byte, at int, value string) []byte {
@@ -103,7 +107,12 @@ func with(b []byte, at int, value string) []byte {
 
 // paxHeader is a PAX header block ('x') named for name and its records kv.
 func paxHeader(name string, kv ...string) []byte {
-	records := paxRecords(kv...)
+	return paxData(name, paxRecords(kv...))
+}
+
+// paxData is a PAX header block ('x') named for name with records written as they come, not
+// necessarily as POSIX has them.
+func paxData(name string, records []byte) []byte {
 	return append(sealed(rawHeader("PaxHeaders/"+name, tar.TypeXHeader, int64(len(records)), false)), padded(records)...)
 }
 

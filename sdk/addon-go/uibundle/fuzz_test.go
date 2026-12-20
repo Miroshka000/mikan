@@ -26,6 +26,8 @@ func FuzzRead(f *testing.F) {
 		joined(paxHeader("a.js", "path", "a.js"), rawEntry("b.js", "x", "path", Entry)),
 		joined(gnuLong(tar.TypeGNULongName, Entry), rawEntry("b.js", "x", "path", "a.js")),
 		joined(sealed(rawHeader("x/", '\x00', blockSize, false)), rawEntry(Entry, page.body)),
+		joined(rawEntry(Entry, page.body), rawEntry("x.js", "x", "linkpath", Entry, "size", "+1")),
+		joined(rawEntry(Entry, page.body), paxData("x.js", []byte("+16 path=app.js\n")), rawEntry("x.js", "x")),
 	} {
 		f.Add(seed)
 	}

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -186,6 +187,57 @@ func TestReadRefusesAnEntryOfTwoNames(t *testing.T) {
 				t.Errorf("value %q (%s), want the name archive/tar reads", e.Value, e.Reason)
 			}
 		})
+	}
+}
+
+// Every tar reader reads an entry's fields alike, or the bundle is refused by the name
+// archive/tar reads. Readers differ on a link name of a file or a directory, by a PAX record
+// linkpath or the header's field (bsdtar unpacks a file of one as a hard link to the target
+// and writes the file's data there), on a PAX record of no value (archive/tar keeps the
+// header's field, Python's tarfile and bsdtar take an empty one or 0), on a PAX size of more
+// than decimal digits (archive/tar reads +6 as 6, bsdtar as 0), on PAX records not written
+// as POSIX has them (archive/tar takes "+16 path=app.js" as the path, the others drop the
+// record) and on the old type '\x00' (Python's tarfile takes a header's name that ends with
+// "/" for a directory, whatever PAX path renames the entry).
+func TestReadRefusesFieldsReadersDiffer(t *testing.T) {
+	const x, evil = "x.js", "evil()"
+	app := rawEntry("app.js", evil)
+	linked := sealed(with(rawHeader(x, tar.TypeReg, int64(len(evil)), false), linknameField, "app.js"))
+	oldType := func(name string) []byte {
+		return append(sealed(rawHeader(name, '\x00', int64(len(evil)), false)), padded([]byte(evil))...)
+	}
+	// bundle is a bundle of parts after the entry, which keep every other rule.
+	bundle := func(parts ...[]byte) []byte {
+		return joined(append([][]byte{rawEntry(Entry, page.body)}, parts...)...)
+	}
+	for name, c := range map[string]struct {
+		body []byte
+		want string
+	}{
+		"a PAX linkpath":           {bundle(app, rawEntry(x, evil, "linkpath", "app.js")), x},
+		"the header's link name":   {bundle(app, linked, padded([]byte(evil))), x},
+		"a directory's linkpath":   {bundle(paxHeader("assets", "linkpath", Entry), sealed(rawHeader("assets/", tar.TypeDir, 0, false))), "assets/"},
+		"an empty PAX size":        {bundle(rawEntry(x, evil, "size", ""), app), x},
+		"an empty PAX mtime":       {bundle(rawEntry(x, evil, "mtime", "")), x},
+		"a PAX size of +N":         {bundle(rawEntry(x, evil, "size", "+"+strconv.Itoa(len(evil)))), x},
+		"a record's length of +N":  {bundle(paxData(x, []byte("+16 path=app.js\n")), rawEntry(x, evil)), "app.js"},
+		"a PAX key twice":          {bundle(paxData(x, paxRecords("path", x, "path", x)), rawEntry(x, evil)), x},
+		"the old type":             {bundle(oldType(x)), x},
+		"the old type, a PAX path": {bundle(paxHeader(x, "path", x), oldType(x+"/")), x},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if e := refusal(t, c.body); e.Value != c.want {
+				t.Errorf("value %q (%s), want %q", e.Value, e.Reason, c.want)
+			}
+		})
+	}
+	// A size of decimal digits after a zero, which every reader reads alike, and the times
+	// GNU tar writes in PAX are taken.
+	for name, body := range map[string][]byte{
+		"a PAX size of 0N": bundle(rawEntry("app.js", evil, "size", "0"+strconv.Itoa(len(evil)))),
+		"PAX times":        joined(rawEntry(Entry, page.body, "mtime", "1765000000.123456789", "atime", "1765000001.5", "ctime", "1765000002")),
+	} {
+		t.Run(name, func(t *testing.T) { taken(t, body) })
 	}
 }
 
