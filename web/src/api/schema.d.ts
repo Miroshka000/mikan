@@ -13350,11 +13350,10 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description Архив бандла, до 16 МиБ */
+        /** @description Архив бандла до 16 МиБ: tar или tar в gzip. Вид архива панель узнаёт по первым байтам, `Content-Type` не проверяет */
         requestBody: {
             content: {
-                "application/gzip": string;
-                "application/x-tar": string;
+                "application/octet-stream": string;
             };
         };
         responses: {
