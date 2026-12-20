@@ -242,8 +242,9 @@ func TestReadRefusesFieldsReadersDiffer(t *testing.T) {
 }
 
 // Every path keeps the name rules, a directory's without one "/": an absolute path, the
-// segments . and .., an empty segment, a backslash, a letter outside ASCII and a path past
-// PathMax refuse the bundle by the path, a name a PAX record gives too.
+// segments . and .., an empty segment, a backslash, a letter outside ASCII, a segment that
+// ends with a dot, which Windows drops (js./app.js unpacks to js/app.js there), and a path
+// past PathMax refuse the bundle by the path, a name a PAX record gives too.
 func TestReadChecksEveryPath(t *testing.T) {
 	long := strings.Repeat("a", PathMax-len(".js")) + ".js"
 	refused := map[string][]byte{
@@ -263,6 +264,8 @@ func TestReadChecksEveryPath(t *testing.T) {
 		"../evil.js":             joined(rawEntry(Entry, page.body), rawEntry("evil.js", "alert(1)", "path", "../evil.js")),
 		"assets/../../www/x.js":  joined(rawEntry(Entry, page.body), rawEntry("x.js", "", "path", "assets/../../www/x.js")),
 		"x/" + long + "/../a.js": bundleTar(t, page, file("x/"+long+"/../a.js", "")),
+		"js./app.js":             bundleTar(t, page, file("js./app.js", "")),
+		"assets./":               bundleTar(t, page, dir("assets./")),
 	}
 	for want, body := range refused {
 		t.Run(want, func(t *testing.T) {
@@ -286,26 +289,42 @@ func TestReadChecksEveryPath(t *testing.T) {
 	}
 }
 
-// A path comes once: a file twice, a directory twice and a directory and a file of one name
-// refuse the bundle by the path that came again.
+// A path comes once, in any case of its letters, and a file's path is no folder of another
+// path: a file twice, a directory twice, a directory and a file of one name, names equal but
+// for case and a file and a folder of one name, either first, refuse the bundle by the path
+// that came again. macOS and Windows unpack App.js and app.js to one file, and tar readers
+// make a file and a folder of one name the one or the other. A directory's own entry after
+// the paths in it, where some writers put it, and a folder named in two cases are taken.
 func TestReadRefusesRepeats(t *testing.T) {
 	for name, c := range map[string]struct {
 		body []byte
 		want string
 	}{
-		"a file":                 {bundleTar(t, page, file("a.js", "1"), file("a.js", "2")), "a.js"},
-		"the entry":              {bundleTar(t, page, page), Entry},
-		"a directory":            {bundleTar(t, page, dir("assets/"), dir("assets/")), "assets/"},
-		"a directory, bare":      {bundleTar(t, page, dir("assets/"), dir("assets")), "assets"},
-		"a directory then file":  {bundleTar(t, page, dir("assets.js/"), file("assets.js", "")), "assets.js"},
-		"a file then directory":  {bundleTar(t, page, file("assets.js", ""), dir("assets.js/")), "assets.js/"},
-		"a PAX path over a file": {joined(rawEntry(Entry, page.body), rawEntry("b.js", "", "path", Entry)), Entry},
+		"a file":                                {bundleTar(t, page, file("a.js", "1"), file("a.js", "2")), "a.js"},
+		"the entry":                             {bundleTar(t, page, page), Entry},
+		"a directory":                           {bundleTar(t, page, dir("assets/"), dir("assets/")), "assets/"},
+		"a directory, bare":                     {bundleTar(t, page, dir("assets/"), dir("assets")), "assets"},
+		"a directory then file":                 {bundleTar(t, page, dir("assets.js/"), file("assets.js", "")), "assets.js"},
+		"a file then directory":                 {bundleTar(t, page, file("assets.js", ""), dir("assets.js/")), "assets.js/"},
+		"a PAX path over a file":                {joined(rawEntry(Entry, page.body), rawEntry("b.js", "", "path", Entry)), Entry},
+		"a file, then a file under it":          {bundleTar(t, page, file("app.js", "1"), file("app.js/x.js", "2")), "app.js/x.js"},
+		"a file under a name, then the file":    {bundleTar(t, page, file("app.js/x.js", "2"), file("app.js", "1")), "app.js"},
+		"names equal but for case":              {bundleTar(t, page, file("App.js", "1"), file("app.js", "2")), "app.js"},
+		"a directory and a file in other cases": {bundleTar(t, page, dir("Assets.js/"), file("assets.js", "")), "assets.js"},
+		"a file, then a folder in another case": {bundleTar(t, page, file("App.js", "1"), file("app.js/x.js", "2")), "app.js/x.js"},
+		"a folder deep under a file":            {bundleTar(t, page, file("a/b.js", "1"), file("a/b.js/c/d.js", "2")), "a/b.js/c/d.js"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if e := refusal(t, c.body); e.Value != c.want {
 				t.Errorf("value %q (%s), want %q", e.Value, e.Reason, c.want)
 			}
 		})
+	}
+	for name, body := range map[string][]byte{
+		"a directory after its files": bundleTar(t, page, file("assets/app.js", ""), dir("assets/")),
+		"a folder in two cases":       bundleTar(t, page, file("Assets/app.js", ""), dir("assets/"), file("assets/x.js", "")),
+	} {
+		t.Run(name, func(t *testing.T) { taken(t, body) })
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -26,6 +27,7 @@ func FuzzRead(f *testing.F) {
 		joined(paxHeader("a.js", "path", "a.js"), rawEntry("b.js", "x", "path", Entry)),
 		joined(gnuLong(tar.TypeGNULongName, Entry), rawEntry("b.js", "x", "path", "a.js")),
 		joined(sealed(rawHeader("x/", '\x00', blockSize, false)), rawEntry(Entry, page.body)),
+		bundleTar(f, page, file("App.js", "1"), file("app.js/x.js", "2"), dir("assets/")),
 		joined(rawEntry(Entry, page.body), rawEntry("x.js", "x", "linkpath", Entry, "size", "+1")),
 		joined(rawEntry(Entry, page.body), paxData("x.js", []byte("+16 path=app.js\n")), rawEntry("x.js", "x")),
 	} {
@@ -53,12 +55,9 @@ func checkTaken(t *testing.T, body []byte, b *Bundle) {
 	if len(b.Files) > FilesMax || b.Size > UnpackedMax {
 		t.Fatalf("%d files of %d bytes", len(b.Files), b.Size)
 	}
-	seen, size, entry := map[string]bool{}, int64(0), false
+	checkPaths(t, b.Files)
+	size, entry := int64(0), false
 	for _, f := range b.Files {
-		if _, ok := cleanPath(f.Path, false); !ok || seen[f.Path] {
-			t.Fatalf("path %q taken", f.Path)
-		}
-		seen[f.Path] = true
 		if ct, ok := typeOf(f.Path); !ok || ct != f.ContentType {
 			t.Fatalf("%q of type %q", f.Path, f.ContentType)
 		}
@@ -71,5 +70,26 @@ func checkTaken(t *testing.T, body []byte, b *Bundle) {
 	}
 	if size != b.Size || !entry {
 		t.Fatalf("size %d of %d counted, entry %t", b.Size, size, entry)
+	}
+}
+
+// checkPaths holds the paths of files taken to the name rules, each path to one file in any
+// case of its letters and no file's path to a folder of another path.
+func checkPaths(t *testing.T, files []File) {
+	t.Helper()
+	seen := map[string]bool{} // the paths in lower case
+	for _, f := range files {
+		key := strings.ToLower(f.Path)
+		if _, ok := cleanPath(f.Path, false); !ok || seen[key] {
+			t.Fatalf("path %q taken", f.Path)
+		}
+		seen[key] = true
+	}
+	for key := range seen {
+		for i := range len(key) {
+			if key[i] == pathSeparator[0] && seen[key[:i]] {
+				t.Fatalf("the file %q taken as a folder of %q", key[:i], key)
+			}
+		}
 	}
 }

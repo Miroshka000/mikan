@@ -347,11 +347,17 @@ points:
       path_max: 256                # bytes of one path, as it is checked
       # Each path, of a file or a directory. tar writes a directory's name with a trailing "/"
       # (assets/): a directory's name is checked without one dir_suffix, then the entry is
-      # skipped; a file's name never ends with it. A path comes once: a repeat, also of a
-      # directory and a file of one name after the suffix is cut, refuses the bundle.
-      name: '^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$'
+      # skipped; a file's name never ends with it. No segment ends with a dot, which Windows
+      # drops: js./app.js would unpack over js/app.js there. A path comes once, in any case of
+      # its letters, as macOS and Windows unpack App.js and app.js to one file: a repeat, also
+      # of a directory and a file of one name after the suffix is cut, refuses the bundle. The
+      # folders of a path count too: a file of a folder's name (app.js and app.js/x.js, either
+      # first) refuses the bundle, while a directory's own entry may follow the paths in it.
+      name: '^[A-Za-z0-9._-]*[A-Za-z0-9_-](/[A-Za-z0-9._-]*[A-Za-z0-9_-])*$'
       dir_suffix: "/"
-      segments_denied: [".", ".."]   # the name pattern lets them through, so they are refused apart
+      # Segments a path never has. The name pattern refuses them already, as no segment ends
+      # with a dot; the rule stands apart from the pattern so a looser one keeps them out.
+      segments_denied: [".", ".."]
       entry: index.html            # every page opens it and learns its page from the bridge's init
       # The only extensions, matched in lower case after the last dot of the file name; any
       # other refuses the bundle. No wasm (the frame's CSP has no wasm-unsafe-eval), xml, xhtml.
@@ -380,7 +386,7 @@ points:
         contributes: ui.bundle
         contract: "sha256 бандла, с которым пришли страницы; правила файла — bundle выше."
     measures:
-      - "разбор tar (ustar или PAX) или tar в gzip потоком в памяти: только обычные файлы и каталоги, имена [A-Za-z0-9._-]+(/…)* без сегментов . и .., имя каталога — без завершающего /, повтор пути — отказ; до 1000 файлов, 2000 записей, 32 МиБ после распаковки и 48 МиБ распакованного потока tar, иначе 422 bundle_invalid"
+      - "разбор tar (ustar или PAX) или tar в gzip потоком в памяти: только обычные файлы и каталоги без имени ссылки, имена [A-Za-z0-9._-]+(/…)* без сегментов . и .. и без точки в конце сегмента, имя каталога — без завершающего /, повтор пути без учёта регистра и файл с именем папки — отказ; записи PAX как пишет POSIX, без пустых значений, size только из цифр; до 1000 файлов, 2000 записей, 32 МиБ после распаковки и 48 МиБ распакованного потока tar, иначе 422 bundle_invalid"
       - "файлы хранятся по sha256 содержимого, имя из tar на файловую систему не попадает; Content-Type из закрытой таблицы, nosniff"
       - "iframe sandbox=allow-scripts, CSP sandbox с connect-src 'none', Referrer-Policy: no-referrer"
       - "порт моста только первой загрузке кадра; чужая загрузка уничтожает кадр и пишется в аудит"

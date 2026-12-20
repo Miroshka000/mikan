@@ -66,7 +66,7 @@ func writeUIBundleRules(b *bytes.Buffer, r *addonspec.BundleRules) error {
 	fmt.Fprintf(b, "\tdirSuffix = %q\n", r.DirSuffix)
 	b.WriteString(formats)
 	b.WriteString(")\n")
-	fmt.Fprintf(b, "\n// segmentsDenied are the segments the name pattern lets through and a path never has.\nvar segmentsDenied = %s\n", panelStrings(r.SegmentsDenied))
+	fmt.Fprintf(b, "\n// segmentsDenied are the segments a path never has, whatever the name pattern lets through.\nvar segmentsDenied = %s\n", panelStrings(r.SegmentsDenied))
 	b.WriteString("\n// contentTypes are the only extensions a file may have, in lower case, with the Content-Type each is served with.\nvar contentTypes = map[string]string{\n")
 	for _, ext := range slices.Sorted(slices.Values(r.Types.Keys)) {
 		fmt.Fprintf(b, "\t%q: %q,\n", ext, r.Types.Items[ext])

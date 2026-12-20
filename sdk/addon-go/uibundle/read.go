@@ -61,7 +61,7 @@ func readArchive(raw *bufio.Reader) (*Bundle, error) {
 		return nil, err
 	}
 	s := &stream{r: unpacked}
-	w := &walker{tr: tar.NewReader(s), s: s, seen: map[string]bool{}}
+	w := &walker{tr: tar.NewReader(s), s: s, seen: map[string]pathKind{}}
 	if err := w.walk(); err != nil {
 		return nil, err
 	}

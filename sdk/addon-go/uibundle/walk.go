@@ -36,8 +36,9 @@ var typeNames = map[byte]string{
 type walker struct {
 	tr *tar.Reader
 	s  *stream
-	// seen are the paths of the files and directories so far.
-	seen    map[string]bool
+	// seen are the paths of the files and directories so far and of the folders they are in,
+	// in lower case.
+	seen    map[string]pathKind
 	files   []File
 	entries int
 	size    int64
@@ -79,13 +80,12 @@ func (w *walker) take(h *tar.Header) error {
 	}
 	path, ok := cleanPath(h.Name, dir)
 	if !ok {
-		return entryRefusal(h.Name, fmt.Sprintf("the path breaks the rules: segments of %s joined by %s, none of them %s, at most %d bytes",
-			namePattern, pathSeparator, strings.Join(segmentsDenied, " or "), PathMax))
+		return entryRefusal(h.Name, fmt.Sprintf("the path breaks the rules of names: the pattern %s (spec/addons/points.yaml, ui.pages), no segment %s, at most %d bytes",
+			namePattern, strings.Join(segmentsDenied, " or "), PathMax))
 	}
-	if w.seen[path] {
-		return entryRefusal(h.Name, "the path comes twice: a directory and a file of one name too")
+	if err := w.claim(h.Name, path, dir); err != nil {
+		return err
 	}
-	w.seen[path] = true
 	if dir {
 		w.end = w.s.n
 		return nil

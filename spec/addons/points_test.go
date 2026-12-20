@@ -276,7 +276,8 @@ func bundlePathTaken(b *BundleRules, name *regexp.Regexp, path string, dir bool)
 }
 
 // tar writes a directory as assets/, so a directory's name is checked without that slash: a
-// plain tar of index.html and assets passes, while a file's name never ends with it.
+// plain tar of index.html and assets passes, while a file's name never ends with it. No
+// segment ends with a dot, which Windows drops: js./app.js would unpack over js/app.js there.
 func TestBundleDirectoryNames(t *testing.T) {
 	b := bundleRules(t, load(t))
 	name := regexp.MustCompile(b.Name)
@@ -298,6 +299,10 @@ func TestBundleDirectoryNames(t *testing.T) {
 		{"/index.html", false, false},
 		{strings.Repeat("a", b.PathMax) + "/", true, true},
 		{strings.Repeat("a", b.PathMax+1), false, false},
+		{"js./app.js", false, false},
+		{"assets./", true, false},
+		{"app.js.", false, false},
+		{"v1.2/.well-known/a..b.js", false, true},
 	} {
 		if got := bundlePathTaken(b, name, tc.path, tc.dir); got != tc.want {
 			t.Errorf("%q (directory %t): taken %t, want %t", tc.path, tc.dir, got, tc.want)
