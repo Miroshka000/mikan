@@ -357,6 +357,13 @@ func retryAfter(err error) string {
 	return he.GetHeaders().Get("Retry-After")
 }
 
+// remembers: the dispatcher holds the state of the installation iid.
+func (h *harness) remembers(iid string) bool {
+	h.d.mu.Lock()
+	defer h.d.mu.Unlock()
+	return h.d.installs[iid] != nil
+}
+
 // leaseOf is the lease of the only item, failing the test when there is not exactly one.
 func leaseOf(t *testing.T, items []Item) string {
 	t.Helper()

@@ -38,7 +38,9 @@
 // refuses the next one at once, so callers the panel does not control, a frame's ui.rpc or a
 // provider's webhook, cannot pile up in its memory. A hook alone never waits: it goes to a poll
 // waiting now or fails at once, so the panel applies the hook's failure policy. Live tells the
-// installation's health and billing whether the addon takes work.
+// installation's health and billing whether the addon takes work. An installation with no poll,
+// no item and no live lane is forgotten: at a revocation, as its last poll ends, or at the next
+// Wake after the lanes that poll left live go idle.
 //
 // # Polls
 //

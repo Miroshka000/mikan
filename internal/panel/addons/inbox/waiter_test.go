@@ -112,3 +112,43 @@ func TestHookFindsAPollWaitingWhileAnotherLooksAtItsSource(t *testing.T) {
 		}
 	})
 }
+
+// An installation whose polls stopped with no revocation, as when its addon went away, is not
+// kept for good. The poll that answered last leaves its lanes live, so it cannot forget the
+// installation; Wake, which looks at every installation, forgets it once nothing of it is
+// left: no poll, no item and no live lane.
+func TestWakeForgetsAnInstallationWhosePollsStopped(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t)
+		h.pollNow(t, laneInteractive)
+		h.d.Wake(laneEvents)
+		if !h.remembers(testIID) {
+			t.Fatal("Wake forgot an installation whose lane is live")
+		}
+
+		h.clock.Advance(liveWindow - time.Millisecond)
+		c := h.queue(t, request("call_1", "ui.rpc", 10*time.Second))
+		h.clock.Advance(time.Millisecond) // the lane is no longer live; the item waits for the next poll
+		h.d.Wake(laneEvents)
+		h.answer(t, leaseOf(t, h.pollNow(t, laneInteractive)), `{}`)
+		if got := ended(t, c); got.err != nil {
+			t.Fatalf("the item Wake found queued: %v", got.err)
+		}
+
+		h.clock.Advance(liveWindow)
+		p := h.poll(t.Context(), h.g, []string{laneControl}, 1, time.Second)
+		pending(t, p)
+		h.d.Wake(laneEvents)
+		if !h.remembers(testIID) {
+			t.Fatal("Wake forgot an installation with a poll in progress")
+		}
+		h.clock.Advance(time.Second)
+		ended(t, p)
+
+		h.clock.Advance(liveWindow)
+		h.d.Wake(laneEvents)
+		if h.remembers(testIID) {
+			t.Fatal("Wake kept an installation with nothing left to remember")
+		}
+	})
+}

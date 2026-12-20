@@ -133,7 +133,7 @@ func (inst *install) admits(r Request, now time.Time) error {
 }
 
 // forgetIdle drops an installation with nothing left to remember: no poll, no item and no
-// live lane, as after its access was revoked.
+// live lane, as after its access was revoked or once its polls stopped (Wake). Under d.mu.
 func (d *Dispatcher) forgetIdle(iid string, inst *install) {
 	if len(inst.waiters) > 0 {
 		return
