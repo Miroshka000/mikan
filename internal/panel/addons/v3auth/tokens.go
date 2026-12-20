@@ -6,15 +6,11 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"math"
-	"net/http"
 	"net/netip"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Miroshka000/mikan/sdk/addon-go/addonauth"
-	"github.com/danielgtaylor/huma/v2"
 
 	"mikan/internal/panel/addons/spec"
 	"mikan/internal/panel/secure"
@@ -67,7 +63,7 @@ func (s *Tokens) Exchange(ctx context.Context, bootstrap string, peer netip.Addr
 	}
 	now := s.now()
 	if limit, wait := s.limiter.AllowSession(inst.IID, now); limit != "" {
-		return Session{}, rateLimited(limit, wait)
+		return Session{}, RateLimited(limit, wait)
 	}
 	if err := CheckHandshake(inst, now); err != nil {
 		return Session{}, err
@@ -289,12 +285,4 @@ func refuseMissing(err error, code addonauth.Code, what string) error {
 		return refuse(code)
 	}
 	return fmt.Errorf("v3auth: %s: %w", what, err)
-}
-
-// rateLimited is 429 rate_limited with Retry-After in whole seconds, at least one.
-func rateLimited(limit string, wait time.Duration) error {
-	secs := max(1, int64(math.Ceil(wait.Seconds())))
-	p := refuse(addonauth.CodeRateLimited)
-	p.Errors = []*huma.ErrorDetail{{Message: string(addonauth.CodeRateLimited), Value: limit}}
-	return huma.ErrorWithHeaders(p, http.Header{"Retry-After": {strconv.FormatInt(secs, 10)}})
 }

@@ -74,7 +74,7 @@ func TestProblemWithoutValue(t *testing.T) {
 
 // The session limit names itself in the refusal, so its hint is filled too.
 func TestSessionRefusalNamesItsLimit(t *testing.T) {
-	err := rateLimited(SessionsLimit, 0)
+	err := RateLimited(SessionsLimit, 0)
 	var p *Problem
 	if !errors.As(err, &p) {
 		t.Fatalf("refusal %T", err)
